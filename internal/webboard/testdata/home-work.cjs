@@ -635,3 +635,27 @@ test('A zero-only merge chart displays the empty state', () => {
   assert.equal(p.get('pl-spark-fig').hidden, true);
   assert.equal(p.get('pl-spark-empty').hidden, false);
 });
+
+test('Queued chat feedback clears after the live queue drains', () => {
+  const p = page();
+  p.showQueuedChatFeedback({ nowLine: { chatQueued: true } });
+  assert.match(p.get('feedback').textContent, /queued/i);
+  p.showQueuedChatFeedback({ nowLine: { chatQueued: false } });
+  assert.equal(p.get('feedback').hidden, true);
+});
+
+test('An empty Architecture page offers a project draft without a goal', async () => {
+  const p = page('#architecture', async () => response({}, 204));
+  const f = firstRunFrame();
+  f.requests = [];
+  f.settingsActions = {projectId: 'project', capabilities: [
+    {op: 'manual/architecture', target: {kind: 'project', id: 'project'}, revision: 0, attemptId: 'binding'},
+  ]};
+  p.setFrame(f);
+  p.renderArchitecture(f);
+  await settle();
+  const draft = p.get('ar-acts').children.find(b => b.textContent === 'Draft the architecture from the code');
+  assert.ok(draft);
+  draft.dispatch('click');
+  assert.deepEqual(Object.keys(p.previews[0][0].payload), []);
+});

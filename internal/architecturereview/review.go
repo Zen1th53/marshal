@@ -896,8 +896,8 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 				return nil, errors.New("continue the most recent followup; branching is forbidden")
 			}
 		}
-		if !equalJSON(previous["target"], target) || previous["request_type"] != kind || !equalJSON(previous["derived"], derivedValue(derived)) {
-			return nil, errors.New("followup must address the exact previous target and request type")
+		if !equalJSON(previous["target"], target) || !equalJSON(previous["derived"], derivedValue(derived)) {
+			return nil, errors.New("followup must address the exact previous target")
 		}
 		stored, err := readPrivate(filepath.Join(r.config.StateDir, "requests", id+".json"))
 		if err != nil {

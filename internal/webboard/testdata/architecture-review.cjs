@@ -55,7 +55,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     setTimeout: fn => { timers.set(++timerID, fn); return timerID; },
     clearTimeout: id => timers.delete(id),
     atob: input => { decoded.push(input); return atob(input); },
-    window: { matchMedia: () => system },
+    window: { matchMedia: () => system, addEventListener() {} },
     document: { documentElement: { dataset: {} }, querySelectorAll: () => [], body: { classList: { toggle() {} } } },
     history: { replaceState(_, __, url) {
       replacements.push(url);
@@ -80,7 +80,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     kv(box, label, value) { box.appendChild({ label, value }); }, awLoad() {}, awRevision() {}, awShown: false, pending: false, teamCapabilities: () => [],
     cap: text => text, chip() {}, retryTask: () => null,
     evGet: path => new Promise((resolve, reject) => requests.push({ path, resolve, reject })),
-    frame: null, teamLimitsAsked: false, settingsRecovered: true,
+    frame: null, teamLimitsAsked: false, settingsRecovered: true, buildReceiptWaiting: false,
     renderHeaderLimits() {}, renderCard() {}, renderInbox() {}, renderHome() {}, renderWork() {}, renderMemory() {},
     renderTeam() {}, renderTeamActions() {}, renderActivity() {}, renderSettings() {}, renderRunControls() {}, renderManualPlanning() {},
     renderInterruptedReceipts() {}, checkCommandPreview() {},

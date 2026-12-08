@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -33,6 +34,7 @@ type flowIn struct {
 	planning, goalGiven bool
 	chatStartFailed     bool
 	plannerError        string
+	goal                model.GoalContract
 	goalSince           time.Time
 	goalText            string // the goal the Marshal works on, before a run
 	milestone           *planningMark
@@ -44,6 +46,8 @@ type flowIn struct {
 	manualTurn      *manualTurn
 	manualStop      *manualRefusal
 	archRev         int64
+	archPending     bool
+	archAnswering   bool
 	archAccepted    bool
 	archReviewReady bool
 	notes           []foldedNote
@@ -154,6 +158,9 @@ func flowState(in flowIn) (string, vm.Tone) {
 	if in.chatPrompt != "" {
 		return "YOUR TURN", vm.ToneWarn
 	}
+	if in.archPending && !in.archAnswering {
+		return "YOUR TURN", vm.ToneWarn
+	}
 	if in.lastRun {
 		return "READY", vm.ToneMuted
 	}
@@ -233,6 +240,7 @@ func flowNowLine(in flowIn) vm.NowLine {
 	}
 	n.Work = flowWork(in)
 	n.ManualDelivered = manualDeliveryShown(in)
+	n.ArchitecturePending = in.archPending
 	if manualUnverifiedDelivery(in.run) {
 		n.VerificationNext = manualVerifyDelivered
 	}
@@ -565,6 +573,9 @@ const manualVerifyDelivered = "Run the approved checks on the delivered commit t
 func fromYou(in flowIn) (string, bool) {
 	if in.chatPrompt != "" {
 		return in.chatPrompt, false
+	}
+	if in.archPending && !in.archAnswering {
+		return "Accept the architecture", false
 	}
 	if manualUnverifiedDelivery(in.run) {
 		return manualVerifyDelivered, true

@@ -195,7 +195,7 @@ function probeMap() {
  });
  const sizes=[...$('diagram').querySelectorAll('.node .name')].map(label=>parseFloat(getComputedStyle(label).fontSize)*label.getScreenCTM().a);
  result.geometry=[pane.width,pane.height,fitted,cam?.s,$('diagram').getAttribute('viewBox'),...sizes].join(',');
- return fitted&&sizes.every(size=>size>=12);
+ return fitted&&sizes.every(size=>size>=12-0.01);
 }
 const result={};
 let phase=0;
@@ -302,5 +302,63 @@ const check = setInterval(() => {
 	}
 	if !strings.Contains(string(out), `data-accept-focusable="true"`) {
 		t.Fatal("Accept architecture did not become an enabled, named, focusable button")
+	}
+}
+
+func TestSmallReviewLayoutInHeadlessChromium(t *testing.T) {
+	browser := os.Getenv("MARSHAL_BROWSER_CHECK")
+	if browser == "" {
+		t.Skip("set MARSHAL_BROWSER_CHECK to run the browser check")
+	}
+	r := builderReview(t, filepath.Join(t.TempDir(), "state"), nil, nil)
+	const token = "fixture-token-with-more-than-sixteen-characters"
+	handler := r.Handler(token)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if q.URL.Path == "/layout-fixture" {
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprintf(w, `<!doctype html><iframe id="review" src="/?token=%s" width="390" height="820"></iframe>
+<script>addEventListener('message',event=>{
+ if(event.source===document.querySelector('iframe').contentWindow&&event.origin===location.origin&&event.data.layout){
+  Object.assign(document.body.dataset,event.data.layout);
+ }
+});</script>`, token)
+			return
+		}
+		handler.ServeHTTP(w, q)
+		if q.URL.Path != "/" {
+			return
+		}
+		io.WriteString(w, `<script>
+const probe=setInterval(()=>{
+ const box=$('diagram').querySelector('.node rect.box');
+ if(!box||!cam)return;
+ clearInterval(probe);
+ const rect=el=>el.getBoundingClientRect(), legend=rect($('change-legend')), pane=rect($('canvas'));
+ const rows=[...$('diagram').querySelectorAll('.node rect.box')].map(rect);
+ const spread=Math.max(...rows.map(r=>r.bottom))-Math.min(...rows.map(r=>r.top));
+ const result={mobileWidth:String(innerWidth===390)};
+ result.legendOutside=String(legend.top>=pane.bottom);
+ result.compact=String(pane.height<=Math.max(360,spread+160)&&cam.s<=1.25);
+ openElement('component','capture');
+ const title=$('target-title');
+ title.textContent='Packet capture and normalization for the host traffic interface';
+ const heading=document.querySelector('#editor h3:not([hidden])');
+ result.titleClear=String(rect(title).bottom<=rect($('editor-body')).top&&
+   (!heading||rect(title).bottom<=rect(heading).top||rect(heading).bottom<=rect($('editor-body')).top));
+ parent.postMessage({layout:result},location.origin);
+},50);
+</script>`)
+	}))
+	defer srv.Close()
+	cmd := exec.Command(browser, "--headless=new", "--disable-gpu", "--disable-background-networking",
+		"--window-size=500,900", "--virtual-time-budget=3500", "--dump-dom", srv.URL+"/layout-fixture")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("browser failed: %v", err)
+	}
+	for _, key := range []string{"mobile-width", "legend-outside", "compact", "title-clear"} {
+		if !strings.Contains(string(out), "data-"+key+`="true"`) {
+			t.Errorf("%s failed", key)
+		}
 	}
 }

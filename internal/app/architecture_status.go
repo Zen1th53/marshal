@@ -58,10 +58,9 @@ func (r *Runtime) ArchitectureReviewStatus(ctx context.Context) (ArchitectureSta
 		if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
 			return ArchitectureStatus{}, err
 		}
-		if goal.ID == "" {
-			return accepted, nil
+		if goal.ID != "" {
+			directory = filepath.Join(directory, manualArchitectureKey(manualGoalBinding(goal)))
 		}
-		directory = filepath.Join(directory, manualArchitectureKey(manualGoalBinding(goal)))
 	}
 	status, _, err := r.readArchitectureStatus(ctx, directory)
 	if err != nil {

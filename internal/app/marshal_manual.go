@@ -182,11 +182,18 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 	return runID, run, err
 }
 
-// ManualArchitecture opens the goal revision's review. An accepted review is
+// ManualArchitecture opens the goal revision's review, or a project review
+// when no goal is active. An accepted review is
 // reopened read-only. Browser acceptance uses the review's existing writer.
 func (r *Runtime) ManualArchitecture(ctx context.Context, s *MarshalService, goal model.GoalContract, hooks ArchitectureReviewHooks) (*ArchitectureReviewSession, error) {
-	input, err := r.manualPlanningInput(ctx, goal)
-	if err != nil {
+	var prompt string
+	if goal.ID != "" {
+		input, err := r.manualPlanningInput(ctx, goal)
+		if err != nil {
+			return nil, err
+		}
+		prompt = input.prompt()
+	} else if _, err := r.requireManualPlanningOwner(ctx); err != nil {
 		return nil, err
 	}
 	if s.runtime != r {
@@ -199,6 +206,10 @@ func (r *Runtime) ManualArchitecture(ctx context.Context, s *MarshalService, goa
 	reviewModel := *cli
 	reviewModel.manualPlanning, reviewModel.ConversationID = true, ""
 	reviewModel.ProjectContext = r.MarshalArchitectureDiscoveryContext
+	hooks.manualReview = true
+	if goal.ID == "" {
+		return r.startArchitectureReview(ctx, &reviewModel, "", hooks)
+	}
 	binding := manualGoalBinding(goal)
 	hooks.manualGoal = &binding
 	hooks.BeforeAccept = func(ctx context.Context, _ json.RawMessage) error {
@@ -208,13 +219,13 @@ func (r *Runtime) ManualArchitecture(ctx context.Context, s *MarshalService, goa
 		}
 		return err
 	}
-	return r.startArchitectureReview(ctx, &reviewModel, input.prompt(), hooks)
+	return r.startArchitectureReview(ctx, &reviewModel, prompt, hooks)
 }
 
 type manualArchitectureGoalChanged struct{ cause error }
 
 func (e *manualArchitectureGoalChanged) Error() string {
-	return "this draft's goal is no longer current. Run /marshal architecture for a fresh draft. Include a request if there is no active goal"
+	return "this draft's goal is no longer current. Run /marshal architecture for a fresh draft."
 }
 
 func (e *manualArchitectureGoalChanged) Unwrap() error { return e.cause }

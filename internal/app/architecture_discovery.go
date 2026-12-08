@@ -17,9 +17,10 @@ import (
 // ArchitectureSourceDiscovery is bounded cold-start observation data. It has
 // no acceptance, usable-context, plan or dispatch semantics.
 type ArchitectureSourceDiscovery struct {
-	Root    string   `json:"source_root"`
-	Entries []string `json:"entries"`
-	Trust   string   `json:"trust"`
+	Root      string   `json:"source_root"`
+	Entries   []string `json:"entries"`
+	Truncated bool     `json:"truncated,omitempty"`
+	Trust     string   `json:"trust"`
 }
 
 func discoverArchitectureSource(ctx context.Context, root string) (ArchitectureSourceDiscovery, error) {
@@ -33,7 +34,12 @@ func discoverArchitectureSource(ctx context.Context, root string) (ArchitectureS
 	if err != nil || real != root {
 		return ArchitectureSourceDiscovery{}, model.ErrPolicyDenied
 	}
-	directory, err := os.Open(root)
+	source, err := os.OpenRoot(root)
+	if err != nil {
+		return ArchitectureSourceDiscovery{}, err
+	}
+	defer source.Close()
+	directory, err := source.Open(".")
 	if err != nil {
 		return ArchitectureSourceDiscovery{}, err
 	}
@@ -46,12 +52,44 @@ func discoverArchitectureSource(ctx context.Context, root string) (ArchitectureS
 		return ArchitectureSourceDiscovery{}, model.ErrPolicyDenied
 	}
 	out := ArchitectureSourceDiscovery{Root: root, Entries: []string{}, Trust: "unaccepted_source_discovery_data_only"}
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), ".") || marshalArchitecturePath(entry.Name()) || entry.Type()&os.ModeSymlink != 0 {
+	// Breadth-first so a large subtree does not hide its siblings.
+	const maxEntries = 768
+	var pending []string
+	appendEntries := func(parent string, entries []os.DirEntry) {
+		slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+		for _, entry := range entries {
+			path := filepath.Join(parent, entry.Name())
+			if strings.HasPrefix(entry.Name(), ".") || marshalArchitecturePath(path) || entry.Type()&os.ModeSymlink != 0 {
+				continue
+			}
+			if len(out.Entries) >= maxEntries {
+				out.Truncated = true
+				break
+			}
+			out.Entries = append(out.Entries, filepath.ToSlash(path))
+			if entry.IsDir() {
+				pending = append(pending, path)
+			}
+		}
+	}
+	appendEntries("", entries)
+	for len(pending) > 0 && len(out.Entries) < maxEntries {
+		if err := ctx.Err(); err != nil {
+			return ArchitectureSourceDiscovery{}, err
+		}
+		path := pending[0]
+		pending = pending[1:]
+		dir, readErr := source.Open(path)
+		if readErr != nil {
+			out.Truncated = true
 			continue
 		}
-		out.Entries = append(out.Entries, entry.Name())
+		children, readErr := dir.ReadDir(maxEntries + 1)
+		_ = dir.Close()
+		out.Truncated = out.Truncated || len(children) > maxEntries || readErr != nil && readErr != io.EOF
+		appendEntries(path, children)
 	}
+	out.Truncated = out.Truncated || len(pending) > 0
 	if err := ctx.Err(); err != nil {
 		return ArchitectureSourceDiscovery{}, err
 	}

@@ -636,7 +636,7 @@
     setText("you", you);
     pill.className = "pill" + (needs || asked ? " act" : "");
     var rt = retryTask(f);
-    pill.setAttribute("href", n.fromYouOK && accept ? "#architecture" : f.decision || f.paused || asked || n.chatPrompt ? "#home" : rt ? "#work/" + rt : "#home");
+    pill.setAttribute("href", (n.fromYouOK || n.fromYou === "Accept the architecture") && accept ? "#architecture" : f.decision || f.paused || asked || n.chatPrompt ? "#home" : rt ? "#work/" + rt : "#home");
     pill.title = you;
     pill.setAttribute("aria-label", "From you: " + you + (needs || asked ? " (needs you)" : ""));
     // A dot (with words for a screen reader) where the owner must act.
@@ -1692,6 +1692,7 @@
       }; into.appendChild(area);
     });
   }
+  var awHasAccepted = false;
   function awLoad() {
     var selector = $("aw-revision"), selected = selector.value, request = ++awRequest;
     awSnapshot = null;
@@ -1703,7 +1704,8 @@
       if (r.code === 401) { $("aw-notice").textContent = "This Board session expired. Open a new Board link."; return; }
       if (r.code === 204 && !selected) {
         $("aw-toolbar").hidden = true;
-        $("aw-notice").textContent = "No project-wide architecture contract has been accepted yet.";
+        $("aw-notice").textContent = awHasAccepted ? "Use Show the accepted architecture map above to view the accepted revision." :
+          "No project-wide architecture contract has been accepted yet.";
         return;
       }
       if (!r.ok || typeof r.d.notice !== "string") { $("aw-notice").textContent = "Could not load the architecture."; return; }
@@ -1772,10 +1774,20 @@
     frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme }, frameEl.reviewOrigin);
   }
 
+  window.addEventListener("message", function (event) {
+    var review = $("ar-review-frame"), data = event.data;
+    if (!review || event.source !== review.contentWindow || event.origin !== review.reviewOrigin ||
+        !data || data.type !== "marshal-board-review-height" || !Number.isFinite(data.height)) return;
+    var viewport = $("ar-review-viewport");
+    if (data.height > 0) viewport.style.setProperty("--review-height", Math.max(300, Math.min(1100, data.height + 2)) + "px");
+    else viewport.style.removeProperty("--review-height");
+  });
+
   function arvShow(url, note) {
     var viewport = $("ar-review-viewport");
     var old = $("ar-review-frame");
     if (old) old.remove();
+    viewport.style?.removeProperty?.("--review-height");
     show("ar-review-loading", !!url);
     if (url) {
       // A fresh frame gives each navigation its own load event.
@@ -1840,6 +1852,8 @@
     var d = f.decision && f.decision.kind === "architecture" ? f.decision : null;
     var review = f.architecture;
     var accepted = teamCapabilities(f).find(function (c) { return c.op === "team/architecture.open"; });
+    awHasAccepted = !!(accepted || review && review.accepted);
+    var draft = ((f.settingsActions || {}).capabilities || []).find(function (c) { return c.op === "manual/architecture"; });
     var revision = accepted ? [accepted.revision, accepted.attemptId] : null;
     // Proposals do not invalidate a read of the accepted workspace.
     var projectChanged = changed("arch-workspace-project", f.top.project);
@@ -1856,7 +1870,7 @@
     var arch = f.plan.stages.find(function (s) { return s.name === "arch"; });
     var progress = arch && /^(Drafting|Applying the Accept for) revision \d+/.test(arch.note || "") ? arch.note : "";
     if (!rev && progress) rev = /revision (\d+)/.exec(progress)[1];
-    var pendingReq = f.requests.filter(function (r) { return r.answer === "pending"; }).length;
+    var pendingReq = (f.requests || []).filter(function (r) { return r.answer === "pending"; }).length;
     var openChoice = d && (d.choices || []).find(function (c) { return c.id === "architecture.open"; });
     var canOpen = !!(openChoice && f.act && f.act.tokens["choice:architecture.open/" + (openChoice.value || "")]);
     var hasReview = !!(f.review || arvHanded);
@@ -1866,7 +1880,7 @@
       if (readyRevision) rev = readyRevision[1];
     }
     var showOpen = canOpen && !hasReview;
-    if (!changed("arch", [d, review, rev, progress, reviewReady, !!accepted, pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
+    if (!changed("arch", [d, review, rev, progress, reviewReady, !!accepted, draft && [draft.target, draft.revision, draft.attemptId], pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
     var dl = clear($("ar-facts"));
     kv(dl, "Revision", rev ? "revision " + rev : "—");
     var status = d && /^Review and Accept revision \d+/.test(d.title || "") ? d.title :
@@ -1882,8 +1896,13 @@
     var acts = clear($("ar-acts"));
     if (showOpen) {
       acts.appendChild(button("primary", "Show the review here", function () { decide(openChoice, null, "Show the review here"); }));
+    } else if (draft && !awHasAccepted && !hasReview) {
+      var draftButton = button("primary", review ? "Open architecture review" : "Draft the architecture from the code", function () {
+        previewSetting(newWorkRequest(draft, {}), draftButton);
+      });
+      acts.appendChild(draftButton);
     }
-    setText("ar-note", hasReview ? "" : reviewReady && !showOpen ? "Use Open architecture review to continue reviewing this revision." :
+    setText("ar-note", hasReview || awHasAccepted || draft ? "" : reviewReady && !showOpen ? "Use Open architecture review to continue reviewing this revision." :
       d ? "The review opens in this section. Accept happens in it." :
       "When the Marshal proposes a revision, its review opens in this section.");
     if (changed("arch-open", showOpen)) awRevision();
@@ -2778,11 +2797,13 @@
   }
   function renderManualPlanning(f) {
     var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Generate tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/check": "Final check", "manual/close": "Deliver run"};
-    var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) { return labels[c.op]; });
+    var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) {
+      return labels[c.op] && !(route.name === "architecture" && c.op === "manual/architecture");
+    });
     if (!changed("manual-planning-controls", caps.map(function (c) { return [c.op, c.target, c.runId, c.revision, c.attemptId, c.approvalId]; }))) return;
     var box = clear($("manual-planning-controls")), goal;
     box.hidden = !caps.length;
-    if (caps.some(function (c) { return c.target.kind === "project"; })) {
+    if (caps.some(function (c) { return c.op === "manual/goal"; })) {
       goal = el("textarea");
       goal.placeholder = "Describe the goal";
       goal.setAttribute("aria-label", "Goal outcome");
@@ -2790,10 +2811,10 @@
       box.appendChild(goal);
     }
     caps.forEach(function (c) {
-      var button = el("button", "ghost", labels[c.op] + (c.taskId ? " " + c.taskId : "")); button.type = "button";
+      var button = el("button", "ghost", c.op === "manual/build.skip-tests" && c.taskId ? "Build " + c.taskId + " without tests" : labels[c.op] + (c.taskId ? " " + c.taskId : "")); button.type = "button";
       button.onclick = function () {
         var payload = {};
-        if (c.target.kind === "project") {
+        if (c.op === "manual/goal") {
           payload.text = goal.value.trim();
           if (!payload.text) { goal.focus(); return; }
         }
@@ -2828,7 +2849,22 @@
     awSyncCap = caps.filter(function (c) { return c.op === "team/architecture.sync"; })[0] || null; awRevision();
     caps.forEach(function (c) {
       if (c.op === "team/architecture.sync") return;
-      if (c.op === "team/architecture.open") { open.appendChild(teamButton(c, teamLabels[c.op] + (c.revision ? " · revision " + c.revision : ""))); return; }
+      if (c.op === "team/architecture.open") {
+        var view = button("ghost", teamLabels[c.op] + (c.revision ? " · revision " + c.revision : ""), function () {
+          var body = newWorkRequest(c, {});
+          view.disabled = true;
+          return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
+            body.confirmation = preview.confirmation;
+            return settingPost(body);
+          }).then(function (receipt) {
+            return showSettingReceipt(body, receipt);
+          }).catch(function (e) {
+            feedback("bad", e.message);
+          }).finally(function () { view.disabled = false; });
+        });
+        open.appendChild(view);
+        return;
+      }
       var row = el("div", "acts");
       if (c.op === "team/telemetry.choose") {
         row.appendChild(el("span", "", "Usage counts"));
@@ -2951,11 +2987,14 @@
     sessionStorage.removeItem(settingStorage);
     clear($("command-recovery"));
   }
+  var buildReceiptWaiting = false;
   function showSettingReceipt(body, r) {
     var waiting = r.status === "queued" || r.status === "applying";
     if (r.status === "interrupted") saveInterruptedReceipt(body, r);
     feedback(r.code === "queued_for_chat" ? "wait" : r.status === "applied" ? "ok" : waiting ? "wait" : "bad", receiptMessage(r));
-    if (r.code === "queued_for_chat") showQueuedChatFeedback(frame);
+    buildReceiptWaiting = waiting && (body.op === "manual/build" || body.op === "manual/build.skip-tests");
+    if (buildReceiptWaiting && frame && frame.top.workers) feedback("", "");
+    if (r.code === "queued_for_chat") showQueuedChatFeedback(frame, true);
     var saved = savedSetting();
     if (saved && saved.requestId === body.requestId) {
       clearTimeout(settingReceiptTimer);
@@ -3175,9 +3214,14 @@
     renderInterruptedReceipts();
     checkCommandPreview();
     if (queuedChatFeedback) showQueuedChatFeedback(f);
+    if (buildReceiptWaiting && f.top.workers && $("feedback").textContent === receiptMessage({status: "applying"})) feedback("", "");
   }
 
-  function showQueuedChatFeedback(f) {
+  function showQueuedChatFeedback(f, justSent) {
+    if (!justSent && f && f.nowLine && f.nowLine.chatQueued === false) {
+      if (queuedChatFeedback) feedback("", "");
+      return;
+    }
     var prompt = f && f.nowLine && f.nowLine.chatPrompt;
     var label = prompt ? "Queued. " + prompt + " Your message will wait until you answer." :
       "Message queued. Activity shows when the chat takes it.";
@@ -3242,7 +3286,7 @@
         if (body.action === "decide" && body.choice === "requirements.edit") editing = null;
         var word = res.status === "sent" ? "Sent" : res.status === "queued" ? "Queued" : res.status === "started" ? "Started" : "Done";
         feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
-        if (body.action === "say" && res.status === "queued") showQueuedChatFeedback(frame);
+        if (body.action === "say" && res.status === "queued") showQueuedChatFeedback(frame, true);
         if (body.action === "decide" && body.choice === "architecture.open") location.hash = "#architecture";
         return true;
       })

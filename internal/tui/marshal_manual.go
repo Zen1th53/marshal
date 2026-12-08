@@ -135,7 +135,6 @@ func manualPlanningNeedsGoal() error {
 }
 
 func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionID, goalID string, expected *model.GoalContract, hosted *control.ManualPlanningResult) (string, error) {
-	// A chat architecture order needs an existing goal to describe.
 	stage, fromChat := strings.CutPrefix(stage, manualChatStagePrefix)
 	if fromChat {
 		// A chat order prepares the review; only the owner's a opens a browser.
@@ -164,10 +163,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 	if stage == "goal" && goal.ID != "" {
 		return "", model.ErrGoalConflict
 	}
-	if goal.ID == "" {
-		if stage == "architecture" {
-			return "", manualPlanningNeedsGoal()
-		}
+	if goal.ID == "" && stage != "architecture" {
 		if text == "" && fromChat {
 			return "", errors.New("say what the work is for: there is no goal yet, so the request text becomes the goal")
 		}
@@ -195,7 +191,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		if stage == "goal" || !fromChat && !marshal.ManualSafeguardsOptional {
 			return "Goal saved. Use /marshal plan to draft requirements and design.", nil
 		}
-	} else if !fromChat && stage != "tasks" && text != "" && text != goal.DesiredOutcome && text != goal.OriginalRequest {
+	} else if goal.ID != "" && !fromChat && stage != "tasks" && text != "" && text != goal.DesiredOutcome && text != goal.OriginalRequest {
 		return "", plainSentence("This command applies to the active goal.\nUse /goal edit to change the goal, or run /marshal "+stage+" without a new outcome.", model.ErrGoalConflict)
 	}
 

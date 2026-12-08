@@ -120,6 +120,7 @@ type ArchitectureReviewHooks struct {
 	fromContract    *contractReviewSeed
 	currentContract bool
 	manualGoal      *store.ManualGoalBinding
+	manualReview    bool
 	inspectSaved    string
 	// design, set by StartArchitectureReviewForSession, reads the session's
 	// design review for the browser; nil when there is no session.
@@ -296,7 +297,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 			}
 			config.InspectSaved = true
 		}
-		if hooks.manualGoal != nil && hooks.inspectSaved == "" {
+		if hooks.manualReview && hooks.inspectSaved == "" {
 			var saved struct {
 				Status string `json:"status"`
 			}

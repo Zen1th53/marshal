@@ -116,6 +116,10 @@ func endsWithQuestion(text string) bool {
 // collectV2MarshalSays fills b.MarshalSays from the last turn kept.
 func (w *Workspace) collectV2MarshalSays(b *vm.Board) {
 	if s := w.marshalSaid.Load(); s != nil {
+		goal := w.GetUIState().Goal
+		if !b.NowLine.ChatAsked && s.at.Before(goalStartedAt(goal)) {
+			return
+		}
 		b.MarshalSays = vm.MarshalSays{Text: s.text, At: s.at, Answered: s.answered}
 	}
 }
