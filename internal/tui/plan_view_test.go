@@ -210,7 +210,7 @@ func viewsWorkspace(t *testing.T) (*Workspace, *fakePlanView, *fakeArchView) {
 }
 
 // viewKeys opens view key and checks Esc, 1 and the view's own keys
-// return to the Board, and that 2 to 8 switch between the views.
+// return to the Board, and that the other visible view keys switch views.
 func checkViewKeys(t *testing.T, w *Workspace, open []rune, isOpen func() bool) {
 	t.Helper()
 	press := func(r rune) bool { return w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: r}) }
@@ -237,7 +237,7 @@ func checkViewKeys(t *testing.T, w *Workspace, open []rune, isOpen func() bool) 
 	others := []struct {
 		key  rune
 		open func() bool
-	}{{'3', w.memView.Load}, {'4', w.provView.Load}, {'5', w.verView.Load}, {'6', w.secView.Load}, {'7', w.planView.Load}, {'b', w.archView.Load}, {'8', w.archView.Load}}
+	}{{'3', w.memView.Load}, {'4', w.provView.Load}, {'7', w.planView.Load}, {'b', w.archView.Load}, {'8', w.archView.Load}}
 	for _, tc := range others {
 		if tc.key == key || strings.ContainsRune(string(open), tc.key) {
 			continue
@@ -344,11 +344,11 @@ func TestPlanRefreshOnlyWhileOpen(t *testing.T) {
 		t.Fatalf("frames read the store: %d reads", m-n)
 	}
 	// Switching to another view stops the reads.
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '6'})
+	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '8'})
 	planRefreshEvery = 20 * time.Millisecond
 	w.wakePlan()
 	time.Sleep(100 * time.Millisecond)
 	if m := f.calls(); m != n+1 {
-		t.Fatalf("a closed Plan view read under the Security view: %d", m-n)
+		t.Fatalf("a closed Plan view read under the Architecture view: %d", m-n)
 	}
 }

@@ -74,7 +74,9 @@ func decisionChoices(d v2Decision) []vm.Choice {
 				c.ID = "requirements.edit"
 			}
 		case decisionAsk, decisionGuard, decisionNext:
-			if ref != "" && ref != "next:q" {
+			if ref == "next:d" {
+				c.ID, c.Label, c.Local = "next.details", "view work", true
+			} else if ref != "" && ref != "next:q" {
 				c.ID, c.Value = "card.choose", ref
 			}
 		case decisionPlan:

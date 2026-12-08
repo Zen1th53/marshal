@@ -3,9 +3,9 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -65,20 +65,22 @@ func TestNextCardNotOnStartupClosedRun(t *testing.T) {
 }
 
 // n focuses the Marshal chat (as m does) and closes the card; d opens the
-// Verify view and leaves the card up.
+// Web Board and leaves the card up.
 func TestNextCardKeys(t *testing.T) {
 	w, _, _ := boardWithNativeChat(t)
-	w.verSource = &fakeVerifyView{overview: demoVerifyOverview(time.Now())}
+	displaySeams(t, "linux", nil)
+	const link = "http://127.0.0.1:1/next-details"
+	w.UseHostBoard(func(context.Context) (string, error) { return link, nil })
 	w.openNext(boardmodel.RunHead{ID: "run", State: marshal.Closed, Done: 1, Total: 1})
 	if w.currentNext() == nil {
 		t.Fatal("the card did not open")
 	}
-	// d opens the Verify view; the card stays.
+	// d shows the Web Board link on a headless terminal.
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'd'}) {
 		t.Fatal("d was not taken by the card")
 	}
-	if !w.verView.Load() {
-		t.Fatal("d did not open the Verify view")
+	if w.verView.Load() || !strings.Contains(dvOutput(w), link) {
+		t.Fatalf("completion details did not go to the Web Board: %q", dvOutput(w))
 	}
 	if w.currentNext() == nil {
 		t.Fatal("the card closed when d opened the view")

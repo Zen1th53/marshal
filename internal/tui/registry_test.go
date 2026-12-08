@@ -26,10 +26,15 @@ func TestCapabilityRegistryFullParity(t *testing.T) {
 	formatted := reg.FormatAuditReport()
 	t.Logf("\n%s", formatted)
 
-	// Test PaletteActions generation
-	actions := reg.ToPaletteActions()
-	if len(actions) != report.TotalCapabilities {
-		t.Errorf("expected %d palette actions, got %d", report.TotalCapabilities, len(actions))
+	// Hidden capabilities still count in the audit.
+	listed := make(map[string]bool)
+	for _, action := range reg.ToPaletteActions() {
+		listed[action.ID] = true
+	}
+	for _, cap := range reg.All() {
+		if want := cap.PalettePath != ""; listed[cap.ID] != want {
+			t.Errorf("palette lists %s = %t, want %t", cap.ID, listed[cap.ID], want)
+		}
 	}
 
 	// Test specific lookups

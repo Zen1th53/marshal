@@ -103,6 +103,11 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 		hidden["/ultra"] = true
 	}
 	for c := range dispatch {
+		switch c {
+		case "/task", "/tasks", "/checkpoint", "/export", "/approvals", "/sessions":
+			// Retained for direct use and covered by the discovery test.
+			continue
+		}
 		if hidden[c] {
 			if c == "/ultra" {
 				if out, _ := w.cmd.Handle(context.Background(), c); out != ultraFixedAnswer {

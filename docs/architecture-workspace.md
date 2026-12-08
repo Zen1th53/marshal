@@ -1,8 +1,7 @@
 # Architecture workspace
 
 The Board Architecture page displays the accepted map, durable findings, areas,
-and owner notes. `/marshal architecture list` prints a read-only findings list
-grouped by area in the terminal.
+and owner notes. Open the Architecture page to read findings grouped by area.
 
 In the default edition, submit checks every project contract revision against
 tracked source and untracked source Git does not ignore, using the compiled

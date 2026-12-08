@@ -463,6 +463,7 @@
       var text = on ? "Click again to stop the run" : b.label;
       var go = function () {
         if (b.section) { location.hash = "#" + b.section; return; }
+        if (b.choice && b.choice.id === "next.details") { location.hash = "#work"; return; }
         if (b.local) { location.hash = "#home"; openComposer(d && d.kind === "architecture" ? "run/architecture.comment" : d && d.kind === "plan" ? "run/plan.comment" : "run/chat.send"); feedback("wait", "Write what to change in \"Tell the Marshal\" and press Send."); return; }
         if (b.choice && b.choice.id === "requirements.edit") { editing = { line: "", text: "" }; sigs.card = ""; render(frame); return; }
         if (b.choice) { armedStop = null; decide(b.choice); return; }

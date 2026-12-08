@@ -225,7 +225,7 @@ func TestCommandSweepWorkInspectAndDiscovery(t *testing.T) {
 			t.Fatalf("%s completion: %v", line, matches)
 		}
 	}
-	for _, cmd := range []string{"/inspect", "/task", "/tasks"} {
+	for _, cmd := range []string{"/inspect"} {
 		_, matches := ws.completer.Suggest(cmd+" ", len([]rune(cmd+" ")))
 		if len(matches) == 0 {
 			t.Fatalf("missing argument completions for %s", cmd)
@@ -233,7 +233,7 @@ func TestCommandSweepWorkInspectAndDiscovery(t *testing.T) {
 	}
 
 	help := sweepWorkRun(t, ws, "/help all", "")
-	for _, cmd := range []string{"/status", "/inspect", "/approve", "/reject", "/roster", "/why", "/msg", "/handoff", "/checkpoint", "/rollback", "/pause", "/resume", "/cancel", "/tasks", "/task"} {
+	for _, cmd := range []string{"/status", "/inspect", "/approve", "/reject", "/roster", "/why", "/msg", "/handoff", "/rollback", "/pause", "/resume", "/cancel"} {
 		if !strings.Contains(help, cmd) || !ws.knownCommand(cmd) {
 			t.Errorf("missing help/completion: %s", cmd)
 		}

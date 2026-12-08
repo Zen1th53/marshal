@@ -101,15 +101,12 @@ func TestViewFooterWithoutRunOffersOnlyWorkingKeys(t *testing.T) {
 	}
 }
 
-// TestRunViewsNotOfferedWithoutRun: with no run, 5, 6 and 7 answer one plain
-// line and open nothing; their registry rows are off with that line as the
-// Why, so the palette and the hint bar do not offer them.
+// With no run, 7 answers one line and opens nothing. The Plan palette row
+// is off with that line as its reason.
 func TestRunViewsNotOfferedWithoutRun(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	w.endOpening()
-	w.verSource = &fakeVerifyView{overview: demoVerifyOverview(time.Now())}
-	w.secSource = &fakeSecurityView{overview: demoSecurityOverview(time.Now())}
 	w.planSource = &fakePlanView{overview: demoPlanOverview(time.Now())}
 	for _, c := range []struct {
 		key  rune
@@ -117,8 +114,6 @@ func TestRunViewsNotOfferedWithoutRun(t *testing.T) {
 		name string
 		open func() bool
 	}{
-		{'5', "view.verify", "Verify", w.verView.Load},
-		{'6', "view.security", "Security", w.secView.Load},
 		{'7', "view.plan", "Plan", w.planView.Load},
 	} {
 		k, _ := boardAction(c.id)

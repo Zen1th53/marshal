@@ -244,7 +244,7 @@ func (w *Workspace) refreshProviders(ctx context.Context) {
 // handleProviderKey is the Providers view's keys. j and k pick a provider,
 // v verifies its harness, r starts routing the run's movable tasks around
 // it, which Enter confirms and Esc cancels. 1, 4 and Esc return to the Board; 2 and h go to
-// the Host view, 3 to the Memory view, 5 to the Verify view, 6 to the Security view. Other keys go on to the composer
+// the Host view, 3 to the Memory view. Other keys go on to the composer
 // and the global keys, never to the hidden Board's inbox.
 func (w *Workspace) handleProviderKey(event KeyEvent) bool {
 	p := &w.prov
@@ -296,18 +296,6 @@ func (w *Workspace) handleProviderKey(event KeyEvent) bool {
 		}
 		w.closeProviderView()
 		w.openMemoryView()
-	case is('5'):
-		if w.verifySrc() == nil {
-			return false
-		}
-		w.closeProviderView()
-		w.openVerifyView()
-	case is('6'):
-		if w.securitySrc() == nil {
-			return false
-		}
-		w.closeProviderView()
-		w.openSecurityView()
 	case is('7'), is('b'), is('8'):
 		if !w.switchBodyView(event) {
 			return false

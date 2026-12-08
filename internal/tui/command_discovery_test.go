@@ -11,12 +11,12 @@ import (
 )
 
 // Completion offers exactly the /marshal words the command reference lists,
-// plus the guidance words, and every dispatched word is offered.
+// plus the guidance words.
 func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	defer w.Close()
 	got := w.completer.ctx.Subcommands["/marshal"]
-	for _, name := range []string{"retry", "reassign", "cancel", "draft", "import", "chat", "architecture", "web", "approve", "status", "close", "amend", "resume", "stop", "model", "settings", "help", "accept", "return", "use-plan", "approve-task", "pause", "models", "deliver", "plan-show", "plan-approve", "plan-amend"} {
+	for _, name := range []string{"retry", "reassign", "cancel", "draft", "chat", "architecture", "web", "approve", "status", "close", "amend", "resume", "stop", "model", "settings", "help", "accept", "return", "use-plan", "approve-task", "pause", "models", "deliver", "plan-show", "plan-approve", "plan-amend"} {
 		if !slices.Contains(got, name) {
 			t.Errorf("completion misses /marshal %s", name)
 		}
@@ -37,7 +37,7 @@ func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 		}
 	}
 	help := (&CommandHandler{}).helpText()
-	for _, want := range []string{"/view [board|classic", "/marshal retry", "/marshal reassign", "/marshal cancel", "/marshal draft discard", "/marshal import", "Guidance only"} {
+	for _, want := range []string{"/view [board|classic", "/marshal retry", "/marshal reassign", "/marshal cancel", "/marshal draft discard", "Guidance only"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help misses %q", want)
 		}
@@ -192,5 +192,56 @@ func TestRetiredCommandsAreAbsent(t *testing.T) {
 				t.Errorf("dispatch = %q, %v", out, err)
 			}
 		})
+	}
+}
+
+func TestLegacyCommandsAreHiddenFromTerminalDiscovery(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
+	help := w.cmd.helpText() + "\n" + marshalUsage
+	actions := w.palette.refresh()
+	hidden := []string{"/task", "/tasks", "/marshal import", "/marshal architecture list", "/checkpoint", "/export", "/approvals", "/sessions"}
+	for _, command := range hidden {
+		for _, line := range strings.Split(help, "\n") {
+			usage := strings.TrimSpace(line)
+			if usage == command || strings.HasPrefix(usage, command+" ") {
+				t.Errorf("help advertises %q in %q", command, line)
+			}
+		}
+		for _, action := range actions {
+			if action.Command == command || (command != "/approvals" && strings.HasPrefix(action.Command, command+" ")) {
+				t.Errorf("palette advertises %q in %q", command, action.Command)
+			}
+		}
+	}
+	for _, in := range []struct{ text, hidden string }{
+		{"/", "/task"}, {"/", "/tasks"}, {"/", "/checkpoint"}, {"/", "/export"}, {"/", "/approvals"}, {"/", "/sessions"},
+		{"/task ", "list"}, {"/tasks ", "list"}, {"/checkpoint ", "list"}, {"/marshal ", "import"}, {"/marshal architecture ", "list"},
+	} {
+		_, matches := w.completer.Suggest(in.text, len(in.text))
+		if slices.Contains(matches, in.hidden) {
+			t.Errorf("completion for %q suggests %q", in.text, in.hidden)
+		}
+	}
+	_, matches := w.completer.Suggest("/approv", len("/approv"))
+	if !slices.Contains(matches, "/approve") || !strings.Contains(help, "/approve [approval_id]") {
+		t.Fatal("terminal discovery lost /approve")
+	}
+}
+
+func TestHiddenTaskStillSubmitsWhenTaskModelIsSuggested(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
+	w.composer.SetText("/task")
+	w.refreshCompletion()
+	if !slices.Equal(w.completions, []string{"/task-model"}) {
+		t.Fatalf("/task suggestions = %v", w.completions)
+	}
+	if !w.completionShouldSubmit() {
+		t.Fatal("Enter on /task would replace it with /task-model")
+	}
+	w.moveCompletion(1)
+	if w.completionShouldSubmit() {
+		t.Fatal("selecting /task-model must still accept the completion")
 	}
 }

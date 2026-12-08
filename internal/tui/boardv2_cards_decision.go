@@ -27,13 +27,8 @@ const (
 	decisionInbox        = "inbox"
 )
 
-// boardAcceptsArchitecture reports whether the owner can accept an
-// architecture from the Board. Enter, pressed twice on the card, runs the
-// review page's own Accept in process (acceptArchitectureHere): the same
-// checks, the same owner instruction bound to the contract digest and the
-// same saved approval as the browser's button. Text typed anywhere (the
-// chat, a proposal) is still never an acceptance.
-const boardAcceptsArchitecture = true
+// Architecture acceptance is available on the browser review.
+const boardAcceptsArchitecture = false
 
 // v2Decision is the decision card and what its keys act on.
 type v2Decision struct {

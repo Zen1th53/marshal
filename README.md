@@ -62,7 +62,7 @@ work running. To stop everything, press `q`, then `s`, wait a moment, and press 
 | `F11` | Switch between chat and the Board. |
 | `y`, then `Enter` after a short pause | Confirm requirements when prompted. |
 | `a` | Open the architecture in the browser, where you can review and accept it. |
-| `o`, then `Enter` twice with a short pause between presses | Open the waiting card. With an architecture review open, accept it in the terminal. |
+| `o` | Open the waiting card. On an architecture card, use `a` to open the browser review. |
 | `m` / `?` | Choose the Marshal's provider / show all keys. |
 
 </details>
