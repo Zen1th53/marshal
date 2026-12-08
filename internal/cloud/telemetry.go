@@ -2,7 +2,6 @@ package cloud
 
 import (
 	"context"
-	"errors"
 	"runtime"
 	"sync"
 	"time"
@@ -82,9 +81,6 @@ const maxQueue = 256
 // maxBatch is the largest batch the server accepts.
 const maxBatch = 128
 
-// flushInterval is how often a non-empty queue is sent.
-const flushInterval = 60 * time.Second
-
 // Reporter queues telemetry and sends it in batches.
 //
 // A nil Reporter accepts events and discards them, so a caller never needs to
@@ -97,28 +93,9 @@ type Reporter struct {
 	installationID string
 	sessionID      string
 
-	mu     sync.Mutex
-	queue  []Event
-	closed bool
-	// running records whether Run is actually executing. Close waits for Run to
-	// finish, and without this it would wait for a goroutine that was never
-	// started — hanging MARSHAL on exit whenever telemetry was created but the
-	// background loop never launched.
-	running bool
-
-	// dropped counts events discarded because the queue was full. It is
-	// reported to nobody: it exists so a test can prove the bound holds.
-	dropped int
-
-	// wakes counts the times Run woke from its wait, and sends the batches
-	// handed to the client. Both exist so a test can prove an idle reporter
-	// sleeps instead of polling.
-	wakes int
-	sends int
-
-	stop chan struct{}
-	done chan struct{}
-	now  func() time.Time
+	mu    sync.Mutex
+	queue []Event
+	now   func() time.Time
 }
 
 // NewReporter builds a telemetry reporter.
@@ -131,8 +108,6 @@ func NewReporter(client *Client, installationID, sessionID, version string, now 
 		version:        version,
 		installationID: installationID,
 		sessionID:      sessionID,
-		stop:           make(chan struct{}),
-		done:           make(chan struct{}),
 		now:            now,
 	}
 }
@@ -172,14 +147,10 @@ func (r *Reporter) Record(kind EventKind, mode TelemetryMode, class ErrorClass) 
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed {
-		return
-	}
 	if len(r.queue) >= maxQueue {
 		// Drop the oldest. The newest events describe the situation the user is
 		// actually in.
 		r.queue = r.queue[1:]
-		r.dropped++
 	}
 	r.queue = append(r.queue, event)
 }
@@ -203,7 +174,6 @@ func (r *Reporter) Flush(ctx context.Context) error {
 		batch := make([]Event, n)
 		copy(batch, r.queue[:n])
 		r.queue = r.queue[n:]
-		r.sends++
 		r.mu.Unlock()
 
 		if err := r.client.SendTelemetry(ctx, batch); err != nil {
@@ -212,126 +182,10 @@ func (r *Reporter) Flush(ctx context.Context) error {
 			// must not let the queue grow past its limit by way of retries.
 			r.queue = append(batch, r.queue...)
 			if len(r.queue) > maxQueue {
-				r.dropped += len(r.queue) - maxQueue
 				r.queue = r.queue[len(r.queue)-maxQueue:]
 			}
 			r.mu.Unlock()
 			return err
 		}
-	}
-}
-
-// Run flushes on a timer until the context ends or Close is called.
-func (r *Reporter) Run(ctx context.Context) {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	if r.closed {
-		// Already closed before Run began. Returning without closing done is
-		// correct: Close did not wait for us, because it knew we never started.
-		r.mu.Unlock()
-		return
-	}
-	r.running = true
-	r.mu.Unlock()
-	defer close(r.done)
-	ticker := time.NewTicker(flushInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-r.stop:
-			return
-		case <-ticker.C:
-			r.mu.Lock()
-			r.wakes++
-			r.mu.Unlock()
-			// A failed flush is not reported. Telemetry that complained when it
-			// could not be delivered would be worse than telemetry that stays
-			// quiet, because the person cannot act on it either way.
-			_ = r.Flush(ctx)
-		}
-	}
-}
-
-// Close stops the reporter and makes one final flush attempt.
-//
-// The attempt is bounded and its failure ignored: MARSHAL must not hang on exit
-// because a telemetry endpoint is slow.
-func (r *Reporter) Close(ctx context.Context) {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	if r.closed {
-		r.mu.Unlock()
-		return
-	}
-	r.closed = true
-	running := r.running
-	r.mu.Unlock()
-
-	close(r.stop)
-	// Only wait when Run is actually executing. Waiting unconditionally would
-	// block forever on a reporter whose background loop was never started,
-	// which is the shutdown path of any command that authorizes without
-	// launching the workers.
-	if running {
-		<-r.done
-	}
-
-	final, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	_ = r.Flush(final)
-}
-
-// Queued reports how many events are waiting, for tests and diagnostics.
-func (r *Reporter) Queued() int {
-	if r == nil {
-		return 0
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.queue)
-}
-
-// idleCounts reports how often Run woke and how many batches were sent.
-func (r *Reporter) idleCounts() (wakes, sends int) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.wakes, r.sends
-}
-
-// Dropped reports how many events the bound discarded.
-func (r *Reporter) Dropped() int {
-	if r == nil {
-		return 0
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.dropped
-}
-
-// ClassifyError maps an error to a coarse class.
-//
-// This is where detail is deliberately destroyed. The error's message is never
-// read, only its identity, so nothing derived from it can carry a path or a
-// command fragment into a report.
-func ClassifyError(err error) ErrorClass {
-	switch {
-	case err == nil:
-		return ""
-	case errors.Is(err, ErrUnreachable):
-		return ErrorNetwork
-	case errors.Is(err, ErrRateLimited):
-		return ErrorRateLimited
-	case errors.Is(err, ErrRefused):
-		return ErrorAuth
-	case errors.Is(err, ErrState):
-		return ErrorClient
-	default:
-		return ErrorUnknown
 	}
 }

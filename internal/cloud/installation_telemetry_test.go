@@ -78,7 +78,10 @@ func TestInstallationTelemetryContract(t *testing.T) {
 	run := func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
-		go func() { defer close(done); runInstallationTelemetryClient(ctx, c, store, "1.2.3", time.Hour) }()
+		go func() {
+			defer close(done)
+			runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", time.Hour, false)
+		}()
 		for _, kind := range []string{"app_start", "heartbeat"} {
 			select {
 			case e := <-events:
@@ -222,7 +225,7 @@ func TestInstallationTelemetryOptOutAndNewIdentity(t *testing.T) {
 	reporter.Record(KindHeartbeat, TelemetryStandard, "")
 	reporter.Flush(ctx)
 	disabledCtx, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
-	runInstallationTelemetryClient(disabledCtx, c, store, "1.2.3", time.Millisecond)
+	runInstallationTelemetryClientStarted(disabledCtx, c, store, "1.2.3", time.Millisecond, false)
 	cancel()
 	if calls.Load() != 1 {
 		t.Fatal("telemetry continued after disable")
@@ -255,7 +258,7 @@ func TestInstallationTelemetryOfflineBoundedAndNotice(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		runInstallationTelemetryClient(runCtx, c, store, "1.2.3", time.Hour)
+		runInstallationTelemetryClientStarted(runCtx, c, store, "1.2.3", time.Hour, false)
 	}()
 	deadline := time.After(time.Second)
 	for attempts.Load() == 0 {
@@ -363,7 +366,7 @@ func TestInstallationTelemetryRunningProcessObservesEnable(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		runInstallationTelemetryClient(ctx, c, store, "1.2.3", time.Millisecond)
+		runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", time.Millisecond, false)
 	}()
 	// Preference changes come through a separate store, as in another CLI process.
 	enabled, _, err := NewStore(filepath.Dir(store.Path())).SetTelemetryEnabled(ctx, true)

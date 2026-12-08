@@ -290,10 +290,6 @@ func runInstallationTelemetry(ctx context.Context, cfg Config, store *Store, ver
 	runInstallationTelemetryClientStarted(ctx, client, store, version, interval, started)
 }
 
-func runInstallationTelemetryClient(ctx context.Context, client *Client, store *Store, version string, interval time.Duration) {
-	runInstallationTelemetryClientStarted(ctx, client, store, version, interval, false)
-}
-
 func runInstallationTelemetryClientStarted(ctx context.Context, client *Client, store *Store, version string, interval time.Duration, started bool) {
 	client.store = store
 	st, err := store.TelemetryPreference(ctx)
