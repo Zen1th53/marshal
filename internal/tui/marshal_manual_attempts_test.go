@@ -90,13 +90,13 @@ func TestWebStopsManualReviewAndStaleStopDoesNotCancelRetry(t *testing.T) {
 			t.Fatalf("review did not start: %+v", runReceipt(t, w, action))
 		}
 	}
-	stop := func(cap webboard.SettingCapability, n int) {
+	stop := func(cap webboard.SettingCapability, n int, want string) {
 		t.Helper()
 		action := runTestAction(t, w, cap, fmt.Sprintf("%032x", n), webboard.SettingPayload{})
 		if got := w.webWorkCommand(action); got.Status != "done" {
 			t.Fatalf("Stop command: %+v", got)
 		}
-		if r := runReceipt(t, w, action); r.Status != "applied" {
+		if r := runReceipt(t, w, action); r.Status != want {
 			t.Fatalf("Stop receipt: %+v", r)
 		}
 	}
@@ -119,7 +119,7 @@ func TestWebStopsManualReviewAndStaleStopDoesNotCancelRetry(t *testing.T) {
 		!strings.Contains(terminal, a.Deadline.Local().Format("15:04:05")) {
 		t.Fatalf("terminal Activity did not show the deadline and Stop:\n%s", terminal)
 	}
-	stop(cap, 1)
+	stop(cap, 1, "applied")
 	waitManualAttempt(t, w, runID, first, "stopped by owner")
 	if p, _ := service.Snapshot(t.Context(), runID); p.Pause != nil || p.Tasks[0].State != marshal.HandedIn {
 		t.Fatalf("stopped review changed hand-in: %+v", p)
@@ -138,7 +138,7 @@ func TestWebStopsManualReviewAndStaleStopDoesNotCancelRetry(t *testing.T) {
 		}
 	}
 	start(second)
-	stop(cap, 2)
+	stop(cap, 2, "refused")
 	if replacement := mustRunCapability(t, w, "task/stop"); replacement.AttemptID != second {
 		t.Fatalf("stale Stop changed the new attempt: %+v", replacement)
 	}
@@ -182,5 +182,74 @@ func TestManualAttemptRestartMarksOrphanInterrupted(t *testing.T) {
 	stored, err := reopened.Store().GetMarshalRun(t.Context(), reopened.ProjectID(), runID)
 	if err != nil || stored.Value.Tasks[0].State != marshal.HandedIn {
 		t.Fatalf("restart changed an existing hand-in: %+v, %v", stored, err)
+	}
+}
+
+func TestWebManualCheckAndCloseOfferAttemptStop(t *testing.T) {
+	for _, stage := range []string{"check", "close"} {
+		t.Run(stage, func(t *testing.T) {
+			w, rt := receiptTestWorkspace(t, "manual-stop-"+stage)
+			enableManualPlanningForTest(t, w)
+			if _, err := w.ExecuteCommand(t.Context(), "/goal create Verify the docs"); err != nil {
+				t.Fatal(err)
+			}
+			goal, err := w.manualGoal(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, err := w.manualOwner(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			const runID, request = "RUN-check-close", "stage-attempt"
+			p := plan.ExecutionPlan{ID: "PLAN-check-close", ProjectID: rt.Marshal().CanonicalPlanProjectID(), Version: 1,
+				State: plan.StateApproved, Mode: plan.ModeStandard, Goal: plan.BindGoal(goal)}
+			if err := w.store.SavePlan(ctx, p, 0); err != nil {
+				t.Fatal(err)
+			}
+			run := marshal.Run{PlanID: p.ID, PlanVersion: p.Version, State: marshal.Verifying, Settings: marshal.DefaultSettings(),
+				Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.Merged}}}
+			run.Settings.WorkMode = marshal.WorkModeManual
+			service, rev := seedMarshalRunForReceiptTest(t, w, runID, run)
+			ctx, cancel := context.WithTimeout(ctx, time.Minute)
+			defer cancel()
+			started := make(chan struct{}, 1)
+			release := make(chan struct{})
+			defer close(release)
+			ctx = app.WithManualAttemptRequest(app.WithManualAttemptObserver(ctx, func() {
+				started <- struct{}{}
+				<-release
+			}), request)
+			done := make(chan error, 1)
+			go func() {
+				_, err := rt.ManualRunStage(ctx, service, runID, rev, stage, "")
+				done <- err
+			}()
+			select {
+			case <-started:
+			case err := <-done:
+				t.Fatalf("%s finished without starting an attempt: %v", stage, err)
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s did not start", stage)
+			}
+			a := waitManualAttempt(t, w, runID, request, "")
+			deadline, _ := ctx.Deadline()
+			if a.Stage != stage || a.TaskID != "" || a.Phase == "" || !a.Deadline.After(a.Started) || a.Deadline.After(deadline) {
+				t.Fatalf("running %s: %+v", stage, a)
+			}
+			cap := mustRunCapability(t, w, "task/stop")
+			if cap.Target.Kind != "run" || cap.Target.ID != runID || cap.AttemptID != request {
+				t.Fatalf("run Stop capability: %+v", cap)
+			}
+			stop := runTestAction(t, w, cap, "20112233445566778899aabbccddeeff", webboard.SettingPayload{})
+			if result := w.webWorkCommand(stop); result.Status != "done" || runReceipt(t, w, stop).Status != "applied" {
+				t.Fatalf("run Stop: %+v", result)
+			}
+			release <- struct{}{}
+			if err := <-done; err == nil || !strings.Contains(err.Error(), "stopped by owner") {
+				t.Fatalf("%s after Stop: %v", stage, err)
+			}
+			waitManualAttempt(t, w, runID, request, "stopped by owner")
+		})
 	}
 }

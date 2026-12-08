@@ -2551,6 +2551,16 @@
     body.runId = capability.runId; body.attemptId = capability.attemptId; body.payload = payload;
     return body;
   }
+  function stopManualAttempt(capability, button) {
+    var request = newWorkRequest(capability, {});
+    button.disabled = true;
+    settingPost(request, capability.token).then(function (receipt) {
+      return showSettingReceipt(request, receipt);
+    }).catch(function (e) {
+      button.disabled = false;
+      feedback("bad", e.message);
+    });
+  }
   function renderWorkControls(f, id, box) {
     var labels = {"task/stop": "Stop", "task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Change task provider", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
     var caps = workCapabilities(f, id);
@@ -2568,22 +2578,15 @@
       }
       var button = el("button", "ghost", labels[c.op]); button.type = "button";
       button.onclick = function () {
+        if (c.op === "task/stop") {
+          stopManualAttempt(c, button);
+          return;
+        }
         var payload = {};
         if (provider) payload.provider = provider.value.trim();
         if (reason) payload.reason = reason.value.trim();
         if (c.approvalId) payload.approvalId = c.approvalId;
-        var request = newWorkRequest(c, payload);
-        if (c.op === "task/stop") {
-          button.disabled = true;
-          settingPost(request, c.token).then(function (receipt) {
-            return showSettingReceipt(request, receipt);
-          }).catch(function (e) {
-            button.disabled = false;
-            feedback("bad", e.message);
-          });
-        } else {
-          previewSetting(request, button);
-        }
+        previewSetting(newWorkRequest(c, payload), button);
       };
       row.appendChild(button); box.appendChild(row);
     });
@@ -2617,7 +2620,7 @@
   // Run-wide controls sit above Home and Work, so they stay reachable with a
   // card or a drawer open; each one previews and confirms its bound request.
   function renderRunControls(f) {
-    var labels = {"run/pause": "Pause the run", "run/stop": "Stop the run", "run/resume": "Resume the run", "run/close": "Approve delivery", "run/stop-workers": "Stop the run's workers", "run/amend.deny": "Deny the amendment"};
+    var labels = {"task/stop": "Stop Manual attempt", "run/pause": "Pause the run", "run/stop": "Stop the run", "run/resume": "Resume the run", "run/close": "Approve delivery", "run/stop-workers": "Stop the run's workers", "run/amend.deny": "Deny the amendment"};
     renderComposerScopes(f);
     var caps = runCapabilities(f).filter(function (c) { return labels[c.op]; }), box = $("run-controls");
     box.hidden = !caps.length || route.name !== "home" && route.name !== "work";
@@ -2630,11 +2633,19 @@
     clear(box);
     if (!caps.length) return;
     var reason = el("input"); reason.placeholder = "Reason (optional)"; reason.maxLength = 2000; reason.setAttribute("aria-label", "Run action reason");
-    box.appendChild(reason);
+    if (caps.some(function (c) { return c.op !== "task/stop"; })) box.appendChild(reason);
     caps.forEach(function (c) {
       var style = c.op === "run/close" ? "primary" : c.op === "run/resume" ? "ghost" : "ghost danger";
       var b = el("button", style, labels[c.op]); b.type = "button";
-      b.onclick = function () { var payload = {}; if (reason.value.trim()) payload.reason = reason.value.trim(); previewSetting(newWorkRequest(c, payload), b); };
+      b.onclick = function () {
+        if (c.op === "task/stop") {
+          stopManualAttempt(c, b);
+          return;
+        }
+        var payload = {};
+        if (reason.value.trim()) payload.reason = reason.value.trim();
+        previewSetting(newWorkRequest(c, payload), b);
+      };
       box.appendChild(b);
     });
   }

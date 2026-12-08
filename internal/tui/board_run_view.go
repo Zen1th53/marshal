@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
-	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -635,11 +634,8 @@ func waitText(w vm.Waiting, now time.Time) string {
 // steps and requests, and the chat's health.
 func runSideLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	out := []pageLine{v.section("ACTIVITY")}
-	for _, task := range b.Tasks {
-		if slices.ContainsFunc(task.ManualAttempts, func(a marshal.ManualAttempt) bool { return a.Finished.IsZero() }) {
-			out = append(out, pageLine{text: "X  Stop Manual attempt"})
-			break
-		}
+	if b.ManualAttemptRunning {
+		out = append(out, pageLine{text: "X  Stop Manual attempt"})
 	}
 	if len(b.Activity) == 0 {
 		out = append(out, v.dimLine("nothing yet"))

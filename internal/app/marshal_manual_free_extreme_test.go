@@ -320,3 +320,65 @@ func TestManualUnmergedOrderDoesNotBlockLaterOrders(t *testing.T) {
 		}
 	}
 }
+
+func TestStoppedManualMergeSettlesPublishedDelivery(t *testing.T) {
+	for _, fault := range []string{"stop", "restart"} {
+		t.Run(fault, func(t *testing.T) {
+			manualReviewStub(t)
+			ctx, r, service, order := manualOrderFixture(t, func() bool { return true })
+			stage := func(ctx context.Context, name string) error {
+				row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), order.RunID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = r.ManualRunStage(ctx, service, order.RunID, row.Revision, name, order.TaskID)
+				return err
+			}
+			if err := stage(ctx, "build"); err != nil {
+				t.Fatal(err)
+			}
+			ownerFile := filepath.Join(r.ProjectRoot(), "owner-notes.txt")
+			if err := os.WriteFile(ownerFile, []byte("mine"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			const request = "published-merge"
+			reached := false
+			service.AfterLifecycleEffect = func(kind, _ string) error {
+				if kind != "close" {
+					return nil
+				}
+				reached = true
+				if fault == "restart" {
+					return fmt.Errorf("lost process after publication")
+				}
+				if stopped, err := r.StopManualAttempt(ctx, order.RunID, request); err != nil || !stopped {
+					t.Fatalf("Stop after publication = %v, %v", stopped, err)
+				}
+				return nil
+			}
+			_ = stage(WithManualAttemptRequest(ctx, request), "merge")
+			if !reached {
+				t.Fatal("merge did not publish")
+			}
+			before, rev, err := service.load(ctx, order.RunID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fault == "restart" {
+				if before.Operation == nil {
+					t.Fatal("missing published close intent")
+				}
+				if _, _, err := service.recoverOperation(ctx, order.RunID, before, rev); err != nil {
+					t.Fatal(err)
+				}
+			}
+			after, err := service.Snapshot(ctx, order.RunID)
+			if err != nil || after.State != marshal.Closed || after.Operation != nil {
+				t.Fatalf("published run state = %s, retained operation = %v, err = %v", after.State, after.Operation != nil, err)
+			}
+			if data, err := os.ReadFile(ownerFile); err != nil || string(data) != "mine" {
+				t.Fatalf("owner notes = %q, %v", data, err)
+			}
+		})
+	}
+}

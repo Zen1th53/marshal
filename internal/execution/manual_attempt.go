@@ -1,0 +1,73 @@
+package execution
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+type manualTaskAttemptKey struct{}
+
+// WithManualTaskAttempt binds a governed Manual build to its owner attempt.
+func WithManualTaskAttempt(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, manualTaskAttemptKey{}, id)
+}
+
+func manualTaskAttempt(ctx context.Context) string {
+	id, _ := ctx.Value(manualTaskAttemptKey{}).(string)
+	return id
+}
+
+// SettleInterruptedManualTask retires the selected worker attempt before
+// Marshal makes a stopped build available again.
+func (e *Engine) SettleInterruptedManualTask(ctx context.Context, runID, taskID, attemptID string) error {
+	e.operationMu.Lock()
+	defer e.operationMu.Unlock()
+	if _, active := e.activeRuns[runID]; active {
+		return fmt.Errorf("%w: run %s is already executing", ErrRunConflict, runID)
+	}
+	run, err := e.store.GetRun(ctx, runID)
+	if err != nil {
+		return err
+	}
+	task, ok := run.Tasks[taskID]
+	switch task.State {
+	case TaskRunning, TaskFailed:
+		// A crash can leave the worker recorded as running. A failure is
+		// retryable here only when the exact Manual attempt was interrupted.
+	default:
+		return nil
+	}
+	if !ok || attemptID == "" || task.ManualAttemptID != attemptID || run.SelectedTask != taskID ||
+		run.ParentRunID != "" || run.Delivery != DeliveryPreserveBranch || task.NativeTurn != nil ||
+		(run.State != RunRunning && run.State != RunPaused && run.State != RunFailed) {
+		return fmt.Errorf("%w: cannot settle the interrupted Manual task %s", ErrRunConflict, taskID)
+	}
+	if task.State == TaskFailed {
+		if len(run.Failures) == 0 {
+			return fmt.Errorf("%w: missing interruption for Manual task %s", ErrRunConflict, taskID)
+		}
+		failure := run.Failures[len(run.Failures)-1]
+		if failure.TaskID != taskID || failure.Stage != "EXECUTE" || failure.Reason != task.LastFailureReason || !failure.Recoverable {
+			return fmt.Errorf("%w: task %s did not record a retryable interruption", ErrRunConflict, taskID)
+		}
+	}
+	now := time.Now().UTC()
+	if task.ApprovalID != "" {
+		if _, _, err := e.approvals.CloseApproval(task.ApprovalID, "Manual worker interrupted", now); err != nil {
+			return err
+		}
+	}
+	task.State = TaskPending
+	task.ApprovalRequired = true
+	task.ApprovalID, task.LeaseID, task.WorktreePath = "", "", ""
+	task.StartedAt, task.CompletedAt = nil, nil
+	task.CollectedEvidence = nil
+	task.LastFailureReason, task.ManualAttemptID = "", ""
+	task.InterruptedAttempt = task.Attempts
+	task.UpdatedAt = now
+	run.Tasks[taskID] = task
+	run.State, run.CurrentPhase, run.SelectedTask = RunPaused, PhasePaused, ""
+	run.EndedAt = nil
+	return e.persistRun(ctx, &run)
+}

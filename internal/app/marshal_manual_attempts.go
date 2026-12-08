@@ -29,6 +29,7 @@ func WithManualAttemptObserver(ctx context.Context, notify func()) context.Conte
 
 type liveManualAttempt struct {
 	runID  string
+	ctx    context.Context
 	cancel context.CancelCauseFunc
 }
 
@@ -49,6 +50,7 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 	now := time.Now().UTC()
 	phase := map[string]string{
 		"build": "starting worker", "review": "reviewing hand-in", "merge": "integrating hand-in",
+		"check": "checking integration", "close": "delivering run",
 	}[stage]
 	a := marshal.ManualAttempt{RequestID: id, RunID: runID, TaskID: task, Stage: stage, Phase: phase, Started: now, Deadline: now.Add(limit)}
 	if deadline, ok := ctx.Deadline(); ok && deadline.Before(a.Deadline) {
@@ -63,7 +65,7 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 		if reg.live == nil {
 			reg.live = make(map[string]liveManualAttempt)
 		}
-		reg.live[id] = liveManualAttempt{runID, cancel}
+		reg.live[id] = liveManualAttempt{runID, attemptCtx, cancel}
 	}
 	reg.mu.Unlock()
 	if err != nil {
@@ -107,7 +109,7 @@ func (r *Runtime) StopManualAttempt(ctx context.Context, runID, request string) 
 	reg := &r.manualAttempts
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
-	if a, ok := reg.live[request]; ok && a.runID == runID {
+	if a, ok := reg.live[request]; ok && a.runID == runID && a.ctx.Err() == nil {
 		a.cancel(errManualAttemptStopped)
 		return true, nil
 	}
@@ -191,6 +193,17 @@ func (s *MarshalService) recoverManualAttempt(ctx context.Context, a marshal.Man
 		}
 		t = &run.Tasks[i]
 	}
+	if !marshal.ManualSafeguardsOptional && t.Mode == marshal.Governed && s.runtime != nil {
+		parts, err := s.runtime.process05Runs(ctx, run)
+		if err != nil {
+			return err
+		}
+		if len(parts) > 0 {
+			if err := s.runtime.Execution().Engine().SettleInterruptedManualTask(ctx, parts[0].RunID, a.TaskID, a.RequestID); err != nil {
+				return err
+			}
+		}
+	}
 	// Leave the old branch and checkout reachable, including uncommitted
 	// edits. A new explicit build gets its own branch and evidence attempt.
 	if err := marshal.SetTaskState(t, marshal.Queued); err != nil {
@@ -227,7 +240,7 @@ func manualAttemptStage(stage string) string {
 	switch strings.TrimSuffix(stage, ".skip-tests") {
 	case "build":
 		return "build"
-	case "review", "merge":
+	case "review", "merge", "check", "close":
 		return stage
 	default:
 		return ""

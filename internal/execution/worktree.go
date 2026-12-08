@@ -37,6 +37,11 @@ func (e *Engine) prepareTaskWorktree(ctx context.Context, run ExecutionRun, task
 		baseCommit = task.BaseCommit
 	}
 	request := model.WorktreeRequest{TaskID: taskWorktreeID(run, task), Branch: statepath.RefName + "/" + run.RunID + "/" + task.TaskID, BaseCommit: baseCommit}
+	if task.InterruptedAttempt > 0 {
+		retry := fmt.Sprintf("%s-retry-%d", task.CanonicalTaskID, task.InterruptedAttempt)
+		request.Branch = fmt.Sprintf("%s/%s/%s", statepath.RefName, run.RunID, retry)
+		request.TaskID = branchTaskID(retry)
+	}
 	if task.NativeTurn != nil {
 		// The live provider may already have changed its worktree after approval.
 		// Reuse only the exact persisted path, branch, and base commit; Prepare

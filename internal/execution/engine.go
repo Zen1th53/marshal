@@ -746,6 +746,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			// Transition task to running
 			t.State = TaskRunning
 			t.Attempts++
+			t.ManualAttemptID = manualTaskAttempt(ctx)
 			now := time.Now().UTC()
 			t.StartedAt = &now
 			// Persist the revision the harness will receive. A store snapshot
@@ -923,7 +924,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 					Stage:         "EXECUTE",
 					Reason:        t.LastFailureReason,
 					Timestamp:     time.Now().UTC(),
-					Recoverable:   false,
+					Recoverable:   t.ManualAttemptID != "" && ctx.Err() != nil && errors.Is(execErr, ctx.Err()),
 					ProviderLimit: result.ProviderLimit,
 				})
 			} else {

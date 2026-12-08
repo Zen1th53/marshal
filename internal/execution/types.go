@@ -253,6 +253,10 @@ type TaskExecution struct {
 	StartedAt         *time.Time         `json:"started_at,omitempty"`
 	CompletedAt       *time.Time         `json:"completed_at,omitempty"`
 	UpdatedAt         time.Time          `json:"updated_at"`
+
+	// ManualAttemptID ties worker interruption to the exact owner request.
+	ManualAttemptID    string `json:"manual_attempt_id,omitempty"`
+	InterruptedAttempt int    `json:"interrupted_attempt,omitempty"`
 }
 
 // NativeTurnBinding is the durable, redacted identity of an in-flight native
