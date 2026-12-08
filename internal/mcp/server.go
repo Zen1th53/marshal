@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
@@ -22,20 +21,20 @@ import (
 const ProtocolVersion2026 = "2026-07-28"
 
 type Server struct {
-	proposalCall       func(context.Context, string, json.RawMessage) (json.RawMessage, error)
-	chatPermission     func(context.Context, json.RawMessage) (json.RawMessage, error)
-	role               string
-	boundRunID         string
-	workerTaskID       string
-	workerBinding      app.KnowledgeBinding
-	workerBindingErr   error
-	scopedKnowledge    bool
-	runtime            *app.Runtime
-	authManager        *auth.Manager
-	rateLimiter        *ratelimit.RateLimiter
-	concurrencyLimiter *ratelimit.ConcurrencyLimiter
-	workerCaller       *auth.Principal
-	workerValidate     func(context.Context) error
+	proposalCall     func(context.Context, string, json.RawMessage) (json.RawMessage, error)
+	chatPermission   func(context.Context, json.RawMessage) (json.RawMessage, error)
+	role             string
+	boundRunID       string
+	workerTaskID     string
+	workerBinding    app.KnowledgeBinding
+	workerBindingErr error
+	scopedKnowledge  bool
+	runtime          *app.Runtime
+	authManager      *auth.Manager
+	rateLimiter      *ratelimit.RateLimiter
+
+	workerCaller   *auth.Principal
+	workerValidate func(context.Context) error
 	// codexClient is set when the stdio client that opened this session is
 	// Codex (marshalResultContent). Only the stdio loop, which handles one
 	// request at a time, writes it.
@@ -44,18 +43,16 @@ type Server struct {
 
 func NewServer(runtime *app.Runtime) *Server {
 	return &Server{
-		runtime:            runtime,
-		rateLimiter:        ratelimit.NewRateLimiter(50, 100, 10*time.Minute),
-		concurrencyLimiter: ratelimit.NewConcurrencyLimiter(50),
+		runtime:     runtime,
+		rateLimiter: ratelimit.NewRateLimiter(50, 100),
 	}
 }
 
 func NewServerWithAuth(runtime *app.Runtime, authManager *auth.Manager) *Server {
 	return &Server{
-		runtime:            runtime,
-		authManager:        authManager,
-		rateLimiter:        ratelimit.NewRateLimiter(50, 100, 10*time.Minute),
-		concurrencyLimiter: ratelimit.NewConcurrencyLimiter(50),
+		runtime:     runtime,
+		authManager: authManager,
+		rateLimiter: ratelimit.NewRateLimiter(50, 100),
 	}
 }
 
