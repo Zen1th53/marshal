@@ -36,8 +36,8 @@ func TestFamilyCoversLiveLabels(t *testing.T) {
 		{"Gemini", "", false},
 		{"Gemini", "google/gemini-4-argon-high", true},
 	} {
-		if got := FamilyCovers(c.family, c.model); got != c.want {
-			t.Errorf("FamilyCovers(%q, %q) = %v, want %v", c.family, c.model, got, c.want)
+		if got := (familyMatch(c.family, c.model) > 0); got != c.want {
+			t.Errorf("(familyMatch(%q, %q) > 0) = %v, want %v", c.family, c.model, got, c.want)
 		}
 	}
 }

@@ -47,12 +47,6 @@ func agyAsksToSignIn(out []byte) bool {
 	return strings.Contains(s, "authentication required") || strings.Contains(s, "please sign in") || strings.Contains(s, "not signed in")
 }
 
-// FamilyCovers reports whether a family window applies to model id: the
-// family's name, or one of its " and " parts, is the id's leading words
-// ("Claude and GPT" covers claude-opus-5-5-high and gpt-oss-120b; "Gemini"
-// covers every gemini-*; "Gemini 4 Argon" covers gemini-4-argon-high).
-func FamilyCovers(family, model string) bool { return familyMatch(family, model) > 0 }
-
 // familyMatch is how many characters of model the family names (its longest
 // covering part); 0 when it does not cover model.
 func familyMatch(family, model string) int {
