@@ -103,7 +103,7 @@ func TestStderrBufferKeepsFirstAndLastBytes(t *testing.T) {
 func TestSandboxedRunnerWrapsExactCommandAndPreservesProcessInputs(t *testing.T) {
 	process := &captureProcessRunner{}
 	wrapper := &captureWrapper{}
-	runner := NewSandboxed(process, wrapper, model.SandboxRequest{Worktree: "/task"})
+	runner := NewObservedSandboxed(process, wrapper, model.SandboxRequest{Worktree: "/task"}, nil)
 	heartbeat := func() {}
 	result, err := runner.Run(context.Background(), adapter.Command{
 		Path: "/usr/bin/codex", Args: []string{"exec"}, Stdin: []byte("prompt"),

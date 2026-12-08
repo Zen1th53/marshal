@@ -32,7 +32,7 @@ func TestOpenCodeWorkerKeepsTrustedRuntimeProviderAndExactRelay(t *testing.T) {
 	t.Setenv("OPENCODE_CONFIG_CONTENT", `{"provider":{"host-import":{"npm":"forbidden"}}}`)
 	trusted := `{"provider":{"ollama":{"npm":"@ai-sdk/openai-compatible","options":{"baseURL":"http://127.0.0.1:11434/v1"},"models":{"qwythos-9b":{"name":"qwythos-9b"}}}},"mcp":{"other":{"type":"local","command":["/bin/true"]},"marshal":{"type":"local","command":["/forbidden/stale-relay"]}}}`
 	process := &configCaptureProcess{}
-	runner := worker.NewSandboxed(process, sandbox.NewBwrap("/usr/bin/bwrap"), model.SandboxRequest{Worktree: tree, ExtraEnv: []string{"OPENCODE_CONFIG_CONTENT=" + trusted, "UNCHANGED_RUNTIME=value"}})
+	runner := worker.NewObservedSandboxed(process, sandbox.NewBwrap("/usr/bin/bwrap"), model.SandboxRequest{Worktree: tree, ExtraEnv: []string{"OPENCODE_CONFIG_CONTENT=" + trusted, "UNCHANGED_RUNTIME=value"}}, nil)
 	ctx := sessionmcp.WithWorker(t.Context(), tree, "TASK-local-provider", "LEASE-fixture")
 	if _, err := opencode.NewWithModel("/bin/true", runner, "ollama/qwythos-9b").Run(ctx, adapter.Request{TaskID: "TASK-local-provider", Title: "capture only", Worktree: tree}); err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestOpenCodeWorkerRefusesMalformedOrAmbiguousConfigurationBeforeLaunch(t *t
 					return
 				}
 				process := &configCaptureProcess{}
-				runner := worker.NewSandboxed(process, sandbox.NewBwrap("/usr/bin/bwrap"), model.SandboxRequest{Worktree: tree, ExtraEnv: env})
+				runner := worker.NewObservedSandboxed(process, sandbox.NewBwrap("/usr/bin/bwrap"), model.SandboxRequest{Worktree: tree, ExtraEnv: env}, nil)
 				_, err := opencode.NewWithModel("/bin/true", runner, "ollama/qwythos-9b").Run(ctx, adapter.Request{TaskID: "TASK-refuse-config", Title: "must not launch", Worktree: tree})
 				if err == nil || process.calls != 0 {
 					t.Fatalf("invalid runtime config launched: error=%v calls=%d", err, process.calls)
