@@ -5,9 +5,34 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestApprovalRefreshRefusesEscapingFile(t *testing.T) {
+	dir := t.TempDir()
+	am := NewApprovalManager(dir)
+	a, err := am.RequestApproval(ApprovalRequest{RunID: "run", TaskID: "task", OperationType: "write"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(dir, a.ApprovalID+".json")
+	outside := filepath.Join(t.TempDir(), "record.json")
+	if err := os.Rename(record, outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, record); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := am.GetApproval(a.ApprovalID); err == nil {
+		t.Fatal("approval read succeeded outside its storage directory")
+	}
+	if _, err := am.ListApprovals(); err == nil {
+		t.Fatal("approval listing read a record outside its storage directory")
+	}
+}
 
 func TestDurableApprovalBindingAndOneTimeDecision(t *testing.T) {
 	dir := t.TempDir()

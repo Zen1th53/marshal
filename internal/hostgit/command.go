@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -92,12 +93,18 @@ func command(ctx context.Context, dir string, standardExcludes bool, args ...str
 	for _, key := range strings.Split(string(output), "\x00") {
 		lower := strings.ToLower(key)
 		if strings.HasPrefix(lower, "filter.") {
+			value := ""
 			switch {
 			case strings.HasSuffix(lower, ".clean"), strings.HasSuffix(lower, ".smudge"), strings.HasSuffix(lower, ".process"):
-				flags = append(flags, "-c", key+"=")
 			case strings.HasSuffix(lower, ".required"):
-				flags = append(flags, "-c", key+"=false")
+				value = "false"
+			default:
+				continue
 			}
+			if strings.ContainsRune(key, '=') {
+				return nil, fmt.Errorf("cannot disable Git filter with an ambiguous configuration key")
+			}
+			flags = append(flags, "-c", key+"="+value)
 		}
 		if strings.HasPrefix(lower, "merge.") && strings.HasSuffix(lower, ".driver") && len(args) > 0 && args[0] == "merge" && (len(args) == 1 || args[1] != "--abort") {
 			return nil, fmt.Errorf("host merge requires built-in merge drivers")
@@ -148,7 +155,7 @@ func repositoryPaths(dir string, discover bool) (string, string, error) {
 				return "", "", fmt.Errorf("Git metadata entry .git is a symlink")
 			}
 			if info.Mode().IsRegular() {
-				data, err := os.ReadFile(metadata)
+				data, err := readRepositoryDescriptor(root, ".git")
 				if err != nil {
 					return "", "", err
 				}
@@ -185,6 +192,20 @@ func repositoryPaths(dir string, discover bool) (string, string, error) {
 		}
 		root = parent
 	}
+}
+
+func readRepositoryDescriptor(dir, name string) ([]byte, error) {
+	f, err := os.OpenInRoot(dir, name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	const maxDescriptorBytes = 16 << 10
+	data, err := io.ReadAll(io.LimitReader(f, maxDescriptorBytes+1))
+	if err == nil && len(data) > maxDescriptorBytes {
+		return nil, fmt.Errorf("Git descriptor %s exceeds %d bytes", name, maxDescriptorBytes)
+	}
+	return data, err
 }
 
 // Fallback identity for commits MARSHAL records for its own bookkeeping on a

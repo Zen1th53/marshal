@@ -143,6 +143,21 @@ func TestSettings(t *testing.T) {
 	}
 }
 
+func TestSettingsRejectPathOutsideAdapter(t *testing.T) {
+	h := Host{StateDir: t.TempDir()}
+	if err := os.Mkdir(h.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	write(t, other, SettingsFile, `{"push":"gated"}`)
+	if err := os.Symlink(filepath.Join(other, SettingsFile), filepath.Join(h.Dir(), SettingsFile)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.LoadSettings(); err == nil || got != DefaultSettings() {
+		t.Fatalf("escaped settings = %+v, %v", got, err)
+	}
+}
+
 // TestReceiptValidatesAgainstChangedCommit is the adapter-level core of the
 // cross-task check: evidence on ledger.go recorded at the base, then another
 // commit changes ledger.go, and validation of the receipt against that commit

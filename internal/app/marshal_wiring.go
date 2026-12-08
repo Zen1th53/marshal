@@ -220,12 +220,13 @@ func marshalHarnessName(worker string) string {
 // installedCLIVersion asks a worker's CLI for its version. `--version` is
 // answered locally by every supported CLI and opens no provider session.
 func installedCLIVersion(ctx context.Context, worker string) string {
-	if worker == "claude-code" {
-		worker = "claude"
+	provider, ok := providerspec.ByHarness(worker)
+	if !ok {
+		return ""
 	}
 	versionCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := workerlaunch.Output(exec.CommandContext(versionCtx, worker, "--version"))
+	out, err := workerlaunch.Output(exec.CommandContext(versionCtx, provider.Binary, "--version"))
 	if err != nil {
 		return ""
 	}

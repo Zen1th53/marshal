@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -317,6 +318,14 @@ func marshalTypoSuggestion(word string) string {
 // commandTypoSuggestion shares the distance-two typo policy. Marshal also
 // accepts unique prefixes; provider grammar deliberately requires exact verbs.
 func commandTypoSuggestion(word string, subcommands []string, allowPrefix bool) string {
+	longest := 0
+	for _, sub := range subcommands {
+		longest = max(longest, utf8.RuneCountInString(sub))
+	}
+	// A distance-two match is at most two runes longer than a known verb.
+	if len(word) > utf8.UTFMax*(longest+2) {
+		return ""
+	}
 	word = strings.ToLower(word)
 	prefix, prefixes := "", 0
 	closest, best := "", 3
@@ -324,7 +333,7 @@ func commandTypoSuggestion(word string, subcommands []string, allowPrefix bool) 
 		if word == sub {
 			return ""
 		}
-		if len([]rune(word)) >= 3 && strings.HasPrefix(sub, word) {
+		if utf8.RuneCountInString(word) >= 3 && strings.HasPrefix(sub, word) {
 			prefix, prefixes = sub, prefixes+1
 		}
 		if distance := marshalEditDistance(word, sub); distance < best {

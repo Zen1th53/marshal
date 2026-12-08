@@ -110,6 +110,7 @@ func visitBlobs(ctx context.Context, dir, commit string, files []string, limit i
 }
 
 func scanBlobs(r *bufio.Reader, files []string, limit int64, visit func(path, text, unread string)) error {
+	limit = min(limit, ImportByteLimit)
 	buffer := make([]byte, 32<<10)
 	for _, f := range files {
 		if strings.ContainsAny(f, "\r\n") {

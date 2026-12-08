@@ -69,13 +69,13 @@ func capture(dir string) (repositoryIdentity, error) {
 		return pin, err
 	}
 	if info.Mode().IsRegular() {
-		data, err := os.ReadFile(filepath.Join(root, ".git"))
+		data, err := readRepositoryDescriptor(root, ".git")
 		if err != nil {
 			return pin, err
 		}
 		pin.Pointer = string(data)
 	}
-	data, err := os.ReadFile(filepath.Join(metadata, "commondir"))
+	data, err := readRepositoryDescriptor(metadata, "commondir")
 	if err == nil {
 		pin.CommonPointer = string(data)
 		pin.Common = filepath.Clean(filepath.Join(metadata, strings.TrimSpace(string(data))))
@@ -156,9 +156,31 @@ func RestoreRepository(repository, tree string) error {
 }
 
 func verify(pin repositoryIdentity) error {
-	current, err := capture(pin.Worktree)
-	if err != nil || current != pin {
-		return fmt.Errorf("task Git metadata identity changed")
+	changed := fmt.Errorf("task Git metadata identity changed")
+	for _, entry := range []struct {
+		path string
+		want fileIdentity
+	}{
+		{pin.Worktree, pin.Root}, {filepath.Join(pin.Worktree, ".git"), pin.Descriptor}, {pin.Gitdir, pin.Metadata}, {pin.Common, pin.Shared},
+	} {
+		current, err := identity(entry.path)
+		if err != nil || current != entry.want {
+			return changed
+		}
+		resolved, err := filepath.EvalSymlinks(entry.path)
+		if err != nil || resolved != entry.path {
+			return changed
+		}
+	}
+	if pin.Pointer != "" {
+		data, err := readRepositoryDescriptor(pin.Worktree, ".git")
+		if err != nil || string(data) != pin.Pointer {
+			return changed
+		}
+	}
+	data, err := readRepositoryDescriptor(pin.Gitdir, "commondir")
+	if (err != nil && !os.IsNotExist(err)) || string(data) != pin.CommonPointer {
+		return changed
 	}
 	return nil
 }

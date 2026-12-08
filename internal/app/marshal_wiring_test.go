@@ -32,6 +32,7 @@ func TestMarshalWiredEveryTierHasIndependentRoles(t *testing.T) {
 }
 
 func TestInstalledCLIVersionUsesClaudeBinaryForProcess05Harness(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nprintf 'claude-test 1.0\\n'\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -39,6 +40,12 @@ func TestInstalledCLIVersionUsesClaudeBinaryForProcess05Harness(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if got := installedCLIVersion(t.Context(), "claude-code"); got != "claude-test 1.0" {
 		t.Fatalf("claude-code harness version = %q", got)
+	}
+}
+
+func TestInstalledCLIVersionRejectsNonProviderExecutable(t *testing.T) {
+	if got := installedCLIVersion(t.Context(), "/usr/bin/git"); got != "" {
+		t.Fatalf("non-provider version = %q", got)
 	}
 }
 

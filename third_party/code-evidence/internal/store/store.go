@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,13 +128,36 @@ func Open(ctx context.Context, dir, repoAbs string) (*Store, error) {
 	if err := checkOwner(st); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(cdir, "store.db")
-	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("store: %s is not a regular file", path)
+	if st.Mode().Perm()&0o022 != 0 {
+		return nil, fmt.Errorf("store: directory is writable by other users")
 	}
+	root, err := os.OpenRoot(cdir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	for _, name := range []string{"store.db", "store.db-wal", "store.db-shm", "store.db-journal"} {
+		fi, err := root.Lstat(name)
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+		if err == nil && !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("store: %s is not a regular file", name)
+		}
+	}
+	file, err := root.OpenFile("store.db", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	modeErr := file.Chmod(0o600)
+	if err := errors.Join(modeErr, file.Close()); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(cdir, "store.db")
+	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
 	// busy_timeout must precede journal_mode(WAL): switching to WAL needs
 	// a lock and must wait rather than fail under contention.
-	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)" +
+	dsn := uri.String() + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)" +
 		"&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=secure_delete(1)&_pragma=temp_store(2)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -145,7 +169,6 @@ func Open(ctx context.Context, dir, repoAbs string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	_ = os.Chmod(path, 0o600)
 	return s, nil
 }
 

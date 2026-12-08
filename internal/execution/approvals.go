@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -637,7 +638,12 @@ func (am *ApprovalManager) ListApprovals() ([]RuntimeApproval, error) {
 	defer unlock()
 
 	if am.dir != "" {
-		entries, err := os.ReadDir(am.dir)
+		root, err := am.openStorage()
+		if err != nil {
+			return nil, err
+		}
+		defer root.Close()
+		entries, err := fs.ReadDir(root.FS(), ".")
 		if err != nil {
 			return nil, fmt.Errorf("list durable approvals: %w", err)
 		}
@@ -645,7 +651,7 @@ func (am *ApprovalManager) ListApprovals() ([]RuntimeApproval, error) {
 			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 				continue
 			}
-			data, err := os.ReadFile(filepath.Join(am.dir, entry.Name()))
+			data, err := root.ReadFile(entry.Name())
 			if err != nil {
 				return nil, fmt.Errorf("read durable approval %s: %w", entry.Name(), err)
 			}
@@ -768,6 +774,20 @@ func (am *ApprovalManager) lockStorageContext(ctx context.Context) (func(), erro
 	}
 	return func() { _ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN); _ = file.Close() }, nil
 }
+
+func (am *ApprovalManager) openStorage() (*os.Root, error) {
+	dir, err := filepath.Abs(am.dir)
+	if err != nil {
+		return nil, err
+	}
+	parent, err := os.OpenRoot(filepath.Dir(dir))
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	return parent.OpenRoot(filepath.Base(dir))
+}
+
 func (am *ApprovalManager) refresh(id string) error {
 	if am.dir == "" {
 		return nil
@@ -775,7 +795,16 @@ func (am *ApprovalManager) refresh(id string) error {
 	if id == "" || filepath.Base(id) != id {
 		return ErrRunInvalid
 	}
-	raw, err := os.ReadFile(filepath.Join(am.dir, id+".json"))
+	root, err := am.openStorage()
+	if os.IsNotExist(err) {
+		delete(am.approvals, id)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	raw, err := root.ReadFile(id + ".json")
 	if os.IsNotExist(err) {
 		delete(am.approvals, id)
 		return nil

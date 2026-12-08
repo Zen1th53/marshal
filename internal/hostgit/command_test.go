@@ -24,6 +24,43 @@ func TestHostGitRefusesSymlinkedMetadataEntry(t *testing.T) {
 	}
 }
 
+func TestHostGitRejectsAmbiguousFilterConfiguration(t *testing.T) {
+	repo := testgit.New(t)
+	cmd := exec.Command("git", "-C", repo.Path(), "config", "--add", "filter.fixture=part.clean", "")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("write filter fixture: %v: %s", err, out)
+	}
+	if _, err := Command(t.Context(), repo.Path(), "status"); err == nil || !strings.Contains(err.Error(), "ambiguous configuration key") {
+		t.Fatalf("ambiguous filter error = %v", err)
+	}
+}
+
+func TestHostGitRejectsChangedWorktreeDescriptor(t *testing.T) {
+	repo := testgit.New(t)
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := filepath.Join(parent, "tree")
+	cmd := exec.Command("git", "-C", repo.Path(), "worktree", "add", "--detach", tree, "HEAD")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("create linked worktree: %v: %s", err, out)
+	}
+	if err := RecordRepository(repo.Path(), tree); err != nil {
+		t.Fatal(err)
+	}
+	if err := RestoreRepository(repo.Path(), tree); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tree, ".git"), []byte("gitdir: "+outside+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Command(t.Context(), tree, "status"); err == nil || !strings.Contains(err.Error(), "metadata identity changed") {
+		t.Fatalf("changed worktree descriptor error = %v", err)
+	}
+}
+
 func TestHostGitDisablesFiltersAndSigning(t *testing.T) {
 	for _, key := range []string{"filter.delivery.clean", "filter.delivery.process", "gpg.program"} {
 		t.Run(key, func(t *testing.T) {

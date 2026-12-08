@@ -137,6 +137,9 @@ func (b *Bwrap) Wrap(request model.SandboxRequest, command []string) (model.Comm
 			(!pathWithin("/home/marshal", bind.Target) && source != bind.Target && !request.WorkerMCPMask.Allows(source, bind.Target, worktree)) {
 			return model.CommandSpec{}, fmt.Errorf("%w: invalid read-only bind %s -> %s", model.ErrInvalid, bind.Source, bind.Target)
 		}
+		if isForbiddenCredentialPath(source) && !request.WorkerMCPMask.Allows(source, bind.Target, worktree) {
+			return model.CommandSpec{}, fmt.Errorf("%w: read-only bind to credential file forbidden: %s -> %s", model.ErrInvalid, source, bind.Target)
+		}
 		info, err := os.Stat(source)
 		if err != nil {
 			return model.CommandSpec{}, fmt.Errorf("%w: inspect read-only bind %s: %v", model.ErrInvalid, bind.Source, err)

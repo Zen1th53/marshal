@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -100,8 +101,17 @@ func outsideReadExcluded(folder, home, project string) bool {
 		if sameOrWithin(system, folder) {
 			return true
 		}
+		if resolved, err := filepath.EvalSymlinks(system); err == nil && (sameOrWithin(resolved, folder) || within(folder, resolved)) {
+			return true
+		}
 	}
-	if folder == "/" || folder == "/tmp" || folder == "/home" || (home != "" && sameOrWithin(folder, home)) {
+	for _, broad := range []string{"/tmp", "/home"} {
+		resolved, _ := filepath.EvalSymlinks(broad)
+		if folder == broad || folder == resolved {
+			return true
+		}
+	}
+	if folder == "/" || (home != "" && sameOrWithin(folder, home)) {
 		return true
 	}
 	if project != "" && (sameOrWithin(folder, project) || sameOrWithin(project, folder)) {
@@ -110,7 +120,7 @@ func outsideReadExcluded(folder, home, project string) bool {
 	// MARSHAL's own temporary state (honeypot homes with synthetic
 	// credentials, probe worktrees, schema files) is named in evidence a
 	// verifier reads; it is never an owner's outside folder.
-	if tmp := filepath.Clean(os.TempDir()); within(tmp, folder) {
+	if tmp, err := filepath.EvalSymlinks(os.TempDir()); err == nil && within(tmp, folder) {
 		rel, _ := filepath.Rel(tmp, folder)
 		if strings.HasPrefix(strings.SplitN(rel, string(filepath.Separator), 2)[0], "marshal") {
 			return true
@@ -118,7 +128,11 @@ func outsideReadExcluded(folder, home, project string) bool {
 	}
 	if home != "" {
 		for _, name := range credentialRootNames {
-			if sameOrWithin(filepath.Join(home, name), folder) {
+			path := filepath.Join(home, name)
+			if sameOrWithin(path, folder) {
+				return true
+			}
+			if resolved, err := filepath.EvalSymlinks(path); err == nil && sameOrWithin(resolved, folder) {
 				return true
 			}
 		}
@@ -129,7 +143,12 @@ func outsideReadExcluded(folder, home, project string) bool {
 // outsideReadMasks lists what to hide inside one mounted folder: credential
 // roots below it, MARSHAL state directories, credential-named files and Unix
 // sockets among its direct children, and every explicitly denied folder.
-func outsideReadMasks(folder, home string, denied []string) (dirs, files []string) {
+func outsideReadMasks(folder, home string, denied []string) (dirs, files []string, err error) {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
 	add := func(path string, info os.FileInfo) {
 		if info.IsDir() {
 			dirs = append(dirs, path)
@@ -139,10 +158,11 @@ func outsideReadMasks(folder, home string, denied []string) (dirs, files []strin
 	}
 	seen := map[string]bool{}
 	consider := func(path string) {
-		if seen[path] || !within(folder, path) {
+		rel, err := filepath.Rel(folder, path)
+		if err != nil || rel == "." || !filepath.IsLocal(rel) || seen[path] {
 			return
 		}
-		info, err := os.Lstat(path)
+		info, err := root.Lstat(rel)
 		if err != nil || info.Mode()&os.ModeSymlink != 0 {
 			// A link is resolved inside the sandbox, where its target is
 			// either masked at its own path or not mounted at all.
@@ -153,15 +173,19 @@ func outsideReadMasks(folder, home string, denied []string) (dirs, files []strin
 	}
 	if home != "" {
 		for _, name := range credentialRootNames {
-			consider(filepath.Join(home, name))
+			path := filepath.Join(home, name)
+			consider(path)
+			if resolved, err := filepath.EvalSymlinks(path); err == nil {
+				consider(resolved)
+			}
 		}
 	}
 	for _, path := range denied {
 		consider(path)
 	}
-	entries, err := os.ReadDir(folder)
+	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
-		return dirs, files
+		return nil, nil, err
 	}
 	for _, entry := range entries {
 		name := entry.Name()
@@ -172,5 +196,5 @@ func outsideReadMasks(folder, home string, denied []string) (dirs, files []strin
 			consider(path)
 		}
 	}
-	return dirs, files
+	return dirs, files, nil
 }
