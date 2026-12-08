@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,7 +41,47 @@ func TestPlannerNoticeGuardDetectsIgnoredFilesAndSkipsGeneratedCaches(t *testing
 			t.Fatal(err)
 		}
 	}
-	if got := guardChanged(base.files, status().files); !slices.Equal(got, []string{".env.local", ".pytest_cache/config.toml", ".pytest_cache/v/cache/lastfailed", "exec.pyc", "node_modules/ignored/tool.js", "node_modules/lib/index.js", "planner-edit.py", "src/.pytest_cache/lastfailed"}) {
+	if got := guardChanged(base.files, status().files); !slices.Equal(got, []string{".env.local", "exec.pyc", "node_modules/lib/index.js", "planner-edit.py"}) {
+		t.Fatalf("guard paths = %q", got)
+	}
+}
+
+// A wholly ignored dependency folder is one git entry: its files are neither
+// listed nor stat-ed, while an ignored file in a normal folder is still seen.
+func TestPlannerNoticeGuardIgnoredFolderIsOneEntryButIgnoredFilesAreSeen(t *testing.T) {
+	repo := testgit.New(t)
+	write := func(path string) {
+		t.Helper()
+		path = filepath.Join(repo.Path(), path)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(path), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".gitignore")
+	if err := os.WriteFile(filepath.Join(repo.Path(), ".gitignore"), []byte(".env.local\ntarget/\n.venv/\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	snap := func() guardSnapshot {
+		t.Helper()
+		s, err := guardStatusAt(t.Context(), repo.Path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	base := snap()
+	for i := 0; i < 300; i++ {
+		write(fmt.Sprintf("target/debug/f%03d.o", i))
+		write(fmt.Sprintf(".venv/lib/m%03d.py", i))
+	}
+	write(".env.local")
+	write("src/.env.local")
+	write("newdir/sub/a.py")
+	got := guardChanged(base.files, snap().files)
+	if !slices.Equal(got, []string{".env.local", "newdir/sub/a.py", "src/.env.local"}) {
 		t.Fatalf("guard paths = %q", got)
 	}
 }

@@ -98,11 +98,43 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 			if c.tuiChild || !c.isInteractiveTerminal() {
 				return fmt.Errorf("%s %s", identity.Summary, identity.Remedy)
 			}
-			fmt.Fprintf(c.stderr, "%s Use its existing work here? [Y/n] ", identity.Summary)
-			line, readErr := bufio.NewReader(c.stdin).ReadString('\n')
-			answer := strings.ToLower(strings.TrimSpace(line))
-			if (readErr != nil && line == "") || (answer != "" && answer != "y" && answer != "yes") {
-				return nil
+			reader := bufio.NewReader(c.stdin)
+			if app.StateTrackedInGit(ctx, canonicalRoot) {
+				// The state came with the repository, so it may not be yours:
+				// adopting it would take over a foreign database of runs,
+				// accepted architecture and plans.
+				fmt.Fprintf(c.stderr, "This project's saved Marshal state is part of the repository itself (it is tracked in git), so it came with a clone and may not be yours. %s\nUse that state here anyway? [y/N] ", identity.Summary)
+				line, readErr := reader.ReadString('\n')
+				answer := strings.ToLower(strings.TrimSpace(line))
+				if readErr != nil && line == "" || answer != "y" && answer != "yes" {
+					fmt.Fprint(c.stderr, "Start fresh instead? The repository's state is kept aside under a backup name. [Y/n] ")
+					line, readErr = reader.ReadString('\n')
+					answer = strings.ToLower(strings.TrimSpace(line))
+					if readErr != nil && line == "" || answer != "" && answer != "y" && answer != "yes" {
+						return nil
+					}
+					aside, asideErr := app.SetStateAside(canonicalRoot)
+					if asideErr != nil {
+						return asideErr
+					}
+					fmt.Fprintf(c.stderr, "The repository's state was moved to %s.\n", aside)
+					if _, _, setupErr := initializeProjectWithOptions(ctx, c.root, app.BootstrapOptions{DeferKnowledgeIndex: true}); setupErr != nil {
+						return setupErr
+					}
+					if layout, err = app.ValidateProject(ctx, c.root); err != nil {
+						return err
+					}
+					canonicalRoot = layout.Root
+					assessment = startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
+					break
+				}
+			} else {
+				fmt.Fprintf(c.stderr, "%s Use its existing work here? [Y/n] ", identity.Summary)
+				line, readErr := reader.ReadString('\n')
+				answer := strings.ToLower(strings.TrimSpace(line))
+				if (readErr != nil && line == "") || (answer != "" && answer != "y" && answer != "yes") {
+					return nil
+				}
 			}
 			if err := app.AdoptProject(ctx, canonicalRoot); err != nil {
 				return err

@@ -126,6 +126,26 @@ func parseGuardStatus(out []byte, prefix string) map[string]guardEntry {
 	return files
 }
 
+// guardUntrackedDirs is the untracked (not ignored) folders git status
+// collapsed to one "dir/" entry.
+func guardUntrackedDirs(out []byte) []string {
+	var dirs []string
+	entries := strings.Split(string(out), "\x00")
+	for i := 0; i < len(entries); i++ {
+		entry := entries[i]
+		if len(entry) < 4 || entry[2] != ' ' {
+			continue
+		}
+		if entry[0] == 'R' || entry[0] == 'C' {
+			i++
+		}
+		if entry[:2] == "??" && strings.HasSuffix(entry, "/") {
+			dirs = append(dirs, entry[3:])
+		}
+	}
+	return dirs
+}
+
 // guardGeneratedFile recognizes cache outputs by file name. A cache
 // directory can also contain user work, including scripts and configuration.
 func guardGeneratedFile(path string, mode os.FileMode) bool {
@@ -261,7 +281,7 @@ func guardStatusAt(ctx context.Context, root string) (guardSnapshot, error) {
 		}
 		prefix = filepath.ToSlash(rel)
 	}
-	cmd, err := hostgit.Command(ctx, top, "status", "--porcelain=v1", "--untracked-files=all", "--ignored", "--ignore-submodules=all", "-z")
+	cmd, err := hostgit.Command(ctx, top, "status", "--porcelain=v1", "--ignored=matching", "--ignore-submodules=all", "-z")
 	if err != nil {
 		return guardSnapshot{}, err
 	}
@@ -270,6 +290,22 @@ func guardStatusAt(ctx context.Context, root string) (guardSnapshot, error) {
 		return guardSnapshot{}, err
 	}
 	files := parseGuardStatus(out, prefix)
+	// Without --untracked-files=all a new untracked folder is one entry; its
+	// files are listed by a second call that honours the ignore rules, so
+	// an ignored dependency folder (node_modules, target, .venv) is never
+	// walked or stat-ed: it stays one entry and is not reported.
+	if dirs := guardUntrackedDirs(out); len(dirs) > 0 {
+		args := append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, dirs...)
+		if listCmd, listErr := hostgit.Command(ctx, top, args...); listErr == nil {
+			if listed, err := listCmd.Output(); err == nil {
+				for _, path := range strings.Split(string(listed), "\x00") {
+					if guardSafePath(path, prefix) {
+						files[path] = guardEntry{status: "??"}
+					}
+				}
+			}
+		}
+	}
 	for p, e := range files {
 		e.stamp = "gone"
 		if fi, err := os.Lstat(filepath.Join(top, filepath.FromSlash(p))); err == nil {
