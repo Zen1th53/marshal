@@ -142,3 +142,47 @@ const probe=setInterval(()=>{
 		})
 	}
 }
+
+// The native button must be focusable and have an accessible name once the
+// proposal is ready for acceptance.
+func TestAcceptArchitectureIsFocusableInChromium(t *testing.T) {
+	browser := os.Getenv("MARSHAL_BROWSER_CHECK")
+	if browser == "" {
+		t.Skip("set MARSHAL_BROWSER_CHECK to run the browser check")
+	}
+	r := builderReview(t, filepath.Join(t.TempDir(), "state"), nil, nil)
+	token := "fixture-token-with-more-than-sixteen-characters"
+	handler := r.Handler(token)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/" {
+			handler.ServeHTTP(w, req)
+			return
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, req)
+		for k, values := range recorder.Header() {
+			w.Header()[k] = values
+		}
+		io.WriteString(w, recorder.Body.String()+`<script>
+const check = setInterval(() => {
+ const button = document.querySelector('button#approve');
+ if (!state || !button || button.disabled) return;
+ clearInterval(check);
+ button.focus();
+ document.body.dataset.acceptFocusable = String(
+  document.activeElement === button && button.tabIndex === 0 &&
+  button.textContent.trim() === 'Accept architecture'
+ );
+}, 50);
+</script>`)
+	}))
+	defer srv.Close()
+	cmd := exec.Command(browser, "--headless=new", "--disable-gpu", "--virtual-time-budget=4000", "--dump-dom", srv.URL+"/?token="+token)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("browser failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), `data-accept-focusable="true"`) {
+		t.Fatal("Accept architecture did not become an enabled, named, focusable button")
+	}
+}
