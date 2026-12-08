@@ -4,8 +4,8 @@ The Board is Marshal's control centre. In the terminal it is one short **home sc
 
 `marshal` opens it in a tmux workspace. The Marshal chat docks on the left when you open it; the Board stays on the right. The chat opens in the provider's own interface by default, and its header shows which form is active. `/view chat native` selects Marshal's own chat for the project, where Marshal shows the messages and replies itself; `/view chat tmux` selects the provider's own interface again. In these commands `native` means Marshal's own chat, not the provider's interface. The Web Board starts with the Board, but no browser tab opens by itself: press `w` to open it.
 
-Across the Web Board, navigation, cards, tables and controls use a consistent
-visual style, including on narrow screens.
+Choose **Light** in the Web Board’s theme controls. To use the light theme in
+the terminal, set `/marshal settings display-theme light` and reopen the Board.
 
 ---
 
@@ -60,7 +60,7 @@ Home shows the number of live workers on the TUI and the Web Board. The Work vie
 | `Enter` | Open the Marshal chat, start it if closed, or retry it after a failure. On Board Home, `Enter` never decides anything. |
 | `A` / `M` (Shift) | On a new project, before the first goal: choose the Auto or Manual work mode. The first press sets it, even while the "Who plans?" picker is open. Home shows `Work mode: [A] Auto · [M] Manual` and the header says "choose mode" until you pick; the Marshal chat starts on its own once you have chosen, briefed for that mode (a chat you open earlier restarts with that briefing). Afterwards the keys keep their usual meaning. |
 | `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
-| `y` | Do the safe step **From you** names. In a Manual run waiting for you, that is the next step: build, review, merge or close (or check a provider a build needs); after a build stopped for a missing Git identity, one `y` builds it again once the identity is set. `y` asks first ("Wait a moment, then ⏎ to merge order-1 · any other key: nothing is done"); only `Enter`, pressed a moment later, does the step, and any other key does nothing. |
+| `y` | Open a confirmation for the step named in **From you**. Press `Enter` a moment later to run it. Pressing `y` again keeps the confirmation open. In Manual, the step can be a build, review, merge, final check, delivery or provider check. After fixing a missing Git identity, confirm the build again to retry. |
 | `X` (Shift) | Stop the running Manual attempt shown in the Run page’s Activity. The Web Board offers **Stop** in the task details or **Stop Manual attempt** for a run-wide stage. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
@@ -84,6 +84,7 @@ Home shows the number of live workers on the TUI and the Web Board. The Work vie
 |---|---|---|
 | Detach (`q` then `Enter`, or tmux's `Ctrl+B` `d`) | Nothing: only this terminal leaves | The Marshal, its chat, every worker, the run and the Web Board. Run `marshal` in the project to return (the line printed after the detach names the exact command). |
 | Pause everything (`p` in the palette, `/pause all`) | The run pauses: no new task starts | The Marshal, its chat and the worker windows; `/resume all` continues |
+| Stop the running Manual attempt (`Shift+X`) | The current Manual build, review, merge, final check or delivery attempt | The chat and Board stay open. See the attempt status in Run → Activity. |
 | Stop all workers (`Ctrl+X` twice, `/stop all`) | Every worker | The Marshal, its chat and the run, which waits for you |
 | Stop the run (`x` on the paused card, then `Enter`; `/marshal stop`) | The run | The Marshal and its chat; the run's work is kept and `/marshal resume` continues it |
 | Stop everything (`q`, `s`, then `Enter`; `/quit`) | The Marshal, its chat, every worker, every provider window you opened and the Web Board, in every terminal showing this Board | Nothing; the run's work and the session's records are kept |
@@ -98,7 +99,7 @@ Board keys act on the Board and are never typed into the line to the Marshal. Th
 - A letter typed within a second of the `o` that focused a card ("ok", "on it") is typing too: the focus that `o` opened closes again, as it does when any text is typed straight after it, and nothing on the card runs.
 - A letter or digit acts a moment after you press it, and not at all when more typing follows at once. `Esc` or `Backspace` in that moment takes it back, and the footer says "Nothing was done."
 - `j` and `k` move through lists. Pressed quickly one after another they are not typing.
-- Every stop and every accept asks first and takes only `Enter`, pressed on its own a moment later: stop everything (`q`, `s`, `Enter`), stop the run (`x`, `Enter` on the paused card), the plan reply (`Enter`, then `Enter` again), an inbox allow or deny (`a` or `d`, then `Enter`), the plan-only guard's undo (`u`, `Enter`), the paused card's own action (`Enter`, then `Enter` again: it moves tasks to another provider or resumes the run), the change card's apply and keep (`Enter` or `k`, then `Enter`), and the palette's *quit Marshal and stop everything* and *stop all workers* (then `Enter`). A second `x` or any letter cancels the question.
+- These confirmations take only `Enter`, pressed on its own a moment later: stop everything (`q`, `s`, `Enter`), stop the run (`x`, `Enter` on the paused card), the plan reply (`Enter`, then `Enter` again), an inbox allow or deny (`a` or `d`, then `Enter`), the plan-only guard's undo (`u`, `Enter`), the paused card's own action (`Enter`, then `Enter` again: it moves tasks to another provider or resumes the run), the change card's apply and keep (`Enter` or `k`, then `Enter`), and the palette's *quit Marshal and stop everything* and *stop all workers* (then `Enter`). Typing a sentence cancels the question. A repeat of `y` leaves a `y` confirmation open.
 - An `Enter` that came too soon says so ("That Enter came too soon…"). Start again: the key, a short wait, then `Enter`.
 - `Ctrl+X` asks first and a second `Ctrl+X` a moment later stops all workers; any other key, typed text or a click keeps them. A second press that comes at once (a held key) says it came too soon, and after ten seconds, or once another line replaced the question, `Ctrl+X` asks again.
 - Keys pressed slowly, about a second apart, are single presses: `q`, `s`, `Enter` typed that way is the stop itself.
@@ -244,10 +245,11 @@ Use **All**, **Error**, **Warning** or **Info** to filter findings.
 **Only problem places** focuses the drawing on places with matching findings.
 These filters change the view, not the accepted architecture.
 
-The review, comments and **Accept architecture** are in the Web Board's
-**Architecture** section, above the NOW diagram. The architecture card's
-review link is a one-use Board link that opens this section. Browser Back
-walks the review's own navigation steps first.
+The review, comments and **Accept architecture** are in the Web Board’s
+**Architecture** section, above the NOW diagram. A loading message appears
+while the review opens. After a goal finishes, `/marshal architecture` opens
+the accepted map. The architecture card carries a one-use link to this
+section. Browser Back walks the review’s own navigation steps first.
 
 The review opens in **Technical** mode with the roomy diagram. **Logic**
 shows the available actor lanes and state machines and
@@ -337,7 +339,8 @@ The project has one living architecture. For its baseline, the Marshal describes
 
 Press **`a`** on the terminal Board, or use **`/marshal architecture`**, to open the Web Board at **Architecture**. On the Web Board, use the Accept architecture card or **Show the review here** in **Architecture** to prepare a pending review. On the terminal Board, `o` opens the waiting card. The review header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 
-In default Auto, importing the plan approves it and starts work. If delivery
+In default Auto, Marshal approves the imported plan and starts work. If the
+plan reduces guarantees, Marshal asks you once before approving. If delivery
 pauses for architecture, use **Open Architecture** on the Web Board to
 review the pending contract or generate a revision for the integrated code.
 Accept the revision, then use the delivery action on Home.
