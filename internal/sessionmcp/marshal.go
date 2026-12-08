@@ -24,13 +24,6 @@ func MarshalProvider(provider string) bool {
 	return false
 }
 
-// MarshalKnowledgeProvider reports whether ConfigureMarshal can attach the
-// read-only Marshal MCP server to provider's CLI, so the Marshal's own turns
-// (review, planning, task drafts, architecture) can run on it.
-func MarshalKnowledgeProvider(provider string) bool {
-	return MarshalProvider(provider) || provider == "opencode"
-}
-
 // ConfigureMarshal supplies only invocation-local MCP settings. The local
 // server exposes source queries, never plan approval or execution authority.
 func ConfigureMarshal(provider, root string, args, env []string) ([]string, []string, func(), error) {

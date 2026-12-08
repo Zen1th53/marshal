@@ -90,8 +90,8 @@ func TestMarshalKnowledgeProviderMatchesConfigureMarshal(t *testing.T) {
 	for _, provider := range []string{"codex", "claude", "agy", "antigravity", "opencode", "unknown"} {
 		_, _, cleanup, err := ConfigureMarshal(provider, t.TempDir(), []string{"x"}, nil)
 		cleanup()
-		if (err == nil) != MarshalKnowledgeProvider(provider) {
-			t.Fatalf("%s: MarshalKnowledgeProvider=%v but ConfigureMarshal err=%v", provider, MarshalKnowledgeProvider(provider), err)
+		if supported := provider != "unknown"; (err == nil) != supported {
+			t.Fatalf("%s: want configured=%v, got error %v", provider, supported, err)
 		}
 	}
 }
@@ -104,7 +104,7 @@ func TestOpenCodeRunsMarshalTurnsWithoutBecomingARoleProvider(t *testing.T) {
 		t.Fatal("OpenCode became a role provider")
 	}
 	for _, provider := range []string{"codex", "claude", "agy", "antigravity"} {
-		if !MarshalProvider(provider) || !MarshalKnowledgeProvider(provider) {
+		if !MarshalProvider(provider) {
 			t.Fatalf("%s lost its Marshal MCP support", provider)
 		}
 	}
