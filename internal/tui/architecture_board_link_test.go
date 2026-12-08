@@ -15,7 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
-const architectureReviewFixtureURL = "http://127.0.0.1:34567/?token=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+const architectureReviewFixtureURL = "http://127.0.0.1:12345/?token=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 func assertArchitectureBoardTarget(t *testing.T, target, reviewURL string) *url.URL {
 	t.Helper()
@@ -108,7 +108,7 @@ func TestWebArchitectureReviewUsesLiveSessions(t *testing.T) {
 	m := w.marshalSession()
 	pendingDone, mapDone := make(chan struct{}), make(chan struct{})
 	pending := &app.ArchitectureReviewSession{URL: architectureReviewFixtureURL, Done: pendingDone}
-	accepted := &app.ArchitectureReviewSession{URL: strings.Replace(pending.URL, ":34567", ":34568", 1), Done: mapDone}
+	accepted := &app.ArchitectureReviewSession{URL: strings.Replace(pending.URL, ":12345", ":12346", 1), Done: mapDone}
 	w.webTeam.review = accepted
 	check(accepted.URL, true)
 	m.architecture = pending
@@ -153,7 +153,7 @@ func TestArchitectureCardLinkCachesUntilTheGateOrBoardChanges(t *testing.T) {
 		}
 	}
 	for range 50 {
-		if got := w.architectureCardLink(g); got != first {
+		if got := w.architectureDecision(g, time.Now()).card.Link; got != first {
 			t.Fatal("a repaint minted a new card link")
 		}
 	}
@@ -162,9 +162,14 @@ func TestArchitectureCardLinkCachesUntilTheGateOrBoardChanges(t *testing.T) {
 	if got := w.architectureCardLink(g); got != first {
 		t.Fatal("repainting a spent card link minted a new one")
 	}
-	if target, err := w.architectureBoardTarget(architectureReviewFixtureURL); err != nil || target == first {
-		t.Fatalf("owner action did not mint a fresh link: %q, %v", target, err)
+	write := v2ClipboardWrite
+	t.Cleanup(func() { v2ClipboardWrite = write })
+	var copied string
+	v2ClipboardWrite = func(_ *Workspace, text string) bool { copied = text; return true }
+	if !w.handleV2DecisionKey(runeKey('c'), w.architectureDecision(g, time.Now())) || copied == first {
+		t.Fatalf("c did not copy a fresh link: %q", copied)
 	}
+	assertArchitectureBoardTarget(t, copied, architectureReviewFixtureURL)
 	second := w.architectureCardLink(g)
 	if second == "" || second == first {
 		t.Fatal("the owner action did not invalidate the card link")
@@ -173,6 +178,13 @@ func TestArchitectureCardLinkCachesUntilTheGateOrBoardChanges(t *testing.T) {
 	third := w.architectureCardLink(g)
 	if third == "" || third == second {
 		t.Fatal("the card reused a link from a different gate")
+	}
+	g.contractDigest = "new-draft"
+	m.mu.Lock()
+	m.architecture = &app.ArchitectureReviewSession{URL: architectureReviewFixtureURL, Done: done, SourceContractDigest: g.contractDigest}
+	m.mu.Unlock()
+	if fourth := w.architectureCardLink(g); fourth == "" || fourth == third {
+		t.Fatal("the card reused a link from a different digest")
 	}
 	srv.Close()
 	if got := w.architectureCardLink(g); got != "" {
