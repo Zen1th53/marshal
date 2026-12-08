@@ -974,8 +974,9 @@ func TestChecksOnlyRefusesMissingOrDisagreeingMandatoryReview(t *testing.T) {
 				if _, err := r.store.SetMarshalReview(ctx, runID, run.Tasks[0].PlanTaskID, 1, review); err != nil {
 					t.Fatal(err)
 				}
-				if got, err := service.runChecksOnlyReceipt(ctx, runID, run, source.head, "owner-close"); err != nil || !got.Passed() {
-					t.Fatalf("task architecture verdict prevented checks-only verification (%s): %v", scenario, err)
+				got, err := service.runChecksOnlyReceipt(ctx, runID, run, source.head, "owner-close")
+				if err == nil || !strings.Contains(err.Error(), "mandatory architecture review missing or disagreed") || got.Passed() {
+					t.Fatalf("expected mandatory architecture review refusal (%s), got passed=%t err=%v", scenario, got.Passed(), err)
 				}
 			})
 		}

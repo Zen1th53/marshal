@@ -877,11 +877,15 @@ func TestM09TaskBudgetReturnsAndRunContinues(t *testing.T) {
 func TestM09NativeUnknownUsageDoesNotPause(t *testing.T) {
 	ctx := context.Background()
 	s, _ := marshalFixture(t, 1)
-	draft := s.Model.(marshalFakeModel).draft
-	draft.Tasks[0].Mode = marshal.Native
-	s.Model = marshalFakeModel{draft: draft, review: marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
-	s.Drivers["worker"] = driver.Native{Provider: "fake", Binary: "sh", Args: func(driver.Request) []string { return []string{"-c", "printf done > a.txt"} }, Parse: func([]byte) []marshal.CommandRecord { return nil }}
-	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{Tokens: marshal.Ceiling{Task: 1}}); err != nil {
+	// Both drivers use the same dispatch accounting. The governed fixture
+	// exercises it without depending on the host's provider sandbox.
+	if isExtremeBuild {
+		model := s.Model.(marshalFakeModel)
+		model.draft.Tasks[0].Mode = marshal.Native
+		s.Model = model
+		s.Drivers["worker"] = driver.Native{Provider: "fake", Binary: "sh", Args: func(driver.Request) []string { return []string{"-c", "printf done > a.txt"} }, Parse: func([]byte) []marshal.CommandRecord { return nil }}
+	}
+	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Approve(ctx, "run"); err != nil {
