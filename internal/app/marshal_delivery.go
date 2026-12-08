@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 // DeliveryStopError is a close that cannot move the target branch for a
@@ -174,7 +175,23 @@ func (s *MarshalService) cleanupDeliveredRun(ctx context.Context, runID string, 
 			}
 		}
 	}
+	// Interrupted checkouts can outlive the run even when their tips are
+	// already included in delivery. Their recovery refs pin those branches.
+	recoveryRefs, err := gitMarshal(ctx, s.Repository, "for-each-ref", "--format=%(refname)", worktree.RecoveryRefPrefix)
+	if err != nil {
+		return err
+	}
+	interrupted := map[string]bool{}
+	for _, ref := range strings.Fields(recoveryRefs) {
+		branch := strings.TrimPrefix(ref, worktree.RecoveryRefPrefix)
+		if slash := strings.LastIndexByte(branch, '/'); slash > 0 {
+			interrupted["refs/heads/"+branch[:slash]] = true
+		}
+	}
 	owned := func(branch, tip string) bool {
+		if interrupted[branch] {
+			return false
+		}
 		if strings.HasPrefix(branch, runBranches) {
 			return true
 		}

@@ -170,7 +170,7 @@ func (c *command) superviseControlCentre(ctx context.Context, root, name, exe st
 
 func (c *command) startControlCentre(ctx context.Context, root, name, exe string, env, argv []string, lock *os.File) error {
 	run := centreCommand(tmux.RunCommand)
-	if err := reapCentreInstance(ctx, root); err != nil {
+	if err := reapCentreInstance(ctx, root, c.stderr); err != nil {
 		return fmt.Errorf("clean up the earlier Marshal instance: %w", err)
 	}
 	id, err := newCentreInstance(root)

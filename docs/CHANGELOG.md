@@ -4,7 +4,7 @@
 
 ## 0.7.2
 
-- **Runs.** Default Auto drafts the architecture revision needed for delivery and continues after you accept it. Delivery still requires a passing final check. Auto starts eligible queued tasks as worker slots free up at hand-in. Manual keeps tasks for one goal in one run. Relaunching Marshal after a crash recovers the session, discards uncommitted work from an interrupted build, preserves committed work, and queues the task to rebuild.
+- **Runs.** Default Auto drafts the architecture revision needed for delivery and continues after you accept it. Delivery still requires a passing final check. Auto starts eligible queued tasks as worker slots free up at hand-in. Manual keeps tasks for one goal in one run. Relaunching Marshal after a crash recovers the session, keeps uncommitted work in the interrupted build’s checkout, shows its path on the Board, pins the committed tip, and queues the task to rebuild.
 - **Terminal.** Uppercase and lowercase work-mode keys work during startup. Plan refusals show their reasons. Returned tasks stay visible and can be rebuilt with the feedback. The architecture command opens the accepted map after a goal finishes, and Marshal can reopen a moved project with its existing history.
 - **Web Board.** Home and Work show what the planner is waiting for, which workers are active, and why tasks are queued. Actions show their results, and a fresh link restores access after a used link is refused.
 - **Provider limits.** Claude subscription and OpenCode Go limits refresh while Marshal runs. Codex refreshes eligible accounts through its local app-server. The Boards explain unavailable or stale readings.

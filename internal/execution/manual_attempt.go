@@ -23,7 +23,7 @@ func manualTaskAttempt(ctx context.Context) string {
 
 // SettleInterruptedManualTask retires the selected worker attempt before
 // Marshal makes a stopped build available again.
-func (e *Engine) SettleInterruptedManualTask(ctx context.Context, runID, taskID, attemptID string, restart bool) error {
+func (e *Engine) SettleInterruptedManualTask(ctx context.Context, runID, taskID, attemptID string, restart bool, keep func(string) error) error {
 	e.operationMu.Lock()
 	defer e.operationMu.Unlock()
 	if _, active := e.activeRuns[runID]; active {
@@ -62,7 +62,13 @@ func (e *Engine) SettleInterruptedManualTask(ctx context.Context, runID, taskID,
 		if err != nil || boundErr != nil || expected != bound {
 			return fmt.Errorf("%w: interrupted Manual worktree path differs", ErrRunConflict)
 		}
-		if err := e.branchManager().RetireInterrupted(ctx, request); err != nil {
+		// A task row does not prove that a worker from the old owner has
+		// exited. Keep its checkout and allocate a new one for the retry.
+		path, err := e.branchManager().RetireInterrupted(ctx, request, false)
+		if err != nil {
+			return err
+		}
+		if err := keep(path); err != nil {
 			return err
 		}
 	}

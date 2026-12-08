@@ -178,31 +178,33 @@ func TestReapOnlyRecordedCentreInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := func(id string) *exec.Cmd {
-		t.Helper()
-		cmd := exec.Command(os.Args[0], "-test.run=^TestCentreInstanceProcess$")
-		cmd.Env = append(os.Environ(), centreInstanceEnv+"="+id, "MARSHAL_TEST_CENTRE_HELPER=1")
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-		})
-		return cmd
-	}
-	old, other := start(id), start("other-project")
-	if !hasCentreInstance(old.Process.Pid, id) || hasCentreInstance(other.Process.Pid, id) {
-		t.Fatal("could not distinguish the instance environments")
-	}
-	if err := reapCentreInstance(t.Context(), root); err != nil {
+	other := exec.Command(os.Args[0], "-test.run=^TestCentreInstanceProcess$")
+	other.Dir = t.TempDir()
+	other.Env = append(os.Environ(), centreInstanceEnv+"="+id, "MARSHAL_TEST_CENTRE_HELPER=1")
+	if err := other.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if err := old.Wait(); err == nil || !strings.Contains(err.Error(), "killed") {
-		t.Fatalf("old process: %v", err)
+	done := make(chan struct{})
+	var exitErr error
+	go func() {
+		exitErr = other.Wait()
+		close(done)
+	}()
+	t.Cleanup(func() {
+		_ = other.Process.Kill()
+		<-done
+	})
+	var report bytes.Buffer
+	if err := reapCentreInstance(t.Context(), root, &report); err != nil {
+		t.Fatal(err)
 	}
-	if !hasCentreInstance(other.Process.Pid, "other-project") {
-		t.Fatal("cleanup touched the other project")
+	if !strings.Contains(report.String(), "skipped") {
+		t.Fatalf("missing legacy skip notice: %s", &report)
+	}
+	select {
+	case <-done:
+		t.Fatalf("cleanup signalled an unrecorded process in another project: %v", exitErr)
+	case <-time.After(100 * time.Millisecond):
 	}
 }
 

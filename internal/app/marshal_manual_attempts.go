@@ -211,6 +211,18 @@ func (s *MarshalService) settleManualAttempt(ctx context.Context, a marshal.Manu
 	if err != nil {
 		return err
 	}
+	workerGone := false
+	keep := func(path string) error {
+		if path == "" {
+			return nil
+		}
+		note := "interrupted work kept at " + path
+		if strings.Contains(a.Phase, note) {
+			return nil
+		}
+		a.Phase += " · " + note
+		return s.Store.SetManualAttemptPhase(ctx, s.ProjectID, a.RequestID, a.Phase)
+	}
 	if op := run.Operation; op != nil && (op.TaskID == a.TaskID || a.Stage == "merge" && op.TaskID == "") {
 		if request, _ := op.Event.Data["manual_request_id"].(string); request != "" && request != a.RequestID {
 			return nil
@@ -223,6 +235,7 @@ func (s *MarshalService) settleManualAttempt(ctx context.Context, a marshal.Manu
 			}
 			run, rev, err = s.load(ctx, a.RunID)
 		} else {
+			workerGone = op.Kind == "launch" && op.LaunchBase != nil && !op.LaunchBase.ProcessStarted
 			run, rev, err = s.recoverOperation(context.WithValue(ctx, activeManualAttemptKey{}, a.RequestID), a.RunID, run, rev)
 		}
 		if err != nil {
@@ -240,12 +253,23 @@ func (s *MarshalService) settleManualAttempt(ctx context.Context, a marshal.Manu
 	if t.State != marshal.Dispatched {
 		if restart && t.State == marshal.Queued && t.LaunchKey == "" && t.ResultCommit == "" && t.FailedAttemptCommit == "" {
 			// A launch may have stopped after checkout preparation but
-			// before dispatch was published. The queued retry uses this branch.
-			return s.retireInterruptedTaskCheckout(ctx, a.RunID, *t)
+			// before dispatch was published.
+			path, err := s.retireInterruptedTaskCheckout(ctx, a.RunID, *t, workerGone)
+			if err != nil || path == "" {
+				return err
+			}
+			if err := keep(path); err != nil {
+				return err
+			}
+			t.Branch = marshalTaskBranch(a.RunID, a.TaskID, rev+1)
+			return s.save(ctx, a.RunID, run, rev)
 		}
 		return nil
 	}
-	if t.LaunchKey != "" && s.LaunchSupervisor != nil {
+	if t.LaunchKey != "" {
+		if s.LaunchSupervisor == nil {
+			return nil
+		}
 		disp, err := s.LaunchSupervisor.Inspect(t.LaunchKey)
 		if err != nil {
 			return err
@@ -254,6 +278,7 @@ func (s *MarshalService) settleManualAttempt(ctx context.Context, a marshal.Manu
 			// Existing launch recovery owns ambiguous or live workers.
 			return nil
 		}
+		workerGone = disp == driver.LaunchExited
 		run, rev, err = s.reconcileWorkerSlots(ctx, a.RunID, run, rev, false)
 		if err != nil {
 			return err
@@ -266,13 +291,17 @@ func (s *MarshalService) settleManualAttempt(ctx context.Context, a marshal.Manu
 			return err
 		}
 		if len(parts) > 0 {
-			if err := s.runtime.Execution().Engine().SettleInterruptedManualTask(ctx, parts[0].RunID, a.TaskID, a.RequestID, restart); err != nil {
+			if err := s.runtime.Execution().Engine().SettleInterruptedManualTask(ctx, parts[0].RunID, a.TaskID, a.RequestID, restart, keep); err != nil {
 				return err
 			}
 		}
 	}
 	if restart {
-		if err := s.retireInterruptedTaskCheckout(ctx, a.RunID, *t); err != nil {
+		path, err := s.retireInterruptedTaskCheckout(ctx, a.RunID, *t, workerGone)
+		if err != nil {
+			return err
+		}
+		if err := keep(path); err != nil {
 			return err
 		}
 	}
@@ -286,17 +315,17 @@ func (s *MarshalService) settleManualAttempt(ctx context.Context, a marshal.Manu
 	return s.save(ctx, a.RunID, run, rev)
 }
 
-func (s *MarshalService) retireInterruptedTaskCheckout(ctx context.Context, runID string, task marshal.Task) error {
+func (s *MarshalService) retireInterruptedTaskCheckout(ctx context.Context, runID string, task marshal.Task, workerGone bool) (string, error) {
 	if task.Branch == "" || task.BaseCommit == "" {
-		return nil
+		return "", nil
 	}
 	if err := validateMarshalTaskIdentity(runID, task); err != nil {
-		return err
+		return "", err
 	}
 	wm := worktree.New(s.Repository, s.Worktrees)
 	return wm.RetireInterrupted(ctx, model.WorktreeRequest{
 		TaskID: taskArtifactID(runID, task), Branch: task.Branch, BaseCommit: task.BaseCommit,
-	})
+	}, workerGone)
 }
 
 func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {

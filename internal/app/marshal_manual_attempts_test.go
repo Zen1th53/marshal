@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,7 +84,7 @@ func TestInterruptedManualMergeReconcilesOnlyPublishedEffects(t *testing.T) {
 	}
 }
 
-func TestRestartRetiresInterruptedManualCheckoutAndKeepsCommit(t *testing.T) {
+func TestRestartPreservesInterruptedManualCheckoutAndKeepsCommit(t *testing.T) {
 	s, repo := marshalFixture(t, 1)
 	ctx := t.Context()
 	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
@@ -109,9 +110,17 @@ func TestRestartRetiresInterruptedManualCheckoutAndKeepsCommit(t *testing.T) {
 	}
 	marshalGit(t, checkout, "-c", "user.name=Worker", "-c", "user.email=worker@example.test", "commit", "--allow-empty", "-m", "unfinished build commit")
 	head := marshalGit(t, checkout, "rev-parse", "HEAD")
-	if err := os.WriteFile(filepath.Join(checkout, "unfinished-edit"), []byte("unsaved"), 0600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"unfinished-edit", "staged-edit", "README.md", ".gitignore", "ignored-edit"} {
+		data := "unsaved"
+		if name == ".gitignore" {
+			data = "ignored-edit\n"
+		}
+		if err := os.WriteFile(filepath.Join(checkout, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
+	marshalGit(t, checkout, "add", "staged-edit", ".gitignore")
+	beforeStatus := marshalGit(t, checkout, "status", "--short", "--ignored")
 	if err := s.recoverManualAttempts(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -119,14 +128,35 @@ func TestRestartRetiresInterruptedManualCheckoutAndKeepsCommit(t *testing.T) {
 	if err != nil || run.Tasks[0].State != marshal.Queued || run.Tasks[0].Branch == branch {
 		t.Fatalf("interrupted build was not queued on a fresh branch: %+v, %v", run, err)
 	}
-	if _, err := os.Stat(checkout); !os.IsNotExist(err) {
-		t.Fatalf("abandoned checkout still exists: %v", err)
+	if data, err := os.ReadFile(filepath.Join(checkout, "unfinished-edit")); err != nil || string(data) != "unsaved" {
+		t.Fatalf("interrupted work was lost: %q, %v", data, err)
 	}
-	if refs := marshalGit(t, repo, "for-each-ref", "--format=%(refname)", "refs/heads/"+branch); refs != "" {
-		t.Fatalf("abandoned task branch still exists: %s", refs)
+	if got := marshalGit(t, checkout, "status", "--short", "--ignored"); got != beforeStatus {
+		t.Fatalf("interrupted checkout changed: %q, want %q", got, beforeStatus)
+	}
+	attempts, err := s.Store.ManualAttempts(ctx, s.ProjectID, a.RunID)
+	if err != nil || len(attempts) != 1 || !strings.Contains(attempts[0].Phase, "interrupted work kept at "+checkout) {
+		t.Fatalf("Board attempt notice missing: %+v, %v", attempts, err)
 	}
 	ref := "refs/marshal-recovery/" + branch + "/" + head
 	if got := marshalGit(t, repo, "rev-parse", ref); got != head {
 		t.Fatalf("commit lost: %s, want %s", got, head)
+	}
+	// Delivery would otherwise consider a checkout with only ignored files
+	// disposable when its old tip is already included in the target.
+	marshalGit(t, checkout, "reset", "--hard", "HEAD")
+	if err := os.Remove(filepath.Join(checkout, "unfinished-edit")); err != nil {
+		t.Fatal(err)
+	}
+	ignore := filepath.Join(repo, ".git", "info", "exclude")
+	if err := os.WriteFile(ignore, []byte("ignored-edit\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run.State = marshal.Closed
+	if err := s.cleanupDeliveredRun(ctx, a.RunID, run, head); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(checkout, "ignored-edit")); err != nil {
+		t.Fatalf("delivery cleanup discarded interrupted work: %v", err)
 	}
 }

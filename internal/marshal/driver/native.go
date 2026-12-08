@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
@@ -262,6 +263,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		cancel()
 		return nil, nil, fmt.Errorf("start %s: %w", n.Provider, err)
 	}
+	centreproc.Record(cmd.Process.Pid, cmd.Dir, nil)
 	if err := workerterminal.Started(runCtx, cmd); err != nil {
 		closeGate()
 		_ = processgroup.Stop(cmd)

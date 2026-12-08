@@ -175,6 +175,15 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 		if err != nil {
 			return ManualOrderResult{}, err
 		}
+		if bound, ok := strings.CutPrefix(run.TargetRef, "refs/heads/"); ok && bound != "" {
+			ref, err := gitMarshal(ctx, s.Repository, "rev-parse", "--symbolic-full-name", "HEAD")
+			if err != nil {
+				return ManualOrderResult{}, fmt.Errorf("open run %s is bound to branch %s. Verify your checkout and switch to %s to add this order: %w", runID, bound, bound, err)
+			}
+			if ref != "HEAD" && ref != run.TargetRef {
+				return ManualOrderResult{}, fmt.Errorf("open run %s is bound to branch %s. Switch to %s to add this order", runID, bound, bound)
+			}
+		}
 		current, revision = &run, rev
 	}
 	draft, skipChecks, err := r.manualOrderDraft(ctx, s, goal, order, current)

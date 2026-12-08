@@ -8,8 +8,8 @@
 - Manual keeps worker tasks for the same goal in one run, so follow-up tasks
   and earlier hand-ins stay together.
 - If Marshal is killed, run `marshal` again in the project to recover the
-  session. Recovery discards an interrupted build's uncommitted work and
-  keeps committed work. The interrupted task is queued to build again. In
+  session. Recovery keeps interrupted builds’ uncommitted work in their
+  checkouts, shows the paths on the Board, and pins committed tips. The interrupted task is queued to build again. In
   Manual, confirm the next build when the Board offers it.
 - Auto frees a worker slot at hand-in, so an eligible queued task can start
   while the previous hand-in is being reviewed. Worker caps still apply.
