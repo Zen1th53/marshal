@@ -101,7 +101,7 @@ func TestExtremeTaskLaneInterruptedParentPointerRepairsExactChild(t *testing.T) 
 }
 
 func TestExtremeTaskLaneUnknownBudgetCeilingsRefuseProvider(t *testing.T) {
-	for _, name := range []string{"tokens", "cost", "duration", "handoffs"} {
+	for _, name := range []string{"duration", "handoffs"} {
 		t.Run(name, func(t *testing.T) {
 			e, parent, base := laneFixture(t)
 			g, err := e.goalReader.GetActiveGoalContract(t.Context(), parent.SessionID)
@@ -110,12 +110,6 @@ func TestExtremeTaskLaneUnknownBudgetCeilingsRefuseProvider(t *testing.T) {
 			}
 			g.BudgetLimits = &model.BudgetLimit{}
 			switch name {
-			case "tokens":
-				limit := int64(100)
-				g.BudgetLimits.MaxTotalTokens = &limit
-			case "cost":
-				limit := 1.0
-				g.BudgetLimits.MaxCostUSD = &limit
 			case "duration":
 				g.BudgetLimits.MaxDuration = time.Nanosecond
 				parent.StartedAt = time.Now().Add(-time.Hour)

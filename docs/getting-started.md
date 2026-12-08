@@ -304,8 +304,8 @@ No earlier stage is needed.
 
 Asking for tasks only plans them: nothing is built until you ask for a build.
 An architecture you order in the chat gets an **Accept architecture** card on
-the Board. Accept it as in section 5 above (`o`, then `Enter`, and `Enter`
-again a moment later); in Manual, accepting records it and starts nothing.
+the Board. Press `a` to open the browser review and accept it there. In Manual,
+accepting records the architecture for your next order.
 `/marshal stop` stops every order. Every command and Web Board button is listed
 in [Manual planning](how-it-works.md#manual-planning).
 

@@ -117,6 +117,8 @@ type Workspace struct {
 	// ultraStopAsked records that /ultra stop asked the person to confirm;
 	// only /ultra stop confirm straight after it turns execution off.
 	ultraStopAsked bool
+	// goalCancelAsked is the exact revision the owner was asked to confirm.
+	goalCancelAsked *pendingGoalCancel
 	// ultraClient and ultraState are what asking for an entitlement needs: the
 	// request is signed with the installation key, so the gate alone is not
 	// enough. Nil when the Cloud is unconfigured, which is why every use
@@ -655,6 +657,29 @@ func (w *Workspace) takeUltraStop() bool {
 	return asked
 }
 
+type pendingGoalCancel struct {
+	manualSession string
+	target        Target
+	reason        string
+	key           string
+}
+
+func (w *Workspace) askGoalCancel(p *pendingGoalCancel) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.goalCancelAsked = p
+}
+
+// takeGoalCancel returns the pending cancellation and withdraws it, so one
+// question allows one confirmation.
+func (w *Workspace) takeGoalCancel() *pendingGoalCancel {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	p := w.goalCancelAsked
+	w.goalCancelAsked = nil
+	return p
+}
+
 // NewWorkspace instantiates a dynamic terminal workspace connected to the canonical store.
 func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	if sessionID == "" {
@@ -685,7 +710,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 
 	compCtx := CompletionContext{
 		Commands: []string{
-			"/status", "/inspect", "/approve", "/reject",
+			"/status", "/goal", "/budget", "/inspect", "/approve", "/reject",
 			"/why", "/msg", "/handoff",
 			"/rollback", "/pause", "/resume", "/cancel", "/doctor",
 			"/sandbox", "/memory", "/provider", "/providers", "/harness", "/model", "/models",
@@ -706,6 +731,9 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/report"] = []string{"g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
 	compCtx.Subcommands["/store check"] = []string{"quick", "full"}
+	compCtx.Subcommands["/goal"] = []string{"create", "edit", "add-constraint", "rm-constraint", "cancel"}
+	compCtx.Subcommands["/goal cancel"] = []string{"confirm"}
+	compCtx.Subcommands["/budget"] = []string{"set", "clear"}
 	compCtx.Subcommands["/inspect"] = []string{"claim", "evidence", "checkpoint", "task", "handoff", "approval", "agent"}
 	compCtx.Subcommands["/diff"] = []string{"staged", "unstaged", "untracked"}
 	compCtx.Subcommands["/memory"] = operatorMemoryReviewSubcommands([]string{"list", "search", "provenance", "inject", "peers", "review", "request", "allow", "deny"})

@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Default Auto approves imported plans immediately and integrates work while architecture review is pending. Architecture findings appear on the Web Board, where you can review and accept a revision before retrying delivery.
+- The terminal opens duplicate views on the Web Board and uses one Marshal model picker.
+- Removed legacy learning, canary rollback, preset application, and token and money ceilings. The Board composer retains goal changes and cancellation confirmation, plus wall-time and model-call limits.
 
 ## 0.6.7
 

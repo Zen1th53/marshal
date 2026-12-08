@@ -2917,7 +2917,7 @@
     if (text.length > max) { feedback("bad", "Too long: at most " + max + " characters."); return; }
     var sel = $("say-scope"), cap = sel && !sel.hidden && composerCapabilities(frame).find(function (c) { return c.op === sel.value; });
     var clearDraft = function () { if (box.value === draft) box.value = ""; };
-    if (cap) return previewSetting(newWorkRequest(cap, {text: text}), $("say-send"), clearDraft);
+    if (cap && (cap.op !== "run/chat.send" || !/^\/(goal|budget)(\s|$)/i.test(text))) return previewSetting(newWorkRequest(cap, {text: text}), $("say-send"), clearDraft);
     return act({ action: "say", text: text }, "Send").then(function (ok) { if (ok) clearDraft(); });
   }
 

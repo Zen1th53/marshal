@@ -95,7 +95,7 @@ Board keys act on the Board and are never typed into the line to the Marshal. Th
 - A letter typed within a second of the `o` that focused a card ("ok", "on it") is typing too: the focus that `o` opened closes again, as it does when any text is typed straight after it, and nothing on the card runs.
 - A letter or digit acts a moment after you press it, and not at all when more typing follows at once. `Esc` or `Backspace` in that moment takes it back, and the footer says "Nothing was done."
 - `j` and `k` move through lists. Pressed quickly one after another they are not typing.
-- Every stop and every accept asks first and takes only `Enter`, pressed on its own a moment later: stop everything (`q`, `s`, `Enter`), stop the run (`x`, `Enter` on the paused card), the architecture Accept and the plan reply (`Enter`, then `Enter` again), an inbox allow or deny (`a` or `d`, then `Enter`), the plan-only guard's undo (`u`, `Enter`), the paused card's own action (`Enter`, then `Enter` again: it moves tasks to another provider or resumes the run), the change card's apply and keep (`Enter` or `k`, then `Enter`), and the palette's *quit Marshal and stop everything* and *stop all workers* (then `Enter`). A second `x` or any letter cancels the question.
+- Every stop and every accept asks first and takes only `Enter`, pressed on its own a moment later: stop everything (`q`, `s`, `Enter`), stop the run (`x`, `Enter` on the paused card), the plan reply (`Enter`, then `Enter` again), an inbox allow or deny (`a` or `d`, then `Enter`), the plan-only guard's undo (`u`, `Enter`), the paused card's own action (`Enter`, then `Enter` again: it moves tasks to another provider or resumes the run), the change card's apply and keep (`Enter` or `k`, then `Enter`), and the palette's *quit Marshal and stop everything* and *stop all workers* (then `Enter`). A second `x` or any letter cancels the question.
 - An `Enter` that came too soon says so ("That Enter came too soon…"). Start again: the key, a short wait, then `Enter`.
 - `Ctrl+X` asks first and a second `Ctrl+X` a moment later stops all workers; any other key, typed text or a click keeps them. A second press that comes at once (a held key) says it came too soon, and after ten seconds, or once another line replaced the question, `Ctrl+X` asks again.
 - Keys pressed slowly, about a second apart, are single presses: `q`, `s`, `Enter` typed that way is the stop itself.
@@ -419,3 +419,11 @@ Architecture view (`8`) shows the saved review for the current goal, and
 **Open** opens it again. When a project contract (the architecture the
 Marshal submitted) waits for your approval, its card opens the review of that
 contract.
+
+In the Web Board's **Tell the Marshal** box or the terminal Board's command
+composer, use `/goal create <request>`, `/goal edit <outcome>`,
+`/goal add-constraint <text>`, or `/goal rm-constraint <id|text>` to change
+the goal. Use `/goal cancel <reason>` and then `/goal cancel confirm` to
+cancel it. Use `/budget` to see the goal's model-call and wall-time limits,
+`/budget set calls=10 duration=30m` to set them, or `/budget clear` to clear
+them.

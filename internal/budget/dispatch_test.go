@@ -6,15 +6,14 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-func TestBudgetUnknownUsageBlocksDispatch(t *testing.T) {
-	limit := int64(100)
-	zero := int64(0)
-	limits := model.BudgetLimit{MaxTotalTokens: &limit}
-	if err := CheckDispatch(limits, model.ConsumedBudget{}, CallRequest{Key: "x", Process: ProcessBuild}); err == nil {
-		t.Fatal("unknown tokens allowed")
-	}
-	if err := CheckDispatch(limits, model.ConsumedBudget{TotalTokens: &zero, HasReportedTokens: true}, CallRequest{Key: "x", Process: ProcessBuild, MaxTokens: &zero}); err != nil {
+func TestLegacyTokenAndCostLimitsDoNotBlockDispatch(t *testing.T) {
+	tokens, cost := int64(1), 0.1
+	limits := model.BudgetLimit{MaxTotalTokens: &tokens, MaxCostUSD: &cost}
+	if err := CheckDispatch(limits, model.ConsumedBudget{}, CallRequest{Key: "x", Process: ProcessBuild}); err != nil {
 		t.Fatal(err)
+	}
+	if exhausted, _, _ := NewTracker().CheckExhaustion(limits); exhausted {
+		t.Fatal("legacy limits reported exhaustion without usage")
 	}
 }
 

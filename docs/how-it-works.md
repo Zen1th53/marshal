@@ -33,7 +33,7 @@ Board buttons and one-use Board links under `marshal serve` need a local secret.
 A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; confirm all on the Web Board, or press `y` on the Board and then `Enter` a moment later (`y` asks first). Press `e` and a line's letter to edit an answer.
 
 1. **Clarification**: The model acting as the **Marshal** analyzes your repository structure, asks clarifying questions if requirements are ambiguous, and aligns on technical constraints.
-2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`); no browser tab opens by itself. Press `a` to open the architecture in your browser and accept it there, or press `o`, then `Enter`, and `Enter` again a moment later, to accept it on the Board (the same Accept). The card always shows the review's link as text. The Marshal is never asked to decide the architecture: your Accept applies it. In default Auto, this owner decision is required at delivery. Planning and integration can proceed while the architecture is under review.
+2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`); no browser tab opens by itself. Press `a` to open the architecture in your browser and accept it there. The card always shows the review's link as text. The Marshal is never asked to decide the architecture: your Accept applies it. In default Auto, this owner decision is required at delivery. Planning and integration can proceed while the architecture is under review.
 3. **Task Decomposition**: The Marshal breaks the architecture down into small, discrete tasks. Each task specifies:
    - Target files or directories.
    - Assigned worker provider.
@@ -53,7 +53,7 @@ Choose Manual on Home (on a new project, `Shift+M` on the terminal Board; **Manu
 
 | Owner action | Terminal Board | Web Board |
 | --- | --- | --- |
-| Save the goal | Open the Web Board with `w` and use **Save goal** | **Save goal** |
+| Save the goal | `/goal create <outcome>` | **Save goal** |
 | Save requirements and design | `/marshal plan [<goal>]` | **Draft requirements and design** |
 | Open an architecture review | `/marshal architecture [<goal>]` | **Open architecture review** |
 | Create the task graph | `/marshal tasks` | **Generate tasks** |
@@ -66,7 +66,7 @@ Choose Manual on Home (on a new project, `Shift+M` on the terminal Board; **Manu
 | Deliver the integrated result | `/marshal close` | **Deliver run** |
 
 Requirements, design and architecture are optional in Manual. To order work
-directly, save the goal from the Web Board, then run `/marshal tasks`,
+directly, save the goal, then run `/marshal tasks`,
 `/marshal approve` and `/marshal build <task>`. Nothing starts between commands.
 When the project has an accepted architecture, Manual work is still checked
 against it, but only to record: drift never returns a task, never stops a merge

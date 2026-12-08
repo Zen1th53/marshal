@@ -435,7 +435,7 @@ func TestManualGoalCancellationAcrossSessions(t *testing.T) {
 	first, rt := receiptTestWorkspace(t, "original")
 	enableManualPlanningForTest(t, first)
 	ctx := t.Context()
-	if _, err := first.manualPlanningCommand(ctx, "goal", "Document the interface", nil); err != nil {
+	if _, err := first.ExecuteCommand(ctx, "/goal create Document the interface"); err != nil {
 		t.Fatal(err)
 	}
 	goal, err := first.manualGoal(ctx)
@@ -445,20 +445,24 @@ func TestManualGoalCancellationAcrossSessions(t *testing.T) {
 	reopened := NewWorkspace(rt.Store(), rt.ProjectID(), "reopened")
 	reopened.AttachRuntime(rt, projectid.ID(rt.ProjectIdentity()))
 	t.Cleanup(reopened.Close)
-	owner, err := first.manualOwner(ctx)
-	if err != nil {
+	run := func(command, want string) {
+		t.Helper()
+		if result, err := reopened.ExecuteCommand(ctx, command); err != nil || !strings.Contains(result, want) {
+			t.Fatalf("%s = %q, %v", command, result, err)
+		}
+	}
+	run("/goal cancel change direction", "Document the interface")
+	if _, err := first.ExecuteCommand(ctx, "/goal edit Document usage"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reopened.executeManualCancellation(owner, goal, "cancel-manual-goal", "change direction"); err != nil {
-		t.Fatal(err)
-	}
+	run("/goal cancel confirm", "The goal changed")
+	run("/goal cancel change direction", "Document usage")
+	run("/goal cancel confirm", "The goal was cancelled.")
 	cancelled, err := rt.Store().GetActiveGoalContract(ctx, goal.SessionID)
-	if err != nil || cancelled.Revision != goal.Revision+1 || cancelled.Confirmation != model.ConfirmationCancelled {
+	if err != nil || cancelled.Revision != goal.Revision+2 || cancelled.Confirmation != model.ConfirmationCancelled {
 		t.Fatalf("original goal head = %+v, %v", cancelled, err)
 	}
-	if _, err := reopened.manualPlanningCommand(ctx, "goal", "Describe the API", nil); err != nil {
-		t.Fatal(err)
-	}
+	run("/goal create Describe the API", "Goal saved.")
 }
 
 type authenticatedManualClient struct {
@@ -514,7 +518,6 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 		t.Fatalf("host goal intake = %q, %v", out, err)
 	}
 	for _, step := range []struct{ command, want string }{
-
 		{"/marshal plan", "Requirements and design saved."},
 		{"/marshal architecture", "Architecture review is ready"},
 		{"/marshal tasks", "Tasks saved"},

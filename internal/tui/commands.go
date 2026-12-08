@@ -51,6 +51,11 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	if cmd != "/ultra" && h.ws != nil {
 		h.ws.askUltraStop(false)
 	}
+	if cmd != "/goal" || len(parts) != 3 || !strings.EqualFold(parts[1], "cancel") || !strings.EqualFold(parts[2], "confirm") {
+		if h.ws != nil {
+			h.ws.takeGoalCancel()
+		}
+	}
 	// Backup paths may contain spaces; parse argv rather than splitting them.
 	if cmd == "/backup" {
 		var err error
@@ -103,6 +108,20 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		h.ws.exitRequested = true
 		h.ws.mu.Unlock()
 		return "Exiting MARSHAL terminal workspace. Any durable session data is preserved.", nil
+
+	case "/goal":
+		if len(parts) >= 2 {
+			switch verb := strings.ToLower(parts[1]); verb {
+			case "create", "edit", "add-constraint", "rm-constraint":
+				return h.handleGoalMutation(ctx, verb, goalCommandText(rawLine))
+			case "cancel":
+				return h.handleGoalCancel(ctx, goalCommandText(rawLine))
+			}
+		}
+		return goalUsage, nil
+
+	case "/budget":
+		return h.handleGoalLimits(ctx, parts[1:])
 
 	case "/update":
 		return h.handleUpdate(ctx, parts[1:])
@@ -435,6 +454,8 @@ const helpOverview = `Talk to the Marshal: /marshal chat — plan and coordinate
 func (h *CommandHandler) helpText() string {
 	help := `MARSHAL Terminal Workspace Commands:
   /status                  Show current run status and readiness
+  /goal create|edit|add-constraint|rm-constraint|cancel  Change the goal
+  /budget [set calls=<n> duration=<d>|clear]  Show or change goal limits
   /marshal <goal>          Plan with a Marshal model, then marshal the work to agents (/marshal help)
   /ultra [status|start|stop|request]  Show ULTRA status, switch execution on or off, or request entitlement
   /roster                 List registered participants, fixed roles, and harnesses

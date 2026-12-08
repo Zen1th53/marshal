@@ -264,6 +264,24 @@ const cases = {
       assert.equal($('say-text').value, typed ? 'Next message' : '');
     }
   },
+  async C04() {
+    for (const scope of ['run/chat.send', 'run/plan.comment']) {
+      const {$, context, run, flush, posts} = board();
+      context.frame.settingsActions.capabilities = [cap(scope, 'run', 'run', {runId: 'run', attemptId: 'context'})];
+      $('say-scope').value = scope;
+      $('say-text').value = '/goal cancel confirm';
+      run('send()'); await flush();
+      assert.equal(posts.length, 1);
+      if (scope === 'run/chat.send') {
+        assert.equal(posts[0].action, 'say');
+        assert.equal(posts[0].text, '/goal cancel confirm');
+      } else {
+        assert.equal(posts[0].op, 'run/plan.comment');
+        assert.equal(posts[0].payload.text, '/goal cancel confirm');
+        assert.equal(posts[0].preview, true);
+      }
+    }
+  },
 };
 (async () => {
   for (const name of process.argv[2] ? [process.argv[2]] : Object.keys(cases)) await cases[name]();

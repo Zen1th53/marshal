@@ -189,7 +189,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 			return "Goal saved. Use /marshal plan to draft requirements and design.", nil
 		}
 	} else if !fromChat && stage != "tasks" && text != "" && text != goal.DesiredOutcome && text != goal.OriginalRequest {
-		return "", errors.New("the command is bound to the active goal")
+		return "", errors.New("the command is bound to the active goal; use /goal edit to change it")
 	}
 
 	m := w.marshalSession()

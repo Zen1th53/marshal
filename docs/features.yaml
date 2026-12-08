@@ -1609,6 +1609,28 @@ features:
         anchor: 'case "/effort":'
         kind: control
 
+  - id: TUI-CMD-budget
+    status: unknown
+    name: View or change goal model-call and wall-time limits
+    editions: [default, governed]
+    sources:
+      - internal/tui/commands.go
+      - internal/tui/commands_budget.go
+      - internal/tui/webboard_composer.go
+      - internal/webboard/page/index.html
+    tests:
+      - internal/tui.TestGoalLimitsExposeOnlyCallsAndWallTime
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'id="say-text"'
+        kind: control
+    tui:
+      - routeOrCommand: /budget
+        anchor: 'case "/budget":'
+        kind: control
+
   - id: TUI-CMD-notify
     status: unknown
     name: Configure bell and desktop notifications per project (/notify)
@@ -1673,6 +1695,28 @@ features:
     tui:
       - routeOrCommand: /quit
         anchor: 'case "/quit", "/exit":'
+        kind: control
+
+  - id: TUI-CMD-goal
+    status: unknown
+    name: Create, edit or cancel goals and add or remove constraints
+    editions: [default, governed]
+    sources:
+      - internal/tui/commands.go
+      - internal/tui/commands_goal.go
+      - internal/tui/webboard_composer.go
+      - internal/webboard/page/index.html
+    tests:
+      - internal/tui.TestWebGoalCommandsWriteCanonicalRevisions
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'id="say-text"'
+        kind: control
+    tui:
+      - routeOrCommand: /goal
+        anchor: 'case "/goal":'
         kind: control
 
   - id: TUI-CMD-status
@@ -3133,6 +3177,29 @@ features:
         kind: control
       - routeOrCommand: /marshal settings plan-wall-seconds
         anchor: 'settingscatalog.Apply('
+        kind: control
+
+  - id: goal-budget-limits
+    status: unknown
+    name: Revision-bound goal model-call and wall-time limits
+    editions: [default, governed]
+    sources:
+      - internal/tui/commands_budget.go
+      - internal/tui/webboard_composer.go
+      - internal/webboard/page/index.html
+      - internal/budget/dispatch.go
+    tests:
+      - internal/tui.TestGoalLimitsExposeOnlyCallsAndWallTime
+      - internal/budget.TestVerificationReserveProtectsProcess06Calls
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'id="say-text"'
+        kind: control
+    tui:
+      - routeOrCommand: /budget set
+        anchor: 'func (h *CommandHandler) handleGoalLimits('
         kind: control
 
   - id: thermal-guard

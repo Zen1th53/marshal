@@ -29,7 +29,7 @@ type nextCard struct {
 }
 
 func newNextCard(h boardmodel.RunHead) nextCard {
-	return nextCard{RunID: h.ID, Done: h.Done, Total: h.Total}
+	return nextCard{RunID: h.ID, Done: h.Done, Total: h.Total, At: time.Now()}
 }
 
 func (c nextCard) line() string {
