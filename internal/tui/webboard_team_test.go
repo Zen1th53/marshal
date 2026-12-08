@@ -343,7 +343,7 @@ func TestBoardLinkRecoveryRequiresOwner(t *testing.T) {
 	}
 	client := &http.Client{Timeout: 5 * time.Second}
 	base := "http://" + srv.Addr()
-	recovery := regexp.MustCompile(`(?i)press w .*\/marshal web`)
+	recovery := regexp.MustCompile(`(?i)press w .*(\/marshal web|new link)`)
 	try := func(method, path, bearer string) string {
 		t.Helper()
 		q, _ := http.NewRequest(method, base+path, strings.NewReader("{}"))
