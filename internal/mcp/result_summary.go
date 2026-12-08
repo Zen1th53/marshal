@@ -98,6 +98,11 @@ func toolResultSummary(name, text string) string {
 	case "marshal_memory_candidate_submit", "marshal_memory_receipt", "memory_remember":
 		return memoryReceiptSummary(state)
 	case "task_get":
+		if run, ok := obj["marshal_run"].(map[string]any); ok {
+			if report, _ := run["report"].(string); report != "" {
+				return report
+			}
+		}
 		status, _ := obj["status"].(string)
 		if title, _ := obj["title"].(string); status != "" && title != "" && !strings.ContainsAny(title, "\n\r") && len(title) <= 60 {
 			return fmt.Sprintf("Task %q is %s.", title, words(status))
