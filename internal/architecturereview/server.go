@@ -19,7 +19,7 @@ var reviewHTML string
 
 // boardOrigin is the only shape of origin that may frame the review page:
 // an exact loopback origin with a port, nothing else.
-var boardOrigin = regexp.MustCompile(`^http://(127\.0\.0\.1|localhost):[0-9]{1,5}$`)
+var boardOrigin = regexp.MustCompile(`^http://(?:127\.0\.0\.1|localhost):([0-9]{1,5})$`)
 
 // frameAncestors is the frame-ancestors value of the review page: the
 // validated origins of the Board, or 'none'.
@@ -29,7 +29,11 @@ func (r *Review) frameAncestors() (value string, framed bool) {
 	}
 	var ok []string
 	for _, o := range r.config.FrameAncestors() {
-		if boardOrigin.MatchString(o) {
+		match := boardOrigin.FindStringSubmatch(o)
+		if match == nil {
+			continue
+		}
+		if port, err := strconv.Atoi(match[1]); err == nil && port >= 1 && port <= 65535 {
 			ok = append(ok, o)
 		}
 	}
@@ -237,6 +241,10 @@ func (r *Review) Handler(token string) http.Handler {
 		}
 		if q.Method != http.MethodPost {
 			reply(http.StatusMethodNotAllowed, map[string]any{"error": "Unsupported review method"})
+			return
+		}
+		if sites := q.Header.Values("Sec-Fetch-Site"); len(sites) != 0 && (len(sites) != 1 || sites[0] != "same-origin") {
+			reply(http.StatusForbidden, map[string]any{"error": "Review origin differs"})
 			return
 		}
 		if r.config.ReadOnly {

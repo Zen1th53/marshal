@@ -78,17 +78,19 @@ type ReviewInfo struct {
 // every frame build: it must only read memory.
 type ArchitectureReviewSource func() (url string, readOnly, ok bool)
 
-// ConfigureArchitectureReview sets where the live review is read from.
-func (s *Server) ConfigureArchitectureReview(source ArchitectureReviewSource) {
-	if source == nil {
-		s.review.Store(nil)
-	} else {
-		s.review.Store(&source)
-	}
+type architectureReviewAccess struct {
+	source ArchitectureReviewSource
+	revoke func()
+}
+
+// ConfigureArchitectureReview sets where the live review is read from and
+// how to revoke it when the Board rotates its bearer.
+func (s *Server) ConfigureArchitectureReview(source ArchitectureReviewSource, revoke func()) {
+	s.review.Store(&architectureReviewAccess{source, revoke})
 	s.invalidateFrame()
 }
 
-var reviewAddress = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]{2,5}/\?token=[0-9a-f]{64}$`)
+var reviewAddress = regexp.MustCompile(`^http://127\.0\.0\.1:([0-9]{2,5})/\?token=[0-9a-f]{64}$`)
 
 // reviewKey names a review address in the frame without revealing it.
 func reviewKey(url string) string {
@@ -99,12 +101,17 @@ func reviewKey(url string) string {
 // liveReview is the live review's address, when one is live and its address
 // has the exact shape the page may frame.
 func (s *Server) liveReview() (url string, readOnly, ok bool) {
-	source := s.review.Load()
-	if source == nil || *source == nil {
+	access := s.review.Load()
+	if access == nil || access.source == nil {
 		return "", false, false
 	}
-	url, readOnly, ok = (*source)()
-	if !ok || !reviewAddress.MatchString(url) {
+	url, readOnly, ok = access.source()
+	portMatch := reviewAddress.FindStringSubmatch(url)
+	if !ok || portMatch == nil {
+		return "", false, false
+	}
+	port, err := strconv.Atoi(portMatch[1])
+	if err != nil || port < 1 || port > 65535 {
 		return "", false, false
 	}
 	return url, readOnly, true
@@ -122,6 +129,10 @@ func (s *Server) reviewForFrame() *ReviewInfo {
 // check: the address of the live review, for the page to frame.
 func (s *Server) serveArchitectureReview(w http.ResponseWriter, q *http.Request) {
 	if origin := q.Header.Get("Origin"); origin != "" && !s.originAllowed(origin) {
+		deny(w, http.StatusForbidden, "Open the Board from its own origin.")
+		return
+	}
+	if sites := q.Header.Values("Sec-Fetch-Site"); len(sites) != 0 && (len(sites) != 1 || sites[0] != "same-origin") {
 		deny(w, http.StatusForbidden, "Open the Board from its own origin.")
 		return
 	}

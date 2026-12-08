@@ -90,7 +90,8 @@ function page(hash = '#home', arg = {}) {
     if (globalThis.readMemory) evGet = globalThis.readMemory;
     globalThis.board = { renderHome, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
       renderRunControls, renderManualPlanning, renderWorkControls, renderSettings, memLoad, memOpen,
-      setFrame(value) { frame = value; } };
+      setFrame(value) { frame = value; },
+      routeDrawer(value) { frame = value; render = renderDrawer; applyRoute(true); } };
   })();`), context);
   document.dispatch('DOMContentLoaded');
   return { ...context.board, location, document, window, skip, system, previews, get: document.getElementById };
@@ -106,6 +107,10 @@ test('Theme follows system changes, and the header can persist or clear an overr
   const p = page('#home', { light: true, storage });
   const theme = p.get('theme');
   assert.match(html, /<header\b[^>]*>[\s\S]*?<label class="theme-picker">Theme\s*<select id="theme">[\s\S]*?<\/header>/);
+  assert.match(css, /\.theme-picker\s*\{\s*display:\s*none\s*;?\s*\}/);
+  for (const choice of ['system', 'dark', 'light']) {
+    assert.match(html, new RegExp('<button id="theme-' + choice + '" type="button" aria-pressed="false"'));
+  }
   const applied = p => p.document.documentElement.dataset.theme;
   assert.equal(theme.value, 'system');
   assert.equal(applied(p), 'light');
@@ -131,6 +136,19 @@ test('Theme follows system changes, and the header can persist or clear an overr
   theme.dispatch('change');
   assert.equal(applied(p), 'light');
   assert.equal(applied(page('#home', { storage })), 'dark');
+});
+
+test('a stale task deep link keeps the drawer named and the heading focused', () => {
+  const p = page('#work/missing-task');
+  const f = firstRunFrame();
+  f.screen = 'run';
+  p.routeDrawer(f);
+  assert.match(html, /id="drawer"[^>]*aria-labelledby="dr-title"/);
+  assert.equal(p.get('drawer').hidden, false);
+  assert.equal(p.get('dr-title').textContent, 'missing-task');
+  assert.equal(p.get('dr-title').attrs.get('tabindex'), '-1');
+  assert.equal(p.document.activeElement, p.get('dr-title'));
+  assert.match(p.get('dr-state').textContent, /not on the Board/);
 });
 
 test('Home puts the last Marshal message and reply in one card ahead of Run details', () => {

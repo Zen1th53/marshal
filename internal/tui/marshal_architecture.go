@@ -118,7 +118,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 				return "", err
 			}
 			if !w.startBackground(w.workers.context(), func(workerCtx context.Context) {
-				err := open(workerCtx, target)
+				err := openArchitectureBoardTarget(workerCtx, open, target)
 				w.resolveArchitectureProposal(occurrence, err)
 				for _, id := range w.clearDeferredArchitecture() {
 					w.resolveArchitectureProposal(id, err)
@@ -194,7 +194,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		if err == nil && wanted {
 			target, err = w.architectureBoardTarget(session.URL)
 			if err == nil {
-				err = open(workerCtx, target)
+				err = openArchitectureBoardTarget(workerCtx, open, target)
 			}
 		}
 		// The card that waits for this review changes by itself.
@@ -434,7 +434,7 @@ func (w *Workspace) openManualReviewBrowser(ctx context.Context, m *marshalSessi
 	}
 	target, err := w.architectureBoardTarget(reviewURL)
 	if err == nil {
-		err = open(ctx, target)
+		err = openArchitectureBoardTarget(ctx, open, target)
 	}
 	if err != nil {
 		w.RecordActivity(architectureFailedNote(target))

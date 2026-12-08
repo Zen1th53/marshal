@@ -128,7 +128,7 @@ a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visib
 .top-limit .num { order: 2; }
 .top-limit:hover { text-decoration: underline; }
 .gear { display: none; }
-.theme-picker { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.theme-picker { display: none; }
 
 .offline { margin: var(--space-3) var(--space-5) 0; padding: var(--space-2) var(--space-4); border: 1px solid var(--red); border-radius: var(--radius); background: var(--red-bg); color: var(--red); font-weight: 600; }
 
@@ -341,7 +341,6 @@ body.is-down main { opacity: 1; }
   .gear { display: inline-flex; margin-left: auto; width: 44px; height: 44px; align-items: center; justify-content: center; color: var(--muted); }
   .gear svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
   .pill { order: 5; flex: 1 1 calc(100% - 142px); min-width: 0; }
-  .theme-picker { order: 6; }
   main { padding: var(--space-4) var(--space-4) 96px; }
   .offline { margin: var(--space-3) var(--space-4) 0; }
   .sumcards { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }

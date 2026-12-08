@@ -391,7 +391,7 @@ async function testWorkspaceFreshness() {
   frame: {top:{run:''}, plan:{accepted:'', stages:[]}, requests:[]},
   render: f => board.renderArchitecture(f), pending:false, cap: text => text, kv(){}, feedback(){}, refresh: () => Promise.resolve(),
   auth: () => ({Authorization:'Bearer test'}),
-  fetch: (path, options) => new Promise((resolve, reject) => requests.push({path, options, resolve, reject})),
+  boardFetch: (path, options) => new Promise((resolve, reject) => requests.push({path, options, resolve, reject})),
   commandPanel: () => node('architecture-confirm'),
   settingReceiptTimer: null, settingStorage: 'saved-request', settingSubmitted: 'saved-request-submitted', submittedComposer: null, sessionStorage: {
    getItem: key => key === 'saved-request' ? JSON.stringify(board.savedRequest) : null, setItem(){}, removeItem(){}

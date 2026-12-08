@@ -50,7 +50,7 @@ function board() {
     $, document: {createElement: tag => new Element(tag)}, crypto: require('node:crypto').webcrypto, Uint8Array,
     auth: () => ({Authorization: 'Bearer fixture'}),
     sessionStorage: {getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key)},
-    fetch: async (path, options) => {
+    boardFetch: async (path, options) => {
       assert.equal(options.headers.Authorization, 'Bearer fixture');
       if (path.startsWith('/api/act/receipts/')) {
         const id = path.split('/').at(-1);

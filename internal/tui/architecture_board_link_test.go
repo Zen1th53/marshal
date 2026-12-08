@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -158,7 +160,6 @@ func TestArchitectureCardLinkCachesUntilTheGateOrBoardChanges(t *testing.T) {
 		}
 	}
 	spend(http.StatusOK)
-	spend(http.StatusUnauthorized)
 	if got := w.architectureCardLink(g); got != first {
 		t.Fatal("repainting a spent card link minted a new one")
 	}
@@ -200,6 +201,183 @@ func TestArchitectureCardLinkCachesUntilTheGateOrBoardChanges(t *testing.T) {
 	close(done)
 	if got := w.architectureCardLink(g); got != "" {
 		t.Fatal("the card showed a link after the review ended")
+	}
+}
+
+func TestBoardLinkReuseRevokesLiveArchitectureReview(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "architecture-lockout")
+	manualTestModel(t, w)
+	enableManualPlanningForTest(t, w)
+	w.marshalSession().architectureBrowser = func(context.Context, string) error { return nil }
+	for _, command := range []string{"/goal create Document the interface", "/marshal architecture"} {
+		if _, err := w.ExecuteCommand(t.Context(), command); err != nil {
+			t.Fatal(err)
+		}
+	}
+	review := w.liveArchitectureReview(ownerGate{})
+	if review == nil {
+		t.Fatal("no live review")
+	}
+	link, err := w.webBoardLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	board, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := "http://" + board.Host
+	request := func(method, path, bearer string, want int, body any) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, origin+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("%s %s returned %d, want %d", method, path, res.StatusCode, want)
+		}
+		if body != nil {
+			if err := json.NewDecoder(res.Body).Decode(body); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var session struct{ Session string }
+	secret := board.Query().Get("t")
+	request(http.MethodPost, "/api/session", secret, 200, &session)
+	var live struct{ URL string }
+	request(http.MethodGet, "/api/architecture/review", session.Session, 200, &live)
+	if live.URL != review.URL {
+		t.Fatal("the authenticated Board did not return the live review")
+	}
+	manualReviewRequest(t, live.URL, false, nil)
+	request(http.MethodPost, "/api/session", secret, 401, nil)
+	request(http.MethodGet, "/api/architecture/review", session.Session, 401, nil)
+	select {
+	case <-review.Done:
+	default:
+		t.Fatal("link reuse did not close the live review")
+	}
+	u, err := url.Parse(live.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+u.Host+"/api/review", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	post.Header.Set("Authorization", "Bearer "+u.Query().Get("token"))
+	if res, err := http.DefaultClient.Do(post); err == nil {
+		res.Body.Close()
+		t.Fatalf("the revoked review listener still answered: %s", res.Status)
+	}
+}
+
+func TestHostedArchitectureFragmentStaysInBrowserHandoff(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "hosted-architecture-handoff")
+	w.UseHostBoard(func(context.Context) (string, error) { return "http://127.0.0.1:4242/?t=fresh", nil })
+	m := w.marshalSession()
+	review := &app.ArchitectureReviewSession{URL: architectureReviewFixtureURL, Done: make(chan struct{})}
+	m.architecture = review
+	target, err := w.architectureBoardTarget(review.URL)
+	if err != nil || !strings.Contains(target, architectureHandoffFragment) {
+		t.Fatal("the browser handoff is missing")
+	}
+	m.architectureBrowser = func(_ context.Context, link string) error { return errors.New(link) }
+	if failure := openArchitectureBoardTarget(t.Context(), m.architectureBrowser, target); failure == nil || strings.Contains(failure.Error(), target) {
+		t.Fatal("the opener error returned a hosted review address")
+	}
+	w.openManualReviewBrowser(t.Context(), m, review.URL)
+	notes := w.noteList()
+	if len(notes) == 0 || !strings.Contains(notes[0].Text, "could not be opened") {
+		t.Fatal("a failed browser handoff did not record Activity")
+	}
+	for _, msg := range []string{notes[0].Text, quitAnswer(w), architectureOpenedNote(target)} {
+		if strings.Contains(msg, architectureHandoffFragment) || strings.Contains(msg, "token=") {
+			t.Fatal("the hosted review address escaped the browser handoff")
+		}
+	}
+	old := v2ClipboardWrite
+	t.Cleanup(func() { v2ClipboardWrite = old })
+	v2ClipboardWrite = func(*Workspace, string) bool {
+		t.Fatal("the hosted handoff reached the terminal clipboard writer")
+		return false
+	}
+	w.handleV2DecisionKey(runeKey('c'), v2Decision{kind: decisionArchitecture, gate: ownerGate{kind: decisionArchitecture}})
+	if !strings.Contains(quitAnswer(w), "Press a") {
+		t.Fatal("the hosted copy key did not direct the owner to the browser shortcut")
+	}
+}
+
+type hostBoardTestSubscription struct {
+	events chan control.Event
+}
+
+func (s hostBoardTestSubscription) Events() <-chan control.Event { return s.events }
+func (s hostBoardTestSubscription) Close()                       {}
+
+type hostBoardDisconnectClient struct {
+	control.Client
+	subscribed chan chan control.Event
+}
+
+func (c hostBoardDisconnectClient) Subscribe(ctx context.Context, _ control.Cursor) (control.Subscription, error) {
+	events := make(chan control.Event)
+	select {
+	case c.subscribed <- events:
+		return hostBoardTestSubscription{events}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestHostedBoardDisconnectClearsReviewOrigin(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	t.Cleanup(w.Close)
+	linkErr := false
+	w.UseHostBoard(func(context.Context) (string, error) {
+		if linkErr {
+			return "", errors.New("host unavailable")
+		}
+		return "http://127.0.0.1:4242/?t=fresh", nil
+	})
+	client := hostBoardDisconnectClient{subscribed: make(chan chan control.Event)}
+	w.AttachExecutionClient(client)
+	subscription := func() chan control.Event {
+		t.Helper()
+		select {
+		case events := <-client.subscribed:
+			return events
+		case <-time.After(5 * time.Second):
+			t.Fatal("the host event subscription did not start")
+			return nil
+		}
+	}
+	first := subscription()
+	refresh := func() {
+		t.Helper()
+		if _, err := w.webBoardLink(); err != nil || len(w.webBoardOrigins()) != 1 {
+			t.Fatalf("the host origin was not established: %v", err)
+		}
+	}
+	refresh()
+	close(first)
+	second := subscription()
+	defer close(second)
+	if len(w.webBoardOrigins()) != 0 || w.webState().Running {
+		t.Fatal("a disconnected host was still trusted")
+	}
+	refresh()
+	linkErr = true
+	if _, err := w.webBoardLink(); err == nil || len(w.webBoardOrigins()) != 0 {
+		t.Fatal("a failed host link request kept the old origin")
 	}
 }
 
