@@ -402,7 +402,9 @@ func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {
 
 			switch action {
 			case "Enter":
-				if !w.handleHomeKey(KeyEvent{Type: KeyEnter}) || !w.nativeChatFocused() {
+				w.screen = NewScreen(nil)
+				w.homeBoard = true
+				if !w.handleBoardKey(KeyEvent{Type: KeyEnter}) || !w.nativeChatFocused() {
 					t.Fatalf("Enter did not open and focus the chat: %s", w.GetUIState().LastOutput)
 				}
 			case "Web Send":
