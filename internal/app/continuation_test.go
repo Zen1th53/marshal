@@ -167,7 +167,7 @@ func TestReadContinuationOnlyProjectDataAndProvenance(t *testing.T) {
 func TestApprovedImportedMemoryIsActiveAndRecallable(t *testing.T) {
 	r := openNetpolRuntime(t)
 	ctx := context.Background()
-	records, _, err := r.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: "prior-session", Provider: "claude", CWD: r.ProjectRoot(), Branch: "original-branch", Messages: []importer.Message{{Role: "assistant", Content: "Convention: keep functions small"}}})
+	records, _, err := r.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: "prior-session", Provider: "claude", CWD: r.ProjectRoot(), Branch: "original-branch", Messages: []importer.Message{{Role: "assistant", Content: "Convention: keep functions small for easier handoff"}}})
 	if err != nil || len(records) != 1 {
 		t.Fatalf("propose: %v %v", records, err)
 	}
