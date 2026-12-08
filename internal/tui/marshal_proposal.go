@@ -32,6 +32,7 @@ const marshalProposalPrefix = "MARSHAL_PROPOSAL "
 
 type marshalProposal struct {
 	reviewed                                                  *app.PlanApprovalSnapshot
+	imported                                                  *importedPlanConfirmation
 	occurrence                                                string
 	who                                                       string
 	nativeMCPLaunch                                           string
@@ -517,6 +518,9 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 		if err != nil {
 			return err
 		}
+		if p.imported != nil && (p.imported.runID != runID || p.reviewed == nil || *p.reviewed != snapshot || snapshot.Revision != record.Revision) {
+			return proposalStaleBindingRefusal(model.ErrConflict)
+		}
 		if p.action == "approve" && statepath.PublicEngine {
 			if marshalRunHasGovernedTask(run) && (snapshot.PlanID != run.PlanID || snapshot.GoalID == "" || snapshot.GoalRevision < 1 || (snapshot.ContractDigest == "" && !provisional) || snapshot.CanonicalScopeDigest == "" || snapshot.PlanningMode == "" || snapshot.MarshalBudgetSummary == "" || snapshot.RouteSummary == "" || snapshot.AssignmentSummary == "" || snapshot.TeamSummary == "" || snapshot.VerificationSummary == "" || snapshot.TaskCheckSummary == "") {
 				return errors.New("governed Marshal draft lacks a reviewable canonical Process 04 scope; verify its Goal, project context, and worker profiles before approval")
@@ -550,11 +554,17 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	scope, reason := marshalRunProposalPopupText(p, run)
 	ownerConfirmation := false
 	if p.action == "approve" || p.action == "amend-approve" {
-		in := w.v2MarshalInput(time.Now())
-		in.Probe.Settings.ReviewPolicy = run.EffectiveReviewPolicy()
-		verdict := in.readiness()
+		var verdict marshal.Readiness
+		if p.imported != nil {
+			verdict = p.imported.readiness
+		} else {
+			verdict = w.runReadiness(run)
+		}
 		ownerConfirmation = verdict.NeedsConfirmation
 		scope, reason = approvalGuaranteeText(scope, reason, verdict)
+		if p.imported != nil && run.Settings.AcceptanceMode == marshal.AcceptMarshal {
+			reason += " Approval also authorizes automatic delivery when the run meets its delivery requirements."
+		}
 	}
 	if p.reviewed != nil {
 		scope += " Tasks and checks are on the Plan view (press 7)."
@@ -624,7 +634,11 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 		return bindErr
 	}
 	req = bound
-	w.permissions.runProposals[req.Key()] = p
+	// An explicit /marshal approve can requeue the same popup while it is
+	// pending. Keep the import binding so its answer also authorizes delivery.
+	if w.permissions.runProposals[req.Key()].imported == nil {
+		w.permissions.runProposals[req.Key()] = p
+	}
 	w.permissions.mu.Unlock()
 	w.queuePermission(req)
 	return nil
@@ -767,7 +781,15 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalStaleBindingRefusal(errors.New("Marshal proposal expired")))
 		}
 		if p.action == "approve" || p.action == "amend-approve" {
-			_, err = w.marshalApproveReviewed(ctx, p.reviewed)
+			if p.imported != nil {
+				if !isOwnerActionContext(ctx) || automatic {
+					err = proposalAuthRefusal(errors.New("the owner must confirm the reduced guarantees"))
+				} else {
+					_, err = w.approveImportedPlan(ctx, service, runID, *p.reviewed)
+				}
+			} else {
+				_, err = w.marshalApproveReviewed(ctx, p.reviewed)
+			}
 			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, err)
 		}
 		if p.action == "deliver" {
