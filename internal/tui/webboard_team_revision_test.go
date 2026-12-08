@@ -103,7 +103,7 @@ func TestGeneratedRevisionAnswers(t *testing.T) {
 	for i := 0; i < generatedRevisionUsesShown+2; i++ {
 		many.NewUses = append(many.NewUses, archconform.PairSites{Pair: archconform.Pair{From: "a", To: string(rune('b' + i))}})
 	}
-	if text, _ := generatedRevisionAnswer(many); !strings.Contains(text, "8 use(s)") || !strings.Contains(text, "a → g; and 2 more.") {
+	if text, _ := generatedRevisionAnswer(many); !strings.Contains(text, "8 use(s)") || !strings.Contains(text, "a → g; and 2 more)") || !strings.Contains(text, "Allow them and review generated revision") {
 		t.Fatalf("many: %s", text)
 	}
 }

@@ -93,7 +93,7 @@ func (r *Runtime) retainRequiredChecksOnlyCloseProof(ctx context.Context, id str
 	if ref != source.contract {
 		return fmt.Errorf("required close checks-only contract: %w", projectcontext.Changed("project_context_close_extreme.go:checks-only-contract"))
 	}
-	if pinned, err := requiredApprovedPlanProjectContract(p); err != nil || pinned != ref {
+	if err := validateDeliveryContract(p, ref); err != nil {
 		return fmt.Errorf("required close checks-only contract pin: %w", projectcontext.Changed("project_context_close_extreme.go:checks-only-contract"))
 	}
 	audience, err := r.projectContractOwnerAudience(ctx, principal.ID)
@@ -347,6 +347,10 @@ func (r *Runtime) withRequiredContextCloseEffect(ctx context.Context, service *M
 			if err != nil || authority.Digest != admission.ExpectedAuthority.Digest {
 				return fmt.Errorf("required close current SQL authority: %w", projectcontext.Changed("project_context_close_extreme.go:150"))
 			}
+		}
+		if deferArchitectureGate(baseline) {
+			r.acceptedContractMu.Lock()
+			defer r.acceptedContractMu.Unlock()
 		}
 		if err = r.validateRequiredIntegrationSource(ctx, &current, root, tasks); err != nil {
 			return err

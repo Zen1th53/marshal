@@ -36,8 +36,10 @@ func (s *MarshalService) validateCanonicalGovernedDraft(ctx context.Context, run
 	if err != nil || !goal.Confirmation.Settled() || !p.Goal.Matches(current) {
 		return errors.New("Process 04 Goal is no longer current and confirmed")
 	}
-	if err := s.canonicalProjectContractCurrent(ctx, p); err != nil {
-		return err
+	if p.RequiredProjectContract != nil || !deferArchitectureGate(run) || !p.ArchitectureAtDelivery {
+		if err := s.canonicalProjectContractCurrent(ctx, p); err != nil {
+			return err
+		}
 	}
 	settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
 	if err != nil || !reflect.DeepEqual(settings.Value, run.Settings) || run.Budget != run.Settings.Budget {

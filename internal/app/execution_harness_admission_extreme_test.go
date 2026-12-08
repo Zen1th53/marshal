@@ -25,6 +25,9 @@ import (
 type harnessContextAdapter struct {
 	netpolMockAdapter
 	provider, body string
+	purpose        string
+	provisional    bool
+	change         func(string) error
 	probes, runs   int
 }
 
@@ -34,13 +37,24 @@ func (a *harnessContextAdapter) Probe(context.Context) (adapter.Probe, error) {
 }
 func (a *harnessContextAdapter) Run(ctx context.Context, req adapter.Request) (adapter.Result, error) {
 	a.runs++
-	if !strings.Contains(req.TrustedContext, a.body) || !strings.Contains(req.TrustedContext, "Preserve reliable project execution") || !strings.Contains(req.TrustedContext, "Approved owner instructions") {
+	purpose := a.purpose
+	if purpose == "" {
+		purpose = "Preserve reliable project execution"
+	}
+	if !strings.Contains(req.TrustedContext, "Approved owner instructions") ||
+		(!a.provisional && (!strings.Contains(req.TrustedContext, a.body) || !strings.Contains(req.TrustedContext, purpose))) {
 		return adapter.Result{}, fmt.Errorf("actual owned callback omitted required context")
 	}
 	if err := ctx.Err(); err != nil {
 		return adapter.Result{}, err
 	}
-	if err := os.WriteFile(filepath.Join(req.Worktree, "README.md"), []byte("fixed documented typo\n"), 0600); err != nil {
+	change := a.change
+	if change == nil {
+		change = func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, "README.md"), []byte("fixed documented typo\n"), 0600)
+		}
+	}
+	if err := change(req.Worktree); err != nil {
 		return adapter.Result{}, err
 	}
 	now := time.Now().UTC()

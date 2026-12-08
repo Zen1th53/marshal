@@ -229,7 +229,7 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		if !trusted || ctx.Value(localControlKey{}) != h.runtime || p.ProjectID() != c.ProjectID || c.ProjectID != h.runtime.ProjectIdentity() {
 			return control.Receipt{}, authz.ErrDenied
 		}
-		if op.Reviewed == (control.PlanApprovalSnapshot{}) {
+		if op.Reviewed == (control.PlanApprovalSnapshot{}) || (op.Imported && (!isExtremeBuild || c.ExpectedRevision != op.Reviewed.Revision || c.ExpectedRevision < 1)) {
 			return control.Receipt{}, model.ErrInvalid
 		}
 		actor = p.ID()
@@ -475,7 +475,11 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 			}
 			return "", authz.ErrDenied
 		}
-		run, err = authorized.Approve(ctx, id, e.approval.Reviewed)
+		if e.approval.Imported {
+			run, err = s.ApproveImportedPlan(ctx, id, e.approval.Reviewed)
+		} else {
+			run, err = authorized.Approve(ctx, id, e.approval.Reviewed)
+		}
 	}
 	if e.usePlan {
 		run, err = s.BindApprovedPlan(ctx, id)
@@ -518,6 +522,10 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	receipt.State = control.Completed
 	if err != nil {
 		e.state.Error = err.Error()
+		var stop *DeliveryStopError
+		if deferArchitectureGate(run) && errors.As(err, &stop) {
+			e.state.DeliveryStop = &control.MarshalDeliveryStop{Reason: stop.Reason, Next: stop.Next, RetryClose: e.closeRun}
+		}
 		receipt.State = control.Failed
 	}
 	h.mu.Unlock()

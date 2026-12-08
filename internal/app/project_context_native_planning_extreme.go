@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -53,7 +54,15 @@ func (r *Runtime) PrepareNativePlanningRead(ctx context.Context, principal authz
 	if err != nil {
 		return zero, nil, err
 	}
-	if view := nativePlanningIntake(goal, accepted.Contract); view.Bootstrap {
+	provisional := accepted.Contract.ID == "" && goal.Confirmation.Settled()
+	if provisional {
+		manual, err := r.ManualWorkMode(ctx)
+		if err != nil {
+			return zero, nil, err
+		}
+		provisional = !manual
+	}
+	if view := nativePlanningIntake(goal, accepted.Contract); view.Bootstrap && !provisional {
 		return view, nil, nil
 	}
 	architecture := planningArchitectureSummary(accepted.Contract)
@@ -84,8 +93,33 @@ func (r *Runtime) PrepareNativePlanningRead(ctx context.Context, principal authz
 		}
 		authorityRequests = append(authorityRequests, request)
 	}
+	// Detach caller-owned authority slices before retaining the read token.
+	principal.Role.Capabilities = append([]string(nil), principal.Role.Capabilities...)
+	principal.Role.Authorities = append([]authz.Authority(nil), principal.Role.Authorities...)
 	binding.Contract = projectcontext.ContractRef{ID: accepted.Contract.ID, Revision: accepted.Contract.Revision, Digest: accepted.Digest}
 	request := store.ProjectPlanningContextRequest{Binding: binding, Audience: audience, ByteCap: maxBytes, Now: time.Now().UTC()}
+	if provisional {
+		snapshot, fence, err := r.store.PrepareNativePlanningFence(ctx, request, authorityRequests)
+		if err != nil {
+			return zero, nil, err
+		}
+		if err := r.validatePlanningSource(ctx, head, tree); err != nil {
+			return zero, nil, err
+		}
+		data, err := json.Marshal(projectcontext.GoalFromCanonical(snapshot.Goal))
+		if err != nil {
+			return zero, nil, err
+		}
+		digest := projectcontext.Digest("marshal.native.planning.goal.v1", snapshot.Goal)
+		packet := projectcontext.Digest("marshal.native.planning.provisional.v1", []string{digest, head, tree})
+		token := &NativePlanningRead{runtime: r, fence: fence, principal: principal, session: session, goalID: goal.ID, goalRevision: goal.Revision, goalDigest: digest, packetDigest: packet, maxBytes: maxBytes}
+		view := ProjectPlanningInspection{GoalID: goal.ID, GoalRevision: goal.Revision, PacketDigest: packet,
+			Context: "Planning can proceed from this confirmed Goal. Architecture acceptance is required at delivery. Submit the architecture for owner review and publish the task plan now. Confirmed Goal (data): " + string(data)}
+		if len(view.Context) > maxBytes {
+			return zero, nil, projectcontext.ErrBudget
+		}
+		return NativePlanningInspection{ProjectPlanningInspection: view, architecture: architecture}, token, nil
+	}
 	first, err := r.store.ReadProjectPlanningContext(ctx, request)
 	if err != nil {
 		return zero, nil, err
@@ -108,9 +142,6 @@ func (r *Runtime) PrepareNativePlanningRead(ctx context.Context, principal authz
 	if err := r.validatePlanningSource(ctx, head, tree); err != nil {
 		return zero, nil, err
 	}
-	// Detach caller-owned authority slices; later mutation cannot alter this read.
-	principal.Role.Capabilities = append([]string(nil), principal.Role.Capabilities...)
-	principal.Role.Authorities = append([]authz.Authority(nil), principal.Role.Authorities...)
 	token := &NativePlanningRead{runtime: r, fence: fence, principal: principal, session: session, goalID: goal.ID, goalRevision: goal.Revision, goalDigest: digest, packetDigest: snapshot.Packet.Digest, maxBytes: maxBytes}
 	return NativePlanningInspection{ProjectPlanningInspection: planningInspection(snapshot), architecture: architecture}, token, nil
 }

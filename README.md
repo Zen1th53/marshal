@@ -181,8 +181,8 @@ Marshal only pushes when you ask.
 ### Auto
 
 1. **Agree on the scope.** Give the planning agent, called the *Marshal*, your goal. In the
-   default edition, confirm requirements and accept the architecture. By default, the Marshal
-   then approves its task plan and starts workers. In the governed edition, you approve the plan.
+   default edition, confirm your requirements. Marshal approves the imported task plan and
+   starts workers while the architecture is in review. In the governed edition, you approve the plan.
 2. **Build in worktrees.** Each task has a file scope, acceptance criteria, and a check.
    Workers hand in changes from separate Git worktrees and branches. The default edition grants
    ULTRA locally and enables it on new projects, so eligible tasks can run in parallel within
@@ -193,7 +193,9 @@ Marshal only pushes when you ask.
    the integrated result. Marshal records the final verifier's provider and commit, plus the
    observed model in the default edition. An approved checks-only policy in the default edition
    reruns the approved checks on the integrated commit before delivery.
-4. **Deliver to your branch.** Marshal delivers the result to the project's base branch.
+4. **Deliver to your branch.** In the default edition, delivery requires your architecture
+   acceptance and an integrated result that passes conformance. Review missing ownership and
+   dependencies under **Architecture** on the Web Board. Marshal delivers to the project's base branch.
    In the default edition with architecture enforcement enabled, drift introduced by the
    run can block hand-in, merge, or delivery.
 

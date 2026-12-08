@@ -146,7 +146,7 @@ func configureEditionDescriptor(d *Descriptor) {
 	case "design-review":
 		d.Help = "Controls pre-approval independent design critique in a fresh session bound to the draft digest."
 	case "architecture-conformance":
-		d.Help = "Controls architecture conformance at hand-in, at every merge and before delivery (enforce, warn, or off). Warn records drift without returning work; Manual mode always only records. Plans with a mandatory architecture obligation lock conformance to enforce."
+		d.Help = "Auto records architecture findings at hand-in and merge. Enforce can block delivery, where its check uses the accepted architecture. Warn records findings and off skips the check when the plan allows it. Plans with a mandatory architecture obligation lock delivery conformance to enforce. Manual drift is advisory."
 	}
 }
 

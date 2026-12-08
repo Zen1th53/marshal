@@ -16,6 +16,8 @@ func (r *Runtime) ProjectGeneratedRevision(context.Context, string, []archconfor
 	return GeneratedRevision{}, fmt.Errorf("%w: the governed edition has no accepted-architecture store", model.ErrPolicyDenied)
 }
 
+func (*Runtime) ArchitectureRevisionCommit(context.Context) string { return "" }
+
 // RegisterProjectGeneratedRevision has no store to register a revision in.
 func (r *Runtime) RegisterProjectGeneratedRevision(context.Context, []archconform.Pair) (GeneratedRevision, error) {
 	return GeneratedRevision{}, fmt.Errorf("%w: the governed edition has no accepted-architecture store", model.ErrPolicyDenied)

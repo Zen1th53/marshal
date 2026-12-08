@@ -482,6 +482,17 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	if p.action == "approve" && run.State != marshal.Drafting {
 		return proposalStaleBindingRefusal(errors.New("plan is not awaiting approval"))
 	}
+	provisional := false
+	if p.action == "approve" && editionExtreme && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+		active, err := service.Store.GetPlan(context.Background(), run.PlanID, run.PlanVersion)
+		if err != nil {
+			return err
+		}
+		if record.Revision == 1 && active.ArchitectureAtDelivery && p.occurrence != "" {
+			return proposalStaleBindingRefusal(errors.New("the runtime approves imported Auto plans"))
+		}
+		provisional = active.ArchitectureAtDelivery && active.RequiredProjectContract == nil
+	}
 	if p.action == "accept" || p.action == "return" || p.action == "reassign" || p.action == "retry" {
 		targetID := p.id
 		if p.action == "reassign" || p.action == "retry" {
@@ -509,7 +520,7 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 			return err
 		}
 		if p.action == "approve" && statepath.PublicEngine {
-			if marshalRunHasGovernedTask(run) && (snapshot.PlanID != run.PlanID || snapshot.GoalID == "" || snapshot.GoalRevision < 1 || snapshot.ContractDigest == "" || snapshot.CanonicalScopeDigest == "" || snapshot.PlanningMode == "" || snapshot.MarshalBudgetSummary == "" || snapshot.RouteSummary == "" || snapshot.AssignmentSummary == "" || snapshot.TeamSummary == "" || snapshot.VerificationSummary == "" || snapshot.TaskCheckSummary == "") {
+			if marshalRunHasGovernedTask(run) && (snapshot.PlanID != run.PlanID || snapshot.GoalID == "" || snapshot.GoalRevision < 1 || (snapshot.ContractDigest == "" && !provisional) || snapshot.CanonicalScopeDigest == "" || snapshot.PlanningMode == "" || snapshot.MarshalBudgetSummary == "" || snapshot.RouteSummary == "" || snapshot.AssignmentSummary == "" || snapshot.TeamSummary == "" || snapshot.VerificationSummary == "" || snapshot.TaskCheckSummary == "") {
 				return errors.New("governed Marshal draft lacks a reviewable canonical Process 04 scope; verify its Goal, project context, and worker profiles before approval")
 			}
 		}

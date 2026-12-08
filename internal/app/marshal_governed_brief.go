@@ -183,6 +183,9 @@ func (r *Runtime) process05Brief(ctx context.Context, s *MarshalService, runID s
 		architecture = "ARCHITECTURE FOR THIS TASK: refused: " + err.Error() + "\n"
 	}
 	if required {
+		if deferArchitectureGate(run) {
+			architecture = advisoryTaskArchitecture(architecture)
+		}
 		text += "\n" + architecture
 	}
 	if text == "" {

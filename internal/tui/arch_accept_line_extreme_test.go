@@ -7,9 +7,7 @@ import (
 	"testing"
 )
 
-// The Accept architecture card says what accepting authorises in this
-// build: the work starts and the Marshal approves its own plan.
-func TestArchitectureCardSaysAcceptStartsWork(t *testing.T) {
+func TestArchitectureCardSaysAcceptIsRequiredForDelivery(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	c := walkContract()
@@ -20,9 +18,9 @@ func TestArchitectureCardSaysAcceptStartsWork(t *testing.T) {
 		t.Fatalf("no architecture card: %+v", d)
 	}
 	for _, l := range d.Lines {
-		if l.Text == architectureAcceptStarts {
+		if l.Text == architectureAcceptAuto {
 			return
 		}
 	}
-	t.Fatalf("the card does not say what accepting starts: %+v", d.Lines)
+	t.Fatalf("the card does not explain acceptance at delivery: %+v", d.Lines)
 }

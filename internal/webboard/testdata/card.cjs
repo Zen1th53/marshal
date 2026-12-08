@@ -22,6 +22,10 @@ assert.equal(buttons.length, 4, 'question choices were dropped');
 assert.equal(buttons[3].local, false, 'choice became a local comment action');
 context.frame = {decision:{kind:'guard',actions:[{key:'⏎',label:'Undo'},{key:'esc',label:'Cancel'}]}};
 assert.equal(vm.runInContext('cardButtons(frame)', context).length, 2, 'guard cancel was hidden');
+context.frame = {paused:{cause:"Delivery needs an accepted architecture.",actions:[{key:"⏎",label:"Retry delivery"}]}};
+buttons = vm.runInContext('cardButtons(frame)', context);
+assert.equal(buttons[0].section, 'architecture', 'delivery pause links to the Web revision flow');
+assert.equal(buttons[1].key, '⏎', 'delivery retry remains available');
 // Every server action from the shipped page names its operation.
 assert.doesNotMatch(script, /action:\s*["']key["']/);
 for (const op of ['pause/continue', 'pause/wait', 'pause/details', 'pause/stop', 'card/dismiss']) {

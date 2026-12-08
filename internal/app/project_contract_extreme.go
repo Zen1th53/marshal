@@ -95,6 +95,10 @@ func (r *Runtime) commitBrokerProjectContractPermission(ctx context.Context, req
 	if err != nil {
 		return true, err
 	}
+	if allow {
+		r.acceptedContractMu.Lock()
+		defer r.acceptedContractMu.Unlock()
+	}
 	// The project may have changed since the draft was checked: an allow
 	// activates it only if it still covers the source and its anchors still
 	// resolve.
@@ -107,7 +111,7 @@ func (r *Runtime) commitBrokerProjectContractPermission(ctx context.Context, req
 		if err := json.Unmarshal([]byte(original.Payload), &sub); err != nil {
 			return true, err
 		}
-		if err := r.validateContractAtActivation(ctx, sub.Contract); err != nil {
+		if err := r.validateContractSubmissionAtActivation(ctx, sub); err != nil {
 			return true, err
 		}
 	}
@@ -150,10 +154,12 @@ func (r *Runtime) applyOwnerAcceptedProjectContract(ctx context.Context, reason 
 	if waiting, err := r.store.HasUnconsumedBrowserAcceptance(ctx, r.ProjectID()); err != nil || !waiting {
 		return false, err
 	}
+	r.acceptedContractMu.Lock()
+	defer r.acceptedContractMu.Unlock()
 	var applied bool
 	seen, found, err := r.store.ReadOwnerAcceptedProjectContract(ctx, r.ProjectContractBinding())
 	if err == nil && found {
-		err = r.validateContractAtActivation(ctx, seen.Submission.Contract)
+		err = r.validateContractSubmissionAtActivation(ctx, seen.Submission)
 	}
 	if err == nil {
 		_, applied, err = r.store.ApplyOwnerAcceptedProjectContract(ctx, r.ProjectContractBinding(), r.projectContractOwnerAudience, time.Now().UTC(), reason)

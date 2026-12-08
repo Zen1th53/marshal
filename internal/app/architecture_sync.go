@@ -45,10 +45,16 @@ type GeneratedRevision struct {
 	Registered bool `json:"registered"`
 }
 
-// generatedRevisionOf writes the next revision of accepted from the working
-// tree of root.
-func generatedRevisionOf(ctx context.Context, root string, accepted projectcontext.Contract, allow []archconform.Pair) (GeneratedRevision, archconform.Sync, error) {
-	tree, err := archtree.WorkingTree(ctx, root)
+// generatedRevisionOf reads the working tree or the integrated commit that
+// the run is waiting to deliver.
+func generatedRevisionOf(ctx context.Context, root, commit string, accepted projectcontext.Contract, allow []archconform.Pair) (GeneratedRevision, archconform.Sync, error) {
+	var tree archconform.Tree
+	var err error
+	if commit == "" {
+		tree, err = archtree.WorkingTree(ctx, root)
+	} else {
+		tree, err = archtree.Commit(ctx, root, commit)
+	}
 	if err != nil {
 		return GeneratedRevision{}, archconform.Sync{}, fmt.Errorf("read project package layout: %w", err)
 	}

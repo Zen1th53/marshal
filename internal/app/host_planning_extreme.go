@@ -351,9 +351,14 @@ func (s *MCPService) PersistPlanningDraft(ctx context.Context, launch MCPLaunch,
 		if err != nil {
 			return err
 		}
-		if draft.Plan.RequiredProjectContract == nil || *draft.Plan.RequiredProjectContract != contract || !draft.Plan.Goal.Matches(goal) {
+		var preparedContract projectcontext.ContractRef
+		if draft.Plan.RequiredProjectContract != nil {
+			preparedContract = *draft.Plan.RequiredProjectContract
+		}
+		if preparedContract != contract || !draft.Plan.Goal.Matches(goal) {
 			return projectcontext.Changed("planning prepared draft")
 		}
+		draft.Plan.ArchitectureAtDelivery = settings.Value.EffectiveWorkMode() == marshal.WorkModeAuto
 		budget = settings.Value.Budget
 		run, err = service.StartPlanningFromDraft(fenced, runID, goal.OriginalRequest, draft, budget)
 		return err
@@ -381,7 +386,17 @@ func (s *MCPService) PlanningLaunchContext(ctx context.Context, owner, session s
 			return NativePlanningInspection{}, err
 		}
 		goal, accepted, err := s.store.ReadNativePlanningIntake(ctx, session, s.runtime.ProjectContractBinding())
-		return nativePlanningIntake(goal, accepted.Contract), err
+		view := nativePlanningIntake(goal, accepted.Contract)
+		if err == nil && goal.Confirmation.Settled() && accepted.Contract.ID == "" {
+			manual, modeErr := s.runtime.ManualWorkMode(ctx)
+			if modeErr != nil {
+				return NativePlanningInspection{}, modeErr
+			}
+			if !manual {
+				view.Context = "Architecture acceptance is pending. Continue planning from the confirmed Goal; delivery requires acceptance."
+			}
+		}
+		return view, err
 	})
 }
 

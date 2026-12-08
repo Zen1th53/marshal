@@ -560,10 +560,8 @@ func TestMarshalOversizedEventPreflightLateTampering(t *testing.T) {
 	s := oversizedEventFixture(t)
 	launches := 0
 	s.Drivers["worker"] = oversizedEventDriver{Driver: s.Drivers["worker"], launch: func(driver.Request) error { launches++; return nil }}
-	checks := 0
-	s.RequireArchitectureAcceptance = func(context.Context) error {
-		checks++
-		if checks == 2 {
+	s.workerSlotFault = func(point string) error {
+		if point == "reserved" {
 			record, err := s.Store.GetMarshalRun(t.Context(), s.ProjectID, "run")
 			if err != nil {
 				t.Fatal(err)

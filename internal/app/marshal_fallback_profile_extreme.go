@@ -5,10 +5,11 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
+
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
-	"slices"
 )
 
 func (r *Runtime) validateApprovedFallbackProfile(ctx context.Context, s *MarshalService, run execution.ExecutionRun, task execution.TaskExecution, next string) error {
@@ -25,26 +26,28 @@ func (r *Runtime) validateApprovedFallbackProfile(ctx context.Context, s *Marsha
 	if _, err = approvedExecutionTaskInstructions(p, run, task, "", requiredProviderEnvelopeBytes); err != nil {
 		return err
 	}
-	ref, err := requiredApprovedPlanProjectContract(p)
-	if err != nil {
-		return err
-	}
-	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
-	if err != nil {
-		return err
-	}
 	if task.CanonicalTaskID != canonicalPlanTaskID(p.ID, p.Version, task.TaskID) {
 		return refuse()
 	}
-	binding := projectcontext.Binding{PlanID: p.ID, PlanVersion: p.Version, TaskID: task.TaskID, CanonicalTaskID: task.CanonicalTaskID}
-	selection, err := requiredProjectPlanSelection(p, binding, accepted.Contract)
-	if err != nil {
-		return err
-	}
-	// Metadata-only scoped compatibility conveys no body/ACL/invocation grant.
-	// The actual owned callback still requires complete current context.
-	if err = r.store.ValidateProjectContractScope(ctx, r.ProjectContractBinding(), ref, selection); err != nil {
-		return err
+	// The owned callback qualifies current context for either route. A plan
+	// with a contract pin also checks the fallback against its reviewed scope.
+	if !p.DefersArchitecture() {
+		ref, err := requiredApprovedPlanProjectContract(p)
+		if err != nil {
+			return err
+		}
+		accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
+		if err != nil {
+			return err
+		}
+		binding := projectcontext.Binding{PlanID: p.ID, PlanVersion: p.Version, TaskID: task.TaskID, CanonicalTaskID: task.CanonicalTaskID}
+		selection, err := requiredProjectPlanSelection(p, binding, accepted.Contract)
+		if err != nil {
+			return err
+		}
+		if err = r.store.ValidateProjectContractScope(ctx, r.ProjectContractBinding(), ref, selection); err != nil {
+			return err
+		}
 	}
 	var fallback *plan.Fallback
 	count := 0

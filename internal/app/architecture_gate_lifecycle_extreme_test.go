@@ -145,6 +145,13 @@ func TestCloseStopsOnArchitectureDriftBeforeTheTargetMoves(t *testing.T) {
 	if loadErr != nil || run.State == marshal.Closed {
 		t.Fatalf("run after a refused delivery: %s %v", run.State, loadErr)
 	}
+	allowStoreToUseAPI(t, r, true, "owner-accepted-links")
+	if err := s.Close(t.Context(), "run-arch"); err != nil {
+		t.Fatalf("delivery after the accepted revision: %v", err)
+	}
+	if got := gitTest(t, s.Repository, "rev-parse", "refs/heads/main"); got == main {
+		t.Fatal("delivery after acceptance did not move main")
+	}
 }
 
 // A binding that cannot be written is named in the close record instead
@@ -182,10 +189,8 @@ func TestCloseRecordsAnArchitectureBindingFailure(t *testing.T) {
 	}
 }
 
-// A merge interrupted after its candidate was published is acknowledged
-// even if the architecture changed since; one interrupted before it was
-// published is not published against an architecture it was not checked
-// against: the run pauses with the task still accepted.
+// Auto can recover an unpublished or published merge across an architecture
+// revision. The delivery gate checks the published result.
 func TestMergeRecoveryAfterArchitectureChange(t *testing.T) {
 	for _, boundary := range []string{"worktree", "git"} {
 		t.Run(boundary, func(t *testing.T) {
@@ -206,19 +211,8 @@ func TestMergeRecoveryAfterArchitectureChange(t *testing.T) {
 			if run.Operation != nil {
 				t.Fatalf("journal retained: %+v", run.Operation)
 			}
-			state := run.Tasks[taskIndex(run, "s1")].State
-			if boundary == "git" && state != marshal.Merged {
-				t.Fatalf("published merge not acknowledged: %s", state)
-			}
-			if boundary == "worktree" {
-				if state != marshal.Accepted || run.Pause == nil {
-					t.Fatalf("unpublished merge published against a changed architecture: %s %+v", state, run.Pause)
-				}
-				// Like any interrupted merge it waits for the owner; every later
-				// merge is staged and checked against the current architecture.
-				if !strings.Contains(run.Pause.Reason, "interrupted merge") || len(run.Pause.Resolutions) == 0 {
-					t.Fatalf("hold does not explain itself: %+v", run.Pause)
-				}
+			if state := run.Tasks[taskIndex(run, "s1")].State; state != marshal.Merged || run.Pause != nil {
+				t.Fatalf("merge recovery blocked by architecture: %s %+v", state, run.Pause)
 			}
 		})
 	}
@@ -344,11 +338,9 @@ func reviewStub(t *testing.T, verdict, architecture string, mismatches []string)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
 }
 
-// Fault injection: an architecture accepted after the candidate was staged
-// and checked, but before it is published, stops the normal merge path with
-// nothing published; merging again checks the task against the current
-// architecture.
-func TestMergeDoesNotPublishAgainstAnArchitectureAcceptedAfterStaging(t *testing.T) {
+// Auto publishes a staged merge across an architecture revision and checks
+// the merged tree for drift at delivery.
+func TestAutoMergePublishesDuringArchitectureRevision(t *testing.T) {
 	r, s := reviewedFixture(t)
 	s.lifecycleBoundary = func(kind, boundary string) error {
 		if kind == "merge" && boundary == "worktree" {
@@ -356,31 +348,17 @@ func TestMergeDoesNotPublishAgainstAnArchitectureAcceptedAfterStaging(t *testing
 		}
 		return nil
 	}
-	err := s.Merge(t.Context(), "run-arch", "s1")
-	if err == nil || !strings.Contains(err.Error(), "was not published") || !strings.Contains(err.Error(), "the accepted architecture changed") {
-		t.Fatalf("merge against a changed architecture: %v", err)
-	}
-	s.lifecycleBoundary = nil
-	run, _, err := s.load(t.Context(), "run-arch")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.Operation != nil || run.Tasks[taskIndex(run, "s1")].State != marshal.Accepted {
-		t.Fatalf("the abandoned merge left %+v, task %s", run.Operation, run.Tasks[taskIndex(run, "s1")].State)
-	}
-	integration := filepath.Join(s.Worktrees, integrationTaskID("run-arch", run))
-	if head, err := gitMarshal(t.Context(), integration, "rev-parse", "HEAD"); err == nil && head != run.BaseCommit {
-		t.Fatalf("the integration checkout moved to %s", head)
-	}
 	if err := s.Merge(t.Context(), "run-arch", "s1"); err != nil {
 		t.Fatal(err)
 	}
-	run, _, err = s.load(t.Context(), "run-arch")
-	if err != nil {
-		t.Fatal(err)
+	run, _, err := s.load(t.Context(), "run-arch")
+	if err != nil || run.Operation != nil || run.Tasks[taskIndex(run, "s1")].State != marshal.Merged {
+		t.Fatalf("the advisory merge did not finish: %+v %v", run, err)
 	}
-	if state := run.Tasks[taskIndex(run, "s1")].State; state == marshal.Merged {
-		t.Fatal("the merge published a use the current architecture forbids")
+	head := gitTest(t, s.Repository, "rev-parse", integrationBranch("run-arch", run))
+	var stop *DeliveryStopError
+	if err := s.architectureDeliveryGate(t.Context(), run, head); !errors.As(err, &stop) {
+		t.Fatalf("delivery did not recheck the latest architecture: %v", err)
 	}
 }
 

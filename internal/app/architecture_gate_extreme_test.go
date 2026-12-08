@@ -42,9 +42,8 @@ func corruptAcceptedArchitecture(t *testing.T, r *Runtime) {
 	}
 }
 
-// Fault injection: an unreadable accepted architecture blocks an Auto
-// hand-in instead of passing it with no findings. Warn and Manual record it.
-func TestHandInFailsClosedOnUnreadableArchitecture(t *testing.T) {
+// An unreadable architecture is an Auto hand-in warning and blocks delivery.
+func TestHandInWarnsOnUnreadableArchitecture(t *testing.T) {
 	r, dir := conformanceRuntime(t, true)
 	s := &MarshalService{runtime: r, Repository: dir}
 	head := gitTest(t, dir, "rev-parse", "HEAD")
@@ -54,14 +53,13 @@ func TestHandInFailsClosedOnUnreadableArchitecture(t *testing.T) {
 		t.Fatalf("conforming hand-in refused: %v", err)
 	}
 	corruptAcceptedArchitecture(t, r)
-	_, err := s.architectureHandInForRun(t.Context(), marshal.Run{}, task, handIn)
-	if err == nil || !strings.Contains(err.Error(), "cannot be read") {
-		t.Fatalf("unreadable architecture passed an Auto hand-in: %v", err)
+	if err := s.architectureDeliveryGate(t.Context(), marshal.Run{BaseCommit: head}, head); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Fatalf("unreadable architecture allowed delivery: %v", err)
 	}
 	if err := autoHandIn(t, s, task, handIn); err == nil {
 		t.Fatal("unreadable architecture passed the plain hand-in check")
 	}
-	for name, run := range map[string]marshal.Run{"warn": warnRun(), "manual": manualRun()} {
+	for name, run := range map[string]marshal.Run{"auto": {}, "warn": warnRun(), "manual": manualRun()} {
 		outcome, err := s.architectureHandInForRun(t.Context(), run, task, handIn)
 		if err != nil || len(outcome.Findings) != 1 || !strings.Contains(outcome.Findings[0], "cannot be read") {
 			t.Fatalf("%s: outcome %+v, err %v", name, outcome, err)
@@ -144,8 +142,8 @@ func TestLegacyContractReturnsOnlyAddedCrossPartUses(t *testing.T) {
 	}
 }
 
-// Manual mode stays free: drift is recorded and flagged on the Board, never
-// returned. The same drift returns an Auto hand-in.
+// Manual drift is recorded and flagged on the Board. Auto warnings do
+// not set the Manual drift flag.
 func TestManualHandInRecordsDriftWithoutBlocking(t *testing.T) {
 	r, dir := conformanceRuntime(t, true)
 	s := &MarshalService{runtime: r, Repository: dir}
@@ -154,8 +152,8 @@ func TestManualHandInRecordsDriftWithoutBlocking(t *testing.T) {
 	head := gitTest(t, dir, "rev-parse", "HEAD")
 	task := marshal.Task{PlanTaskID: "manual-1", Components: []string{"store"}}
 	handIn := marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/store/s.go"}}
-	if _, err := s.architectureHandInForRun(t.Context(), marshal.Run{}, task, handIn); err == nil {
-		t.Fatal("Auto hand-in with drift passed")
+	if auto, err := s.architectureHandInForRun(t.Context(), marshal.Run{}, task, handIn); err != nil || auto.RecordOnly || len(auto.Findings) == 0 {
+		t.Fatalf("Auto did not record advisory drift: %+v %v", auto, err)
 	}
 	before, err := r.ArchitectureWorkspace(t.Context())
 	if err != nil {
@@ -284,8 +282,8 @@ func twoLaneFixture(t *testing.T) (*Runtime, *MarshalService, marshal.Run, strin
 	return r, s, run, base
 }
 
-// Fault injection: two lanes that only together form a forbidden use are
-// caught at the staged merge, whichever lane merges second.
+// Two lanes that only together form a forbidden use record a finding at
+// the staged merge, whichever lane merges second.
 func TestStagedMergeCatchesTwoLanesFormingForbiddenUse(t *testing.T) {
 	for _, order := range [][2]int{{0, 1}, {1, 0}} {
 		r, s, run, base := twoLaneFixture(t)
@@ -295,7 +293,7 @@ func TestStagedMergeCatchesTwoLanesFormingForbiddenUse(t *testing.T) {
 			t.Fatalf("first lane %s: refusal %q err %v", run.Tasks[first].PlanTaskID, refusal, err)
 		}
 		if in.ArchitectureContract == "" || in.ArchitectureReceipt == "" {
-			t.Fatalf("merge intent carries no architecture binding: %+v", in)
+			t.Fatalf("advisory merge has no architecture evidence: %+v", in)
 		}
 		if reason := s.architectureIntentCurrentEdition(t.Context(), run, in); reason != "" {
 			t.Fatalf("fresh intent is not current: %s", reason)
@@ -308,8 +306,8 @@ func TestStagedMergeCatchesTwoLanesFormingForbiddenUse(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(refusal, "does not match the accepted architecture") || !strings.Contains(refusal, "part store uses part api") {
-			t.Fatalf("second lane %s merged a forbidden use: %q", run.Tasks[second].PlanTaskID, refusal)
+		if refusal != "" {
+			t.Fatalf("second lane %s refused before delivery: %q", run.Tasks[second].PlanTaskID, refusal)
 		}
 		// The refusal is recorded on the Board.
 		snapshot, err := r.ArchitectureWorkspace(t.Context())
@@ -352,9 +350,8 @@ func TestStagedMergeIgnoresDriftAlreadyAtBase(t *testing.T) {
 	}
 }
 
-// An unreadable architecture or an unreadable candidate fails the merge
-// closed: an error, so nothing publishes, never a pass.
-func TestStagedMergeFailsClosedWhenTheCheckCannotRun(t *testing.T) {
+// An unreadable architecture is advisory at merge and blocks delivery.
+func TestStagedMergeAdvisoryWhenTheCheckCannotRun(t *testing.T) {
 	r, s, run, base := twoLaneFixture(t)
 	if _, _, err := s.stageMergeCandidate(t.Context(), "run", run, 1, 0, base, "integration"); err != nil {
 		t.Fatal(err)
@@ -364,7 +361,7 @@ func TestStagedMergeFailsClosedWhenTheCheckCannotRun(t *testing.T) {
 	}
 	corruptAcceptedArchitecture(t, r)
 	_, refusal, err := s.stageMergeCandidate(t.Context(), "run", run, 1, 0, base, "integration")
-	if err == nil || refusal != "" || !strings.Contains(err.Error(), "cannot be read") {
+	if err != nil || refusal != "" {
 		t.Fatalf("unreadable architecture: refusal %q err %v", refusal, err)
 	}
 	warn := run
@@ -374,30 +371,16 @@ func TestStagedMergeFailsClosedWhenTheCheckCannotRun(t *testing.T) {
 	}
 }
 
-// A journaled merge checked against one architecture is not current once
-// another architecture is accepted.
-func TestMergeIntentNamesTheArchitectureItWasCheckedAgainst(t *testing.T) {
+// A default Auto merge staged by an older runtime remains publishable
+// when its architecture changed. Delivery checks the new architecture.
+func TestAutoMergeIgnoresHistoricalArchitectureBinding(t *testing.T) {
 	_, s, run, _ := twoLaneFixture(t)
-	in := &marshal.MergeIntent{ArchitectureContract: "sha256:another"}
-	if reason := s.architectureIntentCurrentEdition(t.Context(), run, in); reason != "the accepted architecture changed" {
-		t.Fatalf("reason = %q", reason)
+	in := &marshal.MergeIntent{ArchitectureContract: "sha256:older", ArchitectureReceipt: "sha256:old-receipt"}
+	if reason := s.architectureIntentCurrentEdition(t.Context(), run, in); reason != "" {
+		t.Fatal(reason)
 	}
-	// An intent staged with no architecture (or by an earlier build) is
-	// stale in an Auto run under enforce once an architecture is accepted;
-	// Manual, off and warn bound nothing and stay current.
-	if reason := s.architectureIntentCurrentEdition(t.Context(), run, &marshal.MergeIntent{}); reason != "the accepted architecture changed" {
-		t.Fatalf("an unbound Auto intent: %q", reason)
-	}
-	off := run
-	off.Settings.ReviewPolicy.Conformance = marshal.ConformanceOff
-	for name, r := range map[string]marshal.Run{"manual": manualRun(), "warn": warnRun(), "off": off} {
-		if reason := s.architectureIntentCurrentEdition(t.Context(), r, &marshal.MergeIntent{}); reason != "" {
-			t.Fatalf("%s: an unbound intent is stale: %q", name, reason)
-		}
-	}
-	// A receipt that the check no longer gives is stale too.
-	if reason := s.architectureReceiptCurrentEdition(t.Context(), run, &marshal.MergeIntent{Candidate: run.Tasks[0].ResultCommit, ArchitectureReceipt: "sha256:forged"}); reason == "" {
-		t.Fatal("a forged receipt was current")
+	if reason := s.architectureReceiptCurrentEdition(t.Context(), run, in); reason != "" {
+		t.Fatal(reason)
 	}
 }
 

@@ -50,7 +50,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
-	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) {
+	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) && !deferArchitectureGate(run) {
 		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -392,7 +392,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		dispatchCtx, cancel = context.WithDeadline(ctx, deadline)
 		_ = cancel
 	}
-	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) {
+	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) && !deferArchitectureGate(run) {
 		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -1013,6 +1013,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	reviewTask := *t
 	architecture, architectureRequired := s.reviewArchitecture(ctx, run, *t)
 	reviewTask.ArchitectureContext = architecture
+	ctx = architectureReviewContext(ctx, run)
 	proposal, err := s.Model.Review(ctx, reviewTask, h, run.TaskControl(*t))
 	if err != nil {
 		return "", err
@@ -2205,7 +2206,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	// The delivered head is checked against the accepted architecture
 	// before any verification turn and before the target moves; checks-only
 	// delivery takes the same check. A Manual run only records drift.
-	if err := s.architectureDeliveryGate(ctx, run, head); err != nil {
+	if ctx, err = s.architectureDeliveryGateEdition(ctx, run, head); err != nil {
 		return err
 	}
 	if s.requiredIntegrationSource != nil && !standaloneManualRun(run) {

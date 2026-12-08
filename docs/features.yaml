@@ -3332,7 +3332,7 @@ features:
 
   - id: architecture-conformance
     status: unknown
-    name: Hand-in architecture conformance enforcement policy
+    name: Advisory architecture conformance at hand-in and enforcement at delivery
     editions: [default]
     sources:
       - internal/tui/commands_marshal.go
@@ -3357,12 +3357,10 @@ features:
         kind: control
 
   - id: architecture-drift-gates
-    # partial: hand-in, merge and delivery gates are in place. Not done yet:
-    # a cache of per-file results by blob for the rescan each merge makes of
-    # the run so far, and a --base/--candidate change check for CI, which
-    # needs the architecture to live in the repository.
+    # partial: A --base/--candidate change check for CI requires a
+    # repository-backed architecture.
     status: partial
-    name: Architecture drift gates at hand-in, merge and delivery, with Manual drift recorded on the Web Board
+    name: Architecture findings during integration and Auto delivery enforcement
     editions: [default]
     sources:
       - internal/app/architecture_gate_extreme.go
@@ -3377,14 +3375,14 @@ features:
       - internal/webboard/page/app.js
       - internal/tui/webboard_architecture.go
     tests:
-      - internal/app.TestHandInFailsClosedOnUnreadableArchitecture
+      - internal/app.TestHandInWarnsOnUnreadableArchitecture
       - internal/app.TestGatesResolveNestedGoModules
       - internal/app.TestGatesBlockGoSourceNoModuleResolves
       - internal/app.TestGatesBlockAnOversizedChangedFile
       - internal/app.TestGoModEditWithTheSameModuleStaysNarrow
       - internal/app.TestGateAndTreeAgreeOnOwnership
-      - internal/app.TestMergeDoesNotPublishAgainstAnArchitectureAcceptedAfterStaging
-      - internal/app.TestMergeIntentNamesTheArchitectureItWasCheckedAgainst
+      - internal/app.TestAutoMergePublishesDuringArchitectureRevision
+      - internal/app.TestAutoMergeIgnoresHistoricalArchitectureBinding
       - internal/app.TestCloseFailsClosedOnAnUnreadableArchitecture
       - internal/app.TestReadOnlyOpenTakesNoOwnershipAndLeavesAJournaledMerge
       - internal/app.TestWholeTreeChecksAreKeptByCommitAndContract
@@ -3402,6 +3400,7 @@ features:
       - internal/app.TestManualHandInRecordsDriftWithoutBlocking
       - internal/app.TestStagedMergeCatchesTwoLanesFormingForbiddenUse
       - internal/app.TestDeliveryGateStopsDriftedAutoDelivery
+      - internal/app.TestAutoIntegratesArchitectureDriftAndOffersWebRevision
       - internal/app.TestOversizedDocsNeverFailTheMarshalTurn
       - internal/app.TestArchitectureReviewCitesMustResolve
       - internal/app.TestCloseStopsOnArchitectureDriftBeforeTheTargetMoves

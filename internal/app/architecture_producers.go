@@ -32,7 +32,11 @@ func (s *MarshalService) observeArchitectureReview(ctx context.Context, run mars
 		kind = architectureManualDrift
 	}
 	p := aw.Provenance{Delivery: aw.StableID(kind, t.PlanTaskID+"\x00"+h.ResultCommit+"\x00"+review.Reviewer), Commit: h.ResultCommit, Task: t.PlanTaskID, Reviewer: review.Reviewer}
-	return s.runtime.persistArchitectureFindings(ctx, aw.WithProvenance(findings, p))
+	err := s.runtime.persistArchitectureFindings(ctx, aw.WithProvenance(findings, p))
+	if deferArchitectureGate(run) {
+		return nil
+	}
+	return err
 }
 
 func designReviewObservations(receipt marshal.DesignReviewReceipt) []aw.Finding {

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -133,6 +134,10 @@ func authorityBoundary(o *ProjectContextAuthorityObservation, t time.Time, now t
 const projectAuthorityExpiryKey = `(substr(expires_at,1,19)||substr((CASE WHEN substr(expires_at,20,1)='.' THEN substr(expires_at,21,length(expires_at)-21) ELSE '' END)||'000000000',1,9))`
 
 func readProjectContextAuthorityTx(ctx context.Context, tx *sql.Tx, req ProjectContextAuthorityRequest, now time.Time) (ProjectContextAuthorityObservation, error) {
+	return readProjectContextAuthority(ctx, tx, req, now, false)
+}
+
+func readProjectContextAuthority(ctx context.Context, tx *sql.Tx, req ProjectContextAuthorityRequest, now time.Time, provisional bool) (ProjectContextAuthorityObservation, error) {
 	req.Binding = normalizeProjectAuthorityBinding(req.Binding)
 	b := req.Binding
 	o := ProjectContextAuthorityObservation{Request: req, CheckedAt: now.UTC()}
@@ -154,8 +159,16 @@ func readProjectContextAuthorityTx(ctx context.Context, tx *sql.Tx, req ProjectC
 	if (b.TaskID == "") != (b.CanonicalTaskID == "") {
 		return o, projectcontext.ErrInvalid
 	}
-	if _, _, _, err := readProjectContract(ctx, tx, b.Project); err != nil {
-		return o, err
+	_, _, _, contractErr := readProjectContract(ctx, tx, b.Project)
+	if provisional && req.Purpose == ProjectContextAuthorityPlanning {
+		if contractErr == nil {
+			return o, projectcontext.Changed("the accepted architecture became available during provisional planning")
+		}
+		if !errors.Is(contractErr, projectcontext.ErrReviewPending) {
+			return o, contractErr
+		}
+	} else if contractErr != nil {
+		return o, contractErr
 	}
 	var goalID string
 	var revision int64

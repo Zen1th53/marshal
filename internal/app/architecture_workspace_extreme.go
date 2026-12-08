@@ -70,6 +70,9 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 	snapshot.History = history
 	// The live badge is set after any saved revision was made from this
 	// view, so a saved revision never carries one.
+	if head := r.ArchitectureRevisionCommit(ctx); head != "" {
+		report, checkErr = r.checkArchitectureConformance(ctx, accepted.Contract, head)
+	}
 	snapshot.Drift = architectureDrift(report, checkErr, records)
 	return snapshot, err
 }
