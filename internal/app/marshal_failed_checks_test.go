@@ -18,7 +18,7 @@ func TestManualBuildDetailsRedactAndPreserveObservedCheckOrder(t *testing.T) {
 		WorkerReported:  []marshal.CommandRecord{{Command: command, ExitCode: 42}},
 	}
 	reason := workerReason(h)
-	if !strings.Contains(reason, "Bash denied") || !strings.HasSuffix(reason, "…") || !utf8.ValidString(reason) || strings.Contains(reason, secret[:8]) {
+	if !strings.Contains(reason, "Bash denied") || !strings.Contains(reason, "[REDACTED") || !utf8.ValidString(reason) || strings.Contains(reason, secret[:8]) {
 		t.Fatalf("worker reason = %q", reason)
 	}
 	exits := observedCheckExits(h)
