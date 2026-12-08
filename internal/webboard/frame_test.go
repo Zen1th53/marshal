@@ -105,6 +105,8 @@ var excluded = map[string]bool{
 	"Inbox.Refs":    true,
 	// The terminal home's own: the page is the Web Board.
 	"Board.Web": true,
+	// The terminal stop hint uses this flag. The browser receives Task.ManualAttempts.
+	"Board.ManualAttemptRunning": true,
 	// The Marshal’s home line is terminal-only. The browser gets staleness on Limits.
 	"Marshal.LimitsStale": true,
 }

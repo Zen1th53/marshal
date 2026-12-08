@@ -75,6 +75,10 @@ for source in (root / 'internal').rglob('*.go'):
             host = urlsplit(url).hostname
         except ValueError:
             continue
+        # urlsplit accepts fragments of Go regexes such as http://(?:...) as hosts.
+        # Bracketed IP literals are validated by urlsplit itself.
+        if host and ':' not in host and not re.fullmatch(r'[\w-]+(?:\.[\w-]+)*\.?', host):
+            continue
         if host and host not in {'127.0.0.1', '0.0.0.0', 'localhost', 'unix',
                                 'github.com', 'api.github.com', 'marshal.blackhat.uz',
                                 'www.w3.org'}:
