@@ -21,8 +21,10 @@ type manualRefusal struct {
 	runID, task, reason, check string
 	// started is set when the worker had started and the build stopped
 	// later; otherwise the build never started.
-	started bool
-	at      time.Time
+	started    bool
+	dependency bool
+	cause      error
+	at         time.Time
 }
 
 // noteManualRefusal remembers why task's build did not start and tells the
@@ -32,7 +34,25 @@ func (w *Workspace) noteManualRefusal(runID, task string, started bool, err erro
 		return
 	}
 	check := uncheckedProvider(err)
-	w.manualRefused.Store(&manualRefusal{runID: runID, task: task, reason: manualRefusalShort(err, check), check: check, started: started, at: time.Now()})
+	message := strings.TrimSpace(err.Error())
+	lower := strings.ToLower(message)
+	// Execution-host receipts can carry a build outcome as plain text.
+	started = started || strings.HasPrefix(lower, "the worker stopped without changes") ||
+		strings.HasPrefix(lower, "the hand-in of ") && strings.Contains(lower, " was not kept")
+	var admission *app.DispatchAdmissionError
+	dependency := (errors.As(err, &admission) && admission.Admission.Code == app.AdmissionDependencyUnmerged) ||
+		strings.HasPrefix(lower, "dependency is not merged")
+	reason := manualRefusalShort(err, check)
+	if started {
+		reason = strings.Join(strings.Fields(message), " ")
+		if _, detail, ok := strings.Cut(reason, ". The worker said: "); ok {
+			reason = detail
+		}
+	}
+	w.manualRefused.Store(&manualRefusal{
+		runID: runID, task: task, reason: reason, check: check, started: started,
+		dependency: dependency, cause: err, at: time.Now(),
+	})
 	if check != "" {
 		w.firstUse.mu.Lock()
 		w.firstUse.needCheck = check
@@ -74,7 +94,8 @@ type manualTurn struct {
 	stopped           bool
 	// built marks a merge step on a hand-in nobody reviewed (default
 	// edition): the merge accepts and delivers it.
-	built bool
+	built        bool
+	reviewAdvice bool
 	// afterPause marks the build of the task whose build stopped because
 	// Git had no identity: y builds it again, and that build clears the
 	// pause, so it is y's action over the pause card's resume.
@@ -92,6 +113,8 @@ func (t *manualTurn) ask() string {
 		return t.task + " is ready to build"
 	case t.step == "review":
 		return t.task + " is built: review it"
+	case t.step == "merge" && t.reviewAdvice:
+		return t.task + " review advises changes: merge it as built or build it again"
 	case t.step == "merge" && t.built:
 		return t.task + " is built: merge it to put it on your branch (a review first is optional)"
 	case t.step == "merge":
@@ -164,7 +187,7 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	}
 	ready := func(t marshal.Task) bool {
 		for _, d := range t.DependsOn {
-			if s := state[d]; s != marshal.Merged && s != marshal.Cancelled {
+			if state[d] != marshal.Merged {
 				return false
 			}
 		}
@@ -201,7 +224,9 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		for _, t := range run.Tasks {
 			for _, s := range want.states {
 				if t.State == s && (want.step != "build" || ready(t)) {
-					turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step, built: s == marshal.HandedIn && want.step == "merge"}
+					built := s == marshal.HandedIn && want.step == "merge"
+					turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step, built: built,
+						reviewAdvice: built && v.manualReviews[t.PlanTaskID] == "review advises changes"}
 					break
 				}
 			}
@@ -226,6 +251,11 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		return turn
 	}
 	if r := w.manualRefused.Load(); r != nil && turn.step == "build" && r.runID == runID && r.task == turn.task {
+		if r.dependency {
+			// The selected build is ready, so its earlier dependency refusal is settled.
+			w.manualRefused.CompareAndSwap(r, nil)
+			return turn
+		}
 		turn.refused, turn.check, turn.stopped = r.reason, r.check, r.started
 		if r.check != "" {
 			// A check made since (y, Providers or /harness verify) lets the
@@ -397,6 +427,9 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 	}
 	if turn := in.manualTurn; turn != nil && turn.task == t.ID {
 		return &vm.Waiting{Code: vm.WaitOwner, Label: turn.waiting(), Source: "run", Inspect: "/marshal " + turn.step + " " + t.ID}
+	}
+	if stop := in.manualStop; stop != nil && stop.task == t.ID && (t.State == boardmodel.TaskQueued || t.State == boardmodel.TaskRework) {
+		return &vm.Waiting{Code: vm.WaitOwner, Label: "build ended without a result: " + stop.reason, Source: "run", Inspect: "/marshal build " + t.ID}
 	}
 	step := ""
 	switch t.State {

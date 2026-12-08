@@ -17,12 +17,13 @@ import (
 // boardVisual paints the approved Board prototype from the read model. It owns
 // presentation only; decisions and events remain with their existing owners.
 type boardVisual struct {
-	board  model.Board
-	now    time.Time
-	theme  *Theme
-	frame  anim.Frame
-	focus  layout.PaneID
-	health map[string]string
+	manualReviews map[string]string
+	board         model.Board
+	now           time.Time
+	theme         *Theme
+	frame         anim.Frame
+	focus         layout.PaneID
+	health        map[string]string
 	// vitals is the data the top-of-every-view vitals row paints.
 	vitals vitalsData
 	// telemetry is the help's footer line saying whether anonymous

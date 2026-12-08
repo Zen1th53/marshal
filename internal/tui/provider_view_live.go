@@ -470,6 +470,11 @@ func (w *Workspace) paintProviders(l layout.Layout, th *Theme, v boardVisual) []
 			}
 		}
 	}
+	if last := w.lastRun.Load(); v.empty && last != nil && !v.planning && !v.goalGiven {
+		inbox := v.board.Inbox
+		v.board, v.empty = last.panel.Board, false
+		v.board.Inbox = inbox
+	}
 	return paintProviders(l, th, v, m)
 }
 

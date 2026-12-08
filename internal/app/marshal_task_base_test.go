@@ -11,6 +11,8 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 // A task that depends on another builds on its merged work, so its worker
@@ -142,6 +144,138 @@ func TestStartedProcessExitPropagatesLaneReconciliationErrors(t *testing.T) {
 			s.process05CloseOrphanLane = func(context.Context, marshal.Run, marshal.Task) error { return nil }
 			if exited, err := s.verifyStartedProcessExited(t.Context(), "run", held, held.Tasks[0]); !exited || err != nil {
 				t.Fatalf("successful reconciliation: %v %v", exited, err)
+			}
+		})
+	}
+}
+
+func TestReassignedDependentBuildStartsAtMergedTip(t *testing.T) {
+	for _, mode := range []marshal.WorkMode{marshal.WorkModeManual, marshal.WorkModeAuto} {
+		t.Run(string(mode), func(t *testing.T) {
+			for _, tree := range []string{"new", "clean old", "retained result"} {
+				t.Run(tree, func(t *testing.T) {
+					ctx := t.Context()
+					s, repo := marshalFixture(t, 2)
+					settings := marshal.DefaultSettings()
+					settings.WorkMode = marshal.WorkModeAuto
+					settings.AcceptanceMode = marshal.AcceptMarshal
+					if _, err := s.Store.SetMarshalSettings(ctx, s.ProjectID, settings, 0); err != nil {
+						t.Fatal(err)
+					}
+					s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+						if req.Task.PlanTaskID == "b" {
+							if _, err := os.Stat(filepath.Join(req.Worktree, "a.txt")); err != nil {
+								return nil, errors.New("merged dependency is missing from worker checkout")
+							}
+							if _, err := os.Stat(filepath.Join(req.Worktree, "b.txt")); !errors.Is(err, os.ErrNotExist) {
+								return nil, errors.New("stale result is still in the worker checkout")
+							}
+						}
+						return nil, os.WriteFile(filepath.Join(req.Worktree, req.Task.PlanTaskID+".txt"), []byte("done\n"), 0o600)
+					}}
+					if _, err := s.StartPlanning(ctx, "run", "write files", marshal.Budget{}); err != nil {
+						t.Fatal(err)
+					}
+					approved, err := s.Approve(ctx, "run")
+					if err != nil {
+						t.Fatal(err)
+					}
+					if mode == marshal.WorkModeManual {
+						run, rev, err := s.load(ctx, "run")
+						if err != nil {
+							t.Fatal(err)
+						}
+						run.Settings.WorkMode = mode
+						run.Compatibility = newMarshalCompatibility(mode)
+						if err := s.save(ctx, "run", run, rev); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if _, err := s.Dispatch(ctx, "run", "b", "too early"); err == nil {
+						t.Fatal("dependent dispatched before its dependency was merged")
+					}
+					dir := filepath.Join(s.Worktrees, taskArtifactID("run", approved.Tasks[1]))
+					if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("refused launch left a worktree: %v", err)
+					}
+					if tree != "new" {
+						if _, err := worktree.New(repo, s.Worktrees).Prepare(ctx, model.WorktreeRequest{
+							TaskID: taskArtifactID("run", approved.Tasks[1]), Branch: approved.Tasks[1].Branch, BaseCommit: approved.BaseCommit,
+						}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					d, err := s.Dispatch(ctx, "run", "a", "write dependency")
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := s.CollectHandIn(ctx, "run", d); err != nil {
+						t.Fatal(err)
+					}
+					if verdict, err := s.Review(ctx, "run", "a", knownCharge()); err != nil || verdict != marshal.VerdictAccept {
+						t.Fatalf("review a: %s %v", verdict, err)
+					}
+					if err := s.Merge(ctx, "run", "a"); err != nil {
+						t.Fatal(err)
+					}
+					run, rev, err := s.load(ctx, "run")
+					if err != nil {
+						t.Fatal(err)
+					}
+					// Provider failover can reassign the queued task before its first launch.
+					run.Tasks[1].State = marshal.Reassigned
+					var retained, retainedRef string
+					if tree == "retained result" {
+						retained = commitInWorktree(t, dir, "b.txt", "stale\n", "result from the old base")
+						task := &run.Tasks[1]
+						// Keep the state transitions a stale launch would have recorded.
+						for _, state := range []marshal.TaskState{marshal.Dispatched, marshal.HandedIn} {
+							task.State = state
+							if err := s.save(ctx, "run", run, rev); err != nil {
+								t.Fatal(err)
+							}
+							rev++
+						}
+						task.State, task.ResultCommit = marshal.Returned, retained
+						task.ReturnsByAgent = map[string]int{task.Worker: 1}
+						retainedRef = returnedTaskRef("run", *task)
+					}
+					if err := s.save(ctx, "run", run, rev); err != nil {
+						t.Fatal(err)
+					}
+					tip := marshalGit(t, repo, "rev-parse", "refs/heads/"+integrationBranch("run", run))
+					if standaloneManualRun(run) && tree == "clean old" {
+						// When the owner's branch already contains the integration
+						// history, the build also sees their newer commit.
+						marshalGit(t, dir, "merge", "--ff-only", tip)
+						marshalGit(t, repo, "merge", "--ff-only", tip)
+						tip = commitInWorktree(t, repo, "owner.txt", "owner advance\n", "owner advance")
+					}
+					if mode == marshal.WorkModeAuto {
+						batch, err := s.dispatchReady(ctx, "run", run, func(marshal.Task, BriefContext) string { return "write dependent" })
+						if err != nil || len(batch) != 1 {
+							t.Fatalf("Auto launches: %d, %v", len(batch), err)
+						}
+						d = batch[0]
+					} else {
+						d, err = s.Dispatch(ctx, "run", "b", "write dependent")
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
+					if head := marshalGit(t, dir, "rev-parse", "HEAD"); head != tip {
+						t.Errorf("worker checkout = %s, want merged tip %s", head, tip)
+					}
+					if retainedRef != "" {
+						if got := marshalGit(t, repo, "rev-parse", retainedRef); got != retained {
+							t.Errorf("preserved result = %s, want %s", got, retained)
+						}
+					}
+					h, err := s.CollectHandIn(ctx, "run", d)
+					if err != nil || h.BaseCommit != tip {
+						t.Fatalf("dependent hand-in base = %s, want %s, error %v", h.BaseCommit, tip, err)
+					}
+				})
 			}
 		})
 	}

@@ -427,6 +427,12 @@ func TestManualReturnedReviewIsAdviceAndStaysMergeable(t *testing.T) {
 	if err != nil || !strings.Contains(reply, "advice only") || !strings.Contains(reply, "ZEBRA") {
 		t.Fatalf("review reply = %q, %v", reply, err)
 	}
+	attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), result.RunID)
+	if err != nil || !slices.ContainsFunc(attempts, func(a marshal.ManualAttempt) bool {
+		return a.Stage == "review" && a.TaskID == result.TaskID && a.Outcome == "review advises changes"
+	}) {
+		t.Fatalf("stored review verdict: %+v, %v", attempts, err)
+	}
 	turns := func() int { got, _ := os.ReadFile(calls); return strings.Count(string(got), "turn") }
 	before := turns()
 	run, err := service.Snapshot(ctx, result.RunID)

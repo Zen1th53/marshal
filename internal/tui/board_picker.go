@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -283,58 +284,49 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	w.picker.selectionMu.Lock()
 	defer w.picker.selectionMu.Unlock()
 	saved := loadDefaultProvider(root)
-	if len(cands) == 0 {
-		w.openPicker(nil, 0, pickerInstallLine)
-		return true
-	}
-
-	now := time.Now()
-	// `marshal agy` (or codex, claude, opencode) names who leads: asking
-	// "Who plans?" with another provider preselected contradicts the owner.
-	if named := providerWorker(w.nativeStartupProvider); named != "" {
-		if i := slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == named }); i >= 0 && !cands[i].out {
-			_ = w.savePlannerProvider(root, named)
+	preferred := firstSet(providerWorker(w.nativeStartupProvider), saved)
+	reason := ""
+	if preferred != "" {
+		i := slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == preferred })
+		switch {
+		case i < 0:
+			reason = preferred + " is not installed. "
+		case cands[i].out:
+			reason = preferred + " is " + outFigure(cands[i], time.Now()) + ". "
+		case cands[i].readiness != "":
+			reason = strings.TrimRight(cands[i].readiness, ". ") + ". "
+		default:
+			if preferred != saved {
+				_ = w.savePlannerProvider(root, preferred)
+			}
 			w.closePicker()
 			return false
 		}
 	}
-	savedIdx := slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == saved })
-	// A saved provider that is installed and not out of limit needs no picker.
-	if savedIdx >= 0 && !cands[savedIdx].out {
-		w.closePicker()
-		return false
+	if len(cands) == 0 {
+		w.openPicker(nil, 0, reason+pickerInstallLine)
+		return true
 	}
-	// Exactly one candidate and it is usable: save it and continue, no picker.
-	if len(cands) == 1 && !cands[0].out {
+	if preferred != "" {
+		// A replacement always takes a deliberate selection.
+		w.openPicker(cands, -1, reason)
+		return true
+	}
+	if len(cands) == 1 && !cands[0].out && cands[0].readiness == "" {
 		_ = w.savePlannerProvider(root, cands[0].provider)
 		w.closePicker()
 		return false
 	}
-
-	reason := ""
-	if savedIdx >= 0 && cands[savedIdx].out {
-		reason = saved + " is out of limit"
-		if u := cands[savedIdx].until; !u.IsZero() {
-			reason += " until " + resetClock(u, now)
-		}
-		reason += ". "
-	}
-	w.openPicker(cands, preselectPicker(cands, saved), reason)
+	w.openPicker(cands, preselectPicker(cands), "")
 	return true
 }
 
-// preselectPicker is the entry drawn selected: the saved provider when it is a
-// usable candidate, otherwise the usable candidate with the most known percent
-// left, otherwise the first usable candidate, otherwise the first.
-func preselectPicker(cands []pickerCand, saved string) int {
-	for i, c := range cands {
-		if c.provider == saved && !c.out {
-			return i
-		}
-	}
+// preselectPicker suggests a first planner by quota, falling back to the
+// first usable candidate.
+func preselectPicker(cands []pickerCand) int {
 	best := -1
 	for i, c := range cands {
-		if c.known && !c.out && (best < 0 || c.left > cands[best].left) {
+		if c.known && !c.out && c.readiness == "" && (best < 0 || c.left > cands[best].left) {
 			best = i
 		}
 	}
@@ -342,7 +334,7 @@ func preselectPicker(cands []pickerCand, saved string) int {
 		return best
 	}
 	for i, c := range cands {
-		if !c.out {
+		if !c.out && c.readiness == "" {
 			return i
 		}
 	}
@@ -368,7 +360,14 @@ func (w *Workspace) closePicker() bool {
 func (w *Workspace) movePicker(delta int) {
 	w.picker.mu.Lock()
 	if n := len(w.picker.cands); n > 0 {
-		w.picker.sel = ((w.picker.sel+delta)%n + n) % n
+		if w.picker.sel < 0 {
+			w.picker.sel = 0
+			if delta < 0 {
+				w.picker.sel = n - 1
+			}
+		} else {
+			w.picker.sel = ((w.picker.sel+delta)%n + n) % n
+		}
 	}
 	w.picker.mu.Unlock()
 	w.requestRepaint()
@@ -376,8 +375,8 @@ func (w *Workspace) movePicker(delta int) {
 
 // handlePickerKey answers the launch picker. Enter confirms the selection, the
 // arrows move it, 1..n select the nth candidate (a digit Marshal makes
-// itself confirms it at once), r re-checks when no
-// CLI is installed, Esc leaves the selection as it is, and q falls through to
+// itself confirms it at once), r re-checks availability, Esc leaves the
+// selection as it is, and q falls through to
 // the global quit. The Board's other single keys are swallowed (the picker must
 // be answered); function keys and Ctrl chords go on to the global keys.
 func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
@@ -393,7 +392,7 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 		// read from the terminal asks first (requestQuitKey).
 		w.requestQuitKey(context.Background(), ev)
 		return true
-	case ev.Type == KeyRune && ev.Rune == 'r' && n == 0:
+	case ev.Type == KeyRune && ev.Rune == 'r':
 		w.closePicker()
 		w.retryLaunchCheck()
 		return true
@@ -414,7 +413,10 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 			if !ev.At.IsZero() {
 				// A digit read from the terminal only selects its row:
 				// Enter confirms, so "2 ta" typed here chooses nothing.
-				w.movePicker(i - sel)
+				w.picker.mu.Lock()
+				w.picker.sel = i
+				w.picker.mu.Unlock()
+				w.requestRepaint()
 				return true
 			}
 			w.confirmPicker(i)
@@ -437,11 +439,13 @@ func (w *Workspace) confirmPicker(i int) {
 		w.picker.selectionMu.Unlock()
 		return
 	}
-	if c := w.picker.cands[i]; c.out {
-		// Never a silent no-op: the picker's own first line says why, and
-		// the selection moves to the row that was refused.
+	if c := w.picker.cands[i]; c.out || c.readiness != "" {
 		w.picker.sel = i
-		w.picker.reason = pickerRefusal(c, time.Now())
+		if c.out {
+			w.picker.reason = pickerRefusal(c, time.Now())
+		} else {
+			w.picker.reason = strings.TrimRight(c.readiness, ". ") + ". Pick another. "
+		}
 		w.picker.mu.Unlock()
 		w.picker.selectionMu.Unlock()
 		w.requestRepaint()
@@ -590,8 +594,14 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 	if !v.unicode() {
 		arrows = "Up/Down"
 	}
-	keys := fmt.Sprintf("[Enter] keep %s · [%s] or click to change · [1-%d] pick", sel, arrows, len(p.cands))
-	if p.sel >= 0 && p.sel < len(p.cands) && p.cands[p.sel].out {
+	verb := "keep"
+	if p.reason != "" {
+		verb = "choose"
+	}
+	keys := fmt.Sprintf("[Enter] %s %s · [%s] or click to change · [1-%d] pick", verb, sel, arrows, len(p.cands))
+	if sel == "" {
+		keys = fmt.Sprintf("[%s] choose, then [Enter] · [1-%d] or click to pick · [r] recheck", arrows, len(p.cands))
+	} else if c := p.cands[p.sel]; c.out || c.readiness != "" {
 		// Enter cannot keep a provider that is out of limit: the line never
 		// promises it.
 		keys = fmt.Sprintf("%s cannot be chosen now · [%s] or click to change · [1-%d] pick", sel, arrows, len(p.cands))

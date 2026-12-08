@@ -751,6 +751,8 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	saying := w.say.open.Load()
 	quitKind, quitHeld := w.quitAsking()
 	switch {
+	case quitKind != quitAskNone:
+		v.status = quitAskStatus(quitKind, quitHeld)
 	case text != "" || saying:
 		prefix := ""
 		if saying || !strings.HasPrefix(text, "/") {
@@ -760,8 +762,6 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		runes := []rune(cleanBoard(text))
 		v.status, v.statusInput = prefix+string(runes), true
 		cursorCol = min(cols, 2+VisibleLen(prefix)+VisibleLen(string(runes[:min(len(runes), w.composer.CursorPos())])))
-	case quitKind != quitAskNone:
-		v.status = quitAskStatus(quitKind, quitHeld)
 	case w.interruptArmed:
 		v.status = "Press Ctrl+C again to exit, or /quit. Durable session data is preserved."
 	case answer != "" && seq != ui.ackSeq && overlayAnswer == "":

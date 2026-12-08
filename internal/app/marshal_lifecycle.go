@@ -255,15 +255,17 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	// A reassigned worker starts from the task's base, not from the work the
 	// previous worker had returned twice; so does a task lane rework (Extreme).
 	brief = providerFailoverBrief(*t, brief)
-	// A Manual rework starts over from the run's merged work, so it never
-	// undoes what merged since its earlier attempt (manualReworkFromHead).
-	_, manualRework := s.manualReworkFromHead(ctx, runID, run, *t)
-	fresh := (t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || manualRework) && (t.ResultCommit != "" || t.FailedAttemptCommit != "")
 	prevTaskBase := t.BaseCommit
 	pin, err := s.admitLaunchBase(ctx, runID, run, *t, nil)
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
+	buildHead := pin.IntegrationHead
+	if len(pin.MergedDependencyHeads) > 0 {
+		buildHead = pin.AdmittedBaseCommit
+	}
+	fresh := (t.ResultCommit != "" || t.FailedAttemptCommit != "") &&
+		(t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || s.rebuildTaskOnHead(ctx, run, *t, buildHead))
 	t.BaseCommit = pin.AdmittedBaseCommit
 	if builder != nil {
 		// Admission can reassign a cooling provider. Recall only for the final
@@ -393,8 +395,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			err = restartTaskBranch(ctx, s.Repository, runID, t, tree.Path)
 		}
 	} else {
-		if prevTaskBase != "" && prevTaskBase != t.BaseCommit {
-			if err := advanceCleanUnusedTaskWorktree(ctx, wt, s.Repository, opDir, t.Branch, prevTaskBase, run.BaseCommit, t.BaseCommit); err != nil {
+		dependent := len(pin.MergedDependencyHeads) > 0
+		if prevTaskBase != t.BaseCommit || dependent {
+			if err := advanceCleanUnusedTaskWorktree(ctx, wt, s.Repository, opDir, t.Branch, prevTaskBase, run.BaseCommit, t.BaseCommit, dependent); err != nil {
 				return MarshalDispatch{}, err
 			}
 		}

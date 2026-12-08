@@ -170,6 +170,9 @@ func (w *Workspace) applyManualFlow(in *flowIn) {
 		// A Manual run moves only on the owner's command: with nothing
 		// running, the next command is the owner's turn, never "running".
 		in.manualTurn = w.manualTurnNow(in.panel.RunID, in.run, in.v)
+		if stop := w.manualRefused.Load(); stop != nil && stop.started && stop.runID == in.panel.RunID {
+			in.manualStop = stop
+		}
 	}
 	if !in.manual || in.hasRun || !in.goalGiven && !in.planning {
 		return

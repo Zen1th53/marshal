@@ -1257,9 +1257,8 @@ func BindWindowKey(ctx context.Context, target, table, key string, actionArgs ..
 	// Unbound keys are forwarded only from the default table. In tmux 3.2a,
 	// an Any binding with argument-less send-keys silently discards the key.
 	// Let tmux forward input, handle prefixes and enter copy mode natively.
-	tableFormat := "#{?@marshal_key_table,#{@marshal_key_table},#{@marshal_default_key_table}}"
-	condition = "#{!=:#{key-table}," + tableFormat + "}"
-	setDefault := "set-option -F key-table '" + tableFormat + "'"
+	condition = "#{!=:#{key-table}," + modalKeyTableFormat + "}"
+	setDefault := "set-option -F key-table '" + modalKeyTableFormat + "'"
 	activate := "if-shell -F -t '" + sessionName + "' \"" + condition + "\" \"" + setDefault + "\""
 	// Remove creation-time handlers left by an earlier runtime. Replacing
 	// client key tables inside pane creation is unnecessary: selection hooks
@@ -1279,6 +1278,42 @@ func BindWindowKey(ctx context.Context, target, table, key string, actionArgs ..
 		return err
 	}
 	return nil
+}
+
+const paneKeyTableFormat = "#{?@marshal_key_table,#{@marshal_key_table},#{@marshal_default_key_table}}"
+const modalKeyTableFormat = "#{?@marshal_modal_key_table,#{@marshal_modal_key_table}," + paneKeyTableFormat + "}"
+
+// CapturePaneKeys makes a session's modal prompt take input even when another
+// pane has focus. Keys outside the prompt's vocabulary cancel the prompt.
+func CapturePaneKeys(ctx context.Context, session, pane, table string, keys ...string) error {
+	if err := requireTarget(session); err != nil {
+		return err
+	}
+	if err := requireTarget(pane); err != nil {
+		return err
+	}
+	var args []string
+	for _, key := range keys {
+		args = append(args, "bind-key", "-T", table, key, "send-keys", "-t", pane, key, ";")
+	}
+	args = append(args,
+		"bind-key", "-T", table, "Any", "send-keys", "-t", pane, "Escape", ";",
+		"set-option", "-t", session, "@marshal_modal_key_table", table, ";",
+		"set-option", "-t", session, "key-table", table)
+	_, err := RunCommand(ctx, args...)
+	return err
+}
+
+// ReleasePaneKeys restores the selected pane's table after a modal prompt.
+func ReleasePaneKeys(ctx context.Context, session, table string) error {
+	if err := requireTarget(session); err != nil {
+		return err
+	}
+	_, err := RunCommand(ctx,
+		"set-option", "-u", "-t", session, "@marshal_modal_key_table", ";",
+		"set-option", "-F", "-t", session, "key-table", paneKeyTableFormat, ";",
+		"unbind-key", "-aq", "-T", table)
+	return err
 }
 
 // SetWindowOption sets a window-level option in tmux.
