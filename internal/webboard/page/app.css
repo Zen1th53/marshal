@@ -381,7 +381,8 @@ body.is-down main { opacity: 1; }
 .ar-review-viewport {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  height: var(--review-height, clamp(480px, 86vh, 1100px));
+  height: var(--review-height, clamp(520px, calc(100dvh - 104px), 1200px));
+  scroll-margin-top: 88px;
   margin-top: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius);

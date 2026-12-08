@@ -2,7 +2,7 @@
 // Keep this independent of browser downloads so local Go tests can run it.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 class Element {
-  constructor(tag='div'){this.tagName=tag;this.localName=tag;this.children=[];this.attributes={};this.dataset={};this.style={};this.hidden=false;this.value='';this.textContent='';this.className='';this.options=[{},{}];this.classList={remove:name=>{this.className=this.className.split(' ').filter(n=>n!==name).join(' ');},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
+  constructor(tag='div'){this.tagName=tag;this.localName=tag;this.children=[];this.attributes={};this.dataset={};this.style={};this.hidden=false;this.value='';this.textContent='';this.className='';this.options=[{},{},{}];this.classList={remove:name=>{this.className=this.className.split(' ').filter(n=>n!==name).join(' ');},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
   contains(item){return this===item||this.children.some(child=>child.contains?.(item));}
   get firstChild(){return this.children[0];}
   querySelectorAll(selector){const out=[],walk=n=>{for(const c of n.children||[]){if(c&&typeof c==='object'&&matchesSelector(c,selector))out.push(c);walk(c);}};walk(this);return out;}
@@ -728,4 +728,69 @@ async function checkClarificationRevision(){
  assert.equal(get('revision-bar').textContent,'rev 4 → 5 · proposed',get('message').textContent);
  assert.equal(get('approve').disabled,false,'the new proposal is ready for Accept');
 }
-checkRoomy(false).then(()=>checkRoomy(true)).then(checkRequestControls).then(checkClarificationRevision).catch(e=>{console.error(e);process.exit(1);});
+async function checkRequestScope(){
+ const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
+ const doc={...document,getElementById:get,querySelector:get,body:new Element(),documentElement:{}};
+ const context=pageContext(doc,'?layout=classic');
+ vm.runInContext(script,context);
+ const run=code=>vm.runInContext(code,context),saved=JSON.parse(JSON.stringify(fixture));
+ const ids=saved.architecture.components.map(c=>c.id);
+ const [a,b]=['current','edited'];
+ const anchor=id=>({kind:'component',id,diagram_id:'architecture',layout_version:saved.layouts.architecture.version});
+ saved.comments=[{id:'q-a',target:anchor(a),request_type:'change',comment:'Rename it.',status:'needs_clarification',
+   reply:'Which name?',questions:['Which name?'],resolved:false}];
+ let posts=[];
+ context.requestState=saved;
+ context.fetch=async(url,opt)=>{
+  if(url!=='/api/review')return {ok:true,json:async()=>({})};
+  if(opt?.method==='POST'){
+   const body=JSON.parse(opt.body);posts.push(body);
+   saved.comments=[...saved.comments,{id:'n'+posts.length,target:body.target,request_type:body.request_type,comment:body.comment,
+     status:'answered',reply:'Done.',resolved:true,...(body.followup_to?{followup_to:body.followup_to}:{})}];
+  }
+  return {ok:true,json:async()=>saved};
+ };
+ // R1: a placeholder, then the two real choices, each with its own label.
+ run('state=requestState;draw();localize()');
+ assert.deepEqual(get('request-type').options.map(o=>o.textContent),['Choose…','Comment','Change request']);
+ // R2: the thread belongs to its own part only.
+ run(`openElement('component','${a}')`);
+ assert.equal(get('submit').textContent,'Send answer');
+ assert.match(get('result').textContent,/Which name\?/);
+ assert.match(get('request-about').textContent,/^Answer about: Current part/);
+ run('closeEditor()');
+ run(`openElement('component','${b}')`);
+ assert.equal(get('submit').textContent,'Submit to Marshal');
+ assert.equal(get('result').textContent,'');
+ assert.match(get('request-about').textContent,/^Request about: /);
+ assert.equal(get('withdraw').hidden,true);
+ assert.match(get('other-requests').textContent,/1 open request on another part/);
+ assert.equal(get('other-requests').hidden,false);
+ // A fresh request on B is a new request, not an answer to A.
+ get('request-type').value='change';get('request-text').value='Rename B.';
+ await get('submit').onclick();
+ assert.equal(posts.length,1);
+ assert.equal(posts[0].followup_to,undefined);
+ assert.equal(posts[0].target.id,b);
+ assert.match(get('message').textContent,/Marshal answered/);
+ // The jump list opens A's thread, where Send answer names its part.
+ run(`openElement('component','${b}')`);
+ await get('other-requests').children.find(x=>x.tagName==='button').onclick();
+ assert.equal(get('target-title').textContent,'Current part');
+ assert.equal(get('submit').textContent,'Send answer');
+ // Withdraw closes that thread and the form returns to a fresh request.
+ saved.comments[0].resolved=false;
+ context.fetch=async(url,opt)=>{
+  const body=JSON.parse(opt.body);
+  if(body.action==='withdraw')saved.comments[0]={...saved.comments[0],withdrawn:true,resolved:true};
+  return {ok:true,json:async()=>saved};
+ };
+ await get('withdraw').onclick();
+ assert.equal(get('submit').textContent,'Submit to Marshal');
+ // R4/R5: an unchosen type is reported inside the panel, never silently.
+ get('request-text').value='Something';
+ await get('submit').onclick();
+ assert.equal(get('form-error').textContent,'Choose Comment or Change request first.');
+ assert.equal(get('form-error').hidden,false);
+}
+checkRoomy(false).then(()=>checkRoomy(true)).then(checkRequestControls).then(checkClarificationRevision).then(checkRequestScope).catch(e=>{console.error(e);process.exit(1);});

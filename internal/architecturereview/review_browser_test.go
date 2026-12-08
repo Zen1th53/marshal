@@ -362,3 +362,116 @@ const probe=setInterval(()=>{
 		}
 	}
 }
+
+// A nine-part project fills the width at 1440x900 with a balanced grid, the
+// request form stays inside the visible panel, and at 390 wide the zoom bar
+// never covers the map. Set MARSHAL_SHOT_DIR to also save screenshots.
+func TestReviewFormAndLayoutInChromium(t *testing.T) {
+	browser := os.Getenv("MARSHAL_BROWSER_CHECK")
+	if browser == "" {
+		t.Skip("set MARSHAL_BROWSER_CHECK to run the browser check")
+	}
+	names := []string{"api", "urlsafe", "timed", "ser", "signer", "enc", "exc", "docs", "tooling"}
+	comps := []string{}
+	for _, id := range names {
+		comps = append(comps, fmt.Sprintf(`{"id":%q,"name":"Part %s long name","responsibility":"Does %s","technology":"Python","files":[],"evidence":[]}`, id, id, id))
+	}
+	conns := []string{}
+	for i := 0; i+1 < len(names); i++ {
+		conns = append(conns, fmt.Sprintf(`{"id":"c%d","source":%q,"target":%q,"label":"uses","protocol":"Call"}`, i, names[i], names[i+1]))
+	}
+	conns = append(conns, `{"id":"skip","source":"api","target":"enc","label":"imports","protocol":"Call"}`, `{"id":"skip2","source":"tooling","target":"api","label":"builds","protocol":"Call"}`)
+	proposal := json.RawMessage(`{"title":"Signing","purpose":"Sign","summary":"Draft","components":[` + strings.Join(comps, ",") + `],"connections":[` + strings.Join(conns, ",") + `],"constraints":[],"assumptions":[],"workers":[]}`)
+	layouts, err := GenericLayouts(proposal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var self string
+	r, err := New(Config{Context: t.Context(), Project: "fixture", ArchitectureID: "fixture", StateDir: filepath.Join(t.TempDir(), "state"), Proposal: proposal, Layouts: layouts,
+		FrameAncestors: func() []string { return []string{self} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const token = "fixture-token-with-more-than-sixteen-characters"
+	handler := r.Handler(token)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if q.URL.Path == "/frame" {
+			fmt.Fprintf(w, `<!doctype html><body style="margin:0"><iframe width="390" height="844" style="border:0" src="/?token=%s&layout=classic&closed=%s"></iframe>`, token, q.URL.Query().Get("closed"))
+			return
+		}
+		handler.ServeHTTP(w, q)
+		if q.URL.Path != "/" {
+			return
+		}
+		io.WriteString(w, fmt.Sprintf("<script>const CLOSED=%v;</script>", q.URL.Query().Get("closed") == "1"))
+		io.WriteString(w, `<script>
+const out=(k,v)=>{document.body.dataset[k]=String(v);};
+const probe=setInterval(()=>{
+ const boxes=[...$('diagram').querySelectorAll('.node rect.box')];
+ if(boxes.length!==9||!cam)return;
+ clearInterval(probe);
+ setTimeout(()=>{
+ const rects=boxes.map(b=>b.getBoundingClientRect()),pane=$('canvas').getBoundingClientRect(),zoom=$('zoom').getBoundingClientRect();
+ out('columns',new Set(rects.map(x=>Math.round(x.left/10))).size);
+ out('inside',rects.every(x=>x.left>=pane.left-1&&x.right<=pane.right+1&&x.top>=pane.top-1&&x.bottom<=pane.bottom+1));
+ out('zoomClear',rects.every(x=>x.right<=zoom.left||x.left>=zoom.right||x.bottom<=zoom.top||x.top>=zoom.bottom));
+ out('wide',Math.max(...rects.map(x=>x.right))-Math.min(...rects.map(x=>x.left))>pane.width*0.45||innerWidth<500);
+ openElement('component','ser');
+ setTimeout(()=>{
+  const form=$('request-type').getBoundingClientRect(),text=$('request-text').getBoundingClientRect(),ed=$('editor').getBoundingClientRect(),sub=$('submit').getBoundingClientRect();
+  out('formVisible',form.top>=ed.top&&text.bottom<=ed.bottom+1&&sub.bottom<=innerHeight&&form.bottom<=innerHeight);
+  out('options',[...$('request-type').options].map(o=>o.textContent+'='+o.value).join('|'));
+  out('about',$('request-about').textContent);
+  out('done','yes');
+  if(CLOSED){closeEditor();setTimeout(()=>fit(true),50);}
+ },100);
+ },300);
+},50);
+</script>`)
+	}))
+	defer srv.Close()
+	self = srv.URL
+	shots := os.Getenv("MARSHAL_SHOT_DIR")
+	for _, size := range []string{"1440,900", "390,844"} {
+		t.Run(size, func(t *testing.T) {
+			args := []string{"--headless=new", "--disable-gpu", "--disable-background-networking", "--user-data-dir=" + t.TempDir(), "--force-prefers-reduced-motion", "--window-size=" + size, "--virtual-time-budget=5000"}
+			out, err := exec.Command(browser, append(args, "--dump-dom", srv.URL+"/?token="+token+"&layout=classic")...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("browser failed: %v", err)
+			}
+			dom := string(out)
+			narrow := size == "390,844"
+			for _, want := range []string{`data-done="yes"`, `data-inside="true"`, `data-zoom-clear="true"`, `data-form-visible="true"`, `data-wide="true"`,
+				`data-options="Choose…=|Comment=comment|Change request=change"`, `data-about="Request about: Part ser long name"`} {
+				if !strings.Contains(dom, want) {
+					_, body, _ := strings.Cut(dom, "<body")
+					t.Errorf("missing %s in %.600s", want, body)
+				}
+			}
+			if !narrow && strings.Contains(dom, `data-columns="1"`) {
+				t.Error("the 1440 map is a single column")
+			}
+			if shots != "" {
+				_ = os.MkdirAll(shots, 0o755)
+				name := filepath.Join(shots, "review-"+strings.Replace(size, ",", "x", 1)+".png")
+				if out, err := exec.Command(browser, append(args, "--screenshot="+name, srv.URL+"/?token="+token+"&layout=classic")...).CombinedOutput(); err != nil {
+					t.Fatalf("screenshot: %v %s", err, out)
+				}
+				if narrow {
+					for _, closed := range []string{"0", "1"} {
+						frame := append([]string{}, args...)
+						frame[len(frame)-2] = "--window-size=390,844"
+						name := filepath.Join(shots, "review-390x844-frame-closed"+closed+".png")
+						if out, err := exec.Command(browser, append(frame, "--screenshot="+name, srv.URL+"/frame?closed="+closed)...).CombinedOutput(); err != nil {
+							t.Fatalf("screenshot: %v %s", err, out)
+						}
+					}
+				}
+				name = strings.Replace(name, ".png", "-map.png", 1)
+				if out, err := exec.Command(browser, append(args, "--screenshot="+name, srv.URL+"/?token="+token+"&layout=classic&closed=1")...).CombinedOutput(); err != nil {
+					t.Fatalf("screenshot: %v %s", err, out)
+				}
+			}
+		})
+	}
+}
