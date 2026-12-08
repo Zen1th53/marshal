@@ -735,6 +735,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	answer, answerIsError := w.answer, w.answerIsError
 	w.mu.RUnlock()
 	seq := w.outputSeq.Load()
+	overlayAnswer := boardAnswerOverlayText(answer, answerIsError)
 	if p.Note != ui.note {
 		ui.note = p.Note
 		// A command that also republished the run (/view chat native
@@ -762,7 +763,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		v.status = quitAskStatus(quitKind, quitHeld)
 	case w.interruptArmed:
 		v.status = "Press Ctrl+C again to exit, or /quit. Durable session data is preserved."
-	case answer != "" && seq != ui.ackSeq && !multiLine(answer):
+	case answer != "" && seq != ui.ackSeq && overlayAnswer == "":
 		// The footer answers what the operator did; background messages
 		// are Activity lines (board_notes.go) and never take it. An answer
 		// of several lines opens the overlay instead, so the footer does
@@ -863,9 +864,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// Only the answer to the operator's own command opens the overlay: a
 	// background message is never one (RecordActivity leaves answer and
 	// outputSeq alone).
-	if len(popup) == 0 && text == "" && !saying && !w.inboxView.Confirming() && seq != ui.ackSeq && multiLine(answer) {
+	if len(popup) == 0 && text == "" && !saying && !w.inboxView.Confirming() && seq != ui.ackSeq && overlayAnswer != "" {
 		r := l.Overlay(0)
-		popup, ui.answerMax = v.answerOverlay(answer, answerIsError, r.W, r.H, ui.answerScroll)
+		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
 	}
 	if len(popup) > 0 {

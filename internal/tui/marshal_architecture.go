@@ -10,6 +10,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
+type architectureDraftKey struct{}
+
 // marshalArchitecture keeps generation and the HTTP view in the workspace's
 // managed lifecycle. Command deadlines never cut off an owner-requested draft.
 func (w *Workspace) marshalArchitecture(ctx context.Context, goal, occurrence string) (string, error) {
@@ -24,30 +26,24 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 	if err != nil {
 		return "", err
 	}
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	if rt == nil {
+		return "", plainSentence("No project is open.\nOpen Marshal from an initialized project folder.", nil)
+	}
+	if draft, _ := ctx.Value(architectureDraftKey{}).(bool); !draft && contractDigest == "" && strings.TrimSpace(goal) == "" && architectureBrowserWanted(ctx, occurrence) {
+		if _, digest := rt.AcceptedArchitecture(ctx); digest != "" {
+			return w.openAcceptedArchitecture(ctx, digest)
+		}
+	}
 	if manual {
 		if occurrence != "" {
 			return "", app.ErrManualStageRequiresOwner
 		}
 		if contractDigest == "" {
-			if strings.TrimSpace(goal) == "" && architectureBrowserWanted(ctx, occurrence) {
-				if _, digest := w.runtime.AcceptedArchitecture(ctx); digest != "" {
-					_, goalErr := w.manualGoal(ctx)
-					if errors.Is(goalErr, model.ErrGoalNotFound) {
-						return w.openAcceptedArchitecture(ctx, digest)
-					}
-					if goalErr != nil {
-						return "", goalErr
-					}
-				}
-			}
 			return w.manualPlanningCommand(ctx, "architecture", goal, nil)
 		}
-	}
-	w.mu.RLock()
-	rt := w.runtime
-	w.mu.RUnlock()
-	if rt == nil {
-		return "", errors.New("the MARSHAL runtime is not attached; open an initialized project")
 	}
 	// Only the owner's terminal key or command opens the Web Board. The
 	// Marshal's request and the Web Board's choice only prepare the review.
@@ -295,16 +291,27 @@ func (w *Workspace) openAcceptedArchitecture(ctx context.Context, digest string)
 	if err := webTeamParts.openReview(w.workers.context(), w, digest); err != nil {
 		return "", err
 	}
-	link, readOnly, live := w.webArchitectureReview()
-	if !live || !readOnly {
-		return "", errors.New("the accepted architecture view is no longer available")
-	}
-	target, err := w.architectureBoardTarget(link)
-	if err != nil {
-		return "", err
-	}
 	if open == nil {
 		open = openArchitectureBrowser
+	}
+	w.webTeam.mu.Lock()
+	accepted := w.webTeam.review
+	w.webTeam.mu.Unlock()
+	if !architectureReviewLive(accepted) {
+		return "", plainSentence("The accepted map closed before it could open. Try /marshal architecture again.", nil)
+	}
+	if draft := w.liveArchitectureReview(ownerGate{}); draft != nil {
+		// The Board stays on the pending review. Open the accepted inspection
+		// in its own tab, leaving the pending review and its requests intact.
+		if err := open(ctx, accepted.URL); err != nil {
+			w.logTUIError("open accepted architecture", errors.New("browser could not open the accepted map"))
+			return "", plainSentence("Your browser could not open the accepted map. Try /marshal architecture again.", nil)
+		}
+		return "Opened the accepted architecture in your browser, read only.", nil
+	}
+	target, err := w.architectureBoardTarget(accepted.URL)
+	if err != nil {
+		return "", err
 	}
 	if err := openArchitectureBoardTarget(ctx, open, target); err != nil {
 		return "Could not open your browser. Open the Web Board with /marshal web and choose Architecture.", nil

@@ -53,7 +53,7 @@ func TestManualProtocolLetsTheChatActDirectly(t *testing.T) {
 			t.Errorf("default Manual protocol still forces %q", forced)
 		}
 	}
-	if manualPlanningProtocolDigest != "sha256:7204a7a7e7c631c85682f8b1c85dbe39152767040e2c73b9fe78e19e29b60a60" {
+	if manualPlanningProtocolDigest != "sha256:7ded4339a99d96cbf3e5702b3437e39e9bce6eb42b6d3087346e953cb5e1e0c6" {
 		t.Fatalf("default Manual protocol digest = %s", manualPlanningProtocolDigest)
 	}
 }

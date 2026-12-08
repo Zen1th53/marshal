@@ -2611,7 +2611,13 @@ func failedCheckExits(handin marshal.HandIn, err error) (failed bool, checks []s
 			continue
 		}
 		if i >= checksFrom && err == nil && handin.ResultCommit != "" && record.Command == handin.CheckResults[i-checksFrom].Command {
-			checks = append(checks, fmt.Sprintf("%s (exit %d)", oneLine(RedactContent(record.Command, nil)), record.ExitCode))
+			text := fmt.Sprintf("%s (exit %d)", oneLine(RedactContent(record.Command, nil)), record.ExitCode)
+			if record.CheckCouldNotRun() {
+				text = "check could not run: " + text
+			} else {
+				text = "check did not pass: " + text
+			}
+			checks = append(checks, text)
 			continue
 		}
 		failed = true

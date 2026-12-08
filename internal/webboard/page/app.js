@@ -672,7 +672,10 @@
     else if (ph === "planning" && !f.decision) emptyBox("home-empty", "The Marshal is planning", "Tasks appear in Work once the plan is ready. Its steps are in Activity.");
     else if (ph === "finished") {
       var cancelled = f.tasks.filter(function (t) { return t.state === "cancelled"; }).length;
-      emptyBox("home-empty", "Finished" + (f.top.run ? ": " + f.top.run : ""),
+      if (f.nowLine.manualDelivered) {
+        var next = f.nowLine.verificationNext;
+        emptyBox("home-empty", "Delivered", f.nowLine.work + "." + (next ? " " + next + "." : ""));
+      } else emptyBox("home-empty", "Finished" + (f.top.run ? ": " + f.top.run : ""),
         plural(f.tasks.length ? f.tasks.filter(function (t) { return t.state === "merged"; }).length : p.done, "task") + " merged" + (cancelled ?", " + cancelled + " cancelled" : ", none failed") +
         ". What next? Tell the Marshal below; the run's own branch and its final review are in the terminal Board.");
     }

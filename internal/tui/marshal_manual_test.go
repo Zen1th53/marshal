@@ -101,7 +101,9 @@ func TestManualGoalIntakeStopsBeforePlanning(t *testing.T) {
 			intake := func() (string, error) { return w.manualPlanningCommand(ctx, "goal", outcome, nil) }
 			if !marshal.ManualSafeguardsOptional {
 				refused = append(refused, "/marshal tasks "+outcome)
-				intake = func() (string, error) { return w.ExecuteCommand(ctx, "/marshal "+stage+" "+outcome) }
+				if stage == "plan" {
+					intake = func() (string, error) { return w.ExecuteCommand(ctx, "/marshal plan "+outcome) }
+				}
 			}
 			for _, cmd := range refused {
 				if _, err := w.ExecuteCommand(ctx, cmd); err == nil {

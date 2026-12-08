@@ -147,7 +147,7 @@ func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
 	if got, _ := os.ReadFile(calls); strings.Count(string(got), "turn") != 2 {
 		t.Fatalf("model turns = %q; want the Marshal review and the cross-review", got)
 	}
-	if reply := stage("merge", result.TaskID); !strings.Contains(reply, "order-1 is merged and delivered: the work is on your branch") {
+	if reply := stage("merge", result.TaskID); !strings.Contains(reply, "order-1 is merged and delivered. The work is on your branch") {
 		t.Fatalf("merge reply %q", reply)
 	}
 	run, err := service.Snapshot(ctx, result.RunID)
@@ -387,6 +387,26 @@ func manualReturnEvents(t *testing.T, ctx context.Context, service *MarshalServi
 
 // In the default edition a Manual review is advice: a non-accepting review
 // leaves the hand-in mergeable, shows the whole reason, and is not rerun.
+func TestTerminalFindingReviewWithUnavailableCheck(t *testing.T) {
+	calls := manualReviewStub(t)
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	worker := service.Drivers["codex"].(manualTestWorker)
+	worker.Check = func(_ context.Context, _ driver.Request, _, command string) marshal.CommandRecord {
+		return marshal.CommandRecord{Command: command, ExitCode: 127}
+	}
+	service.Drivers["codex"] = worker
+	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
+	if err != nil || !strings.Contains(reply, "check could not run: test -f order-1.txt") || strings.Contains(reply, "advises changes") {
+		t.Fatalf("review reply = %q, %v", reply, err)
+	}
+	if _, err := os.Stat(calls); !os.IsNotExist(err) {
+		t.Fatalf("reviewer was called after check launch failure: %v", err)
+	}
+}
+
 func TestManualReturnedReviewIsAdviceAndStaysMergeable(t *testing.T) {
 	calls := manualReviewStub(t)
 	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })

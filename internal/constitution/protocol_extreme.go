@@ -226,6 +226,7 @@ Use marshal_proposal_submit only when the owner asks for one:
 - A worker (he asks a worker to build a change now): {"action":"order","instructions":"...","title":"...","acceptance":["..."],"files":["..."],"check":"..."}.
   Only instructions is required: the goal and the exact change. Add a title, the acceptance criteria, the exact
   project-relative files and the verification command that proves the criteria in check when you know them.
+  When choosing a new Python check, prefer python3 if python is unavailable.
   Without files the worker may change any project file and add new ones, except agent instruction, tool, hook, CI and
   environment configuration (CLAUDE.md, AGENTS.md, .claude, .github, .mcp.json, .vscode, .githooks, .envrc, .env and
   the like, in any folder): name those in files when the order is about them.
@@ -233,7 +234,8 @@ Use marshal_proposal_submit only when the owner asks for one:
   starts a worker on it at once; no provider check runs first. Another order while earlier ones build or wait
   starts another run; nothing has to be reviewed, accepted or merged first.
 - A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|accept-unreviewed|merge|check|close","task_id":"...","value":"..."}.
-  task_id names the task for build, review, accept-unreviewed and merge; value carries the request text when there is no goal yet.
+  task_id names the task for build, review, accept-unreviewed and merge. For plan or tasks, value can carry the desired outcome.
+  For architecture, use the active goal and never send the request to make the map as the outcome.
   For build, add "value":"again" only when he asks to build a task again that is already built; without it MARSHAL
   keeps a hand-in nobody reviewed and says so.
   When he asks only for tasks (a plan of the work), use the tasks stage, never orders: tasks only plans, and no task is
@@ -244,9 +246,10 @@ Use marshal_proposal_submit only when the owner asks for one:
   for on an order whose step still runs answers that the step is still running.
 Read the receipt before you answer: it says what the stage did, or whether the build started and, if not, why and
 what fixes it. Tell the owner exactly that in plain words; never say a build started when the receipt says it did not.
-Later results appear in the Activity and on the Board, not in this chat. When he asks how a build or a review went,
+Later results appear in the Activity and on the Board. Before reporting a task’s current state, verification or delivery,
+call task_get and read its current report. An earlier build receipt only describes that attempt. When he asks how a build or a review went,
 call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own words and the attempt each belongs
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:7204a7a7e7c631c85682f8b1c85dbe39152767040e2c73b9fe78e19e29b60a60"
+const manualPlanningProtocolDigest = "sha256:7ded4339a99d96cbf3e5702b3437e39e9bce6eb42b6d3087346e953cb5e1e0c6"

@@ -63,17 +63,17 @@ func (s *MarshalService) orderDeliveryBranch(ctx context.Context, run marshal.Ru
 func (s *MarshalService) manualDeliveredWhere(ctx context.Context, run marshal.Run) string {
 	project, err := s.Store.Project(ctx)
 	if err != nil {
-		return "the work is delivered"
+		return "The work is delivered"
 	}
 	branch := deliveryBranch(run, project)
 	switch now := s.checkedOutBranch(ctx); {
 	case branch == "":
-		return "the work is delivered"
+		return "The work is delivered"
 	case now == branch:
-		return fmt.Sprintf("the work is on your branch %s", branch)
+		return fmt.Sprintf("The work is on your branch %s", branch)
 	case now == "":
-		return fmt.Sprintf("the work is on the branch %s; your checkout is on no branch now, so it does not show it", branch)
+		return fmt.Sprintf("The work is on the branch %s; your checkout is on no branch now, so it does not show it", branch)
 	default:
-		return fmt.Sprintf("the work is on the branch %s, where the order was given; your checkout is on %s now, which does not have it", branch, now)
+		return fmt.Sprintf("The work is on the branch %s, where the order was given; your checkout is on %s now, which does not have it", branch, now)
 	}
 }

@@ -115,7 +115,11 @@ func plainCommandError(line string, err error) string {
 			return c + " didn't work: " + reason
 		}
 	}
-	if text := err.Error(); isPlainSentence(text) {
+	text := err.Error()
+	if usage, ok := strings.CutPrefix(text, "usage: "); ok && strings.HasPrefix(usage, "/") && isPlainSentence(usage) {
+		return "Use " + usage
+	}
+	if isPlainSentence(text) {
 		return text
 	}
 	// The innermost plain part of the chain is still worth showing: the
@@ -144,9 +148,12 @@ func plainCause(text string) string {
 	return cause
 }
 
-// pathAfterFirstWord finds a path-like "/x" after the first word; a leading
-// slash command such as "/provider" is allowed.
-var pathAfterFirstWord = regexp.MustCompile(`\s/[A-Za-z]`)
+// Board commands can appear in an actionable sentence. Filesystem paths
+// still go to the diagnostic log.
+var (
+	pathAfterFirstWord = regexp.MustCompile(`\s/[A-Za-z]`)
+	boardCommandInText = regexp.MustCompile(`/(marshal|goal|provider|harness|doctor|help|tasks|status)([ \t]|$)`)
+)
 
 // isPlainSentence reports whether an error's own text can be shown as is: one
 // short line with no wrapped chain, no file path and no internal ID.
@@ -162,7 +169,7 @@ func isPlainSentence(text string) bool {
 			return false
 		}
 	}
-	return !pathAfterFirstWord.MatchString(text)
+	return !pathAfterFirstWord.MatchString(boardCommandInText.ReplaceAllString(text, "$1$2"))
 }
 
 // invalidInputReason is the explanation after the last "invalid input: " in

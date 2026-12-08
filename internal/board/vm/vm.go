@@ -118,10 +118,12 @@ type TopBar struct {
 // NowLine is row 1: what the Marshal does, what the work does, what is
 // needed from the owner. FromYou is never empty: "nothing" is an answer.
 type NowLine struct {
-	Marshal   string
-	Work      string
-	FromYou   string
-	FromYouOK bool // true: nothing needed (green); false: owner action (yellow)
+	ManualDelivered  bool
+	VerificationNext string
+	Marshal          string
+	Work             string
+	FromYou          string
+	FromYouOK        bool // true: nothing needed (green); false: owner action (yellow)
 	// ChatAsked is set when FromYou is the Marshal's question in its chat:
 	// its last turn ended asking the owner something and the chat's input
 	// sits idle, so the answer is typed in the chat, not on a card.

@@ -19,4 +19,4 @@ In this edition you cannot call MARSHAL functions from chat: tell the owner whic
 Review and the final check stay required before close.
 `
 
-const manualPlanningProtocolDigest = "sha256:4f6d5f377f9bb4cc1e3df1074533f167c764e7aaa4334bc7b0b7fb9fdf988771"
+const manualPlanningProtocolDigest = "sha256:4d3d233d00782c0b2507d342266bc40a809014476502cab3bf7180b972c9c008"

@@ -131,9 +131,12 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 	return w.runManualPlanning(ctx, stage, text, w.sessionID, "", expected, nil)
 }
 
+func manualPlanningNeedsGoal() error {
+	return plainSentence("There is no active goal.\nUse /marshal plan <outcome> to save what you want to achieve.", model.ErrGoalNotFound)
+}
+
 func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionID, goalID string, expected *model.GoalContract, hosted *control.ManualPlanningResult) (string, error) {
-	// A stage the owner asked for in the Marshal chat stands alone: with no
-	// goal yet, the request text becomes the goal and the stage still runs.
+	// A chat architecture order needs an existing goal to describe.
 	stage, fromChat := strings.CutPrefix(stage, manualChatStagePrefix)
 	if fromChat {
 		// A chat order prepares the review; only the owner's a opens a browser.
@@ -163,6 +166,9 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		return "", model.ErrGoalConflict
 	}
 	if goal.ID == "" {
+		if stage == "architecture" {
+			return "", manualPlanningNeedsGoal()
+		}
 		if text == "" && fromChat {
 			return "", errors.New("say what the work is for: there is no goal yet, so the request text becomes the goal")
 		}
@@ -170,7 +176,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 			return "", plainSentence("Describe the work with /marshal tasks <request> to save a goal and draft its tasks.", nil)
 		}
 		if text == "" || stage == "tasks" && !fromChat && !marshal.ManualSafeguardsOptional {
-			return "", errors.New("save a goal from the Web Board or use /marshal plan <outcome> first")
+			return "", manualPlanningNeedsGoal()
 		}
 		if goalID == "" {
 			goalID = "GOAL-" + uuid.NewString()
@@ -190,7 +196,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 			return "Goal saved. Use /marshal plan to draft requirements and design.", nil
 		}
 	} else if !fromChat && stage != "tasks" && text != "" && text != goal.DesiredOutcome && text != goal.OriginalRequest {
-		return "", errors.New("the command is bound to the active goal; use /goal edit to change it")
+		return "", plainSentence("This command applies to the active goal.\nUse /goal edit to change the goal, or run /marshal "+stage+" without a new outcome.", model.ErrGoalConflict)
 	}
 
 	m := w.marshalSession()

@@ -126,7 +126,7 @@ func TestArchStatusLineStates(t *testing.T) {
 	}{
 		{"reading", archSnapshot{}, "Architecture · reading…", false},
 		{"read failed", archSnapshot{Err: "boom"}, "Architecture · could not be read right now", false},
-		{"no review", draft(app.ArchitectureStatus{}), "Architecture · not drafted yet · the Marshal drafts it after your goal", false},
+		{"no review", draft(app.ArchitectureStatus{}), "Architecture · not drafted yet", false},
 		{"accepted", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Accepted: true}), "Architecture · rev 3 · accepted · [o] open", true},
 		{"answering", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Answering: true}), "Architecture · rev 3 · the Marshal is answering your request · [o] open", true},
 		{"one open", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Open: 1}), "Architecture · rev 3 · waiting for you · 1 open request · [o] open", true},
@@ -186,7 +186,7 @@ func TestArchOpenWithoutReview(t *testing.T) {
 	if f.openCount() != before {
 		t.Fatalf("o opened the browser with no review: %d", f.openCount())
 	}
-	if ans := lastOutput(w); ans != "The Marshal has not drafted the architecture yet." {
+	if ans := lastOutput(w); !strings.Contains(ans, "has not been drafted") || !strings.Contains(ans, architectureDraftHint) {
 		t.Fatalf("o answer: %q", ans)
 	}
 }

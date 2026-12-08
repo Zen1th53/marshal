@@ -752,6 +752,18 @@ type CommandRecord struct {
 	Output   string
 }
 
+// CheckCouldNotRun identifies an unavailable command or execution environment.
+func (r CommandRecord) CheckCouldNotRun() bool {
+	switch r.ExitCode {
+	case 126, 127:
+		return true
+	case -1:
+		return !strings.Contains(r.Output, "check changed tested source or its identity")
+	default:
+		return false
+	}
+}
+
 // CheckResult records a runtime re-run against a specific result commit.
 type CheckResult struct {
 	Command      string

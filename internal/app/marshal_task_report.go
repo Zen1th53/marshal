@@ -66,7 +66,11 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		if start >= 0 {
 			for i, check := range hand.CheckResults {
 				if record := hand.RuntimeObserved[start+i]; record.Command == check.Command {
-					rep.Checks = append(rep.Checks, fmt.Sprintf("%s (exit %d)", manualBuildText(check.Command, 200), record.ExitCode))
+					text := fmt.Sprintf("%s (exit %d)", manualBuildText(check.Command, 200), record.ExitCode)
+					if record.CheckCouldNotRun() {
+						text = "check could not run: " + text
+					}
+					rep.Checks = append(rep.Checks, text)
 				}
 			}
 		}
@@ -99,6 +103,20 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s is %s, attempt %d.", t.PlanTaskID, t.State, rep.Attempt)
+	if t.State == marshal.Merged && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		if run.State == marshal.Closed {
+			b.WriteString(" The work was delivered")
+			if branch := strings.TrimPrefix(run.TargetRef, "refs/heads/"); branch != "" {
+				b.WriteString(" to " + manualBuildText(branch, 200))
+			}
+			b.WriteString(".")
+			if run.DeliveryKind == "manual_unverified" {
+				b.WriteString(" Marshal has no passing final check for this delivery. Run the approved checks on the delivered commit to verify it.")
+			}
+		} else {
+			b.WriteString(" The task is merged into the run branch and delivery is still pending.")
+		}
+	}
 	if rep.HandInAttempt == 0 {
 		b.WriteString(" No hand-in is recorded yet.")
 	} else {

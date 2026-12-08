@@ -175,6 +175,8 @@ type Resolution struct {
 	Evidence Evidence `json:"evidence"`
 	// Bound reports whether a binding already existed.
 	Bound bool `json:"bound"`
+	// Copied means the original location still holds the same binding.
+	Copied bool `json:"copied,omitempty"`
 	// NeedsRebind reports that the project moved and its binding should be
 	// updated once the user or policy confirms. Rebinding is a write, so it is
 	// never done as part of resolving.
@@ -225,6 +227,7 @@ func Resolve(ctx context.Context, collector Collector, root, marshalDir string) 
 	// binding, the project did not move — a copy was made. Treating that as a
 	// move would let the second directory adopt the first project's memory.
 	if resolution.Comparison.Verdict == VerdictMoved && stillBoundElsewhere(stored) {
+		resolution.Copied = true
 		resolution.Comparison.Verdict = VerdictDifferent
 		resolution.Comparison.Reason = "This project state was copied from a project that is still in its original location."
 		resolution.Reason = resolution.Comparison.Reason
@@ -239,6 +242,9 @@ func Resolve(ctx context.Context, collector Collector, root, marshalDir string) 
 	}
 	return resolution
 }
+
+// CopyRemedy describes transferring the existing history to one working folder.
+const CopyRemedy = "Close Marshal and its background daemon in the original folder. Move its " + StateDirName + " folder to a backup outside both projects. Then run `marshal` in the copy to adopt it."
 
 // stillBoundElsewhere reports whether the location a binding records still
 // holds that same binding.

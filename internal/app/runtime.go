@@ -412,7 +412,7 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 		return nil, admitErr
 	}
 	if !admission.Admitted {
-		return nil, fmt.Errorf("%w: %s", model.ErrConflict, admission.Reason)
+		return nil, projectIdentityRefusal(admission.Reason)
 	}
 	engine, err := policy.Load(filepath.Join(layout.Root, "CAPABILITIES.yaml"))
 	if err != nil {
@@ -467,15 +467,20 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 	}
 	rt.quorumEngine = quorum.NewEngine(nil)
 	rt.handoffService = protocol.NewService(protocol.Config{RepositoryRoot: layout.Root}, database, runtimeHandoffAuthorizer{})
+	previousRoot := identity.Repository
+	relocated := previousRoot != "" && previousRoot != layout.Root
 	if !options.KnowledgeReadOnly {
-		previousRoot := ""
-		if admission.Rebound {
-			previousRoot = identity.Repository
-		}
-		if options.DeferKnowledgeIndex {
-			rt.knowledge = newKnowledgeIndexState(previousRoot)
+		// Keep the old database location until the index has been reattached.
+		// Both steps can safely be retried if the first open is interrupted.
+		if options.DeferKnowledgeIndex && (!relocated || ownerLock == nil) {
+			rt.knowledge = newKnowledgeIndexState("")
 		} else if err := ensureProjectKnowledge(ctx, layout, previousRoot); err != nil {
 			return nil, err
+		}
+		if relocated && ownerLock != nil {
+			if err := database.RelocateProject(ctx, identity, layout.Root); err != nil {
+				return nil, err
+			}
 		}
 	}
 	rt.memoryService = NewMemoryService(database)

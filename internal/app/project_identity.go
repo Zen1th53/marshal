@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -19,6 +20,16 @@ import (
 // the thing genuinely worth refusing is a *different* repository having
 // arrived at a path a previous project used to occupy. Comparing paths gets
 // both cases exactly backwards.
+
+// ErrProjectIdentity marks a refused project location, which needs an owner action.
+var ErrProjectIdentity = errors.New("project identity could not be confirmed")
+
+type projectIdentityRefusal string
+
+func (e projectIdentityRefusal) Error() string { return string(e) }
+func (e projectIdentityRefusal) Is(target error) bool {
+	return target == ErrProjectIdentity || target == model.ErrConflict
+}
 
 // ProjectAdmission is the decision about opening a project.
 type ProjectAdmission struct {
@@ -78,6 +89,9 @@ func admitProject(ctx context.Context, layout project.Layout, stored model.Proje
 		Reason:   resolution.Reason,
 	}
 	if !admission.Admitted {
+		if resolution.Copied {
+			admission.Reason += " " + projectid.CopyRemedy
+		}
 		return admission, nil
 	}
 

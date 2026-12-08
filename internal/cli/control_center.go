@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -88,6 +89,16 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	canonicalRoot := layout.Root
 
 	assessment := startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
+	if identity, ok := assessment.Check("project.identity"); ok {
+		switch identity.Reason {
+		case startup.ReasonProjectIdentityBad:
+			return fmt.Errorf("%s %s", identity.Summary, identity.Remedy)
+		case startup.ReasonProjectMoved:
+			if !c.tuiChild {
+				fmt.Fprintf(c.stderr, "%s %s\n", identity.Summary, identity.Impact)
+			}
+		}
+	}
 
 	// A genuine core failure is the only case where nothing can be shown. Even
 	// then the user gets the reason and a remedy rather than a raw error.
@@ -135,6 +146,9 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	defer stopCrashCapture()
 	runtime, err := openWorkspaceRuntime(ctx, canonicalRoot, args)
 	if err != nil {
+		if errors.Is(err, app.ErrProjectIdentity) {
+			return err
+		}
 		return bugreport.Reportable(bugreport.KindStartFailed, "start.runtime_open", fmt.Errorf("open MARSHAL project %q: %w; run `marshal doctor` for details", canonicalRoot, err))
 	}
 	defer runtime.Close()

@@ -3,9 +3,11 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -118,6 +120,7 @@ type ArchitectureReviewHooks struct {
 	fromContract    *contractReviewSeed
 	currentContract bool
 	manualGoal      *store.ManualGoalBinding
+	inspectSaved    string
 	// design, set by StartArchitectureReviewForSession, reads the session's
 	// design review for the browser; nil when there is no session.
 	design func(context.Context) (json.RawMessage, error)
@@ -212,7 +215,19 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 	if cli.Dir == "" {
 		cli.Dir = r.ProjectRoot()
 	}
-	lease, err := r.AcquireArchitectureReviewLease()
+	directory, err := architectureReviewDirectory(r.layout.RuntimeDir)
+	if err != nil {
+		return nil, err
+	}
+	// The accepted contract has its own read-only server and state directory.
+	// Its lease protects that copy while a pending review keeps its own lease.
+	if hooks.currentContract {
+		directory = filepath.Join(directory, "current")
+		if err := ensureArchitectureDirectory(directory); err != nil {
+			return nil, err
+		}
+	}
+	lease, err := acquireArchitectureDirectoryLease(directory)
 	if err != nil {
 		return nil, err
 	}
@@ -222,30 +237,19 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 			_ = lease.Close()
 		}
 	}()
-	directory, err := architectureReviewDirectory(r.layout.RuntimeDir)
-	if err != nil {
-		return nil, err
-	}
 	// The review's link (with its key) lives in this process only: it is
 	// handed to the browser and shown to the owner, never written to disk.
 	if err := removeStaleArchitectureURL(directory); err != nil {
 		return nil, err
 	}
-	if hooks.currentContract {
-		// Inspection must not overwrite an outstanding owner review.
-		directory = filepath.Join(directory, "current")
-		if err := os.MkdirAll(directory, 0700); err != nil {
-			return nil, err
-		}
-	}
 	if hooks.manualGoal != nil {
 		directory = filepath.Join(directory, manualArchitectureKey(*hooks.manualGoal))
-		if err := os.Mkdir(directory, 0700); err != nil && !os.IsExist(err) {
+		if err := ensureArchitectureDirectory(directory); err != nil {
 			return nil, err
 		}
 	}
 	config := architecturereview.Config{Project: r.ProjectIdentity(), ArchitectureID: "architecture-" + r.ProjectIdentity(), StateDir: directory}
-	config.ReadOnly = hooks.currentContract
+	config.ReadOnly = hooks.currentContract || hooks.inspectSaved != ""
 	r.configureArchitectureHistory(&config)
 	config.WorkspaceEvidence = r.architectureReviewEvidence
 	config.KnownSecrets = hooks.KnownSecrets
@@ -286,7 +290,13 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		if err != nil {
 			return nil, err
 		}
-		if hooks.manualGoal != nil {
+		if hooks.inspectSaved != "" {
+			if fmt.Sprintf("saved:%x", sha256.Sum256(packet)) != hooks.inspectSaved {
+				return nil, model.ErrConflict
+			}
+			config.InspectSaved = true
+		}
+		if hooks.manualGoal != nil && hooks.inspectSaved == "" {
 			var saved struct {
 				Status string `json:"status"`
 			}
@@ -309,6 +319,8 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
+	} else if hooks.inspectSaved != "" {
+		return nil, model.ErrNotFound
 	} else if seed != nil {
 		config.Proposal = seed.Architecture
 		config.Layouts, err = architecturereview.GenericLayouts(config.Proposal)
@@ -423,7 +435,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 			return contractUIFor(architecture, language)
 		}
 	}
-	if hooks.manualGoal != nil {
+	if hooks.manualGoal != nil && hooks.inspectSaved == "" {
 		if err := r.store.CheckManualGoal(ctx, r.ProjectID(), *hooks.manualGoal); err != nil {
 			cancel()
 			return nil, err
@@ -535,6 +547,10 @@ func (r *Runtime) AcquireArchitectureReviewLease() (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return acquireArchitectureDirectoryLease(directory)
+}
+
+func acquireArchitectureDirectoryLease(directory string) (*os.File, error) {
 	path := filepath.Join(directory, "runtime-owner.lock")
 	if info, err := os.Lstat(path); err == nil && (!info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0) {
 		return nil, model.ErrPolicyDenied
@@ -559,21 +575,28 @@ func (r *Runtime) AcquireArchitectureReviewLease() (*os.File, error) {
 
 func architectureReviewDirectory(state string) (string, error) {
 	for _, path := range []string{state, filepath.Join(state, "architecture"), filepath.Join(state, "architecture", "review")} {
-		info, err := os.Lstat(path)
-		if os.IsNotExist(err) {
-			err = os.Mkdir(path, 0700)
-			if err == nil {
-				info, err = os.Lstat(path)
-			}
-		}
-		if err != nil {
+		if err := ensureArchitectureDirectory(path); err != nil {
 			return "", err
-		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
-			return "", model.ErrPolicyDenied
 		}
 	}
 	return filepath.Join(state, "architecture", "review"), nil
+}
+
+func ensureArchitectureDirectory(path string) error {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		if err := os.Mkdir(path, 0700); err != nil && !os.IsExist(err) {
+			return err
+		}
+		info, err = os.Lstat(path)
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return model.ErrPolicyDenied
+	}
+	return nil
 }
 
 // ApprovedMarshalLanguage reads only the owner's saved intake preference.

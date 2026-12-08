@@ -141,14 +141,24 @@ func (w *Workspace) openArchitectureReview() {
 }
 
 func (w *Workspace) openArchitectureGate(g ownerGate) {
+	w.openArchitectureFrom(w.workers.context(), g.contractDigest)
+}
+
+func (w *Workspace) openArchitectureFrom(ctx context.Context, digest string) {
 	// The answer is set first: the page may open before marshalArchitecture
 	// returns, and its clear must find this text to remove.
 	w.memoryAnswer(architectureOpening, false)
-	if _, err := w.marshalArchitectureBound(w.workers.context(), "", "", g.contractDigest); err != nil {
-		// The footer names the cause in short; the whole error is kept
-		// in the log for whoever has to dig further.
+	response, err := w.marshalArchitectureBound(ctx, "", "", digest)
+	if err != nil {
 		w.logTUIError("open architecture", err)
+		var plain *plainSentenceError
+		if errors.As(err, &plain) {
+			w.memoryAnswer(plain.text, true)
+			return
+		}
 		w.memoryAnswer("The architecture could not be opened: "+plainArchitectureError(err), true)
+	} else if strings.HasPrefix(response, "Opened the accepted") || strings.HasPrefix(response, "Could not open") {
+		w.memoryAnswer(response, false)
 	}
 }
 
@@ -228,7 +238,7 @@ func plainArchitectureError(err error) string {
 		return "the Marshal has not drafted it yet"
 	}
 	if errors.Is(err, model.ErrGoalNotFound) {
-		return "waiting for the confirmed goal; try again in a moment"
+		return "there is no confirmed goal. Save or confirm a goal, then run /marshal architecture draft."
 	}
 	if errors.Is(err, errArchitectureAwaitsSummary) {
 		return err.Error() + "."

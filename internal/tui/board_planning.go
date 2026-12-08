@@ -24,7 +24,7 @@ func (w *Workspace) planningNow(empty bool, goal model.GoalContract) bool {
 		w.planning.Store(false)
 		return false
 	}
-	if goal.Confirmation == model.ConfirmationCancelled {
+	if w.manualModeSeen.Load() || goal.Confirmation == model.ConfirmationCancelled {
 		return false
 	}
 	snap := w.archSnapshotNow()

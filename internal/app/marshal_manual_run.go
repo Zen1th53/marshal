@@ -201,7 +201,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	if run.State == marshal.Closed && standaloneManualRun(run) && (stage == "close" || stage == "merge") {
 		// A merge already delivered this run; asking again changes nothing.
-		return "This run is already delivered: " + s.manualDeliveredWhere(ctx, run) + ".", nil
+		return "This run is already delivered. " + s.manualDeliveryReply(ctx, run), nil
 	}
 	var attempt marshal.ManualAttempt
 	var attemptOutcome string
@@ -377,6 +377,14 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		advisory := marshal.ManualSafeguardsOptional
 		if advisory {
+			handIn, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, attempt)
+			if err != nil {
+				return "", err
+			}
+			if unavailable := unavailableCheckCommands(handIn.Value); len(unavailable) > 0 {
+				attemptOutcome = "skipped"
+				return fmt.Sprintf("Review of %s was skipped because a check could not run: %s. Make the command available, then run the check again.", taskID, strings.Join(unavailable, ", ")), nil
+			}
 			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && row.Value.Reviewer == s.Reviewer {
 				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, marshal.VerdictReturn, marshal.HandedIn, manualAdviceReasons(row.Value)), nil
 			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
@@ -499,9 +507,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		next := ""
 		if after.State == marshal.Verifying {
-			next = " Every task is merged. Next: close the run, which puts the work on your branch (" + manualNext("close", "") + ")"
+			next = " All remaining tasks are merged into the run branch. Deliver them to your branch with /marshal close"
 			if !marshal.ManualSafeguardsOptional {
-				next = " Every task is merged. Next: the final check (" + manualNext("check", "") + ")"
+				next = " All remaining tasks are merged into the run branch. Verify the result with /marshal check"
 			}
 			next += "."
 		}
@@ -522,7 +530,11 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if err := s.closeManualRun(ctx, runID, actor); err != nil {
 			return "", err
 		}
-		return "Run delivered: " + s.manualDeliveredWhere(ctx, run) + ".", nil
+		closed, err := s.Snapshot(ctx, runID)
+		if err != nil {
+			return "Run delivered. Use /marshal status for the final result.", nil
+		}
+		return "Run delivered. " + s.manualDeliveryReply(ctx, closed), nil
 	default:
 		return "", model.ErrInvalid
 	}
@@ -589,13 +601,21 @@ func (s *MarshalService) closeManualRun(ctx context.Context, runID, actor string
 func (s *MarshalService) deliverMergedManual(ctx context.Context, runID, taskID, actor, done string) (string, error) {
 	err := s.closeManualRun(ctx, runID, actor)
 	if err == nil {
-		where := "the work is delivered"
+		where := "The work is delivered."
 		if after, err := s.Snapshot(ctx, runID); err == nil {
-			where = s.manualDeliveredWhere(ctx, after)
+			return fmt.Sprintf("%s %s. %s", taskID, done, s.manualDeliveryReply(ctx, after)), nil
 		}
-		return fmt.Sprintf("%s %s: %s.", taskID, done, where), nil
+		return fmt.Sprintf("%s %s. %s", taskID, done, where), nil
 	}
 	return manualDeliveryStopReply(taskID, err), err
+}
+
+func (s *MarshalService) manualDeliveryReply(ctx context.Context, run marshal.Run) string {
+	text := s.manualDeliveredWhere(ctx, run) + "."
+	if run.DeliveryKind == "manual_unverified" {
+		text += " Marshal has no passing final check for this delivery. Run the approved checks on the delivered commit to verify it."
+	}
+	return text
 }
 
 // manualDeliveryStopReply words a delivery that stopped after the merge. A
@@ -719,13 +739,34 @@ func observedCheckExits(h marshal.HandIn) string {
 	var exits []string
 	for i, check := range h.CheckResults {
 		if record := h.RuntimeObserved[start+i]; record.Command == check.Command {
+			if record.CheckCouldNotRun() {
+				continue
+			}
 			exits = append(exits, fmt.Sprintf("%s (exit %d)", manualBuildText(check.Command, 200), record.ExitCode))
 		}
 	}
-	if len(exits) == 0 {
-		return ""
+	text := ""
+	if len(exits) > 0 {
+		text = ". Approved checks recorded " + strings.Join(exits, ", ")
 	}
-	return ". Approved checks recorded " + strings.Join(exits, ", ")
+	if unavailable := unavailableCheckCommands(h); len(unavailable) > 0 {
+		text += ". A check could not run: " + strings.Join(unavailable, ", ")
+	}
+	return text
+}
+
+func unavailableCheckCommands(h marshal.HandIn) []string {
+	start := len(h.RuntimeObserved) - len(h.CheckResults)
+	if start < 0 {
+		return nil
+	}
+	var unavailable []string
+	for i, check := range h.CheckResults {
+		if record := h.RuntimeObserved[start+i]; record.Command == check.Command && record.CheckCouldNotRun() {
+			unavailable = append(unavailable, fmt.Sprintf("%s (exit %d)", manualBuildText(check.Command, 200), record.ExitCode))
+		}
+	}
+	return unavailable
 }
 
 func manualBuildText(text string, limit int) string {

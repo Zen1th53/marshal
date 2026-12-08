@@ -472,3 +472,16 @@ The readiness list shows `Workers · agy is installed but not signed in` with th
 3. If a run paused for it, press `y`, then `Enter` a moment later, to do what the paused card says (retry, or move the tasks to another provider), or use the Web Board's card.
 
 The same applies to the other providers: run `claude` and sign in, run `codex login`, or run `opencode auth login`.
+
+## Marshal says this project was copied
+
+Marshal keeps a project's tasks and history in its `.marshal` folder. If you
+copy the repository with that folder inside it, both copies carry the same
+project identity. `marshal doctor` reports when the original still holds it.
+
+To continue in the copy with the existing tasks, close Marshal in the original
+folder, including any background daemon. Move the original folder's `.marshal`
+to a backup location outside both repositories. Then run `marshal` in the copy.
+It adopts the new location and opens the existing project and tasks. If you
+moved the entire project and the old location is gone, run `marshal` in the
+new location directly.
