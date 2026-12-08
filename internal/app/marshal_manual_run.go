@@ -41,8 +41,8 @@ func standaloneManualTurn(ctx context.Context) bool {
 type advisoryReviewKey struct{}
 
 // withAdvisoryReview marks a review whose verdict is advice to the owner:
-// it moves no task and pauses nothing, and a non-accepting review is copied
-// to out. Only ManualRunStage sets it.
+// it pauses nothing, leaves a hand-in mergeable, and copies the review to out.
+// Only ManualRunStage sets it.
 func withAdvisoryReview(ctx context.Context, out *marshal.Review) context.Context {
 	return context.WithValue(ctx, advisoryReviewKey{}, out)
 }
@@ -285,28 +285,25 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				return "", err
 			}
 		}
+		rebuildBy := ""
 		if i := taskIndex(run, taskID); marshal.ManualSafeguardsOptional && i >= 0 && run.Tasks[i].State == marshal.HandedIn {
-			// The owner orders another build of a hand-in: it is sent back now,
-			// with the review's advice (if any) as the reason the next brief quotes.
-			attempt := 1 + run.Tasks[i].EvidenceAttemptBase + taskReturns(run.Tasks[i])
-			review := marshal.Review{Reviewer: actor, Verdict: marshal.VerdictReturn, Reasons: []string{"the owner ordered another build"}}
-			if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && stored.Value.Reviewer == s.Reviewer {
-				review = stored.Value
-			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
-				return "", err
-			}
-			if _, err := s.finishMarshalReturn(ctx, runID, run, rev, i, review, map[string]any{"returned_by": actor, "owner_rebuild": true}); err != nil {
-				return "", err
-			}
-			var err error
-			if run, rev, err = s.load(ctx, runID); err != nil {
-				return "", err
-			}
+			rebuildBy = actor
 		}
 		ctx = context.WithValue(ctx, manualSkipChecksKey{}, skip)
 		ctx = onceManualBuildNotes(ctx)
-		d, err := s.dispatchWithBrief(ctx, runID, taskID, "", MarshalTaskBrief)
+		d, err := s.dispatchWithBrief(ctx, runID, taskID, "", MarshalTaskBrief, rebuildBy)
 		if err != nil {
+			if rebuildBy != "" {
+				if current, _, loadErr := s.load(context.WithoutCancel(ctx), runID); loadErr == nil && current.Operation == nil {
+					switch i := taskIndex(current, taskID); {
+					case i >= 0 && current.Tasks[i].State == marshal.HandedIn:
+						return "", fmt.Errorf("rebuild of %s did not start: %w\nThe earlier hand-in is intact. To merge it, type /marshal merge %s", taskID, err, taskID)
+					case i >= 0 && (current.Tasks[i].State == marshal.Returned || current.Tasks[i].State == marshal.Reassigned):
+						return "", fmt.Errorf("rebuild of %s stopped: %w\nThe earlier hand-in commit is intact. Fix the cause, then type /marshal build %s", taskID, err, taskID)
+					}
+				}
+				return "", fmt.Errorf("rebuild of %s could not finish dispatching: %w\nThe earlier hand-in commit is intact. Check the rebuild with /marshal status", taskID, err)
+			}
 			return "", err
 		}
 		if err := s.Store.SetManualAttemptPhase(ctx, s.ProjectID, attempt.RequestID, "collecting worker result"); err != nil {
@@ -661,7 +658,7 @@ func manualReviewReply(taskID string, verdict marshal.Verdict, state marshal.Tas
 	}
 	switch state {
 	case marshal.Accepted:
-		return fmt.Sprintf("Review passed: %s is accepted. Next: merge it (%s).", taskID, manualNext("merge", taskID))
+		return fmt.Sprintf("Review passed: %s is accepted.%s Next: merge it (%s).", taskID, why, manualNext("merge", taskID))
 	case marshal.Returned, marshal.Reassigned:
 		return fmt.Sprintf("Review sent %s back for changes.%s Next: build it again (%s).", taskID, why, manualNext("build", taskID))
 	case marshal.Escalated:

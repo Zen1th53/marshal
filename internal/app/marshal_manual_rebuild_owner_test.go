@@ -3,8 +3,11 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -68,6 +71,95 @@ func TestManualOwnerRebuildWithTwoWorkersInReturns(t *testing.T) {
 	got, err := service.Snapshot(ctx, result.RunID)
 	if err != nil || got.Tasks[0].State != marshal.HandedIn || got.Pause != nil || got.Tasks[0].ReturnsByAgent["other-worker"] != 1 || len(got.Tasks[0].ReturnsByAgent) != 2 {
 		t.Fatalf("after rebuild: state %s pause %v returns %v, %v", got.Tasks[0].State, got.Pause, got.Tasks[0].ReturnsByAgent, err)
+	}
+}
+
+func TestManualRefusedRebuildPreservesMergeableHandIn(t *testing.T) {
+	for _, refusal := range []string{"no driver", "provider unavailable", "budget", "Git identity"} {
+		t.Run(refusal, func(t *testing.T) {
+			manualReviewStub(t)
+			budget := marshal.Budget{}
+			if refusal == "budget" {
+				budget.WallTime.Task = 60
+			}
+			ctx, r, service, result := manualOrderFixture(t, func() bool { return true }, budget)
+			if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+				t.Fatal(err)
+			}
+			before, err := service.Snapshot(ctx, result.RunID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want string
+			switch refusal {
+			case "no driver":
+				delete(service.Drivers, before.Tasks[0].Worker)
+				want = "no driver"
+			case "provider unavailable":
+				worker := before.Tasks[0].Worker
+				providerHealth.Mark(worker, "provider disabled for this test", service.clock().Add(time.Hour))
+				t.Cleanup(func() { providerHealth.Clear(worker) })
+				want = "provider disabled for this test"
+			case "budget":
+				charge := zeroMarshalCharge()
+				charge.WallTime = time.Minute
+				if err := service.recordMarshalCharge(ctx, result.RunID, result.TaskID, "collect", charge); err != nil {
+					t.Fatal(err)
+				}
+				want = "ceiling reached"
+			case "Git identity":
+				clearGitIdentity(t, r.ProjectRoot())
+				want = "Git has no user.name and user.email"
+			}
+			_, err = manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID)
+			if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "earlier hand-in is intact") || !strings.Contains(err.Error(), "/marshal merge "+result.TaskID) {
+				t.Fatalf("rebuild refusal = %v", err)
+			}
+			after, err := service.Snapshot(ctx, result.RunID)
+			if err != nil || after.Tasks[0].State != marshal.HandedIn || after.Tasks[0].ResultCommit != before.Tasks[0].ResultCommit ||
+				taskReturns(after.Tasks[0]) != 0 || after.Pause != nil || after.Operation != nil {
+				t.Fatalf("rebuild changed the hand-in: %+v, %v", after, err)
+			}
+			if got := manualReturnEvents(t, ctx, service, result.RunID); len(got) != 0 {
+				t.Fatalf("refused rebuild recorded a return: %v", got)
+			}
+			if refusal == "Git identity" {
+				marshalGit(t, r.ProjectRoot(), "config", "user.name", "Owner")
+				marshalGit(t, r.ProjectRoot(), "config", "user.email", "owner@example.invalid")
+			}
+			if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !strings.Contains(reply, "is merged and delivered") {
+				t.Fatalf("merge of earlier hand-in = %q, %v", reply, err)
+			}
+		})
+	}
+}
+
+func TestManualRebuildExplainsFailureAfterReturn(t *testing.T) {
+	ctx, r, service := manualTasksFixture(t)
+	for _, step := range []struct{ name, task string }{{"build.skip-tests", "a"}, {"build.skip-tests", "b"}, {"merge", "a"}} {
+		if _, err := manualStageAt(t, ctx, r, service, "two", step.name, step.task); err != nil {
+			t.Fatalf("%s %s: %v", step.name, step.task, err)
+		}
+	}
+	service.ProjectContext = func(context.Context, string, string) (string, error) {
+		return "", errors.New("could not read project context")
+	}
+	_, err := manualStageAt(t, ctx, r, service, "two", "build.skip-tests", "b")
+	if err == nil || !strings.Contains(err.Error(), "could not read project context") ||
+		!strings.Contains(err.Error(), "earlier hand-in commit is intact") || !strings.Contains(err.Error(), "/marshal build b") {
+		t.Fatalf("late refusal = %v", err)
+	}
+	run, err := service.Snapshot(ctx, "two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := run.Tasks[taskIndex(run, "b")]
+	if saved := marshalGit(t, service.Repository, "rev-parse", returnedTaskRef("two", task)); saved != task.ResultCommit {
+		t.Fatalf("preserved commit = %s, want %s", saved, task.ResultCommit)
+	}
+	service.ProjectContext = nil
+	if reply, err := manualStageAt(t, ctx, r, service, "two", "build", "b"); err != nil || !strings.Contains(reply, "Build finished") {
+		t.Fatalf("retry after late refusal = %q, %v", reply, err)
 	}
 }
 

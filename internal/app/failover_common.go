@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"math"
 	"regexp"
@@ -12,6 +13,15 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 )
+
+// admitProviderDispatch records a provider change immediately for ordinary dispatch.
+func (s *MarshalService) admitProviderDispatch(ctx context.Context, runID string, run *marshal.Run, rev int64, index int, brief string) (int64, error) {
+	commit, err := s.prepareProviderDispatch(ctx, runID, run, index, brief)
+	if err != nil || commit == nil {
+		return rev, err
+	}
+	return commit(rev)
+}
 
 var (
 	rxRetryAfter = regexp.MustCompile(`(?i)retry[- ]after[:\s]+(\d+)(?:s)?\b`)
