@@ -947,8 +947,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	m.approvals = nil
 	m.mu.Unlock()
 	w.clearDraftRejected()
-	w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "plan ready: "+count(len(run.Tasks), "task", "tasks")))
-	return result + "\n" + w.finishPlanImport(ctx, service, runID, run), nil
+	return result + "\n" + w.publishImportedPlan(ctx, m, service, runID, provider, run), nil
 }
 
 // wakeRecoveredReview is called after the recovered chat and panel are ready.

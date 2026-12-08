@@ -89,12 +89,18 @@ func (w *Workspace) flowInputs() flowIn {
 	if in.planning || in.goalGiven {
 		in.milestone = w.milestone.Load()
 	}
+	architectureNext := false
+	for _, gate := range v.gates {
+		architectureNext = architectureNext || gate.next
+	}
 	if snap := w.archSnapshotNow(); snap.Loaded {
 		in.archRev, in.archAccepted = snap.Status.Revision, snap.Status.Accepted
 		if !in.hasRun && (in.goalGiven || in.planning) {
 			switch {
 			case snap.Status.Answering:
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "the Marshal is answering your request"}}
+			case architectureNext:
+				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageTasks, Now: "planning the tasks"}}
 			case in.planning && (in.milestone == nil || in.milestone.Step < stageTasks):
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageTasks, Now: "planning the tasks"}}
 			case snap.Status.OwnerAccepted:

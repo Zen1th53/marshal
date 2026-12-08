@@ -34,13 +34,14 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 			return err
 		}
 		if accepted.Digest != "" && accepted.Digest != wait.previous {
+			publish(marshal.ArchitectureContinuing)
 			return nil
 		}
 		pending, found, err := s.runtime.store.ReadPendingProjectContract(ctx, binding, "")
 		if err != nil {
 			return err
 		}
-		text := fmt.Sprintf("Applying the Accept for revision %d", wait.revision)
+		text := marshal.ArchitectureContinuing
 		if found {
 			text = fmt.Sprintf("Review and Accept revision %d", pending.Revision)
 		} else if _, applying, err := s.runtime.store.ReadOwnerAcceptedProjectContract(ctx, binding); err != nil {
@@ -48,6 +49,7 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 		} else if !applying {
 			// The active contract may have changed between the two reads.
 			if _, digest := s.runtime.AcceptedArchitecture(ctx); digest != "" && digest != wait.previous {
+				publish(marshal.ArchitectureContinuing)
 				return nil
 			}
 			return errors.New("the architecture proposal is no longer available")

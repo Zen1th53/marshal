@@ -192,14 +192,17 @@ func (w *Workspace) clearNext() {
 // does) and closes the card; d opens the Web Board and leaves the card up;
 // q is the normal quit (it asks first while work runs). The owner types the next goal; nothing auto-starts.
 func (w *Workspace) handleNextKey(event KeyEvent) bool {
-	if w.currentNext() == nil || event.Type != KeyRune {
+	if w.currentNext() == nil {
+		return false
+	}
+	if event.Type == KeyEnter || isRune(event, 'n') || isRune(event, 'y') {
+		w.clickNext("n")
+		return true
+	}
+	if event.Type != KeyRune {
 		return false
 	}
 	switch event.Rune {
-	case 'n':
-		w.clearNext()
-		w.openChatFromBoard(w.workers.context())
-		return true
 	case 'd':
 		w.openWebBoardKey()
 		return true

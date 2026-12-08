@@ -27,6 +27,8 @@ const (
 	decisionInbox        = "inbox"
 )
 
+const reducedPlanTitle = "Approve the plan with reduced review?"
+
 // Architecture acceptance is available on the browser review.
 const boardAcceptsArchitecture = false
 
@@ -110,16 +112,20 @@ func (w *Workspace) selfApprovalLine(g ownerGate, now time.Time) string {
 	return "The Marshal tried to accept this for you at " + at.In(now.Location()).Format("15:04") + ". Refused: only you can accept."
 }
 
-// v2DecisionNow shows owner cards first, followed by architecture, plan and
-// inbox decisions. Esc dismisses a decision while that revision waits.
+// v2DecisionNow shows owner cards and the current gates and inbox decisions.
+// Esc dismisses a decision while that revision waits.
 func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 	p := w.marshalPanel()
 	found := w.v2OwnerCards()
 	chatAsked := w.boardChatAsked()
 	preferred := w.preferredDecision()
-	for _, g := range w.ownerGates(p) {
+	gates := w.ownerGates(p)
+	for _, g := range gates {
 		switch g.kind {
 		case decisionArchitecture:
+			if g.next {
+				continue
+			}
 			// While the chat asks, the chat comes first; the architecture
 			// the owner chose on its Inbox row is still its card.
 			if chatAsked && g.key != preferred {
@@ -131,7 +137,7 @@ func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 		}
 	}
 	s := w.v2CardState()
-	if items := w.boardInbox(); len(items) > 0 {
+	if items := planApprovalFirst(w.boardInbox(), gates); len(items) > 0 {
 		found = append(found, inboxDecision(items[0]))
 		// The request the owner chose on its Inbox row is a card too.
 		for _, it := range items[1:] {
@@ -343,7 +349,7 @@ func inboxDecision(it boardmodel.InboxItem) v2Decision {
 	}
 	c.Actions = []vm.Key{{Key: "a", Label: "allow"}, {Key: "d", Label: "deny"}, {Key: "⏎", Label: "details"}}
 	if it.PlanReviewChoice() {
-		c.Title = "Approve the plan with reduced review?"
+		c.Title = reducedPlanTitle
 		c.Summary = strings.TrimSpace(r.Scope + " " + r.Reason)
 		c.Actions = []vm.Key{{Key: "y", Label: "approve"}, {Key: "n", Label: "decline"}}
 	}

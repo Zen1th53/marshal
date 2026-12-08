@@ -1219,13 +1219,25 @@ func (w *Workspace) frameLines(cols, rows int) ([]string, int, int) {
 	if !w.vitalsInStatus() && rows >= 2 {
 		top = []string{w.vitalsRow(th, cols)}
 	}
-	rows -= len(top)
-	right, cr, cc := w.frameLinesVitals(boardW, rows, true)
-	left, lr, lc, focused := w.nativeChatFrame(th, chatW, rows)
 	rule := "|"
 	if th != nil {
 		rule = th.Colorize(th.Border, th.BoxVert)
 	}
+	focused := w.nativeChatFocused()
+	if rows-len(top) >= 3 {
+		v := boardVisual{theme: th}
+		title := func(active bool, label string, width int) string {
+			line := PadCell(Truncate(dockFocusMarker(active, v.unicode())+" "+label, width), width)
+			if active {
+				return v.bold(v.fg("accent", line))
+			}
+			return v.fg("dim", line)
+		}
+		top = append(top, title(focused, "MARSHAL CHAT", chatW)+rule+title(!focused, "BOARD", boardW))
+	}
+	rows -= len(top)
+	right, cr, cc := w.frameLinesVitals(boardW, rows, true)
+	left, lr, lc, focused := w.nativeChatFrame(th, chatW, rows)
 	out := make([]string, rows)
 	for i := range rows {
 		l, r := "", ""
@@ -1347,6 +1359,9 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 		})
 	}
 	if command != "" {
+		if strings.HasPrefix(command, "/marshal ") {
+			w.focusNativeChat(false)
+		}
 		w.runCommand(ctx, command)
 	}
 	if event.Type == KeyCtrlY {

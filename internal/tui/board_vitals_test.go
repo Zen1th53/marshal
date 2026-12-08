@@ -50,9 +50,11 @@ func vitalsFixture(th *Theme) boardVisual {
 		{Provider: "opencode", Reason: usage.NotExposed},
 	}
 	return boardVisual{
-		theme:  th,
-		now:    vitalsNow,
-		board:  model.Board{Run: model.RunHead{ActiveLanes: 3}},
+		theme: th,
+		now:   vitalsNow,
+		board: model.Board{Lanes: []model.Lane{
+			{State: model.LaneWorking}, {State: model.LaneWorking}, {State: model.LaneWorking},
+		}},
 		health: map[string]string{"claude": "ready", "codex": "ready", "agy": "re-verify"},
 		host:   vitalsHost(false),
 		vitals: vitalsData{quotas: qs, read: true, installed: map[string]bool{"claude": true, "codex": true, "agy": true, "opencode": true}},
@@ -64,8 +66,11 @@ func TestVitalsLineWidths(t *testing.T) {
 	for _, width := range []int{160, 120, 100, 80, 56} {
 		line, _ := v.vitalsLine(width)
 		got := StripANSI(line)
-		if !strings.Contains(got, "58% left") || !strings.Contains(got, "88% left") || !strings.Contains(got, "cpu 23%") {
-			t.Errorf("w=%d: missing a known limit or CPU: %q", width, got)
+		if !strings.Contains(got, "58% left") || !strings.Contains(got, "cpu 23%") || !strings.Contains(got, "3 building · 0 reviewing") {
+			t.Errorf("w=%d: missing the lead limit, CPU or work counts: %q", width, got)
+		}
+		if width > 56 && !strings.Contains(got, "88% left") {
+			t.Errorf("w=%d: missing the second known limit: %q", width, got)
 		}
 		if n := VisibleLen(line); n != width {
 			t.Errorf("w=%d: visible width %d", width, n)
@@ -89,7 +94,7 @@ func TestVitalsHonesty(t *testing.T) {
 	noHost := vitalsFixture(th)
 	noHost.host = nil
 	line, _ := noHost.vitalsLine(160)
-	if got := strings.TrimRight(StripANSI(line), " "); !strings.HasSuffix(got, "3 running") || strings.Contains(got, "cpu") {
+	if got := strings.TrimRight(StripANSI(line), " "); !strings.HasSuffix(got, "3 building · 0 reviewing") || strings.Contains(got, "cpu") {
 		t.Fatalf("no host watcher: %q", got)
 	}
 	// One host sample: cpu is unknown.
@@ -152,7 +157,7 @@ func TestVitalsOnNonBoardScreens(t *testing.T) {
 	wd.diffViewer = NewDiffViewer(nil, "")
 	wd.diffViewer.OpenRaw("task changes", "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\n")
 	lines, cursor, _ := wd.frameLinesFull(120, 40)
-	if len(lines) != 40 || !strings.Contains(StripANSI(lines[0]), "running") {
+	if len(lines) != 40 || !strings.Contains(StripANSI(lines[0]), "building") {
 		t.Fatalf("diff viewer row 0 is not the vitals row: %q (%d lines)", StripANSI(lines[0]), len(lines))
 	}
 	if cursor < 1 {
@@ -162,7 +167,7 @@ func TestVitalsOnNonBoardScreens(t *testing.T) {
 	wc, _ := boardWorkspace(t)
 	wc.setBoardView(true)
 	lines, cursor, _ = wc.frameLinesFull(120, 40)
-	if len(lines) != 40 || !strings.Contains(StripANSI(lines[0]), "running") {
+	if len(lines) != 40 || !strings.Contains(StripANSI(lines[0]), "building") {
 		t.Fatalf("classic row 0 is not the vitals row: %q", StripANSI(lines[0]))
 	}
 	if cursor < 1 {

@@ -53,7 +53,7 @@ func (w *Workspace) webArchitectureReview() (string, bool, bool) {
 	pending := w.gates.contract
 	w.gates.mu.Unlock()
 	if editionExtreme && pending != nil && !w.manualModeSeen.Load() {
-		if w.planApprovalBeforeArchitecture() {
+		if w.planApprovalBeforeArchitecture(w.marshalPanel()) {
 			return "", false, false
 		}
 		g := ownerGate{contractDigest: pending.Digest}

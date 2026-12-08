@@ -46,7 +46,7 @@ func plainLines(lines []string) []string {
 }
 
 // Auto, one task handed in and under review for three minutes with no
-// worker: the Board said "NOT RUNNING · 0 workers", "1 running", "top-words
+// worker: the Board said "NOT RUNNING" while "top-words
 // building" and advised "/marshal stop, then /marshal resume". The hand-in
 // is in the events; the snapshot still has the task with its worker.
 func TestBoardSaysAReviewRunsNotAStall(t *testing.T) {
@@ -78,10 +78,10 @@ func TestBoardSaysAReviewRunsNotAStall(t *testing.T) {
 		for _, cols := range []int{80, 90} {
 			text := trialHome(in, cols, 20)
 			header := strings.SplitN(text, "\n", 2)[0]
-			if !strings.HasPrefix(header, " MARSHAL · smoke") || !strings.Contains(header, "REVIEWING · top-words in review · ") {
+			if !strings.HasPrefix(header, " MARSHAL · smoke") || !strings.Contains(header, "REVIEWING · 0 building · 1 reviewing · ") {
 				t.Errorf("driving=%t, %d columns: the header does not say what runs: %q", driving, cols, header)
 			}
-			for _, want := range []string{"Now        top-words in review · 1 queued (0/2 done)", "top-words handed in for review", "0 workers running"} {
+			for _, want := range []string{"Now        0 building · 1 reviewing · 1 queued (0/2 done)", "top-words handed in for review", "0 building · 1 reviewing"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("driving=%t, %d columns: no %q in\n%s", driving, cols, want, text)
 				}
@@ -114,7 +114,7 @@ func TestBoardSaysAResultCheckIsNotAStall(t *testing.T) {
 	if !strings.Contains(text, "top-words  building (worker done, checking the result)") || strings.Contains(text, "/marshal stop") {
 		t.Fatalf("the check is not named, or the stall hint shows:\n%s", text)
 	}
-	if header := strings.SplitN(text, "\n", 2)[0]; !strings.HasPrefix(header, " MARSHAL · smoke") || !strings.Contains(header, "RUNNING · checking top-words · ") {
+	if header := strings.SplitN(text, "\n", 2)[0]; !strings.HasPrefix(header, " MARSHAL · smoke") || !strings.Contains(header, "RUNNING · 0 building · 0 reviewing · ") {
 		t.Fatalf("the header does not say what runs: %q", header)
 	}
 	if !boardOwnWork(in.v.board) {

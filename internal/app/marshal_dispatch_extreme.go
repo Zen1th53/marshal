@@ -239,7 +239,7 @@ func checkDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int) error 
 
 // CollectHandIn can successfully return a task instead of handing it in, for
 // example after a validation failure or timeout. Only actual hand-ins are reviewed.
-func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, taskID string) error {
+func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, taskID string, observe MarshalObserver) error {
 	run, _, err := s.load(ctx, runID)
 	if err != nil {
 		return err
@@ -251,8 +251,7 @@ func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, tas
 	if run.Tasks[i].State != marshal.HandedIn || run.State == marshal.AwaitingUser {
 		return nil
 	}
-	_, err = s.Review(ctx, runID, taskID, unknownMarshalCharge())
-	return err
+	return s.reviewAutomatically(ctx, runID, taskID, unknownMarshalCharge(), observe)
 }
 
 func serialProcess05Base(run marshal.Run) bool {

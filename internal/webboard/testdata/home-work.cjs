@@ -289,16 +289,18 @@ test('Home hides empty first-run panels and reports live workers for an active r
   frame.top.run = 'Example';
   frame.plan.active = 3;
   frame.top.workers = 2;
+  frame.top.reviewing = 1;
   p.renderHome(frame);
-  assert.match(p.get('nums').textContent, /3 active · 2 workers running/);
+  assert.match(p.get('nums').textContent, /2 building · 1 reviewing/);
   assert.equal(p.get('evidence').hidden, false);
   assert.equal(p.get('home-empty').hidden, true);
   frame.top.workers = 1;
   p.renderHome(frame);
-  assert.match(p.get('nums').textContent, /1 worker running/);
+  assert.match(p.get('nums').textContent, /1 building · 1 reviewing/);
   frame.top.workers = 0;
+  frame.top.reviewing = 3;
   p.renderHome(frame);
-  assert.match(p.get('nums').textContent, /0 workers running/);
+  assert.match(p.get('nums').textContent, /0 building · 3 reviewing/);
 });
 
 test('Inbox follows displayed content, even without a count', () => {

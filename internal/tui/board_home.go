@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/crashsend"
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // The terminal home is one simple screen: what is happening, the one thing
@@ -20,9 +21,9 @@ import (
 // model; the cards and their decisions are the Web Board's
 // (internal/webboard).
 //
-//	 MARSHAL · demo · RUNNING · 3 workers · 14:05
+//	 MARSHAL · demo · RUNNING · 2 building · 1 reviewing · 14:05
 //
-//	 Now:       3 running · 9 queued (4/12 done)
+//	 Now:       2 building · 1 reviewing · 9 queued (4/12 done)
 //	 From you:  nothing
 //	 Web:       opened in your browser (w opens it again)
 //	 ⏎ chat   w web   s say   r run   i inbox   c checks   ? keys   q quit
@@ -147,6 +148,9 @@ func homeNow(b vm.Board) string {
 	if b.LastRun {
 		return b.NowLine.Work + " · tell the Marshal a new goal"
 	}
+	if b.Top.State == "CONTINUING" {
+		return marshal.ArchitectureContinuing
+	}
 	if b.Top.Run != "" {
 		s := firstSet(b.NowLine.Work, "nothing running")
 		if pl := b.Plan; pl.Total > 0 {
@@ -207,6 +211,8 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		return what + " — y " + p.label + " · e edits a line", true
 	case p.label != "":
 		return what + " — y " + p.label, true
+	case !n.FromYouOK && b.Decision != nil && b.Decision.Title == reducedPlanTitle:
+		return reducedPlanTitle + " — o then y to approve, n to decline", true
 	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture && strings.HasPrefix(b.Decision.Title, "Review and Accept revision "):
 		return what + " — o shows the Board link", true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
@@ -402,10 +408,8 @@ func (v boardVisual) stateGlyph(t vm.TopBar) (mark, color string) {
 
 // homeHeader is row 0: the brand, project and mode on the left; the run
 // state with its glyph, the worker count (or the Marshal's own step) and the
-// clock on the right. While no worker runs and the Marshal itself reviews,
-// merges or checks a task, that step stands where "0 workers" would:
-// "REVIEWING · top-words in review". When the two halves do not fit side by
-// side the row flows left to right, dropping its last parts first.
+// clock on the right. When the two halves do not fit side by side the row
+// flows left to right, dropping its last parts first.
 func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	sep := v.fg("dim", " · ")
 	left := []string{v.bold(v.fg("accent", "MARSHAL"))}
@@ -426,20 +430,8 @@ func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 		mark, color := v.stateGlyph(t)
 		right = append(right, v.fg(color, mark)+" "+v.bold(v.fg(color, t.State)))
 	}
-	step := ""
-	if t.Workers == 0 {
-		switch t.State {
-		case "RUNNING", "REVIEWING", "MERGING", "FINAL CHECK":
-			// No worker runs and the run waits for nobody: the header names
-			// the step the Marshal itself runs, so it, the Now line and the
-			// worker count say one thing.
-			step = marshalOwnStep(v.board)
-		}
-	}
-	if step != "" {
-		right = append(right, step)
-	} else {
-		right = append(right, countOf(t.Workers, "worker"))
+	if t.Run != "" || t.Workers > 0 || t.Reviewing > 0 {
+		right = append(right, t.WorkCounts())
 	}
 	if !t.Clock.IsZero() {
 		right = append(right, v.fg("dim", t.Clock.Local().Format("15:04")))
@@ -522,6 +514,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 		content = append(content, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
 	}
 	content = append(content, v.homeLines("From you", from, cols, fromTone, 3)...)
+	if b.NowLine.ArchitecturePending && strings.HasPrefix(b.Inbox.Next, "Review and Accept revision ") {
+		content = append(content, v.homeLine("Next", b.Inbox.Next, cols, "dim"))
+	}
 	content = append(content, "", v.homeLine("Web", homeWeb(b.Web), cols, ""))
 	room := max(0, cols-12)
 	if h := hostAbnormal(b.System); h != "" {

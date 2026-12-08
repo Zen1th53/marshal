@@ -36,7 +36,7 @@ func TestWorkerCountsAgreeBetweenHeaderAndRunPage(t *testing.T) {
 		}
 	}
 	board := w.boardV2()
-	if board.Top.Workers != 1 || !strings.HasPrefix(homeWork(board), "1 worker running") || webboard.FromBoard(board).Top.Workers != 1 {
+	if board.Top.Workers != 1 || !strings.HasPrefix(homeWork(board), "1 building · 0 reviewing") || webboard.FromBoard(board).Top.Workers != 1 {
 		t.Fatalf("running workers disagree: TUI %q, Web %d", homeWork(board), webboard.FromBoard(board).Top.Workers)
 	}
 	byProvider := w.v2MarshalInput(time.Now()).Lanes
@@ -57,7 +57,7 @@ func TestNowCountsWorkerLanesRatherThanDispatchedTasks(t *testing.T) {
 		{ID: "claude-1", Provider: "claude", TaskID: "active"},
 		{ID: "review-pane", Provider: "claude", TaskID: "review"},
 	}, nil, nil)
-	if top, work := flowTop(in), flowWork(in); top.Workers != 1 || !strings.HasPrefix(work, "1 running · ") {
+	if top, work := flowTop(in), flowWork(in); top.Workers != 1 || !strings.HasPrefix(work, "1 building · 1 reviewing") {
 		t.Fatalf("worker count disagrees with the one worker lane: top=%d, Now=%q", top.Workers, work)
 	}
 }
