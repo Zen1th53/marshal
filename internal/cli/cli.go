@@ -97,7 +97,7 @@ Commands:
   opencode [NATIVE-OPENCODE-ARGUMENTS...]
   agy [NATIVE-AGY-ARGUMENTS...]
   auth token <create|list|revoke>
-  state backup | verify-backup | restore
+  state adopt | backup | verify-backup | restore
   serve (daemon is an alias)
   version
 `
@@ -1254,11 +1254,20 @@ func isLoopbackAddr(addr string) bool {
 
 func (c command) state(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("%w: state subcommand required (backup|verify-backup|restore)", model.ErrInvalid)
+		return fmt.Errorf("%w: state subcommand required (adopt|backup|verify-backup|restore)", model.ErrInvalid)
 	}
 
 	sub := args[0]
 	switch sub {
+	case "adopt":
+		if len(args) != 1 {
+			return fmt.Errorf("%w: use marshal state adopt", model.ErrInvalid)
+		}
+		if err := app.AdoptProject(ctx, c.root); err != nil {
+			return err
+		}
+		return c.print(map[string]string{"status": "adopted"}, "Project state is ready here. Run `marshal` to open it.")
+
 	case "backup":
 		flags := flag.NewFlagSet("state backup", flag.ContinueOnError)
 		flags.SetOutput(c.stderr)

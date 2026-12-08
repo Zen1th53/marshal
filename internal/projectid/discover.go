@@ -243,8 +243,9 @@ func Resolve(ctx context.Context, collector Collector, root, marshalDir string) 
 	return resolution
 }
 
-// CopyRemedy describes transferring the existing history to one working folder.
-const CopyRemedy = "Close Marshal and its background daemon in the original folder. Move its " + StateDirName + " folder to a backup outside both projects. Then run `marshal` in the copy to adopt it."
+// CopyRemedy is shown while a copied checkout is awaiting owner consent.
+const CopyRemedy = "Run `marshal state adopt` in this folder to adopt it as a separate project and keep the original."
+const MoveRemedy = "Run `marshal state adopt` here to confirm the move, or confirm when opening Marshal."
 
 // stillBoundElsewhere reports whether the location a binding records still
 // holds that same binding.
@@ -261,7 +262,26 @@ func stillBoundElsewhere(binding Binding) bool {
 		return false
 	}
 	elsewhere, found := LoadBinding(filepath.Join(binding.RecordedRoot, StateDirName))
-	return found && elsewhere.ID == binding.ID
+	return found && elsewhere.ID == binding.ID && elsewhere.CopyID == binding.CopyID
+}
+
+// Rebind records a confirmed move or copy while preserving the namespace of
+// inherited records. Copies get a distinct checkout identity.
+func Rebind(root, marshalDir string, binding Binding, copied bool) error {
+	if copied {
+		evidence := binding.Evidence
+		var err error
+		evidence.CreatedNonce, err = NewNonce()
+		if err != nil {
+			return err
+		}
+		binding.CopyID, err = Derive(evidence)
+		if err != nil {
+			return err
+		}
+	}
+	binding.RecordedRoot = root
+	return SaveBinding(marshalDir, binding)
 }
 
 // StateDirName is the project-local MARSHAL state directory. It mirrors the

@@ -2759,6 +2759,9 @@ func loadChatBinding(root string) chatBinding {
 		if binding.Namespace != statepath.DirName && (statepath.PublicEngine || binding.Namespace != "") {
 			return chatBinding{}
 		}
+		if binding.Project != "" && binding.Project != tmux.ProjectHash(root) {
+			return chatBinding{}
+		}
 	}
 	return binding
 }

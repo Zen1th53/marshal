@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -94,9 +95,19 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 		case startup.ReasonProjectIdentityBad:
 			return fmt.Errorf("%s %s", identity.Summary, identity.Remedy)
 		case startup.ReasonProjectMoved:
-			if !c.tuiChild {
-				fmt.Fprintf(c.stderr, "%s %s\n", identity.Summary, identity.Impact)
+			if c.tuiChild || !c.isInteractiveTerminal() {
+				return fmt.Errorf("%s %s", identity.Summary, identity.Remedy)
 			}
+			fmt.Fprintf(c.stderr, "%s Use its existing work here? [Y/n] ", identity.Summary)
+			line, readErr := bufio.NewReader(c.stdin).ReadString('\n')
+			answer := strings.ToLower(strings.TrimSpace(line))
+			if (readErr != nil && line == "") || (answer != "" && answer != "y" && answer != "yes") {
+				return nil
+			}
+			if err := app.AdoptProject(ctx, canonicalRoot); err != nil {
+				return err
+			}
+			assessment = startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
 		}
 	}
 

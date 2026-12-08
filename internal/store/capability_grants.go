@@ -240,3 +240,24 @@ func optionalTimesEqual(left, right *time.Time) bool {
 	}
 	return left.UTC().Equal(right.UTC())
 }
+
+// RebindLocalCapabilityResource retargets a generated owner grant in a
+// relocated database, preserving its dates and revocation.
+func (s *Store) RebindLocalCapabilityResource(ctx context.Context, prior capability.Grant, resource string) error {
+	if !strings.HasPrefix(string(prior.ID), "cap-local-") || !strings.HasPrefix(string(prior.Subject), "local-uid:") ||
+		prior.Subject != prior.Issuer || prior.Kind != capability.KindFilesystemWrite {
+		return model.ErrInvalid
+	}
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE capability_grants SET resource = ?
+		WHERE id = ? AND idempotency_key = ? AND subject = ? AND issuer = ?
+		  AND task_id = ? AND kind = ? AND resource IN (?, ?)
+	`, resource, prior.ID, prior.IdempotencyKey, prior.Subject, prior.Issuer, prior.TaskID, prior.Kind, prior.Scope.Resource, resource)
+	if err != nil {
+		return fmt.Errorf("rebind local owner grant: %w", err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return fmt.Errorf("%w: local owner grant changed during relocation", model.ErrConflict)
+	}
+	return nil
+}

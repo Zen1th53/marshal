@@ -106,6 +106,9 @@ func Derive(evidence Evidence) (ID, error) {
 type Binding struct {
 	// ID is the canonical project identity.
 	ID ID `json:"project_id"`
+	// CopyID distinguishes an independently adopted checkout that shares the
+	// canonical ID of its inherited history.
+	CopyID ID `json:"copy_id,omitempty"`
 	// Evidence is what the ID was derived from, kept so a later check can tell
 	// whether this is still the same repository.
 	Evidence Evidence `json:"evidence"`
@@ -122,7 +125,7 @@ const BindingSchemaVersion = 1
 
 // Validate rejects a binding that cannot be trusted to identify a project.
 func (b Binding) Validate() error {
-	if !b.ID.Valid() {
+	if !b.ID.Valid() || b.CopyID != "" && !b.CopyID.Valid() {
 		return fmt.Errorf("%w: binding has a malformed project ID", ErrInvalidIdentity)
 	}
 	if b.SchemaVersion != BindingSchemaVersion {

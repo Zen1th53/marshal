@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
@@ -40,8 +40,16 @@ func TestTerminalFindingCopiedProject(t *testing.T) {
 	if got := stderr.String(); !strings.Contains(got, "copied") || strings.Contains(got, "To report it") {
 		t.Errorf("startup did not explain copy as a refusal: %q", got)
 	}
-	if err := os.Rename(statepath.Path(root), filepath.Join(filepath.Dir(copyRoot), "original-state")); err != nil {
-		t.Fatal(err)
+	original, _ := projectid.LoadBinding(statepath.Path(root))
+	stdout.Reset()
+	stderr.Reset()
+	if code := Execute(ctx, copyRoot, []string{"state", "adopt"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("adoption exited %d: %s", code, stderr.String())
+	}
+	unchanged, _ := projectid.LoadBinding(statepath.Path(root))
+	newBinding, _ := projectid.LoadBinding(statepath.Path(copyRoot))
+	if unchanged != original || newBinding.CopyID == "" || newBinding.CopyID == original.CopyID {
+		t.Fatalf("original or adopted binding incorrect: %+v, %+v", unchanged, newBinding)
 	}
 	adopted, err := app.Open(ctx, copyRoot)
 	if err != nil {

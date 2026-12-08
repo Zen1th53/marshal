@@ -84,7 +84,16 @@ func (r *Runtime) OpenLocalControl(ctx context.Context) (*LocalControl, error) {
 			return nil, err
 		} else if found {
 			if !sameLocalControlBinding(existing, grant) {
-				return nil, fmt.Errorf("%w: local capability grant binding changed", model.ErrConflict)
+				// A relocated database carries the same generated owner grant,
+				// including any revocation, with the former database path.
+				prior := grant
+				prior.Scope.Resource = existing.Scope.Resource
+				if !sameLocalControlBinding(existing, prior) || !priorLocalDatabase(prior.Scope.Resource, grant.Scope.Resource) {
+					return nil, fmt.Errorf("%w: local capability grant binding changed", model.ErrConflict)
+				}
+				if err := r.store.RebindLocalCapabilityResource(ctx, prior, grant.Scope.Resource); err != nil {
+					return nil, err
+				}
 			}
 			continue
 		}
