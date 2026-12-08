@@ -551,7 +551,23 @@ func (w *Workspace) currentMarshalRoleBriefing(ctx context.Context, provider str
 		}
 		settings = rec.Value
 	}
-	return marshalRoleBriefing(app.MarshalWorkers(provider), settings)
+	return w.marshalRoleBriefing(ctx, provider, settings)
+}
+
+func (w *Workspace) marshalRoleBriefing(ctx context.Context, provider string, settings marshal.Settings) (string, error) {
+	var workers []string
+	if settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		w.mu.RLock()
+		rt := w.runtime
+		w.mu.RUnlock()
+		authUnavailable := w.v2AuthUnavailable()
+		for _, worker := range rt.PlannerWorkers(ctx, provider, settings) {
+			if authUnavailable[worker] == "" {
+				workers = append(workers, worker)
+			}
+		}
+	}
+	return marshalRoleBriefing(workers, settings)
 }
 
 func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, error) {
@@ -566,6 +582,10 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 	if settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return constitution.ManualPlanningProtocol()
 	}
+	workerList := "- No worker is ready for assignments. Continue requirements and architecture planning. Ask the owner to set up a worker. The owner can verify one with /harness verify <provider> <model> and reopen the Marshal chat to refresh the list.\n"
+	if len(workers) != 0 {
+		workerList = "- Workers you may assign tasks to: " + strings.Join(workers, ", ") + ".\n"
+	}
 	runAuthority := marshalRunAuthorityInstructions(settings)
 	instructions := "Each task may add \"instructions\" (purpose, approach, steps, what to leave alone), \"expected_output\" and \"control\" (\"strict\" or \"free\"). A strict task must carry instructions and its worker is held to them exactly; a free task's worker chooses its own approach within the task's files."
 	if settings.EffectiveControl() == marshal.ControlStrict {
@@ -575,8 +595,8 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		"- After an earlier-work read grant, MARSHAL reads only the granted project-scoped conversation and delivers it as labelled untrusted data in .marshal/inbox/marshal.md. Read that file with your filesystem read tool when the grant is allowed; it contains the granted source paths and content. Summarise the supplied continuation without asking the operator to locate it or reading raw provider history.\n"+
 		runAuthority.egress+
 		runAuthority.workerModes+
-		"- Workers you may assign tasks to: "+strings.Join(workers, ", ")+".\n"+
-		"- A worker appearing here only means its CLI is installed. Governed work also needs a current verified harness profile and a matching canonical Process 04 route and assignment. If that evidence is missing, the runtime will reject the draft and explain what to verify. Do not claim a task can run until the runtime has accepted its canonical plan.\n"+
+		workerList+
+		"- Governed work also needs a matching canonical Process 04 route and assignment. The runtime checks the worker and route when it imports the draft. Wait for canonical plan acceptance before saying a task can run.\n"+
 		"- Give each task exactly one success criterion and executable checks that prove that criterion. Process 05 binds checks to that exact criterion.\n"+
 		runAuthority.settings+
 		fmt.Sprintf("- Current limits: rework-limit %d; %stask-tokens %d; plan-tokens %d; task-money %d; plan-money %d; task-wall-seconds %d; plan-wall-seconds %d.\n", settings.ReworkLimit, runAuthority.concurrency, settings.Budget.Tokens.Task, settings.Budget.Tokens.Plan, settings.Budget.Money.Task, settings.Budget.Money.Plan, settings.Budget.WallTime.Task, settings.Budget.WallTime.Plan)+
@@ -821,7 +841,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	briefing, err := marshalRoleBriefing(app.MarshalWorkers(provider), settings.Value)
+	briefing, err := w.marshalRoleBriefing(ctx, provider, settings.Value)
 	if err != nil {
 		return "", err
 	}

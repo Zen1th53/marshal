@@ -9,6 +9,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/harness"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -40,4 +41,48 @@ func (r *Runtime) currentHarnessProfile(ctx context.Context, provider string) (*
 		return nil, installed, fmt.Errorf("%w: verified harness profile required for %s; Marshal tried to verify %s %s itself and it failed (%v); fix that, or run /harness verify %s <model> to retry", model.ErrUnavailable, provider, provider, installed, err, provider)
 	}
 	return &fresh, installedCLIVersion(ctx, provider), nil
+}
+
+// currentVerifiedWorker reports whether provider has a current verified
+// harness profile for the installed CLI, the same test plan import applies.
+func (r *Runtime) currentVerifiedWorker(ctx context.Context, provider string) bool {
+	return r.workerIneligibilityReason(ctx, provider) == ""
+}
+
+func (r *Runtime) workerIneligibilityReason(ctx context.Context, provider string) string {
+	if provider == "agy" && !privateAGYEnabled() {
+		return "AGY is unavailable in this edition"
+	}
+	if reason, limited := r.providerLimited(provider); limited {
+		return "provider cooldown: " + reason
+	}
+	profile, err := r.store.GetHarnessProfile(ctx, marshalHarnessName(provider))
+	if err != nil || profile == nil {
+		return "no recorded harness profile"
+	}
+	if strings.TrimSpace(profile.DefaultModel) == "" || strings.TrimSpace(profile.ProbeEvidenceID) == "" {
+		return "harness profile has no verified default model or probe evidence"
+	}
+	assessment := harness.AssessGovernance(*profile, installedCLIVersion(ctx, provider), time.Now().UTC())
+	if assessment.State != constitution.GovernanceVerified {
+		return strings.Join(assessment.Reasons, "; ")
+	}
+	return ""
+}
+
+// PlannerWorkers lists the workers with a current verified profile that the
+// operator has enabled. It reads evidence and the installed CLI version
+// without starting a provider session. Dispatch still verifies every route.
+func (r *Runtime) PlannerWorkers(ctx context.Context, planner string, settings marshal.Settings) []string {
+	if r == nil || r.store == nil {
+		return nil
+	}
+	var workers []string
+	for _, provider := range MarshalWorkers(planner) {
+		if settings.ProviderEnabled(provider) && r.ProviderCheckSnapshot(provider).Auth.Status != AuthStatusNotSignedIn &&
+			r.currentVerifiedWorker(ctx, provider) {
+			workers = append(workers, provider)
+		}
+	}
+	return workers
 }

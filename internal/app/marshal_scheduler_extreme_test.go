@@ -528,9 +528,6 @@ func TestRollingDispatchGateRequiresProof(t *testing.T) {
 	if err := enableRollingDispatch(rollingFixtureProof{}); err != nil {
 		t.Fatalf("enable err = %v", err)
 	}
-	if (&MarshalService{}).rollingRefillAvailable() {
-		t.Fatal("rolling refill offered without a launch supervisor")
-	}
 	if _, err := acquireRollingScheduler(context.Background(), rollingPlan{}, rollingDeps{Store: &rollingMemStore{}}); err == nil {
 		t.Fatal("scheduler acquired without its launch, result, admission and proof interfaces")
 	}

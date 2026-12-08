@@ -715,7 +715,7 @@ func (v boardVisual) eventLine(e vm.Event) pageLine {
 	if e.Count > 1 {
 		text += fmt.Sprintf(" ×%d", e.Count)
 	}
-	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix)
+	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix)
 	l := v.columnLine(clock(e.At), e.Kind, eventKindColor(e.Kind), text, wrap)
 	l.text = eventText(e)
 	return l
@@ -728,7 +728,7 @@ func (v boardVisual) eventRows(e vm.Event, w int, chain bool) []string {
 	if e.Count > 1 {
 		text += fmt.Sprintf(" ×%d", e.Count)
 	}
-	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix)
+	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix)
 	return v.columnRows(clock(e.At), e.Kind, eventKindColor(e.Kind), text, wrap, w, chain)
 }
 

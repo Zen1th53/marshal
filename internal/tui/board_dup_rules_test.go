@@ -102,13 +102,13 @@ func TestOwnerAsksFollowTheCardOrder(t *testing.T) {
 		}
 	}
 
-	// Without the guard, "what next?" leads both.
+	// Without the guard, the current goal’s question leads both.
 	w.guard.alert = nil
 	v.guard = nil
-	if got := w.v2OwnerCards()[0].card.Kind; got != decisionNext {
+	if got := w.v2OwnerCards()[0].card.Kind; got != decisionAsk {
 		t.Fatalf("first card %q", got)
 	}
-	if got, _ := fromYou(flowIn{hasRun: true, v: v}); got != lines[decisionNext]+" · +3 more" {
+	if got, _ := fromYou(flowIn{hasRun: true, v: v}); got != lines[decisionAsk]+" · +3 more" {
 		t.Fatalf("from you %q", got)
 	}
 }
@@ -158,5 +158,22 @@ func TestV2MarshalUnchecked(t *testing.T) {
 	}
 	if got := v2MarshalUnchecked(v2MarshalIn{Now: now}); got != "" {
 		t.Fatalf("before the first lookup, offered %q", got)
+	}
+}
+
+func TestNextGoalRequirementsTakeTheirKeys(t *testing.T) {
+	for _, event := range []KeyEvent{{Type: KeyRune, Rune: 'y'}, {Type: KeyEnter}} {
+		w := emptyBoardWorkspace(t)
+		w.next.card = &nextCard{RunID: "closed-run"}
+		w.req.card = &reqCard{At: time.Now()}
+		if d, ok := w.v2DecisionNow(time.Now()); !ok || d.kind != decisionRequirements {
+			t.Fatalf("next goal requirements were hidden by %+v", d)
+		}
+		if !w.handleV2CardKey(event) {
+			t.Fatalf("requirements did not receive %+v", event)
+		}
+		if w.currentNext() == nil {
+			t.Fatal("the earlier run's decision was discarded")
+		}
 	}
 }

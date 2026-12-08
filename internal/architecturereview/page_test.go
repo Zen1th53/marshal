@@ -76,7 +76,7 @@ func TestPageAcceptContract(t *testing.T) {
 	for _, want := range []string{
 		`id="accept-summary"`,
 		`id="accepted-banner"`,
-		`>Accept architecture<`,
+		`<button id="approve" disabled>Accept architecture</button>`,
 		`builders_digest:state.builders_digest`,
 		`confirm(t('reopen_prompt'))`,
 		`>Accepted — the run continues in your terminal.<`,

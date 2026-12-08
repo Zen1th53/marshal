@@ -1,0 +1,109 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/plan"
+)
+
+func TestDirectDispatchRefillsClaudeBeforeReview(t *testing.T) {
+	for _, count := range []int{3, 4} {
+		t.Run(strconv.Itoa(count)+" independent tasks", func(t *testing.T) {
+			directClaudeRefill(t, count)
+		})
+	}
+}
+
+func directClaudeRefill(t *testing.T, count int) {
+	t.Helper()
+	s, _ := marshalFixture(t, count)
+	fake := s.Model.(marshalFakeModel)
+	for i := range fake.draft.Tasks {
+		fake.draft.Tasks[i].Worker = "claude"
+		fake.draft.Tasks[i].DependsOn = nil
+		fake.draft.Plan.Tasks[i].DependsOn = nil
+	}
+	graph, err := plan.BuildGraph(fake.draft.Plan.Tasks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.draft.Plan.Graph = graph
+	s.Model = fake
+	release := make(chan struct{})
+	s.Drivers["claude"] = driver.Governed{Provider: "claude",
+		Check: func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
+			return fixtureCheckRunner(ctx, "", "", "", dir, command)
+		},
+		Run: func(ctx context.Context, r driver.Request) ([]marshal.CommandRecord, error) {
+			id := r.Task.PlanTaskID
+			if id == "a" {
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-release:
+				}
+			}
+			return nil, os.WriteFile(filepath.Join(r.Worktree, id+".txt"), []byte(id), 0600)
+		}}
+	s.ModelProvider = "claude"
+	crossReview := s.CrossReview
+	var initial, duringReview, reviewedB bool
+	var atReview []marshal.TaskState
+	s.CrossReview = func(ctx context.Context, task marshal.Task, h marshal.HandIn, control marshal.Control) (marshal.Review, string, error) {
+		if task.PlanTaskID == "b" && !reviewedB {
+			reviewedB = true
+			run, _, err := s.load(ctx, "run")
+			if err != nil {
+				return marshal.Review{}, "", err
+			}
+			for _, task := range run.Tasks {
+				atReview = append(atReview, task.State)
+			}
+			duringReview = run.Tasks[0].State == marshal.Dispatched && run.Tasks[1].State == marshal.HandedIn &&
+				run.Tasks[count-1].State == marshal.Dispatched
+			close(release)
+		}
+		return crossReview(ctx, task, h, control)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	if _, err := s.StartPlanning(ctx, "run", "write files", marshal.Budget{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(ctx, "run"); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Execute(ctx, "run", marshalBrief, func(run marshal.Run) {
+		active := 0
+		for _, task := range run.Tasks {
+			if task.State == marshal.Dispatched {
+				active++
+			}
+		}
+		if active > 2 {
+			t.Errorf("Claude worker cap of two was exceeded: %d dispatched", active)
+		}
+		if run.Tasks[0].State == marshal.Dispatched && run.Tasks[1].State == marshal.Dispatched &&
+			run.Tasks[2].State == marshal.Queued {
+			initial = true
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !initial || !duringReview {
+		t.Fatalf("initial Claude cap respected: %v, last worker dispatched before b's review: %v (%v)", initial, duringReview, atReview)
+	}
+	for _, task := range run.Tasks {
+		if task.State != marshal.Merged {
+			t.Fatalf("%s: got %s, want merged", task.PlanTaskID, task.State)
+		}
+	}
+}

@@ -85,12 +85,12 @@ func EvaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, lau
 	}
 
 	limits, globalCap := marshal.EffectiveWorkerLimits(run.Settings)
-	activeProvider := 0
+	var providerIDs []string
 	normWorker := normalizeProvider(t.Worker)
 	var broadBlockers, overlapBlockers []string
 	for _, other := range active {
 		if normalizeProvider(other.Worker) == normWorker {
-			activeProvider++
+			providerIDs = append(providerIDs, other.PlanTaskID)
 		}
 		switch taskScopeConflict(t.Files, other.Files) {
 		case AdmissionScopeBroad:
@@ -132,18 +132,23 @@ func EvaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, lau
 	if len(active) >= globalCap {
 		return DispatchAdmission{
 			Allowed:         false,
-			Reason:          "dispatch global cap reached",
+			Code:            AdmissionCapacity,
+			Reason:          fmt.Sprintf("global worker cap of %d reached", globalCap),
+			EffectiveCap:    globalCap,
 			TaskID:          taskID,
 			BlockingTaskIDs: safeAdmissionTaskIDs(activeIDs),
 		}
 	}
 
-	if activeProvider >= workerProviderLimit(limits, normWorker) {
+	if cap := workerProviderLimit(limits, normWorker); len(providerIDs) >= cap {
 		return DispatchAdmission{
 			Allowed:         false,
-			Reason:          fmt.Sprintf("provider %s dispatch limit reached", t.Worker),
+			Code:            AdmissionCapacity,
+			Reason:          fmt.Sprintf("%s worker cap of %d reached", normWorker, cap),
+			Provider:        normWorker,
+			EffectiveCap:    cap,
 			TaskID:          taskID,
-			BlockingTaskIDs: safeAdmissionTaskIDs(activeIDs),
+			BlockingTaskIDs: safeAdmissionTaskIDs(providerIDs),
 		}
 	}
 

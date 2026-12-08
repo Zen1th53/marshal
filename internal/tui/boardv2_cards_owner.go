@@ -37,11 +37,11 @@ func ownerCardKind(kind string) bool {
 }
 
 // ownerCardOrder is the one order of the owner cards, the order the classic
-// Board takes their keys: the guard's alert, "what next?", the question, the
-// requirements, the change. The decision card (v2OwnerCards) and the NOW
+// Board takes their keys: the guard, the current goal's cards, then the
+// previous run's "what next?". The decision card (v2OwnerCards) and the NOW
 // line's "from you" and the Inbox pane (ownerAsks) both follow it, so they
 // name the same card first.
-var ownerCardOrder = [...]string{decisionGuard, decisionNext, decisionAsk, decisionRequirements, decisionChange}
+var ownerCardOrder = [...]string{decisionGuard, decisionAsk, decisionRequirements, decisionChange, decisionNext}
 
 // ownerCardsOpen is which owner cards are open, by kind.
 type ownerCardsOpen struct{ guard, next, ask, req, change bool }

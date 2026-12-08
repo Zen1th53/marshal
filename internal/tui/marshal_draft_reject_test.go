@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 // fakeDraftWorkers installs stand-ins for the live Mac demo's workers.
@@ -181,5 +183,57 @@ func TestBriefingOffersOnlyAssignableWorkers(t *testing.T) {
 	}
 	if !strings.Contains(brief, offered) {
 		t.Fatalf("briefing does not offer exactly %q", offered)
+	}
+}
+
+func TestDraftRefusalActivityWrapsFullReason(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	m := w.marshalSession()
+	m.runID = "RUN-watched"
+	w.draftTell = func(string) {}
+	w.marshalDraftRejected(m, m.runID, "claude", "canonical Process 04 evidence unavailable",
+		errors.New("invalid input: unavailable: verified harness profile required for opencode; opencode reported no current model"))
+	in := w.flowInputs()
+	activity := flowActivity(in)
+	var rows []string
+	for _, event := range activity {
+		rows = append(rows, in.v.eventRows(event, 60, false)...)
+	}
+	plain := strings.Join(strings.Fields(strings.Join(rows, " ")), " ")
+	for _, want := range []string{"Marshal can't offer plan approval", "OpenCode has no worker model configured"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("refusal is missing %q from %q", want, plain)
+		}
+	}
+}
+
+func TestPlanningBriefingOmitsUnconfiguredWorker(t *testing.T) {
+	t.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
+	_, w := settingsWorkspace(t)
+	if _, err := w.ExecuteCommand(t.Context(), "/marshal settings work-mode auto"); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	for _, name := range []string{"claude", "opencode"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n echo '"+name+" 2.4.1'\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("MARSHAL_OPENCODE_MODEL", "")
+	profile := model.HarnessProfile{Harness: "claude-code", InstalledVersion: "claude 2.4.1",
+		SupportedModels: []string{"test-model"}, DefaultModel: "test-model",
+		ProbeEvidenceID: "EV-worker-briefing", ProbedAt: time.Now().UTC()}
+	if err := w.store.SaveHarnessProfile(t.Context(), profile); err != nil {
+		t.Fatal(err)
+	}
+	brief, err := w.currentMarshalRoleBriefing(t.Context(), "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(brief, "- Workers you may assign tasks to: claude.\n") {
+		t.Fatalf("briefing did not offer exactly the verified worker: installed=%v eligible=%v blocked=%v, no workers=%t",
+			app.MarshalWorkers("claude"), w.runtime.PlannerWorkers(t.Context(), "claude", marshal.DefaultSettings()),
+			w.v2AuthUnavailable()["claude"] != "", strings.Contains(brief, "No worker is ready"))
 	}
 }

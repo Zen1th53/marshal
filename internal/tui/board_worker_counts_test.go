@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -45,5 +46,18 @@ func TestWorkerCountsAgreeBetweenHeaderAndRunPage(t *testing.T) {
 	}
 	if header != 1 || total != header || byProvider["claude"] != 1 || byProvider["codex"] != 0 {
 		t.Fatalf("header counts %d workers, the Run page %v", header, byProvider)
+	}
+}
+
+func TestNowCountsWorkerLanesRatherThanDispatchedTasks(t *testing.T) {
+	run := marshal.Run{State: marshal.Dispatching, Tasks: []marshal.Task{
+		waitTask("active", marshal.Dispatched), waitTask("exited", marshal.Dispatched), waitTask("review", marshal.HandedIn),
+	}}
+	in := waitInput(run, []boardmodel.Worker{
+		{ID: "claude-1", Provider: "claude", TaskID: "active"},
+		{ID: "review-pane", Provider: "claude", TaskID: "review"},
+	}, nil, nil)
+	if top, work := flowTop(in), flowWork(in); top.Workers != 1 || !strings.HasPrefix(work, "1 running · ") {
+		t.Fatalf("worker count disagrees with the one worker lane: top=%d, Now=%q", top.Workers, work)
 	}
 }
