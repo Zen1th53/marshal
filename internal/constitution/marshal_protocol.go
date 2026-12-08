@@ -341,7 +341,10 @@ How to propose:
    - every requirement is covered by at least one task's criteria;
    - no task changes a file the person put out of bounds, or work the
      person chose to leave alone in step 3;
-   - two tasks that change the same file depend on one another;
+   - two tasks that change the same file depend on one another: Marshal
+     never combines two edits of one file made side by side, so tasks
+     left independent that share a file still run one after the other,
+     the later one built on the merged earlier one;
    - every check is a command that exits non-zero on failure and needs
      nothing the person did not allow;
    - only the workers listed for this run are assigned;

@@ -423,7 +423,7 @@ func marshalCLIOutput(provider string, data []byte) ([]byte, string, error) {
 }
 
 // MarshalTaskDecomposition guides both planners without imposing a task count.
-const MarshalTaskDecomposition = "Create one task per independent requirement or component. Split unrelated fixes and packages into separate tasks. You can assign the same provider and model to multiple tasks; each task gets its own worker. Declare explicit dependencies only for shared files or a result another task needs; leave independent tasks dependency-free so they can run in parallel and fail separately. If several criteria describe one inseparable change, explain that grouping in the task instructions. "
+const MarshalTaskDecomposition = "Create one task per independent requirement or component. Split unrelated fixes and packages into separate tasks. You can assign the same provider and model to multiple tasks; each task gets its own worker. Declare explicit dependencies only for shared files or a result another task needs; leave independent tasks dependency-free so they can run in parallel and fail separately. Two tasks that change the same file never run side by side: Marshal does not combine their edits at merge, so make the later one depend on the earlier one (otherwise Marshal still runs them one after the other and builds the later one on the merged earlier one). If several criteria describe one inseparable change, explain that grouping in the task instructions. "
 
 // Shared by initial planning and amendments: verification cannot observe
 // arbitrary state that existed only while a worker was running.

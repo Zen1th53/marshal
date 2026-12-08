@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/hostgit"
@@ -214,6 +215,17 @@ func (s *MarshalService) mergeBaseStale(ctx context.Context, run marshal.Run, i 
 	}
 	for _, name := range strings.Split(ours, "\x00") {
 		if changed[name] {
+			// Name the merged sibling, so the rework brief says what to
+			// rebuild on.
+			var merged []string
+			for j, other := range run.Tasks {
+				if j != i && other.State == marshal.Merged && slices.Contains(other.Files, name) {
+					merged = append(merged, other.PlanTaskID)
+				}
+			}
+			if len(merged) > 0 {
+				return stale + "the integration head also changed " + name + ": " + strings.Join(merged, ", ") + " was merged meanwhile; rebuild this change on top of it", nil
+			}
 			return stale + "the integration head also changed " + name, nil
 		}
 	}

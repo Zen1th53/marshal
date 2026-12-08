@@ -176,9 +176,13 @@ type ExecutionRun struct {
 	TaskLaneStates map[string]TaskExecutionState `json:"task_lane_states,omitempty"`
 	// TaskProviderSwitches records operator provider switches of lane-parent
 	// tasks, each with the lane bindings it superseded.
-	TaskProviderSwitches    map[string]ProviderSwitch `json:"task_provider_switches,omitempty"`
-	ParallelCallsReserved   int                       `json:"parallel_calls_reserved,omitempty"`
-	ParallelRetriesReserved int                       `json:"parallel_retries_reserved,omitempty"`
+	TaskProviderSwitches map[string]ProviderSwitch `json:"task_provider_switches,omitempty"`
+	// TaskLaneBaseAdvances records lane-parent tasks whose next attempt
+	// starts from a newer base (AdvanceTaskLaneBase), with the superseded
+	// attempt bindings.
+	TaskLaneBaseAdvances    map[string]LaneBaseAdvance `json:"task_lane_base_advances,omitempty"`
+	ParallelCallsReserved   int                        `json:"parallel_calls_reserved,omitempty"`
+	ParallelRetriesReserved int                        `json:"parallel_retries_reserved,omitempty"`
 
 	Delivery            DeliveryMode                `json:"delivery,omitempty"`
 	BaseCommit          string                      `json:"base_commit,omitempty"`
@@ -575,6 +579,16 @@ type Process06HandoffBundle struct {
 	Contradictions          []string              `json:"contradictions,omitempty"`
 	Limitations             []string              `json:"limitations,omitempty"`
 	CompletedAt             time.Time             `json:"completed_at"`
+}
+
+// LaneBaseAdvance records that a lane-parent task's next attempt starts from
+// a newer base than its previous attempt: sibling tasks merged meanwhile, so
+// the rework is rebuilt on the integration head that holds them.
+type LaneBaseAdvance struct {
+	// Base is the base the next attempt opens from.
+	Base string `json:"base"`
+	// PriorBindings are the superseded attempts' bindings.
+	PriorBindings []string `json:"prior_bindings,omitempty"`
 }
 
 // ProviderSwitch is an operator's durable switch of one lane-parent task to

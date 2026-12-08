@@ -63,8 +63,10 @@ const (
 	// confirmPause: the Enter that confirms a stop or an Accept counts only
 	// this long after the question was asked.
 	confirmPause = 800 * time.Millisecond
-	// Manual y already settles and still requires a separate Enter.
-	manualYesPause = 250 * time.Millisecond
+	// yesPause: y already waited out keySettle and still requires a separate
+	// Enter, so that Enter counts this soon after y settled, in Manual and
+	// Auto alike: Enter a second after y does the step.
+	yesPause = 250 * time.Millisecond
 )
 
 // boardTypedNote is the footer while typed text is dropped.
@@ -568,9 +570,7 @@ func (w *Workspace) askKeyStep(event KeyEvent, label string, act func()) {
 	pause := confirmPause
 	if fromY {
 		prompt = strings.Replace(prompt, "any other key: nothing is done", "y keeps waiting · other keys cancel", 1)
-		if w.manualModeSeen.Load() {
-			pause = manualYesPause
-		}
+		pause = yesPause
 	}
 	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, fromY: fromY, pause: pause, label: label, act: act, prompt: prompt}
 	w.setOutput(prompt, false)

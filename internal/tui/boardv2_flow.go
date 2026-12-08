@@ -1116,7 +1116,7 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 	case events.EventTypeMarshalTaskHandedIn:
 		e.Kind, e.Tone, e.Text = "review", vm.ToneVio, subject+" handed in for review"
 	case events.EventTypeMarshalTaskReturned:
-		e.Kind, e.Tone, e.Text = "review", vm.ToneWarn, subject+" returned"
+		e.Kind, e.Tone, e.Text = "review", vm.ToneWarn, subject+" "+firstSet(l.Word, "returned")
 	case events.EventTypeMarshalTaskReassigned:
 		e.Kind, e.Tone, e.Text = "review", vm.ToneWarn, subject+" moved to another worker"
 	case events.EventTypeMarshalTaskDispatched:

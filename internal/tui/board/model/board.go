@@ -530,7 +530,8 @@ type ActivityLine struct {
 	State  TaskState // resulting task state; empty for run-level changes
 	// Subject and Word name a run-level change in the operator's words
 	// ("run" "closed", "plan" "approved"); both are empty for a task line,
-	// whose subject is TaskID and whose word is State. A run-level line
+	// whose subject is TaskID and whose word is State, except a retry,
+	// whose Word says it is not a return. A run-level line
 	// never paints a bare verb.
 	Subject, Word string
 }
@@ -598,6 +599,13 @@ func NewActivityLine(e events.Event) (ActivityLine, bool) {
 	}
 	line := ActivityLine{Seq: e.Sequence, At: e.At, Type: e.Type, TaskID: e.TaskID, Detail: detail, State: eventStates[e.Type]}
 	switch e.Type {
+	case events.EventTypeMarshalTaskReturned:
+		// A retry the operator or Marshal ordered is recorded as a return
+		// with retry set: nothing was handed in or judged, so it is not
+		// counted as one.
+		if retry, _ := e.Data["retry"].(bool); retry {
+			line.Word = "set to try again"
+		}
 	case events.EventTypeMarshalRunClosed:
 		// marshal.run.closed carries the branch the run delivered to and
 		// the commit it left there (app/marshal_lifecycle.go).
