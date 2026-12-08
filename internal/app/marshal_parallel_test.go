@@ -2,6 +2,7 @@ package app
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -36,6 +37,7 @@ func TestParallelDispatchIgnoresLegacyPreference(t *testing.T) {
 				t.Fatal(err)
 			}
 			fake := s.Model.(marshalFakeModel)
+			fake.draft.Plan.Mode = draftPlanMode()
 			fake.draft.Tasks[1].DependsOn = nil
 			fake.draft.Plan.Tasks[1].DependsOn = nil
 			fake.draft.Plan.Graph, err = plan.BuildGraph(fake.draft.Plan.Tasks)
@@ -53,11 +55,12 @@ func TestParallelDispatchIgnoresLegacyPreference(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// This batch has two independent tasks. The fixture defaults to
-			// binding a plan whose governed tasks share a serial merge base.
-			run.Process05Bound = false
-			if _, err := s.Store.SetMarshalRun(ctx, s.ProjectID, "run", run, revision); err != nil {
-				t.Fatal(err)
+			if !isExtremeBuild {
+				// Use a batch outside the governed edition's shared-base execution.
+				run.Process05Bound = false
+				if _, err := s.Store.SetMarshalRun(ctx, s.ProjectID, "run", run, revision); err != nil {
+					t.Fatal(err)
+				}
 			}
 			launched, err := s.dispatchReady(ctx, "run", run, marshalBrief)
 			for _, d := range launched {
@@ -68,6 +71,24 @@ func TestParallelDispatchIgnoresLegacyPreference(t *testing.T) {
 				t.Fatalf("launched %d workers in one batch: %v, admission hold: %+v", len(launched), err, hold)
 			}
 		})
+	}
+}
+
+func TestParallelDispatchRespectsGlobalCap(t *testing.T) {
+	run := marshal.Run{Settings: marshal.DefaultSettings()}
+	for _, provider := range []string{"codex", "agy", "opencode"} {
+		for i := 0; i < 4; i++ {
+			id := fmt.Sprintf("%s-%d", provider, i)
+			run.Tasks = append(run.Tasks, marshal.Task{PlanTaskID: id, Worker: provider, Files: []string{id}, State: marshal.Dispatched})
+		}
+	}
+	next := marshal.Task{PlanTaskID: "next", Worker: "claude", Files: []string{"next"}, State: marshal.Queued}
+	if adm := EvaluateDispatchAdmission(run, next, -1); adm.Allowed || len(adm.BlockingTaskIDs) != 12 {
+		t.Fatalf("expected the global cap to block dispatch: %+v", adm)
+	}
+	run.Tasks[0].State = marshal.HandedIn
+	if adm := EvaluateDispatchAdmission(run, next, -1); !adm.Allowed {
+		t.Fatalf("freed worker slot did not allow dispatch: %+v", adm)
 	}
 }
 

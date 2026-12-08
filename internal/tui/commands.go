@@ -511,7 +511,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 
 func (h *CommandHandler) handleSetGoal(ctx context.Context, outcome string) (string, error) {
 	h.ws.mu.RLock()
-	stateGoal, st := h.ws.state.Goal, h.ws.store
+	stateGoal, st, router := h.ws.state.Goal, h.ws.store, h.ws.router
 	h.ws.mu.RUnlock()
 
 	goalID := stateGoal.ID
@@ -548,6 +548,19 @@ func (h *CommandHandler) handleSetGoal(ctx context.Context, outcome string) (str
 
 	h.ws.state.RouteExplanation = ""
 	h.ws.mu.Unlock()
+
+	if router != nil {
+		route, err := router.Route(ctx, model.ULTRARouteRequest{
+			GoalID: goalID, FixedRole: model.RoleDeveloper, PreferredHarness: "codex", Risk: goal.Risk,
+		})
+		if err == nil {
+			h.ws.mu.Lock()
+			if h.ws.state.Goal.ID == goal.ID && h.ws.state.Goal.Revision == goal.Revision {
+				h.ws.state.RouteExplanation = route.Explanation
+			}
+			h.ws.mu.Unlock()
+		}
+	}
 
 	return fmt.Sprintf("Active Goal updated to revision %d: %s", rev, outcome), nil
 }

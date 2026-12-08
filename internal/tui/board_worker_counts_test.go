@@ -3,11 +3,10 @@ package tui
 import (
 	"strings"
 	"testing"
-
-	"github.com/Zen1th53/marshal/internal/webboard"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // The header, the vitals row and the Run page's providers count the same

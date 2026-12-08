@@ -342,7 +342,7 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 			th.BoxTLeft,
 		))
 		routeText := fmt.Sprintf(" %s: %s",
-			th.Colorize(th.Marshal, "ROUTE"),
+			th.Colorize(th.Marshal, "ADVISORY ROUTE"),
 			RedactContent(Truncate(s.RouteExplanation, width-18), s.KnownSecrets),
 		)
 		b.WriteString(fmt.Sprintf("%s %s%s\n", th.BoxVert, PadCell(routeText, width-3), th.BoxVert))

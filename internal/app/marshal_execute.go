@@ -237,8 +237,8 @@ func (s *MarshalService) taskReturnReasons(ctx context.Context, runID string, t 
 // merge accepted work by dependency order, review hand-ins, dispatch ready tasks
 // within the worker limits, and verify the integrated result.
 //
-// Workers run in parallel: a round launches every ready task the limits
-// allows before collecting any of them. Collection is sequential, which
+// Workers run in parallel: a round launches ready tasks up to the worker
+// limits before collecting any of them. Collection is sequential, which
 // keeps each state change a single compare-and-swap write while the workers
 // themselves still overlap.
 //

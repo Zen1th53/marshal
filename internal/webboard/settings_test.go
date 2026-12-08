@@ -385,7 +385,11 @@ func TestRetiredUltraOperationsReturnOneLine(t *testing.T) {
 		req := h.command("fdeafa10fdeafa10fdeafa10fdeafa10")
 		req.Command.Op = op
 		w := h.send(req, "http://"+h.s.addr)
-		if w.Code != http.StatusGone || !bytes.Contains(w.Body.Bytes(), []byte("ULTRA was removed. Workers run in parallel within their limits.")) {
+		var result Result
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != http.StatusGone || result.Text != "ULTRA was removed. Workers run in parallel within their limits." {
 			t.Fatalf("%s = %d %s", op, w.Code, w.Body)
 		}
 	}

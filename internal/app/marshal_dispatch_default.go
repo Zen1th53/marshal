@@ -119,7 +119,7 @@ func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, tas
 	if run.Tasks[i].State != marshal.HandedIn || run.State == marshal.AwaitingUser {
 		return nil
 	}
-	_, err = s.Review(ctx, runID, taskID, unknownMarshalCharge())
+	_, err = s.Review(ctx, runID, taskID, zeroMarshalCharge())
 	return err
 }
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -34,6 +35,9 @@ func openStateLock(path string, flags int) (*os.File, error) {
 func withStateLock(ctx context.Context, root, endpoint, installationID, lockID string, fn func() error) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if endpoint == "" || len(endpoint) > 2048 || strings.ContainsAny(endpoint, "@?#") || installationID == "" || len(installationID) > 256 {
+		return ErrState
 	}
 	// Keep the same lock path as older clients that can share machine state.
 	key, _ := json.Marshal(struct {

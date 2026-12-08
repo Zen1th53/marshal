@@ -55,11 +55,7 @@ func (e *RefusalError) Unwrap() error {
 	return e.Err
 }
 
-// Client talks to the Community Cloud.
-//
-// It holds no authorization state of its own; that belongs to the Gate. This
-// separation is what keeps "what the server said" and "what we are allowed to
-// do" from drifting into the same mutable object.
+// Client sends installation telemetry and crash reports to the Community Cloud.
 type Client struct {
 	endpoint       string
 	http           *http.Client
@@ -68,7 +64,7 @@ type Client struct {
 	registrationMu sync.Mutex
 }
 
-// Endpoint is the normalized identity used for request-state isolation.
+// Endpoint is the normalized address used by the client.
 func (c *Client) Endpoint() string {
 	if c == nil {
 		return ""
@@ -78,10 +74,7 @@ func (c *Client) Endpoint() string {
 
 // NewClient builds a Cloud client for an endpoint.
 //
-// Plain HTTP is refused rather than warned about. The lease is signed, so an
-// eavesdropper cannot forge one, but they could observe an installation
-// identifier over cleartext, and the telemetry rules exist precisely so that
-// MARSHAL does not leak information about who is using it.
+// TLS protects installation identifiers and reports in transit.
 func NewClient(endpoint, clientVersion string) (*Client, error) {
 	parsed, err := url.Parse(strings.TrimSpace(endpoint))
 	if err != nil {
@@ -113,9 +106,7 @@ func NewClient(endpoint, clientVersion string) (*Client, error) {
 		http: &http.Client{
 			Timeout:   requestTimeout,
 			Transport: transport,
-			// A redirect is never followed: the signed body and the
-			// installation ID go only to the configured endpoint, not to
-			// wherever a captive portal or a moved site points.
+			// Keep report bodies and installation IDs on the configured endpoint.
 			CheckRedirect: noRedirects,
 		},
 	}, nil

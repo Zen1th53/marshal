@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Eligible workers run in parallel within the global and per-provider limits, including in older projects that had ULTRA turned off. The ULTRA commands and settings are retired. Both Boards show the running worker count.
+
 ## 0.6.7
 
 ### Fixed

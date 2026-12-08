@@ -2566,6 +2566,7 @@ features:
     tests:
       - internal/app.TestParallelDispatchIgnoresLegacyPreference
       - internal/app.TestParallelDispatchRespectsProviderCap
+      - internal/app.TestParallelDispatchRespectsGlobalCap
       - internal/store.TestUltraPreferenceMigrationPreservesStoredChoice
     docs:
       - docs/configuration.md#concurrency
@@ -2592,6 +2593,7 @@ features:
       - internal/app/marshal_lifecycle.go
     tests:
       - internal/app.TestHandInRequiresIndependentCrossReview
+      - internal/marshal.TestCrossReviewNeedsAReviewerNotAnotherProvider
     docs: []
     web:
       - routeOrCommand: "#team"

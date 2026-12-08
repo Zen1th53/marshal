@@ -355,15 +355,15 @@ func TestRouteIsExplicitlyAdvisory(t *testing.T) {
 	}
 }
 
-func TestGoalUpdateClearsOldRoutingExplanation(t *testing.T) {
+func TestGoalUpdateRefreshesAdvisoryRoutingExplanation(t *testing.T) {
 	ws := NewWorkspace(nil, "PROJECT-local", "SESSION-standard")
 	ws.state.RouteExplanation = "stale ULTRA explanation"
 	handler := NewCommandHandler(ws)
 	if _, err := handler.handleSetGoal(context.Background(), "new goal"); err != nil {
 		t.Fatalf("set goal: %v", err)
 	}
-	if got := ws.GetUIState().RouteExplanation; got != "" {
-		t.Fatalf("goal update retained old route: %q", got)
+	if got := ws.GetUIState().RouteExplanation; !strings.Contains(got, "codex selected for developer") {
+		t.Fatalf("goal update did not refresh the advisory route: %q", got)
 	}
 }
 

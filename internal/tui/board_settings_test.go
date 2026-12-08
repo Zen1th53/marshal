@@ -5,8 +5,32 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 )
+
+func TestBoardPaintUsesCachedSettingsUntilRefresh(t *testing.T) {
+	st, w := settingsWorkspace(t)
+	w.refreshBoardSettings(t.Context())
+
+	project := w.settingsProjectLocked()
+	settings, err := st.GetMarshalSettings(t.Context(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Value.WorkMode = marshal.WorkModeManual
+	if _, err := st.SetMarshalSettings(t.Context(), project, settings.Value, settings.Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	if top := w.boardV2().Top; top.WorkMode != "auto" || !top.ChooseWorkMode {
+		t.Fatalf("board read work mode before refresh: %+v", top)
+	}
+	w.refreshBoardSettings(t.Context())
+	if top := w.boardV2().Top; top.WorkMode != "manual" || top.ChooseWorkMode {
+		t.Fatalf("board did not pick up refreshed work mode: %+v", top)
+	}
+}
 
 func TestBoardInboxPaintUsesPublishedApprovalState(t *testing.T) {
 	_, w := settingsWorkspace(t)
