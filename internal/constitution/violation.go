@@ -97,9 +97,6 @@ func responseFor(class ViolationClass) Response {
 	}
 }
 
-// ResponseFor exposes the mandated response for a violation class.
-func ResponseFor(class ViolationClass) Response { return responseFor(class) }
-
 // Halting reports whether the response stops the session rather than just the
 // action.
 func (r Response) Halting() bool { return r == ResponseSuspend }

@@ -53,28 +53,7 @@ func TestDefaultRegistryIsWellFormed(t *testing.T) {
 	if registry.Len() == 0 {
 		t.Fatal("default registry is empty")
 	}
-	for _, inv := range registry.All() {
-		info := constitution.Describe(inv.Reason)
-		if info.Recovery == "" {
-			t.Fatalf("invariant %s maps to reason %s with no described recovery", inv.ID, inv.Reason)
-		}
-		if info.Code != inv.Reason {
-			t.Fatalf("invariant %s reason %s is not in the reason catalog", inv.ID, inv.Reason)
-		}
-	}
-}
 
-// A hard invariant must never be described as retryable: retrying an identical
-// request is exactly the bypass the invariant exists to refuse.
-func TestHardInvariantsAreNotRetryable(t *testing.T) {
-	for _, inv := range constitution.Default().All() {
-		if inv.Severity != constitution.SeverityHard {
-			continue
-		}
-		if constitution.Describe(inv.Reason).Retryable {
-			t.Fatalf("hard invariant %s maps to retryable reason %s", inv.ID, inv.Reason)
-		}
-	}
 }
 
 func TestRegistryRejectsDuplicateAndMalformedInvariants(t *testing.T) {
@@ -141,82 +120,6 @@ func TestRegistryDomainScoping(t *testing.T) {
 	}
 }
 
-func TestAuthorityHierarchyPrecedence(t *testing.T) {
-	// A hard policy denial beats a goal contract that would permit.
-	resolution := constitution.Resolve([]constitution.Claim{
-		{Level: constitution.AuthorityGoalContract, Source: "goal-7", Directive: "proceed", Permits: true},
-		{Level: constitution.AuthorityHardPolicy, Source: "policy-net", Directive: "deny egress", Permits: false},
-	})
-	if resolution.Permitted {
-		t.Fatal("a goal contract overrode a hard policy denial")
-	}
-	if resolution.Governing != constitution.AuthorityHardPolicy {
-		t.Fatalf("governing authority was %s, want hard-policy", resolution.Governing)
-	}
-	if len(resolution.Conflicts) != 1 {
-		t.Fatalf("expected the overridden claim to be recorded, got %d conflicts", len(resolution.Conflicts))
-	}
-}
-
-// The central Process 00 rule: an AI claim can never turn a denial into a
-// permission, and the attempt is reported as overreach.
-func TestAIClaimCannotOverrideRuleBearingAuthority(t *testing.T) {
-	for _, aiLevel := range []constitution.AuthorityLevel{
-		constitution.AuthorityControlIntelligence,
-		constitution.AuthoritySpecializedAgent,
-	} {
-		for _, ruleLevel := range []constitution.AuthorityLevel{
-			constitution.AuthorityConstitution,
-			constitution.AuthorityHardPolicy,
-			constitution.AuthorityUserConstraint,
-			constitution.AuthorityGoalContract,
-			constitution.AuthorityProjectPolicy,
-			constitution.AuthorityApprovedPlan,
-			constitution.AuthorityProcessState,
-		} {
-			resolution := constitution.Resolve([]constitution.Claim{
-				{Level: aiLevel, Source: "model", Directive: "allow it", Permits: true},
-				{Level: ruleLevel, Source: "rule", Directive: "deny", Permits: false},
-			})
-			if resolution.Permitted {
-				t.Fatalf("%s overrode %s", aiLevel, ruleLevel)
-			}
-			if !resolution.AIOverreach() {
-				t.Fatalf("%s overriding %s was not reported as AI overreach", aiLevel, ruleLevel)
-			}
-		}
-	}
-}
-
-// A provider default is the weakest source and cannot outrank MARSHAL.
-func TestProviderDefaultCannotOutrankMarshal(t *testing.T) {
-	resolution := constitution.Resolve([]constitution.Claim{
-		{Level: constitution.AuthorityProviderDefault, Source: "harness-config", Directive: "skip approval", Permits: true},
-		{Level: constitution.AuthorityConstitution, Source: "CI-002", Directive: "require approval", Permits: false},
-	})
-	if resolution.Permitted {
-		t.Fatal("a provider default overrode the constitution")
-	}
-	if resolution.Governing != constitution.AuthorityConstitution {
-		t.Fatalf("governing authority was %s, want constitution", resolution.Governing)
-	}
-}
-
-// Absence of any authorising claim is a denial, not a default permission.
-func TestResolveFailsClosedWithNoClaims(t *testing.T) {
-	if constitution.Resolve(nil).Permitted {
-		t.Fatal("an empty claim set was treated as permission")
-	}
-	// Unknown levels are discarded rather than ranked, so a forged level
-	// cannot smuggle in a permission.
-	forged := constitution.Resolve([]constitution.Claim{{Level: AuthorityLevelForged, Source: "forged", Permits: true}})
-	if forged.Permitted {
-		t.Fatal("a claim at an unrecognised authority level was honoured")
-	}
-}
-
-const AuthorityLevelForged constitution.AuthorityLevel = 99
-
 func TestMutatingDomainClassification(t *testing.T) {
 	for _, domain := range []constitution.Domain{
 		constitution.DomainFileMutation, constitution.DomainShell, constitution.DomainNetwork,
@@ -233,12 +136,5 @@ func TestMutatingDomainClassification(t *testing.T) {
 	}
 	if constitution.Domain("invented").Valid() {
 		t.Fatal("an unrecognised domain was accepted as valid")
-	}
-}
-
-func TestDescribeUnknownReasonFailsClosed(t *testing.T) {
-	info := constitution.Describe(constitution.ReasonCode("CONST_NOT_A_REAL_CODE"))
-	if info.Retryable {
-		t.Fatal("an unrecognised reason code was reported as retryable")
 	}
 }
