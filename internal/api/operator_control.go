@@ -52,6 +52,8 @@ func (c *Client) Submit(ctx context.Context, command control.Command) (control.R
 		wire.Plan = op
 	case control.ManualPlanning:
 		wire.ManualPlanning = &op
+	case control.MarshalStop:
+		wire.AttemptID = op.AttemptID
 	case control.MarshalRunAction:
 		wire.RunAction = op
 	case control.ApprovalDecide:

@@ -154,7 +154,7 @@ type MarshalResume struct{}
 func (MarshalResume) operation()   {}
 func (MarshalResume) Name() string { return "marshal/resume" }
 
-type MarshalStop struct{}
+type MarshalStop struct{ AttemptID string }
 
 func (MarshalStop) operation()   {}
 func (MarshalStop) Name() string { return "marshal/stop" }

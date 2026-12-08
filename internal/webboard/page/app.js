@@ -854,6 +854,11 @@
       var sig = el("span", "sig"); sig.dataset.lane = l.i; kv(facts, "Last signal", sig);
     }
     kv(facts, "Reviewer", [t.reviewer, rl && "reviewing now on " + rl.lane.name].filter(Boolean).join(" · "));
+    (t.manualAttempts || []).forEach(function (a) {
+      var start = new Date(a.started).toLocaleString();
+      var deadline = new Date(a.deadline).toLocaleString();
+      kv(facts, "Manual " + a.stage, a.phase + " · " + (a.outcome || "running") + " · started " + start + " · deadline " + deadline);
+    });
     var n = rework(t);
     kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.state === "building" || t.state === "review" ? "first attempt" : "");
     if (t.note && !n) kv(facts, "Note", t.note);
@@ -2380,7 +2385,7 @@
     return body;
   }
   function renderWorkControls(f, id, box) {
-    var labels = {"task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Change task provider", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
+    var labels = {"task/stop": "Stop", "task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Change task provider", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
     var caps = workCapabilities(f, id);
     var hasRetry = caps.some(function (c) { return c.op === "task/retry"; });
     var hasReassign = caps.some(function (c) { return c.op === "task/reassign"; });
@@ -2400,7 +2405,18 @@
         if (provider) payload.provider = provider.value.trim();
         if (reason) payload.reason = reason.value.trim();
         if (c.approvalId) payload.approvalId = c.approvalId;
-        previewSetting(newWorkRequest(c, payload), button);
+        var request = newWorkRequest(c, payload);
+        if (c.op === "task/stop") {
+          button.disabled = true;
+          settingPost(request, c.token).then(function (receipt) {
+            return showSettingReceipt(request, receipt);
+          }).catch(function (e) {
+            button.disabled = false;
+            feedback("bad", e.message);
+          });
+        } else {
+          previewSetting(request, button);
+        }
       };
       row.appendChild(button); box.appendChild(row);
     });
@@ -2542,8 +2558,8 @@
     }
     sessionStorage.setItem(settingStorage, JSON.stringify(saved));
   }
-  function settingPost(body) {
-    var cap = commandCapability(body);
+  function settingPost(body, token) {
+    var cap = token ? {token: token} : commandCapability(body);
     if (!cap) return Promise.reject(new Error("This action changed. Look it over and preview it again."));
     var headers = auth(); headers["Content-Type"] = "application/json";
     return fetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",

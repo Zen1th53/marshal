@@ -81,6 +81,7 @@ type Runtime struct {
 	harnessReverifyCancel      context.CancelFunc
 	providerChecks             *providerChecks
 	marshalLive                sync.Map
+	manualAttempts             manualAttemptRegistry
 	boundCredentials           boundCredentialState
 	readGrants                 map[string]bool
 	automaticReads             sync.Map
@@ -538,6 +539,9 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 	if ownerLock != nil {
 		service := rt.marshalService(identity.ID)
 		if err := database.PauseIncompatibleMarshalRuns(ctx, service.ProjectID); err != nil {
+			return nil, err
+		}
+		if err := service.recoverManualAttempts(ctx); err != nil {
 			return nil, err
 		}
 		if err := service.RecoverPendingOperations(ctx); err != nil {

@@ -41,6 +41,9 @@ func (s *MarshalService) beginOperation(ctx context.Context, runID string, run m
 	}
 	op.Event.Data["operation_id"] = id
 	op.Event.Data["operation_kind"] = op.Kind
+	if id, _ := ctx.Value(activeManualAttemptKey{}).(string); id != "" {
+		op.Event.Data["manual_request_id"] = id
+	}
 	if model, ok := s.Model.(interface{ MarshalConversationID() string }); ok && model.MarshalConversationID() != "" {
 		op.Event.Data["model_session_id"] = model.MarshalConversationID()
 	}
@@ -85,6 +88,8 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 	if op == nil {
 		return run, rev, nil
 	}
+	request, _ := ctx.Value(activeManualAttemptKey{}).(string)
+	manualAttempt := request != "" || op.Event.Data["manual_request_id"] != nil
 	if err := s.boundMarshalEvent(&op.Event); err != nil {
 		return run, rev, fmt.Errorf("%w: %w", errMarshalEventArtifact, err)
 	}
@@ -227,9 +232,10 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 	case "merge":
 		if op.Merge != nil && op.Merge.Candidate != "" {
 			var holdErr error
-			if completed, holdErr = s.recoverMergeIntent(ctx, runID, run, op); holdErr != nil {
+			if completed, holdErr = s.recoverMergeIntent(ctx, runID, run, op, !manualAttempt); holdErr != nil {
 				return run, rev, holdErr
 			}
+			unapplied = manualAttempt && !completed
 			break
 		}
 		ref := op.Target
@@ -313,6 +319,12 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 			_ = s.cleanupDeliveredRun(ctx, runID, record.Value, op.Target)
 		}
 		return record.Value, record.Revision, err
+	}
+	if manualAttempt && unapplied {
+		if err := s.abandonOperationBecause(ctx, runID, op, "Manual attempt interrupted before the branch moved"); err != nil {
+			return run, rev, err
+		}
+		return s.load(ctx, runID)
 	}
 	// No proven completion. Preserve the branch and all evidence, with a
 	// durable explanation; an operator may amend or approve a fresh attempt.

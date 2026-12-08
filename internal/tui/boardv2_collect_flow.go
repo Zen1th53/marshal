@@ -15,11 +15,10 @@ import (
 // collectV2Flow fills the top bar, the NOW line, Plan, Lanes, Tasks, Inbox, Activity and the Marshal steps of the Board v2 view model. A field left at its zero
 // value renders as "not known yet".
 //
-// It runs per frame: everything it reads is in memory (the published run
+// It runs per frame from the persisted Manual attempts and in-memory projections (the published run
 // panel, the inbox queue, the cards, the notes, the Marshal's steps (the
 // step log is read once, then on the chat monitor's tick), the
-// milestone and architecture snapshots the followers keep). It never reads
-// the store or a provider, and it must be called without w.mu held.
+// milestone and architecture snapshots the followers keep). It must be called without w.mu held.
 func (w *Workspace) collectV2Flow(b *vm.Board) {
 	in := w.flowInputs()
 	b.Now = in.now
@@ -33,6 +32,7 @@ func (w *Workspace) collectV2Flow(b *vm.Board) {
 	b.Approvals = flowApprovals(in)
 	b.Inbox = flowInbox(in)
 	b.Activity = flowActivity(in)
+	w.collectManualAttempts(b, in.panel)
 	b.Steps = stepsView(in.steps, in.lastCall, in.stepsModel, in.now)
 }
 

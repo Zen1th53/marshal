@@ -307,7 +307,7 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 	var err error
 	switch op.Stage {
 	case "build", "build.skip-tests", "review", "accept-unreviewed", "merge", "check", "close":
-		result.Text, err = w.runManualRunStage(ctx, c.TargetID, c.ExpectedRevision, op.Stage, op.Text)
+		result.Text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, c.RequestID), c.TargetID, c.ExpectedRevision, op.Stage, op.Text)
 		result.RunID = c.TargetID
 	case "cancel":
 		result.Text, err = w.executeManualCancellation(ctx, expected, c.IdempotencyKey, op.Text)
@@ -512,10 +512,11 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		runCtx = app.WithManualBuildHooks(runCtx, func() {
 			began.Store(true)
 			w.clearManualRefusal(id, task)
+			w.requestRepaint()
 		}, func(note string) { w.RecordActivity(note) })
 	}
 	stopProgress := w.trackManualBuild(m, service, id, provider, stage, task)
-	reply, err := w.runtime.ManualRunStage(runCtx, service, id, revision, stage, task)
+	reply, err := w.runtime.ManualRunStage(app.WithManualAttemptObserver(runCtx, w.requestRepaint), service, id, revision, stage, task)
 	stopProgress()
 	if manualBuildStage(stage) {
 		reply = w.redactedLabel(reply)

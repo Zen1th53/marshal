@@ -1,0 +1,74 @@
+package store
+
+import (
+	"context"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+)
+
+func init() {
+	registerCanonicalMigration(119, ddlMigration(`CREATE TABLE IF NOT EXISTS marshal_manual_attempts (
+		project_id TEXT NOT NULL,
+		request_id TEXT NOT NULL,
+		run_id TEXT NOT NULL,
+		task_id TEXT NOT NULL,
+		stage TEXT NOT NULL,
+		phase TEXT NOT NULL,
+		started_ns INTEGER NOT NULL,
+		deadline_ns INTEGER NOT NULL,
+		finished_ns INTEGER NOT NULL DEFAULT 0,
+		outcome TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (project_id, request_id)
+	);
+	CREATE INDEX IF NOT EXISTS marshal_manual_attempts_run ON marshal_manual_attempts(project_id, run_id, started_ns DESC);`))
+}
+
+func (s *Store) StartManualAttempt(ctx context.Context, project string, a marshal.ManualAttempt) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO marshal_manual_attempts
+		(project_id, request_id, run_id, task_id, stage, phase, started_ns, deadline_ns)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, project, a.RequestID, a.RunID, a.TaskID, a.Stage, a.Phase, a.Started.UnixNano(), a.Deadline.UnixNano())
+	return err
+}
+
+func (s *Store) SetManualAttemptPhase(ctx context.Context, project, request, phase string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE marshal_manual_attempts SET phase=?
+		WHERE project_id=? AND request_id=? AND finished_ns=0`, phase, project, request)
+	return err
+}
+
+func (s *Store) FinishManualAttempt(ctx context.Context, project, request, outcome string, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE marshal_manual_attempts SET outcome=?, finished_ns=?
+		WHERE project_id=? AND request_id=? AND finished_ns=0`, outcome, at.UnixNano(), project, request)
+	return err
+}
+
+func (s *Store) ManualAttempts(ctx context.Context, project, run string) ([]marshal.ManualAttempt, error) {
+	query := `SELECT request_id, run_id, task_id, stage, phase, started_ns, deadline_ns, finished_ns, outcome
+		FROM marshal_manual_attempts WHERE project_id=? AND run_id=? ORDER BY started_ns DESC, rowid DESC`
+	args := []any{project, run}
+	if run == "" {
+		query = `SELECT request_id, run_id, task_id, stage, phase, started_ns, deadline_ns, finished_ns, outcome
+			FROM marshal_manual_attempts WHERE project_id=? AND finished_ns=0 ORDER BY started_ns, rowid`
+		args = args[:1]
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var attempts []marshal.ManualAttempt
+	for rows.Next() {
+		var a marshal.ManualAttempt
+		var start, deadline, finish int64
+		if err := rows.Scan(&a.RequestID, &a.RunID, &a.TaskID, &a.Stage, &a.Phase, &start, &deadline, &finish, &a.Outcome); err != nil {
+			return nil, err
+		}
+		a.Started, a.Deadline = time.Unix(0, start).UTC(), time.Unix(0, deadline).UTC()
+		if finish != 0 {
+			a.Finished = time.Unix(0, finish).UTC()
+		}
+		attempts = append(attempts, a)
+	}
+	return attempts, rows.Err()
+}

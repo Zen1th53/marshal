@@ -968,6 +968,9 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 		w.endOpening()
 		return !(event.Type == KeyRune && event.Rune == 'q')
 	}
+	if w.stopManualAttemptKey(event) {
+		return true
+	}
 	if !w.anyBodyView() {
 		return w.handleHomeKey(event)
 	}
