@@ -196,8 +196,8 @@ func (w *Workspace) applyManualFlow(in *flowIn) {
 // generic rule would have hidden them behind the log file.
 var manualStageSentences = []string{"the worker stopped without changes", "the hand-in of ", "merge all tasks", "task has no hand-in", "task checks are required", "task review is required", "task ", "merge every task", "there is no task "}
 
-// manualPlainError shows a Manual stage's own refusal on screen: its first
-// line, at most 300 characters, with the full error kept as the logged cause.
+// manualPlainError shows a Manual stage's own refusal on screen. Build
+// outcomes already bound their details and keep the check exits visible.
 func manualPlainError(err error) error {
 	if err == nil {
 		return nil
@@ -223,9 +223,10 @@ func manualPlainError(err error) error {
 		return plainSentence(text+".", err)
 	}
 	text, _, _ := strings.Cut(err.Error(), "\n")
+	lower := strings.ToLower(text)
 	for _, prefix := range manualStageSentences {
-		if strings.HasPrefix(strings.ToLower(text), prefix) {
-			if r := []rune(text); len(r) > 300 {
+		if strings.HasPrefix(lower, prefix) {
+			if r := []rune(text); len(r) > 300 && prefix != "the worker stopped without changes" && prefix != "the hand-in of " {
 				text = string(r[:300]) + "…"
 			}
 			return plainSentence(strings.ToUpper(text[:1])+text[1:], err)

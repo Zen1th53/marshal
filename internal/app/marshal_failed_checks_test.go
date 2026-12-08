@@ -3,9 +3,38 @@ package app
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
+
+func TestManualBuildDetailsRedactAndPreserveObservedCheckOrder(t *testing.T) {
+	secret := "ghp_" + strings.Repeat("x", 36)
+	command := "go test ./... # token=" + secret
+	h := marshal.HandIn{
+		Claims:          []string{"Bash denied. " + strings.Repeat("a", 580) + " " + secret, " "},
+		CheckResults:    []marshal.CheckResult{{Command: command}, {Command: command}},
+		RuntimeObserved: []marshal.CommandRecord{{Command: "claude", ExitCode: 0}, {Command: command, ExitCode: 7, Output: "private stdout"}, {Command: command, ExitCode: 0}},
+		WorkerReported:  []marshal.CommandRecord{{Command: command, ExitCode: 42}},
+	}
+	reason := workerReason(h)
+	if !strings.Contains(reason, "Bash denied") || !strings.HasSuffix(reason, "…") || !utf8.ValidString(reason) || strings.Contains(reason, secret[:8]) {
+		t.Fatalf("worker reason = %q", reason)
+	}
+	exits := observedCheckExits(h)
+	if first, second := strings.Index(exits, "(exit 7)"), strings.Index(exits, "(exit 0)"); first < 0 || second < first {
+		t.Fatalf("check exits out of order: %q", exits)
+	}
+	for _, wrong := range []string{secret, "private stdout", "exit 42", "claude"} {
+		if strings.Contains(exits, wrong) {
+			t.Fatalf("unexpected check receipt content %q in %q", wrong, exits)
+		}
+	}
+	h.CheckResults = nil
+	if got := observedCheckExits(h); got != "" {
+		t.Fatalf("check output without check results: %q", got)
+	}
+}
 
 func TestFailedCheckOutputCarriesRuntimeFailure(t *testing.T) {
 	long := strings.Repeat("noise\n", 1000) + "cache_test.go:42: got 3 entries, want 2"

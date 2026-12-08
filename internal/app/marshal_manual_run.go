@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -249,8 +250,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if i := taskIndex(run, taskID); i >= 0 {
 			changeTask = run.Tasks[i].EffectiveType() == marshal.TaskChange
 		}
+		details := workerReason(h) + observedCheckExits(h)
 		if h.ResultCommit == "" || changeTask && (h.ResultCommit == h.BaseCommit || len(h.FilesTouched) == 0 && strings.TrimSpace(h.Diff) == "") {
-			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, workerReason(h))
+			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, details)
 		}
 		if after, err := s.Snapshot(ctx, runID); err == nil {
 			if i := taskIndex(after, taskID); i >= 0 && after.Tasks[i].State != marshal.HandedIn {
@@ -258,9 +260,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				// owner rebuilding into the same return.
 				why := ""
 				if reason := s.manualReturnReason(ctx, runID, taskID); reason != "" {
-					why = ": " + reason
+					why = ": " + manualBuildText(reason, 600)
 				}
-				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, workerReason(h), taskID)
+				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, details, taskID)
 			}
 		}
 		next := fmt.Sprintf("Next: review it (%s).", manualNext("review", taskID))
@@ -268,9 +270,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			next = fmt.Sprintf("To put it on your branch, merge it (%s); a review first is optional (%s).", manualNext("merge", taskID), manualNext("review", taskID))
 		}
 		if !changeTask {
-			return fmt.Sprintf("Build finished: %s handed in. %s", taskID, next), nil
+			return fmt.Sprintf("Build finished: %s handed in%s. %s", taskID, details, next), nil
 		}
-		return fmt.Sprintf("Build finished: %s changed %s. %s", taskID, strings.Join(h.FilesTouched, ", "), next), nil
+		return fmt.Sprintf("Build finished: %s changed %s%s. %s", taskID, manualBuildText(strings.Join(h.FilesTouched, ", "), 600), details, next), nil
 	case "review":
 		attempt := 1
 		if i := taskIndex(run, taskID); i >= 0 {
@@ -537,14 +539,40 @@ var manualCheckWords = map[verification.Decision]string{
 // workerReason quotes the worker's own last words, if it gave any.
 func workerReason(h marshal.HandIn) string {
 	for i := len(h.Claims) - 1; i >= 0; i-- {
-		if claim := strings.TrimSpace(h.Claims[i]); claim != "" {
-			if len(claim) > 600 {
-				claim = claim[:600] + "…"
-			}
-			return ". The worker said: " + claim
+		if claim := manualBuildText(h.Claims[i], 600); claim != "" {
+			return ". The worker said: " + strings.TrimSuffix(claim, ".")
 		}
 	}
 	return ""
+}
+
+// assemble appends one observed command for each check result, in the same
+// order. The CLI exit and worker-reported actions are outside that list.
+func observedCheckExits(h marshal.HandIn) string {
+	start := len(h.RuntimeObserved) - len(h.CheckResults)
+	if start < 0 {
+		return ""
+	}
+	var exits []string
+	for i, check := range h.CheckResults {
+		if record := h.RuntimeObserved[start+i]; record.Command == check.Command {
+			exits = append(exits, fmt.Sprintf("%s (exit %d)", manualBuildText(check.Command, 200), record.ExitCode))
+		}
+	}
+	if len(exits) == 0 {
+		return ""
+	}
+	return ". Approved checks recorded " + strings.Join(exits, ", ")
+}
+
+func manualBuildText(text string, limit int) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, text)
+	return boundedRedacted(stripCheckControl(text), limit)
 }
 
 // manualStageReady names what the owner has to do first, instead of a bare

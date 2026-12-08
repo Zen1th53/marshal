@@ -93,6 +93,12 @@ builds in reduced mode, as its own CLI would, and the Activity says so with
 each such build, naming the provider and how to check it (Providers, `v`). When a build cannot start, the
 chat's answer and the Board's **From you** line say why and what fixes it.
 
+Manual build results include the worker's final explanation when available,
+even if it stopped without making a change. The terminal and chat build
+activity and the Web Board receipt show that explanation with secrets
+redacted, along with the exit codes Marshal observed for the approved checks
+it ran on the recorded commit.
+
 `/marshal merge <task>` (or "merge order-1" in the chat) puts the order's work
 on your branch: it accepts a hand-in nobody reviewed (recorded as an acceptance
 without review) and delivers the run at once, onto your branch as it is now,

@@ -374,7 +374,7 @@ func TestM05NoClaudeDiscoveryPath(t *testing.T) {
 	}
 	args := Claude("").Args(Request{Brief: "the task brief", Model: "opus"})
 	joined := strings.Join(args, " ")
-	if !strings.HasSuffix(joined, "the task brief") || strings.Contains(joined, "respond with the single word") {
+	if !strings.HasPrefix(args[len(args)-1], "the task brief\n") || strings.Contains(joined, "respond with the single word") {
 		t.Fatalf("claude args = %q", joined)
 	}
 }
