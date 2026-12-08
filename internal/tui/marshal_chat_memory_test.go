@@ -25,7 +25,7 @@ func TestMarshalOwnChatIsNotImportedAsMemory(t *testing.T) {
 			w.guardHistoryWatch(watch, "codex")
 			imported := 0
 			watch.consume, _ = w.sessionMemoryConsume(t.Context(), rt, marshalChat, &imported)
-			w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", provider: "codex", role: "marshal-chat"}}
+			w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", provider: "codex", role: "marshal-chat", chatWatch: watch}}
 			if _, err := w.prepareChatHistoryWatch(root, watch, ""); err != nil {
 				t.Fatal(err)
 			}

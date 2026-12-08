@@ -70,9 +70,8 @@ type marshalSession struct {
 	provider string
 	// switchedFrom records the provider replaced by /marshal model so the new
 	// Marshal's first briefing can note the handoff when a goal is active.
-	switchedFrom   string
-	conversationID string
-	cancel         context.CancelFunc
+	switchedFrom string
+	cancel       context.CancelFunc
 	// stopCause is why the running step was cancelled (owner or shutdown).
 	stopCause string
 	// stopSource mirrors stopCause for the cancel functions of reserved
@@ -857,6 +856,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		}
 	} else {
 		w.tmuxMu.Unlock()
+		saved = loadChatBinding(root)
 		saved.RunID = runID
 		if err := saveChatBinding(root, saved); err != nil {
 			return result, err
@@ -1063,7 +1063,6 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		m.switchedFrom = prevProvider
 	}
 	if replace {
-		m.conversationID = ""
 	}
 	runID := m.runID
 	m.mu.Unlock()

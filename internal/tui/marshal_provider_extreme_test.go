@@ -139,10 +139,10 @@ func TestExtremeOpenCodeMarshalSelectionProtocolKickoffAndResume(t *testing.T) {
 			checkHidden(a)
 			a.provider = provider
 			w.tmuxActiveWins["marshal-chat"] = a
-			if err := w.captureChatConversation(root, "ses-bound"); err != nil {
+			if err := w.captureChatConversation(root, "ses-bound", "", nil); err != nil {
 				t.Fatal(err)
 			}
-			if err := w.captureChatConversation(root, "ses-unrelated"); err != nil {
+			if err := w.captureChatConversation(root, "ses-unrelated", "", nil); err != nil {
 				t.Fatal(err)
 			}
 			binding := loadChatBinding(root)
