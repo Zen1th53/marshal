@@ -18,6 +18,14 @@ import (
 )
 
 func TestStoppedGovernedManualBuildRequiresFreshApproval(t *testing.T) {
+	for _, result := range []string{"cancellation", "late success", "late provider error"} {
+		t.Run(result, func(t *testing.T) {
+			testStoppedGovernedManualBuild(t, result)
+		})
+	}
+}
+
+func testStoppedGovernedManualBuild(t *testing.T, result string) {
 	ctx := t.Context()
 	root := runtimeRepo(t).Path()
 	if _, err := Bootstrap(ctx, root); err != nil {
@@ -73,7 +81,14 @@ func TestStoppedGovernedManualBuildRequiresFreshApproval(t *testing.T) {
 			}
 			started <- dir
 			<-ctx.Done()
-			return execution.TaskResult{}, ctx.Err()
+			switch result {
+			case "late success":
+				return execution.TaskResult{Success: true}, nil
+			case "late provider error":
+				return execution.TaskResult{}, errors.New("late provider error")
+			default:
+				return execution.TaskResult{}, ctx.Err()
+			}
 		}
 		started <- dir
 		return execution.TaskResult{}, errors.New("end retry after observing launch")
