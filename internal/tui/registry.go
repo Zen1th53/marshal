@@ -3,8 +3,6 @@ package tui
 import (
 	"fmt"
 	"strings"
-
-	"github.com/Zen1th53/marshal/internal/app"
 )
 
 // AccessMode defines whether a capability is Read, Write, or Execute.
@@ -26,7 +24,7 @@ type Capability struct {
 	CLISurface    string     // CLI command equivalent
 	TUISurface    string     // TUI slash command or interactive view
 	KeyboardPath  string     // The Board key that runs it (boardKeymap); empty when none does
-	PalettePath   string     // palette searchable phrase
+	PalettePath   string     // palette searchable phrase; empty hides the row
 	IsDestructive bool       // Requires explicit confirmation if true
 	RequiresDep   string     // Optional external dependency e.g. "agy"
 	Core          bool       // Shown first when the palette opens with an empty query
@@ -83,6 +81,9 @@ func (r *CapabilityRegistry) All() []Capability {
 func (r *CapabilityRegistry) ToPaletteActions() []PaletteAction {
 	var actions []PaletteAction
 	for _, cap := range r.All() {
+		if cap.PalettePath == "" {
+			continue
+		}
 		actions = append(actions, PaletteAction{
 			ID:          cap.ID,
 			Category:    cap.Category,
@@ -355,7 +356,14 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Access:      AccessWrite, CLISurface: "marshal model select",
 		TUISurface: "/model select", PalettePath: "model select",
 	})
-	registerMarshalModelChoices(r)
+	// The Board's m action opens the Marshal picker. The status command
+	// stays in the registry for completion.
+	r.Register(Capability{
+		ID: "marshal.session", Category: "MARSHAL", Name: "Marshal",
+		Description: "Show the Marshal run status and the /marshal commands",
+		Access:      AccessExecute,
+		TUISurface:  "/marshal", PalettePath: "marshal status commands",
+	})
 	r.Register(Capability{
 		ID: "native.mode", Category: "HARNESS", Name: "Set Native Mode",
 		Description: "Configure native execution mode per harness",
@@ -484,7 +492,7 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		ID: "evidence.export", Category: "EVIDENCE", Name: "Export Evidence Bundle",
 		Description: "Export self-contained evidence bundle for external audit",
 		Access:      AccessExecute, CLISurface: "marshal export evidence",
-		TUISurface: "/export evidence", PalettePath: "evidence export bundle",
+		TUISurface: "/export evidence",
 	})
 	r.Register(Capability{
 		ID: "evidence.bundle_view", Category: "EVIDENCE", Name: "Inspect Evidence Bundle",
@@ -536,25 +544,25 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		ID: "checkpoint.list", Category: "CHECKPOINTS", Name: "List Checkpoints",
 		Description: "List all created checkpoints, dates, and file counts",
 		Access:      AccessRead, CLISurface: "marshal checkpoint list",
-		TUISurface: "/checkpoint list", PalettePath: "checkpoints list",
+		TUISurface: "/checkpoint list",
 	})
 	r.Register(Capability{
 		ID: "checkpoint.create", Category: "CHECKPOINTS", Name: "Create Checkpoint",
 		Description: "Create a named handoff checkpoint with file & claim snapshot",
 		Access:      AccessWrite, CLISurface: "marshal checkpoint create",
-		TUISurface: "/checkpoint create <name>", PalettePath: "checkpoint create",
+		TUISurface: "/checkpoint create <name>",
 	})
 	r.Register(Capability{
 		ID: "checkpoint.inspect", Category: "CHECKPOINTS", Name: "Inspect Checkpoint",
 		Description: "Inspect files, claims, and goal version bound to checkpoint",
 		Access:      AccessRead, CLISurface: "marshal checkpoint inspect CP-...",
-		TUISurface: "/checkpoint inspect CP-<id>", PalettePath: "checkpoint inspect",
+		TUISurface: "/checkpoint inspect CP-<id>",
 	})
 	r.Register(Capability{
 		ID: "checkpoint.diff", Category: "CHECKPOINTS", Name: "Checkpoint Diff",
 		Description: "View code diff between current worktree and checkpoint",
 		Access:      AccessRead, CLISurface: "marshal checkpoint diff CP-...",
-		TUISurface: "/checkpoint diff CP-<id>", PalettePath: "checkpoint diff",
+		TUISurface: "/checkpoint diff CP-<id>",
 	})
 	r.Register(Capability{
 		ID: "checkpoint.rollback", Category: "CHECKPOINTS", Name: "Execute Rollback",
@@ -619,7 +627,7 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		ID: "approval.list", Category: "APPROVALS", Name: "List Approvals",
 		Description: "View pending approval requests with risk ratings",
 		Access:      AccessRead, CLISurface: "marshal approvals",
-		TUISurface: "/approvals", PalettePath: "approvals list",
+		TUISurface: "/approvals",
 	})
 	r.Register(Capability{
 		ID: "approval.inspect", Category: "APPROVALS", Name: "Inspect Approval",
@@ -657,25 +665,25 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		ID: "task.list", Category: "TASKS", Name: "List Tasks",
 		Description: "List all active, pending, and completed tasks",
 		Access:      AccessRead, CLISurface: "marshal tasks",
-		TUISurface: "/tasks", PalettePath: "tasks list",
+		TUISurface: "/tasks",
 	})
 	r.Register(Capability{
 		ID: "task.create", Category: "TASKS", Name: "Create Task",
 		Description: "Create a new assigned task with priority",
 		Access:      AccessWrite, CLISurface: "marshal task create",
-		TUISurface: "/task create", PalettePath: "task create",
+		TUISurface: "/task create",
 	})
 	r.Register(Capability{
 		ID: "task.inspect", Category: "TASKS", Name: "Inspect Task",
 		Description: "View task owner, reviewer, files, and dependencies",
 		Access:      AccessRead, CLISurface: "marshal task inspect T-...",
-		TUISurface: "/task inspect T-<id>", PalettePath: "task inspect",
+		TUISurface: "/task inspect T-<id>",
 	})
 	r.Register(Capability{
 		ID: "task.assign", Category: "TASKS", Name: "Assign Task",
 		Description: "Assign owner and reviewer to a task",
 		Access:      AccessWrite, CLISurface: "marshal task assign",
-		TUISurface: "/task assign", PalettePath: "task assign",
+		TUISurface: "/task assign",
 	})
 	// One capability per command. A packed surface such as
 	// "/task pause / resume / cancel" parses as a single unknown command, so it
@@ -684,33 +692,33 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		ID: "task.pause", Category: "TASKS", Name: "Pause Task",
 		Description: "Pause an individual task",
 		Access:      AccessWrite, CLISurface: "marshal task pause",
-		TUISurface: "/task pause", PalettePath: "task pause",
+		TUISurface: "/task pause",
 	})
 	r.Register(Capability{
 		ID: "task.resume", Category: "TASKS", Name: "Resume Task",
 		Description: "Resume a paused task",
 		Access:      AccessWrite, CLISurface: "marshal task resume",
-		TUISurface: "/task resume", PalettePath: "task resume",
+		TUISurface: "/task resume",
 	})
 	r.Register(Capability{
 		ID: "task.cancel", Category: "TASKS", Name: "Cancel Task",
 		Description: "Cancel an individual task",
 		Access:      AccessWrite, CLISurface: "marshal task cancel",
-		TUISurface: "/task cancel", PalettePath: "task cancel",
+		TUISurface:    "/task cancel",
 		IsDestructive: true,
 	})
 	r.Register(Capability{
 		ID: "task.retry", Category: "TASKS", Name: "Retry Task",
 		Description: "Retry a failed or blocked task with fresh context",
 		Access:      AccessWrite, CLISurface: "marshal task retry",
-		TUISurface: "/task retry T-<id>", PalettePath: "task retry",
-		Core: true, CoreOrder: 3, CoreKey: "r", CoreLabel: "restart a task",
+		TUISurface: "/task retry T-<id>",
+		Core:       true, CoreOrder: 3, CoreKey: "r", CoreLabel: "restart a task",
 	})
 	r.Register(Capability{
 		ID: "task.ownership", Category: "TASKS", Name: "Task Ownership",
 		Description: "View active work ownership, blockers, and leases",
 		Access:      AccessRead, CLISurface: "marshal task ownership",
-		TUISurface: "/task ownership", PalettePath: "task ownership",
+		TUISurface: "/task ownership",
 	})
 
 	// 11. Security, Policy & Sandbox Domain (8)
@@ -851,26 +859,4 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Access:      AccessRead, CLISurface: "marshal fingerprint",
 		TUISurface: "/fingerprint", PalettePath: "failure fingerprint recurring errors",
 	})
-}
-
-// registerMarshalModelChoices offers the Marshal model choice in the command
-// palette: searching "choose marshal model" lists one row per provider this
-// edition's Marshal accepts (app.MarshalProviders), and each row runs the same
-// /marshal model <provider> command an operator would type. The plain
-// /marshal entry comes first so completion describes /marshal itself.
-func registerMarshalModelChoices(r *CapabilityRegistry) {
-	r.Register(Capability{
-		ID: "marshal.session", Category: "MARSHAL", Name: "Marshal",
-		Description: "Show the Marshal run status and the /marshal commands",
-		Access:      AccessExecute,
-		TUISurface:  "/marshal", PalettePath: "marshal status commands",
-	})
-	for _, provider := range app.MarshalProviders() {
-		r.Register(Capability{
-			ID: "marshal.model." + provider, Category: "MARSHAL", Name: "Choose Marshal model: " + provider,
-			Description: "Make " + provider + " the Marshal model; a running planning chat on another provider is replaced",
-			Access:      AccessWrite,
-			TUISurface:  "/marshal model " + provider, PalettePath: "choose marshal model " + provider,
-		})
-	}
 }

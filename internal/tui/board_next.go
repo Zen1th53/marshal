@@ -202,7 +202,7 @@ func (w *Workspace) clearNext() {
 
 // handleNextKey is the card's keys on the Board, taken before the gate keys
 // while the card is open: n focuses the Marshal chat for the next goal (as m
-// does) and closes the card; d opens the Verify view and leaves the card up;
+// does) and closes the card; d opens the Web Board and leaves the card up;
 // q is the normal quit (it asks first while work runs). The owner types the next goal; nothing auto-starts.
 func (w *Workspace) handleNextKey(event KeyEvent) bool {
 	if w.currentNext() == nil || event.Type != KeyRune {
@@ -214,7 +214,7 @@ func (w *Workspace) handleNextKey(event KeyEvent) bool {
 		w.openChatFromBoard(w.workers.context())
 		return true
 	case 'd':
-		w.openNextDetails()
+		w.openWebBoardKey()
 		return true
 	case 'q':
 		w.settleKey(event, func() { w.requestQuitKey(context.Background(), event) })
@@ -231,17 +231,9 @@ func (w *Workspace) clickNext(id string) {
 		w.clearNext()
 		w.openChatFromBoard(w.workers.context())
 	case "d":
-		w.openNextDetails()
+		w.openWebBoardKey()
 	case "q":
 		w.requestQuit(context.Background())
-	}
-}
-
-// openNextDetails switches to the Verify view, the same view the 5 key opens,
-// so the owner can read the claims and their evidence. The card stays open.
-func (w *Workspace) openNextDetails() {
-	if !w.switchBodyView(KeyEvent{Type: KeyRune, Rune: '5'}) {
-		w.setOutput("That view has nothing to read in this session.", false)
 	}
 }
 

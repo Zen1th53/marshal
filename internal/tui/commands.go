@@ -735,8 +735,6 @@ func (h *CommandHandler) helpText() string {
   /ultra [status|start|stop|request]  Show ULTRA status, switch execution on or off, or request entitlement
   /agents, /roster         List registered participants, fixed roles, and harnesses
   /claims                  List active claims and epistemic verification states
-  /tasks, /task [list|inspect <id>|ownership] [--scope project|active]  Read tasks
-  /task create|assign|pause|resume|cancel|retry  Authenticated task controls
   /budget [set calls=<n> duration=<d>|clear]  Show consumption and limits; set limits via a goal revision
   /learning <id>           Inspect a Process 07 memory commit, promotions and refusals
   /optimization <id>       Inspect a Process 08 governed optimization cycle and refusals
@@ -763,14 +761,11 @@ func (h *CommandHandler) helpText() string {
   /why                     Explain advisory routing; verified ULTRA entitlement required
   /msg, /say <agent|all> <text>  Message the team session as the local owner
   /handoff <role> <summary> Hand the session turn to the active participant of a role
-  /checkpoint list | inspect <id> | diff <from> <to>  Read the project's snapshots; files re-checked
-  /checkpoint create <reason>  Snapshot the project's files
   /rollback <id> [confirm <digest>]  Preview, then restore a snapshot (recovery point kept)
   /pause [run:<id>|all]    Pause a run of this session, or all (stops new dispatch)
   /resume [run:<id>|all]   Resume a paused run, or all; /resume --last: native resume (default provider)
   /cancel [run:<id>]       Cancel a run of this session and its provider turns
   /review [instructions]   Native review (Codex only); governed commit review takes no instructions
-  /approvals               List pending approvals
   /approval [inspect|diff] <id>  Inspect an approval; /codex approval for native policy
   /termination             Inspect termination state
   /context                 Inspect context and drift
@@ -790,7 +785,6 @@ func (h *CommandHandler) helpText() string {
   /fingerprint             Report per-run fingerprint history unavailable
   /runtime                 Report runtime execution health NOT VERIFIED
   /store [check quick|check full|counts]  Schema, quick check and inventory; full can take long (5s timeout)
-  /export                  Write evidence bundle for the current canonical goal revision
   /reinjection             Report execution-bound constraint digest NOT VERIFIED
   /alignment [scope|violations|blast|deletions|status]  Advisory alignment results for this session's tasks
   /alignment resolve run:<run>/<task>#<n> <acknowledged|goal-amendment-needed> <reason>  Record a decision
@@ -802,7 +796,6 @@ func (h *CommandHandler) helpText() string {
   /apply <codex_task_id>   Apply a Codex cloud task diff (Codex only; snapshot first)
   /skills                  List local Codex skills (Codex only)
   /skill install <name>    Install a project-local Codex skill (Codex only)
-  /sessions               List NATIVE conversations and GOVERNED runs
   /fork [id|--last]        Fork a native session of the default provider
   /doctor [codex|provider] Run system diagnostics, or native Codex doctor
   /search [on|off]         Open a native session with that search setting (Codex only)
@@ -846,7 +839,6 @@ More /marshal commands (/marshal help lists all):
   /marshal reassign <task> <worker>  Reassign an escalated task
   /marshal cancel <task>   Cancel an escalated task
   /marshal draft discard   Discard an unimported draft
-  /marshal import <TASK-id> <check>  Review a finished CLI task
   Guidance only: /marshal pause, models, deliver and plan-* name the real command paths and run nothing.
 `
 }

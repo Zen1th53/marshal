@@ -237,7 +237,7 @@ features:
     name: Final model verifier and verification proof status
     editions: [default, governed]
     sources:
-      - internal/tui/board_keymap.go
+      - internal/tui/boardv2_flow.go
       - internal/app/marshal_lifecycle.go
       - internal/marshal/tier.go
       - internal/marshal/readiness.go
@@ -252,8 +252,8 @@ features:
       - docs/board-and-keys.md
     web: []
     tui:
-      - routeOrCommand: "5"
-        anchor: 'What: "verify: claims and their evidence"'
+      - routeOrCommand: r
+        anchor: 'cur, note = stageMerge, "final check"'
         kind: view
 
   - id: F04
@@ -832,10 +832,10 @@ features:
 
   - id: F21
     status: unknown
-    name: Security view, enforcement claims and permission decisions
+    name: Egress status and permission decisions
     editions: [default, governed]
     sources:
-      - internal/tui/board_keymap.go
+      - internal/tui/commands.go
       - internal/tui/security_view_live.go
       - internal/tui/claims_extreme.go
     tests: []
@@ -843,30 +843,30 @@ features:
       - docs/board-and-keys.md
     web: []
     tui:
-      - routeOrCommand: "6"
-        anchor: 'ID: "view.security"'
+      - routeOrCommand: /egress status
+        anchor: 'case "/egress":'
         kind: view
-      - routeOrCommand: a
-        anchor: 'What: "security: allow, deny, then Enter"'
+      - routeOrCommand: /approve
+        anchor: 'case "/approve":'
         kind: control
 
   - id: F22
     status: unknown
-    name: Verify view for claims, evidence and claim return
+    name: Review evidence and task return
     editions: [default, governed]
     sources:
-      - internal/tui/board_keymap.go
+      - internal/tui/commands_marshal.go
       - internal/tui/verify_view_live.go
     tests: []
     docs:
       - docs/board-and-keys.md
-    web: []
-    tui:
-      - routeOrCommand: "5"
-        anchor: 'What: "verify: claims and their evidence"'
+    web:
+      - routeOrCommand: "#work"
+        anchor: 'function renderDrawerEvidence('
         kind: view
-      - routeOrCommand: x
-        anchor: 'What: "verify: return claims, then Enter"'
+    tui:
+      - routeOrCommand: /marshal return
+        anchor: 'case "return":'
         kind: control
 
   - id: F23
@@ -3384,7 +3384,7 @@ features:
 
   - id: architecture-owner-accept
     status: unknown
-    name: Owner-only acceptance from the terminal card or browser review, with Logic and Hybrid inspection
+    name: Owner-only acceptance from the browser review, with Logic and Hybrid inspection
     editions: [default]
     sources:
       - internal/tui/boardv2_cards_keys.go
@@ -3408,7 +3408,8 @@ features:
       - internal/architecturecodec.TestRoomyRoutesHiddenEndpointsToDrawnAncestor
       - internal/tui.TestOpenArchitectureBrowserPreservesLink
       - internal/tui.TestNativeChatMCPArchitectureReviewAndBrowserAccept
-      - internal/tui.TestArchitectureRevisionIsAcceptedFromTheTerminal
+      - internal/tui.TestBrowserAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews
+      - internal/tui.TestArchitectureCardEnterTwiceLeavesReviewPending
     docs:
       - docs/board-and-keys.md
     web:
@@ -3417,8 +3418,8 @@ features:
         kind: locked
         reason: "The map opens on its own review page in a new tab; Accept happens only there, never on this page."
     tui:
-      - routeOrCommand: Enter
-        anchor: 'w.memoryAnswer(acceptArchitectureAsk, false)'
+      - routeOrCommand: a
+        anchor: 'w.openArchitectureGate(d.gate)'
         kind: control
 
   - id: permission-decision-authority
@@ -4831,10 +4832,6 @@ pending:
     source: internal/webboard/page/index.html
     existingStub: true
   - id: F21
-    missing: web
-    source: internal/webboard/page/index.html
-    existingStub: true
-  - id: F22
     missing: web
     source: internal/webboard/page/index.html
     existingStub: true

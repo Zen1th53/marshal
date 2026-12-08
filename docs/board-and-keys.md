@@ -62,7 +62,7 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
 | `a` | Open the current architecture in your browser (also `/marshal architecture`). It never accepts one. |
-| `o` | Open the card that waits for you (a decision, the paused card, or the selected Inbox row); with no card it says so. On the **Accept architecture** card, `Enter`, then `Enter` again a moment later, accepts the architecture in the terminal. |
+| `o` | Open the card that waits for you (a decision, the paused card, or the selected Inbox row); with no card it says so. On the **Accept architecture** card, `a` opens the review and `c` copies its link when available. |
 | `m` | Choose the Marshal's provider (`/model select <provider> <model>` chooses its model; see [Providers](providers.md#model-selection-and-configuration)). In the picker `↑`/`↓` (or `j`/`k`) and a digit move to a row and `Enter`, a moment later, chooses it; typing there chooses nothing and closes the picker. An explicit `/marshal model <provider>` choice also settles the startup picker. |
 | `e` | With the requirements waiting: edit a line (then its letter). |
 | `r`, `i`, `c` | Open the Run, Inbox or Readiness page. |
@@ -112,6 +112,8 @@ The first-run **Marshal picker** owns the keyboard until you answer it, even whe
 
 `Space` opens the palette with the eight core actions first: say to the Marshal (`s`), open the architecture (`a`), retry or continue (`y`), change model or provider (`m`), pause everything (`p`, the same as `/pause all`; `/resume all` continues), stop all workers (`Ctrl+X`), limits and workers (`l`, the Providers view, which names each account by label, plan and masked email) and help (`?`). Type a word to search the rest. An action that cannot run now shows why. The inbox's allow and deny are on the Web Board, not in the palette.
 
+The **change the Marshal** action opens the same picker as `m` and changes the Marshal’s provider for this project. `/model select` sets a provider’s model preference, and `/task-model` picks the model for one task.
+
 ### Views
 
 The views open over the home screen and keep their own keys; `Esc` or `1` returns.
@@ -121,10 +123,10 @@ The views open over the home screen and keep their own keys; `Esc` or `1` return
 | `2` or `h` | Host |
 | `3` | Memory |
 | `4` | Providers (`v` checks the next provider; `Enter` runs the check) |
-| `5` | Verify (after a run starts) |
-| `6` | Security (after a run starts) |
 | `7` | Plan (after a run starts) |
-| `8` or `b` | Architecture |
+| `8` or `b` | Architecture status. Press `o` or click **[o] open** to open a saved review in the browser. |
+
+Use `w` to open the Web Board for task evidence and pending approvals. On the completion card, `d` opens the Web Board from the terminal and **View work** opens the Work tab in the browser. The terminal still accepts `/approve` for a pending authenticated decision.
 
 ### Memory view
 
@@ -182,7 +184,7 @@ refused.
 | **Raw error** (omitted when the card has more than three actions) | `d`: the answer shows on the page |
 | **Stop the run** (two clicks: the first only asks) | `x` on the paused card, then `Enter` a moment later (`/marshal stop`; the run and its work are kept) |
 | A decision card's buttons | its keys: the plan's reply and the inbox's allow or deny ask for a second click (**Confirm …**), as `Enter` does after the first key in the terminal; a hard gate asks you to type its id |
-| **Open in browser** on the architecture card | `a`: the review opens on this computer, and the page shows the review link. Accept it there, or in the terminal: `o` on the Board, then `Enter`, and `Enter` again a moment later, on the architecture card (the same Accept). The second `Enter` accepts what the review showed at the first, its design review included; if it changed in between (a new revision, a builder chosen in the page, a changed design), it is refused and you press `Enter` again. With no review open yet (for example when the Marshal only proposed one), the card offers no `Enter` and `Enter` accepts nothing and says so: press `a` to open it, then `Enter`, and `Enter` again a moment later |
+| **Open in browser** on the architecture card | `a` opens the review, where you can accept it. From the terminal card, `c` copies the review link when available. |
 | **Comment** | moves you to the **Tell the Marshal…** box |
 | **Retry T03** with no card shown (two clicks), offered only while a task is stuck | `y`, then `Enter` a moment later, on the home screen: the task starts again in a fresh session and the run continues |
 | **Stop all workers** with no card shown, during a run (two clicks) | `Ctrl+X` twice (`/stop all`): every worker stops, never the Marshal |
@@ -318,7 +320,7 @@ scrolls as usual outside the drawing.
 
 The project has one living architecture. For its baseline, the Marshal describes the whole project, with all parts marked new. Each later goal proposes the next revision: the Marshal keeps existing parts, describes what each connection carries, and ties the requirements to components.
 
-Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. On the Web Board's Accept architecture card, **Open in browser** opens the proposal waiting for your acceptance; on the terminal Board, `o` opens its card, where `Enter`, then `Enter` again a moment later, accepts it. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
+Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. On the Web Board's Accept architecture card, **Open in browser** opens the proposal waiting for your acceptance; on the terminal Board, `o` opens its card and `a` opens the browser review. Accept the architecture in the browser. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 
 Thin grey borders and edges show current parts. Bold blue solid borders and edges show additions, with a “new” tag on parts. Changed parts have a solid amber outline and a “changed” tag; changed connections have an amber highlight. Open a part or connection to see its before and after fields. Removed parts are faded and struck through. Use **Only this goal’s changes** to focus on the proposal while keeping connected existing parts as context.
 
@@ -398,8 +400,8 @@ Activity. An order whose build could not start still keeps its task: the
 Marshal is told why and to build that task, not to order it again.
 
 **Architecture.** An architecture you order in the chat gets an Accept
-architecture card on the Board: `o`, then `Enter` and `Enter` again a moment
-later accepts it in the terminal, or `a` opens it in the browser. The Web
+architecture card on the Board. Press `o` to see the card, then `a` to
+open the browser review and accept the architecture there. The Web
 Board lets you save a goal before a run exists, and links to the goal's
 architecture review in the browser, where you accept it. On the terminal
 Board's home screen, `a` prepares that review in the background. The

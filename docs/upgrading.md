@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.6.8
+
+Review and accept architectures in the browser. From the terminal architecture card, press `a` to open the review or `c` to copy its link. Use `w` to see task evidence and pending approvals on the Web Board. The terminal Verify and Security views are hidden. Press `m` or choose **change the Marshal** in the palette to open the Marshal provider picker.
+
 ## Upgrading to 0.4.13
 
 A patch release. Update the same way as before (`marshal update install`, then

@@ -3,9 +3,12 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -14,16 +17,14 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 )
 
-// reviewFixture is a Board whose architecture card is backed by a review
-// the test builds: which contract a review was asked for, which review an
-// Accept reached, and a gate to hold a start back.
+// reviewFixture is a Board whose architecture card is backed by a fake review. It
+// records the requested digest and can delay the start.
 type reviewFixture struct {
 	w  *Workspace
 	mu sync.Mutex
 	// contract is the project contract waiting for the owner.
 	contract *gateContract
 	started  []string // digests a review was started for
-	accepted []string // digests of the reviews an Accept reached
 	hold     chan struct{}
 	fail     error
 }
@@ -43,9 +44,9 @@ func newReviewFixture(t *testing.T, manual bool) *reviewFixture {
 	w.homeBoard = true
 	t.Cleanup(func() { v2Cards.Delete(w) })
 	f := &reviewFixture{w: w}
-	origStart, origCurrent, origShown, origAccept, origRetry := architectureContractReviewStart, architectureSessionIsCurrent, architectureSessionShown, architectureSessionAccept, architecturePrepareRetry
+	origStart, origCurrent, origRetry := architectureContractReviewStart, architectureSessionIsCurrent, architecturePrepareRetry
 	t.Cleanup(func() {
-		architectureContractReviewStart, architectureSessionIsCurrent, architectureSessionShown, architectureSessionAccept, architecturePrepareRetry = origStart, origCurrent, origShown, origAccept, origRetry
+		architectureContractReviewStart, architectureSessionIsCurrent, architecturePrepareRetry = origStart, origCurrent, origRetry
 	})
 	// Registered last, so it runs first: no background try reads a seam
 	// while it is being put back.
@@ -73,15 +74,6 @@ func newReviewFixture(t *testing.T, manual bool) *reviewFixture {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return f.contract != nil && s.SourceContractDigest == f.contract.Digest, nil
-	}
-	architectureSessionShown = func(*app.ArchitectureReviewSession) (app.ArchitectureView, bool) {
-		return app.ArchitectureView{}, true
-	}
-	architectureSessionAccept = func(_ context.Context, s *app.ArchitectureReviewSession, _ *app.ArchitectureView) (json.RawMessage, error) {
-		f.mu.Lock()
-		f.accepted = append(f.accepted, s.SourceContractDigest)
-		f.mu.Unlock()
-		return nil, nil
 	}
 	w.gateContractSource = func(context.Context) (*gateContract, error) {
 		f.mu.Lock()
@@ -126,80 +118,30 @@ func waitBoardPane(t *testing.T, w *Workspace, what string, ok func(pane string)
 	}
 }
 
-// boardEnterTwice is the owner's Accept on the open card: Enter, then Enter
-// again a moment later, read from the terminal.
-func boardEnterTwice(t *testing.T, w *Workspace) {
-	t.Helper()
-	at := time.Now()
-	for _, when := range []time.Time{at, at.Add(2 * confirmPause)} {
-		ev := KeyEvent{Type: KeyEnter, At: when}
-		w.countKey(ev)
-		if !w.handleBoardKey(ev) {
-			t.Fatalf("the card did not take Enter: %q", dvOutput(w))
-		}
-	}
-}
-
-func (f *reviewFixture) pane() string { return boardPane(f.w) }
-
 func (f *reviewFixture) wait(t *testing.T, what string, ok func(pane string) bool) string {
 	t.Helper()
 	return waitBoardPane(t, f.w, what, ok)
 }
 
-func (f *reviewFixture) counts() (started, accepted []string) {
+func (f *reviewFixture) starts() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]string(nil), f.started...), append([]string(nil), f.accepted...)
-}
-
-func (f *reviewFixture) enterTwice(t *testing.T) {
-	t.Helper()
-	boardEnterTwice(t, f.w)
-}
-
-func (f *reviewFixture) waitAccepted(t *testing.T, digest string) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, accepted := f.counts(); len(accepted) > 0 && accepted[len(accepted)-1] == digest {
-			return
-		}
-		if time.Now().After(deadline) {
-			_, accepted := f.counts()
-			t.Fatalf("the Accept never reached the review of %s: accepted %v, answer %q", digest, accepted, dvOutput(f.w))
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	return append([]string(nil), f.started...)
 }
 
 const (
-	paneReady     = "Enter, then Enter again a moment later, accepts it here"
+	paneReady     = "Review link: http://"
 	panePreparing = "The review is being prepared"
 )
 
-// neverBoth fails when the card offers the Accept and denies it at once, as
-// the first live card did ("press Enter, then Enter again" over "Enter:
-// nothing here").
-func neverBoth(t *testing.T, pane string) {
+func assertBrowserOnlyArchitecture(t *testing.T, pane string) {
 	t.Helper()
-	if strings.Contains(pane, "Enter: nothing here") {
-		t.Fatalf("an architecture card says Enter does nothing here:\n%s", pane)
-	}
-	offers := strings.Contains(pane, paneReady)
-	waits := strings.Contains(pane, panePreparing) || strings.Contains(pane, "could not be prepared") || strings.Contains(pane, "no review is open yet")
-	if offers == waits {
-		t.Fatalf("the card must say exactly one of ready and not ready (ready %v, not ready %v):\n%s", offers, waits, pane)
+	if strings.Contains(pane, "Enter:") || !strings.Contains(pane, "Open the review in your browser to accept the architecture.") {
+		t.Fatalf("architecture card must direct acceptance to the browser:\n%s", pane)
 	}
 }
 
-// The first live trial: the owner had the requirements card open, confirmed
-// it, and the architecture card took its place. Nothing prepared a review
-// for it, so Enter did nothing for a minute and a half, until the card was
-// closed and opened again. The card now prepares its review whatever
-// brought it into focus, says so while it does, and accepts on the same
-// open card. Auto and Manual take the same path.
-func TestArchitectureCardPreparesItsReviewAndAcceptsWithoutReopening(t *testing.T) {
+func TestArchitectureCardPreparesItsReviewWithoutReopening(t *testing.T) {
 	for _, mode := range []string{"auto", "manual"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newReviewFixture(t, mode == "manual")
@@ -209,16 +151,16 @@ func TestArchitectureCardPreparesItsReviewAndAcceptsWithoutReopening(t *testing.
 			f.submit(t, 1, "sha256:rev1")
 			// Focus reaches the card by succession: o was never pressed on it.
 			w.boardUI.decisionFocus, w.boardUI.decisionKey, w.boardUI.decisionRev = focusDecision, "", "architecture:wordcount-architecture:1:sha256:rev1"
-			pane := f.wait(t, "the start of the review", func(string) bool { started, _ := f.counts(); return len(started) == 1 })
-			neverBoth(t, pane)
-			if !strings.Contains(pane, panePreparing) || !strings.Contains(pane, "Review link: the review is being prepared") || !strings.Contains(pane, "Enter: not yet; the review is being prepared") {
+			pane := f.wait(t, "the start of the review", func(string) bool { started := f.starts(); return len(started) == 1 })
+			assertBrowserOnlyArchitecture(t, pane)
+			if !strings.Contains(pane, panePreparing) || !strings.Contains(pane, "Review link: the review is being prepared") {
 				t.Fatalf("the card does not say its review is being prepared:\n%s", pane)
 			}
 			// Enter while it is being prepared accepts nothing and says why.
 			ev := KeyEvent{Type: KeyEnter, At: time.Now()}
 			w.countKey(ev)
 			w.handleBoardKey(ev)
-			if w.v2PlanArmed() != "" || dvOutput(w) != architecturePreparing {
+			if w.v2PlanArmed() != "" || !strings.Contains(dvOutput(w), "in the browser") {
 				t.Fatalf("Enter before the review was ready: armed %q, answer %q", w.v2PlanArmed(), dvOutput(w))
 			}
 			if w.boardUI.decisionFocus != focusDecision {
@@ -227,24 +169,20 @@ func TestArchitectureCardPreparesItsReviewAndAcceptsWithoutReopening(t *testing.
 			close(hold)
 			// The same open card changes by itself.
 			pane = f.wait(t, "the ready card", func(p string) bool { return strings.Contains(p, paneReady) })
-			neverBoth(t, pane)
-			if !strings.Contains(pane, "token=review-of-sha256:rev1") || !strings.Contains(pane, "Enter: accept here") {
+			assertBrowserOnlyArchitecture(t, pane)
+			if !strings.Contains(pane, "token=review-of-sha256:rev1") {
 				t.Fatalf("the ready card:\n%s", pane)
 			}
-			f.enterTwice(t)
-			f.waitAccepted(t, "sha256:rev1")
-			if started, _ := f.counts(); len(started) != 1 {
+
+			if started := f.starts(); len(started) != 1 {
 				t.Fatalf("the review was started %d times: %v", len(started), started)
 			}
 		})
 	}
 }
 
-// The second live trial: architecture revision 2 could never be accepted
-// from the terminal. The review of revision 1 was still open, so the card
-// of revision 2 showed that review's link, prepared nothing and offered no
-// Enter. o, Enter, Enter accepts a revision as it accepts the first.
-func TestArchitectureRevisionIsAcceptedFromTheTerminal(t *testing.T) {
+// A revision gets its own review link even while the prior review is open.
+func TestArchitectureRevisionLinksToItsOwnReview(t *testing.T) {
 	for _, mode := range []string{"auto", "manual"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newReviewFixture(t, mode == "manual")
@@ -254,8 +192,7 @@ func TestArchitectureRevisionIsAcceptedFromTheTerminal(t *testing.T) {
 				t.Fatalf("o did not open the architecture card: %q", dvOutput(w))
 			}
 			f.wait(t, "the ready card of revision 1", func(p string) bool { return strings.Contains(p, paneReady) })
-			f.enterTwice(t)
-			f.waitAccepted(t, "sha256:rev1")
+
 			w.closeDecisionFocus()
 			m := w.marshalSession()
 			m.mu.Lock()
@@ -278,15 +215,13 @@ func TestArchitectureRevisionIsAcceptedFromTheTerminal(t *testing.T) {
 				t.Fatalf("o did not open the card of revision 2: %q", dvOutput(w))
 			}
 			pane := f.wait(t, "the ready card of revision 2", func(p string) bool { return strings.Contains(p, paneReady) })
-			neverBoth(t, pane)
+			assertBrowserOnlyArchitecture(t, pane)
 			if !strings.Contains(pane, "token=review-of-sha256:rev2") || strings.Contains(pane, "review-of-sha256:rev1") {
 				t.Fatalf("the card of revision 2 is not on its own review:\n%s", pane)
 			}
-			f.enterTwice(t)
-			f.waitAccepted(t, "sha256:rev2")
-			started, accepted := f.counts()
-			if strings.Join(started, " ") != "sha256:rev1 sha256:rev2" || strings.Join(accepted, " ") != "sha256:rev1 sha256:rev2" {
-				t.Fatalf("started %v, accepted %v", started, accepted)
+
+			if started := f.starts(); strings.Join(started, " ") != "sha256:rev1 sha256:rev2" {
+				t.Fatalf("started %v", started)
 			}
 			m.mu.Lock()
 			now := m.architecture
@@ -312,15 +247,15 @@ func TestArchitectureCardSaysWhyItsReviewIsNotReadyAndTriesAgain(t *testing.T) {
 	pane := f.wait(t, "the ready card after a failed try", func(p string) bool {
 		if strings.Contains(p, "The review could not be prepared: the Marshal chat is not running.") {
 			saw = true
-			neverBoth(t, p)
+			assertBrowserOnlyArchitecture(t, p)
 		}
 		return strings.Contains(p, paneReady)
 	})
-	neverBoth(t, pane)
+	assertBrowserOnlyArchitecture(t, pane)
 	if !saw {
 		t.Fatal("the card never said why the review could not be prepared")
 	}
-	if started, _ := f.counts(); len(started) != 2 {
+	if started := f.starts(); len(started) != 2 {
 		t.Fatalf("the review was started %d times, want a failed try and one more: %v", len(started), started)
 	}
 	for _, n := range w.noteList() {
@@ -328,6 +263,57 @@ func TestArchitectureCardSaysWhyItsReviewIsNotReadyAndTriesAgain(t *testing.T) {
 			t.Fatalf("a try made for the open card was reported in Activity: %q", n.Text)
 		}
 	}
-	f.enterTwice(t)
-	f.waitAccepted(t, "sha256:rev1")
+
+}
+
+func submitBrowserArchitectureAccept(t *testing.T, link string) (int, map[string]json.RawMessage) {
+	t.Helper()
+	target, err := url.Parse(link)
+	if err != nil {
+		t.Fatal("invalid review link")
+	}
+	token := target.Query().Get("token")
+	target.RawQuery = ""
+	call := func(method, path string, body []byte) (int, map[string]json.RawMessage) {
+		t.Helper()
+		target.Path = path
+		req, err := http.NewRequestWithContext(t.Context(), method, target.String(), bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var data map[string]json.RawMessage
+		if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, data
+	}
+	status, state := call(http.MethodGet, "/api/review", nil)
+	if status != http.StatusOK {
+		t.Fatalf("read architecture review: status %d", status)
+	}
+	status, design := call(http.MethodGet, "/api/design", nil)
+	if status != http.StatusOK {
+		t.Fatalf("read design review: status %d", status)
+	}
+	payload := map[string]json.RawMessage{"action": json.RawMessage(`"approve"`)}
+	for _, key := range []string{"protocol_version", "revision", "digest", "builders_digest", "language", "ui_digest"} {
+		if value := state[key]; value != nil {
+			payload[key] = value
+		}
+	}
+	if digest := design["digest"]; digest != nil {
+		payload["design_digest"] = digest
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return call(http.MethodPost, "/api/review", raw)
 }

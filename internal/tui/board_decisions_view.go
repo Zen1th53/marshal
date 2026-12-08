@@ -99,9 +99,8 @@ func (w *Workspace) openDecisionFocusOn(want, key string) bool {
 }
 
 // prepareArchitectureLink makes the review of an architecture card ready,
-// without a browser, so the card shows its link as text and Enter accepts
-// on it. Only a review built from the pending project contract is prepared:
-// it needs no model turn (ensureArchitectureReview).
+// so the card can show the browser link as text. Preparing a review of
+// the pending project contract needs no model turn (ensureArchitectureReview).
 func (w *Workspace) prepareArchitectureLink(d v2Decision) {
 	if d.kind != decisionArchitecture {
 		return
@@ -343,7 +342,6 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 			out = append(out, s)
 		}
 	}
-	accepts := slices.ContainsFunc(d.Actions, func(k vm.Key) bool { return k.Key == "⏎" })
 	switch {
 	case d.Link != "":
 		out = append(out, "Review link: "+d.Link)
@@ -357,17 +355,6 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	}
 	out = append(out, "", "CHOICES")
 	enter := "nothing here; use a key below"
-	if d.Kind == decisionArchitecture && !accepts {
-		switch {
-		case review.ready:
-		case review.contract && review.failed != "":
-			enter = "tries to prepare the review again"
-		case review.contract:
-			enter = "not yet; the review is being prepared"
-		default:
-			enter = "nothing yet; a opens the review"
-		}
-	}
 	typed := map[string]vm.Choice{}
 	for _, c := range d.Choices {
 		typed[c.Key] = c
@@ -386,22 +373,17 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 		out = append(out, keyLine(vm.Key{Key: "r", Label: c.Label}, c.ID))
 	}
 	if d.Kind == decisionArchitecture {
-		// The card offers Enter or says what it waits for.
 		switch {
-		case accepts:
-			out = append(out, "Only you accept the architecture: Enter, then Enter again a moment later, accepts it here; a opens the same review in your browser, where Accept does the same.")
-		case review.ready:
 		case review.contract && review.failed != "":
-			out = append(out, "Only you accept the architecture. The review could not be prepared: "+strings.TrimRight(review.failed, ". ")+". Marshal tries again by itself while this card is open, and Enter tries at once; a opens the review in your browser.")
-		case review.contract:
-			out = append(out, "Only you accept the architecture. The review is being prepared: wait a moment, this card changes by itself and then offers Enter to accept it here. a opens the same review in your browser.")
-		default:
-			out = append(out, "Only you accept the architecture, and no review is open yet. Press a to open it in your browser; while it is open, this card offers Enter to accept it here too.")
+			out = append(out, "The review could not be prepared: "+strings.TrimRight(review.failed, ". ")+". Marshal tries again while this card is open.")
+		case review.contract && !review.ready:
+			out = append(out, "The review is being prepared.")
 		}
+		out = append(out, "Open the review in your browser to accept the architecture.")
 	}
 	if confirming {
 		out = append(out, "", "A confirmation is open: Enter confirms, Esc cancels.")
-	} else {
+	} else if d.Kind != decisionArchitecture {
 		out = append(out, "", "Enter: "+enter)
 	}
 	out = append(out, "Bound to "+d.Revision)

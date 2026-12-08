@@ -144,22 +144,12 @@ running to draft the structure of a project that already has source,
 when no architecture is accepted or waiting. You can accept the
 structure as shown or have the Marshal name and describe the parts.
 
-**In the terminal:**
-
-1. Press `o` on the Board. The **Accept architecture** card opens. It shows a short summary and the review link as text.
-2. Press `Enter`. The footer says "Press Enter again a moment later to accept this architecture as the card shows it. Any other key cancels."
-3. Wait a moment, then press `Enter` again. The architecture is accepted.
-
-If the card does not offer `Enter`, no review is open yet: press `a` to open it, then `Enter`, and `Enter` again a moment later. If the architecture changed between your two presses, the Accept is refused and you press `Enter` again. An `Enter` pressed too soon is refused too, and the footer says so.
-
-**In the browser:**
-
-1. Press `a` on the Board (or select **Open in browser** on the Web Board's card). The architecture opens in your browser.
-2. Review it and select **Accept architecture** there.
+1. Press `o` on the terminal Board to see the **Accept architecture** card. Press `a` there or select **Open in browser** on the Web Board.
+2. Review the architecture in your browser and select **Accept architecture**.
 
 Only you can accept: the Marshal is never asked to. **In Auto, accepting starts the work**: the Marshal writes the task plan, approves it itself and starts the workers; you are not asked again before they start (`Ctrl+X` twice on the Board stops them). To ask for changes, comment in the browser, press `k` on the card, or tell the Marshal (`s`) what to change.
 
-**No browser here (SSH, tmux on a server without a display):** accept in the terminal as above. To read the drawing first, open the review from its link: the architecture card (`o`) always shows it as text. The link is kept in memory only, never in a file. Over SSH, the address is local to the remote machine: forward its port first (for example `ssh -L 37667:127.0.0.1:37667 you@server`, with the port from the link), then open the link in your local browser.
+**No browser here (SSH, tmux on a server without a display):** Open the review from its link to read and accept the architecture. The architecture card (`o`) shows the link as text once it is ready. The link is kept in memory only, never in a file. Over SSH, the address is local to the remote machine: forward its port first (for example `ssh -L 37667:127.0.0.1:37667 you@server`, with the port from the link), then open the link in your local browser.
 
 In the default edition, each worker is given the parts its task belongs
 to. In Auto under the enforce policy, a hand-in that goes outside them

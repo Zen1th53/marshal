@@ -34,16 +34,12 @@ import (
 const marshalUsage = `Marshal mode — one model plans with you, then marshals the work to other agents.
   /marshal                         Show status and usage
   /marshal chat                    Open a conversation with the Marshal
-  /marshal architecture [goal|list]     Open the view-only architecture diagram in your browser
+  /marshal architecture [goal]      Open the view-only architecture diagram in your browser
   /marshal web                     Open this Board in your browser (this computer only; keys and chat messages work as in the terminal)
   /marshal web copy                Copy a new one-use Web Board link to the clipboard (pbcopy on macOS)
   /marshal draft discard           Discard an unimported draft and reopen chat
   /marshal draft discard stored    Discard the current stored draft
   /marshal <goal>                  In Auto, draft a plan for the goal; governed tasks need current Process 04 evidence
-  /marshal import <TASK-id> <check>  Review a finished CLI task through normal approval and merge
-    Check is the raw shell text after TASK-id; quotes and spacing are preserved.
-    Example: /marshal import TASK-123 test "$(cat hello.txt)" = "hello world"
-    Do not wrap the whole check in an extra pair of quotes.
   /marshal use-plan                Run the current approved Process 04 plan through Process 05
   /marshal approve-task <approval-id>  Approve a Process 05 task paused for your decision
   /marshal approve                 Review the exact plan scope, then approve eligible work

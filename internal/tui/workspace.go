@@ -717,13 +717,13 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx := CompletionContext{
 		Commands: []string{
 			"/status", "/goal", "/mode", "/claims", "/inspect", "/approve", "/reject",
-			"/route", "/agents", "/evidence", "/why", "/msg", "/handoff", "/checkpoint",
-			"/rollback", "/budget", "/pause", "/resume", "/cancel", "/doctor", "/tasks", "/task",
+			"/route", "/agents", "/evidence", "/why", "/msg", "/handoff",
+			"/rollback", "/budget", "/pause", "/resume", "/cancel", "/doctor",
 			"/policy", "/sandbox", "/memory", "/provider", "/providers", "/harness", "/model", "/models",
-			"/effort", "/ultra", "/marshal", "/backup", "/fingerprint", "/runtime", "/store", "/export",
+			"/effort", "/ultra", "/marshal", "/backup", "/fingerprint", "/runtime", "/store",
 			"/blind", "/reinjection", "/alignment", "/optimization", "/verification", "/notify", "/diff", "/review",
-			"/codex", "/claude", "/opencode", "/agy", "/antigravity", "/mcp", "/plugin", "/plugins", "/apply", "/sessions", "/fork",
-			"/permission", "/continue", "/egress", "/roster", "/say", "/learning", "/memory-search", "/memory-stale", "/provenance", "/trust", "/fingerprints", "/playbooks", "/replay-index", "/approvals", "/approval", "/termination", "/context", "/update", "/report", "/?", "/exit",
+			"/codex", "/claude", "/opencode", "/agy", "/antigravity", "/mcp", "/plugin", "/plugins", "/apply", "/fork",
+			"/permission", "/continue", "/egress", "/roster", "/say", "/learning", "/memory-search", "/memory-stale", "/provenance", "/trust", "/fingerprints", "/playbooks", "/replay-index", "/approval", "/termination", "/context", "/update", "/report", "/?", "/exit",
 			"/search", "/features", "/skill", "/skills", "/login", "/logout", "/help", "/quit",
 			"/view", "/focus", "/takeover", "/take-over", "/stop", "/task-model",
 		},
@@ -741,10 +741,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/inspect"] = []string{"claim", "evidence", "checkpoint", "task", "handoff", "approval", "agent"}
 	compCtx.Subcommands["/diff"] = []string{"staged", "unstaged", "untracked"}
 	compCtx.Subcommands["/goal"] = []string{"create", "edit", "cancel", "diff", "version", "criteria", "constraints", "add-constraint", "rm-constraint", "donotdo", "progress"}
-	compCtx.Subcommands["/tasks"] = []string{"list", "create", "inspect", "assign", "pause", "resume", "cancel", "retry", "ownership"}
-	compCtx.Subcommands["/task"] = []string{"list", "create", "inspect", "assign", "pause", "resume", "cancel", "retry", "ownership"}
 	compCtx.Subcommands["/policy"] = []string{"network", "sandbox", "capability", "scope", "write", "audit"}
-	compCtx.Subcommands["/checkpoint"] = []string{"list", "create", "inspect", "diff"}
 	compCtx.Subcommands["/memory"] = operatorMemoryReviewSubcommands([]string{"list", "search", "provenance", "inject", "peers", "review", "request", "allow", "deny"})
 	// Second level: the agents a channel line can name, plus the keywords.
 	// Offer both the short agent command and the canonical provider name.
@@ -2367,10 +2364,12 @@ func (w *Workspace) completionShouldSubmit() bool {
 	if word == "" {
 		return true
 	}
-	// A word already typed out in full is not being completed either:
-	// "/mode" with "/mode" on offer runs on the first Enter, rather than
-	// Enter only writing the same word again (and "/task" running, not
-	// turning into "/task " beside "/tasks").
+	// The legacy /task command is still callable even when the menu only
+	// offers /task-model.
+	if strings.EqualFold(strings.TrimSpace(w.composer.Text()), "/task") {
+		return true
+	}
+	// A command already typed out in full runs on the first Enter.
 	for _, c := range w.completions {
 		if strings.EqualFold(strings.TrimSpace(c), word) {
 			return true

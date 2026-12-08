@@ -241,7 +241,7 @@ func TestHomeRunProjectionFieldsAndHiddenKeys(t *testing.T) {
 	pageMustShow(t, home, "? keys")
 	help, _, _ := v.helpOverlay(120, 1000, 0)
 	plain := StripANSI(strings.Join(help, "\n"))
-	for _, k := range []string{"?", "space", "/", "m ", "a ", "e ", "d ", "2 ", "3 ", "4 ", "5 ", "6 ", "7 ", "8 ", "Ctrl+X", "r ", "i ", "c "} {
+	for _, k := range []string{"?", "space", "/", "m ", "a ", "e ", "d ", "2 ", "3 ", "4 ", "7 ", "8 ", "Ctrl+X", "r ", "i ", "c "} {
 		if !strings.Contains(plain, k) {
 			t.Errorf("help lacks %q:\n%s", k, plain)
 		}
