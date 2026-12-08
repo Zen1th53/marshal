@@ -183,6 +183,13 @@ func readClaudeWithEvents(now time.Time, file, events string) Quota {
 	ev, ok := readClaudeEvents(now, events)
 	if ok && (!q.Known || ev.AsOf.After(q.AsOf)) {
 		q = ev
+	} else if ev.Err != "" {
+		if !q.Known {
+			q.Reason = ev.Reason
+		}
+		q.Err = ev.Err
+	} else if !q.Known && q.Err == "" && ev.Reason != "" {
+		q.Reason = ev.Reason
 	}
 	q.Email, q.Plan, q.PlanAsOf = readClaudeAccount(file)
 	return q

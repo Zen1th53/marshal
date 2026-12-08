@@ -61,16 +61,24 @@ const codex = {provider: 'codex', account: 'work', from: 'codex app-server', asO
 const secondAccount = {provider: 'codex', account: 'personal', asOf: at(0), rows: [
   {label: 'Monthly', percentLeft: 3, exactLeft: 3.4, resetsAt: at(3000)}
 ]};
-const opencode = {provider: 'opencode', rows: []};
+const opencode = {provider: 'opencode', rows: [{percentLeft: -1, source: 'no OpenCode Go limits'}]};
+const claude = {provider: 'claude', rows: [{percentLeft: -1, source: 'sign in to Claude'}]};
 const card = context.limitRows(codex, 'codex');
 const facts = context.teamProviderFacts({provider: 'codex', facts: {installation: 'Yes', version: '1.2.3', signIn: 'No', verifiedAt: at(-1), verifiedTill: at(3)}}, [codex]);
-context.renderHeaderLimits({limits: [codex, secondAccount, opencode]});
+context.renderHeaderLimits({limits: [codex, secondAccount, opencode, claude]});
 assert.match(fs.readFileSync('page/index.html', 'utf8'), /<header[\s\S]*id="t-limits"[\s\S]*<\/header>/);
 assert.match(text(card), /Account work.*codex app-server.*Daily.*0\.9% left.*bar 0\.9.*Resets in 4s.*updated 1798s ago.*Window 1d/);
 assert.match(text(card), /Weekly.*27% left/);
-assert.match(text(header), /codex 0\.9% left.*opencode Limits not exposed by opencode/);
+assert.match(text(header), /codex 0\.9% left.*opencode no OpenCode Go limits/);
 assert.match(text(facts), /Installed Yes · 1\.2\.3 Signed in No Limits readable Yes Verified Harness profile current/);
-assert.match(text(context.limitRows(opencode, 'opencode')), /Limits not exposed by opencode/);
+assert.match(text(context.limitRows(opencode, 'opencode')), /no OpenCode Go limits/);
+assert.match(text(header), /claude sign in to Claude/);
+assert.match(text(context.limitRows(claude, 'claude')), /sign in to Claude/);
+const go = {...opencode, from: 'OpenCode Go', rows: [
+  {window: '5h', percentLeft: 65, resetsAt: at(3600)},
+  {window: 'weekly', percentLeft: 42, resetsAt: at(36000)}
+]};
+assert.match(text(context.limitRows(go, 'opencode')), /OpenCode Go.*65% left.*42% left/);
 
 now += 2000;
 context.tickLimits(now);
@@ -89,6 +97,8 @@ assert.match(text(facts), /Harness profile expired/);
 const failed = context.limitRows({...codex, asOf: at(0), err: 'Codex did not respond'}, 'codex');
 context.tickLimits(start);
 assert.match(text(failed), /Stale.*Limit read failed\. Codex did not respond.*0\.9% left/);
+context.renderHeaderLimits({limits: [go]});
+assert.match(text(header), /opencode 5h 65% left · weekly 42% left/);
 const legacy = context.limitRows({rows: [{window: '5h', percentLeft: 22, observedAt: at(-3), resetsAt: at(30)}]}, 'claude');
 context.tickLimits(start);
 assert.match(text(legacy), /5-hour window.*22% left.*Resets in 30s.*updated 3s ago/);

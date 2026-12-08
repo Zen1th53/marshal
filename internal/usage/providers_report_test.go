@@ -51,7 +51,7 @@ func TestClaudeLimitsFromRateLimitEvent(t *testing.T) {
 		t.Fatalf("after reset: %+v", q)
 	}
 	q = readClaudeWithEvents(time.Unix(1795370400, 0), claudeJSON, cache)
-	if q.Known || q.Reason != ReasonNotReported || len(q.Windows) != 0 {
+	if q.Known || q.Reason != ReasonReset || len(q.Windows) != 0 {
 		t.Fatalf("at final reset: %+v", q)
 	}
 	if _, ok := q.Binding(); ok {

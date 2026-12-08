@@ -1061,26 +1061,21 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	}
 	for _, l := range b.Limits {
 		var rows []string
-		if l.Provider == "opencode" {
-			rows = append(rows, usage.OpencodeLimitsNotExposed)
-		} else {
-			for _, row := range l.Rows {
-				label := strings.TrimSpace(row.Family + " " + row.Window)
-				var text string
-				switch {
-				case row.PercentLeft >= 0:
-					text = v.pctTone(fmt.Sprintf("%d%% left", row.PercentLeft), row.PercentLeft)
-				case row.Source == usage.ReasonDisabled || row.Source == usage.ClaudeLimitsNotReported:
-					text = row.Source
-				default:
-					text = "unknown"
-					label = firstSet(label, "window")
-				}
-				if !row.ResetsAt.IsZero() {
-					text += " resets " + readinessResetClock(row.ResetsAt, now)
-				}
-				rows = append(rows, strings.TrimSpace(label+" "+text))
+		for _, row := range l.Rows {
+			label := strings.TrimSpace(row.Family + " " + row.Window)
+			var text string
+			switch {
+			case row.PercentLeft >= 0:
+				text = v.pctTone(fmt.Sprintf("%d%% left", row.PercentLeft), row.PercentLeft)
+			case label == "" || row.Source == usage.ReasonDisabled:
+				text = firstSet(row.Source, "unknown")
+			default:
+				text = "unknown"
 			}
+			if !row.ResetsAt.IsZero() {
+				text += " resets " + readinessResetClock(row.ResetsAt, now)
+			}
+			rows = append(rows, strings.TrimSpace(label+" "+text))
 		}
 		who := l.Provider
 		if account := cleanBoard(accountLine(firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {

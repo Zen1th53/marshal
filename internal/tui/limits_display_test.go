@@ -71,15 +71,16 @@ func TestHomeMarshalMarksStaleLimits(t *testing.T) {
 
 func TestUnexposedOpencodeWording(t *testing.T) {
 	now := time.Now()
-	want := "Limits not exposed by opencode"
-	got := readinessLimitsText(now, vm.ProviderLimits{Provider: "opencode", Rows: []vm.LimitRow{{PercentLeft: -1}}})
+	q := usage.Unexposed("opencode")
+	want := "no OpenCode Go limits"
+	got := readinessLimitsText(now, providerLimits("opencode", q, true, now))
 	if !strings.Contains(got, want) || strings.Contains(got, "window unknown") {
 		t.Errorf("Readiness shows %q, want %q", got, want)
 	}
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false), now: now}
 	for _, width := range []int{80, 140} {
 		m := providerPaint{Snap: providerSnapshot{Loaded: true, At: now,
-			Providers: []viewdata.ProviderStatus{{Provider: "opencode"}}}}
+			Providers: []viewdata.ProviderStatus{{Provider: "opencode"}}}, Quotas: map[string]usage.Quota{"opencode": q}}
 		lines, _ := v.providerLines(m, width)
 		line := StripANSI(lines[4])
 		if !strings.Contains(line, want) {

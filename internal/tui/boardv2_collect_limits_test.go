@@ -168,7 +168,7 @@ func TestLimitRowsClaudeNotReported(t *testing.T) {
 		t.Fatalf("claude = %+v", l)
 	}
 	r := l.Rows[0]
-	if r.PercentLeft != -1 || r.Source != "Claude has not reported limits" || !r.ResetsAt.IsZero() || r.Drives || r.Window != "" {
+	if r.PercentLeft != -1 || r.Source != "no limits reported" || !r.ResetsAt.IsZero() || r.Drives || r.Window != "" {
 		t.Fatalf("claude row = %+v; a limit not reported is -1, never a number", r)
 	}
 	if l.State != vm.LimitUsable {
@@ -179,13 +179,13 @@ func TestLimitRowsClaudeNotReported(t *testing.T) {
 func TestLimitRowsOpencodeNotExposed(t *testing.T) {
 	in := liveLimitsIn("gemini-4-argon-high")
 	l := limitsFor(t, buildV2Limits(in), "opencode")
-	if l.State != vm.LimitNotChecked || len(l.Rows) != 1 || l.Rows[0].PercentLeft != -1 || l.Rows[0].Source != "Limits not exposed by opencode" {
+	if l.State != vm.LimitNotChecked || len(l.Rows) != 1 || l.Rows[0].PercentLeft != -1 || l.Rows[0].Source != "no OpenCode Go limits" {
 		t.Fatalf("opencode = %+v", l)
 	}
 	// Before the first reading every provider's limits are not checked.
 	in.Quotas = nil
 	for _, l := range buildV2Limits(in) {
-		if len(l.Rows) != 1 || l.Rows[0].Source != "not checked" || l.Rows[0].PercentLeft != -1 {
+		if len(l.Rows) != 1 || l.Rows[0].Source != usage.CheckingLimits || l.Rows[0].PercentLeft != -1 {
 			t.Fatalf("%s before a reading = %+v", l.Provider, l)
 		}
 	}
@@ -233,7 +233,7 @@ func TestLimitsAgyNotSignedIn(t *testing.T) {
 	in := liveLimitsIn("gemini-4-argon-high")
 	in.Quotas["agy"] = usage.Quota{Provider: "agy", Reason: usage.ReasonNotSignedIn, Offer: []usage.ModelGroup{{Name: "Gemini 4", Offered: true}}}
 	l := limitsFor(t, buildV2Limits(in), "agy")
-	if l.State != vm.LimitNotSignedIn || !strings.Contains(l.Reason, "not signed in") || len(l.Rows) != 1 || l.Rows[0].Source != "not signed in" || l.Rows[0].PercentLeft != -1 {
+	if l.State != vm.LimitNotSignedIn || !strings.Contains(l.Reason, "not signed in") || len(l.Rows) != 1 || l.Rows[0].Source != "sign in to agy" || l.Rows[0].PercentLeft != -1 {
 		t.Fatalf("agy = %+v", l)
 	}
 	for _, w := range buildV2Workers(in) {
@@ -400,7 +400,7 @@ func TestArchitectureBuilderLimitsUseTheBoardReading(t *testing.T) {
 		w.usage.quotas = append(w.usage.quotas, q)
 	}
 	limits := w.architectureReviewHooks().BuilderLimits()
-	if limits["codex"] != "8% left" || limits["agy"] != "0% left" || limits["opencode"] != usage.OpencodeLimitsNotExposed {
+	if limits["codex"] != "8% left" || limits["agy"] != "0% left" || limits["opencode"] != "no OpenCode Go limits" {
 		t.Fatalf("picker limits from the Board's snapshot: %v", limits)
 	}
 }

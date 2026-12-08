@@ -141,6 +141,7 @@ func (p *observedTaskProvider) Run(ctx context.Context, request adapter.Request)
 	}
 	started := time.Now()
 	result, err := p.Adapter.Run(context.WithValue(ctx, providerTurnKey{}, true), request)
+	defer p.runtime.workerQuotaFinished(p.provider)
 	// Release before recording observations (which use the same SQLite store).
 	execution.AcknowledgeWorkerLaunch(ctx)
 	if err != nil || result.ExitCode != 0 || result.Status == adapter.StatusFailure {

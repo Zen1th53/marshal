@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
@@ -71,7 +72,7 @@ type Runtime struct {
 
 	executionHostActive        bool
 	ownerLock                  *os.File
-	pollingService             *PollingService
+	pollingService             atomic.Pointer[PollingService]
 	ownerMu                    sync.Mutex
 	closed                     bool
 	closeErr                   error
@@ -926,9 +927,8 @@ func (r *Runtime) Close() error {
 		if r.closed {
 			return r.closeErr
 		}
-		if r.pollingService != nil {
-			r.pollingService.Stop()
-			r.pollingService = nil
+		if service := r.pollingService.Swap(nil); service != nil {
+			service.Stop()
 		}
 		// Admission shares ownerMu with Close. Join owned checks while their
 		// store and egress scopes remain available for durable settlement.

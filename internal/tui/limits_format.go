@@ -175,9 +175,57 @@ func limitReason(q usage.Quota) string {
 		return p + "'s last usage report is more than a day old"
 	case usage.ReasonReset:
 		return "the limit reset since " + p + " last reported it"
+	case usage.ReasonNotSignedIn, usage.ReasonQuotaDenied:
+		return q.UnknownLabel()
 	default:
 		return p + "'s usage report could not be read"
 	}
+}
+
+// additionalLimitWindows lists the other reported periods in the same bucket.
+func additionalLimitWindows(q usage.Quota, selected usage.Window, now time.Time) []usage.Window {
+	if q.Provider == "agy" {
+		return nil
+	}
+	var windows []usage.Window
+	for _, w := range q.Windows {
+		if w != selected && w.LimitID == selected.LimitID && reportedLimitWindow(w) && w.ResetsAt.After(now) {
+			windows = append(windows, w)
+		}
+	}
+	return windows
+}
+
+func limitAction(q usage.Quota) string {
+	switch q.Reason {
+	case usage.ReasonNotSignedIn:
+		switch q.Provider {
+		case "claude":
+			return "Run claude auth login, or open Claude Code to renew your login."
+		case "codex":
+			return "Run codex login for this Codex home."
+		}
+	case usage.ReasonQuotaCredentials:
+		if q.Provider == "claude" {
+			return "Check Claude Code's saved login. On macOS, check access to the login Keychain."
+		}
+	case usage.ReasonGoKeyRejected:
+		return "Reconnect your OpenCode account or Go key with opencode auth login."
+	case usage.ReasonQuotaDenied:
+		return "Open /usage in Claude Code or check usage access with your organization."
+	}
+	switch q.Provider {
+	case "claude":
+		if q.Reason == usage.NotExposed {
+			return "Check limits in your API provider's console."
+		}
+		return "Open /usage in Claude Code to check this account."
+	case "opencode":
+		return "Check your plan in OpenCode Console or connect an active Go key."
+	case "codex":
+		return "Use Refresh limits to ask Codex for a new reading."
+	}
+	return ""
 }
 
 // offerText describes a provider that reports which model families it can
