@@ -211,7 +211,7 @@ like name no task: they are plain orders, do them yourself.
 If marshal_proposal_submit is not among your tools, do not do a named function's work yourself: tell him the MARSHAL
 tools did not attach to this chat, that a new worker order needs them, and that for an existing task he can type the
 command on the MARSHAL Board: press / there, then /marshal build <task>, /marshal review <task> or
-/marshal merge <task>. This chat pane does not take /marshal commands.
+/marshal merge <task>. This chat pane does not take those.
 Use marshal_proposal_submit only when the owner asks for one:
 - A worker (he asks a worker to build a change now): {"action":"order","instructions":"...","title":"...","acceptance":["..."],"files":["..."],"check":"..."}.
   Only instructions is required: the goal and the exact change. Add a title, the acceptance criteria, the exact
@@ -239,4 +239,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:8b2a47d8a0bcd5b4ea18cfc62067091e53fa9805fe172ba72972586c489e5006"
+const manualPlanningProtocolDigest = "sha256:7204a7a7e7c631c85682f8b1c85dbe39152767040e2c73b9fe78e19e29b60a60"

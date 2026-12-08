@@ -7996,7 +7996,7 @@
     },
     {
       "path": "internal/constitution/marshal_manual_protocol_extreme_test.go",
-      "sha256": "15c4476f1efb0e09ac21c1382efd2c0984bc8660ceb58fe8253942064422da1c",
+      "sha256": "fb10382cecf0e95083bc65f631834b3d78cde2da700a20c859c14a2b666436a3",
       "bytes": 2404
     },
     {
@@ -8056,8 +8056,8 @@
     },
     {
       "path": "internal/constitution/protocol_extreme.go",
-      "sha256": "9e06cccaa40f67a23a252ccc6f66168dce1171d90405122e6aebfceaf285e253",
-      "bytes": 17294
+      "sha256": "0aee4f8655261149ce1aa7844a364532babe6dfd9a48ae5fc15a95bf09e4835e",
+      "bytes": 17282
     },
     {
       "path": "internal/constitution/protocol_extreme_test.go",
