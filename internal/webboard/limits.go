@@ -42,12 +42,7 @@ func (s *Server) serveLimitsRefresh(w http.ResponseWriter, q *http.Request, req 
 	s.actMu.Lock()
 	if s.ctx.Err() != nil || !s.authorized(q) {
 		s.actMu.Unlock()
-		refuse(w, http.StatusUnauthorized, "Reopen the Board to authenticate.")
-		return
-	}
-	if s.actionsPaused() {
-		s.actMu.Unlock()
-		refuse(w, http.StatusForbidden, actionsPausedText)
+		refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 		return
 	}
 	requests := (*fn)()

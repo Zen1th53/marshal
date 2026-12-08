@@ -27,13 +27,20 @@
   }
   function auth() { return { "Authorization": "Bearer " + token }; }
 
+  var linkReusedMessage = "A Board link was reused, so this page lost access. Press w in the terminal for a new link, or run /marshal web copy.";
+
+  function loseSession(reused) {
+    token = null;
+    arvHanded = "";
+    clearTimeout(retryTimer);
+    try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
+    disconnected(reused ? linkReusedMessage : "This link has expired. Press w in the terminal for a new link, or run /marshal web copy.");
+  }
+
   function boardFetch(path, options) {
     return fetch(path, options).then(function (r) {
-      if (r.status === 401) {
-        token = null;
-        arvHanded = "";
-        try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
-        disconnected("This link has expired: run /marshal web in the Board for a new one.");
+      if (r.status === 401 && token) {
+        loseSession(r.headers && r.headers.get("X-Marshal-Board-Link-Reused") === "1");
       }
       return r;
     });
@@ -1790,7 +1797,6 @@
   function renderReview(f) {
     clearTimeout(arvRetry);
     if (downAt) return;
-    if (f.linkReplayed) arvHanded = "";
     var r = f.review;
     if (r) arvHanded = "";
     var key = r ? r.key : arvHanded ? "handed" : "";
@@ -3295,7 +3301,6 @@
     if (!f || f.v !== 1) { disconnected("This page does not read this Board's format; reload it."); return; }
     frame = f; frameAt = performance.now(); lastOK = new Date(); retry = 0; downAt = 0;
     $("offline").hidden = true;
-    show("link-replayed", f.linkReplayed);
     live("live", "live");
     render(f);
   }
@@ -3308,6 +3313,7 @@
       if (line.indexOf("event:") === 0) event = line.slice(6).trim();
       else if (line.indexOf("data:") === 0) data.push(line.slice(5).replace(/^ /, ""));
     });
+    if (event === "link-reused") loseSession(true);
     if (event === "board" && data.length) onFrame(data.join("\n"));
   }
 
@@ -3328,6 +3334,7 @@
       if (ended) return;
       ended = true;
       clearTimeout(watchdog);
+      if (!token) return;
       var wait = Math.min(30, Math.pow(2, retry)); retry++;
       disconnected(why + " Retrying in " + wait + "s.");
       retryTimer = setTimeout(connect, wait * 1000);
@@ -3351,6 +3358,11 @@
           while ((i = buf.indexOf("\n\n")) >= 0) {
             onBlock(buf.slice(0, i));
             buf = buf.slice(i + 2);
+          }
+          if (!token) {
+            ended = true;
+            clearTimeout(watchdog);
+            return reader.cancel();
           }
           return pump();
         });

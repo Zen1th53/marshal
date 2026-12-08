@@ -71,7 +71,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
       return { ok: !refusal, json: async () => refusal || { session } };
     },
     feedback: (_, text) => notices.push(text), refresh: async () => {},
-    toneClass: tone => tone, downAt: 0, lastOK: null,
+    toneClass: tone => tone, downAt: 0, lastOK: null, retryTimer: null,
     show: (id, on) => { node(id).hidden = !on; },
     setText: (id, text) => { node(id).textContent = text; },
     clear: el => { el.children.length = 0; return el; },
@@ -93,7 +93,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     ['  // ---- Architecture review frame', '  // ---- Architecture ---'],
     ['  function renderArchitecture(', '  // ---- Team'],
     ['  function render(f)', '  function feedback('],
-    ['  function live(', '  function onFrame('],
+    ['  function live(', '  // ---- run details'],
   ]) {
     const from = script.indexOf(start), to = script.indexOf(end, from + start.length);
     assert.ok(from >= 0 && to > from, start);
@@ -114,6 +114,8 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     location, requests, notices, replacements, removed, decoded, states,
     get workspaceReads() { return workspaceReads; },
     runTimers() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } },
+    get frame() { return context.frame; },
+    event(block) { context.onBlock(block); },
     offline: node('offline'), live: node('t-live'),
     panel: node('ar-review'), note: node('ar-review-note'), loading: node('ar-review-loading'), frames,
     get iframe() { return node('ar-review-frame'); },
@@ -267,6 +269,19 @@ test('Board auth loss unloads the iframe and invalidates outstanding lookups', a
   await inFlight.loseAuth();
   await inFlight.answer(ok(first));
   assert.equal(inFlight.iframe, null);
+});
+
+test('a replay disconnect keeps the last Board frame and explains recovery', () => {
+  const p = page();
+  p.render();
+  const last = p.frame;
+  p.event('event: link-reused\ndata: access revoked');
+  p.event('event: board\ndata: {"v":1}');
+  assert.equal(p.frame, last);
+  assert.equal(p.offline.hidden, false);
+  assert.match(p.offline.textContent, /link was reused.*Press w.*new link/);
+  assert.match(p.offline.textContent, /marshal web copy/);
+  assert.deepEqual(p.removed, ['marshal-board-session']);
 });
 
 test('an outstanding lookup cannot restore a superseded or closed review', async () => {

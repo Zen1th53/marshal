@@ -48,6 +48,7 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 			return err
 		}
 		workspace.UseHostBoard(client.OperatorBoardLink)
+		workspace.WatchHostBoardLink(client.OperatorBoardLinkReused)
 		remote = client
 	}
 	if host != nil {

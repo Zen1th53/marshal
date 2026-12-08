@@ -146,9 +146,10 @@ const ChatAskedLine = "the Marshal asked you something in chat"
 
 // Web is the Web Board's state, for the line that says where it is.
 type Web struct {
-	Running   bool // the server is up
-	Opened    bool // the browser was opened on it
-	NoDisplay bool // no display here: the link must be opened by hand (/marshal web)
+	Running    bool // the server is up
+	Opened     bool // the browser was opened on it
+	NoDisplay  bool // no display here: the link must be opened by hand (/marshal web)
+	LinkReused bool // the browser bearer was revoked after link reuse
 }
 
 // Marshal is the Marshal pane and the Marshal segment of the top bar.

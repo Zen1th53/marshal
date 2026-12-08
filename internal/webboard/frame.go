@@ -33,7 +33,6 @@ type Frame struct {
 	// Review is the architecture review the Architecture section embeds:
 	// its key and read-only flag, never its address. Absent when none is live.
 	Review       *ReviewInfo            `json:"review,omitempty"`
-	LinkReplayed bool                   `json:"linkReplayed,omitempty"`
 	Architecture *vm.ArchitectureStatus `json:"architecture,omitempty"`
 
 	LastRun bool     `json:"lastRun"`

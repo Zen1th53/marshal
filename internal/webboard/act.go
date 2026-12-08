@@ -337,11 +337,7 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		}
 	}()
 	if !s.authorized(q) {
-		refuse(w, http.StatusUnauthorized, "Reopen the Board to authenticate.")
-		return
-	}
-	if s.actionsPaused() {
-		refuse(w, http.StatusForbidden, actionsPausedText)
+		refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 		return
 	}
 	f, epoch, err := s.currentFrame()

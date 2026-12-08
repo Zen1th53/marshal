@@ -52,6 +52,9 @@ func (s *Server) serveArchitecture(w http.ResponseWriter, q *http.Request) {
 	} else {
 		snapshot, err = source.read(q.Context())
 	}
+	if !s.allowRead(w, q) {
+		return
+	}
 	if kind == "" && errors.Is(err, projectcontext.ErrReviewPending) {
 		w.WriteHeader(http.StatusNoContent)
 		return

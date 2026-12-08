@@ -86,6 +86,9 @@ func (s *Server) serveReport(w http.ResponseWriter, q *http.Request) {
 	if view.Check == nil {
 		view.Check = []string{}
 	}
+	if !s.allowRead(w, q) {
+		return
+	}
 	writeJSON(w, http.StatusOK, view)
 }
 

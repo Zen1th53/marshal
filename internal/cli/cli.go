@@ -403,7 +403,7 @@ func (c command) daemon(ctx context.Context) error {
 				exclusionWarning = credential.ExclusionReason()
 				readyMu.Unlock()
 			}
-			return api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link).WithOnListening(announceIfReady).Serve(ctx, socket)
+			return api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link, board.LinkReused).WithOnListening(announceIfReady).Serve(ctx, socket)
 		},
 	})
 

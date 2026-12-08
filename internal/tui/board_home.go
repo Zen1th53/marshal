@@ -223,6 +223,8 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 // that is shown only on demand (/marshal web, or w with no display).
 func homeWeb(web vm.Web) string {
 	switch {
+	case web.LinkReused:
+		return "Board link reused. Press w for a new link, or run /marshal web copy."
 	case web.NoDisplay:
 		return "no display here: /marshal web shows the link to open"
 	case web.Opened:

@@ -12,6 +12,7 @@ import (
 // HostBoard is the browser controller owned by the application host.
 type HostBoard interface {
 	Link() (string, error)
+	LinkReused() bool
 	Done() <-chan struct{}
 	Close()
 }

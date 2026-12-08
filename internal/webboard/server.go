@@ -60,9 +60,10 @@ type Server struct {
 	token   string
 	// links holds the unspent link secrets. spent records known used links;
 	// its value says whether the link was spent for the current bearer.
+	// Keep all current links so even an early replay revokes that bearer.
 	links        map[string]bool
 	spent        map[string]bool
-	linkReplayed bool
+	revokedToken string
 	// demo keeps one fixed link that is never spent (the demo only).
 	demo   bool
 	source Source
@@ -238,7 +239,7 @@ func (s *Server) finishDetached() {
 const closeJoinWait = time.Second
 
 // maxLinks bounds the links handed out and not yet opened, and the links
-// remembered as spent; the oldest-by-chance is dropped past it.
+// remembered from prior sessions; the oldest-by-chance is dropped past it.
 const maxLinks = 64
 
 // dropOne removes one entry of m once it holds more than maxLinks.
@@ -306,19 +307,41 @@ func (s *Server) authorized(q *http.Request) bool {
 	return equalSecret(bearer(q), token)
 }
 
-// actionsPaused keeps a replayed session connected for display while
-// withholding owner actions until a fresh terminal link renews access.
-func (s *Server) actionsPaused() bool {
+// LinkReused reports whether the terminal needs to issue a new link.
+func (s *Server) LinkReused() bool {
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
-	return s.linkReplayed
+	return s.token == "" && s.revokedToken != ""
 }
 
-const actionsPausedText = "A used Board link was refused. Press w in the terminal and open the fresh link to resume actions."
+const (
+	linkReusedText = "A Board link was reused, so this page lost access. Press w in the terminal for a new link, or run /marshal web copy."
+	openLinkText   = "Open the link the Board printed. To get a new one-time link press w on the Board, or run /marshal web in the terminal."
+)
 
-// serveSession trades each link for an API bearer once. A replay cannot
-// establish who spent it first. A fresh link issued after a replay lets the
-// terminal owner recover access and revoke the previous bearer.
+func (s *Server) sessionRequired(w http.ResponseWriter, q *http.Request) string {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="marshal-board"`)
+	s.tokenMu.Lock()
+	revoked := equalSecret(bearer(q), s.revokedToken)
+	s.tokenMu.Unlock()
+	if revoked {
+		w.Header().Set("X-Marshal-Board-Link-Reused", "1")
+		return linkReusedText
+	}
+	return openLinkText
+}
+
+// allowRead checks again after a potentially slow read before disclosing data.
+func (s *Server) allowRead(w http.ResponseWriter, q *http.Request) bool {
+	if s.authorized(q) {
+		return true
+	}
+	deny(w, http.StatusUnauthorized, s.sessionRequired(w, q))
+	return false
+}
+
+// serveSession trades each link for an API bearer once. A replay of a link
+// from the current session revokes the shared bearer and any unused links.
 func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	if !s.originAllowed(q.Header.Get("Origin")) {
 		refuse(w, http.StatusForbidden, "Open the Web Board from its own link.")
@@ -331,7 +354,7 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	fromCurrentSession, used := s.spent[presented]
 	switch {
 	case s.demo && equalSecret(presented, s.token), presented != "" && s.links[presented]:
-		recovering := s.linkReplayed
+		recovering := s.token == ""
 		if recovering {
 			fresh, err := randomToken(32)
 			if err != nil {
@@ -340,17 +363,19 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 				return
 			}
 			s.token = fresh
-			s.linkReplayed = false
 			clear(s.links)
 			for link := range s.spent {
-				s.spent[link] = false
+				if len(s.spent) > maxLinks {
+					delete(s.spent, link)
+				} else {
+					s.spent[link] = false
+				}
 			}
 			s.previews = nil
 		}
 		if !s.demo {
 			delete(s.links, presented)
 			s.spent[presented] = true
-			dropOne(s.spent)
 		}
 		token := s.token
 		s.tokenMu.Unlock()
@@ -360,15 +385,16 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"session": token})
 		return
 	case used:
-		replayed := fromCurrentSession && !s.linkReplayed
+		replayed := fromCurrentSession && s.token != ""
 		if replayed {
-			s.linkReplayed = true
+			s.revokedToken, s.token = s.token, ""
 			clear(s.links)
 		}
 		s.tokenMu.Unlock()
 		if replayed {
 			s.previews = nil
 			s.spend()
+			s.wakeStreams()
 			if access := s.review.Load(); access != nil && access.revoke != nil {
 				access.revoke()
 			}
@@ -377,13 +403,12 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, Result{
 			Status: "refused",
 			Code:   "link-already-used",
-			Text:   "This Board link was already used. Press w in the terminal and open a fresh link to renew access.",
+			Text:   "This Board link was already used. Press w in the terminal for a new link, or run /marshal web copy.",
 		})
 		return
 	}
 	s.tokenMu.Unlock()
-	w.Header().Set("WWW-Authenticate", `Bearer realm="marshal-board"`)
-	refuse(w, http.StatusUnauthorized, "Open the link the Board printed. To get a new one-time link press w on the Board, or run /marshal web in the terminal.")
+	refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 }
 
 // hostAllowed is the DNS-rebinding guard: the Host header must name this
@@ -437,12 +462,7 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 			if !s.authorized(q) {
-				h.Set("WWW-Authenticate", `Bearer realm="marshal-board"`)
-				refuse(w, http.StatusUnauthorized, "Open the link the Board printed. To get a new one-time link press w on the Board, or run /marshal web in the terminal.")
-				return
-			}
-			if s.actionsPaused() {
-				refuse(w, http.StatusForbidden, actionsPausedText)
+				refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 				return
 			}
 			s.serveAct(w, q)
@@ -471,9 +491,7 @@ func (s *Server) Handler() http.Handler {
 			s.actMu.Lock()
 			defer s.actMu.Unlock()
 		}
-		if !s.authorized(q) {
-			h.Set("WWW-Authenticate", `Bearer realm="marshal-board"`)
-			deny(w, http.StatusUnauthorized, "Open the link the Board printed. To get a new one-time link press w on the Board, or run /marshal web in the terminal.")
+		if !s.allowRead(w, q) {
 			return
 		}
 		if q.URL.Path == "/api/architecture" {
@@ -481,10 +499,6 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if q.URL.Path == "/api/architecture/review" {
-			if s.actionsPaused() {
-				deny(w, http.StatusForbidden, actionsPausedText)
-				return
-			}
 			s.serveArchitectureReview(w, q)
 			return
 		}
@@ -510,6 +524,9 @@ func (s *Server) Handler() http.Handler {
 		}
 		body, _, err := s.frame(q.Context())
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(frameWriteTimeout))
+		if !s.allowRead(w, q) {
+			return
+		}
 		if err != nil {
 			deny(w, http.StatusServiceUnavailable, "The Board frame could not be built.")
 			return
@@ -609,17 +626,10 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, err error) 
 		return nil, nil, err
 	}
 	f := FromBoard(b)
-	f.LinkReplayed = s.actionsPaused()
 	f.SettingsActions = s.settingsForFrame()
-	if f.LinkReplayed {
-		if f.SettingsActions != nil {
-			f.SettingsActions.Capabilities = nil
-		}
-	} else {
-		f.Review = s.reviewForFrame()
-		if s.sink != nil {
-			f.Act = s.mint(f, epoch)
-		}
+	f.Review = s.reviewForFrame()
+	if s.sink != nil {
+		f.Act = s.mint(f, epoch)
 	}
 	body, err = encodeFrame(f)
 	if err != nil {
@@ -629,7 +639,7 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, err error) 
 	// one wakes the stream.
 	b.Now, b.Top.Clock = time.Time{}, time.Time{}
 	kf := FromBoard(b)
-	kf.Act, kf.SettingsActions, kf.Review, kf.LinkReplayed = f.Act, f.SettingsActions, f.Review, f.LinkReplayed
+	kf.Act, kf.SettingsActions, kf.Review = f.Act, f.SettingsActions, f.Review
 	key, err = encodeFrame(kf)
 	return body, key, err
 }
@@ -721,14 +731,18 @@ func (s *Server) produce() {
 			continue
 		}
 		sent = seq
-		s.subMu.Lock()
-		for ch := range s.subs {
-			select {
-			case ch <- struct{}{}:
-			default: // the stream has a wake-up waiting already
-			}
+		s.wakeStreams()
+	}
+}
+
+func (s *Server) wakeStreams() {
+	s.subMu.Lock()
+	defer s.subMu.Unlock()
+	for ch := range s.subs {
+		select {
+		case ch <- struct{}{}:
+		default: // the stream has a wake-up waiting already
 		}
-		s.subMu.Unlock()
 	}
 }
 
@@ -769,6 +783,18 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 		}
 		return writer.Flush()
 	}
+	// Events can only reach this handler after the bearer passed the initial
+	// check. A lost bearer can receive one notice before the stream closes.
+	checkAccess := func() bool {
+		if s.authorized(q) {
+			return true
+		}
+		_ = write(func() error {
+			_, err := fmt.Fprintf(w, "event: link-reused\ndata: %s\n\n", linkReusedText)
+			return err
+		})
+		return false
+	}
 	if err := write(func() error {
 		w.WriteHeader(http.StatusOK)
 		_, err := w.Write([]byte("retry: 2000\n\n"))
@@ -776,9 +802,12 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 	}); err != nil {
 		return
 	}
+	if !checkAccess() {
+		return
+	}
 	var sent uint64
 	if body, seq, err := s.frame(q.Context()); err == nil {
-		if write(func() error { return writeEvent(w, seq, body) }) != nil {
+		if !checkAccess() || write(func() error { return writeEvent(w, seq, body) }) != nil {
 			return
 		}
 		sent = seq
@@ -792,7 +821,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 		case <-s.ctx.Done():
 			return
 		case <-beat.C:
-			if !s.authorized(q) {
+			if !checkAccess() {
 				return
 			}
 			if err := write(func() error {
@@ -802,7 +831,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 				return
 			}
 		case <-ch:
-			if !s.authorized(q) {
+			if !checkAccess() {
 				return
 			}
 			body, seq, err := s.frame(q.Context())
@@ -810,7 +839,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 				continue
 			}
 			sent = seq
-			if write(func() error { return writeEvent(w, seq, body) }) != nil {
+			if !checkAccess() || write(func() error { return writeEvent(w, seq, body) }) != nil {
 				return
 			}
 		}

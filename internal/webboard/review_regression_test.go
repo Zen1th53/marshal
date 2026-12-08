@@ -145,7 +145,7 @@ func (b *pausedActionBody) Read(p []byte) (int, error) {
 	return b.Reader.Read(p)
 }
 
-func TestLimitsRefreshRechecksPausedActionsAfterBodyRead(t *testing.T) {
+func TestLimitsRefreshRechecksRevokedBearerAfterBodyRead(t *testing.T) {
 	s := newOfflineSettingsHarness(t).s
 	queued := false
 	s.ConfigureLimitsRefresh(func() []app.LimitRefresh { queued = true; return nil })
@@ -169,7 +169,7 @@ func TestLimitsRefreshRechecksPausedActionsAfterBodyRead(t *testing.T) {
 	s.Handler().ServeHTTP(httptest.NewRecorder(), session)
 	close(resume)
 	<-done
-	if queued || w.Code != http.StatusForbidden {
+	if queued || w.Code != http.StatusUnauthorized {
 		t.Fatalf("replayed link: queued=%v, status=%d", queued, w.Code)
 	}
 }

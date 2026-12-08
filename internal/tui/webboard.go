@@ -34,13 +34,14 @@ var webBoards sync.Map // *Workspace -> *webBoardState
 type webBoardState struct {
 	startMu sync.Mutex // server setup must not hold the paint-facing lock
 
-	mu            sync.Mutex
-	server        *webboard.Server
-	closed        bool
-	remote        func(context.Context) (string, error)
-	remoteRunning bool
-	remoteHost    string
-	remoteEpoch   uint64
+	mu               sync.Mutex
+	server           *webboard.Server
+	closed           bool
+	remote           func(context.Context) (string, error)
+	remoteRunning    bool
+	remoteLinkReused bool
+	remoteHost       string
+	remoteEpoch      uint64
 	// retry is the task r would retry, noted on the input loop at each
 	// paint (noteWebRetry), "" for none.
 	retry string
@@ -58,6 +59,47 @@ func (w *Workspace) UseHostBoard(link func(context.Context) (string, error)) {
 		panic("host Board must be selected once before startup")
 	}
 	s.remote = link
+}
+
+// WatchHostBoardLink follows the host's replay notice off the paint loop.
+func (w *Workspace) WatchHostBoardLink(status func(context.Context) (bool, error)) {
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				w.refreshHostBoardLinkStatus(ctx, status)
+			}
+		}
+	})
+}
+
+func (w *Workspace) refreshHostBoardLinkStatus(ctx context.Context, status func(context.Context) (bool, error)) {
+	s := w.webBoard()
+	s.mu.Lock()
+	running, epoch := s.remoteRunning && !s.closed, s.remoteEpoch
+	s.mu.Unlock()
+	if !running {
+		return
+	}
+	check, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	reused, err := status(check)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	changed := !s.closed && s.remoteEpoch == epoch && s.remoteLinkReused != reused
+	if changed {
+		s.remoteLinkReused = reused
+	}
+	s.mu.Unlock()
+	if changed {
+		w.requestRepaint()
+	}
 }
 
 func (w *Workspace) webBoardLink() (string, error) {
@@ -83,6 +125,7 @@ func (w *Workspace) webBoardLink() (string, error) {
 			s.remoteRunning = err == nil
 			s.remoteHost = host
 			if err != nil {
+				s.remoteLinkReused = false
 				s.remoteEpoch++
 			}
 		} else if err == nil {
@@ -105,6 +148,7 @@ func (w *Workspace) hostBoardDisconnected() {
 	defer s.mu.Unlock()
 	if s.remote != nil {
 		s.remoteRunning = false
+		s.remoteLinkReused = false
 		s.remoteHost = ""
 		s.remoteEpoch++
 	}
@@ -213,14 +257,11 @@ func (w *Workspace) webState() vm.Web {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	running := s.remoteRunning && !s.closed
-	if s.server != nil {
-		select {
-		case <-s.server.Done():
-		default:
-			running = true
-		}
+	reused := running && s.remoteLinkReused
+	if server := s.runningLocalServer(); server != nil {
+		running, reused = true, server.LinkReused()
 	}
-	return vm.Web{Running: running, Opened: running && s.opened, NoDisplay: headlessDisplay()}
+	return vm.Web{Running: running, Opened: running && s.opened, NoDisplay: headlessDisplay(), LinkReused: reused}
 }
 
 // webBoardSink is the owner actions' sink for w, set in init: the action
@@ -322,7 +363,10 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 		snapshot.RedactDetails(w.webSecret)
 		return snapshot, err
 	})
-	srv.ConfigureArchitectureReview(w.webArchitectureReview, w.revokeBoardArchitectureReviews)
+	srv.ConfigureArchitectureReview(w.webArchitectureReview, func() {
+		w.revokeBoardArchitectureReviews()
+		w.requestRepaint()
+	})
 	w.mu.RLock()
 	rt, st := w.runtime, w.store
 	w.mu.RUnlock()
