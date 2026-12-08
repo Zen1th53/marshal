@@ -1,5 +1,18 @@
 # Upgrading
 
+## Upgrading to 0.7.2
+
+- In default Auto, review and accept any architecture revision that Marshal
+  drafts for delivery. The run continues automatically and still needs a
+  passing final check before delivery.
+- In Manual, worker tasks for the same goal stay in one run. Use the Board's
+  return action or `/marshal return <task> <reason>` to send work back.
+- If Marshal is killed, run `marshal` again in the project to recover the
+  session. Recovery discards uncommitted work from an interrupted build and
+  keeps committed work. The interrupted task is queued to build again.
+- While the terminal Board asks for a work mode, use `a` or `A` for Auto and
+  `m` or `M` for Manual.
+
 ## Upgrading to 0.7.1
 
 - Open **Architecture** to draft a map of existing source when the Marshal chat

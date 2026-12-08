@@ -30,7 +30,7 @@ separate Git worktrees, and you follow the run and review the architecture on th
   guarantees. Delivery still requires your architecture acceptance and a passing final check.
 - Chat leaves out internal memory requests, and ordinary messages are excluded from memory suggestions.
 
-[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md)
+[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md)
 
 ## Quick start
 

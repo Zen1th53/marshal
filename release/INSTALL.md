@@ -18,7 +18,7 @@ To do it by hand instead:
    and verify it. Continue only if the check succeeds.
 
    ```bash
-   archive=marshal_0.7.1_darwin_arm64.tar.gz
+   archive=marshal_0.7.2_darwin_arm64.tar.gz
    awk -v archive="$archive" '$2 == archive { print }' checksums.txt > marshal-checksum.txt
    # Linux
    sha256sum -c marshal-checksum.txt
