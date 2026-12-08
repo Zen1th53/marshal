@@ -505,7 +505,7 @@ func laneText(v boardVisual, l vm.Lane, now time.Time) string {
 func taskState(t vm.Task) (st model.TaskState, word, extra string) {
 	switch t.State {
 	case "merged":
-		return model.TaskMerged, "merged", ""
+		return model.TaskMerged, firstSet(t.Note, "merged"), ""
 	case "review":
 		return model.TaskReview, "in review", ""
 	case "building":

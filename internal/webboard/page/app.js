@@ -166,7 +166,7 @@
 
   // Sections are rebuilt only when what they show changed, so a frame that
   // only moved a clock does not take the focus from under the owner.
-  var sigs = {};
+  var sigs = {}, queuedChatFeedback = false;
   function changed(name, value) {
     var s = JSON.stringify(value);
     if (sigs[name] === s) return false;
@@ -249,6 +249,15 @@
   }
   // stateChips is a task's state in plain words, one chip per state: "sent
   // back 1×" and "building" are two marks, not one.
+  function manualWait(w, task) {
+    if (!w || !frame) return "";
+    var caps = (frame.settingsActions || {}).capabilities || [];
+    var m = /^\/marshal (build|review|merge) (.+)$/.exec(w.inspect || "");
+    if (!m || m[2] !== task || !caps.some(function (c) { return c.op === "manual/" + m[1] && c.taskId === task; })) return "";
+    var action = {build: "Build", review: "Review", merge: "Integrate"}[m[1]];
+    return "Choose " + action + " " + task;
+  }
+
   function stateChips(t) {
     var out = el("span", "st");
     var n = rework(t);
@@ -258,8 +267,9 @@
         if (n) add("sent back " + n + "×", "warn");
         add("building" + (t.wait ? " · " + t.wait : ""), t.wait ? "warn" : /stuck/.test(t.note || "") ? "bad" : "info");
         break;
+      case "merged": add(t.note || "merged", "ok"); break;
       case "review": add(t.note === "merging" ? "accepted, merging" : "in review", "vio"); break;
-      case "waiting": add(t.waiting ? t.waiting.label : t.note ? t.note : "waiting", /stuck/.test(t.note || "") ? "bad" : ""); break;
+      case "waiting": add(t.waiting ? manualWait(t.waiting, t.id) || pageTurn(t.waiting.label) : t.note ? t.note : "waiting", /stuck/.test(t.note || "") ? "bad" : ""); break;
       default: add(t.state || "–", /stuck/.test(t.note || "") ? "bad" : taskTone[t.state]);
     }
     return out;
@@ -283,6 +293,9 @@
   function cancelledCount(f) { return f.tasks.filter(function (t) { return t.state === "cancelled"; }).length; }
   // merged counts the task rows when the frame has them, else the plan's.
   function merged(f) { return f.tasks.length ? f.tasks.filter(function (t) { return t.state === "merged"; }).length : f.plan.done; }
+  function completionWord(f) {
+    return f.tasks.some(function (t) { return t.state === "merged" && t.note; }) ? "complete" : "merged";
+  }
   function finished(f) {
     if (f.top.state === "DONE") return true;
     return f.plan.total > 0 && f.plan.done + cancelledCount(f) >= f.plan.total && f.plan.active === 0;
@@ -399,8 +412,8 @@
     card.className = "card" + (p && !d ? " paused" : "");
     clear($("card-nodes")); clear($("card-lines")); clear($("card-tasks"));
     var more = false;
-    var kinds = { architecture: "the architecture", inbox: "a request waiting in the inbox", plan: "the plan" };
-    setText("card-who", d ? "What is decided: " + (kinds[d.kind] || (d.kind ? d.kind.replace(/[-_]/g, " ") : "this card")) + " · decided by: you, never the Marshal" :
+    var kinds = { ask: "the Marshal’s question", architecture: "the architecture", inbox: "a request waiting in the inbox", plan: "the plan" };
+    setText("card-who", d && d.kind === "ask" ? "Needs you · Choose an answer below." : d ? "What is decided: " + (kinds[d.kind] || (d.kind ? d.kind.replace(/[-_]/g, " ") : "this card")) + " · decided by: you, never the Marshal" :
       "What is decided: how the run goes on · decided by: you");
     if (d) {
       setText("card-title", d.title);
@@ -584,35 +597,49 @@
     apply();
   }
 
+  function runLabel(run) {
+    var created = /^RUN-(\d{13})\d{6}$/.exec(run || "");
+    return created ? "Run from " + new Date(Number(created[1])).toLocaleString([], {
+      month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
+    }) : run || "";
+  }
+
+  function pageTurn(text) {
+    return (text || "").replace(/the next step is yours: \/marshal plan, \/marshal architecture or \/marshal tasks/g, "Choose the next step above")
+      .replace(/ \(y, or tell the Marshal\)/g, "");
+  }
+
   function renderTop(f) {
     var t = f.top;
     setText("t-version", t.version);
     var mode = t.chooseWorkMode ? "choose mode" : t.workMode ? cap(t.workMode) : "";
     setText("t-project", (t.project || "–") + (mode ? " · " + mode : ""));
-    setText("t-run", t.run ? "· " + t.run : "");
+    setText("t-run", t.run ? "· " + runLabel(t.run) : "");
     chip($("t-state"), t.state || "–", t.stateTone);
     document.title = titleRoute + " · " + (t.state ? t.state + " · " : "") + (t.project || "Marshal") + " · Marshal Board";
     var n = f.nowLine, pill = $("you-pill");
     // A question the Marshal asked in chat is what the owner is asked for
     // takes priority over an architecture card; the Board's From-you line says it.
     var asked = asksOwner(f);
-    var needs = (!n.fromYouOK && !asked) || !!f.decision || !!f.paused;
-    var you = n.fromYou || "nothing";
+    var accept = !!n.architecturePending;
+    var architectureAction = accept || !!(f.decision && f.decision.kind === "architecture" && !asked);
+    var needs = !n.fromYouOK || !!f.decision || !!f.paused || accept;
+    var you = n.fromYouOK && accept ? "Accept the architecture" : pageTurn(n.fromYou) || "nothing";
     setText("you", you);
     pill.className = "pill" + (needs || asked ? " act" : "");
     var rt = retryTask(f);
-    pill.setAttribute("href", f.decision || f.paused ? "#home" : asked ? "#home" : rt ? "#work/" + rt : "#home");
+    pill.setAttribute("href", n.fromYouOK && accept ? "#architecture" : f.decision || f.paused || asked || n.chatPrompt ? "#home" : rt ? "#work/" + rt : "#home");
     pill.title = you;
     pill.setAttribute("aria-label", "From you: " + you + (needs || asked ? " (needs you)" : ""));
     // A dot (with words for a screen reader) where the owner must act.
-    var dots = { home: !!(f.decision || f.paused) || asked, work: !!rt,
-      architecture: !!(f.decision && f.decision.kind === "architecture" && !asked) || !!(f.review && !f.review.readOnly && !arvSeen.has(f.review.key)),
+    var dots = { home: !!(f.decision || f.paused || n.chatPrompt) || asked, work: !!rt,
+      architecture: architectureAction,
       team: f.ready.checks.some(function (c) { return c.mark !== "ok" && c.tag === "action"; }) };
     ["home", "work", "architecture", "team", "activity"].forEach(function (s) {
       $("n-" + s).querySelector(".dot").hidden = !dots[s];
     });
     setText("n-work-count", f.plan.total ? f.plan.done + "/" + f.plan.total : "");
-    if (f.plan.total) $("n-work").setAttribute("aria-label", "Work, " + f.plan.done + " of " + f.plan.total + " merged" + (dots.work ? " (needs you)" : ""));
+    if (f.plan.total) $("n-work").setAttribute("aria-label", "Work, " + f.plan.done + " of " + f.plan.total + " " + completionWord(f) + (dots.work ? " (needs you)" : ""));
     else $("n-work").removeAttribute("aria-label");
   }
 
@@ -625,13 +652,14 @@
   // ---- Home ------------------------------------------------------------------
   function heroSentence(f) {
     var n = f.nowLine;
+    if (n.chatPrompt) return n.chatPrompt;
     if (f.decision) return "The Marshal is waiting on you: " + sentence(f.decision.title);
     if (f.paused) return "The run waits for your choice." + (n.work ? " Work: " + sentence(n.work) : "");
     if (f.lastRun) return n.work + ". Tell the Marshal a new goal below.";
     var ph = phase(f);
-    if (ph === "finished") return "Finished: " + plural(merged(f), "task") + " merged" + (cancelledCount(f) ? ", " + cancelledCount(f) + " cancelled." : ".");
+    if (ph === "finished") return "Finished: " + plural(merged(f), "task") + " " + completionWord(f) + (cancelledCount(f) ? ", " + cancelledCount(f) + " cancelled." : ".");
     var parts = [];
-    if (n.marshal) parts.push("The Marshal: " + n.marshal);
+    if (n.marshal) parts.push("The Marshal: " + pageTurn(n.marshal));
     if (n.work) parts.push("Work: " + n.work);
     return parts.length ? parts.map(sentence).join(" ") : "Connected to the Board.";
   }
@@ -656,7 +684,7 @@
     renderFacts(f, ph);
     var bits = [];
     var lead = clear($("prog-lead"));
-    if (p.total) { lead.appendChild(el("b", "", String(p.done))); lead.appendChild(document.createTextNode(" of " + p.total + " merged")); }
+    if (p.total) { lead.appendChild(el("b", "", String(p.done))); lead.appendChild(document.createTextNode(" of " + p.total + " " + completionWord(f))); }
     if (p.active) bits.push([String(p.active), " active"]);
     if (p.waiting) bits.push([String(p.waiting), " waiting"]);
     if (ph === "run" || ph === "paused" || f.top.workers) bits.push([String(f.top.workers), f.top.workers === 1 ? " worker running" : " workers running"]);
@@ -674,16 +702,21 @@
     show("home-progress", p.total > 0 || !$("run-controls").hidden);
 
     $("home-empty").hidden = true;
-    var blocked = !f.decision && planningBlocked(f, "home-empty");
-    if (!blocked && ph === "norun" && !f.decision) firstRun(f);
+    var n = f.nowLine || {};
+    var blocked = !n.chatPrompt && !f.decision && planningBlocked(f, "home-empty");
+    if (n.chatPrompt) emptyBox("home-empty", "Terminal chat needs you", n.chatPrompt);
+    else if (!blocked && !f.decision && !f.paused && !n.fromYouOK && n.fromYou && (ph === "planning" || f.top.state === "YOUR TURN" && !f.top.run)) {
+      emptyBox("home-empty", "Your turn", pageTurn(n.fromYou));
+    }
+    else if (!blocked && ph === "norun" && !f.decision) firstRun(f);
     else if (!blocked && ph === "planning" && !f.decision) emptyBox("home-empty", "The Marshal is planning", "Tasks appear in Work once the plan is ready. Its steps are in Activity.");
     else if (ph === "finished") {
       var cancelled = f.tasks.filter(function (t) { return t.state === "cancelled"; }).length;
       if (f.nowLine.manualDelivered) {
         var next = f.nowLine.verificationNext;
         emptyBox("home-empty", "Delivered", f.nowLine.work + "." + (next ? " " + next + "." : ""));
-      } else emptyBox("home-empty", "Finished" + (f.top.run ? ": " + f.top.run : ""),
-        plural(f.tasks.length ? f.tasks.filter(function (t) { return t.state === "merged"; }).length : p.done, "task") + " merged" + (cancelled ?", " + cancelled + " cancelled" : ", none failed") +
+      } else emptyBox("home-empty", "Finished" + (f.top.run ? ": " + runLabel(f.top.run) : ""),
+        plural(f.tasks.length ? f.tasks.filter(function (t) { return t.state === "merged"; }).length : p.done, "task") + " " + completionWord(f) + (cancelled ?", " + cancelled + " cancelled" : ", none failed") +
         ". What next? Tell the Marshal below; the run's own branch and its final review are in the terminal Board.");
     }
     renderSummary(f, ph);
@@ -703,7 +736,7 @@
       var i = text.indexOf(" · ");
       return i < 0 ? [text, ""] : [text.slice(0, i), text.slice(i + 3)];
     }
-    var m = split(n.marshal), w = split(n.work);
+    var m = split(pageTurn(n.marshal)), w = split(n.work);
     setText("fact-marshal", m[0]); setText("fact-marshal-sub", m[1]);
     setText("fact-work", w[0]); setText("fact-work-sub", w[1] || (f.top.workers && ph === "run" ? plural(f.top.workers, "worker") + " running" : ""));
   }
@@ -815,7 +848,7 @@
   var filters = [["all", "All"], ["building", "Building"], ["review", "In review"], ["sentback", "Sent back"], ["waiting", "Waiting"], ["merged", "Merged"], ["cancelled", "Cancelled"], ["other", "Other"]];
   function renderWork(f) {
     var p = f.plan, ph = phase(f);
-    setText("work-sum", f.lastRun ? f.nowLine.work + " · read-only" : p.total ? p.done + " of " + p.total + " merged" + (p.title ? " · " + p.title : "") : p.title);
+    setText("work-sum", f.lastRun ? f.nowLine.work + " · read-only" : p.total ? p.done + " of " + p.total + " " + completionWord(f) + (p.title ? " · " + p.title : "") : p.title);
     if (changed("stages", p.stages)) {
       var ol = clear($("stages"));
       p.stages.forEach(function (s) {
@@ -912,7 +945,6 @@
     var pt = null;
     if (!t && id && f.paused) f.paused.tasks.forEach(function (x) { if (x.title.indexOf(id + " ") === 0 || x.title === id) pt = x; });
     var dr = $("drawer");
-    $("drawer").parentNode.className = "workgrid" + ((t || pt || id) ? " open" : "");
     var caps = id ? workCapabilities(f, id) : [];
     var runCap = caps.find(function (c) { return c.runId; });
     renderDrawerEvidence(id, f.top.run, t || pt, runCap && runCap.runId);
@@ -970,7 +1002,7 @@
       var p = el("p"); p.appendChild(el("b", "", x[0] + ": ")); p.appendChild(document.createTextNode(x[1])); wnote.appendChild(p);
     });
     show("dr-worker", said.length > 0);
-    if (t.waiting) kv(facts, "Waits", waitText(t.waiting) + " (" + (t.waiting.code === "unknown" ? "cause unknown, from " : "from ") + t.waiting.source + ")");
+    if (t.waiting) kv(facts, "Waits", (manualWait(t.waiting, t.id) || waitText(t.waiting)) + " (" + (t.waiting.code === "unknown" ? "cause unknown, from " : "from ") + t.waiting.source + ")");
     renderWorkControls(f, t.id, acts);
     tickLanes();
   }
@@ -990,8 +1022,10 @@
   function spark(values) {
     var svg = $("pl-spark"), ns = "http://www.w3.org/2000/svg";
     clear(svg);
-    if (!values || values.length < 2) { $("pl-spark-fig").hidden = true; return; }
-    $("pl-spark-fig").hidden = false;
+    var empty = !values || values.length < 2 || !values.some(function (v) { return v > 0; });
+    show("pl-spark-empty", empty);
+    show("pl-spark-fig", !empty);
+    if (empty) return;
     var max = Math.max.apply(null, values.concat([1])), w = 120, h = 28, step = w / (values.length - 1);
     var pts = values.map(function (v, i) { return (i * step).toFixed(1) + "," + (h - 2 - (v / max) * (h - 4)).toFixed(1); });
     var area = document.createElementNS(ns, "polygon");
@@ -1707,7 +1741,7 @@
 
   // ---- Architecture review frame -----------------------------------------------
   var reviewAddress = /^http:\/\/127\.0\.0\.1:(\d{2,5})\/\?token=[0-9a-f]{64}$/;
-  var arvKey = "", arvAsking = null, arvSeen = new Set(), arvHanded = "", arvRetry = null;
+  var arvKey = "", arvAsking = null, arvHanded = "", arvRetry = null;
 
   function validReviewAddress(url) {
     var match = typeof url === "string" && reviewAddress.exec(url);
@@ -1753,7 +1787,6 @@
     if (r) arvHanded = "";
     var key = r ? r.key : arvHanded ? "handed" : "";
     var looking = route.name === "architecture";
-    if (key && looking) arvSeen.add(key);
     if (arvAsking && arvAsking.key !== key) arvAsking = null;
     if (key === arvKey) return;
     if (arvKey) {
@@ -2489,7 +2522,7 @@
     r.defaults.forEach(function (d) { if (d.name === "approval") approval = d.value; });
     kv(dl, "Approval mode", approval || "not reported to this page yet");
     kv(dl, "Project", f.top.project || "–");
-    kv(dl, "Run", f.top.run || "no run");
+    kv(dl, "Run", runLabel(f.top.run) || "no run");
     if (f.plan.tokens) kv(dl, "Tokens this run", compact(f.plan.tokens));
     kv(dl, "Session label", r.sessionLabel || "unknown");
     kv(dl, "Budget usage", "Run ceilings use tokens, minor currency units and seconds. Zero is unlimited. Configured token and money ceilings require reported usage.");
@@ -2877,7 +2910,8 @@
   function showSettingReceipt(body, r) {
     var waiting = r.status === "queued" || r.status === "applying";
     if (r.status === "interrupted") saveInterruptedReceipt(body, r);
-    feedback(r.status === "applied" ? "ok" : waiting ? "wait" : "bad", receiptMessage(r));
+    feedback(r.code === "queued_for_chat" ? "wait" : r.status === "applied" ? "ok" : waiting ? "wait" : "bad", receiptMessage(r));
+    if (r.code === "queued_for_chat") showQueuedChatFeedback(frame);
     var saved = savedSetting();
     if (saved && saved.requestId === body.requestId) {
       clearTimeout(settingReceiptTimer);
@@ -3096,9 +3130,19 @@
     renderTeam(f); renderTeamActions(f); renderActivity(f); renderSettings(f); renderRunControls(f); renderManualPlanning(f);
     renderInterruptedReceipts();
     checkCommandPreview();
+    if (queuedChatFeedback) showQueuedChatFeedback(f);
+  }
+
+  function showQueuedChatFeedback(f) {
+    var prompt = f && f.nowLine && f.nowLine.chatPrompt;
+    var label = prompt ? "Queued. " + prompt + " Your message will wait until you answer." :
+      "Message queued. Activity shows when the chat takes it.";
+    if ($("feedback").textContent !== label) feedback("wait", label);
+    queuedChatFeedback = true;
   }
 
   function feedback(kind, text) {
+    queuedChatFeedback = false;
     var fb = $("feedback");
     fb.hidden = !text;
     fb.className = "feedback " + kind;
@@ -3154,6 +3198,7 @@
         if (body.action === "decide" && body.choice === "requirements.edit") editing = null;
         var word = res.status === "sent" ? "Sent" : res.status === "queued" ? "Queued" : res.status === "started" ? "Started" : "Done";
         feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
+        if (body.action === "say" && res.status === "queued") showQueuedChatFeedback(frame);
         if (body.action === "decide" && body.choice === "architecture.open") location.hash = "#architecture";
         return true;
       })

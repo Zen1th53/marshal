@@ -185,6 +185,11 @@ func TestManualReviewFailureKeepsHandInMergeable(t *testing.T) {
 			if err != nil || run.State != marshal.Reviewing || run.Pause != nil || run.Tasks[0].State != marshal.HandedIn {
 				t.Fatalf("after failed review = %+v, %v", run, err)
 			}
+			attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), result.RunID)
+			if err != nil || len(attempts) == 0 || attempts[0].Stage != "review" ||
+				!strings.Contains(attempts[0].Outcome, "skipped because") || !strings.Contains(attempts[0].Outcome, "model is not supported") {
+				t.Fatalf("review skip reason missing from attempt history: %+v, %v", attempts, err)
+			}
 			if _, err := r.Store().GetMarshalReview(ctx, result.RunID, result.TaskID, 1); !errors.Is(err, model.ErrNotFound) {
 				t.Fatalf("failed review wrote a decision: %v", err)
 			}
@@ -511,5 +516,34 @@ func TestManualRuntimeRowDoesNotStopTheReview(t *testing.T) {
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
 	if err != nil || strings.Contains(reply, "RUNTIME-ROW") || strings.Contains(reply, "already reviewed") || !strings.Contains(reply, "REAL-REVIEW") {
 		t.Fatalf("reply = %q, %v", reply, err)
+	}
+}
+
+func TestManualIntegrateAlreadyPresent(t *testing.T) {
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	run, rev, err := service.load(ctx, result.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := run.Tasks[0].ResultCommit
+	// The hand-in already belongs to the integration history, as when
+	// an inspection hands in the commit it inspected.
+	run.Tasks[0].BaseCommit = commit
+	if err := service.save(ctx, result.RunID, run, rev); err != nil {
+		t.Fatal(err)
+	}
+	ref := "refs/heads/" + integrationBranch(result.RunID, run)
+	if _, err := gitMarshal(ctx, service.Repository, "update-ref", ref, commit); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID)
+	if err != nil || !strings.Contains(reply, "already in the integration history") || !strings.Contains(reply, "No integration commit was needed") {
+		t.Fatalf("integration reply = %q, %v", reply, err)
+	}
+	if head, err := gitMarshal(ctx, service.Repository, "rev-parse", "HEAD"); err != nil || head != commit {
+		t.Fatalf("delivered head = %q, %v, want %s", head, err, commit)
 	}
 }

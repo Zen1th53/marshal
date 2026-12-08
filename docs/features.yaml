@@ -581,7 +581,7 @@ features:
     docs: []
     web:
       - routeOrCommand: "#work"
-        anchor: 'case "waiting": add(t.waiting ? t.waiting.label : t.note ? t.note : "waiting",'
+        anchor: 'case "waiting": add(t.waiting ? manualWait(t.waiting, t.id) || pageTurn(t.waiting.label)'
         kind: view
     tui:
       - routeOrCommand: /why

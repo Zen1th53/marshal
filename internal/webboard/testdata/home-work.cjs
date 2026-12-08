@@ -67,9 +67,11 @@ function page(hash = '#home', arg = {}) {
     if (!nodes.has(id)) nodes.set(id, new Element(tag, attrs));
   }
   new Element('div').appendChild(nodes.get('drawer'));
-  const memoryDot = new Element('span', 'hidden');
-  memoryDot.className = 'dot';
-  nodes.get('n-memory').appendChild(memoryDot);
+  for (const page of ['home', 'work', 'architecture', 'team', 'activity', 'memory']) {
+    const dot = new Element('span', 'hidden');
+    dot.className = 'dot';
+    nodes.get('n-' + page).appendChild(dot);
+  }
   const skip = new Element('a');
   Object.assign(document, {
     documentElement: new Element('html'), body: new Element('body'), getElementById: id => nodes.get(id),
@@ -90,7 +92,7 @@ function page(hash = '#home', arg = {}) {
     previewSetting = (...args) => globalThis.previews.push(args);
     if (globalThis.readMemory) evGet = globalThis.readMemory;
     globalThis.board = { renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
-      renderRunControls, renderManualPlanning, renderWorkControls, renderSettings, memLoad, memOpen,
+      renderRunControls, renderManualPlanning, renderWorkControls, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback,
       setFrame(value) { frame = value; },
       routeDrawer(value) { frame = value; render = renderDrawer; applyRoute(true); } };
   })();`), context);
@@ -565,4 +567,69 @@ test('A task in two states shows two chips, and the run controls sit in the prog
   assert.ok(panel > 0);
   assert.ok(html.indexOf('id="run-controls"') > panel);
   assert.ok(html.indexOf('id="run-controls"') < html.indexOf('id="conversation"'));
+});
+
+test('Home follows the terminal owner turn during planning', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.screen = 'planning';
+  f.top.state = 'YOUR TURN';
+  f.nowLine = { fromYou: 'the architecture is ready for you to accept', fromYouOK: false };
+  p.renderHome(f);
+  assert.match(p.get('home-empty').textContent, /Your turn/);
+  assert.doesNotMatch(p.get('home-empty').textContent, /is planning/);
+});
+
+test('Plan replies keep their line breaks and the task status can wrap beside Close', () => {
+  assert.match(css, /\.feedback\s*\{[^}]*white-space:\s*pre-wrap/);
+  assert.match(css, /\.drstate\s+\.chip\s*\{[^}]*white-space:\s*normal/);
+  assert.doesNotMatch(css, /\.workgrid\.open\s*\{[^}]*minmax\(0, 5fr\)/);
+  assert.match(html, /id="pl-spark-empty"[^>]*>No merges in the last hour/);
+});
+
+test('An open architecture review still needs Accept after it has been viewed and the decision card disappears', () => {
+  const p = page('#architecture', () => Promise.resolve({ok: false}));
+  const f = firstRunFrame();
+  f.nowLine = { fromYou: 'nothing', fromYouOK: true, architecturePending: true };
+  f.review = { key: 'draft-review', readOnly: false };
+  p.renderReview(f);
+  p.renderTop(f);
+  assert.equal(p.get('n-architecture').querySelector('.dot').hidden, false);
+  assert.match(p.get('you').textContent, /Accept/);
+  f.nowLine.architecturePending = false;
+  p.renderTop(f);
+  assert.equal(p.get('n-architecture').querySelector('.dot').hidden, true);
+});
+
+test('Home shows the terminal prompt and a queued reply explains the wait', () => {
+  const p = page();
+  const f = firstRunFrame();
+  const prompt = "Claude is asking a question in the terminal chat. Answer it there.";
+  f.nowLine = { fromYou: prompt, fromYouOK: false, chatPrompt: prompt };
+  p.renderHome(f);
+  p.showQueuedChatFeedback(f);
+  assert.match(p.get('home-empty').textContent, /Answer it there/);
+  assert.match(p.get('feedback').textContent, /Your message will wait until you answer/);
+  p.showQueuedChatFeedback({ nowLine: {} });
+  assert.doesNotMatch(p.get('feedback').textContent, /until you answer/);
+});
+
+test('The header gives timestamped runs a readable label and uses the page wording for the next step', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.top.run = 'RUN-1796746513340787000';
+  f.nowLine = { fromYou: 'the next step is yours: /marshal plan, /marshal architecture or /marshal tasks', fromYouOK: false };
+  p.renderTop(f);
+  assert.match(p.get('t-run').textContent, /Run from/);
+  assert.doesNotMatch(p.get('t-run').textContent, /1796746513340787000/);
+  assert.equal(p.get('you').textContent, 'Choose the next step above');
+});
+
+test('A zero-only merge chart displays the empty state', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.plan = { ...f.plan, title: '1 task', throughput: Array(12).fill(0) };
+  p.renderPlan(f);
+  assert.equal(p.get('pl-spark-fig').hidden, true);
+  assert.equal(p.get('pl-spark-empty').hidden, false);
 });

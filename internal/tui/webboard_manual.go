@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -179,6 +180,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			if i.Op == "manual/architecture" && goal.ID != "" && err == nil {
 				code = "manual-architecture-ready"
 			}
+			text = webManualResult(i.Op, text)
 			text = RedactContent(text, w.GetUIState().KnownSecrets)
 			if i.TargetKind != "run" && text != "" {
 				w.RecordActivity(firstLine(text))
@@ -210,4 +212,20 @@ func (w *Workspace) webStopManualAttempt(i store.WebIntent) webboard.Result {
 	}
 	w.requestRepaint()
 	return webboard.Result{Status: "done", Text: text}
+}
+
+var manualTerminalHint = regexp.MustCompile(` \(ask the Marshal to [^()\n]+, or type /marshal [^()\n]+ on the Board\)`)
+
+func webManualResult(op, text string) string {
+	switch op {
+	case "manual/goal":
+		if text == "Goal saved. Use /marshal plan to draft requirements and design." {
+			return "Goal saved. Choose Draft requirements and design to continue."
+		}
+	case "manual/tasks", "manual/tasks.import":
+		if text == "Tasks saved for the active goal. Use /marshal approve to record approval." {
+			return "Tasks saved. Choose Approve plan to record approval."
+		}
+	}
+	return manualTerminalHint.ReplaceAllString(text, "")
 }

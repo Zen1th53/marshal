@@ -56,6 +56,7 @@ type flowIn struct {
 	chatWaiting     int
 	// chatAsked is set when the Marshal's last chat turn asked the owner
 	// something and the chat's input sits idle (chatAskedIn).
+	chatPrompt   string
 	chatAsked    bool
 	limits       map[string]int
 	globalCap    int
@@ -181,6 +182,9 @@ func marshalOwnStep(b boardmodel.Board) string {
 // flowState is the top bar's state word and its tone. With a run it is the
 // classic header's run word (board_stop.go runWord) in capitals.
 func flowState(in flowIn) (string, vm.Tone) {
+	if in.chatPrompt != "" {
+		return "YOUR TURN", vm.ToneWarn
+	}
 	if in.lastRun {
 		return "READY", vm.ToneMuted
 	}
@@ -261,11 +265,15 @@ func flowNowLine(in flowIn) vm.NowLine {
 	}
 	n.FromYou, n.FromYouOK = fromYou(in)
 	n.ChatAsked = n.FromYou == vm.ChatAskedLine
+	n.ChatPrompt = in.chatPrompt
 	return n
 }
 
 // flowDoing is what the Marshal does now, in a few words.
 func flowDoing(in flowIn) string {
+	if in.chatPrompt != "" {
+		return "waiting for you in the terminal chat"
+	}
 	if in.chatBlocksPlanning() {
 		if in.plannerError != "" {
 			return plannerBlockedText
@@ -355,13 +363,17 @@ func manualDeliveryShown(in flowIn) bool {
 
 // flowWork is what the workers do: "8 running · 4 queued".
 func flowWork(in flowIn) string {
+	completion := "merged"
+	if slices.ContainsFunc(in.v.board.Events, marshal.IntegrationReusedHead) {
+		completion = "complete"
+	}
 	if manualDeliveryShown(in) {
 		c := countTasks(in.v.board.Tasks)
 		where := "delivered"
 		if branch := strings.TrimPrefix(in.run.TargetRef, "refs/heads/"); branch != "" {
 			where += " to " + cleanBoard(branch)
 		}
-		text := fmt.Sprintf("%d of %d tasks merged · %s", c.merged, c.total, where)
+		text := fmt.Sprintf("%d of %d tasks %s · %s", c.merged, c.total, completion, where)
 		if manualUnverifiedDelivery(in.run) {
 			text += " · no passing final check"
 		} else if in.run.ManualVerificationCommit != "" {
@@ -371,7 +383,7 @@ func flowWork(in flowIn) string {
 	}
 	if in.lastRun {
 		c := countTasks(in.v.board.Tasks)
-		result := fmt.Sprintf("Last run: done · %d of %d merged", c.merged, c.total)
+		result := fmt.Sprintf("Last run: done · %d of %d %s", c.merged, c.total, completion)
 		if c.cancelled > 0 {
 			result += fmt.Sprintf(" · %d cancelled", c.cancelled)
 		}
@@ -406,7 +418,7 @@ func flowWork(in flowIn) string {
 		return strings.Join(parts, " · ")
 	}
 	if c.total > 0 && c.merged == c.total-c.cancelled {
-		return fmt.Sprintf("all %d merged", c.merged)
+		return fmt.Sprintf("all %d %s", c.merged, completion)
 	}
 	return "none running"
 }
@@ -538,6 +550,9 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 const manualVerifyDelivered = "Run the approved checks on the delivered commit to verify it"
 
 func fromYou(in flowIn) (string, bool) {
+	if in.chatPrompt != "" {
+		return in.chatPrompt, false
+	}
 	if manualUnverifiedDelivery(in.run) {
 		return manualVerifyDelivered, true
 	}
@@ -720,6 +735,9 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 		}
 		if in.manual && s.State == "done" && manualStageSkipped(in, i) {
 			s.State = "skipped"
+			if i == stageRev {
+				s.Note = "Some tasks lack a recorded review"
+			}
 		}
 		if i == stageArch && in.archRev > 0 && (in.archAccepted || s.State != "todo") {
 			s.Note = strings.TrimSpace(fmt.Sprintf("rev %d %s", in.archRev, s.Note))
@@ -777,7 +795,7 @@ func throughput(evs []events.Event, runID string, now time.Time) ([]int, int) {
 	out := make([]int, buckets)
 	total := 0
 	for _, e := range evs {
-		if e.Type != events.EventTypeMarshalTaskMerged || (runID != "" && e.RunID != runID) {
+		if e.Type != events.EventTypeMarshalTaskMerged || marshal.IntegrationReusedHead(e) || (runID != "" && e.RunID != runID) {
 			continue
 		}
 		age := now.Sub(e.At)
@@ -903,6 +921,13 @@ func flowTasks(in flowIn) []vm.Task {
 		state[t.ID] = t.State
 	}
 	reviewers := taskReviewers(b.Events)
+	reviewed := manualReviewEvidence(b.Events)
+	alreadyPresent := map[string]bool{}
+	for _, e := range b.Events {
+		if e.Type == events.EventTypeMarshalTaskMerged {
+			alreadyPresent[e.TaskID] = marshal.IntegrationReusedHead(e)
+		}
+	}
 	approvals := pendingApprovals(in)
 	rows := slices.Clone(b.Tasks)
 	slices.SortStableFunc(rows, func(x, y boardmodel.TaskRow) int { return cmp.Compare(x.ID, y.ID) })
@@ -916,6 +941,9 @@ func flowTasks(in flowIn) []vm.Task {
 		switch t.State {
 		case boardmodel.TaskMerged:
 			row.State = "merged"
+			if alreadyPresent[t.ID] {
+				row.Note = "Already integrated"
+			}
 		case boardmodel.TaskReview:
 			row.State = "review"
 		case boardmodel.TaskAccepted:
@@ -939,7 +967,7 @@ func flowTasks(in flowIn) []vm.Task {
 		if row.State == "building" {
 			row.Provider = laneWait(b, t.ID)
 		}
-		if (row.State == "review" || row.State == "merged") && row.Reviewer == "" {
+		if (row.State == "review" || row.State == "merged") && row.Reviewer == "" && (!in.manual || reviewed[t.ID]) {
 			row.Reviewer = "marshal"
 		}
 		out = append(out, row)
@@ -1009,7 +1037,16 @@ func taskReviewers(evs []events.Event) map[string]string {
 // background notes, newest first, equal events within foldWindow folded.
 func flowActivity(in flowIn) []vm.Event {
 	var evs []vm.Event
+	unchanged := map[events.Sequence]bool{}
+	for _, e := range in.v.board.Events {
+		if marshal.IntegrationReusedHead(e) {
+			unchanged[e.Sequence] = true
+		}
+	}
 	for _, l := range in.v.board.Activity {
+		if l.Type == events.EventTypeMarshalTaskMerged && unchanged[l.Seq] {
+			l.Word = "was already integrated"
+		}
 		if e, ok := activityEvent(l); ok {
 			evs = append(evs, e)
 		}
@@ -1027,7 +1064,7 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 	subject := firstSet(l.TaskID, l.Subject)
 	switch l.Type {
 	case events.EventTypeMarshalTaskMerged:
-		e.Kind, e.Tone, e.Text = "merge", vm.ToneOK, subject+" merged"
+		e.Kind, e.Tone, e.Text = "merge", vm.ToneOK, subject+" "+firstSet(l.Word, "merged")
 	case events.EventTypeMarshalRunClosed:
 		e.Kind, e.Tone, e.Text = "merge", vm.ToneOK, "run closed"
 	case events.EventTypeMarshalTaskAccepted:
@@ -1396,6 +1433,14 @@ func manualStageSkipped(in flowIn, i int) bool {
 	switch i {
 	case stageArch:
 		return in.archRev == 0
+	case stageRev:
+		reviewed := manualReviewEvidence(in.v.board.Events)
+		for _, task := range in.run.Tasks {
+			if task.State == marshal.Merged && !reviewed[task.PlanTaskID] {
+				return true
+			}
+		}
+		return len(in.run.Tasks) == 0
 	case 1:
 		return (in.hasRun || marshal.ManualSafeguardsOptional) &&
 			(in.run.Pack == nil || strings.TrimSpace(in.run.Pack.Requirements) == "")
@@ -1403,4 +1448,19 @@ func manualStageSkipped(in flowIn, i int) bool {
 		return (in.hasRun || marshal.ManualSafeguardsOptional) && in.run.DesignReview == nil
 	}
 	return false
+}
+
+// manualReviewEvidence records reviews of the hand-in that reached acceptance.
+// An owner can accept a hand-in without review in default-edition Manual mode.
+func manualReviewEvidence(history []events.Event) map[string]bool {
+	reviewed := map[string]bool{}
+	for _, e := range history {
+		switch e.Type {
+		case events.EventTypeMarshalTaskHandedIn:
+			delete(reviewed, e.TaskID)
+		case events.EventTypeMarshalTaskAccepted:
+			reviewed[e.TaskID] = e.Data["review_omitted"] != true
+		}
+	}
+	return reviewed
 }

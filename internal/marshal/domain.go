@@ -1073,3 +1073,11 @@ type RollingAttempt struct {
 // ScopeHeld reports whether the attempt still fences its file scope: until
 // merge, return or cancel, and while quarantined for inspection.
 func (a RollingAttempt) ScopeHeld() bool { return a.Phase != RollingDone }
+
+// IntegrationReusedHead reports when a task was already in the integration
+// history. The task still completes and can satisfy dependencies.
+func IntegrationReusedHead(e events.Event) bool {
+	candidate, _ := e.Data["candidate"].(string)
+	expected, _ := e.Data["expected_head"].(string)
+	return e.Type == events.EventTypeMarshalTaskMerged && expected != "" && candidate == expected
+}

@@ -260,6 +260,18 @@ func (w *Workspace) refreshGatesSoon() {
 	w.startBackground(w.workers.context(), func(ctx context.Context) { w.refreshGates(ctx) })
 }
 
+// architectureAcceptPending is independent of which decision is in front.
+func (w *Workspace) architectureAcceptPending() bool {
+	w.gates.mu.Lock()
+	contract := w.gates.contract != nil
+	w.gates.mu.Unlock()
+	if contract {
+		return !w.archSnapshotNow().Status.OwnerAccepted
+	}
+	_, _, pending := w.manualArchitectureGate()
+	return pending
+}
+
 // ownerGates is the gates waiting now for the run on the Board (p, nil
 // when no run is open), architecture first: a plan is approved against
 // an accepted architecture.
@@ -441,7 +453,7 @@ func (w *Workspace) manualArchitectureGate() (key, summary string, ok bool) {
 	m.mu.Lock()
 	s, live, goal := m.manualArchitecture, m.architecture, m.manualArchitectureGoal
 	m.mu.Unlock()
-	if s == nil || s != live || s.SourceContractDigest != "" {
+	if s == nil || s != live || s.ReadOnly || s.SourceContractDigest != "" {
 		return "", "", false
 	}
 	select {

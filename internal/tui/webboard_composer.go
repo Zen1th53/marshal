@@ -172,6 +172,9 @@ func (w *Workspace) webDeliverChat(text string) webboard.Result {
 		switch e.State {
 		case sayQueued, saySending:
 			if !native {
+				if prompt := w.terminalChatPrompt(); prompt != "" {
+					return webboard.Result{Status: "queued", Text: "Queued. " + prompt + " Your message will wait until you answer."}
+				}
 				return webboard.Result{Status: "queued", Text: "Queued: the Marshal's chat gets it as soon as it is free; Activity shows when it is in."}
 			}
 		case sayFailed:

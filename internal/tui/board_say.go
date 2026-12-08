@@ -334,6 +334,28 @@ func (w *Workspace) sayProvider() string {
 	return "the Marshal chat"
 }
 
+// terminalChatPrompt describes the dialog on the live planner pane.
+func (w *Workspace) terminalChatPrompt() string {
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	a := w.tmuxActiveWins["marshal-chat"]
+	if a == nil || a.chatPrompt == chatWaitNone || a.state == "failed" || a.state == "restarting" {
+		return ""
+	}
+	name := "The planner"
+	switch canonicalNeutralProvider(a.provider) {
+	case "claude":
+		name = "Claude"
+	case "codex":
+		name = "Codex"
+	case "agy", "antigravity":
+		name = "Antigravity"
+	case "opencode":
+		name = "OpenCode"
+	}
+	return name + " is asking a question in the terminal chat. Answer it there."
+}
+
 // sayWait pauses one poll interval before looking at the chat again; it
 // releases any queued messages and returns false if ctx ends first.
 func (w *Workspace) sayWait(ctx context.Context) bool {
@@ -821,6 +843,7 @@ const (
 	chatWaitNone chatWait = iota
 	chatWaitTrust
 	chatWaitPermission
+	chatWaitQuestion
 )
 
 // chatWaitWords puts a provider prompt in plain words: who is waiting for
@@ -836,6 +859,8 @@ func chatWaitWords(who string, wait chatWait, queued, runtime bool, review chatR
 		msg = "Waiting for you: " + review.plain + " — open the chat (F11) and choose Yes or No. Activity has the exact command."
 	case wait == chatWaitPermission:
 		msg = "Waiting for you: " + who + " asks permission to continue — open the chat (F11) and choose Yes or No."
+	case wait == chatWaitQuestion:
+		msg = "Waiting for you: " + who + " is asking a question in the terminal chat. Answer it there."
 	default:
 		return ""
 	}
@@ -1001,7 +1026,13 @@ func chatWaitingFor(frame string) chatWait {
 		return chatWaitPermission
 	}
 	for _, line := range tail {
-		low := strings.ToLower(line)
+		low := strings.ToLower(strings.Join(strings.Fields(line), " "))
+		// OpenCode's native question footer renders separately from its
+		// composer. The combination distinguishes it from a chat reply.
+		if strings.Contains(low, "esc dismiss") &&
+			linesContainAny([]string{low}, []string{"enter submit", "enter toggle", "enter confirm"}) {
+			return chatWaitQuestion
+		}
 		// Claude's "Do you want to proceed?" and similar prompts start the
 		// line; a conversational question like "How do you want to proceed?"
 		// does not.

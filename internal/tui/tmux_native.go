@@ -70,6 +70,7 @@ type activeTmuxAgent struct {
 	window          string
 	windowID        string
 	paneID          string
+	chatPrompt      chatWait
 	pid             int
 	pgid            int
 	state           string // "working", "waiting", "done", "failed"
@@ -1514,7 +1515,7 @@ func (w *Workspace) monitorAgent(
 					capture := tmux.CaptureVisiblePane
 					if snapshot.role == "marshal-chat" {
 						// The same one capture, styled: it also tells the Board
-						// whether the chat's input box is clear.
+						// whether the chat has a dialog or a clear input box.
 						capture = tmux.CaptureVisiblePaneStyled
 					}
 					if visible, capErr := capture(agentCtx, snapshot.paneID); capErr == nil {
@@ -1544,6 +1545,8 @@ func (w *Workspace) monitorAgent(
 							w.tmuxMu.Unlock()
 							w.clearProviderAuthUnavailable(snapshot.provider)
 						}
+					} else if snapshot.role == "marshal-chat" {
+						w.observeChatInput(snapshot.paneID, snapshot.provider, "")
 					}
 				} else if trustDue && moveTrustHighlight(agentCtx, snapshot.paneID) {
 					// A window whose screen is not captured above (a

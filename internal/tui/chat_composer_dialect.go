@@ -324,13 +324,30 @@ func noteChatInput(pane string, clear bool) {
 // monitor saw it in frame (styled), for the Board's "input clear".
 func (w *Workspace) observeChatInput(pane, provider, frame string) {
 	w.observePlannerPaneError(pane, provider, frame)
-	if clear, known := chatInputIn(composerDialectFor(provider), frame); known {
+	clear, known := chatInputIn(composerDialectFor(provider), frame)
+	wait := chatWaitingFor(frame)
+	if known && clear {
+		// The ordinary composer is back. Older prompt text may still be
+		// visible in the pane above it.
+		wait = chatWaitNone
+	}
+	changed := false
+	w.tmuxMu.Lock()
+	if a := w.tmuxActiveWins["marshal-chat"]; a != nil && a.paneID == pane {
+		changed = a.chatPrompt != wait
+		a.chatPrompt = wait
+	}
+	w.tmuxMu.Unlock()
+	if known && wait == chatWaitNone {
 		noteChatInput(pane, clear)
 		noteChatAsked(pane, clear && chatAskedIn(frame))
-		return
+	} else {
+		forgetChatInput(pane)
+		noteChatAsked(pane, false)
 	}
-	forgetChatInput(pane)
-	noteChatAsked(pane, false)
+	if changed {
+		w.requestRepaint()
+	}
 }
 
 // chatAsked is, per chat pane, whether the monitor's last look saw the

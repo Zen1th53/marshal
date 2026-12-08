@@ -85,7 +85,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     ['  var tokenKey', '  var docsURL'],
     ['  function asksOwner(', '  // ---- small helpers'],
     ['  var sigs', '  // ---- the frame'],
-    ['  function renderTop(', '  // ---- Home'],
+    ['  function runLabel(', '  // ---- Home'],
     ['  // ---- Architecture review frame', '  // ---- Architecture ---'],
     ['  function renderArchitecture(', '  // ---- Team'],
     ['  function render(f)', '  function feedback('],
@@ -121,7 +121,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     async loseAuth() { await context.boardFetch('/api/board', { headers: context.auth() }); },
     navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
     render(review, decision, chatAsked) {
-      context.frame = { review, decision, top: {}, nowLine: { chatAsked }, plan: { stages: [] }, ready: { checks: [] }, requests: [] };
+      context.frame = { review, decision, top: {}, nowLine: { chatAsked, architecturePending: !!review && !review.readOnly }, plan: { stages: [] }, ready: { checks: [] }, requests: [] };
       if (decision) context.frame.act = { tokens: { 'choice:architecture.open/': 'choice-token' } };
       context.render(context.frame);
     },
@@ -144,7 +144,7 @@ test('the review iframe is named, sandboxed and initially hidden', () => {
   assert.doesNotMatch(html, /review-link|new tab/i);
 });
 
-test('an unseen review draws a dot and only loads when Architecture is opened', async () => {
+test('a pending review keeps its dot when opened and loads only on Architecture', async () => {
   const p = page();
   p.render();
   assert.equal(p.panel.hidden, true);
@@ -165,7 +165,7 @@ test('an unseen review draws a dot and only loads when Architecture is opened', 
   assert.equal(p.loading.hidden, true);
   assert.equal(p.iframe.attrs.has('data-loading'), false);
   assert.equal(p.note.textContent, 'Review, comment and accept here.');
-  assert.equal(p.dot.hidden, true);
+  assert.equal(p.dot.hidden, false);
 
   p.navigate('#home');
   assert.equal(p.iframe.attrs.has('src'), true, 'leaving the section keeps the frame');
