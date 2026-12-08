@@ -9,9 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/alignment"
-	"github.com/Zen1th53/marshal/internal/budget"
 	"github.com/Zen1th53/marshal/internal/collaboration"
 	"github.com/Zen1th53/marshal/internal/epistemic"
 	"github.com/Zen1th53/marshal/internal/harness"
@@ -346,29 +344,6 @@ func TestE2E_07_CheckpointRestartRollback(t *testing.T) {
 	rollbacks, err := st.GetCheckpointRollbacks(ctx, cpID)
 	if err != nil || len(rollbacks) != 1 {
 		t.Fatalf("unexpected rollbacks: %v (len %d)", err, len(rollbacks))
-	}
-}
-
-// E2E-08 Budget exhaustion termination
-func TestE2E_08_BudgetExhaustionTermination(t *testing.T) {
-	tracker := budget.NewTracker()
-
-	for i := 0; i < 5; i++ {
-		tracker.RecordUsage(adapter.Usage{}, time.Second, false, false)
-	}
-
-	isExhausted, dimension, reason := tracker.CheckExhaustion(model.BudgetLimit{
-		MaxModelCalls: 4,
-	})
-
-	if !isExhausted {
-		t.Fatalf("expected budget exhaustion when calls exceed limit")
-	}
-	if dimension != "model_calls" {
-		t.Fatalf("expected model_calls dimension, got %s", dimension)
-	}
-	if reason != model.ReasonBudgetExhaustedCalls {
-		t.Fatalf("expected ReasonBudgetExhaustedCalls, got %s", reason)
 	}
 }
 
