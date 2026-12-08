@@ -1,7 +1,5 @@
 package architecturecodec
 
-import "strings"
-
 // TopView is the drawing of the top-level parts; SubViewPrefix+id is the
 // drawing of the parts inside component id (its sub-architecture).
 const (
@@ -28,18 +26,6 @@ func ViewFor(parent string) string {
 		return TopView
 	}
 	return SubViewPrefix + parent
-}
-
-// ViewParent is the component whose sub-architecture view draws, "" for the
-// top level; ok is false for a view that is neither.
-func ViewParent(view string) (string, bool) {
-	if view == TopView {
-		return "", true
-	}
-	if parent, found := strings.CutPrefix(view, SubViewPrefix); found && parent != "" {
-		return parent, true
-	}
-	return "", false
 }
 
 // chainOf is id followed by its ancestors, nearest first.
