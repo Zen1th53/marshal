@@ -224,16 +224,6 @@ func Preview(out io.Writer, path string, data []byte, r bugreport.Report, editHi
 		r.Scrub.KnownSecrets, r.Scrub.Redacted, r.Scrub.LinesDropped, r.Scrub.Anonymised, editHint)
 }
 
-// IssueLink reads the saved file again (so an edit is what is shared) and
-// builds the prefilled issue link from its marshal-report block.
-func IssueLink(path string) (string, bugreport.Report, error) {
-	current, err := os.ReadFile(path)
-	if err != nil {
-		return "", bugreport.Report{}, fmt.Errorf("read the report again: %w", err)
-	}
-	return IssueLinkFromBytes(current)
-}
-
 // IssueLinkFromBytes uses the same bytes the caller previewed.
 func IssueLinkFromBytes(current []byte) (string, bugreport.Report, error) {
 	parsed, err := bugreport.ParseReport(current)
