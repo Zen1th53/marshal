@@ -196,12 +196,22 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 	if _, blocked := state["accept_blocked"]; blocked || state["approved"] != false {
 		t.Fatalf("Accept is not available on the contract-built page: %v %v", state["accept_blocked"], state["approved"])
 	}
-	if !manual {
-		testArchitectureCardRequestActions(t, w, digest, state, call)
+	submitArchitectureCardRequest(t, state, call)
+	if manual {
+		gate := ownerGate{key: "architecture:fixture", kind: decisionArchitecture, contractDigest: digest}
+		control := w.liveArchitectureReview(gate).RequestControl()
+		if control.BlocksAccept || !control.Retry || !control.Withdraw {
+			t.Fatalf("Manual request controls: %+v", control)
+		}
+	} else {
+		testArchitectureCardRequestActions(t, w, digest)
 	}
 	accepted, status := call(map[string]any{"protocol_version": architecturereview.Version, "action": "approve", "revision": state["revision"], "digest": state["digest"], "ui_digest": state["ui_digest"], "language": state["language"], "builders_digest": state["builders_digest"]})
 	if status != http.StatusOK || accepted["approved"] != true {
 		t.Fatalf("Accept on the contract-built page: %d %v", status, accepted["error"])
+	}
+	if manual && len(accepted["comments"].([]any)) != 1 {
+		t.Fatalf("Manual Accept lost the request: %v", accepted["comments"])
 	}
 	var inbox string
 	waitFor := "Continue: plan and launch now."
@@ -620,7 +630,7 @@ func TestBrowserAcceptBindsLiveChatWithoutCapturedSession(t *testing.T) {
 	}
 }
 
-func testArchitectureCardRequestActions(t *testing.T, w *Workspace, digest string, state map[string]any, call func(map[string]any) (map[string]any, int)) {
+func submitArchitectureCardRequest(t *testing.T, state map[string]any, call func(map[string]any) (map[string]any, int)) {
 	t.Helper()
 	var diagram string
 	var version any
@@ -644,6 +654,10 @@ func testArchitectureCardRequestActions(t *testing.T, w *Workspace, digest strin
 	if status != http.StatusOK {
 		t.Fatalf("submit architecture request: %d %v", status, submitted)
 	}
+}
+
+func testArchitectureCardRequestActions(t *testing.T, w *Workspace, digest string) {
+	t.Helper()
 	gate := ownerGate{key: "architecture:fixture", kind: decisionArchitecture, contractDigest: digest}
 	press := func(key KeyEvent) {
 		t.Helper()

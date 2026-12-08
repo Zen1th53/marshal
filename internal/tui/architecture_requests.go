@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -114,21 +113,23 @@ func (w *Workspace) forwardArchitectureRequest(ctx context.Context, req app.Arch
 	if err != nil {
 		return app.ArchitectureAnswer{}, fmt.Errorf("the request could not reach the Marshal: %w", err)
 	}
-	unanswered := errArchitectureRequestUnanswered
-	if w.sayPane() != "" && w.manualChatFree(ctx) && !w.nativeChatShown() {
-		w.RecordActivity(manualNotTypedNote("Your request from the architecture page"))
-		unanswered = errArchitectureRequestWaitsInManual
-	} else if w.sayPane() != "" || w.nativeChatShown() {
-		w.sendArchitectureRequestNotice(delivery, req.ID, architectureRequestNudge+" Reply to request "+req.ID+" with marshal_architecture_request_answer.")
+	pane, native := w.sayPane(), w.nativeChatShown()
+	manualTerminal := pane != "" && !native && w.manualChatFree(ctx)
+	if pane != "" || native {
+		notice := architectureRequestNudge + " Reply to request " + req.ID + " with marshal_architecture_request_answer."
+		if manualTerminal {
+			notice = cleanBoard(req.Text) + " " + notice
+		}
+		w.sendArchitectureRequestNotice(delivery, req.ID, notice)
 	}
 	for attempt := 0; ; attempt++ {
 		select {
 		case answer := <-waiting.answer:
 			return answer, nil
 		case <-ctx.Done():
-			return app.ArchitectureAnswer{}, unanswered
+			return app.ArchitectureAnswer{}, errArchitectureRequestUnanswered
 		case <-waiting.ended:
-			if attempt == 1 {
+			if manualTerminal || attempt == 1 {
 				return app.ArchitectureAnswer{}, errArchitectureRequestUnanswered
 			}
 			reminder := marshalNotePrefix + "Architecture request " + req.ID + " is still waiting for your answer. Read it in " + marshalInboxFile + " and send the reply with marshal_architecture_request_answer using that request ID. A reply in chat alone does not reach the Board."
@@ -144,10 +145,6 @@ func (w *Workspace) sendArchitectureRequestNotice(ctx context.Context, id, text 
 		w.sayTurn(ctx, turn, ctx)
 	}
 }
-
-// errArchitectureRequestWaitsInManual fails a page request that was left in
-// the inbox because nothing is typed into the owner's Manual chat.
-var errArchitectureRequestWaitsInManual = errors.New("The Marshal has not seen this request yet: in Manual, Marshal types nothing into your chat. Send the request again and, while the page waits, tell the Marshal in its chat to read its inbox.")
 
 // architectureRequestMessage is the inbox entry for one page request. The
 // selection is quoted exactly, as JSON, so the Marshal never has to guess

@@ -317,7 +317,8 @@ func ValidateStoredState(raw json.RawMessage, project string) (json.RawMessage, 
 		return nil, errors.New("architecture approval status is invalid")
 	}
 	// A chat acceptance from before browser-only acceptance is not one.
-	if approval, _ := s["approval"].(map[string]any); approved && approval != nil && approval["source"] == "marshal_operator_command" {
+	approval, _ := s["approval"].(map[string]any)
+	if approved && approval["source"] == "marshal_operator_command" {
 		approved = false
 	}
 	language, validLanguage := s["language"].(string)
@@ -363,13 +364,12 @@ func ValidateStoredState(raw json.RawMessage, project string) (json.RawMessage, 
 		}
 		resolved, ok := entry["resolved"].(bool)
 		// A question about derived code never takes part in acceptance.
-		if !ok || approved && !resolved && entry["derived"] == nil {
+		if !ok || approved && approval["manual"] != true && !resolved && entry["derived"] == nil {
 			return nil, errors.New("architecture still has unresolved feedback")
 		}
 	}
 	if approved {
-		approval, ok := s["approval"].(map[string]any)
-		if !ok || !ReviewApprovalOriginAllowed(approval) || approval["architecture_id"] != s["architecture_id"] || approval["digest"] != digest || !equalJSON(approval["revision"], s["revision"]) {
+		if !ReviewApprovalOriginAllowed(approval) || approval["architecture_id"] != s["architecture_id"] || approval["digest"] != digest || !equalJSON(approval["revision"], s["revision"]) {
 			return nil, errors.New("architecture acceptance receipt does not match")
 		}
 		layoutDigest, valid := s["layout_digest"].(string)
