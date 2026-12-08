@@ -396,7 +396,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				// available. Keep errors from a concurrent or partial write visible.
 				if _, currentRev, readErr := s.load(ctx, runID); readErr == nil && currentRev == rev {
 					reason := manualBuildText(err.Error(), 2000)
-					attemptOutcome = "skipped"
+					attemptOutcome = "skipped because " + reason
 					if errors.Is(err, ErrMarshalTurnTimeout) || errors.Is(err, context.DeadlineExceeded) {
 						reason = "the reviewer timed out"
 						attemptOutcome = "timed out"
@@ -474,9 +474,13 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		after, err := s.Snapshot(ctx, runID)
 		if err != nil {
-			return fmt.Sprintf("%s is merged.", taskID), nil
+			return "", fmt.Errorf("could not confirm integration of %s: %w", taskID, err)
 		}
-		if i := taskIndex(after, taskID); i >= 0 && after.Tasks[i].State != marshal.Merged {
+		i := taskIndex(after, taskID)
+		if i < 0 {
+			return "", fmt.Errorf("could not confirm integration of %s: the task is missing from the run", taskID)
+		}
+		if after.Tasks[i].State != marshal.Merged {
 			attemptOutcome = "failed"
 			why := s.manualReturnReason(ctx, runID, taskID)
 			if why == "" {
@@ -488,12 +492,28 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			return fmt.Sprintf("%s was not merged: %s.%s", taskID, why, next), nil
 		}
+		alreadyPresent, err := s.manualIntegrationReusedHead(ctx, runID, taskID)
+		if err != nil {
+			return "", fmt.Errorf("could not confirm the integration commit for %s: %w", taskID, err)
+		}
+		integrated := taskID + " is merged."
+		if alreadyPresent {
+			integrated = taskID + " was already in the integration history. No integration commit was needed."
+			attemptOutcome = "already in the integration history"
+		}
 		if after.State == marshal.Verifying && standaloneManualRun(after) {
 			// A default-edition merge lands on the owner's branch: the run is
 			// delivered at once, with no separate close the owner must give.
 			reply, err := s.deliverMergedManual(ctx, runID, taskID, actor, "is merged and delivered")
 			if err != nil {
 				attemptOutcome = "failed"
+			}
+			if alreadyPresent {
+				if err == nil {
+					reply = integrated + strings.Replace(reply, taskID+" is merged and delivered:", " Run delivered:", 1)
+				} else {
+					reply = integrated + strings.Replace(reply, taskID+" is merged, but putting", " Putting", 1)
+				}
 			}
 			return reply, nil
 		}
@@ -505,7 +525,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			next += "."
 		}
-		return fmt.Sprintf("%s is merged.%s", taskID, next), nil
+		return integrated + next, nil
 	case "check":
 		if run.State != marshal.Verifying && (run.Pause == nil || run.Pause.ResumeState != marshal.Verifying) {
 			return "", errors.New("merge all tasks before running the final check")
@@ -798,6 +818,21 @@ func manualStageReady(run marshal.Run, stage, taskID string) error {
 		}
 	}
 	return nil
+}
+
+// manualIntegrationReusedHead reads the completed integration's journal event.
+func (s *MarshalService) manualIntegrationReusedHead(ctx context.Context, runID, taskID string) (bool, error) {
+	history, err := s.Store.MarshalDecisions(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		e := history[i]
+		if e.Type == events.EventTypeMarshalTaskMerged && e.TaskID == taskID {
+			return marshal.IntegrationReusedHead(e), nil
+		}
+	}
+	return false, nil
 }
 
 // manualReturnReason is why taskID was last sent back, in plain words, or

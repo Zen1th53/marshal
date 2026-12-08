@@ -26,6 +26,7 @@ func (w *Workspace) collectV2Flow(b *vm.Board) {
 	b.LastRun = in.lastRun
 	b.Top = flowTop(in)
 	b.NowLine = flowNowLine(in)
+	b.NowLine.ArchitecturePending = w.architectureAcceptPending()
 	b.Plan = flowPlan(in)
 	b.Lanes = flowLanes(in)
 	b.Tasks = flowTasks(in)
@@ -98,6 +99,7 @@ func (w *Workspace) flowInputs() flowIn {
 	}
 	in.chatBlocked, in.chatWaiting = w.chatDecisions()
 	in.chatAsked = w.boardChatAsked()
+	in.chatPrompt = w.terminalChatPrompt()
 	in.milestone = w.timedMilestone(in)
 	w.applyManualFlow(&in)
 	in.limits, in.globalCap = marshal.EffectiveWorkerLimits(in.run.Settings)

@@ -125,7 +125,9 @@ type NowLine struct {
 	// ChatAsked is set when FromYou is the Marshal's question in its chat:
 	// its last turn ended asking the owner something and the chat's input
 	// sits idle, so the answer is typed in the chat, not on a card.
-	ChatAsked bool
+	ChatAsked           bool
+	ChatPrompt          string // provider dialog that must be answered in the terminal chat
+	ArchitecturePending bool   // the owner still needs to accept the architecture
 }
 
 // ChatAskedLine is FromYou while the Marshal waits on its question in chat.
