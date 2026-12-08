@@ -125,9 +125,13 @@ func writeRing(t *testing.T, s *Sender, records ...bugreport.FailureRecord) {
 
 func queued(t *testing.T, s *Sender) []string {
 	t.Helper()
-	ids, err := s.Queued()
+	state, err := s.load()
 	if err != nil {
 		t.Fatal(err)
+	}
+	ids := make([]string, 0, len(state.Queue))
+	for _, entry := range state.Queue {
+		ids = append(ids, entry.ID)
 	}
 	return ids
 }
