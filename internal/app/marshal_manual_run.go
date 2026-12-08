@@ -209,15 +209,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		var finish func() error
 		var err error
 		phase := manualAttemptStage(stage)
-		limit := marshalRoleTurnTimeout()
-		if phase == "build" {
-			if task, total, readErr := s.marshalUsage(ctx, runID, taskID); readErr == nil {
-				if wall := wallBudgetRemaining(run.Budget, task, total); wall > 0 {
-					limit = min(limit, wall)
-				}
-			}
-		}
-		ctx, attempt, finish, err = r.startManualAttempt(ctx, runID, taskID, phase, limit)
+		ctx, attempt, finish, err = r.startManualAttempt(ctx, runID, taskID, phase, marshalRoleTurnTimeout())
 		if err != nil {
 			return nil, err
 		}
@@ -290,6 +282,13 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			rebuildBy = actor
 		}
 		ctx = context.WithValue(ctx, manualSkipChecksKey{}, skip)
+		wall := &manualBuildWall{}
+		ctx = context.WithValue(ctx, manualBuildWallKey{}, wall)
+		defer func() {
+			if wall.cancel != nil {
+				wall.cancel()
+			}
+		}()
 		ctx = onceManualBuildNotes(ctx)
 		d, err := s.dispatchWithBrief(ctx, runID, taskID, "", MarshalTaskBrief, rebuildBy)
 		if err != nil {
@@ -308,6 +307,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		if err := s.Store.SetManualAttemptPhase(ctx, s.ProjectID, attempt.RequestID, "collecting worker result"); err != nil {
 			cancelErr := d.Driver.Cancel(d.Handle)
+			if ctx.Err() != nil {
+				return "", errors.Join(ctx.Err(), err, cancelErr)
+			}
 			return "", errors.Join(err, cancelErr, s.recoverManualAttempt(context.WithoutCancel(ctx), attempt))
 		}
 		defer func() {
