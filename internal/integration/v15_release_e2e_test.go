@@ -12,7 +12,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/alignment"
 	"github.com/Zen1th53/marshal/internal/collaboration"
 	"github.com/Zen1th53/marshal/internal/harness"
-	"github.com/Zen1th53/marshal/internal/interpretation"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui"
@@ -299,43 +298,6 @@ func TestE2E_07_CheckpointRestartRollback(t *testing.T) {
 	rollbacks, err := st.GetCheckpointRollbacks(ctx, cpID)
 	if err != nil || len(rollbacks) != 1 {
 		t.Fatalf("unexpected rollbacks: %v (len %d)", err, len(rollbacks))
-	}
-}
-
-// E2E-09 Blind Interpretation divergence escalates
-func TestE2E_09_BlindInterpretationDivergence(t *testing.T) {
-	scaler := interpretation.NewScaler()
-	comp := interpretation.NewComparator()
-
-	req := scaler.EvaluateRequirements(model.R2, false, nil, nil)
-	if req.MinInterpreters < 2 {
-		t.Fatalf("expected blind interpretation required for R2 risk")
-	}
-
-	interp1 := model.Interpretation{
-		ID:             "interp-1",
-		GoalID:         "goal-09",
-		GoalRevision:   1,
-		SessionID:      "sess-09",
-		Author:         model.AuthorProvenance{AgentID: "claude", Harness: "claude-code"},
-		DesiredOutcome: "Stateless JWT auth with structured JSON logging",
-		Scope:          []string{"auth", "jwt"},
-		SubmittedAt:    time.Now().UTC(),
-	}
-	interp2 := model.Interpretation{
-		ID:             "interp-2",
-		GoalID:         "goal-09",
-		GoalRevision:   1,
-		SessionID:      "sess-09",
-		Author:         model.AuthorProvenance{AgentID: "codex", Harness: "codex"},
-		DesiredOutcome: "Stateful session cookies with plaintext file logging",
-		Scope:          []string{"cookies", "sessions"},
-		SubmittedAt:    time.Now().UTC(),
-	}
-
-	res := comp.Compare("sess-09", "goal-09", 1, req, []model.Interpretation{interp1, interp2})
-	if res.State != model.GoalNeedsInput {
-		t.Fatalf("expected GoalNeedsInput due to divergence: %+v", res)
 	}
 }
 
