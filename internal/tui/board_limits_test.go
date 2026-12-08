@@ -121,7 +121,8 @@ func TestVitalsLowWindowNamed(t *testing.T) {
 		{Label: "Gemini 5h", LeftPercent: 64, ResetsAt: vitalsNow.Add(4 * time.Hour)},
 		{Label: "Claude and GPT 5h", LeftPercent: 12, ResetsAt: vitalsNow.Add(2*time.Hour + 32*time.Minute)},
 	}}
-	line, _ := v.vitalsLine(200)
+	// Wide enough for every provider's full form (age and the Go row take room).
+	line, _ := v.vitalsLine(260)
 	if got := StripANSI(line); !strings.Contains(got, "◆ agy ▓▓░ Gemini 5h 64% left ·4h") {
 		t.Fatalf("wide row: %q", got)
 	}

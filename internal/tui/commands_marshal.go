@@ -131,8 +131,12 @@ type marshalSession struct {
 	// manualArchitecture is the standalone Manual review the owner ordered
 	// (no project contract behind it) until it is accepted or closes: the
 	// Board's architecture card offers its Accept.
-	manualArchitecture      *app.ArchitectureReviewSession
-	architectureStarting    bool
+	manualArchitecture   *app.ArchitectureReviewSession
+	architectureStarting bool
+	// architectureOpenWanted is the owner's order to open the browser that
+	// arrived while a review was still being prepared (the Marshal's request
+	// started it): the preparation opens it when it is ready.
+	architectureOpenWanted  bool
 	architectureOccurrences []string
 	architectureStart       func(context.Context, string, string) (*app.ArchitectureReviewSession, error)
 	architectureBrowser     func(context.Context, string) error

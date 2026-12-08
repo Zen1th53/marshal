@@ -86,7 +86,8 @@ func TestBoardKeymapListsEveryKey(t *testing.T) {
 	}
 	w.palette.Close()
 
-	// The overlay lists every key and what it does. At 120 wide it is two
+	// The overlay lists every key and what it does. At 160 wide (the longest
+	// What, the Manual stages, is cut to a column at 120) it is two
 	// columns; the keys and the mouse group no longer fit the body, so a
 	// body tall enough to hold them all is rendered to check nothing is
 	// dropped (the live overlay scrolls the overflow with j/k). The vitals
@@ -94,7 +95,7 @@ func TestBoardKeymapListsEveryKey(t *testing.T) {
 	// the height a 40-row screen had before it.
 	th := NewTheme(ThemeNoColor, true, true)
 	v := boardViewVisual(memEpoch, th)
-	r := layout.Compute(120, 41, layout.Split).Overlay(0)
+	r := layout.Compute(160, 41, layout.Split).Overlay(0)
 	help, more, _ := v.helpOverlay(r.W, 1000, 0)
 	if more != 0 {
 		t.Fatalf("help with a tall body still scrolls %d lines", more)

@@ -138,6 +138,9 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		if occurrence != "" {
 			m.architectureOccurrences = append(m.architectureOccurrences, occurrence)
 		}
+		if wanted {
+			m.architectureOpenWanted = true
+		}
 		m.mu.Unlock()
 		return "Marshal is preparing the architecture diagram.", nil
 	}
@@ -178,6 +181,9 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		}
 		m.mu.Lock()
 		m.architectureStarting = false
+		// An owner's order that arrived while this review was prepared.
+		wanted := wanted || m.architectureOpenWanted
+		m.architectureOpenWanted = false
 		occurrences := append([]string(nil), m.architectureOccurrences...)
 		m.architectureOccurrences = nil
 		if session != nil {
@@ -261,6 +267,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 	}) {
 		m.mu.Lock()
 		m.architectureStarting = false
+		m.architectureOpenWanted = false
 		m.architectureOccurrences = nil
 		m.mu.Unlock()
 		return "", errors.New("workspace is closing")

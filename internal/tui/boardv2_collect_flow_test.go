@@ -458,7 +458,7 @@ func TestCollectV2FlowOnGovernedRun(t *testing.T) {
 	if b.Top.Run != "R-80" || b.Top.State != "RUNNING" || b.Top.Workers != 1 || b.Top.Clock.IsZero() {
 		t.Fatalf("top = %+v", b.Top)
 	}
-	if !strings.HasPrefix(b.NowLine.Marshal, "codex") || b.NowLine.Work != "1 running" || b.NowLine.FromYou == "" || !b.NowLine.FromYouOK {
+	if !strings.HasPrefix(b.NowLine.Marshal, "codex") || b.NowLine.Work != "1 building · 0 reviewing" || b.NowLine.FromYou == "" || !b.NowLine.FromYouOK {
 		t.Fatalf("now = %+v", b.NowLine)
 	}
 	if len(b.Lanes.Items) != 1 || b.Lanes.Items[0].Name != "codex-1" || !b.Lanes.Items[0].Stale {

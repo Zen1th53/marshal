@@ -224,6 +224,7 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	if g.autoReview {
 		d.link = w.architectureCardLink(g)
 		c.Title, c.Link = g.title, d.link
+		c.SelfApproval = w.selfApprovalLine(g, now)
 		c.Lines = []vm.CardLine{{Text: autoArchitectureReviewLine, Tone: vm.ToneMuted}}
 		c.Actions = []vm.Key{{Key: "a", Label: "open Architecture in the Web Board"}, {Key: "c", Label: "copy Board link"}}
 		d.card = c

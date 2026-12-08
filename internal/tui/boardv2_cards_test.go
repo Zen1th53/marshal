@@ -152,7 +152,11 @@ func TestDecisionCardArchitectureWithDisplay(t *testing.T) {
 	w := architectureWorkspace(t)
 	b := waitCards(t, w, "the sketch", sketched)
 	d := b.Decision
-	if d.Kind != "architecture" || d.Title != "Accept architecture · rev 1" {
+	wantTitle := "Accept architecture · rev 1"
+	if editionExtreme {
+		wantTitle = "Review and Accept revision 1"
+	}
+	if d.Kind != "architecture" || d.Title != wantTitle {
 		t.Fatalf("decision %q %q", d.Kind, d.Title)
 	}
 	if d.Summary != "5 parts · 3 links · covers R1–R4" {
@@ -170,12 +174,20 @@ func TestDecisionCardArchitectureWithDisplay(t *testing.T) {
 	if !slices.Equal(d.Nodes, want) {
 		t.Fatalf("nodes %+v, want %+v", d.Nodes, want)
 	}
-	if d.NoDisplay || d.Link != "" {
+	// A desktop never gets the no-display link; the Web Board's own card
+	// (default edition) may already show its Board link.
+	if d.NoDisplay || (d.Link != "" && !editionExtreme) {
 		t.Fatalf("a desktop got the no-display link: %v %q", d.NoDisplay, d.Link)
 	}
 	// No review page is up yet, so there is no link to copy (no file holds
 	// one), and nothing shown that Enter could accept: a opens it first.
-	if got := keyNames(d.Actions); !slices.Equal(got, []string{"a open in browser", "k comment"}) {
+	wantActions := []string{"a open in browser", "k comment"}
+	if editionExtreme {
+		// The review is the Web Board's: the card opens or copies its link,
+		// and accepting happens only there.
+		wantActions = []string{"a open Architecture in the Web Board", "c copy Board link"}
+	}
+	if got := keyNames(d.Actions); !slices.Equal(got, wantActions) {
 		t.Fatalf("actions %q", got)
 	}
 	if d.SelfApproval != "" {
@@ -193,6 +205,26 @@ func TestDecisionCardArchitectureWithoutDisplay(t *testing.T) {
 	displaySeams(t, "linux", map[string]string{"TERM": "xterm"})
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
+	if editionExtreme {
+		// The review lives in the Web Board: with a Board up the card shows
+		// its one-use link (to the architecture) whatever the display, and
+		// c copies a fresh one.
+		if _, err := w.webBoardServer(); err != nil {
+			t.Fatal(err)
+		}
+		d := cardsFrame(w).Decision
+		if d == nil || !strings.HasSuffix(d.Link, "#architecture") {
+			t.Fatalf("the card shows no Board link to the architecture: %+v", d)
+		}
+		origClip := webLinkCopy
+		t.Cleanup(func() { webLinkCopy = origClip })
+		var copied string
+		webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return true, nil }
+		if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || !strings.HasSuffix(copied, "#architecture") {
+			t.Fatalf("c copied %q", copied)
+		}
+		return
+	}
 	// The review of another architecture (an earlier revision, a draft) is
 	// not this card's: its link is not shown on it.
 	withArchitectureLink(w)
@@ -248,8 +280,11 @@ func TestDecisionCardKeys(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
 	withShownArchitecture(t, w)
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'a'}) || !strings.Contains(lastOutput(w), "architecture") || strings.Contains(lastOutput(w), "Only you") {
-		t.Fatalf("a did not open the architecture: %q", lastOutput(w))
+	// This workspace has no project runtime, so the open is answered in the
+	// plain sentence that says so; with one it names the architecture.
+	if out := lastOutput(w); !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'a'}) || strings.Contains(lastOutput(w), "Only you") ||
+		(!strings.Contains(lastOutput(w), "architecture") && !strings.Contains(lastOutput(w), "No project is open")) {
+		t.Fatalf("a did not open the architecture: %q (was %q)", lastOutput(w), out)
 	}
 	if len(w.sayEchoList()) != 0 {
 		t.Fatal("the card typed into the chat")

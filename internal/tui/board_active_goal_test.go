@@ -141,10 +141,7 @@ func TestActiveGoalWithOwnerGateShowsNeedsYou(t *testing.T) {
 	w.refreshGates(t.Context())
 
 	text := activeGoalFrameText(w, 120, 40)
-	want := "From you   architecture waits for you"
-	if editionExtreme {
-		want = "From you   Review and Accept revision 1"
-	}
+	want := "From you   Accept the architecture"
 	if !strings.Contains(text, want) || strings.Contains(text, "From you   nothing") {
 		t.Fatalf("From you with active goal and pending gate:\n%s", text)
 	}
