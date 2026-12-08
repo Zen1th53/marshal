@@ -207,19 +207,7 @@ func TestTakeNoticesOncePerCrash(t *testing.T) {
 	}
 }
 
-func TestFindAndCommandName(t *testing.T) {
-	ring := fixedRing(t, time.Now())
-	if _, ok, err := ring.Find(""); ok || err != nil {
-		t.Fatal("empty ring found something")
-	}
-	a, _ := ring.Record(Failure{Kind: KindPanic, ErrorClass: "a"})
-	b, _ := ring.Record(Failure{Kind: KindPanic, ErrorClass: "b"})
-	if got, ok, _ := ring.Find(""); !ok || got.ID != b.ID {
-		t.Fatal("newest not found")
-	}
-	if got, ok, _ := ring.Find(a.ID); !ok || got.ID != a.ID {
-		t.Fatal("id not found")
-	}
+func TestCommandName(t *testing.T) {
 	if CommandName("") != "tui" || CommandName("report") != "report" || CommandName("/etc/passwd") != "other" {
 		t.Fatal("command names")
 	}

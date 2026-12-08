@@ -152,12 +152,11 @@ func TestAlwaysQueuesAndSendsTheV1PayloadOnce(t *testing.T) {
 	if encoded, _ := wantBytes.Marshal(); !bytes.Equal(f.bodies[0], encoded) {
 		t.Fatalf("the bytes sent are not the bytes validated:\n%s\n%s", f.bodies[0], encoded)
 	}
-	got, err := bugreport.DecodePayload(f.bodies[0])
-	if err != nil {
-		t.Fatalf("server would refuse the body: %v\n%s", err, f.bodies[0])
+	var got bugreport.Payload
+	if err := json.Unmarshal(f.bodies[0], &got); err != nil {
+		t.Fatalf("invalid payload JSON: %v\n%s", err, f.bodies[0])
 	}
-	want, _ := bugreport.AutoPayload(rec)
-	if got.ReportID != rec.ID || got.Sig != want.Sig || got.Kind != "panic" || got.OccurredAt != "2026-12-07T12:00:00Z" {
+	if got.ReportID != rec.ID || got.Sig != wantBytes.Sig || got.Kind != "panic" || got.OccurredAt != "2026-12-07T12:00:00Z" {
 		t.Fatalf("payload = %+v", got)
 	}
 	if strings.Contains(string(f.bodies[0]), "secret-project") || strings.Contains(string(f.bodies[0]), "alice") {

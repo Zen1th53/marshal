@@ -181,23 +181,6 @@ func (r *Ring) List() ([]FailureRecord, error) {
 	return records, nil
 }
 
-// Find returns the record with id, or the newest record when id is empty.
-func (r *Ring) Find(id string) (FailureRecord, bool, error) {
-	records, err := r.List()
-	if err != nil || len(records) == 0 {
-		return FailureRecord{}, false, err
-	}
-	if id == "" {
-		return records[len(records)-1], true, nil
-	}
-	for _, record := range records {
-		if record.ID == id {
-			return record, true, nil
-		}
-	}
-	return FailureRecord{}, false, nil
-}
-
 func (r *Ring) update(change func([]FailureRecord) []FailureRecord) error {
 	if err := ensureDir(r.Dir); err != nil {
 		return err

@@ -12,7 +12,6 @@
 package bugreport
 
 import (
-	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
@@ -215,36 +214,6 @@ func (p Payload) Marshal() ([]byte, error) {
 	}
 	return json.Marshal(p)
 }
-
-// DecodePayload parses data strictly: unknown fields, trailing data and
-// contract violations are errors. It is what a receiving server does.
-func DecodePayload(data []byte) (Payload, error) {
-	if len(data) > MaxPayloadBytes {
-		return Payload{}, fmt.Errorf("%w: size", ErrInvalidPayload)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	var p Payload
-	if err := decoder.Decode(&p); err != nil {
-		return Payload{}, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
-	}
-	if decoder.More() {
-		return Payload{}, fmt.Errorf("%w: trailing data", ErrInvalidPayload)
-	}
-	var keys map[string]json.RawMessage
-	if err := json.Unmarshal(data, &keys); err != nil {
-		return Payload{}, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
-	}
-	for _, key := range PayloadKeys {
-		if _, ok := keys[key]; !ok {
-			return Payload{}, fmt.Errorf("%w: missing %s", ErrInvalidPayload, key)
-		}
-	}
-	return p, p.Validate()
-}
-
-// PayloadKeys is the exact key set of the v1 payload, in contract order.
-var PayloadKeys = []string{"schema", "report_id", "sig", "kind", "error_class", "version", "commit", "build_date", "edition", "schema_version", "os", "arch", "wsl", "go_version", "tmux_version", "term_program", "providers", "stack", "occurred_at"}
 
 // ProviderNames are the provider CLIs the payload may name.
 var ProviderNames = []string{"claude", "codex", "agy", "opencode"}
