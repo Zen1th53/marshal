@@ -2898,6 +2898,10 @@ func (w *Workspace) marshalCancel(ctx context.Context, args []string) (string, e
 
 // marshalSettings shows or changes the project's Marshal settings.
 func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string, error) {
+	return w.applyMarshalSettings(ctx, args, false)
+}
+
+func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, firstChoice bool) (string, error) {
 	// A failover order is a list and may be written as several words
 	// ("claude -> codex" or "claude codex").
 	args = joinFailoverArgs(args)
@@ -2956,6 +2960,9 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		return formatSettingsView(view.Rows, view.Changes), nil
 	}
 	key := settingscatalog.Canonical(args[0])
+	if firstChoice && record.Revision != 0 {
+		return "", errors.New("work mode is already set")
+	}
 	if key == "work-mode" && proposed {
 		return "", errors.New("only the owner can set work mode")
 	}

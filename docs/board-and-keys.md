@@ -58,15 +58,15 @@ Home shows the number of live workers on the TUI and the Web Board. The Work vie
 | Key | Action |
 |---|---|
 | `Enter` | Open the Marshal chat, start it if closed, or retry it after a failure. On Board Home, `Enter` never decides anything. |
-| `A` / `M` (Shift) | On a new project, before the first goal: choose the Auto or Manual work mode. The first press sets it, even while the "Who plans?" picker is open. Home shows `Work mode: [A] Auto · [M] Manual` and the header says "choose mode" until you pick; the Marshal chat starts on its own once you have chosen, briefed for that mode (a chat you open earlier restarts with that briefing). Afterwards the keys keep their usual meaning. |
+| `a` or `A` / `m` or `M` | While the Board asks you to choose a work mode, press `a` or `A` for Auto, or `m` or `M` for Manual. This also works while the “Who plans?” startup picker is open. Activity confirms the choice, and the Marshal chat starts with the selected mode’s briefing. A chat you opened earlier restarts with that briefing. |
 | `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
 | `y` | Do the safe step **From you** names. In a Manual run waiting for you, that is the next step: build, review, merge or close (or check a provider a build needs); after a build stopped for a missing Git identity, one `y` builds it again once the identity is set. `y` asks first ("Wait a moment, then ⏎ to merge order-1 · any other key: nothing is done"); only `Enter`, pressed a moment later, does the step, and any other key does nothing. |
 | `X` (Shift) | Stop the running Manual attempt shown in the Run page’s Activity. The Web Board offers **Stop** in the task details or **Stop Manual attempt** for a run-wide stage. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
-| `a` | Open the Web Board at **Architecture** (also `/marshal architecture`). It never accepts one. |
+| `a` | After choosing a work mode, open the Web Board at **Architecture** (also `/marshal architecture`). It never accepts one. |
 | `o` | Open the card that waits for you (a decision, the paused card, or the selected Inbox row); with no card it says so. On the **Accept architecture** card, `a` opens the review and `c` copies a one-use Web Board link when available. |
-| `m` | Choose the Marshal's provider (`/model select <provider> <model>` chooses its model; see [Providers](providers.md#model-selection-and-configuration)). In the picker `↑`/`↓` (or `j`/`k`) and a digit move to a row and `Enter`, a moment later, chooses it; typing there chooses nothing and closes the picker. An explicit `/marshal model <provider>` choice also settles the startup picker. |
+| `m` | After choosing a work mode, choose the Marshal's provider (`/model select <provider> <model>` chooses its model; see [Providers](providers.md#model-selection-and-configuration)). In the picker `↑`/`↓` (or `j`/`k`) and a digit move to a row and `Enter`, a moment later, chooses it; typing there chooses nothing and closes the picker. An explicit `/marshal model <provider>` choice also settles the startup picker. |
 | `e` | With the requirements waiting: edit a line (then its letter). |
 | `r`, `i`, `c` | Open the Run, Inbox or Readiness page. |
 | `Space` or `Ctrl+K` | Open the action palette. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |

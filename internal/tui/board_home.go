@@ -39,8 +39,7 @@ import (
 const homeYesQuiet = 2 * time.Second
 
 // homeKeys is the key bar, longest first; the first that fits is drawn.
-// ? opens the help, which lists every other key (Space, /, m, a, e, d,
-// the views 2 to 8, Ctrl+X).
+// The help lists other keys, including m and a once a mode has been chosen.
 var homeKeyBars = []string{
 	"⏎ chat   w web   s say   r run   i inbox   c readiness   ? keys   q quit",
 	"⏎ chat  w web  s say  r run  i inbox  c ready  ? keys",
@@ -838,7 +837,7 @@ func (w *Workspace) homeYes(ctx context.Context) {
 }
 
 // workModePrompt is the focused first-start choice on Home.
-const workModePrompt = "[A] Auto · [M] Manual — choose how Marshal runs your goals (Auto runs every stage; Manual waits for you at each)"
+const workModePrompt = "[a/A] Auto · [m/M] Manual — Auto runs every stage. Manual waits for you at each stage."
 
 // workModeChoicePending reports whether this project still has to pick a
 // work mode: no saved settings and no goal or run history. Existing
@@ -854,19 +853,26 @@ func (w *Workspace) workModeChoicePending(ctx context.Context) bool {
 	return err == nil && pending
 }
 
-// handleWorkModeKey is Shift+A and Shift+M while a new project's work-mode
-// prompt is on screen: the first press sets the mode, even while the launch
-// picker ("Who plans?") is open, so a (architecture) and m (Marshal) keep
-// their keys and the picker keeps its own. It reports whether it took the key.
+// handleWorkModeKey takes either case of the letters in the work-mode
+// prompt, including while the launch picker is open.
 func (w *Workspace) handleWorkModeKey(event KeyEvent) bool {
-	if event.Type != KeyRune || event.Rune != 'A' && event.Rune != 'M' {
+	if event.Type != KeyRune {
+		return false
+	}
+	var mode string
+	switch event.Rune {
+	case 'a', 'A':
+		mode = "auto"
+	case 'm', 'M':
+		mode = "manual"
+	default:
 		return false
 	}
 	ctx := context.Background()
 	if !w.workModeChoicePending(ctx) {
 		return false
 	}
-	w.chooseWorkMode(ctx, map[rune]string{'A': "auto", 'M': "manual"}[event.Rune])
+	w.chooseWorkMode(ctx, mode)
 	return true
 }
 
@@ -915,7 +921,13 @@ func (w *Workspace) releaseWorkModeHold() {
 // chooseWorkMode saves the owner's first-start choice through the same
 // settings path as /marshal settings work-mode.
 func (w *Workspace) chooseWorkMode(ctx context.Context, mode string) {
-	w.runCommandFunc(ctx, "/marshal settings work-mode "+mode, func(ctx context.Context) (string, error) {
-		return w.marshalSettings(ctx, []string{"work-mode", mode})
-	})
+	// Save the choice before another Board key can answer the same prompt.
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	label := "/marshal settings work-mode " + mode
+	reply, err := w.applyMarshalSettings(ctx, []string{"work-mode", mode}, true)
+	w.recordCommandResult(label, reply, err)
+	if err == nil {
+		w.addNote(reply, false)
+	}
 }

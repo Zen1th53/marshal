@@ -515,6 +515,9 @@ func (w *Workspace) paintPicker(l layout.Layout, th *Theme, v boardVisual) []str
 func (v boardVisual) pickerBody(w, h, y int) []string {
 	var out []string
 	add := func(s string) { out = append(out, PadCell(s, w)) }
+	if v.chooseWorkMode {
+		out = v.homeLines("Work mode", workModePrompt, w, "waiting", 3)
+	}
 	p := v.pick
 	if len(p.cands) == 0 {
 		for _, line := range wrapWords(p.reason, w) {

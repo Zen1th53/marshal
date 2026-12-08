@@ -115,10 +115,10 @@ var boardKeymap = []boardKey{
 	{Group: "HOME", Keys: "e", What: "requirements: edit a line", Press: pressRune('e'), Class: KeyOpen, ID: "home.reqedit", When: func(w *Workspace) bool { return w.currentReq() != nil }, Why: reason("No requirements wait for you.")},
 	{Group: "HOME", Keys: "q", What: "quit; asks first while work runs", Press: pressRune('q'), Class: KeyConfirm, ID: "home.quit", Hint: "quit"},
 	{Group: "HOME", Keys: "Esc", What: "close a view, help", Class: KeyOpen, ID: "board.close", Hint: "esc", When: func(w *Workspace) bool { return w.anyBodyView() || w.boardHelp.Load() }, Why: reason("Nothing is open to close.")},
-	{Group: "HOME", Keys: "Shift+A  Shift+M", What: "new project: Auto or Manual work", HelpOnly: true, Class: KeyConfirm, ID: "home.workmode"},
+	{Group: "HOME", Keys: "a/A  m/M", What: "when asked: Auto / Manual", HelpOnly: true, Class: KeyConfirm, ID: "home.workmode"},
 	{Group: "MANUAL", Keys: "/marshal <step>", What: "Manual: build review merge close", Listed: true, HelpOnly: true, Command: "/marshal", Class: KeyOpen, ID: "manual.stages"},
 	{Group: "BOARD", Keys: "d", What: "project diff", Command: "/diff", Class: KeyOpen, ID: "task.diff", Hint: "diff"},
-	{Group: "BOARD", Keys: "a", What: "project architecture in the browser", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", Core: true, CoreOrder: 2, CoreKey: "a", CoreLabel: "open the architecture"},
+	{Group: "BOARD", Keys: "a", What: "project architecture in the browser", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", Core: true, CoreOrder: 2, CoreKey: "a", CoreLabel: "open the architecture", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
 
 	{Group: "IN A VIEW", Keys: "a  r  i", What: "memory: keep/confirm reject evidence", Class: KeyConfirm, Except: map[string]KeyClass{"i": KeyOpen}, ID: "memory.decide", When: func(w *Workspace) bool { return w.memView.Load() }, Why: reason("Open the Memory view first.")},
 	{Group: "IN A VIEW", Keys: "PgUp PgDn", What: "memory: scroll", Class: KeyMove, ID: "memory.scroll", When: func(w *Workspace) bool { return w.memView.Load() }, Why: reason("Open the Memory view first.")},
@@ -126,7 +126,7 @@ var boardKeymap = []boardKey{
 	{Group: "IN A VIEW", Keys: "r", What: "providers: route around, then Enter", Class: KeyConfirm, ID: "providers.route", When: func(w *Workspace) bool { return w.provView.Load() }, Why: reason("Open the Providers view first.")},
 	{Group: "IN A VIEW", Keys: "o", What: "architecture: open in the browser", Press: pressRune('o'), Class: KeyOpen, ID: "arch.open", Hint: "open in browser", When: func(w *Workspace) bool { return w.archView.Load() }, Why: reason("Open the Architecture view first.")},
 
-	{Group: "MARSHAL", Keys: "m", What: "change the Marshal", Hint: "Marshal", Press: pressRune('m'), Class: KeyOpen, ID: "marshal.pick", Core: true, CoreOrder: 4, CoreKey: "m", CoreLabel: "change model or provider"},
+	{Group: "MARSHAL", Keys: "m", What: "change the Marshal", Hint: "Marshal", Press: pressRune('m'), Class: KeyOpen, ID: "marshal.pick", Core: true, CoreOrder: 4, CoreKey: "m", CoreLabel: "change model or provider", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
 	{Group: "MARSHAL", Keys: "F11", What: "chat ⇄ Board (Alt+← / Alt+→ in tmux)", Hint: "chat", Press: &KeyEvent{Type: KeyF11}, Class: KeyOpen, ID: "marshal.chat"},
 	{Group: "MARSHAL", Keys: "s", What: "say it to the Marshal, Enter", Press: pressRune('s'), Class: KeyOpen, ID: "marshal.say", Hint: "say", Core: true, CoreOrder: 1, CoreKey: "s", CoreLabel: "say to the Marshal", When: func(w *Workspace) bool { return w.boardVisible() }, Why: reason("Open the Board first.")},
 	{Group: "MARSHAL", Keys: "/", What: "command; /notify on|off alerts", Class: KeyOpen, ID: "command.line", Hint: "command"},
@@ -469,13 +469,15 @@ type helpLine struct {
 	id   string
 }
 
-// helpHides omits Plan while there is no run and F6 while MCP works.
+// helpHides omits keys unavailable on the current Board.
 func (v boardVisual) helpHides(k boardKey) bool {
 	switch k.ID {
 	case "view.plan":
 		return v.viewNoRun
 	case "fkey.mcp":
 		return !v.mcpFailed
+	case "architecture.browse", "marshal.pick":
+		return v.chooseWorkMode
 	}
 	return false
 }

@@ -117,7 +117,11 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 		st.sel, st.selIdx = "", 0
 	}
 
-	head := []string{v.homeHeader(b.Top, cols), v.pageTabs(page, cols), ""}
+	head := []string{v.homeHeader(b.Top, cols), v.pageTabs(page, cols)}
+	if b.Top.ChooseWorkMode {
+		head = append(head, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
+	}
+	head = append(head, "")
 	status := v.statusRows(cols, rows)
 	under := max(1, len(status))
 	bottom := under
@@ -129,7 +133,7 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 		head = head[:min(len(head), max(0, rows-bottom))]
 	} else if room < 3 {
 		// A short screen gives up the blank row under the tabs first.
-		head = head[:2]
+		head = head[:len(head)-1]
 		room = max(0, rows-bottom-len(head))
 	}
 	st.room = room

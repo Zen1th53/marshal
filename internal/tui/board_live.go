@@ -778,6 +778,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if v.indexing == "" {
 		v.indexing = w.workspaceNotice
 	}
+	v.chooseWorkMode = !w.boardWorkModeChosen()
 	v.hints = w.boardHints(v)
 	pickerOpen := w.pickerOpen()
 	if pickerOpen {
@@ -923,7 +924,7 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 	// answered before the chat starts, and it owns the keys even over a
 	// draft left in the composer or its completion menu. Function keys and
 	// Ctrl chords go on to the global keys. Only a new project's work-mode
-	// keys (Shift+A, Shift+M) act past it: that prompt is answered first.
+	// keys (a/A and m/M) act past it.
 	if w.pickerOpen() && w.handleWorkModeKey(event) {
 		return true
 	}

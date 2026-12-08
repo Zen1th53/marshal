@@ -1646,6 +1646,10 @@ func (w *Workspace) handleShortcut(ctx context.Context, event KeyEvent) bool {
 			if !w.boardVisible() || w.inboxView.Confirming() || w.inboxView.Inspecting() {
 				return false
 			}
+			if !w.boardWorkModeChosen() {
+				w.setOutput("Choose a work mode on Home: a/A for Auto or m/M for Manual.", false)
+				return true
+			}
 			// In a typed word it does nothing (board_typing.go): the
 			// picker's Enter would choose a Marshal.
 			w.settleKey(event, func() { w.openMarshalPicker(ctx) })

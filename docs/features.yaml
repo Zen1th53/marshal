@@ -2651,7 +2651,8 @@ features:
       - internal/tui.TestDiscardStoredDraftUnlocksWorkMode
       - internal/tui.TestWorkModeSettingsOnBothBoards
       - internal/tui.TestHomeFirstStartWorkModeChoice
-      - internal/tui.TestHomeFirstStartKeyChoosesManual
+      - internal/tui.TestBoardWorkModeKeysBeforeChoice
+      - internal/tui.TestBoardWorkModeKeysAfterChoice
     docs:
       - docs/configuration.md#changing-settings
     web:

@@ -52,7 +52,8 @@ type boardVisual struct {
 	indexing string
 	// hints is the hint bar: registry IDs in display order (boardHints),
 	// each a button for its action.
-	hints []string
+	hints          []string
+	chooseWorkMode bool
 	// inboxPrompt replaces the selected inbox item's action line while a
 	// confirmation is in progress or the item is inspected.
 	inboxPrompt string

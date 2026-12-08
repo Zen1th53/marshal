@@ -24,6 +24,13 @@ type boardConformance struct {
 	locked  bool
 }
 
+// boardWorkModeChosen reads the same cached choice used to paint Home.
+func (w *Workspace) boardWorkModeChosen() bool {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return !w.boardSettings.chooseWorkMode
+}
+
 func (w *Workspace) resetBoardSettingsLocked() {
 	w.boardSettings = boardSettings{generation: w.boardSettings.generation + 1}
 	w.manualModeSeen.Store(false)
