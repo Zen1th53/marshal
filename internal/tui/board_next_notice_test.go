@@ -16,7 +16,7 @@ const runClosedNoticeWant = "[Marshal] The run closed: 3 of 4 tasks verified and
 // noticePanel is a published panel for a run with three of four tasks merged
 // to main, in state.
 func noticePanel(state marshal.RunState) *MarshalPanel {
-	p := closedPanel("RUN-1", state, 3, 4, 0, 0)
+	p := closedPanel("RUN-1", state, 3, 4)
 	p.run.TargetRef = "refs/heads/main"
 	return p
 }

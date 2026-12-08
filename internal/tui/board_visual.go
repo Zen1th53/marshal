@@ -402,7 +402,7 @@ type headerPart struct {
 // The "Marshal leads" mode part gives way first; the state's reason (the
 // final check's "re-running the checks on the merged result") goes before
 // any part is left out.
-var headerSteps = []string{"mode", "-run", "clock", "-budget", "-done", "-brand", "-state", "budget", "done", "-arch", "inbox", "run", "state", "arch", "brand"}
+var headerSteps = []string{"mode", "-run", "clock", "-done", "-brand", "-state", "done", "-arch", "inbox", "run", "state", "arch", "brand"}
 
 // headerSpan is where one header part landed on the line, in cells.
 type headerSpan struct {
@@ -452,17 +452,6 @@ func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 		{"state", v.stateChip(), v.stateChipShort()},
 		{"done", v.fg("waiting", fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d done", b.Run.Total)), v.fg("waiting", fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total))},
 	}...)
-	if b.Run.TokenLimit > 0 && b.Run.Tokens.Known {
-		pct := int(b.Run.Tokens.Value * 100 / b.Run.TokenLimit)
-		if pct > 100 {
-			pct = 100
-		}
-		n := (pct + 6) / 13
-		bar := v.fg("waiting", strings.Repeat("▰", n)) + v.fg("dim", strings.Repeat("▱", 8-n))
-		parts = append(parts, headerPart{"budget", v.fg("dim", "budget ") + bar + fmt.Sprintf(" %d%%", pct), bar})
-	} else {
-		parts = append(parts, headerPart{"budget", v.fg("dim", "budget —"), v.fg("dim", "—")})
-	}
 	inboxColor := "merged"
 	if v.inboxCount() > 0 {
 		inboxColor = "failed"
@@ -478,13 +467,13 @@ func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 
 // narrowHeaderSteps is how a header of 100 columns or fewer gives way, as
 // mockups 05 and 06 draw it: the edition, the inbox label and the state's
-// reason go first, then a warm host chip, the budget bar, the lanes and the done count; the run
+// reason go first, then a warm host chip, the lanes and the done count; the run
 // and its state stay longest.
-var narrowHeaderSteps = []string{"-brand", "-inbox", "-state", "budget", "done", "inbox", "state", "run", "brand"}
+var narrowHeaderSteps = []string{"-brand", "-inbox", "-state", "done", "inbox", "state", "run", "brand"}
 
 // narrowHeader is the header at 100 columns or fewer (owner decision
-// 2026-11-06, mockups 05 and 06): the run, its state, the done count and the
-// budget bar stay; the provider limits and host vitals are on the vitals row.
+// 2026-11-06, mockups 05 and 06). It keeps the run, its state and the done
+// count visible. The provider limits and host vitals are on the vitals row.
 func (v boardVisual) narrowHeader(w int, brand, full, run, shortRun, inboxColor string) (string, []headerSpan) {
 	b := v.board
 	parts := []headerPart{
@@ -492,11 +481,6 @@ func (v boardVisual) narrowHeader(w int, brand, full, run, shortRun, inboxColor 
 		{"run", run, shortRun},
 		{"state", v.stateChip(), v.stateChipShort()},
 		{"done", v.fg("waiting", fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total)), ""},
-	}
-	if b.Run.TokenLimit > 0 && b.Run.Tokens.Known {
-		pct := min(int(b.Run.Tokens.Value*100/b.Run.TokenLimit), 100)
-		n := (pct + 6) / 13
-		parts = append(parts, headerPart{"budget", v.fg("waiting", strings.Repeat("▰", n)) + v.fg("dim", strings.Repeat("▱", 8-n)), ""})
 	}
 	parts = append(parts, headerPart{"inbox", v.fg("dim", "inbox ") + v.fg(inboxColor, fmt.Sprint(v.inboxCount())), v.fg(inboxColor, "⚑"+fmt.Sprint(v.inboxCount()))})
 	if w <= 80 {

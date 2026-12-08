@@ -42,10 +42,7 @@ func TestPTYEvidenceListAndDetail(t *testing.T) {
 
 	terminal := startFrozenTUIInProject(t, 40, 180, bin, projectDir, "tui", "SESSION-pty-evidence")
 	terminal.mustSee("MARSHAL")
-	terminal.sendLine("/evidence list")
-	terminal.mustSee("Stored artifacts (1)")
-	terminal.mustSee(stored.ID)
-	terminal.sendLine("/evidence " + stored.ID)
+	terminal.sendLine("/inspect evidence " + stored.ID)
 	terminal.mustSee("Payload:  VERIFIED")
 
 	if err := os.Chmod(stored.Path, 0o600); err != nil {
@@ -54,6 +51,6 @@ func TestPTYEvidenceListAndDetail(t *testing.T) {
 	if err := os.WriteFile(stored.Path, []byte("forged"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	terminal.sendLine("/evidence " + stored.ID)
+	terminal.sendLine("/inspect evidence " + stored.ID)
 	terminal.mustSee("DIGEST_MISMATCH")
 }

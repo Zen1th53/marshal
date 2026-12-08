@@ -15,7 +15,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/optimization"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/resources"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -262,8 +261,6 @@ type Snapshot struct {
 	AuthorityCurrentPlan                viewdata.PlanState
 	AuthorityCheckpoint                 execution.CheckpointRecord
 	AuthorityCheckpoints                []execution.CheckpointRecord
-	AuthorityActiveCanaries             []optimization.Canary
-	AuthorityCanary                     optimization.Canary
 	AuthorityExecutionPlan              plan.ExecutionPlan
 	AuthorityVerification               verification.Session
 	AuthorityCurrentVerification        verification.Session

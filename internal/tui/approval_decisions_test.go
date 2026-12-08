@@ -20,7 +20,7 @@ func TestComposerTypedApprovalAmbiguityAndOwnerDecider(t *testing.T) {
 	ws := NewWorkspace(runtime.Store(), runtime.ProjectIdentity(), session)
 	ws.AttachRuntime(runtime, projectid.ID(runtime.ProjectIdentity()))
 	ctx := context.Background()
-	if _, err := ws.ExecuteCommand(ctx, "/goal create Fix the parser typo."); err != nil {
+	if err := runtime.Store().SaveGoalContract(ctx, model.GoalContract{ID: "goal-approval", ProjectID: runtime.ProjectIdentity(), SessionID: session, DesiredOutcome: "Fix the parser typo.", Risk: model.R1, AuthoritySource: "owner", Confirmation: model.ConfirmationPending}, 0); err != nil {
 		t.Fatal(err)
 	}
 	goal, err := runtime.Store().GetActiveGoalContract(ctx, session)

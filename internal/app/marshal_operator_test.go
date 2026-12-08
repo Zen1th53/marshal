@@ -8,11 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
-func TestMarshalChargePausesForUnmeasurableCeiling(t *testing.T) {
+func TestMarshalChargeIgnoresUnmeasurableLegacyCeiling(t *testing.T) {
 	for _, budget := range []marshal.Budget{{Tokens: marshal.Ceiling{Task: 10}}, {Money: marshal.Ceiling{Plan: 10}}} {
 		s, _ := marshalFixture(t, 1)
 		if _, err := s.StartPlanningFromDraft(t.Context(), "run", "write", s.Model.(marshalFakeModel).draft, budget); err != nil {
@@ -26,7 +27,7 @@ func TestMarshalChargePausesForUnmeasurableCeiling(t *testing.T) {
 			t.Fatal(err)
 		}
 		run, err := s.Snapshot(t.Context(), "run")
-		if err != nil || run.State != marshal.AwaitingUser || run.Tasks[0].State != marshal.Queued || len(result.TaskExceeded)+len(result.PlanExceeded) != 0 {
+		if err != nil || run.State == marshal.AwaitingUser || run.Tasks[0].State != marshal.Queued || len(result.TaskExceeded)+len(result.PlanExceeded) != 0 {
 			t.Fatalf("unknown charge: %+v %+v %v", result, run, err)
 		}
 	}
@@ -237,5 +238,41 @@ func TestCompletionReportChecksLabelAggregate(t *testing.T) {
 	}
 	if rep3.ChecksLabel != "failed" {
 		t.Fatalf("expected 'failed', got %q", rep3.ChecksLabel)
+	}
+}
+
+func TestHistoricalMarshalBudgetJournalReplaysWithoutTokenOrMoneyLimits(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	ctx := t.Context()
+	budget := marshal.Budget{
+		Tokens:   marshal.Ceiling{Task: 1, Plan: 1},
+		Money:    marshal.Ceiling{Task: 1, Plan: 1},
+		WallTime: marshal.Ceiling{Task: 120, Plan: 120},
+	}
+	if _, err := s.StartPlanning(ctx, "run", "write", budget); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(ctx, "run"); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []map[string]any{
+		{"charge_phase": "dispatch", "usage_units": 42, "usage_known": true, "money": 9, "money_known": true, "wall_ns": int64(time.Second)},
+		{"charge_phase": "review", "usage_units": 0, "usage_known": false, "money": 0, "money_known": false, "wall_ns": int64(time.Second)},
+	} {
+		if err := s.record(ctx, "run", "a", events.EventTypeMarshalUsageCharged, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task, plan, err := s.marshalUsage(ctx, "run", "a")
+	want := marshal.Charge{Tokens: marshal.Amount{Value: 42}, Money: marshal.Amount{Value: 9}, WallTime: 2 * time.Second}
+	if err != nil || task != want || plan != want {
+		t.Fatalf("journal replay task=%+v plan=%+v err=%v", task, plan, err)
+	}
+	run, err := s.Snapshot(ctx, "run")
+	if err != nil || run.Budget != budget {
+		t.Fatalf("historical run ceiling decode = %+v, %v", run.Budget, err)
+	}
+	if _, err := s.Dispatch(ctx, "run", "a", "write"); err != nil {
+		t.Fatalf("historical token or money usage blocked dispatch: %v", err)
 	}
 }

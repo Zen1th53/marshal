@@ -2247,7 +2247,7 @@
   function renderSettings(f) {
     var r = f.ready;
     var s = f.system || {};
-    if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.v, s, f.settings, ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision]; })])) return;
+    if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, f.plan.tokens, f.v, s, f.settings, ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision]; })])) return;
     var dl = clear($("set-facts"));
     kv(dl, "Version", (f.top.version || "unknown") + (s.updateAvailable ? " · " + s.updateAvailable + " is available (F10 or /update in the terminal)" : ""),
       s.updateAvailable ? "tone-warn" : "");
@@ -2261,7 +2261,6 @@
     var approval = "";
     r.defaults.forEach(function (d) { if (d.name === "approval") approval = d.value; });
     kv(dl, "Approval mode", approval || "not reported to this page yet");
-    kv(dl, "Session label", (r.sessionLabel || "unknown") + " (supervision label)");
     kv(dl, "Project", f.top.project || "–");
     kv(dl, "Run", f.top.run || "no run");
     // Telemetry is known once the Board probed this computer (the checks
@@ -2300,7 +2299,7 @@
         group.appendChild(button); controls.appendChild(group);
       }
     });
-    kv(dl, "Budget usage", "Unknown usage is not zero and does not bypass quota. Run ceilings use tokens, minor currency units and seconds. Goal ceilings belong to the approved goal revision.");
+    kv(dl, "Wall-time limits", "Run ceilings are set in seconds. Zero is unlimited.");
     (settings.changes || []).forEach(function (c) {
       kv(dl, "Change r" + c.revision, c.key + ": " + c.old + " → " + c.new + " · " + c.actor + " · " + c.at);
     });

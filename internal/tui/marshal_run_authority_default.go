@@ -16,6 +16,6 @@ func marshalRunAuthorityInstructions(settings marshal.Settings) marshalRunAuthor
 		settings: "- Current working mode: acceptance mode " + string(settings.AcceptanceMode) + ". Change settings only when the person asks; MARSHAL will show a popup; press A to apply.\n" +
 			"- Current execution rights: " + string(settings.ExecutionRights) + ".\n",
 		control: "- Run control level: " + string(settings.EffectiveControl()) + ". Choose \"control\" per task in plan-draft.json: \"strict\" for risky tasks (they then need \"instructions\"), \"free\" otherwise. A strict run makes every task strict.\n",
-		goal:    "- The Goal is the operator's: when no settled Goal exists, ask the operator to state it with /goal <desired outcome> and confirm it in Control > Approvals.\n" + marshalNoKeystrokes,
+		goal:    "- The Goal is the operator's: when no settled Goal exists, ask the operator to state it on the Board and confirm it in Control > Approvals.\n" + marshalNoKeystrokes,
 	}
 }

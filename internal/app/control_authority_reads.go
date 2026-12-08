@@ -21,7 +21,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/evidence"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/optimization"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectid"
@@ -168,18 +167,6 @@ func (a *queryAuthority) Checkpoints(ctx context.Context) ([]execution.Checkpoin
 		records[i], records[j] = records[j], records[i]
 	}
 	return records, nil
-}
-func (a *queryAuthority) ActiveCanaries(ctx context.Context) ([]optimization.Canary, error) {
-	if a.runtime == nil || a.runtime.Optimization() == nil {
-		return nil, errControlNoRuntime
-	}
-	return a.runtime.Optimization().ActiveCanaries(ctx)
-}
-func (a *queryAuthority) Canary(ctx context.Context, canaryID string) (optimization.Canary, error) {
-	if a.runtime == nil || a.runtime.Optimization() == nil {
-		return optimization.Canary{}, errControlNoRuntime
-	}
-	return a.runtime.Optimization().CanaryStatus(ctx, canaryID)
 }
 func (a *queryAuthority) ExecutionPlan(ctx context.Context) (plan.ExecutionPlan, error) {
 	service, err := a.plans()

@@ -214,12 +214,6 @@ func (a *ControlAdapter) querySnapshot(ctx context.Context, q control.Query, out
 	case control.AuthorityCheckpoints:
 		r := a.authorityReads(q.Scope)
 		out.AuthorityCheckpoints, err = r.Checkpoints(ctx)
-	case control.AuthorityActiveCanaries:
-		r := a.authorityReads(q.Scope)
-		out.AuthorityActiveCanaries, err = r.ActiveCanaries(ctx)
-	case control.AuthorityCanary:
-		r := a.authorityReads(q.Scope)
-		out.AuthorityCanary, err = r.Canary(ctx, q.CanaryID)
 	case control.AuthorityExecutionPlan:
 		r := a.authorityReads(q.Scope)
 		out.AuthorityExecutionPlan, err = r.ExecutionPlan(ctx)

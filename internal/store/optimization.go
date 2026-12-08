@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/optimization"
 )
@@ -686,4 +687,18 @@ func (s *Store) Canaries(ctx context.Context, cycleID string) ([]optimization.Ca
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func nullableTime(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.UTC().Format(timeLayout)
 }

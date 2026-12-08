@@ -13,7 +13,7 @@ type PaletteAction struct {
 	Category    string // e.g. "GOAL", "TEAM", "POLICY", "SYSTEM"
 	Title       string // e.g. "Edit Goal & Objectives"
 	Description string // e.g. "Modify active goal objective and constraints"
-	Command     string // e.g. "/goal edit"
+	Command     string // e.g. "/inspect task"
 	Shortcut    string // e.g. "g" or empty
 	Disabled    bool
 	Reason      string // reason if disabled

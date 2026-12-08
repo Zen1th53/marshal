@@ -7,7 +7,7 @@ import (
 
 // CompletionContext supplies live runtime objects for tab completion.
 type CompletionContext struct {
-	Commands          []string // slash commands e.g. ["/status", "/rollback", "/route", ...]
+	Commands          []string // slash commands e.g. ["/status", "/rollback", "/resume", ...]
 	Agents            []string // real active agent names e.g. ["claude", "codex", "opencode"]
 	Claims            []string // live claim IDs e.g. ["C-01", "C-02"]
 	Evidence          []string // live evidence IDs e.g. ["E-01", "E-02"]

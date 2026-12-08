@@ -30,16 +30,16 @@ func TestMarshalResumeRecoversStoredRun(t *testing.T) {
 
 func TestMarshalComposerBudgetSettings(t *testing.T) {
 	_, ws, ctx := acceptanceWorkspace(t)
-	for _, key := range []string{"task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds"} {
+	for _, key := range []string{"task-wall-seconds", "plan-wall-seconds"} {
 		if _, err := ws.ExecuteCommand(ctx, "/marshal settings "+key+" 12"); err != nil {
 			t.Fatalf("%s: %v", key, err)
 		}
 	}
 	out, err := ws.ExecuteCommand(ctx, "/marshal settings")
-	if err != nil || !strings.Contains(out, "plan-tokens 12") || !strings.Contains(out, "task-wall-seconds 12") {
+	if err != nil || !strings.Contains(out, "plan-wall-seconds 12") || !strings.Contains(out, "task-wall-seconds 12") {
 		t.Fatalf("settings: %s %v", out, err)
 	}
-	if _, err := ws.ExecuteCommand(ctx, "/marshal settings plan-tokens -1"); err == nil {
+	if _, err := ws.ExecuteCommand(ctx, "/marshal settings plan-wall-seconds -1"); err == nil {
 		t.Fatal("negative ceiling stored")
 	}
 }

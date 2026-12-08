@@ -158,92 +158,12 @@ func (r *CapabilityRegistry) FormatAuditReport() string {
 
 func registerAllCapabilities(r *CapabilityRegistry) {
 	r.Register(Capability{ID: "verification.status", Category: "VERIFICATION", Name: "Inspect Process 06 verification", Description: "Read canonical evidence-driven verification state", Access: AccessRead, CLISurface: "", TUISurface: "/review <verification_id>", PalettePath: "verification status"})
-	// Process 07 learning and memory. Every capability here is read: promotion,
-	// revision and invalidation are runtime-service operations, so no surface
-	// offers a print-only mutation.
-	// Process 08 governed optimization. Every capability here is read:
-	// promotion, canary and rollback are runtime-service operations, so no
-	// surface offers a print-only mutation of an optimization decision.
+	// Reports on historical Process 08 optimization cycles.
 	r.Register(Capability{ID: "optimization.cycle.status", Category: "OPTIMIZATION", Name: "Inspect Process 08 optimization cycle", Description: "Read a canonical optimization cycle with its vetoes and blocked paths", Access: AccessRead, CLISurface: "", TUISurface: "/optimization <optimization_id>", PalettePath: "optimization cycle"})
 	r.Register(Capability{ID: "optimization.candidates", Category: "OPTIMIZATION", Name: "Inspect optimization candidates", Description: "List candidates with their declared effects and cluster identity", Access: AccessRead, CLISurface: "", TUISurface: "/optimization <optimization_id>", PalettePath: "optimization candidates"})
 	r.Register(Capability{ID: "optimization.counterfactuals", Category: "OPTIMIZATION", Name: "Inspect counterfactual evaluations", Description: "Read alternate-route comparisons with their stated limitations", Access: AccessRead, CLISurface: "", TUISurface: "/optimization <optimization_id>", PalettePath: "optimization counterfactuals"})
 	r.Register(Capability{ID: "optimization.manifests", Category: "OPTIMIZATION", Name: "Inspect benchmark manifests", Description: "Read pinned benchmark provenance, including which runs were official", Access: AccessRead, CLISurface: "", TUISurface: "/optimization <optimization_id>", PalettePath: "optimization manifests"})
-	r.Register(Capability{ID: "optimization.canaries", Category: "OPTIMIZATION", Name: "Inspect canary rollouts", Description: "Read bounded rollouts, their triggers and their rollback reasons", Access: AccessRead, CLISurface: "", TUISurface: "/rollback <canary_id>", PalettePath: "optimization canaries"})
-	r.Register(Capability{ID: "learning.commit.status", Category: "LEARNING", Name: "Inspect Process 07 memory commit", Description: "Read a canonical memory commit with its promotions and refusals", Access: AccessRead, CLISurface: "", TUISurface: "/learning <memory_commit_id>", PalettePath: "learning commit"})
-	r.Register(Capability{ID: "learning.memory.search", Category: "LEARNING", Name: "Search durable memory", Description: "Bounded, scope- and freshness-aware memory retrieval with contradiction signals", Access: AccessRead, CLISurface: "", TUISurface: "/memory-search <project_id>", PalettePath: "learning search"})
-	r.Register(Capability{ID: "learning.memory.provenance", Category: "LEARNING", Name: "Inspect memory provenance", Description: "Read one memory item's full immutable version history", Access: AccessRead, CLISurface: "", TUISurface: "/provenance <item_id>", PalettePath: "learning provenance"})
-	r.Register(Capability{ID: "learning.routing.trust", Category: "LEARNING", Name: "Inspect routing trust", Description: "Measured routing outcomes including failures, blocked runs and selection bias", Access: AccessRead, CLISurface: "", TUISurface: "/trust [task-class]", PalettePath: "learning trust"})
-	r.Register(Capability{ID: "learning.fingerprints", Category: "LEARNING", Name: "Inspect failure fingerprints", Description: "Bounded, freshness-aware failure fingerprints", Access: AccessRead, CLISurface: "", TUISurface: "/fingerprints <project_id>", PalettePath: "learning fingerprints"})
-	r.Register(Capability{ID: "learning.playbooks", Category: "LEARNING", Name: "Inspect playbook candidates", Description: "List candidate procedures awaiting review; candidates are never active", Access: AccessRead, CLISurface: "", TUISurface: "/playbooks <project_id>", PalettePath: "learning playbooks"})
-	r.Register(Capability{ID: "learning.replay.index", Category: "LEARNING", Name: "Inspect replay index", Description: "Read reproducibility classes and the side effects that block automatic replay", Access: AccessRead, CLISurface: "", TUISurface: "/replay-index [run_id]", PalettePath: "learning replay"})
-	r.Register(Capability{ID: "learning.benchmarks", Category: "LEARNING", Name: "Inspect benchmark records", Description: "Read reproducible evaluation records pinned to a benchmark version and tree", Access: AccessRead, CLISurface: "", TUISurface: "/replay-index", PalettePath: "learning benchmarks"})
-	// 1. Goal Domain (12)
-	r.Register(Capability{
-		ID: "goal.create", Category: "GOAL", Name: "Create Goal",
-		Description: "Initialize a new goal with objectives and criteria",
-		Access:      AccessWrite, CLISurface: "",
-		TUISurface: "/goal create", PalettePath: "goal create",
-	})
-	r.Register(Capability{
-		ID: "goal.inspect", Category: "GOAL", Name: "Inspect Goal",
-		Description: "View active goal objectives, progress, and criteria",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/goal", PalettePath: "goal inspect",
-	})
-	r.Register(Capability{
-		ID: "goal.edit", Category: "GOAL", Name: "Edit Goal",
-		Description: "Modify active goal objective and description",
-		Access:      AccessWrite, CLISurface: "",
-		TUISurface: "/goal edit", PalettePath: "goal edit",
-	})
-	r.Register(Capability{
-		ID: "goal.version", Category: "GOAL", Name: "View Goal Version",
-		Description: "Inspect goal revision history and version numbers",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/goal version", PalettePath: "goal version",
-	})
-	r.Register(Capability{
-		ID: "goal.diff", Category: "GOAL", Name: "View Goal Diff",
-		Description: "View diff between active goal and previous version",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/goal diff", PalettePath: "goal diff",
-	})
-	r.Register(Capability{
-		ID: "goal.success_criteria", Category: "GOAL", Name: "Success Criteria",
-		Description: "Inspect verifiable success conditions for goal completion",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/goal criteria", PalettePath: "goal criteria",
-	})
-	r.Register(Capability{
-		ID: "goal.constraints.view", Category: "GOAL", Name: "View Constraints",
-		Description: "Inspect immutable and active constraints on goal",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/goal constraints", PalettePath: "goal constraints",
-	})
-	r.Register(Capability{
-		ID: "goal.constraints.add", Category: "GOAL", Name: "Add Constraint",
-		Description: "Add a new constraint to prevent undesirable behaviors",
-		Access:      AccessWrite, CLISurface: "",
-		TUISurface: "/goal add-constraint", PalettePath: "goal add constraint",
-	})
-	r.Register(Capability{
-		ID: "goal.constraints.remove", Category: "GOAL", Name: "Remove Constraint",
-		Description: "Remove a mutable constraint adhering to policy",
-		Access:      AccessWrite, CLISurface: "",
-		TUISurface: "/goal rm-constraint", PalettePath: "goal remove constraint",
-	})
-	r.Register(Capability{
-		ID: "goal.donotdo", Category: "GOAL", Name: "Do-Not-Do Constraints",
-		Description: "Inspect explicit negative constraints (anti-goals)",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/goal donotdo", PalettePath: "goal do not do",
-	})
-	r.Register(Capability{
-		ID: "goal.progress", Category: "GOAL", Name: "Inspect Goal Progress",
-		Description: "Inspect percentage and task completion metrics",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/goal progress", PalettePath: "goal progress",
-	})
+	// Goal controls
 	// Each lifecycle verb is registered separately: TUISurface names exactly one
 	// command so the palette, completion, and conformance harness can all parse
 	// it. A combined "a, b, c" surface parses as a single unknown command.
@@ -273,37 +193,7 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		ID: "team.list", Category: "TEAM", Name: "List Participants",
 		Description: "List all active agents, roles, and status",
 		Access:      AccessRead, CLISurface: "marshal agents",
-		TUISurface: "/agents", PalettePath: "agents list",
-	})
-	r.Register(Capability{
-		ID: "team.inspect", Category: "TEAM", Name: "Inspect Agent Details",
-		Description: "View agent harness, model, task, and cost telemetry",
-		Access:      AccessRead, CLISurface: "marshal agents inspect",
-		TUISurface: "/agents inspect", PalettePath: "agent inspect",
-	})
-	r.Register(Capability{
-		ID: "team.add", Category: "TEAM", Name: "Add Participant",
-		Description: "Add a new agent participant to the team session",
-		Access:      AccessWrite, CLISurface: "marshal agents add",
-		TUISurface: "/agents add", PalettePath: "agent add participant",
-	})
-	r.Register(Capability{
-		ID: "team.remove", Category: "TEAM", Name: "Remove Participant",
-		Description: "Remove an agent participant from the team",
-		Access:      AccessWrite, CLISurface: "marshal agents remove",
-		TUISurface: "/agents remove", PalettePath: "agent remove",
-	})
-	r.Register(Capability{
-		ID: "team.enable_disable", Category: "TEAM", Name: "Toggle Agent",
-		Description: "Enable or disable an agent without removing it",
-		Access:      AccessWrite, CLISurface: "marshal agents toggle",
-		TUISurface: "/agents toggle", PalettePath: "agent toggle",
-	})
-	r.Register(Capability{
-		ID: "team.role", Category: "TEAM", Name: "Assign Fixed Role",
-		Description: "Explicitly assign or change an agent's role",
-		Access:      AccessWrite, CLISurface: "marshal agents role",
-		TUISurface: "/agents role", PalettePath: "agent assign role",
+		TUISurface: "/roster", PalettePath: "agents list",
 	})
 	r.Register(Capability{
 		ID: "team.message", Category: "TEAM", Name: "Message Agent",
@@ -357,28 +247,10 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 	})
 	registerMarshalModelChoices(r)
 	r.Register(Capability{
-		ID: "native.mode", Category: "HARNESS", Name: "Set Native Mode",
-		Description: "Configure native execution mode per harness",
-		Access:      AccessWrite, CLISurface: "marshal mode select",
-		TUISurface: "/mode select", PalettePath: "mode select native",
-	})
-	r.Register(Capability{
 		ID: "native.effort", Category: "HARNESS", Name: "Set Reasoning Effort",
 		Description: "Unavailable until Runtime provides an authenticated execution-profile service",
 		Access:      AccessWrite, CLISurface: "marshal effort",
 		TUISurface: "/effort", PalettePath: "reasoning effort set",
-	})
-	r.Register(Capability{
-		ID: "policy.tool", Category: "HARNESS", Name: "Configure Tool Policy",
-		Description: "Restrict or permit specific tools per harness",
-		Access:      AccessWrite, CLISurface: "",
-		TUISurface: "/policy tool", PalettePath: "policy tools configure",
-	})
-	r.Register(Capability{
-		ID: "context.strategy", Category: "HARNESS", Name: "Context Strategy",
-		Description: "Configure sliding window, compaction, or full context",
-		Access:      AccessWrite, CLISurface: "marshal context strategy",
-		TUISurface: "/context strategy", PalettePath: "context strategy configure",
 	})
 	r.Register(Capability{
 		ID: "ultra.toggle", Category: "HARNESS", Name: "ULTRA Entitlement Status",
@@ -386,111 +258,21 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Access:      AccessRead, CLISurface: "",
 		TUISurface: "/ultra toggle", PalettePath: "ultra toggle mode",
 	})
-	r.Register(Capability{
-		ID: "routing.inspect", Category: "ROUTING", Name: "Inspect Routing",
-		Description: "View routing decisions, scores, and selection basis",
-		Access:      AccessRead, CLISurface: "marshal route",
-		TUISurface: "/route", PalettePath: "routing inspect route",
-	})
 
 	// 4. Claims & Claim Graph Domain (8)
-	r.Register(Capability{
-		ID: "claim.list", Category: "CLAIMS", Name: "List Claims",
-		Description: "List all epistemic claims with states and owners",
-		Access:      AccessRead, CLISurface: "marshal claims",
-		TUISurface: "/claims", PalettePath: "claims list",
-	})
 	r.Register(Capability{
 		ID: "claim.inspect", Category: "CLAIMS", Name: "Inspect Claim",
 		Description: "Detailed inspection of claim statement, support, counter-evidence",
 		Access:      AccessRead, CLISurface: "marshal inspect C-...",
 		TUISurface: "/inspect C-<id>", PalettePath: "claim inspect",
 	})
-	r.Register(Capability{
-		ID: "claim.graph", Category: "CLAIMS", Name: "View Claim Graph",
-		Description: "Visual DAG / tree view of claim dependencies",
-		Access:      AccessRead, CLISurface: "marshal claims graph",
-		TUISurface: "/claims graph", PalettePath: "claim graph view",
-	})
-	r.Register(Capability{
-		ID: "claim.challenge", Category: "CLAIMS", Name: "Challenge Claim",
-		Description: "Contest a claim with reason or counter-evidence",
-		Access:      AccessWrite, CLISurface: "marshal claims challenge",
-		TUISurface: "/claims challenge", PalettePath: "claim challenge",
-	})
-	r.Register(Capability{
-		ID: "claim.verify", Category: "CLAIMS", Name: "Request Verification",
-		Description: "Schedule independent verification for a claim",
-		Access:      AccessWrite, CLISurface: "marshal claims verify",
-		TUISurface: "/claims verify", PalettePath: "claim verify",
-	})
-	r.Register(Capability{
-		ID: "claim.dependencies", Category: "CLAIMS", Name: "Claim Dependencies",
-		Description: "Inspect dependency tree and blockers for a claim",
-		Access:      AccessRead, CLISurface: "marshal claims deps",
-		TUISurface: "/claims deps", PalettePath: "claim dependencies",
-	})
-	r.Register(Capability{
-		ID: "claim.history", Category: "CLAIMS", Name: "Claim Revision History",
-		Description: "Inspect state transitions and history for a claim",
-		Access:      AccessRead, CLISurface: "marshal claims history",
-		TUISurface: "/claims history", PalettePath: "claim history revisions",
-	})
-	r.Register(Capability{
-		ID: "claim.coverage", Category: "CLAIMS", Name: "Critical Coverage",
-		Description: "Inspect missing critical claims and coverage ratio",
-		Access:      AccessRead, CLISurface: "marshal claims coverage",
-		TUISurface: "/claims coverage", PalettePath: "claim critical coverage",
-	})
 
 	// 5. Evidence Domain (8)
-	r.Register(Capability{
-		ID: "evidence.list", Category: "EVIDENCE", Name: "List Evidence Ledger",
-		Description: "Inspect evidence ledger with deterministic/probabilistic tags",
-		Access:      AccessRead, CLISurface: "marshal evidence",
-		TUISurface: "/evidence", PalettePath: "evidence list",
-	})
-	r.Register(Capability{
-		ID: "evidence.inspect", Category: "EVIDENCE", Name: "Inspect Evidence",
-		Description: "View evidence source, provenance, and environment binding",
-		Access:      AccessRead, CLISurface: "marshal evidence inspect E-...",
-		TUISurface: "/evidence inspect E-<id>", PalettePath: "evidence inspect",
-	})
-	r.Register(Capability{
-		ID: "evidence.filter", Category: "EVIDENCE", Name: "Filter Evidence",
-		Description: "Filter evidence by claim, source, or determinism",
-		Access:      AccessRead, CLISurface: "marshal evidence filter",
-		TUISurface: "/evidence filter", PalettePath: "evidence filter",
-	})
-	r.Register(Capability{
-		ID: "evidence.stale", Category: "EVIDENCE", Name: "Inspect Stale Evidence",
-		Description: "View invalidated or stale evidence items",
-		Access:      AccessRead, CLISurface: "marshal evidence stale",
-		TUISurface: "/evidence stale", PalettePath: "evidence stale",
-	})
-	r.Register(Capability{
-		ID: "evidence.contradiction", Category: "EVIDENCE", Name: "Inspect Contradictions",
-		Description: "Inspect contradictory evidence across agents",
-		Access:      AccessRead, CLISurface: "marshal evidence contradictions",
-		TUISurface: "/evidence contradictions", PalettePath: "evidence contradictions",
-	})
-	r.Register(Capability{
-		ID: "evidence.reverify", Category: "EVIDENCE", Name: "Re-run Verification",
-		Description: "Trigger re-execution of deterministic verification tool",
-		Access:      AccessWrite, CLISurface: "marshal evidence reverify",
-		TUISurface: "/evidence reverify", PalettePath: "evidence reverify",
-	})
 	r.Register(Capability{
 		ID: "evidence.export", Category: "EVIDENCE", Name: "Export Evidence Bundle",
 		Description: "Export self-contained evidence bundle for external audit",
 		Access:      AccessExecute, CLISurface: "marshal export evidence",
 		TUISurface: "/export evidence", PalettePath: "evidence export bundle",
-	})
-	r.Register(Capability{
-		ID: "evidence.bundle_view", Category: "EVIDENCE", Name: "Inspect Evidence Bundle",
-		Description: "View evidence bundle metadata and verification digests",
-		Access:      AccessRead, CLISurface: "marshal evidence bundle",
-		TUISurface: "/evidence bundle", PalettePath: "evidence bundle view",
 	})
 
 	// 6. Alignment & Guard Domain (6)
@@ -577,36 +359,6 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 	})
 
 	// 8. Budget & Termination Domain (6)
-	r.Register(Capability{
-		ID: "budget.view", Category: "BUDGET", Name: "Inspect Budget",
-		Description: "View tokens, cost, wall-clock, and calls consumption",
-		Access:      AccessRead, CLISurface: "marshal budget",
-		TUISurface: "/budget", PalettePath: "budget inspect",
-	})
-	r.Register(Capability{
-		ID: "budget.set_cost", Category: "BUDGET", Name: "Set Cost Budget",
-		Description: "Configure maximum allowable monetary spend ($USD)",
-		Access:      AccessWrite, CLISurface: "marshal budget cost <amount>",
-		TUISurface: "/budget cost <amount>", PalettePath: "budget set cost",
-	})
-	r.Register(Capability{
-		ID: "budget.set_tokens", Category: "BUDGET", Name: "Set Token Budget",
-		Description: "Configure maximum cumulative token limit",
-		Access:      AccessWrite, CLISurface: "marshal budget tokens <count>",
-		TUISurface: "/budget tokens <count>", PalettePath: "budget set tokens",
-	})
-	r.Register(Capability{
-		ID: "budget.set_time", Category: "BUDGET", Name: "Set Time Budget",
-		Description: "Configure maximum wall-clock runtime limit",
-		Access:      AccessWrite, CLISurface: "marshal budget time <duration>",
-		TUISurface: "/budget time <duration>", PalettePath: "budget set time",
-	})
-	r.Register(Capability{
-		ID: "budget.set_calls", Category: "BUDGET", Name: "Set Calls Budget",
-		Description: "Configure maximum model invocations limit",
-		Access:      AccessWrite, CLISurface: "marshal budget calls <count>",
-		TUISurface: "/budget calls <count>", PalettePath: "budget set calls",
-	})
 	r.Register(Capability{
 		ID: "budget.termination", Category: "BUDGET", Name: "Termination Status",
 		Description: "Inspect contract termination state and reason",
@@ -715,40 +467,10 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 
 	// 11. Security, Policy & Sandbox Domain (8)
 	r.Register(Capability{
-		ID: "policy.network", Category: "POLICY", Name: "Network Policy",
-		Description: "Inspect network isolation, egress rules, and fail-closed state",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/policy network", PalettePath: "network policy egress",
-	})
-	r.Register(Capability{
-		ID: "policy.sandbox", Category: "POLICY", Name: "Sandbox Status",
-		Description: "Inspect bubblewrap sandbox backend, jail, and filesystem isolation",
-		Access:      AccessRead, CLISurface: "marshal sandbox",
-		TUISurface: "/sandbox", PalettePath: "sandbox status bubblewrap",
-	})
-	r.Register(Capability{
-		ID: "policy.capability", Category: "POLICY", Name: "Capability Policy",
-		Description: "Inspect process capabilities and system call boundaries",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/policy capability", PalettePath: "capability policy",
-	})
-	r.Register(Capability{
-		ID: "policy.scope", Category: "POLICY", Name: "Scope Policy",
-		Description: "Inspect filesystem read/write boundary rules",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/policy scope", PalettePath: "scope policy",
-	})
-	r.Register(Capability{
-		ID: "policy.write", Category: "POLICY", Name: "Write Permissions",
-		Description: "Inspect explicit write permissions and approvals per agent",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/policy write", PalettePath: "write permissions policy",
-	})
-	r.Register(Capability{
-		ID: "policy.audit", Category: "POLICY", Name: "Security Audit Log",
-		Description: "View security audit events, sandbox escapes, and denials",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/policy audit", PalettePath: "security audit log",
+		ID: "policy.sandbox", Category: "POLICY", Name: "Open Codex with a sandbox mode",
+		Description: "Open native Codex with its read-only or workspace-write sandbox",
+		Access:      AccessExecute,
+		TUISurface:  "/sandbox read-only", PalettePath: "codex sandbox",
 	})
 	r.Register(Capability{
 		ID: "provider.status", Category: "PROVIDER", Name: "Provider Status",
@@ -781,18 +503,6 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Description: "Inspect origin agent, timestamp, and verification for memory",
 		Access:      AccessRead, CLISurface: "marshal memory provenance",
 		TUISurface: "/memory provenance", PalettePath: "memory provenance",
-	})
-	r.Register(Capability{
-		ID: "blind.status", Category: "EPISTEMIC", Name: "Blind Interpretation",
-		Description: "Inspect blind independent interpretations and divergence score",
-		Access:      AccessRead, CLISurface: "marshal blind status",
-		TUISurface: "/blind status", PalettePath: "blind interpretation status",
-	})
-	r.Register(Capability{
-		ID: "blind.resolve", Category: "EPISTEMIC", Name: "Resolve Ambiguity",
-		Description: "Provide user disambiguation decision on divergent interpretations",
-		Access:      AccessWrite, CLISurface: "marshal blind resolve",
-		TUISurface: "/blind resolve", PalettePath: "blind resolve ambiguity",
 	})
 	r.Register(Capability{
 		ID: "constraints.reinjection", Category: "EPISTEMIC", Name: "Reinjection Digests",

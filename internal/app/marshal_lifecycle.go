@@ -901,7 +901,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	if err != nil {
 		return handin, err
 	}
-	if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+	if len(budget.PlanExceeded) > 0 {
 		run, rev, err = s.load(ctx, runID)
 		if err != nil {
 			return handin, err
@@ -1139,7 +1139,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if err != nil {
 		return "", err
 	}
-	if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+	if len(budget.PlanExceeded) > 0 {
 		paused, pausedRev, loadErr := s.load(ctx, runID)
 		if loadErr != nil {
 			return "", loadErr
@@ -1469,7 +1469,7 @@ func (s *MarshalService) Charge(ctx context.Context, runID, taskID, phase string
 		return marshal.BudgetResult{}, err
 	}
 	result := marshal.CheckBudget(run.Budget, task, planTotal)
-	if len(result.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, result) {
+	if len(result.PlanExceeded) > 0 {
 		pauseMarshalBudget(&run, result)
 		if err := s.save(ctx, runID, run, rev); err != nil {
 			return marshal.BudgetResult{}, err
@@ -1510,43 +1510,12 @@ func (s *MarshalService) marshalUsage(ctx context.Context, runID, taskID string)
 	return task, planTotal, nil
 }
 
-func budgetNeedsOperator(b marshal.Budget, result marshal.BudgetResult) bool {
-	for _, name := range result.Unknown {
-		switch name {
-		case "tokens":
-			if b.Tokens.Task > 0 || b.Tokens.Plan > 0 {
-				return true
-			}
-		case "money":
-			if b.Money.Task > 0 || b.Money.Plan > 0 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func budgetBlocksDispatch(b marshal.Budget, task, plan marshal.Charge) (bool, string) {
-	if budgetNeedsOperator(b, marshal.CheckBudget(b, task, plan)) {
-		return true, "configured token or money ceiling cannot be evaluated because usage is unknown"
+	if b.WallTime.Task > 0 && int64(task.WallTime/time.Second) >= b.WallTime.Task {
+		return true, "task wall time ceiling reached"
 	}
-	checks := []struct {
-		name                 string
-		task, plan           int64
-		taskLimit, planLimit int64
-		taskKnown, planKnown bool
-	}{
-		{"tokens", task.Tokens.Value, plan.Tokens.Value, b.Tokens.Task, b.Tokens.Plan, task.Tokens.Known, plan.Tokens.Known},
-		{"money", task.Money.Value, plan.Money.Value, b.Money.Task, b.Money.Plan, task.Money.Known, plan.Money.Known},
-		{"wall time", int64(task.WallTime / time.Second), int64(plan.WallTime / time.Second), b.WallTime.Task, b.WallTime.Plan, true, true},
-	}
-	for _, check := range checks {
-		if check.taskLimit > 0 && check.taskKnown && check.task >= check.taskLimit {
-			return true, "task " + check.name + " ceiling reached"
-		}
-		if check.planLimit > 0 && check.planKnown && check.plan >= check.planLimit {
-			return true, "plan " + check.name + " ceiling reached"
-		}
+	if b.WallTime.Plan > 0 && int64(plan.WallTime/time.Second) >= b.WallTime.Plan {
+		return true, "plan wall time ceiling reached"
 	}
 	return false, ""
 }
@@ -2104,7 +2073,7 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 	if err != nil {
 		return result, err
 	}
-	if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+	if len(budget.PlanExceeded) > 0 {
 		paused, pausedRev, loadErr := s.load(ctx, runID)
 		if loadErr != nil {
 			return result, loadErr

@@ -38,7 +38,7 @@ func (passVerifier) Envelope(_ context.Context, _ Request, s verification.Sessio
 	return verification.BundleEnvelope{Bundle: b, Payloads: map[string][]byte{"evidence.txt": p}}, "local-lifecycle-test", err
 }
 
-func TestAdapterRunsCanonicalProcess03Through07(t *testing.T) {
+func TestAdapterRunsCanonicalLifecycleThroughAttestation(t *testing.T) {
 	ctx := context.Background()
 	repo := testgit.New(t)
 	for _, n := range []string{"CAPABILITIES.yaml", "PACK-VERSION.yaml", "RUNTIME-VERSION.yaml"} {
@@ -77,8 +77,11 @@ func TestAdapterRunsCanonicalProcess03Through07(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Status != StatusCompleted || out.VerificationID == "" || out.MemoryCommitID == "" {
+	if out.Status != StatusCompleted || out.VerificationID == "" || out.MemoryCommitID != "" {
 		t.Fatalf("result %+v", out)
+	}
+	if _, err := runtime.Verification().Attestation(ctx, out.VerificationID); err != nil {
+		t.Fatalf("missing final attestation: %v", err)
 	}
 	run, err := runtime.Execution().GetRun(ctx, out.RunID)
 	if err != nil {

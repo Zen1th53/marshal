@@ -53,7 +53,7 @@ Choose Manual on Home (on a new project, `Shift+M` on the terminal Board; **Manu
 
 | Owner action | Terminal Board | Web Board |
 | --- | --- | --- |
-| Save the goal and wait | `/goal create <outcome>` or `/goal <outcome>` | **Save goal** |
+| Save the goal | Open the Web Board with `w` and use **Save goal** | **Save goal** |
 | Save requirements and design | `/marshal plan [<goal>]` | **Draft requirements and design** |
 | Open an architecture review | `/marshal architecture [<goal>]` | **Open architecture review** |
 | Create the task graph | `/marshal tasks` | **Generate tasks** |
@@ -66,7 +66,7 @@ Choose Manual on Home (on a new project, `Shift+M` on the terminal Board; **Manu
 | Deliver the integrated result | `/marshal close` | **Deliver run** |
 
 Requirements, design and architecture are optional in Manual. To order work
-directly, save the goal (`/goal create <what to do>`), then run `/marshal tasks`,
+directly, save the goal from the Web Board, then run `/marshal tasks`,
 `/marshal approve` and `/marshal build <task>`. Nothing starts between commands.
 When the project has an accepted architecture, Manual work is still checked
 against it, but only to record: drift never returns a task, never stops a merge
@@ -207,8 +207,6 @@ command saves the goal and stops. Run the planning action again to start that
 stage. The same function called from the Marshal chat saves the goal and runs.
 A Terminal Board attached to `marshal serve` submits Manual goal intake,
 planning, architecture and task commands to the authenticated host.
-`/goal cancel <reason>` followed by `/goal cancel confirm` cancels the exact
-active goal revision, including a goal saved in a different terminal session.
 Task generation and import require a saved goal. When the active goal revision
 has a ready or approved plan, the Web Board hides generation and import and
 offers **Bind approved plan** when the approved plan has routes.

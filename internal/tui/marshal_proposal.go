@@ -157,7 +157,7 @@ func parseMarshalProposalRaw(line string) (marshalProposal, error) {
 			valid = p.value == "none" || p.value == "read-only" || p.value == "small-tasks"
 		case "control":
 			valid = p.value == "free" || p.value == "strict"
-		case "rework-limit", "ultra-concurrency", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds":
+		case "rework-limit", "ultra-concurrency", "task-wall-seconds", "plan-wall-seconds":
 			n, e := strconv.ParseInt(p.value, 10, 64)
 			valid = e == nil && n >= 0 && strconv.FormatInt(n, 10) == p.value
 			if p.key == "ultra-concurrency" {

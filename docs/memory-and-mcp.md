@@ -4,6 +4,8 @@ Marshal includes a persistent project memory system and an integrated Model Cont
 
 ---
 
+The older Process 07 learning reports and tools have been retired. Use the Memory page, `/memory`, or the project memory MCP tools for current records. Upgrades retain historical learning rows in the project database.
+
 ## Model Context Protocol (MCP) Server
 
 Marshal implements an MCP server enabling IDEs, developer tools, and external agent CLIs to connect directly to the Marshal runtime.

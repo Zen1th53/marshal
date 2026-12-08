@@ -11,7 +11,7 @@ import (
 
 // TestRefreshStateReappliesAuthUnavailable proves RefreshState re-marks an
 // unsigned-in provider as UNAVAILABLE after the TeamSession reload resets its
-// activity, so text surfaces such as /agents keep reporting it truthfully.
+// activity, so text surfaces such as /roster keep reporting it truthfully.
 func TestRefreshStateReappliesAuthUnavailable(t *testing.T) {
 	// A fake installed codex keeps the harness probe from downgrading it on its
 	// own, so the only way codex becomes active again after being marked

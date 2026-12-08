@@ -9,7 +9,6 @@ import (
 // ComposerState tracks the dynamic mode and state of the prompt.
 type ComposerPromptInfo struct {
 	Project string
-	Mode    string
 	State   string
 	Agent   string // optional, e.g. "@codex" if directing message
 }
@@ -50,7 +49,6 @@ func NewComposer(th *Theme) *Composer {
 		historyIndex: -1,
 		promptInfo: ComposerPromptInfo{
 			Project: "marshal",
-			Mode:    "MANUAL",
 			State:   "NEEDS_INPUT",
 		},
 	}
@@ -60,9 +58,6 @@ func NewComposer(th *Theme) *Composer {
 func (c *Composer) SetPrompt(info ComposerPromptInfo) {
 	if info.Project != "" {
 		c.promptInfo.Project = info.Project
-	}
-	if info.Mode != "" {
-		c.promptInfo.Mode = info.Mode
 	}
 	if info.State != "" {
 		c.promptInfo.State = info.State

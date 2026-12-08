@@ -31,13 +31,10 @@ func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 			t.Errorf("typo list names /marshal %s but completion does not", name)
 		}
 	}
-	for path, want := range map[string]string{"/view": "classic", "/marshal draft": "discard", "/goal cancel": "confirm", "/marshal settings": "failover-order"} {
+	for path, want := range map[string]string{"/view": "classic", "/marshal draft": "discard", "/marshal settings": "failover-order"} {
 		if !slices.Contains(w.completer.ctx.Subcommands[path], want) {
 			t.Errorf("completion of %q misses %q", path, want)
 		}
-	}
-	if !slices.Contains(w.completer.ctx.Commands, "/blind") {
-		t.Error("completion misses /blind")
 	}
 	help := (&CommandHandler{}).helpText()
 	for _, want := range []string{"/view [board|classic", "/marshal retry", "/marshal reassign", "/marshal cancel", "/marshal draft discard", "/marshal import", "Guidance only"} {
@@ -172,5 +169,28 @@ func TestEveryUnlockedSettingApplies(t *testing.T) {
 		if _, err := settingscatalog.Apply(marshal.DefaultSettings(), d.Key, v); err != nil && !strings.Contains(err.Error(), "not configurable") {
 			t.Errorf("%s %s: %v", d.Key, v, err)
 		}
+	}
+}
+
+func TestRetiredCommandsAreAbsent(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
+	help := (&CommandHandler{}).helpText()
+	for _, command := range []string{"/mode", "/budget", "/goal", "/blind", "/policy", "/context", "/route", "/agents", "/claims", "/evidence",
+		"/learning", "/memory-search", "/memory-stale", "/provenance", "/trust", "/fingerprints", "/playbooks", "/replay-index"} {
+		t.Run(command, func(t *testing.T) {
+			if w.knownCommand(command) || strings.Contains(help, command+" ") {
+				t.Errorf("%s is still offered in completion or help", command)
+			}
+			for _, action := range GlobalRegistry.ToPaletteActions() {
+				if action.Command == command || strings.HasPrefix(action.Command, command+" ") {
+					t.Errorf("%s is still in the palette", action.Command)
+				}
+			}
+			out, err := w.ExecuteCommand(t.Context(), command)
+			if err != nil || !strings.Contains(out, "Unknown command") {
+				t.Errorf("dispatch = %q, %v", out, err)
+			}
+		})
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -115,40 +114,6 @@ func (h *CommandHandler) handleEvidence(ctx context.Context, evidenceID string) 
 		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
-}
-
-func (h *CommandHandler) handleEvidenceList(ctx context.Context) (string, error) {
-	var b strings.Builder
-	rt := h.runtimeForEvidence()
-	if rt == nil {
-		b.WriteString("Stored artifacts: unavailable (no runtime attached)\n")
-	} else {
-		artifacts, err := rt.Artifacts(ctx)
-		if err != nil {
-			return "", fmt.Errorf("list artifacts: %w", err)
-		}
-		sort.SliceStable(artifacts, func(i, j int) bool { return artifacts[i].CreatedAt.After(artifacts[j].CreatedAt) })
-		fmt.Fprintf(&b, "Stored artifacts (%d", len(artifacts))
-		if len(artifacts) > evidenceListLimit {
-			fmt.Fprintf(&b, ", newest %d shown", evidenceListLimit)
-			artifacts = artifacts[:evidenceListLimit]
-		}
-		b.WriteString("). Payloads are checked by /evidence <id>, not here.\n")
-		for _, a := range artifacts {
-			fmt.Fprintf(&b, "  %s  %-8s %10d B  %s  %s\n", a.ID, a.Kind, a.Size, shortDigest(a.Digest), a.CreatedAt.Format("2006-01-02 15:04"))
-		}
-	}
-	h.ws.mu.RLock()
-	refs := map[string]bool{}
-	for _, cl := range h.ws.state.Claims {
-		for _, ref := range append(append([]model.EvidenceRef{}, cl.SupportingEvidence...), cl.ContradictingEvidence...) {
-			refs[ref.EvidenceID] = true
-		}
-	}
-	claims := len(h.ws.state.Claims)
-	h.ws.mu.RUnlock()
-	fmt.Fprintf(&b, "Claim evidence references: %d distinct across %d active claims", len(refs), claims)
-	return b.String(), nil
 }
 
 func valueOr(v, fallback string) string {

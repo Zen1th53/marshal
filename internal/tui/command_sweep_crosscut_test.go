@@ -98,7 +98,7 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 	}
 	// Commands deliberately hidden from help and completion because their
 	// subsystem is not available in this build; dispatch still answers them.
-	hidden := map[string]bool{"/blind": true}
+	hidden := map[string]bool{}
 	if !ultraSwitchable {
 		hidden["/ultra"] = true
 	}

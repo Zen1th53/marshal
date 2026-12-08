@@ -290,8 +290,6 @@ func TestHostPermissionProposalValidationBeforeAdmission(t *testing.T) {
 		`{"action":"setting","key":"work-mode","value":"manual"}`,
 		`{"action":"setting","key":"work_mode","value":"auto"}`,
 		`{"action":"setting","key":"ultra-concurrency","value":"0"}`,
-		`{"action":"setting","key":"task-tokens","value":"01"}`,
-		`{"action":"setting","key":"task-tokens","value":"-1"}`,
 		`{"action":"harness-verify","provider":"bad/provider"}`,
 		`{"action":"memory","id":"foreign/source"}`,
 		`{"action":"read","path":"/reviewed","extra":"field"}`,

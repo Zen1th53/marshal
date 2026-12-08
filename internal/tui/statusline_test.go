@@ -65,7 +65,6 @@ func TestStatuslineIsExactlyOneRow(t *testing.T) {
 	cost := 1.25
 	state := UIState{
 		ProjectID:          "PROJECT-local",
-		SessionMode:        "ULTRA",
 		UltraEntitled:      true,
 		UltraExecution:     true,
 		UnderstandingState: model.GoalReady,
@@ -100,7 +99,6 @@ func TestStatuslineDropsByPriority(t *testing.T) {
 	cost := 9.99
 	state := UIState{
 		ProjectID:          "PROJECT-local",
-		SessionMode:        "ULTRA",
 		UltraEntitled:      true,
 		UltraExecution:     true,
 		UnderstandingState: model.GoalReady,
@@ -132,7 +130,7 @@ func TestStatuslineDropsByPriority(t *testing.T) {
 func TestComposerPromptIsSingleLine(t *testing.T) {
 	th := NewTheme(ThemeDefault, true, true)
 	c := NewComposer(th)
-	c.SetPrompt(ComposerPromptInfo{Project: "PROJECT-local", Mode: "ULTRA", State: "READY"})
+	c.SetPrompt(ComposerPromptInfo{Project: "PROJECT-local", State: "READY"})
 
 	prompt := c.PromptString()
 	if strings.Contains(prompt, "\n") {
