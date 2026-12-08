@@ -197,7 +197,7 @@ func (w *Workspace) offerDeferredArchitecture() {
 	}
 	w.gates.deferredArch.offered = true
 	w.gates.mu.Unlock()
-	w.RecordActivity("Requirements confirmed; press y on the Board to open the architecture in your browser.")
+	w.RecordActivity("Requirements confirmed. Press a on the Board to open the architecture in your browser.")
 	w.requestRepaint()
 }
 

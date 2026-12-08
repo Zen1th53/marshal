@@ -174,6 +174,26 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 				}
 				if mode == "decline" {
 					assertDrafting()
+					if !strings.Contains(batch[0].Reason, "authorizes automatic delivery") {
+						t.Fatalf("import approval did not disclose delivery: %q", batch[0].Reason)
+					}
+					if _, err := w.marshalApprove(ctx); err != nil {
+						t.Fatal(err)
+					}
+					retry := w.permissions.queue.Take(false)
+					if len(retry) != 1 || !retry[0].OwnerConfirmation || retry[0].Key() != batch[0].Key() {
+						t.Fatalf("same revision did not request fresh owner confirmation: %+v", retry)
+					}
+					assertDrafting()
+					client := &mutationClient{}
+					w.executionClient = client
+					if err := w.decidePermission(ctx, retry[0], true, "operator popup"); err != nil {
+						t.Fatal(err)
+					}
+					op, ok := client.command.Operation.(control.MarshalApprove)
+					if !ok || op.Imported {
+						t.Fatalf("fresh confirmation granted the declined import approval: %+v", client.command)
+					}
 					return
 				}
 			} else if !strings.Contains(activity, "submitted for automatic approval") || len(host.PendingPermissions()) != 0 {

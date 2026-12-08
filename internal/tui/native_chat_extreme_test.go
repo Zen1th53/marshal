@@ -218,8 +218,6 @@ func TestNativeChatPermissionBrokerRoundTrip(t *testing.T) {
 	_ = tr
 }
 
-// A runtime decision request goes to the native chat as a message turn
-// (never a tmux pane), and the Marshal's answer lets the work proceed.
 func TestMemoryDecisionUsesMarshalInboxWithoutChatTurn(t *testing.T) {
 	w, rt, tr := boardWithNativeChat(t)
 	req := permission.Request{Kind: "memory", Object: "MEM-IMPORT-project-fact", Reason: "Project fact: configuration uses TOML."}
@@ -233,15 +231,35 @@ func TestMemoryDecisionUsesMarshalInboxWithoutChatTurn(t *testing.T) {
 	}
 	w.permissions.mu.Lock()
 	var id string
+	var deadline time.Time
+	var window time.Duration
 	for pid, p := range w.permissions.build.pending {
 		if p.request.Key() == req.Key() {
 			id = pid
+			deadline, window = p.deadline, p.window
 		}
 	}
 	w.permissions.mu.Unlock()
 	data, err := os.ReadFile(inboxPath(rt.ProjectRoot(), marshalInboxReader))
 	if err != nil || id == "" || strings.Count(string(data), req.Object) != 1 || !strings.Contains(string(data), id) || !strings.Contains(string(data), req.Reason) || !strings.Contains(string(data), "marshal_proposal_submit") {
 		t.Fatalf("memory review missing or duplicated in planner inbox: %q, id=%q, err=%v", data, id, err)
+	}
+	if time.Until(deadline) < extremeAwaitForever-time.Minute || window != 0 {
+		t.Fatalf("inbox review has a finite answer window: deadline %v, window %v", deadline, window)
+	}
+	allow := false
+	w.permissions.mu.Lock()
+	w.permissions.build.pending[id].answer = &allow
+	w.permissions.build.pending[id].reason = "Already documented."
+	w.permissions.mu.Unlock()
+	if !w.routeBuildPermission(t.Context(), req) {
+		t.Fatal("the answer was not routed")
+	}
+	w.permissions.mu.Lock()
+	_, pending := w.permissions.build.pending[id]
+	w.permissions.mu.Unlock()
+	if pending {
+		t.Fatal("answered memory review is still pending")
 	}
 }
 

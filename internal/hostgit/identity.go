@@ -78,12 +78,23 @@ func capture(dir string) (repositoryIdentity, error) {
 	data, err := readRepositoryDescriptor(metadata, "commondir")
 	if err == nil {
 		pin.CommonPointer = string(data)
-		pin.Common = filepath.Clean(filepath.Join(metadata, strings.TrimSpace(string(data))))
+		pin.Common, err = resolveCommonDir(metadata, pin.CommonPointer)
+		if err != nil {
+			return pin, err
+		}
 	} else if !os.IsNotExist(err) {
 		return pin, err
 	}
 	pin.Shared, err = identity(pin.Common)
 	return pin, err
+}
+
+func resolveCommonDir(metadata, pointer string) (string, error) {
+	common := strings.TrimSpace(pointer)
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(metadata, common)
+	}
+	return filepath.EvalSymlinks(common)
 }
 
 func pinPath(repository, tree string) (string, error) {
@@ -101,6 +112,10 @@ func pinPath(repository, tree string) (string, error) {
 // RecordRepository is called only after MARSHAL creates a task repository,
 // before granting the worker access. The record lives in host project metadata.
 func RecordRepository(repository, tree string) error {
+	absolute, err := filepath.Abs(tree)
+	if err != nil {
+		return err
+	}
 	pin, err := capture(tree)
 	if err != nil {
 		return err
@@ -121,6 +136,7 @@ func RecordRepository(repository, tree string) error {
 	}
 	repositories.Lock()
 	repositories.pins[pin.Worktree] = pin
+	repositories.pins[absolute] = pin
 	repositories.Unlock()
 	return nil
 }
@@ -143,13 +159,18 @@ func RestoreRepository(repository, tree string) error {
 	if err != nil {
 		return err
 	}
-	if pin.Worktree != absolute {
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return err
+	}
+	if pin.Worktree != resolved {
 		return fmt.Errorf("task Git identity path differs")
 	}
 	if err := verify(pin); err != nil {
 		return err
 	}
 	repositories.Lock()
+	repositories.pins[pin.Worktree] = pin
 	repositories.pins[absolute] = pin
 	repositories.Unlock()
 	return nil
@@ -182,6 +203,12 @@ func verify(pin repositoryIdentity) error {
 	if (err != nil && !os.IsNotExist(err)) || string(data) != pin.CommonPointer {
 		return changed
 	}
+	if err == nil {
+		common, err := resolveCommonDir(pin.Gitdir, string(data))
+		if err != nil || common != pin.Common {
+			return changed
+		}
+	}
 	return nil
 }
 
@@ -193,6 +220,17 @@ func pinnedPaths(dir string) (string, string, bool, error) {
 	repositories.RLock()
 	pin, ok := repositories.pins[absolute]
 	repositories.RUnlock()
+	if !ok || absolute != pin.Worktree {
+		resolved, err := filepath.EvalSymlinks(absolute)
+		if ok && (err != nil || resolved != pin.Worktree) {
+			return "", "", true, fmt.Errorf("task Git metadata identity changed")
+		}
+		if !ok && err == nil && resolved != absolute {
+			repositories.RLock()
+			pin, ok = repositories.pins[resolved]
+			repositories.RUnlock()
+		}
+	}
 	if !ok {
 		return "", "", false, nil
 	}

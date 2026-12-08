@@ -21,7 +21,7 @@ type manualRunStatus struct {
 // Read on each call so a long-lived planner sees the plan the Board just saved.
 func (s *Server) currentManualRun(ctx context.Context) (string, marshal.Run, error) {
 	id, run, err := s.runtime.CurrentMarshalRun(ctx)
-	if errors.Is(err, model.ErrNotFound) || (err == nil && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual) {
+	if errors.Is(err, model.ErrNotFound) || (err == nil && (run.State == marshal.Closed || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual)) {
 		return "", marshal.Run{}, nil
 	}
 	return id, run, err

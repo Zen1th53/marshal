@@ -150,6 +150,31 @@ func TestManualRunReadsAfterSavingPlan(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(raw), &workerStatus) != nil || workerStatus.TaskCount != 0 {
 		t.Fatalf("worker status = %s, %v", raw, err)
 	}
+
+	record, err := owner.Store().GetMarshalRun(ctx, owner.ProjectID(), runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Value.State = marshal.Closed
+	if _, err := owner.Store().SetMarshalRun(ctx, owner.ProjectID(), runID, record.Value, record.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.ImportTasks(ctx, []model.Task{
+		{ID: "TASK-followup", Title: "Follow up", Status: model.TaskReady, Risk: model.R1},
+		{ID: "TASK-index", Title: "Update index", Status: model.TaskReady, Risk: model.R1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var canonical []model.Task
+	call("tasks_list", nil, &canonical)
+	if len(canonical) != 2 || canonical[0].ID != "TASK-followup" || canonical[1].ID != "TASK-index" {
+		t.Fatalf("tasks_list after close = %+v", canonical)
+	}
+	var afterClose manualRunStatus
+	call("marshal_status", nil, &afterClose)
+	if afterClose.TaskCount != len(canonical) || afterClose.RunID != "" || afterClose.Tasks != nil {
+		t.Fatalf("marshal_status after close = %+v", afterClose)
+	}
 }
 
 func TestTaskListKeepsCanonicalRowsForAutoRun(t *testing.T) {

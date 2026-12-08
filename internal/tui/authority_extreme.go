@@ -310,7 +310,10 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		w.finishBuildDecision(ctx, req, id, false, "provider transport review budget exhausted or binding unavailable", provider)
 		return true
 	}
-	if !boundReview && w.redeliveryExhausted(req) {
+	if req.Kind == "memory" {
+		// The planner reads the inbox during a future owner-initiated turn.
+		deadline = registered.Add(extremeAwaitForever)
+	} else if !boundReview && w.redeliveryExhausted(req) {
 		// Re-delivery is bounded; the last delivery waits for the Marshal
 		// without a deadline (a relaunch still re-delivers it).
 		deadline = registered.Add(extremeAwaitForever)

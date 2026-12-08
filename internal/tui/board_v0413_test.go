@@ -411,6 +411,10 @@ func TestRequirementsConfirmedInChatCloseTheCard(t *testing.T) {
 			t.Fatalf("%s: confirmed = %t, architecture offered = %t, want both %t", c.name, confirmed, offered, c.closes)
 		}
 		if c.closes {
+			action, ok := boardAction("architecture.browse")
+			if !ok || !strings.Contains(w.state.LastOutput, "Press "+action.Keys+" on the Board") {
+				t.Fatalf("%s: architecture shortcut missing from activity: %q", c.name, w.state.LastOutput)
+			}
 			// From you no longer asks for the requirements.
 			in := flowIn{now: trialNow, v: boardVisual{now: trialNow, req: w.currentReq()}}
 			if from, _ := fromYou(in); strings.Contains(from, "requirements") {
