@@ -51,7 +51,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
-	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) && !deferArchitectureGate(run) {
+	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) && !s.defersArchitecture(ctx, run) {
 		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -442,7 +442,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		dispatchCtx, cancel = context.WithDeadline(ctx, deadline)
 		_ = cancel
 	}
-	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) && !deferArchitectureGate(run) {
+	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) && !s.defersArchitecture(ctx, run) {
 		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -1090,7 +1090,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	reviewTask := *t
 	architecture, architectureRequired := s.reviewArchitecture(ctx, run, *t)
 	reviewTask.ArchitectureContext = architecture
-	ctx = architectureReviewContext(ctx, run)
+	ctx = s.architectureReviewContext(ctx, run)
 	proposal, err := s.Model.Review(ctx, reviewTask, h, run.TaskControl(*t))
 	if err != nil {
 		return "", err

@@ -56,6 +56,14 @@ func deferArchitectureGate(run marshal.Run) bool {
 	return isExtremeBuild && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto
 }
 
+func (s *MarshalService) defersArchitecture(ctx context.Context, run marshal.Run) bool {
+	if !deferArchitectureGate(run) || s == nil || s.Store == nil {
+		return false
+	}
+	p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+	return err == nil && p.DefersArchitecture()
+}
+
 type autoReviewPlanKey struct{}
 
 type autoReviewPlan struct {
@@ -63,8 +71,8 @@ type autoReviewPlan struct {
 	version int64
 }
 
-func architectureReviewContext(ctx context.Context, run marshal.Run) context.Context {
-	if deferArchitectureGate(run) && run.Process05Bound {
+func (s *MarshalService) architectureReviewContext(ctx context.Context, run marshal.Run) context.Context {
+	if run.Process05Bound && s.defersArchitecture(ctx, run) {
 		return context.WithValue(ctx, autoReviewPlanKey{}, autoReviewPlan{run.PlanID, run.PlanVersion})
 	}
 	return ctx
@@ -81,10 +89,10 @@ func (s *MarshalService) reviewArchitecture(ctx context.Context, run marshal.Run
 		return "", false
 	}
 	architecture, required := s.taskArchitecture(ctx, t)
-	if required && deferArchitectureGate(run) {
-		architecture = advisoryTaskArchitecture(architecture)
+	if required && s.defersArchitecture(ctx, run) {
+		return advisoryTaskArchitecture(architecture), false
 	}
-	return architecture, required && !deferArchitectureGate(run)
+	return architecture, required
 }
 
 const advisoryArchitecturePrefix = "Architecture guidance for this Auto task. Delivery checks the integrated code.\n"

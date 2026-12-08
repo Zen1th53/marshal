@@ -47,12 +47,6 @@ func TestRevokedArchitectureStopsDispatchBeforeWorktree(t *testing.T) {
 	}
 	s.RequireArchitectureAcceptance = func(context.Context) error { return errors.New("owner reopened architecture") }
 	_, dispatchErr := s.Dispatch(t.Context(), "architecture-dispatch", "a", "write")
-	if isExtremeBuild {
-		if dispatchErr != nil {
-			t.Fatalf("default Auto dispatch waited for architecture: %v", dispatchErr)
-		}
-		return
-	}
 	if dispatchErr == nil {
 		t.Fatal("worker launched after architecture acceptance was revoked")
 	}

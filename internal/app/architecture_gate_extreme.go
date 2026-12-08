@@ -648,7 +648,7 @@ func (s *MarshalService) architectureChangeGate(ctx context.Context, run marshal
 		return architectureGate{NoArchitecture: true}, false, nil
 	}
 	mode, _ := s.EffectiveConformancePolicy(ctx, run)
-	advisory := stage == "merge" && deferArchitectureGate(run)
+	advisory := stage == "merge" && s.defersArchitecture(ctx, run)
 	if mode == marshal.ConformanceOff {
 		return architectureGate{}, false, nil
 	}
@@ -681,7 +681,8 @@ func limitArchitectureText(blocking []string) []string {
 }
 
 // architectureIntentCurrentEdition reports staleness for an enforced merge
-// binding. Default Auto merge bindings are historical evidence.
+// binding. When the approved plan defers architecture, the binding is evidence
+// only.
 func (s *MarshalService) architectureIntentCurrentEdition(ctx context.Context, run marshal.Run, in *marshal.MergeIntent) string {
 	if s == nil || s.runtime == nil || s.runtime.store == nil {
 		if in.ArchitectureContract == "" {
@@ -691,7 +692,7 @@ func (s *MarshalService) architectureIntentCurrentEdition(ctx context.Context, r
 	}
 	mode, _ := s.EffectiveConformancePolicy(ctx, run)
 	// Manual, off and warn never block, so they bind nothing a publish needs.
-	if deferArchitectureGate(run) || architectureRecordOnly(run) || mode != marshal.ConformanceEnforce {
+	if architectureRecordOnly(run) || mode != marshal.ConformanceEnforce || s.defersArchitecture(ctx, run) {
 		return ""
 	}
 	accepted, err := s.runtime.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding())
@@ -710,9 +711,9 @@ func (s *MarshalService) architectureIntentCurrentEdition(ctx context.Context, r
 }
 
 // architectureReceiptCurrentEdition re-runs enforced checks for a
-// journaled merge. Auto recovery leaves the check to delivery.
+// journaled merge unless the approved plan defers architecture to delivery.
 func (s *MarshalService) architectureReceiptCurrentEdition(ctx context.Context, run marshal.Run, in *marshal.MergeIntent) string {
-	if deferArchitectureGate(run) || in.ArchitectureReceipt == "" || s == nil || s.runtime == nil || s.runtime.store == nil {
+	if in.ArchitectureReceipt == "" || s == nil || s.runtime == nil || s.runtime.store == nil || s.defersArchitecture(ctx, run) {
 		return ""
 	}
 	gate, err := s.runtime.checkArchitectureChange(ctx, s.Repository, run.BaseCommit, in.Candidate)

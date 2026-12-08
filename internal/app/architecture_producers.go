@@ -33,7 +33,7 @@ func (s *MarshalService) observeArchitectureReview(ctx context.Context, run mars
 	}
 	p := aw.Provenance{Delivery: aw.StableID(kind, t.PlanTaskID+"\x00"+h.ResultCommit+"\x00"+review.Reviewer), Commit: h.ResultCommit, Task: t.PlanTaskID, Reviewer: review.Reviewer}
 	err := s.runtime.persistArchitectureFindings(ctx, aw.WithProvenance(findings, p))
-	if deferArchitectureGate(run) {
+	if s.defersArchitecture(ctx, run) {
 		return nil
 	}
 	return err

@@ -42,7 +42,7 @@ func (s *MarshalService) architectureHandInForRunEdition(ctx context.Context, ru
 	// Manual mode stays as free as the provider's own CLI: drift is
 	// recorded and flagged on the Web Board, never returned.
 	manual := architectureRecordOnly(run)
-	advisory := manual || deferArchitectureGate(run) || mode == marshal.ConformanceWarn
+	advisory := manual || s.defersArchitecture(ctx, run) || mode == marshal.ConformanceWarn
 	check, err := s.architectureHandInCheck(ctx, t, h, manual)
 	if err != nil {
 		if advisory {
