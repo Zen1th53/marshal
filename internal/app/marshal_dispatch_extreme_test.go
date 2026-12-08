@@ -29,10 +29,10 @@ func TestExtremeConservativeFileScopes(t *testing.T) {
 		{[]string{"a"}, []string{"ab"}, false},
 	}
 	for _, tc := range cases {
-		if got := taskFilesOverlap(tc.a, tc.b); got != tc.overlap {
+		if got := taskScopeConflict(tc.a, tc.b) != ""; got != tc.overlap {
 			t.Errorf("overlap(%v,%v) = %v", tc.a, tc.b, got)
 		}
-		if got := taskFilesOverlap(tc.b, tc.a); got != tc.overlap {
+		if got := taskScopeConflict(tc.b, tc.a) != ""; got != tc.overlap {
 			t.Errorf("overlap(%v,%v) = %v", tc.b, tc.a, got)
 		}
 	}
