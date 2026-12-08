@@ -2,10 +2,9 @@
 
 # Marshal
 
-**An open-source orchestrator for Claude Code, Codex, OpenCode, and Antigravity.**
-
-Plan with one agent, approve the architecture, and have workers build in parallel, each in its
-own Git worktree. Follow reviews and checks on a local Web Board.
+Marshal is an open-source tool with a terminal UI and a local Web Board for coordinating
+Claude Code, Codex, OpenCode, and Antigravity. One agent plans the work, workers build in
+separate Git worktrees, and you follow the run and review the architecture on the Board.
 
 [![CI](https://github.com/Zen1th53/marshal/actions/workflows/ci.yml/badge.svg)](https://github.com/Zen1th53/marshal/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Zen1th53/marshal?color=blue)](https://github.com/Zen1th53/marshal/releases)
@@ -14,13 +13,24 @@ own Git worktree. Follow reviews and checks on a local Web Board.
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20(WSL2)-informational)](#requirements)
 [![Status: early release](https://img.shields.io/badge/status-early%20release-orange.svg)](https://marshal.blackhat.uz)
 
-**[Quick start](#quick-start) · [Architecture in v0.6.0](#architecture-from-code-in-v060) · [Documentation](https://marshal.blackhat.uz/docs/)**
+**[Quick start](#quick-start) · [Architecture from code](#architecture-from-code) · [Documentation](https://marshal.blackhat.uz/docs/)**
 
 </div>
 
-**New in v0.6.0.** Marshal drafts the architecture from your source code and prepares the
-next revision after code changes. Both run without a model. It checks architecture and code
-in both directions, with exact import resolution for TypeScript, JavaScript, Python, and Go.
+## New in v0.7
+
+- The terminal and Web Boards have a new layout and a light theme. Choose **Light** on the
+  Web Board or use `/marshal settings display-theme light` for the terminal.
+- Review the drawing, leave comments, and select **Accept architecture** in the Web Board's
+  **Architecture** section.
+- Eligible workers run in parallel by default, within a global cap and a cap for each provider.
+- Each Manual build, review, merge, final check, and delivery attempt shows its status and
+  deadline. Press `Shift+X` on the terminal Board or choose **Stop** in the Web Board to stop it.
+- Default Auto approves the imported plan itself and asks you once if the plan reduces
+  guarantees. Delivery still requires your architecture acceptance and a passing final check.
+- Chat leaves out internal memory requests, and ordinary messages are excluded from memory suggestions.
+
+[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md)
 
 ## Quick start
 
@@ -39,7 +49,7 @@ The installer verifies the release checksum. If it prints a PATH command, run it
 2. Pick the planning agent and check readiness on the terminal Board. A new project asks
    for a work mode. Press `Shift+A` for Auto or `Shift+M` for Manual.
 3. Press `Enter` on the Board's home screen to open the Marshal chat and describe what you
-   want done. Press `w` from the terminal Board to open the Web Board.
+   want done. Press `w` to open the Web Board or `a` to go to **Architecture**.
 
 [First-run walkthrough](docs/getting-started.md)
 
@@ -129,7 +139,7 @@ Rules for this job:
   <img src=".github/assets/web-work.png" alt="Marshal Web Board showing run stages, four tasks marked building, and three active Codex and Claude Code workers." width="100%">
 </p>
 
-## Architecture from code in v0.6.0
+## Architecture from code
 
 - **Draft the structure.** `marshal architecture create` prints directory groups, dependencies,
   and file counts. In the default edition, opening the architecture with the Marshal chat
@@ -152,26 +162,10 @@ New drafts and revisions use exact import resolution for **TypeScript and JavaSc
 workspaces, replacements, and build constraints). Previously accepted architectures keep
 their legacy rules until you accept a revision. [Architecture workspace](docs/architecture-workspace.md)
 
-### Measured accuracy
-
-The v0.6.0 evaluation compared part-level dependency edges on nine public repositories and two
-holdouts. Reference graphs were built independently with the Go command, the TypeScript compiler,
-and Python's `ast` with file-system resolution cross-checked with Grimp, then reconciled against
-the toolchains.
-
-| Set | Repositories | Part-level result |
-| --- | --- | --- |
-| Go | cobra, etcd, kubernetes | Precision **1.0000**, recall **1.0000**, zero silent misses |
-| TypeScript and JavaScript | express, nest, vscode | Precision **1.0000**, recall **1.0000**, zero silent misses |
-| Python | requests, django, home-assistant-core | Precision **1.0000**, recall **1.0000**, zero silent misses. One import requiring an optional wheel was counted as unknown. |
-| Holdout | `vuejs/core` | Zero wrong edges and zero silent misses. Two workspace imports were flagged because build output was absent. |
-| Holdout | `python-poetry/poetry` | Matched all **1,118** Grimp edges after two reference targets were corrected against CPython for a namespace package. |
-
-The measurements cover static imports in these repositories. Marshal reports unresolved
-imports as unknown, including computed targets or runtime search paths it cannot establish.
-If no rule fails and some are unknown, the check returns **PARTIAL**. Describe HTTP, queue,
-and database connections separately. Languages without an import reader get ownership
-checks. [v0.6.0 release notes](release/RELEASE_NOTES_0.6.0.md)
+Marshal reports imports it cannot resolve as unknown. A check with unknowns and no failing
+rule returns **PARTIAL**. Describe HTTP, queue, and database connections separately.
+Languages without an import reader still get ownership checks.
+[Evaluation and results](docs/architecture-workspace.md#measuring-the-engine)
 
 ## How it works
 
@@ -183,7 +177,8 @@ Marshal only pushes when you ask.
 
 1. **Agree on the scope.** Give the planning agent, called the *Marshal*, your goal. In the
    default edition, confirm your requirements. Marshal approves the imported task plan and
-   starts workers while the architecture is in review. In the governed edition, you approve the plan.
+   starts workers while the architecture is in review. If the plan reduces guarantees, confirm
+   the prompt first. In the governed edition, you approve the plan.
 2. **Build in worktrees.** Each task has a file scope, acceptance criteria, and a check.
    Workers hand in changes from separate Git worktrees and branches. Eligible tasks run in
    parallel within provider and global limits. Governed tasks in an approved plan share an
@@ -194,7 +189,7 @@ Marshal only pushes when you ask.
    observed model in the default edition. An approved checks-only policy in the default edition
    reruns the approved checks on the integrated commit before delivery.
 4. **Deliver to your branch.** In the default edition, delivery requires your architecture
-   acceptance and an integrated result that passes conformance. Review missing ownership and
+   acceptance and a passing final check on the integrated result. Review missing ownership and
    dependencies under **Architecture** on the Web Board. Marshal delivers to the project's base branch.
    In the default edition with architecture enforcement enabled, drift introduced by the
    run can block hand-in, merge, or delivery.

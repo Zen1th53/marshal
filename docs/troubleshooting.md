@@ -326,6 +326,7 @@ soon", start again: the key, a short wait, then `Enter`.
 |---|---|
 | Stop everything | `q`, `s`, then `Enter` a moment later |
 | Stop a paused run | `x` on the paused card (`o` opens it), then `Enter` a moment later |
+| Stop the running Manual attempt | `Shift+X` on the terminal Board, or **Stop** in the Web Board task details or **Stop Manual attempt** on Home or Work |
 | Stop all workers | `Ctrl+X`, then `Ctrl+X` again a moment later (within ten seconds) |
 | Do the step *From you* names | `y`, then `Enter` a moment later |
 | Review and accept the architecture | `a` opens the Web Board's **Architecture** page. Select **Accept architecture** there. |
@@ -337,8 +338,7 @@ stop ends is listed in
 
 ## No Browser Tab Opened
 
-That is the 0.4.12 default: Marshal opens no browser tab by itself, at start or
-when the architecture is ready. Press `w` for the Web Board and `a` for the
+By default, Marshal opens the browser when you ask. Press `w` for the Web Board and `a` for the
 architecture. To have the Web Board open at start again, set
 `/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1`.
 
@@ -449,15 +449,13 @@ You pressed `a` on the Accept architecture card and nothing opened, for example 
 
 ### How to Fix It
 
-The card shows the review's private link:
+The card shows a one-use Web Board link that opens **Architecture**.
+Press `o` for the card, then `c` to copy the link when available. If you
+connect over SSH, forward the port from the link and open it in your browser.
+Review the drawing there and select **Accept architecture**.
 
-```text
-│ No display here, so open this on the machine:  http://127.0.0.1:37667/?token=7964…462b               │
-```
-
-1. Press `c` on the card to copy the link (it uses your terminal's clipboard, which works over SSH where the terminal supports it). The link is kept in memory only, never in a file: it carries the key that accepts the architecture, so nothing else running on the machine can read it from disk.
-2. The address is local to the machine Marshal runs on. Over SSH, forward its port first, for example `ssh -L 37667:127.0.0.1:37667 you@server` with the port from the link, then open the link in your local browser.
-3. Accept the architecture (in the browser, or `o`, then `Enter` and `Enter` again a moment later, on the Board). The Board moves on by itself.
+If the Web Board says the link was already used, press `a` again for a
+fresh architecture link. Use `w` for a fresh link to the Web Board home.
 
 ## Antigravity (`agy`) Is Not Signed In
 

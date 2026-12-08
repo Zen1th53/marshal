@@ -3,7 +3,7 @@
 Marshal provides project-level configuration files, in-session TUI settings, CLI flags, and environment variables.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, importing the Marshal’s plan approves it and starts work. Review and accept the architecture before delivery. Press `Ctrl+X` twice on the Board to stop the workers at any time.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Press `Ctrl+X` twice on the Board to stop the workers at any time.
 
 ---
 
@@ -26,7 +26,7 @@ User defaults use `/marshal settings <key> <value>` too:
 - `update-check`, `web-auto-open`, `thermal-enabled`, `display-animation`: `on|off`. `web-auto-open` is `off` by default: the Board never opens a browser tab at start unless you turn it on.
 - `thermal-trigger` and `thermal-release`: degrees Celsius; release must be below trigger.
 - `thermal-window`: 1–60 seconds.
-- `display-theme`: `default|light|monochrome|high-contrast|no-color`.
+- `display-theme`: `default|light|monochrome|high-contrast|no-color` for the terminal. Use the Web Board’s theme control for the browser.
 
 These defaults apply at the next launch, and their change history is saved with them. A flag given at launch or an environment variable wins over a saved default. `MARSHAL_NO_UPDATE_CHECK`, `MARSHAL_WEB_OPEN=0`, and `MARSHAL_CLOUD_ENDPOINT=off` retain their opt-outs.
 
@@ -46,7 +46,7 @@ In the default edition the Marshal can also change the settings listed in its pr
 
 Choose **Auto** or **Manual** on the Board before your first goal. In the terminal, use `/marshal settings work-mode auto` or `/marshal settings work-mode manual`. The Web Board offers both choices on Home and shows the current mode in its header. To change modes between goals, use the same terminal command or the Web Board's Settings page. Existing projects use Auto by default, with no schema migration.
 
-Auto drives the pipeline and keeps its checks. Manual waits for your command at each stage and forces nothing. In the default edition the Manual chat is as free as the provider's own CLI: it does plain orders itself and starts a worker when you ask for one. See [Manual planning and delivery](how-it-works.md#manual-planning) for commands and edition policies.
+Auto drives the pipeline and runs the checks required by the approved plan. Manual waits for your command at each stage and forces nothing. In the default edition the Manual chat is as free as the provider's own CLI: it does plain orders itself and starts a worker when you ask for one. See [Manual planning and delivery](how-it-works.md#manual-planning) for commands and edition policies.
 
 Work mode stays locked while an active goal, current draft, unfinished approved run, or standalone worker can still make progress. A failed planning attempt releases its reservation. A draft whose plan has been replaced no longer holds the setting lock.
 
@@ -148,11 +148,11 @@ Notes that apply to both tables:
 
 ### Concurrency
 
-The `/ultra` command, the `/mode ultra` option and the `ultra-execution` and `ultra-concurrency` settings are retired. Worker caps apply automatically, including to upgraded projects. Use `global-cap` and the provider limits to control concurrency in the default edition. Set `global-cap` to `1` to run one worker at a time.
+Marshal runs eligible independent tasks in parallel by default. Worker caps
+apply automatically, including to upgraded projects. In the default edition,
+set `global-cap` to `1` to run one worker at a time. The default caps are 12 workers total, with up to 4 Codex, 2 Claude, 4 Antigravity, and 4 OpenCode workers. Dependencies and overlapping file scopes can make tasks wait. Older approved plans keep their recorded execution order.
 
-Marshal runs eligible independent tasks in parallel in both editions. The default caps are 12 workers total, with up to 4 Codex, 2 Claude, 4 Antigravity, and 4 OpenCode workers. Dependencies and overlapping file scopes can make tasks wait. Older approved plans keep their recorded execution order.
-
-- **Default edition**. The project can set `global-cap`, `claude-limit`, `codex-limit`, `agy-limit`, and `opencode-limit`. The alias `antigravity-limit` also sets `agy-limit`.
+- **Default edition**. Use Settings on the Web Board or the terminal Board commands below to set `global-cap`, `claude-limit`, `codex-limit`, `agy-limit`, and `opencode-limit`. The alias `antigravity-limit` also sets `agy-limit`.
 - **Governed edition**. Worker caps are fixed. Governed tasks in an approved plan share an execution base and each merges before the next starts.
 
 ```text

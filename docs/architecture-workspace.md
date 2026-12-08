@@ -1,7 +1,9 @@
 # Architecture workspace
 
-The Board Architecture page displays the accepted map, durable findings, areas,
-and owner notes. Open the Architecture page to read findings grouped by area.
+Open **Architecture** on the Web Board to see the accepted map, findings by
+area, and owner notes. Review a pending proposal there, leave comments and
+select **Accept architecture**. In the terminal, press `a` to open this section.
+After a goal finishes, `/marshal architecture` opens the accepted map.
 
 In the default edition, submit checks every project contract revision against
 tracked source and untracked source Git does not ignore, using the compiled
@@ -63,8 +65,9 @@ Hybrid opens a declared lifecycle from its owning component. With no
 declarations, the existing task lifecycle still appears for contracts that
 identify its source. Other behavior remains unknown.
 
-In both editions, run `marshal architecture serve --proposal proposal.json` to
-open a supplied architecture for review in a newly initialized project. The
+To inspect a supplied proposal file outside a Board session, run
+`marshal architecture serve --proposal proposal.json` from an initialized
+project. This command is available in both editions. The
 English review opens without a model provider. If Marshal cannot translate the
 review into your approved language, the page explains that it is showing
 English controls and the proposal's original text.
@@ -356,8 +359,9 @@ their earlier change check.
 
 ### Marshal drafts the structure itself
 
-In the default edition, open the architecture with the Marshal chat
-running, source in the project and no architecture accepted or waiting.
+In the default edition, open **Architecture** on the Web Board or press `a`
+on the terminal Board. The Marshal chat must be running, the project must
+have source, and there must be no accepted or pending architecture.
 Marshal drafts the structure from the working tree without a model.
 
 - **Parts are directories.** Marshal starts with the top-level directories
