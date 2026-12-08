@@ -17,7 +17,9 @@ func TestProvidersReceiveMarkedTrustContextWithoutReclassification(t *testing.T)
 		"codex":       func(r *contextCapturingRunner) adapter.Adapter { return codex.New("codex", r) },
 		"claude":      func(r *contextCapturingRunner) adapter.Adapter { return claude.New("claude", r) },
 		"antigravity": func(r *contextCapturingRunner) adapter.Adapter { return antigravity.New("agy", r) },
-		"opencode":    func(r *contextCapturingRunner) adapter.Adapter { return opencode.New("opencode", r) },
+		"opencode": func(r *contextCapturingRunner) adapter.Adapter {
+			return opencode.NewWithRequiredVersion("opencode", r, "", "")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			runner := &contextCapturingRunner{}

@@ -39,7 +39,7 @@ func TestRealOpenCodeAdapter(t *testing.T) {
 	}
 	repo := testgit.New(t)
 	runner := worker.New(3*time.Minute, 2*time.Second, 8<<20)
-	client := opencode.NewWithModel(binary, runner, defaultOpenCodeModel())
+	client := opencode.NewWithRequiredVersion(binary, runner, defaultOpenCodeModel(), "")
 	if _, err := client.Probe(context.Background()); err != nil {
 		t.Fatal(err)
 	}

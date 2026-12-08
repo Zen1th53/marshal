@@ -59,7 +59,7 @@ func TestApprovedInstructionsReachFourOwnedCLICommandInputs(t *testing.T) {
 	clients := map[string]adapter.Adapter{
 		"codex":    codex.NewWithModels(binary, runner, []codex.ModelInfo{{Slug: request.Model}}, request.Model),
 		"claude":   claude.New(binary, runner),
-		"opencode": opencode.NewWithModel(binary, runner, request.Model),
+		"opencode": opencode.NewWithRequiredVersion(binary, runner, request.Model, ""),
 		"agy":      antigravity.NewGoverned(binary, runner),
 	}
 	for _, provider := range []string{"codex", "claude", "opencode", "agy"} {

@@ -34,7 +34,7 @@ func TestOpenCodeWorkerKeepsTrustedRuntimeProviderAndExactRelay(t *testing.T) {
 	process := &configCaptureProcess{}
 	runner := worker.NewObservedSandboxed(process, sandbox.NewBwrap("/usr/bin/bwrap"), model.SandboxRequest{Worktree: tree, ExtraEnv: []string{"OPENCODE_CONFIG_CONTENT=" + trusted, "UNCHANGED_RUNTIME=value"}}, nil)
 	ctx := sessionmcp.WithWorker(t.Context(), tree, "TASK-local-provider", "LEASE-fixture")
-	if _, err := opencode.NewWithModel("/bin/true", runner, "ollama/qwythos-9b").Run(ctx, adapter.Request{TaskID: "TASK-local-provider", Title: "capture only", Worktree: tree}); err != nil {
+	if _, err := opencode.NewWithRequiredVersion("/bin/true", runner, "ollama/qwythos-9b", "").Run(ctx, adapter.Request{TaskID: "TASK-local-provider", Title: "capture only", Worktree: tree}); err != nil {
 		t.Fatal(err)
 	}
 	var content string
@@ -104,7 +104,7 @@ func TestOpenCodeWorkerRefusesMalformedOrAmbiguousConfigurationBeforeLaunch(t *t
 				}
 				process := &configCaptureProcess{}
 				runner := worker.NewObservedSandboxed(process, sandbox.NewBwrap("/usr/bin/bwrap"), model.SandboxRequest{Worktree: tree, ExtraEnv: env}, nil)
-				_, err := opencode.NewWithModel("/bin/true", runner, "ollama/qwythos-9b").Run(ctx, adapter.Request{TaskID: "TASK-refuse-config", Title: "must not launch", Worktree: tree})
+				_, err := opencode.NewWithRequiredVersion("/bin/true", runner, "ollama/qwythos-9b", "").Run(ctx, adapter.Request{TaskID: "TASK-refuse-config", Title: "must not launch", Worktree: tree})
 				if err == nil || process.calls != 0 {
 					t.Fatalf("invalid runtime config launched: error=%v calls=%d", err, process.calls)
 				}
