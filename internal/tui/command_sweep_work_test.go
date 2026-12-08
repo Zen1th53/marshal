@@ -77,7 +77,7 @@ func TestCommandSweepWorkRoots(t *testing.T) {
 		{"/approve", msgNothingChanged, "/approve approval", msgNothingChanged, "/approve id extra"},
 		{"/reject", msgNothingChanged, "/reject approval reason", msgNothingChanged, ""},
 		{"/roster", "TEAM ROSTER", "/roster", "unavailable", "/roster extra"},
-		{"/why", "entitlement", "/why", "entitlement", "/why extra"},
+		{"/why", "ADVISORY ROUTING EXPLANATION", "/why", "ADVISORY ROUTING EXPLANATION", "/why extra"},
 		{"/msg", "Usage:", "/msg all guidance", msgNothingChanged, "/msg all"},
 		{"/handoff", "Usage:", "/handoff qa review it", msgNothingChanged, "/handoff typo summary"},
 		{"/checkpoint", "unavailable", "/checkpoint create name", msgNothingChanged, "/checkpoint typo"},
