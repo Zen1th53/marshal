@@ -26,7 +26,12 @@ func (w *Workspace) collectV2Flow(b *vm.Board) string {
 	b.LastRun = in.lastRun
 	b.Top = flowTop(in)
 	b.NowLine = flowNowLine(in)
-	b.NowLine.ArchitecturePending = w.architectureAcceptPending()
+	for _, echo := range w.sayEchoList() {
+		if !echo.Runtime && (echo.State == sayQueued || echo.State == saySending) {
+			b.NowLine.ChatQueued = true
+			break
+		}
+	}
 	b.Plan = flowPlan(in)
 	b.Lanes = flowLanes(in)
 	b.Tasks = flowTasks(in)
@@ -62,7 +67,7 @@ func (w *Workspace) flowInputs() flowIn {
 	}
 	in.chatStartFailed = w.marshalMCPLaunchFailure() != ""
 	in.plannerError = w.plannerPaneError()
-	p := state.Marshal
+	p := w.currentFlowPanel(state)
 	in.hasRun = p != nil
 	if p == nil {
 		p = &MarshalPanel{}
@@ -78,18 +83,21 @@ func (w *Workspace) flowInputs() flowIn {
 	v := w.stopVisual(p)
 	v.now = in.now
 	v.board.Inbox = w.boardInbox()
-	v.gates = w.ownerGates(state.Marshal)
+	v.gates = w.ownerGates(p)
 	v.ask, v.req, v.change, v.next = w.currentAsk(), w.currentReq(), w.currentChange(), w.currentNext()
 	v.guard, _, _, _ = w.guardPaint()
 	in.v = v
+	in.archPending = w.architectureAcceptPending()
 	in.planning = w.planningNow(!in.hasRun, state.Goal)
 	if goal, ok := w.activeGoalNow(!in.hasRun, state.Goal); ok {
 		in.goalGiven, in.goalSince, in.goalText = true, goalStartedAt(goal), goalSummaryText(goal)
+		in.goal = goal
 	}
 	if in.planning || in.goalGiven {
 		in.milestone = w.milestone.Load()
 	}
 	if snap := w.archSnapshotNow(); snap.Loaded {
+		in.archAnswering = snap.Status.Answering
 		in.archRev, in.archAccepted = snap.Status.Revision, snap.Status.Accepted
 		if !in.hasRun && (in.goalGiven || in.planning) {
 			switch {
@@ -146,6 +154,18 @@ func (w *Workspace) flowInputs() flowIn {
 		}
 	}
 	return in
+}
+
+// A closed Manual run can still be the last published panel when the next
+// goal is saved. Show the new goal while the closed run remains in history.
+func (w *Workspace) currentFlowPanel(state UIState) *MarshalPanel {
+	p := state.Marshal
+	if p != nil && p.State == marshal.Closed && w.manualModeSeen.Load() {
+		if _, active := w.activeGoalNow(true, state.Goal); active {
+			return nil
+		}
+	}
+	return p
 }
 
 // marshalModelLabel is "claude opus-5.5", or whichever half is known.

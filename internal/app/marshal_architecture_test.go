@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -109,23 +108,55 @@ func TestMarshalArchitectureProposalPreservesStableTargets(t *testing.T) {
 func TestMarshalArchitectureDraftUsesProjectCodeAtItsOwnScale(t *testing.T) {
 	proposal := architectureTestProposal()
 	cli, _ := architectureTestCLI(t, string(architectureTestJSON(t, proposal)))
-	var prompt string
-	cli.ProjectContext = func(_ context.Context, _, request string) (string, error) {
-		prompt = request
-		return "", nil
+	checkDraft := requiredMarshalTestContext(t, cli)
+	runtime := cli.runtime
+	if runtime == nil {
+		runtime = architectureServerRuntime(t)
+		cli.Dir = runtime.ProjectRoot()
 	}
-	if _, err := cli.DraftArchitecture(requiredMarshalTestContext(t, cli), "Describe the project"); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"proportional to the code", "never invent planes", ".marshal", "CAPABILITIES.yaml"} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("draft instructions omit %q", want)
+	modules := []string{"src/library/__init__.py", "src/library/cli.py", "src/library/signer.py", "src/library/serializer.py"}
+	for _, path := range modules {
+		path = filepath.Join(cli.Dir, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("# library module\n"), 0600); err != nil {
+			t.Fatal(err)
 		}
 	}
+	proposal["components"].([]any)[0].(map[string]any)["files"] = modules[:2]
+	proposal["components"].([]any)[1].(map[string]any)["files"] = modules[2:]
+	goal := "Document only the library CLI"
+	promptPath := filepath.Join(os.Getenv("CODEX_HOME"), "log", "draft-prompt")
+	event := architectureTestJSON(t, map[string]any{"type": "item.completed", "item": map[string]any{"type": "agent_message", "text": string(architectureTestJSON(t, proposal))}})
+	script := "#!/bin/sh\ncat > '" + promptPath + "'\nprintf '%s\\n' '" + string(event) + "'\n"
+	if err := os.WriteFile(cli.Binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cli.ProjectContext = runtime.MarshalArchitectureDiscoveryContext
+	got, err := cli.DraftArchitecture(checkDraft, goal)
+	if err != nil || !jsonEquivalent(got, architectureTestJSON(t, proposal)) {
+		t.Fatalf("draft = %s, %v", got, err)
+	}
+	prompt, err := os.ReadFile(promptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants := []string{"every source module and package", "regardless of the current goal", "never invent planes", ".marshal", "CAPABILITIES.yaml", goal}
+	for _, want := range append(wants, modules...) {
+		if !strings.Contains(string(prompt), want) {
+			t.Errorf("fake provider's prompt omitted %q", want)
+		}
+	}
+}
+
+func TestMarshalArchitectureRejectsGeneratedMetadata(t *testing.T) {
+	proposal := architectureTestProposal()
 	proposal["components"].([]any)[0].(map[string]any)["files"] = []string{"./CAPABILITIES.yaml"}
-	cli, _ = architectureTestCLI(t, string(architectureTestJSON(t, proposal)))
-	if _, err := cli.DraftArchitecture(requiredMarshalTestContext(t, cli), "Describe the project"); err == nil {
-		t.Fatal("a draft mapped Marshal-generated metadata")
+	cli, _ := architectureTestCLI(t, string(architectureTestJSON(t, proposal)))
+	got, err := cli.DraftArchitecture(requiredMarshalTestContext(t, cli), "Describe the project")
+	if len(got) != 0 || err == nil || !strings.Contains(err.Error(), "still failed validation") || !strings.Contains(err.Error(), "Try opening the architecture review again") {
+		t.Fatalf("invalid draft = %s, %v", got, err)
 	}
 }
 
@@ -422,5 +453,32 @@ func TestMarshalArchitectureFeedbackDerivedCodeNeverChangesArchitecture(t *testi
 	cli, _ = architectureTestCLI(t, string(architectureTestJSON(t, change)))
 	if _, err := cli.ArchitectureFeedback(requiredMarshalTestContext(t, cli), architectureTestJSON(t, envelope)); err == nil {
 		t.Fatal("a derived code request changed the architecture")
+	}
+}
+
+func TestMarshalArchitectureRepairsAnInvalidDraft(t *testing.T) {
+	proposal := architectureTestProposal()
+	proposal["components"].([]any)[0].(map[string]any)["parent"] = "store"
+	bad := architectureTestJSON(t, proposal)
+	delete(proposal["components"].([]any)[0].(map[string]any), "parent")
+	good := architectureTestJSON(t, proposal)
+	cli, marker := architectureTestCLI(t, string(good))
+	script, err := os.ReadFile(cli.Binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := architectureTestJSON(t, map[string]any{"type": "item.completed", "item": map[string]any{"type": "agent_message", "text": string(bad)}})
+	first := "if [ ! -f \"$CODEX_HOME/log/calls\" ]; then\n" +
+		"printf called > \"$CODEX_HOME/log/calls\"\nprintf '%s\n' '" + string(event) + "'\nexit 0\nfi\n"
+	const shebang = "#!/bin/sh\n"
+	if err := os.WriteFile(cli.Binary, []byte(shebang+first+strings.TrimPrefix(string(script), shebang)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cli.DraftArchitecture(requiredMarshalTestContext(t, cli), "Document only the collector CLI")
+	if err != nil || !jsonEquivalent(got, good) {
+		t.Fatalf("repair = %s, %v", got, err)
+	}
+	if calls, _ := os.ReadFile(marker); string(calls) != "calledcalled" {
+		t.Fatalf("turns = %q", calls)
 	}
 }

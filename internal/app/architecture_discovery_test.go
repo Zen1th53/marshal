@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/model"
@@ -56,5 +57,30 @@ func TestAE1SourceDiscoveryIsReadOnlyAndBounded(t *testing.T) {
 	}
 	if _, err := discoverArchitectureSource(t.Context(), root); !errors.Is(err, model.ErrPolicyDenied) {
 		t.Fatal("unbounded directory discovery permitted", err)
+	}
+}
+
+func TestArchitectureDiscoveryIncludesNestedModules(t *testing.T) {
+	r := architectureServerRuntime(t)
+	for _, name := range []string{"cli.py", "signer.py", "serializer.py", "encoding.py", ".marshal/private.py"} {
+		path := filepath.Join(r.ProjectRoot(), "src", "library", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := discoverArchitectureSource(t.Context(), r.ProjectRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"cli.py", "signer.py", "serializer.py", "encoding.py"} {
+		if !slices.Contains(got.Entries, "src/library/"+name) {
+			t.Errorf("%s absent from %v", name, got.Entries)
+		}
+	}
+	if slices.Contains(got.Entries, "src/library/.marshal/private.py") {
+		t.Fatal("included Marshal state")
 	}
 }

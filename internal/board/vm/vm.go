@@ -138,6 +138,7 @@ type NowLine struct {
 	// sits idle, so the answer is typed in the chat, not on a card.
 	ChatAsked           bool
 	ChatPrompt          string // provider dialog that must be answered in the terminal chat
+	ChatQueued          bool   // an owner message is waiting to reach the chat
 	ArchitecturePending bool   // the owner still needs to accept the architecture
 }
 

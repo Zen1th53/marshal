@@ -14,19 +14,10 @@ import (
 func TestTerminalFindingPlanningRefusals(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "finding-refusal")
 	enableManualPlanningForTest(t, w)
-	_, err := w.ExecuteCommand(t.Context(), "/marshal architecture")
-	w.recordCommandResult("/marshal architecture", "", err)
-	if got := w.boardAnswerText(); !strings.Contains(got, "goal") || !strings.Contains(got, "/marshal plan") {
-		t.Errorf("architecture command answer = %q", got)
-	}
-	w.openArchitectureReview()
-	if got := w.boardAnswerText(); !strings.Contains(got, "goal") || !strings.Contains(got, "/marshal plan") {
-		t.Errorf("architecture key answer = %q", got)
-	}
 	if _, err := w.manualPlanningCommand(t.Context(), "goal", "Document the API", nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err = w.ExecuteCommand(t.Context(), "/marshal plan Another outcome")
+	_, err := w.ExecuteCommand(t.Context(), "/marshal plan Another outcome")
 	w.recordCommandResult("/marshal plan Another outcome", "", err)
 	if got := w.boardAnswerText(); !strings.Contains(got, "active goal") || !strings.Contains(got, "/goal edit") {
 		t.Errorf("active-goal refusal = %q", got)
@@ -59,9 +50,9 @@ func TestTerminalFindingArchitectureRequestIsNotGoal(t *testing.T) {
 	enableManualPlanningForTest(t, w)
 	manualTestModel(t, w)
 	for _, stage := range []string{"chat:architecture", "architecture"} {
-		_, err := w.manualPlanningCommand(t.Context(), stage, "Make the architecture", nil)
-		if err == nil || !strings.Contains(err.Error(), "/marshal plan") {
-			t.Errorf("%s request refusal = %v", stage, err)
+		reply, err := w.manualPlanningCommand(withoutBrowser(t.Context()), stage, "Make the architecture", nil)
+		if err != nil || !strings.Contains(reply, "Architecture review is ready") {
+			t.Errorf("%s request = %q, %v", stage, reply, err)
 		}
 	}
 	if goal, err := w.manualGoal(t.Context()); !errors.Is(err, model.ErrGoalNotFound) {

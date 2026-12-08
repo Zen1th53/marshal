@@ -381,8 +381,7 @@ body.is-down main { opacity: 1; }
 .ar-review-viewport {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  height: min(86vh, 1100px);
-  min-height: 480px;
+  height: var(--review-height, clamp(480px, 86vh, 1100px));
   margin-top: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -393,7 +392,7 @@ body.is-down main { opacity: 1; }
 #ar-review-loading { place-self: center; color: var(--dim); }
 .ar-review-viewport iframe { width: 100%; height: 100%; border: 0; }
 .ar-review-viewport iframe[data-loading] { visibility: hidden; }
-@media (max-width: 719px) { .ar-review-viewport { height: 82dvh; min-height: 420px; } }
+@media (max-width: 719px) { .ar-review-viewport { height: var(--review-height, max(420px, 82dvh)); } }
 .aw-toolbar .filters {display:flex; flex-wrap:wrap; gap:var(--space-1); margin:0;}
 .aw-toolbar .filters button {padding:var(--space-1) var(--space-3); font-size:12px; border-radius:999px;}
 .aw-scroll {width:fit-content; overflow:auto; max-height:70vh; max-width:100%; margin-block:16px; border:1px solid var(--line); border-radius:10px; background:var(--bg);}

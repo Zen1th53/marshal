@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -126,6 +127,23 @@ func init() {
 	webTeamParts.openReview = func(ctx context.Context, w *Workspace, digest string) error {
 		if w.runtime == nil {
 			return errNoRuntime
+		}
+		// An accepted Manual review may still be serving the proposal page.
+		// Release its lease before opening the saved, read-only view.
+		if w.manualModeSeen.Load() {
+			m := w.marshalSession()
+			m.mu.Lock()
+			previous := m.architecture
+			if previous != nil && (previous.ReadOnly || m.manualArchitecture == nil && previous.SourceContractDigest == "") {
+				m.architecture, m.manualArchitecture = nil, nil
+				m.manualArchitectureGoal = model.GoalContract{}
+			} else {
+				previous = nil
+			}
+			m.mu.Unlock()
+			if err := previous.Close(); err != nil {
+				return err
+			}
 		}
 		// One review at a time holds the lease: the page's own earlier
 		// map is closed first; a pending review the owner has open keeps it

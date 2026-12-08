@@ -174,7 +174,7 @@ func homeNow(b vm.Board) string {
 // homeFromYou is the From-you line and whether it needs the owner.
 func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	n := b.NowLine
-	if n.VerificationNext != "" {
+	if n.VerificationNext != "" && !n.ArchitecturePending {
 		return n.VerificationNext, true
 	}
 	what := firstSet(n.FromYou, "nothing")

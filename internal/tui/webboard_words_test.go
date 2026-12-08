@@ -111,6 +111,12 @@ func TestWebWordsArchitectureAcceptDuringFeedback(t *testing.T) {
 	if !f.NowLine.ArchitecturePending || f.Decision != nil && f.Decision.Kind == decisionArchitecture {
 		t.Fatalf("pending acceptance disappeared while answering: %+v, %+v", f.NowLine, f.Decision)
 	}
+	w.arch.snap.Status.Answering = false
+	w.setMarshalPanel(newMarshalPanel("prior-run", "claude", marshal.Run{State: marshal.Closed, DeliveryKind: "manual_unverified"}, ""))
+	line, needs := homeFromYou(w.webBoardFrame(), homePrimary{})
+	if !needs || !strings.Contains(strings.ToLower(line), "accept") {
+		t.Fatalf("terminal From you = %q, %t", line, needs)
+	}
 	w.arch.snap.Status.OwnerAccepted = true
 	if f := webboard.FromBoard(w.webBoardFrame()); f.NowLine.ArchitecturePending {
 		t.Fatal("acceptance still pending after the owner accepted")

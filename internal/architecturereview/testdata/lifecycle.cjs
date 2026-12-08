@@ -173,7 +173,7 @@ assert.equal(run('view'),'code:added');assert.equal(get('area').disabled,false);
 part('file-1').onclick({detail:1,shiftKey:true});
 assert.equal(get('editor').hidden,false);assert.equal(get('decl-row').hidden,false);assert.ok(get('selection-meta').textContent.includes('a.go'));
 const posts=[];context.fetch=async(url,opt)=>{const body=JSON.parse(opt.body);posts.push(body);const next=JSON.parse(JSON.stringify(run('state')));next.comments.push({id:'c'+posts.length,target:body.target,...(body.derived?{derived:{part:'added',elements:body.derived.items.map(i=>({kind:i.to?'connection':'file',...i})),breadcrumb:['added','pkg','a.go'],note:'derived from code, not reviewed'}}:{}),request_type:body.request_type,comment:body.comment,status:'queued',resolved:false});return {ok:true,json:async()=>next};};
-get('request-text').value='Why does a.go use b.go?';get('decl-name').value='Serve';await get('submit').onclick();
+get('request-type').value='comment';get('request-text').value='Why does a.go use b.go?';get('decl-name').value='Serve';await get('submit').onclick();
 const sent=posts.at(-1);
 assert.deepEqual(sent.derived,{part:'added',items:[{path:'pkg/a.go'}],name:'Serve'});
 assert.equal(sent.target.kind,'component');assert.equal(sent.target.id,'added');assert.equal(sent.target.diagram_id,'architecture');
@@ -181,7 +181,7 @@ assert.ok(part('file-1').children.some(n=>n.className==='feedback-dot'),'open de
 assert.ok(!part('file-2').children.some(n=>n.className==='feedback-dot'));
 assert.ok(run("acceptBlocker()!==t('accept_wait_reply')&&acceptBlocker()!==t('accept_open_request')"),'an open derived request never blocks Accept');
 run('closeEditor()');run(`state.comments=state.comments.map(c=>({...c,status:'answered',resolved:true}));target={kind:'area',diagram_id:view,layout_version:'derived-v1',rect:{x:0,y:0,width:600,height:200},component_ids:['file-1','file-2'],connection_ids:['use-1']};openEditor()`);
-get('request-text').value='Explain these files';await get('submit').onclick();
+get('request-type').value='comment';get('request-text').value='Explain these files';await get('submit').onclick();
 assert.deepEqual(posts.at(-1).derived,{part:'added',items:[{path:'pkg/a.go'},{path:'pkg/b.go'},{path:'pkg/a.go',to:'pkg/b.go'}]});
 run('renderHistory()');assert.ok(JSON.stringify(get('history-list').children.at(-1).children).includes('pkg/a.go'));
 // A reviewed part opened into its derived level keeps a reviewed panel: no
@@ -191,7 +191,7 @@ const prevFetch=context.fetch;context.fetch=async(url,opt)=>String(url).startsWi
 part('current').onclick({detail:1});for(let i=0;i<6;i++)await tick();
 assert.equal(run('view'),'code:current');assert.equal(get('editor').hidden,false);assert.equal(run('target.id'),'current');assert.equal(run('target.diagram_id'),'architecture');
 assert.equal(get('decl-row').hidden,true);assert.ok(!get('selection-meta').textContent.includes('Derived'));
-get('request-text').value='Is this part still needed?';await get('submit').onclick();
+get('request-type').value='comment';get('request-text').value='Is this part still needed?';await get('submit').onclick();
 assert.equal(posts.at(-1).derived,undefined);assert.equal(posts.at(-1).target.id,'current');assert.equal(posts.at(-1).target.diagram_id,'architecture');
 context.fetch=prevFetch;
 run(`closeEditor();state.comments=[];advanced=false;path=[];derivedView=null;draw()`);
@@ -593,7 +593,8 @@ async function checkRoomy(fail){
  assert.equal(posts.at(-1).action,'approve');
  assert.equal(posts.at(-1).revision,5);
  assert.equal(posts.at(-1).digest,'replacement-digest');
- assert.equal(get('accepted-banner').hidden,false);
+ assert.equal(get('approve').textContent,'✓ Accepted');
+ assert.equal(get('message').textContent,'');
 }
 async function checkRequestControls(){
  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
@@ -653,7 +654,8 @@ async function checkRequestControls(){
  Object.assign(saved.comments[0],{status:'needs_clarification',reply:'Two details are needed.',questions});
  run('draw();showResults()');
  assert.equal(get('result').textContent,['Two details are needed.',...questions.map((q,i)=>`${i+1}. ${q}`)].join('\n\n'));
- assert.equal(get('request-type').value,saved.comments[0].request_type);
+ assert.equal(get('request-type').value,'');
+ assert.equal(get('request-type').disabled,false);
  assert.equal(get('submit').textContent,'Send answer');
  const requestFetch=context.fetch;
  context.fetch=async(url,opt)=>{
@@ -665,7 +667,8 @@ async function checkRequestControls(){
   return {ok:true,json:async()=>({...saved,approved:true})};
  };
  await get('approve').onclick();
- assert.equal(get('accepted-banner').hidden,false);
+ assert.equal(get('approve').textContent,'✓ Accepted');
+ assert.equal(get('message').textContent,'');
  context.fetch=requestFetch;
  saved.manual=false;
  run('state=requestState');
@@ -694,8 +697,8 @@ async function checkClarificationRevision(){
  delete saved.base_revision;
  delete saved.architecture.source_contract;
  const anchor={kind:'component',id:'current',diagram_id:'architecture',layout_version:saved.layouts.architecture.version};
- const request={id:'question',target:anchor,request_type:'change',comment:'Rename this part.',status:'needs_clarification',
-   reply:'A name is needed.',questions:['What name should this part use?'],resolved:false};
+ const request={id:'question',target:anchor,request_type:'comment',comment:'Rename this part.',status:'needs_clarification',
+   reply:'Please resend it as a change request.',questions:['What name should this part use?'],resolved:false};
  saved.comments=[request];
  let current=saved,post;
  context.requestState=saved;
@@ -714,7 +717,7 @@ async function checkClarificationRevision(){
  await answer.onclick();
  assert.match(get('result').textContent,/What name should this part use\?/);
  get('request-text').value='Use the name Public interface.';
- await get('submit').onclick();
+ await get('resend-change').onclick();
  assert.equal(post.followup_to,request.id);
  assert.deepEqual(post.target,anchor);
  assert.equal(post.request_type,'change');

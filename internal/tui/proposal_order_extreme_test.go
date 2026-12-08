@@ -104,9 +104,9 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	// The owner's own chat message starts the turn that places the orders.
 	w.noteMarshalTurn("owner-turn", true)
 
-	refused := mustSubmitChat(t, w, l, architecture)
-	if refused.State != "rejected" || !strings.Contains(refused.Reason, "/marshal plan") {
-		t.Fatalf("architecture before goal intake = %+v", refused)
+	projectDraft := mustSubmitChat(t, w, l, architecture)
+	if projectDraft.State != "applied" || !strings.Contains(projectDraft.Reason, "Architecture review is ready") {
+		t.Fatalf("architecture before goal intake = %+v", projectDraft)
 	}
 	if goal, err := w.manualGoal(ctx); !errors.Is(err, model.ErrGoalNotFound) {
 		t.Fatalf("architecture request saved a goal: %+v (%v)", goal, err)
@@ -128,7 +128,7 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	if goal, err := w.manualGoal(ctx); err != nil || goal.OriginalRequest != "Document the interface" {
 		t.Fatalf("saved goal = %+v, %v", goal, err)
 	}
-	if got, _ := os.ReadFile(calls); string(got) != "architecture\n" {
+	if got, _ := os.ReadFile(calls); string(got) != "architecture\narchitecture\n" {
 		t.Fatalf("model turns = %q; architecture must not wait for requirements", got)
 	}
 	// A repeated submission is answered from its receipt, never run twice.
@@ -517,8 +517,11 @@ func TestManualArchitectureCardExplainsGoalRetiredByMerge(t *testing.T) {
 	if reason := string(result["error"]); status != http.StatusConflict || !strings.Contains(reason, "goal is no longer current") || !strings.Contains(reason, "fresh draft") {
 		t.Fatalf("browser approval of retired goal: status %d, error %s", status, reason)
 	}
-	if _, err := w.ExecuteCommand(ctx, "/marshal architecture Document the interface"); err == nil || !strings.Contains(err.Error(), "/marshal plan") {
-		t.Fatalf("architecture after goal retirement = %v", err)
+	if reply, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil || !strings.Contains(reply, "Architecture review is ready") {
+		t.Fatalf("project draft after goal retirement = %q, %v", reply, err)
+	}
+	if _, err := w.manualGoal(ctx); !errors.Is(err, model.ErrGoalNotFound) {
+		t.Fatalf("the project draft created a new goal: %v", err)
 	}
 	saveManualTestGoal(t, w, "Explain the revised interface")
 	if reply, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil || !strings.Contains(reply, "Architecture review is ready") {

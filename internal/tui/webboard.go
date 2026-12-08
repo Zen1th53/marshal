@@ -251,9 +251,9 @@ func (w *Workspace) webBoardFrame() vm.Board {
 		}
 	}
 	state := w.GetUIState()
-	empty := state.Marshal == nil
+	empty := w.currentFlowPanel(state) == nil
 	_, goalGiven := w.activeGoalNow(empty, state.Goal)
-	b.Screen = v2Screen(b, empty, w.planningNow(empty, state.Goal) || goalGiven)
+	b.Screen = v2Screen(b, empty, w.planningNow(empty, state.Goal) || goalGiven || empty && w.manualStage.Load() != nil)
 	if b.Now.IsZero() {
 		b.Now = boardNow()
 	}

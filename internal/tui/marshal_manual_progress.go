@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/store"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -171,24 +172,28 @@ func (w *Workspace) applyManualFlow(in *flowIn) {
 		// running, the next command is the owner's turn, never "running".
 		in.manualTurn = w.manualTurnNow(in.panel.RunID, in.run, in.v)
 	}
-	if !in.manual || in.hasRun || !in.goalGiven && !in.planning {
+	if !in.manual || in.hasRun {
 		return
 	}
 	step := 1
 	if in.milestone != nil {
-		if in.milestone.OwnerTurn {
-			return
-		}
 		step = in.milestone.Step
 	}
 	if mark := w.manualStage.Load(); mark != nil {
 		in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: step, Now: "the Marshal is " + manualStageWork(mark.stage) + "…"}, Since: mark.since}
 		return
 	}
-	if in.planning {
+	if in.planning || !in.goalGiven || in.milestone != nil && in.milestone.OwnerTurn {
 		return
 	}
-	in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: step, Now: manualNextStep, OwnerTurn: true}}
+	next := manualNextStep
+	if w.store != nil {
+		binding := store.ManualGoalBinding{ID: in.goal.ID, Revision: in.goal.Revision, Session: in.goal.SessionID}
+		if notes, err := w.store.ManualPlanNotes(w.workers.context(), w.projectID, binding); err == nil && notes.Requirements != "" {
+			next = "Requirements and design saved. Draft the architecture or generate tasks."
+		}
+	}
+	in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: step, Now: next, OwnerTurn: true}}
 }
 
 // manualStageSentences are the Manual stage refusals the runtime already

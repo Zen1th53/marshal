@@ -442,6 +442,10 @@ async function testWorkspaceFreshness() {
  await finish(take(), 200, snapshot('Accepted revision 1'));
  assert.equal(notice.textContent, 'Accepted revision 1');
  assert.deepEqual(picker.children.map(n => n.value), ['', 'NOW:1', 'THEN:2']);
+ navigate('#home');
+ navigate('#architecture');
+ await finish(take(), 204);
+ assert.doesNotMatch(notice.textContent, /has been accepted yet/);
 
  board.frame.plan.done = 5;
  accepted.token = 'new token';
@@ -467,7 +471,7 @@ async function testWorkspaceFreshness() {
  render();
  await finish(take(), 204);
  assert.equal(board.displayedRevision, 'revision 4');
- assert.match(notice.textContent, /project-wide architecture contract/i);
+ assert.match(notice.textContent, /Show the accepted architecture map/i);
 
  board.frame.decision = {kind:'architecture', revision:'draft:5', nodes:[]};
  board.frame.architecture = { revision: 5, accepted: false };

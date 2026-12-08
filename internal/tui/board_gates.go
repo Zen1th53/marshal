@@ -277,7 +277,8 @@ func (w *Workspace) architectureAcceptPending() bool {
 		return !w.archSnapshotNow().Status.OwnerAccepted
 	}
 	_, _, pending := w.manualArchitectureGate()
-	return pending
+	status := w.archSnapshotNow().Status
+	return pending || w.manualModeSeen.Load() && status.Exists && !status.Accepted && !status.OwnerAccepted
 }
 
 // ownerGates is the gates waiting now for the run on the Board (p, nil
