@@ -570,12 +570,8 @@ func (s *Server) dispatchTool(ctx context.Context, caller auth.Principal, name s
 	case "design_record":
 		return s.recordDesign(ctx, caller, args)
 	case "marshal_status":
-		status, err := s.runtime.Status(ctx)
-		if err != nil {
-			return "", err
-		}
-		data, _ := json.Marshal(status)
-		return string(data), nil
+		status, err := s.marshalStatus(ctx)
+		return marshalToolResult(status, err)
 
 	case "memory_status":
 		proj, _ := args["project_id"].(string)
@@ -709,12 +705,8 @@ func (s *Server) dispatchTool(ctx context.Context, caller auth.Principal, name s
 		return marshalToolResult(handoff, err)
 
 	case "tasks_list":
-		tasks, err := s.runtime.Tasks(ctx)
-		if err != nil {
-			return "", err
-		}
-		data, _ := json.Marshal(tasks)
-		return string(data), nil
+		tasks, err := s.listTasks(ctx)
+		return marshalToolResult(tasks, err)
 
 	case "task_get":
 		taskID, _ := args["task_id"].(string)

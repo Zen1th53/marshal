@@ -73,12 +73,7 @@ func (s *Server) runDigest(ctx context.Context) (runDigest, error) {
 		}
 		out.EventsCursor = eventCursor(last)
 	}
-	bare := s.runtime.Marshal()
-	if bare == nil || bare.ProjectID == "" {
-		out.NoRun = true
-		return out, nil
-	}
-	id, record, err := s.runtime.Store().LatestMarshalRun(ctx, bare.ProjectID)
+	id, run, err := s.runtime.CurrentMarshalRun(ctx)
 	if errors.Is(err, model.ErrNotFound) {
 		out.NoRun = true
 		return out, nil
@@ -86,7 +81,6 @@ func (s *Server) runDigest(ctx context.Context) (runDigest, error) {
 	if err != nil {
 		return out, err
 	}
-	run := record.Value
 	out.RunID, out.State, out.PlanID, out.PlanVersion = id, run.State, run.PlanID, run.PlanVersion
 	if run.Pause != nil {
 		out.Paused, out.Resolutions = run.Pause.Reason, run.Pause.Resolutions
