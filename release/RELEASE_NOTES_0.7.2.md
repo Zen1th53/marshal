@@ -14,6 +14,23 @@
 - Auto frees a worker slot at hand-in, so an eligible queued task can start
   while the previous hand-in is being reviewed. Worker caps still apply.
 
+## Auto keeps going
+
+- Tasks that edit the same file no longer block each other. Marshal holds the
+  second task until the first has merged, then builds it on top.
+- When a reviewer or the final checker cannot run (out of credits, over its
+  limit, or refused by its CLI), Marshal moves the check to another provider
+  and records the move in Activity. If no provider is left, the run pauses
+  and the Board lists what you can do.
+- Accepting an architecture revision while the final check runs no longer
+  pauses the run.
+- After a crash, an Auto run continues by itself when you start Marshal
+  again. Manual still waits for you.
+- `/marshal close` closes a paused run without delivering. The work stays on
+  the run's integration branch and the reply names it.
+- Questions on the Board are cleared once they are answered or the run has
+  moved on.
+
 ## Terminal
 
 - While the Board asks for a work mode, press `a` or `A` for Auto and `m` or

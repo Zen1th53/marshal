@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "fdcbd05ebf894d4b63a20d8462500b1cdb8d06f39f70e4fb3b7d1f6ec485f6c1",
-      "bytes": 126392
+      "sha256": "0a0b358d8217d1e36da3c757f5d213565ee5d3368cb2be2af28bfe82a1a6398d",
+      "bytes": 126922
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -5783,6 +5783,11 @@
       "path": "internal/app/verification_timeout_extreme_test.go",
       "sha256": "0f3728bcead28baffcf2ef58651c79885bd6a59870965242259f2c36ac8e72b2",
       "bytes": 364
+    },
+    {
+      "path": "internal/app/verifier_fixture_test.go",
+      "sha256": "6dec39f7fd3b058244cd4ed3272d89453064056c1dc11c5bc31009c287bb0e30",
+      "bytes": 672
     },
     {
       "path": "internal/app/verifier_identity_regression_extreme_test.go",
@@ -20491,8 +20496,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_0.7.2.md",
-      "sha256": "210803d6100f4643e64b0cc586390c3da38dd00bf44ebcf0d69ae19650d55841",
-      "bytes": 4334
+      "sha256": "ed9f9879c94e039cef68dc94bec1595defddc2931827a87c7c89a688a8cfc470",
+      "bytes": 5186
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
