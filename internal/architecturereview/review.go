@@ -16,6 +16,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/architecturecodec"
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
@@ -29,7 +30,7 @@ type Config struct {
 	Localize                          func(context.Context, string, json.RawMessage) (json.RawMessage, error)
 	AllowUntranslatedUI               bool
 	Feedback                          func(context.Context, json.RawMessage) (json.RawMessage, error)
-	Manual                            func() bool // open feedback never prevents accepting in Manual mode
+	Manual                            func() bool // in the default edition, open feedback never prevents accepting in Manual mode
 	OnApprove                         func(json.RawMessage) error
 	Builders                          func(context.Context) []BuilderOption
 	BuilderLimits                     func() map[string]string
@@ -322,7 +323,7 @@ func (r *Review) State() (json.RawMessage, error) {
 }
 
 func (r *Review) manual() bool {
-	return r.config.Manual != nil && r.config.Manual()
+	return marshal.ManualSafeguardsOptional && r.config.Manual != nil && r.config.Manual()
 }
 
 func (r *Review) publicState() (json.RawMessage, error) {

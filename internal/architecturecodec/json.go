@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
@@ -364,7 +365,7 @@ func ValidateStoredState(raw json.RawMessage, project string) (json.RawMessage, 
 		}
 		resolved, ok := entry["resolved"].(bool)
 		// A question about derived code never takes part in acceptance.
-		if !ok || approved && approval["manual"] != true && !resolved && entry["derived"] == nil {
+		if !ok || approved && !(marshal.ManualSafeguardsOptional && approval["manual"] == true) && !resolved && entry["derived"] == nil {
 			return nil, errors.New("architecture still has unresolved feedback")
 		}
 	}
