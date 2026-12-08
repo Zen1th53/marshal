@@ -6,6 +6,9 @@ import (
 )
 
 func validCommandTarget(c Command) bool {
+	if c.Op == "task/stop" && c.Target.Kind == "run" {
+		return c.RunID != "" && c.Target.ID == c.RunID && c.AttemptID != ""
+	}
 	if IsManualOp(c.Op) {
 		if c.Target.ID == "" || c.AttemptID == "" {
 			return false

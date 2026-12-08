@@ -70,6 +70,9 @@ type Board struct {
 	Keys      []Key
 	System    System
 	Web       Web
+
+	ManualAttemptRunning bool
+
 	// MarshalSays is the Marshal chat's last turn to the owner.
 	MarshalSays MarshalSays
 }

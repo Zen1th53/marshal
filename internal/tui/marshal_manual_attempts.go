@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -11,6 +12,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
+
+var errManualAttemptFinished = errors.New("This Manual attempt is no longer running.")
 
 func (w *Workspace) manualAttempts(ctx context.Context, runID string) []marshal.ManualAttempt {
 	if w.runtime == nil || runID == "" {
@@ -37,11 +40,16 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 		outcome, at := a.Outcome, a.Finished
 		if at.IsZero() {
 			outcome, at = "running", a.Started
+			b.ManualAttemptRunning = true
+		}
+		label := a.Stage
+		if a.TaskID != "" {
+			label = a.TaskID + " " + label
 		}
 		b.Activity = append(b.Activity, vm.Event{
 			At: at, Last: at, Kind: "manual", Count: 1, Tone: vm.ToneInfo,
-			Text: fmt.Sprintf("%s %s · %s · %s · started %s · deadline %s",
-				a.TaskID, a.Stage, a.Phase, outcome,
+			Text: fmt.Sprintf("%s · %s · %s · started %s · deadline %s",
+				label, a.Phase, outcome,
 				a.Started.Local().Format("Jan 2 15:04:05"), a.Deadline.Local().Format("Jan 2 15:04:05")),
 		})
 	}
@@ -61,16 +69,28 @@ func (w *Workspace) stopManualAttempt(ctx context.Context, runID, request string
 			}
 		}
 		id := uuid.NewString()
-		_, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id,
+		receipt, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id,
 			ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID,
 			Operation: control.MarshalStop{AttemptID: request}})
-		return err
+		if err != nil {
+			return err
+		}
+		if receipt.State != control.Completed {
+			return errManualAttemptFinished
+		}
+		return nil
 	}
 	if _, err := w.manualOwner(ctx); err != nil {
 		return err
 	}
-	_, err := w.runtime.StopManualAttempt(ctx, runID, request)
-	return err
+	stopped, err := w.runtime.StopManualAttempt(ctx, runID, request)
+	if err != nil {
+		return err
+	}
+	if !stopped {
+		return errManualAttemptFinished
+	}
+	return nil
 }
 
 func (w *Workspace) runningManualAttempt(ctx context.Context) (marshal.ManualAttempt, bool) {
@@ -96,7 +116,7 @@ func (w *Workspace) stopManualAttemptKey(event KeyEvent) bool {
 		if err := w.stopManualAttempt(ctx, a.RunID, a.RequestID); err != nil {
 			w.memoryAnswer("Could not stop the Manual attempt: "+err.Error(), true)
 		} else {
-			w.memoryAnswer("Stop requested for "+a.TaskID+".", false)
+			w.memoryAnswer("Stop requested for this Manual attempt.", false)
 		}
 	})
 	return true

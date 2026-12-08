@@ -44,7 +44,11 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 	if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		for _, attempt := range w.manualAttempts(ctx, runID) {
 			if attempt.Finished.IsZero() {
-				caps = append(caps, webboard.SettingCapability{Op: "task/stop", Target: webboard.Target{Kind: "task", ID: attempt.TaskID},
+				target := webboard.Target{Kind: "task", ID: attempt.TaskID}
+				if attempt.TaskID == "" {
+					target = webboard.Target{Kind: "run", ID: runID}
+				}
+				caps = append(caps, webboard.SettingCapability{Op: "task/stop", Target: target,
 					RunID: runID, AttemptID: attempt.RequestID})
 			}
 		}

@@ -2509,6 +2509,14 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 		effectCompleted = true
 		return err
 	}
+	releaseSettlement := func() {}
+	defer func() { releaseSettlement() }()
+	published := func() {
+		effectCompleted = true
+		if manual {
+			ctx, releaseSettlement = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		}
+	}
 	effect := func() error {
 		if _, err = gitMarshal(ctx, s.Repository, "merge-base", "--is-ancestor", old, head); err != nil {
 			return errors.New("target cannot fast-forward")
@@ -2534,6 +2542,9 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 			if _, err = gitMarshal(ctx, checkedOut, "merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", head); err != nil {
 				return &DeliveryStopError{Reason: fmt.Sprintf("Git could not move your checkout of %s forward.", branch), Next: "Press Enter to try again.", Cause: fmt.Errorf("target fast-forward failed: %w", err)}
 			}
+			if manual {
+				published()
+			}
 			if after, err := gitMarshal(ctx, checkedOut, "rev-parse", "HEAD"); err != nil || after != head {
 				return errors.New("the target branch moved during close")
 			}
@@ -2542,6 +2553,9 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 			// advance since the checkpoint cannot be overwritten.
 			if _, err = gitMarshal(ctx, s.Repository, "update-ref", target, head, old); err != nil {
 				return fmt.Errorf("the target branch moved since the checkpoint was taken: %w", err)
+			}
+			if manual {
+				published()
 			}
 		}
 		return nil

@@ -205,6 +205,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	var attempt marshal.ManualAttempt
 	var attemptOutcome string
+	if stage == "check" || stage == "close" {
+		taskID = ""
+	}
 	startAttempt := func() (func(), error) {
 		var finish func() error
 		var err error

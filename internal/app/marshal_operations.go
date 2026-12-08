@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/hostgit"
@@ -297,7 +298,7 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 			}
 		}
 		if completed {
-			if err := s.verifyAppliedCloseCheckout(ctx, op); err != nil {
+			if err := s.verifyAppliedCloseCheckout(ctx, op, standaloneManualRun(run)); err != nil {
 				return run, rev, err
 			}
 		}
@@ -636,7 +637,7 @@ func (s *MarshalService) atLifecycleBoundary(kind, boundary string) error {
 
 // verifyAppliedCloseCheckout requires the target's files and index to agree
 // with the published commit before recovery acknowledges delivery.
-func (s *MarshalService) verifyAppliedCloseCheckout(ctx context.Context, op *marshal.LifecycleOperation) error {
+func (s *MarshalService) verifyAppliedCloseCheckout(ctx context.Context, op *marshal.LifecycleOperation, keepLocal bool) error {
 	checkedOut, err := marshalTargetWorktree(ctx, s.Repository, op.Target)
 	if err != nil {
 		return fmt.Errorf("unfinished close %s: cannot read target checkout; inspect %s: %w", op.ID, op.Target, err)
@@ -645,9 +646,33 @@ func (s *MarshalService) verifyAppliedCloseCheckout(ctx context.Context, op *mar
 		return nil
 	}
 	head, headErr := gitMarshal(ctx, checkedOut, "rev-parse", "HEAD")
-	status, statusErr := gitMarshalStdout(ctx, checkedOut, "status", "--porcelain=v1", "--untracked-files=all")
-	if headErr != nil || statusErr != nil || head != op.After || status != "" {
+	status, statusErr := gitMarshalStdout(ctx, checkedOut, "status", "--porcelain=v1", "--untracked-files=all", "--no-renames", "-z")
+	clean := status == ""
+	if keepLocal && statusErr == nil && !clean {
+		clean = closePathsClean(ctx, checkedOut, op, status)
+	}
+	if headErr != nil || statusErr != nil || head != op.After || !clean {
 		return fmt.Errorf("unfinished close %s: target checkout does not match delivered commit; save any local work, then run git -C %q reset --hard %s; confirm HEAD is %s and git status --porcelain is clean, then resume", op.ID, checkedOut, op.After, op.After)
 	}
 	return nil
+}
+
+// A standalone Manual fast-forward can leave local changes outside the
+// paths it delivered. Every delivered path must still match the commit.
+func closePathsClean(ctx context.Context, dir string, op *marshal.LifecycleOperation, status string) bool {
+	paths, err := gitMarshalStdout(ctx, dir, "diff", "--name-only", "--no-renames", "-z", op.Before, op.After)
+	if err != nil {
+		return false
+	}
+	for entry := range strings.SplitSeq(strings.TrimSuffix(status, "\x00"), "\x00") {
+		if len(entry) < 4 {
+			return false
+		}
+		for path := range strings.SplitSeq(strings.TrimSuffix(paths, "\x00"), "\x00") {
+			if path != "" && pathsOverlap(path, entry[3:]) {
+				return false
+			}
+		}
+	}
+	return true
 }

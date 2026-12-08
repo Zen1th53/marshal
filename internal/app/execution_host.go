@@ -331,11 +331,27 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 				return control.Receipt{}, model.ErrNotFound
 			}
 		}
+		if op.AttemptID != "" {
+			record.State = int(control.Failed)
+			receipt.State = control.Failed
+		}
 		if err := h.runtime.Store().AdmitHostCommand(ctx, record); err != nil {
 			return control.Receipt{}, err
 		}
 		if attempt != "" {
-			_, _ = h.runtime.StopManualAttempt(context.WithoutCancel(ctx), c.TargetID, attempt)
+			settleCtx := context.WithoutCancel(ctx)
+			stopped, err := h.runtime.StopManualAttempt(settleCtx, c.TargetID, attempt)
+			if op.AttemptID != "" {
+				if err != nil {
+					return control.Receipt{}, err
+				}
+				if stopped {
+					if err := h.runtime.Store().FinishHostCommand(settleCtx, h.runtime.ProjectID(), c.RequestID, int(control.Completed)); err != nil {
+						return control.Receipt{}, err
+					}
+					receipt.State = control.Completed
+				}
+			}
 		}
 		if op.AttemptID == "" {
 			if e := h.executions[c.TargetID]; e != nil && e.state.Running {

@@ -297,39 +297,42 @@ func TestManualRunStagesPassActAdmission(t *testing.T) {
 }
 
 func TestAttemptStopUsesItsSignedBindingWithoutConfirmation(t *testing.T) {
-	h := newSettingsHarness(t)
-	target := Target{Kind: "task", ID: "docs"}
-	cap := SettingCapability{Op: "task/stop", Target: target, RunID: "run", AttemptID: "first"}
-	h.s.settings.Load().Source = func() SettingsState {
-		return SettingsState{ProjectID: "project", Fence: "session", Capabilities: []SettingCapability{cap}}
-	}
-	h.s.sink = func(ctx context.Context, a Action) Result {
-		return a.Commit(func() Result {
-			if a.Command.AttemptID != "first" {
-				t.Error("Stop was retargeted to a newer attempt")
+	for _, target := range []Target{{Kind: "task", ID: "docs"}, {Kind: "run", ID: "run"}} {
+		t.Run(target.Kind, func(t *testing.T) {
+			h := newSettingsHarness(t)
+			cap := SettingCapability{Op: "task/stop", Target: target, RunID: "run", AttemptID: "first"}
+			h.s.settings.Load().Source = func() SettingsState {
+				return SettingsState{ProjectID: "project", Fence: "session", Capabilities: []SettingCapability{cap}}
 			}
-			if err := h.st.StartWebRequest(ctx, *a.Command, a.Command.AttemptID); err != nil {
-				t.Error(err)
-				return Result{Status: "refused"}
+			h.s.sink = func(ctx context.Context, a Action) Result {
+				return a.Commit(func() Result {
+					if a.Command.AttemptID != "first" || a.Command.TargetKind != target.Kind || a.Command.Key != target.ID {
+						t.Error("Stop was retargeted to a newer attempt")
+					}
+					if err := h.st.StartWebRequest(ctx, *a.Command, a.Command.AttemptID); err != nil {
+						t.Error(err)
+						return Result{Status: "refused"}
+					}
+					if err := h.st.FinishWebRequest(ctx, *a.Command, store.WebReceipt{RequestID: a.Command.RequestID, Status: "applied", Code: "applied"}); err != nil {
+						t.Error(err)
+						return Result{Status: "refused"}
+					}
+					return Result{Status: "done"}
+				})
 			}
-			if err := h.st.FinishWebRequest(ctx, *a.Command, store.WebReceipt{RequestID: a.Command.RequestID, Status: "applied", Code: "applied"}); err != nil {
-				t.Error(err)
-				return Result{Status: "refused"}
+			rendered := h.s.settingsFrame().Capabilities[0]
+			cap.AttemptID = "second"
+			req := actRequest{Action: "cmd", Token: rendered.Token, Command: Command{
+				RequestID: "00112233445566778899aabbccddeeff", Op: "task/stop", ProjectID: "project", Target: target, RunID: "run", AttemptID: "first",
+			}}
+			bad := req
+			bad.AttemptID = cap.AttemptID
+			if got := h.send(bad, "http://"+h.s.addr); got.Code != 409 {
+				t.Fatalf("Stop token could be retargeted: %d %s", got.Code, got.Body.String())
 			}
-			return Result{Status: "done"}
+			if got := h.send(req, "http://"+h.s.addr); got.Code != 200 {
+				t.Fatalf("Stop without confirmation: %d %s", got.Code, got.Body.String())
+			}
 		})
-	}
-	rendered := h.s.settingsFrame().Capabilities[0]
-	cap.AttemptID = "second"
-	req := actRequest{Action: "cmd", Token: rendered.Token, Command: Command{
-		RequestID: "00112233445566778899aabbccddeeff", Op: "task/stop", ProjectID: "project", Target: target, RunID: "run", AttemptID: "first",
-	}}
-	bad := req
-	bad.AttemptID = cap.AttemptID
-	if got := h.send(bad, "http://"+h.s.addr); got.Code != 409 {
-		t.Fatalf("Stop token could be retargeted: %d %s", got.Code, got.Body.String())
-	}
-	if got := h.send(req, "http://"+h.s.addr); got.Code != 200 {
-		t.Fatalf("Stop without confirmation: %d %s", got.Code, got.Body.String())
 	}
 }

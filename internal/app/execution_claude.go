@@ -144,6 +144,9 @@ func (r *Runtime) executeProcess05Claude(ctx context.Context, task execution.Tas
 	if contextErr := finishContext(); contextErr != nil {
 		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: "required project context changed; provider result quarantined"}, contextErr
 	}
+	if task.ManualAttemptID != "" && runErr == nil && (result.Cancelled || result.TimedOut) && ctx.Err() != nil {
+		return execution.TaskResult{TaskID: task.TaskID}, ctx.Err()
+	}
 	stdout, stdoutErr := r.sanitizeProviderOutput(ctx, result.Stdout)
 	stderr, stderrErr := r.sanitizeProviderOutput(ctx, result.Stderr)
 	if stdoutErr != nil || stderrErr != nil {
