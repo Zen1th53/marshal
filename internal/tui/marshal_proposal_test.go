@@ -357,7 +357,7 @@ func TestMarshalProposalReadMemoryAndContinuation(t *testing.T) {
 }
 
 func TestMarshalProposalApprovalWaitsForDraftAndExpires(t *testing.T) {
-	fixture := newMarshalPopupFixture(t, false, false)
+	fixture := popupApprovalFixture(t, false, false)
 	w, rt := fixture.w, fixture.runtime
 	m := w.marshalSession()
 	m.mu.Lock()
@@ -509,7 +509,7 @@ func TestMarshalProposalRejectsToolPayloadAndInvalidJSON(t *testing.T) {
 func TestMarshalProposalPlanApprovalUsesHandler(t *testing.T) {
 	fixture := newMarshalPopupFixture(t, false, false)
 	w, rt := fixture.w, fixture.runtime
-	w.observeMarshalProposals(importer.SessionTranscript{SessionID: "chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"approve"}`}}})
+	proposeApprovalPopup(t, w)
 	batch := w.permissions.queue.Take(false)
 	if len(batch) != 1 {
 		t.Fatalf("approval popup=%v", batch)
@@ -840,7 +840,7 @@ func TestMarshalPlanPopupFreezesPackAndAsksDeliverySeparately(t *testing.T) {
 	w, service, dir, pack := fixture.w, fixture.service, fixture.dir, fixture.pack
 	m, run := w.marshalSession(), fixture.run
 	var err error
-	w.observeMarshalProposals(importer.SessionTranscript{SessionID: "chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"approve"}`}}})
+	proposeApprovalPopup(t, w)
 	batch := w.permissions.queue.Take(false)
 	if len(batch) != 1 {
 		t.Fatalf("approval popup=%v", batch)
@@ -854,14 +854,18 @@ func TestMarshalPlanPopupFreezesPackAndAsksDeliverySeparately(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(dir, "tasks/T1.md"), []byte("changed note"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	w.permissions.mu.Lock()
-	w.permissions.runProposals = nil
-	w.permissions.outstanding = nil
-	w.permissions.mu.Unlock()
-	w.recoverMarshalProposals()
-	batch = w.permissions.queue.Take(false)
-	if len(batch) != 1 || batch[0].ApprovalBinding != original.ApprovalBinding {
-		t.Fatalf("recovery refreshed reviewed snapshot: %v", batch)
+	// Only a journaled Marshal proposal can be recovered; the shipped
+	// edition's owner-initiated approval popup is not journaled.
+	if !editionExtreme {
+		w.permissions.mu.Lock()
+		w.permissions.runProposals = nil
+		w.permissions.outstanding = nil
+		w.permissions.mu.Unlock()
+		w.recoverMarshalProposals()
+		batch = w.permissions.queue.Take(false)
+		if len(batch) != 1 || batch[0].ApprovalBinding != original.ApprovalBinding {
+			t.Fatalf("recovery refreshed reviewed snapshot: %v", batch)
+		}
 	}
 	if err = w.applyMarshalProposal(t.Context(), batch[0]); err != nil {
 		t.Fatal(err)
@@ -905,7 +909,7 @@ func TestMarshalPlanPopupFreezesPackAndAsksDeliverySeparately(t *testing.T) {
 // TestPopupScopeHasNoIDs: the approval popup's Scope is a plain sentence; the
 // run and plan identities live in Detail, which is never rendered.
 func TestPopupScopeHasNoIDs(t *testing.T) {
-	fixture := newMarshalPopupFixture(t, false, false)
+	fixture := popupApprovalFixture(t, false, false)
 	w, run := fixture.w, fixture.run
 	w.observeMarshalProposals(importer.SessionTranscript{SessionID: "chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"approve"}`}}})
 	batch := w.permissions.queue.Take(false)

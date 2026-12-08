@@ -53,8 +53,11 @@ func TestPTYLocalControlProofReadbackAndSlashRefusal(t *testing.T) {
 	terminal.mustSee("Marshal")
 	terminal.sendLine("/status")
 	terminal.mustSee("Run:")
-	terminal.sendLine("/goal forged worker interpretation")
-	terminal.mustSee(`Unknown command "/goal"`)
+	// /goal is a real command now (create, edit and the short form), so it no
+	// longer answers "Unknown command". Terminal readback is /status and the
+	// stored goal; a slash command that is not a command is still refused.
+	terminal.sendLine("/forged worker interpretation")
+	terminal.mustSee(`Unknown command "/forged"`)
 	terminal.sendLine("/status")
 	terminal.mustSee("Run:")
 	reopened, err := app.Open(ctx, project)

@@ -14,7 +14,7 @@ func TestGovernedPaletteKeepsRegistry(t *testing.T) {
 	for _, a := range append(boardPaletteActions(nil), paletteRegistryActions()...) {
 		rows[a.ID] = true
 	}
-	for _, id := range []string{"goal.create", "claim.list", "evidence.list", "budget.view", "team.list", "doctor.run"} {
+	for _, id := range []string{"goal.pause", "claim.inspect", "provider.status", "budget.view", "team.list", "doctor.run"} {
 		if !rows[id] {
 			t.Errorf("the governed palette dropped %s", id)
 		}

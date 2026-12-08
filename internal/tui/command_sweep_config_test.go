@@ -34,7 +34,7 @@ func TestCommandSweepConfigMalformed(t *testing.T) {
 		"/harness typo", "/harness probe extra", "/harness status extra", "/harness select", "/harness select qa", "/harness select qa codex extra",
 		"/model show extra", "/model select", "/model select codex", "/model select codex slug extra", "/model slug extra", "/models extra",
 		"/effort typo", "/effort high extra", "/backup typo", "/backup create extra", "/backup restore", "/backup restore missing extra",
-		"/fingerprint extra", "/runtime extra", "/store extra", "/export extra", "/blind typo", "/reinjection extra",
+		"/fingerprint extra", "/runtime extra", "/store extra", "/export extra", "/reinjection extra",
 		"/alignment typo", "/alignment scope extra", "/optimization", "/optimization id extra",
 		"/features typo", "/features list extra", "/features enable", "/features disable", "/features enable flag extra",
 		"/search typo", "/search on extra", "/login extra", "/logout extra",
