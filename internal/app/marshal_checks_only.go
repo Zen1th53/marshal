@@ -52,6 +52,7 @@ func (s *MarshalService) validateChecksOnlyMandatoryReviews(ctx context.Context,
 	policy := run.EffectiveReviewPolicy()
 	crossRequired := policy.CrossReview != marshal.CrossReviewOff
 	mandatoryArch := s.hasMandatoryArchitectureObligation(ctx, run)
+	defersArch := s.defersArchitecture(ctx, run)
 	var archEvidence []string
 	for _, t := range run.Tasks {
 		if t.State != marshal.Merged {
@@ -78,7 +79,7 @@ func (s *MarshalService) validateChecksOnlyMandatoryReviews(ctx context.Context,
 			}
 		}
 		_, taskArch := s.taskArchitecture(ctx, t)
-		if !deferArchitectureGate(run) && (taskArch || mandatoryArch) {
+		if !defersArch && (taskArch || mandatoryArch) {
 			if review.ArchitectureVerdict != "conforms" || len(review.ArchitectureMismatches) > 0 {
 				return nil, fmt.Errorf("marshal: mandatory architecture review missing or disagreed for task %s", t.PlanTaskID)
 			}

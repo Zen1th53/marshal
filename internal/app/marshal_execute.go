@@ -73,7 +73,7 @@ func (s *MarshalService) briefContextFromTask(ctx context.Context, runID string,
 		architecture = "ARCHITECTURE FOR THIS TASK: refused: " + err.Error() + "\n"
 	}
 	if required {
-		if deferArchitectureGate(run) {
+		if s.defersArchitecture(ctx, run) {
 			architecture = advisoryTaskArchitecture(architecture)
 		}
 		bc.ArchitectureContext = architecture

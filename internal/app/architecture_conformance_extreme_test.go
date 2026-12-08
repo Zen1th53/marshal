@@ -158,11 +158,11 @@ func TestTaskArchitectureAcceptedSlice(t *testing.T) {
 }
 
 func TestRestagedCandidateRecordsAdvisoryArchitectureReview(t *testing.T) {
-	r, _ := conformanceRuntime(t, true)
-	s, _ := integrationOrderFixture(t, 1, filepath.Join(t.TempDir(), "state.db"), nil, false)
-	acceptTask(t, s, "a")
-	s.runtime = r
-	run := loadRun(t, s)
+	r, dir := conformanceRuntime(t, true)
+	allowStoreToUseAPI(t, r, true, "allow")
+	s := conformanceMarshalService(t, r, dir, marshal.ReviewPolicy{}, false)
+	run := approveArchitectureFixture(t, s, "run-arch", true)
+	collectArchitectureFixture(t, s)
 	run.Tasks[0].Checks = nil
 	run.Tasks[0].Files = []string{"internal/api/h.go"}
 	architecture, required := s.reviewArchitecture(t.Context(), run, run.Tasks[0])
@@ -193,7 +193,7 @@ func TestRestagedCandidateRecordsAdvisoryArchitectureReview(t *testing.T) {
 				}
 				return marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "independent", EvidenceRefs: []string{"candidate-evidence"}, ArchitectureVerdict: tc.verdict, ArchitectureMismatches: tc.mismatches}, "test", nil
 			}
-			reason, err := s.revalidateMergeCandidate(t.Context(), "run", run, 0, in)
+			reason, err := s.revalidateMergeCandidate(t.Context(), "run-arch", run, 0, in)
 			if !called || err != nil || reason != "" {
 				t.Fatalf("called=%v reason=%q err=%v", called, reason, err)
 			}

@@ -215,15 +215,8 @@ func TestArchitectureObligationSurvivesOptionalReviewOff(t *testing.T) {
 		Design:      marshal.DesignReviewOff,
 		Conformance: marshal.ConformanceOff,
 	}
-	s := conformanceMarshalService(t, r, dir, optOut, true)
-
-	if _, err := s.StartPlanning(ctx, "run-arch-mandatory", "store change", marshal.Budget{}); err != nil {
-		t.Fatal(err)
-	}
-	approved, err := s.Approve(ctx, "run-arch-mandatory")
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := conformanceMarshalService(t, r, dir, optOut, false)
+	approved := approveArchitectureFixture(t, s, "run-arch-mandatory", true)
 
 	// Mandatory architecture obligation locks effective conformance to enforce despite saved opt-out.
 	mode, locked := s.EffectiveConformancePolicy(ctx, approved)
@@ -285,6 +278,9 @@ func TestMandatoryArchitectureObligationFailsClosedOnGetPlanError(t *testing.T) 
 	mode, locked := s.EffectiveConformancePolicy(ctx, run)
 	if mode != marshal.ConformanceEnforce || !locked {
 		t.Fatalf("GetPlan error must fail closed to enforce, got mode=%s locked=%v", mode, locked)
+	}
+	if s.defersArchitecture(ctx, run) {
+		t.Fatal("GetPlan error allowed architecture deferral")
 	}
 	noStore := &MarshalService{Store: nil}
 	mode, locked = noStore.EffectiveConformancePolicy(ctx, run)

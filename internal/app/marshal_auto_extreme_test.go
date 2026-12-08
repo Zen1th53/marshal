@@ -138,7 +138,7 @@ func TestAutoImportsAndDispatchesWhileArchitectureAcceptanceIsPending(t *testing
 	// Both live review roles use this read-only turn path.
 	reviewStub(t, string(marshal.VerdictAccept), "", nil)
 	cli := &MarshalCLI{Provider: "codex", Dir: r.ProjectRoot(), ProjectID: r.ProjectIdentity(), runtime: r}
-	reviewCtx := architectureReviewContext(owned, approved)
+	reviewCtx := s.architectureReviewContext(owned, approved)
 	if review, err := cli.Review(reviewCtx, approved.Tasks[0], marshal.HandIn{}, marshal.ControlFree); err != nil || review.Verdict != marshal.VerdictAccept {
 		t.Fatalf("review while architecture is pending: %+v %v", review, err)
 	}

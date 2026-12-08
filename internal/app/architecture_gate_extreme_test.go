@@ -45,7 +45,8 @@ func corruptAcceptedArchitecture(t *testing.T, r *Runtime) {
 // An unreadable architecture is an Auto hand-in warning and blocks delivery.
 func TestHandInWarnsOnUnreadableArchitecture(t *testing.T) {
 	r, dir := conformanceRuntime(t, true)
-	s := &MarshalService{runtime: r, Repository: dir}
+	s := conformanceMarshalService(t, r, dir, marshal.ReviewPolicy{}, false)
+	run := approveArchitectureFixture(t, s, "run-arch", true)
 	head := gitTest(t, dir, "rev-parse", "HEAD")
 	task := marshal.Task{PlanTaskID: "t1", Components: []string{"api"}}
 	handIn := marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}}
@@ -59,7 +60,7 @@ func TestHandInWarnsOnUnreadableArchitecture(t *testing.T) {
 	if err := autoHandIn(t, s, task, handIn); err == nil {
 		t.Fatal("unreadable architecture passed the plain hand-in check")
 	}
-	for name, run := range map[string]marshal.Run{"auto": {}, "warn": warnRun(), "manual": manualRun()} {
+	for name, run := range map[string]marshal.Run{"deferring auto": run, "warn": warnRun(), "manual": manualRun()} {
 		outcome, err := s.architectureHandInForRun(t.Context(), run, task, handIn)
 		if err != nil || len(outcome.Findings) != 1 || !strings.Contains(outcome.Findings[0], "cannot be read") {
 			t.Fatalf("%s: outcome %+v, err %v", name, outcome, err)
@@ -146,13 +147,14 @@ func TestLegacyContractReturnsOnlyAddedCrossPartUses(t *testing.T) {
 // not set the Manual drift flag.
 func TestManualHandInRecordsDriftWithoutBlocking(t *testing.T) {
 	r, dir := conformanceRuntime(t, true)
-	s := &MarshalService{runtime: r, Repository: dir}
+	s := conformanceMarshalService(t, r, dir, marshal.ReviewPolicy{}, false)
+	run := approveArchitectureFixture(t, s, "run-arch", true)
 	writeRepoFile(t, dir, "internal/store/s.go", "package store\nimport \"example.com/shop/internal/api\"\nvar X = 1\nvar _ = api.Y\n")
 	gitTest(t, dir, "commit", "-am", "store uses api")
 	head := gitTest(t, dir, "rev-parse", "HEAD")
 	task := marshal.Task{PlanTaskID: "manual-1", Components: []string{"store"}}
 	handIn := marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/store/s.go"}}
-	if auto, err := s.architectureHandInForRun(t.Context(), marshal.Run{}, task, handIn); err != nil || auto.RecordOnly || len(auto.Findings) == 0 {
+	if auto, err := s.architectureHandInForRun(t.Context(), run, task, handIn); err != nil || auto.RecordOnly || len(auto.Findings) == 0 {
 		t.Fatalf("Auto did not record advisory drift: %+v %v", auto, err)
 	}
 	before, err := r.ArchitectureWorkspace(t.Context())
@@ -267,12 +269,12 @@ func twoLaneFixture(t *testing.T) (*Runtime, *MarshalService, marshal.Run, strin
 	gitTest(t, dir, "commit", "-am", "lane use")
 	use := gitTest(t, dir, "rev-parse", "HEAD")
 	gitTest(t, dir, "reset", "-q", "--hard", base)
-	s := &MarshalService{runtime: r, Repository: dir, Store: r.store, Worktrees: t.TempDir()}
-	run := marshal.Run{BaseCommit: base, Tasks: []marshal.Task{
+	s := conformanceMarshalService(t, r, dir, marshal.ReviewPolicy{CrossReview: marshal.CrossReviewOff}, false)
+	run := approveArchitectureFixture(t, s, "run-arch", true)
+	run.Tasks = []marshal.Task{
 		{PlanTaskID: "mod", BaseCommit: base, ResultCommit: mod, State: marshal.Accepted, Components: []string{"api"}},
 		{PlanTaskID: "use", BaseCommit: base, ResultCommit: use, State: marshal.Accepted, Components: []string{"store"}},
-	}}
-	run.Settings.ReviewPolicy.CrossReview = marshal.CrossReviewOff
+	}
 	for i, task := range run.Tasks {
 		h := marshal.HandIn{BaseCommit: base, ResultCommit: task.ResultCommit, FilesTouched: []string{map[int]string{0: "go.mod", 1: "internal/store/s.go"}[i]}}
 		if _, err := s.architectureHandInForRun(t.Context(), run, task, h); err != nil {
@@ -364,15 +366,15 @@ func TestStagedMergeAdvisoryWhenTheCheckCannotRun(t *testing.T) {
 	if err != nil || refusal != "" {
 		t.Fatalf("unreadable architecture: refusal %q err %v", refusal, err)
 	}
-	warn := run
-	warn.Settings.ReviewPolicy.Conformance = marshal.ConformanceWarn
+	warn := warnRun()
+	warn.BaseCommit, warn.Tasks = run.BaseCommit, run.Tasks
 	if _, refusal, err = s.stageMergeCandidate(t.Context(), "run", warn, 1, 0, base, "integration"); err != nil || refusal != "" {
 		t.Fatalf("warn policy blocked: %q %v", refusal, err)
 	}
 }
 
-// A default Auto merge staged by an older runtime remains publishable
-// when its architecture changed. Delivery checks the new architecture.
+// A merge for a plan that defers architecture remains publishable when
+// its architecture changed. Delivery checks the new architecture.
 func TestAutoMergeIgnoresHistoricalArchitectureBinding(t *testing.T) {
 	_, s, run, _ := twoLaneFixture(t)
 	in := &marshal.MergeIntent{ArchitectureContract: "sha256:older", ArchitectureReceipt: "sha256:old-receipt"}

@@ -19,7 +19,8 @@ const unparsedStoreFile = "X = 1\n\"\"\"never closed\nfrom internal.api import h
 // Unreadable imports are a hand-in finding and block Auto delivery.
 func TestUnreadableImportsWarnAtHandInAndBlockDelivery(t *testing.T) {
 	r, dir := conformanceRuntime(t, true)
-	s := &MarshalService{runtime: r, Repository: dir}
+	s := conformanceMarshalService(t, r, dir, marshal.ReviewPolicy{}, false)
+	run := approveArchitectureFixture(t, s, "run-arch", true)
 	base := gitTest(t, dir, "rev-parse", "HEAD")
 	writeRepoFile(t, dir, "internal/store/q.py", unparsedStoreFile)
 	gitTest(t, dir, "add", "internal/store/q.py")
@@ -31,7 +32,7 @@ func TestUnreadableImportsWarnAtHandInAndBlockDelivery(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "internal/store/q.py: imports could not be read") {
 		t.Fatalf("an unreadable import section passed an Auto hand-in: %v", err)
 	}
-	if outcome, err := s.architectureHandInForRun(t.Context(), marshal.Run{}, task, handIn); err != nil || outcome.Policy != marshal.ConformanceWarn || len(outcome.Findings) == 0 {
+	if outcome, err := s.architectureHandInForRun(t.Context(), run, task, handIn); err != nil || outcome.Policy != marshal.ConformanceWarn || len(outcome.Findings) == 0 {
 		t.Fatalf("Auto hand-in was not advisory: %+v %v", outcome, err)
 	}
 	if _, err := s.architectureDeliveryGateEdition(t.Context(), marshal.Run{BaseCommit: base}, head); err == nil {

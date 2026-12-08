@@ -213,7 +213,7 @@ func TestMarshalProcess05DeliversApprovedPlanNote(t *testing.T) {
 	}
 	if required {
 		want := architecture
-		if deferArchitectureGate(run) {
+		if isExtremeBuild && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto && approved.DefersArchitecture() {
 			want = advisoryTaskArchitecture(architecture)
 		}
 		if strings.Count(got, want) != 1 {
