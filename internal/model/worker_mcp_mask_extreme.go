@@ -28,11 +28,16 @@ func SealWorkerMCPConfiguration(globalSource, source, worktree string) (WorkerMC
 		return WorkerMCPMask{}, fmt.Errorf("%w: MCP configuration paths must be canonical", ErrInvalid)
 	}
 	target := filepath.Join(worktree, ".agents", "mcp_config.json")
-	parent, err := os.Lstat(filepath.Dir(target))
+	root, err := os.OpenRoot(worktree)
+	if err != nil {
+		return WorkerMCPMask{}, err
+	}
+	defer root.Close()
+	parent, err := root.Lstat(".agents")
 	if err != nil || !parent.IsDir() || parent.Mode()&os.ModeSymlink != 0 {
 		return WorkerMCPMask{}, fmt.Errorf("%w: AGY requires an existing regular .agents directory", ErrUnavailable)
 	}
-	original, err := os.Lstat(target)
+	original, err := root.Lstat(".agents/mcp_config.json")
 	if err != nil && !os.IsNotExist(err) {
 		return WorkerMCPMask{}, err
 	}
@@ -148,11 +153,16 @@ func (m WorkerMCPMask) Valid(worktree string) bool {
 	if a == nil || worktree != a.worktree || !canonicalMaskPath(worktree) || !canonicalMaskPath(a.source) || !canonicalMaskPath(a.globalSource) {
 		return false
 	}
-	parent, err := os.Lstat(filepath.Dir(a.target))
+	root, err := os.OpenRoot(worktree)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	parent, err := root.Lstat(".agents")
 	if err != nil || !parent.IsDir() || !os.SameFile(a.parent, parent) {
 		return false
 	}
-	current, err := os.Lstat(a.target)
+	current, err := root.Lstat(".agents/mcp_config.json")
 	if a.original == nil {
 		if !os.IsNotExist(err) {
 			return false

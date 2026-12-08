@@ -66,9 +66,9 @@ func (r *Runtime) outsideReadMounts(ctx context.Context, taskID, subject, worktr
 		if folders[folder] || outsideReadExcluded(folder, home, project) || sameOrWithin(folder, worktree) || sameOrWithin(worktree, folder) {
 			continue
 		}
-		// The most specific operator decision still wins; an undecided
-		// folder is read automatically and its first read is recorded.
-		if !r.HasReadGrant(resolved) {
+		// Authorize the directory being mounted. A grant for a single file
+		// cannot authorize its otherwise denied parent directory.
+		if !r.HasReadGrant(resolved) || (resolved != folder && !r.HasReadGrant(folder)) {
 			continue
 		}
 		folders[folder] = true
@@ -94,7 +94,10 @@ func (r *Runtime) outsideReadMounts(ctx context.Context, taskID, subject, worktr
 		if len(reads) == maxOutsideReadFolders {
 			break
 		}
-		dirs, files := outsideReadMasks(folder, home, denied)
+		dirs, files, err := outsideReadMasks(folder, home, denied)
+		if err != nil {
+			continue
+		}
 		reads = append(reads, model.OutsideRead{Folder: folder, MaskDirs: dirs, MaskFiles: files})
 	}
 	if len(reads) > 0 && r.store != nil {

@@ -72,7 +72,23 @@ func (s Settings) Validate() error {
 // gives the defaults; a malformed one is an error, never a silent default.
 func (h Host) LoadSettings() (Settings, error) {
 	s := DefaultSettings()
-	f, err := os.Open(filepath.Join(h.Dir(), SettingsFile))
+	state, err := os.OpenRoot(h.StateDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	defer state.Close()
+	root, err := state.OpenRoot(filepath.Base(h.Dir()))
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	defer root.Close()
+	f, err := root.Open(SettingsFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
 	}
