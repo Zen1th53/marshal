@@ -13,20 +13,3 @@ var (
 	ErrDirtyWorktree    = errors.New("dirty worktree")
 	ErrUnauthorized     = errors.New("unauthorized")
 )
-
-type CodeError struct {
-	Code    string
-	Message string
-	Err     error
-}
-
-func (e *CodeError) Error() string {
-	if e.Message != "" {
-		return e.Message
-	}
-	return e.Code
-}
-
-func (e *CodeError) Unwrap() error {
-	return e.Err
-}

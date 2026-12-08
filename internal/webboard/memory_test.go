@@ -294,7 +294,7 @@ func TestMemoryCommandsAdmittedAndReceipted(t *testing.T) {
 		})
 	}
 	capFor := func(op string) SettingCapability {
-		for _, c := range h.s.settingsFrame().Capabilities {
+		for _, c := range h.s.settingsForFrame().Capabilities {
 			if c.Op == op {
 				return c
 			}

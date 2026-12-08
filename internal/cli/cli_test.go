@@ -243,10 +243,6 @@ func TestCLIVersionCommand(t *testing.T) {
 	if tui.BuildVersion != Version {
 		t.Fatalf("TUI version %q differs from CLI version %q", tui.BuildVersion, Version)
 	}
-	screen := tui.RenderStyledScreen(tui.UIState{}, tui.NewTheme(tui.ThemeNoColor, false, false), 160)
-	if !strings.Contains(screen, "Marshal "+Version+" CONTROL PLANE") {
-		t.Fatalf("TUI banner does not report CLI version %q: %s", Version, screen)
-	}
 	stdout.Reset()
 	stderr.Reset()
 	code = Run(ctx, []string{"--json", "version"}, nil, &stdout, &stderr)

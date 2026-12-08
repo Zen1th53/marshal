@@ -613,7 +613,7 @@ func (w *Workspace) noteFromYou(line string) bool {
 // footerShowsAnswer reports whether the footer line shows the last answer:
 // no line, question or armed key takes it (board_live.go's status order).
 func (w *Workspace) footerShowsAnswer() bool {
-	if w.composer.Text() != "" || w.say.open.Load() || w.interruptArmed || w.boardUI.retryArmed != "" {
+	if w.composer.Text() != "" || w.say.open.Load() || w.interruptArmed {
 		return false
 	}
 	kind, _ := w.quitAsking()

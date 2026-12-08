@@ -111,12 +111,6 @@ func (w *Workspace) marshalChatPolicy(ctx context.Context) marshalChatPolicy {
 	return marshalChatPolicy{Rights: w.marshalExecutionRights(ctx), ManualFree: w.manualChatFree(ctx)}
 }
 
-// marshalWritesFor is what stops a Marshal chat on provider writing project
-// files under rights.
-func marshalWritesFor(provider string, rights marshal.ExecutionRights) marshalWriteMode {
-	return marshalWritesForPolicy(provider, marshalChatPolicy{Rights: rights})
-}
-
 // marshalWritesForPolicy is what stops a Marshal chat on provider writing
 // project files under policy.
 func marshalWritesForPolicy(provider string, policy marshalChatPolicy) marshalWriteMode {

@@ -274,11 +274,6 @@ func (v boardVisual) dimLine(s string) pageLine {
 	}}
 }
 
-// dots is s with its " · " separators in dim.
-func (v boardVisual) dots(s string) string {
-	return strings.ReplaceAll(s, " · ", v.fg("dim", " · "))
-}
-
 // joinItems joins styled items with the dim separator.
 func (v boardVisual) joinItems(items []string) string {
 	return strings.Join(items, v.fg("dim", " · "))

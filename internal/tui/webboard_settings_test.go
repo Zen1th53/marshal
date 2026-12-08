@@ -19,7 +19,7 @@ import (
 
 func admitTestSetting(t *testing.T, w *Workspace, key, value string, revision int64) webboard.Action {
 	t.Helper()
-	i := store.WebIntent{ProjectEpoch: webboard.SettingsEpoch(w.webSettingsState().Fence), ProjectID: "project", Owner: "owner", Session: "session", RequestID: "00112233445566778899aabbccddeeff", Digest: key + value, Op: "settings/set", Key: key, Value: value, Revision: revision}
+	i := store.WebIntent{ProjectEpoch: webboard.SettingsEpoch(w.webSettingsStateContext(t.Context()).Fence), ProjectID: "project", Owner: "owner", Session: "session", RequestID: "00112233445566778899aabbccddeeff", Digest: key + value, Op: "settings/set", Key: key, Value: value, Revision: revision}
 	if _, err := w.store.AdmitWebSetting(t.Context(), i); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestWebSettingRejectsStaleRevisionAndLockedKey(t *testing.T) {
 		t.Fatal(rec)
 	}
 	// Locked edition policies and unknown keys never reach a writer capability.
-	state := w.webSettingsState()
+	state := w.webSettingsStateContext(t.Context())
 	for _, cap := range state.Capabilities {
 		if cap.Op != "settings/set" {
 			continue
@@ -103,7 +103,7 @@ func TestSettingsKeepsLegacyAndUnwiredOpsOutOfDurableQueue(t *testing.T) {
 	st, _ := webSettingsTestStore(t)
 	w := NewWorkspace(st, "project", "session")
 	defer w.Close()
-	for _, cap := range w.webSettingsState().Capabilities {
+	for _, cap := range w.webSettingsStateContext(t.Context()).Capabilities {
 		if cap.Op == "team/crash-reports.choose" {
 			// The machine-wide crash report preference is offered in every
 			// project; its writer is the team action (crash_reports_test.go).
@@ -146,7 +146,7 @@ func TestWorkModeSettingsOnBothBoards(t *testing.T) {
 	ctx := t.Context()
 	project := w.runtime.ProjectID()
 	capability := func() (webboard.SettingCapability, bool) {
-		for _, cap := range w.webSettingsState().Capabilities {
+		for _, cap := range w.webSettingsStateContext(t.Context()).Capabilities {
 			if cap.Op == "settings/set" && cap.Target.ID == "work-mode" {
 				return cap, true
 			}
@@ -169,7 +169,7 @@ func TestWorkModeSettingsOnBothBoards(t *testing.T) {
 		t.Fatal(err)
 	}
 	cap, _ = capability()
-	intent := store.WebIntent{ProjectID: project, ProjectEpoch: webboard.SettingsEpoch(w.webSettingsState().Fence),
+	intent := store.WebIntent{ProjectID: project, ProjectEpoch: webboard.SettingsEpoch(w.webSettingsStateContext(t.Context()).Fence),
 		Owner: "owner", Session: w.sessionID, RequestID: "00112233445566778899aabbccddeeff", Digest: "setting",
 		Op: "settings/set", Key: "work-mode", Value: "manual", Revision: cap.Revision}
 	if _, err := st.AdmitWebSetting(ctx, intent); err != nil {
@@ -264,7 +264,7 @@ func TestWebWorkModeChoiceStartsTheHeldChat(t *testing.T) {
 	launchChatAtStartForTest = func(_ *Workspace, root string) { started <- root }
 	t.Cleanup(func() { launchChatAtStartForTest = nil })
 	w.startChatAfterWorkModeChoice(w.workDir)
-	state := w.webSettingsState()
+	state := w.webSettingsStateContext(t.Context())
 	var revision int64
 	for _, cap := range state.Capabilities {
 		if cap.Op == "settings/set" && cap.Target.ID == "work-mode" {

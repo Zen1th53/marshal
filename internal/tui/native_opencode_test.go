@@ -80,12 +80,3 @@ func TestNativeOpenCodeRequiresTerminal(t *testing.T) {
 		}
 	}
 }
-
-func TestNativeOpenCodeModelPreference(t *testing.T) {
-	if !openCodeUsesModelPreference([]string{"--continue"}) {
-		t.Fatal("lost selected model")
-	}
-	if openCodeUsesModelPreference([]string{"--session", "ses-1", "--model=openai/gpt-5"}) {
-		t.Fatal("overrode explicit model")
-	}
-}

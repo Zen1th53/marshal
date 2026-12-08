@@ -2477,7 +2477,7 @@ features:
         kind: view
     tui:
       - routeOrCommand: Enter
-        anchor: 'func runClosedNotice('
+        anchor: 'func runClosedNoticeFor('
         kind: view
 
   - id: TUI-NOTICE-pause-and-offline-replay

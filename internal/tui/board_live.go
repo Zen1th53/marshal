@@ -570,9 +570,6 @@ type boardUI struct {
 	// outSeq is the workspace's output sequence at the last paint, so a
 	// run note and a command answer arriving together keep the answer.
 	outSeq uint64
-	// retryArmed is the stuck task whose retry r has armed: the footer asks
-	// for Enter and the next key runs it or cancels (board_retry.go).
-	retryArmed string
 }
 
 func (u *boardUI) pane(inbox bool) layout.PaneID {
@@ -763,8 +760,6 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		cursorCol = min(cols, 2+VisibleLen(prefix)+VisibleLen(string(runes[:min(len(runes), w.composer.CursorPos())])))
 	case quitKind != quitAskNone:
 		v.status = quitAskStatus(quitKind, quitHeld)
-	case ui.retryArmed != "":
-		v.status = retryArmStatus(p.Board, ui.retryArmed)
 	case w.interruptArmed:
 		v.status = "Press Ctrl+C again to exit, or /quit. Durable session data is preserved."
 	case answer != "" && seq != ui.ackSeq && !multiLine(answer):

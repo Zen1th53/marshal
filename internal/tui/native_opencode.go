@@ -18,15 +18,6 @@ func (w *Workspace) StartWithNativeOpenCode(args []string) {
 	w.nativeStartupProvider = "opencode"
 }
 
-func openCodeUsesModelPreference(args []string) bool {
-	for _, arg := range args {
-		if arg == "-m" || arg == "--model" || strings.HasPrefix(arg, "--model=") {
-			return false
-		}
-	}
-	return len(args) == 0 || args[0] == "--continue" || args[0] == "--session" || args[0] == "--fork"
-}
-
 // openCodeOffersStandalone reports whether the installed OpenCode runs a
 // private server with --standalone; tests replace it.
 var openCodeOffersStandalone = func(ctx context.Context, binary string) bool {

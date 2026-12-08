@@ -644,15 +644,6 @@ func (a *runtimeControlAuthority) RecallRecent(ctx context.Context, limit int) (
 	return s.AuthorityRecallRecent, err
 }
 
-func (a *runtimeControlAuthority) memoryPrincipal() authz.Principal {
-	return authz.Principal{
-		ID: a.sessionID,
-		// The session is an operator principal, not a synthetic role name.
-		// Authorities remain explicit; the TUI does not grant itself any.
-		Role: authz.Role{Name: "orchestrator", Authorities: []authz.Authority{authz.AuthorityTaskPlan}},
-	}
-}
-
 func (a *runtimeControlAuthority) Remember(ctx context.Context, title, body string) (model.MemoryRecordV2, error) {
 	if a == nil || a.runtime == nil || a.localControl == nil {
 		return model.MemoryRecordV2{}, errors.New("authenticated local operator required")

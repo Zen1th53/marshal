@@ -205,14 +205,6 @@ func (s *Server) readClaims(token string) (commandClaims, bool) {
 	}
 	return c, true
 }
-func (s *Server) settingsFrame() *SettingsState {
-	c := s.settings.Load()
-	if c == nil {
-		return nil
-	}
-	return s.mintSettingsFrame(c.readState(s.ctx))
-}
-
 func (s *Server) mintSettingsFrame(state SettingsState) *SettingsState {
 	state.Capabilities = slices.Clone(state.Capabilities)
 	auth := s.authIdentity()

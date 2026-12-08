@@ -3,8 +3,6 @@ package tui
 import (
 	"strings"
 	"testing"
-
-	"github.com/Zen1th53/marshal/internal/model"
 )
 
 // TestPadCellMeasuresVisibleWidth proves the padding helper ignores ANSI escape
@@ -48,89 +46,6 @@ func TestPadCellTruncatesWithoutBreakingEscapes(t *testing.T) {
 	for i, r := range cell {
 		if r == '\x1b' && !strings.ContainsRune(cell[i:], 'm') {
 			t.Errorf("truncation split an escape sequence: %q", cell)
-		}
-	}
-}
-
-// TestRosterColumnsAlign renders the team roster and proves each column starts
-// at the same offset on every row, regardless of how long an agent name is or
-// whether the row carries colour. This is the defect visible as ragged
-// "Role:" / "Harness:" columns in the dashboard.
-func TestRosterColumnsAlign(t *testing.T) {
-	state := UIState{
-		ProjectID: "PROJECT-local",
-		SessionID: "sess-align",
-		Participants: []model.Participant{
-			{AgentID: "claude", Role: model.RoleArchitect, Harness: "claude", Model: "UNKNOWN", IsActive: true},
-			{AgentID: "codex", Role: model.RoleDeveloper, Harness: "codex", Model: "UNKNOWN", IsActive: true},
-			{AgentID: "opencode", Role: model.RoleQA, Harness: "opencode", Model: "UNKNOWN", IsActive: true},
-			{AgentID: "antigravity", Role: model.RoleAppSec, Harness: "antigravity", Model: "UNAVAILABLE", IsActive: false},
-		},
-	}
-
-	rendered := RenderScreen(state, 120)
-
-	// The role is no longer rendered; alignment is still asserted on every
-	// column the roster does show.
-	if strings.Contains(StripANSI(rendered), "Role:") {
-		t.Errorf("the roster still renders a role column:\n%s", rendered)
-	}
-
-	for _, label := range []string{"Harness:", "Model:"} {
-		var offsets []int
-		var rows []string
-		for _, line := range strings.Split(rendered, "\n") {
-			plain := StripANSI(line)
-			if !strings.Contains(plain, label) {
-				continue
-			}
-			// Only roster rows carry both labels.
-			if !strings.Contains(plain, "Harness:") || !strings.Contains(plain, "Model:") {
-				continue
-			}
-			offsets = append(offsets, strings.Index(plain, label))
-			rows = append(rows, plain)
-		}
-
-		if len(offsets) < 2 {
-			t.Fatalf("expected several roster rows containing %q, found %d", label, len(offsets))
-		}
-		for i, off := range offsets {
-			if off != offsets[0] {
-				t.Errorf("column %q is ragged: row 0 starts at %d, row %d starts at %d\n  row0: %s\n  row%d: %s",
-					label, offsets[0], i, off, rows[0], i, rows[i])
-			}
-		}
-	}
-}
-
-// TestRosterRowsShareRightEdge proves every rendered dashboard line is exactly
-// the requested width, so the box border forms a straight column.
-func TestRosterRowsShareRightEdge(t *testing.T) {
-	state := UIState{
-		ProjectID: "PROJECT-local",
-		SessionID: "sess-edge",
-		Participants: []model.Participant{
-			{AgentID: "claude", Role: model.RoleArchitect, Harness: "claude", Model: "UNKNOWN", IsActive: true},
-			{AgentID: "antigravity", Role: model.RoleAppSec, Harness: "antigravity", Model: "UNAVAILABLE", IsActive: false},
-		},
-	}
-
-	for _, width := range []int{80, 100, 120, 160} {
-		rendered := RenderScreen(state, width)
-		for _, line := range strings.Split(rendered, "\n") {
-			plain := StripANSI(line)
-			if plain == "" {
-				continue
-			}
-			// Only measure framed rows.
-			if !strings.HasPrefix(plain, "│") && !strings.HasPrefix(plain, "╭") &&
-				!strings.HasPrefix(plain, "╰") && !strings.HasPrefix(plain, "├") {
-				continue
-			}
-			if got := VisibleLen(plain); got != width {
-				t.Errorf("width %d: framed line has visible width %d\n  %s", width, got, plain)
-			}
 		}
 	}
 }

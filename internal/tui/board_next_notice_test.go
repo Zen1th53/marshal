@@ -155,7 +155,7 @@ func TestRunClosedNoticeNativeChatIsRuntimeNote(t *testing.T) {
 
 // Without a target branch the notice still states plain counts.
 func TestRunClosedNoticeWithoutTarget(t *testing.T) {
-	got := runClosedNotice(2, 2, "")
+	got := runClosedNoticeFor(2, 2, "", false)
 	if !strings.HasPrefix(got, "[Marshal] The run closed: 2 of 2 tasks verified and merged. Tell the person") {
 		t.Fatalf("notice %q", got)
 	}

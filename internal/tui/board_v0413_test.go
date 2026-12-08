@@ -166,7 +166,6 @@ func visible(frame []string) string {
 func boardQuestions() []struct{ name, text, key string } {
 	hold := func(h quitHold) quitHold { return h }
 	sessions := []string{"claude", "codex", "opencode"}
-	retry := boardmodel.Board{Tasks: []boardmodel.TaskRow{{ID: "top-words-test", Title: "a test for topWords that covers ties, case and an empty text"}}}
 	q := []struct{ name, text, key string }{
 		{"quit, work running", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "⏎ or d: detach"},
 		{"quit, work running: stop", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "s: stop everything"},
@@ -180,7 +179,6 @@ func boardQuestions() []struct{ name, text, key string } {
 		{"palette /quit", paletteStops["/quit"], "⏎ stops everything"},
 		{"palette /stop all", paletteStops["/stop all"], "⏎ stops them"},
 		{"Ctrl+X", stopAskNote, "Ctrl+X again stops them"},
-		{"retry a stuck task", retryArmStatus(retry, "top-words-test"), "Enter retries"},
 		{"stop the run (paused card)", stopRunAsk, "Press Enter a moment later to stop it"},
 		{"accept the architecture", acceptArchitectureAsk, "Press Enter again a moment later to accept"},
 		{"send a reply", sendReplyAsk("yes, go on with the smaller change"), "Press Enter again a moment later to send"},
