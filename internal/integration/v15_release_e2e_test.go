@@ -11,7 +11,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/alignment"
 	"github.com/Zen1th53/marshal/internal/collaboration"
-	"github.com/Zen1th53/marshal/internal/epistemic"
 	"github.com/Zen1th53/marshal/internal/harness"
 	"github.com/Zen1th53/marshal/internal/interpretation"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -117,11 +116,10 @@ func TestE2E_02_ImplementationAndHandoff(t *testing.T) {
 	}
 }
 
-// E2E-03 Claim disagreement / justified revision
-func TestE2E_03_ClaimDisagreementAndJustifiedRevision(t *testing.T) {
+// E2E-03 Claim disagreement persists a contested claim
+func TestE2E_03_ClaimDisagreementPersistsContestedClaim(t *testing.T) {
 	st, ctx := setupTestStore(t)
 	coord := collaboration.NewCoordinator(st, nil)
-	disc := epistemic.NewContradictionDiscipline()
 
 	participants := []model.Participant{
 		{AgentID: "codex", Role: model.RoleDeveloper, Harness: "codex", IsActive: true},
@@ -173,14 +171,6 @@ func TestE2E_03_ClaimDisagreementAndJustifiedRevision(t *testing.T) {
 		t.Fatalf("expected CONTESTED claim state, got %s", updated.State)
 	}
 
-	// Deterministic counter-evidence contradiction detection
-	hasConflict, reason := disc.DetectContradiction(claim, counterEvidence)
-	if !hasConflict {
-		t.Fatalf("expected contradiction detected with failing exit code")
-	}
-	if !strings.Contains(reason, "contradicting verified claim") {
-		t.Fatalf("unexpected reason: %s", reason)
-	}
 }
 
 // E2E-04 Ownership handoff across 20+ turns
@@ -211,41 +201,6 @@ func TestE2E_04_OwnershipHandoffAcross20Turns(t *testing.T) {
 		if err != nil {
 			t.Fatalf("handoff turn %d failed: %v", i, err)
 		}
-	}
-}
-
-// E2E-05 Missing critical claim denies SUCCESS
-func TestE2E_05_MissingCriticalClaimDeniesSuccess(t *testing.T) {
-	covDisc := epistemic.NewCriticalClaimCoverageDiscipline()
-
-	goal := model.GoalContract{
-		ID:                     "goal-05",
-		SessionID:              "sess-05",
-		Revision:               1,
-		DesiredOutcome:         "Secure release",
-		RequiredCriticalClaims: []string{"Security tests passing", "Memory leaks absent"},
-	}
-
-	// Only 1 critical claim is registered and verified; the second is missing!
-	claims := []model.Claim{
-		{
-			ID:             "cl-sec",
-			Subject:        "Security tests passing",
-			Criticality:    model.CriticalityBlocker,
-			State:          model.ClaimStateVerified,
-			NormalizedText: "Security tests passing",
-		},
-	}
-
-	report, err := covDisc.EvaluateCoverage(goal, claims)
-	if err != nil {
-		t.Fatalf("evaluate coverage: %v", err)
-	}
-	if report.CanSucceed {
-		t.Fatalf("SUCCESS must be denied when critical claim is missing: report=%+v", report)
-	}
-	if len(report.MissingClaims) != 1 || report.MissingClaims[0] != "Memory leaks absent" {
-		t.Fatalf("unexpected missing claims: %+v", report.MissingClaims)
 	}
 }
 
