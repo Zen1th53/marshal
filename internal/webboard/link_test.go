@@ -56,11 +56,9 @@ func TestLinkSecretIsNotAnAPISecret(t *testing.T) {
 	}
 }
 
-// A link works once: spending it gives the page the API secret, and the same
-// link spent again is refused and shuts every page out (the API secret is
-// replaced), since something other than the owner's page used it first.
+// A replay is refused. Only opening a fresh terminal link revokes access.
 // Each Link is a fresh one, so two opens (two tabs) each have their own.
-func TestLinkWorksOnceAndASecondUseShutsPagesOut(t *testing.T) {
+func TestLinkReplayRefusedUntilOwnerRecovers(t *testing.T) {
 	s := startTest(t, nil)
 	secret := linkSecret(t, s)
 	second := linkSecret(t, s)
@@ -86,6 +84,10 @@ func TestLinkWorksOnceAndASecondUseShutsPagesOut(t *testing.T) {
 	if r := get(t, s, "GET", "/api/board", "", got.Session); r.StatusCode != http.StatusOK {
 		t.Fatalf("a second tab shut the first out: %d", r.StatusCode)
 	}
+	_, stream := openStream(t, s, got.Session)
+	if _, ok := nextBoard(t, stream, frameWait*3); !ok {
+		t.Fatal("no initial board event")
+	}
 	fresh := linkSecret(t, s)
 	if fresh == secret {
 		t.Fatal("a spent link was handed out again")
@@ -99,16 +101,35 @@ func TestLinkWorksOnceAndASecondUseShutsPagesOut(t *testing.T) {
 		!strings.Contains(refusal.Text, "already used") || !strings.Contains(refusal.Text, "Press w in the terminal") {
 		t.Fatalf("refusal %+v %v", refusal, err)
 	}
-	if r := get(t, s, "GET", "/api/board", "", got.Session); r.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("a page that spent a reused link kept access: %d", r.StatusCode)
+	if r := get(t, s, "GET", "/api/board", "", got.Session); r.StatusCode != http.StatusOK {
+		t.Fatalf("replay disconnected the existing page: %d", r.StatusCode)
+	} else {
+		var f struct{ LinkReplayed bool }
+		if err := json.NewDecoder(r.Body).Decode(&f); err != nil || !f.LinkReplayed {
+			t.Fatalf("missing replay notice: %+v %v", f, err)
+		}
 	}
+	event, ok := nextBoard(t, stream, frameWait*3)
+	if !ok || !strings.Contains(event.data, `"linkReplayed":true`) {
+		t.Fatalf("existing event stream did not receive the replay notice: %+v", event)
+	}
+	if r := get(t, s, "POST", "/api/act", "", got.Session); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("the replayed session could still send actions: %d", r.StatusCode)
+	}
+	oldSession := got.Session
 	// The owner opens a fresh link and is in again.
-	r = spend(t, s, fresh)
+	if r := spend(t, s, fresh); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("pre-replay unused link remained valid: %d", r.StatusCode)
+	}
+	r = spend(t, s, linkSecret(t, s))
 	if err := json.NewDecoder(r.Body).Decode(&got); err != nil || r.StatusCode != http.StatusOK {
 		t.Fatalf("fresh link: %d %v", r.StatusCode, err)
 	}
 	if r := get(t, s, "GET", "/api/board", "", got.Session); r.StatusCode != http.StatusOK {
 		t.Fatalf("the fresh page's API secret: %d", r.StatusCode)
+	}
+	if r := get(t, s, "GET", "/api/board", "", oldSession); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("recovery kept the previous credential valid: %d", r.StatusCode)
 	}
 }
 

@@ -1648,9 +1648,9 @@
     evGet("/api/architecture" + query).then(function (r) {
       if (request !== awRequest) return;
       if (r.code === 401) { $("aw-notice").textContent = "This Board session expired. Open a new Board link."; return; }
-      if (r.code === 404 && !selected) {
+      if (r.code === 204 && !selected) {
         $("aw-toolbar").hidden = true;
-        $("aw-notice").textContent = "No architecture has been accepted yet.";
+        $("aw-notice").textContent = "No project-wide architecture contract has been accepted yet.";
         return;
       }
       if (!r.ok || typeof r.d.notice !== "string") { $("aw-notice").textContent = "Could not load the architecture."; return; }
@@ -1697,7 +1697,7 @@
 
   // ---- Architecture review frame -----------------------------------------------
   var reviewAddress = /^http:\/\/127\.0\.0\.1:(\d{2,5})\/\?token=[0-9a-f]{64}$/;
-  var arvKey = "", arvAsking = null, arvSeen = new Set(), arvHanded = "";
+  var arvKey = "", arvAsking = null, arvSeen = new Set(), arvHanded = "", arvRetry = null;
 
   function validReviewAddress(url) {
     var match = typeof url === "string" && reviewAddress.exec(url);
@@ -1736,7 +1736,9 @@
   }
 
   function renderReview(f) {
+    clearTimeout(arvRetry);
     if (downAt) return;
+    if (f.linkReplayed) arvHanded = "";
     var r = f.review;
     if (r) arvHanded = "";
     var key = r ? r.key : arvHanded ? "handed" : "";
@@ -1763,8 +1765,14 @@
       if (!x.ok || !x.d || x.d.key !== key || !validReviewAddress(x.d.url)) return;
       arvKey = key;
       arvShow(x.d.url, x.d.readOnly ? "The accepted architecture, read only." : "Review, comment and accept here.");
-    }).catch(function () { /* The next render can retry. */ }).finally(function () {
-      if (arvAsking === request) arvAsking = null;
+    }).catch(function () { /* Retry the lookup while the review is announced. */ }).finally(function () {
+      if (arvAsking !== request) return;
+      arvAsking = null;
+      if (arvKey !== key && route.name === "architecture") {
+        arvRetry = setTimeout(function () {
+          refresh().then(function () { renderReview(frame); });
+        }, 1000);
+      }
     });
   }
 
@@ -1772,26 +1780,30 @@
   function renderArchitecture(f) {
     if (route.name !== "architecture") { awShown = false; return; }
     var d = f.decision && f.decision.kind === "architecture" ? f.decision : null;
-    var arch = null;
-    f.plan.stages.forEach(function (s) { if (s.name === "arch") arch = s; });
+    var review = f.architecture;
     var accepted = teamCapabilities(f).find(function (c) { return c.op === "team/architecture.open"; });
-    var revision = accepted ? [accepted.revision, accepted.attemptId] : arch && /^rev \d+/.exec(arch.note);
-    if (changed("arch-workspace", [f.top.run, f.plan.accepted, revision, d]) || !awShown) awLoad();
+    var revision = accepted ? [accepted.revision, accepted.attemptId] : null;
+    if (changed("arch-workspace", [f.top.project, revision, review && review.accepted ? review.revision : null]) || !awShown) awLoad();
     awShown = true;
-    var rev = "";
-    var m = /rev(?:ision)?\s*(\d+)/i.exec((d && d.title) || (arch && arch.note) || f.plan.accepted || "");
-    if (m) rev = "revision " + m[1];
+    var rev = review && review.revision;
+    if (d && !review) {
+      var m = /rev(?:ision)?\s*(\d+)/i.exec(d.title || "");
+      if (m) rev = m[1];
+    }
+    if (!rev && accepted && !d) rev = accepted.revision;
     var pendingReq = f.requests.filter(function (r) { return r.answer === "pending"; }).length;
     var openChoice = d && (d.choices || []).find(function (c) { return c.id === "architecture.open"; });
     var canOpen = !!(openChoice && f.act && f.act.tokens["choice:architecture.open/" + (openChoice.value || "")]);
     var hasReview = !!(f.review || arvHanded);
     var showOpen = canOpen && !hasReview;
-    if (!changed("arch", [d, arch, f.plan.accepted, pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
+    if (!changed("arch", [d, review, rev, !!accepted, pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
     var dl = clear($("ar-facts"));
-    kv(dl, "Revision", rev || "no architecture yet");
-    var status = d ? "proposed: waiting for your Accept in the review below" :
-      f.plan.accepted ? cap(f.plan.accepted) : arch && arch.state === "done" ? "accepted" : arch && arch.state === "current" ? "being drafted by the Marshal" : "not drafted yet";
-    kv(dl, "State", status, d ? "tone-warn" : "");
+    kv(dl, "Revision", rev ? "revision " + rev : "—");
+    var status = review && review.ownerAccepted ? "Accepted by you. Applying the project contract." :
+      review && review.accepted ? "Accepted" :
+      d || review ? "Proposed. Waiting for your Accept." :
+      accepted ? "Accepted" : "No architecture review yet";
+    kv(dl, "State", status, d && !(review && review.accepted) ? "tone-warn" : "");
     if (d) kv(dl, "Proposal", [d.summary, d.changedNote].filter(Boolean).join(" · "));
     kv(dl, "Open requests to the Marshal", String(pendingReq));
     var acts = clear($("ar-acts"));
@@ -2776,9 +2788,15 @@
     });
   }
   function settingReceipt(body) {
-    return boardFetch("/api/act/receipts/" + body.requestId, {headers: auth(), credentials: "omit", cache: "no-store"}).then(function (r) {
-      if (r.status === 404) return null;
-      if (!r.ok) throw new Error("Reopen the Board to check this request.");
+    var opts = {headers: auth(), credentials: "omit", cache: "no-store"};
+    if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) opts.signal = AbortSignal.timeout(5000);
+    return boardFetch("/api/act/receipts/" + body.requestId, opts).then(function (r) {
+      if (r.status === 204 || r.status === 404) return null;
+      if (!r.ok) {
+        var error = new Error("Could not check this request.");
+        error.status = r.status;
+        throw error;
+      }
       return r.json();
     });
   }
@@ -2841,7 +2859,7 @@
     var saved = savedSetting();
     if (saved && saved.requestId === body.requestId) {
       clearTimeout(settingReceiptTimer);
-      if (waiting) settingReceiptTimer = setTimeout(recoverSetting, 1000);
+      if (waiting) scheduleSettingReceipt(true);
       else forgetSetting();
     }
     if (!waiting && submittedComposer && submittedComposer.requestId === body.requestId) {
@@ -2935,7 +2953,9 @@
     var preview = {body: body, trigger: trigger, anchor: trigger && trigger.parentElement.closest("[id]"), route: route};
     feedback("wait", "Preparing confirmation…");
     commandPreview = preview;
-    return settingReceipt(body).then(function (receipt) {
+    // A newly generated request ID has never been submitted.
+    var prior = unresolved === body.requestId ? settingReceipt(body) : Promise.resolve(null);
+    return prior.then(function (receipt) {
       if (commandPreview !== preview) return;
       if (receipt) { closeCommandPreview(); return showSettingReceipt(body, receipt); }
       return refresh().then(function () {
@@ -2988,7 +3008,11 @@
       feedback("bad", e.message);
     });
   }
-  function recoverSetting(error) {
+  function scheduleSettingReceipt(admitted) {
+    clearTimeout(settingReceiptTimer);
+    settingReceiptTimer = setTimeout(function () { return recoverSetting("", admitted); }, 1000);
+  }
+  function recoverSetting(error, admitted) {
     var body = savedSetting();
     if (!body) return;
     if (body.target && body.target.kind === "memory") body = memDraft && memDraft.requestId === body.requestId ? memDraft : Object.assign(body, {draftLost: true});
@@ -2996,6 +3020,7 @@
       var current = savedSetting();
       if (!current || current.requestId !== body.requestId) return;
       if (r) return showSettingReceipt(body, r);
+      if (admitted) { scheduleSettingReceipt(true); return; }
       if (body.draftLost) {
         // The server never saw it and the draft stayed in the closed page.
         forgetSetting();
@@ -3007,7 +3032,14 @@
       var button = el("button", "", "Preview previous action"); button.type = "button";
       button.onclick = function () { previewSetting(body, button); };
       panel.appendChild(button);
-    }).catch(function () {
+    }).catch(function (e) {
+      var current = savedSetting();
+      if (!current || current.requestId !== body.requestId) return;
+      if (e.status !== 401 && e.status !== 409) {
+        feedback("wait", "Checking the previous action’s outcome…");
+        scheduleSettingReceipt(admitted);
+        return;
+      }
       var panel = clear($("command-recovery"));
       panel.appendChild(el("p", "", "The previous outcome is unknown."));
       var check = el("button", "", "Check previous outcome"); check.type = "button";
@@ -3144,6 +3176,7 @@
     if (!downAt) downAt = performance.now();
     arvKey = "";
     arvAsking = null;
+    clearTimeout(arvRetry);
     arvShow("", "");
     var o = $("offline");
     o.hidden = false;
@@ -3158,6 +3191,7 @@
     if (!f || f.v !== 1) { disconnected("This page does not read this Board's format; reload it."); return; }
     frame = f; frameAt = performance.now(); lastOK = new Date(); retry = 0; downAt = 0;
     $("offline").hidden = true;
+    show("link-replayed", f.linkReplayed);
     live("live", "live");
     render(f);
   }

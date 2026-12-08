@@ -185,6 +185,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		w.mu.Lock()
 		w.state.Goal = goal
 		w.mu.Unlock()
+		w.wakeArch()
 		w.requestRepaint()
 		if stage == "goal" || !fromChat && !marshal.ManualSafeguardsOptional {
 			return "Goal saved. Use /marshal plan to draft requirements and design.", nil

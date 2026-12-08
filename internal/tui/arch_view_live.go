@@ -115,9 +115,9 @@ func (w *Workspace) followArch(ctx context.Context) {
 			return
 		case <-w.archWake:
 			t.Stop()
-			// An Accept (P4-04) wakes the follower even with view 8 closed,
-			// so the move-on is seen; closing the view needs no read.
-			read = w.boardVisible()
+			// The Web Board also needs the new state when the terminal is
+			// showing chat or another view.
+			read = true
 		case <-t.C:
 			read = w.boardVisible()
 		}

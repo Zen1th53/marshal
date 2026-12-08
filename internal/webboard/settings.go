@@ -281,7 +281,7 @@ func (s *Server) settingsAuthorityCurrent(config *SettingsConfig, generation uin
 }
 
 func (s *Server) commandEligible(state SettingsState, c Command, claims commandClaims) bool {
-	if state.ProjectID != c.ProjectID || claims.Project != state.ProjectID || claims.Fence != SettingsEpoch(state.Fence) || claims.Auth != s.authIdentity() || claims.Expires <= time.Now().Unix() {
+	if s.actionsPaused() || state.ProjectID != c.ProjectID || claims.Project != state.ProjectID || claims.Fence != SettingsEpoch(state.Fence) || claims.Auth != s.authIdentity() || claims.Expires <= time.Now().Unix() {
 		return false
 	}
 	if c.Op == "task/stop" {
@@ -389,6 +389,10 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	// Recheck authentication inside admission, serialized with reauthentication.
 	if !s.authorized(q) {
 		refuse(w, 401, "Reopen the Board to authenticate.")
+		return
+	}
+	if s.actionsPaused() {
+		refuse(w, http.StatusForbidden, actionsPausedText)
 		return
 	}
 	if !s.settingsAuthorityCurrent(config, generation) || state.ProjectID != c.ProjectID {
@@ -518,6 +522,10 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	config.writeReceipt(w, receipt)
 }
 func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
+	if !s.authorized(q) {
+		refuse(w, http.StatusUnauthorized, "Reopen the Board to authenticate.")
+		return
+	}
 	c := s.settings.Load()
 	id := strings.TrimPrefix(q.URL.Path, "/api/act/receipts/")
 	if c == nil || !validRequestID(id) {
@@ -545,7 +553,7 @@ func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
 	}
 	r, err := journal.WebReceipt(q.Context(), state.ProjectID, "owner", id, "")
 	if errors.Is(err, model.ErrNotFound) {
-		refuse(w, 404, "Receipt not found.")
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if err != nil {

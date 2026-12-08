@@ -245,6 +245,11 @@ func (w *Workspace) webBoard() *webBoardState {
 // the server's goroutines, never with w.mu held.
 func (w *Workspace) webBoardFrame() vm.Board {
 	b := w.boardV2()
+	if snap := w.archSnapshotNow(); snap.Loaded && snap.Status.Exists {
+		b.Architecture = &vm.ArchitectureStatus{
+			Revision: snap.Status.Revision, Accepted: snap.Status.Accepted, OwnerAccepted: snap.Status.OwnerAccepted,
+		}
+	}
 	state := w.GetUIState()
 	empty := state.Marshal == nil
 	_, goalGiven := w.activeGoalNow(empty, state.Goal)

@@ -81,7 +81,7 @@ function page(hash = '#home', arg = {}) {
   const read = (path, options) => path === '/api/events' ? new Promise(() => {}) : fetch(path, options);
   const previews = [];
   const context = vm.createContext({
-    document, window, location, performance, previews, readMemory, Node: Element, TextEncoder, setInterval() {}, setTimeout() {},
+    document, window, location, performance, previews, readMemory, Node: Element, TextEncoder, setInterval() {}, setTimeout() {}, clearTimeout() {},
     fetch: read, sessionStorage,
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     crypto: require('node:crypto').webcrypto
@@ -496,7 +496,7 @@ test('Missing review details are quiet and a late response cannot fill another d
 });
 
 test('The architecture proposal offers to show the review above the empty NOW diagram', async () => {
-  const p = page('#architecture', async () => response({}, 404));
+  const p = page('#architecture', async () => response({}, 204));
   const f = firstRunFrame();
   f.requests = [];
   f.decision = { kind: 'architecture', title: 'Revision 1', nodes: [],
@@ -506,7 +506,7 @@ test('The architecture proposal offers to show the review above the empty NOW di
   await settle();
   assert.equal(p.get('aw-toolbar').hidden, true);
   assert.equal(p.get('aw-help').hidden, true);
-  assert.equal(p.get('aw-notice').textContent, 'No architecture has been accepted yet.');
+  assert.equal(p.get('aw-notice').textContent, 'No project-wide architecture contract has been accepted yet.');
   const [open] = p.get('ar-acts').children;
   assert.equal(open.textContent, 'Show the review here');
   assert.equal(open.className, 'primary');

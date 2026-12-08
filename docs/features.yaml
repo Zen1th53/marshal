@@ -1108,7 +1108,7 @@ features:
       - internal/tui/webboard.go
     tests:
       - internal/webboard.TestStartBindsLoopbackWithStrongToken
-      - internal/webboard.TestLinkWorksOnceAndASecondUseShutsPagesOut
+      - internal/webboard.TestLinkReplayRefusedUntilOwnerRecovers
       - internal/tui.TestWebBoardKeyMintsOnlyTheLinkItOpens
     docs:
       - docs/board-and-keys.md

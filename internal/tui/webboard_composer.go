@@ -299,5 +299,9 @@ func (w *Workspace) reconcileWebMessage(ctx context.Context, i store.WebIntent) 
 	if _, live := webMessagesInFlight.Load(i.RequestID); live {
 		return
 	}
-	_ = w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: "interrupted", Code: "delivery_unknown", Revision: i.Revision, Effects: []string{}, Result: "The Board restarted while this message was being sent. Check the Marshal chat before writing it again; it was not sent a second time."})
+	code, text := "delivery_unknown", "The Board restarted while this message was being sent. Check the Marshal chat before writing it again; it was not sent a second time."
+	if webboard.IsManualOp(i.Op) {
+		code, text = "manual_outcome_unknown", "The Board could not record the Manual action’s outcome. Check the Activity and Work sections before trying again."
+	}
+	_ = w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: "interrupted", Code: code, Revision: i.Revision, Effects: []string{}, Result: text})
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
@@ -330,6 +331,13 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 		t.Fatalf("Manual capability in Auto: %+v", cap)
 	}
 	enableManualPlanningForTest(t, w)
+	w.setMarshalPanel(newMarshalPanel("finished-run", "codex", marshal.Run{
+		State: marshal.Closed, Settings: marshal.DefaultSettings(),
+		Tasks: []marshal.Task{{PlanTaskID: "finished-task", State: marshal.Merged}},
+	}, ""))
+	if !w.startBackground(ctx, w.followArch) {
+		t.Fatal("could not start architecture follower")
+	}
 
 	var requestNumber int
 	browser := func(op string, payload webboard.SettingPayload) store.WebReceipt {
@@ -365,6 +373,9 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 	assertCalls("")
 	browser("plan", webboard.SettingPayload{})
 	assertCalls("plan\n")
+	if !strings.Contains(w.GetUIState().LastOutput, "Requirements and design saved.") {
+		t.Fatal("new requirements were absent from Activity after a finished run")
+	}
 	if _, err := w.ExecuteCommand(ctx, "/marshal plan"); err != nil {
 		t.Fatal(err)
 	}
@@ -384,6 +395,16 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 	link := requireArchitectureReviewURL(t, w)
 	state := manualReviewRequest(t, link, false, nil)
 	manualReviewRequest(t, link, true, state)
+	var architecture *vm.ArchitectureStatus
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		architecture = w.webBoardFrame().Architecture
+		if architecture != nil && architecture.Accepted {
+			break
+		}
+	}
+	if architecture == nil || !architecture.Accepted || architecture.Revision != 1 {
+		t.Fatalf("Board did not follow live architecture acceptance: %+v", architecture)
+	}
 	assertCalls("plan\nplan\narchitecture\n")
 	if w.planning.Load() {
 		t.Fatal("architecture acceptance started task planning")
