@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/memory/mutation"
 	"github.com/Zen1th53/marshal/internal/memory/portable"
 	"github.com/Zen1th53/marshal/internal/model"
 )
@@ -47,9 +46,9 @@ func TestT157PortableMemoryImport(t *testing.T) {
 		},
 	}
 
-	envelopes := []mutation.MutationEnvelope{
+	envelopes := []portable.MutationEnvelope{
 		{
-			MutationPayload: mutation.MutationPayload{
+			MutationPayload: portable.MutationPayload{
 				MemoryID:      "MEM-EXPORT-01",
 				NewRevision:   1,
 				ContentDigest: "digest-1",
