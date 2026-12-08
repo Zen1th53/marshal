@@ -42,7 +42,8 @@ func TestManualOrderDeliversToTheBranchTheOwnerIsOn(t *testing.T) {
 		t.Fatalf("build on the owner's branch = %q, %v", reply, err)
 	}
 	reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID)
-	if err != nil || !strings.Contains(reply, "merged and delivered: the work is on your branch feature") {
+	if err != nil || !strings.Contains(reply, "merged and delivered. The work is on your branch feature") ||
+		!strings.Contains(reply, "no passing final check") {
 		t.Fatalf("merge on the owner's branch = %q, %v", reply, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "order-1.txt")); err != nil {
@@ -72,7 +73,7 @@ func TestManualMergeNamesTheBranchWhenTheCheckoutIsElsewhere(t *testing.T) {
 	}
 	marshalGit(t, root, "checkout", first)
 	reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID)
-	if err != nil || !strings.Contains(reply, "the work is on the branch feature") || !strings.Contains(reply, "your checkout is on "+first) || strings.Contains(reply, "on your branch") {
+	if err != nil || !strings.Contains(reply, "The work is on the branch feature") || !strings.Contains(reply, "your checkout is on "+first) || strings.Contains(reply, "on your branch") {
 		t.Fatalf("merge with the checkout elsewhere = %q, %v", reply, err)
 	}
 	if !branchHas(t, root, "feature", "order-1.txt") || branchHas(t, root, first, "order-1.txt") {
@@ -93,7 +94,7 @@ func TestManualOrderOnADetachedCheckoutSaysWhereTheWorkWent(t *testing.T) {
 		t.Fatalf("build on a detached checkout = %q, %v", reply, err)
 	}
 	reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID)
-	if err != nil || !strings.Contains(reply, "the work is on the branch "+first) || !strings.Contains(reply, "your checkout is on no branch") {
+	if err != nil || !strings.Contains(reply, "The work is on the branch "+first) || !strings.Contains(reply, "your checkout is on no branch") {
 		t.Fatalf("merge on a detached checkout = %q, %v", reply, err)
 	}
 	if !branchHas(t, root, first, "order-1.txt") {
@@ -121,7 +122,8 @@ func TestManualOrderDeliversAfterTheOwnerAmended(t *testing.T) {
 	marshalGit(t, root, "rm", "-q", "secret.txt")
 	marshalGit(t, root, "commit", "-q", "--amend", "-m", "owner: owner.txt, reworded")
 	reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID)
-	if err != nil || !strings.Contains(reply, "merged and delivered: the work is on your branch") {
+	if err != nil || !strings.Contains(reply, "merged and delivered. The work is on your branch") ||
+		!strings.Contains(reply, "no passing final check") {
 		t.Fatalf("merge after an amend = %q, %v", reply, err)
 	}
 	for name, want := range map[string]bool{"order-1.txt": true, "owner.txt": true, "secret.txt": false} {
@@ -177,7 +179,8 @@ func TestManualBuildOfAMergedTaskSaysWhatIsLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	done, err := manualStageAt(t, ctx, r, service, first.RunID, "merge", first.TaskID)
-	if err != nil || !strings.Contains(done, "is delivered: the work is on your branch") {
+	if err != nil || !strings.Contains(done, "is delivered. The work is on your branch") ||
+		!strings.Contains(done, "no passing final check") {
 		t.Fatalf("merge once the file is gone = %q, %v", done, err)
 	}
 }
