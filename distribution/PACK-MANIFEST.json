@@ -1846,8 +1846,8 @@
     },
     {
       "path": "internal/app/continuation_test.go",
-      "sha256": "655f16131c9b400597386871e24814493ecdd7b22635f339ae5633b9cfeabecd",
-      "bytes": 13732
+      "sha256": "b89da6185ccd77d13894a0836896d99570073bc9be103aa8ec423d56e8129425",
+      "bytes": 13751
     },
     {
       "path": "internal/app/control/authority_queries.go",
