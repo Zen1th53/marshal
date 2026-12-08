@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.7.0
+
+### Changed
+
+- The terminal Board and Web Board have new layouts and share a colour palette. Choose Light in the Web Board or use `/marshal settings display-theme light` in the terminal.
+- Review, comment and accept from the Web Board's **Architecture** page. In the terminal, `a` opens the review, `o` opens it from the Architecture view or shows the waiting card on Home, and `c` copies the card's link when available.
+- Eligible workers run in parallel within the global cap and per-provider caps. `/ultra`, `/mode ultra`, `ultra-execution` and `ultra-concurrency` are retired. The default edition exposes the caps in Settings.
+- Manual builds, reviews, merges, final checks and delivery show an attempt's status and deadline. Stop an attempt with `Shift+X` or the Web Board's **Stop** button. Stopped and timed-out builds count toward the wall-time ceiling.
+- Default Auto approves the imported plan and starts work while architecture review is pending. Delivery requires an accepted architecture and a passing final check.
+- Removed unused learning and optimization machinery while retaining stored records. Use the Memory page or the project memory tools for current records.
+
+### Fixed
+
+- A review that finds no defect reports acceptance without an internal code.
+- A refused rebuild leaves the previous hand-in ready to merge.
+- Runs resume after task approval when the global cap is one.
+
 ## 0.6.9
 
 ### Fixed

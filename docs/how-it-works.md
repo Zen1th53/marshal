@@ -33,7 +33,7 @@ Board buttons and one-use Board links under `marshal serve` need a local secret.
 A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; confirm all on the Web Board, or press `y` on the Board and then `Enter` a moment later (`y` asks first). Press `e` and a line's letter to edit an answer.
 
 1. **Clarification**: The model acting as the **Marshal** analyzes your repository structure, asks clarifying questions if requirements are ambiguous, and aligns on technical constraints.
-2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`); no browser tab opens by itself. Press `a` to open the architecture in your browser and accept it there. The card always shows the review's link as text. The Marshal is never asked to decide the architecture: your Accept applies it. In default Auto, this owner decision is required at delivery. Planning and integration can proceed while the architecture is under review.
+2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`). Press `a` to open the Web Board's **Architecture** page, where you can review, comment and accept. The terminal card shows the review link when available. In default Auto, planning and integration can proceed during review. Delivery requires your acceptance.
 3. **Task Decomposition**: The Marshal breaks the architecture down into small, discrete tasks. Each task specifies:
    - Target files or directories.
    - Assigned worker provider.
@@ -65,17 +65,20 @@ Choose Manual on Home (on a new project, `Shift+M` on the terminal Board; **Manu
 | Check the integrated result | `/marshal check` | **Final check** |
 | Deliver the integrated result | `/marshal close` | **Deliver run** |
 
-For each Manual build, review or integrate attempt, the Web Board's task
-details and the terminal Run page's **Activity** show its phase, start time,
-deadline and outcome. To cancel a running attempt, click **Stop** in the task
-details or press `Shift+X` on the terminal Board. A stop is recorded as
-**stopped by owner**. An attempt that hits its deadline is recorded as
+For each Manual build, review, integration, final check or delivery attempt,
+the Boards show its phase, start time, deadline and outcome. In the terminal,
+look in **Activity** on the Run page. In the Web Board, open the task details
+for a task attempt or **Activity** for a run attempt. To cancel a running
+attempt, press `Shift+X` on the terminal Board. In the Web Board, choose
+**Stop** in the task details or **Stop Manual attempt** on Home or Work.
+A stop is recorded as **stopped by owner**. An attempt that hits its deadline is recorded as
 **timed out**, and work left running when Marshal restarts is marked
 **interrupted**. The chat can reply before the attempt ends.
 
 The attempt deadline defaults to 15 minutes, using the existing role-turn
-timeout. A shorter remaining build wall-time budget takes precedence. After a
-stop or timeout, you can give the stage command again. A stopped build's
+timeout. A shorter remaining build wall-time budget takes precedence, and
+stopped or timed-out builds count toward that budget. After a stop or timeout,
+you can give the stage command again. A stopped build's
 commits and partial edits stay in its worktree. The next build uses a fresh
 worktree for that task. If a hand-in or merge already landed, Marshal keeps it.
 
@@ -299,11 +302,11 @@ The project has one living architecture. For its baseline, the Marshal maps the 
 
 The Marshal drafts each active dependency with what flows, the transport or call mechanism, and the source's read, write, or execute access to the target. When the code or confirmed design specifies a lifecycle, the Marshal drafts its steps or states and transitions. Select the owning component in the browser review to inspect the declaration and its source. After acceptance, those declarations populate the [Architecture workspace](architecture-workspace.md) Logic and Hybrid views.
 
-Standalone browser drafts also show nested parts, connection details, and sourced lifecycles. The governed edition uses these drafts and browser review without an accepted-project-contract store.
+Drafts opened from the Web Board's **Architecture** page also show nested parts, connection details, and sourced lifecycles. The governed edition uses the same review page.
 
 In the default edition, the Marshal reads the accepted architecture with its own tool (`marshal_project_contract_read`) before it drafts the next revision. It reads a large architecture in several pieces. You do nothing for this.
 
-Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. **`o`** opens the card of a proposal waiting for your acceptance. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
+Press **`a`** on the terminal Board, or use **`/marshal architecture`**, to open the review on the Web Board's **Architecture** page. **`o`** shows a waiting card on Home or opens the review from the terminal Architecture view. The review header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 
 Thin grey borders and edges show current parts. Bold blue solid borders and edges show additions, with a “new” tag on parts. Changed parts have a solid amber outline and a “changed” tag; changed connections have an amber highlight. Open a part or connection to see its before and after fields. Removed parts are faded and struck through. Use **Only this goal’s changes** to focus on the proposal while keeping connected existing parts as context.
 

@@ -137,19 +137,19 @@ The top line changes to `PLANNING` and *Now* says what the Marshal is doing. The
 
 The Marshal reads your repository, asks questions only where the answer changes the plan, and fills a **requirements card** on the Web Board. Confirm all answers there, or press `y` on the Board: it asks first, and `Enter` a moment later confirms. `e` then a line's letter edits one line. The *From you* line shows both keys: `requirements … — y confirm all · e edits a line`. Typing `confirm all` in the Marshal chat confirms the same card: the Board closes it and does not ask again.
 
-Then it drafts the architecture. No browser tab opens by itself. The top line says `YOUR TURN` and *From you* says `architecture waits for your Accept — open the web to decide (w) · o decides here`. You can accept in two places; both are the same Accept, with the same checks and the same record.
+Then it drafts the architecture. The Board shows **Accept architecture** when the proposal is ready. You choose when to open the Web Board.
 
 In the default edition, you can also press `a` with the Marshal chat
 running to draft the structure of a project that already has source,
 when no architecture is accepted or waiting. You can accept the
 structure as shown or have the Marshal name and describe the parts.
 
-1. Press `o` on the terminal Board to see the **Accept architecture** card. Press `a` there or select **Open in browser** on the Web Board.
-2. Review the architecture in your browser and select **Accept architecture**.
+1. Press `a` on the terminal Board or choose **Open in browser** on the Web Board's architecture card. Both take you to **Architecture** in the Web Board.
+2. Review the drawing, leave any comments and select **Accept architecture** there.
 
 Only you can accept: the Marshal is never asked to. **In default Auto, acceptance is required at delivery.** The Marshal can draft the plan and start workers while you review the architecture. To ask for changes, comment in the browser, press `k` on the card, or tell the Marshal (`s`) what to change.
 
-**No browser here (SSH, tmux on a server without a display):** Open the review from its link to read and accept the architecture. The architecture card (`o`) shows the link as text once it is ready. The link is kept in memory only, never in a file. Over SSH, the address is local to the remote machine: forward its port first (for example `ssh -L 37667:127.0.0.1:37667 you@server`, with the port from the link), then open the link in your local browser.
+**No browser here (SSH, tmux on a server without a display):** Press `o` to see the architecture card and open its one-use Web Board link. Press `c` to copy the link when available. Over SSH, forward the Web Board port before opening the link, as described in [Troubleshooting](troubleshooting.md).
 
 In default Auto, architecture findings appear on the Web Board as work is integrated. If delivery stops on a missing owner or dependency, open **Architecture**, review the generated revision for the integrated code, and accept it. Then retry delivery from Home. [Reviewing a generated revision](architecture-workspace.md#marshal-writes-the-next-revision-from-the-code)
 
