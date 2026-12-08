@@ -6,10 +6,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -56,5 +59,38 @@ func TestWebAcceptedArchitectureShowsReadOnlyWithoutBrowser(t *testing.T) {
 	}
 	if link, _, live = w.webArchitectureReview(); live || link != "" {
 		t.Fatal("the Board kept the accepted map after its review closed")
+	}
+
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	if _, err := w.ExecuteCommand(ctx, "/goal create Document the interface"); err != nil {
+		t.Fatal(err)
+	}
+	goal, err := w.manualGoal(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := plan.ExecutionPlan{ID: "PLAN-architecture-finished", ProjectID: rt.Marshal().CanonicalPlanProjectID(), Version: 1,
+		State: plan.StateApproved, Mode: plan.ModeStandard, Goal: plan.BindGoal(goal)}
+	if err := w.store.SavePlan(ctx, p, 0); err != nil {
+		t.Fatal(err)
+	}
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	seedMarshalRunForReceiptTest(t, w, "RUN-architecture-finished", marshal.Run{
+		PlanID: p.ID, PlanVersion: p.Version, State: marshal.Closed, Settings: settings,
+	})
+	var target string
+	launchArchitectureBrowser = func(_ context.Context, link string) error {
+		target = link
+		return nil
+	}
+	reply, err := w.cmd.Handle(ctx, "/marshal architecture")
+	if err != nil || !strings.Contains(reply, "read only") || webLink.MatchString(reply) {
+		t.Fatalf("terminal architecture: %q, %v", reply, err)
+	}
+	link, readOnly, live = w.webArchitectureReview()
+	assertArchitectureBoardTarget(t, target, link)
+	if !live || !readOnly || manualReviewRequest(t, link, false, nil)["read_only"] != true {
+		t.Fatal("terminal command did not serve the accepted map read only")
 	}
 }

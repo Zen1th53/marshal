@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -208,10 +209,10 @@ func TestDecisionCardArchitectureWithoutDisplay(t *testing.T) {
 	}
 	assertArchitectureBoardTarget(t, d.Link, fixtureArchitectureLink)
 
-	origClip := v2ClipboardWrite
-	t.Cleanup(func() { v2ClipboardWrite = origClip })
+	origClip := webLinkCopy
+	t.Cleanup(func() { webLinkCopy = origClip })
 	var copied string
-	v2ClipboardWrite = func(_ *Workspace, text string) bool { copied = text; return true }
+	webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return true, nil }
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied == d.Link {
 		t.Fatalf("c copied %q", copied)
 	}
@@ -543,20 +544,20 @@ func TestCopyLinkClaimsOnlyWhatWasDone(t *testing.T) {
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
 	withContractReviewLink(w)
-	orig := v2ClipboardWrite
-	t.Cleanup(func() { v2ClipboardWrite = orig })
+	orig := webLinkCopy
+	t.Cleanup(func() { webLinkCopy = orig })
 
 	var got string
-	v2ClipboardWrite = func(_ *Workspace, text string) bool { got = text; return true }
+	webLinkCopy = func(_ *Workspace, text string) (bool, error) { got = text; return false, nil }
 	w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'})
 	assertArchitectureBoardTarget(t, got, fixtureArchitectureLink)
-	if out := lastOutput(w); strings.HasPrefix(out, "Copied") || !strings.Contains(out, "set-clipboard") {
+	if out := lastOutput(w); strings.HasPrefix(out, "Copied") || !strings.Contains(out, "copy the link from the architecture card") {
 		t.Fatalf("answer %q claims more than was done", out)
 	}
 
-	v2ClipboardWrite = func(*Workspace, string) bool { return false }
+	webLinkCopy = func(*Workspace, string) (bool, error) { return false, errors.New(got) }
 	w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'})
-	if out := lastOutput(w); !strings.Contains(out, "Could not reach the clipboard") {
+	if out := lastOutput(w); !strings.Contains(out, "Could not reach the clipboard") || webLink.MatchString(out) || w.GetUIState().LastOutputIsError {
 		t.Fatalf("answer %q with no clipboard", out)
 	}
 }

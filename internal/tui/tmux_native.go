@@ -2525,6 +2525,17 @@ func (t *tmuxTaskDriver) Wait(ctx context.Context, h *driver.Handle) (marshal.Ha
 		root = t.w.runtime.ProjectRoot()
 	}
 
+	if app.IsManualAttemptStopped(context.Cause(ctx)) && (err == nil || errors.Is(err, context.Canceled)) {
+		t.w.tmuxMu.Lock()
+		agent := t.w.tmuxActiveWins[agentID]
+		t.w.tmuxMu.Unlock()
+		if agent != nil {
+			err = errors.Join(err, t.w.retainAndCloseAgent(context.Background(), agent, root, "stopped"))
+			t.w.updateTmuxStatusLine(context.Background())
+		}
+		return handin, err
+	}
+
 	hasFailure, failedChecks := failedCheckExits(handin, err)
 	authFailed := false
 	if err != nil && detectProviderAuthFailure(worker, err.Error()) {

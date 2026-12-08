@@ -42,7 +42,7 @@ func dockStripOf(b vm.Board) dockStrip {
 		// The binding mark already says it.
 		s.stage = ""
 	}
-	s.known = b.Chat != (vm.Chat{}) || b.Marshal.ChatBound || b.Marshal.InputClear || len(b.Requests) > 0
+	s.known = b.Chat.Stage != chatCheckingBinding && (b.Chat != (vm.Chat{}) || b.Marshal.ChatBound || b.Marshal.InputClear || len(b.Requests) > 0)
 	s.bound = b.Chat.Bound || b.Marshal.ChatBound
 	s.inputKnown = b.Chat.InputKnown || b.Marshal.InputKnown
 	s.clear = s.inputKnown && (b.Chat.InputClear || b.Marshal.InputClear)
@@ -155,7 +155,7 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 		}
 	}
 	input := ""
-	if s.known && s.inputKnown {
+	if s.inputKnown {
 		input = "input waiting"
 		if s.clear {
 			input = "input clear"
