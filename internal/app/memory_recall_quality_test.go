@@ -8,17 +8,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/memory/eval"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
 func TestMemoryRecallGoldenQuality(t *testing.T) {
-	corpusFile, err := os.Open("../memory/eval/testdata/golden_relevance_v1.json")
+	corpusFile, err := os.Open("testdata/golden_relevance_v1.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer corpusFile.Close()
-	corpus, err := eval.LoadCorpus(corpusFile)
+	corpus, err := loadRecallQualityCorpus(corpusFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +37,7 @@ func TestMemoryRecallGoldenQuality(t *testing.T) {
 		t.Fatalf("rebuild derived projections: %v", err)
 	}
 
-	outcomes := make([]eval.QueryOutcome, 0, len(corpus.Queries))
+	outcomes := make([]recallQueryOutcome, 0, len(corpus.Queries))
 	for _, query := range corpus.Queries {
 		request := goldenRecallRequest(corpus.ProjectID, query)
 		started := time.Now()
@@ -69,13 +68,13 @@ func TestMemoryRecallGoldenQuality(t *testing.T) {
 				}
 			}
 		}
-		outcomes = append(outcomes, eval.QueryOutcome{
+		outcomes = append(outcomes, recallQueryOutcome{
 			QueryID: query.ID, RankedIDs: rankedIDs,
 			ContextBytes: len(response.Context), RecallDuration: elapsed,
 		})
 	}
 
-	metrics, err := eval.Evaluate(corpus, outcomes, eval.DefaultCutoffs)
+	metrics, err := evaluateRecallQuality(corpus, outcomes, recallQualityCutoffs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +91,7 @@ func TestMemoryRecallGoldenQuality(t *testing.T) {
 		t.Fatalf("quality evaluation produced no useful recall: %+v", metrics)
 	}
 	t.Logf("dataset_records=%d queries=%d", len(corpus.Records), len(corpus.Queries))
-	for _, k := range eval.DefaultCutoffs {
+	for _, k := range recallQualityCutoffs {
 		t.Logf("Recall@%d=%.4f Precision@%d=%.4f NDCG@%d=%.4f", k, metrics.RecallAtK[k], k, metrics.PrecisionAtK[k], k, metrics.NDCGAtK[k])
 	}
 	t.Logf("MRR=%.4f false_positive_recall_rate=%.4f forbidden=%v context_bytes_per_useful=%.2f estimated_context_tokens_per_useful=%.0f mean_time_to_first_useful_upper_bound=%s",
@@ -100,7 +99,7 @@ func TestMemoryRecallGoldenQuality(t *testing.T) {
 		metrics.ContextBytesPerUsefulResult, metrics.ContextTokensPerUseful, metrics.MeanTimeToFirstUseful)
 }
 
-func goldenCanonicalRecord(projectID string, fixture eval.RecordFixture, now time.Time) model.MemoryRecordV2 {
+func goldenCanonicalRecord(projectID string, fixture recallRecordFixture, now time.Time) model.MemoryRecordV2 {
 	return model.MemoryRecordV2{
 		ID: fixture.ID, ProjectID: projectID,
 		Kind: model.MemoryKind(fixture.Kind), Lifecycle: model.MemoryLifecycle(fixture.Lifecycle),
@@ -116,7 +115,7 @@ func goldenCanonicalRecord(projectID string, fixture eval.RecordFixture, now tim
 	}
 }
 
-func goldenRecallRequest(projectID string, query eval.QueryFixture) RecallRequest {
+func goldenRecallRequest(projectID string, query recallQueryFixture) RecallRequest {
 	return RecallRequest{
 		ProjectID: projectID, Query: query.Text, AllowedScopeIDs: query.AllowedScopeIDs,
 		CurrentHead: query.CurrentHead, CanonicalHead: query.CanonicalHead,
