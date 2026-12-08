@@ -2430,6 +2430,9 @@ func (w *Workspace) marshalClose(ctx context.Context) (string, error) {
 	// A paused run has nothing to verify or deliver: closing it ends the run
 	// and leaves its merged work on the integration branch.
 	if record, rerr := service.Store.GetMarshalRun(ctx, service.ProjectID, runID); rerr == nil && record.Value.State == marshal.AwaitingUser && record.Value.Pause != nil {
+		if err := m.busyErrorIfBusy("close"); err != nil {
+			return "", err
+		}
 		return w.marshalCloseUndelivered(ctx, m, service, runID, provider)
 	}
 	if w.executionClient != nil {

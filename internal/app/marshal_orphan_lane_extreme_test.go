@@ -98,7 +98,9 @@ func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) 
 		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:test -f " + task.PlanTaskID + ".txt"}}, "review-test", nil
 	}
 	s.Verify = fixture.Verify
-	s.VerifierProvider = func(context.Context, marshal.Run) (string, error) { return "verifier-test", nil }
+	s.VerifierProvider = func(_ context.Context, run marshal.Run) (string, error) {
+		return runtime.independentVerifierProvider(run)
+	}
 	if s.process05CloseOrphanLane == nil {
 		t.Fatal("the runtime does not close an interrupted lane")
 	}
