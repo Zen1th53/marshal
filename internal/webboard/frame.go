@@ -126,6 +126,7 @@ type TopBar struct {
 	State          string `json:"state"`
 	StateTone      string `json:"stateTone"`
 	Workers        int    `json:"workers"`
+	Reviewing      int    `json:"reviewing"`
 	Inbox          int    `json:"inbox"`
 	Clock          string `json:"clock"`
 }
@@ -596,7 +597,7 @@ func FromBoard(b vm.Board) Frame {
 		Architecture: b.Architecture,
 		LastRun:      b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
-			Workers: b.Top.Workers, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock)},
+			Workers: b.Top.Workers, Reviewing: b.Top.Reviewing, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock)},
 		NowLine: NowLine{ManualDelivered: b.NowLine.ManualDelivered, VerificationNext: b.NowLine.VerificationNext, Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, FromYou: b.NowLine.FromYou, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked, ChatPrompt: b.NowLine.ChatPrompt, ArchitecturePending: b.NowLine.ArchitecturePending},
 		Marshal: Marshal{Provider: b.Marshal.Provider, Model: b.Marshal.Model, Effort: b.Marshal.Effort, InUse: b.Marshal.InUse, Doing: b.Marshal.Doing,
 			ContextPct: b.Marshal.ContextPct, ContextUsed: b.Marshal.ContextUsed, ContextWindow: b.Marshal.ContextWindow,

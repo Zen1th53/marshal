@@ -157,7 +157,7 @@ features:
 
   - id: execution-mode-display
     status: unknown
-    name: Running worker count on both Boards
+    name: Building and reviewing counts on both Boards
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
@@ -172,7 +172,7 @@ features:
       - docs/board-and-keys.md
     web:
       - routeOrCommand: "#home"
-        anchor: '" workers running"'
+        anchor: '" reviewing"'
         kind: view
     tui:
       - routeOrCommand: home

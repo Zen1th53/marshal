@@ -111,6 +111,34 @@ func planImportedNotice(runID string, tasks int) string {
 	return marshalNotePrefix + fmt.Sprintf("The runtime imported your plan draft: run %s with %s. It is waiting for your approval and no task starts until it applies. Send the approve proposal {\"action\":\"approve\"} now, through the same channel as your earlier proposals.", runID, count(tasks, "task", "tasks"))
 }
 
+const assessingPlanApproval = "assessing plan approval"
+
+// publishImportedPlan keeps the architecture queued until the imported plan
+// has been assessed, even if a Board refresh falls between the two steps.
+func (w *Workspace) publishImportedPlan(ctx context.Context, m *marshalSession, service *app.MarshalService, runID, provider string, run marshal.Run) string {
+	ready := "plan ready: " + count(len(run.Tasks), "task", "tasks")
+	auto := editionExtreme && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto
+	note := ready
+	if auto {
+		note = assessingPlanApproval
+	}
+	panel := newMarshalPanel(runID, provider, run, note)
+	w.marshalPublish(m, runID, panel)
+	result := w.finishPlanImport(ctx, service, runID, run)
+	if auto {
+		w.mu.Lock()
+		if current := w.state.Marshal; current != nil && current.RunID == runID && current.Note == assessingPlanApproval &&
+			current.run.PlanID == run.PlanID && current.run.PlanVersion == run.PlanVersion {
+			next := *current
+			next.Note = ready
+			w.state.Marshal = &next
+		}
+		w.mu.Unlock()
+		w.requestRepaint()
+	}
+	return result
+}
+
 // finishPlanImport approves only the snapshot of the run just written.
 func (w *Workspace) finishPlanImport(ctx context.Context, service *app.MarshalService, runID string, imported marshal.Run) string {
 	if !editionExtreme || imported.Settings.EffectiveWorkMode() != marshal.WorkModeAuto {

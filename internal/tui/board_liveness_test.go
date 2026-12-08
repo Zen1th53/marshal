@@ -50,7 +50,7 @@ func TestBoardRunHeaderSaysNoWorker(t *testing.T) {
 	if _, word, color := v.runWord(); word != "not running: no worker for 1h00m" || color != "needs" {
 		t.Fatalf("runWord = %q %q", word, color)
 	}
-	if n := v.running(); n != 0 {
+	if n := boardWorkCounts(v.board).Workers; n != 0 {
 		t.Fatalf("running = %d, want 0 with no worker", n)
 	}
 	// Within the grace, or while the Marshal reviews, the run is running.

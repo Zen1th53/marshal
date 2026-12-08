@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
 // Owner gates: what the Marshal waits for the owner to decide. The Board
@@ -41,6 +42,7 @@ type ownerGate struct {
 	key            string
 	contractDigest string
 	autoReview     bool
+	next           bool
 	// kind is "architecture" or "plan".
 	kind string
 	// title is the entry's first line after its kind; summary follows it.
@@ -251,7 +253,7 @@ func (w *Workspace) refreshGates(ctx context.Context) {
 	was := w.gates.contract
 	w.gates.contract = c
 	w.gates.mu.Unlock()
-	if c != nil && editionExtreme && !w.manualModeSeen.Load() && !w.planApprovalBeforeArchitecture() {
+	if c != nil && editionExtreme && !w.manualModeSeen.Load() && !w.planApprovalBeforeArchitecture(w.marshalPanel()) {
 		w.ensureArchitectureReview(ownerGate{kind: decisionArchitecture, contractDigest: c.Digest}, false)
 	}
 	if (was == nil) != (c == nil) || was != nil && c != nil && *was != *c {
@@ -274,15 +276,15 @@ func (w *Workspace) architectureAcceptPending() bool {
 	contract := w.gates.contract != nil
 	w.gates.mu.Unlock()
 	if contract {
-		return !w.archSnapshotNow().Status.OwnerAccepted
+		p := w.marshalPanel()
+		return (p == nil || p.run.ArchitectureProgress != marshal.ArchitectureContinuing) && !w.archSnapshotNow().Status.OwnerAccepted
 	}
 	_, _, pending := w.manualArchitectureGate()
 	return pending
 }
 
 // ownerGates is the gates waiting now for the run on the Board (p, nil
-// when no run is open), architecture first: a plan is approved against
-// an accepted architecture.
+// when no run is open), including the pending Auto architecture after planning.
 func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 	w.gates.mu.Lock()
 	contract := w.gates.contract
@@ -295,11 +297,16 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 	refused := w.gates.refusedArch
 	w.gates.mu.Unlock()
 	var out []ownerGate
-	answering := w.archSnapshotNow().Status.Answering
-	auto := editionExtreme && !w.manualModeSeen.Load()
-	if auto && w.planApprovalBeforeArchitecture() {
+	status := w.archSnapshotNow().Status
+	answering := status.Answering
+	if contract != nil && status.OwnerAccepted && status.Revision == contract.Revision {
+		contract = nil
+	}
+	if p != nil && p.run.ArchitectureProgress == marshal.ArchitectureContinuing {
 		contract, deferred = nil, nil
 	}
+	auto := editionExtreme && !w.manualModeSeen.Load()
+	architectureNext := auto && w.planApprovalBeforeArchitecture(p)
 	if c := contract; c != nil && !answering {
 		g := ownerGate{
 			key:            fmt.Sprintf("architecture:%s:%d:%s", c.ID, c.Revision, c.Digest),
@@ -312,6 +319,7 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 		}
 		if auto {
 			g.autoReview = true
+			g.next = architectureNext
 			g.title = fmt.Sprintf("Review and Accept revision %d", c.Revision)
 		}
 		if refused != "" && (refused == c.ID || refused == refusedArchKey(c.ID, c.Revision)) {
@@ -320,6 +328,7 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 		out = append(out, g)
 	} else if deferred != nil && !answering {
 		g := ownerGate{
+			next:    architectureNext,
 			key:     "architecture:deferred",
 			kind:    "architecture",
 			title:   "ready to open in the browser",
@@ -372,7 +381,7 @@ func planAwaitsApproval(p *MarshalPanel) bool {
 func waitingGates(gates []ownerGate) int {
 	n := 0
 	for _, g := range gates {
-		if !g.sent {
+		if !g.sent && !g.next {
 			n++
 		}
 	}
@@ -484,12 +493,58 @@ func (w *Workspace) manualArchitectureGate() (key, summary string, ok bool) {
 	return fmt.Sprintf("architecture:manual:%s:%d:%p", goal.ID, goal.Revision, s), summary, true
 }
 
-// An Auto plan approval comes before the architecture decision for delivery.
-func (w *Workspace) planApprovalBeforeArchitecture() bool {
+// Auto assesses the plan before asking for delivery architecture. While the
+// plan is forming or an approval is queued, the architecture is the next ask.
+func (w *Workspace) planApprovalBeforeArchitecture(p *MarshalPanel) bool {
 	for _, item := range w.boardInbox() {
-		if item.Request.Kind == "marshal-command" && (item.Request.Object == "/marshal approve" || item.Request.Object == "/marshal amend approve") {
+		if isPlanApproval(item) {
 			return true
 		}
 	}
-	return false
+	if p != nil && p.Note == assessingPlanApproval {
+		return true
+	}
+	// The permission pump may not have put a freshly queued request in
+	// the inbox yet. Keep waiting through that handoff and its decision.
+	w.permissions.mu.Lock()
+	for key, proposal := range w.permissions.runProposals {
+		if w.permissions.outstanding[key] && (proposal.action == "approve" || proposal.action == "amend-approve") {
+			w.permissions.mu.Unlock()
+			return true
+		}
+	}
+	w.permissions.mu.Unlock()
+	if p != nil && p.State != marshal.Closed && (p.State != marshal.Drafting || p.run.PlanID != "") {
+		return false
+	}
+	w.mu.RLock()
+	goal := w.state.Goal
+	w.mu.RUnlock()
+	_, active := w.activeGoalNow(true, goal)
+	return active && goal.Confirmation.Settled()
+}
+
+func isPlanApproval(item boardmodel.InboxItem) bool {
+	r := item.Request
+	return r.Kind == "marshal-command" && (r.Object == "/marshal approve" || r.Object == "/marshal amend approve")
+}
+
+// planApprovalFirst keeps the relative order of the other inbox items.
+func planApprovalFirst(items []boardmodel.InboxItem, gates []ownerGate) []boardmodel.InboxItem {
+	for _, gate := range gates {
+		if !gate.next {
+			continue
+		}
+		for i, item := range items {
+			if isPlanApproval(item) {
+				if i == 0 {
+					return items
+				}
+				out := append([]boardmodel.InboxItem{item}, items[:i]...)
+				return append(out, items[i+1:]...)
+			}
+		}
+		break
+	}
+	return items
 }

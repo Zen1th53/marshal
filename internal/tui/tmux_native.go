@@ -2363,8 +2363,7 @@ func (w *Workspace) importWatchedMarshalDraft(ctx context.Context, m *marshalSes
 			}
 		}
 	}
-	w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "plan ready: "+count(len(run.Tasks), "task", "tasks")))
-	w.RecordActivity(w.finishPlanImport(ctx, service, runID, run))
+	w.RecordActivity(w.publishImportedPlan(ctx, m, service, runID, provider, run))
 	return true
 }
 

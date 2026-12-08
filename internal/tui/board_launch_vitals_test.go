@@ -43,7 +43,7 @@ func TestLaunchScreensCarryVitals(t *testing.T) {
 						t.Errorf("%s %dx%d: top row\n got %q\nwant %q", name, cols, rows, top, StripANSI(vitals))
 					}
 					checkGolden(t, fmt.Sprintf("launch-%s-%dx%d", name, cols, rows), frame)
-				} else if strings.Contains(top, "running") || !strings.Contains(strings.ToUpper(top), "MARSHAL") {
+				} else if strings.Contains(top, "building") || !strings.Contains(strings.ToUpper(top), "MARSHAL") {
 					t.Errorf("%s %dx%d with the status line: top row %q", name, cols, rows, top)
 				}
 			}

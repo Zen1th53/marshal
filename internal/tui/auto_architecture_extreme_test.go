@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -23,6 +24,9 @@ import (
 func TestAutoArchitectureHasOneOwnerPath(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "auto-architecture-path")
 	defer w.Close()
+	w.mu.Lock()
+	w.state.Goal = model.GoalContract{}
+	w.mu.Unlock()
 	contract := &gateContract{ID: "architecture", Revision: 2, Digest: "revision-2"}
 	w.gateContractSource = func(context.Context) (*gateContract, error) { return contract, nil }
 	w.refreshGates(t.Context())
@@ -54,8 +58,8 @@ func TestAutoArchitectureHasOneOwnerPath(t *testing.T) {
 	w.permissions.mu.Lock()
 	w.permissions.inbox = append(w.permissions.inbox, request)
 	w.permissions.mu.Unlock()
-	if gates := w.ownerGates(nil); len(gates) != 0 {
-		t.Fatalf("architecture competed with plan approval: %+v", gates)
+	if gates := w.ownerGates(nil); len(gates) != 1 || !gates[0].next {
+		t.Fatalf("architecture was not queued after plan approval: %+v", gates)
 	}
 	w.permissions.mu.Lock()
 	w.permissions.inbox = nil

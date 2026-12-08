@@ -6,6 +6,7 @@
 package vm
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -119,9 +120,14 @@ type TopBar struct {
 	Run            string // empty: no run
 	State          string // RUNNING, PLANNING, READY, YOUR TURN, 2 PAUSED ...
 	StateTone      Tone
-	Workers        int // running worker processes
+	Workers        int // building worker lanes
+	Reviewing      int // hand-ins in review
 	Inbox          int
 	Clock          time.Time
+}
+
+func (t TopBar) WorkCounts() string {
+	return fmt.Sprintf("%d building · %d reviewing", t.Workers, t.Reviewing)
 }
 
 // NowLine is row 1: what the Marshal does, what the work does, what is

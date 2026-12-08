@@ -141,41 +141,11 @@ func flowTop(in flowIn) vm.TopBar {
 	if in.hasRun {
 		b := in.v.board
 		t.Run = firstSet(firstLine(b.Run.Title), b.Run.ID)
-		t.Workers = runningWorkers(b.Lanes)
+		counts := boardWorkCounts(b)
+		t.Workers, t.Reviewing = counts.Workers, counts.Reviewing
 	}
 	t.State, t.StateTone = flowState(in)
 	return t
-}
-
-// marshalOwnStep is the step the Marshal itself runs on the tasks of b, with
-// no worker in it: a hand-in under review ("top-words in review"), an
-// accepted task being merged, or a finished worker's result being checked.
-// One task is named; several are counted. Empty when there is none.
-func marshalOwnStep(b boardmodel.Board) string {
-	var steps, checking []string
-	for _, t := range b.Tasks {
-		switch t.State {
-		case boardmodel.TaskReview:
-			steps = append(steps, cleanBoard(t.ID)+" in review")
-		case boardmodel.TaskAccepted:
-			steps = append(steps, cleanBoard(t.ID)+" accepted, merging")
-		case boardmodel.TaskWorking:
-			if b.Run.Driving && slices.Contains(b.Run.Checking, t.ID) && !b.Live(t.ID) {
-				checking = append(checking, cleanBoard(t.ID))
-			}
-		}
-	}
-	switch {
-	case len(steps) == 1:
-		return steps[0]
-	case len(steps) > 1:
-		return fmt.Sprintf("%d in review", len(steps))
-	case len(checking) == 1:
-		return "checking " + checking[0]
-	case len(checking) > 1:
-		return fmt.Sprintf("checking %d results", len(checking))
-	}
-	return ""
 }
 
 // flowState is the top bar's state word and its tone. With a run it is the
@@ -222,6 +192,10 @@ func flowState(in flowIn) (string, vm.Tone) {
 		return "YOUR TURN", vm.ToneWarn
 	}
 	phase, _, _ := in.v.runWord()
+	if in.run.ArchitectureProgress == marshal.ArchitectureContinuing &&
+		(phase == phaseRunning || phase == phaseReviewing || phase == phaseFinalCheck) {
+		return "CONTINUING", vm.ToneInfo
+	}
 	switch phase {
 	case phaseUserPaused:
 		return "PAUSED", vm.ToneWarn
@@ -282,6 +256,9 @@ func flowDoing(in flowIn) string {
 	if in.lastRun {
 		return "waiting for a new goal"
 	}
+	if in.run.ArchitectureProgress != "" {
+		return in.run.ArchitectureProgress
+	}
 	var doing string
 	if in.fixingPlan() {
 		r := in.draftRejected
@@ -335,7 +312,7 @@ func flowDoing(in flowIn) string {
 	case marshal.Merging:
 		doing = "merging"
 	case marshal.Verifying:
-		doing = firstSet(in.run.ArchitectureProgress, "final check")
+		doing = "final check"
 		for _, g := range in.v.gates {
 			if g.autoReview {
 				doing = "waiting for architecture review"
@@ -366,16 +343,6 @@ func manualDeliveryShown(in flowIn) bool {
 	return manualUnverifiedDelivery(in.run) || in.run.State == marshal.Closed && in.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
 }
 
-func runningWorkers(lanes []boardmodel.Lane) int {
-	count := 0
-	for _, lane := range lanes {
-		if liveLane(lane) {
-			count++
-		}
-	}
-	return count
-}
-
 func (in flowIn) otherManualRuns() []finishedRun {
 	id := ""
 	if in.panel != nil {
@@ -384,7 +351,7 @@ func (in flowIn) otherManualRuns() []finishedRun {
 	return slices.DeleteFunc(slices.Clone(in.manualRuns), func(saved finishedRun) bool { return saved.panel.RunID == id })
 }
 
-// flowWork is what the workers do: "8 running · 4 queued".
+// flowWork reports building, review and queued work.
 func flowWork(in flowIn) string {
 	work := flowRunWork(in)
 	other := in.otherManualRuns()
@@ -441,12 +408,9 @@ func flowRunWork(in flowIn) string {
 	}
 	c := countTasks(in.v.board.Tasks)
 	var parts []string
-	if workers := runningWorkers(in.v.board.Lanes); workers > 0 {
-		parts = append(parts, fmt.Sprintf("%d running", workers))
-	}
-	if c.review > 0 {
-		// One task in the Marshal's hands is named: "top-words in review".
-		parts = append(parts, marshalOwnStep(in.v.board))
+	counts := boardWorkCounts(in.v.board)
+	if counts.Workers > 0 || counts.Reviewing > 0 {
+		parts = append(parts, counts.WorkCounts())
 	}
 	if c.queued > 0 {
 		parts = append(parts, fmt.Sprintf("%d queued", c.queued))
@@ -493,7 +457,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 		}
 		ref = ""
 	}
-	for _, it := range v.board.Inbox {
+	for _, it := range planApprovalFirst(v.board.Inbox, v.gates) {
 		ref = v2RefInbox + it.Request.Key()
 		line := inboxAskLine(it)
 		if in.manual && marshal.ManualSafeguardsOptional && it.Kind == boardmodel.InboxMemory {
@@ -505,7 +469,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 		add(true, line)
 	}
 	for _, g := range v.gates {
-		if !g.sent {
+		if !g.sent && !g.next {
 			ref = v2RefGate + g.key
 			if g.autoReview {
 				add(true, g.title)
@@ -572,16 +536,18 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 	r := it.Request
 	object := firstSet(firstLine(r.Object), it.Canonical)
 	var line string
-	switch it.Kind {
-	case boardmodel.InboxEgress:
+	switch {
+	case it.PlanReviewChoice():
+		line = "approve the plan with reduced review?"
+	case it.Kind == boardmodel.InboxEgress:
 		line = "allow network access to " + object
-	case boardmodel.InboxTool:
+	case it.Kind == boardmodel.InboxTool:
 		line = "allow the Marshal's tool " + object
-	case boardmodel.InboxRead:
+	case it.Kind == boardmodel.InboxRead:
 		line = "allow reading " + object
-	case boardmodel.InboxCredential:
+	case it.Kind == boardmodel.InboxCredential:
 		line = "allow credential " + object
-	case boardmodel.InboxMemory:
+	case it.Kind == boardmodel.InboxMemory:
 		line = "keep memory " + object
 	default:
 		line = "confirm " + object
@@ -674,6 +640,12 @@ func nextAsk(in flowIn) string {
 // flowInbox is the Inbox pane.
 func flowInbox(in flowIn) vm.Inbox {
 	ib := vm.Inbox{Count: in.v.inboxCount(), Next: nextAsk(in)}
+	for _, gate := range in.v.gates {
+		if gate.next {
+			ib.Next = gate.title
+			break
+		}
+	}
 	for _, a := range ownerAsks(in) {
 		if a.inbox {
 			ib.Lines = append(ib.Lines, a.line)

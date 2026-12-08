@@ -619,6 +619,9 @@ type RunCommand struct {
 	State, Detail                                          string
 }
 
+// ArchitectureContinuing is the live progress published during an owner-accepted revision.
+const ArchitectureContinuing = "Architecture accepted · continuing"
+
 type Run struct {
 	// ArchitectureProgress is published by an active Auto execution while
 	// delivery waits for the architecture. It is not written to the run store.

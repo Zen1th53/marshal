@@ -108,7 +108,7 @@ func checkDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int) error 
 // reviewCollectedDispatch reviews a collected hand-in. CollectHandIn can also
 // return a task without handing it in (a partial hand-in kept for retry);
 // such a task has nothing to review yet.
-func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, taskID string) error {
+func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, taskID string, observe MarshalObserver) error {
 	run, _, err := s.load(ctx, runID)
 	if err != nil {
 		return err
@@ -120,8 +120,7 @@ func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, tas
 	if run.Tasks[i].State != marshal.HandedIn || run.State == marshal.AwaitingUser {
 		return nil
 	}
-	_, err = s.Review(ctx, runID, taskID, zeroMarshalCharge())
-	return err
+	return s.reviewAutomatically(ctx, runID, taskID, zeroMarshalCharge(), observe)
 }
 
 func serialProcess05Base(run marshal.Run) bool { return run.Process05Bound }

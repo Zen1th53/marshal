@@ -359,7 +359,7 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 			}
 			continue
 		}
-		progressed, err = s.reviewHandedIn(ctx, runID, run)
+		progressed, err = s.reviewHandedIn(ctx, runID, run, observe)
 		if err != nil || progressed {
 			if err != nil {
 				err = s.pauseStageFailure(ctx, runID, "review", err)
@@ -575,7 +575,7 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 		// One hand-in review at a time. Reviewers use their own sessions and
 		// never occupy worker slots, even when using a worker's provider.
 		for _, taskID := range reviewQueue {
-			if err := s.reviewCollectedDispatch(ctx, runID, taskID); err != nil {
+			if err := s.reviewCollectedDispatch(ctx, runID, taskID, observe); err != nil {
 				errs = append(errs, fmt.Errorf("review %s: %w", taskID, err))
 			}
 			if observe != nil {
@@ -615,13 +615,13 @@ func (s *MarshalService) mergeAccepted(ctx context.Context, runID string, run ma
 
 // reviewHandedIn reviews every hand-in. The Marshal model's usage on a
 // review is not measured, so it is charged as unknown, never as zero.
-func (s *MarshalService) reviewHandedIn(ctx context.Context, runID string, run marshal.Run) (bool, error) {
+func (s *MarshalService) reviewHandedIn(ctx context.Context, runID string, run marshal.Run, observe MarshalObserver) (bool, error) {
 	progressed := false
 	for _, t := range run.Tasks {
 		if t.State != marshal.HandedIn {
 			continue
 		}
-		if _, err := s.Review(ctx, runID, t.PlanTaskID, unknownMarshalCharge()); err != nil {
+		if err := s.reviewAutomatically(ctx, runID, t.PlanTaskID, unknownMarshalCharge(), observe); err != nil {
 			return progressed, err
 		}
 		progressed = true

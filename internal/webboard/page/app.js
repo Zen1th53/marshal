@@ -693,9 +693,10 @@
     var bits = [];
     var lead = clear($("prog-lead"));
     if (p.total) { lead.appendChild(el("b", "", String(p.done))); lead.appendChild(document.createTextNode(" of " + p.total + " " + completionWord(f))); }
-    if (p.active) bits.push([String(p.active), " active"]);
     if (p.waiting) bits.push([String(p.waiting), " waiting"]);
-    if (ph === "run" || ph === "paused" || f.top.workers) bits.push([String(f.top.workers), f.top.workers === 1 ? " worker running" : " workers running"]);
+    if (ph === "run" || ph === "paused" || f.top.workers || f.top.reviewing) {
+      bits.push([String(f.top.workers || 0), " building"], [String(f.top.reviewing || 0), " reviewing"]);
+    }
     if (p.mergedPerHr) bits.push([String(p.mergedPerHr), " merged per hour"]);
     if (p.reworked) bits.push([String(p.reworked), " sent back"]);
     if (p.etaSec > 0) bits.push(["≈ " + dur(p.etaSec), " to go"]);
@@ -738,7 +739,7 @@
   function renderFacts(f, ph) {
     var n = f.nowLine || {};
     show("home-facts", !!(n.marshal || n.work));
-    if (!changed("facts", [n.marshal, n.work, f.top.workers, ph])) return;
+    if (!changed("facts", [n.marshal, n.work, f.top.workers, f.top.reviewing, ph])) return;
     function split(text) {
       text = String(text || "");
       var i = text.indexOf(" · ");
@@ -746,7 +747,7 @@
     }
     var m = split(pageTurn(n.marshal)), w = split(n.work);
     setText("fact-marshal", m[0]); setText("fact-marshal-sub", m[1]);
-    setText("fact-work", w[0]); setText("fact-work-sub", w[1] || (f.top.workers && ph === "run" ? plural(f.top.workers, "worker") + " running" : ""));
+    setText("fact-work", w[0]); setText("fact-work-sub", w[1] || (ph === "run" ? (f.top.workers || 0) + " building · " + (f.top.reviewing || 0) + " reviewing" : ""));
   }
   // placeSays puts the conversation first on Home while the Marshal waits
   // for an answer (the needs-you card), and below the progress otherwise, so
@@ -886,7 +887,7 @@
   function renderControls(f) {
     var rt = retryTask(f), stop = screenKey(f, "ctrl+x");
     var rtTask = f.tasks.filter(function (x) { return x.id === rt; });
-    if (!changed("controls", [rt, rtTask, !!stop, f.settingsActions, f.lanes.items.length, armed, pending, f.act && f.act.card])) return;
+    if (!changed("controls", [rt, rtTask, !!stop, f.settingsActions, f.top.workers, f.top.reviewing, armed, pending, f.act && f.act.card])) return;
     var box = clear($("controls"));
     // Each button with the facts it decides on next to it.
     if (rt) {
@@ -897,7 +898,7 @@
     }
     if (stop) {
       box.appendChild(twoStep("ghost", "ctrl+x", "stop all workers"));
-      box.appendChild(el("span", "muted", plural(f.lanes.items.length, "worker") + " running · the Marshal keeps running"));
+      box.appendChild(el("span", "muted", (f.top.workers || 0) + " building · " + (f.top.reviewing || 0) + " reviewing"));
     }
     box.hidden = !box.firstChild;
   }

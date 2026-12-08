@@ -5,26 +5,25 @@ import (
 	"math"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
-// running is the one "N running" figure the TASKS header, the LANES title
-// and the vitals row all show: the tasks being moved now (working, in
-// review or verifying, as their rows spin), or the live lanes when those
-// count more. A review has no worker lane, the Marshal reviews it, and it is
-// running all the same.
-func (v boardVisual) running() int {
-	if _, quiet := v.noWorkerFor(); quiet {
-		// The tasks claim to move, but no worker has run them for a while:
-		// nothing is running (board_liveness.go).
-		return 0
+// boardWorkCounts is the common source for the vitals, Board header and Run view.
+func boardWorkCounts(b model.Board) vm.TopBar {
+	var counts vm.TopBar
+	for _, lane := range b.Lanes {
+		if liveLane(lane) {
+			counts.Workers++
+		}
 	}
-	run, _, _ := v.counts()
-	if v.board.Run.Running > 0 {
-		run = v.board.Run.Running
+	for _, task := range b.Tasks {
+		if task.State == model.TaskReview {
+			counts.Reviewing++
+		}
 	}
-	return max(run, v.liveLanes())
+	return counts
 }
 
 // vitalsData is what the vitals row paints, gathered off the paint path.
@@ -212,20 +211,14 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			diskTxt = v.fg(col, fmt.Sprintf("disk %d%%", c.DiskPct))
 		}
 	}
-	n := v.running()
-	runColor := ""
-	if n > 0 {
-		runColor = "working"
-	}
-	runFull := v.fg(runColor, fmt.Sprint(n)) + v.fg("dim", " running")
-	runShort := v.fg(runColor, fmt.Sprint(n)) + v.fg("dim", " run")
+	work := v.fg("dim", boardWorkCounts(v.board).WorkCounts())
 
 	// rseg is one right-block segment with the span group it belongs to.
 	type rseg struct {
 		group string // "host" or "lanes"
 		text  string
 	}
-	dropRam, dropDisk, dropTemp, shortRun := false, false, false, false
+	dropRam, dropDisk, dropTemp := false, false, false
 	rightSegs := func() []rseg {
 		var out []rseg
 		if v.host != nil {
@@ -240,11 +233,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 				out = append(out, rseg{"host", diskTxt})
 			}
 		}
-		run := runFull
-		if shortRun {
-			run = runShort
-		}
-		return append(out, rseg{"lanes", run})
+		return append(out, rseg{"lanes", work})
 	}
 
 	joinLeft := func() string {
@@ -276,7 +265,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 	// The order is the rule a narrow terminal follows (100 columns keeps
 	// every limit): unavailable names, then each known limit's reset, the
 	// temperature, each known limit's name and bar, the unavailable parts,
-	// the "running" word, the disk (kept while low), the ram (kept from 80%
+	// the disk (kept while low), the ram (kept from 80%
 	// used), and last the known limits right to left, the first always kept.
 	shift := func(unavail bool, from, to int) bool {
 		for i := len(left) - 1; i >= 0; i-- {
@@ -309,19 +298,15 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		if shift(false, 1, 2) || shiftAll(2, 3) { // 4-5. bars, unavailable parts
 			return true
 		}
-		if !shortRun { // 6. shorten running
-			shortRun = true
-			return true
-		}
-		if diskKnown && !dropDisk && !diskLow { // 7. disk, unless low
+		if diskKnown && !dropDisk && !diskLow { // 6. disk, unless low
 			dropDisk = true
 			return true
 		}
-		if v.host != nil && !dropRam && !ramHigh { // 8. ram, unless high
+		if v.host != nil && !dropRam && !ramHigh { // 7. ram, unless high
 			dropRam = true
 			return true
 		}
-		kept := 0 // 9. drop known right to left, keeping the first
+		kept := 0 // 8. drop known right to left, keeping the first
 		for _, p := range left {
 			if p.state != 3 {
 				kept++

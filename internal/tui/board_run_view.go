@@ -427,7 +427,7 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	}
 	out = append(out, v.itemsLine(
 		fmt.Sprintf("%d/%d done", pl.Done, pl.Total),
-		fmt.Sprintf("%d active", pl.Active),
+		b.Top.WorkCounts(),
 		fmt.Sprintf("%d waiting", pl.Waiting),
 		eta,
 		fmt.Sprintf("%d merged/h", pl.MergedPerHr),
@@ -441,7 +441,7 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 
 	out = append(out, pageLine{}, v.sectionN("LANES", len(b.Lanes.Items)))
 	if len(b.Lanes.Items) == 0 {
-		out = append(out, v.dimLine("no worker is running"))
+		out = append(out, v.dimLine("no build lanes"))
 	}
 	if b.Lanes.Limits != "" {
 		out = append(out, v.labelItems("limit", strings.Split(strings.TrimPrefix(b.Lanes.Limits, "limit "), " · ")))
@@ -1162,11 +1162,7 @@ func hostAbnormal(s vm.System) string {
 
 // homeWork reports live workers and tasks waiting to run.
 func homeWork(b vm.Board) string {
-	label := "workers"
-	if b.Top.Workers == 1 {
-		label = "worker"
-	}
-	s := fmt.Sprintf("%d %s running", b.Top.Workers, label)
+	s := b.Top.WorkCounts()
 	if b.Plan.Waiting > 0 {
 		s += fmt.Sprintf(" · %d waiting", b.Plan.Waiting)
 	}
