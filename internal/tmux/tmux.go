@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"io"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -667,16 +669,25 @@ func AttachSessionContext(ctx context.Context, session string, stdin io.Reader, 
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, bin, "attach-session", "-t", ExactSession(session))
-	cmd.WaitDelay = 100 * time.Millisecond
+	cmd := exec.CommandContext(ctx, bin, "attach-session", "-d", "-t", ExactSession(session))
 	if os.Getenv("TMUX_TMPDIR") == "" {
 		tmpDir := filepath.Join(os.TempDir(), fmt.Sprintf(statepath.Name+"-tmux-%d", os.Getuid()))
 		_ = os.MkdirAll(tmpDir, 0o700)
 		cmd.Env = append(os.Environ(), "TMUX_TMPDIR="+tmpDir)
 	}
-	cmd.Stdin = stdin
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
+	return runAttach(cmd, stdin, stdout, stderr)
+}
+
+func runAttach(cmd *exec.Cmd, stdin io.Reader, stdout, stderr io.Writer) error {
+	// -d detaches any clients already on this exact session. The lifeline
+	// keeps the new foreground client tied to the wrapper even on SIGKILL.
+	cmd.WaitDelay = 500 * time.Millisecond
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	releaseParent, err := processgroup.WrapParent(cmd, false)
+	if err != nil {
+		return err
+	}
+	defer releaseParent()
 	return cmd.Run()
 }
 
@@ -719,7 +730,7 @@ func RespawnOperatorWindowIn(ctx context.Context, target, workDir string, env, c
 		args = append(args, "-c", workDir)
 	}
 	args = append(args, envArgs(env)...)
-	return runPreparedWindowCommand(ctx, args, InDir(workDir, command))
+	return runPreparedWindowCommand(ctx, args, workDir, InDir(workDir, command))
 }
 
 // ListWindows lists window names in the given session (or current session if empty).
@@ -819,11 +830,8 @@ func newWindow(ctx context.Context, targetSession, windowName, workDir string, e
 		args = append(args, "-c", workDir)
 	}
 	args = append(args, envArgs(env)...)
-	if len(paneID) > 0 {
-		args = append(args, "-P", "-F", "#{pane_id}")
-	}
 	if operator {
-		return runPreparedWindowCommand(ctx, args, InDir(workDir, command), paneID...)
+		return runPreparedWindowCommand(ctx, args, workDir, InDir(workDir, command), paneID...)
 	}
 	return runWindowCommand(ctx, args, workDir, command, env, paneID...)
 }
@@ -835,14 +843,24 @@ func runWindowCommand(ctx context.Context, args []string, workDir string, comman
 	if err != nil {
 		return err
 	}
-	if err := runPreparedWindowCommand(ctx, args, guarded, paneID...); err != nil {
+	if err := runPreparedWindowCommand(ctx, args, workDir, guarded, paneID...); err != nil {
 		cleanup()
 		return err
 	}
 	return nil
 }
 
-func runPreparedWindowCommand(ctx context.Context, args, command []string, paneID ...*string) error {
+func runPreparedWindowCommand(ctx context.Context, args []string, workDir string, command []string, paneID ...*string) error {
+	record := centreproc.Recording() && workDir != "" && len(command) > 0
+	const paneFormat = "#{pane_id} #{pane_pid} #{pid} #{pane_dead}"
+	format := "#{pane_id}"
+	if record {
+		format = paneFormat
+	}
+	creating := args[0] == "new-window"
+	if creating && (record || len(paneID) > 0) {
+		args = append(args, "-P", "-F", format)
+	}
 	size := 0
 	for _, arg := range append(append([]string(nil), args...), command...) {
 		size += len(arg) + 1
@@ -870,14 +888,36 @@ func runPreparedWindowCommand(ctx context.Context, args, command []string, paneI
 		}
 		command = []string{"/bin/sh", launchPath}
 	}
-	args = append(args, EscapeTmuxArgs(command)...)
-	out, err := RunCommand(ctx, args...)
-	if err == nil && len(paneID) > 0 {
-		pane := strings.TrimSpace(string(out))
-		if !strings.HasPrefix(pane, "%") {
-			return fmt.Errorf("new window returned invalid pane ID %q", pane)
+	// Ask the server for the respawned pane identity in the same queue.
+	target := ""
+	if record && !creating {
+		for j, arg := range args[:len(args)-1] {
+			if arg == "-t" {
+				target = args[j+1]
+				break
+			}
 		}
-		*paneID[0] = pane
+	}
+	args = append(args, EscapeTmuxArgs(command)...)
+	if target != "" {
+		args = append(args, ";", "display-message", "-p", "-t", target, paneFormat)
+	}
+	out, err := RunCommand(ctx, args...)
+	if err == nil && (record || len(paneID) > 0) {
+		fields := strings.Fields(string(out))
+		if len(paneID) > 0 {
+			if len(fields) == 0 || !strings.HasPrefix(fields[0], "%") {
+				return fmt.Errorf("new window returned invalid pane ID %q", strings.TrimSpace(string(out)))
+			}
+			*paneID[0] = fields[0]
+		}
+		if record && len(fields) == 4 && strings.HasPrefix(fields[0], "%") && fields[3] == "0" {
+			pid, _ := strconv.Atoi(fields[1])
+			centreproc.Record(pid, workDir, func() bool {
+				current, err := RunCommand(ctx, "display-message", "-p", "-t", fields[0], paneFormat)
+				return err == nil && strings.TrimSpace(string(current)) == strings.Join(fields, " ")
+			})
+		}
 	}
 	if err != nil && launchPath != "" {
 		_ = os.Remove(launchPath)
@@ -1225,9 +1265,8 @@ func BindWindowKey(ctx context.Context, target, table, key string, actionArgs ..
 	// Unbound keys are forwarded only from the default table. In tmux 3.2a,
 	// an Any binding with argument-less send-keys silently discards the key.
 	// Let tmux forward input, handle prefixes and enter copy mode natively.
-	tableFormat := "#{?@marshal_key_table,#{@marshal_key_table},#{@marshal_default_key_table}}"
-	condition = "#{!=:#{key-table}," + tableFormat + "}"
-	setDefault := "set-option -F key-table '" + tableFormat + "'"
+	condition = "#{!=:#{key-table}," + modalKeyTableFormat + "}"
+	setDefault := "set-option -F key-table '" + modalKeyTableFormat + "'"
 	activate := "if-shell -F -t '" + sessionName + "' \"" + condition + "\" \"" + setDefault + "\""
 	// Remove creation-time handlers left by an earlier runtime. Replacing
 	// client key tables inside pane creation is unnecessary: selection hooks
@@ -1247,6 +1286,42 @@ func BindWindowKey(ctx context.Context, target, table, key string, actionArgs ..
 		return err
 	}
 	return nil
+}
+
+const paneKeyTableFormat = "#{?@marshal_key_table,#{@marshal_key_table},#{@marshal_default_key_table}}"
+const modalKeyTableFormat = "#{?@marshal_modal_key_table,#{@marshal_modal_key_table}," + paneKeyTableFormat + "}"
+
+// CapturePaneKeys makes a session's modal prompt take input even when another
+// pane has focus. Keys outside the prompt's vocabulary cancel the prompt.
+func CapturePaneKeys(ctx context.Context, session, pane, table string, keys ...string) error {
+	if err := requireTarget(session); err != nil {
+		return err
+	}
+	if err := requireTarget(pane); err != nil {
+		return err
+	}
+	var args []string
+	for _, key := range keys {
+		args = append(args, "bind-key", "-T", table, key, "send-keys", "-t", pane, key, ";")
+	}
+	args = append(args,
+		"bind-key", "-T", table, "Any", "send-keys", "-t", pane, "Escape", ";",
+		"set-option", "-t", session, "@marshal_modal_key_table", table, ";",
+		"set-option", "-t", session, "key-table", table)
+	_, err := RunCommand(ctx, args...)
+	return err
+}
+
+// ReleasePaneKeys restores the selected pane's table after a modal prompt.
+func ReleasePaneKeys(ctx context.Context, session, table string) error {
+	if err := requireTarget(session); err != nil {
+		return err
+	}
+	_, err := RunCommand(ctx,
+		"set-option", "-u", "-t", session, "@marshal_modal_key_table", ";",
+		"set-option", "-F", "-t", session, "key-table", paneKeyTableFormat, ";",
+		"unbind-key", "-aq", "-T", table)
+	return err
 }
 
 // SetWindowOption sets a window-level option in tmux.

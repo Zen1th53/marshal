@@ -49,29 +49,24 @@ func readClaude(now time.Time, path string) Quota {
 		q.Reason = ReasonNoFile
 		return q
 	}
-	info, err := os.Stat(path)
-	if err != nil {
+	data, err := readQuotaFile(path, claudeMaxBytes)
+	if errors.Is(err, os.ErrNotExist) {
 		q.Reason = ReasonNoFile
 		return q
 	}
-	if info.Size() > claudeMaxBytes {
-		q.Reason = ReasonMalformed
-		return q
-	}
-	data, err := os.ReadFile(path)
 	if err != nil {
-		q.Reason = ReasonNoFile
+		q.Reason, q.Err = ReasonMalformed, "Could not read Claude's local usage file."
 		return q
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	var top map[string]any
 	if err := dec.Decode(&top); err != nil {
-		q.Reason = ReasonMalformed
+		q.Reason, q.Err = ReasonMalformed, "Invalid Claude config JSON."
 		return q
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		q.Reason = ReasonMalformed
+		q.Reason, q.Err = ReasonMalformed, "Unexpected data after Claude config JSON."
 		return q
 	}
 
@@ -136,6 +131,9 @@ func readClaude(now time.Time, path string) Quota {
 		q.Reason = ReasonNotReported
 	case !q.Known:
 		q.Reason = firstReason
+	}
+	if firstReason != "" && firstReason != ReasonReset {
+		q.Err = "Invalid Claude config usage window (" + firstReason + ")."
 	}
 	if q.Known {
 		q.AsOf = asOf

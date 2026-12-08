@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -35,15 +36,20 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 	add := func(op string) {
 		caps = append(caps, webboard.SettingCapability{Op: "manual/" + op, Target: target, Revision: goal.Revision, AttemptID: binding})
 	}
+	if _, digest := w.runtime.AcceptedArchitecture(ctx); digest == "" {
+		add("architecture")
+	}
 	if goal.ID == "" {
 		add("goal")
 	} else {
-		add("plan")
-		add("architecture")
+		boundGoal := store.ManualGoalBinding{ID: goal.ID, Revision: goal.Revision, Session: goal.SessionID}
+		if notes, _ := w.store.ManualPlanNotes(ctx, w.runtime.ProjectID(), boundGoal); notes.Requirements == "" {
+			add("plan")
+		}
 		p, err := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
 		hasTaskPlan := p.Goal.GoalID == goal.ID && p.Goal.Revision == goal.Revision &&
 			(p.State == plan.StateReady || p.State == plan.StateApproved)
-		if errors.Is(err, plan.ErrPlanNotFound) || err == nil && (!hasTaskPlan || marshal.ManualSafeguardsOptional) {
+		if errors.Is(err, plan.ErrPlanNotFound) || err == nil && !hasTaskPlan {
 			add("tasks")
 			if marshalDraftReady(w.runtime.ProjectRoot()) {
 				add("tasks.import")
@@ -75,7 +81,7 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 						}
 					}
 				case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
-					if run.Operation == nil {
+					if run.Operation == nil && !w.manualBuildRunning(runID) {
 						for _, task := range run.Tasks {
 							switch task.State {
 							case marshal.Queued, marshal.Returned, marshal.Reassigned:
@@ -176,11 +182,16 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 				status, text = "refused", err.Error()
 			}
 			code := status
-			if i.Op == "manual/architecture" && goal.ID != "" && err == nil {
+			if i.Op == "manual/architecture" && err == nil {
 				code = "manual-architecture-ready"
 			}
+			text = webManualResult(i.Op, text)
+			text = RedactContent(text, w.GetUIState().KnownSecrets)
+			if i.TargetKind != "run" && text != "" {
+				w.RecordActivity(firstLine(text))
+			}
 			_ = st.FinishWebRequest(context.WithoutCancel(ctx), i, store.WebReceipt{RequestID: i.RequestID, Status: status,
-				Code: code, Revision: i.Revision, Result: RedactContent(text, w.GetUIState().KnownSecrets)})
+				Code: code, Revision: i.Revision, Result: text})
 			w.requestRepaint()
 		}) {
 			webMessagesInFlight.Delete(i.RequestID)
@@ -206,4 +217,20 @@ func (w *Workspace) webStopManualAttempt(i store.WebIntent) webboard.Result {
 	}
 	w.requestRepaint()
 	return webboard.Result{Status: "done", Text: text}
+}
+
+var manualTerminalHint = regexp.MustCompile(` \(ask the Marshal to [^()\n]+, or type /marshal [^()\n]+ on the Board\)`)
+
+func webManualResult(op, text string) string {
+	switch op {
+	case "manual/goal":
+		if text == "Goal saved. Use /marshal plan to draft requirements and design." {
+			return "Goal saved. Choose Draft requirements and design to continue."
+		}
+	case "manual/tasks", "manual/tasks.import":
+		if text == "Tasks saved for the active goal. Use /marshal approve to record approval." {
+			return "Tasks saved. Choose Approve plan to record approval."
+		}
+	}
+	return manualTerminalHint.ReplaceAllString(text, "")
 }

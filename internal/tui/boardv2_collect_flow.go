@@ -20,32 +20,60 @@ import (
 // panel, the inbox queue, the cards, the notes, the Marshal's steps (the
 // step log is read once, then on the chat monitor's tick), the
 // milestone and architecture snapshots the followers keep). It must be called without w.mu held.
-func (w *Workspace) collectV2Flow(b *vm.Board) {
+func (w *Workspace) collectV2Flow(b *vm.Board) string {
 	in := w.flowInputs()
 	b.Now = in.now
 	b.LastRun = in.lastRun
 	b.Top = flowTop(in)
 	b.NowLine = flowNowLine(in)
+	for _, echo := range w.sayEchoList() {
+		if !echo.Runtime && (echo.State == sayQueued || echo.State == saySending) {
+			b.NowLine.ChatQueued = true
+			break
+		}
+	}
 	b.Plan = flowPlan(in)
 	b.Lanes = flowLanes(in)
 	b.Tasks = flowTasks(in)
+	for _, saved := range in.otherManualRuns() {
+		p := saved.panel
+		other := flowIn{now: in.now, hasRun: true, run: p.run}
+		other.v.board = p.Board
+		for _, task := range flowTasks(other) {
+			task.ID = p.RunID + "/" + task.ID
+			task.Title += " (" + p.RunID + ")"
+			b.Tasks = append(b.Tasks, task)
+		}
+	}
+
 	b.Waiting = runWaiting(in)
 	b.Approvals = flowApprovals(in)
 	b.Inbox = flowInbox(in)
 	b.Activity = flowActivity(in)
 	w.collectManualAttempts(b, in.panel)
 	b.Steps = stepsView(in.steps, in.lastCall, in.stepsModel, in.now)
+	if in.chatBlocksPlanning() {
+		return in.plannerError
+	}
+	return ""
 }
 
 // flowInputs gathers what the flow collector reads, once per frame.
 func (w *Workspace) flowInputs() flowIn {
 	state := w.GetUIState()
 	in := flowIn{now: boardNow(), version: w.buildVersion(), project: filepath.Base(w.providerRoot())}
+	if runs := w.manualRunHistory.Load(); runs != nil {
+		in.manualRuns = *runs
+	}
 	in.chatStartFailed = w.marshalMCPLaunchFailure() != ""
-	p := state.Marshal
+	in.plannerError = w.plannerPaneError()
+	p := w.currentFlowPanel(state)
 	in.hasRun = p != nil
 	if p == nil {
 		p = &MarshalPanel{}
+	}
+	if detail, failed := strings.CutPrefix(p.Note, "planning failed: "); failed {
+		in.plannerError = firstNonEmpty(in.plannerError, hideMarshalProtocol(w.redactedLabel(cleanBoard(detail))))
 	}
 	in.panel = p
 	in.run = p.run
@@ -53,30 +81,41 @@ func (w *Workspace) flowInputs() flowIn {
 		in.run.State = p.State
 	}
 	v := w.stopVisual(p)
+	v.board.ManualReviewing = w.runningManualReviews(p)
 	v.now = in.now
 	v.board.Inbox = w.boardInbox()
-	v.gates = w.ownerGates(state.Marshal)
+	v.gates = w.ownerGates(p)
 	v.ask, v.req, v.change, v.next = w.currentAsk(), w.currentReq(), w.currentChange(), w.currentNext()
 	v.guard, _, _, _ = w.guardPaint()
 	in.v = v
+	in.archPending = w.architectureAcceptPending()
 	in.planning = w.planningNow(!in.hasRun, state.Goal)
 	if goal, ok := w.activeGoalNow(!in.hasRun, state.Goal); ok {
 		in.goalGiven, in.goalSince, in.goalText = true, goalStartedAt(goal), goalSummaryText(goal)
+		in.goal = goal
 	}
 	if in.planning || in.goalGiven {
 		in.milestone = w.milestone.Load()
 	}
+	architectureNext := false
+	for _, gate := range v.gates {
+		architectureNext = architectureNext || gate.next
+	}
 	if snap := w.archSnapshotNow(); snap.Loaded {
+		in.archAnswering = snap.Status.Answering
 		in.archRev, in.archAccepted = snap.Status.Revision, snap.Status.Accepted
 		if !in.hasRun && (in.goalGiven || in.planning) {
 			switch {
 			case snap.Status.Answering:
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "the Marshal is answering your request"}}
+			case architectureNext:
+				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageTasks, Now: "planning the tasks"}}
 			case in.planning && (in.milestone == nil || in.milestone.Step < stageTasks):
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageTasks, Now: "planning the tasks"}}
 			case snap.Status.OwnerAccepted:
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "applying the architecture you accepted", Applying: true}}
 			case snap.Status.Exists && !snap.Status.Accepted:
+				in.archReviewReady = true
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "the architecture is ready for you to accept", OwnerTurn: true}}
 			}
 		}
@@ -98,6 +137,7 @@ func (w *Workspace) flowInputs() flowIn {
 	}
 	in.chatBlocked, in.chatWaiting = w.chatDecisions()
 	in.chatAsked = w.boardChatAsked()
+	in.chatPrompt = w.terminalChatPrompt()
 	in.milestone = w.timedMilestone(in)
 	w.applyManualFlow(&in)
 	in.limits, in.globalCap = marshal.EffectiveWorkerLimits(in.run.Settings)
@@ -123,6 +163,18 @@ func (w *Workspace) flowInputs() flowIn {
 	return in
 }
 
+// A closed Manual run can still be the last published panel when the next
+// goal is saved. Show the new goal while the closed run remains in history.
+func (w *Workspace) currentFlowPanel(state UIState) *MarshalPanel {
+	p := state.Marshal
+	if p != nil && p.State == marshal.Closed && w.manualModeSeen.Load() {
+		if _, active := w.activeGoalNow(true, state.Goal); active {
+			return nil
+		}
+	}
+	return p
+}
+
 // marshalModelLabel is "claude opus-5.5", or whichever half is known.
 func marshalModelLabel(provider, model string) string {
 	label := ""
@@ -144,7 +196,7 @@ func firstSet(s ...string) string {
 
 // liveLane reports whether a lane has a worker running its task.
 func liveLane(l boardmodel.Lane) bool {
-	return l.State != boardmodel.LaneIdle && l.State != boardmodel.LaneParked && l.State != boardmodel.LaneLost
+	return (l.State == boardmodel.LaneWorking || l.State == boardmodel.LaneRework) && l.Liveness.Process != app.ProcessExited
 }
 
 // timedMilestone times the state actually shown, including new proposals at

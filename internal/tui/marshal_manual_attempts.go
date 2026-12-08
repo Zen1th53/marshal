@@ -5,12 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 var errManualAttemptFinished = errors.New("This Manual attempt is no longer running.")
@@ -23,11 +27,66 @@ func (w *Workspace) manualAttempts(ctx context.Context, runID string) []marshal.
 	return attempts
 }
 
+// readManualReviewOutcomes loads the durable verdicts alongside a run snapshot.
+func readManualReviewOutcomes(ctx context.Context, st *store.Store, p *MarshalPanel) map[string]string {
+	if st == nil || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return nil
+	}
+	outcomes := make(map[string]string)
+	for _, task := range p.run.Tasks {
+		if task.ResultCommit == "" || task.State == marshal.Dispatched {
+			continue
+		}
+		review, err := st.GetMarshalReview(ctx, p.RunID, task.PlanTaskID, app.MarshalReviewAttempt(task))
+		if err == nil {
+			if outcome := app.ManualReviewOutcome(review.Value.Verdict, task.State); outcome != "" {
+				outcomes[task.PlanTaskID] = outcome
+			}
+		}
+	}
+	return outcomes
+}
+
+// runningManualReviews is the tasks of a Manual run whose review attempt is
+// open now, as a non-nil set (empty when none), and nil outside Manual.
+func (w *Workspace) runningManualReviews(p *MarshalPanel) map[string]bool {
+	if p == nil || p.RunID == "" || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return nil
+	}
+	running := map[string]bool{}
+	for _, a := range w.manualAttempts(context.Background(), p.RunID) {
+		if a.Stage == "review" && a.Finished.IsZero() {
+			running[a.TaskID] = true
+		}
+	}
+	return running
+}
+
 func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 	if p == nil || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		return
 	}
 	attempts := w.manualAttempts(w.workers.context(), p.RunID)
+	// Older attempt records only say "completed". Match the current
+	// review to the latest such attempt since the current build started.
+	latestBuild := make(map[string]time.Time)
+	for _, ev := range p.Board.Events {
+		if ev.Type == events.EventTypeMarshalTaskDispatched {
+			latestBuild[ev.TaskID] = ev.At
+		}
+	}
+	seenReview := make(map[string]bool)
+	for i := range attempts {
+		a := &attempts[i]
+		if a.Stage == "review" && !a.Finished.IsZero() && !seenReview[a.TaskID] {
+			seenReview[a.TaskID] = true
+			if a.Outcome == "completed" && !a.Started.Before(latestBuild[a.TaskID]) {
+				a.Outcome = firstSet(p.manualReviews[a.TaskID], a.Outcome)
+			}
+		}
+		a.Phase = w.webSecret(a.Phase)
+		a.Outcome = w.webSecret(a.Outcome)
+	}
 	for i := range b.Tasks {
 		t := &b.Tasks[i]
 		for _, a := range attempts {
@@ -110,6 +169,10 @@ func (w *Workspace) stopManualAttemptKey(event KeyEvent) bool {
 	}
 	a, ok := w.runningManualAttempt(w.workers.context())
 	if !ok {
+		if w.manualModeSeen.Load() && w.manualStage.Load() == nil && w.planning.Swap(false) {
+			w.memoryAnswer("Cleared the planning stage. No Manual step was running.", false)
+			return true
+		}
 		return false
 	}
 	w.startBackground(w.workers.context(), func(ctx context.Context) {

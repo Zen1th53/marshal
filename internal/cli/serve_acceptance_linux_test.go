@@ -150,7 +150,7 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 				if !c.MutationsEnabled() {
 					return fmt.Errorf("socket proof failed: %s", c.ExclusionReason())
 				}
-				return api.NewConfinedOperatorServer(r, h, c).WithBoardLinks(b.Link).Serve(ctx, path)
+				return api.NewConfinedOperatorServer(r, h, c).WithBoardLinks(b.Link, b.LinkReused).Serve(ctx, path)
 			},
 		})
 	}()

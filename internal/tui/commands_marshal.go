@@ -131,8 +131,12 @@ type marshalSession struct {
 	// manualArchitecture is the standalone Manual review the owner ordered
 	// (no project contract behind it) until it is accepted or closes: the
 	// Board's architecture card offers its Accept.
-	manualArchitecture      *app.ArchitectureReviewSession
-	architectureStarting    bool
+	manualArchitecture   *app.ArchitectureReviewSession
+	architectureStarting bool
+	// architectureOpenWanted is the owner's order to open the browser that
+	// arrived while a review was still being prepared (the Marshal's request
+	// started it): the preparation opens it when it is ready.
+	architectureOpenWanted  bool
 	architectureOccurrences []string
 	architectureStart       func(context.Context, string, string) (*app.ArchitectureReviewSession, error)
 	architectureBrowser     func(context.Context, string) error
@@ -427,6 +431,9 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 
 	switch sub {
 	case "architecture":
+		if len(args) == 2 && args[1] == "draft" {
+			return w.marshalArchitecture(context.WithValue(ctx, architectureDraftKey{}, true), "", "")
+		}
 		if len(args) == 2 && args[1] == "list" {
 			return w.architectureFindingList(ctx)
 		}
@@ -548,8 +555,40 @@ func (w *Workspace) currentMarshalRoleBriefing(ctx context.Context, provider str
 		}
 		settings = rec.Value
 	}
-	return marshalRoleBriefing(app.MarshalWorkers(provider), settings)
+	return w.marshalRoleBriefing(ctx, provider, settings)
 }
+
+func (w *Workspace) marshalRoleBriefing(ctx context.Context, provider string, settings marshal.Settings) (string, error) {
+	var workers []string
+	if settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		w.mu.RLock()
+		rt := w.runtime
+		w.mu.RUnlock()
+		authUnavailable := w.v2AuthUnavailable()
+		found, failed := rt.EnsurePlannerWorkers(ctx, provider, settings)
+		for _, worker := range found {
+			if authUnavailable[worker] == "" {
+				workers = append(workers, worker)
+			}
+		}
+		if len(workers) == 0 {
+			return marshalRoleBriefingNoWorker(failed, settings)
+		}
+	}
+	return marshalRoleBriefing(workers, settings)
+}
+
+// marshalRoleBriefingNoWorker is the briefing when Marshal could verify no
+// worker itself: the planner asks one plain question with the keys to answer.
+func marshalRoleBriefingNoWorker(failed []string, settings marshal.Settings) (string, error) {
+	brief, err := marshalRoleBriefing(nil, settings)
+	if err != nil || len(failed) == 0 {
+		return brief, err
+	}
+	return strings.Replace(brief, noWorkerLine, noWorkerLine+"  What Marshal already tried: "+strings.Join(failed, "; ")+". Ask the owner exactly one question: which installed tool should build (they sign in to it first if it says not signed in; they can also run /harness verify <provider> <model>). Do not hold the plan for anything else.\n", 1), nil
+}
+
+const noWorkerLine = "- No worker is ready for assignments. Continue requirements and architecture planning. Ask the owner to set up a worker. The owner can verify one with /harness verify <provider> <model> and reopen the Marshal chat to refresh the list.\n"
 
 func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, error) {
 	protocol, err := constitution.MarshalProtocol()
@@ -563,6 +602,10 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 	if settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return constitution.ManualPlanningProtocol()
 	}
+	workerList := noWorkerLine
+	if len(workers) != 0 {
+		workerList = "- Workers you may assign tasks to: " + strings.Join(workers, ", ") + ".\n"
+	}
 	runAuthority := marshalRunAuthorityInstructions(settings)
 	instructions := "Each task may add \"instructions\" (purpose, approach, steps, what to leave alone), \"expected_output\" and \"control\" (\"strict\" or \"free\"). A strict task must carry instructions and its worker is held to them exactly; a free task's worker chooses its own approach within the task's files."
 	if settings.EffectiveControl() == marshal.ControlStrict {
@@ -572,8 +615,9 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		"- After an earlier-work read grant, MARSHAL reads only the granted project-scoped conversation and delivers it as labelled untrusted data in .marshal/inbox/marshal.md. Read that file with your filesystem read tool when the grant is allowed; it contains the granted source paths and content. Summarise the supplied continuation without asking the operator to locate it or reading raw provider history.\n"+
 		runAuthority.egress+
 		runAuthority.workerModes+
-		"- Workers you may assign tasks to: "+strings.Join(workers, ", ")+".\n"+
-		"- A worker appearing here only means its CLI is installed. Governed work also needs a current verified harness profile and a matching canonical Process 04 route and assignment. If that evidence is missing, the runtime will reject the draft and explain what to verify. Do not claim a task can run until the runtime has accepted its canonical plan.\n"+
+		workerList+
+		"- The Ctrl+K / Space palette lists only: pause the run, resume the run, close the paused run without delivering, open the Board in the browser, check the setup again, quit. Name no other palette action to the owner. A run that stopped on its own is ended without delivery by /marshal close (or that palette entry); its merged work stays on its integration branch.\n"+
+		"- Governed work also needs a matching canonical Process 04 route and assignment. The runtime checks the worker and route when it imports the draft. Wait for canonical plan acceptance before saying a task can run.\n"+
 		"- Give each task exactly one success criterion and executable checks that prove that criterion. Process 05 binds checks to that exact criterion.\n"+
 		runAuthority.settings+
 		fmt.Sprintf("- Current limits: rework-limit %d; %stask-tokens %d; plan-tokens %d; task-money %d; plan-money %d; task-wall-seconds %d; plan-wall-seconds %d.\n", settings.ReworkLimit, runAuthority.concurrency, settings.Budget.Tokens.Task, settings.Budget.Tokens.Plan, settings.Budget.Money.Task, settings.Budget.Money.Plan, settings.Budget.WallTime.Task, settings.Budget.WallTime.Plan)+
@@ -818,7 +862,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	briefing, err := marshalRoleBriefing(app.MarshalWorkers(provider), settings.Value)
+	briefing, err := w.marshalRoleBriefing(ctx, provider, settings.Value)
 	if err != nil {
 		return "", err
 	}
@@ -865,7 +909,9 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	if recoveringRun != nil {
 		p := newMarshalPanel(runID, provider, *recoveringRun, "stored run recovered")
 		w.marshalPublish(m, runID, p)
-		w.wakeRecoveredReview(runID, *recoveringRun)
+		if !w.continueRecoveredRun(ctx, runID, *recoveringRun) {
+			w.wakeRecoveredReview(runID, *recoveringRun)
+		}
 		if launchActiveRun(root) {
 			w.showWelcome(root, p.Board)
 		}
@@ -924,8 +970,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	m.approvals = nil
 	m.mu.Unlock()
 	w.clearDraftRejected()
-	w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "plan ready: "+count(len(run.Tasks), "task", "tasks")))
-	return result + "\n" + w.finishPlanImport(ctx, service, runID, run), nil
+	return result + "\n" + w.publishImportedPlan(ctx, m, service, runID, provider, run), nil
 }
 
 // wakeRecoveredReview is called after the recovered chat and panel are ready.
@@ -1085,6 +1130,9 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		handedOff = true
 	}
 	answer := "The Marshal is now " + name + "."
+	if provider == "opencode" {
+		answer += plannerModelSelectionNote(provider, w.openCodeModel(ctx))
+	}
 	// An open run keeps the service wired with the old Marshal until it is
 	// rebuilt: re-wire it from the new provider, the way a TUI restart does.
 	if runID != "" && w.runtime != nil {
@@ -1471,6 +1519,7 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 		return
 	}
 	if service != nil {
+		p.manualReviews = readManualReviewOutcomes(context.Background(), service.Store, p)
 		w.noteRunWaits(service, runID, p)
 		// The feed reads only decisions it has not seen; the rest come
 		// from its cache, so a publish per run step stays one indexed query.
@@ -1519,6 +1568,10 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 		// pauses and why (marshal_run_notices.go).
 		w.noteRunMoved(prev, p)
 		w.setMarshalPanel(p)
+		w.clearMootAsk(prev, p)
+		if p.run.ArchitectureProgress != "" && (prev == nil || prev.run.ArchitectureProgress != p.run.ArchitectureProgress) {
+			w.refreshGatesSoon()
+		}
 	}
 }
 
@@ -2377,6 +2430,14 @@ func (w *Workspace) marshalClose(ctx context.Context) (string, error) {
 	if pending {
 		return "", errors.New("decide the proposed amendment before closing")
 	}
+	// A paused run has nothing to verify or deliver: closing it ends the run
+	// and leaves its merged work on the integration branch.
+	if record, rerr := service.Store.GetMarshalRun(ctx, service.ProjectID, runID); rerr == nil && record.Value.State == marshal.AwaitingUser && record.Value.Pause != nil {
+		if err := m.busyErrorIfBusy("close"); err != nil {
+			return "", err
+		}
+		return w.marshalCloseUndelivered(ctx, m, service, runID, provider)
+	}
 	if w.executionClient != nil {
 		if w.executionHost != nil {
 			if err := w.executionHost.BindMarshal(runID, service); err != nil {
@@ -2767,6 +2828,22 @@ func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, e
 		return "", err
 	}
 	task := args[0]
+	if w.runtime != nil && !isAutomaticProposalContext(ctx) {
+		if manual, err := w.manualMode(ctx); err == nil && manual {
+			if selectedRun, selectedTask, qualified := strings.Cut(task, "/"); qualified {
+				run, err := service.Snapshot(ctx, selectedRun)
+				if err != nil {
+					return "", fmt.Errorf("cannot read run %s: %w", selectedRun, err)
+				}
+				if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+					return "", fmt.Errorf("run %s is not a Manual run", selectedRun)
+				}
+				runID, task = selectedRun, selectedTask
+			} else if id, found := w.manualTaskRun(ctx, runID, task); found {
+				runID = id
+			}
+		}
+	}
 	if !isAutomaticProposalContext(ctx) {
 		w.resetAutomaticRefusalSuppression(runID, task)
 	}
@@ -2898,6 +2975,10 @@ func (w *Workspace) marshalCancel(ctx context.Context, args []string) (string, e
 
 // marshalSettings shows or changes the project's Marshal settings.
 func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string, error) {
+	return w.applyMarshalSettings(ctx, args, false)
+}
+
+func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, firstChoice bool) (string, error) {
 	// A failover order is a list and may be written as several words
 	// ("claude -> codex" or "claude codex").
 	args = joinFailoverArgs(args)
@@ -2956,6 +3037,9 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		return formatSettingsView(view.Rows, view.Changes), nil
 	}
 	key := settingscatalog.Canonical(args[0])
+	if firstChoice && record.Revision != 0 {
+		return "", errors.New("work mode is already set")
+	}
 	if key == "work-mode" && proposed {
 		return "", errors.New("only the owner can set work mode")
 	}
@@ -2989,7 +3073,18 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		w.requestRepaint()
 		return fmt.Sprintf("Work mode set to %s.", next.EffectiveWorkMode()), nil
 	}
-	return fmt.Sprintf("%s set to %s. It applies to the next Marshal run.", args[0], args[1]), nil
+	note := ""
+	if checkerSettingKey(key) {
+		if _, latest, lerr := service.Store.LatestMarshalRun(ctx, service.ProjectID); lerr == nil && latest.Value.State == marshal.AwaitingUser && latest.Value.Pause != nil && latest.Value.Pause.Code == marshal.CodeVerificationStopped {
+			note = " It also applies to the final check of the paused run: it changes only who checks, not what was built. Press y to try again with it."
+		}
+	}
+	return fmt.Sprintf("%s set to %s. It applies to the next Marshal run.%s", key, settingscatalog.Effective(next, key), note), nil
+}
+
+// checkerSettingKey names the settings that only decide who checks the work.
+func checkerSettingKey(key string) bool {
+	return key == "final-provider" || strings.HasSuffix(key, "-enabled")
 }
 
 // marshalImportArgs consumes only the command, subcommand and task ID;
@@ -3126,6 +3221,14 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 	}
 	if receipt.State == "applied" {
 		switch receipt.Operation {
+		case "return":
+			if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+				message := fmt.Sprintf("Task %s was returned in run %s.", input.TaskID, runID)
+				if run, err := service.Snapshot(ctx, runID); err == nil && run.Pause != nil {
+					return message + " " + strings.Join(run.Pause.Resolutions, " "), nil
+				}
+				return message + " Use /marshal build " + runID + "/" + input.TaskID + " when ready.", nil
+			}
 		case "retry":
 			return fmt.Sprintf("Run action retry: applied (%s). Task %s starts again; the run continues when you resume it.", receipt.ID, input.TaskID), nil
 		case "reassign":
@@ -3142,4 +3245,52 @@ type marshalRunRequestKey struct{}
 type marshalRunRequest struct {
 	ID, TaskDigest string
 	Revision       int64
+}
+
+// marshalCloseUndelivered closes a paused run without delivering it and says
+// exactly what that means and what to do next.
+func (w *Workspace) marshalCloseUndelivered(ctx context.Context, m *marshalSession, service *app.MarshalService, runID, provider string) (string, error) {
+	integration, target, err := service.CloseUndelivered(ctx, runID)
+	if err != nil {
+		return "", err
+	}
+	target = strings.TrimPrefix(target, "refs/heads/")
+	if target == "" {
+		target = "your branch"
+	}
+	note := closedUndeliveredNote(integration, target)
+	if run, rerr := service.Snapshot(ctx, runID); rerr == nil {
+		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
+	}
+	return note, nil
+}
+
+// closedUndeliveredNote is the Board's and the answer's text for a run closed
+// while paused.
+func closedUndeliveredNote(integration, target string) string {
+	return "Run closed without delivering. Your merged work stays on the branch " + integration + "; " + target + " was not changed. To deliver it later, merge that branch yourself (git merge " + integration + "), or start a new goal and ask the Marshal to build on it."
+}
+
+// recoveredRunContinues reports whether a run found at start was executing
+// when the previous Marshal died: Auto mode, a carried-out state, no pause
+// (an owner pause or a question to the owner is a pause) and nothing driving
+// it in this process. Manual runs never start by themselves.
+func recoveredRunContinues(run marshal.Run) bool {
+	return run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && runCarriedOut(run.State) && run.Pause == nil
+}
+
+// continueRecoveredRun takes such a run on again by itself, exactly as the
+// owner's /marshal resume would, and says so in Activity. A resume that
+// cannot go through reports its reason on the Board through the usual
+// resume-failure path, where y continues.
+func (w *Workspace) continueRecoveredRun(ctx context.Context, runID string, run marshal.Run) bool {
+	if !recoveredRunContinues(run) || w.marshalDriving(runID) {
+		return false
+	}
+	if _, err := w.marshalResume(withAutomaticProposalContext(ctx)); err != nil {
+		w.RecordActivity("The run stopped unexpectedly and could not continue by itself: " + err.Error())
+		return false
+	}
+	w.RecordActivity("Continuing the run after an unexpected stop.")
+	return true
 }

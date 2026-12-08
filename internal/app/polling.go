@@ -51,7 +51,8 @@ type PollingService struct {
 	quotaMu sync.Mutex
 	quotas  []usage.Quota
 	// kicks asks each account's poller for an explicit refresh.
-	kicks []chan chan LimitRefreshResult
+	kicks      []chan chan LimitRefreshResult
+	workerDone []chan struct{}
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc
@@ -80,11 +81,13 @@ func (r *Runtime) StartPollingService(ctx context.Context) *PollingService {
 	if r.closed {
 		return nil
 	}
-	if r.pollingService == nil {
-		r.pollingService = NewPollingService(r)
-		r.pollingService.Start(ctx)
+	service := r.pollingService.Load()
+	if service == nil {
+		service = NewPollingService(r)
+		service.Start(ctx)
+		r.pollingService.Store(service)
 	}
-	return r.pollingService
+	return service
 }
 
 func NewPollingService(runtime *Runtime) *PollingService {
@@ -142,19 +145,22 @@ func NewPollingServiceWithOptions(options PollingOptions) *PollingService {
 		policy.PackageTempWindowSeconds = defaults.PackageTempWindowSeconds
 	}
 	kicks := make([]chan chan LimitRefreshResult, len(options.QuotaJobs))
+	workerDone := make([]chan struct{}, len(kicks))
 	for i := range kicks {
 		kicks[i] = make(chan chan LimitRefreshResult, 1)
+		workerDone[i] = make(chan struct{}, 1)
 	}
 	return &PollingService{
-		kicks:     kicks,
-		quotaJobs: slices.Clone(options.QuotaJobs),
-		quotas:    make([]usage.Quota, len(options.QuotaJobs)),
-		host:      options.Host,
-		hostEvery: options.HostEvery,
-		hub:       options.Hub,
-		now:       options.Now,
-		ring:      hostwatch.NewRing(hostHealthRingSize),
-		policy:    policy,
+		kicks:      kicks,
+		workerDone: workerDone,
+		quotaJobs:  slices.Clone(options.QuotaJobs),
+		quotas:     make([]usage.Quota, len(options.QuotaJobs)),
+		host:       options.Host,
+		hostEvery:  options.HostEvery,
+		hub:        options.Hub,
+		now:        options.Now,
+		ring:       hostwatch.NewRing(hostHealthRingSize),
+		policy:     policy,
 	}
 }
 

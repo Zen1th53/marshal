@@ -1,11 +1,13 @@
 package webboard
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // spend posts link's secret to /api/session as the owner's page does.
@@ -56,11 +58,9 @@ func TestLinkSecretIsNotAnAPISecret(t *testing.T) {
 	}
 }
 
-// A link works once: spending it gives the page the API secret, and the same
-// link spent again is refused and shuts every page out (the API secret is
-// replaced), since something other than the owner's page used it first.
+// A replay revokes access. Only a fresh terminal link restores it.
 // Each Link is a fresh one, so two opens (two tabs) each have their own.
-func TestLinkWorksOnceAndASecondUseShutsPagesOut(t *testing.T) {
+func TestLinkReplayRefusedUntilOwnerRecovers(t *testing.T) {
 	s := startTest(t, nil)
 	secret := linkSecret(t, s)
 	second := linkSecret(t, s)
@@ -86,6 +86,10 @@ func TestLinkWorksOnceAndASecondUseShutsPagesOut(t *testing.T) {
 	if r := get(t, s, "GET", "/api/board", "", got.Session); r.StatusCode != http.StatusOK {
 		t.Fatalf("a second tab shut the first out: %d", r.StatusCode)
 	}
+	_, stream := openStream(t, s, got.Session)
+	if _, ok := nextBoard(t, stream, frameWait*3); !ok {
+		t.Fatal("no initial board event")
+	}
 	fresh := linkSecret(t, s)
 	if fresh == secret {
 		t.Fatal("a spent link was handed out again")
@@ -99,16 +103,99 @@ func TestLinkWorksOnceAndASecondUseShutsPagesOut(t *testing.T) {
 		!strings.Contains(refusal.Text, "already used") || !strings.Contains(refusal.Text, "Press w in the terminal") {
 		t.Fatalf("refusal %+v %v", refusal, err)
 	}
-	if r := get(t, s, "GET", "/api/board", "", got.Session); r.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("a page that spent a reused link kept access: %d", r.StatusCode)
+	for _, path := range []string{"/api/board", "/api/events", "/api/memory", "/api/memory/record", "/api/report", "/api/architecture/review", "/api/details"} {
+		if r := get(t, s, "GET", path, "", got.Session); r.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s still accepted the revoked bearer: %d", path, r.StatusCode)
+		}
 	}
+	if r := get(t, s, "POST", "/api/act", "", got.Session); r.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the revoked session could still send actions: %d", r.StatusCode)
+	}
+	select {
+	case event := <-stream:
+		if event.event != "link-reused" || !strings.Contains(event.data, "Press w") {
+			t.Fatalf("existing stream sent event %q, want link-reused", event.event)
+		}
+	case <-time.After(frameWait * 3):
+		t.Fatal("existing stream did not report revocation")
+	}
+	select {
+	case event, ok := <-stream:
+		if ok {
+			t.Fatalf("revoked stream stayed open: %+v", event)
+		}
+	case <-time.After(frameWait * 3):
+		t.Fatal("revoked stream did not close")
+	}
+	oldSession := got.Session
 	// The owner opens a fresh link and is in again.
-	r = spend(t, s, fresh)
+	if r := spend(t, s, fresh); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("pre-replay unused link remained valid: %d", r.StatusCode)
+	}
+	r = spend(t, s, linkSecret(t, s))
 	if err := json.NewDecoder(r.Body).Decode(&got); err != nil || r.StatusCode != http.StatusOK {
 		t.Fatalf("fresh link: %d %v", r.StatusCode, err)
 	}
 	if r := get(t, s, "GET", "/api/board", "", got.Session); r.StatusCode != http.StatusOK {
 		t.Fatalf("the fresh page's API secret: %d", r.StatusCode)
+	}
+	if r := get(t, s, "GET", "/api/board", "", oldSession); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("recovery kept the previous credential valid: %d", r.StatusCode)
+	}
+	if r := spend(t, s, secret); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("known spent link: %d", r.StatusCode)
+	}
+	if r := get(t, s, "GET", "/api/board", "", got.Session); r.StatusCode != http.StatusOK {
+		t.Fatalf("a replay from an earlier session revoked the fresh bearer: %d", r.StatusCode)
+	}
+
+}
+
+func TestReplayRefusesReportAlreadyBeingBuilt(t *testing.T) {
+	s := startTest(t, nil)
+	started, resume := make(chan struct{}), make(chan struct{})
+	s.ConfigureReport(func(ctx context.Context) (ReportView, error) {
+		close(started)
+		select {
+		case <-resume:
+			return ReportView{ID: "MR-ABCDEFGH", FileName: "marshal-report-MR-ABCDEFGH.md", Text: "private report"}, nil
+		case <-ctx.Done():
+			return ReportView{}, ctx.Err()
+		}
+	})
+	secret := linkSecret(t, s)
+	var session struct{ Session string }
+	if err := json.NewDecoder(spend(t, s, secret).Body).Decode(&session); err != nil || session.Session == "" {
+		t.Fatalf("spend: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	q, err := http.NewRequestWithContext(ctx, "GET", "http://"+s.Addr()+"/api/report", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Header.Set("Authorization", "Bearer "+session.Session)
+	done := make(chan int, 1)
+	go func() {
+		r, err := noRedirect.Do(q)
+		if err != nil {
+			done <- 0
+			return
+		}
+		defer r.Body.Close()
+		done <- r.StatusCode
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("report build did not start")
+	}
+	if r := spend(t, s, secret); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("replay: %d", r.StatusCode)
+	}
+	close(resume)
+	if status := <-done; status != http.StatusUnauthorized {
+		t.Fatalf("in-flight report was not refused: %d", status)
 	}
 }
 

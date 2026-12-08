@@ -62,7 +62,19 @@ func (r *Runtime) selectProcess05TaskLane(ctx context.Context, s *MarshalService
 	if err := r.Execution().Engine().SetTaskLaneParent(ctx, parent.RunID, run.BaseCommit); err != nil {
 		return nil, process05PausedSince(ctx, r, parent.RunID, req.Task.PlanTaskID, err)
 	}
-	lane, err := r.Execution().Engine().OpenTaskLaneRework(ctx, parent.RunID, req.Task.PlanTaskID, req.Task.BaseCommit, taskLaneRework(req.Task))
+	rework := taskLaneRework(req.Task)
+	if rework > 0 {
+		// A rework is built on the run's current merged work (admitLaunchBase
+		// pinned it above). When siblings merged since the previous attempt,
+		// its base moved forward: the engine records the advance, so the
+		// next lane opens there instead of refusing every retry.
+		if current, err := r.Execution().Engine().GetRun(ctx, parent.RunID); err == nil && current.TaskLanes[req.Task.PlanTaskID] != "" {
+			if err := r.Execution().Engine().AdvanceTaskLaneBase(ctx, parent.RunID, req.Task.PlanTaskID, req.Task.BaseCommit); err != nil {
+				return nil, process05PausedSince(ctx, r, parent.RunID, req.Task.PlanTaskID, err)
+			}
+		}
+	}
+	lane, err := r.Execution().Engine().OpenTaskLaneRework(ctx, parent.RunID, req.Task.PlanTaskID, req.Task.BaseCommit, rework)
 	if err != nil {
 		return nil, process05PausedSince(ctx, r, parent.RunID, req.Task.PlanTaskID, err)
 	}

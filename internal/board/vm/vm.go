@@ -6,6 +6,7 @@
 package vm
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -51,6 +52,8 @@ type Board struct {
 	Plan    Plan
 	Lanes   Lanes
 	Tasks   []Task
+
+	Architecture *ArchitectureStatus
 	// Waiting is why the run as a whole does not move (a pause, a lease,
 	// admission); nil while it moves.
 	Waiting *Waiting
@@ -75,6 +78,13 @@ type Board struct {
 
 	// MarshalSays is the Marshal chat's last turn to the owner.
 	MarshalSays MarshalSays
+}
+
+// ArchitectureStatus describes the architecture review for the current goal.
+type ArchitectureStatus struct {
+	Revision      int64 `json:"revision"`
+	Accepted      bool  `json:"accepted"`
+	OwnerAccepted bool  `json:"ownerAccepted,omitempty"`
 }
 
 // MarshalSays is the final text of the Marshal's last chat turn: assistant
@@ -110,22 +120,32 @@ type TopBar struct {
 	Run            string // empty: no run
 	State          string // RUNNING, PLANNING, READY, YOUR TURN, 2 PAUSED ...
 	StateTone      Tone
-	Workers        int // running worker processes
+	Workers        int // building worker lanes
+	Reviewing      int // hand-ins in review
 	Inbox          int
 	Clock          time.Time
+}
+
+func (t TopBar) WorkCounts() string {
+	return fmt.Sprintf("%d building · %d reviewing", t.Workers, t.Reviewing)
 }
 
 // NowLine is row 1: what the Marshal does, what the work does, what is
 // needed from the owner. FromYou is never empty: "nothing" is an answer.
 type NowLine struct {
-	Marshal   string
-	Work      string
-	FromYou   string
-	FromYouOK bool // true: nothing needed (green); false: owner action (yellow)
+	ManualDelivered  bool
+	VerificationNext string
+	Marshal          string
+	Work             string
+	FromYou          string
+	FromYouOK        bool // true: nothing needed (green); false: owner action (yellow)
 	// ChatAsked is set when FromYou is the Marshal's question in its chat:
 	// its last turn ended asking the owner something and the chat's input
 	// sits idle, so the answer is typed in the chat, not on a card.
-	ChatAsked bool
+	ChatAsked           bool
+	ChatPrompt          string // provider dialog that must be answered in the terminal chat
+	ChatQueued          bool   // an owner message is waiting to reach the chat
+	ArchitecturePending bool   // the owner still needs to accept the architecture
 }
 
 // ChatAskedLine is FromYou while the Marshal waits on its question in chat.
@@ -133,9 +153,10 @@ const ChatAskedLine = "the Marshal asked you something in chat"
 
 // Web is the Web Board's state, for the line that says where it is.
 type Web struct {
-	Running   bool // the server is up
-	Opened    bool // the browser was opened on it
-	NoDisplay bool // no display here: the link must be opened by hand (/marshal web)
+	Running    bool // the server is up
+	Opened     bool // the browser was opened on it
+	NoDisplay  bool // no display here: the link must be opened by hand (/marshal web)
+	LinkReused bool // the browser bearer was revoked after link reuse
 }
 
 // Marshal is the Marshal pane and the Marshal segment of the top bar.
@@ -160,9 +181,10 @@ type Marshal struct {
 
 // Stage is one step of the plan pipeline.
 type Stage struct {
-	Name  string
-	State string // done, skipped (Manual: not asked for), current, todo
-	Note  string // "5/12", "6m"
+	Name        string
+	State       string // done, skipped (Manual: not asked for), current, todo
+	Note        string // "5/12", "6m"
+	ReviewReady bool   // a saved architecture proposal is waiting for Accept
 }
 
 // Plan is the Plan pane.
@@ -353,6 +375,7 @@ type LimitRow struct {
 	Source      string    // "codex session log", "agy /usage", "agy models", "not reported by the CLI", "not checked"
 	Drives      bool      // this row decides State: the tightest window of the model the provider runs, or one at 0%
 	Label       string
+	OtherModel  bool // this window does not apply to the provider row’s model
 	ExactLeft   *float64
 	Duration    time.Duration
 }

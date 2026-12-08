@@ -6,6 +6,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -93,6 +94,10 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	case decisionArchitecture:
 		switch {
 		case event.Type == KeyEnter:
+			if d.gate.autoReview {
+				w.memoryAnswer(autoArchitectureReviewLine, false)
+				return true
+			}
 			if d.feedback.BlocksAccept {
 				w.memoryAnswer(architecturereview.RequestUIStrings(d.feedback.Language)["accept_open_request"], false)
 				return true
@@ -128,11 +133,11 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			return true
 		case isRune(event, 'c'):
 			reviewURL := w.architectureGateLink(d.gate)
-			if reviewURL == "" {
+			if reviewURL == "" && !d.gate.autoReview {
 				w.copyCardLink("")
 				return true
 			}
-			if w.webBoardIsRemote() {
+			if w.webBoardIsRemote() && !d.gate.autoReview {
 				w.memoryAnswer("Press a to open the hosted architecture review in your browser.", false)
 				return true
 			}
@@ -176,6 +181,22 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			return true
 		}
 	case decisionInbox:
+		if isRune(event, 'y') || isRune(event, 'n') {
+			item, ok := w.inboxItemFor(d.key)
+			if !ok || !item.PlanReviewChoice() {
+				return false
+			}
+			allow := event.Rune == 'y'
+			action := 'd'
+			if allow {
+				action = 'a'
+			}
+			decision := inbox.Decision{RequestKey: item.Request.Key(), Canonical: item.Canonical, Blast: inbox.Blast(item), Action: action, Allow: allow}
+			if err := w.decideInbox(ctx, decision); err != nil {
+				w.memoryAnswer("Plan decision failed: "+err.Error(), true)
+			}
+			return true
+		}
 		if event.Type == KeyEnter || isRune(event, 'a') || isRune(event, 'd') {
 			return w.handleBoardInboxKey(ctx, event)
 		}

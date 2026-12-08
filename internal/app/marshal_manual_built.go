@@ -42,7 +42,7 @@ func (s *MarshalService) ManualBuiltUnreviewed(ctx context.Context, runID, taskI
 		text += ", commit " + commit
 	}
 	text += ") and nothing was reviewed since, so no new build was started." + detail +
-		". To put it on your branch, merge it (" + manualNext("merge", taskID) + "); a review first is optional (" + manualNext("review", taskID) +
+		". To " + manualMergeEffect(run, taskID) + " (" + manualNext("merge", taskID) + "); a review first is optional (" + manualNext("review", taskID) +
 		"). To build it again anyway, say: build " + taskID + " again."
 	return text, true
 }

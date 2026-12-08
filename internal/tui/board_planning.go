@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -24,7 +26,7 @@ func (w *Workspace) planningNow(empty bool, goal model.GoalContract) bool {
 		w.planning.Store(false)
 		return false
 	}
-	if goal.Confirmation == model.ConfirmationCancelled {
+	if w.manualModeSeen.Load() || goal.Confirmation == model.ConfirmationCancelled {
 		return false
 	}
 	snap := w.archSnapshotNow()
@@ -174,13 +176,14 @@ func (w *Workspace) readClosedGoal(ctx context.Context) bool {
 			st, project = &reader, service.ProjectID
 		}
 	}
+	historyChanged := w.readManualRunHistory(ctx, project)
 	id, record, err := st.LatestMarshalRun(ctx, project)
 	prev := w.closedGoal.Load()
 	last := w.lastRun.Load()
 	if err != nil || record.Value.State != marshal.Closed {
 		w.closedGoal.Store(nil)
 		w.lastRun.Store(nil)
-		return prev != nil || last != nil
+		return historyChanged || prev != nil || last != nil
 	}
 	changed := last == nil || last.panel.RunID != id || last.revision != record.Revision
 	if changed {
@@ -190,12 +193,49 @@ func (w *Workspace) readClosedGoal(ctx context.Context) bool {
 		}
 		panel := newMarshalPanel(id, "", record.Value, "last finished run")
 		panel.Board = boardmodel.Project(boardmodel.Snapshot{RunID: id, Run: record.Value}, evs)
+		w.mu.RLock()
+		reviewStore := w.store
+		w.mu.RUnlock()
+		panel.manualReviews = readManualReviewOutcomes(ctx, reviewStore, panel)
 		// Keep only durable final state: there are no live workers or owner requests.
 		w.lastRun.Store(&finishedRun{panel: panel, revision: record.Revision})
 	}
 	goal := record.Value.GoalBinding
 	w.closedGoal.Store(&goal)
-	return changed || prev == nil || *prev != goal
+	return historyChanged || changed || prev == nil || *prev != goal
+}
+
+// readManualRunHistory refreshes the retained runs off the paint path.
+func (w *Workspace) readManualRunHistory(ctx context.Context, project string) bool {
+	w.mu.RLock()
+	st, rt := w.store, w.runtime
+	w.mu.RUnlock()
+	if st == nil && rt != nil {
+		st = rt.Store()
+	}
+	if st == nil {
+		return false
+	}
+	records, err := st.MarshalRuns(ctx, project)
+	if err != nil {
+		return false
+	}
+	previous := w.manualRunHistory.Load()
+	var runs []finishedRun
+	for id, record := range records {
+		if record.Value.Settings.EffectiveWorkMode() != marshal.WorkModeManual || len(record.Value.Tasks) == 0 {
+			continue
+		}
+		runs = append(runs, finishedRun{panel: newMarshalPanel(id, "", record.Value, ""), revision: record.Revision})
+	}
+	sort.Slice(runs, func(i, j int) bool { return runs[i].panel.RunID > runs[j].panel.RunID })
+	if previous != nil && slices.EqualFunc(*previous, runs, func(a, b finishedRun) bool {
+		return a.panel.RunID == b.panel.RunID && a.revision == b.revision
+	}) || previous == nil && len(runs) == 0 {
+		return false
+	}
+	w.manualRunHistory.Store(&runs)
+	return true
 }
 
 // planningMark is the planning milestone the home card shows and since when

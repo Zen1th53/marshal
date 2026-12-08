@@ -20,7 +20,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
@@ -170,7 +169,7 @@ func TestAutoImportsAndDispatchesWhileArchitectureAcceptanceIsPending(t *testing
 		t.Fatal(err)
 	}
 	gitTest(t, r.ProjectRoot(), "switch", "--detach", approved.BaseCommit)
-	if err := s.Close(owned, "auto-run"); !errors.Is(err, projectcontext.ErrReviewPending) {
+	if err := s.Close(owned, "auto-run"); err == nil || !strings.Contains(err.Error(), "delivery awaits an accepted architecture revision") {
 		t.Fatalf("delivery without Accept: %v", err)
 	}
 	if got := gitTest(t, r.ProjectRoot(), "rev-parse", approved.TargetRef); got != approved.BaseCommit {

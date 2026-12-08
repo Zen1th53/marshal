@@ -51,7 +51,9 @@ func validWorkPayload(c Command) bool {
 			return false
 		}
 		switch c.Op {
-		case "manual/goal", "manual/plan", "manual/architecture":
+		case "manual/architecture":
+			return utf8.RuneCountInString(p.Text) <= SayMax
+		case "manual/goal", "manual/plan":
 			return utf8.RuneCountInString(p.Text) <= SayMax && (c.Target.Kind != "project" || strings.TrimSpace(p.Text) != "")
 		default:
 			return p.Text == ""

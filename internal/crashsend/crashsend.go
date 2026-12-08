@@ -370,6 +370,15 @@ func (s *Sender) Pending() ([]bugreport.FailureRecord, error) {
 	return s.unhandled()
 }
 
+// PendingForProject restricts questions to failures recorded in this project.
+func (s *Sender) PendingForProject(root string) ([]bugreport.FailureRecord, error) {
+	root = bugreport.CanonicalProjectRoot(root)
+	records, err := s.Pending()
+	return slices.DeleteFunc(records, func(rec bugreport.FailureRecord) bool {
+		return root == "" || bugreport.CanonicalProjectRoot(rec.ProjectRoot) != root
+	}), err
+}
+
 func (s *Sender) unhandled() ([]bugreport.FailureRecord, error) {
 	ring := &bugreport.Ring{Dir: s.Dir, Now: s.Now}
 	records, err := ring.List()

@@ -14,8 +14,8 @@ import (
 // execution, restart and resume use the lifecycle helper without exceptions.
 func TestTaskRecoveryEntryPoints(t *testing.T) {
 	want := map[string]int{
-		"marshal_lifecycle.go ApplyAmendDraftBound ResetTaskForAmendment":   2,
-		"marshal_lifecycle.go ApplyAmendDraftBound RestoreAmendedTaskState": 1,
+		"marshal_lifecycle.go applyAmendDraftBound ResetTaskForAmendment":   2,
+		"marshal_lifecycle.go applyAmendDraftBound RestoreAmendedTaskState": 1,
 	}
 	got := map[string]int{}
 	files, err := filepath.Glob("*.go")

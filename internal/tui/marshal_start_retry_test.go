@@ -56,6 +56,9 @@ func TestMarshalMStartsFreshCodexChatAfterMCPFailure(t *testing.T) {
 	defer w.Close()
 	w.workDir = root
 	w.AttachRuntime(rt, projectid.ID(rt.ProjectIdentity()))
+	if _, err := w.ExecuteCommand(t.Context(), "/marshal settings work-mode auto"); err != nil {
+		t.Fatal(err)
+	}
 	w.marshalSession().provider = "codex"
 	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
 	w.homeBoard = true

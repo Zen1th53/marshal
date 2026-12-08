@@ -337,7 +337,7 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		}
 	}()
 	if !s.authorized(q) {
-		refuse(w, http.StatusUnauthorized, "Reopen the Board to authenticate.")
+		refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 		return
 	}
 	f, epoch, err := s.currentFrame()
@@ -364,6 +364,7 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	ctx, cancel := context.WithTimeout(q.Context(), actWait)
 	defer cancel()
 	res := s.sink(ctx, a)
+	s.invalidateFrame()
 	if res.Status == "" {
 		res.Status = "done"
 	}

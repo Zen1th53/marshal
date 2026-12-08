@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/model"
 )
@@ -33,5 +35,28 @@ func (w *Workspace) marshalStatus(ctx context.Context) (string, error) {
 			w.setMarshalPanel(panel)
 		}
 	}
-	return marshalStatusText(panel), nil
+	status := marshalStatusText(panel)
+	project := w.projectID
+	if w.runtime != nil {
+		project = w.runtime.ProjectID()
+	}
+	w.readManualRunHistory(ctx, project)
+	if runs := w.manualRunHistory.Load(); runs != nil {
+		var history strings.Builder
+		for _, saved := range *runs {
+			p := saved.panel
+			if panel != nil && panel.RunID == p.RunID {
+				continue
+			}
+			counts := countTasks(p.Board.Tasks)
+			fmt.Fprintf(&history, "\n%s (%s): %d of %d merged", p.RunID, p.State, counts.merged, counts.total)
+			for _, task := range p.Board.Tasks {
+				fmt.Fprintf(&history, "\n  %s/%s · %s · %s", p.RunID, task.ID, task.Title, task.State)
+			}
+		}
+		if history.Len() != 0 {
+			status += "\n\nOther Manual runs" + history.String()
+		}
+	}
+	return status, nil
 }

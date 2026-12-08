@@ -175,6 +175,8 @@ type Resolution struct {
 	Evidence Evidence `json:"evidence"`
 	// Bound reports whether a binding already existed.
 	Bound bool `json:"bound"`
+	// Copied means the original location still holds the same binding.
+	Copied bool `json:"copied,omitempty"`
 	// NeedsRebind reports that the project moved and its binding should be
 	// updated once the user or policy confirms. Rebinding is a write, so it is
 	// never done as part of resolving.
@@ -225,6 +227,7 @@ func Resolve(ctx context.Context, collector Collector, root, marshalDir string) 
 	// binding, the project did not move — a copy was made. Treating that as a
 	// move would let the second directory adopt the first project's memory.
 	if resolution.Comparison.Verdict == VerdictMoved && stillBoundElsewhere(stored) {
+		resolution.Copied = true
 		resolution.Comparison.Verdict = VerdictDifferent
 		resolution.Comparison.Reason = "This project state was copied from a project that is still in its original location."
 		resolution.Reason = resolution.Comparison.Reason
@@ -239,6 +242,10 @@ func Resolve(ctx context.Context, collector Collector, root, marshalDir string) 
 	}
 	return resolution
 }
+
+// CopyRemedy is shown while a copied checkout is awaiting owner consent.
+const CopyRemedy = "Run `marshal state adopt` in this folder to adopt it as a separate project and keep the original."
+const MoveRemedy = "Run `marshal state adopt` here to confirm the move, or confirm when opening Marshal."
 
 // stillBoundElsewhere reports whether the location a binding records still
 // holds that same binding.
@@ -255,7 +262,26 @@ func stillBoundElsewhere(binding Binding) bool {
 		return false
 	}
 	elsewhere, found := LoadBinding(filepath.Join(binding.RecordedRoot, StateDirName))
-	return found && elsewhere.ID == binding.ID
+	return found && elsewhere.ID == binding.ID && elsewhere.CopyID == binding.CopyID
+}
+
+// Rebind records a confirmed move or copy while preserving the namespace of
+// inherited records. Copies get a distinct checkout identity.
+func Rebind(root, marshalDir string, binding Binding, copied bool) error {
+	if copied {
+		evidence := binding.Evidence
+		var err error
+		evidence.CreatedNonce, err = NewNonce()
+		if err != nil {
+			return err
+		}
+		binding.CopyID, err = Derive(evidence)
+		if err != nil {
+			return err
+		}
+	}
+	binding.RecordedRoot = root
+	return SaveBinding(marshalDir, binding)
 }
 
 // StateDirName is the project-local MARSHAL state directory. It mirrors the

@@ -44,6 +44,14 @@ func ProjectIdentityCheck(ctx context.Context, root string) Check {
 		}
 	}
 
+	if resolution.Copied {
+		return Check{
+			ID: "project.identity", Dimension: DimensionProject, Status: StatusBroken,
+			Required: true, Reason: ReasonProjectIdentityBad,
+			Summary: resolution.Reason, Remedy: projectid.CopyRemedy,
+			Capabilities: []Capability{CapProjectExecution},
+		}
+	}
 	switch resolution.Comparison.Verdict {
 	case projectid.VerdictSame:
 		return Check{
@@ -52,15 +60,13 @@ func ProjectIdentityCheck(ctx context.Context, root string) Check {
 			Summary: "This project's identity is confirmed.",
 		}
 	case projectid.VerdictMoved:
-		// A move is recoverable and is handled when the project opens, so it
-		// is reported as a limitation rather than a block. Saying nothing
-		// would be the divergence; blocking would overstate it.
+		// The launcher can confirm a move before opening the project.
 		return Check{
 			ID: "project.identity", Dimension: DimensionProject, Status: StatusLimited,
 			Required: true, Reason: ReasonProjectMoved,
 			Summary:      "This project has moved since it was last opened.",
 			Impact:       "Its recorded location will be updated when it is opened.",
-			Remedy:       Describe(ReasonProjectMoved).Remedy,
+			Remedy:       projectid.MoveRemedy,
 			Capabilities: []Capability{},
 		}
 	case projectid.VerdictDifferent:

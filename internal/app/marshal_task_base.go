@@ -189,14 +189,6 @@ func (s *MarshalService) observeIntegrationHead(ctx context.Context, runID strin
 // resolveDispatchTaskBase keeps briefing freshness and dispatch's execution
 // base on the same read-only calculation. It does not update the approved run.
 func (s *MarshalService) resolveDispatchTaskBase(ctx context.Context, runID string, run marshal.Run, task marshal.Task) (marshal.Task, error) {
-	if head, ok := s.manualReworkFromHead(ctx, runID, run, task); ok {
-		task.BaseCommit = head
-		return task, nil
-	}
-	fresh := (task.ResultCommit == "" && task.FailedAttemptCommit == "") || task.State == marshal.Reassigned || reworkInTaskLane(run, task)
-	if !fresh {
-		return task, nil
-	}
 	head, exists, err := s.observeIntegrationHead(ctx, runID, run)
 	if err != nil {
 		if len(task.DependsOn) > 0 {
@@ -205,7 +197,14 @@ func (s *MarshalService) resolveDispatchTaskBase(ctx context.Context, runID stri
 		return task, nil
 	}
 	if exists && head != "" {
-		if len(task.DependsOn) > 0 || (run.Process05Bound && !run.Process05Parallel && task.Mode == marshal.Governed && taskIndex(run, task.PlanTaskID) > 0) || head != run.BaseCommit {
+		if len(task.DependsOn) > 0 && standaloneManualRun(run) {
+			if delivery, err := gitMarshal(ctx, s.Repository, "rev-parse", "--verify", run.TargetRef+"^{commit}"); err == nil {
+				head = s.dependentBuildHead(ctx, head, delivery)
+			}
+		}
+		fresh := (task.ResultCommit == "" && task.FailedAttemptCommit == "") || task.State == marshal.Reassigned ||
+			reworkInTaskLane(run, task) || s.rebuildTaskOnHead(ctx, run, task, head)
+		if fresh && (len(task.DependsOn) > 0 || head != run.BaseCommit) {
 			task.BaseCommit = head
 		}
 		return task, nil
@@ -220,30 +219,25 @@ func (s *MarshalService) resolveDispatchTaskBase(ctx context.Context, runID stri
 	return task, nil
 }
 
-// manualReworkFromHead reports whether a default-edition Manual task built
-// again starts over from the run's merged work (the private integration
-// head), and that head. A reassigned task always does once anything merged;
-// a returned one does when its earlier result does not hold that head:
-// resuming it would undo the work merged since (its diff "deleted" that
-// work and its merge conflicted again). The earlier attempt stays
-// reachable under its returned ref (restartTaskBranch). A returned task
-// whose result already holds the head resumes it, as before.
-func (s *MarshalService) manualReworkFromHead(ctx context.Context, runID string, run marshal.Run, task marshal.Task) (string, bool) {
-	if !standaloneManualRun(run) || (task.State != marshal.Returned && task.State != marshal.Reassigned) {
-		return "", false
+// dependentBuildHead uses the delivered branch when it already holds the
+// private integration history. Otherwise integration is where this run's
+// merged dependencies live until delivery.
+func (s *MarshalService) dependentBuildHead(ctx context.Context, integration, delivery string) string {
+	if integration != delivery && gitIsAncestor(ctx, s.Repository, integration, delivery) {
+		return delivery
+	}
+	return integration
+}
+
+// A retained result that lacks the current build head is rebuilt using the
+// existing returned-ref recovery path. Reassigned tasks start fresh anyway.
+func (s *MarshalService) rebuildTaskOnHead(ctx context.Context, run marshal.Run, task marshal.Task, head string) bool {
+	if head == "" || (len(task.DependsOn) == 0 && !standaloneManualRun(run)) {
+		return false
 	}
 	prior := firstNonEmpty(task.FailedAttemptCommit, task.ResultCommit)
-	if prior == "" {
-		return "", false
-	}
-	head, exists, err := s.observeIntegrationHead(ctx, runID, run)
-	if err != nil || !exists || head == "" {
-		return "", false
-	}
-	if task.State == marshal.Returned && gitIsAncestor(ctx, s.Repository, head, prior) {
-		return "", false
-	}
-	return head, true
+	return prior != "" && (task.State == marshal.Reassigned ||
+		task.State == marshal.Returned && !gitIsAncestor(ctx, s.Repository, head, prior))
 }
 
 // unusedLaunchBase permits a refresh only before any attempt or retained output.
@@ -483,16 +477,20 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 		}
 	}
 
-	_, manualRework := s.manualReworkFromHead(ctx, runID, run, task)
-	fresh := (task.ResultCommit == "" && task.FailedAttemptCommit == "") || task.State == marshal.Reassigned || reworkInTaskLane(run, task) || manualRework
+	buildHead := integrationHead
+	if len(mergedDepHeads) > 0 && standalone {
+		buildHead = s.dependentBuildHead(ctx, integrationHead, deliveryHead)
+	}
+	rebuild := s.rebuildTaskOnHead(ctx, run, task, buildHead)
+	fresh := (task.ResultCommit == "" && task.FailedAttemptCommit == "") || task.State == marshal.Reassigned || reworkInTaskLane(run, task) || rebuild
 	disjointAdmitted := false
 	admittedBase := binding.BaseCommit
 
 	if hasIntegration && integrationHead != "" && integrationHead != binding.BaseCommit {
 		mergeConflictResume := !fresh && task.BaseCommit == integrationHead
-		// A Manual rework starts over from the merged work, as a never-run
-		// task would (manualReworkFromHead).
-		canRefresh := manualRework || s.unusedLaunchBase(ctx, runID, run, task, expected)
+		// A fresh dependent build must incorporate the verified integration
+		// history, including when admission reassigned it before launch.
+		canRefresh := rebuild || (fresh && len(mergedDepHeads) > 0) || s.unusedLaunchBase(ctx, runID, run, task, expected)
 		hasNonDepAdvance, err := s.verifyPrivateIntegrationAdvance(ctx, binding.BaseCommit, integrationHead, run, task, depTasks, mergedDepHeads, mergeConflictResume, canRefresh)
 		if err != nil {
 			return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
@@ -550,7 +548,8 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 			}
 		}
 	} else {
-		if task.BaseCommit != "" && task.BaseCommit != binding.BaseCommit {
+		if task.BaseCommit != "" && task.BaseCommit != binding.BaseCommit &&
+			!(fresh && len(mergedDepHeads) > 0 && task.BaseCommit == buildHead) {
 			return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
 				TaskID:          task.PlanTaskID,
 				ApprovedRef:     binding.TargetRef,
@@ -578,6 +577,18 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 			})
 		}
 		admittedBase = binding.BaseCommit
+	}
+
+	if fresh && len(mergedDepHeads) > 0 {
+		admittedBase = buildHead
+	}
+	if len(mergedDepHeads) > 0 && expected != nil && expected.AdmittedBaseCommit != "" && admittedBase != expected.AdmittedBaseCommit {
+		return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
+			TaskID: task.PlanTaskID, ApprovedRef: binding.TargetRef, ApprovedCommit: binding.BaseCommit,
+			CurrentRef: binding.TargetRef, CurrentCommit: deliveryHead, IntegrationRef: integrationRef, IntegrationHead: integrationHead,
+			Route: "retry the build from the current merged work", Reason: "stale_base: dependent task base moved since launch was prepared",
+			NextCommands: []string{"/marshal status", "/marshal resume"},
+		})
 	}
 
 	return marshal.LaunchBasePin{
@@ -1032,11 +1043,10 @@ func (s *MarshalService) reconcileStartedStaleLaunch(ctx context.Context, runID 
 	return run, rev + 1, refusal
 }
 
-// advanceCleanUnusedTaskWorktree fast-forwards an existing clean task worktree
-// that still sits at its previous empty base (no worker commits, no dirty
-// changes) onto a newly admitted descendant base commit. Any dirty or moved
-// worktree is left untouched so worktree.Prepare refuses it safely.
-func advanceCleanUnusedTaskWorktree(ctx context.Context, wt *worktree.Manager, repository, dir, branch, prevBase, runBase, targetBase string) error {
+// advanceCleanUnusedTaskWorktree fast-forwards a clean checkout onto its
+// newly admitted base. A dependent build may also advance a checkout left
+// at an intermediate integration tip. Dirty or divergent work is preserved.
+func advanceCleanUnusedTaskWorktree(ctx context.Context, wt *worktree.Manager, repository, dir, branch, prevBase, runBase, targetBase string, dependent bool) error {
 	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -1049,7 +1059,7 @@ func advanceCleanUnusedTaskWorktree(ctx context.Context, wt *worktree.Manager, r
 	if state.Dirty || state.Branch != branch {
 		return nil
 	}
-	if state.HEAD == targetBase || (state.HEAD != prevBase && state.HEAD != runBase) {
+	if state.HEAD == targetBase || (!dependent && state.HEAD != prevBase && state.HEAD != runBase) {
 		return nil
 	}
 	if _, err := gitMarshal(ctx, repository, "merge-base", "--is-ancestor", state.HEAD, targetBase); err != nil {

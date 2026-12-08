@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"runtime/debug"
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
@@ -60,7 +62,7 @@ func (c *command) reportFailure(args []string, err error) bool {
 	}
 	root := failure.ProjectRoot
 	if root == "" {
-		root = c.root
+		root = c.canonicalRoot(context.Background())
 	}
 	blocked := failure.AutoReportBlocked
 	if failure.At.IsZero() {
@@ -68,12 +70,13 @@ func (c *command) reportFailure(args []string, err error) bool {
 	}
 	record, added, recordErr := ring.RecordWithStatus(bugreport.Failure{
 		Kind: failure.Kind, ErrorClass: failure.ErrorClass, Command: firstArg(args),
-		ExitCode: code, Source: source, Stack: failure.Stack, ProjectRoot: root, At: failure.At, AutoReportBlocked: blocked,
+		ExitCode: code, Source: source, Stack: failure.Stack, ProjectRoot: root, At: failure.At, AutoReportBlocked: blocked, TUIInstance: failure.TUIInstance,
 	})
 	if recordErr != nil {
 		return false
 	}
-	if !c.machineFacing(args) && (added || source != bugreport.SourceTUIChild) {
+	c.failureID = record.ID
+	if !c.supervisedCrash && !c.machineFacing(args) && (added || source != bugreport.SourceTUIChild) {
 		fmt.Fprintf(c.stderr, failureHint+"\n", record.ID)
 	}
 	return added
@@ -83,13 +86,16 @@ func (c *command) reportFailure(args []string, err error) bool {
 // raised again, so even a one-shot command's crash can be reported.
 func (c *command) reportPanic(args []string, value any) {
 	defer func() { _ = recover() }() // reporting must never mask the panic
+	if c.tuiChild {
+		return
+	}
 	ring, err := bugRing()
 	if err != nil {
 		return
 	}
 	record, err := ring.Record(bugreport.Failure{
 		Kind: bugreport.KindPanic, ErrorClass: bugreport.ClassifyRecovered(value), Command: firstArg(args),
-		ExitCode: 2, Source: bugreport.SourceRecover, Stack: bugreport.StackFromTrace(string(debug.Stack())), ProjectRoot: c.root,
+		ExitCode: 2, Source: bugreport.SourceRecover, Stack: bugreport.StackFromTrace(string(debug.Stack())), ProjectRoot: c.canonicalRoot(context.Background()),
 		AutoReportBlocked: c.crashReportOptOut(),
 	})
 	if err != nil || c.machineFacing(args) {
@@ -109,13 +115,13 @@ func startsSession(args []string) bool {
 
 // crashNotices turns crashes the runtime wrote since the last start into
 // records and mentions each once.
-func (c *command) crashNotices() {
+func (c *command) crashNotices(ctx context.Context) {
 	ring, err := bugRing()
 	if err != nil {
 		return
 	}
 	_, _ = ring.ImportCrashes()
-	notices, err := ring.TakeNotices()
+	notices, err := ring.TakeProjectNotices(c.canonicalRoot(ctx))
 	if err != nil {
 		return
 	}
@@ -140,7 +146,11 @@ func (c *command) captureCrashes(kind, root string) func() {
 		return func() {}
 	}
 	sender := c.crashSender()
-	stop, err := bugreport.EnableCrashOutput(dir, kind, root, sender != nil && sender.Enabled())
+	instance := ""
+	if c.tuiChild {
+		instance = os.Getenv(centreInstanceEnv)
+	}
+	stop, err := bugreport.EnableCrashOutputForInstance(dir, kind, root, instance, sender != nil && sender.Enabled())
 	if err != nil {
 		return func() {}
 	}

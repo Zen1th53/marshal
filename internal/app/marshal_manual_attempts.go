@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 var errManualAttemptStopped = errors.New("stopped by owner")
@@ -202,9 +203,25 @@ func onlyManualCancellation(err error) bool {
 // recoverManualAttempt follows the lifecycle journal before changing any
 // task state. A published commit or recorded hand-in wins over a retry.
 func (s *MarshalService) recoverManualAttempt(ctx context.Context, a marshal.ManualAttempt) error {
+	return s.settleManualAttempt(ctx, a, false)
+}
+
+func (s *MarshalService) settleManualAttempt(ctx context.Context, a marshal.ManualAttempt, restart bool) error {
 	run, rev, err := s.load(ctx, a.RunID)
 	if err != nil {
 		return err
+	}
+	workerGone := false
+	keep := func(path string) error {
+		if path == "" {
+			return nil
+		}
+		note := "interrupted work kept at " + path
+		if strings.Contains(a.Phase, note) {
+			return nil
+		}
+		a.Phase += " · " + note
+		return s.Store.SetManualAttemptPhase(ctx, s.ProjectID, a.RequestID, a.Phase)
 	}
 	if op := run.Operation; op != nil && (op.TaskID == a.TaskID || a.Stage == "merge" && op.TaskID == "") {
 		if request, _ := op.Event.Data["manual_request_id"].(string); request != "" && request != a.RequestID {
@@ -218,6 +235,7 @@ func (s *MarshalService) recoverManualAttempt(ctx context.Context, a marshal.Man
 			}
 			run, rev, err = s.load(ctx, a.RunID)
 		} else {
+			workerGone = op.Kind == "launch" && op.LaunchBase != nil && !op.LaunchBase.ProcessStarted
 			run, rev, err = s.recoverOperation(context.WithValue(ctx, activeManualAttemptKey{}, a.RequestID), a.RunID, run, rev)
 		}
 		if err != nil {
@@ -228,11 +246,30 @@ func (s *MarshalService) recoverManualAttempt(ctx context.Context, a marshal.Man
 		return nil
 	}
 	i := taskIndex(run, a.TaskID)
-	if i < 0 || run.Tasks[i].State != marshal.Dispatched {
+	if i < 0 {
 		return nil
 	}
 	t := &run.Tasks[i]
-	if t.LaunchKey != "" && s.LaunchSupervisor != nil {
+	if t.State != marshal.Dispatched {
+		if restart && t.State == marshal.Queued && t.LaunchKey == "" && t.ResultCommit == "" && t.FailedAttemptCommit == "" {
+			// A launch may have stopped after checkout preparation but
+			// before dispatch was published.
+			path, err := s.retireInterruptedTaskCheckout(ctx, a.RunID, *t, workerGone)
+			if err != nil || path == "" {
+				return err
+			}
+			if err := keep(path); err != nil {
+				return err
+			}
+			t.Branch = marshalTaskBranch(a.RunID, a.TaskID, rev+1)
+			return s.save(ctx, a.RunID, run, rev)
+		}
+		return nil
+	}
+	if t.LaunchKey != "" {
+		if s.LaunchSupervisor == nil {
+			return nil
+		}
 		disp, err := s.LaunchSupervisor.Inspect(t.LaunchKey)
 		if err != nil {
 			return err
@@ -241,6 +278,7 @@ func (s *MarshalService) recoverManualAttempt(ctx context.Context, a marshal.Man
 			// Existing launch recovery owns ambiguous or live workers.
 			return nil
 		}
+		workerGone = disp == driver.LaunchExited
 		run, rev, err = s.reconcileWorkerSlots(ctx, a.RunID, run, rev, false)
 		if err != nil {
 			return err
@@ -253,13 +291,21 @@ func (s *MarshalService) recoverManualAttempt(ctx context.Context, a marshal.Man
 			return err
 		}
 		if len(parts) > 0 {
-			if err := s.runtime.Execution().Engine().SettleInterruptedManualTask(ctx, parts[0].RunID, a.TaskID, a.RequestID); err != nil {
+			if err := s.runtime.Execution().Engine().SettleInterruptedManualTask(ctx, parts[0].RunID, a.TaskID, a.RequestID, restart, keep); err != nil {
 				return err
 			}
 		}
 	}
-	// Leave the old branch and checkout reachable, including uncommitted
-	// edits. A new explicit build gets its own branch and evidence attempt.
+	if restart {
+		path, err := s.retireInterruptedTaskCheckout(ctx, a.RunID, *t, workerGone)
+		if err != nil {
+			return err
+		}
+		if err := keep(path); err != nil {
+			return err
+		}
+	}
+	// A new explicit build gets its own branch and evidence attempt.
 	if err := marshal.SetTaskState(t, marshal.Queued); err != nil {
 		return err
 	}
@@ -269,13 +315,26 @@ func (s *MarshalService) recoverManualAttempt(ctx context.Context, a marshal.Man
 	return s.save(ctx, a.RunID, run, rev)
 }
 
+func (s *MarshalService) retireInterruptedTaskCheckout(ctx context.Context, runID string, task marshal.Task, workerGone bool) (string, error) {
+	if task.Branch == "" || task.BaseCommit == "" {
+		return "", nil
+	}
+	if err := validateMarshalTaskIdentity(runID, task); err != nil {
+		return "", err
+	}
+	wm := worktree.New(s.Repository, s.Worktrees)
+	return wm.RetireInterrupted(ctx, model.WorktreeRequest{
+		TaskID: taskArtifactID(runID, task), Branch: task.Branch, BaseCommit: task.BaseCommit,
+	}, workerGone)
+}
+
 func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 	attempts, err := s.Store.ManualAttempts(ctx, s.ProjectID, "")
 	if err != nil {
 		return err
 	}
 	for _, a := range attempts {
-		if err := s.recoverManualAttempt(ctx, a); err != nil {
+		if err := s.settleManualAttempt(ctx, a, true); err != nil {
 			// A retained intent still needs the normal lifecycle recovery
 			// path, which records the problem on the run.
 			run, _, readErr := s.load(ctx, a.RunID)
@@ -283,11 +342,44 @@ func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 				return errors.Join(err, readErr)
 			}
 		}
-		if err := s.Store.FinishManualAttempt(ctx, s.ProjectID, a.RequestID, "interrupted", time.Now()); err != nil {
+		if err := s.Store.FinishManualAttempt(ctx, s.ProjectID, a.RequestID, s.settledManualOutcome(ctx, a), time.Now()); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// settledManualOutcome is the outcome to record for an attempt whose owner
+// process is gone, after its effects were reconciled. A build whose hand-in
+// was recorded before the process died, or a review whose verdict was stored,
+// finished: calling it interrupted would leave the Board showing a step that
+// ended as one still waiting. Anything else was interrupted.
+func (s *MarshalService) settledManualOutcome(ctx context.Context, a marshal.ManualAttempt) string {
+	run, err := s.Snapshot(ctx, a.RunID)
+	if err != nil {
+		return "interrupted"
+	}
+	i := taskIndex(run, a.TaskID)
+	if i < 0 {
+		return "interrupted"
+	}
+	t := run.Tasks[i]
+	switch a.Stage {
+	case "build":
+		switch t.State {
+		case marshal.HandedIn, marshal.Accepted, marshal.Merged:
+			if t.ResultCommit != "" {
+				return "completed"
+			}
+		}
+	case "review":
+		if review, err := s.Store.GetMarshalReview(ctx, a.RunID, a.TaskID, MarshalReviewAttempt(t)); err == nil {
+			if outcome := ManualReviewOutcome(review.Value.Verdict, t.State); outcome != "" {
+				return outcome
+			}
+		}
+	}
+	return "interrupted"
 }
 
 func manualAttemptStage(stage string) string {

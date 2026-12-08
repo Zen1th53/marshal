@@ -261,7 +261,7 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 	}
 	session := in.liveSession()
 	q, _ := in.quota(prov)
-	q = modelQuota(q, firstNonEmpty(in.marshalModelID(prov), marshalChatModelID(prov)))
+	q = providerRowQuota(q, in.providerRowModel(prov))
 	m.Model = in.marshalModel(prov)
 	m.Effort = firstNonEmpty(session.Effort, chatEffortArg(in.Chat.Args))
 	if session.ContextUsed > 0 {
@@ -274,6 +274,14 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 	m.Limit5hPct, _ = windowLeft(q, "5h", in.Now)
 	m.WeeklyPct, _ = windowLeft(q, "wk", in.Now)
 	m.LimitsStale = quotaStale(q, in.Now)
+	if m.LimitsStale {
+		if m.Limit5hPct == 0 {
+			m.Limit5hPct = -1
+		}
+		if m.WeeklyPct == 0 {
+			m.WeeklyPct = -1
+		}
+	}
 	m.Doing = v2Doing(in)
 	return m
 }
@@ -354,6 +362,22 @@ func (in v2MarshalIn) marshalSide(name string) v2Provider {
 
 // providerRunning is provider with its limit judged on modelID.
 func (in v2MarshalIn) providerRunning(name, modelID string) v2Provider {
+	q, read := in.quota(name)
+	win, known := modelBinding(q, modelID, in.Now)
+	return in.providerWithLimit(name, modelID, q, read, win, known)
+}
+
+func (in v2MarshalIn) providerRow(name string) v2Provider {
+	modelID := in.providerRowModel(name)
+	q, read := in.quota(name)
+	win, known := q.ModelBindingAt(modelID, in.Now)
+	if known && win.LeftPercent == 0 && quotaStale(q, in.Now) {
+		known = false
+	}
+	return in.providerWithLimit(name, modelID, q, read, win, known)
+}
+
+func (in v2MarshalIn) providerWithLimit(name, modelID string, q usage.Quota, hasQuota bool, win usage.Window, known bool) v2Provider {
 	p := v2Provider{Name: name, Left: -1, Lanes: in.Lanes[name]}
 	installed := in.Probe.Installed
 	if !in.Probed {
@@ -362,10 +386,9 @@ func (in v2MarshalIn) providerRunning(name, modelID string) v2Provider {
 	if installed != nil {
 		p.Installed, p.InstalledKnown = installed[name], true
 	}
-	q, hasQuota := in.quota(name)
 	st, listed := in.Providers[name]
 	p.ModelID = modelID
-	if win, ok := modelBinding(q, p.ModelID, in.Now); ok {
+	if known {
 		p.Left, p.Window = usageLeft(win), win
 	}
 	p.Model = v2ModelName(name, firstNonEmpty(st.Model, q.Model))
@@ -438,7 +461,7 @@ func anyOffered(q usage.Quota) bool {
 func buildV2Workers(in v2MarshalIn) []vm.Worker {
 	out := make([]vm.Worker, 0, len(v2ProviderOrder))
 	for _, name := range v2ProviderOrder {
-		p := in.provider(name)
+		p := in.providerRow(name)
 		row := vm.Worker{Provider: name, Glyph: providerGlyph(name, true), LeftPct: p.Left, Installed: p.Installed, SignedIn: p.SignedIn, Reason: p.Reason, Detail: p.Model}
 		row.Facts = in.providerFacts(name)
 		switch {
@@ -467,13 +490,12 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 		default:
 			row.Tag, row.TagTone = "checking", vm.ToneMuted
 		}
-		if p.State != "limit" && p.Installed {
-			q, _ := in.quota(name)
-			if wk, _ := windowLeft(modelQuota(q, p.ModelID), "wk", in.Now); wk >= 0 && wk <= 30 {
-				row.Detail = fmt.Sprintf("wk %d%%", wk)
-				if row.TagTone == vm.ToneOK || row.TagTone == vm.ToneMuted {
-					row.TagTone = vm.ToneWarn
-				}
+		if p.Left >= 0 {
+			if p.State != "limit" {
+				row.Detail = joinDot(row.Detail, p.Window.Label)
+			}
+			if p.Left <= 30 && (row.TagTone == vm.ToneOK || row.TagTone == vm.ToneMuted) {
+				row.TagTone = vm.ToneWarn
 			}
 		}
 		out = append(out, row)

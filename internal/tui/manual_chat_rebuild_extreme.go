@@ -8,15 +8,17 @@ import "context"
 // exists and was not reviewed, that it is already built (and what can be done
 // next) instead of building it again.
 func (w *Workspace) manualBuiltAlready(ctx context.Context, taskID string) (string, bool) {
-	_, service, runID, _, err := w.marshalActive(ctx)
+	_, service, current, _, err := w.marshalActive(ctx)
 	if err != nil || service == nil {
 		return "", false
 	}
-	if owner, ok := w.manualTaskRun(ctx, runID, taskID); ok {
-		runID = owner
-	}
+	runID, task := w.manualTaskTarget(ctx, current, taskID)
 	if runID == "" {
 		return "", false
 	}
-	return service.ManualBuiltUnreviewed(ctx, runID, taskID)
+	reply, built := service.ManualBuiltUnreviewed(ctx, runID, task)
+	if built && runID != current {
+		reply = "Run " + runID + ": " + reply
+	}
+	return reply, built
 }

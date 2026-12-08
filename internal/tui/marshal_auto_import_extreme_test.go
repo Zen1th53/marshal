@@ -5,6 +5,7 @@ package tui
 import (
 	"context"
 	"errors"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,7 +155,7 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 					}
 				}
 				batch := w.permissions.queue.Take(false)
-				if len(batch) != 1 || !batch[0].OwnerConfirmation || !strings.Contains(batch[0].Scope, "hand-ins will not get independent review") {
+				if len(batch) != 1 || !batch[0].OwnerConfirmation || !strings.Contains(batch[0].Scope, "Task results will skip independent review") {
 					t.Fatalf("owner request: %q, %+v", activity, batch)
 				}
 				assertDrafting := func() {
@@ -166,15 +167,23 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 					}
 				}
 				assertDrafting()
-				if err := w.decidePermission(ctx, batch[0], mode != "decline", "operator popup"); err != nil {
-					t.Fatal(err)
+				if host == nil {
+					w.permissions.inbox = append(w.permissions.inbox, batch[0])
+				}
+				choice := 'y'
+				if mode == "decline" {
+					choice = 'n'
+				}
+				card := inboxDecision(boardmodel.NewInboxItem(batch[0]))
+				if !w.handleV2DecisionKey(KeyEvent{Type: KeyRune, Rune: choice}, card) {
+					t.Fatalf("decision did not take %c", choice)
 				}
 				if host != nil && len(host.PendingPermissions()) != 0 {
 					t.Fatalf("owner request still pending: %+v", host.PendingPermissions())
 				}
 				if mode == "decline" {
 					assertDrafting()
-					if !strings.Contains(batch[0].Reason, "authorizes automatic delivery") {
+					if !strings.Contains(batch[0].Reason, "deliver after the required final check passes and you have accepted the architecture") {
 						t.Fatalf("import approval did not disclose delivery: %q", batch[0].Reason)
 					}
 					if _, err := w.marshalApprove(ctx); err != nil {

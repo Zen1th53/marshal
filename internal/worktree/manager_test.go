@@ -100,3 +100,49 @@ func TestPreparePreservesUnexpectedTargetDirectory(t *testing.T) {
 		t.Fatalf("unexpected target changed: data=%q err=%v", data, readErr)
 	}
 }
+
+func TestRetireInterruptedRequiresCleanCheckoutAndExitProof(t *testing.T) {
+	repo := testgit.New(t)
+	manager := New(repo.Path(), filepath.Join(repo.Path(), statepath.DirName, "worktrees"))
+	request := model.WorktreeRequest{TaskID: "TASK-interrupted", Branch: "agent/interrupted", BaseCommit: repo.HEAD(t)}
+	tree, err := manager.Prepare(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		result, err := manager.git(t.Context(), dir, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	git(tree.Path, "commit", "--allow-empty", "-m", "interrupted tip")
+	tip := git(tree.Path, "rev-parse", "HEAD")
+	if kept, err := manager.RetireInterrupted(t.Context(), request, false); err != nil || kept != tree.Path {
+		t.Fatalf("clean checkout without exit proof = %q, %v", kept, err)
+	}
+	ignore := filepath.Join(repo.Path(), ".git", "info", "exclude")
+	if err := os.WriteFile(ignore, []byte("interrupted.log\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(tree.Path, "interrupted.log")
+	if err := os.WriteFile(file, []byte("work"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := manager.RetireInterrupted(t.Context(), request, true); err != nil || kept != tree.Path {
+		t.Fatalf("checkout with ignored work = %q, %v", kept, err)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := manager.RetireInterrupted(t.Context(), request, true); err != nil || kept != "" {
+		t.Fatalf("clean checkout after proven exit = %q, %v", kept, err)
+	}
+	if _, err := os.Stat(tree.Path); !os.IsNotExist(err) {
+		t.Fatalf("clean checkout was not retired: %v", err)
+	}
+	if got := git(repo.Path(), "rev-parse", "refs/marshal-recovery/"+request.Branch+"/"+tip); got != tip {
+		t.Fatalf("recovery ref = %q, want %q", got, tip)
+	}
+}

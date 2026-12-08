@@ -206,6 +206,10 @@ func (s *MarshalService) decisionEvent(runID, taskID string, kind events.EventTy
 	return events.Event{ID: id, Type: kind, Subject: s.ProjectID, RunID: runID, TaskID: taskID, At: s.clock(), Data: data}, nil
 }
 func (s *MarshalService) save(ctx context.Context, runID string, run marshal.Run, revision int64) error {
+	return s.saveWithDecision(ctx, runID, run, revision, nil)
+}
+
+func (s *MarshalService) saveWithDecision(ctx context.Context, runID string, run marshal.Run, revision int64, event *events.Event) error {
 	if run.State == marshal.AwaitingUser && run.Pause == nil {
 		pauseMarshal(&run, marshal.Pause{Reason: "operator intervention required", Resolutions: []string{"resolve the escalation, suspension or security issue, or amend the plan"}, Code: marshal.CodeOperatorIntervention, Action: marshal.PauseResume})
 	}
@@ -230,7 +234,7 @@ func (s *MarshalService) save(ctx context.Context, runID string, run marshal.Run
 			}
 		}
 	}
-	return s.saveMarshalState(ctx, runID, run, revision, nil, nil, 0)
+	return s.saveMarshalState(ctx, runID, run, revision, event, nil, 0)
 }
 
 // saveMarshalState saves the run and, when it newly pauses, records the

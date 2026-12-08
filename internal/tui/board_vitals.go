@@ -5,26 +5,25 @@ import (
 	"math"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
-// running is the one "N running" figure the TASKS header, the LANES title
-// and the vitals row all show: the tasks being moved now (working, in
-// review or verifying, as their rows spin), or the live lanes when those
-// count more. A review has no worker lane, the Marshal reviews it, and it is
-// running all the same.
-func (v boardVisual) running() int {
-	if _, quiet := v.noWorkerFor(); quiet {
-		// The tasks claim to move, but no worker has run them for a while:
-		// nothing is running (board_liveness.go).
-		return 0
+// boardWorkCounts is the common source for the vitals, Board header and Run view.
+func boardWorkCounts(b model.Board) vm.TopBar {
+	var counts vm.TopBar
+	for _, lane := range b.Lanes {
+		if liveLane(lane) {
+			counts.Workers++
+		}
 	}
-	run, _, _ := v.counts()
-	if v.board.Run.Running > 0 {
-		run = v.board.Run.Running
+	for _, task := range b.Tasks {
+		if task.State == model.TaskReview && (b.ManualReviewing == nil || b.ManualReviewing[task.ID]) {
+			counts.Reviewing++
+		}
 	}
-	return max(run, v.liveLanes())
+	return counts
 }
 
 // vitalsData is what the vitals row paints, gathered off the paint path.
@@ -32,6 +31,7 @@ type vitalsData struct {
 	quotas    []usage.Quota // last reading; nil before the first
 	read      bool
 	installed map[string]bool // nil until loadFirstUse has run
+	models    v2MarshalIn
 }
 
 // liveLanes is the number of lanes doing work: the run's own count when it
@@ -74,6 +74,8 @@ func (p vitalsLeft) text() string {
 	return ""
 }
 
+var compactLimitReason = strings.NewReplacer(" to Claude", "", "OpenCode ", "", "limit read", "read", "limits reported", "report")
+
 // vitalsLine paints the vitals row w cells wide and where each part landed:
 // "limit:<provider>", "host", "lanes".
 func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
@@ -87,7 +89,11 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 	var left []vitalsLeft
 	for _, p := range []string{"claude", "codex", "agy", "opencode"} {
 		q, found := quotaForDisplay(v.vitals.quotas, p, v.now)
+		q = providerRowQuota(q, v.vitals.models.providerRowModel(p))
 		win, known := tightestLimit(q, v.now)
+		if known && win.LeftPercent == 0 && (quotaStale(q, v.now) || !win.ResetsAt.After(v.now)) {
+			known = false
+		}
 		if !v.vitals.installed[p] && v.health[p] == "" && !known {
 			continue
 		}
@@ -97,9 +103,10 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		}
 		mk := v.mark(p, glyphColor)
 		switch {
-		case !v.vitals.read:
-			full := mk + v.fg("dim", p+" "+ellip)
-			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", ellip), true, 0})
+		case !v.vitals.read || !found:
+			short := "checking" + ellip
+			full := mk + v.fg("dim", p+" "+short)
+			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", short), true, 0})
 		case !known && found && len(q.Offer) > 0 && q.Reason != usage.ReasonDisabled:
 			text, short, colour := offerText(q)
 			if colour == "" {
@@ -108,23 +115,12 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			full := mk + v.fg("dim", p) + " " + v.fg(colour, text)
 			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg(colour, short), false, 0})
 		case !known:
-			status := p + " " + limitUnknown
-			if p == "opencode" {
-				status = usage.OpencodeLimitsNotExposed
-			} else if q.Reason == usage.ReasonDisabled {
-				status = limitReason(q)
-			}
-			short := dash
-			if quotaStale(q, v.now) {
-				status += " · Stale"
-				short = dash + " Stale"
-			}
+			label := q.UnknownLabel()
+			short := compactLimitReason.Replace(label)
+			full := mk + v.fg("dim", label)
 			if q.Err != "" {
-				status += " · " + cleanBoard(q.Err)
+				full += v.fg("dim", " · "+cleanBoard(q.Err))
 			}
-			full := mk + v.fg("dim", status)
-			// Every provider whose limit cannot be read says so the same
-			// way: "limit unknown" in full, a dash when the row is narrow.
 			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", short), true, 0})
 		default:
 			fig, pct, _ := limitFigure(q, v.now)
@@ -154,16 +150,17 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			if plan := cleanBoard(q.Plan); plan != "" {
 				name += " " + plan
 			}
-			full := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+fig) + suffix
+			full := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+fig)
+			for _, other := range additionalLimitWindows(q, win, v.now) {
+				full += v.fg("dim", " / "+other.Label+" "+limitPercent(other.LeftPercent)+" left")
+			}
+			full += suffix
 			// The narrower forms keep the "left" label: the reset goes
 			// first, then the name and the bar, so a narrow row still says
 			// which quantity it shows.
 			shortFig, _, _ := strings.Cut(fig, " ·")
-			mid := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, shortFig) + badge
-			if age != "" {
-				mid += v.fg("dim", " · "+strings.TrimPrefix(age, "updated "))
-			}
-			short := mk + v.fg(figColor, shortFig) + badge
+			mid := mk + v.fg("dim", name) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+shortFig) + badge
+			short := mk + v.fg(figColor, cleanBoard(win.Label)+" "+shortFig) + badge
 			left = append(left, vitalsLeft{"limit:" + p, full, mid, short, false, 0})
 		}
 	}
@@ -214,20 +211,14 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			diskTxt = v.fg(col, fmt.Sprintf("disk %d%%", c.DiskPct))
 		}
 	}
-	n := v.running()
-	runColor := ""
-	if n > 0 {
-		runColor = "working"
-	}
-	runFull := v.fg(runColor, fmt.Sprint(n)) + v.fg("dim", " running")
-	runShort := v.fg(runColor, fmt.Sprint(n)) + v.fg("dim", " run")
+	work := v.fg("dim", boardWorkCounts(v.board).WorkCounts())
 
 	// rseg is one right-block segment with the span group it belongs to.
 	type rseg struct {
 		group string // "host" or "lanes"
 		text  string
 	}
-	dropRam, dropDisk, dropTemp, shortRun := false, false, false, false
+	dropRam, dropDisk, dropTemp := false, false, false
 	rightSegs := func() []rseg {
 		var out []rseg
 		if v.host != nil {
@@ -242,11 +233,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 				out = append(out, rseg{"host", diskTxt})
 			}
 		}
-		run := runFull
-		if shortRun {
-			run = runShort
-		}
-		return append(out, rseg{"lanes", run})
+		return append(out, rseg{"lanes", work})
 	}
 
 	joinLeft := func() string {
@@ -278,7 +265,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 	// The order is the rule a narrow terminal follows (100 columns keeps
 	// every limit): unavailable names, then each known limit's reset, the
 	// temperature, each known limit's name and bar, the unavailable parts,
-	// the "running" word, the disk (kept while low), the ram (kept from 80%
+	// the disk (kept while low), the ram (kept from 80%
 	// used), and last the known limits right to left, the first always kept.
 	shift := func(unavail bool, from, to int) bool {
 		for i := len(left) - 1; i >= 0; i-- {
@@ -311,19 +298,15 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		if shift(false, 1, 2) || shiftAll(2, 3) { // 4-5. bars, unavailable parts
 			return true
 		}
-		if !shortRun { // 6. shorten running
-			shortRun = true
-			return true
-		}
-		if diskKnown && !dropDisk && !diskLow { // 7. disk, unless low
+		if diskKnown && !dropDisk && !diskLow { // 6. disk, unless low
 			dropDisk = true
 			return true
 		}
-		if v.host != nil && !dropRam && !ramHigh { // 8. ram, unless high
+		if v.host != nil && !dropRam && !ramHigh { // 7. ram, unless high
 			dropRam = true
 			return true
 		}
-		kept := 0 // 9. drop known right to left, keeping the first
+		kept := 0 // 8. drop known right to left, keeping the first
 		for _, p := range left {
 			if p.state != 3 {
 				kept++

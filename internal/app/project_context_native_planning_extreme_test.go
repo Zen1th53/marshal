@@ -198,3 +198,26 @@ func TestNativePlanningWriterRefusesRoleRevocationAfterFullRead(t *testing.T) {
 		t.Fatal("revoked role persisted plan/run")
 	}
 }
+
+// Marshal's own architecture draft (a pending revision) is not a change of
+// the context its planning read was taken on.
+func TestNativePlanningReadSurvivesMarshalsOwnArchitectureDraft(t *testing.T) {
+	r, b, _, _ := requiredContextFixture(t, true)
+	control, err := r.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := control.Context(t.Context())
+	principal := authz.Principal{ID: "owner", Role: authz.Role{Name: "marshal", Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
+	_, token, err := r.PrepareNativePlanningRead(ctx, principal, b.Session, 16384)
+	if err != nil || token == nil {
+		t.Fatal(err)
+	}
+	if _, err := r.RegisterProjectStructureDraft(ctx); err != nil {
+		t.Fatal(err)
+	}
+	effects := 0
+	if err := r.WithNativePlanningRead(ctx, token, b.GoalID, b.GoalRevision, func(context.Context) error { effects++; return nil }); err != nil || effects != 1 {
+		t.Fatalf("a pending architecture draft stopped the plan: effects=%d err=%v", effects, err)
+	}
+}

@@ -120,7 +120,7 @@ func TestOwnerCardCollectors(t *testing.T) {
 		if d == nil || d.Kind != "next" || d.Title != "What next?" || d.Summary != "Done: 3 of 4 tasks verified and merged. Not done: 1." {
 			t.Fatalf("next card %+v", d)
 		}
-		if got := keyNames(d.Actions); !slices.Equal(got, []string{"n new goal", "d details on Web", "q quit"}) || !slices.Equal(d.Refs, []string{"next:n", "next:d", "next:q"}) {
+		if got := keyNames(d.Actions); !slices.Equal(got, []string{"⏎ new goal", "d details on Web", "q quit"}) || !slices.Equal(d.Refs, []string{"next:n", "next:d", "next:q"}) {
 			t.Fatalf("actions %q refs %q", got, d.Refs)
 		}
 		choices := decisionChoices(v2Decision{kind: decisionNext, card: *d})

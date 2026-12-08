@@ -62,7 +62,7 @@ func newCrashFixture(t *testing.T, endpointOn, terminal bool) *crashFixture {
 	f.record = bugreport.FailureRecord{
 		ID: bugreport.NewReportID(), Sig: bugreport.Sig(bugreport.KindPanic, "runtime.index_out_of_range", stack),
 		Kind: bugreport.KindPanic, ErrorClass: "runtime.index_out_of_range", Command: "serve", Source: bugreport.SourceCrashFile,
-		Stack: stack, OccurredAt: time.Now().UTC().Add(-time.Minute), Env: bugreport.CurrentEnvironment(),
+		Stack: stack, ProjectRoot: t.TempDir(), OccurredAt: time.Now().UTC().Add(-time.Minute), Env: bugreport.CurrentEnvironment(),
 	}
 	data, _ := json.Marshal([]bugreport.FailureRecord{f.record})
 	if err := os.WriteFile(filepath.Join(dir, "failures.json"), data, 0o600); err != nil {
@@ -77,7 +77,7 @@ func (f *crashFixture) consent() string { return f.sender().Consent() }
 func (f *crashFixture) run(t *testing.T, input string, args ...string) string {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	Execute(context.Background(), t.TempDir(), args, strings.NewReader(input), &stdout, &stderr)
+	Execute(context.Background(), f.record.ProjectRoot, args, strings.NewReader(input), &stdout, &stderr)
 	return stdout.String() + stderr.String()
 }
 
@@ -204,13 +204,13 @@ func TestReadLineStopsAtNewline(t *testing.T) {
 	}
 }
 
-func TestCrashReportAskedWhenTheControlCentreFailsToStart(t *testing.T) {
-	// No tmux here, so the control centre fails to start: its home never
-	// draws, and the launcher's terminal asks instead.
+func TestCrashReportUnrelatedFailureIsNotAskedWhenControlCentreRefuses(t *testing.T) {
+	// Missing tmux is a setup refusal. An earlier failure can wait for
+	// the matching project's Board instead of being asked here.
 	f := newCrashFixture(t, true, true)
 	out := f.run(t, "t\n", "tui")
-	if !strings.Contains(out, "Send anonymous crash reports") || f.hits.Load() != 1 {
-		t.Fatalf("sent %d:\n%s", f.hits.Load(), out)
+	if strings.Contains(out, "Send anonymous crash reports") || f.hits.Load() != 0 {
+		t.Fatalf("an unrelated failure was asked about or sent (%d):\n%s", f.hits.Load(), out)
 	}
 	if f.consent() != settingscatalog.CrashReportsAsk {
 		t.Fatalf("this time was saved: %q", f.consent())

@@ -33,14 +33,18 @@ func TestDockFocusMarkerSaysWhereKeysGo(t *testing.T) {
 func TestDockStatusRowMarksActivePane(t *testing.T) {
 	w := NewWorkspace(nil, "test-proj", "test-session")
 	d := dockStatus{window: "@0", chat: "%7", board: "%0", chatW: 60, boardW: 80, chatTitle: " MARSHAL CHAT"}
-	for _, unicode := range []bool{true, false} {
-		th := NewTheme(ThemeDefault, unicode, true)
-		row := w.dockStatusRow(th, d)
-		if !strings.Contains(row, "KEYS HERE") || !strings.Contains(row, "F11 to type") {
-			t.Fatalf("unicode=%v: status row lacks the focus words: %s", unicode, row)
-		}
-		if unicode != strings.Contains(row, "▶") {
-			t.Fatalf("unicode=%v: marker glyph wrong: %s", unicode, row)
+	for _, mode := range []ThemeMode{ThemeDefault, ThemeLight} {
+		for _, unicode := range []bool{true, false} {
+			th := NewTheme(mode, unicode, true)
+			row := w.dockStatusRow(th, d)
+			for _, name := range []string{"BOARD", "MARSHAL CHAT"} {
+				if !strings.Contains(row, "KEYS HERE "+name) || !strings.Contains(row, "F11 to type "+name) {
+					t.Fatalf("%s, unicode=%t: both focus states for %s must be present: %s", mode, unicode, name, row)
+				}
+			}
+			if unicode != strings.Contains(row, "▶") {
+				t.Fatalf("%s, unicode=%t: marker glyph wrong: %s", mode, unicode, row)
+			}
 		}
 	}
 }

@@ -270,21 +270,3 @@ func TestRollingRefillCrashAtLaunchIntentRelaunchesOnce(t *testing.T) {
 		}
 	}
 }
-
-func TestRollingRefillNeedsLaunchSupervisor(t *testing.T) {
-	s := &MarshalService{}
-	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{}}) != nil {
-		t.Fatal("rolling refill offered without launch supervision")
-	}
-	s.LaunchSupervisor = &driver.LaunchSupervisor{}
-	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{}}) != nil {
-		t.Fatal("standard batch refilled")
-	}
-	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{Driver: &heldWorker{}}}) == nil {
-		t.Fatal("supervised ULTRA batch did not refill")
-	}
-	governed := driver.Governed{Provider: "test"}
-	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{Driver: &heldWorker{}}, {Driver: governed}}) != nil {
-		t.Fatal("batch with a directly launched worker refilled")
-	}
-}

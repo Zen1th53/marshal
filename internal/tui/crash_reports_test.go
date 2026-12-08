@@ -50,7 +50,7 @@ func crashTUIFixture(t *testing.T) (*atomic.Int64, *crashsend.Sender, bugreport.
 	rec := bugreport.FailureRecord{
 		ID: bugreport.NewReportID(), Sig: bugreport.Sig(bugreport.KindPanic, "runtime.nil_deref", stack),
 		Kind: bugreport.KindPanic, ErrorClass: "runtime.nil_deref", Command: "tui", Source: bugreport.SourceTUIChild,
-		Stack: stack, OccurredAt: time.Now().UTC().Add(-time.Minute), Env: bugreport.CurrentEnvironment(),
+		Stack: stack, ProjectRoot: t.TempDir(), OccurredAt: time.Now().UTC().Add(-time.Minute), Env: bugreport.CurrentEnvironment(),
 	}
 	data, _ := json.Marshal([]bugreport.FailureRecord{rec})
 	if err := os.WriteFile(filepath.Join(dir, "failures.json"), data, 0o600); err != nil {
@@ -100,6 +100,7 @@ func TestHomeAsksAboutCrashReports(t *testing.T) {
 func TestCrashAskLoadsPendingInTheBackground(t *testing.T) {
 	_, _, rec := crashTUIFixture(t)
 	w := emptyBoardWorkspace(t)
+	w.workDir = rec.ProjectRoot
 	defer w.Close()
 	waitForCrashReport(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
 }
@@ -133,6 +134,7 @@ func TestCrashAskAnswers(t *testing.T) {
 		t.Run(string(tc.choice), func(t *testing.T) {
 			hits, sender, rec := crashTUIFixture(t)
 			w := emptyBoardWorkspace(t)
+			w.workDir = rec.ProjectRoot
 			defer w.Close()
 			waitForCrashReport(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
 			w.chooseCrashReports(context.Background(), tc.choice)
@@ -150,6 +152,7 @@ func TestCrashAskAnswers(t *testing.T) {
 func TestCrashReportsSettingAndWebChoice(t *testing.T) {
 	hits, sender, rec := crashTUIFixture(t)
 	w := emptyBoardWorkspace(t)
+	w.workDir = rec.ProjectRoot
 	defer w.Close()
 	if usage, ok := userSettingUsage(settingscatalog.CrashReportsKey); !ok || !strings.Contains(usage, "<always|never|ask>") || !strings.Contains(usage, "next crash") {
 		t.Fatalf("usage = %q %v", usage, ok)
@@ -192,6 +195,7 @@ func TestCrashReportsSettingAndWebChoice(t *testing.T) {
 func TestCrashAskHomeKeys(t *testing.T) {
 	_, sender, rec := crashTUIFixture(t)
 	w := emptyBoardWorkspace(t)
+	w.workDir = rec.ProjectRoot
 	defer w.Close()
 	w.endOpening()
 	w.frameLines(80, 24)

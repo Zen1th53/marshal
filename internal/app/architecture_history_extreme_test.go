@@ -18,6 +18,9 @@ import (
 func TestAcceptedArchitectureOpensWithoutGoalOrModel(t *testing.T) {
 	r := architectureServerRuntime(t)
 	c, _ := requiredAcceptedContextFixture(t, r)
+	if status, err := r.ArchitectureReviewStatus(t.Context()); err != nil || !status.Exists || !status.Accepted || status.Revision != c.Revision {
+		t.Fatalf("terminal architecture status = %+v (%v)", status, err)
+	}
 	// There is no active goal and this provider does not exist. The contract
 	// itself must suffice, including after closing and reopening the view.
 	for i := 0; i < 2; i++ {
@@ -29,8 +32,14 @@ func TestAcceptedArchitectureOpensWithoutGoalOrModel(t *testing.T) {
 		if session.SourceContractDigest == "" {
 			t.Fatal("the workspace cannot detect a superseded contract view")
 		}
-		if _, err := r.AcquireArchitectureReviewLease(); err == nil {
-			t.Fatal("an accepted view did not keep its lease")
+		draftLease, err := r.AcquireArchitectureReviewLease()
+		if err != nil {
+			t.Fatalf("accepted inspection blocked the draft review: %v", err)
+		}
+		draftLease.Close()
+		if other, _, err := r.StartArchitectureReviewFromContract(t.Context(), "", "", "", ArchitectureReviewHooks{}); err == nil {
+			_ = other.Close()
+			t.Fatal("two inspections acquired the same lease")
 		} else if _, ok := err.(*ArchitectureReviewOwnedError); !ok || strings.Contains(err.Error(), "token") {
 			t.Fatalf("the lease refusal is not the owned error, or carries a key: %v", err)
 		}

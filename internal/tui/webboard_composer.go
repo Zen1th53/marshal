@@ -172,6 +172,9 @@ func (w *Workspace) webDeliverChat(text string) webboard.Result {
 		switch e.State {
 		case sayQueued, saySending:
 			if !native {
+				if prompt := w.terminalChatPrompt(); prompt != "" {
+					return webboard.Result{Status: "queued", Text: "Queued. " + prompt + " Your message will wait until you answer."}
+				}
 				return webboard.Result{Status: "queued", Text: "Queued: the Marshal's chat gets it as soon as it is free; Activity shows when it is in."}
 			}
 		case sayFailed:
@@ -299,5 +302,9 @@ func (w *Workspace) reconcileWebMessage(ctx context.Context, i store.WebIntent) 
 	if _, live := webMessagesInFlight.Load(i.RequestID); live {
 		return
 	}
-	_ = w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: "interrupted", Code: "delivery_unknown", Revision: i.Revision, Effects: []string{}, Result: "The Board restarted while this message was being sent. Check the Marshal chat before writing it again; it was not sent a second time."})
+	code, text := "delivery_unknown", "The Board restarted while this message was being sent. Check the Marshal chat before writing it again; it was not sent a second time."
+	if webboard.IsManualOp(i.Op) {
+		code, text = "manual_outcome_unknown", "The Board could not record the Manual action’s outcome. Check the Activity and Work sections before trying again."
+	}
+	_ = w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: "interrupted", Code: code, Revision: i.Revision, Effects: []string{}, Result: text})
 }

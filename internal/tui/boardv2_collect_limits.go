@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -9,18 +10,21 @@ import (
 
 // buildV2Limits is every provider's limits as rows, one per model family and
 // window, with the provider's dispatch state and the rows that decide it. It
-// reads the same last usage reading the Activity "Limits:" line and the
-// Workers pane read (board_limits.go, boardv2_collect_marshal.go), and the
-// same per-model rule the dispatcher applies (usage.Quota.ModelBinding), so
-// a provider is "out" here exactly when the model its workers run has no
-// limit left. Nothing is estimated: a limit not reported is -1 with a source
-// that says why.
+// reads the same usage data as the Workers pane. The current planner’s
+// model drives its provider row. Other rows follow the worker model.
+// Unreported limits have a percentage of -1 and include the reason.
 func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 	out := make([]vm.ProviderLimits, 0, len(v2ProviderOrder))
 	for _, name := range v2ProviderOrder {
-		p := in.provider(name)
+		p := in.providerRow(name)
 		q, read := in.quota(name)
 		l := providerLimits(name, q, read, in.Now)
+		if read {
+			applicable := providerRowQuota(q, p.ModelID)
+			for i, win := range q.Windows {
+				l.Rows[i].OtherModel = !slices.Contains(applicable.Windows, win)
+			}
+		}
 		l.Model, l.Reason = p.ModelID, p.Reason
 		switch p.State {
 		case "in use", "ready":
@@ -49,10 +53,13 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 }
 
 func providerLimits(name string, q usage.Quota, read bool, now time.Time) vm.ProviderLimits {
+	q.Provider = name
 	result := vm.ProviderLimits{Provider: name, Rows: limitRows(q, read), Account: q.Account, Label: q.Label, Plan: q.Plan,
 		Email: q.Email, AsOf: q.AsOf, ReadAt: q.ReadAt, Err: q.Err, Stale: quotaStale(q, now)}
 	if read {
-		result.From = q.Source()
+		if q.Known {
+			result.From = q.Source()
+		}
 	}
 	return result
 }
@@ -60,10 +67,10 @@ func providerLimits(name string, q usage.Quota, read bool, now time.Time) vm.Pro
 // limitRows is a quota as rows. read is false before the first reading.
 func limitRows(q usage.Quota, read bool) []vm.LimitRow {
 	if !read {
-		return []vm.LimitRow{{PercentLeft: -1, Source: usage.SourceNotChecked}}
+		return []vm.LimitRow{{PercentLeft: -1, Source: usage.CheckingLimits}}
 	}
-	if q.Reason == usage.ReasonNotSignedIn && len(q.Windows) == 0 {
-		return []vm.LimitRow{{PercentLeft: -1, Source: q.Source()}}
+	if !q.Known && (q.Reason == usage.ReasonNotSignedIn || len(q.Offer) == 0 && q.Reason != usage.ReasonDisabled) {
+		return []vm.LimitRow{{PercentLeft: -1, Source: q.UnknownLabel()}}
 	}
 	var rows []vm.LimitRow
 	for _, win := range q.Windows {
@@ -80,7 +87,7 @@ func limitRows(q usage.Quota, read bool) []vm.LimitRow {
 			row.PercentLeft, row.ResetsAt, row.Source = usageLeft(win), win.ResetsAt, firstNonEmpty(win.From, q.Source())
 			row.ExactLeft = &win.LeftPercent
 		} else if !q.Known {
-			row.Source = q.Source()
+			row.Source = q.UnknownLabel()
 		}
 		rows = append(rows, row)
 	}
@@ -98,7 +105,7 @@ func limitRows(q usage.Quota, read bool) []vm.LimitRow {
 	if len(rows) > 0 {
 		return rows
 	}
-	return []vm.LimitRow{{PercentLeft: -1, Source: q.Source()}}
+	return []vm.LimitRow{{PercentLeft: -1, Source: q.UnknownLabel()}}
 }
 
 // markDrivingRows marks the rows that decide l.State: for a provider out of
@@ -148,6 +155,30 @@ func markDrivingRows(l *vm.ProviderLimits, p v2Provider, q usage.Quota) {
 // profile's default, else the model its usage report or CLI named.
 func (in v2MarshalIn) workerModelID(name string) string {
 	return firstNonEmpty(in.Providers[name].Model, in.Quotas[name].Model, in.Current[name])
+}
+
+// providerRowModel is the selected planner's model or the worker model
+// Marshal knows for the provider. Only the live chat can name a planner
+// model that differs from its normal family.
+func (in v2MarshalIn) providerRowModel(name string) string {
+	if name == in.marshalProvider() {
+		if in.Chat.Live && in.Chat.Provider == name {
+			if id := firstNonEmpty(chatModelArg(in.Chat.Args), in.Chat.Model, in.liveSession().Model); id != "" && !internalReviewModel(id) {
+				return id
+			}
+			if name == "agy" {
+				// The live agy CLI fell back to its own default model.
+				return ""
+			}
+		}
+		return firstNonEmpty(marshalChatModelID(name), in.marshalModelID(name))
+	}
+	return firstNonEmpty(in.workerModelID(name), marshalChatModelID(name))
+}
+
+func providerRowQuota(q usage.Quota, model string) usage.Quota {
+	q.Windows, _ = q.ModelWindows(model)
+	return q
 }
 
 // modelBinding uses the applicable model windows whenever the quota

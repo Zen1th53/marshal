@@ -334,6 +334,28 @@ func (w *Workspace) sayProvider() string {
 	return "the Marshal chat"
 }
 
+// terminalChatPrompt describes the dialog on the live planner pane.
+func (w *Workspace) terminalChatPrompt() string {
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	a := w.tmuxActiveWins["marshal-chat"]
+	if a == nil || a.chatPrompt == chatWaitNone || a.state == "failed" || a.state == "restarting" {
+		return ""
+	}
+	name := "The planner"
+	switch canonicalNeutralProvider(a.provider) {
+	case "claude":
+		name = "Claude"
+	case "codex":
+		name = "Codex"
+	case "agy", "antigravity":
+		name = "Antigravity"
+	case "opencode":
+		name = "OpenCode"
+	}
+	return name + " is asking a question in the terminal chat. Answer it there."
+}
+
 // sayWait pauses one poll interval before looking at the chat again; it
 // releases any queued messages and returns false if ctx ends first.
 func (w *Workspace) sayWait(ctx context.Context) bool {
@@ -651,6 +673,15 @@ func (w *Workspace) typeIntoChatStrict(ctx context.Context, pane, text string) (
 	if !ok {
 		return "", errChatBusy
 	}
+	// A provider dialog (trust this folder, allow this step) can be drawn
+	// between the idle look above and the paste: keys typed into it would
+	// move its selection. Look again right before pasting and hold the
+	// text while any such dialog is up.
+	if last, err := run(ctx, "capture-pane", "-p", "-t", pane); err != nil {
+		return "", err
+	} else if providerDialogOpen(string(last)) {
+		return "", errChatBusy
+	}
 	buffer := "marshal-say"
 	if _, err := run(ctx, "set-buffer", "-b", buffer, "--", text); err != nil {
 		return "", err
@@ -821,6 +852,7 @@ const (
 	chatWaitNone chatWait = iota
 	chatWaitTrust
 	chatWaitPermission
+	chatWaitQuestion
 )
 
 // chatWaitWords puts a provider prompt in plain words: who is waiting for
@@ -836,6 +868,8 @@ func chatWaitWords(who string, wait chatWait, queued, runtime bool, review chatR
 		msg = "Waiting for you: " + review.plain + " — open the chat (F11) and choose Yes or No. Activity has the exact command."
 	case wait == chatWaitPermission:
 		msg = "Waiting for you: " + who + " asks permission to continue — open the chat (F11) and choose Yes or No."
+	case wait == chatWaitQuestion:
+		msg = "Waiting for you: " + who + " is asking a question in the terminal chat. Answer it there."
 	default:
 		return ""
 	}
@@ -984,6 +1018,34 @@ var (
 	}
 )
 
+// providerDialogOpen reports whether a plain frame of the chat shows a
+// provider's trust prompt: its question in the last lines and a highlighted
+// Yes or No choice. Nothing is typed while it is up. It is deliberately
+// narrower than chatWaitingFor, which reads the same frame only to say what
+// the chat waits for: an idle chat whose scrollback merely mentions a dialog
+// still takes messages.
+func providerDialogOpen(frame string) bool {
+	lines := plainPaneLines(frame)
+	tail := lines[max(0, len(lines)-20):]
+	if !linesContainAny(tail, chatTrustPhrases) {
+		return false
+	}
+	for _, line := range tail {
+		for _, m := range []string{"❯", "›", ">"} {
+			if after, ok := strings.CutPrefix(line, m); ok {
+				low := strings.ToLower(strings.TrimSpace(after))
+				if menuChoice.MatchString(low) {
+					low = strings.TrimSpace(low[strings.IndexAny(low, ".)")+1:])
+				}
+				if strings.HasPrefix(low, "yes") || strings.HasPrefix(low, "no") {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // chatWaitingFor inspects a captured chat frame and reports whether the
 // provider CLI is sitting on a trust or permission prompt waiting for the
 // owner. Trust is checked before permission because trust dialogs often also
@@ -1001,7 +1063,13 @@ func chatWaitingFor(frame string) chatWait {
 		return chatWaitPermission
 	}
 	for _, line := range tail {
-		low := strings.ToLower(line)
+		low := strings.ToLower(strings.Join(strings.Fields(line), " "))
+		// OpenCode's native question footer renders separately from its
+		// composer. The combination distinguishes it from a chat reply.
+		if strings.Contains(low, "esc dismiss") &&
+			linesContainAny([]string{low}, []string{"enter submit", "enter toggle", "enter confirm"}) {
+			return chatWaitQuestion
+		}
 		// Claude's "Do you want to proceed?" and similar prompts start the
 		// line; a conversational question like "How do you want to proceed?"
 		// does not.

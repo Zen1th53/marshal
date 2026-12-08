@@ -10,13 +10,14 @@ const architectureDraftInstructions = `   - Draft the standalone architecture fo
      mechanism, and access (R, W, X, RW, RX, WX or RWX) when verified.`
 
 // MarshalProtocolDigest pins the governed protocol text.
-const MarshalProtocolDigest = "sha256:b90b5d19368eaaed2897b7e09e7cab2d70f45140aa38bb750e3854086adbcae4"
+const MarshalProtocolDigest = "sha256:7216c91a7e0206bd90f706b8977f816b533929b2bc3469fa57062f348e750001"
 
 func buildMarshalProtocol(base string) (string, error) { return base, nil }
 
 const manualPlanningEditionProtocol = `Use the standalone browser review when the owner asks for architecture.
 In this edition you cannot call MARSHAL functions from chat: tell the owner which of those commands to type on the Board.
+If the owner asks to send a task back, tell them to type /marshal return <task> <reason> on the Board.
 Review and the final check stay required before close.
 `
 
-const manualPlanningProtocolDigest = "sha256:4f6d5f377f9bb4cc1e3df1074533f167c764e7aaa4334bc7b0b7fb9fdf988771"
+const manualPlanningProtocolDigest = "sha256:713717b8119ae7a913c61ab6aba54d43065ead7904a5f4a43ef7bfb852b06bfd"

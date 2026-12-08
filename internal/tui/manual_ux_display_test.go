@@ -1,11 +1,16 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -17,7 +22,7 @@ func TestHomeFirstStartWorkModeChoice(t *testing.T) {
 	b := homeRunning()
 	b.Top.Run, b.Top.State, b.Top.WorkMode, b.Top.ChooseWorkMode = "", "", "auto", true
 	text := strings.Join(renderHome(v, b, homePrimaryOf(b, homeIn{}), 132, 24), "\n")
-	for _, want := range []string{"choose mode", "Work mode  ", "[A] Auto · [M] Manual"} {
+	for _, want := range []string{"choose mode", "Work mode  ", "[a/A] Auto · [m/M] Manual"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("home lacks %q:\n%s", want, text)
 		}
@@ -32,27 +37,122 @@ func TestHomeFirstStartWorkModeChoice(t *testing.T) {
 	}
 }
 
-// m on a new project's Home picks Manual; once chosen, a and m no longer
-// answer the prompt.
-func TestHomeFirstStartKeyChoosesManual(t *testing.T) {
-	st, w := settingsWorkspace(t)
-	ctx := t.Context()
-	if !w.workModeChoicePending(ctx) {
-		t.Fatal("a new project does not ask for a work mode")
+func TestBoardWorkModeKeysBeforeChoice(t *testing.T) {
+	for _, tc := range []struct {
+		key  rune
+		mode marshal.WorkMode
+	}{
+		{'a', marshal.WorkModeAuto},
+		{'A', marshal.WorkModeAuto},
+		{'m', marshal.WorkModeManual},
+		{'M', marshal.WorkModeManual},
+	} {
+		for _, screen := range []string{"Home", "Run page", "Who plans?", "Board beside chat trust prompt"} {
+			t.Run(screen+"/"+string(tc.key), func(t *testing.T) {
+				st, w := settingsWorkspace(t)
+				ctx := t.Context()
+				w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
+				w.homeBoard = true
+				w.endOpening()
+				switch screen {
+				case "Run page":
+					w.openHomePage(homePageRun)
+				case "Who plans?":
+					w.openPicker([]pickerCand{{provider: "codex"}, {provider: "claude"}}, 0, "")
+				case "Board beside chat trust prompt":
+					w.dock.docked.Store(true)
+					wait := chatWaitingFor(agyTrustFrame)
+					if wait != chatWaitTrust {
+						t.Fatal("fixture did not show a trust prompt")
+					}
+					w.RecordActivity(chatWaitWords("agy", wait, false, false, chatReviewAsk{}))
+				}
+				lines, _, _ := w.frameLines(80, 24)
+				frame := StripANSI(strings.Join(lines, "\n"))
+				if !strings.Contains(frame, "[a/A] Auto · [m/M] Manual") || strings.Contains(frame, "m Marshal") {
+					t.Fatalf("misleading work-mode screen:\n%s", frame)
+				}
+				if ids := w.boardHints(boardVisual{}); slices.Contains(ids, "marshal.pick") || slices.Contains(ids, "architecture.browse") {
+					t.Fatalf("conflicting footer actions: %v", ids)
+				}
+
+				c := newTypingClock(t)
+				if typeOnBoard(w, c, string(tc.key), keySettle+time.Millisecond) {
+					t.Fatal("the mode key exited the Board")
+				}
+				record, err := st.GetMarshalSettings(ctx, w.projectID)
+				if err != nil || record.Revision != 1 || record.Value.WorkMode != tc.mode {
+					t.Fatalf("stored mode = %q at revision %d, error %v", record.Value.WorkMode, record.Revision, err)
+				}
+				board := w.boardV2()
+				if board.Top.ChooseWorkMode || board.Top.WorkMode != string(tc.mode) {
+					t.Fatalf("Board did not apply the choice: %+v", board.Top)
+				}
+				if !slices.ContainsFunc(board.Activity, func(event vm.Event) bool {
+					return event.Text == "Work mode set to "+string(tc.mode)+"."
+				}) {
+					t.Fatalf("no plain Activity confirmation: %+v", board.Activity)
+				}
+				if w.marshalPickerOpen() || w.pickerOpen() != (screen == "Who plans?") {
+					t.Fatal("the mode key changed picker state")
+				}
+			})
+		}
 	}
-	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'M'}) {
-		t.Fatal("m was not taken by the work-mode prompt")
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for w.workModeChoicePending(ctx) && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	record, err := st.GetMarshalSettings(ctx, w.runtime.ProjectID())
-	if err != nil || record.Value.EffectiveWorkMode() != marshal.WorkModeManual {
-		t.Fatalf("work mode = %+v, %v", record.Value.WorkMode, err)
-	}
-	if w.workModeChoicePending(ctx) {
-		t.Fatal("the prompt stays after a choice")
+}
+
+func TestBoardWorkModeKeysAfterChoice(t *testing.T) {
+	for _, key := range "aAmM" {
+		t.Run(string(key), func(t *testing.T) {
+			st, w := settingsWorkspace(t)
+			ctx := t.Context()
+			w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
+			w.homeBoard = true
+			w.endOpening()
+			// Set Manual, then restore the default through the public settings command.
+			for _, mode := range []string{"manual", "auto"} {
+				if _, err := w.ExecuteCommand(ctx, "/marshal settings work-mode "+mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.refreshBoardSettings(ctx)
+			if top := w.boardV2().Top; top.ChooseWorkMode || top.WorkMode != "auto" {
+				t.Fatalf("restoring Auto left the Board at %+v", top)
+			}
+			architectureStarted := make(chan struct{}, 1)
+			w.marshalSession().architectureStart = func(context.Context, string, string) (*app.ArchitectureReviewSession, error) {
+				architectureStarted <- struct{}{}
+				return nil, errors.New("fixture stopped before opening the browser")
+			}
+			oldCandidates := boardMarshalCandidates
+			boardMarshalCandidates = func(*Workspace, context.Context) []pickerCand {
+				return []pickerCand{{provider: "codex"}, {provider: "claude"}}
+			}
+			t.Cleanup(func() { boardMarshalCandidates = oldCandidates })
+
+			c := newTypingClock(t)
+			typeOnBoard(w, c, string(key), keySettle+time.Millisecond)
+			switch key {
+			case 'a':
+				select {
+				case <-architectureStarted:
+				case <-time.After(3 * time.Second):
+					t.Fatalf("a did not start Architecture: %q", w.GetUIState().LastOutput)
+				}
+			case 'm':
+				if !w.marshalPickerOpen() {
+					t.Fatal("m did not open the Marshal picker")
+				}
+			default:
+				if got := w.GetUIState().LastOutput; !strings.HasPrefix(got, string(key)+" does nothing here.") {
+					t.Fatalf("unexpected response: %q", got)
+				}
+			}
+			record, err := st.GetMarshalSettings(ctx, w.projectID)
+			if err != nil || record.Revision != 2 || record.Value.WorkMode != marshal.WorkModeAuto {
+				t.Fatalf("key changed the chosen mode: %+v, %v", record, err)
+			}
+		})
 	}
 }
 
@@ -79,37 +179,6 @@ func TestMarshalModelPrefersConfigured(t *testing.T) {
 	in.Probe.Session.Model = "codex-auto-review"
 	if got := in.marshalModel("codex"); strings.Contains(strings.ToLower(got), "review") {
 		t.Fatalf("internal reviewer shown as the Marshal: %q", got)
-	}
-}
-
-// Trials: on a new project the launch picker ("Who plans?") was open when
-// the owner pressed Shift+M, took the key, and the mode stayed unchosen.
-// The first Shift+M sets Manual at once; the picker stays to be answered.
-func TestWorkModeKeyWinsOverTheLaunchPicker(t *testing.T) {
-	st, w := settingsWorkspace(t)
-	ctx := t.Context()
-	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
-	w.homeBoard = true
-	w.openPicker([]pickerCand{{provider: "codex"}, {provider: "claude"}}, 0, "")
-	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'M'}) {
-		t.Fatal("Shift+M was not taken")
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for w.workModeChoicePending(ctx) && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	record, err := st.GetMarshalSettings(ctx, w.runtime.ProjectID())
-	if err != nil || record.Value.EffectiveWorkMode() != marshal.WorkModeManual {
-		t.Fatalf("work mode = %+v, %v", record.Value.WorkMode, err)
-	}
-	if !w.pickerOpen() {
-		t.Fatal("the mode key answered the picker")
-	}
-	// Once chosen, M is the picker's again (swallowed, not a mode change).
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'A'})
-	time.Sleep(100 * time.Millisecond)
-	if record, _ := st.GetMarshalSettings(ctx, w.runtime.ProjectID()); record.Value.EffectiveWorkMode() != marshal.WorkModeManual {
-		t.Fatal("a second mode key changed the chosen mode")
 	}
 }
 
@@ -189,7 +258,7 @@ func TestManualSuggestedCommandsExist(t *testing.T) {
 		lines, _, _ := boardVisual{theme: NewTheme(ThemeNoColor, true, true)}.helpOverlay(120, 1000, 0)
 		return lines
 	}(), "\n"))
-	for _, want := range []string{"Shift+A  Shift+M", "new project: Auto or Manual work", "/marshal <step>", "Manual: build review merge close"} {
+	for _, want := range []string{"a/A  m/M", "when asked: Auto / Manual", "/marshal <step>", "Manual: build review return merge close"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help lacks %q", want)
 		}

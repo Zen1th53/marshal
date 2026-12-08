@@ -70,7 +70,7 @@ func manualTasksFixture(t *testing.T) (context.Context, *Runtime, *MarshalServic
 	service := r.Marshal()
 	service.Model = &manualPlanningSpy{draft: draft, MarshalModel: fixture.Model, direct: true}
 	service.ApprovalActor = func(context.Context, string, string) (string, error) { return "owner", nil }
-	if _, err := r.ManualTasks(ctx, service, "two", goal, "", nil); err != nil {
+	if _, _, err := r.ManualTasks(ctx, service, "two", goal, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Approve(ctx, "two"); err != nil {
@@ -100,8 +100,8 @@ func manualTasksFixture(t *testing.T) (context.Context, *Runtime, *MarshalServic
 	return ctx, r, service
 }
 
-func TestManualTasksCanDraftAlongsideAnOrderWithoutCanonicalApproval(t *testing.T) {
-	ctx, r, service, _ := manualOrderFixture(t, func() bool { return false })
+func TestManualTaskSaveJoinsOrderWithoutCanonicalApproval(t *testing.T) {
+	ctx, r, service, order := manualOrderFixture(t, func() bool { return false })
 	goal, err := r.ManualGoal(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -112,19 +112,19 @@ func TestManualTasksCanDraftAlongsideAnOrderWithoutCanonicalApproval(t *testing.
 	draft.Tasks[0].Mode = marshal.Governed
 	draft.Tasks[0].Worker = "codex"
 	service.Model = &manualPlanningSpy{draft: draft, direct: true}
-	run, err := r.ManualTasks(ctx, service, "tasks-next", goal, "", nil)
+	runID, run, err := r.ManualTasks(ctx, service, "tasks-next", goal, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.State != marshal.Drafting || len(run.Tasks) != 1 || run.Tasks[0].Mode != marshal.Native || run.Tasks[0].State != marshal.Queued {
+	if runID != order.RunID || run.State != marshal.Drafting || len(run.Tasks) != 2 || run.Tasks[1].Mode != marshal.Native || run.Tasks[1].State != marshal.Queued {
 		t.Fatalf("standalone draft = %+v", run)
 	}
-	reply, err := manualStageAt(t, ctx, r, service, "tasks-next", "build", run.Tasks[0].PlanTaskID)
+	reply, err := manualStageAt(t, ctx, r, service, runID, "build", run.Tasks[1].PlanTaskID)
 	if err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("explicit build without separate approval = %q, %v", reply, err)
 	}
-	run, err = service.Snapshot(ctx, "tasks-next")
-	if err != nil || run.Tasks[0].State != marshal.HandedIn {
+	run, err = service.Snapshot(ctx, runID)
+	if err != nil || run.Tasks[1].State != marshal.HandedIn {
 		t.Fatalf("explicit build advanced past hand-in: %+v, %v", run, err)
 	}
 }

@@ -848,3 +848,48 @@ func TestTypedOkDoesNotDiscardTheChangeCard(t *testing.T) {
 		}
 	}
 }
+
+func TestManualYesAcceptsSeparateEnterAtHumanSpeed(t *testing.T) {
+	w := &Workspace{}
+	w.manualModeSeen.Store(true)
+	at := time.Now()
+	confirmed := false
+	w.askKeyStep(KeyEvent{Type: KeyRune, Rune: 'y', At: at}, "build order-1", func() { confirmed = true })
+	w.handleKeyAsk(KeyEvent{Type: KeyEnter, At: at.Add(time.Second)})
+	if !confirmed {
+		t.Fatal("a separate Enter after one second did not confirm")
+	}
+}
+
+// On the Auto cards too, Enter a second after y does the step (v0.7.2
+// trial: it took about 2.5 seconds; at 1 s "That Enter came too soon").
+func TestAutoYesAcceptsSeparateEnterAfterOneSecond(t *testing.T) {
+	w := &Workspace{}
+	at := time.Now()
+	confirmed := false
+	w.askKeyStep(KeyEvent{Type: KeyRune, Rune: 'y', At: at}, "retry divide", func() { confirmed = true })
+	w.handleKeyAsk(KeyEvent{Type: KeyEnter, At: at.Add(time.Second)})
+	if !confirmed {
+		t.Fatal("a separate Enter one second after y did not confirm on an Auto card")
+	}
+	confirmed = false
+	w.askKeyStep(KeyEvent{Type: KeyRune, Rune: 'y', At: at}, "retry divide", func() { confirmed = true })
+	w.handleKeyAsk(KeyEvent{Type: KeyEnter, At: at.Add(keySettle)})
+	if confirmed {
+		t.Fatal("an Enter as y settled confirmed")
+	}
+}
+
+func TestManualRepeatedConfirmKeepsBoardFocus(t *testing.T) {
+	w, _ := changeCardWorkspace(t)
+	w.manualModeSeen.Store(true)
+	at := time.Now()
+	w.askKeyStep(KeyEvent{Type: KeyRune, Rune: 'y', At: at}, "build order-1", func() {})
+	if !w.handleKeyAsk(KeyEvent{Type: KeyEnter, At: at.Add(time.Second)}) {
+		t.Fatal("Enter did not answer the Board question")
+	}
+	w.handleHomeKey(KeyEvent{Type: KeyEnter, At: at.Add(1100 * time.Millisecond)})
+	if w.nativeChatFocused() {
+		t.Fatal("the confirmation's repeated Enter moved focus to the chat")
+	}
+}

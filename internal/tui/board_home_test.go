@@ -14,7 +14,7 @@ import (
 func homeRunning() vm.Board {
 	return vm.Board{
 		Top:     vm.TopBar{Project: "demo", Run: "R-7", State: "RUNNING", StateTone: vm.ToneOK, Workers: 3, Clock: time.Date(2026, 11, 21, 14, 5, 0, 0, time.Local)},
-		NowLine: vm.NowLine{Marshal: "claude Opus 5.5 · watching the work", Work: "3 running · 9 queued", FromYou: "nothing", FromYouOK: true},
+		NowLine: vm.NowLine{Marshal: "claude Opus 5.5 · watching the work", Work: "3 building · 0 reviewing · 9 queued", FromYou: "nothing", FromYouOK: true},
 		Plan:    vm.Plan{Done: 4, Total: 12, ETA: 12 * time.Minute},
 		Web:     vm.Web{Running: true, Opened: true},
 	}
@@ -109,7 +109,7 @@ func TestHomeFromYou(t *testing.T) {
 	if p := homePrimaryOf(inbox, homeIn{}); p.kind != "" {
 		t.Fatalf("an inbox decision got y: %+v", p)
 	}
-	if got, _ := homeFromYou(inbox, homePrimaryOf(inbox, homeIn{})); !strings.HasSuffix(got, "— open the web to decide (w) · o decides here") {
+	if got, _ := homeFromYou(inbox, homePrimaryOf(inbox, homeIn{})); !strings.HasSuffix(got, "— o decides here · w opens the web") {
 		t.Fatalf("inbox: %q", got)
 	}
 	for _, kind := range []string{decisionArchitecture, decisionPlan, decisionGuard, decisionAsk, decisionChange, decisionNext} {

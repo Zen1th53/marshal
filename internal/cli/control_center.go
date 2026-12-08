@@ -1,17 +1,20 @@
 package cli
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/term"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/bugreport"
+	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/sandbox"
@@ -88,6 +91,58 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	canonicalRoot := layout.Root
 
 	assessment := startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
+	if identity, ok := assessment.Check("project.identity"); ok {
+		switch identity.Reason {
+		case startup.ReasonProjectIdentityBad:
+			return fmt.Errorf("%s %s", identity.Summary, identity.Remedy)
+		case startup.ReasonProjectMoved:
+			if c.tuiChild || !c.isInteractiveTerminal() {
+				return fmt.Errorf("%s %s", identity.Summary, identity.Remedy)
+			}
+			reader := bufio.NewReader(c.stdin)
+			if app.StateTrackedInGit(ctx, canonicalRoot) {
+				// The state came with the repository, so it may not be yours:
+				// adopting it would take over a foreign database of runs,
+				// accepted architecture and plans.
+				fmt.Fprintf(c.stderr, "This project's saved Marshal state is part of the repository itself (it is tracked in git), so it came with a clone and may not be yours. %s\nUse that state here anyway? [y/N] ", identity.Summary)
+				line, readErr := reader.ReadString('\n')
+				answer := strings.ToLower(strings.TrimSpace(line))
+				if readErr != nil && line == "" || answer != "y" && answer != "yes" {
+					fmt.Fprint(c.stderr, "Start fresh instead? The repository's state is kept aside under a backup name. [Y/n] ")
+					line, readErr = reader.ReadString('\n')
+					answer = strings.ToLower(strings.TrimSpace(line))
+					if readErr != nil && line == "" || answer != "" && answer != "y" && answer != "yes" {
+						return nil
+					}
+					aside, asideErr := app.SetStateAside(canonicalRoot)
+					if asideErr != nil {
+						return asideErr
+					}
+					fmt.Fprintf(c.stderr, "The repository's state was moved to %s.\n", aside)
+					if _, _, setupErr := initializeProjectWithOptions(ctx, c.root, app.BootstrapOptions{DeferKnowledgeIndex: true}); setupErr != nil {
+						return setupErr
+					}
+					if layout, err = app.ValidateProject(ctx, c.root); err != nil {
+						return err
+					}
+					canonicalRoot = layout.Root
+					assessment = startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
+					break
+				}
+			} else {
+				fmt.Fprintf(c.stderr, "%s Use its existing work here? [Y/n] ", identity.Summary)
+				line, readErr := reader.ReadString('\n')
+				answer := strings.ToLower(strings.TrimSpace(line))
+				if (readErr != nil && line == "") || (answer != "" && answer != "y" && answer != "yes") {
+					return nil
+				}
+			}
+			if err := c.adoptMovedProject(ctx, canonicalRoot, app.AdoptProject); err != nil {
+				return err
+			}
+			assessment = startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
+		}
+	}
 
 	// A genuine core failure is the only case where nothing can be shown. Even
 	// then the user gets the reason and a remedy rather than a raw error.
@@ -100,7 +155,7 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	// Provider setup must not hide the control center needed to fix it.
 	if !assessment.ExecutionPermitted() && !onlyReadinessBlocks(assessment) {
 		fmt.Fprint(c.stderr, startup.BuildLanding(assessment).Render())
-		return bugreport.Reportable(bugreport.KindStartFailed, "start.blocked", fmt.Errorf("MARSHAL project %q cannot start; run `marshal doctor` for details", canonicalRoot))
+		return fmt.Errorf("MARSHAL project %q cannot start; run `marshal doctor` for details", canonicalRoot)
 	}
 
 	// Decision 1: The MARSHAL TUI ALWAYS runs inside tmux.
@@ -131,12 +186,24 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 
 	// The workspace runs in this process from here on: it is long-lived, so
 	// its fatal errors also go to the shared crash file.
+	if instance := os.Getenv(centreInstanceEnv); c.tuiChild && instance != "" {
+		stopRecording, err := centreproc.Begin(canonicalRoot, instance)
+		if err != nil {
+			fmt.Fprintf(c.stderr, "Control centre launch recording skipped: %v\n", err)
+		} else {
+			defer stopRecording()
+		}
+	}
 	stopCrashCapture := c.captureCrashes("tui", canonicalRoot)
 	defer stopCrashCapture()
 	runtime, err := openWorkspaceRuntime(ctx, canonicalRoot, args)
 	if err != nil {
+		if errors.Is(err, app.ErrProjectIdentity) {
+			return err
+		}
 		return bugreport.Reportable(bugreport.KindStartFailed, "start.runtime_open", fmt.Errorf("open MARSHAL project %q: %w; run `marshal doctor` for details", canonicalRoot, err))
 	}
+	c.tuiOpened = true
 	defer runtime.Close()
 	werr := c.runWorkspace(ctx, runtime, args)
 	// Close before a session relaunch execs over this process.
@@ -212,71 +279,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		env = append(env, cloud.EnvEndpoint+"=")
 	}
 
-	if !tmux.HasSession(ctx, sessionName) {
-		// An older control centre for this project may still run on another
-		// tmux server (another TMUX_TMPDIR or temporary directory). A new
-		// session beside it could not own the project, and opened only a
-		// bare chat with no Board: replace it, or attach to it.
-		if attached, err := c.olderControlCentreElsewhere(ctx, root, sessionName); attached {
-			return err
-		}
-		cmd, err = c.prepareTUIChild(ctx, root, cmd)
-		if err != nil {
-			return err
-		}
-		if err := tmux.NewOperatorSession(ctx, sessionName, root, statepath.Name, env, cmd); err != nil {
-			return tuiChildResult(root, fmt.Errorf("start tmux session: %w", err))
-		}
-		recordControlCentreBinary(root, exe)
-	} else {
-		// Session already exists: verify Marshal window is alive, repair/respawn if exited.
-		// The window is named exactly ("=name"): a bare name also matches
-		// a prefix, so after /quit it found a leftover provider window
-		// (marshal-codex-…), respawned that and then could not select the
-		// control centre at all.
-		if exists, _ := tmux.WindowExists(ctx, sessionName, statepath.Name); !exists {
-			cmd, err = c.prepareTUIChild(ctx, root, cmd)
-			if err == nil {
-				err = tmux.NewOperatorWindowWithEnv(ctx, sessionName, statepath.Name, root, env, cmd)
-			}
-			if err != nil {
-				return tuiChildResult(root, err)
-			}
-			recordControlCentreBinary(root, exe)
-		} else if dead, _ := tmux.IsPaneDead(ctx, controlCentreTarget(sessionName)); dead {
-			cmd, err = c.prepareTUIChild(ctx, root, cmd)
-			if err == nil {
-				err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, env, cmd)
-			}
-			if err != nil {
-				return tuiChildResult(root, err)
-			}
-			recordControlCentreBinary(root, exe)
-		} else if controlCentreOutdated(root, exe) {
-			// The control centre keeps running after the terminal closes, so
-			// an updated Marshal was never loaded: relaunching re-attached
-			// to the old one.
-			if c.isInteractiveTerminal() && c.confirmRestartUpdated() {
-				if cmd, err = c.prepareTUIChild(ctx, root, cmd); err == nil {
-					err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, env, cmd)
-				}
-				if err != nil {
-					return tuiChildResult(root, err)
-				}
-				recordControlCentreBinary(root, exe)
-			} else {
-				fmt.Fprintln(c.stderr, controlCentreOutdatedNotice)
-			}
-		}
-	}
-	// Re-attachment may find an agent selected from the previous visit.
-	// Always enter through the control centre; chat and workers keep running.
-	if err := tmux.SelectWindow(ctx, controlCentreTarget(sessionName)); err != nil {
-		return tuiChildResult(root, fmt.Errorf("select control centre: %w", err))
-	}
-	attachErr := tmux.AttachSessionContext(ctx, sessionName, c.stdin, c.stdout, c.stderr)
-	c.noteStillRunning(ctx, sessionName, attachErr)
-	return tuiChildResult(root, attachErr)
+	return c.superviseControlCentre(ctx, root, sessionName, exe, env, cmd)
 }
 
 // stillRunningLead opens the line printed when this terminal leaves a Marshal
@@ -321,26 +324,6 @@ func sameProgram(a, b string) bool {
 	x, errX := os.Stat(a)
 	y, errY := os.Stat(b)
 	return errX == nil && errY == nil && os.SameFile(x, y)
-}
-
-// noteStillRunning tells the operator, after the attach returned, that the
-// control centre goes on running without this terminal. A quit ends the
-// control centre's window, so it says nothing then.
-func (c *command) noteStillRunning(ctx context.Context, sessionName string, attachErr error) {
-	if attachErr != nil || !tmux.HasSession(ctx, sessionName) {
-		return
-	}
-	if dead, err := tmux.IsPaneDead(ctx, controlCentreTarget(sessionName)); err != nil || dead {
-		return
-	}
-	exe, _ := os.Executable()
-	fmt.Fprintln(c.stdout, stillRunningNotice(returnCommand(os.Args[0], exe, exec.LookPath)))
-}
-
-// controlCentreTarget is the control centre window of sessionName, matched
-// by its exact name.
-func controlCentreTarget(sessionName string) string {
-	return sessionName + ":=" + statepath.Name
 }
 
 func (c *command) canonicalRoot(ctx context.Context) string {
@@ -399,4 +382,32 @@ var errCoreFailure = fmt.Errorf("marshal cannot start in this directory")
 func onlyReadinessBlocks(a startup.Assessment) bool {
 	blocking := a.Blocking()
 	return len(blocking) == 1 && blocking[0].ID == "execution.readiness"
+}
+
+// adoptSlowAfter is how long adopting a moved project may stay silent before
+// one line says it is still working.
+var adoptSlowAfter = 2 * time.Second
+
+// adoptMovedProject takes over a project's state at its new location, once
+// the owner has confirmed the move. It prints one line when this takes longer
+// than adoptSlowAfter, so a long step is never a blank screen, and it names a
+// window still running at the old location as the reason it cannot proceed
+// (that window holds the project's lifecycle lock, which moves with the
+// folder).
+func (c *command) adoptMovedProject(ctx context.Context, root string, adopt func(context.Context, string) error) error {
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-done:
+		case <-ctx.Done():
+		case <-time.After(adoptSlowAfter):
+			fmt.Fprintln(c.stderr, "Moving this project's work here; still working...")
+		}
+	}()
+	err := adopt(ctx, root)
+	if errors.Is(err, app.ErrRuntimeOwned) {
+		return fmt.Errorf("Marshal is still open for this project at its old location (the folder was moved while it ran). Close that window, then open this folder again")
+	}
+	return err
 }

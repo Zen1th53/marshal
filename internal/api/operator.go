@@ -13,9 +13,12 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
+const operatorBoardStatusPath = "/v1/operator/board/status"
+
 // WithBoardLinks installs the serve-owned Board before starting the listener.
-func (s *Server) WithBoardLinks(link func() (string, error)) *Server {
+func (s *Server) WithBoardLinks(link func() (string, error), reused func() bool) *Server {
 	s.boardLink = link
+	s.boardLinkReused = reused
 	return s
 }
 
@@ -35,6 +38,15 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		}
 		link, err := s.boardLink()
 		return struct{ URL string }{link}, err
+	}))
+	mux.HandleFunc("GET "+operatorBoardStatusPath, s.handle(func(_ context.Context, r *http.Request) (any, error) {
+		if !credential.Authorizes(r.Header.Get("Authorization")) {
+			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
+		}
+		if s.boardLinkReused == nil {
+			return nil, model.ErrUnavailable
+		}
+		return struct{ LinkReused bool }{s.boardLinkReused()}, nil
 	}))
 	mux.HandleFunc("GET /v1/operator/version", s.handle(func(ctx context.Context, _ *http.Request) (any, error) {
 		return struct{ Version, ProjectID string }{"v1", runtime.ProjectIdentity()}, nil

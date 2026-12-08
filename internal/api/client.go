@@ -144,7 +144,7 @@ func (c *Client) do(ctx context.Context, method, path string, input, output any)
 	if input != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	if c.operator && method == http.MethodPost {
+	if c.operator && (method == http.MethodPost || path == operatorBoardStatusPath) {
 		token, err := workerlaunch.ReadOperator()
 		if err != nil {
 			return "", fmt.Errorf("%w: operator credential unavailable", model.ErrPolicyDenied)

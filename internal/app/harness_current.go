@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/harness"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -40,4 +42,100 @@ func (r *Runtime) currentHarnessProfile(ctx context.Context, provider string) (*
 		return nil, installed, fmt.Errorf("%w: verified harness profile required for %s; Marshal tried to verify %s %s itself and it failed (%v); fix that, or run /harness verify %s <model> to retry", model.ErrUnavailable, provider, provider, installed, err, provider)
 	}
 	return &fresh, installedCLIVersion(ctx, provider), nil
+}
+
+// currentVerifiedWorker reports whether provider has a current verified
+// harness profile for the installed CLI, the same test plan import applies.
+func (r *Runtime) currentVerifiedWorker(ctx context.Context, provider string) bool {
+	return r.workerIneligibilityReason(ctx, provider) == ""
+}
+
+func (r *Runtime) workerIneligibilityReason(ctx context.Context, provider string) string {
+	if provider == "agy" && !privateAGYEnabled() {
+		return "AGY is unavailable in this edition"
+	}
+	if reason, limited := r.providerLimited(provider); limited {
+		return "provider cooldown: " + reason
+	}
+	profile, err := r.store.GetHarnessProfile(ctx, marshalHarnessName(provider))
+	if err != nil || profile == nil {
+		return "no recorded harness profile"
+	}
+	if strings.TrimSpace(profile.DefaultModel) == "" || strings.TrimSpace(profile.ProbeEvidenceID) == "" {
+		return "harness profile has no verified default model or probe evidence"
+	}
+	assessment := harness.AssessGovernance(*profile, installedCLIVersion(ctx, provider), time.Now().UTC())
+	if assessment.State != constitution.GovernanceVerified {
+		return strings.Join(assessment.Reasons, "; ")
+	}
+	return ""
+}
+
+// PlannerWorkers lists the workers with a current verified profile that the
+// operator has enabled. It reads evidence and the installed CLI version
+// without starting a provider session. Dispatch still verifies every route.
+func (r *Runtime) PlannerWorkers(ctx context.Context, planner string, settings marshal.Settings) []string {
+	if r == nil || r.store == nil {
+		return nil
+	}
+	var workers []string
+	for _, provider := range MarshalWorkers(planner) {
+		if settings.ProviderEnabled(provider) && r.ProviderCheckSnapshot(provider).Auth.Status != AuthStatusNotSignedIn &&
+			r.currentVerifiedWorker(ctx, provider) {
+			workers = append(workers, provider)
+		}
+	}
+	return workers
+}
+
+// verifyPlannerWorker is how Auto establishes a worker's harness profile
+// itself; a test replaces it.
+var verifyPlannerWorker = func(ctx context.Context, r *Runtime, provider string) error {
+	_, _, err := r.currentHarnessProfile(ctx, provider)
+	return err
+}
+
+// EnsurePlannerWorkers is PlannerWorkers for Auto: when no worker has a
+// current verified profile yet, Marshal verifies one itself instead of
+// holding the plan until the owner asks for a worker. It tries the enabled,
+// signed-in providers in the default order (the planner's own among them) and
+// stops at the first that verifies; every failure is returned with its reason
+// so the planner can ask one clear question.
+func (r *Runtime) EnsurePlannerWorkers(ctx context.Context, planner string, settings marshal.Settings) (workers, failures []string) {
+	if workers = r.PlannerWorkers(ctx, planner, settings); len(workers) > 0 || r == nil || r.store == nil {
+		return workers, nil
+	}
+	candidates := MarshalWorkers(planner)
+	slices.SortStableFunc(candidates, func(a, b string) int {
+		rank := func(p string) int {
+			if p == planner {
+				return 0
+			}
+			return 1
+		}
+		return rank(a) - rank(b)
+	})
+	for _, provider := range candidates {
+		switch {
+		case !settings.ProviderEnabled(provider):
+			continue
+		case r.ProviderCheckSnapshot(provider).Auth.Status == AuthStatusNotSignedIn:
+			failures = append(failures, ProviderDisplayName(provider)+": not signed in")
+			continue
+		}
+		if reason, limited := r.providerLimited(provider); limited {
+			failures = append(failures, ProviderDisplayName(provider)+": limited ("+reason+")")
+			continue
+		}
+		if err := verifyPlannerWorker(ctx, r, provider); err != nil {
+			text := err.Error()
+			if len(text) > 160 {
+				text = text[:160]
+			}
+			failures = append(failures, ProviderDisplayName(provider)+": could not be verified ("+text+")")
+			continue
+		}
+		return []string{provider}, failures
+	}
+	return nil, failures
 }

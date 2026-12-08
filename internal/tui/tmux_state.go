@@ -131,7 +131,7 @@ func taskExitAnnouncement(taskID string, attempt int, approvalID string, waiting
 		return "failed", label + " failed."
 	}
 	if len(failedChecks) > 0 {
-		return "handed_in", label + " handed in; its check did not pass: " + strings.Join(failedChecks, ", ") + ". The task is not complete yet."
+		return "handed_in", label + " handed in. " + strings.Join(failedChecks, ". ") + ". The task is not complete yet."
 	}
 	return "handed_in", label + " handed in; it waits for review and is not complete yet."
 }

@@ -21,6 +21,14 @@ func (w *Workspace) collectV2Cards(b *vm.Board) {
 	}
 	if d, ok := w.v2DecisionNow(now); ok && !(b.NowLine.ChatAsked && d.kind == decisionArchitecture && d.key != w.preferredDecision()) {
 		card := d.card
+		if isPlanApprovalCard(d) {
+			for _, gate := range w.ownerGates(w.marshalPanel()) {
+				if gate.next {
+					card.Lines = append(card.Lines, vm.CardLine{Text: "Next · " + gate.title, Tone: vm.ToneMuted})
+					break
+				}
+			}
+		}
 		card.Revision, card.Choices = w.decisionRevision(d), decisionChoices(d)
 		b.Decision = &card
 	}
@@ -28,4 +36,9 @@ func (w *Workspace) collectV2Cards(b *vm.Board) {
 		card := z.card
 		b.Paused = &card
 	}
+}
+
+// isPlanApprovalCard identifies the card that directly precedes architecture.
+func isPlanApprovalCard(d v2Decision) bool {
+	return d.kind == decisionPlan || d.card.Title == reducedPlanTitle
 }

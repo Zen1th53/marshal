@@ -7,14 +7,14 @@ Marshal coordinates multiple AI coding agents to complete software engineering g
 ```
 
 Each project runs in one of two work modes, chosen once before the first goal.
-**Auto** drives these stages for you and keeps every check. In **Manual**
+**Auto** drives these stages and runs the checks required by the approved plan. In **Manual**
 nothing starts on its own and, in the default edition, nothing is forced: each
 stage waits for your command or your order in the Marshal chat, and the chat
 does plain orders itself (see [Manual planning](#manual-planning); a
 step-by-step start is in [Working in Manual](getting-started.md#working-in-manual)).
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, importing the Marshal’s plan approves it and starts work. Review and accept the architecture before delivery. Press `Ctrl+X` twice on the Board to stop the workers at any time.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Press `Ctrl+X` twice on the Board to stop the workers at any time.
 
 ---
 
@@ -39,7 +39,7 @@ A run begins when you provide a goal—either by pressing `s` on the Board or ty
    - Assigned worker provider.
    - Objective acceptance criteria.
    - Executable verification checks (e.g., unit test commands, linter runs).
-4. **Plan Approval**: In default Auto, the runtime approves the exact imported plan under the owner’s authority and starts workers. The governed edition keeps its plan approval step. You can read the plan on view `7` after a run starts and stop workers at any time with `Ctrl+X` on the Board (it asks; a second `Ctrl+X` stops them).
+4. **Plan Approval**: In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, Marshal asks you once before approving. In the governed edition, you approve the plan. You can read the plan on view `7` after a run starts and stop workers at any time with `Ctrl+X` on the Board (it asks; a second `Ctrl+X` stops them).
 
 Marshal reserves the task IDs `integration` and `r<number>-integration` (for
 example `r2-integration`) for its integration worktrees, regardless of
@@ -122,9 +122,9 @@ without review) and delivers the run at once, onto your branch as it is now,
 even when it moved since the order started or has uncommitted changes Git can
 keep. A branch that changed the same files stops the delivery, says so and
 changes nothing; once that is sorted out, merge the task again to retry the
-delivery. A build asked for after your branch moved (your own commit, or
-another order delivered) starts as well; only a branch rewritten so it no
-longer holds the commit the order started from is refused, with that reason.
+delivery. You can build after a commit, rebase or reset. After a rewrite, the worker
+starts from the order’s saved commit and the merge applies the order’s changes
+to the current branch.
 Edits to instruction, CI, policy or agent-settings files (`CLAUDE.md`,
 `AGENTS.md`, `.github/`, `.claude/` and the like), committed or not, never stop
 an order's build, merge or close in Manual. Review and `/marshal close` are optional. A function asked for on an
@@ -132,11 +132,10 @@ order whose build, review or merge still runs answers at once that the step is
 still running instead of waiting. While a run waits for you, the Board shows YOUR TURN and
 names the next step; `y` on Home, then `Enter` a moment later, does it (build, merge).
 
-A task the review sends back is your turn too: **From you** offers to build it
-again, and the Board never calls it a stopped run. A task built again (sent
-back by a review, refused by its merge because another task changed the same
-file, or moved to another worker) starts from the work already merged in its
-run, so its new change never undoes that work. A merge that sends a task back
+In default Manual, a review that advises changes leaves the hand-in ready
+to merge. You can rebuild to apply the advice. A refused rebuild leaves the
+previous hand-in ready to merge. A rebuild uses the work already integrated
+in its run. A merge that sends a task back
 says why in plain words. Asking for tasks only plans them: nothing is built
 until you ask for a build. Accepting an architecture in Manual mode starts
 nothing by itself. If a build waits because Git has no `user.name` or
@@ -161,8 +160,9 @@ this workspace can do this, and Auto mode refuses it. The Marshal never starts
 the next stage on its own; long functions run in the background and their result
 appears in the Activity and on the Board.
 
-A new chat opens empty and waits for your first message (0.4.12 sent a
-`Hello.` turn of its own; fixed in 0.4.13). In Manual (default edition)
+A new chat opens empty and waits for your first message. Internal memory
+requests stay out of the conversation, and ordinary chat is excluded from
+memory suggestions. In Manual (default edition)
 MARSHAL types nothing into the chat
 on its own: no plan-only guard watches your or the chat's edits and commits, no
 decision request or JSON is sent to the chat (requests the runtime does not
@@ -251,7 +251,8 @@ Board’s Manual approval control.
 
 ## 2. Workers (Dispatching Phase)
 
-Once approved, tasks are dispatched to assigned worker agents (such as Claude Code, OpenAI Codex, OpenCode, or Antigravity):
+Once approved, eligible tasks run in parallel within the global and per-provider worker
+[limits](configuration.md#concurrency). Dependencies and overlapping file scopes can make tasks wait.
 
 - **Git Worktree Isolation**: Each task executes in its own dedicated Git worktree on a unique task branch. This ensures agents never conflict or overwrite each other's work while running in parallel.
 - **Scope Enforcement**: Workers are assigned specific files or directories and tasked with fulfilling the acceptance criteria.
@@ -271,12 +272,12 @@ In Auto, by default, every hand-in is reviewed by **another agent with a fresh c
 
 ## 4. Final Independent Check
 
-After the tasks finish, Marshal prepares for integration:
+After the tasks are integrated, Marshal checks the integrated commit:
 
-- **Final check**: An independent check evaluates the integrated solution and reruns its checks.
+- **Final check**. By default, a fresh model session evaluates the integrated result and reruns its checks. An approved checks-only plan in the default edition reruns the approved checks on the integrated commit.
 - **A fresh session, not necessarily another provider**: The checker runs in a new agent session with no shared conversation and no worker's session resumed. Marshal prefers a provider that did none of the run's tasks; when none can take the role, a provider that did tasks checks them in a fresh session, and the evidence records that session and the fallback. A checker that reuses a worker's session is refused.
-- **Which provider checks**: Any provider can check when it is switched on, installed, can reach its tools and has room in its limit. Marshal prefers a provider other than the one that built the work. To choose the provider yourself for upcoming runs, use `/marshal settings final-provider <any|codex|claude|opencode|agy>`. The check always runs in a fresh session, separate from the workers and reviewers.
-- **What is recorded**: Marshal records which provider and model ran the check, and for which commit. It takes the model's name from the provider's own records of the session, never from what was asked for or from what the model says about itself. If those records are missing or disagree, the check is not recorded.
+- **Which provider checks**: Any provider can check when it is switched on, installed, can reach its tools and has room in its limit. Marshal prefers a provider other than the one that built the work. To choose the provider yourself for upcoming runs, use `/marshal settings final-provider <any|codex|claude|opencode|agy>`. When the final check uses a model, it runs in a fresh session.
+- **What is recorded**: For a model check, Marshal records the provider and model that checked the commit. It takes the model's name from the provider's own records of the session, never from what was asked for or from what the model says about itself. If those records are missing or disagree, the check is not recorded.
 - **Objective Proof**: Completion is based on real execution status, process exit codes, and test outputs, not on model self-assertions.
 
 ---
@@ -285,7 +286,7 @@ After the tasks finish, Marshal prepares for integration:
 
 When the final check confirms that all tests and criteria pass:
 
-1. **Merge**: Marshal merges the task branches into your project's branch. That is the branch the project was on when Marshal set it up (the setup screen names it), often `main`.
+1. **Delivery**: Marshal moves the project's target branch to the checked integration commit. The setup screen names the target branch.
 2. **Records**: The run's figures, the record of the final check and the task history are saved in `.marshal/state.db`.
 3. **Close**: The run closes, and the chat receives `[Marshal] The run closed: …`, which names the branch.
 
@@ -293,8 +294,9 @@ Task changes follow an enforced transition table: invalid moves are refused,
 including attempts to skip review or reopen terminal work without an authorized
 plan amendment. Interrupted merges and closes recover from durable evidence;
 a changed target or incomplete checkout is checked before recovery continues.
-In default Auto, the architecture findings on a staged merge are recorded
-on the Web Board. Delivery checks the whole integrated change again.
+In default Auto, delivery requires your architecture acceptance and a passing
+final check. The Web Board shows architecture findings from staged merges,
+and delivery checks conformance on the integrated change.
 
 ## Architecture lifecycle
 
@@ -306,7 +308,7 @@ Drafts opened from the Web Board's **Architecture** page also show nested parts,
 
 In the default edition, the Marshal reads the accepted architecture with its own tool (`marshal_project_contract_read`) before it drafts the next revision. It reads a large architecture in several pieces. You do nothing for this.
 
-Press **`a`** on the terminal Board, or use **`/marshal architecture`**, to open the review on the Web Board's **Architecture** page. **`o`** shows a waiting card on Home or opens the review from the terminal Architecture view. The review header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
+Press **`a`** on the terminal Board, or use **`/marshal architecture`**, to open the review on the Web Board's **Architecture** page. **`o`** shows a waiting card on Home or opens the review from the terminal Architecture view. If a goal is finished, `/marshal architecture` opens the accepted map. The review header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 
 Thin grey borders and edges show current parts. Bold blue solid borders and edges show additions, with a “new” tag on parts. Changed parts have a solid amber outline and a “changed” tag; changed connections have an amber highlight. Open a part or connection to see its before and after fields. Removed parts are faded and struck through. Use **Only this goal’s changes** to focus on the proposal while keeping connected existing parts as context.
 

@@ -57,6 +57,13 @@ func mustSubmitChat(t *testing.T, w *Workspace, l *proposalMCPLease, raw string)
 	return r
 }
 
+func saveManualTestGoal(t *testing.T, w *Workspace, outcome string) {
+	t.Helper()
+	if _, err := w.manualPlanningCommand(t.Context(), "goal", outcome, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func orderLastOutput(w *Workspace) string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
@@ -74,12 +81,12 @@ func orderWaitFor(t *testing.T, what string, ok func() bool) {
 }
 
 // In Manual mode the bound Marshal acts on the owner's chat orders: one
-// MARSHAL function at a time with no earlier stage, or a code change sent to
-// a worker. Auto refuses both, and an unbound source reaches nothing.
+// MARSHAL function at a time, or a code change sent to a worker.
+// Auto refuses both, and an unbound source reaches nothing.
 func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	w, l := manualChatLease(t)
 	ctx := t.Context()
-	architecture := `{"submission_id":"arch-1","proposal":{"action":"stage","stage":"architecture","value":"Document the interface"}}`
+	architecture := `{"submission_id":"arch-1","proposal":{"action":"stage","stage":"architecture","value":"Make the map"}}`
 	order := `{"submission_id":"order-1","proposal":{"action":"order","title":"Add a usage example","instructions":"Add a short usage example to README.md.\nKeep the rest unchanged.","acceptance":["readme exists"],"files":["README.md"],"check":"test -f README.md"}}`
 
 	// Auto mode keeps its behaviour: neither action is available.
@@ -97,7 +104,16 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	// The owner's own chat message starts the turn that places the orders.
 	w.noteMarshalTurn("owner-turn", true)
 
-	// Architecture with no goal, requirements or design opens the review.
+	projectDraft := mustSubmitChat(t, w, l, architecture)
+	if projectDraft.State != "applied" || !strings.Contains(projectDraft.Reason, "Architecture review is ready") {
+		t.Fatalf("architecture before goal intake = %+v", projectDraft)
+	}
+	if goal, err := w.manualGoal(ctx); !errors.Is(err, model.ErrGoalNotFound) {
+		t.Fatalf("architecture request saved a goal: %+v (%v)", goal, err)
+	}
+	saveManualTestGoal(t, w, "Document the interface")
+	architecture = strings.Replace(architecture, "arch-1", "arch-2", 1)
+	// A saved goal is enough to open the review.
 	r := mustSubmitChat(t, w, l, architecture)
 	// The stage's own result comes back in the receipt when it is ready in time.
 	if r.State != "applied" || !strings.Contains(r.Reason, "Architecture review is ready") {
@@ -110,9 +126,9 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 		return m.architecture != nil && m.architecture.URL != ""
 	})
 	if goal, err := w.manualGoal(ctx); err != nil || goal.OriginalRequest != "Document the interface" {
-		t.Fatalf("implicit goal = %+v, %v", goal, err)
+		t.Fatalf("saved goal = %+v, %v", goal, err)
 	}
-	if got, _ := os.ReadFile(calls); string(got) != "architecture\n" {
+	if got, _ := os.ReadFile(calls); string(got) != "architecture\narchitecture\n" {
 		t.Fatalf("model turns = %q; architecture must not wait for requirements", got)
 	}
 	// A repeated submission is answered from its receipt, never run twice.
@@ -120,8 +136,8 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 		t.Fatalf("duplicate stage = %+v", again)
 	}
 
-	// A code change ordered in chat becomes an approved task in a run of
-	// its own, and its build starts at once: no provider check (a model
+	// The first code change ordered in chat creates a run for the goal.
+	// Its build starts at once: no provider check (a model
 	// call nobody asked for) runs first. The reply names merge as the way
 	// onto the owner's branch, with review optional, never a required chain.
 	r, err := submitChat(t, w, l, order)
@@ -343,6 +359,7 @@ func TestChatCallWaitFitsTheCallDeadline(t *testing.T) {
 func TestManualChatArchitectureIsAcceptedInBrowser(t *testing.T) {
 	w, l := manualChatLease(t)
 	enableManualPlanningForTest(t, w)
+	saveManualTestGoal(t, w, "Document the interface")
 	manualTestModel(t, w)
 	w.noteMarshalTurn("owner-turn", true)
 	r := mustSubmitChat(t, w, l, `{"submission_id":"arch-o","proposal":{"action":"stage","stage":"architecture","value":"Document the interface"}}`)
@@ -400,6 +417,7 @@ func TestManualTasksFromChatAndBoardWithoutCanonicalPlan(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w, lease := manualChatLease(t)
 			enableManualPlanningForTest(t, w)
+			saveManualTestGoal(t, w, "Document the interface")
 			tasks := strings.Replace(manualTestTasks, `"mode":"native"`, `"mode":"governed"`, 1)
 			calls := manualTestModelWithTasks(t, w, tasks, tc.prompt)
 			w.noteMarshalTurn("owner-turn", true)
@@ -460,6 +478,7 @@ func TestManualTasksFromChatAndBoardWithoutCanonicalPlan(t *testing.T) {
 func TestManualArchitectureCardExplainsGoalRetiredByMerge(t *testing.T) {
 	w, lease := manualChatLease(t)
 	enableManualPlanningForTest(t, w)
+	saveManualTestGoal(t, w, "Document the interface")
 	manualTestModel(t, w)
 	w.noteMarshalTurn("owner-turn", true)
 	r := mustSubmitChat(t, w, lease, `{"submission_id":"arch-retired","proposal":{"action":"stage","stage":"architecture","value":"Document the interface"}}`)
@@ -498,7 +517,14 @@ func TestManualArchitectureCardExplainsGoalRetiredByMerge(t *testing.T) {
 	if reason := string(result["error"]); status != http.StatusConflict || !strings.Contains(reason, "goal is no longer current") || !strings.Contains(reason, "fresh draft") {
 		t.Fatalf("browser approval of retired goal: status %d, error %s", status, reason)
 	}
-	if reply, err := w.ExecuteCommand(ctx, "/marshal architecture Document the interface"); err != nil || !strings.Contains(reply, "Architecture review is ready") {
+	if reply, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil || !strings.Contains(reply, "Architecture review is ready") {
+		t.Fatalf("project draft after goal retirement = %q, %v", reply, err)
+	}
+	if _, err := w.manualGoal(ctx); !errors.Is(err, model.ErrGoalNotFound) {
+		t.Fatalf("the project draft created a new goal: %v", err)
+	}
+	saveManualTestGoal(t, w, "Explain the revised interface")
+	if reply, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil || !strings.Contains(reply, "Architecture review is ready") {
 		t.Fatalf("fresh draft = %q, %v", reply, err)
 	}
 	if current, err := w.manualGoal(ctx); err != nil || current.ID == goal.ID {
@@ -536,9 +562,13 @@ func TestManualBoardShowsEmptyTaskDraftReason(t *testing.T) {
 func TestArmedArchitectureAcceptRefusesAReplacedReview(t *testing.T) {
 	w, l := manualChatLease(t)
 	enableManualPlanningForTest(t, w)
+	saveManualTestGoal(t, w, "Document the interface")
 	manualTestModel(t, w)
 	w.noteMarshalTurn("owner-turn", true)
-	mustSubmitChat(t, w, l, `{"submission_id":"arch-r","proposal":{"action":"stage","stage":"architecture","value":"Document the interface"}}`)
+	r := mustSubmitChat(t, w, l, `{"submission_id":"arch-r","proposal":{"action":"stage","stage":"architecture"}}`)
+	if r.State != "applied" || !strings.Contains(r.Reason, "Architecture review is ready") {
+		t.Fatalf("architecture stage receipt = %+v", r)
+	}
 	var gate ownerGate
 	orderWaitFor(t, "the architecture card", func() bool {
 		for _, g := range w.ownerGates(nil) {
@@ -590,4 +620,50 @@ func TestManualOwnerWordsAreNotProtocol(t *testing.T) {
 	if !strings.Contains(manualBuildStartedReply("order-1"), manualChatOnlyNote) {
 		t.Error("build reply lacks the chat-only note")
 	}
+}
+
+func TestManualChatOrderWaitingToSaveOutlivesToolWait(t *testing.T) {
+	w, lease := manualChatLease(t)
+	enableManualPlanningForTest(t, w)
+	manualTestModel(t, w)
+	w.noteMarshalTurn("owner-turn", true)
+	oldWait := manualChatStageWait
+	manualChatStageWait = 25 * time.Millisecond
+	t.Cleanup(func() { manualChatStageWait = oldWait })
+
+	orders := &w.marshalSession().orders
+	orders.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			orders.Unlock()
+		}
+	}()
+	raw := json.RawMessage(`{"submission_id":"queued-order","proposal":{"action":"order","instructions":"Write README.md.","files":["README.md"]}}`)
+	replies := make(chan proposalMCPReceipt, 1)
+	go func() {
+		out, err := w.handleProposalMCP(t.Context(), lease, "submit", raw)
+		var receipt proposalMCPReceipt
+		if err != nil {
+			receipt.Reason = err.Error()
+		} else if err := json.Unmarshal(out, &receipt); err != nil {
+			receipt.Reason = err.Error()
+		}
+		replies <- receipt
+	}()
+	var waiting proposalMCPReceipt
+	select {
+	case waiting = <-replies:
+		if waiting.State != "applying" || !strings.Contains(waiting.Reason, "waiting") {
+			t.Fatalf("queued receipt = %+v", waiting)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the chat call waits for the order writer")
+	}
+	orders.Unlock()
+	locked = false
+	orderWaitFor(t, "the waiting order to be saved", func() bool {
+		row, err := w.store.MCPProposal(t.Context(), w.projectID, waiting.OccurrenceID)
+		return err == nil && row.State == "applied" && strings.Contains(row.Reason, "Order task order-1")
+	})
 }

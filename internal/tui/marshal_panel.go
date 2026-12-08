@@ -32,8 +32,9 @@ type MarshalPanel struct {
 	// approvals are the run's approvals awaiting an answer (or just
 	// expired), read at publish so a frame never reads the store; hold is
 	// the launch the dispatcher holds, nil for none.
-	approvals []app.ApprovalNoticeView
-	hold      *app.DispatchAdmission
+	approvals     []app.ApprovalNoticeView
+	hold          *app.DispatchAdmission
+	manualReviews map[string]string
 }
 
 // MarshalTaskRow is one task as the panel shows it.
@@ -129,6 +130,13 @@ func marshalStatusText(p *MarshalPanel) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Marshal run %s — %s\n", p.RunID, p.State)
+	in := flowIn{run: p.run, v: boardVisual{board: p.Board}}
+	if manualDeliveryShown(in) {
+		b.WriteString(flowWork(in) + "\n")
+		if manualUnverifiedDelivery(p.run) {
+			b.WriteString(manualVerifyDelivered + "\n")
+		}
+	}
 	for _, t := range p.Tasks {
 		fmt.Fprintf(&b, "  %-12s %-10s %s %s", t.ID, t.Worker, t.Mode, t.State)
 		if t.Type != "" {

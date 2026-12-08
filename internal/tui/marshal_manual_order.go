@@ -40,11 +40,7 @@ func (w *Workspace) manualOrderCommand(ctx context.Context, order app.ManualOrde
 
 // runManualOrder adds the order's task to a run of the active goal (or a new
 // goal), records the owner's approval of that one task and starts its build.
-// In the default edition the order is its own run and is admitted while
-// other builds and functions run; review and merge stay the owner's to ask
-// for, and a merge delivers the work. In the governed edition the order
-// joins the open run and review, merge, the final check and close stay
-// owner commands.
+// A follow-up order joins the open run after its current stage settles.
 func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID string, hosted *control.ManualPlanningResult) (string, error) {
 	var order app.ManualOrder
 	if err := json.Unmarshal([]byte(text), &order); err != nil {
@@ -62,9 +58,8 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 	var finish func()
 	var cancel context.CancelFunc
 	if marshal.ManualSafeguardsOptional {
-		// Default edition: an order is its own run and waits for nothing
-		// that runs (a build, a review, a planning stage). Orders only take
-		// turns with each other, for the moment each is saved.
+		// The application serializes saves with stages of the goal's run.
+		// The default edition needs no project-wide operation reservation.
 		var err error
 		if runCtx, cancel, err = w.manualOrderContext(ctx); err != nil {
 			return "", err
@@ -109,7 +104,7 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 		m.approvals = nil
 		m.mu.Unlock()
 		if run, err := service.Snapshot(context.WithoutCancel(runCtx), result.RunID); err == nil {
-			w.marshalPublish(m, result.RunID, newMarshalPanel(result.RunID, provider, run, "owner order "+result.TaskID+" · building"))
+			w.marshalPublish(m, result.RunID, newMarshalPanel(result.RunID, provider, run, "owner order "+result.TaskID+" saved"))
 		}
 		return result, nil
 	}()

@@ -108,7 +108,7 @@ func TestArchitectureWorkspaceAvailability(t *testing.T) {
 		{"unconfigured", nil, http.StatusServiceUnavailable},
 		{"nothing accepted", func(context.Context) (architectureworkspace.Snapshot, error) {
 			return architectureworkspace.Snapshot{}, projectcontext.ErrReviewPending
-		}, http.StatusNotFound},
+		}, http.StatusNoContent},
 		{"failed read", func(context.Context) (architectureworkspace.Snapshot, error) {
 			return architectureworkspace.Snapshot{}, errors.New("private database error")
 		}, http.StatusServiceUnavailable},

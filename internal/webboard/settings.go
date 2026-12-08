@@ -388,7 +388,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	}()
 	// Recheck authentication inside admission, serialized with reauthentication.
 	if !s.authorized(q) {
-		refuse(w, 401, "Reopen the Board to authenticate.")
+		refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 		return
 	}
 	if !s.settingsAuthorityCurrent(config, generation) || state.ProjectID != c.ProjectID {
@@ -518,6 +518,10 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	config.writeReceipt(w, receipt)
 }
 func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
+	if !s.authorized(q) {
+		refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
+		return
+	}
 	c := s.settings.Load()
 	id := strings.TrimPrefix(q.URL.Path, "/api/act/receipts/")
 	if c == nil || !validRequestID(id) {
@@ -531,7 +535,7 @@ func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
 	if !s.authorized(q) {
-		refuse(w, 401, "Reopen the Board to authenticate.")
+		refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 		return
 	}
 	if !s.settingsAuthorityCurrent(c, generation) {
@@ -545,7 +549,7 @@ func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
 	}
 	r, err := journal.WebReceipt(q.Context(), state.ProjectID, "owner", id, "")
 	if errors.Is(err, model.ErrNotFound) {
-		refuse(w, 404, "Receipt not found.")
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if err != nil {

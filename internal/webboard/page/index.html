@@ -48,13 +48,13 @@
   <span id="t-live" class="live tone-muted" role="status" aria-live="polite">connecting…</span>
   <label class="theme-picker">Theme
     <select id="theme">
-      <option value="system">System</option>
+      <option value="system">Follow system</option>
       <option value="dark">Dark</option>
       <option value="light">Light</option>
     </select>
   </label>
   <div class="seg" role="group" aria-label="Theme">
-    <button id="theme-system" type="button" aria-pressed="false" aria-label="Follow the system theme">Auto</button>
+    <button id="theme-system" type="button" aria-pressed="false" aria-label="Follow the system theme">Follow system</button>
     <button id="theme-light" type="button" aria-pressed="false">Light</button>
     <button id="theme-dark" type="button" aria-pressed="false">Dark</button>
   </div>
@@ -137,7 +137,7 @@
         <section id="run-controls" class="acts" aria-label="Run controls" hidden></section>
       </div>
       <div id="home-bar-row" class="barrow" hidden>
-        <div id="home-bar" class="bar" role="progressbar" aria-label="Tasks merged" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+        <div id="home-bar" class="bar" role="progressbar" aria-label="Tasks completed" aria-valuemin="0" aria-valuemax="100"><span></span></div>
       </div>
       <p id="nums" class="nums"></p>
     </section>
@@ -225,7 +225,8 @@
       <p id="pl-title"></p>
       <p id="pl-accepted" class="muted"></p>
       <p id="pl-stats" class="muted"></p>
-      <figure class="spark" id="pl-spark-fig"><svg id="pl-spark" viewBox="0 0 120 28" role="img" aria-label="Merges per 5 minutes"></svg>
+      <p id="pl-spark-empty" class="muted" hidden>No merges in the last hour.</p>
+      <figure class="spark" id="pl-spark-fig" hidden><svg id="pl-spark" viewBox="0 0 120 28" role="img" aria-label="Merges per 5 minutes"></svg>
         <figcaption class="muted">merges per 5 minutes</figcaption></figure>
     </section>
 
@@ -245,6 +246,7 @@
   <section id="s-architecture" class="sect" aria-labelledby="h-arch" hidden>
     <div class="sect-head"><h1 id="h-arch">Architecture</h1></div>
     <div id="ar-acts" class="acts"></div>
+    <div id="ar-open" class="acts"></div>
     <section id="ar-review" class="panel ar-review" aria-labelledby="h-review" hidden>
       <h2 id="h-review">Architecture review</h2>
       <p id="ar-review-note" class="muted" role="status"></p>
@@ -303,7 +305,6 @@
         <div id="aw-views"></div>
     </section>
     <dl id="ar-facts" class="kv big"></dl>
-    <div id="ar-open" class="acts"></div>
     <p id="ar-note" class="muted"></p>
     <section id="ar-parts" class="panel" aria-labelledby="h-parts" hidden>
       <h2 id="h-parts" class="lbl">Parts in the proposal</h2>

@@ -22,6 +22,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
@@ -249,8 +250,6 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	cmdCtx, cancelTurn := context.WithTimeoutCause(ctx, timeout, errMarshalTurnDeadline)
 	defer cancelTurn()
 	cmd := exec.CommandContext(cmdCtx, binary, args...)
-	detachControllingTerminal(cmd)
-	killProviderGroupOnCancel(cmd)
 	// A helper that inherited the output pipe must not keep Output waiting
 	// after the provider itself is gone.
 	cmd.WaitDelay = 5 * time.Second
@@ -273,6 +272,11 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		return err
 	}
 	defer cleanup()
+	releaseParent, err := processgroup.WrapParent(cmd, true)
+	if err != nil {
+		return err
+	}
+	defer releaseParent()
 	data, err := cmd.Output()
 	timedOut := err != nil && errors.Is(context.Cause(cmdCtx), errMarshalTurnDeadline)
 	if !timedOut && errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
@@ -419,12 +423,12 @@ func marshalCLIOutput(provider string, data []byte) ([]byte, string, error) {
 }
 
 // MarshalTaskDecomposition guides both planners without imposing a task count.
-const MarshalTaskDecomposition = "Create one task per independent requirement or component. Split unrelated fixes and packages into separate tasks. You can assign the same provider and model to multiple tasks; each task gets its own worker. Declare explicit dependencies only for shared files or a result another task needs; leave independent tasks dependency-free so they can run in parallel and fail separately. If several criteria describe one inseparable change, explain that grouping in the task instructions. "
+const MarshalTaskDecomposition = "Create one task per independent requirement or component. Split unrelated fixes and packages into separate tasks. You can assign the same provider and model to multiple tasks; each task gets its own worker. Declare explicit dependencies only for shared files or a result another task needs; leave independent tasks dependency-free so they can run in parallel and fail separately. Two tasks that change the same file never run side by side: Marshal does not combine their edits at merge, so make the later one depend on the earlier one (otherwise Marshal still runs them one after the other and builds the later one on the merged earlier one). If several criteria describe one inseparable change, explain that grouping in the task instructions. "
 
 // Shared by initial planning and amendments: verification cannot observe
 // arbitrary state that existed only while a worker was running.
 // MarshalCheckContract also governs the interactive planner briefing.
-const MarshalCheckContract = "Checks run in a fresh checkout of the committed result in a clean sandbox with no worker environment, network or temporary files from the worker. The source is read-only; write build outputs and generated reports under $MARSHAL_BUILD_DIR or /tmp. Checks must use only repository content; commit any evidence they need into the repository. Checks are rerun after an integration merge: verify the resulting repository content (files and their contents, build/test commands), never commit history, HEAD diffs or commit structure (including git diff-tree, log, rev-list or show HEAD). MARSHAL already records changed-file scope; do not ask checks to verify that scope. "
+const MarshalCheckContract = "Checks run in a fresh checkout of the committed result in a clean sandbox with no worker environment, network or temporary files from the worker. The source is read-only; write build outputs and generated reports under $MARSHAL_BUILD_DIR or /tmp. Checks must use only repository content; commit any evidence they need into the repository. Checks are rerun after an integration merge: verify the resulting repository content (files and their contents, build/test commands), never commit history, HEAD diffs or commit structure (including git diff-tree, log, rev-list or show HEAD). MARSHAL already records changed-file scope; do not ask checks to verify that scope. For newly chosen Python checks, prefer python3 if python is unavailable. "
 
 func requestsGovernedWork(goal string) bool {
 	lower := strings.ToLower(goal)
@@ -517,9 +521,30 @@ func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (M
 	if err != nil {
 		return MarshalDraft{}, err
 	}
+	preferPython3ForDraft(&proposal, goal+planningContext, exec.LookPath)
 	mode := draftPlanMode()
 	return m.materializeWithMode(proposal, "", 1, workers, mode)
 }
+
+// Prefer the available Python interpreter in fresh proposals before approval.
+func preferPython3ForDraft(proposal *marshalTaskProposal, ownerText string, lookPath func(string) (string, error)) {
+	if _, err := lookPath("python"); err == nil {
+		return
+	}
+	if _, err := lookPath("python3"); err != nil {
+		return
+	}
+	for i := range proposal.Tasks {
+		for j := range proposal.Tasks[i].Checks {
+			check := &proposal.Tasks[i].Checks[j]
+			cmd := strings.TrimSpace(check.Command)
+			if strings.HasPrefix(cmd, "python -m ") && !strings.Contains(ownerText, cmd) {
+				check.Command = "python3" + strings.TrimPrefix(cmd, "python")
+			}
+		}
+	}
+}
+
 func (m *MarshalCLI) Review(ctx context.Context, task marshal.Task, handin marshal.HandIn, control marshal.Control) (marshal.Review, error) {
 	var out marshal.Review
 	err := m.turn(ctx, m.marshalReviewPrompt(task, handin, control), marshalReviewSchema, &out)

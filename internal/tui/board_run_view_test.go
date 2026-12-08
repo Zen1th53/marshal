@@ -16,7 +16,8 @@ func homeBusy() vm.Board {
 	b.Now = at
 	b.NowLine.FromYou, b.NowLine.FromYouOK = "T05 allow network access to api.example.test", false
 	b.Decision = &vm.Decision{Kind: decisionInbox, Title: "Decide · network api.example.test"}
-	b.Top.Workers = 2
+	b.Top.Workers, b.Top.Reviewing = 2, 1
+	b.NowLine.Work = "2 building · 1 reviewing · 1 queued"
 	b.Plan = vm.Plan{
 		Title: "12 tasks · 18 requirements", Accepted: "accepted rev 1 · 13:02",
 		Stages: []vm.Stage{{Name: "plan", State: "done"}, {Name: "build", State: "current", Note: "5/12"}, {Name: "merge", State: "todo"}},
@@ -100,8 +101,8 @@ func TestHomeShowsWorkAndOwnerActionAt80x24(t *testing.T) {
 		if !unicode {
 			text = strings.NewReplacer(" . ", " · ", "x2", "×2").Replace(text)
 		}
-		pageMustShow(t, text, "From you  ", "allow network access", "open the web to",
-			"Work  ", "2 workers running", "1 waiting",
+		pageMustShow(t, text, "From you  ", "allow network access", "o decides here",
+			"Work  ", "2 building · 1 reviewing", "1 waiting",
 			"Lanes  ", "claude-1 T03 4m · agy-1 review T02 9m STALE",
 			"Tasks  ", "T03  building", "+3 more",
 			"Marshal  ", "claude Opus 5.5 high · context 42% · 5h 61% · weekly 83%",

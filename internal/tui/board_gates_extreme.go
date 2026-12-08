@@ -2,7 +2,12 @@
 
 package tui
 
-import "context"
+import (
+	"context"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/store"
+)
 
 // ownerPlanGate reports whether a drafted plan waits for the owner's
 // approval. The shipped Marshal approves its own plans, so no plan gate
@@ -19,13 +24,24 @@ func (w *Workspace) readPendingContract(ctx context.Context) (*gateContract, err
 	if w.store == nil || rt == nil {
 		return nil, nil
 	}
-	launch := w.proposalLaunchID()
-	if launch == "" {
-		return nil, nil
-	}
-	p, found, err := w.store.ReadPendingProjectContract(ctx, rt.ProjectContractBinding(), launch)
+	p, found, err := w.pendingReviewContract(ctx, rt)
 	if err != nil || !found {
 		return nil, err
 	}
-	return &gateContract{ID: p.ID, Revision: p.Revision, Digest: p.Digest, Purpose: p.Purpose, Submitted: p.Submitted}, nil
+	return &gateContract{ID: p.ID, Revision: p.Revision, Digest: p.Digest, Purpose: p.Purpose, Submitted: p.Submitted, Launch: p.Launch}, nil
+}
+
+// pendingReviewContract includes runtime-generated drafts, which do not
+// belong to a planner conversation.
+func (w *Workspace) pendingReviewContract(ctx context.Context, rt *app.Runtime) (store.PendingProjectContract, bool, error) {
+	binding := rt.ProjectContractBinding()
+	for _, launch := range []string{app.SyncLaunch, app.StructureLaunch, w.proposalLaunchID()} {
+		if launch == "" {
+			continue
+		}
+		if p, found, err := w.store.ReadPendingProjectContract(ctx, binding, launch); err != nil || found {
+			return p, found, err
+		}
+	}
+	return store.PendingProjectContract{}, false, nil
 }

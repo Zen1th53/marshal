@@ -172,7 +172,8 @@ func (w *Workspace) openMarshalPicker(ctx context.Context) {
 		w.setOutput("No coding agent is installed.", false)
 		return
 	case 1:
-		w.setOutput(marshalDisplayName(cands[0].provider)+" is the only coding agent installed, so it stays the Marshal.", false)
+		candidate := cands[0]
+		w.setOutput(marshalDisplayName(candidate.provider)+" is the only coding agent installed, so it stays the Marshal."+plannerModelSelectionNote(candidate.provider, candidate.model), false)
 		return
 	}
 	w.openPickerFor(pickerFor{
@@ -265,7 +266,11 @@ func (w *Workspace) applyMarshalChoice(ctx context.Context, choice string) {
 			name = "the current one"
 		}
 		w.clearQueuedMarshal()
-		w.setOutput("The Marshal stays "+name+".", false)
+		note := ""
+		if choice == "opencode" {
+			note = plannerModelSelectionNote(choice, w.openCodeModel(ctx))
+		}
+		w.setOutput("The Marshal stays "+name+"."+note, false)
 		return
 	}
 	w.pickMarshal(ctx, choice)

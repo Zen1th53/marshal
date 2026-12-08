@@ -61,16 +61,24 @@ const codex = {provider: 'codex', account: 'work', from: 'codex app-server', asO
 const secondAccount = {provider: 'codex', account: 'personal', asOf: at(0), rows: [
   {label: 'Monthly', percentLeft: 3, exactLeft: 3.4, resetsAt: at(3000)}
 ]};
-const opencode = {provider: 'opencode', rows: []};
+const opencode = {provider: 'opencode', rows: [{percentLeft: -1, source: 'no OpenCode Go limits'}]};
+const claude = {provider: 'claude', rows: [{percentLeft: -1, source: 'sign in to Claude'}]};
 const card = context.limitRows(codex, 'codex');
 const facts = context.teamProviderFacts({provider: 'codex', facts: {installation: 'Yes', version: '1.2.3', signIn: 'No', verifiedAt: at(-1), verifiedTill: at(3)}}, [codex]);
-context.renderHeaderLimits({limits: [codex, secondAccount, opencode]});
+context.renderHeaderLimits({limits: [codex, secondAccount, opencode, claude]});
 assert.match(fs.readFileSync('page/index.html', 'utf8'), /<header[\s\S]*id="t-limits"[\s\S]*<\/header>/);
 assert.match(text(card), /Account work.*codex app-server.*Daily.*0\.9% left.*bar 0\.9.*Resets in 4s.*updated 1798s ago.*Window 1d/);
 assert.match(text(card), /Weekly.*27% left/);
-assert.match(text(header), /codex 0\.9% left.*opencode Limits not exposed by opencode/);
+assert.match(text(header), /codex Daily 0\.9% left.*opencode no OpenCode Go limits/);
 assert.match(text(facts), /Installed Yes · 1\.2\.3 Signed in No Limits readable Yes Verified Harness profile current/);
-assert.match(text(context.limitRows(opencode, 'opencode')), /Limits not exposed by opencode/);
+assert.match(text(context.limitRows(opencode, 'opencode')), /no OpenCode Go limits/);
+assert.match(text(header), /claude sign in to Claude/);
+assert.match(text(context.limitRows(claude, 'claude')), /sign in to Claude/);
+const go = {...opencode, from: 'OpenCode Go', rows: [
+  {window: '5h', percentLeft: 65, resetsAt: at(3600)},
+  {window: 'weekly', percentLeft: 42, resetsAt: at(36000)}
+]};
+assert.match(text(context.limitRows(go, 'opencode')), /OpenCode Go.*65% left.*42% left/);
 
 now += 2000;
 context.tickLimits(now);
@@ -82,13 +90,15 @@ context.tickLimits(now);
 assert.match(text(card), /Daily.*Reset time passed/);
 // The header keeps the dispatch account's figure (the first here: neither
 // is marked); the other account's window never moves it.
-assert.match(text(header), /codex 27% left/);
+assert.match(text(header), /codex Weekly 27% left/);
 assert.doesNotMatch(text(header), /3\.4% left/);
 assert.match(text(facts), /Harness profile expired/);
 
 const failed = context.limitRows({...codex, asOf: at(0), err: 'Codex did not respond'}, 'codex');
 context.tickLimits(start);
 assert.match(text(failed), /Stale.*Limit read failed\. Codex did not respond.*0\.9% left/);
+context.renderHeaderLimits({limits: [go]});
+assert.match(text(header), /opencode 5h 65% left · weekly 42% left/);
 const legacy = context.limitRows({rows: [{window: '5h', percentLeft: 22, observedAt: at(-3), resetsAt: at(30)}]}, 'claude');
 context.tickLimits(start);
 assert.match(text(legacy), /5-hour window.*22% left.*Resets in 30s.*updated 3s ago/);
@@ -120,7 +130,7 @@ const homeMain = {provider: 'codex', label: '~/.codex', plan: 'Plus', email: 'd�
   {label: '5h', percentLeft: 42, exactLeft: 42, resetsAt: at(600)}
 ]};
 context.renderHeaderLimits({limits: [homeA, homeMain]});
-assert.match(text(header), /codex Plus 42% left/);
+assert.match(text(header), /codex Plus 5h 42% left/);
 assert.doesNotMatch(text(header), /12% left/);
 const title = header.children[0].title;
 assert.match(title, /~\/\.codex-2 · Team · dev…@example\.com — 12% left/);
@@ -130,6 +140,18 @@ assert.match(text(context.limitRows(homeA, 'codex')), /~\/\.codex-2 · Team · d
 const team = context.teamWorkerCard({provider: 'codex', tag: 'ready'}, [homeA, homeMain]);
 assert.match(text(team), /Usable.*~\/\.codex · Plus · d…@example\.com.*42% left.*~\/\.codex-2 · Team · dev…@example\.com.*12% left/);
 assert.doesNotMatch(text(team) + title, /developer@/);
+
+// The planner runs Gemini even when this account's other family is spent.
+const agy = {provider: 'agy', dispatch: true, state: 'usable', model: 'gemini-4-neon', asOf: at(0), rows: [
+  {label: 'Claude and GPT weekly', percentLeft: 0, resetsAt: at(600), otherModel: true},
+  {label: 'Gemini weekly', percentLeft: 69, resetsAt: at(600), drives: true}
+]};
+context.renderHeaderLimits({limits: [agy]});
+assert.match(text(header), /agy Gemini weekly 69% left/);
+assert.doesNotMatch(text(header), /0% left/);
+const agyTeam = context.teamWorkerCard({provider: 'agy', tag: 'in use'}, [agy]);
+assert.match(text(agyTeam), /Gemini weekly.*69% left/);
+assert.doesNotMatch(text(agyTeam), /0% left/);
 
 // "Limits readable" is about the account workers run with: an extra home's
 // fresh figures or failed read never speaks for it.

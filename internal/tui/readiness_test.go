@@ -3,6 +3,8 @@ package tui
 import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/permission"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 	"strings"
 	"testing"
@@ -60,6 +62,9 @@ func TestApprovalCardStatesEffectiveGuarantee(t *testing.T) {
 	for _, policy := range []marshal.ReviewPolicy{{}, {CrossReview: marshal.CrossReviewOff}, {FinalModel: marshal.FinalModelOff}} {
 		r := marshal.ComputeReadiness("codex", map[string]marshal.ProviderReadiness{"codex": {Installed: true, SignedIn: true}}, policy)
 		scope, reason := approvalGuaranteeText("Plan", "Please check this plan.", r)
+		if editionExtreme && r.NeedsConfirmation {
+			continue // Reduced review has its own plain-language card test.
+		}
 		if !strings.Contains(scope, r.Guarantee) || !strings.Contains(scope, Edition()) || !strings.Contains(reason, "Confirm this guarantee or deny") {
 			t.Fatalf("%s %s", scope, reason)
 		}
@@ -108,5 +113,26 @@ func TestReadinessKeepsAWaitingDecisionOnFromYou(t *testing.T) {
 	applyReadiness(&b, r, true)
 	if b.NowLine.FromYou != "changed files: keep or undo them" || len(b.Inbox.Lines) == 0 || b.Inbox.Lines[0] != r.Blocker {
 		t.Fatalf("%+v", b)
+	}
+}
+
+func TestPlannerNoticeReducedGuaranteeApproval(t *testing.T) {
+	req := permission.Request{Kind: "marshal-command", Object: "/marshal approve", OwnerConfirmation: true}
+	item := boardmodel.NewInboxItem(req)
+	if !editionExtreme {
+		if item.Gate != boardmodel.GateTyped {
+			t.Fatalf("governed plan approval gate = %s", item.Gate)
+		}
+		return
+	}
+	r := marshal.ComputeReadiness("codex", map[string]marshal.ProviderReadiness{"codex": {Installed: true, SignedIn: true}}, marshal.ReviewPolicy{CrossReview: marshal.CrossReviewOff, Design: marshal.DesignReviewOff, FinalModel: marshal.FinalModelOff})
+	scope, reason := approvalGuaranteeText("Plan", "Please check this plan.", r)
+	for _, want := range []string{"Task results will skip independent review", "The design will skip independent review", "Executable checks still run"} {
+		if !strings.Contains(scope+" "+reason, want) {
+			t.Errorf("approval text lacks %q: %s %s", want, scope, reason)
+		}
+	}
+	if item.Gate != boardmodel.GateSingle {
+		t.Errorf("reduced plan approval gate = %s", item.Gate)
 	}
 }

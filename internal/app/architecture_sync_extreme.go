@@ -22,6 +22,34 @@ const SyncLaunch = "sync"
 // syncSubmission prefixes the submission ID of a generated revision.
 const syncSubmission = "sync-"
 
+// RuntimeProposalLaunch reports whether launch is one the runtime uses for
+// a revision it drafts itself from the code. Such a submission belongs to no
+// Marshal chat, so a chat restart never withdraws it.
+func RuntimeProposalLaunch(launch string) bool {
+	return launch == SyncLaunch || launch == StructureLaunch
+}
+
+// runtimeSubmission is the submission ID for a runtime-drafted revision with
+// the given base. A submission is keyed by its content, so a draft that was
+// withdrawn (expired) without the owner's decision could never be offered
+// again for the same code. Such a draft takes the next free attempt suffix;
+// an admitted, accepted or decided one keeps its ID, so a repeat stays
+// idempotent.
+func (r *Runtime) runtimeSubmission(ctx context.Context, launch, base string) string {
+	if !RuntimeProposalLaunch(launch) {
+		return base
+	}
+	submission := base
+	for attempt := 2; attempt <= 16; attempt++ {
+		old, err := r.store.MCPProposal(ctx, r.ProjectContractBinding().StorageID, occurrenceMCP(launch, submission))
+		if err != nil || old.State != "expired" {
+			return submission
+		}
+		submission = fmt.Sprintf("%s-%d", base, attempt)
+	}
+	return submission
+}
+
 // syncMemoryReason is why a generated revision makes no new memory binding.
 const syncMemoryReason = "Marshal wrote this revision from the code and classified no new memory entry"
 
@@ -107,20 +135,32 @@ func (r *Runtime) RegisterProjectGeneratedRevision(ctx context.Context, allow []
 	if err := r.store.InitMCPProposals(ctx); err != nil {
 		return GeneratedRevision{}, err
 	}
-	out, _, _, err := r.admitGeneratedRevision(ctx, MCPLaunch{ID: SyncLaunch, Owner: SyncLaunch, Provider: SyncLaunch}, allow)
+	out, _, _, err := r.admitGeneratedRevision(ctx, MCPLaunch{ID: SyncLaunch, Owner: SyncLaunch, Provider: SyncLaunch}, allow, nil)
 	return out, err
 }
 
 // admitGeneratedRevision journals the generated revision as a submission
 // of launch l. fresh is false when nothing was journaled.
-func (r *Runtime) admitGeneratedRevision(ctx context.Context, l MCPLaunch, allow []archconform.Pair) (GeneratedRevision, store.MCPProposal, bool, error) {
+func (r *Runtime) admitGeneratedRevision(ctx context.Context, l MCPLaunch, allow []archconform.Pair, delivery *architectureDeliveryWait) (GeneratedRevision, store.MCPProposal, bool, error) {
 	binding := r.ProjectContractBinding()
 	commit := r.ArchitectureRevisionCommit(ctx)
+	if delivery != nil && commit != delivery.head {
+		return GeneratedRevision{}, store.MCPProposal{}, false, projectcontext.Changed("architecture revision source")
+	}
 	out, sync, err := r.projectGeneratedRevision(ctx, l.Owner, commit, allow)
+	if err == nil && delivery != nil && len(out.NewUses) > 0 {
+		// Include new edges in the proposal. They become allowed only if
+		// the owner accepts this exact revision.
+		for _, use := range out.NewUses {
+			allow = append(allow, use.Pair)
+		}
+		out, sync, err = r.projectGeneratedRevision(ctx, l.Owner, commit, allow)
+	}
 	if err != nil {
 		return out, store.MCPProposal{}, false, err
 	}
-	if !out.Changed || len(out.NewUses) > 0 || len(out.Problems) > 0 {
+	if !out.Changed || len(out.NewUses) > 0 || len(out.Problems) > 0 ||
+		delivery != nil && out.Contract.SupersedesDigest != delivery.previous {
 		return out, store.MCPProposal{}, false, nil
 	}
 	if _, found, err := r.store.ReadPendingProjectContract(ctx, binding, ""); err != nil || found {
@@ -137,10 +177,10 @@ func (r *Runtime) admitGeneratedRevision(ctx context.Context, l MCPLaunch, allow
 	if err != nil {
 		return out, store.MCPProposal{}, false, err
 	}
-	if r.ArchitectureRevisionCommit(ctx) != commit {
+	if accepted.Digest != out.Contract.SupersedesDigest || r.ArchitectureRevisionCommit(ctx) != commit {
 		return out, store.MCPProposal{}, false, projectcontext.Changed("architecture revision source")
 	}
-	submission := syncSubmission + out.Digest[:32]
+	submission := r.runtimeSubmission(ctx, l.ID, syncSubmission+out.Digest[:32])
 	p, fresh, err := r.store.AdmitMCPProjectContract(ctx, store.MCPProposal{ID: occurrenceMCP(l.ID, submission), Launch: l.ID, Owner: l.Owner, Provider: l.Provider, Submission: submission},
 		store.ProjectContractSubmission{Action: "project-contract", ExpectedVersion: accepted.Version, Contract: out.Contract, IntegrationCommit: commit})
 	if err != nil {
@@ -181,7 +221,7 @@ func (w *MCPService) RegisterGeneratedRevision(ctx context.Context, l MCPLaunch,
 	if w == nil || w.runtime == nil || w.store == nil || l.ID == "" || l.Owner == "" || l.Provider == "" {
 		return GeneratedRevision{}, false, model.ErrUnavailable
 	}
-	out, p, fresh, err := w.runtime.admitGeneratedRevision(ctx, l, allow)
+	out, p, fresh, err := w.runtime.admitGeneratedRevision(ctx, l, allow, nil)
 	if err != nil || !out.Registered {
 		return out, false, err
 	}

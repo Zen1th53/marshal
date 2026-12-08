@@ -117,7 +117,11 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 		st.sel, st.selIdx = "", 0
 	}
 
-	head := []string{v.homeHeader(b.Top, cols), v.pageTabs(page, cols), ""}
+	head := []string{v.homeHeader(b.Top, cols), v.pageTabs(page, cols)}
+	if b.Top.ChooseWorkMode {
+		head = append(head, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
+	}
+	head = append(head, "")
 	status := v.statusRows(cols, rows)
 	under := max(1, len(status))
 	bottom := under
@@ -129,7 +133,7 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 		head = head[:min(len(head), max(0, rows-bottom))]
 	} else if room < 3 {
 		// A short screen gives up the blank row under the tabs first.
-		head = head[:2]
+		head = head[:len(head)-1]
 		room = max(0, rows-bottom-len(head))
 	}
 	st.room = room
@@ -423,7 +427,7 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	}
 	out = append(out, v.itemsLine(
 		fmt.Sprintf("%d/%d done", pl.Done, pl.Total),
-		fmt.Sprintf("%d active", pl.Active),
+		b.Top.WorkCounts(),
 		fmt.Sprintf("%d waiting", pl.Waiting),
 		eta,
 		fmt.Sprintf("%d merged/h", pl.MergedPerHr),
@@ -437,7 +441,7 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 
 	out = append(out, pageLine{}, v.sectionN("LANES", len(b.Lanes.Items)))
 	if len(b.Lanes.Items) == 0 {
-		out = append(out, v.dimLine("no worker is running"))
+		out = append(out, v.dimLine("no build lanes"))
 	}
 	if b.Lanes.Limits != "" {
 		out = append(out, v.labelItems("limit", strings.Split(strings.TrimPrefix(b.Lanes.Limits, "limit "), " · ")))
@@ -501,7 +505,7 @@ func laneText(v boardVisual, l vm.Lane, now time.Time) string {
 func taskState(t vm.Task) (st model.TaskState, word, extra string) {
 	switch t.State {
 	case "merged":
-		return model.TaskMerged, "merged", ""
+		return model.TaskMerged, firstSet(t.Note, "merged"), ""
 	case "review":
 		return model.TaskReview, "in review", ""
 	case "building":
@@ -711,7 +715,7 @@ func (v boardVisual) eventLine(e vm.Event) pageLine {
 	if e.Count > 1 {
 		text += fmt.Sprintf(" ×%d", e.Count)
 	}
-	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix)
+	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix)
 	l := v.columnLine(clock(e.At), e.Kind, eventKindColor(e.Kind), text, wrap)
 	l.text = eventText(e)
 	return l
@@ -724,7 +728,7 @@ func (v boardVisual) eventRows(e vm.Event, w int, chain bool) []string {
 	if e.Count > 1 {
 		text += fmt.Sprintf(" ×%d", e.Count)
 	}
-	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix)
+	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix)
 	return v.columnRows(clock(e.At), e.Kind, eventKindColor(e.Kind), text, wrap, w, chain)
 }
 
@@ -1054,33 +1058,31 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	}
 	for _, w := range b.Workers {
 		left := ""
-		if w.LeftPct >= 0 {
+		if w.LeftPct >= 0 && w.Tag != "at limit" {
 			left = v.pctTone(fmt.Sprintf("%d%% left", w.LeftPct), w.LeftPct)
 		}
 		out = append(out, v.itemsLine(v.strong(w.Provider), w.Tag, w.Detail, left, w.Reason))
 	}
 	for _, l := range b.Limits {
 		var rows []string
-		if l.Provider == "opencode" {
-			rows = append(rows, usage.OpencodeLimitsNotExposed)
-		} else {
-			for _, row := range l.Rows {
-				label := strings.TrimSpace(row.Family + " " + row.Window)
-				var text string
-				switch {
-				case row.PercentLeft >= 0:
-					text = v.pctTone(fmt.Sprintf("%d%% left", row.PercentLeft), row.PercentLeft)
-				case row.Source == usage.ReasonDisabled || row.Source == usage.ClaudeLimitsNotReported:
-					text = row.Source
-				default:
-					text = "unknown"
-					label = firstSet(label, "window")
-				}
-				if !row.ResetsAt.IsZero() {
-					text += " resets " + readinessResetClock(row.ResetsAt, now)
-				}
-				rows = append(rows, strings.TrimSpace(label+" "+text))
+		for _, row := range l.Rows {
+			if row.OtherModel || row.PercentLeft == 0 && l.Stale {
+				continue
 			}
+			label := strings.TrimSpace(row.Family + " " + row.Window)
+			var text string
+			switch {
+			case row.PercentLeft >= 0:
+				text = v.pctTone(fmt.Sprintf("%d%% left", row.PercentLeft), row.PercentLeft)
+			case label == "" || row.Source == usage.ReasonDisabled:
+				text = firstSet(row.Source, "unknown")
+			default:
+				text = "unknown"
+			}
+			if !row.ResetsAt.IsZero() {
+				text += " resets " + readinessResetClock(row.ResetsAt, now)
+			}
+			rows = append(rows, strings.TrimSpace(label+" "+text))
 		}
 		who := l.Provider
 		if account := cleanBoard(accountLine(firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {
@@ -1160,11 +1162,7 @@ func hostAbnormal(s vm.System) string {
 
 // homeWork reports live workers and tasks waiting to run.
 func homeWork(b vm.Board) string {
-	label := "workers"
-	if b.Top.Workers == 1 {
-		label = "worker"
-	}
-	s := fmt.Sprintf("%d %s running", b.Top.Workers, label)
+	s := b.Top.WorkCounts()
 	if b.Plan.Waiting > 0 {
 		s += fmt.Sprintf(" · %d waiting", b.Plan.Waiting)
 	}

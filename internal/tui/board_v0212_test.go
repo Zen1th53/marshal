@@ -65,7 +65,7 @@ func TestBoardPlanningAfterAccept(t *testing.T) {
 
 // TestProvidersViewListsInstalledProviders: with no harness profile, each
 // installed provider is a row with its real limit (the vitals reader) and a
-// plain state, and an unreadable limit reads "limit unknown".
+// plain state; an unreadable limit names its reason, an unread one "checking".
 func TestProvidersViewListsInstalledProviders(t *testing.T) {
 	now := memEpoch
 	th := NewTheme(ThemeNoColor, true, true)
@@ -77,16 +77,16 @@ func TestProvidersViewListsInstalledProviders(t *testing.T) {
 	if again := installedRows([]store.ProviderStatus{{Provider: "claude-code"}}, map[string]bool{"claude": true}); len(again) != 0 {
 		t.Fatalf("a provider the overview lists got a second row: %+v", again)
 	}
-	m := providerPaint{Snap: providerSnapshot{Loaded: true, At: now, Installed: rows}, Quotas: map[string]usage.Quota{"codex": quotaLeft("codex", 29, now.Add(26*time.Hour))}, Selected: "claude"}
+	m := providerPaint{Snap: providerSnapshot{Loaded: true, At: now, Installed: rows}, Quotas: map[string]usage.Quota{"codex": quotaLeft("codex", 29, now.Add(26*time.Hour)), "claude": {Provider: "claude", Reason: usage.ReasonNotSignedIn}}, Selected: "claude"}
 	lines, _ := v.providerLines(m, 160)
 	text := strings.Join(lines, "\n")
-	for _, want := range []string{"codex", "29% left", "claude", limitUnknown, "opencode", "unverified", "claude is installed but not verified yet; [v] verifies it"} {
+	for _, want := range []string{"codex", "29% left", "claude", "sign in to Claude", "opencode", usage.CheckingLimits, "unverified", "claude is installed but not verified yet; [v] verifies it"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Providers view lacks %q:\n%s", want, text)
 		}
 	}
-	if strings.Count(text, "unknown") != strings.Count(text, limitUnknown) {
-		t.Errorf("a limit reads other than %q:\n%s", limitUnknown, text)
+	if strings.Contains(text, "unknown") {
+		t.Errorf("a limit reads unknown instead of a plain reason:\n%s", text)
 	}
 	for _, absent := range []string{"no harness profiles", "/harness verify", "re-verify"} {
 		if strings.Contains(text, absent) {

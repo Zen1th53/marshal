@@ -18,7 +18,7 @@ func TestArchitectureCardSaysAcceptIsRequiredForDelivery(t *testing.T) {
 		t.Fatalf("no architecture card: %+v", d)
 	}
 	for _, l := range d.Lines {
-		if l.Text == architectureAcceptAuto {
+		if l.Text == autoArchitectureReviewLine {
 			return
 		}
 	}

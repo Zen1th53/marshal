@@ -639,6 +639,7 @@ func (w *Workspace) fillVitals(v *boardVisual, state UIState) {
 	}
 	v.vitals.quotas, v.vitals.read = w.usageQuotas()
 	v.vitals.installed = w.installedProviders()
+	v.vitals.models = w.v2MarshalModelIn(v.now)
 }
 
 // boardFrame paints the run on the Board with the composer, the inbox's
@@ -659,6 +660,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		p = &MarshalPanel{}
 	}
 	b := p.Board
+	b.ManualReviewing = w.runningManualReviews(p)
 	// The inbox is read live: requests arrive between projections and the
 	// permission queue repaints for each one.
 	items := w.boardInbox()
@@ -735,6 +737,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	answer, answerIsError := w.answer, w.answerIsError
 	w.mu.RUnlock()
 	seq := w.outputSeq.Load()
+	overlayAnswer := boardAnswerOverlayText(answer, answerIsError)
 	if p.Note != ui.note {
 		ui.note = p.Note
 		// A command that also republished the run (/view chat native
@@ -749,6 +752,8 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	saying := w.say.open.Load()
 	quitKind, quitHeld := w.quitAsking()
 	switch {
+	case quitKind != quitAskNone:
+		v.status = quitAskStatus(quitKind, quitHeld)
 	case text != "" || saying:
 		prefix := ""
 		if saying || !strings.HasPrefix(text, "/") {
@@ -758,11 +763,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		runes := []rune(cleanBoard(text))
 		v.status, v.statusInput = prefix+string(runes), true
 		cursorCol = min(cols, 2+VisibleLen(prefix)+VisibleLen(string(runes[:min(len(runes), w.composer.CursorPos())])))
-	case quitKind != quitAskNone:
-		v.status = quitAskStatus(quitKind, quitHeld)
 	case w.interruptArmed:
 		v.status = "Press Ctrl+C again to exit, or /quit. Durable session data is preserved."
-	case answer != "" && seq != ui.ackSeq && !multiLine(answer):
+	case answer != "" && seq != ui.ackSeq && overlayAnswer == "":
 		// The footer answers what the operator did; background messages
 		// are Activity lines (board_notes.go) and never take it. An answer
 		// of several lines opens the overlay instead, so the footer does
@@ -778,6 +781,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if v.indexing == "" {
 		v.indexing = w.workspaceNotice
 	}
+	v.chooseWorkMode = !w.boardWorkModeChosen()
 	v.hints = w.boardHints(v)
 	pickerOpen := w.pickerOpen()
 	if pickerOpen {
@@ -863,9 +867,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// Only the answer to the operator's own command opens the overlay: a
 	// background message is never one (RecordActivity leaves answer and
 	// outputSeq alone).
-	if len(popup) == 0 && text == "" && !saying && !w.inboxView.Confirming() && seq != ui.ackSeq && multiLine(answer) {
+	if len(popup) == 0 && text == "" && !saying && !w.inboxView.Confirming() && seq != ui.ackSeq && overlayAnswer != "" {
 		r := l.Overlay(0)
-		popup, ui.answerMax = v.answerOverlay(answer, answerIsError, r.W, r.H, ui.answerScroll)
+		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
 	}
 	if len(popup) > 0 {
@@ -923,7 +927,7 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 	// answered before the chat starts, and it owns the keys even over a
 	// draft left in the composer or its completion menu. Function keys and
 	// Ctrl chords go on to the global keys. Only a new project's work-mode
-	// keys (Shift+A, Shift+M) act past it: that prompt is answered first.
+	// keys (a/A and m/M) act past it.
 	if w.pickerOpen() && w.handleWorkModeKey(event) {
 		return true
 	}

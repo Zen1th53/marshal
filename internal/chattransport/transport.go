@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -218,6 +219,7 @@ func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []str
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	centreproc.Record(cmd.Process.Pid, cmd.Dir, nil)
 	started = true
 	return process, nil
 }

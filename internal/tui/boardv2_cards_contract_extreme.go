@@ -20,12 +20,8 @@ func (w *Workspace) readDecisionContracts(ctx context.Context) (pending, accepte
 	if w.store == nil || rt == nil {
 		return pending, accepted, false, nil
 	}
-	launch := w.proposalLaunchID()
-	if launch == "" {
-		return pending, accepted, false, nil
-	}
 	binding := rt.ProjectContractBinding()
-	p, found, err := w.store.ReadPendingProjectContract(ctx, binding, launch)
+	p, found, err := w.pendingReviewContract(ctx, rt)
 	if err != nil || !found {
 		return pending, accepted, false, err
 	}

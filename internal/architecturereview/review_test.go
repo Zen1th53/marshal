@@ -219,6 +219,7 @@ func TestReviewClarificationFollowupDoesNotOrphanRequests(t *testing.T) {
 		return resultFixture(e, "answered", false), nil
 	})
 	q := requestFixture(t, r, "submit")
+	q["request_type"] = "comment"
 	if err := applyFixture(t, r, q); err != nil {
 		t.Fatal(err)
 	}
@@ -229,6 +230,7 @@ func TestReviewClarificationFollowupDoesNotOrphanRequests(t *testing.T) {
 	}
 	q = requestFixture(t, r, "submit")
 	q["followup_to"] = prior["id"]
+	q["request_type"] = "change"
 	q["comment"] = "Interface eno1"
 	if err := applyFixture(t, r, q); err != nil {
 		t.Fatal(err)

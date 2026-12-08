@@ -15,17 +15,27 @@ import (
 // the footer's one-line answer. Background messages never open it: they
 // are Activity lines (board_notes.go).
 
-// boardAnswerText is the command answer the Board has not shown yet, when
-// it has more than one line; "" otherwise.
+// boardAnswerText is an unread multiline answer or refusal.
 // Only an answer to the operator's own command counts: a background
 // message (RecordActivity) changes neither the answer nor its number.
 func (w *Workspace) boardAnswerText() string {
 	w.mu.RLock()
-	out := w.answer
+	out, isError := w.answer, w.answerIsError
 	w.mu.RUnlock()
 	seq := w.outputSeq.Load()
-	if seq == w.boardUI.ackSeq || !multiLine(out) {
+	if seq == w.boardUI.ackSeq {
 		return ""
+	}
+	return boardAnswerOverlayText(out, isError)
+}
+
+func boardAnswerOverlayText(out string, isError bool) string {
+	if !isError && !multiLine(out) {
+		return ""
+	}
+	if isError && !multiLine(out) && strings.HasSuffix(out, "The details are in .marshal/logs/tui-errors.log.") {
+		out = strings.TrimSpace(strings.TrimSuffix(out, "The details are in .marshal/logs/tui-errors.log."))
+		out += "\nPress ? to see the commands available on this Board."
 	}
 	return out
 }
@@ -170,7 +180,14 @@ func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) 
 		}
 	} else {
 		for _, l := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
-			lines = append(lines, " "+cleanBoard(strings.ReplaceAll(l, "\t", "    ")))
+			l = cleanBoard(strings.ReplaceAll(l, "\t", "    "))
+			if isError && VisibleLen(l)+1 > inner {
+				for _, line := range wrapBoardDetail(l, max(1, inner-1)) {
+					lines = append(lines, " "+line)
+				}
+				continue
+			}
+			lines = append(lines, " "+l)
 		}
 		if isError {
 			title = v.fg("failed", title)

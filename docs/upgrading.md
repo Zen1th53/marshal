@@ -1,23 +1,45 @@
 # Upgrading
 
+## Upgrading to 0.7.2
+
+- In default Auto, review and accept any architecture revision that Marshal
+  drafts for delivery. The run continues automatically and still needs a
+  passing final check before delivery.
+- In Manual, worker tasks for the same goal stay in one run. Use the Board's
+  return action or `/marshal return <task> <reason>` to send work back.
+- If Marshal is killed, run `marshal` again in the project to recover the
+  session. Recovery discards uncommitted work from an interrupted build and
+  keeps committed work. The interrupted task is queued to build again.
+- While the terminal Board asks for a work mode, use `a` or `A` for Auto and
+  `m` or `M` for Manual.
+
 ## Upgrading to 0.7.1
 
-- Open **Architecture** when you are ready for Marshal to draft the map. For a
+- Open **Architecture** to draft a map of existing source when the Marshal chat
+  is running and the project has no accepted or pending architecture. For a
   finished goal, `/marshal architecture` opens the accepted map.
-- In default Auto, confirm the reduced guarantees when prompted to approve a
-  plan that will run with them.
+- Default Auto approves the imported plan. If the plan reduces guarantees,
+  confirm the prompt before work starts. Delivery requires your architecture
+  acceptance and a passing final check.
+- Internal memory requests stay out of chat, and ordinary chat is excluded
+  from memory suggestions. Copying a Web Board link works in tmux. If a link
+  was already used, the Web Board asks you to open a fresh link.
 
 ## Upgrading to 0.7.0
 
 - Review, comment and accept on the Web Board's **Architecture** page. Press
   `a` on the terminal Board to open it. Press `o` for the waiting card and
   `c` there to copy the review link when available.
-- Eligible workers run in parallel after upgrading. The `/ultra` command,
-  `/mode ultra` option and `ultra-execution` and `ultra-concurrency` settings
-  are retired. Use the [worker caps](configuration.md#concurrency) to control
-  concurrency in the default edition.
-- The older learning reports are retired. See [Memory and MCP](memory-and-mcp.md)
-  for the current memory tools and the list of retired commands.
+- Eligible workers run in parallel after upgrading. Use the global and
+  per-provider [worker caps](configuration.md#concurrency) in the default
+  edition.
+- Manual build, review, merge, final check and delivery attempts show their
+  status and deadline. Press `Shift+X` on the terminal Board or choose
+  **Stop** in the Web Board to stop the active attempt.
+- Choose **Light** in the Web Board or set
+  `/marshal settings display-theme light` for the terminal.
+- Use [Memory and MCP](memory-and-mcp.md) to find current project memory.
+  Upgrades retain historical learning records.
 
 ## Upgrading to 0.4.13
 
@@ -27,9 +49,7 @@ let the Board restart). What changes when you come from 0.4.12:
 - **The Marshal chat opens empty.** Marshal no longer sends `Hello.` into a
   new chat; it waits for your first message.
 - **Auto no longer returns a finished task for its test** when the test uses
-  a part that shares a file with other parts of the architecture. A revised
-  architecture can be accepted in the terminal (`o`, then `Enter`, and `Enter`
-  again a moment later).
+  a part that shares a file with other parts of the architecture.
 - **A Manual order is delivered to the branch you are on** when you give it,
   and the reply names that branch.
 - **A (allow for this chat session) covers less** in Marshal's own chat in
@@ -68,9 +88,6 @@ What changes when you come from 0.4.11:
   ready. `w` opens the Web Board and `a` the architecture.
   `/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1` brings back the
   tab at start.
-- **Accept the architecture in the terminal.** `o` on the Board, then `Enter`,
-  and `Enter` again a moment later. It is the browser's own Accept, so SSH and
-  tmux users need no browser.
 - **Every provider can be the Marshal.** OpenCode and Antigravity chats open in
   their own interface, as Claude Code and Codex do.
   `/model select opencode <model>` chooses OpenCode's model.

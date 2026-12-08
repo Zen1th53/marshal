@@ -32,16 +32,7 @@ func (e *Engine) prepareTaskWorktree(ctx context.Context, run ExecutionRun, task
 	if run.Delivery != DeliveryPreserveBranch {
 		return e.worktrees.PrepareWorktree(ctx, task.TaskID, run.RunID)
 	}
-	baseCommit := run.BaseCommit
-	if task.BaseCommit != "" {
-		baseCommit = task.BaseCommit
-	}
-	request := model.WorktreeRequest{TaskID: taskWorktreeID(run, task), Branch: statepath.RefName + "/" + run.RunID + "/" + task.TaskID, BaseCommit: baseCommit}
-	if task.InterruptedAttempt > 0 {
-		retry := fmt.Sprintf("%s-retry-%d", task.CanonicalTaskID, task.InterruptedAttempt)
-		request.Branch = fmt.Sprintf("%s/%s/%s", statepath.RefName, run.RunID, retry)
-		request.TaskID = branchTaskID(retry)
-	}
+	request := taskBranchRequest(run, task)
 	if task.NativeTurn != nil {
 		// The live provider may already have changed its worktree after approval.
 		// Reuse only the exact persisted path, branch, and base commit; Prepare
@@ -78,6 +69,20 @@ func (e *Engine) prepareTaskWorktree(ctx context.Context, run ExecutionRun, task
 	}
 	wt, err := e.branchManager().Prepare(ctx, request)
 	return wt.Path, err
+}
+
+func taskBranchRequest(run ExecutionRun, task TaskExecution) model.WorktreeRequest {
+	baseCommit := run.BaseCommit
+	if task.BaseCommit != "" {
+		baseCommit = task.BaseCommit
+	}
+	request := model.WorktreeRequest{TaskID: taskWorktreeID(run, task), Branch: statepath.RefName + "/" + run.RunID + "/" + task.TaskID, BaseCommit: baseCommit}
+	if task.InterruptedAttempt > 0 {
+		retry := fmt.Sprintf("%s-retry-%d", task.CanonicalTaskID, task.InterruptedAttempt)
+		request.Branch = fmt.Sprintf("%s/%s/%s", statepath.RefName, run.RunID, retry)
+		request.TaskID = branchTaskID(retry)
+	}
+	return request
 }
 
 // handInCommitMessage is the worker commit that lands in the owner's git

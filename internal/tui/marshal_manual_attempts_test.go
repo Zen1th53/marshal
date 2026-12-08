@@ -253,3 +253,39 @@ func TestWebManualCheckAndCloseOfferAttemptStop(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseBoardShowsCompletedReviewVerdict(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional {
+		t.Skip("advisory reviews are specific to default Manual")
+	}
+	w, rt := receiptTestWorkspace(t, "manual-review-verdict")
+	const runID = "RUN-review-verdict"
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	run := marshal.Run{State: marshal.Reviewing, Settings: settings,
+		Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.HandedIn, ResultCommit: "reviewed-result"}}}
+	service, _ := seedMarshalRunForReceiptTest(t, w, runID, run)
+	if _, err := w.store.SetMarshalHandIn(t.Context(), runID, "docs", 1, marshal.HandIn{ResultCommit: "reviewed-result"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.store.SetMarshalReview(t.Context(), runID, "docs", 1, marshal.Review{Reviewer: service.Reviewer, Verdict: marshal.VerdictReturn}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := w.store.StartManualAttempt(t.Context(), rt.ProjectID(), marshal.ManualAttempt{
+		RequestID: "review", RunID: runID, TaskID: "docs", Stage: "review", Phase: "reviewing hand-in", Started: now, Deadline: now.Add(time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.FinishManualAttempt(t.Context(), rt.ProjectID(), "review", "completed", now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	w.marshalPublish(w.marshalSession(), runID, newMarshalPanel(runID, "codex", run, ""))
+	b := w.boardV2()
+	if got := b.NowLine.FromYou; strings.Contains(got, "optional") || !strings.Contains(got, "advises changes") {
+		t.Errorf("From you after review = %q", got)
+	}
+	if !slices.ContainsFunc(b.Activity, func(e vm.Event) bool { return strings.Contains(e.Text, "review advises changes") }) {
+		t.Errorf("Activity lacks the advisory verdict: %+v", b.Activity)
+	}
+}

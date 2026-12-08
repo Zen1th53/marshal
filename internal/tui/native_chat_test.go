@@ -322,11 +322,16 @@ func TestNativeChatDocksLeftOfBoard(t *testing.T) {
 	}
 	plain := func(s string) string { return StripANSI(s) }
 	// The vitals row spans the whole terminal above both halves.
-	if v := plain(lines[0]); !strings.HasSuffix(v, "running ") || strings.ContainsAny(v, "│|") {
+	if v := plain(lines[0]); !strings.HasSuffix(v, "0 reviewing ") || strings.ContainsAny(v, "│|") {
 		t.Fatalf("vitals row: %q", v)
 	}
-	if !strings.HasPrefix(plain(lines[1]), "MARSHAL  claude") {
-		t.Fatalf("chat header: %q", plain(lines[1]))
+	// Each half has a title row saying where the keys go; the chat header
+	// follows it.
+	if title := plain(lines[1]); !strings.Contains(title, "F11 to type MARSHAL CHAT") || !strings.Contains(title, "KEYS HERE BOARD") {
+		t.Fatalf("dock title row: %q", title)
+	}
+	if !strings.HasPrefix(plain(lines[2]), "MARSHAL  claude") {
+		t.Fatalf("chat header: %q", plain(lines[2]))
 	}
 	joined := ""
 	for _, l := range lines[1:] {

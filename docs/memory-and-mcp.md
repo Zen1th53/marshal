@@ -4,12 +4,9 @@ Marshal includes a persistent project memory system and an integrated Model Cont
 
 ---
 
-The older learning reports are retired. Use the Memory page, `/memory`, or the
-`memory_recall` MCP tool to search current project memory. The retired terminal
-commands are `/learning`, `/memory-search`, `/memory-stale`, `/provenance`,
-`/trust`, `/fingerprints`, `/playbooks` and `/replay-index`. The retired MCP
-tools are `process07_memory_commit`, `process07_memory_search`,
-`process07_memory_history`, `process07_routing_trust` and `process07_playbooks`.
+Use the Web Board’s **Memory** page, terminal `/memory`, or MCP
+`memory_recall` to find project memory. Ordinary Marshal chat stays out of
+memory suggestions. Internal memory requests stay out of the conversation.
 Upgrades retain historical learning records in the project database.
 
 ## Model Context Protocol (MCP) Server

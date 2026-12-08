@@ -267,6 +267,9 @@ func (s *Server) serveMemory(w http.ResponseWriter, q *http.Request) {
 	if list.Entries == nil {
 		list.Entries = []MemoryEntry{}
 	}
+	if !s.allowRead(w, q) {
+		return
+	}
 	writeJSON(w, http.StatusOK, list)
 }
 
@@ -302,6 +305,9 @@ func (s *Server) serveMemoryRecord(w http.ResponseWriter, q *http.Request) {
 	rec.MemoryEntry = memoryEntryForPage(rec.MemoryEntry)
 	rec.Body = memoryText(rec.Body)
 	rec.TombstoneReason = memoryText(rec.TombstoneReason)
+	if !s.allowRead(w, q) {
+		return
+	}
 	writeJSON(w, http.StatusOK, rec)
 }
 

@@ -5,8 +5,10 @@
 You still use them, through their own CLIs. Marshal adds what a single agent
 session lacks: an architecture you accept, a separate worktree per task,
 independent review, a final check before the result reaches your branch, and
-one Board to watch it all. In Auto these checks always run; in Manual (default
-edition) they run when you ask.
+one Board to watch it all. Auto runs the checks required by the approved plan.
+In default Auto, Marshal asks once if the plan reduces guarantees. Delivery
+requires your architecture acceptance and a passing final check. In default
+Manual, request reviews and final checks when you need them.
 Review and final checks use fresh sessions; another provider is preferred when
 available, but the same provider can be used in a new session.
 
@@ -31,16 +33,16 @@ Choose at first start, or press `m` on the Board later. Choose the model with
 
 ## Do I need a browser?
 
-No. No browser tab opens by itself. The terminal Board shows the run, and you
-can accept the architecture there: `o`, then `Enter`, and `Enter` again a
-moment later. `w` opens the Web Board and `a` opens the architecture when you
-want them.
+Use the terminal Board to follow the run. Architecture review, comments
+and acceptance use the Web Board. Press `w` for the Web Board or `a` to go
+straight to **Architecture**. If the terminal has no display, open the
+one-use link in a browser. [Opening a review over SSH](troubleshooting.md#the-architecture-opened-but-no-browser-appeared)
 
 ## I typed on the Board and nothing happened. Why?
 
 Every letter on the Board is a key, so typed text is dropped: a sentence never
 stops, quits or switches anything. Press `s` first to write to the Marshal, or
-open the chat with `Enter`. Stops ask first and need a deliberate `Enter`: see
+open the chat with `Enter`. For the stop and confirmation keys, see
 [Stop, pause, detach](board-and-keys.md#stop-pause-detach-what-each-one-ends).
 
 ## Does Marshal send my code anywhere?

@@ -217,7 +217,7 @@ func TestArchitectureCardLinkCachesUntilTheGateOrBoardChanges(t *testing.T) {
 	}
 }
 
-func TestBoardLinkReuseRevokesLiveArchitectureReview(t *testing.T) {
+func TestBoardLinkReplayRevokesBoardAndClosesReview(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "architecture-lockout")
 	manualTestModel(t, w)
 	enableManualPlanningForTest(t, w)
@@ -272,11 +272,22 @@ func TestBoardLinkReuseRevokesLiveArchitectureReview(t *testing.T) {
 	}
 	manualReviewRequest(t, live.URL, false, nil)
 	request(http.MethodPost, "/api/session", secret, 401, nil)
+	request(http.MethodGet, "/api/board", session.Session, 401, nil)
+	request(http.MethodGet, "/api/architecture/review", session.Session, 401, nil)
+	fresh, err := w.webBoardLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovery, err := url.Parse(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodPost, "/api/session", recovery.Query().Get("t"), 200, nil)
 	request(http.MethodGet, "/api/architecture/review", session.Session, 401, nil)
 	select {
 	case <-review.Done:
 	default:
-		t.Fatal("link reuse did not close the live review")
+		t.Fatal("link replay did not close the live review")
 	}
 	u, err := url.Parse(live.URL)
 	if err != nil {

@@ -67,9 +67,11 @@ function page(hash = '#home', arg = {}) {
     if (!nodes.has(id)) nodes.set(id, new Element(tag, attrs));
   }
   new Element('div').appendChild(nodes.get('drawer'));
-  const memoryDot = new Element('span', 'hidden');
-  memoryDot.className = 'dot';
-  nodes.get('n-memory').appendChild(memoryDot);
+  for (const page of ['home', 'work', 'architecture', 'team', 'activity', 'memory']) {
+    const dot = new Element('span', 'hidden');
+    dot.className = 'dot';
+    nodes.get('n-' + page).appendChild(dot);
+  }
   const skip = new Element('a');
   Object.assign(document, {
     documentElement: new Element('html'), body: new Element('body'), getElementById: id => nodes.get(id),
@@ -81,7 +83,7 @@ function page(hash = '#home', arg = {}) {
   const read = (path, options) => path === '/api/events' ? new Promise(() => {}) : fetch(path, options);
   const previews = [];
   const context = vm.createContext({
-    document, window, location, performance, previews, readMemory, Node: Element, TextEncoder, setInterval() {}, setTimeout() {},
+    document, window, location, performance, previews, readMemory, Node: Element, TextEncoder, setInterval() {}, setTimeout() {}, clearTimeout() {},
     fetch: read, sessionStorage,
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     crypto: require('node:crypto').webcrypto
@@ -89,8 +91,8 @@ function page(hash = '#home', arg = {}) {
   vm.runInContext(script.replace(/\}\)\(\);\s*$/, `
     previewSetting = (...args) => globalThis.previews.push(args);
     if (globalThis.readMemory) evGet = globalThis.readMemory;
-    globalThis.board = { renderHome, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
-      renderRunControls, renderManualPlanning, renderWorkControls, renderSettings, memLoad, memOpen,
+    globalThis.board = { renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
+      renderRunControls, renderManualPlanning, renderWorkControls, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback,
       setFrame(value) { frame = value; },
       routeDrawer(value) { frame = value; render = renderDrawer; applyRoute(true); } };
   })();`), context);
@@ -246,6 +248,20 @@ test('A late Memory response cannot replace the record reopened since that reque
   assert.equal(p.get('mem-title').textContent, 'New version');
 });
 
+test('Planner failure replaces the drafting message on Home and Work', () => {
+  const p = page();
+  const frame = firstRunFrame();
+  frame.screen = 'planning';
+  p.get('la-rows').closest = () => ({ hidden: false });
+  frame.chat = { stage: 'provider error', error: 'Error: Region not enabled. Select Global.' };
+  p.renderHome(frame);
+  p.renderWork(frame);
+  for (const id of ['home-empty', 'work-empty']) {
+    assert.equal(p.get(id).hidden, false);
+    assert.match(p.get(id).textContent, /Planning blocked.*Select Global.*press m/i);
+  }
+});
+
 test('Home hides empty first-run panels and reports live workers for an active run', () => {
   const p = page();
   const frame = firstRunFrame();
@@ -273,16 +289,18 @@ test('Home hides empty first-run panels and reports live workers for an active r
   frame.top.run = 'Example';
   frame.plan.active = 3;
   frame.top.workers = 2;
+  frame.top.reviewing = 1;
   p.renderHome(frame);
-  assert.match(p.get('nums').textContent, /3 active · 2 workers running/);
+  assert.match(p.get('nums').textContent, /2 building · 1 reviewing/);
   assert.equal(p.get('evidence').hidden, false);
   assert.equal(p.get('home-empty').hidden, true);
   frame.top.workers = 1;
   p.renderHome(frame);
-  assert.match(p.get('nums').textContent, /1 worker running/);
+  assert.match(p.get('nums').textContent, /1 building · 1 reviewing/);
   frame.top.workers = 0;
+  frame.top.reviewing = 3;
   p.renderHome(frame);
-  assert.match(p.get('nums').textContent, /0 workers running/);
+  assert.match(p.get('nums').textContent, /0 building · 3 reviewing/);
 });
 
 test('Inbox follows displayed content, even without a count', () => {
@@ -496,7 +514,7 @@ test('Missing review details are quiet and a late response cannot fill another d
 });
 
 test('The architecture proposal offers to show the review above the empty NOW diagram', async () => {
-  const p = page('#architecture', async () => response({}, 404));
+  const p = page('#architecture', async () => response({}, 204));
   const f = firstRunFrame();
   f.requests = [];
   f.decision = { kind: 'architecture', title: 'Revision 1', nodes: [],
@@ -506,7 +524,7 @@ test('The architecture proposal offers to show the review above the empty NOW di
   await settle();
   assert.equal(p.get('aw-toolbar').hidden, true);
   assert.equal(p.get('aw-help').hidden, true);
-  assert.equal(p.get('aw-notice').textContent, 'No architecture has been accepted yet.');
+  assert.equal(p.get('aw-notice').textContent, 'No project-wide architecture contract has been accepted yet.');
   const [open] = p.get('ar-acts').children;
   assert.equal(open.textContent, 'Show the review here');
   assert.equal(open.className, 'primary');
@@ -516,7 +534,7 @@ test('The architecture proposal offers to show the review above the empty NOW di
 test('Settings show resource ceilings, recorded tokens and the session label', () => {
   const p = page('#settings');
   p.renderSettings({
-    v: 1, top: { workMode: 'auto' }, ready: { checks: [], defaults: [], sessionLabel: 'MANUAL' },
+    v: 1, top: { workMode: 'auto' }, ready: { checks: [], defaults: [], sessionLabel: 'AUTO' },
     plan: { tokens: 42 }, settings: { revision: 1, rows: [
       { key: 'plan-tokens', effective: '1000', value: '1000', units: 'tokens',
         scope: 'project', source: 'project', applies: 'next run' },
@@ -532,7 +550,7 @@ test('Settings show resource ceilings, recorded tokens and the session label', (
   assert.match(facts, /plan-money200 minor currency units/);
   assert.match(facts, /plan-wall-seconds60 seconds/);
   assert.match(facts, /Tokens this run42/);
-  assert.match(facts, /Session labelMANUAL/);
+  assert.match(facts, /Session labelAUTO/);
 });
 
 test('A task in two states shows two chips, and the run controls sit in the progress panel', () => {
@@ -551,4 +569,93 @@ test('A task in two states shows two chips, and the run controls sit in the prog
   assert.ok(panel > 0);
   assert.ok(html.indexOf('id="run-controls"') > panel);
   assert.ok(html.indexOf('id="run-controls"') < html.indexOf('id="conversation"'));
+});
+
+test('Home follows the terminal owner turn during planning', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.screen = 'planning';
+  f.top.state = 'YOUR TURN';
+  f.nowLine = { fromYou: 'the architecture is ready for you to accept', fromYouOK: false };
+  p.renderHome(f);
+  assert.match(p.get('home-empty').textContent, /Your turn/);
+  assert.doesNotMatch(p.get('home-empty').textContent, /is planning/);
+});
+
+test('Plan replies keep their line breaks and the task status can wrap beside Close', () => {
+  assert.match(css, /\.feedback\s*\{[^}]*white-space:\s*pre-wrap/);
+  assert.match(css, /\.drstate\s+\.chip\s*\{[^}]*white-space:\s*normal/);
+  assert.doesNotMatch(css, /\.workgrid\.open\s*\{[^}]*minmax\(0, 5fr\)/);
+  assert.match(html, /id="pl-spark-empty"[^>]*>No merges in the last hour/);
+});
+
+test('An open architecture review still needs Accept after it has been viewed and the decision card disappears', () => {
+  const p = page('#architecture', () => Promise.resolve({ok: false}));
+  const f = firstRunFrame();
+  f.nowLine = { fromYou: 'nothing', fromYouOK: true, architecturePending: true };
+  f.review = { key: 'draft-review', readOnly: false };
+  p.renderReview(f);
+  p.renderTop(f);
+  assert.equal(p.get('n-architecture').querySelector('.dot').hidden, false);
+  assert.match(p.get('you').textContent, /Accept/);
+  f.nowLine.architecturePending = false;
+  p.renderTop(f);
+  assert.equal(p.get('n-architecture').querySelector('.dot').hidden, true);
+});
+
+test('Home shows the terminal prompt and a queued reply explains the wait', () => {
+  const p = page();
+  const f = firstRunFrame();
+  const prompt = "Claude is asking a question in the terminal chat. Answer it there.";
+  f.nowLine = { fromYou: prompt, fromYouOK: false, chatPrompt: prompt };
+  p.renderHome(f);
+  p.showQueuedChatFeedback(f);
+  assert.match(p.get('home-empty').textContent, /Answer it there/);
+  assert.match(p.get('feedback').textContent, /Your message will wait until you answer/);
+  p.showQueuedChatFeedback({ nowLine: {} });
+  assert.doesNotMatch(p.get('feedback').textContent, /until you answer/);
+});
+
+test('The header gives timestamped runs a readable label and uses the page wording for the next step', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.top.run = 'RUN-1796746513340787000';
+  f.nowLine = { fromYou: 'the next step is yours: /marshal plan, /marshal architecture or /marshal tasks', fromYouOK: false };
+  p.renderTop(f);
+  assert.match(p.get('t-run').textContent, /Run from/);
+  assert.doesNotMatch(p.get('t-run').textContent, /1796746513340787000/);
+  assert.equal(p.get('you').textContent, 'Choose the next step above');
+});
+
+test('A zero-only merge chart displays the empty state', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.plan = { ...f.plan, title: '1 task', throughput: Array(12).fill(0) };
+  p.renderPlan(f);
+  assert.equal(p.get('pl-spark-fig').hidden, true);
+  assert.equal(p.get('pl-spark-empty').hidden, false);
+});
+
+test('Queued chat feedback clears after the live queue drains', () => {
+  const p = page();
+  p.showQueuedChatFeedback({ nowLine: { chatQueued: true } });
+  assert.match(p.get('feedback').textContent, /queued/i);
+  p.showQueuedChatFeedback({ nowLine: { chatQueued: false } });
+  assert.equal(p.get('feedback').hidden, true);
+});
+
+test('An empty Architecture page offers a project draft without a goal', async () => {
+  const p = page('#architecture', async () => response({}, 204));
+  const f = firstRunFrame();
+  f.requests = [];
+  f.settingsActions = {projectId: 'project', capabilities: [
+    {op: 'manual/architecture', target: {kind: 'project', id: 'project'}, revision: 0, attemptId: 'binding'},
+  ]};
+  p.setFrame(f);
+  p.renderArchitecture(f);
+  await settle();
+  const draft = p.get('ar-acts').children.find(b => b.textContent === 'Draft the architecture from the code');
+  assert.ok(draft);
+  draft.dispatch('click');
+  assert.deepEqual(Object.keys(p.previews[0][0].payload), []);
 });

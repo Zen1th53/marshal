@@ -37,8 +37,14 @@ type StructureDraft struct {
 }
 
 // structureDraftOf drafts the working tree of root into base.
-func structureDraftOf(ctx context.Context, root string, base projectcontext.Contract) (StructureDraft, archconform.StructureDraft, error) {
-	tree, err := archtree.WorkingTree(ctx, root)
+func structureDraftOf(ctx context.Context, root, commit string, base projectcontext.Contract) (StructureDraft, archconform.StructureDraft, error) {
+	readTree := archtree.WorkingTree
+	if commit != "" {
+		readTree = func(ctx context.Context, root string) (archconform.Tree, error) {
+			return archtree.Commit(ctx, root, commit)
+		}
+	}
+	tree, err := readTree(ctx, root)
 	if err != nil {
 		return StructureDraft{}, archconform.StructureDraft{}, fmt.Errorf("read project package layout: %w", err)
 	}

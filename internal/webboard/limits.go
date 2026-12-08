@@ -42,7 +42,7 @@ func (s *Server) serveLimitsRefresh(w http.ResponseWriter, q *http.Request, req 
 	s.actMu.Lock()
 	if s.ctx.Err() != nil || !s.authorized(q) {
 		s.actMu.Unlock()
-		refuse(w, http.StatusUnauthorized, "Reopen the Board to authenticate.")
+		refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 		return
 	}
 	requests := (*fn)()
@@ -96,8 +96,11 @@ func LimitLabels(snapshot []vm.ProviderLimits, now time.Time) map[string]string 
 	for provider, quota := range accounts {
 		stale := quota.Stale || quota.Err != "" || !quota.AsOf.IsZero() && now.Sub(quota.AsOf) >= usage.FreshFor
 		words := "Limits unknown"
-		if provider == "opencode" {
-			words = usage.OpencodeLimitsNotExposed
+		for _, row := range quota.Rows {
+			if row.PercentLeft < 0 && row.Source != "" {
+				words = row.Source
+				break
+			}
 		}
 		bestPct := -1.0
 		var bestReset time.Time
@@ -119,7 +122,7 @@ func LimitLabels(snapshot []vm.ProviderLimits, now time.Time) map[string]string 
 		if bestPct >= 0 {
 			words = (usage.Window{LeftPercent: bestPct}).LeftShown() + "% left"
 		}
-		if stale || bestExpired {
+		if bestPct >= 0 && (stale || bestExpired) {
 			words += " · Stale"
 		}
 		labels[provider] = words

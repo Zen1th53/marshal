@@ -143,6 +143,8 @@ type Workspace struct {
 	quitAsk               quitAskKind
 	quitAskHold           quitHold
 	quitArm               keyArm
+	quitKeyTable          string
+	quitKeySession        string
 	nativeOnStart         *[]string
 	nativeStartupProvider string
 	// nativeProvider records which agent a session last opened. It is an
@@ -370,7 +372,8 @@ type Workspace struct {
 	// that goal is not planning.
 	closedGoal atomic.Pointer[string]
 	// lastRun is a finished result for display only, never a resumable session.
-	lastRun atomic.Pointer[finishedRun]
+	lastRun          atomic.Pointer[finishedRun]
+	manualRunHistory atomic.Pointer[[]finishedRun]
 	// milestone is where the Marshal's planning stands before a run exists,
 	// read on the architecture follower's beat (board_planning.go); nil when
 	// no goal is being planned.
@@ -1130,10 +1133,37 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// waits out keySettle, or a question a key asked, sees that another
 	// key came (board_typing.go).
 	w.countKey(event)
+	if took, exit := w.handleQuitAskKey(ctx, event); took {
+		if exit {
+			w.clearTerminal()
+			return true
+		}
+		w.renderFullView()
+		return false
+	}
 	// The native Marshal chat owns typing while its composer is focused.
 	if w.handleNativeChatKey(ctx, event) {
 		w.renderFullView()
 		return w.commandExitRequested()
+	}
+	if event.Type == KeyF11 {
+		// Routing to the planner is independent of Board prompts and
+		// provider input. Dismiss the overlays without answering them.
+		w.diffViewer.Close()
+		w.palette.Close()
+		w.boardHelp.Store(false)
+		if w.completionOpen {
+			w.closeCompletion()
+		}
+		if w.marshalPickerOpen() {
+			w.closeMarshalPicker()
+		}
+		w.closePicker()
+		if w.boardVisible() {
+			w.openChatFromBoard(ctx)
+		}
+		w.renderFullView()
+		return false
 	}
 	// Ctrl+C is an interrupt, not a quit. It unwinds the innermost
 	// context first: an open overlay, then pending composer input. Only
@@ -1141,12 +1171,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// press exit, so a reflexive Ctrl+C never discards a session the
 	// operator is still working in.
 	if event.Type == KeyCtrlC {
-		if kind, _ := w.quitAsking(); kind != quitAskNone {
-			w.closeQuitAsk()
-			w.setOutput("Still here. Nothing was stopped.", false)
-			w.renderFullView()
-			return false
-		}
 		if w.palette.IsOpen() {
 			w.palette.Close()
 			w.interruptArmed = false
@@ -1251,16 +1275,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 
-	// The quit question q opened takes the next key (quit_ask.go).
-	if took, exit := w.handleQuitAskKey(ctx, event); took {
-		if exit {
-			w.clearTerminal()
-			return true
-		}
-		w.renderFullView()
-		return false
-	}
-
 	// A click on [m] in the chat's title row (tmux_status.go) opens the
 	// Marshal picker, as m does on the Board.
 	if event.Type == KeyMarshalPick {
@@ -1292,26 +1306,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.runCommand(ctx, w.updateKeyCommand())
 		return false
 	}
-	if event.Type == KeyF11 {
-		if w.diffViewer.IsOpen() || w.palette.IsOpen() {
-			w.diffViewer.Close()
-			if w.palette.IsOpen() {
-				w.palette.Close()
-			}
-			w.renderFullView()
-			return false
-		}
-		// F11 returns to MARSHAL from tmux agent windows; inside MARSHAL,
-		// with nothing open over the Board, it moves the keyboard to the
-		// Marshal chat (native focuses the widget; tmux docks and focuses
-		// it). A dead docked pane also routes F11 here for a retry.
-		if w.boardVisible() && !w.marshalPickerOpen() && !w.boardHelp.Load() && !w.completionOpen {
-			w.openChatFromBoard(ctx)
-			w.renderFullView()
-			return false
-		}
-		return false
-	}
+
 	if event.Type == KeyF12 {
 		w.runCommand(ctx, "/agy")
 		return false
@@ -1646,6 +1641,10 @@ func (w *Workspace) handleShortcut(ctx context.Context, event KeyEvent) bool {
 			if !w.boardVisible() || w.inboxView.Confirming() || w.inboxView.Inspecting() {
 				return false
 			}
+			if !w.boardWorkModeChosen() {
+				w.setOutput("Choose a work mode on Home: a/A for Auto or m/M for Manual.", false)
+				return true
+			}
 			// In a typed word it does nothing (board_typing.go): the
 			// picker's Enter would choose a Marshal.
 			w.settleKey(event, func() { w.openMarshalPicker(ctx) })
@@ -1891,11 +1890,13 @@ func (w *Workspace) redactedLabel(label string) string {
 }
 
 func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
+	stop := w.manualRefused.Load()
+	taskStop := stop != nil && stop.started && errors.Is(err, stop.cause)
 
 	w.mu.Lock()
 	w.outputSeq.Add(1)
 	if err != nil {
-		w.state.LastOutput = plainCommandError(cmd, err)
+		w.state.LastOutput = RedactContent(plainCommandError(cmd, err), w.state.KnownSecrets)
 		if strings.TrimSpace(resp) != "" {
 			w.state.LastOutput = resp + "\n" + w.state.LastOutput
 		}
@@ -1909,6 +1910,10 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
 	}
 	w.answer, w.answerIsError = w.state.LastOutput, w.state.LastOutputIsError
+	if taskStop {
+		// The task already carries the worker's stop reason.
+		w.answer, w.answerIsError = "", false
+	}
 	if receipt, ok := marshal.RefusalOf(err); ok {
 		cp := receipt.Clone()
 		w.lastRefusal = &cp

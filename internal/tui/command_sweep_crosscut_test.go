@@ -362,15 +362,16 @@ func TestCommandSweepCrosscutMarshalSettings(t *testing.T) {
 	_, w, ctx := acceptanceWorkspace(t)
 	for key, values := range map[string][]string{"execution-rights": {"none", "read-only", "small-tasks"}, "acceptance-mode": {"marshal", "marshal-then-user", "user"}, "control": {"free", "strict"}, "rework-limit": {"0", "3"}} {
 		for _, value := range values {
-			out, err := w.cmd.Handle(ctx, "/marshal settings "+key+" "+value)
-			if err != nil || !strings.Contains(out, "set to "+value) {
-				t.Fatalf("%s %s: %q %v", key, value, out, err)
-			}
-			out, err = w.cmd.Handle(ctx, "/marshal settings")
+			// The answer names the value that applied: none is read-only.
 			expected := value
 			if key == "execution-rights" && value == "none" {
 				expected = "read-only"
 			}
+			out, err := w.cmd.Handle(ctx, "/marshal settings "+key+" "+value)
+			if err != nil || !strings.Contains(out, "set to "+expected) {
+				t.Fatalf("%s %s: %q %v", key, value, out, err)
+			}
+			out, err = w.cmd.Handle(ctx, "/marshal settings")
 			if err != nil || !strings.Contains("\n"+out, "\n"+key+" "+expected+" ") {
 				t.Fatalf("readback %q %v", out, err)
 			}

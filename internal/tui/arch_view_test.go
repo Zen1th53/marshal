@@ -126,7 +126,7 @@ func TestArchStatusLineStates(t *testing.T) {
 	}{
 		{"reading", archSnapshot{}, "Architecture · reading…", false},
 		{"read failed", archSnapshot{Err: "boom"}, "Architecture · could not be read right now", false},
-		{"no review", draft(app.ArchitectureStatus{}), "Architecture · not drafted yet · the Marshal drafts it after your goal", false},
+		{"no review", draft(app.ArchitectureStatus{}), "Architecture · not drafted yet", false},
 		{"accepted", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Accepted: true}), "Architecture · rev 3 · accepted · [o] open", true},
 		{"answering", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Answering: true}), "Architecture · rev 3 · the Marshal is answering your request · [o] open", true},
 		{"one open", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Open: 1}), "Architecture · rev 3 · waiting for you · 1 open request · [o] open", true},
@@ -186,7 +186,7 @@ func TestArchOpenWithoutReview(t *testing.T) {
 	if f.openCount() != before {
 		t.Fatalf("o opened the browser with no review: %d", f.openCount())
 	}
-	if ans := lastOutput(w); ans != "The Marshal has not drafted the architecture yet." {
+	if ans := lastOutput(w); !strings.Contains(ans, "has not been drafted") || !strings.Contains(ans, architectureDraftHint) {
 		t.Fatalf("o answer: %q", ans)
 	}
 }
@@ -254,6 +254,28 @@ func TestArchWakeReadsWhenClosed(t *testing.T) {
 	n := f.calls()
 	w.wakeArch()
 	memWaitFor(t, "a read after a wake with the view closed", func() bool { return f.calls() > n })
+}
+
+func TestArchRevisionRefreshesWithTerminalBoardHidden(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	t.Cleanup(w.Close)
+	source := &fakeArchView{status: app.ArchitectureStatus{Exists: true, Revision: 1, Answering: true}}
+	w.archSource = source
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { w.followArch(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	memWaitFor(t, "the first review status", func() bool { return w.archSnapshotNow().Status.Revision == 1 })
+	if w.boardVisible() {
+		t.Fatal("test requires a workspace without the terminal Board visible")
+	}
+	source.setStatus(app.ArchitectureStatus{Exists: true, Revision: 2})
+	w.architectureReviewChanged()
+	memWaitFor(t, "the updated review ready for Accept", func() bool {
+		status := w.archSnapshotNow().Status
+		return status.Revision == 2 && !status.Answering && !status.Accepted
+	})
 }
 
 // TestArchReadsAtStartNotPerFrame: the review is read once as the workspace

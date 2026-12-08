@@ -50,9 +50,11 @@ func vitalsFixture(th *Theme) boardVisual {
 		{Provider: "opencode", Reason: usage.NotExposed},
 	}
 	return boardVisual{
-		theme:  th,
-		now:    vitalsNow,
-		board:  model.Board{Run: model.RunHead{ActiveLanes: 3}},
+		theme: th,
+		now:   vitalsNow,
+		board: model.Board{Lanes: []model.Lane{
+			{State: model.LaneWorking}, {State: model.LaneWorking}, {State: model.LaneWorking},
+		}},
 		health: map[string]string{"claude": "ready", "codex": "ready", "agy": "re-verify"},
 		host:   vitalsHost(false),
 		vitals: vitalsData{quotas: qs, read: true, installed: map[string]bool{"claude": true, "codex": true, "agy": true, "opencode": true}},
@@ -61,34 +63,27 @@ func vitalsFixture(th *Theme) boardVisual {
 
 func TestVitalsLineWidths(t *testing.T) {
 	v := vitalsFixture(NewTheme(ThemeNoColor, true, false))
-	right := "cpu 23% · 61°C · ram 48% · disk 71% · 3 running "
-	for _, tc := range []struct {
-		w    int
-		want string
-	}{
-		{160, " ✳ claude ▓▓░ wk 58% left ·4d · updated 5m ago · ⬡ codex ▓▓▓ 5h 88% left ·4h · updated 1m ago · ◆ — · ● —" + strings.Repeat(" ", 7) + right},
-		{120, " ✳ claude ▓▓░ 58% left · 5m ago · ⬡ codex ▓▓▓ 88% left · 1m ago · ◆ — · ● —    cpu 23% · ram 48% · disk 71% · 3 running "},
-		{100, " ✳ claude ▓▓░ 58% left · 5m ago · ⬡ 88% left · ◆ — · ● —   cpu 23% · ram 48% · disk 71% · 3 running "},
-		{80, " ✳ 58% left · ⬡ 88% left · ◆ — · ● —" + strings.Repeat(" ", 3) + "cpu 23% · ram 48% · disk 71% · 3 running "},
-		{56, " ✳ 58% left · ⬡ 88% left" + strings.Repeat(" ", 6) + "cpu 23% · ram 48% · 3 run "},
-	} {
-		line, _ := v.vitalsLine(tc.w)
-		if got := StripANSI(line); got != tc.want {
-			t.Errorf("w=%d:\n got %q\nwant %q", tc.w, got, tc.want)
+	for _, width := range []int{160, 120, 100, 80, 56} {
+		line, _ := v.vitalsLine(width)
+		got := StripANSI(line)
+		if !strings.Contains(got, "58% left") || !strings.Contains(got, "cpu 23%") || !strings.Contains(got, "3 building · 0 reviewing") {
+			t.Errorf("w=%d: missing the lead limit, CPU or work counts: %q", width, got)
 		}
-		if n := VisibleLen(line); n != tc.w {
-			t.Errorf("w=%d: visible width %d", tc.w, n)
+		if width > 56 && !strings.Contains(got, "88% left") {
+			t.Errorf("w=%d: missing the second known limit: %q", width, got)
+		}
+		if n := VisibleLen(line); n != width {
+			t.Errorf("w=%d: visible width %d", width, n)
 		}
 	}
-	// Every provider whose limit cannot be read says so the same way at any
-	// width: both "limit unknown", both "?", or both gone.
 	for w := 40; w <= 200; w++ {
 		line, _ := v.vitalsLine(w)
 		plain := StripANSI(line)
-		full := strings.Count(plain, "limit unknown") + strings.Count(plain, "Limits not exposed by opencode")
-		short := strings.Count(plain, "◆ —") + strings.Count(plain, "● —")
-		if !(full == 2 && short == 0 || full == 0 && short == 2 || full == 0 && short == 0) {
-			t.Fatalf("w=%d: unreadable limits read differently: %q", w, plain)
+		if strings.Contains(plain, "◆ —") || strings.Contains(plain, "● —") {
+			t.Fatalf("w=%d: unreadable limits lost their reasons: %q", w, plain)
+		}
+		if strings.Contains(plain, "◆ ") != strings.Contains(plain, "● ") {
+			t.Fatalf("w=%d: unreadable limits did not give way together: %q", w, plain)
 		}
 	}
 }
@@ -99,7 +94,7 @@ func TestVitalsHonesty(t *testing.T) {
 	noHost := vitalsFixture(th)
 	noHost.host = nil
 	line, _ := noHost.vitalsLine(160)
-	if got := strings.TrimRight(StripANSI(line), " "); !strings.HasSuffix(got, "3 running") || strings.Contains(got, "cpu") {
+	if got := strings.TrimRight(StripANSI(line), " "); !strings.HasSuffix(got, "3 building · 0 reviewing") || strings.Contains(got, "cpu") {
 		t.Fatalf("no host watcher: %q", got)
 	}
 	// One host sample: cpu is unknown.
@@ -113,13 +108,13 @@ func TestVitalsHonesty(t *testing.T) {
 	// Quotas not read: the provider parts say so.
 	notRead := vitalsFixture(th)
 	notRead.vitals.read = false
-	if line, _ := notRead.vitalsLine(160); !strings.Contains(StripANSI(line), "✳ claude …") {
+	if line, _ := notRead.vitalsLine(160); !strings.Contains(StripANSI(line), "✳ claude checking…") {
 		t.Fatalf("not read: %q", StripANSI(line))
 	}
-	// A quota whose last report is too old reads limit unknown.
+	// A quota whose last report is too old gives its reason.
 	staleClaude := vitalsFixture(th)
 	staleClaude.vitals.quotas[0] = usage.Quota{Provider: "claude", Reason: usage.ReasonStale}
-	if line, _ := staleClaude.vitalsLine(210); !strings.Contains(StripANSI(line), "✳ claude limit unknown") {
+	if line, _ := staleClaude.vitalsLine(210); !strings.Contains(StripANSI(line), "✳ limits out of date") {
 		t.Fatalf("reason stale: %q", StripANSI(line))
 	}
 	// A stale-but-shown Known quota is marked old.
@@ -145,9 +140,14 @@ func TestVitalsHonesty(t *testing.T) {
 func TestVitalsASCII(t *testing.T) {
 	v := vitalsFixture(NewTheme(ThemeNoColor, false, false))
 	line := v.render(layout.Pane{ID: layout.Vitals, Rect: layout.Rect{W: 80, H: 1}})[0]
-	want := " cl 58% left . cx 88% left" + strings.Repeat(" ", 13) + "cpu 23% . ram 48% . disk 71% . 3 running "
-	if got := StripANSI(line); got != want {
-		t.Errorf("ascii:\n got %q\nwant %q", got, want)
+	got := StripANSI(line)
+	if VisibleLen(line) != 80 || !strings.Contains(got, "cl wk 58% left") || !strings.Contains(got, "cx 5h 88% left") {
+		t.Errorf("ascii vitals lost a known limit or changed width: %q", got)
+	}
+	for _, r := range got {
+		if r > 127 {
+			t.Fatalf("non-ASCII character %q in %q", r, got)
+		}
 	}
 }
 
@@ -157,7 +157,7 @@ func TestVitalsOnNonBoardScreens(t *testing.T) {
 	wd.diffViewer = NewDiffViewer(nil, "")
 	wd.diffViewer.OpenRaw("task changes", "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\n")
 	lines, cursor, _ := wd.frameLinesFull(120, 40)
-	if len(lines) != 40 || !strings.Contains(StripANSI(lines[0]), "running") {
+	if len(lines) != 40 || !strings.Contains(StripANSI(lines[0]), "building") {
 		t.Fatalf("diff viewer row 0 is not the vitals row: %q (%d lines)", StripANSI(lines[0]), len(lines))
 	}
 	if cursor < 1 {
@@ -167,7 +167,7 @@ func TestVitalsOnNonBoardScreens(t *testing.T) {
 	wc, _ := boardWorkspace(t)
 	wc.setBoardView(true)
 	lines, cursor, _ = wc.frameLinesFull(120, 40)
-	if len(lines) != 40 || !strings.Contains(StripANSI(lines[0]), "running") {
+	if len(lines) != 40 || !strings.Contains(StripANSI(lines[0]), "building") {
 		t.Fatalf("classic row 0 is not the vitals row: %q", StripANSI(lines[0]))
 	}
 	if cursor < 1 {

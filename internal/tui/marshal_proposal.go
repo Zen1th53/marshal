@@ -563,7 +563,11 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 		ownerConfirmation = verdict.NeedsConfirmation
 		scope, reason = approvalGuaranteeText(scope, reason, verdict)
 		if p.imported != nil && run.Settings.AcceptanceMode == marshal.AcceptMarshal {
-			reason += " Approval also authorizes automatic delivery when the run meets its delivery requirements."
+			if editionExtreme && ownerConfirmation {
+				reason += " In Auto, approving also lets Marshal deliver after the required final check passes and you have accepted the architecture."
+			} else {
+				reason += " Approval also authorizes automatic delivery when the run meets its delivery requirements."
+			}
 		}
 	}
 	if p.reviewed != nil {
@@ -2238,8 +2242,29 @@ func (w *Workspace) writeMarshalInboxRefusal(subject string, err error) {
 }
 
 func approvalGuaranteeText(scope, reason string, r marshal.Readiness) (string, string) {
-	return scope + " Effective guarantee (" + Edition() + "): " + r.Guarantee,
-		reason + " Confirm this guarantee or deny and fix the policy or provider first."
+	if !editionExtreme || !r.NeedsConfirmation {
+		return scope + " Effective guarantee (" + Edition() + "): " + r.Guarantee,
+			reason + " Confirm this guarantee or deny and fix the policy or provider first."
+	}
+	var review []string
+	if r.ReviewPolicy.Design == marshal.DesignReviewOff {
+		review = append(review, "The design will skip independent review.")
+	}
+	if r.ReviewPolicy.CrossReview == marshal.CrossReviewOff {
+		review = append(review, "Task results will skip independent review.")
+	} else {
+		review = append(review, "Task results still need independent review.")
+	}
+	switch {
+	case r.ChecksOnly:
+		review = append(review, "Executable checks still run. The final check uses those results without a second model review.")
+	case !r.FinalCheckEligible:
+		review = append(review, "Delivery will wait for a provider that can independently check the finished work.")
+	default:
+		review = append(review, "An independent provider still checks the finished work before delivery.")
+	}
+	return scope + " " + strings.Join(review, " "),
+		"Approve to let the work start with these checks. Decline to change the review settings or fix the provider first."
 }
 
 func (w *Workspace) recordProposalCardMarker(ctx context.Context, id, value, outcome string) error {

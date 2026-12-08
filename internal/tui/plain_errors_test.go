@@ -70,6 +70,9 @@ func TestPlainCommandErrorFallbackRule(t *testing.T) {
 	const generic = "/doctor didn't work. The details are in .marshal/logs/tui-errors.log."
 	for _, tc := range []struct{ text, want string }{
 		{"Install Codex to use this command.", "Install Codex to use this command."},
+		{"No Marshal run yet; start one with /marshal chat", "No Marshal run yet; start one with /marshal chat"},
+		{"usage: /marshal merge <task>", "Use /marshal merge <task>"},
+		{"open /marshal/state.db failed", generic},
 		{"/codex is not installed here.", "/codex is not installed here."},
 		{strings.Repeat("a", 160), strings.Repeat("a", 160)},
 		{"read runs: open state failed", "/doctor didn't work: open state failed. The details are in .marshal/logs/tui-errors.log."},

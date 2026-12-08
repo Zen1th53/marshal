@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -71,43 +73,54 @@ func (c *command) confirmRestartUpdated() bool {
 // project runs on another tmux server and the owner keeps it.
 const olderControlCentreNotice = "An older control centre for this project is still running on another tmux server; opening it. Type /quit in it and run marshal again to start a new one."
 
-// The tmux seams of olderControlCentreElsewhere; tests replace them.
+// The socket discovery and confirmation seams are replaced in tests.
 var (
 	olderControlCentreSockets = tmux.OtherServerSockets
 	olderControlCentreFind    = tmux.SessionElsewhere
-	olderControlCentreKill    = tmux.KillSessionOnServer
+	olderControlCentreRun     = tmux.RunOnServer
 	olderControlCentreAttach  = tmux.AttachSessionOnServer
 	olderControlCentreHeld    = app.ProjectHeldElsewhere
-	// olderControlCentreConfirm asks the owner whether to replace it.
 	olderControlCentreConfirm = func(c *command) bool { return c.isInteractiveTerminal() && c.confirmReplaceOlder() }
 )
 
-// olderControlCentreElsewhere finds a control centre for this project on a
-// tmux server other than MARSHAL's own: started under another TMUX_TMPDIR
-// or temporary directory, by an older build or another shell. A new session
-// beside it cannot own the project (the older one holds its lifecycle), so
-// the launch opened only a bare chat and no Board. The owner is asked to
-// replace it; on yes it is stopped and attached is false, so the caller
-// starts the new one. Otherwise the terminal attaches to the older one and
-// attached is true, with the attach's result.
-func (c *command) olderControlCentreElsewhere(ctx context.Context, root, session string) (attached bool, err error) {
-	socket := olderControlCentreFind(ctx, session, olderControlCentreSockets())
-	if socket == "" {
-		return false, nil
+func (c *command) attachOrReplaceOlderCentre(ctx context.Context, root, name, socket string, lock *os.File, start func() error) error {
+	run := func(ctx context.Context, args ...string) ([]byte, error) {
+		return olderControlCentreRun(ctx, socket, args...)
 	}
-	if olderControlCentreConfirm(c) {
-		if err := olderControlCentreKill(ctx, socket, session); err != nil {
+	centre, err := centreStatus(ctx, run, name)
+	if err != nil {
+		return fmt.Errorf("inspect earlier Marshal session: %w", err)
+	}
+	if centre.id == "" {
+		return fmt.Errorf("cannot verify the earlier session belongs to Marshal")
+	}
+	alive, err := centreChildAlive(ctx, centre.shell)
+	if err != nil {
+		return err
+	}
+	if !alive || olderControlCentreConfirm(c) {
+		if err := centre.kill(ctx, run); err != nil {
+			if stillLive, _ := centreChildAlive(ctx, centre.shell); !alive || !stillLive {
+				return fmt.Errorf("stop earlier Marshal session: %w", err)
+			}
 			fmt.Fprintf(c.stderr, "Could not stop the older control centre: %v\n", err)
 		} else {
-			// The old control centre lets go of the project as it exits.
 			for deadline := time.Now().Add(5 * time.Second); olderControlCentreHeld(root) && time.Now().Before(deadline); {
-				time.Sleep(100 * time.Millisecond)
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(100 * time.Millisecond):
+				}
 			}
-			return false, nil
+			return start()
 		}
 	}
 	fmt.Fprintln(c.stderr, olderControlCentreNotice)
-	return true, tuiChildResult(root, olderControlCentreAttach(ctx, socket, session, c.stdin, c.stdout, c.stderr))
+	_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	return c.attachControlCentre(ctx, root, name, run, centre,
+		func(ctx context.Context, id string, in io.Reader, out, stderr io.Writer) error {
+			return olderControlCentreAttach(ctx, socket, id, in, out, stderr)
+		})
 }
 
 // confirmReplaceOlder asks the owner, on the terminal, before stopping a

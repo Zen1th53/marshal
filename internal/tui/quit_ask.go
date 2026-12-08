@@ -143,17 +143,44 @@ func (w *Workspace) askQuit(ctx context.Context, arm keyArm) {
 			w.requestExit()
 			return
 		}
-		w.mu.Lock()
-		w.quitAsk, w.quitAskHold, w.quitArm = quitAskQuit, h, arm
-		w.mu.Unlock()
+		w.openQuitAsk(ctx, quitAskQuit, h, arm)
 		return
 	}
 	kind := quitAskDetach
 	if !w.isTmuxActive() {
 		kind = quitAskStop
 	}
+	w.openQuitAsk(ctx, kind, h, arm)
+}
+
+func (w *Workspace) openQuitAsk(ctx context.Context, kind quitAskKind, hold quitHold, arm keyArm) {
+	var table, session string
+	if w.isTmuxActive() {
+		w.tmuxMu.Lock()
+		pane := w.tmuxMarshalPaneID
+		w.tmuxMu.Unlock()
+		if isPaneID(pane) {
+			bound, cancel := context.WithTimeout(ctx, dockWait)
+			defer cancel()
+			id, err := tmux.RunCommand(bound, "display-message", "-p", "-t", pane, "#{session_id}")
+			session = strings.TrimSpace(string(id))
+			if err == nil && strings.HasPrefix(session, "$") {
+				table = workspaceKeyTable(w.providerRoot()) + "-quit"
+				err = tmux.CapturePaneKeys(bound, session, pane, table, "s", "d", "Enter", "Escape", "C-c")
+				if err != nil {
+					_ = tmux.ReleasePaneKeys(bound, session, table)
+					table = ""
+				}
+			}
+			if err != nil {
+				w.logTUIError("route quit dialog keys", err)
+			}
+			_ = tmux.SelectPane(bound, pane)
+		}
+	}
 	w.mu.Lock()
-	w.quitAsk, w.quitAskHold = kind, h
+	w.quitAsk, w.quitAskHold, w.quitArm = kind, hold, arm
+	w.quitKeyTable, w.quitKeySession = table, session
 	w.mu.Unlock()
 }
 
@@ -166,8 +193,17 @@ func (w *Workspace) quitAsking() (quitAskKind, quitHold) {
 
 func (w *Workspace) closeQuitAsk() {
 	w.mu.Lock()
+	table, session := w.quitKeyTable, w.quitKeySession
 	w.quitAsk, w.quitAskHold = quitAskNone, quitHold{}
+	w.quitKeyTable, w.quitKeySession = "", ""
 	w.mu.Unlock()
+	if table != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), dockWait)
+		defer cancel()
+		if err := tmux.ReleasePaneKeys(ctx, session, table); err != nil {
+			w.logTUIError("restore tmux keys after quit dialog", err)
+		}
+	}
 }
 
 // handleQuitAskKey answers the open quit question with event: Enter or d
@@ -184,7 +220,17 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 		// an answer; the question stays.
 		return true, false
 	}
+	if (kind == quitAskDetach || kind == quitAskStop) && isRune(event, 's') {
+		w.mu.Lock()
+		w.quitAsk, w.quitArm = quitAskStopSure, w.armKey(event)
+		w.mu.Unlock()
+		return true, false
+	}
 	w.closeQuitAsk()
+	if event.Type == KeyCtrlC {
+		w.setOutput("Still here. Nothing was stopped.", false)
+		return true, false
+	}
 	switch {
 	case kind == quitAskStopSure:
 		// Only a deliberate Enter, the next key a moment after s, stops.
@@ -215,12 +261,6 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 			w.setOutput(tooSoonNote("Marshal did not quit", "Press q, then Enter a moment later."), false)
 			return true, false
 		}
-	case isRune(event, 's'):
-		// s asks once more: a typed word holding "qs" stops nothing.
-		w.mu.Lock()
-		w.quitAsk, w.quitArm = quitAskStopSure, w.armKey(event)
-		w.mu.Unlock()
-		return true, false
 	case kind == quitAskDetach && (event.Type == KeyEnter || isRune(event, 'd')):
 		if err := w.detachThisClient(ctx); err != nil {
 			w.setOutput("Could not detach: "+err.Error()+". Nothing was stopped; tmux's own detach key (Ctrl+B then d) also works.", true)

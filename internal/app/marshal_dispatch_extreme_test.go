@@ -73,7 +73,7 @@ func TestExtremeReturnedCollectionDoesNotReviewMissingHandIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = advanceTaskFixture(t, s, "returned", 0, marshal.Returned)
-	if err := s.reviewCollectedDispatch(ctx, "returned", "a"); err != nil {
+	if err := s.reviewCollectedDispatch(ctx, "returned", "a", nil); err != nil {
 		t.Fatalf("returned task was reviewed: %v", err)
 	}
 }

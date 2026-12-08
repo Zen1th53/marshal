@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/crashsend"
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // The terminal home is one simple screen: what is happening, the one thing
@@ -20,9 +21,9 @@ import (
 // model; the cards and their decisions are the Web Board's
 // (internal/webboard).
 //
-//	 MARSHAL · demo · RUNNING · 3 workers · 14:05
+//	 MARSHAL · demo · RUNNING · 2 building · 1 reviewing · 14:05
 //
-//	 Now:       3 running · 9 queued (4/12 done)
+//	 Now:       2 building · 1 reviewing · 9 queued (4/12 done)
 //	 From you:  nothing
 //	 Web:       opened in your browser (w opens it again)
 //	 ⏎ chat   w web   s say   r run   i inbox   c checks   ? keys   q quit
@@ -39,8 +40,7 @@ import (
 const homeYesQuiet = 2 * time.Second
 
 // homeKeys is the key bar, longest first; the first that fits is drawn.
-// ? opens the help, which lists every other key (Space, /, m, a, e, d,
-// the views 2 to 8, Ctrl+X).
+// The help lists other keys, including m and a once a mode has been chosen.
 var homeKeyBars = []string{
 	"⏎ chat   w web   s say   r run   i inbox   c readiness   ? keys   q quit",
 	"⏎ chat  w web  s say  r run  i inbox  c ready  ? keys",
@@ -142,8 +142,14 @@ func cardEnterLabel(keys []vm.Key) string {
 
 // homeNow is the Now line: one sentence of what is happening.
 func homeNow(b vm.Board) string {
+	if b.NowLine.ManualDelivered {
+		return b.NowLine.Work
+	}
 	if b.LastRun {
 		return b.NowLine.Work + " · tell the Marshal a new goal"
+	}
+	if b.Top.State == "CONTINUING" {
+		return marshal.ArchitectureContinuing
 	}
 	if b.Top.Run != "" {
 		s := firstSet(b.NowLine.Work, "nothing running")
@@ -172,6 +178,9 @@ func homeNow(b vm.Board) string {
 // homeFromYou is the From-you line and whether it needs the owner.
 func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	n := b.NowLine
+	if n.VerificationNext != "" && !n.ArchitecturePending {
+		return n.VerificationNext, true
+	}
 	what := firstSet(n.FromYou, "nothing")
 	if n.FromYouOK {
 		// Nothing on a card: the line says what the key is for.
@@ -202,8 +211,12 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		return what + " — y " + p.label + " · e edits a line", true
 	case p.label != "":
 		return what + " — y " + p.label, true
+	case !n.FromYouOK && b.Decision != nil && b.Decision.Title == reducedPlanTitle:
+		return reducedPlanTitle + " — o then y to approve, n to decline", true
+	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture && strings.HasPrefix(b.Decision.Title, "Review and Accept revision "):
+		return what + " — o shows the Board link", true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
-		return what + " — open the web to decide (w) · o decides here", true
+		return what + " — o decides here · w opens the web", true
 	case !n.FromYouOK:
 		// Nothing on a card to decide: o has nothing to open, so the line
 		// does not promise it.
@@ -216,6 +229,8 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 // that is shown only on demand (/marshal web, or w with no display).
 func homeWeb(web vm.Web) string {
 	switch {
+	case web.LinkReused:
+		return "Board link reused. Press w for a new link, or run /marshal web copy."
 	case web.NoDisplay:
 		return "no display here: /marshal web shows the link to open"
 	case web.Opened:
@@ -395,10 +410,8 @@ func (v boardVisual) stateGlyph(t vm.TopBar) (mark, color string) {
 
 // homeHeader is row 0: the brand, project and mode on the left; the run
 // state with its glyph, the worker count (or the Marshal's own step) and the
-// clock on the right. While no worker runs and the Marshal itself reviews,
-// merges or checks a task, that step stands where "0 workers" would:
-// "REVIEWING · top-words in review". When the two halves do not fit side by
-// side the row flows left to right, dropping its last parts first.
+// clock on the right. When the two halves do not fit side by side the row
+// flows left to right, dropping its last parts first.
 func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	sep := v.fg("dim", " · ")
 	left := []string{v.bold(v.fg("accent", "MARSHAL"))}
@@ -419,20 +432,8 @@ func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 		mark, color := v.stateGlyph(t)
 		right = append(right, v.fg(color, mark)+" "+v.bold(v.fg(color, t.State)))
 	}
-	step := ""
-	if t.Workers == 0 {
-		switch t.State {
-		case "RUNNING", "REVIEWING", "MERGING", "FINAL CHECK":
-			// No worker runs and the run waits for nobody: the header names
-			// the step the Marshal itself runs, so it, the Now line and the
-			// worker count say one thing.
-			step = marshalOwnStep(v.board)
-		}
-	}
-	if step != "" {
-		right = append(right, step)
-	} else {
-		right = append(right, countOf(t.Workers, "worker"))
+	if t.Run != "" || t.Workers > 0 || t.Reviewing > 0 {
+		right = append(right, t.WorkCounts())
 	}
 	if !t.Clock.IsZero() {
 		right = append(right, v.fg("dim", t.Clock.Local().Format("15:04")))
@@ -515,6 +516,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 		content = append(content, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
 	}
 	content = append(content, v.homeLines("From you", from, cols, fromTone, 3)...)
+	if b.NowLine.ArchitecturePending && strings.HasPrefix(b.Inbox.Next, "Review and Accept revision ") {
+		content = append(content, v.homeLine("Next", b.Inbox.Next, cols, "dim"))
+	}
 	content = append(content, "", v.homeLine("Web", homeWeb(b.Web), cols, ""))
 	room := max(0, cols-12)
 	if h := hostAbnormal(b.System); h != "" {
@@ -620,6 +624,10 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		return true
 	}
 	if event.Type == KeyEnter {
+		// A repeated confirmation Enter belongs to the Board.
+		if at := w.typing.confirmEnterAt; !at.IsZero() && !event.At.Before(at) && event.At.Sub(at) < keySettle {
+			return true
+		}
 		w.openChatFromBoard(ctx)
 		return true
 	}
@@ -838,7 +846,7 @@ func (w *Workspace) homeYes(ctx context.Context) {
 }
 
 // workModePrompt is the focused first-start choice on Home.
-const workModePrompt = "[A] Auto · [M] Manual — choose how Marshal runs your goals (Auto runs every stage; Manual waits for you at each)"
+const workModePrompt = "[a/A] Auto · [m/M] Manual — Auto runs every stage. Manual waits for you at each stage."
 
 // workModeChoicePending reports whether this project still has to pick a
 // work mode: no saved settings and no goal or run history. Existing
@@ -854,19 +862,26 @@ func (w *Workspace) workModeChoicePending(ctx context.Context) bool {
 	return err == nil && pending
 }
 
-// handleWorkModeKey is Shift+A and Shift+M while a new project's work-mode
-// prompt is on screen: the first press sets the mode, even while the launch
-// picker ("Who plans?") is open, so a (architecture) and m (Marshal) keep
-// their keys and the picker keeps its own. It reports whether it took the key.
+// handleWorkModeKey takes either case of the letters in the work-mode
+// prompt, including while the launch picker is open.
 func (w *Workspace) handleWorkModeKey(event KeyEvent) bool {
-	if event.Type != KeyRune || event.Rune != 'A' && event.Rune != 'M' {
+	if event.Type != KeyRune {
+		return false
+	}
+	var mode string
+	switch event.Rune {
+	case 'a', 'A':
+		mode = "auto"
+	case 'm', 'M':
+		mode = "manual"
+	default:
 		return false
 	}
 	ctx := context.Background()
 	if !w.workModeChoicePending(ctx) {
 		return false
 	}
-	w.chooseWorkMode(ctx, map[rune]string{'A': "auto", 'M': "manual"}[event.Rune])
+	w.chooseWorkMode(ctx, mode)
 	return true
 }
 
@@ -915,7 +930,13 @@ func (w *Workspace) releaseWorkModeHold() {
 // chooseWorkMode saves the owner's first-start choice through the same
 // settings path as /marshal settings work-mode.
 func (w *Workspace) chooseWorkMode(ctx context.Context, mode string) {
-	w.runCommandFunc(ctx, "/marshal settings work-mode "+mode, func(ctx context.Context) (string, error) {
-		return w.marshalSettings(ctx, []string{"work-mode", mode})
-	})
+	// Save the choice before another Board key can answer the same prompt.
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	label := "/marshal settings work-mode " + mode
+	reply, err := w.applyMarshalSettings(ctx, []string{"work-mode", mode}, true)
+	w.recordCommandResult(label, reply, err)
+	if err == nil {
+		w.addNote(reply, false)
+	}
 }

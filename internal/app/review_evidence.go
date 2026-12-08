@@ -128,7 +128,14 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 	}
 	pause := marshal.Pause{Reason: cause.Error(), Resolutions: []string{"inspect the verification error, repair the check output/source or re-review the current goal and plan after a runtime upgrade, then /marshal resume to rerun verification"}, ResumeState: marshal.Verifying, Code: marshal.CodeVerificationStopped, Action: marshal.PauseResume}
 	data := map[string]any{"reason": cause.Error(), "role": "independent-verifier"}
-	if errors.Is(cause, errIndependentVerifierUnavailable) || cause.Error() == "independent verifier is unavailable" || cause.Error() == "verifier is unavailable" {
+	var exhausted *checkerExhaustedError
+	if failed := s.checkFailuresFor(run); !errors.As(cause, &exhausted) && len(failed) > 0 && (errors.Is(cause, errIndependentVerifierUnavailable) || cause.Error() == "independent verifier is unavailable") {
+		exhausted = &checkerExhaustedError{failed: failed, cause: cause}
+	}
+	if exhausted != nil || errors.As(cause, &exhausted) {
+		pause.Reason, pause.Detail, pause.Resolutions = exhaustedCheckerPause(exhausted)
+		data["summary"] = pause.Reason
+	} else if errors.Is(cause, errIndependentVerifierUnavailable) || cause.Error() == "independent verifier is unavailable" || cause.Error() == "verifier is unavailable" {
 		// The person must make an independent checker available; the
 		// exclusions stay in the detail and the recorded event.
 		pause.Reason, pause.Detail = "The final check has no checker: each installed AI tool is limited or cannot take this role.", cause.Error()
@@ -196,9 +203,41 @@ func (s *MarshalService) pauseUnavailableCrossReviewer(ctx context.Context, runI
 	if task != "" {
 		reason = "Independent cross-review of task " + task + " is unavailable."
 	}
-	pauseMarshal(&run, marshal.Pause{Reason: reason, Detail: boundedRedacted("review: "+cause.Error(), runNoticeDetailLimit), TaskID: task, Resolutions: []string{"Make a reviewer available, then /marshal resume to retry the hand-in review."}, ResumeState: run.State, Code: marshal.CodeReviewFailed, Action: marshal.PauseResume})
+	pauseMarshal(&run, marshal.Pause{Reason: reason, Detail: boundedRedacted("review: "+cause.Error(), runNoticeDetailLimit), TaskID: task, Resolutions: crossReviewResolutions(run, cause), ResumeState: run.State, Code: marshal.CodeReviewFailed, Action: marshal.PauseResume})
 	if err := s.save(ctx, runID, run, revision); err != nil {
 		return errors.Join(cause, err)
 	}
 	return errors.Join(cause, s.record(ctx, runID, "", events.EventTypeMarshalEscalated, map[string]any{"reason": RedactApprovalText(cause.Error()), "summary": reason, "role": "independent-cross-reviewer"}))
+}
+
+// crossReviewResolutions says, in plain words, what the owner can do when no
+// reviewer could take a hand-in: wait for the provider, enable another one,
+// or lower the guarantee for this run through the setting that requires it.
+func crossReviewResolutions(run marshal.Run, cause error) []string {
+	var off []string
+	installed := installedMarshalProviders()
+	for _, p := range MarshalProviders() {
+		if slices.Contains(installed, p) && !run.Settings.ProviderEnabled(p) {
+			off = append(off, p)
+		}
+	}
+	wait := "Wait for the AI tool that could not review to be usable again (its limit frees or it is signed in again), then press y (/marshal resume) to retry the review."
+	if cause != nil {
+		if reason := providerLimitReason([]byte(cause.Error())); reason != "" {
+			wait = "Wait until the provider's limit frees (" + reason + "), then press y (/marshal resume) to retry the review."
+		}
+	}
+	enable := "Or sign in to or enable another AI tool for reviews (for example /marshal settings codex-enabled on), then press y."
+	if len(off) > 0 {
+		cmds := make([]string, len(off))
+		for i, p := range off {
+			cmds[i] = ProviderDisplayName(p) + " (/marshal settings " + p + "-enabled on)"
+		}
+		enable = "Or enable an installed AI tool that is turned off: " + strings.Join(cmds, ", ") + ", then press y."
+	}
+	return []string{
+		wait,
+		enable,
+		"Or lower the guarantee for this run only: the review requirement is the setting cross-review. Run /marshal settings cross-review off and approve the change when asked; the task is then merged without an independent review.",
+	}
 }

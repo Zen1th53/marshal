@@ -6,6 +6,23 @@ import (
 	"testing"
 )
 
+func TestTerminalFindingSavedAcceptedArchitecture(t *testing.T) {
+	runtime := browserContextRuntime(t)
+	browserContextState(t, runtime, true)
+	revision, digest := runtime.AcceptedArchitecture(t.Context())
+	if revision != 1 || digest == "" {
+		t.Fatalf("saved accepted map = rev %d, digest %q", revision, digest)
+	}
+	session, err := runtime.StartAcceptedArchitectureReview(t.Context(), "", "", digest, ArchitectureReviewHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if !session.ReadOnly {
+		t.Fatal("opening the saved acceptance exposed review actions")
+	}
+}
+
 // addReviewComment appends one feedback entry to the stored review state so
 // the status read sees a queued or unresolved request. Comments are not part
 // of the architecture digest, so the state stays valid.

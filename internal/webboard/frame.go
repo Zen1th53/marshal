@@ -32,7 +32,8 @@ type Frame struct {
 	SettingsActions *SettingsState `json:"settingsActions,omitempty"`
 	// Review is the architecture review the Architecture section embeds:
 	// its key and read-only flag, never its address. Absent when none is live.
-	Review *ReviewInfo `json:"review,omitempty"`
+	Review       *ReviewInfo            `json:"review,omitempty"`
+	Architecture *vm.ArchitectureStatus `json:"architecture,omitempty"`
 
 	LastRun bool     `json:"lastRun"`
 	V       int      `json:"v"`
@@ -125,18 +126,24 @@ type TopBar struct {
 	State          string `json:"state"`
 	StateTone      string `json:"stateTone"`
 	Workers        int    `json:"workers"`
+	Reviewing      int    `json:"reviewing"`
 	Inbox          int    `json:"inbox"`
 	Clock          string `json:"clock"`
 }
 
 type NowLine struct {
-	Marshal   string `json:"marshal"`
-	Work      string `json:"work"`
-	FromYou   string `json:"fromYou"`
-	FromYouOK bool   `json:"fromYouOK"`
+	ManualDelivered  bool   `json:"manualDelivered,omitempty"`
+	VerificationNext string `json:"verificationNext,omitempty"`
+	Marshal          string `json:"marshal"`
+	Work             string `json:"work"`
+	FromYou          string `json:"fromYou"`
+	FromYouOK        bool   `json:"fromYouOK"`
 	// ChatAsked: FromYou is the Marshal's question in its chat (the one
 	// source of "the Marshal asked you something", vm.NowLine.ChatAsked).
-	ChatAsked bool `json:"chatAsked"`
+	ChatAsked           bool   `json:"chatAsked"`
+	ChatPrompt          string `json:"chatPrompt,omitempty"`
+	ChatQueued          bool   `json:"chatQueued"`
+	ArchitecturePending bool   `json:"architecturePending,omitempty"`
 }
 
 type Marshal struct {
@@ -156,9 +163,10 @@ type Marshal struct {
 }
 
 type Stage struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-	Note  string `json:"note"`
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Note        string `json:"note"`
+	ReviewReady bool   `json:"reviewReady,omitempty"`
 }
 
 type Plan struct {
@@ -342,6 +350,7 @@ type LimitRow struct {
 	Source      string   `json:"source"`
 	Drives      bool     `json:"drives"`
 	Label       string   `json:"label,omitempty"`
+	OtherModel  bool     `json:"otherModel,omitempty"`
 	ExactLeft   *float64 `json:"exactLeft,omitempty"`
 	Duration    int64    `json:"durationSec,omitempty"`
 }
@@ -574,7 +583,7 @@ func limits(in []vm.ProviderLimits) []ProviderLimits {
 				percent, exact = -1, nil
 			}
 			l.Rows = append(l.Rows, LimitRow{Family: r.Family, Window: r.Window, PercentLeft: percent, ResetsAt: stamp(r.ResetsAt),
-				ObservedAt: stamp(r.ObservedAt), Source: r.Source, Drives: r.Drives, Label: r.Label, ExactLeft: exact, Duration: secs(r.Duration)})
+				ObservedAt: stamp(r.ObservedAt), Source: r.Source, Drives: r.Drives, OtherModel: r.OtherModel, Label: r.Label, ExactLeft: exact, Duration: secs(r.Duration)})
 		}
 		out = append(out, l)
 	}
@@ -585,11 +594,12 @@ func limits(in []vm.ProviderLimits) []ProviderLimits {
 // an empty list, never null.
 func FromBoard(b vm.Board) Frame {
 	f := Frame{
-		Settings: b.Settings,
-		LastRun:  b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
+		Settings:     b.Settings,
+		Architecture: b.Architecture,
+		LastRun:      b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
-			Workers: b.Top.Workers, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock)},
-		NowLine: NowLine{Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, FromYou: b.NowLine.FromYou, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked},
+			Workers: b.Top.Workers, Reviewing: b.Top.Reviewing, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock)},
+		NowLine: NowLine{ManualDelivered: b.NowLine.ManualDelivered, VerificationNext: b.NowLine.VerificationNext, Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, FromYou: b.NowLine.FromYou, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked, ChatPrompt: b.NowLine.ChatPrompt, ChatQueued: b.NowLine.ChatQueued, ArchitecturePending: b.NowLine.ArchitecturePending},
 		Marshal: Marshal{Provider: b.Marshal.Provider, Model: b.Marshal.Model, Effort: b.Marshal.Effort, InUse: b.Marshal.InUse, Doing: b.Marshal.Doing,
 			ContextPct: b.Marshal.ContextPct, ContextUsed: b.Marshal.ContextUsed, ContextWindow: b.Marshal.ContextWindow,
 			Limit5hPct: b.Marshal.Limit5hPct, WeeklyPct: b.Marshal.WeeklyPct, ChatBound: b.Marshal.ChatBound,
@@ -618,7 +628,7 @@ func FromBoard(b vm.Board) Frame {
 		MarshalSays: marshalSays(b.MarshalSays),
 	}
 	for _, s := range b.Plan.Stages {
-		f.Plan.Stages = append(f.Plan.Stages, Stage{Name: s.Name, State: s.State, Note: s.Note})
+		f.Plan.Stages = append(f.Plan.Stages, Stage{Name: s.Name, State: s.State, Note: s.Note, ReviewReady: s.ReviewReady})
 	}
 	for _, l := range b.Lanes.Items {
 		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: l.Name, Provider: l.Provider, Model: l.Model, Task: l.Task, Step: l.Step,

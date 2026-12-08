@@ -20,9 +20,10 @@ type archSnapshot struct {
 	Status app.ArchitectureStatus
 	// Loaded is set once a read has succeeded; At is when the last read
 	// finished and Err why it failed, if it did.
-	Loaded bool
-	At     time.Time
-	Err    string
+	Loaded   bool
+	Drafting bool
+	At       time.Time
+	Err      string
 }
 
 // archPaint is what one frame of the Architecture view needs.
@@ -46,7 +47,10 @@ func (v boardVisual) archStatusLine(s archSnapshot) (line string, open int) {
 	}
 	st := s.Status
 	if !st.Exists {
-		return v.fg("dim", head+sep+"not drafted yet · the Marshal drafts it after your goal"), -1
+		if s.Drafting {
+			return v.fg("dim", head+sep+"drafting"), -1
+		}
+		return v.fg("dim", head+sep+"not drafted yet"), -1
 	}
 	rev := fmt.Sprintf("rev %d", st.Revision)
 	switch {
@@ -54,6 +58,9 @@ func (v boardVisual) archStatusLine(s archSnapshot) (line string, open int) {
 		plain := head + sep + rev + sep + "accepted" + sep
 		coloured := v.fg("dim", head+sep+rev+sep) + v.fg("merged", "accepted") + v.fg("dim", sep)
 		return coloured + button, VisibleLen(plain)
+	case st.OwnerAccepted:
+		plain := head + sep + rev + sep + "acceptance is being applied" + sep
+		return v.fg("dim", plain) + button, VisibleLen(plain)
 	case st.Answering:
 		plain := head + sep + rev + sep + "the Marshal is answering your request" + sep
 		return v.fg("dim", plain) + button, VisibleLen(plain)
@@ -73,7 +80,19 @@ func (v boardVisual) archStatusLine(s archSnapshot) (line string, open int) {
 // line, then blank rows.
 func (v boardVisual) archRender(m archPaint, w, h int) []string {
 	line, _ := v.archStatusLine(m.Snap)
-	return v.archWindow([]string{line}, w, h)
+	return v.archWindow(v.archStatusRows(m.Snap, line, w), w, h)
+}
+
+const architectureDraftHint = "Save a goal with /marshal plan <outcome>.\nDraft its map with /marshal architecture draft."
+
+func (v boardVisual) archStatusRows(s archSnapshot, line string, width int) []string {
+	rows := []string{line}
+	if s.Loaded && !s.Status.Exists && !s.Drafting {
+		for _, instruction := range strings.Split(architectureDraftHint, "\n") {
+			rows = append(rows, wrap(instruction, width)...)
+		}
+	}
+	return rows
 }
 
 // archWindow pads or cuts the view's lines to a w×h body.

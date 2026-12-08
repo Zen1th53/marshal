@@ -95,6 +95,10 @@ func TestGovernedProcess05StillDispatchesSerially(t *testing.T) {
 	if !errors.As(err, &admErr) || admErr.Admission.Code != AdmissionSerialPlan || !slices.Equal(admErr.Admission.BlockingTaskIDs, []string{"a"}) {
 		t.Fatalf("checkDispatchAdmission = %v, want *DispatchAdmissionError(serial_plan)", err)
 	}
+	run.Tasks[0].State = marshal.HandedIn
+	if can, stop := canLaunchCandidate(run, run.Tasks[1], nil); can || !stop {
+		t.Fatalf("governed Process 05 refill passed an unmerged hand-in: can=%v stop=%v", can, stop)
+	}
 	run.Tasks[0].State = marshal.Merged
 	if err := checkDispatchAdmission(run, run.Tasks[1], 1); err != nil {
 		t.Fatalf("merged predecessor still blocked successor: %v", err)

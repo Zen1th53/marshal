@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // Snapshot is what the Board starts from. Run is the run as the store last
@@ -92,6 +93,11 @@ type Board struct {
 	Lanes    []Lane         // snapshot workers, event usage
 	Inbox    []InboxItem    // snapshot; typed gates first, then arrival
 	Activity []ActivityLine // events; newest first, at most maxActivity
+	// ManualReviewing is set in Manual mode, read fresh for each paint: the
+	// tasks whose review is running right now. A handed-in task that only
+	// awaits the owner's merge is not in it. Nil outside Manual, where every
+	// task in review counts.
+	ManualReviewing map[string]bool
 	// Stale is set by the caller when the store could not be read, so the
 	// last projection stays on screen with a notice. Project and Tail clear it.
 	Stale bool
@@ -499,7 +505,19 @@ func NewInboxItem(r permission.Request) InboxItem {
 		}
 		canonical = "task." + r.TaskID + "." + slug
 	}
-	return InboxItem{Kind: kind, Gate: gate, Canonical: canonical, Actions: []string{"allow once", "allow run", "deny", "inspect", "return", "cancel"}, Request: r}
+	item := InboxItem{Kind: kind, Gate: gate, Canonical: canonical, Actions: []string{"allow once", "allow run", "deny", "inspect", "return", "cancel"}, Request: r}
+	if item.PlanReviewChoice() {
+		item.Gate = GateSingle
+	}
+	return item
+}
+
+// PlanReviewChoice is the default edition's explicit consent to run a plan
+// with reduced review. Keep the same canonical request and audit binding.
+func (it InboxItem) PlanReviewChoice() bool {
+	r := it.Request
+	return statepath.PublicEngine && r.OwnerConfirmation && r.Kind == "marshal-command" &&
+		(r.Object == "/marshal approve" || r.Object == "/marshal amend approve")
 }
 
 // ActivityLine is one state change of the run or of a task.
@@ -512,7 +530,8 @@ type ActivityLine struct {
 	State  TaskState // resulting task state; empty for run-level changes
 	// Subject and Word name a run-level change in the operator's words
 	// ("run" "closed", "plan" "approved"); both are empty for a task line,
-	// whose subject is TaskID and whose word is State. A run-level line
+	// whose subject is TaskID and whose word is State, except a retry,
+	// whose Word says it is not a return. A run-level line
 	// never paints a bare verb.
 	Subject, Word string
 }
@@ -580,6 +599,13 @@ func NewActivityLine(e events.Event) (ActivityLine, bool) {
 	}
 	line := ActivityLine{Seq: e.Sequence, At: e.At, Type: e.Type, TaskID: e.TaskID, Detail: detail, State: eventStates[e.Type]}
 	switch e.Type {
+	case events.EventTypeMarshalTaskReturned:
+		// A retry the operator or Marshal ordered is recorded as a return
+		// with retry set: nothing was handed in or judged, so it is not
+		// counted as one.
+		if retry, _ := e.Data["retry"].(bool); retry {
+			line.Word = "set to try again"
+		}
 	case events.EventTypeMarshalRunClosed:
 		// marshal.run.closed carries the branch the run delivered to and
 		// the commit it left there (app/marshal_lifecycle.go).

@@ -26,6 +26,20 @@ func (w *Workspace) marshalWebCopy() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// After a restart the gates are read in the background: read them now so
+	// a pending Accept is not missed by a link copied right away.
+	w.gates.mu.Lock()
+	known := w.gates.contract != nil
+	w.gates.mu.Unlock()
+	if !known && w.runtime != nil {
+		refresh, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		w.refreshGates(refresh)
+		cancel()
+	}
+	if w.architectureAcceptPending() {
+		// While the Board asks for the Accept, the link opens Architecture.
+		url += "#architecture"
+	}
 	sure, err := w.copyBoardLink(url)
 	if err != nil {
 		// Shown as /marshal web shows it with no display: the link and

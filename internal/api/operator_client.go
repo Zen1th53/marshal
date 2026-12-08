@@ -128,6 +128,13 @@ func (c *Client) OperatorBoardLink(ctx context.Context) (string, error) {
 	return value.URL, err
 }
 
+// OperatorBoardLinkReused reads the host's replay notice without spending a link.
+func (c *Client) OperatorBoardLinkReused(ctx context.Context) (bool, error) {
+	var value struct{ LinkReused bool }
+	_, err := c.do(ctx, http.MethodGet, operatorBoardStatusPath, nil, &value)
+	return value.LinkReused, err
+}
+
 // OperatorVersion probes readiness without issuing a browser token or mutating state.
 func (c *Client) OperatorVersion(ctx context.Context) (struct{ Version, ProjectID string }, error) {
 	var value struct{ Version, ProjectID string }

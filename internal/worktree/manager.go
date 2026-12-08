@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -341,4 +342,89 @@ func (m *Manager) GC(ctx context.Context, req GCRequest) (GCResult, error) {
 	}
 
 	return result, nil
+}
+
+// RecoveryRefPrefix holds tips from interrupted checkouts.
+const RecoveryRefPrefix = "refs/marshal-recovery/"
+
+// RetireInterrupted pins the committed tip and returns the path of any
+// checkout that must stay in place. Removal requires both worker exit proof
+// and a clean worktree, including ignored files.
+func (m *Manager) RetireInterrupted(ctx context.Context, request model.WorktreeRequest, workerGone bool) (string, error) {
+	if !taskIDPattern.MatchString(request.TaskID) || request.Branch == "" || request.BaseCommit == "" {
+		return "", fmt.Errorf("%w: incomplete interrupted worktree identity", model.ErrInvalid)
+	}
+	ref := "refs/heads/" + request.Branch
+	if _, err := m.git(ctx, m.repository, "check-ref-format", ref); err != nil {
+		return "", err
+	}
+	target := filepath.Join(m.root, request.TaskID)
+	entries, err := m.git(ctx, m.repository, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return "", err
+	}
+	checkedOut := false
+	for _, entry := range strings.Split(entries, "\x00\x00") {
+		fields := strings.Split(entry, "\x00")
+		for _, field := range fields {
+			if field == "branch "+ref {
+				path := strings.TrimPrefix(fields[0], "worktree ")
+				absolute, err := filepath.Abs(target)
+				if err != nil || path != absolute {
+					return "", fmt.Errorf("%w: interrupted branch has another checkout", model.ErrConflict)
+				}
+				checkedOut = true
+			}
+		}
+	}
+	var kept string
+	if info, err := os.Lstat(target); err == nil {
+		if !checkedOut || !info.IsDir() {
+			return "", fmt.Errorf("%w: unexpected interrupted worktree path", model.ErrConflict)
+		}
+		state, err := m.Inspect(ctx, target)
+		if err != nil {
+			return "", err
+		}
+		if state.Branch != request.Branch {
+			return "", fmt.Errorf("%w: interrupted worktree identity differs", model.ErrConflict)
+		}
+		status, err := m.git(ctx, target, "status", "--porcelain=v1", "--untracked-files=all", "--ignored", "--ignore-submodules=none")
+		if err != nil {
+			return "", err
+		}
+		if !workerGone || state.Dirty || status != "" {
+			kept = target
+		}
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
+	head, err := m.git(ctx, m.repository, "rev-parse", "--verify", "--quiet", ref)
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 && !checkedOut {
+			return "", nil
+		}
+		return "", err
+	}
+	archive := RecoveryRefPrefix + request.Branch + "/" + head
+	if _, err := m.git(ctx, m.repository, "update-ref", archive, head); err != nil {
+		return "", err
+	}
+	if kept != "" {
+		return kept, nil
+	}
+	if checkedOut {
+		if !workerGone {
+			return "", nil
+		}
+		if _, err := m.git(ctx, m.repository, "worktree", "remove", target); err != nil {
+			return "", err
+		}
+	}
+	if !workerGone {
+		return "", nil
+	}
+	_, err = m.git(ctx, m.repository, "update-ref", "-d", ref, head)
+	return "", err
 }

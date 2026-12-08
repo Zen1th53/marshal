@@ -6,12 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/processgroup"
 )
 
 // TestMarshalProviderDiesWithAbortedOwner: a provider started for a Marshal
@@ -22,11 +23,12 @@ import (
 func TestMarshalProviderDiesWithAbortedOwner(t *testing.T) {
 	const ownerEnv = "MARSHAL_PROVIDER_ORPHAN_OWNER"
 	if dir := os.Getenv(ownerEnv); dir != "" {
-		// Pdeathsig is bound to the launching thread; keep it alive until
-		// the deliberate kill.
-		runtime.LockOSThread()
 		cmd := exec.Command("/bin/sh", "-c", `echo $$ > "$0/provider.pid"; while :; do sleep 0.05; done`, dir)
-		detachControllingTerminal(cmd)
+		release, err := processgroup.WrapParent(cmd, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -202,4 +204,70 @@ func TestExtraHomeNeverStandsInForDispatch(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("the active home's read never became the dispatch quota")
+}
+
+func TestQuotaPollerRefreshesOnScheduleAndWorkerFinish(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		every  time.Duration
+		worker bool
+	}{
+		{"schedule", 10 * time.Millisecond, false},
+		{"worker", time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads := make(chan int, 1)
+			var refreshes int
+			service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: []QuotaJob{
+				{Provider: "codex", AutoRefresh: true, Every: tc.every,
+					Refresh: func(context.Context, time.Time) (bool, error) {
+						refreshes++
+						return true, nil
+					},
+					Read: func(ctx context.Context, now time.Time) usage.Quota {
+						select {
+						case reads <- refreshes:
+						case <-ctx.Done():
+						}
+						return usage.Quota{Reason: usage.ReasonNotReported, ReadAt: now}
+					},
+				},
+			}})
+			service.Start(t.Context())
+			defer service.Stop()
+			wait := func(want int) {
+				t.Helper()
+				select {
+				case got := <-reads:
+					if got != want {
+						t.Fatalf("read followed %d refreshes, want %d", got, want)
+					}
+				case <-time.After(time.Second):
+					t.Fatal("quota read never ran")
+				}
+			}
+			wait(1)
+			if tc.worker {
+				service.WorkerFinished("codex")
+			}
+			wait(2)
+		})
+	}
+}
+
+func TestPublishQuotaLogsRepeatedFailureOnce(t *testing.T) {
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	job := QuotaJob{Provider: "claude"}
+	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: []QuotaJob{job}})
+	now := time.Now()
+	for _, delay := range []time.Duration{0, time.Minute} {
+		service.publishQuota(0, job, usage.Quota{Reason: usage.ReasonQuotaFailed, Err: "usage endpoint returned HTTP 503"}, now.Add(delay))
+	}
+	if got := log.String(); strings.Count(got, "provider limit read failed") != 1 || !strings.Contains(got, "HTTP 503") {
+		t.Fatalf("quota failure log: %q", got)
+	}
 }

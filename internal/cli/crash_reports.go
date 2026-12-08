@@ -4,8 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/crashsend"
@@ -51,7 +56,7 @@ func (c *command) startCrashReports(ctx context.Context, s *crashsend.Sender, ar
 	}
 	_, _ = s.Catchup()
 	if !startsControlCenter(args) && crashPromptTerminal(c) {
-		c.askCrashReports(s)
+		c.askCrashReports(ctx, s, "")
 	}
 	s.FlushAsync(ctx)
 }
@@ -68,8 +73,8 @@ func (c *command) afterFailure(ctx context.Context, s *crashsend.Sender, args []
 	if _, ok := bugreport.AsReportable(err); !ok || !s.Enabled() {
 		return
 	}
-	if startsControlCenter(args) && crashPromptTerminal(c) {
-		c.askCrashReports(s)
+	if startsControlCenter(args) && c.failureID != "" && crashPromptTerminal(c) {
+		c.askCrashReports(ctx, s, c.failureID)
 	}
 	s.FlushAsync(ctx)
 }
@@ -81,23 +86,94 @@ func startsControlCenter(args []string) bool {
 
 // askCrashReports is the one-time question about failures nobody has been
 // asked about yet.
-func (c *command) askCrashReports(s *crashsend.Sender) {
+func (c *command) askCrashReports(ctx context.Context, s *crashsend.Sender, failureID string) {
 	if s.Consent() != settingscatalog.CrashReportsAsk {
 		return
 	}
-	pending, err := s.Pending()
+	pending, err := s.PendingForProject(c.canonicalRoot(ctx))
+	pending = slices.DeleteFunc(pending, func(rec bugreport.FailureRecord) bool {
+		return failureID != "" && rec.ID != failureID
+	})
 	if err != nil || len(pending) == 0 {
 		return
 	}
-	fmt.Fprintln(c.stderr, crashsend.Question(pending))
-	fmt.Fprint(c.stderr, crashsend.TerminalChoices)
-	answer := readLine(c.stdin)
+	prompt := func() {
+		fmt.Fprintln(c.stderr, crashsend.Question(pending))
+		fmt.Fprint(c.stderr, crashsend.TerminalChoices)
+	}
+	answer := ""
+	if in, ok := c.stdin.(*os.File); ok {
+		var ready bool
+		answer, ready = readCrashKey(ctx, in, 30*time.Second, prompt)
+		if !ready {
+			return
+		}
+		fmt.Fprintln(c.stderr)
+	} else {
+		// The interactive terminal check only accepts files. The test seam
+		// also permits an in-memory reader.
+		prompt()
+		answer = readLine(c.stdin)
+	}
 	choice := crashsend.ParseAnswer(answer)
 	if err := s.Decide(choice, pending, "owner"); err != nil {
 		fmt.Fprintln(c.stderr, "Could not save the crash report choice: "+err.Error())
 		return
 	}
 	fmt.Fprintln(c.stderr, crashsend.Outcome(choice))
+}
+
+// readCrashKey borrows raw mode for a single answer and waits at most timeout.
+// In raw mode Ctrl+C arrives as a byte even if main catches SIGINT.
+func readCrashKey(ctx context.Context, in *os.File, timeout time.Duration, prompt func()) (string, bool) {
+	fd := int(in.Fd())
+	flags, err := unix.FcntlInt(in.Fd(), unix.F_GETFL, 0)
+	if err != nil {
+		return "", false
+	}
+	if flags&unix.O_NONBLOCK == 0 {
+		if err := unix.SetNonblock(fd, true); err != nil {
+			return "", false
+		}
+		defer unix.FcntlInt(in.Fd(), unix.F_SETFL, flags)
+	}
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return "", false
+	}
+	defer term.Restore(fd, state)
+	prompt()
+	return readCrashKeyFD(ctx, fd, timeout), true
+}
+
+func readCrashKeyFD(ctx context.Context, fd int, timeout time.Duration) string {
+	deadline := time.Now().Add(timeout)
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	var key [1]byte
+	for ctx.Err() == nil && time.Now().Before(deadline) {
+		ms := min(100, int(time.Until(deadline).Milliseconds())+1)
+		n, err := unix.Poll(fds, max(0, ms))
+		if err == unix.EINTR || n == 0 && err == nil {
+			continue
+		}
+		if err != nil || fds[0].Revents&unix.POLLIN == 0 {
+			break
+		}
+		n, err = unix.Read(fd, key[:])
+		if err == unix.EAGAIN || err == unix.EINTR {
+			continue
+		}
+		if err != nil || n == 0 {
+			break
+		}
+		switch key[0] {
+		case '\r', '\n', 3, 4:
+			return ""
+		case 'a', 'A', 'y', 'Y', 't', 'T', 'o', 'O', 'n', 'N':
+			return string(key[:])
+		}
+	}
+	return ""
 }
 
 // readLine reads one line a byte at a time, so nothing after it is taken

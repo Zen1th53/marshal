@@ -57,6 +57,14 @@ printf '%%s\n' '%s'
 // verified says.
 func manualOrderFixture(t *testing.T, verified func() bool, budget ...marshal.Budget) (context.Context, *Runtime, *MarshalService, ManualOrderResult) {
 	t.Helper()
+	ctx, r, service := manualOrderProject(t, verified, budget...)
+	order := ManualOrder{Title: "Write the order file", Instructions: "Create order-1.txt.", Acceptance: []string{"file order-1.txt exists"}, Files: []string{"order-1.txt"}, Check: "test -f order-1.txt"}
+	result := placeManualOrder(t, ctx, r, service, "RUN-order", order)
+	return ctx, r, service, result
+}
+
+func manualOrderProject(t *testing.T, verified func() bool, budget ...marshal.Budget) (context.Context, *Runtime, *MarshalService) {
+	t.Helper()
 	ctx := t.Context()
 	root := runtimeRepo(t).Path()
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("/"+statepath.DirName+"/\n"), 0o600); err != nil {
@@ -103,12 +111,7 @@ func manualOrderFixture(t *testing.T, verified func() bool, budget ...marshal.Bu
 		Check: func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
 			return fixtureCheckRunner(ctx, "", "", "", dir, command)
 		}}}}
-	order := ManualOrder{Title: "Write the order file", Instructions: "Create order-1.txt.", Acceptance: []string{"file order-1.txt exists"}, Files: []string{"order-1.txt"}, Check: "test -f order-1.txt"}
-	result, err := r.ManualOrder(ctx, service, CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "GOAL-order"}, "", "RUN-order", order)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ctx, r, service, result
+	return ctx, r, service
 }
 
 // A chat order in the default edition's Manual mode is built, reviewed by the
@@ -147,7 +150,7 @@ func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
 	if got, _ := os.ReadFile(calls); strings.Count(string(got), "turn") != 2 {
 		t.Fatalf("model turns = %q; want the Marshal review and the cross-review", got)
 	}
-	if reply := stage("merge", result.TaskID); !strings.Contains(reply, "order-1 is merged and delivered: the work is on your branch") {
+	if reply := stage("merge", result.TaskID); !strings.Contains(reply, "order-1 is merged and delivered. The work is on your branch") {
 		t.Fatalf("merge reply %q", reply)
 	}
 	run, err := service.Snapshot(ctx, result.RunID)
@@ -184,6 +187,11 @@ func TestManualReviewFailureKeepsHandInMergeable(t *testing.T) {
 			run, err := service.Snapshot(ctx, result.RunID)
 			if err != nil || run.State != marshal.Reviewing || run.Pause != nil || run.Tasks[0].State != marshal.HandedIn {
 				t.Fatalf("after failed review = %+v, %v", run, err)
+			}
+			attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), result.RunID)
+			if err != nil || len(attempts) == 0 || attempts[0].Stage != "review" ||
+				!strings.Contains(attempts[0].Outcome, "skipped because") || !strings.Contains(attempts[0].Outcome, "model is not supported") {
+				t.Fatalf("review skip reason missing from attempt history: %+v, %v", attempts, err)
 			}
 			if _, err := r.Store().GetMarshalReview(ctx, result.RunID, result.TaskID, 1); !errors.Is(err, model.ErrNotFound) {
 				t.Fatalf("failed review wrote a decision: %v", err)
@@ -282,8 +290,8 @@ func TestManualBuildStartsWithoutAProviderCheck(t *testing.T) {
 // its scope is the project, not the names tracked when it was given.
 func TestManualOrderWithoutFilesMayAddATopLevelFile(t *testing.T) {
 	manualReviewStub(t)
-	ctx, r, service, _ := manualOrderFixture(t, func() bool { return true })
-	order := nextManualOrder(t, ctx, r, service, "RUN-open", ManualOrder{Instructions: "Add a notes file."})
+	ctx, r, service := manualOrderProject(t, func() bool { return true })
+	order := placeManualOrder(t, ctx, r, service, "RUN-open", ManualOrder{Instructions: "Add a notes file."})
 	reply, err := manualStageAt(t, ctx, r, service, order.RunID, "build.skip-tests", order.TaskID)
 	if err != nil || !strings.Contains(reply, "Build finished") || !strings.Contains(reply, order.TaskID+".txt") {
 		t.Fatalf("build of an order without files that adds a top-level file = %q, %v", reply, err)
@@ -312,7 +320,7 @@ func TestManualOrderWithoutFilesLeavesNestedInstructionFilesOut(t *testing.T) {
 		Check: func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
 			return fixtureCheckRunner(ctx, "", "", "", dir, command)
 		}}}}
-	order := nextManualOrder(t, ctx, r, service, "RUN-nested", ManualOrder{Instructions: "Fix the typo in the docs."})
+	order := placeManualOrder(t, ctx, r, service, "RUN-nested", ManualOrder{Instructions: "Fix the typo in the docs."})
 	_, err := manualStageAt(t, ctx, r, service, order.RunID, "build.skip-tests", order.TaskID)
 	if err == nil || !strings.Contains(err.Error(), "out of scope file: docs/CLAUDE.md") || !strings.Contains(err.Error(), "name this file in the order's files") {
 		t.Fatalf("build that plants docs/CLAUDE.md = %v", err)
@@ -387,6 +395,26 @@ func manualReturnEvents(t *testing.T, ctx context.Context, service *MarshalServi
 
 // In the default edition a Manual review is advice: a non-accepting review
 // leaves the hand-in mergeable, shows the whole reason, and is not rerun.
+func TestTerminalFindingReviewWithUnavailableCheck(t *testing.T) {
+	calls := manualReviewStub(t)
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	worker := service.Drivers["codex"].(manualTestWorker)
+	worker.Check = func(_ context.Context, _ driver.Request, _, command string) marshal.CommandRecord {
+		return marshal.CommandRecord{Command: command, ExitCode: 127}
+	}
+	service.Drivers["codex"] = worker
+	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
+	if err != nil || !strings.Contains(reply, "check could not run: test -f order-1.txt") || strings.Contains(reply, "advises changes") {
+		t.Fatalf("review reply = %q, %v", reply, err)
+	}
+	if _, err := os.Stat(calls); !os.IsNotExist(err) {
+		t.Fatalf("reviewer was called after check launch failure: %v", err)
+	}
+}
+
 func TestManualReturnedReviewIsAdviceAndStaysMergeable(t *testing.T) {
 	calls := manualReviewStub(t)
 	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
@@ -398,6 +426,12 @@ func TestManualReturnedReviewIsAdviceAndStaysMergeable(t *testing.T) {
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
 	if err != nil || !strings.Contains(reply, "advice only") || !strings.Contains(reply, "ZEBRA") {
 		t.Fatalf("review reply = %q, %v", reply, err)
+	}
+	attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), result.RunID)
+	if err != nil || !slices.ContainsFunc(attempts, func(a marshal.ManualAttempt) bool {
+		return a.Stage == "review" && a.TaskID == result.TaskID && a.Outcome == "review advises changes"
+	}) {
+		t.Fatalf("stored review verdict: %+v, %v", attempts, err)
 	}
 	turns := func() int { got, _ := os.ReadFile(calls); return strings.Count(string(got), "turn") }
 	before := turns()
@@ -491,5 +525,34 @@ func TestManualRuntimeRowDoesNotStopTheReview(t *testing.T) {
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
 	if err != nil || strings.Contains(reply, "RUNTIME-ROW") || strings.Contains(reply, "already reviewed") || !strings.Contains(reply, "REAL-REVIEW") {
 		t.Fatalf("reply = %q, %v", reply, err)
+	}
+}
+
+func TestManualIntegrateAlreadyPresent(t *testing.T) {
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	run, rev, err := service.load(ctx, result.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := run.Tasks[0].ResultCommit
+	// The hand-in already belongs to the integration history, as when
+	// an inspection hands in the commit it inspected.
+	run.Tasks[0].BaseCommit = commit
+	if err := service.save(ctx, result.RunID, run, rev); err != nil {
+		t.Fatal(err)
+	}
+	ref := "refs/heads/" + integrationBranch(result.RunID, run)
+	if _, err := gitMarshal(ctx, service.Repository, "update-ref", ref, commit); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID)
+	if err != nil || !strings.Contains(reply, "already in the integration history") || !strings.Contains(reply, "No integration commit was needed") {
+		t.Fatalf("integration reply = %q, %v", reply, err)
+	}
+	if head, err := gitMarshal(ctx, service.Repository, "rev-parse", "HEAD"); err != nil || head != commit {
+		t.Fatalf("delivered head = %q, %v, want %s", head, err, commit)
 	}
 }

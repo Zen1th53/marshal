@@ -349,6 +349,8 @@ type WorkerSelection struct {
 type Task struct {
 	ExecutionTier       Tier   `json:",omitempty"`
 	ArchitectureContext string `json:",omitempty"`
+	// OwnerReworkRequirements are owner-requested corrections within the approved task scope.
+	OwnerReworkRequirements []string `json:",omitempty"`
 	failoverTask
 	WorkerSelection  *WorkerSelection `json:",omitempty"`
 	Type             TaskType         `json:",omitempty"`
@@ -617,7 +619,13 @@ type RunCommand struct {
 	State, Detail                                          string
 }
 
+// ArchitectureContinuing is the live progress published during an owner-accepted revision.
+const ArchitectureContinuing = "Architecture accepted · continuing"
+
 type Run struct {
+	// ArchitectureProgress is published by an active Auto execution while
+	// delivery waits for the architecture. It is not written to the run store.
+	ArchitectureProgress  string                `json:",omitempty"`
 	Commands              []RunCommand          `json:",omitempty"`
 	CommandFence          string                `json:",omitempty"`
 	ExecutionID           string                `json:",omitempty"`
@@ -750,6 +758,18 @@ type CommandRecord struct {
 	Command  string
 	ExitCode int
 	Output   string
+}
+
+// CheckCouldNotRun identifies an unavailable command or execution environment.
+func (r CommandRecord) CheckCouldNotRun() bool {
+	switch r.ExitCode {
+	case 126, 127:
+		return true
+	case -1:
+		return !strings.Contains(r.Output, "check changed tested source or its identity")
+	default:
+		return false
+	}
 }
 
 // CheckResult records a runtime re-run against a specific result commit.
@@ -1061,3 +1081,11 @@ type RollingAttempt struct {
 // ScopeHeld reports whether the attempt still fences its file scope: until
 // merge, return or cancel, and while quarantined for inspection.
 func (a RollingAttempt) ScopeHeld() bool { return a.Phase != RollingDone }
+
+// IntegrationReusedHead reports when a task was already in the integration
+// history. The task still completes and can satisfy dependencies.
+func IntegrationReusedHead(e events.Event) bool {
+	candidate, _ := e.Data["candidate"].(string)
+	expected, _ := e.Data["expected_head"].(string)
+	return e.Type == events.EventTypeMarshalTaskMerged && expected != "" && candidate == expected
+}

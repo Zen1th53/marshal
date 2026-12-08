@@ -5,7 +5,7 @@ Marshal is published as a standalone binary for Linux and macOS on x86_64 (`amd6
 Prefer to let your coding agent do it? Paste the [setup prompt](SETUP-PROMPT.md) into Claude Code or Codex.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and asks you first if the plan reduces guarantees. Delivery requires your architecture acceptance and a passing final check. To stop all workers, press `Ctrl+X` twice on the Board with a short pause.
 
 ---
 
@@ -50,7 +50,7 @@ You can override default settings using environment variables:
 | Variable | Description | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | Destination folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v0.7.1`) | Latest release |
+| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v0.7.2`) | Latest release |
 | `MARSHAL_NO_MODIFY_PATH` | `1` leaves shell startup files alone | unset |
 | `MARSHAL_INSTALL_DEPS` | `0` only reports a missing Git or tmux, never installs it | `1` |
 | `MARSHAL_INSTALL_YES` | `1` answers yes to the installer's questions | unset |
@@ -59,7 +59,7 @@ Example:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | \
-  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v0.7.1" sh
+  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v0.7.2" sh
 ```
 
 The installer puts the installation directory on your `PATH` for new terminals; for the terminal you installed from it prints the one line to run:
@@ -69,6 +69,18 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 ---
+
+## Manual download
+
+Download the archive for your OS and CPU and `checksums.txt` from the same
+[GitHub release](https://github.com/Zen1th53/marshal/releases/latest). Select
+`darwin` for macOS or `linux` for Linux, and `arm64` for ARM64 (including
+Apple Silicon) or `amd64` for x86-64. Release downloads ship with SHA-256
+checksums only, without detached signatures.
+
+Follow the [release INSTALL.md](https://github.com/Zen1th53/marshal/blob/main/release/INSTALL.md)
+to verify the archive before extracting it and install the binary on macOS or
+Linux. The same guide is included in the tarball.
 
 ## Building from Source
 

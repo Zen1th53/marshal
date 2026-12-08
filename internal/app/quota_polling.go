@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"os"
 	"reflect"
 	"slices"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -14,6 +17,8 @@ import (
 
 const (
 	fileQuotaTimeout    = 5 * time.Second
+	liveQuotaEvery      = 5 * time.Minute
+	liveQuotaTimeout    = 15 * time.Second
 	codexRefreshTimeout = 15 * time.Second // one app-server read, plus cleanup
 	agyQuotaTimeout     = 55 * time.Second // 20 seconds for models, 30 for /usage, plus cleanup
 )
@@ -28,11 +33,12 @@ type QuotaJob struct {
 	Label   string
 	Every   time.Duration
 	Timeout time.Duration
-	Read    func(context.Context, time.Time) usage.Quota
-	// Refresh, when set, is a costlier read run only on an explicit
-	// refresh (RefreshLimits), never on the schedule; Read then picks up
-	// what it found.
-	Refresh func(context.Context, time.Time) (changed bool, err error)
+	// WorkerMinInterval coalesces completion-triggered live requests.
+	WorkerMinInterval time.Duration
+	Read              func(context.Context, time.Time) usage.Quota
+	// Refresh updates sources that the regular Read picks up from disk.
+	Refresh     func(context.Context, time.Time) (changed bool, err error)
+	AutoRefresh bool
 }
 
 func providerQuotaJobs(root string) []QuotaJob {
@@ -67,11 +73,8 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 		}
 		switch job.Provider {
 		case "codex":
-			// Every 30 seconds: the session log Codex writes and the last
-			// app-server read cached for this home, read from disk. The
-			// app-server itself starts only on an explicit refresh.
-			// Each home has its own reads, throttle and lock; a refresh
-			// asks every home.
+			// Check local reports every 30 seconds. The app-server has
+			// an independent, shared five-minute throttle per home.
 			active, homeErr := provider.Spec().StateDirIn(nil, root)
 			if homeErr != nil {
 				job.Read = func(context.Context, time.Time) usage.Quota {
@@ -94,6 +97,7 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 				// A home Marshal cannot tell apart from another (no user in
 				// its sign-in) is read only: app-server never starts there.
 				if h.Refresh {
+					codexJob.AutoRefresh = true
 					codexJob.Refresh = func(ctx context.Context, now time.Time) (bool, error) {
 						return usage.RefreshCodexLimitsWithStatus(ctx, h.Dir, now)
 					}
@@ -101,6 +105,16 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 				jobs = append(jobs, codexJob)
 			}
 			continue
+		case "claude":
+			job.Every, job.Timeout, job.WorkerMinInterval = liveQuotaEvery, liveQuotaTimeout, ProviderQuotaPollEvery
+			job.Read = func(ctx context.Context, now time.Time) usage.Quota {
+				return usage.ReadClaudeLive(ctx, now, usage.ClaudeConfigFile(), usage.ClaudeRateLimitCache())
+			}
+		case "opencode":
+			job.Every, job.Timeout, job.WorkerMinInterval = liveQuotaEvery, liveQuotaTimeout, ProviderQuotaPollEvery
+			job.Read = func(ctx context.Context, now time.Time) usage.Quota {
+				return usage.ReadOpenCodeGo(ctx, now, root)
+			}
 		case "agy":
 			job.Every, job.Timeout = usage.AgyQuotaEvery, agyQuotaTimeout
 			job.Read = func(ctx context.Context, now time.Time) usage.Quota {
@@ -130,22 +144,30 @@ func (s *PollingService) runQuotaPoller(ctx context.Context, index int, job Quot
 	if job.Timeout <= 0 {
 		job.Timeout = fileQuotaTimeout
 	}
-	next := time.NewTimer(job.Every)
+	next := time.NewTimer(0)
 	defer next.Stop()
-	s.readQuota(ctx, index, job)
+	var lastRead time.Time
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return
 		case <-next.C:
+			var failure error
+			if job.AutoRefresh {
+				failure = quotaRefreshFailure(s.refreshQuota(ctx, job))
+			}
+			lastRead = time.Now()
+			s.readQuota(ctx, index, job, failure)
 			next.Reset(job.Every)
-			s.readQuota(ctx, index, job)
+		case <-s.workerDone[index]:
+			// Coalesce workers that finish in a burst. A pending timer
+			// always runs after the last finish it consumed.
+			next.Reset(max(0, job.WorkerMinInterval-time.Since(lastRead)))
 		case reply := <-s.kicks[index]:
-			// A throttled refresh leaves the periodic schedule alone.
 			result := s.refreshQuota(ctx, job)
 			reply <- result
-			if result.Changed {
-				s.readQuota(ctx, index, job)
+			if failure := quotaRefreshFailure(result); result.Changed || failure != nil {
+				s.readQuota(ctx, index, job, failure)
 			}
 		}
 	}
@@ -164,8 +186,8 @@ type LimitRefreshResult struct {
 	Err     error
 }
 
-// RefreshLimits asks every account with a refresh-only read (Codex's
-// app-server) to run it now and returns immediately.
+// RefreshLimits asks every Codex home that supports an app-server refresh to
+// run it now and returns immediately.
 func (s *PollingService) RefreshLimits() []LimitRefresh {
 	if s == nil {
 		return nil
@@ -197,7 +219,38 @@ func (s *PollingService) refreshQuota(ctx context.Context, job QuotaJob) LimitRe
 	return LimitRefreshResult{Changed: changed, Err: err}
 }
 
-func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob) {
+func (r *Runtime) workerQuotaFinished(provider string) {
+	if r != nil {
+		r.pollingService.Load().WorkerFinished(providerspec.Canonical(provider))
+	}
+}
+
+// WorkerFinished wakes the dispatch account. Other accounts keep their own schedule.
+func (s *PollingService) WorkerFinished(provider string) {
+	if s == nil {
+		return
+	}
+	for i, job := range s.quotaJobs {
+		if job.Provider == provider && job.Account == "" {
+			select {
+			case s.workerDone[i] <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
+func quotaRefreshFailure(result LimitRefreshResult) error {
+	if result.Changed || errors.Is(result.Err, usage.ErrCodexLimitsBusy) {
+		return nil // A completed attempt has already stored its diagnostic.
+	}
+	if _, throttled := errors.AsType[*usage.CodexLimitsCooldown](result.Err); throttled {
+		return nil
+	}
+	return result.Err
+}
+
+func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob, refreshErr error) {
 	readAt := s.now()
 	readCtx, cancel := context.WithTimeout(ctx, job.Timeout)
 	defer cancel()
@@ -210,6 +263,9 @@ func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob)
 		}
 		if readCtx.Err() != nil {
 			q = usage.Quota{Err: "The provider limit read timed out."}
+		}
+		if q.Err == "" && refreshErr != nil {
+			q.Err = refreshErr.Error()
 		}
 		s.publishQuota(index, job, q, readAt)
 	case <-readCtx.Done():
@@ -250,7 +306,10 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 	if next.Known && previous.Known && !next.AsOf.IsZero() && next.AsOf.Before(previous.AsOf) && next.Err == "" {
 		next.Err = "The provider returned an older limit report."
 	}
-	if next.Err != "" && previous.Known && (!next.Known || next.AsOf.Before(previous.AsOf)) {
+	if next.Err != "" && next.Err != previous.Err {
+		slog.Warn("provider limit read failed", "provider", job.Provider, "cause", next.Err)
+	}
+	if next.Err != "" && next.Reason != usage.ReasonNotSignedIn && next.Reason != usage.ReasonGoKeyRejected && next.Reason != usage.NotExposed && previous.Known && (!next.Known || next.AsOf.Before(previous.AsOf)) {
 		// Only a failed read keeps the last good figures, marked stale.
 		at, err := next.ReadAt, next.Err
 		next = previous
@@ -261,7 +320,7 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 		next.Stale = true
 	}
 	if !next.Known && next.Reason == "" && next.Err != "" {
-		next.Reason = next.Err
+		next.Reason = usage.ReasonQuotaFailed
 	}
 	if reflect.DeepEqual(s.quotas[index], next) {
 		return

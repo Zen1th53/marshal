@@ -92,6 +92,12 @@ func (q Quota) grouped() bool {
 // matched is false when the quota is per family and no family covers model
 // (or model is ""): the windows then say nothing about it.
 func (q Quota) ModelWindows(model string) (wins []Window, matched bool) {
+	if q.Provider == "opencode" && len(q.Windows) > 0 && q.Windows[0].LimitID == "opencode-go" {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(model)), "opencode-go/") {
+			return q.Windows, true
+		}
+		return nil, false
+	}
 	if !q.grouped() {
 		return q.bucketWindows(model), true
 	}
@@ -183,6 +189,10 @@ const SourceNotChecked = "not checked"
 
 const (
 	ReasonDisabled           = "disabled"
+	ReasonQuotaDenied        = "usage access denied"
+	ReasonQuotaFailed        = "usage request failed"
+	ReasonQuotaCredentials   = "usage credentials unreadable"
+	ReasonGoKeyRejected      = "OpenCode Go key rejected"
 	ClaudeLimitsNotReported  = "Claude has not reported limits"
 	OpencodeLimitsNotExposed = "Limits not exposed by opencode"
 )

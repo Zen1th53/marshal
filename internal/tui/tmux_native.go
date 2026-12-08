@@ -22,6 +22,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
@@ -70,6 +71,7 @@ type activeTmuxAgent struct {
 	window          string
 	windowID        string
 	paneID          string
+	chatPrompt      chatWait
 	pid             int
 	pgid            int
 	state           string // "working", "waiting", "done", "failed"
@@ -284,11 +286,10 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 				}
 			}
 			saved = loadChatBinding(projectRoot)
-			// Manual only adopts a launch known to use provider permissions.
-			if policy.ManualFree && !saved.hasProviderPermissions(agent.provider) {
+			if !saved.manualChatBindingCurrent(agent.provider, policy) {
 				_ = tmux.KillPane(agentCtx, agent.paneID)
 				cancel()
-				w.RecordActivity("Previous chat retired; in Manual mode it starts again with the provider's own permissions.")
+				w.RecordActivity("Previous chat retired; Manual mode starts it again with the current briefing and provider permissions.")
 				continue
 			}
 			checked, checkErr := confineMarshalChatFor(agent.provider, projectRoot, slices.Clone(saved.Args), policy)
@@ -1514,7 +1515,7 @@ func (w *Workspace) monitorAgent(
 					capture := tmux.CaptureVisiblePane
 					if snapshot.role == "marshal-chat" {
 						// The same one capture, styled: it also tells the Board
-						// whether the chat's input box is clear.
+						// whether the chat has a dialog or a clear input box.
 						capture = tmux.CaptureVisiblePaneStyled
 					}
 					if visible, capErr := capture(agentCtx, snapshot.paneID); capErr == nil {
@@ -1544,6 +1545,8 @@ func (w *Workspace) monitorAgent(
 							w.tmuxMu.Unlock()
 							w.clearProviderAuthUnavailable(snapshot.provider)
 						}
+					} else if snapshot.role == "marshal-chat" {
+						w.observeChatInput(snapshot.paneID, snapshot.provider, "")
 					}
 				} else if trustDue && moveTrustHighlight(agentCtx, snapshot.paneID) {
 					// A window whose screen is not captured above (a
@@ -2360,8 +2363,7 @@ func (w *Workspace) importWatchedMarshalDraft(ctx context.Context, m *marshalSes
 			}
 		}
 	}
-	w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "plan ready: "+count(len(run.Tasks), "task", "tasks")))
-	w.RecordActivity(w.finishPlanImport(ctx, service, runID, run))
+	w.RecordActivity(w.publishImportedPlan(ctx, m, service, runID, provider, run))
 	return true
 }
 
@@ -2611,7 +2613,13 @@ func failedCheckExits(handin marshal.HandIn, err error) (failed bool, checks []s
 			continue
 		}
 		if i >= checksFrom && err == nil && handin.ResultCommit != "" && record.Command == handin.CheckResults[i-checksFrom].Command {
-			checks = append(checks, fmt.Sprintf("%s (exit %d)", oneLine(RedactContent(record.Command, nil)), record.ExitCode))
+			text := fmt.Sprintf("%s (exit %d)", oneLine(RedactContent(record.Command, nil)), record.ExitCode)
+			if record.CheckCouldNotRun() {
+				text = "check could not run: " + text
+			} else {
+				text = "check did not pass: " + text
+			}
+			checks = append(checks, text)
 			continue
 		}
 		failed = true
@@ -2661,9 +2669,10 @@ type chatBinding struct {
 
 // chatProviderSession is one provider's Marshal conversation.
 type chatProviderSession struct {
-	SessionID   string          `json:"session_id"`
-	HistoryPath string          `json:"history_path,omitempty"`
-	Confinement chatConfinement `json:"confinement,omitempty"`
+	SessionID      string          `json:"session_id"`
+	HistoryPath    string          `json:"history_path,omitempty"`
+	Confinement    chatConfinement `json:"confinement,omitempty"`
+	ManualProtocol string          `json:"manual_protocol,omitempty"`
 }
 
 type chatConfinement string
@@ -2685,14 +2694,22 @@ func (b chatBinding) hasProviderPermissions(provider string) bool {
 		b.Confinement == chatFree && !marshalChatArgsConfined(provider, b.Args)
 }
 
+func (b chatBinding) manualChatBindingCurrent(provider string, policy marshalChatPolicy) bool {
+	return !policy.ManualFree || b.hasProviderPermissions(provider) &&
+		(canonicalNeutralProvider(provider) != "codex" || manualCodexProtocol(b.Args) != "")
+}
+
 // sessionFor is the conversation a Marshal chat on provider resumes: the
 // binding's own when it is that provider's, else the one provider last had,
 // while its history is still on disk (a conversation the provider no longer
 // keeps would fail to resume, so the chat starts fresh with a handoff).
 func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, history string) {
 	want := canonicalNeutralProvider(provider)
+	// Codex can resume without emitting updated developer instructions.
+	// A launch with an older Manual protocol needs a fresh conversation.
+	checkBriefing := want == "codex" && policy.ManualFree
 	if canonicalNeutralProvider(b.Provider) == want {
-		if policy.ManualFree && !b.hasProviderPermissions(provider) {
+		if !b.manualChatBindingCurrent(provider, policy) {
 			return "", ""
 		}
 		return b.SessionID, b.HistoryPath
@@ -2700,6 +2717,12 @@ func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, 
 	prev, ok := b.Sessions[want]
 	if !ok || prev.SessionID == "" || policy.ManualFree && prev.Confinement != chatFree {
 		return "", ""
+	}
+	if checkBriefing {
+		protocol, err := constitution.ManualPlanningProtocol()
+		if err != nil || prev.ManualProtocol != fmt.Sprintf("%x", sha256.Sum256([]byte(protocol))) {
+			return "", ""
+		}
 	}
 	if prev.HistoryPath != "" {
 		if _, err := os.Stat(prev.HistoryPath); err != nil {
@@ -2713,6 +2736,16 @@ func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, 
 	return prev.SessionID, prev.HistoryPath
 }
 
+func manualCodexProtocol(args []string) string {
+	protocol, err := constitution.ManualPlanningProtocol()
+	if err != nil || !slices.ContainsFunc(args, func(arg string) bool {
+		return strings.HasPrefix(arg, "developer_instructions=") && strings.Contains(arg, protocol)
+	}) {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(protocol)))
+}
+
 func loadChatBinding(root string) chatBinding {
 	var binding chatBinding
 	if statepath.CheckPath(root, statepath.Path(root, "tmux-chat.json")) != nil {
@@ -2724,6 +2757,9 @@ func loadChatBinding(root string) chatBinding {
 			return chatBinding{}
 		}
 		if binding.Namespace != statepath.DirName && (statepath.PublicEngine || binding.Namespace != "") {
+			return chatBinding{}
+		}
+		if binding.Project != "" && binding.Project != tmux.ProjectHash(root) {
 			return chatBinding{}
 		}
 	}
@@ -2750,7 +2786,11 @@ func saveChatBinding(root string, binding chatBinding) error {
 		sessions[k] = v
 	}
 	if p := canonicalNeutralProvider(binding.Provider); p != "" && binding.SessionID != "" {
-		sessions[p] = chatProviderSession{SessionID: binding.SessionID, HistoryPath: binding.HistoryPath, Confinement: binding.Confinement}
+		saved := chatProviderSession{SessionID: binding.SessionID, HistoryPath: binding.HistoryPath, Confinement: binding.Confinement}
+		if p == "codex" && binding.Confinement == chatFree {
+			saved.ManualProtocol = manualCodexProtocol(binding.Args)
+		}
+		sessions[p] = saved
 	}
 	binding.Sessions = nil
 	if len(sessions) > 0 {
@@ -3052,12 +3092,7 @@ func (w *Workspace) marshalDraftRejected(m *marshalSession, runID, provider, sta
 		return
 	}
 	note := "Marshal " + stage + "; consumed draft retained. Review it and any transferred plan pack before preparing a fresh handoff."
-	if stage == "canonical Process 04 evidence unavailable" {
-		// The reason below names the missing evidence (a context read, a
-		// worker profile, Goal coverage, an existing plan); a fixed hint
-		// about workers sent the Marshal to re-verify a worker that was fine.
-		note = "Marshal cannot offer plan approval: the runtime refused this draft for the reason below. Fix what it names, then publish a fresh draft. Consumed draft retained."
-	}
+
 	// The exact runtime reason is what lets the Marshal correct and
 	// republish the draft. Draft validation errors can quote untrusted draft
 	// content, so that stage repeats only the safe reason the runtime built
@@ -3083,8 +3118,13 @@ func (w *Workspace) marshalDraftRejected(m *marshalSession, runID, provider, sta
 	}
 	note += " The draft watcher remains active: publish a corrected draft to import it."
 	w.markDraftRejected(runID, stage, told, time.Now())
-	w.marshalPublish(m, runID, w.marshalPanelWithNote(runID, provider, note))
-	w.RecordActivity(note)
+	activity, status := note, note
+	if stage == "canonical Process 04 evidence unavailable" {
+		activity = draftRefusalActivity(reason)
+		status = "Plan refused. See Activity for the reason."
+	}
+	w.marshalPublish(m, runID, w.marshalPanelWithNote(runID, provider, status))
+	w.RecordActivity(activity)
 	if view, err := openMarshalInbox(w.workDir); err == nil {
 		if view.write(fmt.Sprintf("## runtime · %s · draft rejected\n\n%s\nRun: %s\n", time.Now().UTC().Format(time.RFC3339), note, runID)) == nil {
 			_ = view.trim()

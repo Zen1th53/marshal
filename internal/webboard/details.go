@@ -314,6 +314,9 @@ func (s *Server) serveDetails(w http.ResponseWriter, q *http.Request) {
 			reply.Transcript.Unavailable = plain(r.Unavailable, DetailChars)
 		}
 	}
+	if !s.allowRead(w, q) {
+		return
+	}
 	writeJSON(w, http.StatusOK, reply)
 }
 
@@ -347,6 +350,9 @@ func (s *Server) serveDetailsPage(w http.ResponseWriter, q *http.Request, src *D
 		if part.Next != "" {
 			out.Next = s.signPage(pageClaims{Scope: scope, Kind: "diff", Subject: c.Subject, Cursor: part.Next})
 		}
+		if !s.allowRead(w, q) {
+			return
+		}
 		writeJSON(w, http.StatusOK, out)
 	case "transcript":
 		if src.Messages == nil {
@@ -363,6 +369,9 @@ func (s *Server) serveDetailsPage(w http.ResponseWriter, q *http.Request, src *D
 			from = c.Start
 		}
 		start, end := pageOf(r.Messages, from, c.Back)
+		if !s.allowRead(w, q) {
+			return
+		}
 		writeJSON(w, http.StatusOK, s.transcriptPage(scope, r, start, end))
 	default:
 		s.detailsFail(w, http.StatusBadRequest, "That page is not one this Board gave out.")

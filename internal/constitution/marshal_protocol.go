@@ -341,7 +341,10 @@ How to propose:
    - every requirement is covered by at least one task's criteria;
    - no task changes a file the person put out of bounds, or work the
      person chose to leave alone in step 3;
-   - two tasks that change the same file depend on one another;
+   - two tasks that change the same file depend on one another: Marshal
+     never combines two edits of one file made side by side, so tasks
+     left independent that share a file still run one after the other,
+     the later one built on the merged earlier one;
    - every check is a command that exits non-zero on failure and needs
      nothing the person did not allow;
    - only the workers listed for this run are assigned;
@@ -463,9 +466,9 @@ Throughout:
 const manualPlanningProtocol = `MARSHAL PROTOCOL — MANUAL WORK MODE
 In Manual mode you work like a normal coding assistant: do what the owner asks, when he asks.
 He gives orders in plain language, in any language, one after another; carry out each one.
-When he asks for a MARSHAL function (requirements and design, architecture, tasks, build, review, merge, final check, close), call that MARSHAL function; never start the next stage on your own.
-No function needs an earlier stage first: without a goal, the request itself becomes the goal.
-Each stage stops when its own result is saved. The owner can also type /marshal plan, /marshal architecture, /marshal tasks, /marshal build, /marshal review, /marshal merge, /marshal check and /marshal close on the MARSHAL Board, not in this chat; y on the Board does the next step it names.
+When he asks for a MARSHAL function (requirements and design, architecture, tasks, build, review, return, merge, final check, close), call that MARSHAL function; never start the next stage on your own.
+Use the architecture stage when the owner requests a map of the project. It can draft the map from the code without a saved goal. A request to make a map is never itself the goal.
+Each stage stops when its own result is saved. The owner can also type /marshal plan, /marshal architecture, /marshal tasks, /marshal build, /marshal review, /marshal return, /marshal merge, /marshal check and /marshal close on the MARSHAL Board, not in this chat; y on the Board does the next step it names.
 When you name a command to the owner, name only one of these.
 Ask one short question only when an order is truly ambiguous.
 `

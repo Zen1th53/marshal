@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
@@ -69,7 +70,7 @@ func EvaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, lau
 	}
 	limits, globalCap := marshal.EffectiveWorkerLimits(run.Settings)
 	if len(activeIDs) >= globalCap {
-		return DispatchAdmission{Code: AdmissionCapacity, Reason: "global concurrency reached", TaskID: taskID, BlockingTaskIDs: safeAdmissionTaskIDs(activeIDs)}
+		return DispatchAdmission{Code: AdmissionCapacity, Reason: fmt.Sprintf("global worker cap of %d reached", globalCap), EffectiveCap: globalCap, TaskID: taskID, BlockingTaskIDs: safeAdmissionTaskIDs(activeIDs)}
 	}
 	provider := normalizeProvider(t.Worker)
 	var sameProvider []string
@@ -78,8 +79,8 @@ func EvaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, lau
 			sameProvider = append(sameProvider, id)
 		}
 	}
-	if len(sameProvider) >= workerProviderLimit(limits, provider) {
-		return DispatchAdmission{Code: AdmissionCapacity, Reason: "provider concurrency reached", TaskID: taskID, BlockingTaskIDs: safeAdmissionTaskIDs(sameProvider)}
+	if cap := workerProviderLimit(limits, provider); len(sameProvider) >= cap {
+		return DispatchAdmission{Code: AdmissionCapacity, Reason: fmt.Sprintf("%s worker cap of %d reached", provider, cap), Provider: provider, EffectiveCap: cap, TaskID: taskID, BlockingTaskIDs: safeAdmissionTaskIDs(sameProvider)}
 	}
 	return DispatchAdmission{Allowed: true, TaskID: taskID}
 }
@@ -107,7 +108,7 @@ func checkDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int) error 
 // reviewCollectedDispatch reviews a collected hand-in. CollectHandIn can also
 // return a task without handing it in (a partial hand-in kept for retry);
 // such a task has nothing to review yet.
-func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, taskID string) error {
+func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, taskID string, observe MarshalObserver) error {
 	run, _, err := s.load(ctx, runID)
 	if err != nil {
 		return err
@@ -119,8 +120,7 @@ func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, tas
 	if run.Tasks[i].State != marshal.HandedIn || run.State == marshal.AwaitingUser {
 		return nil
 	}
-	_, err = s.Review(ctx, runID, taskID, zeroMarshalCharge())
-	return err
+	return s.reviewAutomatically(ctx, runID, taskID, zeroMarshalCharge(), observe)
 }
 
 func serialProcess05Base(run marshal.Run) bool { return run.Process05Bound }
@@ -160,6 +160,3 @@ const governedProviderSwitchAllowed = false
 
 // mergeInPlanOrder keeps governed runs merging in plan order.
 func mergeInPlanOrder(marshal.Run) bool { return true }
-
-// rollingRefillAvailable is false: this edition dispatches in batches.
-func (s *MarshalService) rollingRefillAvailable() bool { return false }

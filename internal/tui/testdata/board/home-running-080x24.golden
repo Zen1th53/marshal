@@ -1,11 +1,11 @@
- MARSHAL · demo                                   ● RUNNING · 3 workers · 14:05 |
+ MARSHAL · demo                    ● RUNNING · 3 building · 0 reviewing · 14:05 |
  ────────────────────────────────────────────────────────────────────────────── |
                                                                                 |
- Now        3 running · 9 queued (4/12 done)                                    |
+ Now        3 building · 0 reviewing · 9 queued (4/12 done)                     |
  From you   nothing                                                             |
                                                                                 |
  Web        opened in your browser (w opens it again)                           |
- Work       3 workers running                                                   |
+ Work       3 building · 0 reviewing                                            |
                                                                                 |
                                                                                 |
                                                                                 |

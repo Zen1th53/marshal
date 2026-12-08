@@ -39,6 +39,14 @@ func activeDispatchTasks(run marshal.Run, candidate marshal.Task, launched []Mar
 // EvaluateDispatchAdmission evaluates whether candidate task t can launch
 // concurrently, returning a typed serial blocker when it cannot.
 func EvaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, launched ...MarshalDispatch) DispatchAdmission {
+	return evaluateDispatchAdmission(run, t, taskIdx, true, launched...)
+}
+
+// evaluateDispatchAdmission is EvaluateDispatchAdmission; waitMerge holds a
+// task while a sibling's unmerged hand-in changes the same files. The
+// scheduler waits for that merge; an explicit dispatch the operator orders
+// does not (its stale hand-in is returned and rebuilt on the merged work).
+func evaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, waitMerge bool, launched ...MarshalDispatch) DispatchAdmission {
 	taskID := safeAdmissionTaskID(t.PlanTaskID)
 	if adm, blocked := unmergedDependencyAdmission(run, t); blocked {
 		return adm
@@ -85,12 +93,12 @@ func EvaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, lau
 	}
 
 	limits, globalCap := marshal.EffectiveWorkerLimits(run.Settings)
-	activeProvider := 0
+	var providerIDs []string
 	normWorker := normalizeProvider(t.Worker)
 	var broadBlockers, overlapBlockers []string
 	for _, other := range active {
 		if normalizeProvider(other.Worker) == normWorker {
-			activeProvider++
+			providerIDs = append(providerIDs, other.PlanTaskID)
 		}
 		switch taskScopeConflict(t.Files, other.Files) {
 		case AdmissionScopeBroad:
@@ -129,21 +137,51 @@ func EvaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, lau
 		}
 	}
 
+	// A sibling that handed in work on the same files and is not merged yet
+	// would leave this task built from a base that misses that work, so its
+	// hand-in could not merge. It starts once the sibling merged, from the
+	// merged work (or as soon as the sibling is returned).
+	if waitMerge && !standaloneManualRun(run) {
+		var pendingMerge []string
+		for _, other := range run.Tasks {
+			if other.PlanTaskID == t.PlanTaskID || (other.State != marshal.HandedIn && other.State != marshal.Accepted) {
+				continue
+			}
+			if taskScopeConflict(t.Files, other.Files) == AdmissionScopeOverlap {
+				pendingMerge = append(pendingMerge, other.PlanTaskID)
+			}
+		}
+		if blocking := safeAdmissionTaskIDs(pendingMerge); len(blocking) > 0 {
+			return DispatchAdmission{
+				Allowed:         false,
+				Code:            AdmissionScopeOverlap,
+				Reason:          "waits for " + strings.Join(blocking, ", ") + " to merge first: both change the same files",
+				TaskID:          taskID,
+				BlockingTaskIDs: blocking,
+			}
+		}
+	}
+
 	if len(active) >= globalCap {
 		return DispatchAdmission{
 			Allowed:         false,
-			Reason:          "dispatch global cap reached",
+			Code:            AdmissionCapacity,
+			Reason:          fmt.Sprintf("global worker cap of %d reached", globalCap),
+			EffectiveCap:    globalCap,
 			TaskID:          taskID,
 			BlockingTaskIDs: safeAdmissionTaskIDs(activeIDs),
 		}
 	}
 
-	if activeProvider >= workerProviderLimit(limits, normWorker) {
+	if cap := workerProviderLimit(limits, normWorker); len(providerIDs) >= cap {
 		return DispatchAdmission{
 			Allowed:         false,
-			Reason:          fmt.Sprintf("provider %s dispatch limit reached", t.Worker),
+			Code:            AdmissionCapacity,
+			Reason:          fmt.Sprintf("%s worker cap of %d reached", normWorker, cap),
+			Provider:        normWorker,
+			EffectiveCap:    cap,
 			TaskID:          taskID,
-			BlockingTaskIDs: safeAdmissionTaskIDs(activeIDs),
+			BlockingTaskIDs: safeAdmissionTaskIDs(providerIDs),
 		}
 	}
 
@@ -225,7 +263,7 @@ func shouldStopAfterLaunch(run marshal.Run, t marshal.Task) bool {
 }
 
 func checkDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int) error {
-	adm := EvaluateDispatchAdmission(run, t, taskIdx)
+	adm := evaluateDispatchAdmission(run, t, taskIdx, false)
 	if !adm.Allowed {
 		return &DispatchAdmissionError{Admission: adm}
 	}
@@ -234,7 +272,7 @@ func checkDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int) error 
 
 // CollectHandIn can successfully return a task instead of handing it in, for
 // example after a validation failure or timeout. Only actual hand-ins are reviewed.
-func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, taskID string) error {
+func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, taskID string, observe MarshalObserver) error {
 	run, _, err := s.load(ctx, runID)
 	if err != nil {
 		return err
@@ -246,8 +284,7 @@ func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, tas
 	if run.Tasks[i].State != marshal.HandedIn || run.State == marshal.AwaitingUser {
 		return nil
 	}
-	_, err = s.Review(ctx, runID, taskID, unknownMarshalCharge())
-	return err
+	return s.reviewAutomatically(ctx, runID, taskID, unknownMarshalCharge(), observe)
 }
 
 func serialProcess05Base(run marshal.Run) bool {

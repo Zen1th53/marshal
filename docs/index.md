@@ -1,10 +1,8 @@
 # Marshal
 
-Marshal helps you plan and supervise work done by local AI coding agents. A
-Marshal clarifies the goal, drafts an architecture and task plan, then workers
-implement the tasks in separate Git worktrees. In Auto, independent review and
-a final check happen before the result reaches your branch; in Manual they run
-when you ask.
+Marshal coordinates AI coding CLIs from a terminal UI and a local Web Board.
+One agent plans the work, workers build in separate Git worktrees, and you
+follow the run and review the architecture on the Board.
 
 > [!WARNING]
 > In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement.
@@ -31,15 +29,16 @@ repository unchanged; setup without a terminal needs explicit consent.
    later.
 2. Choose the work mode once for the project: `Shift+A` for Auto or `Shift+M`
    for Manual on the Board, or the Auto and Manual buttons on the Web Board's
-   Home. Auto runs every stage and keeps every check; in Manual nothing starts
-   on its own.
+   Home. Auto runs the stages and checks in the approved plan. In Manual,
+   each stage runs when you ask.
 3. Press `Enter` to open the Marshal chat. It opens in the provider's own
    interface; `/view chat native` picks Marshal's own chat instead (`native`
    here means Marshal's own chat, not the provider's interface).
 4. In Auto, describe your goal and confirm the requirements (`y`, then `Enter`).
    Press `a` to open the Web Board's **Architecture** page and review and accept
-   the proposal there. In default Auto, work can start before you accept, and
-   delivery needs your acceptance. In Manual (default edition), the chat is as
+   the proposal there. Default Auto approves the imported plan and can start
+   work while you review the architecture. If the plan reduces guarantees,
+   Marshal asks you once before approving. In Manual (default edition), the chat is as
    free as plain Claude Code or Codex: it does plain orders itself, starts a worker when you
    ask for one, and "merge order-1" puts that order on your branch. Nothing is
    forced, and nothing is pushed unless you ask
@@ -53,18 +52,23 @@ repository unchanged; setup without a terminal needs explicit consent.
    status shows whether work is built or differs from the architecture when
    results are available. Scroll, zoom and pan every diagram with the mouse,
    keyboard or touch ([controls](board-and-keys.md#moving-around-a-diagram)).
-6. A fresh session performs the final check. Any provider that is ready can do
-   it; Marshal prefers one that did not build the work. To choose the provider
-   yourself, use `/marshal settings final-provider <any|codex|claude|opencode|agy>`.
-   If no provider can do the check, the run pauses and says why.
+6. In Auto, delivery requires a passing final check. In the default edition,
+   it also requires your architecture acceptance. By default, a fresh model
+   session checks the integrated result. Marshal prefers a provider that did
+   not build the work. To choose one, use
+   `/marshal settings final-provider <any|codex|claude|opencode|agy>`.
+   If a model is required and no provider can check, the run pauses and says why.
 
 ## The Board
 
 The terminal Board is one short screen; the browser Web Board shows the
-plan, tasks, workers, activity, requests and readiness. Its navigation, cards,
-tables and controls share a consistent visual style, including on narrow
-screens. Typing a sentence on the Board never stops, quits or switches
-anything; every stop asks first and needs a deliberate `Enter`. `q` asks:
+plan, tasks, workers, activity, requests and readiness. Both Boards have a
+light theme. Eligible workers run in parallel up to the global and provider
+caps. Manual builds, reviews, merges, final checks and delivery attempts show
+their status and deadline. Press `Shift+X` or use the Web Board’s **Stop**
+control to stop the active attempt.
+
+Press `q` for the quit prompt.
 `Enter` detaches and leaves work running, and `s`, then `Enter`, stops
 everything. Task state changes follow enforced transitions; invalid
 moves are refused.

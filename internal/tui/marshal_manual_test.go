@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
@@ -101,7 +102,9 @@ func TestManualGoalIntakeStopsBeforePlanning(t *testing.T) {
 			intake := func() (string, error) { return w.manualPlanningCommand(ctx, "goal", outcome, nil) }
 			if !marshal.ManualSafeguardsOptional {
 				refused = append(refused, "/marshal tasks "+outcome)
-				intake = func() (string, error) { return w.ExecuteCommand(ctx, "/marshal "+stage+" "+outcome) }
+				if stage == "plan" {
+					intake = func() (string, error) { return w.ExecuteCommand(ctx, "/marshal plan "+outcome) }
+				}
 			}
 			for _, cmd := range refused {
 				if _, err := w.ExecuteCommand(ctx, cmd); err == nil {
@@ -136,10 +139,11 @@ func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
 	ctx := t.Context()
 	enableManualPlanningForTest(t, w)
 	mustRunCapability(t, w, "manual/goal")
-	for _, op := range []string{"manual/plan", "manual/architecture"} {
-		if cap, ok := runCapability(w, op); ok {
-			t.Fatalf("before a goal is saved, unexpected planning capability: %+v", cap)
-		}
+	if cap := mustRunCapability(t, w, "manual/architecture"); cap.Target.Kind != "project" {
+		t.Fatalf("draft target: %+v", cap)
+	}
+	if cap, ok := runCapability(w, "manual/plan"); ok {
+		t.Fatalf("before a goal is saved, unexpected planning capability: %+v", cap)
 	}
 	if _, err := w.manualPlanningCommand(ctx, "goal", "Document the interface", nil); err != nil {
 		t.Fatal(err)
@@ -185,13 +189,13 @@ func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
 	if err := w.store.SavePlan(ctx, p, 0); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskActions(marshal.ManualSafeguardsOptional, marshal.ManualSafeguardsOptional)
+	assertTaskActions(false, false)
 	p.Version, p.State = 2, plan.StateApproved
 	p.Routes = map[string]plan.Route{"docs": {Provider: "codex"}}
 	if err := w.store.SavePlan(ctx, p, 1); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskActions(marshal.ManualSafeguardsOptional, marshal.ManualSafeguardsOptional)
+	assertTaskActions(false, false)
 	mustRunCapability(t, w, "manual/use-plan")
 
 	session := w.marshalSession()
@@ -330,6 +334,13 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 		t.Fatalf("Manual capability in Auto: %+v", cap)
 	}
 	enableManualPlanningForTest(t, w)
+	w.setMarshalPanel(newMarshalPanel("finished-run", "codex", marshal.Run{
+		State: marshal.Closed, Settings: marshal.DefaultSettings(),
+		Tasks: []marshal.Task{{PlanTaskID: "finished-task", State: marshal.Merged}},
+	}, ""))
+	if !w.startBackground(ctx, w.followArch) {
+		t.Fatal("could not start architecture follower")
+	}
 
 	var requestNumber int
 	browser := func(op string, payload webboard.SettingPayload) store.WebReceipt {
@@ -363,8 +374,17 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 		t.Fatalf("goal intake opened an architecture review: %+v", intake)
 	}
 	assertCalls("")
+	if f := webboard.FromBoard(w.webBoardFrame()); f.Top.State == "DONE" || f.Plan.Done != 0 {
+		t.Fatalf("old run still shown after saving a goal: %+v / %+v", f.Top, f.Plan)
+	}
 	browser("plan", webboard.SettingPayload{})
 	assertCalls("plan\n")
+	if f := webboard.FromBoard(w.webBoardFrame()); !strings.Contains(f.NowLine.FromYou, "Requirements and design saved") {
+		t.Fatalf("requirements saved, but From you = %q", f.NowLine.FromYou)
+	}
+	if !strings.Contains(w.GetUIState().LastOutput, "Requirements and design saved.") {
+		t.Fatal("new requirements were absent from Activity after a finished run")
+	}
 	if _, err := w.ExecuteCommand(ctx, "/marshal plan"); err != nil {
 		t.Fatal(err)
 	}
@@ -384,14 +404,28 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 	link := requireArchitectureReviewURL(t, w)
 	state := manualReviewRequest(t, link, false, nil)
 	manualReviewRequest(t, link, true, state)
+	var architecture *vm.ArchitectureStatus
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		architecture = w.webBoardFrame().Architecture
+		if architecture != nil && architecture.Accepted {
+			break
+		}
+	}
+	if architecture == nil || !architecture.Accepted || architecture.Revision != 1 {
+		t.Fatalf("Board did not follow live architecture acceptance: %+v", architecture)
+	}
 	assertCalls("plan\nplan\narchitecture\n")
 	if w.planning.Load() {
 		t.Fatal("architecture acceptance started task planning")
 	}
-	if text, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil || text != ready {
+	const openedReadOnly = "Opened the accepted architecture in the Web Board, read only."
+	if text, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil || text != openedReadOnly {
 		t.Fatalf("Manual architecture command: %q, %v", text, err)
 	}
-	link = requireArchitectureReviewURL(t, w)
+	link, readOnly, live := w.webArchitectureReview()
+	if !live || !readOnly {
+		t.Fatal("the Board did not pick up the read-only Manual review")
+	}
 	select {
 	case target := <-opened:
 		assertArchitectureBoardTarget(t, target, link)
@@ -400,9 +434,6 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 	}
 	if state := manualReviewRequest(t, link, false, nil); state["read_only"] != true {
 		t.Fatalf("saved architecture reopened mutable: %+v", state)
-	}
-	if _, readOnly, live := w.webArchitectureReview(); !live || !readOnly {
-		t.Fatal("the Board did not pick up the read-only Manual review")
 	}
 	assertCalls("plan\nplan\narchitecture\n")
 
@@ -680,5 +711,47 @@ func TestDetachedManualSubmitOutlivesCommandDeadline(t *testing.T) {
 	go func() { <-stopped.started; stop() }()
 	if _, err := w.submitManualPlanning(owner, app.CommandEnvelope{IdempotencyKey: "k2"}, "build", "T1"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("owner stop did not end the stage: %v", err)
+	}
+}
+
+func TestManualWebArchitectureWithoutGoal(t *testing.T) {
+	w, rt := receiptTestWorkspace(t, "manual-project-architecture")
+	enableManualPlanningForTest(t, w)
+	calls := manualTestModel(t, w)
+	cap := mustRunCapability(t, w, "manual/architecture")
+	action := runTestAction(t, w, cap, "project-architecture", webboard.SettingPayload{})
+	if got := w.webWorkCommand(action); got.Status != "started" {
+		t.Fatalf("draft request = %+v", got)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		r := runReceipt(t, w, action)
+		if r.Code == "manual-architecture-ready" {
+			break
+		}
+		if r.Status == "refused" || time.Now().After(deadline) {
+			t.Fatalf("draft result = %+v", r)
+		}
+	}
+	if got, err := os.ReadFile(calls); err != nil || string(got) != "architecture\n" {
+		t.Fatalf("model turns = %q, %v", got, err)
+	}
+	ctx := t.Context()
+	if _, err := w.manualGoal(ctx); !errors.Is(err, model.ErrGoalNotFound) {
+		t.Fatalf("project draft should leave the goal empty: %v", err)
+	}
+	if status, err := rt.ArchitectureReviewStatus(ctx); err != nil || !status.Exists || status.Accepted {
+		t.Fatalf("project review status = %+v, %v", status, err)
+	}
+	link := requireArchitectureReviewURL(t, w)
+	manualReviewRequest(t, link, true, manualReviewRequest(t, link, false, nil))
+	if _, digest := rt.AcceptedArchitecture(ctx); digest == "" {
+		t.Fatal("accepted project map was not saved")
+	}
+	if _, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil {
+		t.Fatal(err)
+	}
+	link, readOnly, live := w.webArchitectureReview()
+	if !live || !readOnly || manualReviewRequest(t, link, false, nil)["read_only"] != true {
+		t.Fatal("accepted map did not reopen read only")
 	}
 }

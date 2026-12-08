@@ -1,0 +1,72 @@
+//go:build !governed
+
+package tui
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/permission"
+)
+
+func TestAutoPolishPlanBeforeArchitecture(t *testing.T) {
+	w := quitTestWorkspace(t)
+	w.gates.contract = &gateContract{ID: "arch", Revision: 3, Digest: "revision-3"}
+	w.state.Goal = model.GoalContract{ID: "goal", Confirmation: model.ConfirmationApproved}
+	now := time.Now()
+	if d, ok := w.v2DecisionNow(now); ok && d.kind == decisionArchitecture {
+		t.Error("architecture was asked before the plan was assessed")
+	}
+	w.permissions.inbox = []permission.Request{
+		{Kind: "marshal-command", Object: "/marshal approve", RunID: "run", OwnerConfirmation: true},
+	}
+	b := w.boardV2()
+	if b.Decision == nil || !strings.HasPrefix(b.Decision.Title, "Approve the plan") || b.Inbox.Next != "Review and Accept revision 3" {
+		t.Fatalf("plan and next architecture not shown together: decision=%+v next=%q", b.Decision, b.Inbox.Next)
+	}
+	if line, _ := homeFromYou(b, homePrimary{}); !strings.Contains(line, "o then y to approve") || !strings.Contains(line, "n to decline") {
+		t.Errorf("Board approval key missing: %q", line)
+	}
+	w.state.Marshal = newMarshalPanel("run", "", marshal.Run{State: marshal.Drafting, PlanID: "plan"}, assessingPlanApproval)
+	w.permissions.inbox = nil
+	if d, ok := w.v2DecisionNow(now); ok && d.kind == decisionArchitecture {
+		t.Error("architecture was asked during plan assessment")
+	}
+	w.state.Marshal.Note = "plan ready"
+	w.permissions.runProposals = map[string]marshalProposal{"queued": {action: "approve"}}
+	w.permissions.outstanding = map[string]bool{"queued": true}
+	if d, ok := w.v2DecisionNow(now); ok && d.kind == decisionArchitecture {
+		t.Error("architecture was asked before the approval reached the inbox")
+	}
+	delete(w.permissions.outstanding, "queued")
+	if d, ok := w.v2DecisionNow(now); !ok || d.kind != decisionArchitecture {
+		t.Fatalf("settled plan question did not bring up architecture: %+v", d)
+	}
+}
+
+func TestAutoPolishArchitectureContinuationOnBoard(t *testing.T) {
+	w := quitTestWorkspace(t)
+	w.gates.contract = &gateContract{ID: "arch", Revision: 3, Digest: "revision-3"}
+	state := control.MarshalExecutionState{
+		RunID: "run", Running: true,
+		Run: marshal.Run{State: marshal.Reviewing, ArchitectureProgress: marshal.ArchitectureContinuing},
+	}
+	w.state.Marshal = hostMarshalPanel(state, "claude")
+	b := w.boardV2()
+	if b.Paused != nil || b.Decision != nil || !b.NowLine.FromYouOK || homeNow(b) != marshal.ArchitectureContinuing {
+		t.Fatalf("continuing run asks the owner to act: state=%s, now=%q, from you=%q", b.Top.State, homeNow(b), b.NowLine.FromYou)
+	}
+
+	state.Running = false
+	state.Run.ArchitectureProgress = ""
+	state.Error = "fresh review failed"
+	w.gates.contract = nil
+	w.state.Marshal = hostMarshalPanel(state, "claude")
+	if b := w.boardV2(); b.Paused == nil || b.NowLine.FromYouOK {
+		t.Fatal("a real review failure needs its stop card")
+	}
+}

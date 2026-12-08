@@ -1,0 +1,328 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"golang.org/x/term"
+
+	"github.com/Zen1th53/marshal/internal/bugreport"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/tmux"
+)
+
+// The Board's pane runs a shell to save Marshal's stderr and exit status.
+// A live pane (or a live chat beside it) is insufficient evidence of a Board.
+type controlCentreSession struct {
+	server, id, instance string
+	shell                int
+}
+
+type centreCommand func(context.Context, ...string) ([]byte, error)
+
+const centrePoll = 250 * time.Millisecond
+
+var centreStatus = inspectControlCentre
+
+func inspectControlCentre(ctx context.Context, run centreCommand, name string) (controlCentreSession, error) {
+	const format = "#{pid} #{session_id} #{@marshal_owned} #{pane_dead} #{pane_pid} #{window_name} #{m:*--marshal-internal-telemetry-child*,#{pane_start_command}} #{@marshal_instance}"
+	out, err := run(ctx, "list-panes", "-s", "-t", tmux.ExactSession(name), "-F", format)
+	if err != nil {
+		return controlCentreSession{}, err
+	}
+	var centre controlCentreSession
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 7 || fields[2] != "1" {
+			continue
+		}
+		centre.server, centre.id = fields[0], fields[1]
+		if len(fields) == 8 {
+			centre.instance = fields[7]
+		}
+		// The Board launcher has the internal child flag. Other panes
+		// can stay alive or become selected after the Board has died.
+		if fields[3] == "0" && fields[5] == statepath.Name && fields[6] == "1" {
+			centre.shell, _ = strconv.Atoi(fields[4])
+		}
+	}
+	return centre, nil
+}
+
+var centreChildAlive = liveControlCentreChild
+
+func liveControlCentreChild(ctx context.Context, shell int) (bool, error) {
+	if shell <= 0 {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/bin/ps", "-xww", "-o", "pid=,ppid=,stat=,command=").Output()
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 6 && fields[1] == strconv.Itoa(shell) && !strings.HasPrefix(fields[2], "Z") &&
+			controlCentreArgv(fields[3:]) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func controlCentreArgv(argv []string) bool {
+	// ps prints argv without quoting a path that contains spaces. A pane
+	// shell's script/argv also mentions the flag, so exclude the shell.
+	if len(argv) < 3 || argv[0] == "/bin/sh" {
+		return false
+	}
+	for i := 1; i+1 < len(argv); i++ {
+		if argv[i] == "tui" && argv[i+1] == telemetryChildFlag {
+			return true
+		}
+	}
+	return false
+}
+
+func (s controlCentreSession) same(other controlCentreSession) bool {
+	return s.id != "" && s.id == other.id && s.server == other.server && s.instance == other.instance
+}
+
+func (s controlCentreSession) kill(ctx context.Context, run centreCommand) error {
+	// Evaluate on the server before mutating it. A replacement server can
+	// allocate the same numeric session ID.
+	condition := fmt.Sprintf("#{&&:#{==:#{pid},%s},#{==:#{@marshal_instance},%s}}", s.server, s.instance)
+	_, err := run(ctx, "if-shell", "-F", "-t", s.id, condition, "kill-session -t "+s.id)
+	return err
+}
+
+func (c *command) superviseControlCentre(ctx context.Context, root, name, exe string, env, argv []string) error {
+	runtime := statepath.Path(root, "runtime")
+	if err := os.MkdirAll(runtime, 0700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(statepath.Path(root, "runtime", "control-centre-start.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	for {
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if err != syscall.EWOULDBLOCK && err != syscall.EAGAIN {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	run := centreCommand(tmux.RunCommand)
+	var centre controlCentreSession
+	if tmux.HasSession(ctx, name) {
+		var err error
+		centre, err = centreStatus(ctx, run, name)
+		if err != nil {
+			return fmt.Errorf("inspect Marshal session: %w", err)
+		}
+		if centre.id == "" {
+			return fmt.Errorf("cannot verify this is Marshal's session")
+		}
+		alive, err := centreChildAlive(ctx, centre.shell)
+		if err != nil {
+			return fmt.Errorf("check Marshal process: %w", err)
+		}
+		if !alive || (controlCentreOutdated(root, exe) && c.isInteractiveTerminal() && c.confirmRestartUpdated()) {
+			if err := centre.kill(ctx, run); err != nil {
+				// A normal pane exit may already have removed the session.
+				if tmux.HasSession(ctx, name) {
+					return err
+				}
+			}
+			centre = controlCentreSession{}
+		} else if controlCentreOutdated(root, exe) {
+			fmt.Fprintln(c.stderr, controlCentreOutdatedNotice)
+		}
+	} else if socket := olderControlCentreFind(ctx, name, olderControlCentreSockets()); socket != "" {
+		return c.attachOrReplaceOlderCentre(ctx, root, name, socket, lock, func() error {
+			// The selected older server is gone; resume startup with the
+			// same project lock.
+			return c.startControlCentre(ctx, root, name, exe, env, argv, lock)
+		})
+	}
+	if centre.id == "" {
+		return c.startControlCentre(ctx, root, name, exe, env, argv, lock)
+	}
+	_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	return c.attachControlCentre(ctx, root, name, run, centre, tmux.AttachSessionContext)
+}
+
+func (c *command) startControlCentre(ctx context.Context, root, name, exe string, env, argv []string, lock *os.File) error {
+	run := centreCommand(tmux.RunCommand)
+	if err := reapCentreInstance(ctx, root, c.stderr); err != nil {
+		return fmt.Errorf("clean up the earlier Marshal instance: %w", err)
+	}
+	id, err := newCentreInstance(root)
+	if err != nil {
+		return err
+	}
+	env = append(env, centreInstanceEnv+"="+id)
+	cmd, err := c.prepareTUIChild(ctx, root, argv)
+	if err != nil {
+		return err
+	}
+	if err := tmux.NewOperatorSession(ctx, name, root, statepath.Name, env, cmd); err != nil {
+		if result, found := tuiChildInstanceResult(root, id, nil); found {
+			return c.controlCentreExit(root, id, result, true)
+		}
+		return fmt.Errorf("start tmux session: %w", err)
+	}
+	if _, err := run(ctx, "set-option", "-q", "-t", tmux.ExactSession(name)+":", "@marshal_instance", id); err != nil {
+		if result, found := tuiChildInstanceResult(root, id, nil); found {
+			return c.controlCentreExit(root, id, result, true)
+		}
+		return err
+	}
+	recordControlCentreBinary(root, exe)
+	// new-session returns before the shell has exec'd its child. Wait
+	// briefly for that handshake or for its exit status.
+	deadline := time.Now().Add(2 * time.Second)
+	var centre controlCentreSession
+	for {
+		centre, err = centreStatus(ctx, run, name)
+		if err == nil && centre.id != "" {
+			if alive, _ := centreChildAlive(ctx, centre.shell); alive {
+				break
+			}
+		}
+		if result, found := tuiChildInstanceResult(root, id, nil); found {
+			centre.cleanUp(ctx, run, name)
+			return c.controlCentreExit(root, id, result, true)
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			centre.cleanUp(ctx, run, name)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return c.controlCentreExit(root, id, nil, false)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	return c.attachControlCentre(ctx, root, name, run, centre, tmux.AttachSessionContext)
+}
+
+func (c *command) attachControlCentre(ctx context.Context, root, name string, run centreCommand, centre controlCentreSession,
+	attach func(context.Context, string, io.Reader, io.Writer, io.Writer) error) error {
+	if _, err := run(ctx, "select-window", "-t", tmux.SessionWindow(centre.id, statepath.Name)); err != nil {
+		if alive, _ := centreChildAlive(ctx, centre.shell); alive {
+			return err
+		}
+		centre.cleanUp(ctx, run, name)
+		result, found := tuiChildInstanceResult(root, centre.instance, nil)
+		return c.controlCentreExit(root, centre.instance, result, found)
+	}
+	attachCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan bool, 1)
+	go func() {
+		ticker := time.NewTicker(centrePoll)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-attachCtx.Done():
+				done <- false
+				return
+			case <-ticker.C:
+				alive, err := centreChildAlive(attachCtx, centre.shell)
+				if err != nil || alive {
+					continue
+				}
+				centre.cleanUp(ctx, run, name)
+				done <- true
+				// Let tmux restore the screen during its usual detach.
+				select {
+				case <-attachCtx.Done():
+				case <-time.After(500 * time.Millisecond):
+					cancel()
+				}
+				return
+			}
+		}
+	}()
+
+	var terminal *term.State
+	input, ok := c.stdin.(*os.File)
+	if ok {
+		terminal, _ = term.GetState(int(input.Fd()))
+	}
+	err := attach(attachCtx, centre.id, c.stdin, c.stdout, c.stderr)
+	cancel()
+	died := <-done
+	if terminal != nil {
+		_ = term.Restore(int(input.Fd()), terminal)
+	}
+	// Attach can return first when the last pane exits. Check the child
+	// again before calling this a detach.
+	if !died && ctx.Err() == nil {
+		alive, checkErr := centreChildAlive(ctx, centre.shell)
+		died = checkErr == nil && !alive
+		if !died && err == nil && alive {
+			exe, _ := os.Executable()
+			fmt.Fprintln(c.stdout, stillRunningNotice(returnCommand(os.Args[0], exe, exec.LookPath)))
+		}
+	}
+	if died {
+		centre.cleanUp(ctx, run, name)
+		result, found := tuiChildInstanceResult(root, centre.instance, nil)
+		return c.controlCentreExit(root, centre.instance, result, found)
+	}
+	return err
+}
+
+func (s controlCentreSession) cleanUp(ctx context.Context, run centreCommand, name string) {
+	if s.id == "" {
+		return
+	}
+	check, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer stop()
+	// The pane shell normally saves status immediately after wait.
+	time.Sleep(100 * time.Millisecond)
+	current, _ := centreStatus(check, run, name)
+	if s.same(current) {
+		_ = s.kill(check, run)
+	}
+}
+
+func (c *command) controlCentreExit(root, instance string, result error, recorded bool) error {
+	if failure, ok := bugreport.AsReportable(result); ok {
+		failure.Err = fmt.Errorf("Marshal stopped unexpectedly (status %d). Your work is kept. Run `marshal tui` here to start again.", failure.ExitCode)
+		c.supervisedCrash = true
+		return failure
+	}
+	if result != nil {
+		return result
+	}
+	if recorded {
+		fmt.Fprintln(c.stderr, "Marshal exited. Your work is kept. Run `marshal tui` here to start again.")
+		return nil
+	}
+	c.supervisedCrash = true
+	failure := reportableTUIChild(1, nil, fmt.Errorf("Marshal stopped unexpectedly. Your work is kept. Run `marshal tui` here to start again."))
+	failure.ProjectRoot = root
+	failure.TUIInstance = instance
+	failure.At = time.Now()
+	failure.AutoReportBlocked = c.crashReportOptOut()
+	return failure
+}

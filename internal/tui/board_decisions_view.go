@@ -276,7 +276,11 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 	content = append(content, v.homeHeader(b.Top, cols), "")
 	for _, l := range body {
 		for _, p := range wrapWords(l, max(8, cols-2)) {
-			content = append(content, " "+p)
+			// A link the owner must copy is never cut: a word longer than
+			// the pane continues on the next line.
+			for _, piece := range hardWrap(p, max(8, cols-2)) {
+				content = append(content, " "+piece)
+			}
 		}
 		if l == "" {
 			content = append(content, "")
@@ -362,7 +366,9 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 		case review.contract && !review.ready:
 			out = append(out, "The review is being prepared.")
 		}
-		out = append(out, "Open the review in your browser to accept the architecture.")
+		if !strings.HasPrefix(d.Title, "Review and Accept revision ") {
+			out = append(out, "Open the review in your browser to accept the architecture.")
+		}
 	}
 	if confirming {
 		out = append(out, "", "A confirmation is open: Enter confirms, Esc cancels.")
@@ -448,6 +454,13 @@ func (w *Workspace) homeDecideKey() {
 	w.setPreferredDecision(key)
 	if _, _, ok := w.decisionFocusTarget(""); !ok {
 		w.setPreferredDecision("")
+		// An Accept that waits before its card is drawn (the Marshal's
+		// question in the chat comes first): o opens its review at once
+		// instead of saying there is nothing to decide.
+		if d, dok := w.v2DecisionNow(time.Now()); dok && d.kind == decisionArchitecture {
+			w.openArchitectureGate(d.gate)
+			return
+		}
 		w.setOutput(noCardNote(w.boardV2()), false)
 		return
 	}
@@ -492,4 +505,27 @@ func (w *Workspace) selectedInboxDecision() string {
 		}
 	}
 	return ""
+}
+
+// hardWrap splits s into pieces of at most width cells, so a long unbroken
+// word (a link) wraps instead of being truncated. Text that fits is returned
+// as is.
+func hardWrap(s string, width int) []string {
+	if width < 1 || VisibleLen(s) <= width {
+		return []string{s}
+	}
+	var out []string
+	cur, n := []rune{}, 0
+	for _, r := range s {
+		if n >= width {
+			out = append(out, string(cur))
+			cur, n = cur[:0], 0
+		}
+		cur = append(cur, r)
+		n++
+	}
+	if len(cur) > 0 {
+		out = append(out, string(cur))
+	}
+	return out
 }

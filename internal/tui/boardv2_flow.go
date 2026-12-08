@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -23,6 +24,7 @@ type flowIn struct {
 	version, project string
 	hasRun           bool
 	lastRun          bool
+	manualRuns       []finishedRun
 	panel            *MarshalPanel
 	run              marshal.Run
 	// v is the Board as the classic paint sees it: the run's Board with the
@@ -31,6 +33,8 @@ type flowIn struct {
 	v                   boardVisual
 	planning, goalGiven bool
 	chatStartFailed     bool
+	plannerError        string
+	goal                model.GoalContract
 	goalSince           time.Time
 	goalText            string // the goal the Marshal works on, before a run
 	milestone           *planningMark
@@ -40,8 +44,12 @@ type flowIn struct {
 	// manualTurn is the owner's next command in a Manual run with nothing
 	// running (marshal_manual_turn.go), nil otherwise.
 	manualTurn      *manualTurn
+	manualStop      *manualRefusal
 	archRev         int64
+	archPending     bool
+	archAnswering   bool
 	archAccepted    bool
+	archReviewReady bool
 	notes           []foldedNote
 	steps           []marshalStep
 	lastCall        time.Time
@@ -55,6 +63,7 @@ type flowIn struct {
 	chatWaiting     int
 	// chatAsked is set when the Marshal's last chat turn asked the owner
 	// something and the chat's input sits idle (chatAskedIn).
+	chatPrompt   string
 	chatAsked    bool
 	limits       map[string]int
 	globalCap    int
@@ -88,6 +97,8 @@ func (in flowIn) fixingPlan() bool {
 
 // stageNames are the Plan pipeline's stages as the Board names them.
 var stageNames = []string{"goal", "reqs", "design", "arch", "tasks", "build", "review", "merge"}
+
+const plannerBlockedText = "planning blocked by a provider error"
 
 const (
 	stageArch  = 3
@@ -134,50 +145,22 @@ func flowTop(in flowIn) vm.TopBar {
 	if in.hasRun {
 		b := in.v.board
 		t.Run = firstSet(firstLine(b.Run.Title), b.Run.ID)
-		for _, l := range b.Lanes {
-			if liveLane(l) {
-				t.Workers++
-			}
-		}
+		counts := boardWorkCounts(b)
+		t.Workers, t.Reviewing = counts.Workers, counts.Reviewing
 	}
 	t.State, t.StateTone = flowState(in)
 	return t
 }
 
-// marshalOwnStep is the step the Marshal itself runs on the tasks of b, with
-// no worker in it: a hand-in under review ("top-words in review"), an
-// accepted task being merged, or a finished worker's result being checked.
-// One task is named; several are counted. Empty when there is none.
-func marshalOwnStep(b boardmodel.Board) string {
-	var steps, checking []string
-	for _, t := range b.Tasks {
-		switch t.State {
-		case boardmodel.TaskReview:
-			steps = append(steps, cleanBoard(t.ID)+" in review")
-		case boardmodel.TaskAccepted:
-			steps = append(steps, cleanBoard(t.ID)+" accepted, merging")
-		case boardmodel.TaskWorking:
-			if b.Run.Driving && slices.Contains(b.Run.Checking, t.ID) && !b.Live(t.ID) {
-				checking = append(checking, cleanBoard(t.ID))
-			}
-		}
-	}
-	switch {
-	case len(steps) == 1:
-		return steps[0]
-	case len(steps) > 1:
-		return fmt.Sprintf("%d in review", len(steps))
-	case len(checking) == 1:
-		return "checking " + checking[0]
-	case len(checking) > 1:
-		return fmt.Sprintf("checking %d results", len(checking))
-	}
-	return ""
-}
-
 // flowState is the top bar's state word and its tone. With a run it is the
 // classic header's run word (board_stop.go runWord) in capitals.
 func flowState(in flowIn) (string, vm.Tone) {
+	if in.chatPrompt != "" {
+		return "YOUR TURN", vm.ToneWarn
+	}
+	if in.archPending && !in.archAnswering {
+		return "YOUR TURN", vm.ToneWarn
+	}
 	if in.lastRun {
 		return "READY", vm.ToneMuted
 	}
@@ -216,6 +199,10 @@ func flowState(in flowIn) (string, vm.Tone) {
 		return "YOUR TURN", vm.ToneWarn
 	}
 	phase, _, _ := in.v.runWord()
+	if in.run.ArchitectureProgress == marshal.ArchitectureContinuing &&
+		(phase == phaseRunning || phase == phaseReviewing || phase == phaseFinalCheck) {
+		return "CONTINUING", vm.ToneInfo
+	}
 	switch phase {
 	case phaseUserPaused:
 		return "PAUSED", vm.ToneWarn
@@ -242,7 +229,7 @@ func flowState(in flowIn) (string, vm.Tone) {
 }
 
 func (in flowIn) chatBlocksPlanning() bool {
-	return in.chatStartFailed && (!in.hasRun || runState(in.run, in.v.board) == marshal.Drafting && !in.v.board.Run.UserPaused)
+	return (in.chatStartFailed || in.plannerError != "") && (!in.hasRun || runState(in.run, in.v.board) == marshal.Drafting && !in.v.board.Run.UserPaused)
 }
 
 // flowNowLine is the NOW row. FromYou is never empty.
@@ -252,18 +239,33 @@ func flowNowLine(in flowIn) vm.NowLine {
 		n.Marshal += " · " + doing
 	}
 	n.Work = flowWork(in)
+	n.ManualDelivered = manualDeliveryShown(in)
+	n.ArchitecturePending = in.archPending
+	if manualUnverifiedDelivery(in.run) {
+		n.VerificationNext = manualVerifyDelivered
+	}
 	n.FromYou, n.FromYouOK = fromYou(in)
 	n.ChatAsked = n.FromYou == vm.ChatAskedLine
+	n.ChatPrompt = in.chatPrompt
 	return n
 }
 
 // flowDoing is what the Marshal does now, in a few words.
 func flowDoing(in flowIn) string {
+	if in.chatPrompt != "" {
+		return "waiting for you in the terminal chat"
+	}
 	if in.chatBlocksPlanning() {
+		if in.plannerError != "" {
+			return plannerBlockedText
+		}
 		return "chat couldn't start"
 	}
 	if in.lastRun {
 		return "waiting for a new goal"
+	}
+	if in.run.ArchitectureProgress != "" {
+		return in.run.ArchitectureProgress
 	}
 	var doing string
 	if in.fixingPlan() {
@@ -319,6 +321,12 @@ func flowDoing(in flowIn) string {
 		doing = "merging"
 	case marshal.Verifying:
 		doing = "final check"
+		for _, g := range in.v.gates {
+			if g.autoReview {
+				doing = "waiting for architecture review"
+				break
+			}
+		}
 	case marshal.AwaitingUser:
 		doing = "waiting for you"
 	case marshal.Closed:
@@ -339,14 +347,58 @@ func runState(run marshal.Run, b boardmodel.Board) marshal.RunState {
 	return b.Run.State
 }
 
-// flowWork is what the workers do: "8 running · 4 queued".
+func manualDeliveryShown(in flowIn) bool {
+	return manualUnverifiedDelivery(in.run) || in.run.State == marshal.Closed && in.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
+}
+
+func (in flowIn) otherManualRuns() []finishedRun {
+	id := ""
+	if in.panel != nil {
+		id = in.panel.RunID
+	}
+	return slices.DeleteFunc(slices.Clone(in.manualRuns), func(saved finishedRun) bool { return saved.panel.RunID == id })
+}
+
+// flowWork reports building, review and queued work.
 func flowWork(in flowIn) string {
+	work := flowRunWork(in)
+	other := in.otherManualRuns()
+	if len(other) == 0 {
+		return work
+	}
+	var merged, total int
+	for _, saved := range other {
+		c := countTasks(saved.panel.Board.Tasks)
+		merged, total = merged+c.merged, total+c.total
+	}
+	if in.hasRun && !in.lastRun {
+		work = "Current run · " + work
+	}
+	return fmt.Sprintf("%s · %d of %d merged in other runs (%d)", work, merged, total, len(other))
+}
+
+func flowRunWork(in flowIn) string {
+	completion := "merged"
+	if slices.ContainsFunc(in.v.board.Events, marshal.IntegrationReusedHead) {
+		completion = "complete"
+	}
+	if manualDeliveryShown(in) {
+		c := countTasks(in.v.board.Tasks)
+		where := "delivered"
+		if branch := strings.TrimPrefix(in.run.TargetRef, "refs/heads/"); branch != "" {
+			where += " to " + cleanBoard(branch)
+		}
+		text := fmt.Sprintf("%d of %d tasks %s · %s", c.merged, c.total, completion, where)
+		if manualUnverifiedDelivery(in.run) {
+			text += " · no passing final check"
+		} else if in.run.ManualVerificationCommit != "" {
+			text += " · final check passed"
+		}
+		return text
+	}
 	if in.lastRun {
 		c := countTasks(in.v.board.Tasks)
-		result := fmt.Sprintf("Last run: done · %d of %d merged", c.merged, c.total)
-		if manualUnverifiedDelivery(in.run) {
-			result += " (not verified)"
-		}
+		result := fmt.Sprintf("Last run: done · %d of %d %s", c.merged, c.total, completion)
 		if c.cancelled > 0 {
 			result += fmt.Sprintf(" · %d cancelled", c.cancelled)
 		}
@@ -364,12 +416,9 @@ func flowWork(in flowIn) string {
 	}
 	c := countTasks(in.v.board.Tasks)
 	var parts []string
-	if c.working > 0 {
-		parts = append(parts, fmt.Sprintf("%d running", c.working))
-	}
-	if c.review > 0 {
-		// One task in the Marshal's hands is named: "top-words in review".
-		parts = append(parts, marshalOwnStep(in.v.board))
+	counts := boardWorkCounts(in.v.board)
+	if counts.Workers > 0 || counts.Reviewing > 0 {
+		parts = append(parts, counts.WorkCounts())
 	}
 	if c.queued > 0 {
 		parts = append(parts, fmt.Sprintf("%d queued", c.queued))
@@ -381,12 +430,10 @@ func flowWork(in flowIn) string {
 		return strings.Join(parts, " · ")
 	}
 	if c.total > 0 && c.merged == c.total-c.cancelled {
-		if manualUnverifiedDelivery(in.run) {
-			// Closed by the owner without the final check (Manual): the
-			// Board never calls that work verified.
-			return fmt.Sprintf("all %d merged (not verified)", c.merged)
+		if c.cancelled > 0 {
+			return fmt.Sprintf("%d of %d %s · %d cancelled", c.merged, c.total, completion, c.cancelled)
 		}
-		return fmt.Sprintf("all %d merged", c.merged)
+		return fmt.Sprintf("all %d %s", c.merged, completion)
 	}
 	return "none running"
 }
@@ -418,7 +465,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 		}
 		ref = ""
 	}
-	for _, it := range v.board.Inbox {
+	for _, it := range planApprovalFirst(v.board.Inbox, v.gates) {
 		ref = v2RefInbox + it.Request.Key()
 		line := inboxAskLine(it)
 		if in.manual && marshal.ManualSafeguardsOptional && it.Kind == boardmodel.InboxMemory {
@@ -430,9 +477,13 @@ func ownerAsks(in flowIn) []ownerAsk {
 		add(true, line)
 	}
 	for _, g := range v.gates {
-		if !g.sent {
+		if !g.sent && !g.next {
 			ref = v2RefGate + g.key
-			add(true, g.kind+" "+g.title)
+			if g.autoReview {
+				add(true, g.title)
+			} else {
+				add(true, g.kind+" "+g.title)
+			}
 		}
 	}
 	// The owner cards, in the decision card's order (ownerCardOrder).
@@ -493,16 +544,18 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 	r := it.Request
 	object := firstSet(firstLine(r.Object), it.Canonical)
 	var line string
-	switch it.Kind {
-	case boardmodel.InboxEgress:
+	switch {
+	case it.PlanReviewChoice():
+		line = "approve the plan with reduced review?"
+	case it.Kind == boardmodel.InboxEgress:
 		line = "allow network access to " + object
-	case boardmodel.InboxTool:
+	case it.Kind == boardmodel.InboxTool:
 		line = "allow the Marshal's tool " + object
-	case boardmodel.InboxRead:
+	case it.Kind == boardmodel.InboxRead:
 		line = "allow reading " + object
-	case boardmodel.InboxCredential:
+	case it.Kind == boardmodel.InboxCredential:
 		line = "allow credential " + object
-	case boardmodel.InboxMemory:
+	case it.Kind == boardmodel.InboxMemory:
 		line = "keep memory " + object
 	default:
 		line = "confirm " + object
@@ -515,8 +568,22 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 
 // fromYou is the NOW row's "from you": the first thing that waits for the
 // owner (and how many more), or "nothing" with the next expected ask.
+const manualVerifyDelivered = "Run the approved checks on the delivered commit to verify it"
+
 func fromYou(in flowIn) (string, bool) {
+	if in.chatPrompt != "" {
+		return in.chatPrompt, false
+	}
+	if in.archPending && !in.archAnswering {
+		return "Accept the architecture", false
+	}
+	if manualUnverifiedDelivery(in.run) {
+		return manualVerifyDelivered, true
+	}
 	if in.chatBlocksPlanning() {
+		if in.plannerError != "" {
+			return "Fix the provider or switch planners (m). The planner said: " + in.plannerError, false
+		}
 		return "retry the Marshal chat with m in the terminal", false
 	}
 	asks := ownerAsks(in)
@@ -584,6 +651,12 @@ func nextAsk(in flowIn) string {
 // flowInbox is the Inbox pane.
 func flowInbox(in flowIn) vm.Inbox {
 	ib := vm.Inbox{Count: in.v.inboxCount(), Next: nextAsk(in)}
+	for _, gate := range in.v.gates {
+		if gate.next {
+			ib.Next = gate.title
+			break
+		}
+	}
 	for _, a := range ownerAsks(in) {
 		if a.inbox {
 			ib.Lines = append(ib.Lines, a.line)
@@ -610,8 +683,18 @@ func flowPlan(in flowIn) vm.Plan {
 		return p
 	}
 	p.Done, p.Active, p.Waiting, p.Total = c.merged, c.working+c.review, c.queued+c.parked, c.total
-	if c.total > 0 {
-		p.Title = countOf(c.total, "task")
+	for _, saved := range in.otherManualRuns() {
+		counts := countTasks(saved.panel.Board.Tasks)
+		p.Done += counts.merged
+		p.Active += counts.working + counts.review
+		p.Waiting += counts.queued + counts.parked
+		p.Total += counts.total
+	}
+	if p.Total > 0 {
+		p.Title = countOf(p.Total, "task")
+	}
+	if other := in.otherManualRuns(); len(other) != 0 {
+		p.Title += fmt.Sprintf(" across %d runs", len(other)+1)
 	}
 	if !b.Run.Started.IsZero() {
 		p.Accepted = "accepted"
@@ -686,12 +769,22 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 			s.State = "done"
 		case i == cur:
 			s.State, s.Note = "current", note
+			if in.chatBlocksPlanning() && in.plannerError != "" {
+				s.Note = "blocked by provider"
+			}
 		}
 		if in.manual && s.State == "done" && manualStageSkipped(in, i) {
 			s.State = "skipped"
+			if i == stageRev {
+				s.Note = "Some tasks lack a recorded review"
+			}
 		}
 		if i == stageArch && in.archRev > 0 && (in.archAccepted || s.State != "todo") {
 			s.Note = strings.TrimSpace(fmt.Sprintf("rev %d %s", in.archRev, s.Note))
+			s.ReviewReady = in.archReviewReady && s.State == "current"
+		}
+		if i == stageArch && in.run.ArchitectureProgress != "" {
+			s.State, s.Note = "current", in.run.ArchitectureProgress
 		}
 		if i == stageBuild && s.State == "done" && c.total > 0 {
 			s.Note = fmt.Sprintf("%d/%d", c.merged, c.total)
@@ -746,7 +839,7 @@ func throughput(evs []events.Event, runID string, now time.Time) ([]int, int) {
 	out := make([]int, buckets)
 	total := 0
 	for _, e := range evs {
-		if e.Type != events.EventTypeMarshalTaskMerged || (runID != "" && e.RunID != runID) {
+		if e.Type != events.EventTypeMarshalTaskMerged || marshal.IntegrationReusedHead(e) || (runID != "" && e.RunID != runID) {
 			continue
 		}
 		age := now.Sub(e.At)
@@ -872,6 +965,13 @@ func flowTasks(in flowIn) []vm.Task {
 		state[t.ID] = t.State
 	}
 	reviewers := taskReviewers(b.Events)
+	reviewed := manualReviewEvidence(b.Events)
+	alreadyPresent := map[string]bool{}
+	for _, e := range b.Events {
+		if e.Type == events.EventTypeMarshalTaskMerged {
+			alreadyPresent[e.TaskID] = marshal.IntegrationReusedHead(e)
+		}
+	}
 	approvals := pendingApprovals(in)
 	rows := slices.Clone(b.Tasks)
 	slices.SortStableFunc(rows, func(x, y boardmodel.TaskRow) int { return cmp.Compare(x.ID, y.ID) })
@@ -885,6 +985,9 @@ func flowTasks(in flowIn) []vm.Task {
 		switch t.State {
 		case boardmodel.TaskMerged:
 			row.State = "merged"
+			if alreadyPresent[t.ID] {
+				row.Note = "Already integrated"
+			}
 		case boardmodel.TaskReview:
 			row.State = "review"
 		case boardmodel.TaskAccepted:
@@ -894,9 +997,13 @@ func flowTasks(in flowIn) []vm.Task {
 			if b.Run.Driving && slices.Contains(b.Run.Checking, t.ID) && !b.Live(t.ID) {
 				// Its worker has finished: the Marshal checks the result.
 				row.Note = "worker done, checking the result"
+			} else if !b.Run.Driving && !b.Live(t.ID) && !b.Run.UserPaused {
+				// The worker is gone and nothing drives the run (a restart):
+				// it is not building, it restarts when the run continues.
+				row.State, row.Note = "waiting", "interrupted · restarting"
 			}
 		case boardmodel.TaskRework:
-			row.State, row.Note = "building", fmt.Sprintf("rework %d", max(1, t.Returns))
+			row.State, row.Note = "waiting", fmt.Sprintf("rework %d queued", max(1, t.Returns))
 		case boardmodel.TaskParked:
 			row.State, row.Note = "waiting", "stuck: needs you"
 		case boardmodel.TaskCancelled:
@@ -908,7 +1015,7 @@ func flowTasks(in flowIn) []vm.Task {
 		if row.State == "building" {
 			row.Provider = laneWait(b, t.ID)
 		}
-		if (row.State == "review" || row.State == "merged") && row.Reviewer == "" {
+		if (row.State == "review" || row.State == "merged") && row.Reviewer == "" && (!in.manual || reviewed[t.ID]) {
 			row.Reviewer = "marshal"
 		}
 		out = append(out, row)
@@ -978,7 +1085,16 @@ func taskReviewers(evs []events.Event) map[string]string {
 // background notes, newest first, equal events within foldWindow folded.
 func flowActivity(in flowIn) []vm.Event {
 	var evs []vm.Event
+	unchanged := map[events.Sequence]bool{}
+	for _, e := range in.v.board.Events {
+		if marshal.IntegrationReusedHead(e) {
+			unchanged[e.Sequence] = true
+		}
+	}
 	for _, l := range in.v.board.Activity {
+		if l.Type == events.EventTypeMarshalTaskMerged && unchanged[l.Seq] {
+			l.Word = "was already integrated"
+		}
 		if e, ok := activityEvent(l); ok {
 			evs = append(evs, e)
 		}
@@ -996,7 +1112,7 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 	subject := firstSet(l.TaskID, l.Subject)
 	switch l.Type {
 	case events.EventTypeMarshalTaskMerged:
-		e.Kind, e.Tone, e.Text = "merge", vm.ToneOK, subject+" merged"
+		e.Kind, e.Tone, e.Text = "merge", vm.ToneOK, subject+" "+firstSet(l.Word, "merged")
 	case events.EventTypeMarshalRunClosed:
 		e.Kind, e.Tone, e.Text = "merge", vm.ToneOK, "run closed"
 	case events.EventTypeMarshalTaskAccepted:
@@ -1004,7 +1120,7 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 	case events.EventTypeMarshalTaskHandedIn:
 		e.Kind, e.Tone, e.Text = "review", vm.ToneVio, subject+" handed in for review"
 	case events.EventTypeMarshalTaskReturned:
-		e.Kind, e.Tone, e.Text = "review", vm.ToneWarn, subject+" returned"
+		e.Kind, e.Tone, e.Text = "review", vm.ToneWarn, subject+" "+firstSet(l.Word, "returned")
 	case events.EventTypeMarshalTaskReassigned:
 		e.Kind, e.Tone, e.Text = "review", vm.ToneWarn, subject+" moved to another worker"
 	case events.EventTypeMarshalTaskDispatched:
@@ -1198,9 +1314,8 @@ func runStopWaiting(in flowIn) *vm.Waiting {
 	return nil
 }
 
-// taskWaiting is why task t does not move, nil while it builds unblocked
-// or is done. Every waiting state names a code; one Marshal has not said a
-// cause for is WaitUnknown with where to look.
+// taskWaiting uses the run's admission rules for queued tasks, including
+// worker slots that are still reserved while exit proof is pending.
 func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[string]boardmodel.TaskState, approvals map[string]app.ApprovalNoticeView) *vm.Waiting {
 	if a, ok := approvals[t.ID]; ok && t.State != boardmodel.TaskMerged && t.State != boardmodel.TaskCancelled {
 		return approvalWait(a)
@@ -1238,16 +1353,61 @@ func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[strin
 		}
 		return nil
 	}
+	if w := runStopWaiting(in); w != nil {
+		return w
+	}
+	if change := in.v.change; change != nil && slices.Contains(change.held, t.ID) {
+		return &vm.Waiting{Code: vm.WaitOwner, Label: "waits for your decision on the plan change", Source: "run", Inspect: "Inbox"}
+	}
+	if in.run.CommandFence != "" {
+		return &vm.Waiting{Code: vm.WaitAdmission, Label: "waits for the run command to finish", Source: "run", Inspect: inspectStatus}
+	}
+	// A temporary lane cap applies to all new workers. Provider and other
+	// runtime holds apply to the task named in the admission.
+	if h := in.hold(); h != nil && (h.TaskID == t.ID || h.Code == app.AdmissionCapacity && h.Provider == "" && h.EffectiveCap > 0) {
+		return holdWait(*h)
+	}
+	if in.run.State == marshal.Drafting {
+		return &vm.Waiting{Code: vm.WaitOwner, Label: "waits for plan approval", Source: "run", Inspect: "Inbox"}
+	}
+	ready := false
+	for i, task := range in.run.Tasks {
+		if task.PlanTaskID != t.ID {
+			continue
+		}
+		adm := app.EvaluateDispatchAdmission(in.run, task, i)
+		if !adm.Allowed {
+			w := holdWait(adm)
+			if adm.Code == app.AdmissionSerialPlan && w.BlockerID != "" {
+				switch state[w.BlockerID] {
+				case boardmodel.TaskReview:
+					w.Code, w.Label = vm.WaitReviewQueue, "waits for review and merge of "+w.BlockerID
+				case boardmodel.TaskAccepted:
+					w.Code, w.Label = vm.WaitVerification, "waits for merge of "+w.BlockerID
+				default:
+					w.Label += ": " + w.BlockerID
+				}
+			}
+			return w
+		}
+		ready = true
+		break
+	}
 	if open := openDeps(deps, state); len(open) > 0 {
 		return &vm.Waiting{Code: vm.WaitDependency, Label: waitsOn(deps, state), BlockerID: open[0], Source: "plan", Inspect: "task " + open[0]}
 	}
-	// A held launch explains its own task, and every queued task when it
-	// is the lane cap that holds it.
-	if h := in.hold(); h != nil && (h.TaskID == t.ID || h.Code == app.AdmissionCapacity) {
-		return holdWait(*h)
-	}
-	if w := runStopWaiting(in); w != nil {
-		return w
+	if in.v.board.Run.Driving {
+		for _, task := range in.run.Tasks {
+			switch {
+			case in.run.State == marshal.Reviewing && task.State == marshal.HandedIn:
+				return &vm.Waiting{Code: vm.WaitReviewQueue, Label: "waits for review of " + task.PlanTaskID, BlockerID: task.PlanTaskID, Source: "run", Inspect: inspectStatus}
+			case in.run.State == marshal.Merging && task.State == marshal.Accepted:
+				return &vm.Waiting{Code: vm.WaitVerification, Label: "waits for merge of " + task.PlanTaskID, BlockerID: task.PlanTaskID, Source: "run", Inspect: inspectStatus}
+			}
+		}
+		if ready {
+			return &vm.Waiting{Code: vm.WaitAdmission, Label: "ready for dispatch", Source: "run", Inspect: inspectStatus}
+		}
 	}
 	return &vm.Waiting{Code: vm.WaitUnknown, Label: "queued: Marshal has not said why it waits", Source: "board", Inspect: inspectStatus}
 }
@@ -1365,6 +1525,14 @@ func manualStageSkipped(in flowIn, i int) bool {
 	switch i {
 	case stageArch:
 		return in.archRev == 0
+	case stageRev:
+		reviewed := manualReviewEvidence(in.v.board.Events)
+		for _, task := range in.run.Tasks {
+			if task.State == marshal.Merged && !reviewed[task.PlanTaskID] {
+				return true
+			}
+		}
+		return len(in.run.Tasks) == 0
 	case 1:
 		return (in.hasRun || marshal.ManualSafeguardsOptional) &&
 			(in.run.Pack == nil || strings.TrimSpace(in.run.Pack.Requirements) == "")
@@ -1372,4 +1540,19 @@ func manualStageSkipped(in flowIn, i int) bool {
 		return (in.hasRun || marshal.ManualSafeguardsOptional) && in.run.DesignReview == nil
 	}
 	return false
+}
+
+// manualReviewEvidence records reviews of the hand-in that reached acceptance.
+// An owner can accept a hand-in without review in default-edition Manual mode.
+func manualReviewEvidence(history []events.Event) map[string]bool {
+	reviewed := map[string]bool{}
+	for _, e := range history {
+		switch e.Type {
+		case events.EventTypeMarshalTaskHandedIn:
+			delete(reviewed, e.TaskID)
+		case events.EventTypeMarshalTaskAccepted:
+			reviewed[e.TaskID] = e.Data["review_omitted"] != true
+		}
+	}
+	return reviewed
 }

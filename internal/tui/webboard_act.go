@@ -172,7 +172,8 @@ func (w *Workspace) webActNow(a webboard.Action) (_ webboard.Result, started boo
 	case "say":
 		return w.webSay(a.Text), false, 0
 	case "decide":
-		if f.Paused != nil || a.Choice == "card/dismiss" {
+		openReview := editionExtreme && a.Choice == "architecture.open" && f.Decision != nil && f.Decision.Kind == decisionArchitecture
+		if (f.Paused != nil && !openReview) || a.Choice == "card/dismiss" {
 			return w.webCardAction(f, a)
 		}
 		return w.webDecide(f, a), false, 0

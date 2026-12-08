@@ -2,7 +2,7 @@
 // Keep this independent of browser downloads so local Go tests can run it.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 class Element {
-  constructor(tag='div'){this.tagName=tag;this.localName=tag;this.children=[];this.attributes={};this.dataset={};this.style={};this.hidden=false;this.value='';this.textContent='';this.className='';this.options=[{},{}];this.classList={remove:name=>{this.className=this.className.split(' ').filter(n=>n!==name).join(' ');},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
+  constructor(tag='div'){this.tagName=tag;this.localName=tag;this.children=[];this.attributes={};this.dataset={};this.style={};this.hidden=false;this.value='';this.textContent='';this.className='';this.options=[{},{},{}];this.classList={remove:name=>{this.className=this.className.split(' ').filter(n=>n!==name).join(' ');},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
   contains(item){return this===item||this.children.some(child=>child.contains?.(item));}
   get firstChild(){return this.children[0];}
   querySelectorAll(selector){const out=[],walk=n=>{for(const c of n.children||[]){if(c&&typeof c==='object'&&matchesSelector(c,selector))out.push(c);walk(c);}};walk(this);return out;}
@@ -10,7 +10,7 @@ class Element {
   getAttribute(k){return this.attributes[k];}
   toggleAttribute(k,on){if(on)this.attributes[k]='';else delete this.attributes[k];}
   setAttribute(k,v){this.attributes[k]=String(v);if(k==='class')this.className=v;if(k.startsWith('data-'))this.dataset[k.slice(5)]=v;}
-  append(...items){for(const item of items)Object.defineProperty(item,'parentNode',{value:this,writable:true,configurable:true});this.children.push(...items);} replaceChildren(...items){this.children=[];this.append(...items);} focus(){} remove(){if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(n=>n!==this);} querySelector(){return null;} getComputedTextLength(){return 0;}
+  append(...items){for(const item of items)Object.defineProperty(item,'parentNode',{value:this,writable:true,configurable:true});this.children.push(...items);} replaceChildren(...items){this.children=[];this.append(...items);} focus(){} click(){this.onclick?.();} remove(){if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(n=>n!==this);} querySelector(){return null;} getComputedTextLength(){return 0;}
 }
 // Enough of CSS selectors for the page: [attr], [attr=value], .class and tag, comma-separated.
 function matchesSelector(n,selector){return selector.split(',').some(one=>{one=one.trim();const m=/^\[([\w-]+)(?:=["']?([^"'\]]*)["']?)?\]$/.exec(one);if(m){const v=m[1].startsWith('data-')?n.dataset?.[m[1].slice(5)]:n.attributes?.[m[1]];return m[2]===undefined?v!==undefined&&v!=='':String(v)===m[2];}if(one.startsWith('.'))return String(n.className||'').split(' ').includes(one.slice(1));return n.tagName===one;});}
@@ -173,7 +173,7 @@ assert.equal(run('view'),'code:added');assert.equal(get('area').disabled,false);
 part('file-1').onclick({detail:1,shiftKey:true});
 assert.equal(get('editor').hidden,false);assert.equal(get('decl-row').hidden,false);assert.ok(get('selection-meta').textContent.includes('a.go'));
 const posts=[];context.fetch=async(url,opt)=>{const body=JSON.parse(opt.body);posts.push(body);const next=JSON.parse(JSON.stringify(run('state')));next.comments.push({id:'c'+posts.length,target:body.target,...(body.derived?{derived:{part:'added',elements:body.derived.items.map(i=>({kind:i.to?'connection':'file',...i})),breadcrumb:['added','pkg','a.go'],note:'derived from code, not reviewed'}}:{}),request_type:body.request_type,comment:body.comment,status:'queued',resolved:false});return {ok:true,json:async()=>next};};
-get('request-text').value='Why does a.go use b.go?';get('decl-name').value='Serve';await get('submit').onclick();
+get('request-type').value='comment';get('request-text').value='Why does a.go use b.go?';get('decl-name').value='Serve';await get('submit').onclick();
 const sent=posts.at(-1);
 assert.deepEqual(sent.derived,{part:'added',items:[{path:'pkg/a.go'}],name:'Serve'});
 assert.equal(sent.target.kind,'component');assert.equal(sent.target.id,'added');assert.equal(sent.target.diagram_id,'architecture');
@@ -181,7 +181,7 @@ assert.ok(part('file-1').children.some(n=>n.className==='feedback-dot'),'open de
 assert.ok(!part('file-2').children.some(n=>n.className==='feedback-dot'));
 assert.ok(run("acceptBlocker()!==t('accept_wait_reply')&&acceptBlocker()!==t('accept_open_request')"),'an open derived request never blocks Accept');
 run('closeEditor()');run(`state.comments=state.comments.map(c=>({...c,status:'answered',resolved:true}));target={kind:'area',diagram_id:view,layout_version:'derived-v1',rect:{x:0,y:0,width:600,height:200},component_ids:['file-1','file-2'],connection_ids:['use-1']};openEditor()`);
-get('request-text').value='Explain these files';await get('submit').onclick();
+get('request-type').value='comment';get('request-text').value='Explain these files';await get('submit').onclick();
 assert.deepEqual(posts.at(-1).derived,{part:'added',items:[{path:'pkg/a.go'},{path:'pkg/b.go'},{path:'pkg/a.go',to:'pkg/b.go'}]});
 run('renderHistory()');assert.ok(JSON.stringify(get('history-list').children.at(-1).children).includes('pkg/a.go'));
 // A reviewed part opened into its derived level keeps a reviewed panel: no
@@ -191,7 +191,7 @@ const prevFetch=context.fetch;context.fetch=async(url,opt)=>String(url).startsWi
 part('current').onclick({detail:1});for(let i=0;i<6;i++)await tick();
 assert.equal(run('view'),'code:current');assert.equal(get('editor').hidden,false);assert.equal(run('target.id'),'current');assert.equal(run('target.diagram_id'),'architecture');
 assert.equal(get('decl-row').hidden,true);assert.ok(!get('selection-meta').textContent.includes('Derived'));
-get('request-text').value='Is this part still needed?';await get('submit').onclick();
+get('request-type').value='comment';get('request-text').value='Is this part still needed?';await get('submit').onclick();
 assert.equal(posts.at(-1).derived,undefined);assert.equal(posts.at(-1).target.id,'current');assert.equal(posts.at(-1).target.diagram_id,'architecture');
 context.fetch=prevFetch;
 run(`closeEditor();state.comments=[];advanced=false;path=[];derivedView=null;draw()`);
@@ -263,14 +263,7 @@ assert.equal(run('selectedHistory'),null);
 
 })().catch(e=>{console.error(e);process.exit(1);});
 
-// Every area has a label even when two columns share the Interfaces role.
-context.areaColumns=[['entry'],['cli','tui'],['config','api','browser-html'],['store'],['foundation']];
-const areaNames=run('bandNames(areaColumns)');
-assert.equal(areaNames.length,5);
-assert.ok(areaNames.every(n=>n.trim()),`unlabelled architecture area: ${JSON.stringify(areaNames)}`);
-
-// Exercise the default and its failure path independently of Chromium. The SVG
-// double supplies the same element IDs and attributes as the renderer endpoint.
+// The optional Roomy layout and its failure path are independent of Chromium.
 async function checkRoomy(fail){
  const elements=new Map(),get=id=>{
   if(id==='roomy-svg'||id==='logic-svg'){const svg=get('roomy-canvas').firstChild;return (svg?.id||svg?.getAttribute('id'))===id?svg:null;}
@@ -280,7 +273,7 @@ async function checkRoomy(fail){
   return elements.get(id);
  };
  const doc={...document,getElementById:get,querySelector:get,body:new Element(),documentElement:{},importNode:svg=>svg};
- const context=pageContext(doc,'?token=fixture-token'),run=code=>vm.runInContext(code,context);
+ const context=pageContext(doc,'?token=fixture-token&layout=roomy'),run=code=>vm.runInContext(code,context);
  const architecture=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));
  const child={id:'inside',name:'Nested part',parent:'edited'};
  architecture.architecture.components.push(child);
@@ -447,7 +440,6 @@ async function checkRoomy(fail){
  run("roomyPointerUp({pointerId:2});roomyPointerUp({pointerId:3})");
  await new Promise(r=>setTimeout(r,1));
  get('zoom-actual').onclick();
- get('fit').onclick();assert.equal(get('zoom-level').textContent,'50%');
  get('zoom-actual').onclick();assert.equal(get('zoom-level').textContent,'100%');
  const mini=get('minimap');mini.createSVGPoint=()=>({matrixTransform(){return{x:this.x,y:this.y};}});
  mini.getScreenCTM=()=>({inverse(){}});
@@ -455,6 +447,10 @@ async function checkRoomy(fail){
  assert.equal(host.scrollLeft,155);assert.equal(host.scrollTop,140);
  assert.equal(get('minimap-view').getAttribute('x'),'155');
  host.scrollLeft=20;host.onscroll();assert.equal(get('minimap-view').getAttribute('x'),'20');
+ get('fit').onclick();
+ assert.equal(get('roomy-canvas').hidden,true,'Fit switches to the readable Classic layout');
+ assert.ok(parseInt(get('zoom-level').textContent)>=75);
+ get('layout-mode').onclick();await run('roomyPending');
  const markers=()=>get('roomy-svg').querySelector('.workspace-markers').children;
  const findMarker=label=>markers().find(n=>n.getAttribute('aria-label').includes(label));
  const block=findMarker('Service distant · 2 findings'),edge=findMarker('Trafic en cours · 1 finding');
@@ -597,7 +593,8 @@ async function checkRoomy(fail){
  assert.equal(posts.at(-1).action,'approve');
  assert.equal(posts.at(-1).revision,5);
  assert.equal(posts.at(-1).digest,'replacement-digest');
- assert.equal(get('accepted-banner').hidden,false);
+ assert.equal(get('approve').textContent,'✓ Accepted');
+ assert.equal(get('message').textContent,'');
 }
 async function checkRequestControls(){
  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
@@ -653,6 +650,13 @@ async function checkRequestControls(){
   assert.equal(get('withdraw').hidden,false);
   assert.equal(get('retry').hidden,false);
  }
+ const questions=['Which part should own the compatibility behavior?', 'Should the existing API stay available?'];
+ Object.assign(saved.comments[0],{status:'needs_clarification',reply:'Two details are needed.',questions});
+ run('draw();showResults()');
+ assert.equal(get('result').textContent,['Two details are needed.',...questions.map((q,i)=>`${i+1}. ${q}`)].join('\n\n'));
+ assert.equal(get('request-type').value,'');
+ assert.equal(get('request-type').disabled,false);
+ assert.equal(get('submit').textContent,'Send answer');
  const requestFetch=context.fetch;
  context.fetch=async(url,opt)=>{
   const body=JSON.parse(opt.body);
@@ -663,7 +667,8 @@ async function checkRequestControls(){
   return {ok:true,json:async()=>({...saved,approved:true})};
  };
  await get('approve').onclick();
- assert.equal(get('accepted-banner').hidden,false);
+ assert.equal(get('approve').textContent,'✓ Accepted');
+ assert.equal(get('message').textContent,'');
  context.fetch=requestFetch;
  saved.manual=false;
  run('state=requestState');
@@ -682,4 +687,110 @@ async function checkRequestControls(){
  assert.equal(get('approve').disabled,false);
  assert.equal(get('busy').textContent,'');
 }
-checkRoomy(false).then(()=>checkRoomy(true)).then(checkRequestControls).catch(e=>{console.error(e);process.exit(1);});
+async function checkClarificationRevision(){
+ const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
+ const doc={...document,getElementById:get,querySelector:get,body:new Element(),documentElement:{}};
+ const context=pageContext(doc,'?layout=classic');
+ vm.runInContext(script,context);
+ const run=code=>vm.runInContext(code,context),saved=JSON.parse(JSON.stringify(fixture));
+ // A model-drafted map has no contract revision.
+ delete saved.base_revision;
+ delete saved.architecture.source_contract;
+ const anchor={kind:'component',id:'current',diagram_id:'architecture',layout_version:saved.layouts.architecture.version};
+ const request={id:'question',target:anchor,request_type:'comment',comment:'Rename this part.',status:'needs_clarification',
+   reply:'Please resend it as a change request.',questions:['What name should this part use?'],resolved:false};
+ saved.comments=[request];
+ let current=saved,post;
+ context.requestState=saved;
+ context.fetch=async(url,opt)=>{
+  if(url!=='/api/review')return {ok:true,json:async()=>({})};
+  if(opt.method==='POST'){
+   post=JSON.parse(opt.body);
+   current={...saved,comments:[{...request,resolved:true,superseded_by:'answer'},
+     {...request,id:'answer',status:'running',followup_to:request.id}]};
+  }
+  return {ok:true,json:async()=>current};
+ };
+ run('state=requestState;draw()');
+ const historyRequests=get('history-list').children.find(li=>li.children.some(child=>child.id==='history-requests'));
+ const answer=historyRequests.children[1].children[0].children.find(button=>button.textContent==='Answer questions');
+ await answer.onclick();
+ assert.match(get('result').textContent,/What name should this part use\?/);
+ get('request-text').value='Use the name Public interface.';
+ await get('resend-change').onclick();
+ assert.equal(post.followup_to,request.id);
+ assert.deepEqual(post.target,anchor);
+ assert.equal(post.request_type,'change');
+ assert.equal(get('approve').disabled,true);
+ current={...current,revision:5,digest:'new-digest',comments:[current.comments[0],
+   {...current.comments[1],status:'proposed_change',resolved:true,reply:'Renamed the part.'}]};
+ await run('refresh()');
+ assert.equal(get('revision-bar').textContent,'rev 4 → 5 · proposed',get('message').textContent);
+ assert.equal(get('approve').disabled,false,'the new proposal is ready for Accept');
+}
+async function checkRequestScope(){
+ const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
+ const doc={...document,getElementById:get,querySelector:get,body:new Element(),documentElement:{}};
+ const context=pageContext(doc,'?layout=classic');
+ vm.runInContext(script,context);
+ const run=code=>vm.runInContext(code,context),saved=JSON.parse(JSON.stringify(fixture));
+ const ids=saved.architecture.components.map(c=>c.id);
+ const [a,b]=['current','edited'];
+ const anchor=id=>({kind:'component',id,diagram_id:'architecture',layout_version:saved.layouts.architecture.version});
+ saved.comments=[{id:'q-a',target:anchor(a),request_type:'change',comment:'Rename it.',status:'needs_clarification',
+   reply:'Which name?',questions:['Which name?'],resolved:false}];
+ let posts=[];
+ context.requestState=saved;
+ context.fetch=async(url,opt)=>{
+  if(url!=='/api/review')return {ok:true,json:async()=>({})};
+  if(opt?.method==='POST'){
+   const body=JSON.parse(opt.body);posts.push(body);
+   saved.comments=[...saved.comments,{id:'n'+posts.length,target:body.target,request_type:body.request_type,comment:body.comment,
+     status:'answered',reply:'Done.',resolved:true,...(body.followup_to?{followup_to:body.followup_to}:{})}];
+  }
+  return {ok:true,json:async()=>saved};
+ };
+ // R1: a placeholder, then the two real choices, each with its own label.
+ run('state=requestState;draw();localize()');
+ assert.deepEqual(get('request-type').options.map(o=>o.textContent),['Choose…','Comment','Change request']);
+ // R2: the thread belongs to its own part only.
+ run(`openElement('component','${a}')`);
+ assert.equal(get('submit').textContent,'Send answer');
+ assert.match(get('result').textContent,/Which name\?/);
+ assert.match(get('request-about').textContent,/^Answer about: Current part/);
+ run('closeEditor()');
+ run(`openElement('component','${b}')`);
+ assert.equal(get('submit').textContent,'Submit to Marshal');
+ assert.equal(get('result').textContent,'');
+ assert.match(get('request-about').textContent,/^Request about: /);
+ assert.equal(get('withdraw').hidden,true);
+ assert.match(get('other-requests').textContent,/1 open request on another part/);
+ assert.equal(get('other-requests').hidden,false);
+ // A fresh request on B is a new request, not an answer to A.
+ get('request-type').value='change';get('request-text').value='Rename B.';
+ await get('submit').onclick();
+ assert.equal(posts.length,1);
+ assert.equal(posts[0].followup_to,undefined);
+ assert.equal(posts[0].target.id,b);
+ assert.match(get('message').textContent,/Marshal answered/);
+ // The jump list opens A's thread, where Send answer names its part.
+ run(`openElement('component','${b}')`);
+ await get('other-requests').children.find(x=>x.tagName==='button').onclick();
+ assert.equal(get('target-title').textContent,'Current part');
+ assert.equal(get('submit').textContent,'Send answer');
+ // Withdraw closes that thread and the form returns to a fresh request.
+ saved.comments[0].resolved=false;
+ context.fetch=async(url,opt)=>{
+  const body=JSON.parse(opt.body);
+  if(body.action==='withdraw')saved.comments[0]={...saved.comments[0],withdrawn:true,resolved:true};
+  return {ok:true,json:async()=>saved};
+ };
+ await get('withdraw').onclick();
+ assert.equal(get('submit').textContent,'Submit to Marshal');
+ // R4/R5: an unchosen type is reported inside the panel, never silently.
+ get('request-text').value='Something';
+ await get('submit').onclick();
+ assert.equal(get('form-error').textContent,'Choose Comment or Change request first.');
+ assert.equal(get('form-error').hidden,false);
+}
+checkRoomy(false).then(()=>checkRoomy(true)).then(checkRequestControls).then(checkClarificationRevision).then(checkRequestScope).catch(e=>{console.error(e);process.exit(1);});

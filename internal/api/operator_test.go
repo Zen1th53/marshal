@@ -54,7 +54,7 @@ func TestOperatorBoardLinkRequiresCredential(t *testing.T) {
 	s := NewConfinedOperatorServer(runtime, nil, credential).WithBoardLinks(func() (string, error) {
 		calls++
 		return "http://127.0.0.1:1234/?t=one-use", nil
-	})
+	}, func() bool { return true })
 	for _, token := range []string{"", "Bearer invalid", "Bearer " + secret} {
 		req := httptest.NewRequest("POST", "/v1/operator/board/link", nil)
 		req.Header.Set("Authorization", token)
@@ -68,6 +68,23 @@ func TestOperatorBoardLinkRequiresCredential(t *testing.T) {
 			t.Fatalf("unauthenticated link: %d calls=%d", response.Code, calls)
 		}
 	}
+	for _, token := range []string{"", "Bearer " + secret} {
+		req := httptest.NewRequest("GET", operatorBoardStatusPath, nil)
+		req.Header.Set("Authorization", token)
+		response := httptest.NewRecorder()
+		s.operator.ServeHTTP(response, req)
+		if token != "" {
+			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"LinkReused":true`) {
+				t.Fatalf("operator replay status: %d %s", response.Code, response.Body)
+			}
+		} else if response.Code != http.StatusForbidden {
+			t.Fatalf("unauthenticated replay status: %d", response.Code)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("checking status minted a link: %d", calls)
+	}
+
 }
 
 func TestCompetingHostCannotCleanSocket(t *testing.T) {

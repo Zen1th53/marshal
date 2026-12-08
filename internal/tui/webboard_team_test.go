@@ -384,9 +384,22 @@ func TestBoardLinkRecoveryRequiresOwner(t *testing.T) {
 	if err != nil || r.StatusCode != http.StatusOK {
 		t.Fatalf("spend: %v %v", r, err)
 	}
+	var session struct{ Session string }
+	if err := json.NewDecoder(r.Body).Decode(&session); err != nil || session.Session == "" {
+		t.Fatalf("spend did not issue a bearer: %v", err)
+	}
 	r.Body.Close()
 	if text := try("POST", "/api/session", u.Query().Get("t")); !recovery.MatchString(text) {
 		t.Fatalf("a spent link gives no recovery: %s", text)
+	}
+	for _, endpoint := range []string{"/api/board", "/api/events", "/api/memory", "/api/report"} {
+		if text := try("GET", endpoint, session.Session); !strings.Contains(text, "link was reused") || !recovery.MatchString(text) {
+			t.Errorf("%s did not explain why access was revoked: %s", endpoint, text)
+		}
+	}
+	try("POST", "/api/act", session.Session)
+	if text := homeWeb(w.webState()); !strings.Contains(text, "link reused") || !strings.Contains(text, "Press w") {
+		t.Errorf("terminal Board did not explain the replay: %s", text)
 	}
 	// The owner's own w (or /marshal web) is what mints a fresh link.
 	if _, err := srv.Link(); err != nil {

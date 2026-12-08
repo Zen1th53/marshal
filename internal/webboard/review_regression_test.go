@@ -170,6 +170,6 @@ func TestLimitsRefreshRechecksRevokedBearerAfterBodyRead(t *testing.T) {
 	close(resume)
 	<-done
 	if queued || w.Code != http.StatusUnauthorized {
-		t.Fatalf("revoked bearer: queued=%v, status=%d", queued, w.Code)
+		t.Fatalf("replayed link: queued=%v, status=%d", queued, w.Code)
 	}
 }

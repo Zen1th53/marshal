@@ -27,6 +27,8 @@ const (
 	decisionInbox        = "inbox"
 )
 
+const reducedPlanTitle = "Approve the plan with reduced review?"
+
 // Architecture acceptance is available on the browser review.
 const boardAcceptsArchitecture = false
 
@@ -110,16 +112,20 @@ func (w *Workspace) selfApprovalLine(g ownerGate, now time.Time) string {
 	return "The Marshal tried to accept this for you at " + at.In(now.Location()).Format("15:04") + ". Refused: only you can accept."
 }
 
-// v2DecisionNow shows owner cards first, followed by architecture, plan and
-// inbox decisions. Esc dismisses a decision while that revision waits.
+// v2DecisionNow shows owner cards and the current gates and inbox decisions.
+// Esc dismisses a decision while that revision waits.
 func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 	p := w.marshalPanel()
 	found := w.v2OwnerCards()
 	chatAsked := w.boardChatAsked()
 	preferred := w.preferredDecision()
-	for _, g := range w.ownerGates(p) {
+	gates := w.ownerGates(p)
+	for _, g := range gates {
 		switch g.kind {
 		case decisionArchitecture:
+			if g.next {
+				continue
+			}
 			// While the chat asks, the chat comes first; the architecture
 			// the owner chose on its Inbox row is still its card.
 			if chatAsked && g.key != preferred {
@@ -131,7 +137,7 @@ func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 		}
 	}
 	s := w.v2CardState()
-	if items := w.boardInbox(); len(items) > 0 {
+	if items := planApprovalFirst(w.boardInbox(), gates); len(items) > 0 {
 		found = append(found, inboxDecision(items[0]))
 		// The request the owner chose on its Inbox row is a card too.
 		for _, it := range items[1:] {
@@ -181,6 +187,8 @@ func (w *Workspace) dismissV2Card(key string) {
 	w.requestRepaint()
 }
 
+const autoArchitectureReviewLine = "Follow the Board link to Architecture, review the revision, and select Accept to allow delivery."
+
 const architectureAcceptAuto = "Accept the architecture for delivery. Planning and integration can continue while it waits for your review."
 
 // architectureAcceptManual is the same line in Manual mode, where accepting
@@ -212,6 +220,15 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	}
 	if c.Summary == "" {
 		c.Summary = g.summary
+	}
+	if g.autoReview {
+		d.link = w.architectureCardLink(g)
+		c.Title, c.Link = g.title, d.link
+		c.SelfApproval = w.selfApprovalLine(g, now)
+		c.Lines = []vm.CardLine{{Text: autoArchitectureReviewLine, Tone: vm.ToneMuted}}
+		c.Actions = []vm.Key{{Key: "a", Label: "open Architecture in the Web Board"}, {Key: "c", Label: "copy Board link"}}
+		d.card = c
+		return d
 	}
 	// Offer a Board link only when this card's own review is live.
 	d.link = w.architectureCardLink(g)
@@ -332,5 +349,10 @@ func inboxDecision(it boardmodel.InboxItem) v2Decision {
 		c.ChangedNote = "The run waits for this decision."
 	}
 	c.Actions = []vm.Key{{Key: "a", Label: "allow"}, {Key: "d", Label: "deny"}, {Key: "⏎", Label: "details"}}
+	if it.PlanReviewChoice() {
+		c.Title = reducedPlanTitle
+		c.Summary = strings.TrimSpace(r.Scope + " " + r.Reason)
+		c.Actions = []vm.Key{{Key: "y", Label: "approve"}, {Key: "n", Label: "decline"}}
+	}
 	return v2Decision{kind: decisionInbox, key: "inbox:" + it.Canonical, card: c}
 }

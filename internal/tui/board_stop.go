@@ -80,6 +80,7 @@ func (w *Workspace) stopVisual(p *MarshalPanel) boardVisual {
 		return v
 	}
 	v.board, v.note, v.stopped = p.Board, p.Note, p.Stopped
+	v.manualReviews = p.manualReviews
 	if s, ok := w.runStall(p); ok {
 		v.stall = &s
 	}
@@ -305,7 +306,13 @@ func (v boardVisual) runWord() (runPhase, string, string) {
 	}
 	switch v.board.Run.State {
 	case marshal.Reviewing:
-		return phaseReviewing, "reviewing", "accent"
+		rework := slices.ContainsFunc(v.board.Tasks, func(t model.TaskRow) bool { return t.State == model.TaskRework })
+		if !rework || v.onlyReviewing() {
+			return phaseReviewing, "reviewing", "accent"
+		}
+		if v.liveLanes() == 0 && !v.board.Run.Driving {
+			return phaseWaiting, "waiting for a rebuild", "needs"
+		}
 	case marshal.Approved, marshal.Dispatching:
 		if v.onlyReviewing() {
 			// Every task still moving is in the Marshal's review: no

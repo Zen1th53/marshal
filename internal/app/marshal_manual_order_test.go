@@ -417,3 +417,158 @@ func TestManualBuildWallBudgetIncludesDispatchPreparation(t *testing.T) {
 		})
 	}
 }
+
+func TestManualOrdersKeepOneRunAndPreserveHandIn(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional {
+		t.Skip("the governed edition requires review before adding another order")
+	}
+	ctx, r, s := manualOrderRuntime(t)
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	env := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-two", IdempotencyKey: "two"}
+	first, err := r.ManualOrder(ctx, s, env, "", "first", manualOrderFor("order-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ManualRunStage(ctx, s, first.RunID, first.Revision, "build", first.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	second, err := r.ManualOrder(ctx, s, env, "", "second", manualOrderFor("order-2"))
+	if err != nil || second.RunID != first.RunID || !second.FollowUp {
+		t.Fatalf("second order = %+v, %v", second, err)
+	}
+	run, err := s.Snapshot(ctx, first.RunID)
+	if err != nil || len(run.Tasks) != 2 || run.Tasks[0].State != marshal.HandedIn || run.Tasks[0].ResultCommit == "" {
+		t.Fatalf("saved run = %+v, %v", run, err)
+	}
+}
+
+func TestManualOwnerCanReturnAcceptedTask(t *testing.T) {
+	ctx, r, s := manualOrderRuntime(t)
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	env := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-return", IdempotencyKey: "return"}
+	order, err := r.ManualOrder(ctx, s, env, "", "return", manualOrderFor("order-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewStep := "review"
+	if marshal.ManualSafeguardsOptional {
+		reviewStep = "accept-unreviewed"
+	}
+	for _, step := range []string{"build", reviewStep} {
+		row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), order.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.ManualRunStage(ctx, s, order.RunID, row.Revision, step, order.TaskID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.ApprovalActor = func(context.Context, string, string) (string, error) { return "owner", nil }
+	if _, err := s.ReturnByUser(ctx, order.RunID, order.TaskID, "lowercase the rest"); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Snapshot(ctx, order.RunID)
+	if err != nil || run.Tasks[0].State != marshal.Returned {
+		t.Fatalf("returned run = %+v, %v", run, err)
+	}
+}
+
+type manualReworkReviewer struct {
+	MarshalModel
+	prompt string
+}
+
+func (m *manualReworkReviewer) Review(_ context.Context, task marshal.Task, handIn marshal.HandIn, control marshal.Control) (marshal.Review, error) {
+	m.prompt = (&MarshalCLI{}).marshalReviewPrompt(task, handIn, control)
+	return marshal.Review{Verdict: marshal.VerdictAccept}, nil
+}
+
+func TestManualOwnerReturnRequirementsReachReviewer(t *testing.T) {
+	ctx, r, s := manualOrderRuntime(t)
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	env := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-required", IdempotencyKey: "required"}
+	order, err := r.ManualOrder(ctx, s, env, "", "required", manualOrderFor("order-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := func(step string) {
+		t.Helper()
+		row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), order.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.ManualRunStage(ctx, s, order.RunID, row.Revision, step, order.TaskID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stage("build")
+	s.ApprovalActor = func(context.Context, string, string) (string, error) { return "owner", nil }
+	const requirement = "lowercase the rest"
+	if _, err := s.ReturnByUser(ctx, order.RunID, order.TaskID, requirement); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Snapshot(ctx, order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bc, err := s.briefContextFromTask(ctx, order.RunID, run, run.Tasks[0], true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if brief := MarshalTaskBrief(run.Tasks[0], bc); !strings.Contains(brief, "Owner's rework requirements") || !strings.Contains(brief, requirement) {
+		t.Error("worker has no binding owner rework requirement")
+	}
+	stage("build")
+	reviewer := &manualReworkReviewer{MarshalModel: s.Model}
+	s.Model = reviewer
+	stage("review")
+	if !strings.Contains(reviewer.prompt, requirement) || !strings.Contains(reviewer.prompt, "Check each owner rework requirement") {
+		t.Fatal("reviewer did not receive the owner's rework requirement")
+	}
+}
+
+func TestManualOrderRefusesCrossBranchAppend(t *testing.T) {
+	ctx, r, service := manualOrderRuntime(t)
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-bound", IdempotencyKey: "branch-order"}
+	first, err := r.ManualOrder(ctx, service, envelope, "", "RUN-bound", manualOrderFor("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := r.ProjectRoot()
+	bound := marshalGit(t, root, "symbolic-ref", "--short", "HEAD")
+	marshalGit(t, root, "checkout", "-b", "feature")
+	before, err := service.Store.GetMarshalRun(ctx, service.ProjectID, first.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := manualOrderFor("another")
+	_, err = r.ManualOrder(ctx, service, CommandEnvelope{}, "", "RUN-other", order)
+	if err == nil || !strings.Contains(err.Error(), bound) || !strings.Contains(err.Error(), "Switch") {
+		t.Fatalf("cross-branch order = %v", err)
+	}
+	after, err := service.Store.GetMarshalRun(ctx, service.ProjectID, first.RunID)
+	if err != nil || after.Revision != before.Revision {
+		t.Fatalf("refusal changed run revision from %d to %d: %v", before.Revision, after.Revision, err)
+	}
+	marshalGit(t, root, "checkout", bound)
+	if result, err := r.ManualOrder(ctx, service, CommandEnvelope{}, "", "RUN-other", order); err != nil || !result.FollowUp {
+		t.Fatalf("same branch order = %+v, %v", result, err)
+	}
+}

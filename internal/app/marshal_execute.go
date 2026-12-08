@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,7 +28,8 @@ type BriefContext struct {
 	Control marshal.Control
 	// Returned lists why earlier attempts at the task were sent back, oldest
 	// first, so rework starts from the reasons instead of repeating them.
-	Returned []string
+	Returned                []string
+	OwnerReworkRequirements []string
 	// FailedChecks carries the runtime's own output of each check that failed
 	// on the newest returned attempt, bounded, so rework starts from the exact
 	// failure rather than a summary of it.
@@ -88,7 +90,11 @@ func (s *MarshalService) briefContextFromTask(ctx context.Context, runID string,
 	if err != nil {
 		return bc, err
 	}
-	bc.Returned = returned
+	if err := s.loadOwnerReworkRequirements(ctx, runID, run, &t); err != nil {
+		return bc, err
+	}
+	bc.OwnerReworkRequirements = t.OwnerReworkRequirements
+	bc.Returned = slices.DeleteFunc(returned, func(reason string) bool { return slices.Contains(t.OwnerReworkRequirements, reason) })
 	failed, failedCount, err := s.lastFailedChecks(ctx, runID, t)
 	if err != nil {
 		return bc, err
@@ -230,14 +236,33 @@ func (s *MarshalService) taskReturnReasons(ctx context.Context, runID string, t 
 	return out, nil
 }
 
+// Older Manual runs recorded explicit owner returns in the decision stream.
+func (s *MarshalService) loadOwnerReworkRequirements(ctx context.Context, runID string, run marshal.Run, t *marshal.Task) error {
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || len(t.OwnerReworkRequirements) != 0 || taskReturns(*t) == 0 {
+		return nil
+	}
+	history, err := s.marshalDecisionsResolved(ctx, runID)
+	if err != nil {
+		return err
+	}
+	for _, event := range history {
+		by, _ := event.Data["returned_by"].(string)
+		reason, _ := event.Data["reason"].(string)
+		attempt, _ := strconv.Atoi(fmt.Sprint(event.Data["return_attempt"]))
+		if event.TaskID == t.PlanTaskID && by != "" && reason != "" && attempt > t.EvidenceAttemptBase && attempt <= t.EvidenceAttemptBase+taskReturns(*t) {
+			t.OwnerReworkRequirements = append(t.OwnerReworkRequirements, reason)
+		}
+	}
+	return nil
+}
+
 // Execute drives an approved run to the next point that needs a person:
 // merge accepted work by dependency order, review hand-ins, dispatch ready tasks
 // within the worker limits, and verify the integrated result.
 //
-// Workers run in parallel: a round launches ready tasks up to the worker
-// limits before collecting any of them. Collection is sequential, which
-// keeps each state change a single compare-and-swap write while the workers
-// themselves still overlap.
+// Workers run in parallel up to the worker limits. A committed hand-in
+// frees a slot for dispatch immediately. Collection and review keep their
+// state changes in the same ordered writer stream.
 //
 // Execute returns when the run awaits the user, is closed, is ready for the
 // user to close, or ctx ends. Under acceptance mode "marshal" with a valid
@@ -312,7 +337,16 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 				round--
 				continue
 			}
-			return s.finish(ctx, runID, current)
+			finished, err := s.finish(ctx, runID, current, observe)
+			var architecture *architectureDeliveryWait
+			if !errors.As(err, &architecture) {
+				return finished, err
+			}
+			if err := s.waitForDeliveryArchitecture(ctx, runID, finished, architecture, observe); err != nil {
+				return finished, err
+			}
+			round--
+			continue
 		}
 		progressed, err := s.mergeAccepted(ctx, runID, run)
 		if err != nil || progressed {
@@ -325,7 +359,7 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 			}
 			continue
 		}
-		progressed, err = s.reviewHandedIn(ctx, runID, run)
+		progressed, err = s.reviewHandedIn(ctx, runID, run, observe)
 		if err != nil || progressed {
 			if err != nil {
 				err = s.pauseStageFailure(ctx, runID, "review", err)
@@ -389,7 +423,7 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 		if observe != nil {
 			_, _ = current()
 		}
-		if err := s.collectAndReview(ctx, runID, launched, observe, current, s.rollingRefill(runID, brief, launched)); err != nil {
+		if err := s.collectAndReview(ctx, runID, launched, observe, current, s.rollingRefill(runID, brief)); err != nil {
 			err = s.pauseStageFailure(ctx, runID, "dispatch", err)
 			after, _ := current()
 			return after, err
@@ -407,18 +441,11 @@ func (s *MarshalService) collectAndReview(ctx context.Context, runID string, lau
 // collection. It returns the workers it started, which join collection.
 type rollingRefill func(ctx context.Context) ([]MarshalDispatch, error)
 
-// rollingRefill returns the refill for an admitted batch when rolling dispatch is available.
-func (s *MarshalService) rollingRefill(runID string, brief MarshalBrief, launched []MarshalDispatch) rollingRefill {
-	if len(launched) == 0 || !s.rollingRefillAvailable() {
-		return nil
-	}
-	// Refill counts freed worker slots; a batch with a worker whose driver
-	// cannot hold its launch keeps batch dispatch.
-	for _, d := range launched {
-		if !s.supervisesLaunch(d.Driver) {
-			return nil
-		}
-	}
+// rollingRefill uses ordinary admission after a successful collection.
+// Direct workers hold their slot through Dispatched; supervised workers also
+// have a durable reservation. Neither may be replaced before collection
+// has committed its result and settled its attempt.
+func (s *MarshalService) rollingRefill(runID string, brief MarshalBrief) rollingRefill {
 	return func(ctx context.Context) ([]MarshalDispatch, error) {
 		run, _, err := s.load(ctx, runID)
 		if err != nil {
@@ -427,17 +454,47 @@ func (s *MarshalService) rollingRefill(runID string, brief MarshalBrief, launche
 		if run.State == marshal.AwaitingUser || run.CommandFence != "" || s.pauseHolds(runID, run) {
 			return nil, nil
 		}
-		// Refill counts freed worker slots, so every live worker must hold
-		// one; while a directly launched worker runs, the batch stays a batch.
-		for _, t := range run.Tasks {
-			if t.State == marshal.Dispatched && t.LaunchKey == "" {
-				return nil, nil
+		// An approval that expired unanswered is cleared first, as at the
+		// start of a round, so one dispatch pass never reworks it twice.
+		if cleared, err := s.clearExpiredProcess05WaitsBeforeDispatch(ctx, runID); err != nil {
+			return nil, err
+		} else if cleared {
+			if run, _, err = s.load(ctx, runID); err != nil {
+				return nil, err
 			}
 		}
 		more, err := s.dispatchReady(context.WithValue(ctx, rollingRefillKey{}, true), runID, run, brief)
 		s.markDispatchLive(runID, more)
 		return more, err
 	}
+}
+
+// refillWaitingOnWorker reports whether a worker's next hand-in could let
+// another independent task start. Review uses the run writer too, so defer
+// review in this case until collection has refilled the available slots.
+func (s *MarshalService) refillWaitingOnWorker(ctx context.Context, runID string) (bool, error) {
+	run, _, err := s.load(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	if run.State == marshal.AwaitingUser || run.CommandFence != "" || s.pauseHolds(runID, run) {
+		return false, nil
+	}
+	for i, t := range run.Tasks {
+		if t.State != marshal.Queued && t.State != marshal.Returned && t.State != marshal.Reassigned {
+			continue
+		}
+		if t.Process05WaitApprovalID != "" {
+			continue
+		}
+		if adm := EvaluateDispatchAdmission(run, t, i); adm.Code == AdmissionCapacity {
+			return true, nil
+		}
+		if adm, ok := s.admissionHold(runID); ok && adm.TaskID == t.PlanTaskID && adm.Code == AdmissionCapacity {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // rollingRefillKey marks a dispatch round started during collection: it
@@ -449,6 +506,7 @@ type rollingRefillKey struct{}
 // and queued task effects all execute here in one ordered stream.
 func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string, launched []MarshalDispatch, observe MarshalObserver, current func() (marshal.Run, error), review bool, refill rollingRefill) error {
 	var errs []error
+	var reviewQueue []string
 	pending := append([]MarshalDispatch(nil), launched...)
 	for len(pending) > 0 {
 		if err := s.runCommandSafePoint(ctx, runID); err != nil {
@@ -502,26 +560,38 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 		if err != nil {
 			errs = append(errs, fmt.Errorf("collect %s: %w", d.TaskID, err))
 		} else if review {
-			// The collected worker's slot is free: start eligible work in it
-			// before this result's review, so a slow review or a slow sibling
-			// does not hold capacity idle.
+			reviewQueue = append(reviewQueue, d.TaskID)
 			if refill != nil && len(errs) == 0 {
 				more, refillErr := refill(ctx)
 				pending = append(pending, more...)
 				if refillErr != nil {
 					errs = append(errs, fmt.Errorf("refill: %w", refillErr))
 				}
-				if observe != nil && len(more) > 0 {
-					_, _ = current()
-				}
-			}
-			if err = s.reviewCollectedDispatch(ctx, runID, d.TaskID); err != nil {
-				errs = append(errs, fmt.Errorf("review %s: %w", d.TaskID, err))
 			}
 		}
 		if observe != nil {
 			_, _ = current()
 		}
+		if refill != nil && len(reviewQueue) > 0 && len(pending) > 0 && len(errs) == 0 {
+			waiting, err := s.refillWaitingOnWorker(ctx, runID)
+			if err != nil {
+				errs = append(errs, err)
+			}
+			if waiting {
+				continue
+			}
+		}
+		// One hand-in review at a time. Reviewers use their own sessions and
+		// never occupy worker slots, even when using a worker's provider.
+		for _, taskID := range reviewQueue {
+			if err := s.reviewCollectedDispatch(ctx, runID, taskID, observe); err != nil {
+				errs = append(errs, fmt.Errorf("review %s: %w", taskID, err))
+			}
+			if observe != nil {
+				_, _ = current()
+			}
+		}
+		reviewQueue = reviewQueue[:0]
 	}
 	if err := s.drainRunCommands(context.WithoutCancel(ctx), runID); err != nil {
 		errs = append(errs, err)
@@ -554,13 +624,13 @@ func (s *MarshalService) mergeAccepted(ctx context.Context, runID string, run ma
 
 // reviewHandedIn reviews every hand-in. The Marshal model's usage on a
 // review is not measured, so it is charged as unknown, never as zero.
-func (s *MarshalService) reviewHandedIn(ctx context.Context, runID string, run marshal.Run) (bool, error) {
+func (s *MarshalService) reviewHandedIn(ctx context.Context, runID string, run marshal.Run, observe MarshalObserver) (bool, error) {
 	progressed := false
 	for _, t := range run.Tasks {
 		if t.State != marshal.HandedIn {
 			continue
 		}
-		if _, err := s.Review(ctx, runID, t.PlanTaskID, unknownMarshalCharge()); err != nil {
+		if err := s.reviewAutomatically(ctx, runID, t.PlanTaskID, unknownMarshalCharge(), observe); err != nil {
 			return progressed, err
 		}
 		progressed = true
@@ -818,7 +888,7 @@ func (s *MarshalService) waitHeldTasks(ctx context.Context, runID string, run ma
 
 // finish verifies the integrated result and, when the user granted a
 // standing close authorization, closes the run.
-func (s *MarshalService) finish(ctx context.Context, runID string, current func() (marshal.Run, error)) (marshal.Run, error) {
+func (s *MarshalService) finish(ctx context.Context, runID string, current func() (marshal.Run, error), observe MarshalObserver) (marshal.Run, error) {
 	// A run that will close on its own first checks that the delivery can
 	// land: a retry while the checkout is still in the way does not verify
 	// the same result again.
@@ -831,11 +901,20 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 				}
 			}
 		}
+		// Wait before charging a verification turn. Close rechecks the exact
+		// integrated commit and architecture before delivery.
+		if s.defersArchitecture(ctx, run) {
+			if head, exists, err := s.observeIntegrationHead(ctx, runID, run); err == nil && exists {
+				if _, err := s.architectureDeliveryGateEdition(ctx, run, head); err != nil {
+					return run, err
+				}
+			}
+		}
 		// The close verifies the integrated head itself right before its
 		// gate. A run made on this runtime has nothing a separate pass would
 		// add, so it verifies once, in the close.
 		if run.Compatibility != nil && run.Compatibility.Disposition == "current" {
-			return s.verifyAndClose(ctx, runID, run, current)
+			return s.verifyAndClose(ctx, runID, run, current, observe)
 		}
 	}
 	// Deferred architecture is bound when the owner or standing authority
@@ -847,7 +926,7 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 		}
 		if p.DefersArchitecture() {
 			if run.Settings.AcceptanceMode == marshal.AcceptMarshal && run.ValidCloseAuthorization() {
-				return s.verifyAndClose(ctx, runID, run, current)
+				return s.verifyAndClose(ctx, runID, run, current, observe)
 			}
 			return run, nil
 		}
@@ -861,7 +940,7 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 		return run, err
 	}
 	if run.Settings.AcceptanceMode == marshal.AcceptMarshal && run.ValidCloseAuthorization() {
-		if err := s.Close(ctx, runID); err != nil {
+		if err := s.retryAfterOwnerAccept(ctx, runID, observe, func() error { return s.Close(ctx, runID) }); err != nil {
 			return run, err
 		}
 		return current()
@@ -876,7 +955,7 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 // separate VerifyMerged did: usage is charged and a budget that needs the
 // person stops before any verification; a result that does not pass, or a
 // verification that cannot run, leaves the same resumable pause.
-func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run marshal.Run, current func() (marshal.Run, error)) (marshal.Run, error) {
+func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run marshal.Run, current func() (marshal.Run, error), observe MarshalObserver) (marshal.Run, error) {
 	// The charge is unmeasured usage, so whether it stops the run does not
 	// depend on the verification's outcome.
 	budget, err := s.Charge(ctx, runID, "", "verification", unknownMarshalCharge())
@@ -895,7 +974,7 @@ func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run m
 		return after, err
 	}
 	s.codeEvidenceVerify(ctx, runID, run, head)
-	err = s.closeRun(ctx, runID)
+	err = s.retryAfterOwnerAccept(ctx, runID, observe, func() error { return s.closeRun(ctx, runID) })
 	var stage *closeVerificationError
 	if errors.As(err, &stage) {
 		if stage.result != "" {

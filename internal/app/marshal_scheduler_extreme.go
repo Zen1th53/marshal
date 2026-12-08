@@ -44,13 +44,6 @@ func enableRollingDispatch(proof rollingProof) error {
 	return nil
 }
 
-// rollingRefillAvailable reports whether rolling refill may run. It needs a
-// launch supervisor, which proves each worker's launch ownership and exit;
-// a service without one keeps batch dispatch.
-func (s *MarshalService) rollingRefillAvailable() bool {
-	return rollingDispatchEnabled && s.LaunchSupervisor != nil
-}
-
 // rollingState is the dispatcher's durable record. One writer owns it: every
 // save carries the writer's lease generation and the revision it read.
 type rollingState struct {

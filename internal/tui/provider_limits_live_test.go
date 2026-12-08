@@ -122,3 +122,34 @@ func TestProviderLoginCompletionRecognizesOnlySignInCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestUnknownProviderLimitsExplainWhy(t *testing.T) {
+	now := time.Now()
+	claude := usage.Quota{Provider: "claude", Reason: usage.ReasonNotSignedIn}
+	opencode := usage.Quota{Provider: "opencode", Reason: usage.NotExposed}
+	visual := boardVisual{now: now, theme: NewTheme(ThemeNoColor, true, true), vitals: vitalsData{
+		read: true, quotas: []usage.Quota{claude, opencode}, installed: map[string]bool{"claude": true, "opencode": true},
+	}}
+	line, _ := visual.vitalsLine(100)
+	for _, want := range []string{"sign in to Claude", "no OpenCode Go limits"} {
+		if !strings.Contains(StripANSI(line), want) {
+			t.Errorf("vitals missing %q: %s", want, line)
+		}
+	}
+	rows, _ := visual.providerLines(providerPaint{
+		Snap:     providerSnapshot{Loaded: true, Providers: []viewdata.ProviderStatus{{Provider: "claude"}, {Provider: "opencode"}}},
+		Quotas:   map[string]usage.Quota{"claude": claude, "opencode": opencode},
+		Selected: "claude",
+	}, 100)
+	text := StripANSI(strings.Join(rows, "\n"))
+	for _, want := range []string{"sign in to Claude", "claude auth login", "no OpenCode Go limits"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Providers view missing %q:\n%s", want, text)
+		}
+	}
+	visual.vitals.quotas = []usage.Quota{claude}
+	line, _ = visual.vitalsLine(100)
+	if !strings.Contains(StripANSI(line), "opencode checking…") {
+		t.Errorf("pending initial read: %s", line)
+	}
+}

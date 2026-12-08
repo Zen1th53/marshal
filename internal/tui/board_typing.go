@@ -63,6 +63,10 @@ const (
 	// confirmPause: the Enter that confirms a stop or an Accept counts only
 	// this long after the question was asked.
 	confirmPause = 800 * time.Millisecond
+	// yesPause: y already waited out keySettle and still requires a separate
+	// Enter, so that Enter counts this soon after y settled, in Manual and
+	// Auto alike: Enter a second after y does the step.
+	yesPause = 250 * time.Millisecond
 )
 
 // boardTypedNote is the footer while typed text is dropped.
@@ -86,7 +90,8 @@ type boardTyping struct {
 	settle *settledKey
 	// ask is a step a single key asked about (y): only a deliberate Enter
 	// does it.
-	ask *keyAsk
+	ask            *keyAsk
+	confirmEnterAt time.Time
 	// fromYou is the From-you line the Board last showed (noteFromYou).
 	fromYou string
 	// focusAt is when an o read from the terminal put the focus on the
@@ -121,6 +126,7 @@ func (w *Workspace) closeTypedFocus() {
 type keyAsk struct {
 	arm    keyArm
 	fromY  bool
+	pause  time.Duration
 	label  string
 	act    func()
 	prompt string
@@ -197,6 +203,10 @@ func (w *Workspace) armKey(event KeyEvent) keyArm {
 // Enter, the very next key after the question, not part of typed text and,
 // for a key read from the terminal, at least confirmPause after it.
 func (w *Workspace) deliberateConfirm(a keyArm, event KeyEvent) bool {
+	return w.confirmAfter(a, event, confirmPause)
+}
+
+func (w *Workspace) confirmAfter(a keyArm, event KeyEvent, pause time.Duration) bool {
 	// The loop counts each key before it is handled, so the answer is the
 	// count after the question's; a key Marshal handed straight to the
 	// Board (a click's key, a test) is not counted.
@@ -206,7 +216,7 @@ func (w *Workspace) deliberateConfirm(a keyArm, event KeyEvent) bool {
 	if event.At.IsZero() {
 		return true
 	}
-	return event.At.Sub(a.at) >= confirmPause
+	return event.At.Sub(a.at) >= pause
 }
 
 // tooSoonEnter reports whether event failed deliberateConfirm only because
@@ -557,10 +567,12 @@ func (w *Workspace) askKeyStep(event KeyEvent, label string, act func()) {
 	}
 	prompt := keyStepAsk(label)
 	fromY := isRune(event, 'y')
+	pause := confirmPause
 	if fromY {
 		prompt = strings.Replace(prompt, "any other key: nothing is done", "y keeps waiting · other keys cancel", 1)
+		pause = yesPause
 	}
-	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, fromY: fromY, label: label, act: act, prompt: prompt}
+	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, fromY: fromY, pause: pause, label: label, act: act, prompt: prompt}
 	w.setOutput(prompt, false)
 }
 
@@ -591,10 +603,13 @@ func (w *Workspace) handleKeyAsk(event KeyEvent) bool {
 		return false
 	}
 	w.typing.ask = nil
+	if a.fromY && event.Type == KeyEnter {
+		w.typing.confirmEnterAt = event.At
+	}
 	switch {
-	case w.deliberateConfirm(a.arm, event):
+	case w.confirmAfter(a.arm, event, a.pause):
 		a.act()
-	case w.tooSoonEnter(a.arm, event):
+	case event.Type == KeyEnter && !event.Burst && !event.At.IsZero() && event.At.Sub(a.arm.at) < a.pause:
 		w.setOutput(tooSoonNote("nothing was done", "Press y, then Enter a moment later."), false)
 	default:
 		w.setOutput(boardTakenBackNote, false)

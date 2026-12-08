@@ -38,14 +38,14 @@ func runtimeOverFixture(t *testing.T, s *MarshalService) *Runtime {
 	return &Runtime{store: s.Store, layout: project.Layout{Root: s.Repository, Worktrees: s.Worktrees, RuntimeDir: filepath.Join(resolvedTempDir(t), "state")}}
 }
 
-// A host that cannot hold a launch keeps today's direct, batch launches: the
-// runtime builds no supervisor and a run dispatches and collects as before.
+// A host that cannot hold a launch uses direct launches and keeps the
+// runtime's exit verification for stale attempts.
 func TestRuntimeMarshalFallsBackWithoutHeldLaunch(t *testing.T) {
 	withLaunchHost(t, noHeldLaunchHost{})
 	fixture, _ := marshalFixture(t, 1)
 	rt := runtimeOverFixture(t, fixture)
 	live := rt.Marshal()
-	if live.LaunchSupervisor != nil || live.rollingRefillAvailable() {
+	if live.LaunchSupervisor != nil {
 		t.Fatal("supervisor set on a host that cannot hold a launch")
 	}
 	if live.VerifyProcessExit == nil {

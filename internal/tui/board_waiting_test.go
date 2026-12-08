@@ -266,3 +266,45 @@ func TestAllBlockedEntitiesHaveWaitReasonAndDestination(t *testing.T) {
 		t.Errorf("ap-1 after its expiry = %+v", a)
 	}
 }
+
+func TestQueuedTaskNamesItsSchedulerBlocker(t *testing.T) {
+	run := marshal.Run{State: marshal.Dispatching, Tasks: []marshal.Task{
+		waitTask("a", marshal.Dispatched), waitTask("b", marshal.Dispatched), waitTask("c", marshal.Queued),
+	}}
+	check := func(code, label string) {
+		t.Helper()
+		w := waitTaskRow(t, flowTasks(waitInput(run, nil, nil, nil)), "c").Waiting
+		if w == nil || w.Code != code || !strings.Contains(w.Label, label) {
+			t.Fatalf("queued c waits %+v, want %s and %q", w, code, label)
+		}
+	}
+	check(vm.WaitCapacity, "claude")
+	run.Tasks[2].DependsOn = []string{"a"}
+	check(vm.WaitDependency, "a")
+	run.Tasks[0].State = marshal.HandedIn
+	check(vm.WaitDependency, "a")
+}
+
+func TestQueuedTaskNamesGlobalCapAndEarlierReview(t *testing.T) {
+	run := marshal.Run{State: marshal.Dispatching}
+	for _, provider := range []string{"codex", "agy", "opencode"} {
+		for i := range 4 {
+			task := waitTask(fmt.Sprintf("%s-%d", provider, i), marshal.Dispatched)
+			task.Worker = provider
+			run.Tasks = append(run.Tasks, task)
+		}
+	}
+	run.Tasks = append(run.Tasks, waitTask("queued", marshal.Queued))
+	row := waitTaskRow(t, flowTasks(waitInput(run, nil, nil, nil)), "queued")
+	if row.Waiting == nil || row.Waiting.Code != vm.WaitCapacity || !strings.Contains(row.Waiting.Label, "global worker cap of 12") {
+		t.Fatalf("queued task's global capacity reason = %+v", row.Waiting)
+	}
+	run.Process05Bound = true
+	earlier, queued := waitTask("earlier", marshal.HandedIn), waitTask("queued", marshal.Queued)
+	earlier.Mode, queued.Mode = marshal.Governed, marshal.Governed
+	run.Tasks = []marshal.Task{earlier, queued}
+	row = waitTaskRow(t, flowTasks(waitInput(run, nil, nil, nil)), "queued")
+	if row.Waiting == nil || row.Waiting.Code != vm.WaitReviewQueue || row.Waiting.BlockerID != "earlier" {
+		t.Fatalf("serial task's review blocker = %+v", row.Waiting)
+	}
+}

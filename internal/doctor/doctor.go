@@ -224,6 +224,13 @@ func Check(ctx context.Context, root string, options Options) Report {
 		return finalizeMissing(report)
 	}
 	add(success("repository", "git rev-parse", "repository identity resolved"))
+	identity := startup.ProjectIdentityCheck(ctx, layout.Root)
+	switch identity.Reason {
+	case startup.ReasonProjectIdentityBad:
+		add(failure(identity.ID, "compare recorded project identity", identity.Summary+" "+identity.Remedy))
+	case startup.ReasonProjectMoved:
+		add(Result{Name: identity.ID, Verdict: Warn, Method: "compare recorded project identity", Detail: identity.Summary + " " + identity.Remedy})
+	}
 	var verdict marshal.Readiness
 	if options.Readiness != nil {
 		verdict = *options.Readiness

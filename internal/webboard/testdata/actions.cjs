@@ -55,13 +55,14 @@ function board() {
       if (path.startsWith('/api/act/receipts/')) {
         const id = path.split('/').at(-1);
         reads.push(id);
-        return receipts.has(id) ? response(200, receipts.get(id)) : response(404);
+        return context.readReceipt(id);
       }
       assert.equal(path, '/api/act');
       const body = JSON.parse(options.body);
       posts.push(body);
       return context.reply(body);
     },
+    readReceipt: id => receipts.has(id) ? response(200, receipts.get(id)) : response(404),
     reply: body => body.preview ? response(200, {status: 'preview', confirmation: {digest: 'preview-digest'}}) :
       response(200, {requestId: body.requestId, status: 'applied', result: 'Done'}),
     refresh: async () => {},
@@ -87,7 +88,7 @@ function board() {
   }
   const run = code => vm.runInContext(code, context);
   context.frame = {act: {card: 'card-1', sayMax: 2000, tokens: {say: 'say-token'}},
-    settingsActions: {projectId: 'project', capabilities: []}, keys: [], tasks: [], lanes: {items: []}};
+    settingsActions: {projectId: 'project', capabilities: []}, keys: [], tasks: [], lanes: {items: []}, top: {workers: 0, reviewing: 0}};
   const flush = () => new Promise(resolve => setImmediate(resolve));
   function visibleText(node = root) {
     return node.hidden ? '' : [node.textContent, ...node.children.map(visibleText)].join(' ');
@@ -281,6 +282,34 @@ const cases = {
         assert.equal(posts[0].preview, true);
       }
     }
+  },
+  async finishedRunReceiptSurvivesFailedRead() {
+    const {context, $, reads, response, flush, run} = board();
+    const body = {requestId: 'next-goal', op: 'manual/goal', target: {kind: 'project'}};
+    context.frame.top = {state: 'DONE'};
+    context.sessionStorage.setItem('marshal-board-setting-request', JSON.stringify(body));
+    context.sessionStorage.setItem('marshal-board-setting-request-submitted', body.requestId);
+    let refreshed = 0;
+    context.refresh = async () => { refreshed++; };
+    await context.showSettingReceipt(body, {requestId: body.requestId, status: 'applying'});
+    context.readReceipt = () => response(503);
+    const firstPoll = context.poll;
+    await firstPoll(); await flush();
+    assert.notEqual(context.poll, firstPoll, 'a transient receipt failure stopped polling');
+    context.readReceipt = () => response(200, {requestId: body.requestId, status: 'applied', result: 'Goal saved.'});
+    await context.poll(); await flush();
+    assert.equal(reads.length, 2);
+    assert.equal($('feedback').textContent, 'Goal saved.');
+    assert.equal(run('savedSetting()'), null);
+    assert.equal(refreshed, 2, 'the final outcome did not refresh the frame');
+  },
+  async newPreviewDoesNotLookUpAnUnsentReceipt() {
+    const {context, reads, posts} = board();
+    context.frame.settingsActions.capabilities = [cap('manual/plan', 'goal', 'goal')];
+    await context.previewSetting(context.newWorkRequest(context.frame.settingsActions.capabilities[0], {}));
+    assert.equal(reads.length, 0);
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].preview, true);
   },
   async manualReview() {
     const {$, context} = board();

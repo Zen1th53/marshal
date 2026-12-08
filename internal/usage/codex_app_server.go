@@ -67,8 +67,7 @@ func resolveCodexHome(home string) (string, error) {
 // it for its limits. It sends exactly two requests, initialize and
 // account/rateLimits/read, then kills the server. Starting the server may
 // create or update Codex's own state under the home (its SQLite databases,
-// installation id, system skills), so it runs only on an explicit refresh,
-// at most every CodexAppServerEvery per home (RefreshCodexLimits).
+// installation id, system skills). It runs at most every CodexAppServerEvery per home (RefreshCodexLimits).
 func fetchCodexRateLimits(ctx context.Context, home string) (codexRateLimitsResponse, error) {
 	var result codexRateLimitsResponse
 	ctx, cancel := context.WithTimeout(ctx, codexAppServerTimeout)

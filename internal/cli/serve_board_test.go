@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +74,35 @@ func TestServeHostsBoardWithoutTUI(t *testing.T) {
 	if code != 0 || !strings.Contains(stdout, "http://127.0.0.1:") {
 		t.Fatalf("Board command: code=%d stderr=%s", code, stderr)
 	}
+	link, err := client.OperatorBoardLink(ready)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := "http://" + u.Host
+	for _, want := range []int{http.StatusOK, http.StatusUnauthorized} {
+		q, err := http.NewRequestWithContext(ready, "POST", origin+"/api/session", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q.Header.Set("Authorization", "Bearer "+u.Query().Get("t"))
+		q.Header.Set("Origin", origin)
+		r, err := http.DefaultClient.Do(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode != want {
+			t.Fatalf("Board session: %d, want %d", r.StatusCode, want)
+		}
+	}
+	if reused, err := client.OperatorBoardLinkReused(ready); err != nil || !reused {
+		t.Fatalf("host did not report link reuse: %v, %v", reused, err)
+	}
+
 }
 
 func TestServeDoesNotPrintRunningWhenOperatorSocketBindFails(t *testing.T) {

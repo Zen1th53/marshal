@@ -71,6 +71,7 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 }
 
 func (w *Workspace) refreshHostBoardRun(ctx context.Context) {
+	w.readClosedGoal(ctx)
 	m := w.marshalSession()
 	if m.hostRunning.Load() {
 		return
@@ -131,6 +132,8 @@ func (b *HostBoard) Link() (string, error) {
 		return b.server.Link()
 	}
 }
+
+func (b *HostBoard) LinkReused() bool { return b.server.LinkReused() }
 
 func (b *HostBoard) Done() <-chan struct{} { return b.server.Done() }
 

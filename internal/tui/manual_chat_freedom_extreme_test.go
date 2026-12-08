@@ -340,10 +340,10 @@ func TestManualRunCloseSendsNoChatNotice(t *testing.T) {
 		done.Tasks[i].State = "merged"
 	}
 	in := flowIn{hasRun: true, panel: cur, run: cur.run, manual: true, v: boardVisual{board: done}}
-	if work := flowWork(in); !strings.Contains(work, "merged (not verified)") {
+	if work := flowWork(in); !strings.Contains(work, "no passing final check") {
 		t.Fatalf("Manual close without the final check reads %q on the Now line", work)
 	}
-	if from, ok := fromYou(in); from != "nothing" || !ok {
+	if from, ok := fromYou(in); from != manualVerifyDelivered || !ok {
 		t.Fatalf("Manual close asks the owner: %q", from)
 	}
 	card := newNextCard(cur.Board.Run)
@@ -427,7 +427,8 @@ func TestManualDecisionRequestGoesToTheBoard(t *testing.T) {
 // In Manual MARSHAL types no turn of its own into the chat: a setting
 // change, an execution-preference change or any other runtime notice stays
 // in the Activity and the inbox. What the owner asked for on the
-// architecture page is still forwarded. Auto still tells the chat.
+// architecture page is still forwarded. Auto still tells the chat about
+// non-owner changes. Owner setting changes already have a Board receipt.
 func TestManualTypesNoRuntimeTurnIntoTheChat(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "SESSION-manual-no-runtime-turn")
 	ctx := t.Context()
@@ -435,13 +436,18 @@ func TestManualTypesNoRuntimeTurnIntoTheChat(t *testing.T) {
 	w.draftTell = func(s string) { told = append(told, s) }
 	change := store.SettingChange{ID: "chg-1", Revision: 3, Key: "global-cap", Old: "2", New: "3", Actor: "owner"}
 	w.publishSettingChange(change)
+	if len(told) != 0 {
+		t.Fatalf("Auto: owner setting change typed into the chat: %q", told)
+	}
+	change.ID, change.Revision, change.Actor = "chg-2", 4, "marshal"
+	w.publishSettingChange(change)
 	w.tellMarshal("Execution preference updated: Standard.")
 	if len(told) != 2 {
 		t.Fatalf("Auto: runtime notices = %q", told)
 	}
 	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	told = nil
-	change.ID, change.Revision = "chg-2", 4
+	change.ID, change.Revision = "chg-3", 5
 	w.publishSettingChange(change)
 	w.tellMarshal("Execution preference updated: Standard.")
 	if len(told) != 0 {

@@ -1,0 +1,307 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/verification"
+)
+
+// A provider that cannot produce a verdict for a provider-side reason
+// (no structured output, a permission it cannot be given, sign-in, a limit,
+// a crash, a timeout) is unusable for checks of that run: the check moves to
+// the next qualified provider instead of repeating the same one. A refusal
+// that comes from the machine itself (agy's headless mode denying every
+// command) also holds for later runs for a while.
+
+type checkFailure struct {
+	reason string
+	at     time.Time
+}
+
+const machineCheckFailureWindow = 6 * time.Hour
+
+var checkFailures = struct {
+	sync.Mutex
+	byKey map[string]checkFailure
+}{byKey: map[string]checkFailure{}}
+
+func checkFailureKey(scope, provider string) string {
+	return scope + "|" + providerHealthKey(provider)
+}
+
+// checkRunScope names one run for the failure registry.
+func (s *MarshalService) checkRunScope(run marshal.Run) string {
+	id := marshalRunID(run)
+	if id == "" {
+		id = run.PlanID
+	}
+	return s.ProjectID + "/" + id
+}
+
+// checkUnusable reports why provider cannot check this run's work, if it
+// failed to before.
+func (s *MarshalService) checkUnusable(run marshal.Run, provider string) (string, bool) {
+	checkFailures.Lock()
+	defer checkFailures.Unlock()
+	if f, ok := checkFailures.byKey[checkFailureKey(s.checkRunScope(run), provider)]; ok {
+		return f.reason, true
+	}
+	if f, ok := checkFailures.byKey[checkFailureKey("machine", provider)]; ok && time.Since(f.at) < machineCheckFailureWindow {
+		return f.reason, true
+	}
+	return "", false
+}
+
+func (s *MarshalService) noteCheckFailure(run marshal.Run, provider, reason string, machine bool) {
+	checkFailures.Lock()
+	defer checkFailures.Unlock()
+	f := checkFailure{reason: reason, at: time.Now()}
+	checkFailures.byKey[checkFailureKey(s.checkRunScope(run), provider)] = f
+	if machine {
+		checkFailures.byKey[checkFailureKey("machine", provider)] = f
+	}
+}
+
+// checkFailuresFor lists "provider: reason" for every provider unusable for
+// this run's checks, in a stable order.
+func (s *MarshalService) checkFailuresFor(run marshal.Run) []string {
+	var out []string
+	for _, p := range MarshalProviders() {
+		if reason, bad := s.checkUnusable(run, p); bad {
+			out = append(out, ProviderDisplayName(p)+": "+reason)
+		}
+	}
+	return out
+}
+
+func resetCheckFailures() {
+	checkFailures.Lock()
+	checkFailures.byKey = map[string]checkFailure{}
+	checkFailures.Unlock()
+}
+
+// checkerRun is the run as the final check sees it: who may check follows
+// the project's current settings (final-provider and the provider on/off
+// switches), so a changed setting rescues a paused check. Only who checks
+// changes, never what was built or the review policy's guarantees.
+func (s *MarshalService) checkerRun(ctx context.Context, run marshal.Run) marshal.Run {
+	if s == nil || s.Store == nil || s.ProjectID == "" {
+		return run
+	}
+	rec, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
+	if err != nil || rec.Revision == 0 {
+		return run
+	}
+	run.Settings.DisabledProviders = rec.Value.DisabledProviders
+	final := rec.Value.ReviewPolicy.Effective().FinalProvider
+	if run.ReviewPolicy != nil {
+		snap := *run.ReviewPolicy
+		snap.FinalProvider = final
+		run.ReviewPolicy = &snap
+	} else {
+		run.Settings.ReviewPolicy.FinalProvider = final
+	}
+	return run
+}
+
+var errCheckProviderFault = errors.New("final check provider failed")
+
+// checkerExhaustedError says that every qualified checker failed or is
+// unavailable. It carries what failed so the pause can say it.
+type checkerExhaustedError struct {
+	failed []string
+	cause  error
+}
+
+func (e *checkerExhaustedError) Error() string {
+	return "no qualified checker is left: " + strings.Join(e.failed, "; ")
+}
+func (e *checkerExhaustedError) Unwrap() error { return e.cause }
+
+// checkerFault classifies err from a final-check or review turn as a
+// provider-side failure and returns a short plain reason. machine marks a
+// refusal that comes from this machine's setup, not from the run.
+func (r *Runtime) checkerFault(provider string, err error) (reason string, machine, ok bool) {
+	if err == nil || errors.Is(err, context.Canceled) || provider == "" {
+		return "", false, false
+	}
+	text := err.Error()
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "permission denied") && strings.Contains(lower, "no structured marshal output") {
+		return "its headless mode refuses the commands a check needs (permission denied)", true, true
+	}
+	if reason, fault := r.reviewProviderFault(provider, err); fault {
+		return reason, false, true
+	}
+	switch {
+	case strings.Contains(lower, "produced no structured marshal output"):
+		return "it produced no structured answer", false, true
+	case strings.Contains(lower, "marshal turn failed"):
+		return "its turn failed", false, true
+	case strings.Contains(lower, "marshal model turn:"):
+		return "its process failed", false, true
+	case strings.Contains(lower, "marshal model json:"):
+		return "its answer was not usable", false, true
+	case errors.Is(err, ErrMarshalTurnTimeout):
+		return "timed out", false, true
+	}
+	return "", false, false
+}
+
+// checkProviderOf reports which provider the next final check will use.
+func (s *MarshalService) checkProviderOf(ctx context.Context, run marshal.Run) string {
+	if s.VerifierProvider == nil {
+		return ""
+	}
+	p, err := s.VerifierProvider(ctx, run)
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
+// verifyWithCheckerFailover runs the integrated verification and, when the
+// chosen checker fails for a provider-side reason, records it as unusable
+// for this run and tries the next qualified one. A verdict of any kind ends
+// the loop; only when no qualified checker is left does it return a
+// checkerExhaustedError.
+func (s *MarshalService) verifyWithCheckerFailover(ctx context.Context, runID string, run marshal.Run, head string, capture bool) (session verification.Session, binding verification.Binding, captureStage bool, err error) {
+	rt := s.runtime
+	for tries := 0; ; tries++ {
+		chosen := s.checkProviderOf(ctx, run)
+		captureStage = false
+		session, binding, err = s.verifyMarshalIntegration(ctx, runID, run, head)
+		if err == nil && capture && verification.Evaluate(session, binding, s.clock()) == verification.VerifiedComplete {
+			captureStage = true
+			err = s.captureIndependentVerification(ctx, runID, run, head, session)
+		}
+		if err == nil || chosen == "" || ctx.Err() != nil || tries >= len(MarshalProviders()) {
+			return session, binding, captureStage, err
+		}
+		var reason string
+		var machine, fault bool
+		if rt != nil {
+			reason, machine, fault = rt.checkerFault(chosen, err)
+		} else {
+			reason, machine, fault = classifyCheckerFaultPlain(err)
+		}
+		if !fault {
+			return session, binding, captureStage, err
+		}
+		s.noteCheckFailure(run, chosen, reason, machine)
+		s.recordCheckFailure(ctx, runID, run, chosen, reason, err)
+		if next := s.checkProviderOf(ctx, run); next == "" || next == chosen || s.isUnusableCheck(run, next) {
+			return session, binding, captureStage, &checkerExhaustedError{failed: s.checkFailuresFor(run), cause: err}
+		}
+		if s.RecordActivity != nil {
+			s.RecordActivity(ProviderDisplayName(chosen) + " could not do the final check (" + reason + "); I moved it to another provider.")
+		}
+	}
+}
+
+func (s *MarshalService) isUnusableCheck(run marshal.Run, provider string) bool {
+	_, bad := s.checkUnusable(run, provider)
+	return bad
+}
+
+func classifyCheckerFaultPlain(err error) (string, bool, bool) {
+	lower := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(lower, "no structured marshal output") && strings.Contains(lower, "permission denied"):
+		return "its headless mode refuses the commands a check needs (permission denied)", true, true
+	case strings.Contains(lower, "no structured marshal output"):
+		return "it produced no structured answer", false, true
+	}
+	return "", false, false
+}
+
+func (s *MarshalService) recordCheckFailure(ctx context.Context, runID string, run marshal.Run, provider, reason string, cause error) {
+	if s == nil || s.Store == nil {
+		return
+	}
+	_ = s.record(context.WithoutCancel(ctx), runID, "", events.EventTypeMarshalEscalated, map[string]any{
+		"role": "independent-verifier", "provider": provider, "reason": "final check provider failed: " + reason,
+		"summary": ProviderDisplayName(provider) + " is not used for this run's checks: " + reason, "detail": boundedRedacted(cause.Error(), runNoticeDetailLimit), "counted": false,
+	})
+	if s.runtime != nil {
+		_ = s.runtime.persistProviderObservation("provider.check_unusable", CanonicalProviderName(provider), map[string]any{"reason": reason, "run": runID}, time.Now().UTC())
+	}
+}
+
+// exhaustedCheckerPause is the pause for a final check no provider can take.
+func exhaustedCheckerPause(e *checkerExhaustedError) (reason, detail string, resolutions []string) {
+	reason = fmt.Sprintf("The final check could not run: %s. No other qualified AI tool is left to take it. Your work is merged on the integration branch; nothing was delivered.", strings.Join(e.failed, "; "))
+	resolutions = []string{
+		"Sign in to or enable another qualified AI tool (for example /marshal settings claude-enabled on), or name one with /marshal settings final-provider <claude|codex|opencode>. The change applies to this paused check, not only to the next run. Then press y to try again.",
+		"Or end this run without delivering (/marshal close, or Ctrl+K and choose Close run); the work stays on its integration branch.",
+	}
+	return reason, e.cause.Error(), resolutions
+}
+
+// noteMachineCheckFailure records that provider cannot do checks on this
+// machine for a while (not tied to one run).
+func noteMachineCheckFailure(provider, reason string) {
+	checkFailures.Lock()
+	defer checkFailures.Unlock()
+	checkFailures.byKey[checkFailureKey("machine", provider)] = checkFailure{reason: reason, at: time.Now()}
+}
+
+func machineCheckFailure(provider string) (string, bool) {
+	checkFailures.Lock()
+	defer checkFailures.Unlock()
+	if f, ok := checkFailures.byKey[checkFailureKey("machine", provider)]; ok && time.Since(f.at) < machineCheckFailureWindow {
+		return f.reason, true
+	}
+	return "", false
+}
+
+// DeliveryNotDelivered marks a run the owner ended while it was paused: its
+// merged work stays on the integration branch and nothing reached the target.
+const DeliveryNotDelivered = "not_delivered"
+
+// CloseUndelivered ends a paused run without delivering anything. The merged
+// work stays on the run's integration branch (named in the result), the target
+// branch is untouched and a new goal can start. It returns the integration
+// branch and the target branch for the message to the owner.
+func (s *MarshalService) CloseUndelivered(ctx context.Context, runID string) (integration, target string, err error) {
+	if id := s.ActiveExecution(runID); id != "" {
+		return "", "", errors.New("the run is still executing; stop it first, then close it")
+	}
+	run, rev, err := s.load(ctx, runID)
+	if err != nil {
+		return "", "", err
+	}
+	if run.State == marshal.Closed {
+		return "", "", errors.New("this run is already closed")
+	}
+	if run.State != marshal.AwaitingUser || run.Pause == nil {
+		return "", "", errors.New("run is not paused")
+	}
+	if err = unfinishedMarshalOperation(run); err != nil {
+		return "", "", err
+	}
+	integration = integrationBranch(runID, run)
+	target = run.TargetRef
+	reason := run.Pause.Reason
+	run.State = marshal.Closed
+	run.Pause = nil
+	run.DeliveryKind = DeliveryNotDelivered
+	ctx = context.WithoutCancel(ctx)
+	if err = s.save(ctx, runID, run, rev); err != nil {
+		return "", "", err
+	}
+	if s.runtime != nil {
+		_, _ = s.runtime.CloseRunApprovals(ctx, runID, run, "marshal run closed without delivery", s.clock())
+	}
+	return integration, target, s.record(ctx, runID, "", events.EventTypeMarshalEscalated, map[string]any{
+		"role": "owner", "reason": "run closed without delivery", "summary": "The owner closed the paused run without delivering. The work stays on " + integration + ".",
+		"detail": boundedRedacted(reason, runNoticeDetailLimit), "integration_branch": integration, "counted": false,
+	})
+}

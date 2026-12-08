@@ -19,7 +19,7 @@ import (
 func TestRuntimeMarshalHasLaunchSupervisorOnLinux(t *testing.T) {
 	fixture, _ := marshalFixture(t, 1)
 	live := runtimeOverFixture(t, fixture).Marshal()
-	if live.LaunchSupervisor == nil || !live.rollingRefillAvailable() {
+	if live.LaunchSupervisor == nil {
 		t.Fatal("runtime-built service has no launch supervisor on Linux")
 	}
 }

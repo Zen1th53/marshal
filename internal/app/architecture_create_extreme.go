@@ -29,11 +29,11 @@ const structureMemoryReason = archconform.NotDescribed + ": Marshal drafted the 
 // the owner's inventory lists is kept as context only, so the draft makes
 // nothing binding. It reads files and the store; it changes neither.
 func (r *Runtime) ProjectStructureDraft(ctx context.Context, owner string) (StructureDraft, error) {
-	out, _, err := r.projectStructureDraft(ctx, owner)
+	out, _, err := r.projectStructureDraft(ctx, owner, "")
 	return out, err
 }
 
-func (r *Runtime) projectStructureDraft(ctx context.Context, owner string) (StructureDraft, archconform.StructureDraft, error) {
+func (r *Runtime) projectStructureDraft(ctx context.Context, owner, commit string) (StructureDraft, archconform.StructureDraft, error) {
 	if r == nil || r.store == nil {
 		return StructureDraft{}, archconform.StructureDraft{}, model.ErrUnavailable
 	}
@@ -56,13 +56,13 @@ func (r *Runtime) projectStructureDraft(ctx context.Context, owner string) (Stru
 			ContentDigest: m.ContentDigest, StateFingerprint: projectcontext.MemoryFingerprint(m), Class: projectcontext.ContextOnly,
 			Applies: projectcontext.Applicability{ProjectWide: true}, AcceptanceOccurrence: StructureLaunch, Reason: structureMemoryReason})
 	}
-	return structureDraftOf(ctx, r.ProjectRoot(), base)
+	return structureDraftOf(ctx, r.ProjectRoot(), commit, base)
 }
 
 // admitStructureDraft journals the structure-only draft as a submission of
 // launch l when no architecture is accepted and none of the launch waits.
 // fresh is false when nothing was journaled.
-func (r *Runtime) admitStructureDraft(ctx context.Context, l MCPLaunch) (StructureDraft, store.MCPProposal, bool, error) {
+func (r *Runtime) admitStructureDraft(ctx context.Context, l MCPLaunch, commit string) (StructureDraft, store.MCPProposal, bool, error) {
 	binding := r.ProjectContractBinding()
 	if _, err := r.store.ReadAcceptedProjectContract(ctx, binding); err == nil {
 		return StructureDraft{}, store.MCPProposal{}, false, nil
@@ -72,7 +72,7 @@ func (r *Runtime) admitStructureDraft(ctx context.Context, l MCPLaunch) (Structu
 	if _, found, err := r.store.ReadPendingProjectContract(ctx, binding, l.ID); err != nil || found {
 		return StructureDraft{}, store.MCPProposal{}, false, err
 	}
-	out, draft, err := r.projectStructureDraft(ctx, l.Owner)
+	out, draft, err := r.projectStructureDraft(ctx, l.Owner, commit)
 	if err != nil {
 		return out, store.MCPProposal{}, false, err
 	}
@@ -82,9 +82,9 @@ func (r *Runtime) admitStructureDraft(ctx context.Context, l MCPLaunch) (Structu
 	if err := r.ValidateCompiledProjectContract(ctx, out.Contract, &draft.Compilation); err != nil {
 		return out, store.MCPProposal{}, false, err
 	}
-	submission := structureSubmission + out.Digest[:32]
+	submission := r.runtimeSubmission(ctx, l.ID, structureSubmission+out.Digest[:32])
 	p, fresh, err := r.store.AdmitMCPProjectContract(ctx, store.MCPProposal{ID: occurrenceMCP(l.ID, submission), Launch: l.ID, Owner: l.Owner, Provider: l.Provider, Submission: submission},
-		store.ProjectContractSubmission{Action: "project-contract", Contract: out.Contract})
+		store.ProjectContractSubmission{Action: "project-contract", Contract: out.Contract, IntegrationCommit: commit})
 	if err != nil {
 		return out, p, false, err
 	}
@@ -106,7 +106,7 @@ func (r *Runtime) RegisterProjectStructureDraft(ctx context.Context) (StructureD
 	if _, found, err := r.store.ReadPendingProjectContract(ctx, r.ProjectContractBinding(), ""); err != nil || found {
 		return StructureDraft{}, err
 	}
-	out, _, _, err := r.admitStructureDraft(ctx, MCPLaunch{ID: StructureLaunch, Owner: StructureLaunch, Provider: StructureLaunch})
+	out, _, _, err := r.admitStructureDraft(ctx, MCPLaunch{ID: StructureLaunch, Owner: StructureLaunch, Provider: StructureLaunch}, "")
 	return out, err
 }
 
@@ -120,7 +120,7 @@ func (w *MCPService) RegisterStructureDraft(ctx context.Context, l MCPLaunch) (S
 	if w == nil || w.runtime == nil || w.store == nil || l.ID == "" || l.Owner == "" || l.Provider == "" {
 		return StructureDraft{}, false, model.ErrUnavailable
 	}
-	out, p, fresh, err := w.runtime.admitStructureDraft(ctx, l)
+	out, p, fresh, err := w.runtime.admitStructureDraft(ctx, l, "")
 	if err != nil || !out.Registered {
 		return out, false, err
 	}

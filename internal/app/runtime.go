@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
@@ -71,7 +72,7 @@ type Runtime struct {
 
 	executionHostActive        bool
 	ownerLock                  *os.File
-	pollingService             *PollingService
+	pollingService             atomic.Pointer[PollingService]
 	ownerMu                    sync.Mutex
 	closed                     bool
 	closeErr                   error
@@ -154,6 +155,7 @@ func (r *Runtime) SetWorkspaceRecoveryHooks(h SessionRecoveryHooks) {
 }
 
 type Options struct {
+	adoptProject bool
 	// StatePermissionNotice receives the repair notice. It defaults to stderr.
 	StatePermissionNotice io.Writer
 	// ClientOnly never acquires lifecycle ownership, even if the host exits while opening.
@@ -278,6 +280,13 @@ func BootstrapWithOptions(ctx context.Context, root string, options BootstrapOpt
 	if err != nil {
 		return project.Layout{}, err
 	}
+	if binding, found := projectid.LoadBinding(layout.RuntimeDir); found && binding.RecordedRoot != layout.Root {
+		var stored model.Project
+		admission := admitProject(ctx, layout, stored, false)
+		if !admission.Admitted {
+			return project.Layout{}, projectIdentityRefusal(admission.Reason)
+		}
+	}
 	if err := ensureProjectDefaults(layout.Root); err != nil {
 		return project.Layout{}, err
 	}
@@ -313,7 +322,9 @@ func BootstrapWithOptions(ctx context.Context, root string, options BootstrapOpt
 	//
 	// A failure here does not fail setup: the project is usable, and the
 	// identity will be established on first open instead.
-	_, _ = projectid.Adopt(ctx, nil, layout.Root, layout.RuntimeDir)
+	if _, found := projectid.LoadBinding(layout.RuntimeDir); !found {
+		_, _ = projectid.Adopt(ctx, nil, layout.Root, layout.RuntimeDir)
+	}
 	// Setup may run under a permissive umask: what it made is private
 	// before anything reads it, so the first open has nothing to report.
 	_, _ = auth.RepairStatePermissions(layout.RuntimeDir)
@@ -403,16 +414,19 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 	if err != nil {
 		return nil, fmt.Errorf("runtime is not initialized: %w", err)
 	}
-	// Admission is decided by project identity rather than by comparing paths.
-	// A project that moved is the same project and is admitted; a directory
-	// holding a different repository's state is refused even at an unchanged
-	// path. Comparing paths got both of those backwards.
-	admission, admitErr := admitProject(ctx, layout, identity)
-	if admitErr != nil {
-		return nil, admitErr
-	}
+	// Match repository identity before using state or rebinding a new root.
+	admission := admitProject(ctx, layout, identity, options.adoptProject)
 	if !admission.Admitted {
-		return nil, fmt.Errorf("%w: %s", model.ErrConflict, admission.Reason)
+		return nil, projectIdentityRefusal(admission.Reason)
+	}
+	if admission.needsRebind {
+		if ownerLock == nil {
+			return nil, ErrRuntimeOwned
+		}
+		if err := adoptProjectState(ctx, layout, database, identity, admission.copied); err != nil {
+			return nil, err
+		}
+		identity.Repository = layout.Root
 	}
 	engine, err := policy.Load(filepath.Join(layout.Root, "CAPABILITIES.yaml"))
 	if err != nil {
@@ -467,15 +481,20 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 	}
 	rt.quorumEngine = quorum.NewEngine(nil)
 	rt.handoffService = protocol.NewService(protocol.Config{RepositoryRoot: layout.Root}, database, runtimeHandoffAuthorizer{})
+	previousRoot := identity.Repository
+	relocated := previousRoot != "" && previousRoot != layout.Root
 	if !options.KnowledgeReadOnly {
-		previousRoot := ""
-		if admission.Rebound {
-			previousRoot = identity.Repository
-		}
-		if options.DeferKnowledgeIndex {
-			rt.knowledge = newKnowledgeIndexState(previousRoot)
+		// Keep the old database location until the index has been reattached.
+		// Both steps can safely be retried if the first open is interrupted.
+		if options.DeferKnowledgeIndex && (!relocated || ownerLock == nil) {
+			rt.knowledge = newKnowledgeIndexState("")
 		} else if err := ensureProjectKnowledge(ctx, layout, previousRoot); err != nil {
 			return nil, err
+		}
+		if relocated && ownerLock != nil {
+			if err := database.RelocateProject(ctx, identity, layout.Root); err != nil {
+				return nil, err
+			}
 		}
 	}
 	rt.memoryService = NewMemoryService(database)
@@ -487,7 +506,7 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 			return nil, err
 		}
 	}
-	if ownerLock != nil {
+	if ownerLock != nil && !options.adoptProject {
 		service := rt.marshalService(identity.ID)
 		if err := database.PauseIncompatibleMarshalRuns(ctx, service.ProjectID); err != nil {
 			return nil, err
@@ -926,9 +945,8 @@ func (r *Runtime) Close() error {
 		if r.closed {
 			return r.closeErr
 		}
-		if r.pollingService != nil {
-			r.pollingService.Stop()
-			r.pollingService = nil
+		if service := r.pollingService.Swap(nil); service != nil {
+			service.Stop()
 		}
 		// Admission shares ownerMu with Close. Join owned checks while their
 		// store and egress scopes remain available for durable settlement.

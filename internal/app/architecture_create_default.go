@@ -17,7 +17,7 @@ import (
 func (r *Runtime) ProjectStructureDraft(ctx context.Context, _ string) (StructureDraft, error) {
 	base := structureBase(projectcontext.ProjectBinding{CanonicalID: r.ProjectID(), StorageID: r.ProjectID()})
 	base.ReviewedInventoryDigest = strings.Repeat("0", 64)
-	out, _, err := structureDraftOf(ctx, r.ProjectRoot(), base)
+	out, _, err := structureDraftOf(ctx, r.ProjectRoot(), "", base)
 	return out, err
 }
 

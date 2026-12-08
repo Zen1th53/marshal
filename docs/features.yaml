@@ -157,7 +157,7 @@ features:
 
   - id: execution-mode-display
     status: unknown
-    name: Running worker count on both Boards
+    name: Building and reviewing counts on both Boards
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
@@ -172,7 +172,7 @@ features:
       - docs/board-and-keys.md
     web:
       - routeOrCommand: "#home"
-        anchor: '" workers running"'
+        anchor: '" reviewing"'
         kind: view
     tui:
       - routeOrCommand: home
@@ -581,7 +581,7 @@ features:
     docs: []
     web:
       - routeOrCommand: "#work"
-        anchor: 'case "waiting": add(t.waiting ? t.waiting.label : t.note ? t.note : "waiting",'
+        anchor: 'case "waiting": add(t.waiting ? manualWait(t.waiting, t.id) || pageTurn(t.waiting.label)'
         kind: view
     tui:
       - routeOrCommand: /why
@@ -1108,7 +1108,7 @@ features:
       - internal/tui/webboard.go
     tests:
       - internal/webboard.TestStartBindsLoopbackWithStrongToken
-      - internal/webboard.TestLinkWorksOnceAndASecondUseShutsPagesOut
+      - internal/webboard.TestLinkReplayRefusedUntilOwnerRecovers
       - internal/tui.TestWebBoardKeyMintsOnlyTheLinkItOpens
     docs:
       - docs/board-and-keys.md
@@ -2651,7 +2651,8 @@ features:
       - internal/tui.TestDiscardStoredDraftUnlocksWorkMode
       - internal/tui.TestWorkModeSettingsOnBothBoards
       - internal/tui.TestHomeFirstStartWorkModeChoice
-      - internal/tui.TestHomeFirstStartKeyChoosesManual
+      - internal/tui.TestBoardWorkModeKeysBeforeChoice
+      - internal/tui.TestBoardWorkModeKeysAfterChoice
     docs:
       - docs/configuration.md#changing-settings
     web:
@@ -2712,7 +2713,7 @@ features:
       - internal/constitution/protocol_extreme.go
     tests:
       - internal/app.TestManualOrderStartsBuildAndFollowUpJoinsRun
-      - internal/app.TestManualOrdersRunSideBySideAndMergeDelivers
+      - internal/app.TestManualOrderSaveWaitsForHandInAndDeliversTogether
       - internal/app.TestManualMergeDeliveryStopsOnConflictingBranch
       - internal/app.TestManualOrderPlainLanguageDefaults
       - internal/app.TestManualUnmergedOrderDoesNotBlockLaterOrders
@@ -2759,7 +2760,7 @@ features:
       - internal/tui.TestManualNoticeWaitsForTheOwnersTurn
       - internal/tui.TestManualDecisionRequestGoesToTheBoard
       - internal/tui.TestManualPlanImportSendsNoApprovalNudge
-      - internal/constitution.TestManualProtocolLetsTheChatActDirectly
+      - internal/constitution.TestManualProtocolRoutesProjectChangesThroughTasks
     docs:
       - docs/how-it-works.md#manual-planning
       - docs/board-and-keys.md#manual-planning-controls
