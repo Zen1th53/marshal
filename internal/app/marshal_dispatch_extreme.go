@@ -190,7 +190,8 @@ func canLaunchCandidate(run marshal.Run, t marshal.Task, launched []MarshalDispa
 	activeTotal += len(launched)
 
 	if activeTotal >= globalCap {
-		return false, true
+		// A later candidate may already hold a slot and can continue in it.
+		return false, false
 	}
 
 	normWorker := normalizeProvider(t.Worker)
