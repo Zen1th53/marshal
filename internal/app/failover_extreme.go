@@ -523,9 +523,9 @@ func (s *MarshalService) saveFailoverDecision(ctx context.Context, runID string,
 	return s.saveMarshalState(ctx, runID, run, rev, &event, nil, 0)
 }
 
-// admitProviderDispatch prevents queued and returned tasks from launching a
-// disabled or cooling provider, including calls made directly to Dispatch.
-func (s *MarshalService) admitProviderDispatch(ctx context.Context, runID string, run *marshal.Run, rev int64, index int, brief string) (int64, error) {
+// prepareProviderDispatch selects a launchable provider and prepares any
+// reassignment write. A rebuild defers the write until admission passes.
+func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID string, run *marshal.Run, index int, brief string) (func(int64) (int64, error), error) {
 	t := &run.Tasks[index]
 	now := s.clock()
 	policy := s.projectSettingsSnapshot(ctx, run.Settings)
@@ -535,7 +535,7 @@ func (s *MarshalService) admitProviderDispatch(ctx context.Context, runID string
 	taskModel := s.taskModel(ctx, *run, *t, now)
 	modelOut := !disabled && s.markKnownEmptyFor(t.Worker, taskModel, now)
 	if !disabled && !modelOut && !isProviderUnavailable(t.Worker, now) {
-		return rev, nil
+		return nil, nil
 	}
 	drivers := s.Drivers
 	if t.Mode == marshal.Governed && s.GovernedDrivers != nil {
@@ -550,10 +550,10 @@ func (s *MarshalService) admitProviderDispatch(ctx context.Context, runID string
 		} else if reason, _ := providerHealth.Cooling(t.Worker, now); reason != "" {
 			err = fmt.Errorf("%w; %s", err, reason)
 		}
-		return rev, err
+		return nil, err
 	}
 	if next == t.Worker {
-		return rev, nil
+		return nil, nil
 	}
 	previous := t.Worker
 	if run.CloseAuthorization != nil {
@@ -561,7 +561,7 @@ func (s *MarshalService) admitProviderDispatch(ctx context.Context, runID string
 	}
 	t.Worker = next
 	if err := marshal.SetTaskState(t, marshal.Reassigned); err != nil {
-		return rev, err
+		return nil, err
 	}
 	t.ProviderFailoverPending = true
 	t.FailoverBrief = brief
@@ -580,17 +580,19 @@ func (s *MarshalService) admitProviderDispatch(ctx context.Context, runID string
 		reason = "provider disabled"
 	}
 	data := map[string]any{"failover": true, "admission": true, "previous_worker": previous, "worker": next, "reason": reason}
-	if err = s.saveFailoverDecision(ctx, runID, *run, rev, t.PlanTaskID, events.EventTypeMarshalTaskReassigned, data); err != nil {
-		return rev, err
-	}
-	if s.RecordActivity != nil {
-		if disabled {
-			s.RecordActivity(fmt.Sprintf("%s is disabled — I moved 1 task to %s.", providerHealthKey(previous), providerHealthKey(next)))
-		} else {
-			s.RecordActivity(rerouteActivity(previous, 1, next))
+	return func(rev int64) (int64, error) {
+		if err := s.saveFailoverDecision(ctx, runID, *run, rev, t.PlanTaskID, events.EventTypeMarshalTaskReassigned, data); err != nil {
+			return rev, err
 		}
-	}
-	return rev + 1, nil
+		if s.RecordActivity != nil {
+			if disabled {
+				s.RecordActivity(fmt.Sprintf("%s is disabled — I moved 1 task to %s.", providerHealthKey(previous), providerHealthKey(next)))
+			} else {
+				s.RecordActivity(rerouteActivity(previous, 1, next))
+			}
+		}
+		return rev + 1, nil
+	}, nil
 }
 
 // providerFailoverPending reports a durable failover decision the dispatch

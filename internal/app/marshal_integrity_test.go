@@ -287,6 +287,52 @@ func TestMarshalScopedSplitRefusesStartedParent(t *testing.T) {
 	}
 }
 
+func TestReviewCompletionGateNamesUncheckedHarness(t *testing.T) {
+	modes := []marshal.WorkMode{marshal.WorkModeAuto}
+	if !marshal.ManualSafeguardsOptional {
+		modes = append(modes, marshal.WorkModeManual)
+	}
+	for _, mode := range modes {
+		t.Run(string(mode), func(t *testing.T) {
+			ctx := t.Context()
+			s, _ := marshalFixture(t, 1)
+			startIntegrityRun(t, s, marshal.Budget{})
+			d, err := s.Dispatch(ctx, "run", "a", "write")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.CollectHandIn(ctx, "run", d); err != nil {
+				t.Fatal(err)
+			}
+			if mode == marshal.WorkModeManual {
+				run, rev, err := s.load(ctx, "run")
+				if err != nil {
+					t.Fatal(err)
+				}
+				run.Settings.WorkMode = mode
+				if err := s.save(ctx, "run", run, rev); err != nil {
+					t.Fatal(err)
+				}
+			}
+			verified := s.GateState
+			s.GateState = func(ctx context.Context, runID, taskID string) (constitution.RuntimeState, error) {
+				state, err := verified(ctx, runID, taskID)
+				state.HarnessGovernance = constitution.GovernanceUnverified
+				return state, err
+			}
+			if verdict, err := s.Review(ctx, "run", "a", knownCharge()); err != nil || verdict != marshal.VerdictReturn {
+				t.Fatalf("gated review = %s, %v", verdict, err)
+			}
+			review, err := s.Store.GetMarshalReview(ctx, "run", "a", 1)
+			reasons := strings.Join(review.Value.Reasons, " ")
+			if err != nil || !strings.Contains(reasons, "refused by the completion gate") ||
+				!strings.Contains(reasons, "cannot fully confirm control of the tool") {
+				t.Fatalf("refusal reasons = %q, %v", reasons, err)
+			}
+		})
+	}
+}
+
 func TestMarshalGateAndBudgetReasonsReachRework(t *testing.T) {
 	for _, cause := range []string{"gate", "collection budget", "review budget"} {
 		t.Run(cause, func(t *testing.T) {
