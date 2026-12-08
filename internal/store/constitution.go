@@ -302,7 +302,3 @@ var (
 	errInvalidConstitutionalInput = errors.New("constitutional record is incomplete")
 	errConstitutionConflict       = errors.New("constitution binding conflict")
 )
-
-// ErrConstitutionConflict reports an attempt to rebind a session to a
-// different constitution version.
-func ErrConstitutionConflict() error { return errConstitutionConflict }
