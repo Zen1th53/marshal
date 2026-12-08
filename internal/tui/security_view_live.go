@@ -438,7 +438,7 @@ func paintSecurity(l layout.Layout, th *Theme, v boardVisual, m securityPaint) [
 			hl.Panes = append(hl.Panes, p)
 		}
 	}
-	hl.Panes = append(hl.Panes, layout.Pane{ID: securityPane, Rect: l.Body, Density: layout.Full})
+	hl.Panes = append(hl.Panes, layout.Pane{ID: securityPane, Rect: viewGutter(l.Body), Density: layout.Full})
 	return paintBoard(hl, th, func(p layout.Pane) []string {
 		if p.ID == securityPane {
 			return v.securityRender(m, p.Rect.W, p.Rect.H)

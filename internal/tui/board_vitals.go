@@ -77,7 +77,7 @@ func (p vitalsLeft) text() string {
 // vitalsLine paints the vitals row w cells wide and where each part landed:
 // "limit:<provider>", "host", "lanes".
 func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
-	sep := v.fg("faint", " · ")
+	sep := v.fg("dim", " · ")
 	dash, ellip, degC := "—", "…", "°C"
 	if !v.unicode() {
 		dash, ellip, degC = "-", ".", "C"
@@ -114,17 +114,17 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			} else if q.Reason == usage.ReasonDisabled {
 				status = limitReason(q)
 			}
-			short := "?"
+			short := dash
 			if quotaStale(q, v.now) {
 				status += " · Stale"
-				short = "? Stale"
+				short = dash + " Stale"
 			}
 			if q.Err != "" {
 				status += " · " + cleanBoard(q.Err)
 			}
 			full := mk + v.fg("dim", status)
 			// Every provider whose limit cannot be read says so the same
-			// way: "limit unknown" in full, "?" when the row is narrow.
+			// way: "limit unknown" in full, a dash when the row is narrow.
 			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", short), true, 0})
 		default:
 			fig, pct, _ := limitFigure(q, v.now)

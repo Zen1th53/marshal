@@ -371,12 +371,9 @@ func (w *Workspace) applyQueuedMarshal(ctx context.Context) {
 // click region over each row (id: provider). It mirrors help's box so the two
 // overlays read the same.
 func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView) []string {
-	th := v.theme
-	if th == nil {
-		th = NewTheme(ThemeDefault, true, true)
-	}
 	w, h := r.W, r.H
-	inner := max(1, w-4)
+	in := boxInset(w)
+	inner := max(1, w-4-2*in)
 	arrows := "↑↓"
 	if !v.unicode() {
 		arrows = "Up/Down"
@@ -433,7 +430,7 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 			coloured = v.bg("sel", coloured)
 		}
 		// The whole row is a click region that picks-and-applies it.
-		v.hit(boardHit{row: r.Y + 1 + len(body), x0: r.X + 1, x1: r.X + 1 + inner, kind: hitPicker, id: c.provider})
+		v.hit(boardHit{row: r.Y + 1 + len(body), x0: r.X + 1 + in, x1: r.X + 1 + in + inner, kind: hitPicker, id: c.provider})
 		body = append(body, coloured)
 	}
 
@@ -451,19 +448,5 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 		// promises it.
 		hint = arrows + " or click change · 1-" + strconv.Itoa(len(view.cands)) + " pick · Esc keep"
 	}
-	out := []string{th.BoxTopLeft + th.BoxHoriz + v.bold(v.fg("white", title)) + strings.Repeat(th.BoxHoriz, max(0, w-3-VisibleLen(title))) + th.BoxTopRight}
-	for _, l := range body {
-		out = append(out, th.BoxVert+" "+PadCell(l, inner)+" "+th.BoxVert)
-	}
-	for len(out) < h-1 {
-		out = append(out, th.BoxVert+strings.Repeat(" ", max(0, w-2))+th.BoxVert)
-	}
-	out = append(out, th.BoxBottomLeft+th.BoxHoriz+v.fg("dim", " "+hint+" ")+strings.Repeat(th.BoxHoriz, max(0, w-5-VisibleLen(hint)))+th.BoxBottomRight)
-	for i := range out {
-		out[i] = PadCell(out[i], w)
-	}
-	if !v.unicode() {
-		out = hostASCII(boardASCIIGlyphs(out), w)
-	}
-	return out
+	return v.box(title, body, nil, hint, w, h)
 }

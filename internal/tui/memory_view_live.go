@@ -760,7 +760,7 @@ func paintMemory(l layout.Layout, th *Theme, v boardVisual, m memoryPaint, scrol
 			hl.Panes = append(hl.Panes, p)
 		}
 	}
-	hl.Panes = append(hl.Panes, layout.Pane{ID: memoryPane, Rect: l.Body, Density: layout.Full})
+	hl.Panes = append(hl.Panes, layout.Pane{ID: memoryPane, Rect: viewGutter(l.Body), Density: layout.Full})
 	maxScroll := 0
 	lines := paintBoard(hl, th, func(p layout.Pane) []string {
 		if p.ID == memoryPane {

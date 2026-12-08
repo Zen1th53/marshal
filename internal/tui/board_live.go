@@ -767,9 +767,11 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		v.status = retryArmStatus(p.Board, ui.retryArmed)
 	case w.interruptArmed:
 		v.status = "Press Ctrl+C again to exit, or /quit. Durable session data is preserved."
-	case answer != "" && seq != ui.ackSeq:
+	case answer != "" && seq != ui.ackSeq && !multiLine(answer):
 		// The footer answers what the operator did; background messages
-		// are Activity lines (board_notes.go) and never take it.
+		// are Activity lines (board_notes.go) and never take it. An answer
+		// of several lines opens the overlay instead, so the footer does
+		// not repeat its last line.
 		lines := strings.Split(strings.TrimSpace(answer), "\n")
 		v.status = cleanBoard(lines[len(lines)-1])
 		if answerIsError {
@@ -1306,7 +1308,7 @@ func paintHost(l layout.Layout, th *Theme, v boardVisual, ui *boardUI) []string 
 			hl.Panes = append(hl.Panes, p)
 		}
 	}
-	hl.Panes = append(hl.Panes, layout.Pane{ID: hostPane, Rect: l.Body, Density: layout.Full})
+	hl.Panes = append(hl.Panes, layout.Pane{ID: hostPane, Rect: viewGutter(l.Body), Density: layout.Full})
 	return paintBoard(hl, th, func(p layout.Pane) []string {
 		if p.ID == hostPane {
 			lines, maxScroll := v.hostRender(*v.host, p.Rect.W, p.Rect.H, ui.hostScroll)

@@ -330,7 +330,7 @@ func (v boardVisual) planGraphLines(g planGraph, sel viewdata.PlanTask, w, rows 
 			cell := v.fg(boardStateColor(st), v.glyph(st)) + " "
 			switch {
 			case t.ID == sel.ID:
-				cell = v.bg("sel", PadCell(cell+v.bold(v.fg("white", id)), cw-1)) + " "
+				cell = v.bg("sel", PadCell(cell+v.strong(id), cw-1)) + " "
 			case related[t.ID]:
 				cell = PadCell(cell+v.fg("accent", id), cw)
 			default:
