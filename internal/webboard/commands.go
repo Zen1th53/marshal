@@ -64,6 +64,8 @@ func validWorkPayload(c Command) bool {
 		return false
 	}
 	switch c.Op {
+	case "task/stop":
+		return p.Reason == "" && p.Provider == "" && p.Model == "" && p.ApprovalID == ""
 	case "task/reassign", "task/model.set":
 		return p.Provider != "" && p.Model == "" && p.ApprovalID == ""
 	case "task/return":

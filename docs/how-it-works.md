@@ -65,6 +65,20 @@ Choose Manual on Home (on a new project, `Shift+M` on the terminal Board; **Manu
 | Check the integrated result | `/marshal check` | **Final check** |
 | Deliver the integrated result | `/marshal close` | **Deliver run** |
 
+For each Manual build, review or integrate attempt, the Web Board's task
+details and the terminal Run page's **Activity** show its phase, start time,
+deadline and outcome. To cancel a running attempt, click **Stop** in the task
+details or press `Shift+X` on the terminal Board. A stop is recorded as
+**stopped by owner**. An attempt that hits its deadline is recorded as
+**timed out**, and work left running when Marshal restarts is marked
+**interrupted**. The chat can reply before the attempt ends.
+
+The attempt deadline defaults to 15 minutes, using the existing role-turn
+timeout. A shorter remaining build wall-time budget takes precedence. After a
+stop or timeout, you can give the stage command again. A stopped build's
+commits and partial edits stay in its worktree. The next build uses a fresh
+worktree for that task. If a hand-in or merge already landed, Marshal keeps it.
+
 Requirements, design and architecture are optional in Manual. To order work
 directly, save the goal, then run `/marshal tasks`,
 `/marshal approve` and `/marshal build <task>`. Nothing starts between commands.

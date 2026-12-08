@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -39,6 +40,7 @@ const (
 // can rest on (a lane's name or a task's id).
 type pageLine struct {
 	text, id string
+	wrap     bool
 }
 
 // pageState is a page's selection and scroll across paints: the selected
@@ -322,12 +324,18 @@ func waitText(w vm.Waiting, now time.Time) string {
 // steps and requests, and the chat's health.
 func runSideLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	out := []pageLine{v.section("ACTIVITY")}
+	for _, task := range b.Tasks {
+		if slices.ContainsFunc(task.ManualAttempts, func(a marshal.ManualAttempt) bool { return a.Finished.IsZero() }) {
+			out = append(out, pageLine{text: "X  Stop Manual attempt"})
+			break
+		}
+	}
 	if len(b.Activity) == 0 {
 		out = append(out, pageLine{text: "nothing yet"})
 	}
 	// The six latest: Activity is newest first (flowActivity).
 	for _, e := range b.Activity[:min(len(b.Activity), 6)] {
-		out = append(out, pageLine{text: eventText(e)})
+		out = append(out, pageLine{text: eventText(e), wrap: e.Kind == "manual"})
 	}
 	out = append(out, pageLine{}, v.section("MARSHAL"))
 	out = append(out, pageLine{text: marshalText(b.Marshal)})
@@ -372,8 +380,12 @@ func eventText(e vm.Event) string {
 func wrapStartActivity(lines []pageLine, width int) []pageLine {
 	var out []pageLine
 	for _, line := range lines {
-		if strings.Contains(line.text, marshalStartActivityPrefix) {
-			for _, part := range wrapBoardDetail(line.text, width) {
+		if line.wrap || strings.Contains(line.text, marshalStartActivityPrefix) {
+			wrapWidth := width
+			if line.wrap {
+				wrapWidth-- // pageRow adds the leading space.
+			}
+			for _, part := range wrapBoardDetail(line.text, wrapWidth) {
 				out = append(out, pageLine{text: part})
 			}
 		} else {

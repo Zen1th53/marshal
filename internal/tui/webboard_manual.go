@@ -163,7 +163,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			case i.Op == "manual/approve":
 				text, err = w.approveManualPlan(ctx, i.RunID, i.Revision, nil)
 			case i.TargetKind == "run":
-				text, err = w.runManualRunStage(ctx, i.RunID, i.Revision, strings.TrimPrefix(i.Op, "manual/"), taskID)
+				text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, i.RequestID), i.RunID, i.Revision, strings.TrimPrefix(i.Op, "manual/"), taskID)
 			default:
 				stage, input := strings.TrimPrefix(i.Op, "manual/"), payload.Text
 				if stage == "tasks.import" {
@@ -217,4 +217,22 @@ func (w *Workspace) webManualArchitectureLink(receipt store.WebReceipt) string {
 		}
 	}
 	return ""
+}
+
+// webStopManualAttempt uses the attempt bound in the owner's Web capability.
+func (w *Workspace) webStopManualAttempt(i store.WebIntent) webboard.Result {
+	ctx := context.Background()
+	if err := w.store.StartWebRequest(ctx, i, i.AttemptID); err != nil {
+		return refusedErr(err)
+	}
+	err := w.stopManualAttempt(ctx, i.RunID, i.AttemptID)
+	status, text := "applied", "Stop requested for this attempt."
+	if err != nil {
+		status, text = "refused", RedactContent(err.Error(), nil)
+	}
+	if err := w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: status, Code: status, Result: text}); err != nil {
+		return refusedErr(err)
+	}
+	w.requestRepaint()
+	return webboard.Result{Status: "done", Text: text}
 }

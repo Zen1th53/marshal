@@ -6,8 +6,10 @@
 package vm
 
 import (
-	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
 // Screen is which Board v2 layout is drawn.
@@ -272,6 +274,7 @@ type Lanes struct {
 
 // Task is one plan task row.
 type Task struct {
+	ManualAttempts                     []marshal.ManualAttempt
 	ID, Title, Files, Writer, Reviewer string
 	State                              string // merged, review, building, waiting
 	Note                               string // "waits T03"

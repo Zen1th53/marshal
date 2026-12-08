@@ -204,6 +204,16 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		}
 		return h.ControlAdapter.Submit(ctx, c)
 	}
+	var manualStop *control.MarshalStop
+	if op, ok := c.Operation.(control.MarshalStop); ok && op.AttemptID != "" {
+		if _, err := h.runtime.requireManualPlanningOwner(ctx); err != nil {
+			return control.Receipt{}, err
+		}
+		if c.ProjectID != h.runtime.ProjectIdentity() {
+			return control.Receipt{}, model.ErrInvalid
+		}
+		manualStop = &op
+	}
 	actor := ""
 	if op, ok := c.Operation.(control.MarshalAmendDecide); ok {
 		p, trusted := auth.LocalFromContext(ctx)
@@ -298,7 +308,8 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		Plan                            *control.MarshalPlan              `json:",omitempty"`
 		Approval                        *control.MarshalApprove           `json:",omitempty"`
 		Delivery                        *control.MarshalAuthorizeDelivery `json:",omitempty"`
-	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, amendDecisionPayload, amendPayload, planPayload, approvalPayload, deliveryPayload})
+		ManualStop                      *control.MarshalStop              `json:",omitempty"`
+	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, amendDecisionPayload, amendPayload, planPayload, approvalPayload, deliveryPayload, manualStop})
 	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
 	saved, readErr := h.runtime.Store().HostCommandReceipt(ctx, h.runtime.ProjectID(), c.RequestID, c.IdempotencyKey)
 	if readErr == nil {
@@ -312,21 +323,30 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 	}
 	receipt := control.Receipt{RequestID: c.RequestID, TargetID: c.TargetID, State: control.Completed}
 	record := store.HostCommandReceipt{ProjectID: h.runtime.ProjectID(), RequestID: c.RequestID, IdempotencyKey: c.IdempotencyKey, Digest: digest, TargetID: c.TargetID, State: int(control.Completed)}
-	if _, stop := c.Operation.(control.MarshalStop); stop {
-		if e := h.executions[c.TargetID]; (e == nil || !e.state.Running) && len(h.nativeCancels[c.TargetID]) == 0 {
-			return control.Receipt{}, model.ErrNotFound
+	if op, stop := c.Operation.(control.MarshalStop); stop {
+		attempt := op.AttemptID
+		if attempt == "" {
+			attempt = h.runtime.manualAttempts.requestForRun(c.TargetID)
+			if e := h.executions[c.TargetID]; attempt == "" && (e == nil || !e.state.Running) && len(h.nativeCancels[c.TargetID]) == 0 {
+				return control.Receipt{}, model.ErrNotFound
+			}
 		}
 		if err := h.runtime.Store().AdmitHostCommand(ctx, record); err != nil {
 			return control.Receipt{}, err
 		}
-		if e := h.executions[c.TargetID]; e != nil && e.state.Running {
-			e.state.StopCause = "owner"
-			e.cancel()
+		if attempt != "" {
+			_, _ = h.runtime.StopManualAttempt(context.WithoutCancel(ctx), c.TargetID, attempt)
 		}
-		for _, cancel := range h.nativeCancels[c.TargetID] {
-			cancel()
+		if op.AttemptID == "" {
+			if e := h.executions[c.TargetID]; e != nil && e.state.Running {
+				e.state.StopCause = "owner"
+				e.cancel()
+			}
+			for _, cancel := range h.nativeCancels[c.TargetID] {
+				cancel()
+			}
+			delete(h.nativeCancels, c.TargetID)
 		}
-		delete(h.nativeCancels, c.TargetID)
 	} else {
 		if e := h.executions[c.TargetID]; e != nil && e.state.Running {
 			if deliveryPayload != nil || amendPayload != nil || amendDecisionPayload != nil {

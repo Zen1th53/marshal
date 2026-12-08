@@ -368,7 +368,7 @@ func (s *MarshalService) mergeIntentCurrent(ctx context.Context, runID string, r
 // checkout still at the expected head retries the fast-forward. A partial,
 // divergent or dirty checkout holds the journal with an inspection reason.
 // No published effect reports completed=false with no error.
-func (s *MarshalService) recoverMergeIntent(ctx context.Context, runID string, run marshal.Run, op *marshal.LifecycleOperation) (bool, error) {
+func (s *MarshalService) recoverMergeIntent(ctx context.Context, runID string, run marshal.Run, op *marshal.LifecycleOperation, publish bool) (bool, error) {
 	in := op.Merge
 	hold := func(reason string) error {
 		return interruptedOperationRefusal(runID, op, marshal.EffectsPartial, fmt.Sprintf("unfinished merge %s: %s; inspect retained worktree %s and staged ref %s", op.ID, reason, in.Worktree, in.StagingRef), []string{"/marshal status", "/marshal amend"})
@@ -394,6 +394,9 @@ func (s *MarshalService) recoverMergeIntent(ctx context.Context, runID string, r
 		}
 		if err := s.checkIntegrationCheckout(ctx, in, op.Target, in.ExpectedHead, ""); err != nil {
 			return false, hold(err.Error())
+		}
+		if !publish {
+			return false, nil
 		}
 		// Publishing needs the architecture the candidate was checked
 		// against; one already published is acknowledged as it is. When the

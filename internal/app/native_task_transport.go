@@ -376,8 +376,10 @@ func (n *NativeTransport) StopTask(ctx context.Context, id string) (bool, error)
 
 func (t *NativeTaskDriver) Cancel(h *driver.Handle) error {
 	err := t.inner.Cancel(h)
-	if task, ok := t.monitors.Load(h); ok {
-		<-task.(*nativeTask).monitorDone
+	if value, ok := t.monitors.LoadAndDelete(h); ok {
+		task := value.(*nativeTask)
+		<-task.monitorDone
+		return errors.Join(err, t.transport.finishTask(task, "stopped by operator"))
 	}
 	return err
 }

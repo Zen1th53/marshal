@@ -292,6 +292,12 @@ func (s *Server) commandEligible(state SettingsState, c Command, claims commandC
 	if state.ProjectID != c.ProjectID || claims.Project != state.ProjectID || claims.Fence != SettingsEpoch(state.Fence) || claims.Auth != s.authIdentity() || claims.Expires <= time.Now().Unix() {
 		return false
 	}
+	if c.Op == "task/stop" {
+		// The exact attempt can finish between rendering and clicking Stop.
+		// The signed claim still binds it; the registry makes the stop a no-op.
+		return claims.Op == c.Op && claims.Target == c.Target && claims.Revision == c.Revision &&
+			claims.RunID == c.RunID && claims.AttemptID == c.AttemptID
+	}
 	for _, cap := range state.Capabilities {
 		if cap.Op == c.Op && cap.Target == c.Target && cap.Revision == c.Revision && claims.Op == c.Op && claims.Target == c.Target && claims.Revision == c.Revision && cap.RunID == c.RunID && claims.RunID == c.RunID && cap.AttemptID == c.AttemptID && claims.AttemptID == c.AttemptID && claims.ApprovalID == cap.ApprovalID && (cap.ApprovalID == "" || cap.ApprovalID == c.Payload.ApprovalID) {
 			return true
@@ -341,7 +347,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		key = c.Target.ID
 		raw, _ := json.Marshal(c.Payload)
 		value = string(raw)
-	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/check", "manual/close", "task/retry", "task/retry.debug", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose":
+	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/check", "manual/close", "task/retry", "task/retry.debug", "task/stop", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose":
 		if !validWorkPayload(c) {
 			refuse(w, 400, "Invalid work payload.")
 			return
@@ -469,14 +475,17 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		writeJSON(w, 200, map[string]any{"status": "preview", "confirmation": preview})
 		return
 	}
-	if c.Confirmation == nil {
-		refuse(w, 409, "Preview this exact change before confirming.")
-		return
-	}
-	preview, ok := s.previews[c.Confirmation.Nonce]
-	if !ok || preview != *c.Confirmation || preview.Digest != digest || preview.Revision != c.Revision || preview.Expires <= now {
-		refuse(w, 409, "The confirmation expired or the change differs from its preview.")
-		return
+	var preview Confirmation
+	if c.Op != "task/stop" {
+		if c.Confirmation == nil {
+			refuse(w, 409, "Preview this exact change before confirming.")
+			return
+		}
+		preview, ok = s.previews[c.Confirmation.Nonce]
+		if !ok || preview != *c.Confirmation || preview.Digest != digest || preview.Revision != c.Revision || preview.Expires <= now {
+			refuse(w, 409, "The confirmation expired or the change differs from its preview.")
+			return
+		}
 	}
 	i := store.WebIntent{AuthGeneration: claims.Auth, ProjectEpoch: claims.Fence, TargetKind: c.Target.Kind, RequestID: c.RequestID, ProjectID: c.ProjectID, Owner: "owner", Session: config.Session, Digest: digest, Op: c.Op, Key: key, Value: value, Revision: c.Revision, RunID: c.RunID, AttemptID: c.AttemptID}
 	receipt, err := journal.AdmitWebSetting(q.Context(), i)

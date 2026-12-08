@@ -2454,6 +2454,14 @@ func (w *Workspace) marshalStop() string { return w.marshalStopFor(marshalStopBy
 // marshalStopFor cancels the running Marshal step, recording why so its
 // outcome names the person's stop or the shutdown instead of an error.
 func (w *Workspace) marshalStopFor(cause string) string {
+	if cause == marshalStopByOwner {
+		if a, ok := w.runningManualAttempt(context.Background()); ok {
+			if err := w.stopManualAttempt(context.Background(), a.RunID, a.RequestID); err != nil {
+				return "Could not stop the Manual attempt: " + err.Error()
+			}
+			return "Stop requested for " + a.TaskID + "."
+		}
+	}
 	if w.executionClient != nil && cause == marshalStopByOwner {
 		m := w.marshalSession()
 		m.mu.Lock()
