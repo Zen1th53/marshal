@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -32,15 +33,29 @@ var homePageNames = []struct{ page, key, name string }{
 
 // The page key bar, long and short.
 const (
-	pageKeysLong  = "j k move   PgUp PgDn page   r run   i inbox   c checks   Esc home   ? keys"
+	pageKeysLong  = "j k move   PgUp PgDn page   ⏎ open   r i c views   Esc home   ? keys"
 	pageKeysShort = "j k  PgDn  r i c  Esc home  ? keys"
 )
 
 // pageLine is one body row of a page; id is set on a row the selection
-// can rest on (a lane's name or a task's id).
+// can rest on (a lane's name or a task's id). A row that depends on the
+// width it is drawn in (columns, flowing items) sets fill: expandLines turns
+// it into the rows that fit, and text keeps its words without styling for
+// whoever reads the page's content.
 type pageLine struct {
 	text, id string
-	wrap     bool
+	// sect names a section head ("LANES"); count is shown beside it, or
+	// left out when negative.
+	sect  string
+	count int
+	// fill is the rows for w cells (after the row's lead), nil for text.
+	fill func(w int) []string
+	// fillIn is fill for a row that also asks whether the whole screen is
+	// too narrow for columns (Activity).
+	fillIn func(w int, narrow bool) []string
+	// cont marks the rows after the first of a selectable row: indented
+	// like it, with no cursor.
+	cont bool
 }
 
 // pageState is a page's selection and scroll across paints: the selected
@@ -73,12 +88,16 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 	// Wide: work on the left, Activity and the Marshal on the right.
 	// Narrow: one column, the side sections under the work.
 	wide := cols >= 120 && len(right) > 0
-	activityWidth := cols
+	leftW, rightW := cols, cols
 	if wide {
-		activityWidth = cols - cols*3/5 - 1
+		leftW = cols * 3 / 5
+		rightW = cols - leftW - 1
 	}
-	right = wrapStartActivity(right, activityWidth)
+	left, right = v.expandLines(left, leftW, cols), v.expandLines(right, rightW, cols)
 	if !wide {
+		if len(right) > 0 {
+			left = append(left, pageLine{})
+		}
 		left = append(left, right...)
 		right = nil
 	}
@@ -99,7 +118,7 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 		st.sel, st.selIdx = "", 0
 	}
 
-	head := []string{v.homeHeader(b.Top, cols), v.pageTabs(page, cols)}
+	head := []string{v.homeHeader(b.Top, cols), v.pageTabs(page, cols), ""}
 	status := v.statusRows(cols, rows)
 	under := max(1, len(status))
 	bottom := under
@@ -109,6 +128,10 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 	room := max(0, rows-bottom-len(head))
 	if room == 0 {
 		head = head[:min(len(head), max(0, rows-bottom))]
+	} else if room < 3 {
+		// A short screen gives up the blank row under the tabs first.
+		head = head[:2]
+		room = max(0, rows-bottom-len(head))
 	}
 	st.room = room
 	maxScroll := max(0, len(left)-room)
@@ -128,10 +151,6 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 	for i, s := range head {
 		lines[i] = PadCell(s, cols)
 	}
-	leftW := cols
-	if wide {
-		leftW = cols * 3 / 5
-	}
 	for i := 0; i < room; i++ {
 		row := ""
 		if j := st.scroll + i; j < len(left) {
@@ -140,7 +159,7 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 		if wide {
 			r := ""
 			if i < len(right) {
-				r = v.pageRow(right[i], "", cols-leftW-1)
+				r = v.pageRow(right[i], "", rightW)
 			}
 			row = PadCell(row, leftW) + " " + r
 		}
@@ -164,19 +183,57 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 }
 
 // pageTabs is row 1 of a page: the four pages with their keys, the open
-// one marked.
+// one marked: bold, in the accent and underlined, or in brackets where
+// there is no colour to show it.
 func (v boardVisual) pageTabs(page string, cols int) string {
+	plain := v.theme == nil || v.theme.Mode == ThemeNoColor || v.theme.Mode == ThemeMonochrome
 	var parts []string
 	for _, p := range homePageNames {
 		s := p.key + " " + p.name
-		if p.page == page {
-			s = v.bold(v.fg("accent", "["+s+"]"))
-		} else {
+		switch {
+		case p.page != page:
 			s = v.fg("dim", s)
+		case plain:
+			s = v.bold("[" + s + "]")
+		default:
+			s = "\x1b[4m" + v.bold(v.fg("accent", s)) + "\x1b[24m"
 		}
 		parts = append(parts, s)
 	}
-	return Truncate(" "+strings.Join(parts, "  "), cols)
+	return Truncate(" "+strings.Join(parts, "   "), cols)
+}
+
+// expandLines turns the rows that depend on their width (fill) into the
+// rows that fit w cells, the first keeping the row's id.
+func (v boardVisual) expandLines(lines []pageLine, w, screen int) []pageLine {
+	out := make([]pageLine, 0, len(lines))
+	for _, l := range lines {
+		if l.fill == nil && l.fillIn == nil {
+			out = append(out, l)
+			continue
+		}
+		lead := 1
+		if l.id != "" {
+			lead = 3
+		}
+		var rows []string
+		if l.fillIn != nil {
+			rows = l.fillIn(max(1, w-lead), screen < activityColsMin)
+		} else {
+			rows = l.fill(max(1, w-lead))
+		}
+		if len(rows) == 0 {
+			rows = []string{""}
+		}
+		for i, r := range rows {
+			n := pageLine{text: r, id: l.id}
+			if i > 0 {
+				n.id, n.cont = "", l.id != ""
+			}
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // pageRow is one body row, w cells wide; the selected row is marked.
@@ -184,19 +241,140 @@ func (v boardVisual) pageRow(l pageLine, sel string, w int) string {
 	if w <= 0 {
 		return ""
 	}
+	if l.sect != "" {
+		return " " + v.sectionHead(l.sect, l.count, max(0, w-2))
+	}
 	lead := " "
-	if l.id != "" {
+	if l.id != "" || l.cont {
 		lead = "   "
-		if l.id == sel {
+		if l.id != "" && l.id == sel {
 			lead = " " + v.fg("accent", "▸") + " "
 		}
 	}
 	return Truncate(lead+l.text, w)
 }
 
-// section is a heading row.
+// section is a heading row without a count.
 func (v boardVisual) section(name string) pageLine {
-	return pageLine{text: v.bold(name)}
+	return pageLine{sect: name, count: -1}
+}
+
+// sectionN is a heading row with the number of rows under it.
+func (v boardVisual) sectionN(name string, n int) pageLine {
+	return pageLine{sect: name, count: n}
+}
+
+// dim is the quiet text row: empty states, hints.
+func (v boardVisual) dimLine(s string) pageLine {
+	return pageLine{text: s, fill: func(w int) []string {
+		var out []string
+		for _, r := range wrapWords(s, w) {
+			out = append(out, v.fg("dim", r))
+		}
+		return out
+	}}
+}
+
+// dots is s with its " · " separators in dim.
+func (v boardVisual) dots(s string) string {
+	return strings.ReplaceAll(s, " · ", v.fg("dim", " · "))
+}
+
+// joinItems joins styled items with the dim separator.
+func (v boardVisual) joinItems(items []string) string {
+	return strings.Join(items, v.fg("dim", " · "))
+}
+
+// flowItems packs items, joined by the dim separator, into rows of at most
+// w cells, breaking between items; an item longer than a row is cut.
+func (v boardVisual) flowItems(items []string, w int) []string {
+	sep := v.fg("dim", " · ")
+	var out []string
+	line := ""
+	for _, it := range items {
+		if it = strings.TrimSpace(it); it == "" {
+			continue
+		}
+		if VisibleLen(it) > w {
+			// Longer than a row: wrapped at its words, quiet.
+			if line != "" {
+				out = append(out, line)
+				line = ""
+			}
+			for _, p := range wrapWords(StripANSI(it), w) {
+				out = append(out, v.fg("dim", Truncate(p, w)))
+			}
+			continue
+		}
+		switch {
+		case line == "":
+			line = it
+		case VisibleLen(line)+3+VisibleLen(it) <= w:
+			line += sep + it
+		default:
+			out = append(out, line)
+			line = it
+		}
+	}
+	if line != "" {
+		out = append(out, line)
+	}
+	return out
+}
+
+// itemsLine is a row of items that flows onto more rows in a narrow pane.
+func (v boardVisual) itemsLine(items ...string) pageLine {
+	var plain []string
+	for _, it := range items {
+		if it = strings.TrimSpace(StripANSI(it)); it != "" {
+			plain = append(plain, it)
+		}
+	}
+	return pageLine{text: strings.Join(plain, " · "), fill: func(w int) []string { return v.flowItems(items, w) }}
+}
+
+// labelItems is a dim label before items that flow under it.
+func (v boardVisual) labelItems(label string, items []string) pageLine {
+	l := v.itemsLine(items...)
+	l.text = label + " " + l.text
+	l.fill = func(w int) []string {
+		rows := v.flowItems(items, max(1, w-7))
+		for i, r := range rows {
+			if i == 0 {
+				rows[i] = v.labelled(label, 7, r)
+			} else {
+				rows[i] = strings.Repeat(" ", 7) + r
+			}
+		}
+		return rows
+	}
+	return l
+}
+
+// labelled is a dim label, padded to width, before value.
+func (v boardVisual) labelled(label string, width int, value string) string {
+	return v.fg("dim", label+strings.Repeat(" ", max(1, width-len(label)))) + value
+}
+
+// stageMark is a stage's mark: done, skipped, current, not started.
+func (v boardVisual) stageItem(s vm.Stage) string {
+	uni := v.unicode()
+	pick := func(u, a string) string {
+		if uni {
+			return u
+		}
+		return a
+	}
+	name := strings.TrimSpace(s.Name + " " + s.Note)
+	switch s.State {
+	case "done":
+		return v.fg("done", pick("✓", "v")) + " " + name
+	case "skipped":
+		return v.fg("dim", pick("–", "-")+" "+name)
+	case "current":
+		return v.bold(v.fg("accent", pick("▸", ">")+" "+name))
+	}
+	return v.fg("dim", pick("○", ".")+" "+name)
 }
 
 // runWorkLines is the Run view's work: stages, progress, lanes and tasks.
@@ -204,9 +382,9 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	pl := b.Plan
 	out := []pageLine{v.section("STAGES")}
 	if len(pl.Stages) == 0 {
-		out = append(out, pageLine{text: "no plan stages yet"})
+		out = append(out, v.dimLine("no plan stages yet"))
 	} else {
-		var st []string
+		var plain []string
 		for _, s := range pl.Stages {
 			mark := ""
 			switch s.State {
@@ -217,18 +395,39 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			case "current":
 				mark = "▸ "
 			}
-			st = append(st, strings.TrimSpace(mark+s.Name+" "+s.Note))
+			plain = append(plain, strings.TrimSpace(mark+s.Name+" "+s.Note))
 		}
-		out = append(out, pageLine{text: strings.Join(st, " · ")})
+		stages := pl.Stages
+		out = append(out, pageLine{text: strings.Join(plain, " · "), fill: func(w int) []string {
+			// Three spaces between stages, broken between two of them.
+			var rows []string
+			line := ""
+			for _, s := range stages {
+				it := v.stageItem(s)
+				switch {
+				case line == "":
+					line = it
+				case VisibleLen(line)+3+VisibleLen(it) <= w:
+					line += "   " + it
+				default:
+					rows = append(rows, Truncate(line, w))
+					line = it
+				}
+			}
+			if line != "" {
+				rows = append(rows, Truncate(line, w))
+			}
+			return rows
+		}})
 	}
 	if t := joinDot(pl.Title, pl.Accepted); t != "" {
-		out = append(out, pageLine{text: t})
+		out = append(out, v.itemsLine(pl.Title, pl.Accepted))
 	}
 	eta := "ETA unknown"
 	if pl.ETA > 0 {
 		eta = "ETA " + compactDur(pl.ETA)
 	}
-	out = append(out, pageLine{text: joinDot(
+	out = append(out, v.itemsLine(
 		fmt.Sprintf("%d/%d done", pl.Done, pl.Total),
 		fmt.Sprintf("%d active", pl.Active),
 		fmt.Sprintf("%d waiting", pl.Waiting),
@@ -237,35 +436,42 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		fmt.Sprintf("%d reworked", pl.Reworked),
 		compactTokens(pl.Tokens)+" tokens",
 		sparkline(pl.Throughput, v.unicode()),
-	)})
+	))
 	if b.Waiting != nil {
-		out = append(out, pageLine{text: "run waits: " + waitText(*b.Waiting, now)})
+		out = append(out, v.itemsLine("run waits: "+waitText(*b.Waiting, now)))
 	}
 
-	out = append(out, pageLine{}, v.section(fmt.Sprintf("LANES (%d)", len(b.Lanes.Items))))
-	if b.Lanes.Limits != "" {
-		out = append(out, pageLine{text: b.Lanes.Limits})
-	}
+	out = append(out, pageLine{}, v.sectionN("LANES", len(b.Lanes.Items)))
 	if len(b.Lanes.Items) == 0 {
-		out = append(out, pageLine{text: "no worker is running"})
+		out = append(out, v.dimLine("no worker is running"))
+	}
+	if b.Lanes.Limits != "" {
+		out = append(out, v.labelItems("limit", strings.Split(strings.TrimPrefix(b.Lanes.Limits, "limit "), " · ")))
 	}
 	for _, l := range b.Lanes.Items {
-		out = append(out, pageLine{id: "lane:" + l.Name, text: laneText(v, l, now)})
+		l := l
+		line := pageLine{id: "lane:" + l.Name, text: laneText(boardVisual{}, l, now)}
+		line.fill = func(w int) []string { return v.flowItems(laneItems(v, l, now), w) }
+		out = append(out, line)
 	}
 
-	out = append(out, pageLine{}, v.section(fmt.Sprintf("TASKS (%d)", len(b.Tasks))))
+	out = append(out, pageLine{}, v.sectionN("TASKS", len(b.Tasks)))
 	if len(b.Tasks) == 0 {
-		out = append(out, pageLine{text: "no tasks yet"})
+		out = append(out, v.dimLine("no tasks yet"))
 	}
+	idW, stW := taskColumns(b.Tasks)
 	for _, t := range b.Tasks {
-		out = append(out, pageLine{id: "task:" + t.ID, text: taskText(t, now)})
+		t := t
+		out = append(out, pageLine{id: "task:" + t.ID, text: joinDot(t.ID, t.State, t.Title), fill: func(w int) []string {
+			return v.taskRows(t, now, idW, stW, w)
+		}})
 	}
 	return out
 }
 
-// laneText is one lane: worker, provider and model, task, step, elapsed,
-// last signal and why it waits.
-func laneText(v boardVisual, l vm.Lane, now time.Time) string {
+// laneItems is one lane as items: worker, provider and model, task, step,
+// elapsed, last signal and why it waits.
+func laneItems(v boardVisual, l vm.Lane, now time.Time) []string {
 	signal := "signal " + firstSet(l.Signal.Label, l.Signal.State)
 	if l.LastSignal > 0 {
 		signal += " " + compactDur(l.LastSignal) + " ago"
@@ -274,30 +480,135 @@ func laneText(v boardVisual, l vm.Lane, now time.Time) string {
 		signal += " " + v.fg("failed", "STALE")
 	}
 	who := strings.Trim(l.Provider+"/"+l.Model, "/")
-	s := joinDot(l.Name, who, l.Task, l.Step, compactDur(l.Elapsed), signal)
+	items := []string{v.strong(l.Name), who, l.Task, l.Step, compactDur(l.Elapsed), v.fg("dim", signal)}
 	if l.Waiting != nil {
-		s += " · waits: " + waitText(*l.Waiting, now)
+		items = append(items, "waits: "+waitText(*l.Waiting, now))
 	} else if l.Note != "" {
-		s += " · " + l.Note
+		items = append(items, l.Note)
 	}
-	return s
+	return items
 }
 
-// taskText is one task: id, state, title, writer and reviewer, and why it
-// waits.
-func taskText(t vm.Task, now time.Time) string {
-	people := ""
-	if t.Writer != "" || t.Reviewer != "" {
-		people = strings.Trim("by "+t.Writer+" · review "+t.Reviewer, " ·")
+// laneText is one lane: worker, provider and model, task, step, elapsed,
+// last signal and why it waits.
+func laneText(v boardVisual, l vm.Lane, now time.Time) string {
+	var parts []string
+	for _, it := range laneItems(v, l, now) {
+		if it = strings.TrimSpace(it); it != "" {
+			parts = append(parts, it)
+		}
 	}
-	s := joinDot(t.ID, t.State, t.Title, people)
+	return v.joinItems(parts)
+}
+
+// taskState is a task row's state as the mark's model state, the word shown
+// and any second mark: a task sent back keeps its building mark and gains
+// "sent back N×".
+func taskState(t vm.Task) (st model.TaskState, word, extra string) {
+	switch t.State {
+	case "merged":
+		return model.TaskMerged, "merged", ""
+	case "review":
+		return model.TaskReview, "in review", ""
+	case "building":
+		if n, ok := strings.CutPrefix(t.Note, "rework "); ok {
+			return model.TaskWorking, "building", "sent back " + n + "×"
+		}
+		return model.TaskWorking, "building", ""
+	case "cancelled":
+		return "cancelled", "cancelled", ""
+	case "waiting":
+		if strings.HasPrefix(t.Note, "stuck") {
+			return "needs", "needs you", ""
+		}
+		if t.Note != "" {
+			return model.TaskQueued, t.Note, ""
+		}
+		return model.TaskQueued, "queued", ""
+	}
+	return model.TaskQueued, t.State, ""
+}
+
+// taskColumns is the width of the id and state-word columns for tasks.
+func taskColumns(tasks []vm.Task) (idW, stW int) {
+	for _, t := range tasks {
+		idW = min(max(idW, VisibleLen(t.ID)), maxTaskIDWidth)
+		_, word, _ := taskState(t)
+		stW = max(stW, VisibleLen(word))
+	}
+	return idW, stW
+}
+
+// taskColor is the colour of a task's mark and state word.
+func taskColor(st model.TaskState) string {
+	if st == "cancelled" {
+		return "dim"
+	}
+	return boardStateColor(st)
+}
+
+// taskRows is one task as rows of w cells: glyph, id, state word, title and,
+// quieter, who writes and reviews and why it waits. The title wraps under
+// itself and the quiet columns move to a row of their own before anything is
+// cut.
+func (v boardVisual) taskRows(t vm.Task, now time.Time, idW, stW, w int) []string {
+	st, word, extra := taskState(t)
+	color := taskColor(st)
+	mark := st
+	if st == "cancelled" {
+		mark = model.TaskParked
+	}
+	head := v.fg(color, v.glyph(mark)) + " " + v.strong(PadCell(t.ID, idW)) + " " + v.fg(color, PadCell(word, stW))
+	headW := VisibleLen(head) + 2
+	var tail []string
+	if extra != "" {
+		tail = append(tail, v.fg("waiting", v.uniOr("▲", "^")+" "+extra))
+	}
+	if t.Writer != "" || t.Reviewer != "" {
+		tail = append(tail, v.fg("dim", strings.Trim("by "+t.Writer+" · review "+t.Reviewer, " ·")))
+	}
 	switch {
 	case t.Waiting != nil:
-		s += " · waits: " + waitText(*t.Waiting, now)
-	case t.Note != "":
-		s += " · " + t.Note
+		tail = append(tail, v.fg("dim", "waits: "+waitText(*t.Waiting, now)))
+	case t.Note != "" && st != model.TaskQueued && st != "needs" && extra == "":
+		tail = append(tail, v.fg("dim", t.Note))
 	}
-	return s
+	title := strings.TrimSpace(t.Title)
+	room := max(1, w-headW)
+	titles := wrapWords(title, room)
+	if len(titles) == 0 {
+		titles = []string{""}
+	}
+	indent := strings.Repeat(" ", headW)
+	rows := []string{head + "  " + titles[0]}
+	for _, tl := range titles[1:] {
+		rows = append(rows, indent+tl)
+	}
+	// The quiet columns join the last title row when they fit, else flow
+	// under it.
+	whole := v.joinItems(tail)
+	last := rows[len(rows)-1]
+	switch {
+	case len(tail) == 0:
+	case VisibleLen(last)+2+VisibleLen(whole) <= w:
+		rows[len(rows)-1] = last + "  " + whole
+	default:
+		for _, r := range v.flowItems(tail, room) {
+			rows = append(rows, indent+r)
+		}
+	}
+	for i, r := range rows {
+		rows[i] = Truncate(r, w)
+	}
+	return rows
+}
+
+// uniOr is u in a Unicode theme, a in an ASCII one.
+func (v boardVisual) uniOr(u, a string) string {
+	if v.unicode() {
+		return u
+	}
+	return a
 }
 
 // waitText is why something waits: the reason, its code, what blocks it
@@ -331,44 +642,69 @@ func runSideLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		}
 	}
 	if len(b.Activity) == 0 {
-		out = append(out, pageLine{text: "nothing yet"})
+		out = append(out, v.dimLine("nothing yet"))
 	}
 	// The six latest: Activity is newest first (flowActivity).
 	for _, e := range b.Activity[:min(len(b.Activity), 6)] {
-		out = append(out, pageLine{text: eventText(e), wrap: e.Kind == "manual"})
+		out = append(out, v.eventLine(e))
 	}
 	out = append(out, pageLine{}, v.section("MARSHAL"))
-	out = append(out, pageLine{text: marshalText(b.Marshal)})
+	out = append(out, v.marshalLine(b.Marshal))
 	if b.Marshal.Doing != "" {
-		out = append(out, pageLine{text: "doing: " + b.Marshal.Doing})
+		out = append(out, pageLine{text: "doing  " + b.Marshal.Doing, fill: func(w int) []string {
+			return []string{v.labelled("doing", 7, Truncate(b.Marshal.Doing, max(1, w-7)))}
+		}})
 	}
 	st := b.Steps
-	steps := "steps"
+	var steps []string
 	if st.Model != "" {
-		steps += " · planning on " + st.Model
+		steps = append(steps, "planning on "+st.Model)
 	}
 	if st.Quiet > 0 {
-		steps += " · quiet " + compactDur(st.Quiet)
+		steps = append(steps, v.fg("dim", "quiet "+compactDur(st.Quiet)))
 	}
-	out = append(out, pageLine{text: steps})
+	out = append(out, pageLine{text: joinDot(append([]string{"steps"}, steps...)...), fill: func(w int) []string {
+		return []string{v.labelled("steps", 7, Truncate(v.joinItems(steps), max(1, w-7)))}
+	}})
 	for _, s := range st.Items[max(0, len(st.Items)-4):] {
-		out = append(out, pageLine{text: joinDot(clock(s.At), s.Kind, s.Text)})
+		out = append(out, v.columnLine(clock(s.At), s.Kind, "", s.Text, false))
 	}
 	if len(b.Requests) > 0 {
-		out = append(out, pageLine{text: "requests"})
+		out = append(out, v.dimLine("requests"))
 	}
 	for _, r := range b.Requests[max(0, len(b.Requests)-4):] {
 		ans := r.Answer
 		if r.Latency > 0 {
 			ans += " in " + compactDur(r.Latency)
 		}
-		out = append(out, pageLine{text: joinDot(clock(r.Sent), r.What, "→ "+ans)})
+		out = append(out, v.columnLine(clock(r.Sent), r.What, "", "→ "+ans, false))
 	}
-	out = append(out, pageLine{text: chatText(b.Chat, now)})
+	out = append(out, v.chatLine(b.Chat, now))
 	return out
 }
 
-// eventText is one Activity line.
+// Activity columns: the time (5 cells), two spaces, the kind (8 cells) and
+// the text. Below activityColsMin cells a row keeps the " · " chain, so
+// the text is not squeezed out.
+const (
+	activityTimeW   = 5
+	activityKindW   = 8
+	activityColsMin = 64
+)
+
+// eventKindColor is the colour of an Activity kind: only a signal or a
+// failure is coloured; the rest is quiet.
+func eventKindColor(kind string) string {
+	switch kind {
+	case "error", "failed", "failure":
+		return "failed"
+	case "signal":
+		return "waiting"
+	}
+	return "dim"
+}
+
+// eventText is one Activity line as plain words.
 func eventText(e vm.Event) string {
 	s := joinDot(clock(e.At), e.Kind, e.Text)
 	if e.Count > 1 {
@@ -377,21 +713,65 @@ func eventText(e vm.Event) string {
 	return s
 }
 
-func wrapStartActivity(lines []pageLine, width int) []pageLine {
-	var out []pageLine
-	for _, line := range lines {
-		if line.wrap || strings.Contains(line.text, marshalStartActivityPrefix) {
-			wrapWidth := width
-			if line.wrap {
-				wrapWidth-- // pageRow adds the leading space.
-			}
-			for _, part := range wrapBoardDetail(line.text, wrapWidth) {
-				out = append(out, pageLine{text: part})
-			}
-		} else {
-			out = append(out, line)
-		}
+// eventLine is one Activity row in columns; a Manual attempt's rows and the
+// Marshal's start notes wrap at the words instead of being cut.
+func (v boardVisual) eventLine(e vm.Event) pageLine {
+	text := e.Text
+	if e.Count > 1 {
+		text += fmt.Sprintf(" ×%d", e.Count)
 	}
+	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix)
+	l := v.columnLine(clock(e.At), e.Kind, eventKindColor(e.Kind), text, wrap)
+	l.text = eventText(e)
+	return l
+}
+
+// eventRows is an Activity event as rows for w cells; chain is set when the
+// whole screen is too narrow for columns (the home passes its own width).
+func (v boardVisual) eventRows(e vm.Event, w int, chain bool) []string {
+	text := e.Text
+	if e.Count > 1 {
+		text += fmt.Sprintf(" ×%d", e.Count)
+	}
+	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix)
+	return v.columnRows(clock(e.At), e.Kind, eventKindColor(e.Kind), text, wrap, w, chain)
+}
+
+// columnLine is time, kind and text as columns: "14:52  note    text". The
+// text is cut with an ellipsis, or wrapped under itself when wrap is set.
+func (v boardVisual) columnLine(at, kind, color, text string, wrap bool) pageLine {
+	return pageLine{text: joinDot(at, kind, text), fillIn: func(w int, narrow bool) []string {
+		return v.columnRows(at, kind, color, text, wrap, w, narrow)
+	}}
+}
+
+// columnRows is columnLine's rows for w cells; chain keeps the " · " chain
+// of a pane too narrow for columns.
+func (v boardVisual) columnRows(at, kind, color, text string, wrap bool, w int, chain bool) []string {
+	if color == "" {
+		color = "dim"
+	}
+	if chain {
+		if wrap {
+			return wrapBoardDetail(joinDot(at, kind, text), w)
+		}
+		return []string{Truncate(v.fg("dim", joinDot(at, kind))+v.fg("dim", " · ")+text, w)}
+	}
+	kindW := max(activityKindW, len(kind)+1)
+	lead := v.fg("dim", PadCell(at, activityTimeW)+"  ") + v.fg(color, PadCell(kind, kindW))
+	room := max(1, w-activityTimeW-2-kindW)
+	if !wrap {
+		return []string{lead + Truncate(text, room)}
+	}
+	parts := wrapBoardDetail(text, room)
+	if len(parts) == 0 {
+		parts = []string{""}
+	}
+	out := make([]string, len(parts))
+	for i, p := range parts {
+		out[i] = strings.Repeat(" ", activityTimeW+2+kindW) + p
+	}
+	out[0] = lead + parts[0]
 	return out
 }
 
@@ -403,11 +783,20 @@ func wrapBoardDetail(text string, width int) []string {
 	return lines
 }
 
-// marshalText is the Marshal's identity, context and quota.
-func marshalText(m vm.Marshal) string {
-	if m.Provider == "" {
-		return "no Marshal chat yet"
+// lowLimit is the share of a limit below which its number is drawn as a
+// warning.
+const lowLimit = 25
+
+// pctTone is the colour of a limit's percent left: waiting when it runs low.
+func (v boardVisual) pctTone(s string, pct int) string {
+	if pct >= 0 && pct < lowLimit {
+		return v.fg("waiting", s)
 	}
+	return s
+}
+
+// marshalItems is the Marshal's identity, context and quota as items.
+func (v boardVisual) marshalItems(m vm.Marshal) []string {
 	ctx := "context unknown"
 	if m.ContextPct >= 0 {
 		ctx = fmt.Sprintf("context %d%%", m.ContextPct)
@@ -415,25 +804,58 @@ func marshalText(m vm.Marshal) string {
 			ctx += fmt.Sprintf(" (%s/%s)", compactTokens(int64(m.ContextUsed)), compactTokens(int64(m.ContextWindow)))
 		}
 	}
-	return joinDot(m.Provider, m.Model, m.Effort, ctx, pctLeft("5h", m.Limit5hPct), pctLeft("weekly", m.WeeklyPct))
-}
-
-func pctLeft(window string, pct int) string {
-	if pct < 0 {
-		return window + " unknown"
+	var h5, wk string
+	if m.Limit5hPct < 0 {
+		h5 = "5h unknown"
+	} else {
+		h5 = "5h " + v.pctTone(fmt.Sprintf("%d%% left", m.Limit5hPct), m.Limit5hPct)
 	}
-	return fmt.Sprintf("%s %d%% left", window, pct)
+	if m.WeeklyPct < 0 {
+		wk = "weekly unknown"
+	} else {
+		wk = "weekly " + v.pctTone(fmt.Sprintf("%d%% left", m.WeeklyPct), m.WeeklyPct)
+	}
+	return []string{m.Provider, m.Model, m.Effort, ctx, h5, wk}
 }
 
-// chatText is the chat's health: bound, stage, answers, restarts and
+// marshalLine is the Marshal's identity, context and quota.
+func (v boardVisual) marshalLine(m vm.Marshal) pageLine {
+	if m.Provider == "" {
+		return v.dimLine("no Marshal chat yet")
+	}
+	items := v.marshalItems(m)
+	l := v.itemsLine(items...)
+	return l
+}
+
+// chatLine is the chat's health: bound, stage, answers, restarts and
 // rebinds.
-func chatText(c vm.Chat, now time.Time) string {
-	if c.Stage == "failed" {
-		return joinDot("chat failed", c.Error, "Enter on Board to retry")
+func (v boardVisual) chatLine(c vm.Chat, now time.Time) pageLine {
+	text := func(items ...string) pageLine {
+		var plain []string
+		for _, it := range items {
+			if it != "" {
+				plain = append(plain, it)
+			}
+		}
+		return pageLine{text: strings.Join(plain, " · "), fill: func(w int) []string {
+			rows := v.flowItems(items, max(1, w-7))
+			for i, r := range rows {
+				if i == 0 {
+					rows[i] = v.labelled("chat", 7, r)
+				} else {
+					rows[i] = strings.Repeat(" ", 7) + r
+				}
+			}
+			return rows
+		}}
 	}
-	bound := "chat not bound"
+	if c.Stage == "failed" {
+		return text(v.fg("failed", v.uniOr("✕", "x")+" chat failed"), c.Error, "Enter on Board to retry")
+	}
+	bound := v.fg("dim", v.uniOr("○", ".")+" not bound")
 	if c.Bound {
-		bound = "chat bound"
+		bound = v.fg("done", v.uniOr("●", "*")) + " bound"
 	}
 	input := ""
 	if c.InputKnown {
@@ -446,36 +868,46 @@ func chatText(c vm.Chat, now time.Time) string {
 	if !c.ReboundAt.IsZero() {
 		rebound = "rebound " + clock(c.ReboundAt)
 	}
-	return joinDot(bound, c.Stage, fmt.Sprintf("%d answered", c.Answered), fmt.Sprintf("%d restarts", c.Restarts), rebound, fmt.Sprintf("%d resent", c.Resent), input)
+	quiet := func(s string) string { return v.fg("dim", s) }
+	return text(bound, c.Stage, quiet(fmt.Sprintf("%d answered", c.Answered)), quiet(fmt.Sprintf("%d restarts", c.Restarts)), quiet(rebound), quiet(fmt.Sprintf("%d resent", c.Resent)), quiet(input))
 }
 
 // inboxPageLines is everything waiting for the owner: the From-you line,
 // the decision and paused cards, every queued inbox item, the approvals
 // with their age and expiry, and what each waiting task waits for.
 func inboxPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
-	out := []pageLine{v.section("FROM YOU"), {text: firstSet(b.NowLine.FromYou, "nothing")}}
+	out := []pageLine{v.section("FROM YOU")}
+	if b.NowLine.FromYou == "" {
+		out = append(out, v.dimLine("nothing"))
+	} else {
+		out = append(out, wrapLine(b.NowLine.FromYou))
+	}
 	if d := b.Decision; d != nil {
-		out = append(out, pageLine{text: "decision · " + joinDot(d.Kind, d.Title, d.Summary)})
+		out = append(out, v.itemsLine(v.fg("needs", "decision"), d.Kind, d.Title, d.Summary))
 	}
 	if p := b.Paused; p != nil {
 		resets := ""
 		if p.Resets != "" {
 			resets = "resets " + p.Resets
 		}
-		out = append(out, pageLine{text: "paused · " + joinDot(p.Kind, p.Title, resets, p.Cause)})
+		out = append(out, v.itemsLine(v.fg("needs", "paused"), p.Kind, p.Title, resets, p.Cause))
 	}
-	out = append(out, pageLine{}, v.section(fmt.Sprintf("QUEUED (%d)", max(b.Inbox.Count, len(b.Inbox.Lines)))))
+	out = append(out, pageLine{}, v.sectionN("QUEUED", max(b.Inbox.Count, len(b.Inbox.Lines))))
 	if len(b.Inbox.Lines) == 0 {
-		out = append(out, pageLine{text: "Nothing waits for you."})
+		out = append(out, v.dimLine("nothing waiting"))
 	}
 	for i, l := range b.Inbox.Lines {
-		out = append(out, pageLine{id: fmt.Sprintf("inbox:%d:%s", i, l), text: l})
+		line := wrapLine(l)
+		line.id = fmt.Sprintf("inbox:%d:%s", i, l)
+		out = append(out, line)
 	}
 	if b.Inbox.Next != "" {
-		out = append(out, pageLine{text: "next: " + b.Inbox.Next})
+		out = append(out, pageLine{text: "next: " + b.Inbox.Next, fill: func(w int) []string {
+			return []string{v.fg("dim", "next ") + Truncate(b.Inbox.Next, max(1, w-5))}
+		}})
 	}
 	if len(b.Approvals) > 0 {
-		out = append(out, pageLine{}, v.section(fmt.Sprintf("APPROVALS (%d)", len(b.Approvals))))
+		out = append(out, pageLine{}, v.sectionN("APPROVALS", len(b.Approvals)))
 	}
 	for _, a := range b.Approvals {
 		age := ""
@@ -490,29 +922,57 @@ func inboxPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		for _, k := range a.Actions {
 			keys = append(keys, k.Key+" "+k.Label)
 		}
-		s := joinDot(a.ID, a.TaskID, "awaiting "+a.Awaiting, a.Status, age, exp, a.Reason, strings.Join(keys, ", "))
+		items := []string{v.strong(a.ID), a.TaskID, v.fg("needs", "awaiting "+a.Awaiting), a.Status, v.fg("dim", age), v.fg("dim", exp), a.Reason, strings.Join(keys, ", ")}
 		if a.Waiting != nil {
-			s += " · " + waitText(*a.Waiting, now)
+			items = append(items, waitText(*a.Waiting, now))
 		}
-		out = append(out, pageLine{id: "approval:" + a.ID, text: s})
+		line := v.itemsLine(items...)
+		line.id = "approval:" + a.ID
+		out = append(out, line)
 	}
 	var waits []pageLine
 	for _, t := range b.Tasks {
 		if t.Waiting != nil {
-			waits = append(waits, pageLine{id: "task:" + t.ID, text: t.ID + " waits: " + waitText(*t.Waiting, now)})
+			line := v.itemsLine(v.strong(t.ID) + " waits: " + waitText(*t.Waiting, now))
+			line.id = "task:" + t.ID
+			waits = append(waits, line)
 		}
 	}
 	if b.Waiting != nil {
-		waits = append([]pageLine{{text: "run waits: " + waitText(*b.Waiting, now)}}, waits...)
+		waits = append([]pageLine{v.itemsLine("run waits: " + waitText(*b.Waiting, now))}, waits...)
 	}
 	if len(waits) > 0 {
 		out = append(out, pageLine{}, v.section("WAITING"))
 		out = append(out, waits...)
 	}
 	if b.Decision != nil || b.Paused != nil {
-		out = append(out, pageLine{}, pageLine{text: v.fg("dim", "Select one and press o to decide it here, or decide on the Web Board (w).")})
+		out = append(out, pageLine{}, v.dimLine("Select one and press o to decide it here, or decide on the Web Board (w)."))
 	}
 	return out
+}
+
+// wrapLine is plain text that wraps at the words under itself.
+func wrapLine(s string) pageLine {
+	return pageLine{text: s, fill: func(w int) []string {
+		parts := wrapWords(cleanBoard(s), w)
+		if len(parts) == 0 {
+			parts = []string{""}
+		}
+		return parts
+	}}
+}
+
+// readyMark is a check's mark and its colour.
+func (v boardVisual) readyMark(mark string) (string, string) {
+	switch mark {
+	case "ok":
+		return v.uniOr("✓", "v"), "done"
+	case "warn":
+		return v.uniOr("▲", "!"), "waiting"
+	case "bad":
+		return v.uniOr("✕", "x"), "failed"
+	}
+	return mark, ""
 }
 
 // readyPageLines is the readiness checklist, the providers with their
@@ -527,40 +987,84 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	if r.TelemetryOn {
 		tele = "telemetry on"
 	}
-	out := []pageLine{v.section("READINESS"), {text: joinDot(fmt.Sprintf("%d/%d ready", r.Ready, r.Total), checked, tele)}}
+	out := []pageLine{v.section("READINESS"), v.itemsLine(fmt.Sprintf("%d/%d ready", r.Ready, r.Total), v.fg("dim", checked), v.fg("dim", tele))}
+	labelW := 0
+	for _, c := range r.Checks {
+		labelW = max(labelW, min(VisibleLen(c.Label), 16))
+	}
 	for i, c := range r.Checks {
-		mark := map[string]string{"ok": "✓", "warn": "▲", "bad": "×"}[c.Mark]
-		s := firstSet(mark, c.Mark) + " " + joinDot(c.Label, c.Text, c.Tag)
+		c := c
+		glyph, color := v.readyMark(c.Mark)
+		mark := glyph
+		if glyph == "" {
+			mark = c.Mark
+		}
+		plain := firstSet(map[string]string{"ok": "✓", "warn": "▲", "bad": "×"}[c.Mark], c.Mark) + " " + joinDot(c.Label, c.Text, c.Tag)
 		// Several rows share a label (one Workers row per provider): the
 		// position keeps each row's id its own, so one row is selected.
-		out = append(out, pageLine{id: checkRowID(i, c), text: s})
+		out = append(out, pageLine{id: checkRowID(i, c), text: plain, fill: func(w int) []string {
+			head := v.fg(color, mark) + " " + v.strong(PadCell(c.Label, labelW)) + "  "
+			headW := 2 + labelW + 2
+			room := max(1, w-headW)
+			var rows []string
+			for j, p := range wrapWords(joinDot(c.Text), room) {
+				if j == 0 {
+					p = head + p
+				} else {
+					p = strings.Repeat(" ", headW) + p
+				}
+				rows = append(rows, p)
+			}
+			if len(rows) == 0 {
+				rows = []string{head}
+			}
+			if c.Tag != "" {
+				last := rows[len(rows)-1]
+				if tag := v.fg("dim", " · "+c.Tag); VisibleLen(last)+VisibleLen(c.Tag)+3 <= w {
+					rows[len(rows)-1] = last + tag
+				} else {
+					rows = append(rows, strings.Repeat(" ", headW)+v.fg("dim", c.Tag))
+				}
+			}
+			return rows
+		}})
 		if c.Hint != "" {
-			out = append(out, pageLine{text: "    " + c.Hint})
+			hint := c.Hint
+			out = append(out, pageLine{text: "    " + hint, fill: func(w int) []string {
+				var rows []string
+				for _, p := range wrapWords(hint, max(1, w-4)) {
+					rows = append(rows, "    "+v.fg("dim", p))
+				}
+				return rows
+			}})
 		}
 	}
 	if len(r.Actions) > 0 {
 		var keys []string
 		for _, k := range r.Actions {
-			keys = append(keys, k.Key+" "+k.Label)
+			keys = append(keys, v.strong(k.Key)+" "+k.Label)
 		}
-		out = append(out, pageLine{text: "actions: " + strings.Join(keys, " · ")})
+		out = append(out, v.itemsLine(append([]string{v.fg("dim", "actions")}, keys...)...))
 	}
 	if len(r.Defaults) > 0 {
 		out = append(out, pageLine{}, v.section("DEFAULTS"))
 		for _, d := range r.Defaults {
-			out = append(out, pageLine{text: d[0] + ": " + d[1]})
+			d := d
+			out = append(out, pageLine{text: d[0] + ": " + d[1], fill: func(w int) []string {
+				return []string{v.labelled(d[0], 14, Truncate(d[1], max(1, w-14)))}
+			}})
 		}
 	}
 	out = append(out, pageLine{}, v.section("PROVIDERS"))
 	if b.Lanes.Limits != "" {
-		out = append(out, pageLine{text: "caps: " + b.Lanes.Limits})
+		out = append(out, v.labelItems("caps", strings.Split(b.Lanes.Limits, " · ")))
 	}
 	for _, w := range b.Workers {
 		left := ""
 		if w.LeftPct >= 0 {
-			left = fmt.Sprintf("%d%% left", w.LeftPct)
+			left = v.pctTone(fmt.Sprintf("%d%% left", w.LeftPct), w.LeftPct)
 		}
-		out = append(out, pageLine{text: joinDot(w.Provider, w.Tag, w.Detail, left, w.Reason)})
+		out = append(out, v.itemsLine(v.strong(w.Provider), w.Tag, w.Detail, left, w.Reason))
 	}
 	for _, l := range b.Limits {
 		var rows []string
@@ -572,7 +1076,7 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 				var text string
 				switch {
 				case row.PercentLeft >= 0:
-					text = fmt.Sprintf("%d%% left", row.PercentLeft)
+					text = v.pctTone(fmt.Sprintf("%d%% left", row.PercentLeft), row.PercentLeft)
 				case row.Source == usage.ReasonDisabled || row.Source == usage.ClaudeLimitsNotReported:
 					text = row.Source
 				default:
@@ -589,18 +1093,19 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		if account := cleanBoard(accountLine(firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {
 			who += " " + account
 		}
-		heading := "limits " + joinDot(strings.Trim(who+" "+l.Model, " "), string(l.State), l.Reason)
+		heading := []string{"", strings.Trim(who+" "+l.Model, " "), string(l.State), l.Reason}
 		if l.Provider == "agy" && len(rows) > 1 {
 			// Several families and dates won't fit side by side on a terminal row.
-			out = append(out, pageLine{text: heading})
+			out = append(out, v.labelItems("limits", heading[1:]))
 			for _, row := range rows {
-				out = append(out, pageLine{text: "    " + row})
+				row := row
+				out = append(out, pageLine{text: "    " + StripANSI(row), fill: func(w int) []string { return []string{"   " + Truncate(row, max(1, w-4))} }})
 			}
 		} else {
-			out = append(out, pageLine{text: joinDot(heading, strings.Join(rows, " · "))})
+			out = append(out, v.labelItems("limits", append(heading[1:], rows...)))
 		}
 	}
-	out = append(out, pageLine{}, v.section("HOST"), pageLine{text: hostText(b.System)})
+	out = append(out, pageLine{}, v.section("HOST"), v.itemsLine(strings.Split(hostText(b.System), " · ")...))
 	return out
 }
 
@@ -673,20 +1178,21 @@ func homeWork(b vm.Board) string {
 	return s
 }
 
-// homeCompact is up to the items that fit in room cells, then "+N more".
-func homeCompact(items []string, room int) string {
+// homeCompact is up to the items that fit in room cells, then "+N more",
+// joined by sep.
+func homeCompact(items []string, room int, sep string) string {
 	s := ""
 	for i, it := range items {
 		next := it
 		if s != "" {
-			next = s + " · " + it
+			next = s + sep + it
 		}
 		rest := ""
 		if left := len(items) - i - 1; left > 0 {
-			rest = fmt.Sprintf(" · +%d more", left)
+			rest = fmt.Sprintf("%s+%d more", sep, left)
 		}
 		if s != "" && VisibleLen(next+rest) > room {
-			return s + fmt.Sprintf(" · +%d more", len(items)-i)
+			return s + fmt.Sprintf("%s+%d more", sep, len(items)-i)
 		}
 		s = next
 	}
@@ -711,25 +1217,31 @@ func homeLanes(b vm.Board) []string {
 	return out
 }
 
-// homeTasks is the home's compact task line: tasks not merged yet.
-func homeTasks(b vm.Board) []string {
+// homeTasks is the home's compact task line: tasks not merged yet, each
+// with its state mark and word.
+func (v boardVisual) homeTasks(b vm.Board) []string {
 	var out []string
 	for _, t := range b.Tasks {
 		if t.State == "merged" {
 			continue
 		}
-		state := t.State
-		if state == "review" {
-			state = "in review"
+		st, word, extra := taskState(t)
+		color := taskColor(st)
+		mark := st
+		if st == "cancelled" {
+			mark = model.TaskParked
 		}
-		s := t.ID + " " + state
+		s := v.fg(color, v.glyph(mark)) + " " + v.strong(t.ID) + "  " + v.fg(color, word)
+		if extra != "" {
+			s += " " + v.fg("waiting", v.uniOr("▲", "^")+" "+extra)
+		}
 		if t.Waiting != nil {
-			s += " (" + firstSet(t.Waiting.Code, t.Waiting.Label) + ")"
-		} else if t.Note != "" {
-			s += " (" + t.Note + ")"
+			s += " " + v.fg("dim", "("+firstSet(t.Waiting.Code, t.Waiting.Label)+")")
+		} else if t.Note != "" && st != model.TaskQueued && st != "needs" && extra == "" {
+			s += " " + v.fg("dim", "("+t.Note+")")
 		}
 		if t.Provider != "" {
-			s += " · " + t.Provider
+			s += v.fg("dim", " · "+t.Provider)
 		}
 		out = append(out, s)
 	}
@@ -737,8 +1249,8 @@ func homeTasks(b vm.Board) []string {
 }
 
 // homeMarshal is the home's Marshal line: who it is, its context and its
-// quota left, in short.
-func homeMarshal(m vm.Marshal) string {
+// quota left, in short; a quota under a quarter is drawn as a warning.
+func (v boardVisual) homeMarshal(m vm.Marshal) string {
 	ctx := ""
 	if m.ContextPct >= 0 {
 		ctx = fmt.Sprintf("context %d%%", m.ContextPct)
@@ -751,9 +1263,36 @@ func homeMarshal(m vm.Marshal) string {
 		if m.LimitsStale {
 			prefix = "~"
 		}
-		return fmt.Sprintf("%s %s%d%%", w, prefix, p)
+		return w + " " + v.pctTone(fmt.Sprintf("%s%d%%", prefix, p), p)
 	}
-	return joinDot(strings.TrimSpace(m.Provider+" "+m.Model+" "+m.Effort), ctx, quota("5h", m.Limit5hPct), quota("weekly", m.WeeklyPct))
+	return v.joinItems(nonEmpty(strings.TrimSpace(m.Provider+" "+m.Model+" "+m.Effort), ctx, quota("5h", m.Limit5hPct), quota("weekly", m.WeeklyPct)))
+}
+
+// nonEmpty is the parts that are not blank.
+func nonEmpty(parts ...string) []string {
+	var out []string
+	for _, p := range parts {
+		if strings.TrimSpace(p) != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// homeActivity is the Activity row of the home: the latest event, in
+// columns when the row is wide enough, else as a " · " chain. The Marshal's
+// start note wraps at the words under itself.
+func (v boardVisual) homeActivity(e vm.Event, cols int) []string {
+	rows := v.eventRows(e, max(1, cols-12), cols < activityColsMin)
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		if i == 0 {
+			out[i] = v.fg("dim", homeHead("Activity")) + r
+		} else {
+			out[i] = strings.Repeat(" ", 12) + r
+		}
+	}
+	return out
 }
 
 func boolInt(b bool) int {

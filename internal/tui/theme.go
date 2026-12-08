@@ -14,7 +14,20 @@ const (
 	ThemeMonochrome   ThemeMode = "monochrome"
 	ThemeHighContrast ThemeMode = "high-contrast"
 	ThemeNoColor      ThemeMode = "no-color"
+	// ThemeLight is the default theme in the light column of the palette,
+	// for a light terminal. It is chosen with --theme light.
+	ThemeLight ThemeMode = "light"
 )
+
+// tokenCode is the 256-colour foreground code of a Board token, from the
+// light or the dark map.
+func tokenCode(name string, light bool) string {
+	m := board256
+	if light {
+		m = board256Light
+	}
+	return fmt.Sprintf("\x1b[38;5;%dm", m[name])
+}
 
 // StripANSI removes all ANSI escape sequences from a string: each
 // ESC [ digits-or-semicolons letter, the regexp \x1b\[[0-9;]*[a-zA-Z]. It scans by
@@ -161,6 +174,9 @@ type Theme struct {
 	GlyphDotFull  string
 	GlyphDotHalf  string
 	GlyphDotEmpty string
+	GlyphWarn     string // ▲ / !
+	GlyphNeeds    string // ◆ / >
+	GlyphPause    string // ‖ / =
 	GlyphArrowR   string
 	GlyphArrowD   string
 	GlyphSpinner  []string
@@ -227,21 +243,26 @@ func NewTheme(mode ThemeMode, unicode bool, animation bool) *Theme {
 		t.Border = "\x1b[1;97m"     // Bright white
 		t.HeaderBg = "\x1b[1;97;40m"
 
-	default: // ThemeDefault
+	default: // ThemeDefault and ThemeLight: the Board's own tokens
+		light := mode == ThemeLight
 		t.Reset = "\x1b[0m"
 		t.Bold = "\x1b[1m"
 		t.Dim = "\x1b[2m"
 		t.Underline = "\x1b[4m"
 		t.Reverse = "\x1b[7m"
-		t.Marshal = "\x1b[38;5;39m"  // Vivid cyan / blue
-		t.Success = "\x1b[38;5;42m"  // Emerald green
-		t.Warning = "\x1b[38;5;214m" // Warm amber
-		t.Danger = "\x1b[38;5;196m"  // Coral red
-		t.Accent = "\x1b[38;5;141m"  // Soft purple
-		t.Muted = "\x1b[38;5;244m"   // Slate gray
-		t.Active = "\x1b[38;5;75m"   // Sky blue
-		t.Border = "\x1b[38;5;239m"  // Dark slate border
-		t.HeaderBg = "\x1b[48;5;236m"
+		t.Marshal = tokenCode("accent", light)
+		t.Success = tokenCode("done", light)
+		t.Warning = tokenCode("waiting", light)
+		t.Danger = tokenCode("failed", light)
+		t.Accent = tokenCode("review", light)
+		t.Muted = tokenCode("dim", light)
+		t.Active = tokenCode("accent", light)
+		t.Border = tokenCode("faint", light)
+		if light {
+			t.HeaderBg = "\x1b[48;5;254m"
+		} else {
+			t.HeaderBg = "\x1b[48;5;236m"
+		}
 	}
 
 	// Box characters & Glyphs
@@ -259,10 +280,13 @@ func NewTheme(mode ThemeMode, unicode bool, animation bool) *Theme {
 		t.BoxCross = "┼"
 
 		t.GlyphCheck = "✓"
-		t.GlyphCross = "✗"
+		t.GlyphCross = "✕"
 		t.GlyphDotFull = "●"
 		t.GlyphDotHalf = "◐"
 		t.GlyphDotEmpty = "○"
+		t.GlyphWarn = "▲"
+		t.GlyphNeeds = "◆"
+		t.GlyphPause = "‖"
 		t.GlyphArrowR = "►"
 		t.GlyphArrowD = "▼"
 		t.GlyphSpinner = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
@@ -282,8 +306,11 @@ func NewTheme(mode ThemeMode, unicode bool, animation bool) *Theme {
 		t.GlyphCheck = "v"
 		t.GlyphCross = "x"
 		t.GlyphDotFull = "*"
-		t.GlyphDotHalf = "o"
+		t.GlyphDotHalf = "~"
 		t.GlyphDotEmpty = "."
+		t.GlyphWarn = "!"
+		t.GlyphNeeds = ">"
+		t.GlyphPause = "="
 		t.GlyphArrowR = ">"
 		t.GlyphArrowD = "v"
 		t.GlyphSpinner = []string{"|", "/", "-", "\\"}
@@ -306,13 +333,17 @@ func (t *Theme) RenderBadge(state string) string {
 	switch stateUpper {
 	case "VERIFIED", "SUCCESS", "PASS", "READY", "ACTIVE", "AUTHENTICATED", "AVAILABLE", "CLEAN":
 		return t.Colorize(t.Success, fmt.Sprintf("%s %s", t.GlyphCheck, stateUpper))
-	case "SUPPORTED", "VERIFYING", "WARNING", "PENDING", "THINKING", "PLANNING", "EXECUTING", "EDITING":
+	case "WARNING":
+		return t.Colorize(t.Warning, fmt.Sprintf("%s %s", t.GlyphWarn, stateUpper))
+	case "SUPPORTED", "VERIFYING", "PENDING", "THINKING", "PLANNING", "EXECUTING", "EDITING":
 		return t.Colorize(t.Warning, fmt.Sprintf("%s %s", t.GlyphDotHalf, stateUpper))
 	case "CONTESTED", "CHALLENGE", "HANDOFF":
 		return t.Colorize(t.Accent, fmt.Sprintf("%s %s", t.GlyphArrowR, stateUpper))
 	case "INVALIDATED", "BLOCKED", "FAILED", "CRITICAL", "BLOCKED_BY_POLICY", "CANCELLED":
 		return t.Colorize(t.Danger, fmt.Sprintf("%s %s", t.GlyphCross, stateUpper))
-	case "STALE", "UNSUPPORTED", "IDLE", "WAITING", "DONE", "PAUSED":
+	case "PAUSED":
+		return t.Colorize(t.Muted, fmt.Sprintf("%s %s", t.GlyphPause, stateUpper))
+	case "STALE", "UNSUPPORTED", "IDLE", "WAITING", "DONE":
 		return t.Colorize(t.Muted, fmt.Sprintf("%s %s", t.GlyphDotEmpty, stateUpper))
 	case "UNAVAILABLE", "NOT_AVAILABLE", "NOT_RUN", "UNKNOWN", "UNRESOLVED":
 		return t.Colorize(t.Muted, fmt.Sprintf("? %s", stateUpper))

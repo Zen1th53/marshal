@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -173,10 +174,11 @@ func (v boardVisual) code(name string, background bool) string {
 		return ""
 	}
 	truecolor := truecolorTerm()
-	if c, ok := boardCodes[boardCodeKey{name, background, truecolor}]; ok {
+	light := v.theme.Mode == ThemeLight
+	if c, ok := boardCodes[boardCodeKey{name, background, truecolor, light}]; ok {
 		return c
 	}
-	return boardColorCode(name, background, truecolor)
+	return boardColorCode(name, background, truecolor, light)
 }
 
 // truecolorTerm reports whether the terminal takes 24-bit colour:
@@ -189,8 +191,8 @@ func truecolorTerm() bool {
 
 // boardCodeKey names one escape code of the Board's palette.
 type boardCodeKey struct {
-	name                  string
-	background, truecolor bool
+	name                         string
+	background, truecolor, light bool
 }
 
 // boardCodes is every escape code of the palette, made once: a frame asks
@@ -201,7 +203,9 @@ var boardCodes = func() map[boardCodeKey]string {
 	for name := range boardHex {
 		for _, bg := range []bool{false, true} {
 			for _, tc := range []bool{false, true} {
-				m[boardCodeKey{name, bg, tc}] = boardColorCode(name, bg, tc)
+				for _, light := range []bool{false, true} {
+					m[boardCodeKey{name, bg, tc, light}] = boardColorCode(name, bg, tc, light)
+				}
 			}
 		}
 	}
@@ -209,19 +213,24 @@ var boardCodes = func() map[boardCodeKey]string {
 }()
 
 // boardColorCode formats the escape code that sets name as the foreground
-// or background, in 24-bit colour or the 256-colour palette.
-func boardColorCode(name string, background, truecolor bool) string {
+// or background, in 24-bit colour or the 256-colour palette, from the dark
+// or the light maps.
+func boardColorCode(name string, background, truecolor, light bool) string {
+	hex, c256 := boardHex, board256
+	if light {
+		hex, c256 = boardHexLight, board256Light
+	}
 	kind := 38
 	if background {
 		kind = 48
 	}
 	if truecolor {
-		h := boardHex[name]
+		h := hex[name]
 		var r, g, b int
 		fmt.Sscanf(h, "%02x%02x%02x", &r, &g, &b)
 		return fmt.Sprintf("\x1b[%d;2;%d;%d;%dm", kind, r, g, b)
 	}
-	return fmt.Sprintf("\x1b[%d;5;%dm", kind, board256[name])
+	return fmt.Sprintf("\x1b[%d;5;%dm", kind, c256[name])
 }
 func (v boardVisual) fg(name, s string) string {
 	if s == "" {
@@ -250,6 +259,44 @@ func (v boardVisual) bold(s string) string {
 	return "\x1b[1m" + s + "\x1b[0m"
 }
 
+// strong is s in bold, in the terminal's own foreground: the emphasis that
+// replaces the literal white, so it reads on any background.
+func (v boardVisual) strong(s string) string { return v.bold(s) }
+
+// rule is a quiet line of w cells: faint "─", or "-" without Unicode.
+func (v boardVisual) rule(w int) string {
+	if w <= 0 {
+		return ""
+	}
+	ch := "─"
+	if !v.unicode() {
+		ch = "-"
+	}
+	return v.fg("faint", strings.Repeat(ch, w))
+}
+
+// sectionHead is "NAME  count ────" across w cells: the name bold and in
+// capitals, the count dim (left out when negative), the rule faint to the
+// right edge. The name is cut to fit a narrow w.
+func (v boardVisual) sectionHead(name string, count, w int) string {
+	if w <= 0 {
+		return ""
+	}
+	head := v.strong(Truncate(strings.ToUpper(name), w))
+	used := VisibleLen(StripANSI(head))
+	if count >= 0 {
+		c := strconv.Itoa(count)
+		if used+2+len(c) < w {
+			head += "  " + v.fg("dim", c)
+			used += 2 + len(c)
+		}
+	}
+	if used+2 > w {
+		return head
+	}
+	return head + " " + v.rule(w-used-1)
+}
+
 // taskIDWidth is the ID column's least width; maxTaskIDWidth is the longest
 // id shown whole before it is cut.
 const (
@@ -258,52 +305,57 @@ const (
 )
 
 func (v boardVisual) unicode() bool { return v.theme == nil || v.theme.Unicode }
+
+// glyph is the state's mark from the shared status table: ● working (the
+// braille spinner while it runs, so the Board still moves), ◐ in review or
+// verifying, ○ queued, ▲ sent back, ✕ failed, ✓ merged, ◆ needs you, ‖
+// paused. Each has a one-cell ASCII form.
 func (v boardVisual) glyph(st model.TaskState) string {
-	if !v.unicode() {
-		switch st {
-		case model.TaskWorking, model.TaskReview:
-			return "*"
-		case model.TaskParked:
-			return "#"
-		case model.TaskRework:
-			return "~"
-		case model.TaskMerged, model.TaskAccepted:
-			return "v"
-		case model.TaskQueued:
-			return "."
-		default:
-			return "x"
+	uni := v.unicode()
+	pick := func(u, a string) string {
+		if uni {
+			return u
 		}
+		return a
 	}
 	switch st {
-	case model.TaskWorking, model.TaskReview:
+	case model.TaskWorking:
+		if !uni {
+			return "*"
+		}
 		return v.frame.Spinner(true)
-	case "verifying":
-		return "◎"
-	case model.TaskParked:
-		return "▮"
-	case model.TaskRework:
-		return "↻"
+	case model.TaskReview, "verifying":
+		return pick("◐", "~")
+	case model.TaskParked, "paused":
+		return pick("‖", "=")
+	case model.TaskRework, "returned":
+		return pick("▲", "!")
 	case model.TaskMerged, model.TaskAccepted:
-		return "✓"
+		return pick("✓", "v")
 	case model.TaskQueued:
-		return "·"
+		return pick("○", ".")
+	case "needs", "needs you":
+		return pick("◆", ">")
 	default:
-		return "×"
+		return pick("✕", "x")
 	}
 }
+
+// boardStateColor is the token the state's mark and word are drawn in.
 func boardStateColor(st model.TaskState) string {
 	switch st {
-	case model.TaskWorking, model.TaskReview:
+	case model.TaskWorking:
 		return "working"
-	case "verifying":
-		return "verify"
-	case model.TaskParked, model.TaskRework, "returned":
+	case model.TaskReview, "verifying":
+		return "review"
+	case model.TaskRework, "returned":
 		return "waiting"
 	case model.TaskMerged, model.TaskAccepted:
-		return "merged"
-	case model.TaskQueued:
+		return "done"
+	case model.TaskQueued, model.TaskParked, "paused":
 		return "dim"
+	case "needs", "needs you":
+		return "needs"
 	default:
 		return "failed"
 	}

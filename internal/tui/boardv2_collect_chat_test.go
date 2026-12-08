@@ -139,7 +139,7 @@ func TestFailedMarshalChatHeader(t *testing.T) {
 	var b vm.Board
 	w.collectV2Chat(&b)
 	title, _ := dockStripTitle(dockStripOf(b), true, 42, true)
-	run := chatText(b.Chat, time.Now())
+	run := boardVisual{}.chatLine(b.Chat, time.Now()).text
 	if b.Chat.Bound || b.Chat.Stage != "failed" || strings.Contains(title+run, "live") ||
 		!strings.Contains(title, reason) || !strings.Contains(run, reason) {
 		t.Fatalf("failed chat projection: %+v, title=%q, run=%q", b.Chat, title, run)

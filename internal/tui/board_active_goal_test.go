@@ -95,7 +95,7 @@ func TestBoardRefreshPicksUpActiveGoalFromStore(t *testing.T) {
 	if b := w.boardV2(); !strings.Contains(b.Plan.Title, "Build a terminal RSS reader with keyboard navigation") {
 		t.Fatalf("the Plan pane does not name the goal: %q", b.Plan.Title)
 	}
-	if !strings.Contains(during, "Now:       the Marshal is ") {
+	if !strings.Contains(during, "Now        the Marshal is ") {
 		t.Fatalf("the Now line does not say the Marshal works on the goal:\n%s", during)
 	}
 
@@ -141,7 +141,7 @@ func TestActiveGoalWithOwnerGateShowsNeedsYou(t *testing.T) {
 	w.refreshGates(t.Context())
 
 	text := activeGoalFrameText(w, 120, 40)
-	if !strings.Contains(text, "From you:  architecture waits for you") || strings.Contains(text, "From you:  nothing") {
+	if !strings.Contains(text, "From you   architecture waits for you") || strings.Contains(text, "From you   nothing") {
 		t.Fatalf("From you with active goal and pending gate:\n%s", text)
 	}
 }
