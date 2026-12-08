@@ -360,7 +360,7 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 		})
 		// The review is ready for the owner, but only the owner's key opens
 		// a browser.
-		if w.architectureLink() == "" {
+		if _, _, ok := w.webArchitectureReview(); !ok {
 			t.Fatalf("architecture review was not prepared: %+v", receipt)
 		}
 		select {

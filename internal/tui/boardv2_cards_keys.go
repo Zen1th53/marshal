@@ -129,7 +129,17 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			w.openArchitectureGate(d.gate)
 			return true
 		case isRune(event, 'c'):
-			w.copyCardLink(w.architectureGateLink(d.gate))
+			reviewURL := w.architectureGateLink(d.gate)
+			if reviewURL == "" {
+				w.copyCardLink("")
+				return true
+			}
+			target, err := w.architectureBoardTarget(reviewURL)
+			if err != nil {
+				w.memoryAnswer("The review link could not be made: "+plainArchitectureError(err), true)
+				return true
+			}
+			w.copyCardLink(target)
 			return true
 		case isRune(event, 'x') && d.feedback.Withdraw:
 			w.armArchitectureRequest(event, d, "withdraw")

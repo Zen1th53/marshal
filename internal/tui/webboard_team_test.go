@@ -424,9 +424,10 @@ func TestArchitectureCardOpensCurrentPrivateReview(t *testing.T) {
 	}
 	a := runTestAction(t, w, c, "60112233445566778899aabbccddeeff", webboard.SettingPayload{})
 	r := w.webTeamCommand(a)
-	if r.Status != "done" || r.Link != "" || !slices.Equal(opened, []string{"digest-a"}) {
+	if r.Status != "done" || r.Text != "The accepted architecture is shown below, read only." || !slices.Equal(opened, []string{"digest-a"}) {
 		t.Fatalf("open: %+v opened %v", r, opened)
 	}
+	assertNoArchitectureResultLink(t, r)
 	rec := teamReceipt(t, w, a)
 	raw, _ := json.Marshal([]any{r, rec, webboard.FromBoard(w.webBoardFrame())})
 	for _, bad := range []string{"pending-owner-secret", "token=", "http://"} {

@@ -137,14 +137,11 @@ func init() {
 		if old != nil {
 			_ = old.Close()
 		}
-		session, err := w.runtime.StartAcceptedArchitectureReview(ctx, "", w.sessionID, digest, app.ArchitectureReviewHooks{KnownSecrets: func() []string { return w.GetUIState().KnownSecrets }})
+		session, err := w.runtime.StartAcceptedArchitectureReview(ctx, "", w.sessionID, digest, app.ArchitectureReviewHooks{
+			KnownSecrets:   func() []string { return w.GetUIState().KnownSecrets },
+			FrameAncestors: w.webBoardOrigins,
+		})
 		if err != nil {
-			return err
-		}
-		// The link goes to the browser opener only: never to a frame,
-		// a receipt or Activity.
-		if err = openArchitectureBrowser(ctx, session.URL); err != nil {
-			_ = session.Close()
 			return err
 		}
 		w.webTeam.mu.Lock()
@@ -447,7 +444,7 @@ func (w *Workspace) webTeamEffect(ctx context.Context, i store.WebIntent, p webb
 		if err := webTeamParts.openReview(ctx, w, i.AttemptID); err != nil {
 			return refused("The accepted architecture could not be opened: " + RedactContent(err.Error(), nil)), ""
 		}
-		return webboard.Result{Status: "done", Text: "Opened the accepted architecture, read only, in your browser."}, "architecture-review-opened"
+		return webboard.Result{Status: "done", Text: "The accepted architecture is shown below, read only."}, "architecture-review-opened"
 	case "team/architecture.sync":
 		revision, err := webTeamParts.generate(ctx, w, p.Value == "allow")
 		if err != nil {

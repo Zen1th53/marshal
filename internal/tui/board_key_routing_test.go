@@ -143,7 +143,10 @@ func TestWebBoardKeyFromAView(t *testing.T) {
 		t.Fatalf("w in a view answered %q", a)
 	}
 	select {
-	case <-opened:
+	case link := <-opened:
+		if webLink.FindString(link) != link {
+			t.Fatalf("w from a view opened %q, want the standard Web Board link", link)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("w in a view did not open the Web Board")
 	}

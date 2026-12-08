@@ -494,7 +494,7 @@ func TestManualArchitectureCardExplainsGoalRetiredByMerge(t *testing.T) {
 	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'o'}) || w.boardUI.decisionFocus != focusDecision {
 		t.Fatalf("o did not focus the architecture card: %q", orderLastOutput(w))
 	}
-	status, result := submitBrowserArchitectureAccept(t, w.architectureLink())
+	status, result := submitBrowserArchitectureAccept(t, requireArchitectureReviewURL(t, w))
 	if reason := string(result["error"]); status != http.StatusConflict || !strings.Contains(reason, "goal is no longer current") || !strings.Contains(reason, "fresh draft") {
 		t.Fatalf("browser approval of retired goal: status %d, error %s", status, reason)
 	}

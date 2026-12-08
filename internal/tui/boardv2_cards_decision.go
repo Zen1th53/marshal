@@ -36,7 +36,7 @@ type v2Decision struct {
 	key  string
 	card vm.Decision
 	gate ownerGate
-	// link is the review's private address, "" when not known.
+	// link is the card's one-use Board link, "" when unavailable.
 	link     string
 	feedback architecturereview.RequestControl
 }
@@ -77,25 +77,6 @@ func (w *Workspace) browserOpenFailed() bool {
 		}
 	}
 	return false
-}
-
-// architectureLink is the review page's private address: the live session's
-// own, held in this process only (no file has it). "" when no review page
-// is up.
-func (w *Workspace) architectureLink() string {
-	// The session is read, never made: making it restores owner holds.
-	w.mu.RLock()
-	m := w.marshal
-	w.mu.RUnlock()
-	if m == nil {
-		return ""
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.architecture != nil {
-		return m.architecture.URL
-	}
-	return ""
 }
 
 // readSmallFile reads at most limit bytes of a regular file.
@@ -259,9 +240,8 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	if c.Summary == "" {
 		c.Summary = g.summary
 	}
-	// The link of the review this card is accepted on: a revision's card
-	// never shows the link of the review of the revision before it.
-	d.link = w.architectureGateLink(g)
+	// Offer a Board link only when this card's own review is live.
+	d.link = w.architectureCardLink(g)
 	c.NoDisplay = headlessDisplay() || w.browserOpenFailed()
 	// The link is always on the card, as text the owner can copy by hand
 	// (over SSH, in tmux, with no browser here): the clipboard is not
@@ -311,7 +291,7 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 		c.Actions = append(c.Actions, vm.Key{Key: "⏎", Label: label})
 	}
 	c.Actions = append(c.Actions, vm.Key{Key: "a", Label: "open in browser"})
-	if d.link != "" {
+	if session != nil {
 		c.Actions = append(c.Actions, vm.Key{Key: "c", Label: "copy link"})
 	}
 	c.Actions = append(c.Actions, vm.Key{Key: "k", Label: "comment"})

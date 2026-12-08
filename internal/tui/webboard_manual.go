@@ -178,12 +178,6 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			code := status
 			if i.Op == "manual/architecture" && goal.ID != "" && err == nil {
 				code = "manual-architecture-ready"
-				m := w.marshalSession()
-				m.mu.Lock()
-				if m.architecture != nil {
-					m.manualArchitectureRequest = i.RequestID
-				}
-				m.mu.Unlock()
 			}
 			_ = st.FinishWebRequest(context.WithoutCancel(ctx), i, store.WebReceipt{RequestID: i.RequestID, Status: status,
 				Code: code, Revision: i.Revision, Result: RedactContent(text, w.GetUIState().KnownSecrets)})
@@ -194,29 +188,6 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 		}
 		return webboard.Result{Status: "started"}
 	}, webboard.Result{Status: "started"}
-}
-
-// The existing Web request journal never retains the private review URL.
-func (w *Workspace) webManualArchitectureLink(receipt store.WebReceipt) string {
-	if receipt.Code != "manual-architecture-ready" || !w.manualPlanningVisible() {
-		return ""
-	}
-	goal, err := w.manualGoal(context.Background())
-	if err != nil {
-		return ""
-	}
-	m := w.marshalSession()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.architecture != nil && m.manualArchitectureRequest == receipt.RequestID &&
-		m.manualArchitectureGoal.ID == goal.ID && m.manualArchitectureGoal.Revision == goal.Revision {
-		select {
-		case <-m.architecture.Done:
-		default:
-			return m.architecture.URL
-		}
-	}
-	return ""
 }
 
 // webStopManualAttempt uses the attempt bound in the owner's Web capability.

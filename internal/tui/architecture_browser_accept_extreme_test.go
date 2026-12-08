@@ -141,7 +141,9 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 		}
 		w.clickGate(gates[0].key, 'y')
 		select {
-		case link = <-opened:
+		case target := <-opened:
+			link = requireArchitectureReviewURL(t, w)
+			assertArchitectureBoardTarget(t, target, link)
 		case <-time.After(5 * time.Second):
 			t.Fatalf("contract review did not open: %s", lastOutput(w))
 		}

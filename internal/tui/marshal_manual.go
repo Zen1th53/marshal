@@ -109,7 +109,8 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 			return "", err
 		}
 		if result.ReviewURL != "" {
-			w.openManualReviewBrowser(ctx, w.marshalSession(), result.ReviewURL)
+			// The host owns this review and its Board can find the session.
+			w.openManualReviewBrowser(ctx, w.marshalSession(), "")
 		}
 		if result.RunID != "" {
 			m := w.marshalSession()
@@ -222,7 +223,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		} else if expected == nil {
 			w.openManualReviewBrowser(ctx, m, session.URL)
 		}
-		return "Architecture review is ready at " + architectureShownURL(session.URL) + ".", nil
+		return "Architecture review is ready in the Web Board, Architecture section.", nil
 	case "tasks":
 		var data []byte
 		if importTasks {

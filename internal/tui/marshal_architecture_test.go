@@ -67,8 +67,10 @@ func TestMarshalArchitectureSingletonSurvivesCommandDeadlineAndStopsWithWorkspac
 		t.Fatal(err)
 	}
 	close(release)
+	var first string
 	select {
-	case <-opened:
+	case first = <-opened:
+		assertArchitectureBoardTarget(t, first, "http://127.0.0.1:12345/?token=fixture-only")
 	case <-time.After(3 * time.Second):
 		t.Fatal("ready architecture was not opened")
 	}
@@ -85,7 +87,11 @@ func TestMarshalArchitectureSingletonSurvivesCommandDeadlineAndStopsWithWorkspac
 		t.Fatal(err)
 	}
 	select {
-	case <-opened:
+	case again := <-opened:
+		assertArchitectureBoardTarget(t, again, "http://127.0.0.1:12345/?token=fixture-only")
+		if again == first {
+			t.Fatal("reopening reused the Board link")
+		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("existing view was not reused")
 	}
@@ -124,7 +130,8 @@ func TestBoardAOpensProjectArchitectureBetweenGoals(t *testing.T) {
 		t.Fatal("the Board did not take a between goals")
 	}
 	select {
-	case <-opened:
+	case link := <-opened:
+		assertArchitectureBoardTarget(t, link, "")
 	case <-time.After(3 * time.Second):
 		t.Fatal("a did not open the architecture")
 	}

@@ -87,13 +87,8 @@ func (w *Workspace) liveArchitectureReview(g ownerGate) *app.ArchitectureReviewS
 	m.mu.Lock()
 	s := m.architecture
 	m.mu.Unlock()
-	if s == nil || g.contractDigest != "" && s.SourceContractDigest != g.contractDigest {
+	if !architectureReviewLive(s) || g.contractDigest != "" && s.SourceContractDigest != g.contractDigest {
 		return nil
-	}
-	select {
-	case <-s.Done:
-		return nil
-	default:
 	}
 	return s
 }

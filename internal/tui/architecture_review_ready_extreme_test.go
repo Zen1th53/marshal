@@ -42,6 +42,9 @@ func newReviewFixture(t *testing.T, manual bool) *reviewFixture {
 	w.theme = NewTheme(ThemeNoColor, true, false)
 	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
 	w.homeBoard = true
+	if _, err := w.webBoardServer(); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { v2Cards.Delete(w) })
 	f := &reviewFixture{w: w}
 	origStart, origCurrent, origRetry := architectureContractReviewStart, architectureSessionIsCurrent, architecturePrepareRetry
@@ -170,7 +173,7 @@ func TestArchitectureCardPreparesItsReviewWithoutReopening(t *testing.T) {
 			// The same open card changes by itself.
 			pane = f.wait(t, "the ready card", func(p string) bool { return strings.Contains(p, paneReady) })
 			assertBrowserOnlyArchitecture(t, pane)
-			if !strings.Contains(pane, "token=review-of-sha256:rev1") {
+			if !strings.Contains(pane, "#architecture") || strings.Contains(pane, "token=") {
 				t.Fatalf("the ready card:\n%s", pane)
 			}
 
@@ -192,6 +195,7 @@ func TestArchitectureRevisionLinksToItsOwnReview(t *testing.T) {
 				t.Fatalf("o did not open the architecture card: %q", dvOutput(w))
 			}
 			f.wait(t, "the ready card of revision 1", func(p string) bool { return strings.Contains(p, paneReady) })
+			firstLink := w.architectureCardLink(w.ownerGates(nil)[0])
 
 			w.closeDecisionFocus()
 			m := w.marshalSession()
@@ -216,7 +220,7 @@ func TestArchitectureRevisionLinksToItsOwnReview(t *testing.T) {
 			}
 			pane := f.wait(t, "the ready card of revision 2", func(p string) bool { return strings.Contains(p, paneReady) })
 			assertBrowserOnlyArchitecture(t, pane)
-			if !strings.Contains(pane, "token=review-of-sha256:rev2") || strings.Contains(pane, "review-of-sha256:rev1") {
+			if !strings.Contains(pane, "#architecture") || strings.Contains(pane, "token=") || strings.Contains(pane, firstLink) {
 				t.Fatalf("the card of revision 2 is not on its own review:\n%s", pane)
 			}
 
