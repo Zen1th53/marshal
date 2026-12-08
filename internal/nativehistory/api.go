@@ -29,7 +29,6 @@ type Option func(*Capture)
 func WithBinary(binary string) Option              { return func(c *Capture) { c.binary = binary } }
 func WithAuthorize(check func(string) bool) Option { return func(c *Capture) { c.authorized = check } }
 func WithTimeout(timeout time.Duration) Option     { return func(c *Capture) { c.runTimeout = timeout } }
-func WithClaude(enabled bool) Option               { return func(c *Capture) { c.claude = enabled } }
 func WithChatFile(check func(string) bool) Option  { return func(c *Capture) { c.chatFile = check } }
 
 // WithCodexAdditionalCWD accepts the planner's working directory alongside
@@ -260,14 +259,6 @@ func HistoryDir(provider Provider, root string) (string, error) {
 		return filepath.Join(dir, slug), nil
 	}
 	return dir, nil
-}
-
-func FindBinary(provider Provider) (string, error) {
-	name := string(provider)
-	if provider == Antigravity {
-		name = "agy"
-	}
-	return project.FindBinary(name)
 }
 
 func errorsJoin(errs ...error) error {
