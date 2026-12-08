@@ -8,7 +8,7 @@ import (
 )
 
 func specs(file, text string) string {
-	targets, _ := imports(file, text, GoModules{"example.com/shop": "."})
+	targets, _, _ := readImports(file, text, GoModules{"example.com/shop": "."})
 	var out []string
 	for _, t := range targets {
 		out = append(out, t.spec)
@@ -61,11 +61,11 @@ func TestMaskKeepsOffsets(t *testing.T) {
 }
 
 func TestGoImportParseFailureIsUnknown(t *testing.T) {
-	_, problem := imports("cmd/a.go", "package main\nimport (\n\t\"example.com/shop/internal/api\"\n", GoModules{"example.com/shop": "."})
+	_, problem, _ := readImports("cmd/a.go", "package main\nimport (\n\t\"example.com/shop/internal/api\"\n", GoModules{"example.com/shop": "."})
 	if problem == nil || problem.Kind != KindUnparsed {
 		t.Fatalf("problem = %+v", problem)
 	}
-	if _, problem = imports("cmd/a.go", "package main\n", nil); problem == nil || problem.Kind != KindNoGoModule {
+	if _, problem, _ = readImports("cmd/a.go", "package main\n", nil); problem == nil || problem.Kind != KindNoGoModule {
 		t.Fatalf("problem = %+v", problem)
 	}
 }
@@ -99,7 +99,7 @@ func TestUnterminatedLiteralIsUnparsed(t *testing.T) {
 		"pkg/a.py":  "s = \"\"\"never closed\nfrom internal.store import db\n",
 		"pkg/b.py":  "s = '''never closed\n",
 	} {
-		if _, problem := imports(file, text, nil); problem == nil || problem.Kind != KindUnparsed {
+		if _, problem, _ := readImports(file, text, nil); problem == nil || problem.Kind != KindUnparsed {
 			t.Errorf("%s: problem = %+v", file, problem)
 		}
 	}
@@ -144,7 +144,7 @@ func TestPythonFromDotImportReachesTheModule(t *testing.T) {
 		{ID: "app", Paths: []string{"pkg/app.py"}},
 		{ID: "store", Paths: []string{"pkg/store.py"}},
 	}}
-	findings, _ := CheckFiles(NewMap(c), []string{"pkg/app.py"}, nil, GoModules{}, func(string) (string, bool) { return "from . import store\n", true })
+	findings, _ := CheckFilesIn(NewMap(c), []string{"pkg/app.py"}, nil, Resolution{}, func(string) (string, bool) { return "from . import store\n", true })
 	if len(findings) != 1 || findings[0].Kind != KindUndeclaredDependency || findings[0].Uses != "store" {
 		t.Fatalf("findings = %+v, want app's undeclared use of store", findings)
 	}

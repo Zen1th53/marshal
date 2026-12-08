@@ -230,7 +230,10 @@ func TestPlannedDependencyLetsAutoBuildTheUse(t *testing.T) {
 		t.Fatalf("after the merge the architecture reads %s: %v %v", report.Status, report.Findings, err)
 	}
 	// The task that builds it is told it may use the part.
-	brief := archconform.TaskBrief(accepted, []string{"store"})
+	brief, err := archconform.TaskSlice(accepted, []string{"store"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(strings.Join(strings.Fields(brief), ""), `"may_use":["api"]`) {
 		t.Fatalf("task slice does not allow the planned use:\n%s", brief)
 	}

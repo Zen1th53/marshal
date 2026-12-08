@@ -70,7 +70,7 @@ func TestCheckFindsUndeclaredUseByLanguage(t *testing.T) {
 	for f := range files {
 		changed = append(changed, f)
 	}
-	got := kinds(Check(m, changed, nil, "example.com/shop", source(files)))
+	got := kinds(checkTestFiles(m, changed, nil, "example.com/shop", source(files)))
 	for _, want := range []string{
 		"undeclared_dependency:billing/pay.py:store", "undeclared_dependency:billing/pay.py:api",
 		"undeclared_dependency:internal/store/db.go:api", "undeclared_dependency:web/login/form.ts:signup",
@@ -89,7 +89,7 @@ func TestCheckFindsUndeclaredUseByLanguage(t *testing.T) {
 func TestCheckFindsUnownedAndOutsideTask(t *testing.T) {
 	m := shop()
 	files := map[string]string{"web/login/a.ts": "", "billing/b.py": "", "README.md": ""}
-	got := Check(m, []string{"web/login/a.ts", "billing/b.py", "README.md", "web/gone.ts"}, []string{"web"}, "", source(files))
+	got := checkTestFiles(m, []string{"web/login/a.ts", "billing/b.py", "README.md", "web/gone.ts"}, []string{"web"}, "", source(files))
 	text := kinds(got)
 	if !strings.Contains(text, "unowned:README.md") || !strings.Contains(text, "outside_task:billing/b.py") || strings.Contains(text, "web/login") {
 		t.Fatalf("findings = %s", text)
@@ -174,4 +174,13 @@ func TestMalformedCitesAndAnchors(t *testing.T) {
 	if err != nil || report.Status != Drifted {
 		t.Fatalf("report = %+v, %v; a malformed anchor must fail the tree", report, err)
 	}
+}
+
+func checkTestFiles(m *Map, files []string, taskParts []string, module string, read Source) []Finding {
+	modules := GoModules{}
+	if module != "" {
+		modules[module] = "."
+	}
+	findings, _ := CheckFilesIn(m, files, taskParts, Resolution{Modules: modules}, read)
+	return findings
 }

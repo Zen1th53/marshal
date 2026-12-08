@@ -170,9 +170,6 @@ func (s *Snapshot) ResolutionInput(file string) bool {
 	return s != nil && s.resolutionInputs[file]
 }
 
-// Commit is the commit the snapshot was taken at ("" for a working tree).
-func (s *Snapshot) Commit() string { return s.commit }
-
 // Digest identifies the tree: a hash over every path with its mode and
 // object ID, in path order.
 func (s *Snapshot) Digest() string { return s.digest }
@@ -188,9 +185,6 @@ func (s *Snapshot) Sources() []string { return s.sources }
 
 // IsFile reports whether a path is a file of the tree.
 func (s *Snapshot) IsFile(p string) bool { return s.isFile[clean(p)] }
-
-// IsDir reports whether a path is a directory of the tree.
-func (s *Snapshot) IsDir(p string) bool { return s.isDir[clean(p)] }
 
 // SourceLinkTargets gives each in-scope source link's regular target, or
 // an empty target when the tree cannot resolve the link.
@@ -289,16 +283,6 @@ func (s *Snapshot) readAnchorFiles(paths []string) (map[string]string, error) {
 		}
 	}
 	return out, nil
-}
-
-// Modules maps each Go module path of the tree to its directory, as the
-// gates compare it between two commits.
-func (s *Snapshot) Modules() GoModules {
-	out := GoModules{}
-	for module, dirs := range s.modules.byPath {
-		out[module] = dirs[0]
-	}
-	return out
 }
 
 // goIndex is how a tree's Go modules name each other.

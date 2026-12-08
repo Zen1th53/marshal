@@ -33,7 +33,7 @@ func TestJSXAndDivisionDoNotHideImports(t *testing.T) {
 		"a/y.tsx": "const A = () => <Foo {...p} />; const L = lazy(() => import('../b/b'));\n",
 		"a/x.js":  "x = {} / 2; require('../b/b'); y = 1 / 3\n",
 	} {
-		targets, problem := imports(file, text, nil)
+		targets, problem, _ := readImports(file, text, nil)
 		if len(targets) != 1 || targets[0].spec != "../b/b" || problem != nil {
 			t.Errorf("%s: targets %+v problem %+v", file, targets, problem)
 		}
@@ -47,13 +47,13 @@ func TestGuessedLiteralHidingAnImportIsUnparsed(t *testing.T) {
 		"a/x.tsx": "const A = () => <p>Don't</p>; const L = lazy(() => import('../b/b'));\n",
 		"a/x.js":  "const of = 4; z = of / 2; require('../b/b'); y = 1 / 3\n",
 	} {
-		_, problem := imports(file, text, nil)
+		_, problem, _ := readImports(file, text, nil)
 		if problem == nil || problem.Kind != KindUnparsed || !strings.Contains(problem.Reason, "../b/b") {
 			t.Errorf("%s: problem = %+v", file, problem)
 		}
 	}
 	// A real regular expression with nothing import-like in it stays clean.
-	if _, problem := imports("a/z.ts", "const r = /\"[^\"]*\"/g; import w from '../after'\n", nil); problem != nil {
+	if _, problem, _ := readImports("a/z.ts", "const r = /\"[^\"]*\"/g; import w from '../after'\n", nil); problem != nil {
 		t.Errorf("clean regex: problem = %+v", problem)
 	}
 }
