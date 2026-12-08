@@ -260,14 +260,19 @@ reports the error and displays the classic drawing.
 The **Builder** picker uses the same provider limit readings as the Web Board
 header and **Team**. Open the part to see the latest reported figure.
 
-The review shows the Marshal's reply in the part panel. If its chat turn ends
-without a reply to the review, Marshal sends one reminder. If the next turn
-also ends without a reply, the review says **The Marshal did not answer this
-request.** Use **Retry request** to send the same request again or **Withdraw
+The review shows the Marshal's reply in the part panel. On a review built from
+the project summary, Manual sends your request into the provider's terminal
+once per submission. In the docked chat or in Auto, Marshal sends one reminder
+if the first turn ends without a reply. If the request goes unanswered, the
+review says **The Marshal did not answer this request.** Use **Retry request**
+to send the same request again or **Withdraw
 request** to clear it and keep it in **History**. Both actions are available
 while the request is running. History also offers these actions for area
 requests and other selections you have closed. Withdrawing frees **Submit
-to Marshal** and removes that request's block on **Accept architecture**.
+to Marshal**. In Auto it also removes that request's block on **Accept
+architecture**. In Manual you can accept while the request is running, needs
+clarification, or went unanswered, including after a restart. A late reply
+cannot change the revision you accepted.
 On the terminal architecture card, press **`r`** to retry or **`x`** to
 withdraw, then **Enter** to confirm.
 

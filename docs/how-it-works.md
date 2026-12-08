@@ -146,18 +146,21 @@ decision request or JSON is sent to the chat (requests the runtime does not
 settle itself wait in the Board inbox), a reopened run with a hand-in waits for
 your review command, a closed run is only shown as done on the
 Board, and a setting or execution-preference change is noted in the Activity
-and the Marshal's inbox, not typed as a chat turn. What you ask for on the
-architecture page (a request, an Accept in the browser) is shown in the docked
-chat as a note from Marshal; into the provider's own terminal it is not typed,
-because there it would read as your own message: it waits in the Marshal's
-inbox, and Activity says the Marshal takes it up when you next speak to it.
+and the Marshal's inbox, not typed as a chat turn. On a review built from the
+project summary, submitting a request sends it to the open Marshal chat. In
+Manual, the provider's own terminal receives your words and a reference to the
+exact selection saved in the Marshal's inbox. Accepting the architecture is
+shown as a note in the docked chat or left in the inbox for the provider's own
+terminal.
 In the docked chat a notice that arrives while your turn is running
 waits for that turn to end.
-An architecture request has a reply on the review page. If the chat finishes
-without posting one there, Marshal sends one reminder to the chat. The review
-then shows if the request went unanswered, and the owner can retry or withdraw
-it from the review or the terminal architecture card. In Manual's provider
-terminal, ask the Marshal to read its inbox.
+The architecture review page shows replies and clarification questions. The
+provider's own terminal in Manual gets one turn per submission. In the docked
+chat and in Auto, Marshal sends one reminder if the first turn ends without a
+reply. The owner can retry or withdraw an open request from the review or the terminal
+architecture card. In Manual, you can accept the current revision while a
+request is still open, including after a restart. The review keeps the request
+history and a late reply cannot change the accepted revision.
 
 Two guards stay in Manual, and only these. Marshal's own private state: the
 chat is kept off Marshal's database, knowledge, backups and architecture

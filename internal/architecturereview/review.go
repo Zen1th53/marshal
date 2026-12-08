@@ -29,6 +29,7 @@ type Config struct {
 	Localize                          func(context.Context, string, json.RawMessage) (json.RawMessage, error)
 	AllowUntranslatedUI               bool
 	Feedback                          func(context.Context, json.RawMessage) (json.RawMessage, error)
+	Manual                            func() bool // open feedback never prevents accepting in Manual mode
 	OnApprove                         func(json.RawMessage) error
 	Builders                          func(context.Context) []BuilderOption
 	BuilderLimits                     func() map[string]string
@@ -319,12 +320,18 @@ func (r *Review) State() (json.RawMessage, error) {
 	defer r.mu.Unlock()
 	return r.publicState()
 }
+
+func (r *Review) manual() bool {
+	return r.config.Manual != nil && r.config.Manual()
+}
+
 func (r *Review) publicState() (json.RawMessage, error) {
 	state, err := cloneObject(r.state)
 	if err != nil {
 		return nil, err
 	}
 	state["layouts"] = r.layouts
+	state["manual"] = r.manual()
 	language, _ := state["language"].(string)
 	if words, localized := architecturecodec.RequestUIStrings(language); localized {
 		state["request_strings"] = words
@@ -780,9 +787,9 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 				return nil, errors.New(reason)
 			}
 		}
+		manual := r.manual()
 		for _, value := range next["comments"].([]any) {
-			// A question about derived code never takes part in acceptance.
-			if entry := value.(map[string]any); openFeedback(entry) && entry["derived"] == nil {
+			if feedbackBlocksAccept(value.(map[string]any), manual) {
 				return nil, r.requestError("accept_open_request")
 			}
 		}
@@ -792,6 +799,9 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 		}
 		next["approved"] = true
 		approval := map[string]any{"source": "browser_operator", "revision": next["revision"], "digest": next["digest"], "architecture_id": next["architecture_id"], "view_version": "kiss-v1", "layout_digest": r.layoutDigest, "language": next["language"], "ui_digest": next["ui_digest"], "builders_digest": next["builders_digest"]}
+		if manual {
+			approval["manual"] = true
+		}
 		if designDigest != "" {
 			approval["design_digest"] = designDigest
 		}
@@ -1071,6 +1081,10 @@ func (r *Review) applyResult(id string, envelope, result map[string]any) error {
 	if !equalJSON(r.state["revision"], envelope["revision"]) || r.state["digest"] != envelope["digest"] || r.state["ui_digest"] != envelope["ui_digest"] || r.state["language"] != envelope["language"] {
 		return errors.New("Marshal response belongs to a stale architecture revision")
 	}
+	changed := !equalJSON(r.state["architecture"], result["architecture"])
+	if changed && r.state["approved"] == true {
+		return errors.New("Marshal response would change an already accepted architecture revision")
+	}
 	if err := r.writeFile(filepath.Join(r.config.StateDir, "results", id+".json"), result); err != nil {
 		return err
 	}
@@ -1078,7 +1092,6 @@ func (r *Review) applyResult(id string, envelope, result map[string]any) error {
 	if err != nil {
 		return err
 	}
-	changed := !equalJSON(next["architecture"], result["architecture"])
 	if changed {
 		// Preserve unresolved selections outside this request's explicit lineage.
 		lineage := map[string]bool{id: true}
