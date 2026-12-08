@@ -62,7 +62,7 @@ func (w *Workspace) startArchitectureReviewSession(ctx context.Context, rt *app.
 			}
 			if w.manualChatFree(ctx) && w.sayPane() != "" {
 				// Manual: nothing is typed into the owner's own chat.
-				return nil, fmt.Errorf("%w; ask the Marshal in its chat to prepare the architecture, then open it again (in Manual, Marshal types nothing into your chat)", errArchitectureAwaitsSummary)
+				return nil, fmt.Errorf("%w; ask the Marshal in its chat to prepare the architecture, then open it again", errArchitectureAwaitsSummary)
 			}
 			return nil, fmt.Errorf("%w; open the Marshal chat so it can send it, then open the architecture again", errArchitectureAwaitsSummary)
 		}

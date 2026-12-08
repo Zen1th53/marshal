@@ -1062,8 +1062,6 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	if switched {
 		m.switchedFrom = prevProvider
 	}
-	if replace {
-	}
 	runID := m.runID
 	m.mu.Unlock()
 	handedOff := false

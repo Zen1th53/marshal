@@ -178,7 +178,7 @@ func (w *Workspace) ownerNoticeToMarshal(ctx context.Context, text string) bool 
 // another surface was left in the Marshal's inbox instead of being typed
 // into his Manual chat.
 func manualNotTypedNote(what string) string {
-	return what + " waits in the Marshal's inbox. In Manual, Marshal types nothing into your chat: say so to the Marshal there (for example \"read your inbox\") and it takes it up."
+	return what + " waits in the Marshal's inbox. To have it picked up now, say \"read your inbox\" in the Marshal chat."
 }
 
 // sayAs returns the message's echo id, 0 when nothing was taken.

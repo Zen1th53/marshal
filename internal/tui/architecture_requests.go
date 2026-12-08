@@ -91,8 +91,8 @@ func (b *architectureRequestBox) turnEnded(turnID string) {
 
 var errArchitectureRequestUnanswered = architecturereview.ErrNotAnswered
 
-// architectureRequestNudge wakes an idle Marshal; the request itself is only
-// in the inbox.
+// architectureRequestNudge wakes an idle Marshal and points it to the exact
+// request in the inbox.
 const architectureRequestNudge = marshalNotePrefix + "The owner sent a request from the architecture page. Read " + marshalInboxFile + " now."
 
 // forwardArchitectureRequest writes the owner's exact selection and request

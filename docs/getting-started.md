@@ -252,13 +252,14 @@ Type in the chat, in plain words, in any language:
 
 > add a div function to calc.py and run the tests
 
-The Marshal does it itself, in your project folder, with the provider's own
-tools, as plain Claude Code or Codex would. The provider's own permission
-prompts appear in the chat, and you answer them there (with Marshal's own chat,
-`/view chat native`, they come to the Board's inbox instead). No goal, plan, worker or review is
-created. "commit this" commits. Nothing is pushed unless you say "push".
+The Marshal uses the tools your provider allows in the project folder. If a
+tool is unavailable or denied, the chat tells you which tool was blocked.
+Answer the provider's permission prompts in its chat, or in the Board inbox
+if you opened the docked chat with `/view chat native`. A plain order leaves
+you in the chat. Ask for a worker when you want one to take over.
 
-Marshal types nothing into your chat on its own in Manual.
+When you submit an architecture comment from the review page, Marshal sends
+your words to the open provider terminal.
 
 ### 3. Ask for a worker
 
