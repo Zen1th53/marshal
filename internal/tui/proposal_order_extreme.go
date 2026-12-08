@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -34,7 +35,15 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 	var probe struct {
 		Action string `json:"action"`
 	}
-	if json.Unmarshal(args.Proposal, &probe) != nil || probe.Action != "order" && probe.Action != "stage" {
+	if json.Unmarshal(args.Proposal, &probe) != nil {
+		return nil, false, nil
+	}
+	if probe.Action == "return" {
+		// The legacy return action uses the same owner-turn check as stage return in Manual.
+		if manual, err := w.manualMode(ctx); err != nil || !manual {
+			return nil, false, nil
+		}
+	} else if probe.Action != "order" && probe.Action != "stage" {
 		return nil, false, nil
 	}
 	if !validProposalID(args.SubmissionID) {
@@ -51,13 +60,20 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		Stage  string `json:"stage"`
 		TaskID string `json:"task_id"`
 		Value  string `json:"value"`
+		ID     string `json:"id"`
+		Reason string `json:"reason"`
 		app.ManualOrder
 	}
 	if err := proposalmcp.DecodeStrict(args.Proposal, &payload); err != nil {
 		return nil, true, proposalParseRefusal(err)
 	}
+	if payload.Action == "return" {
+		payload.Stage, payload.TaskID, payload.Value = "return", payload.ID, payload.Reason
+	}
 	order := payload.ManualOrder
-	apply := func() (string, error) { return w.manualOrderCommand(app.WithMarshalChatOrder(ctx), order) }
+	apply := func(ctx context.Context) (string, error) {
+		return w.manualOrderCommand(app.WithMarshalChatOrder(ctx), order)
+	}
 	if payload.Action == "order" {
 		if err := order.Validate(); err != nil {
 			return nil, true, proposalParseRefusal(err)
@@ -67,7 +83,7 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		if err != nil {
 			return nil, true, proposalParseRefusal(err)
 		}
-		apply = func() (string, error) { return run(ctx) }
+		apply = run
 	}
 	if manual, err := w.manualMode(ctx); err != nil {
 		return nil, true, err
@@ -99,24 +115,55 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		return nil, true, err
 	}
 	if fresh || p.State == "admitted" {
-		if err := w.store.SetMCPProposalState(ctx, w.projectID, id, "applying", payload.Action+" application admitted"); err != nil {
+		reason := payload.Action + " application admitted"
+		if payload.Action == "order" {
+			reason = "Order accepted and waiting to save. The result will appear in Activity."
+		}
+		if err := w.store.SetMCPProposalState(ctx, w.projectID, id, "applying", reason); err != nil {
 			return nil, true, err
 		}
-		state, reason := "applied", ""
-		text, orderErr := apply()
-		if orderErr != nil {
-			state, reason = "rejected", RedactContent(orderErr.Error(), nil)
-		} else {
-			reason = RedactContent(text, nil)
+		finish := func(applyCtx context.Context) error {
+			text, err := apply(applyCtx)
+			state := "applied"
+			if err != nil {
+				state, text = "rejected", err.Error()
+			}
+			text = RedactContent(text, nil)
+			w.RecordActivity(manualOwnerWords(text))
+			saveCtx := context.WithoutCancel(applyCtx)
+			if err := w.store.SetMCPProposalState(saveCtx, w.projectID, id, state, text); err != nil {
+				return err
+			}
+			return w.store.ResolveMarshalProposal(saveCtx, w.projectID, id, state)
 		}
-		w.RecordActivity(manualOwnerWords(reason))
-		if err := w.store.SetMCPProposalState(context.WithoutCancel(ctx), w.projectID, id, state, reason); err != nil {
-			return nil, true, err
-		}
-		// Settle the proposal journal too: left pending, the next recovery
-		// pass recorded an applied order or stage as rejected (Manual
-		// refuses those actions as chat proposals).
-		if err := w.store.ResolveMarshalProposal(context.WithoutCancel(ctx), w.projectID, id, state); err != nil {
+		if payload.Action == "order" {
+			// Collection can hold the run writer longer than the chat tool
+			// call. Keep the admitted order alive on the workspace context.
+			done := make(chan error, 1)
+			if !w.startBackground(context.WithoutCancel(ctx), func(bg context.Context) {
+				err := finish(bg)
+				if err != nil {
+					w.logTUIError("save Manual chat order", err)
+				}
+				done <- err
+			}) {
+				err := errors.New("the workspace closed before the order could be saved")
+				_ = w.store.SetMCPProposalState(context.WithoutCancel(ctx), w.projectID, id, "rejected", err.Error())
+				return nil, true, err
+			}
+			timer := time.NewTimer(chatCallWait(ctx, manualChatStageWait))
+			defer timer.Stop()
+			select {
+			case err := <-done:
+				if err != nil {
+					return nil, true, err
+				}
+			case <-timer.C:
+				w.RecordActivity(reason)
+			case <-ctx.Done():
+				return nil, true, ctx.Err()
+			}
+		} else if err := finish(ctx); err != nil {
 			return nil, true, err
 		}
 	}
@@ -157,6 +204,11 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			name, args = "build", append(args, "--skip-tests")
 		}
 		start = func(ctx context.Context) (string, error) { return w.manualRunCommand(ctx, name, args) }
+	case "return":
+		if taskID == "" || strings.TrimSpace(value) == "" {
+			return nil, errors.New("stage return needs task_id and a reason in value. On the Board use /marshal return <task> <reason>")
+		}
+		start = func(ctx context.Context) (string, error) { return w.marshalReturn(ctx, []string{taskID, value}) }
 	case "check", "close":
 		if taskID != "" {
 			return nil, errors.New("stage " + stage + " takes no task_id")
@@ -179,16 +231,21 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			if runID == "" {
 				runID, _, _ = w.latestAdmittedMarshalRun(ctx)
 			}
-			started, err := w.startManualBuild(ctx, runID, taskID, func(bg context.Context) (string, error) {
+			targetRun, targetTask := w.manualTaskTarget(ctx, runID, taskID)
+			label := taskID
+			if targetRun != runID {
+				label = targetRun + "/" + targetTask
+			}
+			started, err := w.startManualBuild(ctx, targetRun, targetTask, func(bg context.Context) (string, error) {
 				return start(app.WithMarshalChatOrder(bg))
 			}, chatCallWait(ctx, manualBuildStartWait))
 			if err != nil {
-				return "", fmt.Errorf("the build of %s did not start: %w", taskID, manualPlainError(err))
+				return "", fmt.Errorf("the build of %s did not start: %w", label, manualPlainError(err))
 			}
 			if !started {
-				return "MARSHAL build of " + taskID + " is still starting; its result appears in the Activity and on the Board." + manualChatOnlyNote, nil
+				return "MARSHAL build of " + label + " is still starting; its result appears in the Activity and on the Board." + manualChatOnlyNote, nil
 			}
-			return manualBuildStartedReply(taskID), nil
+			return manualBuildStartedReply(label), nil
 		}
 		reply, done, err := w.runManualChatStage(ctx, stage, start, chatCallWait(ctx, manualChatStageWait))
 		if err != nil {

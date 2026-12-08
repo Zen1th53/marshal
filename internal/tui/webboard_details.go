@@ -65,6 +65,13 @@ func (w *Workspace) webDetailRun(ctx context.Context) (*app.MarshalService, stri
 	if service == nil {
 		service = w.runtime.Marshal()
 	}
+	if runID == "" {
+		if last := w.lastRun.Load(); last != nil {
+			runID = last.panel.RunID
+		} else if history := w.manualRunHistory.Load(); history != nil && len(*history) != 0 {
+			runID = (*history)[0].panel.RunID
+		}
+	}
 	if service == nil || runID == "" {
 		return nil, "", marshal.Run{}
 	}
@@ -115,8 +122,22 @@ func (w *Workspace) webRunDetails(ctx context.Context) webboard.RunDetails {
 			d.Paused.Raw = strings.TrimSpace(d.Paused.Raw + "\n" + w.webSecret(strings.Join(limitLines([]model.Limit{*p.Limit}), "\n")))
 		}
 	}
+	d.Tasks = w.webTaskEvidence(ctx, service, runID, run, "")
+	if history := w.manualRunHistory.Load(); history != nil {
+		for _, saved := range *history {
+			p := saved.panel
+			if p.RunID != runID {
+				d.Tasks = append(d.Tasks, w.webTaskEvidence(ctx, service, p.RunID, p.run, p.RunID+"/")...)
+			}
+		}
+	}
+	return d
+}
+
+func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalService, runID string, run marshal.Run, prefix string) []webboard.TaskEvidence {
+	tasks := make([]webboard.TaskEvidence, 0, len(run.Tasks))
 	for _, t := range run.Tasks {
-		e := webboard.TaskEvidence{Task: t.PlanTaskID, Title: w.webSecret(t.Title), State: string(t.State), Scope: w.webSecrets(t.Files)}
+		e := webboard.TaskEvidence{Task: prefix + t.PlanTaskID, Title: w.webSecret(t.Title), State: string(t.State), Scope: w.webSecrets(t.Files)}
 		for _, c := range t.Checks {
 			e.Checks = append(e.Checks, w.webSecret(c.Command))
 		}
@@ -132,7 +153,7 @@ func (w *Workspace) webRunDetails(ctx context.Context) webboard.RunDetails {
 				e.Checks = append(e.Checks, w.webSecret(c.Command)+" — "+verdict)
 			}
 			if h.ResultCommit != "" {
-				e.DiffSubject = t.PlanTaskID + "@" + h.ResultCommit
+				e.DiffSubject = prefix + t.PlanTaskID + "@" + h.ResultCommit
 			}
 			if r, err := service.Store.GetMarshalReview(ctx, runID, t.PlanTaskID, attempt); err == nil {
 				e.Verdict, e.Reviewer, e.Reasons = string(r.Value.Verdict), r.Value.Reviewer, w.webSecrets(r.Value.Reasons)
@@ -141,9 +162,9 @@ func (w *Workspace) webRunDetails(ctx context.Context) webboard.RunDetails {
 				}
 			}
 		}
-		d.Tasks = append(d.Tasks, e)
+		tasks = append(tasks, e)
 	}
-	return d
+	return tasks
 }
 
 // webTaskDiff is one page of the retained diff of subject ("task@commit"),
@@ -153,6 +174,13 @@ func (w *Workspace) webTaskDiff(ctx context.Context, subject, cursor string) (we
 	service, runID, run := w.webDetailRun(ctx)
 	if !ok || service == nil {
 		return webboard.DiffPart{}, webboard.ErrStaleDetails
+	}
+	if selected, id, qualified := strings.Cut(task, "/"); qualified {
+		record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, selected)
+		if err != nil || record.Value.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+			return webboard.DiffPart{}, webboard.ErrStaleDetails
+		}
+		runID, run, task = selected, record.Value, id
 	}
 	for _, t := range run.Tasks {
 		if t.PlanTaskID != task {

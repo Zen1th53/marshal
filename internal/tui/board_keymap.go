@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -99,7 +100,7 @@ var boardKeymap = []boardKey{
 	{Group: "VIEWS", Keys: "2  h", What: "host: temperature, disk, guards", View: "Host", Press: pressRune('2'), Class: KeyOpen, ID: "view.host", Hint: "host", When: func(w *Workspace) bool { return w.hostWatch.Load() != nil }, Why: reason("Host vitals are not available in this session.")},
 	{Group: "VIEWS", Keys: "3", What: "memory: review queue", View: "Memory", Press: pressRune('3'), Class: KeyOpen, ID: "view.memory", Hint: "memory", When: func(w *Workspace) bool { return w.memorySrc() != nil }, Why: reason("The memory review queue has nothing to show in this session.")},
 	{Group: "VIEWS", Keys: "4", What: "providers: harness health", View: "Providers", Press: pressRune('4'), Class: KeyOpen, ID: "view.providers", Hint: "providers", Core: true, CoreOrder: 7, CoreKey: "l", CoreLabel: "limits and workers", When: func(w *Workspace) bool { return w.providerSrc() != nil }, Why: reason("Provider health has nothing to show in this session.")},
-	{Group: "VIEWS", Keys: "7", What: "plan: task graph and plan versions", View: "Plan", Press: pressRune('7'), Class: KeyOpen, ID: "view.plan", Hint: "plan", When: func(w *Workspace) bool { return w.planSrc() != nil && w.hasRun() }, Why: runViewOff("Plan", "There is no plan to show in this session.")},
+	{Group: "VIEWS", Keys: "7", What: "plan: task graph and plan versions", View: "Plan", Press: pressRune('7'), Class: KeyOpen, ID: "view.plan", Hint: "plan", When: func(w *Workspace) bool { return w.planSrc() != nil && w.planRunID() != "" }, Why: runViewOff("Plan", "There is no plan to show in this session.")},
 	{Group: "VIEWS", Keys: "8  b", What: "architecture and business process", View: "Architecture", Press: pressRune('8'), Class: KeyOpen, ID: "view.architecture", Hint: "architecture", When: func(w *Workspace) bool { return w.archSrc() != nil }, Why: reason("There is no architecture to show in this session.")},
 
 	{Group: "HOME", Keys: "Enter", What: "open the Marshal chat", Press: &KeyEvent{Type: KeyEnter}, Class: KeyOpen, ID: "home.chat", Hint: "chat", When: func(w *Workspace) bool { return w.boardVisible() && !w.anyBodyView() && w.boardUI.homePage == "" }, Why: reason("Go home first: Esc. On a page, Enter shows the selected row.")},
@@ -116,7 +117,7 @@ var boardKeymap = []boardKey{
 	{Group: "HOME", Keys: "q", What: "quit; asks first while work runs", Press: pressRune('q'), Class: KeyConfirm, ID: "home.quit", Hint: "quit"},
 	{Group: "HOME", Keys: "Esc", What: "close a view, help", Class: KeyOpen, ID: "board.close", Hint: "esc", When: func(w *Workspace) bool { return w.anyBodyView() || w.boardHelp.Load() }, Why: reason("Nothing is open to close.")},
 	{Group: "HOME", Keys: "a/A  m/M", What: "when asked: Auto / Manual", HelpOnly: true, Class: KeyConfirm, ID: "home.workmode"},
-	{Group: "MANUAL", Keys: "/marshal <step>", What: "Manual: build review merge close", Listed: true, HelpOnly: true, Command: "/marshal", Class: KeyOpen, ID: "manual.stages"},
+	{Group: "MANUAL", Keys: "/marshal <step>", What: "Manual: build review return merge close", Listed: true, HelpOnly: true, Command: "/marshal", Class: KeyOpen, ID: "manual.stages"},
 	{Group: "BOARD", Keys: "d", What: "project diff", Command: "/diff", Class: KeyOpen, ID: "task.diff", Hint: "diff"},
 	{Group: "BOARD", Keys: "a", What: "project architecture in the browser", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", Core: true, CoreOrder: 2, CoreKey: "a", CoreLabel: "open the architecture", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
 
@@ -236,6 +237,28 @@ func boardPaletteActions(w *Workspace) []PaletteAction {
 			a.Disabled, a.Reason = true, "press "+k.Keys
 		}
 		keys = append(keys, a)
+	}
+	if w != nil && w.boardVisible() {
+		p := w.marshalPanel()
+		addReturn := func(panel *MarshalPanel, prefix string) {
+			if panel == nil || panel.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || panel.State == marshal.Closed {
+				return
+			}
+			for _, task := range panel.run.Tasks {
+				if task.State == marshal.HandedIn || task.State == marshal.Accepted {
+					target := prefix + task.PlanTaskID
+					keys = append(keys, PaletteAction{ID: "manual.return/" + target, Category: "MANUAL", Title: "Return " + target + " for rework", Command: "/marshal return " + target + " "})
+				}
+			}
+		}
+		addReturn(p, "")
+		if history := w.manualRunHistory.Load(); history != nil {
+			for _, saved := range *history {
+				if p == nil || saved.panel.RunID != p.RunID {
+					addReturn(saved.panel, saved.panel.RunID+"/")
+				}
+			}
+		}
 	}
 	return append(views, keys...)
 }
@@ -416,6 +439,10 @@ func (w *Workspace) runPaletteAction(ctx context.Context, a PaletteAction) {
 		w.openViewFromPalette(a)
 	case a.Key != nil:
 		w.pressBoardKey(ctx, *a.Key)
+	case strings.HasPrefix(a.ID, "manual.return/"):
+		w.openSay()
+		w.composer.SetText(a.Command)
+		w.setOutput("Enter the change you want, then press Enter.", false)
 	case a.Command != "":
 		w.runCommand(ctx, a.Command)
 	}

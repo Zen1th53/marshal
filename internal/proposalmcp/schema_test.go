@@ -79,6 +79,13 @@ func TestProposalSchemaMatchesLiveAcceptedActions(t *testing.T) {
 	}
 }
 
+func TestManualReturnStageSchema(t *testing.T) {
+	raw := []byte(`{"action":"stage","stage":"return","task_id":"order-1","value":"Lowercase the rest"}`)
+	if err := ValidateProposal(raw); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestContractSubmissionSchemaNamesFields(t *testing.T) {
 	good := `{"action":"project-contract","expected_version":0,"contract":{"format_version":1,"id":"c","revision":1,"purpose":"p","components":[{"id":"a","responsibility":"r","paths":["a"]}],"invariants":["i"],"required":null,"reviewed_inventory_digest":"d"}}`
 	if err := ValidateContractSubmission([]byte(good)); err != nil {

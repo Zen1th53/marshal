@@ -84,7 +84,7 @@ func TestManualRunReadsAfterSavingPlan(t *testing.T) {
 
 	const runID = "manual-doc"
 	draft := `{"goal_id":"GOAL-doc","goal_revision":1,"draft":{"tasks":[{"id":"docs","title":"Write docs","criteria":["file exists"],"paths":["docs.txt"],"worker":"codex","checks":[{"command":"test -f docs.txt","criteria":["file exists"]}]}]}}`
-	saved, err := owner.ManualTasks(ownerCtx, owner.Marshal(), runID, goal, "", []byte(draft))
+	_, saved, err := owner.ManualTasks(ownerCtx, owner.Marshal(), runID, goal, "", []byte(draft))
 	if err != nil {
 		t.Fatal(err)
 	}

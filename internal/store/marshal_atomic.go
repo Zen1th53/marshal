@@ -129,22 +129,26 @@ func (s *Store) SaveMarshalPlanState(ctx context.Context, projectID, runID strin
 				return model.ErrUnauthorized
 			}
 			want := *manual[0]
-			parallel := want.Parallel
-			want.Parallel = false
 			if want != binding {
 				return model.ErrUnauthorized
 			}
 			var exists bool
 			if err = tx.QueryRowContext(ctx, `SELECT EXISTS (
-				SELECT 1 FROM execution_plans p JOIN execution_plan_active a
-				ON p.project_id=a.project_id AND p.plan_id=a.plan_id AND p.version=a.version
-				WHERE p.project_id=? AND p.goal_id=? AND p.goal_revision=? AND p.state IN ('READY','APPROVED'))`,
-				binding.ProjectID, binding.ID, binding.Revision).Scan(&exists); err != nil {
+				SELECT 1 FROM execution_plans p
+				WHERE p.project_id=? AND p.goal_id=? AND p.goal_revision=? AND (
+					(p.state IN ('READY','APPROVED') AND EXISTS (
+						SELECT 1 FROM execution_plan_active a WHERE a.project_id=p.project_id AND a.plan_id=p.plan_id AND a.version=p.version
+					)) OR (p.state<>'CANCELLED' AND EXISTS (
+						SELECT 1 FROM marshal_runs r WHERE r.project_id=?
+							AND json_extract(r.data_json, '$.PlanID')=p.plan_id
+							AND json_extract(r.data_json, '$.PlanVersion')=p.version
+							AND json_extract(r.data_json, '$.Settings.work_mode')=?
+							AND json_extract(r.data_json, '$.State')<>?
+					))
+				))`, binding.ProjectID, binding.ID, binding.Revision, projectID, marshal.WorkModeManual, marshal.Closed).Scan(&exists); err != nil {
 				return err
 			}
-			// A parallel plan (a default-edition Manual order) runs beside
-			// the goal's open plan instead of replacing it.
-			if exists && !parallel {
+			if exists {
 				return plan.ErrPlanConflict
 			}
 		}

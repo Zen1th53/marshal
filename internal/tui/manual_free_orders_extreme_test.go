@@ -15,8 +15,7 @@ import (
 
 // Owner's bar (default edition): an order is never refused because something
 // else runs. Neither a Manual planning stage in flight nor a build holding
-// the session's reservation stops it, and each order gets its own run and
-// task.
+// the session's reservation stops it, and follow-up orders join the run.
 func TestManualOrderAdmittedWhileStagesAndBuildsRun(t *testing.T) {
 	w, _ := manualChatLease(t)
 	enableManualPlanningForTest(t, w)
@@ -32,9 +31,10 @@ func TestManualOrderAdmittedWhileStagesAndBuildsRun(t *testing.T) {
 	}
 	defer m.finishHolder(holder, cancel, false)
 	order := app.ManualOrder{Instructions: "Add a short usage example to README.md.", Files: []string{"README.md"}}
-	for _, want := range []string{"order-1", "order-2"} {
+	for i, want := range []string{"order-1", "order-2"} {
+		where := []string{"added to a new run", "added to the current run"}[i]
 		reply, err := w.manualOrderCommand(ctx, order)
-		if err != nil || !strings.Contains(reply, "Order task "+want) || !strings.Contains(reply, "added to a new run") || strings.Contains(reply, "did not start") {
+		if err != nil || !strings.Contains(reply, "Order task "+want) || !strings.Contains(reply, where) || strings.Contains(reply, "did not start") {
 			t.Fatalf("order while a stage and a build run = %q, %v", reply, err)
 		}
 	}
@@ -103,7 +103,7 @@ func TestManualMarshalTurnDefersMarshalSwitch(t *testing.T) {
 }
 
 // A function the owner names by task goes to the run that holds the task:
-// each default-edition order is its own run.
+// older editions recorded orders in separate runs.
 func TestManualFunctionFindsTheTasksRun(t *testing.T) {
 	manual := marshal.DefaultSettings()
 	manual.WorkMode = marshal.WorkModeManual

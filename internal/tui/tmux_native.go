@@ -22,6 +22,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
@@ -285,11 +286,10 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 				}
 			}
 			saved = loadChatBinding(projectRoot)
-			// Manual only adopts a launch known to use provider permissions.
-			if policy.ManualFree && !saved.hasProviderPermissions(agent.provider) {
+			if !saved.manualChatBindingCurrent(agent.provider, policy) {
 				_ = tmux.KillPane(agentCtx, agent.paneID)
 				cancel()
-				w.RecordActivity("Previous chat retired; in Manual mode it starts again with the provider's own permissions.")
+				w.RecordActivity("Previous chat retired; Manual mode starts it again with the current briefing and provider permissions.")
 				continue
 			}
 			checked, checkErr := confineMarshalChatFor(agent.provider, projectRoot, slices.Clone(saved.Args), policy)
@@ -2670,9 +2670,10 @@ type chatBinding struct {
 
 // chatProviderSession is one provider's Marshal conversation.
 type chatProviderSession struct {
-	SessionID   string          `json:"session_id"`
-	HistoryPath string          `json:"history_path,omitempty"`
-	Confinement chatConfinement `json:"confinement,omitempty"`
+	SessionID      string          `json:"session_id"`
+	HistoryPath    string          `json:"history_path,omitempty"`
+	Confinement    chatConfinement `json:"confinement,omitempty"`
+	ManualProtocol string          `json:"manual_protocol,omitempty"`
 }
 
 type chatConfinement string
@@ -2694,14 +2695,22 @@ func (b chatBinding) hasProviderPermissions(provider string) bool {
 		b.Confinement == chatFree && !marshalChatArgsConfined(provider, b.Args)
 }
 
+func (b chatBinding) manualChatBindingCurrent(provider string, policy marshalChatPolicy) bool {
+	return !policy.ManualFree || b.hasProviderPermissions(provider) &&
+		(canonicalNeutralProvider(provider) != "codex" || manualCodexProtocol(b.Args) != "")
+}
+
 // sessionFor is the conversation a Marshal chat on provider resumes: the
 // binding's own when it is that provider's, else the one provider last had,
 // while its history is still on disk (a conversation the provider no longer
 // keeps would fail to resume, so the chat starts fresh with a handoff).
 func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, history string) {
 	want := canonicalNeutralProvider(provider)
+	// Codex can resume without emitting updated developer instructions.
+	// A launch with an older Manual protocol needs a fresh conversation.
+	checkBriefing := want == "codex" && policy.ManualFree
 	if canonicalNeutralProvider(b.Provider) == want {
-		if policy.ManualFree && !b.hasProviderPermissions(provider) {
+		if !b.manualChatBindingCurrent(provider, policy) {
 			return "", ""
 		}
 		return b.SessionID, b.HistoryPath
@@ -2709,6 +2718,12 @@ func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, 
 	prev, ok := b.Sessions[want]
 	if !ok || prev.SessionID == "" || policy.ManualFree && prev.Confinement != chatFree {
 		return "", ""
+	}
+	if checkBriefing {
+		protocol, err := constitution.ManualPlanningProtocol()
+		if err != nil || prev.ManualProtocol != fmt.Sprintf("%x", sha256.Sum256([]byte(protocol))) {
+			return "", ""
+		}
 	}
 	if prev.HistoryPath != "" {
 		if _, err := os.Stat(prev.HistoryPath); err != nil {
@@ -2720,6 +2735,16 @@ func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, 
 		return "", ""
 	}
 	return prev.SessionID, prev.HistoryPath
+}
+
+func manualCodexProtocol(args []string) string {
+	protocol, err := constitution.ManualPlanningProtocol()
+	if err != nil || !slices.ContainsFunc(args, func(arg string) bool {
+		return strings.HasPrefix(arg, "developer_instructions=") && strings.Contains(arg, protocol)
+	}) {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(protocol)))
 }
 
 func loadChatBinding(root string) chatBinding {
@@ -2759,7 +2784,11 @@ func saveChatBinding(root string, binding chatBinding) error {
 		sessions[k] = v
 	}
 	if p := canonicalNeutralProvider(binding.Provider); p != "" && binding.SessionID != "" {
-		sessions[p] = chatProviderSession{SessionID: binding.SessionID, HistoryPath: binding.HistoryPath, Confinement: binding.Confinement}
+		saved := chatProviderSession{SessionID: binding.SessionID, HistoryPath: binding.HistoryPath, Confinement: binding.Confinement}
+		if p == "codex" && binding.Confinement == chatFree {
+			saved.ManualProtocol = manualCodexProtocol(binding.Args)
+		}
+		sessions[p] = saved
 	}
 	binding.Sessions = nil
 	if len(sessions) > 0 {

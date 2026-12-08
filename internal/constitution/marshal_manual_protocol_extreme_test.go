@@ -8,27 +8,22 @@ import (
 )
 
 // In the default edition's Manual mode the chat is as free as the
-// provider's own CLI: plain orders are done directly, and an order or a
-// MARSHAL function is used only when the owner asks for one.
-func TestManualProtocolLetsTheChatActDirectly(t *testing.T) {
+// provider's own CLI, with the project changes routed through Marshal tasks.
+func TestManualProtocolRoutesProjectChangesThroughTasks(t *testing.T) {
 	text, err := ManualPlanningProtocol()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, rule := range []string{
 		"as free here as the provider's own CLI",
-		"Carry out the owner's plain orders yourself, directly",
-		"edit files, run commands and tests, commit, and push only when he asks",
-		"Never turn a plain order into a worker task",
-		"only when the owner asks for one",
+		"Use Marshal tasks for project code changes by default",
+		"Further orders add tasks to that goal's run",
+		"/marshal return <task> <reason>",
+		"when the owner expressly asks you to make the edit directly",
 		`{"action":"order"`,
 		`{"action":"stage"`,
 		"Only instructions is required",
-		"starts the order as its own run beside any others",
-		"no provider check runs first",
-		"nothing has to be reviewed, accepted or merged first",
-		"merge accepts a hand-in and delivers it to the branch the owner's checkout was on when he gave the order",
-		"review, check and close are optional",
+		"Review, check and close are optional",
 		// An order without files covers the project, new files too, but
 		// not agent or tool configuration.
 		"Without files the worker may change any project file and add new ones",
@@ -38,7 +33,6 @@ func TestManualProtocolLetsTheChatActDirectly(t *testing.T) {
 		"no task is\n  built until he asks for its build",
 		"never for your own edit",
 		"is a worker\norder for that change",
-		"they are plain orders, do them yourself",
 		"If marshal_proposal_submit is not among your tools",
 		"press / there",
 		`"value":"again"`,
@@ -53,7 +47,7 @@ func TestManualProtocolLetsTheChatActDirectly(t *testing.T) {
 			t.Errorf("default Manual protocol still forces %q", forced)
 		}
 	}
-	if manualPlanningProtocolDigest != "sha256:7ded4339a99d96cbf3e5702b3437e39e9bce6eb42b6d3087346e953cb5e1e0c6" {
+	if manualPlanningProtocolDigest != "sha256:c811fce5ca0a8f4649d19b09b9084f67bf2f545ede7e7657f73ef1c91e2db228" {
 		t.Fatalf("default Manual protocol digest = %s", manualPlanningProtocolDigest)
 	}
 }

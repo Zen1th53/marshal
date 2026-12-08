@@ -137,10 +137,10 @@ func TestManualPlanningStagesStopAtTheirBoundaries(t *testing.T) {
 		t.Fatalf("planning notes created tasks: tasks=%d err=%v", spy.tasks, err)
 	}
 
-	if _, err := r.ManualTasks(ctx, service, "stale", goal, "", []byte(`{"goal_id":"GOAL-doc","goal_revision":1,"draft":{}}`)); !errors.Is(err, model.ErrGoalConflict) {
+	if _, _, err := r.ManualTasks(ctx, service, "stale", goal, "", []byte(`{"goal_id":"GOAL-doc","goal_revision":1,"draft":{}}`)); !errors.Is(err, model.ErrGoalConflict) {
 		t.Fatalf("stale file = %v", err)
 	}
-	run, err := r.ManualTasks(ctx, service, "manual", goal, "", nil)
+	_, run, err := r.ManualTasks(ctx, service, "manual", goal, "", nil)
 	if err != nil || run.State != marshal.Drafting || len(run.Tasks) != 1 {
 		t.Fatalf("manual tasks = %+v, %v", run, err)
 	}
@@ -297,7 +297,7 @@ func TestManualDirectOrderSkipsPlanningGates(t *testing.T) {
 	service := r.Marshal()
 	service.Model = spy
 	service.ApprovalActor = func(context.Context, string, string) (string, error) { return "owner", nil }
-	run, err := r.ManualTasks(ctx, service, "direct", goal, "", nil)
+	_, run, err := r.ManualTasks(ctx, service, "direct", goal, "", nil)
 	if err != nil || run.State != marshal.Drafting || spy.tasks != 1 || spy.plans != 0 {
 		t.Fatalf("direct order tasks = %+v, %v, model=%+v", run, err, spy)
 	}
@@ -432,5 +432,47 @@ func TestWorkerReasonKeepsTheWholeAnswerOnOneLine(t *testing.T) {
 	long := workerReason(marshal.HandIn{Claims: []string{strings.Repeat("x ", 3000)}})
 	if !strings.HasSuffix(long, "…") {
 		t.Fatalf("a claim over the limit is not marked cut: %q", long[len(long)-20:])
+	}
+}
+
+func TestManualTaskSavesAppendAndReviseQueuedTasks(t *testing.T) {
+	ctx, r, s := manualOrderRuntime(t)
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	env := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-save", IdempotencyKey: "save"}
+	goal, err := r.CommandCreateGoal(ctx, env, "Two tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, _, err := r.manualOrderDraft(ctx, s, goal, manualOrderFor("order-1"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spy := &manualPlanningSpy{draft: draft, direct: true}
+	s.Model = spy
+	id, first, err := r.ManualTasks(ctx, s, "first", goal, "", nil)
+	if err != nil || id != "first" {
+		t.Fatalf("first save: %q, %v", id, err)
+	}
+	spy.draft, _, err = r.manualOrderDraft(ctx, s, goal, manualOrderFor("order-2"), &first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, second, err := r.ManualTasks(ctx, s, "unused", goal, "", nil)
+	if err != nil || id != "first" || second.PlanID != first.PlanID || len(second.Tasks) != 2 || second.Tasks[0].PlanTaskID != "order-1" {
+		t.Fatalf("second save: %q, %+v, %v", id, second.Tasks, err)
+	}
+	spy.draft.Tasks[0].Title = "Revised order"
+	spy.draft.Plan.Tasks[0].Title = "Revised order"
+	spy.draft.Plan.Graph, err = plan.BuildGraph(spy.draft.Plan.Tasks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, third, err := r.ManualTasks(ctx, s, "unused", goal, "", nil)
+	if err != nil || id != "first" || len(third.Tasks) != 2 || third.Tasks[1].Title != "Revised order" || third.PlanVersion <= second.PlanVersion {
+		t.Fatalf("third save: %q, %+v, %v", id, third.Tasks, err)
 	}
 }

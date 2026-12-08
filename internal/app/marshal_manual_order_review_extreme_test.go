@@ -57,6 +57,14 @@ printf '%%s\n' '%s'
 // verified says.
 func manualOrderFixture(t *testing.T, verified func() bool, budget ...marshal.Budget) (context.Context, *Runtime, *MarshalService, ManualOrderResult) {
 	t.Helper()
+	ctx, r, service := manualOrderProject(t, verified, budget...)
+	order := ManualOrder{Title: "Write the order file", Instructions: "Create order-1.txt.", Acceptance: []string{"file order-1.txt exists"}, Files: []string{"order-1.txt"}, Check: "test -f order-1.txt"}
+	result := placeManualOrder(t, ctx, r, service, "RUN-order", order)
+	return ctx, r, service, result
+}
+
+func manualOrderProject(t *testing.T, verified func() bool, budget ...marshal.Budget) (context.Context, *Runtime, *MarshalService) {
+	t.Helper()
 	ctx := t.Context()
 	root := runtimeRepo(t).Path()
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("/"+statepath.DirName+"/\n"), 0o600); err != nil {
@@ -103,12 +111,7 @@ func manualOrderFixture(t *testing.T, verified func() bool, budget ...marshal.Bu
 		Check: func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
 			return fixtureCheckRunner(ctx, "", "", "", dir, command)
 		}}}}
-	order := ManualOrder{Title: "Write the order file", Instructions: "Create order-1.txt.", Acceptance: []string{"file order-1.txt exists"}, Files: []string{"order-1.txt"}, Check: "test -f order-1.txt"}
-	result, err := r.ManualOrder(ctx, service, CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "GOAL-order"}, "", "RUN-order", order)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ctx, r, service, result
+	return ctx, r, service
 }
 
 // A chat order in the default edition's Manual mode is built, reviewed by the
@@ -287,8 +290,8 @@ func TestManualBuildStartsWithoutAProviderCheck(t *testing.T) {
 // its scope is the project, not the names tracked when it was given.
 func TestManualOrderWithoutFilesMayAddATopLevelFile(t *testing.T) {
 	manualReviewStub(t)
-	ctx, r, service, _ := manualOrderFixture(t, func() bool { return true })
-	order := nextManualOrder(t, ctx, r, service, "RUN-open", ManualOrder{Instructions: "Add a notes file."})
+	ctx, r, service := manualOrderProject(t, func() bool { return true })
+	order := placeManualOrder(t, ctx, r, service, "RUN-open", ManualOrder{Instructions: "Add a notes file."})
 	reply, err := manualStageAt(t, ctx, r, service, order.RunID, "build.skip-tests", order.TaskID)
 	if err != nil || !strings.Contains(reply, "Build finished") || !strings.Contains(reply, order.TaskID+".txt") {
 		t.Fatalf("build of an order without files that adds a top-level file = %q, %v", reply, err)
@@ -317,7 +320,7 @@ func TestManualOrderWithoutFilesLeavesNestedInstructionFilesOut(t *testing.T) {
 		Check: func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
 			return fixtureCheckRunner(ctx, "", "", "", dir, command)
 		}}}}
-	order := nextManualOrder(t, ctx, r, service, "RUN-nested", ManualOrder{Instructions: "Fix the typo in the docs."})
+	order := placeManualOrder(t, ctx, r, service, "RUN-nested", ManualOrder{Instructions: "Fix the typo in the docs."})
 	_, err := manualStageAt(t, ctx, r, service, order.RunID, "build.skip-tests", order.TaskID)
 	if err == nil || !strings.Contains(err.Error(), "out of scope file: docs/CLAUDE.md") || !strings.Contains(err.Error(), "name this file in the order's files") {
 		t.Fatalf("build that plants docs/CLAUDE.md = %v", err)

@@ -2796,6 +2796,22 @@ func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, e
 		return "", err
 	}
 	task := args[0]
+	if w.runtime != nil && !isAutomaticProposalContext(ctx) {
+		if manual, err := w.manualMode(ctx); err == nil && manual {
+			if selectedRun, selectedTask, qualified := strings.Cut(task, "/"); qualified {
+				run, err := service.Snapshot(ctx, selectedRun)
+				if err != nil {
+					return "", fmt.Errorf("cannot read run %s: %w", selectedRun, err)
+				}
+				if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+					return "", fmt.Errorf("run %s is not a Manual run", selectedRun)
+				}
+				runID, task = selectedRun, selectedTask
+			} else if id, found := w.manualTaskRun(ctx, runID, task); found {
+				runID = id
+			}
+		}
+	}
 	if !isAutomaticProposalContext(ctx) {
 		w.resetAutomaticRefusalSuppression(runID, task)
 	}
@@ -3162,6 +3178,14 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 	}
 	if receipt.State == "applied" {
 		switch receipt.Operation {
+		case "return":
+			if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+				message := fmt.Sprintf("Task %s was returned in run %s.", input.TaskID, runID)
+				if run, err := service.Snapshot(ctx, runID); err == nil && run.Pause != nil {
+					return message + " " + strings.Join(run.Pause.Resolutions, " "), nil
+				}
+				return message + " Use /marshal build " + runID + "/" + input.TaskID + " when ready.", nil
+			}
 		case "retry":
 			return fmt.Sprintf("Run action retry: applied (%s). Task %s starts again; the run continues when you resume it.", receipt.ID, input.TaskID), nil
 		case "reassign":

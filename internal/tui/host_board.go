@@ -71,6 +71,7 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 }
 
 func (w *Workspace) refreshHostBoardRun(ctx context.Context) {
+	w.readClosedGoal(ctx)
 	m := w.marshalSession()
 	if m.hostRunning.Load() {
 		return

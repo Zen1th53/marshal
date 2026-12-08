@@ -2,6 +2,5 @@
 
 package app
 
-// manualChatProposalRefusal names the Manual way to act in the default
-// edition, under the permissions of the provider's own CLI.
-const manualChatProposalRefusal = `In Manual mode, carry out the owner's plain order yourself if the tools it requires are available and permitted. If a required tool is unavailable or denied, tell the owner which tool was blocked and why, if known. Send marshal_proposal_submit {"action":"order",...} only when the owner explicitly asks for a worker, and send {"action":"stage","stage":"..."} only for a MARSHAL function the owner names.`
+// manualChatProposalRefusal names the Manual tools for owner requests.
+const manualChatProposalRefusal = `In Manual mode, use marshal_proposal_submit {"action":"order",...} for the owner's project code changes or worker orders, and {"action":"stage","stage":"..."} for a MARSHAL function the owner requests. Use your own tools for inspection, existing commands, or edits the owner expressly asks you to make directly. If a required tool is unavailable or denied, tell the owner which tool was blocked and why, if known. To return a task use stage return with task_id and the reason in value, or type /marshal return <task> <reason> on the Board.`

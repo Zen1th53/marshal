@@ -1085,6 +1085,9 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		return "", errors.New("Marshal model is unavailable")
 	}
 	reviewTask := *t
+	if err := s.loadOwnerReworkRequirements(ctx, runID, run, &reviewTask); err != nil {
+		return "", err
+	}
 	architecture, architectureRequired := s.reviewArchitecture(ctx, run, *t)
 	reviewTask.ArchitectureContext = architecture
 	ctx = s.architectureReviewContext(ctx, run)
@@ -1462,12 +1465,12 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 		reasons = append(reasons, review.Independent.Reasons...)
 	}
 	data["return_reasons"] = reasons
-	if ownerRebuild {
+	if ownerRebuild || data["returned_by"] != nil && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		event, err := s.decisionEvent(runID, t.PlanTaskID, kind, data)
 		if err != nil {
 			return "", err
 		}
-		if err := s.saveMarshalState(ctx, runID, run, revision, &event, nil, 0); err != nil {
+		if err := s.saveWithDecision(ctx, runID, run, revision, &event); err != nil {
 			return "", err
 		}
 	} else {
@@ -1551,8 +1554,16 @@ func (s *MarshalService) ReturnByUser(ctx context.Context, runID, taskID, reason
 		return "", err
 	}
 	i := taskIndex(run, taskID)
-	if i < 0 || run.Tasks[i].State != marshal.HandedIn {
-		return "", errors.New("task is not awaiting a decision")
+	if i < 0 {
+		return "", fmt.Errorf("run %s has no task %s", runID, taskID)
+	}
+	manual := run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
+	state := run.Tasks[i].State
+	if state != marshal.HandedIn && !(manual && state == marshal.Accepted) {
+		if manual && (state == marshal.Queued || state == marshal.Returned || state == marshal.Reassigned) {
+			return "", fmt.Errorf("task %s is %s. Use /marshal build %s to build it", taskID, state, taskID)
+		}
+		return "", fmt.Errorf("task %s is %s. Only a hand-in awaiting a decision or accepted Manual work awaiting merge can be returned", taskID, state)
 	}
 	if s.ApprovalActor == nil {
 		return "", errors.New("user approval source is unavailable")
@@ -1560,6 +1571,13 @@ func (s *MarshalService) ReturnByUser(ctx context.Context, runID, taskID, reason
 	user, err := s.ApprovalActor(ctx, runID, "return:"+taskID)
 	if err != nil || user == "" {
 		return "", errors.New("the return was not given by the person")
+	}
+	if manual {
+		task := &run.Tasks[i]
+		if err := s.loadOwnerReworkRequirements(ctx, runID, run, task); err != nil {
+			return "", err
+		}
+		task.OwnerReworkRequirements = append(slices.Clone(task.OwnerReworkRequirements), reason)
 	}
 	return s.finishMarshalReturn(ctx, runID, run, rev, i, marshal.Review{Reviewer: user, Reasons: []string{reason}}, map[string]any{"returned_by": user})
 }
@@ -2707,6 +2725,10 @@ func (s *MarshalService) ApplyAmendDraft(ctx context.Context, runID, reason stri
 // ApplyAmendDraftBound optionally binds the run revision as well as the plan
 // version, so host proposals cannot overwrite changes made during model work.
 func (s *MarshalService) ApplyAmendDraftBound(ctx context.Context, runID, reason string, d MarshalDraft, expectedPlanVersion int64, expectedRevision ...int64) (marshal.Run, error) {
+	return s.applyAmendDraftBound(ctx, runID, reason, d, expectedPlanVersion, false, expectedRevision...)
+}
+
+func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason string, d MarshalDraft, expectedPlanVersion int64, manualSave bool, expectedRevision ...int64) (marshal.Run, error) {
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return run, err
@@ -2797,7 +2819,7 @@ func (s *MarshalService) ApplyAmendDraftBound(ctx context.Context, runID, reason
 		// the amendment changes or removes a merged task does the integration
 		// start over on a new artifact revision. Unchanged terminal tasks remain final.
 		keep, merged := keepsMergedWork(run.Tasks, d.Tasks)
-		if !keep || !merged {
+		if !keep || !merged && !manualSave {
 			run.ArtifactRevision = amended.Version
 		}
 		run.Pause = nil
@@ -2805,7 +2827,11 @@ func (s *MarshalService) ApplyAmendDraftBound(ctx context.Context, runID, reason
 		run.Tasks = d.Tasks
 		for i := range run.Tasks {
 			old := taskIndex(marshal.Run{Tasks: previous}, run.Tasks[i].PlanTaskID)
-			if old >= 0 && (keep && marshalTaskFinished(previous[old].State) || previous[old].State == marshal.Merged || previous[old].State == marshal.Cancelled) && marshalTaskDefinitionUnchanged(previous[old], run.Tasks[i]) {
+			same := old >= 0 && marshalTaskDefinitionUnchanged(previous[old], run.Tasks[i])
+			if same && manualSave {
+				same = sameManualTask(previous[old], run.Tasks[i])
+			}
+			if same && (keep && (marshalTaskFinished(previous[old].State) || manualSave) || previous[old].State == marshal.Merged || previous[old].State == marshal.Cancelled) {
 				run.Tasks[i] = previous[old]
 				continue
 			}
@@ -2870,6 +2896,13 @@ func (s *MarshalService) ApplyAmendDraftBound(ctx context.Context, runID, reason
 		previous := run.Tasks
 		run.Tasks = d.Tasks
 		for i := range run.Tasks {
+			if manualSave {
+				old := taskIndex(marshal.Run{Tasks: previous}, run.Tasks[i].PlanTaskID)
+				if old >= 0 && sameManualTask(previous[old], run.Tasks[i]) {
+					run.Tasks[i] = previous[old]
+					continue
+				}
+			}
 			if err := marshal.ResetTaskForAmendment(&run.Tasks[i]); err != nil {
 				return run, err
 			}

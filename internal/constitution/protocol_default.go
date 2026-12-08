@@ -16,7 +16,8 @@ func buildMarshalProtocol(base string) (string, error) { return base, nil }
 
 const manualPlanningEditionProtocol = `Use the standalone browser review when the owner asks for architecture.
 In this edition you cannot call MARSHAL functions from chat: tell the owner which of those commands to type on the Board.
+If the owner asks to send a task back, tell them to type /marshal return <task> <reason> on the Board.
 Review and the final check stay required before close.
 `
 
-const manualPlanningProtocolDigest = "sha256:4d3d233d00782c0b2507d342266bc40a809014476502cab3bf7180b972c9c008"
+const manualPlanningProtocolDigest = "sha256:9785db7098c2acabec48eca9d436e687fadcf3faed7f0dcbb4fe73686ca10b60"

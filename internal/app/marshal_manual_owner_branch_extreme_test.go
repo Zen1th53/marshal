@@ -10,12 +10,10 @@ import (
 	"testing"
 )
 
-// nextManualOrder gives one more plain order in the fixture's project, as
-// the chat does after the owner's next message; its worker writes
-// <task>.txt.
-func nextManualOrder(t *testing.T, ctx context.Context, r *Runtime, service *MarshalService, runID string, order ManualOrder) ManualOrderResult {
+// placeManualOrder saves a chat order using the fixture's worker, which writes <task>.txt.
+func placeManualOrder(t *testing.T, ctx context.Context, r *Runtime, service *MarshalService, runID string, order ManualOrder) ManualOrderResult {
 	t.Helper()
-	result, err := r.ManualOrder(ctx, service, CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-" + runID, IdempotencyKey: "GOAL-" + runID}, "", runID, order)
+	result, err := r.ManualOrder(ctx, service, CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-" + strings.TrimPrefix(runID, "RUN-"), IdempotencyKey: "GOAL-" + strings.TrimPrefix(runID, "RUN-")}, "", runID, order)
 	if err != nil {
 		t.Fatalf("order %s: %v", runID, err)
 	}
@@ -32,14 +30,14 @@ func branchHas(t *testing.T, root, branch, name string) bool {
 // the reply names the branch the work is on.
 func TestManualOrderDeliversToTheBranchTheOwnerIsOn(t *testing.T) {
 	manualReviewStub(t)
-	ctx, r, service, _ := manualOrderFixture(t, func() bool { return true })
+	ctx, r, service := manualOrderProject(t, func() bool { return true })
 	root := r.ProjectRoot()
 	first := marshalGit(t, root, "symbolic-ref", "--short", "HEAD")
 	before := marshalGit(t, root, "rev-parse", first)
 	marshalGit(t, root, "checkout", "-b", "feature")
 	// The owner's own commit on his branch: the order starts from it.
 	ownerCommit(t, root, "owner.txt", "on the feature branch\n")
-	order := nextManualOrder(t, ctx, r, service, "RUN-feature", ManualOrder{Instructions: "Create order-2.txt.", Files: []string{"order-2.txt"}})
+	order := placeManualOrder(t, ctx, r, service, "RUN-feature", ManualOrder{Instructions: "Create order-1.txt.", Files: []string{"order-1.txt"}})
 	if reply, err := manualStageAt(t, ctx, r, service, order.RunID, "build.skip-tests", order.TaskID); err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build on the owner's branch = %q, %v", reply, err)
 	}
@@ -47,10 +45,10 @@ func TestManualOrderDeliversToTheBranchTheOwnerIsOn(t *testing.T) {
 	if err != nil || !strings.Contains(reply, "merged and delivered: the work is on your branch feature") {
 		t.Fatalf("merge on the owner's branch = %q, %v", reply, err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "order-2.txt")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "order-1.txt")); err != nil {
 		t.Fatalf("the work is not in the owner's checkout: %v", err)
 	}
-	if !branchHas(t, root, "feature", "order-2.txt") || !branchHas(t, root, "feature", "owner.txt") {
+	if !branchHas(t, root, "feature", "order-1.txt") || !branchHas(t, root, "feature", "owner.txt") {
 		t.Fatal("feature does not hold the delivered work on top of the owner's commit")
 	}
 	if got := marshalGit(t, root, "rev-parse", first); got != before {
@@ -64,11 +62,11 @@ func TestManualOrderDeliversToTheBranchTheOwnerIsOn(t *testing.T) {
 // "your branch" for a branch the owner is not on.
 func TestManualMergeNamesTheBranchWhenTheCheckoutIsElsewhere(t *testing.T) {
 	manualReviewStub(t)
-	ctx, r, service, _ := manualOrderFixture(t, func() bool { return true })
+	ctx, r, service := manualOrderProject(t, func() bool { return true })
 	root := r.ProjectRoot()
 	first := marshalGit(t, root, "symbolic-ref", "--short", "HEAD")
 	marshalGit(t, root, "checkout", "-b", "feature")
-	order := nextManualOrder(t, ctx, r, service, "RUN-feature", ManualOrder{Instructions: "Create order-2.txt.", Files: []string{"order-2.txt"}})
+	order := placeManualOrder(t, ctx, r, service, "RUN-feature", ManualOrder{Instructions: "Create order-1.txt.", Files: []string{"order-1.txt"}})
 	if _, err := manualStageAt(t, ctx, r, service, order.RunID, "build.skip-tests", order.TaskID); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +75,7 @@ func TestManualMergeNamesTheBranchWhenTheCheckoutIsElsewhere(t *testing.T) {
 	if err != nil || !strings.Contains(reply, "the work is on the branch feature") || !strings.Contains(reply, "your checkout is on "+first) || strings.Contains(reply, "on your branch") {
 		t.Fatalf("merge with the checkout elsewhere = %q, %v", reply, err)
 	}
-	if !branchHas(t, root, "feature", "order-2.txt") || branchHas(t, root, first, "order-2.txt") {
+	if !branchHas(t, root, "feature", "order-1.txt") || branchHas(t, root, first, "order-1.txt") {
 		t.Fatal("the work is not on feature alone")
 	}
 }
@@ -86,11 +84,11 @@ func TestManualMergeNamesTheBranchWhenTheCheckoutIsElsewhere(t *testing.T) {
 // project's branch and the reply says so.
 func TestManualOrderOnADetachedCheckoutSaysWhereTheWorkWent(t *testing.T) {
 	manualReviewStub(t)
-	ctx, r, service, _ := manualOrderFixture(t, func() bool { return true })
+	ctx, r, service := manualOrderProject(t, func() bool { return true })
 	root := r.ProjectRoot()
 	first := marshalGit(t, root, "symbolic-ref", "--short", "HEAD")
 	marshalGit(t, root, "checkout", "--detach")
-	order := nextManualOrder(t, ctx, r, service, "RUN-detached", ManualOrder{Instructions: "Create order-2.txt.", Files: []string{"order-2.txt"}})
+	order := placeManualOrder(t, ctx, r, service, "RUN-detached", ManualOrder{Instructions: "Create order-1.txt.", Files: []string{"order-1.txt"}})
 	if reply, err := manualStageAt(t, ctx, r, service, order.RunID, "build.skip-tests", order.TaskID); err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build on a detached checkout = %q, %v", reply, err)
 	}
@@ -98,7 +96,7 @@ func TestManualOrderOnADetachedCheckoutSaysWhereTheWorkWent(t *testing.T) {
 	if err != nil || !strings.Contains(reply, "the work is on the branch "+first) || !strings.Contains(reply, "your checkout is on no branch") {
 		t.Fatalf("merge on a detached checkout = %q, %v", reply, err)
 	}
-	if !branchHas(t, root, first, "order-2.txt") {
+	if !branchHas(t, root, first, "order-1.txt") {
 		t.Fatalf("%s does not hold the work", first)
 	}
 }
@@ -109,14 +107,14 @@ func TestManualOrderOnADetachedCheckoutSaysWhereTheWorkWent(t *testing.T) {
 // amend does not return to the branch's history.
 func TestManualOrderDeliversAfterTheOwnerAmended(t *testing.T) {
 	manualReviewStub(t)
-	ctx, r, service, _ := manualOrderFixture(t, func() bool { return true })
+	ctx, r, service := manualOrderProject(t, func() bool { return true })
 	root := r.ProjectRoot()
 	if err := os.WriteFile(filepath.Join(root, "secret.txt"), []byte("should not have been committed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	marshalGit(t, root, "add", "secret.txt")
 	old := ownerCommit(t, root, "owner.txt", "the owner's commit\n")
-	order := nextManualOrder(t, ctx, r, service, "RUN-amend", ManualOrder{Instructions: "Create order-2.txt.", Files: []string{"order-2.txt"}})
+	order := placeManualOrder(t, ctx, r, service, "RUN-amend", ManualOrder{Instructions: "Create order-1.txt.", Files: []string{"order-1.txt"}})
 	if _, err := manualStageAt(t, ctx, r, service, order.RunID, "build.skip-tests", order.TaskID); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +124,7 @@ func TestManualOrderDeliversAfterTheOwnerAmended(t *testing.T) {
 	if err != nil || !strings.Contains(reply, "merged and delivered: the work is on your branch") {
 		t.Fatalf("merge after an amend = %q, %v", reply, err)
 	}
-	for name, want := range map[string]bool{"order-2.txt": true, "owner.txt": true, "secret.txt": false} {
+	for name, want := range map[string]bool{"order-1.txt": true, "owner.txt": true, "secret.txt": false} {
 		_, err := os.Stat(filepath.Join(root, name))
 		if (err == nil) != want {
 			t.Fatalf("%s in the checkout after the delivery: present=%v, want %v", name, err == nil, want)

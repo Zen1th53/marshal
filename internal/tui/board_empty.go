@@ -201,13 +201,16 @@ func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 }
 
 func (w *Workspace) openChatFromBoard(ctx context.Context) {
+	keys := w.typing.keys
 	finish := func(err error) {
 		if err != nil {
 			w.setOutput(err.Error(), true)
 			return
 		}
 		w.clearChatFailure()
-		w.focusChatFromBoard(ctx)
+		if w.typing.keys == keys && !w.composing() && w.boardVisible() {
+			w.focusChatFromBoard(ctx)
+		}
 	}
 	// A standalone provider that takes over the terminal needs exclusive
 	// input. Its launch briefing does not scan the workspace.

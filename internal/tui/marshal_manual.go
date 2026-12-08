@@ -83,9 +83,8 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 	if !manual {
 		return "", marshal.ErrManualWorkModeUnavailable
 	}
-	// A default-edition order is its own run: it never races a planning
-	// stage's plan, so it neither waits for one nor is refused while one
-	// runs (runManualOrder admits orders one at a time).
+	// Default-edition orders use the run writer and the store's revision
+	// checks, so a session-wide planning reservation is unnecessary.
 	if stage != manualOrderStage || !marshal.ManualSafeguardsOptional {
 		release, refusal := w.beginManualStage(stage)
 		if refusal != "" {
@@ -244,7 +243,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 			}
 			text = ""
 		}
-		run, err := w.runtime.ManualTasks(runCtx, service, runID, goal, text, data)
+		runID, run, err := w.runtime.ManualTasks(runCtx, service, runID, goal, text, data)
 		if err != nil {
 			if marshal.ManualSafeguardsOptional {
 				return "", w.manualTasksError(err)
@@ -432,15 +431,12 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 			return "", err
 		}
 	}
-	if task != "" && marshal.ManualSafeguardsOptional {
-		// Each default-edition order is its own run: the task names it.
-		if owner, ok := w.manualTaskRun(ctx, id, task); ok {
-			id = owner
-		}
+	if task != "" {
+		id, task = w.manualTaskTarget(ctx, id, task)
 	}
 	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), id)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("cannot read run %s: %w", id, err)
 	}
 	if w.executionClient != nil && w.executionHost == nil {
 		key := uuid.NewString()
@@ -466,12 +462,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		return "", err
 	}
 	if runID != id {
-		// Default-edition orders run side by side: a function the owner
-		// names for another order's run goes to that run. The session's
-		// service serves every run of the project.
-		if !marshal.ManualSafeguardsOptional {
-			return "", model.ErrConflict
-		}
+		// Older Manual work remains available by run and task ID.
 		if _, err := service.Snapshot(ctx, id); err != nil {
 			return "", err
 		}
@@ -543,6 +534,13 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		keepNativeTurn = w.marshalNativeApprovalWaiting(service, run)
 		w.marshalPublish(m, id, newMarshalPanel(id, provider, run, "waiting for a Manual command"))
 		w.deliverApprovalNotices(context.WithoutCancel(ctx), id)
+	}
+	if runID != id {
+		if err != nil {
+			err = fmt.Errorf("task %s in run %s: %w", task, id, err)
+		} else {
+			reply = fmt.Sprintf("Run %s: %s", id, reply)
+		}
 	}
 	return reply, manualPlainError(err)
 }
@@ -673,6 +671,16 @@ func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string, 
 	w.RecordActivity("The Marshal chat restarted with the " + mode + " mode briefing.")
 }
 
+func (w *Workspace) manualTaskTarget(ctx context.Context, current, task string) (string, string) {
+	if run, id, qualified := strings.Cut(task, "/"); qualified {
+		return run, id
+	}
+	if run, ok := w.manualTaskRun(ctx, current, task); ok {
+		return run, task
+	}
+	return current, task
+}
+
 // manualTaskRun is the run holding task: current when it has the task,
 // otherwise the project's open Manual run that does, else its latest closed
 // one (a merge asked again there only says it is delivered).
@@ -697,7 +705,7 @@ func pickTaskRun(runs map[string]marshal.Run, current, task string) (string, boo
 		}
 		return false
 	}
-	if run, ok := runs[current]; ok && has(run) {
+	if run, ok := runs[current]; ok && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && has(run) {
 		return current, true
 	}
 	found, open := "", false
