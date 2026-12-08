@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -82,6 +84,10 @@ func ensureServe(ctx context.Context, root string) error {
 	// credential and must outlive both this context and its terminal client.
 	child := exec.Command(exe, "serve")
 	child.Dir = layout.Root
+	// The separately owned serve host survives a terminal instance.
+	child.Env = slices.DeleteFunc(os.Environ(), func(e string) bool {
+		return strings.HasPrefix(e, centreInstanceEnv+"=")
+	})
 	child.Stdout, child.Stderr = log, log
 	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := child.Start(); err != nil {

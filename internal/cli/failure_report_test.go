@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,23 +88,23 @@ func TestPanicIsRecordedWithHintUnlessMachineFacing(t *testing.T) {
 
 func TestNextStartNoticeOncePerCrash(t *testing.T) {
 	root := reportProject(t)
-	trace := "--- marshal-crash {\"kind\":\"serve\"}\npanic: runtime error: index out of range [1] with length 1\n\ngoroutine 1 [running]:\ngithub.com/Zen1th53/marshal/internal/app.(*Host).serve(...)\n\t/x/host.go:1 +0x1\n"
+	trace := fmt.Sprintf("--- marshal-crash {\"kind\":\"serve\",\"root\":%q}\npanic: runtime error: index out of range [1] with length 1\n\ngoroutine 1 [running]:\ngithub.com/Zen1th53/marshal/internal/app.(*Host).serve(...)\n\t/x/host.go:1 +0x1\n", root)
 	if err := os.WriteFile(filepath.Join(mustDir(t), "crash.log"), []byte(trace), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	Execute(context.Background(), root, []string{"tui"}, strings.NewReader(""), &stdout, &stderr)
+	Execute(context.Background(), root, []string{"run"}, strings.NewReader(""), &stdout, &stderr)
 	if strings.Count(stderr.String(), "Marshal crashed last time (MR-") != 1 {
 		t.Fatalf("%s", stderr.String())
 	}
 	stderr.Reset()
-	Execute(context.Background(), root, []string{"tui"}, strings.NewReader(""), &stdout, &stderr)
+	Execute(context.Background(), root, []string{"run"}, strings.NewReader(""), &stdout, &stderr)
 	if strings.Contains(stderr.String(), "crashed last time") {
 		t.Fatal("notice repeated")
 	}
 	os.WriteFile(filepath.Join(mustDir(t), "crash.log"), []byte(trace+trace), 0o600)
 	stderr.Reset()
-	Execute(context.Background(), root, []string{"--json", "tui"}, strings.NewReader(""), &stdout, &stderr)
+	Execute(context.Background(), root, []string{"--json", "run"}, strings.NewReader(""), &stdout, &stderr)
 	if strings.Contains(stdout.String()+stderr.String(), "crashed last time") {
 		t.Fatal("notice on --json")
 	}

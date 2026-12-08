@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -100,7 +99,7 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	// Provider setup must not hide the control center needed to fix it.
 	if !assessment.ExecutionPermitted() && !onlyReadinessBlocks(assessment) {
 		fmt.Fprint(c.stderr, startup.BuildLanding(assessment).Render())
-		return bugreport.Reportable(bugreport.KindStartFailed, "start.blocked", fmt.Errorf("MARSHAL project %q cannot start; run `marshal doctor` for details", canonicalRoot))
+		return fmt.Errorf("MARSHAL project %q cannot start; run `marshal doctor` for details", canonicalRoot)
 	}
 
 	// Decision 1: The MARSHAL TUI ALWAYS runs inside tmux.
@@ -137,6 +136,7 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	if err != nil {
 		return bugreport.Reportable(bugreport.KindStartFailed, "start.runtime_open", fmt.Errorf("open MARSHAL project %q: %w; run `marshal doctor` for details", canonicalRoot, err))
 	}
+	c.tuiOpened = true
 	defer runtime.Close()
 	werr := c.runWorkspace(ctx, runtime, args)
 	// Close before a session relaunch execs over this process.
@@ -212,71 +212,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		env = append(env, cloud.EnvEndpoint+"=")
 	}
 
-	if !tmux.HasSession(ctx, sessionName) {
-		// An older control centre for this project may still run on another
-		// tmux server (another TMUX_TMPDIR or temporary directory). A new
-		// session beside it could not own the project, and opened only a
-		// bare chat with no Board: replace it, or attach to it.
-		if attached, err := c.olderControlCentreElsewhere(ctx, root, sessionName); attached {
-			return err
-		}
-		cmd, err = c.prepareTUIChild(ctx, root, cmd)
-		if err != nil {
-			return err
-		}
-		if err := tmux.NewOperatorSession(ctx, sessionName, root, statepath.Name, env, cmd); err != nil {
-			return tuiChildResult(root, fmt.Errorf("start tmux session: %w", err))
-		}
-		recordControlCentreBinary(root, exe)
-	} else {
-		// Session already exists: verify Marshal window is alive, repair/respawn if exited.
-		// The window is named exactly ("=name"): a bare name also matches
-		// a prefix, so after /quit it found a leftover provider window
-		// (marshal-codex-…), respawned that and then could not select the
-		// control centre at all.
-		if exists, _ := tmux.WindowExists(ctx, sessionName, statepath.Name); !exists {
-			cmd, err = c.prepareTUIChild(ctx, root, cmd)
-			if err == nil {
-				err = tmux.NewOperatorWindowWithEnv(ctx, sessionName, statepath.Name, root, env, cmd)
-			}
-			if err != nil {
-				return tuiChildResult(root, err)
-			}
-			recordControlCentreBinary(root, exe)
-		} else if dead, _ := tmux.IsPaneDead(ctx, controlCentreTarget(sessionName)); dead {
-			cmd, err = c.prepareTUIChild(ctx, root, cmd)
-			if err == nil {
-				err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, env, cmd)
-			}
-			if err != nil {
-				return tuiChildResult(root, err)
-			}
-			recordControlCentreBinary(root, exe)
-		} else if controlCentreOutdated(root, exe) {
-			// The control centre keeps running after the terminal closes, so
-			// an updated Marshal was never loaded: relaunching re-attached
-			// to the old one.
-			if c.isInteractiveTerminal() && c.confirmRestartUpdated() {
-				if cmd, err = c.prepareTUIChild(ctx, root, cmd); err == nil {
-					err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, env, cmd)
-				}
-				if err != nil {
-					return tuiChildResult(root, err)
-				}
-				recordControlCentreBinary(root, exe)
-			} else {
-				fmt.Fprintln(c.stderr, controlCentreOutdatedNotice)
-			}
-		}
-	}
-	// Re-attachment may find an agent selected from the previous visit.
-	// Always enter through the control centre; chat and workers keep running.
-	if err := tmux.SelectWindow(ctx, controlCentreTarget(sessionName)); err != nil {
-		return tuiChildResult(root, fmt.Errorf("select control centre: %w", err))
-	}
-	attachErr := tmux.AttachSessionContext(ctx, sessionName, c.stdin, c.stdout, c.stderr)
-	c.noteStillRunning(ctx, sessionName, attachErr)
-	return tuiChildResult(root, attachErr)
+	return c.superviseControlCentre(ctx, root, sessionName, exe, env, cmd)
 }
 
 // stillRunningLead opens the line printed when this terminal leaves a Marshal
@@ -321,26 +257,6 @@ func sameProgram(a, b string) bool {
 	x, errX := os.Stat(a)
 	y, errY := os.Stat(b)
 	return errX == nil && errY == nil && os.SameFile(x, y)
-}
-
-// noteStillRunning tells the operator, after the attach returned, that the
-// control centre goes on running without this terminal. A quit ends the
-// control centre's window, so it says nothing then.
-func (c *command) noteStillRunning(ctx context.Context, sessionName string, attachErr error) {
-	if attachErr != nil || !tmux.HasSession(ctx, sessionName) {
-		return
-	}
-	if dead, err := tmux.IsPaneDead(ctx, controlCentreTarget(sessionName)); err != nil || dead {
-		return
-	}
-	exe, _ := os.Executable()
-	fmt.Fprintln(c.stdout, stillRunningNotice(returnCommand(os.Args[0], exe, exec.LookPath)))
-}
-
-// controlCentreTarget is the control centre window of sessionName, matched
-// by its exact name.
-func controlCentreTarget(sessionName string) string {
-	return sessionName + ":=" + statepath.Name
 }
 
 func (c *command) canonicalRoot(ctx context.Context) string {

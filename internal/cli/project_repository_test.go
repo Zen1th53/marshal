@@ -370,6 +370,7 @@ func TestDoctorWithoutProjectCollapsesUncheckedLines(t *testing.T) {
 // The control centre prepares the folder the same way and sets Marshal up in
 // it before going on to tmux.
 func TestControlCenterStartsRepositoryInHomeRepositorySubfolder(t *testing.T) {
+	stubLiveCentre(t)
 	home := fakeHome(t, true)
 	before := homeState(t, home)
 	dir := filepath.Join(home, "Desktop", "testM")

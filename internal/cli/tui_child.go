@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -51,7 +52,7 @@ func prepareTUIChild(root string, argv []string, reportsEnabled bool) ([]string,
 reason=$1; status=$2; reporting=$3; shift 3
 "$@" 2>"$reason"
 code=$?
-printf '%s\n%s\n' "$code" "$reporting" >"$status.tmp"
+printf '%s\n%s\n%s\n' "$code" "$reporting" "$MARSHAL_TUI_INSTANCE" >"$status.tmp"
 mv -f -- "$status.tmp" "$status"
 exit "$code"`, "marshal-tui-child", reason, status, reporting}, argv...), nil
 }
@@ -88,28 +89,54 @@ func reportableTUIChild(code int, reason []byte, err error) *bugreport.Error {
 }
 
 func tuiChildResult(root string, attachErr error) error {
-	reasonPath, statusPath := tuiChildPaths(root)
+	result, _ := tuiChildInstanceResult(root, "", attachErr)
+	return result
+}
+
+// tuiChildInstanceResult finds status written by the specified child. The
+// empty instance is used for status from a legacy session.
+func tuiChildInstanceResult(root, instance string, attachErr error) (error, bool) {
+	for _, paths := range bugreport.TUIChildGenerations(root) {
+		result, found := readTUIChildResult(root, instance, paths.Stderr, paths.Status, attachErr)
+		if found || instance == "" {
+			return result, found
+		}
+	}
+	return attachErr, false
+}
+
+func readTUIChildResult(root, instance, reasonPath, statusPath string, attachErr error) (error, bool) {
 	status, err := os.Open(statusPath)
 	if os.IsNotExist(err) {
 		// A user may detach while the child is still running.
-		return attachErr
+		return attachErr, false
 	}
 	if err != nil {
-		return fmt.Errorf("read TUI child status: %w", err)
+		return fmt.Errorf("read TUI child status: %w", err), false
 	}
 	defer status.Close()
 	data, err := io.ReadAll(io.LimitReader(status, 128))
 	if err != nil {
-		return fmt.Errorf("read TUI child status: %w", err)
+		return fmt.Errorf("read TUI child status: %w", err), false
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if instance != "" && (len(lines) < 3 || lines[2] != instance) {
+		return attachErr, false
 	}
 	code, reportsEnabled, err := bugreport.ParseTUIChildStatus(data)
 	if err != nil {
-		return fmt.Errorf("invalid TUI child status %q", data)
+		return fmt.Errorf("invalid TUI child status %q", data), true
 	}
 	if code == 0 {
-		return attachErr
+		return attachErr, true
 	}
 	reason, err := os.ReadFile(reasonPath)
+	if code == bugreport.TUIChildRefused {
+		if text := strings.TrimSpace(string(reason)); text != "" {
+			return errors.New(text), true
+		}
+		return errors.New("Marshal could not open this project."), true
+	}
 	var exitErr error
 	switch {
 	case err != nil:
@@ -120,13 +147,16 @@ func tuiChildResult(root string, attachErr error) error {
 		exitErr = fmt.Errorf("MARSHAL TUI child exited with status %d in %q; run `marshal doctor` for details", code, root)
 	}
 	if !bugreport.FailedTUIChildExit(code) {
-		return exitErr
+		return fmt.Errorf("Marshal stopped (status %d). Your work is kept. Run `marshal tui` here to start again.", code), true
 	}
 	failure := reportableTUIChild(code, reason, exitErr)
 	failure.ProjectRoot = root
+	if len(lines) >= 3 {
+		failure.TUIInstance = lines[2]
+	}
 	if info, err := status.Stat(); err == nil {
 		failure.At = info.ModTime()
 	}
 	failure.AutoReportBlocked = !reportsEnabled || failure.At.IsZero()
-	return failure
+	return failure, true
 }

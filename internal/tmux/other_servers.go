@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -76,6 +77,17 @@ func socketCommand(ctx context.Context, socket string, args ...string) (*exec.Cm
 	return cmd, nil
 }
 
+// RunOnServer executes a bounded command against the specified socket.
+func RunOnServer(ctx context.Context, socket string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	cmd, err := socketCommand(ctx, socket, args...)
+	if err != nil {
+		return nil, err
+	}
+	return cmd.CombinedOutput()
+}
+
 // SessionOnServer reports whether the tmux server at socket runs exactly
 // session: the server must name it, an exit status alone is not taken as
 // an answer.
@@ -138,10 +150,12 @@ func AttachSessionOnServer(ctx context.Context, socket, session string, stdin io
 	if err := requireTarget(session); err != nil {
 		return err
 	}
-	cmd, err := socketCommand(ctx, socket, "attach-session", "-t", "="+session)
+	cmd, err := socketCommand(ctx, socket, "attach-session", "-d", "-t", ExactSession(session))
 	if err != nil {
 		return err
 	}
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 500 * time.Millisecond
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	return cmd.Run()
 }

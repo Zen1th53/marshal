@@ -1135,6 +1135,25 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return w.commandExitRequested()
 	}
+	if event.Type == KeyF11 {
+		// Routing to the planner is independent of Board prompts and
+		// provider input. Dismiss the overlays without answering them.
+		w.diffViewer.Close()
+		w.palette.Close()
+		w.boardHelp.Store(false)
+		if w.completionOpen {
+			w.closeCompletion()
+		}
+		if w.marshalPickerOpen() {
+			w.closeMarshalPicker()
+		}
+		w.closePicker()
+		if w.boardVisible() {
+			w.openChatFromBoard(ctx)
+		}
+		w.renderFullView()
+		return false
+	}
 	// Ctrl+C is an interrupt, not a quit. It unwinds the innermost
 	// context first: an open overlay, then pending composer input. Only
 	// when there is nothing left to interrupt does a second consecutive
@@ -1292,26 +1311,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.runCommand(ctx, w.updateKeyCommand())
 		return false
 	}
-	if event.Type == KeyF11 {
-		if w.diffViewer.IsOpen() || w.palette.IsOpen() {
-			w.diffViewer.Close()
-			if w.palette.IsOpen() {
-				w.palette.Close()
-			}
-			w.renderFullView()
-			return false
-		}
-		// F11 returns to MARSHAL from tmux agent windows; inside MARSHAL,
-		// with nothing open over the Board, it moves the keyboard to the
-		// Marshal chat (native focuses the widget; tmux docks and focuses
-		// it). A dead docked pane also routes F11 here for a retry.
-		if w.boardVisible() && !w.marshalPickerOpen() && !w.boardHelp.Load() && !w.completionOpen {
-			w.openChatFromBoard(ctx)
-			w.renderFullView()
-			return false
-		}
-		return false
-	}
+
 	if event.Type == KeyF12 {
 		w.runCommand(ctx, "/agy")
 		return false

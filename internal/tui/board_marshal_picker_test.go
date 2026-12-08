@@ -203,8 +203,12 @@ func TestBoardF11FocusesChat(t *testing.T) {
 	if w.nativeChatFocused() {
 		t.Fatal("the native chat starts focused")
 	}
+	w.boardHelp.Store(true)
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyF11})
 	if !w.nativeChatFocused() {
 		t.Fatal("F11 on the Board did not focus the native chat")
+	}
+	if w.boardHelp.Load() {
+		t.Fatal("help still covers the chat")
 	}
 }

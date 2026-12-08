@@ -18,6 +18,7 @@ import (
 func consentLaunch(t *testing.T, dir, input string, interactive bool) (stderr string, code int) {
 	t.Helper()
 	t.Setenv("TMUX", "")
+	stubLiveCentre(t)
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX_LAUNCH", "1")
 	// tmux fails, so a launch that gets past setup stops right after it.
 	fake := filepath.Join(t.TempDir(), "tmux")

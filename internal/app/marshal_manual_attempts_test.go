@@ -2,6 +2,8 @@ package app
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -78,5 +80,53 @@ func TestInterruptedManualMergeReconcilesOnlyPublishedEffects(t *testing.T) {
 				t.Fatalf("merge attempt after recovery: %+v, %v", attempts, err)
 			}
 		})
+	}
+}
+
+func TestRestartRetiresInterruptedManualCheckoutAndKeepsCommit(t *testing.T) {
+	s, repo := marshalFixture(t, 1)
+	ctx := t.Context()
+	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(ctx, "run"); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Dispatch(ctx, "run", "a", "write")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.Snapshot(ctx, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch, checkout := before.Tasks[0].Branch, d.Handle.Worktree()
+	now := time.Now()
+	a := marshal.ManualAttempt{RequestID: "crashed-build", RunID: "run", TaskID: "a", Stage: "build",
+		Phase: "build", Started: now, Deadline: now.Add(time.Minute)}
+	if err := s.Store.StartManualAttempt(ctx, s.ProjectID, a); err != nil {
+		t.Fatal(err)
+	}
+	marshalGit(t, checkout, "-c", "user.name=Worker", "-c", "user.email=worker@example.test", "commit", "--allow-empty", "-m", "unfinished build commit")
+	head := marshalGit(t, checkout, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(checkout, "unfinished-edit"), []byte("unsaved"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recoverManualAttempts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Snapshot(ctx, a.RunID)
+	if err != nil || run.Tasks[0].State != marshal.Queued || run.Tasks[0].Branch == branch {
+		t.Fatalf("interrupted build was not queued on a fresh branch: %+v, %v", run, err)
+	}
+	if _, err := os.Stat(checkout); !os.IsNotExist(err) {
+		t.Fatalf("abandoned checkout still exists: %v", err)
+	}
+	if refs := marshalGit(t, repo, "for-each-ref", "--format=%(refname)", "refs/heads/"+branch); refs != "" {
+		t.Fatalf("abandoned task branch still exists: %s", refs)
+	}
+	ref := "refs/marshal-recovery/" + branch + "/" + head
+	if got := marshalGit(t, repo, "rev-parse", ref); got != head {
+		t.Fatalf("commit lost: %s, want %s", got, head)
 	}
 }
