@@ -136,3 +136,12 @@ func TestReviewPromptIsAdversarialAndActionable(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkerReasonRedactsPrivateKeyBlock(t *testing.T) {
+	body := "QUJDREVGR0hJSktMTU5PUFFSU1RVVldY"
+	claim := "Wrote the key -----" + "BEGIN OPENSSH PRIVATE" + " KEY-----\n" + body + "\n-----" + "END OPENSSH PRIVATE" + " KEY----- and finished the work."
+	reason := workerReason(marshal.HandIn{Claims: []string{claim}})
+	if strings.Contains(reason, body) || strings.Contains(reason, "END") || !strings.Contains(reason, "and finished the work") {
+		t.Fatalf("worker reason = %q", reason)
+	}
+}
