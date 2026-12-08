@@ -379,19 +379,29 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 	for _, emission := range []string{"first-review", "reopen-review"} {
 		raw := strings.ReplaceAll(`{"submission_id":"EMISSION","proposal":{"action":"architecture","reason":"Show the project architecture"}}`, "EMISSION", emission)
 		receipt := submitMCP(t, cfg, raw)
-		chatWaitFor(t, "the applied architecture receipt", func() bool {
-			p, err := w.store.MCPProposal(t.Context(), w.projectID, receipt.OccurrenceID)
-			return err == nil && p.State == "applied"
-		})
-		// The review is ready for the owner, but only the owner's key opens
-		// a browser.
-		if _, _, ok := w.webArchitectureReview(); !ok {
-			t.Fatalf("architecture review was not prepared: %+v", receipt)
-		}
+		// The Marshal's request only offers the view: no draft starts and no
+		// browser opens until the owner opens the architecture.
+		chatWaitFor(t, "the architecture request to be held", w.hasDeferredArchitecture)
 		select {
 		case url := <-opened:
 			t.Fatalf("the Marshal's request opened the owner's browser: %s", url)
 		default:
+		}
+		// The owner's step: open the architecture.
+		if _, err := w.cmd.handleMarshal(t.Context(), []string{"architecture"}); err != nil {
+			t.Fatal(err)
+		}
+		chatWaitFor(t, "the applied architecture receipt", func() bool {
+			p, err := w.store.MCPProposal(t.Context(), w.projectID, receipt.OccurrenceID)
+			return err == nil && p.State == "applied"
+		})
+		if _, _, ok := w.webArchitectureReview(); !ok {
+			t.Fatalf("architecture review was not prepared: %+v", receipt)
+		}
+		select {
+		case <-opened:
+		case <-time.After(3 * time.Second):
+			t.Fatal("the owner's command did not open the architecture")
 		}
 	}
 	if err := w.beforeBrowserAccept()(t.Context(), browserAcceptState(1)); err != nil {
