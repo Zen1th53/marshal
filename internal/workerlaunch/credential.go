@@ -347,13 +347,6 @@ func scrub(env []string, path string) []string {
 	return result
 }
 
-// Command constructs the same boundary for a command submitted to tmux. The
-// environment helper scrubs the server's live environment, including stale keys
-// that did not exist in the attaching client's environment.
-func Command(command []string) ([]string, func(), error) {
-	return CommandInDir(command, "", nil, nil)
-}
-
 // CommandInDir prepares an argv whose working directory is set by tmux.
 // Call cleanup if tmux fails to start the command. The pane cleans up on exit.
 func CommandInDir(command []string, dir string, env []string, wrapDir func(string, []string) []string) ([]string, func(), error) {
