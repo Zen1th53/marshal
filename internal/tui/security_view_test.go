@@ -48,7 +48,7 @@ func demoSecurityOverview(now time.Time) store.SecurityOverview {
 
 // demoSecurityEdition is the edition the goldens paint, the same in
 // either build.
-var demoSecurityEdition = securityEdition{Mode: "Marshal · local ULTRA", Sandbox: "bwrap per lane · host fallback only when bwrap is missing", Secrets: "workers never see auth files; the broker issues short leases", Headline: "egress only through the broker", EgressNote: "every network call a worker makes in this run", LeaseNote: "short, per task, revoked when the lane ends"}
+var demoSecurityEdition = securityEdition{Mode: "Marshal", Sandbox: "bwrap per lane · host fallback only when bwrap is missing", Secrets: "workers never see auth files; the broker issues short leases", Headline: "egress only through the broker", EgressNote: "every network call a worker makes in this run", LeaseNote: "short, per task, revoked when the lane ends"}
 
 func demoSecurityPaint(now time.Time) securityPaint {
 	return securityPaint{Snap: securitySnapshot{Overview: demoSecurityOverview(now), Loaded: true, At: now.Add(-4 * time.Second)}, Selected: "44", InInbox: true, Edition: demoSecurityEdition}
@@ -397,7 +397,7 @@ func TestSecurityRefreshOnlyWhileOpen(t *testing.T) {
 // The view names the build's edition.
 func TestSecurityEditionInfo(t *testing.T) {
 	ed := securityEditionInfo()
-	want := "standard · ULTRA by lease"
+	want := "governed"
 	if editionExtreme {
 		want = "Marshal"
 	}

@@ -584,7 +584,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 	if !in.Probe.HasSettings {
 		settings = marshal.DefaultSettings()
 	}
-	limits, globalCap := app.WorkerConcurrency(settings)
+	limits, globalCap := marshal.EffectiveWorkerLimits(settings)
 	if in.Probed {
 		verdict := in.readiness()
 		if verdict.Blocker != "" {

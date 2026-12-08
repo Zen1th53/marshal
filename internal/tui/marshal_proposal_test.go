@@ -453,7 +453,9 @@ func TestMarshalProposalSettingAllowList(t *testing.T) {
 		"execution-rights": {"none", "read-only", "small-tasks"},
 		"acceptance-mode":  {"marshal", "marshal-then-user", "user"},
 		"control":          {"strict", "free"},
-		"rework-limit":     {"0", "3"}, "ultra-concurrency": {"1", "5"},
+		"rework-limit":     {"0", "3"},
+		"task-tokens":      {"0", "12"}, "plan-tokens": {"0", "12"},
+		"task-money": {"0", "12"}, "plan-money": {"0", "12"},
 		"task-wall-seconds": {"0", "12"}, "plan-wall-seconds": {"0", "12"},
 	}
 	for key, vs := range values {

@@ -15,10 +15,10 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-// rollingDispatchEnabled lets an admitted ULTRA batch refill freed worker
+// rollingDispatchEnabled lets an admitted batch refill freed worker
 // slots during collection. Refill uses the production launch path: durable
 // slot reservations, supervised launch receipts, staged exits with proof,
-// and quota, cooldown and recovery admission. Standard stays batch.
+// and quota, cooldown and recovery admission.
 const rollingDispatchEnabled = true
 
 // rollingReviewPool is how many results review at once. Review seats are
@@ -57,10 +57,7 @@ type rollingState struct {
 	Revision   int64
 	Generation int64
 	Paused     bool
-	// Serial is set when ULTRA is off: existing workers drain, then tasks
-	// dispatch one at a time.
-	Serial   bool
-	Attempts []marshal.RollingAttempt
+	Attempts   []marshal.RollingAttempt
 	// Rejected keeps quarantined results for inspection.
 	Rejected []rollingRejected
 }
@@ -434,9 +431,6 @@ func (s *rollingScheduler) admit(ctx context.Context) error {
 	}
 	for _, c := range s.plan.Tasks {
 		workers := s.st.workers()
-		if s.st.Serial && len(workers) > 0 {
-			return nil
-		}
 		key := rollingLaunchKey(s.plan.Run, c.Task, c.Attempt, s.plan.Digest)
 		if s.st.index(key) >= 0 {
 			continue
@@ -565,11 +559,6 @@ func (s *rollingScheduler) CompleteReview(ctx context.Context, key string, outco
 // SetPaused stops or resumes admission and review. Exits still stage.
 func (s *rollingScheduler) SetPaused(ctx context.Context, paused bool) error {
 	return s.setMode(ctx, func(st *rollingState) { st.Paused = paused })
-}
-
-// SetUltra turns rolling capacity on or off; off drains to serial dispatch.
-func (s *rollingScheduler) SetUltra(ctx context.Context, on bool) error {
-	return s.setMode(ctx, func(st *rollingState) { st.Serial = !on })
 }
 
 func (s *rollingScheduler) setMode(ctx context.Context, fn func(*rollingState)) error {

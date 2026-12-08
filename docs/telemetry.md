@@ -18,7 +18,6 @@ When telemetry is enabled, Marshal sends periodic heartbeat and startup events c
 - A public signing key generated locally (the private key never leaves your machine)
 - The Marshal binary version (e.g. `0.4.13`)
 - Operating system and architecture (e.g. `linux/amd64`)
-- The run mode Marshal is in (`standard` or `ultra`)
 - Timestamp of app start and background heartbeat intervals
 
 ---
@@ -76,13 +75,13 @@ heartbeat:
 
 | Field | Always | Values |
 |---|---|---|
-| `kind` | yes | `registration`, `app_start`, `heartbeat`, `mode_change`, `activation_success`, `activation_failure`, `renewal_success`, `renewal_failure`, `error_class`, `telemetry_opt_out` |
+| `kind` | yes | `registration`, `app_start`, `heartbeat`, `error_class`, `telemetry_opt_out` |
 | `installation_id` | yes | the random ID above |
 | `client_version`, `os`, `arch` | yes | e.g. `0.4.13`, `linux`, `amd64` |
-| `mode` | when known | `standard` or `ultra` |
+| `mode` | compatibility field on startup and heartbeats | fixed value `standard` |
 | `occurred_at` | yes (except `telemetry_opt_out`) | RFC 3339 UTC timestamp |
 | `session_id` | optional | random per-run ID (`sess-…`) |
-| `error_class` | only on `error_class` events | a **coarse category only**: `network`, `auth`, `lease_expired`, `lease_invalid`, `rate_limited`, `server`, `client`, `sandbox`, `unknown` — never a message or detail |
+| `error_class` | only on `error_class` events | a **coarse category only**: `network`, `auth`, `rate_limited`, `server`, `client`, `sandbox`, `unknown` — never a message or detail |
 
 The only extra request header is `MARSHAL-Client-Version`. No cookies, no
 account, no telemetry auth token. A failed or timed-out send is dropped

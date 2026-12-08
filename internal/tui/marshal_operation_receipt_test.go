@@ -21,7 +21,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/testutil/testcloud"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -53,7 +52,7 @@ func receiptTestWorkspace(t *testing.T, sessionID string) (*Workspace, *app.Runt
 	ws := NewWorkspace(rt.Store(), string(status.Project.ID), sessionID)
 	ws.workDir = rt.ProjectRoot()
 	ws.AttachRuntime(rt, projectid.ID(rt.ProjectIdentity()))
-	ws.AttachULTRA(testcloud.EntitledGate(t, testcloud.Options{}), true)
+
 	t.Cleanup(func() {
 		ws.Close()
 		_ = rt.Close()
@@ -628,7 +627,7 @@ func TestAutomaticRetryStopsAcrossRestart(t *testing.T) {
 		ws := NewWorkspace(rt.Store(), string(status.Project.ID), sessionID)
 		ws.workDir = rt.ProjectRoot()
 		ws.AttachRuntime(rt, projectid.ID(rt.ProjectIdentity()))
-		ws.AttachULTRA(testcloud.EntitledGate(t, testcloud.Options{}), true)
+
 		var notices []string
 		ws.draftTell = func(text string) {
 			notices = append(notices, text)

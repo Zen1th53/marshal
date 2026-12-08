@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -17,7 +16,7 @@ func (w *Workspace) webSettingsState() webboard.SettingsState {
 
 func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.SettingsState {
 	w.mu.RLock()
-	project, st, rt := w.ultraProjectLocked(), w.store, w.runtime
+	project, st := w.settingsProjectLocked(), w.store
 	state := webboard.SettingsState{ProjectID: project, Fence: w.webSettingsFenceLocked(), Capabilities: []webboard.SettingCapability{}}
 	w.mu.RUnlock()
 	if st == nil {
@@ -36,21 +35,14 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 		}
 		state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: d.Key}, Revision: rec.Revision, Values: d.Values})
 	}
-	revision, err := st.UltraPreferenceRevision(ctx, project)
-	if err == nil {
-		state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/ultra.set", Target: webboard.Target{Kind: "setting", ID: "ultra-execution"}, Revision: revision, Values: []string{"off", "on"}})
-	}
-	if cap := webRequestCapability(ctx, rt); cap != nil {
-		state.Capabilities = append(state.Capabilities, *cap)
-	}
 	state.Capabilities = append(state.Capabilities, w.webWorkCapabilities(ctx)...)
 	state.Capabilities = append(state.Capabilities, w.webTeamCapabilities(ctx)...)
 	state.Capabilities = append(state.Capabilities, w.webArchitectureCapabilities(ctx)...)
 	state.Capabilities = append(state.Capabilities, w.webMemoryCapabilities()...)
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	if state.Fence != w.webSettingsFenceLocked() || project != w.ultraProjectLocked() {
-		return webboard.SettingsState{ProjectID: w.ultraProjectLocked(), Fence: w.webSettingsFenceLocked()}
+	if state.Fence != w.webSettingsFenceLocked() || project != w.settingsProjectLocked() {
+		return webboard.SettingsState{ProjectID: w.settingsProjectLocked(), Fence: w.webSettingsFenceLocked()}
 	}
 	return state
 }
@@ -61,35 +53,19 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 	if a.Command == nil || a.Commit == nil {
 		return refused("Settings authority is unavailable.")
 	}
-	if a.Command.Op == "settings/ultra.request" {
-		return w.webSettingRequest(a)
-	}
 	i := *a.Command
 	res := a.Commit(func() webboard.Result {
-		w.ultraAdmission.Lock()
-		defer w.ultraAdmission.Unlock()
 		w.mu.Lock()
-		if w.store == nil || w.ultraProjectLocked() != i.ProjectID || webboard.SettingsEpoch(w.webSettingsFenceLocked()) != i.ProjectEpoch {
+		if w.store == nil || w.settingsProjectLocked() != i.ProjectID || webboard.SettingsEpoch(w.webSettingsFenceLocked()) != i.ProjectEpoch {
 			w.mu.Unlock()
 			return refused("The project changed before the setting was applied.")
 		}
 		st := w.store
-		if i.Op == "settings/ultra.set" && i.Value == "true" && !w.ultra.Entitled() {
-			w.mu.Unlock()
-			_, _ = st.RefuseWebSetting(context.Background(), i, "entitlement_required")
-			return refused("ULTRA execution requires current entitlement.")
-		}
 		receipt, err := st.ApplyWebSetting(context.Background(), i)
 		if err != nil {
 			w.mu.Unlock()
 			_, _ = st.RefuseWebSetting(context.Background(), i, "stale_or_locked")
 			return refused("The setting changed or is locked; refresh the page.")
-		}
-		if i.Op == "settings/ultra.set" {
-			enabled, _ := strconv.ParseBool(i.Value)
-			w.ultraExecution = enabled
-			w.state.UltraExecution = enabled
-			w.ultraStopAsked = false
 		}
 		w.mu.Unlock()
 		w.requestRepaint()
@@ -98,7 +74,7 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 	if res.Status == "done" {
 		w.mu.RLock()
 		st := w.store
-		project := w.ultraProjectLocked()
+		project := w.settingsProjectLocked()
 		w.mu.RUnlock()
 		if st != nil && project == i.ProjectID {
 			if changes, err := st.MarshalSettingsChanges(context.Background(), project); err == nil {

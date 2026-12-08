@@ -81,12 +81,12 @@ func TestBoardSaysAReviewRunsNotAStall(t *testing.T) {
 			if want := " MARSHAL · smoke · REVIEWING · top-words in review · "; !strings.HasPrefix(header, want) {
 				t.Errorf("driving=%t, %d columns: the header does not say what runs: %q", driving, cols, header)
 			}
-			for _, want := range []string{"Now:       top-words in review · 1 queued (0/2 done)", "top-words handed in for review"} {
+			for _, want := range []string{"Now:       top-words in review · 1 queued (0/2 done)", "top-words handed in for review", "0 workers running"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("driving=%t, %d columns: no %q in\n%s", driving, cols, want, text)
 				}
 			}
-			for _, not := range []string{"NOT RUNNING", "0 workers", "/marshal stop", "top-words building", "1 running"} {
+			for _, not := range []string{"NOT RUNNING", "/marshal stop", "top-words building", "1 running"} {
 				if strings.Contains(text, not) {
 					t.Errorf("driving=%t, %d columns: %q in\n%s", driving, cols, not, text)
 				}

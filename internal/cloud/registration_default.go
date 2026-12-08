@@ -9,10 +9,6 @@ import (
 
 // ensureRegistered enrolls only when this identity is not known at this endpoint.
 func (c *Client) ensureRegistered(ctx context.Context, st State, force bool) (bool, error) {
-	return c.ensureRegisteredFor(ctx, st, force, c.telemetryOnly)
-}
-
-func (c *Client) ensureRegisteredFor(ctx context.Context, st State, force, telemetryOnly bool) (bool, error) {
 	c.registrationMu.Lock()
 	defer c.registrationMu.Unlock()
 	if c.store == nil {
@@ -31,19 +27,18 @@ func (c *Client) ensureRegisteredFor(ctx context.Context, st State, force, telem
 	}
 	defer cancel()
 	registered := false
-	key := RequestKey{Endpoint: c.endpoint, InstallationID: st.InstallationID, SessionID: "sess-1111111111111111"}
-	err := NewRequestStore(filepath.Dir(c.store.path)).locked(ctx, key, func(string) error {
+	err := withStateLock(ctx, filepath.Dir(c.store.path), c.endpoint, st.InstallationID, "sess-1111111111111111", func() error {
 		current, err := c.store.Load()
 		if err != nil {
 			return err
 		}
-		if current.InstallationID != st.InstallationID || (telemetryOnly && current.TelemetryDisabled) {
+		if current.InstallationID != st.InstallationID || current.TelemetryDisabled {
 			return ErrState
 		}
 		if !force && current.RegisteredInstallationID == st.InstallationID && current.RegisteredEndpoint == c.endpoint {
 			return nil
 		}
-		if !force && telemetryOnly && telemetryReregisterOnCooldown(c.endpoint, st.InstallationID) {
+		if !force && telemetryReregisterOnCooldown(c.endpoint, st.InstallationID) {
 			return ErrRateLimited
 		}
 		if force {
@@ -52,7 +47,7 @@ func (c *Client) ensureRegisteredFor(ctx context.Context, st State, force, telem
 				if err != nil {
 					return err
 				}
-				if latest.InstallationID != st.InstallationID || (telemetryOnly && latest.TelemetryDisabled) {
+				if latest.InstallationID != st.InstallationID || latest.TelemetryDisabled {
 					return ErrState
 				}
 				latest.RegisteredInstallationID, latest.RegisteredEndpoint = "", ""

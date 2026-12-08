@@ -32,6 +32,8 @@ func NewCommandHandler(ws *Workspace) *CommandHandler {
 	return &CommandHandler{ws: ws}
 }
 
+const retiredUltraNote = "ULTRA was removed. Workers run in parallel within their limits."
+
 // Handle processes an interactive slash command line.
 func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error) {
 	rawLine := line
@@ -46,15 +48,11 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	if cmd != "/update" {
 		h.pendingUpdate.Store(nil)
 	}
-	// A question /ultra stop asked is answered by the next command or not at
-	// all, so a confirmation typed later cannot switch execution off.
-	if cmd != "/ultra" && h.ws != nil {
-		h.ws.askUltraStop(false)
-	}
-	if cmd != "/goal" || len(parts) != 3 || !strings.EqualFold(parts[1], "cancel") || !strings.EqualFold(parts[2], "confirm") {
-		if h.ws != nil {
-			h.ws.takeGoalCancel()
-		}
+	// A pending /goal cancel is confirmed by /goal cancel confirm straight after
+	// it or withdrawn by any other command, so a confirm typed later cannot
+	// cancel a goal the person stopped asking about.
+	if h.ws != nil && !(cmd == "/goal" && len(parts) == 3 && strings.EqualFold(parts[1], "cancel") && strings.EqualFold(parts[2], "confirm")) {
+		h.ws.askGoalCancel(nil)
 	}
 	// Backup paths may contain spaces; parse argv rather than splitting them.
 	if cmd == "/backup" {
@@ -81,7 +79,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	// Read commands must render the current canonical revision, rather than
 	// the cache from before a runtime update.
 	switch cmd {
-	case "/roster", "/why", "/inspect", "/export":
+	case "/roster", "/agents", "/claims", "/evidence", "/why", "/inspect", "/export", "/route", "/policy", "/context":
 		if err := h.ws.RefreshState(ctx); err != nil {
 			return "", fmt.Errorf("refresh command state: %w", err)
 		}
@@ -116,12 +114,47 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 				return h.handleGoalMutation(ctx, verb, goalCommandText(rawLine))
 			case "cancel":
 				return h.handleGoalCancel(ctx, goalCommandText(rawLine))
+			case "constraints":
+				if len(parts) != 2 {
+					return goalUsage, nil
+				}
+				return h.handleGoalConstraints(ctx)
+			case "version", "diff", "criteria", "donotdo", "progress":
+				return h.handleGoalReport(ctx, verb, parts[2:])
+			default:
+				return h.handleGoalShortForm(ctx, strings.TrimSpace(strings.TrimPrefix(line, parts[0])))
 			}
 		}
-		return goalUsage, nil
+		state := h.ws.GetUIState()
+		if state.Goal.ID == "" || state.Goal.Confirmation == model.ConfirmationCancelled {
+			return "No active goal set. Use /goal create <request>.", nil
+		}
+		return fmt.Sprintf("Active Goal [v%d]: %s (ID: %s)", state.Goal.Revision, RedactContent(state.Goal.DesiredOutcome, state.KnownSecrets), state.Goal.ID), nil
 
 	case "/budget":
 		return h.handleGoalLimits(ctx, parts[1:])
+
+	case "/mode":
+		modeMeaning := "The mode is a supervision preference: it grants no authority, hard approvals always stay with you."
+		if len(parts) < 2 {
+			h.ws.mu.RLock()
+			mode := h.ws.state.SessionMode
+			h.ws.mu.RUnlock()
+			return fmt.Sprintf("Current mode: %s (options: manual, auto)\n%s", mode, modeMeaning), nil
+		}
+		mode := strings.ToLower(parts[1])
+		switch mode {
+		case "manual", "auto":
+			h.ws.mu.Lock()
+			h.ws.mode = mode
+			h.ws.state.SessionMode = strings.ToUpper(mode)
+			h.ws.mu.Unlock()
+			return fmt.Sprintf("Operating mode switched to %s. %s", strings.ToUpper(mode), modeMeaning), nil
+		case "ultra":
+			return retiredUltraNote, nil
+		default:
+			return "Invalid mode. Supported modes: manual, auto", nil
+		}
 
 	case "/update":
 		return h.handleUpdate(ctx, parts[1:])
@@ -164,8 +197,23 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	case "/reject":
 		return h.handleApprovalDecision(ctx, parts[1:], false)
 
-	case "/roster":
+	case "/route":
+		return h.handleRoute(ctx, parts[1:])
+
+	case "/agents", "/roster":
 		return h.handleAgents(ctx)
+
+	case "/claims":
+		return h.handleClaims(ctx)
+
+	case "/evidence":
+		if len(parts) < 2 {
+			return "Usage: /evidence <evidence_id> | /evidence list", nil
+		}
+		if strings.EqualFold(parts[1], "list") {
+			return h.handleEvidenceList(ctx)
+		}
+		return h.handleEvidence(ctx, parts[1])
 
 	case "/why":
 		return h.handleWhy(ctx)
@@ -223,7 +271,13 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		}
 		return h.handleTasks(ctx, parts[1:], line)
 
+	case "/policy":
+		return h.handlePolicy(ctx, parts[1:])
+
 	case "/sandbox":
+		if len(parts) == 1 {
+			return sandboxStatusText, nil
+		}
 		return h.handleCodex(ctx, append([]string{"sandbox"}, parts[1:]...), line)
 
 	case "/memory":
@@ -248,7 +302,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.handleEffort(ctx, parts[1:])
 
 	case "/ultra":
-		return h.handleUltra(ctx, parts[1:])
+		return retiredUltraNote, nil
 
 	case "/permission":
 		return h.handlePermission(ctx, parts[1:])
@@ -302,6 +356,9 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 
 	case "/termination":
 		return h.handleTermination(ctx)
+
+	case "/context":
+		return h.handleContext(ctx, parts[1:])
 
 	case "/codex":
 		return h.handleCodex(ctx, parts[1:], line)
@@ -407,6 +464,27 @@ func (h *CommandHandler) handleAgents(ctx context.Context) (string, error) {
 	return sb.String(), nil
 }
 
+func (h *CommandHandler) handleClaims(ctx context.Context) (string, error) {
+	h.ws.mu.Lock()
+	defer h.ws.mu.Unlock()
+
+	if len(h.ws.state.Claims) == 0 {
+		return "No claims registered under the active goal.", nil
+	}
+
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("CLAIMS (%d total):\n", len(h.ws.state.Claims)))
+	for _, c := range h.ws.state.Claims {
+		crit := ""
+		if c.Criticality.IsCritical() {
+			crit = " [CRITICAL]"
+		}
+		sb.WriteString(fmt.Sprintf("  [%-9s]%s %s: %s\n",
+			c.State, crit, c.ID, RedactContent(c.NormalizedText, nil)))
+	}
+	return sb.String(), nil
+}
+
 func (h *CommandHandler) handleWhy(ctx context.Context) (string, error) {
 	h.ws.mu.Lock()
 	locked := true
@@ -416,13 +494,18 @@ func (h *CommandHandler) handleWhy(ctx context.Context) (string, error) {
 		}
 	}()
 
-	// Entitlement can expire between commands.
-	if h.ws.ultra == nil || !h.ws.ultra.Entitled() {
-		return "No ULTRA route explanation is available: the canonical entitlement is not active.", nil
+	// Explain the exact route /route last computed, while it still describes
+	// the current goal revision. A route for another revision is stale.
+	if last := h.ws.lastRoute; last != nil {
+		goal := h.ws.state.Goal
+		if last.goalID == goal.ID && last.goalRevision == goal.Revision {
+			return "ADVISORY ROUTING EXPLANATION (NOT APPLIED):\n" + last.explanation, nil
+		}
+		h.ws.lastRoute = nil
+		return fmt.Sprintf("The last route (%s) was computed for goal %s revision %d, and the goal has changed since. Run /route again.",
+			last.request, orNone(last.goalID), last.goalRevision), nil
 	}
 
-	// A route explanation is meaningful only while the same canonical Cloud
-	// gate that authorizes ULTRA execution still holds a verified entitlement.
 	router, goalID := h.ws.router, h.ws.state.Goal.ID
 	h.ws.mu.Unlock()
 	locked = false
@@ -454,11 +537,17 @@ const helpOverview = `Talk to the Marshal: /marshal chat — plan and coordinate
 func (h *CommandHandler) helpText() string {
 	help := `MARSHAL Terminal Workspace Commands:
   /status                  Show current run status and readiness
+  /goal                    Show the active goal
   /goal create|edit|add-constraint|rm-constraint|cancel  Change the goal
-  /budget [set calls=<n> duration=<d>|clear]  Show or change goal limits
+  /goal version|diff|criteria|constraints|donotdo|progress  Read goal reports
+  /budget [set <key=value>...|clear]  View usage or change goal limits
   /marshal <goal>          Plan with a Marshal model, then marshal the work to agents (/marshal help)
-  /ultra [status|start|stop|request]  Show ULTRA status, switch execution on or off, or request entitlement
-  /roster                 List registered participants, fixed roles, and harnesses
+  /mode [manual|auto]       Switch session supervision mode label
+  /roster, /agents         List registered participants, fixed roles, and harnesses
+  /claims                  List active claims
+  /evidence <id>|list      Inspect claim evidence or list stored artifacts
+  /policy                  Read configured policy and observed gate decisions
+  /context                 Show the advisory context strategy
   /optimization <id>       Inspect a Process 08 governed optimization cycle and refusals
   /memory [list|search <query>|provenance <id>]  Read project memory records
   /memory peers [agent authors…]  Show or set cross-agent visibility
@@ -470,9 +559,13 @@ func (h *CommandHandler) helpText() string {
   /egress [status|allow|revoke]  Inspect per-run endpoints; operator-only allow/revoke <run-id> <host[:port]>
   /approve [approval_id]    Approve a pending authenticated decision
   /reject [approval_id]     Reject a pending authenticated decision
-  /why                     Explain advisory routing; verified ULTRA entitlement required
+  /route [key=value ...]   Compute an advisory route; it is not applied to Runtime
+  /why                     Explain advisory routing
   /msg, /say <agent|all> <text>  Message the team session as the local owner
   /handoff <role> <summary> Hand the session turn to the active participant of a role
+  /checkpoint create <reason>  Snapshot the project files
+  /task create|assign|pause|resume|cancel|retry  Change a task
+  /export                  Export an evidence bundle
   /rollback <id> [confirm <digest>]  Preview, then restore a snapshot (recovery point kept)
   /pause [run:<id>|all]    Pause a run of this session, or all (stops new dispatch)
   /resume [run:<id>|all]   Resume a paused run, or all; /resume --last: native resume (default provider)
@@ -539,9 +632,6 @@ Composer:
   Paste                    Long or multi-line pastes collapse to a placeholder
                            and are restored in full when you submit
   Select & copy            Works with the terminal's own selection` + operatorMemoryReviewHelp()
-	if editionExtreme {
-		help = strings.Replace(help, "  /ultra [status|start|stop|request]  Show ULTRA status, switch execution on or off, or request entitlement\n", "  /ultra [status|start|stop]  Show local ULTRA entitlement or save the execution preference\n", 1)
-	}
 	return help + `
 More /marshal commands (/marshal help lists all):
   /marshal retry <task>    Retry a returned or escalated task

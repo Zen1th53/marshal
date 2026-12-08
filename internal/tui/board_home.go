@@ -10,7 +10,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/crashsend"
-	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // The terminal home is one simple screen: what is happening, the one thing
@@ -448,7 +447,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	if h := hostAbnormal(b.System); h != "" {
 		content = append(content, v.homeLine("Host:", "▲ "+h, cols, "waiting"))
 	}
-	if len(b.Lanes.Items) > 0 || b.Mode.Active != nil {
+	if len(b.Lanes.Items) > 0 || b.Top.Run != "" {
 		content = append(content, v.homeLine("Work:", homeWork(b), cols, ""))
 	}
 	if l := homeLanes(b); len(l) > 0 {
@@ -467,12 +466,6 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 			content = append(content, v.homeLines("Activity:", eventText(activity), cols, "", 0)...)
 		} else {
 			content = append(content, v.homeLine("Activity:", eventText(activity), cols, ""))
-		}
-	}
-	if b.Mode.Edition != "" {
-		content = append(content, v.homeLines("Execution:", homeMode(b.Mode), cols, "", 4)...)
-		if len(b.Mode.Reasons) > 0 {
-			content = append(content, v.homeLines("Why:", strings.Join(b.Mode.Reasons, "; "), cols, "", 3)...)
 		}
 	}
 	var keys string
@@ -761,40 +754,6 @@ func (w *Workspace) homeYes(ctx context.Context) {
 			w.setOutput("That changed on the Board; look again.", false)
 		}
 	}
-}
-
-// homeMode is the home's Execution line in plain words: whether workers run
-// in parallel, how many at once, and what this plan and this run allow. The
-// Why line under it gives the reasons; /ultra reports the licence
-// and request behind them.
-func homeMode(m vm.Mode) string {
-	parallel := m.EffectiveTier == string(marshal.Ultra)
-	var parts []string
-	switch {
-	case parallel && m.EffectiveCap != nil && *m.EffectiveCap <= 1:
-		parts = append(parts, "parallel workers on, one at a time in this run")
-	case parallel && m.EffectiveCap != nil:
-		parts = append(parts, fmt.Sprintf("parallel workers on, up to %d at once", *m.EffectiveCap))
-	case parallel:
-		parts = append(parts, "parallel workers on")
-	default:
-		parts = append(parts, "one worker at a time")
-	}
-	if m.PlanParallel != nil {
-		if *m.PlanParallel {
-			parts = append(parts, "this plan allows parallel tasks")
-		} else {
-			parts = append(parts, "this plan runs one task at a time")
-		}
-	}
-	if m.RecordedRunTier != "" && m.RecordedRunTier != m.EffectiveTier {
-		if m.RecordedRunTier == string(marshal.Ultra) {
-			parts = append(parts, "this run started with parallel workers")
-		} else {
-			parts = append(parts, "this run started with one worker at a time")
-		}
-	}
-	return strings.Join(parts, " · ")
 }
 
 // workModePrompt is the focused first-start choice on Home.

@@ -3,6 +3,7 @@ package cloud
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"sync/atomic"
@@ -52,6 +53,42 @@ func TestRegisterInstallationRespectsOptOutAndEndpointOff(t *testing.T) {
 	}
 }
 
+func TestRegistrationRateLimit(t *testing.T) {
+	c := contractClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/installations/register" {
+			t.Errorf("unexpected route %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	store := NewStore(t.TempDir())
+	state, err := store.TelemetryPreference(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if registered, err := registerInstallationClient(t.Context(), c, store, state); registered || !errors.Is(err, ErrRateLimited) || ClassifyError(err) != ErrorRateLimited {
+		t.Fatalf("registration = %v, %v", registered, err)
+	}
+}
+
+func TestRegistrationRejectsAmbiguousEndpoint(t *testing.T) {
+	for _, suffix := range []string{"?query", "#fragment", "/path@name"} {
+		t.Run(suffix, func(t *testing.T) {
+			c := contractClient(t, func(http.ResponseWriter, *http.Request) {
+				t.Error("registration reached an invalid endpoint")
+			})
+			c.endpoint += suffix
+			store := NewStore(t.TempDir())
+			state, err := store.TelemetryPreference(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if registered, err := registerInstallationClient(t.Context(), c, store, state); registered || !errors.Is(err, ErrState) {
+				t.Fatalf("registration = %v, %v", registered, err)
+			}
+		})
+	}
+}
+
 func kinds(t *testing.T, r *http.Request) []string {
 	t.Helper()
 	var batch []map[string]json.RawMessage
@@ -94,7 +131,7 @@ func TestFailedTelemetryIsRetriedSoon(t *testing.T) {
 	store := NewStore(t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", &ActiveMode{}, time.Hour, false)
+	go runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", time.Hour, false)
 	select {
 	case <-started:
 	case <-time.After(3 * time.Second):
@@ -122,7 +159,7 @@ func TestHeartbeatChildNeverReportsStart(t *testing.T) {
 	store := NewStore(t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", &ActiveMode{}, 20*time.Millisecond, true)
+	go runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", 20*time.Millisecond, true)
 	for i := 0; i < 2; i++ {
 		select {
 		case <-beats:

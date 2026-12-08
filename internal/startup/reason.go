@@ -41,8 +41,6 @@ const (
 	ReasonOptionalMissing    ReasonCode = "STARTUP_OPTIONAL_MISSING"
 
 	// Entitlement and recovery.
-	ReasonUltraNotEntitled   ReasonCode = "STARTUP_ULTRA_NOT_ENTITLED"
-	ReasonUltraExpired       ReasonCode = "STARTUP_ULTRA_EXPIRED"
 	ReasonInterruptedSession ReasonCode = "STARTUP_INTERRUPTED_SESSION"
 	ReasonCheckpointFound    ReasonCode = "STARTUP_CHECKPOINT_AVAILABLE"
 
@@ -121,10 +119,6 @@ var reasonCatalog = map[ReasonCode]ReasonInfo{
 	ReasonOptionalMissing: {Code: ReasonOptionalMissing,
 		Remedy: "Optional. Install it only if you want the feature it provides."},
 
-	ReasonUltraNotEntitled: {Code: ReasonUltraNotEntitled,
-		Remedy: ultraNotEntitledRemedy},
-	ReasonUltraExpired: {Code: ReasonUltraExpired,
-		Remedy: ultraExpiredRemedy},
 	ReasonInterruptedSession: {Code: ReasonInterruptedSession,
 		Remedy: "Earlier work was interrupted. Review it and choose whether to resume."},
 	ReasonCheckpointFound: {Code: ReasonCheckpointFound,

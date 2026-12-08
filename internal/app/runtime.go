@@ -25,7 +25,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/capability"
 	"github.com/Zen1th53/marshal/internal/cell"
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/dag"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/evidence"
@@ -129,19 +128,10 @@ type Runtime struct {
 	// launchSupervision is built once per runtime (marshal_launch_supervision.go).
 	launchSupervision launchSupervisionState
 
-	// ultra is the canonical ULTRA authorization gate. It is nil when no Cloud
-	// session is attached, and a nil gate answers "not entitled", so a runtime
-	// without one evaluates every ULTRA envelope as unentitled.
-	ultra *cloud.Gate
-
 	// recoveryHooks are the trusted workspace composition that freezes and
 	// revalidates workspace/environment/budget state during session recovery.
 	// Set by the workspace at open time; nil hooks leave recovery unavailable.
 	recoveryHooks SessionRecoveryHooks
-
-	// entitlementRequests is the persisted ULTRA-entitlement request service.
-	// Set by the workspace at open time; nil leaves request tracking unavailable.
-	entitlementRequests *ULTRARequestService
 
 	// resumeRun restarts canonical execution of a resumed run; nil means
 	// ExecuteRun. Tests replace it to observe the restart without executing.
@@ -156,52 +146,11 @@ type Runtime struct {
 	knowledgeLeasesClosed bool
 }
 
-// AttachULTRA wires the canonical ULTRA gate into the runtime.
-//
-// The runtime derives entitlement from this gate rather than from whatever a
-// caller puts in a DecideRequest, which is what stops a surface from asserting
-// its own entitlement into a constitutional decision.
-func (r *Runtime) AttachULTRA(gate *cloud.Gate) {
-	if r == nil {
-		return
-	}
-	r.ultra = gate
-}
-
-// ULTRAEntitled reports whether the runtime currently holds ULTRA authorization.
-func (r *Runtime) ULTRAEntitled() bool {
-	if r == nil {
-		return false
-	}
-	return r.ultra.Entitled()
-}
-
-// SetWorkspaceRecoveryHooks installs the trusted workspace recovery hooks that
-// freeze and revalidate workspace/environment/budget state. It is trusted
-// composition, not a wire operation; nil hooks leave recovery unavailable.
 func (r *Runtime) SetWorkspaceRecoveryHooks(h SessionRecoveryHooks) {
 	if r == nil {
 		return
 	}
 	r.recoveryHooks = h
-}
-
-// SetWorkspaceEntitlementRequests installs the persisted request service built
-// by trusted workspace composition. It owns no lease or gate.
-func (r *Runtime) SetWorkspaceEntitlementRequests(s *ULTRARequestService) {
-	if r == nil {
-		return
-	}
-	r.entitlementRequests = s
-}
-
-// WorkspaceEntitlementRequests returns the persisted request service, or nil
-// when the workspace has not composed one.
-func (r *Runtime) WorkspaceEntitlementRequests() *ULTRARequestService {
-	if r == nil {
-		return nil
-	}
-	return r.entitlementRequests
 }
 
 type Options struct {

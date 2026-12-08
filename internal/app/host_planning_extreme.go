@@ -339,15 +339,10 @@ func (s *MCPService) PersistPlanningDraft(ctx context.Context, launch MCPLaunch,
 		if err := ValidateNativePlanningModes(objective, draft.Tasks); err != nil {
 			return err
 		}
-		settings, err := service.Store.GetMarshalSettings(fenced, service.ProjectID)
-		if err != nil {
-			return err
-		}
-		mode := EffectiveDraftPlanMode(service.EffectiveGate(), settings.Value)
 		// The model's task list carries no Process 04 authority. Rebuild the
 		// complete plan from the current Goal and probed harness evidence while
 		// the one-shot context-read fence still holds.
-		draft, err = s.runtime.PrepareNativeMarshalDraft(fenced, sessionID, draft, mode)
+		draft, err = s.runtime.PrepareNativeMarshalDraft(fenced, sessionID, draft, draftPlanMode())
 		if err != nil {
 			return err
 		}
@@ -357,6 +352,10 @@ func (s *MCPService) PersistPlanningDraft(ctx context.Context, launch MCPLaunch,
 		}
 		if preparedContract != contract || !draft.Plan.Goal.Matches(goal) {
 			return projectcontext.Changed("planning prepared draft")
+		}
+		settings, err := service.Store.GetMarshalSettings(fenced, service.ProjectID)
+		if err != nil {
+			return err
 		}
 		draft.Plan.ArchitectureAtDelivery = settings.Value.EffectiveWorkMode() == marshal.WorkModeAuto
 		budget = settings.Value.Budget

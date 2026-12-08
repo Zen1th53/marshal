@@ -136,7 +136,7 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
+				protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -201,7 +201,7 @@ func TestMarshalNativeLaunchConfiguresMarshalMCPOnce(t *testing.T) {
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-			protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
+			protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -264,7 +264,7 @@ func TestMarshalNativeLaunchResumedChatHasNoCue(t *testing.T) {
 			if err := saveChatBinding(root, chatBinding{Provider: tc.provider, SessionID: "saved-conversation"}); err != nil {
 				t.Fatal(err)
 			}
-			protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
+			protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 			if err != nil {
 				t.Fatal(err)
 			}

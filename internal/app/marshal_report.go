@@ -38,7 +38,7 @@ func (s *MarshalService) CompletionReport(ctx context.Context, runID string) (Ma
 		return MarshalCompletionReport{}, err
 	}
 	report := MarshalCompletionReport{
-		ReviewLabel: "Standard: review by the Marshal itself; independent review in ULTRA",
+		ReviewLabel: "Review uses the run’s review policy",
 		ChecksLabel: "not tested",
 	}
 	_, report.Usage, err = s.marshalUsage(ctx, runID, "")

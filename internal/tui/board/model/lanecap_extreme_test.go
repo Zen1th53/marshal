@@ -10,6 +10,7 @@ import (
 
 func TestLaneCapIsTheRunsGlobalCap(t *testing.T) {
 	r := run(task("T-1", marshal.Dispatched))
+	_, defaultGlobalCap := marshal.EffectiveWorkerLimits(marshal.DefaultSettings())
 	if got := Project(Snapshot{RunID: "R1", Run: r}, nil).Run.LaneCap; got != defaultGlobalCap {
 		t.Fatalf("unset cap = %d, want the dispatcher's default %d", got, defaultGlobalCap)
 	}

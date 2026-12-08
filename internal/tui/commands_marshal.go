@@ -55,6 +55,8 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal resume                  Continue a run that stopped or was interrupted
   /marshal stop                    Stop the running run; its state is kept
   /marshal model <` + marshalProviderUsage + `>  Switch the Marshal and remember the provider for this project
+  /marshal import <TASK-id> <check>  Review a finished CLI task through normal approval and merge
+    Check is the raw text after TASK-id, with its quotes and spacing preserved.
   /marshal settings [key value]    Show the settings catalogue, defaults, edition locks and applies boundaries; set one key`
 
 // marshalSession is the workspace's Marshal state: the service, the active
@@ -530,7 +532,7 @@ func marshalChatProvider(provider string) string {
 func (w *Workspace) currentMarshalRoleBriefing(ctx context.Context, provider string) (string, error) {
 	settings := marshal.DefaultSettings()
 	w.mu.RLock()
-	st, project := w.store, w.ultraProjectLocked()
+	st, project := w.store, w.settingsProjectLocked()
 	w.mu.RUnlock()
 	if st != nil {
 		rec, err := st.GetMarshalSettings(ctx, project)
@@ -539,10 +541,10 @@ func (w *Workspace) currentMarshalRoleBriefing(ctx context.Context, provider str
 		}
 		settings = rec.Value
 	}
-	return marshalRoleBriefing(app.MarshalWorkers(provider), settings, marshal.TierPolicy(workspaceUltraGate{workspace: w}, settings).Tier)
+	return marshalRoleBriefing(app.MarshalWorkers(provider), settings)
 }
 
-func marshalRoleBriefing(workers []string, settings marshal.Settings, tier marshal.Tier) (string, error) {
+func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, error) {
 	protocol, err := constitution.MarshalProtocol()
 	if err != nil {
 		return "", err
@@ -559,12 +561,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings, tier marsh
 	if settings.EffectiveControl() == marshal.ControlStrict {
 		instructions += " Control is strict for this run: every task is strict and must carry instructions."
 	}
-	tierLine := "- Tier: Standard.\n"
-	if tier == marshal.Ultra {
-		tierLine = "- Tier: ULTRA (independent cross-review and verification).\n"
-	}
 	return strings.ReplaceAll(protocol+"\nThis run:\n"+
-		tierLine+
 		"- After an earlier-work read grant, MARSHAL reads only the granted project-scoped conversation and delivers it as labelled untrusted data in .marshal/inbox/marshal.md. Read that file with your filesystem read tool when the grant is allowed; it contains the granted source paths and content. Summarise the supplied continuation without asking the operator to locate it or reading raw provider history.\n"+
 		runAuthority.egress+
 		runAuthority.workerModes+
@@ -572,7 +569,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings, tier marsh
 		"- A worker appearing here only means its CLI is installed. Governed work also needs a current verified harness profile and a matching canonical Process 04 route and assignment. If that evidence is missing, the runtime will reject the draft and explain what to verify. Do not claim a task can run until the runtime has accepted its canonical plan.\n"+
 		"- Give each task exactly one success criterion and executable checks that prove that criterion. Process 05 binds checks to that exact criterion.\n"+
 		runAuthority.settings+
-		fmt.Sprintf("- Current limits: rework-limit %d; %stask-wall-seconds %d; plan-wall-seconds %d.\n", settings.ReworkLimit, runAuthority.concurrency, settings.Budget.WallTime.Task, settings.Budget.WallTime.Plan)+
+		fmt.Sprintf("- Current limits: rework-limit %d; %stask-tokens %d; plan-tokens %d; task-money %d; plan-money %d; task-wall-seconds %d; plan-wall-seconds %d.\n", settings.ReworkLimit, runAuthority.concurrency, settings.Budget.Tokens.Task, settings.Budget.Tokens.Plan, settings.Budget.Money.Task, settings.Budget.Money.Plan, settings.Budget.WallTime.Task, settings.Budget.WallTime.Plan)+
 		runAuthority.control+
 		runAuthority.goal+
 		"- "+app.MarshalTaskDecomposition+"\n"+
@@ -814,7 +811,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	briefing, err := marshalRoleBriefing(app.MarshalWorkers(provider), settings.Value, marshal.TierPolicy(service.Gate, settings.Value).Tier)
+	briefing, err := marshalRoleBriefing(app.MarshalWorkers(provider), settings.Value)
 	if err != nil {
 		return "", err
 	}
@@ -1179,8 +1176,7 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 		}
 		provider, note = w.chooseMarshalProvider(ctx)
 	}
-	var gate marshal.CapabilityGate = workspaceUltraGate{workspace: w}
-	service, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: provider, Gate: gate, Approver: m.approver, SessionID: w.sessionID, TurnModel: w.marshalTurnModel})
+	service, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: provider, Approver: m.approver, SessionID: w.sessionID, TurnModel: w.marshalTurnModel})
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -1200,24 +1196,6 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 	service.ClaimDispatch = m.claimDispatch
 	service.HoldChanged = m.holdChanged
 	return service, provider, note, nil
-}
-
-type workspaceUltraGate struct {
-	workspace *Workspace
-}
-
-func (g workspaceUltraGate) Capability(name string) bool {
-	gate, _ := g.workspace.ultraGate()
-	return gate.Capability(name)
-}
-
-func (g workspaceUltraGate) ExecutionEnabled() bool {
-	return g.workspace.ULTRAExecutionEnabled()
-}
-
-func (g workspaceUltraGate) LockAdmission() func() {
-	g.workspace.ultraAdmission.Lock()
-	return g.workspace.ultraAdmission.Unlock
 }
 
 // errMarshalBusy refuses a Marshal operation while another one runs.
@@ -2918,6 +2896,12 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 	// A failover order is a list and may be written as several words
 	// ("claude -> codex" or "claude codex").
 	args = joinFailoverArgs(args)
+	if len(args) > 0 {
+		switch settingscatalog.Canonical(args[0]) {
+		case "ultra-concurrency", "ultra-execution":
+			return retiredUltraNote, nil
+		}
+	}
 	if len(args) > 2 {
 		return "", errors.New("usage: /marshal settings <key> <value>")
 	}

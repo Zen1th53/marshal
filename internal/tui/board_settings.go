@@ -13,7 +13,6 @@ import (
 type boardSettings struct {
 	workMode       string
 	chooseWorkMode bool
-	requestStatus  string
 	conformance    boardConformance
 	generation     uint64
 }
@@ -52,12 +51,6 @@ func (w *Workspace) refreshBoardSettings(parent context.Context) {
 	if rt != nil && rt.Marshal() != nil && panel != nil && panel.run.State != marshal.Closed && ctx.Err() == nil {
 		mode, locked := rt.Marshal().EffectiveConformancePolicy(ctx, panel.run)
 		next.conformance = boardConformance{planID: panel.run.PlanID, version: panel.run.PlanVersion, mode: mode, locked: locked}
-	}
-	if observation, found, err := w.readUltraRequest(ctx); err == nil {
-		next.requestStatus = ""
-		if found {
-			next.requestStatus = requestPresentation(observation, true).State
-		}
 	}
 	w.mu.Lock()
 	if old == w.boardSettings && next != old {

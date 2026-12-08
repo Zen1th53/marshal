@@ -1049,15 +1049,9 @@ func TestM09ResumeInterruptedCleanDispatch(t *testing.T) {
 	}
 }
 
-type marshalTestGate bool
-
-func (g marshalTestGate) Capability(name string) bool {
-	return bool(g) && name == marshal.CapabilityMarshal
-}
 func TestM09UltraDispatchRequiresCrossReviewAndVerifier(t *testing.T) {
 	ctx := context.Background()
 	s, _ := marshalFixture(t, 1)
-	s.Gate = marshalTestGate(true)
 	s.CrossReview = nil
 	s.IndependentVerify = nil
 	s.ModelProvider = "model"
@@ -1107,7 +1101,6 @@ func TestM09UltraDispatchRequiresCrossReviewAndVerifier(t *testing.T) {
 func TestM09UltraRejectedCrossReviewReturnsTask(t *testing.T) {
 	ctx := context.Background()
 	s, _ := marshalFixture(t, 1)
-	s.Gate = marshalTestGate(true)
 	s.ModelProvider = "model"
 	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
 		t.Fatal(err)
@@ -1154,7 +1147,6 @@ func TestM09UltraRejectedCrossReviewReturnsTask(t *testing.T) {
 func TestUltraSameProviderCrossReviewRecordsFallback(t *testing.T) {
 	ctx := context.Background()
 	s, _ := marshalFixture(t, 1)
-	s.Gate = marshalTestGate(true)
 	s.ModelProvider = "model"
 	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
 		t.Fatal(err)

@@ -22,11 +22,11 @@ func TestStatusShowsVerifierFindingsAndMixedEvidence(t *testing.T) {
 
 func TestStatusShowsCompletionReportLabels(t *testing.T) {
 	panel := &MarshalPanel{RunID: "run", Report: &app.MarshalCompletionReport{
-		ReviewLabel: "Standard: review by the Marshal itself; independent review in ULTRA",
+		ReviewLabel: "Review uses the run’s review policy",
 		ChecksLabel: "approved checks passed",
 	}}
 	text := marshalStatusText(panel)
-	if !strings.Contains(text, "Standard: review by the Marshal itself; independent review in ULTRA") {
+	if !strings.Contains(text, "Review uses the run’s review policy") {
 		t.Fatalf("status missing review label: %s", text)
 	}
 	if !strings.Contains(text, "approved checks passed") {
@@ -43,7 +43,7 @@ func TestStatusHidesCompletionReportBeforeTasksHaveResults(t *testing.T) {
 			State:  marshal.Queued,
 		}},
 		Report: &app.MarshalCompletionReport{
-			ReviewLabel: "Standard: review by the Marshal itself; independent review in ULTRA",
+			ReviewLabel: "Review uses the run’s review policy",
 			ChecksLabel: "not tested",
 			Criteria:    []app.MarshalCriterionReport{{TaskID: "bye", Criterion: "check bytes", Status: "not tested"}},
 		},
@@ -61,7 +61,7 @@ func TestStatusHidesCompletionReportBeforeTasksHaveResults(t *testing.T) {
 			State:  marshal.HandedIn,
 		}},
 		Report: &app.MarshalCompletionReport{
-			ReviewLabel: "Standard: review by the Marshal itself; independent review in ULTRA",
+			ReviewLabel: "Review uses the run’s review policy",
 			ChecksLabel: "approved checks passed",
 			Criteria:    []app.MarshalCriterionReport{{TaskID: "bye", Criterion: "check bytes", Status: "verified"}},
 		},

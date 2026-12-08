@@ -177,14 +177,8 @@ func approvedProcess05Parallel(p plan.ExecutionPlan) bool {
 	return p.ApprovalScopeDigest == ""
 }
 
-func bindPrivateProcess05Tier(run *marshal.Run, p plan.ExecutionPlan) {
-	if approvedProcess05Parallel(p) {
-		run.Tier = marshal.Ultra
-		run.Process05Parallel = true
-	} else {
-		run.Tier = marshal.Standard
-		run.Process05Parallel = false
-	}
+func bindPrivateProcess05Parallel(run *marshal.Run, p plan.ExecutionPlan) {
+	run.Process05Parallel = approvedProcess05Parallel(p)
 }
 
 // process05RiskAssessmentID names a provider turn's risk assessment for its

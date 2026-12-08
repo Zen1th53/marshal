@@ -26,7 +26,7 @@ func validCommandTarget(c Command) bool {
 		return c.Target.ID == "project" && c.RunID == "" && c.AttemptID == "" && strings.HasPrefix(c.Op, "memory/")
 	case "architecture-element":
 		return c.Target.ID != "" && c.RunID == "" && c.AttemptID == "" && (c.Op == "architecture/note.add" || c.Op == "architecture/finding.status")
-	case "setting", "entitlement-request":
+	case "setting":
 		return c.RunID == "" && c.AttemptID == "" && strings.HasPrefix(c.Op, "settings/")
 	case "run":
 		return c.Target.ID != "" && c.Target.ID == c.RunID && c.AttemptID != "" && strings.HasPrefix(c.Op, "run/")

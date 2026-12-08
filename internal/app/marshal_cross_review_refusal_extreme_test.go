@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -19,7 +18,6 @@ func TestCrossReviewReturnNamesTheReviewAsTheRefusal(t *testing.T) {
 	ctx := context.Background()
 	extremeProviderCLIs(t)
 	s, _ := marshalFixture(t, 1)
-	s.Gate = cloud.Authorize(ctx, cloud.Config{}, t.TempDir(), "test").Gate
 	s.ModelProvider = "model"
 	s.ApprovalActor = func(context.Context, string, string) (string, error) { return "marshal-extreme", nil }
 	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {

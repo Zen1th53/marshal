@@ -15,7 +15,5 @@ func Edition() string { return "Marshal" }
 func editionLabel(text string) string {
 	return strings.NewReplacer(
 		"MARSHAL — COMMUNITY TUI", "Marshal",
-		"Community Cloud & ULTRA", "Local ULTRA",
-		"Community Cloud / ULTRA", "Local ULTRA",
 	).Replace(text)
 }

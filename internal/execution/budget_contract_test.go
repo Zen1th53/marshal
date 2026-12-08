@@ -106,16 +106,15 @@ func TestCancelGoalRaceWithEditAndDispatch(t *testing.T) {
 	}
 }
 
-func TestLegacyTokenCeilingDoesNotBlockRealDispatch(t *testing.T) {
+func TestBudgetUnknownUsageBlocksRealDispatch(t *testing.T) {
 	tokens := int64(100)
 	e, _, run := budgetDispatchEngine(t, &model.BudgetLimit{MaxTotalTokens: &tokens})
-	called := false
-	h := NewMockHarness("legacy-limits", func(context.Context, TaskExecution, ConstraintPackage, string) (TaskResult, error) {
-		called = true
+	h := NewMockHarness("never", func(context.Context, TaskExecution, ConstraintPackage, string) (TaskResult, error) {
+		t.Error("unknown provider launched")
 		return TaskResult{}, nil
 	})
-	if _, err := e.dispatchBudgetedTask(t.Context(), run, TaskExecution{TaskID: "a", Attempts: 1}, ConstraintPackage{}, "", h); err != nil || !called {
-		t.Fatalf("dispatch under a saved token ceiling: called=%t, err=%v", called, err)
+	if _, err := e.dispatchBudgetedTask(t.Context(), run, TaskExecution{TaskID: "a", Attempts: 1}, ConstraintPackage{}, "", h); err == nil {
+		t.Fatal("unknown token bound admitted")
 	}
 }
 

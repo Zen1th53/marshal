@@ -15,17 +15,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/testutil/testcloud"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 )
-
-// entitleULTRA gives a test workspace a genuinely signed, verified ULTRA lease.
-// The lease travels cloud.Gate.Adopt, so this grants entitlement rather than
-// bypassing the check for it.
-func entitleULTRA(t *testing.T, ws *Workspace) {
-	t.Helper()
-	ws.AttachULTRA(testcloud.EntitledGate(t, testcloud.Options{}), true)
-}
 
 // realControlWorkspace constructs the real Workspace over a bootstrapped
 // runtime, exactly as the CLI does, for tests that exercise canonical authority
@@ -60,7 +51,6 @@ func realControlWorkspace(t *testing.T, sessionID string, _ ...bool) (*Workspace
 	t.Cleanup(func() { ws.Close(); _ = ws.runtime.Close() })
 	ws.AttachRuntime(runtime, projectid.ID(runtime.ProjectIdentity()))
 	ws.tmuxSession = fixtureTmuxNamespace(t, runtime.ProjectRoot())
-	entitleULTRA(t, ws)
 	return ws, runtime
 }
 

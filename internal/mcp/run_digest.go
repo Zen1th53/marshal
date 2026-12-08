@@ -16,7 +16,6 @@ import (
 type runDigest struct {
 	RunID           string           `json:"run_id,omitempty"`
 	State           marshal.RunState `json:"state,omitempty"`
-	Tier            marshal.Tier     `json:"tier,omitempty"`
 	PlanID          string           `json:"plan_id,omitempty"`
 	PlanVersion     int64            `json:"plan_version,omitempty"`
 	Paused          string           `json:"paused,omitempty"`
@@ -88,7 +87,7 @@ func (s *Server) runDigest(ctx context.Context) (runDigest, error) {
 		return out, err
 	}
 	run := record.Value
-	out.RunID, out.State, out.Tier, out.PlanID, out.PlanVersion = id, run.State, run.Tier, run.PlanID, run.PlanVersion
+	out.RunID, out.State, out.PlanID, out.PlanVersion = id, run.State, run.PlanID, run.PlanVersion
 	if run.Pause != nil {
 		out.Paused, out.Resolutions = run.Pause.Reason, run.Pause.Resolutions
 		out.PauseCode, out.PauseAction, out.PauseTask = run.Pause.Code, string(run.Pause.Action), run.Pause.TaskID

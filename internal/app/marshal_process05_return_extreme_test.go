@@ -72,7 +72,6 @@ func TestProcess05ReturnedTaskRequiresFreshPlanWithoutReplayingLane(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			s.Gate = marshalTestGate(true)
 			s.GovernedCheck = fixtureCheckRunner
 			s.Model = marshalFakeModel{review: marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "fixture"}}
 			s.InstalledVersion = func(context.Context, string) string { return "1.0" }

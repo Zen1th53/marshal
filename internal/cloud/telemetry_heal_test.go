@@ -81,7 +81,7 @@ func TestTelemetryHealsOn404UnknownInstallation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !sendInstallationStartClient(context.Background(), c, store, "1.2.3", &ActiveMode{}) {
+		if !sendInstallationStartClient(context.Background(), c, store, "1.2.3") {
 			t.Fatal("startup telemetry did not heal after 404")
 		}
 		if got := registrations.Load(); got != 1 {
@@ -105,7 +105,7 @@ func TestTelemetryHealsOn404UnknownInstallation(t *testing.T) {
 			t.Fatalf("state registration not preserved: %+v", saved)
 		}
 		// Subsequent telemetry succeeds directly with no extra registration.
-		if !sendInstallationStartClient(context.Background(), c, store, "1.2.3", &ActiveMode{}) {
+		if !sendInstallationStartClient(context.Background(), c, store, "1.2.3") {
 			t.Fatal("subsequent telemetry failed")
 		}
 		if got := registrations.Load(); got != 1 {
@@ -163,7 +163,7 @@ func TestTelemetryHealsOn404UnknownInstallation(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", &ActiveMode{}, 15*time.Millisecond, true)
+			runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", 15*time.Millisecond, true)
 		}()
 		for i := 0; i < 2; i++ {
 			select {
@@ -244,7 +244,7 @@ func TestTelemetryHealsOn200UnknownInstallation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !sendInstallationStartClient(context.Background(), c, store, "1.2.3", &ActiveMode{}) {
+			if !sendInstallationStartClient(context.Background(), c, store, "1.2.3") {
 				t.Fatal("startup telemetry did not heal on 200 unknown_installation")
 			}
 			if got := registrations.Load(); got != 1 {
@@ -261,7 +261,7 @@ func TestTelemetryHealsOn200UnknownInstallation(t *testing.T) {
 				t.Fatalf("known=%v accepted=%d, want true and 2", isKnown, gotAccepted)
 			}
 			// A healthy 200 with unknown_installation: false does not re-register.
-			if !sendInstallationStartClient(context.Background(), c, store, "1.2.3", &ActiveMode{}) {
+			if !sendInstallationStartClient(context.Background(), c, store, "1.2.3") {
 				t.Fatal("subsequent telemetry failed")
 			}
 			if got := registrations.Load(); got != 1 {
@@ -292,14 +292,14 @@ func TestTelemetryHealSkipsDisabledAndDevelopmentBuild(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if sendInstallationStartClient(context.Background(), c, store, "1.2.3", &ActiveMode{}) {
+		if sendInstallationStartClient(context.Background(), c, store, "1.2.3") {
 			t.Fatal("disabled installation sent startup telemetry")
 		}
 		if err := c.SendTelemetry(context.Background(), []Event{{Kind: KindHeartbeat, InstallationID: st.InstallationID}}); err != nil {
 			t.Fatalf("disabled SendTelemetry returned %v", err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-		runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", &ActiveMode{}, 5*time.Millisecond, false)
+		runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", 5*time.Millisecond, false)
 		cancel()
 		if got := calls.Load(); got != 0 {
 			t.Fatalf("disabled installation made %d requests, want 0", got)
@@ -323,9 +323,9 @@ func TestTelemetryHealSkipsDisabledAndDevelopmentBuild(t *testing.T) {
 		if ok, err := RegisterInstallation(context.Background(), cfg, dir, "1.2.3"); ok || err != nil {
 			t.Fatalf("dev RegisterInstallation = (%v, %v), want (false, nil)", ok, err)
 		}
-		cancel := StartInstallationTelemetry(context.Background(), cfg, dir, "1.2.3", &ActiveMode{})
+		cancel := StartInstallationTelemetry(context.Background(), cfg, dir, "1.2.3")
 		cancel()
-		cancel = StartInstallationHeartbeat(context.Background(), cfg, dir, "1.2.3", &ActiveMode{})
+		cancel = StartInstallationHeartbeat(context.Background(), cfg, dir, "1.2.3")
 		cancel()
 
 		// Even a client pointing straight at the production endpoint with a
@@ -336,7 +336,7 @@ func TestTelemetryHealSkipsDisabledAndDevelopmentBuild(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.store = store
-		c.telemetryOnly = true
+
 		c.http.Transport = contractTransport(func(r *http.Request) (*http.Response, error) {
 			calls.Add(1)
 			w := httptest.NewRecorder()
@@ -346,7 +346,7 @@ func TestTelemetryHealSkipsDisabledAndDevelopmentBuild(t *testing.T) {
 		if err := c.SendTelemetry(context.Background(), []Event{{Kind: KindHeartbeat, InstallationID: st.InstallationID}}); !errors.Is(err, ErrDevelopmentBuild) {
 			t.Fatalf("dev SendTelemetry err = %v, want ErrDevelopmentBuild", err)
 		}
-		if sendInstallationStartClient(context.Background(), c, store, "1.2.3", &ActiveMode{}) {
+		if sendInstallationStartClient(context.Background(), c, store, "1.2.3") {
 			t.Fatal("dev startup telemetry succeeded")
 		}
 		if got := calls.Load(); got != 0 {
@@ -405,7 +405,7 @@ func TestTelemetryHealAtMostOneReregisterPerHour(t *testing.T) {
 				t.Fatal(err)
 			}
 			c1.store = store
-			c1.telemetryOnly = true
+
 			batch := []Event{{Kind: KindHeartbeat, InstallationID: st.InstallationID}}
 
 			// First unknown response triggers one re-register and one retry.
@@ -426,7 +426,6 @@ func TestTelemetryHealAtMostOneReregisterPerHour(t *testing.T) {
 				t.Fatal(err)
 			}
 			c2.store = store
-			c2.telemetryOnly = true
 
 			for _, step := range []time.Duration{10 * time.Minute, 20 * time.Minute, 29 * time.Minute} {
 				advance(step)
@@ -490,7 +489,7 @@ func TestTelemetryHealAtMostOneReregisterPerHour(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
 		defer cancel()
-		runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", &ActiveMode{}, 5*time.Millisecond, false)
+		runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", 5*time.Millisecond, false)
 		if got := registrations.Load(); got != 1 {
 			t.Fatalf("registrations during failing loop = %d, want 1", got)
 		}

@@ -132,8 +132,7 @@ type Theme struct {
 	Reverse   string
 
 	// Semantic colors
-	Marshal  string // Cyan/Magenta for brand & ULTRA
-	Ultra    string // Magenta
+	Marshal  string // Cyan/Magenta for brand
 	Success  string // Green
 	Warning  string // Yellow
 	Danger   string // Red
@@ -187,7 +186,6 @@ func NewTheme(mode ThemeMode, unicode bool, animation bool) *Theme {
 		t.Underline = ""
 		t.Reverse = ""
 		t.Marshal = ""
-		t.Ultra = ""
 		t.Success = ""
 		t.Warning = ""
 		t.Danger = ""
@@ -204,7 +202,6 @@ func NewTheme(mode ThemeMode, unicode bool, animation bool) *Theme {
 		t.Underline = "\x1b[4m"
 		t.Reverse = "\x1b[7m"
 		t.Marshal = "\x1b[1m"
-		t.Ultra = "\x1b[1m"
 		t.Success = "\x1b[1m"
 		t.Warning = "\x1b[4m"
 		t.Danger = "\x1b[7m"
@@ -221,7 +218,6 @@ func NewTheme(mode ThemeMode, unicode bool, animation bool) *Theme {
 		t.Underline = "\x1b[4m"
 		t.Reverse = "\x1b[7m"
 		t.Marshal = "\x1b[1;97;44m" // Bold white on blue
-		t.Ultra = "\x1b[1;95m"      // Bright magenta
 		t.Success = "\x1b[1;92m"    // Bright green
 		t.Warning = "\x1b[1;93m"    // Bright yellow
 		t.Danger = "\x1b[1;91m"     // Bright red
@@ -238,7 +234,6 @@ func NewTheme(mode ThemeMode, unicode bool, animation bool) *Theme {
 		t.Underline = "\x1b[4m"
 		t.Reverse = "\x1b[7m"
 		t.Marshal = "\x1b[38;5;39m"  // Vivid cyan / blue
-		t.Ultra = "\x1b[38;5;171m"   // Vivid magenta/purple
 		t.Success = "\x1b[38;5;42m"  // Emerald green
 		t.Warning = "\x1b[38;5;214m" // Warm amber
 		t.Danger = "\x1b[38;5;196m"  // Coral red

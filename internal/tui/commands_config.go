@@ -12,9 +12,12 @@ func configCommandUsage(parts []string) string {
 	}
 	valid, usage := true, ""
 	switch cmd {
+	case "/policy":
+		usage = "/policy [network|sandbox|capability|scope|write|audit]"
+		valid = len(args) == 0 || len(args) == 1 && oneOf(sub, "network", "sandbox", "capability", "scope", "write", "audit")
 	case "/sandbox":
-		usage = "/sandbox <read-only|workspace-write>"
-		valid = len(args) == 1 && oneOf(sub, "read-only", "workspace-write")
+		usage = "/sandbox [read-only|workspace-write]"
+		valid = len(args) == 0 || len(args) == 1 && oneOf(sub, "read-only", "workspace-write")
 	case "/doctor":
 		usage = "/doctor [codex|provider]"
 		valid = len(args) == 0 || len(args) == 1 && oneOf(sub, "codex", "provider")

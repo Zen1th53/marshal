@@ -37,23 +37,6 @@ func TestNewInstallationIsOpaqueAndUnique(t *testing.T) {
 	}
 }
 
-func TestNewSessionIDIsOpaqueAndUnique(t *testing.T) {
-	seen := map[string]bool{}
-	for i := 0; i < 64; i++ {
-		id, err := NewSessionID()
-		if err != nil {
-			t.Fatalf("new session: %v", err)
-		}
-		if !identifierPattern.MatchString(id) {
-			t.Fatalf("session id %q is not opaque", id)
-		}
-		if seen[id] {
-			t.Fatalf("session id %q was generated twice", id)
-		}
-		seen[id] = true
-	}
-}
-
 func machineIdentifiers(t *testing.T) []string {
 	t.Helper()
 	host, _ := os.Hostname()
@@ -157,15 +140,6 @@ func TestLoadOrCreateRefusesInsecureExistingState(t *testing.T) {
 
 // Signing must fail loudly on malformed key material rather than producing a
 // signature that will mysteriously not verify.
-func TestSignRejectsMalformedKey(t *testing.T) {
-	st := State{InstallationID: "inst-1", PrivateKey: []byte("too short")}
-	if _, err := st.Sign([]byte("challenge")); !errors.Is(err, ErrState) {
-		t.Fatalf("want ErrState, got %v", err)
-	}
-	if _, err := st.Public(); !errors.Is(err, ErrState) {
-		t.Fatalf("want ErrState from Public, got %v", err)
-	}
-}
 
 // A saved state file must not contain anything identifying the machine.
 func TestSavedStateCarriesNoMachineIdentifiers(t *testing.T) {

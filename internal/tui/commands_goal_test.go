@@ -50,6 +50,10 @@ func testWebGoalCommands(t *testing.T, manual bool) {
 	if got := current(); got.Revision != 4 || len(got.Constraints) != 0 {
 		t.Fatalf("goal after constraint removal: %+v", got)
 	}
+	send("/budget set calls=4 duration=20m")
+	if got := current().BudgetLimits; got == nil || got.MaxModelCalls != 4 || got.MaxDuration != 20*time.Minute {
+		t.Fatalf("browser budget change: %+v", got)
+	}
 	send("/goal cancel Work no longer needed")
 	if got := current(); got.Confirmation == model.ConfirmationCancelled {
 		t.Fatal("the goal was cancelled before confirmation")
@@ -66,7 +70,7 @@ func testWebGoalCommands(t *testing.T, manual bool) {
 	}
 }
 
-func TestGoalLimitsExposeOnlyCallsAndWallTime(t *testing.T) {
+func TestGoalLimitsPreserveOtherDimensionsWhenEdited(t *testing.T) {
 	w, rt := receiptTestWorkspace(t, "goal-limits")
 	run := func(line string) string {
 		t.Helper()
@@ -80,10 +84,11 @@ func TestGoalLimitsExposeOnlyCallsAndWallTime(t *testing.T) {
 	run("/budget set calls=3 duration=30m")
 	run("/budget set calls=5")
 	run("/budget set tokens=10")
-	run("/budget set cost=1")
+	run("/budget set cost=1 handoffs=2 reserve=1")
 	goal, err := rt.Store().GetActiveGoalContract(t.Context(), w.sessionID)
-	if err != nil || goal.Revision != 3 || goal.BudgetLimits == nil || goal.BudgetLimits.MaxModelCalls != 5 ||
-		goal.BudgetLimits.MaxDuration != 30*time.Minute || goal.BudgetLimits.MaxTotalTokens != nil || goal.BudgetLimits.MaxCostUSD != nil {
+	if err != nil || goal.Revision != 5 || goal.BudgetLimits == nil || goal.BudgetLimits.MaxModelCalls != 5 ||
+		goal.BudgetLimits.MaxDuration != 30*time.Minute || goal.BudgetLimits.MaxTotalTokens == nil || *goal.BudgetLimits.MaxTotalTokens != 10 ||
+		goal.BudgetLimits.MaxCostUSD == nil || *goal.BudgetLimits.MaxCostUSD != 1 || goal.BudgetLimits.MaxHandoffs != 2 || goal.BudgetLimits.VerificationReserveCalls != 1 {
 		t.Fatalf("budget revision: %+v, %v", goal, err)
 	}
 	if text := run("/budget"); !strings.Contains(text, "model calls 5, wall time 30m0s") {
@@ -91,7 +96,7 @@ func TestGoalLimitsExposeOnlyCallsAndWallTime(t *testing.T) {
 	}
 	run("/budget clear")
 	goal, err = rt.Store().GetActiveGoalContract(t.Context(), w.sessionID)
-	if err != nil || goal.Revision != 4 || goal.BudgetLimits != nil {
+	if err != nil || goal.Revision != 6 || goal.BudgetLimits != nil {
 		t.Fatalf("cleared budget: %+v, %v", goal, err)
 	}
 }

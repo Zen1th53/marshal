@@ -330,8 +330,10 @@ func (e *Engine) reserveTaskLaneAttempt(ctx context.Context, run ExecutionRun, t
 		return err
 	}
 	if limits := goal.BudgetLimits; limits != nil {
-		if limits.MaxHandoffs > 0 {
-			return fmt.Errorf("%w: task lanes cannot enforce handoff ceilings", ErrRunBlocked)
+		if limits.MaxTotalTokens != nil || limits.MaxCostUSD != nil || limits.MaxHandoffs > 0 {
+			// Native adapters do not supply an enforceable upper bound for these
+			// dimensions. Unknown usage cannot safely reserve the remaining budget.
+			return fmt.Errorf("%w: task lanes cannot enforce token, cost or handoff ceilings", ErrRunBlocked)
 		}
 		if limits.MaxDuration > 0 && !parent.StartedAt.IsZero() && time.Since(parent.StartedAt) >= limits.MaxDuration {
 			return fmt.Errorf("%w: parent wall-clock budget exhausted", ErrRunBlocked)

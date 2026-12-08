@@ -230,7 +230,7 @@ func (s *MarshalService) verifyChecksOnly(ctx context.Context, runID string, run
 	if err != nil {
 		return result, err
 	}
-	if len(budget.PlanExceeded) > 0 {
+	if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
 		paused, pausedRev, loadErr := s.load(ctx, runID)
 		if loadErr != nil {
 			return result, loadErr

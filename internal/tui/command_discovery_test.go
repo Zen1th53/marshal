@@ -176,7 +176,7 @@ func TestRetiredCommandsAreAbsent(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	defer w.Close()
 	help := (&CommandHandler{}).helpText()
-	for _, command := range []string{"/mode", "/blind", "/policy", "/context", "/route", "/agents", "/claims", "/evidence",
+	for _, command := range []string{"/blind",
 		"/learning", "/memory-search", "/memory-stale", "/provenance", "/trust", "/fingerprints", "/playbooks", "/replay-index"} {
 		t.Run(command, func(t *testing.T) {
 			if w.knownCommand(command) || strings.Contains(help, command+" ") {
@@ -200,7 +200,7 @@ func TestLegacyCommandsAreHiddenFromTerminalDiscovery(t *testing.T) {
 	defer w.Close()
 	help := w.cmd.helpText() + "\n" + marshalUsage
 	actions := w.palette.refresh()
-	hidden := []string{"/task", "/tasks", "/marshal import", "/marshal architecture list", "/checkpoint", "/export", "/approvals", "/sessions"}
+	hidden := []string{"/tasks", "/marshal architecture list", "/approvals", "/sessions"}
 	for _, command := range hidden {
 		for _, line := range strings.Split(help, "\n") {
 			usage := strings.TrimSpace(line)

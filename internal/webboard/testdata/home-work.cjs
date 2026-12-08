@@ -227,13 +227,12 @@ test('A late Memory response cannot replace the record reopened since that reque
   assert.equal(p.get('mem-title').textContent, 'New version');
 });
 
-test('Home hides empty first-run panels and gives a plain execution summary for an active run', () => {
+test('Home hides empty first-run panels and reports live workers for an active run', () => {
   const p = page();
   const frame = firstRunFrame();
   frame.ready.checks = [{ mark: 'ok', label: 'Provider', text: 'Codex is ready.' }];
-  frame.mode = { edition: 'unknown', effectiveTier: 'unknown', entitlement: 'unknown' };
   p.renderHome(frame);
-  for (const id of ['execution-mode', 'home-empty', 'marshal-says', 'evidence', 'home-latest']) {
+  for (const id of ['home-empty', 'marshal-says', 'evidence', 'home-latest']) {
     assert.equal(p.get(id).hidden, true, id);
   }
 
@@ -253,19 +252,18 @@ test('Home hides empty first-run panels and gives a plain execution summary for 
 
   frame.screen = 'run';
   frame.top.run = 'Example';
-  frame.mode = { effectiveTier: 'ultra', effectiveCap: 3, reasons: ['internal diagnostic'] };
+  frame.plan.active = 3;
+  frame.top.workers = 2;
   p.renderHome(frame);
-  assert.equal(p.get('execution-mode').textContent, 'Up to 3 workers at a time.');
-  assert.equal(p.get('execution-mode').hidden, false);
+  assert.match(p.get('nums').textContent, /3 active · 2 workers running/);
   assert.equal(p.get('evidence').hidden, false);
   assert.equal(p.get('home-empty').hidden, true);
-  frame.mode = { effectiveTier: 'standard' };
+  frame.top.workers = 1;
   p.renderHome(frame);
-  assert.equal(p.get('execution-mode').textContent, 'One worker at a time.');
-  frame.mode = {};
+  assert.match(p.get('nums').textContent, /1 worker running/);
+  frame.top.workers = 0;
   p.renderHome(frame);
-  assert.equal(p.get('execution-mode').hidden, true);
-  assert.equal(p.get('execution-mode').textContent, '');
+  assert.match(p.get('nums').textContent, /0 workers running/);
 });
 
 test('Inbox follows displayed content, even without a count', () => {
@@ -496,18 +494,24 @@ test('The architecture proposal offers a primary map button above the empty diag
   assert.ok(html.indexOf('id="ar-acts"') < html.indexOf('id="aw-toolbar"'));
 });
 
-test('Settings report wall-time ceilings and recorded tokens without a session label', () => {
+test('Settings show resource ceilings, recorded tokens and the session label', () => {
   const p = page('#settings');
   p.renderSettings({
     v: 1, top: { workMode: 'auto' }, ready: { checks: [], defaults: [], sessionLabel: 'MANUAL' },
     plan: { tokens: 42 }, settings: { revision: 1, rows: [
+      { key: 'plan-tokens', effective: '1000', value: '1000', units: 'tokens',
+        scope: 'project', source: 'project', applies: 'next run' },
+      { key: 'plan-money', effective: '200', value: '200', units: 'minor currency units',
+        scope: 'project', source: 'project', applies: 'next run' },
       { key: 'plan-wall-seconds', effective: '60', value: '60', units: 'seconds',
         scope: 'project', source: 'project', applies: 'next run' },
     ] },
   });
   const facts = p.get('set-facts').textContent;
-  assert.match(facts, /Wall-time limits/);
+  assert.match(facts, /Budget usage/);
+  assert.match(facts, /plan-tokens1000 tokens/);
+  assert.match(facts, /plan-money200 minor currency units/);
   assert.match(facts, /plan-wall-seconds60 seconds/);
   assert.match(facts, /Tokens this run42/);
-  assert.doesNotMatch(facts, /Session label|MANUAL|Goal ceilings/);
+  assert.match(facts, /Session labelMANUAL/);
 });

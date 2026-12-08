@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sync"
 	"time"
 )
 
@@ -25,40 +24,10 @@ const registerTimeout = 8 * time.Second
 // an installation unregistered and invisible for minutes.
 var telemetryRetry = []time.Duration{10 * time.Second, 30 * time.Second, time.Minute}
 
-// ActiveMode shares the canonical lease gate and execution bit with the reporter.
-// No workspace, prompt or project data crosses this boundary.
-type ActiveMode struct {
-	mu        sync.RWMutex
-	gate      *Gate
-	execution func() bool
-}
-
-func (m *ActiveMode) Attach(g *Gate) { m.mu.Lock(); m.gate = g; m.mu.Unlock() }
-
-// ObserveExecution distinguishes a held entitlement from active ULTRA work.
-func (m *ActiveMode) ObserveExecution(enabled func() bool) {
-	m.mu.Lock()
-	m.execution = enabled
-	m.mu.Unlock()
-}
-
-func (m *ActiveMode) Mode() TelemetryMode { return m.modeForInstallation("") }
-
-func (m *ActiveMode) modeForInstallation(installation string) TelemetryMode {
-	m.mu.RLock()
-	gate, enabled := m.gate, m.execution
-	m.mu.RUnlock()
-	if gate.Entitled() && (installation == "" || gate.localEntitlement() || gate.installationID == installation) && (enabled == nil || enabled()) {
-		return TelemetryUltra
-	}
-	return TelemetryStandard
-}
-
 // withState serializes identity/preference updates across processes using the
 // existing private machine-state lock implementation. Never lock across HTTP.
 func (s *Store) withState(ctx context.Context, fn func() error) error {
-	key := RequestKey{Endpoint: DefaultEndpoint, InstallationID: "inst-0000000000000000", SessionID: "sess-0000000000000000"}
-	return NewRequestStore(filepath.Dir(s.path)).locked(ctx, key, func(string) error { return fn() })
+	return withStateLock(ctx, filepath.Dir(s.path), DefaultEndpoint, "inst-0000000000000000", "sess-0000000000000000", fn)
 }
 
 // TelemetryPreference reads the machine choice, creating the identity if needed.
@@ -92,7 +61,7 @@ func (s *Store) TakeTelemetryNotice(ctx context.Context) bool {
 
 // SetTelemetryEnabled persists the choice before attempting any network call.
 // An explicit opt-out is permanent at the server: enable mints a new identity
-// and keypair, also invalidating the old identity's cached ULTRA authorization.
+// and keypair.
 func (s *Store) SetTelemetryEnabled(ctx context.Context, enabled bool) (State, bool, error) {
 	var st State
 	changed := false
@@ -227,15 +196,15 @@ func optOutSettled(err error) bool {
 // and shutdown never wait for the network, including for one-shot commands.
 // Failures are silent drops; nothing is spooled to disk. An opt-out that did
 // not reach the Cloud earlier gets one attempt within the start's own budget.
-func StartInstallationTelemetry(ctx context.Context, cfg Config, dir, version string, mode *ActiveMode) context.CancelFunc {
+func StartInstallationTelemetry(ctx context.Context, cfg Config, dir, version string) context.CancelFunc {
 	ctx, cancel := context.WithCancel(ctx)
 	if !cfg.Enabled() {
 		return cancel
 	}
 	SendPendingOptOut(ctx, cfg, dir, version, startupTelemetryTimeout)
 	store := NewStore(dir)
-	started := sendInstallationStart(ctx, cfg, store, version, mode)
-	go runInstallationTelemetry(ctx, cfg, store, version, mode, telemetryInterval, started)
+	started := sendInstallationStart(ctx, cfg, store, version)
+	go runInstallationTelemetry(ctx, cfg, store, version, telemetryInterval, started)
 	return cancel
 }
 
@@ -243,12 +212,12 @@ func StartInstallationTelemetry(ctx context.Context, cfg Config, dir, version st
 // use without reporting a start. The control centre inside tmux runs it: the
 // launcher reported the start, but the launcher exits when the terminal is
 // detached or closed while the control centre and its agents keep working.
-func StartInstallationHeartbeat(ctx context.Context, cfg Config, dir, version string, mode *ActiveMode) context.CancelFunc {
+func StartInstallationHeartbeat(ctx context.Context, cfg Config, dir, version string) context.CancelFunc {
 	ctx, cancel := context.WithCancel(ctx)
 	if !cfg.Enabled() {
 		return cancel
 	}
-	go runInstallationTelemetry(ctx, cfg, NewStore(dir), version, mode, telemetryInterval, true)
+	go runInstallationTelemetry(ctx, cfg, NewStore(dir), version, telemetryInterval, true)
 	return cancel
 }
 
@@ -273,7 +242,6 @@ func RegisterInstallation(ctx context.Context, cfg Config, dir, version string) 
 
 func registerInstallationClient(ctx context.Context, client *Client, store *Store, st State) (bool, error) {
 	client.store = store
-	client.telemetryOnly = true
 	attempt, cancel := context.WithTimeout(ctx, registerTimeout)
 	defer cancel()
 	if _, err := client.ensureRegistered(attempt, st, false); err != nil {
@@ -285,7 +253,7 @@ func registerInstallationClient(ctx context.Context, client *Client, store *Stor
 // sendInstallationStart makes one bounded foreground attempt so short-lived
 // commands have a chance to report their start. Every failure is deliberately
 // silent; telemetry never changes command success.
-func sendInstallationStart(ctx context.Context, cfg Config, store *Store, version string, mode *ActiveMode) bool {
+func sendInstallationStart(ctx context.Context, cfg Config, store *Store, version string) bool {
 	if !cfg.Enabled() {
 		return false
 	}
@@ -294,15 +262,13 @@ func sendInstallationStart(ctx context.Context, cfg Config, store *Store, versio
 		return false
 	}
 	client.store = store
-	client.telemetryOnly = true
 	attempt, cancel := context.WithTimeout(ctx, startupTelemetryTimeout)
 	defer cancel()
-	return sendInstallationStartClient(attempt, client, store, version, mode)
+	return sendInstallationStartClient(attempt, client, store, version)
 }
 
-func sendInstallationStartClient(ctx context.Context, client *Client, store *Store, version string, mode *ActiveMode) bool {
+func sendInstallationStartClient(ctx context.Context, client *Client, store *Store, version string) bool {
 	client.store = store
-	client.telemetryOnly = true
 	st, err := store.TelemetryPreference(ctx)
 	if err != nil || st.TelemetryDisabled {
 		return false
@@ -311,26 +277,25 @@ func sendInstallationStartClient(ctx context.Context, client *Client, store *Sto
 		return false
 	}
 	reporter := NewReporter(client, st.InstallationID, "", version, nil)
-	reporter.Record(KindAppStart, mode.modeForInstallation(st.InstallationID), "")
-	reporter.Record(KindHeartbeat, mode.modeForInstallation(st.InstallationID), "")
+	reporter.Record(KindAppStart, TelemetryStandard, "")
+	reporter.Record(KindHeartbeat, TelemetryStandard, "")
 	return reporter.Flush(ctx) == nil
 }
 
-func runInstallationTelemetry(ctx context.Context, cfg Config, store *Store, version string, mode *ActiveMode, interval time.Duration, started bool) {
+func runInstallationTelemetry(ctx context.Context, cfg Config, store *Store, version string, interval time.Duration, started bool) {
 	client, err := NewClient(cfg.Endpoint, version)
 	if err != nil {
 		return
 	}
-	runInstallationTelemetryClientStarted(ctx, client, store, version, mode, interval, started)
+	runInstallationTelemetryClientStarted(ctx, client, store, version, interval, started)
 }
 
-func runInstallationTelemetryClient(ctx context.Context, client *Client, store *Store, version string, mode *ActiveMode, interval time.Duration) {
-	runInstallationTelemetryClientStarted(ctx, client, store, version, mode, interval, false)
+func runInstallationTelemetryClient(ctx context.Context, client *Client, store *Store, version string, interval time.Duration) {
+	runInstallationTelemetryClientStarted(ctx, client, store, version, interval, false)
 }
 
-func runInstallationTelemetryClientStarted(ctx context.Context, client *Client, store *Store, version string, mode *ActiveMode, interval time.Duration, started bool) {
+func runInstallationTelemetryClientStarted(ctx context.Context, client *Client, store *Store, version string, interval time.Duration, started bool) {
 	client.store = store
-	client.telemetryOnly = true
 	st, err := store.TelemetryPreference(ctx)
 	if err != nil {
 		return
@@ -367,10 +332,10 @@ func runInstallationTelemetryClientStarted(ctx context.Context, client *Client, 
 			sent := false
 			if err == nil {
 				if !started {
-					reporter.Record(KindAppStart, mode.modeForInstallation(st.InstallationID), "")
+					reporter.Record(KindAppStart, TelemetryStandard, "")
 					started = true
 				}
-				reporter.Record(KindHeartbeat, mode.modeForInstallation(st.InstallationID), "")
+				reporter.Record(KindHeartbeat, TelemetryStandard, "")
 				// A fresh bound for the flush: on a slow link the registration
 				// round trip can consume most of one budget, so sharing it would
 				// drop the first app_start/heartbeat and defer them a full

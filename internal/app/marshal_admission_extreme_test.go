@@ -43,7 +43,6 @@ func newAdmissionFixture(t *testing.T) *admissionFixture {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
 	s, _ := marshalFixture(t, 4)
-	s.Gate = marshalTestGate(true)
 	model := s.Model.(marshalFakeModel)
 	for i := range model.draft.Tasks {
 		model.draft.Tasks[i].DependsOn = nil
@@ -103,12 +102,12 @@ func TestQuotaResetStaggersNewLaunches(t *testing.T) {
 	// What a waiting task shows: the first start goes at once, the next
 	// waits for its retry time on the recovering provider.
 	first := f.run.Tasks[0]
-	adm, keys, rampCap := f.s.recoveryAdmission(t.Context(), f.s.Gate, f.run, first, nil, t0)
+	adm, keys, rampCap := f.s.recoveryAdmission(t.Context(), f.run, first, nil, t0)
 	if !adm.Allowed || rampCap != 4 {
 		t.Fatalf("first admission = %+v cap %d, want allowed under the codex cap", adm, rampCap)
 	}
 	undo := f.s.takeRecoveryStarts(keys, t0, rampCap)
-	adm, _, _ = f.s.recoveryAdmission(t.Context(), f.s.Gate, f.run, f.run.Tasks[1], []MarshalDispatch{{TaskID: first.PlanTaskID}}, t0)
+	adm, _, _ = f.s.recoveryAdmission(t.Context(), f.run, f.run.Tasks[1], []MarshalDispatch{{TaskID: first.PlanTaskID}}, t0)
 	if adm.Allowed || adm.Code != AdmissionRecoveryRamp || adm.Provider != "codex" || adm.RetryAt == nil || !adm.RetryAt.Equal(t0.Add(recoveryInterval)) || adm.EffectiveCap != 12 {
 		t.Fatalf("second admission = %+v, want held by the recovery pace until t0+5s", adm)
 	}
@@ -153,7 +152,7 @@ func TestAdmissionHonorsResourceAndHeldSlots(t *testing.T) {
 
 	// A running worker and an approval that keeps its live worker fill the
 	// temporary host lane cap.
-	adm, _, _ := f.s.recoveryAdmission(t.Context(), f.s.Gate, run, run.Tasks[2], nil, f.now)
+	adm, _, _ := f.s.recoveryAdmission(t.Context(), run, run.Tasks[2], nil, f.now)
 	if adm.Allowed || adm.Code != AdmissionCapacity || adm.EffectiveCap != 2 ||
 		!slices.Equal(adm.BlockingTaskIDs, []string{run.Tasks[0].PlanTaskID, run.Tasks[1].PlanTaskID}) {
 		t.Fatalf("admission = %+v, want held by the lanes in use", adm)
@@ -161,11 +160,11 @@ func TestAdmissionHonorsResourceAndHeldSlots(t *testing.T) {
 
 	// A launch reserved in this round counts like a running one.
 	run.Tasks[1].Process05WaitApprovalID = ""
-	adm, _, _ = f.s.recoveryAdmission(t.Context(), f.s.Gate, run, run.Tasks[2], []MarshalDispatch{{TaskID: run.Tasks[3].PlanTaskID}}, f.now)
+	adm, _, _ = f.s.recoveryAdmission(t.Context(), run, run.Tasks[2], []MarshalDispatch{{TaskID: run.Tasks[3].PlanTaskID}}, f.now)
 	if adm.Allowed || adm.Code != AdmissionCapacity {
 		t.Fatalf("admission = %+v, want the reserved launch counted", adm)
 	}
-	adm, _, _ = f.s.recoveryAdmission(t.Context(), f.s.Gate, run, run.Tasks[2], nil, f.now)
+	adm, _, _ = f.s.recoveryAdmission(t.Context(), run, run.Tasks[2], nil, f.now)
 	if !adm.Allowed || adm.EffectiveCap != 2 {
 		t.Fatalf("admission = %+v, want one free lane", adm)
 	}
@@ -190,13 +189,13 @@ func TestResetScopeAndUnknownUsageFailClosed(t *testing.T) {
 	t0 := f.now
 	run := f.run
 	run.Tasks = slices.Clone(f.run.Tasks)
-	_, keys, rampCap := f.s.recoveryAdmission(t.Context(), f.s.Gate, run, run.Tasks[0], nil, t0)
+	_, keys, rampCap := f.s.recoveryAdmission(t.Context(), run, run.Tasks[0], nil, t0)
 	f.s.takeRecoveryStarts(keys, t0, rampCap)
 
 	// Another provider is not paced by codex's recovery.
 	other := run.Tasks[1]
 	other.Worker = "claude"
-	if adm, _, _ := f.s.recoveryAdmission(t.Context(), f.s.Gate, run, other, []MarshalDispatch{{TaskID: run.Tasks[0].PlanTaskID}}, t0); !adm.Allowed {
+	if adm, _, _ := f.s.recoveryAdmission(t.Context(), run, other, []MarshalDispatch{{TaskID: run.Tasks[0].PlanTaskID}}, t0); !adm.Allowed {
 		t.Fatalf("claude admission = %+v, want allowed", adm)
 	}
 	// One model's reset paces only that model.
@@ -243,7 +242,7 @@ func TestResetScopeAndUnknownUsageFailClosed(t *testing.T) {
 	}
 	// Without a recorded limit an unknown reading holds nothing.
 	ResetProviderCooldowns()
-	if adm, _, _ := g.s.recoveryAdmission(t.Context(), g.s.Gate, g.run, g.run.Tasks[0], nil, g.now); !adm.Allowed {
+	if adm, _, _ := g.s.recoveryAdmission(t.Context(), g.run, g.run.Tasks[0], nil, g.now); !adm.Allowed {
 		t.Fatalf("admission = %+v, want allowed without a reset", adm)
 	}
 }

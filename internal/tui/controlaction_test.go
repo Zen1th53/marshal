@@ -39,7 +39,6 @@ type fakeAuthority struct {
 	decisions   int32
 	rollbacks   int32
 	checkpoints int32
-	ultraAsks   int32
 
 	run       execution.ExecutionRun
 	runErr    error
@@ -50,7 +49,6 @@ type fakeAuthority struct {
 	plan      PlanState
 	goal      model.GoalContract
 	entitled  bool
-	ultraErr  error
 
 	// The two preferences the workspace owns.
 	autonomyMode   string
@@ -635,28 +633,21 @@ func (f *fakeAuthority) GCArtifacts(_ context.Context, dryRun bool) (int, error)
 	return removed, nil
 }
 
-func (f *fakeAuthority) SetULTRAExecutionPreference(_ context.Context, enabled bool) error {
+func (f *fakeAuthority) SetAutonomyMode(_ context.Context, mode string) error {
+	atomic.AddInt32(&f.modeWrites, 1)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.preference = enabled
+	if f.modeErr != nil {
+		return f.modeErr
+	}
+	f.autonomyMode = mode
 	return nil
 }
 
-func (f *fakeAuthority) ULTRAExecutionPreference(context.Context) (bool, error) {
+func (f *fakeAuthority) AutonomyMode(context.Context) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.preference, nil
-}
-
-func (f *fakeAuthority) RequestULTRA(context.Context) error {
-	atomic.AddInt32(&f.ultraAsks, 1)
-	return f.ultraErr
-}
-
-func (f *fakeAuthority) ULTRAEntitled() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.entitled
+	return f.autonomyMode, nil
 }
 
 // System readers keep fakeAuthority conformant with ControlAuthority.  Their

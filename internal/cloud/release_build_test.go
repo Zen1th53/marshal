@@ -103,9 +103,9 @@ func TestDevelopmentBuildRegistersNothing(t *testing.T) {
 	if ok || err != nil {
 		t.Fatalf("dev build registered: %v %v", ok, err)
 	}
-	cancel := StartInstallationHeartbeat(context.Background(), cfg, t.TempDir(), "0.2.0", &ActiveMode{})
+	cancel := StartInstallationHeartbeat(context.Background(), cfg, t.TempDir(), "0.2.0")
 	cancel()
-	cancel = StartInstallationTelemetry(context.Background(), cfg, t.TempDir(), "0.2.0", &ActiveMode{})
+	cancel = StartInstallationTelemetry(context.Background(), cfg, t.TempDir(), "0.2.0")
 	cancel()
 	if calls.Load() != 0 {
 		t.Fatal("traffic sent")

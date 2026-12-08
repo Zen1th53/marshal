@@ -13,7 +13,7 @@ func activeDispatchTaskIDs(run marshal.Run, candidate marshal.Task, launched []M
 	seen := map[string]bool{candidate.PlanTaskID: true}
 	var ids []string
 	for _, other := range run.Tasks {
-		if (other.State == marshal.Dispatched || other.StaleProcessExitUnverified) && !seen[other.PlanTaskID] {
+		if holdsWorkerSlot(other, candidate) && !seen[other.PlanTaskID] {
 			seen[other.PlanTaskID] = true
 			ids = append(ids, other.PlanTaskID)
 		}
@@ -28,9 +28,9 @@ func activeDispatchTaskIDs(run marshal.Run, candidate marshal.Task, launched []M
 }
 
 // EvaluateDispatchAdmission evaluates whether candidate task t can launch
-// concurrently under gate in the governed edition, where Process 05 governed
+// concurrently in the governed edition, where Process 05 governed
 // tasks always dispatch serially.
-func EvaluateDispatchAdmission(gate marshal.CapabilityGate, run marshal.Run, t marshal.Task, taskIdx int, launched ...MarshalDispatch) DispatchAdmission {
+func EvaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, launched ...MarshalDispatch) DispatchAdmission {
 	taskID := safeAdmissionTaskID(t.PlanTaskID)
 	if adm, blocked := unmergedDependencyAdmission(run, t); blocked {
 		return adm
@@ -67,27 +67,27 @@ func EvaluateDispatchAdmission(gate marshal.CapabilityGate, run marshal.Run, t m
 			}
 		}
 	}
-	policy := marshal.TierPolicy(gate, run.Settings)
-	if len(activeIDs) >= policy.Concurrency {
-		code := DispatchAdmissionCode("")
-		if policy.Tier != marshal.Ultra {
-			code = AdmissionStandardTier
+	limits, globalCap := marshal.EffectiveWorkerLimits(run.Settings)
+	if len(activeIDs) >= globalCap {
+		return DispatchAdmission{Code: AdmissionCapacity, Reason: "global concurrency reached", TaskID: taskID, BlockingTaskIDs: safeAdmissionTaskIDs(activeIDs)}
+	}
+	provider := normalizeProvider(t.Worker)
+	var sameProvider []string
+	for _, id := range activeIDs {
+		if i := taskIndex(run, id); i >= 0 && normalizeProvider(run.Tasks[i].Worker) == provider {
+			sameProvider = append(sameProvider, id)
 		}
-		return DispatchAdmission{
-			Allowed:         false,
-			Code:            code,
-			Reason:          "dispatch concurrency reached",
-			TaskID:          taskID,
-			BlockingTaskIDs: safeAdmissionTaskIDs(activeIDs),
-		}
+	}
+	if len(sameProvider) >= workerProviderLimit(limits, provider) {
+		return DispatchAdmission{Code: AdmissionCapacity, Reason: "provider concurrency reached", TaskID: taskID, BlockingTaskIDs: safeAdmissionTaskIDs(sameProvider)}
 	}
 	return DispatchAdmission{Allowed: true, TaskID: taskID}
 }
 
-func canLaunchCandidate(gate marshal.CapabilityGate, run marshal.Run, t marshal.Task, launched []MarshalDispatch) (bool, bool) {
-	adm := EvaluateDispatchAdmission(gate, run, t, taskIndex(run, t.PlanTaskID), launched...)
+func canLaunchCandidate(run marshal.Run, t marshal.Task, launched []MarshalDispatch) (bool, bool) {
+	adm := EvaluateDispatchAdmission(run, t, taskIndex(run, t.PlanTaskID), launched...)
 	if !adm.Allowed {
-		return false, true
+		return false, adm.Code == AdmissionSerialPlan
 	}
 	return true, false
 }
@@ -96,8 +96,8 @@ func shouldStopAfterLaunch(run marshal.Run, t marshal.Task) bool {
 	return run.Process05Bound && t.Mode == marshal.Governed
 }
 
-func checkDispatchAdmission(gate marshal.CapabilityGate, run marshal.Run, t marshal.Task, taskIdx int) error {
-	adm := EvaluateDispatchAdmission(gate, run, t, taskIdx)
+func checkDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int) error {
+	adm := EvaluateDispatchAdmission(run, t, taskIdx)
 	if !adm.Allowed {
 		return &DispatchAdmissionError{Admission: adm}
 	}
@@ -116,18 +116,14 @@ func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, tas
 	if i < 0 {
 		return errors.New("collected task is missing")
 	}
-	if run.Tasks[i].State != marshal.HandedIn {
+	if run.Tasks[i].State != marshal.HandedIn || run.State == marshal.AwaitingUser {
 		return nil
 	}
 	_, err = s.Review(ctx, runID, taskID, zeroMarshalCharge())
 	return err
 }
 
-func serialProcess05Base(_ marshal.CapabilityGate, run marshal.Run) bool { return run.Process05Bound }
-
-func shouldStopAfterLaunchGate(_ marshal.CapabilityGate, run marshal.Run, t marshal.Task) bool {
-	return shouldStopAfterLaunch(run, t)
-}
+func serialProcess05Base(run marshal.Run) bool { return run.Process05Bound }
 
 func pauseReturnedProcess05Task(_ *marshal.Run, _ marshal.Task) {}
 

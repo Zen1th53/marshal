@@ -4,7 +4,6 @@ package tui
 
 import (
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -147,13 +146,7 @@ func TestPTYTabCompletesWithoutExecuting(t *testing.T) {
 	}
 }
 
-// Use the execution badge where entitlement is active and the runtime state elsewhere.
-func freshPTYStatusMarker() string {
-	if statepath.PublicEngine {
-		return "│ ULTRA ACTIVE"
-	}
-	return "NEEDS_INPUT"
-}
+func freshPTYStatusMarker() string { return "MANUAL" }
 
 // Test B: Tab many times must not accumulate chrome.
 func TestPTYRepeatedTabKeepsOneComposerAndStatusline(t *testing.T) {

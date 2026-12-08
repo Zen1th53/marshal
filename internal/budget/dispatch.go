@@ -15,8 +15,9 @@ const (
 	ProcessVerification Process = "PROCESS_06"
 )
 
-// CallRequest is a pre-dispatch reservation. Optional token and cost bounds
-// are accounting data.
+// CallRequest is a pre-dispatch reservation. Bounds are provider-enforced
+// upper bounds for this call, never estimates or account quota. Unknown bounds
+// refuse a call under the corresponding token/cost ceiling.
 type CallRequest struct {
 	RunID      string        `json:"run_id,omitempty"`
 	Key        string        `json:"key"`
@@ -38,6 +39,30 @@ func CheckDispatch(l BudgetLimit, c ConsumedBudget, r CallRequest) error {
 
 	if r.Key == "" || len(r.Key) > 256 || len(r.RunID) > 256 || r.Process != ProcessBuild && r.Process != ProcessVerification || r.Handoffs < 0 || r.Duration < 0 || r.MaxTokens != nil && *r.MaxTokens < 0 || r.MaxCostUSD != nil && (*r.MaxCostUSD < 0 || math.IsNaN(*r.MaxCostUSD) || math.IsInf(*r.MaxCostUSD, 0)) {
 		return fmt.Errorf("%w: invalid call reservation", model.ErrInvalid)
+	}
+	tokens := c.TotalTokens
+	if c.ReservedTotalTokens != nil && (tokens == nil || *c.ReservedTotalTokens > *tokens || c.UnreportedTokens) {
+		tokens = c.ReservedTotalTokens
+	}
+	cost := c.CostUSD
+	if c.ReservedCostUSD != nil && (cost == nil || *c.ReservedCostUSD > *cost || c.UnreportedCost) {
+		cost = c.ReservedCostUSD
+	}
+	if l.MaxTotalTokens != nil {
+		if tokens == nil || c.UnreportedTokens && c.ReservedTotalTokens == nil || r.MaxTokens == nil {
+			return fmt.Errorf("%s: token usage or next-call bound UNKNOWN", model.ReasonBudgetExhaustedTokens)
+		}
+		if *tokens < 0 || *r.MaxTokens > *l.MaxTotalTokens || *tokens > *l.MaxTotalTokens-*r.MaxTokens {
+			return fmt.Errorf("%s: token ceiling would be exceeded", model.ReasonBudgetExhaustedTokens)
+		}
+	}
+	if l.MaxCostUSD != nil {
+		if cost == nil || c.UnreportedCost && c.ReservedCostUSD == nil || r.MaxCostUSD == nil {
+			return fmt.Errorf("%s: cost usage or next-call bound UNKNOWN", model.ReasonBudgetExhaustedCost)
+		}
+		if *cost < 0 || math.IsNaN(*cost) || math.IsInf(*cost, 0) || *r.MaxCostUSD > *l.MaxCostUSD || *cost > *l.MaxCostUSD-*r.MaxCostUSD {
+			return fmt.Errorf("%s: cost ceiling would be exceeded", model.ReasonBudgetExhaustedCost)
+		}
 	}
 	if l.MaxModelCalls > 0 {
 		ceiling := l.MaxModelCalls

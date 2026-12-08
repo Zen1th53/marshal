@@ -303,3 +303,51 @@ func TestSuccessRequiresAllCriteriaMet(t *testing.T) {
 		t.Fatalf("expected reason GOAL_ACHIEVED, got %v", term.ReasonCode)
 	}
 }
+
+func TestTokenLimitProducesResumablePartialWithCheckpoint(t *testing.T) {
+	ctx := context.Background()
+	eval := budget.NewEvaluator()
+	tracker := budget.NewTracker()
+
+	toks1 := int64(6000)
+	toks2 := int64(5000)
+	tracker.RecordUsage(adapter.Usage{
+		Reported:    true,
+		TotalTokens: &toks1,
+	}, 2*time.Second, false, false)
+
+	tracker.RecordUsage(adapter.Usage{
+		Reported:    true,
+		TotalTokens: &toks2,
+	}, 3*time.Second, true, false)
+
+	maxToks := int64(10000)
+	limits := budget.BudgetLimit{
+		MaxTotalTokens: &maxToks,
+	}
+
+	goal := model.GoalContract{
+		ID:                 "goal-exh-1",
+		SessionID:          "sess-exh-1",
+		Revision:           1,
+		UnderstandingState: model.GoalReady,
+	}
+
+	coverage := epistemic.CoverageReport{}
+	ckptID := "ckpt-durable-999"
+
+	term := eval.EvaluateTermination(ctx, goal, nil, coverage, tracker, limits, false, ckptID)
+
+	if term.State != budget.StatePartial {
+		t.Fatalf("expected state PARTIAL on budget exhaustion, got %v", term.State)
+	}
+	if term.ReasonCode != budget.ReasonBudgetExhaustedTokens {
+		t.Fatalf("expected reason BUDGET_EXHAUSTED_TOKENS, got %v", term.ReasonCode)
+	}
+	if term.CheckpointID != ckptID {
+		t.Fatalf("expected checkpoint %s, got %s", ckptID, term.CheckpointID)
+	}
+	if term.ConsumedBudget.TotalTokens == nil || *term.ConsumedBudget.TotalTokens != 11000 {
+		t.Fatalf("expected 11000 consumed tokens, got %v", term.ConsumedBudget.TotalTokens)
+	}
+}

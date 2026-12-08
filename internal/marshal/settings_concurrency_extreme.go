@@ -26,7 +26,7 @@ func (s Settings) validateConcurrencySettings() error {
 
 // EffectiveWorkerLimits is the dispatch capacity, including unconfigured defaults.
 func EffectiveWorkerLimits(s Settings) (map[string]int, int) {
-	limits := map[string]int{"codex": 4, "claude": 2, "agy": 4, "opencode": 4}
+	limits := defaultProviderLimits()
 	for p, n := range map[string]int{"codex": s.ProviderLimits.Codex, "claude": s.ProviderLimits.Claude, "agy": s.ProviderLimits.Agy, "opencode": s.ProviderLimits.OpenCode} {
 		if n > 0 {
 			limits[p] = n
@@ -34,7 +34,7 @@ func EffectiveWorkerLimits(s Settings) (map[string]int, int) {
 	}
 	cap := s.GlobalCap
 	if cap == 0 {
-		cap = 12
+		cap = defaultGlobalWorkerCap
 	}
 	return limits, cap
 }

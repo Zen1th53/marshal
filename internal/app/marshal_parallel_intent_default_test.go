@@ -15,28 +15,15 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
-type governedUltraGate struct {
-	enabled bool
-}
-
-func (governedUltraGate) Capability(name string) bool { return name == marshal.CapabilityMarshal }
-func (g governedUltraGate) ExecutionEnabled() bool    { return g.enabled }
-
 func TestGovernedProcess05StillDispatchesSerially(t *testing.T) {
-	gate := governedUltraGate{enabled: true}
 	settings := marshal.DefaultSettings()
-	if marshal.TierPolicy(gate, settings).Tier != marshal.Ultra {
-		t.Fatal("fixture gate did not enable ULTRA")
-	}
 
 	// Governed edition drafts keep plan.ModeStandard even under an active ULTRA gate.
-	if mode := EffectiveDraftPlanMode(gate, settings); mode != plan.ModeStandard {
+	if mode := draftPlanMode(); mode != plan.ModeStandard {
 		t.Fatalf("governed EffectiveDraftPlanMode = %q, want %q", mode, plan.ModeStandard)
 	}
 	cli := &MarshalCLI{
 		ProjectID: "PROJECT-0123456789abcdef0123456789abcdef",
-		Gate:      gate,
-		Settings:  settings,
 	}
 	var prop marshalTaskProposal
 	if err := json.Unmarshal([]byte(`{"tasks":[`+
@@ -85,31 +72,31 @@ func TestGovernedProcess05StillDispatchesSerially(t *testing.T) {
 			{PlanTaskID: "b", Mode: marshal.Governed, Worker: "claude", Files: []string{"b.txt"}, State: marshal.Queued},
 		},
 	}
-	bindPrivateProcess05Tier(&run, approved)
+	bindPrivateProcess05Parallel(&run, approved)
 	if run.Process05Parallel {
-		t.Fatal("governed bindPrivateProcess05Tier enabled Process05Parallel")
+		t.Fatal("governed bindPrivateProcess05Parallel enabled Process05Parallel")
 	}
 
 	// Even if Process05Parallel were set true, governed Process 05 still dispatches serially with serial_plan.
 	run.Process05Parallel = true
-	if !shouldStopAfterLaunchGate(gate, run, run.Tasks[0]) {
+	if !shouldStopAfterLaunch(run, run.Tasks[0]) {
 		t.Fatal("governed Process 05 launch did not stop ready batch")
 	}
-	admQueued := EvaluateDispatchAdmission(gate, run, run.Tasks[1], 1)
+	admQueued := EvaluateDispatchAdmission(run, run.Tasks[1], 1)
 	if admQueued.Allowed || admQueued.Code != AdmissionSerialPlan || !slices.Equal(admQueued.BlockingTaskIDs, []string{"a"}) {
 		t.Fatalf("governed Process 05 admitted successor before predecessor merged: %+v", admQueued)
 	}
-	if can, stop := canLaunchCandidate(gate, run, run.Tasks[1], nil); can || !stop {
+	if can, stop := canLaunchCandidate(run, run.Tasks[1], nil); can || !stop {
 		t.Fatalf("canLaunchCandidate = (%v,%v), want (false,true)", can, stop)
 	}
 	run.Tasks[0].State = marshal.Dispatched
-	err = checkDispatchAdmission(gate, run, run.Tasks[1], 1)
+	err = checkDispatchAdmission(run, run.Tasks[1], 1)
 	var admErr *DispatchAdmissionError
 	if !errors.As(err, &admErr) || admErr.Admission.Code != AdmissionSerialPlan || !slices.Equal(admErr.Admission.BlockingTaskIDs, []string{"a"}) {
 		t.Fatalf("checkDispatchAdmission = %v, want *DispatchAdmissionError(serial_plan)", err)
 	}
 	run.Tasks[0].State = marshal.Merged
-	if err := checkDispatchAdmission(gate, run, run.Tasks[1], 1); err != nil {
+	if err := checkDispatchAdmission(run, run.Tasks[1], 1); err != nil {
 		t.Fatalf("merged predecessor still blocked successor: %v", err)
 	}
 
@@ -117,13 +104,11 @@ func TestGovernedProcess05StillDispatchesSerially(t *testing.T) {
 	run.Process05Bound = false
 	run.Tasks[0].State = marshal.Dispatched
 	run.Tasks[1].State = marshal.Queued
-	stdGate := governedUltraGate{enabled: false}
-	stdAdm := EvaluateDispatchAdmission(stdGate, run, run.Tasks[1], 1)
-	if stdAdm.Allowed || stdAdm.Code != AdmissionStandardTier || !slices.Equal(stdAdm.BlockingTaskIDs, []string{"a"}) {
-		t.Fatalf("standard tier admission = %+v, want standard_tier", stdAdm)
+	if adm := EvaluateDispatchAdmission(run, run.Tasks[1], 1); !adm.Allowed {
+		t.Fatalf("independent batch task refused: %+v", adm)
 	}
 	run.Tasks[1].DependsOn = []string{"a"}
-	depAdm := EvaluateDispatchAdmission(gate, run, run.Tasks[1], 1)
+	depAdm := EvaluateDispatchAdmission(run, run.Tasks[1], 1)
 	if depAdm.Allowed || depAdm.Code != AdmissionDependencyUnmerged || !slices.Equal(depAdm.BlockingTaskIDs, []string{"a"}) {
 		t.Fatalf("dependency admission = %+v, want dependency_unmerged", depAdm)
 	}

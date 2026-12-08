@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -13,7 +14,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const goalLimitsUsage = "Usage: /budget [set calls=<positive integer> duration=<duration such as 30m>|clear]"
+const goalLimitsUsage = "Usage: /budget [set calls=<positive integer> duration=<duration such as 30m> tokens=<n> cost=<USD> handoffs=<n> reserve=<n>|clear]"
 
 func (h *CommandHandler) handleGoalLimits(ctx context.Context, args []string) (string, error) {
 	a, ok := h.ws.controlSource().Authority.(*runtimeControlAuthority)
@@ -36,14 +37,14 @@ func (h *CommandHandler) handleGoalLimits(ctx context.Context, args []string) (s
 		limits = *goal.BudgetLimits
 	}
 	if len(args) == 0 {
-		return formatGoalLimits(limits) + "\n" + goalLimitsUsage, nil
+		return formatGoalLimits(limits) + h.goalBudgetConsumption(ctx) + "\n" + goalLimitsUsage, nil
 	}
 	switch strings.ToLower(args[0]) {
 	case "clear":
 		if len(args) != 1 {
 			return goalLimitsUsage, nil
 		}
-		limits.MaxModelCalls, limits.MaxDuration, limits.VerificationReserveCalls = 0, 0, 0
+		limits = model.BudgetLimit{}
 	case "set":
 		if len(args) < 2 {
 			return goalLimitsUsage, nil
@@ -66,6 +67,30 @@ func (h *CommandHandler) handleGoalLimits(ctx context.Context, args []string) (s
 					return goalLimitsUsage, nil
 				}
 				limits.MaxDuration = duration
+			case "tokens":
+				n, err := strconv.ParseInt(value, 10, 64)
+				if err != nil || n <= 0 {
+					return "Budget limits were NOT changed: tokens must be a positive whole number.", nil
+				}
+				limits.MaxTotalTokens = &n
+			case "cost":
+				f, err := strconv.ParseFloat(value, 64)
+				if err != nil || f <= 0 || math.IsNaN(f) || math.IsInf(f, 0) {
+					return "Budget limits were NOT changed: cost must be a positive number.", nil
+				}
+				limits.MaxCostUSD = &f
+			case "handoffs":
+				n, err := strconv.Atoi(value)
+				if err != nil || n <= 0 {
+					return "Budget limits were NOT changed: handoffs must be a positive whole number.", nil
+				}
+				limits.MaxHandoffs = n
+			case "reserve":
+				n, err := strconv.Atoi(value)
+				if err != nil || n <= 0 {
+					return "Budget limits were NOT changed: reserve must be a positive whole number.", nil
+				}
+				limits.VerificationReserveCalls = n
 			default:
 				return goalLimitsUsage, nil
 			}
@@ -74,7 +99,6 @@ func (h *CommandHandler) handleGoalLimits(ctx context.Context, args []string) (s
 		return goalLimitsUsage, nil
 	}
 
-	limits.MaxTotalTokens, limits.MaxCostUSD = nil, nil
 	envelope := app.CommandEnvelope{
 		ProjectID: a.runtime.ProjectIdentity(), SessionID: goal.SessionID, TargetID: goal.ID,
 		ExpectedVersion: goal.Revision, IdempotencyKey: uuid.NewString(),
@@ -95,5 +119,31 @@ func formatGoalLimits(limits model.BudgetLimit) string {
 	if limits.MaxDuration != 0 {
 		duration = limits.MaxDuration.String()
 	}
-	return fmt.Sprintf("Goal limits: model calls %s, wall time %s.", calls, duration)
+	var text strings.Builder
+	fmt.Fprintf(&text, "Goal limits: model calls %s, wall time %s.", calls, duration)
+	if limits.MaxTotalTokens != nil {
+		fmt.Fprintf(&text, " Tokens: %d.", *limits.MaxTotalTokens)
+	}
+	if limits.MaxCostUSD != nil {
+		fmt.Fprintf(&text, " Cost: $%g.", *limits.MaxCostUSD)
+	}
+	if limits.MaxHandoffs > 0 {
+		fmt.Fprintf(&text, " Handoffs: %d.", limits.MaxHandoffs)
+	}
+	if limits.VerificationReserveCalls > 0 {
+		fmt.Fprintf(&text, " Calls reserved for verification: %d.", limits.VerificationReserveCalls)
+	}
+	return text.String()
+}
+
+func (h *CommandHandler) goalBudgetConsumption(ctx context.Context) string {
+	var b strings.Builder
+	_, runs, err := h.sessionRuns(ctx)
+	if err == nil && len(runs) > 0 {
+		b.WriteString("\nRUN CONSUMPTION (counted by the engine):")
+		for _, run := range runs {
+			fmt.Fprintf(&b, "\n  %s %s: %d model calls, running for %s", run.RunID, run.State, run.BudgetConsumed.ModelCalls, time.Since(run.StartedAt).Round(time.Second))
+		}
+	}
+	return b.String()
 }

@@ -151,28 +151,29 @@ func TestSettingsScopePrecedenceAndFailedWrites(t *testing.T) {
 
 func TestAllThreeDefaultsConsumersAgree(t *testing.T) {
 	s := marshal.DefaultSettings()
-	_, cap := marshal.EffectiveWorkerLimits(s)
+	limits, cap := marshal.EffectiveWorkerLimits(s)
 	board := boardmodel.Project(boardmodel.Snapshot{RunID: "run", Run: marshal.Run{Settings: s}}, nil)
 	if board.Run.LaneCap != cap {
 		t.Fatal(board.Run.LaneCap, cap)
 	}
-	if v, ok := effectiveGlobalCap(s); ok && v != cap {
-		t.Fatal(v, cap)
-	}
-	limits, global := app.WorkerConcurrency(s)
-	if len(limits) > 0 {
-		if global != cap {
-			t.Fatal(global, cap)
-		}
-		for key, value := range limits {
-			if !strings.Contains(formatExtremeSettings(s), fmt.Sprintf("%s-limit %d", key, value)) {
-				t.Fatal(key, value)
-			}
-		}
+	rows := make(map[string]string)
+	for _, row := range settingscatalog.Rows(s, 0) {
+		rows[row.Key] = row.Effective
 	}
 	ready := buildV2Ready(v2MarshalIn{Now: time.Now()})
-	if len(ready.Defaults) == 0 {
-		t.Fatal("initial readiness defaults missing")
+	workers := ""
+	for _, row := range ready.Defaults {
+		if row[0] == "workers" {
+			workers = row[1]
+		}
+	}
+	if rows["global-cap"] != fmt.Sprint(cap) || !strings.Contains(workers, fmt.Sprintf("total %d", cap)) {
+		t.Fatalf("global cap = %d, settings = %s, readiness = %q", cap, rows["global-cap"], workers)
+	}
+	for provider, limit := range limits {
+		if rows[provider+"-limit"] != fmt.Sprint(limit) || !strings.Contains(workers, fmt.Sprintf("%s %d", provider, limit)) {
+			t.Fatalf("%s limit = %d, settings = %s, readiness = %q", provider, limit, rows[provider+"-limit"], workers)
+		}
 	}
 }
 
@@ -255,16 +256,17 @@ func TestMarshalProposalRefusesWorkMode(t *testing.T) {
 	}
 }
 
-func TestSettingsHideHistoricalGoalBudgets(t *testing.T) {
+func TestSettingsShowStoredGoalBudgets(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	defer w.Close()
 	tokens := int64(123)
 	w.state.Goal = model.GoalContract{ID: "goal", Revision: 1, BudgetLimits: &model.BudgetLimit{MaxTotalTokens: &tokens}}
-	view := settingscatalog.Snapshot{}
+	var view settingscatalog.Snapshot
 	w.addSessionSettings(&view)
 	for _, row := range view.Rows {
-		if strings.HasPrefix(row.Key, "goal-") {
-			t.Errorf("historical goal budget row is still exposed: %s", row.Key)
+		if row.Key == "goal-tokens" && row.Value == "123" && row.Units == "tokens" {
+			return
 		}
 	}
+	t.Fatal("stored goal token ceiling is missing from Settings")
 }

@@ -1,60 +1,34 @@
 package tui
 
 import (
-	"context"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/board/vm"
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
-type blockedBoardSettingsReader struct {
-	ControlAuthority
-	started chan struct{}
-	release chan struct{}
-	once    sync.Once
-}
+func TestBoardPaintUsesCachedSettingsUntilRefresh(t *testing.T) {
+	st, w := settingsWorkspace(t)
+	w.refreshBoardSettings(t.Context())
 
-func (r *blockedBoardSettingsReader) PersistedEntitlementRequest(context.Context) (cloud.RequestObservation, bool, error) {
-	r.once.Do(func() { close(r.started) })
-	<-r.release
-	return cloud.RequestObservation{State: "pending"}, true, nil
-}
-
-func TestBoardPaintUsesCachedSettingsWhileRefreshIsBlocked(t *testing.T) {
-	_, w := settingsWorkspace(t)
-	reader := &blockedBoardSettingsReader{started: make(chan struct{}), release: make(chan struct{})}
-	w.mu.Lock()
-	w.controlOverride = &ControlSource{Authority: reader}
-	w.mu.Unlock()
-	refreshed := make(chan struct{})
-	go func() {
-		defer close(refreshed)
-		w.refreshBoardSettings(t.Context())
-	}()
-	defer func() {
-		close(reader.release)
-		<-refreshed
-	}()
-
-	select {
-	case <-reader.started:
-	case <-time.After(time.Second):
-		t.Fatal("settings refresh did not start")
+	project := w.settingsProjectLocked()
+	settings, err := st.GetMarshalSettings(t.Context(), project)
+	if err != nil {
+		t.Fatal(err)
 	}
-	built := make(chan vm.Board, 1)
-	go func() { built <- w.boardV2() }()
-	select {
-	case b := <-built:
-		if !b.Top.ChooseWorkMode || b.Top.WorkMode != "auto" || b.Mode.RequestStatus != "unknown" {
-			t.Fatalf("cached frame settings: top=%+v mode=%+v", b.Top, b.Mode)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("board paint waited for settings I/O")
+	settings.Value.WorkMode = marshal.WorkModeManual
+	if _, err := st.SetMarshalSettings(t.Context(), project, settings.Value, settings.Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	if top := w.boardV2().Top; top.WorkMode != "auto" || !top.ChooseWorkMode {
+		t.Fatalf("board read work mode before refresh: %+v", top)
+	}
+	w.refreshBoardSettings(t.Context())
+	if top := w.boardV2().Top; top.WorkMode != "manual" || top.ChooseWorkMode {
+		t.Fatalf("board did not pick up refreshed work mode: %+v", top)
 	}
 }
 

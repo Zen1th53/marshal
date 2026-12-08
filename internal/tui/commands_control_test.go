@@ -268,23 +268,89 @@ func TestApproveWithoutIDDisambiguates(t *testing.T) {
 	}
 }
 
-// TestWhyDoesNotInvokeULTRARoutingWithoutEntitlement closes the read-only
-// route-explanation loophole: an expired or absent lease must not leave an
-// ULTRA recommendation visible merely because the local router is present.
-func TestWhyDoesNotInvokeULTRARoutingWithoutEntitlement(t *testing.T) {
+// TestRouteUsesRealULTRARoutingLayer proves /route returns the router's own plan
+// and that operator overrides genuinely change the routing decision.
+func TestRouteUsesRealULTRARoutingLayer(t *testing.T) {
 	_, ws, ctx := newControlWorkspace(t)
 
+	out, err := ws.ExecuteCommand(ctx, "/route")
+	if err != nil {
+		t.Fatalf("/route: %v", err)
+	}
+	if !strings.Contains(out, "ADVISORY ROUTE (current state)") || !strings.Contains(out, "NOT APPLIED") {
+		t.Fatalf("expected current-state route:\n%s", out)
+	}
+	// The default fixed role is developer, which the router maps onto codex.
+	if !strings.Contains(out, "Harness:      codex") {
+		t.Fatalf("expected codex for the developer role:\n%s", out)
+	}
+
+	// A role override must select a different harness through the router.
+	out, err = ws.ExecuteCommand(ctx, "/route role=appsec")
+	if err != nil {
+		t.Fatalf("/route role=appsec: %v", err)
+	}
+	if !strings.Contains(out, "ADVISORY ROUTE RECOMPUTED (role=appsec)") {
+		t.Fatalf("expected recompute banner:\n%s", out)
+	}
+	if !strings.Contains(out, "Harness:      antigravity") {
+		t.Fatalf("expected antigravity for the appsec role:\n%s", out)
+	}
+
+	// A harness preference must be honoured by the router.
+	out, err = ws.ExecuteCommand(ctx, "/route role=architect harness=antigravity")
+	if err != nil {
+		t.Fatalf("/route architect+antigravity: %v", err)
+	}
+	if !strings.Contains(out, "Harness:      antigravity") {
+		t.Fatalf("expected preferred harness honoured:\n%s", out)
+	}
+
+	// Raising risk must change the model the router selects for a developer.
+	lowRisk, err := ws.ExecuteCommand(ctx, "/route role=developer risk=R1")
+	if err != nil {
+		t.Fatalf("/route R1: %v", err)
+	}
+	highRisk, err := ws.ExecuteCommand(ctx, "/route role=developer risk=R3")
+	if err != nil {
+		t.Fatalf("/route R3: %v", err)
+	}
+	if lowRisk == highRisk {
+		t.Fatalf("expected risk to alter the route plan; both were:\n%s", lowRisk)
+	}
+	if !strings.Contains(lowRisk, "Risk input:   R1") || !strings.Contains(highRisk, "Risk input:   R3") {
+		t.Fatalf("expected risk echoed into the plan:\n%s\n---\n%s", lowRisk, highRisk)
+	}
+
+	// Rejected input must not be silently coerced.
+	out, err = ws.ExecuteCommand(ctx, "/route role=nonsense")
+	if err != nil {
+		t.Fatalf("/route invalid role: %v", err)
+	}
+	if !strings.Contains(out, "Invalid role") {
+		t.Fatalf("expected invalid role rejection:\n%s", out)
+	}
+}
+
+// An advisory route must not be persisted or presented as applied runtime state.
+func TestRouteIsExplicitlyAdvisory(t *testing.T) {
+	_, ws, ctx := newControlWorkspace(t)
+
+	routeOut, err := ws.ExecuteCommand(ctx, "/route role=qa")
+	if err != nil {
+		t.Fatalf("/route role=qa: %v", err)
+	}
+	if !strings.Contains(routeOut, "ADVISORY ONLY") {
+		t.Fatalf("route must disclose that it is not applied: %s", routeOut)
+	}
 	out, err := ws.ExecuteCommand(ctx, "/why")
 	if err != nil {
 		t.Fatalf("/why: %v", err)
 	}
-	if !strings.Contains(out, "canonical entitlement is not active") {
-		t.Fatalf("unentitled /why must fail closed, got:\n%s", out)
+	if !strings.HasPrefix(out, "ADVISORY ROUTING EXPLANATION (NOT APPLIED):") {
+		t.Fatalf("/why presented advisory override as applied:\n%s", out)
 	}
-	if strings.Contains(out, "ADVISORY ROUTING EXPLANATION") ||
-		strings.Contains(out, "selected for") {
-		t.Fatalf("unentitled /why invoked the ULTRA router:\n%s", out)
-	}
+
 }
 
 // TestControlCommandsAreRegistered proves each documented command is dispatched

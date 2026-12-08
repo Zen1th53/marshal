@@ -23,7 +23,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -41,14 +40,7 @@ type runtimeControlAuthority struct {
 	store           *store.Store
 	localControl    *app.LocalControl
 	localControlErr error
-	// gate is the canonical ULTRA authority. It is read live rather than
-	// captured, because the Cloud handshake completes after the workspace is
-	// built.
-	gate func() *cloud.Gate
-	// requestULTRA asks the Cloud for an entitlement through the canonical
-	// client. It is a function so the workspace supplies its own wiring.
-	requestULTRA func(ctx context.Context) error
-	sessionID    string
+	sessionID       string
 	// projectID is the canonical project identity the plan and execution
 	// services are keyed by.
 	projectID projectid.ID
@@ -60,8 +52,8 @@ type runtimeControlAuthority struct {
 	// The workspace owns the two mode preferences, per the frozen specs.
 	// They are functions rather than a pointer so the adapter reaches the
 	// live workspace state under its own lock.
-	setPreference func(enabled bool) error
-	preference    func() bool
+	setMode       func(mode string) error
+	mode          func() string
 	requestExit   func() error
 	exitRequested func() bool
 	// replaceRuntime updates the workspace after a stopped-runtime restore.
@@ -442,47 +434,23 @@ func (a *runtimeControlAuthority) ImportTasks(ctx context.Context, tasks []model
 	return result.Added, nil
 }
 
-// SetULTRAExecutionPreference records the preference on the workspace.
+// SetAutonomyMode records the session's autonomy preference.
 //
-// It is not an authority: the gate decides entitlement, and this flag changes
-// nothing without one.
-func (a *runtimeControlAuthority) SetULTRAExecutionPreference(ctx context.Context, enabled bool) error {
-	if a.setPreference == nil {
-		return errors.New("no workspace is attached to record the preference")
+// The frozen spec names tui.Workspace as the canonical owner of this
+// preference, so it is written there — the same field the prompt and the
+// status line read, which is what makes the change observable.
+func (a *runtimeControlAuthority) SetAutonomyMode(ctx context.Context, mode string) error {
+	if a.setMode == nil {
+		return errors.New("no workspace is attached to record the autonomy mode")
 	}
-	return a.setPreference(enabled)
+	return a.setMode(mode)
 }
 
-func (a *runtimeControlAuthority) ULTRAExecutionPreference(ctx context.Context) (bool, error) {
-	if a.preference == nil {
-		return false, errors.New("no workspace is attached to read the preference")
+func (a *runtimeControlAuthority) AutonomyMode(ctx context.Context) (string, error) {
+	if a.mode == nil {
+		return "", errors.New("no workspace is attached to read the autonomy mode")
 	}
-	return a.preference(), nil
-}
-
-// RequestULTRA asks the Community Cloud through the canonical client.
-//
-// There is deliberately no local fallback: if no requester is wired, this
-// refuses rather than pretending an entitlement was granted.
-func (a *runtimeControlAuthority) RequestULTRA(ctx context.Context) error {
-	if a.requestULTRA == nil {
-		return errors.New(
-			"no Community Cloud client is configured for this installation, so no " +
-				"entitlement can be requested")
-	}
-	return a.requestULTRA(ctx)
-}
-
-// ULTRAEntitled asks the canonical gate. A nil gate answers no.
-func (a *runtimeControlAuthority) ULTRAEntitled() bool {
-	if a == nil || a.gate == nil {
-		return false
-	}
-	gate := a.gate()
-	if gate == nil {
-		return false
-	}
-	return gate.Entitled()
+	return a.mode(), nil
 }
 
 func (a *runtimeControlAuthority) Plan(ctx context.Context) (PlanState, error) {

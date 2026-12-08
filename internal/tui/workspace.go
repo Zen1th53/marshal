@@ -19,7 +19,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/adapter/codex"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/collaboration"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/harness"
@@ -70,6 +69,9 @@ type Workspace struct {
 	store      *store.Store
 	coord      *collaboration.Coordinator
 	router     *harness.ULTRARouter
+	// lastRoute records an advisory result for the goal revision it used.
+	lastRoute  *routeRecord
+	mode       string
 	projectID  string
 	sessionID  string
 	workDir    string
@@ -94,47 +96,18 @@ type Workspace struct {
 	// services are keyed by.
 	projectIdentity projectid.ID
 	controlOverride *ControlSource
-	// ultraRequest asks the Community Cloud for an entitlement through the
-	// canonical client. Nil when no Cloud is configured.
-	ultraRequest func(ctx context.Context) error
-	terminal     *Terminal
-	out          io.Writer
+	terminal        *Terminal
+	out             io.Writer
 
-	// ultra is the canonical ULTRA authorization gate, shared with every other
-	// entry path. It is nil until a Cloud session is attached, and a nil gate
-	// answers "not entitled", so the TUI's default remains Standard.
-	ultra *cloud.Gate
 	// marshal holds the active Marshal run and the approvals the person gave
 	// for it in this session. Guarded by mu for creation.
 	marshal *marshalSession
 	// welcomeShown guards the one "Welcome back" notice a resumed run shows, so
 	// a chat pane the dock relaunches never prints a second opening cue.
 	welcomeShown atomic.Bool
-	// ultraExecution is the user's ULTRA Execution preference. It is not an
-	// authority: with no entitlement it changes nothing.
-	ultraExecution bool
-	ultraAdmission sync.Mutex
-	// ultraStopAsked records that /ultra stop asked the person to confirm;
-	// only /ultra stop confirm straight after it turns execution off.
-	ultraStopAsked bool
-	// goalCancelAsked is the exact revision the owner was asked to confirm.
+	// goalCancelAsked is the cancellation /goal cancel <reason> prepared and
+	// /goal cancel confirm may submit once; nil when nothing is pending.
 	goalCancelAsked *pendingGoalCancel
-	// ultraClient and ultraState are what asking for an entitlement needs: the
-	// request is signed with the installation key, so the gate alone is not
-	// enough. Nil when the Cloud is unconfigured, which is why every use
-	// checks first.
-	ultraClient  *cloud.Client
-	ultraState   cloud.State
-	ultraSession string
-	// ultraErr is why authorization did not produce ULTRA, if it did not.
-	// Without it "unavailable" covers both "you were never entitled" and "the
-	// server said 429", which are different problems with different answers —
-	// and the second one leaves a user retyping a password that was never
-	// wrong.
-	ultraErr error
-	// ultraPreferenceErr is cleared after a successful preference reload.
-	ultraPreferenceErr error
-
 	// screen owns in-place frame painting. Without it every redraw appended to
 	// scrollback, so each keystroke left another prompt banner behind.
 	screen *Screen
@@ -473,188 +446,11 @@ type Workspace struct {
 	marshalPicker marshalPickerState
 }
 
-// AttachULTRASession applies authorization and the build's startup preference.
-func (w *Workspace) AttachULTRASession(a cloud.Authorization) {
-	w.AttachULTRA(a.Gate, cloud.ExecutionOnAtStartup)
-	w.AttachULTRARequester(a.Client, a.State, a.SessionID)
-	w.AttachULTRAError(a.Err)
-}
-
-// AttachULTRA wires the canonical ULTRA gate into the workspace.
-//
-// The TUI does not decide entitlement for itself; it asks the same gate the CLI
-// asks. That is what makes "every entry path is gated" a property of the code
-// rather than a convention someone has to remember.
-func (w *Workspace) AttachULTRA(gate *cloud.Gate, executionEnabled bool) {
-	w.ultraAdmission.Lock()
-	defer w.ultraAdmission.Unlock()
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.ultra = gate
-	w.loadUltraPreferenceLocked(executionEnabled)
-	w.state.UltraEntitled = gate.Entitled()
-	w.state.UltraExecution = w.ultraExecution
-}
-
-// AttachULTRARequester supplies what asking for an entitlement needs.
-//
-// Separate from AttachULTRA because a session can hold a verified gate without
-// being able to ask for anything — a client that already has ULTRA has nothing
-// to request — and because the request path needs the installation key, which
-// the gate deliberately does not carry.
-func (w *Workspace) AttachULTRARequester(client *cloud.Client, state cloud.State, sessionID string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.ultraClient = client
-	w.ultraState = state
-	w.ultraSession = sessionID
-	if client == nil {
-		w.ultraRequest = nil
-		return
-	}
-	// Control and the slash-command surface share the same proof-of-possession
-	// client and installation state. The returned status is deliberately not
-	// converted into entitlement: only a subsequently verified signed lease
-	// can change the gate's answer.
-	w.ultraRequest = func(ctx context.Context) error {
-		_, err := client.RequestEntitlement(ctx, state, sessionID)
-		return err
-	}
-}
-
-// AttachULTRAError records why activation failed, so /ultra can say.
-func (w *Workspace) AttachULTRAError(err error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.ultraErr = err
-}
-
-// ultraError returns the activation failure, if there was one.
-func (w *Workspace) ultraError() error {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-	return errors.Join(w.ultraErr, w.ultraPreferenceErr)
-}
-
-// ultraRequester returns what is needed to ask for an entitlement.
-func (w *Workspace) ultraRequester() (*cloud.Client, cloud.State, string) {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-	return w.ultraClient, w.ultraState, w.ultraSession
-}
-
-// ultraGate returns the gate under the workspace lock.
-func (w *Workspace) ultraPreferenceReadErr() error {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-	return w.ultraPreferenceErr
-}
-
-func (w *Workspace) ultraGate() (*cloud.Gate, bool) {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-	return w.ultra, w.ultraExecution
-}
-
-// ULTRAExecutionEnabled reports the current preference for operational mode
-// telemetry. A lease remains mandatory; the preference grants no authority.
-func (w *Workspace) ULTRAExecutionEnabled() bool {
-	_, enabled := w.ultraGate()
-	return enabled
-}
-
-// setUltraExecution records the person's ULTRA Execution preference and
-// withdraws any pending stop question.
-func (w *Workspace) setUltraExecution(enabled bool) error {
-	return w.SetUltraExecution(context.Background(), enabled)
-}
-
-// SetUltraExecution persists starts before publishing them to admissions.
-// Stops always close local admission and report any persistence failure.
-func (w *Workspace) SetUltraExecution(ctx context.Context, enabled bool) error {
-	changed := false
-	defer func() {
-		if changed {
-			mode := "Standard"
-			if enabled {
-				mode = "ULTRA when current entitlement permits"
-			}
-			w.tellMarshal("Execution preference updated: " + mode + ". Apply it at the next admission. Already admitted workers drain with their original collection and review policy; the approved scope and lane binding remain in force.")
-			w.mu.RLock()
-			st, project := w.store, w.ultraProjectLocked()
-			w.mu.RUnlock()
-			if st != nil {
-				if changes, err := st.MarshalSettingsChanges(ctx, project); err == nil {
-					for _, c := range changes {
-						if c.Key == "ultra-execution" {
-							w.publishSettingChange(c)
-							break
-						}
-					}
-				}
-			}
-
-		}
-	}()
-	w.ultraAdmission.Lock()
-	defer w.ultraAdmission.Unlock()
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if enabled && !w.ultra.Entitled() {
-		return errors.New("ULTRA execution requires current entitlement")
-	}
-	var persistErr error
-	if w.store != nil {
-		persistErr = w.store.SetUltraExecutionPreference(ctx, w.ultraProjectLocked(), enabled)
-		if persistErr != nil && enabled {
-			return persistErr
-		}
-	}
-	// Off always closes local admission, even when persistence is unavailable.
-	changed = w.ultraExecution != enabled && persistErr == nil
-	w.ultraExecution = enabled
-	w.state.UltraExecution = enabled
-	w.ultraStopAsked = false
-	return persistErr
-}
-
-func (w *Workspace) ultraProjectLocked() string {
+func (w *Workspace) settingsProjectLocked() string {
 	if w.runtime != nil && w.runtime.Marshal() != nil {
 		return w.runtime.Marshal().ProjectID
 	}
 	return w.projectID
-}
-
-func (w *Workspace) loadUltraPreferenceLocked(fallback bool) {
-	w.ultraExecution = fallback
-	w.ultraPreferenceErr = nil
-	if w.store != nil {
-		preference, err := w.store.GetUltraExecutionPreference(context.Background(), w.ultraProjectLocked())
-		if err != nil {
-			w.ultraExecution = false
-			w.ultraPreferenceErr = err
-		} else if preference != nil {
-			w.ultraExecution = *preference
-		}
-	}
-	w.state.UltraExecution = w.ultraExecution
-}
-
-// askUltraStop records that the person was asked to confirm /ultra stop.
-func (w *Workspace) askUltraStop(asked bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.ultraStopAsked = asked
-}
-
-// takeUltraStop reports whether a stop question is pending and withdraws it,
-// so one question allows one confirmation.
-func (w *Workspace) takeUltraStop() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	asked := w.ultraStopAsked
-	w.ultraStopAsked = false
-	return asked
 }
 
 type pendingGoalCancel struct {
@@ -710,11 +506,11 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 
 	compCtx := CompletionContext{
 		Commands: []string{
-			"/status", "/goal", "/budget", "/inspect", "/approve", "/reject",
-			"/why", "/msg", "/handoff",
-			"/rollback", "/pause", "/resume", "/cancel", "/doctor",
-			"/sandbox", "/memory", "/provider", "/providers", "/harness", "/model", "/models",
-			"/effort", "/ultra", "/marshal", "/backup", "/fingerprint", "/runtime", "/store",
+			"/status", "/mode", "/goal", "/agents", "/claims", "/evidence", "/budget", "/inspect", "/approve", "/reject",
+			"/route", "/why", "/msg", "/handoff",
+			"/checkpoint", "/task", "/export", "/rollback", "/pause", "/resume", "/cancel", "/doctor",
+			"/policy", "/context", "/sandbox", "/memory", "/provider", "/providers", "/harness", "/model", "/models",
+			"/effort", "/marshal", "/backup", "/fingerprint", "/runtime", "/store",
 			"/reinjection", "/alignment", "/optimization", "/verification", "/notify", "/diff", "/review",
 			"/codex", "/claude", "/opencode", "/agy", "/antigravity", "/mcp", "/plugin", "/plugins", "/apply", "/fork",
 			"/permission", "/continue", "/egress", "/roster", "/say", "/approval", "/termination", "/update", "/report", "/?", "/exit",
@@ -731,9 +527,13 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/report"] = []string{"g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
 	compCtx.Subcommands["/store check"] = []string{"quick", "full"}
-	compCtx.Subcommands["/goal"] = []string{"create", "edit", "add-constraint", "rm-constraint", "cancel"}
+	compCtx.Subcommands["/goal"] = []string{"create", "edit", "add-constraint", "rm-constraint", "cancel", "constraints", "version", "diff", "criteria", "donotdo", "progress"}
 	compCtx.Subcommands["/goal cancel"] = []string{"confirm"}
 	compCtx.Subcommands["/budget"] = []string{"set", "clear"}
+	compCtx.Subcommands["/checkpoint"] = []string{"create"}
+	compCtx.Subcommands["/task"] = []string{"create", "assign", "pause", "resume", "cancel", "retry"}
+
+	compCtx.Subcommands["/mode"] = []string{"manual", "auto"}
 	compCtx.Subcommands["/inspect"] = []string{"claim", "evidence", "checkpoint", "task", "handoff", "approval", "agent"}
 	compCtx.Subcommands["/diff"] = []string{"staged", "unstaged", "untracked"}
 	compCtx.Subcommands["/memory"] = operatorMemoryReviewSubcommands([]string{"list", "search", "provenance", "inject", "peers", "review", "request", "allow", "deny"})
@@ -743,13 +543,6 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/memory inject"] = []string{"auto", "system-prompt", "project-doc", "prompt", "off", "preview", "clear"}
 	compCtx.Subcommands["/memory inject preview"] = []string{"claude", "codex", "opencode", "agy", "antigravity"}
 	compCtx.Subcommands["/harness"] = []string{"probe", "status", "select"}
-	if ultraSwitchable {
-		compCtx.Subcommands["/ultra"] = []string{"status", "start", "stop"}
-		if !editionExtreme {
-			compCtx.Subcommands["/ultra"] = append(compCtx.Subcommands["/ultra"], "request")
-		}
-		compCtx.Subcommands["/ultra stop"] = []string{"confirm"}
-	}
 	compCtx.Subcommands["/provider"] = []string{"status", "use", "config"}
 	compCtx.Subcommands["/providers"] = compCtx.Subcommands["/provider"]
 	compCtx.Subcommands["/alignment"] = []string{"scope", "violations", "blast", "deletions", "resolve", "status"}
@@ -824,6 +617,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		store:        st,
 		coord:        collaboration.NewCoordinator(st, nil),
 		router:       harness.NewULTRARouter(nil),
+		mode:         "manual",
 		projectID:    projectID,
 		sessionID:    sessionID,
 		workDir:      cwd,
@@ -836,12 +630,12 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		state: UIState{
 			ProjectID:          projectID,
 			SessionID:          sessionID,
+			SessionMode:        "MANUAL",
 			UnderstandingState: model.GoalNeedsInput,
 			GitStatus:          ProbeGitStatus(cwd),
 			Participants:       participants,
 		},
 	}
-	ws.loadUltraPreferenceLocked(cloud.ExecutionOnAtStartup)
 	ws.completer.ctx.InstallableSkills = ws.readInstallableSkills
 	ws.cmd = NewCommandHandler(ws)
 	// The palette ranks by the Board's focus and selection as it opens, and
@@ -1024,19 +818,9 @@ func (w *Workspace) RefreshState(ctx context.Context) error {
 }
 
 // GetUIState returns a snapshot copy of current UI state.
-// liveStateLocked overlays the live ULTRA gate on the cached state, so every
-// surface derives entitlement, navigation from the gate at render time rather than from a value captured earlier. Callers
-// hold w.mu.
-func (w *Workspace) liveStateLocked() UIState {
-	state := w.state
-	state.UltraEntitled = w.ultra.Entitled()
-	state.UltraExecution = w.ultraExecution
-	return state
-}
-
 func (w *Workspace) GetUIState() UIState {
 	w.mu.RLock()
-	state := w.liveStateLocked()
+	state := w.state
 	w.mu.RUnlock()
 	readiness, _ := w.executionReadiness()
 	state.ReadinessBlocker = readiness.Blocker
@@ -2497,8 +2281,6 @@ func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
 	defer unlockWeb()
 	releaseMemoryReads := w.cmd.prepareOperatorMemoryRuntimeAttach()
 	defer releaseMemoryReads()
-	w.ultraAdmission.Lock()
-	defer w.ultraAdmission.Unlock()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.webAuthority++
@@ -2509,7 +2291,6 @@ func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
 	if runtime != nil {
 		w.store = runtime.Store()
 	}
-	w.loadUltraPreferenceLocked(cloud.ExecutionOnAtStartup)
 	if runtime != nil {
 		runtime.SetEgressAlertSink(w.deliverEgressAlert)
 		runtime.SetPermissionSink(w.queuePermission)
@@ -2730,13 +2511,6 @@ func (w *Workspace) worktreeDigest(ctx context.Context, root string) string {
 	return model.SessionRecoveryDigest(root)
 }
 
-// AttachULTRARequest supplies the canonical entitlement request path.
-func (w *Workspace) AttachULTRARequest(request func(ctx context.Context) error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.ultraRequest = request
-}
-
 // AttachControlSource wires an explicit ControlSource into the workspace,
 // primarily for tests and standalone control plane scenarios.
 func (w *Workspace) AttachControlSource(source *ControlSource) {
@@ -2754,7 +2528,7 @@ func (w *Workspace) controlSource() *ControlSource {
 		return source
 	}
 	runtime, identity := w.runtime, w.projectIdentity
-	request, session, project := w.ultraRequest, w.sessionID, w.projectID
+	session, project := w.sessionID, w.projectID
 	store := w.store
 	w.mu.RUnlock()
 
@@ -2774,22 +2548,20 @@ func (w *Workspace) controlSource() *ControlSource {
 			store:           store,
 			localControl:    localControl,
 			localControlErr: localControlErr,
-			// The gate is read live: the Cloud handshake finishes after the
-			// workspace is built, so a captured gate would report Standard
-			// for the rest of the session.
-			gate: func() *cloud.Gate {
-				w.mu.RLock()
-				defer w.mu.RUnlock()
-				return w.ultra
+			sessionID:       session,
+			projectID:       identity,
+			// Keep the session label in the workspace.
+			setMode: func(mode string) error {
+				w.mu.Lock()
+				defer w.mu.Unlock()
+				w.mode = mode
+				w.state.SessionMode = strings.ToUpper(mode)
+				return nil
 			},
-			requestULTRA:  request,
-			sessionID:     session,
-			projectID:     identity,
-			setPreference: w.setUltraExecution,
-			preference: func() bool {
+			mode: func() string {
 				w.mu.RLock()
 				defer w.mu.RUnlock()
-				return w.ultraExecution
+				return w.mode
 			},
 			requestExit: func() error {
 				w.mu.Lock()
@@ -2858,7 +2630,7 @@ func (w *Workspace) frameLinesFull(cols, rows int) ([]string, int, int) {
 // elsewhere, so no screen paints its own.
 func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, int, int) {
 	w.mu.RLock()
-	state := w.liveStateLocked()
+	state := w.state
 	th := w.theme
 	workDir := w.workDir
 	classic := w.boardClassic
@@ -2927,7 +2699,7 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 // vitalsRow is the vitals row for a screen that is not the Board.
 func (w *Workspace) vitalsRow(th *Theme, cols int) string {
 	w.mu.RLock()
-	state := w.liveStateLocked()
+	state := w.state
 	w.mu.RUnlock()
 	v := boardVisual{theme: th, now: time.Now()}
 	w.fillVitals(&v, state)
@@ -2944,7 +2716,7 @@ func (w *Workspace) vitalsRow(th *Theme, cols int) string {
 // second, divergent layout.
 func (w *Workspace) printBatchFrame(out io.Writer) {
 	w.mu.RLock()
-	state := w.liveStateLocked()
+	state := w.state
 	th := w.theme
 	workDir := w.workDir
 	w.mu.RUnlock()

@@ -174,6 +174,15 @@ func pauseMarshalBudget(run *marshal.Run, result marshal.BudgetResult) {
 	if len(result.PlanExceeded) > 0 {
 		reasons = append(reasons, "plan budget exceeded: "+strings.Join(result.PlanExceeded, ", "))
 	}
+	var unknown []string
+	for _, name := range result.Unknown {
+		if (name == "tokens" && (run.Budget.Tokens.Task > 0 || run.Budget.Tokens.Plan > 0)) || (name == "money" && (run.Budget.Money.Task > 0 || run.Budget.Money.Plan > 0)) {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) > 0 {
+		reasons = append(reasons, "configured budget cannot be evaluated; usage unknown: "+strings.Join(unknown, ", "))
+	}
 	pauseMarshal(run, marshal.Pause{Reason: strings.Join(reasons, "; "), Resolutions: []string{"start a new run with updated budget settings; settings do not change this run"}, Code: marshal.CodeBudget, Action: marshal.PauseResume})
 }
 

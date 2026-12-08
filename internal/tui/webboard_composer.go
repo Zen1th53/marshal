@@ -275,7 +275,7 @@ func (w *Workspace) webLegacyIntent(text string) (store.WebIntent, bool, *webboa
 	m.mu.Unlock()
 	payload, _ := json.Marshal(webboard.SettingPayload{Text: text})
 	w.mu.RLock()
-	project, epoch := w.ultraProjectLocked(), webboard.SettingsEpoch(w.webSettingsFenceLocked())
+	project, epoch := w.settingsProjectLocked(), webboard.SettingsEpoch(w.webSettingsFenceLocked())
 	w.mu.RUnlock()
 	binding := webBindingHash("chat", w.currentAskLaunchID(marshalProposal{}))
 	i := store.WebIntent{ProjectID: project, ProjectEpoch: epoch, Owner: "owner", Session: "browser", RequestID: hex.EncodeToString(id[:]), Digest: webBindingHash(binding, string(payload)), Op: "run/chat.send", Key: runID, TargetKind: "run", Value: string(payload), RunID: runID, AttemptID: binding}

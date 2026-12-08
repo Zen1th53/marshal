@@ -15,6 +15,11 @@ import (
 // The privacy guarantee is structural: there is no field on Event that could
 // hold a prompt, a path or a project name. This test states that as an
 // assertion, so adding such a field fails the build rather than shipping.
+const (
+	testInstallation = "inst-0000000000000001"
+	testSession      = "sess-0000000000000001"
+)
+
 func TestEventCarriesNoFreeFormField(t *testing.T) {
 	allowed := map[string]string{
 		"Kind":           "cloud.EventKind",
@@ -56,8 +61,8 @@ func TestRecordedEventsCarryOnlyClosedValues(t *testing.T) {
 	r := NewReporter(nil, testInstallation, testSession, "1.0.0", nil)
 
 	r.Record(KindAppStart, TelemetryStandard, "")
-	r.Record(KindErrorClass, TelemetryUltra, ErrorNetwork)
-	r.Record(KindHeartbeat, TelemetryUltra, "")
+	r.Record(KindErrorClass, TelemetryStandard, ErrorNetwork)
+	r.Record(KindHeartbeat, TelemetryStandard, "")
 
 	r.mu.Lock()
 	queued := append([]Event(nil), r.queue...)
@@ -70,7 +75,7 @@ func TestRecordedEventsCarryOnlyClosedValues(t *testing.T) {
 		if !validKind(e.Kind) {
 			t.Fatalf("event kind %q is outside the closed set", e.Kind)
 		}
-		if e.Mode != "" && e.Mode != TelemetryStandard && e.Mode != TelemetryUltra {
+		if e.Mode != "" && e.Mode != TelemetryStandard {
 			t.Fatalf("mode %q is outside the closed set", e.Mode)
 		}
 		if e.ErrorClass != "" && !validErrorClass(e.ErrorClass) {
@@ -88,9 +93,7 @@ func TestRecordedEventsCarryOnlyClosedValues(t *testing.T) {
 
 func validKind(k EventKind) bool {
 	switch k {
-	case KindRegistration, KindAppStart, KindHeartbeat, KindModeChange,
-		KindActivationOK, KindActivationFail, KindRenewalOK, KindRenewalFail,
-		KindErrorClass:
+	case KindRegistration, KindAppStart, KindHeartbeat, KindErrorClass:
 		return true
 	}
 	return false
@@ -98,7 +101,7 @@ func validKind(k EventKind) bool {
 
 func validErrorClass(c ErrorClass) bool {
 	switch c {
-	case ErrorNetwork, ErrorAuth, ErrorLeaseExpired, ErrorLeaseInvalid,
+	case ErrorNetwork, ErrorAuth,
 		ErrorRateLimited, ErrorServer, ErrorClient, ErrorSandbox, ErrorUnknown:
 		return true
 	}
@@ -109,7 +112,7 @@ func validErrorClass(c ErrorClass) bool {
 // checking directly rather than trusting the struct definition alone.
 func TestSerialisedPayloadCarriesNothingSensitive(t *testing.T) {
 	r := NewReporter(nil, testInstallation, testSession, "1.0.0", nil)
-	r.Record(KindErrorClass, TelemetryUltra, ErrorLeaseExpired)
+	r.Record(KindErrorClass, TelemetryStandard, ErrorNetwork)
 
 	r.mu.Lock()
 	payload, err := json.Marshal(r.queue)
@@ -144,10 +147,7 @@ func TestClassifyErrorLosesDetail(t *testing.T) {
 		{nil, ""},
 		{ErrUnreachable, ErrorNetwork},
 		{ErrRefused, ErrorAuth},
-		{ErrLeaseExpired, ErrorLeaseExpired},
-		{ErrLeaseSignature, ErrorLeaseInvalid},
-		{ErrLeaseBinding, ErrorLeaseInvalid},
-		{ErrUnknownKey, ErrorLeaseInvalid},
+
 		{ErrState, ErrorClient},
 		{errors.New("failed to open /home/someone/secret-project/main.go"), ErrorUnknown},
 	}
@@ -169,7 +169,7 @@ func TestClassifyErrorLosesDetail(t *testing.T) {
 func TestQueueIsBounded(t *testing.T) {
 	r := NewReporter(nil, testInstallation, testSession, "1.0.0", nil)
 	for i := 0; i < maxQueue*3; i++ {
-		r.Record(KindHeartbeat, TelemetryUltra, "")
+		r.Record(KindHeartbeat, TelemetryStandard, "")
 	}
 	if q := r.Queued(); q != maxQueue {
 		t.Fatalf("queue holds %d, want the bound %d", q, maxQueue)
@@ -236,7 +236,7 @@ func TestFlushSendsQueuedEvents(t *testing.T) {
 	r := NewReporter(client, testInstallation, testSession, "1.0.0", nil)
 
 	for i := 0; i < 10; i++ {
-		r.Record(KindHeartbeat, TelemetryUltra, "")
+		r.Record(KindHeartbeat, TelemetryStandard, "")
 	}
 	if err := r.Flush(context.Background()); err != nil {
 		t.Fatalf("flush: %v", err)
@@ -255,7 +255,7 @@ func TestFlushSplitsOversizedBatches(t *testing.T) {
 	r := NewReporter(client, testInstallation, testSession, "1.0.0", nil)
 
 	for i := 0; i < maxQueue; i++ {
-		r.Record(KindHeartbeat, TelemetryUltra, "")
+		r.Record(KindHeartbeat, TelemetryStandard, "")
 	}
 	if err := r.Flush(context.Background()); err != nil {
 		t.Fatalf("flush: %v", err)
@@ -280,7 +280,7 @@ func TestFailedFlushRequeuesWithinTheBound(t *testing.T) {
 	r := NewReporter(client, testInstallation, testSession, "1.0.0", nil)
 
 	for i := 0; i < 20; i++ {
-		r.Record(KindHeartbeat, TelemetryUltra, "")
+		r.Record(KindHeartbeat, TelemetryStandard, "")
 	}
 	sink.mu.Lock()
 	sink.status = http.StatusServiceUnavailable
@@ -309,8 +309,8 @@ func TestFailedFlushRequeuesWithinTheBound(t *testing.T) {
 // mistake the server would silently drop. The client normalises instead.
 func TestRecordNormalisesErrorClass(t *testing.T) {
 	r := NewReporter(nil, testInstallation, testSession, "1.0.0", nil)
-	r.Record(KindHeartbeat, TelemetryUltra, ErrorNetwork) // class on a non-error
-	r.Record(KindErrorClass, TelemetryUltra, "")          // no class on an error
+	r.Record(KindHeartbeat, TelemetryStandard, ErrorNetwork) // class on a non-error
+	r.Record(KindErrorClass, TelemetryStandard, "")          // no class on an error
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -333,7 +333,7 @@ func TestReporterConcurrentUse(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 100; j++ {
-				r.Record(KindHeartbeat, TelemetryUltra, "")
+				r.Record(KindHeartbeat, TelemetryStandard, "")
 				_ = r.Queued()
 			}
 		}()
@@ -387,7 +387,7 @@ func TestIdleTelemetryWaitsWithoutSpin(t *testing.T) {
 		t.Fatalf("idle reporter reached the server %d times", sink.count())
 	}
 
-	r.Record(KindHeartbeat, TelemetryUltra, "")
+	r.Record(KindHeartbeat, TelemetryStandard, "")
 	closed := make(chan struct{})
 	go func() { r.Close(context.Background()); close(closed) }()
 	select {

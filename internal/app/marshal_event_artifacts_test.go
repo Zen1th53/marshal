@@ -948,12 +948,17 @@ func TestMarshalOversizedEventPreflightExpansionImmutable(t *testing.T) {
 }
 
 // A dispatch whose brief is moved to an artifact keeps only a reference
-// inline. Review reads the dispatched tier from that event, so it must
-// resolve the artifact (a real run stopped with "dispatch tier is missing").
-func TestMarshalOversizedDispatchKeepsTier(t *testing.T) {
+// inline. The hand-in and review still use the run’s review policy.
+func TestMarshalOversizedDispatchCanBeReviewed(t *testing.T) {
 	s := oversizedEventFixture(t)
-	s.Drivers["worker"] = oversizedEventDriver{Driver: s.Drivers["worker"], launch: func(driver.Request) error { return nil }}
-	if _, err := s.Dispatch(t.Context(), "run", "a", oversizedEventBrief(t)); err != nil {
+	fake := s.Model.(marshalFakeModel)
+	fake.review = marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "marshal"}
+	s.Model = fake
+	s.Drivers["worker"] = oversizedEventDriver{Driver: s.Drivers["worker"], launch: func(req driver.Request) error {
+		return os.WriteFile(filepath.Join(req.Worktree, "a.txt"), []byte("done\n"), 0600)
+	}}
+	dispatch, err := s.Dispatch(t.Context(), "run", "a", oversizedEventBrief(t))
+	if err != nil {
 		t.Fatalf("oversized dispatch: %v", err)
 	}
 	history, err := s.Store.MarshalDecisions(t.Context(), "run")
@@ -971,11 +976,12 @@ func TestMarshalOversizedDispatchKeepsTier(t *testing.T) {
 	if !offloaded {
 		t.Fatal("fixture brief did not move the dispatch event to an artifact")
 	}
-	tier, err := s.dispatchedTier(t.Context(), "run", "a")
-	if err != nil {
-		t.Fatalf("dispatched tier of an artifact-backed dispatch: %v", err)
+	if _, err := s.CollectHandIn(t.Context(), "run", dispatch); err != nil {
+		t.Fatal(err)
 	}
-	if tier != marshal.Standard && tier != marshal.Ultra {
-		t.Fatalf("tier = %q", tier)
+	// The governed edition can return the native fixture at review. Both
+	// editions must reach a review verdict after collecting the hand-in.
+	if verdict, err := s.Review(t.Context(), "run", "a", knownCharge()); err != nil || verdict != marshal.VerdictAccept && verdict != marshal.VerdictReturn {
+		t.Fatalf("review of artifact-backed dispatch = %s, %v", verdict, err)
 	}
 }

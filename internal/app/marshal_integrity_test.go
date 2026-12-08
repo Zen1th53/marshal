@@ -123,7 +123,6 @@ func TestMarshalApprovalBindsCriterionMapping(t *testing.T) {
 
 func TestMarshalMixedTierRequiresIndependentVerification(t *testing.T) {
 	s, _ := marshalFixture(t, 2)
-	s.Gate = marshalTestGate(true)
 	s.ModelProvider = "test"
 	s.IndependentVerify = nil
 	s.CrossReview = func(_ context.Context, _ marshal.Task, h marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
@@ -134,7 +133,6 @@ func TestMarshalMixedTierRequiresIndependentVerification(t *testing.T) {
 	if err := s.Merge(t.Context(), "run", "a"); err != nil {
 		t.Fatal(err)
 	}
-	s.Gate = marshalTestGate(false)
 	acceptIntegrityTask(t, s, "b")
 	if err := s.Merge(t.Context(), "run", "b"); err != nil {
 		t.Fatal(err)

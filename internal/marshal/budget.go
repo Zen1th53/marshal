@@ -13,8 +13,7 @@ type Ceiling struct {
 	Plan int64
 }
 
-// Budget holds the approved wall-time ceilings. Tokens and Money are retained
-// to decode and preserve historical settings, run snapshots and their digests.
+// Budget holds the approved ceilings for each measurable resource.
 type Budget struct {
 	Tokens   Ceiling
 	WallTime Ceiling
@@ -23,7 +22,7 @@ type Budget struct {
 
 // Validate rejects ceilings the runtime cannot represent.
 func (b Budget) Validate() error {
-	if b.WallTime.Task < 0 || b.WallTime.Plan < 0 {
+	if b.Tokens.Task < 0 || b.Tokens.Plan < 0 || b.WallTime.Task < 0 || b.WallTime.Plan < 0 || b.Money.Task < 0 || b.Money.Plan < 0 {
 		return fmt.Errorf("negative budget ceiling")
 	}
 	return nil
@@ -42,20 +41,29 @@ type Charge struct {
 	Money    Amount
 }
 
-// BudgetResult reports exceeded wall-time ceilings.
+// BudgetResult reports exceeded ceilings and resources with unknown usage.
 type BudgetResult struct {
 	TaskExceeded []string
 	PlanExceeded []string
+	Unknown      []string
 }
 
-// CheckBudget reports wall-time usage beyond the approved task or plan ceiling.
+// CheckBudget enforces known charges while reporting unknown units separately.
 func CheckBudget(b Budget, task, plan Charge) BudgetResult {
 	var r BudgetResult
-	if b.WallTime.Task > 0 && int64(task.WallTime/time.Second) > b.WallTime.Task {
-		r.TaskExceeded = append(r.TaskExceeded, "wall_time")
+	check := func(name string, c Ceiling, t, p Amount) {
+		if !t.Known || !p.Known {
+			r.Unknown = append(r.Unknown, name)
+		}
+		if c.Task > 0 && t.Known && t.Value > c.Task {
+			r.TaskExceeded = append(r.TaskExceeded, name)
+		}
+		if c.Plan > 0 && p.Known && p.Value > c.Plan {
+			r.PlanExceeded = append(r.PlanExceeded, name)
+		}
 	}
-	if b.WallTime.Plan > 0 && int64(plan.WallTime/time.Second) > b.WallTime.Plan {
-		r.PlanExceeded = append(r.PlanExceeded, "wall_time")
-	}
+	check("tokens", b.Tokens, task.Tokens, plan.Tokens)
+	check("money", b.Money, task.Money, plan.Money)
+	check("wall_time", b.WallTime, Amount{int64(task.WallTime / time.Second), true}, Amount{int64(plan.WallTime / time.Second), true})
 	return r
 }

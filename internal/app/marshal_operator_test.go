@@ -13,7 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
-func TestMarshalChargeIgnoresUnmeasurableLegacyCeiling(t *testing.T) {
+func TestMarshalChargePausesForUnmeasurableCeiling(t *testing.T) {
 	for _, budget := range []marshal.Budget{{Tokens: marshal.Ceiling{Task: 10}}, {Money: marshal.Ceiling{Plan: 10}}} {
 		s, _ := marshalFixture(t, 1)
 		if _, err := s.StartPlanningFromDraft(t.Context(), "run", "write", s.Model.(marshalFakeModel).draft, budget); err != nil {
@@ -27,7 +27,7 @@ func TestMarshalChargeIgnoresUnmeasurableLegacyCeiling(t *testing.T) {
 			t.Fatal(err)
 		}
 		run, err := s.Snapshot(t.Context(), "run")
-		if err != nil || run.State == marshal.AwaitingUser || run.Tasks[0].State != marshal.Queued || len(result.TaskExceeded)+len(result.PlanExceeded) != 0 {
+		if err != nil || run.State != marshal.AwaitingUser || run.Tasks[0].State != marshal.Queued || len(result.TaskExceeded)+len(result.PlanExceeded) != 0 {
 			t.Fatalf("unknown charge: %+v %+v %v", result, run, err)
 		}
 	}
@@ -241,7 +241,7 @@ func TestCompletionReportChecksLabelAggregate(t *testing.T) {
 	}
 }
 
-func TestHistoricalMarshalBudgetJournalReplaysWithoutTokenOrMoneyLimits(t *testing.T) {
+func TestHistoricalMarshalBudgetJournalEnforcesTokenAndMoneyLimits(t *testing.T) {
 	s, _ := marshalFixture(t, 1)
 	ctx := t.Context()
 	budget := marshal.Budget{
@@ -272,7 +272,7 @@ func TestHistoricalMarshalBudgetJournalReplaysWithoutTokenOrMoneyLimits(t *testi
 	if err != nil || run.Budget != budget {
 		t.Fatalf("historical run ceiling decode = %+v, %v", run.Budget, err)
 	}
-	if _, err := s.Dispatch(ctx, "run", "a", "write"); err != nil {
-		t.Fatalf("historical token or money usage blocked dispatch: %v", err)
+	if _, err := s.Dispatch(ctx, "run", "a", "write"); err == nil || !strings.Contains(err.Error(), "usage is unknown") {
+		t.Fatalf("saved token or money ceiling did not block dispatch on unknown usage: %v", err)
 	}
 }

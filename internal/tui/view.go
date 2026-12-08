@@ -24,8 +24,7 @@ type UIState struct {
 	ReadinessBlocker   string
 	ProjectID          string
 	SessionID          string
-	UltraEntitled      bool
-	UltraExecution     bool
+	SessionMode        string // "manual" or "auto"
 	Goal               model.GoalContract
 	UnderstandingState model.UnderstandingState
 	TerminationState   model.TerminationState
@@ -57,20 +56,6 @@ type UIState struct {
 	LastOutputIsError bool
 }
 
-func ultraActive(s UIState) bool {
-	return s.UltraEntitled && s.UltraExecution
-}
-
-func ultraBadge(s UIState) string {
-	if ultraActive(s) {
-		return "ULTRA ACTIVE"
-	}
-	if s.UltraEntitled {
-		return "ULTRA EXEC OFF"
-	}
-	return ""
-}
-
 // RenderScreen renders the workspace screen with default theme for backward compatibility.
 func RenderScreen(s UIState, width int) string {
 	return RenderStyledScreen(s, NewTheme(ThemeDefault, true, true), width)
@@ -97,7 +82,11 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 	}
 
 	// 1. TOP DYNAMIC STATUS BAR
-	// ╭─ MARSHAL ─ marshal ─ ULTRA ─ VERIFYING ────────── main · 123d960 · clean ─╮
+	// ╭─ MARSHAL ─ marshal ─ AUTO ─ VERIFYING ────────── main · 123d960 · clean ─╮
+	mode := strings.ToUpper(s.SessionMode)
+	if mode == "" {
+		mode = "MANUAL"
+	}
 	state := string(s.UnderstandingState)
 	if state == "" {
 		state = "NEEDS_INPUT"
@@ -120,16 +109,15 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 		gitText = fmt.Sprintf("%s · %s · %s", s.GitStatus.Branch, s.GitStatus.Commit, cleanText)
 	}
 
-	headerLeft := fmt.Sprintf(" %s %s %s %s %s ",
+	headerLeft := fmt.Sprintf(" %s %s %s %s %s %s %s ",
 		th.Colorize(th.Marshal, fmt.Sprintf("Marshal %s CONTROL PLANE%s", BuildVersion, edition)),
 		th.BoxHoriz,
 		proj,
 		th.BoxHoriz,
+		th.Colorize(th.Marshal, fmt.Sprintf("[%s]", mode)),
+		th.BoxHoriz,
 		th.Colorize(th.Success, state),
 	)
-	if badge := ultraBadge(s); badge != "" {
-		headerLeft += th.Colorize(th.Ultra, " "+badge+" ")
-	}
 	headerRight := fmt.Sprintf(" %s ", th.Colorize(th.Muted, gitText))
 
 	// The header emits: corner + left + fill + right + one rule + corner.
@@ -343,8 +331,6 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 			b.WriteString(fmt.Sprintf("%s %s%s\n", th.BoxVert, PadCell(row, width-3), th.BoxVert))
 		}
 	}
-
-	// 7. ROUTING / ULTRA EXPLANATION (if present)
 
 	// 8. FOOTER: Keybindings help
 	footerShortcuts := " [Ctrl+K] Palette  [Tab] Complete  [d] Diff  [/] Commands  [@] Agents  [?] Help "

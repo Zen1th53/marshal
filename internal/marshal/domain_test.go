@@ -74,7 +74,7 @@ func TestHandInScopeAndEvidence(t *testing.T) {
 }
 func TestSettingsDefaultsAndEnums(t *testing.T) {
 	d := DefaultSettings()
-	if d.ReworkLimit != 2 || d.UltraConcurrency < 1 || d.Validate() != nil {
+	if d.ReworkLimit != 2 || d.Validate() != nil {
 		t.Fatal(d)
 	}
 	d.ExecutionRights = "unknown"
@@ -87,12 +87,12 @@ func TestSettingsDefaultsAndEnums(t *testing.T) {
 		t.Fatal("mode")
 	}
 }
-func TestBudgetIgnoresHistoricalTokenAndMoneyCeilings(t *testing.T) {
+func TestBudgetUnknownAndCeilings(t *testing.T) {
 	b := Budget{Tokens: Ceiling{10, 20}, WallTime: Ceiling{10, 20}, Money: Ceiling{10, 20}}
 	task := Charge{Tokens: Amount{Known: false}, WallTime: 11 * time.Second, Money: Amount{11, true}}
 	plan := Charge{Tokens: Amount{21, true}, WallTime: 21 * time.Second, Money: Amount{21, true}}
 	r := CheckBudget(b, task, plan)
-	if !slices.Equal(r.TaskExceeded, []string{"wall_time"}) || !slices.Equal(r.PlanExceeded, []string{"wall_time"}) {
+	if !slices.Contains(r.Unknown, "tokens") || slices.Contains(r.TaskExceeded, "tokens") || !slices.Contains(r.PlanExceeded, "tokens") || len(r.TaskExceeded) != 2 || len(r.PlanExceeded) != 3 {
 		t.Fatal(r)
 	}
 }
@@ -201,6 +201,9 @@ func TestSettingsWorkModeLegacyAndValidation(t *testing.T) {
 	}
 	if settings.WorkMode != WorkModeUnset || settings.EffectiveWorkMode() != WorkModeAuto || settings.Validate() != nil {
 		t.Fatalf("legacy settings did not resolve to auto: %+v", settings)
+	}
+	if _, cap := EffectiveWorkerLimits(settings); settings.UltraConcurrency != 1 || cap != defaultGlobalWorkerCap {
+		t.Fatalf("legacy concurrency = %d, effective cap = %d", settings.UltraConcurrency, cap)
 	}
 	settings.WorkMode = WorkModeManual
 	if err := settings.Validate(); err != nil {

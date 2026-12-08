@@ -85,11 +85,6 @@ func TestGovernedReviewPolicyCannotBeDisabled(t *testing.T) {
 		if _, _, err := s.Store.CommitMarshalSettings(ctx, s.ProjectID, bad, 0, "owner"); !errors.Is(err, marshal.ErrReviewPolicyLocked) {
 			t.Fatalf("CommitMarshalSettings(%+v) = %v, want ErrReviewPolicyLocked", rp, err)
 		}
-		// TierPolicy fails closed even for unvalidated in-memory structs.
-		tp := marshal.TierPolicy(nil, bad)
-		if !tp.CrossReviewRequired || tp.ReviewPolicy.Weakened() {
-			t.Fatalf("TierPolicy weakened in governed edition: %+v", tp)
-		}
 	}
 }
 

@@ -4,7 +4,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/testutil/testcloud"
 )
 
 // FindBinary also searches fixed system directories. Shadow installed fallbacks
@@ -81,7 +79,7 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 		if !dispatch[c] {
 			t.Errorf("completion lacks dispatch: %s", c)
 		}
-		if !helpCommands[c] && !(c == "/ultra" && !ultraSwitchable) {
+		if !helpCommands[c] {
 			t.Errorf("completion lacks help: %s", c)
 		}
 		// The update handler is called with a canceled context, before dialing.
@@ -98,22 +96,16 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 	}
 	// Commands deliberately hidden from help and completion because their
 	// subsystem is not available in this build; dispatch still answers them.
-	hidden := map[string]bool{}
-	if !ultraSwitchable {
-		hidden["/ultra"] = true
-	}
+	hidden := map[string]bool{"/blind": true, "/ultra": true}
 	for c := range dispatch {
 		switch c {
-		case "/task", "/tasks", "/checkpoint", "/export", "/approvals", "/sessions":
+		case "/tasks", "/approvals", "/sessions":
 			// Retained for direct use and covered by the discovery test.
 			continue
 		}
 		if hidden[c] {
 			if c == "/ultra" {
-				if out, _ := w.cmd.Handle(context.Background(), c); out != ultraFixedAnswer {
-					t.Errorf("fixed /ultra answer = %q, want %q", out, ultraFixedAnswer)
-				}
-				continue
+				continue // Covered by TestRetiredUltraCommandsReturnOneLine.
 			}
 			if out, _ := w.cmd.Handle(context.Background(), c); !strings.Contains(out, "not available") {
 				t.Errorf("hidden command does not say it is unavailable: %s: %q", c, out)
@@ -131,7 +123,7 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 	}
 	for prefix, choices := range map[string][]string{
 		"/marshal model": {"codex", "claude", "agy"}, "/marshal amend": {"approve", "deny"},
-		"/marshal settings": {"execution-rights", "acceptance-mode", "rework-limit", "ultra-concurrency", "control"},
+		"/marshal settings": {"execution-rights", "acceptance-mode", "rework-limit", "control"},
 		"/memory peers":     {"participants", "claude", "codex", "opencode", "agy", "antigravity"},
 	} {
 		for _, c := range choices {
@@ -266,11 +258,7 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 	useCodexByDefault(t, project)
 	t.Setenv("HTTPS_PROXY", "http://[invalid")
 	s := startFrozenTUIInProject(t, 50, 140, bin, project, "tui")
-	ultraStatus := "ULTRA status: INACTIVE"
-	if editionExtreme {
-		ultraStatus = "ULTRA: ACTIVE"
-	}
-	for _, c := range []struct{ line, want string }{{"/help all", "MARSHAL Terminal Workspace Commands:"}, {"/memory peers", "SHARED CHANNEL"}, {"/ultra status", ultraStatus}, {"/marshal status", "No Marshal"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
+	for _, c := range []struct{ line, want string }{{"/help all", "MARSHAL Terminal Workspace Commands:"}, {"/memory peers", "SHARED CHANNEL"}, {"/ultra status", retiredUltraNote}, {"/marshal status", "No Marshal"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
 		s.sendLine(c.line)
 		s.mustSee(c.want)
 		if c.line == "/help all" {
@@ -372,7 +360,7 @@ func TestCommandSweepCrosscutFunctionKeyParsing(t *testing.T) {
 func TestCommandSweepCrosscutMarshalSettings(t *testing.T) {
 	sweepCrosscutEnvironment(t)
 	_, w, ctx := acceptanceWorkspace(t)
-	for key, values := range map[string][]string{"execution-rights": {"none", "read-only", "small-tasks"}, "acceptance-mode": {"marshal", "marshal-then-user", "user"}, "control": {"free", "strict"}, "rework-limit": {"0", "3"}, "ultra-concurrency": {"1", "4"}} {
+	for key, values := range map[string][]string{"execution-rights": {"none", "read-only", "small-tasks"}, "acceptance-mode": {"marshal", "marshal-then-user", "user"}, "control": {"free", "strict"}, "rework-limit": {"0", "3"}} {
 		for _, value := range values {
 			out, err := w.cmd.Handle(ctx, "/marshal settings "+key+" "+value)
 			if err != nil || !strings.Contains(out, "set to "+value) {
@@ -393,7 +381,7 @@ func TestCommandSweepCrosscutMarshalSettings(t *testing.T) {
 			}
 		}
 	}
-	for _, line := range []string{"/marshal settings unknown value", "/marshal settings rework-limit -1", "/marshal settings ultra-concurrency 0"} {
+	for _, line := range []string{"/marshal settings unknown value", "/marshal settings rework-limit -1"} {
 		if _, err := w.cmd.Handle(ctx, line); err == nil {
 			t.Errorf("accepted %s", line)
 		}
@@ -436,49 +424,6 @@ func TestCommandSweepCrosscutMemoryOverview(t *testing.T) {
 			t.Errorf("memory overview missing %s", want)
 		}
 	}
-}
-
-func TestCommandSweepCrosscutUltraTransitions(t *testing.T) {
-	sweepCrosscutEnvironment(t)
-	w := NewWorkspace(nil, "sweep", "sweep")
-	if !ultraSwitchable {
-		w.setUltraExecution(true)
-		before := w.ULTRAExecutionEnabled()
-		for _, line := range []string{"/ultra", "/ultra start", "/ultra stop", "/ultra stop confirm", "/ultra request"} {
-			if got, err := w.ExecuteCommand(context.Background(), line); err != nil || got != ultraFixedAnswer {
-				t.Errorf("%s = %q, %v; want fixed response", line, got, err)
-			}
-		}
-		if got := w.ULTRAExecutionEnabled(); got != before || !got {
-			t.Fatalf("fixed ULTRA execution changed: before=%t after=%t", before, got)
-		}
-		return
-	}
-	for _, delegates := range []bool{true, false} {
-		capabilities := []string{}
-		if delegates {
-			capabilities = nil
-		}
-		w.AttachULTRA(testcloud.EntitledGate(t, testcloud.Options{Capabilities: capabilities}), false)
-		sweepWorkRun(t, w, "/ultra status", "ENTITLED, EXECUTION OFF")
-		sweepWorkRun(t, w, "/ultra start", "Execution is on")
-		sweepWorkRun(t, w, "/ultra status", "ACTIVE")
-		sweepWorkRun(t, w, "/ultra stop", "Do you really want")
-		sweepWorkRun(t, w, "/ultra stop extra", "Usage:")
-		sweepWorkRun(t, w, "/ultra stop confirm", "Do you really want")
-		sweepWorkRun(t, w, "/ultra stop confirm", "Execution is off")
-		sweepWorkRun(t, w, "/ultra stop", "already off")
-		sweepWorkRun(t, w, "/ultra start", "Execution is on")
-		sweepWorkRun(t, w, "/ultra stop", "Do you really want")
-		sweepWorkRun(t, w, "plain text", "Nothing was run")
-		sweepWorkRun(t, w, "/ultra stop confirm", "Do you really want")
-		sweepWorkRun(t, w, "/ultra stop confirm", "Execution is off")
-	}
-	w.AttachULTRA(nil, false)
-	w.AttachULTRAError(errors.New("test activation failure"))
-	sweepWorkRun(t, w, "/ultra status", "activation failed")
-	sweepWorkRun(t, w, "/ultra start", "not started")
-	sweepWorkRun(t, w, "/ultra request", "not configured")
 }
 
 func TestCommandSweepCrosscutMemoryRecords(t *testing.T) {

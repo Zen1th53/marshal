@@ -437,7 +437,7 @@ func TestPeerInboxOpeningScrubsOldProtocol(t *testing.T) {
 // with saved intake: the hidden instructions say the chat opens empty, define no
 // opening cue, and are the only place the saved intake is delivered.
 func TestMarshalProtocolNeverVisibleInProviderChatTurn(t *testing.T) {
-	protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
+	protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

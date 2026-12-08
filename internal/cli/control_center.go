@@ -381,7 +381,6 @@ func (c *command) startupEnvironment() startup.Environment {
 		WorkingDir: c.root,
 		// The build-specific authorization supplies readiness evidence;
 		// Community keeps its conservative startup default.
-		UltraEntitled: startupUltraEntitled(),
 	}
 	verdict := startup.ObserveReadiness(context.Background(), startup.NewSystemProber(), c.canonicalRoot(context.Background()), marshal.ReviewPolicy{}, false)
 	env.Readiness = &verdict

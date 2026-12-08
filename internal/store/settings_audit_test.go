@@ -47,28 +47,3 @@ func TestSettingsCASAuditsOnce(t *testing.T) {
 		t.Fatal(changes, err)
 	}
 }
-
-func TestExecutionPreferenceAuditsAtomically(t *testing.T) {
-	st := openTestStore(t)
-	marshalTestProject(t, st)
-	if err := st.SetUltraExecutionPreference(t.Context(), "p", true); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetUltraExecutionPreference(t.Context(), "p", true); err != nil {
-		t.Fatal(err)
-	}
-	changes, err := st.MarshalSettingsChanges(t.Context(), "p")
-	if err != nil || len(changes) != 1 || changes[0].Key != "ultra-execution" || changes[0].Scope != "project execution preference" {
-		t.Fatal(changes, err)
-	}
-	if _, err = st.db.Exec(`CREATE TRIGGER reject_preference_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'audit unavailable'); END`); err != nil {
-		t.Fatal(err)
-	}
-	if err = st.SetUltraExecutionPreference(t.Context(), "p", false); err == nil {
-		t.Fatal("audit failure committed preference")
-	}
-	preference, err := st.GetUltraExecutionPreference(t.Context(), "p")
-	if err != nil || preference == nil || !*preference {
-		t.Fatal(preference, err)
-	}
-}

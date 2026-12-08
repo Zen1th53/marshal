@@ -2,8 +2,10 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -13,7 +15,33 @@ import (
 	"github.com/google/uuid"
 )
 
-const goalUsage = "Usage: /goal create <request> | edit <outcome> | add-constraint <text> | rm-constraint <id|text> | cancel <reason|confirm>"
+func (h *CommandHandler) handleGoalConstraints(ctx context.Context) (string, error) {
+	h.ws.mu.RLock()
+	goal := h.ws.state.Goal
+	secrets := append([]string{}, h.ws.state.KnownSecrets...)
+	h.ws.mu.RUnlock()
+
+	if goal.ID == "" {
+		return "No active goal. Use /goal create <request>.", nil
+	}
+	if len(goal.Constraints) == 0 {
+		return fmt.Sprintf("Goal %s [rev %d] has no constraints.",
+			goal.ID, goal.Revision), nil
+	}
+
+	var b strings.Builder
+	b.WriteString(fmt.Sprintf("CONSTRAINTS — %s [rev %d] (%d):\n", goal.ID, goal.Revision, len(goal.Constraints)))
+	for _, c := range goal.Constraints {
+		kind := "guideline"
+		if c.IsHard {
+			kind = "hard"
+		}
+		b.WriteString(fmt.Sprintf("  %-14s %-10s %s\n", c.ID, kind, RedactContent(c.Text, secrets)))
+	}
+	return b.String(), nil
+}
+
+const goalUsage = "Usage: /goal create <request> | edit <outcome> | add-constraint <text> | rm-constraint <id|text> | cancel <reason|confirm> | constraints | version [revision] | diff [from to] | criteria | donotdo | progress"
 
 func (h *CommandHandler) activeCommandGoal(ctx context.Context, authority *runtimeControlAuthority, manual bool) (model.GoalContract, error) {
 	if manual {
@@ -65,6 +93,35 @@ func (h *CommandHandler) handleGoalMutation(ctx context.Context, verb, text stri
 	secrets := append([]string{}, h.ws.state.KnownSecrets...)
 	h.ws.mu.Unlock()
 	return fmt.Sprintf("Goal %s [rev %d] %s: %s", stored.ID, stored.Revision, stored.Confirmation, RedactContent(stored.DesiredOutcome, secrets)), nil
+}
+
+// handleGoalShortForm implements "/goal <desired outcome>": it creates the
+// Goal when there is no active one (or it was cancelled), through the same
+// canonical mutation as /goal create. Free text never silently rewrites an
+// active Goal; revising one stays the explicit /goal edit.
+func (h *CommandHandler) handleGoalShortForm(ctx context.Context, text string) (string, error) {
+	if strings.TrimSpace(text) == "" {
+		return goalUsage, nil
+	}
+	if manual, err := h.ws.manualMode(ctx); err != nil {
+		return "", err
+	} else if manual {
+		return h.handleGoalMutation(ctx, "create", text)
+	}
+	if source := h.ws.controlSource(); source != nil {
+		if authority, ok := source.Authority.(*runtimeControlAuthority); ok && authority != nil && authority.runtime != nil && authority.localControlErr == nil {
+			goal, err := authority.CurrentGoal(ctx)
+			switch {
+			case errors.Is(err, model.ErrGoalNotFound) || (err == nil && goal.Confirmation == model.ConfirmationCancelled):
+				return h.handleGoalMutation(ctx, "create", text)
+			case err != nil:
+				return "", err
+			default:
+				return fmt.Sprintf("Goal mutation is unavailable in TUI for free text while Goal %s is active; revise it with /goal edit <outcome>.\n%s", goal.ID, goalUsage), nil
+			}
+		}
+	}
+	return h.handleGoalMutation(ctx, "create", text)
 }
 
 // handleGoalCancel prepares the exact revision and submits the canonical
@@ -194,4 +251,103 @@ func goalCommandText(line string) string {
 		line = line[index:]
 	}
 	return strings.TrimLeftFunc(line, unicode.IsSpace)
+}
+
+func (h *CommandHandler) handleGoalReport(ctx context.Context, verb string, args []string) (string, error) {
+	revisions := []int64{}
+	expected := 0
+	if verb == "version" {
+		expected = 1
+	}
+	if verb == "diff" {
+		expected = 2
+	}
+	if len(args) != 0 && len(args) != expected {
+		return goalUsage, nil
+	}
+	for _, arg := range args {
+		revision, err := strconv.ParseInt(arg, 10, 64)
+		if err != nil || revision < 1 {
+			return "Revision must be a positive integer.\n" + goalUsage, nil
+		}
+		revisions = append(revisions, revision)
+	}
+	authority, ok := h.ws.controlSource().Authority.(*runtimeControlAuthority)
+	if !ok || authority == nil {
+		return "Canonical goal reporting is unavailable: no runtime authority.", nil
+	}
+	manual, err := h.ws.manualMode(ctx)
+	if err != nil {
+		return "", err
+	}
+	goal, err := h.activeCommandGoal(ctx, authority, manual)
+	if errors.Is(err, model.ErrGoalNotFound) {
+		return "No active goal. Use /goal create <request>.", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	h.ws.mu.RLock()
+	secrets := append([]string{}, h.ws.state.KnownSecrets...)
+	h.ws.mu.RUnlock()
+	render := func(v any) (string, error) {
+		data, err := json.MarshalIndent(v, "", "  ")
+		return RedactContent(string(data), secrets), err
+	}
+	read := func(rev int64) (model.GoalContract, error) {
+		g, err := authority.GoalRevision(ctx, goal.ID, rev)
+		if err != nil {
+			return g, fmt.Errorf("goal revision %d: %w", rev, err)
+		}
+		return g, nil
+	}
+	switch verb {
+	case "version":
+		if len(revisions) > 0 {
+			goal, err = read(revisions[0])
+			if err != nil {
+				return "", err
+			}
+		}
+		return render(goal)
+	case "diff":
+		if len(revisions) == 0 {
+			if goal.Revision == 1 {
+				return "No previous goal revision to compare. Use /goal diff <from> <to>.", nil
+			}
+			revisions = []int64{goal.Revision - 1, goal.Revision}
+		}
+		from, err := read(revisions[0])
+		if err != nil {
+			return "", err
+		}
+		to, err := read(revisions[1])
+		if err != nil {
+			return "", err
+		}
+		diff := model.ComputeGoalDiff(from, to)
+		return render(struct {
+			Diff                   model.GoalDiff
+			FromOutcome, ToOutcome string
+		}{diff, from.DesiredOutcome, to.DesiredOutcome})
+	case "criteria":
+		return render(goal.SuccessCriteria)
+	case "donotdo":
+		return render(goal.DoNotDo)
+	case "progress":
+		progress, err := authority.GoalProgress(ctx)
+		if err != nil {
+			return "", err
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "GOAL PROGRESS [rev %d]\n", progress.Goal.Revision)
+		if len(progress.Criteria) == 0 {
+			b.WriteString("No success criteria.\n")
+		}
+		for _, row := range progress.Criteria {
+			fmt.Fprintf(&b, "%s: %s — %s; evidence: %v\n", row.Criterion, row.Status, row.Detail, row.EvidenceIDs)
+		}
+		return RedactContent(b.String(), secrets), nil
+	}
+	return goalUsage, nil
 }

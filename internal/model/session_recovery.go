@@ -42,7 +42,7 @@ type SessionRecoveryMemoryRef struct {
 
 // SessionRecovery persists a closed, bounded set of references only. It has no
 // transcript, composer draft, arbitrary state map, approval, confirmation,
-// credential, native-provider resume token, worker lease, or ULTRA lease field.
+// credential, native-provider resume token, or worker lease.
 // Original operator intent is obtained from the exact retained Goal revision.
 type SessionRecovery struct {
 	Version          int                        `json:"version"`
