@@ -9,23 +9,42 @@ const address = `http://127.0.0.1:12345/?token=${'a'.repeat(64)}`;
 const first = { key: '1111111111111111', readOnly: false };
 const second = { key: '2222222222222222', readOnly: false };
 
-function page({ hash = '#home', search = '', sessionOK = true, session = 'board-session' } = {}) {
+function page({ hash = '#home', search = '', session = 'board-session', refusal } = {}) {
   const nodes = new Map(), requests = [], notices = [], replacements = [], removed = [], decoded = [];
+  const frames = [];
   const location = { hash, search };
+  const cloneFrame = () => {
+    const attrs = new Map();
+    return {
+      attrs,
+      setAttribute(key, value) { attrs.set(key, value); },
+      removeAttribute(key) { attrs.delete(key); },
+      addEventListener(event, fn) { assert.equal(event, 'load'); this.load = fn; },
+      remove() { this.parentNode = null; },
+    };
+  };
   const node = id => {
+    if (id === 'ar-review-frame') return frames.find(frame => frame.parentNode) || null;
     if (!nodes.has(id)) {
       const dot = { hidden: true };
       const attrs = new Map(), children = [];
       nodes.set(id, {
-        attrs, children, hidden: true, writes: 0,
+        attrs, children, hidden: true,
         get firstChild() { return children[0]; },
-        setAttribute(key, value) { attrs.set(key, value); if (key === 'src') this.writes++; },
+        setAttribute(key, value) { attrs.set(key, value); },
         removeAttribute(key) { attrs.delete(key); },
         appendChild(child) { children.push(child); },
         querySelector() { return dot; },
       });
     }
     return nodes.get(id);
+  };
+  node('ar-review-template').content = { firstElementChild: { cloneNode: cloneFrame } };
+  node('ar-review-viewport').appendChild = function (frame) {
+    assert.equal(frame.attrs.has('data-loading'), true);
+    assert.equal(frame.attrs.has('src'), true);
+    frame.parentNode = this;
+    frames.push(frame);
   };
   const context = vm.createContext({
     $: node, location, URLSearchParams, performance,
@@ -42,7 +61,7 @@ function page({ hash = '#home', search = '', sessionOK = true, session = 'board-
       if (path === '/api/board') return { status: 401 };
       assert.equal(path, '/api/session');
       assert.equal(options.headers.Authorization, 'Bearer fresh');
-      return { ok: sessionOK, json: async () => sessionOK ? { session } : { text: 'Expired.' } };
+      return { ok: !refusal, json: async () => refusal || { session } };
     },
     feedback: (_, text) => notices.push(text),
     toneClass: tone => tone, downAt: 0, lastOK: null,
@@ -77,8 +96,9 @@ function page({ hash = '#home', search = '', sessionOK = true, session = 'board-
   const tick = () => new Promise(resolve => setImmediate(resolve));
   return {
     location, requests, notices, replacements, removed, decoded,
-    offline: node('offline'),
-    panel: node('ar-review'), iframe: node('ar-review-frame'), note: node('ar-review-note'),
+    offline: node('offline'), live: node('t-live'),
+    panel: node('ar-review'), note: node('ar-review-note'), loading: node('ar-review-loading'), frames,
+    get iframe() { return node('ar-review-frame'); },
     dot: node('n-architecture').querySelector('.dot'), acts: node('ar-acts'), empty: node('ar-note'),
     async spend() {
       let connected = false;
@@ -113,6 +133,8 @@ test('the review iframe is named, sandboxed and initially hidden', () => {
   assert.match(iframe, /\bsandbox="allow-scripts allow-same-origin allow-modals"/);
   assert.match(iframe, /\breferrerpolicy="no-referrer"/);
   assert.doesNotMatch(iframe, /\bsrc=/);
+  assert.match(html, /id="ar-review-loading" role="status" hidden/);
+  assert.match(html, /<template id="ar-review-template">\s*<iframe/);
   assert.match(html, /id="ar-review"[^>]* hidden>/);
   assert.match(html, /<h2 id="h-now" tabindex="-1">NOW architecture diagram<\/h2>/);
   assert.doesNotMatch(html, /review-link|new tab/i);
@@ -122,7 +144,7 @@ test('an unseen review draws a dot and only loads when Architecture is opened', 
   const p = page();
   p.render();
   assert.equal(p.panel.hidden, true);
-  assert.equal(p.iframe.attrs.has('src'), false);
+  assert.equal(p.iframe, null);
   assert.equal(p.dot.hidden, true);
 
   p.render(first);
@@ -133,6 +155,11 @@ test('an unseen review draws a dot and only loads when Architecture is opened', 
   await p.answer(ok(first));
   assert.equal(p.panel.hidden, false);
   assert.equal(p.iframe.attrs.get('src'), address + '&layout=roomy');
+  assert.equal(p.loading.hidden, false);
+  assert.equal(p.iframe.attrs.has('data-loading'), true);
+  p.iframe.load();
+  assert.equal(p.loading.hidden, true);
+  assert.equal(p.iframe.attrs.has('data-loading'), false);
   assert.equal(p.note.textContent, 'Review, comment and accept here.');
   assert.equal(p.dot.hidden, true);
 
@@ -141,15 +168,18 @@ test('an unseen review draws a dot and only loads when Architecture is opened', 
   for (let i = 0; i < 10; i++) p.render(first);
   p.navigate('#architecture');
   assert.equal(p.requests.length, 0);
-  assert.equal(p.iframe.writes, 1, 'a repaint or route change rewrote src');
+  assert.equal(p.frames.length, 1, 'a repaint or route change reinstated the iframe');
 
   p.render(second);
   const replacement = address.replace('12345', '23456');
   await p.answer(ok(second, replacement));
   assert.equal(p.iframe.attrs.get('src'), replacement + '&layout=roomy');
-  assert.equal(p.iframe.writes, 2);
+  assert.equal(p.frames.length, 2);
+  assert.equal(p.loading.hidden, false);
+  assert.equal(p.iframe.attrs.has('data-loading'), true);
   p.render();
-  assert.equal(p.iframe.attrs.has('src'), false);
+  assert.equal(p.iframe, null);
+  assert.equal(p.loading.hidden, true);
   assert.equal(p.panel.hidden, true);
   assert.deepEqual(p.notices, ['The architecture review closed.']);
   assert.match(p.empty.textContent, /When the Marshal proposes a revision/);
@@ -188,7 +218,7 @@ test('the endpoint response must be successful and match the frame key and revie
     p.render(first);
     await p.answer(result);
     assert.equal(p.panel.hidden, true);
-    assert.equal(p.iframe.attrs.has('src'), false);
+    assert.equal(p.iframe, null);
   }
   p.render(first);
   await p.fail();
@@ -204,7 +234,7 @@ test('Board auth loss unloads the iframe and invalidates outstanding lookups', a
   assert.equal(p.panel.hidden, false);
   await p.loseAuth();
   assert.equal(p.panel.hidden, true);
-  assert.equal(p.iframe.attrs.has('src'), false);
+  assert.equal(p.iframe, null);
   assert.deepEqual(p.removed, ['marshal-board-session']);
   assert.match(p.offline.textContent, /expired/);
   p.navigate('#home');
@@ -215,7 +245,7 @@ test('Board auth loss unloads the iframe and invalidates outstanding lookups', a
   inFlight.render(first);
   await inFlight.loseAuth();
   await inFlight.answer(ok(first));
-  assert.equal(inFlight.iframe.attrs.has('src'), false);
+  assert.equal(inFlight.iframe, null);
 });
 
 test('an outstanding lookup cannot restore a superseded or closed review', async () => {
@@ -226,13 +256,27 @@ test('an outstanding lookup cannot restore a superseded or closed review', async
   await p.answer(ok(second));
   old.resolve(ok(first));
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(p.iframe.writes, 1);
+  assert.equal(p.frames.length, 1);
 
   p.render(first);
   p.render();
   await p.answer(ok(first));
   assert.equal(p.panel.hidden, true);
-  assert.equal(p.iframe.attrs.has('src'), false);
+  assert.equal(p.iframe, null);
+});
+
+test('a removed iframe cannot end loading for its replacement', async () => {
+  const p = page({ hash: '#architecture' });
+  p.render(first);
+  await p.answer(ok(first));
+  const old = p.iframe;
+  p.render(second);
+  await p.answer(ok(second, address.replace('12345', '23456')));
+  old.load();
+  assert.equal(p.loading.hidden, false);
+  assert.equal(p.iframe.attrs.has('data-loading'), true);
+  p.iframe.load();
+  assert.equal(p.loading.hidden, true);
 });
 
 test('a read-only review has a status but no needs-you dot', async () => {
@@ -245,10 +289,21 @@ test('a read-only review has a status but no needs-you dot', async () => {
   assert.equal(p.note.textContent, 'The accepted architecture, read only.');
 });
 
+test('a spent link explains how to get a new one without connecting', async () => {
+  const p = page({ search: '?t=fresh', refusal: {
+    code: 'link-already-used',
+    text: 'This Board link was already used. Press w in the terminal to get a new link.',
+  } });
+  assert.equal(await p.spend(), false);
+  assert.equal(p.offline.hidden, false);
+  assert.match(p.offline.textContent, /already used.*Press w in the terminal/);
+  assert.equal(p.live.textContent, 'link already used');
+});
+
 test('the hosted handoff requires a successful link spend and yields to a Board review', async () => {
   const hash = '#architecture/r=' + Buffer.from(address).toString('base64url');
-  for (const [search, sessionOK] of [['', true], ['?t=fresh', false]]) {
-    const p = page({ hash, search, sessionOK });
+  for (const [search, refusal] of [['', undefined], ['?t=fresh', { text: 'Expired.' }]]) {
+    const p = page({ hash, search, refusal });
     assert.equal(await p.spend(), !search);
     assert.deepEqual(p.decoded, [], 'a failed or absent spend must never decode the review address');
     p.render();
@@ -275,19 +330,19 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   expired.render();
   await expired.loseAuth();
   expired.render();
-  assert.equal(expired.iframe.attrs.has('src'), false);
+  assert.equal(expired.iframe, null);
 
   const replacement = address.replace('12345', '23456');
   p.render(first);
   await p.answer(ok(first, replacement));
   assert.equal(p.iframe.attrs.get('src'), replacement + '&layout=roomy');
   p.render();
-  assert.equal(p.iframe.attrs.has('src'), false, 'a superseded handoff must stay closed');
+  assert.equal(p.iframe, null, 'a superseded handoff must stay closed');
 
   const simultaneous = page({ hash, search: '?t=fresh' });
   await simultaneous.spend();
   simultaneous.render(first);
-  assert.equal(simultaneous.iframe.writes, 0, 'the frame review wins on first render');
+  assert.equal(simultaneous.frames.length, 0, 'the frame review wins on first render');
   await simultaneous.answer(ok(first, replacement));
   assert.equal(simultaneous.iframe.attrs.get('src'), replacement + '&layout=roomy');
 

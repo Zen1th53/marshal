@@ -336,7 +336,11 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 			access.revoke()
 		}
 		w.Header().Set("WWW-Authenticate", `Bearer realm="marshal-board"`)
-		refuse(w, http.StatusUnauthorized, "This link was already used, so to be safe the Web Board closed every open page. Press w on the Board or run /marshal web for a new one-time link.")
+		writeJSON(w, http.StatusUnauthorized, Result{
+			Status: "refused",
+			Code:   "link-already-used",
+			Text:   "This Board link was already used. Press w in the terminal to get a new link.",
+		})
 		return
 	}
 	s.tokenMu.Unlock()

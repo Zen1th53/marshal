@@ -45,7 +45,6 @@
   <span id="t-state" class="chip">–</span>
   <a id="you-pill" class="pill" href="#home"><span class="lbl">From you</span> <span id="you">–</span></a>
   <span class="grow"></span>
-  <div id="t-limits" class="top-limits" role="group" aria-label="Provider limits"></div>
   <span id="t-live" class="live tone-muted" role="status" aria-live="polite">connecting…</span>
   <label class="theme-picker">Theme
     <select id="theme">
@@ -61,6 +60,7 @@
   </div>
   <time id="t-clock" class="clock"></time>
   <a class="gear" href="#settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></a>
+  <div id="t-limits" class="top-limits" role="group" aria-label="Provider limits"></div>
 </header>
 
 <section id="manual-planning-controls" class="acts" aria-label="Manual planning" hidden></section>
@@ -249,8 +249,13 @@
       <h2 id="h-review">Architecture review</h2>
       <p id="ar-review-note" class="muted" role="status"></p>
       <div class="acts"><button id="ar-review-skip" class="ghost" type="button">Go to the NOW diagram</button></div>
-      <iframe id="ar-review-frame" title="Architecture review: diagram, comments and Accept"
-              sandbox="allow-scripts allow-same-origin allow-modals" referrerpolicy="no-referrer"></iframe>
+      <div id="ar-review-viewport" class="ar-review-viewport">
+        <p id="ar-review-loading" role="status" hidden>Loading architecture review…</p>
+      </div>
+      <template id="ar-review-template">
+        <iframe id="ar-review-frame" title="Architecture review: diagram, comments and Accept"
+                sandbox="allow-scripts allow-same-origin allow-modals" referrerpolicy="no-referrer"></iframe>
+      </template>
     </section>
     <section class="panel" aria-label="NOW architecture diagram">
       <h2 id="h-now" tabindex="-1">NOW architecture diagram</h2>
