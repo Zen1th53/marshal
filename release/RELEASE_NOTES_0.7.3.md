@@ -12,6 +12,20 @@
 - Activity records "Architecture accepted · continuing" when you Accept, and
   "Continuing the run after an unexpected stop." when Auto picks a run up again.
 - Old decision cards no longer hide the live one in the terminal or on Web Home.
+  A new goal retires the previous run's "what next" and finished cards
+  everywhere.
+- Closing a run while it waits for your Accept withdraws that architecture
+  revision and retires its decisions. The Activity line says "closed · not
+  delivered", and the footer says "Not delivered; work kept on" the branch.
+- Before any work has started for a goal, `/marshal close` says "Nothing to
+  close yet: no work has started for this goal."
+- Plan approval is only mentioned when a plan approval really waits.
+- One architecture revision number is shown everywhere. A first revision reads
+  "rev N · proposed". The Accept line reads "Accept the architecture (rev N)"
+  and says that `w` opens the web.
+- After Marshal stops, a worker that was interrupted says so: "The worker was
+  interrupted when Marshal stopped; starting it again (try N of M)."
+- Terminal multiplexer dock errors stay out of Activity.
 - The Accept ask names the architecture revision.
 - Cross-review texts state the real rule: an independent fresh session reviews
   each result, and another provider is preferred.
