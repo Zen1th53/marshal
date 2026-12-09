@@ -31,6 +31,9 @@ type pickerFor struct {
 	current string
 	next    string
 	apply   func(ctx context.Context, choice string)
+	// own is the Marshal's own model and effort (marshal_own_model.go);
+	// nil for a picker that has none (the task-model picker).
+	own *pickerOwn
 }
 
 // marshalPickerState is the mid-run picker's state: the configuration read once
@@ -55,6 +58,9 @@ type marshalPickerView struct {
 	current string
 	next    string
 	note    string
+	// own is a copy of the Marshal's own model and effort lines; nil when
+	// the picker has none.
+	own *pickerOwn
 }
 
 // boardMarshalCandidates reads the installed Marshal providers' limits when the
@@ -128,7 +134,13 @@ func (w *Workspace) marshalPickerPaint() marshalPickerView {
 	w.marshalPicker.mu.Lock()
 	defer w.marshalPicker.mu.Unlock()
 	cfg := w.marshalPicker.cfg
+	var own *pickerOwn
+	if cfg.own != nil {
+		cp := *cfg.own
+		own = &cp
+	}
 	return marshalPickerView{
+		own:     own,
 		open:    w.marshalPicker.open,
 		cursor:  w.marshalPicker.cursor,
 		title:   cfg.title,
@@ -173,16 +185,29 @@ func (w *Workspace) openMarshalPicker(ctx context.Context) {
 		return
 	case 1:
 		candidate := cands[0]
+		if w.marshalOwn(ctx, candidate.provider).notApplicable == "" && candidate.provider == w.currentMarshalProvider() {
+			// Nothing to change about who plans, but its own model and
+			// effort are chosen here.
+			break
+		}
 		w.setOutput(marshalDisplayName(candidate.provider)+" is the only coding agent installed, so it stays the Marshal."+plannerModelSelectionNote(candidate.provider, candidate.model), false)
 		return
 	}
-	w.openPickerFor(pickerFor{
+	w.openPickerFor(w.marshalPickerConfig(ctx, cands))
+}
+
+// marshalPickerConfig is the Marshal picker over cands: who plans, and the
+// current Marshal's own model and effort.
+func (w *Workspace) marshalPickerConfig(ctx context.Context, cands []pickerCand) pickerFor {
+	own := w.newPickerOwn(ctx)
+	return pickerFor{
 		title:   " WHO PLANS? ",
 		cands:   cands,
 		current: w.currentMarshalProvider(),
 		next:    w.queuedMarshalProvider(),
-		apply:   w.applyMarshalChoice,
-	})
+		apply:   func(ctx context.Context, choice string) { w.applyMarshalChoiceOwn(ctx, choice, own) },
+		own:     own,
+	}
 }
 
 func (w *Workspace) closeMarshalPicker() {
@@ -211,6 +236,7 @@ func (w *Workspace) moveMarshalPicker(delta int) {
 func (w *Workspace) handleMarshalPickerKey(ctx context.Context, ev KeyEvent) bool {
 	w.marshalPicker.mu.Lock()
 	open, n, cur := w.marshalPicker.open, len(w.marshalPicker.cfg.cands), w.marshalPicker.cursor
+	own := w.marshalPicker.cfg.own != nil
 	w.marshalPicker.mu.Unlock()
 	if !open {
 		return false
@@ -227,6 +253,11 @@ func (w *Workspace) handleMarshalPickerKey(ctx context.Context, ev KeyEvent) boo
 		return true
 	case ev.Type == KeyEnter:
 		w.applyPickerChoice(ctx, cur)
+		return true
+	case own && ev.Type == KeyRune && (ev.Rune == 'o' || ev.Rune == 'e'):
+		// o and e stage the Marshal's own model and effort; Enter on the
+		// current Marshal saves them.
+		w.cycleMarshalOwn(ctx, ev.Rune == 'e')
 		return true
 	case ev.Type == KeyRune && ev.Rune >= '1' && ev.Rune <= '9':
 		if i := int(ev.Rune - '1'); i < n {
@@ -447,7 +478,14 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 		// Why the last choice was refused, inside the overlay.
 		body = append(body, "", v.fg("failed", view.note))
 	}
-	hint := "Enter keep · " + arrows + " or click change · 1-" + strconv.Itoa(len(view.cands)) + " pick · Esc keep"
+	ownHint := ""
+	if view.own != nil {
+		body = append(body, view.own.lines()...)
+		if view.own.own.notApplicable == "" {
+			ownHint = " · o model · e effort"
+		}
+	}
+	hint := "Enter keep · " + arrows + " or click change · 1-" + strconv.Itoa(len(view.cands)) + " pick · Esc keep" + ownHint
 	if view.cursor >= 0 && view.cursor < len(view.cands) && view.cands[view.cursor].out {
 		// Enter cannot take a row that is out of limit: the hint never
 		// promises it.

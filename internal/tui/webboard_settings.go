@@ -29,6 +29,11 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 		if d.LockReason != "" || (d.Key == "work-mode" && (active || activityErr != nil)) {
 			continue
 		}
+		if marshalOwnKey(d.Key) {
+			// Set on the Board's terminal, where the value is checked
+			// against what the Marshal's provider offers.
+			continue
+		}
 		state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: d.Key}, Revision: rec.Revision, Values: d.Values})
 	}
 	state.Capabilities = append(state.Capabilities, w.webWorkCapabilities(ctx)...)

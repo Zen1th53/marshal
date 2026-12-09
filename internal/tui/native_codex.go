@@ -856,6 +856,13 @@ func (w *Workspace) marshalChatEffortArgs(ctx context.Context, provider, root st
 			args = insertBeforeKickoff(provider, root, args, []string{"--model", chosen})
 		}
 	}
+	if canonicalNeutralProvider(provider) == "claude" {
+		// The Marshal's own effort (marshal-effort), unless the launch
+		// names one itself.
+		if _, effort := w.marshalOwnChoice(ctx, provider); effort != "" && chatEffortArg(args) == "" {
+			args = insertBeforeKickoff(provider, root, args, []string{"--effort", effort})
+		}
+	}
 	if canonicalNeutralProvider(provider) == "agy" {
 		// The agy Marshal runs Gemini 4 Neon (marshal_chat_model.go).
 		out, defaulted := withAgyMarshalModel(ctx, root, args)
@@ -884,6 +891,10 @@ func (w *Workspace) marshalChatEffortArgs(ctx context.Context, provider, root st
 			return nil, err
 		}
 		effort = preference.Effort
+	}
+	if _, own := w.marshalOwnChoice(ctx, provider); own != "" {
+		// The Marshal's own effort (marshal-effort) comes before /effort.
+		effort = own
 	}
 	return marshalChatEffortArgs(provider, root, args, effort), nil
 }

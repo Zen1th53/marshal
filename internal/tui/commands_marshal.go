@@ -3108,6 +3108,11 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 	if len(args) > 2 {
 		return "", errors.New("usage: /marshal settings <key> <value>")
 	}
+	if len(args) > 0 && marshalOwnKey(args[0]) {
+		// The Marshal's own model and effort are checked against what its
+		// provider offers (marshal_own_model.go).
+		return w.marshalOwnSetting(ctx, args)
+	}
 	if len(args) == 1 {
 		if _, ok := projectFileSetting("", args[0]); ok {
 			return "", fmt.Errorf("usage: /marshal settings %s <value> · project file", args[0])
@@ -3151,6 +3156,7 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 			return "", err
 		}
 		w.addSessionSettings(&view)
+		w.describeMarshalOwnRows(ctx, &view)
 		return formatSettingsView(view.Rows, view.Changes), nil
 	}
 	key := settingscatalog.Canonical(args[0])
