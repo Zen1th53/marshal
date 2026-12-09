@@ -203,7 +203,7 @@ func TestPauseWithoutNoticeIDIsToldOncePerPause(t *testing.T) {
 func TestApprovalWaitPauseReachesTheMarshalChat(t *testing.T) {
 	w, told := runNoticeFixture(t)
 	wait := &marshal.Pause{Reason: "A task is waiting for the Marshal's go-ahead.", Code: marshal.CodeApprovalWait, NoticeID: "run:RUN-1:pause:2",
-		Resolutions: []string{"When the Marshal has decided, press Enter to continue."}}
+		Resolutions: []string{"The Marshal decides the approval; the run continues by itself."}}
 	w.noteRunMoved(runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, wait))
 	if got := nextRunNotice(t, told); !strings.Contains(got, "The run paused: A task is waiting for the Marshal's go-ahead.") {
 		t.Fatalf("approval wait notice: %q", got)
@@ -251,7 +251,7 @@ func TestApprovalWaitsForDifferentApprovalsAreNotARepeat(t *testing.T) {
 	w, told := runNoticeFixture(t)
 	wait := func(n, approval string) *marshal.Pause {
 		return &marshal.Pause{Reason: "A task is waiting for the Marshal's go-ahead.", Code: marshal.CodeApprovalWait, NoticeID: "run:RUN-1:pause:" + n,
-			Resolutions: []string{"When the Marshal has decided, press Enter to continue."},
+			Resolutions: []string{"The Marshal decides the approval; the run continues by itself."},
 			Detail:      "process 05: approval " + approval + " required; use /marshal approve-task " + approval + ", then /marshal resume"}
 	}
 	running := func() *MarshalPanel { return runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil) }

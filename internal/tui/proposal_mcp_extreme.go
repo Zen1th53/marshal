@@ -40,6 +40,9 @@ type proposalMCPState struct {
 	// quitRead is set once the chat lease kept by the last quit
 	// (chatPredecessorFile) has been read into predecessor.
 	quitRead bool
+	// keptLaunch is the chat launch this process kept for the next start
+	// (keepChatLeaseForRestartLocked); nothing here expires it any more.
+	keptLaunch string
 }
 
 // proposalMCPPredecessor is the identity of a retired Marshal chat lease.
@@ -756,9 +759,14 @@ func (w *Workspace) staleProposalMCP(id string) bool {
 			l := w.proposalMCP.active
 			active := l != nil && l.id == p.Launch && w.validateProposalLease(l) == nil
 			pred := w.quitPredecessorLocked()
+			kept := w.proposalMCP.keptLaunch != "" && w.proposalMCP.keptLaunch == p.Launch
 			w.proposalMCP.mu.Unlock()
 			if active {
 				return false
+			}
+			if kept {
+				// Kept by this process's quit for the next start.
+				return true
 			}
 			if pred != nil && pred.id == p.Launch {
 				// The chat a quit kept: its submissions wait for the

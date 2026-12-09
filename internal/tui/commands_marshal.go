@@ -985,6 +985,15 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	}
 	draft.Pack = &pack
 	run, err := w.persistNativePlanningDraft(ctx, provider, service, runID, draft, marshal.Budget{})
+	if err != nil && draftNeedsContextRead(err) {
+		// A draft resumed after a restart (a closed run's next-goal pack)
+		// carries no current project-context read. That is the planner's
+		// step, not the owner's: the planner is told to read and publish
+		// again (the watcher imports it), the owner reads a plain line.
+		w.tellMarshalDraftRejected(draftRejectNotice("the draft has no current project context read; call marshal_project_contract_context first"))
+		w.RecordActivity(draftContextReadActivity)
+		return draftContextReadActivity, nil
+	}
 	if err != nil {
 		return result, fmt.Errorf("Marshal draft rejected: %w", err)
 	}

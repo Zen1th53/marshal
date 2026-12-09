@@ -63,7 +63,6 @@ func OpenWorktree(root, ownerRoot, ownerState string) (*Index, error) {
 	if err != nil || a != b {
 		return nil, ErrBinding
 	}
-	PruneWorktreeIndexes(ownerState)
 	sum := sha256.Sum256([]byte(abs))
 	index := &Index{root: abs, state: owner.state, database: filepath.Join(ownerState, "knowledge", "worktrees", hex.EncodeToString(sum[:]), "index-v1.db"), seedRoot: filepath.Dir(owner.database)}
 	if err := index.safeState(); err != nil {
@@ -178,44 +177,45 @@ func (i *Index) ArchitectureContext(ctx context.Context, maxBytes int) (Architec
 	return out, nil
 }
 
-// PruneWorktreeIndexes removes the disposable index of every task checkout
-// that no longer exists. Each task worktree's index is a full copy of the
-// project's (about 180 MB on Kubernetes) named by the checkout's path, and
-// nothing removed it with the checkout: six merged tasks left six copies.
-// A checkout that still exists (worktrees/<id> or branches/<id>, one or two
-// levels deep) keeps its index; anything else under knowledge/worktrees that
-// is not such an index directory is left alone.
-func PruneWorktreeIndexes(ownerState string) int {
+// RemoveWorktreeIndex removes the disposable search index of one task
+// checkout Marshal itself has just removed (about 180 MB each on a large
+// repository; six of them filled 1.1 GB). Only that checkout's index goes,
+// and only once its folder is gone: an index whose checkout another
+// process may still use (a second terminal, the MCP server, another
+// edition's layout) is never touched, because nothing here guesses which
+// checkouts are live. It reports whether an index was removed.
+func RemoveWorktreeIndex(ownerState, checkout string) bool {
+	if checkout == "" {
+		return false
+	}
+	if _, err := os.Lstat(checkout); err == nil || !os.IsNotExist(err) {
+		return false
+	}
 	state, err := filepath.EvalSymlinks(ownerState)
 	if err != nil {
-		return 0
+		return false
 	}
-	dir := filepath.Join(state, "knowledge", "worktrees")
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) == 0 {
-		return 0
-	}
-	live := map[string]bool{}
-	for _, base := range []string{"worktrees", "branches"} {
-		for _, pattern := range []string{"*", filepath.Join("*", "*")} {
-			matches, _ := filepath.Glob(filepath.Join(state, base, pattern))
-			for _, path := range matches {
-				sum := sha256.Sum256([]byte(path))
-				live[hex.EncodeToString(sum[:])] = true
-			}
+	names := map[string]bool{}
+	for _, path := range []string{checkout, filepath.Clean(checkout)} {
+		if abs, err := filepath.Abs(path); err == nil {
+			sum := sha256.Sum256([]byte(abs))
+			names[hex.EncodeToString(sum[:])] = true
 		}
 	}
-	removed := 0
-	for _, entry := range entries {
-		name := entry.Name()
-		if !entry.IsDir() || len(name) != sha256.Size*2 || live[name] {
+	// The checkout's parent still exists: its resolved form names the
+	// index OpenWorktree created through a symlinked path (/var on macOS).
+	if parent, err := filepath.EvalSymlinks(filepath.Dir(checkout)); err == nil {
+		sum := sha256.Sum256([]byte(filepath.Join(parent, filepath.Base(checkout))))
+		names[hex.EncodeToString(sum[:])] = true
+	}
+	removed := false
+	for name := range names {
+		dir := filepath.Join(state, "knowledge", "worktrees", name)
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 			continue
 		}
-		if _, err := hex.DecodeString(name); err != nil {
-			continue
-		}
-		if os.RemoveAll(filepath.Join(dir, name)) == nil {
-			removed++
+		if os.RemoveAll(dir) == nil {
+			removed = true
 		}
 	}
 	return removed

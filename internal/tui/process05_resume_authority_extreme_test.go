@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 )
@@ -313,5 +314,135 @@ func TestProcess05ApprovalAskedOnce(t *testing.T) {
 	}
 	if asked != 1 {
 		t.Fatalf("approval %s asked %d times, want once", id, asked)
+	}
+}
+
+// The Marshal's answer is applied although the run's state revision moved
+// after the question was asked (the pause notice is saved right after it).
+// v0.7.5 Kubernetes trial: every "decide allow" was refused as "Marshal
+// proposal expired" until the approval timed out, and no task started.
+func TestProcess05ApprovalAppliedAfterTheRevisionMoved(t *testing.T) {
+	w, original := process05QuestionFrontierFixture(t, false, false)
+	cfg := bindWorkspaceMCP(t, w)
+	fakeCodexDecisionPane(t, "pasted")
+	approvalID := strings.TrimPrefix(original[0].Object, "/marshal approve-task ")
+	if err := w.queueMarshalRunProposal(marshalProposal{action: "approve-task", id: approvalID, who: "MARSHAL runtime"}); err != nil {
+		t.Fatal(err)
+	}
+	m := w.marshalSession()
+	m.mu.Lock()
+	service, runID := m.service, m.runID
+	m.mu.Unlock()
+	// Several saves while the question waits: a large repository moves
+	// the revision many times before the Marshal answers.
+	for range 3 {
+		record, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Store.SetMarshalRun(t.Context(), service.ProjectID, runID, record.Value, record.Revision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	questions := w.permissions.queue.Take(false)
+	if len(questions) != 1 {
+		t.Fatalf("questions = %d", len(questions))
+	}
+	ctx := context.WithValue(t.Context(), privateDecisionRegistrationKey{}, true)
+	w.routeBuildPermission(ctx, questions[0])
+	id := ""
+	w.permissions.mu.Lock()
+	for candidate, p := range w.permissions.build.pending {
+		if p.request.Key() == questions[0].Key() {
+			id = candidate
+		}
+	}
+	w.permissions.mu.Unlock()
+	if id == "" {
+		var keys []string
+		w.permissions.mu.Lock()
+		for k, p := range w.permissions.build.pending {
+			keys = append(keys, k+" "+p.request.Key())
+		}
+		w.permissions.mu.Unlock()
+		t.Fatalf("question missing: %s; pending %v; answer %q", questions[0].Key(), keys, w.state.LastOutput)
+	}
+	submitMCP(t, cfg, fmt.Sprintf(`{"submission_id":"moved-0","proposal":{"action":"decide","id":%q,"allow":true,"reason":"fixture"}}`, id))
+	w.routeBuildPermission(ctx, questions[0])
+	if _, err := w.store.AppliedMCPTransportReview(t.Context(), w.projectID, approvalID); err != nil {
+		t.Fatalf("the Marshal's answer was not applied after the revision moved: %v", err)
+	}
+	// A plan of another version is not approved by an old question.
+	if approvalStillOpen("1:4", 2, func() bool { return true }) || approvalStillOpen("2:4:abc", 2, func() bool { return true }) || approvalStillOpen("2:4", 2, func() bool { return false }) {
+		t.Fatal("a stale question for another plan version or a decided approval was applied")
+	}
+}
+
+// The same through the application of a decided question (a task approval
+// that is not a provider transport goes this way): an older revision of
+// the same plan version is no reason to call the answer expired.
+func TestApproveTaskAppliesAtTheCurrentRevision(t *testing.T) {
+	w, original := process05QuestionFrontierFixture(t, false, false)
+	approvalID := strings.TrimPrefix(original[0].Object, "/marshal approve-task ")
+	if err := w.queueMarshalRunProposal(marshalProposal{action: "approve-task", id: approvalID, who: "MARSHAL runtime"}); err != nil {
+		t.Fatal(err)
+	}
+	questions := w.permissions.queue.Take(false)
+	if len(questions) != 1 {
+		t.Fatalf("questions = %d", len(questions))
+	}
+	m := w.marshalSession()
+	m.mu.Lock()
+	service, runID := m.service, m.runID
+	m.mu.Unlock()
+	record, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Store.SetMarshalRun(t.Context(), service.ProjectID, runID, record.Value, record.Revision); err != nil {
+		t.Fatal(err)
+	}
+	err = w.applyMarshalProposal(t.Context(), questions[0])
+	if err != nil && strings.Contains(err.Error(), "expired") {
+		t.Fatalf("the answer was refused as expired after the revision moved: %v", err)
+	}
+	a, gerr := w.runtime.Execution().Engine().ApprovalManager().GetApproval(approvalID)
+	if gerr != nil || a.Status == "EXPIRED" {
+		t.Fatalf("approval %s: %+v %v (apply: %v)", approvalID, a.Status, gerr, err)
+	}
+}
+
+// In Auto the run continues by itself once the Marshal's approval is
+// applied: "When the Marshal has decided, press Enter" left it paused.
+// Manual keeps its own resume step.
+func TestAutoRunContinuesAfterTheMarshalsApproval(t *testing.T) {
+	w, _ := process05QuestionFrontierFixture(t, false, false)
+	m := w.marshalSession()
+	m.mu.Lock()
+	service, runID := m.service, m.runID
+	m.mu.Unlock()
+	resumed := 0
+	old := approvalResume
+	approvalResume = func(*Workspace, context.Context) (string, error) { resumed++; return "", nil }
+	defer func() { approvalResume = old }()
+	setPause := func(code string) {
+		record, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record.Value.Pause = &marshal.Pause{Code: code, Reason: "fixture"}
+		if _, err := service.Store.SetMarshalRun(t.Context(), service.ProjectID, runID, record.Value, record.Revision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setPause(marshal.CodeApprovalWait)
+	w.resumeAfterMarshalApproval(t.Context(), service, runID)
+	if resumed != 1 {
+		t.Fatalf("Auto run paused for the approval was resumed %d times, want 1", resumed)
+	}
+	setPause(marshal.CodeBudget)
+	w.resumeAfterMarshalApproval(t.Context(), service, runID)
+	if resumed != 1 {
+		t.Fatal("a run paused for another reason was resumed")
 	}
 }

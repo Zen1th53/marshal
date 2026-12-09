@@ -554,7 +554,9 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	if w.permissions.runProposals == nil {
 		w.permissions.runProposals = map[string]marshalProposal{}
 	}
-	if p.action == "approve-task" {
+	if p.action == "approve-task" && p.occurrence == "" {
+		// The Marshal's own approve-task proposal (an occurrence) is never
+		// dropped here: dropping it left it admitted with no answer.
 		// One question per approval. The run's state revision moves while
 		// the first question waits (the pause is saved), and asking again
 		// under the new revision made the Marshal answer twice: the second
@@ -799,6 +801,15 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 				}
 			}
 		}
+		if err == nil && p.action == "approve-task" && pending == nil && marshalRunProposalBinding(record.Value.PlanVersion, record.Revision, pending) != binding && approvalStillOpen(binding, record.Value.PlanVersion, func() bool { return w.pendingProcess05Approval(ctx, record.Value, p.id) }) {
+			// The approval is the authority, not the run's state revision:
+			// it names one task of this plan version and is decided once.
+			// The pause notice is saved right after the question is asked,
+			// so the revision always moved before the Marshal answered, and
+			// every answer was refused as "expired" until the approval
+			// timed out (v0.7.5 Kubernetes trial: 34 minutes, no task).
+			binding = marshalRunProposalBinding(record.Value.PlanVersion, record.Revision, pending)
+		}
 		if err != nil || (p.action != "deliver" && !replay && marshalRunProposalBinding(record.Value.PlanVersion, record.Revision, pending) != binding) || (p.action == "deliver" && record.Value.ApprovalScopeDigest != req.ApprovalBinding) {
 			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalStaleBindingRefusal(errors.New("Marshal proposal expired")))
 		}
@@ -872,6 +883,9 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 		}
 		// Dispatch arguments directly so spaces in free-text reasons are exact.
 		_, err = w.cmd.handleMarshal(ctx, marshalProposalArgs(p))
+		if err == nil && p.action == "approve-task" {
+			w.resumeAfterMarshalApproval(ctx, service, runID)
+		}
 		return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, err)
 	}
 	if req.Who == hostWatchActor {
@@ -2303,3 +2317,40 @@ func (w *Workspace) manualProposalRefused(ctx context.Context, action string) bo
 	manual, err := w.manualMode(ctx)
 	return err != nil || manual && !app.ManualProposalAllowed(action)
 }
+
+// approvalStillOpen reports whether a task approval asked at binding
+// ("planVersion:revision") may be applied at the run's current revision:
+// the plan version is the same and the approval still waits (open).
+func approvalStillOpen(binding string, planVersion int64, open func() bool) bool {
+	var version, revision int64
+	if n, err := fmt.Sscanf(binding, "%d:%d", &version, &revision); err != nil || n != 2 || strings.Count(binding, ":") != 1 {
+		return false
+	}
+	return version == planVersion && open()
+}
+
+// resumeAfterMarshalApproval continues an Auto run that paused only to wait
+// for the approval the Marshal just gave: in Auto the Marshal is the
+// authority, so no owner key is needed ("When the Marshal has decided,
+// press Enter" left the run paused). Manual keeps its own resume step; a
+// run that still waits for another approval pauses again on resume.
+func (w *Workspace) resumeAfterMarshalApproval(ctx context.Context, service *app.MarshalService, runID string) {
+	if manual, err := w.manualMode(ctx); err != nil || manual {
+		return
+	}
+	record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, runID)
+	if err != nil || record.Value.Pause == nil || record.Value.Pause.Code != marshal.CodeApprovalWait {
+		return
+	}
+	resume := w.marshalResume
+	if approvalResume != nil {
+		resume = func(ctx context.Context) (string, error) { return approvalResume(w, ctx) }
+	}
+	if _, err := resume(ctx); err != nil {
+		w.RecordActivity("The run did not continue after the Marshal's approval: " + err.Error())
+	}
+}
+
+// approvalResume, when set (tests), replaces the resume an applied Marshal
+// approval starts.
+var approvalResume func(*Workspace, context.Context) (string, error)

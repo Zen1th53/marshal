@@ -232,6 +232,16 @@ func (w *Workspace) chatPredecessorPath() string {
 // submissions, and is recorded for the next start. Without a live chat, or
 // when the record cannot be written, nothing is kept and the quit expires
 // the submissions as before.
+// keepChatLeaseForRestart keeps the live chat lease for the next start the
+// moment the owner confirms the quit, before any window or worker is torn
+// down: a chat window that ends first revoked its lease without it, and a
+// revision the Marshal had just proposed expired as "launch revoked".
+func (w *Workspace) keepChatLeaseForRestart() {
+	w.proposalMCP.mu.Lock()
+	defer w.proposalMCP.mu.Unlock()
+	w.keepChatLeaseForRestartLocked()
+}
+
 func (w *Workspace) keepChatLeaseForRestartLocked() {
 	l := w.proposalMCP.active
 	if l == nil || l.revoked || !l.active || w.store == nil {
@@ -257,6 +267,7 @@ func (w *Workspace) keepChatLeaseForRestartLocked() {
 		return
 	}
 	l.kept = true
+	w.proposalMCP.keptLaunch = l.id
 }
 
 // quitPredecessorLocked runs under proposalMCP.mu: once per process it reads
