@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
@@ -746,5 +747,16 @@ func TestDoctorMissingCLIsAreAllNotInstalled(t *testing.T) {
 	}
 	if row := report.Check("ollama_models"); row == nil || strings.Contains(row.Detail, "detected") {
 		t.Fatalf("ollama_models = %#v", row)
+	}
+}
+
+func TestGitIdentityRowNamesTheCommands(t *testing.T) {
+	missing := gitIdentityResult(context.Background(), func(context.Context, string, ...string) (string, error) { return "", errors.New("exit status 1") }, "git", t.TempDir())
+	if missing.Verdict != Warn || !strings.Contains(missing.Detail, "user.name and user.email") || !strings.Contains(missing.Detail, `git config --global user.email "you@example.com"`) {
+		t.Fatalf("missing identity row = %+v", missing)
+	}
+	set := gitIdentityResult(context.Background(), func(context.Context, string, ...string) (string, error) { return "Owner\n", nil }, "git", t.TempDir())
+	if set.Verdict != Pass {
+		t.Fatalf("identity row = %+v", set)
 	}
 }

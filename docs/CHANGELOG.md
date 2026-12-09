@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`marshal doctor` warns before the first build when Git has no user.name or user.email** and prints the two commands that set them; until now a Manual build was refused only at dispatch.
+
 - **A finished build is never thrown away by Marshal's own time limit.** When a worker hands in before the 15-minute attempt limit, recording the hand-in and re-running its checks finish even if they pass the limit; the build is no longer reported as "took too long and was stopped" while the lane said "building". Stopping it yourself still stops it.
 
 - **Workers run their own tests (default edition).** Claude and Antigravity workers may run the task's checks and ordinary build and test commands (go test, npm test, pytest, cargo test, make and the like) without anyone to approve them; Codex keeps its workspace sandbox but may write to the Go, npm and other user build caches. A command the worker's CLI refused shows at once in Activity and on the task row ("worker could not run: go test ./... (permission)"). A hand-in with no changes, or whose check the worker never ran, says so on the row instead of looking plainly built. The governed edition is unchanged.
