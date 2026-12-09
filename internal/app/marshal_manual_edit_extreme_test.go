@@ -108,3 +108,37 @@ func TestManualReasonFilesNamesOnlyProjectPaths(t *testing.T) {
 		t.Fatalf("files = %v", got)
 	}
 }
+
+// Live check: the owner sets and clears the tasks a Manual task waits for,
+// so a dependency the planner guessed never traps a build.
+func TestManualOwnerEditSetsAndClearsDependencies(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service := manualOrderProject(t, func() bool { return true })
+	first := placeManualOrder(t, ctx, r, service, "RUN-deps", ManualOrder{Instructions: "Create order-1.txt.", Files: []string{"order-1.txt"}, Acceptance: []string{"order-1.txt exists"}, Check: "test -f order-1.txt"})
+	second := placeManualOrder(t, ctx, r, service, "RUN-deps", ManualOrder{Instructions: "Create order-2.txt.", Files: []string{"order-2.txt"}, Acceptance: []string{"order-2.txt exists"}, Check: "test -f order-2.txt"})
+	if first.RunID != second.RunID {
+		t.Fatalf("orders landed in two runs: %s, %s", first.RunID, second.RunID)
+	}
+	deps := func() []string {
+		t.Helper()
+		run, err := service.Snapshot(ctx, first.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run.Tasks[taskIndex(run, second.TaskID)].DependsOn
+	}
+	reply, err := r.ManualEditTask(ctx, service, first.RunID, second.TaskID, ManualTaskEdit{SetDependsOn: true, DependsOn: []string{first.TaskID}})
+	if err != nil || !strings.Contains(reply, "waits for "+first.TaskID) || !slices.Equal(deps(), []string{first.TaskID}) {
+		t.Fatalf("set = %q, %v, deps %v", reply, err, deps())
+	}
+	reply, err = r.ManualEditTask(ctx, service, first.RunID, second.TaskID, ManualTaskEdit{SetDependsOn: true, DependsOn: []string{}})
+	if err != nil || !strings.Contains(reply, "waits for no other task") || len(deps()) != 0 {
+		t.Fatalf("clear = %q, %v, deps %v", reply, err, deps())
+	}
+	if _, err := r.ManualEditTask(ctx, service, first.RunID, second.TaskID, ManualTaskEdit{SetDependsOn: true, DependsOn: []string{second.TaskID}}); err == nil {
+		t.Fatal("a task waiting for itself was accepted")
+	}
+	if _, err := r.ManualEditTask(ctx, service, first.RunID, second.TaskID, ManualTaskEdit{SetDependsOn: true, DependsOn: []string{"nope"}}); err == nil || !strings.Contains(err.Error(), `no task "nope"`) {
+		t.Fatalf("unknown dependency = %v", err)
+	}
+}

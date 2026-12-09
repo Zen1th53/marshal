@@ -62,6 +62,8 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		Value  string `json:"value"`
 		ID     string `json:"id"`
 		Reason string `json:"reason"`
+		// DependsOn, when present on stage edit, replaces the tasks the task waits for.
+		DependsOn *[]string `json:"depends_on"`
 		app.ManualOrder
 	}
 	if err := proposalmcp.DecodeStrict(args.Proposal, &payload); err != nil {
@@ -92,6 +94,9 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		}
 		if payload.Acceptance != nil {
 			edit.Criteria = payload.Acceptance
+		}
+		if payload.DependsOn != nil {
+			edit.SetDependsOn, edit.DependsOn = true, append([]string{}, (*payload.DependsOn)...)
 		}
 		taskID := payload.TaskID
 		apply = func(ctx context.Context) (string, error) {

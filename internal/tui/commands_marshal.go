@@ -418,7 +418,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		switch sub {
 		case "build", "review", "accept-unreviewed", "merge", "check", "close":
 			return w.manualRunCommand(ctx, sub, args[1:])
-		case "files", "criteria", "note":
+		case "files", "criteria", "note", "after":
 			if marshal.ManualSafeguardsOptional {
 				return w.manualEditCommand(ctx, sub, args[1:])
 			}

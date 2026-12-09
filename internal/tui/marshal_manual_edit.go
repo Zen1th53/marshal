@@ -13,12 +13,13 @@ import (
 const manualEditUsage = `  /marshal files <task> <file>...  Let the task change these files too (-file removes one)
   /marshal criteria <task> <c1; c2>  Replace the task's acceptance criteria
   /marshal note <task> <text>      Add a note to the task's instructions
+  /marshal after <task> <t>...|none  Set the tasks it waits for (none: build it any time)
 `
 
 // manualEditCommand parses a Board edit command for a Manual task.
 func (w *Workspace) manualEditCommand(ctx context.Context, sub string, args []string) (string, error) {
 	if len(args) < 2 {
-		return "", errors.New("usage: /marshal " + sub + " <task> <" + map[string]string{"files": "file...", "criteria": "c1; c2", "note": "text"}[sub] + ">")
+		return "", errors.New("usage: /marshal " + sub + " <task> <" + map[string]string{"files": "file...", "criteria": "c1; c2", "note": "text", "after": "task...|none"}[sub] + ">")
 	}
 	var edit app.ManualTaskEdit
 	switch sub {
@@ -39,6 +40,15 @@ func (w *Workspace) manualEditCommand(ctx context.Context, sub string, args []st
 		}
 	case "note":
 		edit.Note = strings.Join(args[1:], " ")
+	case "after":
+		edit.SetDependsOn, edit.DependsOn = true, []string{}
+		for _, dep := range args[1:] {
+			for _, d := range strings.Split(dep, ",") {
+				if d = strings.TrimSpace(d); d != "" && !strings.EqualFold(d, "none") {
+					edit.DependsOn = append(edit.DependsOn, d)
+				}
+			}
+		}
 	}
 	return w.manualEditTask(ctx, args[0], edit)
 }

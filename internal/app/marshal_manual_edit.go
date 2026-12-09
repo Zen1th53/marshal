@@ -28,10 +28,14 @@ type ManualTaskEdit struct {
 	Instructions, Note string
 	// RemoveDependsOn are tasks this one no longer waits for (a dropped one).
 	RemoveDependsOn []string
+	// DependsOn, when SetDependsOn, replaces the tasks this one waits for:
+	// empty means it waits for none.
+	DependsOn    []string
+	SetDependsOn bool
 }
 
 func (e ManualTaskEdit) empty() bool {
-	return len(e.AddFiles)+len(e.RemoveFiles)+len(e.Criteria)+len(e.AddCriteria)+len(e.RemoveDependsOn) == 0 &&
+	return len(e.AddFiles)+len(e.RemoveFiles)+len(e.Criteria)+len(e.AddCriteria)+len(e.RemoveDependsOn) == 0 && !e.SetDependsOn &&
 		strings.TrimSpace(e.Instructions) == "" && strings.TrimSpace(e.Note) == ""
 }
 
@@ -46,7 +50,7 @@ func (r *Runtime) ManualEditTask(ctx context.Context, s *MarshalService, runID, 
 		return "", model.ErrUnauthorized
 	}
 	if edit.empty() {
-		return "", errors.New("say what to change: files to add or remove, criteria, instructions or a note")
+		return "", errors.New("say what to change: files to add or remove, criteria, instructions, a note or the tasks it waits for")
 	}
 	writer := s.runWriter(runID)
 	if !lockManualRun(ctx, &writer.mu) {
@@ -156,6 +160,30 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 			changed = append(changed, "no longer waits for "+dep)
 		}
 	}
+	if edit.SetDependsOn {
+		var deps []string
+		for _, dep := range edit.DependsOn {
+			dep = strings.TrimSpace(dep)
+			if dep == "" || slices.Contains(deps, dep) {
+				continue
+			}
+			if dep == taskID {
+				return "", fmt.Errorf("task %s cannot wait for itself", taskID)
+			}
+			if taskIndex(run, dep) < 0 {
+				return "", fmt.Errorf("there is no task %q in this run", dep)
+			}
+			deps = append(deps, dep)
+		}
+		if !slices.Equal(deps, t.DependsOn) {
+			t.DependsOn = deps
+			if len(deps) == 0 {
+				changed = append(changed, "waits for no task")
+			} else {
+				changed = append(changed, "waits for "+strings.Join(deps, ", "))
+			}
+		}
+	}
 	if len(changed) == 0 {
 		return taskID + " already has that contract; nothing changed.", nil
 	}
@@ -200,6 +228,13 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 	}
 	if len(t.Criteria) > 0 {
 		reply += " Its acceptance criteria: " + strings.Join(t.Criteria, "; ") + "."
+	}
+	if edit.SetDependsOn {
+		if len(t.DependsOn) == 0 {
+			reply += " It waits for no other task."
+		} else {
+			reply += " It waits for " + strings.Join(t.DependsOn, ", ") + "."
+		}
 	}
 	tail := " The next build of it gets this contract"
 	switch t.State {

@@ -237,7 +237,7 @@ Use marshal_proposal_submit for these owner requests:
   state but merged, keeps its work on its branch, and the task no longer blocks merges or delivery.
   When he asks to change a task's files, acceptance criteria, instructions or to add a note, use stage edit with task_id
   and "files" (files to allow too; "-path" removes one), "acceptance" (replaces the criteria), "instructions"
-  (replaces them) or "value" (a note). The worker's brief and the hand-in's scope check both use the edited task.
+  (replaces them), "value" (a note) or "depends_on" (replaces the tasks it waits for; [] for none). The worker's brief and the hand-in's scope check both use the edited task.
   A return whose reason names project files also lets the task change those files. For plan or tasks, value can carry the desired outcome.
   For architecture, use the active goal and never send the request to make the map as the outcome.
   For "send it back" or "rebuild it with this correction", use stage return with task_id and the owner's correction in value.
@@ -257,4 +257,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:edab74c323e96770d509b57dce3da253e810a4c709049182e198725122957245"
+const manualPlanningProtocolDigest = "sha256:d41e1ddb4a76f00b5f20a43553ac9a67285056fe210d5b11a042a3dd55d3dba7"

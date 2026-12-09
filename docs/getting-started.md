@@ -313,6 +313,7 @@ No earlier stage is needed.
 | "let order-1 also change a_test.go" | `/marshal files <task> <file>...` |
 | "order-1's criteria are: ..." | `/marshal criteria <task> <c1; c2>` |
 | "note for order-1: ..." | `/marshal note <task> <text>` |
+| "order-2 does not need order-1" | `/marshal after <task> <task>...\|none` |
 | "final check" | `/marshal check` |
 | "deliver" | `/marshal close` |
 
@@ -326,7 +327,9 @@ delivers them.
 You can change a task's contract at any time before it is merged:
 `/marshal files <task> <file>...` lets it change more files (`-file` removes
 one), `/marshal criteria <task> <c1; c2>` replaces its acceptance criteria and
-`/marshal note <task> <text>` adds to its instructions. The task's worker brief
+`/marshal note <task> <text>` adds to its instructions, and
+`/marshal after <task> <task>...` sets the tasks it waits for (`none`: it waits
+for no task, so you can build it now). The task's worker brief
 and the check of its hand-in both read the changed task, so the next build is
 told and checked against the same thing. A `/marshal return` whose reason names
 project files (for example "you may edit pkg/a_test.go") lets the task change
