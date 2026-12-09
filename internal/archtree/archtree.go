@@ -281,6 +281,8 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 	entries := make([]archconform.TreeEntry, 0, len(names))
 	listed := make(map[string]workingEntry, len(names))
 	buffer := make([]byte, 32<<10)
+	walk := &workingDirs{root: dir}
+	defer walk.close()
 	for _, rel := range names {
 		if err := ctx.Err(); err != nil {
 			return archconform.Tree{}, err
@@ -288,7 +290,7 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 		if _, seen := listed[rel]; seen {
 			continue
 		}
-		info, err := LstatWorkingPath(dir, rel)
+		info, err := walk.lstat(rel)
 		tracked := index[rel]
 		missing := errors.Is(err, fs.ErrNotExist)
 		if missing && !tracked.hidden {
@@ -304,7 +306,7 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 			e.Unavailable = e.unread
 		case info.Mode()&os.ModeSymlink != 0:
 			e.Mode = "120000"
-			target, err := readWorkingLink(dir, rel)
+			target, err := walk.readlink(rel)
 			if err != nil {
 				e.unread = "cannot read the symbolic link"
 				break
@@ -328,7 +330,7 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 				break
 			}
 			var why string
-			e.Blob, why = hashWorkingFile(ctx, dir, rel, info, newHash(), buffer)
+			e.Blob, why = hashWorkingFile(ctx, walk, rel, info, newHash(), buffer)
 			if err := ctx.Err(); err != nil {
 				return archconform.Tree{}, err
 			}
@@ -358,6 +360,8 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 		if !os.SameFile(rootInfo, currentRoot) {
 			return errors.New("the repository root changed during the architecture scan")
 		}
+		walk := &workingDirs{root: dir}
+		defer walk.close()
 		buffer := make([]byte, 32<<10)
 		for _, rel := range paths {
 			if err := ctx.Err(); err != nil {
@@ -375,7 +379,7 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 				visit(rel, "", LargerThan(limit))
 				continue
 			}
-			text, readErr := readWorkingEntry(ctx, dir, e, limit, buffer)
+			text, readErr := readWorkingEntry(ctx, walk, e, limit, buffer)
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -474,8 +478,8 @@ func LstatWorkingPath(root *os.Root, rel string) (fs.FileInfo, error) {
 	return root.Lstat(filepath.FromSlash(rel))
 }
 
-func openWorkingFile(root *os.Root, rel string, info fs.FileInfo) (*os.File, error) {
-	f, err := openWorkingPath(root, rel)
+func openWorkingFile(root workingFS, rel string, info fs.FileInfo) (*os.File, error) {
+	f, err := root.open(rel)
 	if err != nil {
 		return nil, err
 	}
@@ -487,13 +491,13 @@ func openWorkingFile(root *os.Root, rel string, info fs.FileInfo) (*os.File, err
 	return f, nil
 }
 
-func readWorkingEntry(ctx context.Context, root *os.Root, e workingEntry, limit int64, buffer []byte) (string, error) {
-	info, err := LstatWorkingPath(root, e.Path)
+func readWorkingEntry(ctx context.Context, root workingFS, e workingEntry, limit int64, buffer []byte) (string, error) {
+	info, err := root.lstat(e.Path)
 	if err != nil {
 		return "", err
 	}
 	if e.Mode == "120000" {
-		return readWorkingLink(root, e.Path)
+		return root.readlink(e.Path)
 	}
 	if !info.Mode().IsRegular() || info.Size() != e.size {
 		return "", errors.New("the file's type or size changed")
@@ -516,10 +520,10 @@ func ReadWorkingBlob(ctx context.Context, root, rel string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", errors.New("not a regular file")
 	}
-	return readWorkingFile(ctx, dir, rel, info, ByteLimit, make([]byte, 32<<10))
+	return readWorkingFile(ctx, rootFS{dir}, rel, info, ByteLimit, make([]byte, 32<<10))
 }
 
-func readWorkingFile(ctx context.Context, root *os.Root, rel string, info fs.FileInfo, limit int64, buffer []byte) (string, error) {
+func readWorkingFile(ctx context.Context, root workingFS, rel string, info fs.FileInfo, limit int64, buffer []byte) (string, error) {
 	if info.Size() > limit {
 		return "", errors.New(LargerThan(limit))
 	}
@@ -540,7 +544,7 @@ func readWorkingFile(ctx context.Context, root *os.Root, rel string, info fs.Fil
 	return body.String(), nil
 }
 
-func hashWorkingFile(ctx context.Context, root *os.Root, rel string, info fs.FileInfo, h hash.Hash, buffer []byte) (blob, unread string) {
+func hashWorkingFile(ctx context.Context, root workingFS, rel string, info fs.FileInfo, h hash.Hash, buffer []byte) (blob, unread string) {
 	f, err := openWorkingFile(root, rel, info)
 	if err != nil {
 		return "", "cannot be read"

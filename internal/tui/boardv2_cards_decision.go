@@ -67,12 +67,13 @@ func (w *Workspace) browserOpenFailed() bool {
 	w.mu.RLock()
 	answer := w.answer
 	w.mu.RUnlock()
-	if answer == architectureNoBrowser {
+	if answer == architectureNoBrowser || answer == architectureKeptClosed {
 		return true
 	}
 	for _, n := range w.noteList() {
 		switch {
-		case strings.HasPrefix(n.Text, "Architecture view: your browser could not be opened"):
+		case strings.HasPrefix(n.Text, "Architecture view: your browser could not be opened"),
+			strings.HasPrefix(n.Text, "Architecture view is ready; MARSHAL_WEB_OPEN=0"):
 			return true
 		case strings.HasPrefix(n.Text, "Architecture view opened in your browser"):
 			return false

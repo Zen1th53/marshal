@@ -394,7 +394,7 @@ func (w *Workspace) handleProposalMCP(ctx context.Context, l *proposalMCPLease, 
 	if live {
 		var limit *execution.WorkspaceScanLimit
 		if errors.As(err, &limit) {
-			w.RecordActivity(limit.Error() + " Open Marshal in your project folder.")
+			w.RecordActivity(limit.Error() + " " + limit.Advice())
 		}
 		inner := w.noteInnerLimit(ctx, l, method, raw, runID, err)
 		w.noteBrokerStep(l.id, l.provider, method, raw, out, err)

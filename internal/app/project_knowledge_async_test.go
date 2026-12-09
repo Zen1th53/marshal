@@ -96,18 +96,19 @@ func TestDeferredKnowledgeIndexBackgroundBuildAndWait(t *testing.T) {
 		t.Fatalf("ProjectContext while indexing = %v, want ErrKnowledgeIndexing", err)
 	}
 
-	// A caller that waits receives the built index as soon as indexing finishes.
-	resultCh := make(chan error, 1)
-	go func() {
-		res, err := rt.ProjectKnowledge(t.Context(), principal, rt.ProjectID(), "", false, projectknowledge.Query{Mode: "overview", Limit: 5})
-		if err == nil && res.Snapshot.Head == "" {
-			err = errors.New("empty snapshot after wait")
-		}
-		resultCh <- err
-	}()
+	// A knowledge read never waits for the first index, however long the
+	// caller would wait: it answers at once while indexing runs.
+	if _, err := rt.ProjectKnowledge(t.Context(), principal, rt.ProjectID(), "", false, projectknowledge.Query{Mode: "overview", Limit: 5}); !errors.Is(err, ErrKnowledgeIndexing) {
+		t.Fatalf("ProjectKnowledge with a long context while indexing = %v, want ErrKnowledgeIndexing at once", err)
+	}
+	// Once indexing finishes, the built index answers.
 	close(release)
-	if err := <-resultCh; err != nil {
-		t.Fatalf("ProjectKnowledge waiting for index failed: %v", err)
+	if err := rt.WaitKnowledgeIndex(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	res, err := rt.ProjectKnowledge(t.Context(), principal, rt.ProjectID(), "", false, projectknowledge.Query{Mode: "overview", Limit: 5})
+	if err != nil || res.Snapshot.Head == "" {
+		t.Fatalf("ProjectKnowledge after indexing: %v", err)
 	}
 	if st := rt.KnowledgeIndexStatus(); !st.Done || st.Indexing || st.ProgressLine() != "" {
 		t.Fatalf("final status = %+v, want Done=true", st)

@@ -697,7 +697,7 @@ func TestWorkingTreeOpenRejectsParentReplacedAfterStat(t *testing.T) {
 	if err := os.Symlink("other", filepath.Join(root, "pkg")); err != nil {
 		t.Fatal(err)
 	}
-	f, err := openWorkingFile(dir, rel, info)
+	f, err := openWorkingFile(rootFS{dir}, rel, info)
 	if err == nil {
 		f.Close()
 		t.Fatal("opened the original inode through a replaced parent")

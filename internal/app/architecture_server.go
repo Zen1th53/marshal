@@ -280,10 +280,10 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		if goal != "" && hooks.manualGoal == nil {
 			return nil, errors.New("architecture already exists; submit a selected change request in its browser view")
 		}
-		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 128<<10 {
+		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
 			return nil, model.ErrPolicyDenied
 		}
-		data, err := readArchitecturePrivateFile(directory, "state.json", 128<<10)
+		data, err := readArchitecturePrivateFile(directory, "state.json", architectureContextLimit)
 		if err != nil {
 			return nil, err
 		}
@@ -662,8 +662,11 @@ func readArchitecturePrivateFile(directory, name string, limit int64) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	if !before.Mode().IsRegular() || before.Mode().Perm()&0077 != 0 || before.Size() > limit {
+	if !before.Mode().IsRegular() || before.Mode().Perm()&0077 != 0 {
 		return nil, model.ErrPolicyDenied
+	}
+	if before.Size() > limit {
+		return nil, fmt.Errorf("%w: %s is %d KB, limit %d KB", architecturereview.ErrStateTooLarge, name, before.Size()/1000, limit/1000)
 	}
 	file, err := root.Open(name)
 	if err != nil {
