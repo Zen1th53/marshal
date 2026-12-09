@@ -266,11 +266,14 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	r.reportPreexistingFindings(ctx, accepted.Contract, preexisting)
 	if completion != nil && receipt.Outcome == "COMPATIBLE" {
 		*completion = &requiredArchitectureCompletionProof{runtime: r, receipt: receipt, capture: capture, target: target}
-	} else if completion != nil {
+	} else if completion != nil && receipt.Outcome == "INCOMPATIBLE" {
 		// A verdict that does not accept: keep which obligations failed and
 		// why, so the pause names them instead of a binding problem. This
-		// proof cannot complete: its receipt is not COMPATIBLE.
-		*completion = &requiredArchitectureCompletionProof{runtime: r, receipt: receipt, shortfalls: architectureShortfalls(accepted.Contract, verdict.Assessments)}
+		// proof cannot complete: its receipt is not COMPATIBLE. An UNKNOWN
+		// outcome leaves no proof at all.
+		if shortfalls := architectureShortfalls(accepted.Contract, verdict.Assessments); len(shortfalls) > 0 {
+			*completion = &requiredArchitectureCompletionProof{runtime: r, receipt: receipt, shortfalls: shortfalls}
+		}
 	}
 	return receipt, nil
 }
