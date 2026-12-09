@@ -256,8 +256,9 @@ func TestManualReviewRunningOffersNoMerge(t *testing.T) {
 	w := &Workspace{}
 	_, run := manualIdleFlow(w, marshal.HandedIn)
 	b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run, Now: time.Now()}, nil)
-	if turn := w.manualTurnNow("R-1", run, boardVisual{board: b}); turn == nil || turn.step != "merge" {
-		t.Fatalf("idle hand-in turn = %+v, want merge", turn)
+	// merge in the default edition, review in the governed one.
+	if turn := w.manualTurnNow("R-1", run, boardVisual{board: b}); turn == nil || turn.task != "order-1" {
+		t.Fatalf("idle hand-in turn = %+v, want its next step", turn)
 	}
 	b.ManualReviewing = map[string]bool{"order-1": true}
 	if turn := w.manualTurnNow("R-1", run, boardVisual{board: b}); turn != nil && turn.task == "order-1" {
