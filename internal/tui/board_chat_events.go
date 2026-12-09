@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/boardevents"
@@ -117,73 +116,24 @@ func taskChangeReason(t marshal.Task) string {
 	return ""
 }
 
-// chatEventQueue keeps feed lines in the order they happened while one
-// goroutine writes them.
-var chatEventQueue struct {
-	sync.Mutex
-	pending []chatEventLine
-	running bool
-}
-
-type chatEventLine struct {
-	root, text string
-	at         time.Time
-}
-
-// recordChatEvents appends lines to the project's Board event feed, in
-// order and off the caller's goroutine.
+// recordChatEvents appends lines to the project's Board event feed. The
+// write is one short append, done in place so no write outlives the
+// workspace.
 func (w *Workspace) recordChatEvents(lines ...string) {
 	root := w.workDir
 	if root == "" {
 		return
 	}
 	at := time.Now()
-	q := &chatEventQueue
-	q.Lock()
 	for _, l := range lines {
 		if strings.TrimSpace(l) != "" {
-			q.pending = append(q.pending, chatEventLine{root: root, text: l, at: at})
-		}
-	}
-	start := !q.running && len(q.pending) > 0
-	q.running = q.running || start
-	q.Unlock()
-	if start {
-		go drainChatEvents()
-	}
-}
-
-func drainChatEvents() {
-	q := &chatEventQueue
-	for {
-		q.Lock()
-		if len(q.pending) == 0 {
-			q.running = false
-			q.Unlock()
-			return
-		}
-		next := q.pending
-		q.pending = nil
-		q.Unlock()
-		for _, e := range next {
-			_ = boardevents.Append(e.root, e.text, e.at)
+			_ = boardevents.Append(root, l, at)
 		}
 	}
 }
 
-// waitChatEvents waits until every queued feed line is written (tests).
-func waitChatEvents() {
-	for {
-		q := &chatEventQueue
-		q.Lock()
-		idle := !q.running && len(q.pending) == 0
-		q.Unlock()
-		if idle {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
+// waitChatEvents is kept for tests: the feed is written in place.
+func waitChatEvents() {}
 
 // emptyCommandAnswer is the answer of a Board command that finished without
 // one: every command answers (a /marshal merge that ended without a word

@@ -1943,7 +1943,7 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.firstUse.mu.Unlock()
 	}
 	w.state.LastCommand = RedactContent(cmd, w.state.KnownSecrets)
-	w.recordChatEvents(RedactContent(boardCommandEvent(cmd, resp, err), w.state.KnownSecrets))
+	chatEvent := RedactContent(boardCommandEvent(cmd, resp, err), w.state.KnownSecrets)
 	w.lastCommandError = ""
 	if err != nil {
 		w.lastCommandError = w.state.LastOutput
@@ -1959,6 +1959,7 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.scrollOffset = max(0, len(frame.Body)-bodyHeight)
 	}
 	w.mu.Unlock()
+	w.recordChatEvents(chatEvent)
 	if err != nil {
 		w.logTUIError(cmd, err)
 		w.noteMarshalStartCause(err)
