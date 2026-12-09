@@ -28,8 +28,34 @@ func WorkspaceTreeDigest(root string) (string, error) {
 	return WorkspaceTreeDigestContext(context.Background(), root)
 }
 
+// WorkspaceTreeDigestContext runs only when a function needs the digest
+// (delivery verification, dispatch, an on-demand context read), never at
+// launch or on the Board's paint path. A progress callback attached with
+// WithDigestProgress sees each file as it is bound; cancelling ctx stops it.
 func WorkspaceTreeDigestContext(ctx context.Context, root string) (string, error) {
 	return workspaceTreeDigest(ctx, root, defaultWorkspaceLimits)
+}
+
+// DigestProgress receives how many of the listed files a digest pass has
+// bound so far. A pass that continues after the time limit starts again at
+// zero; cached files are bound without being read, so it advances quickly.
+// It is called on the digest's goroutine and should return promptly.
+type DigestProgress func(done, total int)
+
+type digestProgressKey struct{}
+
+// WithDigestProgress attaches an optional progress callback to digests run
+// with the returned context. A nil callback leaves ctx unchanged.
+func WithDigestProgress(ctx context.Context, progress DigestProgress) context.Context {
+	if progress == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, digestProgressKey{}, progress)
+}
+
+func digestProgressFrom(ctx context.Context) DigestProgress {
+	progress, _ := ctx.Value(digestProgressKey{}).(DigestProgress)
+	return progress
 }
 
 // treeDigestFormat names the digest layout. A regular file is bound by the
@@ -76,10 +102,18 @@ func workspaceTreeDigestPass(ctx context.Context, root string, limits workspaceL
 	io.WriteString(h, treeDigestFormat)
 	h.Write([]byte{0})
 	cache := workspaceDigests.begin(root)
+	progress := digestProgressFrom(ctx)
 	err = withWorkspaceFiles(ctx, root, err == nil, limits, func(s *workspaceFiles) error {
-		for _, rel := range slices.Sorted(maps.Keys(s.files)) {
+		files := slices.Sorted(maps.Keys(s.files))
+		if progress != nil {
+			progress(0, len(files))
+		}
+		for done, rel := range files {
 			if err := s.ctx.Err(); err != nil {
 				return err
+			}
+			if progress != nil && done > 0 {
+				progress(done, len(files))
 			}
 			info := s.files[rel]
 			large := info.Mode().IsRegular() && info.Size() > workspaceLargeFile
@@ -125,6 +159,9 @@ func workspaceTreeDigestPass(ctx context.Context, root string, limits workspaceL
 				h.Write(sum[:])
 			}
 			h.Write([]byte{0})
+		}
+		if progress != nil && len(files) > 0 {
+			progress(len(files), len(files))
 		}
 		return nil
 	})

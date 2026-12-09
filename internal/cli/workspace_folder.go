@@ -2,12 +2,10 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
-	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tui"
 )
@@ -18,18 +16,14 @@ const (
 	// in-tmux control centre, which shows it on the Board.
 	workspaceNoticeArg = "--marshal-internal-workspace-notice"
 	projectFolderHint  = "Open Marshal in your project folder."
-	// sizeCheckNotice opens the notice of a launch whose size check did not
-	// finish; the limit's own sentence follows.
-	sizeCheckNotice = "The size check of this project did not finish at launch, so Marshal opened without it and checks again when it needs the project files."
 )
-
-// checkWorkspaceSize is the launch's size check, replaced in tests.
-var checkWorkspaceSize = execution.CheckWorkspaceSize
 
 // checkWorkspaceFolder decides how a launch goes on. A folder that is not a
 // Git project gets the folder Board: nothing in it is read, created or
-// committed (only a Git project's tracked files are ever checked). In a Git
-// project a size check that reaches a limit is a notice, never a refusal.
+// committed. A Git project is never walked at launch: only the path, its
+// enclosing repository and the personal-folder check are read. The project is
+// sized and hashed when a function needs it, and the tree digest enforces the
+// size limits at that moment.
 func (c *command) checkWorkspaceFolder(ctx context.Context, confirmed bool) (proceed, ownerConfirmed bool, err error) {
 	root, err := filepath.Abs(c.root)
 	if err != nil {
@@ -48,27 +42,6 @@ func (c *command) checkWorkspaceFolder(ctx context.Context, confirmed bool) (pro
 	if folder == "" {
 		folder = personalWorkspaceFolder(root)
 	}
-	// The in-tmux control centre's launcher has already checked.
-	checked, err := true, error(nil)
-	if !c.tuiChild {
-		checked, err = tui.CheckWorkspaceLaunch(ctx, c.stdin, c.stdout, func(ctx context.Context) error {
-			return checkWorkspaceSize(ctx, root, true)
-		})
-	}
-	if !checked {
-		return false, false, err
-	}
-	if err != nil {
-		var limit *execution.WorkspaceScanLimit
-		if !errors.As(err, &limit) {
-			return false, false, err
-		}
-		if c.workspaceNotice == "" {
-			c.workspaceNotice = sizeCheckNotice + " (" + limit.Error() + ")"
-			fmt.Fprintln(c.stderr, c.workspaceNotice)
-		}
-	}
-
 	if folder != "" && !confirmed {
 		warning := "This is your " + folder + " folder. " + projectFolderHint
 		fmt.Fprintln(c.stderr, warning)
