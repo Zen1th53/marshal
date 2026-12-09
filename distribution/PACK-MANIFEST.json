@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "c43cd9ad022579e9e862e7116cc1afb59fd1137700d8d75ec8fb9f88c2cb780a",
-      "bytes": 29469
+      "sha256": "f63064ada957a65ac0f900268fca271e8bf9f6e30cbb54917f44c46107c7c99f",
+      "bytes": 30410
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -641,8 +641,8 @@
     },
     {
       "path": "docs/scale-and-accuracy.md",
-      "sha256": "d45878700f0c17b9a58b1d82a734d97280ff95e27c303dca6efb56742a6f19f9",
-      "bytes": 16226
+      "sha256": "97dda9196886648f85a370afed4fefd86fe5bf6f8ad6c5b19302de2c77009203",
+      "bytes": 17741
     },
     {
       "path": "docs/stylesheets/marshal.css",
