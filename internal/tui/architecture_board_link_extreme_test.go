@@ -104,8 +104,11 @@ func TestWebAcceptedArchitectureShowsReadOnlyWithoutBrowser(t *testing.T) {
 // While a revision waits for the owner's Accept, a (and /marshal
 // architecture) opens that pending revision, the page the Web Board's link
 // shows with Accept. It used to open the older accepted map, read only.
-func TestArchitectureKeyOpensPendingRevision(t *testing.T) {
-	w, rt := receiptTestWorkspace(t, "pending-architecture-key")
+// acceptedArchitectureWorkspace is a workspace whose project has an
+// accepted architecture (revision 1).
+func acceptedArchitectureWorkspace(t *testing.T, session string) (*Workspace, context.Context) {
+	t.Helper()
+	w, rt := receiptTestWorkspace(t, session)
 	ctx, root := t.Context(), rt.ProjectRoot()
 	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -124,6 +127,35 @@ func TestArchitectureKeyOpensPendingRevision(t *testing.T) {
 	if _, digest := rt.AcceptedArchitecture(ctx); digest == "" {
 		t.Fatal("no accepted architecture")
 	}
+	return w, ctx
+}
+
+// With MARSHAL_WEB_OPEN=0 no browser opens, on any platform, and the reply
+// says so and where the link is; it never says the view opened.
+func TestArchitectureOpenKeptClosedNeverSaysOpened(t *testing.T) {
+	w, ctx := acceptedArchitectureWorkspace(t, "kept-closed-architecture")
+	origEnv := v2Getenv
+	t.Cleanup(func() { v2Getenv = origEnv })
+	v2Getenv = func(k string) string {
+		if k == "MARSHAL_WEB_OPEN" {
+			return "0"
+		}
+		return origEnv(k)
+	}
+	launch := launchArchitectureBrowser
+	t.Cleanup(func() { launchArchitectureBrowser = launch })
+	launchArchitectureBrowser = func(context.Context, string) error {
+		t.Error("MARSHAL_WEB_OPEN=0 launched a browser")
+		return nil
+	}
+	text, err := w.marshalArchitecture(ctx, "", "")
+	if err != nil || strings.Contains(strings.ToLower(text), "opened") || !strings.Contains(text, "MARSHAL_WEB_OPEN=0") {
+		t.Fatalf("kept-closed reply: %q, %v", text, err)
+	}
+}
+
+func TestArchitectureKeyOpensPendingRevision(t *testing.T) {
+	w, ctx := acceptedArchitectureWorkspace(t, "pending-architecture-key")
 	pending := &gateContract{ID: "architecture", Revision: 2, Digest: "sha256:pending-revision-2"}
 	w.gateContractSource = func(context.Context) (*gateContract, error) { return pending, nil }
 	w.gates.contract = pending

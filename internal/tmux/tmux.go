@@ -574,12 +574,17 @@ func HasSession(ctx context.Context, session string) bool {
 }
 
 // LauncherEnvKeys are the opt-outs a person sets on the `marshal` command line:
-// the Community Cloud endpoint (cloud.EnvEndpoint) and the update check
-// (update.DisableEnv). A tmux server that is already running starts a new
+// the Community Cloud endpoint (cloud.EnvEndpoint), the update check
+// (update.DisableEnv) and MARSHAL_WEB_OPEN, which keeps the browser closed
+// (or opens the Web Board at launch). A tmux server that is already running starts a new
 // session, window or respawned pane with its own global environment, not the
 // launching client's, so the control centre inside tmux silently dropped them
 // unless they are passed with -e.
-var LauncherEnvKeys = []string{"MARSHAL_CLOUD_ENDPOINT", "MARSHAL_NO_UPDATE_CHECK"}
+var LauncherEnvKeys = []string{"MARSHAL_CLOUD_ENDPOINT", "MARSHAL_NO_UPDATE_CHECK", WebOpenEnv}
+
+// WebOpenEnv is the launcher's browser choice: 0 keeps every browser tab
+// closed, 1 opens the Web Board at launch.
+const WebOpenEnv = "MARSHAL_WEB_OPEN"
 
 // LauncherEnv returns NAME=value for each LauncherEnvKeys variable this
 // process has, for the control centre's -e. An unset variable is left out:

@@ -287,6 +287,9 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 	if !wanted {
 		return "Marshal is preparing the architecture review. " + architectureReadyNote, nil
 	}
+	if browserKeptClosed() {
+		return "Marshal is preparing the architecture view. MARSHAL_WEB_OPEN=0 keeps the browser closed: its card shows the link when it is ready.", nil
+	}
 	return "Marshal is preparing a view-only architecture diagram; it opens in your browser when ready.", nil
 }
 
@@ -322,7 +325,9 @@ func (w *Workspace) openAcceptedArchitecture(ctx context.Context, digest string)
 	if draft := w.liveArchitectureReview(ownerGate{}); draft != nil {
 		// The Board stays on the pending review. Open the accepted inspection
 		// in its own tab, leaving the pending review and its requests intact.
-		if err := open(ctx, accepted.URL); err != nil {
+		if err := open(ctx, accepted.URL); errors.Is(err, errBrowserKeptClosed) {
+			return architectureAcceptedKeptClosed + w.withdrawnAfterOpen(ctx), nil
+		} else if err != nil {
 			w.logTUIError("open accepted architecture", errors.New("browser could not open the accepted map"))
 			return "", plainSentence("Your browser could not open the accepted map. Try /marshal architecture again.", nil)
 		}
@@ -332,7 +337,9 @@ func (w *Workspace) openAcceptedArchitecture(ctx context.Context, digest string)
 	if err != nil {
 		return "", err
 	}
-	if err := openArchitectureBoardTarget(ctx, open, target); err != nil {
+	if err := openArchitectureBoardTarget(ctx, open, target); errors.Is(err, errBrowserKeptClosed) {
+		return architectureAcceptedKeptClosed + w.withdrawnAfterOpen(ctx), nil
+	} else if err != nil {
 		return "Could not open your browser. Open the Web Board with /marshal web and choose Architecture.", nil
 	}
 	return "Opened the accepted architecture in the Web Board, read only." + w.withdrawnAfterOpen(ctx), nil
@@ -384,9 +391,18 @@ var launchArchitectureBrowser = browser.Open
 // so the architecture view is offered by its link instead.
 var errBrowserKeptClosed = errors.New("MARSHAL_WEB_OPEN=0 keeps the browser closed")
 
+// architectureAcceptedKeptClosed answers an open of the accepted map that
+// MARSHAL_WEB_OPEN=0 kept out of the browser.
+const architectureAcceptedKeptClosed = "The accepted architecture is ready in the Web Board, read only. MARSHAL_WEB_OPEN=0 keeps the browser closed: /marshal web copy copies the Board's link."
+
+// browserKeptClosed reports MARSHAL_WEB_OPEN=0.
+func browserKeptClosed() bool {
+	return strings.TrimSpace(v2Getenv("MARSHAL_WEB_OPEN")) == "0"
+}
+
 // openArchitectureBrowser opens url in the user's desktop browser.
 func openArchitectureBrowser(ctx context.Context, url string) error {
-	if strings.TrimSpace(v2Getenv("MARSHAL_WEB_OPEN")) == "0" {
+	if browserKeptClosed() {
 		return errBrowserKeptClosed
 	}
 	return launchArchitectureBrowser(ctx, url)
