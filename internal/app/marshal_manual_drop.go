@@ -11,16 +11,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
-// manualTaskAlive reports whether a task of a default-edition Manual run
-// still has a worker editing its files. Only such a task holds back the
-// merge of another task with overlapping files: a hand-in, an accepted task
-// or a returned, queued or dropped one is the owner's to order as he wants,
-// and a later merge of it is revalidated against the work merged before it
-// (mergeBaseStale), so nothing is lost by merging in another order.
-func manualTaskAlive(t marshal.Task) bool {
-	return t.State == marshal.Dispatched
-}
-
 // dropManualTask ends one task of a default-edition Manual run on the
 // owner's order, from any state but merged. The run is not paused: a
 // dropped task neither blocks another task's merge nor the delivery. Its
@@ -39,7 +29,7 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 		return taskID + " was already dropped.", nil
 	}
 	if s.dispatchLive(runID, taskID) {
-		return "", fmt.Errorf("a worker is building %s now: stop it first (Shift+X on the Board, or /marshal stop), then drop it", taskID)
+		return "", manualTaskBuilding(taskID, "drop it")
 	}
 	was := t.State
 	// The owner's order ends the task from any state; the lifecycle table

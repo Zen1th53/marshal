@@ -111,12 +111,23 @@ A stop is recorded as **stopped by owner**. An attempt that hits its deadline is
 **timed out**, and work left running when Marshal restarts is marked
 **interrupted**. The chat can reply before the attempt ends.
 
-The attempt deadline defaults to 15 minutes, using the existing role-turn
-timeout. A shorter remaining build wall-time budget takes precedence, and
-stopped or timed-out builds count toward that budget. After a stop or timeout,
-you can give the stage command again. A stopped build's
-commits and partial edits stay in its worktree. The next build uses a fresh
-worktree for that task. If a hand-in or merge already landed, Marshal keeps it.
+A build may take 60 minutes; change it with
+`/marshal settings manual-build-minutes <minutes>` (without that setting,
+`MARSHAL_ROLE_TURN_TIMEOUT` applies when it is set). While a build runs, its
+line shows the time so far and the limit, for example `12m of 1h00m`. Reviews,
+merges and checks keep the role-turn limit (15 minutes,
+`MARSHAL_ROLE_TURN_TIMEOUT`). A shorter remaining build wall-time budget takes
+precedence, and stopped or timed-out builds count toward that budget. When a
+build reaches its limit, Marshal says so in one sentence that names the task,
+the limit and the folder where its unfinished work is kept; building the task
+again continues in that same worktree, and the worker is told to continue that
+work rather than start over; if another task merged changes meanwhile, Marshal
+first brings them into that work (a conflict is left for the worker to
+resolve). In the governed edition the work stays in that folder for you to look
+at, and the next build starts afresh. After a stop, you can give the stage command
+again: a stopped build's commits and partial edits stay in its worktree, and
+the next build uses a fresh worktree for that task. If a hand-in or merge
+already landed, Marshal keeps it.
 
 Requirements, design and architecture are optional in Manual. To order work
 directly, save the goal, then run `/marshal tasks`,
@@ -291,7 +302,7 @@ Board’s Manual approval control.
 ## 2. Workers (Dispatching Phase)
 
 Once approved, eligible tasks run in parallel within the global and per-provider worker
-[limits](configuration.md#concurrency). Dependencies and overlapping file scopes can make tasks wait. Tasks that edit the same file run one after another: Marshal holds the second task until the first has merged, then builds it on top of that work. In Manual you choose the order: a merge waits only while a worker is building a task with overlapping files; a hand-in, a returned or a dropped task never holds another task's merge back. A task merged later is checked against the work merged before it, and a conflict sends it back for rework. In Auto, a worker slot is freed at hand-in, so an eligible queued task can start while the previous hand-in is being reviewed; worker caps still apply.
+[limits](configuration.md#concurrency). Dependencies and overlapping file scopes can make tasks wait. Tasks that edit the same file run one after another: Marshal holds the second task until the first has merged, then builds it on top of that work. In Manual you choose the order: the tasks of one run build at the same time, each in its own worktree and lane, up to your worker limits, even when their file lists overlap; no other task holds a merge back, not even one that is building. While a task builds, merging, dropping, reassigning or editing another task runs at once; a command that needs the building task itself says so and names `Shift+X` and `/marshal stop <task>`. A task merged later is checked against the work merged before it, and a conflict sends it back for rework. In Auto, a worker slot is freed at hand-in, so an eligible queued task can start while the previous hand-in is being reviewed; worker caps still apply.
 
 - **Git Worktree Isolation**: Each task executes in its own dedicated Git worktree on a unique task branch. This ensures agents never conflict or overwrite each other's work while running in parallel.
 - **Scope Enforcement**: Workers are assigned specific files or directories and tasked with fulfilling the acceptance criteria.

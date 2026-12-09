@@ -1,0 +1,104 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/worktree"
+)
+
+// keptWorkMerging reports whether the kept worktree dir holds a merge of the
+// run's work that stopped on a conflict (left for the worker to resolve).
+func keptWorkMerging(ctx context.Context, dir string) bool {
+	_, err := gitMarshal(ctx, dir, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+	return err == nil
+}
+
+// carryManualKeptWork prepares a default-edition Manual task whose earlier
+// build ran out of time with unfinished work kept in its worktree, before
+// admission checks its base:
+//   - the folder is gone or holds nothing unfinished: the task simply starts
+//     again from the run's current work on a new branch;
+//   - the run's work moved on since (another task merged): Marshal commits
+//     the unfinished work on the task branch and merges the run's current
+//     work into it, so the build continues on the new base; a conflict is
+//     left in the worktree for the worker, whose brief says so;
+//   - the work cannot be carried (the base was rewritten, the merge failed
+//     for another reason): the unfinished work is saved under a recovery
+//     ref and the task starts afresh from the current work.
+//
+// The owner never has to move or remove folders by hand.
+func (s *MarshalService) carryManualKeptWork(ctx context.Context, runID string, run marshal.Run, rev int64, i int) (marshal.Run, int64, error) {
+	t := run.Tasks[i]
+	if !standaloneManualRun(run) || t.KeptWork == "" || t.ResultCommit != "" || t.FailedAttemptCommit != "" {
+		return run, rev, nil
+	}
+	restart := func() (marshal.Run, int64, error) {
+		run.Tasks[i].KeptWork = ""
+		run.Tasks[i].Branch = marshalTaskBranch(runID, t.PlanTaskID, rev+1)
+		if err := s.save(ctx, runID, run, rev); err != nil {
+			return run, rev, err
+		}
+		return run, rev + 1, nil
+	}
+	dir := s.unfinishedTaskWork(ctx, runID, t)
+	if dir == "" {
+		return restart()
+	}
+	head, has, err := s.observeIntegrationHead(ctx, runID, run)
+	if err != nil || !has || head == "" || head == t.BaseCommit {
+		// Nothing moved under the kept work: the build continues on its base.
+		return run, rev, err
+	}
+	saveAside := func(cause string) (marshal.Run, int64, error) {
+		_, _ = gitMarshal(ctx, dir, "merge", "--abort")
+		if err := commitKeptWork(ctx, dir, t.PlanTaskID); err != nil {
+			return run, rev, fmt.Errorf("task %s: its unfinished work could not be saved before starting again (%s): %w", t.PlanTaskID, cause, err)
+		}
+		tip, err := gitMarshal(ctx, dir, "rev-parse", "HEAD")
+		if err != nil {
+			return run, rev, err
+		}
+		if _, err := gitMarshal(ctx, s.Repository, "update-ref", worktree.RecoveryRefPrefix+t.Branch+"/"+tip, tip); err != nil {
+			return run, rev, err
+		}
+		return restart()
+	}
+	if _, err := gitMarshal(ctx, s.Repository, "merge-base", "--is-ancestor", t.BaseCommit, head); err != nil {
+		return saveAside("the run's work was rewritten")
+	}
+	if keptWorkMerging(ctx, dir) {
+		// An earlier carry already left a conflict for the worker.
+		return run, rev, nil
+	}
+	if err := commitKeptWork(ctx, dir, t.PlanTaskID); err != nil {
+		return run, rev, fmt.Errorf("task %s: its unfinished work could not be committed to carry it onto the merged work: %w", t.PlanTaskID, err)
+	}
+	if _, err := gitMarshal(ctx, dir, "merge", "--no-edit", "-m", "Marshal: bring the merged work into "+t.PlanTaskID, head); err != nil && !keptWorkMerging(ctx, dir) {
+		return saveAside("merging the run's work failed")
+	}
+	run.Tasks[i].BaseCommit = head
+	if err := s.save(ctx, runID, run, rev); err != nil {
+		return run, rev, err
+	}
+	return run, rev + 1, nil
+}
+
+// commitKeptWork commits whatever unfinished work dir holds on its branch.
+func commitKeptWork(ctx context.Context, dir, taskID string) error {
+	status, err := gitMarshalStdout(ctx, dir, "status", "--porcelain=v1", "--untracked-files=all")
+	if err != nil || strings.TrimSpace(status) == "" {
+		return err
+	}
+	if _, err := gitMarshal(ctx, dir, "add", "-A"); err != nil {
+		return err
+	}
+	_, err = gitMarshal(ctx, dir, "commit", "--no-verify", "-m", taskID+": unfinished work kept by Marshal")
+	return err
+}
+
+// manualKeptConflictBrief follows manualKeptWorkBrief when carrying the kept
+// work onto the run's merged work stopped on a conflict.
+const manualKeptConflictBrief = "MERGE CONFLICT TO RESOLVE FIRST: while this task was stopped, another task changed the same files and was merged. Marshal committed the unfinished work and started merging the merged work into it; the merge stopped on conflicts (git status shows them). Resolve every conflict keeping both changes' intent, then continue the task.\n\n"

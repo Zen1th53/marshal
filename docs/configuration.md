@@ -77,6 +77,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `final-model` | required, off | `required` | next run | Locked: canonical completion requires the independent verifier. Canonical completion requires the independent verifier; no settings edit alone authorizes delivery. |
 | `rework-limit` | attempts | `2` | next run | Approved and running settings keep their snapshot. Zero allows no rework attempts. |
 | `worker-stall-minutes` | minutes | `15` | next run | Approved and running settings keep their snapshot. Zero or off disables the stall watchdog while keeping observation signals; blank restores 15 minutes. |
+| `manual-build-minutes` | minutes | `60` | next build | Time one Manual build may take before its worker is stopped (1 to 1440 minutes). The unfinished work stays in the task's worktree and the next build continues from it. Reviews, merges and checks keep their own limit (MARSHAL_ROLE_TURN_TIMEOUT). |
 | `codex-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
 | `claude-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
 | `agy-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
@@ -117,6 +118,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `final-model` | required, off | `required` | this build | Locked: review policy is locked in this edition. Canonical completion requires the independent verifier; no settings edit alone authorizes delivery. |
 | `rework-limit` | attempts | `2` | next run | Approved and running settings keep their snapshot. Zero allows no rework attempts. |
 | `worker-stall-minutes` | minutes | `none` | this build | Locked: not used in this edition. Approved and running settings keep their snapshot. |
+| `manual-build-minutes` | minutes | `60` | next build | Time one Manual build may take before its worker is stopped (1 to 1440 minutes). The unfinished work stays in the task's worktree for you to look at; the next build starts afresh in a new worktree. Reviews, merges and checks keep their own limit (MARSHAL_ROLE_TURN_TIMEOUT). |
 | `codex-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
 | `claude-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
 | `agy-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |

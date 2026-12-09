@@ -100,6 +100,12 @@ func evaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, wai
 		if normalizeProvider(other.Worker) == normWorker {
 			providerIDs = append(providerIDs, other.PlanTaskID)
 		}
+		if standaloneManualRun(run) {
+			// The owner orders each Manual build: tasks whose files overlap
+			// build together, each in its own worktree, and the one merged
+			// later is re-checked against what merged first.
+			continue
+		}
 		switch taskScopeConflict(t.Files, other.Files) {
 		case AdmissionScopeBroad:
 			broadBlockers = append(broadBlockers, other.PlanTaskID)

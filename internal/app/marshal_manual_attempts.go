@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +22,11 @@ var errManualAttemptStopped = errors.New("stopped by owner")
 // IsManualAttemptStopped identifies the owner's cancellation cause or the
 // result of a cleanly settled stop. A stop with a settlement error is an error.
 func IsManualAttemptStopped(err error) bool { return err == errManualAttemptStopped }
+
+// ManualAttemptStopCause is the cause to cancel a Manual step's context with
+// when the owner stops it before its attempt is recorded (a build still
+// starting): the step then ends as stopped by owner.
+func ManualAttemptStopCause() error { return errManualAttemptStopped }
 
 type manualAttemptRequestKey struct{}
 type activeManualAttemptKey struct{}
@@ -179,17 +186,25 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 		charge.WallTime = wall.elapsed()
 		chargeErr = s.recordMarshalCharge(ctx, a.RunID, a.TaskID, phase, charge)
 	}
+	keptWork := ""
 	if interrupted {
-		recoveryErr = s.recoverManualAttempt(ctx, a)
+		if a.Stage == "build" && outcome == "timed out" {
+			keptWork, recoveryErr = s.settleTimedOutManualBuild(ctx, a)
+		} else {
+			recoveryErr = s.recoverManualAttempt(ctx, a)
+		}
 	}
 	saveErr := r.store.FinishManualAttempt(ctx, r.ProjectID(), a.RequestID, outcome, time.Now())
 	if IsManualAttemptStopped(cause) && chargeErr == nil && recoveryErr == nil && saveErr == nil && onlyManualCancellation(stageErr) {
 		return errManualAttemptStopped
 	}
-	if cause != nil {
+	switch {
+	case a.Stage == "build" && outcome == "timed out":
+		// One plain sentence: the limit, where the work is and how to go
+		// on. The deadline's own error says nothing more.
+		stageErr = &ManualBuildTimeoutError{TaskID: a.TaskID, Limit: a.Deadline.Sub(a.Started).Round(time.Minute), KeptWork: keptWork, Continues: marshal.ManualSafeguardsOptional}
+	case cause != nil:
 		stageErr = fmt.Errorf("Manual %s %s: %w", a.Stage, outcome, errors.Join(cause, stageErr))
-	} else if a.Stage == "build" && outcome == "timed out" {
-		stageErr = fmt.Errorf("Manual build timed out: %w", stageErr)
 	}
 	if chargeErr != nil || recoveryErr != nil || saveErr != nil {
 		return errors.Join(stageErr, chargeErr, recoveryErr, saveErr)
@@ -219,7 +234,94 @@ func (s *MarshalService) recoverManualAttempt(ctx context.Context, a marshal.Man
 	return s.settleManualAttempt(ctx, a, false)
 }
 
+// ManualBuildTimeoutError is a Manual build stopped at its time limit.
+type ManualBuildTimeoutError struct {
+	TaskID   string
+	Limit    time.Duration
+	KeptWork string
+	// Continues is true when the next build continues from KeptWork
+	// (default edition); otherwise it starts afresh in a new worktree and
+	// KeptWork is only left for the owner to look at.
+	Continues bool
+}
+
+func (e *ManualBuildTimeoutError) Error() string {
+	limit := strings.TrimSuffix(strings.TrimSuffix(e.Limit.String(), "0s"), "0m")
+	raise := "raise the limit with /marshal settings manual-build-minutes <minutes>"
+	if e.KeptWork == "" {
+		return fmt.Sprintf("Task %s reached its build limit of %s and was stopped; build it again with /marshal build %s, and to give it more time, %s.", e.TaskID, limit, e.TaskID, raise)
+	}
+	if !e.Continues {
+		return fmt.Sprintf("Task %s reached its build limit of %s and was stopped; its unfinished work stays in %s for you to look at, and building it again (/marshal build %s) starts afresh in a new worktree; to give it more time, %s.", e.TaskID, limit, e.KeptWork, e.TaskID, raise)
+	}
+	return fmt.Sprintf("Task %s reached its build limit of %s and was stopped; its unfinished work is kept in %s, and building it again (/marshal build %s) continues from that work; to give it more time, %s.", e.TaskID, limit, e.KeptWork, e.TaskID, raise)
+}
+
+// Is lets a timed-out build still read as a deadline to its callers.
+func (e *ManualBuildTimeoutError) Is(target error) bool { return target == context.DeadlineExceeded }
+
+// settleTimedOutManualBuild settles a build stopped at its time limit. In the
+// default edition its unfinished work (uncommitted edits or commits) stays
+// where it is and the task keeps its branch and base, so the next build
+// continues there; the path is returned. Otherwise it is settled as any
+// interrupted build.
+func (s *MarshalService) settleTimedOutManualBuild(ctx context.Context, a marshal.ManualAttempt) (string, error) {
+	if !marshal.ManualSafeguardsOptional {
+		// The next build starts afresh; the worktree is still named so the
+		// owner can look at what the worker left.
+		path := ""
+		if run, _, err := s.load(ctx, a.RunID); err == nil {
+			if i := taskIndex(run, a.TaskID); i >= 0 {
+				path = s.unfinishedTaskWork(ctx, a.RunID, run.Tasks[i])
+			}
+		}
+		return path, s.settleManualAttempt(ctx, a, false)
+	}
+	kept := ""
+	err := s.settleManualAttemptAs(ctx, a, false, true, &kept)
+	return kept, err
+}
+
 func (s *MarshalService) settleManualAttempt(ctx context.Context, a marshal.ManualAttempt, restart bool) error {
+	return s.settleManualAttemptAs(ctx, a, restart, false, nil)
+}
+
+// unfinishedTaskWork is the task's worktree when it holds work of an ended
+// build: edits, new files or commits past the task's base.
+func (s *MarshalService) unfinishedTaskWork(ctx context.Context, runID string, t marshal.Task) string {
+	if t.Branch == "" || t.BaseCommit == "" || s.Worktrees == "" {
+		return ""
+	}
+	dir := filepath.Join(s.Worktrees, taskArtifactID(runID, t))
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return ""
+	}
+	branch, err := gitMarshal(ctx, dir, "symbolic-ref", "--short", "HEAD")
+	if err != nil || strings.TrimSpace(branch) != t.Branch {
+		return ""
+	}
+	head, err := gitMarshal(ctx, dir, "rev-parse", "HEAD")
+	if err != nil {
+		return ""
+	}
+	if head != t.BaseCommit {
+		if _, err := gitMarshal(ctx, s.Repository, "merge-base", "--is-ancestor", t.BaseCommit, head); err == nil {
+			return dir
+		}
+		if merging, err := gitMarshal(ctx, dir, "rev-parse", "-q", "--verify", "MERGE_HEAD"); err == nil && merging == t.BaseCommit {
+			// A carry onto the merged work stopped on a conflict.
+			return dir
+		}
+		return ""
+	}
+	status, err := gitMarshalStdout(ctx, dir, "status", "--porcelain=v1", "--untracked-files=all")
+	if err != nil || strings.TrimSpace(status) == "" {
+		return ""
+	}
+	return dir
+}
+
+func (s *MarshalService) settleManualAttemptAs(ctx context.Context, a marshal.ManualAttempt, restart, keepWork bool, kept *string) error {
 	run, rev, err := s.load(ctx, a.RunID)
 	if err != nil {
 		return err
@@ -318,11 +420,24 @@ func (s *MarshalService) settleManualAttempt(ctx context.Context, a marshal.Manu
 			return err
 		}
 	}
-	// A new explicit build gets its own branch and evidence attempt.
+	keptWork := ""
+	if keepWork && !restart {
+		keptWork = s.unfinishedTaskWork(ctx, a.RunID, *t)
+	}
+	// A new explicit build gets its own branch and evidence attempt, except
+	// when it continues the unfinished work of this one.
 	if err := marshal.SetTaskState(t, marshal.Queued); err != nil {
 		return err
 	}
-	t.Branch = marshalTaskBranch(a.RunID, a.TaskID, rev+1)
+	if keptWork != "" {
+		t.KeptWork = keptWork
+		if kept != nil {
+			*kept = keptWork
+		}
+	} else {
+		t.KeptWork = ""
+		t.Branch = marshalTaskBranch(a.RunID, a.TaskID, rev+1)
+	}
 	t.ResultCommit, t.FailedAttemptCommit, t.LaunchKey = "", "", ""
 	t.EvidenceAttemptBase++
 	return s.save(ctx, a.RunID, run, rev)

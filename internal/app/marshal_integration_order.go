@@ -38,17 +38,15 @@ func mergeBlocked(run marshal.Run, i int) string {
 		if other.State == marshal.Merged || other.State == marshal.Cancelled {
 			continue
 		}
-		manual := standaloneManualRun(run)
-		if manual && !manualTaskAlive(other) {
-			// The owner orders the merges: a hand-in, a returned or queued
-			// task does not hold another back (a later merge of it is
-			// revalidated against what merged first).
+		if standaloneManualRun(run) {
+			// The owner orders the merges: no other task holds one back,
+			// whether it is a hand-in, returned, queued or being built by a
+			// worker now. Tasks with overlapping files build together, and
+			// the one merged later is revalidated against what merged first
+			// (mergeBaseStale), so nothing is lost by merging in any order.
 			continue
 		}
 		if taskScopeConflict(t.Files, other.Files) != "" {
-			if manual {
-				return "merge order violation: task " + t.PlanTaskID + " waits for overlapping task " + other.PlanTaskID + ", which a worker is building now; wait for that build, or stop it and drop " + other.PlanTaskID + " (/marshal drop " + other.PlanTaskID + ")"
-			}
 			return "merge order violation: task " + t.PlanTaskID + " waits for overlapping task " + other.PlanTaskID
 		}
 	}

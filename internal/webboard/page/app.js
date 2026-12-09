@@ -3087,7 +3087,8 @@
     if (r) {
       r = r.charAt(0).toUpperCase() + r.slice(1);
       if (!/[.!?]$/.test(r)) r += ".";
-      return r + (row.source === "edition policy" ? "" : " " + cmd);
+      // A launch setting is not changed by a command: its reason says how.
+      return r + (row.source === "edition policy" || row.scope === "launch" ? "" : " " + cmd);
     }
     if (row.source === "launch environment") return "Set by the launch configuration (an environment variable of this run), so it cannot be changed here. Remove it and restart, or see /marshal settings " + row.key + ".";
     if (row.key === "work-mode" || row.applies === "between goals") return "Work mode changes only between goals: finish or close the current goal first. " + cmd;

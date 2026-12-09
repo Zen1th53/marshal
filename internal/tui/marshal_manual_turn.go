@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"github.com/google/uuid"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -337,11 +338,22 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 	done := make(chan error, 1)
 	bound := context.WithoutCancel(ctx)
 	if !w.startBackground(bound, func(bg context.Context) {
+		// The build is stoppable from now on, also before its attempt is
+		// recorded: a stop meanwhile cancels it before its worker starts.
+		request := strings.ReplaceAll(uuid.NewString(), "-", "")
+		bg, cancel := context.WithCancelCause(app.WithManualAttemptRequest(bg, request))
+		defer cancel(nil)
+		starting := w.registerStartingBuild(runID, task, request, cancel)
+		defer w.forgetStartingBuild(starting)
 		bg = app.WithManualBuildHooks(bg, func() {
 			once.Do(func() { close(up) })
 			w.clearManualRefusal(runID, task)
 		}, nil) // runManualRunStage records the build's notes in Activity.
 		reply, err := run(bg)
+		if err != nil && starting.stopped.Load() {
+			// Stopped by the owner while it was still starting.
+			reply, err = "Manual build of "+task+" stopped.", nil
+		}
 		if err != nil {
 			began := false
 			select {

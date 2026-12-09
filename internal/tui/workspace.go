@@ -220,8 +220,15 @@ type Workspace struct {
 	firstUse firstUseState
 	// commandRunning is the label of the owner command on the lane now.
 	commandRunning atomic.Pointer[string]
-	// manualBuild is the Manual build this process runs now, nil for none.
-	manualBuild atomic.Pointer[manualBuildMark]
+	// manualBuild is the Manual build this process started last and that
+	// still runs, nil for none; manualBuilds holds every running one (the
+	// tasks of a default-edition Manual run build at the same time).
+	manualBuild    atomic.Pointer[manualBuildMark]
+	manualBuildsMu sync.Mutex
+	manualBuilds   map[*manualBuildMark]struct{}
+	// startingBuilds are background Manual builds from their start to their
+	// end, so a stop reaches one whose attempt is not recorded yet.
+	startingBuilds map[*startingBuild]struct{}
 	// manualStage is the Manual planning stage this process runs now, nil
 	// for none; a second press of the same command is refused meanwhile.
 	manualStage atomic.Pointer[manualStageMark]
@@ -1738,6 +1745,10 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 func (w *Workspace) runCommandFunc(ctx context.Context, label string, do func(context.Context) (string, error)) {
 	if commandSeen != nil {
 		commandSeen(label)
+	}
+	if w.stopCommandStopsManualAttempt(label) {
+		// /marshal stop never waits behind the Manual build it stops.
+		return
 	}
 	if !w.commandBusy.CompareAndSwap(false, true) {
 		w.queueCommand(ctx, label, do)

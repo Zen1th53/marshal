@@ -997,6 +997,26 @@ func marshalRoleTurnTimeout() time.Duration {
 	return defaultMarshalRoleTurnTimeout
 }
 
+// manualBuildLimit is the time one Manual build attempt may take: the owner's
+// manual-build-minutes setting, else MARSHAL_ROLE_TURN_TIMEOUT when it is set
+// (as before), else marshal.DefaultManualBuildMinutes. Reviews, merges and
+// checks keep marshalRoleTurnTimeout.
+func (s *MarshalService) manualBuildLimit(ctx context.Context) time.Duration {
+	if s != nil && s.Store != nil {
+		if rec, err := s.Store.GetMarshalSettings(ctx, s.ProjectID); err == nil {
+			if n := rec.Value.EffectiveManualBuildMinutes(); n > 0 {
+				return time.Duration(n) * time.Minute
+			}
+		}
+	}
+	if value := strings.TrimSpace(os.Getenv(marshalRoleTurnTimeoutEnv)); value != "" {
+		if d, err := time.ParseDuration(value); err == nil && d > 0 {
+			return d
+		}
+	}
+	return marshal.DefaultManualBuildMinutes * time.Minute
+}
+
 func marshalTurnTimeoutError(timeout time.Duration, err error) error {
 	return fmt.Errorf("%w after %s; the provider was stopped and nothing was decided; /marshal resume to retry the turn (set %s to change the limit): %w", ErrMarshalTurnTimeout, timeout, marshalRoleTurnTimeoutEnv, err)
 }

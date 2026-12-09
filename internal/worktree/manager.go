@@ -64,8 +64,22 @@ func (m *Manager) Prepare(ctx context.Context, request model.WorktreeRequest) (m
 		if inspectErr != nil {
 			return model.Worktree{}, fmt.Errorf("%w: preserve unexpected target %s: %v", model.ErrConflict, target, inspectErr)
 		}
+		if request.Continue && state.Branch == request.Branch && state.HEAD != request.BaseCommit {
+			// Commits of the earlier attempt are kept when they build on the base.
+			if _, err := m.git(ctx, repository, "merge-base", "--is-ancestor", request.BaseCommit, state.HEAD); err == nil {
+				return model.Worktree{TaskID: request.TaskID, Path: state.Path, Branch: state.Branch, HEAD: state.HEAD, Dirty: state.Dirty}, nil
+			}
+			// A merge of the base into the earlier attempt's work that
+			// stopped on a conflict is left for the worker to resolve.
+			if merging, err := m.git(ctx, target, "rev-parse", "-q", "--verify", "MERGE_HEAD"); err == nil && strings.TrimSpace(merging) == request.BaseCommit {
+				return model.Worktree{TaskID: request.TaskID, Path: state.Path, Branch: state.Branch, HEAD: state.HEAD, Dirty: true}, nil
+			}
+		}
 		if state.Branch != request.Branch || state.HEAD != request.BaseCommit {
 			return model.Worktree{}, fmt.Errorf("%w: existing worktree identity differs", model.ErrConflict)
+		}
+		if state.Dirty && request.Continue {
+			return model.Worktree{TaskID: request.TaskID, Path: state.Path, Branch: state.Branch, HEAD: state.HEAD, Dirty: true}, nil
 		}
 		if state.Dirty {
 			return model.Worktree{}, fmt.Errorf("%w: existing task worktree", model.ErrDirtyWorktree)

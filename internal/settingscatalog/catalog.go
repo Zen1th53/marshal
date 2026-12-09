@@ -123,6 +123,55 @@ func workerStallField() Descriptor {
 	return d
 }
 
+// manualBuildField is the time one Manual build attempt may take before
+// Marshal stops its worker. The unfinished work stays in the task's worktree
+// and the next build of the task continues from it.
+func manualBuildField() Descriptor {
+	d := Descriptor{
+		Key:      "manual-build-minutes",
+		Label:    "manual-build-minutes",
+		Kind:     "integer",
+		Units:    "minutes",
+		Editions: []string{"default", "governed"},
+		Scope:    "project",
+		Applies:  "next build",
+		Help:     manualBuildHelp(),
+	}
+	d.get = func(s marshal.Settings) string {
+		if s.ManualBuildMinutes > 0 {
+			return strconv.Itoa(s.ManualBuildMinutes)
+		}
+		return ""
+	}
+	d.set = func(s *marshal.Settings, raw string) error {
+		trimmed := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(raw), "m")))
+		if trimmed == "" || trimmed == "default" {
+			s.ManualBuildMinutes = 0
+			return nil
+		}
+		n, err := strconv.Atoi(trimmed)
+		if err != nil || n < 1 || n > marshal.MaxManualBuildMinutes {
+			return fmt.Errorf("manual-build-minutes needs a number of minutes from 1 to %d (24 hours), or default", marshal.MaxManualBuildMinutes)
+		}
+		s.ManualBuildMinutes = n
+		return nil
+	}
+	d.Default = strconv.Itoa(marshal.DefaultManualBuildMinutes)
+	return d
+}
+
+// manualBuildHelp says what happens to a build's work at the limit, as each
+// edition really does it.
+func manualBuildHelp() string {
+	help := fmt.Sprintf("Time one Manual build may take before its worker is stopped (1 to %d minutes). ", marshal.MaxManualBuildMinutes)
+	if marshal.ManualSafeguardsOptional {
+		help += "The unfinished work stays in the task's worktree and the next build continues from it."
+	} else {
+		help += "The unfinished work stays in the task's worktree for you to look at; the next build starts afresh in a new worktree."
+	}
+	return help + " Reviews, merges and checks keep their own limit (MARSHAL_ROLE_TURN_TIMEOUT)."
+}
+
 func Catalogue() []Descriptor {
 	workMode := field("work-mode", "enum", "", []string{string(marshal.WorkModeAuto), string(marshal.WorkModeManual)}, func(s *marshal.Settings) *marshal.WorkMode { return &s.WorkMode })
 	workMode.Default = string(marshal.WorkModeAuto)
@@ -140,6 +189,7 @@ func Catalogue() []Descriptor {
 		field("final-model", "enum", "", []string{"required", "off"}, func(s *marshal.Settings) *marshal.FinalModelPolicy { return &s.ReviewPolicy.FinalModel }),
 		field("rework-limit", "integer", "attempts", nil, func(s *marshal.Settings) *int { return &s.ReworkLimit }),
 		workerStallField(),
+		manualBuildField(),
 		providerEnabledField("codex"),
 		providerEnabledField("claude"),
 		providerEnabledField("agy"),
@@ -196,6 +246,9 @@ func Canonical(key string) string {
 	}
 	if key == "work_mode" {
 		return "work-mode"
+	}
+	if key == "manual-build" || key == "build-minutes" || key == "manual-build-timeout" {
+		return "manual-build-minutes"
 	}
 	if key == "worker-stall" {
 		return "worker-stall-minutes"
@@ -289,6 +342,11 @@ func Effective(s marshal.Settings, key string) string {
 		return s.ReviewPolicy.Effective().FinalProvider
 	case "final-model":
 		return string(s.ReviewPolicy.Effective().FinalModel)
+	case "manual-build-minutes":
+		if s.ManualBuildMinutes > 0 {
+			return strconv.Itoa(s.ManualBuildMinutes)
+		}
+		return strconv.Itoa(marshal.DefaultManualBuildMinutes)
 	}
 	if v, ok := editionEffective(s, key); ok {
 		return v

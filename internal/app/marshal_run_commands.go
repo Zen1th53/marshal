@@ -32,6 +32,22 @@ type runWriter struct {
 	active      bool
 	executionID string
 	wake        chan struct{}
+	// longStep names the Manual step (a review, merge, check or close) that
+	// holds mu for as long as it runs. A build never does: it holds mu only
+	// for its short saves, not while its worker works.
+	longStep string
+}
+
+func (w *runWriter) setLongStep(step string) {
+	w.stateMu.Lock()
+	w.longStep = step
+	w.stateMu.Unlock()
+}
+
+func (w *runWriter) longStepNow() string {
+	w.stateMu.Lock()
+	defer w.stateMu.Unlock()
+	return w.longStep
 }
 
 func (w *runWriter) activeID() string {

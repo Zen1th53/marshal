@@ -141,6 +141,15 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if t.State != marshal.Queued && t.State != marshal.Returned && t.State != marshal.Reassigned {
 		return MarshalDispatch{}, errors.New("task is not ready")
 	}
+	if t.KeptWork != "" {
+		// Unfinished work of a timed-out build is carried onto the run's
+		// current work (or saved aside) before admission checks the base.
+		if run, rev, err = s.carryManualKeptWork(ctx, runID, run, rev, i); err != nil {
+			return MarshalDispatch{}, err
+		}
+		handedIn = run
+		t = &run.Tasks[i]
+	}
 	// A governed worker receives its plan note inside a bounded brief; one
 	// that cannot fit is refused here rather than launched without it.
 	if t.Mode == marshal.Governed {
@@ -283,8 +292,21 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return MarshalDispatch{}, err
 		}
 	}
+	// A default-edition Manual build that ran out of time left its work in
+	// the task's worktree: this build continues there, on the same base.
+	continueKept := standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
+	if continueKept {
+		if t.BaseCommit != prevTaskBase {
+			return MarshalDispatch{}, fmt.Errorf("task %s: the run's work changed while its build was starting; build it again and it continues from its kept work in %s", taskID, t.KeptWork)
+		}
+		if keptWorkMerging(ctx, t.KeptWork) {
+			brief = manualKeptConflictBrief + brief
+		}
+		brief = manualKeptWorkBrief + brief
+	}
 	next := run
 	next.Tasks = append([]marshal.Task(nil), run.Tasks...)
+	next.Tasks[i].KeptWork = ""
 	next.Tasks[i].HoneypotRequired = t.Mode == marshal.Governed && s.HandInGuard != nil
 	if err := marshal.SetTaskState(&next.Tasks[i], marshal.Dispatched); err != nil {
 		return dispatch, err
@@ -401,6 +423,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 				return MarshalDispatch{}, err
 			}
 		}
+		request.Continue = continueKept
 		tree, err = wt.Prepare(ctx, request)
 	}
 	if err != nil {
@@ -639,11 +662,19 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return marshal.HandIn{}, errors.New("missing dispatch handle")
 	}
 	manualWall := manualBuildWallOf(ctx)
-	initial, initialRev, err := s.load(ctx, runID)
+	// A Manual build waits for its worker outside the run's writer, so the
+	// owner's stop or the deadline can come before collection begins. It is
+	// settled as a stop during the wait always was: the hand-in intent is
+	// journaled first and the wait below then ends at once on the ended ctx.
+	prep := ctx
+	if manualWall != nil && ctx.Err() != nil {
+		prep = context.WithoutCancel(ctx)
+	}
+	initial, initialRev, err := s.load(prep, runID)
 	if err != nil {
 		return marshal.HandIn{}, err
 	}
-	initial, initialRev, err = s.observeMarshalCompatibility(ctx, runID, initial, initialRev)
+	initial, initialRev, err = s.observeMarshalCompatibility(prep, runID, initial, initialRev)
 	if err != nil {
 		return marshal.HandIn{}, err
 	}
@@ -660,7 +691,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return marshal.HandIn{}, &driver.LaunchHeldError{Key: launchKey, Disposition: driver.LaunchAmbiguous, Reason: "output from an ambiguous launch is quarantined", Recovery: "inspect the worker process and its worktree, then resolve the held launch", ProcessMayExist: true}
 	}
 	op := &marshal.LifecycleOperation{Kind: "hand-in", TaskID: dispatch.TaskID, Dir: dispatch.Handle.Worktree(), Event: events.Event{Type: events.EventTypeMarshalTaskHandedIn}}
-	if _, err = s.beginOperation(ctx, runID, initial, initialRev, op); err != nil {
+	if _, err = s.beginOperation(prep, runID, initial, initialRev, op); err != nil {
 		return marshal.HandIn{}, err
 	}
 	handin, err := dispatch.Driver.Wait(ctx, dispatch.Handle)
@@ -790,7 +821,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 			if i < 0 || run.Tasks[i].State != marshal.Dispatched {
 				return handin, errors.New("task is not dispatched")
 			}
-			run.State = marshal.Reviewing
+			reviewUnlessPaused(&run)
 			var returnErr error
 			if infraRetryApplies(run, run.Tasks[i]) {
 				// No hand-in was delivered, so this is not rework.
@@ -816,7 +847,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 				// The worker delivered no hand-in: a provider, quota,
 				// transport, harness or tool failure is retried (with
 				// failover) under its own bound, never as rework (bug #23).
-				run.State = marshal.Reviewing
+				reviewUnlessPaused(&run)
 				if returnErr := s.returnInfraFailure(ctx, runID, run, rev, i, "worker failed: "+failureText); returnErr != nil {
 					return handin, errors.Join(err, returnErr)
 				}
@@ -920,7 +951,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 			return handin, errors.Join(partialFailure, err)
 		}
 		t.EvidenceAttemptBase++
-		run.State = marshal.Reviewing
+		reviewUnlessPaused(&run)
 		op.Event.Type = events.EventTypeMarshalTaskReturned
 		op.Event.Data["reason"] = partialFailure.Error()
 		op.Event.Data["return_attempt"] = fmt.Sprint(attempt)
@@ -930,7 +961,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		if err := marshal.SetTaskState(t, marshal.HandedIn); err != nil {
 			return marshal.HandIn{}, err
 		}
-		run.State = marshal.Reviewing
+		reviewUnlessPaused(&run)
 	}
 	run.Operation = nil
 	op.HandIn = &handin
@@ -1022,7 +1053,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 			run.Tasks[i].ResultCommit = handin.ResultCommit
 			run.Tasks[i].HandInNote = marshal.HandInNote(run.Tasks[i], handin)
 			if run.State != marshal.AwaitingUser {
-				run.State = marshal.Reviewing
+				reviewUnlessPaused(&run)
 			}
 		}
 		if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
@@ -1766,6 +1797,21 @@ func budgetBlocksDispatch(b marshal.Budget, task, plan marshal.Charge) (bool, st
 	}
 	return false, ""
 }
+
+// reviewUnlessPaused moves the run to Reviewing for a hand-in, unless the
+// run is paused: another task (an auth or budget pause, a hand-in that was not
+// recorded) or the owner (pause, stop) paused it while this worker worked,
+// and a hand-in must neither clear nor override that pause.
+func reviewUnlessPaused(run *marshal.Run) {
+	if run.Pause != nil || run.State == marshal.AwaitingUser {
+		return
+	}
+	run.State = marshal.Reviewing
+}
+
+// manualKeptWorkBrief opens the brief of a build that continues the
+// unfinished work an earlier build of the task left when its time ran out.
+const manualKeptWorkBrief = "CONTINUE UNFINISHED WORK: the previous build of this task ran out of time. Its unfinished work (uncommitted edits, new files and any commits) is present in this worktree. Read it first (git status, git diff, git log) and continue from it; do not restart the task or discard that work.\n\n"
 
 func wallBudgetRemaining(b marshal.Budget, task, plan marshal.Charge) time.Duration {
 	remaining := time.Duration(0)
