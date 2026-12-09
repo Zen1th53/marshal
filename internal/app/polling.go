@@ -35,6 +35,12 @@ type PollingOptions struct {
 	HostEvery time.Duration
 	Hub       *control.Hub
 	Now       func() time.Time
+	// SetCodexHome receives the Codex home put in use by a switch; nil sets
+	// the process's CODEX_HOME.
+	SetCodexHome func(dir string)
+	// CodexAutoSwitch overrides the edition's rule for moving to another
+	// listed Codex home when the one in use is spent; nil keeps it.
+	CodexAutoSwitch *bool
 }
 
 // PollingService owns provider quota and host-health polling for a project.
@@ -53,6 +59,15 @@ type PollingService struct {
 	// kicks asks each account's poller for an explicit refresh.
 	kicks      []chan chan LimitRefreshResult
 	workerDone []chan struct{}
+	// codexActive is the resolved Codex home in use (its job publishes as
+	// the dispatch account), codexStart the one MARSHAL was started with and
+	// codexNotes the Activity lines of automatic switches not yet shown.
+	// All are guarded by quotaMu.
+	codexActive     string
+	codexStart      string
+	codexNotes      []string
+	codexAutoSwitch bool
+	setCodexHome    func(dir string)
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc
@@ -103,6 +118,11 @@ func NewPollingService(runtime *Runtime) *PollingService {
 		Host:      sampler,
 	})
 	service.runtime = runtime
+	// "start" in the codex-home setting is the home MARSHAL was started
+	// with, which a saved choice may already have replaced as the one in use.
+	if start := startCodexHomeDir(root); start != "" {
+		service.codexStart = start
+	}
 	return service
 }
 
@@ -150,7 +170,26 @@ func NewPollingServiceWithOptions(options PollingOptions) *PollingService {
 		kicks[i] = make(chan chan LimitRefreshResult, 1)
 		workerDone[i] = make(chan struct{}, 1)
 	}
+	codexActive := ""
+	for _, job := range options.QuotaJobs {
+		if job.Provider == "codex" && job.Home != "" && job.Account == "" {
+			codexActive = job.Home
+			break
+		}
+	}
+	if options.SetCodexHome == nil {
+		options.SetCodexHome = setProcessCodexHome
+	}
+	autoSwitch := codexHomeAutoSwitch
+	if options.CodexAutoSwitch != nil {
+		autoSwitch = *options.CodexAutoSwitch
+	}
 	return &PollingService{
+		codexActive:     codexActive,
+		codexStart:      codexActive,
+		codexAutoSwitch: autoSwitch,
+		setCodexHome:    options.SetCodexHome,
+
 		kicks:      kicks,
 		workerDone: workerDone,
 		quotaJobs:  slices.Clone(options.QuotaJobs),

@@ -54,6 +54,8 @@ type providerCheck struct {
 }
 
 func newProviderChecks(root string, getenv providerspec.Getenv) *providerChecks {
+	// The owner's saved Codex home is in use before the first check reads one.
+	applySavedCodexHome()
 	c := &providerChecks{root: root, active: map[string]providerCheckKey{}, checks: map[providerCheckKey]*providerCheck{}}
 	for _, spec := range providerspec.All() {
 		home, _ := spec.StateDirIn(getenv, root)
@@ -70,6 +72,11 @@ func (c *providerChecks) start(ctx context.Context) {
 		go func() {
 			defer c.done.Done()
 			check.run(ctx, func(ctx context.Context) (ProviderCheck, bool) {
+				key := key
+				if key.provider == "codex" {
+					// The Codex home in use can change after the start.
+					key.home = codexHomeInUse(key.home)
+				}
 				return readProviderCheck(ctx, c.root, key)
 			})
 		}()

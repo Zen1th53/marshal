@@ -109,6 +109,23 @@ func CodexHomes(userHome, active string) []CodexHome {
 	return homes
 }
 
+// CodexHomeByLabel is the listed home shown as label ("~/.codex-2"), the
+// name a person chooses a home by. Labels are unique among homes
+// (CodexHomes), and a label is never a path: a home is only ever chosen
+// among the listed ones.
+func CodexHomeByLabel(homes []CodexHome, label string) (CodexHome, bool) {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return CodexHome{}, false
+	}
+	for _, h := range homes {
+		if h.Label == label {
+			return h, true
+		}
+	}
+	return CodexHome{}, false
+}
+
 // uniqueLabel is label, or label with " (2)", " (3)" … when a listed home
 // already has it (two homes whose names mask alike); it records the result.
 func uniqueLabel(used map[string]bool, label string) string {

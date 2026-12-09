@@ -105,6 +105,9 @@ func userSettingUsage(key string) (string, bool) {
 			if key == settingscatalog.CrashReportsKey {
 				values = strings.Join(settingscatalog.CrashReportsValues, "|")
 			}
+			if key == settingscatalog.CodexHomeKey {
+				values = strings.Join(append([]string{settingscatalog.CodexHomeStart}, settingscatalog.CodexHomeLabels()...), "|")
+			}
 			if r.Units != "" {
 				values = "number in " + r.Units
 			}
@@ -115,6 +118,9 @@ func userSettingUsage(key string) (string, bool) {
 }
 
 func (w *Workspace) applyUserSetting(key, value, actor string) (string, error) {
+	if key == settingscatalog.CodexHomeKey && actor != "owner" {
+		return "", errCodexHomeOwnerOnly
+	}
 	path, err := settingscatalog.PreferencesPath()
 	if err != nil {
 		return "", err
@@ -122,6 +128,18 @@ func (w *Workspace) applyUserSetting(key, value, actor string) (string, error) {
 	p, err := settingscatalog.ReadPreferences(path)
 	if err != nil {
 		return "", err
+	}
+	if key == settingscatalog.CodexHomeKey {
+		old := settingscatalog.CodexHomePreference(p)
+		saved, err := settingscatalog.ApplyCodexHome(path, value, actor, p.Revision)
+		if err != nil {
+			return "", err
+		}
+		if c := saved.Changes; len(c) > 0 && old != value {
+			last := c[len(c)-1]
+			w.publishSettingChange(store.SettingChange{ID: last.ID, Revision: last.Revision, Key: key, Old: old, New: value, Actor: actor, At: last.At, Scope: "user", Applies: "next Codex launch"})
+		}
+		return w.codexHomeSettingReply(value), nil
 	}
 	next, err := settingscatalog.ApplyPreference(path, key, value, actor, p.Revision)
 	if err != nil {

@@ -454,11 +454,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	if resume {
 		args = append(marshalResumeArgs(provider, sessionID), args...)
 	}
-	for _, key := range []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "HOME"} {
-		if value := os.Getenv(key); value != "" {
-			env = append(env, key+"="+value)
-		}
-	}
+	env = append(env, providerHomeEnv(os.Getenv)...)
 	watch := w.chatHistoryWatch(projectRoot, provider, binary)
 	baseline, err := w.prepareChatHistoryWatch(projectRoot, watch, sessionID)
 	if err != nil {
