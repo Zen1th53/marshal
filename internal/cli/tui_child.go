@@ -22,6 +22,9 @@ func tuiChildPaths(root string) (string, string) {
 // tmux attach's status (which is zero even when the pane failed). The shell
 // records status before the pane exits, so attach returning after [exited]
 // cannot race the report. Keep it across detach for the next attachment.
+// The shell's own stderr is closed after the arguments are read: a child ended
+// by a signal would otherwise make the shell print "Killed" or "Terminated"
+// into the pane, next to the one line Marshal prints about the exit.
 func (c *command) prepareTUIChild(ctx context.Context, root string, argv []string) ([]string, error) {
 	sender := c.crashSender()
 	if c.reportFailure([]string{"tui"}, tuiChildResult(root, nil)) && sender != nil {
@@ -50,6 +53,7 @@ func prepareTUIChild(root string, argv []string, reportsEnabled bool) ([]string,
 	// Pass every path and argument as a positional parameter, never shell text.
 	return append([]string{"/bin/sh", "-c", `umask 077
 reason=$1; status=$2; reporting=$3; shift 3
+exec 2>/dev/null
 "$@" 2>"$reason"
 code=$?
 printf '%s\n%s\n%s\n' "$code" "$reporting" "$MARSHAL_TUI_INSTANCE" >"$status.tmp"
