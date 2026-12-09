@@ -18,6 +18,12 @@ func TestBoardCommandEventSaysWhoDidWhatAndTheAnswer(t *testing.T) {
 	if failed != "The owner gave /marshal merge t2 on the Board; it failed: task t2 waits for overlapping task t1." {
 		t.Fatalf("failed command event = %q", failed)
 	}
+	if got := boardCommandStartEvent("/marshal build t1"); got != "The owner started /marshal build t1 on the Board." {
+		t.Fatalf("start event = %q", got)
+	}
+	if boardCommandStartEvent("/marshal web") != "" || boardCommandStartEvent("/help") != "" {
+		t.Fatal("start event for a command that changes no task")
+	}
 	if boardCommandEvent("  ", "x", nil) != "" {
 		t.Fatal("empty command recorded")
 	}

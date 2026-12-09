@@ -38,6 +38,21 @@ func boardCommandEvent(cmd, resp string, err error) string {
 	return fmt.Sprintf("The owner gave %s on the Board: %s", cmd, firstLines(answer))
 }
 
+// boardCommandStartEvent is the feed line of a Board stage command when it
+// starts: a build's answer comes only when its worker is under way, and the
+// chat must know meanwhile that the owner started it. "" for other commands.
+func boardCommandStartEvent(cmd string) string {
+	fields := strings.Fields(cmd)
+	if len(fields) < 2 || fields[0] != "/marshal" {
+		return ""
+	}
+	switch fields[1] {
+	case "build", "review", "return", "merge", "drop", "accept-unreviewed", "check", "close", "stop":
+		return fmt.Sprintf("The owner started %s on the Board.", strings.Join(fields, " "))
+	}
+	return ""
+}
+
 // firstLines joins the first lines of text into one.
 func firstLines(text string) string {
 	lines := strings.Split(hideMarshalProtocol(text), "\n")

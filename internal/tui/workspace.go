@@ -1756,6 +1756,7 @@ var commandTimeout = 2 * time.Minute
 // true). When it ends, the next queued command takes the lane; only when the
 // queue is empty does the lane free and the Board's own queued work apply.
 func (w *Workspace) startCommand(parent context.Context, label string, do func(context.Context) (string, error)) {
+	w.recordChatEvents(boardCommandStartEvent(w.redactedLabel(label)))
 	commandCtx, cancel := context.WithTimeout(parent, commandTimeout)
 	w.commandCancelMu.Lock()
 	w.commandCancel = cancel
