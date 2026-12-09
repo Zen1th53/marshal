@@ -2,6 +2,8 @@
 
 # Marshal
 
+**One architecture and one memory for every AI coding agent on your project.**
+
 Marshal is an open-source tool with a terminal UI and a local Web Board for coordinating
 Claude Code, Codex, OpenCode, and Antigravity. One agent plans the work, workers build in
 separate Git worktrees, and you follow the run and review the architecture on the Board.
@@ -13,9 +15,67 @@ separate Git worktrees, and you follow the run and review the architecture on th
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20(WSL2)-informational)](#requirements)
 [![Status: early release](https://img.shields.io/badge/status-early%20release-orange.svg)](https://marshal.blackhat.uz)
 
-**[Quick start](#quick-start) · [Architecture from code](#architecture-from-code) · [Documentation](https://marshal.blackhat.uz/docs/)**
+**[Why Marshal](#why-marshal) · [Quick start](#quick-start) · [Architecture from code](#architecture-from-code) · [Scale and accuracy](#scale-and-accuracy) · [Documentation](https://marshal.blackhat.uz/docs/)**
 
 </div>
+
+## Why Marshal
+
+Each coding agent starts from zero. Claude Code does not know what Codex decided yesterday,
+no agent holds the whole structure of the project, and every new session learns your rules
+again. Marshal gives all of them the same two things, kept in your project and under your control.
+
+### One architecture for the whole project
+
+- **Created from the code.** Marshal reads the imports of your Go, Python, and
+  TypeScript/JavaScript sources and drafts the project's architecture: the parts, the files
+  each part owns, and which part uses which. The draft is computed without a model.
+- **Accepted by you.** You review the drawing on the Web Board, full screen if you like,
+  leave comments on parts, and select **Accept architecture**. Nothing becomes the
+  architecture until you accept it.
+- **Kept true.** Every goal proposes a revision that shows what it adds, changes, and removes.
+  `marshal architecture check` compares a commit with the accepted architecture and reports
+  drift: a use nobody declared, or a part that lost its code.
+- **Measured.** On 14 pinned open-source repositories, Marshal v0.7.3 resolved 98,788 of
+  100,778 single imports (98.03%). What it cannot resolve it reports as unknown.
+  [Results by repository and language](#scale-and-accuracy)
+
+### One memory for every provider
+
+- **Shared across agents.** Project memory lives in the project (`.marshal/state.db`), not in
+  one provider's session. A decision recorded while Claude Code planned is there when a
+  Codex, OpenCode, or Antigravity worker builds the next task.
+- **Confirmed by you.** Marshal keeps the requirements, decisions, and preferences you
+  confirmed, with the outcomes of earlier tasks. A record does not bind anyone just because
+  it exists: what it can do depends on its state and on who confirmed it.
+- **Recalled where the work happens.** Agents recall the relevant records over Marshal's
+  local MCP server. You read and search the same memory on the Web Board's **Memory** page
+  or with `/memory` in the terminal.
+- **Local.** Memory stays in a folder that is private to your account. Ordinary chat
+  messages are not turned into memory suggestions.
+
+```mermaid
+flowchart LR
+    You([You]) -->|goal, Accept| M[Marshal]
+    M --- A[(Accepted architecture)]
+    M --- P[(Project memory)]
+    M --> C[Claude Code]
+    M --> X[Codex]
+    M --> O[OpenCode]
+    M --> G[Antigravity]
+    C & X & O & G -->|hand-ins from separate worktrees| R[Review and final check]
+    R -->|delivery| B[Your branch]
+```
+
+### What you get
+
+| | |
+| --- | --- |
+| **Any mix of providers** | The planner, builders, reviewer, and final checker can each be a different CLI. Marshal prefers a reviewer from a different provider than the builder. |
+| **Parallel work without collisions** | Every task has its own Git worktree and branch, a file scope, acceptance criteria, and a check. |
+| **Auto or Manual** | Auto takes a goal to delivery and asks you for the requirements and the architecture. Manual follows your orders in chat. |
+| **Your machine, your branch** | Marshal runs the CLIs you already installed and only pushes when you ask. |
+| **Tried on large code** | Goals were delivered on Kubernetes (32,119 tracked files). |
 
 ## New in v0.7.7
 
