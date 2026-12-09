@@ -663,6 +663,7 @@
     if (n.chatPrompt) return n.chatPrompt;
     if (f.decision) return "The Marshal is waiting on you: " + sentence(f.decision.title);
     if (f.paused) return "The run waits for your choice." + (n.work ? " Work: " + sentence(n.work) : "");
+    if (n.notDeliveredBranch) return "Closed · not delivered. The merged work stays on the branch " + n.notDeliveredBranch + ". Tell the Marshal a new goal below.";
     if (f.lastRun) return n.work + ". Tell the Marshal a new goal below.";
     var ph = phase(f);
     if (ph === "finished") return "Finished: " + plural(merged(f), "task") + " " + completionWord(f) + (cancelledCount(f) ? ", " + cancelledCount(f) + " cancelled." : ".");
@@ -721,7 +722,10 @@
     else if (!blocked && ph === "planning" && !f.decision) emptyBox("home-empty", "The Marshal is planning", "Tasks appear in Work once the plan is ready. Its steps are in Activity.");
     else if (ph === "finished") {
       var cancelled = f.tasks.filter(function (t) { return t.state === "cancelled"; }).length;
-      if (f.nowLine.manualDelivered) {
+      if (f.nowLine.notDeliveredBranch) {
+        emptyBox("home-empty", "Closed · not delivered", "The merged work stays on the branch " + f.nowLine.notDeliveredBranch + (f.nowLine.deliveryBranch ? "; " + f.nowLine.deliveryBranch + " was not changed" : "") +
+          ". What next? Tell the Marshal below.");
+      } else if (f.nowLine.manualDelivered) {
         var next = f.nowLine.verificationNext;
         emptyBox("home-empty", "Delivered", f.nowLine.work + "." + (next ? " " + next + "." : ""));
       } else emptyBox("home-empty", "Finished" + (f.top.run ? ": " + runLabel(f.top.run) : ""),
@@ -1836,7 +1840,11 @@
     var key = r ? r.key : arvHanded ? "handed" : "";
     var looking = route.name === "architecture";
     if (arvAsking && arvAsking.key !== key) arvAsking = null;
-    if (key === arvKey) return;
+    if (key === arvKey) {
+      // The shown revision can be withdrawn while it is open: say so live.
+      if (key && f.architecture && f.architecture.withdrawn) setText("ar-review-note", f.architecture.withdrawn);
+      return;
+    }
     if (arvKey) {
       arvKey = "";
       arvShow("", "");
@@ -1855,7 +1863,8 @@
       if (arvAsking !== request || route.name !== "architecture") return;
       if (!x.ok || !x.d || x.d.key !== key || !validReviewAddress(x.d.url)) return;
       arvKey = key;
-      arvShow(x.d.url, x.d.readOnly ? "The accepted architecture, read only." : "Review, comment and accept here.");
+      var gone = frame && frame.architecture && frame.architecture.withdrawn;
+      arvShow(x.d.url, x.d.readOnly ? "The accepted architecture, read only." : gone ? gone : "Review, comment and accept here.");
     }).catch(function () { /* Retry the lookup while the review is announced. */ }).finally(function () {
       if (arvAsking !== request) return;
       arvAsking = null;
@@ -1904,7 +1913,8 @@
     if (!changed("arch", [d, review, rev, progress, reviewReady, !!accepted, draft && [draft.target, draft.revision, draft.attemptId], pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
     var dl = clear($("ar-facts"));
     kv(dl, "Revision", rev ? "revision " + rev : "—");
-    var status = d && /^Review and Accept revision \d+/.test(d.title || "") ? d.title :
+    var status = review && review.withdrawn && !d ? review.withdrawn :
+      d && /^Review and Accept revision \d+/.test(d.title || "") ? d.title :
       review && review.ownerAccepted ? (progress || "Accepted by you. Applying the project contract.") :
       reviewReady ? "The architecture is ready for you to accept." :
       progress && !d ? progress :

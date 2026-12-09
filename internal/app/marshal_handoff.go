@@ -410,23 +410,23 @@ func (r *Runtime) fillHandoffArchitecture(ctx context.Context, h *MarshalGoalHan
 		if status.Accepted {
 			h.ArchitectureAccepted = true
 			if h.AcceptedArchitecture == "" {
-				h.AcceptedArchitecture = r.describeBrowserArchitecture(ctx, status.Revision, true)
+				h.AcceptedArchitecture = r.describeBrowserArchitecture(ctx, status.ProposedRevision(), true)
 			}
 		} else if status.OwnerAccepted && !h.ArchitectureAccepted {
 			// The owner's part is done; the project contract is not
 			// active yet. It is not accepted, and not the owner's turn.
 			h.ArchitectureApplying = true
 			if h.AcceptedArchitecture == "" {
-				h.AcceptedArchitecture = fmt.Sprintf("accepted by the owner in the browser (rev %d), not applied yet", status.Revision)
+				h.AcceptedArchitecture = fmt.Sprintf("accepted by the owner in the browser (rev %d), not applied yet", status.ProposedRevision())
 			}
-			h.OpenDecisions = append(h.OpenDecisions, fmt.Sprintf("the owner accepted browser architecture rev %d; allow the pending project-contract Decision for exactly that contract to apply it", status.Revision))
+			h.OpenDecisions = append(h.OpenDecisions, fmt.Sprintf("the owner accepted browser architecture rev %d; allow the pending project-contract Decision for exactly that contract to apply it", status.ProposedRevision()))
 		} else {
 			h.ArchitecturePending = true
 			if h.AcceptedArchitecture == "" {
-				h.AcceptedArchitecture = r.describeBrowserArchitecture(ctx, status.Revision, false)
+				h.AcceptedArchitecture = r.describeBrowserArchitecture(ctx, status.ProposedRevision(), false)
 			}
 			if !hasContractPending {
-				h.OpenDecisions = append(h.OpenDecisions, fmt.Sprintf("browser architecture rev %d awaits owner Accept", status.Revision))
+				h.OpenDecisions = append(h.OpenDecisions, fmt.Sprintf("browser architecture rev %d awaits owner Accept", status.ProposedRevision()))
 			}
 			if status.Open > 0 {
 				h.OpenDecisions = append(h.OpenDecisions, fmt.Sprintf("%d unresolved browser architecture request(s)", status.Open))

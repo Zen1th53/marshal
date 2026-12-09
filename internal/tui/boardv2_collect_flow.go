@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -98,7 +99,7 @@ func (w *Workspace) flowInputs() flowIn {
 		// The new goal is stated but not written yet (its requirements
 		// are being settled): it is the Board's context already.
 		in.goalGiven = true
-		if mark := w.nextGoal.Load(); mark != nil {
+		if mark := w.nextGoalMark(); mark != nil {
 			in.goalSince = mark.at
 		}
 	}
@@ -150,6 +151,7 @@ func (w *Workspace) flowInputs() flowIn {
 	}
 	in.chatBlocked, in.chatWaiting = w.chatDecisions()
 	in.chatAsked = w.boardChatAsked()
+	in.ownerGoalSent = w.ownerGoalSent(in)
 	in.chatPrompt = w.terminalChatPrompt()
 	in.milestone = w.timedMilestone(in)
 	w.applyManualFlow(&in)
@@ -248,4 +250,33 @@ func (w *Workspace) boardChatAsked() bool {
 	}
 	w.tmuxMu.Unlock()
 	return asked || w.nativeChatAsked()
+}
+
+// ownerGoalSent reports whether, with a closed run on the Board, the owner's
+// own message (typed in the Marshal chat after the close) is the turn the
+// planner runs now: the Board says PLANNING from that moment, before the
+// planner records the goal. A message the Marshal answers without a goal
+// leaves the closed run as it was once that turn ends.
+func (w *Workspace) ownerGoalSent(in flowIn) bool {
+	if !in.hasRun || in.run.State != marshal.Closed {
+		return false
+	}
+	var closed time.Time
+	for _, e := range in.v.board.Events {
+		if e.Type == events.EventTypeMarshalRunClosed || e.Type == events.EventTypeMarshalEscalated && e.TaskID == "" && e.Data["reason"] == app.OwnerClosedReason {
+			if e.At.After(closed) {
+				closed = e.At
+			}
+		}
+	}
+	if closed.IsZero() {
+		return false
+	}
+	w.tmuxMu.Lock()
+	pane := ""
+	if a := w.tmuxActiveWins["marshal-chat"]; a != nil {
+		pane = a.paneID
+	}
+	w.tmuxMu.Unlock()
+	return pane != "" && ownerTurnRunning(pane, closed)
 }

@@ -294,6 +294,7 @@ func (w *Workspace) webBoardFrame() vm.Board {
 		}
 		b.Architecture = &vm.ArchitectureStatus{
 			Revision: rev, Accepted: snap.Status.Accepted, OwnerAccepted: snap.Status.OwnerAccepted, Requests: snap.Status.Requests,
+			Withdrawn: snap.Status.WithdrawnNote,
 		}
 	}
 	state := w.GetUIState()

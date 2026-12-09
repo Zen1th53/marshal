@@ -41,7 +41,7 @@ func (s workspaceArch) ArchitectureStatus(ctx context.Context) (app.Architecture
 	s.w.gates.mu.Lock()
 	pending := s.w.gates.contract
 	s.w.gates.mu.Unlock()
-	if pending != nil && (!status.Exists || status.Accepted) {
+	if pending != nil && (!status.Exists || status.Accepted || status.Withdrawn) {
 		status = app.ArchitectureStatus{Exists: true, Revision: pending.Revision}
 	}
 	return status, nil
@@ -50,6 +50,13 @@ func (s workspaceArch) ArchitectureStatus(ctx context.Context) (app.Architecture
 // Open uses the pending review when the view describes it.
 func (s workspaceArch) Open() {
 	if snap := s.w.archSnapshotNow(); !snap.Status.Accepted {
+		if snap.Status.Withdrawn {
+			if pending, err := s.w.readPendingContract(s.w.workers.context()); err != nil || pending == nil {
+				// The page of a withdrawn revision says so; nothing is drafted.
+				s.w.openArchitectureReview()
+				return
+			}
+		}
 		if pending, err := s.w.readPendingContract(s.w.workers.context()); err == nil && pending != nil {
 			s.w.openArchitectureGate(ownerGate{contractDigest: pending.Digest})
 			return

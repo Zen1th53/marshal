@@ -1,11 +1,15 @@
 package tui
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // A new goal is the Board's context from the moment the owner states it,
@@ -50,8 +54,10 @@ func (w *Workspace) noteNextGoal(now time.Time) {
 	if run == "" {
 		return
 	}
-	if cur := w.nextGoal.Load(); cur == nil || cur.afterRun != run {
-		w.nextGoal.Store(&nextGoalMark{at: now, afterRun: run})
+	if cur := w.nextGoalMark(); cur == nil || cur.afterRun != run {
+		mark := &nextGoalMark{at: now, afterRun: run}
+		w.nextGoal.Store(mark)
+		w.saveNextGoal(mark)
 	}
 	if w.currentNext() != nil {
 		w.clearNext()
@@ -68,14 +74,14 @@ func (w *Workspace) closedRunRetired(p *MarshalPanel) bool {
 	if p == nil || p.RunID == "" || p.State != marshal.Closed && p.run.State != marshal.Closed {
 		return false
 	}
-	mark := w.nextGoal.Load()
+	mark := w.nextGoalMark()
 	return mark != nil && mark.afterRun == p.RunID
 }
 
 // nextGoalStarted reports whether a goal given after the last closed run
 // is under way: requirements, architecture or planning, no run yet.
 func (w *Workspace) nextGoalStarted() bool {
-	mark := w.nextGoal.Load()
+	mark := w.nextGoalMark()
 	return mark != nil && mark.afterRun != "" && mark.afterRun == w.closedRunNow()
 }
 
@@ -89,4 +95,68 @@ func goalReplaced(prev, next model.GoalContract) bool {
 		return strings.Join(strings.Fields(firstNonEmpty(g.DesiredOutcome, g.OriginalRequest)), " ")
 	}
 	return text(prev) != "" && text(prev) != text(next)
+}
+
+// nextGoalFile keeps the mark across a restart: a Marshal restarted while
+// the next goal's requirements are drafted does not bring the closed run's
+// "What next?" back.
+const nextGoalFile = "next-goal.json"
+
+type nextGoalSaved struct {
+	AfterRun string    `json:"after_run"`
+	At       time.Time `json:"at"`
+}
+
+func (w *Workspace) nextGoalPath() string {
+	if w == nil || w.runtime == nil || w.runtime.ProjectRoot() == "" {
+		return ""
+	}
+	return filepath.Join(w.runtime.ProjectRoot(), statepath.DirName, nextGoalFile)
+}
+
+// nextGoalMark is the mark in memory, read once from disk after a restart.
+func (w *Workspace) nextGoalMark() *nextGoalMark {
+	if mark := w.nextGoal.Load(); mark != nil {
+		return mark
+	}
+	if !w.nextGoalRead.CompareAndSwap(false, true) {
+		return w.nextGoal.Load()
+	}
+	path := w.nextGoalPath()
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var saved nextGoalSaved
+	if json.Unmarshal(data, &saved) != nil || saved.AfterRun == "" {
+		return nil
+	}
+	mark := &nextGoalMark{at: saved.At, afterRun: saved.AfterRun}
+	w.nextGoal.CompareAndSwap(nil, mark)
+	return w.nextGoal.Load()
+}
+
+// saveNextGoal writes the mark (temp file, then rename). A failure only
+// loses it across a restart, so it is logged, not shown.
+func (w *Workspace) saveNextGoal(mark *nextGoalMark) {
+	path := w.nextGoalPath()
+	if path == "" {
+		return
+	}
+	data, _ := json.Marshal(nextGoalSaved{AfterRun: mark.afterRun, At: mark.at.UTC()})
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		w.logTUIError("save the next-goal mark", err)
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		w.logTUIError("save the next-goal mark", err)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		w.logTUIError("save the next-goal mark", err)
+	}
 }

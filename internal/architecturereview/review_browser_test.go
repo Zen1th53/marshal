@@ -499,3 +499,50 @@ const probe=setInterval(()=>{
 		})
 	}
 }
+
+// A withdrawn revision's page names the withdrawal where the revision is
+// shown and has no Accept button, on its first load.
+func TestWithdrawnRevisionPageInChromium(t *testing.T) {
+	browser := os.Getenv("MARSHAL_BROWSER_CHECK")
+	if browser == "" {
+		t.Skip("set MARSHAL_BROWSER_CHECK to run the browser check")
+	}
+	const note = "Revision 2 was withdrawn when its run was closed. The next goal drafts a new one."
+	r := builderReview(t, filepath.Join(t.TempDir(), "state"), nil, nil)
+	r.config.Withdrawn = func(string, int64, string) string { return note }
+	architecture := r.state["architecture"].(map[string]any)
+	architecture["source_contract"] = map[string]any{"id": "monitor", "revision": 2, "digest": "d2"}
+	token := "fixture-token-with-more-than-sixteen-characters"
+	handler := r.Handler(token)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/" {
+			handler.ServeHTTP(w, req)
+			return
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, req)
+		for k, values := range recorder.Header() {
+			w.Header()[k] = values
+		}
+		io.WriteString(w, recorder.Body.String()+`<script>
+const check = setInterval(() => {
+ const button = document.querySelector('button#approve');
+ if (!state || !button || !$('revision-bar').textContent) return;
+ clearInterval(check);
+ document.body.dataset.acceptHidden = String(button.offsetParent === null && getComputedStyle(button).display === "none");
+}, 50);
+</script>`)
+	}))
+	defer srv.Close()
+	out, err := exec.Command(browser, "--headless=new", "--disable-gpu", "--virtual-time-budget=4000", "--dump-dom", srv.URL+"/?token="+token).CombinedOutput()
+	if err != nil {
+		t.Fatalf("browser failed: %v\n%s", err, out)
+	}
+	dom := string(out)
+	if !strings.Contains(dom, note) {
+		t.Errorf("the page does not say the revision was withdrawn\n%s", dom)
+	}
+	if !strings.Contains(dom, `data-accept-hidden="true"`) {
+		t.Error("the withdrawn revision's page still offers Accept")
+	}
+}

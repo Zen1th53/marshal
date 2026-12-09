@@ -151,6 +151,9 @@ func homeNow(b vm.Board) string {
 	if b.Top.State == "CONTINUING" {
 		return marshal.ArchitectureContinuing
 	}
+	if b.NowLine.NotDeliveredBranch != "" {
+		return b.NowLine.Work
+	}
 	if b.Top.Run != "" {
 		s := firstSet(b.NowLine.Work, "nothing running")
 		if pl := b.Plan; pl.Total > 0 {
@@ -220,6 +223,10 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		return reducedPlanTitle + " — o then y to approve, n to decline", true
 	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture && strings.HasPrefix(b.Decision.Title, "Review and Accept revision "):
 		return what + " — o shows the Board link", true
+	case !n.FromYouOK && n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && (b.Decision == nil || b.Decision.Kind == decisionArchitecture):
+		// No revision card yet (the first draft is the review itself): a
+		// opens the review in the browser, where the Accept is given.
+		return what + " — a opens it in the browser", true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
 		return what + " — o decides here · w opens the web", true
 	case !n.FromYouOK:
@@ -300,8 +307,8 @@ func (v boardVisual) homeRow(label, value string, cols int) string {
 	return v.fg("dim", head) + Truncate(value, room)
 }
 
-// statusMost is how many rows a question or an answer may take at the
-// bottom of the home, its pages and a focused card.
+// statusMost is how many rows a question or an answer may take at least at the
+// bottom of the home, its pages and a focused card (a third of a tall screen).
 const statusMost = 3
 
 // statusRows is the status line as the rows it takes at the bottom of a
@@ -327,7 +334,9 @@ func (v boardVisual) statusRows(cols, rows int) []string {
 // at most statusMost rows, the last cut to fit, and never more than leave
 // the header, one row of the body and the key bar in view.
 func (v boardVisual) wrapRows(text, tone string, cols, rows int) []string {
-	most := max(1, min(statusMost, rows-3))
+	// A long answer (a close that names its branch and the withdrawn
+	// revision) may take up to a third of the screen, so it is read whole.
+	most := max(1, min(max(statusMost, rows/3), rows-3))
 	parts := wrapWords(text, cols-1)
 	if len(parts) > most {
 		parts = append(parts[:most-1], strings.Join(parts[most-1:], " "))

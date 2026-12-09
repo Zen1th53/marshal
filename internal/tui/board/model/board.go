@@ -583,6 +583,10 @@ func plainVerificationStop(reason string) (string, bool) {
 const (
 	OwnerClosedReason = "run closed without delivery"
 	OwnerClosedWord   = "closed · not delivered"
+	// CheckMovedWord marks a final check moved off a provider that could
+	// not take it (app recordCheckFailure, counted false): a note, not an
+	// error; the check goes on with another provider.
+	CheckMovedWord = "check moved"
 )
 
 // NewActivityLine projects an event into a line, or reports false when the
@@ -609,6 +613,10 @@ func NewActivityLine(e events.Event) (ActivityLine, bool) {
 	if reason, _ := e.Data["reason"].(string); e.Type == events.EventTypeMarshalEscalated && e.TaskID == "" && reason == OwnerClosedReason {
 		// The owner's own close is not a stuck run or an error.
 		line.Word = OwnerClosedWord
+		return line, true
+	}
+	if reason, _ := e.Data["reason"].(string); e.Type == events.EventTypeMarshalEscalated && e.Data["counted"] == false && strings.HasPrefix(reason, "final check provider failed: ") {
+		line.Word = CheckMovedWord
 		return line, true
 	}
 	switch e.Type {

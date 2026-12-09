@@ -304,8 +304,9 @@ type UndeliveredClose struct {
 const OwnerClosedReason = "run closed without delivery"
 
 // CloseUndeliveredDetail is CloseUndelivered with what the close left
-// behind. A run closed at its final check (it waited for the owner's Accept
-// of an architecture revision) also withdraws that revision, the way an
+// behind. A run closed undelivered, at its final check (it waited for the
+// owner's Accept of an architecture revision) or stopped before it, also
+// withdraws the revision that waits for the Accept, the way an
 // abandoned revision is withdrawn: it no longer waits for the owner, it
 // stays in the proposal history as expired, and the next goal drafts its
 // own revision against the accepted architecture.
@@ -335,7 +336,6 @@ func (s *MarshalService) CloseUndeliveredDetail(ctx context.Context, runID strin
 	if err = unfinishedMarshalOperation(run); err != nil {
 		return out, err
 	}
-	atFinalCheck := run.State == marshal.Verifying
 	out.Integration = integrationBranch(runID, run)
 	out.Target = run.TargetRef
 	reason := "the owner closed the run before delivery"
@@ -356,11 +356,11 @@ func (s *MarshalService) CloseUndeliveredDetail(ctx context.Context, runID strin
 		"role": "owner", "reason": OwnerClosedReason, "summary": "The owner closed the run without delivering. The work stays on " + out.Integration + ".",
 		"detail": boundedRedacted(reason, runNoticeDetailLimit), "integration_branch": out.Integration, "counted": false,
 	}
-	if atFinalCheck {
-		if withdrawn, werr := s.withdrawRevisionOnClose(ctx); werr == nil && withdrawn > 0 {
-			out.WithdrawnRevision = withdrawn
-			data["withdrawn_revision"] = withdrawn
-		}
+	// Closed at its final check or stopped earlier: the revision drafted
+	// for this run's goal no longer waits for the owner either way.
+	if withdrawn, werr := s.withdrawRevisionOnClose(ctx); werr == nil && withdrawn > 0 {
+		out.WithdrawnRevision = withdrawn
+		data["withdrawn_revision"] = withdrawn
 	}
 	return out, s.record(ctx, runID, "", events.EventTypeMarshalEscalated, data)
 }
