@@ -313,7 +313,19 @@ func TestSmallReviewLayoutInHeadlessChromium(t *testing.T) {
 	if browser == "" {
 		t.Skip("set MARSHAL_BROWSER_CHECK to run the browser check")
 	}
-	r := builderReview(t, filepath.Join(t.TempDir(), "state"), nil, nil)
+	// The 390 px phone width is an iframe inside a wider window (headless
+	// Chrome will not open a window under 500 px), so the review must be
+	// allowed to be framed by the fixture page's own origin.
+	view, err := GenericLayouts(proposalFixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var self string
+	r, err := New(Config{Context: t.Context(), Project: "fixture", ArchitectureID: "architecture-fixture", StateDir: filepath.Join(t.TempDir(), "state"), Proposal: proposalFixture(), Layouts: view,
+		FrameAncestors: func() []string { return []string{self} }})
+	if err != nil {
+		t.Fatal(err)
+	}
 	const token = "fixture-token-with-more-than-sixteen-characters"
 	handler := r.Handler(token)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
@@ -353,6 +365,7 @@ const probe=setInterval(()=>{
 </script>`)
 	}))
 	defer srv.Close()
+	self = srv.URL
 	cmd := exec.Command(browser, "--headless=new", "--disable-gpu", "--disable-background-networking",
 		"--window-size=500,900", "--virtual-time-budget=3500", "--dump-dom", srv.URL+"/layout-fixture")
 	out, err := cmd.CombinedOutput()

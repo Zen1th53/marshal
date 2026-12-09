@@ -65,7 +65,11 @@ func TestKeysfixChatWithoutStoredRun(t *testing.T) {
 		if err != nil {
 			out += err.Error()
 		}
-		if !strings.Contains(out, "No Marshal run yet; start one with /marshal chat") || strings.Contains(out, "marshal_runs") {
+		want := "No Marshal run yet; start one with /marshal chat"
+		if command == "/marshal close" {
+			want = "Nothing to close" // close answers instead of refusing
+		}
+		if !strings.Contains(out, want) || strings.Contains(out, "marshal_runs") {
 			t.Fatalf("%s: %s", command, out)
 		}
 	}

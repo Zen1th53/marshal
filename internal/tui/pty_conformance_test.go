@@ -473,6 +473,12 @@ func TestPTYTabCompletion(t *testing.T) {
 	// DIAGNOSTICS header on screen.
 	s := startCommandTUI(t, 43, 120)
 
+	// A machine with no coding CLI (CI, a fresh VM) opens on the install
+	// screen first; Enter goes on to the screen this test is about.
+	if s.waitFor("No coding CLI is installed", 3*time.Second) {
+		s.send("\r")
+	}
+
 	// "/doc" + Tab must resolve to /doctor and then run it.
 	s.send("/doc")
 	s.send("\t")
