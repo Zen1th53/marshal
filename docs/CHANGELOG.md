@@ -6,7 +6,7 @@
 
 - **Manual: a dependency the planner guessed no longer traps a task.** `/marshal after <task> <task>...|none` (or "order-2 does not need order-1" in the chat) sets the tasks a task waits for; until now only a drop could remove one. A file you add to a task (by `/marshal files` or a return that names it) and your notes are told to the worker as overriding the planner's older "touch no other file" instructions, so the brief no longer contradicts what the hand-in is checked against.
 
-- **`marshal doctor` warns before the first build when Git has no user.name or user.email** and prints the two commands that set them; until now a Manual build was refused only at dispatch.
+- **`marshal doctor` warns before the first build when Git has no user.name or user.email** and prints the two commands that set them; the Board's readiness (`c`) shows the same row before the first build. Until now a Manual build was refused only at dispatch.
 
 - **A finished build is never thrown away by Marshal's own time limit.** When a worker hands in before the 15-minute attempt limit, recording the hand-in and re-running its checks finish even if they pass the limit; the build is no longer reported as "took too long and was stopped" while the lane said "building". Stopping it yourself still stops it.
 
