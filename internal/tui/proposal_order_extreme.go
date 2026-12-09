@@ -16,6 +16,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -49,8 +50,23 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 	if !validProposalID(args.SubmissionID) {
 		return nil, true, proposalParseRefusal(errors.New("invalid proposal submission"))
 	}
-	if len(args.Proposal) > proposalmcp.MaxProposalBytes {
-		return nil, true, innerLimit(proposalmcp.LimitKindProposal, len(args.Proposal), proposalParseRefusal(errors.New("order is too long; shorten the instructions")))
+	if cap := proposalmcp.ProposalCap(args.Proposal); len(args.Proposal) > cap {
+		err := proposalParseRefusal(errors.New("the proposal is too long; shorten it"))
+		if cap == proposalmcp.MaxOrderProposalBytes {
+			err = proposalParseRefusal(orderTooLong(0))
+		}
+		return nil, true, model.NewLimitError(err, model.Limit{Kind: proposalmcp.LimitKindProposal, Subject: "proposal", ActualBytes: int64(len(args.Proposal)), CapBytes: int64(cap), Action: proposalmcp.ProposalLimitAction})
+	}
+	// One rule for the owner's text: its raw size, whatever its escaping.
+	var sizes struct {
+		Action       string `json:"action"`
+		Instructions string `json:"instructions"`
+		Value        string `json:"value"`
+	}
+	if json.Unmarshal(args.Proposal, &sizes) == nil && (sizes.Action == "order" || sizes.Action == "stage") {
+		if n := max(len(sizes.Instructions), len(sizes.Value)); n > proposalmcp.MaxOrderTextBytes {
+			return nil, true, proposalParseRefusal(orderTooLong(n))
+		}
 	}
 	if err := proposalmcp.ValidateProposal(args.Proposal); err != nil {
 		return nil, true, proposalParseRefusal(err)
@@ -62,6 +78,8 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		Value  string `json:"value"`
 		ID     string `json:"id"`
 		Reason string `json:"reason"`
+		// DependsOn, when present on stage edit, replaces the tasks the task waits for.
+		DependsOn *[]string `json:"depends_on"`
 		app.ManualOrder
 	}
 	if err := proposalmcp.DecodeStrict(args.Proposal, &payload); err != nil {
@@ -77,6 +95,28 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 	if payload.Action == "order" {
 		if err := order.Validate(); err != nil {
 			return nil, true, proposalParseRefusal(err)
+		}
+	} else if payload.Stage == "edit" {
+		if payload.TaskID == "" {
+			return nil, true, proposalParseRefusal(errors.New("stage edit needs task_id. On the Board use /marshal files <task> <file>..., /marshal criteria <task> <c1; c2> or /marshal note <task> <text>"))
+		}
+		edit := app.ManualTaskEdit{Instructions: payload.Instructions, Note: payload.Value}
+		for _, f := range payload.Files {
+			if name, remove := strings.CutPrefix(f, "-"); remove {
+				edit.RemoveFiles = append(edit.RemoveFiles, name)
+			} else {
+				edit.AddFiles = append(edit.AddFiles, f)
+			}
+		}
+		if payload.Acceptance != nil {
+			edit.Criteria = payload.Acceptance
+		}
+		if payload.DependsOn != nil {
+			edit.SetDependsOn, edit.DependsOn = true, append([]string{}, (*payload.DependsOn)...)
+		}
+		taskID := payload.TaskID
+		apply = func(ctx context.Context) (string, error) {
+			return w.manualEditTask(app.WithMarshalChatOrder(ctx), taskID, edit)
 		}
 	} else {
 		run, err := w.manualChatStage(payload.Stage, payload.TaskID, payload.Value)
@@ -185,8 +225,13 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 // manualPlanningCommand and manualRunCommand, exactly as for the typed
 // commands.
 func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.Context) (string, error), error) {
-	if len(value) > 2000 || strings.ContainsFunc(value+taskID, unicode.IsControl) {
-		return nil, errors.New("stage value must be one short line")
+	if len(value) > proposalmcp.MaxOrderTextBytes {
+		return nil, orderTooLong(len(value))
+	}
+	// The owner's text is carried whole, line breaks included; only the
+	// task name must be one plain word.
+	if strings.ContainsFunc(taskID, unicode.IsControl) || orderTextHasControl(value) {
+		return nil, errors.New("stage value holds control characters; send the text without them")
 	}
 	var start func(context.Context) (string, error)
 	switch stage {
@@ -204,11 +249,25 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			name, args = "build", append(args, "--skip-tests")
 		}
 		start = func(ctx context.Context) (string, error) { return w.manualRunCommand(ctx, name, args) }
+	case "drop":
+		if taskID == "" {
+			return nil, errors.New("stage drop needs task_id. On the Board use /marshal drop <task>")
+		}
+		start = func(ctx context.Context) (string, error) {
+			return w.manualRunCommand(app.WithMarshalChatOrder(ctx), "drop", []string{taskID})
+		}
 	case "return":
 		if taskID == "" || strings.TrimSpace(value) == "" {
 			return nil, errors.New("stage return needs task_id and a reason in value. On the Board use /marshal return <task> <reason>")
 		}
 		start = func(ctx context.Context) (string, error) { return w.marshalReturn(ctx, []string{taskID, value}) }
+	case "stop":
+		start = func(context.Context) (string, error) {
+			if reply, ok := w.stopManualStage(); ok {
+				return reply, nil
+			}
+			return "Nothing is being planned now, so there is nothing to stop.", nil
+		}
 	case "check", "close":
 		if taskID != "" {
 			return nil, errors.New("stage " + stage + " takes no task_id")
@@ -275,4 +334,19 @@ func (w *Workspace) ownerDrivesTmuxChat() bool {
 	defer w.tmuxMu.Unlock()
 	active := w.tmuxActiveWins["marshal-chat"]
 	return active != nil && active.role == "marshal-chat" && active.state != "done" && active.state != "failed"
+}
+
+// orderTooLong is the one refusal of an order whose text is over the limit.
+func orderTooLong(n int) error {
+	size := ""
+	if n > 0 {
+		size = fmt.Sprintf(" is %d bytes and", n)
+	}
+	return fmt.Errorf("the order text%s is more than the %d-byte limit of one chat order; nothing was sent. Split it into two orders, or put the detail in a project file and name that file", size, proposalmcp.MaxOrderTextBytes)
+}
+
+// orderTextHasControl reports a control character other than the line
+// breaks and tabs an owner's text may hold.
+func orderTextHasControl(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' })
 }

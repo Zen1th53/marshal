@@ -79,6 +79,15 @@ func plainCommandError(line string, err error) string {
 	if fields := strings.Fields(line); len(fields) > 0 {
 		c = fields[0]
 	}
+	// What failed is named by its step, never by the /marshal prefix: an
+	// owner who pressed y typed no command (dogfood D6).
+	subject := c
+	if fields := strings.Fields(line); c == "/marshal" && len(fields) >= 2 && !strings.HasPrefix(fields[1], "-") {
+		subject = strings.ToUpper(fields[1][:1]) + fields[1][1:]
+		if len(fields) >= 3 && !strings.HasPrefix(fields[2], "-") && len(fields[2]) <= 80 {
+			subject += " " + fields[2]
+		}
+	}
 	// A failed Marshal launch already says why in plain words.
 	var start *marshalStartError
 	if errors.As(err, &start) {
@@ -99,11 +108,11 @@ func plainCommandError(line string, err error) string {
 	}
 	switch {
 	case errors.Is(err, model.ErrNotFound), errors.Is(err, model.ErrGoalNotFound):
-		return c + " didn't work: nothing by that name was found."
+		return subject + " didn't work: nothing by that name was found."
 	case errors.Is(err, model.ErrConflict), errors.Is(err, model.ErrGoalConflict):
-		return c + " didn't work: something changed at the same moment. Try again."
+		return subject + " didn't work: something changed at the same moment. Try again."
 	case errors.Is(err, model.ErrApprovalRequired):
-		return c + " needs your approval first. Look at the inbox on the Board."
+		return subject + " needs your approval first. Look at the inbox on the Board."
 	case c == "/marshal" && errors.Is(err, model.ErrUnauthorized):
 		return "Marshal could not verify your permission to control this project. Restart Marshal from the project folder, or use the Board that already owns it."
 	case c == "/marshal" && errors.Is(err, model.ErrPolicyDenied):
@@ -111,12 +120,12 @@ func plainCommandError(line string, err error) string {
 	case errors.Is(err, model.ErrPolicyDenied), errors.Is(err, model.ErrUnauthorized):
 		return c + " isn't allowed here."
 	case errors.Is(err, model.ErrUnavailable), errors.Is(err, errNoRuntime):
-		return c + " didn't work: your project data isn't loaded. Restart Marshal from your project folder."
+		return subject + " didn't work: your project data isn't loaded. Restart Marshal from your project folder."
 	case errors.Is(err, context.DeadlineExceeded):
-		return c + " took too long and was stopped. Try again."
+		return subject + " took too long and was stopped. Try again."
 	case errors.Is(err, model.ErrInvalid):
 		if reason := invalidInputReason(err); reason != "" {
-			return c + " didn't work: " + reason
+			return subject + " didn't work: " + reason
 		}
 	}
 	text := err.Error()
@@ -129,9 +138,9 @@ func plainCommandError(line string, err error) string {
 	// The innermost plain part of the chain is still worth showing: the
 	// owner should not have to open the log to learn what went wrong.
 	if cause := plainCause(err.Error()); cause != "" {
-		return c + " didn't work: " + cause + " The details are in .marshal/logs/tui-errors.log."
+		return subject + " didn't work: " + cause + " The details are in .marshal/logs/tui-errors.log."
 	}
-	return c + " didn't work. The details are in .marshal/logs/tui-errors.log."
+	return subject + " didn't work. The details are in .marshal/logs/tui-errors.log."
 }
 
 // plainCause is the last ": "-separated part of an error chain's first line

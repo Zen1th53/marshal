@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/verification"
@@ -268,6 +270,15 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", marshalPauseError(run)
 		}
 	}
+	if stage == "drop" {
+		if !standaloneManualRun(run) {
+			return "", errors.New("dropping a task needs an amended plan in this edition: /marshal amend <reason>")
+		}
+		return s.dropManualTask(ctx, runID, run, rev, taskID, actor, isMarshalChatOrder(ctx))
+	}
+	if stage == "close" && marshal.ManualSafeguardsOptional && standaloneManualRun(run) && manualNothingBuilt(run) {
+		return s.closeUnbuiltManualRun(ctx, runID, run, rev, actor)
+	}
 	if err := s.requireUncancelledScope(ctx, runID, run, rev); err != nil {
 		return "", err
 	}
@@ -341,6 +352,10 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if err != nil {
 			return "", err
 		}
+		// The hand-in is recorded: a deadline that passes during Marshal's
+		// own follow-up does not discard it or call the build timed out.
+		ctx = driver.DetachDeadline(ctx)
+		markManualHandInKept(ctx)
 		changeTask := true
 		if i := taskIndex(run, taskID); i >= 0 {
 			changeTask = run.Tasks[i].EffectiveType() == marshal.TaskChange
@@ -357,7 +372,15 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				if reason := s.manualReturnReason(ctx, runID, taskID); reason != "" {
 					why = ": " + manualBuildText(reason, 2000)
 				}
-				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, details, taskID)
+				kept := ""
+				if h.ResultCommit != "" {
+					kept = fmt.Sprintf(". The worker's work is kept: commit %s on branch %s (worktree %s)", shortCommit(h.ResultCommit), after.Tasks[i].Branch, filepath.Join(s.Worktrees, taskArtifactID(runID, after.Tasks[i])))
+				}
+				fix := ""
+				if strings.Contains(why, "out of scope file") {
+					fix = fmt.Sprintf(". To allow those files, widen the task (/marshal files %s <file>..., or ask the Marshal), then build it again", taskID)
+				}
+				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, details, kept, fix, taskID)
 			}
 		}
 		next := fmt.Sprintf("Next: review it (%s).", manualNext("review", taskID))
@@ -906,6 +929,9 @@ func manualStageReady(run marshal.Run, stage, taskID string) error {
 			return nil
 		}
 		if left := unmerged(); len(left) > 0 {
+			if marshal.ManualSafeguardsOptional {
+				return fmt.Errorf("merge every task before %s (/marshal merge <task>), or drop the ones you do not want (/marshal drop <task>); not merged yet: %s", stage, strings.Join(left, ", "))
+			}
 			return fmt.Errorf("merge every task before %s; not merged yet: %s", stage, strings.Join(left, ", "))
 		}
 	}

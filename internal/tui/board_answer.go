@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -176,6 +177,17 @@ func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) 
 			lines = append(lines, " "+v.fg("dim", PadRight(f[0], labelW))+"  "+f[1])
 		}
 		for _, l := range t.rest {
+			l = cleanBoard(strings.ReplaceAll(l, "\t", "    "))
+			if slices.Contains(taskDetailHeadings, l) {
+				lines = append(lines, " "+v.fg("dim", strings.ToUpper(l)))
+				continue
+			}
+			if VisibleLen(l)+1 > inner {
+				for _, line := range wrapBoardDetail(l, max(1, inner-1)) {
+					lines = append(lines, " "+line)
+				}
+				continue
+			}
 			lines = append(lines, " "+l)
 		}
 	} else {

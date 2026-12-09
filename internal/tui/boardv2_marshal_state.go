@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -57,6 +58,9 @@ type v2Repo struct {
 	Branch  string
 	Head    string
 	Changed int
+	// NoIdentity lists the Git identity keys that are unset: every build
+	// would be refused at dispatch until they are.
+	NoIdentity []string
 }
 
 // v2Probe is one off-paint reading.
@@ -382,6 +386,10 @@ func defaultV2Repo(ctx context.Context, root string) v2Repo {
 			}
 		}
 	}
+	r.NoIdentity = doctor.MissingGitIdentity(func(key string) (string, error) {
+		out, err := scanGitOutput(ctx, root, "config", "--get", key)
+		return string(out), err
+	})
 	return r
 }
 

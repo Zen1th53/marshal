@@ -61,6 +61,35 @@ func reassignDraftWorkers(draft *MarshalDraft, verified func(string) bool, recor
 	return nil
 }
 
+// reassignLimitedDraftWorkers moves every draft task whose worker is known
+// to have no limit left to the first provider in workerFallbackOrder that
+// has limit left and usable accepts, reporting each move through record
+// before it is made. With no such provider the task keeps its worker and
+// the dispatch-time failover decides.
+func reassignLimitedDraftWorkers(draft *MarshalDraft, out, usable func(string) bool, record func(task, from, to string) error) error {
+	for i, task := range draft.Tasks {
+		provider := reassignProviderName(task.Worker)
+		if provider == "" || !out(provider) {
+			continue
+		}
+		replacement := ""
+		for _, candidate := range workerFallbackOrder {
+			if candidate != provider && !out(candidate) && usable(candidate) {
+				replacement = candidate
+				break
+			}
+		}
+		if replacement == "" {
+			continue
+		}
+		if err := record(task.PlanTaskID, provider, replacement); err != nil {
+			return err
+		}
+		draft.Tasks[i].Worker = replacement
+	}
+	return nil
+}
+
 // providerLimitWindow is how long a provider stays skipped after it reported
 // its own quota or rate limit; a later successful verification clears it.
 const providerLimitWindow = time.Hour

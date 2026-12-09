@@ -59,6 +59,12 @@ func (w *Workspace) trackManualBuild(m *marshalSession, service *app.MarshalServ
 		if err != nil {
 			return
 		}
+		// The worker can change at dispatch (a provider out of limit hands
+		// the task to another): the note names the one the run records now.
+		note := note
+		if i := manualTaskIndex(run, task); i >= 0 && run.Tasks[i].Worker != "" {
+			note = "building " + task + " with " + providerName(run.Tasks[i].Worker)
+		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
 	}
 	w.manualBuild.Store(mark)
@@ -116,8 +122,9 @@ func (w *Workspace) manualBuildRunning(runID string) bool {
 
 // manualStageMark is a Manual planning stage in flight in this process.
 type manualStageMark struct {
-	stage string
-	since time.Time
+	stage  string
+	since  time.Time
+	cancel context.CancelFunc
 }
 
 // manualStageWork is what a Manual planning stage does, as the NOW line
@@ -140,21 +147,39 @@ func manualStageWork(stage string) string {
 // beginManualStage marks a Manual planning stage as running. A second
 // command while one runs is refused with a plain answer rather than racing
 // the first (two "tasks" presses used to leave a hidden plan-version
-// conflict). release ends the mark.
-func (w *Workspace) beginManualStage(stage string) (release func(), refusal string) {
-	mark := &manualStageMark{stage: stage, since: time.Now()}
+// conflict); the answer says how to cancel the running one. The returned
+// context ends when the owner stops the stage (stopManualStage). release
+// ends the mark.
+func (w *Workspace) beginManualStage(ctx context.Context, stage string) (context.Context, func(), string) {
+	ctx, cancel := context.WithCancel(ctx)
+	mark := &manualStageMark{stage: stage, since: time.Now(), cancel: cancel}
 	if !w.manualStage.CompareAndSwap(nil, mark) {
+		cancel()
 		busy := "a Manual step"
 		if cur := w.manualStage.Load(); cur != nil {
 			busy = manualStageWork(cur.stage)
 		}
-		return func() {}, "The Marshal is still " + busy + "; wait for it to finish."
+		return ctx, func() {}, "The Marshal is still " + busy + ". To cancel it, say \"stop planning\" in the chat or type /marshal stop on the Board; otherwise wait for it to finish."
 	}
 	w.requestRepaint()
-	return func() {
+	return ctx, func() {
+		cancel()
 		w.manualStage.CompareAndSwap(mark, nil)
 		w.requestRepaint()
 	}, ""
+}
+
+// stopManualStage cancels the Manual planning stage this process runs, if
+// any, and says so plainly; ok is false when none runs.
+func (w *Workspace) stopManualStage() (reply string, ok bool) {
+	mark := w.manualStage.Load()
+	if mark == nil || mark.cancel == nil {
+		return "", false
+	}
+	mark.cancel()
+	w.manualStage.CompareAndSwap(mark, nil)
+	w.requestRepaint()
+	return "Stopped " + manualStageWork(mark.stage) + "; nothing from it is saved. Give your next order.", true
 }
 
 // manualNextStep is the NOW line of a Manual goal with nothing running:

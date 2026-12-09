@@ -81,6 +81,7 @@ type Handle struct {
 	observed        marshal.CommandRecord
 	reported        []marshal.CommandRecord
 	claims          []string
+	denials         []string
 	runtimeObserved []marshal.CommandRecord
 	limits          []model.Limit
 	runErr          error
@@ -340,6 +341,13 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 		if err != nil || headErr != nil || len(hostgit.SourceStatusChanges(status)) != 0 || strings.TrimSpace(head) != result {
 			record.ExitCode = -1
 			record.Output += "\ncheck changed tested source or its identity"
+		}
+	}()
+	defer func() {
+		// Say plainly why a check cut by the follow-up bound failed.
+		if why := followUpStopped(ctx); why != "" {
+			record.ExitCode = -1
+			record.Output += "\n" + why
 		}
 	}()
 	if governed {

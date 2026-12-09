@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/tmux/tmuxtest"
 )
 
 func listenSocket(t *testing.T, path string) {
@@ -48,13 +50,61 @@ func TestOtherServerSocketsFindsOtherTemporaryDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := OtherServerSockets()
-	if !slices.Contains(got, older) || !slices.Contains(got, plain) {
-		t.Fatalf("other sockets = %v, want %s and %s", got, older, plain)
+	if !slices.Contains(got, older) {
+		t.Fatalf("other sockets = %v, want %s", got, older)
 	}
 	for _, s := range got {
-		if sameSocket(s, OwnSocketPath()) || strings.HasSuffix(s, "notes") {
+		// plain is a server of the owner's own (tmux -L work): never Marshal's.
+		if sameSocket(s, OwnSocketPath()) || strings.HasSuffix(s, "notes") || sameSocket(s, plain) {
 			t.Fatalf("listed %s", s)
 		}
+	}
+}
+
+// The owner's default tmux server (tmux-<uid>/default under a temporary
+// directory) holds the owner's sessions. Even when it runs a session with
+// this project's Marshal name, Marshal must neither list it nor send it any
+// command: every launch used to query /tmp/tmux-<uid>/default and the
+// owner's other servers. A real decoy server stands in for it.
+func TestOwnersDefaultServerIsNeverAnOtherServer(t *testing.T) {
+	bin := tmuxtest.RealBinary()
+	if bin == "" {
+		t.Skip("tmux not installed")
+	}
+	base, err := os.MkdirTemp("/tmp", "mxd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := os.Getuid()
+	decoy := filepath.Join(base, fmt.Sprintf("tmux-%d", uid), "default")
+	if err := os.MkdirAll(filepath.Dir(decoy), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = exec.Command(bin, "-S", decoy, "kill-server").Run()
+		_ = os.RemoveAll(base)
+	})
+	t.Setenv("TMPDIR", base)
+	t.Setenv("TMUX_TMPDIR", filepath.Join(base, "own"))
+	t.Setenv("TMUX", "")
+	session := SessionName(t.TempDir())
+	for _, s := range []string{"owner-work", session} {
+		if out, err := exec.Command(bin, "-f", "/dev/null", "-S", decoy, "new-session", "-d", "-s", s, "sleep 120").CombinedOutput(); err != nil {
+			t.Skipf("tmux server unavailable: %v %s", err, out)
+		}
+	}
+	got := OtherServerSockets()
+	for _, s := range got {
+		if sameSocket(s, decoy) {
+			t.Fatalf("the owner's default server %s was listed among %v", decoy, got)
+		}
+	}
+	if found := SessionElsewhere(context.Background(), session, got); found != "" {
+		t.Fatalf("found the project's session on %s", found)
+	}
+	out, err := exec.Command(bin, "-S", decoy, "list-sessions", "-F", "#{session_name}").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "owner-work") || !strings.Contains(string(out), session) {
+		t.Fatalf("decoy server lost sessions: %v %q", err, out)
 	}
 }
 

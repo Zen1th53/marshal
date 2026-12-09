@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/viewdata"
@@ -145,7 +146,7 @@ func (v boardVisual) memConfirmed(m memoryPaint, w int) []string {
 		if category == "" {
 			category = "note"
 		}
-		meta := []string{category, "authority " + firstNonEmpty(string(it.Authority), "operator"), "revision " + fmt.Sprint(it.Revision)}
+		meta := []string{category, memorySavedBy(it.Authority, model.AuthorityOperator), "revision " + fmt.Sprint(it.Revision)}
 		head := v.fg("merged", "✓") + " " + v.fg("accent", cleanBoard(it.ID)) + " " + v.fg("dim", strings.Join(meta, " · "))
 		out = append(out, PadCell(head, w), PadCell("  "+cleanBoard(it.Title), w))
 	}
@@ -163,11 +164,18 @@ func (v boardVisual) memTop(m memoryPaint, w int) []string {
 		return []string{v.title("MEMORY", summary, false, w), v.kv("store", firstNonEmpty(s.StorePath, memoryStorePath()), w)}
 	}
 	waiting := lifeCount(o.Counts, "candidate")
-	summary := fmt.Sprintf("%s %s · %s durable · %s waiting review · %s rejected", commas(int64(o.Counts.Total)), plural(o.Counts.Total, "record", "records"), commas(int64(lifeCount(o.Counts, "durable"))), commas(int64(waiting)), commas(int64(lifeCount(o.Counts, "rejected"))))
+	// Earlier sessions Marshal imported and set aside itself are history,
+	// not records the owner rejected.
+	imported := o.Counts.ImportedSessions
+	total, rejected := max(o.Counts.Total-imported, 0), max(lifeCount(o.Counts, "rejected")-imported, 0)
+	summary := fmt.Sprintf("%s %s · %s durable · %s waiting review · %s rejected", commas(int64(total)), plural(total, "record", "records"), commas(int64(lifeCount(o.Counts, "durable"))), commas(int64(waiting)), commas(int64(rejected)))
 	if awaiting := max(o.AwaitingConfirmation, len(o.ConfirmQueue)); awaiting > 0 {
 		summary += " · " + commas(int64(awaiting)) + " awaiting confirmation"
 	}
 	summary += " · " + commas(int64(max(o.ConfirmedCount, len(o.Confirmed)))) + " confirmed"
+	if imported > 0 {
+		summary += " · " + commas(int64(imported)) + " earlier " + plural(imported, "session", "sessions") + " kept as history"
+	}
 	out := []string{v.title("MEMORY", summary, false, w)}
 	out = append(out, v.kv("store", firstNonEmpty(s.StorePath, memoryStorePath())+" · project memory shared by every window", w))
 	recalls := commas(int64(o.RecentRecalls.TotalReceipts)) + " served"
@@ -279,12 +287,15 @@ func (v boardVisual) memConfirmQueue(m memoryPaint, w int) ([]string, int) {
 		if category == "" {
 			category = "note"
 		}
-		meta := []string{category, "authority " + firstNonEmpty(string(it.Authority), "agent")}
+		meta := []string{category, memorySavedBy(it.Authority, model.AuthorityAgent)}
 		if it.CreatedAt != nil {
 			meta = append(meta, hostAgo(v.now.Sub(*it.CreatedAt)))
 		}
 		head := v.fg("waiting", "!") + " " + v.fg("accent", cleanBoard(it.ID)) + " " + v.fg("dim", strings.Join(meta, " · "))
 		lines := []string{PadCell(head, w), PadCell("  "+cleanBoard(it.Title), w)}
+		if it.Corrects != "" {
+			lines = append(lines, PadCell("  "+v.fg("waiting", "correction of "+cleanBoard(it.Corrects)+": confirming it replaces that rule"), w))
+		}
 		if it.ID == m.Selected {
 			sel = len(out)
 			var keys string
@@ -304,4 +315,22 @@ func (v boardVisual) memConfirmQueue(m memoryPaint, w int) ([]string, int) {
 		out = append(out, lines...)
 	}
 	return out, sel
+}
+
+// memorySavedBy says in plain words who stands behind a record, instead of
+// its authority code: "confirmed by you" for owner memory, "saved by the
+// Marshal" for an agent's.
+func memorySavedBy(a, fallback model.MemoryAuthority) string {
+	if a == "" {
+		a = fallback
+	}
+	switch a {
+	case model.AuthorityOperator:
+		return "confirmed by you"
+	case model.AuthorityPolicy:
+		return "project policy"
+	case model.AuthorityAgent:
+		return "saved by the Marshal"
+	}
+	return "saved by " + string(a)
 }

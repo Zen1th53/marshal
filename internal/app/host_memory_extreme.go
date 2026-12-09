@@ -61,6 +61,9 @@ type MCPMemorySubmission struct {
 	Title        string            `json:"title"`
 	Body         string            `json:"body"`
 	Sources      []MCPMemorySource `json:"sources,omitempty"`
+	// Corrects names a confirmed record this one corrects. It replaces that
+	// record only when the owner confirms this one.
+	Corrects string `json:"corrects,omitempty"`
 	// Kind is the memory category: decision, requirement, preference,
 	// architecture, done or note. Empty keeps the record uncategorised.
 	Kind string `json:"kind,omitempty"`
@@ -146,6 +149,12 @@ func (w *MCPService) SubmitMemory(ctx context.Context, l MCPLaunch, raw json.Raw
 			}
 		}
 	}
+	args.Corrects = strings.TrimSpace(args.Corrects)
+	if args.Corrects != "" {
+		if err := w.runtime.checkMemoryCorrectionTarget(ctx, args.Corrects); err != nil {
+			return nil, err
+		}
+	}
 	// Stable semantic payload supports fresh-child/fresh-launch reconnect while
 	// same-launch raw proposal methods continue to bind their exact bytes.
 	// Kind is last and omitted when empty, so an uncategorised submission
@@ -154,7 +163,8 @@ func (w *MCPService) SubmitMemory(ctx context.Context, l MCPLaunch, raw json.Raw
 		Title, Body string
 		Sources     []MCPMemorySource
 		Kind        string `json:",omitempty"`
-	}{args.Title, args.Body, args.Sources, args.Kind})
+		Corrects    string `json:",omitempty"`
+	}{args.Title, args.Body, args.Sources, args.Kind, args.Corrects})
 	if err != nil {
 		return nil, err
 	}
@@ -189,6 +199,9 @@ func (w *MCPService) SubmitMemory(ctx context.Context, l MCPLaunch, raw json.Raw
 	rec := model.MemoryRecordV2{ID: "MEM-" + hex.EncodeToString(memorySum[:16]), ProjectID: w.runtime.ProjectID(), Kind: category.Kind(), Lifecycle: model.MemoryCandidate, Confidence: model.ConfidenceInferred, Authority: model.AuthorityAgent, Title: args.Title, Body: args.Body, Scope: string(model.ScopeProject), ScopeID: w.runtime.ProjectID(), ObservedAt: now, IngestedAt: now, ValidFrom: now, CreatedAt: now, UpdatedAt: now, SessionID: l.Session, Source: model.MemorySource{Kind: "live_mcp", Reference: l.Owner}, ExtMeta: map[string]any{"provider": l.Provider, "launch_id": l.ID, "source_claims": args.Sources, "payload_digest": digest, "canonical_project_root": w.runtime.ProjectRoot()}}
 	if category != "" {
 		rec.ExtMeta[model.MemoryExtMetaCategory] = string(category)
+	}
+	if args.Corrects != "" {
+		rec.ExtMeta[memoryCorrectsKey] = args.Corrects
 	}
 	proposal, _ := json.Marshal(map[string]string{"action": "memory", "id": rec.ID})
 	c, _, err := w.store.AdmitMCPMemory(ctx, w.runtime.ProjectID(), store.MCPProposal{ID: id, Launch: l.ID, Owner: l.Owner, Provider: l.Provider, Submission: args.SubmissionID, Payload: string(proposal)}, store.MCPMemoryCandidate{ImportKey: args.SubmissionID, PayloadDigest: digest, Record: rec})

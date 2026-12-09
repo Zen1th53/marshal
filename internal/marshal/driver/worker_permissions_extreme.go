@@ -1,0 +1,165 @@
+//go:build !governed
+
+package driver
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// The default edition puts no Marshal sandbox around a worker (owner's
+// product decision): a worker runs the task's checks and the project's
+// ordinary build and test commands itself, unattended.
+
+// workerBuildCommands are the command prefixes a Claude or agy worker may
+// run without a person to approve them: builds, tests, formatters and
+// read-only git and file listing. Each becomes a Bash(<prefix>:*) (Claude)
+// or command(<prefix> *) (agy) allow rule.
+//
+// This list is a convenience so an unattended worker can build and test,
+// not a security boundary: the default edition has no sandbox around a
+// worker (owner's decision), and several entries run project code by
+// design: make, just, npm run, pnpm run, yarn run, go run, go generate,
+// go test, cargo run, pytest, tox, rake and the like execute whatever the
+// project's files say. What the list leaves out is what runs a program
+// named on the command line or fetched for the purpose (node -e, npx,
+// pnpm dlx, bundle exec <any>, find -exec, xargs, rg --pre), a shell, a
+// network tool, git push and rm. Claude Code checks each part of a
+// compound command against these rules on its own. The rules match a
+// prefix and cannot exclude a flag: `git diff/log/show --output=<file>`
+// writes that file, which the prefix rule still allows.
+var workerBuildCommands = []string{
+	"go build", "go test", "go vet", "go run", "go mod", "go fmt", "go generate", "go list", "gofmt", "goimports",
+	"make", "just",
+	"npm test", "npm run", "npm ci", "npm install", "pnpm test", "pnpm run", "pnpm install", "yarn test", "yarn run", "yarn install",
+	"pytest", "python -m pytest", "python3 -m pytest", "python -m unittest", "python3 -m unittest", "tox", "ruff", "mypy",
+	"cargo build", "cargo test", "cargo check", "cargo fmt", "cargo clippy", "cargo run",
+	"mvn", "gradle", "./gradlew", "dotnet build", "dotnet test", "bundle exec rspec", "bundle exec rake", "rake", "rspec",
+	"git status", "git diff", "git log", "git show",
+	"cd", "ls", "cat", "head", "tail", "wc", "grep", "diff",
+}
+
+// claudeWorkerArgs allows Bash for the task's own check commands and the
+// ordinary build and test commands through a session settings object.
+func claudeWorkerArgs(r Request) []string {
+	var allow []string
+	for _, c := range r.Task.Checks {
+		if cmd := strings.TrimSpace(c.Command); cmd != "" {
+			allow = append(allow, "Bash("+cmd+")", "Bash("+cmd+":*)")
+		}
+	}
+	for _, prefix := range workerBuildCommands {
+		allow = append(allow, "Bash("+prefix+":*)")
+	}
+	allow = slices.Compact(allow)
+	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"allow": allow}})
+	return []string{"--settings", string(settings)}
+}
+
+const claudeWorkerNote = "Claude Code runs headlessly in acceptEdits mode. You may run the task's checks and the project's ordinary build and test commands (go test, go build, npm test, pytest, cargo test, make and the like) yourself, and you should run the task's checks before you finish. Other shell commands that need permission can be denied because nobody can approve them here. MARSHAL also runs the approved checks on your recorded result when checks are enabled. In your final reply, explain exactly what blocked you if you could not finish or made no changes. If a tool was denied, name the tool, what you tried to do, and what remains for the owner."
+
+// codexWorkerArgs keeps Codex's workspace-write sandbox and makes the
+// build tools' own cache folders writable too, so a Go, npm, pip, uv or
+// cargo build can write its cache. Never the whole user cache folder or the
+// home folder. Network policy is unchanged.
+func codexWorkerArgs() []string {
+	var args []string
+	for _, dir := range workerCacheDirs() {
+		args = append(args, "--add-dir", dir)
+	}
+	return args
+}
+
+// workerCacheDirs lists the existing cache directories of the build tools a
+// worker runs: the Go build and module caches, the npm cache, cargo's
+// registry and git checkouts, and the pip and uv caches. Each one only if
+// it exists; the user cache folder itself and the home folder never.
+var workerCacheDirs = func() []string {
+	home, _ := os.UserHomeDir()
+	userCache, _ := os.UserCacheDir()
+	var dirs []string
+	add := func(dir string) {
+		if dir == "" || !filepath.IsAbs(dir) {
+			return
+		}
+		dir = filepath.Clean(dir)
+		if dir == "/" || home != "" && dir == filepath.Clean(home) || userCache != "" && dir == filepath.Clean(userCache) {
+			return
+		}
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() || slices.Contains(dirs, dir) {
+			return
+		}
+		dirs = append(dirs, dir)
+	}
+	inCache := func(name string) string {
+		if userCache == "" {
+			return ""
+		}
+		return filepath.Join(userCache, name)
+	}
+	inHome := func(parts ...string) string {
+		if home == "" {
+			return ""
+		}
+		return filepath.Join(append([]string{home}, parts...)...)
+	}
+	// Go: the build cache and the module cache.
+	if v := os.Getenv("GOCACHE"); v != "" {
+		add(v)
+	} else {
+		add(inCache("go-build"))
+	}
+	if v := os.Getenv("GOMODCACHE"); v != "" {
+		add(v)
+	} else {
+		gopath := os.Getenv("GOPATH")
+		if gopath == "" {
+			gopath = inHome("go")
+		}
+		if gopath != "" {
+			add(filepath.Join(strings.Split(gopath, string(os.PathListSeparator))[0], "pkg", "mod"))
+		}
+	}
+	// npm.
+	add(os.Getenv("npm_config_cache"))
+	add(inHome(".npm"))
+	// cargo: downloaded crates and git dependencies.
+	cargo := os.Getenv("CARGO_HOME")
+	if cargo == "" {
+		cargo = inHome(".cargo")
+	}
+	if cargo != "" {
+		add(filepath.Join(cargo, "registry"))
+		add(filepath.Join(cargo, "git"))
+	}
+	// pip and uv.
+	add(os.Getenv("PIP_CACHE_DIR"))
+	add(inCache("pip"))
+	add(os.Getenv("UV_CACHE_DIR"))
+	add(inCache("uv"))
+	add(inHome(".cache", "uv"))
+	return dirs
+}
+
+// agyWorkerArgs allows the Antigravity CLI's run_command for the task's
+// checks and the ordinary build and test commands, as command(...) rules
+// in a session-only settings object.
+func agyWorkerArgs(r Request) []string {
+	var allow []string
+	for _, c := range r.Task.Checks {
+		if cmd := strings.TrimSpace(c.Command); cmd != "" {
+			allow = append(allow, "command("+cmd+")", "command("+cmd+" *)")
+		}
+	}
+	for _, prefix := range workerBuildCommands {
+		allow = append(allow, "command("+prefix+")", "command("+prefix+" *)")
+	}
+	allow = slices.Compact(allow)
+	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"allow": allow}})
+	return []string{"--settings", string(settings)}
+}
+
+const agyWorkerNote = "Native agy headless execution: use file tools (view_file, replace_file_content, write_to_file) to inspect and edit the assigned files inside the runtime-assigned worktree. You may use run_command for the task's checks and the project's ordinary build and test commands (go test, go build, npm test, pytest, cargo test, make and the like), one plain command at a time without redirection or pipes, and you should run the task's checks before you finish. Other commands are denied because nobody can approve them here. Do not invoke ask_permission or ask_question, do not run startup routines or use MCP tools. Do not commit or push; MARSHAL records the file changes and also runs the acceptance commands after you finish."

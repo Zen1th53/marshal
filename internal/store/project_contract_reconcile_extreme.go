@@ -210,14 +210,41 @@ func (s *Store) ApplyOwnerAcceptedProjectContract(ctx context.Context, project p
 	if got.Instruction.Ref != seen.Instruction.Ref || got.Draft.ID != seen.Draft.ID || got.Draft.Owner != seen.Draft.Owner || got.Digest != seen.Digest {
 		return OwnerAcceptedProjectContract{}, false, model.ErrConflict
 	}
-	if err = checkProjectContractActivationTx(ctx, tx, got.Submission, audience, now); err != nil {
+	// A memory record the owner confirmed or retired after the revision was
+	// drafted changes the reviewed memory inventory. Marshal re-bases the
+	// revision onto the current confirmed memory: when no binding rule
+	// changes, the Accept applies to the re-based revision; otherwise the
+	// re-based revision is offered to the owner as a fresh draft.
+	activate, activeDigest := got.Submission, got.Digest
+	rebased, changed, alters, err := rebaseProjectContractTx(ctx, tx, got.Submission.Contract, audience)
+	if err != nil {
+		return OwnerAcceptedProjectContract{}, false, err
+	}
+	if changed {
+		activate.Contract = rebased
+		if activeDigest, err = rebased.CanonicalDigest(); err != nil {
+			return OwnerAcceptedProjectContract{}, false, err
+		}
+		if alters {
+			if err = s.offerRebasedDraftTx(ctx, tx, project, got, activate, activeDigest, now); err != nil {
+				return OwnerAcceptedProjectContract{}, false, err
+			}
+			if err = tx.Commit(); err != nil {
+				return OwnerAcceptedProjectContract{}, false, err
+			}
+			return OwnerAcceptedProjectContract{}, false, ErrArchitectureMemoryChanged
+		}
+	}
+	if err = checkProjectContractActivationTx(ctx, tx, activate, audience, now); err != nil {
 		return OwnerAcceptedProjectContract{}, false, err
 	}
 	decision := "owner-accept:" + got.Draft.ID
+	// The receipt keeps the digest the owner accepted; the active revision
+	// may be its re-based form.
 	if _, err = tx.ExecContext(ctx, `INSERT INTO extreme_project_contract_instruction_receipts VALUES(?,?,?,?,?,?)`, project.StorageID, got.Instruction.Ref, decision, got.Submission.Contract.ID, got.Submission.Contract.Revision, got.Digest); err != nil {
 		return OwnerAcceptedProjectContract{}, false, err
 	}
-	if err = activateProjectContractTx(ctx, tx, got.Submission, got.Digest, got.Draft.ID, now); err != nil {
+	if err = activateProjectContractTx(ctx, tx, activate, activeDigest, got.Draft.ID, now); err != nil {
 		return OwnerAcceptedProjectContract{}, false, err
 	}
 	const settled = "owner browser acceptance applied"
@@ -236,11 +263,32 @@ func (s *Store) ApplyOwnerAcceptedProjectContract(ctx context.Context, project p
 	if reason == "" {
 		reason = "owner browser acceptance was recorded but never applied"
 	}
-	if err = s.AppendEvent(ctx, tx, model.Event{ID: "project-contract-owner-accept-applied-" + got.Instruction.BindingDigest[:32], Type: "PROJECT_CONTRACT_OWNER_ACCEPTANCE_APPLIED", ProjectID: project.StorageID, Timestamp: now.UTC(), Data: map[string]any{"instruction_ref": got.Instruction.Ref, "instruction_launch_id": got.Instruction.Launch, "instruction_occurrence": got.Instruction.ProposalOccurrence, "draft_occurrence": got.Draft.ID, "draft_launch_id": got.Draft.Launch, "draft_state": got.Draft.State, "contract_id": got.Submission.Contract.ID, "revision": got.Submission.Contract.Revision, "contract_digest": got.Digest, "expected_version": got.Submission.ExpectedVersion, "reason": reason}}); err != nil {
+	if err = s.AppendEvent(ctx, tx, model.Event{ID: "project-contract-owner-accept-applied-" + got.Instruction.BindingDigest[:32], Type: "PROJECT_CONTRACT_OWNER_ACCEPTANCE_APPLIED", ProjectID: project.StorageID, Timestamp: now.UTC(), Data: map[string]any{"instruction_ref": got.Instruction.Ref, "instruction_launch_id": got.Instruction.Launch, "instruction_occurrence": got.Instruction.ProposalOccurrence, "draft_occurrence": got.Draft.ID, "draft_launch_id": got.Draft.Launch, "draft_state": got.Draft.State, "contract_id": got.Submission.Contract.ID, "revision": got.Submission.Contract.Revision, "contract_digest": got.Digest, "active_digest": activeDigest, "rebased_on_memory": changed, "expected_version": got.Submission.ExpectedVersion, "reason": reason}}); err != nil {
 		return OwnerAcceptedProjectContract{}, false, err
 	}
 	if err = tx.Commit(); err != nil {
 		return OwnerAcceptedProjectContract{}, false, err
 	}
+	got.Submission, got.Digest = activate, activeDigest
 	return got, true, nil
+}
+
+// offerRebasedDraftTx journals the re-based revision as the newest draft of
+// the launch that submitted the owner-accepted one, so the owner reviews it at
+// once instead of waiting for the planner to resubmit. The owner's earlier
+// Accept no longer matches the newest draft and is never applied.
+func (s *Store) offerRebasedDraftTx(ctx context.Context, tx *sql.Tx, project projectcontext.ProjectBinding, got OwnerAcceptedProjectContract, sub ProjectContractSubmission, digest string, now time.Time) error {
+	payload, err := json.Marshal(sub)
+	if err != nil {
+		return err
+	}
+	key := strings.TrimPrefix(digest, "sha256:")
+	if len(key) > 32 {
+		key = key[:32]
+	}
+	draft := MCPProposal{ID: "rebase:" + key, Launch: got.Draft.Launch, Owner: got.Draft.Owner, Provider: got.Draft.Provider, Submission: "memory-rebase-" + key, Payload: string(payload)}
+	if _, _, err = s.admitMCPProposalTx(ctx, tx, project.StorageID, draft); err != nil {
+		return err
+	}
+	return s.AppendEvent(ctx, tx, model.Event{ID: "project-contract-memory-rebase-offered-" + key, Type: "PROJECT_CONTRACT_MEMORY_REBASE_OFFERED", ProjectID: project.StorageID, Timestamp: now.UTC(), Data: map[string]any{"instruction_ref": got.Instruction.Ref, "draft_occurrence": got.Draft.ID, "offered_occurrence": draft.ID, "accepted_digest": got.Digest, "offered_digest": digest, "revision": sub.Contract.Revision}})
 }

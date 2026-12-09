@@ -18,6 +18,9 @@ func (r *Runtime) mandatoryMemoryRefs(context.Context) (map[string]string, error
 // contractInventoryAffected is false: no project contract reads memory here.
 func (r *Runtime) contractInventoryAffected(context.Context) bool { return false }
 
+// contractMemoryStale is false: no project contract reads memory here.
+func (r *Runtime) contractMemoryStale(context.Context) bool { return false }
+
 func (r *Runtime) ownerMemoryApprovalRequest(_ context.Context, rec model.MemoryRecordV2) permission.Request {
 	return MemoryPermissionRequest(rec)
 }

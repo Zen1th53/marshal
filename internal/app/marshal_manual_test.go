@@ -461,9 +461,19 @@ func TestManualTaskSavesAppendAndReviseQueuedTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, second, err := r.ManualTasks(ctx, s, "unused", goal, "", nil)
+	var activity []string
+	s.RecordActivity = func(line string) { activity = append(activity, line) }
+	// "/marshal tasks add order-2": a list drafted for that request only
+	// leaves the queued order-1 out; order-1 is kept, never dropped.
+	id, second, err := r.ManualTasks(ctx, s, "unused", goal, "add order-2", nil)
 	if err != nil || id != "first" || second.PlanID != first.PlanID || len(second.Tasks) != 2 || second.Tasks[0].PlanTaskID != "order-1" {
 		t.Fatalf("second save: %q, %+v, %v", id, second.Tasks, err)
+	}
+	if second.Tasks[0].State != marshal.Queued || second.Tasks[1].State != marshal.Queued {
+		t.Fatalf("a new task list dropped a queued task: %+v", second.Tasks)
+	}
+	if len(activity) != 1 || !strings.Contains(activity[0], "leaves out order-1") || !strings.Contains(activity[0], "/marshal drop") {
+		t.Fatalf("owner not told which task the list left out: %q", activity)
 	}
 	spy.draft.Tasks[0].Title = "Revised order"
 	spy.draft.Plan.Tasks[0].Title = "Revised order"

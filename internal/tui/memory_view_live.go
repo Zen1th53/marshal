@@ -568,7 +568,7 @@ func memoryConfirmContent(it viewdata.MemoryReviewQueueItem, rec model.MemoryRec
 	clean := func(s string) string { return cleanBoard(RedactContent(s, secrets)) }
 	view := &memoryConfirmView{item: it, header: []string{
 		"title    " + clean(rec.Title),
-		"category " + string(model.MemoryCategoryOf(rec)) + ", revision " + fmt.Sprint(rec.Revision) + ", authority " + string(rec.Authority),
+		"category " + string(model.MemoryCategoryOf(rec)) + ", revision " + fmt.Sprint(rec.Revision) + ", " + memorySavedBy(rec.Authority, model.AuthorityAgent),
 	}}
 	if c := model.MemoryCategoryOf(rec); !app.MemoryCategoryBindsWorkers(c) {
 		// Said before Enter, not only after: a confirmed note binds no worker.
@@ -692,7 +692,7 @@ func memoryEvidenceLines(id string, rec model.MemoryRecordV2, err error, secrets
 	}
 	kv("title", clean(rec.Title))
 	kv("kind", strings.Join([]string{string(rec.Kind), string(rec.Lifecycle), "revision " + fmt.Sprint(rec.Revision)}, " · "))
-	kv("confidence", joinNonEmpty(" · ", string(rec.Confidence), "authority "+string(rec.Authority)))
+	kv("confidence", joinNonEmpty(" · ", string(rec.Confidence), memorySavedBy(rec.Authority, model.AuthorityAgent)))
 	kv("scope", joinNonEmpty(":", clean(rec.Scope), clean(rec.ScopeID)))
 	kv("source", joinNonEmpty(" · ", clean(rec.Source.Kind), clean(rec.Source.Reference), clean(rec.Source.AgentID)))
 	kv("session", joinNonEmpty(" · ", clean(firstNonEmpty(rec.SessionID, rec.Source.SessionID)), clean(firstNonEmpty(rec.RunID, rec.Source.RunID))))

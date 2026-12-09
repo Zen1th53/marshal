@@ -129,9 +129,14 @@ func (w *Workspace) rememberChatTail(root, provider string, tr importer.SessionT
 	chatTailMu.Lock()
 	defer chatTailMu.Unlock()
 	tail := loadChatTail(root)
-	if !appendChatTail(&tail, provider, tr, func(s string) string { return RedactContent(s, w.GetUIState().KnownSecrets) }) {
+	if !appendChatTail(&tail, provider, tr, func(s string) string { return redactChatText(s, w.GetUIState().KnownSecrets) }) {
 		return
 	}
+	saveChatTail(root, tail)
+}
+
+// saveChatTail writes the chat tail atomically under the project's state.
+func saveChatTail(root string, tail chatTail) {
 	path := chatTailPath(root)
 	if statepath.CheckPath(root, path) != nil {
 		return

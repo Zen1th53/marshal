@@ -2643,6 +2643,7 @@
       if (e.mandatory) head.appendChild(memBadge("mandatory", "vio"));
       b.appendChild(head);
       if (e.snippet) b.appendChild(el("span", "mem-snip muted", e.snippet));
+      if (e.corrects) b.appendChild(el("span", "mem-snip", "Correction of " + e.corrects + ": confirming it replaces that rule."));
       b.appendChild(el("span", "faint", e.id + " · " + ago(e.updatedAt)));
       b.onclick = function () { memOpen(e.id, true); };
       li.appendChild(b); list.appendChild(li);

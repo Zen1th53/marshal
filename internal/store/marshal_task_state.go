@@ -43,6 +43,8 @@ func checkTaskSnapshotWrite[T any](previous []byte, value T) error {
 				if err := marshal.ResetTaskForAmendment(&reset, prior); err != nil {
 					return err
 				}
+			} else if marshal.ManualDropAllowed(next, prior.State, task.State) {
+				continue
 			} else if err := marshal.SetTaskState(&prior, task.State); err != nil {
 				return err
 			}

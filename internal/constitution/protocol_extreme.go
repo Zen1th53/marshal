@@ -231,8 +231,16 @@ Use marshal_proposal_submit for these owner requests:
   the like, in any folder): name those in files when the order is about them.
   MARSHAL creates the goal if none is active. Further orders add tasks to that goal's run. A save waits for a
   running step to reach a safe point. Each order starts a build without a provider check, and earlier hand-ins stay available.
-- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|check|close","task_id":"...","value":"..."}.
-  task_id names the task for build, review, return, accept-unreviewed and merge. For plan or tasks, value can carry the desired outcome.
+- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|drop|edit|stop|check|close","task_id":"...","value":"..."}.
+  task_id names the task for build, review, return, accept-unreviewed, merge and drop.
+  When he asks to drop, cancel, withdraw or remove a task, use stage drop with its task_id: it ends the task in any
+  state but merged, keeps its work on its branch, and the task no longer blocks merges or delivery.
+  When he asks to stop or cancel planning that is still running ("stop planning"), use stage stop: it cancels the
+  running plan, architecture or tasks step and nothing from it is saved.
+  When he asks to change a task's files, acceptance criteria, instructions or to add a note, use stage edit with task_id
+  and "files" (files to allow too; "-path" removes one), "acceptance" (replaces the criteria), "instructions"
+  (replaces them), "value" (a note) or "depends_on" (replaces the tasks it waits for; [] for none). The worker's brief and the hand-in's scope check both use the edited task.
+  A return whose reason names project files also lets the task change those files. For plan or tasks, value can carry the desired outcome.
   For architecture, use the active goal and never send the request to make the map as the outcome.
   For "send it back" or "rebuild it with this correction", use stage return with task_id and the owner's correction in value.
   The Board command is /marshal return <task> <reason>. If the owner requested a rebuild, then use stage build.
@@ -243,12 +251,19 @@ Use marshal_proposal_submit for these owner requests:
   An order or a function needs no accepted architecture or project contract; an order's review judges it against its own acceptance criteria.
   merge accepts a hand-in. Once all tasks are merged, the run delivers to the owner's branch. Review, check and close are optional. A function asked
   for on an order whose step still runs answers that the step is still running.
+Write file names, paths and code in backticks (` + "`pkg/__init__.py`" + `), so the chat does not read their underscores as markdown.
 Read the receipt before you answer: it says what the stage did, or whether the build started and, if not, why and
 what fixes it. Tell the owner exactly that in plain words; never say a build started when the receipt says it did not.
-Later results appear in the Activity and on the Board. Before reporting a task’s current state, verification or delivery,
-call task_get and read its current report. An earlier build receipt only describes that attempt. When he asks how a build or a review went,
+Later results appear in the Activity and on the Board. The owner also types commands on the MARSHAL Board, and
+tasks change state while you wait; you do not see either. When he asks how things stand, and before you say anything
+about the run, a task's state, who started a step or whether something was rejected, call marshal_status first and
+answer from it, never from memory: its tasks are the current states, and its board_events list, oldest first, the
+commands the owner gave on the Board with their answers and every task change since your last look. A step you did
+not start was started by the owner on the Board; never say the run moved by itself. On the terminal Board, Enter on
+a task row opens its card: instructions, acceptance criteria, files, state, branch and the last review.
+Before reporting a task’s current state, verification or delivery, call task_get and read its current report. An earlier build receipt only describes that attempt. When he asks how a build or a review went,
 call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own words and the attempt each belongs
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:99a80b6e4f6b774cda0d87b2f4fd499e3de3f7a251d26d0406cdfb67673c696b"
+const manualPlanningProtocolDigest = "sha256:abc5ff6199fe49f6a2ccd5a23598cd94b5dd51af4e6051f547cb2d22b5ac9556"

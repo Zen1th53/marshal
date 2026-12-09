@@ -506,6 +506,10 @@ var serverWide = map[string]bool{"kill-server": true}
 // from $TMUX first and from TMUX_TMPDIR otherwise: the command is allowed only
 // when $TMUX is unset or names MARSHAL's own socket, never the enclosing
 // foreign server.
+//
+// The socket path alone is no proof: with a TMUX_TMPDIR the owner set,
+// MARSHAL's own socket path is the owner's default server. The server must
+// also be proven MARSHAL's (OwnServerProven).
 func refuseForeignServerWide(args []string) error {
 	if len(args) == 0 || !serverWide[args[0]] {
 		return nil
@@ -513,7 +517,42 @@ func refuseForeignServerWide(args []string) error {
 	if IsInsideTmux() && !sameSocket(enclosingSocketPath(), OwnSocketPath()) {
 		return fmt.Errorf("tmux %s: %w", args[0], ErrForeignServer)
 	}
+	if !OwnServerProven(context.Background()) {
+		return fmt.Errorf("tmux %s: %w", args[0], ErrForeignServer)
+	}
 	return nil
+}
+
+// serverMarker is the server option MARSHAL sets on a tmux server it started.
+const serverMarker = "@" + statepath.Name + "_server"
+
+// marshalSocketDir reports whether socket lies in a directory MARSHAL made
+// for its own server (<tmp>/marshal-tmux-<uid>/tmux-<uid>), a place no owner
+// server is started.
+func marshalSocketDir(socket string) bool {
+	return filepath.Base(filepath.Dir(filepath.Dir(socket))) == fmt.Sprintf(statepath.Name+"-tmux-%d", os.Getuid())
+}
+
+// OwnServerProven reports whether the server at OwnSocketPath was started
+// by MARSHAL: it lives in MARSHAL's own socket directory, or it carries the
+// marker NewOperatorSession set when it started the server. A server at a
+// path the owner's TMUX_TMPDIR makes tmux's default is the owner's unless
+// marked. Any error answers false.
+func OwnServerProven(ctx context.Context) bool {
+	own := OwnSocketPath()
+	if marshalSocketDir(own) {
+		return true
+	}
+	bin, err := FindBinary()
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "-S", own, "show-options", "-sqv", serverMarker)
+	cmd.WaitDelay = 100 * time.Millisecond
+	out, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(out)) == "1"
 }
 
 // requireTarget rejects implicit-current targeting at explicit-target boundaries.
@@ -663,8 +702,22 @@ func NewOperatorSession(ctx context.Context, session, workDir, windowName string
 		_ = os.MkdirAll(tmpDir, 0o700)
 		cmd.Env = append(os.Environ(), "TMUX_TMPDIR="+tmpDir)
 	}
+	// A server that already answers was not started here: it is left
+	// unmarked, so it is never taken for MARSHAL's own (OwnServerProven).
+	probe := exec.CommandContext(ctx, bin, "list-sessions", "-F", "#{session_id}")
+	probe.Env = cmd.Env
+	probe.WaitDelay = cmd.WaitDelay
+	probe.Dir = cmd.Dir
+	existed := probe.Run() == nil
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("tmux new-session: %s: %w", string(out), err)
+	}
+	if !existed {
+		marker := exec.CommandContext(ctx, bin, "set-option", "-s", serverMarker, "1")
+		marker.Env = cmd.Env
+		marker.WaitDelay = cmd.WaitDelay
+		marker.Dir = cmd.Dir
+		_ = marker.Run()
 	}
 	// MARSHAL paints its own header and inbox; tmux's status line only
 	// repeated alerts in a bar the operator asked not to see.

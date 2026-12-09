@@ -4,8 +4,10 @@ package tui
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 // holdProjectContractForOwner keeps a project-contract request for the
@@ -75,4 +77,11 @@ func (w *Workspace) releaseOwnerHeld(keys ...string) {
 		delete(w.permissions.outstanding, key)
 		delete(w.permissions.build.ownerHeld, key)
 	}
+}
+
+// architectureMemoryChanged reports an Accept that did not apply because a
+// memory record the owner confirmed or retired since the revision was drafted
+// changes its rules; the updated revision waits for the owner's review.
+func architectureMemoryChanged(err error) bool {
+	return errors.Is(err, store.ErrArchitectureMemoryChanged)
 }

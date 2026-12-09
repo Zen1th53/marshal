@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -82,8 +83,11 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 	if deadline, ok := ctx.Deadline(); ok && deadline.Before(a.Deadline) {
 		a.Deadline = deadline.UTC()
 	}
-	deadlineCtx, release := context.WithDeadline(ctx, a.Deadline)
-	attemptCtx, cancel := context.WithCancelCause(deadlineCtx)
+	// The owner's stop cancels stopCtx, which has no deadline of its own:
+	// it still reaches follow-up work detached from the attempt's deadline
+	// (driver.DetachDeadline) after that deadline has passed.
+	stopCtx, cancel := context.WithCancelCause(ctx)
+	attemptCtx, release := context.WithDeadline(driver.WithStopAnchor(stopCtx), a.Deadline)
 	reg := &r.manualAttempts
 	reg.mu.Lock()
 	err := r.store.StartManualAttempt(ctx, r.ProjectID(), a)
@@ -91,7 +95,7 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 		if reg.live == nil {
 			reg.live = make(map[string]liveManualAttempt)
 		}
-		reg.live[id] = liveManualAttempt{runID, attemptCtx, cancel}
+		reg.live[id] = liveManualAttempt{runID, stopCtx, cancel}
 	}
 	reg.mu.Unlock()
 	if err != nil {
@@ -102,10 +106,19 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 	if notify, _ := ctx.Value(manualAttemptObserverKey{}).(func()); notify != nil {
 		notify()
 	}
+	kept := new(atomic.Bool)
+	attemptCtx = context.WithValue(attemptCtx, manualHandInKeptKey{}, kept)
 	return context.WithValue(attemptCtx, activeManualAttemptKey{}, id), a, func() error {
 		reg.mu.Lock()
 		delete(reg.live, id)
-		cause := context.Cause(attemptCtx)
+		cause := context.Cause(stopCtx)
+		if cause == nil {
+			cause = context.Cause(attemptCtx)
+		}
+		if kept.Load() && errors.Is(cause, context.DeadlineExceeded) {
+			// The worker's hand-in was recorded before the time ran out.
+			cause = nil
+		}
 		reg.mu.Unlock()
 		cancel(nil)
 		release()
@@ -390,5 +403,15 @@ func manualAttemptStage(stage string) string {
 		return stage
 	default:
 		return ""
+	}
+}
+
+type manualHandInKeptKey struct{}
+
+// markManualHandInKept records that the attempt's hand-in is saved, so a
+// deadline passing afterwards does not count the attempt as timed out.
+func markManualHandInKept(ctx context.Context) {
+	if kept, _ := ctx.Value(manualHandInKeptKey{}).(*atomic.Bool); kept != nil {
+		kept.Store(true)
 	}
 }

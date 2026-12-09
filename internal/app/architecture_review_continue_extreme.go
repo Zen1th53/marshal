@@ -62,7 +62,7 @@ func (s *MarshalService) retryAfterOwnerAccept(ctx context.Context, runID string
 			return err
 		}
 		accepted, acceptedErr := s.runtime.store.ReadAcceptedProjectContract(wait, binding)
-		if acceptedErr == nil && accepted.Digest == digest {
+		if acceptedErr == nil && accepted.Covers(digest) {
 			if observe != nil && !published {
 				current.ArchitectureProgress = marshal.ArchitectureContinuing
 				observe(current)
@@ -78,7 +78,7 @@ func (s *MarshalService) retryAfterOwnerAccept(ctx context.Context, runID string
 		applying, found, readErr := s.runtime.store.ReadOwnerAcceptedProjectContract(wait, binding)
 		if readErr != nil || !found || applying.Digest != digest {
 			// Activation may have committed between the two reads.
-			if _, activeDigest := s.runtime.AcceptedArchitecture(wait); activeDigest == digest {
+			if active, activeErr := s.runtime.store.ReadAcceptedProjectContract(wait, binding); activeErr == nil && active.Covers(digest) {
 				continue
 			}
 			return err

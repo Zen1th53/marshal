@@ -1757,6 +1757,7 @@ var commandTimeout = 2 * time.Minute
 // true). When it ends, the next queued command takes the lane; only when the
 // queue is empty does the lane free and the Board's own queued work apply.
 func (w *Workspace) startCommand(parent context.Context, label string, do func(context.Context) (string, error)) {
+	w.recordChatEvents(boardCommandStartEvent(w.redactedLabel(label)))
 	commandCtx, cancel := context.WithTimeout(parent, commandTimeout)
 	w.commandCancelMu.Lock()
 	w.commandCancel = cancel
@@ -1918,6 +1919,9 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.state.LastOutputIsError = true
 	} else {
 		w.state.LastOutput = resp
+		if strings.TrimSpace(resp) == "" {
+			w.state.LastOutput = w.emptyCommandAnswer(cmd)
+		}
 		w.state.LastOutputIsError = false
 	}
 	w.state.LastOutput = hideMarshalProtocol(w.state.LastOutput)
@@ -1941,6 +1945,7 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.firstUse.mu.Unlock()
 	}
 	w.state.LastCommand = RedactContent(cmd, w.state.KnownSecrets)
+	chatEvent := RedactContent(boardCommandEvent(cmd, resp, err), w.state.KnownSecrets)
 	w.lastCommandError = ""
 	if err != nil {
 		w.lastCommandError = w.state.LastOutput
@@ -1956,6 +1961,7 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.scrollOffset = max(0, len(frame.Body)-bodyHeight)
 	}
 	w.mu.Unlock()
+	w.recordChatFeed(feedLine{Text: chatEvent, Reported: err != nil || strings.TrimSpace(resp) != ""})
 	if err != nil {
 		w.logTUIError(cmd, err)
 		w.noteMarshalStartCause(err)

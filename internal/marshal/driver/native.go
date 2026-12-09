@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,7 +50,7 @@ func (Native) Mode() marshal.WorkerMode { return marshal.Native }
 // Codex runs `codex exec --json` confined to the worktree.
 func Codex(binary string) Native {
 	return Native{Provider: "codex", Binary: orDefault(binary, "codex"), Parse: parseCodex, Args: func(r Request) []string {
-		args := []string{"exec", "--json", "-C", r.Worktree, "--sandbox", "workspace-write"}
+		args := append([]string{"exec", "--json", "-C", r.Worktree, "--sandbox", "workspace-write"}, codexWorkerArgs()...)
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
 		}
@@ -58,16 +59,17 @@ func Codex(binary string) Native {
 }
 
 // Claude runs Claude Code in print mode with a stream-json transcript. Edits
-// are accepted without prompting; commands that would need a person's
-// permission are refused by the CLI, which is the correct outcome for a
-// worker that has no person attached.
+// are accepted without prompting. In the default edition the task's checks
+// and ordinary build and test commands are allowed; other commands that
+// would need a person's permission are refused by the CLI and reported in
+// its result as permission denials.
 func Claude(binary string) Native {
 	return Native{Provider: "claude", Binary: orDefault(binary, "claude"), Parse: parseClaude, Args: func(r Request) []string {
-		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"}
+		args := append([]string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"}, claudeWorkerArgs(r)...)
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
 		}
-		prompt := r.Brief + "\n\nClaude Code runs headlessly in acceptEdits mode. File edit tools can work, but shell commands that need permission can be denied because nobody can approve them here. Leave the approved checks to MARSHAL, which runs them on your recorded result when checks are enabled. In your final reply, explain exactly what blocked you if you could not finish or made no changes. If a tool was denied, name the tool, what you tried to do, and what remains for the owner."
+		prompt := r.Brief + "\n\n" + claudeWorkerNote
 		return append(args, prompt)
 	}}
 }
@@ -75,8 +77,8 @@ func Claude(binary string) Native {
 // Agy runs the Antigravity CLI in print mode with a stream-json transcript.
 func Agy(binary string) Native {
 	return Native{Provider: "agy", Binary: orDefault(binary, "agy"), Parse: parseAgy, Args: func(r Request) []string {
-		prompt := r.Brief + "\n\nNative agy headless execution: use file tools (view_file, replace_file_content, write_to_file) to inspect and edit the assigned files inside the runtime-assigned worktree. Do not invoke run_command, command_status, ask_permission or ask_question: no interactive command approval is available. Do not run startup routines or use MCP tools. Do not commit or push; MARSHAL records the file changes and runs all acceptance commands after you finish."
-		args := []string{"-p", prompt, "--output-format", "stream-json", "--mode", "accept-edits"}
+		prompt := r.Brief + "\n\n" + agyWorkerNote
+		args := append([]string{"-p", prompt, "--output-format", "stream-json", "--mode", "accept-edits"}, agyWorkerArgs(r)...)
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
 		}
@@ -308,6 +310,12 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			}
 		}
 		h.reported, h.limits = stdout.result(parse)
+		switch n.Provider {
+		case "claude":
+			h.denials = claudePermissionDenials([]byte(stdoutText))
+		case "agy":
+			h.denials = agyPermissionDenials([]byte(stdoutText))
+		}
 		if req.Task.PlanTaskID != "" {
 			if reply := stdout.finalReply(n.Provider); reply != "" {
 				h.claims = []string{bound(redaction.RedactAll(reply))}
@@ -384,10 +392,14 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	if err := wait(ctx, h); err != nil {
 		return marshal.HandIn{}, err
 	}
+	// The worker finished in time: recording its result and re-running the
+	// checks are Marshal's own work and are not cut by the attempt deadline.
+	ctx = DetachDeadline(ctx)
 	id := identity{worker: h.req.Task.Worker, provider: n.Provider, model: h.req.Model, mode: marshal.Native}
 	out, err := assemble(ctx, h.req, id, []marshal.CommandRecord{h.observed}, h.reported, n.CheckTimeout)
 	if err == nil {
 		out.Claims = h.claims
+		out.PermissionDenials = h.denials
 		out.Limits = append(out.Limits, h.limits...)
 	}
 	var streamErr *opencodecli.StreamError
@@ -464,6 +476,69 @@ func parseClaude(stream []byte) []marshal.CommandRecord {
 			name, _ := part["name"].(string)
 			input, _ := json.Marshal(part["input"])
 			out = append(out, marshal.CommandRecord{Command: name + " " + string(input), ExitCode: -1})
+		}
+	})
+	return out
+}
+
+// claudePermissionDenials reads the tool calls Claude Code's result reports
+// as denied: "Bash: go test ./..." for a shell command, the tool name
+// otherwise. A worker that could not run a command says so here even when
+// its final reply does not.
+func claudePermissionDenials(stream []byte) []string {
+	var out []string
+	eachJSON(stream, func(event map[string]any) {
+		if event["type"] != "result" {
+			return
+		}
+		denials, _ := event["permission_denials"].([]any)
+		for _, d := range denials {
+			denial, _ := d.(map[string]any)
+			name, _ := denial["tool_name"].(string)
+			if name == "" {
+				continue
+			}
+			entry := name
+			input, _ := denial["tool_input"].(map[string]any)
+			for _, key := range []string{"command", "file_path", "path", "url"} {
+				if v, ok := input[key].(string); ok && strings.TrimSpace(v) != "" {
+					entry += ": " + strings.Join(strings.Fields(v), " ")
+					break
+				}
+			}
+			if len(entry) > 300 {
+				entry = strings.ToValidUTF8(entry[:300], "") + "…"
+			}
+			if !slices.Contains(out, entry) {
+				out = append(out, redaction.RedactAll(entry))
+			}
+		}
+	})
+	return out
+}
+
+// agyPermissionDenials reads the commands the Antigravity CLI refused in
+// headless mode: a run_command step that ended in a permission error.
+func agyPermissionDenials(stream []byte) []string {
+	var out []string
+	eachJSON(stream, func(event map[string]any) {
+		step, _ := event["step_update"].(map[string]any)
+		if step["state"] != "ERROR" || step["tool_name"] != "run_command" {
+			return
+		}
+		info, _ := step["tool_info"].(map[string]any)
+		failure, _ := info["error"].(map[string]any)
+		if message, _ := failure["message"].(string); !strings.Contains(message, "denied permission") {
+			return
+		}
+		params, _ := info["parameters"].(map[string]any)
+		command, _ := params["CommandLine"].(string)
+		entry := "Bash: " + strings.Join(strings.Fields(command), " ")
+		if len(entry) > 300 {
+			entry = strings.ToValidUTF8(entry[:300], "") + "…"
+		}
+		if entry = redaction.RedactAll(entry); !slices.Contains(out, entry) {
+			out = append(out, entry)
 		}
 	})
 	return out

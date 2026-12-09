@@ -51,7 +51,7 @@ func (r *Runtime) StartArchitectureReviewFromContract(ctx context.Context, provi
 			return nil, true, err
 		}
 	}
-	seed, err := contractReviewSeedFor(pendingContract, digest, language, base)
+	seed, err := contractReviewSeedFor(r.labelSuggestedInvariants(ctx, pendingContract), digest, language, base)
 	if err != nil {
 		return nil, true, err
 	}
@@ -65,7 +65,7 @@ func (r *Runtime) StartArchitectureReviewFromContract(ctx context.Context, provi
 		if readErr != nil && !errors.Is(readErr, projectcontext.ErrReviewPending) {
 			return nil, readErr
 		}
-		return contractReviewSeedFor(next.Contract, next.Digest, language, current.Contract)
+		return contractReviewSeedFor(r.labelSuggestedInvariants(ctx, next.Contract), next.Digest, language, current.Contract)
 	}
 	session, err = r.StartArchitectureReviewForSession(ctx, provider, "", sessionID, hooks)
 	return session, true, err
@@ -103,7 +103,7 @@ func (r *Runtime) StartAcceptedArchitectureReview(ctx context.Context, provider,
 	if err != nil {
 		return nil, err
 	}
-	if want != "" && accepted.Digest != want {
+	if want != "" && !accepted.Covers(want) {
 		return nil, errors.New("The accepted architecture changed; look again.")
 	}
 	language, err := r.ApprovedMarshalLanguage()
@@ -114,10 +114,32 @@ func (r *Runtime) StartAcceptedArchitectureReview(ctx context.Context, provider,
 	if err != nil {
 		return nil, err
 	}
-	seed, err := contractReviewSeedFor(accepted.Contract, accepted.Digest, language, base)
+	seed, err := contractReviewSeedFor(r.labelSuggestedInvariants(ctx, accepted.Contract), accepted.Digest, language, base)
 	if err != nil {
 		return nil, err
 	}
 	hooks.currentContract, hooks.fromContract = true, seed
 	return r.StartArchitectureReviewForSession(ctx, provider, "", sessionID, hooks)
+}
+
+// labelSuggestedInvariants marks, for the Accept screen only, each rule that
+// restates a memory record the owner has not confirmed: it is shown as
+// "Suggested (not confirmed)" and the final check does not enforce it until
+// the owner confirms that record. The contract itself is unchanged.
+func (r *Runtime) labelSuggestedInvariants(ctx context.Context, c projectcontext.Contract) projectcontext.Contract {
+	if r == nil || r.store == nil || len(c.Invariants) == 0 {
+		return c
+	}
+	suggested, err := r.store.SuggestedProjectInvariants(ctx, r.ProjectID(), c.Invariants)
+	if err != nil || len(suggested) == 0 {
+		return c
+	}
+	labeled := append([]string(nil), c.Invariants...)
+	for i := range labeled {
+		if _, ok := suggested[i]; ok {
+			labeled[i] = projectcontext.SuggestedPrefix + labeled[i]
+		}
+	}
+	c.Invariants = labeled
+	return c
 }

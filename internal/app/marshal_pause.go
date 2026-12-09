@@ -50,6 +50,9 @@ func (s *MarshalService) pauseVerificationFailure(ctx context.Context, runID str
 		pause.Resolutions = []string{marshal.VerificationRetry}
 		pause.Detail = machine
 		data["summary"] = pause.Reason
+	} else if reason, next, code, ok := s.verificationVerdictStop(ctx, cause); ok {
+		pause.Reason, pause.Resolutions, pause.Detail, pause.Code = reason, []string{next}, machine, code
+		data["summary"] = pause.Reason
 	} else if reason, next, ok := plainContextVerificationStop(cause); ok {
 		pause.Reason, pause.Resolutions, pause.Detail = reason, []string{next}, machine
 		data["summary"] = pause.Reason
@@ -75,6 +78,29 @@ func internalVerificationStop(cause error) bool {
 // project context, and the close can be retried with a fresh verifier turn.
 var errRequiredVerifierOutput = errors.New(marshal.RequiredVerifierOutputInvalid)
 
+// memoryContractStaleStop is the plain stop of a final check refused because a
+// memory change made the accepted project contract out of date.
+const memoryContractStaleStop = "The project contract changed after you confirmed a memory record: accept the updated architecture (press a)."
+
+// memoryContractStaleNext is the one action that clears it.
+const memoryContractStaleNext = "Accept the updated architecture (press a); then press Enter to run the final check on it."
+
+// verificationVerdictStop names a final-check stop the owner can act on
+// beyond a retry: an architecture review that ran and did not accept the
+// result (with the obligations and reasons), or a refusal because a memory
+// change left the accepted contract out of date.
+func (s *MarshalService) verificationVerdictStop(ctx context.Context, cause error) (reason, next, code string, ok bool) {
+	var notAccepted *architectureNotAcceptedError
+	if errors.As(cause, &notAccepted) {
+		reason, next = notAccepted.StopReason()
+		return reason, next, marshal.CodeVerificationFailed, true
+	}
+	if (errors.Is(cause, projectcontext.ErrReviewPending) || errors.Is(cause, projectcontext.ErrChanged)) && s != nil && s.runtime != nil && s.runtime.contractMemoryStale(ctx) {
+		return memoryContractStaleStop, memoryContractStaleNext, marshal.CodeVerificationStopped, true
+	}
+	return "", "", "", false
+}
+
 // plainContextVerificationStop is the plain sentence and next step for a
 // verification stop caused by a required-context or verifier-output refusal,
 // whose raw error is only a code. The code itself stays in the pause detail
@@ -96,6 +122,11 @@ func pauseMarshal(run *marshal.Run, p marshal.Pause) {
 // Cancellation leaves approved criteria unresolved, including on runs written
 // by older runtimes that treated a cancelled task as completed integration.
 func (s *MarshalService) requireUncancelledScope(ctx context.Context, runID string, run marshal.Run, rev int64) error {
+	if standaloneManualRun(run) {
+		// The owner dropped the task by his own order: there is no approved
+		// scope to review again.
+		return nil
+	}
 	for _, task := range run.Tasks {
 		if task.State == marshal.Cancelled {
 			reason := "task " + task.PlanTaskID + " cancelled; approved plan scope requires review"

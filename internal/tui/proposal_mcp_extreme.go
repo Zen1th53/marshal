@@ -500,7 +500,7 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 	if !validProposalID(args.SubmissionID) {
 		return nil, proposalParseRefusal(errors.New("invalid proposal submission"))
 	}
-	if len(args.Proposal) > proposalmcp.MaxProposalBytes {
+	if len(args.Proposal) > proposalmcp.ProposalCap(args.Proposal) {
 		return nil, innerLimit(proposalmcp.LimitKindProposal, len(args.Proposal), proposalParseRefusal(errors.New("invalid proposal submission")))
 	}
 	id := w.liveOccurrenceMCP(ctx, l, args.SubmissionID)

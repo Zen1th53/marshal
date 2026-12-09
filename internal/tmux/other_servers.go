@@ -16,24 +16,24 @@ import (
 // OtherServerSockets are the sockets of tmux servers other than MARSHAL's
 // own that a control centre for a project may still run on: MARSHAL's own
 // socket directory under every temporary directory a launch may have had
-// (TMPDIR differs between a login shell and an ssh or VM shell, and an
-// older build or a TMUX_TMPDIR the owner set put it elsewhere), and tmux's
-// own default socket directory. Only live sockets are listed, each once,
-// and MARSHAL's current own socket never.
+// (TMPDIR differs between a login shell and an ssh or VM shell). tmux's own
+// socket directory (tmux-<uid> under a temporary directory or under a
+// TMUX_TMPDIR the owner set) holds the owner's servers, never one MARSHAL
+// created, so it is not listed: no command, read or kill, is ever sent to
+// the owner's default server or another server of theirs. Only live sockets
+// are listed, each once, and MARSHAL's current own socket never.
 func OtherServerSockets() []string {
 	uid := os.Getuid()
 	own := OwnSocketPath()
 	var bases []string
-	for _, b := range []string{os.Getenv("TMUX_TMPDIR"), os.TempDir(), os.Getenv("TMPDIR"), "/tmp", "/var/tmp"} {
+	for _, b := range []string{os.TempDir(), os.Getenv("TMPDIR"), "/tmp", "/var/tmp"} {
 		if b != "" {
 			bases = append(bases, b)
 		}
 	}
 	var dirs []string
 	for _, b := range bases {
-		dirs = append(dirs,
-			filepath.Join(b, fmt.Sprintf(statepath.Name+"-tmux-%d", uid), fmt.Sprintf("tmux-%d", uid)),
-			filepath.Join(b, fmt.Sprintf("tmux-%d", uid)))
+		dirs = append(dirs, filepath.Join(b, fmt.Sprintf(statepath.Name+"-tmux-%d", uid), fmt.Sprintf("tmux-%d", uid)))
 	}
 	var out []string
 	seen := map[string]bool{}

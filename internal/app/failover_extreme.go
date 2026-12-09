@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -607,4 +608,41 @@ func retireFailoverReturns(t *marshal.Task, next string) {
 		}
 	}
 	t.ReturnsByAgent[next] = 0
+}
+
+// workerOutOfLimit reports a provider Marshal knows has no limit left: a
+// reading at 0% or a recorded cooldown after the provider's own limit message.
+func (r *Runtime) workerOutOfLimit(provider string, now time.Time) bool {
+	if isProviderUnavailable(provider, now) {
+		return true
+	}
+	if r == nil {
+		return false
+	}
+	if read := r.quotaLeft.Load(); read != nil {
+		if left, known := (*read)(provider); known && left <= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// moveLimitedManualWorkers gives a Manual task list's tasks planned on a
+// provider known to be out of limit to the next installed provider with
+// limit left, and names each move for the reply.
+func (r *Runtime) moveLimitedManualWorkers(draft *MarshalDraft) []string {
+	now := time.Now()
+	installed := installedMarshalProviders()
+	var moves []string
+	_ = reassignLimitedDraftWorkers(draft, func(provider string) bool { return r.workerOutOfLimit(provider, now) }, func(provider string) bool {
+		return slices.Contains(installed, provider) && (provider != "agy" || privateAGYEnabled())
+	}, func(task, from, to string) error {
+		moves = append(moves, task+" goes to "+to+" ("+from+" has no limit left)")
+		if route, ok := draft.Plan.Routes[task]; ok && reassignProviderName(route.Provider) == from {
+			route.Provider, route.Model = to, ""
+			draft.Plan.Routes[task] = route
+		}
+		return nil
+	})
+	return moves
 }

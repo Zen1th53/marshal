@@ -41,7 +41,7 @@ func (r *Runtime) bindArchitectureAcceptance(ctx context.Context, state []byte, 
 	case err != nil:
 		return err
 	default:
-		same := accepted.Contract.ID == src.ID && accepted.Contract.Revision == src.Revision && accepted.Digest == src.Digest
+		same := accepted.Contract.ID == src.ID && accepted.Contract.Revision == src.Revision && accepted.Covers(src.Digest)
 		later := accepted.Contract.ID == src.ID && accepted.Contract.Revision > src.Revision
 		status.Accepted = same || later
 	}

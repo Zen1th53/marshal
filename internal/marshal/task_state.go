@@ -12,7 +12,7 @@ import (
 // SetTaskState applies a lifecycle move. Re-saving a known state is a no-op;
 // a task without a state can only enter the queue.
 func SetTaskState(task *Task, next TaskState) error {
-	return setTaskState(task, next, nil, false)
+	return setTaskState(task, next, nil, false, false)
 }
 
 // RestoreAmendedTaskState retains an existing task's saved progress when a
@@ -24,7 +24,7 @@ func RestoreAmendedTaskState(task *Task, previous Task) error {
 	if task == nil || task.PlanTaskID == "" || task.PlanTaskID != previous.PlanTaskID || task.State != Queued {
 		return fmt.Errorf("cannot restore amended task: expected the same queued task")
 	}
-	return setTaskState(task, previous.State, &previous, false)
+	return setTaskState(task, previous.State, &previous, false, false)
 }
 
 // ResetTaskForAmendment starts a replacement artifact at the queue. Callers
@@ -52,10 +52,10 @@ func ResetTaskForAmendment(task *Task, previous ...Task) error {
 			return fmt.Errorf("cannot reset amended task: unknown state %q", task.State)
 		}
 	}
-	return setTaskState(task, Queued, nil, true)
+	return setTaskState(task, Queued, nil, true, false)
 }
 
-func setTaskState(task *Task, next TaskState, previous *Task, amendmentReset bool) error {
+func setTaskState(task *Task, next TaskState, previous *Task, amendmentReset, ownerDrop bool) error {
 	if task == nil {
 		return fmt.Errorf("cannot change task state: task is missing")
 	}
@@ -76,11 +76,15 @@ func setTaskState(task *Task, next TaskState, previous *Task, amendmentReset boo
 		initial := task.State == "" && next == Queued
 		restore := previous != nil && previous.PlanTaskID == task.PlanTaskID && previous.State == next && task.State == Queued
 		reset := amendmentReset && knownSource && next == Queued
-		if !initial && !restore && !reset {
+		drop := ownerDrop && knownSource && next == Cancelled && task.State != Merged
+		if !initial && !restore && !reset && !drop {
 			return fmt.Errorf("task %s: %w; reload the task before retrying", task.PlanTaskID, err)
 		}
 	}
 	task.State = next
+	if next == Dispatched {
+		task.HandInNote = ""
+	}
 	return nil
 }
 
@@ -122,4 +126,20 @@ func TaskDefinitionUnchanged(old, next Task) bool {
 		}
 	}
 	return true
+}
+
+// ManualDropAllowed reports whether the owner of a default-edition Manual run
+// may end a task in state from by his own order. Any unfinished task can be
+// dropped there; elsewhere only the lifecycle table's moves apply.
+func ManualDropAllowed(run Run, from, to TaskState) bool {
+	return to == Cancelled && from != Merged && from != Cancelled && ManualSafeguardsOptional &&
+		run.Settings.EffectiveWorkMode() == WorkModeManual && !run.Process05Bound
+}
+
+// DropTask ends task on the owner's order in a default-edition Manual run.
+func DropTask(run Run, task *Task) error {
+	if task == nil || !ManualDropAllowed(run, task.State, Cancelled) {
+		return fmt.Errorf("task cannot be dropped here")
+	}
+	return setTaskState(task, Cancelled, nil, false, true)
 }

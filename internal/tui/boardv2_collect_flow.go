@@ -103,6 +103,7 @@ func (w *Workspace) flowInputs() flowIn {
 	v.guard, _, _, _ = w.guardPaint()
 	in.v = v
 	in.archPending = w.architectureAcceptPending()
+	in.memoryAwaiting = w.memoryAwaitingNow(in.now)
 	in.planning = w.planningNow(!in.hasRun, state.Goal)
 	if goal, ok := w.activeGoalNow(!in.hasRun, state.Goal); ok {
 		in.goalGiven, in.goalSince, in.goalText = true, goalStartedAt(goal), goalSummaryText(goal)

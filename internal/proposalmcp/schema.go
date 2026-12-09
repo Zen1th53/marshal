@@ -42,6 +42,12 @@ func obj(props map[string]*node, required ...string) *node {
 }
 func i64(v int64) *int64 { return &v }
 
+// MaxOrderTextBytes bounds the owner's own text in one chat order: an
+// order's instructions or a stage's value (a plan request, a return reason).
+// Over it the order is refused with the limit stated and nothing is sent; it
+// is never cut.
+const MaxOrderTextBytes = 24000
+
 // LiveProposalActions are the actions marshal_proposal_submit accepts. decide
 // answers an open chat question and exists only on the live channel; every
 // other action goes through the same parser as a proposal file.
@@ -75,9 +81,10 @@ var proposalFields = map[string]*node{
 	// order fields: one owner order in Manual work mode. Which are required
 	// is per edition (orderActionKeys).
 	"title":        strMax(200),
-	"instructions": strMax(3500),
+	"instructions": strMax(MaxOrderTextBytes),
 	"acceptance":   arr(strMax(500), 8),
 	"files":        arr(strMax(300), 32),
+	"depends_on":   arr(strMax(200), 32),
 	"check":        strMax(1000),
 	// stage: one MARSHAL function the owner asked for in Manual work mode.
 	"stage": enum(ManualChatStages...),
@@ -85,7 +92,7 @@ var proposalFields = map[string]*node{
 
 // ManualChatStages are the MARSHAL functions the Marshal may call one at a
 // time in Manual work mode when the owner asks for them.
-var ManualChatStages = []string{"plan", "architecture", "tasks", "build", "build.skip-tests", "review", "return", "accept-unreviewed", "merge", "check", "close"}
+var ManualChatStages = []string{"plan", "architecture", "tasks", "build", "build.skip-tests", "review", "return", "accept-unreviewed", "merge", "drop", "edit", "stop", "check", "close"}
 
 // actionKeys lists each action's keys besides action; a trailing "?" marks an
 // optional key.
@@ -116,7 +123,7 @@ var actionKeys = map[string][]string{
 	"goal":           {"value", "criteria?"},
 	"approve-task":   {"id"},
 	"order":          orderActionKeys,
-	"stage":          {"stage", "task_id?", "value?"},
+	"stage":          {"stage", "task_id?", "value?", "files?", "acceptance?", "instructions?", "depends_on?"},
 }
 
 // ProposalActionKeys returns an action's required and optional keys
@@ -188,6 +195,11 @@ func ValidateProposal(raw []byte) error {
 	shape := obj(map[string]*node{}, append([]string{"action"}, required...)...)
 	for _, k := range allowed {
 		shape.props[k] = proposalFields[k]
+		if action == "stage" && k == "value" {
+			// A stage's value is the owner's text (a plan request, a return
+			// reason); it is bounded like an order's instructions.
+			shape.props[k] = strMax(MaxOrderTextBytes)
+		}
 	}
 	if err := shape.check("proposal", m); err != nil {
 		return fmt.Errorf("%w (action %q takes %s)", err, action, strings.Join(allowed, ", "))

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -1426,7 +1427,17 @@ func (w *Workspace) handleHomePageKey(event KeyEvent) bool {
 // with nothing on the page changing, so the next key was typed into the
 // chat unseen.
 func (w *Workspace) enterPageRow(page, sel string) {
-	if text := pageRowDetails(w.boardV2(), sel, time.Now()); text != "" {
+	b := w.boardV2()
+	if text := pageRowDetails(b, sel, time.Now()); text != "" {
+		if kind, id, _ := strings.Cut(sel, ":"); kind == "task" {
+			var attempts []marshal.ManualAttempt
+			if i := slices.IndexFunc(b.Tasks, func(t vm.Task) bool { return t.ID == id }); i >= 0 {
+				attempts = b.Tasks[i].ManualAttempts
+			}
+			if d, ok := w.taskDetailFor(id, attempts); ok {
+				text += "\n" + strings.Join(d.lines(time.Now()), "\n")
+			}
+		}
 		w.setOutput(text, false)
 		return
 	}

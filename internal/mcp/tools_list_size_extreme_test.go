@@ -16,7 +16,7 @@ import (
 // limits on the two memory submit tools add 329 more, plus a small margin.
 const (
 	marshalToolsListBeforeBytes = 24720
-	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 329 + 64
+	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 329 + 64 + 68
 )
 
 func marshalToolsListServer() *Server {

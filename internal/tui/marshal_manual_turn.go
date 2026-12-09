@@ -59,6 +59,11 @@ func (w *Workspace) noteManualRefusal(runID, task string, started bool, err erro
 		w.firstUse.mu.Unlock()
 	}
 	w.logTUIError("Manual build "+task, err)
+	if started {
+		// A build that ran and whose hand-in was not kept says why where
+		// the owner reads, not only in the log.
+		w.RecordActivity(task + " build ended without a kept hand-in: " + strings.Join(strings.Fields(message), " "))
+	}
 	w.requestRepaint()
 }
 
@@ -223,11 +228,18 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		// is its merge, which delivers it.
 		steps[0].step = "merge"
 	}
+	// A task with a step still running (a review of its hand-in) has no
+	// next step yet: "merge it" while its review ran offered to merge a
+	// hand-in the review was about to judge (dogfood D10).
+	busy := v.board.ManualReviewing
 	for _, want := range steps {
 		if turn != nil {
 			break
 		}
 		for _, t := range run.Tasks {
+			if busy[t.PlanTaskID] {
+				continue
+			}
 			for _, s := range want.states {
 				if t.State == s && (want.step != "build" || ready(t)) {
 					built := s == marshal.HandedIn && want.step == "merge"
@@ -463,7 +475,23 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 	default:
 		return nil
 	}
-	return &vm.Waiting{Code: vm.WaitOwner, Label: "waits for you: " + step + " " + t.ID + " (tell the Marshal, or /marshal " + step + " " + t.ID + ")", Source: "run", Inspect: "/marshal " + step + " " + t.ID}
+	label := "waits for you: " + step + " " + t.ID + " (tell the Marshal, or /marshal " + step + " " + t.ID + ")"
+	if note := manualHandInNote(in.run, t.ID); note != "" && step != "build" {
+		// A hand-in the worker could not test, or with nothing in it, is
+		// not shown as plainly built.
+		label = "handed in, but " + note + "; " + label
+	}
+	return &vm.Waiting{Code: vm.WaitOwner, Label: label, Source: "run", Inspect: "/marshal " + step + " " + t.ID}
+}
+
+// manualHandInNote is what the task's latest hand-in lacks, from the run.
+func manualHandInNote(run marshal.Run, task string) string {
+	for _, t := range run.Tasks {
+		if t.PlanTaskID == task {
+			return t.HandInNote
+		}
+	}
+	return ""
 }
 
 // runManualTurn is y on a Manual run's next command: the same command the

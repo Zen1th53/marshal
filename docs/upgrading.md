@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.7.10
+
+Nothing to do. In Manual, a new task list no longer removes older tasks that were never built: remove one with `/marshal drop <task>`.
+
 ## Upgrading to 0.7.9
 
 Nothing to do.

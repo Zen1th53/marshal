@@ -42,6 +42,30 @@ func (r *Runtime) contractInventoryAffected(ctx context.Context) bool {
 	return err == nil
 }
 
+// contractMemoryStale reports whether the accepted project contract no longer
+// names the memory inventory as it is now: a confirm, edit or tombstone of
+// owner memory happened after the owner accepted it.
+func (r *Runtime) contractMemoryStale(ctx context.Context) bool {
+	if r == nil || r.store == nil {
+		return false
+	}
+	binding := r.ProjectContractBinding()
+	accepted, err := r.store.ReadAcceptedProjectContract(ctx, binding)
+	if err != nil || accepted.Contract.ReviewedInventoryDigest == "" {
+		return false
+	}
+	principal, err := requiredArchitectureOwner(ctx, r)
+	if err != nil {
+		return false
+	}
+	audience, err := r.projectContractOwnerAudience(ctx, principal.ID)
+	if err != nil {
+		return false
+	}
+	_, digest, err := r.store.ProjectContractInventory(ctx, binding, audience)
+	return err == nil && digest != accepted.Contract.ReviewedInventoryDigest
+}
+
 // ownerMemoryApprovalRequest binds a live MCP candidate to its admitted
 // proposal so the broker commits the same decision the queue would.
 func (r *Runtime) ownerMemoryApprovalRequest(ctx context.Context, rec model.MemoryRecordV2) permission.Request {
