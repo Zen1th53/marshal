@@ -736,13 +736,14 @@ type footerSpan struct {
 	id     string
 }
 
-// slashNote is the line's addition while a /marshal command sits in the chat's
-// input: the chat cannot run it, the Board can.
-func (v boardVisual) slashNote(dash string) string {
-	if !v.chatSlash {
-		return ""
+// chatKeysNote is the footer text while the keys go to the chat; with a /marshal command in the chat's
+// input it says instead that the Board runs it.
+func (v boardVisual) chatKeysNote(dash string) string {
+	if v.chatSlash {
+		// A /marshal line typed in the chat: this replaces the generic hint.
+		return "/marshal runs on the Board: press F11, then type it there"
 	}
-	return " " + dash + " /marshal commands run on the Board, not in the chat"
+	return "keys go to the chat " + dash + " F11 for the Board"
 }
 
 // footerSpans is footer with the cells each hint takes. The hints are
@@ -759,7 +760,7 @@ func (v boardVisual) footerSpans(w int) (string, []footerSpan) {
 		if v.theme == nil || v.theme.Unicode {
 			dash = "—"
 		}
-		return v.strong(PadCell(" keys go to the chat "+dash+" F11 for the Board"+v.slashNote(dash), w)), nil
+		return v.strong(PadCell(" "+v.chatKeysNote(dash), w)), nil
 	}
 	type item = hintItem
 	var items []item
