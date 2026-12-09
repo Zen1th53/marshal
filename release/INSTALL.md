@@ -53,12 +53,12 @@ To do it by hand instead:
    ```
 
    `marshal doctor` is for a project that is already set up. Before the first
-   `marshal` or `marshal init` in a project it prints `Verdict: FAIL` and exits
-   with 2, saying "Marshal isn't set up in this project yet"; that is expected.
+   `marshal` or `marshal init` in a project it prints `Verdict: NOT SET UP` and exits
+   with 2 (as for any verdict other than PASS), saying "Marshal isn't set up in this project yet"; that is expected.
 
 5. Install and sign in to at least one coding CLI (`claude`, `codex`,
    `opencode` or `agy`) before the first run; without one the first screen says
-   "No coding CLI is installed" and waits. Then launch a native provider
+   "No coding CLI is installed", lists the supported ones and waits for `r` (check again), Enter (go on to the Board) or `q`. Then launch a native provider
    session:
 
    ```bash

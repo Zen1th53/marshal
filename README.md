@@ -282,6 +282,23 @@ From the source checkout, run `go build -o marshal ./cmd/marshal` for the defaul
 or `go build -tags governed -o marshal ./cmd/marshal` for the governed edition. The governed
 edition adds OS confinement and runs workers on Linux. [Installation and source builds](docs/installation.md)
 
+### Installer options and what it changes
+
+By default the installer puts `marshal` in `~/.local/bin`, adds that folder to `PATH` with one line in
+your shell's startup file (only when it is not on `PATH` already), checks Git and tmux, and registers
+the anonymous install count (telemetry). It never installs a coding CLI and never runs `sudo` without a
+terminal to answer. Set these variables in front of `sh` to change that:
+
+| Variable | Effect | Default |
+|---|---|---|
+| `MARSHAL_INSTALL_DIR` | folder for the `marshal` binary | `$HOME/.local/bin` |
+| `MARSHAL_VERSION` | release tag to install, for example `v0.7.2` | latest release |
+| `MARSHAL_NO_MODIFY_PATH=1` | leave shell startup files alone and print the `PATH` line instead | edit the file |
+| `MARSHAL_INSTALL_DEPS=0` | only report a missing Git or tmux, never install it | install it |
+| `MARSHAL_INSTALL_YES=1` | answer yes to the installer's questions (still no `sudo` without a terminal) | ask |
+| `MARSHAL_INSTALL_NONINTERACTIVE` | any value: never ask, print the commands instead (also set when `CI` is) | ask on a terminal |
+| `MARSHAL_CLOUD_ENDPOINT=off` | skip the install count and save telemetry as disabled | register |
+
 ### Telemetry
 
 Published releases enable anonymous install and usage telemetry by default. Source builds

@@ -25,6 +25,8 @@ func (w *Workspace) boardHints(v boardVisual) []string {
 	switch {
 	case w.boardConfirmArmed(): // 1: an armed confirmation
 		lead, tail = []string{"confirm.enter", "confirm.cancel"}, false
+	case w.noProviderScreen(): // 2: nothing to choose, only install, check, go on
+		return w.availableHints([]string{"picker.recheck", "picker.board", "picker.quit"})
 	case w.pickerOpen() || w.marshalPickerOpen(): // 2: a picker
 		lead, tail = []string{"picker.use", "picker.choose", "picker.keep"}, false
 	case w.composing(): // 3: typing
@@ -149,7 +151,8 @@ var boardHintKeymap []boardKey
 
 func init() {
 	confirmWhy := reason("Nothing is waiting for Enter.")
-	pickerOpen := func(w *Workspace) bool { return w.pickerOpen() || w.marshalPickerOpen() }
+	noProvider := (*Workspace).noProviderScreen
+	pickerOpen := func(w *Workspace) bool { return !w.noProviderScreen() && (w.pickerOpen() || w.marshalPickerOpen()) }
 	composing := func(w *Workspace) bool { return w.composing() }
 	anyView := func(w *Workspace) bool { return w.anyBodyView() }
 	viewWhy := reason("No view is open.")
@@ -172,6 +175,9 @@ func init() {
 		row("confirm.cancel", "Esc", "cancel", (*Workspace).boardConfirmArmed, confirmWhy, pressing(KeyEvent{Type: KeyEsc})),
 		// Rule 2. The launch picker must be answered, so only the Marshal
 		// and task pickers keep on Esc.
+		row("picker.recheck", "r", "check again", noProvider, reason("No install screen is open."), pressing(KeyEvent{Type: KeyRune, Rune: 'r'})),
+		row("picker.board", "Enter", "board", noProvider, reason("No install screen is open."), pressing(KeyEvent{Type: KeyEnter})),
+		row("picker.quit", "q", "quit", noProvider, reason("No install screen is open."), pressing(KeyEvent{Type: KeyRune, Rune: 'q'})),
 		row("picker.use", "Enter", "use", pickerOpen, reason("No picker is open."), pressing(KeyEvent{Type: KeyEnter})),
 		row("picker.choose", "↑↓", "choose", pickerOpen, reason("No picker is open."), pressing(KeyEvent{Type: KeyDown})),
 		row("picker.keep", "Esc", "keep", (*Workspace).marshalPickerOpen, reason("No picker that keeps on Esc is open."), pressing(KeyEvent{Type: KeyEsc})),

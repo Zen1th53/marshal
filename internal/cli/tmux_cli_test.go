@@ -61,7 +61,7 @@ func TestTmuxMissingRefusal(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	doctorCode := Execute(context.Background(), repo.Path(), []string{"doctor"}, strings.NewReader(""), &stdout, &stderr)
-	if doctorCode != 2 || !strings.Contains(stdout.String(), "Choose your planner") {
+	if doctorCode != 2 || !strings.Contains(stdout.String(), "Choose your planner") && !strings.Contains(stdout.String(), "No coding CLI is installed") {
 		t.Fatalf("expected doctor to report planner setup without tmux, got code=%d: %s %s", doctorCode, stdout.String(), stderr.String())
 	}
 }

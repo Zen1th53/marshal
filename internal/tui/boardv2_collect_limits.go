@@ -34,7 +34,10 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 		case "not signed in":
 			l.State = vm.LimitNotSignedIn
 		case "not installed":
+			// Nothing was read from a CLI that is not there: no figures and
+			// no read failure, only the state.
 			l.State = vm.LimitNotInstalled
+			l.Rows, l.Err = nil, ""
 		case "checking":
 			l.State, l.Reason = vm.LimitNotChecked, name+" is being checked"
 		default:

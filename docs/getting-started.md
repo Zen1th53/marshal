@@ -9,7 +9,7 @@ This guide walks you through your first project with Marshal: from a fresh Git r
 
 ## 1. Prepare your Project
 
-Before the first run, install and sign in to at least one coding CLI: Claude Code (`claude`), Codex (`codex`), OpenCode (`opencode`) or Antigravity (`agy`). Marshal does not install them. With none installed, the first screen says "No coding CLI is installed. Install one, for example npm i -g @openai/codex, then press r." and waits; install one, then press `r`. You also need Git and tmux 3.3a or newer (`tmux -V` shows your version; see [Installation](installation.md)).
+Before the first run, install and sign in to at least one coding CLI: Claude Code (`claude`), Codex (`codex`), OpenCode (`opencode`) or Antigravity (`agy`). Marshal does not install them. With none installed, the first screen says "No coding CLI is installed.", lists the four supported CLIs (with `npm i -g @openai/codex` for Codex) and waits: install one, then press `r` to check again, Enter to go on to the Board without one, or `q` to quit. It shows the same screen on every start until one is installed. You also need Git and tmux 3.3a or newer (`tmux -V` shows your version; see [Installation](installation.md)).
 
 Marshal works inside any standard Git repository. Navigate to an existing project or create a fresh one:
 
@@ -42,7 +42,7 @@ On first open, Marshal asks before it sets up the project (see above). You can a
 
 Keep `.marshal/` and the former `.marshal-extreme/` directory local. Marshal refuses to open or initialize a project if Git tracks any files in either runtime directory in the index or the current commit. If runtime files were committed, remove them from Git and open a clean checkout of the corrected commit. Marshal also requires a real `.git` directory or a regular Git metadata pointer file, as used by linked worktrees.
 
-`marshal doctor` checks a project that is already set up. Run it after this first open. Before it, it prints `Verdict: FAIL` (exit code 2) with "Marshal isn't set up in this project yet. Run marshal here and it sets the project up."; that is expected, not a fault.
+`marshal doctor` checks a project that is already set up. Run it after this first open. Before it, it prints `Verdict: NOT SET UP` (exit code 2, as for every verdict other than PASS) with "Marshal isn't set up in this project yet. Run marshal here and it sets the project up."; that is expected, not a fault.
 
 ---
 

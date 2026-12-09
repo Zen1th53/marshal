@@ -113,15 +113,22 @@ func checkVersion(binary string, args ...string) error {
 	if len(args) == 1 && args[0] == "-V" {
 		lastVersion.Store(version)
 	}
-	parts := regexp.MustCompile(`^(?:next-)?([0-9]+)\.([0-9]+)([a-z]*)$`).FindStringSubmatch(version)
-	if len(parts) == 4 {
-		major, _ := strconv.Atoi(parts[1])
-		minor, _ := strconv.Atoi(parts[2])
-		if major > 3 || major == 3 && (minor > 3 || minor == 3 && parts[3] >= "a") {
-			return nil
-		}
+	if VersionSupported(version) {
+		return nil
 	}
 	return fmt.Errorf("MARSHAL requires tmux 3.3a or newer (found %q); Ubuntu 22.04 ships 3.2a - use Ubuntu 24.04+, Debian 12+, or build tmux from source", version)
+}
+
+// VersionSupported reports whether a tmux version string ("3.4", "3.3a",
+// "next-3.6") is the minimum MARSHAL needs (3.3a) or newer.
+func VersionSupported(version string) bool {
+	parts := regexp.MustCompile(`^(?:next-)?([0-9]+)\.([0-9]+)([a-z]*)$`).FindStringSubmatch(strings.TrimSpace(version))
+	if len(parts) != 4 {
+		return false
+	}
+	major, _ := strconv.Atoi(parts[1])
+	minor, _ := strconv.Atoi(parts[2])
+	return major > 3 || major == 3 && (minor > 3 || minor == 3 && parts[3] >= "a")
 }
 
 // lastVersion is the version the last executable check read.

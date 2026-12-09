@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/egm"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -24,6 +25,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/resources"
 	"github.com/Zen1th53/marshal/internal/startup"
 	"github.com/Zen1th53/marshal/internal/store"
+	tmuxpkg "github.com/Zen1th53/marshal/internal/tmux"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -37,6 +39,9 @@ const (
 	// Optional is an optional add-on that is absent or unusable. It never
 	// changes the report's verdict: Marshal works without it.
 	Optional Verdict = "OPTIONAL"
+	// NotInstalled is an optional program that is not on this machine. It is
+	// neutral: it never changes the report's verdict.
+	NotInstalled Verdict = "NOT_INSTALLED"
 	// Warn is advisory: something worth knowing, such as resource pressure,
 	// that never changes the report's verdict.
 	Warn Verdict = "WARN"
@@ -64,6 +69,21 @@ const notCheckedDetail = "not checked because repository discovery failed"
 type Report struct {
 	Verdict Verdict  `json:"verdict"`
 	Results []Result `json:"results"`
+	// NotSetUp is true when the only thing failing is that Marshal has not
+	// been set up in this project yet: a state to go on from, not a fault.
+	// The machine-readable verdict stays FAIL; the human report says
+	// NOT SET UP.
+	NotSetUp bool `json:"not_set_up,omitempty"`
+	// Verbose shows the optional EGM rows in the human report.
+	Verbose bool `json:"-"`
+}
+
+// VerdictLabel is the verdict as the human report words it.
+func (r Report) VerdictLabel() string {
+	if r.NotSetUp {
+		return "NOT SET UP"
+	}
+	return string(r.Verdict)
 }
 
 func (r Report) Check(name string) *Result {
@@ -77,25 +97,35 @@ func (r Report) Check(name string) *Result {
 
 func (r Report) FormattedText() string {
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("MARSHAL Doctor Verdict: %s\n", r.Verdict))
+	sb.WriteString(fmt.Sprintf("MARSHAL Doctor Verdict: %s\n", r.VerdictLabel()))
 	sb.WriteString("========================================\n")
 	notChecked := 0
+	width := 10
+	label := func(res Result) string {
+		if r.NotSetUp && res.Verdict == Fail && res.text == notSetUpText {
+			return "NOT SET UP"
+		}
+		return string(res.Verdict)
+	}
+	for _, res := range r.Results {
+		width = max(width, len(label(res))+2)
+	}
 	for _, res := range r.Results {
 		if res.Verdict == Fail && res.Detail == notCheckedDetail {
 			notChecked++
 			continue
 		}
-		if res.folded {
+		if res.folded || (!r.Verbose && strings.HasPrefix(res.Name, "egm_") && res.Verdict == Optional) {
 			continue
 		}
-		status := fmt.Sprintf("[%s]", res.Verdict)
+		status := fmt.Sprintf("[%s]", label(res))
 		detail := res.Detail
 		if res.text != "" {
 			detail = res.text
 		}
-		sb.WriteString(fmt.Sprintf("%-10s %-16s %s\n", status, res.Name, detail))
+		sb.WriteString(fmt.Sprintf("%-*s %-16s %s\n", width, status, res.Name, detail))
 		if res.Capability != "" {
-			sb.WriteString(fmt.Sprintf("           `- Capability: %s\n", res.Capability))
+			sb.WriteString(fmt.Sprintf("%s`- Capability: %s\n", strings.Repeat(" ", width+1), res.Capability))
 		}
 	}
 	// Checks that need a project say so once rather than failing one by one.
@@ -215,6 +245,8 @@ func Check(ctx context.Context, root string, options Options) Report {
 	} else {
 		add(success("git", "git --version", "Git is available"))
 	}
+
+	add(tmuxResult(ctx, lookup, run))
 
 	layout, discoverErr := project.Discover(root)
 	if discoverErr != nil {
@@ -376,8 +408,48 @@ func Check(ctx context.Context, root string, options Options) Report {
 		add(success("policy", "strict parse CAPABILITIES.yaml", "policy is available"))
 	}
 	probeMCP(ctx, layout.Root, add)
+	report.NotSetUp = notSetUp && onlyNotSetUpFails(report)
 	return report
 }
+
+// onlyNotSetUpFails reports whether every FAIL in the report is the project
+// not being set up yet (the state row, or a row folded into it).
+func onlyNotSetUpFails(report Report) bool {
+	if report.Verdict != Fail {
+		return false
+	}
+	for _, result := range report.Results {
+		if result.Verdict == Fail && !result.folded && result.text != notSetUpText {
+			return false
+		}
+	}
+	return true
+}
+
+// tmuxResult is the tmux row: Marshal runs its Board and every worker in tmux,
+// 3.3a or newer (enforced where it starts tmux, internal/tmux).
+func tmuxResult(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error)) Result {
+	const method = "tmux -V"
+	binary, err := lookup("tmux")
+	if err != nil {
+		return failure("tmux", "PATH lookup", "tmux is missing; Marshal needs tmux 3.3a or newer. Install it with "+tmuxpkg.InstallCommandFor("tmux")+".")
+	}
+	out, err := runBounded(ctx, run, binary, "-V")
+	if err != nil {
+		return failure("tmux", method, "tmux did not report its version: "+err.Error())
+	}
+	version := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(out), "tmux "))
+	if !tmuxpkg.VersionSupported(version) {
+		return failure("tmux", method, fmt.Sprintf("tmux %s is too old; Marshal needs 3.3a or newer. Update it (for example %s).", version, tmuxpkg.InstallCommandFor("tmux")))
+	}
+	return success("tmux", method, "tmux "+version)
+}
+
+// codexInstall is the one install command Marshal knows for a provider CLI.
+var codexInstall = func() string {
+	spec, _ := providerspec.Lookup("codex")
+	return spec.InstallHint
+}()
 
 func probeMCP(_ context.Context, _ string, add func(Result)) {
 	states := mcp.CheckProviderStates(nil)
@@ -394,7 +466,7 @@ func probeMCP(_ context.Context, _ string, add func(Result)) {
 func probeCodex(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("codex")
 	if err != nil {
-		add(Result{Name: "codex", Verdict: Degraded, Method: "PATH lookup", Capability: "Codex execution unavailable", Detail: "Codex CLI is missing"})
+		add(Result{Name: "codex", Verdict: Degraded, Method: "PATH lookup", Capability: "Codex execution unavailable", Detail: "Codex CLI is missing; install it with " + codexInstall})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -419,7 +491,7 @@ func probeCodex(ctx context.Context, lookup func(string) (string, error), run fu
 func probeOpenCode(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("opencode")
 	if err != nil {
-		add(Result{Name: "opencode", Verdict: Degraded, Method: "PATH lookup", Capability: "OpenCode execution unavailable", Detail: "OpenCode CLI is missing"})
+		add(Result{Name: "opencode", Verdict: Degraded, Method: "PATH lookup", Capability: "OpenCode execution unavailable", Detail: "OpenCode CLI is missing; install it from OpenCode's own install page"})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -433,7 +505,7 @@ func probeOpenCode(ctx context.Context, lookup func(string) (string, error), run
 func probeOllama(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("ollama")
 	if err != nil {
-		add(Result{Name: "ollama", Verdict: Pass, Method: "PATH lookup", Capability: "Local Ollama optional", Detail: "Ollama CLI is missing (optional)"})
+		add(Result{Name: "ollama", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Local Ollama optional", Detail: "Ollama CLI is not installed (optional)"})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -451,7 +523,7 @@ func probeOllama(ctx context.Context, lookup func(string) (string, error), run f
 func probeAgy(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("agy")
 	if err != nil {
-		add(Result{Name: "agy", Verdict: Pass, Method: "PATH lookup", Capability: "Antigravity execution optional", Detail: "Antigravity CLI is missing (optional provider)"})
+		add(Result{Name: "agy", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Antigravity execution optional", Detail: "Antigravity CLI is not installed (optional provider); install it from its own install page to use it"})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -465,7 +537,7 @@ func probeAgy(ctx context.Context, lookup func(string) (string, error), run func
 func probeClaude(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("claude")
 	if err != nil {
-		add(Result{Name: "claude", Verdict: Pass, Method: "PATH lookup", Capability: "Claude execution optional", Detail: "Claude CLI is missing (optional provider)"})
+		add(Result{Name: "claude", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Claude execution optional", Detail: "Claude CLI is not installed (optional provider); install it from its own install page to use it"})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")

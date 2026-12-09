@@ -16,7 +16,7 @@ Before installing Marshal, make sure your system has:
 - **Linux or macOS**: amd64 or arm64 (Apple Silicon) architecture. Workers in `-tags governed` builds need Linux (amd64 or arm64).
 - **Git**: Required for project initialization, branch management, and worktree isolation.
 - **tmux 3.3a or newer**: Required by `marshal` and `marshal tui` for window management and the docked chat. Check with `tmux -V`; Marshal refuses an older tmux and says so (Ubuntu 22.04 ships 3.2a).
-- **Provider CLIs**: Install and log into at least one of these AI agent tools before the first run (without one, the first screen says "No coding CLI is installed" and waits):
+- **Provider CLIs**: Install and log into at least one of these AI agent tools before the first run (without one, the first screen says "No coding CLI is installed", lists the supported ones, and waits for `r` to check again, Enter to go on to the Board, or `q` to quit):
   - Claude Code (`claude`)
   - OpenAI Codex (`codex`)
   - OpenCode (`opencode`)
@@ -54,6 +54,8 @@ You can override default settings using environment variables:
 | `MARSHAL_NO_MODIFY_PATH` | `1` leaves shell startup files alone | unset |
 | `MARSHAL_INSTALL_DEPS` | `0` only reports a missing Git or tmux, never installs it | `1` |
 | `MARSHAL_INSTALL_YES` | `1` answers yes to the installer's questions | unset |
+| `MARSHAL_INSTALL_NONINTERACTIVE` | any value: never ask, print the commands instead (also the case when `CI` is set) | unset |
+| `MARSHAL_CLOUD_ENDPOINT` | `off` skips the install count and saves telemetry as disabled | production endpoint |
 
 Example:
 
