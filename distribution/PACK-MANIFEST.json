@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "ab31613d42e62a1676a4da8474fd6de11881e442164435dc364f89186969d0bd",
-      "bytes": 23783
+      "sha256": "77b114af7437fa3c5ced3464d5aded45c623ce8b2914b87e1a0461a22a8eaa4e",
+      "bytes": 24532
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -641,8 +641,8 @@
     },
     {
       "path": "docs/scale-and-accuracy.md",
-      "sha256": "2b8409a4bede24b6a96d9d323d65fcb2190f3ab397863f7b84c8019ad045025e",
-      "bytes": 12753
+      "sha256": "1b1dfc2677e4287f0880e9573d66a8d4490f80a39b74f63848a684fa1da2842a",
+      "bytes": 13497
     },
     {
       "path": "docs/stylesheets/marshal.css",
@@ -16451,8 +16451,8 @@
     },
     {
       "path": "internal/tui/m11_marshal_test.go",
-      "sha256": "b69c96662f1ab343ce7d0fabd04aa8ee880d457841ac7567e02e5304d9e66905",
-      "bytes": 14018
+      "sha256": "cc9e34febe3130ed9d645a54b76b1809d744bc360b94678287ef5f88c263aea5",
+      "bytes": 14269
     },
     {
       "path": "internal/tui/main_test.go",
@@ -16881,8 +16881,8 @@
     },
     {
       "path": "internal/tui/marshal_operation_context_extreme_test.go",
-      "sha256": "118d192f23c0ba2f81a7dee084c8eb6526f0c92b7a51f984990409755b281566",
-      "bytes": 6431
+      "sha256": "6e629744296a8438a96f22b42cb9c9748a635302feac500f102c1cb2c96335aa",
+      "bytes": 6634
     },
     {
       "path": "internal/tui/marshal_operation_context_test.go",

@@ -255,6 +255,17 @@ In Marshal v0.7.3, static import and file-ownership scores were exact on 7 of 13
 | Kubernetes | 18,392 | No (76.06% coverage) | 100.00% / 100.00% | 100.00% | Planning did not complete |
 | TypeScript | 32,798 | No | 100.00% / 88.00% | 98.20% | Not tried |
 
+By language (v0.7.3, pooled over that language's repositories):
+
+| Language | Repositories | Part graph exact | Part-edge precision | Part-edge recall | Single-import recall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Go | 4 | 3 of 4 | 100.00% (466/466) | 100.00% (466/466) | 99.92% (63,633/63,687) |
+| Python | 5 | 2 of 5 | 99.61% (512/514) | 97.90% (512/523) | 92.72% (16,622/17,927) |
+| JavaScript/TypeScript | 4 | 2 of 4 | 98.88% (266/269) | 98.88% (266/269) | 96.71% (18,533/19,164) |
+| Rust and other languages | 1 | not scored | not resolved | not resolved | not resolved |
+
+Marshal resolves dependencies for Go, Python and JavaScript/TypeScript. In other languages it assigns files to parts and reports the dependencies as not resolved.
+
 [Scale and accuracy results and reproduction](docs/scale-and-accuracy.md)
 
 ## Web Board
