@@ -142,6 +142,16 @@ grouped by category with counts. Use it for memory saved before owner confirm ex
 were confirmed, skipped or stale. It first shows how much of the mandatory budget the batch would
 use. If the batch would go past either cap, it refuses and writes nothing.
 
+**A rule from unconfirmed memory is a suggestion.** When an architecture rule restates a record an
+agent saved that you have not confirmed (for example "every public function has a docstring"), the
+Accept screen shows it as "Suggested (not confirmed): …" and the final check does not enforce it.
+It becomes a binding rule when you confirm that record.
+
+**The final check judges the run's change.** A rule broken only in lines the run did not change
+(an old function without a docstring, say) is reported in Activity as "Found in code this run did
+not change (not blocking delivery)" and does not stop delivery. A break in a line the run changed
+still stops it.
+
 ### Categories
 
 Every record shows one of six categories: `decision`, `requirement`, `preference`,

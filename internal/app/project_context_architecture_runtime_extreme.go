@@ -202,6 +202,15 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	if err = inputFiles.verify(); err != nil {
 		return zero, err
 	}
+	// The final check judges the goal's change: a rule broken only in lines
+	// the run did not change is a pre-existing finding, reported and not
+	// blocking delivery.
+	var preexisting []requiredArchitectureAssessment
+	if root.BaseCommit != "" && head != "" {
+		if changed, diffErr := architectureRunChangedLines(ctx, workspace, root.BaseCommit, head); diffErr == nil {
+			preexisting = markPreexistingAssessments(verdict.Assessments, changed)
+		}
+	}
 	cites := make([][]string, 0, len(verdict.Assessments))
 	for _, assessment := range verdict.Assessments {
 		cites = append(cites, assessment.EvidenceRefs)
@@ -249,6 +258,7 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	if err != nil {
 		return zero, err
 	}
+	r.reportPreexistingFindings(ctx, accepted.Contract, preexisting)
 	if completion != nil && receipt.Outcome == "COMPATIBLE" {
 		*completion = &requiredArchitectureCompletionProof{runtime: r, receipt: receipt, capture: capture, target: target}
 	} else if completion != nil {

@@ -114,3 +114,19 @@ func TestOwnerAcceptOffersFreshRevisionWhenMemoryChangeAltersRules(t *testing.T)
 		t.Fatalf("no fresh revision offered for review: %+v %v %v", pending, found, err)
 	}
 }
+
+func writeUnconfirmed(t *testing.T, rt *Runtime, id, body string) {
+	t.Helper()
+	now := time.Now().UTC()
+	rec := model.MemoryRecordV2{ID: id, ProjectID: rt.ProjectID(), Revision: 1, Kind: model.MemoryKindDecision, Lifecycle: model.MemoryCandidate, Authority: model.AuthorityAgent,
+		Confidence: model.ConfidenceInferred, Title: body, Body: body, Scope: "project", ScopeID: rt.ProjectID(),
+		ObservedAt: now, ValidFrom: now, CreatedAt: now, UpdatedAt: now, Source: model.MemorySource{Kind: "agent", Reference: "planner"}}
+	rec.ContentDigest = rec.CanonicalDigest()
+	if err := rt.Store().WriteMemoryV2(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func contractWithInvariants(rt *Runtime, invariants ...string) projectcontext.Contract {
+	return projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, Project: rt.ProjectContractBinding(), ID: "marshal-project-architecture", Revision: 1, Purpose: "Shop", Invariants: invariants}
+}
