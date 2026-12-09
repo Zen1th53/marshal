@@ -76,23 +76,23 @@
     },
     {
       "path": ".github/assets/web-architecture.png",
-      "sha256": "c08e8ffa5dae4ce17106b79be1cc8ef549ba6ff7430892e165810e16a9ce49a6",
-      "bytes": 65642
+      "sha256": "678b96d40286f05dd118824290bd3c7037263cfd4a886a06f0a74e6239dc19d5",
+      "bytes": 73681
     },
     {
       "path": ".github/assets/web-phone.png",
-      "sha256": "0baa08234009b2186aaab3e15691b7047cd1a516c5c7b5e90283535bead39996",
-      "bytes": 248072
+      "sha256": "e9b831536b53d7ea3fc34761ebcc5a2d2f2c0656c740c05c1f098e23980d0fd2",
+      "bytes": 257318
     },
     {
       "path": ".github/assets/web-team.png",
-      "sha256": "e2e54b1bdcd86ffe90f5963feda996d62565d10c9e39f59426af8c5a0b81c28f",
-      "bytes": 411184
+      "sha256": "a06990e8e7b884b0201b4ca499d62d22b215cc525accfeb67f89a978acc6d20d",
+      "bytes": 164146
     },
     {
       "path": ".github/assets/web-work.png",
-      "sha256": "1661074ca5db9c2ffe6e62b2b27694d7665697058b1da44a56e75c12ac121118",
-      "bytes": 310659
+      "sha256": "fb0c65f2f28d442a271cb3478e4f9c7289cfcfa59d61e0a85ba9cc14aeeb4ef9",
+      "bytes": 339114
     },
     {
       "path": ".github/dependabot.yml",
@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "7f97a1fa99cec89e30f47773af7468dcb102a8efe93489cc7aae80119a8c2c22",
-      "bytes": 20115
+      "sha256": "18fadae91d9a92795df9dc51536e90ce1439ac2da5f909677df57d85b3ddf3fb",
+      "bytes": 20426
     },
     {
       "path": "RUNTIME-VERSION.yaml",

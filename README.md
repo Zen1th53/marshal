@@ -146,7 +146,7 @@ Rules for this job:
 </details>
 
 <p align="center">
-  <img src=".github/assets/web-work.png" alt="Marshal Web Board showing run stages, four tasks marked building, and three active Codex and Claude Code workers." width="100%">
+  <img src=".github/assets/web-work.png" alt="Marshal v0.7.2 Web Board Work page for an inventory project: run stages, five tasks (two building, one in review, one sent back for rework, one waiting on its dependencies) and the Claude workers running them." width="100%">
 </p>
 
 ## Architecture from code
@@ -239,15 +239,15 @@ where you can inspect, comment on, and accept the proposal.
 <table>
   <tr>
     <td width="40%">
-      <img src=".github/assets/web-team.png" alt="Team view showing provider roles, models, reported quota windows, and reset times." width="100%">
+      <img src=".github/assets/web-team.png" alt="Team view showing the Claude Marshal and worker, agy and OpenCode workers, a Codex worker at its limit, with models, readiness checks, reported quota windows and reset times." width="100%">
       <br><sub><b>Team</b> · Roles and provider limits</sub>
     </td>
     <td width="40%">
-      <img src=".github/assets/web-architecture.png" alt="Architecture review showing proposed parts grouped by area, dependency arrows, and an Accept architecture button." width="100%">
+      <img src=".github/assets/web-architecture.png" alt="Architecture review of the inventory package showing new parts (alerts, bulk, export, stock, items) with dependency arrows, and the Accept architecture button." width="100%">
       <br><sub><b>Architecture</b> · Proposal diagram, comments, and acceptance</sub>
     </td>
     <td width="20%">
-      <img src=".github/assets/web-phone.png" alt="Work view at phone width showing task progress and bottom navigation." width="100%">
+      <img src=".github/assets/web-phone.png" alt="Work page at phone width showing run status, provider limits, stage filters and the task list with building, rework, in review and waiting states." width="100%">
       <br><sub><b>Mobile</b> · Task progress</sub>
     </td>
   </tr>
