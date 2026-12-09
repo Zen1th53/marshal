@@ -54,6 +54,7 @@ func (w *Workspace) AttachExecutionClient(client control.Client) {
 		panic("execution client must be selected once at startup")
 	}
 	w.executionClient = client
+	w.hostCodexAccount, _ = client.(codexAccountClient)
 	w.watchExecutionClient(client)
 }
 

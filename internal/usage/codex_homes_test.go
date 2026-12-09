@@ -35,8 +35,8 @@ func writeCodexAuthAs(t *testing.T, home, email, user, account string) {
 	}
 }
 
-// A home named after an account shows that email half-masked, never whole;
-// two homes that mask alike keep apart labels, since a label is the key.
+// A home named after an account redacts the email;
+// two homes that redact alike keep apart labels, since a label is the key.
 func TestCodexHomesMaskEmailInLabel(t *testing.T) {
 	user := t.TempDir()
 	writeCodexAuthAs(t, filepath.Join(user, ".codex"), "dev@example.com", "user-a", "ws-a")
@@ -53,25 +53,28 @@ func TestCodexHomesMaskEmailInLabel(t *testing.T) {
 			t.Errorf("label %q is listed twice", h.Label)
 		}
 		seen[h.Label] = true
-		for _, full := range []string{"dev.user@", "alice@", "alina@", "x@y@"} {
-			if strings.Contains(h.Label, full) {
-				t.Errorf("label %q shows an email whole", h.Label)
-			}
+		if strings.Contains(h.Label, "@") {
+			t.Errorf("label %q shows an email", h.Label)
 		}
 	}
-	want := []string{"~/.codex", "~/.codex-ali…@example.com", "~/.codex-ali…@example.com (2)", "~/.codex-dev…@example.com", "~/.codex-…"}
+	want := []string{"~/.codex", "~/.codex-…", "~/.codex-… (2)", "~/.codex-… (3)", "~/.codex-… (4)"}
 	if strings.Join(labels, "|") != strings.Join(want, "|") {
 		t.Fatalf("labels = %q, want %q", labels, want)
 	}
-	// The active home, given anywhere, is masked the same way.
+	// Selecting a suffixed home keeps its label when it becomes active.
+	second, _ := CodexHomeByLabel(homes, "~/.codex-… (2)")
+	if got := CodexHomes(user, second.Dir)[0].Label; got != second.Label {
+		t.Fatalf("label changed when activated: %q to %q", second.Label, got)
+	}
+	// The active home, given anywhere, is redacted the same way.
 	work := filepath.Join(user, "accounts", "dev.user@example.com")
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if got := CodexHomes(user, work)[0].Label; got != "~/accounts/dev…@example.com" {
+	if got := CodexHomes(user, work)[0].Label; got != "~/accounts/…" {
 		t.Fatalf("active label = %q", got)
 	}
-	if got := CodexHomes("", work)[0].Label; got != "dev…@example.com" {
+	if got := CodexHomes("", work)[0].Label; got != "…" {
 		t.Fatalf("outside-home label = %q", got)
 	}
 }

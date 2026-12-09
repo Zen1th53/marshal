@@ -198,13 +198,14 @@ type Options struct {
 }
 
 type Status struct {
-	Project       model.Project `json:"project"`
-	SchemaVersion int           `json:"schema_version"`
-	AgentCount    int           `json:"agent_count"`
-	SessionCount  int           `json:"session_count"`
-	TaskCount     int           `json:"task_count"`
-	LeaseCount    int           `json:"lease_count"`
-	Honeypot      string        `json:"honeypot"`
+	CodexAccount  *CodexAccountStatus `json:"codex_account,omitempty"`
+	Project       model.Project       `json:"project"`
+	SchemaVersion int                 `json:"schema_version"`
+	AgentCount    int                 `json:"agent_count"`
+	SessionCount  int                 `json:"session_count"`
+	TaskCount     int                 `json:"task_count"`
+	LeaseCount    int                 `json:"lease_count"`
+	Honeypot      string              `json:"honeypot"`
 }
 
 type RegisterAgentRequest struct {

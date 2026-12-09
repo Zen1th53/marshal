@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/update"
 )
 
@@ -311,6 +312,13 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	case "/marshal":
 		if len(parts) > 1 && strings.EqualFold(parts[1], "import") {
 			return h.ws.marshalImport(ctx, marshalImportArgs(rawLine))
+		}
+		if len(parts) > 3 && strings.EqualFold(parts[1], "settings") && parts[2] == settingscatalog.CodexHomeKey {
+			value := strings.TrimSpace(line)
+			for _, part := range parts[:3] {
+				value = strings.TrimSpace(strings.TrimPrefix(value, part))
+			}
+			parts = append(parts[:3], value)
 		}
 		return h.handleMarshal(ctx, parts[1:])
 

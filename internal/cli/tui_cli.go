@@ -51,9 +51,9 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		workspace.WatchHostBoardLink(client.OperatorBoardLinkReused)
 		remote = client
 	}
-	if host != nil {
-		// Runtime owns this service; a workspace can detach without stopping
-		// polling or the observation hub.
+	if runtime.IsLifecycleOwner() {
+		// Quotas and authentication follow the same runtime in both in-process
+		// modes. Detached terminals get their observations from serve.
 		workspace.SetPollingService(runtime.StartPollingService(ctx))
 	}
 	workspace.SetTheme(options.theme, options.animation)

@@ -405,11 +405,17 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	if err != nil {
 		return marshalNotStarted(provider, errors.New("protocol unavailable"))
 	}
+	if canonicalNeutralProvider(provider) == "codex" {
+		if err := w.syncPlannerCodexHome(ctx); err != nil {
+			return marshalNotStarted(provider, err)
+		}
+	}
+
+	policy := w.marshalChatPolicy(ctx)
 	// The binding decides whether this launch resumes a saved conversation,
 	// and a resumed conversation takes no opening cue, so it is read first.
-	policy := w.marshalChatPolicy(ctx)
 	saved := loadChatBinding(projectRoot)
-	sessionID, historyPath := saved.sessionFor(provider, policy)
+	sessionID, historyPath := saved.plannerSessionFor(provider, projectRoot, policy)
 	resume := sessionID != ""
 	base, err := w.marshalChatEffortArgs(ctx, provider, projectRoot, nil)
 	if err != nil {
@@ -607,10 +613,16 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		provider, _ = w.chooseMarshalProvider(ctx)
 	}
 
+	if canonicalNeutralProvider(provider) == "codex" {
+		if err := w.syncPlannerCodexHome(ctx); err != nil {
+			return marshalNotStarted(provider, err)
+		}
+	}
+
 	policy := w.marshalChatPolicy(ctx)
 	// Use this pane's exact conversation, not an earlier launch's ID.
-	binding := chatBinding{Provider: provider, SessionID: agent.sessionID, HistoryPath: agent.historyPath, Args: agent.args, Confinement: agent.chatConfinement}
-	sessionID, historyPath := binding.sessionFor(provider, policy)
+	binding := chatBinding{Provider: provider, SessionID: agent.sessionID, HistoryPath: agent.historyPath, Args: agent.args, Env: agent.env, Confinement: agent.chatConfinement}
+	sessionID, historyPath := binding.plannerSessionFor(provider, root, policy)
 
 	bin := agent.binary
 	if bin == "" {
@@ -665,10 +677,12 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		}
 	}()
 	for _, prior := range agent.env {
-		if strings.HasPrefix(prior, "CODEX_HOME=") || strings.HasPrefix(prior, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(prior, "HOME=") {
+		if strings.HasPrefix(prior, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(prior, "HOME=") {
 			env = append(env, prior)
 		}
 	}
+	// Override the old pane's CODEX_HOME, including a return to the default.
+	env = append(env, "CODEX_HOME="+os.Getenv("CODEX_HOME"))
 	if err := w.preflightProviderAuth(ctx, provider, bin, env); err != nil {
 		dir.remove()
 		if !allowNewWindow {
@@ -2707,6 +2721,31 @@ func (b chatBinding) hasProviderPermissions(provider string) bool {
 func (b chatBinding) manualChatBindingCurrent(provider string, policy marshalChatPolicy) bool {
 	return !policy.ManualFree || b.hasProviderPermissions(provider) &&
 		(canonicalNeutralProvider(provider) != "codex" || manualCodexProtocol(b.Args) != "")
+}
+
+// plannerSessionFor keeps a Codex resume attached to its original home.
+func (b chatBinding) plannerSessionFor(provider, root string, policy marshalChatPolicy) (id, history string) {
+	id, history = b.sessionFor(provider, policy)
+	if id == "" || canonicalNeutralProvider(provider) != "codex" {
+		return id, history
+	}
+	if history != "" {
+		dir, err := nativehistory.HistoryDir(nativehistory.Codex, root)
+		if err != nil {
+			return "", ""
+		}
+		rel, err := filepath.Rel(dir, history)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", ""
+		}
+	} else if canonicalNeutralProvider(b.Provider) == "codex" {
+		for _, entry := range b.Env {
+			if prior, ok := strings.CutPrefix(entry, "CODEX_HOME="); ok && prior != os.Getenv("CODEX_HOME") {
+				return "", ""
+			}
+		}
+	}
+	return id, history
 }
 
 // sessionFor is the conversation a Marshal chat on provider resumes: the

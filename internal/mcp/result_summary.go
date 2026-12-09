@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // The Marshal chat is the provider's own CLI, which prints each MCP tool
@@ -92,7 +94,18 @@ func toolResultSummary(name, text string) string {
 	case "run_digest":
 		return runDigestSummary(obj)
 	case "marshal_status":
-		return marshalStatusSummary(obj)
+		summary := marshalStatusSummary(obj)
+		var status app.Status
+		if err := json.Unmarshal([]byte(text), &status); err == nil && status.CodexAccount != nil {
+			account := status.CodexAccount
+			summary += " Codex account " + account.Label
+			quota := usage.Quota{Known: true, Windows: account.Windows}
+			if win, ok := quota.Binding(); ok {
+				summary += fmt.Sprintf(" (%s %s%% left)", win.Label, win.LeftShown())
+			}
+			summary += "."
+		}
+		return summary
 	case "marshal_proposal_submit", "marshal_proposal_receipt":
 		return proposalReceiptSummary(state)
 	case "marshal_memory_candidate_submit", "marshal_memory_receipt", "memory_remember":

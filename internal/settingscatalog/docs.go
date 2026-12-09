@@ -8,7 +8,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
-// DocsTable renders the project settings of this build as a Markdown table.
+// DocsTable renders the project settings and Codex account setting as a Markdown table.
 // The output depends only on the catalogue, so it is identical on every run.
 func DocsTable() string {
 	var b strings.Builder
@@ -42,6 +42,8 @@ func DocsTable() string {
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", cell("`"+d.Key+"`"), cell(choices), cell("`"+def+"`"), cell(d.Applies), cell(notes))
 	}
+	fmt.Fprintf(&b, "| `%s` | start, listed home label | `%s` | next Codex launch | %s |\n",
+		CodexHomeKey, CodexHomeStart, cell(CodexHomeHelp))
 	return b.String()
 }
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
@@ -25,10 +24,6 @@ import (
 // choice replaced it.
 var codexStartEnv = os.Getenv("CODEX_HOME")
 
-// codexHomeChosen is the home put in use after the start, nil while the
-// start environment still decides.
-var codexHomeChosen atomic.Pointer[string]
-
 func init() {
 	settingscatalog.SetCodexHomeLister(listedCodexHomeLabels)
 }
@@ -40,16 +35,6 @@ func setProcessCodexHome(dir string) {
 		return
 	}
 	_ = os.Setenv("CODEX_HOME", dir)
-	codexHomeChosen.Store(&dir)
-}
-
-// codexHomeInUse is the home chosen after the start, else fallback (the home
-// the caller resolved from the start environment).
-func codexHomeInUse(fallback string) string {
-	if dir := codexHomeChosen.Load(); dir != nil && *dir != "" {
-		return *dir
-	}
-	return fallback
 }
 
 // listedCodexHomeLabels is the labels of the Codex homes MARSHAL lists now,
@@ -105,8 +90,8 @@ func applySavedCodexHome() {
 
 // codexHomeLeft is a reading's percent left in its tightest window that has
 // not reset, the figure the limit decision reads (QuotaLeft).
-func codexHomeLeft(q usage.Quota, now time.Time) (int, bool) {
-	win, ok := q.BindingAt(now)
+func codexHomeLeft(q usage.Quota, model string, now time.Time) (int, bool) {
+	win, ok := q.ModelBindingAt(model, now)
 	if !ok {
 		return 0, false
 	}
@@ -119,18 +104,22 @@ func codexHomeLeft(q usage.Quota, now time.Time) (int, bool) {
 // Of several it is the one with the most left, the first listed of equals.
 // A home whose reading is unknown, failed or stale is never switched to.
 func CodexHomeSwitch(qs []usage.Quota, now time.Time) (to usage.Quota, left int, ok bool) {
+	return codexHomeSwitchFor(qs, "", now)
+}
+
+func codexHomeSwitchFor(qs []usage.Quota, model string, now time.Time) (to usage.Quota, left int, ok bool) {
 	active, found := usage.DispatchQuota(qs, "codex")
 	if !found {
 		return usage.Quota{}, 0, false
 	}
-	if activeLeft, known := codexHomeLeft(active, now); !known || activeLeft > 0 {
+	if activeLeft, known := codexHomeLeft(active, model, now); !known || activeLeft > 0 {
 		return usage.Quota{}, 0, false
 	}
 	for _, q := range qs {
 		if q.Provider != "codex" || q.Account == "" || q.Stale || q.Err != "" {
 			continue
 		}
-		if l, known := codexHomeLeft(q, now); known && l > 0 && (!ok || l > left) {
+		if l, known := codexHomeLeft(q, model, now); known && l > 0 && (!ok || l > left) {
 			to, left, ok = q, l, true
 		}
 	}
@@ -166,6 +155,7 @@ func (s *PollingService) jobAccountLocked(i int) string {
 // useCodexHomeLocked puts job i's home in use: its readings become the
 // dispatch account's, and the process's CODEX_HOME names it.
 func (s *PollingService) useCodexHomeLocked(i int) {
+	s.codexAutoModel = ""
 	s.codexActive = s.quotaJobs[i].Home
 	for j := range s.quotas {
 		if s.quotas[j].Provider != "" {
@@ -177,9 +167,9 @@ func (s *PollingService) useCodexHomeLocked(i int) {
 	}
 	// A cooldown recorded after Codex's own limit message belongs to the
 	// account that was in use, not to the one in use now.
-	providerHealth.Clear("codex")
+	providerHealth.clearCodexQuota()
 	if s.runtime != nil {
-		s.runtime.codexHomeChanged()
+		s.runtime.codexHomeChanged(s.codexActive)
 	}
 }
 
@@ -196,11 +186,18 @@ func (s *PollingService) codexJobLocked(account string) int {
 // autoSwitchCodexHomeLocked moves to another listed home when the one in
 // use is spent (CodexHomeSwitch) and queues the Activity line. It reports
 // whether it switched.
-func (s *PollingService) autoSwitchCodexHomeLocked(now time.Time) bool {
+func (s *PollingService) autoSwitchCodexHomeLocked(model string, now time.Time) bool {
 	if !s.codexAutoSwitch || s.codexActive == "" {
 		return false
 	}
-	to, left, ok := CodexHomeSwitch(s.quotaSnapshotLocked(), now)
+	qs := s.quotaSnapshotLocked()
+	if model == "" && s.codexAutoModel != "" {
+		active, _ := usage.DispatchQuota(qs, "codex")
+		if _, known := codexHomeLeft(active, s.codexAutoModel, now); known {
+			model = s.codexAutoModel
+		}
+	}
+	to, left, ok := codexHomeSwitchFor(qs, model, now)
 	if !ok {
 		return false
 	}
@@ -213,7 +210,29 @@ func (s *PollingService) autoSwitchCodexHomeLocked(now time.Time) bool {
 		from = s.quotaJobs[current].Label
 	}
 	s.useCodexHomeLocked(next)
-	s.codexNotes = append(s.codexNotes, CodexHomeSwitchNote(from, s.quotaJobs[next].Label, left))
+	s.codexAutoModel = model
+	note := CodexHomeSwitchNote(from, s.quotaJobs[next].Label, left)
+	if model != "" {
+		note = strings.Replace(note, "has no limit left.", "has no limit left for "+model+".", 1)
+	}
+	s.codexNotes = append(s.codexNotes, note)
+	s.codexLastSwitch = CodexSwitchNotice{ID: fmt.Sprintf("%s:%d", s.Cursor().HostEpoch, s.codexSwitches+1), Text: note}
+	s.codexSwitches++
+	return true
+}
+
+// SwitchCodexHomeForModel checks the account for the model dispatch is about
+// to use, before considering model cooldowns.
+func (s *PollingService) SwitchCodexHomeForModel(model string, now time.Time) bool {
+	if s == nil || model == "" {
+		return false
+	}
+	s.quotaMu.Lock()
+	defer s.quotaMu.Unlock()
+	if !s.autoSwitchCodexHomeLocked(model, now) {
+		return false
+	}
+	s.hub.PublishObservation(control.Observation{Quotas: s.quotaSnapshotLocked()})
 	return true
 }
 
@@ -257,16 +276,7 @@ func (s *PollingService) UseCodexHome(label string) (string, error) {
 	label = strings.TrimSpace(label)
 	s.quotaMu.Lock()
 	defer s.quotaMu.Unlock()
-	next := -1
-	for i, job := range s.quotaJobs {
-		if job.Provider != "codex" || job.Home == "" {
-			continue
-		}
-		if label == settingscatalog.CodexHomeStart && job.Home == s.codexStart || label != settingscatalog.CodexHomeStart && job.Label == label {
-			next = i
-			break
-		}
-	}
+	next := s.codexChoiceLocked(label)
 	if next < 0 {
 		return "", fmt.Errorf("%w: %s", ErrCodexHomeNotListed, label)
 	}
@@ -275,6 +285,18 @@ func (s *PollingService) UseCodexHome(label string) (string, error) {
 		s.hub.PublishObservation(control.Observation{Quotas: s.quotaSnapshotLocked()})
 	}
 	return s.quotaJobs[next].Label, nil
+}
+
+func (s *PollingService) codexChoiceLocked(label string) int {
+	for i, job := range s.quotaJobs {
+		if job.Provider != "codex" || job.Home == "" {
+			continue
+		}
+		if label == settingscatalog.CodexHomeStart && job.Home == s.codexStart || label != settingscatalog.CodexHomeStart && job.Label == label {
+			return i
+		}
+	}
+	return -1
 }
 
 // startCodexHomeDir is the resolved home MARSHAL was started with: the
@@ -297,12 +319,19 @@ func startCodexHomeDir(root string) string {
 }
 
 // codexHomeChanged has the Codex sign-in check read the home now in use.
-func (r *Runtime) codexHomeChanged() {
+func (r *Runtime) codexHomeChanged(home string) {
 	if r == nil || r.providerChecks == nil {
 		return
 	}
 	c := r.providerChecks
 	if check := c.checks[c.active["codex"]]; check != nil {
+		check.mu.Lock()
+		check.home = home
+		check.generation++
+		check.snapshot = ProviderCheck{Installed: check.snapshot.Installed, Version: check.snapshot.Version}
+		check.evidence, check.lastAuth = ProviderAuthObservation{}, ProviderAuthObservation{}
+		check.signedOutAt, check.retry, check.signInPending = time.Time{}, 0, true
+		check.mu.Unlock()
 		select {
 		case check.wake <- struct{}{}:
 		default:

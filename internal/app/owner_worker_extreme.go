@@ -19,8 +19,8 @@ import (
 // model is unknown, the group Marshal would use on the provider
 // (QuotaLeft); a spent group the task does not use never counts, and a
 // provider-wide cooldown does not either when that group was read with
-// limit left after it (providerCoolingFor). It only reads: nothing is
-// marked as cooling.
+// limit left after it (providerCoolingFor). An exhausted Codex account
+// may switch before the sign-in and cooldown checks.
 func (s *MarshalService) workerCannotRun(ctx context.Context, worker, model string, policy marshal.Settings, now time.Time) string {
 	if !policy.ProviderEnabled(worker) {
 		return "is turned off in project settings"
@@ -28,6 +28,7 @@ func (s *MarshalService) workerCannotRun(ctx context.Context, worker, model stri
 	if s.InstalledVersion != nil && s.InstalledVersion(ctx, worker) == "" {
 		return "is not installed"
 	}
+	s.runtime.switchCodexHomeForDispatch(worker, model, now)
 	signedOut := s.SignedOut != nil && s.SignedOut(worker)
 	if !signedOut && s.runtime != nil {
 		signedOut = s.runtime.ProviderCheckSnapshot(worker).Auth.Status == AuthStatusNotSignedIn

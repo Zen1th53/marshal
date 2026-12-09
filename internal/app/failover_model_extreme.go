@@ -57,6 +57,7 @@ func (s *MarshalService) taskModel(ctx context.Context, run marshal.Run, t marsh
 // models stay usable) and out is true; a model with limit left marks
 // nothing. Otherwise the provider-level rule applies and out is false.
 func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time) (out bool) {
+	s.runtime.switchCodexHomeForDispatch(provider, model, now)
 	if model != "" && s.ModelQuotaLeft != nil {
 		left, known, scoped := s.ModelQuotaLeft(provider, model)
 		if known {
@@ -74,6 +75,12 @@ func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time
 	}
 	s.markKnownEmpty(provider, now)
 	return false
+}
+
+func (r *Runtime) switchCodexHomeForDispatch(provider, model string, now time.Time) {
+	if r != nil && providerHealthKey(provider) == "codex" {
+		r.pollingService.Load().SwitchCodexHomeForModel(model, now)
+	}
 }
 
 // modelOutUntil is when a model kept out by markKnownEmptyFor or a limit

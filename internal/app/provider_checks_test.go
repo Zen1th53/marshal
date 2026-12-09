@@ -100,7 +100,7 @@ func TestProviderMetadataBackoffAndEvidence(t *testing.T) {
 	for _, want := range []time.Duration{
 		30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 30 * time.Minute, 30 * time.Minute,
 	} {
-		if got := codex.finish(ProviderCheck{CheckedAt: now}, true, time.Minute); got != want {
+		if got := codex.finishGeneration(0, ProviderCheck{CheckedAt: now}, true, time.Minute); got != want {
 			t.Fatalf("at %s got retry %s, want %s", now, got, want)
 		}
 		now = now.Add(want)
@@ -129,7 +129,7 @@ func TestProviderMetadataBackoffAndEvidence(t *testing.T) {
 	}
 	now = now.Add(time.Second)
 	signedIn := ProviderAuthObservation{Provider: "codex", Status: AuthStatusSignedIn, ObservedAt: now}
-	if delay := codex.finish(ProviderCheck{CheckedAt: now, Auth: signedIn}, false, -time.Minute); delay != 14*time.Minute || codex.retry != 0 {
+	if delay := codex.finishGeneration(0, ProviderCheck{CheckedAt: now, Auth: signedIn}, false, -time.Minute); delay != 14*time.Minute || codex.retry != 0 {
 		t.Fatalf("successful check failed to restore jittered cadence: %s, retry %s", delay, codex.retry)
 	}
 	if got := r.ProviderCheckSnapshot("codex"); got.Auth.Status != AuthStatusSignedIn {
@@ -146,7 +146,7 @@ func TestProviderMetadataLoopRunsAtStartAndAfterSignIn(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		check.run(ctx, func(ctx context.Context) (ProviderCheck, bool) {
+		check.run(ctx, func(ctx context.Context, _ string) (ProviderCheck, bool) {
 			calls <- struct{}{}
 			select {
 			case <-finish:

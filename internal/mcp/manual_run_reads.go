@@ -77,6 +77,7 @@ func (s *Server) marshalStatus(ctx context.Context) (any, error) {
 	if err != nil || s.role == "worker" {
 		return status, err
 	}
+	status.CodexAccount = s.runtime.PlannerCodexAccount()
 	id, run, err := s.currentManualRun(ctx)
 	if err != nil {
 		return status, err

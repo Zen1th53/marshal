@@ -51,6 +51,8 @@ type providerCheck struct {
 	signedOutAt   time.Time
 	signInPending bool
 	retry         time.Duration
+	generation    uint64
+	home          string
 }
 
 func newProviderChecks(root string, getenv providerspec.Getenv) *providerChecks {
@@ -61,7 +63,7 @@ func newProviderChecks(root string, getenv providerspec.Getenv) *providerChecks 
 		home, _ := spec.StateDirIn(getenv, root)
 		key := providerCheckKey{provider: spec.ID, home: home}
 		c.active[spec.ID] = key
-		c.checks[key] = &providerCheck{wake: make(chan struct{}, 1)}
+		c.checks[key] = &providerCheck{wake: make(chan struct{}, 1), home: home}
 	}
 	return c
 }
@@ -71,19 +73,14 @@ func (c *providerChecks) start(ctx context.Context) {
 		c.done.Add(1)
 		go func() {
 			defer c.done.Done()
-			check.run(ctx, func(ctx context.Context) (ProviderCheck, bool) {
-				key := key
-				if key.provider == "codex" {
-					// The Codex home in use can change after the start.
-					key.home = codexHomeInUse(key.home)
-				}
-				return readProviderCheck(ctx, c.root, key)
+			check.run(ctx, func(ctx context.Context, home string) (ProviderCheck, bool) {
+				return readProviderCheck(ctx, c.root, providerCheckKey{provider: key.provider, home: home})
 			})
 		}()
 	}
 }
 
-func (check *providerCheck) run(ctx context.Context, probe func(context.Context) (ProviderCheck, bool)) {
+func (check *providerCheck) run(ctx context.Context, probe func(context.Context, string) (ProviderCheck, bool)) {
 	delay := time.Duration(0)
 	for ctx.Err() == nil {
 		timer := time.NewTimer(delay)
@@ -105,17 +102,23 @@ func (check *providerCheck) run(ctx context.Context, probe func(context.Context)
 			}
 		case <-timer.C:
 		}
-		snapshot, transient := probe(ctx)
+		check.mu.RLock()
+		home, generation := check.home, check.generation
+		check.mu.RUnlock()
+		snapshot, transient := probe(ctx, home)
 		if ctx.Err() != nil {
 			return
 		}
-		delay = check.finish(snapshot, transient, time.Duration(rand.Int64N(int64(2*providerCheckJitter)))-providerCheckJitter)
+		delay = check.finishGeneration(generation, snapshot, transient, time.Duration(rand.Int64N(int64(2*providerCheckJitter)))-providerCheckJitter)
 	}
 }
 
-func (check *providerCheck) finish(snapshot ProviderCheck, transient bool, jitter time.Duration) time.Duration {
+func (check *providerCheck) finishGeneration(generation uint64, snapshot ProviderCheck, transient bool, jitter time.Duration) time.Duration {
 	check.mu.Lock()
 	defer check.mu.Unlock()
+	if generation != check.generation {
+		return 0
+	}
 	check.snapshot = snapshot
 	if snapshot.Auth.Status == AuthStatusSignedIn || snapshot.Auth.Status == AuthStatusNotSignedIn {
 		check.lastAuth = snapshot.Auth

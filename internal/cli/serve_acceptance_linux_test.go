@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -20,18 +21,23 @@ import (
 	"testing"
 	"time"
 
+	"errors"
 	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/tui"
+	providerusage "github.com/Zen1th53/marshal/internal/usage"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"github.com/Zen1th53/marshal/internal/webboard"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
+	"slices"
 )
 
 type serveAcceptanceModel struct{ draft app.MarshalDraft }
@@ -68,7 +74,25 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 	}
 	defer os.RemoveAll(home)
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("MARSHAL_TEST_TUI_PROCESS", "1")
+	t.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	codexHome := filepath.Join(home, ".codex-host account")
+	day := filepath.Join(codexHome, "sessions", time.Now().Add(-time.Minute).UTC().Format("2006/01/02"))
+	if err := os.MkdirAll(day, 0700); err != nil {
+		t.Fatal(err)
+	}
+	token := "fixture." + base64.RawURLEncoding.EncodeToString([]byte(`{"email":"fixture@example.invalid"}`)) + ".fixture"
+	auth := fmt.Sprintf(`{"auth_mode":"chatgpt","tokens":{"access_token":"fixture","refresh_token":"fixture","id_token":%q}}`, token)
+	if err := os.WriteFile(filepath.Join(codexHome, "auth.json"), []byte(auth), 0600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(-time.Minute).UTC()
+	line := fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":47,"window_minutes":300,"resets_at":%d}}}}`+"\n", now.Format(time.RFC3339), now.Add(time.Hour).Unix())
+	if err := os.WriteFile(filepath.Join(day, "rollout-"+now.Format("2006-01-02T15-04-05")+"-s.jsonl"), []byte(line), 0600); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	started, release := make(chan struct{}), make(chan struct{})
@@ -93,7 +117,7 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 					case <-ctx.Done():
 						return nil, ctx.Err()
 					}
-					cmd := exec.CommandContext(ctx, "/bin/sh", "-c", "printf 'delivered\\n' > result.txt")
+					cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `test "${CODEX_HOME##*/}" = '.codex-host account' && printf 'delivered\n' > result.txt`)
 					cmd.Dir = req.Worktree
 					return nil, workerlaunch.Run(cmd)
 				}}}
@@ -241,6 +265,47 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+	// The operator route requires the same proof and bearer as execution
+	// commands. Its read surface also keeps launch paths inside that boundary.
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		req, err := http.NewRequestWithContext(ctx, method, "http://unix/v1/operator/codex-account",
+			strings.NewReader(`{"Label":"~/.codex-host account"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := client.HTTP().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusForbidden {
+			t.Fatalf("unauthenticated %s account route: HTTP %d", method, response.StatusCode)
+		}
+	}
+	if _, err := client.OperatorCodexAccount(ctx, codexHome); !errors.Is(err, model.ErrInvalid) {
+		t.Fatalf("operator accepted a path as the account label: %v", err)
+	}
+	const label = "~/.codex-host account"
+	if _, err := io.WriteString(write, "/marshal settings codex-home "+label+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		state, err := client.OperatorCodexAccount(ctx, "")
+		if err == nil && state.Label == label && slices.ContainsFunc(state.Quotas, func(q providerusage.Quota) bool {
+			win, ok := q.BindingAt(time.Now())
+			return q.Provider == "codex" && q.Account == "" && q.Label == label && ok && win.LeftPercent == 53
+		}) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("host never published the selected dispatch account: %+v %v", state, err)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if saved := settingscatalog.UserCodexHome(); saved != label {
+		t.Fatalf("host did not save the owner choice: %q", saved)
+	}
 	submit("marshal/plan", 0, control.MarshalApprove{})
 	await(marshal.Drafting)
 	approval, err := service.PlanApprovalSnapshot(ctx, "delivery-run")
@@ -327,6 +392,11 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 			case <-time.After(30 * time.Millisecond):
 			}
 		}
+	}
+	if !slices.ContainsFunc(frame.Limits, func(q webboard.ProviderLimits) bool {
+		return q.Provider == "codex" && q.Dispatch && q.Label == label
+	}) {
+		t.Fatalf("Web Board did not follow the host account: %+v", frame.Limits)
 	}
 	command := webboard.Command{RequestID: "a0112233445566778899aabbccddeeff", ProjectID: frame.SettingsActions.ProjectID, Target: capability.Target, Op: capability.Op, RunID: capability.RunID, Revision: capability.Revision, AttemptID: capability.AttemptID, Preview: true}
 	var preview struct {

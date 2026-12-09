@@ -118,8 +118,24 @@ func userSettingUsage(key string) (string, bool) {
 }
 
 func (w *Workspace) applyUserSetting(key, value, actor string) (string, error) {
-	if key == settingscatalog.CodexHomeKey && actor != "owner" {
-		return "", errCodexHomeOwnerOnly
+	return w.applyUserSettingContext(context.Background(), key, value, actor)
+}
+
+func (w *Workspace) applyUserSettingContext(ctx context.Context, key, value, actor string) (string, error) {
+	if key == settingscatalog.CodexHomeKey {
+		if actor != "owner" {
+			return "", errCodexHomeOwnerOnly
+		}
+		if w.hostCodexAccount != nil {
+			if value == "" {
+				return "", app.ErrCodexHomeNotListed
+			}
+			state, err := w.readHostCodexAccount(ctx, value)
+			if err != nil {
+				return "", err
+			}
+			return codexHomeInUseReply(value, state.Label), nil
+		}
 	}
 	path, err := settingscatalog.PreferencesPath()
 	if err != nil {

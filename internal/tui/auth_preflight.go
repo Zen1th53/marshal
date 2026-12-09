@@ -163,6 +163,19 @@ var (
 	authObsCache = make(map[string]AuthObservation)
 )
 
+// Codex sign-in evidence belongs to the home used for that check.
+func authProviderKey(provider string) string {
+	if provider == "codex" {
+		return provider + "\x00" + os.Getenv("CODEX_HOME")
+	}
+	return provider
+}
+
+func currentAuthProvider(key string) (string, bool) {
+	provider, _, _ := strings.Cut(key, "\x00")
+	return provider, key == authProviderKey(provider)
+}
+
 // RecordAuthPreflightObservation saves an explicit auth observation.
 func RecordAuthPreflightObservation(obs AuthObservation) {
 	if obs.ObservedAt.IsZero() {
@@ -174,7 +187,7 @@ func RecordAuthPreflightObservation(obs AuthObservation) {
 	}
 	obs.Canonical = canonical
 	authObsMu.Lock()
-	authObsCache[canonical] = obs
+	authObsCache[authProviderKey(canonical)] = obs
 	authObsMu.Unlock()
 }
 
@@ -185,7 +198,7 @@ func GetAuthPreflightObservation(provider string, maxAge time.Duration) (AuthObs
 		canonical = strings.ToLower(strings.TrimSpace(provider))
 	}
 	authObsMu.RLock()
-	obs, ok := authObsCache[canonical]
+	obs, ok := authObsCache[authProviderKey(canonical)]
 	authObsMu.RUnlock()
 	if !ok {
 		return AuthObservation{}, false
@@ -669,7 +682,7 @@ func (w *Workspace) markProviderAuthUnavailable(provider, msg string) {
 				byProvider = make(map[string]string)
 				authUnavailableState[k] = byProvider
 			}
-			byProvider[canonical] = msg
+			byProvider[authProviderKey(canonical)] = msg
 		}
 		authUnavailableMu.Unlock()
 	}
@@ -725,12 +738,13 @@ func (w *Workspace) clearProviderAuthUnavailable(provider string) bool {
 
 	keys := authWorkspaceKeys(sessionID, workDir, root)
 	wasUnavailable := false
+	key := authProviderKey(canonical)
 	authUnavailableMu.Lock()
 	for _, k := range keys {
 		if byProvider := authUnavailableState[k]; byProvider != nil {
-			if _, ok := byProvider[canonical]; ok {
+			if _, ok := byProvider[key]; ok {
 				wasUnavailable = true
-				delete(byProvider, canonical)
+				delete(byProvider, key)
 				if len(byProvider) == 0 {
 					delete(authUnavailableState, k)
 				}
@@ -828,8 +842,10 @@ func applyAuthUnavailableToState(s UIState, workDir string) (UIState, []string) 
 			if unavailable == nil {
 				unavailable = make(map[string]string, len(byProvider))
 			}
-			for prov, msg := range byProvider {
-				unavailable[prov] = msg
+			for key, msg := range byProvider {
+				if prov, current := currentAuthProvider(key); current {
+					unavailable[prov] = msg
+				}
 			}
 		}
 	}

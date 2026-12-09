@@ -1,17 +1,20 @@
 package tui
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // The Marshal chat (the Codex planner) is launched with the control
-// centre's own CODEX_HOME, the home in use, so its shell sees it; an unset
-// variable is left out, never passed empty.
+// centre's own CODEX_HOME, the home in use, so its shell sees it. The default clears
+// any value left in the tmux server.
 func TestProviderHomeEnvCarriesCodexHomeInUse(t *testing.T) {
 	env := map[string]string{"CODEX_HOME": "/homes/codex-5", "HOME": "/home/owner"}
 	got := providerHomeEnv(func(key string) string { return env[key] })
@@ -19,7 +22,7 @@ func TestProviderHomeEnvCarriesCodexHomeInUse(t *testing.T) {
 		t.Fatalf("chat environment = %q, want %q", got, want)
 	}
 	delete(env, "CODEX_HOME")
-	if got = providerHomeEnv(func(key string) string { return env[key] }); !slices.Equal(got, []string{"HOME=/home/owner"}) {
+	if got = providerHomeEnv(func(key string) string { return env[key] }); !slices.Equal(got, []string{"CODEX_HOME=", "HOME=/home/owner"}) {
 		t.Fatalf("chat environment without a CODEX_HOME = %q", got)
 	}
 }
@@ -62,5 +65,65 @@ func TestVitalsNameCodexAccountByHomeLabel(t *testing.T) {
 		if got := codexAccountName(label); got != want {
 			t.Fatalf("codexAccountName(%q) = %q, want %q", label, got, want)
 		}
+	}
+}
+
+func TestCodexVitalsShowLabelInUnknownAndCompactRows(t *testing.T) {
+	now := time.Now()
+	q := usage.Quota{Provider: "codex", Label: "~/.codex-5", Reason: usage.ReasonNotSignedIn}
+	v := boardVisual{now: now, theme: NewTheme(ThemeNoColor, true, true), vitals: vitalsData{
+		read: true, quotas: []usage.Quota{q}, installed: map[string]bool{"codex": true},
+	}}
+	for _, width := range []int{200, 60} {
+		line, _ := v.vitalsLine(width)
+		if !strings.Contains(StripANSI(line), q.Label) {
+			t.Fatalf("unknown quota at width %d omits account: %q", width, line)
+		}
+	}
+	q.Known, q.Plan = true, "Team"
+	q.Windows = []usage.Window{{Label: "wk", LeftPercent: 53, ResetsAt: now.Add(time.Hour)}}
+	v.vitals.quotas[0] = q
+	line, _ := v.vitalsLine(54)
+	text := StripANSI(line)
+	if !strings.Contains(text, q.Label) || strings.Contains(text, "codex Team") {
+		t.Fatalf("compact quota omits account: %q", line)
+	}
+}
+
+func TestSlashCodexHomeAcceptsListedLabelWithSpaces(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
+	now := time.Now()
+	for _, name := range []string{".codex-a@example.com", ".codex-b@example.com", ".codex-local work"} {
+		writeLeakCheckCodexHome(t, filepath.Join(home, name), now)
+	}
+	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
+	w.SetPollingService(app.NewQuotaPollingService(t.TempDir()))
+	for _, label := range []string{"~/.codex-local work", "~/.codex-… (2)"} {
+		reply, err := NewCommandHandler(w).Handle(t.Context(), "/marshal settings codex-home "+label)
+		if err != nil || !strings.Contains(reply, "uses the Codex account "+label) || settingscatalog.UserCodexHome() != label {
+			t.Fatalf("setting %q: %q, %v", label, reply, err)
+		}
+	}
+}
+
+func TestCodexSwitchLeavesOldPreflightEvidenceBehind(t *testing.T) {
+	t.Setenv("CODEX_HOME", "/old/home")
+	ClearAuthPreflightObservations()
+	t.Cleanup(ClearAuthPreflightObservations)
+	w := NewWorkspace(nil, "project", t.Name())
+	defer w.Close()
+	RecordAuthPreflightObservation(AuthObservation{Provider: "codex", Status: "NOT_SIGNED_IN"})
+	w.markProviderAuthUnavailable("codex", "Codex is not signed in")
+	if _, ok := GetAuthPreflightObservation("codex", 0); !ok || w.v2AuthUnavailable()["codex"] == "" {
+		t.Fatal("failed to record the original home’s sign-out")
+	}
+	t.Setenv("CODEX_HOME", "/new/home")
+	if _, ok := GetAuthPreflightObservation("codex", 0); ok || w.v2AuthUnavailable()["codex"] != "" {
+		t.Fatal("the new account inherited the original home’s sign-out")
 	}
 }

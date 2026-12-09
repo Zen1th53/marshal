@@ -21,7 +21,7 @@ const (
 const CodexHomeHelp = "The Codex home (account) MARSHAL uses for the Codex limit, Codex workers and the Codex planner, " +
 	"by the label the Team view lists (for example ~/.codex-2). start is the CODEX_HOME MARSHAL was started with, else ~/.codex. " +
 	"A CODEX_HOME given at start wins over a saved choice for that run. Workers and chats already running keep their home. " +
-	"When the home in use has no limit left and another listed home has, MARSHAL uses that one and says so in Activity."
+	codexHomeSwitchHelp
 
 // codexHomeChoicePrefix starts the preference key of one home's record:
 // "codex-home:~/.codex-5" is on while that home is the owner's choice. The
@@ -70,11 +70,16 @@ func UserCodexHome() string {
 // CodexHomeStart or the label of a home MARSHAL lists now. Any other value
 // is refused and the saved choice stays as it was.
 func ApplyCodexHome(path, value, actor string, expected int64) (Preferences, error) {
+	return ApplyListedCodexHome(path, value, actor, expected, CodexHomeLabels())
+}
+
+// ApplyListedCodexHome uses the lifecycle owner's current account catalogue.
+func ApplyListedCodexHome(path, value, actor string, expected int64, labels []string) (Preferences, error) {
 	p, err := ReadPreferences(path)
 	if err != nil {
 		return p, err
 	}
-	if err = ValidateCodexHome(value, CodexHomeLabels()); err != nil {
+	if err = ValidateCodexHome(value, labels); err != nil {
 		return p, err
 	}
 	chosen := codexHomeChoicePrefix + value

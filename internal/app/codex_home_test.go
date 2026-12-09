@@ -73,7 +73,7 @@ func TestStartCodexHomeDecidesLimitReadingAndLaunchEnvironment(t *testing.T) {
 	if !ok || q.Label != "~/.codex-5" {
 		t.Fatalf("limit decision reads %+v (%v), want the start home ~/.codex-5", q, ok)
 	}
-	if left, known := codexHomeLeft(q, now); !known || left != 53 {
+	if left, known := codexHomeLeft(q, "", now); !known || left != 53 {
 		t.Fatalf("codex limit left = %d (%v), want the start home's 53", left, known)
 	}
 	if got := service.CodexHomeLabel(); got != "~/.codex-5" {
@@ -97,21 +97,13 @@ func TestStartCodexHomeDecidesLimitReadingAndLaunchEnvironment(t *testing.T) {
 // what every Codex launch and reading takes.
 func TestChosenCodexHomeIsTheLaunchEnvironment(t *testing.T) {
 	t.Setenv("CODEX_HOME", "")
-	codexHomeChosen.Store(nil)
-	t.Cleanup(func() { codexHomeChosen.Store(nil) })
 	dir := filepath.Join(t.TempDir(), ".codex-5")
-	if got := codexHomeInUse("/start/home"); got != "/start/home" {
-		t.Fatalf("before any choice the start home decides, got %q", got)
-	}
 	setProcessCodexHome(dir)
 	if got := os.Getenv("CODEX_HOME"); got != dir {
 		t.Fatalf("CODEX_HOME = %q, want %q", got, dir)
 	}
 	if !slices.Contains(os.Environ(), "CODEX_HOME="+dir) {
 		t.Fatal("the launch environment does not name the chosen home")
-	}
-	if got := codexHomeInUse("/start/home"); got != dir {
-		t.Fatalf("sign-in check home = %q, want the chosen %q", got, dir)
 	}
 }
 
@@ -202,7 +194,7 @@ func TestPollingServiceUsesAnotherCodexHomeWhenSpent(t *testing.T) {
 	if !ok || q.Label != "~/.codex-5" {
 		t.Fatalf("limit decision reads %+v (%v), want ~/.codex-5", q, ok)
 	}
-	if left, known := codexHomeLeft(q, now); !known || left != 53 {
+	if left, known := codexHomeLeft(q, "", now); !known || left != 53 {
 		t.Fatalf("codex limit left = %d (%v), want 53", left, known)
 	}
 	for _, other := range qs {
@@ -276,5 +268,50 @@ func TestUseCodexHomeSelectsListedHomeAndRefusesUnlisted(t *testing.T) {
 	}
 	if q, ok := usage.DispatchQuota(service.Quotas(), "codex"); !ok || q.Label != "~/.codex" {
 		t.Fatalf("limit decision reads %+v (%v), want ~/.codex", q, ok)
+	}
+}
+
+func TestCodexHomeSwitchRespectsEdition(t *testing.T) {
+	now := time.Now()
+	jobs := []QuotaJob{
+		{Provider: "codex", Home: "/homes/a", Label: "a"},
+		{Provider: "codex", Home: "/homes/b", Label: "b", Account: "b"},
+	}
+	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: jobs, SetCodexHome: func(string) {}})
+	service.publishQuota(0, jobs[0], codexHomeQuota("a", 0, now), now)
+	service.publishQuota(1, jobs[1], codexHomeQuota("b", 53, now), now)
+	want := "a"
+	if settingscatalog.EditionLabel == "default" {
+		want = "b"
+	}
+	if got := service.CodexHomeLabel(); got != want {
+		t.Fatalf("active home %q, want %q for this edition", got, want)
+	}
+}
+
+func TestCodexHomeSwitchDiscardsOldAuthEvidence(t *testing.T) {
+	now := time.Now()
+	var switched []string
+	service, _ := codexHomeService(t, false, &switched)
+	key := providerCheckKey{provider: "codex", home: "/homes/a"}
+	check := &providerCheck{home: key.home, wake: make(chan struct{}, 1)}
+	rt := &Runtime{providerChecks: &providerChecks{
+		active: map[string]providerCheckKey{"codex": key},
+		checks: map[providerCheckKey]*providerCheck{key: check},
+	}}
+	service.runtime = rt
+	old := ProviderCheck{CheckedAt: now, Installed: true, Auth: ProviderAuthObservation{
+		Status: AuthStatusNotSignedIn, ObservedAt: now,
+	}}
+	check.finishGeneration(0, old, true, 0)
+	if _, err := service.UseCodexHome("~/.codex-5"); err != nil {
+		t.Fatal(err)
+	}
+	check.finishGeneration(0, old, true, 0) // The old in-flight probe completes after the switch.
+	if got := rt.ProviderCheckSnapshot("codex"); got.Auth.Status != "" || !got.SignedOutAt.IsZero() || !got.Installed {
+		t.Fatalf("new account inherited old auth evidence: %+v", got)
+	}
+	if check.home != "/homes/b" || check.retry != 0 || len(check.wake) != 1 {
+		t.Fatalf("check did not restart for B: home=%q retry=%s", check.home, check.retry)
 	}
 }

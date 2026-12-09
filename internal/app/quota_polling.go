@@ -98,7 +98,7 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 				codexJob := QuotaJob{Provider: job.Provider, Account: account, Label: h.Label, Home: h.Dir,
 					Read: func(_ context.Context, now time.Time) usage.Quota {
 						q := usage.ReadCodexLimits(now, h.Dir)
-						q.Label = h.Label
+						q.Label, q.Email = h.Label, ""
 						return q
 					}}
 				// A home Marshal cannot tell apart from another (no user in
@@ -349,7 +349,7 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 	if job.Provider == "codex" {
 		// The home in use just read as spent, or another home just read
 		// with limit left: move before Codex is taken to be out of limit.
-		s.autoSwitchCodexHomeLocked(readAt)
+		s.autoSwitchCodexHomeLocked("", readAt)
 	}
 	s.hub.PublishObservation(control.Observation{Quotas: s.quotaSnapshotLocked()})
 }
@@ -403,7 +403,10 @@ func (s *PollingService) Quotas() []usage.Quota {
 
 func (s *PollingService) quotaSnapshotLocked() []usage.Quota {
 	var out []usage.Quota
-	for _, q := range s.quotas {
+	for i, q := range s.quotas {
+		if q.Provider == "" && s.quotaJobs[i].Provider == "codex" && s.quotaJobs[i].Label != "" {
+			q = usage.Quota{Provider: "codex", Label: s.quotaJobs[i].Label, Account: s.jobAccountLocked(i)}
+		}
 		if q.Provider != "" {
 			q.Windows, q.Offer = slices.Clone(q.Windows), slices.Clone(q.Offer)
 			out = append(out, q)

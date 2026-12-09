@@ -3,6 +3,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -153,5 +154,51 @@ func TestAdmissionDoesNotUseAnotherFamilysQuotaAfterReset(t *testing.T) {
 	}
 	if run.Tasks[0].Worker != "agy" {
 		t.Fatalf("worker = %s; another family's quota forced failover", run.Tasks[0].Worker)
+	}
+}
+
+func TestCodexModelBucketSwitchKeepsInfrastructureCooldown(t *testing.T) {
+	ResetProviderCooldowns()
+	t.Cleanup(ResetProviderCooldowns)
+	now := time.Now()
+	var switched []string
+	service, jobs := codexHomeService(t, true, &switched)
+	const model = "gpt-5.3-codex-spark"
+	a, b := codexHomeQuota(jobs[0].Label, 70, now), codexHomeQuota(jobs[1].Label, 0, now)
+	a.Windows = append(a.Windows, usage.Window{LimitID: "spark", LimitModel: model, LeftPercent: 0, ResetsAt: now.Add(time.Hour)})
+	b.Windows = append(b.Windows, usage.Window{LimitID: "spark", LimitModel: model, LeftPercent: 53, ResetsAt: now.Add(time.Hour)})
+	service.publishQuota(0, jobs[0], a, now)
+	service.publishQuota(1, jobs[1], b, now)
+	providerHealth.Mark("codex", "infrastructure failure (timeout)", now.Add(time.Hour))
+	markProviderUnavailable("codex", now.Add(2*time.Hour))
+	markModelLimited("codex", model, "account limit", now.Add(time.Hour))
+
+	r := &Runtime{}
+	r.pollingService.Store(service)
+	ms := &MarshalService{runtime: r, ModelQuotaLeft: func(provider, model string) (int, bool, bool) {
+		q, _ := usage.DispatchQuota(service.Quotas(), provider)
+		left, known := codexHomeLeft(q, model, now)
+		return left, known, q.HasModelSpecificWindows(model)
+	}}
+	if ms.markKnownEmptyFor("codex", model, now) {
+		t.Fatal("Auto still sees the spent account’s model quota")
+	}
+	if !r.workerOutOfLimitFor("codex", model, now) {
+		t.Fatal("switch bypassed the infrastructure cooldown")
+	}
+	if got := service.CodexHomeLabel(); got != jobs[1].Label || modelLimited("codex", model, now) {
+		t.Fatalf("model quota did not switch or old cooldown survived: active=%s", got)
+	}
+	if reason, cooling := providerHealth.Cooling("codex", now); !cooling || reason != "infrastructure failure (timeout)" {
+		t.Fatalf("provider cooldown = %q, %v", reason, cooling)
+	}
+	if notes := service.CodexHomeNotes(); len(notes) != 1 || !strings.Contains(notes[0], model) {
+		t.Fatalf("model switch Activity = %q", notes)
+	}
+	// New readings of the main bucket must not immediately undo this model switch.
+	a.ReadAt = now.Add(time.Second)
+	service.publishQuota(0, jobs[0], a, a.ReadAt)
+	if got := service.CodexHomeLabel(); got != jobs[1].Label {
+		t.Fatalf("main bucket undid model switch: %s", got)
 	}
 }

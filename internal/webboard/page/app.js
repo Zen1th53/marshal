@@ -2252,10 +2252,8 @@
   // reset times ("Claude and GPT weekly spent, resets Nov 26 09:32"), said
   // even while another group has limit left; "" when there is none.
   function spentGroups(quota) { return quota && quota.state === "usable" && quota.reason || ""; }
-  // accountText names a provider account: its label ("~/.codex-2"), plan
-  // and masked email, as "~/.codex-2 · Team · dev…@example.com"; "" when the
-  // provider reported none. The TUI's accountLine is its twin.
-  function accountText(quota) { return [quota.label, quota.plan, quota.email].filter(Boolean).join(" · "); }
+  // Codex accounts are named by their home label.
+  function accountText(quota) { return [quota.label, quota.plan, quota.provider === "codex" ? "" : quota.email].filter(Boolean).join(" · "); }
   // dispatchAccount is the account Marshal's workers run with: the one
   // marked dispatch, else the first.
   function dispatchAccount(accounts) { return accounts.filter(function (q) { return q.dispatch; })[0] || accounts[0]; }
@@ -2280,6 +2278,8 @@
       var cell = link("#team", "", "top-limit");
       cell.appendChild(el("b", "", provider));
       if (main.plan) cell.appendChild(el("span", "plan muted", main.plan));
+      var label = provider === "codex" && main.label ? main.label : "";
+      if (label) cell.appendChild(el("span", "account muted", label));
       var figure = el("span", "num");
       cell.appendChild(figure);
       // The meter is last in the page order and first on screen (CSS order).
@@ -2293,7 +2293,7 @@
         figure.className = "num " + (st.limited ? "tone-bad" : stale ? "tone-warn" : best ? toneClass(leftTone(best.pct)) : "muted");
         // The phone summary says what the desktop cell says: "Limit reached",
         // never a bare "0%".
-        summary[provider] = { text: provider + " " + (st.limited ? limitReached : best ? Math.floor(best.pct) + "%" : "?"), tone: st.limited ? "bad" : stale ? "warn" : best ? leftTone(best.pct) : "" };
+        summary[provider] = { text: provider + (label ? " " + label : "") + " " + (st.limited ? limitReached : best ? Math.floor(best.pct) + "%" : "?"), tone: st.limited ? "bad" : stale ? "warn" : best ? leftTone(best.pct) : "" };
         meter.hidden = !best;
         if (best) setBar(meter, Math.max(0, Math.min(100, best.pct)), st.limited ? "bad" : stale ? "warn" : leftTone(best.pct));
         cell.title = (spentGroups(main) ? spentGroups(main) + "\n" : "") + accounts.map(function (quota) {

@@ -1086,7 +1086,7 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			rows = append(rows, strings.TrimSpace(label+" "+text))
 		}
 		who := l.Provider
-		if account := cleanBoard(accountLine(firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {
+		if account := cleanBoard(accountLine(l.Provider, firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {
 			who += " " + account
 		}
 		heading := []string{"", strings.Trim(who+" "+l.Model, " "), string(l.State), l.Reason}

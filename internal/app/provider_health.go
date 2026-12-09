@@ -12,8 +12,9 @@ import (
 // reassignment and review/verify role selection all read and write it.
 // SQLite persistence is a later step (M3).
 type ProviderHealth struct {
-	mu      sync.RWMutex
-	entries map[string]providerHealthEntry
+	mu         sync.RWMutex
+	entries    map[string]providerHealthEntry
+	codexInfra providerHealthEntry
 	// ramps paces new starts on a provider (or one model of it) after its
 	// limit reset. They are kept apart from entries so a Clear after a
 	// successful verification does not end a ramp half way.
@@ -62,6 +63,13 @@ func (h *ProviderHealth) Mark(provider, reason string, until time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	key := providerHealthKey(provider)
+	if key == "codex" && strings.HasPrefix(reason, "infrastructure failure") {
+		if h.codexInfra.until.After(until) {
+			until = h.codexInfra.until
+		}
+		h.codexInfra = providerHealthEntry{reason: reason, until: until, at: time.Now()}
+		return
+	}
 	if existing, ok := h.entries[key]; ok && existing.until.After(until) {
 		until = existing.until
 	}
@@ -73,15 +81,40 @@ func (h *ProviderHealth) Mark(provider, reason string, until time.Time) {
 func (h *ProviderHealth) MarkedAt(provider string) time.Time {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return h.entries[providerHealthKey(provider)].at
+	e, _ := h.cooldownLocked(provider)
+	return e.at
 }
 
 // CooldownUntil returns the recorded reset time and reason, expired or not.
 func (h *ProviderHealth) CooldownUntil(provider string) (time.Time, string, bool) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	e, ok := h.entries[providerHealthKey(provider)]
+	e, ok := h.cooldownLocked(provider)
 	return e.until, e.reason, ok
+}
+
+func (h *ProviderHealth) cooldownLocked(provider string) (providerHealthEntry, bool) {
+	key := providerHealthKey(provider)
+	e, ok := h.entries[key]
+	if key == "codex" && !h.codexInfra.until.IsZero() && !h.codexInfra.until.Before(e.until) {
+		return h.codexInfra, true
+	}
+	return e, ok
+}
+
+func (h *ProviderHealth) clearCodexQuota() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for key := range h.entries {
+		if key == "codex" || strings.HasPrefix(key, "model:codex/") {
+			delete(h.entries, key)
+		}
+	}
+	for key := range h.ramps {
+		if key == "codex" || strings.HasPrefix(key, "model:codex/") {
+			delete(h.ramps, key)
+		}
+	}
 }
 
 // Cooling reports whether provider is still cooling down at now.
@@ -97,7 +130,11 @@ func (h *ProviderHealth) Cooling(provider string, now time.Time) (string, bool) 
 func (h *ProviderHealth) Clear(provider string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	delete(h.entries, providerHealthKey(provider))
+	key := providerHealthKey(provider)
+	delete(h.entries, key)
+	if key == "codex" {
+		h.codexInfra = providerHealthEntry{}
+	}
 }
 
 // Reset forgets every cooldown and recovery ramp.
@@ -106,6 +143,7 @@ func (h *ProviderHealth) Reset() {
 	defer h.mu.Unlock()
 	h.entries = map[string]providerHealthEntry{}
 	h.ramps = nil
+	h.codexInfra = providerHealthEntry{}
 }
 
 // Recovering reports whether key is coming back from its limit at now: a

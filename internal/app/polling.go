@@ -66,6 +66,9 @@ type PollingService struct {
 	codexActive     string
 	codexStart      string
 	codexNotes      []string
+	codexLastSwitch CodexSwitchNotice
+	codexSwitches   uint64
+	codexAutoModel  string
 	codexAutoSwitch bool
 	setCodexHome    func(dir string)
 

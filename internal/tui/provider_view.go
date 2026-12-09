@@ -332,7 +332,7 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 // dispatchAccountText names the account workers run with: its label, plan
 // and masked email, else its account key, else "".
 func dispatchAccountText(q usage.Quota) string {
-	if account := cleanBoard(accountLine(q.Label, q.Plan, q.Email)); account != "" {
+	if account := cleanBoard(accountLine(q.Provider, q.Label, q.Plan, q.Email)); account != "" {
 		return account
 	}
 	if q.Account != "" {
@@ -344,7 +344,7 @@ func dispatchAccountText(q usage.Quota) string {
 // codexHomeLines gives each home a single row, with the dispatch home first.
 func (v boardVisual) codexHomeLines(accounts []usage.Quota, dispatch usage.Quota, w int) []string {
 	var homes []usage.Quota
-	if dispatch.Label != "" || dispatch.Account != "" || dispatch.Plan != "" || dispatch.Email != "" {
+	if dispatch.Label != "" || dispatch.Account != "" || dispatch.Plan != "" {
 		homes = append(homes, dispatch)
 	}
 	for _, a := range accounts {
@@ -355,20 +355,20 @@ func (v boardVisual) codexHomeLines(accounts []usage.Quota, dispatch usage.Quota
 	if len(homes) == 0 {
 		return nil
 	}
-	available := max(0, w-8) // four two-cell gaps
-	home, plan, account, limit := available/5, available/9, available*2/7, available/5
-	note := available - home - plan - account - limit
+	available := max(0, w-6) // three two-cell gaps
+	home, plan, limit := available/3, available/7, available/3
+	note := available - home - plan - limit
 	cell := func(text string, width int) string {
 		if !v.unicode() {
 			text = hostASCIIText(text)
 		}
 		return PadRight(Truncate(text, width), width)
 	}
-	row := func(h, p, a, l, n string) string {
-		return strings.Join([]string{cell(h, home), cell(p, plan), cell(a, account),
+	row := func(h, p, l, n string) string {
+		return strings.Join([]string{cell(h, home), cell(p, plan),
 			cell(l, limit), cell(n, note)}, "  ")
 	}
-	out := []string{v.sectionHead("Codex homes", -1, w), v.fg("dim", row("home", "plan", "account", "limit", "note"))}
+	out := []string{v.sectionHead("Codex homes", -1, w), v.fg("dim", row("home", "plan", "limit", "note"))}
 	for _, a := range homes {
 		limitText, noteText := limitReason(a), "display only"
 		if a.Account == dispatch.Account {
@@ -382,7 +382,7 @@ func (v boardVisual) codexHomeLines(accounts []usage.Quota, dispatch usage.Quota
 		}
 		out = append(out, row(
 			firstNonEmpty(cleanBoard(a.Label), cleanBoard(a.Account), "—"),
-			firstNonEmpty(cleanBoard(a.Plan), "—"), firstNonEmpty(cleanBoard(a.Email), "—"),
+			firstNonEmpty(cleanBoard(a.Plan), "—"),
 			limitText, v.fg("dim", noteText)))
 	}
 	return out

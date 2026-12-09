@@ -108,6 +108,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `agy-worker-effort` | string | `high` | next worker choice | Default effort for a native agy worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
 | `opencode-worker-model` | string | `none` | next worker choice | Default model for a native opencode worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
 | `opencode-worker-effort` | string | `none` | next worker choice | Default effort for a native opencode worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `codex-home` | start, listed home label | `start` | next Codex launch | The Codex home (account) MARSHAL uses for the Codex limit, Codex workers and the Codex planner, by the label the Team view lists (for example ~/.codex-2). start is the CODEX_HOME MARSHAL was started with, else ~/.codex. A CODEX_HOME given at start wins over a saved choice for that run. Workers and chats already running keep their home. When the home in use has no limit left and another listed home has, MARSHAL uses that one and says so in Activity. |
 
 <!-- settings-table:default:end -->
 
@@ -159,6 +160,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `agy-worker-effort` | string | `high` | next worker choice | Default effort for a native agy worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
 | `opencode-worker-model` | string | `none` | next worker choice | Default model for a native opencode worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
 | `opencode-worker-effort` | string | `none` | next worker choice | Default effort for a native opencode worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `codex-home` | start, listed home label | `start` | next Codex launch | The Codex home (account) MARSHAL uses for the Codex limit, Codex workers and the Codex planner, by the label the Team view lists (for example ~/.codex-2). start is the CODEX_HOME MARSHAL was started with, else ~/.codex. A CODEX_HOME given at start wins over a saved choice for that run. Workers and chats already running keep their home. In the governed edition, only the owner can switch Codex accounts. |
 
 <!-- settings-table:governed:end -->
 

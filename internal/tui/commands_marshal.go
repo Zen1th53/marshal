@@ -3154,7 +3154,7 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 			return w.applyFileSetting(args[0], args[1], actor)
 		}
 		if _, ok := userSettingUsage(args[0]); ok {
-			return w.applyUserSetting(args[0], args[1], actor)
+			return w.applyUserSettingContext(ctx, args[0], args[1], actor)
 		}
 	}
 	if w.runtime == nil || w.runtime.Marshal() == nil {

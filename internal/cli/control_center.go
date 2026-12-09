@@ -277,6 +277,10 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		env = append(env, tmux.WebOpenEnv+"=")
 	}
 
+	if _, set := os.LookupEnv("CODEX_HOME"); !set {
+		env = append(env, "CODEX_HOME=")
+	}
+
 	return c.superviseControlCentre(ctx, root, sessionName, exe, env, cmd)
 }
 

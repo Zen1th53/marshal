@@ -96,10 +96,12 @@ func quotaForDisplay(quotas []usage.Quota, provider string, now time.Time) (usag
 	return usage.DispatchQuota(quotas, provider)
 }
 
-// accountLine names a provider account for a person: its label, plan and
-// already masked email, as "~/.codex-2 · Team · dev…@example.com"; "" when
-// none is known. The Web Board's accountText is its twin.
-func accountLine(label, plan, email string) string {
+// accountLine shows the account label and plan. Other providers may include
+// their masked email, matching the Web Board account details.
+func accountLine(provider, label, plan, email string) string {
+	if provider == "codex" {
+		email = ""
+	}
 	var parts []string
 	for _, p := range []string{label, plan, email} {
 		if p = strings.TrimSpace(p); p != "" {

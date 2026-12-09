@@ -664,6 +664,7 @@ func (r *Runtime) workerOutOfLimitFor(provider, model string, now time.Time) boo
 		used, _ = flexibleWorkerModel(context.Background(), r.store, provider, "", now)
 	}
 	used = usedModel(provider, used)
+	r.switchCodexHomeForDispatch(provider, used, now)
 	if isProviderUnavailable(provider, now) {
 		room := false
 		if r != nil && used != "" {

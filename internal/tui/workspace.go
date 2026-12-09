@@ -39,6 +39,9 @@ type Workspace struct {
 	hostTaskObserver sync.Once
 	hostTaskIDs      map[string]bool
 	executionClient  control.Client
+	hostCodexAccount codexAccountClient
+	hostCodexMu      sync.Mutex
+	hostCodexNotice  string
 
 	settingNotices map[string]bool
 	// marshalLive is marshal once it exists, for lock-free readers.
@@ -876,7 +879,9 @@ func (w *Workspace) ExecuteCommand(ctx context.Context, line string) (string, er
 func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if w.polling == nil {
+	if w.hostCodexAccount != nil {
+		w.startBackground(ctx, w.observeHostCodexAccount)
+	} else if w.polling == nil {
 		w.startUsage(ctx)
 	} else {
 		w.startBackground(ctx, w.observePolling)
