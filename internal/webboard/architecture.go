@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -146,8 +149,81 @@ func (s *Server) serveArchitectureReview(w http.ResponseWriter, q *http.Request)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, struct {
-		Key      string `json:"key"`
-		ReadOnly bool   `json:"readOnly"`
-		URL      string `json:"url"`
-	}{reviewKey(url), readOnly, url})
+		Key      string       `json:"key"`
+		ReadOnly bool         `json:"readOnly"`
+		URL      string       `json:"url"`
+		Rules    []ReviewRule `json:"rules,omitempty"`
+	}{reviewKey(url), readOnly, url, s.reviewRules(q.Context(), url)})
+}
+
+// ReviewRule is one rule of the architecture a review shows, as the Accept
+// screen lists it. Status is projectcontext.RuleConfirmed for a rule that
+// restates a memory record the owner confirmed and binds through it,
+// projectcontext.RuleBinding for a rule of the architecture itself that
+// restates no confirmed record, or projectcontext.RuleSuggested for one that
+// restates a memory record the owner has not confirmed and does not bind.
+type ReviewRule struct {
+	Text   string `json:"text"`
+	Status string `json:"status"`
+}
+
+// reviewRulesLimit bounds the review state the Board reads for its rules.
+const reviewRulesLimit = 16 << 20
+
+// reviewRulesClient reads the live review on this machine only: no proxy, no
+// redirect, a short wait.
+var reviewRulesClient = &http.Client{
+	Timeout:       2 * time.Second,
+	Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// reviewRules lists the rules of the architecture the live review at address
+// shows, each marked confirmed, binding or suggested, read from the review itself so
+// the list is exactly what the owner accepts there. It is nil when the review
+// cannot be read: the review page still lists its rules.
+func (s *Server) reviewRules(ctx context.Context, address string) []ReviewRule {
+	if !reviewAddress.MatchString(address) {
+		return nil
+	}
+	origin, token, _ := strings.Cut(address, "/?token=")
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/api/review", nil)
+	if err != nil {
+		return nil
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	response, err := reviewRulesClient.Do(request)
+	if err != nil {
+		return nil
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil
+	}
+	var state struct {
+		Architecture struct {
+			Constraints []string `json:"constraints"`
+			// projectcontext.ConfirmedRulesKey.
+			Confirmed []string `json:"confirmed_constraints"`
+		} `json:"architecture"`
+	}
+	if json.NewDecoder(io.LimitReader(response.Body, reviewRulesLimit)).Decode(&state) != nil {
+		return nil
+	}
+	return ReviewRules(state.Architecture.Constraints, state.Architecture.Confirmed...)
+}
+
+// ReviewRules marks each rule a review lists as confirmed, binding or
+// suggested. confirmed are the rules the review itself names as confirmed
+// (projectcontext.ConfirmedRulesKey); with none given, no rule is confirmed.
+func ReviewRules(constraints []string, confirmed ...string) []ReviewRule {
+	rules := make([]ReviewRule, 0, len(constraints))
+	for _, shown := range constraints {
+		text, status := projectcontext.RuleStatus(shown, confirmed...)
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		rules = append(rules, ReviewRule{Text: text, Status: status})
+	}
+	return rules
 }

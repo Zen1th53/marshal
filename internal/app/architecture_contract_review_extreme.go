@@ -4,10 +4,14 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"sync"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 // StartArchitectureReviewFromContract opens the browser review on the live
@@ -28,12 +32,15 @@ func (r *Runtime) StartArchitectureReviewFromContract(ctx context.Context, provi
 	}
 	var pendingContract projectcontext.Contract
 	digest := ""
-	pending, found, err := r.store.ReadPendingProjectContract(ctx, binding, launch)
+	// A record the owner confirmed while the revision waited is picked up
+	// first, so the page shows the revision the Accept will apply.
+	pending, found, _, err := r.waitingRevision(ctx, binding, launch)
 	if err != nil {
 		return nil, false, err
 	}
 	if found {
 		pendingContract, digest = pending.Contract, pending.Digest
+		r.guardWaitingRevision(binding, launch, digest, &hooks)
 	} else if acceptedErr == nil {
 		pendingContract, digest = accepted.Contract, accepted.Digest
 		hooks.currentContract = true
@@ -51,7 +58,7 @@ func (r *Runtime) StartArchitectureReviewFromContract(ctx context.Context, provi
 			return nil, true, err
 		}
 	}
-	seed, err := contractReviewSeedFor(r.labelSuggestedInvariants(ctx, pendingContract), digest, language, base)
+	seed, err := r.contractReviewSeed(ctx, pendingContract, digest, language, base)
 	if err != nil {
 		return nil, true, err
 	}
@@ -65,10 +72,77 @@ func (r *Runtime) StartArchitectureReviewFromContract(ctx context.Context, provi
 		if readErr != nil && !errors.Is(readErr, projectcontext.ErrReviewPending) {
 			return nil, readErr
 		}
-		return contractReviewSeedFor(r.labelSuggestedInvariants(ctx, next.Contract), next.Digest, language, current.Contract)
+		return r.contractReviewSeed(ctx, next.Contract, next.Digest, language, current.Contract)
 	}
 	session, err = r.StartArchitectureReviewForSession(ctx, provider, "", sessionID, hooks)
 	return session, true, err
+}
+
+// ArchitectureRuleConfirmedNote is shown on a review page, and refuses its
+// Accept, once the revision it shows was refreshed: the owner accepts only
+// what a page shows.
+const ArchitectureRuleConfirmedNote = "A memory record you confirmed, retired or corrected changed which rules of this revision are confirmed. Open the architecture again to review the updated revision, then press Accept."
+
+// waitingRevision reads the revision that waits for the owner's Accept after
+// letting it pick up a memory record the owner confirmed since it was drafted,
+// or retired or corrected after that (store.RefreshPendingProjectContract). refreshed is true when that replaced
+// the waiting draft just now. A refresh that fails changes nothing: the
+// waiting draft is read as it is.
+func (r *Runtime) waitingRevision(ctx context.Context, binding projectcontext.ProjectBinding, launch string) (pending store.PendingProjectContract, found, refreshed bool, err error) {
+	if next, done, refreshErr := r.store.RefreshPendingProjectContract(ctx, binding, launch, r.projectContractOwnerAudience, time.Now().UTC()); refreshErr == nil && done {
+		return next, true, true, nil
+	}
+	pending, found, err = r.store.ReadPendingProjectContract(ctx, binding, launch)
+	return pending, found, false, err
+}
+
+// guardWaitingRevision keeps an open review page honest when the owner
+// confirms, retires or corrects a memory record while its revision waits: the page's own checks
+// (AcceptBlocked on every read, BeforeAccept inside the Accept) refresh the
+// waiting revision, and a page that shows the draft from before the refresh
+// says so and cannot be accepted. digest is the draft the page was built from.
+func (r *Runtime) guardWaitingRevision(binding projectcontext.ProjectBinding, launch, digest string, hooks *ArchitectureReviewHooks) {
+	blocked, before, changed := hooks.AcceptBlocked, hooks.BeforeAccept, hooks.Changed
+	var mu sync.Mutex
+	var at time.Time
+	stale := false
+	check := func(ctx context.Context, force bool) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if stale || !force && !at.IsZero() && time.Since(at) < 2*time.Second {
+			return stale
+		}
+		at = time.Now()
+		pending, found, refreshed, err := r.waitingRevision(ctx, binding, launch)
+		if err == nil && found && pending.MemoryRefreshed && pending.Digest != digest {
+			stale = true
+		}
+		if refreshed && changed != nil {
+			// Not under this lock or a caller's: the workspace only repaints.
+			go changed()
+		}
+		return stale
+	}
+	hooks.AcceptBlocked = func() string {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if check(ctx, false) {
+			return ArchitectureRuleConfirmedNote
+		}
+		if blocked != nil {
+			return blocked()
+		}
+		return ""
+	}
+	hooks.BeforeAccept = func(ctx context.Context, state json.RawMessage) error {
+		if check(ctx, true) {
+			return errors.New(ArchitectureRuleConfirmedNote)
+		}
+		if before != nil {
+			return before(ctx, state)
+		}
+		return nil
+	}
 }
 
 // AcceptedArchitecture is the accepted project contract's revision and
@@ -114,7 +188,7 @@ func (r *Runtime) StartAcceptedArchitectureReview(ctx context.Context, provider,
 	if err != nil {
 		return nil, err
 	}
-	seed, err := contractReviewSeedFor(r.labelSuggestedInvariants(ctx, accepted.Contract), accepted.Digest, language, base)
+	seed, err := r.contractReviewSeed(ctx, accepted.Contract, accepted.Digest, language, base)
 	if err != nil {
 		return nil, err
 	}
@@ -142,4 +216,32 @@ func (r *Runtime) labelSuggestedInvariants(ctx context.Context, c projectcontext
 	}
 	c.Invariants = labeled
 	return c
+}
+
+// confirmedInvariants are the rules of c, as written, that are confirmed: each
+// restates a memory record the owner confirmed that is in force now
+// (store.ConfirmedProjectInvariants). A rule shown as suggested is never one.
+func (r *Runtime) confirmedInvariants(ctx context.Context, c projectcontext.Contract) []string {
+	if r == nil || r.store == nil || len(c.Invariants) == 0 {
+		return nil
+	}
+	confirmed, err := r.store.ConfirmedProjectInvariants(ctx, r.ProjectID(), c.Invariants)
+	if err != nil || len(confirmed) == 0 {
+		return nil
+	}
+	rules := []string{}
+	for i, rule := range c.Invariants {
+		if _, ok := confirmed[i]; ok {
+			rules = append(rules, rule)
+		}
+	}
+	return rules
+}
+
+// contractReviewSeed draws contract c for the Accept screen with each rule's
+// standing: suggested rules are labelled (labelSuggestedInvariants) and
+// confirmed ones are listed (confirmedInvariants); every other rule binds as
+// the architecture's own.
+func (r *Runtime) contractReviewSeed(ctx context.Context, c projectcontext.Contract, digest, language string, base projectcontext.Contract) (*contractReviewSeed, error) {
+	return contractReviewSeedWithRules(r.labelSuggestedInvariants(ctx, c), r.confirmedInvariants(ctx, c), digest, language, base)
 }

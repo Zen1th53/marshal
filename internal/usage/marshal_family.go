@@ -1,6 +1,9 @@
 package usage
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // The Marshal on agy runs one model family (Gemini 4 Neon) whatever agy's
 // other families have left. One rule decides whether such a provider can
@@ -17,6 +20,25 @@ func MarshalFamilyModel(provider string) string {
 		return "gemini-4-neon-high"
 	}
 	return ""
+}
+
+// MarshalWindows is the windows of the model groups Marshal would use on a
+// provider: every window that limits one of models (the model its planner
+// runs there and the model its workers run), by the rule dispatch applies
+// (ModelWindows). The Board's headline for the provider is the tightest of
+// these; a window of any other group never decides it. A model the quota
+// cannot place adds nothing.
+func (q Quota) MarshalWindows(models ...string) []Window {
+	var out []Window
+	for _, model := range models {
+		wins, _ := q.ModelWindows(model)
+		for _, w := range wins {
+			if !slices.Contains(out, w) {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
 }
 
 // FamilyRoomAfter reports whether q, a current reading of a per-family

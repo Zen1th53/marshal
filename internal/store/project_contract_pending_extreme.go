@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
@@ -19,10 +20,14 @@ import (
 // bound by RecordProjectContractInstruction.
 type PendingProjectContract struct {
 	Occurrence string
-	Launch     string
-	ID         string
-	Revision   int64
-	Digest     string
+	// MemoryRefreshed: Marshal offered this draft itself, in place of the one
+	// that waited, after the owner confirmed a memory record one of its rules
+	// restates (RefreshPendingProjectContract).
+	MemoryRefreshed bool
+	Launch          string
+	ID              string
+	Revision        int64
+	Digest          string
 	// Purpose is the contract's purpose, its one-line summary.
 	Purpose string
 	// Submitted is when the draft was admitted.
@@ -126,7 +131,7 @@ func (s *Store) ReadPendingProjectContract(ctx context.Context, project projectc
 		return PendingProjectContract{}, false, nil
 	}
 	at, _ := time.Parse(time.RFC3339Nano, found.at)
-	return PendingProjectContract{Occurrence: found.id, Launch: found.launch, ID: c.ID, Revision: c.Revision, Digest: digest, Purpose: strings.TrimSpace(c.Purpose), Submitted: at, Contract: c}, true, nil
+	return PendingProjectContract{Occurrence: found.id, MemoryRefreshed: strings.HasPrefix(found.id, memoryRefreshPrefix), Launch: found.launch, ID: c.ID, Revision: c.Revision, Digest: digest, Purpose: strings.TrimSpace(c.Purpose), Submitted: at, Contract: c}, true, nil
 }
 
 func noSuchTable(err error) bool {
@@ -167,4 +172,141 @@ func (s *Store) ProjectContractProposalOutcome(ctx context.Context, project proj
 		}
 	}
 	return "", "", false, rows.Err()
+}
+
+// memoryRefreshPrefix starts the occurrence ID of a refreshed draft.
+const memoryRefreshPrefix = "refresh:"
+
+// confirmedRuleReason is the reason a reference carries when the owner
+// confirmed its record while the revision that restates it waited for Accept.
+const confirmedRuleReason = "Confirmed by the owner while this revision waited for Accept; the architecture rule that restates it is binding."
+
+// confirmedRuleOccurrence names that confirmation as the reference's acceptance.
+const confirmedRuleOccurrence = "owner-memory-confirmed-rule"
+
+// RefreshPendingProjectContract makes the revision that waits for the owner's
+// Accept (ReadPendingProjectContract) pick up a memory record the owner
+// confirmed since it was drafted, when one of its rules restates that record:
+// the rule was shown as suggested and is confirmed now. The revision is
+// re-based onto the current confirmed memory, the record is required as a
+// binding constraint, and the result is journalled as the newest draft of the
+// same launch. A record bound that way that the owner retired or corrected
+// since is picked up the same way: it no longer binds (bindConfirmedRules).
+// The refreshed digest differs from the waiting one, so a review page built
+// from the older draft is refused by the Accept digest check until it shows
+// the refreshed revision. refreshed is false, and nothing is written, when no
+// revision waits or no such change touched one of its rules: any other memory
+// change is re-based when the Accept is applied, and a rule change that lands
+// only then is offered there. audienceFor gives the project contract owner
+// audience of the draft's owner.
+func (s *Store) RefreshPendingProjectContract(ctx context.Context, project projectcontext.ProjectBinding, launch string, audienceFor func(context.Context, string) (ProjectContextAudience, error), now time.Time) (pending PendingProjectContract, refreshed bool, err error) {
+	if s == nil || s.db == nil || audienceFor == nil || now.IsZero() {
+		return PendingProjectContract{}, false, projectcontext.ErrInvalid
+	}
+	pending, found, err := s.ReadPendingProjectContract(ctx, project, launch)
+	if err != nil || !found || len(pending.Contract.Invariants) == 0 {
+		return pending, false, err
+	}
+	seen, err := readMCPProposal(ctx, s.db, project.StorageID, pending.Occurrence)
+	if err != nil {
+		return pending, false, err
+	}
+	// The audience reads the store; it is resolved before the write
+	// transaction, which then re-reads the exact same draft.
+	audience, err := audienceFor(ctx, seen.Owner)
+	if err != nil {
+		return pending, false, err
+	}
+	if audience.Worker || audience.Actor != seen.Owner {
+		return pending, false, projectcontext.ErrInvalid
+	}
+	// Nothing was confirmed or retired since the draft: nothing to refresh,
+	// and nothing is written. This is every read but the one after a change.
+	if _, current, err := s.ProjectContractInventory(ctx, project, audience); err != nil || current == pending.Contract.ReviewedInventoryDigest {
+		return pending, false, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return pending, false, err
+	}
+	defer tx.Rollback()
+	// The draft, the memory and the offer are one transaction: a draft or a
+	// record that changes under it fails the write, and nothing is offered.
+	draft, err := readMCPProposal(ctx, tx, project.StorageID, seen.ID)
+	if err != nil {
+		return pending, false, err
+	}
+	if draft.Digest != seen.Digest || draft.State != "admitted" && draft.State != "answer_accepted" {
+		// Being applied or settled meanwhile: nothing to refresh.
+		return pending, false, nil
+	}
+	var sub ProjectContractSubmission
+	if json.Unmarshal([]byte(draft.Payload), &sub) != nil || sub.Action != "project-contract" {
+		return pending, false, nil
+	}
+	c, err := sub.Contract.Canonical()
+	if err != nil || c.Project != project {
+		return pending, false, nil
+	}
+	if digest, derr := c.CanonicalDigest(); derr != nil || digest != pending.Digest {
+		return pending, false, nil
+	}
+	rebased, changed, _, err := rebaseProjectContractTx(ctx, tx, c, audience)
+	if err != nil || !changed {
+		return pending, false, err
+	}
+	inventory, err := readProjectContractInventory(ctx, tx, project, audience)
+	if err != nil {
+		return pending, false, err
+	}
+	// The same settlement the Accept makes (ApplyOwnerAcceptedProjectContract):
+	// a rule confirmed since the draft binds, and one whose record the owner
+	// retired or corrected since no longer does.
+	rebased, bound, withdrawn, altered := bindConfirmedRules(c, rebased, inventory)
+	if !altered {
+		return pending, false, nil
+	}
+	if rebased, err = rebased.Canonical(); err != nil {
+		return pending, false, err
+	}
+	digest, err := rebased.CanonicalDigest()
+	if err != nil {
+		return pending, false, err
+	}
+	sub.Contract = rebased
+	payload, err := json.Marshal(sub)
+	if err != nil {
+		return pending, false, err
+	}
+	if len(payload) > projectcontext.MaximumContractSubmissionBytes {
+		// It cannot be offered; the Accept-time re-base still applies.
+		return pending, false, nil
+	}
+	// One offer per waiting draft and result: an identical contract the
+	// planner submits later is its own draft, never mistaken for this one.
+	key := mcpPayloadDigest(draft.ID + "\x00" + digest)[:32]
+	offered := MCPProposal{ID: memoryRefreshPrefix + key, Launch: draft.Launch, Owner: draft.Owner, Provider: draft.Provider, Submission: "memory-refresh-" + key, Payload: string(payload)}
+	_, created, err := s.admitMCPProposalTx(ctx, tx, project.StorageID, offered)
+	if err != nil {
+		return pending, false, err
+	}
+	if !created {
+		// This draft was refreshed to this result before, and the offer is
+		// settled or replaced since: it does not wait again.
+		return pending, false, nil
+	}
+	if err = s.AppendEvent(ctx, tx, model.Event{ID: "project-contract-memory-refresh-offered-" + key, Type: "PROJECT_CONTRACT_MEMORY_REFRESH_OFFERED", ProjectID: project.StorageID, Timestamp: now.UTC(), Data: map[string]any{"draft_occurrence": draft.ID, "offered_occurrence": offered.ID, "waiting_digest": pending.Digest, "offered_digest": digest, "revision": rebased.Revision, "confirmed_rules": bound, "withdrawn_rules": withdrawn}}); err != nil {
+		return pending, false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return pending, false, err
+	}
+	next, found, err := s.ReadPendingProjectContract(ctx, project, launch)
+	if err != nil {
+		return pending, false, err
+	}
+	if !found || next.Digest != digest {
+		return pending, false, model.ErrConflict
+	}
+	return next, true, nil
 }

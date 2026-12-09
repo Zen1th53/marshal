@@ -1934,9 +1934,54 @@
     $("aw-help-btn").hidden = !shown;
     if (!shown) { $("aw-help").hidden = true; $("aw-help-btn").setAttribute("aria-expanded", "false"); }
   }
+  // The rules of the architecture under review, listed on the Accept screen:
+  // each is marked confirmed (it restates a memory record you confirmed, and
+  // binds), binding (the architecture's own rule; it restates no confirmed
+  // record) or suggested (it restates a memory record you have not confirmed,
+  // and does not bind until you confirm it).
+  var arvRulesBox = null;
+  function arvRules(rules) {
+    var box = arvRulesBox;
+    var list = Array.isArray(rules) ? rules.filter(function (r) { return r && r.text; }) : [];
+    if (!box) {
+      if (!list.length) return;
+      // Built here, under the review's note and above its frame.
+      box = arvRulesBox = el("details", "ar-review-rules");
+      var note = $("ar-review-note");
+      note.parentNode.insertBefore(box, note.nextSibling);
+    }
+    clear(box);
+    box.hidden = !list.length;
+    if (!list.length) return;
+    var suggested = list.filter(function (r) { return r.status === "suggested"; }).length;
+    var confirmed = list.filter(function (r) { return r.status === "confirmed"; }).length;
+    var binding = list.length - suggested - confirmed;
+    var counts = [];
+    if (confirmed) counts.push(confirmed + " confirmed");
+    if (binding) counts.push(binding + " binding");
+    if (suggested) counts.push(suggested + " suggested (not confirmed)");
+    box.appendChild(el("summary", "", "Rules of this architecture: " + counts.join(", ")));
+    // A suggested rule needs the owner's eye before Accept: show the list.
+    box.open = suggested > 0;
+    var ul = el("ul", "plain");
+    list.forEach(function (r) {
+      var isSuggested = r.status === "suggested";
+      var li = el("li");
+      // Only a rule that restates a record you confirmed is "Confirmed".
+      var isConfirmed = r.status === "confirmed";
+      li.appendChild(el("strong", isSuggested ? "tone-warn" : isConfirmed ? "tone-ok" : "", isSuggested ? "Suggested (not confirmed)" : isConfirmed ? "Confirmed" : "Binding"));
+      li.appendChild(document.createTextNode(" " + r.text));
+      if (isSuggested) li.appendChild(el("small", "muted", " It does not bind until you confirm its memory record in Memory."));
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+  }
+
   function arvShow(url, note) {
     var viewport = $("ar-review-viewport");
     var old = $("ar-review-frame");
+    // The rules belong to the review that was shown: a new one lists its own.
+    arvRules(null);
     if (!url) arvFull(false);
     if (old) old.remove();
     viewport.style?.removeProperty?.("--review-height");
@@ -1996,6 +2041,7 @@
       arvKey = key;
       var gone = frame && frame.architecture && frame.architecture.withdrawn;
       arvShow(x.d.url, x.d.readOnly ? "The accepted architecture, read only." : gone ? gone : "Review, comment and accept here.");
+      arvRules(x.d.rules);
     }).catch(function () { /* Retry the lookup while the review is announced. */ }).finally(function () {
       if (arvAsking !== request) return;
       arvAsking = null;
@@ -2175,19 +2221,30 @@
     });
     return best;
   }
-  // limitStanding is the one reading of a provider account that the header and
-  // the Team badge share: its tightest window (lowest % left), whether that
-  // window gates work, and whether the reading is stale (labelled, never
-  // dropping a window).
+  // limitStanding is the one reading of a provider account that the header,
+  // the phone summary and the Team badge share. It draws the view model's
+  // headline rule (vm.ProviderLimits.Headline) on the page's clock between
+  // frames: the tightest window (lowest % left) among the model groups the
+  // Marshal would use, which the view model marks (a row with otherModel set
+  // never decides it); whether the provider has no limit left (that window is
+  // spent, or the view model says the provider is out); and whether the
+  // reading is stale (labelled, never dropping a window).
   function limitStanding(main, now) {
     var best = tightestLimit([main], now);
     var stale = !!best && (best.expired || quotaStale(best.quota, now));
-    return { best: best, stale: stale, limited: !!best && !best.expired && best.pct === 0 };
+    return { best: best, stale: stale, limited: (!!best && !best.expired && best.pct === 0) || main.state === "out" };
   }
+  // limitReached is what every surface says of a provider with no limit left:
+  // the header, the phone summary and the Team badge (vm.LimitReached).
+  var limitReached = "Limit reached";
   function limitReachedText(best) {
-    var at = Date.parse(best.row.resetsAt);
-    return "Limit reached" + (at ? " · resets at " + when(best.row.resetsAt) : "");
+    var at = best && best.pct === 0 && Date.parse(best.row.resetsAt);
+    return limitReached + (at ? " · resets at " + when(best.row.resetsAt) : "");
   }
+  // spentGroups is the spent model groups the view model names with their
+  // reset times ("Claude and GPT weekly spent, resets Nov 26 09:32"), said
+  // even while another group has limit left; "" when there is none.
+  function spentGroups(quota) { return quota && quota.state === "usable" && quota.reason || ""; }
   // accountText names a provider account: its label ("~/.codex-2"), plan
   // and masked email, as "~/.codex-2 · Team · dev…@example.com"; "" when the
   // provider reported none. The TUI's accountLine is its twin.
@@ -2224,13 +2281,15 @@
       strip.appendChild(cell);
       headerLimitClocks.push(function (now) {
         var st = limitStanding(main, now), best = st.best, stale = st.stale;
-        var words = !best ? unknownLimit(main) : st.limited ? limitReachedText(best) : headerWords(main, best, stale, now);
+        var words = st.limited ? limitReachedText(best) : !best ? unknownLimit(main) : headerWords(main, best, stale, now);
         figure.textContent = words + (stale ? " · Stale" : "");
         figure.className = "num " + (st.limited ? "tone-bad" : stale ? "tone-warn" : best ? toneClass(leftTone(best.pct)) : "muted");
-        summary[provider] = { text: provider + " " + (best ? Math.floor(best.pct) + "%" : "?"), tone: st.limited ? "bad" : stale ? "warn" : best ? leftTone(best.pct) : "" };
+        // The phone summary says what the desktop cell says: "Limit reached",
+        // never a bare "0%".
+        summary[provider] = { text: provider + " " + (st.limited ? limitReached : best ? Math.floor(best.pct) + "%" : "?"), tone: st.limited ? "bad" : stale ? "warn" : best ? leftTone(best.pct) : "" };
         meter.hidden = !best;
         if (best) setBar(meter, Math.max(0, Math.min(100, best.pct)), st.limited ? "bad" : stale ? "warn" : leftTone(best.pct));
-        cell.title = accounts.map(function (quota) {
+        cell.title = (spentGroups(main) ? spentGroups(main) + "\n" : "") + accounts.map(function (quota) {
           var tight = tightestLimit([quota], now);
           var line = (accountText(quota) || quota.account || provider) + " — " +
             (tight ? (quota.rows || []).filter(function (r) { return limitPercent(r) >= 0; }).map(function (r) {
@@ -2369,8 +2428,7 @@
     var mine = accounts.length ? [dispatchAccount(accounts)] : [];
     var st = mine.length ? limitStanding(mine[0], now) : { best: null };
     if (st.limited) return { text: limitReachedText(st.best), tone: "bad" };
-    if (extra && extra.out) return { text: "Limit reached", tone: "bad" };
-    if (mine.some(function (q) { return q.state === "out"; })) return { text: "Limit reached", tone: "bad" };
+    if (extra && extra.out) return { text: limitReached, tone: "bad" };
     if (st.stale) return { text: "Ready · reading is stale", tone: "warn" };
     return { text: "Ready", tone: "ok" };
   }
@@ -2419,8 +2477,10 @@
   function teamWorkerCard(w, accounts) {
     var disp = accounts.length ? dispatchAccount(accounts) : undefined;
     var problems = [];
-    if (w.reason && !(disp && disp.reason === w.reason)) problems.push("⚠ " + w.reason);
-    else if (disp && disp.reason && disp.state !== "out") problems.push(disp.reason);
+    // The limits reason may add the spent model groups to the worker's own.
+    var same = !!(disp && disp.reason && w.reason && disp.reason.indexOf(w.reason) === 0);
+    if (w.reason && !same) problems.push("⚠ " + w.reason);
+    if (disp && disp.reason && disp.state !== "out" && (same || !w.reason || disp.state === "usable")) problems.push(disp.reason);
     var tag = w.tag && !/^(not installed|not signed in|not checked)$/.test(w.tag) ? w.tag.replace(/^(\d+) lanes?$/, function (all, n) { return plural(+n, "worker") + " running"; }) : "";
     return teamCard({ name: w.provider, glyph: w.glyph, role: "Worker", model: disp && disp.model, tag: tag, accounts: accounts,
       worker: w, problems: problems, facts: teamProviderFacts(w, accounts) });
@@ -2444,7 +2504,7 @@
       detail.push(el("p", "muted", bound ? "Connected to the Marshal's chat" + (f.chat.restarts ? " · restarted " + plural(f.chat.restarts, "time") : "") : "Not connected to the Marshal's chat"));
       var card = teamCard({ name: m.provider, role: "Marshal", model: m.model, effort: m.effort, doing: m.doing, accounts: marshalLimits, fallbackRows: rows,
         worker: marshalWorker, extra: { out: m.limit5hPct === 0 || m.weeklyPct === 0 }, contextPct: m.contextPct, contextWindow: m.contextWindow, contextUsed: m.contextUsed, tag: m.inUse ? "In use" : "Idle",
-        problems: bound ? [] : ["⚠ Not connected to the Marshal's chat"],
+        problems: (bound ? [] : ["⚠ Not connected to the Marshal's chat"]).concat(spentGroups(marshalLimits.length ? dispatchAccount(marshalLimits) : null) || []),
         facts: marshalWorker ? teamProviderFacts(marshalWorker, marshalLimits) : null, detailRows: detail });
       ul.appendChild(card);
     }
