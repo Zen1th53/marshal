@@ -74,7 +74,7 @@ func TestControlCenterPersonalNonGitFolderOpensBoard(t *testing.T) {
 func TestGitProjectIsNotSizeWalkedAtLaunch(t *testing.T) {
 	repo := gitDirectory(t)
 	sparseFile(t, filepath.Join(repo, "archive.zip"), 2<<30)
-	if execution.CheckWorkspaceSize(context.Background(), repo, true) == nil {
+	if execution.CheckWorkspaceSize(context.Background(), repo, false) == nil {
 		t.Fatal("the sparse project did not reach the limit")
 	}
 	var out, errBuf bytes.Buffer
