@@ -54,12 +54,13 @@
     </select>
   </label>
   <div class="seg" role="group" aria-label="Theme">
-    <button id="theme-system" type="button" aria-pressed="false" aria-label="Follow the system theme">Follow system</button>
-    <button id="theme-light" type="button" aria-pressed="false">Light</button>
-    <button id="theme-dark" type="button" aria-pressed="false">Dark</button>
+    <button id="theme-system" type="button" data-theme-choice="system" aria-pressed="false" aria-label="Follow the system theme">Follow system</button>
+    <button id="theme-light" type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+    <button id="theme-dark" type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
   </div>
   <time id="t-clock" class="clock"></time>
   <a class="gear" href="#settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></a>
+  <button id="limits-toggle" class="limits-toggle" type="button" aria-expanded="false" aria-controls="t-limits" hidden><span class="lt-lbl">Limits</span> <span id="lt-text" class="lt-text"></span></button>
   <div id="t-limits" class="top-limits" role="group" aria-label="Provider limits"></div>
 </header>
 
@@ -118,6 +119,17 @@
     </section>
     <div id="home-empty" class="empty" hidden></div>
 
+    <section id="home-progress" class="panel progress" aria-label="Progress" hidden>
+      <div id="prog-head" class="prog-head">
+        <p id="prog-lead" class="lead"></p>
+        <section id="run-controls" class="acts" aria-label="Run controls" hidden></section>
+      </div>
+      <div id="home-bar-row" class="barrow" hidden>
+        <div id="home-bar" class="bar" role="progressbar" aria-label="Tasks completed" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+      </div>
+      <p id="nums" class="nums"></p>
+    </section>
+
     <div id="home-facts" class="twin" hidden>
       <section class="panel fact" aria-labelledby="h-fact-marshal">
         <h2 id="h-fact-marshal" class="lbl">The Marshal</h2>
@@ -130,17 +142,6 @@
         <p id="fact-work-sub" class="sub"></p>
       </section>
     </div>
-
-    <section id="home-progress" class="panel progress" aria-label="Progress" hidden>
-      <div id="prog-head" class="prog-head">
-        <p id="prog-lead" class="lead"></p>
-        <section id="run-controls" class="acts" aria-label="Run controls" hidden></section>
-      </div>
-      <div id="home-bar-row" class="barrow" hidden>
-        <div id="home-bar" class="bar" role="progressbar" aria-label="Tasks completed" aria-valuemin="0" aria-valuemax="100"><span></span></div>
-      </div>
-      <p id="nums" class="nums"></p>
-    </section>
 
     <!-- A Marshal question that waits for an answer: the composer sits in
          the needs-you card and the card goes first (see placeSays). -->
@@ -184,7 +185,7 @@
 
   <!-- Work -->
   <section id="s-work" class="sect" aria-labelledby="h-work" hidden>
-    <div class="sect-head"><h1 id="h-work">Work</h1><span id="work-sum" class="muted"></span></div>
+    <div class="sect-head"><h1 id="h-work">Work</h1><p class="muted sect-sub">Every task in the run: who builds it and where it stands. <span id="work-sum"></span></p></div>
     <div id="work-run-slot"></div>
     <ol id="stages" class="stages" aria-label="Stages"></ol>
     <div id="controls" class="acts controls" hidden></div>
@@ -196,7 +197,7 @@
         <div class="tablewrap">
           <table class="tasks">
             <caption class="sr">Tasks</caption>
-            <thead><tr><th scope="col">Task</th><th scope="col">Title</th><th scope="col">Worker</th><th scope="col">State</th><th scope="col" class="num"><span class="sr">Running for</span></th></tr></thead>
+            <thead><tr><th scope="col">Task</th><th scope="col">Worker</th><th scope="col">State</th></tr></thead>
             <tbody id="task-rows"></tbody>
           </table>
           <p id="task-none" class="muted" hidden>No task in this filter.</p>
@@ -235,7 +236,7 @@
       <h2 id="h-lanes" class="lbl">Workers now</h2>
       <div class="tablewrap">
         <table class="lanes">
-          <thead><tr><th scope="col">Lane</th><th scope="col">Model</th><th scope="col">Doing</th><th scope="col">Step</th><th scope="col" class="num">Running</th><th scope="col" class="num">Last signal</th></tr></thead>
+          <thead><tr><th scope="col">Worker</th><th scope="col">Model</th><th scope="col">Doing</th><th scope="col">Step</th><th scope="col" class="num">Running</th><th scope="col" class="num">Last signal</th></tr></thead>
           <tbody id="la-rows"></tbody>
         </table>
       </div>
@@ -245,13 +246,13 @@
 
   <!-- Architecture -->
   <section id="s-architecture" class="sect" aria-labelledby="h-arch" hidden>
-    <div class="sect-head"><h1 id="h-arch">Architecture</h1></div>
+    <div class="sect-head"><h1 id="h-arch">Architecture</h1><p class="muted sect-sub">The accepted map of the project, and the review of a new proposal.</p></div>
     <div id="ar-acts" class="acts"></div>
     <div id="ar-open" class="acts"></div>
     <section id="ar-review" class="panel ar-review" aria-labelledby="h-review" hidden>
       <h2 id="h-review">Architecture review</h2>
       <p id="ar-review-note" class="muted" role="status"></p>
-      <div class="acts"><button id="ar-review-skip" class="ghost" type="button">Go to the NOW diagram</button><button id="ar-review-full" class="ghost" type="button" aria-pressed="false" title="Full screen (f)">Full screen</button></div>
+      <div class="acts"><button id="ar-review-full" class="ghost strong" type="button" aria-pressed="false" title="Full screen (f)">Full screen</button><button id="ar-review-skip" class="ghost" type="button">Go to the NOW diagram</button></div>
       <div id="ar-review-viewport" class="ar-review-viewport">
         <p id="ar-review-loading" role="status" hidden>Loading architecture review…</p>
       </div>
@@ -261,7 +262,9 @@
       </template>
     </section>
     <section class="panel" aria-label="NOW architecture diagram">
-      <h2 id="h-now" tabindex="-1">NOW architecture diagram</h2>
+      <div class="panel-head"><h2 id="h-now" tabindex="-1">NOW architecture diagram</h2>
+        <span class="pop-wrap"><button id="aw-help-btn" class="help" type="button" aria-label="How to use the diagram" aria-haspopup="dialog" aria-expanded="false" aria-controls="aw-help" hidden>?</button>
+        <div id="aw-help" class="pop help-pop" role="dialog" aria-label="Using the diagram" hidden>Wheel scrolls · Shift+wheel scrolls sideways · Ctrl or ⌘+wheel or pinch zooms · drag to pan · click an element for its details · arrows pan, + and − zoom, 0 fits, 1 is 100% · Esc clears</div></span></div>
       <div id="aw-revision-offer" class="aw-revision" hidden><p id="aw-revision-text"></p><div id="aw-revision-acts" class="acts"></div></div>
       <div id="architecture-confirm" role="status"></div>
       <div id="aw-toolbar" class="aw-toolbar" hidden>
@@ -301,7 +304,6 @@
       <p id="aw-drift" class="aw-drift" role="status" hidden></p>
       <p id="aw-grouping" class="aw-grouping" hidden></p>
       <p id="aw-notice" role="status"></p>
-      <p id="aw-help" class="muted" hidden>Wheel scrolls · Shift+wheel scrolls sideways · Ctrl or ⌘+wheel or pinch zooms · drag to pan · click an element for its details · arrows pan, + and − zoom, 0 fits, 1 is 100% · Esc clears</p>
       <details id="aw-evidence-panel" hidden><summary>Revision baseline, coverage and evidence</summary><div id="aw-evidence"></div></details>
         <div id="aw-views"></div>
     </section>
@@ -315,21 +317,21 @@
 
   <!-- Memory -->
   <section id="s-memory" class="sect" aria-labelledby="h-memory" hidden>
-    <h1 id="h-memory">Memory</h1>
+    <div class="sect-head"><h1 id="h-memory">Memory</h1><p class="muted sect-sub">What Marshal remembers about this project. Read each record, then confirm or reject it.</p></div>
     <div id="mem-counts" role="status"></div>
     <p id="mem-warn" class="tone-warn" role="alert" hidden></p>
     <div class="memory-grid">
       <section class="panel" aria-label="Project memory">
         <div class="mem-toolbar">
+          <label class="mem-search"><span class="sr">Search memory</span><input id="mem-search" type="search" maxlength="256" placeholder="Search memory by title or text" autocomplete="off"></label>
           <div id="mem-cats" class="filters" role="group" aria-label="Category"></div>
-          <label>View <select id="mem-view">
+          <label class="mem-view">View <select id="mem-view">
             <option value="active">Active</option>
             <option value="awaiting">Awaiting confirmation</option>
-            <option value="candidate">Candidates</option>
+            <option value="candidate">Proposed</option>
             <option value="confirmed">Confirmed</option>
             <option value="all">All</option>
           </select></label>
-          <label>Search <input id="mem-search" type="search" maxlength="256" placeholder="Title or text"></label>
           <button id="mem-reload" class="ghost" type="button">Refresh</button>
         </div>
         <p id="mem-notice" role="status"></p>
@@ -338,6 +340,7 @@
         <div class="acts"><button id="mem-more" class="ghost" type="button" hidden>More</button></div>
       </section>
       <section id="mem-detail" class="panel" aria-labelledby="mem-title" hidden>
+        <button id="mem-back" class="ghost mem-back" type="button">← All records</button>
         <h2 id="mem-title" tabindex="-1"></h2>
         <p id="mem-badges"></p>
         <pre id="mem-body" class="mem-body"></pre>
@@ -352,7 +355,7 @@
 
   <!-- Team -->
   <section id="s-team" class="sect" aria-labelledby="h-team" hidden>
-    <div class="sect-head"><h1 id="h-team">Team</h1><span id="team-sum" class="muted"></span>
+    <div class="sect-head"><h1 id="h-team">Team</h1><p class="muted sect-sub">The providers Marshal can use, whether each is ready, and how much of its limit is left. <span id="team-sum"></span></p>
       <button id="team-refresh-limits" class="ghost" type="button">Refresh limits</button><span id="team-refresh-note" class="muted" role="status"></span></div>
     <ul id="team-cards" class="teamcards"></ul>
     <section id="tm-acts-box" class="panel" aria-labelledby="h-tm-acts" hidden>
@@ -372,9 +375,9 @@
 
   <!-- Activity -->
   <section id="s-activity" class="sect" aria-labelledby="h-activity" hidden>
-    <div class="sect-head"><h1 id="h-activity">Activity</h1></div>
+    <div class="sect-head"><h1 id="h-activity">Activity</h1><p class="muted sect-sub">What happened in this run, newest first.</p></div>
     <div class="tabs" role="tablist" aria-label="Activity views">
-      <button type="button" role="tab" id="tab-all" aria-controls="tp-all" aria-selected="true">Activity</button>
+      <button type="button" role="tab" id="tab-all" aria-controls="tp-all" aria-selected="true">All activity</button>
       <button type="button" role="tab" id="tab-steps" aria-controls="tp-steps" aria-selected="false" tabindex="-1">Marshal steps</button>
       <button type="button" role="tab" id="tab-req" aria-controls="tp-req" aria-selected="false" tabindex="-1">Requests to the Marshal</button>
     </div>
@@ -402,10 +405,35 @@
 
   <!-- Settings -->
   <section id="s-settings" class="sect" aria-labelledby="h-settings" hidden>
-    <div class="sect-head"><h1 id="h-settings">Settings</h1></div>
-    <div id="settings-controls"></div>
-            <div id="settings-confirm" role="status"></div>
-            <div id="set-facts" class="facts"></div>
+    <div class="sect-head">
+      <h1 id="h-settings">Settings</h1>
+      <p class="muted sect-sub">Choices for this project. Pick a value, then review and apply. Nothing changes until you apply.</p>
+    </div>
+    <div id="settings-confirm" role="status"></div>
+    <div class="set-layout">
+      <nav id="set-nav" class="set-nav" aria-label="Settings sections"></nav>
+      <div class="set-main">
+        <div id="set-tools" class="set-tools" hidden>
+          <label class="set-filter"><span class="sr">Filter settings</span>
+            <input id="set-filter" type="search" placeholder="Filter settings, for example review or tokens" autocomplete="off"></label>
+        </div>
+        <p id="set-loading" class="empty">Waiting for the project settings…</p>
+        <p id="set-readonly" class="note" hidden>These settings are read-only here: this Board session cannot change them. Use <code>/marshal settings</code> in the terminal.</p>
+        <p id="set-none" class="empty" hidden>No setting matches that filter.</p>
+        <div id="settings-controls"></div>
+        <section class="setsec" id="setsec-appearance" aria-labelledby="h-appearance">
+          <div class="setsec-head"><h2 id="h-appearance">Appearance</h2><p class="muted">Light or dark for this browser. Follow system uses your device setting.</p></div>
+          <div class="setlist"><div class="srow"><div class="srow-text"><h3 class="srow-label">Theme</h3><p class="srow-help">Remembered in this browser only.</p></div>
+            <div class="seg wide" role="group" aria-label="Theme">
+              <button id="theme-set-system" type="button" data-theme-choice="system" aria-pressed="false">Follow system</button>
+              <button id="theme-set-light" type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+              <button id="theme-set-dark" type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+            </div></div></div>
+        </section>
+        <section class="setsec" id="setsec-machine" aria-labelledby="h-machine">
+          <div class="setsec-head"><h2 id="h-machine">This computer and run</h2><p class="muted">Read-only facts about this machine, this run and the settings history.</p></div>
+          <div id="set-facts" class="facts"></div>
+        </section>
     <section class="panel" id="report-panel" aria-labelledby="h-report">
       <h2 id="h-report" class="lbl">Report a problem</h2>
       <p class="muted">Builds the same local report as <code>marshal report</code>: Marshal version, platform, settings and the last failure, with secrets, paths and names removed. Nothing is sent; you read it, then download it and share it yourself.</p>
@@ -432,6 +460,19 @@
         <li>The security and verify views</li>
       </ul>
     </section>
+      </div>
+    </div>
+    <div id="set-bar" class="set-bar" role="region" aria-label="Pending setting changes" hidden>
+      <ul id="set-bar-list" class="set-bar-list" hidden></ul>
+      <div class="set-bar-row">
+        <b id="set-bar-count" class="set-bar-count"></b>
+        <span id="set-bar-status" class="set-bar-status" role="status" aria-live="polite"></span>
+        <span class="grow"></span>
+        <button id="set-bar-discard" type="button">Discard</button>
+        <button id="set-bar-review" type="button" aria-expanded="false">Review and apply</button>
+        <button id="set-bar-apply" type="button" class="primary" hidden>Apply</button>
+      </div>
+    </div>
   </section>
 </main>
 <footer class="foot faint">The Marshal Board on this computer. This link acts for you: keep it private.</footer>

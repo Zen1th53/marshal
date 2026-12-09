@@ -77,6 +77,11 @@ flowchart LR
 | **Your machine, your branch** | Marshal runs the CLIs you already installed and only pushes when you ask. |
 | **Tried on large code** | Goals were delivered on Kubernetes (32,119 tracked files). |
 
+## New in v0.7.8
+
+- **No study at start.** Marshal no longer sizes or indexes your project when it opens. The search index is built the first time a function needs it.
+- **Web Board redesigned.** Settings are grouped, named and explained, with one review-and-apply step. Team, Work, Memory, Activity and Home are easier to read, and the phone header is compact.
+
 ## New in v0.7.7
 
 - **Full-screen architecture.** The architecture review has a Full screen control (`f`, Esc to leave) that covers the whole browser window, on the Board and on its own page.
@@ -133,7 +138,7 @@ flowchart LR
   guarantees. Delivery still requires your architecture acceptance and a passing final check.
 - Chat leaves out internal memory requests, and ordinary messages are excluded from memory suggestions.
 
-[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md) · [v0.7.5 release notes](release/RELEASE_NOTES_0.7.5.md) · [v0.7.6 release notes](release/RELEASE_NOTES_0.7.6.md) · [v0.7.7 release notes](release/RELEASE_NOTES_0.7.7.md)
+[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md) · [v0.7.5 release notes](release/RELEASE_NOTES_0.7.5.md) · [v0.7.6 release notes](release/RELEASE_NOTES_0.7.6.md) · [v0.7.7 release notes](release/RELEASE_NOTES_0.7.7.md) · [v0.7.8 release notes](release/RELEASE_NOTES_0.7.8.md)
 
 ## Quick start
 
@@ -153,6 +158,10 @@ The installer verifies the release checksum. If it prints a PATH command, run it
    for a work mode. Press `a` or `A` for Auto, `m` or `M` for Manual.
 3. Press `Enter` on the Board's home screen to open the Marshal chat and describe what you
    want done. Press `w` to open the Web Board or `a` to go to **Architecture**.
+
+Opening Marshal does not read or index your project. The project index and file digests are
+built only when a function needs them (the architecture, the planner's context read for a goal,
+a knowledge query, delivery verification), and the Board shows their progress.
 
 [First-run walkthrough](docs/getting-started.md)
 
@@ -413,7 +422,7 @@ terminal to answer. Set these variables in front of `sh` to change that:
 | Variable | Effect | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | release tag to install, for example `v0.7.7` | latest release |
+| `MARSHAL_VERSION` | release tag to install, for example `v0.7.8` | latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | leave shell startup files alone and print the `PATH` line instead | edit the file |
 | `MARSHAL_INSTALL_DEPS=0` | only report a missing Git or tmux, never install it | install it |
 | `MARSHAL_INSTALL_YES=1` | answer yes to the installer's questions (still no `sudo` without a terminal) | ask |

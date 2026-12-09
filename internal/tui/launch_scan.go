@@ -552,11 +552,20 @@ func defaultScanKnowledge(ctx context.Context, w *Workspace, root string) (strin
 		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return "", nil
 		}
-	} else if st := w.runtime.KnowledgeIndexStatus(); st.Pending || st.Indexing {
+	}
+	// The launch scan never starts the project knowledge index or reads the
+	// folder for it: it uses knowledge only when an index some function
+	// already asked for is complete, and otherwise records it as not read
+	// yet. The planner reads project_context for its goal before approval.
+	st := w.runtime.KnowledgeIndexStatus()
+	if st.Indexing {
 		if line := st.ProgressLine(); line != "" {
 			return "", fmt.Errorf("%w (%s)", app.ErrKnowledgeIndexing, line)
 		}
 		return "", app.ErrKnowledgeIndexing
+	}
+	if !st.Done || st.Err != nil {
+		return "", errKnowledgeNotReadYet
 	}
 	return projectKnowledgeFetch(ctx, w.runtime, root)
 }

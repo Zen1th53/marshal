@@ -28,23 +28,9 @@ func sparseFile(t *testing.T, path string, size int64) {
 	}
 }
 
-// countWorkspaceScans counts the launch's size checks.
-func countWorkspaceScans(t *testing.T) *int {
-	t.Helper()
-	scans := new(int)
-	previous := checkWorkspaceSize
-	checkWorkspaceSize = func(ctx context.Context, dir string, git bool) error {
-		*scans++
-		return previous(ctx, dir, git)
-	}
-	t.Cleanup(func() { checkWorkspaceSize = previous })
-	return scans
-}
-
 // Marshal always opens: a huge folder that is not a Git project gets the
 // Board with a notice, and its contents are never walked or hashed.
 func TestControlCenterOpensBoardInHugeNonGitFolderWithoutScanning(t *testing.T) {
-	scans := countWorkspaceScans(t)
 	root := t.TempDir()
 	sparseFile(t, filepath.Join(root, "archive.zip"), 64<<30)
 	start := time.Now()
@@ -57,9 +43,6 @@ func TestControlCenterOpensBoardInHugeNonGitFolderWithoutScanning(t *testing.T) 
 	}
 	if strings.Contains(stderr, "too large to scan") || strings.Contains(stderr, projectFolderHint) {
 		t.Fatalf("the launch still refused: %s", stderr)
-	}
-	if *scans != 0 {
-		t.Fatalf("the launch scanned the folder %d times", *scans)
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil || len(entries) != 1 {
@@ -85,29 +68,22 @@ func TestControlCenterPersonalNonGitFolderOpensBoard(t *testing.T) {
 	}
 }
 
-// In a Git project a size check that reaches a limit is a notice the Board
-// shows, never a refusal.
-func TestGitProjectScanLimitOpensWithNotice(t *testing.T) {
-	big := t.TempDir()
-	sparseFile(t, filepath.Join(big, "archive.zip"), 2<<30)
-	limit := execution.CheckWorkspaceSize(context.Background(), big, false)
-	if limit == nil {
-		t.Fatal("the sparse folder did not reach the limit")
-	}
-	previous := checkWorkspaceSize
-	checkWorkspaceSize = func(context.Context, string, bool) error { return limit }
-	t.Cleanup(func() { checkWorkspaceSize = previous })
-
+// A Git project is not size-walked at launch: a folder over the size limit
+// opens at once with no notice; the limit applies when a function needs the
+// project files (the tree digest).
+func TestGitProjectIsNotSizeWalkedAtLaunch(t *testing.T) {
 	repo := gitDirectory(t)
+	sparseFile(t, filepath.Join(repo, "archive.zip"), 2<<30)
+	if execution.CheckWorkspaceSize(context.Background(), repo, false) == nil {
+		t.Fatal("the sparse project did not reach the limit")
+	}
 	var out, errBuf bytes.Buffer
 	c := command{root: repo, stdin: strings.NewReader(""), stdout: &out, stderr: &errBuf}
 	proceed, _, err := c.checkWorkspaceFolder(context.Background(), false)
 	if err != nil || !proceed {
 		t.Fatalf("proceed %v, err %v, stderr %s", proceed, err, errBuf.String())
 	}
-	for _, want := range []string{sizeCheckNotice, "too large to scan"} {
-		if !strings.Contains(c.workspaceNotice, want) || !strings.Contains(errBuf.String(), want) {
-			t.Fatalf("notice lacks %q: %q / %q", want, c.workspaceNotice, errBuf.String())
-		}
+	if c.workspaceNotice != "" || errBuf.Len() != 0 {
+		t.Fatalf("the launch showed a notice: %q / %q", c.workspaceNotice, errBuf.String())
 	}
 }
