@@ -16581,8 +16581,8 @@
     },
     {
       "path": "internal/tui/marshal_chat_acceptance_test.go",
-      "sha256": "b10aecda10f0f893899d5750f3e37537ffa4f59581a747096dec5651cf0810c3",
-      "bytes": 10737
+      "sha256": "c8b314c76bf86b957c4cdc4db0479f106256e66cffdfc11f5c480714a8279758",
+      "bytes": 11179
     },
     {
       "path": "internal/tui/marshal_chat_handoff.go",
