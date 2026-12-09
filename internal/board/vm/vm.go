@@ -219,6 +219,7 @@ type Lane struct {
 	Name       string // claude-1
 	Provider   string
 	Model      string
+	Effort     string // the effort its task's worker runs with, "" for the provider's own
 	Task       string // "T03 sub-view external links" or "review T02 (by agy-1)"
 	Step       string // editing, tests, reviewing
 	Reviewing  bool
@@ -320,6 +321,16 @@ type Task struct {
 	Provider string
 	// Waiting is why the task does not move; nil while it builds or is done.
 	Waiting *Waiting
+	// Model and Effort are what the task's worker (Writer) runs with: the
+	// owner's choice for the task, or the provider default its build used.
+	// Empty when none is chosen: the provider's own applies.
+	Model, Effort string
+}
+
+// WriterWords is the task's worker as a card shows it: provider, model and
+// effort, the unset parts left out.
+func (t Task) WriterWords() string {
+	return strings.Join(strings.Fields(t.Writer+" "+t.Model+" "+t.Effort), " ")
 }
 
 // Worker is one provider row of the Workers pane.

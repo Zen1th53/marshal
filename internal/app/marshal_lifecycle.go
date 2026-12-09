@@ -261,6 +261,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if route, ok := approvedPlan.Routes[t.PlanTaskID]; ok && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
 		modelName = route.Model
 	}
+	// The model the owner chose for this task's worker comes before the
+	// approved plan's.
+	if c := t.WorkerChoiceFor(t.Worker); c != nil && c.ModelArg != "" && t.Mode == marshal.Native {
+		modelName = c.ModelArg
+	}
 	// A reassigned worker starts from the task's base, not from the work the
 	// previous worker had returned twice; so does a task lane rework (Extreme).
 	brief = providerFailoverBrief(*t, brief)
@@ -347,6 +352,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	if skipChecks {
 		eventData["checks_omitted"] = true
+	}
+	if workerModel, workerEffort := t.WorkerModelEffort(); workerModel != "" || workerEffort != "" {
+		eventData["model"], eventData["effort"] = workerModel, workerEffort
 	}
 	if launchPin.IntegrationHead != "" {
 		eventData["integration_head"] = launchPin.IntegrationHead
@@ -1928,6 +1936,12 @@ func (s *MarshalService) ReassignByOperator(ctx context.Context, runID, taskID, 
 }
 
 func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, operatorReason string) error {
+	// worker is "provider [model] [effort]"; a named model and effort are
+	// checked against what the provider's installed CLI offers.
+	worker, choice, err := s.reassignTarget(ctx, worker, operatorReason != "")
+	if err != nil {
+		return err
+	}
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return err
@@ -1953,7 +1967,17 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	if worker == "" {
 		return errors.New("worker is required")
 	}
-	if marshalHarnessName(worker) == marshalHarnessName(t.Worker) {
+	if choice != nil && t.Mode != marshal.Native {
+		// A governed task's model is its approved plan's binding.
+		if !choice.ByDefault {
+			return fmt.Errorf("task %s is governed by its approved plan, which sets its model; name the worker alone", t.PlanTaskID)
+		}
+		choice = nil
+	}
+	// The same worker with another model or effort the owner named is a
+	// change too.
+	if current := t.WorkerChoiceFor(t.Worker); marshalHarnessName(worker) == marshalHarnessName(t.Worker) &&
+		(choice == nil || choice.ByDefault || current != nil && current.ModelArg == choice.ModelArg && current.EffortArg == choice.EffortArg) {
 		return errors.New("cannot reassign to the same harness")
 	}
 	policy := s.projectSettingsSnapshot(ctx, run.Settings)
@@ -1973,6 +1997,9 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		return fmt.Errorf("worker %s does not support task mode %s", worker, t.Mode)
 	}
 	t.Worker = worker
+	// nil when neither a named choice nor the owner's default applies: the
+	// provider's own model runs.
+	t.WorkerChoice = choice
 	if !queued {
 		if err := marshal.SetTaskState(t, marshal.Reassigned); err != nil {
 			return err
@@ -1995,6 +2022,9 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		return err
 	}
 	data := map[string]any{"worker": worker}
+	if choice != nil {
+		data["model"], data["effort"] = choice.Model, choice.Effort
+	}
 	if operatorReason != "" {
 		data["actor"] = "operator"
 		data["previous_worker"] = previous

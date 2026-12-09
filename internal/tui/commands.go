@@ -638,7 +638,7 @@ Composer:
 	return help + `
 More /marshal commands (/marshal help lists all):
   /marshal retry <task>    Retry a returned or escalated task
-  /marshal reassign <task> <worker>  Reassign an escalated task
+  /marshal reassign <task> <provider> [model] [effort]  Reassign an escalated task
   /marshal cancel <task>   Cancel an escalated task
   /marshal draft discard   Discard an unimported draft
   Guidance only: /marshal pause, models, deliver and plan-* name the real command paths and run nothing.

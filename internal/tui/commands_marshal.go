@@ -51,7 +51,7 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal accept <task>           Approve one task for user acceptance mode
   /marshal return <task> <reason>  Send a task awaiting your decision back to its worker
   /marshal retry <task> [fresh-session]  Retry a returned or escalated task (fresh session required for one provider)
-  /marshal reassign <task> <worker>      Reassign an escalated task to another worker
+  /marshal reassign <task> <provider> [model] [effort]  Reassign an escalated task to another worker, model or effort
   /marshal cancel <task>                 Cancel an escalated task
   /marshal resume                  Continue a run that stopped or was interrupted
   /marshal stop                    Stop the running run; its state is kept
@@ -3027,14 +3027,24 @@ func (w *Workspace) marshalRetry(ctx context.Context, args []string) (string, er
 }
 
 func (w *Workspace) marshalReassign(ctx context.Context, args []string) (string, error) {
-	if len(args) != 2 || strings.TrimSpace(args[0]) == "" || strings.TrimSpace(args[1]) == "" {
-		return "", errors.New("usage: /marshal reassign <task> <worker>")
+	if len(args) < 2 || len(args) > 4 || strings.TrimSpace(args[0]) == "" || strings.TrimSpace(args[1]) == "" {
+		return "", errors.New("usage: /marshal reassign <task> <provider> [model] [effort]")
 	}
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {
 		return "", err
 	}
-	task, worker := args[0], args[1]
+	// worker is "provider [model] [effort]", the one string a reassignment
+	// carries; the service checks the model and effort against the provider.
+	task, worker := args[0], strings.Join(strings.Fields(strings.Join(args[1:], " ")), " ")
+	if w.runtime != nil && !isAutomaticProposalContext(ctx) {
+		// A Manual task may sit in another run of the goal than the open one.
+		if manual, err := w.manualMode(ctx); err == nil && manual {
+			if id, found := w.manualTaskRun(ctx, runID, task); found {
+				runID = id
+			}
+		}
+	}
 	if !isAutomaticProposalContext(ctx) {
 		w.resetAutomaticRefusalSuppression(runID, task)
 	}

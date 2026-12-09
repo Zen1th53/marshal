@@ -27,6 +27,15 @@ type ManualOrder struct {
 	Acceptance   []string `json:"acceptance,omitempty"`
 	Files        []string `json:"files,omitempty"`
 	Check        string   `json:"check,omitempty"`
+	// Provider, Model and Effort name the order's worker ("build this with
+	// agy gemini-4-neon high"); a part left out takes the owner's default
+	// for that provider. With none named the order goes to the Marshal's
+	// provider and its own model, as before.
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"`
+	// worker is the named worker once checked (MarshalService.manualOrderChoice).
+	worker *marshal.WorkerChoice
 }
 
 // ManualOrderResult names the run and the task the order added.
@@ -155,6 +164,11 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 		return ManualOrderResult{}, err
 	}
 	order = order.WithDefaults()
+	// The order's named worker is checked before the run is held: asking a
+	// provider what it offers can take a while.
+	if order.worker, err = s.manualOrderChoice(ctx, order); err != nil {
+		return ManualOrderResult{}, err
+	}
 	goal, err := r.ManualGoal(ctx)
 	if errors.Is(err, model.ErrGoalNotFound) {
 		goal, err = r.CommandCreateGoal(ctx, goalEnvelope, order.Title)
@@ -351,6 +365,9 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 		id = fmt.Sprintf("order-%d", n)
 	}
 	worker, workers := manualOrderWorker(s)
+	if order.worker != nil {
+		worker = order.worker.Provider
+	}
 	if worker == "" {
 		return MarshalDraft{}, false, errors.New("no worker is available for the order")
 	}
@@ -380,6 +397,11 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 	if err == nil && openScope {
 		for i := range draft.Tasks {
 			draft.Tasks[i].OpenScope = true
+		}
+	}
+	if err == nil && order.worker != nil && (order.worker.Model != "" || order.worker.Effort != "") {
+		for i := range draft.Tasks {
+			draft.Tasks[i].WorkerChoice = order.worker
 		}
 	}
 	return draft, skipChecks, err

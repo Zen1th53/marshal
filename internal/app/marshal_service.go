@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/events"
@@ -53,6 +54,10 @@ type MarshalService struct {
 	// Marshal chat runs there. nil, or "" for a provider, leaves the
 	// default (marshalTurnModel).
 	TurnModel func(ctx context.Context, provider string) string
+	// WorkerModels lists what a provider's installed CLI offers: the models
+	// and efforts an owner's choice for a task is checked against. nil
+	// refuses a named model or effort and applies no provider default.
+	WorkerModels func(ctx context.Context, provider string) (providers.Catalog, error)
 
 	GovernedCheck                    func(context.Context, string, string, string, string, string) marshal.CommandRecord
 	Store                            *store.Store

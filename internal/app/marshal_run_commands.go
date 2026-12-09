@@ -120,6 +120,13 @@ func (s *MarshalService) CommandRun(ctx context.Context, e CommandEnvelope, inpu
 	if e.TargetID != input.TaskID || e.SessionID == "" || c.ID == "" || len(c.ID) > 256 {
 		return c, model.ErrInvalid
 	}
+	if c.Operation == "reassign" {
+		// A model or effort the provider does not offer is refused here,
+		// before the request is queued, with the values it does offer.
+		if _, _, err := s.reassignTarget(ctx, c.Worker, false); err != nil {
+			return c, err
+		}
+	}
 	return s.enqueueRunCommand(ctx, e.SessionID, c)
 }
 
