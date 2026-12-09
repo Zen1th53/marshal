@@ -233,6 +233,9 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	// peerCapture is the memory capture other providers' live sessions use;
 	// the Marshal's own chat is not captured (nativeMemoryConsume).
 	var peerCapture func(importer.SessionTranscript) error
+	// preferredModel is the /model select model a Marshal chat launch would
+	// take; it is applied where the chat's arguments are built.
+	var preferredModel string
 	if source := w.controlSource(); source != nil {
 		if authority, ok := source.Authority.(*runtimeControlAuthority); ok {
 			if (provider == "codex" && nativeUsesModelPreference(args)) || (provider == "claude" && claudeUsesModelPreference(args)) {
@@ -243,7 +246,14 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 				} else {
 					selected, err = authority.SelectedCodexModel(ctx)
 				}
-				if err == nil && selected != "" {
+				switch {
+				case err != nil || selected == "":
+				case len(marshalBrief) > 0:
+					// The Marshal chat's model is decided in one place
+					// (marshalChatLaunchArgs): the Marshal's own model
+					// comes before this preference.
+					preferredModel = selected
+				default:
 					args = append([]string{"--model", selected}, args...)
 				}
 			}
@@ -451,7 +461,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		}
 	}
 	if len(marshalBrief) > 0 {
-		args, err = w.marshalChatEffortArgs(ctx, provider, root, args)
+		args, err = w.marshalChatLaunchArgs(ctx, provider, root, args, preferredModel)
 		if err != nil {
 			return "", marshalNotStarted(provider, err)
 		}
@@ -845,18 +855,50 @@ func marshalChatEffortArgs(provider, root string, args []string, effort string) 
 }
 
 func (w *Workspace) marshalChatEffortArgs(ctx context.Context, provider, root string, args []string) ([]string, error) {
+	return w.marshalChatLaunchArgs(ctx, provider, root, args, "")
+}
+
+// marshalChatLaunchArgs adds the Marshal chat's model and effort to a launch.
+// The order is one rule, here only: what the launch names itself, then the
+// Marshal's own model and effort (marshal-model, marshal-effort), then the
+// model chosen with /model select (preferred, when the caller already read
+// it for this launch) and the effort chosen with /effort, then the
+// provider's default. The own model and effort come from one read of the
+// settings; when that read fails the chat is not started, because starting
+// it on a default the owner did not choose would be a silent change.
+func (w *Workspace) marshalChatLaunchArgs(ctx context.Context, provider, root string, args []string, preferred string) ([]string, error) {
+	id := canonicalNeutralProvider(provider)
+	var ownEffort string
 	// The chat runs the model the owner chose for this provider, the one the
 	// Board names: before this, a chosen Claude or Codex model reached the
 	// label only and the chat ran the CLI's own default. OpenCode takes its
 	// model through its launch config (openCodeSessionEnv). A launch that
 	// names a model or a Codex profile keeps it.
-	switch canonicalNeutralProvider(provider) {
+	switch id {
 	case "claude", "codex":
-		if chosen := w.ownerMarshalModel(ctx, provider); chosen != "" && !argsNameModel(args) && !(canonicalNeutralProvider(provider) == "codex" && codexArgsHave(args, "-p", "--profile")) {
-			args = insertBeforeKickoff(provider, root, args, []string{"--model", chosen})
+		ownModel, effort, err := w.marshalOwnChoice(ctx, provider)
+		if err != nil {
+			return nil, err
+		}
+		ownEffort = effort
+		switch {
+		case argsNameModel(args) || (id == "codex" && codexArgsHave(args, "-p", "--profile")):
+		case ownModel != "":
+			args = insertBeforeKickoff(provider, root, args, []string{"--model", ownModel})
+		case preferred != "":
+			args = append([]string{"--model", preferred}, args...)
+		default:
+			if chosen := w.preferredMarshalModel(ctx, provider); chosen != "" {
+				args = insertBeforeKickoff(provider, root, args, []string{"--model", chosen})
+			}
 		}
 	}
-	if canonicalNeutralProvider(provider) == "agy" {
+	if id == "claude" && ownEffort != "" && chatEffortArg(args) == "" {
+		// The Marshal's own effort (marshal-effort), unless the launch
+		// names one itself.
+		args = insertBeforeKickoff(provider, root, args, []string{"--effort", ownEffort})
+	}
+	if id == "agy" {
 		// The agy Marshal runs Gemini 4 Neon (marshal_chat_model.go).
 		out, defaulted := withAgyMarshalModel(ctx, root, args)
 		if defaulted {
@@ -874,7 +916,7 @@ func (w *Workspace) marshalChatEffortArgs(ctx context.Context, provider, root st
 		}
 		return out, nil
 	}
-	if canonicalNeutralProvider(provider) != "codex" || codexConfigOverrides(args, "model_reasoning_effort") || codexArgsHave(args, "-p", "--profile") {
+	if id != "codex" || codexConfigOverrides(args, "model_reasoning_effort") || codexArgsHave(args, "-p", "--profile") {
 		return args, nil
 	}
 	var effort string
@@ -884,6 +926,10 @@ func (w *Workspace) marshalChatEffortArgs(ctx context.Context, provider, root st
 			return nil, err
 		}
 		effort = preference.Effort
+	}
+	if ownEffort != "" {
+		// The Marshal's own effort (marshal-effort) comes before /effort.
+		effort = ownEffort
 	}
 	return marshalChatEffortArgs(provider, root, args, effort), nil
 }

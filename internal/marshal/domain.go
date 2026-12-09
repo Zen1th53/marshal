@@ -97,6 +97,7 @@ type Settings struct {
 	concurrencySettings
 	failoverSettings
 	runtimeLimitSettings
+	marshalChatChoice
 }
 
 // CanonicalProviderID normalizes provider names and aliases.

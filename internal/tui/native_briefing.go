@@ -154,6 +154,8 @@ func marshalStartReason(cause error) string {
 		return "the project changed while its planning context was being read"
 	case errors.Is(cause, projectcontext.ErrReviewPending):
 		return "the project's context is waiting for your review"
+	case errors.Is(cause, errMarshalOwnUnread):
+		return "the Marshal's model and effort setting could not be read, and it is not started on a default you did not choose"
 	case errors.Is(cause, errNoRuntime), errors.Is(cause, model.ErrUnavailable):
 		return "your project data isn't loaded"
 	case errors.Is(cause, context.DeadlineExceeded), errors.Is(cause, context.Canceled):

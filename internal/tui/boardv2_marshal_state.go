@@ -236,6 +236,10 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 		p.SettingsView, err = in.SettingsView(ctx)
 		if err != nil {
 			p.SettingsView = settingscatalog.Snapshot{Rows: []settingscatalog.Row{{Key: "settings", Effective: "unavailable", Help: err.Error()}}, Changes: []settingscatalog.Change{}}
+		} else {
+			// The Marshal's own model and effort are shown for the
+			// provider that is the Marshal now (marshal_own_model.go).
+			describeOwnRowsForWeb(w, ctx, &p.SettingsView)
 		}
 	}
 	s := &w.v2m
