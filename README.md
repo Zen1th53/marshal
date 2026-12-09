@@ -239,14 +239,14 @@ delivery. [Working in Manual](docs/getting-started.md#working-in-manual)
 
 ## Scale and accuracy
 
-In Marshal v0.7.3, static import and file-ownership scores were exact on 7 of 13 repositories with dependency scores, out of 14 pinned repositories (Go 3 of 4, Python 2 of 5, JavaScript/TypeScript 2 of 4, and Rust had one coverage-only repository). Three of the exact results had 1 to 3 edges. The largest repository on which a goal was delivered in our trial was Django (7,105 tracked files). The largest tried was Kubernetes (32,119 tracked files), where planning did not complete in 60 min.
+In Marshal v0.7.3, static import and file-ownership scores were exact on 7 of 13 repositories with dependency scores, out of 14 pinned repositories (Go 3 of 4, Python 2 of 5, JavaScript/TypeScript 2 of 4, and Rust had one coverage-only repository). Three of the exact results had 1 to 3 edges. Part-edge scores are coarse: counted import by import, Marshal resolved 98,788 of 100,778 imports that the reference resolved (98.03%; 94.99% without Kubernetes), from 85.52% (Vite) to 100%. Marshal itself marked 11 of 14 drafts PARTIAL (not fully decided). The largest repository on which a goal was delivered in our trial was Django (7,105 tracked files). The largest tried was Kubernetes (32,119 tracked files), where planning did not complete in 60 min.
 
-| Repository | Benchmark source files | Architecture exact? | Recall / precision | Live trial |
-| --- | ---: | --- | --- | --- |
-| Prometheus | 1,048 | Yes | 100.00% / 100.00% | Not tried |
-| Django | 3,054 | No | 98.45% / 99.22% | Two goals delivered |
-| Kubernetes | 18,392 | No (76.06% coverage) | 100.00% / 100.00% | Planning did not complete |
-| TypeScript | 32,798 | No | 100.00% / 88.00% | Not tried |
+| Repository | Benchmark source files | Part graph exact? | Part-edge recall / precision | Single-import recall | Live trial |
+| --- | ---: | --- | --- | ---: | --- |
+| Prometheus | 1,048 | Yes | 100.00% / 100.00% | 97.93% | Not tried |
+| Django | 3,054 | No | 98.45% / 99.22% | 89.89% | Two goals delivered |
+| Kubernetes | 18,392 | No (76.06% coverage) | 100.00% / 100.00% | 100.00% | Planning did not complete |
+| TypeScript | 32,798 | No | 100.00% / 88.00% | 98.20% | Not tried |
 
 [Scale and accuracy results and reproduction](docs/scale-and-accuracy.md)
 
