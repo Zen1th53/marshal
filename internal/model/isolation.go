@@ -4,6 +4,10 @@ type WorktreeRequest struct {
 	TaskID     string
 	Branch     string
 	BaseCommit string
+	// Continue accepts an existing task worktree on Branch that holds
+	// unfinished work (edits, or commits descending from BaseCommit) of an
+	// earlier attempt, instead of refusing it as dirty.
+	Continue bool
 }
 
 type Worktree struct {

@@ -640,11 +640,17 @@ func HasSession(ctx context.Context, session string) bool {
 // LauncherEnvKeys are the opt-outs a person sets on the `marshal` command line:
 // the Community Cloud endpoint (cloud.EnvEndpoint), the update check
 // (update.DisableEnv) and MARSHAL_WEB_OPEN, which keeps the browser closed
-// (or opens the Web Board at launch). A tmux server that is already running starts a new
+// (or opens the Web Board at launch), and MARSHAL_ROLE_TURN_TIMEOUT, the limit
+// of Marshal's own turns. A tmux server that is already running starts a new
 // session, window or respawned pane with its own global environment, not the
 // launching client's, so the control centre inside tmux silently dropped them
 // unless they are passed with -e.
-var LauncherEnvKeys = []string{"MARSHAL_CLOUD_ENDPOINT", "MARSHAL_NO_UPDATE_CHECK", WebOpenEnv}
+var LauncherEnvKeys = []string{"MARSHAL_CLOUD_ENDPOINT", "MARSHAL_NO_UPDATE_CHECK", WebOpenEnv, RoleTurnTimeoutEnv}
+
+// RoleTurnTimeoutEnv bounds Marshal's own turns (and, when no
+// manual-build-minutes setting is saved, a Manual build). Without -e it never
+// reached a Marshal started in a tmux server that was already running.
+const RoleTurnTimeoutEnv = "MARSHAL_ROLE_TURN_TIMEOUT"
 
 // WebOpenEnv is the launcher's browser choice: 0 keeps every browser tab
 // closed, 1 opens the Web Board at launch.

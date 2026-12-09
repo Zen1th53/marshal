@@ -111,12 +111,20 @@ A stop is recorded as **stopped by owner**. An attempt that hits its deadline is
 **timed out**, and work left running when Marshal restarts is marked
 **interrupted**. The chat can reply before the attempt ends.
 
-The attempt deadline defaults to 15 minutes, using the existing role-turn
-timeout. A shorter remaining build wall-time budget takes precedence, and
-stopped or timed-out builds count toward that budget. After a stop or timeout,
-you can give the stage command again. A stopped build's
-commits and partial edits stay in its worktree. The next build uses a fresh
-worktree for that task. If a hand-in or merge already landed, Marshal keeps it.
+A build may take 60 minutes; change it with
+`/marshal settings manual-build-minutes <minutes>` (without that setting,
+`MARSHAL_ROLE_TURN_TIMEOUT` applies when it is set). While a build runs, its
+line shows the time so far and the limit, for example `12m of 1h00m`. Reviews,
+merges and checks keep the role-turn limit (15 minutes,
+`MARSHAL_ROLE_TURN_TIMEOUT`). A shorter remaining build wall-time budget takes
+precedence, and stopped or timed-out builds count toward that budget. When a
+build reaches its limit, Marshal says so in one sentence that names the task,
+the limit and the folder where its unfinished work is kept; building the task
+again continues in that same worktree, and the worker is told to continue that
+work rather than start over. After a stop, you can give the stage command
+again: a stopped build's commits and partial edits stay in its worktree, and
+the next build uses a fresh worktree for that task. If a hand-in or merge
+already landed, Marshal keeps it.
 
 Requirements, design and architecture are optional in Manual. To order work
 directly, save the goal, then run `/marshal tasks`,

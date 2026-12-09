@@ -68,6 +68,9 @@ func (w *Workspace) trackManualBuild(m *marshalSession, service *app.MarshalServ
 		if i := manualTaskIndex(run, task); i >= 0 && run.Tasks[i].Worker != "" {
 			note = "building " + task + " with " + providerName(run.Tasks[i].Worker) + " · " + manualStopKeyHint
 		}
+		if clock := w.manualBuildClock(runID, task); clock != "" {
+			note += " · " + clock
+		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
 	}
 	w.manualBuild.Store(mark)
@@ -94,6 +97,24 @@ func (w *Workspace) trackManualBuild(m *marshalSession, service *app.MarshalServ
 		w.manualBuild.CompareAndSwap(mark, nil)
 		w.requestRepaint()
 	}
+}
+
+// manualBuildClock is "12m of 1h00m": the running build attempt's time so
+// far and its limit, or "" when no attempt of task runs.
+func (w *Workspace) manualBuildClock(runID, task string) string {
+	for _, a := range w.manualAttempts(context.Background(), runID) {
+		if a.Stage == "build" && a.TaskID == task && a.Finished.IsZero() && !a.Deadline.IsZero() {
+			return manualBuildClockText(time.Since(a.Started), a.Deadline.Sub(a.Started))
+		}
+	}
+	return ""
+}
+
+func manualBuildClockText(elapsed, limit time.Duration) string {
+	if limit <= 0 {
+		return ""
+	}
+	return firstSet(compactDur(elapsed.Truncate(time.Minute)), "0m") + " of " + compactDur(limit.Round(time.Minute))
 }
 
 func manualTaskIndex(run marshal.Run, task string) int {

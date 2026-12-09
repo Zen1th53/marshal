@@ -77,6 +77,9 @@ type Settings struct {
 	WorkMode           WorkMode `json:"work_mode,omitempty"`
 	WorkerStallMinutes int      `json:",omitempty"`
 	WorkerStallOff     bool     `json:"worker_stall_off,omitempty"`
+	// ManualBuildMinutes bounds one Manual build attempt (the worker's time
+	// on one task). Zero is the default; see EffectiveManualBuildMinutes.
+	ManualBuildMinutes int `json:"manual_build_minutes,omitempty"`
 	ExecutionRights    ExecutionRights
 	AcceptanceMode     AcceptanceMode
 	ReworkLimit        int
@@ -120,6 +123,15 @@ func (s Settings) EffectiveWorkerStallMinutes() int {
 		return s.WorkerStallMinutes
 	}
 	return 15
+}
+
+// DefaultManualBuildMinutes is the time one Manual build attempt may take.
+const DefaultManualBuildMinutes = 60
+
+// EffectiveManualBuildMinutes returns the owner's Manual build limit, or
+// zero when none is set (the runtime default then applies).
+func (s Settings) EffectiveManualBuildMinutes() int {
+	return max(s.ManualBuildMinutes, 0)
 }
 
 // DisabledProviderList parses the comma-separated DisabledProviders setting.
@@ -209,6 +221,9 @@ func (s Settings) Validate() error {
 	}
 	if s.WorkerStallMinutes < 0 {
 		return errors.New("invalid worker stall window")
+	}
+	if s.ManualBuildMinutes < 0 {
+		return errors.New("invalid Manual build limit")
 	}
 	if err := s.validateConcurrencySettings(); err != nil {
 		return err
@@ -388,6 +403,11 @@ type Task struct {
 	// the owner's builder choice for those parts selects its worker.
 	Components          []string `json:",omitempty"`
 	EvidenceAttemptBase int      `json:",omitempty"`
+	// KeptWork is the worktree of a default-edition Manual build that ran
+	// out of time with unfinished work in it. The next build of the task
+	// continues there, on the same branch and base, instead of starting a
+	// fresh worktree.
+	KeptWork string `json:",omitempty"`
 	// Instructions and ExpectedOutput are copied from the approved plan task;
 	// the worker's brief carries them.
 	Instructions string `json:",omitempty"`

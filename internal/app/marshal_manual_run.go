@@ -215,6 +215,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		started := time.Now()
 		deadline := started.Add(marshalRoleTurnTimeout())
 		if phase == "build" {
+			deadline = started.Add(s.manualBuildLimit(ctx))
 			wall := &manualBuildWall{}
 			if taskIndex(run, taskID) >= 0 && (stage == "build" || marshal.ManualSafeguardsOptional) {
 				wall.started = started

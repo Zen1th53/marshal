@@ -283,8 +283,18 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return MarshalDispatch{}, err
 		}
 	}
+	// A default-edition Manual build that ran out of time left its work in
+	// the task's worktree: this build continues there, on the same base.
+	continueKept := standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
+	if continueKept {
+		if t.BaseCommit != prevTaskBase {
+			return MarshalDispatch{}, fmt.Errorf("task %s has unfinished work from its last build in %s, made on an older state of the run's work that this build cannot continue from; finish or save that work by hand, then remove the folder and build the task again", taskID, t.KeptWork)
+		}
+		brief = manualKeptWorkBrief + brief
+	}
 	next := run
 	next.Tasks = append([]marshal.Task(nil), run.Tasks...)
+	next.Tasks[i].KeptWork = ""
 	next.Tasks[i].HoneypotRequired = t.Mode == marshal.Governed && s.HandInGuard != nil
 	if err := marshal.SetTaskState(&next.Tasks[i], marshal.Dispatched); err != nil {
 		return dispatch, err
@@ -401,6 +411,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 				return MarshalDispatch{}, err
 			}
 		}
+		request.Continue = continueKept
 		tree, err = wt.Prepare(ctx, request)
 	}
 	if err != nil {
@@ -1766,6 +1777,10 @@ func budgetBlocksDispatch(b marshal.Budget, task, plan marshal.Charge) (bool, st
 	}
 	return false, ""
 }
+
+// manualKeptWorkBrief opens the brief of a build that continues the
+// unfinished work an earlier build of the task left when its time ran out.
+const manualKeptWorkBrief = "CONTINUE UNFINISHED WORK: the previous build of this task ran out of time. Its unfinished work (uncommitted edits, new files and any commits) is present in this worktree. Read it first (git status, git diff, git log) and continue from it; do not restart the task or discard that work.\n\n"
 
 func wallBudgetRemaining(b marshal.Budget, task, plan marshal.Charge) time.Duration {
 	remaining := time.Duration(0)
