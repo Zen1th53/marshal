@@ -5,7 +5,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
@@ -146,6 +148,19 @@ func (r *Runtime) prepareWorkerReassignments(ctx context.Context, draft *Marshal
 			}
 		}
 		decisions = append(decisions, WorkerReassignment{Task: task, RequestedProvider: requested, RequestedModel: draft.Plan.Routes[task].Model, SelectedProvider: to, SelectedModel: profile.DefaultModel, Reason: reason})
+		return nil
+	})
+	if err != nil {
+		return decisions, err
+	}
+	// A provider Marshal knows is out of limit never gets a task while
+	// another installed provider has limit left.
+	now := time.Now()
+	installed := installedMarshalProviders()
+	err = reassignLimitedDraftWorkers(draft, func(provider string) bool { return r.workerOutOfLimit(provider, now) }, func(provider string) bool {
+		return slices.Contains(installed, provider) && (provider != "agy" || privateAGYEnabled())
+	}, func(task, from, to string) error {
+		decisions = append(decisions, WorkerReassignment{Task: task, RequestedProvider: from, RequestedModel: draft.Plan.Routes[task].Model, SelectedProvider: to, Reason: from + " has no limit left"})
 		return nil
 	})
 	return decisions, err

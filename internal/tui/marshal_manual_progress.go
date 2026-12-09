@@ -59,6 +59,12 @@ func (w *Workspace) trackManualBuild(m *marshalSession, service *app.MarshalServ
 		if err != nil {
 			return
 		}
+		// The worker can change at dispatch (a provider out of limit hands
+		// the task to another): the note names the one the run records now.
+		note := note
+		if i := manualTaskIndex(run, task); i >= 0 && run.Tasks[i].Worker != "" {
+			note = "building " + task + " with " + providerName(run.Tasks[i].Worker)
+		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
 	}
 	w.manualBuild.Store(mark)

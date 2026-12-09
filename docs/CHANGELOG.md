@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A plan never gives a task to a provider that is out of limit** while another installed provider has limit left: Marshal reads the same limits the Team view shows (a 0% reading, or a limit the provider itself reported) and assigns the next provider; the plan's revision note says why. The Board's "building <task> with <provider>" now names the worker that really runs.
+
 - **Manual: `/marshal close` on a run in which nothing was built closes it** without delivering (your branch is unchanged), instead of asking you to merge tasks that never ran. A close that must wait for a hand-in now names both ways forward: merge it, or drop it.
 
 - **Manual: a dependency the planner guessed no longer traps a task.** `/marshal after <task> <task>...|none` (or "order-2 does not need order-1" in the chat) sets the tasks a task waits for; until now only a drop could remove one. A file you add to a task (by `/marshal files` or a return that names it) and your notes are told to the worker as overriding the planner's older "touch no other file" instructions, so the brief no longer contradicts what the hand-in is checked against.

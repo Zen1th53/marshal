@@ -55,6 +55,9 @@ import (
 const localProjectID = "PROJECT-local"
 
 type Runtime struct {
+	// quotaLeft reads a provider's limit left (percent, known) from the
+	// Board's usage readings; nil before the TUI wires it.
+	quotaLeft atomic.Pointer[func(string) (int, bool)]
 	// architectureReports keeps recent whole-tree checks by commit and
 	// contract, so an unchanged HEAD is not read again on every request.
 	architectureReports architectureReportCache
@@ -2516,4 +2519,12 @@ func ensureProjectKnowledge(ctx context.Context, layout project.Layout, previous
 		_, err = index.RebuildAfterMove(ctx, previousRoots[0])
 	}
 	return err
+}
+
+// SetQuotaReader gives the runtime the Board's limit readings, so a plan's
+// task is not assigned to a provider known to have no limit left.
+func (r *Runtime) SetQuotaReader(read func(provider string) (int, bool)) {
+	if r != nil && read != nil {
+		r.quotaLeft.Store(&read)
+	}
 }

@@ -608,3 +608,20 @@ func retireFailoverReturns(t *marshal.Task, next string) {
 	}
 	t.ReturnsByAgent[next] = 0
 }
+
+// workerOutOfLimit reports a provider Marshal knows has no limit left: a
+// reading at 0% or a recorded cooldown after the provider's own limit message.
+func (r *Runtime) workerOutOfLimit(provider string, now time.Time) bool {
+	if isProviderUnavailable(provider, now) {
+		return true
+	}
+	if r == nil {
+		return false
+	}
+	if read := r.quotaLeft.Load(); read != nil {
+		if left, known := (*read)(provider); known && left <= 0 {
+			return true
+		}
+	}
+	return false
+}
