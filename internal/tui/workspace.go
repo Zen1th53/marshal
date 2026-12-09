@@ -1917,6 +1917,9 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.state.LastOutputIsError = true
 	} else {
 		w.state.LastOutput = resp
+		if strings.TrimSpace(resp) == "" {
+			w.state.LastOutput = w.emptyCommandAnswer(cmd)
+		}
 		w.state.LastOutputIsError = false
 	}
 	w.state.LastOutput = hideMarshalProtocol(w.state.LastOutput)

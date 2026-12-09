@@ -114,7 +114,7 @@ func TestRepeatedRunningMarshalCommandIsDropped(t *testing.T) {
 // An error chain the TUI cannot show whole still shows its plain cause.
 func TestPlainCommandErrorShowsPlainCause(t *testing.T) {
 	got := plainCommandError("/marshal build T1", errors.New("dispatch T1: the worker stopped without changes"))
-	if want := "/marshal didn't work: the worker stopped without changes. The details are in .marshal/logs/tui-errors.log."; got != want {
+	if want := "Build T1 didn't work: the worker stopped without changes. The details are in .marshal/logs/tui-errors.log."; got != want {
 		t.Fatalf("plainCommandError = %q, want %q", got, want)
 	}
 }

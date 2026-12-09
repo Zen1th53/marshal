@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Smaller Manual fixes.** `/marshal stop` with nothing running says so and names `/marshal drop <task>` and `/marshal close`. A Board command that ends without an answer now says it finished and the task's state. A failed step names the step ("Build order-1 didn't work: ..."), not "/marshal", also when you pressed `y`. From you no longer offers `y merge` for a hand-in whose review is still running. The chat writes file names in backticks, so `__init__.py` keeps its underscores.
+
 - **Task card.** `Enter` on a task row of the terminal Board's Run page now shows the whole task: instructions, acceptance criteria, check, rework asked for, branch, worktree and hand-in commit, the last step with its time, and the last review in the reviewer's words. Long cards scroll with `j`/`k`; `Esc` closes.
 - **Long chat orders.** An order or plan request you give in the chat is carried whole up to 24,000 bytes, line breaks included (it was cut at about 4 KB, and a plan request had to be one line). Over the limit Marshal refuses it, names the limit and sends nothing.
 

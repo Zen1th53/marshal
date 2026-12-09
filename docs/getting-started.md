@@ -350,7 +350,7 @@ reason (also in the action palette on the terminal Board); the reason carries
 into the rework. On a paused run, `/marshal close` closes the run without
 delivering: the finished work stays on the run's integration branch.
 
-`/marshal stop` stops every order. Every command and Web Board button is listed
+`/marshal stop` stops every running order; with nothing running it says so and stops nothing. Every command and Web Board button is listed
 in [Manual planning](how-it-works.md#manual-planning).
 
 ### 6. Quit and come back

@@ -184,3 +184,29 @@ func waitChatEvents() {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// emptyCommandAnswer is the answer of a Board command that finished without
+// one: every command answers (a /marshal merge that ended without a word
+// left the owner guessing, dogfood D26, D27). For a task command it states
+// the task's state now. The caller holds w.mu.
+func (w *Workspace) emptyCommandAnswer(cmd string) string {
+	fields := strings.Fields(cmd)
+	if len(fields) < 2 || fields[0] != "/marshal" {
+		return ""
+	}
+	out := strings.Join(fields, " ") + " finished."
+	if len(fields) >= 3 {
+		if p := w.state.Marshal; p != nil {
+			for _, t := range p.run.Tasks {
+				if t.PlanTaskID == fields[2] {
+					out += " Task " + t.PlanTaskID + " is now " + chatTaskStateWords(t.State) + "."
+					if t.EscalationReason != "" {
+						out += " " + t.EscalationReason
+					}
+					out += " r then Enter on its row shows its card."
+				}
+			}
+		}
+	}
+	return out
+}

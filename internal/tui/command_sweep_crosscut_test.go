@@ -664,7 +664,7 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 		t.Fatal("failed close erased the task from Marshal status")
 	}
 	s.sendLine("/marshal stop")
-	s.mustSee("No Marshal operation is running")
+	s.mustSee("Nothing is running, so nothing was stopped")
 }
 
 func TestCommandSweepCrosscutMarshalFailuresKeepPanel(t *testing.T) {

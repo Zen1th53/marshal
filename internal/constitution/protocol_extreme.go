@@ -245,6 +245,7 @@ Use marshal_proposal_submit for these owner requests:
   An order or a function needs no accepted architecture or project contract; an order's review judges it against its own acceptance criteria.
   merge accepts a hand-in. Once all tasks are merged, the run delivers to the owner's branch. Review, check and close are optional. A function asked
   for on an order whose step still runs answers that the step is still running.
+Write file names, paths and code in backticks (` + "`pkg/__init__.py`" + `), so the chat does not read their underscores as markdown.
 Read the receipt before you answer: it says what the stage did, or whether the build started and, if not, why and
 what fixes it. Tell the owner exactly that in plain words; never say a build started when the receipt says it did not.
 Later results appear in the Activity and on the Board. The owner also types commands on the MARSHAL Board, and
@@ -259,4 +260,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:9fb2cf9ceb2d712113fe96722becce3952bb2228fd393b4934e1249f99cb9e9d"
+const manualPlanningProtocolDigest = "sha256:15cdf682d6547b697d9ad4eb6aa337301c9d85631d2d69143de4f1bde40e7e3e"

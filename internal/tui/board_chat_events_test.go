@@ -65,3 +65,15 @@ func TestBoardCommandReachesTheChatFeed(t *testing.T) {
 		t.Fatalf("feed = %q, %v", lines, err)
 	}
 }
+
+// Dogfood D26/D27: a Board command that ends without an answer still
+// answers, with the task's state now.
+func TestBoardCommandWithoutAnswerStillAnswers(t *testing.T) {
+	w := &Workspace{}
+	w.state.Marshal = &MarshalPanel{RunID: "r", run: marshal.Run{Tasks: []marshal.Task{{PlanTaskID: "t1", State: marshal.HandedIn}}}}
+	w.recordCommandResult("/marshal merge t1", "", nil)
+	if got := w.state.LastOutput; got != "/marshal merge t1 finished. Task t1 is now built, its hand-in waits for review or merge. r then Enter on its row shows its card." {
+		t.Fatalf("answer = %q", got)
+	}
+	waitChatEvents()
+}

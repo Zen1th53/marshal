@@ -2620,7 +2620,7 @@ func (w *Workspace) marshalStopFor(cause string) string {
 	m.nextStop = nil
 	m.mu.Unlock()
 	if cancel == nil && len(waiting) == 0 {
-		return "No Marshal operation is running."
+		return marshalNothingToStop
 	}
 	if cancel != nil {
 		cancel()
@@ -3388,3 +3388,9 @@ func recoveredRunContinues(run marshal.Run) bool {
 func (w *Workspace) continueRecoveredRun(ctx context.Context, runID string, run marshal.Run) bool {
 	return w.continueRecovered(ctx, runID, run)
 }
+
+// marshalNothingToStop answers /marshal stop when nothing runs. It says what
+// the owner can do instead: a stop with nothing running used to answer only
+// "No Marshal operation is running." to an owner trying to free a stuck
+// task (dogfood D26).
+const marshalNothingToStop = "Nothing is running, so nothing was stopped: no build, review, merge or check is in progress. To end one task, type /marshal drop <task>; to end the run, /marshal close."

@@ -55,7 +55,7 @@ func TestMarshalStopAndClosePausedNativeTurnWithoutActiveOperation(t *testing.T)
 			if paused.Err() == nil {
 				t.Fatal("owned native turn retained an uncancellable context")
 			}
-			if result := w.marshalStop(); !strings.Contains(result, "No Marshal operation") {
+			if result := w.marshalStop(); result != marshalNothingToStop {
 				t.Fatalf("stopped context was retained: %s", result)
 			}
 		})
