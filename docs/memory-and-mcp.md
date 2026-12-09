@@ -235,6 +235,11 @@ The governed edition has no project contract, so these changes never make a cont
   `memory_recall`, so confirmed memory is never dropped without a word.
 - **MCP** `memory_recall` and `project_context` use the memory service. `project_context` searches
   with the current goal or project purpose and architecture when no query is given.
+- **The project index is built on demand.** Opening Marshal does not index the project. The first
+  `project_context`, `project_overview` or search query, an architecture draft or check, or the
+  planner's context read for a goal starts the build. Until it finishes, a query answers at once
+  that the project is still indexing, with its progress (for example `Indexing this project: 1,240
+  of 5,800 files`); the Board shows the same line. Ask again once it is done.
 
 Retrieval receipts store a query digest rather than the raw query text. An empty `query_text`
 therefore does not mean the caller searched with an empty query.

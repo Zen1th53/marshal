@@ -94,6 +94,10 @@ The installer verifies the release checksum. If it prints a PATH command, run it
 3. Press `Enter` on the Board's home screen to open the Marshal chat and describe what you
    want done. Press `w` to open the Web Board or `a` to go to **Architecture**.
 
+Opening Marshal does not read or index your project. The project index and file digests are
+built only when a function needs them (the architecture, the planner's context read for a goal,
+a knowledge query, delivery verification), and the Board shows their progress.
+
 [First-run walkthrough](docs/getting-started.md)
 
 ### Safety
