@@ -46,6 +46,10 @@ type marshalDock struct {
 	// chatKeys is set while the chat pane, not the Board, has the keyboard:
 	// the Board's footer then says where its keys go.
 	chatKeys atomic.Bool
+	// chatSlash is set while the chat's input holds a line that starts with
+	// /marshal: those commands belong to the Board, and the chat's own CLI
+	// answers "Unknown command" to them. The Board says so next to its hint.
+	chatSlash atomic.Bool
 	// strip is what the v2 MARSHAL CHAT strip said at the last paint; a
 	// change kicks the dock so the chat's title follows.
 	strip atomic.Pointer[dockStrip]

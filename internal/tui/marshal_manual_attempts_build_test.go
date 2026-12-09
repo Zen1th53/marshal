@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/constitution"
@@ -116,6 +117,12 @@ wait
 				return err == nil && n == 2
 			})
 			a := waitManualAttempt(t, w, result.RunID, request, "")
+			// The worker script writes its marker before the run notes that it
+			// is collecting the result, so the phase is awaited, not sampled.
+			for deadline := time.Now().Add(10 * time.Second); a.Phase != "collecting worker result" && time.Now().Before(deadline); {
+				time.Sleep(10 * time.Millisecond)
+				a = waitManualAttempt(t, w, result.RunID, request, "")
+			}
 			if a.Stage != "build" || a.Phase != "collecting worker result" || !a.Deadline.After(a.Started) {
 				t.Fatalf("running build: %+v", a)
 			}
