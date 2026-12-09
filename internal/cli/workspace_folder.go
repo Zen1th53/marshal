@@ -14,13 +14,22 @@ import (
 
 const (
 	workspaceConfirmedArg = "--marshal-internal-workspace-confirmed"
-	workspaceNoticeArg    = "--marshal-internal-new-git-project"
-	nonGitWorkspaceNote   = "This folder was not a Git project. Marshal uses Git to track project work."
-	projectFolderHint     = "Open Marshal in your project folder."
+	// workspaceNoticeArg carries the launcher's notice (after "=") to the
+	// in-tmux control centre, which shows it on the Board.
+	workspaceNoticeArg = "--marshal-internal-workspace-notice"
+	projectFolderHint  = "Open Marshal in your project folder."
+	// sizeCheckNotice opens the notice of a launch whose size check did not
+	// finish; the limit's own sentence follows.
+	sizeCheckNotice = "The size check of this project did not finish at launch, so Marshal opened without it and checks again when it needs the project files."
 )
 
-// checkWorkspaceFolder runs before setup can turn an ordinary folder into a
-// repository or stage its contents. The size check uses file metadata only.
+// checkWorkspaceSize is the launch's size check, replaced in tests.
+var checkWorkspaceSize = execution.CheckWorkspaceSize
+
+// checkWorkspaceFolder decides how a launch goes on. A folder that is not a
+// Git project gets the folder Board: nothing in it is read, created or
+// committed (only a Git project's tracked files are ever checked). In a Git
+// project a size check that reaches a limit is a notice, never a refusal.
 func (c *command) checkWorkspaceFolder(ctx context.Context, confirmed bool) (proceed, ownerConfirmed bool, err error) {
 	root, err := filepath.Abs(c.root)
 	if err != nil {
@@ -32,17 +41,20 @@ func (c *command) checkWorkspaceFolder(ctx context.Context, confirmed bool) (pro
 	}
 	folder := personalWorkspaceFolder(root)
 	repository, git := enclosingRepository(root)
-	if git && statepath.ValidateRoot(repository) == nil {
-		root = repository
-	} else {
-		git = false
+	if !git || statepath.ValidateRoot(repository) != nil {
+		return false, false, c.showFolderBoard(ctx, tui.NonGitFolderNotice)
 	}
+	root = repository
 	if folder == "" {
 		folder = personalWorkspaceFolder(root)
 	}
-	checked, err := tui.CheckWorkspaceLaunch(ctx, c.stdin, c.stdout, func(ctx context.Context) error {
-		return execution.CheckWorkspaceSize(ctx, root, git)
-	})
+	// The in-tmux control centre's launcher has already checked.
+	checked, err := true, error(nil)
+	if !c.tuiChild {
+		checked, err = tui.CheckWorkspaceLaunch(ctx, c.stdin, c.stdout, func(ctx context.Context) error {
+			return checkWorkspaceSize(ctx, root, true)
+		})
+	}
 	if !checked {
 		return false, false, err
 	}
@@ -51,36 +63,28 @@ func (c *command) checkWorkspaceFolder(ctx context.Context, confirmed bool) (pro
 		if !errors.As(err, &limit) {
 			return false, false, err
 		}
-		warning := limit.Error()
-		if !git {
-			warning += " This folder is not a Git project."
+		if c.workspaceNotice == "" {
+			c.workspaceNotice = sizeCheckNotice + " (" + limit.Error() + ")"
+			fmt.Fprintln(c.stderr, c.workspaceNotice)
 		}
-		if folder != "" {
-			warning += " This is your " + folder + " folder."
-		}
-		warning += " " + projectFolderHint
-		fmt.Fprintln(c.stderr, warning)
-		_, err := tui.ShowWorkspaceLaunchWarning(ctx, c.stdin, c.stdout, warning, false)
-		return false, false, err
 	}
 
 	if folder != "" && !confirmed {
-		warning := "This is your " + folder + " folder."
-		if !git {
-			warning += " This folder is not a Git project."
-		}
-		warning += " " + projectFolderHint
+		warning := "This is your " + folder + " folder. " + projectFolderHint
 		fmt.Fprintln(c.stderr, warning)
 		confirmed, err = tui.ShowWorkspaceLaunchWarning(ctx, c.stdin, c.stdout, warning, true)
 		if err != nil || !confirmed {
 			return false, false, err
 		}
 	}
-	if !git && c.workspaceNotice == "" {
-		c.workspaceNotice = nonGitWorkspaceNote
-		fmt.Fprintln(c.stderr, c.workspaceNotice)
-	}
 	return true, confirmed, nil
+}
+
+// showFolderBoard prints the notice and opens the folder Board on a
+// terminal: Marshal always opens, even where it cannot work yet.
+func (c *command) showFolderBoard(ctx context.Context, notice string) error {
+	fmt.Fprintln(c.stderr, notice)
+	return tui.ShowFolderBoard(ctx, c.stdin, c.stdout, notice)
 }
 
 func personalWorkspaceFolder(root string) string {

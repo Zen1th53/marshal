@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.7.6
+
+Nothing to do.
+
 ## Upgrading to 0.7.5
 
 - Nothing to do. An architecture revision waiting for Accept now survives

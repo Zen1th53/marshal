@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestWorkspaceWarningBoardForHugeNonGitFolder(t *testing.T) {
+func TestHugeNonGitFolderOpensTheBoard(t *testing.T) {
 	root := t.TempDir()
 	f, err := os.Create(filepath.Join(root, "archive.zip"))
 	if err != nil {
@@ -25,10 +25,13 @@ func TestWorkspaceWarningBoardForHugeNonGitFolder(t *testing.T) {
 	board := startPTYTUIUntil(t, 24, 160, buildMarshalBinary(t), root, nil, "Marshal Board", "tui")
 	board.mustSee("[q] Quit")
 	_, rendered, _ := strings.Cut(board.output(), "Marshal Board")
-	for _, want := range []string{"This folder is too large to scan", "This folder is not a Git project."} {
+	for _, want := range []string{"This folder is not a Git project.", "Marshal is open"} {
 		if !strings.Contains(rendered, want) {
-			t.Fatalf("Board warning lacks %q: %s", want, rendered)
+			t.Fatalf("Board lacks %q: %s", want, rendered)
 		}
+	}
+	if strings.Contains(rendered, "too large to scan") {
+		t.Fatalf("the Board still refuses: %s", rendered)
 	}
 	board.send("q")
 	if err := board.cmd.Wait(); err != nil {

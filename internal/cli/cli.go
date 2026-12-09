@@ -165,7 +165,7 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		if err := statepath.ValidateRoot(root); err != nil {
 			fmt.Fprintln(stderr, err)
 			if len(args) == 0 || args[0] == "tui" {
-				_, _ = tui.ShowWorkspaceLaunchWarning(ctx, stdin, stdout, err.Error(), false)
+				_ = tui.ShowFolderBoard(ctx, stdin, stdout, err.Error())
 			}
 			if c.tuiChild {
 				return bugreport.TUIChildRefused
