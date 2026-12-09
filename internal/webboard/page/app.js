@@ -869,6 +869,11 @@
       });
     }
     renderControls(f);
+    // Merged tasks are on the run's integration branch, not in the project's
+    // own branch, until the run is delivered.
+    var undelivered = ph !== "finished" && !f.lastRun && !f.nowLine.manualDelivered && f.tasks.some(function (t) { return t.state === "merged"; });
+    setText("work-merged-note", undelivered ? "Merged work sits on this run's integration branch until you deliver the run; it is not in your own branch yet." : "");
+    show("work-merged-note", undelivered);
     var none = f.tasks.length === 0;
     $("work-empty").hidden = true;
     if (none && !planningBlocked(f, "work-empty")) {

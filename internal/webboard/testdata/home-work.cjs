@@ -262,6 +262,26 @@ test('Planner failure replaces the drafting message on Home and Work', () => {
   }
 });
 
+test('Work says merged work waits on the integration branch until the run is delivered', () => {
+  const p = page();
+  const frame = firstRunFrame();
+  frame.screen = 'run';
+  frame.top.run = 'RUN-1';
+  p.get('la-rows').closest = () => ({ hidden: false });
+  frame.tasks = [{ id: 'T1', title: 'One', state: 'merged', files: '', writer: '', reviewer: '', note: '' }, { id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
+  frame.plan.stages = [{ name: 'Build', state: 'current', note: '' }];
+  p.renderWork(frame);
+  assert.equal(p.get('work-merged-note').hidden, false);
+  assert.match(p.get('work-merged-note').textContent, /integration branch.*until you deliver/);
+  frame.tasks = [{ id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
+  p.renderWork(frame);
+  assert.equal(p.get('work-merged-note').hidden, true);
+  frame.tasks = [{ id: 'T1', title: 'One', state: 'merged', files: '', writer: '', reviewer: '', note: '' }];
+  frame.lastRun = true;
+  p.renderWork(frame);
+  assert.equal(p.get('work-merged-note').hidden, true);
+});
+
 test('Home hides empty first-run panels and reports live workers for an active run', () => {
   const p = page();
   const frame = firstRunFrame();
