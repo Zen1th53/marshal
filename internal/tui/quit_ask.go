@@ -74,7 +74,7 @@ const stopEverythingAsk = "Stop everything? Wait a moment, then ⏎ stops everyt
 // is named as that, not as work. The keys come first: the line is cut at the
 // pane's edge wherever it does not wrap.
 func quitAskStatus(kind quitAskKind, h quitHold) string {
-	what, keeps := "Work is still running.", "the planner, workers and MCP server keep running"
+	what, keeps := "Work is still running.", "the planner, workers and MCP keep running"
 	switch {
 	case h.working:
 	case h.openRun:
