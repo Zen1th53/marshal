@@ -392,6 +392,9 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	if err := wait(ctx, h); err != nil {
 		return marshal.HandIn{}, err
 	}
+	// The worker finished in time: recording its result and re-running the
+	// checks are Marshal's own work and are not cut by the attempt deadline.
+	ctx = DetachDeadline(ctx)
 	id := identity{worker: h.req.Task.Worker, provider: n.Provider, model: h.req.Model, mode: marshal.Native}
 	out, err := assemble(ctx, h.req, id, []marshal.CommandRecord{h.observed}, h.reported, n.CheckTimeout)
 	if err == nil {

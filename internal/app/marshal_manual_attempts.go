@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -102,10 +103,16 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 	if notify, _ := ctx.Value(manualAttemptObserverKey{}).(func()); notify != nil {
 		notify()
 	}
+	kept := new(atomic.Bool)
+	attemptCtx = context.WithValue(attemptCtx, manualHandInKeptKey{}, kept)
 	return context.WithValue(attemptCtx, activeManualAttemptKey{}, id), a, func() error {
 		reg.mu.Lock()
 		delete(reg.live, id)
 		cause := context.Cause(attemptCtx)
+		if kept.Load() && errors.Is(cause, context.DeadlineExceeded) {
+			// The worker's hand-in was recorded before the time ran out.
+			cause = nil
+		}
 		reg.mu.Unlock()
 		cancel(nil)
 		release()
@@ -390,5 +397,15 @@ func manualAttemptStage(stage string) string {
 		return stage
 	default:
 		return ""
+	}
+}
+
+type manualHandInKeptKey struct{}
+
+// markManualHandInKept records that the attempt's hand-in is saved, so a
+// deadline passing afterwards does not count the attempt as timed out.
+func markManualHandInKept(ctx context.Context) {
+	if kept, _ := ctx.Value(manualHandInKeptKey{}).(*atomic.Bool); kept != nil {
+		kept.Store(true)
 	}
 }

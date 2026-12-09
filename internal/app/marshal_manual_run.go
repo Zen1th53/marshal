@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/verification"
@@ -348,6 +349,10 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if err != nil {
 			return "", err
 		}
+		// The hand-in is recorded: a deadline that passes during Marshal's
+		// own follow-up does not discard it or call the build timed out.
+		ctx = driver.DetachDeadline(ctx)
+		markManualHandInKept(ctx)
 		changeTask := true
 		if i := taskIndex(run, taskID); i >= 0 {
 			changeTask = run.Tasks[i].EffectiveType() == marshal.TaskChange

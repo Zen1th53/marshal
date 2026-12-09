@@ -663,6 +663,11 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return marshal.HandIn{}, err
 	}
 	handin, err := dispatch.Driver.Wait(ctx, dispatch.Handle)
+	if err == nil {
+		// The hand-in exists: the attempt's deadline no longer applies to
+		// recording it.
+		ctx = driver.DetachDeadline(ctx)
+	}
 	if dispatch.Driver.Mode() == marshal.Native {
 		select {
 		case <-dispatch.Handle.Done():

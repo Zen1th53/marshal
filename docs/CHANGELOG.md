@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A finished build is never thrown away by Marshal's own time limit.** When a worker hands in before the 15-minute attempt limit, recording the hand-in and re-running its checks finish even if they pass the limit; the build is no longer reported as "took too long and was stopped" while the lane said "building". Stopping it yourself still stops it.
+
 - **Workers run their own tests (default edition).** Claude and Antigravity workers may run the task's checks and ordinary build and test commands (go test, npm test, pytest, cargo test, make and the like) without anyone to approve them; Codex keeps its workspace sandbox but may write to the Go, npm and other user build caches. A command the worker's CLI refused shows at once in Activity and on the task row ("worker could not run: go test ./... (permission)"). A hand-in with no changes, or whose check the worker never ran, says so on the row instead of looking plainly built. The governed edition is unchanged.
 
 - **Manual: change a task without starting over.** `/marshal files <task> <file>...` lets a task change more files (`-file` removes one), `/marshal criteria <task> <c1; c2>` replaces its acceptance criteria and `/marshal note <task> <text>` adds to its instructions; the same changes work as plain orders in the chat. A `/marshal return` whose reason names project files lets the task change them. A hand-in that was not kept says why and where the worker's commit, branch and worktree are; a dropped task no longer holds back the tasks that waited for it.
