@@ -20,7 +20,7 @@ func seedMarshalOffer(t *testing.T) {
 	marshalModelOffer = func(_ context.Context, provider string) (marshalOffer, error) {
 		switch provider {
 		case "claude":
-			return marshalOffer{models: []string{"fable", "opus", "sonnet"}, fullNames: "claude-", efforts: map[string][]string{"": {"low", "medium", "high"}}}, nil
+			return marshalOffer{models: []string{"fable", "opus", "sonnet"}, general: []string{"low", "medium", "high"}}, nil
 		case "codex":
 			return marshalOffer{models: []string{"gpt-a", "gpt-b"}, def: "gpt-a", efforts: map[string][]string{"gpt-a": {"low", "high"}, "gpt-b": {"minimal", "low"}}}, nil
 		}
@@ -29,13 +29,35 @@ func seedMarshalOffer(t *testing.T) {
 	t.Cleanup(func() { marshalModelOffer = old })
 }
 
-// marshalOwnWorkspace is a project whose Marshal is provider.
+// marshalOwnWorkspace is a project whose Marshal is provider and whose work
+// mode is already chosen: before that choice the Marshal's own model and
+// effort are not saved (TestMarshalOwnModelWaitsForWorkModeChoice).
 func marshalOwnWorkspace(t *testing.T, provider string) (*store.Store, *Workspace) {
 	t.Helper()
 	st, w := settingsWorkspace(t)
 	w.marshalSession().provider = provider
 	seedMarshalOffer(t)
+	chooseWorkModeForTest(t, w)
 	return st, w
+}
+
+// chooseWorkModeForTest records Auto as the project's work mode, as an
+// earlier session's choice: written to the store directly, so no chat is
+// started or rebriefed behind the test.
+func chooseWorkModeForTest(t *testing.T, w *Workspace) {
+	t.Helper()
+	service := w.runtime.Marshal()
+	rec, err := service.Store.GetMarshalSettings(t.Context(), service.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Value.WorkMode = marshal.WorkModeAuto
+	if _, err := service.Store.SetMarshalSettings(t.Context(), service.ProjectID, rec.Value, rec.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := service.Store.ProjectNeedsWorkModeChoice(t.Context(), service.ProjectID); err != nil || pending {
+		t.Fatalf("the work mode is still to be chosen: %v, %v", pending, err)
+	}
 }
 
 func marshalOwnStored(t *testing.T, st *store.Store, w *Workspace) marshal.Settings {
@@ -87,11 +109,12 @@ func TestMarshalOwnModelListedAndSetThroughSettings(t *testing.T) {
 			t.Fatalf("settings list lacks %q:\n%s", want, list)
 		}
 	}
-	// A full model name is the CLI's to take, as its --model does.
-	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "claude-opus-4-5"}); err != nil {
-		t.Fatal(err)
+	// A name the CLI does not list is not taken, however well formed:
+	// nothing says such a model exists.
+	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "claude-opus-4-5"}); err == nil || !strings.Contains(err.Error(), "allowed: fable, opus, sonnet") {
+		t.Fatalf("an unlisted full model name was taken: %v", err)
 	}
-	if got = marshalOwnStored(t, st, w); got.MarshalModel != "claude-opus-4-5" || got.MarshalEffort != "high" {
+	if got = marshalOwnStored(t, st, w); got.MarshalModel != "opus" || got.MarshalEffort != "high" {
 		t.Fatalf("stored %q %q", got.MarshalModel, got.MarshalEffort)
 	}
 	// default returns to the provider's own.
@@ -148,7 +171,7 @@ func TestMarshalOwnModelUnknownValueRefusedWithAllowed(t *testing.T) {
 	ctx := t.Context()
 	before := marshalOwnStored(t, st, w)
 	_, err := w.marshalSettings(ctx, []string{"marshal-model", "gpt-9"})
-	if err == nil || !strings.Contains(err.Error(), `does not offer model "gpt-9"`) || !strings.Contains(err.Error(), "allowed: fable, opus, sonnet, or a full model name starting with claude-") {
+	if err == nil || !strings.Contains(err.Error(), `does not offer model "gpt-9"`) || !strings.Contains(err.Error(), "allowed: fable, opus, sonnet") {
 		t.Fatalf("unknown model: %v", err)
 	}
 	_, err = w.marshalSettings(ctx, []string{"marshal-effort", "turbo"})
@@ -245,7 +268,7 @@ func TestMarshalPickerShowsAndChangesOwnModel(t *testing.T) {
 		if view.own == nil {
 			t.Fatal("the picker shows no model and effort")
 		}
-		return strings.Join(view.own.lines(), "\n")
+		return strings.Join(view.own.lines(true), "\n")
 	}
 	w.openPickerFor(w.marshalPickerConfig(ctx, cands))
 	for _, want := range []string{"Claude Code as the Marshal, from the next chat start:", "o  model   default: Claude Code's own default", "e  effort  default: Claude Code's own default"} {

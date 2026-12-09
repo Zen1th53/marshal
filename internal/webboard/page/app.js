@@ -2918,6 +2918,8 @@
     "plan-money": { g: "limits", label: "Cost per plan", help: "Most one plan may cost, in minor currency units (cents).", zero: "Unlimited" },
     "task-wall-seconds": { g: "limits", label: "Time per task", help: "Most wall-clock seconds one task may take.", zero: "Unlimited" },
     "plan-wall-seconds": { g: "limits", label: "Time per plan", help: "Most wall-clock seconds one plan may take.", zero: "Unlimited" },
+    "marshal-model": { g: "providers", label: "The Marshal's own model", help: "The model the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' model. Leave empty for the default. It is checked against what that provider offers when you apply it." },
+    "marshal-effort": { g: "providers", label: "The Marshal's own effort", help: "The reasoning effort the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' effort. Leave empty for the default. It is checked against what that provider offers when you apply it." },
     "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers." },
     "failover-order": { g: "advanced", label: "Provider failover order", help: "The order Marshal tries providers for new work and quota failovers." },
     "worker-stall-minutes": { g: "advanced", label: "Stalled-worker watchdog", help: "Minutes of silence before a worker counts as stalled. 0 or off turns it off; blank restores 15.", zero: "Off" },
@@ -2956,8 +2958,11 @@
   var settingStaged = {};   // key -> value the owner chose and has not applied
   var settingUi = { filter: "", applying: false, reviewing: false, status: "", tone: "", active: "mode", flash: "" };
   function settingDirty() { return Object.keys(settingStaged); }
+  // The Marshal's own model and effort are names, not numbers.
+  function settingIsName(row) { return row.key === "marshal-model" || row.key === "marshal-effort"; }
   function validSettingText(row, value) {
     if (row.key === "failover-order" || row.key === "worker-stall-minutes") return true;
+    if (settingIsName(row)) return /^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,127}$/.test(value);
     return /^\d+$/.test(value);
   }
   function stageSetting(row, value) {
@@ -2998,12 +3003,12 @@
     } else {
       var wrap = el("div", "numfield");
       var inp = el("input"); inp.type = "text"; inp.setAttribute("aria-label", label); inp.value = current; inp.placeholder = "default";
-      if (row.key !== "failover-order" && row.key !== "worker-stall-minutes") inp.setAttribute("inputmode", "numeric");
+      if (row.key !== "failover-order" && row.key !== "worker-stall-minutes" && !settingIsName(row)) inp.setAttribute("inputmode", "numeric");
       var err = el("span", "serr"); err.setAttribute("role", "alert");
       inp.oninput = function () {
         var v = inp.value.trim();
         if (v !== "" || row.key === "worker-stall-minutes") {
-          if (!validSettingText(row, v)) { err.textContent = "Enter a whole number, 0 or more."; inp.setAttribute("aria-invalid", "true"); return; }
+          if (!validSettingText(row, v)) { err.textContent = settingIsName(row) ? "Enter one name without spaces, or leave it empty for the default." : "Enter a whole number, 0 or more."; inp.setAttribute("aria-invalid", "true"); return; }
         }
         err.textContent = ""; inp.removeAttribute("aria-invalid");
         set(v);
@@ -3147,6 +3152,9 @@
     if (r) {
       r = r.charAt(0).toUpperCase() + r.slice(1);
       if (!/[.!?]$/.test(r)) r += ".";
+      // The Marshal's own model and effort: the reason is the whole answer
+      // (not applicable to this provider, or the work mode comes first).
+      if (row.key === "marshal-model" || row.key === "marshal-effort") return r;
       // A launch setting is not changed by a command: its reason says how.
       return r + (row.source === "edition policy" || row.scope === "launch" ? "" : " " + cmd);
     }
@@ -3782,7 +3790,7 @@
         p.value === "never" ? "Never send crash reports" : "Ask at the next crash before sending a crash report",
       "architecture/note.add": "Save this note on " + id,
       "architecture/finding.status": "Mark this finding " + p.value,
-      "settings/set": "Set " + id.replace(/-/g, " ") + " to " + p.value,
+      "settings/set": "Set " + id.replace(/-/g, " ") + " to " + (p.value === "" && (id === "marshal-model" || id === "marshal-effort") ? "the default" : p.value),
     };
     var question = (body.target.kind === "memory" ? memSummary(body) : questions[body.op] || "Apply this change") + "?";
     if ((body.op === "team/crash-reports.choose" || (body.op === "settings/set" && id === "crash-reports")) && p.value === "always") {

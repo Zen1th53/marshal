@@ -3156,7 +3156,7 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 			return "", err
 		}
 		w.addSessionSettings(&view)
-		w.describeMarshalOwnRows(ctx, &view)
+		w.describeMarshalOwnRows(ctx, &view, false)
 		return formatSettingsView(view.Rows, view.Changes), nil
 	}
 	key := settingscatalog.Canonical(args[0])

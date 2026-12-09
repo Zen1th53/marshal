@@ -10,20 +10,22 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/claude"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/worker"
 )
 
 // The Marshal's own model and effort: an owner setting (marshal-model,
 // marshal-effort) for the Marshal chat, the planner. It is not the workers'
 // model. One resolver (marshalOwn) answers what the owner chose and which
-// default applies without a choice; /marshal settings, the m picker and the
-// chat launch all read it, so what the Board shows is what the chat starts
-// with. The choice is made for the provider that is the Marshal, is checked
-// against what that provider's installed CLI offers, and applies to the next
-// start of the Marshal chat.
+// default applies without a choice; /marshal settings, the m picker, the Web
+// Board and the chat launch all read it, so what the Board shows is what the
+// chat starts with. The choice is made for the provider that is the Marshal,
+// is checked against what that provider's installed CLI offers, and applies
+// to the next start of the Marshal chat.
 
 // marshalOwn is the Marshal's own model and effort on one provider.
 type marshalOwn struct {
@@ -32,6 +34,9 @@ type marshalOwn struct {
 	// notApplicable says why this provider takes no such choice; "" when
 	// it does.
 	notApplicable string
+	// unread is set when the settings could not be read: the choice is
+	// unknown, which is not the same as no choice.
+	unread bool
 	// model and effort are the owner's choice; "" is no choice.
 	model, effort string
 	// modelDefault and effortDefault name what applies without a choice.
@@ -54,27 +59,62 @@ func marshalOwnProvider(provider string) string {
 	return providerWorker(provider)
 }
 
-// marshalOwnChoice is the owner's model and effort for the Marshal chat on
-// provider, "" where none was chosen for it.
-func (w *Workspace) marshalOwnChoice(ctx context.Context, provider string) (modelName, effort string) {
+// errMarshalOwnUnread is every failure to read the settings the choice lives
+// in. It is plain on purpose: the cause can carry a file path.
+var errMarshalOwnUnread = errors.New("the Marshal's model and effort setting could not be read")
+
+// marshalOwnUnreadText is what the Board shows in place of a choice it could
+// not read.
+const marshalOwnUnreadText = "unknown (the settings could not be read; try again)"
+
+// marshalOwnRead reads the project's settings once. Tests replace it.
+var marshalOwnRead = func(ctx context.Context, st *store.Store, projectID string) (store.MarshalRecord[marshal.Settings], error) {
+	return st.GetMarshalSettings(ctx, projectID)
+}
+
+// marshalOwnRecord is one read of the settings the choice lives in. Without
+// a project there are no settings and so no choice; a failed read is
+// errMarshalOwnUnread, never "no choice".
+func (w *Workspace) marshalOwnRecord(ctx context.Context) (store.MarshalRecord[marshal.Settings], error) {
+	none := store.MarshalRecord[marshal.Settings]{Value: marshal.DefaultSettings()}
 	if w == nil {
-		return "", ""
+		return none, nil
 	}
 	w.mu.RLock()
 	st, projectID := w.store, w.settingsProjectLocked()
 	w.mu.RUnlock()
-	if st == nil {
-		return "", ""
+	if st == nil || projectID == "" {
+		return none, nil
 	}
-	rec, err := st.GetMarshalSettings(ctx, projectID)
+	rec, err := marshalOwnRead(ctx, st, projectID)
 	if err != nil {
-		return "", ""
+		return none, errMarshalOwnUnread
 	}
-	return rec.Value.MarshalChatChoice(marshalOwnProvider(provider))
+	return rec, nil
 }
 
-// marshalOwn resolves the Marshal's own model and effort on provider.
+// marshalOwnChoice is the owner's model and effort for the Marshal chat on
+// provider, both from one read of the settings; "" where none was chosen for
+// it. A failed read is an error, not an unset choice.
+func (w *Workspace) marshalOwnChoice(ctx context.Context, provider string) (modelName, effort string, err error) {
+	rec, err := w.marshalOwnRecord(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	modelName, effort = rec.Value.MarshalChatChoice(marshalOwnProvider(provider))
+	return modelName, effort, nil
+}
+
+// marshalOwn resolves the Marshal's own model and effort on provider from
+// one read of the settings.
 func (w *Workspace) marshalOwn(ctx context.Context, provider string) marshalOwn {
+	rec, err := w.marshalOwnRecord(ctx)
+	return w.marshalOwnFor(ctx, provider, rec.Value, err)
+}
+
+// marshalOwnFor resolves the Marshal's own model and effort on provider from
+// settings already read; readErr says that read failed.
+func (w *Workspace) marshalOwnFor(ctx context.Context, provider string, settings marshal.Settings, readErr error) marshalOwn {
 	id := marshalOwnProvider(provider)
 	o := marshalOwn{provider: id, name: marshalDisplayName(id)}
 	switch id {
@@ -90,7 +130,11 @@ func (w *Workspace) marshalOwn(ctx context.Context, provider string) marshalOwn 
 		o.notApplicable = "no Marshal provider is chosen yet"
 		return o
 	}
-	o.model, o.effort = w.marshalOwnChoice(ctx, id)
+	if readErr != nil {
+		o.unread = true
+	} else {
+		o.model, o.effort = settings.MarshalChatChoice(id)
+	}
 	var pref model.ExecutionModelPreference
 	if w != nil && w.runtime != nil {
 		if id == "claude" {
@@ -106,7 +150,7 @@ func (w *Workspace) marshalOwn(ctx context.Context, provider string) marshalOwn 
 	}
 	o.effortDefault = o.name + "'s own default"
 	if id == "codex" {
-		// marshalChatEffortArgs: the Codex Marshal plans at high effort
+		// marshalChatLaunchArgs: the Codex Marshal plans at high effort
 		// unless /effort chose another.
 		o.effortDefault = "high (MARSHAL's default for the Marshal chat)"
 		if pref.Effort != "" {
@@ -116,9 +160,25 @@ func (w *Workspace) marshalOwn(ctx context.Context, provider string) marshalOwn 
 	return o
 }
 
+// blocked says why nothing can be chosen here now: the provider takes no
+// such choice, or the settings could not be read. "" when a choice can be
+// made.
+func (o marshalOwn) blocked() string {
+	if o.notApplicable != "" {
+		return o.notApplicable
+	}
+	if o.unread {
+		return "the settings could not be read; try again"
+	}
+	return ""
+}
+
 func (o marshalOwn) text(choice, def string) string {
 	if o.notApplicable != "" {
 		return "not applicable (" + o.notApplicable + ")"
+	}
+	if o.unread {
+		return marshalOwnUnreadText
 	}
 	if choice != "" {
 		return choice
@@ -133,34 +193,21 @@ func (o marshalOwn) effortText() string { return o.text(o.effort, o.effortDefaul
 
 // marshalOffer is what a provider's installed CLI offers the Marshal chat.
 type marshalOffer struct {
-	// models are the selectors the CLI names.
+	// models are the models the CLI names; no other name is accepted,
+	// because nothing says another name exists.
 	models []string
-	// fullNames is the prefix of the full model names the CLI also takes
-	// ("claude-"); "" when models is the whole list.
-	fullNames string
-	// efforts are the efforts per model; the "" entry holds for any model.
+	// efforts are the efforts the CLI lists per model (Codex).
 	efforts map[string][]string
+	// general are the efforts the CLI lists for all its models together,
+	// when it does not say which model takes which (Claude Code).
+	general []string
 	// def is the model the CLI would use itself, when it says.
 	def string
 }
 
-func (o marshalOffer) offersModel(name string) bool {
-	if slices.Contains(o.models, name) {
-		return true
-	}
-	return o.fullNames != "" && strings.HasPrefix(name, o.fullNames) && len(name) > len(o.fullNames)
-}
+func (o marshalOffer) offersModel(name string) bool { return slices.Contains(o.models, name) }
 
-func (o marshalOffer) allowedModels() string {
-	allowed := strings.Join(o.models, ", ")
-	if o.fullNames == "" {
-		return allowed
-	}
-	if allowed != "" {
-		allowed += ", or "
-	}
-	return allowed + "a full model name starting with " + o.fullNames
-}
+func (o marshalOffer) allowedModels() string { return strings.Join(o.models, ", ") }
 
 // effortsFor are the efforts offered for modelName, or for the CLI's own
 // default model when modelName is "".
@@ -168,22 +215,30 @@ func (o marshalOffer) effortsFor(modelName string) []string {
 	if e := o.efforts[firstNonEmpty(modelName, o.def)]; len(e) > 0 {
 		return e
 	}
-	return o.efforts[""]
+	return o.general
+}
+
+// perModel reports whether the CLI itself says modelName takes effort; false
+// when the effort is only on the list the CLI gives for all its models.
+func (o marshalOffer) perModel(modelName, effort string) bool {
+	return slices.Contains(o.efforts[firstNonEmpty(modelName, o.def)], effort)
 }
 
 const marshalOfferTimeout = 20 * time.Second
 
+// errMarshalOfferNotInstalled is marshalModelOffer's answer when the
+// provider's CLI is not on this computer.
+var errMarshalOfferNotInstalled = errors.New("provider CLI is not installed")
+
 // marshalModelOffer asks provider's installed CLI which models and efforts
 // it offers. It starts no session: Claude Code is read from its --help (the
-// aliases and effort levels it names), Codex from its model catalog. Tests
-// replace it.
+// aliases and effort levels it names), Codex from its model catalog. Its
+// errors are raw; askMarshalOffer is what callers use. Tests replace it.
 var marshalModelOffer = func(ctx context.Context, provider string) (marshalOffer, error) {
 	binary, err := project.FindBinary(provider)
 	if err != nil {
-		return marshalOffer{}, fmt.Errorf("%s is not installed", marshalDisplayName(provider))
+		return marshalOffer{}, errMarshalOfferNotInstalled
 	}
-	ctx, cancel := context.WithTimeout(ctx, marshalOfferTimeout)
-	defer cancel()
 	runner := worker.New(marshalOfferTimeout, 2*time.Second, 1<<20)
 	switch provider {
 	case "claude":
@@ -191,7 +246,7 @@ var marshalModelOffer = func(ctx context.Context, provider string) (marshalOffer
 		if err != nil {
 			return marshalOffer{}, err
 		}
-		return marshalOffer{models: aliases, fullNames: "claude-", efforts: map[string][]string{"": efforts}}, nil
+		return marshalOffer{models: aliases, general: efforts}, nil
 	case "codex":
 		p, ok := providers.Get(provider)
 		if !ok {
@@ -208,11 +263,51 @@ var marshalModelOffer = func(ctx context.Context, provider string) (marshalOffer
 		}
 		return o, nil
 	}
-	return marshalOffer{}, fmt.Errorf("%s lists no models for the Marshal", marshalDisplayName(provider))
+	return marshalOffer{}, providers.ErrUnknownProvider
+}
+
+// askMarshalOffer is marshalModelOffer with its failure in plain words: the
+// provider is not installed, did not answer in time, could not be started or
+// listed no models. The raw error is never shown: a failed start names the
+// program's absolute path.
+func askMarshalOffer(ctx context.Context, provider string) (marshalOffer, error) {
+	name := marshalDisplayName(provider)
+	ctx, cancel := context.WithTimeout(ctx, marshalOfferTimeout)
+	defer cancel()
+	offer, err := marshalModelOffer(ctx, provider)
+	switch {
+	case errors.Is(err, errMarshalOfferNotInstalled):
+		return marshalOffer{}, errors.New(name + " is not installed")
+	case err != nil && ctx.Err() != nil:
+		return marshalOffer{}, errors.New(name + " did not answer in time")
+	case err != nil:
+		return marshalOffer{}, errors.New(name + " could not be started")
+	case len(offer.models) == 0:
+		return marshalOffer{}, errors.New(name + " listed no models")
+	}
+	return offer, nil
 }
 
 // marshalOwnApplies is the sentence every change ends with.
 const marshalOwnApplies = "This applies to the next start of the Marshal chat; a chat that is running keeps what it started with."
+
+// marshalOwnWorkModeFirst refuses a choice made before a new project's work
+// mode: saving it would create the project's settings, which ends the
+// first-start question and leaves the mode on Auto unasked.
+const marshalOwnWorkModeFirst = "choose the work mode first: on the Board press a for Auto or m for Manual, or run /marshal settings work-mode auto|manual. Nothing was saved; set the Marshal's model and effort after that"
+
+// marshalOwnChange is one change of the Marshal's own model and effort.
+type marshalOwnChange struct {
+	// model and effort: nil leaves the value as it is, "" returns to the
+	// default.
+	model, effort *string
+	// offer is what the caller already read from the provider's CLI, or
+	// nil to ask now.
+	offer *marshalOffer
+	// revision, when set, is the settings revision the owner saw (the Web
+	// Board): a change made against another one is refused.
+	revision *int64
+}
 
 // saveMarshalOwn records the owner's model and effort for the Marshal chat
 // on provider. A nil value is left as it is and "" returns to the default.
@@ -220,29 +315,51 @@ const marshalOwnApplies = "This applies to the next start of the Marshal chat; a
 // does offer, and nothing is saved; so is every value when the CLI cannot
 // be asked. offer is what the caller already read, or nil to ask now.
 func (w *Workspace) saveMarshalOwn(ctx context.Context, provider string, modelName, effort *string, offer *marshalOffer) (string, error) {
+	answer, _, err := w.commitMarshalOwn(ctx, provider, marshalOwnChange{model: modelName, effort: effort, offer: offer})
+	return answer, err
+}
+
+// commitMarshalOwn is saveMarshalOwn; it also returns the settings revision
+// after the change. Every error it returns is plain text for the Board.
+func (w *Workspace) commitMarshalOwn(ctx context.Context, provider string, c marshalOwnChange) (string, int64, error) {
 	if w.runtime == nil || w.runtime.Marshal() == nil {
-		return "", errors.New("no project is open; reopen MARSHAL in an initialized project")
+		return "", 0, errors.New("no project is open; reopen MARSHAL in an initialized project")
 	}
 	service := w.runtime.Marshal()
-	record, err := service.Store.GetMarshalSettings(ctx, service.ProjectID)
+	// One read: the model, the effort and the revision the change is
+	// committed against all come from it.
+	record, err := marshalOwnRead(ctx, service.Store, service.ProjectID)
 	if err != nil {
-		return "", err
+		return "", 0, fmt.Errorf("%w, so nothing was changed", errMarshalOwnUnread)
 	}
-	own := w.marshalOwn(ctx, provider)
+	if c.revision != nil && *c.revision != record.Revision {
+		return "", record.Revision, errors.New("the settings changed since the page showed them, so nothing was saved; look again and repeat")
+	}
+	modelName, effort, offer := c.model, c.effort, c.offer
+	own := w.marshalOwnFor(ctx, provider, record.Value, nil)
 	wantsValue := (modelName != nil && *modelName != "") || (effort != nil && *effort != "")
 	if own.notApplicable != "" {
 		if wantsValue {
-			return "", fmt.Errorf("the Marshal's own model and effort are not applicable: %s", own.notApplicable)
+			return "", record.Revision, fmt.Errorf("the Marshal's own model and effort are not applicable: %s", own.notApplicable)
 		}
-		return "Nothing to reset: the Marshal's own model and effort are not applicable (" + own.notApplicable + ").", nil
+		return "Nothing to reset: the Marshal's own model and effort are not applicable (" + own.notApplicable + ").", record.Revision, nil
 	}
 	if !wantsValue && record.Value.MarshalModelProvider != own.provider {
-		return fmt.Sprintf("Nothing to reset: no model or effort is chosen for the Marshal on %s. Model: %s · effort: %s.", own.name, own.modelText(), own.effortText()), nil
+		return fmt.Sprintf("Nothing to reset: no model or effort is chosen for the Marshal on %s. Model: %s · effort: %s.", own.name, own.modelText(), own.effortText()), record.Revision, nil
+	}
+	// A new project answers the work-mode question before anything creates
+	// its settings (store.ProjectNeedsWorkModeChoice).
+	pending, err := service.Store.ProjectNeedsWorkModeChoice(ctx, service.ProjectID)
+	if err != nil {
+		return "", record.Revision, fmt.Errorf("%w, so nothing was changed", errMarshalOwnUnread)
+	}
+	if pending {
+		return "", record.Revision, errors.New(marshalOwnWorkModeFirst)
 	}
 	if wantsValue && offer == nil {
-		asked, err := marshalModelOffer(ctx, own.provider)
+		asked, err := askMarshalOffer(ctx, own.provider)
 		if err != nil {
-			return "", fmt.Errorf("%s could not say which models and efforts it offers, so nothing was changed: %v", own.name, err)
+			return "", record.Revision, fmt.Errorf("%v, so its models and efforts could not be checked and nothing was changed", err)
 		}
 		offer = &asked
 	}
@@ -253,12 +370,12 @@ func (w *Workspace) saveMarshalOwn(ctx context.Context, provider string, modelNa
 		if *modelName != "" && !offer.offersModel(*modelName) {
 			allowed := offer.allowedModels()
 			if allowed == "" {
-				return "", fmt.Errorf("%s listed no models, so model %q could not be checked and nothing was changed", own.name, *modelName)
+				return "", record.Revision, fmt.Errorf("%s listed no models, so model %q could not be checked and nothing was changed", own.name, *modelName)
 			}
-			return "", fmt.Errorf("%s does not offer model %q; allowed: %s", own.name, *modelName, allowed)
+			return "", record.Revision, fmt.Errorf("%s does not offer model %q; allowed: %s", own.name, *modelName, allowed)
 		}
 		if next, err = settingscatalog.Apply(next, settingscatalog.MarshalModelKey, *modelName); err != nil {
-			return "", err
+			return "", record.Revision, err
 		}
 	}
 	effortModel := firstNonEmpty(next.MarshalModel, own.prefModel)
@@ -267,14 +384,14 @@ func (w *Workspace) saveMarshalOwn(ctx context.Context, provider string, modelNa
 		if *effort != "" {
 			allowed := offer.effortsFor(effortModel)
 			if len(allowed) == 0 {
-				return "", fmt.Errorf("%s lists no effort levels, so effort %q could not be checked and nothing was changed", own.name, *effort)
+				return "", record.Revision, fmt.Errorf("%s lists no effort levels, so effort %q could not be checked and nothing was changed", own.name, *effort)
 			}
 			if !slices.Contains(allowed, *effort) {
-				return "", fmt.Errorf("%s does not offer effort %q; allowed: %s", own.name, *effort, strings.Join(allowed, ", "))
+				return "", record.Revision, fmt.Errorf("%s does not offer effort %q; allowed: %s", own.name, *effort, strings.Join(allowed, ", "))
 			}
 		}
 		if next, err = settingscatalog.Apply(next, settingscatalog.MarshalEffortKey, *effort); err != nil {
-			return "", err
+			return "", record.Revision, err
 		}
 	case next.MarshalEffort != "" && modelName != nil && *modelName != "":
 		// An effort chosen for the previous model is kept only when the
@@ -282,23 +399,40 @@ func (w *Workspace) saveMarshalOwn(ctx context.Context, provider string, modelNa
 		if allowed := offer.effortsFor(effortModel); len(allowed) > 0 && !slices.Contains(allowed, next.MarshalEffort) {
 			note = fmt.Sprintf(" Effort %s is not offered for this model, so the effort returns to the default.", next.MarshalEffort)
 			if next, err = settingscatalog.Apply(next, settingscatalog.MarshalEffortKey, ""); err != nil {
-				return "", err
+				return "", record.Revision, err
 			}
 		}
 	}
+	if offer != nil && next.MarshalEffort != "" && !offer.perModel(effortModel, next.MarshalEffort) {
+		// Said, not hidden: the CLI names its effort levels for all its
+		// models together, so the pair was checked only that far.
+		note += fmt.Sprintf(" %s lists its effort levels for all its models together and does not say which model takes which, so it is %s that decides at the chat's start whether this model runs at %s.", own.name, own.name, next.MarshalEffort)
+	}
+	revision := record.Revision
 	if next.MarshalModel != record.Value.MarshalModel || next.MarshalEffort != record.Value.MarshalEffort || next.MarshalModelProvider != record.Value.MarshalModelProvider {
-		revision, changes, err := service.Store.CommitMarshalSettings(ctx, service.ProjectID, next, record.Revision, "owner")
+		var changes []store.SettingChange
+		revision, changes, err = service.Store.CommitMarshalSettings(ctx, service.ProjectID, next, record.Revision, "owner")
 		if err != nil {
-			return "", err
+			if errors.Is(err, model.ErrConflict) {
+				return "", record.Revision, errors.New("the settings changed meanwhile, so nothing was saved; look again and repeat")
+			}
+			return "", record.Revision, errors.New("the settings could not be saved, so nothing was changed")
 		}
 		for _, change := range changes {
 			if change.Revision == revision {
 				w.publishSettingChange(change)
 			}
 		}
+		// The Board's rows for these two settings are described when it
+		// probes (describeOwnRowsForWeb): probe again on the next frame,
+		// so the Web Board does not show the old choice meanwhile.
+		w.v2m.mu.Lock()
+		w.v2m.key = ""
+		w.v2m.mu.Unlock()
 	}
-	own = w.marshalOwn(ctx, provider)
-	return fmt.Sprintf("The Marshal on %s: model %s · effort %s.%s %s", own.name, own.modelText(), own.effortText(), note, marshalOwnApplies), nil
+	// What was saved is what is shown: no second read.
+	own = w.marshalOwnFor(ctx, provider, next, nil)
+	return fmt.Sprintf("The Marshal on %s: model %s · effort %s.%s %s", own.name, own.modelText(), own.effortText(), note, marshalOwnApplies), revision, nil
 }
 
 // marshalOwnSetting answers /marshal settings marshal-model|marshal-effort
@@ -316,8 +450,8 @@ func (w *Workspace) marshalOwnSetting(ctx context.Context, args []string) (strin
 		usage := fmt.Sprintf("usage: /marshal settings %s <%s|default> · now for %s: %s", key, what, own.name, now)
 		if own.notApplicable == "" {
 			allowed := "unknown"
-			if offer, err := marshalModelOffer(ctx, own.provider); err != nil {
-				allowed = "unknown (" + own.name + " could not say: " + err.Error() + ")"
+			if offer, err := askMarshalOffer(ctx, own.provider); err != nil {
+				allowed = "unknown (" + err.Error() + ")"
 			} else if isModel {
 				allowed = firstNonEmpty(offer.allowedModels(), allowed)
 			} else {
@@ -343,9 +477,26 @@ func (w *Workspace) marshalOwnSetting(ctx context.Context, args []string) (strin
 
 // describeMarshalOwnRows rewrites the two catalogue rows of the settings
 // view for the provider that is the Marshal now: the owner's choice for it,
-// or the default that applies by name, or that it is not applicable.
-func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingscatalog.Snapshot) {
+// or the default that applies by name, or that it is not applicable. A
+// choice saved for another provider is never shown as this one's.
+//
+// The terminal list (web false) shows that text as the value. The Web Board
+// (web true) edits the row, so its value is the choice itself ("" for none),
+// the text is what is in effect, and a row that cannot be edited now says
+// why.
+func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingscatalog.Snapshot, web bool) {
 	own := w.marshalOwn(ctx, w.currentMarshalProvider())
+	locked := ""
+	if web {
+		switch {
+		case own.notApplicable != "":
+			locked = "Not applicable: " + own.notApplicable
+		case own.unread:
+			locked = "The settings could not be read; try again"
+		case w.workModeChoicePending(ctx):
+			locked = "Choose the work mode first: Auto or Manual, under Work mode and control"
+		}
+	}
 	for i := range view.Rows {
 		r := &view.Rows[i]
 		var text, choice string
@@ -358,14 +509,30 @@ func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingsca
 			continue
 		}
 		r.Value, r.Effective, r.Next = text, text, text
+		if web {
+			r.Value, r.LockedReason = choice, locked
+		}
 		switch {
 		case own.notApplicable != "":
 			r.Source = "not applicable"
+		case own.unread:
+			r.Source = "settings not read"
 		case choice != "":
 			r.Source = "owner choice for " + own.name
 		default:
 			r.Source = "no choice for " + own.name
 		}
+	}
+}
+
+// describeOwnRowsForWeb is describeMarshalOwnRows for the Web Board's rows,
+// as the Board's probe calls it. It is assigned in init so that the probe
+// does not form a package initialization cycle with the Board's keymap.
+var describeOwnRowsForWeb func(w *Workspace, ctx context.Context, view *settingscatalog.Snapshot)
+
+func init() {
+	describeOwnRowsForWeb = func(w *Workspace, ctx context.Context, view *settingscatalog.Snapshot) {
+		w.describeMarshalOwnRows(ctx, view, true)
 	}
 }
 
@@ -391,18 +558,28 @@ func (p pickerOwn) changed() bool {
 	return p.model != p.own.model || p.effort != p.own.effort
 }
 
-// lines are the overlay's lines under the provider rows.
-func (p pickerOwn) lines() []string {
+// lines are the overlay's lines under the provider rows. onCurrent says the
+// cursor is on the current Marshal's row, where Enter saves what is staged;
+// on any other row Enter answers who plans and saves none of it, and the
+// lines say so.
+func (p pickerOwn) lines(onCurrent bool) []string {
 	if p.own.notApplicable != "" {
 		return []string{"", "The Marshal's own model and effort: not applicable", "  (" + p.own.notApplicable + ")"}
+	}
+	if p.own.unread {
+		return []string{"", "The Marshal's own model and effort: " + marshalOwnUnreadText}
 	}
 	shown := func(staged, saved, def string) string {
 		text := "default: " + def
 		if staged != "" {
 			text = staged
 		}
-		if staged != saved {
+		switch {
+		case staged == saved:
+		case onCurrent:
 			text += "  (Enter saves)"
+		default:
+			text += "  (not saved: Enter on " + p.own.name + " saves)"
 		}
 		return text
 	}
@@ -432,7 +609,7 @@ func nextPickerOption(options []string, current string) string {
 func (w *Workspace) cycleMarshalOwn(ctx context.Context, effort bool) {
 	w.marshalPicker.mu.Lock()
 	p := w.marshalPicker.cfg.own
-	ask := p != nil && p.own.notApplicable == "" && !p.asked
+	ask := p != nil && p.own.blocked() == "" && !p.asked
 	provider := ""
 	if p != nil {
 		provider = p.own.provider
@@ -445,18 +622,19 @@ func (w *Workspace) cycleMarshalOwn(ctx context.Context, effort bool) {
 	var err error
 	if ask {
 		// The CLI is asked outside the lock, never on the paint path.
-		offer, err = marshalModelOffer(ctx, provider)
+		offer, err = askMarshalOffer(ctx, provider)
 	}
 	w.marshalPicker.mu.Lock()
-	if w.marshalPicker.cfg.own != p || p.own.notApplicable != "" {
+	if w.marshalPicker.cfg.own != p || p.own.blocked() != "" {
 		w.marshalPicker.mu.Unlock()
 		return
 	}
 	if ask && !p.asked {
 		p.asked, p.offer = true, offer
 		if err != nil {
+			// askMarshalOffer's errors are plain words, never a path.
 			p.offer = marshalOffer{}
-			p.note = p.own.name + " could not say what it offers: " + err.Error()
+			p.note = err.Error() + ", so there is nothing to choose from here."
 		}
 	}
 	if effort {
@@ -501,7 +679,9 @@ func (w *Workspace) applyMarshalChoiceOwn(ctx context.Context, choice string, p 
 	stays := "The Marshal stays " + staged.own.name + ". "
 	answer, err := w.saveMarshalOwn(ctx, staged.own.provider, &staged.model, &staged.effort, &staged.offer)
 	if err != nil {
-		w.setOutput(stays+"Its model and effort were not changed: "+err.Error(), false)
+		// saveMarshalOwn's errors are plain words; the scrub is a second
+		// guard, not the reason they are safe.
+		w.setOutput(stays+"Its model and effort were not changed: "+RedactContent(err.Error(), nil), false)
 		return
 	}
 	w.setOutput(stays+answer, false)

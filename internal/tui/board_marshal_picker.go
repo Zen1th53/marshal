@@ -318,7 +318,12 @@ func (w *Workspace) applyPickerChoice(ctx context.Context, i int) {
 	}
 	cand := w.marshalPicker.cfg.cands[i]
 	apply := w.marshalPicker.cfg.apply
-	if cand.out {
+	// Enter on the current Marshal with a staged model or effort saves
+	// them and changes nothing about who plans, so its limit does not
+	// stand in the way: the choice is for the next chat start.
+	own := w.marshalPicker.cfg.own
+	savesOwn := own != nil && own.changed() && cand.provider == w.marshalPicker.cfg.current
+	if cand.out && !savesOwn {
 		// The overlay stays open and says why on its own line; the footer
 		// line under it is not where the person looks.
 		w.marshalPicker.cursor = i
@@ -478,18 +483,38 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 		// Why the last choice was refused, inside the overlay.
 		body = append(body, "", v.fg("failed", view.note))
 	}
-	ownHint := ""
 	if view.own != nil {
-		body = append(body, view.own.lines()...)
-		if view.own.own.notApplicable == "" {
+		body = append(body, view.own.lines(view.onCurrent())...)
+	}
+	return v.box(title, body, nil, view.hint(arrows), w, h)
+}
+
+// onCurrent reports whether the cursor is on the current Marshal's row.
+func (view marshalPickerView) onCurrent() bool {
+	return view.cursor >= 0 && view.cursor < len(view.cands) && view.cands[view.cursor].provider == view.current
+}
+
+// hint is the overlay's key line. It promises of Enter only what Enter does
+// on the cursor's row (applyPickerChoice): on the current Marshal with a
+// staged model or effort it saves them, whatever that row's limit; on any
+// other row that is out of limit it does nothing, so it is not named.
+func (view marshalPickerView) hint(arrows string) string {
+	ownHint := ""
+	savesOwn := false
+	if view.own != nil {
+		savesOwn = view.onCurrent() && view.own.changed()
+		if view.own.own.blocked() == "" {
 			ownHint = " · o model · e effort"
 		}
 	}
-	hint := "Enter keep · " + arrows + " or click change · 1-" + strconv.Itoa(len(view.cands)) + " pick · Esc keep" + ownHint
-	if view.cursor >= 0 && view.cursor < len(view.cands) && view.cands[view.cursor].out {
+	rest := arrows + " or click change · 1-" + strconv.Itoa(len(view.cands)) + " pick · Esc keep" + ownHint
+	switch {
+	case savesOwn:
+		return "Enter save model and effort · " + rest
+	case view.cursor >= 0 && view.cursor < len(view.cands) && view.cands[view.cursor].out:
 		// Enter cannot take a row that is out of limit: the hint never
 		// promises it.
-		hint = arrows + " or click change · 1-" + strconv.Itoa(len(view.cands)) + " pick · Esc keep"
+		return rest
 	}
-	return v.box(title, body, nil, hint, w, h)
+	return "Enter keep · " + rest
 }
