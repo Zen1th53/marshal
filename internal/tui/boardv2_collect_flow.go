@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -59,6 +60,13 @@ func (w *Workspace) collectV2Flow(b *vm.Board) string {
 	return ""
 }
 
+// planningFailedForNoGoal: a /marshal plan run that failed because no goal
+// existed yet.
+func planningFailedForNoGoal(p *MarshalPanel) bool {
+	detail, failed := strings.CutPrefix(p.Note, "planning failed: ")
+	return failed && strings.Contains(detail, model.ErrGoalNotFound.Error())
+}
+
 // flowInputs gathers what the flow collector reads, once per frame.
 func (w *Workspace) flowInputs() flowIn {
 	state := w.GetUIState()
@@ -69,6 +77,11 @@ func (w *Workspace) flowInputs() flowIn {
 	in.chatStartFailed = w.marshalMCPLaunchFailure() != ""
 	in.plannerError = w.plannerPaneError()
 	p := w.currentFlowPanel(state)
+	if p != nil && planningFailedForNoGoal(p) && state.Goal.ID != "" && state.Goal.Confirmation != model.ConfirmationCancelled {
+		// That run was asked for before the goal existed; the goal (and
+		// any plan made for it) is what Home shows now.
+		p = nil
+	}
 	in.hasRun = p != nil
 	if p == nil {
 		p = &MarshalPanel{}
