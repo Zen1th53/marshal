@@ -252,12 +252,26 @@ func TestWorktreeIndexPrunedWithItsCheckout(t *testing.T) {
 	if err := os.MkdirAll(keep, 0700); err != nil {
 		t.Fatal(err)
 	}
-	git(t, root, "worktree", "remove", "--force", filepath.Join(state, "worktrees", "TASK-merged"))
+	// A checkout gone without Marshal removing it (another process's, or
+	// a layout this process does not know) keeps its index.
+	other := open("TASK-other")
+	git(t, root, "worktree", "remove", "--force", filepath.Join(state, "worktrees", "TASK-other"))
 	open("TASK-next")
+	if _, err := os.Stat(other.database); err != nil {
+		t.Fatalf("opening a checkout pruned another checkout's index: %v", err)
+	}
+	tree := filepath.Join(state, "worktrees", "TASK-merged")
+	if RemoveWorktreeIndex(state, tree) {
+		t.Fatal("the index of a checkout that still exists was removed")
+	}
+	git(t, root, "worktree", "remove", "--force", tree)
+	if !RemoveWorktreeIndex(state, tree) {
+		t.Fatal("the removed checkout's index was not removed")
+	}
 	if _, err := os.Stat(filepath.Dir(merged.database)); !os.IsNotExist(err) {
 		t.Fatalf("the removed checkout's index stayed: %v", err)
 	}
-	for _, path := range []string{running.database, keep} {
+	for _, path := range []string{running.database, keep, other.database} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("pruning removed %s: %v", path, err)
 		}

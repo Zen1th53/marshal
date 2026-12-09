@@ -261,6 +261,11 @@ func (s *MarshalService) cleanupDeliveredRun(ctx context.Context, runID string, 
 			continue
 		}
 		checkedOut[branch] = false
+		if s.runtime != nil {
+			// The checkout Marshal just removed takes its search index
+			// with it; no other index is touched.
+			projectknowledge.RemoveWorktreeIndex(s.runtime.layout.RuntimeDir, path)
+		}
 	}
 	refs, err := gitMarshal(ctx, s.Repository, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/"+statepath.RefName+"/")
 	if err != nil {
@@ -275,10 +280,6 @@ func (s *MarshalService) cleanupDeliveredRun(ctx context.Context, runID string, 
 		if _, err := gitMarshal(ctx, s.Repository, "update-ref", "-d", branch, tip); err != nil {
 			failed(branch, "it changed while Marshal was removing it", err)
 		}
-	}
-	if s.runtime != nil {
-		// The removed task checkouts' search indexes go with them.
-		projectknowledge.PruneWorktreeIndexes(s.runtime.layout.RuntimeDir)
 	}
 	return errors.Join(failures...)
 }
