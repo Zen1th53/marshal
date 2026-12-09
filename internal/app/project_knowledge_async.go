@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
@@ -91,13 +92,75 @@ type knowledgeIndexState struct {
 	ensureFn     func(context.Context, project.Layout, ...string) error
 }
 
+// newKnowledgeIndexState records a deferred index: nothing is read, hashed
+// or indexed until a function that needs the index asks for it
+// (StartKnowledgeIndex, WaitKnowledgeIndex or knowledgeIndexReady).
 func newKnowledgeIndexState(previousRoot string) *knowledgeIndexState {
 	return &knowledgeIndexState{
 		pending:      true,
 		previousRoot: previousRoot,
 		doneCh:       make(chan struct{}),
-		ensureFn:     ensureProjectKnowledge,
+		ensureFn: func(ctx context.Context, layout project.Layout, previousRoots ...string) error {
+			return buildProjectKnowledge(ctx, layout, previousRoots...)
+		},
 	}
+}
+
+// buildProjectKnowledge is the one place a runtime builds the project
+// knowledge index (scan, hash and index of the project folder), whether at a
+// non-deferred open or bootstrap or on demand. It is a variable so a test can
+// count or fake the build and assert none happens while the runtime opens or
+// the Board starts.
+var buildProjectKnowledge = func(ctx context.Context, layout project.Layout, previousRoots ...string) error {
+	knowledgeIndexBuilds.Add(1)
+	return ensureProjectKnowledge(ctx, layout, previousRoots...)
+}
+
+// knowledgeIndexBuilds counts calls to buildProjectKnowledge in this process.
+var knowledgeIndexBuilds atomic.Int64
+
+// KnowledgeIndexBuilds reports how many project knowledge index builds this
+// process has started. A test reads it before and after opening a runtime or
+// starting the Board to prove neither built the index.
+func KnowledgeIndexBuilds() int64 { return knowledgeIndexBuilds.Load() }
+
+// knowledgeRelocationMarker names the file holding the folder a moved
+// project's index is still bound to. Opening a relocated project records the
+// new folder in the database at once but defers the index; the marker keeps
+// the old folder known until the first on-demand build has reattached the
+// index, so exiting before that build does not lose it.
+func knowledgeRelocationMarker(layout project.Layout) string {
+	return filepath.Join(layout.RuntimeDir, "knowledge", "relocated-from")
+}
+
+func recordKnowledgeRelocation(layout project.Layout, previousRoot string) error {
+	marker := knowledgeRelocationMarker(layout)
+	if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
+		return fmt.Errorf("record previous project folder for the knowledge index: %w", err)
+	}
+	tmp := marker + ".tmp"
+	if err := os.WriteFile(tmp, []byte(previousRoot), 0o600); err != nil {
+		return fmt.Errorf("record previous project folder for the knowledge index: %w", err)
+	}
+	if err := os.Rename(tmp, marker); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("record previous project folder for the knowledge index: %w", err)
+	}
+	return nil
+}
+
+// pendingKnowledgeRelocation returns the old folder recorded by an earlier
+// relocated open whose index was never reattached, or "".
+func pendingKnowledgeRelocation(layout project.Layout) string {
+	data, err := os.ReadFile(knowledgeRelocationMarker(layout))
+	if err != nil {
+		return ""
+	}
+	previous := strings.TrimSpace(string(data))
+	if previous == layout.Root || !filepath.IsAbs(previous) {
+		return ""
+	}
+	return previous
 }
 
 func (k *knowledgeIndexState) statusLocked() KnowledgeIndexStatus {
@@ -121,6 +184,34 @@ func (r *Runtime) KnowledgeIndexStatus() KnowledgeIndexStatus {
 	r.knowledge.mu.Lock()
 	defer r.knowledge.mu.Unlock()
 	return r.knowledge.statusLocked()
+}
+
+// WatchKnowledgeIndex attaches onUpdate to the deferred index without
+// starting it. When a function later starts the index on demand, onUpdate
+// receives its progress and the final status; if the index is already
+// running or done, onUpdate receives the current status at once.
+func (r *Runtime) WatchKnowledgeIndex(onUpdate func(KnowledgeIndexStatus)) {
+	if onUpdate == nil {
+		return
+	}
+	if r == nil || r.knowledge == nil {
+		onUpdate(KnowledgeIndexStatus{Done: true})
+		return
+	}
+	k := r.knowledge
+	k.mu.Lock()
+	st := k.statusLocked()
+	if k.done {
+		k.mu.Unlock()
+		onUpdate(st)
+		return
+	}
+	k.listeners = append(k.listeners, onUpdate)
+	started := k.started
+	k.mu.Unlock()
+	if started {
+		onUpdate(st)
+	}
 }
 
 // StartKnowledgeIndex starts background project knowledge indexing for a
@@ -200,6 +291,11 @@ func (r *Runtime) StartKnowledgeIndex(ctx context.Context, onUpdate func(Knowled
 			}
 		})
 		err := ensureFn(progressCtx, r.layout, previousRoot)
+		if err == nil && previousRoot != "" {
+			// The index is reattached to this folder; the old one is no
+			// longer needed to rebuild it.
+			_ = os.Remove(knowledgeRelocationMarker(r.layout))
+		}
 		k.mu.Lock()
 		k.done = true
 		k.err = err

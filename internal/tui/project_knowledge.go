@@ -23,17 +23,21 @@ var projectKnowledgeFetch = func(ctx context.Context, rt *app.Runtime, root stri
 	return rt.MarshalProjectContext(ctx, root, "")
 }
 
-// startProjectKnowledgeIndex starts deferred background project knowledge
-// indexing on the attached runtime (if any) and keeps the Board's progress
-// line updated without blocking the first paint.
-func (w *Workspace) startProjectKnowledgeIndex(ctx context.Context) {
+// errKnowledgeNotReadYet marks launch knowledge the launch scan did not read
+// because the project index has not been built: the scan never starts it.
+var errKnowledgeNotReadYet = errors.New("project knowledge not read yet")
+
+// watchProjectKnowledgeIndex keeps the Board's progress line updated when a
+// function starts the project knowledge index on demand. It never starts the
+// index itself and never blocks a frame.
+func (w *Workspace) watchProjectKnowledgeIndex() {
 	if w == nil || w.runtime == nil {
 		return
 	}
-	w.runtime.StartKnowledgeIndex(ctx, func(st app.KnowledgeIndexStatus) {
-		line := st.ProgressLine()
-		if st.Done {
-			line = ""
+	w.runtime.WatchKnowledgeIndex(func(st app.KnowledgeIndexStatus) {
+		line := ""
+		if st.Indexing {
+			line = st.ProgressLine()
 		}
 		w.launch.mu.Lock()
 		changed := w.launch.knowledgeProgress != line
@@ -53,7 +57,9 @@ func (w *Workspace) knowledgeIndexLine(unicode bool) string {
 	line := w.launch.knowledgeProgress
 	w.launch.mu.Unlock()
 	if line == "" && w.runtime != nil {
-		if st := w.runtime.KnowledgeIndexStatus(); st.Indexing || st.Pending {
+		// A pending index nobody has asked for is not running: the Board
+		// shows a line only while a build is actually in progress.
+		if st := w.runtime.KnowledgeIndexStatus(); st.Indexing {
 			line = st.ProgressLine()
 		}
 	}
@@ -87,12 +93,19 @@ func (w *Workspace) appendProjectKnowledge(root, brief string) string {
 	// A prefetch that ran out of time or saw initial indexing still in progress
 	// is not a final value: re-check live status rather than reporting the
 	// knowledge permanently unavailable.
-	transient := errors.Is(cachedErr, context.DeadlineExceeded) || errors.Is(cachedErr, context.Canceled) || errors.Is(cachedErr, app.ErrKnowledgeIndexing)
+	transient := errors.Is(cachedErr, context.DeadlineExceeded) || errors.Is(cachedErr, context.Canceled) || errors.Is(cachedErr, app.ErrKnowledgeIndexing) || errors.Is(cachedErr, errKnowledgeNotReadYet)
 	if cachedRoot != "" && cachedRoot == root && !transient {
 		knowledge, err = cachedKnowledge, cachedErr
 	} else {
 		if root == owner {
-			if st := w.runtime.KnowledgeIndexStatus(); st.Pending || st.Indexing {
+			st := w.runtime.KnowledgeIndexStatus()
+			if st.Pending && !st.Indexing {
+				// Not built yet and nothing asked for it: the brief does not
+				// build it here. The planner's project_context read for the
+				// goal builds it on demand before the plan is approved.
+				return brief + "\nPROJECT KNOWLEDGE STILL INDEXING: not read yet; the project index is built only when first asked for.\nRead project_context through MCP for this goal before planning (that read starts the index); do not substitute remembered or invented architecture.\n"
+			}
+			if st.Indexing {
 				line := st.ProgressLine()
 				if line == "" {
 					line = "Indexing this project..."
