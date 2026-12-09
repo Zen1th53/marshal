@@ -4,6 +4,8 @@ package driver
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -101,7 +103,7 @@ func TestDefaultEditionWorkerAllowRulesStayNarrow(t *testing.T) {
 		if inner == "*" || inner == "" {
 			t.Errorf("rule %q allows any command", rule)
 		}
-		for _, banned := range []string{"curl", "wget", "ssh", "scp", "rsync", "nc", "rm", "sudo", "sh", "bash", "zsh", "env", "node", "npx", "bun", "deno", "find", "xargs", "eval", "python", "python3"} {
+		for _, banned := range []string{"curl", "wget", "ssh", "scp", "rsync", "nc", "rm", "sudo", "sh", "bash", "zsh", "env", "node", "npx", "bun", "deno", "find", "xargs", "eval", "python", "python3", "rg"} {
 			if first == banned && !strings.HasPrefix(inner, "python -m ") && !strings.HasPrefix(inner, "python3 -m ") {
 				t.Errorf("rule %q allows %s", rule, banned)
 			}
@@ -114,5 +116,49 @@ func TestDefaultEditionWorkerAllowRulesStayNarrow(t *testing.T) {
 		if strings.HasPrefix(inner, "bundle exec") && inner != "bundle exec rspec" && inner != "bundle exec rake" {
 			t.Errorf("rule %q runs any program", rule)
 		}
+	}
+}
+
+// A Codex worker may write only the build tools' own cache folders that
+// exist: never the whole user cache folder, the home folder or another
+// tool's cache.
+func TestCodexWorkerCacheDirsStayNarrow(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	for _, v := range []string{"GOCACHE", "GOMODCACHE", "GOPATH", "npm_config_cache", "CARGO_HOME", "PIP_CACHE_DIR", "UV_CACHE_DIR"} {
+		t.Setenv(v, "")
+	}
+	userCache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		filepath.Join(userCache, "go-build"), filepath.Join(home, "go", "pkg", "mod"), filepath.Join(home, ".npm"),
+		filepath.Join(home, ".cargo", "registry"), filepath.Join(home, ".cargo", "git"), filepath.Join(userCache, "pip"),
+	}
+	other := []string{filepath.Join(userCache, "Homebrew"), filepath.Join(userCache, "pre-commit")}
+	for _, dir := range append(slices.Clone(want), other...) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := workerCacheDirs()
+	for _, dir := range want {
+		if !slices.Contains(got, dir) {
+			t.Errorf("cache dirs %q lack %s", got, dir)
+		}
+	}
+	for _, dir := range append(other, userCache, home, filepath.Join(home, ".cargo"), filepath.Join(userCache, "uv")) {
+		if slices.Contains(got, dir) {
+			t.Errorf("cache dirs %q include %s", got, dir)
+		}
+	}
+	// A cache variable that names the whole cache or home folder is refused.
+	t.Setenv("GOCACHE", userCache)
+	t.Setenv("GOMODCACHE", home)
+	got = workerCacheDirs()
+	if slices.Contains(got, userCache) || slices.Contains(got, home) {
+		t.Fatalf("cache dirs %q include the user cache or home folder", got)
 	}
 }

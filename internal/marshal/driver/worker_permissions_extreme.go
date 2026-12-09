@@ -14,13 +14,23 @@ import (
 // product decision): a worker runs the task's checks and the project's
 // ordinary build and test commands itself, unattended.
 
-// workerBuildCommands are the command prefixes a Claude worker may run
-// without a person to approve them: builds, tests, formatters and
-// read-only git and file listing. Each becomes a Bash(<prefix>:*) allow
-// rule. Nothing here runs an arbitrary program by name or fetches one
-// (no node -e, npx, pnpm dlx, bundle exec <any>, find -exec, go env -w), and
-// there is no shell, network tool, git push or rm: Claude Code checks each
-// part of a compound command against these rules on its own.
+// workerBuildCommands are the command prefixes a Claude or agy worker may
+// run without a person to approve them: builds, tests, formatters and
+// read-only git and file listing. Each becomes a Bash(<prefix>:*) (Claude)
+// or command(<prefix> *) (agy) allow rule.
+//
+// This list is a convenience so an unattended worker can build and test,
+// not a security boundary: the default edition has no sandbox around a
+// worker (owner's decision), and several entries run project code by
+// design: make, just, npm run, pnpm run, yarn run, go run, go generate,
+// go test, cargo run, pytest, tox, rake and the like execute whatever the
+// project's files say. What the list leaves out is what runs a program
+// named on the command line or fetched for the purpose (node -e, npx,
+// pnpm dlx, bundle exec <any>, find -exec, xargs, rg --pre), a shell, a
+// network tool, git push and rm. Claude Code checks each part of a
+// compound command against these rules on its own. The rules match a
+// prefix and cannot exclude a flag: `git diff/log/show --output=<file>`
+// writes that file, which the prefix rule still allows.
 var workerBuildCommands = []string{
 	"go build", "go test", "go vet", "go run", "go mod", "go fmt", "go generate", "go list", "gofmt", "goimports",
 	"make", "just",
@@ -29,7 +39,7 @@ var workerBuildCommands = []string{
 	"cargo build", "cargo test", "cargo check", "cargo fmt", "cargo clippy", "cargo run",
 	"mvn", "gradle", "./gradlew", "dotnet build", "dotnet test", "bundle exec rspec", "bundle exec rake", "rake", "rspec",
 	"git status", "git diff", "git log", "git show",
-	"cd", "ls", "cat", "head", "tail", "wc", "grep", "rg", "diff",
+	"cd", "ls", "cat", "head", "tail", "wc", "grep", "diff",
 }
 
 // claudeWorkerArgs allows Bash for the task's own check commands and the
@@ -52,8 +62,9 @@ func claudeWorkerArgs(r Request) []string {
 const claudeWorkerNote = "Claude Code runs headlessly in acceptEdits mode. You may run the task's checks and the project's ordinary build and test commands (go test, go build, npm test, pytest, cargo test, make and the like) yourself, and you should run the task's checks before you finish. Other shell commands that need permission can be denied because nobody can approve them here. MARSHAL also runs the approved checks on your recorded result when checks are enabled. In your final reply, explain exactly what blocked you if you could not finish or made no changes. If a tool was denied, name the tool, what you tried to do, and what remains for the owner."
 
 // codexWorkerArgs keeps Codex's workspace-write sandbox and makes the
-// user's build caches writable too, so a Go, npm, pip or cargo build can
-// write its cache. Network policy is unchanged.
+// build tools' own cache folders writable too, so a Go, npm, pip, uv or
+// cargo build can write its cache. Never the whole user cache folder or the
+// home folder. Network policy is unchanged.
 func codexWorkerArgs() []string {
 	var args []string
 	for _, dir := range workerCacheDirs() {
@@ -62,37 +73,74 @@ func codexWorkerArgs() []string {
 	return args
 }
 
-// workerCacheDirs lists the existing user cache directories build tools
-// write to: the explicit Go caches first, then the platform cache folder.
+// workerCacheDirs lists the existing cache directories of the build tools a
+// worker runs: the Go build and module caches, the npm cache, cargo's
+// registry and git checkouts, and the pip and uv caches. Each one only if
+// it exists; the user cache folder itself and the home folder never.
 var workerCacheDirs = func() []string {
+	home, _ := os.UserHomeDir()
+	userCache, _ := os.UserCacheDir()
 	var dirs []string
 	add := func(dir string) {
 		if dir == "" || !filepath.IsAbs(dir) {
 			return
 		}
 		dir = filepath.Clean(dir)
+		if dir == "/" || home != "" && dir == filepath.Clean(home) || userCache != "" && dir == filepath.Clean(userCache) {
+			return
+		}
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() || slices.Contains(dirs, dir) {
 			return
 		}
 		dirs = append(dirs, dir)
 	}
-	add(os.Getenv("GOCACHE"))
-	add(os.Getenv("GOMODCACHE"))
-	if cache, err := os.UserCacheDir(); err == nil {
-		add(cache)
+	inCache := func(name string) string {
+		if userCache == "" {
+			return ""
+		}
+		return filepath.Join(userCache, name)
 	}
-	home, _ := os.UserHomeDir()
-	gopath := os.Getenv("GOPATH")
-	if gopath == "" && home != "" {
-		gopath = filepath.Join(home, "go")
+	inHome := func(parts ...string) string {
+		if home == "" {
+			return ""
+		}
+		return filepath.Join(append([]string{home}, parts...)...)
 	}
-	if gopath != "" {
-		add(filepath.Join(strings.Split(gopath, string(os.PathListSeparator))[0], "pkg", "mod"))
+	// Go: the build cache and the module cache.
+	if v := os.Getenv("GOCACHE"); v != "" {
+		add(v)
+	} else {
+		add(inCache("go-build"))
 	}
-	if home != "" {
-		add(filepath.Join(home, ".npm"))
-		add(filepath.Join(home, ".cargo", "registry"))
+	if v := os.Getenv("GOMODCACHE"); v != "" {
+		add(v)
+	} else {
+		gopath := os.Getenv("GOPATH")
+		if gopath == "" {
+			gopath = inHome("go")
+		}
+		if gopath != "" {
+			add(filepath.Join(strings.Split(gopath, string(os.PathListSeparator))[0], "pkg", "mod"))
+		}
 	}
+	// npm.
+	add(os.Getenv("npm_config_cache"))
+	add(inHome(".npm"))
+	// cargo: downloaded crates and git dependencies.
+	cargo := os.Getenv("CARGO_HOME")
+	if cargo == "" {
+		cargo = inHome(".cargo")
+	}
+	if cargo != "" {
+		add(filepath.Join(cargo, "registry"))
+		add(filepath.Join(cargo, "git"))
+	}
+	// pip and uv.
+	add(os.Getenv("PIP_CACHE_DIR"))
+	add(inCache("pip"))
+	add(os.Getenv("UV_CACHE_DIR"))
+	add(inCache("uv"))
+	add(inHome(".cache", "uv"))
 	return dirs
 }
 
