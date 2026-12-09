@@ -228,11 +228,18 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		// is its merge, which delivers it.
 		steps[0].step = "merge"
 	}
+	// A task with a step still running (a review of its hand-in) has no
+	// next step yet: "merge it" while its review ran offered to merge a
+	// hand-in the review was about to judge (dogfood D10).
+	busy := v.board.ManualReviewing
 	for _, want := range steps {
 		if turn != nil {
 			break
 		}
 		for _, t := range run.Tasks {
+			if busy[t.PlanTaskID] {
+				continue
+			}
 			for _, s := range want.states {
 				if t.State == s && (want.step != "build" || ready(t)) {
 					built := s == marshal.HandedIn && want.step == "merge"

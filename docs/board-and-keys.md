@@ -110,7 +110,7 @@ Board keys act on the Board and are never typed into the line to the Marshal. Th
 
 The keys for each stop are also in [A Stop or an Accept Did Not Happen](troubleshooting.md#a-stop-or-an-accept-did-not-happen).
 
-On the Run, Inbox and Readiness pages, `Enter` shows the selected row in full (a task's state, title, writer and reviewer, and why it waits) and `Esc` closes it; it never moves the keys to the chat. Press `Esc` to go home, where `Enter` opens the chat. On the Readiness page, `v` checks the provider on the selected row that says "v checks it" (one model call).
+On the Run, Inbox and Readiness pages, `Enter` shows the selected row in full and `Esc` closes it. On a task row this is the task card: state, title, writer and reviewer, model, files and why it waits, then the instructions the worker was given, the acceptance criteria, the check command, rework you asked for, where the work is (branch, worktree, hand-in commit), the last step with its time and outcome, and the last review in the reviewer's own words. `j`/`k` and `PgUp`/`PgDn` scroll a long card. `Enter` on a row never moves the keys to the chat. Press `Esc` to go home, where `Enter` opens the chat. On the Readiness page, `v` checks the provider on the selected row that says "v checks it" (one model call).
 
 The first-run **Marshal picker** owns the keyboard until you answer it, even when text was left in the composer.
 

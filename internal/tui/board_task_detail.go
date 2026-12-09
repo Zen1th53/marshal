@@ -1,0 +1,176 @@
+package tui
+
+import (
+	"context"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
+)
+
+// The task card (Enter on a task row of the Run page) used to show only the
+// state, the worker, the files and why it waits, while the Marshal chat told
+// the owner the instructions and criteria were "on the Board" (dogfood D3).
+// The card now carries the whole task: what the worker was told, what it is
+// judged against, where its work is, and the last review in the reviewer's
+// own words. The answer overlay scrolls it and Esc closes it.
+
+// taskDetailHeadings are the section headings of a task card; the overlay
+// shows them dimmed.
+var taskDetailHeadings = []string{"Instructions", "Acceptance criteria", "Check", "Rework asked for", "Where the work is", "Last step", "Last review"}
+
+// taskDetail is what the card shows beyond the Board row.
+type taskDetail struct {
+	task     marshal.Task
+	attempt  *marshal.ManualAttempt
+	review   *marshal.Review
+	worktree string
+}
+
+// lines are the card's extra lines, section by section.
+func (d taskDetail) lines(now time.Time) []string {
+	t := d.task
+	var out []string
+	section := func(head string, body ...string) {
+		var keep []string
+		for _, b := range body {
+			if strings.TrimSpace(b) != "" {
+				keep = append(keep, b)
+			}
+		}
+		if len(keep) == 0 {
+			return
+		}
+		out = append(out, "", head)
+		out = append(out, keep...)
+	}
+	if t.WorkerSelection != nil {
+		model := firstSet(t.WorkerSelection.SelectedModel, t.WorkerSelection.RequestedModel)
+		if model != "" {
+			out = append(out, "model: "+model)
+		}
+	}
+	section("Instructions", strings.Split(strings.TrimSpace(t.Instructions), "\n")...)
+	section("Acceptance criteria", bulletLines(t.Criteria)...)
+	var checks []string
+	for _, c := range t.Checks {
+		if cmd := strings.TrimSpace(c.Command); cmd != "" {
+			checks = append(checks, "$ "+cmd)
+		}
+	}
+	section("Check", checks...)
+	section("Rework asked for", bulletLines(t.OwnerReworkRequirements)...)
+	var where []string
+	if t.Branch != "" {
+		where = append(where, "branch: "+t.Branch)
+	}
+	if d.worktree != "" {
+		where = append(where, "worktree: "+d.worktree)
+	}
+	if t.ResultCommit != "" {
+		where = append(where, "hand-in commit: "+shortCommit(t.ResultCommit))
+	}
+	section("Where the work is", where...)
+	if a := d.attempt; a != nil {
+		at, word := a.Started, "started"
+		if !a.Finished.IsZero() {
+			at, word = a.Finished, "ended"
+		}
+		line := a.Stage + " " + word + " " + at.Local().Format("15:04") + " (" + ago(now.Sub(at)) + ")"
+		if a.Outcome != "" {
+			line += " · " + a.Outcome
+		}
+		section("Last step", line)
+	}
+	if t.EscalationReason != "" {
+		out = append(out, "", "why it stopped: "+t.EscalationReason)
+	}
+	if r := d.review; r != nil {
+		head := strings.TrimSpace(string(r.Verdict))
+		if r.Reviewer != "" {
+			head += " · by " + r.Reviewer
+		}
+		body := []string{head}
+		body = append(body, bulletLines(r.Reasons)...)
+		if ind := r.Independent; ind != nil {
+			body = append(body, "independent review: "+string(ind.Verdict))
+			body = append(body, bulletLines(ind.Reasons)...)
+		}
+		section("Last review", body...)
+	}
+	return out
+}
+
+func bulletLines(items []string) []string {
+	var out []string
+	for _, s := range items {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, "- "+strings.Join(strings.Fields(s), " "))
+		}
+	}
+	return out
+}
+
+func ago(d time.Duration) string {
+	if d < time.Minute {
+		return "just now"
+	}
+	return strings.TrimSuffix(d.Truncate(time.Minute).String(), "0s") + " ago"
+}
+
+// taskDetailFor gathers the card's extra facts for task id of the open run;
+// ok is false when the run has no such task.
+func (w *Workspace) taskDetailFor(id string, rowAttempts []marshal.ManualAttempt) (taskDetail, bool) {
+	p := w.marshalPanel()
+	if p == nil {
+		return taskDetail{}, false
+	}
+	i := slices.IndexFunc(p.run.Tasks, func(t marshal.Task) bool { return t.PlanTaskID == id })
+	if i < 0 {
+		return taskDetail{}, false
+	}
+	d := taskDetail{task: p.run.Tasks[i]}
+	if n := len(rowAttempts); n > 0 {
+		a := rowAttempts[n-1]
+		d.attempt = &a
+	}
+	m := w.marshalSession()
+	m.mu.Lock()
+	service := m.service
+	m.mu.Unlock()
+	if service != nil && service.Store != nil && d.task.ResultCommit != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if r, err := service.Store.GetMarshalReview(ctx, p.RunID, id, app.MarshalReviewAttempt(d.task)); err == nil {
+			review := r.Value
+			d.review = &review
+		}
+		cancel()
+	}
+	if d.task.Branch != "" && w.workDir != "" {
+		d.worktree = worktreeOfBranch(w.workDir, d.task.Branch)
+	}
+	return d, true
+}
+
+// worktreeOfBranch is the checkout that has branch checked out, "" for none.
+func worktreeOfBranch(root, branch string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "git", "-C", root, "worktree", "list", "--porcelain").Output()
+	if err != nil {
+		return ""
+	}
+	path := ""
+	for _, line := range strings.Split(string(out), "\n") {
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			path = p
+		}
+		if b, ok := strings.CutPrefix(line, "branch "); ok && strings.TrimPrefix(b, "refs/heads/") == strings.TrimPrefix(branch, "refs/heads/") {
+			return path
+		}
+	}
+	return ""
+}

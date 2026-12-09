@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"maps"
 	"slices"
 	"sort"
@@ -39,7 +40,10 @@ type ManualOrderResult struct {
 }
 
 func orderText(s string, max int) error {
-	if strings.TrimSpace(s) == "" || len(s) > max || !utf8.ValidString(s) {
+	if len(s) > max {
+		return fmt.Errorf("is %d bytes, more than its %d-byte limit; nothing was sent", len(s), max)
+	}
+	if strings.TrimSpace(s) == "" || !utf8.ValidString(s) {
 		return errors.New("is required and must be short text")
 	}
 	if strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
@@ -73,7 +77,7 @@ func (o ManualOrder) Validate() error {
 		}
 	}
 	if !plain || strings.TrimSpace(o.Instructions) != "" {
-		if err := field("instructions", orderText(o.Instructions, 3500)); err != nil {
+		if err := field("instructions", orderText(o.Instructions, proposalmcp.MaxOrderTextBytes)); err != nil {
 			return err
 		}
 	}

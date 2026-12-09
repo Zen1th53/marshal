@@ -204,7 +204,7 @@ func (s *MCPService) SubmitProposal(ctx context.Context, launch MCPLaunch, raw j
 	if !validProposalID(args.SubmissionID) {
 		return nil, mcpProposalRefusal(marshal.RefusalCodeParseInvalid, errors.New("invalid proposal submission"))
 	}
-	if len(args.Proposal) > proposalmcp.MaxProposalBytes {
+	if len(args.Proposal) > proposalmcp.ProposalCap(args.Proposal) {
 		return nil, innerLimit(proposalmcp.LimitKindProposal, len(args.Proposal), mcpProposalRefusal(marshal.RefusalCodeParseInvalid, errors.New("invalid proposal submission")))
 	}
 	id := s.Occurrence(ctx, launch, args.SubmissionID)

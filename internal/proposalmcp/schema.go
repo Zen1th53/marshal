@@ -42,6 +42,12 @@ func obj(props map[string]*node, required ...string) *node {
 }
 func i64(v int64) *int64 { return &v }
 
+// MaxOrderTextBytes bounds the owner's own text in one chat order: an
+// order's instructions or a stage's value (a plan request, a return reason).
+// Over it the order is refused with the limit stated and nothing is sent; it
+// is never cut.
+const MaxOrderTextBytes = 24000
+
 // LiveProposalActions are the actions marshal_proposal_submit accepts. decide
 // answers an open chat question and exists only on the live channel; every
 // other action goes through the same parser as a proposal file.
@@ -75,7 +81,7 @@ var proposalFields = map[string]*node{
 	// order fields: one owner order in Manual work mode. Which are required
 	// is per edition (orderActionKeys).
 	"title":        strMax(200),
-	"instructions": strMax(3500),
+	"instructions": strMax(MaxOrderTextBytes),
 	"acceptance":   arr(strMax(500), 8),
 	"files":        arr(strMax(300), 32),
 	"depends_on":   arr(strMax(200), 32),
@@ -189,6 +195,11 @@ func ValidateProposal(raw []byte) error {
 	shape := obj(map[string]*node{}, append([]string{"action"}, required...)...)
 	for _, k := range allowed {
 		shape.props[k] = proposalFields[k]
+		if action == "stage" && k == "value" {
+			// A stage's value is the owner's text (a plan request, a return
+			// reason); it is bounded like an order's instructions.
+			shape.props[k] = strMax(MaxOrderTextBytes)
+		}
 	}
 	if err := shape.check("proposal", m); err != nil {
 		return fmt.Errorf("%w (action %q takes %s)", err, action, strings.Join(allowed, ", "))

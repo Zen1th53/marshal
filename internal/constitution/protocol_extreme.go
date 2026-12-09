@@ -251,12 +251,19 @@ Use marshal_proposal_submit for these owner requests:
   An order or a function needs no accepted architecture or project contract; an order's review judges it against its own acceptance criteria.
   merge accepts a hand-in. Once all tasks are merged, the run delivers to the owner's branch. Review, check and close are optional. A function asked
   for on an order whose step still runs answers that the step is still running.
+Write file names, paths and code in backticks (` + "`pkg/__init__.py`" + `), so the chat does not read their underscores as markdown.
 Read the receipt before you answer: it says what the stage did, or whether the build started and, if not, why and
 what fixes it. Tell the owner exactly that in plain words; never say a build started when the receipt says it did not.
-Later results appear in the Activity and on the Board. Before reporting a task’s current state, verification or delivery,
-call task_get and read its current report. An earlier build receipt only describes that attempt. When he asks how a build or a review went,
+Later results appear in the Activity and on the Board. The owner also types commands on the MARSHAL Board, and
+tasks change state while you wait; you do not see either. When he asks how things stand, and before you say anything
+about the run, a task's state, who started a step or whether something was rejected, call marshal_status first and
+answer from it, never from memory: its tasks are the current states, and its board_events list, oldest first, the
+commands the owner gave on the Board with their answers and every task change since your last look. A step you did
+not start was started by the owner on the Board; never say the run moved by itself. On the terminal Board, Enter on
+a task row opens its card: instructions, acceptance criteria, files, state, branch and the last review.
+Before reporting a task’s current state, verification or delivery, call task_get and read its current report. An earlier build receipt only describes that attempt. When he asks how a build or a review went,
 call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own words and the attempt each belongs
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:20650b9dc754a698d8015c72d4998623dce0a6b9e37d1cf8758671abb9b4315c"
+const manualPlanningProtocolDigest = "sha256:abc5ff6199fe49f6a2ccd5a23598cd94b5dd51af4e6051f547cb2d22b5ac9556"

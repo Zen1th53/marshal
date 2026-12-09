@@ -249,3 +249,19 @@ func TestReleaseWorkerStopStaysOnTask(t *testing.T) {
 		t.Errorf("task stop reason = %+v", got)
 	}
 }
+
+// Dogfood D10: while a hand-in's review ran, From you already said "is
+// built: merge it · y merge". A task whose review runs has no owner step.
+func TestManualReviewRunningOffersNoMerge(t *testing.T) {
+	w := &Workspace{}
+	_, run := manualIdleFlow(w, marshal.HandedIn)
+	b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run, Now: time.Now()}, nil)
+	// merge in the default edition, review in the governed one.
+	if turn := w.manualTurnNow("R-1", run, boardVisual{board: b}); turn == nil || turn.task != "order-1" {
+		t.Fatalf("idle hand-in turn = %+v, want its next step", turn)
+	}
+	b.ManualReviewing = map[string]bool{"order-1": true}
+	if turn := w.manualTurnNow("R-1", run, boardVisual{board: b}); turn != nil && turn.task == "order-1" {
+		t.Fatalf("turn offered while the review runs: %+v", turn)
+	}
+}
