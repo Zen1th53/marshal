@@ -30,7 +30,7 @@ the terminal, set `/marshal settings display-theme light` and reopen the Board.
 - **From you**: `nothing` (with the next thing you will be asked), or the one thing that needs you:
   - a safe step, named with its key `y`: retry a stuck task, move it and continue, resume, wait, confirm the requirements (`e` then a line's letter edits one line). `y` asks first, and `Enter`, pressed a moment later, does what the card's main button does, once;
   - a decision card, such as a plan approval or a request to stop the run. `o` opens the card in the terminal. For an architecture decision, `a` opens the review on the Web Board.
-  - in Auto, while an architecture revision waits for your Accept: `Approve the plan first; the architecture Accept comes after it` when the plan still waits, or `Accept the architecture · building continues; delivery waits for your Accept` while tasks build. Building does not wait for the Accept; only delivery does.
+  - in Auto, while an architecture revision waits for your Accept: `Approve the plan first; the architecture Accept comes after it` when the plan still waits, or `Accept the architecture (rev N) · building continues; delivery waits for your Accept` while tasks build. Building does not wait for the Accept; only delivery does.
   - the Marshal asked you something in its chat and waits: `⏎ open chat`;
   - anonymous usage counts on first use: `y`, then `Enter`, keeps them on; `t` turns them off (docs/telemetry.md lists every field);
   - agy not signed in: `g` opens its sign-in window.

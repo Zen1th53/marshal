@@ -19,6 +19,12 @@
   delivered", and the footer says "Not delivered; work kept on" the branch.
 - Before any work has started for a goal, `/marshal close` says "Nothing to
   close yet: no work has started for this goal."
+- A run closed without delivering shows "CLOSED · NOT DELIVERED" in its header
+  and summaries, and its close reply wraps. A withdrawn revision's page says it
+  was withdrawn and refuses an Accept. Closing before the final check withdraws
+  the revision too.
+- On a first goal the Accept line says that `a` opens the review in the
+  browser.
 - Plan approval is only mentioned when a plan approval really waits.
 - One architecture revision number is shown everywhere. A first revision reads
   "rev N · proposed". The Accept line reads "Accept the architecture (rev N)"
