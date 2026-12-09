@@ -139,9 +139,11 @@ func assertUnreviewedDraftRefusedAndDiscarded(t *testing.T, w *Workspace, before
 	pending, pendingRun := w.permissions.planApprovalPending, w.permissions.planApprovalRunID
 	w.permissions.mu.Unlock()
 	writeRecoveryChatDraft(t, root)
-	_, e := w.marshalChat(t.Context())
-	if e == nil || !strings.Contains(e.Error(), "REQUIRED_CONTEXT_REVIEW_PENDING") {
-		t.Fatalf("raw draft bypassed native full-read admission: %v", e)
+	// Refused either way; the owner reads the plain line and the planner is
+	// told to read the context (v0.7.5), or the code is returned.
+	out, e := w.marshalChat(t.Context())
+	if (e == nil && out != draftContextReadActivity) || (e != nil && !strings.Contains(e.Error(), "REQUIRED_CONTEXT_REVIEW_PENDING")) {
+		t.Fatalf("raw draft bypassed native full-read admission: %q %v", out, e)
 	}
 	stopRecoveryDraftWatcher(w)
 	w.permissions.mu.Lock()
