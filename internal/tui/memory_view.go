@@ -285,6 +285,9 @@ func (v boardVisual) memConfirmQueue(m memoryPaint, w int) ([]string, int) {
 		}
 		head := v.fg("waiting", "!") + " " + v.fg("accent", cleanBoard(it.ID)) + " " + v.fg("dim", strings.Join(meta, " · "))
 		lines := []string{PadCell(head, w), PadCell("  "+cleanBoard(it.Title), w)}
+		if it.Corrects != "" {
+			lines = append(lines, PadCell("  "+v.fg("waiting", "correction of "+cleanBoard(it.Corrects)+": confirming it replaces that rule"), w))
+		}
 		if it.ID == m.Selected {
 			sel = len(out)
 			var keys string

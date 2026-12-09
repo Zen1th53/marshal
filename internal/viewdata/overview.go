@@ -48,6 +48,9 @@ type MemoryReviewQueueItem struct {
 	Revision      int64
 	ContentDigest string
 	Category      model.MemoryCategory
+	// Corrects names the confirmed record this one replaces once the owner
+	// confirms it: a correction waiting for the owner.
+	Corrects string
 }
 
 type MemoryRecentRecalls struct {

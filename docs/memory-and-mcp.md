@@ -173,6 +173,12 @@ marshal memory remember --category=preference "Indentation" "Go code is indented
   with optional `--title=`, `--category=` and `--rationale=`) never rewrites a record. It saves a
   new owner-confirmed record that supersedes the old one. The old record becomes `superseded` and
   names its replacement.
+- **A correction from the Marshal** names the confirmed record it replaces (the `corrects`
+  parameter of `marshal_memory_candidate_submit` and `memory_remember`). Until you confirm it the
+  old rule stays in force, and the Board and the Web Board Memory tab show the new record as
+  "Correction of MEM-…". Confirming it retires the old record as `superseded` in the same step;
+  it is never recalled as active again. The Marshal states the rule itself and does not write
+  that you said or approved it.
 - **Reject** (Web Board **Reject**, `r` in the terminal Memory view, or
   `marshal memory reject MEM-… --reason=TEXT`) applies to candidates only.
 - **Tombstone** (Web Board **Tombstone**, or `marshal memory tombstone MEM-… --reason=TEXT`)

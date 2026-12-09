@@ -96,6 +96,9 @@ type MemoryOwnerEntry struct {
 	Mandatory      bool                 `json:"mandatory"` // listed in the accepted contract's required
 	MandatoryClass string               `json:"mandatoryClass,omitempty"`
 	Actions        []string             `json:"actions"` // subset of "confirm","edit","reject","tombstone"
+	// Corrects is the confirmed record this one replaces when the owner
+	// confirms it: a correction waiting for the owner.
+	Corrects string `json:"corrects,omitempty"`
 }
 
 type MemoryOwnerPage struct {
@@ -371,7 +374,18 @@ func ownerMemoryEntry(rec model.MemoryRecordV2, mandatory map[string]string, act
 		Revision: rec.Revision, ContentDigest: rec.ContentDigest, BodyBytes: len(rec.Body),
 		Snippet: memorySnippet(rec.Body, memorySnippetBytes), SourceKind: rec.Source.Kind, UpdatedAt: rec.UpdatedAt,
 		Mandatory: required, MandatoryClass: class, Actions: ownerMemoryActions(rec, actor),
+		Corrects: waitingCorrection(rec),
 	}
+}
+
+// waitingCorrection is the record rec corrects while rec waits for the
+// owner's confirmation.
+func waitingCorrection(rec model.MemoryRecordV2) string {
+	if model.MemoryOwnerConfirmed(rec) {
+		return ""
+	}
+	id, _ := rec.ExtMeta[memoryCorrectsKey].(string)
+	return id
 }
 
 // ownerMemoryActions offers only what the commands accept for actor: confirm
@@ -754,9 +768,15 @@ func (r *Runtime) CommandConfirmMemory(ctx context.Context, e CommandEnvelope, r
 	}
 	now := time.Now().UTC()
 	digest := rec.ContentDigest
+	// A correction the Marshal saved replaces the confirmed record it names
+	// only now, with the owner's confirmation.
+	corrects := r.memoryCorrectionOf(ctx, rec)
 	updated, err := r.store.UpdateMemory(cctx, r.ProjectID(), rec.ID, rec.Revision, func(m *model.MemoryRecordV2) error {
 		if m.ContentDigest != digest {
 			return model.ErrConflict
+		}
+		if corrects != "" {
+			m.SupersedesID = []string{corrects}
 		}
 		if m.Lifecycle != model.MemoryVerified {
 			m.Lifecycle = model.MemoryDurable
@@ -787,6 +807,17 @@ func (r *Runtime) CommandConfirmMemory(ctx context.Context, e CommandEnvelope, r
 		return MemoryOwnerResult{}, err
 	}
 	res := ownerMemoryResult(updated)
+	if corrects != "" {
+		if err := r.retireCorrectedMemory(ctx, corrects, updated.ID); err != nil {
+			res.Notice = appendNotice(res.Notice, "The record it corrects, "+corrects+", could not be retired: retire it on the Memory view.")
+		} else {
+			res.PreviousID = corrects
+			r.ownerMemoryNotice(ctx, &res, corrects, mandatory)
+			if old, err := r.store.GetMemoryV2(ctx, r.ProjectID(), corrects); err == nil {
+				_ = r.memoryService.IndexRecord(ctx, old)
+			}
+		}
+	}
 	// An agent record can be required as an additional fact; its new
 	// revision no longer matches that binding.
 	r.ownerMemoryNotice(ctx, &res, rec.ID, mandatory)
