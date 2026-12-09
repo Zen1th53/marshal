@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/tmux/tmuxtest"
 )
 
 func TestDockHelpersArgv(t *testing.T) {
@@ -77,27 +79,13 @@ exit 0
 // TestBindMouseKeysCopiesRootMouse copies a real server's root mouse
 // bindings into a private table and leaves every other root key alone.
 func TestBindMouseKeysCopiesRootMouse(t *testing.T) {
-	bin, err := FindBinary()
-	if err != nil {
-		t.Skip("tmux not installed")
-	}
-	sockDir, err := os.MkdirTemp("/tmp", "tmx-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(sockDir)
-	sock := filepath.Join(sockDir, "s")
-	wrapper := filepath.Join(t.TempDir(), "tmux")
-	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nexec "+bin+" -f /dev/null -S "+sock+" \"$@\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	SetBinaryPath(wrapper)
+	srv := tmuxtest.New(t)
+	SetBinaryPath(srv.Wrapper)
 	defer ResetBinaryPath()
 	ctx := context.Background()
 	if _, err := RunCommand(ctx, "new-session", "-d", "-s", "m", "sleep", "60"); err != nil {
 		t.Fatal(err)
 	}
-	defer RunCommand(context.Background(), "kill-server")
 	if err := BindMouseKeys(ctx, "marshal-test"); err != nil {
 		t.Fatal(err)
 	}

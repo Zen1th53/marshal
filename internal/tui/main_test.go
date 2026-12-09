@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/crashsend"
+	"github.com/Zen1th53/marshal/internal/tmux/tmuxtest"
 )
 
 // TestMain keeps tests off the production Community Cloud. The PTY tests run
@@ -49,17 +50,17 @@ func TestMain(m *testing.M) {
 	// Helper processes re-run this binary and inherit the parent's directory.
 	_ = os.Unsetenv("TMUX")
 	_ = os.Unsetenv("TMUX_PANE")
-	tmuxDir := ""
+	tmuxCleanup := func() {}
 	if os.Getenv("MARSHAL_TUI_TEST_TMUX") == "" {
-		// A short base keeps the tmux socket path under the Unix socket limit.
-		dir, err := os.MkdirTemp("/tmp", "mtt-")
+		// Private TMUX_TMPDIR on a short base (Unix socket limit) plus a tmux
+		// guard first on PATH that refuses server-wide commands without -S.
+		cleanup, err := tmuxtest.Isolate()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "TUI test tmux isolation failed:", err)
 			os.Exit(1)
 		}
-		tmuxDir = dir
-		_ = os.Setenv("MARSHAL_TUI_TEST_TMUX", dir)
-		_ = os.Setenv("TMUX_TMPDIR", dir)
+		tmuxCleanup = cleanup
+		_ = os.Setenv("MARSHAL_TUI_TEST_TMUX", os.Getenv("TMUX_TMPDIR"))
 	}
 	cleanup, err := isolateOrdinaryTestProviderPath()
 	if err != nil {
@@ -68,8 +69,6 @@ func TestMain(m *testing.M) {
 	}
 	code := m.Run()
 	cleanup()
-	if tmuxDir != "" {
-		_ = os.RemoveAll(tmuxDir)
-	}
+	tmuxCleanup()
 	os.Exit(code)
 }

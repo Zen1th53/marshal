@@ -8,34 +8,32 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/tmux/tmuxtest"
 )
 
 // A private tmux server started in a directory that is later deleted must not
 // break new launches: each new session, window and respawn starts in its
 // explicit project root. Uses a real tmux on an isolated socket directory.
 func TestLaunchesSurviveDeletedServerDirectory(t *testing.T) {
-	bin, err := exec.LookPath("tmux")
-	if err != nil {
-		t.Skip("tmux not installed")
-	}
+	srv := tmuxtest.New(t)
+	bin := tmuxtest.RealBinary()
 	base, err := os.MkdirTemp("", "mxcwd")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(base)
-	sock, gone, root := filepath.Join(base, "s"), filepath.Join(base, "gone"), filepath.Join(base, "root")
-	for _, dir := range []string{sock, gone, root} {
+	gone, root := filepath.Join(base, "gone"), filepath.Join(base, "root")
+	for _, dir := range []string{gone, root} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("TMUX_TMPDIR", sock)
-	// tmux prefers $TMUX over TMUX_TMPDIR: inside a live tmux pane the bare
-	// kill-server below would otherwise stop the caller's own server.
-	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_PANE", "")
+	// srv cleared TMUX (tmux prefers it over TMUX_TMPDIR) and pointed
+	// TMUX_TMPDIR at its private directory; its cleanup kills the server by
+	// explicit -S.
+	_ = srv
 	ctx := context.Background()
-	defer exec.Command(bin, "kill-server").Run()
 	// Start the server from inside the directory that is then deleted.
 	start := exec.Command(bin, "new-session", "-d", "-s", "first", "sleep 60")
 	start.Dir = gone
