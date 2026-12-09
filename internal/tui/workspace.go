@@ -226,6 +226,9 @@ type Workspace struct {
 	manualBuild    atomic.Pointer[manualBuildMark]
 	manualBuildsMu sync.Mutex
 	manualBuilds   map[*manualBuildMark]struct{}
+	// startingBuilds are background Manual builds from their start to their
+	// end, so a stop reaches one whose attempt is not recorded yet.
+	startingBuilds map[*startingBuild]struct{}
 	// manualStage is the Manual planning stage this process runs now, nil
 	// for none; a second press of the same command is refused meanwhile.
 	manualStage atomic.Pointer[manualStageMark]

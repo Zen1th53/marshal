@@ -23,6 +23,11 @@ var errManualAttemptStopped = errors.New("stopped by owner")
 // result of a cleanly settled stop. A stop with a settlement error is an error.
 func IsManualAttemptStopped(err error) bool { return err == errManualAttemptStopped }
 
+// ManualAttemptStopCause is the cause to cancel a Manual step's context with
+// when the owner stops it before its attempt is recorded (a build still
+// starting): the step then ends as stopped by owner.
+func ManualAttemptStopCause() error { return errManualAttemptStopped }
+
 type manualAttemptRequestKey struct{}
 type activeManualAttemptKey struct{}
 type manualAttemptObserverKey struct{}

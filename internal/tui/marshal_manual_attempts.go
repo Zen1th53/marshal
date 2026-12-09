@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -185,8 +186,12 @@ func manualAttemptsList(attempts []marshal.ManualAttempt) string {
 
 // askWhichManualAttempt answers a stop that names no task while several
 // Manual steps run: it stops none and says how to name one.
-func (w *Workspace) askWhichManualAttempt(attempts []marshal.ManualAttempt) {
-	w.memoryAnswer(fmt.Sprintf("%d Manual steps are running (%s). Nothing was stopped: type /marshal stop <task> to stop one.", len(attempts), manualAttemptsList(attempts)), false)
+func (w *Workspace) askWhichManualAttempt(attempts []marshal.ManualAttempt, starting []*startingBuild) {
+	list := manualAttemptsList(attempts)
+	for _, b := range starting {
+		list = strings.TrimPrefix(list+", "+b.task+" build (starting)", ", ")
+	}
+	w.memoryAnswer(fmt.Sprintf("%d Manual steps are running (%s). Nothing was stopped: type /marshal stop <task> to stop one.", len(attempts)+len(starting), list), false)
 }
 
 func (w *Workspace) stopManualAttemptKey(event KeyEvent) bool {
@@ -194,16 +199,21 @@ func (w *Workspace) stopManualAttemptKey(event KeyEvent) bool {
 		return false
 	}
 	running := w.runningManualAttempts(w.workers.context())
+	starting := w.startingManualBuilds(running)
+	if len(running) == 0 && len(starting) == 1 {
+		w.stopStartingBuild(starting[0])
+		return true
+	}
+	if len(running)+len(starting) > 1 {
+		w.askWhichManualAttempt(running, starting)
+		return true
+	}
 	if len(running) == 0 {
 		if w.manualModeSeen.Load() && w.manualStage.Load() == nil && w.planning.Swap(false) {
 			w.memoryAnswer("Cleared the planning stage. No Manual step was running.", false)
 			return true
 		}
 		return false
-	}
-	if len(running) > 1 {
-		w.askWhichManualAttempt(running)
-		return true
 	}
 	w.requestManualAttemptStop(running[0])
 	return true
@@ -244,6 +254,7 @@ func (w *Workspace) stopCommandStopsManualAttempt(cmd string) bool {
 		return false
 	}
 	running := w.runningManualAttempts(w.workers.context())
+	starting := w.startingManualBuilds(running)
 	if len(f) == 3 {
 		for _, a := range running {
 			if strings.EqualFold(a.TaskID, f[2]) {
@@ -251,16 +262,80 @@ func (w *Workspace) stopCommandStopsManualAttempt(cmd string) bool {
 				return true
 			}
 		}
+		for _, b := range starting {
+			if strings.EqualFold(b.task, f[2]) {
+				w.stopStartingBuild(b)
+				return true
+			}
+		}
 		w.memoryAnswer(fmt.Sprintf("No Manual step of %s is running, so nothing was stopped.", f[2]), false)
 		return true
 	}
-	switch len(running) {
-	case 0:
+	switch {
+	case len(running)+len(starting) == 0:
 		return false
-	case 1:
+	case len(running)+len(starting) > 1:
+		w.askWhichManualAttempt(running, starting)
+	case len(running) == 1:
 		w.requestManualAttemptStop(running[0])
 	default:
-		w.askWhichManualAttempt(running)
+		w.stopStartingBuild(starting[0])
 	}
 	return true
+}
+
+// startingBuild is a Manual build this process started in the background,
+// from its start until it ends; its attempt may not be recorded yet.
+type startingBuild struct {
+	runID, task, request string
+	cancel               context.CancelCauseFunc
+	stopped              atomic.Bool
+}
+
+func (w *Workspace) registerStartingBuild(runID, task, request string, cancel context.CancelCauseFunc) *startingBuild {
+	b := &startingBuild{runID: runID, task: task, request: request, cancel: cancel}
+	w.manualBuildsMu.Lock()
+	if w.startingBuilds == nil {
+		w.startingBuilds = map[*startingBuild]struct{}{}
+	}
+	w.startingBuilds[b] = struct{}{}
+	w.manualBuildsMu.Unlock()
+	return b
+}
+
+func (w *Workspace) forgetStartingBuild(b *startingBuild) {
+	w.manualBuildsMu.Lock()
+	delete(w.startingBuilds, b)
+	w.manualBuildsMu.Unlock()
+}
+
+// startingManualBuilds are the background builds whose attempt is not
+// running yet (not in running), so a stop finds them too.
+func (w *Workspace) startingManualBuilds(running []marshal.ManualAttempt) []*startingBuild {
+	recorded := map[string]bool{}
+	for _, a := range running {
+		recorded[a.RequestID] = true
+	}
+	var out []*startingBuild
+	w.manualBuildsMu.Lock()
+	for b := range w.startingBuilds {
+		if !recorded[b.request] && b.cancel != nil {
+			out = append(out, b)
+		}
+	}
+	w.manualBuildsMu.Unlock()
+	slices.SortFunc(out, func(a, b *startingBuild) int { return strings.Compare(a.task, b.task) })
+	return out
+}
+
+// stopStartingBuild stops a build that may still be starting: its attempt
+// is stopped if it was recorded meanwhile, otherwise its start is cancelled.
+func (w *Workspace) stopStartingBuild(b *startingBuild) {
+	b.stopped.Store(true)
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		if err := w.stopManualAttempt(ctx, b.runID, b.request); err != nil {
+			b.cancel(app.ManualAttemptStopCause())
+		}
+		w.memoryAnswer("Stop requested for the build of "+b.task+".", false)
+	})
 }
