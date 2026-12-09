@@ -150,6 +150,11 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			if plan := cleanBoard(q.Plan); plan != "" {
 				name += " " + plan
 			}
+			// Both forms also name the Codex account in use by its home's
+			// label ("codex Team ~/.codex-5"), after the plan.
+			if account := codexAccountName(q.Label); p == "codex" && account != "" {
+				name += " " + account
+			}
 			full := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+fig)
 			for _, other := range additionalLimitWindows(q, win, v.now) {
 				full += v.fg("dim", " / "+other.Label+" "+limitPercent(other.LeftPercent)+" left")

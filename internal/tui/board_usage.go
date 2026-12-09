@@ -123,6 +123,10 @@ func (w *Workspace) storeUsage(qs []usage.Quota) {
 	}
 	w.usage.quotas, w.usage.read = qs, true
 	w.usage.mu.Unlock()
+	// A move to another Codex home that MARSHAL made by itself is said once.
+	for _, note := range w.polling.CodexHomeNotes() {
+		w.RecordActivity(note)
+	}
 	w.warnLowLimits(qs, now)
 	w.notePlanLimits(w.marshalPanel())
 	if after != before {

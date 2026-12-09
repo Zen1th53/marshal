@@ -30,7 +30,11 @@ type QuotaJob struct {
 	Account  string
 	// Label names the account for a person ("~/.codex-2"); a reading that
 	// names none (a timeout) keeps it.
-	Label   string
+	Label string
+	// Home is a Codex home's resolved directory. The job of the home in use
+	// publishes as the dispatch account (Account ""), whichever it was at
+	// start; the others publish under their label.
+	Home    string
 	Every   time.Duration
 	Timeout time.Duration
 	// WorkerMinInterval coalesces completion-triggered live requests.
@@ -42,6 +46,8 @@ type QuotaJob struct {
 }
 
 func providerQuotaJobs(root string) []QuotaJob {
+	// The owner's saved Codex home is put in use before the homes are listed.
+	applySavedCodexHome()
 	return providerQuotaJobsIn(root, userHomeDir())
 }
 
@@ -58,7 +64,8 @@ func userHomeDir() string {
 // home: the home its workers use (CODEX_HOME, else ~/.codex) with Account
 // "", then every other signed-in ~/.codex-* home under userHome (one per
 // account), each keyed by its label and shown only; dispatch never reads
-// them. Only a home usage.CodexHomes marks Refresh gets the app-server
+// them until the owner (codex-home) or MARSHAL itself (the home in use is
+// spent) puts one in use; that one is then the dispatch account. Only a home usage.CodexHomes marks Refresh gets the app-server
 // refresh. The homes are listed once, here: a home signed in later shows
 // after a restart.
 func providerQuotaJobsIn(root, userHome string) []QuotaJob {
@@ -88,7 +95,7 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 				if !h.Active {
 					account = h.Label
 				}
-				codexJob := QuotaJob{Provider: job.Provider, Account: account, Label: h.Label,
+				codexJob := QuotaJob{Provider: job.Provider, Account: account, Label: h.Label, Home: h.Dir,
 					Read: func(_ context.Context, now time.Time) usage.Quota {
 						q := usage.ReadCodexLimits(now, h.Dir)
 						q.Label = h.Label
@@ -133,7 +140,11 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 // NewQuotaPollingService lets a standalone workspace use the same quota
 // collector when no application polling service is attached.
 func NewQuotaPollingService(root string) *PollingService {
-	return NewPollingServiceWithOptions(PollingOptions{QuotaJobs: providerQuotaJobs(root)})
+	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: providerQuotaJobs(root)})
+	if start := startCodexHomeDir(root); start != "" {
+		service.codexStart = start
+	}
+	return service
 }
 
 func (s *PollingService) runQuotaPoller(ctx context.Context, index int, job QuotaJob) {
@@ -230,12 +241,18 @@ func (s *PollingService) WorkerFinished(provider string) {
 	if s == nil {
 		return
 	}
+	s.quotaMu.Lock()
+	var dispatch []int
 	for i, job := range s.quotaJobs {
-		if job.Provider == provider && job.Account == "" {
-			select {
-			case s.workerDone[i] <- struct{}{}:
-			default:
-			}
+		if job.Provider == provider && s.jobAccountLocked(i) == "" {
+			dispatch = append(dispatch, i)
+		}
+	}
+	s.quotaMu.Unlock()
+	for _, i := range dispatch {
+		select {
+		case s.workerDone[i] <- struct{}{}:
+		default:
 		}
 	}
 }
@@ -285,7 +302,7 @@ func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob,
 func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota, readAt time.Time) {
 	// Account comes from the job; Label, Plan, PlanAsOf and Email from the
 	// read, which only the job's label backs.
-	next.Provider, next.Account = job.Provider, job.Account
+	next.Provider = job.Provider
 	if next.Label == "" {
 		next.Label = job.Label
 	}
@@ -302,6 +319,8 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 	}
 	s.quotaMu.Lock()
 	defer s.quotaMu.Unlock()
+	// The account is the job's now: a Codex home's changes with the home in use.
+	next.Account = s.jobAccountLocked(index)
 	previous := s.quotas[index]
 	if next.Known && previous.Known && !next.AsOf.IsZero() && next.AsOf.Before(previous.AsOf) && next.Err == "" {
 		next.Err = "The provider returned an older limit report."
@@ -327,6 +346,11 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 	}
 	next.Windows, next.Offer = slices.Clone(next.Windows), slices.Clone(next.Offer)
 	s.quotas[index] = next
+	if job.Provider == "codex" {
+		// The home in use just read as spent, or another home just read
+		// with limit left: move before Codex is taken to be out of limit.
+		s.autoSwitchCodexHomeLocked(readAt)
+	}
 	s.hub.PublishObservation(control.Observation{Quotas: s.quotaSnapshotLocked()})
 }
 
