@@ -86,6 +86,9 @@ func checkLiveSubmission(name string, raw json.RawMessage) error {
 	if err := proposalmcp.DecodeStrict(raw, &args); err != nil {
 		return fmt.Errorf("%w: arguments must be exactly {submission_id, proposal}: %v", model.ErrInvalid, err)
 	}
+	if name == "marshal_proposal_submit" {
+		limit = proposalmcp.ProposalCap(args.Proposal)
+	}
 	if len(args.Proposal) == 0 || len(args.Proposal) > limit {
 		return nil
 	}

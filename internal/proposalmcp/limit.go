@@ -24,11 +24,15 @@ const (
 	// once JSON-escaped and enveloped, and contracts carry a 64 KiB inner
 	// payload, so frames are 64 KiB; responses share the bound.
 	MaxFrameBytes = 64 << 10
-	// MaxProposalBytes bounds an ordinary proposal's inner payload. It only
-	// keeps a proposal well inside its frame: an owner's order is carried
-	// whole up to MaxOrderTextBytes, so this is that plus room for the
-	// order's other fields (it was 4096, and a long order was cut short).
-	MaxProposalBytes = 32 << 10
+	// MaxProposalBytes bounds an ordinary proposal's inner payload.
+	MaxProposalBytes = 4096
+	// MaxOrderProposalBytes bounds the inner payload of an owner's order or
+	// stage. An order's text is limited to MaxOrderTextBytes of raw text, and
+	// that text may double once JSON-escaped (quotes, backslashes, line
+	// breaks), so this holds the worst plain escaping of a full order plus
+	// its other fields, inside the 64 KiB frame. The order's own limit is
+	// the raw text size, checked once, with a message naming it.
+	MaxOrderProposalBytes = 56 << 10
 
 	// MaxContractProposalBytes bounds a project contract's inner payload.
 	MaxContractProposalBytes = 64 << 10
@@ -51,7 +55,7 @@ const (
 
 // Limit actions: the supported next step for each live submission cap.
 const (
-	ProposalLimitAction = "Send a shorter proposal: shorten its largest field to stay within 32768 bytes, or point at retained evidence instead of pasting it."
+	ProposalLimitAction = "Send a shorter proposal: shorten its largest field to stay within 4096 bytes, or point at retained evidence instead of pasting it."
 	ContractLimitAction = "Send a compact contract: shorten its largest fields (long summaries, rationale and descriptions) so the proposal stays within 65536 bytes."
 	FrameLimitAction    = "Send a compact submission: the whole encoded request must stay within 65536 bytes, and quotes, backslashes, control characters, <, >, & and line separators take more bytes once escaped. Shorten the largest field and submit again."
 )
@@ -218,4 +222,16 @@ func largestField(args json.RawMessage) string {
 		return ""
 	}
 	return name
+}
+
+// ProposalCap is the inner-payload bound of a proposal: the larger one for an
+// owner's order or stage, MaxProposalBytes for every other action.
+func ProposalCap(raw json.RawMessage) int {
+	var probe struct {
+		Action string `json:"action"`
+	}
+	if json.Unmarshal(raw, &probe) == nil && (probe.Action == "order" || probe.Action == "stage") {
+		return MaxOrderProposalBytes
+	}
+	return MaxProposalBytes
 }

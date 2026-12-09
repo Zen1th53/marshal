@@ -73,3 +73,48 @@ func TestManualChatStageTakesALongMultiLineRequest(t *testing.T) {
 		t.Fatalf("over-limit plan request: %v", err)
 	}
 }
+
+// One rule for the order size: 24000 bytes of raw text are accepted whatever
+// their escaping (quotes and backslashes double on the wire), 24001 are
+// refused with the one message naming 24000.
+func TestManualChatOrderSizeIsTheRawTextWhateverItsEscaping(t *testing.T) {
+	w, l := manualChatLease(t)
+	enableManualPlanningForTest(t, w)
+	manualTestModel(t, w)
+	w.noteMarshalTurn("owner-turn", true)
+	send := func(id string, n int) error {
+		text := strings.Repeat(`"\`, n/2) + strings.Repeat("x", n%2)
+		proposal, _ := json.Marshal(map[string]any{"action": "order", "title": "Escaped", "instructions": text, "files": []string{"README.md"}})
+		raw, _ := json.Marshal(map[string]any{"submission_id": id, "proposal": json.RawMessage(proposal)})
+		r, err := submitChat(t, w, l, string(raw))
+		if err == nil && r.State != "applied" {
+			t.Fatalf("%s state = %+v", id, r)
+		}
+		return err
+	}
+	if err := send("esc-1", proposalmcp.MaxOrderTextBytes); err != nil {
+		t.Fatalf("24000 bytes of quotes and backslashes refused: %v", err)
+	}
+	err := send("esc-2", proposalmcp.MaxOrderTextBytes+1)
+	if err == nil || !strings.Contains(err.Error(), "24000-byte limit") || !strings.Contains(err.Error(), "nothing was sent") {
+		t.Fatalf("24001 bytes: %v", err)
+	}
+}
+
+// A setting's value keeps the ordinary bound; only a stage's value, the
+// owner's text, takes the larger one.
+func TestOnlyAnOrdersTextTakesTheLargerBound(t *testing.T) {
+	big := strings.Repeat("a", 3000)
+	if err := proposalmcp.ValidateProposal(json.RawMessage(`{"action":"setting","key":"rework-limit","value":"` + big + `"}`)); err == nil {
+		t.Fatal("setting value over its old bound accepted")
+	}
+	if err := proposalmcp.ValidateProposal(json.RawMessage(`{"action":"goal","value":"` + big + `"}`)); err == nil {
+		t.Fatal("goal value over its old bound accepted")
+	}
+	if err := proposalmcp.ValidateProposal(json.RawMessage(`{"action":"stage","stage":"plan","value":"` + big + `"}`)); err != nil {
+		t.Fatalf("stage value refused: %v", err)
+	}
+	if proposalmcp.ProposalCap(json.RawMessage(`{"action":"setting"}`)) != proposalmcp.MaxProposalBytes || proposalmcp.ProposalCap(json.RawMessage(`{"action":"order"}`)) != proposalmcp.MaxOrderProposalBytes {
+		t.Fatal("proposal cap per action is wrong")
+	}
+}

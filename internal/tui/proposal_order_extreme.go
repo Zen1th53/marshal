@@ -16,6 +16,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -49,8 +50,23 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 	if !validProposalID(args.SubmissionID) {
 		return nil, true, proposalParseRefusal(errors.New("invalid proposal submission"))
 	}
-	if len(args.Proposal) > proposalmcp.MaxProposalBytes {
-		return nil, true, innerLimit(proposalmcp.LimitKindProposal, len(args.Proposal), proposalParseRefusal(fmt.Errorf("the order is %d bytes, more than the %d-byte limit; nothing was sent. Split it into two orders, or put the detail in a project file and name that file", len(args.Proposal), proposalmcp.MaxProposalBytes)))
+	if cap := proposalmcp.ProposalCap(args.Proposal); len(args.Proposal) > cap {
+		err := proposalParseRefusal(errors.New("the proposal is too long; shorten it"))
+		if cap == proposalmcp.MaxOrderProposalBytes {
+			err = proposalParseRefusal(orderTooLong(0))
+		}
+		return nil, true, model.NewLimitError(err, model.Limit{Kind: proposalmcp.LimitKindProposal, Subject: "proposal", ActualBytes: int64(len(args.Proposal)), CapBytes: int64(cap), Action: proposalmcp.ProposalLimitAction})
+	}
+	// One rule for the owner's text: its raw size, whatever its escaping.
+	var sizes struct {
+		Action       string `json:"action"`
+		Instructions string `json:"instructions"`
+		Value        string `json:"value"`
+	}
+	if json.Unmarshal(args.Proposal, &sizes) == nil && (sizes.Action == "order" || sizes.Action == "stage") {
+		if n := max(len(sizes.Instructions), len(sizes.Value)); n > proposalmcp.MaxOrderTextBytes {
+			return nil, true, proposalParseRefusal(orderTooLong(n))
+		}
 	}
 	if err := proposalmcp.ValidateProposal(args.Proposal); err != nil {
 		return nil, true, proposalParseRefusal(err)
@@ -186,11 +202,11 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 // commands.
 func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.Context) (string, error), error) {
 	if len(value) > proposalmcp.MaxOrderTextBytes {
-		return nil, fmt.Errorf("the request is %d bytes, more than the %d-byte limit of one chat order; nothing was sent. Split it into two orders, or put the detail in a project file and name that file", len(value), proposalmcp.MaxOrderTextBytes)
+		return nil, orderTooLong(len(value))
 	}
 	// The owner's text is carried whole, line breaks included; only the
 	// task name must be one plain word.
-	if strings.ContainsFunc(taskID, unicode.IsControl) || strings.ContainsFunc(value, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' }) {
+	if strings.ContainsFunc(taskID, unicode.IsControl) || orderTextHasControl(value) {
 		return nil, errors.New("stage value holds control characters; send the text without them")
 	}
 	var start func(context.Context) (string, error)
@@ -287,4 +303,19 @@ func (w *Workspace) ownerDrivesTmuxChat() bool {
 	defer w.tmuxMu.Unlock()
 	active := w.tmuxActiveWins["marshal-chat"]
 	return active != nil && active.role == "marshal-chat" && active.state != "done" && active.state != "failed"
+}
+
+// orderTooLong is the one refusal of an order whose text is over the limit.
+func orderTooLong(n int) error {
+	size := ""
+	if n > 0 {
+		size = fmt.Sprintf(" is %d bytes and", n)
+	}
+	return fmt.Errorf("the order text%s is more than the %d-byte limit of one chat order; nothing was sent. Split it into two orders, or put the detail in a project file and name that file", size, proposalmcp.MaxOrderTextBytes)
+}
+
+// orderTextHasControl reports a control character other than the line
+// breaks and tabs an owner's text may hold.
+func orderTextHasControl(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' })
 }

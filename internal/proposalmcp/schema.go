@@ -70,7 +70,7 @@ var proposalFields = map[string]*node{
 	"ids":           str(),
 	"until":         enum("release"),
 	"key":           enum(SettingKeys...),
-	"value":         strMax(MaxOrderTextBytes),
+	"value":         strMax(2000),
 	"path":          str(),
 	"provider":      strMax(100),
 	"model":         strMax(200),
@@ -194,6 +194,11 @@ func ValidateProposal(raw []byte) error {
 	shape := obj(map[string]*node{}, append([]string{"action"}, required...)...)
 	for _, k := range allowed {
 		shape.props[k] = proposalFields[k]
+		if action == "stage" && k == "value" {
+			// A stage's value is the owner's text (a plan request, a return
+			// reason); it is bounded like an order's instructions.
+			shape.props[k] = strMax(MaxOrderTextBytes)
+		}
 	}
 	if err := shape.check("proposal", m); err != nil {
 		return fmt.Errorf("%w (action %q takes %s)", err, action, strings.Join(allowed, ", "))
