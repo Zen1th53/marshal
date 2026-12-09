@@ -113,3 +113,35 @@ func TestTaskProposalReplaysWriterReceipt(t *testing.T) {
 		t.Fatal("stale request changed task or journal")
 	}
 }
+
+func TestAutomaticProposalCannotChangeWorkerChoiceOrResetRework(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "owner-worker-choice")
+	const runID = "auto-worker-choice"
+	task := marshal.Task{PlanTaskID: "task", Worker: "codex", State: marshal.Escalated,
+		ReturnsByAgent: map[string]int{"codex": 2},
+		WorkerChoice:   &marshal.WorkerChoice{Provider: "codex", Model: "original", Effort: "medium", ModelArg: "original", EffortArg: "medium"}}
+	service, _ := seedMarshalRunForReceiptTest(t, w, runID, marshal.Run{State: marshal.AwaitingUser, Tasks: []marshal.Task{task}})
+	for _, p := range []marshalProposal{
+		{action: "reassign", taskID: "task", targetWorker: "codex", model: "gpt-6.2-sol", effort: "high"},
+		{action: "reassign", taskID: "task", targetWorker: "claude"},
+		{action: "retry", taskID: "task", freshSession: true},
+	} {
+		req := queueAutomaticProposalRequest(t, w, p)
+		if !req.OwnerConfirmation {
+			t.Fatalf("%s did not require owner confirmation", p.command())
+		}
+		err := w.applyMarshalProposal(withAutomaticProposalContext(t.Context()), req)
+		if err == nil || !strings.Contains(err.Error(), "only the owner") {
+			t.Fatalf("%s was not refused as owner-only: %v", p.command(), err)
+		}
+		run, err := service.Snapshot(t.Context(), runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := run.Tasks[0]
+		if got.Worker != task.Worker || got.WorkerChoice == nil || *got.WorkerChoice != *task.WorkerChoice ||
+			got.State != task.State || got.ReturnsByAgent["codex"] != 2 || len(run.Commands) != 0 {
+			t.Fatalf("%s changed the task or queued a command: %+v", p.command(), got)
+		}
+	}
+}

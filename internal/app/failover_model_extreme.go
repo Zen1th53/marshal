@@ -22,26 +22,33 @@ import (
 // candidateModel is the model worker would run a task on when the plan names
 // none for it: the one its current verified profile chooses; "" unknown.
 func (s *MarshalService) candidateModel(ctx context.Context, worker string, now time.Time) string {
-	if s.ModelQuotaLeft == nil || s.Store == nil {
+	if s.Store == nil {
 		return ""
 	}
 	m, _ := flexibleWorkerModel(ctx, s.Store, worker, "", now)
 	return m
 }
 
-// taskModel is the model task t runs on with its worker: the approved plan's
-// route model when the route names that worker (what Dispatch launches),
-// else candidateModel; "" when unknown.
-func (s *MarshalService) taskModel(ctx context.Context, run marshal.Run, t marshal.Task, now time.Time) string {
-	if s.ModelQuotaLeft == nil || s.Store == nil {
-		return ""
+// dispatchModel resolves the model and the effort together so the same model
+// can be used for the quota decision and the launch request.
+func (s *MarshalService) dispatchModel(ctx context.Context, run marshal.Run, t marshal.Task, policy marshal.Settings, now time.Time) providerDispatch {
+	choice := s.dispatchWorkerChoice(ctx, policy, t)
+	if choice != nil && choice.ModelArg != "" {
+		return providerDispatch{model: choice.ModelArg, choice: choice}
 	}
-	if p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion); err == nil {
-		if route, ok := p.Routes[t.PlanTaskID]; ok && route.Model != "" && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
-			return route.Model
+	if s.Store != nil {
+		if p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion); err == nil {
+			if route, ok := p.Routes[t.PlanTaskID]; ok && route.Model != "" && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
+				return providerDispatch{model: route.Model, choice: choice}
+			}
 		}
 	}
-	return s.candidateModel(ctx, t.Worker, now)
+	model := s.candidateModel(ctx, t.Worker, now)
+	return providerDispatch{model: model, choice: choice}
+}
+
+func (s *MarshalService) taskModel(ctx context.Context, run marshal.Run, t marshal.Task, now time.Time) string {
+	return s.dispatchModel(ctx, run, t, s.projectSettingsSnapshot(ctx, run.Settings), now).model
 }
 
 // markKnownEmptyFor is markKnownEmpty for the model a task runs on. When the
@@ -84,27 +91,6 @@ func modelOutUntil(provider, model string) time.Time {
 // although the Gemini group it would run on had limit left.
 func usedModel(provider, model string) string {
 	return usage.UsedModel(providerHealthKey(provider), model)
-}
-
-// admittedModel is the model whose limits admission judges task t's worker
-// on: the model the task runs there (taskModel), else the model of the one
-// group Marshal runs on a provider with per-family limits; "" when the
-// provider's limits are not per model and the model is unknown.
-func (s *MarshalService) admittedModel(ctx context.Context, run marshal.Run, t marshal.Task, now time.Time) string {
-	return usedModel(t.Worker, s.taskModel(ctx, run, t, now))
-}
-
-// launchModel is the model the launch of t names when the approved route
-// names none for its worker: on a provider with one limit per model group
-// (agy) the model admission checked (admittedModel), so the worker starts
-// on the group whose limit was read and never on whatever the CLI is
-// configured to default to. "" for any other provider: its CLI's own choice
-// runs on the one limit admission read.
-func (s *MarshalService) launchModel(ctx context.Context, run marshal.Run, t marshal.Task, now time.Time) string {
-	if usage.MarshalFamilyModel(providerHealthKey(t.Worker)) == "" {
-		return ""
-	}
-	return s.admittedModel(ctx, run, t, now)
 }
 
 // providerCoolingFor reports whether provider's provider-wide cooldown keeps

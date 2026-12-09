@@ -60,9 +60,9 @@ func (s *MarshalService) workerCannotRun(ctx context.Context, worker, model stri
 
 // ownerWorkerRefusal is the refusal of a build whose worker the owner chose
 // and which cannot run now; nil when it can. The run is not changed. The
-// model judged is the one the launch then names (admittedModel).
-func (s *MarshalService) ownerWorkerRefusal(ctx context.Context, run marshal.Run, t marshal.Task, policy marshal.Settings, now time.Time) error {
-	reason := s.workerCannotRun(ctx, t.Worker, s.admittedModel(ctx, run, t, now), policy, now)
+// model judged is the one the launch then names.
+func (s *MarshalService) ownerWorkerRefusal(ctx context.Context, t marshal.Task, model string, policy marshal.Settings, now time.Time) error {
+	reason := s.workerCannotRun(ctx, t.Worker, model, policy, now)
 	if reason == "" {
 		return nil
 	}
@@ -90,7 +90,7 @@ func (s *MarshalService) ownerWorkerError(ctx context.Context, t marshal.Task, r
 		if d == nil || d.Mode() != t.Mode {
 			continue
 		}
-		if s.workerCannotRun(ctx, name, usedModel(name, s.candidateModel(ctx, name, now)), policy, now) == "" {
+		if s.workerCannotRun(ctx, name, usedModel(name, s.dispatchModel(ctx, marshal.Run{}, marshal.Task{Worker: name, Mode: t.Mode}, policy, now).model), policy, now) == "" {
 			refusal.Choices = append(refusal.Choices, name)
 		}
 	}

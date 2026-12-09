@@ -14,21 +14,22 @@ import (
 
 // WebIntent contains only admitted, canonical settings data and trusted identity.
 type WebIntent struct {
-	AuthGeneration string `json:"authGeneration"`
-	ProjectEpoch   string `json:"projectEpoch"`
-	TargetKind     string `json:"targetKind"`
-	RequestBinding string `json:"requestBinding,omitempty"`
-	RequestID      string `json:"requestId"`
-	ProjectID      string `json:"projectId"`
-	Owner          string `json:"-"`
-	Session        string `json:"-"`
-	Digest         string `json:"-"`
-	Op             string `json:"op"`
-	Key            string `json:"key"`
-	Value          string `json:"value"`
-	Revision       int64  `json:"revision"`
-	RunID          string `json:"runId,omitempty"`
-	AttemptID      string `json:"attemptId,omitempty"`
+	AuthGeneration  string `json:"authGeneration"`
+	ProjectEpoch    string `json:"projectEpoch"`
+	TargetKind      string `json:"targetKind"`
+	MarshalProvider string `json:"marshalProvider,omitempty"`
+	RequestBinding  string `json:"requestBinding,omitempty"`
+	RequestID       string `json:"requestId"`
+	ProjectID       string `json:"projectId"`
+	Owner           string `json:"-"`
+	Session         string `json:"-"`
+	Digest          string `json:"-"`
+	Op              string `json:"op"`
+	Key             string `json:"key"`
+	Value           string `json:"value"`
+	Revision        int64  `json:"revision"`
+	RunID           string `json:"runId,omitempty"`
+	AttemptID       string `json:"attemptId,omitempty"`
 }
 
 type WebReceipt struct {

@@ -955,6 +955,10 @@ func flowLanes(in flowIn) vm.Lanes {
 			row.Task = l.TaskID
 		}
 		row.Model = firstSet(l.Model, taskModel(in.run, l.TaskID))
+		if chosen, effort := taskWorkerChoiceOnBoard(in.run, b.Events, l.TaskID, l.Provider); !row.Reviewing && l.State != boardmodel.LaneReview && (chosen != "" || effort != "") {
+			// The lane builds its task with the owner's model and effort.
+			row.Model, row.Effort = firstSet(chosen, row.Model), effort
+		}
 		switch {
 		case l.State == boardmodel.LaneReview:
 			row.Step, row.Reviewing = "reviewing", true
@@ -996,6 +1000,37 @@ func flowLanes(in flowIn) vm.Lanes {
 		out.Items = append(out.Items, row)
 	}
 	return out
+}
+
+// taskWorkerChoice is the model and effort a run's task runs with on
+// provider: the owner's choice for the task or the provider default its
+// build used. Both are "" when none is recorded or the task's worker is
+// another provider.
+func taskWorkerChoice(run marshal.Run, taskID, provider string) (model, effort string) {
+	for _, t := range run.Tasks {
+		if t.PlanTaskID == taskID && marshal.WorkerProviderID(t.Worker) == marshal.WorkerProviderID(provider) {
+			return t.WorkerModelEffort()
+		}
+	}
+	return "", ""
+}
+
+func taskWorkerChoiceOnBoard(run marshal.Run, decisions []events.Event, taskID, provider string) (model, effort string) {
+	model, effort = taskWorkerChoice(run, taskID, provider)
+	for i := len(decisions) - 1; i >= 0; i-- {
+		event := decisions[i]
+		if event.TaskID != taskID || (event.Type != events.EventTypeMarshalTaskDispatched && event.Type != events.EventTypeMarshalTaskReassigned) {
+			continue
+		}
+		worker, _ := event.Data["worker"].(string)
+		if marshal.WorkerProviderID(worker) == marshal.WorkerProviderID(provider) {
+			launchedModel, _ := event.Data["model"].(string)
+			launchedEffort, _ := event.Data["effort"].(string)
+			return firstSet(launchedModel, model), firstSet(launchedEffort, effort)
+		}
+		break
+	}
+	return model, effort
 }
 
 // taskModel is the model a run's task was routed to, "" when not recorded.
@@ -1067,6 +1102,8 @@ func flowTasks(in flowIn) []vm.Task {
 		if t.Worker == "" {
 			row.Writer = ""
 		}
+		row.Model, row.Effort = taskWorkerChoiceOnBoard(in.run, b.Events, t.ID, t.Worker)
+		row.Model = firstSet(row.Model, taskModel(in.run, t.ID))
 		row.Reviewer = reviewers[t.ID]
 		switch t.State {
 		case boardmodel.TaskMerged:
@@ -1181,6 +1218,19 @@ func flowActivity(in flowIn) []vm.Event {
 			accepted[e.Sequence] = acceptedChecksDetail(e)
 		}
 	}
+	// A start or a move names the worker's model and effort when it has them.
+	workers := map[events.Sequence]string{}
+	for _, e := range in.v.board.Events {
+		if e.Type != events.EventTypeMarshalTaskReassigned && e.Type != events.EventTypeMarshalTaskDispatched {
+			continue
+		}
+		worker, _ := e.Data["worker"].(string)
+		chosen, _ := e.Data["model"].(string)
+		effort, _ := e.Data["effort"].(string)
+		if worker != "" && (chosen != "" || effort != "") {
+			workers[e.Sequence] = cleanBoard(marshal.WorkerWords(providerName(worker), chosen, effort))
+		}
+	}
 	for _, l := range in.v.board.Activity {
 		if l.Type == events.EventTypeMarshalTaskMerged && unchanged[l.Seq] {
 			l.Word = "was already integrated"
@@ -1189,6 +1239,13 @@ func flowActivity(in flowIn) []vm.Event {
 			// The Board model writes "checks passed" on every acceptance;
 			// the line says so only when the acceptance record proves it.
 			l.Detail = accepted[l.Seq]
+		}
+		if words := workers[l.Seq]; words != "" {
+			l.Word = words
+			if provider, _, _ := strings.Cut(words, " "); providerName(l.Detail) == provider {
+				// The worker is already in the words.
+				l.Detail = ""
+			}
 		}
 		if e, ok := activityEvent(l); ok {
 			evs = append(evs, e)
@@ -1235,9 +1292,12 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 	case events.EventTypeMarshalTaskReturned:
 		e.Kind, e.Tone, e.Text = "review", vm.ToneWarn, subject+" "+firstSet(l.Word, "returned")
 	case events.EventTypeMarshalTaskReassigned:
-		e.Kind, e.Tone, e.Text = "review", vm.ToneWarn, subject+" moved to another worker"
+		e.Kind, e.Tone, e.Text = "review", vm.ToneWarn, subject+" moved to "+firstSet(l.Word, "another worker")
 	case events.EventTypeMarshalTaskDispatched:
 		e.Kind, e.Tone, e.Text = "plan", vm.ToneInfo, subject+" started"
+		if l.Word != "" {
+			e.Text += " on " + l.Word
+		}
 	case events.EventTypeMarshalEscalated:
 		e.Kind, e.Tone, e.Text = "error", vm.ToneBad, subject+" stuck"
 		if l.Word == boardmodel.OwnerClosedWord {

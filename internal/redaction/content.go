@@ -333,3 +333,16 @@ func redactPrivateKeyBlocks(input, replacement string) string {
 	out.WriteString(input[pos:])
 	return out.String()
 }
+
+var (
+	diagnosticHome  = regexp.MustCompile(`/(?:Users|home)/[A-Za-z0-9_.@%+~-]+`)
+	diagnosticEmail = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+)
+
+// Diagnostic removes secrets and personal identifiers from check and provider
+// output while preserving line breaks and the paths relative to home.
+func Diagnostic(text string) string {
+	text = diagnosticHome.ReplaceAllString(text, "~")
+	text = diagnosticEmail.ReplaceAllString(text, "<email>")
+	return RedactAll(text)
+}

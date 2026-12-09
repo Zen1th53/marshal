@@ -179,6 +179,9 @@ func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, 
 	if reason, err := s.architectureMergeGate(ctx, run, t, in); err != nil || reason != "" {
 		return nil, reason, err
 	}
+	if reason, err := s.checkMergeCandidate(ctx, runID, run.Tasks[i], in); err != nil || reason != "" {
+		return nil, reason, err
+	}
 	if revalidate {
 		if reason, err := s.revalidateMergeCandidate(ctx, runID, run, i, in); err != nil || reason != "" {
 			return nil, reason, err
@@ -293,12 +296,11 @@ func (s *MarshalService) mergeConflicts(ctx context.Context, head, result string
 // the merged result; mergeCheckOnHead ends its command and exit code.
 const (
 	mergeCheckRefused = "merge refused: approved check "
-	mergeCheckOnHead  = " on the advanced integration head:"
+	mergeCheckOnHead  = " on the merge candidate:"
 )
 
-// MergeRefusedError is a merge of a standalone Manual run that MARSHAL
-// refused without changing the task: its hand-in, acceptance and review stay
-// as they were, and the owner decides what to do about the reason.
+// MergeRefusedError preserves the accepted hand-in and its review when a
+// check fails before publication.
 type MergeRefusedError struct {
 	TaskID string
 	// Reason is the whole refusal, with the output of a failed check.
@@ -309,11 +311,8 @@ func (e *MergeRefusedError) Error() string {
 	return "task " + e.TaskID + " was not merged: " + plainMergeRefusal(e.Reason)
 }
 
-// revalidateMergeCandidate reruns the task's approved checks on the staged
-// candidate and, when the approved policy requires it, a fresh cross-review
-// of the candidate. Evidence from the attempt's own tree is not reused.
-func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID string, run marshal.Run, i int, in *marshal.MergeIntent) (string, error) {
-	t := run.Tasks[i]
+// checkMergeCandidate runs the task's current checks on the staged candidate.
+func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, t marshal.Task, in *marshal.MergeIntent) (string, error) {
 	for _, c := range t.Checks {
 		checkCtx := ctx
 		if t.Mode == marshal.Governed {
@@ -327,9 +326,16 @@ func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID str
 		}
 		// The check runs in its own detached checkout of the candidate.
 		if record := driver.RunCheck(checkCtx, s.Repository, in.Candidate, c.Command, driver.DefaultCheckTimeout); record.ExitCode != 0 {
-			return fmt.Sprintf("%s%s failed (exit %d)%s %s", mergeCheckRefused, c.Command, record.ExitCode, mergeCheckOnHead, strings.TrimSpace(record.Output)), nil
+			return fmt.Sprintf("%s%s failed (exit %d)%s %s", mergeCheckRefused, redactWorkerDiagnostic(c.Command), record.ExitCode, mergeCheckOnHead, strings.TrimSpace(redactWorkerDiagnostic(record.Output))), nil
 		}
 	}
+	return "", nil
+}
+
+// revalidateMergeCandidate obtains a fresh cross-review when the integration
+// head advanced and the approved policy requires it.
+func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID string, run marshal.Run, i int, in *marshal.MergeIntent) (string, error) {
+	t := run.Tasks[i]
 	if run.EffectiveReviewPolicy().CrossReview == marshal.CrossReviewOff {
 		return "", nil
 	}

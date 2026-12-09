@@ -318,3 +318,29 @@ func TestMarshalPickerShowsAndChangesOwnModel(t *testing.T) {
 		t.Fatalf("Esc answered %q", out)
 	}
 }
+
+func TestMarshalPickerKeepsSavedChoiceWhenDiscoveryFails(t *testing.T) {
+	st, w := marshalOwnWorkspace(t, "claude")
+	ctx := t.Context()
+	for _, setting := range [][]string{{"marshal-model", "opus"}, {"marshal-effort", "high"}} {
+		if _, err := w.marshalSettings(ctx, setting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marshalModelOffer = func(context.Context, string) (marshalOffer, error) {
+		return marshalOffer{}, errors.New("discovery unavailable")
+	}
+	w.openPickerFor(w.marshalPickerConfig(ctx, []pickerCand{{provider: "claude"}}))
+	for _, key := range []rune{'o', 'e', 'o'} {
+		w.handleMarshalPickerKey(ctx, KeyEvent{Type: KeyRune, Rune: key})
+	}
+	p := w.marshalPickerPaint().own
+	if p == nil || p.changed() || p.note == "" {
+		t.Fatalf("failed discovery staged a change or hid the error: %+v", p)
+	}
+	w.handleMarshalPickerKey(ctx, KeyEvent{Type: KeyEnter})
+	got := marshalOwnStored(t, st, w)
+	if got.MarshalModel != "opus" || got.MarshalEffort != "high" || got.MarshalModelProvider != "claude" {
+		t.Fatalf("saved choice after Enter: %+v", got)
+	}
+}

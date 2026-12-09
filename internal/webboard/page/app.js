@@ -241,7 +241,14 @@
     var m = /^(.+)-(\d+)$/.exec(name || "");
     return m ? m[1] + " · worker " + m[2] : name || provider || "";
   }
-  function workerLabel(t, l) { return l ? laneWords(l.lane.name, l.lane.provider || t.writer) : t.writer || ""; }
+  function modelEffortWords(model, effort) {
+    return [model, effort && effort + " effort"].filter(Boolean).join(" · ");
+  }
+  function workerLabel(t, l) {
+    var lane = l && l.lane;
+    var provider = lane ? laneWords(lane.name, lane.provider || t.writer) : t.writer;
+    return [provider, modelEffortWords(t.model || (lane && lane.model), t.effort || (lane && lane.effort))].filter(Boolean).join(" · ");
+  }
   function laneFor(f, id) {
     for (var i = 0; i < f.lanes.items.length; i++) {
       var x = f.lanes.items[i];
@@ -1008,7 +1015,7 @@
   }
   function renderTasks(f) {
     var rows = f.tasks.filter(function (t) { return filter === "all" || bucket(t) === filter; });
-    var lanes = f.lanes.items.map(function (x) { return [x.name, x.task, x.step, x.reviewing]; });
+    var lanes = f.lanes.items.map(function (x) { return [x.name, x.provider, x.model, x.effort, x.task, x.step, x.reviewing]; });
     if (!changed("tasks", [rows, lanes, route.task])) return;
     var tb = clear($("task-rows"));
     rows.forEach(function (t) {
@@ -1044,7 +1051,7 @@
     if (!id) { dr.hidden = true; sigs.drawer = ""; return; }
     var l = t ? laneFor(f, t.id) : null, rl = t ? reviewLaneFor(f, t.id) : null;
     var rt = retryTask(f);
-    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, rt, armed, pending, f.act && f.act.card, !!f.paused, caps])) return;
+    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.effort, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, rt, armed, pending, f.act && f.act.card, !!f.paused, caps])) return;
     dr.hidden = false;
     var facts = clear($("dr-facts")), acts = clear($("dr-acts"));
     setText("dr-note", "");
@@ -1072,7 +1079,7 @@
     var stBox = clear($("dr-state"));
     stBox.appendChild(stateWords(f, t));
     kv(facts, "Worker", workerLabel(t, l) || "not assigned yet");
-    if (l) kv(facts, "Lane", [l.lane.name, l.lane.model].filter(Boolean).join(" · "), "mono");
+    if (l) kv(facts, "Lane", [l.lane.name, modelEffortWords(l.lane.model, l.lane.effort)].filter(Boolean).join(" · "), "mono");
     kv(facts, "Reviewer", [t.reviewer, rl && "reviewing now on " + rl.lane.name].filter(Boolean).join(" · "));
     if (l) {
       kv(facts, "Step", l.lane.step);
@@ -1137,7 +1144,7 @@
     // review in progress is work, so "no worker is running" would be wrong.
     var reviewing = f.top.reviewing || 0;
     setText("la-empty", reviewing > 0 ? "No worker is building · " + reviewing + " reviewing" : "No worker is running.");
-    if (!changed("lanes", l.items.map(function (x) { return [x.name, x.model, x.provider, x.task, x.step, x.reviewing, x.selected, x.process, x.turn, x.note, x.signal, x.waiting]; }))) { tickLanes(); return; }
+    if (!changed("lanes", l.items.map(function (x) { return [x.name, x.model, x.effort, x.provider, x.task, x.step, x.reviewing, x.selected, x.process, x.turn, x.note, x.signal, x.waiting]; }))) { tickLanes(); return; }
     var tb = clear($("la-rows"));
     l.items.forEach(function (x, i) {
       var tr = el("tr");
@@ -1145,7 +1152,7 @@
       var who = el("td", "", laneWords(x.name, x.provider));
       who.title = x.name;
       tr.appendChild(who);
-      tr.appendChild(el("td", "muted", x.model || x.provider));
+      tr.appendChild(el("td", "muted", modelEffortWords(x.model, x.effort) || x.provider));
       var doing = el("td", x.reviewing ? "tone-vio" : ""), m = /^(T\d+)\s+(.*)$/.exec(x.task || "");
       if (m) { doing.appendChild(document.createTextNode(m[2] + " ")); doing.appendChild(el("span", "t-id", m[1])); }
       else doing.textContent = x.task;
@@ -3792,6 +3799,9 @@
       "architecture/finding.status": "Mark this finding " + p.value,
       "settings/set": "Set " + id.replace(/-/g, " ") + " to " + (p.value === "" && (id === "marshal-model" || id === "marshal-effort") ? "the default" : p.value),
     };
+    if (body.op === "settings/set" && body.confirmation && body.confirmation.provider) {
+      return questions[body.op] + " for the Marshal on " + body.confirmation.provider + "?";
+    }
     var question = (body.target.kind === "memory" ? memSummary(body) : questions[body.op] || "Apply this change") + "?";
     if ((body.op === "team/crash-reports.choose" || (body.op === "settings/set" && id === "crash-reports")) && p.value === "always") {
       var row = ((frame.settings || {}).rows || []).find(function (r) { return r.key === "crash-reports"; });

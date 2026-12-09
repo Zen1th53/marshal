@@ -1146,6 +1146,7 @@ func plainMergeRefusal(reason string) string {
 		return "it was built on work that is no longer in this run's merged work"
 	}
 	if check, ok := strings.CutPrefix(reason, strings.TrimPrefix(mergeCheckRefused, "merge refused: ")); ok {
+		check = redactWorkerDiagnostic(check)
 		if command, output, ok := strings.Cut(check, mergeCheckOnHead); ok {
 			// The whole output: it is what tells the owner what to fix.
 			reason = "its check " + command + " on the work merged so far"

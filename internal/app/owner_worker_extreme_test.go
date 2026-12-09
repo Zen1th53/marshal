@@ -99,6 +99,7 @@ func ownerWorkerProject(t *testing.T) (context.Context, *Runtime, *MarshalServic
 			}}}
 	}
 	service.Drivers = drivers
+	service.WorkerModels = nil
 	service.InstalledVersion = func(context.Context, string) string { return "1.0" }
 	return ctx, r, service, result, launches
 }
@@ -222,7 +223,7 @@ func TestOwnerChosenWorkerIsNeverMovedAtAdmission(t *testing.T) {
 	fx, run, rev := agyRouteFixture(t, "claude-opus-5-5-high")
 	run.Tasks[0].OwnerWorker = "agy"
 	before := run.Tasks[0].State
-	_, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief")
+	_, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief")
 	var refusal *OwnerWorkerError
 	if !errors.As(err, &refusal) {
 		t.Fatalf("admission = %v; want the owner's-choice refusal", err)
@@ -239,7 +240,7 @@ func TestOwnerChosenWorkerIsNeverMovedAtAdmission(t *testing.T) {
 
 	fx, run, rev = agyRouteFixture(t, "gemini-4-argon-high")
 	run.Tasks[0].OwnerWorker = "agy"
-	if _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
+	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("a Gemini task the owner gave agy was refused: %v", err)
 	}
 	if run.Tasks[0].Worker != "agy" {
@@ -257,7 +258,7 @@ func TestUnknownModelOnAgyUsesTheGeminiGroup(t *testing.T) {
 	if got := fx.taskModel(t.Context(), run, run.Tasks[0], fx.clock()); got != "" {
 		t.Fatalf("task model = %q; the fixture must leave it unknown", got)
 	}
-	if _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
+	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}
 	if run.Tasks[0].Worker != "agy" || isProviderUnavailable("agy", fx.clock()) {
@@ -266,7 +267,7 @@ func TestUnknownModelOnAgyUsesTheGeminiGroup(t *testing.T) {
 
 	fx, run, rev = agyRouteFixture(t, "")
 	ownerAgyReaders(fx, ownerAgyQuota(0))
-	if _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
+	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}
 	if run.Tasks[0].Worker != "codex" {

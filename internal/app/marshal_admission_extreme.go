@@ -21,13 +21,12 @@ import (
 
 // recoveryFamilies are the provider health keys whose recovery paces t: its
 // provider and, when known, the model it runs on.
-func (s *MarshalService) recoveryFamilies(ctx context.Context, run marshal.Run, t marshal.Task, now time.Time) ([]string, string) {
+func recoveryFamilies(t marshal.Task, taskModel string) []string {
 	keys := []string{providerHealthKey(t.Worker)}
-	taskModel := s.taskModel(ctx, run, t, now)
 	if taskModel != "" {
 		keys = append(keys, providerHealthKey(modelHealthKey(t.Worker, taskModel)))
 	}
-	return keys, taskModel
+	return keys
 }
 
 // heldLanes counts the lanes in use for candidate t: tasks running, tasks
@@ -54,6 +53,11 @@ func heldLanes(run marshal.Run, t marshal.Task, launched []MarshalDispatch) (int
 // reset. It reads only; the caller takes the start with takeRecoveryStarts.
 // It returns the families to take and their cap.
 func (s *MarshalService) recoveryAdmission(ctx context.Context, run marshal.Run, t marshal.Task, launched []MarshalDispatch, now time.Time) (DispatchAdmission, []string, int) {
+	taskModel := usedModel(t.Worker, s.taskModel(ctx, run, t, now))
+	return s.recoveryAdmissionForModel(run, t, launched, now, taskModel)
+}
+
+func (s *MarshalService) recoveryAdmissionForModel(run marshal.Run, t marshal.Task, launched []MarshalDispatch, now time.Time, taskModel string) (DispatchAdmission, []string, int) {
 	adm := DispatchAdmission{Allowed: true, TaskID: safeAdmissionTaskID(t.PlanTaskID), Provider: providerHealthKey(t.Worker)}
 	limits, laneCap := marshal.EffectiveWorkerLimits(run.Settings)
 	if s.LaneCap != nil {
@@ -72,7 +76,7 @@ func (s *MarshalService) recoveryAdmission(ctx context.Context, run marshal.Run,
 		return adm, nil, 0
 	}
 	rampCap := min(workerProviderLimit(limits, normalizeProvider(t.Worker)), laneCap)
-	keys, taskModel := s.recoveryFamilies(ctx, run, t, now)
+	keys := recoveryFamilies(t, taskModel)
 	for i, key := range keys {
 		if !providerHealth.Recovering(key, now, rampCap) {
 			continue
@@ -125,9 +129,9 @@ func (s *MarshalService) takeRecoveryStarts(keys []string, now time.Time, rampCa
 
 // reserveRecoveryStart checks the final provider and atomically takes all
 // recovering families, so other projects cannot admit the same interval.
-func (s *MarshalService) reserveRecoveryStart(ctx context.Context, run marshal.Run, t marshal.Task) (func(), error) {
+func (s *MarshalService) reserveRecoveryStart(_ context.Context, run marshal.Run, t marshal.Task, taskModel string) (func(), error) {
 	now := s.clock()
-	adm, keys, cap := s.recoveryAdmission(ctx, run, t, nil, now)
+	adm, keys, cap := s.recoveryAdmissionForModel(run, t, nil, now, taskModel)
 	if !adm.Allowed {
 		return nil, &DispatchAdmissionError{Admission: adm}
 	}

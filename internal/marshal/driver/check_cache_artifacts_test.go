@@ -82,3 +82,15 @@ func TestCheckSourceChangesStillRefused(t *testing.T) {
 		t.Fatal("source-modifying check passed")
 	}
 }
+
+func TestFailedCheckRecordRedactsPersonalData(t *testing.T) {
+	_, wt := newTask(t)
+	head := run(t, wt, "git", "rev-parse", "HEAD")
+	ctx := WithCheckRunner(t.Context(), func(_ context.Context, _, command string) marshal.CommandRecord {
+		return marshal.CommandRecord{Command: command, ExitCode: 7, Output: "/Users/alice/project\n/home/bob/log alice@example.org"}
+	})
+	got := RunCheck(ctx, wt, head, "check", time.Minute)
+	if got.ExitCode != 7 || got.Output != "~/project\n~/log <email>" {
+		t.Fatalf("failed check record = %+v", got)
+	}
+}

@@ -15,6 +15,7 @@ import (
 
 // handleWorkerLimit escalates the task in default build when a provider limit occurs.
 func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, dispatch MarshalDispatch, handin marshal.HandIn, reason string, cooldown time.Duration) (marshal.HandIn, error) {
+	reason = redactWorkerDiagnostic(reason)
 	run, rev, loadErr := s.load(context.WithoutCancel(ctx), runID)
 	if loadErr != nil {
 		return handin, loadErr
@@ -60,12 +61,17 @@ func providerFailoverBrief(t marshal.Task, brief string) string { return brief }
 
 func finishProviderFailoverDispatch(t *marshal.Task) {}
 
-func (s *MarshalService) prepareProviderDispatch(ctx context.Context, _ string, run *marshal.Run, index int, _ string) (func(int64) (int64, error), error) {
+func (s *MarshalService) prepareProviderDispatch(ctx context.Context, _ string, run *marshal.Run, index int, _ string) (providerDispatch, error) {
 	policy := s.projectSettingsSnapshot(ctx, run.Settings)
-	if !policy.ProviderEnabled(run.Tasks[index].Worker) {
-		return nil, &ProviderDisabledError{Provider: run.Tasks[index].Worker}
+	t := run.Tasks[index]
+	if !policy.ProviderEnabled(t.Worker) {
+		return providerDispatch{}, &ProviderDisabledError{Provider: t.Worker}
 	}
-	return nil, nil
+	admission := providerDispatch{choice: s.dispatchWorkerChoice(ctx, policy, t)}
+	if admission.choice != nil {
+		admission.model = admission.choice.ModelArg
+	}
+	return admission, nil
 }
 
 func providerFailoverPending(marshal.Task) bool { return false }
@@ -78,14 +84,8 @@ func (s *MarshalService) recoveryAdmission(_ context.Context, _ marshal.Run, t m
 
 func (s *MarshalService) takeRecoveryStarts([]string, time.Time, int) func() { return func() {} }
 
-func (s *MarshalService) reserveRecoveryStart(context.Context, marshal.Run, marshal.Task) (func(), error) {
+func (s *MarshalService) reserveRecoveryStart(context.Context, marshal.Run, marshal.Task, string) (func(), error) {
 	return func() {}, nil
-}
-
-// launchModel names no model beyond the approved route's: this edition
-// launches exactly what its plan approved.
-func (s *MarshalService) launchModel(context.Context, marshal.Run, marshal.Task, time.Time) string {
-	return ""
 }
 
 // moveLimitedManualWorkers keeps the governed edition's plan as approved.

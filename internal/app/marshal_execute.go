@@ -164,7 +164,7 @@ func failedCheckOutput(h marshal.HandIn) ([]string, int) {
 				break
 			}
 		}
-		output := strings.TrimSpace(stripCheckControl(redaction.RedactAll(record.Output)))
+		output := strings.TrimSpace(redactWorkerDiagnostic(record.Output))
 		if len(output) > failedCheckTailBytes {
 			output = "..." + trimUTF8Suffix(output, failedCheckTailBytes)
 		}
@@ -172,9 +172,14 @@ func failedCheckOutput(h marshal.HandIn) ([]string, int) {
 			output = "(no output recorded)"
 		}
 		output = failedCheckOutputPrefix + strings.ReplaceAll(output, "\n", "\n"+failedCheckOutputPrefix)
-		out = append(out, fmt.Sprintf("$ %s (exit %d)\n%s", RedactApprovalText(check.Command), record.ExitCode, output))
+		out = append(out, fmt.Sprintf("$ %s (exit %d)\n%s", RedactApprovalText(redactWorkerDiagnostic(check.Command)), record.ExitCode, output))
 	}
 	return out, total
+}
+
+// redactWorkerDiagnostic preserves the structure of check and provider output.
+func redactWorkerDiagnostic(text string) string {
+	return redaction.Diagnostic(stripCheckControl(text))
 }
 
 // stripCheckControl drops control characters from check output, keeping

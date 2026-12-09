@@ -519,7 +519,7 @@ func webSetOwn(t *testing.T, w *Workspace, requestID, key, value string, before 
 	if len(offered.Values) != 0 {
 		t.Fatalf("%s is offered with fixed values %v", key, offered.Values)
 	}
-	i := store.WebIntent{ProjectEpoch: webboard.SettingsEpoch(state.Fence), ProjectID: state.ProjectID, TargetKind: "setting", Owner: "owner", Session: w.sessionID,
+	i := store.WebIntent{ProjectEpoch: webboard.SettingsEpoch(state.Fence), ProjectID: state.ProjectID, TargetKind: "setting", MarshalProvider: offered.MarshalProvider, Owner: "owner", Session: w.sessionID,
 		RequestID: requestID, Digest: key + "=" + value, Op: "settings/set", Key: key, Value: value, Revision: offered.Revision}
 	if _, err := w.store.AdmitWebSetting(t.Context(), i); err != nil {
 		t.Fatal(err)
@@ -657,5 +657,23 @@ func TestMarshalOwnModelDiscoveryFailureShowsNoPath(t *testing.T) {
 	clean("the Web Board", r.Text)
 	if got := marshalOwnStored(t, st, w); got.MarshalModel != "" || got.MarshalModelProvider != "" {
 		t.Fatalf("an unchecked model was saved: %q for %q", got.MarshalModel, got.MarshalModelProvider)
+	}
+}
+
+func TestWebMarshalOwnSettingRefusesProviderChangedBeforeApply(t *testing.T) {
+	st, w := claudeMarshalProject(t, false)
+	before := marshalOwnStored(t, st, w)
+	result := webSetOwn(t, w, "00112233445566778899aabbccddee41", "marshal-effort", "high", func() {
+		m := w.marshalSession()
+		m.mu.Lock()
+		m.provider = "codex"
+		m.mu.Unlock()
+	})
+	if result.Status != "refused" || !strings.Contains(result.Text, "provider changed") {
+		t.Fatalf("setting with a stale provider: %+v", result)
+	}
+	after := marshalOwnStored(t, st, w)
+	if before.MarshalModelProvider != after.MarshalModelProvider || before.MarshalModel != after.MarshalModel || before.MarshalEffort != after.MarshalEffort {
+		t.Fatalf("stale confirmation changed the saved choice: %+v", after)
 	}
 }

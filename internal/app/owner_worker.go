@@ -112,6 +112,7 @@ func keepOwnerWorkers(previous, tasks []marshal.Task) {
 			}
 			if ownerChoseWorker(old) && old.State != marshal.Merged && old.State != marshal.Cancelled && tasks[i].State != marshal.Merged && tasks[i].State != marshal.Cancelled {
 				tasks[i].Worker, tasks[i].OwnerWorker = old.Worker, old.OwnerWorker
+				tasks[i].WorkerChoice = old.WorkerChoiceFor(old.Worker)
 			}
 			break
 		}

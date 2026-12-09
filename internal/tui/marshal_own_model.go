@@ -297,7 +297,10 @@ const marshalOwnApplies = "This applies to the next start of the Marshal chat; a
 const marshalOwnWorkModeFirst = "choose the work mode first: on the Board press a for Auto or m for Manual, or run /marshal settings work-mode auto|manual. Nothing was saved; set the Marshal's model and effort after that"
 
 // marshalOwnChange is one change of the Marshal's own model and effort.
+var errMarshalOwnProviderChanged = errors.New("the Marshal provider changed; preview the setting again")
+
 type marshalOwnChange struct {
+	bindProvider bool
 	// model and effort: nil leaves the value as it is, "" returns to the
 	// default.
 	model, effort *string
@@ -334,6 +337,9 @@ func (w *Workspace) commitMarshalOwn(ctx context.Context, provider string, c mar
 	}
 	if c.revision != nil && *c.revision != record.Revision {
 		return "", record.Revision, errors.New("the settings changed since the page showed them, so nothing was saved; look again and repeat")
+	}
+	if c.bindProvider && (provider == "" || provider != marshalOwnProvider(w.currentMarshalProvider())) {
+		return "", record.Revision, errMarshalOwnProviderChanged
 	}
 	modelName, effort, offer := c.model, c.effort, c.offer
 	own := w.marshalOwnFor(ctx, provider, record.Value, nil)
@@ -407,6 +413,9 @@ func (w *Workspace) commitMarshalOwn(ctx context.Context, provider string, c mar
 		// Said, not hidden: the CLI names its effort levels for all its
 		// models together, so the pair was checked only that far.
 		note += fmt.Sprintf(" %s lists its effort levels for all its models together and does not say which model takes which, so it is %s that decides at the chat's start whether this model runs at %s.", own.name, own.name, next.MarshalEffort)
+	}
+	if c.bindProvider && provider != marshalOwnProvider(w.currentMarshalProvider()) {
+		return "", record.Revision, errMarshalOwnProviderChanged
 	}
 	revision := record.Revision
 	if next.MarshalModel != record.Value.MarshalModel || next.MarshalEffort != record.Value.MarshalEffort || next.MarshalModelProvider != record.Value.MarshalModelProvider {
@@ -636,6 +645,11 @@ func (w *Workspace) cycleMarshalOwn(ctx context.Context, effort bool) {
 			p.offer = marshalOffer{}
 			p.note = err.Error() + ", so there is nothing to choose from here."
 		}
+	}
+	if p.note != "" {
+		w.marshalPicker.mu.Unlock()
+		w.requestRepaint()
+		return
 	}
 	if effort {
 		options := append([]string{""}, p.offer.effortsFor(firstNonEmpty(p.model, p.own.prefModel))...)

@@ -27,7 +27,8 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 		return state
 	}
 	active, activityErr := st.HasActiveGoalOrRun(ctx, project)
-	ownEditable := w.webMarshalOwnEditable(ctx)
+	ownProvider := marshalOwnProvider(w.currentMarshalProvider())
+	ownEditable := w.webMarshalOwnEditable(ctx, ownProvider)
 	for _, d := range settingscatalog.Catalogue() {
 		if d.LockReason != "" || (d.Key == "work-mode" && (active || activityErr != nil)) {
 			continue
@@ -36,7 +37,11 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 			// The row says why (describeMarshalOwnRows).
 			continue
 		}
-		state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: d.Key}, Revision: rec.Revision, Values: d.Values})
+		cap := webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: d.Key}, Revision: rec.Revision, Values: d.Values}
+		if marshalOwnKey(d.Key) {
+			cap.MarshalProvider = ownProvider
+		}
+		state.Capabilities = append(state.Capabilities, cap)
 	}
 	state.Capabilities = append(state.Capabilities, w.webWorkCapabilities(ctx)...)
 	state.Capabilities = append(state.Capabilities, w.webTeamCapabilities(ctx)...)
@@ -97,11 +102,11 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 // own model and effort now: the Marshal's provider takes such a choice, the
 // settings were read, and a new project's work mode is already chosen. It
 // asks no provider CLI: the value is checked when it is applied.
-func (w *Workspace) webMarshalOwnEditable(ctx context.Context) bool {
+func (w *Workspace) webMarshalOwnEditable(ctx context.Context, provider string) bool {
 	if w.runtime == nil || w.runtime.Marshal() == nil {
 		return false
 	}
-	return w.marshalOwn(ctx, w.currentMarshalProvider()).blocked() == "" && !w.workModeChoicePending(ctx)
+	return w.marshalOwn(ctx, provider).blocked() == "" && !w.workModeChoicePending(ctx)
 }
 
 // webMarshalOwnSetting applies marshal-model or marshal-effort from the Web
@@ -129,14 +134,14 @@ func (w *Workspace) webMarshalOwnSetting(a webboard.Action, i store.WebIntent) w
 			if strings.EqualFold(value, "default") {
 				value = ""
 			}
-			change := marshalOwnChange{revision: &i.Revision}
+			change := marshalOwnChange{revision: &i.Revision, bindProvider: true}
 			if settingscatalog.Canonical(i.Key) == settingscatalog.MarshalModelKey {
 				change.model = &value
 			} else {
 				value = strings.ToLower(value)
 				change.effort = &value
 			}
-			answer, revision, err := w.commitMarshalOwn(w.workers.context(), w.currentMarshalProvider(), change)
+			answer, revision, err := w.commitMarshalOwn(w.workers.context(), i.MarshalProvider, change)
 			receipt := store.WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: revision, Effects: []string{i.Key}, Result: answer}
 			res := webboard.Result{Status: "done", Text: answer}
 			if err != nil {

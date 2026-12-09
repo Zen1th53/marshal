@@ -203,6 +203,7 @@ func Catalogue() []Descriptor {
 	}
 	rows = append(rows, marshalChatFields()...)
 	rows = append(rows, editionRows()...)
+	rows = append(rows, workerDefaultRows()...)
 	for i := range rows {
 		if rows[i].Key == "final-provider" {
 			rows[i].Default = "any"
@@ -240,6 +241,9 @@ func Canonical(key string) string {
 				p = "agy"
 			}
 			return p + "-enabled"
+		}
+		if what, ok := strings.CutPrefix(key, p+"-worker-"); ok && p == "antigravity" {
+			return "agy-worker-" + what
 		}
 	}
 	if key == "global-limit" || key == "global-concurrency" {

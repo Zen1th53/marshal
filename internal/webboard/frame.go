@@ -192,6 +192,7 @@ type Lane struct {
 	Name       string `json:"name"`
 	Provider   string `json:"provider"`
 	Model      string `json:"model"`
+	Effort     string `json:"effort,omitempty"`
 	Task       string `json:"task"`
 	Step       string `json:"step"`
 	Reviewing  bool   `json:"reviewing"`
@@ -289,6 +290,8 @@ type Task struct {
 	Title          string                  `json:"title"`
 	Files          string                  `json:"files"`
 	Writer         string                  `json:"writer"`
+	Model          string                  `json:"model,omitempty"`
+	Effort         string                  `json:"effort,omitempty"`
 	Reviewer       string                  `json:"reviewer"`
 	State          string                  `json:"state"`
 	Note           string                  `json:"note"`
@@ -635,13 +638,13 @@ func FromBoard(b vm.Board) Frame {
 		f.Plan.Stages = append(f.Plan.Stages, Stage{Name: s.Name, State: s.State, Note: s.Note, ReviewReady: s.ReviewReady})
 	}
 	for _, l := range b.Lanes.Items {
-		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: l.Name, Provider: l.Provider, Model: l.Model, Task: l.Task, Step: l.Step,
+		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: l.Name, Provider: l.Provider, Model: l.Model, Effort: l.Effort, Task: l.Task, Step: l.Step,
 			Reviewing: l.Reviewing, Elapsed: secs(l.Elapsed), LastSignal: secs(l.LastSignal), Stale: l.Stale, Selected: l.Selected,
 			Process: l.Process, Turn: l.Turn, ModelWait: secs(l.ModelWait), Note: l.Note,
 			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
 	}
 	for _, t := range b.Tasks {
-		f.Tasks = append(f.Tasks, Task{ManualAttempts: t.ManualAttempts, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Reviewer: t.Reviewer, State: t.State, Note: t.Note, Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)})
+		f.Tasks = append(f.Tasks, Task{ManualAttempts: t.ManualAttempts, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: t.Note, Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)})
 	}
 	for _, w := range b.Workers {
 		row := Worker{Provider: w.Provider, Glyph: w.Glyph, LeftPct: w.LeftPct, Tag: w.Tag, TagTone: string(w.TagTone),

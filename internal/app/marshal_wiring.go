@@ -70,6 +70,7 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 		return err
 	}
 	s.InstalledVersion = installedCLIVersion
+	s.WorkerModels = installedWorkerModels
 	s.HandInGuard = r.guardHoneypotHandIn
 	// Every role runs in a session of its own. The cross-reviewer and
 	// the verifier are started fresh, never resumed from the Marshal's or a
@@ -114,6 +115,7 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 				return nil, nil, nil, err
 			}
 			leaseCtx := sessionmcp.WithWorker(ctx, r.layout.Root, binding.TaskID, binding.LeaseID)
+			args = workerEffortArgs(req.Task, args)
 			args, env, closeTransport, err := sessionmcp.Configure(leaseCtx, nativeKnowledgeProvider(req.Task.Worker), args, env)
 			if err != nil {
 				revoke()

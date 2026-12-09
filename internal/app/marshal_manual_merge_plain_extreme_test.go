@@ -351,3 +351,35 @@ func TestManualAcceptanceRecordsHowTheChecksEnded(t *testing.T) {
 		})
 	}
 }
+
+func TestManualMergeRunsEditedCheckOnUnchangedBase(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, order := manualOrderFixture(t, func() bool { return true })
+	runID, taskID := order.RunID, order.TaskID
+	for _, stage := range []string{"build", "accept-unreviewed"} {
+		if reply, err := manualStageAt(t, ctx, r, service, runID, stage, taskID); err != nil {
+			t.Fatalf("%s = %q, %v", stage, reply, err)
+		}
+	}
+	before := manualTaskOf(t, ctx, service, runID, taskID)
+	if before.State != marshal.Accepted || before.ResultCommit == "" {
+		t.Fatalf("missing accepted hand-in: %+v", before)
+	}
+	command := "printf '%s\\n' '/Users/checkuser/work /home/checkuser/log checkuser@example.org CHECK-FAILED'; exit 17"
+	if _, err := r.ManualEditTask(ctx, service, runID, taskID, ManualTaskEdit{Check: command}); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := manualStageAt(t, ctx, r, service, runID, "merge", taskID)
+	if err != nil || !strings.Contains(reply, "was not merged") {
+		t.Fatalf("merge = %q, %v", reply, err)
+	}
+	for _, got := range []string{reply, manualMergeOutcome(t, ctx, r, runID, taskID)} {
+		if !strings.Contains(got, "(exit 17)") || !strings.Contains(got, "The check's output: ~/work ~/log <email> CHECK-FAILED") || strings.Contains(got, "checkuser") {
+			t.Fatalf("incorrect failure output: %q", got)
+		}
+	}
+	after := manualTaskOf(t, ctx, service, runID, taskID)
+	if after.State != marshal.Accepted || after.ResultCommit != before.ResultCommit || len(after.ReturnsByAgent) != 0 {
+		t.Fatalf("failed check changed the accepted hand-in: %+v", after)
+	}
+}

@@ -745,3 +745,20 @@ func TestQuotaWaitErrorHasPlainStopReason(t *testing.T) {
 		t.Fatalf("machine message changed: %v", err)
 	}
 }
+
+func TestProviderLimitReasonRedactsPathsAndEmailBeforeTruncation(t *testing.T) {
+	message := "usage limit /Users/privateuser/project /home/otheruser/log privateuser@example.org resets in 3 hours"
+	limited, reason, cooldown := classifyProviderLimit(errors.New(message), marshal.HandIn{}, nil)
+	if !limited || cooldown != 3*time.Hour || !strings.Contains(reason, "~/project ~/log <email>") {
+		t.Fatalf("classification = %v, %q, %s", limited, reason, cooldown)
+	}
+	for _, private := range []string{"privateuser", "otheruser", "@example.org"} {
+		if strings.Contains(reason, private) {
+			t.Fatalf("reason exposes %q: %q", private, reason)
+		}
+	}
+	_, reason, _ = classifyProviderLimit(errors.New("usage limit "+strings.Repeat("x", 94)+" privateuser@example.org"), marshal.HandIn{}, nil)
+	if strings.Contains(reason, "private") {
+		t.Fatalf("truncated reason exposes an email prefix: %q", reason)
+	}
+}

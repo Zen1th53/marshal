@@ -73,10 +73,10 @@ func agyRouteFixture(t *testing.T, model string) (*MarshalService, marshal.Run, 
 // window (0%) kept every agy task waiting or moved it.
 func TestAdmissionKeepsGeminiTaskOnAgyWhenClaudeFamilyIsOut(t *testing.T) {
 	fx, run, rev := agyRouteFixture(t, "gemini-4-argon-high")
-	if got := fx.taskModel(t.Context(), run, run.Tasks[0], fx.clock()); got != "gemini-4-argon-high" {
+	if got := fx.dispatchModel(t.Context(), run, run.Tasks[0], run.Settings, fx.clock()).model; got != "gemini-4-argon-high" {
 		t.Fatalf("task model = %q; want the plan's route model", got)
 	}
-	if _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
+	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}
 	if run.Tasks[0].Worker != "agy" || run.Tasks[0].State == marshal.Reassigned {
@@ -92,7 +92,7 @@ func TestAdmissionKeepsGeminiTaskOnAgyWhenClaudeFamilyIsOut(t *testing.T) {
 func TestAdmissionWithoutModelLimitsKeepsProviderRule(t *testing.T) {
 	fx, run, rev := agyRouteFixture(t, "gemini-4-argon-high")
 	fx.ModelQuotaLeft = nil
-	if _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
+	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}
 	if run.Tasks[0].Worker != "codex" {
@@ -104,7 +104,7 @@ func TestAdmissionWithoutModelLimitsKeepsProviderRule(t *testing.T) {
 // to a provider with limit left, and agy stays usable for Gemini.
 func TestAdmissionMovesClaudeTaskOffAgyWhenItsFamilyIsOut(t *testing.T) {
 	fx, run, rev := agyRouteFixture(t, "claude-opus-5-5-high")
-	if _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
+	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}
 	if run.Tasks[0].Worker != "codex" || run.Tasks[0].State != marshal.Reassigned {
@@ -125,7 +125,7 @@ func TestAdmissionRefusesClaudeTaskWhenNoProviderIsLeft(t *testing.T) {
 	fx, run, rev := agyRouteFixture(t, "claude-opus-5-5-high")
 	fx.GovernedDrivers = map[string]driver.Driver{"agy": &extremeMockDriver{mode: marshal.Governed}}
 	fx.Drivers = fx.GovernedDrivers
-	_, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief")
+	_, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief")
 	if err == nil {
 		t.Fatal("a task on a spent family was admitted with no provider left")
 	}
@@ -137,7 +137,7 @@ func TestAdmissionRefusesClaudeTaskWhenNoProviderIsLeft(t *testing.T) {
 // A model no agy family covers keeps the provider-level rule.
 func TestAdmissionUnplacedModelKeepsProviderRule(t *testing.T) {
 	fx, run, rev := agyRouteFixture(t, "mystery-model")
-	if _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
+	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}
 	if run.Tasks[0].Worker != "codex" {
@@ -148,7 +148,7 @@ func TestAdmissionUnplacedModelKeepsProviderRule(t *testing.T) {
 func TestAdmissionDoesNotUseAnotherFamilysQuotaAfterReset(t *testing.T) {
 	fx, run, rev := agyRouteFixture(t, "gemini-4-argon-high")
 	fx.ModelQuotaLeft = func(string, string) (int, bool, bool) { return 0, false, true }
-	if _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
+	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatal(err)
 	}
 	if run.Tasks[0].Worker != "agy" {

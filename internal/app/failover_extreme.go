@@ -148,13 +148,12 @@ func formatLocalUntil(t time.Time, now time.Time) string {
 // If all matching providers are in cooldown it waits out a short cooldown and
 // reports errWaitingOnQuota for a long one.
 func (s *MarshalService) selectFailoverWorker(ctx context.Context, currentWorker string, mode marshal.WorkerMode, drivers map[string]driver.Driver, order []string) (string, error) {
-	return s.selectFailoverWorkerFor(ctx, currentWorker, "", mode, drivers, order)
+	return s.selectFailoverWorkerFor(ctx, currentWorker, mode, drivers, order, s.candidateModel)
 }
 
-// selectFailoverWorkerFor is selectFailoverWorker with the model the task
-// runs on with currentWorker ("" unknown): each candidate is judged on the
-// limits of the model it would run (failover_model_extreme.go).
-func (s *MarshalService) selectFailoverWorkerFor(ctx context.Context, currentWorker, currentModel string, mode marshal.WorkerMode, drivers map[string]driver.Driver, order []string) (string, error) {
+// selectFailoverWorkerFor judges each candidate on the limits of the model
+// it would run.
+func (s *MarshalService) selectFailoverWorkerFor(ctx context.Context, currentWorker string, mode marshal.WorkerMode, drivers map[string]driver.Driver, order []string, modelFor func(context.Context, string, time.Time) string) (string, error) {
 	if len(order) == 0 {
 		return "", fmt.Errorf("empty failover order")
 	}
@@ -196,11 +195,7 @@ func (s *MarshalService) selectFailoverWorkerFor(ctx context.Context, currentWor
 			}
 			// A provider the limits reader reports known-empty is cooling;
 			// with per-model limits, only the model it would run counts.
-			candModel := currentModel
-			if candModel == "" || marshalHarnessName(cand) != marshalHarnessName(currentWorker) {
-				candModel = s.candidateModel(ctx, cand, now)
-			}
-			candModel = usedModel(cand, candModel)
+			candModel := usedModel(cand, modelFor(ctx, cand, now))
 			if s.markKnownEmptyFor(cand, candModel, now) {
 				if until := modelOutUntil(cand, candModel); now.Before(until) && (earliest.IsZero() || until.Before(earliest)) {
 					earliest, earliestReason = until, "no limit left for "+candModel
@@ -281,6 +276,7 @@ func (c failoverCandidate) betterThan(other failoverCandidate) bool {
 
 // handleWorkerLimit performs automatic provider failover under the Marshal build tag.
 func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, dispatch MarshalDispatch, handin marshal.HandIn, reason string, cooldown time.Duration) (out marshal.HandIn, retErr error) {
+	reason = redactWorkerDiagnostic(reason)
 	defer func() {
 		if retErr == nil {
 			return
@@ -318,7 +314,7 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 	failureText, _ := workerFailureText(nil, handin, dispatch.Handle)
 	diagnostic := ""
 	if strings.Contains(failureText, "stderr:") {
-		diagnostic = adapter.DiagnosticSummary(failureText, 1000)
+		diagnostic = adapter.DiagnosticSummary(redactWorkerDiagnostic(failureText), 1000)
 	}
 
 	now := s.clock()
@@ -334,7 +330,7 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 	if limitedModel != "" {
 		markModelLimited(currentWorker, limitedModel, reason, until)
 		if policy.ProviderEnabled(currentWorker) {
-			if other, usable := flexibleWorkerModel(ctx, s.Store, currentWorker, "", now); usable && other != limitedModel {
+			if other := s.dispatchModel(ctx, run, *t, policy, now).model; other != "" && other != limitedModel && !modelLimited(currentWorker, other, now) {
 				sameProvider = true
 			}
 		}
@@ -356,7 +352,11 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 		// task stops with the limit and the providers that can run it now.
 		err = s.ownerWorkerError(ctx, *t, "reached its limit ("+reason+")", "", policy, now)
 	} else if !sameProvider {
-		nextWorker, err = s.selectFailoverWorker(ctx, currentWorker, t.Mode, drivers, order)
+		nextWorker, err = s.selectFailoverWorkerFor(ctx, currentWorker, t.Mode, drivers, order, func(ctx context.Context, worker string, now time.Time) string {
+			candidate := *t
+			candidate.Worker = worker
+			return s.dispatchModel(ctx, run, candidate, policy, now).model
+		})
 	}
 	if err != nil {
 		if err := marshal.SetTaskState(t, marshal.Escalated); err != nil {
@@ -539,30 +539,41 @@ func (s *MarshalService) saveFailoverDecision(ctx context.Context, runID string,
 
 // prepareProviderDispatch selects a launchable provider and prepares any
 // reassignment write. A rebuild defers the write until admission passes.
-func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID string, run *marshal.Run, index int, brief string) (func(int64) (int64, error), error) {
+func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID string, run *marshal.Run, index int, brief string) (providerDispatch, error) {
 	t := &run.Tasks[index]
 	now := s.clock()
 	policy := s.projectSettingsSnapshot(ctx, run.Settings)
+	models := map[string]providerDispatch{}
+	modelFor := func(ctx context.Context, worker string, now time.Time) string {
+		if admission, ok := models[worker]; ok {
+			return admission.model
+		}
+		candidate := *t
+		candidate.Worker = worker
+		admission := s.dispatchModel(ctx, *run, candidate, policy, now)
+		admission.model = usedModel(worker, admission.model)
+		models[worker] = admission
+		return admission.model
+	}
+	taskModel := modelFor(ctx, t.Worker, now)
 	// A worker the owner gave the task is never replaced here: it runs the
 	// task, or the build is refused with the reason and the choices and the
 	// run is left as it is.
 	if ownerChoseWorker(*t) {
-		return nil, s.ownerWorkerRefusal(ctx, *run, *t, policy, now)
+		return models[t.Worker], s.ownerWorkerRefusal(ctx, *t, taskModel, policy, now)
 	}
 	disabled := !policy.ProviderEnabled(t.Worker)
 	// A worker the limits reader reports known-empty is cooling too; with
 	// per-model limits, only when the model this task runs on is out.
-	// The model judged is the one the launch then names (launchModel).
-	taskModel := s.admittedModel(ctx, *run, *t, now)
 	modelOut := !disabled && s.markKnownEmptyFor(t.Worker, taskModel, now)
 	if !disabled && !modelOut && !s.providerCoolingFor(t.Worker, taskModel, now) {
-		return nil, nil
+		return models[t.Worker], nil
 	}
 	drivers := s.Drivers
 	if t.Mode == marshal.Governed && s.GovernedDrivers != nil {
 		drivers = s.GovernedDrivers
 	}
-	next, err := s.selectFailoverWorkerFor(ctx, t.Worker, taskModel, t.Mode, drivers, GetEffectiveFailoverOrder(policy))
+	next, err := s.selectFailoverWorkerFor(ctx, t.Worker, t.Mode, drivers, GetEffectiveFailoverOrder(policy), modelFor)
 	if err != nil {
 		if disabled {
 			err = &ProviderDisabledError{Provider: t.Worker, Cause: err}
@@ -571,10 +582,10 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 		} else if reason, _ := providerHealth.Cooling(t.Worker, now); reason != "" {
 			err = fmt.Errorf("%w; %s", err, reason)
 		}
-		return nil, err
+		return providerDispatch{}, err
 	}
 	if next == t.Worker {
-		return nil, nil
+		return models[t.Worker], nil
 	}
 	previous := t.Worker
 	if run.CloseAuthorization != nil {
@@ -582,7 +593,7 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 	}
 	t.Worker = next
 	if err := marshal.SetTaskState(t, marshal.Reassigned); err != nil {
-		return nil, err
+		return providerDispatch{}, err
 	}
 	t.ProviderFailoverPending = true
 	t.FailoverBrief = brief
@@ -601,7 +612,8 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 		reason = "provider disabled"
 	}
 	data := map[string]any{"failover": true, "admission": true, "previous_worker": previous, "worker": next, "reason": reason}
-	return func(rev int64) (int64, error) {
+	admission := models[next]
+	admission.commit = func(rev int64) (int64, error) {
 		if err := s.saveFailoverDecision(ctx, runID, *run, rev, t.PlanTaskID, events.EventTypeMarshalTaskReassigned, data); err != nil {
 			return rev, err
 		}
@@ -613,7 +625,8 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 			}
 		}
 		return rev + 1, nil
-	}, nil
+	}
+	return admission, nil
 }
 
 // providerFailoverPending reports a durable failover decision the dispatch

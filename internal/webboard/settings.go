@@ -45,6 +45,7 @@ type Confirmation struct {
 	Nonce    string `json:"nonce"`
 	Revision int64  `json:"revision"`
 	Expires  int64  `json:"expires"`
+	Provider string `json:"provider,omitempty"`
 }
 type Command struct {
 	RequestID    string         `json:"requestId"`
@@ -59,15 +60,16 @@ type Command struct {
 	Preview      bool           `json:"preview,omitempty"`
 }
 type SettingCapability struct {
-	TaskID     string   `json:"taskId,omitempty"`
-	Op         string   `json:"op"`
-	Target     Target   `json:"target"`
-	Revision   int64    `json:"revision"`
-	Token      string   `json:"token"`
-	Values     []string `json:"values,omitempty"`
-	RunID      string   `json:"runId,omitempty"`
-	AttemptID  string   `json:"attemptId,omitempty"`
-	ApprovalID string   `json:"approvalId,omitempty"`
+	TaskID          string   `json:"taskId,omitempty"`
+	Op              string   `json:"op"`
+	Target          Target   `json:"target"`
+	Revision        int64    `json:"revision"`
+	Token           string   `json:"token"`
+	Values          []string `json:"values,omitempty"`
+	RunID           string   `json:"runId,omitempty"`
+	AttemptID       string   `json:"attemptId,omitempty"`
+	ApprovalID      string   `json:"approvalId,omitempty"`
+	MarshalProvider string   `json:"-"`
 }
 type SettingsState struct {
 	ProjectID    string              `json:"projectId"`
@@ -164,12 +166,12 @@ func (s *Server) LockSettingsTarget() func() {
 }
 
 type commandClaims struct {
-	Project, Fence, Auth, Op     string
-	Target                       Target
-	Revision                     int64
-	Nonce                        string
-	Expires                      int64
-	RunID, AttemptID, ApprovalID string
+	Project, Fence, Auth, Op                      string
+	Target                                        Target
+	Revision                                      int64
+	Nonce                                         string
+	Expires                                       int64
+	RunID, AttemptID, ApprovalID, MarshalProvider string
 }
 
 func (s *Server) authIdentity() string {
@@ -223,7 +225,7 @@ func (s *Server) mintSettingsFrame(state SettingsState) *SettingsState {
 		cap := &state.Capabilities[n]
 		// Reuse an unspent token for the same binding while it has at least a
 		// minute left, so an idle Board's frame (and its stream) stays stable.
-		key := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%v\x00%v", state.ProjectID, SettingsEpoch(state.Fence), auth, cap.Op, cap.Target, fmt.Sprint(cap.Revision, "|", cap.RunID, "|", cap.AttemptID, "|", cap.ApprovalID))
+		key := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%v\x00%v", state.ProjectID, SettingsEpoch(state.Fence), auth, cap.Op, cap.Target, fmt.Sprint(cap.Revision, "|", cap.RunID, "|", cap.AttemptID, "|", cap.ApprovalID, "|", cap.MarshalProvider))
 		if t, ok := s.settingsTokens[key]; ok && t.expires-now.Unix() >= 60 {
 			cap.Token = t.token
 			continue
@@ -233,7 +235,7 @@ func (s *Server) mintSettingsFrame(state SettingsState) *SettingsState {
 			return nil
 		}
 		expires := now.Add(2 * time.Minute).Unix()
-		cap.Token = s.signClaims(commandClaims{state.ProjectID, SettingsEpoch(state.Fence), auth, cap.Op, cap.Target, cap.Revision, nonce, expires, cap.RunID, cap.AttemptID, cap.ApprovalID})
+		cap.Token = s.signClaims(commandClaims{state.ProjectID, SettingsEpoch(state.Fence), auth, cap.Op, cap.Target, cap.Revision, nonce, expires, cap.RunID, cap.AttemptID, cap.ApprovalID, cap.MarshalProvider})
 		s.settingsTokens[key] = cachedSettingsToken{token: cap.Token, nonce: nonce, expires: expires}
 	}
 	return &state
@@ -291,7 +293,7 @@ func (s *Server) commandEligible(state SettingsState, c Command, claims commandC
 			claims.RunID == c.RunID && claims.AttemptID == c.AttemptID
 	}
 	for _, cap := range state.Capabilities {
-		if cap.Op == c.Op && cap.Target == c.Target && cap.Revision == c.Revision && claims.Op == c.Op && claims.Target == c.Target && claims.Revision == c.Revision && cap.RunID == c.RunID && claims.RunID == c.RunID && cap.AttemptID == c.AttemptID && claims.AttemptID == c.AttemptID && claims.ApprovalID == cap.ApprovalID && (cap.ApprovalID == "" || cap.ApprovalID == c.Payload.ApprovalID) {
+		if cap.Op == c.Op && cap.Target == c.Target && cap.Revision == c.Revision && claims.Op == c.Op && claims.Target == c.Target && claims.Revision == c.Revision && cap.RunID == c.RunID && claims.RunID == c.RunID && cap.AttemptID == c.AttemptID && claims.AttemptID == c.AttemptID && claims.ApprovalID == cap.ApprovalID && claims.MarshalProvider == cap.MarshalProvider && (cap.ApprovalID == "" || cap.ApprovalID == c.Payload.ApprovalID) {
 			return true
 		}
 	}
@@ -447,7 +449,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 			refuse(w, 503, "Could not prepare confirmation.")
 			return
 		}
-		preview := Confirmation{digest, nonce, c.Revision, time.Now().Add(time.Minute).Unix()}
+		preview := Confirmation{Digest: digest, Nonce: nonce, Revision: c.Revision, Expires: time.Now().Add(time.Minute).Unix(), Provider: claims.MarshalProvider}
 		s.previews[nonce] = preview
 		s.invalidateFrame()
 		s.commandSpent[claims.Nonce] = claims.Expires
@@ -462,12 +464,16 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 			return
 		}
 		preview, ok = s.previews[c.Confirmation.Nonce]
+		if ok && preview.Provider != claims.MarshalProvider {
+			refuse(w, 409, "The Marshal provider changed. Preview the setting again.")
+			return
+		}
 		if !ok || preview != *c.Confirmation || preview.Digest != digest || preview.Revision != c.Revision || preview.Expires <= now {
 			refuse(w, 409, "The confirmation expired or the change differs from its preview.")
 			return
 		}
 	}
-	i := store.WebIntent{AuthGeneration: claims.Auth, ProjectEpoch: claims.Fence, TargetKind: c.Target.Kind, RequestID: c.RequestID, ProjectID: c.ProjectID, Owner: "owner", Session: config.Session, Digest: digest, Op: c.Op, Key: key, Value: value, Revision: c.Revision, RunID: c.RunID, AttemptID: c.AttemptID}
+	i := store.WebIntent{AuthGeneration: claims.Auth, ProjectEpoch: claims.Fence, TargetKind: c.Target.Kind, MarshalProvider: claims.MarshalProvider, RequestID: c.RequestID, ProjectID: c.ProjectID, Owner: "owner", Session: config.Session, Digest: digest, Op: c.Op, Key: key, Value: value, Revision: c.Revision, RunID: c.RunID, AttemptID: c.AttemptID}
 	receipt, err := journal.AdmitWebSetting(q.Context(), i)
 	if err != nil {
 		refuse(w, 409, "The settings queue could not accept this change; refresh and try the same request again.")

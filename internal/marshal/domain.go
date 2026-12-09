@@ -98,6 +98,7 @@ type Settings struct {
 	failoverSettings
 	runtimeLimitSettings
 	marshalChatChoice
+	workerDefaultSettings
 }
 
 // CanonicalProviderID normalizes provider names and aliases.
@@ -372,6 +373,7 @@ type Task struct {
 	OwnerReworkRequirements []string `json:",omitempty"`
 	failoverTask
 	WorkerSelection  *WorkerSelection `json:",omitempty"`
+	WorkerChoice     *WorkerChoice    `json:",omitempty"`
 	Type             TaskType         `json:",omitempty"`
 	HoneypotScanID   string           `json:",omitempty"`
 	HoneypotRequired bool             `json:",omitempty"`

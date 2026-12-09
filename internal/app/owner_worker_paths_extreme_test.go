@@ -44,12 +44,9 @@ func TestAgyLaunchNamesTheModelAdmissionChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := run.Tasks[taskIndex(run, result.TaskID)]
-	checked := service.admittedModel(ctx, run, task, service.clock())
+	checked := usedModel(task.Worker, service.dispatchModel(ctx, run, task, run.Settings, service.clock()).model)
 	if checked == "" || checked != usage.MarshalFamilyModel("agy") {
 		t.Fatalf("model admission checks for agy = %q; want the Gemini model of the group Marshal uses there", checked)
-	}
-	if got := service.launchModel(ctx, run, task, service.clock()); got != checked {
-		t.Fatalf("launch model = %q; want the model admission checked, %q", got, checked)
 	}
 	mu.Lock()
 	asked = nil
@@ -70,7 +67,7 @@ func TestAgyLaunchNamesTheModelAdmissionChecked(t *testing.T) {
 	}
 	// A provider whose limits are not per model group keeps its CLI's choice.
 	task.Worker = "codex"
-	if got := service.launchModel(ctx, run, task, service.clock()); got != "" {
+	if got := service.taskModel(ctx, run, task, service.clock()); got != "" {
 		t.Fatalf("launch model for codex with no route model = %q; want none", got)
 	}
 }
@@ -248,7 +245,7 @@ func TestMissingGeminiReadingKeepsAgyUsable(t *testing.T) {
 	if left, known := fx.QuotaLeft("agy"); known {
 		t.Fatalf("agy's limit left read as %d%%, known, from a reading without its Gemini group", left)
 	}
-	if _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
+	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}
 	if run.Tasks[0].Worker != "agy" || isProviderUnavailable("agy", fx.clock()) {
@@ -527,7 +524,7 @@ func TestOwnerWorkerKeptThroughLimitRetryAndRework(t *testing.T) {
 		t.Fatalf("after the retry: worker %q owner's choice %q state %s", task.Worker, task.OwnerWorker, task.State)
 	}
 	// Still limited: the rework is refused, the task is not moved.
-	_, err = s.admitProviderDispatch(ctx, "run", &after, rev, 0, "brief")
+	_, _, err = s.admitProviderDispatch(ctx, "run", &after, rev, 0, "brief")
 	refusal = nil
 	if !errors.As(err, &refusal) {
 		t.Fatalf("rework during the limit = %v; want the owner's-choice refusal", err)
@@ -540,7 +537,7 @@ func TestOwnerWorkerKeptThroughLimitRetryAndRework(t *testing.T) {
 	}
 	// The limit is over: the rework is admitted on the owner's worker.
 	ResetProviderCooldowns()
-	if _, err := s.admitProviderDispatch(ctx, "run", &after, rev, 0, "brief"); err != nil {
+	if _, _, err := s.admitProviderDispatch(ctx, "run", &after, rev, 0, "brief"); err != nil {
 		t.Fatalf("rework after the limit: %v", err)
 	}
 	if task := after.Tasks[0]; task.Worker != "codex" || task.OwnerWorker != "codex" || task.State != marshal.Returned {

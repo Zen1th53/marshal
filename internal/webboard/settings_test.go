@@ -394,3 +394,47 @@ func TestRetiredUltraOperationsReturnOneLine(t *testing.T) {
 		}
 	}
 }
+
+func TestMarshalOwnConfirmationBindsProviderEvenWithFreshToken(t *testing.T) {
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InitProject(t.Context(), model.Project{ID: "project", Repository: "repo", DefaultBranch: "main", PackVersion: "v1"}); err != nil {
+		t.Fatal(err)
+	}
+	h := settingsHarness{s: &Server{
+		ctx: t.Context(), addr: "127.0.0.1:9999", port: "9999", token: "test-board-token",
+		actKey: []byte("test-act-key"), sink: func(context.Context, Action) Result {
+			t.Error("stale confirmation reached the action sink")
+			return Result{Status: "refused"}
+		},
+	}, st: st}
+	provider := "claude"
+	err = h.s.ConfigureSettings(SettingsConfig{Store: h.st, Source: func() SettingsState {
+		return SettingsState{ProjectID: "project", Fence: "session", Capabilities: []SettingCapability{{
+			Op: "settings/set", Target: Target{"setting", "marshal-effort"}, MarshalProvider: provider,
+		}}}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := h.command("00112233445566778899aabbccddeeff")
+	req.Payload = SettingPayload{Key: "marshal-effort", Value: "high"}
+	req = h.preview(t, req)
+	if req.Confirmation.Provider != "claude" {
+		t.Fatalf("preview = %+v", req.Confirmation)
+	}
+	provider = "codex"
+	req.Token = h.s.settingsForFrame().Capabilities[0].Token
+	if w := h.send(req, "http://"+h.s.addr); w.Code != 409 || !bytes.Contains(w.Body.Bytes(), []byte("Preview the setting again")) {
+		t.Fatalf("confirmation after switch = %d %s", w.Code, w.Body.String())
+	}
+	if _, err := h.st.WebReceipt(t.Context(), "project", "owner", req.RequestID, ""); err == nil {
+		t.Fatal("stale confirmation entered the journal")
+	}
+}

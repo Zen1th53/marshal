@@ -813,6 +813,10 @@ test('Work names the worker in words and keeps the task title first', () => {
   assert.equal(rows[0].children[1].textContent, 'claude · worker 1');
   assert.doesNotMatch(rows[0].firstChild.firstChild.textContent, /claude-1/);
   assert.equal(rows[1].children[1].textContent, 'Not assigned yet');
+  frame.tasks[0].model = 'sonnet-5.5';
+  frame.tasks[0].effort = 'high';
+  p.renderTasks(frame);
+  assert.equal(p.get('task-rows').children[0].children[1].textContent, 'claude · worker 1 · sonnet-5.5 · high effort');
 });
 
 test('Memory says what its states mean in words and explains an empty memory', async () => {
