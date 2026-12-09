@@ -343,6 +343,13 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 			record.Output += "\ncheck changed tested source or its identity"
 		}
 	}()
+	defer func() {
+		// Say plainly why a check cut by the follow-up bound failed.
+		if why := followUpStopped(ctx); why != "" {
+			record.ExitCode = -1
+			record.Output += "\n" + why
+		}
+	}()
 	if governed {
 		checkCtx, cancel := context.WithCancel(ctx)
 		if timeout > 0 {

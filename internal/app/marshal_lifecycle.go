@@ -451,7 +451,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	} else if remaining := wallBudgetRemaining(run.Budget, taskUsage, planUsage); remaining > 0 {
 		deadline = time.Now().Add(remaining)
 		var cancel context.CancelFunc
-		dispatchCtx, cancel = context.WithDeadline(ctx, deadline)
+		// A run cancel after the deadline still ends the hand-in follow-up.
+		dispatchCtx, cancel = context.WithDeadline(driver.WithStopAnchor(ctx), deadline)
 		_ = cancel
 	}
 	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) && !s.defersArchitecture(ctx, run) {
