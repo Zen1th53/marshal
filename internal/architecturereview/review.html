@@ -1113,7 +1113,7 @@ function renderSubmitHint(answering){
 // The hint names a control that may be scrolled out of view: bring it back and focus it.
 function showHintControl(){
   const id=$('submit-hint').dataset.control;if(!id)return false;
-  const c=$(id);c.scrollIntoView({block:'nearest'});c.focus({preventScroll:true});return true;
+  const c=$(id);c.scrollIntoView?.({block:'nearest'});c.focus({preventScroll:true});return true;
 }
 $('submit-hint').onclick=showHintControl;
 function point(e){const p=$('diagram').createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform($('diagram').getScreenCTM().inverse());}
