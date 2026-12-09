@@ -578,9 +578,11 @@ test('Settings show resource ceilings, recorded tokens and the session label', (
   });
   const facts = p.get('set-facts').textContent;
   assert.match(facts, /Budget usage/);
-  assert.match(facts, /plan-tokens1000 tokens/);
-  assert.match(facts, /plan-money200 minor currency units/);
-  assert.match(facts, /plan-wall-seconds60 seconds/);
+  const rows = p.get('settings-controls').textContent;
+  assert.match(rows, /Tokens per planMost tokens one plan may use\.1000 tokens/);
+  assert.match(rows, /plan-tokens/);
+  assert.match(rows, /Cost per plan[\s\S]*200 minor currency units/);
+  assert.match(rows, /Time per plan[\s\S]*60 seconds/);
   assert.match(facts, /Tokens this run42/);
   assert.match(facts, /Session labelAUTO/);
 });
@@ -690,4 +692,73 @@ test('An empty Architecture page offers a project draft without a goal', async (
   assert.ok(draft);
   draft.dispatch('click');
   assert.deepEqual(Object.keys(p.previews[0][0].payload), []);
+});
+
+test('Settings group the keys, name them in words, stage a choice and apply it from one bar', () => {
+  const p = page('#settings');
+  const f = firstRunFrame();
+  f.v = 1; f.plan = {}; f.system = {}; f.ready = { checks: [], defaults: [] };
+  const row = (key, value, extra = {}) => ({ key, value, effective: value, scope: 'project', source: 'project', applies: 'next run', ...extra });
+  f.settings = { revision: 4, rows: [
+    row('work-mode', 'auto', { applies: 'between goals' }),
+    row('control', 'free'),
+    row('codex-enabled', 'on', { applies: 'next admission' }),
+    row('final-provider', 'any'),
+    row('final-model', 'required', { lockedReason: 'canonical completion requires the independent verifier' }),
+    row('rework-limit', '2', { units: 'attempts' }),
+    row('mystery-key', 'x'),
+  ] };
+  const cap = (key, values) => ({ op: 'settings/set', revision: 4, token: 't-' + key, values, target: { kind: 'setting', id: key } });
+  f.settingsActions = { projectId: 'fixture', capabilities: [cap('work-mode', ['auto', 'manual']), cap('control', ['free', 'strict']),
+    cap('codex-enabled', ['on', 'off']), cap('final-provider', ['any', 'codex', 'claude', 'opencode', 'agy']), cap('rework-limit')] };
+  p.setFrame(f);
+  p.renderSettings(f);
+  const text = p.get('settings-controls').textContent;
+  for (const heading of ['Work mode and control', 'Providers and workers', 'Review and checks', 'Budgets and limits', 'Advanced'])
+    assert.match(text, new RegExp(heading));
+  assert.match(text, /Work modeWho moves a goal/, 'a human label, then its meaning');
+  assert.match(text, /work-mode/, 'the raw key stays, small');
+  assert.match(text, /Required Locked.*canonical completion requires/, 'a locked row says why');
+  assert.match(text, /Mystery key/, 'an unknown key is still shown, under Advanced');
+  assert.match(p.get('set-nav').textContent, /Work mode and controlProviders and workers/);
+  assert.equal(p.get('set-bar').hidden, true, 'no bar while nothing changed');
+  assert.equal(html.includes('Preview change'), false);
+
+  // Choose Manual: the row says changed, the bar counts it, nothing is sent yet.
+  const find = (node, pred) => pred(node) ? node : node.children.map(c => find(c, pred)).find(Boolean);
+  const workMode = find(p.get('settings-controls'), n => n.dataset && n.dataset.key === 'work-mode');
+  const manual = find(workMode, n => n.tag === 'button' && n.textContent === 'Manual');
+  manual.onclick();
+  assert.match(workMode.textContent, /Changed.*Auto → Manual\. Applies between goals\./);
+  assert.equal(p.get('set-bar').hidden, false);
+  assert.equal(p.get('set-bar-count').textContent, '1 change');
+  assert.equal(p.previews.length, 0, 'choosing alone never calls the server');
+  assert.equal(p.get('set-bar-review').hidden, false);
+  p.get('set-bar-review').onclick();
+  assert.equal(p.get('set-bar-apply').hidden, false);
+  assert.equal(p.get('set-bar-apply').textContent, 'Apply 1 change');
+  assert.match(p.get('set-bar-list').textContent, /Work mode Auto → Manual/);
+
+  // A second change, then Discard returns every row to its saved value.
+  const sw = find(find(p.get('settings-controls'), n => n.dataset && n.dataset.key === 'codex-enabled'), n => n.attrs && n.attrs.get('role') === 'switch');
+  sw.onclick();
+  assert.equal(p.get('set-bar-count').textContent, '2 changes');
+  p.get('set-bar-discard').onclick();
+  assert.equal(p.get('set-bar').hidden, true);
+  assert.doesNotMatch(p.get('settings-controls').textContent, /Changed/);
+});
+
+test('Settings without a writer are read-only, and no rows yet shows a waiting state', () => {
+  const p = page('#settings');
+  const f = firstRunFrame();
+  f.v = 1; f.plan = {}; f.system = {}; f.ready = { checks: [], defaults: [] };
+  f.settings = { revision: 0, rows: [] };
+  p.setFrame(f);
+  p.renderSettings(f);
+  assert.equal(p.get('set-loading').hidden, false);
+  f.settings = { revision: 1, rows: [{ key: 'control', value: 'free', effective: 'free', scope: 'project', source: 'project', applies: 'next run' }] };
+  p.renderSettings(f);
+  assert.equal(p.get('set-loading').hidden, true);
+  assert.equal(p.get('set-readonly').hidden, false);
+  assert.match(p.get('settings-controls').textContent, /ControlHow Marshal controls[\s\S]*cannot change this right now/);
 });

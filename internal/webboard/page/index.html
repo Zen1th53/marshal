@@ -402,10 +402,26 @@
 
   <!-- Settings -->
   <section id="s-settings" class="sect" aria-labelledby="h-settings" hidden>
-    <div class="sect-head"><h1 id="h-settings">Settings</h1></div>
-    <div id="settings-controls"></div>
-            <div id="settings-confirm" role="status"></div>
-            <div id="set-facts" class="facts"></div>
+    <div class="sect-head">
+      <h1 id="h-settings">Settings</h1>
+      <p class="muted sect-sub">Choices for this project. Pick a value, then review and apply. Nothing changes until you apply.</p>
+    </div>
+    <div id="settings-confirm" role="status"></div>
+    <div class="set-layout">
+      <nav id="set-nav" class="set-nav" aria-label="Settings sections"></nav>
+      <div class="set-main">
+        <div id="set-tools" class="set-tools" hidden>
+          <label class="set-filter"><span class="sr">Filter settings</span>
+            <input id="set-filter" type="search" placeholder="Filter settings, for example review or tokens" autocomplete="off"></label>
+        </div>
+        <p id="set-loading" class="empty">Waiting for the project settings…</p>
+        <p id="set-readonly" class="note" hidden>These settings are read-only here: this Board session cannot change them. Use <code>/marshal settings</code> in the terminal.</p>
+        <p id="set-none" class="empty" hidden>No setting matches that filter.</p>
+        <div id="settings-controls"></div>
+        <section class="setsec" id="setsec-machine" aria-labelledby="h-machine">
+          <div class="setsec-head"><h2 id="h-machine">This computer and run</h2><p class="muted">Read-only facts about this machine, this run and the settings history.</p></div>
+          <div id="set-facts" class="facts"></div>
+        </section>
     <section class="panel" id="report-panel" aria-labelledby="h-report">
       <h2 id="h-report" class="lbl">Report a problem</h2>
       <p class="muted">Builds the same local report as <code>marshal report</code>: Marshal version, platform, settings and the last failure, with secrets, paths and names removed. Nothing is sent; you read it, then download it and share it yourself.</p>
@@ -432,6 +448,19 @@
         <li>The security and verify views</li>
       </ul>
     </section>
+      </div>
+    </div>
+    <div id="set-bar" class="set-bar" role="region" aria-label="Pending setting changes" hidden>
+      <ul id="set-bar-list" class="set-bar-list" hidden></ul>
+      <div class="set-bar-row">
+        <b id="set-bar-count" class="set-bar-count"></b>
+        <span id="set-bar-status" class="set-bar-status" role="status" aria-live="polite"></span>
+        <span class="grow"></span>
+        <button id="set-bar-discard" type="button">Discard</button>
+        <button id="set-bar-review" type="button" aria-expanded="false">Review and apply</button>
+        <button id="set-bar-apply" type="button" class="primary" hidden>Apply</button>
+      </div>
+    </div>
   </section>
 </main>
 <footer class="foot faint">The Marshal Board on this computer. This link acts for you: keep it private.</footer>

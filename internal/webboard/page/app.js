@@ -2636,12 +2636,315 @@
   // ---- end Memory --------------------------------------------------------------
 
   // ---- Settings ------------------------------------------------------------------
+  // The server sends a key, its value and a capability that lists the allowed
+  // values. The names, one-line meanings and groups below are the Board's own
+  // wording of docs/configuration.md; a key not listed falls under Advanced with
+  // its raw name, so a new catalogue key never disappears.
+  var SETTING_GROUPS = [
+    { id: "mode", title: "Work mode and control", blurb: "How much Marshal does by itself and what waits for you." },
+    { id: "providers", title: "Providers and workers", blurb: "Which providers may take work, and how many workers run at once." },
+    { id: "review", title: "Review and checks", blurb: "Who checks the work before it counts as done." },
+    { id: "architecture", title: "Architecture", blurb: "How the accepted architecture is held to at delivery." },
+    { id: "limits", title: "Budgets and limits", blurb: "Ceilings for one task or one plan. Zero means unlimited." },
+    { id: "advanced", title: "Advanced", blurb: "Timing and recovery. The defaults suit most projects." },
+    { id: "build", title: "Fixed in this build", blurb: "Set by the edition you run. They cannot be changed here." }
+  ];
+  var PROVIDER_NAMES = { codex: "Codex", claude: "Claude", agy: "Antigravity (agy)", opencode: "OpenCode" };
+  function providerSetting(p, kind) {
+    var name = PROVIDER_NAMES[p];
+    if (kind === "enabled") return { g: "providers", label: "Use " + name, help: "Whether Marshal gives new work to " + name + ". Running workers finish first.", opts: { on: ["On", "Marshal may give work to " + name + "."], off: ["Off", "No new work goes to " + name + "."] } };
+    return { g: "providers", label: name + " workers at once", help: "The most simultaneous " + name + " workers." };
+  }
+  var SETTING_META = {
+    "work-mode": { g: "mode", label: "Work mode", help: "Who moves a goal from stage to stage. It changes only between goals.",
+      opts: { auto: ["Auto", "Marshal follows the pipeline by itself."], manual: ["Manual", "Each stage waits for your command."] } },
+    "control": { g: "mode", label: "Control", help: "How Marshal controls the work of a run.", opts: { free: ["Free"], strict: ["Strict"] } },
+    "acceptance-mode": { g: "mode", label: "Who accepts finished work", help: "Who signs off a finished task before it counts as done.",
+      opts: { marshal: ["Marshal", "Marshal accepts finished tasks."], "marshal-then-user": ["Marshal, then you", "Marshal accepts, then you confirm."], user: ["You", "You accept every task."] } },
+    "execution-rights": { g: "mode", label: "What the Marshal chat may do", help: "Read when the Marshal chat starts.",
+      opts: { "read-only": ["Read only", "The chat reads the project and changes no files."], "small-tasks": ["Small tasks", "The chat may make small changes itself. This build cannot start such a chat in Auto yet."] } },
+    "final-provider": { g: "review", label: "Final verifier", help: "Which provider family makes the last independent check.",
+      opts: { any: ["Any provider", "Prefers a family other than the one that wrote the code."], codex: ["Codex", "Always verify with Codex."], claude: ["Claude", "Always verify with Claude."], opencode: ["OpenCode", "Always verify with OpenCode."], agy: ["Antigravity (agy)", "Always verify with Antigravity."] } },
+    "cross-review": { g: "review", label: "Cross-review", help: "Another model reviews each hand-in. Architecture verdicts stay required either way.",
+      opts: { required: ["Required", "Every hand-in is reviewed."], off: ["Off", "Hand-ins are not cross-reviewed; the omission is recorded."] } },
+    "design-review": { g: "review", label: "Design review", help: "An independent critique of the draft plan before it is approved.",
+      opts: { "on-demand": ["On request", "Only when you or the plan ask for it."], required: ["Always", "Every draft gets a fresh-session critique."], off: ["Off", "No design critique."] } },
+    "final-model": { g: "review", label: "Independent final check", help: "Delivery needs the independent verifier. No setting alone authorizes delivery.", opts: { required: ["Required"], off: ["Off"] } },
+    "architecture-conformance": { g: "architecture", label: "Architecture check at delivery", help: "Compares each hand-in and merge with the accepted architecture.",
+      opts: { enforce: ["Enforce", "Findings can block delivery."], warn: ["Warn", "Findings are recorded; delivery goes on."], off: ["Off", "Skip the check when the plan allows it."] } },
+    "rework-limit": { g: "limits", label: "Rework attempts per task", help: "How often a task goes back to its worker after review.", zero: "No rework" },
+    "task-tokens": { g: "limits", label: "Tokens per task", help: "Most tokens one task may use.", zero: "Unlimited" },
+    "plan-tokens": { g: "limits", label: "Tokens per plan", help: "Most tokens one plan may use.", zero: "Unlimited" },
+    "task-money": { g: "limits", label: "Cost per task", help: "Most one task may cost, in minor currency units (cents).", zero: "Unlimited" },
+    "plan-money": { g: "limits", label: "Cost per plan", help: "Most one plan may cost, in minor currency units (cents).", zero: "Unlimited" },
+    "task-wall-seconds": { g: "limits", label: "Time per task", help: "Most wall-clock seconds one task may take.", zero: "Unlimited" },
+    "plan-wall-seconds": { g: "limits", label: "Time per plan", help: "Most wall-clock seconds one plan may take.", zero: "Unlimited" },
+    "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers." },
+    "failover-order": { g: "advanced", label: "Provider failover order", help: "The order Marshal tries providers for new work and quota failovers." },
+    "worker-stall-minutes": { g: "advanced", label: "Stalled-worker watchdog", help: "Minutes of silence before a worker counts as stalled. 0 or off turns it off; blank restores 15.", zero: "Off" },
+    "infra-retry-limit": { g: "advanced", label: "Infrastructure retries", help: "How often Marshal retries a task after an infrastructure failure.", zero: "Unlimited" },
+    "infra-failover-streak": { g: "advanced", label: "Failures before a provider rests", help: "Consecutive failures before a provider is set aside.", zero: "Off" },
+    "infra-cooldown-seconds": { g: "advanced", label: "Provider rest time", help: "Seconds a provider rests after a failure streak.", zero: "Off" },
+    "verification-timeout-seconds": { g: "advanced", label: "Verification time limit", help: "How long repository verification may run.", zero: "Unlimited" }
+  };
+  ["codex", "claude", "agy", "opencode"].forEach(function (p) {
+    SETTING_META[p + "-enabled"] = providerSetting(p, "enabled");
+    SETTING_META[p + "-limit"] = providerSetting(p, "limit");
+  });
+  function settingMeta(row) {
+    var m = SETTING_META[row.key] || { g: "advanced", label: cap(String(row.key).replace(/[-_]+/g, " ")), help: row.help || "" };
+    if (row.scope === "build") m = Object.assign({}, m, { g: "build" });
+    return m;
+  }
+  function settingOption(meta, value) {
+    var o = meta.opts && meta.opts[value];
+    return o ? { label: o[0], meaning: o[1] || "" } : { label: String(value), meaning: "" };
+  }
+  // The current value in words: the option's name, or the number with its unit.
+  function settingWords(row, meta, value) {
+    if (value === "" || value === undefined) return "Default";
+    if (meta.opts) return settingOption(meta, value).label;
+    if (meta.zero && String(value) === "0") return meta.zero;
+    return value + (row.units ? " " + row.units : "");
+  }
+  function settingKind(row, capability) {
+    var vals = capability && capability.values || [];
+    if (vals.length === 2 && vals.indexOf("on") >= 0 && vals.indexOf("off") >= 0) return "switch";
+    if (vals.length >= 2 && vals.length <= 4) return "seg";
+    if (vals.length > 4) return "select";
+    return "text";
+  }
+  var settingStaged = {};   // key -> value the owner chose and has not applied
+  var settingUi = { filter: "", applying: false, reviewing: false, status: "", tone: "", active: "mode", flash: "" };
+  function settingDirty() { return Object.keys(settingStaged); }
+  function validSettingText(row, value) {
+    if (row.key === "failover-order" || row.key === "worker-stall-minutes") return true;
+    return /^\d+$/.test(value);
+  }
+  function stageSetting(row, value) {
+    if (value === row.value) delete settingStaged[row.key]; else settingStaged[row.key] = value;
+    settingUi.reviewing = false; settingUi.status = ""; settingUi.tone = "";
+    syncSettingRow(row.key); syncSettingBar();
+  }
+  var settingRows = {};   // key -> {row, meta, node, capability, kind}
+  function renderSettingControl(entry, host) {
+    var row = entry.row, meta = entry.meta, cap_ = entry.capability, kind = entry.kind;
+    var current = settingStaged[row.key] !== undefined ? settingStaged[row.key] : row.value;
+    var label = meta.label;
+    var set = function (v) { stageSetting(row, v); };
+    if (kind === "seg") {
+      var seg = el("div", "seg wide"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", label);
+      cap_.values.forEach(function (v) {
+        var o = settingOption(meta, v);
+        var b = el("button", "", o.label); b.type = "button"; b.setAttribute("aria-pressed", String(v === current));
+        if (o.meaning) b.title = o.meaning;
+        b.dataset.value = v; b.onclick = function () { set(v); };
+        seg.appendChild(b);
+      });
+      host.appendChild(seg);
+    } else if (kind === "switch") {
+      var on = current === "on";
+      var sw = el("button", "switch"); sw.type = "button"; sw.setAttribute("role", "switch"); sw.setAttribute("aria-checked", String(on)); sw.setAttribute("aria-label", label);
+      sw.appendChild(el("span", "knob"));
+      sw.onclick = function () { set(on ? "off" : "on"); };
+      host.appendChild(sw);
+      host.appendChild(el("span", "switch-word", on ? "On" : "Off"));
+    } else if (kind === "select") {
+      var sel = el("select"); sel.setAttribute("aria-label", label);
+      cap_.values.forEach(function (v) { var o = settingOption(meta, v); var opt = el("option", "", o.label); opt.value = v; sel.appendChild(opt); });
+      sel.value = current;
+      sel.onchange = function () { set(sel.value); };
+      host.appendChild(sel);
+    } else {
+      var wrap = el("div", "numfield");
+      var inp = el("input"); inp.type = "text"; inp.setAttribute("aria-label", label); inp.value = current; inp.placeholder = "default";
+      if (row.key !== "failover-order" && row.key !== "worker-stall-minutes") inp.setAttribute("inputmode", "numeric");
+      var err = el("span", "serr"); err.setAttribute("role", "alert");
+      inp.oninput = function () {
+        var v = inp.value.trim();
+        if (v !== "" || row.key === "worker-stall-minutes") {
+          if (!validSettingText(row, v)) { err.textContent = "Enter a whole number, 0 or more."; inp.setAttribute("aria-invalid", "true"); return; }
+        }
+        err.textContent = ""; inp.removeAttribute("aria-invalid");
+        set(v);
+      };
+      wrap.appendChild(inp);
+      if (row.units) wrap.appendChild(el("span", "unit", row.units));
+      host.appendChild(wrap); host.appendChild(err);
+    }
+  }
+  // The row's text half: label, meaning, the value in words, and once changed what will happen.
+  function syncSettingRow(key) {
+    var entry = settingRows[key]; if (!entry) return;
+    var row = entry.row, meta = entry.meta, node = entry.node;
+    var staged = settingStaged[key];
+    var isChanged = staged !== undefined;
+    node.className = "srow" + (isChanged ? " changed" : "") + (entry.locked ? " locked" : "");
+    var value = isChanged ? staged : row.value;
+    var state = entry.state; clear(state);
+    if (entry.locked) {
+      state.appendChild(el("span", "sval", settingWords(row, meta, row.effective !== undefined ? row.effective : row.value) + " "));
+      state.appendChild(el("span", "chip tone-muted", "Locked"));
+      state.appendChild(el("span", "", " " + entry.locked));
+    } else if (isChanged) {
+      state.appendChild(el("span", "chip tone-warn", "Changed"));
+      state.appendChild(el("span", "", " " + settingWords(row, meta, row.value) + " → " + settingWords(row, meta, staged) + ". Applies " + (row.applies || "next run") + "."));
+    } else {
+      // A choice with a stated meaning shows that meaning below; the value line is for numbers and free text.
+      if (!(meta.opts && entry.kind !== "none")) {
+        state.appendChild(el("span", "sval", settingWords(row, meta, row.effective !== undefined ? row.effective : row.value)));
+        if (row.source === "runtime default" || row.source === "catalogue default") state.appendChild(el("span", "", " · default"));
+      }
+    }
+    var opt = entry.opt; clear(opt);
+    if (meta.opts && !entry.locked) { var o = settingOption(meta, value); if (o.meaning) opt.textContent = o.label + ": " + o.meaning; }
+    if (entry.kind === "seg") {
+      Array.prototype.forEach.call(entry.ctl.firstChild.children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.value === value)); });
+    } else if (entry.kind === "switch") {
+      var sw = entry.ctl.firstChild; sw.setAttribute("aria-checked", String(value === "on"));
+      entry.ctl.children[1].textContent = value === "on" ? "On" : "Off";
+      sw.onclick = function () { stageSetting(row, value === "on" ? "off" : "on"); };
+    } else if (entry.kind === "select") {
+      entry.ctl.firstChild.value = value;
+    }
+  }
+  function settingChangeList() {
+    return settingDirty().map(function (k) { return settingRows[k]; }).filter(Boolean);
+  }
+  function syncSettingBar() {
+    var list = settingChangeList(), n = list.length;
+    var bar = $("set-bar");
+    bar.hidden = n === 0 && !settingUi.status;
+    setText("set-bar-count", n === 1 ? "1 change" : n + " changes");
+    $("set-bar-count").hidden = n === 0;
+    var review = $("set-bar-review");
+    review.hidden = n === 0 || settingUi.applying;
+    review.textContent = settingUi.reviewing ? "Hide details" : "Review and apply";
+    review.setAttribute("aria-expanded", String(settingUi.reviewing));
+    $("set-bar-discard").hidden = n === 0 || settingUi.applying;
+    var go = $("set-bar-apply");
+    go.hidden = !(settingUi.reviewing && n > 0);
+    go.disabled = settingUi.applying;
+    go.textContent = settingUi.applying ? "Applying…" : (n === 1 ? "Apply 1 change" : "Apply " + n + " changes");
+    var st = $("set-bar-status");
+    st.textContent = settingUi.status;
+    st.className = "set-bar-status" + (settingUi.tone ? " " + toneClass(settingUi.tone) : "");
+    var rev = clear($("set-bar-list"));
+    rev.hidden = !(settingUi.reviewing && n > 0);
+    if (!rev.hidden) {
+      list.forEach(function (e) {
+        var li = el("li", "");
+        li.appendChild(el("b", "", e.meta.label));
+        li.appendChild(el("span", "", " " + settingWords(e.row, e.meta, e.row.value) + " → " + settingWords(e.row, e.meta, settingStaged[e.row.key])));
+        li.appendChild(el("span", "faint", " · applies " + (e.row.applies || "next run")));
+        rev.appendChild(li);
+      });
+      rev.appendChild(el("li", "faint", "Marshal previews each change with the server first and records who made it."));
+    }
+  }
+  function settingNav(groups) {
+    var nav = clear($("set-nav"));
+    groups = groups.concat([{ id: "machine", title: "This computer and run" }, { id: "report", title: "Report a problem" }]);
+    groups.forEach(function (g) {
+      var b = el("button", "setnav" + (g.id === settingUi.active ? " on" : ""), g.title); b.type = "button"; b.dataset.id = g.id;
+      if (g.id === settingUi.active) b.setAttribute("aria-current", "true");
+      b.onclick = function () {
+        settingUi.active = g.id;
+        var t = $(g.id === "report" ? "report-panel" : "setsec-" + g.id); if (t && t.scrollIntoView) t.scrollIntoView({ block: "start", behavior: "smooth" });
+        renderSettingNavState();
+      };
+      nav.appendChild(b);
+    });
+  }
+  function renderSettingNavState() {
+    var nav = $("set-nav");
+    Array.prototype.forEach.call(nav.children, function (b) {
+      var on = b.dataset.id === settingUi.active;
+      b.className = "setnav" + (on ? " on" : "");
+      if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    });
+  }
+  function filterSettings() {
+    var q = settingUi.filter.toLowerCase(), any = false;
+    SETTING_GROUPS.forEach(function (g) {
+      var sec = $("setsec-" + g.id); if (!sec) return;
+      var shown = 0;
+      Array.prototype.forEach.call(sec.querySelectorAll ? sec.querySelectorAll(".srow") : [], function (n) {
+        var hit = !q || (n.dataset.search || "").indexOf(q) >= 0;
+        n.hidden = !hit; if (hit) shown++;
+      });
+      sec.hidden = shown === 0; if (shown) any = true;
+    });
+    $("set-none").hidden = any || !q;
+  }
+  function buildSettingRow(f, row) {
+    var meta = settingMeta(row), capability = settingCapability(f, row.key);
+    var locked = row.lockedReason ? row.lockedReason : "";
+    var reason = "";
+    if (!locked && !capability) reason = row.key === "work-mode" ? "Work mode changes only between goals: finish or close the current goal first." : "The Web Board cannot change this right now.";
+    var node = el("div", "srow");
+    node.dataset.key = row.key;
+    node.dataset.search = (meta.label + " " + row.key + " " + (meta.help || row.help || "")).toLowerCase();
+    var text = el("div", "srow-text");
+    var h = el("h3", "srow-label", meta.label);
+    text.appendChild(h);
+    if (meta.help || row.help) text.appendChild(el("p", "srow-help", meta.help || row.help));
+    var state = el("p", "srow-state"); text.appendChild(state);
+    var opt = el("p", "srow-opt"); text.appendChild(opt);
+    var small = el("p", "srow-meta");
+    small.appendChild(el("code", "skey", row.key));
+    var bits = row.applies ? "· applies " + row.applies : "";
+    if (bits) small.appendChild(el("span", "", " " + bits));
+    text.appendChild(small);
+    var ctl = el("div", "srow-ctl");
+    var kind = settingKind(row, capability);
+    var entry = { row: row, meta: meta, node: node, capability: capability, kind: kind, state: state, opt: opt, ctl: ctl, locked: locked || reason };
+    if (!entry.locked && capability) renderSettingControl(entry, ctl); else entry.kind = "none";
+    node.appendChild(text); node.appendChild(ctl);
+    settingRows[row.key] = entry;
+    syncSettingRow(row.key);
+    return node;
+  }
   function renderSettings(f) {
     var r = f.ready;
     var s = f.system || {};
-    if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.v, s, f.settings, ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision]; })])) return;
+    if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.v, s, f.settings, ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
+    var settings = f.settings || { rows: [], changes: [] };
+    var rows = settings.rows || [];
+    // A choice the server already holds is no longer a change.
+    var prevFocus = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute("aria-label") : "";
+    rows.forEach(function (row) { if (settingStaged[row.key] === row.value) delete settingStaged[row.key]; });
+    Object.keys(settingStaged).forEach(function (k) { if (!rows.some(function (x) { return x.key === k; })) delete settingStaged[k]; });
+    settingRows = {};
+    var host = clear($("settings-controls"));
+    var byGroup = {};
+    rows.forEach(function (row) { var g = settingMeta(row).g; (byGroup[g] = byGroup[g] || []).push(row); });
+    var used = SETTING_GROUPS.filter(function (g) { return byGroup[g.id]; });
+    $("set-loading").hidden = rows.length > 0;
+    $("set-tools").hidden = rows.length === 0;
+    var writable = ((f.settingsActions || {}).capabilities || []).some(function (c) { return c.op === "settings/set"; });
+    $("set-readonly").hidden = !rows.length || writable;
+    used.forEach(function (g) {
+      var sec = el("section", "setsec"); sec.id = "setsec-" + g.id; sec.setAttribute("aria-labelledby", "sethead-" + g.id);
+      var head = el("div", "setsec-head");
+      var h2 = el("h2", "", g.title); h2.id = "sethead-" + g.id; head.appendChild(h2);
+      head.appendChild(el("p", "muted", g.blurb));
+      sec.appendChild(head);
+      var list = el("div", "setlist");
+      byGroup[g.id].forEach(function (row) { list.appendChild(buildSettingRow(f, row)); });
+      sec.appendChild(list);
+      host.appendChild(sec);
+    });
+    settingNav(used);
+    filterSettings();
+    settingDirty().forEach(syncSettingRow);
+    syncSettingBar();
+    if (prevFocus) { var again = host.querySelector ? host.querySelector('[aria-label="' + prevFocus.replace(/"/g, "") + '"]') : null; if (again && again.focus) again.focus(); }
+    renderSettingFacts(f, settings);
+  }
+  function renderSettingFacts(f, settings) {
+    var r = f.ready, s = f.system || {};
     var facts = clear($("set-facts"));
-    // Plain labels group the rows: this computer, this run, the project's settings.
     function group(title) {
       facts.appendChild(el("h3", "lbl", title));
       return facts.appendChild(el("dl", "kv big"));
@@ -2670,41 +2973,65 @@
     if (f.plan.tokens) kv(dl, "Tokens this run", compact(f.plan.tokens));
     kv(dl, "Session label", r.sessionLabel || "unknown");
     kv(dl, "Budget usage", "Run ceilings use tokens, minor currency units and seconds. Zero is unlimited. Configured token and money ceilings require reported usage.");
-    dl = group("Project settings");
-    var settings = f.settings || {rows: [], changes: []};
-    kv(dl, "Project settings revision", String(settings.revision || 0));
-    var about = false;
-    var controls = clear($("settings-controls"));
-    (settings.rows || []).forEach(function (row) {
-      if (row.scope === "build" && !about) { kv(dl, "About this build", "Fixed edition policies"); about = true; }
-      // The value first; where it comes from and what it does, quieter below.
-      var name = el("span");
-      name.appendChild(el("span", "sname", cap(String(row.key).replace(/[-_]+/g, " "))));
-      name.appendChild(el("code", "skey", row.key));
-      var value = el("span");
-      value.appendChild(el("span", "sval", row.effective + (row.units ? " " + row.units : "") + (row.value !== row.effective ? " (configured: " + row.value + ")" : "")));
-      var why = [row.scope, row.source, row.applies, row.lockedReason ? "locked: " + row.lockedReason : "", row.help].filter(Boolean).join(" · ");
-      if (why) value.appendChild(el("span", "ssub", why));
-      dl.appendChild(el("dt", "")).appendChild(name);
-      dl.appendChild(el("dd", "")).appendChild(value);
-      var cap_ = settingCapability(f, row.key);
-      if (cap_ && !row.lockedReason) {
-        var cg = el("div", "setting-control");
-        var label = el("label", "", row.key + " ");
-        var input = el(cap_.values && cap_.values.length ? "select" : "input");
-        input.setAttribute("aria-label", row.key);
-        if (cap_.values && cap_.values.length) cap_.values.forEach(function (v) { var option = el("option", "", v); option.value = v; input.appendChild(option); });
-        input.value = row.value;
-        label.appendChild(input); cg.appendChild(label);
-        var button = el("button", "", "Preview change"); button.type = "button";
-        button.onclick = function () { previewSetting(newSettingRequest(cap_, input.value), button); };
-        cg.appendChild(button); controls.appendChild(cg);
-      }
-    });
-    (settings.changes || []).forEach(function (c) {
-      kv(dl, "Change r" + c.revision, c.key + ": " + c.old + " → " + c.new + " · " + c.actor + " · " + c.at);
+    var changes = settings.changes || [];
+    dl = group("Recent setting changes · revision " + (settings.revision || 0));
+    if (!changes.length) kv(dl, "History", "No changes recorded yet.");
+    changes.forEach(function (c) {
+      kv(dl, "r" + c.revision + " · " + c.at, c.key + ": " + c.old + " → " + c.new + " · " + c.actor);
     });
   }
+  // One flow: the owner chooses, the page lists exact changes, and Apply sends
+  // each through the server's preview and confirmation, one at a time, because
+  // every applied change moves the settings revision the next one is bound to.
+  function applySettingOne(key, value) {
+    var entry = settingRows[key], label = entry ? entry.meta.label : key;
+    return refresh().then(function () {
+      var capability = settingCapability(frame, key);
+      if (!capability) throw new Error(label + " can no longer be changed here.");
+      var body = newSettingRequest(capability, value);
+      return settingPost(Object.assign({}, body, { preview: true, confirmation: undefined })).then(function (r) {
+        body.confirmation = r.confirmation;
+        return refresh();
+      }).then(function () {
+        try { rememberSetting(body); sessionStorage.setItem(settingSubmitted, body.requestId); }
+        catch (e) { throw new Error("Browser storage is unavailable. Enable it before applying."); }
+        return settingPost(body);
+      }).then(function (receipt) {
+        return showSettingReceipt(body, receipt).then(function () { return receipt; });
+      });
+    });
+  }
+  function applySettings() {
+    if (settingUi.applying) return;
+    if (sessionStorage.getItem(settingSubmitted)) { settingUi.status = "Checking the previous action first…"; settingUi.tone = "warn"; syncSettingBar(); return recoverSetting(); }
+    var keys = settingDirty();
+    settingUi.applying = true; settingUi.status = "Applying…"; settingUi.tone = "warn"; syncSettingBar();
+    var done = 0, chain = Promise.resolve(true);
+    keys.forEach(function (key) {
+      chain = chain.then(function (ok) {
+        if (!ok) return false;
+        var value = settingStaged[key];
+        return applySettingOne(key, value).then(function (receipt) {
+          if (receipt.status === "applied") { delete settingStaged[key]; done++; return true; }
+          settingUi.status = receiptMessage(receipt); settingUi.tone = receipt.status === "queued" || receipt.status === "applying" ? "warn" : "bad";
+          return false;
+        });
+      });
+    });
+    return chain.then(function (ok) {
+      settingUi.applying = false;
+      if (ok) { settingUi.reviewing = false; settingUi.status = done === 1 ? "Saved 1 change." : "Saved " + done + " changes."; settingUi.tone = "ok"; sigs.settings = null; renderSettings(frame); setTimeout(function () { if (settingUi.tone === "ok" && !settingDirty().length) { settingUi.status = ""; syncSettingBar(); } }, 4000); }
+      else { sigs.settings = null; renderSettings(frame); }
+      syncSettingBar();
+    }).catch(function (e) {
+      settingUi.applying = false; settingUi.status = (done ? "Saved " + done + ", then stopped: " : "Nothing was saved: ") + e.message; settingUi.tone = "bad";
+      sigs.settings = null; renderSettings(frame); syncSettingBar();
+    });
+  }
+  $("set-bar-review").onclick = function () { settingUi.reviewing = !settingUi.reviewing; syncSettingBar(); };
+  $("set-bar-discard").onclick = function () { settingStaged = {}; settingUi.reviewing = false; settingUi.status = ""; sigs.settings = null; renderSettings(frame); };
+  $("set-bar-apply").onclick = applySettings;
+  $("set-filter").oninput = function () { settingUi.filter = this.value.trim(); filterSettings(); };
 
   // ---- Report a problem ------------------------------------------------------
   // GET /api/report builds the report in memory. Every value goes into the

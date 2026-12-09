@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Web Board Settings redesigned.** Settings are grouped into named sections with a section list, one compact row each (plain name, one line of meaning, current value in words, raw key small), the right control for each type (segmented choice, switch, select, number), a filter and a phone layout. A change shows "Changed" with its effect; one bar counts the changes and applies them after a review, through the same server preview and confirmation. Locked settings show why. The `ghost danger` buttons (for example Stop the run's workers) keep a visible border.
+
 ## 0.7.7
 
 - **Architecture review.** A **Full screen** control (key `f`, `Esc` leaves) fills the whole window with the map and its toolbar, in the Web Board and on its own. A one-part or small drawing opens at a readable size, centred. History lists the revision waiting for your Accept instead of saying none exist. Limit windows read "30d" or "5h", not "43200m".
