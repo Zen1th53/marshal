@@ -355,16 +355,18 @@ func Check(ctx context.Context, root string, options Options) Report {
 	}
 	resourceSnapshot := resources.NewCollector().Collect(ctx, layout.RuntimeDir)
 	add(resourcesResult(resourceSnapshot))
-	ollamaDetail := "Ollama: NOT_AVAILABLE"
-	if resourceSnapshot.Ollama.Status == "DETECTED" {
-		ollamaDetail = fmt.Sprintf("Ollama: detected; models: %d", len(resourceSnapshot.Ollama.Models))
+	ollamaServer := resourceSnapshot.Ollama.Status == "DETECTED"
+	ollamaDetail := "Ollama server does not answer on this machine"
+	if ollamaServer {
+		n := len(resourceSnapshot.Ollama.Models)
+		ollamaDetail = fmt.Sprintf("Ollama server answers (%d model%s)", n, map[bool]string{true: "", false: "s"}[n == 1])
 	}
 	add(Result{Name: "ollama_models", Verdict: Pass, Method: "local Ollama API", Capability: "Local model advisory", Detail: ollamaDetail})
 
 	if options.ProbeProviders {
 		probeCodex(ctx, lookup, run, add)
 		probeOpenCode(ctx, lookup, run, add)
-		probeOllama(ctx, lookup, run, add)
+		probeOllama(ctx, lookup, run, add, ollamaServer)
 		probeAgy(ctx, lookup, run, add)
 		probeClaude(ctx, lookup, run, add)
 	} else {
@@ -466,7 +468,7 @@ func probeMCP(_ context.Context, _ string, add func(Result)) {
 func probeCodex(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("codex")
 	if err != nil {
-		add(Result{Name: "codex", Verdict: Degraded, Method: "PATH lookup", Capability: "Codex execution unavailable", Detail: "Codex CLI is missing; install it with " + codexInstall})
+		add(Result{Name: "codex", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Codex execution unavailable", Detail: "Codex CLI is not installed; install it with " + codexInstall})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -491,7 +493,7 @@ func probeCodex(ctx context.Context, lookup func(string) (string, error), run fu
 func probeOpenCode(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("opencode")
 	if err != nil {
-		add(Result{Name: "opencode", Verdict: Degraded, Method: "PATH lookup", Capability: "OpenCode execution unavailable", Detail: "OpenCode CLI is missing; install it from OpenCode's own install page"})
+		add(Result{Name: "opencode", Verdict: NotInstalled, Method: "PATH lookup", Capability: "OpenCode execution unavailable", Detail: "OpenCode CLI is not installed; install it from OpenCode's own install page to use it"})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -502,10 +504,19 @@ func probeOpenCode(ctx context.Context, lookup func(string) (string, error), run
 	add(success("opencode", "opencode --version", strings.TrimSpace(version)))
 }
 
-func probeOllama(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
+// ollamaMissingDetail words a missing ollama binary truthfully: the local
+// server, which the ollama_models row detects on its own, may still answer.
+func ollamaMissingDetail(serverAnswers bool) string {
+	if serverAnswers {
+		return "Ollama CLI is not on PATH (optional); the Ollama server still answers"
+	}
+	return "Ollama CLI is not installed (optional)"
+}
+
+func probeOllama(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result), serverAnswers bool) {
 	binary, err := lookup("ollama")
 	if err != nil {
-		add(Result{Name: "ollama", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Local Ollama optional", Detail: "Ollama CLI is not installed (optional)"})
+		add(Result{Name: "ollama", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Local Ollama optional", Detail: ollamaMissingDetail(serverAnswers)})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -523,7 +534,7 @@ func probeOllama(ctx context.Context, lookup func(string) (string, error), run f
 func probeAgy(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("agy")
 	if err != nil {
-		add(Result{Name: "agy", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Antigravity execution optional", Detail: "Antigravity CLI is not installed (optional provider); install it from its own install page to use it"})
+		add(Result{Name: "agy", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Antigravity execution optional", Detail: "Antigravity CLI is not installed; install it from its own install page to use it"})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -537,7 +548,7 @@ func probeAgy(ctx context.Context, lookup func(string) (string, error), run func
 func probeClaude(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("claude")
 	if err != nil {
-		add(Result{Name: "claude", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Claude execution optional", Detail: "Claude CLI is not installed (optional provider); install it from its own install page to use it"})
+		add(Result{Name: "claude", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Claude execution optional", Detail: "Claude CLI is not installed; install it from its own install page to use it"})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
