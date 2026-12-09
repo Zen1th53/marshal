@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.10
 
 - **Manual: a new task list never drops a task by itself.** `/marshal tasks` (or asking the planner to re-make the tasks) on a run that already has tasks keeps every old task; when the new list leaves out tasks that were never built, Marshal names them and says how to remove one with `/marshal drop <task>`.
 
@@ -34,6 +34,7 @@
 - **The Marshal can propose a correction of a confirmed rule.** It saves the new rule naming the one it replaces; the Board and Web Board show it as a correction waiting for you, and your confirmation retires the old rule. Nothing changes until you confirm.
 - **Memory view in plain words.** Earlier sessions Marshal imported and set aside itself are no longer counted as "rejected" in the Memory header; they are named as "earlier sessions kept as history". Records read "saved by the Marshal" or "confirmed by you" instead of "authority agent" and "authority operator".
 - **Saved rules waiting for you are named calmly.** When nothing else waits, the Board's From you row reads "nothing urgent · N saved rules wait for your confirmation (3, then a)" instead of "nothing".
+- **Your tmux servers are left alone.** When Marshal looked for an older control centre of the project it also listed the sessions of every tmux server in tmux's own socket folder, yours included, and could end a session there that carried Marshal's mark and the project's name. It now looks only in its own socket folders.
 
 ## 0.7.9
 

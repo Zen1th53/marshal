@@ -77,6 +77,14 @@ flowchart LR
 | **Your machine, your branch** | Marshal runs the CLIs you already installed and only pushes when you ask. |
 | **Tried on large code** | Goals were delivered on Kubernetes (32,119 tracked files). |
 
+## New in v0.7.10
+
+- **Manual: change the work without starting over.** `/marshal drop`, `/marshal files`, `/marshal criteria`, `/marshal note` and `/marshal after` edit or remove a task; "stop planning" cancels a plan in progress; closing a run in which nothing was built just closes it.
+- **Workers run their own tests** (default edition): the task's checks and ordinary build and test commands need no approval. This is a convenience, not a security boundary.
+- **The chat knows what you did on the Board**, carries orders up to 24,000 bytes, and `Enter` on a task row shows the whole task.
+- **Project memory you can rely on.** Confirming a record no longer strands an Accept, an unconfirmed record is a suggestion and never blocks delivery, the Marshal can propose a correction of a confirmed rule, and a key typed in the chat is not stored.
+- **Your tmux servers are left alone.** Marshal no longer looks into tmux servers it did not start.
+
 ## New in v0.7.9
 
 - **Web Board fixes.** One rule for provider limits everywhere, locked settings say why, an applied setting shows at once, and the architecture review has one Full screen control and a help button.
@@ -142,7 +150,7 @@ flowchart LR
   guarantees. Delivery still requires your architecture acceptance and a passing final check.
 - Chat leaves out internal memory requests, and ordinary messages are excluded from memory suggestions.
 
-[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md) · [v0.7.5 release notes](release/RELEASE_NOTES_0.7.5.md) · [v0.7.6 release notes](release/RELEASE_NOTES_0.7.6.md) · [v0.7.7 release notes](release/RELEASE_NOTES_0.7.7.md) · [v0.7.8 release notes](release/RELEASE_NOTES_0.7.8.md) · [v0.7.9 release notes](release/RELEASE_NOTES_0.7.9.md)
+[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md) · [v0.7.5 release notes](release/RELEASE_NOTES_0.7.5.md) · [v0.7.6 release notes](release/RELEASE_NOTES_0.7.6.md) · [v0.7.7 release notes](release/RELEASE_NOTES_0.7.7.md) · [v0.7.8 release notes](release/RELEASE_NOTES_0.7.8.md) · [v0.7.9 release notes](release/RELEASE_NOTES_0.7.9.md) · [v0.7.10 release notes](release/RELEASE_NOTES_0.7.10.md)
 
 ## Quick start
 
@@ -426,7 +434,7 @@ terminal to answer. Set these variables in front of `sh` to change that:
 | Variable | Effect | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | release tag to install, for example `v0.7.9` | latest release |
+| `MARSHAL_VERSION` | release tag to install, for example `v0.7.10` | latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | leave shell startup files alone and print the `PATH` line instead | edit the file |
 | `MARSHAL_INSTALL_DEPS=0` | only report a missing Git or tmux, never install it | install it |
 | `MARSHAL_INSTALL_YES=1` | answer yes to the installer's questions (still no `sudo` without a terminal) | ask |
