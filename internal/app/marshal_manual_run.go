@@ -656,7 +656,7 @@ func (s *MarshalService) deliverMergedManual(ctx context.Context, runID, taskID,
 func (s *MarshalService) manualDeliveryReply(ctx context.Context, run marshal.Run) string {
 	text := s.manualDeliveredWhere(ctx, run) + "."
 	if run.DeliveryKind == "manual_unverified" {
-		text += " Marshal has no passing final check for this delivery. Run the approved checks on the delivered commit to verify it."
+		text += " Marshal has no passing final check for this delivery. Marshal cannot run the final check after delivery: run your project's own checks on the delivered commit to verify it."
 	}
 	return text
 }

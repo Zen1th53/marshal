@@ -578,7 +578,7 @@ func architectureAcceptLine(revision int64) string {
 
 // fromYou is the NOW row's "from you": the first thing that waits for the
 // owner (and how many more), or "nothing" with the next expected ask.
-const manualVerifyDelivered = "Run the approved checks on the delivered commit to verify it"
+const manualVerifyDelivered = "Delivered without a final check: run your own checks on the delivered commit"
 
 func fromYou(in flowIn) (string, bool) {
 	if in.chatPrompt != "" {
