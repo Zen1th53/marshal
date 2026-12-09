@@ -1172,14 +1172,23 @@ func taskReviewers(evs []events.Event) map[string]string {
 func flowActivity(in flowIn) []vm.Event {
 	var evs []vm.Event
 	unchanged := map[events.Sequence]bool{}
+	accepted := map[events.Sequence]string{}
 	for _, e := range in.v.board.Events {
 		if marshal.IntegrationReusedHead(e) {
 			unchanged[e.Sequence] = true
+		}
+		if e.Type == events.EventTypeMarshalTaskAccepted {
+			accepted[e.Sequence] = acceptedChecksDetail(e)
 		}
 	}
 	for _, l := range in.v.board.Activity {
 		if l.Type == events.EventTypeMarshalTaskMerged && unchanged[l.Seq] {
 			l.Word = "was already integrated"
+		}
+		if l.Type == events.EventTypeMarshalTaskAccepted {
+			// The Board model writes "checks passed" on every acceptance;
+			// the line says so only when the acceptance record proves it.
+			l.Detail = accepted[l.Seq]
 		}
 		if e, ok := activityEvent(l); ok {
 			evs = append(evs, e)
@@ -1190,6 +1199,24 @@ func flowActivity(in flowIn) []vm.Event {
 		evs = append(evs, vm.Event{At: n.First, Last: n.Last, Kind: kind, Text: noteSummary(n.Text), Tone: tone, Count: n.Count})
 	}
 	return foldEvents(evs, foldWindow, 32)
+}
+
+// acceptedChecksDetail is what the Activity line of an acceptance says about
+// the task's checks: "checks passed" only when the record says every check
+// ran and exited zero (app.AcceptedChecksKey). A check that failed or did not
+// run is named as such, and a record that says nothing about checks (one
+// saved by an older build) claims nothing.
+func acceptedChecksDetail(e events.Event) string {
+	checks, stamped := e.Data[app.AcceptedChecksKey].(string)
+	switch {
+	case checks == app.AcceptedChecksPassed:
+		return "checks passed"
+	case checks == app.AcceptedChecksFailed:
+		return "its check failed"
+	case stamped:
+		return "its check did not run"
+	}
+	return ""
 }
 
 // activityEvent is one run state change as an Activity row.

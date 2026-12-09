@@ -14,10 +14,19 @@ const manualEditUsage = `  /marshal files <task> <file>...  Let the task change 
   /marshal criteria <task> <c1; c2>  Replace the task's acceptance criteria
   /marshal note <task> <text>      Add a note to the task's instructions
   /marshal after <task> <t>...|none  Set the tasks it waits for (none: build it any time)
+  /marshal edit <task> check <command>  Change the check of a task that is not merged
 `
 
 // manualEditCommand parses a Board edit command for a Manual task.
 func (w *Workspace) manualEditCommand(ctx context.Context, sub string, args []string) (string, error) {
+	if sub == "edit" {
+		// /marshal edit <task> check <command>: the task keeps its hand-in
+		// and only its check changes.
+		if len(args) < 3 || !strings.EqualFold(args[1], "check") || strings.TrimSpace(strings.Join(args[2:], " ")) == "" {
+			return "", errors.New("usage: /marshal edit <task> check <command>")
+		}
+		return w.manualEditTask(ctx, args[0], app.ManualTaskEdit{Check: strings.Join(args[2:], " ")})
+	}
 	if len(args) < 2 {
 		return "", errors.New("usage: /marshal " + sub + " <task> <" + map[string]string{"files": "file...", "criteria": "c1; c2", "note": "text", "after": "task...|none"}[sub] + ">")
 	}
