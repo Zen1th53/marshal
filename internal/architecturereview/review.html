@@ -1173,10 +1173,10 @@ async function submitRequest(resend=false){
   }
   const followup=openRequest(prior)&&!activeRequest(prior)?{followup_to:prior.id}:{};
   const result=await api({action:'submit',revision:targetRevision,digest:targetDigest,target:bound,request_type,comment:text,...followup,...derivedAsk});
-  state=result;target.request_id=state.comments.at(-1).id;$('request-text').value='';$('request-type').value='';notice(outcomeText(state.comments.at(-1),answering));replyNotice=['answered','needs_clarification','proposed_change'].includes(state.comments.at(-1).status);draw();showResults();
+  state=result;target.request_id=state.comments.at(-1).id;$('request-text').value='';$('request-type').value='';notice(outcomeText(state.comments.at(-1),answering));draw();showResults();replyNotice=['answered','needs_clarification','proposed_change'].includes(state.comments.at(-1).status);
  }catch(e){$('form-error').textContent=e.message;$('form-error').hidden=false;notice(e.message,true);showResults();}
 }
-$('submit').onclick=()=>{showHintControl();submitRequest();};
+$('submit').onclick=()=>{showHintControl();return submitRequest();};
 $('resend-change').onclick=()=>{if(!$('resend-change').hidden)return submitRequest(true);};
 let requestActionPending=false;
 async function changeRequest(action,id){

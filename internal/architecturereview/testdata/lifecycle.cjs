@@ -773,6 +773,11 @@ async function checkRequestScope(){
  assert.equal(posts[0].followup_to,undefined);
  assert.equal(posts[0].target.id,b);
  assert.match(get('message').textContent,/Marshal answered/);
+ // The reply notice stays until the reply is opened, then it is removed.
+ run(`closeEditor()`);
+ assert.match(get('message').textContent,/Marshal answered/);
+ run(`openElement('component','${b}')`);
+ assert.equal(get('message').textContent,'');
  // The jump list opens A's thread, where Send answer names its part.
  run(`openElement('component','${b}')`);
  await get('other-requests').children.find(x=>x.tagName==='button').onclick();
