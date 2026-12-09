@@ -314,6 +314,7 @@ No earlier stage is needed.
 | "order-1's criteria are: ..." | `/marshal criteria <task> <c1; c2>` |
 | "note for order-1: ..." | `/marshal note <task> <text>` |
 | "order-2 does not need order-1" | `/marshal after <task> <task>...\|none` |
+| "stop planning" | `/marshal stop` (cancels a plan, architecture or task list still being made) |
 | "final check" | `/marshal check` |
 | "deliver" | `/marshal close` |
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Manual: stop a plan that is still being made.** "stop planning" in the chat or `/marshal stop` on the Board cancels the running plan, architecture or task-list step and answers plainly; nothing from it is saved. A second planning order while one runs now says how to cancel it instead of only "wait for it to finish".
+
 - **A plan never gives a task to a provider that is out of limit** while another installed provider has limit left: Marshal reads the same limits the Team view shows (a 0% reading, or a limit the provider itself reported) and assigns the next provider; the plan's revision note says why. The Board's "building <task> with <provider>" now names the worker that really runs.
 
 - **Manual: `/marshal close` on a run in which nothing was built closes it** without delivering (your branch is unchanged), instead of asking you to merge tasks that never ran. A close that must wait for a hand-in now names both ways forward: merge it, or drop it.

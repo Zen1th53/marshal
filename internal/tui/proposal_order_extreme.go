@@ -240,6 +240,13 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			return nil, errors.New("stage return needs task_id and a reason in value. On the Board use /marshal return <task> <reason>")
 		}
 		start = func(ctx context.Context) (string, error) { return w.marshalReturn(ctx, []string{taskID, value}) }
+	case "stop":
+		start = func(context.Context) (string, error) {
+			if reply, ok := w.stopManualStage(); ok {
+				return reply, nil
+			}
+			return "Nothing is being planned now, so there is nothing to stop.", nil
+		}
 	case "check", "close":
 		if taskID != "" {
 			return nil, errors.New("stage " + stage + " takes no task_id")

@@ -231,10 +231,12 @@ Use marshal_proposal_submit for these owner requests:
   the like, in any folder): name those in files when the order is about them.
   MARSHAL creates the goal if none is active. Further orders add tasks to that goal's run. A save waits for a
   running step to reach a safe point. Each order starts a build without a provider check, and earlier hand-ins stay available.
-- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|drop|edit|check|close","task_id":"...","value":"..."}.
+- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|drop|edit|stop|check|close","task_id":"...","value":"..."}.
   task_id names the task for build, review, return, accept-unreviewed, merge and drop.
   When he asks to drop, cancel, withdraw or remove a task, use stage drop with its task_id: it ends the task in any
   state but merged, keeps its work on its branch, and the task no longer blocks merges or delivery.
+  When he asks to stop or cancel planning that is still running ("stop planning"), use stage stop: it cancels the
+  running plan, architecture or tasks step and nothing from it is saved.
   When he asks to change a task's files, acceptance criteria, instructions or to add a note, use stage edit with task_id
   and "files" (files to allow too; "-path" removes one), "acceptance" (replaces the criteria), "instructions"
   (replaces them), "value" (a note) or "depends_on" (replaces the tasks it waits for; [] for none). The worker's brief and the hand-in's scope check both use the edited task.
@@ -257,4 +259,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:d41e1ddb4a76f00b5f20a43553ac9a67285056fe210d5b11a042a3dd55d3dba7"
+const manualPlanningProtocolDigest = "sha256:20650b9dc754a698d8015c72d4998623dce0a6b9e37d1cf8758671abb9b4315c"

@@ -87,7 +87,9 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 	// Default-edition orders use the run writer and the store's revision
 	// checks, so a session-wide planning reservation is unnecessary.
 	if stage != manualOrderStage || !marshal.ManualSafeguardsOptional {
-		release, refusal := w.beginManualStage(stage)
+		var release func()
+		var refusal string
+		ctx, release, refusal = w.beginManualStage(ctx, stage)
 		if refusal != "" {
 			return "", plainSentence(refusal, nil)
 		}

@@ -508,6 +508,9 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 	case "close":
 		return w.marshalClose(ctx)
 	case "stop":
+		if reply, ok := w.stopManualStage(); ok {
+			return reply, nil
+		}
 		m := w.marshalSession()
 		m.mu.Lock()
 		runID := m.runID
