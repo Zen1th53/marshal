@@ -216,6 +216,9 @@ func (w *Workspace) launchMarshalChatAtStart(ctx context.Context, projectRoot st
 			w.reportMarshalStartFailure(err)
 		}
 	}
+	// The chat's start continues an interrupted run it recovers; when it did
+	// not get that far, or there is no tmux chat, the launch does.
+	w.continueStoredRunAtStart(ctx)
 }
 
 // adoptSurvivingWorkers retains the caller-held lock contract used by recovery.

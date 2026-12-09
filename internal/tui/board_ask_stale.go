@@ -35,3 +35,35 @@ func (w *Workspace) clearMootAsk(prev, cur *MarshalPanel) {
 		w.clearAsk()
 	}
 }
+
+// runSuperseded reports whether cur is a new run that took over from a run
+// that had finished: the goal that led to cur is planned and approved, so
+// the questions and the requirements card of that goal, and the finished
+// run's "what next?", no longer wait for the owner.
+func runSuperseded(prev, cur *MarshalPanel) bool {
+	return prev != nil && cur != nil && cur.RunID != "" && prev.RunID != cur.RunID &&
+		prev.run.State == marshal.Closed && cur.run.State != marshal.Closed && cur.run.State != ""
+}
+
+// retireSupersededCards retires the decision cards that belong to an
+// earlier run or goal when cur is published: a "what next?" card of another
+// run once cur is a run that is not done, and, when cur takes over from a
+// finished run, the open question and requirements card raised before it.
+// A question raised after cur took over is cur's own and stays.
+func (w *Workspace) retireSupersededCards(prev, cur *MarshalPanel) {
+	if cur == nil || cur.RunID == "" || cur.run.State == marshal.Closed || cur.run.State == "" {
+		return
+	}
+	if next := w.currentNext(); next != nil && next.RunID != cur.RunID {
+		w.clearNext()
+	}
+	if !runSuperseded(prev, cur) {
+		return
+	}
+	if w.currentAsk() != nil {
+		w.clearAsk()
+	}
+	if w.currentReq() != nil {
+		w.clearReq()
+	}
+}

@@ -1270,11 +1270,33 @@ func nonEmpty(parts ...string) []string {
 	return out
 }
 
+// homeActivityRows is the most rows the home's Activity line wraps to.
+const homeActivityRows = 3
+
 // homeActivity is the Activity row of the home: the latest event, in
 // columns when the row is wide enough, else as a " · " chain. The Marshal's
-// start note wraps at the words under itself.
+// start note, and any line too long for one row, wraps at the words under
+// itself.
 func (v boardVisual) homeActivity(e vm.Event, cols int) []string {
 	rows := v.eventRows(e, max(1, cols-12), cols < activityColsMin)
+	if len(rows) == 1 && cols >= activityColsMin {
+		// A line too long for the row (a provider's failure reason, a moved
+		// review) wraps under itself instead of being cut: up to
+		// homeActivityRows rows, the last one cut only when even those are
+		// not enough.
+		text := e.Text
+		if e.Count > 1 {
+			text += fmt.Sprintf(" ×%d", e.Count)
+		}
+		if wrapped := v.columnRows(clock(e.At), e.Kind, eventKindColor(e.Kind), text, true, max(1, cols-12), false); len(wrapped) > 1 {
+			if len(wrapped) > homeActivityRows {
+				wrapped = wrapped[:homeActivityRows]
+				last := strings.TrimRight(wrapped[homeActivityRows-1], " ")
+				wrapped[homeActivityRows-1] = Truncate(last+" …", max(1, cols-12))
+			}
+			rows = wrapped
+		}
+	}
 	out := make([]string, len(rows))
 	for i, r := range rows {
 		if i == 0 {

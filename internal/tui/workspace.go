@@ -312,7 +312,15 @@ type Workspace struct {
 		ranSince  bool
 		cause     string
 		times     int
+		// archWait is the run and Accept wait the chat was told of last.
+		archWait string
+		// moved holds the reviewer and final-check moves already told.
+		moved map[string]bool
 	}
+	// recovered holds the runs this process already took on again after an
+	// unexpected stop, so the continuation and its Activity line happen once
+	// whichever startup path reaches the run first (marshal_recovered_run.go).
+	recovered sync.Map
 	// guard is the plan-only guard's baseline and alert (board_guard.go);
 	// guardSource replaces git status and guardTell the delivery to the
 	// Marshal chat in tests.

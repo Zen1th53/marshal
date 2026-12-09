@@ -584,7 +584,7 @@ func fromYou(in flowIn) (string, bool) {
 		return in.chatPrompt, false
 	}
 	if in.archPending && !in.archAnswering {
-		return architectureAcceptLine(in.archRev), false
+		return archFromYou(in), false
 	}
 	if manualUnverifiedDelivery(in.run) {
 		return manualVerifyDelivered, true
@@ -611,6 +611,44 @@ func fromYou(in flowIn) (string, bool) {
 		line += fmt.Sprintf(" · +%d more", len(asks)-1)
 	}
 	return line, false
+}
+
+// Auto's From you lines while an architecture revision waits for the
+// owner's Accept: the plan approval comes first when it waits, and work that
+// builds meanwhile is not held up by the Accept, only delivery is.
+const (
+	archAfterPlan     = "Approve the plan first; the architecture Accept comes after it"
+	archWhileBuilding = "Accept the architecture · building continues; delivery waits for your Accept"
+	archAcceptFromYou = "Accept the architecture"
+)
+
+// archFromYou is From you while the architecture waits for the Accept.
+func archFromYou(in flowIn) string {
+	if planApprovalWaiting(in) {
+		return archAfterPlan
+	}
+	if in.hasRun && !in.lastRun && in.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		if c := countTasks(in.v.board.Tasks); c.working+c.review+c.queued > 0 {
+			return archWhileBuilding
+		}
+	}
+	return architectureAcceptLine(in.archRev)
+}
+
+// planApprovalWaiting reports whether the plan approval waits for the owner:
+// a plan gate or a plan approval request in the inbox.
+func planApprovalWaiting(in flowIn) bool {
+	for _, g := range in.v.gates {
+		if g.kind == decisionPlan && !g.sent {
+			return true
+		}
+	}
+	for _, it := range in.v.board.Inbox {
+		if isPlanApproval(it) || it.PlanReviewChoice() {
+			return true
+		}
+	}
+	return false
 }
 
 // nextAsk is the next thing the owner will be asked, "" when none is

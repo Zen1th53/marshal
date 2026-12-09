@@ -73,6 +73,11 @@ type marshalSession struct {
 	cancel       context.CancelFunc
 	// stopCause is why the running step was cancelled (owner or shutdown).
 	stopCause string
+	// closeArmRunID and closeArmAt record a /marshal close answered with
+	// what the run waits for; a second one in time closes without
+	// delivering (marshal_close.go).
+	closeArmRunID string
+	closeArmAt    time.Time
 	// stopSource mirrors stopCause for the cancel functions of reserved
 	// steps, which may run without m.mu and name their source as the
 	// context's cause.
@@ -1240,6 +1245,7 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 		w.wrapServiceDriversForTmux(service)
 	}
 	service.RecordActivity = w.RecordActivity
+	service.TellPlanner = w.tellPlannerOnce
 	service.QuotaLeft = w.providerLeft
 	service.ModelQuotaLeft = w.providerModelLeft
 	// A temporary host lane cap lowers the cap new admissions use.
@@ -1569,6 +1575,7 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 		w.noteRunMoved(prev, p)
 		w.setMarshalPanel(p)
 		w.clearMootAsk(prev, p)
+		w.retireSupersededCards(prev, p)
 		if p.run.ArchitectureProgress != "" && (prev == nil || prev.run.ArchitectureProgress != p.run.ArchitectureProgress) {
 			w.refreshGatesSoon()
 		}
@@ -2292,6 +2299,8 @@ func (c marshalCancelled) Error() string {
 		return "cancelled by the owner's stop"
 	case marshalStopShutdown:
 		return "cancelled by MARSHAL shutting down"
+	case marshalStopForClose:
+		return "cancelled by the owner's close"
 	}
 	return "cancelled; the source is unknown"
 }
@@ -2325,6 +2334,8 @@ func marshalCancelNote(cause string) string {
 		return knownStopPrefix + "You stopped the run; its state is kept." + knownStopGap + "Press Enter to resume."
 	case marshalStopShutdown:
 		return knownStopPrefix + "MARSHAL was interrupted by its own shutdown while the run was working; its state is kept." + knownStopGap + "Press Enter to resume."
+	case marshalStopForClose:
+		return "Closing the run without delivering."
 	}
 	return knownStopPrefix + "MARSHAL was interrupted while the run was working and the source of the cancellation is unknown; its state is kept." + knownStopGap + "Press Enter to resume."
 }
@@ -2422,6 +2433,9 @@ func marshalTaskBrief(t marshal.Task, bc app.BriefContext) string { return app.M
 func (w *Workspace) marshalClose(ctx context.Context) (string, error) {
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {
+		if strings.HasPrefix(err.Error(), "No Marshal run yet") {
+			return "Nothing to close: there is no Marshal run yet.", nil
+		}
 		return "", err
 	}
 	m.mu.Lock()
@@ -2429,6 +2443,9 @@ func (w *Workspace) marshalClose(ctx context.Context) (string, error) {
 	m.mu.Unlock()
 	if pending {
 		return "", errors.New("decide the proposed amendment before closing")
+	}
+	if reply, done, err := w.marshalCloseTriage(ctx, m, service, runID, provider); done || err != nil {
+		return reply, err
 	}
 	// A paused run has nothing to verify or deliver: closing it ends the run
 	// and leaves its merged work on the integration branch.
@@ -3284,13 +3301,5 @@ func recoveredRunContinues(run marshal.Run) bool {
 // cannot go through reports its reason on the Board through the usual
 // resume-failure path, where y continues.
 func (w *Workspace) continueRecoveredRun(ctx context.Context, runID string, run marshal.Run) bool {
-	if !recoveredRunContinues(run) || w.marshalDriving(runID) {
-		return false
-	}
-	if _, err := w.marshalResume(withAutomaticProposalContext(ctx)); err != nil {
-		w.RecordActivity("The run stopped unexpectedly and could not continue by itself: " + err.Error())
-		return false
-	}
-	w.RecordActivity("Continuing the run after an unexpected stop.")
-	return true
+	return w.continueRecovered(ctx, runID, run)
 }
