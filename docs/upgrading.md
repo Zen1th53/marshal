@@ -1,5 +1,14 @@
 # Upgrading
 
+## Upgrading to 0.7.4
+
+- The project search index rebuilds once after the upgrade. Large repositories
+  take longer for that first build, but queries no longer wait for it.
+- `references` returns one line per name and file instead of one per
+  occurrence.
+- `MARSHAL_WEB_OPEN=0` also keeps the architecture tab closed; the message
+  points at the review link.
+
 ## Upgrading to 0.7.3
 
 - `marshal doctor` words its verdict differently. In a project Marshal has not

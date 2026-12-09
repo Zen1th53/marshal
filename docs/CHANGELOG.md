@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.7.4
+
+- **Large repositories.** Reading project files opens each folder once and reuses unchanged file hashes: on a 32,000-file repository the first read went from timing out at 10 s to about 4 s, and later reads take about 0.5 s. The search index went from 1.06 GB to 178 MB and its memory from 565 MB to 99 MB; it is saved in batches, and queries and planner turns no longer wait for the first index. Accepted architecture states share one 1 MB limit; states over 128 KiB were refused as "policy denied" when read. The architecture scan opens each folder once.
+- **What you will notice.** The search index rebuilds once after upgrade. `references` returns one line per name and file. `MARSHAL_WEB_OPEN=0` also keeps the architecture tab closed. `/marshal <text>` before a goal says what to do and leaves no stale "planning failed" panel.
+
 ## 0.7.3
 
 - **Close and Auto.** `/marshal close` always answers: while waiting for your Accept, while a worker builds, and when nothing is open. A second close closes without delivering. Auto says what it is waiting for and keeps building while delivery waits for your Accept. Activity records the Accept and the pick-up after an unexpected stop. Old decision cards no longer hide the live one, and a new goal retires the previous run's cards. Closing a run at its Accept withdraws that revision and records "closed · not delivered". One revision number is shown everywhere. The open requirements card survives a restart, and opening the architecture review is `a` everywhere. The Accept ask names the revision. Cross-review texts state the real rule: a fresh independent session, another provider preferred.

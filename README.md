@@ -17,6 +17,13 @@ separate Git worktrees, and you follow the run and review the architecture on th
 
 </div>
 
+## New in v0.7.4
+
+- Large repositories: project files are read within the time limit, and the search index is much
+  smaller and no longer blocks queries. It rebuilds once after you upgrade.
+- Accepted architectures over 128 KiB are read instead of refused.
+- `MARSHAL_WEB_OPEN=0` also keeps the architecture tab closed.
+
 ## New in v0.7.3
 
 - `/marshal close` always answers, and a second close closes without delivering.
@@ -48,7 +55,7 @@ separate Git worktrees, and you follow the run and review the architecture on th
   guarantees. Delivery still requires your architecture acceptance and a passing final check.
 - Chat leaves out internal memory requests, and ordinary messages are excluded from memory suggestions.
 
-[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md)
+[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md)
 
 ## Quick start
 
@@ -313,7 +320,7 @@ terminal to answer. Set these variables in front of `sh` to change that:
 | Variable | Effect | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | release tag to install, for example `v0.7.3` | latest release |
+| `MARSHAL_VERSION` | release tag to install, for example `v0.7.4` | latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | leave shell startup files alone and print the `PATH` line instead | edit the file |
 | `MARSHAL_INSTALL_DEPS=0` | only report a missing Git or tmux, never install it | install it |
 | `MARSHAL_INSTALL_YES=1` | answer yes to the installer's questions (still no `sudo` without a terminal) | ask |
