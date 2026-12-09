@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Manual: a dependency the planner guessed no longer traps a task.** `/marshal after <task> <task>...|none` (or "order-2 does not need order-1" in the chat) sets the tasks a task waits for; until now only a drop could remove one.
+- **Manual: a dependency the planner guessed no longer traps a task.** `/marshal after <task> <task>...|none` (or "order-2 does not need order-1" in the chat) sets the tasks a task waits for; until now only a drop could remove one. A file you add to a task (by `/marshal files` or a return that names it) and your notes are told to the worker as overriding the planner's older "touch no other file" instructions, so the brief no longer contradicts what the hand-in is checked against.
 
 - **`marshal doctor` warns before the first build when Git has no user.name or user.email** and prints the two commands that set them; until now a Manual build was refused only at dispatch.
 

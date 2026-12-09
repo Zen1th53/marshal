@@ -115,6 +115,18 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 			changed = append(changed, "-"+f)
 		}
 	}
+	var added []string
+	for _, c := range changed {
+		if f, ok := strings.CutPrefix(c, "+"); ok {
+			added = append(added, f)
+		}
+	}
+	if len(added) > 0 {
+		// The planner's instructions may still say "touch no other file":
+		// the owner's widening is told as overriding them, so the brief
+		// never contradicts the scope the hand-in is checked against.
+		t.Instructions = strings.TrimSpace(t.Instructions + "\n\nOwner's change (overrides any earlier instruction not to touch these files): you may also change " + strings.Join(added, ", ") + ".")
+	}
 	if len(t.Files) == 0 && !t.OpenScope {
 		return "", errors.New("a task needs at least one file it may change")
 	}
@@ -151,7 +163,7 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		changed = append(changed, "instructions")
 	}
 	if note := strings.TrimSpace(edit.Note); note != "" {
-		t.Instructions = strings.TrimSpace(t.Instructions + "\n\nOwner's note: " + note)
+		t.Instructions = strings.TrimSpace(t.Instructions + "\n\nOwner's note (overrides anything above that contradicts it): " + note)
 		changed = append(changed, "note")
 	}
 	for _, dep := range edit.RemoveDependsOn {

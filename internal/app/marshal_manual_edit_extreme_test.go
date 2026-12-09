@@ -142,3 +142,25 @@ func TestManualOwnerEditSetsAndClearsDependencies(t *testing.T) {
 		t.Fatalf("unknown dependency = %v", err)
 	}
 }
+
+// Live check: the planner's instructions said "touch no other file"; a file
+// the owner adds is told to the worker as overriding that, so the brief and
+// the scope gate never disagree.
+func TestManualOwnerEditTellsTheWorkerTheWideningOverrides(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service := manualOrderProject(t, func() bool { return true })
+	order := placeManualOrder(t, ctx, r, service, "RUN-widen", ManualOrder{Instructions: "Create order-1.txt. Do not touch any other file (including tests).", Files: []string{"order-1.txt"}, Acceptance: []string{"order-1.txt exists"}, Check: "test -f order-1.txt"})
+	if _, err := r.ManualEditTask(ctx, service, order.RunID, order.TaskID, ManualTaskEdit{AddFiles: []string{"order-1_test.txt"}, Note: "add a test file"}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := service.Snapshot(ctx, order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := run.Tasks[taskIndex(run, order.TaskID)].Instructions
+	for _, want := range []string{"Owner's change (overrides any earlier instruction not to touch these files): you may also change order-1_test.txt.", "Owner's note (overrides anything above that contradicts it): add a test file"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("instructions lack %q:\n%s", want, got)
+		}
+	}
+}
