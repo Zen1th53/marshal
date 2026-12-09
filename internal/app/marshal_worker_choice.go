@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter/claude"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -119,13 +120,15 @@ func resolveWorkerChoice(provider string, catalog providers.Catalog, modelName, 
 	for _, m := range catalog.Models {
 		ids = append(ids, m.ID)
 	}
+	if modelName == "" && catalog.Default != "" {
+		resolved, err := resolveWorkerChoice(provider, catalog, catalog.Default, effort, false)
+		resolved.Model = ""
+		return resolved, err
+	}
 	if modelName == "" {
-		// An effort alone goes to the model the provider itself runs.
+		// Without a reported default, the CLI selects its own model.
 		var known []string
 		for _, m := range catalog.Models {
-			if catalog.Default != "" && m.ID != catalog.Default {
-				continue
-			}
 			for _, e := range m.Efforts {
 				if !slices.Contains(known, e) {
 					known = append(known, e)
@@ -251,30 +254,15 @@ func (s *MarshalService) ownerWorkerChoice(ctx context.Context, provider, modelN
 	return s.ResolveWorkerChoice(ctx, provider, modelName, effort)
 }
 
-// dispatchWorkerChoice keeps a task's own selection, filling any missing
-// model from the owner's default. Governed tasks use their approved binding.
+// dispatchWorkerChoice keeps the model and effort validated for this task.
 func (s *MarshalService) dispatchWorkerChoice(ctx context.Context, policy marshal.Settings, t marshal.Task) *marshal.WorkerChoice {
 	if t.Mode != marshal.Native {
 		return nil
 	}
-	choice := t.WorkerChoiceFor(t.Worker)
-	if choice != nil && choice.ModelArg != "" {
+	if choice := t.WorkerChoiceFor(t.Worker); choice != nil {
 		return choice
 	}
-	defaults := s.defaultWorkerChoice(ctx, policy, t.Worker)
-	if choice == nil {
-		return defaults
-	}
-	if defaults != nil && defaults.ModelArg != "" {
-		if combined, err := s.ResolveWorkerChoice(ctx, t.Worker, defaults.Model, choice.Effort); err == nil && combined != nil {
-			return combined
-		}
-		// Keep the explicit effort as the launch argument.
-		combined := *choice
-		combined.Model, combined.ModelArg = defaults.Model, defaults.ModelArg
-		return &combined
-	}
-	return choice
+	return s.defaultWorkerChoice(ctx, policy, t.Worker)
 }
 
 // workerEffortArgs adds the task's effort to a native worker's command line
@@ -331,7 +319,7 @@ func (s *MarshalService) manualOrderChoice(ctx context.Context, order ManualOrde
 		settings := s.projectSettingsSnapshot(ctx, marshal.DefaultSettings())
 		var allowed []string
 		for _, name := range workers {
-			if draftAssignableWorker(name) && settings.ProviderEnabled(name) && name == marshal.WorkerProviderID(name) {
+			if providerspec.IsWorker(name) && settings.ProviderEnabled(name) {
 				allowed = append(allowed, name)
 			}
 		}

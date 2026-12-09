@@ -190,6 +190,7 @@ func (n Native) launch(ctx context.Context, req Request, env []string) (*Handle,
 // barrier and registers the key in its environment for rediscovery.
 func (n Native) start(ctx context.Context, req Request, env []string, heldKey string) (*Handle, *HeldStart, error) {
 	held := heldKey != ""
+	env = workerenv.PinWorkerEnv(ctx, n.Provider, env)
 	argv := n.Args(req)
 	cleanup := func() {}
 	if n.ConfigureLaunch != nil {

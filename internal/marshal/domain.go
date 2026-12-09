@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/verification"
@@ -260,9 +261,7 @@ func (s Settings) validateDisabledProviders() error {
 	}
 	seen := map[string]bool{}
 	for _, id := range s.DisabledProviderList() {
-		switch id {
-		case "codex", "claude", "agy", "opencode":
-		default:
+		if !providerspec.IsWorker(id) {
 			return fmt.Errorf("invalid disabled provider: %s", id)
 		}
 		if seen[id] {
@@ -1080,7 +1079,13 @@ type VerifierEvidence struct {
 }
 
 // DefaultProviderOrder is the fallback preference shared by every runtime role.
-func DefaultProviderOrder() []string { return []string{"codex", "claude", "agy", "opencode"} }
+func DefaultProviderOrder() []string {
+	order := providerspec.WorkerIDs()
+	i := slices.Index(order, "codex")
+	copy(order[1:i+1], order[:i])
+	order[0] = "codex"
+	return order
+}
 
 // TaskMoves returns a copy of the task lifecycle table TransitionTask checks.
 func TaskMoves() map[TaskState][]TaskState {

@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
-
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
@@ -100,12 +101,42 @@ func (w *Workspace) observeHostCodexAccount(ctx context.Context) {
 	}
 }
 
-// syncPlannerCodexHome reads the host immediately before preparing a local
-// planner. The same environment drives auth, history and the launch command.
-func (w *Workspace) syncPlannerCodexHome(ctx context.Context) error {
-	if w.hostCodexAccount == nil {
-		return nil
+// plannerCodexHome resolves the selected account once for this launch.
+func (w *Workspace) plannerCodexHome(ctx context.Context, provider, root string) (string, error) {
+	if canonicalNeutralProvider(provider) != "codex" {
+		return "", nil
 	}
-	_, err := w.readHostCodexAccount(ctx, "")
-	return err
+	home := os.Getenv("CODEX_HOME")
+	if w.hostCodexAccount != nil {
+		state, err := w.readHostCodexAccount(ctx, "")
+		if err != nil {
+			return "", err
+		}
+		home = state.Home
+	}
+	return codexHomeIn(root, home)
+}
+
+func codexHomeIn(root, home string) (string, error) {
+	return providerspec.Must("codex").StateDirIn(func(string) string { return home }, root)
+}
+
+func plannerCodexEnv(env []string, home string) []string {
+	if home == "" {
+		return env
+	}
+	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
+		return strings.HasPrefix(entry, "CODEX_HOME=")
+	})
+	return append(env, "CODEX_HOME="+home)
+}
+
+func codexHomeFromEnv(root string, env []string) string {
+	for i := len(env) - 1; i >= 0; i-- {
+		if value, ok := strings.CutPrefix(env[i], "CODEX_HOME="); ok {
+			home, _ := codexHomeIn(root, value)
+			return home
+		}
+	}
+	return ""
 }

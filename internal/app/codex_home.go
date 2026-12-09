@@ -165,9 +165,6 @@ func (s *PollingService) useCodexHomeLocked(i int) {
 	if s.setCodexHome != nil {
 		s.setCodexHome(s.codexActive)
 	}
-	// A cooldown recorded after Codex's own limit message belongs to the
-	// account that was in use, not to the one in use now.
-	providerHealth.clearCodexQuota()
 	if s.runtime != nil {
 		s.runtime.codexHomeChanged(s.codexActive)
 	}

@@ -1,10 +1,14 @@
 package architecturecodec
 
-import "errors"
+import (
+	"errors"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+)
 
 // BuilderProviders are the providers an owner may choose to build a part,
 // in the order the browser lists them.
-var BuilderProviders = []string{"claude", "codex", "agy", "opencode"}
+var BuilderProviders = providerspec.WorkerIDs()
 
 // ValidateBuilders checks a builders object against the architecture's
 // component IDs: every key is a component, every value a provider.
@@ -19,16 +23,12 @@ func ValidateBuilders(builders map[string]any, architecture map[string]any) erro
 			}
 		}
 	}
-	known := map[string]bool{}
-	for _, provider := range BuilderProviders {
-		known[provider] = true
-	}
 	for key, value := range builders {
 		if !ids[key] {
 			return errors.New("architecture builders name an unknown part")
 		}
 		provider, ok := value.(string)
-		if !ok || !known[provider] {
+		if !ok || !providerspec.IsWorker(provider) {
 			return errors.New("architecture builder is not a known provider")
 		}
 	}

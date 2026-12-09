@@ -762,3 +762,42 @@ func TestProviderLimitReasonRedactsPathsAndEmailBeforeTruncation(t *testing.T) {
 		t.Fatalf("truncated reason exposes an email prefix: %q", reason)
 	}
 }
+
+func TestLateCodexQuotaFailureCoolsOnlyLaunchHome(t *testing.T) {
+	ResetProviderCooldowns()
+	t.Cleanup(ResetProviderCooldowns)
+	homeA, homeB := t.TempDir(), t.TempDir()
+	t.Setenv("CODEX_HOME", homeA)
+
+	s, _ := marshalFixture(t, 1)
+	startIntegrityRun(t, s, marshal.Budget{})
+	ctx := t.Context()
+	run, rev, err := s.load(ctx, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Tasks[0].Worker, run.Tasks[0].Mode = "codex", marshal.Governed
+	if err := s.save(ctx, "run", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	s.GovernedDrivers = map[string]driver.Driver{
+		"codex": &extremeMockDriver{mode: marshal.Governed, errMsg: "rate limit exceeded: retry after 60s"},
+		"agy":   &extremeMockDriver{mode: marshal.Governed},
+	}
+	s.Drivers = s.GovernedDrivers
+	dispatch, err := s.Dispatch(ctx, "run", "a", "implement feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", homeB)
+	if _, err := s.CollectHandIn(ctx, "run", dispatch); err != nil {
+		t.Fatal(err)
+	}
+	if isProviderUnavailable("codex", s.clock()) {
+		t.Fatal("the failure on A cooled down B")
+	}
+	t.Setenv("CODEX_HOME", homeA)
+	if !isProviderUnavailable("codex", s.clock()) {
+		t.Fatal("A's cooldown was lost")
+	}
+}

@@ -280,7 +280,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 	}
 	args = append(args, "-")
 
-	args, env, cleanup, err := sessionmcp.Configure(ctx, "codex", args, workerenv.Host(os.Environ()))
+	args, env, cleanup, err := sessionmcp.Configure(ctx, "codex", args, workerenv.PinWorkerEnv(ctx, "codex", workerenv.Host(os.Environ())))
 	if err != nil {
 		return adapter.Result{}, err
 	}

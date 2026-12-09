@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/plan"
 )
 
@@ -113,7 +114,7 @@ func decodeDraftRejection(err error) error {
 // knownWorkerName is worker when it is one of the providers the runtime
 // knows, so a reason may name it; "" for anything else.
 func knownWorkerName(worker string) string {
-	if slices.Contains([]string{"codex", "claude", "agy", "opencode"}, worker) {
+	if providerspec.IsWorker(worker) {
 		return worker
 	}
 	return ""

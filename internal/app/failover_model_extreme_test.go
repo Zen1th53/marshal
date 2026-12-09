@@ -163,6 +163,12 @@ func TestCodexModelBucketSwitchKeepsInfrastructureCooldown(t *testing.T) {
 	now := time.Now()
 	var switched []string
 	service, jobs := codexHomeService(t, true, &switched)
+	t.Setenv("CODEX_HOME", jobs[0].Home)
+	recordSwitch := service.setCodexHome
+	service.setCodexHome = func(home string) {
+		setProcessCodexHome(home)
+		recordSwitch(home)
+	}
 	const model = "gpt-5.3-codex-spark"
 	a, b := codexHomeQuota(jobs[0].Label, 70, now), codexHomeQuota(jobs[1].Label, 0, now)
 	a.Windows = append(a.Windows, usage.Window{LimitID: "spark", LimitModel: model, LeftPercent: 0, ResetsAt: now.Add(time.Hour)})

@@ -33,7 +33,7 @@ func (s *MarshalService) candidateModel(ctx context.Context, worker string, now 
 // can be used for the quota decision and the launch request.
 func (s *MarshalService) dispatchModel(ctx context.Context, run marshal.Run, t marshal.Task, policy marshal.Settings, now time.Time) providerDispatch {
 	choice := s.dispatchWorkerChoice(ctx, policy, t)
-	if choice != nil && choice.ModelArg != "" {
+	if choice != nil && (choice.ModelArg != "" || choice.EffortArg != "") {
 		return providerDispatch{model: choice.ModelArg, choice: choice}
 	}
 	if s.Store != nil {

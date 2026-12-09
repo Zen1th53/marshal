@@ -75,7 +75,7 @@ func plainTaskState(state marshal.TaskState) string {
 // ownerChoseWorker reports a task whose current worker is the provider the
 // owner gave it with a reassignment.
 func ownerChoseWorker(t marshal.Task) bool {
-	return t.OwnerWorker != "" && marshalHarnessName(t.OwnerWorker) == marshalHarnessName(t.Worker)
+	return t.HasOwnerWorker()
 }
 
 // ownerCanReassign reports whether /marshal reassign applies to t as it is:
@@ -161,10 +161,12 @@ func restoreOwnerWorkers(run *marshal.Run, recorded map[string]string) bool {
 	return changed
 }
 
+const ownerWorkerCacheLimit = 128
+
 // ownerWorkerRecord keeps, per run, the owner's choices read from the run's
 // decisions (recordedOwnerWorkers), so a run is not read again on every
 // snapshot. It belongs to one Runtime (one store). An entry is forgotten
-// whenever a reassignment is recorded for its run.
+// whenever a reassignment is recorded for its run or the cache needs room.
 type ownerWorkerRecord struct {
 	mu   sync.Mutex
 	runs map[string]map[string]string
@@ -188,6 +190,12 @@ func (c *ownerWorkerRecord) set(runID string, recorded map[string]string) {
 	defer c.mu.Unlock()
 	if c.runs == nil {
 		c.runs = map[string]map[string]string{}
+	}
+	if _, exists := c.runs[runID]; !exists && len(c.runs) >= ownerWorkerCacheLimit {
+		for cachedRun := range c.runs {
+			delete(c.runs, cachedRun)
+			break
+		}
 	}
 	c.runs[runID] = recorded
 }

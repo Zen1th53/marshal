@@ -55,7 +55,7 @@ func TestWorkerChoiceUnknownModelOrEffortIsRefusedWithAllowedValues(t *testing.T
 		{"codex", "gpt-6.2-sol", "high", "gpt-6.2-sol", "high"},
 		{"codex", "gpt-6.2-astra", "", "gpt-6.2-astra", ""},
 		{"codex", "GPT 6.2 Sol", "", "gpt-6.2-sol", ""},
-		{"codex", "", "low", "", "low"},
+		{"codex", "", "low", "gpt-6.2-sol", "low"},
 		{"claude", "opus", "MEDIUM", "opus", "medium"},
 		// agy names the effort inside the model: the two name one model.
 		{"agy", "gemini-4-neon", "high", "gemini-4-neon-high", ""},
@@ -81,7 +81,7 @@ func TestWorkerChoiceUnknownModelOrEffortIsRefusedWithAllowedValues(t *testing.T
 		{"codex", "gpt-9", "", []string{`codex does not offer model "gpt-9"`, "it offers: gpt-6.2-sol, gpt-6.2-astra"}},
 		{"codex", "gpt-9", "high", []string{`codex does not offer model "gpt-9"`, "gpt-6.2-sol, gpt-6.2-astra"}},
 		{"codex", "gpt-6.2-astra", "high", []string{`codex gpt-6.2-astra does not know effort "high"`, "it knows: low, medium"}},
-		{"codex", "", "extreme", []string{`codex does not know effort "extreme"`, "it knows: low, medium, high"}},
+		{"codex", "", "extreme", []string{`codex gpt-6.2-sol does not know effort "extreme"`, "it knows: low, medium, high"}},
 		{"claude", "sonnet-9", "medium", []string{`claude does not offer model "sonnet-9"`, "it offers: sonnet-5.5, opus"}},
 		{"agy", "gemini-4-neon", "low", []string{`agy does not offer model "gemini-4-neon"`, "gemini-4-neon-high"}},
 		{"opencode", "ollama/qwen3:latest", "high", []string{"opencode ollama/qwen3:latest has no effort setting", `effort "high" was not set`}},
@@ -351,5 +351,47 @@ func TestWorkerChoiceClaudeSonnetAndAgyModelOnlyDefaults(t *testing.T) {
 	agy, err := service.ownerWorkerChoice(t.Context(), "agy", "gemini-4-neon", "")
 	if err != nil || agy == nil || agy.ModelArg != "gemini-4-neon-high" || agy.Effort != "high" || agy.EffortArg != "" {
 		t.Fatalf("agy model-only choice = %+v, %v", agy, err)
+	}
+}
+
+func TestManualOrderAcceptsAgyWorker(t *testing.T) {
+	ctx, r, service := manualOrderRuntime(t)
+	service.Drivers["agy"] = manualTestWorker{driver.Governed{Provider: "agy"}}
+	service.WorkerModels = fakeWorkerModels
+	order := manualOrderFor("order-1")
+	order.Provider, order.Model, order.Effort = "agy", "gemini-4-neon", "high"
+	choice, err := service.manualOrderChoice(ctx, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order.worker = choice
+	draft, _, err := r.manualOrderDraft(ctx, service, model.GoalContract{}, order, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := draft.Tasks[0]
+	if task.Mode != marshal.Native || task.Worker != "agy" || task.OwnerWorker != "agy" || task.WorkerChoice == nil || task.WorkerChoice.ModelArg != "gemini-4-neon-high" {
+		t.Fatalf("AGY order assignment = %+v, choice = %+v", task, task.WorkerChoice)
+	}
+}
+
+func TestEffortOnlyOrderKeepsValidatedCLIDefaultModel(t *testing.T) {
+	s := &MarshalService{
+		Drivers: map[string]driver.Driver{"codex": manualTestWorker{}},
+		WorkerModels: func(context.Context, string) (providers.Catalog, error) {
+			return providers.Catalog{Default: "cli-default", Models: []providers.Model{
+				{ID: "cli-default", Efforts: []string{"high"}},
+				{ID: "gpt-6.2-sol", Efforts: []string{"medium"}},
+			}}, nil
+		},
+	}
+	ctx := t.Context()
+	choice, err := s.manualOrderChoice(ctx, ManualOrder{Provider: "codex", Effort: "high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := marshal.Task{Worker: "codex", Mode: marshal.Native, WorkerChoice: choice}
+	if got := s.dispatchWorkerChoice(ctx, marshal.DefaultSettings(), task); got == nil || got.ModelArg != "cli-default" || got.EffortArg != "high" {
+		t.Fatalf("dispatch choice = %+v", got)
 	}
 }

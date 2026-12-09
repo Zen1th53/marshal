@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -125,5 +127,39 @@ func TestCodexSwitchLeavesOldPreflightEvidenceBehind(t *testing.T) {
 	t.Setenv("CODEX_HOME", "/new/home")
 	if _, ok := GetAuthPreflightObservation("codex", 0); ok || w.v2AuthUnavailable()["codex"] != "" {
 		t.Fatal("the new account inherited the original home’s sign-out")
+	}
+}
+
+func TestTmuxChatUsesSelectedCodexHomeAndKeepsOpaqueBinding(t *testing.T) {
+	root, homeA, homeB := t.TempDir(), t.TempDir(), t.TempDir()
+	history := filepath.Join(homeA, "sessions", "rollout-chat.jsonl")
+	if err := os.MkdirAll(filepath.Dir(history), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(history, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	env := plannerCodexEnv(nil, homeA)
+	if err := saveChatBinding(root, chatBinding{Provider: "codex", Env: env, SessionID: "chat", HistoryPath: history}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(statepath.Path(root, "tmux-chat.json"))
+	if err != nil || strings.Contains(string(data), homeA) || strings.Contains(string(data), "CODEX_HOME=") {
+		t.Fatalf("binding exposed the Codex home: %s, %v", data, err)
+	}
+	saved := loadChatBinding(root)
+	if id, path := saved.plannerSessionFor("codex", root, homeA, marshalChatPolicy{}); id != "chat" || path != history {
+		t.Fatalf("same-account resume = %q, %q", id, path)
+	}
+	t.Setenv("CODEX_HOME", homeB)
+	selected, err := (&Workspace{}).plannerCodexHome(t.Context(), "codex", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := saved.plannerSessionFor("codex", root, selected, marshalChatPolicy{}); id != "" {
+		t.Fatalf("resumed account A from B: %q", id)
+	}
+	if env := plannerCodexEnv(env, selected); codexHomeFromEnv(root, env) != homeB {
+		t.Fatalf("launch environment = %v", env)
 	}
 }

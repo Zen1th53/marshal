@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 )
 
 // The inner payloads of marshal_proposal_submit and
@@ -76,7 +78,7 @@ var proposalFields = map[string]*node{
 	"model":         strMax(200),
 	"effort":        strMax(50),
 	"task_id":       strMax(200),
-	"target_worker": strMax(100),
+	"target_worker": enum(providerspec.WorkerIDs()...),
 	"fresh_session": boolean(),
 	"criteria":      str(),
 	// order fields: one owner order in Manual work mode. Which are required
@@ -141,6 +143,17 @@ func ProposalActionKeys(action string) (required, optional []string, ok bool) {
 	return required, optional, ok
 }
 
+func proposalField(action, key string) *node {
+	switch {
+	case action == "order" && key == "provider":
+		return enum(providerspec.WorkerIDs()...)
+	case action == "stage" && key == "value":
+		return strMax(MaxOrderTextBytes)
+	default:
+		return proposalFields[key]
+	}
+}
+
 // ProposalSchema is the JSON Schema of the marshal_proposal_submit proposal.
 func ProposalSchema() map[string]any {
 	props := map[string]any{}
@@ -164,6 +177,9 @@ func ProposalSchema() map[string]any {
 		b := map[string]any{
 			"properties":    map[string]any{"action": map[string]any{"enum": []string{action}}},
 			"propertyNames": map[string]any{"enum": names},
+		}
+		if action == "order" && slices.Contains(optional, "provider") {
+			b["properties"].(map[string]any)["provider"] = proposalField(action, "provider").schema()
 		}
 		if len(required) > 0 {
 			b["required"] = required
@@ -195,12 +211,7 @@ func ValidateProposal(raw []byte) error {
 	allowed := append(append([]string{"action"}, required...), optional...)
 	shape := obj(map[string]*node{}, append([]string{"action"}, required...)...)
 	for _, k := range allowed {
-		shape.props[k] = proposalFields[k]
-		if action == "stage" && k == "value" {
-			// A stage's value is the owner's text (a plan request, a return
-			// reason); it is bounded like an order's instructions.
-			shape.props[k] = strMax(MaxOrderTextBytes)
-		}
+		shape.props[k] = proposalField(action, k)
 	}
 	if err := shape.check("proposal", m); err != nil {
 		return fmt.Errorf("%w (action %q takes %s)", err, action, strings.Join(allowed, ", "))

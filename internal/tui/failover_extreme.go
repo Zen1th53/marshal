@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
@@ -22,19 +23,13 @@ func parseFailoverOrder(raw string) ([]string, error) {
 	normalized := replacer.Replace(raw)
 	parts := strings.Split(normalized, ",")
 	var result []string
-	validProviders := map[string]bool{
-		"codex":    true,
-		"agy":      true,
-		"claude":   true,
-		"opencode": true,
-	}
 	for _, p := range parts {
 		trimmed := strings.ToLower(strings.TrimSpace(p))
 		if trimmed == "" {
 			continue
 		}
-		if !validProviders[trimmed] {
-			return nil, fmt.Errorf("invalid provider %q in failover order (supported: codex, agy, claude, opencode)", trimmed)
+		if !providerspec.IsWorker(trimmed) {
+			return nil, fmt.Errorf("invalid provider %q in failover order (supported: %s)", trimmed, strings.Join(providerspec.WorkerIDs(), ", "))
 		}
 		if slices.Contains(result, trimmed) {
 			return nil, fmt.Errorf("duplicate provider %q in failover order", trimmed)

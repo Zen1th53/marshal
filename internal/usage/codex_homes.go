@@ -2,6 +2,7 @@ package usage
 
 import (
 	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -137,6 +138,14 @@ func CodexHomes(userHome, active string) []CodexHome {
 		add(x.home)
 	}
 	return homes
+}
+
+// CodexHomeID identifies a resolved state directory without exposing its path.
+func CodexHomeID(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(resolvedDir(dir))))
 }
 
 // CodexHomeByLabel is the listed home shown as label ("~/.codex-2"), the

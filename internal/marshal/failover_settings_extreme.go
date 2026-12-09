@@ -5,6 +5,8 @@ package marshal
 import (
 	"fmt"
 	"strings"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 )
 
 type failoverSettings struct {
@@ -49,9 +51,7 @@ func (s Settings) validateFailoverSettings() error {
 	}
 	seen := map[string]bool{}
 	for _, p := range s.EffectiveFailoverOrder() {
-		switch p {
-		case "codex", "agy", "claude", "opencode":
-		default:
+		if !providerspec.IsWorker(p) {
 			return fmt.Errorf("invalid failover provider: %s", p)
 		}
 		if seen[p] {

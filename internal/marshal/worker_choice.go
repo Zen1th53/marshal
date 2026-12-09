@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 )
 
 // WorkerChoice is the model and effort one task's worker runs with. The
@@ -84,8 +86,10 @@ func ParseWorkerSpec(spec string) (provider, model, effort string, err error) {
 	return provider, model, effort, nil
 }
 
-// WorkerDefaultProviders are the providers that have owner defaults.
-var WorkerDefaultProviders = []string{"claude", "codex", "agy", "opencode"}
+// HasOwnerWorker reports whether the task is still assigned to its owner-pinned provider.
+func (t Task) HasOwnerWorker() bool {
+	return t.OwnerWorker != "" && WorkerProviderID(t.OwnerWorker) == WorkerProviderID(t.Worker)
+}
 
 // builtinWorkerDefaults are the defaults until the owner sets his own.
 // OpenCode has none until chosen.
@@ -160,7 +164,7 @@ func workerDefaultEntry(list, id string) (string, bool) {
 
 func setWorkerDefaultEntry(list, provider, value string) (string, error) {
 	id := WorkerProviderID(provider)
-	if !slices.Contains(WorkerDefaultProviders, id) {
+	if !providerspec.IsWorker(id) {
 		return list, fmt.Errorf("unknown provider %q", provider)
 	}
 	value = strings.TrimSpace(value)

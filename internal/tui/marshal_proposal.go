@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,8 +16,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/google/uuid"
-
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -26,6 +24,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/google/uuid"
 )
 
 const marshalProposalPrefix = "MARSHAL_PROPOSAL "
@@ -217,9 +217,7 @@ func parseMarshalProposalRaw(line string) (marshalProposal, error) {
 		}) {
 			return p, invalid
 		}
-		if p.targetWorker == "" || len(p.targetWorker) > 100 || strings.ContainsFunc(p.targetWorker, func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_'
-		}) {
+		if !providerspec.IsWorker(p.targetWorker) {
 			return p, invalid
 		}
 		// model and effort are optional; an effort needs its model named.
@@ -589,7 +587,7 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	// Scope and Reason are plain sentences for the operator; every technical
 	// value (IDs, revisions, digests) goes to Detail, which is never rendered.
 	scope, reason := marshalRunProposalPopupText(p, run)
-	ownerConfirmation := p.changesWorkerModel(run)
+	ownerConfirmation := p.needsOwnerWorkerApproval(run)
 	if p.action == "approve" || p.action == "amend-approve" {
 		var verdict marshal.Readiness
 		if p.imported != nil {
@@ -830,8 +828,8 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 		if err != nil || (p.action != "deliver" && !replay && marshalRunProposalBinding(record.Value.PlanVersion, record.Revision, pending) != binding) || (p.action == "deliver" && record.Value.ApprovalScopeDigest != req.ApprovalBinding) {
 			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalStaleBindingRefusal(errors.New("Marshal proposal expired")))
 		}
-		if (automatic || !isOwnerActionContext(ctx)) && p.changesWorkerModel(record.Value) {
-			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalAuthRefusal(errors.New("only the owner can change a task's model or effort")))
+		if (automatic || !isOwnerActionContext(ctx)) && p.needsOwnerWorkerApproval(record.Value) {
+			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalAuthRefusal(errors.New("only the owner can change a task's pinned provider, model or effort")))
 		}
 		if p.action == "approve" || p.action == "amend-approve" {
 			if p.imported != nil {
@@ -937,7 +935,7 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 	return err
 }
 
-func (p marshalProposal) changesWorkerModel(run marshal.Run) bool {
+func (p marshalProposal) needsOwnerWorkerApproval(run marshal.Run) bool {
 	if p.action != "reassign" {
 		return false
 	}
@@ -947,7 +945,7 @@ func (p marshalProposal) changesWorkerModel(run marshal.Run) bool {
 	for _, t := range run.Tasks {
 		if t.PlanTaskID == p.taskID {
 			modelName, effort := t.WorkerModelEffort()
-			return marshal.WorkerProviderID(p.targetWorker) != marshal.WorkerProviderID(t.Worker) && (modelName != "" || effort != "")
+			return marshal.WorkerProviderID(p.targetWorker) != marshal.WorkerProviderID(t.Worker) && (t.HasOwnerWorker() || modelName != "" || effort != "")
 		}
 	}
 	return false

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"maps"
 	"slices"
 	"sort"
@@ -16,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
@@ -294,6 +294,7 @@ func (s *MarshalService) saveManualTaskDraft(ctx context.Context, runID string, 
 		// task that has started is not a change to it.
 		if ownerChoseWorker(run.Tasks[i]) {
 			task.Worker, task.OwnerWorker = run.Tasks[i].Worker, run.Tasks[i].OwnerWorker
+			task.WorkerChoice = run.Tasks[i].WorkerChoiceFor(task.Worker)
 		}
 		if run.Tasks[i].State == marshal.Queued {
 			combined.Tasks[i] = task
@@ -452,18 +453,18 @@ func manualOrderScope(ctx context.Context, repo string) ([]string, error) {
 func manualOrderWorker(s *MarshalService) (string, []string) {
 	var workers []string
 	for name := range s.Drivers {
-		workers = append(workers, name)
+		if s.Drivers[name] != nil && s.Drivers[name].Mode() == marshal.Native {
+			workers = append(workers, name)
+		}
 	}
 	sort.Strings(workers)
-	for _, name := range append([]string{s.ModelProvider}, "codex", "claude", "opencode", "agy") {
-		if name != "" && slices.Contains(workers, name) && draftAssignableWorker(name) {
+	for _, name := range append([]string{marshal.WorkerProviderID(s.ModelProvider)}, marshal.DefaultProviderOrder()...) {
+		if slices.Contains(workers, name) {
 			return name, workers
 		}
 	}
-	for _, name := range workers {
-		if draftAssignableWorker(name) {
-			return name, workers
-		}
+	if len(workers) != 0 {
+		return workers[0], workers
 	}
 	return "", workers
 }

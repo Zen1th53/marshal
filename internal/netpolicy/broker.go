@@ -1,6 +1,7 @@
 package netpolicy
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -11,7 +12,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
-	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"math/big"
 	"net"
 	"os"
@@ -19,6 +19,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
 var ErrCredentialBroker = errors.New("credential broker unavailable; governed provider work refused")
@@ -66,6 +69,11 @@ func brokerProfile(provider, model string) (envKey, header, host string) {
 // auth file is ever copied or written. Codex refresh uses a fixed host CLI
 // protocol; Claude only rechecks sign-in maintained by the native host session.
 func LoadCredentialBroker(provider, model string) (*CredentialBroker, error) {
+	return LoadWorkerCredentialBroker(context.Background(), provider, model)
+}
+
+// LoadWorkerCredentialBroker loads credentials for the account bound to the worker.
+func LoadWorkerCredentialBroker(ctx context.Context, provider, model string) (*CredentialBroker, error) {
 	if b, handled, err := privateNativeBroker(provider, model); handled {
 		return b, err
 	}
@@ -76,7 +84,7 @@ func LoadCredentialBroker(provider, model string) (*CredentialBroker, error) {
 	secret := os.Getenv(key)
 	if (provider == "codex" || provider == "claude") && secret == "" {
 		spec := providerspec.Must(provider)
-		dir, _, err := spec.StateDir(nil)
+		dir, _, err := spec.StateDir(workerenv.WorkerGetenv(ctx))
 		if err != nil {
 			return nil, ErrCredentialBroker
 		}

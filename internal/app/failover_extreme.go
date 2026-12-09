@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 var defaultFailoverOrder = providerFallbackOrder
@@ -328,7 +328,7 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 	policy := s.projectSettingsSnapshot(context.WithoutCancel(ctx), run.Settings)
 	sameProvider := false
 	if limitedModel != "" {
-		markModelLimited(currentWorker, limitedModel, reason, until)
+		providerHealth.markForHome(modelHealthKey(currentWorker, limitedModel), dispatch.codexHomeID, reason, until)
 		if policy.ProviderEnabled(currentWorker) {
 			if other := s.dispatchModel(ctx, run, *t, policy, now).model; other != "" && other != limitedModel && !modelLimited(currentWorker, other, now) {
 				sameProvider = true
@@ -337,7 +337,7 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 	}
 	if !sameProvider {
 		// Mark limited provider unavailable until cooldown
-		markProviderUnavailable(currentWorker, until)
+		providerHealth.markForHome(currentWorker, dispatch.codexHomeID, "provider limit", until)
 	}
 
 	drivers := s.Drivers

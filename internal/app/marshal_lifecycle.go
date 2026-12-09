@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/execution"
@@ -25,17 +26,20 @@ import (
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/usage"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"github.com/Zen1th53/marshal/internal/worker"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 type MarshalDispatch struct {
-	Driver   driver.Driver
-	Handle   *driver.Handle
-	TaskID   string
-	Started  time.Time
-	Deadline time.Time
+	Driver      driver.Driver
+	Handle      *driver.Handle
+	TaskID      string
+	Started     time.Time
+	Deadline    time.Time
+	codexHomeID string
 }
 
 func (s *MarshalService) Dispatch(ctx context.Context, runID, taskID, brief string) (MarshalDispatch, error) {
@@ -268,7 +272,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 	}
 	modelName := providerAdmission.model
-	if modelName == "" {
+	if modelName == "" && (providerAdmission.choice == nil || providerAdmission.choice.EffortArg == "") {
 		if route, ok := approvedPlan.Routes[t.PlanTaskID]; ok && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
 			modelName = route.Model
 		}
@@ -527,6 +531,13 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	launchTask := *t
 	launchTask.WorkerChoice = providerAdmission.choice
 	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks}
+	var codexHomeID string
+	if marshal.WorkerProviderID(t.Worker) == "codex" {
+		if home, err := providerspec.Must("codex").StateDirIn(nil, s.Repository); err == nil {
+			dispatchCtx = workerenv.WithCodexHome(dispatchCtx, home)
+			codexHomeID = usage.CodexHomeID(home)
+		}
+	}
 	var handle *driver.Handle
 	if s.LaunchSupervisor == nil || t.LaunchKey == "" {
 		handle, err = d.Launch(dispatchCtx, req)
@@ -581,7 +592,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		_ = d.Cancel(handle)
 		return MarshalDispatch{}, err
 	}
-	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline}, nil
+	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline, codexHomeID: codexHomeID}, nil
 }
 
 // restartTaskBranch sets a task's branch and worktree back to its base for a
@@ -1975,6 +1986,9 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	}
 	t := &run.Tasks[i]
 	sameWorker := marshalHarnessName(worker) == marshalHarnessName(t.Worker)
+	if !byOwner && !sameWorker && t.HasOwnerWorker() {
+		return errors.New("only the owner can change a task's pinned provider")
+	}
 	if command.SelfApproved {
 		modelName, effort := t.WorkerModelEffort()
 		if choice != nil || !sameWorker && (modelName != "" || effort != "") {

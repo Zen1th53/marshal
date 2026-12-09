@@ -188,6 +188,13 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	if w.runtime != nil {
 		root = w.runtime.ProjectRoot()
 	}
+	var plannerHome string
+	if len(marshalBrief) > 0 {
+		plannerHome, err = w.plannerCodexHome(ctx, provider, root)
+		if err != nil {
+			return "", marshalNotStarted(provider, err)
+		}
+	}
 	var watch *nativeHistoryWatch
 	if provider == "opencode" {
 		watch = newOpenCodeHistoryWatch(binary, root)
@@ -200,6 +207,9 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		historyPath, err := nativehistory.HistoryDir(nativehistory.Provider(provider), root)
 		if err != nil {
 			return "", err
+		}
+		if plannerHome != "" {
+			historyPath = filepath.Join(plannerHome, "sessions")
 		}
 		watch = newNativeHistoryWatch(historyPath, root)
 		watch.claude = provider == "claude"
@@ -472,7 +482,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		if err := scrubMarshalInboxes(root); err != nil {
 			return "", marshalNotStarted(provider, fmt.Errorf("retained briefing cleanup failed: %w", err))
 		}
-		resume, _ := loadChatBinding(root).sessionFor(provider, w.marshalChatPolicy(ctx))
+		resume, _ := loadChatBinding(root).plannerSessionFor(provider, root, plannerHome, w.marshalChatPolicy(ctx))
 		continuity := w.marshalContinuityBriefing(root, marshalBrief[0]) + chatHandoffBlock(root, provider, resume == "")
 		note, err := deliver(continuity, hiddenChannel(provider))
 		if err != nil {
@@ -493,6 +503,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		args = marshalChatViewArgs(provider, root, args)
 	}
 	args, briefingEnv, err := dir.launch(args)
+	briefingEnv = plannerCodexEnv(briefingEnv, plannerHome)
 	if err != nil {
 		if len(marshalBrief) > 0 {
 			return "", marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", redactedCause{err}))

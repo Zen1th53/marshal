@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/architecturecodec"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
@@ -33,7 +34,8 @@ const architectureLogicSchema = `{"type":"array","items":{"anyOf":[
 ]}}`
 const architectureConnectionProperties = `"id":{"type":"string"},"source":{"type":"string"},"target":{"type":"string"},"label":{"type":"string"},"protocol":{"type":"string"}`
 const architectureConnectionRequired = `"id","source","target","label","protocol"`
-const marshalArchitectureSchema = `{
+
+var marshalArchitectureSchema = `{
   "type":"object","additionalProperties":false,
   "properties":{
     "title":{"type":"string"},"purpose":{"type":"string"},"summary":{"type":"string"},
@@ -50,7 +52,7 @@ const marshalArchitectureSchema = `{
     "constraints":{"type":"array","items":{"type":"string"}},
     "assumptions":{"type":"array","items":{"type":"string"}},
     "workers":{"type":"array","items":{"type":"object","additionalProperties":false,
-      "properties":{"provider":{"type":"string","enum":["codex","claude","agy","opencode"]},"task":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"checks":{"type":"array","items":{"type":"string"}}},
+      "properties":{"provider":{"type":"string","enum":["` + strings.Join(marshal.DefaultProviderOrder(), `","`) + `"]},"task":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"checks":{"type":"array","items":{"type":"string"}}},
       "required":["provider","task","files","checks"]}}
   },
   "required":["title","purpose","summary","components","connections","constraints","assumptions","workers"]

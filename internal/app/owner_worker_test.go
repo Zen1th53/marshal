@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -348,5 +350,44 @@ func TestKeepOwnerWorkersCarriesOnlyALivePin(t *testing.T) {
 		if got := [2]string{task.Worker, task.OwnerWorker}; got != want[task.PlanTaskID] {
 			t.Fatalf("task %s: worker and owner's choice = %v, want %v", task.PlanTaskID, got, want[task.PlanTaskID])
 		}
+	}
+}
+
+func TestSelfApprovedReassignCannotChangeProviderPin(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	startIntegrityRun(t, s, marshal.Budget{})
+	ctx := t.Context()
+	run, rev, err := s.load(ctx, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Tasks[0].State = marshal.Escalated
+	run.Tasks[0].OwnerWorker = run.Tasks[0].Worker
+	if err := s.save(ctx, "run", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	auto := context.WithValue(ctx, runCommandCommitKey{}, marshal.RunCommand{SelfApproved: true})
+	if err := s.ReassignByOperator(auto, "run", "a", "codex", "switch worker"); err == nil || !strings.Contains(err.Error(), "only the owner") {
+		t.Fatalf("self-approved reassignment = %v", err)
+	}
+	after, err := s.Snapshot(ctx, "run")
+	if err != nil || !after.Tasks[0].HasOwnerWorker() || after.Tasks[0].Worker != run.Tasks[0].Worker {
+		t.Fatalf("provider pin changed: %+v, %v", after.Tasks, err)
+	}
+}
+
+func TestOwnerWorkerCacheBoundsRememberedRuns(t *testing.T) {
+	cache := &ownerWorkerRecord{}
+	for i := 0; i <= ownerWorkerCacheLimit*2; i++ {
+		cache.set(strconv.Itoa(i), map[string]string{"task": "agy"})
+	}
+	latest := strconv.Itoa(ownerWorkerCacheLimit * 2)
+	got, found := cache.get(latest)
+	if len(cache.runs) > ownerWorkerCacheLimit || !found || got["task"] != "agy" {
+		t.Fatalf("cache has %d runs and latest entry %v", len(cache.runs), got)
+	}
+	cache.forget(latest)
+	if _, found := cache.get(latest); found {
+		t.Fatal("forgotten entry remains cached")
 	}
 }
