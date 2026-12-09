@@ -261,7 +261,7 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
 td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); vertical-align: baseline; }
 tbody tr:last-child td { border-bottom: 0; }
-.tasks td:first-child a { font: 600 13px var(--mono); text-decoration: none; display: inline-block; min-height: 24px; }
+.tasks td:first-child a { text-decoration: none; }
 .tasks tr.sel td { background: var(--accent-bg); }
 .tasks tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 .tasks .st { white-space: nowrap; }
@@ -347,7 +347,7 @@ body.is-down main { opacity: 1; }
   .checks li { grid-template-columns: 5.6em minmax(0, 1fr); }
   .checks li > :nth-child(3), .checks li > :nth-child(4), .checks .hint { grid-column: 1 / -1; }
   .teamcards { grid-template-columns: minmax(0, 1fr); }
-  .tasks th:nth-child(3), .tasks td:nth-child(3) { display: none; }
+  .tasks th:nth-child(2), .tasks td:nth-child(2) { display: none; }
   .foot { padding: var(--space-1) var(--space-4) 88px; }
   .card { padding: var(--space-4); }
   .drawer { padding: var(--space-4); }
@@ -577,9 +577,7 @@ body.ar-full .side { display: none; }
 .st { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); vertical-align: baseline; }
 .tasks .st { white-space: normal; }
 .tasks td { vertical-align: middle; }
-.tasks th.num, .tasks td.num { padding-left: 0; width: 1%; }
 .tasks .el { font: 400 12px var(--mono); color: var(--dim); }
-.tasks td:nth-child(2) { min-width: 8em; }
 .stages li { white-space: nowrap; }
 
 /* Task detail. */
@@ -672,8 +670,7 @@ body.ar-full .side { display: none; }
 .proj { max-width: 100%; }
 .top-limits { flex: 1 0 100%; gap: var(--space-1) var(--space-5); }
 .top-limit, .top-limit .num { white-space: nowrap; }
-.tasks td:first-child a { display: inline-flex; align-items: center; }
-.tasks td:nth-child(3) { white-space: nowrap; }
+.tasks td:nth-child(2) { white-space: nowrap; }
 .facts .kv { grid-template-columns: 20em minmax(0, 1fr); }
 @media (max-width: 719px) { .facts .kv { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); } .facts .kv dd { margin-bottom: var(--space-3); } }
 
@@ -772,3 +769,26 @@ main:has(#s-settings:not([hidden])) { max-width: 1320px; }
 .tc-details summary { cursor: pointer; color: var(--muted); min-height: 28px; font-size: 13px; }
 .tc-details[open] summary { margin-bottom: var(--space-2); }
 .tc-details .quota { margin-top: var(--space-3); }
+
+/* Work: the task title first, the id small, the worker in words, the state as a chip with its time. */
+.tasks td { padding: var(--space-3); }
+.tasks .t-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
+.tasks .t-title { font-weight: 600; color: var(--text); flex: 0 1 auto; }
+.tasks .t-title:hover { color: var(--accent); text-decoration: underline; }
+.tasks .t-id, .lanes .t-id { font: 400 12px var(--mono); color: var(--dim); }
+.tasks .t-who { display: none; font-size: 12px; color: var(--dim); flex-basis: 100%; }
+.tasks .t-state { white-space: nowrap; }
+.tasks .t-state .st { white-space: normal; }
+.tasks .el { margin-left: var(--space-2); }
+.tasks tr.sel .t-title { color: var(--accent); }
+.mono { font-family: var(--mono); font-size: 13px; }
+.pop-wrap { position: relative; display: inline-block; }
+.pop { position: absolute; z-index: 6; top: calc(100% + 6px); left: 0; width: min(320px, calc(100vw - 32px)); padding: var(--space-4); background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: var(--space-3); }
+.pop-field { display: flex; flex-direction: column; gap: var(--space-1); color: var(--muted); font-size: 12px; }
+.pop-field input { width: 100%; font-size: 14px; color: var(--text); }
+.pop-acts { display: flex; gap: var(--space-2); justify-content: flex-end; }
+.pop-acts .primary { width: auto; }
+.tasks td:first-child { width: 52%; }
+.tasks .t-state > * { vertical-align: middle; }
+.tasks .el { display: inline-block; vertical-align: middle; }
+@media (max-width: 719px) { .tasks .t-who { display: block; flex-basis: auto; } .tasks .t-main { flex-direction: column; gap: 0; } .tasks td:first-child { width: auto; } }

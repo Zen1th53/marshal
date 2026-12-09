@@ -233,6 +233,13 @@
 
   var taskTone = { merged: "ok", review: "vio", building: "info", waiting: "", cancelled: "muted" };
   function rework(t) { var m = /^rework (\d+)/.exec(t.note || ""); return m ? +m[1] : 0; }
+  // A worker in words: its provider and number ("claude · worker 1"). The raw
+  // lane name stays in the task drawer.
+  function laneWords(name, provider) {
+    var m = /^(.+)-(\d+)$/.exec(name || "");
+    return m ? m[1] + " · worker " + m[2] : name || provider || "";
+  }
+  function workerLabel(t, l) { return l ? laneWords(l.lane.name, l.lane.provider || t.writer) : t.writer || ""; }
   function laneFor(f, id) {
     for (var i = 0; i < f.lanes.items.length; i++) {
       var x = f.lanes.items[i];
@@ -949,21 +956,19 @@
     var tb = clear($("task-rows"));
     rows.forEach(function (t) {
       var tr = el("tr", route.task === t.id ? "sel" : "");
-      var td = el("td");
-      var a = link("#work/" + encodeURIComponent(t.id), t.id);
+      var td = el("td", "t-main");
+      var a = link("#work/" + encodeURIComponent(t.id), t.title || t.id, "t-title");
       if (route.task === t.id) a.setAttribute("aria-current", "true");
-      a.setAttribute("aria-label", t.id + ": " + t.title + ", open details");
+      a.setAttribute("aria-label", t.title + " (" + t.id + "), open details");
       td.appendChild(a);
+      var l = laneFor(f, t.id), who = workerLabel(t, l);
+      td.appendChild(el("span", "t-id", t.id));
+      if (who) td.appendChild(el("span", "t-who", who));
       tr.appendChild(td);
-      tr.appendChild(el("td", "", t.title));
-      var l = laneFor(f, t.id);
-      tr.appendChild(el("td", "muted", [t.writer, l && l.lane.name].filter(Boolean).join(" · ") || "–"));
-      var st = el("td");
-      st.appendChild(stateChips(t));
+      tr.appendChild(el("td", "muted", who || "Not assigned yet"));
+      var st = el("td", "t-state");
+      st.appendChild(stateWords(f, t));
       tr.appendChild(st);
-      var run = el("td", "num");
-      run.appendChild(taskElapsed(f, t));
-      tr.appendChild(run);
       tb.appendChild(tr);
     });
     show("task-none", rows.length === 0);
@@ -1009,7 +1014,8 @@
     setText("dr-title", t.title);
     var stBox = clear($("dr-state"));
     stBox.appendChild(stateWords(f, t));
-    kv(facts, "Worker", [t.writer, l && l.lane.name, l && l.lane.model].filter(Boolean).join(" · ") || "not assigned yet");
+    kv(facts, "Worker", workerLabel(t, l) || "not assigned yet");
+    if (l) kv(facts, "Lane", [l.lane.name, l.lane.model].filter(Boolean).join(" · "), "mono");
     kv(facts, "Reviewer", [t.reviewer, rl && "reviewing now on " + rl.lane.name].filter(Boolean).join(" · "));
     if (l) {
       kv(facts, "Step", l.lane.step);
@@ -1079,9 +1085,14 @@
     l.items.forEach(function (x, i) {
       var tr = el("tr");
       tr.dataset.lane = i;
-      tr.appendChild(el("td", "", x.name));
+      var who = el("td", "", laneWords(x.name, x.provider));
+      who.title = x.name;
+      tr.appendChild(who);
       tr.appendChild(el("td", "muted", x.model || x.provider));
-      tr.appendChild(el("td", x.reviewing ? "tone-vio" : "", x.task));
+      var doing = el("td", x.reviewing ? "tone-vio" : ""), m = /^(T\d+)\s+(.*)$/.exec(x.task || "");
+      if (m) { doing.appendChild(document.createTextNode(m[2] + " ")); doing.appendChild(el("span", "t-id", m[1])); }
+      else doing.textContent = x.task;
+      tr.appendChild(doing);
       tr.appendChild(el("td", "", x.waiting ? x.step + " · " + waitText(x.waiting) : x.note ? x.step + " · " + x.note : x.step));
       var e = el("td", "num el"); e.dataset.lane = i; tr.appendChild(e);
       var s = el("td", "num sig"); s.dataset.lane = i; tr.appendChild(s);
@@ -3262,23 +3273,55 @@
     if (route.name === "home" && !box.hidden) $("home-progress").hidden = false;
     if (!changed("run-controls", caps.map(function (c) { return [c.op, c.revision, c.attemptId]; }))) return;
     clear(box);
+    popClosers = [];
     if (!caps.length) return;
-    var reason = el("input"); reason.placeholder = "Reason (optional)"; reason.maxLength = 2000; reason.setAttribute("aria-label", "Run action reason");
-    if (caps.some(function (c) { return c.op !== "task/stop"; })) box.appendChild(reason);
     caps.forEach(function (c) {
-      var style = c.op === "run/close" ? "primary" : c.op === "run/resume" ? "ghost" : "ghost danger";
-      var b = el("button", style, labels[c.op]); b.type = "button";
-      b.onclick = function () {
-        if (c.op === "task/stop") {
-          stopManualAttempt(c, b);
-          return;
-        }
-        var payload = {};
-        if (reason.value.trim()) payload.reason = reason.value.trim();
-        previewSetting(newWorkRequest(c, payload), b);
-      };
-      box.appendChild(b);
+      if (c.op === "task/stop" || c.op === "run/close" || c.op === "run/resume") {
+        var style = c.op === "run/close" ? "primary" : "ghost";
+        var b = el("button", style, labels[c.op]); b.type = "button";
+        b.onclick = function () {
+          if (c.op === "task/stop") { stopManualAttempt(c, b); return; }
+          previewSetting(newWorkRequest(c, {}), b);
+        };
+        box.appendChild(b);
+        return;
+      }
+      box.appendChild(reasonPopover(c, labels[c.op]));
     });
+  }
+  // reasonPopover is a stopping control that asks first: one "…" button that
+  // opens a small popover with the optional reason and the confirm.
+  var popClosers = [];
+  document.addEventListener("click", function (e) { popClosers.forEach(function (f) { f(e.target); }); });
+  function reasonPopover(c, label) {
+    var wrap = el("span", "pop-wrap"), id = "pop-" + c.op.replace(/[^a-z]/g, "-");
+    var open = el("button", "ghost danger", label.replace(/^Stop the run's workers$/, "Stop workers") + "…"); open.type = "button";
+    open.setAttribute("aria-haspopup", "dialog"); open.setAttribute("aria-expanded", "false"); open.setAttribute("aria-controls", id);
+    var pop = el("div", "pop"); pop.id = id; pop.hidden = true; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", label);
+    var field = el("label", "pop-field", "Reason (optional)");
+    var reason = el("input"); reason.maxLength = 2000; reason.setAttribute("aria-label", "Run action reason"); reason.placeholder = "Why, for the record";
+    field.appendChild(reason);
+    var row = el("div", "pop-acts");
+    var ok = el("button", "primary danger", label); ok.type = "button";
+    var no = el("button", "ghost", "Cancel"); no.type = "button";
+    row.appendChild(ok); row.appendChild(no);
+    pop.appendChild(field); pop.appendChild(row);
+    function close(back) { pop.hidden = true; open.setAttribute("aria-expanded", "false"); if (back) open.focus(); }
+    open.onclick = function () {
+      if (!pop.hidden) { close(true); return; }
+      pop.hidden = false; open.setAttribute("aria-expanded", "true"); reason.focus();
+    };
+    no.onclick = function () { close(true); };
+    pop.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); close(true); } });
+    ok.onclick = function () {
+      var payload = {};
+      if (reason.value.trim()) payload.reason = reason.value.trim();
+      close(false);
+      previewSetting(newWorkRequest(c, payload), open);
+    };
+    popClosers.push(function (target) { if (!pop.hidden && !wrap.contains(target)) close(false); });
+    wrap.appendChild(open); wrap.appendChild(pop);
+    return wrap;
   }
   function renderManualPlanning(f) {
     var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Generate tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/check": "Final check", "manual/close": "Deliver run"};
