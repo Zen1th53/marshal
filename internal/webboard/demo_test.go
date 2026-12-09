@@ -392,9 +392,12 @@ func (d *demo) settings() SettingsState {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	rec := d.settingsRecord()
-	state := SettingsState{ProjectID: demoProject, Fence: "demo", Capabilities: []SettingCapability{
-		{Target: Target{Kind: "setting", ID: "rework-limit"}, Op: "settings/set", Revision: rec.Revision},
-	}}
+	state := SettingsState{ProjectID: demoProject, Fence: "demo"}
+	for _, desc := range settingscatalog.Catalogue() {
+		if desc.LockReason == "" {
+			state.Capabilities = append(state.Capabilities, SettingCapability{Target: Target{Kind: "setting", ID: desc.Key}, Op: "settings/set", Revision: rec.Revision, Values: desc.Values})
+		}
+	}
 	for _, task := range d.base.Tasks {
 		if task.ID == "T12" && task.State == "waiting" {
 			state.Capabilities = append(state.Capabilities, SettingCapability{Target: Target{Kind: "task", ID: task.ID}, Op: "task/retry", RunID: demoRun, Revision: 1, AttemptID: "T12-first"})

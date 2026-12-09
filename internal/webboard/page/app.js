@@ -233,6 +233,13 @@
 
   var taskTone = { merged: "ok", review: "vio", building: "info", waiting: "", cancelled: "muted" };
   function rework(t) { var m = /^rework (\d+)/.exec(t.note || ""); return m ? +m[1] : 0; }
+  // A worker in words: its provider and number ("claude · worker 1"). The raw
+  // lane name stays in the task drawer.
+  function laneWords(name, provider) {
+    var m = /^(.+)-(\d+)$/.exec(name || "");
+    return m ? m[1] + " · worker " + m[2] : name || provider || "";
+  }
+  function workerLabel(t, l) { return l ? laneWords(l.lane.name, l.lane.provider || t.writer) : t.writer || ""; }
   function laneFor(f, id) {
     for (var i = 0; i < f.lanes.items.length; i++) {
       var x = f.lanes.items[i];
@@ -582,25 +589,39 @@
   }
 
   // ---- header and nav ------------------------------------------------------
+  // The header's segmented control and the one in Settings drive the same select.
+  function themeButtons() {
+    var out = [];
+    ["system", "light", "dark"].forEach(function (c) {
+      ["theme-", "theme-set-"].forEach(function (p) { var b = $(p + c); if (b) out.push({ choice: c, button: b }); });
+    });
+    return out;
+  }
   function setupTheme() {
     var setting = $("theme"), system = window.matchMedia("(prefers-color-scheme: light)");
-    var saved, choices = ["system", "light", "dark"];
+    var saved;
     try { saved = localStorage.getItem("marshal-board-theme"); } catch (e) { /* Follow the system. */ }
     setting.value = saved === "dark" || saved === "light" ? saved : "system";
     function apply() {
       document.documentElement.dataset.theme = setting.value === "system" ? (system.matches ? "light" : "dark") : setting.value;
-      choices.forEach(function (c) { $("theme-" + c).setAttribute("aria-pressed", String(setting.value === c)); });
+      themeButtons().forEach(function (x) { x.button.setAttribute("aria-pressed", String(setting.value === x.choice)); });
       arvTheme($("ar-review-frame"));
     }
     system.addEventListener("change", apply);
+    var toggle = $("limits-toggle");
+    toggle.addEventListener("click", function () {
+      var open = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(open));
+      document.querySelector("header.top").classList.toggle("limits-open", open);
+    });
     function choose() {
       apply();
       try { localStorage.setItem("marshal-board-theme", setting.value); } catch (e) { /* Keep the choice for this page. */ }
     }
     setting.addEventListener("change", choose);
     // The segmented control drives the select, so there is one source of truth.
-    choices.forEach(function (c) {
-      $("theme-" + c).addEventListener("click", function () { setting.value = c; choose(); });
+    themeButtons().forEach(function (x) {
+      x.button.addEventListener("click", function () { setting.value = x.choice; choose(); });
     });
     apply();
   }
@@ -798,10 +819,12 @@
   // firstRun lists readiness checks that still need attention.
   function firstRun(f) {
     var todo = f.ready.checks.filter(function (c) { return c.mark !== "ok"; });
-    if (!todo.length) return;
     var box = clear($("home-empty"));
     box.hidden = false;
-    box.appendChild(el("b", "", "Set up your team"));
+    box.appendChild(el("b", "", "No run yet"));
+    box.appendChild(el("p", "", "Give Marshal a goal in the terminal chat. Its plan, tasks and progress show up here."));
+    if (!todo.length) return;
+    box.appendChild(el("p", "empty-sub", "Set up your team first"));
     var ul = el("ul", "plain");
     todo.forEach(function (c) {
       var li = el("li");
@@ -838,14 +861,46 @@
       warn.length ? warn[0].provider + ": " + (warn[0].reason || warn[0].tag) : "every provider is fine", warn.length ? "warn" : "");
   }
   function meaningful(e) { return e.tone !== "muted"; }
+  // Activity kinds in plain words, each with a small icon; an unknown kind
+  // keeps its own word.
+  var eventKinds = {
+    merge: ["Merged", "M5 12l4 4 10-10"],
+    review: ["Review", "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+    plan: ["Plan", "M4 6h16M4 12h16M4 18h10"],
+    arch: ["Architecture", "M3 3h7v6H3zM14 3h7v6h-7zM8.5 15h7v6h-7zM6.5 9v3h11V9M12 12v3"],
+    memory: ["Memory", "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"],
+    error: ["Problem", "M12 3l10 18H2zM12 10v5M12 18v.01"],
+    signal: ["Warning", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8v5M12 16v.01"],
+    note: ["Note", "M5 4h14v16H5zM8 9h8M8 13h8"],
+    request: ["Request", "M4 5h16v11H9l-5 4z"],
+    you: ["You", "M12 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 20c0-4 3-6 7-6s7 2 7 6"]
+  };
+  function kindWords(kind) { return (eventKinds[kind] || [cap(kind || "note")])[0]; }
+  function kindChip(kind, tone) {
+    var info = eventKinds[kind], out = el("span", "kind " + toneClass(tone));
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("focusable", "false");
+    if (info) { var p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", info[1]); svg.appendChild(p); }
+    out.appendChild(svg);
+    out.appendChild(el("span", "kn", kindWords(kind)));
+    return out;
+  }
   function eventRow(e) {
     var li = el("li");
     li.appendChild(el("time", "", hm(e.at)));
-    li.appendChild(el("span", "kind " + toneClass(e.tone), e.kind));
+    li.appendChild(kindChip(e.kind, e.tone));
     var text = e.kind === "error" && (e.text || "").startsWith("Why the Marshal didn't start: ") ? e.text : plainText(e.text);
     li.appendChild(el("span", "text", text));
     li.appendChild(el("span", "count", e.count > 1 ? "×" + e.count + (e.last ? " · last " + hm(e.last) : "") : ""));
     return li;
+  }
+  // dayName groups Activity by calendar day: Today, Yesterday, then the date.
+  function dayName(iso) {
+    var d = parse(iso);
+    if (!d) return "Earlier";
+    var n = new Date(), start = function (x) { return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
+    var diff = Math.round((start(n) - start(d)) / 86400000);
+    return diff === 0 ? "Today" : diff === 1 ? "Yesterday" : days[d.getDay()] + " " + d.getDate() + " " + months[d.getMonth()];
   }
   function renderLatest(f, ph) {
     var list = f.activity.filter(meaningful).slice(0, 3);
@@ -943,21 +998,19 @@
     var tb = clear($("task-rows"));
     rows.forEach(function (t) {
       var tr = el("tr", route.task === t.id ? "sel" : "");
-      var td = el("td");
-      var a = link("#work/" + encodeURIComponent(t.id), t.id);
+      var td = el("td", "t-main");
+      var a = link("#work/" + encodeURIComponent(t.id), t.title || t.id, "t-title");
       if (route.task === t.id) a.setAttribute("aria-current", "true");
-      a.setAttribute("aria-label", t.id + ": " + t.title + ", open details");
+      a.setAttribute("aria-label", t.title + " (" + t.id + "), open details");
       td.appendChild(a);
+      var l = laneFor(f, t.id), who = workerLabel(t, l);
+      td.appendChild(el("span", "t-id", t.id));
+      if (who) td.appendChild(el("span", "t-who", who));
       tr.appendChild(td);
-      tr.appendChild(el("td", "", t.title));
-      var l = laneFor(f, t.id);
-      tr.appendChild(el("td", "muted", [t.writer, l && l.lane.name].filter(Boolean).join(" · ") || "–"));
-      var st = el("td");
-      st.appendChild(stateChips(t));
+      tr.appendChild(el("td", "muted", who || "Not assigned yet"));
+      var st = el("td", "t-state");
+      st.appendChild(stateWords(f, t));
       tr.appendChild(st);
-      var run = el("td", "num");
-      run.appendChild(taskElapsed(f, t));
-      tr.appendChild(run);
       tb.appendChild(tr);
     });
     show("task-none", rows.length === 0);
@@ -1003,7 +1056,8 @@
     setText("dr-title", t.title);
     var stBox = clear($("dr-state"));
     stBox.appendChild(stateWords(f, t));
-    kv(facts, "Worker", [t.writer, l && l.lane.name, l && l.lane.model].filter(Boolean).join(" · ") || "not assigned yet");
+    kv(facts, "Worker", workerLabel(t, l) || "not assigned yet");
+    if (l) kv(facts, "Lane", [l.lane.name, l.lane.model].filter(Boolean).join(" · "), "mono");
     kv(facts, "Reviewer", [t.reviewer, rl && "reviewing now on " + rl.lane.name].filter(Boolean).join(" · "));
     if (l) {
       kv(facts, "Step", l.lane.step);
@@ -1073,9 +1127,14 @@
     l.items.forEach(function (x, i) {
       var tr = el("tr");
       tr.dataset.lane = i;
-      tr.appendChild(el("td", "", x.name));
+      var who = el("td", "", laneWords(x.name, x.provider));
+      who.title = x.name;
+      tr.appendChild(who);
       tr.appendChild(el("td", "muted", x.model || x.provider));
-      tr.appendChild(el("td", x.reviewing ? "tone-vio" : "", x.task));
+      var doing = el("td", x.reviewing ? "tone-vio" : ""), m = /^(T\d+)\s+(.*)$/.exec(x.task || "");
+      if (m) { doing.appendChild(document.createTextNode(m[2] + " ")); doing.appendChild(el("span", "t-id", m[1])); }
+      else doing.textContent = x.task;
+      tr.appendChild(doing);
       tr.appendChild(el("td", "", x.waiting ? x.step + " · " + waitText(x.waiting) : x.note ? x.step + " · " + x.note : x.step));
       var e = el("td", "num el"); e.dataset.lane = i; tr.appendChild(e);
       var s = el("td", "num sig"); s.dataset.lane = i; tr.appendChild(s);
@@ -1623,7 +1682,8 @@
     awRevision();
     var evidencePanel = $("aw-evidence"); evidencePanel.replaceChildren();
     $("aw-evidence-panel").hidden = !awSnapshot;
-    $("aw-help").hidden = !awSnapshot;
+    $("aw-help-btn").hidden = !awSnapshot;
+    if (!awSnapshot) $("aw-help").hidden = true;
     if (!awSnapshot) return;
     $("aw-toolbar").hidden = false;
     $("aw-notice").textContent = awSnapshot.notice;
@@ -2004,7 +2064,40 @@
   }
 
   // ---- Team ------------------------------------------------------------------
-  var windowName = { "5h": "5-hour window", "weekly": "Weekly window" };
+  // A window is named by its length in plain units: 5h, weekly, 30d; never a count of minutes.
+  function humaneWindow(label) {
+    var w = String(label || ""), m = /^(\d+)m$/.exec(w);
+    if (m) {
+      var n = +m[1];
+      w = n === 10080 ? "weekly" : n >= 1440 && n % 1440 === 0 ? n / 1440 + "d" : n >= 60 && n % 60 === 0 ? n / 60 + "h" : w;
+    }
+    return w === "wk" ? "weekly" : w;
+  }
+  var windowName = { "5h": "5-hour window", "weekly": "Weekly window", "30d": "30-day window" };
+  function windowTitle(label) {
+    var w = humaneWindow(label), m = /^(\d+)([hd])$/.exec(w);
+    return windowName[w] || (m ? m[1] + "-" + (m[2] === "h" ? "hour" : "day") + " window" : w);
+  }
+  var windowRank = { "5h": 1, weekly: 2, "30d": 3 };
+  // headerWords is one provider's windows on one line: "5h 58% · weekly 71% left".
+  function headerWords(main, best, stale, now) {
+    var rows = (main.rows || []).filter(function (r) {
+      var pct = limitPercent(r);
+      return !r.otherModel && pct >= 0 && !limitExpired(r, now) && (pct > 0 || !stale);
+    });
+    var family = best.row.family || "";
+    var same = rows.filter(function (r) { return (r.family || "") === family; });
+    var byWindow = {};
+    same.forEach(function (r) {
+      var w = humaneWindow(r.window);
+      if (!w) return;
+      if (!byWindow[w] || limitPercent(r) < limitPercent(byWindow[w])) byWindow[w] = r;
+    });
+    var names = Object.keys(byWindow).sort(function (a, b) { return (windowRank[a] || 9) - (windowRank[b] || 9) || (a < b ? -1 : 1); });
+    if (!names.length) return limitLabel(best.row) + " " + percentLeftText(best.pct);
+    var text = names.map(function (w) { return w + " " + percentLeftText(limitPercent(byWindow[w])).replace(" left", ""); }).join(" · ") + " left";
+    return (family ? family + " · " : "") + text;
+  }
   var teamLimitClocks = [], headerLimitClocks = [];
   function unknownLimit(quota) {
     var row = (quota.rows || []).find(function (r) { return r.source && limitPercent(r) < 0; });
@@ -2018,8 +2111,11 @@
     if (pct > 0 && pct < 0.05) return "<0.1% left";
     return (pct < 10 && !Number.isInteger(pct) ? pct.toFixed(1) : Math.floor(pct)) + "% left";
   }
+  function humaneLabel(label) {
+    return String(label || "").replace(/\b(\d+)m\b/g, function (all, n) { var h = humaneWindow(all); return h === all ? all : windowTitle(h); });
+  }
   function limitLabel(row) {
-    return row.label || [row.family, windowName[row.window] || row.window].filter(Boolean).join(" · ") || "Usage window";
+    return humaneLabel(row.label) || [row.family, windowTitle(row.window)].filter(Boolean).join(" · ") || "Usage window";
   }
   function limitCountdown(seconds) {
     var days = Math.floor(seconds / 86400), hours = Math.floor(seconds / 3600) % 24;
@@ -2077,6 +2173,7 @@
     if (!changed("header-limits", f.limits || [])) return;
     var strip = clear($("t-limits"));
     headerLimitClocks = [];
+    var summary = {};
     groupLimits(f.limits).forEach(function (accounts, provider) {
       // One cell per provider, with the figure of the account its workers
       // run with; every account is listed in the cell's title.
@@ -2093,21 +2190,10 @@
       headerLimitClocks.push(function (now) {
         var best = tightestLimit([main], now);
         var stale = best && (best.expired || quotaStale(best.quota, now));
-        var words = best ? limitLabel(best.row) + " " + percentLeftText(best.pct) : unknownLimit(main);
-        if (best && provider !== "agy") {
-          var periods = (main.rows || []).filter(function (r) {
-            var pct = limitPercent(r);
-            return !r.otherModel && (r.window === "5h" || r.window === "weekly") && pct >= 0 &&
-              !limitExpired(r, now) && (pct > 0 || !stale);
-          });
-          if (periods.length === 2 && periods[0].window !== periods[1].window) {
-            words = (periods.includes(best.row) ? periods : [best.row].concat(periods)).map(function (r) {
-              return (r.window || limitLabel(r)) + " " + percentLeftText(limitPercent(r));
-            }).join(" · ");
-          }
-        }
+        var words = best ? headerWords(main, best, stale, now) : unknownLimit(main);
         figure.textContent = words + (stale ? " · Stale" : "");
         figure.className = "num " + (stale ? "tone-warn" : best ? toneClass(leftTone(best.pct)) : "muted");
+        summary[provider] = { text: provider + " " + (best ? Math.floor(best.pct) + "%" : "?"), tone: stale ? "warn" : best ? leftTone(best.pct) : "" };
         meter.hidden = !best;
         if (best) setBar(meter, Math.max(0, Math.min(100, best.pct)), stale ? "warn" : leftTone(best.pct));
         cell.title = accounts.map(function (quota) {
@@ -2118,6 +2204,16 @@
             }).join(" · ") : unknownLimit(quota));
           return line + (quota.err ? " · " + quota.err : "");
         }).join("\n");
+      });
+    });
+    // Phone: one summary line that opens the strip.
+    headerLimitClocks.push(function () {
+      var names = Object.keys(summary), toggle = $("limits-toggle");
+      toggle.hidden = !names.length;
+      var text = clear($("lt-text"));
+      names.forEach(function (n, i) {
+        if (i) text.appendChild(document.createTextNode(" · "));
+        text.appendChild(el("span", toneClass(summary[n].tone), summary[n].text));
       });
     });
     tickLimits(Date.now());
@@ -2209,40 +2305,93 @@
     });
     return list;
   }
-  // teamWorkerCard is one worker provider's Team card: its dispatch tag
-  // (not signed in and not installed included), its facts, its limits and,
-  // whenever the limits line does not already say it, the dispatcher's reason
-  // with its fix.
-  function teamWorkerCard(w, accounts) {
-    var li = el("li"), head = el("div", "tc-head");
-    head.appendChild(el("b", "", (w.glyph ? w.glyph + " " : "") + w.provider));
-    head.appendChild(el("span", "tc-role", "Worker"));
-    var c = el("span");
-    chip(c, w.tag || (w.signedIn ? "signed in" : w.installed ? "not signed in" : "not installed"), w.tagTone);
-    head.appendChild(c);
-    li.appendChild(head);
-    if (w.detail) li.appendChild(el("p", "muted", w.detail));
-    li.appendChild(teamProviderFacts(w, accounts));
-    var pl = accounts.length ? dispatchAccount(accounts) : undefined, stated = !!pl && (pl.state === "usable" || pl.state === "out");
-    if (stated) {
-      var dp = el("p");
-      dp.appendChild(el("b", "", cap(pl.state)));
-      var why = [pl.model && "runs " + pl.model, pl.reason].filter(Boolean).join(" · ");
-      if (why) dp.appendChild(document.createTextNode(" · " + why));
-      li.appendChild(dp);
-    }
-    // The dispatch account first, then every other account (each Codex
-    // home) with its own limits.
-    var ordered = pl ? [pl].concat(accounts.filter(function (quota) { return quota !== pl; })) : [{}];
-    ordered.forEach(function (quota) {
-      var best = tightestLimit([quota], Date.now());
-      var rows = best ? [best.row] : (quota.rows || []).filter(function (row) {
-        return !row.otherModel && !(limitPercent(row) >= 0);
+  // limitMeters is the plain view of one account's limits: a name, a small
+  // meter, the share left and when it resets. Sources and ages stay in Details.
+  function limitMeters(quota, who) {
+    var ul = el("ul", "meters");
+    var rows = (quota.rows || []).filter(function (r) { return !r.otherModel && limitPercent(r) >= 0; }).slice(0, 4);
+    rows.forEach(function (r) {
+      var pct = limitPercent(r), li = el("li", "meter");
+      li.appendChild(el("span", "m-what", limitLabel(r)));
+      li.appendChild(el("span", "m-num num " + toneClass(leftTone(pct)), percentLeftText(pct)));
+      li.appendChild(newBar(who + " " + limitLabel(r) + " left", pct, leftTone(pct)));
+      var reset = el("time", "m-when");
+      if (Date.parse(r.resetsAt)) { reset.setAttribute("datetime", r.resetsAt); reset.title = when(r.resetsAt); li.appendChild(reset); }
+      ul.appendChild(li);
+      teamLimitClocks.push(function (now) {
+        var expired = limitExpired(r, now);
+        reset.textContent = expired ? "Reset time passed" : "Resets in " + resetIn((Date.parse(r.resetsAt) - now) / 1000);
+        li.classList.toggle("quota-stale", expired || quotaStale(quota, now));
       });
-      li.appendChild(limitRows(Object.assign({}, quota, {rows: rows}), w.provider));
     });
-    if (w.reason && !(stated && pl.reason === w.reason)) li.appendChild(el("p", "reason", "⚠ " + w.reason));
+    return rows.length ? ul : el("p", "muted m-none", "Limits are not reported right now.");
+  }
+  // providerHealth is the one line a card leads with, in plain words.
+  function providerHealth(worker, accounts, extra, now) {
+    var tag = worker && worker.tag || "";
+    if (worker && (worker.installed === false || /not installed/.test(tag))) return { text: "Not installed", tone: "bad" };
+    if (worker && (/not signed in/.test(tag) || (!tag && worker.installed && worker.signedIn === false))) return { text: "Needs sign-in", tone: "bad" };
+    if (/not checked/.test(tag)) return { text: "Not checked yet", tone: "" };
+    var mine = accounts.length ? [dispatchAccount(accounts)] : [];
+    var best = tightestLimit(mine, now);
+    if (best && best.pct === 0) {
+      var at = Date.parse(best.row.resetsAt);
+      return { text: "Limit reached" + (at ? " · resets at " + when(best.row.resetsAt) : ""), tone: "bad" };
+    }
+    if (extra && extra.out) return { text: "Limit reached", tone: "bad" };
+    if (mine.some(function (q) { return q.state === "out"; })) return { text: "Limit reached", tone: "bad" };
+    return { text: "Ready", tone: "ok" };
+  }
+  // teamCard draws one provider: name, role, health, the model, small meters,
+  // problems in amber, and everything technical behind "Details".
+  function teamCard(o) {
+    var li = el("li", "tcard"), head = el("div", "tc-head");
+    head.appendChild(el("b", "", (o.glyph ? o.glyph + " " : "") + o.name));
+    head.appendChild(el("span", "tc-role", o.role));
+    var health = el("span"); head.appendChild(health);
+    li.appendChild(head);
+    var sub = [o.model, o.effort && o.effort + " effort"].filter(Boolean).join(" · ");
+    if (sub) li.appendChild(el("p", "tc-model", sub));
+    var extras = [o.tag, o.doing && cap(o.doing)].filter(Boolean).join(" · ");
+    if (extras) li.appendChild(el("p", "muted tc-doing", extras));
+    var quotas = o.accounts.length ? o.accounts : [{ rows: o.fallbackRows || [] }];
+    var main = o.accounts.length ? dispatchAccount(o.accounts) : quotas[0];
+    li.appendChild(limitMeters(main, o.name));
+    if (o.contextPct >= 0) {
+      var cl = el("ul", "meters"), ci = el("li", "meter");
+      ci.appendChild(el("span", "m-what", "Context used"));
+      ci.appendChild(el("span", "m-num num", o.contextPct + "%" + (o.contextWindow ? " of " + compact(o.contextWindow) : "") + (o.contextUsed ? " · " + compact(o.contextUsed) + " used" : "")));
+      ci.appendChild(newBar("Marshal context used", o.contextPct, o.contextPct >= 85 ? "bad" : o.contextPct >= 65 ? "warn" : ""));
+      cl.appendChild(ci); li.appendChild(cl);
+    }
+    (o.problems || []).forEach(function (p) { li.appendChild(el("p", "reason", p)); });
+    var det = el("details", "tc-details");
+    det.appendChild(el("summary", "", "Details"));
+    if (o.facts) det.appendChild(o.facts);
+    var disp = o.accounts.length ? dispatchAccount(o.accounts) : undefined;
+    if (disp && (disp.state === "usable" || disp.state === "out")) {
+      var dp = el("p", "muted"), why = [disp.model && "runs " + disp.model, disp.reason].filter(Boolean).join(" · ");
+      dp.textContent = cap(disp.state) + (why ? " · " + why : "");
+      det.appendChild(dp);
+    }
+    (o.detailRows || []).forEach(function (n) { det.appendChild(n); });
+    var ordered = disp ? [disp].concat(o.accounts.filter(function (quota) { return quota !== disp; })) : [];
+    ordered.forEach(function (quota) { det.appendChild(limitRows(quota, o.name)); });
+    li.appendChild(det);
+    teamLimitClocks.push(function (now) {
+      var h = providerHealth(o.worker, o.accounts, o.extra, now);
+      chip(health, h.text, h.tone);
+    });
     return li;
+  }
+  function teamWorkerCard(w, accounts) {
+    var disp = accounts.length ? dispatchAccount(accounts) : undefined;
+    var problems = [];
+    if (w.reason && !(disp && disp.reason === w.reason)) problems.push("⚠ " + w.reason);
+    else if (disp && disp.reason && disp.state !== "out") problems.push(disp.reason);
+    var tag = w.tag && !/^(not installed|not signed in|not checked)$/.test(w.tag) ? w.tag.replace(/^(\d+) lanes?$/, function (all, n) { return plural(+n, "worker") + " running"; }) : "";
+    return teamCard({ name: w.provider, glyph: w.glyph, role: "Worker", model: disp && disp.model, tag: tag, accounts: accounts,
+      worker: w, problems: problems, facts: teamProviderFacts(w, accounts) });
   }
   function renderTeam(f) {
     var m = f.marshal;
@@ -2252,36 +2401,20 @@
     var ul = clear($("team-cards"));
     setText("team-sum", f.workers.length ? plural(f.workers.length, "provider") : "");
     if (m.provider) {
-      var li = el("li"), head = el("div", "tc-head");
-      head.appendChild(el("b", "", m.provider));
-      head.appendChild(el("span", "tc-role", "Marshal"));
-      var c = el("span"); chip(c, m.inUse ? "in use" : "idle", m.inUse ? "ok" : ""); head.appendChild(c);
-      li.appendChild(head);
-      li.appendChild(el("p", "muted", [m.model, m.effort && m.effort + " effort"].filter(Boolean).join(" · ")));
-      if (m.doing) li.appendChild(el("p", "", cap(m.doing)));
       var rows = [];
       if (m.limit5hPct >= 0) rows.push({ family: m.model, window: "5h", percentLeft: m.limit5hPct });
       if (m.weeklyPct >= 0) rows.push({ family: m.model, window: "weekly", percentLeft: m.weeklyPct });
-      var marshalLimits = limitsOf.get(m.provider);
+      var marshalLimits = limitsOf.get(m.provider) || [];
       var marshalWorker = f.workers.find(function (w) { return w.provider === m.provider; });
-      if (marshalWorker) li.appendChild(teamProviderFacts(marshalWorker, marshalLimits || []));
-      (marshalLimits || [{rows: rows}]).forEach(function (quota) {
-        var applicable = (quota.rows || []).filter(function (row) {
-          return !row.otherModel && (limitPercent(row) !== 0 || !limitExpired(row, Date.now()) && !quotaStale(quota, Date.now()));
-        });
-        li.appendChild(limitRows(Object.assign({}, quota, {rows: applicable}), m.provider));
-      });
-      if (m.contextPct >= 0) {
-        var cl = el("ul", "limits"), ci = el("li");
-        ci.appendChild(el("span", "what", "context used"));
-        ci.appendChild(el("span", "num", m.contextPct + "%" + (m.contextWindow ? " of " + compact(m.contextWindow) : "") + (m.contextUsed ? " · " + compact(m.contextUsed) + " used" : "")));
-        ci.appendChild(newBar("Marshal context used", m.contextPct, m.contextPct >= 85 ? "bad" : m.contextPct >= 65 ? "warn" : ""));
-        cl.appendChild(ci); li.appendChild(cl);
-      }
-      if (m.inputKnown) li.appendChild(el("p", "muted", m.inputClear ? "Chat input is clear" : "Chat input has unsent text: the Board waits before it sends"));
       var bound = m.chatBound || f.chat.bound;
-      li.appendChild(el("p", bound ? "muted" : "reason", bound ? "Chat bound" + (f.chat.restarts ? " · " + plural(f.chat.restarts, "restart") : "") : "⚠ Chat not bound"));
-      ul.appendChild(li);
+      var detail = [];
+      if (m.inputKnown) detail.push(el("p", "muted", m.inputClear ? "Chat input is clear" : "Chat input has unsent text: the Board waits before it sends"));
+      detail.push(el("p", "muted", bound ? "Chat bound" + (f.chat.restarts ? " · " + plural(f.chat.restarts, "restart") : "") : "Chat not bound"));
+      var card = teamCard({ name: m.provider, role: "Marshal", model: m.model, effort: m.effort, doing: m.doing, accounts: marshalLimits, fallbackRows: rows,
+        worker: marshalWorker, extra: { out: m.limit5hPct === 0 || m.weeklyPct === 0 }, contextPct: m.contextPct, contextWindow: m.contextWindow, contextUsed: m.contextUsed, tag: m.inUse ? "In use" : "Idle",
+        problems: bound ? [] : ["⚠ Chat not bound"],
+        facts: marshalWorker ? teamProviderFacts(marshalWorker, marshalLimits) : null, detailRows: detail });
+      ul.appendChild(card);
     }
     f.workers.forEach(function (w) { ul.appendChild(teamWorkerCard(w, limitsOf.get(w.provider) || [])); });
     if (!ul.firstChild) {
@@ -2326,12 +2459,11 @@
     if (changed("activity", all)) {
       var box = clear($("act-groups")), group = null, key = "";
       all.forEach(function (e) {
-        var d = parse(e.at);
-        var k = d ? when(e.at).replace(/\d\d:\d\d$/, "") + pad(d.getHours()) + ":00" : "Earlier";
+        var k = dayName(e.at);
         if (k !== key) {
           key = k;
           var g = el("section", "group");
-          g.appendChild(el("h3", "", k === "Earlier" ? k : "From " + k));
+          g.appendChild(el("h3", "", k));
           group = el("ol", "events");
           g.appendChild(group);
           box.appendChild(g);
@@ -2396,10 +2528,10 @@
   var memBodyMax = 16384, memTitleMax = 256, memReasonMax = 2000;
   function memBytes(text) { return new TextEncoder().encode(String(text || "")).length; }
   function memStatus(e) {
-    if (e.lifecycle === "candidate") return { text: "Candidate", tone: "info" };
+    if (e.lifecycle === "candidate") return { text: "Proposed", tone: "info" };
     if (e.lifecycle === "durable" || e.lifecycle === "verified") {
-      if (e.authority === "operator" || e.authority === "policy") return { text: "Confirmed", tone: "ok" };
-      return { text: "Awaiting", tone: "warn" };
+      if (e.authority === "operator" || e.authority === "policy") return { text: "Confirmed by you", tone: "ok" };
+      return { text: "Awaiting your confirmation", tone: "warn" };
     }
     return { text: cap(e.lifecycle || "unknown"), tone: "muted" };
   }
@@ -2428,6 +2560,10 @@
       memState.next = r.d.next || "";
       memState.counts = r.d.counts || null;
       memDrawCounts(); memDrawList();
+      // Wide screens show a record beside the list at once; a phone shows the list first.
+      var inList = memState.entries.some(function (e) { return e.id === memState.selected; });
+      if (!more && memState.entries.length && !inList && window.matchMedia("(min-width: 1001px)").matches) memOpen(memState.entries[0].id, false);
+      if (!memState.entries.length) { memState.selected = ""; memState.record = null; memDrawRecord(); }
     }).catch(function () { if (seq === memState.seq) setText("mem-notice", "Project memory could not be read."); });
   }
   function memDrawCounts() {
@@ -2441,7 +2577,7 @@
     if (!c) { show("mem-warn", false); return; }
     counts.appendChild(memBadge((c.confirmed || 0) + " confirmed", "ok"));
     counts.appendChild(memBadge(awaiting + " awaiting confirmation", awaiting ? "warn" : ""));
-    counts.appendChild(memBadge(plural(c.candidates || 0, "candidate")));
+    counts.appendChild(memBadge((c.candidates || 0) + " proposed"));
     if (c.mandatory) counts.appendChild(memBadge("~" + c.mandatory.percent + "% of plan memory limit"));
     var warn = (c.warnings || []).concat(c.problems || []);
     setText("mem-warn", warn.join(" "));
@@ -2475,15 +2611,20 @@
       b.onclick = function () { memOpen(e.id, true); };
       li.appendChild(b); list.appendChild(li);
     });
-    setText("mem-empty", memState.counts && memState.counts.healthy && memState.counts.total === 0 ?
-      "No saved memory yet. The Marshal can save decisions and preferences during a run." : "No memory matches this view.");
+    var none = memState.counts && memState.counts.healthy && memState.counts.total === 0, empty = clear($("mem-empty"));
+    if (none) {
+      empty.appendChild(el("b", "", "No memory yet"));
+      empty.appendChild(el("span", "", "Memory is what Marshal keeps about this project: decisions, requirements and preferences. The Marshal and its workers propose records during a run. You read each one here and confirm or reject it. Workers get your confirmed decisions, requirements and preferences in their brief."));
+    } else empty.textContent = "No memory matches this view. Try another category or view, or clear the search.";
     show("mem-empty", memState.entries.length === 0);
+    $("s-memory").classList.toggle("mem-bare", none && memState.entries.length === 0);
     show("mem-prompt", memState.entries.length > 0);
     show("mem-more", !!memState.next);
   }
   function memOpen(id, focus) {
     var seq = ++memState.recordSeq;
     memState.selected = id;
+    if (focus) $("s-memory").classList.toggle("detail-open", true);
     if (memState.record && memState.record.id !== id) {
       memState.record = null;
       memDrawRecord();
@@ -2620,7 +2761,7 @@
   }
   function renderMemory(f) {
     // Read again each time the tab opens; a closed tab reads nothing.
-    if (route.name !== "memory") { memState.shown = false; return; }
+    if (route.name !== "memory") { memState.shown = false; $("s-memory").classList.toggle("detail-open", false); return; }
     if (!memState.shown) { memState.shown = true; memLoad(false); }
     var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "memory"; }).map(function (c) { return c.op; });
     if (changed("memory-caps", caps) && memState.record) memDrawRecord();
@@ -2632,16 +2773,320 @@
     memState.timer = setTimeout(function () { memState.q = v.trim(); memLoad(false); }, 300);
   };
   $("mem-more").onclick = function () { memLoad(true); };
+  $("mem-back").onclick = function () { $("s-memory").classList.toggle("detail-open", false); var open = document.querySelector(".mem-row.sel .mem-open"); if (open && open.focus) open.focus(); };
   $("mem-reload").onclick = function () { memLoad(false); if (memState.selected) memOpen(memState.selected); };
   // ---- end Memory --------------------------------------------------------------
 
   // ---- Settings ------------------------------------------------------------------
+  // The server sends a key, its value and a capability that lists the allowed
+  // values. The names, one-line meanings and groups below are the Board's own
+  // wording of docs/configuration.md; a key not listed falls under Advanced with
+  // its raw name, so a new catalogue key never disappears.
+  var SETTING_GROUPS = [
+    { id: "mode", title: "Work mode and control", blurb: "How much Marshal does by itself and what waits for you." },
+    { id: "providers", title: "Providers and workers", blurb: "Which providers may take work, and how many workers run at once." },
+    { id: "review", title: "Review and checks", blurb: "Who checks the work before it counts as done." },
+    { id: "architecture", title: "Architecture", blurb: "How the accepted architecture is held to at delivery." },
+    { id: "limits", title: "Budgets and limits", blurb: "Ceilings for one task or one plan. Zero means unlimited." },
+    { id: "advanced", title: "Advanced", blurb: "Timing and recovery. The defaults suit most projects." },
+    { id: "build", title: "Fixed in this build", blurb: "Set by the edition you run. They cannot be changed here." }
+  ];
+  var PROVIDER_NAMES = { codex: "Codex", claude: "Claude", agy: "Antigravity (agy)", opencode: "OpenCode" };
+  function providerSetting(p, kind) {
+    var name = PROVIDER_NAMES[p];
+    if (kind === "enabled") return { g: "providers", label: "Use " + name, help: "Whether Marshal gives new work to " + name + ". Running workers finish first.", opts: { on: ["On", "Marshal may give work to " + name + "."], off: ["Off", "No new work goes to " + name + "."] } };
+    return { g: "providers", label: name + " workers at once", help: "The most simultaneous " + name + " workers." };
+  }
+  var SETTING_META = {
+    "work-mode": { g: "mode", label: "Work mode", help: "Who moves a goal from stage to stage. It changes only between goals.",
+      opts: { auto: ["Auto", "Marshal follows the pipeline by itself."], manual: ["Manual", "Each stage waits for your command."] } },
+    "control": { g: "mode", label: "Control", help: "How Marshal controls the work of a run.", opts: { free: ["Free"], strict: ["Strict"] } },
+    "acceptance-mode": { g: "mode", label: "Who accepts finished work", help: "Who signs off a finished task before it counts as done.",
+      opts: { marshal: ["Marshal", "Marshal accepts finished tasks."], "marshal-then-user": ["Marshal, then you", "Marshal accepts, then you confirm."], user: ["You", "You accept every task."] } },
+    "execution-rights": { g: "mode", label: "What the Marshal chat may do", help: "Read when the Marshal chat starts.",
+      opts: { "read-only": ["Read only", "The chat reads the project and changes no files."], "small-tasks": ["Small tasks", "The chat may make small changes itself. This build cannot start such a chat in Auto yet."] } },
+    "final-provider": { g: "review", label: "Final verifier", help: "Which provider family makes the last independent check.",
+      opts: { any: ["Any provider", "Prefers a family other than the one that wrote the code."], codex: ["Codex", "Always verify with Codex."], claude: ["Claude", "Always verify with Claude."], opencode: ["OpenCode", "Always verify with OpenCode."], agy: ["Antigravity (agy)", "Always verify with Antigravity."] } },
+    "cross-review": { g: "review", label: "Cross-review", help: "Another model reviews each hand-in. Architecture verdicts stay required either way.",
+      opts: { required: ["Required", "Every hand-in is reviewed."], off: ["Off", "Hand-ins are not cross-reviewed; the omission is recorded."] } },
+    "design-review": { g: "review", label: "Design review", help: "An independent critique of the draft plan before it is approved.",
+      opts: { "on-demand": ["On request", "Only when you or the plan ask for it."], required: ["Always", "Every draft gets a fresh-session critique."], off: ["Off", "No design critique."] } },
+    "final-model": { g: "review", label: "Independent final check", help: "Delivery needs the independent verifier. No setting alone authorizes delivery.", opts: { required: ["Required"], off: ["Off"] } },
+    "architecture-conformance": { g: "architecture", label: "Architecture check at delivery", help: "Compares each hand-in and merge with the accepted architecture.",
+      opts: { enforce: ["Enforce", "Findings can block delivery."], warn: ["Warn", "Findings are recorded; delivery goes on."], off: ["Off", "Skip the check when the plan allows it."] } },
+    "rework-limit": { g: "limits", label: "Rework attempts per task", help: "How often a task goes back to its worker after review.", zero: "No rework" },
+    "task-tokens": { g: "limits", label: "Tokens per task", help: "Most tokens one task may use.", zero: "Unlimited" },
+    "plan-tokens": { g: "limits", label: "Tokens per plan", help: "Most tokens one plan may use.", zero: "Unlimited" },
+    "task-money": { g: "limits", label: "Cost per task", help: "Most one task may cost, in minor currency units (cents).", zero: "Unlimited" },
+    "plan-money": { g: "limits", label: "Cost per plan", help: "Most one plan may cost, in minor currency units (cents).", zero: "Unlimited" },
+    "task-wall-seconds": { g: "limits", label: "Time per task", help: "Most wall-clock seconds one task may take.", zero: "Unlimited" },
+    "plan-wall-seconds": { g: "limits", label: "Time per plan", help: "Most wall-clock seconds one plan may take.", zero: "Unlimited" },
+    "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers." },
+    "failover-order": { g: "advanced", label: "Provider failover order", help: "The order Marshal tries providers for new work and quota failovers." },
+    "worker-stall-minutes": { g: "advanced", label: "Stalled-worker watchdog", help: "Minutes of silence before a worker counts as stalled. 0 or off turns it off; blank restores 15.", zero: "Off" },
+    "infra-retry-limit": { g: "advanced", label: "Infrastructure retries", help: "How often Marshal retries a task after an infrastructure failure.", zero: "Unlimited" },
+    "infra-failover-streak": { g: "advanced", label: "Failures before a provider rests", help: "Consecutive failures before a provider is set aside.", zero: "Off" },
+    "infra-cooldown-seconds": { g: "advanced", label: "Provider rest time", help: "Seconds a provider rests after a failure streak.", zero: "Off" },
+    "verification-timeout-seconds": { g: "advanced", label: "Verification time limit", help: "How long repository verification may run.", zero: "Unlimited" }
+  };
+  ["codex", "claude", "agy", "opencode"].forEach(function (p) {
+    SETTING_META[p + "-enabled"] = providerSetting(p, "enabled");
+    SETTING_META[p + "-limit"] = providerSetting(p, "limit");
+  });
+  function settingMeta(row) {
+    var m = SETTING_META[row.key] || { g: "advanced", label: cap(String(row.key).replace(/[-_]+/g, " ")), help: row.help || "" };
+    if (row.scope === "build") m = Object.assign({}, m, { g: "build" });
+    return m;
+  }
+  function settingOption(meta, value) {
+    var o = meta.opts && meta.opts[value];
+    return o ? { label: o[0], meaning: o[1] || "" } : { label: String(value), meaning: "" };
+  }
+  // The current value in words: the option's name, or the number with its unit.
+  function settingWords(row, meta, value) {
+    if (value === "" || value === undefined) return "Default";
+    if (meta.opts) return settingOption(meta, value).label;
+    if (meta.zero && String(value) === "0") return meta.zero;
+    return value + (row.units ? " " + row.units : "");
+  }
+  function settingKind(row, capability) {
+    var vals = capability && capability.values || [];
+    if (vals.length === 2 && vals.indexOf("on") >= 0 && vals.indexOf("off") >= 0) return "switch";
+    if (vals.length >= 2 && vals.length <= 4) return "seg";
+    if (vals.length > 4) return "select";
+    return "text";
+  }
+  var settingStaged = {};   // key -> value the owner chose and has not applied
+  var settingUi = { filter: "", applying: false, reviewing: false, status: "", tone: "", active: "mode", flash: "" };
+  function settingDirty() { return Object.keys(settingStaged); }
+  function validSettingText(row, value) {
+    if (row.key === "failover-order" || row.key === "worker-stall-minutes") return true;
+    return /^\d+$/.test(value);
+  }
+  function stageSetting(row, value) {
+    if (value === row.value) delete settingStaged[row.key]; else settingStaged[row.key] = value;
+    settingUi.reviewing = false; settingUi.status = ""; settingUi.tone = "";
+    syncSettingRow(row.key); syncSettingBar();
+  }
+  var settingRows = {};   // key -> {row, meta, node, capability, kind}
+  function renderSettingControl(entry, host) {
+    var row = entry.row, meta = entry.meta, cap_ = entry.capability, kind = entry.kind;
+    var current = settingStaged[row.key] !== undefined ? settingStaged[row.key] : row.value;
+    var label = meta.label;
+    var set = function (v) { stageSetting(row, v); };
+    if (kind === "seg") {
+      var seg = el("div", "seg wide"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", label);
+      cap_.values.forEach(function (v) {
+        var o = settingOption(meta, v);
+        var b = el("button", "", o.label); b.type = "button"; b.setAttribute("aria-pressed", String(v === current));
+        if (o.meaning) b.title = o.meaning;
+        b.dataset.value = v; b.onclick = function () { set(v); };
+        seg.appendChild(b);
+      });
+      host.appendChild(seg);
+    } else if (kind === "switch") {
+      var on = current === "on";
+      var sw = el("button", "switch"); sw.type = "button"; sw.setAttribute("role", "switch"); sw.setAttribute("aria-checked", String(on)); sw.setAttribute("aria-label", label);
+      sw.appendChild(el("span", "knob"));
+      sw.onclick = function () { set(on ? "off" : "on"); };
+      host.appendChild(sw);
+      host.appendChild(el("span", "switch-word", on ? "On" : "Off"));
+    } else if (kind === "select") {
+      var sel = el("select"); sel.setAttribute("aria-label", label);
+      cap_.values.forEach(function (v) { var o = settingOption(meta, v); var opt = el("option", "", o.label); opt.value = v; sel.appendChild(opt); });
+      sel.value = current;
+      sel.onchange = function () { set(sel.value); };
+      host.appendChild(sel);
+    } else {
+      var wrap = el("div", "numfield");
+      var inp = el("input"); inp.type = "text"; inp.setAttribute("aria-label", label); inp.value = current; inp.placeholder = "default";
+      if (row.key !== "failover-order" && row.key !== "worker-stall-minutes") inp.setAttribute("inputmode", "numeric");
+      var err = el("span", "serr"); err.setAttribute("role", "alert");
+      inp.oninput = function () {
+        var v = inp.value.trim();
+        if (v !== "" || row.key === "worker-stall-minutes") {
+          if (!validSettingText(row, v)) { err.textContent = "Enter a whole number, 0 or more."; inp.setAttribute("aria-invalid", "true"); return; }
+        }
+        err.textContent = ""; inp.removeAttribute("aria-invalid");
+        set(v);
+      };
+      wrap.appendChild(inp);
+      if (row.units) wrap.appendChild(el("span", "unit", row.units));
+      host.appendChild(wrap); host.appendChild(err);
+    }
+  }
+  // The row's text half: label, meaning, the value in words, and once changed what will happen.
+  function syncSettingRow(key) {
+    var entry = settingRows[key]; if (!entry) return;
+    var row = entry.row, meta = entry.meta, node = entry.node;
+    var staged = settingStaged[key];
+    var isChanged = staged !== undefined;
+    node.className = "srow" + (isChanged ? " changed" : "") + (entry.locked ? " locked" : "");
+    var value = isChanged ? staged : row.value;
+    var state = entry.state; clear(state);
+    if (entry.locked) {
+      state.appendChild(el("span", "sval", settingWords(row, meta, row.effective !== undefined ? row.effective : row.value) + " "));
+      state.appendChild(el("span", "chip tone-muted", "Locked"));
+      state.appendChild(el("span", "", " " + entry.locked));
+    } else if (isChanged) {
+      state.appendChild(el("span", "chip tone-warn", "Changed"));
+      state.appendChild(el("span", "", " " + settingWords(row, meta, row.value) + " → " + settingWords(row, meta, staged) + ". Applies " + (row.applies || "next run") + "."));
+    } else {
+      // A choice with a stated meaning shows that meaning below; the value line is for numbers and free text.
+      if (!(meta.opts && entry.kind !== "none")) {
+        state.appendChild(el("span", "sval", settingWords(row, meta, row.effective !== undefined ? row.effective : row.value)));
+        if (row.source === "runtime default" || row.source === "catalogue default") state.appendChild(el("span", "", " · default"));
+      }
+    }
+    var opt = entry.opt; clear(opt);
+    if (meta.opts && !entry.locked) { var o = settingOption(meta, value); if (o.meaning) opt.textContent = o.label + ": " + o.meaning; }
+    if (entry.kind === "seg") {
+      Array.prototype.forEach.call(entry.ctl.firstChild.children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.value === value)); });
+    } else if (entry.kind === "switch") {
+      var sw = entry.ctl.firstChild; sw.setAttribute("aria-checked", String(value === "on"));
+      entry.ctl.children[1].textContent = value === "on" ? "On" : "Off";
+      sw.onclick = function () { stageSetting(row, value === "on" ? "off" : "on"); };
+    } else if (entry.kind === "select") {
+      entry.ctl.firstChild.value = value;
+    }
+  }
+  function settingChangeList() {
+    return settingDirty().map(function (k) { return settingRows[k]; }).filter(Boolean);
+  }
+  function syncSettingBar() {
+    var list = settingChangeList(), n = list.length;
+    var bar = $("set-bar");
+    bar.hidden = n === 0 && !settingUi.status;
+    setText("set-bar-count", n === 1 ? "1 change" : n + " changes");
+    $("set-bar-count").hidden = n === 0;
+    var review = $("set-bar-review");
+    review.hidden = n === 0 || settingUi.applying;
+    review.textContent = settingUi.reviewing ? "Hide details" : "Review and apply";
+    review.setAttribute("aria-expanded", String(settingUi.reviewing));
+    $("set-bar-discard").hidden = n === 0 || settingUi.applying;
+    var go = $("set-bar-apply");
+    go.hidden = !(settingUi.reviewing && n > 0);
+    go.disabled = settingUi.applying;
+    go.textContent = settingUi.applying ? "Applying…" : (n === 1 ? "Apply 1 change" : "Apply " + n + " changes");
+    var st = $("set-bar-status");
+    st.textContent = settingUi.status;
+    st.className = "set-bar-status" + (settingUi.tone ? " " + toneClass(settingUi.tone) : "");
+    var rev = clear($("set-bar-list"));
+    rev.hidden = !(settingUi.reviewing && n > 0);
+    if (!rev.hidden) {
+      list.forEach(function (e) {
+        var li = el("li", "");
+        li.appendChild(el("b", "", e.meta.label));
+        li.appendChild(el("span", "", " " + settingWords(e.row, e.meta, e.row.value) + " → " + settingWords(e.row, e.meta, settingStaged[e.row.key])));
+        li.appendChild(el("span", "faint", " · applies " + (e.row.applies || "next run")));
+        rev.appendChild(li);
+      });
+      rev.appendChild(el("li", "faint", "Marshal previews each change with the server first and records who made it."));
+    }
+  }
+  function settingNav(groups) {
+    var nav = clear($("set-nav"));
+    groups = groups.concat([{ id: "appearance", title: "Appearance" }, { id: "machine", title: "This computer and run" }, { id: "report", title: "Report a problem" }]);
+    groups.forEach(function (g) {
+      var b = el("button", "setnav" + (g.id === settingUi.active ? " on" : ""), g.title); b.type = "button"; b.dataset.id = g.id;
+      if (g.id === settingUi.active) b.setAttribute("aria-current", "true");
+      b.onclick = function () {
+        settingUi.active = g.id;
+        var t = $(g.id === "report" ? "report-panel" : "setsec-" + g.id); if (t && t.scrollIntoView) t.scrollIntoView({ block: "start", behavior: "smooth" });
+        renderSettingNavState();
+      };
+      nav.appendChild(b);
+    });
+  }
+  function renderSettingNavState() {
+    var nav = $("set-nav");
+    Array.prototype.forEach.call(nav.children, function (b) {
+      var on = b.dataset.id === settingUi.active;
+      b.className = "setnav" + (on ? " on" : "");
+      if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    });
+  }
+  function filterSettings() {
+    var q = settingUi.filter.toLowerCase(), any = false;
+    SETTING_GROUPS.forEach(function (g) {
+      var sec = $("setsec-" + g.id); if (!sec) return;
+      var shown = 0;
+      Array.prototype.forEach.call(sec.querySelectorAll ? sec.querySelectorAll(".srow") : [], function (n) {
+        var hit = !q || (n.dataset.search || "").indexOf(q) >= 0;
+        n.hidden = !hit; if (hit) shown++;
+      });
+      sec.hidden = shown === 0; if (shown) any = true;
+    });
+    $("set-none").hidden = any || !q;
+  }
+  function buildSettingRow(f, row) {
+    var meta = settingMeta(row), capability = settingCapability(f, row.key);
+    var locked = row.lockedReason ? row.lockedReason : "";
+    var reason = "";
+    if (!locked && !capability) reason = row.key === "work-mode" ? "Work mode changes only between goals: finish or close the current goal first." : "The Web Board cannot change this right now.";
+    var node = el("div", "srow");
+    node.dataset.key = row.key;
+    node.dataset.search = (meta.label + " " + row.key + " " + (meta.help || row.help || "")).toLowerCase();
+    var text = el("div", "srow-text");
+    var h = el("h3", "srow-label", meta.label);
+    text.appendChild(h);
+    if (meta.help || row.help) text.appendChild(el("p", "srow-help", meta.help || row.help));
+    var state = el("p", "srow-state"); text.appendChild(state);
+    var opt = el("p", "srow-opt"); text.appendChild(opt);
+    var small = el("p", "srow-meta");
+    small.appendChild(el("code", "skey", row.key));
+    var bits = row.applies ? "· applies " + row.applies : "";
+    if (bits) small.appendChild(el("span", "", " " + bits));
+    text.appendChild(small);
+    var ctl = el("div", "srow-ctl");
+    var kind = settingKind(row, capability);
+    var entry = { row: row, meta: meta, node: node, capability: capability, kind: kind, state: state, opt: opt, ctl: ctl, locked: locked || reason };
+    if (!entry.locked && capability) renderSettingControl(entry, ctl); else entry.kind = "none";
+    node.appendChild(text); node.appendChild(ctl);
+    settingRows[row.key] = entry;
+    syncSettingRow(row.key);
+    return node;
+  }
   function renderSettings(f) {
     var r = f.ready;
     var s = f.system || {};
-    if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.v, s, f.settings, ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision]; })])) return;
+    if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.v, s, f.settings, ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
+    var settings = f.settings || { rows: [], changes: [] };
+    var rows = settings.rows || [];
+    // A choice the server already holds is no longer a change.
+    var prevFocus = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute("aria-label") : "";
+    rows.forEach(function (row) { if (settingStaged[row.key] === row.value) delete settingStaged[row.key]; });
+    Object.keys(settingStaged).forEach(function (k) { if (!rows.some(function (x) { return x.key === k; })) delete settingStaged[k]; });
+    settingRows = {};
+    var host = clear($("settings-controls"));
+    var byGroup = {};
+    rows.forEach(function (row) { var g = settingMeta(row).g; (byGroup[g] = byGroup[g] || []).push(row); });
+    var used = SETTING_GROUPS.filter(function (g) { return byGroup[g.id]; });
+    $("set-loading").hidden = rows.length > 0;
+    $("set-tools").hidden = rows.length === 0;
+    var writable = ((f.settingsActions || {}).capabilities || []).some(function (c) { return c.op === "settings/set"; });
+    $("set-readonly").hidden = !rows.length || writable;
+    used.forEach(function (g) {
+      var sec = el("section", "setsec"); sec.id = "setsec-" + g.id; sec.setAttribute("aria-labelledby", "sethead-" + g.id);
+      var head = el("div", "setsec-head");
+      var h2 = el("h2", "", g.title); h2.id = "sethead-" + g.id; head.appendChild(h2);
+      head.appendChild(el("p", "muted", g.blurb));
+      sec.appendChild(head);
+      var list = el("div", "setlist");
+      byGroup[g.id].forEach(function (row) { list.appendChild(buildSettingRow(f, row)); });
+      sec.appendChild(list);
+      host.appendChild(sec);
+    });
+    settingNav(used);
+    filterSettings();
+    settingDirty().forEach(syncSettingRow);
+    syncSettingBar();
+    if (prevFocus) { var again = host.querySelector ? host.querySelector('[aria-label="' + prevFocus.replace(/"/g, "") + '"]') : null; if (again && again.focus) again.focus(); }
+    renderSettingFacts(f, settings);
+  }
+  function renderSettingFacts(f, settings) {
+    var r = f.ready, s = f.system || {};
     var facts = clear($("set-facts"));
-    // Plain labels group the rows: this computer, this run, the project's settings.
     function group(title) {
       facts.appendChild(el("h3", "lbl", title));
       return facts.appendChild(el("dl", "kv big"));
@@ -2670,41 +3115,65 @@
     if (f.plan.tokens) kv(dl, "Tokens this run", compact(f.plan.tokens));
     kv(dl, "Session label", r.sessionLabel || "unknown");
     kv(dl, "Budget usage", "Run ceilings use tokens, minor currency units and seconds. Zero is unlimited. Configured token and money ceilings require reported usage.");
-    dl = group("Project settings");
-    var settings = f.settings || {rows: [], changes: []};
-    kv(dl, "Project settings revision", String(settings.revision || 0));
-    var about = false;
-    var controls = clear($("settings-controls"));
-    (settings.rows || []).forEach(function (row) {
-      if (row.scope === "build" && !about) { kv(dl, "About this build", "Fixed edition policies"); about = true; }
-      // The value first; where it comes from and what it does, quieter below.
-      var name = el("span");
-      name.appendChild(el("span", "sname", cap(String(row.key).replace(/[-_]+/g, " "))));
-      name.appendChild(el("code", "skey", row.key));
-      var value = el("span");
-      value.appendChild(el("span", "sval", row.effective + (row.units ? " " + row.units : "") + (row.value !== row.effective ? " (configured: " + row.value + ")" : "")));
-      var why = [row.scope, row.source, row.applies, row.lockedReason ? "locked: " + row.lockedReason : "", row.help].filter(Boolean).join(" · ");
-      if (why) value.appendChild(el("span", "ssub", why));
-      dl.appendChild(el("dt", "")).appendChild(name);
-      dl.appendChild(el("dd", "")).appendChild(value);
-      var cap_ = settingCapability(f, row.key);
-      if (cap_ && !row.lockedReason) {
-        var cg = el("div", "setting-control");
-        var label = el("label", "", row.key + " ");
-        var input = el(cap_.values && cap_.values.length ? "select" : "input");
-        input.setAttribute("aria-label", row.key);
-        if (cap_.values && cap_.values.length) cap_.values.forEach(function (v) { var option = el("option", "", v); option.value = v; input.appendChild(option); });
-        input.value = row.value;
-        label.appendChild(input); cg.appendChild(label);
-        var button = el("button", "", "Preview change"); button.type = "button";
-        button.onclick = function () { previewSetting(newSettingRequest(cap_, input.value), button); };
-        cg.appendChild(button); controls.appendChild(cg);
-      }
-    });
-    (settings.changes || []).forEach(function (c) {
-      kv(dl, "Change r" + c.revision, c.key + ": " + c.old + " → " + c.new + " · " + c.actor + " · " + c.at);
+    var changes = settings.changes || [];
+    dl = group("Recent setting changes · revision " + (settings.revision || 0));
+    if (!changes.length) kv(dl, "History", "No changes recorded yet.");
+    changes.forEach(function (c) {
+      kv(dl, "r" + c.revision + " · " + c.at, c.key + ": " + c.old + " → " + c.new + " · " + c.actor);
     });
   }
+  // One flow: the owner chooses, the page lists exact changes, and Apply sends
+  // each through the server's preview and confirmation, one at a time, because
+  // every applied change moves the settings revision the next one is bound to.
+  function applySettingOne(key, value) {
+    var entry = settingRows[key], label = entry ? entry.meta.label : key;
+    return refresh().then(function () {
+      var capability = settingCapability(frame, key);
+      if (!capability) throw new Error(label + " can no longer be changed here.");
+      var body = newSettingRequest(capability, value);
+      return settingPost(Object.assign({}, body, { preview: true, confirmation: undefined })).then(function (r) {
+        body.confirmation = r.confirmation;
+        return refresh();
+      }).then(function () {
+        try { rememberSetting(body); sessionStorage.setItem(settingSubmitted, body.requestId); }
+        catch (e) { throw new Error("Browser storage is unavailable. Enable it before applying."); }
+        return settingPost(body);
+      }).then(function (receipt) {
+        return showSettingReceipt(body, receipt).then(function () { return receipt; });
+      });
+    });
+  }
+  function applySettings() {
+    if (settingUi.applying) return;
+    if (sessionStorage.getItem(settingSubmitted)) { settingUi.status = "Checking the previous action first…"; settingUi.tone = "warn"; syncSettingBar(); return recoverSetting(); }
+    var keys = settingDirty();
+    settingUi.applying = true; settingUi.status = "Applying…"; settingUi.tone = "warn"; syncSettingBar();
+    var done = 0, chain = Promise.resolve(true);
+    keys.forEach(function (key) {
+      chain = chain.then(function (ok) {
+        if (!ok) return false;
+        var value = settingStaged[key];
+        return applySettingOne(key, value).then(function (receipt) {
+          if (receipt.status === "applied") { delete settingStaged[key]; done++; return true; }
+          settingUi.status = receiptMessage(receipt); settingUi.tone = receipt.status === "queued" || receipt.status === "applying" ? "warn" : "bad";
+          return false;
+        });
+      });
+    });
+    return chain.then(function (ok) {
+      settingUi.applying = false;
+      if (ok) { settingUi.reviewing = false; settingUi.status = done === 1 ? "Saved 1 change." : "Saved " + done + " changes."; settingUi.tone = "ok"; sigs.settings = null; renderSettings(frame); setTimeout(function () { if (settingUi.tone === "ok" && !settingDirty().length) { settingUi.status = ""; syncSettingBar(); } }, 4000); }
+      else { sigs.settings = null; renderSettings(frame); }
+      syncSettingBar();
+    }).catch(function (e) {
+      settingUi.applying = false; settingUi.status = (done ? "Saved " + done + ", then stopped: " : "Nothing was saved: ") + e.message; settingUi.tone = "bad";
+      sigs.settings = null; renderSettings(frame); syncSettingBar();
+    });
+  }
+  $("set-bar-review").onclick = function () { settingUi.reviewing = !settingUi.reviewing; syncSettingBar(); };
+  $("set-bar-discard").onclick = function () { settingStaged = {}; settingUi.reviewing = false; settingUi.status = ""; sigs.settings = null; renderSettings(frame); };
+  $("set-bar-apply").onclick = applySettings;
+  $("set-filter").oninput = function () { settingUi.filter = this.value.trim(); filterSettings(); };
 
   // ---- Report a problem ------------------------------------------------------
   // GET /api/report builds the report in memory. Every value goes into the
@@ -2858,23 +3327,56 @@
     if (route.name === "home" && !box.hidden) $("home-progress").hidden = false;
     if (!changed("run-controls", caps.map(function (c) { return [c.op, c.revision, c.attemptId]; }))) return;
     clear(box);
+    popClosers = [];
     if (!caps.length) return;
-    var reason = el("input"); reason.placeholder = "Reason (optional)"; reason.maxLength = 2000; reason.setAttribute("aria-label", "Run action reason");
-    if (caps.some(function (c) { return c.op !== "task/stop"; })) box.appendChild(reason);
     caps.forEach(function (c) {
-      var style = c.op === "run/close" ? "primary" : c.op === "run/resume" ? "ghost" : "ghost danger";
-      var b = el("button", style, labels[c.op]); b.type = "button";
-      b.onclick = function () {
-        if (c.op === "task/stop") {
-          stopManualAttempt(c, b);
-          return;
-        }
-        var payload = {};
-        if (reason.value.trim()) payload.reason = reason.value.trim();
-        previewSetting(newWorkRequest(c, payload), b);
-      };
-      box.appendChild(b);
+      if (c.op === "task/stop" || c.op === "run/close" || c.op === "run/resume") {
+        var style = c.op === "run/close" ? "primary" : "ghost";
+        var b = el("button", style, labels[c.op]); b.type = "button";
+        b.onclick = function () {
+          if (c.op === "task/stop") { stopManualAttempt(c, b); return; }
+          previewSetting(newWorkRequest(c, {}), b);
+        };
+        box.appendChild(b);
+        return;
+      }
+      box.appendChild(reasonPopover(c, labels[c.op]));
     });
+  }
+  // reasonPopover is a stopping control that asks first: one "…" button that
+  // opens a small popover with the optional reason and the confirm.
+  var popClosers = [];
+  var popListening = false;
+  function reasonPopover(c, label) {
+    var wrap = el("span", "pop-wrap"), id = "pop-" + c.op.replace(/[^a-z]/g, "-");
+    var open = el("button", "ghost danger", label.replace(/^Stop the run's workers$/, "Stop workers") + "…"); open.type = "button";
+    open.setAttribute("aria-haspopup", "dialog"); open.setAttribute("aria-expanded", "false"); open.setAttribute("aria-controls", id);
+    var pop = el("div", "pop"); pop.id = id; pop.hidden = true; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", label);
+    var field = el("label", "pop-field", "Reason (optional)");
+    var reason = el("input"); reason.maxLength = 2000; reason.setAttribute("aria-label", "Run action reason"); reason.placeholder = "Why, for the record";
+    field.appendChild(reason);
+    var row = el("div", "pop-acts");
+    var ok = el("button", "primary danger", label); ok.type = "button";
+    var no = el("button", "ghost", "Cancel"); no.type = "button";
+    row.appendChild(ok); row.appendChild(no);
+    pop.appendChild(field); pop.appendChild(row);
+    function close(back) { pop.hidden = true; open.setAttribute("aria-expanded", "false"); if (back) open.focus(); }
+    open.onclick = function () {
+      if (!pop.hidden) { close(true); return; }
+      pop.hidden = false; open.setAttribute("aria-expanded", "true"); reason.focus();
+    };
+    no.onclick = function () { close(true); };
+    pop.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); close(true); } });
+    ok.onclick = function () {
+      var payload = {};
+      if (reason.value.trim()) payload.reason = reason.value.trim();
+      close(false);
+      previewSetting(newWorkRequest(c, payload), open);
+    };
+    if (!popListening) { popListening = true; document.addEventListener("click", function (e) { popClosers.forEach(function (f) { f(e.target); }); }); }
+    popClosers.push(function (target) { if (!pop.hidden && !wrap.contains(target)) close(false); });
+    wrap.appendChild(open); wrap.appendChild(pop);
+    return wrap;
   }
   function renderManualPlanning(f) {
     var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Generate tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/check": "Final check", "manual/close": "Deliver run"};
@@ -3740,6 +4242,14 @@
     $("say-send").addEventListener("click", send);
     $("ev-load").addEventListener("click", evLoad);
     $("ar-review-full").onclick = function () { arvFull(!arvFullOn); };
+    (function () {
+      var btn = $("aw-help-btn"), pop = $("aw-help");
+      function close(back) { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); if (back) btn.focus(); }
+      btn.onclick = function () { if (pop.hidden) { pop.hidden = false; btn.setAttribute("aria-expanded", "true"); } else close(true); };
+      pop.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); close(true); } });
+      btn.addEventListener("keydown", function (e) { if (e.key === "Escape" && !pop.hidden) { e.stopPropagation(); close(true); } });
+      document.addEventListener("click", function (e) { if (!pop.hidden && e.target !== btn && !pop.contains(e.target)) close(false); });
+    })();
     $("ar-review-skip").onclick = function () {
       var now = $("h-now");
       now.focus({ preventScroll: true });

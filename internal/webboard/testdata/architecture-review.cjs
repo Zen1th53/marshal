@@ -90,7 +90,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     ['  var tokenKey', '  var docsURL'],
     ['  function asksOwner(', '  // ---- small helpers'],
     ['  var sigs', '  // ---- the frame'],
-    ['  function setupTheme(', '  // ---- Home'],
+    ['  // The header\'s segmented control', '  // ---- Home'],
     ['  // ---- Architecture review frame', '  // ---- Architecture ---'],
     ['  function renderArchitecture(', '  // ---- Team'],
     ['  function render(f)', '  function feedback('],

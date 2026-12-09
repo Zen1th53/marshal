@@ -76,7 +76,7 @@ function page(hash = '#home', arg = {}) {
   Object.assign(document, {
     documentElement: new Element('html'), body: new Element('body'), getElementById: id => nodes.get(id),
     querySelector: selector => selector === '.skip' ? skip : undefined,
-    querySelectorAll: () => [], createElement: tag => new Element(tag),
+    querySelectorAll: () => [], createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
     createTextNode(text) { const node = new Element('#text'); node.textContent = text; return node; }
   });
   const sessionStorage = { getItem: key => key === 'marshal-board-session' && fetch ? 'test-session' : null };
@@ -92,7 +92,7 @@ function page(hash = '#home', arg = {}) {
     previewSetting = (...args) => globalThis.previews.push(args);
     if (globalThis.readMemory) evGet = globalThis.readMemory;
     globalThis.board = { renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
-      renderRunControls, renderManualPlanning, renderWorkControls, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback,
+      renderRunControls, renderManualPlanning, renderWorkControls, humaneWindow, windowTitle, headerWords, providerHealth, laneWords, workerLabel, dayName, kindWords, memStatus, renderActivity, renderTeam, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback,
       setFrame(value) { frame = value; },
       routeDrawer(value) { frame = value; render = renderDrawer; applyRoute(true); } };
   })();`), context);
@@ -112,7 +112,8 @@ test('Theme follows system changes, and the header can persist or clear an overr
   assert.match(html, /<header\b[^>]*>[\s\S]*?<label class="theme-picker">Theme\s*<select id="theme">[\s\S]*?<\/header>/);
   assert.match(css, /\.theme-picker\s*\{\s*display:\s*none\s*;?\s*\}/);
   for (const choice of ['system', 'dark', 'light']) {
-    assert.match(html, new RegExp('<button id="theme-' + choice + '" type="button" aria-pressed="false"'));
+    assert.match(html, new RegExp('<button id="theme-' + choice + '" type="button" data-theme-choice="' + choice + '" aria-pressed="false"'));
+    assert.match(html, new RegExp('<button id="theme-set-' + choice + '" type="button" data-theme-choice="' + choice + '"'), 'Settings has the same choice');
   }
   const applied = p => p.document.documentElement.dataset.theme;
   assert.equal(theme.value, 'system');
@@ -224,7 +225,7 @@ test('Memory shows compact status chips and clears the nav badge when the queue 
   assert.equal(nav.querySelector('.dot').hidden, true, 'no badge before the first list read');
   await p.memLoad(false);
   assert.deepEqual(p.get('mem-counts').children.map(chip => chip.textContent),
-    ['12 confirmed', '2 awaiting confirmation', '3 candidates', '~19% of plan memory limit']);
+    ['12 confirmed', '2 awaiting confirmation', '3 proposed', '~19% of plan memory limit']);
   assert.equal(p.get('n-memory-count').textContent, '2');
   assert.equal(nav.querySelector('.dot').hidden, false);
   assert.match(nav.attrs.get('aria-label'), /2 records awaiting confirmation/);
@@ -299,9 +300,11 @@ test('Home hides empty first-run panels and reports live workers for an active r
   const frame = firstRunFrame();
   frame.ready.checks = [{ mark: 'ok', label: 'Provider', text: 'Codex is ready.' }];
   p.renderHome(frame);
-  for (const id of ['home-empty', 'marshal-says', 'evidence', 'home-latest']) {
+  for (const id of ['marshal-says', 'evidence', 'home-latest']) {
     assert.equal(p.get(id).hidden, true, id);
   }
+  assert.equal(p.get('home-empty').hidden, false, 'a project with no run says what to do');
+  assert.match(p.get('home-empty').textContent, /No run yetGive Marshal a goal in the terminal chat/);
 
   frame.system = { mcpFailed: true };
   p.renderHome(frame);
@@ -371,7 +374,7 @@ test('Work filters count all task states and select the corresponding rows', () 
   for (const [label, expected] of [['In review', ['T4', 'T5']], ['Cancelled', ['T6']], ['Sent back', ['T1']], ['Other', ['T7']]]) {
     pill(label).dispatch('click');
     p.renderTasks(frame);
-    const ids = p.get('task-rows').children.map(row => row.firstChild.textContent);
+    const ids = p.get('task-rows').children.map(row => row.firstChild.children[1].textContent);
     assert.deepEqual(ids, expected, label);
   }
   tasks.pop();
@@ -391,7 +394,10 @@ test('Run controls stay on Home and Work and make delivery a primary action', ()
   p.renderRunControls(frame);
   assert.equal(controls.hidden, false);
   assert.equal(controls.children.find(b => b.text === 'Approve delivery').className, 'primary');
-  assert.match(controls.children.find(b => b.text === 'Stop the run').className, /\bdanger\b/);
+  const stop = controls.children.find(c => /pop-wrap/.test(c.className));
+  assert.match(stop.children[0].className, /\bdanger\b/);
+  assert.equal(stop.children[0].text, 'Stop the run…');
+  assert.equal(stop.children[1].hidden, true, 'the reason and confirm open only on request');
   for (const [hash, hidden] of [['#settings', true], ['#work', false], ['#activity', true], ['#home', false]]) {
     p.location.hash = hash;
     p.window.dispatch('hashchange');
@@ -578,9 +584,11 @@ test('Settings show resource ceilings, recorded tokens and the session label', (
   });
   const facts = p.get('set-facts').textContent;
   assert.match(facts, /Budget usage/);
-  assert.match(facts, /plan-tokens1000 tokens/);
-  assert.match(facts, /plan-money200 minor currency units/);
-  assert.match(facts, /plan-wall-seconds60 seconds/);
+  const rows = p.get('settings-controls').textContent;
+  assert.match(rows, /Tokens per planMost tokens one plan may use\.1000 tokens/);
+  assert.match(rows, /plan-tokens/);
+  assert.match(rows, /Cost per plan[\s\S]*200 minor currency units/);
+  assert.match(rows, /Time per plan[\s\S]*60 seconds/);
   assert.match(facts, /Tokens this run42/);
   assert.match(facts, /Session labelAUTO/);
 });
@@ -592,11 +600,13 @@ test('A task in two states shows two chips, and the run controls sit in the prog
     { id: 'T2', title: 'Two', state: 'building' }
   ], lanes: { items: [] } };
   p.renderTasks(frame);
-  const chips = row => row.children[3].firstChild.children.map(c => c.textContent);
+  const chips = row => row.children[2].firstChild.children.map(c => c.textContent);
   const rows = p.get('task-rows').children;
   assert.deepEqual(chips(rows[0]), ['sent back 1×', 'building']);
   assert.deepEqual(chips(rows[1]), ['building']);
-  assert.equal(rows[0].children.length, 5, 'the running time has its own cell');
+  assert.equal(rows[0].children.length, 3, 'task, worker and state: the title leads and the id is small');
+  assert.equal(rows[0].firstChild.firstChild.textContent, 'One');
+  assert.equal(rows[0].firstChild.children[1].className, 't-id');
   const panel = html.indexOf('id="home-progress"');
   assert.ok(panel > 0);
   assert.ok(html.indexOf('id="run-controls"') > panel);
@@ -690,4 +700,203 @@ test('An empty Architecture page offers a project draft without a goal', async (
   assert.ok(draft);
   draft.dispatch('click');
   assert.deepEqual(Object.keys(p.previews[0][0].payload), []);
+});
+
+test('Settings group the keys, name them in words, stage a choice and apply it from one bar', () => {
+  const p = page('#settings');
+  const f = firstRunFrame();
+  f.v = 1; f.plan = {}; f.system = {}; f.ready = { checks: [], defaults: [] };
+  const row = (key, value, extra = {}) => ({ key, value, effective: value, scope: 'project', source: 'project', applies: 'next run', ...extra });
+  f.settings = { revision: 4, rows: [
+    row('work-mode', 'auto', { applies: 'between goals' }),
+    row('control', 'free'),
+    row('codex-enabled', 'on', { applies: 'next admission' }),
+    row('final-provider', 'any'),
+    row('final-model', 'required', { lockedReason: 'canonical completion requires the independent verifier' }),
+    row('rework-limit', '2', { units: 'attempts' }),
+    row('mystery-key', 'x'),
+  ] };
+  const cap = (key, values) => ({ op: 'settings/set', revision: 4, token: 't-' + key, values, target: { kind: 'setting', id: key } });
+  f.settingsActions = { projectId: 'fixture', capabilities: [cap('work-mode', ['auto', 'manual']), cap('control', ['free', 'strict']),
+    cap('codex-enabled', ['on', 'off']), cap('final-provider', ['any', 'codex', 'claude', 'opencode', 'agy']), cap('rework-limit')] };
+  p.setFrame(f);
+  p.renderSettings(f);
+  const text = p.get('settings-controls').textContent;
+  for (const heading of ['Work mode and control', 'Providers and workers', 'Review and checks', 'Budgets and limits', 'Advanced'])
+    assert.match(text, new RegExp(heading));
+  assert.match(text, /Work modeWho moves a goal/, 'a human label, then its meaning');
+  assert.match(text, /work-mode/, 'the raw key stays, small');
+  assert.match(text, /Required Locked.*canonical completion requires/, 'a locked row says why');
+  assert.match(text, /Mystery key/, 'an unknown key is still shown, under Advanced');
+  assert.match(p.get('set-nav').textContent, /Work mode and controlProviders and workers/);
+  assert.equal(p.get('set-bar').hidden, true, 'no bar while nothing changed');
+  assert.equal(html.includes('Preview change'), false);
+
+  // Choose Manual: the row says changed, the bar counts it, nothing is sent yet.
+  const find = (node, pred) => pred(node) ? node : node.children.map(c => find(c, pred)).find(Boolean);
+  const workMode = find(p.get('settings-controls'), n => n.dataset && n.dataset.key === 'work-mode');
+  const manual = find(workMode, n => n.tag === 'button' && n.textContent === 'Manual');
+  manual.onclick();
+  assert.match(workMode.textContent, /Changed.*Auto → Manual\. Applies between goals\./);
+  assert.equal(p.get('set-bar').hidden, false);
+  assert.equal(p.get('set-bar-count').textContent, '1 change');
+  assert.equal(p.previews.length, 0, 'choosing alone never calls the server');
+  assert.equal(p.get('set-bar-review').hidden, false);
+  p.get('set-bar-review').onclick();
+  assert.equal(p.get('set-bar-apply').hidden, false);
+  assert.equal(p.get('set-bar-apply').textContent, 'Apply 1 change');
+  assert.match(p.get('set-bar-list').textContent, /Work mode Auto → Manual/);
+
+  // A second change, then Discard returns every row to its saved value.
+  const sw = find(find(p.get('settings-controls'), n => n.dataset && n.dataset.key === 'codex-enabled'), n => n.attrs && n.attrs.get('role') === 'switch');
+  sw.onclick();
+  assert.equal(p.get('set-bar-count').textContent, '2 changes');
+  p.get('set-bar-discard').onclick();
+  assert.equal(p.get('set-bar').hidden, true);
+  assert.doesNotMatch(p.get('settings-controls').textContent, /Changed/);
+});
+
+test('Settings without a writer are read-only, and no rows yet shows a waiting state', () => {
+  const p = page('#settings');
+  const f = firstRunFrame();
+  f.v = 1; f.plan = {}; f.system = {}; f.ready = { checks: [], defaults: [] };
+  f.settings = { revision: 0, rows: [] };
+  p.setFrame(f);
+  p.renderSettings(f);
+  assert.equal(p.get('set-loading').hidden, false);
+  f.settings = { revision: 1, rows: [{ key: 'control', value: 'free', effective: 'free', scope: 'project', source: 'project', applies: 'next run' }] };
+  p.renderSettings(f);
+  assert.equal(p.get('set-loading').hidden, true);
+  assert.equal(p.get('set-readonly').hidden, false);
+  assert.match(p.get('settings-controls').textContent, /ControlHow Marshal controls[\s\S]*cannot change this right now/);
+});
+
+test('Limit windows read 5h, weekly or 30d and never a count of minutes', () => {
+  const p = page();
+  assert.equal(p.humaneWindow('43200m'), '30d');
+  assert.equal(p.humaneWindow('300m'), '5h');
+  assert.equal(p.humaneWindow('10080m'), 'weekly');
+  assert.equal(p.humaneWindow('wk'), 'weekly');
+  assert.equal(p.humaneWindow('45m'), '45m');
+  assert.equal(p.windowTitle('43200m'), '30-day window');
+  assert.equal(p.windowTitle('5h'), '5-hour window');
+  const now = Date.parse('2026-12-01T12:00:00Z');
+  const row = (window, percentLeft) => ({ window, percentLeft, resetsAt: '2026-12-02T12:00:00Z' });
+  const main = { rows: [row('5h', 58), row('weekly', 71), row('43200m', 90)] };
+  const best = { row: main.rows[0], pct: 58 };
+  const words = p.headerWords(main, best, false, now);
+  assert.equal(words, '5h 58% · weekly 71% · 30d 90% left');
+  assert.doesNotMatch(words, /\d{4,}m/);
+});
+
+test('Work names the worker in words and keeps the task title first', () => {
+  const p = page('#work');
+  assert.equal(p.laneWords('claude-1', 'claude'), 'claude · worker 1');
+  assert.equal(p.laneWords('odd', 'claude'), 'odd');
+  assert.equal(p.workerLabel({ writer: 'agy' }, null), 'agy');
+  const frame = { tasks: [{ id: 'T03', title: 'link to a shared list', state: 'building', writer: 'claude' }, { id: 'T04', title: 'queued thing', state: 'waiting' }],
+    lanes: { items: [{ name: 'claude-1', provider: 'claude', task: 'T03 link to a shared list', step: 'edit', elapsedSec: 5, signal: {} }] } };
+  p.renderTasks(frame);
+  const rows = p.get('task-rows').children;
+  assert.equal(rows[0].firstChild.firstChild.textContent, 'link to a shared list');
+  assert.equal(rows[0].children[1].textContent, 'claude · worker 1');
+  assert.doesNotMatch(rows[0].firstChild.firstChild.textContent, /claude-1/);
+  assert.equal(rows[1].children[1].textContent, 'Not assigned yet');
+});
+
+test('Memory says what its states mean in words and explains an empty memory', async () => {
+  assert.equal(page().memStatus({ lifecycle: 'candidate' }).text, 'Proposed');
+  assert.equal(page().memStatus({ lifecycle: 'durable', authority: 'operator' }).text, 'Confirmed by you');
+  assert.equal(page().memStatus({ lifecycle: 'durable', authority: 'agent' }).text, 'Awaiting your confirmation');
+  assert.equal(page().memStatus({ lifecycle: 'rejected' }).text, 'Rejected');
+  const p = page('#memory', { readMemory: async () => ({ ok: true, d: { entries: [], counts: { healthy: true, total: 0 } } }) });
+  await p.memLoad(false);
+  const empty = p.get('mem-empty');
+  assert.equal(empty.hidden, false);
+  assert.match(empty.textContent, /No memory yetMemory is what Marshal keeps about this project/);
+  assert.match(empty.textContent, /confirm or reject it/);
+});
+
+test('Memory opens the first record on a wide screen and leaves a phone on the list', async () => {
+  const reads = [];
+  const entries = [{ id: 'MEM-1', title: 'One', lifecycle: 'durable', authority: 'operator' }, { id: 'MEM-2', title: 'Two' }];
+  const read = wide => async path => { reads.push(path); return path.startsWith('/api/memory/record') ? { ok: true, d: { id: 'MEM-1', title: 'One' } } : { ok: true, d: { entries, counts: { healthy: true, total: 2 } } }; };
+  const wide = page('#memory', { readMemory: read(true) });
+  wide.window.matchMedia = query => ({ matches: /min-width: 1001px/.test(query) });
+  await wide.memLoad(false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(reads.some(path => path.includes('id=MEM-1')), 'the first record is read at once');
+  reads.length = 0;
+  const phone = page('#memory', { readMemory: read(false) });
+  phone.window.matchMedia = () => ({ matches: false });
+  await phone.memLoad(false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads.some(path => path.startsWith('/api/memory/record')), false, 'a phone starts on the list');
+});
+
+test('Activity names its kinds in words and groups by day', () => {
+  const p = page('#activity');
+  assert.equal(p.kindWords('arch'), 'Architecture');
+  assert.equal(p.kindWords('signal'), 'Warning');
+  assert.equal(p.kindWords('error'), 'Problem');
+  assert.equal(p.kindWords('mystery'), 'Mystery');
+  const now = new Date();
+  assert.equal(p.dayName(now.toISOString()), 'Today');
+  assert.equal(p.dayName(new Date(now.getTime() - 86400000).toISOString()), 'Yesterday');
+  assert.equal(p.dayName(''), 'Earlier');
+  const f = firstRunFrame();
+  p.get('rq-rows').closest = () => ({ hidden: false });
+  f.requests = []; f.chat = {}; f.steps = { items: [], model: '' };
+  f.activity = [{ at: now.toISOString(), kind: 'arch', text: 'rev 1 accepted', tone: 'ok', count: 1 }];
+  p.renderActivity(f);
+  const group = p.get('act-groups').children[0];
+  assert.equal(group.children[0].textContent, 'Today');
+  assert.match(group.children[1].textContent, /Architecture/);
+});
+
+test('A team card leads with one plain health line', () => {
+  const p = page('#team');
+  const now = Date.parse('2026-12-01T12:00:00Z');
+  const ok = { provider: 'claude', installed: true, signedIn: true };
+  const ready = p.providerHealth(ok, [{ state: 'usable', rows: [{ window: '5h', percentLeft: 40, resetsAt: '2026-12-01T15:00:00Z' }] }], null, now);
+  assert.equal(ready.text + '/' + ready.tone, 'Ready/ok');
+  assert.equal(p.providerHealth({ installed: false }, [], null, now).text, 'Not installed');
+  assert.equal(p.providerHealth({ installed: true, tag: 'not signed in' }, [], null, now).text, 'Needs sign-in');
+  const out = p.providerHealth(ok, [{ state: 'out', rows: [{ window: '5h', percentLeft: 0, resetsAt: '2026-12-01T15:00:00Z' }] }], null, now);
+  assert.equal(out.tone, 'bad');
+  assert.match(out.text, /^Limit reached · resets at /);
+});
+
+test('Stop workers asks first: a button opens a popover with the optional reason and a confirm', () => {
+  const p = page('#work');
+  const frame = capabilities('run', 'run', 'run/stop-workers');
+  frame.settingsActions.capabilities[0].token = 'tok';
+  p.setFrame(frame);
+  p.renderRunControls(frame);
+  const wrap = p.get('run-controls').children.find(c => /pop-wrap/.test(c.className));
+  const [open, pop] = wrap.children;
+  assert.equal(open.text, 'Stop workers…');
+  assert.equal(open.attrs.get('aria-expanded'), 'false');
+  assert.equal(pop.hidden, true);
+  open.onclick();
+  assert.equal(pop.hidden, false);
+  assert.equal(open.attrs.get('aria-expanded'), 'true');
+  assert.match(pop.textContent, /Reason \(optional\)/);
+  const confirm = pop.children[1].children[0], cancel = pop.children[1].children[1];
+  assert.equal(confirm.text, "Stop the run's workers");
+  cancel.onclick();
+  assert.equal(pop.hidden, true);
+  open.onclick();
+  pop.children[0].children[0].value = ' too slow ';
+  confirm.onclick();
+  assert.equal(p.previews.length, 1);
+  assert.equal(p.previews[0][0].payload.reason, 'too slow');
+});
+
+test('The header folds to a phone summary and the theme choice also lives in Settings', () => {
+  assert.match(html, /id="limits-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="t-limits"/);
+  assert.match(css, /\.top \.seg[^{]*\{[^}]*display:\s*none/);
+  assert.match(html, /id="setsec-appearance"/);
+  assert.match(html, /id="aw-help-btn"[^>]*aria-label="How to use the diagram"/);
+  assert.match(html, /id="ar-review-full" class="ghost strong"/);
 });

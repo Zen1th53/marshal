@@ -15,6 +15,7 @@ class Element {
   setAttribute(name, value) { this.attributes[name] = value; }
 }
 const header = new Element();
+const others = {};
 const start = Date.parse('2026-12-01T12:00:00Z');
 let now = start;
 const refreshNote = new Element();
@@ -29,7 +30,7 @@ const context = vm.createContext({
     return { ok: true, json: async () => ({status: 'done', text: '~/.codex: throttled. Next read allowed Dec 1, 12:05.'}) };
   },
   Date: class extends Date { static now() { return now; } },
-  $: () => header,
+  $: id => id === 't-limits' || id === 'team-refresh-note' ? header : (others[id] ||= new Element()),
   clear: node => { node.children = []; return node; },
   changed: () => true,
   link: (_, text) => new Element(text),
@@ -45,7 +46,7 @@ const context = vm.createContext({
   kv: (list, label, value) => { list.appendChild(new Element(label)); list.appendChild(typeof value === 'string' ? new Element(value) : value); }
 });
 const js = fs.readFileSync('page/app.js', 'utf8');
-vm.runInContext(js.slice(js.indexOf('  var windowName'), js.indexOf('  function renderTeam(f)')), context);
+vm.runInContext(js.slice(js.indexOf('  // A window is named by its length'), js.indexOf('  function renderTeam(f)')), context);
 const text = node => node.hidden ? '' : [node.textContent, ...node.children.map(text)].join(' ');
 const at = seconds => new Date(start + seconds * 1000).toISOString();
 assert.equal(context.percentLeftText(100 - 99.7), '0.3% left');
@@ -98,7 +99,7 @@ const failed = context.limitRows({...codex, asOf: at(0), err: 'Codex did not res
 context.tickLimits(start);
 assert.match(text(failed), /Stale.*Limit read failed\. Codex did not respond.*0\.9% left/);
 context.renderHeaderLimits({limits: [go]});
-assert.match(text(header), /opencode 5h 65% left · weekly 42% left/);
+assert.match(text(header), /opencode 5h 65% · weekly 42% left/);
 const legacy = context.limitRows({rows: [{window: '5h', percentLeft: 22, observedAt: at(-3), resetsAt: at(30)}]}, 'claude');
 context.tickLimits(start);
 assert.match(text(legacy), /5-hour window.*22% left.*Resets in 30s.*updated 3s ago/);
@@ -108,13 +109,16 @@ assert.match(text(legacy), /5-hour window.*22% left.*Resets in 30s.*updated 3s a
 const signedOut = context.teamWorkerCard({provider: 'agy', tag: 'not signed in', tagTone: 'warn', installed: true,
   reason: 'agy is not signed in: run agy once'},
   [{provider: 'agy', state: 'not signed in', reason: 'agy is not signed in: run agy once', rows: [{percentLeft: -1, source: 'not signed in'}]}]);
-assert.match(text(signedOut), /agy Worker not signed in.*agy is not signed in: run agy once/);
+context.tickLimits(start);
+assert.match(text(signedOut), /agy Worker.*Needs sign-in.*agy is not signed in: run agy once/);
 const missing = context.teamWorkerCard({provider: 'opencode', tag: 'not installed', installed: false,
   reason: 'opencode is not installed: put its CLI on PATH, then press v'}, [{provider: 'opencode', state: 'not installed', rows: []}]);
-assert.match(text(missing), /opencode Worker not installed.*put its CLI on PATH, then press v/);
+context.tickLimits(start);
+assert.match(text(missing), /opencode Worker.*Not installed.*put its CLI on PATH, then press v/);
 const unchecked = context.teamWorkerCard({provider: 'claude', tag: 'not checked', installed: true,
   reason: 'claude has not been checked yet: v checks it (one model call)'}, [{provider: 'claude', state: 'not checked', rows: []}]);
-assert.match(text(unchecked), /not checked.*v checks it \(one model call\)/);
+context.tickLimits(start);
+assert.match(text(unchecked), /Not checked yet.*v checks it \(one model call\)/);
 const out = context.teamWorkerCard({provider: 'codex', tag: 'at limit', reason: 'codex has no quota left'},
   [{provider: 'codex', state: 'out', model: 'gpt-5.5', reason: 'codex has no quota left', rows: []}]);
 assert.equal((text(out).match(/codex has no quota left/g) || []).length, 1, 'the reason is said once: ' + text(out));
@@ -151,7 +155,7 @@ assert.match(text(header), /agy Gemini weekly 69% left/);
 assert.doesNotMatch(text(header), /0% left/);
 const agyTeam = context.teamWorkerCard({provider: 'agy', tag: 'in use'}, [agy]);
 assert.match(text(agyTeam), /Gemini weekly.*69% left/);
-assert.doesNotMatch(text(agyTeam), /0% left/);
+assert.doesNotMatch(text(agyTeam).split('Details')[0], /0% left/, 'the spent family is not on the card face');
 
 // "Limits readable" is about the account workers run with: an extra home's
 // fresh figures or failed read never speaks for it.
