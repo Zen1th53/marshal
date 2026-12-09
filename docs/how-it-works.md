@@ -121,7 +121,10 @@ precedence, and stopped or timed-out builds count toward that budget. When a
 build reaches its limit, Marshal says so in one sentence that names the task,
 the limit and the folder where its unfinished work is kept; building the task
 again continues in that same worktree, and the worker is told to continue that
-work rather than start over. After a stop, you can give the stage command
+work rather than start over; if another task merged changes meanwhile, Marshal
+first brings them into that work (a conflict is left for the worker to
+resolve). In the governed edition the work stays in that folder for you to look
+at, and the next build starts afresh. After a stop, you can give the stage command
 again: a stopped build's commits and partial edits stay in its worktree, and
 the next build uses a fresh worktree for that task. If a hand-in or merge
 already landed, Marshal keeps it.

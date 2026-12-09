@@ -197,7 +197,7 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 	case a.Stage == "build" && outcome == "timed out":
 		// One plain sentence: the limit, where the work is and how to go
 		// on. The deadline's own error says nothing more.
-		stageErr = &ManualBuildTimeoutError{TaskID: a.TaskID, Limit: a.Deadline.Sub(a.Started).Round(time.Minute), KeptWork: keptWork}
+		stageErr = &ManualBuildTimeoutError{TaskID: a.TaskID, Limit: a.Deadline.Sub(a.Started).Round(time.Minute), KeptWork: keptWork, Continues: marshal.ManualSafeguardsOptional}
 	case cause != nil:
 		stageErr = fmt.Errorf("Manual %s %s: %w", a.Stage, outcome, errors.Join(cause, stageErr))
 	}
@@ -234,6 +234,10 @@ type ManualBuildTimeoutError struct {
 	TaskID   string
 	Limit    time.Duration
 	KeptWork string
+	// Continues is true when the next build continues from KeptWork
+	// (default edition); otherwise it starts afresh in a new worktree and
+	// KeptWork is only left for the owner to look at.
+	Continues bool
 }
 
 func (e *ManualBuildTimeoutError) Error() string {
@@ -241,6 +245,9 @@ func (e *ManualBuildTimeoutError) Error() string {
 	raise := "raise the limit with /marshal settings manual-build-minutes <minutes>"
 	if e.KeptWork == "" {
 		return fmt.Sprintf("Task %s reached its build limit of %s and was stopped; build it again with /marshal build %s, and to give it more time, %s.", e.TaskID, limit, e.TaskID, raise)
+	}
+	if !e.Continues {
+		return fmt.Sprintf("Task %s reached its build limit of %s and was stopped; its unfinished work stays in %s for you to look at, and building it again (/marshal build %s) starts afresh in a new worktree; to give it more time, %s.", e.TaskID, limit, e.KeptWork, e.TaskID, raise)
 	}
 	return fmt.Sprintf("Task %s reached its build limit of %s and was stopped; its unfinished work is kept in %s, and building it again (/marshal build %s) continues from that work; to give it more time, %s.", e.TaskID, limit, e.KeptWork, e.TaskID, raise)
 }
@@ -254,8 +261,19 @@ func (e *ManualBuildTimeoutError) Is(target error) bool { return target == conte
 // continues there; the path is returned. Otherwise it is settled as any
 // interrupted build.
 func (s *MarshalService) settleTimedOutManualBuild(ctx context.Context, a marshal.ManualAttempt) (string, error) {
+	if !marshal.ManualSafeguardsOptional {
+		// The next build starts afresh; the worktree is still named so the
+		// owner can look at what the worker left.
+		path := ""
+		if run, _, err := s.load(ctx, a.RunID); err == nil {
+			if i := taskIndex(run, a.TaskID); i >= 0 {
+				path = s.unfinishedTaskWork(ctx, a.RunID, run.Tasks[i])
+			}
+		}
+		return path, s.settleManualAttempt(ctx, a, false)
+	}
 	kept := ""
-	err := s.settleManualAttemptAs(ctx, a, false, marshal.ManualSafeguardsOptional, &kept)
+	err := s.settleManualAttemptAs(ctx, a, false, true, &kept)
 	return kept, err
 }
 

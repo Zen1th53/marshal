@@ -135,7 +135,7 @@ func manualBuildField() Descriptor {
 		Editions: []string{"default", "governed"},
 		Scope:    "project",
 		Applies:  "next build",
-		Help:     "Time one Manual build may take before its worker is stopped. The unfinished work stays in the task's worktree and the next build continues from it. Reviews, merges and checks keep their own limit (MARSHAL_ROLE_TURN_TIMEOUT).",
+		Help:     manualBuildHelp(),
 	}
 	d.get = func(s marshal.Settings) string {
 		if s.ManualBuildMinutes > 0 {
@@ -150,14 +150,26 @@ func manualBuildField() Descriptor {
 			return nil
 		}
 		n, err := strconv.Atoi(trimmed)
-		if err != nil || n < 1 {
-			return fmt.Errorf("manual-build-minutes needs a number of minutes, at least 1 (or default)")
+		if err != nil || n < 1 || n > marshal.MaxManualBuildMinutes {
+			return fmt.Errorf("manual-build-minutes needs a number of minutes from 1 to %d (24 hours), or default", marshal.MaxManualBuildMinutes)
 		}
 		s.ManualBuildMinutes = n
 		return nil
 	}
 	d.Default = strconv.Itoa(marshal.DefaultManualBuildMinutes)
 	return d
+}
+
+// manualBuildHelp says what happens to a build's work at the limit, as each
+// edition really does it.
+func manualBuildHelp() string {
+	help := fmt.Sprintf("Time one Manual build may take before its worker is stopped (1 to %d minutes). ", marshal.MaxManualBuildMinutes)
+	if marshal.ManualSafeguardsOptional {
+		help += "The unfinished work stays in the task's worktree and the next build continues from it."
+	} else {
+		help += "The unfinished work stays in the task's worktree for you to look at; the next build starts afresh in a new worktree."
+	}
+	return help + " Reviews, merges and checks keep their own limit (MARSHAL_ROLE_TURN_TIMEOUT)."
 }
 
 func Catalogue() []Descriptor {

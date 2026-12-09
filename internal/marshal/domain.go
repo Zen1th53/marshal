@@ -128,10 +128,13 @@ func (s Settings) EffectiveWorkerStallMinutes() int {
 // DefaultManualBuildMinutes is the time one Manual build attempt may take.
 const DefaultManualBuildMinutes = 60
 
+// MaxManualBuildMinutes bounds the owner's Manual build limit (24 hours).
+const MaxManualBuildMinutes = 1440
+
 // EffectiveManualBuildMinutes returns the owner's Manual build limit, or
 // zero when none is set (the runtime default then applies).
 func (s Settings) EffectiveManualBuildMinutes() int {
-	return max(s.ManualBuildMinutes, 0)
+	return min(max(s.ManualBuildMinutes, 0), MaxManualBuildMinutes)
 }
 
 // DisabledProviderList parses the comma-separated DisabledProviders setting.
@@ -222,7 +225,7 @@ func (s Settings) Validate() error {
 	if s.WorkerStallMinutes < 0 {
 		return errors.New("invalid worker stall window")
 	}
-	if s.ManualBuildMinutes < 0 {
+	if s.ManualBuildMinutes < 0 || s.ManualBuildMinutes > MaxManualBuildMinutes {
 		return errors.New("invalid Manual build limit")
 	}
 	if err := s.validateConcurrencySettings(); err != nil {
