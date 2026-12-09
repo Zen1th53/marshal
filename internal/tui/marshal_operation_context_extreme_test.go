@@ -108,9 +108,16 @@ func TestMarshalGoalMissingCanonicalGoalCannotInvokeModel(t *testing.T) {
 	if _, err := os.Stat(capture); !os.IsNotExist(err) {
 		t.Fatal("missing canonical Goal reached provider", err)
 	}
-	panel := w.marshalPanel()
-	if panel == nil || !strings.Contains(panel.Note, "planning failed") {
-		t.Fatalf("missing Goal refusal was not visible: %+v", panel)
+	// With no goal the refusal is an answer saying what to do; no stale
+	// "planning failed" panel stays on Home.
+	if panel := w.marshalPanel(); panel != nil {
+		t.Fatalf("missing Goal left a panel: %+v", panel)
+	}
+	w.mu.RLock()
+	answer := w.answer
+	w.mu.RUnlock()
+	if answer != marshalPlanNeedsGoal {
+		t.Fatalf("missing Goal refusal was not visible: %q", answer)
 	}
 }
 
