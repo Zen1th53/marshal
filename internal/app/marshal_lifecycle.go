@@ -1338,6 +1338,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if err = s.save(ctx, runID, run, rev); err != nil {
 		return "", err
 	}
+	eventData[AcceptedChecksKey] = taskHandInChecks(*t, h)
 	if err = s.record(ctx, runID, taskID, events.EventTypeMarshalTaskAccepted, eventData); err != nil {
 		return result, err
 	}
@@ -2220,6 +2221,12 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 		return err
 	}
 	if refusal != "" {
+		if standaloneManualRun(run) && strings.HasPrefix(refusal, mergeCheckRefused) {
+			// A check that failed at the merge does not send a finished
+			// hand-in back for rework by itself: nothing changes, and the
+			// owner is told the whole reason.
+			return &MergeRefusedError{TaskID: taskID, Reason: refusal}
+		}
 		data := map[string]any{}
 		if strings.HasPrefix(refusal, ErrStaleBase.Error()) {
 			data["merge_refusal"] = ErrStaleBase.Error()

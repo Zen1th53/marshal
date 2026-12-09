@@ -221,8 +221,28 @@ func (s *MarshalService) mergeBaseStale(ctx context.Context, run marshal.Run, i 
 			changed[name] = true
 		}
 	}
+	var conflicted []string
+	manualChecked := false
 	for _, name := range strings.Split(ours, "\x00") {
 		if changed[name] {
+			if standaloneManualRun(run) {
+				// The owner orders the merges and tasks with the same files
+				// build together: a file both changed is no refusal while
+				// Git merges the two changes without a conflict. The task's
+				// check then runs on the merged result
+				// (revalidateMergeCandidate).
+				if !manualChecked {
+					manualChecked = true
+					var clean bool
+					if conflicted, clean = s.mergeConflicts(ctx, before, t.ResultCommit); clean {
+						return "", nil
+					}
+				}
+				if len(conflicted) > 0 && !slices.Contains(conflicted, name) {
+					// Name a file that really conflicts.
+					continue
+				}
+			}
 			// Name the merged sibling, so the rework brief says what to
 			// rebuild on.
 			var merged []string
@@ -237,7 +257,56 @@ func (s *MarshalService) mergeBaseStale(ctx context.Context, run marshal.Run, i 
 			return stale + "the integration head also changed " + name, nil
 		}
 	}
+	if len(conflicted) > 0 {
+		// The conflict is in a file the two name lists do not pair up.
+		return stale + "the integration head also changed " + conflicted[0], nil
+	}
 	return "", nil
+}
+
+// mergeConflicts merges result onto head in memory, changing nothing, and
+// lists the files Git could not merge. clean is true only when Git merged
+// them all; a merge Git could not attempt is not clean and lists no file.
+func (s *MarshalService) mergeConflicts(ctx context.Context, head, result string) (files []string, clean bool) {
+	cmd, err := hostgit.Command(ctx, s.Repository, "merge-tree", "--write-tree", "--name-only", "--no-messages", head, result)
+	if err != nil {
+		return nil, false
+	}
+	out, err := cmd.Output()
+	if err == nil {
+		return nil, true
+	}
+	// A conflict prints the tree and then one conflicted file per line.
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	for _, line := range lines[min(1, len(lines)):] {
+		if line = strings.TrimSpace(line); line == "" {
+			break
+		}
+		if !slices.Contains(files, line) {
+			files = append(files, line)
+		}
+	}
+	return files, false
+}
+
+// mergeCheckRefused starts the refusal of a merge whose task check failed on
+// the merged result; mergeCheckOnHead ends its command and exit code.
+const (
+	mergeCheckRefused = "merge refused: approved check "
+	mergeCheckOnHead  = " on the advanced integration head:"
+)
+
+// MergeRefusedError is a merge of a standalone Manual run that MARSHAL
+// refused without changing the task: its hand-in, acceptance and review stay
+// as they were, and the owner decides what to do about the reason.
+type MergeRefusedError struct {
+	TaskID string
+	// Reason is the whole refusal, with the output of a failed check.
+	Reason string
+}
+
+func (e *MergeRefusedError) Error() string {
+	return "task " + e.TaskID + " was not merged: " + plainMergeRefusal(e.Reason)
 }
 
 // revalidateMergeCandidate reruns the task's approved checks on the staged
@@ -258,10 +327,16 @@ func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID str
 		}
 		// The check runs in its own detached checkout of the candidate.
 		if record := driver.RunCheck(checkCtx, s.Repository, in.Candidate, c.Command, driver.DefaultCheckTimeout); record.ExitCode != 0 {
-			return "merge refused: approved check " + c.Command + " failed on the advanced integration head: " + strings.TrimSpace(record.Output), nil
+			return fmt.Sprintf("%s%s failed (exit %d)%s %s", mergeCheckRefused, c.Command, record.ExitCode, mergeCheckOnHead, strings.TrimSpace(record.Output)), nil
 		}
 	}
 	if run.EffectiveReviewPolicy().CrossReview == marshal.CrossReviewOff {
+		return "", nil
+	}
+	if standaloneManualRun(run) {
+		// The owner's merge order accepted this hand-in and a review is his
+		// choice: the one he asked for stays as it is, and the merge needs
+		// no new one once the task's check passed on the merged result.
 		return "", nil
 	}
 	if s.CrossReview == nil {

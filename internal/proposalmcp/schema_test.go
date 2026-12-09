@@ -86,6 +86,25 @@ func TestManualReturnStageSchema(t *testing.T) {
 	}
 }
 
+// The chat's stage edit takes the task's new check, typed and bounded like an
+// order's check.
+func TestManualEditStageSchemaTakesCheck(t *testing.T) {
+	raw := []byte(`{"action":"stage","stage":"edit","task_id":"order-1","check":"go build ./..."}`)
+	if err := ValidateProposal(raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, optional, _ := ProposalActionKeys("stage"); !slices.Contains(optional, "check") {
+		t.Fatalf("stage's optional keys = %v, want check among them", optional)
+	}
+	long := `{"action":"stage","stage":"edit","task_id":"order-1","check":"` + strings.Repeat("x", 1001) + `"}`
+	if err := ValidateProposal([]byte(long)); err == nil || !strings.Contains(err.Error(), "proposal.check: is 1001 bytes; the limit is 1000") {
+		t.Fatalf("over-long check = %v, want the limit named", err)
+	}
+	if err := ValidateProposal([]byte(`{"action":"stage","stage":"edit","task_id":"order-1","check":7}`)); err == nil || !strings.Contains(err.Error(), "proposal.check: must be a string") {
+		t.Fatalf("a check that is not text = %v", err)
+	}
+}
+
 func TestContractSubmissionSchemaNamesFields(t *testing.T) {
 	good := `{"action":"project-contract","expected_version":0,"contract":{"format_version":1,"id":"c","revision":1,"purpose":"p","components":[{"id":"a","responsibility":"r","paths":["a"]}],"invariants":["i"],"required":null,"reviewed_inventory_digest":"d"}}`
 	if err := ValidateContractSubmission([]byte(good)); err != nil {

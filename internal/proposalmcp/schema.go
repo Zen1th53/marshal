@@ -123,7 +123,7 @@ var actionKeys = map[string][]string{
 	"goal":           {"value", "criteria?"},
 	"approve-task":   {"id"},
 	"order":          orderActionKeys,
-	"stage":          {"stage", "task_id?", "value?", "files?", "acceptance?", "instructions?", "depends_on?"},
+	"stage":          {"stage", "task_id?", "value?", "files?", "acceptance?", "instructions?", "depends_on?", "check?"},
 }
 
 // ProposalActionKeys returns an action's required and optional keys

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -496,6 +497,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			run.State, run.Pause = run.Pause.ResumeState, nil
 		}
 		data := map[string]any{"actor": actor, "review_omitted": true, "result_commit": task.ResultCommit}
+		s.acceptedHandInChecks(ctx, runID, *task, data)
 		if isMarshalChatOrder(ctx) {
 			data["via"] = MarshalChatOrderVia
 		}
@@ -519,6 +521,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, 1+task.EvidenceAttemptBase+taskReturns(*task)); err == nil && stored.Value.Reviewer == s.Reviewer {
 				data["review_omitted"], data["review_advised"] = false, true
 			}
+			s.acceptedHandInChecks(ctx, runID, *task, data)
 			if isMarshalChatOrder(ctx) {
 				data["via"] = MarshalChatOrderVia
 			}
@@ -531,6 +534,15 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 		}
 		if err := s.Merge(ctx, runID, taskID); err != nil {
+			var refused *MergeRefusedError
+			if errors.As(err, &refused) {
+				// Nothing changed: the hand-in is still a finished hand-in.
+				// The first line holds the whole reason with the check's
+				// output, so the Activity line has it too.
+				why := manualOneLine(plainMergeRefusal(refused.Reason))
+				attemptOutcome = "not merged: " + why
+				return fmt.Sprintf("%s was not merged: %s.\nIts hand-in is kept as it is, with its review; nothing was sent back for rework. Fix the cause, or change the task's check (/marshal edit %s check <command>), then merge it again (%s).", taskID, why, taskID, manualNext("merge", taskID)), nil
+			}
 			return "", err
 		}
 		after, err := s.Snapshot(ctx, runID)
@@ -542,14 +554,17 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", fmt.Errorf("could not confirm integration of %s: the task is missing from the run", taskID)
 		}
 		if after.Tasks[i].State != marshal.Merged {
-			attemptOutcome = "failed"
-			why := s.manualReturnReason(ctx, runID, taskID)
+			why := manualOneLine(s.manualReturnReason(ctx, runID, taskID))
 			if why == "" {
 				why = "the task is now " + string(after.Tasks[i].State)
 			}
+			// The Activity line of this merge says why, not only "failed".
+			attemptOutcome = "not merged: " + why
 			next := ""
 			if st := after.Tasks[i].State; st == marshal.Returned || st == marshal.Reassigned {
-				next = fmt.Sprintf(" Build it again (%s): the new build starts from the work already merged.", manualNext("build", taskID))
+				// On its own line: an answer of several lines opens whole on
+				// the Board instead of being cut to the footer's one row.
+				next = fmt.Sprintf("\nBuild it again (%s): the new build starts from the work already merged.", manualNext("build", taskID))
 			}
 			return fmt.Sprintf("%s was not merged: %s.%s", taskID, why, next), nil
 		}
@@ -714,6 +729,60 @@ func waitManualPlanWriter(ctx context.Context, mu *sync.Mutex) error {
 // ManualMergeAcceptance names, in an acceptance record, that the owner's
 // merge order accepted the hand-in (default edition): no review ran.
 const ManualMergeAcceptance = "owner merge order"
+
+// AcceptedChecksKey is the key under which an acceptance record says how the
+// task's checks ended on the accepted hand-in. Activity may say "checks
+// passed" only for a record that carries AcceptedChecksPassed.
+const (
+	AcceptedChecksKey    = "worker_checks"
+	AcceptedChecksPassed = "passed"
+	AcceptedChecksFailed = "failed"
+	AcceptedChecksNotRun = "not run"
+)
+
+// handInChecks is how the task's checks ended on hand-in h: passed only
+// when every check ran and exited zero.
+func handInChecks(h marshal.HandIn) string {
+	if len(h.CheckResults) == 0 || len(unavailableCheckCommands(h)) > 0 {
+		return AcceptedChecksNotRun
+	}
+	start := len(h.RuntimeObserved) - len(h.CheckResults)
+	for i, check := range h.CheckResults {
+		if !check.Passed {
+			return AcceptedChecksFailed
+		}
+		if start >= 0 && h.RuntimeObserved[start+i].Command == check.Command && h.RuntimeObserved[start+i].ExitCode != 0 {
+			return AcceptedChecksFailed
+		}
+	}
+	return AcceptedChecksPassed
+}
+
+// taskHandInChecks is handInChecks for the checks the task has now: a check
+// the owner set after the build has no result in the hand-in, so it did not
+// run there, whatever the earlier check did.
+func taskHandInChecks(task marshal.Task, h marshal.HandIn) string {
+	ended := handInChecks(h)
+	if ended != AcceptedChecksPassed {
+		return ended
+	}
+	for _, c := range task.Checks {
+		if !slices.ContainsFunc(h.CheckResults, func(r marshal.CheckResult) bool { return r.Command == c.Command }) {
+			return AcceptedChecksNotRun
+		}
+	}
+	return AcceptedChecksPassed
+}
+
+// acceptedHandInChecks stamps an owner's acceptance record with how the
+// checks ended on the hand-in it accepts; a hand-in that cannot be read
+// proves nothing and is stamped as not run.
+func (s *MarshalService) acceptedHandInChecks(ctx context.Context, runID string, task marshal.Task, data map[string]any) {
+	data[AcceptedChecksKey] = AcceptedChecksNotRun
+	if stored, err := s.Store.GetMarshalHandIn(ctx, runID, task.PlanTaskID, MarshalReviewAttempt(task)); err == nil {
+		data[AcceptedChecksKey] = taskHandInChecks(task, stored.Value)
+	}
+}
 
 // closeManualRun delivers a Manual run on the owner's close or merge order.
 func (s *MarshalService) closeManualRun(ctx context.Context, runID, actor string) error {
@@ -1076,8 +1145,22 @@ func plainMergeRefusal(reason string) string {
 	if strings.Contains(reason, "is not in the integration history") {
 		return "it was built on work that is no longer in this run's merged work"
 	}
-	if r := []rune(reason); len(r) > 400 {
-		reason = string(r[:400]) + "…"
+	if check, ok := strings.CutPrefix(reason, strings.TrimPrefix(mergeCheckRefused, "merge refused: ")); ok {
+		if command, output, ok := strings.Cut(check, mergeCheckOnHead); ok {
+			// The whole output: it is what tells the owner what to fix.
+			reason = "its check " + command + " on the work merged so far"
+			if output = strings.TrimSpace(output); output == "" {
+				return reason + ", with no output"
+			}
+			return reason + ". The check's output: " + strings.TrimSuffix(output, ".")
+		}
 	}
+	// The reason is given whole: a reason cut short hid what to fix.
 	return strings.TrimSuffix(reason, ".")
+}
+
+// manualOneLine puts a reason on one line, whole: the Activity shows one
+// line for a step, so the output of a check must not end at its first line.
+func manualOneLine(text string) string {
+	return manualBuildText(strings.Join(strings.Fields(text), " "), 16000)
 }
