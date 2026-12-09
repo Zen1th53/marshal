@@ -2,9 +2,9 @@
 
 ## Summary
 
-Kubernetes was the largest repository on which goals were delivered in the v0.7.4 live trials, with 32,119 tracked files. One of two goals needed a restart. Larger repositories were not tried. Django delivered both goals, with the second given again after a restart lost the pending architecture revision and confirmed requirements.
+Kubernetes was the largest repository on which a goal was delivered, with 32,119 tracked files. In the v0.7.5 live trial goal 1 was delivered without a restart; in v0.7.4 one of two goals needed a restart. Goal 2 of the v0.7.5 trial has no result, because the trial was stopped when the test machine's disk ran low. Larger repositories were not tried. In v0.7.5 Django delivered both goals, and quitting and restarting twice while an architecture revision waited for Accept offered the same revision again with the confirmed requirements kept. In v0.7.4 a restart lost them.
 
-The live trials measured one run per version per repository on 9 December 2026, using fresh shallow clones, the same class of Apple-silicon laptop running macOS, and Claude Code as the planner.
+The live trials measured one run per version per repository, using fresh shallow clones, the same class of Apple-silicon laptop running macOS, and Claude Code as the planner.
 
 ## Architecture accuracy (v0.7.3)
 
@@ -106,24 +106,29 @@ The architecture benchmark also counts other supported source extensions.
 The live Kubernetes tracked-file count includes 5 symlinks that the benchmark excludes.
 A dash marks a measurement with no result reported here.
 
-| Measurement | Django v0.7.3 | Django v0.7.4 | Kubernetes v0.7.3 | Kubernetes v0.7.4 |
-| --- | --- | --- | --- | --- |
-| Tracked files | 7,105 files | 7,105 files | 32,119 files | 32,119 files |
-| Source lines | 532,868 Python lines in 2,943 files | 532,868 Python lines | 5,716,171 Go lines in 18,383 files | 5,716,171 Go lines in 18,383 files |
-| Repository size on disk (shallow clone) | 74 MB | 74 MB | 411 MB | 411 MB |
-| Time to a usable Board | about 25 s | — | about 70 s | about 40 s |
-| Background indexing | — | — | more than 8 min, ran again after restart | about 2.5 min |
-| Search index | — | — | 1.1 GB | about 194 MB |
-| Architecture draft or map | about 1.5 min, 38 parts, 256 connections | — | about 1 min, 38 parts, 219 connections | 19 parts, 27 connections. The largest part, staging, held 58% of source files. |
-| Planning | Worked when the goal came first | Proceeded without refusal after architecture was accepted before the first goal | No plan approved | Plan approved about 2.5 min after the goal was given |
-| Goal 1 (one small function with tests) | Delivered in about 19 min, exactly 2 files changed | Delivered in about 11 min, exactly 2 files changed | Undelivered. Planning did not complete in 60 min. | Delivered in about 29 min, exactly 2 files changed (+57 lines), with a table-driven test. The final check stopped twice and passed after a restart and resume. |
-| Goal 1 review and final check | Review about 4 min, final check about 7 min | Review about 4 min, final check about 3 min | — | — |
-| Goal 2 (two tasks in parallel) | Delivered in about 22 min, 4 files changed | Delivered after the goal was given again following a restart | Not run | Delivered in about 17 min across two packages, 4 files changed (+91 lines), with no scan-limit stop |
-| Peak memory of Marshal | about 260 MB | about 214 MB | about 640 MB | about 355 MB |
-| Marshal data on disk (`.marshal`) | up to about 760 MB during the parallel goal, about 390 MB after delivery | about 385 MB at the end, including 363 MB of checkpoints | 1.1 GB search index | up to 3.0 GB, 579 MB after goal 1 closed. Each worker checkout used 358 MB plus its own copy of the search index, about 180 MB. |
-| Restart to a usable Board | about 14 s | — | about 15 s | about 16 s, with no full re-index |
+| Measurement | Django v0.7.3 | Django v0.7.4 | Django v0.7.5 | Kubernetes v0.7.3 | Kubernetes v0.7.4 | Kubernetes v0.7.5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Tracked files | 7,105 files | 7,105 files | 7,105 files | 32,119 files | 32,119 files | 32,119 files |
+| Source lines | 532,868 Python lines in 2,943 files | 532,868 Python lines | — | 5,716,171 Go lines in 18,383 files | 5,716,171 Go lines in 18,383 files | — |
+| Repository size on disk (shallow clone) | 74 MB | 74 MB | — | 411 MB | 411 MB | — |
+| Time to a usable Board | about 25 s | — | — | about 70 s | about 40 s | — |
+| Background indexing | — | — | — | more than 8 min, ran again after restart | about 2.5 min | — |
+| Search index | — | — | — | 1.1 GB | about 194 MB | 194 MB |
+| Architecture draft or map | about 1.5 min, 38 parts, 256 connections | — | — | about 1 min, 38 parts, 219 connections | 19 parts, 27 connections. The largest part, staging, held 58% of source files. | — |
+| Planning | Worked when the goal came first | Proceeded without refusal after architecture was accepted before the first goal | — | No plan approved | Plan approved about 2.5 min after the goal was given | — |
+| Goal 1 (one small function with tests) | Delivered in about 19 min, exactly 2 files changed | Delivered in about 11 min, exactly 2 files changed | Delivered in about 12 min | Undelivered. Planning did not complete in 60 min. | Delivered in about 29 min, exactly 2 files changed (+57 lines), with a table-driven test. The final check stopped twice and passed after a restart and resume. | Delivered in about 32 min with no restart. The owner only confirmed the requirements and accepted the architecture. |
+| Goal 1 review and final check | Review about 4 min, final check about 7 min | Review about 4 min, final check about 3 min | — | — | — | Final check about 10 min |
+| Goal 2 (two tasks in parallel) | Delivered in about 22 min, 4 files changed | Delivered after the goal was given again following a restart | Delivered in about 20 min. The owner quit Marshal twice while the architecture revision waited for Accept, and each restart offered the same revision again with the confirmed requirements kept. | Not run | Delivered in about 17 min across two packages, 4 files changed (+91 lines), with no scan-limit stop | Started, and two parallel tasks began building. The trial was stopped because the test machine's disk ran low, so there is no result. |
+| Peak memory of Marshal | about 260 MB | about 214 MB | — | about 640 MB | about 355 MB | — |
+| Marshal data on disk (`.marshal`) | up to about 760 MB during the parallel goal, about 390 MB after delivery | about 385 MB at the end, including 363 MB of checkpoints | six checkpoints took 61 MB, against 363 MB in v0.7.4 | 1.1 GB search index | up to 3.0 GB, 579 MB after goal 1 closed. Each worker checkout used 358 MB plus its own copy of the search index, about 180 MB. | 201 MB after delivery, peak 2.1 GB while two workers were building |
+| Restart to a usable Board | about 14 s | — | — | about 15 s | about 16 s, with no full re-index | — |
 
 ### What limited it
+
+#### v0.7.5
+
+- **Disk.** Each live task keeps a worktree, a second checkout and a copy of the search index. On Kubernetes that was about 0.9 GB per task. The `.marshal` folder peaked at 2.1 GB while two workers were building, and the trial was stopped because the test machine's disk ran low.
+- **Time.** On Kubernetes the build started 4 to 5 min after the architecture was accepted. A final check takes 7 to 12 min.
 
 #### v0.7.4
 
@@ -139,7 +144,7 @@ A dash marks a measurement with no result reported here.
 
 ### What this means
 
-Django, with 7,105 tracked files, was the largest repository on which a goal was delivered in v0.7.3. In v0.7.4 the largest was Kubernetes, with 32,119 tracked files and one of two goals needing a restart. The live trials did not cover any repository between those sizes or above Kubernetes.
+Django, with 7,105 tracked files, was the largest repository on which a goal was delivered in v0.7.3. The largest was Kubernetes, with 32,119 tracked files: one of two goals needed a restart in v0.7.4, and goal 1 was delivered without a restart in v0.7.5. The live trials did not cover any repository between those sizes or above Kubernetes.
 
 Fixes are in progress, and this page will be re-measured.
 
