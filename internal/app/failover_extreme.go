@@ -6,8 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"slices"
 	"strings"
 	"time"
 
