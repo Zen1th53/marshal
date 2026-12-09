@@ -10441,8 +10441,8 @@
     },
     {
       "path": "internal/mcp/tools_list_size_extreme_test.go",
-      "sha256": "78db926da00c59da2c39983b83d64cb25d830fcedcd4cd38fbd781665bbe42e3",
-      "bytes": 1027
+      "sha256": "5e6a14e3487600d9c68ecacf21e91a99165556f178834ea16fe675b47bd26b1b",
+      "bytes": 1032
     },
     {
       "path": "internal/mcp/tools_list_size_test.go",
@@ -14386,8 +14386,8 @@
     },
     {
       "path": "internal/tmux/server_guard_test.go",
-      "sha256": "88f508ec6a60fff07c810383e7ebcbdf443b496d569c4837c1a6bbd0fa0f06a4",
-      "bytes": 2127
+      "sha256": "eee8c4aba55524de97495544d009fc7ac36d078d1001a3fa9f6c2b04464e9e7a",
+      "bytes": 4658
     },
     {
       "path": "internal/tmux/target_test.go",
@@ -14396,8 +14396,8 @@
     },
     {
       "path": "internal/tmux/tmux.go",
-      "sha256": "5124f7e183b152f88f5379fa85b0616078a18ca0e952aa0df040dc15cb745eaa",
-      "bytes": 52045
+      "sha256": "6fc6395ef5a8a69f70053885cf222cc10c8197f949ea0abed5814ca96481947d",
+      "bytes": 54151
     },
     {
       "path": "internal/tmux/tmux_test.go",
