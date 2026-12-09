@@ -185,11 +185,6 @@ rule returns **PARTIAL**. Describe HTTP, queue, and database connections separat
 Languages without an import reader still get ownership checks.
 [Architecture accuracy benchmark](docs/architecture-accuracy.md)
 
-In v0.7.3, 7 of 14 pinned repositories met all three 100% thresholds for
-coverage, dependency precision and dependency recall. The Rust repository was
-scored for coverage only. Kubernetes assigned 13,989 of 18,392 source files.
-All 14 repositories produced byte-identical JSON across two runs.
-
 ## How it works
 
 Marshal runs the agent CLIs you already use. If you coordinate agents across terminals, Marshal
@@ -241,6 +236,19 @@ delivery. [Working in Manual](docs/getting-started.md#working-in-manual)
 - **Run controls.** Follow tasks, workers, readiness, and pending decisions on the terminal
   Board or the Web Board. Inspect and filter findings on the architecture diagram.
   [Board controls](docs/board-and-keys.md)
+
+## Scale and accuracy
+
+In Marshal v0.7.3, static import and file-ownership scores were exact on 7 of 13 repositories with dependency scores, out of 14 pinned repositories (Go 3 of 4, Python 2 of 5, JavaScript/TypeScript 2 of 4, and Rust had one coverage-only repository). Three of the exact results had 1 to 3 edges. The largest repository on which a goal was delivered in our trial was Django (7,105 tracked files). The largest tried was Kubernetes (32,119 tracked files), where planning did not complete in 60 min.
+
+| Repository | Benchmark source files | Architecture exact? | Recall / precision | Live trial |
+| --- | ---: | --- | --- | --- |
+| Prometheus | 1,048 | Yes | 100.00% / 100.00% | Not tried |
+| Django | 3,054 | No | 98.45% / 99.22% | Two goals delivered |
+| Kubernetes | 18,392 | No (76.06% coverage) | 100.00% / 100.00% | Planning did not complete |
+| TypeScript | 32,798 | No | 100.00% / 88.00% | Not tried |
+
+[Scale and accuracy results and reproduction](docs/scale-and-accuracy.md)
 
 ## Web Board
 

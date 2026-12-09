@@ -3,17 +3,29 @@
 The benchmark runs the default edition of `marshal --json architecture create`
 on pinned public repositories. It compares the emitted file assignments and
 directed dependencies with reference graphs built independently. Creation runs
-without a model. The benchmark does not score descriptions, planner-chosen
-groups, algorithms, execution paths, runtime dependency injection, network
-calls, or links between processes. The Rust row measures ownership and shows
-what Marshal reports with no import resolver for that language.
+without a model. The benchmark measures static import resolution and ownership
+under the emitted partition. Planner-written descriptions, planner-chosen
+groups, partition cohesion and readability, algorithms, and runtime behavior
+are outside its scope. Part-edge scores cannot show errors inside a part or
+extra or missing import sites on an edge already present in both graphs.
+Vue, Svelte, C, C++, and Cython files, imports through reflection or
+configuration strings, and runtime links between processes are outside
+the reference. The Rust row measures ownership without a dependency verdict.
 
-The corpus was selected before any Marshal results were examined. Each checkout
-is shallow and uses the listed commit on a local branch. The harness uses
+The corpus contains pinned public Go, Python, and JavaScript/TypeScript projects
+of different sizes, plus one Rust project to show ownership for an unsupported
+import language. The manifest defines the measured set. Django and Requests
+overlap projects used in Marshal development tests. The corpus has no independent
+holdout or random sampling scheme. The separate reference parsers were corrected
+after inspecting first-pass disagreements on this corpus. That process can miss
+errors shared by the reference and Marshal.
+
+Each checkout is shallow and uses the listed commit on a local branch. The harness uses
 Marshal's project initializer with knowledge indexing deferred. It commits only
 the three Marshal setup YAML files in the scratch clone. The reference inventory
 comes from the original pinned Git tree. All regular tracked Go, Python,
-JavaScript and TypeScript source files are counted on supported rows, including
+JavaScript and TypeScript source files are counted on supported rows regardless
+of their primary language label, including
 tests, generated files, and vendored source. The Rust row counts regular tracked
 Rust files. Symlinks and submodules are excluded. Text lines are physical lines,
 including an unterminated final line, in files with no NUL byte.
@@ -28,7 +40,10 @@ including an unterminated final line, in files with no NUL byte.
   import sites in the listed files. A target package
   contributes the owners of its active non-test files. When listing fails, the
   reference parses imports and matches module paths and package directories
-  without build selection. The per-module method and reason are recorded.
+  without build selection, workspace replacements, or the explicit
+  `testdata` lookup. The Go reference excludes vendored Go imports. Successful
+  listings represent only the Linux/amd64, cgo-disabled build with default tags.
+  The per-module method and reason are recorded.
   Module fallbacks do not execute project code.
 - **Python**. The standard `ast` parser reads static `import` and `from`
   statements and literal absolute calls to an imported `importlib.import_module`.
@@ -37,7 +52,9 @@ including an unterminated final line, in files with no NUL byte.
   directory and `tests`. It recognizes simple literal `sys.path` edits rooted
   at the file, resolves relative names from the importing package, and includes
   explicitly named bases and submodules. It omits implicit package initializers,
-  computed imports and installed modules.
+  computed imports and installed modules. A separate comparison adds tracked
+  ancestor package initializers when an absolute dotted name resolves. It
+  does not simulate Python's runtime import state.
 - **JavaScript and TypeScript**. The TypeScript 5.9.3 parser and compiler module
   resolver read imports, re-exports, import types, literal dynamic imports and
   literal `require` calls. The resolver uses the nearest `tsconfig.json` or
@@ -45,7 +62,11 @@ including an unterminated final line, in files with no NUL byte.
   npm or pnpm workspaces available through a virtual `node_modules`, including
   their tracked package manifests. It does not install project dependencies or
   run project code. There is no project-specific bundler or runtime configuration
-  beyond what this resolver reads.
+  beyond what this resolver reads. Missing workspace outputs and unconfigured
+  runtime export conditions remain outside reference resolution. For example,
+  Marshal reports 35 unresolved workspace-entry sites in Zod where the build
+  output is absent. The Vite checkout contains 26 Vue files and 7 Svelte files
+  outside the benchmark's source extensions.
 
 ## Scoring
 
@@ -53,6 +74,11 @@ including an unterminated final line, in files with no NUL byte.
   matches an exact path, a direct-files selector, or an enclosing directory,
   in that order. The closest enclosing directory wins. A tie at the winning
   specificity counts as multiple owners. A file with no match is unowned.
+  In-scope coverage repeats the calculation after removing paths Marshal
+  explicitly excludes. For Kubernetes, the main denominator includes 4,403
+  unowned files under the Go vendor tree. Its grouping totals include 3 C
+  files outside the benchmark inventory, giving 13,992 assigned files for
+  grouping and 13,989 assigned files for coverage.
 - **Dependency lift**. For each reference import, pair every owning source part
   with every owning target part. Remove same-part edges and deduplicate pairs.
   An import without an owner at either endpoint produces no part-edge.
@@ -60,11 +86,19 @@ including an unterminated final line, in files with no NUL byte.
   = edges in both graphs / lifted reference edges. A false positive is a
   Marshal-only edge and a false negative is a reference-only edge. Each
   repository JSON lists these edges, the available import sites and the observed
-  cause categories. A missing denominator is shown as a dash. When both graph
-  sets are empty, both scores are 100% by convention.
+  cause categories. An empty denominator leaves the score undefined. Pooled
+  scores sum the matching edges and denominators across repositories. Each
+  repository contributes equally to a median. The report gives a separate
+  result for repositories with at least five edges in each graph.
 - **Exact** requires 100% coverage, precision and recall. An unsupported or failed
-  graph has no exact verdict. Coarse grouping can hide dependencies inside a part.
-  The report includes part counts and the largest part's file share.
+  graph has no exact verdict. Empty graphs cannot earn an exact verdict.
+  Coarse grouping can hide dependencies inside a part. The report includes
+  part counts, the largest part's file share and how many diagnostic import
+  sites across directories also cross parts.
+- **Import-target recall** counts distinct tuples of source file, line and
+  target file or Go package directory matched by Marshal's extraction, before
+  grouping. The reference-site count with an unowned endpoint shows how many
+  import sites lack an owner on at least one end.
 - **Unknowns** count import sites with a specifier in Marshal's check report
   using the created grouping. A site is resolved by the reference when its file,
   line and specifier match an internal reference import. Python submodule
@@ -88,8 +122,10 @@ including an unterminated final line, in files with no NUL byte.
   Both runs are limited to 15 minutes and recorded individually. Clone,
   initialization, compiler setup, reference extraction and drift checks are
   outside the timing. Measurements use a local filesystem and a warm build
-  cache. Each median is across one value per repository with that measurement.
-- **Drift**. Repositories with a reference graph and at most 2,000 source files
+  cache. There is no filesystem warm-up before run 1. The report shows both
+  elapsed times, with cost medians based on run 1. Separate medians describe
+  the repositories with dependency scores.
+- **Drift**. Repositories with a reference graph and at most 3,500 source files
   are eligible. A fresh scratch clone registers and accepts the measured
   grouping through Marshal. From seed 713, choose up to five distinct pairs
   absent from both graphs with an eligible source and target. Python candidates
@@ -103,7 +139,9 @@ including an unterminated final line, in files with no NUL byte.
   is any new finding after the comment edit. Rates divide those counts by
   completed import and comment trials, respectively. Existing baseline findings
   are subtracted by exact finding identity. Candidate availability, failures,
-  and completed trials are reported separately.
+  and completed trials are reported separately. These are synthetic tests of
+  resolvable mutations and trailing comment edits. The results cover those
+  changes under the stated size limit.
 
 ## Reproduce
 
@@ -122,3 +160,10 @@ production sources against the pinned release, and writes `summary.json`,
 `architecture-accuracy.md`, and one `results/<owner>--<repository>/result.json` per row
 under the scratch directory. Raw CLI output, the independent graph, and
 mutation checks are kept beside the result for each repository.
+The scratch directory also holds `disagreements.json` when any part-edges disagree.
+
+For the Go toolchain check, rerun `tools/archbench/gotruth` on the same pinned
+regular-file inventories with the Go 1.27.0 binary first on PATH,
+`GOTOOLCHAIN=local` and `GOPROXY=off`. Keep Linux/amd64 and cgo disabled.
+Replace only the Go sites and package metadata in the saved references
+and score them against the original CLI outputs.

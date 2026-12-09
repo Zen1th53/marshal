@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "70592dfb8d80c58c364d52da38b7052e8bf6b29e204bd0f8bc2462c13e1de839",
-      "bytes": 22362
+      "sha256": "a8929975964f77ff0ffeceee5f253dcc4236c453a04f559c7738012f985d378c",
+      "bytes": 23070
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -521,8 +521,8 @@
     },
     {
       "path": "docs/architecture-accuracy.md",
-      "sha256": "e29b0594f8b7a74a31c698ee6d710a1bd4dd2631d1bb5ef6489234f4aae8465e",
-      "bytes": 22587
+      "sha256": "2fc367ca545764ac4aca7795433a1fec3dc2ebf846bb0f24c056f448a5045b40",
+      "bytes": 34985
     },
     {
       "path": "docs/architecture-workspace.md",
@@ -638,6 +638,11 @@
       "path": "docs/requirements.txt",
       "sha256": "1a7bb96ceecf77fdd2396d81aa08f0b090d085b88689776df32585e156ca3de7",
       "bytes": 37
+    },
+    {
+      "path": "docs/scale-and-accuracy.md",
+      "sha256": "2b8409a4bede24b6a96d9d323d65fcb2190f3ab397863f7b84c8019ad045025e",
+      "bytes": 12753
     },
     {
       "path": "docs/stylesheets/marshal.css",
@@ -20296,8 +20301,8 @@
     },
     {
       "path": "mkdocs.yml",
-      "sha256": "e7f30f65386700bef75cc9904bb84499c7cf4cd6b77179308a4d80bc18278826",
-      "bytes": 2165
+      "sha256": "394f1c0a13da515f1886035ffd579b2f73175d8474297cba7114506e3884ece7",
+      "bytes": 2237
     },
     {
       "path": "release/INSTALL.md",
@@ -20961,28 +20966,28 @@
     },
     {
       "path": "tools/archbench/accuracy_drift.py",
-      "sha256": "4e1bc5dfa6e61ea1bda857227be93ac04b81cbbf820aecfde9f8e1f353e75cf0",
-      "bytes": 9117
+      "sha256": "57955cfabd32abdf45ba60466f8c951d31d9a98e3e0af349eb79654f29b51279",
+      "bytes": 9127
     },
     {
       "path": "tools/archbench/accuracy_method.md",
-      "sha256": "5cf3b0980f656ea9db6f2b40a1a09e5175d76c9e7e32585a2cc740320e288666",
-      "bytes": 8049
+      "sha256": "c83916bb9e892f10311dca122000e8f20104eee2ab472b0ca1bcb0f0b95b4882",
+      "bytes": 11126
     },
     {
       "path": "tools/archbench/accuracy_metrics.py",
-      "sha256": "dab2ecaa07e7563457377e58fa9a8fa7e8a32b98f280db8e72b93926aba1290f",
-      "bytes": 9744
+      "sha256": "380b83428c1223e61df783080ea4ce91230653b838f76bde04704f6402146382",
+      "bytes": 12108
     },
     {
       "path": "tools/archbench/accuracy_report.py",
-      "sha256": "39d3bb7173510a8467dedbabeaa88f803fb790155b87aa5b59f50d5415b2557d",
-      "bytes": 9632
+      "sha256": "7123fb6f6a057d340a9d28f322ca7dfb36cc30c9f45db1b41a2a00fac5da69ad",
+      "bytes": 15130
     },
     {
       "path": "tools/archbench/accuracy_spot.py",
-      "sha256": "57040adcb71479581054b839e808a9db6b278376c44b81574feedd5bd6ad4b25",
-      "bytes": 1972
+      "sha256": "014746dd5ceac5674814811880236844ca11e82abc3e13dc13beade2153dde20",
+      "bytes": 1131
     },
     {
       "path": "tools/archbench/accuracy_test.go",
@@ -20991,13 +20996,13 @@
     },
     {
       "path": "tools/archbench/accuracy_test.py",
-      "sha256": "9da156225e4303c68a6965b39b7669eade98c25163d3130dca7c3a1fc39b554f",
-      "bytes": 3493
+      "sha256": "e66bd7e1bef2370146164d624834edd3cf5aa98fc6d405b8622751c7561fb7f1",
+      "bytes": 4321
     },
     {
       "path": "tools/archbench/accuracy_truth.py",
-      "sha256": "ce6d217d5242447fe34b4cd3b8b96ed703d21ef41dfdb31dab7b6fe566be1603",
-      "bytes": 10236
+      "sha256": "b60fbf9a10aaeb46c86a0cfac0ff77834503b070cfdef5c5703d9646cfe2ec70",
+      "bytes": 11236
     },
     {
       "path": "tools/archbench/accuracy_ts.cjs",
@@ -21026,13 +21031,13 @@
     },
     {
       "path": "tools/archbench/corpus/real.txt",
-      "sha256": "28ea686384740700e57778cb2773e13766eb88712cd9abf41cc10610b35fe541",
-      "bytes": 959
+      "sha256": "7617f58d970b812959b1fc7cca04df0d60f989f154f63009b8e9143b6989ca2e",
+      "bytes": 947
     },
     {
       "path": "tools/archbench/corpus/spot-review.json",
-      "sha256": "0dd2583c3eb606df639f2035fbee19b86ddbe1d6e178b725573d894b9fe698c6",
-      "bytes": 8801
+      "sha256": "7f538b6e29bc4a3eca65147670e792a322b01af375b7707180f932d08c98ccff",
+      "bytes": 17031
     },
     {
       "path": "tools/archbench/fixtures.go",
@@ -21056,8 +21061,8 @@
     },
     {
       "path": "tools/archbench/summary.json",
-      "sha256": "e57af71cd186ea0cd091e30690d0547cc3e08d5a177323a7aaa6a3d554f21e48",
-      "bytes": 47143
+      "sha256": "556f7fd5593f726fe6b79dd1ac6a39e813c97cfbdb140dedda099b1dcd2b91b2",
+      "bytes": 65144
     },
     {
       "path": "tools/build_extreme.sh",

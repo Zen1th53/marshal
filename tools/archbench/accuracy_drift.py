@@ -12,7 +12,7 @@ from accuracy import ENV, GIT, command, failure, git, initialize
 from accuracy_metrics import fraction, lift, ownership
 
 TRIALS = 5
-MAX_FILES = 2000
+MAX_FILES = 3500
 
 
 def candidates(repo, reference, draft):
@@ -117,7 +117,7 @@ def check(binary, repo, rev, output):
 
 def mutate(repo, binary, helper, sha, reference, draft, folder):
     if reference.get("sites") is None or len(reference["files"]) > MAX_FILES:
-        return dict(status="not selected", reason="requires a reference graph and at most 2000 source files")
+        return dict(status="not selected", reason=f"requires a reference graph and at most {MAX_FILES:,} source files")
     trials = []
     for candidate in candidates(repo, reference, draft):
         trials.append(candidate)

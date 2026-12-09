@@ -79,7 +79,8 @@ def python_graph(repo, sources, tracked=None):
                 if key not in lookup or path.stem == "__init__":
                     lookup[key] = str(path)
 
-    sites, notes, packages, roots_by_file = [], [], {}, {}
+    sites, initializers, notes, packages, roots_by_file = [], [], [], {}, {}
+    source_paths = set(known)
     for file in sources:
         path = PurePosixPath(file)
         project = next(root for root in path.parents if root in projects)
@@ -116,6 +117,20 @@ def python_graph(repo, sources, tracked=None):
             def add(spec, target):
                 if target and target != file:
                     sites.append(dict(file=file, line=node.lineno, spec=spec, target=target))
+                if not target or spec.startswith("."):
+                    return
+                # Absolute dotted imports can also load the parent packages.
+                # Record them separately from the explicitly named targets.
+                path = PurePosixPath(target)
+                directory = path.parent.parent if path.name == "__init__.py" else path.parent
+                name = spec.split(".")
+                for length in range(len(name) - 1, 0, -1):
+                    initializer = directory / "__init__.py"
+                    if initializer in source_paths and initializer.as_posix() != file:
+                        initializers.append(dict(file=file, line=node.lineno,
+                                                 spec=".".join(name[:length]),
+                                                 target=str(initializer)))
+                    directory = directory.parent
 
             if isinstance(node, ast.Import):
                 for entry in node.names:
@@ -149,7 +164,8 @@ def python_graph(repo, sources, tracked=None):
     for (root, name), file in lookup.items():
         if str(root) in modules:
             modules[str(root)][name] = file
-    return dict(sites=sites, notes=notes, module_index=modules, python_roots=roots_by_file,
+    return dict(sites=sites, python_ancestor_sites=initializers, notes=notes,
+                module_index=modules, python_roots=roots_by_file,
                 file_packages=packages)
 
 

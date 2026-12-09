@@ -48,6 +48,21 @@ class AccuracyTest(unittest.TestCase):
         self.assertEqual(result["false_positives"][0]["source"], "lib")
         self.assertEqual(result["false_negatives"][0]["source"], "lost")
 
+    def test_single_part_does_not_earn_an_exact_dependency_score(self):
+        parts = [dict(id="all", paths=["."], dependencies=[])]
+        result = score(self.truth, dict(parts=1, contract=dict(components=parts)), None)
+        self.assertEqual(result["coverage"]["value"], 1)
+        self.assertIsNone(result["precision"]["value"])
+        self.assertIsNone(result["recall"]["value"])
+        self.assertFalse(result["exact"])
+
+    def test_absolute_import_has_separate_ancestor_sites(self):
+        (self.repo / "app/a.py").write_text("import lib.b\n")
+        graph = python_graph(self.repo, self.files)
+        self.assertEqual([site["target"] for site in graph["sites"]], ["lib/b.py"])
+        self.assertEqual([site["target"] for site in graph["python_ancestor_sites"]],
+                         ["lib/__init__.py"])
+
     def test_go_package_lifts_to_all_active_production_owners(self):
         truth = dict(files=["a/main.go", "b/first.go", "b/second.go", "b/third_test.go"],
                      file_packages={"a/main.go": "ex/a", "b/first.go": "ex/b",

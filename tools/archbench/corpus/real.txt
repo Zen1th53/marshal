@@ -1,4 +1,4 @@
-# Language, GitHub repository and commit, selected before measuring (2026-12-09).
+# Primary language, public repository and pinned commit (2026-12-09).
 Go spf13/cobra adbc8813901bba65827259daa8e22ff94ec1f30e
 Go gin-gonic/gin eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8
 Go prometheus/prometheus 646552db48a98789cc54f85709b3fa9aebbf1631

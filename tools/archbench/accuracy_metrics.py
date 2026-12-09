@@ -28,16 +28,21 @@ def ownership(components, files):
     return result
 
 
-def lift(reference, owners):
+def part_imports(reference, owners):
     targets = defaultdict(set)
-    for file, pkg in reference.get("file_packages", {}).items():
+    for file in reference.get("file_packages", {}):
         if file.endswith(".go") and not file.endswith("_test.go"):
             targets[str(PurePosixPath(file).parent)].update(owners[file])
-    edges = defaultdict(list)
     for site in reference["sites"]:
         target = site["target"]
-        for a in sorted(owners.get(site["file"], ())):
-            for b in sorted(owners.get(target, targets[target])):
+        yield site, owners.get(site["file"], ()), owners.get(target, targets.get(target, ()))
+
+
+def lift(reference, owners):
+    edges = defaultdict(list)
+    for site, sources, targets in part_imports(reference, owners):
+        for a in sorted(sources):
+            for b in sorted(targets):
                 if a != b:
                     edges[a, b].append(site)
     return edges
@@ -54,7 +59,7 @@ def score(reference, draft, evidence):
     result = dict(coverage=fraction(len(files) - len(unowned) - len(ties), len(files)),
                   unowned=unowned, multiple=ties, parts=draft["parts"],
                   marshal_status=draft.get("status"), grouping=draft.get("grouping"),
-                  reported_edges=len(reported), exact=False,
+                  reported_edges=len(reported), exact=None,
                   draft_bytes=draft.get("bytes"), naming_bytes=draft.get("naming_bytes"))
     truth = lift(reference, owners) if reference.get("sites") is not None else None
     diagnostic = (evidence or {}).get("report", {})
@@ -75,7 +80,14 @@ def score(reference, draft, evidence):
 
     if truth is not None:
         result["reference_import_sites"] = len({(s["file"], s["line"], s["spec"]) for s in reference["sites"]})
+        result["reference_sites_without_owners"] = len({
+            (s["file"], s["line"], s["spec"]) for s, sources, targets in part_imports(reference, owners)
+            if not sources or not targets
+        })
     if evidence is not None:
+        scoped_files = [file for file in files if file not in scope]
+        result["in_scope_coverage"] = fraction(sum(len(owners[file]) == 1 for file in scoped_files),
+                                               len(scoped_files))
         result["unknowns"] = dict(count=len(unresolved), reasons=dict(Counter(
             f.get("reason", f["kind"]) for f in unresolved)),
             resolved_by_reference=(sum(bool(matched(f)) for f in unresolved)
@@ -91,6 +103,15 @@ def score(reference, draft, evidence):
                                     flat_source_directories=len(dirs),
                                     directory_groups_coalesced=max(0, len(dirs) - draft["parts"]),
                                     explicit_flag=draft.get("truncated"))
+        if truth is not None:
+            reference_targets = {(site["file"], site["line"], site["target"])
+                                 for site in reference["sites"]}
+            extracted_targets = {(file, site["line"], target)
+                                 for file, facts in marshal_files.items()
+                                 for site in (facts.get("sites") or ())
+                                 if (target := site.get("target") or site.get("package"))}
+            result["site_target_recall"] = fraction(len(reference_targets & extracted_targets),
+                                                    len(reference_targets))
     if truth is None:
         return result
 
@@ -133,13 +154,17 @@ def score(reference, draft, evidence):
 
     tp = len(truth.keys() & reported)
     precision, recall = fraction(tp, len(reported)), fraction(tp, len(truth))
-    if not reported and not truth:
-        precision["value"] = recall["value"] = 1.0
     result.update(precision=precision, recall=recall,
                   true_edges=len(truth),
                   false_positives=differences(reported - truth.keys(), evidence_edges, fp_cause),
                   false_negatives=differences(truth.keys() - reported, truth, fn_cause),
-                  exact=bool(files and not unowned and not ties and truth.keys() == reported))
+                  exact=bool(files and truth and not unowned and not ties and truth.keys() == reported))
+    if "python_ancestor_sites" in reference:
+        expanded = dict(reference, sites=reference["sites"] + reference["python_ancestor_sites"])
+        expanded_edges = lift(expanded, owners)
+        common = len(expanded_edges.keys() & reported)
+        result["with_python_initializers"] = dict(
+            precision=fraction(common, len(reported)), recall=fraction(common, len(expanded_edges)))
     return result
 
 
@@ -150,7 +175,7 @@ def summary(metadata, rows):
         out = {key: val for key, val in row.items() if key not in omitted}
         if "reference_notes" in row:
             notes = row["reference_notes"]
-            out["reference_note_counts"] = dict(Counter(note.partition(": ")[2] for note in notes))
+            out["reference_note_counts"] = dict(Counter(note.split(": ", 1)[-1] for note in notes))
         for key in ("false_positives", "false_negatives"):
             if key in row:
                 out[key] = len(row[key])
@@ -166,10 +191,20 @@ def summary(metadata, rows):
 
     def aggregate(group):
         out = dict(repositories=len(group), created=sum(r["status"] == "ok" for r in group),
-                   scored=sum("precision" in r for r in group), exact=sum(r.get("exact", False) for r in group))
+                   scored=sum("precision" in r for r in group), exact=sum(r.get("exact") is True for r in group))
         for metric in ("coverage", "precision", "recall"):
             values = [r[metric]["value"] for r in group if metric in r and r[metric]["value"] is not None]
             out[metric] = dict(median=median(values) if values else None, repositories=len(values))
+        for metric in ("precision", "recall"):
+            rates = [r[metric] for r in group if metric in r]
+            out[f"pooled_{metric}"] = fraction(sum(r["numerator"] for r in rates),
+                                             sum(r["denominator"] for r in rates))
+        edge_subset = [r for r in group if "recall" in r
+                       and min(r["precision"]["denominator"], r["recall"]["denominator"]) >= 5]
+        out["at_least_five_edges"] = dict(
+            repositories=len(edge_subset), exact=sum(r["exact"] for r in edge_subset),
+            **{f"median_{metric}": median(r[metric]["value"] for r in edge_subset)
+               if edge_subset else None for metric in ("precision", "recall")})
         for key in ("seconds", "peak_rss_bytes"):
             samples = [r["runs"][0][key] for r in group if r.get("runs")]
             out[key] = dict(median=median(samples) if samples else None, repositories=len(samples))
@@ -181,6 +216,7 @@ def summary(metadata, rows):
     groups = {lang: [row for row in rows if row["language"] == lang]
               for lang in dict.fromkeys(row["language"] for row in rows)}
     groups["Overall"] = rows
+    groups["Overall (dependency scored)"] = [row for row in rows if "precision" in row]
     return dict(metadata=metadata, repositories=[compact(row) for row in rows],
                 aggregates={lang: aggregate(group) for lang, group in groups.items()})
 

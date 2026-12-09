@@ -184,5 +184,178 @@
     }
   ],
   "first_pass": true,
-  "correction": "The first-pass audit found two reference defects. Go now lists explicitly imported packages that the wildcard omits, and the TypeScript host normalizes directory paths before existence checks. The published results use the corrected graphs. Other reference changes added Python project roots and literal imports, and allowed the TypeScript parser to continue past two invalid fixtures."
+  "correction": "The first-pass audit found two reference defects. Go now lists explicitly imported packages that the wildcard omits, and the TypeScript host normalizes directory paths before existence checks. The published results use the corrected graphs. Other reference changes added Python project roots and literal imports, and allowed the TypeScript parser to continue past two invalid fixtures.",
+  "final_review": [
+    {
+      "repository": "pallets/flask",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "category": "false_negatives",
+      "source": "examples-celery-src",
+      "target": "src-flask",
+      "verdict": "Build context",
+      "evidence": "`examples/celery/src/task_app/__init__.py:3` imports Flask, which `examples/celery/pyproject.toml:7` declares as a distribution dependency."
+    },
+    {
+      "repository": "pallets/flask",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "category": "false_negatives",
+      "source": "examples-javascript-js_example",
+      "target": "src-flask",
+      "verdict": "Build context",
+      "evidence": "`examples/javascript/js_example/__init__.py:1` imports Flask, which `examples/javascript/pyproject.toml:9` declares as a distribution dependency."
+    },
+    {
+      "repository": "pallets/flask",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "category": "false_negatives",
+      "source": "examples-javascript-tests",
+      "target": "src-flask",
+      "verdict": "Build context",
+      "evidence": "`examples/javascript/tests/test_js_example.py:2` imports the distribution declared in `examples/javascript/pyproject.toml:9`."
+    },
+    {
+      "repository": "pallets/flask",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "category": "false_negatives",
+      "source": "examples-tutorial-flaskr",
+      "target": "src-flask",
+      "verdict": "Build context",
+      "evidence": "`examples/tutorial/flaskr/__init__.py:3` imports Flask, which `examples/tutorial/pyproject.toml:10` declares as a distribution dependency."
+    },
+    {
+      "repository": "pallets/flask",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "category": "false_negatives",
+      "source": "examples-tutorial-tests",
+      "target": "src-flask",
+      "verdict": "Build context",
+      "evidence": "`examples/tutorial/tests/test_auth.py:2` imports the distribution declared in `examples/tutorial/pyproject.toml:10`."
+    },
+    {
+      "repository": "django/django",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "category": "false_positives",
+      "source": "scripts-pr_limit",
+      "target": "scripts",
+      "verdict": "Build context",
+      "evidence": "`scripts/pr_limit/check_pr.py:25` reaches `scripts/github.py` with the `PYTHONPATH` set in `.github/workflows/check_pr_limit.yml:39`."
+    },
+    {
+      "repository": "django/django",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "category": "false_positives",
+      "source": "scripts-pr_quality",
+      "target": "scripts",
+      "verdict": "Build context",
+      "evidence": "`scripts/pr_quality/check_pr.py:34` reaches `scripts/github.py` with the `PYTHONPATH` set in `.github/workflows/check_pr_quality.yml:51`."
+    },
+    {
+      "repository": "django/django",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "category": "false_negatives",
+      "source": "django-forms",
+      "target": "django-db",
+      "verdict": "Marshal",
+      "evidence": "`django/forms/models.py:55` names `django.db`, whose initializer loads before the imported submodule."
+    },
+    {
+      "repository": "django/django",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "category": "false_negatives",
+      "source": "django-templatetags",
+      "target": "django",
+      "verdict": "Marshal",
+      "evidence": "`django/templatetags/static.py:3` loads `django/__init__.py` as well as the template package."
+    },
+    {
+      "repository": "django/django",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "category": "false_negatives",
+      "source": "django-views",
+      "target": "django-db",
+      "verdict": "Marshal",
+      "evidence": "`django/views/generic/dates.py:6` and `django/views/generic/detail.py:2` name the package with the initializer `django/db/__init__.py`."
+    },
+    {
+      "repository": "django/django",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "category": "false_negatives",
+      "source": "scripts",
+      "target": "tests",
+      "verdict": "Marshal",
+      "evidence": "`scripts/check_migrations.py:7` adds the tests directory before importing its `runtests.py` on line 9."
+    },
+    {
+      "repository": "pandas-dev/pandas",
+      "commit": "bfb9d5d8ff1a817e86a613f05033c9dd4407a8d1",
+      "category": "false_negatives",
+      "source": "pandas-core",
+      "target": "pandas-io-json",
+      "verdict": "Marshal",
+      "evidence": "`pandas/core/generic.py:2684` imports the JSON subpackage. It has a tracked initializer and is available through `pandas/io/__init__.py`."
+    },
+    {
+      "repository": "pandas-dev/pandas",
+      "commit": "bfb9d5d8ff1a817e86a613f05033c9dd4407a8d1",
+      "category": "false_negatives",
+      "source": "pandas-core",
+      "target": "pandas-io-sql",
+      "verdict": "Marshal",
+      "evidence": "`pandas/core/generic.py:3200` imports the SQL subpackage. It has a tracked initializer and is available through `pandas/io/__init__.py`."
+    },
+    {
+      "repository": "vitejs/vite",
+      "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+      "category": "false_negatives",
+      "source": "packages-vite-src-node-__tests__-fixtures",
+      "target": "packages-vite-src-node-__tests__-packages",
+      "verdict": "Marshal",
+      "evidence": "`packages/vite/src/node/__tests__/fixtures/runner-import/vite.config.outside-pkg-import.mts:1` imports the parent fixture linked in `packages/vite/src/node/__tests__/package.json:6`."
+    },
+    {
+      "repository": "vitejs/vite",
+      "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+      "category": "false_negatives",
+      "source": "packages-vite-src-node-ssr-runtime-__tests__-fixtures",
+      "target": "packages-vite-src-node-ssr-runtime-__tests__-fixtures-cjs-external",
+      "verdict": "Marshal",
+      "evidence": "`packages/vite/src/node/ssr/runtime/__tests__/fixtures/cjs-external-existing.js:1` imports the CJS fixture linked in `packages/vite/src/node/ssr/runtime/__tests__/package.json:9`."
+    },
+    {
+      "repository": "vitejs/vite",
+      "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+      "category": "false_negatives",
+      "source": "packages-vite-src-node-ssr-runtime-__tests__-fixtures",
+      "target": "packages-vite-src-node-ssr-runtime-__tests__-fixtures-esm-external",
+      "verdict": "Marshal",
+      "evidence": "`packages/vite/src/node/ssr/runtime/__tests__/fixtures/esm-external-existing.js:1` imports the ESM fixture linked in `packages/vite/src/node/ssr/runtime/__tests__/package.json:10`."
+    },
+    {
+      "repository": "microsoft/TypeScript",
+      "commit": "ead0cb347317c6bb635f7d44934bf5526b2cced5",
+      "category": "false_positives",
+      "source": "packages-typescript-scripts",
+      "target": "packages-typescript-src",
+      "verdict": "Build context",
+      "evidence": "`packages/typescript/scripts/checkPublicApi.test.ts:1` imports the filesystem entry point. The export at `packages/typescript/package.json:66` selects tracked source under the custom condition and built output by default."
+    },
+    {
+      "repository": "microsoft/TypeScript",
+      "commit": "ead0cb347317c6bb635f7d44934bf5526b2cced5",
+      "category": "false_positives",
+      "source": "packages-typescript-test",
+      "target": "packages-typescript-wasip1-wasm",
+      "verdict": "Build context",
+      "evidence": "`packages/typescript/test/browser/smoke.test.ts:1` imports the WASM workspace package. Its manifest selects tracked source under the custom condition used by the test command in `packages/typescript/package.json`."
+    },
+    {
+      "repository": "microsoft/TypeScript",
+      "commit": "ead0cb347317c6bb635f7d44934bf5526b2cced5",
+      "category": "false_positives",
+      "source": "packages-vscode-typescript",
+      "target": "packages-typescript-src",
+      "verdict": "Build context",
+      "evidence": "`packages/vscode-typescript/src/extension.ts:1` imports the VS Code entry point. The export at `packages/typescript/package.json:46` selects tracked source under the custom condition and built output by default."
+    }
+  ]
 }
