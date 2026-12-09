@@ -563,7 +563,11 @@ var marshalChatHiddenEnv = []string{"-u", "TMUX", "-u", "TMUX_PANE",
 	"-u", "CLAUDECODE", "-u", "CLAUDE_CODE_CHILD_SESSION", "-u", "CLAUDE_CODE_SESSION_ID",
 	"-u", "CLAUDE_CODE_SESSION_ATTENDED", "-u", "CLAUDE_CODE_CHILD_NOTES_DIR",
 	"-u", "CLAUDE_CODE_MESSAGING_SOCKET", "-u", "CLAUDE_CODE_MESSAGING_TOKEN",
-	"-u", "CLAUDE_CODE_BRIDGE_SESSION_ID", "-u", "CLAUDE_PID"}
+	"-u", "CLAUDE_CODE_BRIDGE_SESSION_ID", "-u", "CLAUDE_PID",
+	// Claude Code fills an idle input with a dimmed suggested prompt (the
+	// next goal, a likely answer) that looks like the owner's own text and
+	// does not always send on the first Enter. The Marshal chat never shows it.
+	"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false"}
 
 // marshalChatCommand is the argv that starts the Marshal chat CLI without
 // the tmux client variables.

@@ -191,7 +191,10 @@ function probeMap() {
  const pane=$('canvas').getBoundingClientRect();
  const fitted=nodes.every(node=>{
   const box=node.getBoundingClientRect();
-  return box.left>=pane.left&&box.top>=pane.top&&box.right<=pane.right&&box.bottom<=pane.bottom;
+  // On a phone a readable map may be taller than the drawing, which ends above
+  // the zoom strip: it is then reached by panning, so only its width must fit.
+  const tall=pane.width<=700&&cam?.s>=0.75-0.001;
+  return box.left>=pane.left&&box.top>=pane.top&&box.right<=pane.right&&(tall||box.bottom<=pane.bottom);
  });
  const sizes=[...$('diagram').querySelectorAll('.node .name')].map(label=>parseFloat(getComputedStyle(label).fontSize)*label.getScreenCTM().a);
  result.geometry=[pane.width,pane.height,fitted,cam?.s,$('diagram').getAttribute('viewBox'),...sizes].join(',');
@@ -414,7 +417,10 @@ const probe=setInterval(()=>{
  const rects=boxes.map(b=>b.getBoundingClientRect()),pane=$('canvas').getBoundingClientRect(),zoom=$('zoom').getBoundingClientRect();
  out('columns',new Set(rects.map(x=>Math.round(x.left/10))).size);
  out('inside',rects.every(x=>x.left>=pane.left-1&&x.right<=pane.right+1&&x.top>=pane.top-1&&x.bottom<=pane.bottom+1));
- out('zoomClear',rects.every(x=>x.right<=zoom.left||x.left>=zoom.right||x.bottom<=zoom.top||x.top>=zoom.bottom));
+ // The zoom bar covers nothing when it lies outside the drawing element
+ // (the strip under the map on a phone) or clear of every box.
+ const drawing=$('diagram').getBoundingClientRect();
+ out('zoomClear',zoom.top>=drawing.bottom-1||rects.every(x=>x.right<=zoom.left||x.left>=zoom.right||x.bottom<=zoom.top||x.top>=zoom.bottom));
  out('wide',Math.max(...rects.map(x=>x.right))-Math.min(...rects.map(x=>x.left))>pane.width*0.45||innerWidth<500);
  openElement('component','ser');
  setTimeout(()=>{
@@ -422,6 +428,7 @@ const probe=setInterval(()=>{
   out('formVisible',form.top>=ed.top&&text.bottom<=ed.bottom+1&&sub.bottom<=innerHeight&&form.bottom<=innerHeight);
   out('options',[...$('request-type').options].map(o=>o.textContent+'='+o.value).join('|'));
   out('about',$('request-about').textContent);
+  out('hint',$('submit-hint').textContent);
   out('done','yes');
   if(CLOSED){closeEditor();setTimeout(()=>fit(true),50);}
  },100);
@@ -442,7 +449,7 @@ const probe=setInterval(()=>{
 			dom := string(out)
 			narrow := size == "390,844"
 			for _, want := range []string{`data-done="yes"`, `data-inside="true"`, `data-zoom-clear="true"`, `data-form-visible="true"`, `data-wide="true"`,
-				`data-options="Choose…=|Comment=comment|Change request=change"`, `data-about="Request about: Part ser long name"`} {
+				`data-options="Choose…=|Comment=comment|Change request=change"`, `data-about="Request about: Part ser long name"`, `data-hint="Choose Comment or Change request first."`} {
 				if !strings.Contains(dom, want) {
 					_, body, _ := strings.Cut(dom, "<body")
 					t.Errorf("missing %s in %.600s", want, body)

@@ -338,6 +338,11 @@ func (w *Workspace) observeChatInput(pane, provider, frame string) {
 		a.chatPrompt = wait
 	}
 	w.tmuxMu.Unlock()
+	if content, ok := chatComposer(frame); ok && known && !clear {
+		w.dock.chatSlash.Store(typedMarshalCommand(content))
+	} else {
+		w.dock.chatSlash.Store(false)
+	}
 	if known && wait == chatWaitNone {
 		noteChatInput(pane, clear)
 		noteChatAsked(pane, clear && chatAskedIn(frame))
@@ -348,6 +353,13 @@ func (w *Workspace) observeChatInput(pane, provider, frame string) {
 	if changed {
 		w.requestRepaint()
 	}
+}
+
+// typedMarshalCommand reports whether the chat's input holds a /marshal
+// command: the chat's own CLI does not know it.
+func typedMarshalCommand(input string) bool {
+	input = strings.TrimSpace(input)
+	return input == "/marshal" || strings.HasPrefix(input, "/marshal ")
 }
 
 // chatAsked is, per chat pane, whether the monitor's last look saw the

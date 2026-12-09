@@ -636,7 +636,7 @@
     setText("you", you);
     pill.className = "pill" + (needs || asked ? " act" : "");
     var rt = retryTask(f);
-    pill.setAttribute("href", (n.fromYouOK || n.fromYou === "Accept the architecture") && accept ? "#architecture" : f.decision || f.paused || asked || n.chatPrompt ? "#home" : rt ? "#work/" + rt : "#home");
+    pill.setAttribute("href", (n.fromYouOK || String(n.fromYou).indexOf("Accept the architecture") === 0) && accept ? "#architecture" : f.decision || f.paused || asked || n.chatPrompt ? "#home" : rt ? "#work/" + rt : "#home");
     pill.title = you;
     pill.setAttribute("aria-label", "From you: " + you + (needs || asked ? " (needs you)" : ""));
     // A dot (with words for a screen reader) where the owner must act.
@@ -869,6 +869,11 @@
       });
     }
     renderControls(f);
+    // Merged tasks are on the run's integration branch, not in the project's
+    // own branch, until the run is delivered.
+    var undelivered = ph !== "finished" && !f.lastRun && !f.nowLine.manualDelivered && f.tasks.some(function (t) { return t.state === "merged"; });
+    setText("work-merged-note", undelivered ? "Merged work sits on this run's integration branch until you deliver the run; it is not in your own branch yet." : "");
+    show("work-merged-note", undelivered);
     var none = f.tasks.length === 0;
     $("work-empty").hidden = true;
     if (none && !planningBlocked(f, "work-empty")) {
@@ -1048,6 +1053,10 @@
   function renderLanes(f) {
     var l = f.lanes;
     show("w-lanes", l.items.length > 0 || !!f.top.run);
+    // With no lane, say what is going on in the counts the header shows: a
+    // review in progress is work, so "no worker is running" would be wrong.
+    var reviewing = f.top.reviewing || 0;
+    setText("la-empty", reviewing > 0 ? "No worker is building · " + reviewing + " reviewing" : "No worker is running.");
     if (!changed("lanes", l.items.map(function (x) { return [x.name, x.model, x.provider, x.task, x.step, x.reviewing, x.selected, x.process, x.turn, x.note, x.signal, x.waiting]; }))) { tickLanes(); return; }
     var tb = clear($("la-rows"));
     l.items.forEach(function (x, i) {
@@ -1743,6 +1752,9 @@
   });
   $("aw-only").onclick = function () { awOnly = !awOnly; this.setAttribute("aria-pressed", String(awOnly)); awDraw(); };
   window.addEventListener("resize", awClose);
+  // An error in the message line stays until it is dismissed.
+  $("feedback").addEventListener("click", function () { if (this.className === "feedback bad") feedback("", ""); });
+  $("feedback").addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && this.className === "feedback bad") { e.preventDefault(); feedback("", ""); } });
   $("aw-views").addEventListener("scroll", function (event) {
     if (!awPopup || !awPopup.contains(event.target)) awClose();
   }, true);
@@ -3231,12 +3243,23 @@
     queuedChatFeedback = true;
   }
 
+  // A confirmation fades after four seconds; an error stays until the owner
+  // dismisses it (click or Enter on it) or a newer message replaces it.
   function feedback(kind, text) {
     queuedChatFeedback = false;
     var fb = $("feedback");
+    if (fb.fadeTimer) { clearTimeout(fb.fadeTimer); fb.fadeTimer = null; }
     fb.hidden = !text;
     fb.className = "feedback " + kind;
     fb.textContent = text || "";
+    fb.tabIndex = text && kind === "bad" ? 0 : -1;
+    fb.title = text && kind === "bad" ? "Click to dismiss" : "";
+    if (text && kind === "ok") {
+      fb.fadeTimer = setTimeout(function () {
+        fb.fadeTimer = null;
+        if (fb.textContent === text && fb.className === "feedback ok") feedback("", "");
+      }, 4000);
+    }
   }
 
   // refresh reads the frame now, so the next click has a fresh token.

@@ -552,9 +552,11 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	if v.chatKeys {
 		// Keys typed now reach the docked chat, not these.
 		keys = "keys go to the chat — F11 for the Board"
+		dash := "—"
 		if !v.unicode() {
-			keys = "keys go to the chat - F11 for the Board"
+			keys, dash = "keys go to the chat - F11 for the Board", "-"
 		}
+		keys += v.slashNote(dash)
 	}
 	// The status rows: a question or an answer, wrapped so its keys stay in
 	// view; else the stopped run's notice; else the run's note.

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -144,7 +145,7 @@ func TestOpenCodeMarshalMCPConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := config.MCP["marshal"]
-	want := []string{binary, "mcp", "serve", "--stdio", "--project", root, "--role", "marshal"}
+	want := []string{binary, "mcp", "serve", "--stdio", "--project", root, "--role", "marshal", "--owner-pid", strconv.Itoa(os.Getpid())}
 	if config.Model != "own/model" || len(config.MCP["mine"].Command) == 0 || server.Type != "local" || strings.Join(server.Command, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("config = %+v", config)
 	}

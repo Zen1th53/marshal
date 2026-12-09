@@ -52,5 +52,12 @@ func signalLaunch(ctx context.Context, receipt launch, ownsDir func(string) bool
 	if err := verifyLaunch(ctx, receipt, ownsDir); err != nil {
 		return err
 	}
+	// macOS has no process handle to signal through (Linux uses a pidfd), so
+	// the start time is read again immediately before the signal: the window
+	// in which the PID could be reused is the few instructions between this
+	// check and kill(2), not the time verifyLaunch spent on lsof.
+	if start, err := startTime(receipt.PID); err != nil || start != receipt.Start {
+		return errors.New("process exited or its PID was reused")
+	}
 	return syscall.Kill(receipt.PID, syscall.SIGTERM)
 }

@@ -566,6 +566,15 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 	return line
 }
 
+// architectureAcceptLine is the owner's pending Accept, naming the revision
+// the review shows when it is known.
+func architectureAcceptLine(revision int64) string {
+	if revision > 0 {
+		return fmt.Sprintf("Accept the architecture (rev %d)", revision)
+	}
+	return "Accept the architecture"
+}
+
 // fromYou is the NOW row's "from you": the first thing that waits for the
 // owner (and how many more), or "nothing" with the next expected ask.
 const manualVerifyDelivered = "Run the approved checks on the delivered commit to verify it"
@@ -575,7 +584,7 @@ func fromYou(in flowIn) (string, bool) {
 		return in.chatPrompt, false
 	}
 	if in.archPending && !in.archAnswering {
-		return "Accept the architecture", false
+		return architectureAcceptLine(in.archRev), false
 	}
 	if manualUnverifiedDelivery(in.run) {
 		return manualVerifyDelivered, true
