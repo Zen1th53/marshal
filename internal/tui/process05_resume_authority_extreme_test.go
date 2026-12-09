@@ -278,3 +278,40 @@ func TestProcess05HeldLeaseBorrowFencesCompletionAndRevocation(t *testing.T) {
 		t.Fatal("retained completed context regained native authority")
 	}
 }
+
+// One question per approval: queueing the same approve-task again (the run's
+// state revision moved while the first waited) used to ask the Marshal
+// twice, and its second answer expired as "turned down".
+func TestProcess05ApprovalAskedOnce(t *testing.T) {
+	w, original := process05QuestionFrontierFixture(t, false, false)
+	if len(original) == 0 {
+		t.Fatal("no approval questions")
+	}
+	id := strings.TrimPrefix(original[0].Object, "/marshal approve-task ")
+	m := w.marshalSession()
+	m.mu.Lock()
+	service, runID := m.service, m.runID
+	m.mu.Unlock()
+	for range 2 {
+		if err := w.queueMarshalRunProposal(marshalProposal{action: "approve-task", id: id, who: "MARSHAL runtime"}); err != nil {
+			t.Fatal(err)
+		}
+		// The run is saved again (its pause, say): a new state revision.
+		record, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Store.SetMarshalRun(t.Context(), service.ProjectID, runID, record.Value, record.Revision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := 0
+	for _, req := range w.permissions.queue.Take(false) {
+		if req.Object == "/marshal approve-task "+id {
+			asked++
+		}
+	}
+	if asked != 1 {
+		t.Fatalf("approval %s asked %d times, want once", id, asked)
+	}
+}

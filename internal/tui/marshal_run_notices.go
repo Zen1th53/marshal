@@ -103,8 +103,18 @@ var pauseCount = regexp.MustCompile(`\b(?:again|\d+ times)\b`)
 // counts the returns of a task says another number each time it is met, and
 // is still the same failure: read with the number, the Marshal would never
 // be told that resuming did not help.
+//
+// An approval wait names its approval only in Detail: two waits for two
+// different approvals (run the task, then let its worker reach its
+// provider) are new questions the Marshal answers, not a resume that did not
+// help. Counted as one, the second told the Marshal not to resume, and the
+// owner had to press Enter after the Marshal had approved.
 func pauseRepeat(p marshal.Pause) string {
-	return p.Code + "\x00" + p.TaskID + "\x00" + pauseCount.ReplaceAllString(p.Reason, "again")
+	key := p.Code + "\x00" + p.TaskID + "\x00" + pauseCount.ReplaceAllString(p.Reason, "again")
+	if p.Code == marshal.CodeApprovalWait {
+		key += "\x00" + p.Detail
+	}
+	return key
 }
 
 // samePause reports whether a and b are one pause of a run. A saved pause
