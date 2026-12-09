@@ -1973,6 +1973,11 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		return fmt.Errorf("worker %s does not support task mode %s", worker, t.Mode)
 	}
 	t.Worker = worker
+	// The owner's choice is kept on the task; the runtime's own move ends it.
+	t.OwnerWorker = ""
+	if operatorReason != "" {
+		t.OwnerWorker = worker
+	}
 	if !queued {
 		if err := marshal.SetTaskState(t, marshal.Reassigned); err != nil {
 			return err

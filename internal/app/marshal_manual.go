@@ -148,8 +148,12 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 		return "", marshal.Run{}, err
 	}
 	draft.Plan.Goal = plan.BindGoal(input.Goal)
-	if moves := r.moveLimitedManualWorkers(&draft); len(moves) > 0 && s.RecordActivity != nil {
-		s.RecordActivity("tasks moved off a provider out of limit: " + strings.Join(moves, "; "))
+	moves, err := r.moveLimitedManualWorkers(&draft, s.projectSettingsSnapshot(ctx, marshal.DefaultSettings()).ProviderEnabled)
+	if err != nil {
+		return "", marshal.Run{}, err
+	}
+	if len(moves) > 0 && s.RecordActivity != nil {
+		s.RecordActivity("tasks moved off a provider that cannot take them: " + strings.Join(moves, "; "))
 	}
 	for i := range draft.Tasks {
 		if draft.Tasks[i].Mode != marshal.Governed || !s.requiresCanonicalGovernedApproval() {

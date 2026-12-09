@@ -83,4 +83,6 @@ func (s *MarshalService) reserveRecoveryStart(context.Context, marshal.Run, mars
 }
 
 // moveLimitedManualWorkers keeps the governed edition's plan as approved.
-func (r *Runtime) moveLimitedManualWorkers(*MarshalDraft) []string { return nil }
+func (r *Runtime) moveLimitedManualWorkers(*MarshalDraft, func(string) bool) ([]string, error) {
+	return nil, nil
+}

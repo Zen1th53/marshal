@@ -79,3 +79,47 @@ func (q Quota) FamilyOffered(modelID string) (offered, listed bool) {
 // OfferFamily names the family a provider's model offer lists modelID under
 // ("Gemini 4"), "" when it has none.
 func OfferFamily(modelID string) string { return agyGroup(modelID) }
+
+// UsedModel is the model whose group's limits decide whether provider is out
+// of limit for work Marshal gives it: model when Marshal knows which model
+// runs there, else the model of the one family Marshal runs on a provider
+// with per-family limits (MarshalFamilyModel); "" when neither is known.
+func UsedModel(provider, model string) string {
+	if model != "" {
+		return model
+	}
+	return MarshalFamilyModel(provider)
+}
+
+// UsedLeft is the percent left (0-100) of the model group Marshal would use
+// on q's provider (UsedModel), and whether it is known: the tightest window
+// of that group that has not reset by now. A provider is out of limit only
+// when this figure is known and 0: agy with its "Claude and GPT" group spent
+// and "Gemini" at 36% reports 36 for a Gemini model and 0 for a Claude one.
+// A group whose windows have all reset or are unknown is not known (never
+// spent). Only a model the quota cannot place in any group falls back to
+// the provider's tightest window (BindingAt).
+func (q Quota) UsedLeft(model string, now time.Time) (left int, known bool) {
+	if !q.Known {
+		return 0, false
+	}
+	if used := UsedModel(q.Provider, model); used != "" {
+		if win, ok := q.ModelBindingAt(used, now); ok {
+			return 100 - win.UsedShown(), true
+		}
+		if _, matched := q.ModelWindows(used); matched {
+			return 0, false
+		}
+	}
+	if win, ok := q.BindingAt(now); ok {
+		return 100 - win.UsedShown(), true
+	}
+	return 0, false
+}
+
+// OutOfLimit reports whether the model group Marshal would use on q's
+// provider is known to be spent.
+func (q Quota) OutOfLimit(model string, now time.Time) bool {
+	left, known := q.UsedLeft(model, now)
+	return known && left <= 0
+}

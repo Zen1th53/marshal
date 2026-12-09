@@ -94,19 +94,30 @@ func uncheckedManualWorkerAdmitted(run marshal.Run, taskID string, result Decide
 // uncheckedManualWorkerNote is the owner's notice for a build admitted by
 // uncheckedManualWorkerAdmitted: which provider runs unchecked, and how to
 // check it. No check runs unless the owner asks for one.
+//
+// The provider named is the one the build is about to launch: the task's
+// worker in the run admission judges, after any move of that dispatch. (It
+// once said "claude" for a task the owner had reassigned to agy because the
+// dispatch had already moved the task to claude; an owner's choice is no
+// longer moved, and the note says whose choice the provider is.) It also
+// says the build needs nothing more, and how to build elsewhere.
 func uncheckedManualWorkerNote(run marshal.Run, taskID string, state constitution.RuntimeState) string {
-	provider := "its worker provider"
+	provider, chosen := "its worker provider", ""
 	if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].Worker != "" {
-		provider = run.Tasks[i].Worker
-		if provider == "claude-code" {
-			provider = "claude"
+		provider = providerHealthKey(run.Tasks[i].Worker)
+		if ownerChoseWorker(run.Tasks[i]) {
+			chosen = " (the provider you gave this task)"
 		}
 	}
 	what := "has not been checked by MARSHAL"
 	if state.HarnessGovernance == constitution.GovernanceDegraded {
 		what = "was checked for another version or its check expired"
 	}
-	return fmt.Sprintf("%s builds with %s, which %s: it runs as its own CLI would (reduced mode). To check it, open Providers (4), pick %s and press v.", taskID, provider, what, provider)
+	other := ""
+	if governedProviderSwitchAllowed && taskID != "" {
+		other = fmt.Sprintf(" To build with another provider instead, type /marshal reassign %s <provider>.", taskID)
+	}
+	return fmt.Sprintf("%s builds with %s%s, which %s: it runs as its own CLI would (reduced mode), and the build needs nothing more from you. To check %s, open Providers (4), pick %s and press v.%s", taskID, provider, chosen, what, provider, provider, other)
 }
 
 // providerNotChecked names the provider whose unchecked harness is why

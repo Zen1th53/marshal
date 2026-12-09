@@ -295,7 +295,10 @@ func TestManualReassignWhileAnotherBuilds(t *testing.T) {
 	if task := m.task(first); task.State != marshal.HandedIn {
 		t.Fatalf("%s after its build = %s", first, task.State)
 	}
-	// The reassigned task builds on its new worker.
+	// The reassigned task builds on its new worker. The owner's choice is
+	// refused when its CLI is not installed, and the fixture's claude worker
+	// has no CLI on PATH: report it installed.
+	m.service.InstalledVersion = func(context.Context, string) string { return "1.0" }
 	if reply, err := m.stage("build.skip-tests", second); err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build of %s on its new worker = %q, %v", second, reply, err)
 	}

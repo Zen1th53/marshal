@@ -276,6 +276,11 @@ func (s *MarshalService) saveManualTaskDraft(ctx context.Context, runID string, 
 			continue
 		}
 		if run.Tasks[i].State == marshal.Queued {
+			// A task list saved again never replaces the worker the owner
+			// gave a task with a reassignment.
+			if owner := run.Tasks[i].OwnerWorker; owner != "" && owner == run.Tasks[i].Worker {
+				task.Worker, task.OwnerWorker = owner, owner
+			}
 			combined.Tasks[i] = task
 		} else if !sameManualTask(run.Tasks[i], task) {
 			return run, fmt.Errorf("task %s has already started in run %s; save changes under a new task ID", task.PlanTaskID, runID)

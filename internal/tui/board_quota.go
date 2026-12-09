@@ -158,18 +158,17 @@ func (w *Workspace) anyProviderFree() bool {
 }
 
 // providerLeft reports a provider's percent limit left from the last local
-// reading and whether it is known: the most-constrained known window's
-// percent, the same figure the failover ranker reads.
+// reading and whether it is known: the most-constrained known window of the
+// model group Marshal would use there (usage.Quota.UsedLeft), the same
+// figure the failover ranker reads. A provider with one limit per model
+// family (agy) is not at 0% because a family Marshal does not run is spent.
 func (w *Workspace) providerLeft(provider string) (int, bool) {
 	qs, ok := w.usageQuotas()
 	if !ok {
 		return 0, false
 	}
 	q, _ := usage.DispatchQuota(qs, quotaProviderKey(provider))
-	if win, known := w.quotaAfterAuth(q).BindingAt(time.Now()); known {
-		return usageLeft(win), true
-	}
-	return 0, false
+	return w.quotaAfterAuth(q).UsedLeft("", time.Now())
 }
 
 // handleQuotaKey is the quota card's keys: r arms auto-resume, s stops here.

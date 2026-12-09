@@ -744,6 +744,12 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 		// Only a worker that used up its returns is moved on here; a task
 		// the operator already moved (its new worker has none) keeps it.
 		if t.State == marshal.Reassigned && len(t.ReturnsByAgent) <= 1 && t.ReturnsByAgent[t.Worker] > 0 && !isProviderFailover(t) {
+			// A worker the owner gave the task is not replaced here either:
+			// the task stops for the owner with what he can do.
+			if ownerChoseWorker(t) {
+				reason := fmt.Sprintf("task %s used its returns on %s, the provider you gave it, and MARSHAL did not move it; use /marshal retry %s or /marshal reassign %s <provider>", t.PlanTaskID, providerHealthKey(t.Worker), t.PlanTaskID, t.PlanTaskID)
+				return launched, errors.Join(errors.New(reason), s.Escalate(ctx, runID, t.PlanTaskID, marshal.CodeNoReassignWorker, reason))
+			}
 			next := s.otherWorkerFor(ctx, run.Settings, t.Worker, t.Mode)
 			if next == "" {
 				reason := fmt.Sprintf("no other worker supports %s mode for reassignment; operator intervention required", t.Mode)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // Per-model limits at dispatch. agy reports one limit per model family: its
@@ -73,4 +74,14 @@ func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time
 func modelOutUntil(provider, model string) time.Time {
 	until, _, _ := providerHealth.CooldownUntil(modelHealthKey(provider, model))
 	return until
+}
+
+// usedModel is the model whose limits decide whether provider is out of
+// limit for a task: model when it is known, else the model of the one group
+// Marshal runs on a provider with per-family limits (agy: Gemini). Without
+// it an agy task whose model was unknown (agy not checked yet) read agy's
+// worst window, so a spent "Claude and GPT" group moved the task away
+// although the Gemini group it would run on had limit left.
+func usedModel(provider, model string) string {
+	return usage.UsedModel(providerHealthKey(provider), model)
 }

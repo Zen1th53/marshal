@@ -200,6 +200,7 @@ func (s *MarshalService) selectFailoverWorkerFor(ctx context.Context, currentWor
 			if candModel == "" || marshalHarnessName(cand) != marshalHarnessName(currentWorker) {
 				candModel = s.candidateModel(ctx, cand, now)
 			}
+			candModel = usedModel(cand, candModel)
 			if s.markKnownEmptyFor(cand, candModel, now) {
 				if until := modelOutUntil(cand, candModel); now.Before(until) && (earliest.IsZero() || until.Before(earliest)) {
 					earliest, earliestReason = until, "no limit left for "+candModel
@@ -348,7 +349,11 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 	order := GetEffectiveFailoverOrder(policy)
 
 	nextWorker, err := currentWorker, error(nil)
-	if !sameProvider {
+	if !sameProvider && ownerChoseWorker(*t) {
+		// The owner gave this task to currentWorker: it is not moved. The
+		// task stops with the limit and the providers that can run it now.
+		err = s.ownerWorkerError(ctx, *t, "reached its limit ("+reason+")", policy, now)
+	} else if !sameProvider {
 		nextWorker, err = s.selectFailoverWorker(ctx, currentWorker, t.Mode, drivers, order)
 	}
 	if err != nil {
@@ -373,6 +378,12 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 				pause.Until = qerr.until
 				reason = "All AI providers are at their usage limit until " + formatLocalUntil(qerr.until, s.clock()) + "."
 			}
+		}
+		var owner *OwnerWorkerError
+		if errors.As(err, &owner) {
+			var next string
+			reason, next = owner.StopReason()
+			pause.Resolutions = []string{next}
 		}
 		if diagnostic != "" {
 			machine += "; " + diagnostic
@@ -530,10 +541,16 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 	t := &run.Tasks[index]
 	now := s.clock()
 	policy := s.projectSettingsSnapshot(ctx, run.Settings)
+	// A worker the owner gave the task is never replaced here: it runs the
+	// task, or the build is refused with the reason and the choices and the
+	// run is left as it is.
+	if ownerChoseWorker(*t) {
+		return nil, s.ownerWorkerRefusal(ctx, *run, *t, policy, now)
+	}
 	disabled := !policy.ProviderEnabled(t.Worker)
 	// A worker the limits reader reports known-empty is cooling too; with
 	// per-model limits, only when the model this task runs on is out.
-	taskModel := s.taskModel(ctx, *run, *t, now)
+	taskModel := usedModel(t.Worker, s.taskModel(ctx, *run, *t, now))
 	modelOut := !disabled && s.markKnownEmptyFor(t.Worker, taskModel, now)
 	if !disabled && !modelOut && !isProviderUnavailable(t.Worker, now) {
 		return nil, nil
@@ -610,14 +627,28 @@ func retireFailoverReturns(t *marshal.Task, next string) {
 	t.ReturnsByAgent[next] = 0
 }
 
-// workerOutOfLimit reports a provider Marshal knows has no limit left: a
-// reading at 0% or a recorded cooldown after the provider's own limit message.
+// workerOutOfLimit reports a provider Marshal knows has no limit left: the
+// model group Marshal would use on it reads 0%, or a cooldown is recorded
+// after the provider's own limit message. A spent group Marshal would not
+// use never counts: agy with Gemini at 36% is usable although its Claude
+// and GPT group is at 0%.
 func (r *Runtime) workerOutOfLimit(provider string, now time.Time) bool {
 	if isProviderUnavailable(provider, now) {
 		return true
 	}
 	if r == nil {
 		return false
+	}
+	if read := r.modelQuotaLeft.Load(); read != nil {
+		used := ""
+		if r.store != nil {
+			used, _ = flexibleWorkerModel(context.Background(), r.store, provider, "", now)
+		}
+		if used = usedModel(provider, used); used != "" {
+			if left, known, scoped := (*read)(provider, used); known || scoped {
+				return known && left <= 0
+			}
+		}
 	}
 	if read := r.quotaLeft.Load(); read != nil {
 		if left, known := (*read)(provider); known && left <= 0 {
@@ -629,20 +660,40 @@ func (r *Runtime) workerOutOfLimit(provider string, now time.Time) bool {
 
 // moveLimitedManualWorkers gives a Manual task list's tasks planned on a
 // provider known to be out of limit to the next installed provider with
-// limit left, and names each move for the reply.
-func (r *Runtime) moveLimitedManualWorkers(draft *MarshalDraft) []string {
+// limit left, and names each move for the reply. A provider the owner
+// turned off (enabled says no) is treated the same way: the tasks stage
+// never assigns a provider that is spent or that the owner excluded. When no
+// installed provider can take such a task the list is refused.
+func (r *Runtime) moveLimitedManualWorkers(draft *MarshalDraft, enabled func(string) bool) ([]string, error) {
 	now := time.Now()
 	installed := installedMarshalProviders()
-	var moves []string
-	_ = reassignLimitedDraftWorkers(draft, func(provider string) bool { return r.workerOutOfLimit(provider, now) }, func(provider string) bool {
+	return moveUnusableDraftWorkers(draft, enabled, func(provider string) bool { return r.workerOutOfLimit(provider, now) }, func(provider string) bool {
 		return slices.Contains(installed, provider) && (provider != "agy" || privateAGYEnabled())
-	}, func(task, from, to string) error {
-		moves = append(moves, task+" goes to "+to+" ("+from+" has no limit left)")
+	})
+}
+
+// moveUnusableDraftWorkers is moveLimitedManualWorkers over injected facts:
+// enabled (the owner has not turned the provider off), spent (out of limit)
+// and usable (installed here).
+func moveUnusableDraftWorkers(draft *MarshalDraft, enabled, spent, usable func(string) bool) ([]string, error) {
+	if enabled == nil {
+		enabled = func(string) bool { return true }
+	}
+	why := func(provider string) string {
+		if !enabled(provider) {
+			return provider + " is turned off in project settings"
+		}
+		return provider + " has no limit left"
+	}
+	out := func(provider string) bool { return !enabled(provider) || spent(provider) }
+	var moves []string
+	_ = reassignLimitedDraftWorkers(draft, out, usable, func(task, from, to string) error {
+		moves = append(moves, task+" goes to "+to+" ("+why(from)+")")
 		if route, ok := draft.Plan.Routes[task]; ok && reassignProviderName(route.Provider) == from {
 			route.Provider, route.Model = to, ""
 			draft.Plan.Routes[task] = route
 		}
 		return nil
 	})
-	return moves
+	return moves, unassignableDraftWorkers(*draft, out, why)
 }

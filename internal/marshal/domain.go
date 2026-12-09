@@ -383,6 +383,11 @@ type Task struct {
 	Branch           string
 	BaseCommit       string
 	ResultCommit     string
+	// OwnerWorker is the provider the owner gave this task with a
+	// reassignment; "" when the owner chose none. While it names Worker,
+	// MARSHAL never moves the task to another provider on its own: the task
+	// builds on it or the build is refused with the reason and the choices.
+	OwnerWorker string `json:",omitempty"`
 	// FailedAttemptCommit is observed by the runtime after an attempt fails
 	// before hand-in. It is recovery identity, never completion evidence.
 	FailedAttemptCommit string `json:",omitempty"`

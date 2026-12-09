@@ -58,6 +58,9 @@ type Runtime struct {
 	// quotaLeft reads a provider's limit left (percent, known) from the
 	// Board's usage readings; nil before the TUI wires it.
 	quotaLeft atomic.Pointer[func(string) (int, bool)]
+	// modelQuotaLeft reads the limit left of the model group one model of a
+	// provider runs on (percent, known, scoped); see SetModelQuotaReader.
+	modelQuotaLeft atomic.Pointer[func(provider, model string) (int, bool, bool)]
 	// architectureReports keeps recent whole-tree checks by commit and
 	// contract, so an unchanged HEAD is not read again on every request.
 	architectureReports architectureReportCache
@@ -2550,5 +2553,14 @@ func ensureProjectKnowledge(ctx context.Context, layout project.Layout, previous
 func (r *Runtime) SetQuotaReader(read func(provider string) (int, bool)) {
 	if r != nil && read != nil {
 		r.quotaLeft.Store(&read)
+	}
+}
+
+// SetModelQuotaReader gives the runtime the Board's per-model limit
+// readings, so a provider counts as out of limit only when the model group
+// Marshal would use on it is spent.
+func (r *Runtime) SetModelQuotaReader(read func(provider, model string) (left int, known, scoped bool)) {
+	if r != nil && read != nil {
+		r.modelQuotaLeft.Store(&read)
 	}
 }

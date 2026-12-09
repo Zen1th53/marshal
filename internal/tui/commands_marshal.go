@@ -1292,6 +1292,7 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 	service.QuotaLeft = w.providerLeft
 	service.ModelQuotaLeft = w.providerModelLeft
 	w.runtime.SetQuotaReader(w.providerLeft)
+	w.runtime.SetModelQuotaReader(w.providerModelLeft)
 	// A temporary host lane cap lowers the cap new admissions use.
 	service.LaneCap = w.thermalLaneCap
 	// The hooks take the run being dispatched, not runID: a draft that
