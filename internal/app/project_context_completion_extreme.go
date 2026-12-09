@@ -23,6 +23,8 @@ type requiredArchitectureCompletionProof struct {
 	consumed     bool
 	mu           sync.Mutex
 	verification *requiredCanonicalVerifierProof
+	// shortfalls are the obligations a non-COMPATIBLE review did not accept.
+	shortfalls []architectureShortfall
 }
 
 func (s *VerificationService) completeRequiredContextAttestation(ctx context.Context, session verification.Session, envelope verification.BundleEnvelope, provenance string) (verification.CompletionAttestation, error) {
@@ -63,7 +65,12 @@ func (s *VerificationService) completeRequiredContextAttestationWithCLI(ctx cont
 	if err != nil {
 		return zero, err
 	}
-	if receipt.Outcome != "COMPATIBLE" || proof == nil {
+	if receipt.Outcome == "INCOMPATIBLE" && proof != nil && len(proof.shortfalls) > 0 {
+		// The check ran and found obligations not met: a verdict, said as
+		// one, not "could not be tied to the accepted design".
+		return zero, &architectureNotAcceptedError{Outcome: receipt.Outcome, Shortfalls: proof.shortfalls}
+	}
+	if receipt.Outcome != "COMPATIBLE" || proof == nil || proof.capture == nil {
 		return zero, fmt.Errorf("%w: architecture compatibility review outcome %q (reason %q, live proof present: %t); every contract obligation must be assessed PASS or N/A", projectcontext.ErrReviewPending, receipt.Outcome, receipt.ReasonCode, proof != nil)
 	}
 	if err = verifier.bindArchitecture(r, proof); err != nil {

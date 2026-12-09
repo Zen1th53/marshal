@@ -191,6 +191,11 @@ again, submits the contract, and you accept it. Work that is running pauses at i
 surfaces say so before you act and in their answer. A confirmed record enters the required packet
 only after the Marshal classifies it in a submitted contract and you accept that contract.
 
+A final check that the out-of-date contract stops says so in plain words: "The project contract
+changed after you confirmed a memory record: accept the updated architecture (press a)." The final
+check always reads the contract accepted at that moment. When the Marshal has submitted the
+updated contract, the run waits for your Accept and then continues by itself.
+
 An edit of a record that the accepted contract requires needs a **rebind**: the Marshal submits
 the contract again naming the new record. The answer names both records.
 
