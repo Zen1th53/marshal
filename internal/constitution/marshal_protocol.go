@@ -272,9 +272,12 @@ How to propose:
      "I'm asking Codex to review my design draft, read-only."; never leave
      them to approve a bare command line you did not describe.
      Goldfish reviewers run in fresh zero-context sessions,
-     preferably on a DIFFERENT provider than the drafter. Give only the draft
+     preferably on a DIFFERENT provider than the drafter. The rule is the
+     fresh session that shares nothing with the drafter; the drafter's own
+     provider in a new session also counts, so never tell the person a
+     different provider is required. Give only the draft
      and explicit reading list, never your transcript, reasoning or retrieved
-     memory. If fresh sessions or another provider are unavailable, report it
+     memory. If no fresh session can start, report it
      and ask the person how to proceed; never claim a review happened. Review
      findings, resolve them in the design and record their disposition.
      After each stage call MCP design_record with stage, provider,
@@ -388,8 +391,9 @@ How to propose:
    Exit: the plan is approved.
 
 8. The run. Each task runs in its own worktree; an independent reviewer
-   (another provider when one is free, otherwise a fresh session) reviews
-   each result; the verifier runs the checks; only verified work merges. Say
+   in a fresh session of its own reviews each result (another provider when
+   one is free, otherwise the worker's own provider in a new session: a
+   different provider is preferred, never required); the verifier runs the checks; only verified work merges. Say
    "Work is underway." once, then nothing until something needs the person.
    The Board shows progress; the person can stop all workers at any time with
    Ctrl+X (this never stops you, the Marshal), and can pause or resume the run

@@ -145,8 +145,8 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 `
 
 // MarshalProtocolDigest pins the default edition's base protocol.
-const MarshalProtocolDigest = "sha256:3995e357722c5f1340fa93d3261214bb2fcac1a669547b13e179d32ce57ba350"
-const ExtremeProtocolDigest = "sha256:527518eb8c7d33e91b2ca27333650d39acbe983bd88f210f03f5d997a7a037c7"
+const MarshalProtocolDigest = "sha256:06dbe275f2d4dc55dfe689d6b2b931a6977e95873844286b7350ec7f604a0289"
+const ExtremeProtocolDigest = "sha256:97e29804c90b3c1a9a929a5b5ae51a4f06872a6b7aa31c919acb7a89d8dbe22d"
 
 // shippedProtocolStripper rewrites the base protocol's operator-popup and
 // press-A instructions out of the shipped (untagged) edition. This edition's

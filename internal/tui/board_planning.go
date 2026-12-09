@@ -133,6 +133,9 @@ func (w *Workspace) refreshActiveGoal(ctx context.Context) {
 			w.mu.Unlock()
 			changed = true
 		}
+		if w.retireNextForGoal(goal) {
+			changed = true
+		}
 	}
 	if w.refreshMilestone(time.Now()) {
 		changed = true
@@ -150,6 +153,21 @@ func goalChanged(a, b model.GoalContract) bool {
 		a.OriginalRequest != b.OriginalRequest ||
 		!a.CreatedAt.Equal(b.CreatedAt) ||
 		!a.UpdatedAt.Equal(b.UpdatedAt)
+}
+
+// retireNextForGoal closes the finished run's "what next?" card once the
+// owner gave a new goal after it: the card asked for that goal, and it must
+// not stay first on the Board while the new goal waits for decisions.
+func (w *Workspace) retireNextForGoal(goal model.GoalContract) bool {
+	next := w.currentNext()
+	if next == nil {
+		return false
+	}
+	if _, active := w.activeGoalNow(true, goal); !active || !goal.CreatedAt.After(next.At) {
+		return false
+	}
+	w.clearNext()
+	return true
 }
 
 type finishedRun struct {

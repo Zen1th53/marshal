@@ -143,6 +143,13 @@ func (w *Workspace) noteRunMoved(prev, cur *MarshalPanel) {
 	if runCarriedOut(run.State) {
 		w.runTold.ranSince = true
 	}
+	archWait := ""
+	if rev, ok := architectureAcceptWait(run.ArchitectureProgress); ok && runCarriedOut(run.State) {
+		if key := cur.RunID + "\x00" + rev; w.runTold.archWait != key {
+			w.runTold.archWait = key
+			archWait = runArchitectureWaitNotice(rev)
+		}
+	}
 	if run.State == marshal.AwaitingUser && run.Pause != nil {
 		// The pause told last is this one when it is the same pause of the
 		// same run; without notice IDs to compare, when it says the same
@@ -169,7 +176,7 @@ func (w *Workspace) noteRunMoved(prev, cur *MarshalPanel) {
 	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return
 	}
-	for _, text := range []string{started, paused} {
+	for _, text := range []string{started, paused, archWait} {
 		if text == "" {
 			continue
 		}
@@ -190,4 +197,43 @@ func (w *Workspace) changeSequenceRunning() bool {
 	w.change.mu.Lock()
 	defer w.change.mu.Unlock()
 	return w.change.inFlight
+}
+
+// archAcceptProgress is how the run's live progress names an architecture
+// revision that delivery waits for the owner to Accept
+// (architecture_delivery_wait_extreme.go).
+const archAcceptProgress = "Review and Accept revision "
+
+// architectureAcceptWait is the revision a run's progress waits for the
+// owner to Accept, and whether it waits.
+func architectureAcceptWait(progress string) (string, bool) {
+	rev, ok := strings.CutPrefix(progress, archAcceptProgress)
+	rev = strings.TrimSpace(rev)
+	return rev, ok && rev != ""
+}
+
+// runArchitectureWaitNotice tells the Marshal, once per revision, that
+// delivery waits for the person's Accept of a revision MARSHAL drafted, so it
+// can tell the person instead of saying nothing.
+func runArchitectureWaitNotice(revision string) string {
+	return marshalNotePrefix + "Delivery waits for the person to Accept architecture revision " + revision + ", which MARSHAL drafted from the integrated code. Tell the person in one line: press o on the Board, or open Architecture in the Web Board, to review and Accept it."
+}
+
+// tellPlannerOnce tells the Marshal chat a runtime change it did not make
+// (a review or final check moved to another provider), once per text.
+func (w *Workspace) tellPlannerOnce(text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	w.runTold.mu.Lock()
+	if w.runTold.moved == nil {
+		w.runTold.moved = map[string]bool{}
+	}
+	told := w.runTold.moved[text]
+	w.runTold.moved[text] = true
+	w.runTold.mu.Unlock()
+	if !told {
+		w.tellMarshal(marshalNotePrefix + text)
+	}
 }

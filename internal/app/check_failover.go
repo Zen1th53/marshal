@@ -197,12 +197,11 @@ func (s *MarshalService) verifyWithCheckerFailover(ctx context.Context, runID st
 		}
 		s.noteCheckFailure(run, chosen, reason, machine)
 		s.recordCheckFailure(ctx, runID, run, chosen, reason, err)
-		if next := s.checkProviderOf(ctx, run); next == "" || next == chosen || s.isUnusableCheck(run, next) {
+		next := s.checkProviderOf(ctx, run)
+		if next == "" || next == chosen || s.isUnusableCheck(run, next) {
 			return session, binding, captureStage, &checkerExhaustedError{failed: s.checkFailuresFor(run), cause: err}
 		}
-		if s.RecordActivity != nil {
-			s.RecordActivity(ProviderDisplayName(chosen) + " could not do the final check (" + reason + "); I moved it to another provider.")
-		}
+		s.noteFinalCheckMoved(ProviderDisplayName(chosen), ProviderDisplayName(next), reason)
 	}
 }
 
@@ -262,14 +261,28 @@ func machineCheckFailure(provider string) (string, bool) {
 	return "", false
 }
 
-// DeliveryNotDelivered marks a run the owner ended while it was paused: its
+// StoppedRunState reports whether a run in state can be closed without
+// delivering once nothing drives it: it was building, reviewing, merging or
+// waiting for delivery when it stopped.
+func StoppedRunState(state marshal.RunState) bool {
+	switch state {
+	case marshal.Dispatching, marshal.Reviewing, marshal.Merging, marshal.Verifying:
+		return true
+	}
+	return false
+}
+
+// DeliveryNotDelivered marks a run the owner ended before delivery: its
 // merged work stays on the integration branch and nothing reached the target.
 const DeliveryNotDelivered = "not_delivered"
 
-// CloseUndelivered ends a paused run without delivering anything. The merged
-// work stays on the run's integration branch (named in the result), the target
-// branch is untouched and a new goal can start. It returns the integration
-// branch and the target branch for the message to the owner.
+// CloseUndelivered ends a paused or stopped run without delivering anything.
+// A stopped run is one no execution drives any more (the owner stopped it, or
+// it waited for the owner's Accept and the owner chose to close): its state
+// is one of the carried-out states and no worker of it is still live. The
+// merged work stays on the run's integration branch (named in the result),
+// the target branch is untouched and a new goal can start. It returns the
+// integration branch and the target branch for the message to the owner.
 func (s *MarshalService) CloseUndelivered(ctx context.Context, runID string) (integration, target string, err error) {
 	if id := s.ActiveExecution(runID); id != "" {
 		return "", "", errors.New("the run is still executing; stop it first, then close it")
@@ -281,15 +294,26 @@ func (s *MarshalService) CloseUndelivered(ctx context.Context, runID string) (in
 	if run.State == marshal.Closed {
 		return "", "", errors.New("this run is already closed")
 	}
-	if run.State != marshal.AwaitingUser || run.Pause == nil {
+	paused := run.State == marshal.AwaitingUser && run.Pause != nil
+	if !paused && !StoppedRunState(run.State) {
 		return "", "", errors.New("run is not paused")
+	}
+	if !paused {
+		for _, t := range run.Tasks {
+			if s.dispatchLive(runID, t.PlanTaskID) {
+				return "", "", errors.New("a worker of task " + t.PlanTaskID + " is still running; stop it first, then close the run")
+			}
+		}
 	}
 	if err = unfinishedMarshalOperation(run); err != nil {
 		return "", "", err
 	}
 	integration = integrationBranch(runID, run)
 	target = run.TargetRef
-	reason := run.Pause.Reason
+	reason := "the owner closed the run before delivery"
+	if run.Pause != nil {
+		reason = run.Pause.Reason
+	}
 	run.State = marshal.Closed
 	run.Pause = nil
 	run.DeliveryKind = DeliveryNotDelivered
@@ -301,7 +325,7 @@ func (s *MarshalService) CloseUndelivered(ctx context.Context, runID string) (in
 		_, _ = s.runtime.CloseRunApprovals(ctx, runID, run, "marshal run closed without delivery", s.clock())
 	}
 	return integration, target, s.record(ctx, runID, "", events.EventTypeMarshalEscalated, map[string]any{
-		"role": "owner", "reason": "run closed without delivery", "summary": "The owner closed the paused run without delivering. The work stays on " + integration + ".",
+		"role": "owner", "reason": "run closed without delivery", "summary": "The owner closed the run without delivering. The work stays on " + integration + ".",
 		"detail": boundedRedacted(reason, runNoticeDetailLimit), "integration_branch": integration, "counted": false,
 	})
 }

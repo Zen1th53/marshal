@@ -294,8 +294,8 @@ func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, ma
 			if slices.Contains(tried, provider) {
 				return marshal.Review{}, provider, fmt.Errorf("%w; no other reviewer provider is eligible for task %s", lastErr, task.PlanTaskID)
 			}
-			if s != nil && s.RecordActivity != nil {
-				s.RecordActivity(providerHealthKey(failedProvider) + " could not review (" + failureReason + "); I moved the review of task " + task.PlanTaskID + " to another provider.")
+			if s != nil {
+				s.noteReviewMoved(task.PlanTaskID, providerHealthKey(failedProvider), ProviderDisplayName(provider), failureReason)
 			}
 			if r.store != nil {
 				if id, idErr := model.NewID("EVENT-"); idErr == nil {
@@ -319,5 +319,40 @@ func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, ma
 		}
 		tried = append(tried, provider)
 		lastErr, failedProvider, failureReason = err, provider, reason
+	}
+}
+
+// noteReviewMoved says in Activity, important words first, that the review of
+// a task moved to another provider and why, and tells the Marshal chat once
+// so it can tell the person.
+func (s *MarshalService) noteReviewMoved(task, from, to, reason string) {
+	if s.RecordActivity != nil {
+		s.RecordActivity(ReviewMovedActivity(task, from, to, reason))
+	}
+	if s.TellPlanner != nil {
+		s.TellPlanner("The review of task " + task + " moved from " + from + " to " + to + " because " + from + " could not review (" + reason + "); the review is still independent, in a fresh session. If the person asks about the review, say so in one line.")
+	}
+}
+
+// ReviewMovedActivity is the Activity line of a review moved to another
+// provider: what moved and where first, the reason last, so a cut line still
+// says what happened.
+func ReviewMovedActivity(task, from, to, reason string) string {
+	return "Moved the review of task " + task + " to " + to + ": " + from + " could not review (" + reason + ")."
+}
+
+// FinalCheckMovedActivity is the Activity line of a final check moved to
+// another provider, in the same order.
+func FinalCheckMovedActivity(from, to, reason string) string {
+	return "Moved the final check to " + to + ": " + from + " could not do it (" + reason + ")."
+}
+
+// noteFinalCheckMoved is noteReviewMoved for the final check.
+func (s *MarshalService) noteFinalCheckMoved(from, to, reason string) {
+	if s.RecordActivity != nil {
+		s.RecordActivity(FinalCheckMovedActivity(from, to, reason))
+	}
+	if s.TellPlanner != nil {
+		s.TellPlanner("The final check moved from " + from + " to " + to + " because " + from + " could not do it (" + reason + "); it still runs in a fresh session. If the person asks about it, say so in one line.")
 	}
 }

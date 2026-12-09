@@ -114,8 +114,8 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 // provider has no current verified harness (for example its quota is spent
 // and verification failed): Extreme never waits for the owner to re-verify.
 // Each such task moves to the next verified provider in workerFallbackOrder;
-// cross-provider review still runs with a different provider, chosen by the
-// runtime at review time. Every move travels in the draft plan until import.
+// the independent review still runs in a fresh session, on another provider
+// when one is free, chosen by the runtime at review time. Every move travels in the draft plan until import.
 // With no verified alternative the task keeps its worker and plan import
 // refuses as before.
 // WorkerReassignment preserves the requested and selected identities for import.
