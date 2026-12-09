@@ -254,6 +254,10 @@ The governed edition has no project contract, so these changes never make a cont
   including a handoff's list of confirmed-memory titles, always travel on the command line for
   Claude Code and Codex. On a machine you share with other accounts, the only full protection is to
   keep secrets out of memory you confirm, titles included.
+- **A key typed in the chat** is not kept verbatim. The shared channel
+  (`.marshal/stream/events.jsonl`) and the chat tail a provider switch hands over replace every
+  value a secret detector recognizes (API keys, cloud and chat tokens, database URLs with a
+  password, private keys) with `[REDACTED secret]`; the rest of the message stays.
 - **A provider switch** hands the new Marshal a goal handoff. It includes a **Confirmed project
   memory** list (category, title and ID) before the open decisions. When the goal leaves no room
   for that list, or some confirmed entries cannot be listed, one line still points to
