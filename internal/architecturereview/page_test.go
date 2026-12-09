@@ -204,3 +204,23 @@ func TestPageEditorActionsStayOutsideScrollingContent(t *testing.T) {
 		}
 	}
 }
+
+func TestPageFullScreenAndProposedHistoryContract(t *testing.T) {
+	for _, want := range []string{
+		`<button id="fullscreen" aria-pressed="false" title="Full screen (f)">Full screen</button>`,
+		`t(full?'exit_full_screen':'full_screen')`,
+		`'marshal-board-review-fullscreen'`,
+		`'marshal-board-review-fullscreen-state'`,
+		`requestFullscreen`,
+		`e.key==='f'||e.key==='F'`,
+		`id='history-proposed'`,
+		`t('history_proposed')`,
+	} {
+		if !strings.Contains(reviewHTML, want) {
+			t.Errorf("review.html is missing %q", want)
+		}
+	}
+	if strings.Contains(reviewHTML, "fetch('http") || strings.Contains(reviewHTML, `src="http`) {
+		t.Error("review.html must not make external requests")
+	}
+}

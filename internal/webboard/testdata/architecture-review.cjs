@@ -18,7 +18,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     const attrs = new Map();
     return {
       attrs, messages: [],
-      get contentWindow() { return { postMessage: (...args) => this.messages.push(args) }; },
+      get contentWindow() { return this.win ||= { postMessage: (...args) => this.messages.push(args), focus() {} }; },
       setAttribute(key, value) { attrs.set(key, value); },
       removeAttribute(key) { attrs.delete(key); },
       addEventListener(event, fn) { assert.equal(event, 'load'); this.load = fn; },
@@ -43,6 +43,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     return nodes.get(id);
   };
   node('ar-review-template').content = { firstElementChild: { cloneNode: cloneFrame } };
+  node('ar-review-viewport').classList = { set: new Set(), toggle(name, on) { this.set[on ? 'add' : 'delete'](name); } };
   node('ar-review-viewport').appendChild = function (frame) {
     assert.equal(frame.attrs.has('data-loading'), true);
     assert.equal(frame.attrs.has('src'), true);
@@ -55,8 +56,8 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     setTimeout: fn => { timers.set(++timerID, fn); return timerID; },
     clearTimeout: id => timers.delete(id),
     atob: input => { decoded.push(input); return atob(input); },
-    window: { matchMedia: () => system, addEventListener() {} },
-    document: { documentElement: { dataset: {} }, querySelectorAll: () => [], body: { classList: { toggle() {} } } },
+    window: { matchMedia: () => system, addEventListener(event, fn) { if (event === 'message') this.message = fn; if (event === 'keydown') this.keydown = fn; } },
+    document: { documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener(event, fn) { (this.listeners ||= {})[event] = fn; }, body: { classList: { toggle(name, on) { (this.set ||= new Set())[on ? 'add' : 'delete'](name); } } } },
     history: { replaceState(_, __, url) {
       replacements.push(url);
       const next = new URL(url, 'http://127.0.0.1:1234');
@@ -137,6 +138,9 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     async loseAuth() { await context.boardFetch('/api/board', { headers: context.auth() }); },
     navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
     theme(choice) { node('theme-' + choice).click(); },
+    viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
+    fromFrame(message, source, origin = 'http://127.0.0.1:12345') { context.window.message({ source, origin, data: message }); },
+    pressKey(key, extra = {}) { context.window.keydown({ key, target: { tagName: 'BODY' }, preventDefault() {}, ...extra }); },
     systemTheme(light) { system.matches = light; system.change(); },
     get facts() { return Object.fromEntries(node('ar-facts').children.map(row => [row.label, row.value])); },
     render(review, decision, chatAsked, stages = [], architecture) {
@@ -440,7 +444,7 @@ test('the embedded review follows the Board theme without reloading', async () =
   p.theme('system');
   p.systemTheme(false);
   assert.equal(p.iframe, frame);
-  assert.deepEqual(frame.messages.map(([message, origin]) => [message.theme, origin]),
+  assert.deepEqual(frame.messages.filter(([message]) => message.type === 'marshal-board-theme').map(([message, origin]) => [message.theme, origin]),
     ['light', 'dark', 'light', 'dark'].map(theme => [theme, 'http://127.0.0.1:12345']));
 });
 
@@ -462,4 +466,51 @@ test('a revision becomes ready in the existing review frame', async () => {
   assert.match(p.facts.State, /ready for you to accept/);
   assert.equal(p.iframe, iframe);
   assert.deepEqual(p.requests, []);
+});
+
+test('the review frame goes full screen over the Board page without reloading', async () => {
+  const p = page({ hash: '#architecture' });
+  p.render(first);
+  await p.answer(ok(first));
+  const frame = p.iframe;
+  frame.load();
+  const states = () => frame.messages.filter(([m]) => m.type === 'marshal-board-review-fullscreen-state').map(([m, origin]) => [m.on, origin]);
+  assert.deepEqual(states(), [[false, 'http://127.0.0.1:12345']]);
+  // The frame asks; only the frame we loaded is obeyed.
+  p.fromFrame({ type: 'marshal-board-review-fullscreen', on: true }, { postMessage() {} });
+  assert.equal(p.viewport.classList.set.has('full'), false);
+  p.fromFrame({ type: 'marshal-board-review-fullscreen', on: true }, frame.contentWindow);
+  // The frame hears first; the window widens a moment later.
+  assert.equal(states().at(-1)[0], true);
+  assert.equal(p.viewport.classList.set.has('full'), false);
+  p.runTimers();
+  assert.equal(p.viewport.classList.set.has('full'), true);
+  assert.equal(p.body.classList.set.has('ar-full'), true);
+  assert.equal(p.fullButton.textContent, 'Exit full screen');
+  assert.equal(p.fullButton.attrs.get('aria-pressed'), 'true');
+  assert.equal(states().at(-1)[0], true);
+  assert.equal(p.iframe, frame);
+  // Esc on the Board leaves.
+  p.pressKey('Escape');
+  p.runTimers();
+  assert.equal(p.viewport.classList.set.has('full'), false);
+  assert.equal(p.fullButton.textContent, 'Full screen');
+  // f on the Board toggles; typing an f does not.
+  p.pressKey('f', { target: { tagName: 'TEXTAREA' } });
+  p.runTimers();
+  assert.equal(p.viewport.classList.set.has('full'), false);
+  p.pressKey('f');
+  p.runTimers();
+  assert.equal(p.viewport.classList.set.has('full'), true);
+  // A replacement frame is told the state when it loads.
+  p.render(undefined);
+  p.runTimers();
+  assert.equal(p.viewport.classList.set.has('full'), false);
+});
+
+test('the Board page offers the Full screen control and covers its own chrome', () => {
+  assert.match(html, /<button id="ar-review-full"[^>]*>Full screen<\/button>/);
+  const css = fs.readFileSync('page/app.css', 'utf8');
+  assert.match(css, /\.ar-review-viewport\.full \{[^}]*position: fixed; inset: 0;[^}]*height: 100dvh !important/);
+  assert.match(css, /body\.ar-full \.side \{ display: none; \}/);
 });

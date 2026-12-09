@@ -249,13 +249,13 @@ func TestCodexInvalidLaterRecordsAndUnrelatedAppends(t *testing.T) {
 }
 
 func TestCodexWindowLabels(t *testing.T) {
-	for minutes, want := range map[int64]string{300: "5h", 10080: "wk", 60: "60m", 1440: "1440m"} {
+	for minutes, want := range map[int64]string{300: "5h", 10080: "wk", 60: "1h", 90: "90m", 1440: "1d", 43200: "30d"} {
 		if got := windowLabel(minutes); got != want {
 			t.Errorf("windowLabel(%d) = %q, want %q", minutes, got, want)
 		}
 	}
 	q := codexFrom(t, "other-window.jsonl", now.Add(-time.Minute))
-	if !q.Known || len(q.Windows) != 1 || q.Windows[0].Label != "60m" {
+	if !q.Known || len(q.Windows) != 1 || q.Windows[0].Label != "1h" {
 		t.Fatalf("other window = %+v", q)
 	}
 }
@@ -312,5 +312,16 @@ func TestCodexSessionLogSkipsOtherBuckets(t *testing.T) {
 	q := readCodex(now, dir)
 	if win, ok := q.Binding(); !ok || win.LeftPercent != 80 {
 		t.Fatalf("session log binding = %+v %v (%+v), want the main bucket's 80%%", win, ok, q)
+	}
+}
+
+func TestHumaneWindowAndKindName(t *testing.T) {
+	for in, want := range map[string]string{"43200m": "30d", "300m": "5h", "90m": "90m", "5h": "5h", "wk": "wk", "month": "month", "m": "m", "0m": "0m"} {
+		if got := HumaneWindow(in); got != want {
+			t.Errorf("HumaneWindow(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if KindName("43200m") != "30d" || KindName("wk") != "weekly" {
+		t.Errorf("KindName must name windows humanely")
 	}
 }

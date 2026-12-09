@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.7
+
+- **Architecture review.** A **Full screen** control (key `f`, `Esc` leaves) fills the whole window with the map and its toolbar, in the Web Board and on its own. A one-part or small drawing opens at a readable size, centred. History lists the revision waiting for your Accept instead of saying none exist. Limit windows read "30d" or "5h", not "43200m".
+
 ## 0.7.6
 
 - **Marshal always opens.** A folder that is not a Git project opens the Board with a notice instead of a "too large to scan" screen; nothing in it is scanned, created or committed. In a Git project, a size check that does not finish at launch is a notice on the Board, not a refusal.

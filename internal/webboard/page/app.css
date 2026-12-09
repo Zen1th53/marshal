@@ -395,6 +395,10 @@ body.is-down main { opacity: 1; }
 .ar-review-viewport iframe { width: 100%; height: 100%; border: 0; }
 .ar-review-viewport iframe[data-loading] { visibility: hidden; }
 @media (max-width: 719px) { .ar-review-viewport { height: var(--review-height, max(420px, 82dvh)); } }
+/* Full screen: the frame covers the sidebar, header and phone bar; it is never reloaded. */
+.ar-review-viewport.full { position: fixed; inset: 0; z-index: 1000; width: 100vw; height: 100dvh !important; margin: 0; border: 0; border-radius: 0; }
+body.ar-full { overflow: hidden; }
+body.ar-full .side { display: none; }
 .aw-toolbar .filters {display:flex; flex-wrap:wrap; gap:var(--space-1); margin:0;}
 .aw-toolbar .filters button {padding:var(--space-1) var(--space-3); font-size:12px; border-radius:999px;}
 .aw-scroll {width:fit-content; overflow:auto; max-height:70vh; max-width:100%; margin-block:16px; border:1px solid var(--line); border-radius:10px; background:var(--bg);}
