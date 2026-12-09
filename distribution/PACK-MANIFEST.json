@@ -16541,8 +16541,8 @@
     },
     {
       "path": "internal/tui/marshal_close_retire_test.go",
-      "sha256": "3391e1b80d8f32528c175c61fee2f96951d2b750bcea95cec963f1da7ff55bd3",
-      "bytes": 14839
+      "sha256": "0de4aed0aec283291cf676ea8973e7583084a7f8e830333c71cde7c4f1c54344",
+      "bytes": 14997
     },
     {
       "path": "internal/tui/marshal_close_test.go",

@@ -93,7 +93,9 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 		if s := staleDecision(b); s != "" {
 			t.Fatalf("%s still shows the closed run's decision: %q", name, s)
 		}
-		if b.NowLine.FromYou != "nothing" {
+		// On a machine with no coding CLI the install step is what waits; it is
+		// no trace of the closed run.
+		if b.NowLine.FromYou != "nothing" && b.NowLine.FromYou != marshal.NoProviderBlocker {
 			t.Fatalf("%s From you after the close = %q, want nothing", name, b.NowLine.FromYou)
 		}
 	}
