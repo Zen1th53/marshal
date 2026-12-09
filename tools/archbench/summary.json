@@ -1,0 +1,2304 @@
+{
+  "aggregates": {
+    "Go": {
+      "at_least_five_edges": {
+        "exact": 2,
+        "median_precision": 1.0,
+        "median_recall": 1.0,
+        "repositories": 3
+      },
+      "coverage": {
+        "median": 1.0,
+        "repositories": 4
+      },
+      "created": 4,
+      "detection": {
+        "denominator": 10,
+        "numerator": 10,
+        "value": 1.0
+      },
+      "exact": 3,
+      "false_alarm": {
+        "denominator": 15,
+        "numerator": 0,
+        "value": 0.0
+      },
+      "peak_rss_bytes": {
+        "median": 43917312.0,
+        "repositories": 4
+      },
+      "pooled_precision": {
+        "denominator": 466,
+        "numerator": 466,
+        "value": 1.0
+      },
+      "pooled_recall": {
+        "denominator": 466,
+        "numerator": 466,
+        "value": 1.0
+      },
+      "precision": {
+        "median": 1.0,
+        "repositories": 4
+      },
+      "recall": {
+        "median": 1.0,
+        "repositories": 4
+      },
+      "repositories": 4,
+      "scored": 4,
+      "seconds": {
+        "median": 0.9567,
+        "repositories": 4
+      }
+    },
+    "JS/TS": {
+      "at_least_five_edges": {
+        "exact": 2,
+        "median_precision": 1.0,
+        "median_recall": 1.0,
+        "repositories": 4
+      },
+      "coverage": {
+        "median": 1.0,
+        "repositories": 4
+      },
+      "created": 4,
+      "detection": {
+        "denominator": 15,
+        "numerator": 15,
+        "value": 1.0
+      },
+      "exact": 2,
+      "false_alarm": {
+        "denominator": 15,
+        "numerator": 0,
+        "value": 0.0
+      },
+      "peak_rss_bytes": {
+        "median": 43212800.0,
+        "repositories": 4
+      },
+      "pooled_precision": {
+        "denominator": 269,
+        "numerator": 266,
+        "value": 0.9888475836431226
+      },
+      "pooled_recall": {
+        "denominator": 269,
+        "numerator": 266,
+        "value": 0.9888475836431226
+      },
+      "precision": {
+        "median": 1.0,
+        "repositories": 4
+      },
+      "recall": {
+        "median": 1.0,
+        "repositories": 4
+      },
+      "repositories": 4,
+      "scored": 4,
+      "seconds": {
+        "median": 1.26755,
+        "repositories": 4
+      }
+    },
+    "Overall": {
+      "at_least_five_edges": {
+        "exact": 4,
+        "median_precision": 1.0,
+        "median_recall": 1.0,
+        "repositories": 10
+      },
+      "coverage": {
+        "median": 1.0,
+        "repositories": 14
+      },
+      "created": 14,
+      "detection": {
+        "denominator": 50,
+        "numerator": 50,
+        "value": 1.0
+      },
+      "exact": 7,
+      "false_alarm": {
+        "denominator": 55,
+        "numerator": 0,
+        "value": 0.0
+      },
+      "peak_rss_bytes": {
+        "median": 38707200.0,
+        "repositories": 14
+      },
+      "pooled_precision": {
+        "denominator": 1249,
+        "numerator": 1244,
+        "value": 0.9959967974379503
+      },
+      "pooled_recall": {
+        "denominator": 1258,
+        "numerator": 1244,
+        "value": 0.9888712241653418
+      },
+      "precision": {
+        "median": 1.0,
+        "repositories": 13
+      },
+      "recall": {
+        "median": 1.0,
+        "repositories": 13
+      },
+      "repositories": 14,
+      "scored": 13,
+      "seconds": {
+        "median": 0.6374,
+        "repositories": 14
+      }
+    },
+    "Overall (dependency scored)": {
+      "at_least_five_edges": {
+        "exact": 4,
+        "median_precision": 1.0,
+        "median_recall": 1.0,
+        "repositories": 10
+      },
+      "coverage": {
+        "median": 1.0,
+        "repositories": 13
+      },
+      "created": 13,
+      "detection": {
+        "denominator": 50,
+        "numerator": 50,
+        "value": 1.0
+      },
+      "exact": 7,
+      "false_alarm": {
+        "denominator": 55,
+        "numerator": 0,
+        "value": 0.0
+      },
+      "peak_rss_bytes": {
+        "median": 38748160,
+        "repositories": 13
+      },
+      "pooled_precision": {
+        "denominator": 1249,
+        "numerator": 1244,
+        "value": 0.9959967974379503
+      },
+      "pooled_recall": {
+        "denominator": 1258,
+        "numerator": 1244,
+        "value": 0.9888712241653418
+      },
+      "precision": {
+        "median": 1.0,
+        "repositories": 13
+      },
+      "recall": {
+        "median": 1.0,
+        "repositories": 13
+      },
+      "repositories": 13,
+      "scored": 13,
+      "seconds": {
+        "median": 0.7528,
+        "repositories": 13
+      }
+    },
+    "Python": {
+      "at_least_five_edges": {
+        "exact": 0,
+        "median_precision": 1.0,
+        "median_recall": 0.9844961240310077,
+        "repositories": 3
+      },
+      "coverage": {
+        "median": 1.0,
+        "repositories": 5
+      },
+      "created": 5,
+      "detection": {
+        "denominator": 25,
+        "numerator": 25,
+        "value": 1.0
+      },
+      "exact": 2,
+      "false_alarm": {
+        "denominator": 25,
+        "numerator": 0,
+        "value": 0.0
+      },
+      "peak_rss_bytes": {
+        "median": 38748160,
+        "repositories": 5
+      },
+      "pooled_precision": {
+        "denominator": 514,
+        "numerator": 512,
+        "value": 0.9961089494163424
+      },
+      "pooled_recall": {
+        "denominator": 523,
+        "numerator": 512,
+        "value": 0.9789674952198852
+      },
+      "precision": {
+        "median": 1.0,
+        "repositories": 5
+      },
+      "recall": {
+        "median": 0.9915254237288136,
+        "repositories": 5
+      },
+      "repositories": 5,
+      "scored": 5,
+      "seconds": {
+        "median": 0.212,
+        "repositories": 5
+      }
+    },
+    "Rust": {
+      "at_least_five_edges": {
+        "exact": 0,
+        "median_precision": null,
+        "median_recall": null,
+        "repositories": 0
+      },
+      "coverage": {
+        "median": 1.0,
+        "repositories": 1
+      },
+      "created": 1,
+      "detection": {
+        "denominator": 0,
+        "numerator": 0,
+        "value": null
+      },
+      "exact": 0,
+      "false_alarm": {
+        "denominator": 0,
+        "numerator": 0,
+        "value": null
+      },
+      "peak_rss_bytes": {
+        "median": 34226176,
+        "repositories": 1
+      },
+      "pooled_precision": {
+        "denominator": 0,
+        "numerator": 0,
+        "value": null
+      },
+      "pooled_recall": {
+        "denominator": 0,
+        "numerator": 0,
+        "value": null
+      },
+      "precision": {
+        "median": null,
+        "repositories": 0
+      },
+      "recall": {
+        "median": null,
+        "repositories": 0
+      },
+      "repositories": 1,
+      "scored": 0,
+      "seconds": {
+        "median": 0.2064,
+        "repositories": 1
+      }
+    }
+  },
+  "disagreement_review": [
+    {
+      "category": "false_negatives",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "evidence": "`examples/celery/src/task_app/__init__.py:3` imports Flask, which `examples/celery/pyproject.toml:7` declares as a distribution dependency.",
+      "repository": "pallets/flask",
+      "source": "examples-celery-src",
+      "target": "src-flask",
+      "verdict": "Build context"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "evidence": "`examples/javascript/js_example/__init__.py:1` imports Flask, which `examples/javascript/pyproject.toml:9` declares as a distribution dependency.",
+      "repository": "pallets/flask",
+      "source": "examples-javascript-js_example",
+      "target": "src-flask",
+      "verdict": "Build context"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "evidence": "`examples/javascript/tests/test_js_example.py:2` imports the distribution declared in `examples/javascript/pyproject.toml:9`.",
+      "repository": "pallets/flask",
+      "source": "examples-javascript-tests",
+      "target": "src-flask",
+      "verdict": "Build context"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "evidence": "`examples/tutorial/flaskr/__init__.py:3` imports Flask, which `examples/tutorial/pyproject.toml:10` declares as a distribution dependency.",
+      "repository": "pallets/flask",
+      "source": "examples-tutorial-flaskr",
+      "target": "src-flask",
+      "verdict": "Build context"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "evidence": "`examples/tutorial/tests/test_auth.py:2` imports the distribution declared in `examples/tutorial/pyproject.toml:10`.",
+      "repository": "pallets/flask",
+      "source": "examples-tutorial-tests",
+      "target": "src-flask",
+      "verdict": "Build context"
+    },
+    {
+      "category": "false_positives",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "evidence": "`scripts/pr_limit/check_pr.py:25` reaches `scripts/github.py` with the `PYTHONPATH` set in `.github/workflows/check_pr_limit.yml:39`.",
+      "repository": "django/django",
+      "source": "scripts-pr_limit",
+      "target": "scripts",
+      "verdict": "Build context"
+    },
+    {
+      "category": "false_positives",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "evidence": "`scripts/pr_quality/check_pr.py:34` reaches `scripts/github.py` with the `PYTHONPATH` set in `.github/workflows/check_pr_quality.yml:51`.",
+      "repository": "django/django",
+      "source": "scripts-pr_quality",
+      "target": "scripts",
+      "verdict": "Build context"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "evidence": "`django/forms/models.py:55` names `django.db`, whose initializer loads before the imported submodule.",
+      "repository": "django/django",
+      "source": "django-forms",
+      "target": "django-db",
+      "verdict": "Marshal"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "evidence": "`django/templatetags/static.py:3` loads `django/__init__.py` as well as the template package.",
+      "repository": "django/django",
+      "source": "django-templatetags",
+      "target": "django",
+      "verdict": "Marshal"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "evidence": "`django/views/generic/dates.py:6` and `django/views/generic/detail.py:2` name the package with the initializer `django/db/__init__.py`.",
+      "repository": "django/django",
+      "source": "django-views",
+      "target": "django-db",
+      "verdict": "Marshal"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "evidence": "`scripts/check_migrations.py:7` adds the tests directory before importing its `runtests.py` on line 9.",
+      "repository": "django/django",
+      "source": "scripts",
+      "target": "tests",
+      "verdict": "Marshal"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "bfb9d5d8ff1a817e86a613f05033c9dd4407a8d1",
+      "evidence": "`pandas/core/generic.py:2684` imports the JSON subpackage. It has a tracked initializer and is available through `pandas/io/__init__.py`.",
+      "repository": "pandas-dev/pandas",
+      "source": "pandas-core",
+      "target": "pandas-io-json",
+      "verdict": "Marshal"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "bfb9d5d8ff1a817e86a613f05033c9dd4407a8d1",
+      "evidence": "`pandas/core/generic.py:3200` imports the SQL subpackage. It has a tracked initializer and is available through `pandas/io/__init__.py`.",
+      "repository": "pandas-dev/pandas",
+      "source": "pandas-core",
+      "target": "pandas-io-sql",
+      "verdict": "Marshal"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+      "evidence": "`packages/vite/src/node/__tests__/fixtures/runner-import/vite.config.outside-pkg-import.mts:1` imports the parent fixture linked in `packages/vite/src/node/__tests__/package.json:6`.",
+      "repository": "vitejs/vite",
+      "source": "packages-vite-src-node-__tests__-fixtures",
+      "target": "packages-vite-src-node-__tests__-packages",
+      "verdict": "Marshal"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+      "evidence": "`packages/vite/src/node/ssr/runtime/__tests__/fixtures/cjs-external-existing.js:1` imports the CJS fixture linked in `packages/vite/src/node/ssr/runtime/__tests__/package.json:9`.",
+      "repository": "vitejs/vite",
+      "source": "packages-vite-src-node-ssr-runtime-__tests__-fixtures",
+      "target": "packages-vite-src-node-ssr-runtime-__tests__-fixtures-cjs-external",
+      "verdict": "Marshal"
+    },
+    {
+      "category": "false_negatives",
+      "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+      "evidence": "`packages/vite/src/node/ssr/runtime/__tests__/fixtures/esm-external-existing.js:1` imports the ESM fixture linked in `packages/vite/src/node/ssr/runtime/__tests__/package.json:10`.",
+      "repository": "vitejs/vite",
+      "source": "packages-vite-src-node-ssr-runtime-__tests__-fixtures",
+      "target": "packages-vite-src-node-ssr-runtime-__tests__-fixtures-esm-external",
+      "verdict": "Marshal"
+    },
+    {
+      "category": "false_positives",
+      "commit": "ead0cb347317c6bb635f7d44934bf5526b2cced5",
+      "evidence": "`packages/typescript/scripts/checkPublicApi.test.ts:1` imports the filesystem entry point. The export at `packages/typescript/package.json:66` selects tracked source under the custom condition and built output by default.",
+      "repository": "microsoft/TypeScript",
+      "source": "packages-typescript-scripts",
+      "target": "packages-typescript-src",
+      "verdict": "Build context"
+    },
+    {
+      "category": "false_positives",
+      "commit": "ead0cb347317c6bb635f7d44934bf5526b2cced5",
+      "evidence": "`packages/typescript/test/browser/smoke.test.ts:1` imports the WASM workspace package. Its manifest selects tracked source under the custom condition used by the test command in `packages/typescript/package.json`.",
+      "repository": "microsoft/TypeScript",
+      "source": "packages-typescript-test",
+      "target": "packages-typescript-wasip1-wasm",
+      "verdict": "Build context"
+    },
+    {
+      "category": "false_positives",
+      "commit": "ead0cb347317c6bb635f7d44934bf5526b2cced5",
+      "evidence": "`packages/vscode-typescript/src/extension.ts:1` imports the VS Code entry point. The export at `packages/typescript/package.json:46` selects tracked source under the custom condition and built output by default.",
+      "repository": "microsoft/TypeScript",
+      "source": "packages-vscode-typescript",
+      "target": "packages-typescript-src",
+      "verdict": "Build context"
+    }
+  ],
+  "go_toolchain_check": {
+    "go": "1.27.0",
+    "repositories": [
+      {
+        "fallback": 2,
+        "modules": 2,
+        "precision": {
+          "denominator": 25,
+          "numerator": 22,
+          "value": 0.88
+        },
+        "recall": {
+          "denominator": 22,
+          "numerator": 22,
+          "value": 1.0
+        },
+        "repository": "microsoft/TypeScript"
+      },
+      {
+        "fallback": 33,
+        "modules": 40,
+        "precision": {
+          "denominator": 219,
+          "numerator": 219,
+          "value": 1.0
+        },
+        "recall": {
+          "denominator": 219,
+          "numerator": 219,
+          "value": 1.0
+        },
+        "repository": "kubernetes/kubernetes"
+      }
+    ]
+  },
+  "metadata": {
+    "date": "2026-12-09",
+    "go": "go version go1.26.11 darwin/arm64",
+    "machine": "Darwin arm64, Chip: Apple M4 Max, Total Number of Cores: 14 (10 Performance and 4 Efficiency), Memory: 36 GB",
+    "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+    "marshal_version": "v0.7.3",
+    "node": "v26.5.0",
+    "python": "3.14.6",
+    "typescript": "5.9.3"
+  },
+  "repositories": [
+    {
+      "commit": "adbc8813901bba65827259daa8e22ff94ec1f30e",
+      "coverage": {
+        "denominator": 36,
+        "numerator": 36,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 947,
+      "drift": {
+        "baseline_status": "VERIFIED",
+        "candidate_pairs": 0,
+        "detection": {
+          "denominator": 0,
+          "numerator": 0,
+          "value": null
+        },
+        "false_alarm": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "requested_each": 5,
+        "status": "fewer eligible import pairs"
+      },
+      "exact": true,
+      "false_negatives": 0,
+      "false_negatives_causes": {},
+      "false_positives": 0,
+      "false_positives_causes": {},
+      "files": 36,
+      "grouping": {
+        "crossing_uses": 11,
+        "directory_uses": 11,
+        "files": 36,
+        "largest_files": 25,
+        "largest_part": "root",
+        "parts": 2
+      },
+      "in_scope_coverage": {
+        "denominator": 36,
+        "numerator": 36,
+        "value": 1.0
+      },
+      "language": "Go",
+      "lines": 16765,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "VERIFIED",
+      "multiple": 0,
+      "naming_bytes": 819,
+      "parts": 2,
+      "precision": {
+        "denominator": 1,
+        "numerator": 1,
+        "value": 1.0
+      },
+      "recall": {
+        "denominator": 1,
+        "numerator": 1,
+        "value": 1.0
+      },
+      "reference": "go list + go/parser",
+      "reference_import_sites": 12,
+      "reference_note_counts": {
+        "go list": 1
+      },
+      "reference_sites_without_owners": 0,
+      "reported_edges": 1,
+      "repository": "spf13/cobra",
+      "repository_files": 66,
+      "repository_lines": 19922,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 35848192,
+          "seconds": 0.522,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 34619392,
+          "seconds": 0.1804,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 12,
+        "numerator": 12,
+        "value": 1.0
+      },
+      "status": "ok",
+      "true_edges": 1,
+      "truncation": {
+        "directory_groups_coalesced": 0,
+        "explicit_flag": null,
+        "flat_source_directories": 2,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 0,
+        "other": {},
+        "reasons": {},
+        "resolved_by_reference": 0
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {}
+    },
+    {
+      "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
+      "coverage": {
+        "denominator": 99,
+        "numerator": 99,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 3409,
+      "drift": {
+        "baseline_status": "VERIFIED",
+        "candidate_pairs": 5,
+        "detection": {
+          "denominator": 5,
+          "numerator": 5,
+          "value": 1.0
+        },
+        "false_alarm": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "requested_each": 5,
+        "status": "ok"
+      },
+      "exact": true,
+      "false_negatives": 0,
+      "false_negatives_causes": {},
+      "false_positives": 0,
+      "false_positives_causes": {},
+      "files": 99,
+      "grouping": {
+        "crossing_uses": 31,
+        "directory_uses": 31,
+        "files": 99,
+        "largest_files": 40,
+        "largest_part": "root",
+        "parts": 8
+      },
+      "in_scope_coverage": {
+        "denominator": 99,
+        "numerator": 99,
+        "value": 1.0
+      },
+      "language": "Go",
+      "lines": 24556,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "VERIFIED",
+      "multiple": 0,
+      "naming_bytes": 1491,
+      "parts": 8,
+      "precision": {
+        "denominator": 15,
+        "numerator": 15,
+        "value": 1.0
+      },
+      "recall": {
+        "denominator": 15,
+        "numerator": 15,
+        "value": 1.0
+      },
+      "reference": "go list + go/parser",
+      "reference_import_sites": 31,
+      "reference_note_counts": {
+        "go list": 1,
+        "go list included explicitly imported packages outside ./...": 1
+      },
+      "reference_sites_without_owners": 0,
+      "reported_edges": 15,
+      "repository": "gin-gonic/gin",
+      "repository_files": 130,
+      "repository_lines": 29512,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 37355520,
+          "seconds": 0.2081,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 36700160,
+          "seconds": 0.1866,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 31,
+        "numerator": 31,
+        "value": 1.0
+      },
+      "status": "ok",
+      "true_edges": 15,
+      "truncation": {
+        "directory_groups_coalesced": 0,
+        "explicit_flag": null,
+        "flat_source_directories": 8,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 0,
+        "other": {},
+        "reasons": {},
+        "resolved_by_reference": 0
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {}
+    },
+    {
+      "commit": "646552db48a98789cc54f85709b3fa9aebbf1631",
+      "coverage": {
+        "denominator": 1048,
+        "numerator": 1048,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 48236,
+      "drift": {
+        "baseline_status": "PARTIAL",
+        "candidate_pairs": 5,
+        "detection": {
+          "denominator": 5,
+          "numerator": 5,
+          "value": 1.0
+        },
+        "false_alarm": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "requested_each": 5,
+        "status": "ok"
+      },
+      "exact": true,
+      "false_negatives": 0,
+      "false_negatives_causes": {},
+      "false_positives": 0,
+      "false_positives_causes": {},
+      "files": 1048,
+      "grouping": {
+        "crossing_uses": 1946,
+        "directory_uses": 2378,
+        "files": 1048,
+        "largest_files": 176,
+        "largest_part": "discovery",
+        "parts": 59
+      },
+      "in_scope_coverage": {
+        "denominator": 1048,
+        "numerator": 1048,
+        "value": 1.0
+      },
+      "language": "Go",
+      "lines": 479975,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "PARTIAL",
+      "multiple": 0,
+      "naming_bytes": 8726,
+      "parts": 59,
+      "precision": {
+        "denominator": 231,
+        "numerator": 231,
+        "value": 1.0
+      },
+      "recall": {
+        "denominator": 231,
+        "numerator": 231,
+        "value": 1.0
+      },
+      "reference": "go list + go/parser, Python ast, TypeScript compiler API",
+      "reference_import_sites": 2612,
+      "reference_note_counts": {
+        "go list": 4,
+        "go/parser fallback (no packages)": 1
+      },
+      "reference_sites_without_owners": 0,
+      "reported_edges": 231,
+      "repository": "prometheus/prometheus",
+      "repository_files": 1782,
+      "repository_lines": 645716,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 50479104,
+          "seconds": 1.3914,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 50888704,
+          "seconds": 1.2281,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 2612,
+        "numerator": 2558,
+        "value": 0.9793261868300153
+      },
+      "status": "ok",
+      "true_edges": 231,
+      "truncation": {
+        "directory_groups_coalesced": 117,
+        "explicit_flag": null,
+        "flat_source_directories": 176,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 4,
+        "other": {
+          "unparsed": 2
+        },
+        "reasons": {
+          "dynamic_import": 2,
+          "missing_target": 2
+        },
+        "resolved_by_reference": 0
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {},
+      "with_python_initializers": {
+        "precision": {
+          "denominator": 231,
+          "numerator": 231,
+          "value": 1.0
+        },
+        "recall": {
+          "denominator": 231,
+          "numerator": 231,
+          "value": 1.0
+        }
+      }
+    },
+    {
+      "commit": "672971d66a2ef9f85151e53283113f33d642dabd",
+      "coverage": {
+        "denominator": 15,
+        "numerator": 15,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 1091,
+      "drift": {
+        "baseline_status": "VERIFIED",
+        "candidate_pairs": 5,
+        "detection": {
+          "denominator": 5,
+          "numerator": 5,
+          "value": 1.0
+        },
+        "false_alarm": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "requested_each": 5,
+        "status": "ok"
+      },
+      "exact": true,
+      "false_negatives": 0,
+      "false_negatives_causes": {},
+      "false_positives": 0,
+      "false_positives_causes": {},
+      "files": 15,
+      "grouping": {
+        "crossing_uses": 23,
+        "directory_uses": 23,
+        "files": 15,
+        "largest_files": 8,
+        "largest_part": "src",
+        "parts": 3
+      },
+      "in_scope_coverage": {
+        "denominator": 15,
+        "numerator": 15,
+        "value": 1.0
+      },
+      "language": "Python",
+      "lines": 1712,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "VERIFIED",
+      "multiple": 0,
+      "naming_bytes": 912,
+      "parts": 3,
+      "precision": {
+        "denominator": 1,
+        "numerator": 1,
+        "value": 1.0
+      },
+      "recall": {
+        "denominator": 1,
+        "numerator": 1,
+        "value": 1.0
+      },
+      "reference": "Python ast",
+      "reference_import_sites": 73,
+      "reference_note_counts": {},
+      "reference_sites_without_owners": 0,
+      "reported_edges": 1,
+      "repository": "pallets/itsdangerous",
+      "repository_files": 50,
+      "repository_lines": 4385,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 33685504,
+          "seconds": 0.1647,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 34111488,
+          "seconds": 0.1733,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 73,
+        "numerator": 73,
+        "value": 1.0
+      },
+      "status": "ok",
+      "true_edges": 1,
+      "truncation": {
+        "directory_groups_coalesced": 0,
+        "explicit_flag": null,
+        "flat_source_directories": 3,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 0,
+        "other": {},
+        "reasons": {},
+        "resolved_by_reference": 0
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {},
+      "with_python_initializers": {
+        "precision": {
+          "denominator": 1,
+          "numerator": 1,
+          "value": 1.0
+        },
+        "recall": {
+          "denominator": 1,
+          "numerator": 1,
+          "value": 1.0
+        }
+      }
+    },
+    {
+      "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+      "coverage": {
+        "denominator": 37,
+        "numerator": 37,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 1817,
+      "drift": {
+        "baseline_status": "PARTIAL",
+        "candidate_pairs": 5,
+        "detection": {
+          "denominator": 5,
+          "numerator": 5,
+          "value": 1.0
+        },
+        "false_alarm": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "requested_each": 5,
+        "status": "ok"
+      },
+      "exact": true,
+      "false_negatives": 0,
+      "false_negatives_causes": {},
+      "false_positives": 0,
+      "false_positives_causes": {},
+      "files": 37,
+      "grouping": {
+        "crossing_uses": 29,
+        "directory_uses": 29,
+        "files": 37,
+        "largest_files": 19,
+        "largest_part": "src",
+        "parts": 6
+      },
+      "in_scope_coverage": {
+        "denominator": 37,
+        "numerator": 37,
+        "value": 1.0
+      },
+      "language": "Python",
+      "lines": 12032,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "PARTIAL",
+      "multiple": 0,
+      "naming_bytes": 1309,
+      "parts": 6,
+      "precision": {
+        "denominator": 3,
+        "numerator": 3,
+        "value": 1.0
+      },
+      "recall": {
+        "denominator": 3,
+        "numerator": 3,
+        "value": 1.0
+      },
+      "reference": "Python ast",
+      "reference_import_sites": 120,
+      "reference_note_counts": {},
+      "reference_sites_without_owners": 0,
+      "reported_edges": 3,
+      "repository": "psf/requests",
+      "repository_files": 128,
+      "repository_lines": 19462,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 38273024,
+          "seconds": 0.1944,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 38764544,
+          "seconds": 0.1834,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 120,
+        "numerator": 117,
+        "value": 0.975
+      },
+      "status": "ok",
+      "true_edges": 3,
+      "truncation": {
+        "directory_groups_coalesced": 0,
+        "explicit_flag": null,
+        "flat_source_directories": 6,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 3,
+        "other": {},
+        "reasons": {
+          "dynamic_import": 2,
+          "missing_target": 1
+        },
+        "resolved_by_reference": 0
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {},
+      "with_python_initializers": {
+        "precision": {
+          "denominator": 3,
+          "numerator": 3,
+          "value": 1.0
+        },
+        "recall": {
+          "denominator": 3,
+          "numerator": 3,
+          "value": 1.0
+        }
+      }
+    },
+    {
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "coverage": {
+        "denominator": 83,
+        "numerator": 83,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 7292,
+      "drift": {
+        "baseline_status": "PARTIAL",
+        "candidate_pairs": 5,
+        "detection": {
+          "denominator": 5,
+          "numerator": 5,
+          "value": 1.0
+        },
+        "false_alarm": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "requested_each": 5,
+        "status": "ok"
+      },
+      "exact": false,
+      "false_negatives": 5,
+      "false_negatives_causes": {
+        "Marshal left import unresolved": 5
+      },
+      "false_positives": 0,
+      "false_positives_causes": {},
+      "files": 83,
+      "grouping": {
+        "crossing_uses": 137,
+        "directory_uses": 137,
+        "files": 83,
+        "largest_files": 23,
+        "largest_part": "tests",
+        "parts": 21
+      },
+      "in_scope_coverage": {
+        "denominator": 83,
+        "numerator": 83,
+        "value": 1.0
+      },
+      "language": "Python",
+      "lines": 18392,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "PARTIAL",
+      "multiple": 0,
+      "naming_bytes": 4002,
+      "parts": 21,
+      "precision": {
+        "denominator": 20,
+        "numerator": 20,
+        "value": 1.0
+      },
+      "recall": {
+        "denominator": 25,
+        "numerator": 20,
+        "value": 0.8
+      },
+      "reference": "Python ast",
+      "reference_import_sites": 310,
+      "reference_note_counts": {},
+      "reference_sites_without_owners": 0,
+      "reported_edges": 20,
+      "repository": "pallets/flask",
+      "repository_files": 236,
+      "repository_lines": 36338,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 38748160,
+          "seconds": 0.212,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 38748160,
+          "seconds": 0.2344,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 310,
+        "numerator": 280,
+        "value": 0.9032258064516129
+      },
+      "status": "ok",
+      "true_edges": 25,
+      "truncation": {
+        "directory_groups_coalesced": 0,
+        "explicit_flag": null,
+        "flat_source_directories": 21,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 31,
+        "other": {},
+        "reasons": {
+          "dynamic_import": 2,
+          "py_import_path": 29
+        },
+        "resolved_by_reference": 29
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {},
+      "with_python_initializers": {
+        "precision": {
+          "denominator": 20,
+          "numerator": 20,
+          "value": 1.0
+        },
+        "recall": {
+          "denominator": 25,
+          "numerator": 20,
+          "value": 0.8
+        }
+      }
+    },
+    {
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "coverage": {
+        "denominator": 3054,
+        "numerator": 3054,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 49083,
+      "drift": {
+        "baseline_status": "PARTIAL",
+        "candidate_pairs": 5,
+        "detection": {
+          "denominator": 5,
+          "numerator": 5,
+          "value": 1.0
+        },
+        "false_alarm": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "requested_each": 5,
+        "status": "ok"
+      },
+      "exact": false,
+      "false_negatives": 4,
+      "false_negatives_causes": {
+        "Marshal left import unresolved": 1,
+        "target or part attribution differs": 3
+      },
+      "false_positives": 2,
+      "false_positives_causes": {
+        "reference has no matching import site": 2
+      },
+      "files": 3054,
+      "grouping": {
+        "crossing_uses": 7116,
+        "directory_uses": 7983,
+        "files": 3054,
+        "largest_files": 2026,
+        "largest_part": "tests",
+        "parts": 38
+      },
+      "in_scope_coverage": {
+        "denominator": 3054,
+        "numerator": 3054,
+        "value": 1.0
+      },
+      "language": "Python",
+      "lines": 562674,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "PARTIAL",
+      "multiple": 0,
+      "naming_bytes": 5823,
+      "parts": 38,
+      "precision": {
+        "denominator": 256,
+        "numerator": 254,
+        "value": 0.9921875
+      },
+      "recall": {
+        "denominator": 258,
+        "numerator": 254,
+        "value": 0.9844961240310077
+      },
+      "reference": "Python ast, TypeScript compiler API",
+      "reference_import_sites": 10517,
+      "reference_note_counts": {
+        "Python AST parse failed": 1
+      },
+      "reference_sites_without_owners": 0,
+      "reported_edges": 256,
+      "repository": "django/django",
+      "repository_files": 7105,
+      "repository_lines": 1124767,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 97206272,
+          "seconds": 2.7622,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 96305152,
+          "seconds": 2.7516,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 10492,
+        "numerator": 9431,
+        "value": 0.8988753335874953
+      },
+      "status": "ok",
+      "true_edges": 258,
+      "truncation": {
+        "directory_groups_coalesced": 653,
+        "explicit_flag": null,
+        "flat_source_directories": 691,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 595,
+        "other": {
+          "unparsed": 1
+        },
+        "reasons": {
+          "dynamic_import": 58,
+          "missing_target": 535,
+          "py_import_path": 2
+        },
+        "resolved_by_reference": 1
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {},
+      "with_python_initializers": {
+        "precision": {
+          "denominator": 256,
+          "numerator": 254,
+          "value": 0.9921875
+        },
+        "recall": {
+          "denominator": 282,
+          "numerator": 254,
+          "value": 0.900709219858156
+        }
+      }
+    },
+    {
+      "commit": "bfb9d5d8ff1a817e86a613f05033c9dd4407a8d1",
+      "coverage": {
+        "denominator": 1555,
+        "numerator": 1555,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 48080,
+      "drift": {
+        "baseline_status": "PARTIAL",
+        "candidate_pairs": 5,
+        "detection": {
+          "denominator": 5,
+          "numerator": 5,
+          "value": 1.0
+        },
+        "false_alarm": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "requested_each": 5,
+        "status": "ok"
+      },
+      "exact": false,
+      "false_negatives": 2,
+      "false_negatives_causes": {
+        "Marshal left import unresolved": 2
+      },
+      "false_positives": 0,
+      "false_positives_causes": {},
+      "files": 1555,
+      "grouping": {
+        "crossing_uses": 4969,
+        "directory_uses": 6016,
+        "files": 1586,
+        "largest_files": 1145,
+        "largest_part": "pandas-tests",
+        "parts": 60
+      },
+      "in_scope_coverage": {
+        "denominator": 1555,
+        "numerator": 1555,
+        "value": 1.0
+      },
+      "language": "Python",
+      "lines": 767978,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "PARTIAL",
+      "multiple": 0,
+      "naming_bytes": 9366,
+      "parts": 60,
+      "precision": {
+        "denominator": 234,
+        "numerator": 234,
+        "value": 1.0
+      },
+      "recall": {
+        "denominator": 236,
+        "numerator": 234,
+        "value": 0.9915254237288136
+      },
+      "reference": "Python ast",
+      "reference_import_sites": 6932,
+      "reference_note_counts": {},
+      "reference_sites_without_owners": 0,
+      "reported_edges": 234,
+      "repository": "pandas-dev/pandas",
+      "repository_files": 2697,
+      "repository_lines": 1101285,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 103186432,
+          "seconds": 1.2296,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 102776832,
+          "seconds": 1.2229,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 6932,
+        "numerator": 6721,
+        "value": 0.9695614541257934
+      },
+      "status": "ok",
+      "true_edges": 236,
+      "truncation": {
+        "directory_groups_coalesced": 125,
+        "explicit_flag": null,
+        "flat_source_directories": 185,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 317,
+        "other": {
+          "no_adapter": 31
+        },
+        "reasons": {
+          "dynamic_import": 9,
+          "missing_target": 287,
+          "py_import_path": 6,
+          "py_package_attribute": 15
+        },
+        "resolved_by_reference": 15
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {},
+      "with_python_initializers": {
+        "precision": {
+          "denominator": 234,
+          "numerator": 234,
+          "value": 1.0
+        },
+        "recall": {
+          "denominator": 256,
+          "numerator": 234,
+          "value": 0.9140625
+        }
+      }
+    },
+    {
+      "commit": "9758cb66f47e82328f80ca59974dad0707f9ed48",
+      "coverage": {
+        "denominator": 526,
+        "numerator": 526,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 24427,
+      "drift": {
+        "baseline_status": "PARTIAL",
+        "candidate_pairs": 5,
+        "detection": {
+          "denominator": 5,
+          "numerator": 5,
+          "value": 1.0
+        },
+        "false_alarm": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "requested_each": 5,
+        "status": "ok"
+      },
+      "exact": true,
+      "false_negatives": 0,
+      "false_negatives_causes": {},
+      "false_positives": 0,
+      "false_positives_causes": {},
+      "files": 526,
+      "grouping": {
+        "crossing_uses": 665,
+        "directory_uses": 665,
+        "files": 526,
+        "largest_files": 91,
+        "largest_part": "packages-zod-src-v4-classic-tests",
+        "parts": 53
+      },
+      "in_scope_coverage": {
+        "denominator": 526,
+        "numerator": 526,
+        "value": 1.0
+      },
+      "language": "JS/TS",
+      "lines": 104992,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "PARTIAL",
+      "multiple": 0,
+      "naming_bytes": 9410,
+      "parts": 53,
+      "precision": {
+        "denominator": 84,
+        "numerator": 84,
+        "value": 1.0
+      },
+      "recall": {
+        "denominator": 84,
+        "numerator": 84,
+        "value": 1.0
+      },
+      "reference": "TypeScript compiler API",
+      "reference_import_sites": 980,
+      "reference_note_counts": {},
+      "reference_sites_without_owners": 0,
+      "reported_edges": 84,
+      "repository": "colinhacks/zod",
+      "repository_files": 742,
+      "repository_lines": 142223,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 38666240,
+          "seconds": 0.7528,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 39321600,
+          "seconds": 0.7528,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 980,
+        "numerator": 966,
+        "value": 0.9857142857142858
+      },
+      "status": "ok",
+      "true_edges": 84,
+      "truncation": {
+        "directory_groups_coalesced": 0,
+        "explicit_flag": null,
+        "flat_source_directories": 53,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 39,
+        "other": {
+          "unparsed": 2
+        },
+        "reasons": {
+          "dynamic_import": 3,
+          "unresolved_alias": 1,
+          "workspace_entry_unbuilt": 35
+        },
+        "resolved_by_reference": 0
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {}
+    },
+    {
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "coverage": {
+        "denominator": 142,
+        "numerator": 142,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 14019,
+      "drift": {
+        "baseline_status": "PARTIAL",
+        "candidate_pairs": 5,
+        "detection": {
+          "denominator": 5,
+          "numerator": 5,
+          "value": 1.0
+        },
+        "false_alarm": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "requested_each": 5,
+        "status": "ok"
+      },
+      "exact": true,
+      "false_negatives": 0,
+      "false_negatives_causes": {},
+      "false_positives": 0,
+      "false_positives_causes": {},
+      "files": 142,
+      "grouping": {
+        "crossing_uses": 142,
+        "directory_uses": 142,
+        "files": 142,
+        "largest_files": 71,
+        "largest_part": "test",
+        "parts": 38
+      },
+      "in_scope_coverage": {
+        "denominator": 142,
+        "numerator": 142,
+        "value": 1.0
+      },
+      "language": "JS/TS",
+      "lines": 22046,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "PARTIAL",
+      "multiple": 0,
+      "naming_bytes": 6305,
+      "parts": 38,
+      "precision": {
+        "denominator": 55,
+        "numerator": 55,
+        "value": 1.0
+      },
+      "recall": {
+        "denominator": 55,
+        "numerator": 55,
+        "value": 1.0
+      },
+      "reference": "TypeScript compiler API",
+      "reference_import_sites": 160,
+      "reference_note_counts": {},
+      "reference_sites_without_owners": 0,
+      "reported_edges": 55,
+      "repository": "expressjs/express",
+      "repository_files": 216,
+      "repository_lines": 27358,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 36126720,
+          "seconds": 0.2356,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 35897344,
+          "seconds": 0.2453,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 160,
+        "numerator": 160,
+        "value": 1.0
+      },
+      "status": "ok",
+      "true_edges": 55,
+      "truncation": {
+        "directory_groups_coalesced": 0,
+        "explicit_flag": null,
+        "flat_source_directories": 38,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 3,
+        "other": {},
+        "reasons": {
+          "dynamic_import": 3
+        },
+        "resolved_by_reference": 0
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {}
+    },
+    {
+      "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+      "coverage": {
+        "denominator": 1713,
+        "numerator": 1713,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 40229,
+      "drift": {
+        "baseline_status": "PARTIAL",
+        "candidate_pairs": 5,
+        "detection": {
+          "denominator": 5,
+          "numerator": 5,
+          "value": 1.0
+        },
+        "false_alarm": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "requested_each": 5,
+        "status": "ok"
+      },
+      "exact": false,
+      "false_negatives": 3,
+      "false_negatives_causes": {
+        "Marshal left import unresolved": 3
+      },
+      "false_positives": 0,
+      "false_positives_causes": {},
+      "files": 1713,
+      "grouping": {
+        "crossing_uses": 895,
+        "directory_uses": 1174,
+        "files": 1742,
+        "largest_files": 1165,
+        "largest_part": "playground",
+        "parts": 68
+      },
+      "in_scope_coverage": {
+        "denominator": 1707,
+        "numerator": 1707,
+        "value": 1.0
+      },
+      "language": "JS/TS",
+      "lines": 117690,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "PARTIAL",
+      "multiple": 0,
+      "naming_bytes": 15248,
+      "parts": 68,
+      "precision": {
+        "denominator": 105,
+        "numerator": 105,
+        "value": 1.0
+      },
+      "recall": {
+        "denominator": 108,
+        "numerator": 105,
+        "value": 0.9722222222222222
+      },
+      "reference": "TypeScript compiler API",
+      "reference_import_sites": 2307,
+      "reference_note_counts": {
+        "ambiguous workspace package name": 1,
+        "tsconfig error 5024": 1,
+        "tsconfig error 5083": 1
+      },
+      "reference_sites_without_owners": 0,
+      "reported_edges": 105,
+      "repository": "vitejs/vite",
+      "repository_files": 3027,
+      "repository_lines": 175771,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 47759360,
+          "seconds": 1.7823,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 46383104,
+          "seconds": 1.5064,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 2307,
+        "numerator": 1973,
+        "value": 0.8552232336367577
+      },
+      "status": "ok",
+      "true_edges": 108,
+      "truncation": {
+        "directory_groups_coalesced": 660,
+        "explicit_flag": null,
+        "flat_source_directories": 728,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 426,
+        "other": {},
+        "reasons": {
+          "dynamic_import": 62,
+          "missing_target": 66,
+          "workspace_entry_unbuilt": 1,
+          "workspace_link_unverified": 297
+        },
+        "resolved_by_reference": 85
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {}
+    },
+    {
+      "commit": "ead0cb347317c6bb635f7d44934bf5526b2cced5",
+      "coverage": {
+        "denominator": 32798,
+        "numerator": 32798,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 21429,
+      "drift": {
+        "reason": "requires a reference graph and at most 3,500 source files",
+        "status": "not selected"
+      },
+      "exact": false,
+      "false_negatives": 0,
+      "false_negatives_causes": {},
+      "false_positives": 3,
+      "false_positives_causes": {
+        "reference has no matching import site": 3
+      },
+      "files": 32798,
+      "grouping": {
+        "crossing_uses": 573,
+        "directory_uses": 15462,
+        "files": 32798,
+        "largest_files": 7277,
+        "largest_part": "tsc-testdata-tests-cases-compiler",
+        "parts": 67
+      },
+      "in_scope_coverage": {
+        "denominator": 32798,
+        "numerator": 32798,
+        "value": 1.0
+      },
+      "language": "JS/TS",
+      "lines": 3062957,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "PARTIAL",
+      "multiple": 0,
+      "naming_bytes": 15300,
+      "parts": 67,
+      "precision": {
+        "denominator": 25,
+        "numerator": 22,
+        "value": 0.88
+      },
+      "recall": {
+        "denominator": 22,
+        "numerator": 22,
+        "value": 1.0
+      },
+      "reference": "go list + go/parser, TypeScript compiler API",
+      "reference_import_sites": 15717,
+      "reference_note_counts": {
+        "TypeScript parser threw Error": 2,
+        "go/parser fallback (newer toolchain required)": 2
+      },
+      "reference_sites_without_owners": 0,
+      "reported_edges": 25,
+      "repository": "microsoft/TypeScript",
+      "repository_files": 69827,
+      "repository_lines": 6724762,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 183549952,
+          "seconds": 38.6784,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 188153856,
+          "seconds": 39.8855,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 15717,
+        "numerator": 15434,
+        "value": 0.9819940192148628
+      },
+      "status": "ok",
+      "true_edges": 22,
+      "truncation": {
+        "directory_groups_coalesced": 560,
+        "explicit_flag": null,
+        "flat_source_directories": 627,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 13054,
+        "other": {
+          "unparsed": 52,
+          "unresolved_import": 38
+        },
+        "reasons": {
+          "dynamic_import": 423,
+          "missing_target": 12631
+        },
+        "resolved_by_reference": 6
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {}
+    },
+    {
+      "commit": "10f33263de173eb636121cc16827d29fbbef27ee",
+      "coverage": {
+        "denominator": 25,
+        "numerator": 25,
+        "value": 1.0
+      },
+      "deterministic": true,
+      "draft_bytes": 1281,
+      "drift": {
+        "reason": "requires a reference graph and at most 3,500 source files",
+        "status": "not selected"
+      },
+      "exact": null,
+      "files": 25,
+      "grouping": {
+        "crossing_uses": 0,
+        "directory_uses": 0,
+        "files": 25,
+        "largest_files": 14,
+        "largest_part": "src",
+        "parts": 6
+      },
+      "in_scope_coverage": {
+        "denominator": 25,
+        "numerator": 25,
+        "value": 1.0
+      },
+      "language": "Rust",
+      "lines": 9543,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "PARTIAL",
+      "multiple": 0,
+      "naming_bytes": 1288,
+      "parts": 6,
+      "reference": "source inventory only",
+      "reference_note_counts": {},
+      "reported_edges": 0,
+      "repository": "sharkdp/fd",
+      "repository_files": 61,
+      "repository_lines": 14459,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 34226176,
+          "seconds": 0.2064,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 34209792,
+          "seconds": 0.1684,
+          "status": "ok"
+        }
+      ],
+      "status": "ok",
+      "truncation": {
+        "directory_groups_coalesced": 0,
+        "explicit_flag": null,
+        "flat_source_directories": 6,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 0,
+        "other": {
+          "no_adapter": 25
+        },
+        "reasons": {},
+        "resolved_by_reference": null
+      },
+      "unowned": 0,
+      "unowned_by_scope_reason": {}
+    },
+    {
+      "commit": "471bc4539b3d7d4d3d2e550e5048706be691615a",
+      "coverage": {
+        "denominator": 18392,
+        "numerator": 13989,
+        "value": 0.7606024358416703
+      },
+      "deterministic": true,
+      "draft_bytes": 44597,
+      "drift": {
+        "reason": "requires a reference graph and at most 3,500 source files",
+        "status": "not selected"
+      },
+      "exact": false,
+      "false_negatives": 0,
+      "false_negatives_causes": {},
+      "false_positives": 0,
+      "false_positives_causes": {},
+      "files": 18392,
+      "grouping": {
+        "crossing_uses": 27995,
+        "directory_uses": 60976,
+        "files": 13992,
+        "largest_files": 8092,
+        "largest_part": "staging",
+        "parts": 38
+      },
+      "in_scope_coverage": {
+        "denominator": 13989,
+        "numerator": 13989,
+        "value": 1.0
+      },
+      "language": "Go",
+      "lines": 5717913,
+      "marshal_commit": "3cccd34f0acc400a6dfd37a43b5830cb0134ae5d",
+      "marshal_status": "PARTIAL",
+      "multiple": 0,
+      "naming_bytes": 5161,
+      "parts": 38,
+      "precision": {
+        "denominator": 219,
+        "numerator": 219,
+        "value": 1.0
+      },
+      "recall": {
+        "denominator": 219,
+        "numerator": 219,
+        "value": 1.0
+      },
+      "reference": "go list + go/parser, Python ast, TypeScript compiler API",
+      "reference_import_sites": 61032,
+      "reference_note_counts": {
+        "go list": 7,
+        "go/parser fallback (newer toolchain required)": 33
+      },
+      "reference_sites_without_owners": 0,
+      "reported_edges": 219,
+      "repository": "kubernetes/kubernetes",
+      "repository_files": 32114,
+      "repository_lines": 7598629,
+      "runs": [
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 185499648,
+          "seconds": 28.3544,
+          "status": "ok"
+        },
+        {
+          "exit_code": 0,
+          "peak_rss_bytes": 203046912,
+          "seconds": 26.6573,
+          "status": "ok"
+        }
+      ],
+      "site_target_recall": {
+        "denominator": 61032,
+        "numerator": 61032,
+        "value": 1.0
+      },
+      "status": "ok",
+      "true_edges": 219,
+      "truncation": {
+        "directory_groups_coalesced": 3276,
+        "explicit_flag": null,
+        "flat_source_directories": 3314,
+        "size_limited_files": 0
+      },
+      "unknowns": {
+        "count": 1,
+        "other": {
+          "no_adapter": 3
+        },
+        "reasons": {
+          "py_namespace_target": 1
+        },
+        "resolved_by_reference": 0
+      },
+      "unowned": 4403,
+      "unowned_by_scope_reason": {
+        "a Go vendor tree (vendor/modules.txt)": 4403
+      },
+      "with_python_initializers": {
+        "precision": {
+          "denominator": 219,
+          "numerator": 219,
+          "value": 1.0
+        },
+        "recall": {
+          "denominator": 219,
+          "numerator": 219,
+          "value": 1.0
+        }
+      }
+    }
+  ],
+  "spot_check": {
+    "correction": "The first-pass audit found two reference defects. Go now lists explicitly imported packages that the wildcard omits, and the TypeScript host normalizes directory paths before existence checks. The published results use the corrected graphs. Other reference changes added Python project roots and literal imports, and allowed the TypeScript parser to continue past two invalid fixtures.",
+    "decisions": [
+      {
+        "category": "false_positives",
+        "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+        "evidence": "`examples/vhost/index.js:7` loads the repository entry point at `index.js:11`. The compiler host lost the directory path.",
+        "repository": "expressjs/express",
+        "source": "examples-vhost",
+        "target": "root",
+        "verdict": "Reference"
+      },
+      {
+        "category": "false_positives",
+        "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+        "evidence": "`examples/params/index.js:8` loads the repository entry point at `index.js:11`. The compiler host lost the directory path.",
+        "repository": "expressjs/express",
+        "source": "examples-params",
+        "target": "root",
+        "verdict": "Reference"
+      },
+      {
+        "category": "false_positives",
+        "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+        "evidence": "`examples/static-files/index.js:7` loads the repository entry point at `index.js:11`. The compiler host lost the directory path.",
+        "repository": "expressjs/express",
+        "source": "examples-static-files",
+        "target": "root",
+        "verdict": "Reference"
+      },
+      {
+        "category": "false_positives",
+        "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
+        "evidence": "`render/render_test.go:19` explicitly imports `testdata/protoexample/test.pb.go`. The initial wildcard omitted that package.",
+        "repository": "gin-gonic/gin",
+        "source": "render",
+        "target": "testdata",
+        "verdict": "Reference"
+      },
+      {
+        "category": "false_positives",
+        "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+        "evidence": "`examples/view-constructor/index.js:7` loads the repository entry point at `index.js:11`. The compiler host lost the directory path.",
+        "repository": "expressjs/express",
+        "source": "examples-view-constructor",
+        "target": "root",
+        "verdict": "Reference"
+      },
+      {
+        "category": "false_positives",
+        "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+        "evidence": "`examples/content-negotiation/index.js:3` loads the repository entry point at `index.js:11`. The compiler host lost the directory path.",
+        "repository": "expressjs/express",
+        "source": "examples-content-negotiation",
+        "target": "root",
+        "verdict": "Reference"
+      },
+      {
+        "category": "false_positives",
+        "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+        "evidence": "`examples/ejs/index.js:7` loads the repository entry point at `index.js:11`. The compiler host lost the directory path.",
+        "repository": "expressjs/express",
+        "source": "examples-ejs",
+        "target": "root",
+        "verdict": "Reference"
+      },
+      {
+        "category": "false_positives",
+        "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
+        "evidence": "`binding/binding_test.go:21` explicitly imports `testdata/protoexample/test.pb.go`. The initial wildcard omitted that package.",
+        "repository": "gin-gonic/gin",
+        "source": "binding",
+        "target": "testdata",
+        "verdict": "Reference"
+      },
+      {
+        "category": "false_positives",
+        "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+        "evidence": "`examples/resource/index.js:7` loads the repository entry point at `index.js:11`. The compiler host lost the directory path.",
+        "repository": "expressjs/express",
+        "source": "examples-resource",
+        "target": "root",
+        "verdict": "Reference"
+      },
+      {
+        "category": "false_positives",
+        "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+        "evidence": "`examples/multi-router/controllers/api_v1.js:3` loads the repository entry point at `index.js:11`. The compiler host lost the directory path.",
+        "repository": "expressjs/express",
+        "source": "examples-multi-router-controllers",
+        "target": "root",
+        "verdict": "Reference"
+      },
+      {
+        "category": "false_negatives",
+        "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+        "evidence": "`examples/javascript/js_example/__init__.py:1`. The example declares an installed Flask dependency. The reference chooses the checkout copy.",
+        "repository": "pallets/flask",
+        "source": "examples-javascript-js_example",
+        "target": "src-flask",
+        "verdict": "Build context"
+      },
+      {
+        "category": "false_negatives",
+        "commit": "bfb9d5d8ff1a817e86a613f05033c9dd4407a8d1",
+        "evidence": "`pandas/core/generic.py:3200`. The imported subpackage has an initializer at `pandas/io/sql/__init__.py`; Marshal leaves the package attribute unresolved.",
+        "repository": "pandas-dev/pandas",
+        "source": "pandas-core",
+        "target": "pandas-io-sql",
+        "verdict": "Marshal"
+      },
+      {
+        "category": "false_negatives",
+        "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+        "evidence": "`django/templatetags/static.py:3`. `from django import template` loads `django/__init__.py` as well as the template package; Marshal emits only the latter.",
+        "repository": "django/django",
+        "source": "django-templatetags",
+        "target": "django",
+        "verdict": "Marshal"
+      },
+      {
+        "category": "false_negatives",
+        "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+        "evidence": "`packages/vite/src/node/ssr/runtime/__tests__/fixtures/cjs-external-existing.js:1`. The enclosing fixture manifest explicitly links the CJS package in `package.json:9`.",
+        "repository": "vitejs/vite",
+        "source": "packages-vite-src-node-ssr-runtime-__tests__-fixtures",
+        "target": "packages-vite-src-node-ssr-runtime-__tests__-fixtures-cjs-external",
+        "verdict": "Marshal"
+      },
+      {
+        "category": "false_negatives",
+        "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+        "evidence": "`examples/tutorial/tests/test_auth.py:2`. The tutorial declares Flask as a distribution dependency at `examples/tutorial/pyproject.toml:10`.",
+        "repository": "pallets/flask",
+        "source": "examples-tutorial-tests",
+        "target": "src-flask",
+        "verdict": "Build context"
+      },
+      {
+        "category": "false_negatives",
+        "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+        "evidence": "`scripts/check_migrations.py:9`. The script adds the tests directory at line 7 and imports its tracked `runtests.py`.",
+        "repository": "django/django",
+        "source": "scripts",
+        "target": "tests",
+        "verdict": "Marshal"
+      },
+      {
+        "category": "false_negatives",
+        "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+        "evidence": "`django/forms/models.py:55`. The import loads `django/db/__init__.py` in addition to `django/db/models/__init__.py`.",
+        "repository": "django/django",
+        "source": "django-forms",
+        "target": "django-db",
+        "verdict": "Marshal"
+      },
+      {
+        "category": "false_negatives",
+        "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+        "evidence": "`packages/vite/src/node/__tests__/fixtures/runner-import/vite.config.outside-pkg-import.mts:1`. The enclosing test manifest explicitly links the parent fixture at `packages/vite/src/node/__tests__/package.json:6`.",
+        "repository": "vitejs/vite",
+        "source": "packages-vite-src-node-__tests__-fixtures",
+        "target": "packages-vite-src-node-__tests__-packages",
+        "verdict": "Marshal"
+      },
+      {
+        "category": "false_negatives",
+        "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+        "evidence": "`packages/vite/src/node/ssr/runtime/__tests__/fixtures/esm-external-existing.js:1`. The enclosing fixture manifest explicitly links the ESM package in `package.json:10`.",
+        "repository": "vitejs/vite",
+        "source": "packages-vite-src-node-ssr-runtime-__tests__-fixtures",
+        "target": "packages-vite-src-node-ssr-runtime-__tests__-fixtures-esm-external",
+        "verdict": "Marshal"
+      },
+      {
+        "category": "false_negatives",
+        "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+        "evidence": "`examples/javascript/tests/test_js_example.py:2`. The example declares Flask as a distribution dependency at `examples/javascript/pyproject.toml:9`.",
+        "repository": "pallets/flask",
+        "source": "examples-javascript-tests",
+        "target": "src-flask",
+        "verdict": "Build context"
+      }
+    ],
+    "first_pass": true,
+    "repository": null,
+    "seed": 713
+  }
+}

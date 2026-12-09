@@ -14,6 +14,8 @@ exclude_docs: |
   !/board-and-keys.md
   !/providers.md
   !/how-it-works.md
+  !/architecture-accuracy.md
+  !/scale-and-accuracy.md
   !/memory-and-mcp.md
   !/configuration.md
   !/telemetry.md
@@ -77,6 +79,8 @@ nav:
   - The Board and keys: board-and-keys.md
   - Providers: providers.md
   - How a run works: how-it-works.md
+  - Architecture accuracy: architecture-accuracy.md
+  - Scale and accuracy: scale-and-accuracy.md
   - Memory and MCP: memory-and-mcp.md
   - Configuration: configuration.md
   - Telemetry: telemetry.md
