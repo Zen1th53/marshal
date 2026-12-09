@@ -1797,8 +1797,56 @@
     frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme }, frameEl.reviewOrigin);
   }
 
+  // Full screen: the review frame is never moved or reloaded; a class widens its
+  // viewport over the sidebar and header, so zoom, selection and typed text stay.
+  var arvFullOn = false, fullApiUsed = false;
+  function arvFullPaint() {
+    var button = $("ar-review-full");
+    button.textContent = arvFullOn ? "Exit full screen" : "Full screen";
+    button.setAttribute("aria-pressed", String(arvFullOn));
+    button.title = button.textContent + " (f)";
+  }
+  function arvFullTell(frameEl) {
+    if (frameEl && frameEl.contentWindow) frameEl.contentWindow.postMessage({ type: "marshal-board-review-fullscreen-state", on: arvFullOn }, frameEl.reviewOrigin);
+  }
+  function arvFull(on) {
+    var viewport = $("ar-review-viewport"), frameEl = $("ar-review-frame");
+    on = !!on && !!frameEl;
+    if (on === arvFullOn) return;
+    arvFullOn = on;
+    arvFullPaint();
+    // The frame is told first, so it can note its zoom and centre at the old size;
+    // the window then widens a moment later and the map follows.
+    arvFullTell(frameEl);
+    setTimeout(function () {
+      var now = arvFullOn;
+      viewport.classList.toggle("full", now);
+      document.body.classList.toggle("ar-full", now);
+      if (now && viewport.requestFullscreen && !document.fullscreenElement) viewport.requestFullscreen().catch(function () { /* The fixed layout already fills the window. */ });
+      if (!now && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () { /* Already out. */ });
+      if (frameEl && frameEl.contentWindow) frameEl.contentWindow.focus();
+    }, 50);
+  }
+  document.addEventListener("fullscreenchange", function () {
+    if (document.fullscreenElement) { fullApiUsed = true; return; }
+    if (fullApiUsed) { fullApiUsed = false; arvFull(false); }
+  });
+
+  window.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && arvFullOn) { arvFull(false); return; }
+    var tag = (e.target && e.target.tagName) || "";
+    if (e.key.toLowerCase() !== "f" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (e.target && e.target.isContentEditable)) return;
+    if ($("ar-review").hidden || !$("ar-review-frame")) return;
+    e.preventDefault();
+    arvFull(!arvFullOn);
+  });
+
   window.addEventListener("message", function (event) {
     var review = $("ar-review-frame"), data = event.data;
+    if (review && event.source === review.contentWindow && event.origin === review.reviewOrigin && data && data.type === "marshal-board-review-fullscreen") {
+      arvFull(data.on === true);
+      return;
+    }
     if (!review || event.source !== review.contentWindow || event.origin !== review.reviewOrigin ||
         !data || data.type !== "marshal-board-review-height" || !Number.isFinite(data.height)) return;
     var viewport = $("ar-review-viewport");
@@ -1809,6 +1857,7 @@
   function arvShow(url, note) {
     var viewport = $("ar-review-viewport");
     var old = $("ar-review-frame");
+    if (!url) arvFull(false);
     if (old) old.remove();
     viewport.style?.removeProperty?.("--review-height");
     show("ar-review-loading", !!url);
@@ -1822,6 +1871,7 @@
         frameEl.removeAttribute("data-loading");
         show("ar-review-loading", false);
         arvTheme(frameEl);
+        arvFullTell(frameEl);
       }, { once: true });
       frameEl.setAttribute("src", url + "&layout=classic");
       viewport.appendChild(frameEl);
@@ -3689,6 +3739,7 @@
     setInterval(tick, 1000);
     $("say-send").addEventListener("click", send);
     $("ev-load").addEventListener("click", evLoad);
+    $("ar-review-full").onclick = function () { arvFull(!arvFullOn); };
     $("ar-review-skip").onclick = function () {
       var now = $("h-now");
       now.focus({ preventScroll: true });

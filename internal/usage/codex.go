@@ -250,15 +250,32 @@ func number(obj map[string]any, key string) (float64, bool, string) {
 	return f, true, ""
 }
 
-// windowLabel names a window by its length: 5h, wk or <n>m.
+// windowLabel names a window by its length in plain units: 5h, wk, 30d,
+// never a long count of minutes.
 func windowLabel(minutes int64) string {
-	switch minutes {
-	case 300:
-		return "5h"
-	case 10080:
+	switch {
+	case minutes == 10080:
 		return "wk"
+	case minutes >= 1440 && minutes%1440 == 0:
+		return strconv.FormatInt(minutes/1440, 10) + "d"
+	case minutes >= 60 && minutes%60 == 0:
+		return strconv.FormatInt(minutes/60, 10) + "h"
 	}
 	return strconv.FormatInt(minutes, 10) + "m"
+}
+
+// HumaneWindow rewrites a window label printed in minutes ("43200m", as an
+// older report stored it) into days or hours; any other label is unchanged.
+func HumaneWindow(label string) string {
+	n, ok := strings.CutSuffix(label, "m")
+	if !ok {
+		return label
+	}
+	minutes, err := strconv.ParseInt(n, 10, 64)
+	if err != nil || minutes <= 0 {
+		return label
+	}
+	return windowLabel(minutes)
 }
 
 // decodeRateLimits decodes one JSONL line strictly and finds its

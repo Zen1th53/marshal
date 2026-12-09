@@ -125,7 +125,12 @@ run(`delete state.base_revision;delete state.history;for(const list of [state.ar
 assert.equal(part('added'),undefined); // all parts are untouched while filtered
 get('only-changes').checked=false;get('only-changes').onchange();
 assert.ok(part('added').className.includes('existing'));assert.ok(part('implicit-edge').className.includes('existing'));
+// A proposed revision waiting for Accept is listed; "none recorded" is never said beside it.
+assert.equal(get('history-list').children[0].children[0].textContent,'rev '+run('contractRevisions().revision')+' · proposed, waiting for your Accept');
+assert.ok(!get('history-list').children.some(li=>li.textContent==='No revisions recorded yet.'));
+run('state.approved=true;draw()');
 assert.equal(get('history-list').children[0].textContent,'No revisions recorded yet.');
+run('state.approved=false;draw()');
 // A supplied previous snapshot also supplies before fields when the item has no inline copy.
 run(`state.base_revision=3;state.architecture.components.find(c=>c.id==='edited').change='changed';delete state.architecture.components.find(c=>c.id==='edited').before;state.history=[{revision:3,architecture:{components:[{id:'edited',responsibility:'Previous snapshot'}]}}];openElement('component','edited')`);
 assert.ok(get('change-detail').children[0].children.some(row=>row.children.some(n=>n.textContent==='Previous snapshot')));

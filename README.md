@@ -17,6 +17,10 @@ separate Git worktrees, and you follow the run and review the architecture on th
 
 </div>
 
+## New in v0.7.7
+
+- **Full-screen architecture.** The architecture review has a Full screen control (`f`, Esc to leave) that covers the whole browser window, on the Board and on its own page.
+
 ## New in v0.7.6
 
 - **Marshal always opens.** A folder that is not a Git project, or one too large for the start-up size check, opens the Board with a notice instead of a refusal screen.
@@ -69,7 +73,7 @@ separate Git worktrees, and you follow the run and review the architecture on th
   guarantees. Delivery still requires your architecture acceptance and a passing final check.
 - Chat leaves out internal memory requests, and ordinary messages are excluded from memory suggestions.
 
-[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md) · [v0.7.5 release notes](release/RELEASE_NOTES_0.7.5.md) · [v0.7.6 release notes](release/RELEASE_NOTES_0.7.6.md)
+[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md) · [v0.7.5 release notes](release/RELEASE_NOTES_0.7.5.md) · [v0.7.6 release notes](release/RELEASE_NOTES_0.7.6.md) · [v0.7.7 release notes](release/RELEASE_NOTES_0.7.7.md)
 
 ## Quick start
 
@@ -347,7 +351,7 @@ terminal to answer. Set these variables in front of `sh` to change that:
 | Variable | Effect | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | release tag to install, for example `v0.7.6` | latest release |
+| `MARSHAL_VERSION` | release tag to install, for example `v0.7.7` | latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | leave shell startup files alone and print the `PATH` line instead | edit the file |
 | `MARSHAL_INSTALL_DEPS=0` | only report a missing Git or tmux, never install it | install it |
 | `MARSHAL_INSTALL_YES=1` | answer yes to the installer's questions (still no `sudo` without a terminal) | ask |

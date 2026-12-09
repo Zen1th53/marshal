@@ -33,7 +33,7 @@ func KindName(kind string) string {
 	if kind == "wk" {
 		return "weekly"
 	}
-	return kind
+	return HumaneWindow(kind)
 }
 
 // ReasonNotSignedIn is the reason of a provider whose limits report asked
