@@ -48,7 +48,7 @@ func (s *Store) ReadNativePlanningIntake(ctx context.Context, session string, pr
 	if err != nil && !errors.Is(err, projectcontext.ErrReviewPending) {
 		return goal, accepted, err
 	}
-	return goal, AcceptedProjectContract{c, version, digest}, tx.Commit()
+	return goal, AcceptedProjectContract{Contract: c, Version: version, Digest: digest}, tx.Commit()
 }
 
 // ReadProjectPlanningContext observes one CURRENT accepted contract and exact

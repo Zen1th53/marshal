@@ -417,3 +417,19 @@ func TestMemoryRefreshOnlyWhileOpen(t *testing.T) {
 	w.handleBoardKey(KeyEvent{Type: KeyEnter})
 	memWaitFor(t, "a read after the decision", func() bool { m, _ := f.calls(); return m == n+2 })
 }
+
+// Earlier sessions Marshal imported and set aside by itself are not counted
+// as records the owner rejected; they are named as kept history.
+func TestMemoryHeaderDoesNotCountImportedSessionsAsRejected(t *testing.T) {
+	now := memEpoch
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, true), now: now}
+	m := demoMemoryPaint(now)
+	m.Snap.Overview.Counts.ImportedSessions = 100
+	lines, _ := v.memoryLines(m, 220)
+	text := strings.Join(lines, "\n")
+	for _, want := range []string{"151 records · 140 durable · 3 waiting review · 8 rejected", "100 earlier sessions kept as history"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Memory header lacks %q:\n%s", want, lines[0])
+		}
+	}
+}

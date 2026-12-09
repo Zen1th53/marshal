@@ -138,7 +138,7 @@ func (s *Server) proposalTools() []Tool {
 		{Name: "marshal_project_contract_receipt", Description: "Contract receipt", InputSchema: objectSchema(map[string]any{"submission_id": stringSchema()}, "submission_id")},
 		{Name: "marshal_project_contract_inventory", Description: "Page memories to classify in contract (after=next_after_id)", InputSchema: objectSchema(map[string]any{"after": stringSchema(), "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": projectcontext.InventoryPageMaximum}})},
 		{Name: "marshal_project_contract_read", Description: "Accepted contract (after=next_after_id,cursor=next_cursor)", InputSchema: objectSchema(map[string]any{"after": stringSchema(), "cursor": stringSchema(), "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 8}})},
-		{Name: "marshal_memory_candidate_submit", Description: "Submit memory candidate " + memoryLimitsText, InputSchema: objectSchema(map[string]any{"submission_id": stringSchema(), "title": stringSchema(), "body": stringSchema(), "kind": memoryKindSchema(), "sources": memorySourceSchema()}, "submission_id", "title", "body")},
+		{Name: "marshal_memory_candidate_submit", Description: "Submit memory candidate " + memoryLimitsText + memoryWordingText, InputSchema: objectSchema(map[string]any{"submission_id": stringSchema(), "title": stringSchema(), "body": stringSchema(), "kind": memoryKindSchema(), "sources": memorySourceSchema(), "corrects": memoryCorrectsSchema()}, "submission_id", "title", "body")},
 		{Name: "marshal_memory_receipt", Description: "Memory receipt", InputSchema: objectSchema(map[string]any{"submission_id": stringSchema()}, "submission_id")},
 		{Name: "marshal_proposal_submit", Description: "Submit proposal; keys per action in oneOf", InputSchema: submitSchema(proposalmcp.ProposalSchema())},
 		{Name: "marshal_architecture_request_answer", Description: "Answer request (submit contract first for proposed_change)", InputSchema: objectSchema(map[string]any{"request_id": stringSchema(), "status": map[string]any{"type": "string", "enum": []string{"answered", "needs_clarification", "proposed_change"}}, "reply": stringSchema(), "questions": map[string]any{"type": "array", "maxItems": 8, "items": stringSchema()}}, "request_id", "status", "reply")},
@@ -161,8 +161,20 @@ func (s *Server) rememberViaProposalMCP(ctx context.Context, args map[string]any
 }
 
 func memoryRememberTool() Tool {
-	return Tool{Name: "memory_remember", Description: "Retain memory " + memoryLimitsText, InputSchema: objectSchema(map[string]any{"project_id": map[string]any{"type": "string", "description": "Omit. Uses current project"}, "submission_id": stringSchema(), "title": stringSchema(), "body": stringSchema(), "kind": memoryKindSchema(), "sources": memorySourceSchema()}, "title", "body")}
+	return Tool{Name: "memory_remember", Description: "Retain memory " + memoryLimitsText + memoryWordingText, InputSchema: objectSchema(map[string]any{"project_id": map[string]any{"type": "string", "description": "Omit. Uses current project"}, "submission_id": stringSchema(), "title": stringSchema(), "body": stringSchema(), "kind": memoryKindSchema(), "sources": memorySourceSchema(), "corrects": memoryCorrectsSchema()}, "title", "body")}
 }
 func memorySourceSchema() map[string]any {
 	return map[string]any{"type": "array", "maxItems": 8, "items": objectSchema(map[string]any{"path": stringSchema(), "commit": stringSchema(), "session": stringSchema(), "observed_at": stringSchema(), "sha256": stringSchema()})}
 }
+
+// memoryCorrectsSchema lets the Marshal propose a correction of a confirmed
+// rule. The owner's confirmation of the new record is what retires the old
+// one; until then both stand and the old one still applies.
+func memoryCorrectsSchema() map[string]any {
+	return map[string]any{"type": "string", "description": "Optional. The ID of a confirmed memory record this new record corrects. The old record stays in force until the owner confirms this one; that confirmation retires it. State the corrected rule only; never claim the owner already agreed."}
+}
+
+// memoryWordingText keeps a saved record to the rule itself: what the owner
+// did (said, confirmed, approved) is recorded by Marshal, never claimed by
+// the agent in the record.
+const memoryWordingText = " State the rule or fact itself; do not write that the owner said, confirmed or approved it. To correct a confirmed record, name it in corrects."

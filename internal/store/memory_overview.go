@@ -82,10 +82,13 @@ func (s *Store) MemoryOverview(ctx context.Context, projectID string, limits Mem
 		return MemoryOverview{}, fmt.Errorf("iterate memory overview counts: %w", err)
 	}
 	overview.Counts.Total = totalRecords
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_records_v2 WHERE project_id = ? AND memory_id LIKE 'MEM-IMPORT-%' AND lifecycle = 'rejected'`, projectID).Scan(&overview.Counts.ImportedSessions); err != nil {
+		return MemoryOverview{}, fmt.Errorf("count imported sessions: %w", err)
+	}
 
 	// 2. ReviewQueue: candidate records ordered by created_at DESC
 	qRows, err := s.db.QueryContext(ctx, `
-		SELECT m.memory_id, m.kind, m.title, m.confidence, m.authority, m.created_at, m.lifecycle, m.revision, m.content_digest, `+memoryCategorySQL+`
+		SELECT m.memory_id, m.kind, m.title, m.confidence, m.authority, m.created_at, m.lifecycle, m.revision, m.content_digest, `+memoryCategorySQL+`, coalesce(json_extract(m.ext_meta_json,'$.corrects'),'')
 		FROM memory_records_v2 m
 		WHERE m.project_id = ? AND m.lifecycle = 'candidate'
 		ORDER BY m.created_at DESC
@@ -108,7 +111,7 @@ func (s *Store) MemoryOverview(ctx context.Context, projectID string, limits Mem
 		return MemoryOverview{}, fmt.Errorf("count memory awaiting confirmation: %w", err)
 	}
 	cRows, err := s.db.QueryContext(ctx, `
-		SELECT m.memory_id, m.kind, m.title, m.confidence, m.authority, m.created_at, m.lifecycle, m.revision, m.content_digest, `+memoryCategorySQL+`
+		SELECT m.memory_id, m.kind, m.title, m.confidence, m.authority, m.created_at, m.lifecycle, m.revision, m.content_digest, `+memoryCategorySQL+`, coalesce(json_extract(m.ext_meta_json,'$.corrects'),'')
 		FROM memory_records_v2 m
 		WHERE `+awaitingWhere+`
 		ORDER BY m.updated_at DESC, m.memory_id ASC
@@ -129,7 +132,7 @@ func (s *Store) MemoryOverview(ctx context.Context, projectID string, limits Mem
 		return MemoryOverview{}, fmt.Errorf("count confirmed memory: %w", err)
 	}
 	okRows, err := s.db.QueryContext(ctx, `
-		SELECT m.memory_id, m.kind, m.title, m.confidence, m.authority, m.created_at, m.lifecycle, m.revision, m.content_digest, `+memoryCategorySQL+`
+		SELECT m.memory_id, m.kind, m.title, m.confidence, m.authority, m.created_at, m.lifecycle, m.revision, m.content_digest, `+memoryCategorySQL+`, coalesce(json_extract(m.ext_meta_json,'$.corrects'),'')
 		FROM memory_records_v2 m
 		WHERE `+confirmedWhere+`
 		ORDER BY m.updated_at DESC, m.memory_id ASC
@@ -229,7 +232,7 @@ func scanMemoryQueueItems(rows *sql.Rows) ([]MemoryReviewQueueItem, error) {
 	for rows.Next() {
 		var item MemoryReviewQueueItem
 		var kindStr, confStr, authStr, createdStr, lifecycle, category string
-		if err := rows.Scan(&item.ID, &kindStr, &item.Title, &confStr, &authStr, &createdStr, &lifecycle, &item.Revision, &item.ContentDigest, &category); err != nil {
+		if err := rows.Scan(&item.ID, &kindStr, &item.Title, &confStr, &authStr, &createdStr, &lifecycle, &item.Revision, &item.ContentDigest, &category, &item.Corrects); err != nil {
 			return nil, err
 		}
 		item.Kind = model.MemoryKind(kindStr)

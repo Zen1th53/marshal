@@ -121,7 +121,8 @@ func (s *stream) append(provider, session string, message importer.Message) (boo
 	if known {
 		return false, nil
 	}
-	text := strings.TrimSpace(hideMarshalProtocol(message.Content))
+	// A secret typed in the chat is never kept verbatim in the channel.
+	text := strings.TrimSpace(redactChatText(message.Content, nil))
 	if text == "" {
 		return false, nil
 	}

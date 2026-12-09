@@ -105,6 +105,7 @@ type MemoryEntry struct {
 	Mandatory      bool      `json:"mandatory"`
 	MandatoryClass string    `json:"mandatoryClass,omitempty"`
 	Actions        []string  `json:"actions"`
+	Corrects       string    `json:"corrects,omitempty"`
 }
 
 // MemoryRecord is one record with its body and provenance

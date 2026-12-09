@@ -106,6 +106,9 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 		switch {
 		case applied:
 			b.WriteString("MARSHAL applied it: it is the accepted architecture now. No decision is needed from you.\n")
+		case architectureMemoryChanged(applyErr):
+			w.RecordActivity(ArchitectureMemoryChangedLine)
+			b.WriteString("MARSHAL did not apply it: a memory record the owner confirmed or retired since this revision was drafted changes its rules. MARSHAL offered the owner the updated revision built on the current memory. Do not resubmit; wait for the owner's decision.\n")
 		case applyErr != nil:
 			w.logTUIError("apply the owner's architecture Accept", applyErr)
 			w.RecordActivity("Your Accept is saved, but the architecture could not be applied yet: " + architectureCause(applyErr) + " MARSHAL tries again when the Marshal sends the summary again or Marshal restarts.")
@@ -149,6 +152,11 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 	w.refreshGatesSoon()
 	w.requestRepaint()
 }
+
+// ArchitectureMemoryChangedLine is the one line the owner reads when an Accept
+// could not apply because a memory record they confirmed changed the
+// revision's rules; the updated revision is offered at once.
+const ArchitectureMemoryChangedLine = "A memory record you confirmed changed the project rules: review the updated architecture (press a)"
 
 // openArchitectureReview opens the architecture in the browser. Opening a page
 // is not a decision, so it neither arms nor confirms.

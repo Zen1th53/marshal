@@ -34,6 +34,10 @@ type MemoryOverview struct {
 type MemoryOverviewCounts struct {
 	Total      int
 	ByKindLife map[string]map[string]int
+	// ImportedSessions are earlier provider sessions Marshal imported and
+	// set aside by itself (rejected session history): not a decision of
+	// the owner, so not counted as rejected.
+	ImportedSessions int
 }
 
 type MemoryReviewQueueItem struct {
@@ -48,6 +52,9 @@ type MemoryReviewQueueItem struct {
 	Revision      int64
 	ContentDigest string
 	Category      model.MemoryCategory
+	// Corrects names the confirmed record this one replaces once the owner
+	// confirms it: a correction waiting for the owner.
+	Corrects string
 }
 
 type MemoryRecentRecalls struct {

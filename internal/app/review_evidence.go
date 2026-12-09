@@ -141,6 +141,9 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 		pause.Reason, pause.Detail = "The final check has no checker: each installed AI tool is limited or cannot take this role.", cause.Error()
 		pause.Resolutions = []string{independentCheckerResolution()}
 		data["summary"] = pause.Reason
+	} else if reason, next, code, ok := s.verificationVerdictStop(ctx, cause); ok {
+		pause.Reason, pause.Resolutions, pause.Detail, pause.Code = reason, []string{next}, cause.Error(), code
+		data["summary"] = pause.Reason
 	} else if reason, next, ok := plainContextVerificationStop(cause); ok {
 		// A bare refusal code reads as a plain sentence; the code stays in
 		// the detail and the recorded event.

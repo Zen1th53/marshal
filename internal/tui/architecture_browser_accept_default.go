@@ -43,3 +43,7 @@ func (w *Workspace) wakeMarshalAfterAccept() {}
 // applyOwnerAcceptedContract does nothing here: Community has no project
 // contract; the browser Accept itself is the acceptance.
 func (*Workspace) applyOwnerAcceptedContract(context.Context) (bool, error) { return false, nil }
+
+// architectureMemoryChanged is never true here: Community has no project
+// contract to re-base.
+func architectureMemoryChanged(error) bool { return false }

@@ -11,7 +11,12 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/store"
 )
+
+// ArchitectureApplyingAccept is the progress shown while the owner's Accept
+// is recorded but not applied yet.
+const ArchitectureApplyingAccept = "Applying your Accept"
 
 func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID string, run marshal.Run, wait *architectureDeliveryWait, observe MarshalObserver) error {
 	publish := func(progress string) {
@@ -77,6 +82,16 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 				}
 			}
 			return architectureWithdrawnStop(wait.revision)
+		} else {
+			// The owner accepted and the Accept has not applied yet: apply
+			// it now. A memory change that alters the revision offers a
+			// fresh revision, which the next pass shows for review. Only an
+			// applied Accept reads as "accepted · continuing".
+			applied, applyErr := s.runtime.ApplyOwnerAcceptedProjectContract(ctx)
+			if applied || errors.Is(applyErr, store.ErrArchitectureMemoryChanged) {
+				continue
+			}
+			text = ArchitectureApplyingAccept
 		}
 		if !found {
 			s.setOwnerWait(runID, OwnerWait{})

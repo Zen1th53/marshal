@@ -86,6 +86,9 @@ are not listed as awaiting your confirmation. You can still tombstone durable ta
 
 ### Confirming memory
 
+When nothing else waits for you, the Board's **From you** row says how many saved rules wait for
+your confirmation ("nothing urgent · 2 saved rules wait for your confirmation (3, then a)").
+
 Only owner-confirmed memory can be required by the project contract. You can confirm a record in
 three places:
 
@@ -142,6 +145,16 @@ grouped by category with counts. Use it for memory saved before owner confirm ex
 were confirmed, skipped or stale. It first shows how much of the mandatory budget the batch would
 use. If the batch would go past either cap, it refuses and writes nothing.
 
+**A rule from unconfirmed memory is a suggestion.** When an architecture rule restates a record an
+agent saved that you have not confirmed (for example "every public function has a docstring"), the
+Accept screen shows it as "Suggested (not confirmed): …" and the final check does not enforce it.
+It becomes a binding rule when you confirm that record.
+
+**The final check judges the run's change.** A rule broken only in lines the run did not change
+(an old function without a docstring, say) is reported in Activity as "Found in code this run did
+not change (not blocking delivery)" and does not stop delivery. A break in a line the run changed
+still stops it.
+
 ### Categories
 
 Every record shows one of six categories: `decision`, `requirement`, `preference`,
@@ -163,6 +176,12 @@ marshal memory remember --category=preference "Indentation" "Go code is indented
   with optional `--title=`, `--category=` and `--rationale=`) never rewrites a record. It saves a
   new owner-confirmed record that supersedes the old one. The old record becomes `superseded` and
   names its replacement.
+- **A correction from the Marshal** names the confirmed record it replaces (the `corrects`
+  parameter of `marshal_memory_candidate_submit` and `memory_remember`). Until you confirm it the
+  old rule stays in force, and the Board and the Web Board Memory tab show the new record as
+  "Correction of MEM-…". Confirming it retires the old record as `superseded` in the same step;
+  it is never recalled as active again. The Marshal states the rule itself and does not write
+  that you said or approved it.
 - **Reject** (Web Board **Reject**, `r` in the terminal Memory view, or
   `marshal memory reject MEM-… --reason=TEXT`) applies to candidates only.
 - **Tombstone** (Web Board **Tombstone**, or `marshal memory tombstone MEM-… --reason=TEXT`)
@@ -190,6 +209,21 @@ Planning and dispatch then wait until the Marshal reads `marshal_project_contrac
 again, submits the contract, and you accept it. Work that is running pauses at its next task. The
 surfaces say so before you act and in their answer. A confirmed record enters the required packet
 only after the Marshal classifies it in a submitted contract and you accept that contract.
+
+A final check that the out-of-date contract stops says so in plain words: "The project contract
+changed after you confirmed a memory record: accept the updated architecture (press a)." The final
+check always reads the contract accepted at that moment. When the Marshal has submitted the
+updated contract, the run waits for your Accept and then continues by itself.
+
+A record you confirm or retire while an architecture revision waits for your Accept never strands
+that Accept. When the change alters none of the revision's rules (a record you just confirmed, or a
+context record that went away), Marshal carries the revision onto the current confirmed memory by
+itself: the newly confirmed record is added as project context, and your Accept applies at once.
+When the change alters a rule the revision requires (a required record was retired or its text
+changed), the Accept is not applied; you read one line, "A memory record you confirmed changed the
+project rules: review the updated architecture (press a)", and the updated revision is already
+waiting for review. "Architecture accepted · continuing" appears only after an Accept applied;
+while it is being applied the run reads "Applying your Accept".
 
 An edit of a record that the accepted contract requires needs a **rebind**: the Marshal submits
 the contract again naming the new record. The answer names both records.
@@ -229,6 +263,10 @@ The governed edition has no project contract, so these changes never make a cont
   including a handoff's list of confirmed-memory titles, always travel on the command line for
   Claude Code and Codex. On a machine you share with other accounts, the only full protection is to
   keep secrets out of memory you confirm, titles included.
+- **A key typed in the chat** is not kept verbatim. The shared channel
+  (`.marshal/stream/events.jsonl`) and the chat tail a provider switch hands over replace every
+  value a secret detector recognizes (API keys, cloud and chat tokens, database URLs with a
+  password, private keys) with `[REDACTED secret]`; the rest of the message stays.
 - **A provider switch** hands the new Marshal a goal handoff. It includes a **Confirmed project
   memory** list (category, title and ID) before the open decisions. When the goal leaves no room
   for that list, or some confirmed entries cannot be listed, one line still points to
@@ -270,6 +308,10 @@ the mandatory budget that confirmed memory uses:
 ```text
 status=healthy records=N saved_candidates=N awaiting=N confirmed=N mandatory_estimate=N% schema=vN
 ```
+
+On the Board's Memory view (`3`) the header leaves out earlier provider sessions Marshal imported
+and set aside itself: they are not records you rejected, and are named as "earlier sessions kept
+as history". Each record says "saved by the Marshal" or "confirmed by you".
 
 `saved_candidates` counts candidates saved in the store. In the default edition a live MCP memory
 submission that still waits for its decision card on the Board is not counted yet; answer it on

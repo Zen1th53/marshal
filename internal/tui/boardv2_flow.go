@@ -46,9 +46,12 @@ type flowIn struct {
 	manual bool
 	// manualTurn is the owner's next command in a Manual run with nothing
 	// running (marshal_manual_turn.go), nil otherwise.
-	manualTurn      *manualTurn
-	manualStop      *manualRefusal
-	archRev         int64
+	manualTurn *manualTurn
+	manualStop *manualRefusal
+	archRev    int64
+	// memoryAwaiting is how many saved records wait for the owner's
+	// confirmation; From you names them calmly when nothing else waits.
+	memoryAwaiting  int
 	archPending     bool
 	archAnswering   bool
 	archAccepted    bool
@@ -632,6 +635,9 @@ func fromYou(in flowIn) (string, bool) {
 	if len(asks) == 0 {
 		if next := nextAsk(in); next != "" {
 			return "nothing · next ask: " + next, true
+		}
+		if in.memoryAwaiting > 0 {
+			return memoryAwaitingLine(in.memoryAwaiting), true
 		}
 		return "nothing", true
 	}

@@ -72,15 +72,17 @@ func (t *requiredArchitectureTurnTarget) recheck(ctx context.Context) error {
 }
 
 type requiredArchitectureVerdict struct {
-	Head           string `json:"head"`
-	Tree           string `json:"tree"`
-	ContractDigest string `json:"contract_digest"`
-	Assessments    []struct {
-		ObligationID string   `json:"obligation_id"`
-		Status       string   `json:"status"`
-		Reason       string   `json:"reason"`
-		EvidenceRefs []string `json:"evidence_refs"`
-	} `json:"assessments"`
+	Head           string                           `json:"head"`
+	Tree           string                           `json:"tree"`
+	ContractDigest string                           `json:"contract_digest"`
+	Assessments    []requiredArchitectureAssessment `json:"assessments"`
+}
+
+type requiredArchitectureAssessment struct {
+	ObligationID string   `json:"obligation_id"`
+	Status       string   `json:"status"`
+	Reason       string   `json:"reason"`
+	EvidenceRefs []string `json:"evidence_refs"`
 }
 
 // requiredArchitectureProcessRule tells the final compatibility assessor how
@@ -200,6 +202,20 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	if err = inputFiles.verify(); err != nil {
 		return zero, err
 	}
+	// Only the canonical obligations are judged. A rule the contract states
+	// but the final check does not enforce (one restating a memory record
+	// the owner has not confirmed) may still be assessed by the checker from
+	// the contract text; that extra assessment is not part of the verdict.
+	verdict.Assessments = canonicalArchitectureAssessments(verdict.Assessments, input.Obligations)
+	// The final check judges the goal's change: a rule broken only in lines
+	// the run did not change is a pre-existing finding, reported and not
+	// blocking delivery.
+	var preexisting []requiredArchitectureAssessment
+	if root.BaseCommit != "" && head != "" {
+		if changed, diffErr := architectureRunChangedLines(ctx, workspace, root.BaseCommit, head); diffErr == nil {
+			preexisting = markPreexistingAssessments(verdict.Assessments, changed)
+		}
+	}
 	cites := make([][]string, 0, len(verdict.Assessments))
 	for _, assessment := range verdict.Assessments {
 		cites = append(cites, assessment.EvidenceRefs)
@@ -247,8 +263,17 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	if err != nil {
 		return zero, err
 	}
+	r.reportPreexistingFindings(ctx, accepted.Contract, preexisting)
 	if completion != nil && receipt.Outcome == "COMPATIBLE" {
 		*completion = &requiredArchitectureCompletionProof{runtime: r, receipt: receipt, capture: capture, target: target}
+	} else if completion != nil && receipt.Outcome == "INCOMPATIBLE" {
+		// A verdict that does not accept: keep which obligations failed and
+		// why, so the pause names them instead of a binding problem. This
+		// proof cannot complete: its receipt is not COMPATIBLE. An UNKNOWN
+		// outcome leaves no proof at all.
+		if shortfalls := architectureShortfalls(accepted.Contract, verdict.Assessments); len(shortfalls) > 0 {
+			*completion = &requiredArchitectureCompletionProof{runtime: r, receipt: receipt, shortfalls: shortfalls}
+		}
 	}
 	return receipt, nil
 }
@@ -274,4 +299,17 @@ func (r *Runtime) runRequiredArchitectureReview(ctx context.Context, verificatio
 	cli := freshRoleCLI(provider, "")
 	cli.runtime, cli.ProjectID = r, r.ProjectIdentity()
 	return r.runRequiredArchitectureReviewWithCLI(ctx, cli, verificationID, envelope)
+}
+
+// architectureShortfalls lists the assessments that are neither PASS nor N/A,
+// in the reviewer's order, named from the accepted contract.
+func architectureShortfalls(c projectcontext.Contract, assessments []requiredArchitectureAssessment) []architectureShortfall {
+	var out []architectureShortfall
+	for _, a := range assessments {
+		if a.Status == "PASS" || a.Status == "N/A" {
+			continue
+		}
+		out = append(out, architectureShortfall{What: architectureObligationText(c, a.ObligationID), Status: a.Status, Reason: a.Reason})
+	}
+	return out
 }
