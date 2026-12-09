@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/tmux/tmuxtest"
 )
 
 // The person's opt-outs on the `marshal` command line must reach the control
@@ -15,28 +17,21 @@ import (
 // them: the server gives a new session, window or respawn its own environment,
 // not the launching client's. Uses a real tmux on an isolated socket directory.
 func TestOperatorLaunchesCarryLauncherOptOutPastRunningServer(t *testing.T) {
-	bin, err := exec.LookPath("tmux")
-	if err != nil {
-		t.Skip("tmux not installed")
-	}
+	_ = tmuxtest.New(t)
 	base, err := os.MkdirTemp("", "mxenv")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(base)
-	sock, root := filepath.Join(base, "s"), filepath.Join(base, "root")
-	for _, dir := range []string{sock, root} {
+	root := filepath.Join(base, "root")
+	for _, dir := range []string{root} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("TMUX_TMPDIR", sock)
-	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_PANE", "")
-	defer exec.Command(bin, "kill-server").Run()
 	// The server starts without the opt-outs, as a server started by an
 	// earlier launch, another project or the person's own tmux would.
-	start := exec.Command(bin, "new-session", "-d", "-s", "first", "sleep 60")
+	start := exec.Command(tmuxtest.RealBinary(), "new-session", "-d", "-s", "first", "sleep 60")
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(e, "MARSHAL_CLOUD_ENDPOINT=") && !strings.HasPrefix(e, "MARSHAL_NO_UPDATE_CHECK=") && !strings.HasPrefix(e, "MARSHAL_WEB_OPEN=") {
 			start.Env = append(start.Env, e)

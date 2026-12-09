@@ -78,7 +78,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     clear: el => { el.children.length = 0; return el; },
     button: (_, label, click) => ({ label, click }),
     decide() {},
-    kv(box, label, value) { box.appendChild({ label, value }); }, awLoad() {}, awRevision() {}, awShown: false, pending: false, teamCapabilities: () => [],
+    kv(box, label, value) { box.appendChild({ label, value }); }, awLoad() {}, awRevision() {}, awSnapshot: null, awShown: false, pending: false, teamCapabilities: () => [],
     cap: text => text, chip() {}, retryTask: () => null,
     evGet: path => new Promise((resolve, reject) => requests.push({ path, resolve, reject })),
     frame: null, teamLimitsAsked: false, settingsRecovered: true, buildReceiptWaiting: false,
@@ -118,7 +118,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     get frame() { return context.frame; },
     event(block) { context.onBlock(block); },
     offline: node('offline'), live: node('t-live'),
-    panel: node('ar-review'), note: node('ar-review-note'), loading: node('ar-review-loading'), frames,
+    panel: node('ar-review'), help: node('aw-help-btn'), note: node('ar-review-note'), loading: node('ar-review-loading'), frames,
     get iframe() { return node('ar-review-frame'); },
     dot: node('n-architecture').querySelector('.dot'), acts: node('ar-acts'), empty: node('ar-note'),
     async spend() {
@@ -189,6 +189,7 @@ test('a pending review keeps its dot when opened and loads only on Architecture'
   assert.equal(p.iframe.attrs.has('data-loading'), false);
   assert.equal(p.note.textContent, 'Review, comment and accept here.');
   assert.equal(p.dot.hidden, false);
+  assert.equal(p.help.hidden, false, 'the ? help is available while the review is open');
 
   p.navigate('#home');
   assert.equal(p.iframe.attrs.has('src'), true, 'leaving the section keeps the frame');

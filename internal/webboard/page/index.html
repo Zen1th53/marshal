@@ -421,7 +421,7 @@
         <p id="set-readonly" class="note" hidden>These settings are read-only here: this Board session cannot change them. Use <code>/marshal settings</code> in the terminal.</p>
         <p id="set-none" class="empty" hidden>No setting matches that filter.</p>
         <div id="settings-controls"></div>
-        <section class="setsec" id="setsec-appearance" aria-labelledby="h-appearance">
+        <section class="setsec" id="setsec-appearance" data-search="appearance theme light dark follow system" aria-labelledby="h-appearance">
           <div class="setsec-head"><h2 id="h-appearance">Appearance</h2><p class="muted">Light or dark for this browser. Follow system uses your device setting.</p></div>
           <div class="setlist"><div class="srow"><div class="srow-text"><h3 class="srow-label">Theme</h3><p class="srow-help">Remembered in this browser only.</p></div>
             <div class="seg wide" role="group" aria-label="Theme">
@@ -430,11 +430,11 @@
               <button id="theme-set-dark" type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
             </div></div></div>
         </section>
-        <section class="setsec" id="setsec-machine" aria-labelledby="h-machine">
+        <section class="setsec" id="setsec-machine" data-search="this computer and run version host load memory disk telemetry history" aria-labelledby="h-machine">
           <div class="setsec-head"><h2 id="h-machine">This computer and run</h2><p class="muted">Read-only facts about this machine, this run and the settings history.</p></div>
           <div id="set-facts" class="facts"></div>
         </section>
-    <section class="panel" id="report-panel" aria-labelledby="h-report">
+    <section class="panel" id="report-panel" data-search="report a problem bug build report download" aria-labelledby="h-report">
       <h2 id="h-report" class="lbl">Report a problem</h2>
       <p class="muted">Builds the same local report as <code>marshal report</code>: Marshal version, platform, settings and the last failure, with secrets, paths and names removed. Nothing is sent; you read it, then download it and share it yourself.</p>
       <div class="acts">
@@ -453,7 +453,7 @@
       </details>
     </section>
     <p><a id="docs-link" href="#settings" target="_blank" rel="noopener noreferrer">Marshal documentation</a> <span class="faint">(opens in another tab)</span></p>
-    <section class="panel" aria-labelledby="h-notyet">
+    <section class="panel" id="set-notyet-panel" data-search="terminal board machine user preferences security verify" aria-labelledby="h-notyet">
       <h2 id="h-notyet" class="lbl">In the terminal Board only, for now</h2>
       <ul id="set-notyet" class="plain muted">
         <li>Changing machine and user preferences</li>

@@ -92,7 +92,7 @@ function page(hash = '#home', arg = {}) {
     previewSetting = (...args) => globalThis.previews.push(args);
     if (globalThis.readMemory) evGet = globalThis.readMemory;
     globalThis.board = { renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
-      renderRunControls, renderManualPlanning, renderWorkControls, humaneWindow, windowTitle, headerWords, providerHealth, laneWords, workerLabel, dayName, kindWords, memStatus, renderActivity, renderTeam, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback,
+      renderRunControls, renderManualPlanning, renderWorkControls, humaneWindow, windowTitle, headerWords, providerHealth, laneWords, workerLabel, dayName, kindWords, memStatus, renderActivity, renderTeam, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback, settingLockText, settingRowsWithApplied, limitStanding, tightestLimit, memBare, ownerWaitingWords, plainText, renderHeaderLimits, tickLimits,
       setFrame(value) { frame = value; },
       routeDrawer(value) { frame = value; render = renderDrawer; applyRoute(true); } };
   })();`), context);
@@ -445,6 +445,17 @@ test('Manual goal input and chat composer match the server limit', () => {
   assert.match(html, new RegExp(`<textarea id="say-text"[^>]*maxlength="${sayMax}"`));
 });
 
+test('The goal box and Save goal live on Home only; other next steps stay on every page', () => {
+  const p = page('#work');
+  p.renderManualPlanning(capabilities('project', 'example', 'manual/goal', 'manual/plan'));
+  const labels = () => p.get('manual-planning-controls').children.map(c => c.tag + ':' + (c.textContent || c.placeholder || ''));
+  assert.deepEqual(labels(), ['button:Draft requirements and design']);
+  const h = page('#home');
+  h.renderManualPlanning(capabilities('project', 'example', 'manual/goal', 'manual/plan'));
+  assert.deepEqual(h.get('manual-planning-controls').children.map(c => c.tag), ['textarea', 'button', 'button']);
+  assert.match(css, /@media \(max-width: 719px\) \{\s*#manual-planning-controls textarea \{[^}]*height: var\(--ctl\)/, 'one line on a phone');
+});
+
 test('Task actions merge identical effects and keep provider changes available on queued tasks', () => {
   const p = page('#work/T1');
   const box = p.get('dr-acts');
@@ -726,7 +737,7 @@ test('Settings group the keys, name them in words, stage a choice and apply it f
     assert.match(text, new RegExp(heading));
   assert.match(text, /Work modeWho moves a goal/, 'a human label, then its meaning');
   assert.match(text, /work-mode/, 'the raw key stays, small');
-  assert.match(text, /Required Locked.*canonical completion requires/, 'a locked row says why');
+  assert.match(text, /Required Locked.*[Cc]anonical completion requires/, 'a locked row says why');
   assert.match(text, /Mystery key/, 'an unknown key is still shown, under Advanced');
   assert.match(p.get('set-nav').textContent, /Work mode and controlProviders and workers/);
   assert.equal(p.get('set-bar').hidden, true, 'no bar while nothing changed');
@@ -768,7 +779,7 @@ test('Settings without a writer are read-only, and no rows yet shows a waiting s
   p.renderSettings(f);
   assert.equal(p.get('set-loading').hidden, true);
   assert.equal(p.get('set-readonly').hidden, false);
-  assert.match(p.get('settings-controls').textContent, /ControlHow Marshal controls[\s\S]*cannot change this right now/);
+  assert.match(p.get('settings-controls').textContent, /ControlHow Marshal controls[\s\S]*In the terminal, run \/marshal settings control/);
 });
 
 test('Limit windows read 5h, weekly or 30d and never a count of minutes', () => {
@@ -899,4 +910,81 @@ test('The header folds to a phone summary and the theme choice also lives in Set
   assert.match(html, /id="setsec-appearance"/);
   assert.match(html, /id="aw-help-btn"[^>]*aria-label="How to use the diagram"/);
   assert.match(html, /id="ar-review-full" class="ghost strong"/);
+});
+
+test('A locked setting row says why, and where it can be changed', () => {
+  const p = page('#settings');
+  assert.match(p.settingLockText({ key: 'rework-limit' }, 'fixed at 15 minutes in this edition'), /^Fixed at 15 minutes in this edition\. In the terminal: \/marshal settings rework-limit <value>\./);
+  assert.doesNotMatch(p.settingLockText({ key: 'x', source: 'edition policy' }, 'fixed runtime policy'), /terminal/);
+  assert.match(p.settingLockText({ key: 'web-auto-open', source: 'launch environment' }, ''), /launch configuration/);
+  assert.match(p.settingLockText({ key: 'work-mode' }, ''), /between goals/);
+  assert.match(p.settingLockText({ key: 'display-theme', scope: 'user' }, ''), /run \/marshal settings display-theme <value>/);
+  assert.doesNotMatch(p.settingLockText({ key: 'k' }, ''), /cannot change this right now/);
+});
+
+test('A value the server confirmed shows at once and never flashes back to the old one', () => {
+  const p = page('#settings');
+  const applied = { 'rework-limit': { value: '4', at: 1000 } };
+  const old = [{ key: 'rework-limit', value: '2', effective: '2', next: '2' }, { key: 'control', value: 'free' }];
+  const shown = p.settingRowsWithApplied(old, applied, 2000);
+  assert.equal(shown[0].value, '4'); assert.equal(shown[0].effective, '4'); assert.equal(shown[1].value, 'free');
+  assert.equal(old[0].value, '2', 'the frame is not edited');
+  assert.ok(applied['rework-limit'], 'kept until a frame holds it');
+  const next = p.settingRowsWithApplied([{ key: 'rework-limit', value: '4' }], applied, 3000);
+  assert.equal(next[0].value, '4'); assert.equal(applied['rework-limit'], undefined);
+  const stuck = { a: { value: '9', at: 0 } };
+  assert.equal(p.settingRowsWithApplied([{ key: 'a', value: '1' }], stuck, 31000)[0].value, '1', 'an override never outlives 30 s');
+});
+
+test('One window picks the header figure, the phone summary and the Team badge', () => {
+  const p = page('#team');
+  const now = Date.parse('2026-12-01T12:00:00Z'), later = '2026-12-02T12:00:00Z';
+  const quota = (rows, extra) => Object.assign({ provider: 'codex', asOf: '2026-12-01T11:59:00Z', freshForSec: 1800, rows }, extra);
+  const full = quota([{ window: '5h', percentLeft: 100, resetsAt: later }, { window: 'weekly', percentLeft: 0, resetsAt: later }]);
+  for (const stale of [false, true]) {
+    const q = Object.assign({}, full, stale ? { stale: true } : {});
+    const st = p.limitStanding(q, now);
+    assert.equal(st.best.pct, 0, 'the weekly 0% is the tightest window, stale or not');
+    assert.equal(st.limited, true);
+    assert.equal(st.stale, stale);
+    const health = p.providerHealth({ installed: true, signedIn: true }, [q], null, now);
+    assert.match(health.text, /^Limit reached · resets at /); assert.equal(health.tone, 'bad');
+  }
+  const ok = quota([{ window: '5h', percentLeft: 58, resetsAt: later }, { window: 'weekly', percentLeft: 71, resetsAt: later }]);
+  assert.equal(p.limitStanding(ok, now).best.pct, 58);
+  assert.equal(p.limitStanding(ok, now).limited, false);
+  assert.equal(p.providerHealth({ installed: true, signedIn: true }, [ok], null, now).text, 'Ready');
+  const stale = Object.assign({}, ok, { stale: true });
+  assert.equal(p.limitStanding(stale, now).stale, true);
+  assert.match(p.headerWords(stale, p.limitStanding(stale, now).best, true, now), /5h 58% · weekly 71% left/, 'a stale reading keeps every window');
+  assert.match(p.providerHealth({ installed: true, signedIn: true }, [stale], null, now).text, /stale/);
+  // A 0% window whose reset time has passed no longer gates work.
+  const passed = quota([{ window: '5h', percentLeft: 80, resetsAt: later }, { window: 'weekly', percentLeft: 0, resetsAt: '2026-12-01T11:00:00Z' }]);
+  assert.equal(p.limitStanding(passed, now).limited, false);
+});
+
+test('Work waits in words for the owner: the Accept of the architecture, not a plan being written', () => {
+  const p = page('#work');
+  const f = firstRunFrame();
+  f.nowLine = { architecturePending: true, fromYouOK: true, fromYou: 'Accept the architecture' };
+  f.decision = null; f.paused = null; f.chat = {};
+  assert.match(p.ownerWaitingWords(f), /Accept of the architecture/);
+  f.nowLine = { fromYouOK: false, fromYou: 'Your turn: tell the Marshal the goal' };
+  assert.match(p.ownerWaitingWords(f), /waits for you/);
+  f.nowLine = { fromYouOK: true, fromYou: 'nothing' };
+  assert.equal(p.ownerWaitingWords(f), '');
+});
+
+test('Memory shows its search as soon as there is one record', () => {
+  const p = page('#memory');
+  assert.equal(p.memBare({ healthy: true, total: 0 }, []), true);
+  assert.equal(p.memBare({ healthy: true, total: 1 }, []), false);
+  assert.equal(p.memBare({ healthy: true, total: 0 }, [{ id: 'MEM-1' }]), false, 'a listed record wins over stale counts');
+  assert.equal(p.memBare(null, []), false);
+});
+
+test('Activity says the provider command in a sentence', () => {
+  const p = page('#activity');
+  assert.equal(p.plainText('Choose your planner: run `/provider use <name>`.'), 'Choose your planner: type /provider use and a provider name, for example /provider use codex.');
+  assert.doesNotMatch(p.plainText('Choose another planner with `/provider use <name>`.'), /<name>/);
 });
