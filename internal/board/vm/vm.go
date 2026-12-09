@@ -140,10 +140,10 @@ type NowLine struct {
 	VerificationNext string
 	// DeliveryBranch is the branch the run delivers to (its target), "" unknown.
 	DeliveryBranch string
-	Marshal          string
-	Work             string
-	FromYou          string
-	FromYouOK        bool // true: nothing needed (green); false: owner action (yellow)
+	Marshal        string
+	Work           string
+	FromYou        string
+	FromYouOK      bool // true: nothing needed (green); false: owner action (yellow)
 	// ChatAsked is set when FromYou is the Marshal's question in its chat:
 	// its last turn ended asking the owner something and the chat's input
 	// sits idle, so the answer is typed in the chat, not on a card.
