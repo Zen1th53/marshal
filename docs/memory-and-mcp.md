@@ -86,6 +86,9 @@ are not listed as awaiting your confirmation. You can still tombstone durable ta
 
 ### Confirming memory
 
+When nothing else waits for you, the Board's **From you** row says how many saved rules wait for
+your confirmation ("nothing urgent · 2 saved rules wait for your confirmation (3, then a)").
+
 Only owner-confirmed memory can be required by the project contract. You can confirm a record in
 three places:
 

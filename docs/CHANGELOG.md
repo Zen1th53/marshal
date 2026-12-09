@@ -8,6 +8,7 @@
 - **A key typed in the chat is not stored.** The chat tail kept for a provider switch, and the shared channel, replace a recognized secret (API keys, cloud and chat tokens, database URLs with a password) with `[REDACTED secret]`; before, some formats stayed verbatim in `.marshal/`.
 - **The Marshal can propose a correction of a confirmed rule.** It saves the new rule naming the one it replaces; the Board and Web Board show it as a correction waiting for you, and your confirmation retires the old rule. Nothing changes until you confirm.
 - **Memory view in plain words.** Earlier sessions Marshal imported and set aside itself are no longer counted as "rejected" in the Memory header; they are named as "earlier sessions kept as history". Records read "saved by the Marshal" or "confirmed by you" instead of "authority agent" and "authority operator".
+- **Saved rules waiting for you are named calmly.** When nothing else waits, the Board's From you row reads "nothing urgent · N saved rules wait for your confirmation (3, then a)" instead of "nothing".
 ## 0.7.7
 
 - **Architecture review.** A **Full screen** control (key `f`, `Esc` leaves) fills the whole window with the map and its toolbar, in the Web Board and on its own. A one-part or small drawing opens at a readable size, centred. History lists the revision waiting for your Accept instead of saying none exist. Limit windows read "30d" or "5h", not "43200m".
