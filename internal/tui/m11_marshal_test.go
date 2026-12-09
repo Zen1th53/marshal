@@ -87,6 +87,14 @@ func TestM11MarshalReturnsBeforePlanningFinishes(t *testing.T) {
 		if p := ws.marshalPanel(); p != nil && strings.HasPrefix(p.Note, "planning failed") {
 			return
 		}
+		// This project has no goal yet: the outcome is the answer that says
+		// what to do, with no panel left behind.
+		ws.mu.RLock()
+		answer := ws.answer
+		ws.mu.RUnlock()
+		if ws.marshalPanel() == nil && answer == marshalPlanNeedsGoal {
+			return
+		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("the panel never reported the planning outcome: %+v", ws.marshalPanel())

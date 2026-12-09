@@ -15,7 +15,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-const architectureContextLimit = 128 << 10
+// architectureContextLimit is the review's own state bound, so every state
+// it saves can be read back here.
+const architectureContextLimit = architecturereview.MaxStateBytes
 
 // acceptedArchitectureContext reads the owner runtime's browser review as data.
 // A worker checkout cannot substitute its own state or create an approval.
@@ -85,15 +87,18 @@ func (r *Runtime) acceptedArchitectureContext(ctx context.Context, roleRoot stri
 	}
 	defer file.Close()
 	fileInfo, err := file.Stat()
-	if err != nil || !os.SameFile(fileInfo, infos[len(infos)-1]) || fileInfo.Size() != infos[len(infos)-1].Size() || !fileInfo.ModTime().Equal(infos[len(infos)-1].ModTime()) || fileInfo.Size() > architectureContextLimit {
+	if err != nil || !os.SameFile(fileInfo, infos[len(infos)-1]) || fileInfo.Size() != infos[len(infos)-1].Size() || !fileInfo.ModTime().Equal(infos[len(infos)-1].ModTime()) {
 		return nil, model.ErrPolicyDenied
+	}
+	if fileInfo.Size() > architectureContextLimit {
+		return nil, fmt.Errorf("%w: the saved architecture is %d KB", architecturereview.ErrStateTooLarge, fileInfo.Size()/1000)
 	}
 	data, err := io.ReadAll(io.LimitReader(file, architectureContextLimit+1))
 	if err != nil {
 		return nil, fmt.Errorf("read browser architecture: %w", err)
 	}
 	if len(data) > architectureContextLimit {
-		return nil, model.ErrPolicyDenied
+		return nil, fmt.Errorf("%w: the saved architecture is over %d KB", architecturereview.ErrStateTooLarge, architectureContextLimit/1000)
 	}
 	for i, path := range paths {
 		info, err := root.Lstat(path)

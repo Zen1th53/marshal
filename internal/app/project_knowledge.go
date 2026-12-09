@@ -77,7 +77,7 @@ func (r *Runtime) ProjectKnowledge(ctx context.Context, principal authz.Principa
 	}
 	if taskID == "" && r.boundWorkerKnowledgeRoot(ctx) == "" {
 		if _, ok := ctx.Value(knowledgeBindingKey{}).(KnowledgeBinding); !ok {
-			if err := r.WaitKnowledgeIndex(ctx); err != nil {
+			if err := r.knowledgeIndexReady(); err != nil {
 				return projectknowledge.Result{}, err
 			}
 		}
@@ -128,7 +128,7 @@ func (r *Runtime) projectContextAt(ctx context.Context, principal authz.Principa
 	var index *projectknowledge.Index
 	var err error
 	if root == r.layout.Root {
-		if err := r.WaitKnowledgeIndex(ctx); err != nil {
+		if err := r.knowledgeIndexReady(); err != nil {
 			return ProjectContext{}, err
 		}
 		index, err = projectknowledge.Open(root, state)
@@ -216,10 +216,50 @@ func (r *Runtime) MarshalProjectContext(ctx context.Context, root, query string)
 	if err != nil {
 		return "", err
 	}
-	if len(data) > 128<<10 {
+	if len(data) > marshalProjectContextBudget && len(packet.BrowserArchitecture) > 0 {
+		packet.BrowserArchitecture = compactBrowserArchitecture(packet.BrowserArchitecture)
+		if data, err = json.Marshal(packet); err != nil {
+			return "", err
+		}
+	}
+	if len(data) > marshalProjectContextBudget {
 		return "", projectknowledge.ErrContextBudget
 	}
 	return strings.ReplaceAll(ProjectArchitectureRule, ".marshal/", statepath.DirName+"/") + "\nPROJECT KNOWLEDGE (current observations):\n" + string(data) + "\n", nil
+}
+
+const marshalProjectContextBudget = 128 << 10
+
+// compactBrowserArchitecture shortens the browser architecture for a
+// project-knowledge packet that would not fit: it drops the display
+// translations and reduces links read from the imports to source and
+// target. Parts, constraints, hand-written links, status, revision and
+// digests stay exactly as saved; the full view stays in the browser.
+func compactBrowserArchitecture(raw json.RawMessage) json.RawMessage {
+	var packet map[string]any
+	if json.Unmarshal(raw, &packet) != nil {
+		return raw
+	}
+	delete(packet, "display")
+	architecture, _ := packet["architecture"].(map[string]any)
+	if links, ok := architecture["connections"].([]any); ok {
+		compact := make([]any, 0, len(links))
+		for _, value := range links {
+			link, ok := value.(map[string]any)
+			if ok && link["origin"] == "extracted" {
+				compact = append(compact, map[string]any{"source": link["source"], "target": link["target"], "origin": "extracted"})
+				continue
+			}
+			compact = append(compact, value)
+		}
+		architecture["connections"] = compact
+	}
+	packet["compacted"] = "display text omitted and links read from imports shortened to source and target, to fit the context budget"
+	out, err := json.Marshal(packet)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 func (r *Runtime) bindMarshalProjectKnowledge(s *MarshalService) {

@@ -1296,12 +1296,22 @@ func ensurePrivateDirectory(path string) error {
 	}
 	return nil
 }
+
+// MaxStateBytes bounds every review file, for the review itself and for
+// every runtime reader of state.json. A state the review writes must stay
+// readable everywhere: a smaller reader limit once refused a saved, accepted
+// architecture of a few hundred parts and links as "policy denied".
+const MaxStateBytes = 1_000_000
+
+// ErrStateTooLarge refuses a write a reader would not accept.
+var ErrStateTooLarge = errors.New("architecture review is too large")
+
 func readPrivate(path string) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 1_000_000 {
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > MaxStateBytes {
 		return nil, errors.New("review file must be private, regular and bounded")
 	}
 	return os.ReadFile(path)
@@ -1313,6 +1323,9 @@ func writePrivate(path string, value any) error {
 	data, err := canonicalJSON(value)
 	if err != nil {
 		return err
+	}
+	if len(data) > MaxStateBytes {
+		return fmt.Errorf("%w: %d KB, limit %d KB; split the architecture into fewer parts and links", ErrStateTooLarge, len(data)/1000, MaxStateBytes/1000)
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".review-*.tmp")
 	if err != nil {

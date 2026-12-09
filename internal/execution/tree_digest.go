@@ -31,6 +31,15 @@ func WorkspaceTreeDigestContext(ctx context.Context, root string) (string, error
 	return workspaceTreeDigest(ctx, root, defaultWorkspaceLimits)
 }
 
+// treeDigestFormat names the digest layout. A regular file is bound by the
+// SHA-256 of its bytes, so a file whose identity and timestamps are unchanged
+// since Marshal last read it need not be read again (see digestCache).
+const treeDigestFormat = "marshal.workspace-tree.v2"
+
+// digestFileRead, when set by a test, sees every file the digest read
+// instead of taking its hash from the cache.
+var digestFileRead func(rel string)
+
 func workspaceTreeDigest(ctx context.Context, root string, limits workspaceLimits) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -45,6 +54,9 @@ func workspaceTreeDigest(ctx context.Context, root string, limits workspaceLimit
 		return "", err
 	}
 	h := sha256.New()
+	io.WriteString(h, treeDigestFormat)
+	h.Write([]byte{0})
+	cache := workspaceDigests.begin(root)
 	err = withWorkspaceFiles(ctx, root, err == nil, limits, func(s *workspaceFiles) error {
 		for _, rel := range slices.Sorted(maps.Keys(s.files)) {
 			if err := s.ctx.Err(); err != nil {
@@ -59,13 +71,13 @@ func workspaceTreeDigest(ctx context.Context, root string, limits workspaceLimit
 			fmt.Fprintf(h, "%s\x00%s\x00", filepath.ToSlash(rel), mode)
 			switch {
 			case info.Mode()&os.ModeSymlink != 0:
-				target, err := s.root.Readlink(rel)
+				target, err := s.readlink(rel)
 				if err != nil {
 					return err
 				}
 				io.WriteString(h, target)
 			case large:
-				current, err := s.root.Lstat(rel)
+				current, err := s.lstat(rel)
 				if err != nil {
 					return err
 				}
@@ -79,14 +91,25 @@ func workspaceTreeDigest(ctx context.Context, root string, limits workspaceLimit
 				}
 				fmt.Fprintf(h, "%d\x00%d\x00%d\x00%d", info.Size(), info.ModTime().UnixNano(), stat.Dev, stat.Ino)
 			case info.Mode().IsRegular():
-				if err := s.hashFile(h, rel, info); err != nil {
-					return err
+				sum, ok := cache.lookup(rel, info)
+				if !ok {
+					content := sha256.New()
+					if err := s.hashFile(content, rel, info); err != nil {
+						return err
+					}
+					content.Sum(sum[:0])
+					cache.store(rel, info, sum)
+					if digestFileRead != nil {
+						digestFileRead(rel)
+					}
 				}
+				h.Write(sum[:])
 			}
 			h.Write([]byte{0})
 		}
 		return nil
 	})
+	cache.finish(err == nil)
 	if err != nil {
 		return "", err
 	}
@@ -96,7 +119,7 @@ func workspaceTreeDigest(ctx context.Context, root string, limits workspaceLimit
 func (s *workspaceFiles) hashFile(tree io.Writer, relative string, info os.FileInfo) error {
 	changed := &WorkspaceFileChanged{Path: relative}
 	// Nonblocking open also avoids waiting on a FIFO swapped in after Lstat.
-	f, err := s.root.OpenFile(relative, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := s.openFile(relative, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK)
 	if err != nil {
 		return err
 	}
@@ -112,7 +135,7 @@ func (s *workspaceFiles) hashFile(tree io.Writer, relative string, info os.FileI
 	if err := s.copyBytes(io.MultiWriter(tree, content), f, opened.Size()); err != nil {
 		return err
 	}
-	after, err := s.root.Lstat(relative)
+	after, err := s.lstat(relative)
 	if err != nil {
 		return err
 	}
@@ -134,7 +157,7 @@ func (s *workspaceFiles) hashFile(tree io.Writer, relative string, info os.FileI
 	if err := s.copyBytes(reread, f, opened.Size()); err != nil {
 		return err
 	}
-	current, err := s.root.Lstat(relative)
+	current, err := s.lstat(relative)
 	if err != nil {
 		return err
 	}

@@ -84,6 +84,12 @@ const marshalKnowledgeRecallNote = "PROJECT KNOWLEDGE (current observations): no
 // project_context tool hits the same budget, so it names the smaller reads.
 const marshalKnowledgeOversizedNote = "PROJECT KNOWLEDGE (current observations): not included because the project's documentation is larger than one context packet. Where MARSHAL MCP tools are available, read the parts you need with project_overview, project_search and memory_recall before relying on project facts it does not state."
 
+// marshalKnowledgeIndexingNote stands in for project knowledge while the
+// first index is being built, with its progress.
+func marshalKnowledgeIndexingNote(err error) string {
+	return "PROJECT KNOWLEDGE (current observations): not included yet: " + err.Error() + ". Where MARSHAL MCP tools are available, read the parts you need with project_overview and project_search once indexing finishes; read the files themselves meanwhile."
+}
+
 // marshalRoleTurnMarker opens every noninteractive Marshal role turn
 // (planning, review, verification, permission decisions). The provider
 // records the turn in its own session history in the project folder; the
@@ -107,6 +113,9 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 			// Observed project knowledge is not mandatory context: a docs
 			// folder too large for one packet never fails the turn.
 			knowledge, err = marshalKnowledgeOversizedNote, nil
+		} else if errors.Is(err, ErrKnowledgeIndexing) {
+			// Nor does a first index still being built.
+			knowledge, err = marshalKnowledgeIndexingNote(err), nil
 		}
 		if err != nil {
 			return fmt.Errorf("Marshal project knowledge: %w", err)

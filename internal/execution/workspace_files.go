@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,10 +31,24 @@ var defaultWorkspaceLimits = workspaceLimits{entries: 50_000, bytes: 512 << 20}
 
 type WorkspaceScanLimit struct {
 	reason string
+	// timeout marks the time limit. A project-file read keeps the file
+	// hashes it finished (workspace_digest_cache.go), so asking again
+	// continues where it stopped. The size limits do not change on a retry.
+	timeout bool
 }
 
 func (e *WorkspaceScanLimit) Error() string {
 	return "This folder is too large to scan. " + e.reason + "."
+}
+
+// Advice says what to do about a limit reached while reading the project
+// files of an open project, where "open Marshal in your project folder"
+// would not help.
+func (e *WorkspaceScanLimit) Advice() string {
+	if e.timeout {
+		return "Marshal keeps the files it has already checked, so the next read continues from there; ask the planner to read the project context again."
+	}
+	return "Marshal reads the files Git tracks plus untracked files that are not ignored: list generated, downloaded or build-output folders in .gitignore so they are skipped."
 }
 
 type workspaceFiles struct {
@@ -45,6 +60,8 @@ type workspaceFiles struct {
 	includeLarge bool
 	files        map[string]os.FileInfo
 	buffer       []byte
+	dirs         []workspaceDir
+	dirOpens     int
 }
 
 // CheckWorkspaceSize uses metadata only. Before Git setup, the content budget
@@ -65,6 +82,7 @@ func withWorkspaceFiles(ctx context.Context, dir string, git bool, limits worksp
 	}
 	defer root.Close()
 	scan := &workspaceFiles{ctx: budgetCtx, root: root, limits: limits, includeLarge: use == nil && !git}
+	defer scan.closeDirs()
 	if use != nil {
 		scan.files = make(map[string]os.FileInfo)
 	}
@@ -80,7 +98,7 @@ func withWorkspaceFiles(ctx context.Context, dir string, git bool, limits worksp
 		return ctx.Err()
 	}
 	if budgetCtx.Err() != nil {
-		return &WorkspaceScanLimit{reason: "The scan reached its 10-second time limit"}
+		return &WorkspaceScanLimit{reason: "The scan reached its 10-second time limit", timeout: true}
 	}
 	return err
 }
@@ -141,8 +159,8 @@ func (s *workspaceFiles) gitFiles(dir string) error {
 	paths := bufio.NewScanner(out)
 	paths.Buffer(make([]byte, 4096), 64<<10)
 	paths.Split(splitWorkspacePath)
-	parents := make(map[string]bool)
 	seen := make(map[string]struct{})
+	var listed []string
 	for paths.Scan() {
 		if err := s.ctx.Err(); err != nil {
 			return err
@@ -162,6 +180,22 @@ func (s *workspaceFiles) gitFiles(dir string) error {
 			return err
 		}
 		seen[path] = struct{}{}
+		listed = append(listed, path)
+	}
+	if err := paths.Err(); err != nil {
+		return err
+	}
+	if err := cmd.Wait(); err != nil {
+		return err
+	}
+	// Sorted paths keep each directory's entries together, so dirRoot opens
+	// every directory once.
+	slices.Sort(listed)
+	parents := make(map[string]bool)
+	for _, path := range listed {
+		if err := s.ctx.Err(); err != nil {
+			return err
+		}
 		valid, err := s.gitParent(filepath.Dir(path), parents)
 		if err != nil {
 			return err
@@ -169,7 +203,7 @@ func (s *workspaceFiles) gitFiles(dir string) error {
 		if !valid {
 			continue
 		}
-		info, err := s.root.Lstat(path)
+		info, err := s.lstat(path)
 		if errors.Is(err, os.ErrNotExist) {
 			// Git still lists deleted tracked files. Their absence affects the
 			// digest exactly as it does for deleted untracked files.
@@ -184,10 +218,7 @@ func (s *workspaceFiles) gitFiles(dir string) error {
 			}
 		}
 	}
-	if err := paths.Err(); err != nil {
-		return err
-	}
-	return cmd.Wait()
+	return nil
 }
 
 // Git may name tracked descendants of a deleted directory, symlink, cache
@@ -208,7 +239,7 @@ func (s *workspaceFiles) gitParent(path string, checked map[string]bool) (bool, 
 	}
 	valid := false
 	if ancestor {
-		info, err := s.root.Lstat(path)
+		info, err := s.lstat(path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return false, err
 		}
@@ -238,7 +269,7 @@ func (s *workspaceFiles) skipDir(path string) (bool, error) {
 	if hostgit.DisposableCacheDir(filepath.Base(path)) {
 		return true, nil
 	}
-	_, err := s.root.Lstat(filepath.Join(path, ".git"))
+	_, err := s.lstat(filepath.Join(path, ".git"))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -249,9 +280,13 @@ func (s *workspaceFiles) walk(dir string) error {
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
-	f, err := s.root.Open(dir)
+	handle, err := s.dirRoot(dir)
 	if err != nil {
 		return err
+	}
+	f, err := handle.Open(".")
+	if err != nil {
+		return workspacePathError(err, dir)
 	}
 	defer f.Close()
 	for {
@@ -280,7 +315,7 @@ func (s *workspaceFiles) walk(dir string) error {
 				}
 				continue
 			}
-			info, err := s.root.Lstat(path)
+			info, err := s.lstat(path)
 			if err != nil {
 				return err
 			}

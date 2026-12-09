@@ -1630,13 +1630,13 @@ func (w *Workspace) marshalStart(ctx context.Context, goal string) (string, erro
 			id := uuid.NewString()
 			_, err := w.executionClient.Submit(runCtx, control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, Operation: control.MarshalPlan{Goal: goal}})
 			if err != nil {
-				w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, State: marshal.Drafting, Note: "planning failed: " + err.Error()})
+				w.marshalPlanningFailed(m, runID, "", err)
 			}
 			return
 		}
 		service, selected, note, err := w.marshalService(runCtx, runID)
 		if err != nil {
-			w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, State: marshal.Drafting, Note: "planning failed: " + err.Error()})
+			w.marshalPlanningFailed(m, runID, "", err)
 			return
 		}
 		m.mu.Lock()
@@ -1649,27 +1649,27 @@ func (w *Workspace) marshalStart(ctx context.Context, goal string) (string, erro
 		w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, Provider: selected, State: marshal.Drafting, Note: "drafting a plan… " + note})
 		if bin, findErr := project.FindBinary(selected); findErr == nil {
 			if err := w.preflightProviderAuth(runCtx, marshalChatProvider(selected), bin, nil); err != nil {
-				w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, Provider: selected, State: marshal.Drafting, Note: "planning failed: " + err.Error()})
+				w.marshalPlanningFailed(m, runID, selected, err)
 				return
 			}
 		}
 		if w.executionClient != nil {
 			if w.executionHost != nil {
 				if err := w.executionHost.BindMarshal(runID, service); err != nil {
-					w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, State: marshal.Drafting, Note: "planning failed: " + err.Error()})
+					w.marshalPlanningFailed(m, runID, "", err)
 					return
 				}
 			}
 			id := uuid.NewString()
 			_, err := w.executionClient.Submit(runCtx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, Operation: control.MarshalPlan{Goal: goal}})
 			if err != nil {
-				w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, State: marshal.Drafting, Note: "planning failed: " + err.Error()})
+				w.marshalPlanningFailed(m, runID, "", err)
 			}
 			return
 		}
 		settings, settingsErr := service.Store.GetMarshalSettings(runCtx, service.ProjectID)
 		if settingsErr != nil {
-			w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, Provider: selected, State: marshal.Drafting, Note: "planning failed: " + settingsErr.Error()})
+			w.marshalPlanningFailed(m, runID, selected, settingsErr)
 			return
 		}
 		run, err := service.StartPlanning(runCtx, runID, goal, settings.Value.Budget)
@@ -1677,12 +1677,39 @@ func (w *Workspace) marshalStart(ctx context.Context, goal string) (string, erro
 			return
 		}
 		if err != nil {
-			w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, Provider: selected, State: marshal.Drafting, Note: "planning failed: " + err.Error()})
+			w.marshalPlanningFailed(m, runID, selected, err)
 			return
 		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, selected, run, "plan drafted: "+count(len(run.Tasks), "task", "tasks")))
 	})
 	return "The Marshal is drafting a plan for: " + goal, nil
+}
+
+// marshalPlanNeedsGoal answers /marshal plan <text> (and /marshal <goal
+// text>) when there is no goal: planning works from a confirmed goal.
+const marshalPlanNeedsGoal = "There is no goal yet, so there is nothing to plan. Tell the Marshal in the chat what you want built (it writes the goal with you), or use /goal create <request>; planning starts once the goal is confirmed."
+
+// marshalPlanningFailed publishes a planning failure on the run's panel. A
+// run started before any goal existed is not a failure to keep on Home: it
+// leaves no panel (a stale "planning failed: goal contract not found" once
+// stayed beside the plan published later) and says what to do instead.
+func (w *Workspace) marshalPlanningFailed(m *marshalSession, runID, provider string, err error) {
+	if errors.Is(err, model.ErrGoalNotFound) || strings.Contains(err.Error(), model.ErrGoalNotFound.Error()) {
+		m.mu.Lock()
+		current := m.runID == runID
+		if current {
+			m.runID, m.service = "", nil
+		}
+		m.mu.Unlock()
+		if current {
+			if p := w.marshalPanel(); p != nil && p.RunID == runID {
+				w.setMarshalPanel(nil)
+			}
+			w.memoryAnswer(marshalPlanNeedsGoal, false)
+		}
+		return
+	}
+	w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, Provider: provider, State: marshal.Drafting, Note: "planning failed: " + err.Error()})
 }
 
 func (w *Workspace) marshalActive(ctx context.Context) (*marshalSession, *app.MarshalService, string, string, error) {

@@ -223,6 +223,40 @@ func TestArchitectureOpenWithoutBrowserPointsAtLink(t *testing.T) {
 	})
 }
 
+// MARSHAL_WEB_OPEN=0 keeps the browser closed: the answer never claims the
+// view opened, and it says where the link is.
+func TestArchitectureOpenKeptClosedPointsAtLink(t *testing.T) {
+	w, _ := realControlWorkspace(t, "SESSION-architecture-kept-closed", false)
+	defer w.Close()
+	origEnv, origLaunch := v2Getenv, launchArchitectureBrowser
+	t.Cleanup(func() { v2Getenv, launchArchitectureBrowser = origEnv, origLaunch })
+	v2Getenv = func(k string) string {
+		if k == "MARSHAL_WEB_OPEN" {
+			return "0"
+		}
+		return origEnv(k)
+	}
+	launchArchitectureBrowser = func(context.Context, string) error {
+		t.Error("a browser was opened with MARSHAL_WEB_OPEN=0")
+		return nil
+	}
+	m := w.marshalSession()
+	m.architectureStart = func(context.Context, string, string) (*app.ArchitectureReviewSession, error) {
+		return &app.ArchitectureReviewSession{URL: "http://127.0.0.1:12345/?token=fixture-secret-key", Done: make(chan struct{})}, nil
+	}
+	m.architectureBrowser = openArchitectureBrowser
+	w.openArchitectureReview()
+	chatWaitFor(t, "the kept-closed answer", func() bool {
+		w.mu.RLock()
+		defer w.mu.RUnlock()
+		return w.answer == architectureKeptClosed
+	})
+	assertArchitectureNotes(t, w, "Architecture view is ready; MARSHAL_WEB_OPEN=0 keeps the browser closed. The architecture card shows the link ("+w.webBoardOrigins()[0]+"/)")
+	if !w.browserOpenFailed() {
+		t.Fatal("the architecture card does not offer the link")
+	}
+}
+
 func assertArchitectureNotes(t *testing.T, w *Workspace, want string) {
 	t.Helper()
 	found := false
