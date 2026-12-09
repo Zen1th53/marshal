@@ -39,6 +39,10 @@ type AcceptedProjectContract struct {
 	Contract projectcontext.Contract
 	Version  int64
 	Digest   string
+	// OwnerAcceptedDigest is the digest the owner accepted when Marshal
+	// re-based that revision onto newer confirmed memory before it became
+	// active; empty when the owner accepted exactly Digest.
+	OwnerAcceptedDigest string
 }
 
 // ReadAcceptedProjectContract inspects immutable accepted state even when its
@@ -53,7 +57,7 @@ func (s *Store) ReadAcceptedProjectContract(ctx context.Context, project project
 	if err != nil {
 		return AcceptedProjectContract{}, err
 	}
-	return AcceptedProjectContract{c, version, digest}, nil
+	return AcceptedProjectContract{Contract: c, Version: version, Digest: digest, OwnerAcceptedDigest: ownerAcceptedDigestTx(ctx, tx, project, c.ID, c.Revision, digest)}, nil
 }
 
 type ProjectContractInventoryEntry struct {

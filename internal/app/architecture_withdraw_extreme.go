@@ -71,7 +71,7 @@ func (r *Runtime) WithdrawnReviewNote(ctx context.Context, id string, revision i
 	case errors.Is(err, projectcontext.ErrReviewPending):
 	case err != nil:
 		return "", err
-	case accepted.Digest == digest, accepted.Contract.ID == id && accepted.Contract.Revision > revision:
+	case accepted.Covers(digest), accepted.Contract.ID == id && accepted.Contract.Revision > revision:
 		return "", nil
 	}
 	if _, applying, err := r.store.ReadOwnerAcceptedProjectContract(ctx, binding); err != nil || applying {

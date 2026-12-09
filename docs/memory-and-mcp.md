@@ -196,6 +196,16 @@ changed after you confirmed a memory record: accept the updated architecture (pr
 check always reads the contract accepted at that moment. When the Marshal has submitted the
 updated contract, the run waits for your Accept and then continues by itself.
 
+A record you confirm or retire while an architecture revision waits for your Accept never strands
+that Accept. When the change alters none of the revision's rules (a record you just confirmed, or a
+context record that went away), Marshal carries the revision onto the current confirmed memory by
+itself: the newly confirmed record is added as project context, and your Accept applies at once.
+When the change alters a rule the revision requires (a required record was retired or its text
+changed), the Accept is not applied; you read one line, "A memory record you confirmed changed the
+project rules: review the updated architecture (press a)", and the updated revision is already
+waiting for review. "Architecture accepted · continuing" appears only after an Accept applied;
+while it is being applied the run reads "Applying your Accept".
+
 An edit of a record that the accepted contract requires needs a **rebind**: the Marshal submits
 the contract again naming the new record. The answer names both records.
 

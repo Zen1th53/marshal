@@ -103,7 +103,7 @@ func (r *Runtime) StartAcceptedArchitectureReview(ctx context.Context, provider,
 	if err != nil {
 		return nil, err
 	}
-	if want != "" && accepted.Digest != want {
+	if want != "" && !accepted.Covers(want) {
 		return nil, errors.New("The accepted architecture changed; look again.")
 	}
 	language, err := r.ApprovedMarshalLanguage()
