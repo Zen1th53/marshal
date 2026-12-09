@@ -94,6 +94,12 @@ Closing the terminal window does not stop a run: Marshal keeps running in its tm
 - Task outputs, events, and candidate memories are preserved in `.marshal/state.db`.
 - Unfinished task branches remain in their temporary worktrees.
 
+After a crash or kill, run `marshal` again in the project. Recovery keeps the
+uncommitted work of interrupted builds in their checkouts and shows the paths
+on the Board, and it pins committed work. The interrupted task is queued to
+build again. An Auto run then continues by itself; in Manual, confirm the next
+build when the Board offers it.
+
 A major plan amendment redoes a merged or cancelled task only when it changes
 that task's definition and assigns a newer artifact revision. Unchanged terminal
 tasks keep their state. The store also requires a newer plan version before
@@ -456,6 +462,9 @@ Review the drawing there and select **Accept architecture**.
 
 If the Web Board says the link was already used, press `a` again for a
 fresh architecture link. Use `w` for a fresh link to the Web Board home.
+If a Board link that was already used is refused and the page's actions pause,
+press `w` in the terminal and open the fresh link to restore access; a link
+from an earlier Board no longer works.
 
 ## Antigravity (`agy`) Is Not Signed In
 
@@ -477,9 +486,14 @@ Marshal keeps a project's tasks and history in its `.marshal` folder. If you
 copy the repository with that folder inside it, both copies carry the same
 project identity. `marshal doctor` reports when the original still holds it.
 
-To continue in the copy with the existing tasks, close Marshal in the original
+To keep the copy as a separate project beside the original, run
+`marshal state adopt` in the copy. The original is not changed.
+
+If you moved the whole project and the old location is gone, run `marshal` in
+the new folder. It reopens the project with its existing tasks and history. To
+confirm the move without opening the Board, run `marshal state adopt` there.
+
+To continue in the copy instead of the original, close Marshal in the original
 folder, including any background daemon. Move the original folder's `.marshal`
 to a backup location outside both repositories. Then run `marshal` in the copy.
-It adopts the new location and opens the existing project and tasks. If you
-moved the entire project and the old location is gone, run `marshal` in the
-new location directly.
+It adopts the new location and opens the existing project and tasks.

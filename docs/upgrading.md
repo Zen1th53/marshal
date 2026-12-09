@@ -8,8 +8,21 @@
 - In Manual, worker tasks for the same goal stay in one run. Use the Board's
   return action or `/marshal return <task> <reason>` to send work back.
 - If Marshal is killed, run `marshal` again in the project to recover the
-  session. Recovery discards uncommitted work from an interrupted build and
-  keeps committed work. The interrupted task is queued to build again.
+  session. Recovery keeps the uncommitted work of interrupted builds in their
+  checkouts and shows the paths on the Board. It pins committed work. The
+  interrupted task is queued to build again. An Auto run then continues by
+  itself; in Manual, confirm the next build when the Board offers it.
+- Tasks that edit the same file run one after another. When a reviewer or the
+  final checker cannot run, Marshal moves the check to another provider; if
+  none is left, the paused card lists what you can do (wait, enable a provider,
+  or `/marshal settings cross-review off` with your approval). See
+  [provider limits](providers.md#handling-provider-limits-and-failover).
+- `/marshal close` on a paused run closes it without delivering and keeps the
+  work on the run's integration branch. `/marshal web copy` copies a fresh
+  Web Board link. If a used Board link is refused, press `w` in the terminal
+  and open the fresh link.
+- If you moved the whole project and the old location is gone, run `marshal` in
+  the new folder to reopen it with its tasks and history.
 - While the terminal Board asks for a work mode, use `a` or `A` for Auto and
   `m` or `M` for Manual.
 

@@ -14,12 +14,12 @@ available, but the same provider can be used in a new session.
 
 ## Can I just tell it what to do, without the whole pipeline?
 
-Yes. Choose **Manual** when the project asks for the work mode (`Shift+M`).
+Yes. Choose **Manual** when the project asks for the work mode (`m` or `M`).
 In the default edition the Marshal chat is then as free as plain Claude Code or
 Codex: it keeps the provider's own tools and permission prompts and does plain
 orders itself ("fix this line", "run the tests", "commit"). Ask for a worker
-when you want one; each worker order is its own run, and several build side by
-side. "merge order-1" puts an order on your branch. Asking for one function
+when you want one; worker orders for one goal join one run, and several build side by
+side. "merge order-1" merges an order, and the last task to merge puts the work on your branch. Asking for one function
 (architecture, tasks, build, review, merge, final check, close) runs just that.
 Nothing is forced, and nothing is pushed unless you ask. See
 [Working in Manual](getting-started.md#working-in-manual). Auto mode and the

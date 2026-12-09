@@ -274,6 +274,14 @@ reports the error and displays the classic drawing.
 The **Builder** picker uses the same provider limit readings as the Web Board
 header and **Team**. Open the part to see the latest reported figure.
 
+To write to the Marshal from the review, select a part or connection and, in
+its panel, choose **Comment** or **Change request** in the request type list
+(nothing is chosen at first; submitting without a choice says "Choose Comment
+or Change request first."), write your text under **Write to Marshal** and
+choose **Submit to Marshal**. When the Marshal answers with a question, the panel shows **Answer
+questions**: write your answer and choose **Send answer**. The answer continues
+the same request and keeps its type.
+
 The review shows the Marshal's reply in the part panel. On a review built from
 the project summary, Manual sends your request into the provider's terminal
 once per submission. In the docked chat or in Auto, Marshal sends one reminder
@@ -390,10 +398,16 @@ own CLI. When you ask for a worker, a worker starts on a new task in its own
 run, even while other orders build. A named function, such as architecture,
 review or merge, runs on its own.
 
-**Merge.** A merge puts the order's work on your branch; review and close are
-optional. A built order's **From you** line reads "is built: merge it to put
-it on your branch (a review first is optional)", and the Web Board offers
-**Integrate** on a hand-in too.
+**Merge.** Worker orders for one goal share one run. A merge puts the order's
+work on your branch when it is the run's last open task; otherwise it lands on
+the run's integration branch and the run is delivered when its last task
+merges. Review and close are optional. A built order's **From you** line
+reads "is built: merge it to put it on your branch (a review first is
+optional)", or "merge it into the run's integration branch" while other tasks
+are open, and the Web Board offers **Integrate** on a hand-in too. To send a
+hand-in back, use the action palette or `/marshal return <task> <reason>`; the
+reason carries into the rework. `/marshal close` on a paused run closes it
+without delivering and keeps the work on the integration branch.
 
 **No guard and no typed requests.** In Manual no guard card asks you to keep
 or undo changed files, and decision requests wait in the Board inbox instead

@@ -92,8 +92,8 @@ access does not count as ready.
 ### Choose Auto or Manual
 
 A new project asks once how Marshal runs your goals. Home shows a
-`Work mode:` line that starts `[A] Auto · [M] Manual`, and the header says
-"choose mode" until you pick. Press `Shift+A` or `Shift+M`, or use the Auto and
+`[a/A] Auto · [m/M] Manual` prompt, and the header says
+"choose mode" until you pick. Press `a` or `A` for Auto, `m` or `M` for Manual, or use the Auto and
 Manual buttons on the Web Board's Home. `/marshal settings work-mode <auto|manual>`
 sets it too. The first press sets the mode, even while the "Who plans?" picker
 is still open. The header then shows `Auto` or `Manual`, and the Marshal chat
@@ -224,7 +224,7 @@ marshal
 ```
 
 Answer the setup question, keep or choose who plans (section 3), then press
-`Shift+M`. The header shows `Manual`, and the Marshal chat starts, briefed for
+`m` or `M`. The header shows `Manual`, and the Marshal chat starts, briefed for
 Manual. Press `Enter` (or `F11`) to open it: it docks on the left, in the
 provider's own interface (Claude Code, Codex, Antigravity or OpenCode). `F11`
 switches between the chat and the Board.
@@ -257,9 +257,9 @@ agent, ask for a worker:
 
 The Marshal writes one task from your order. Only what to do is required; a
 missing title, criterion, file list or check is filled in. The order becomes
-its own run with one task, named `order-1`, and a worker starts on it at once
-in its own Git worktree. Ask again and `order-2` builds side by side: orders
-never wait for each other.
+a task named `order-1` in the run for your goal, and a worker starts on it at
+once in its own Git worktree. Ask again and `order-2` joins the same run and
+builds side by side: orders do not wait for each other.
 
 Press `F11` to go to the Board and watch: `r` opens the Run page with one row
 per worker. No provider check runs before the build. If a build cannot start,
@@ -269,8 +269,9 @@ the chat's answer and the Board's *From you* line say why and what fixes it.
 
 When the worker has handed in, the top line says `YOUR TURN`. *From you* says
 "order-1 is built: merge it to put it on your branch (a review first is
-optional)" and names the key: `y merge order-1`. The Board cuts a long line
-with `…`.
+optional)" and names the key: `y merge order-1`. While other tasks of the run
+are open, it says "merge it into the run's integration branch" instead. The
+Board cuts a long line with `…`.
 
 Do one of these:
 
@@ -279,8 +280,11 @@ Do one of these:
   ⏎ does it". Press `Enter` a moment later.
 - Type `/marshal merge order-1` on the Board.
 
-The merge puts the order's work on your branch as it is now, even if you
-committed in the meantime. If your branch changed the same files, the merge
+A merge puts the order's work on your branch as it is now, even if you
+committed in the meantime, when it is the last open task of the run. While other
+orders of the run are still open, the merge lands on the run's integration
+branch and the reply says so; the run is delivered to your branch when its last
+task merges. If your branch changed the same files, the merge
 stops, says so and changes nothing; sort that out and merge again. Nothing is
 pushed. A review first is optional: say `review order-1`. If Marshal cannot
 complete the review, it tells you it skipped the review and you can still
@@ -314,6 +318,11 @@ Manual build, review, merge, final check and delivery attempts show their
 status and deadline in Run → Activity. Press `Shift+X` to stop the running
 attempt, or use **Stop** in the Web Board task details or **Stop Manual
 attempt** on Home or Work.
+
+`/marshal return <task> <reason>` sends a hand-in back to its worker with your
+reason (also in the action palette on the terminal Board); the reason carries
+into the rework. On a paused run, `/marshal close` closes the run without
+delivering: the finished work stays on the run's integration branch.
 
 `/marshal stop` stops every order. Every command and Web Board button is listed
 in [Manual planning](how-it-works.md#manual-planning).

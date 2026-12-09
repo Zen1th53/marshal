@@ -283,6 +283,22 @@ If an AI provider encounters rate limits, billing caps, or network errors during
 3. If an alternate verified provider is available, Marshal reassigns pending tasks according to the approved plan.
 4. If no eligible provider remains, the run pauses and the Board shows the **paused** card (`o` opens it): `Enter` moves the tasks to a provider with room or waits for one, `w` and then `Enter` waits for the reset, `d` shows the raw error, and `x` and then `Enter` a moment later stops the run.
 
+### A reviewer or final checker that cannot run
+
+When a reviewer or the final checker cannot run (out of credits, over its limit,
+or refused by its CLI), Marshal moves that check to another provider that is
+switched on, installed and has room, and records the move in Activity. A
+review move never goes back to the task's own worker provider or to one that
+already failed this check. If no provider is left, the run pauses and the paused card lists what you can do:
+
+- wait until the provider's limit frees or it is signed in again, then press
+  `y` (`/marshal resume`);
+- enable an installed provider that is turned off, for example
+  `/marshal settings codex-enabled on`, then press `y`;
+- lower the guarantee for this run only with `/marshal settings cross-review off`
+  and approve the change when asked. The task then merges without an
+  independent review.
+
 ## Antigravity as the Marshal
 
 Started with `marshal agy`, Antigravity leads the project with the same tools
@@ -314,9 +330,30 @@ why.
 
 The top row shows what each provider reports, never a guess:
 
-- **Codex** — % left and reset time from its last session, marked with its age.
-- **Claude** — % left of the 5-hour and weekly windows and when they reset, from
-  the `rate_limit_event` Claude Code prints while Marshal runs it.
+- **Codex** — % left and reset time, marked with the time they were read.
+  Marshal shows the session log and cached readings. For a home that may be
+  refreshed, it asks the local `codex app-server` (`account/rateLimits/read`)
+  automatically and when you press **Refresh limits**. Codex handles the
+  sign-in and the request to its servers.
+- **Claude** — % left of the 5-hour and weekly windows and when they reset.
+  Marshal reads them from Anthropic's Claude subscription usage service
+  periodically and after Claude workers
+  finish. The sign-in token comes from `CLAUDE_CODE_OAUTH_TOKEN` when it is set.
+  Otherwise, on macOS, Marshal tries the `Claude Code-credentials` Keychain
+  entry (with a directory-specific suffix when a credential directory is set)
+  and then `.credentials.json`; on Linux it reads `.credentials.json`. The
+  credential directory is `~/.claude`, or the one named by
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR`, else `CLAUDE_CONFIG_DIR`. If the service
+  cannot be reached, the row says why. With an API key, a proxy base URL,
+  Bedrock, Vertex or Foundry in use, Claude reports no subscription limits.
+- **OpenCode** — the Go allowance, from the OpenCode Go usage service, or from
+  OpenCode Console's when the credential has a selected workspace.
+  Marshal opens the `credential` table of `opencode.db` read-only (the file
+  named by `OPENCODE_DB`, otherwise in `$XDG_DATA_HOME/opencode` or
+  `~/.local/share/opencode`). When that table is missing it uses the older
+  `auth.json` in the same folder. `OPENCODE_AUTH_CONTENT` replaces the file
+  lookup, and the keys `OPENCODE_GO_API_KEY`, then `OPENCODE_API_KEY`, are the
+  last fallback.
 - **agy** — % left and reset time of each quota group (Gemini, Claude and GPT,
   Gemini 4 Argon; 5-hour and weekly), from `agy -p /usage`. When agy cannot
   answer, the row falls back to which model families it offers and which ones
@@ -327,7 +364,7 @@ The top row shows what each provider reports, never a guess:
 
 Each account is named by its label, its plan and its email, half-masked
 (`~/.codex-2 · Team · dev…@example.com`). The full email is never shown,
-logged or stored, and no token is read. A home whose directory name holds an
+logged or stored, and no token is ever shown. A home whose directory name holds an
 email shows it half-masked too (`~/.codex-dev…@example.com`), and a local
 part of one character shows none of it (`…@example.com`).
 
@@ -358,8 +395,8 @@ part of one character shows none of it (`…@example.com`).
   never an email or a token.
 - **Claude plan.** From `.claude.json`'s `oauthAccount`: `planDisplayName`,
   else the organization type (`claude_max` is `Max`), else the rate-limit
-  tier. The email is masked as it is read. No name, organization name,
-  credential or Keychain entry is read.
+  tier. The email is masked as it is read. No name or organization name
+  is read, and this plan lookup reads no credential or Keychain entry.
 - **agy and OpenCode** report no plan or email locally, so none is shown. agy
   keeps no plan in a file, and its email appears only in internal logs.
   OpenCode keeps its email beside its tokens.
