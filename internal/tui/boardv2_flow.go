@@ -636,16 +636,19 @@ func archFromYou(in flowIn) string {
 	return architectureAcceptLine(in.archRev)
 }
 
-// planApprovalWaiting reports whether the plan approval waits for the owner:
-// a plan gate or a plan approval request in the inbox.
+// planApprovalWaiting reports whether the plan approval really waits for
+// the owner: a plan gate, a plan approval request in the inbox in Manual,
+// or, in Auto (where the Marshal approves its own plans), only an approval
+// with reduced review that the owner must choose.
 func planApprovalWaiting(in flowIn) bool {
 	for _, g := range in.v.gates {
 		if g.kind == decisionPlan && !g.sent {
 			return true
 		}
 	}
+	manual := in.manual || in.hasRun && in.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
 	for _, it := range in.v.board.Inbox {
-		if isPlanApproval(it) || it.PlanReviewChoice() {
+		if it.PlanReviewChoice() || manual && isPlanApproval(it) {
 			return true
 		}
 	}
@@ -1175,6 +1178,9 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 		e.Kind, e.Tone, e.Text = "plan", vm.ToneInfo, subject+" started"
 	case events.EventTypeMarshalEscalated:
 		e.Kind, e.Tone, e.Text = "error", vm.ToneBad, subject+" stuck"
+		if l.Word == boardmodel.OwnerClosedWord {
+			e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, l.Word
+		}
 	case events.EventTypeMarshalTaskCancelled:
 		e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, subject+" cancelled"
 	case events.EventTypeMarshalPlanApproved:

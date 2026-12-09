@@ -23,6 +23,9 @@ var infraFailureKinds = []struct {
 	// A mutation lease that ran out is Marshal's own time bound on the
 	// attempt, not the provider failing: checked before every provider kind.
 	{workerLeaseExpired, []string{"execution lease expired"}},
+	// Marshal itself stopped (quit, crash, restart) while the worker ran:
+	// neither the provider nor the work failed.
+	{workerInterruptedByStop, []string{workerInterruptedCause}},
 	// The worker's stdio connection to Marshal's own MCP server broke. Like
 	// a lease expiry it is not the provider's fault.
 	{marshalToolsLost, []string{marshalToolsLostMarker}},
@@ -59,6 +62,14 @@ func classifyInfraFailure(text string) (kind, reason string) {
 // ran out before it handed in.
 const workerLeaseExpired = "task time ran out"
 
+// workerInterruptedByStop is the failure kind of an attempt cut short
+// because Marshal stopped while the worker ran; workerInterruptedCause is
+// the cause recovery records for it.
+const (
+	workerInterruptedByStop = "worker interrupted when Marshal stopped"
+	workerInterruptedCause  = "worker interrupted by restart"
+)
+
 // marshalToolsLost is the failure kind of a worker whose connection to
 // Marshal's MCP tools broke.
 const marshalToolsLost = "connection to Marshal's tools lost"
@@ -74,7 +85,7 @@ const terminalHostSlow = "Marshal's terminal was slow"
 // "quota" it still has.
 func infraKindCoolsProvider(kind string) bool {
 	switch kind {
-	case workerLeaseExpired, marshalToolsLost, terminalHostSlow, "worker process failure", platformUnsupported, providerAuthFailure:
+	case workerLeaseExpired, workerInterruptedByStop, marshalToolsLost, terminalHostSlow, "worker process failure", platformUnsupported, providerAuthFailure:
 		return false
 	}
 	return true
@@ -116,6 +127,8 @@ func plainInfraKind(kind string) string {
 		return "crash"
 	case workerLeaseExpired:
 		return "the task's time ran out"
+	case workerInterruptedByStop:
+		return "interruption"
 	case marshalToolsLost:
 		return "lost connection to Marshal's tools"
 	case terminalHostSlow:

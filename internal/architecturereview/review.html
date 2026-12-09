@@ -163,7 +163,7 @@ function contextIds(){const a=shown().architecture,keep=new Set(a.components.fil
 for(const id of [...keep])for(let up=object('component',id)?.parent;up;up=object('component',up)?.parent)keep.add(up);return keep;}
 // state.revision counts review-state updates; the contract revision is source_contract.revision.
 function contractRevisions(){const s=shown(),contract=Number(s.architecture?.source_contract?.revision)||null,base=baseRevision(s)??(contract?contract-1:Math.max(0,Number(s.revision)-1)),revision=selectedHistory!==null?s.revision:(contract??Number(base)+1);return {base,revision};}
-function revisionText(){const s=shown(),{base,revision}=contractRevisions();return (s.approved||s.current||s.read_only||selectedHistory!==null?t('revision_current'):t('revision_proposed')).replace('{base}',base).replace('{rev}',revision);}
+function revisionText(){const s=shown(),{base,revision}=contractRevisions(),current=s.approved||s.current||s.read_only||selectedHistory!==null;return (current?t('revision_current'):Number(base)>0?t('revision_proposed'):t('revision_proposed').replace('{base} → ','')).replace('{base}',base).replace('{rev}',revision);}
 function buildMark(item){const live=progress&&(selectedHistory===null||Number(shown().revision)===progress.revision)?progress.components[item.id]:'';const mark=item.conformance||shown().conformance?.components?.[item.id]||live;return ['differs','failed','differs from the architecture'].includes(mark)?t('differs'):mark==='built'||item.built===true?t('built'):'';}
 function showChangeDetail(){
 const panel=$('change-detail');panel.replaceChildren();panel.hidden=true;

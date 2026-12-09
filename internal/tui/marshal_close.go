@@ -61,10 +61,15 @@ func (w *Workspace) marshalCloseTriage(ctx context.Context, m *marshalSession, s
 	switch run.State {
 	case marshal.Closed:
 		m.disarmClose()
+		if w.nextGoalStarted() {
+			// The last run is closed and the owner's next goal is being
+			// settled: that goal has nothing to close yet.
+			return w.nothingStartedLine(), true, nil
+		}
 		return "Nothing to close: the last run is already closed.", true, nil
 	case marshal.Drafting:
 		m.disarmClose()
-		return "Nothing to close yet: no work has started. When the plan is ready, approve it with y on the Board.", true, nil
+		return w.nothingStartedLine(), true, nil
 	}
 	if w.executionClient != nil {
 		// The execution host decides; its refusal reaches the panel.
@@ -127,6 +132,17 @@ func (w *Workspace) closeWaitingRun(ctx context.Context, m *marshalSession, serv
 		}
 	}
 	return w.marshalCloseUndelivered(ctx, m, service, runID, provider)
+}
+
+// nothingStartedLine answers /marshal close for a goal whose work has not
+// started. Only where the owner approves the plan does it point at that key;
+// in Auto the Marshal approves its own plan, so the line says only that
+// nothing started.
+func (w *Workspace) nothingStartedLine() string {
+	if w.manualModeSeen.Load() || ownerPlanGate {
+		return "Nothing to close yet: no work has started. When the plan is ready, approve it with y on the Board."
+	}
+	return "Nothing to close yet: no work has started for this goal."
 }
 
 // buildingTask names what a worker builds while blocker runs ("task X"),

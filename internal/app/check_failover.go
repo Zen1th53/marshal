@@ -284,32 +284,60 @@ const DeliveryNotDelivered = "not_delivered"
 // the target branch is untouched and a new goal can start. It returns the
 // integration branch and the target branch for the message to the owner.
 func (s *MarshalService) CloseUndelivered(ctx context.Context, runID string) (integration, target string, err error) {
+	closed, err := s.CloseUndeliveredDetail(ctx, runID)
+	return closed.Integration, closed.Target, err
+}
+
+// UndeliveredClose is what closing a run without delivering left behind.
+type UndeliveredClose struct {
+	// Integration is the run's integration branch: it keeps the merged work.
+	Integration string
+	// Target is the branch the run would have delivered to; it is unchanged.
+	Target string
+	// WithdrawnRevision is the architecture revision whose Accept the run's
+	// delivery waited for and that the close withdrew, 0 for none.
+	WithdrawnRevision int64
+}
+
+// OwnerClosedReason is the reason recorded when the owner closes a run
+// without delivering: the Board shows it as the run closed, not delivered.
+const OwnerClosedReason = "run closed without delivery"
+
+// CloseUndeliveredDetail is CloseUndelivered with what the close left
+// behind. A run closed at its final check (it waited for the owner's Accept
+// of an architecture revision) also withdraws that revision, the way an
+// abandoned revision is withdrawn: it no longer waits for the owner, it
+// stays in the proposal history as expired, and the next goal drafts its
+// own revision against the accepted architecture.
+func (s *MarshalService) CloseUndeliveredDetail(ctx context.Context, runID string) (UndeliveredClose, error) {
+	var out UndeliveredClose
 	if id := s.ActiveExecution(runID); id != "" {
-		return "", "", errors.New("the run is still executing; stop it first, then close it")
+		return out, errors.New("the run is still executing; stop it first, then close it")
 	}
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
-		return "", "", err
+		return out, err
 	}
 	if run.State == marshal.Closed {
-		return "", "", errors.New("this run is already closed")
+		return out, errors.New("this run is already closed")
 	}
 	paused := run.State == marshal.AwaitingUser && run.Pause != nil
 	if !paused && !StoppedRunState(run.State) {
-		return "", "", errors.New("run is not paused")
+		return out, errors.New("run is not paused")
 	}
 	if !paused {
 		for _, t := range run.Tasks {
 			if s.dispatchLive(runID, t.PlanTaskID) {
-				return "", "", errors.New("a worker of task " + t.PlanTaskID + " is still running; stop it first, then close the run")
+				return out, errors.New("a worker of task " + t.PlanTaskID + " is still running; stop it first, then close the run")
 			}
 		}
 	}
 	if err = unfinishedMarshalOperation(run); err != nil {
-		return "", "", err
+		return out, err
 	}
-	integration = integrationBranch(runID, run)
-	target = run.TargetRef
+	atFinalCheck := run.State == marshal.Verifying
+	out.Integration = integrationBranch(runID, run)
+	out.Target = run.TargetRef
 	reason := "the owner closed the run before delivery"
 	if run.Pause != nil {
 		reason = run.Pause.Reason
@@ -319,13 +347,20 @@ func (s *MarshalService) CloseUndelivered(ctx context.Context, runID string) (in
 	run.DeliveryKind = DeliveryNotDelivered
 	ctx = context.WithoutCancel(ctx)
 	if err = s.save(ctx, runID, run, rev); err != nil {
-		return "", "", err
+		return out, err
 	}
 	if s.runtime != nil {
 		_, _ = s.runtime.CloseRunApprovals(ctx, runID, run, "marshal run closed without delivery", s.clock())
 	}
-	return integration, target, s.record(ctx, runID, "", events.EventTypeMarshalEscalated, map[string]any{
-		"role": "owner", "reason": "run closed without delivery", "summary": "The owner closed the run without delivering. The work stays on " + integration + ".",
-		"detail": boundedRedacted(reason, runNoticeDetailLimit), "integration_branch": integration, "counted": false,
-	})
+	data := map[string]any{
+		"role": "owner", "reason": OwnerClosedReason, "summary": "The owner closed the run without delivering. The work stays on " + out.Integration + ".",
+		"detail": boundedRedacted(reason, runNoticeDetailLimit), "integration_branch": out.Integration, "counted": false,
+	}
+	if atFinalCheck {
+		if withdrawn, werr := s.withdrawRevisionOnClose(ctx); werr == nil && withdrawn > 0 {
+			out.WithdrawnRevision = withdrawn
+			data["withdrawn_revision"] = withdrawn
+		}
+	}
+	return out, s.record(ctx, runID, "", events.EventTypeMarshalEscalated, data)
 }

@@ -209,7 +209,13 @@ func TestMarshalCloseDraftingRun(t *testing.T) {
 	m.service, m.runID, m.provider = service, "RUN-draft", provider
 	m.mu.Unlock()
 	reply, err := ws.marshalClose(ctx)
-	if err != nil || !strings.HasPrefix(reply, "Nothing to close yet: no work has started.") {
-		t.Fatalf("close drafting run: %q %v", reply, err)
+	// Auto approves its own plan, so the answer does not send the owner to
+	// a plan approval that is not theirs.
+	want := "Nothing to close yet: no work has started for this goal."
+	if ownerPlanGate {
+		want = "Nothing to close yet: no work has started. When the plan is ready, approve it with y on the Board."
+	}
+	if err != nil || reply != want {
+		t.Fatalf("close drafting run: %q %v, want %q", reply, err, want)
 	}
 }

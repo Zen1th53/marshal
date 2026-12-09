@@ -175,7 +175,7 @@ func (w *Workspace) InitTmux(root ...string) {
 	// briefed for the mode the owner picks (afterWorkModeChoice).
 	w.afterLaunchCheck(func() { w.startChatAfterWorkModeChoice(projectRoot) })
 	if err := w.reconcileStartupDock(context.Background()); err != nil {
-		w.RecordActivity("Marshal dock: " + err.Error())
+		w.noteDockError(err)
 	}
 }
 
@@ -212,8 +212,15 @@ func (w *Workspace) launchMarshalChatAtStart(ctx context.Context, projectRoot st
 	}
 	if w.runtime != nil && tmux.IsInsideTmux() {
 		if _, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)); err != nil && ctx.Err() == nil && !isProviderAuthError(err) {
-			w.RecordActivity("Marshal chat: " + err.Error())
-			w.reportMarshalStartFailure(err)
+			if busyResuming(err) {
+				// The run is already being continued (the chat's own resume
+				// or the automatic one got there first): this second
+				// attempt has nothing to do and is not news for the owner.
+				w.logTUIError("Marshal chat start during a resume", err)
+			} else {
+				w.RecordActivity("Marshal chat: " + err.Error())
+				w.reportMarshalStartFailure(err)
+			}
 		}
 	}
 	// The chat's start continues an interrupted run it recovers; when it did
@@ -3187,4 +3194,15 @@ func (w *Workspace) cancelSupersededTaskLanes(ctx context.Context, planID string
 			w.RecordActivity("Cancelled task lane " + lane.RunID + " of a superseded plan")
 		}
 	}
+}
+
+// busyResuming reports whether err refuses an operation only because a
+// resume of the run is already running.
+func busyResuming(err error) bool {
+	var refusal *marshal.RefusalError
+	if !errors.Is(err, errMarshalBusy) || !errors.As(err, &refusal) {
+		return false
+	}
+	b := refusal.Receipt.Blocker
+	return b != nil && b.Kind == "resume"
 }
