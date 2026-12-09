@@ -164,9 +164,11 @@ type Options struct {
 	RequireLifecycleOwner bool
 	// KnowledgeReadOnly is used by bound query children; their owner prepares indexes.
 	KnowledgeReadOnly bool
-	// DeferKnowledgeIndex skips synchronous project knowledge indexing during
-	// OpenWithOptions so interactive UIs can paint first and build the index in
-	// the background via StartKnowledgeIndex.
+	// DeferKnowledgeIndex skips project knowledge indexing during
+	// OpenWithOptions, including for a relocated project: the folder is not
+	// read, hashed or indexed at open. The index is built in the background
+	// only when a function needs it (StartKnowledgeIndex, WaitKnowledgeIndex
+	// or a project knowledge/context read).
 	DeferKnowledgeIndex bool
 	// DeferMemoryProjections builds the derived memory indexes on first recall.
 	DeferMemoryProjections bool
@@ -266,8 +268,8 @@ type versionDocument struct {
 
 type BootstrapOptions struct {
 	// DeferKnowledgeIndex skips synchronous project knowledge indexing during
-	// bootstrap so interactive first-start flows can paint the Board first and
-	// build the index in the background.
+	// bootstrap so interactive first-start flows can paint the Board first;
+	// the index is built later, only when a function needs it.
 	DeferKnowledgeIndex bool
 }
 
@@ -329,7 +331,7 @@ func BootstrapWithOptions(ctx context.Context, root string, options BootstrapOpt
 	// before anything reads it, so the first open has nothing to report.
 	_, _ = auth.RepairStatePermissions(layout.RuntimeDir)
 	if !options.DeferKnowledgeIndex {
-		if err := ensureProjectKnowledge(ctx, layout); err != nil {
+		if err := buildProjectKnowledge(ctx, layout); err != nil {
 			return project.Layout{}, err
 		}
 	}
@@ -484,12 +486,34 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 	previousRoot := identity.Repository
 	relocated := previousRoot != "" && previousRoot != layout.Root
 	if !options.KnowledgeReadOnly {
-		// Keep the old database location until the index has been reattached.
-		// Both steps can safely be retried if the first open is interrupted.
-		if options.DeferKnowledgeIndex && (!relocated || ownerLock == nil) {
-			rt.knowledge = newKnowledgeIndexState("")
-		} else if err := ensureProjectKnowledge(ctx, layout, previousRoot); err != nil {
-			return nil, err
+		// The database's old folder is replaced only once the index can still
+		// be reattached: a synchronous open reattaches it first; a deferred
+		// open (the Board, MCP) never reads the project folder here and
+		// instead records the old folder beside the index, so the first
+		// on-demand build reattaches it even after a restart. Every step can
+		// safely be retried if the open is interrupted.
+		if options.DeferKnowledgeIndex {
+			indexRoot := pendingKnowledgeRelocation(layout)
+			if relocated {
+				indexRoot = previousRoot
+				if ownerLock != nil {
+					if err := recordKnowledgeRelocation(layout, previousRoot); err != nil {
+						return nil, err
+					}
+				}
+			}
+			rt.knowledge = newKnowledgeIndexState(indexRoot)
+		} else {
+			indexRoot := previousRoot
+			if !relocated {
+				indexRoot = pendingKnowledgeRelocation(layout)
+			}
+			if err := buildProjectKnowledge(ctx, layout, indexRoot); err != nil {
+				return nil, err
+			}
+			if indexRoot != "" && indexRoot != layout.Root {
+				_ = os.Remove(knowledgeRelocationMarker(layout))
+			}
 		}
 		if relocated && ownerLock != nil {
 			if err := database.RelocateProject(ctx, identity, layout.Root); err != nil {

@@ -79,6 +79,7 @@ flowchart LR
 
 ## New in v0.7.8
 
+- **No study at start.** Marshal no longer sizes or indexes your project when it opens. The search index is built the first time a function needs it.
 - **Web Board redesigned.** Settings are grouped, named and explained, with one review-and-apply step. Team, Work, Memory, Activity and Home are easier to read, and the phone header is compact.
 
 ## New in v0.7.7
@@ -157,6 +158,10 @@ The installer verifies the release checksum. If it prints a PATH command, run it
    for a work mode. Press `a` or `A` for Auto, `m` or `M` for Manual.
 3. Press `Enter` on the Board's home screen to open the Marshal chat and describe what you
    want done. Press `w` to open the Web Board or `a` to go to **Architecture**.
+
+Opening Marshal does not read or index your project. The project index and file digests are
+built only when a function needs them (the architecture, the planner's context read for a goal,
+a knowledge query, delivery verification), and the Board shows their progress.
 
 [First-run walkthrough](docs/getting-started.md)
 
