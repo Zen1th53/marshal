@@ -34,6 +34,10 @@ type MemoryOverview struct {
 type MemoryOverviewCounts struct {
 	Total      int
 	ByKindLife map[string]map[string]int
+	// ImportedSessions are earlier provider sessions Marshal imported and
+	// set aside by itself (rejected session history): not a decision of
+	// the owner, so not counted as rejected.
+	ImportedSessions int
 }
 
 type MemoryReviewQueueItem struct {

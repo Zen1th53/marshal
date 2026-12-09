@@ -82,7 +82,7 @@ func TestMemoryViewConfirmQueue(t *testing.T) {
 	paint := memoryPaint{Snap: memorySnapshot{Overview: confirmOverview(now), Loaded: true, At: now}, Selected: "MEM-dec1"}
 	lines, selAt := v.memoryLines(paint, 120)
 	text := StripANSI(strings.Join(lines, "\n"))
-	for _, want := range []string{"5 awaiting confirmation", "REVIEW QUEUE", "AWAITING YOUR CONFIRMATION", "newest 2 of 5", "decision · authority agent", "Use tabs for Go code", "requirement · authority agent", "[a] read whole and confirm as owner memory  [i] evidence"} {
+	for _, want := range []string{"5 awaiting confirmation", "REVIEW QUEUE", "AWAITING YOUR CONFIRMATION", "newest 2 of 5", "decision · saved by the Marshal", "Use tabs for Go code", "requirement · saved by the Marshal", "[a] read whole and confirm as owner memory  [i] evidence"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("view lacks %q:\n%s", want, text)
 		}

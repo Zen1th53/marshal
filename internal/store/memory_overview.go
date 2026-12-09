@@ -82,6 +82,9 @@ func (s *Store) MemoryOverview(ctx context.Context, projectID string, limits Mem
 		return MemoryOverview{}, fmt.Errorf("iterate memory overview counts: %w", err)
 	}
 	overview.Counts.Total = totalRecords
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_records_v2 WHERE project_id = ? AND memory_id LIKE 'MEM-IMPORT-%' AND lifecycle = 'rejected'`, projectID).Scan(&overview.Counts.ImportedSessions); err != nil {
+		return MemoryOverview{}, fmt.Errorf("count imported sessions: %w", err)
+	}
 
 	// 2. ReviewQueue: candidate records ordered by created_at DESC
 	qRows, err := s.db.QueryContext(ctx, `

@@ -24,7 +24,7 @@ func TestMemoryViewListsConfirmedMemory(t *testing.T) {
 	}
 	lines, _ := v.memoryLines(memoryPaint{Snap: memorySnapshot{Overview: o, Loaded: true, At: now}, Selected: "MEM-cand"}, 120)
 	text := StripANSI(strings.Join(lines, "\n"))
-	for _, want := range []string{"3 confirmed", "CONFIRMED BY YOU", "newest 2 of 3", "MEM-ok1", "Reports stream to stdout", "decision · authority operator · revision 3", "MEM-ok2", "note · authority operator"} {
+	for _, want := range []string{"3 confirmed", "CONFIRMED BY YOU", "newest 2 of 3", "MEM-ok1", "Reports stream to stdout", "decision · confirmed by you · revision 3", "MEM-ok2", "note · confirmed by you"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("view lacks %q:\n%s", want, text)
 		}

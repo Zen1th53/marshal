@@ -301,6 +301,10 @@ the mandatory budget that confirmed memory uses:
 status=healthy records=N saved_candidates=N awaiting=N confirmed=N mandatory_estimate=N% schema=vN
 ```
 
+On the Board's Memory view (`3`) the header leaves out earlier provider sessions Marshal imported
+and set aside itself: they are not records you rejected, and are named as "earlier sessions kept
+as history". Each record says "saved by the Marshal" or "confirmed by you".
+
 `saved_candidates` counts candidates saved in the store. In the default edition a live MCP memory
 submission that still waits for its decision card on the Board is not counted yet; answer it on
 that card. The mandatory share is an estimate from raw title and body bytes: dispatch measures the
