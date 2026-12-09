@@ -59,6 +59,11 @@ func (w *Workspace) noteManualRefusal(runID, task string, started bool, err erro
 		w.firstUse.mu.Unlock()
 	}
 	w.logTUIError("Manual build "+task, err)
+	if started {
+		// A build that ran and whose hand-in was not kept says why where
+		// the owner reads, not only in the log.
+		w.RecordActivity(task + " build ended without a kept hand-in: " + strings.Join(strings.Fields(message), " "))
+	}
 	w.requestRepaint()
 }
 

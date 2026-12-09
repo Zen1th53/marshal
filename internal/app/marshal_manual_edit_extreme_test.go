@@ -1,0 +1,110 @@
+//go:build !governed
+
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
+)
+
+// D5/D12/D20: a hand-in that touches a file outside the task's list is not
+// kept, and the reply says why, where the work is and how to widen the task.
+// The owner's edit widens the very list the scope gate checks, and the next
+// build of the same task is kept. A return whose reason names a file widens
+// the list too.
+func TestManualOwnerEditWidensTheScopeTheGateChecks(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service := manualOrderProject(t, func() bool { return true })
+	service.Drivers = map[string]driver.Driver{"codex": manualTestWorker{driver.Governed{Provider: "codex",
+		Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+			if err := os.WriteFile(filepath.Join(req.Worktree, req.Task.PlanTaskID+".txt"), []byte("done\n"), 0o600); err != nil {
+				return nil, err
+			}
+			// The fix needs a test file the plan forgot.
+			if err := os.MkdirAll(filepath.Join(req.Worktree, "tests"), 0o700); err != nil {
+				return nil, err
+			}
+			return nil, os.WriteFile(filepath.Join(req.Worktree, "tests", "expect.txt"), []byte(req.Task.PlanTaskID+"\n"), 0o600)
+		},
+		Check: func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
+			return fixtureCheckRunner(ctx, "", "", "", dir, command)
+		}}}}
+	order := placeManualOrder(t, ctx, r, service, "RUN-edit", ManualOrder{Instructions: "Create order-1.txt.", Files: []string{"order-1.txt"}, Acceptance: []string{"order-1.txt exists"}, Check: "test -f order-1.txt"})
+	runID, taskID := order.RunID, order.TaskID
+	stage := func(name string) (string, error) {
+		t.Helper()
+		row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ManualRunStage(ctx, service, runID, row.Revision, name, taskID)
+	}
+	_, err := stage("build")
+	if err == nil || !strings.Contains(err.Error(), "out of scope file: tests/expect.txt") || !strings.Contains(err.Error(), "kept: commit") || !strings.Contains(err.Error(), "/marshal files "+taskID) {
+		t.Fatalf("out-of-scope hand-in = %v", err)
+	}
+	// The work the reply names is really there.
+	_, rest, _ := strings.Cut(err.Error(), "kept: commit ")
+	commit, rest, _ := strings.Cut(rest, " on branch ")
+	branch, _, _ := strings.Cut(rest, " (")
+	marshalGit(t, r.ProjectRoot(), "merge-base", "--is-ancestor", commit, branch)
+	reply, err := r.ManualEditTask(ctx, service, runID, taskID, ManualTaskEdit{AddFiles: []string{"tests/expect.txt"}, AddCriteria: []string{"tests/expect.txt names the task"}, Note: "coordinate with order-2"})
+	if err != nil || !strings.Contains(reply, "tests/expect.txt") {
+		t.Fatalf("edit = %q, %v", reply, err)
+	}
+	run, err := service.Snapshot(ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := run.Tasks[taskIndex(run, taskID)]
+	brief := MarshalTaskBrief(task, BriefContext{})
+	if !strings.Contains(brief, "tests/expect.txt") || !strings.Contains(brief, "names the task") || !strings.Contains(brief, "coordinate with order-2") {
+		t.Fatalf("the worker's brief does not carry the edited contract:\n%s", brief)
+	}
+	if _, err := stage("build"); err != nil {
+		t.Fatalf("build after widening: %v", err)
+	}
+	run, err = service.Snapshot(ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := run.Tasks[taskIndex(run, taskID)].State; st != marshal.HandedIn {
+		t.Fatalf("task after the widened build = %s", st)
+	}
+	// A return that names a new file widens the scope for the rework.
+	if err := os.WriteFile(filepath.Join(r.ProjectRoot(), "later.txt"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ReturnByUser(ctx, runID, taskID, "You may also edit `later.txt`."); err != nil {
+		t.Fatal(err)
+	}
+	run, err = service.Snapshot(ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files := run.Tasks[taskIndex(run, taskID)].Files; !slices.Contains(files, "later.txt") {
+		t.Fatalf("return did not widen the scope: %v", files)
+	}
+}
+
+func TestManualReasonFilesNamesOnlyProjectPaths(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "pkg"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "main.go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	task := marshal.Task{Files: []string{"a.go"}}
+	got := manualReasonFiles(root, task, "Edit main.go, pkg/new_test.go and a.go (e.g. see https://x.y/z.go); not ../etc.go or nothere/x.go.")
+	if !slices.Equal(got, []string{"main.go", "pkg/new_test.go"}) {
+		t.Fatalf("files = %v", got)
+	}
+}

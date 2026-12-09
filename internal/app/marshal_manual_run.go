@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -363,7 +364,15 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				if reason := s.manualReturnReason(ctx, runID, taskID); reason != "" {
 					why = ": " + manualBuildText(reason, 2000)
 				}
-				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, details, taskID)
+				kept := ""
+				if h.ResultCommit != "" {
+					kept = fmt.Sprintf(". The worker's work is kept: commit %s on branch %s (worktree %s)", shortCommit(h.ResultCommit), after.Tasks[i].Branch, filepath.Join(s.Worktrees, taskArtifactID(runID, after.Tasks[i])))
+				}
+				fix := ""
+				if strings.Contains(why, "out of scope file") {
+					fix = fmt.Sprintf(". To allow those files, widen the task (/marshal files %s <file>..., or ask the Marshal), then build it again", taskID)
+				}
+				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, details, kept, fix, taskID)
 			}
 		}
 		next := fmt.Sprintf("Next: review it (%s).", manualNext("review", taskID))

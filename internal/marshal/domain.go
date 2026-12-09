@@ -913,6 +913,23 @@ func allowedScopeHint(allowed []string) string {
 	return b.String()
 }
 
+// ValidScopePath reports whether name can be a task's file scope entry.
+func ValidScopePath(name string) bool { return validScopePath(name) }
+
+// InScope reports whether a changed file f lies inside the task's file scope.
+func InScope(task Task, f string) bool {
+	if task.OpenScope {
+		return validScopePath(f) && !OpenScopeExcluded(f)
+	}
+	for _, scope := range task.Files {
+		scope = strings.TrimSuffix(scope, "/")
+		if f == scope || strings.HasPrefix(f, scope+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // Scopes and changed paths must stay relative to the repository, with no
 // parent traversal or alternate path separators.
 func validScopePath(name string) bool {

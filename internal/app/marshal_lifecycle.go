@@ -1590,6 +1590,18 @@ func (s *MarshalService) ReturnByUser(ctx context.Context, runID, taskID, reason
 			return "", err
 		}
 		task.OwnerReworkRequirements = append(slices.Clone(task.OwnerReworkRequirements), reason)
+		// Files the owner's reason allows join the task's scope, so the
+		// rework he asked for is not refused by the scope gate.
+		if widened := manualReasonFiles(s.Repository, *task, reason); len(widened) > 0 {
+			verdict, err := s.finishMarshalReturn(ctx, runID, run, rev, i, marshal.Review{Reviewer: user, Reasons: []string{reason}}, map[string]any{"returned_by": user, "scope_added": widened})
+			if err != nil {
+				return verdict, err
+			}
+			if _, err := s.applyOwnerTaskEdit(ctx, runID, taskID, ManualTaskEdit{AddFiles: widened}, user); err != nil {
+				return verdict, fmt.Errorf("%s was returned, but its file list could not take %s: %w", taskID, strings.Join(widened, ", "), err)
+			}
+			return verdict, nil
+		}
 	}
 	return s.finishMarshalReturn(ctx, runID, run, rev, i, marshal.Review{Reviewer: user, Reasons: []string{reason}}, map[string]any{"returned_by": user})
 }
@@ -2842,6 +2854,22 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 			}
 			if same && (keep && (marshalTaskFinished(previous[old].State) || manualSave) || previous[old].State == marshal.Merged || previous[old].State == marshal.Cancelled) {
 				run.Tasks[i] = previous[old]
+				continue
+			}
+			if keepProgress := ownerTaskEdit(ctx); keepProgress && old >= 0 && previous[old].State != marshal.Merged && previous[old].State != marshal.Cancelled {
+				// The owner changed this task's contract: its progress, branch
+				// and hand-in stay; only the contract is new.
+				kept := run.Tasks[i]
+				if err := marshal.ResetTaskForAmendment(&kept, previous[old]); err != nil {
+					return run, err
+				}
+				if err := marshal.RestoreAmendedTaskState(&kept, previous[old]); err != nil {
+					return run, err
+				}
+				kept.Branch, kept.BaseCommit, kept.ResultCommit = previous[old].Branch, previous[old].BaseCommit, previous[old].ResultCommit
+				kept.FailedAttemptCommit, kept.ReturnsByAgent = previous[old].FailedAttemptCommit, previous[old].ReturnsByAgent
+				kept.EvidenceAttemptBase, kept.OwnerReworkRequirements = previous[old].EvidenceAttemptBase, previous[old].OwnerReworkRequirements
+				run.Tasks[i] = kept
 				continue
 			}
 			run.Tasks[i].EvidenceAttemptBase, err = s.Store.MarshalLastAttempt(ctx, runID, run.Tasks[i].PlanTaskID)

@@ -310,6 +310,9 @@ No earlier stage is needed.
 | "review order-1" | `/marshal review <task>` |
 | "merge order-1" | `/marshal merge <task>` |
 | "drop order-1" | `/marshal drop <task>` |
+| "let order-1 also change a_test.go" | `/marshal files <task> <file>...` |
+| "order-1's criteria are: ..." | `/marshal criteria <task> <c1; c2>` |
+| "note for order-1: ..." | `/marshal note <task> <text>` |
 | "final check" | `/marshal check` |
 | "deliver" | `/marshal close` |
 
@@ -319,6 +322,17 @@ merged: queued, handed in, sent back or stuck. Its work stays on its branch and
 worktree, which the reply names. A dropped task no longer holds back another
 task's merge or the delivery; when every other task is merged, `/marshal close`
 delivers them.
+
+You can change a task's contract at any time before it is merged:
+`/marshal files <task> <file>...` lets it change more files (`-file` removes
+one), `/marshal criteria <task> <c1; c2>` replaces its acceptance criteria and
+`/marshal note <task> <text>` adds to its instructions. The task's worker brief
+and the check of its hand-in both read the changed task, so the next build is
+told and checked against the same thing. A `/marshal return` whose reason names
+project files (for example "you may edit pkg/a_test.go") lets the task change
+those files too, and the reply says so. A hand-in that changed a file outside the
+task is not kept: the reply and Activity say which file, where the worker's
+commit is (its branch and worktree) and how to widen the task.
 
 Asking for tasks only plans them: nothing is built until you ask for a build.
 An architecture you order in the chat gets an **Accept architecture** card on

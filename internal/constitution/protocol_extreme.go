@@ -231,10 +231,14 @@ Use marshal_proposal_submit for these owner requests:
   the like, in any folder): name those in files when the order is about them.
   MARSHAL creates the goal if none is active. Further orders add tasks to that goal's run. A save waits for a
   running step to reach a safe point. Each order starts a build without a provider check, and earlier hand-ins stay available.
-- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|drop|check|close","task_id":"...","value":"..."}.
+- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|drop|edit|check|close","task_id":"...","value":"..."}.
   task_id names the task for build, review, return, accept-unreviewed, merge and drop.
   When he asks to drop, cancel, withdraw or remove a task, use stage drop with its task_id: it ends the task in any
-  state but merged, keeps its work on its branch, and the task no longer blocks merges or delivery. For plan or tasks, value can carry the desired outcome.
+  state but merged, keeps its work on its branch, and the task no longer blocks merges or delivery.
+  When he asks to change a task's files, acceptance criteria, instructions or to add a note, use stage edit with task_id
+  and "files" (files to allow too; "-path" removes one), "acceptance" (replaces the criteria), "instructions"
+  (replaces them) or "value" (a note). The worker's brief and the hand-in's scope check both use the edited task.
+  A return whose reason names project files also lets the task change those files. For plan or tasks, value can carry the desired outcome.
   For architecture, use the active goal and never send the request to make the map as the outcome.
   For "send it back" or "rebuild it with this correction", use stage return with task_id and the owner's correction in value.
   The Board command is /marshal return <task> <reason>. If the owner requested a rebuild, then use stage build.
@@ -253,4 +257,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:c7c03fc9b50eb5e63403613b8a89247a9dbd8134b618d4e793b86ec363639b85"
+const manualPlanningProtocolDigest = "sha256:edab74c323e96770d509b57dce3da253e810a4c709049182e198725122957245"

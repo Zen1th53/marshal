@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Manual: change a task without starting over.** `/marshal files <task> <file>...` lets a task change more files (`-file` removes one), `/marshal criteria <task> <c1; c2>` replaces its acceptance criteria and `/marshal note <task> <text>` adds to its instructions; the same changes work as plain orders in the chat. A `/marshal return` whose reason names project files lets the task change them. A hand-in that was not kept says why and where the worker's commit, branch and worktree are; a dropped task no longer holds back the tasks that waited for it.
+
 ## 0.7.5
 
 - **Restart.** Quitting Marshal while an architecture revision waits for Accept no longer withdraws it: after the next start the same revision is offered again, the confirmed requirements stay, and the planner chat resumes (within 24 hours), also when the chat window ends first. A draft left by a closed run resumes as the next goal's plan pack; if its project context read is missing, the planner re-reads it ("Marshal is re-reading the project context..."). `a` on the Board opens the revision that waits for Accept, not the previously accepted one.

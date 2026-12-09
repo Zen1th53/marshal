@@ -1,0 +1,257 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/plan"
+)
+
+// ManualTaskEdit is the owner's change to one Manual task's contract. The
+// worker's brief and the hand-in's scope gate both read the task itself, so
+// what the worker is told and what is checked stay the same record.
+type ManualTaskEdit struct {
+	// AddFiles widen and RemoveFiles narrow the files the task may change.
+	AddFiles, RemoveFiles []string
+	// Criteria, when set, replace the acceptance criteria; AddCriteria add to them.
+	Criteria, AddCriteria []string
+	// Instructions, when set, replace the instructions; Note is added to them.
+	Instructions, Note string
+	// RemoveDependsOn are tasks this one no longer waits for (a dropped one).
+	RemoveDependsOn []string
+}
+
+func (e ManualTaskEdit) empty() bool {
+	return len(e.AddFiles)+len(e.RemoveFiles)+len(e.Criteria)+len(e.AddCriteria)+len(e.RemoveDependsOn) == 0 &&
+		strings.TrimSpace(e.Instructions) == "" && strings.TrimSpace(e.Note) == ""
+}
+
+// ManualEditTask applies the owner's edit to a task of a Manual run that is
+// not merged, dropped or being built. The next build gets the new contract.
+func (r *Runtime) ManualEditTask(ctx context.Context, s *MarshalService, runID, taskID string, edit ManualTaskEdit) (string, error) {
+	actor, err := r.requireManualPlanningOwner(ctx)
+	if err != nil {
+		return "", err
+	}
+	if s.runtime != r {
+		return "", model.ErrUnauthorized
+	}
+	if edit.empty() {
+		return "", errors.New("say what to change: files to add or remove, criteria, instructions or a note")
+	}
+	writer := s.runWriter(runID)
+	if !lockManualRun(ctx, &writer.mu) {
+		return "", ErrManualRunBusy
+	}
+	defer writer.mu.Unlock()
+	return s.applyOwnerTaskEdit(ctx, runID, taskID, edit, actor)
+}
+
+type ownerTaskEditKey struct{}
+
+// ownerTaskEdit marks a plan amendment made by the owner's edit of one task:
+// the task keeps its progress and only its contract changes.
+func ownerTaskEdit(ctx context.Context) bool {
+	on, _ := ctx.Value(ownerTaskEditKey{}).(bool)
+	return on
+}
+
+// applyOwnerTaskEdit changes the task in the run and in its approved plan
+// together, as one amendment the owner's order approves, so the brief, the
+// launch's plan check and the hand-in's scope gate read the same contract.
+// The caller holds the run's writer lock.
+func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID string, edit ManualTaskEdit, actor string) (string, error) {
+	run, rev, err := s.load(ctx, runID)
+	if err != nil {
+		return "", err
+	}
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return "", ErrManualStageRequiresOwner
+	}
+	if err := unfinishedMarshalOperation(run); err != nil {
+		return "", err
+	}
+	i := taskIndex(run, taskID)
+	if i < 0 {
+		return "", fmt.Errorf("there is no task %q in this run", taskID)
+	}
+	next := run.Tasks[i]
+	next.Files, next.Criteria, next.Checks, next.DependsOn = slices.Clone(next.Files), slices.Clone(next.Criteria), slices.Clone(next.Checks), slices.Clone(next.DependsOn)
+	t := &next
+	switch t.State {
+	case marshal.Merged, marshal.Cancelled:
+		return "", fmt.Errorf("task %s is %s; its contract can no longer change", taskID, t.State)
+	case marshal.Dispatched:
+		return "", fmt.Errorf("a worker is building %s now; change it when the build has ended", taskID)
+	}
+	var changed []string
+	for _, f := range edit.AddFiles {
+		f = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(f), "./"), "/")
+		if !marshal.ValidScopePath(f) {
+			return "", fmt.Errorf("%q is not a project-relative file path", f)
+		}
+		if !slices.Contains(t.Files, f) {
+			t.Files = append(t.Files, f)
+			changed = append(changed, "+"+f)
+		}
+	}
+	for _, f := range edit.RemoveFiles {
+		f = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(f), "./"), "/")
+		if j := slices.Index(t.Files, f); j >= 0 {
+			t.Files = slices.Delete(t.Files, j, j+1)
+			changed = append(changed, "-"+f)
+		}
+	}
+	if len(t.Files) == 0 && !t.OpenScope {
+		return "", errors.New("a task needs at least one file it may change")
+	}
+	criteria := slices.Clone(t.Criteria)
+	if edit.Criteria != nil {
+		criteria = nil
+		for _, c := range edit.Criteria {
+			if c = strings.TrimSpace(c); c != "" {
+				criteria = append(criteria, c)
+			}
+		}
+	}
+	for _, c := range edit.AddCriteria {
+		if c = strings.TrimSpace(c); c != "" && !slices.Contains(criteria, c) {
+			criteria = append(criteria, c)
+		}
+	}
+	if !slices.Equal(criteria, t.Criteria) {
+		t.Criteria = criteria
+		changed = append(changed, "criteria")
+		// A check proves only criteria the task still has; one left with
+		// none proves them all.
+		for k := range t.Checks {
+			c := &t.Checks[k]
+			kept := slices.DeleteFunc(slices.Clone(c.Criteria), func(x string) bool { return !slices.Contains(criteria, x) })
+			if len(kept) == 0 {
+				kept = slices.Clone(criteria)
+			}
+			c.Criteria = kept
+		}
+	}
+	if text := strings.TrimSpace(edit.Instructions); text != "" && text != strings.TrimSpace(t.Instructions) {
+		t.Instructions = text
+		changed = append(changed, "instructions")
+	}
+	if note := strings.TrimSpace(edit.Note); note != "" {
+		t.Instructions = strings.TrimSpace(t.Instructions + "\n\nOwner's note: " + note)
+		changed = append(changed, "note")
+	}
+	for _, dep := range edit.RemoveDependsOn {
+		if k := slices.Index(t.DependsOn, dep); k >= 0 {
+			t.DependsOn = slices.Delete(t.DependsOn, k, k+1)
+			changed = append(changed, "no longer waits for "+dep)
+		}
+	}
+	if len(changed) == 0 {
+		return taskID + " already has that contract; nothing changed.", nil
+	}
+	p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+	if err != nil {
+		return "", err
+	}
+	j := slices.IndexFunc(p.Tasks, func(pt plan.Task) bool { return pt.ID == taskID })
+	if j < 0 {
+		return "", fmt.Errorf("task %s is not in its plan", taskID)
+	}
+	combined := MarshalDraft{Plan: p, Tasks: slices.Clone(run.Tasks), Pack: run.Pack}
+	combined.Tasks[i] = next
+	combined.Plan.Tasks = slices.Clone(p.Tasks)
+	pt := combined.Plan.Tasks[j]
+	pt.Paths, pt.Criteria, pt.Instructions, pt.DependsOn = slices.Clone(t.Files), slices.Clone(t.Criteria), t.Instructions, slices.Clone(t.DependsOn)
+	combined.Plan.Tasks[j] = pt
+	combined.Plan.Checks = maps.Clone(p.Checks)
+	combined.Plan.State = plan.StateReady
+	if combined.Plan.Graph, err = plan.BuildGraph(combined.Plan.Tasks); err != nil {
+		return "", err
+	}
+	approved := run.State != marshal.Drafting
+	if _, err := s.applyAmendDraftBound(context.WithValue(ctx, ownerTaskEditKey{}, true), runID, "owner changed task "+taskID, combined, run.PlanVersion, true, rev); err != nil {
+		return "", err
+	}
+	if approved {
+		// The owner's order is the approval of his own change.
+		if err := s.approveManualDraft(ctx, runID, actor); err != nil {
+			return "", err
+		}
+	}
+	if err := s.record(ctx, runID, taskID, events.EventTypeMarshalPlanAmended, map[string]any{
+		"actor": actor, "edited_by": "owner", "task": taskID, "changed": changed,
+		"files": t.Files, "criteria": t.Criteria, "via": manualVia(ctx),
+	}); err != nil {
+		return "", err
+	}
+	reply := fmt.Sprintf("%s now may change: %s.", taskID, strings.Join(t.Files, ", "))
+	if t.OpenScope {
+		reply = taskID + " may change any project file."
+	}
+	if len(t.Criteria) > 0 {
+		reply += " Its acceptance criteria: " + strings.Join(t.Criteria, "; ") + "."
+	}
+	tail := " The next build of it gets this contract"
+	switch t.State {
+	case marshal.HandedIn, marshal.Accepted:
+		tail += ": to apply it, return it (/marshal return " + taskID + " <reason>) or build it again"
+	}
+	return reply + tail + ".", nil
+}
+
+func manualVia(ctx context.Context) string {
+	if isMarshalChatOrder(ctx) {
+		return MarshalChatOrderVia
+	}
+	return "owner command"
+}
+
+// manualReasonFiles lists the project files an owner's return reason names
+// that the task may not change yet: a path with a folder or an extension
+// that is in the project, or whose folder is. "You may edit x_test.go"
+// widens the scope by the very file it allows.
+func manualReasonFiles(root string, t marshal.Task, reason string) []string {
+	if t.OpenScope {
+		return nil
+	}
+	var out []string
+	for _, word := range strings.Fields(reason) {
+		f := strings.TrimLeft(word, "`'\"([{<*")
+		f = strings.TrimRight(f, "`'\")]}>,;:!?*./")
+		f = strings.TrimPrefix(f, "./")
+		if f == "" || strings.Contains(f, "://") || !marshal.ValidScopePath(f) || slices.Contains(out, f) || marshal.InScope(t, f) {
+			continue
+		}
+		ext := filepath.Ext(f)
+		if !strings.Contains(f, "/") && (len(ext) < 2 || len(ext) > 8) {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(f))); err == nil {
+			out = append(out, f)
+			continue
+		}
+		if dir := filepath.Dir(filepath.FromSlash(f)); ext != "" && dir != "." {
+			if info, err := os.Stat(filepath.Join(root, dir)); err == nil && info.IsDir() {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+func shortCommit(c string) string {
+	if len(c) > 12 {
+		return c[:12]
+	}
+	return c
+}

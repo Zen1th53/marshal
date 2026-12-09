@@ -100,12 +100,19 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 		return "", err
 	}
 	s.forgetLaneAdmissionRetry(runID, taskID)
+	// Tasks that waited for it no longer do: their contract changes with the
+	// plan, as an owner's edit, so their launch still matches the plan.
+	for _, id := range freed {
+		if _, err := s.applyOwnerTaskEdit(ctx, runID, id, ManualTaskEdit{RemoveDependsOn: []string{taskID}}, actor); err != nil {
+			return "", fmt.Errorf("%s is dropped, but %s still waits for it: %w", taskID, id, err)
+		}
+	}
 	reply := fmt.Sprintf("%s is dropped (it was %s). It no longer blocks other tasks' merges or the delivery.", taskID, manualStateWords(was))
 	if where := s.manualDroppedWorkWhere(*t, runID); where != "" {
 		reply += " " + where
 	}
 	if len(freed) > 0 {
-		reply += " " + strings.Join(freed, ", ") + " still wait for it."
+		reply += " " + strings.Join(freed, ", ") + " no longer wait for it."
 	}
 	return reply + next, nil
 }

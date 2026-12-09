@@ -78,6 +78,25 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		if err := order.Validate(); err != nil {
 			return nil, true, proposalParseRefusal(err)
 		}
+	} else if payload.Stage == "edit" {
+		if payload.TaskID == "" {
+			return nil, true, proposalParseRefusal(errors.New("stage edit needs task_id. On the Board use /marshal files <task> <file>..., /marshal criteria <task> <c1; c2> or /marshal note <task> <text>"))
+		}
+		edit := app.ManualTaskEdit{Instructions: payload.Instructions, Note: payload.Value}
+		for _, f := range payload.Files {
+			if name, remove := strings.CutPrefix(f, "-"); remove {
+				edit.RemoveFiles = append(edit.RemoveFiles, name)
+			} else {
+				edit.AddFiles = append(edit.AddFiles, f)
+			}
+		}
+		if payload.Acceptance != nil {
+			edit.Criteria = payload.Acceptance
+		}
+		taskID := payload.TaskID
+		apply = func(ctx context.Context) (string, error) {
+			return w.manualEditTask(app.WithMarshalChatOrder(ctx), taskID, edit)
+		}
 	} else {
 		run, err := w.manualChatStage(payload.Stage, payload.TaskID, payload.Value)
 		if err != nil {

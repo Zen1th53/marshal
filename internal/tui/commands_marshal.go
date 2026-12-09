@@ -406,7 +406,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		usage += "\n" + manualUsage()
 		if marshal.ManualSafeguardsOptional {
 			usage += "  /marshal build <task> --skip-tests   Build without running the task checks\n" +
-				"  /marshal accept-unreviewed <task>    Accept the hand-in without review\n"
+				"  /marshal accept-unreviewed <task>    Accept the hand-in without review\n" + manualEditUsage
 		}
 	}
 	if len(args) == 0 {
@@ -418,6 +418,10 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		switch sub {
 		case "build", "review", "accept-unreviewed", "merge", "check", "close":
 			return w.manualRunCommand(ctx, sub, args[1:])
+		case "files", "criteria", "note":
+			if marshal.ManualSafeguardsOptional {
+				return w.manualEditCommand(ctx, sub, args[1:])
+			}
 		case "drop", "cancel":
 			if marshal.ManualSafeguardsOptional {
 				// Manual: the owner drops any task, in any state but merged.
@@ -2897,6 +2901,20 @@ func (w *Workspace) marshalAccept(ctx context.Context, args []string) (string, e
 	return "Approved result " + purpose + " once; /marshal resume to continue.", nil
 }
 
+// taskFilesOf is the file list of a task as stored, nil when unreadable.
+func taskFilesOf(ctx context.Context, service *app.MarshalService, runID, task string) []string {
+	run, err := service.Snapshot(ctx, runID)
+	if err != nil {
+		return nil
+	}
+	for _, t := range run.Tasks {
+		if t.PlanTaskID == task {
+			return t.Files
+		}
+	}
+	return nil
+}
+
 // marshalReturn is the person's decision to send a handed-in task back with
 // a reason. During execution the run writer applies it at a safe point.
 func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, error) {
@@ -2933,7 +2951,21 @@ func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, e
 		}
 	}
 	if w.runtime != nil {
-		return w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "return", TaskID: task, Reason: strings.Join(args[1:], " ")})
+		before := taskFilesOf(ctx, service, runID, task)
+		reply, err := w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "return", TaskID: task, Reason: strings.Join(args[1:], " ")})
+		if err == nil {
+			// A reason naming project files widened the task: say so.
+			var added []string
+			for _, f := range taskFilesOf(ctx, service, runID, task) {
+				if !slices.Contains(before, f) {
+					added = append(added, f)
+				}
+			}
+			if len(added) > 0 {
+				reply = strings.TrimSpace(reply + " " + task + " may now also change " + strings.Join(added, ", ") + ".")
+			}
+		}
+		return reply, err
 	}
 	if err := m.busyErrorIfBusy("return"); err != nil {
 		return "", err
