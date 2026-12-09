@@ -156,7 +156,7 @@ func TestBoardStopCommandStopsRunningManualBuild(t *testing.T) {
 	if !w.commandBusy.Load() {
 		t.Fatal("the command lane was released before the stop was seen")
 	}
-	answered := func() bool { return w.GetUIState().LastOutput == "Stop requested for this Manual attempt." }
+	answered := func() bool { return strings.HasPrefix(w.GetUIState().LastOutput, "Stop requested for ") }
 	for deadline := time.Now().Add(10 * time.Second); !answered(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("/marshal stop did not answer that the stop was requested: %q", w.GetUIState().LastOutput)

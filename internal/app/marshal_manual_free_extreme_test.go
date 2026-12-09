@@ -17,8 +17,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
-// An order saved during a build joins the same run after the hand-in commits.
-// Both hand-ins survive, and the final merge delivers them together.
+// An order saved during a build joins the same run at once: the build does
+// not hold the run while its worker works. Both hand-ins survive, and the
+// final merge delivers them together.
 func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 	manualReviewStub(t)
 	ctx, r, service, first := manualOrderFixture(t, func() bool { return true })
@@ -76,16 +77,16 @@ func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 		order, err := r.ManualOrder(ctx, service, envelope, first.RunID, "RUN-order-2", ManualOrder{Instructions: "Create order-2.txt with one line.", Files: []string{"order-2.txt"}})
 		saved <- savedOrder{order, err}
 	}()
+	var result savedOrder
 	select {
-	case result := <-saved:
-		t.Fatalf("order save completed before the first hand-in: %+v", result)
-	case <-time.After(100 * time.Millisecond):
+	case result = <-saved:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the order save waited behind the running build")
 	}
 	close(release)
 	if err := <-built; err != nil {
 		t.Fatalf("order-1 build: %v", err)
 	}
-	result := <-saved
 	second, err := result.order, result.err
 	if err != nil || second.RunID != first.RunID || second.TaskID != "order-2" || !second.FollowUp || !second.SkipChecks || second.Title != "Create order-2.txt with one line." {
 		t.Fatalf("second order = %+v, %v", second, err)
@@ -267,7 +268,8 @@ func TestManualUnmergedOrderDoesNotBlockLaterOrders(t *testing.T) {
 		built <- err
 	}()
 	<-holding
-	// Asking again for order-1 while its worker runs answers promptly.
+	// Asking again for order-1 while its worker runs answers promptly and
+	// names the stop key.
 	for _, name := range []string{"build", "merge"} {
 		answered := make(chan string, 1)
 		go func() {
@@ -276,7 +278,7 @@ func TestManualUnmergedOrderDoesNotBlockLaterOrders(t *testing.T) {
 		}()
 		select {
 		case got := <-answered:
-			if !strings.Contains(got, ErrManualRunBusy.Error()) {
+			if !strings.Contains(got, "is being built by a worker now") || !strings.Contains(got, ManualStopKey) {
 				t.Fatalf("%s while order-1 builds = %q", name, got)
 			}
 		case <-time.After(30 * time.Second):

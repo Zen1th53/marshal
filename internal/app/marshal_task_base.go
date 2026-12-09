@@ -280,6 +280,14 @@ func (s *MarshalService) unusedLaunchBase(ctx context.Context, runID string, run
 	return true
 }
 
+// manualUnbuiltTask reports whether task is a default-edition Manual task
+// that holds no built or kept work: nothing of it was made on an older base,
+// so its build simply starts from the run's current merged work.
+func manualUnbuiltTask(run marshal.Run, task marshal.Task, expected *marshal.LaunchBasePin) bool {
+	return expected == nil && standaloneManualRun(run) && task.State == marshal.Queued &&
+		task.ResultCommit == "" && task.FailedAttemptCommit == "" && task.KeptWork == "" && task.QuarantinedRef == ""
+}
+
 // AdmitLaunchBase validates the approved delivery ref, repository, plan/scope,
 // authority, governing inputs, required context, merged dependencies, and
 // private integration head before worktree preparation or launch. Both direct
@@ -490,8 +498,16 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 		mergeConflictResume := !fresh && task.BaseCommit == integrationHead
 		// A fresh dependent build must incorporate the verified integration
 		// history, including when admission reassigned it before launch.
-		canRefresh := rebuild || (fresh && len(mergedDepHeads) > 0) || s.unusedLaunchBase(ctx, runID, run, task, expected)
+		canRefresh := rebuild || (fresh && len(mergedDepHeads) > 0) || s.unusedLaunchBase(ctx, runID, run, task, expected) || manualUnbuiltTask(run, task, expected)
 		hasNonDepAdvance, err := s.verifyPrivateIntegrationAdvance(ctx, binding.BaseCommit, integrationHead, run, task, depTasks, mergedDepHeads, mergeConflictResume, canRefresh)
+		if err != nil && standalone && task.KeptWork != "" {
+			// Work already done on the old base cannot simply start again
+			// from the new one: say so for a person.
+			return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
+				TaskID: task.PlanTaskID, NextCommands: []string{"/marshal build " + task.PlanTaskID},
+				Reason: fmt.Sprintf("task %s has unfinished work in %s that was made before another task changed the same files and was merged, so it cannot be continued as it is. Save what you need from that folder, remove it, then build %s again: it then starts from the merged work", task.PlanTaskID, task.KeptWork, task.PlanTaskID),
+			})
+		}
 		if err != nil {
 			return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
 				TaskID:          task.PlanTaskID,

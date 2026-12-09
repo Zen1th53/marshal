@@ -6,6 +6,14 @@
 
 - **Manual: a build that reaches its limit keeps its work.** Marshal tells you in one sentence which task stopped, at what limit, where its unfinished work is kept and how to go on. Building the task again continues in the same worktree, and the worker is told to finish that work instead of starting over. While a build runs, its line shows the time so far and the limit, for example "12m of 1h00m".
 
+- **Manual is no longer one build at a time.** The tasks of one Manual run build at the same time, each in its own worktree and lane, even when their files overlap; a task merged later is still checked against what merged first. While a task builds, `/marshal merge`, `drop`, `reassign`, and editing the files, criteria, notes or order of another task run at once instead of waiting in the command queue. A command that needs the building task itself says so and names the stop key.
+
+- **Manual: stop one build of several.** With several builds running, `Shift+X` and `/marshal stop` ask which one; `/marshal stop <task>` stops that task's build. Every running build has its own lane on the Board.
+
+- **Manual: a command no longer fails because another task changed at the same moment.** A merge or reassign that met another task's hand-in now tries again by itself instead of answering "something changed at the same moment" or "took too long".
+
+- **Manual: a task that was never built starts from the merged work.** After a merge, building a queued task whose files overlap it no longer stops with a "stale_base" message; only unfinished work made on the old base is refused, and that refusal says in plain words what to do.
+
 - **Settings: the Web Board no longer suggests a command that does not exist.** The role-turn-timeout row now says it is set with `MARSHAL_ROLE_TURN_TIMEOUT` before launch and points to `manual-build-minutes` for builds.
 
 ## 0.7.10

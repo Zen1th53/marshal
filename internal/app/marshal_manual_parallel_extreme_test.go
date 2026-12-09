@@ -1,0 +1,335 @@
+//go:build !governed
+
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
+)
+
+// manualParallelStep bounds one step that must answer while a build is held.
+const manualParallelStep = 30 * time.Second
+
+// heldManualBuilds makes the fixture's worker wait, per task, until the test
+// releases it. entered reports the worktree of each build as it starts.
+type heldManualBuilds struct {
+	mu      sync.Mutex
+	entered chan driver.Request
+	release map[string]chan struct{}
+}
+
+func holdManualBuilds(service *MarshalService, tasks ...string) *heldManualBuilds {
+	h := &heldManualBuilds{entered: make(chan driver.Request, 8), release: map[string]chan struct{}{}}
+	for _, task := range tasks {
+		h.release[task] = make(chan struct{})
+	}
+	base := service.Drivers["codex"].(manualTestWorker).Governed
+	held := base
+	held.Run = func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+		h.mu.Lock()
+		gate := h.release[req.Task.PlanTaskID]
+		h.mu.Unlock()
+		if gate != nil {
+			h.entered <- req
+			select {
+			case <-gate:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return base.Run(ctx, req)
+	}
+	claude := held
+	claude.Provider = "claude"
+	service.Drivers = map[string]driver.Driver{"codex": manualTestWorker{held}, "claude": manualTestWorker{claude}}
+	return h
+}
+
+func (h *heldManualBuilds) free(task string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if gate := h.release[task]; gate != nil {
+		close(gate)
+		delete(h.release, task)
+	}
+}
+
+func (h *heldManualBuilds) waitEntered(t *testing.T, what string) driver.Request {
+	t.Helper()
+	select {
+	case req := <-h.entered:
+		return req
+	case <-time.After(manualParallelStep):
+		t.Fatalf("%s: its worker did not start", what)
+		return driver.Request{}
+	}
+}
+
+type manualParallelRun struct {
+	t       *testing.T
+	ctx     context.Context
+	r       *Runtime
+	service *MarshalService
+	runID   string
+}
+
+// manualParallelFixture is one Manual run with two independent queued tasks.
+func manualParallelFixture(t *testing.T) (manualParallelRun, string, string) {
+	t.Helper()
+	manualReviewStub(t)
+	ctx, r, service, first := manualOrderFixture(t, func() bool { return true })
+	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "GOAL-order"}
+	second, err := r.ManualOrder(ctx, service, envelope, first.RunID, "RUN-order-2", ManualOrder{Instructions: "Create order-2.txt.", Files: []string{"order-2.txt"}})
+	if err != nil || second.RunID != first.RunID {
+		t.Fatalf("second order = %+v, %v", second, err)
+	}
+	return manualParallelRun{t, ctx, r, service, first.RunID}, first.TaskID, second.TaskID
+}
+
+func (m manualParallelRun) stage(name, task string) (string, error) {
+	row, err := m.r.Store().GetMarshalRun(m.ctx, m.r.ProjectID(), m.runID)
+	if err != nil {
+		return "", err
+	}
+	return m.r.ManualRunStage(m.ctx, m.service, m.runID, row.Revision, name, task)
+}
+
+// start runs a stage in the background and returns where its answer lands.
+func (m manualParallelRun) start(name, task string) <-chan string {
+	out := make(chan string, 1)
+	go func() {
+		reply, err := m.stage(name, task)
+		out <- fmt.Sprintf("%s|%v", reply, err)
+	}()
+	return out
+}
+
+func (m manualParallelRun) task(id string) marshal.Task {
+	m.t.Helper()
+	run, err := m.service.Snapshot(m.ctx, m.runID)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	i := taskIndex(run, id)
+	if i < 0 {
+		m.t.Fatalf("task %s is not in the run", id)
+	}
+	return run.Tasks[i]
+}
+
+func manualAnswer(t *testing.T, what string, out <-chan string) string {
+	t.Helper()
+	select {
+	case got := <-out:
+		return got
+	case <-time.After(manualParallelStep):
+		t.Fatalf("%s did not answer", what)
+		return ""
+	}
+}
+
+// Two independent tasks of one Manual run build at the same moment, each in
+// its own worktree, and both hand-ins are saved.
+func TestManualTwoTasksBuildAtOnce(t *testing.T) {
+	m, first, second := manualParallelFixture(t)
+	held := holdManualBuilds(m.service, first, second)
+	builtFirst := m.start("build", first)
+	one := held.waitEntered(t, "build of "+first)
+	builtSecond := m.start("build.skip-tests", second)
+	var two driver.Request
+	select {
+	case two = <-held.entered:
+	case got := <-builtSecond:
+		t.Fatalf("build of %s while %s builds = %q", second, first, got)
+	case <-time.After(manualParallelStep):
+		t.Fatalf("build of %s did not start while %s builds", second, first)
+	}
+	if one.Task.PlanTaskID != first || two.Task.PlanTaskID != second {
+		t.Fatalf("workers started for %s and %s", one.Task.PlanTaskID, two.Task.PlanTaskID)
+	}
+	if one.Worktree == "" || one.Worktree == two.Worktree {
+		t.Fatalf("worktrees = %q and %q, want two different ones", one.Worktree, two.Worktree)
+	}
+	for _, id := range []string{first, second} {
+		if state := m.task(id).State; state != marshal.Dispatched {
+			t.Fatalf("%s while both build = %s", id, state)
+		}
+	}
+	attempts, err := m.r.Store().ManualAttempts(m.ctx, m.r.ProjectID(), m.runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := map[string]bool{}
+	for _, a := range attempts {
+		if a.Stage == "build" && a.Finished.IsZero() {
+			running[a.TaskID] = true
+		}
+	}
+	if !running[first] || !running[second] {
+		t.Fatalf("running build attempts = %v, want both tasks", running)
+	}
+	// Both workers end together: neither save loses the other's.
+	held.free(first)
+	held.free(second)
+	for id, out := range map[string]<-chan string{first: builtFirst, second: builtSecond} {
+		if got := manualAnswer(t, "build of "+id, out); !strings.HasSuffix(got, "|<nil>") || !strings.Contains(got, "Build finished") {
+			t.Fatalf("build of %s = %q", id, got)
+		}
+	}
+	for _, id := range []string{first, second} {
+		task := m.task(id)
+		if task.State != marshal.HandedIn || task.ResultCommit == "" {
+			t.Fatalf("%s after both builds = %s, result %q", id, task.State, task.ResultCommit)
+		}
+	}
+	for id, out := range map[string]<-chan string{first: m.start("merge", first)} {
+		if got := manualAnswer(t, "merge of "+id, out); !strings.Contains(got, "is merged") {
+			t.Fatalf("merge of %s = %q", id, got)
+		}
+	}
+	if got := manualAnswer(t, "merge of "+second, m.start("merge", second)); !strings.Contains(got, "merged and delivered") {
+		t.Fatalf("merge of %s = %q", second, got)
+	}
+	for _, name := range []string{"order-1.txt", "order-2.txt"} {
+		if _, err := os.Stat(filepath.Join(m.r.ProjectRoot(), name)); err != nil {
+			t.Fatalf("%s is not on the owner's branch: %v", name, err)
+		}
+	}
+}
+
+// A finished task is merged while another task of the same run still builds:
+// the merge is applied at once and the build carries on to its hand-in.
+func TestManualMergeWhileAnotherBuilds(t *testing.T) {
+	m, first, second := manualParallelFixture(t)
+	if reply, err := m.stage("build", first); err != nil {
+		t.Fatalf("build of %s = %q, %v", first, reply, err)
+	}
+	held := holdManualBuilds(m.service, second)
+	built := m.start("build.skip-tests", second)
+	held.waitEntered(t, "build of "+second)
+	began := time.Now()
+	got := manualAnswer(t, "merge of "+first+" while "+second+" builds", m.start("merge", first))
+	if !strings.HasSuffix(got, "|<nil>") || !strings.Contains(got, first+" is merged") {
+		t.Fatalf("merge of %s while %s builds = %q", first, second, got)
+	}
+	if took := time.Since(began); took > manualParallelStep/2 {
+		t.Fatalf("merge of %s waited %s behind the build of %s", first, took, second)
+	}
+	if state := m.task(first).State; state != marshal.Merged {
+		t.Fatalf("%s after its merge = %s", first, state)
+	}
+	if state := m.task(second).State; state != marshal.Dispatched {
+		t.Fatalf("%s after the merge of %s = %s, want it still building", second, first, state)
+	}
+	select {
+	case got := <-built:
+		t.Fatalf("the merge of %s ended the build of %s: %q", first, second, got)
+	default:
+	}
+	held.free(second)
+	if got := manualAnswer(t, "build of "+second, built); !strings.HasSuffix(got, "|<nil>") || !strings.Contains(got, "Build finished") {
+		t.Fatalf("build of %s after the merge of %s = %q", second, first, got)
+	}
+	if task := m.task(second); task.State != marshal.HandedIn || task.ResultCommit == "" {
+		t.Fatalf("%s after its build = %s, result %q", second, task.State, task.ResultCommit)
+	}
+	if got := manualAnswer(t, "merge of "+second, m.start("merge", second)); !strings.Contains(got, "merged and delivered") {
+		t.Fatalf("merge of %s = %q", second, got)
+	}
+}
+
+// A queued task is given to another worker while another task of the same
+// run builds: the reassignment is applied at once, not queued behind it.
+func TestManualReassignWhileAnotherBuilds(t *testing.T) {
+	m, first, second := manualParallelFixture(t)
+	held := holdManualBuilds(m.service, first)
+	built := m.start("build", first)
+	held.waitEntered(t, "build of "+first)
+	type receipt struct {
+		command marshal.RunCommand
+		err     error
+	}
+	done := make(chan receipt, 1)
+	go func() {
+		row, err := m.r.Store().GetMarshalRun(m.ctx, m.r.ProjectID(), m.runID)
+		if err != nil {
+			done <- receipt{err: err}
+			return
+		}
+		envelope := CommandEnvelope{ProjectID: m.r.ProjectIdentity(), SessionID: m.runID, TargetID: second, ExpectedVersion: row.Revision, IdempotencyKey: "command-reassign-" + second}
+		command, err := m.service.CommandRun(m.ctx, envelope, RunCommandInput{Operation: "reassign", TaskID: second, Worker: "claude", Reason: "operator reassignment"})
+		done <- receipt{command, err}
+	}()
+	select {
+	case got := <-done:
+		if got.err != nil || got.command.State != "applied" {
+			t.Fatalf("reassign of %s while %s builds = %s (%s), %v", second, first, got.command.State, got.command.Detail, got.err)
+		}
+	case <-time.After(manualParallelStep):
+		t.Fatalf("reassign of %s waited behind the build of %s", second, first)
+	}
+	if task := m.task(second); task.Worker != "claude" || task.State != marshal.Queued {
+		t.Fatalf("%s after the reassignment = %s on %s", second, task.State, task.Worker)
+	}
+	if state := m.task(first).State; state != marshal.Dispatched {
+		t.Fatalf("%s after the reassignment of %s = %s, want it still building", first, second, state)
+	}
+	select {
+	case got := <-built:
+		t.Fatalf("the reassignment of %s ended the build of %s: %q", second, first, got)
+	default:
+	}
+	held.free(first)
+	if got := manualAnswer(t, "build of "+first, built); !strings.HasSuffix(got, "|<nil>") || !strings.Contains(got, "Build finished") {
+		t.Fatalf("build of %s after the reassignment = %q", first, got)
+	}
+	if task := m.task(first); task.State != marshal.HandedIn {
+		t.Fatalf("%s after its build = %s", first, task.State)
+	}
+	// The reassigned task builds on its new worker.
+	if reply, err := m.stage("build.skip-tests", second); err != nil || !strings.Contains(reply, "Build finished") {
+		t.Fatalf("build of %s on its new worker = %q, %v", second, reply, err)
+	}
+	if task := m.task(second); task.Worker != "claude" || task.State != marshal.HandedIn {
+		t.Fatalf("%s after its build = %s on %s", second, task.State, task.Worker)
+	}
+}
+
+// A queued task whose files overlap a task merged before its build starts
+// from the merged work instead of being refused as built on a stale base.
+func TestManualOverlappingQueuedTaskBuildsAfterMerge(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, first := manualOrderFixture(t, func() bool { return true })
+	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "GOAL-order"}
+	second, err := r.ManualOrder(ctx, service, envelope, first.RunID, "RUN-order-2", ManualOrder{Instructions: "Append a line to order-1.txt and create order-2.txt.", Files: []string{"order-1.txt", "order-2.txt"}})
+	if err != nil || second.RunID != first.RunID {
+		t.Fatalf("second order = %+v, %v", second, err)
+	}
+	m := manualParallelRun{t, ctx, r, service, first.RunID}
+	if reply, err := m.stage("build", first.TaskID); err != nil {
+		t.Fatalf("build of %s = %q, %v", first.TaskID, reply, err)
+	}
+	if reply, err := m.stage("merge", first.TaskID); err != nil || !strings.Contains(reply, "is merged") {
+		t.Fatalf("merge of %s = %q, %v", first.TaskID, reply, err)
+	}
+	reply, err := m.stage("build.skip-tests", second.TaskID)
+	if err != nil || !strings.Contains(reply, "Build finished") {
+		t.Fatalf("build of the overlapping queued %s after the merge = %q, %v", second.TaskID, reply, err)
+	}
+	task := m.task(second.TaskID)
+	if task.State != marshal.HandedIn {
+		t.Fatalf("%s after its build = %s", second.TaskID, task.State)
+	}
+	if out := marshalGit(t, r.ProjectRoot(), "merge-base", "--is-ancestor", m.task(first.TaskID).ResultCommit, task.ResultCommit); strings.TrimSpace(out) != "" {
+		t.Fatalf("%s was not built on the merged work: %q", second.TaskID, out)
+	}
+}

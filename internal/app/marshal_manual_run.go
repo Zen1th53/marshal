@@ -163,11 +163,14 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		return "", model.ErrUnauthorized
 	}
 	writer := s.runWriter(runID)
+	seen := ""
 	if marshal.ManualSafeguardsOptional {
 		// Default edition: functions take no session reservation, so a step
-		// on a run that is still busy (its build, review or merge) answers at
-		// once instead of waiting behind it.
-		if !lockManualRun(ctx, &writer.mu) {
+		// on a run whose review or merge still runs answers at once instead
+		// of waiting behind it. A build of another task is no such step: it
+		// leaves the run free while its worker works.
+		seen = s.manualTaskSeen(ctx, runID, revision, taskID)
+		if !lockManualRun(ctx, writer) {
 			return "", ErrManualRunBusy
 		}
 	} else {
@@ -179,7 +182,18 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		return "", err
 	}
 	if rev != revision {
-		return "", model.ErrConflict
+		// Tasks of one run move at the same time, so the run's revision
+		// changes while the owner orders a step on another task. The order
+		// is then bound to its own task: it stands when that task is still
+		// exactly as the owner saw it. Every save stays compare-and-swap.
+		i := taskIndex(run, taskID)
+		if seen == "" || !standaloneManualRun(run) || i < 0 || TaskCommandDigest(run.Tasks[i]) != seen {
+			return "", model.ErrConflict
+		}
+	}
+	if marshal.ManualSafeguardsOptional && !manualBuildStageName(stage) {
+		writer.setLongStep(stage)
+		defer writer.setLongStep("")
 	}
 	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		return "", ErrManualStageRequiresOwner
@@ -349,6 +363,21 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		s.markDispatchLive(runID, []MarshalDispatch{d})
 		defer s.clearDispatchLive(runID, taskID)
+		if standaloneManualRun(run) && d.Handle != nil && d.Handle.Done() != nil {
+			// Only the wait for the worker happens outside the run's
+			// writer: meanwhile another task of the run builds, merges, is
+			// edited, reassigned or dropped. The hand-in is collected under
+			// the writer again, against the run as it is then.
+			writer.mu.Unlock()
+			select {
+			case <-d.Handle.Done():
+			case <-ctx.Done():
+			}
+			writer.mu.Lock()
+			if current, _, err := s.load(context.WithoutCancel(ctx), runID); err == nil {
+				run = current
+			}
+		}
 		h, err := s.CollectHandIn(ctx, runID, d)
 		if err != nil {
 			return "", err
@@ -604,27 +633,66 @@ func ManualReviewPauseTask(run marshal.Run) string {
 	return ""
 }
 
-// ErrManualRunBusy answers a Manual function asked for while another step on
-// the same run (its build, review or merge) still runs.
-var ErrManualRunBusy = errors.New("another step on this order's run is still running (for example its build); its result appears in the Activity. Ask again when it has finished")
+// ErrManualRunBusy answers a Manual function asked for while a review, merge,
+// check or close of the same run still runs. A build of another task never
+// causes it.
+var ErrManualRunBusy = errors.New("another step on this order's run is still running (a review, merge or check); its result appears in the Activity. Ask again when it has finished")
 
-// lockManualRun takes the run's writer lock, waiting only briefly: a short
-// write by another step finishes in that time, a running build does not.
-func lockManualRun(ctx context.Context, mu *sync.Mutex) bool {
-	deadline := time.Now().Add(2 * time.Second)
+// manualRunLockWait bounds the wait for a run whose writer is held by short
+// saves only (a build starting or handing in).
+var manualRunLockWait = 2 * time.Minute
+
+// lockManualRun takes the run's writer lock. A build holds it only while it
+// starts its worker and while it saves the hand-in, so the caller waits for
+// those. A review, merge, check or close holds it for as long as it runs:
+// behind one of those the caller waits only briefly and is then refused.
+func lockManualRun(ctx context.Context, w *runWriter) bool {
+	started := time.Now()
 	for {
-		if mu.TryLock() {
+		if w.mu.TryLock() {
 			return true
 		}
-		if time.Now().After(deadline) || ctx.Err() != nil {
+		waited := time.Since(started)
+		if ctx.Err() != nil || waited > manualRunLockWait || waited > 2*time.Second && w.longStepNow() != "" {
 			return false
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 }
 
-// A task save waits for a safe point so an active build can hand in against
-// the exact plan it was dispatched under.
+// manualBuildStageName reports whether stage runs a worker.
+func manualBuildStageName(stage string) bool {
+	return stage == "build" || stage == "build.skip-tests"
+}
+
+// manualTaskSeen is the digest of taskID as the run recorded it at revision,
+// the one the owner's order was given against, or "" when the run has moved
+// on since or the order names no task.
+func (s *MarshalService) manualTaskSeen(ctx context.Context, runID string, revision int64, taskID string) string {
+	if taskID == "" {
+		return ""
+	}
+	run, rev, err := s.readRun(ctx, runID)
+	if err != nil || rev != revision {
+		return ""
+	}
+	if i := taskIndex(run, taskID); i >= 0 {
+		return TaskCommandDigest(run.Tasks[i])
+	}
+	return ""
+}
+
+// ManualStopKey names the Board key that stops a running Manual build.
+const ManualStopKey = "Shift+X"
+
+// manualTaskBuilding refuses a step that needs a task a worker is building
+// now, and names the way to stop that build.
+func manualTaskBuilding(taskID, then string) error {
+	return fmt.Errorf("task %s is being built by a worker now. Wait for its build to end, or stop it (select it on the Board and press %s, or type /marshal stop %s), then %s", taskID, ManualStopKey, taskID, then)
+}
+
+// A task save takes the run's writer between the short saves of the steps
+// that run: a build holds it only while it starts and while it hands in.
 func waitManualPlanWriter(ctx context.Context, mu *sync.Mutex) error {
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
@@ -885,6 +953,9 @@ func manualStageReady(run marshal.Run, stage, taskID string) error {
 	}
 	switch stage {
 	case "build", "build.skip-tests":
+		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.Dispatched && marshal.ManualSafeguardsOptional {
+			return manualTaskBuilding(taskID, "build it again")
+		}
 		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.Accepted {
 			return fmt.Errorf("task %s is accepted. Use /marshal return %s <reason>, then /marshal build %s", taskID, taskID, taskID)
 		}
@@ -911,6 +982,9 @@ func manualStageReady(run marshal.Run, stage, taskID string) error {
 		}
 		if state == want {
 			return nil
+		}
+		if state == marshal.Dispatched && marshal.ManualSafeguardsOptional {
+			return manualTaskBuilding(taskID, stage+" it")
 		}
 		switch state {
 		case marshal.Queued:

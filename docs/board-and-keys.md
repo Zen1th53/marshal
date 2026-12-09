@@ -86,7 +86,7 @@ Home shows the number of live workers on the TUI and the Web Board. The Work vie
 |---|---|---|
 | Detach (`q` then `Enter`, or tmux's `Ctrl+B` `d`) | Nothing: only this terminal leaves | The Marshal, its chat, every worker, the run and the Web Board. Run `marshal` in the project to return (the line printed after the detach names the exact command). |
 | Pause everything (`p` in the palette, `/pause all`) | The run pauses: no new task starts | The Marshal, its chat and the worker windows; `/resume all` continues |
-| Stop the running Manual attempt (`Shift+X`) | The current Manual build, review, merge, final check or delivery attempt | The chat and Board stay open. See the attempt status in Run → Activity. |
+| Stop the running Manual attempt (`Shift+X`; `/marshal stop <task>`) | The current Manual build, review, merge, final check or delivery attempt. With several builds running, `Shift+X` and a bare `/marshal stop` stop none and ask which; `/marshal stop <task>` stops that task's build | The chat and Board stay open. See the attempt status in Run → Activity. |
 | Stop all workers (`Ctrl+X` twice, `/stop all`) | Every worker | The Marshal, its chat and the run, which waits for you |
 | Stop the run (`x` on the paused card, then `Enter`; `/marshal stop`) | The run | The Marshal and its chat; the run's work is kept and `/marshal resume` continues it |
 | Stop everything (`q`, `s`, then `Enter`; `/quit`) | The Marshal, its chat, every worker, every provider window you opened and the Web Board, in every terminal showing this Board | Nothing; the run's work and the session's records are kept |

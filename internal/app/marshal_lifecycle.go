@@ -650,11 +650,19 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return marshal.HandIn{}, errors.New("missing dispatch handle")
 	}
 	manualWall := manualBuildWallOf(ctx)
-	initial, initialRev, err := s.load(ctx, runID)
+	// A Manual build waits for its worker outside the run's writer, so the
+	// owner's stop or the deadline can come before collection begins. It is
+	// settled as a stop during the wait always was: the hand-in intent is
+	// journaled first and the wait below then ends at once on the ended ctx.
+	prep := ctx
+	if manualWall != nil && ctx.Err() != nil {
+		prep = context.WithoutCancel(ctx)
+	}
+	initial, initialRev, err := s.load(prep, runID)
 	if err != nil {
 		return marshal.HandIn{}, err
 	}
-	initial, initialRev, err = s.observeMarshalCompatibility(ctx, runID, initial, initialRev)
+	initial, initialRev, err = s.observeMarshalCompatibility(prep, runID, initial, initialRev)
 	if err != nil {
 		return marshal.HandIn{}, err
 	}
@@ -671,7 +679,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return marshal.HandIn{}, &driver.LaunchHeldError{Key: launchKey, Disposition: driver.LaunchAmbiguous, Reason: "output from an ambiguous launch is quarantined", Recovery: "inspect the worker process and its worktree, then resolve the held launch", ProcessMayExist: true}
 	}
 	op := &marshal.LifecycleOperation{Kind: "hand-in", TaskID: dispatch.TaskID, Dir: dispatch.Handle.Worktree(), Event: events.Event{Type: events.EventTypeMarshalTaskHandedIn}}
-	if _, err = s.beginOperation(ctx, runID, initial, initialRev, op); err != nil {
+	if _, err = s.beginOperation(prep, runID, initial, initialRev, op); err != nil {
 		return marshal.HandIn{}, err
 	}
 	handin, err := dispatch.Driver.Wait(ctx, dispatch.Handle)

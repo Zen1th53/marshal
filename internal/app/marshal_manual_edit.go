@@ -53,7 +53,7 @@ func (r *Runtime) ManualEditTask(ctx context.Context, s *MarshalService, runID, 
 		return "", errors.New("say what to change: files to add or remove, criteria, instructions, a note or the tasks it waits for")
 	}
 	writer := s.runWriter(runID)
-	if !lockManualRun(ctx, &writer.mu) {
+	if !lockManualRun(ctx, writer) {
 		return "", ErrManualRunBusy
 	}
 	defer writer.mu.Unlock()
@@ -101,7 +101,7 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 	case marshal.Merged, marshal.Cancelled:
 		return "", fmt.Errorf("task %s is %s; its contract can no longer change", taskID, t.State)
 	case marshal.Dispatched:
-		return "", fmt.Errorf("a worker is building %s now; change it when the build has ended", taskID)
+		return "", manualTaskBuilding(taskID, "change it")
 	}
 	var changed []string
 	for _, f := range edit.AddFiles {

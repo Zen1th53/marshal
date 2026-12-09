@@ -452,7 +452,40 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	if err != nil {
 		return "", err
 	}
-	return w.runManualRunStage(ctx, id, record.Revision, stage, task)
+	if marshal.ManualSafeguardsOptional && manualBuildStage(stage) && task != "" {
+		// A build runs as background work with its own tracking: it does
+		// not hold the command lane while its worker works, so a merge,
+		// drop, reassign or edit of another task runs at once meanwhile.
+		started, err := w.startManualBuild(ctx, id, task, func(bg context.Context) (string, error) {
+			return w.runManualStageRetrying(bg, id, record.Revision, stage, task)
+		}, manualBuildStartWait)
+		if err != nil {
+			return "", err
+		}
+		if !started {
+			return fmt.Sprintf("The build of %s is still starting; its result appears in the Activity and on the Board.", task), nil
+		}
+		return fmt.Sprintf("A worker is building %s now; its result appears in the Activity and on the Board. Commands for other tasks run meanwhile; %s.", task, manualStopKeyHint), nil
+	}
+	return w.runManualStageRetrying(ctx, id, record.Revision, stage, task)
+}
+
+// runManualStageRetrying runs a Manual stage and, in the default edition,
+// gives it again on the run's current revision when another task of the run
+// changed it at the same moment (a build handing in, another merge): such a
+// change is not the owner's business, so the step does not fail on it. The
+// stage itself still checks the task it names.
+func (w *Workspace) runManualStageRetrying(ctx context.Context, id string, revision int64, stage, task string) (string, error) {
+	reply, err := w.runManualRunStage(ctx, id, revision, stage, task)
+	for try := 0; try < 3 && marshal.ManualSafeguardsOptional && errors.Is(err, model.ErrConflict) && ctx.Err() == nil; try++ {
+		record, readErr := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), id)
+		if readErr != nil || record.Revision == revision {
+			break
+		}
+		revision = record.Revision
+		reply, err = w.runManualRunStage(ctx, id, revision, stage, task)
+	}
+	return reply, err
 }
 
 func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision int64, stage, task string) (string, error) {

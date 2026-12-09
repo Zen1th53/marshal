@@ -220,8 +220,12 @@ type Workspace struct {
 	firstUse firstUseState
 	// commandRunning is the label of the owner command on the lane now.
 	commandRunning atomic.Pointer[string]
-	// manualBuild is the Manual build this process runs now, nil for none.
-	manualBuild atomic.Pointer[manualBuildMark]
+	// manualBuild is the Manual build this process started last and that
+	// still runs, nil for none; manualBuilds holds every running one (the
+	// tasks of a default-edition Manual run build at the same time).
+	manualBuild    atomic.Pointer[manualBuildMark]
+	manualBuildsMu sync.Mutex
+	manualBuilds   map[*manualBuildMark]struct{}
 	// manualStage is the Manual planning stage this process runs now, nil
 	// for none; a second press of the same command is refused meanwhile.
 	manualStage atomic.Pointer[manualStageMark]

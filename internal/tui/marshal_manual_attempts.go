@@ -154,29 +154,58 @@ func (w *Workspace) stopManualAttempt(ctx context.Context, runID, request string
 }
 
 func (w *Workspace) runningManualAttempt(ctx context.Context) (marshal.ManualAttempt, bool) {
+	if all := w.runningManualAttempts(ctx); len(all) > 0 {
+		return all[0], true
+	}
+	return marshal.ManualAttempt{}, false
+}
+
+// runningManualAttempts is every Manual attempt of the Board's run that runs
+// now: the tasks of a default-edition Manual run build at the same time.
+func (w *Workspace) runningManualAttempts(ctx context.Context) []marshal.ManualAttempt {
+	var running []marshal.ManualAttempt
 	if p := w.marshalPanel(); p != nil && p.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		for _, a := range w.manualAttempts(ctx, p.RunID) {
 			if a.Finished.IsZero() {
-				return a, true
+				running = append(running, a)
 			}
 		}
 	}
-	return marshal.ManualAttempt{}, false
+	return running
+}
+
+// manualAttemptsList names running attempts for a question: "T1 build, T2 build".
+func manualAttemptsList(attempts []marshal.ManualAttempt) string {
+	names := make([]string, 0, len(attempts))
+	for _, a := range attempts {
+		names = append(names, strings.TrimSpace(a.TaskID+" "+a.Stage))
+	}
+	return strings.Join(names, ", ")
+}
+
+// askWhichManualAttempt answers a stop that names no task while several
+// Manual steps run: it stops none and says how to name one.
+func (w *Workspace) askWhichManualAttempt(attempts []marshal.ManualAttempt) {
+	w.memoryAnswer(fmt.Sprintf("%d Manual steps are running (%s). Nothing was stopped: type /marshal stop <task> to stop one.", len(attempts), manualAttemptsList(attempts)), false)
 }
 
 func (w *Workspace) stopManualAttemptKey(event KeyEvent) bool {
 	if event.Type != KeyRune || event.Rune != 'X' {
 		return false
 	}
-	a, ok := w.runningManualAttempt(w.workers.context())
-	if !ok {
+	running := w.runningManualAttempts(w.workers.context())
+	if len(running) == 0 {
 		if w.manualModeSeen.Load() && w.manualStage.Load() == nil && w.planning.Swap(false) {
 			w.memoryAnswer("Cleared the planning stage. No Manual step was running.", false)
 			return true
 		}
 		return false
 	}
-	w.requestManualAttemptStop(a)
+	if len(running) > 1 {
+		w.askWhichManualAttempt(running)
+		return true
+	}
+	w.requestManualAttemptStop(running[0])
 	return true
 }
 
@@ -192,7 +221,11 @@ func (w *Workspace) requestManualAttemptStop(a marshal.ManualAttempt) {
 		if err := w.stopManualAttempt(ctx, a.RunID, a.RequestID); err != nil {
 			w.memoryAnswer("Could not stop the Manual attempt: "+err.Error(), true)
 		} else {
-			w.memoryAnswer("Stop requested for this Manual attempt.", false)
+			what := "this Manual attempt"
+			if a.TaskID != "" {
+				what = "the " + a.Stage + " of " + a.TaskID
+			}
+			w.memoryAnswer("Stop requested for "+what+".", false)
 		}
 	})
 }
@@ -202,14 +235,32 @@ func (w *Workspace) requestManualAttemptStop(a marshal.ManualAttempt) {
 // wait behind the very build it is meant to end and then find nothing
 // running. It stops the attempt at once instead, as Shift+X does. It
 // reports false for any other command and when no Manual attempt runs.
+//
+// With several Manual steps running (builds of several tasks), /marshal stop
+// <task> stops that task's step and a bare /marshal stop asks which.
 func (w *Workspace) stopCommandStopsManualAttempt(cmd string) bool {
-	if f := strings.Fields(cmd); len(f) != 2 || f[0] != "/marshal" || !strings.EqualFold(f[1], "stop") {
+	f := strings.Fields(cmd)
+	if len(f) < 2 || len(f) > 3 || f[0] != "/marshal" || !strings.EqualFold(f[1], "stop") {
 		return false
 	}
-	a, ok := w.runningManualAttempt(w.workers.context())
-	if !ok {
-		return false
+	running := w.runningManualAttempts(w.workers.context())
+	if len(f) == 3 {
+		for _, a := range running {
+			if strings.EqualFold(a.TaskID, f[2]) {
+				w.requestManualAttemptStop(a)
+				return true
+			}
+		}
+		w.memoryAnswer(fmt.Sprintf("No Manual step of %s is running, so nothing was stopped.", f[2]), false)
+		return true
 	}
-	w.requestManualAttemptStop(a)
+	switch len(running) {
+	case 0:
+		return false
+	case 1:
+		w.requestManualAttemptStop(running[0])
+	default:
+		w.askWhichManualAttempt(running)
+	}
 	return true
 }

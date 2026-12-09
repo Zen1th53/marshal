@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,9 +73,26 @@ func (w *Workspace) trackManualBuild(m *marshalSession, service *app.MarshalServ
 		if clock := w.manualBuildClock(runID, task); clock != "" {
 			note += " · " + clock
 		}
+		var tasks []string
+		for _, other := range w.runningManualBuilds() {
+			if other.runID == runID {
+				tasks = append(tasks, other.task)
+			}
+		}
+		if len(tasks) > 1 {
+			// Several builds of the run share the note: each has its lane
+			// and its time there.
+			note = "building " + strings.Join(tasks, ", ") + " · /marshal stop <task> stops one"
+		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
 	}
 	w.manualBuild.Store(mark)
+	w.manualBuildsMu.Lock()
+	if w.manualBuilds == nil {
+		w.manualBuilds = map[*manualBuildMark]struct{}{}
+	}
+	w.manualBuilds[mark] = struct{}{}
+	w.manualBuildsMu.Unlock()
 	publish()
 	done, finished := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -94,6 +113,9 @@ func (w *Workspace) trackManualBuild(m *marshalSession, service *app.MarshalServ
 	return func() {
 		close(done)
 		<-finished
+		w.manualBuildsMu.Lock()
+		delete(w.manualBuilds, mark)
+		w.manualBuildsMu.Unlock()
 		w.manualBuild.CompareAndSwap(mark, nil)
 		w.requestRepaint()
 	}
@@ -126,22 +148,55 @@ func manualTaskIndex(run marshal.Run, task string) int {
 	return -1
 }
 
-// manualBuildWorker is the worker of the Manual build running for runID,
-// for the lanes, unless a window or heartbeat already lists its task.
-func (w *Workspace) manualBuildWorker(runID string, listed map[string]bool) (boardmodel.Worker, bool) {
-	mark := w.manualBuild.Load()
-	if mark == nil || mark.runID != runID || listed[mark.task] {
-		return boardmodel.Worker{}, false
+// runningManualBuilds is every Manual build this process runs now, the
+// oldest first.
+func (w *Workspace) runningManualBuilds() []*manualBuildMark {
+	var marks []*manualBuildMark
+	w.manualBuildsMu.Lock()
+	for mark := range w.manualBuilds {
+		marks = append(marks, mark)
 	}
-	provider := firstSet(mark.provider, "worker")
-	// The command itself is the worker's liveness: it beats while it runs.
-	return boardmodel.Worker{ID: provider + "-1", Provider: provider, TaskID: mark.task, Heartbeat: true, Started: mark.started, Beat: time.Now()}, true
+	w.manualBuildsMu.Unlock()
+	if last := w.manualBuild.Load(); last != nil && !slices.Contains(marks, last) {
+		marks = append(marks, last)
+	}
+	slices.SortFunc(marks, func(a, b *manualBuildMark) int { return a.started.Compare(b.started) })
+	return marks
+}
+
+// manualBuildWorkers are the workers of the Manual builds running for
+// runID, one lane each, for the tasks no window or heartbeat lists yet.
+func (w *Workspace) manualBuildWorkers(runID string, listed map[string]bool) []boardmodel.Worker {
+	var out []boardmodel.Worker
+	lanes := map[string]int{}
+	for _, mark := range w.runningManualBuilds() {
+		if mark.runID != runID || listed[mark.task] {
+			continue
+		}
+		provider := firstSet(mark.provider, "worker")
+		lanes[provider]++
+		// The build itself is the worker's liveness: it beats while it runs.
+		out = append(out, boardmodel.Worker{ID: fmt.Sprintf("%s-%d", provider, lanes[provider]), Provider: provider, TaskID: mark.task, Heartbeat: true, Started: mark.started, Beat: time.Now()})
+	}
+	return out
+}
+
+// manualBuildWorker is the first of manualBuildWorkers.
+func (w *Workspace) manualBuildWorker(runID string, listed map[string]bool) (boardmodel.Worker, bool) {
+	if all := w.manualBuildWorkers(runID, listed); len(all) > 0 {
+		return all[0], true
+	}
+	return boardmodel.Worker{}, false
 }
 
 // manualBuildRunning reports whether a Manual build of runID runs now.
 func (w *Workspace) manualBuildRunning(runID string) bool {
-	mark := w.manualBuild.Load()
-	return mark != nil && mark.runID == runID
+	for _, mark := range w.runningManualBuilds() {
+		if mark.runID == runID {
+			return true
+		}
+	}
+	return false
 }
 
 // manualStageMark is a Manual planning stage in flight in this process.

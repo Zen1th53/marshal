@@ -73,17 +73,15 @@ func TestManualDroppedOrAbandonedTaskNeverBlocksAMerge(t *testing.T) {
 	}
 }
 
-// While a worker edits overlapping files the merge still waits, and says how
-// to get past it.
-func TestManualMergeWaitsOnlyForALiveOverlappingBuild(t *testing.T) {
+// No other task holds a Manual merge back, not even one a worker is building
+// now on overlapping files: the later merge of that one is re-checked
+// against what merged first.
+func TestManualMergeNotHeldByAnotherTask(t *testing.T) {
 	run := marshal.Run{Settings: marshal.Settings{WorkMode: marshal.WorkModeManual}, Tasks: []marshal.Task{
 		{PlanTaskID: "a", State: marshal.Dispatched, Files: []string{"x.go"}},
 		{PlanTaskID: "b", State: marshal.Accepted, Files: []string{"x.go"}},
 	}}
-	if reason := mergeBlocked(run, 1); !strings.Contains(reason, "/marshal drop a") {
-		t.Fatalf("live overlap = %q", reason)
-	}
-	for _, state := range []marshal.TaskState{marshal.HandedIn, marshal.Returned, marshal.Queued, marshal.Escalated, marshal.Cancelled} {
+	for _, state := range []marshal.TaskState{marshal.Dispatched, marshal.HandedIn, marshal.Returned, marshal.Queued, marshal.Escalated, marshal.Cancelled} {
 		run.Tasks[0].State = state
 		if reason := mergeBlocked(run, 1); reason != "" {
 			t.Fatalf("%s overlapping task blocks the merge: %q", state, reason)
