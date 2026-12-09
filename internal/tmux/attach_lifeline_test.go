@@ -5,12 +5,13 @@ import (
 	"context"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/tmux/tmuxtest"
 )
 
 func TestAttachClientDiesWithWrapper(t *testing.T) {
@@ -25,25 +26,11 @@ func TestAttachClientDiesWithWrapper(t *testing.T) {
 		}
 		return
 	}
-	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_PANE", "")
-	binary, err := FindBinary()
-	if err != nil {
-		t.Skip(err)
-	}
-	dir, err := os.MkdirTemp("/tmp", "marshal-attach-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
-	socket := filepath.Join(dir, "tmux")
-	run := func(args ...string) ([]byte, error) {
-		return exec.Command(binary, append([]string{"-S", socket}, args...)...).CombinedOutput()
-	}
+	srv := tmuxtest.New(t)
+	binary, socket, run := tmuxtest.RealBinary(), srv.Socket, srv.Run
 	if out, err := run("-f", "/dev/null", "new-session", "-d", "-s", session, "sleep 30"); err != nil {
 		t.Skipf("isolated tmux inaccessible: %v: %s", err, out)
 	}
-	defer run("kill-server")
 	if _, err := run("list-sessions"); err != nil {
 		t.Skipf("isolated tmux socket inaccessible: %v", err)
 	}

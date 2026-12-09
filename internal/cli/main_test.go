@@ -9,6 +9,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/tmux/tmuxtest"
 )
 
 // TestMain keeps tests off the production Community Cloud: commands that open
@@ -44,6 +45,11 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	_ = os.Setenv("XDG_CONFIG_HOME", config)
+	tmuxCleanup, err := tmuxtest.Isolate()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "CLI test tmux isolation failed:", err)
+		os.Exit(1)
+	}
 	cleanup, err := isolateOrdinaryTestProviderPath()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "CLI test provider isolation failed:", err)
@@ -51,6 +57,7 @@ func TestMain(m *testing.M) {
 	}
 	code := m.Run()
 	cleanup()
+	tmuxCleanup()
 	_ = os.RemoveAll(config)
 	_ = os.RemoveAll(reports)
 	os.Exit(code)

@@ -464,6 +464,9 @@ func runCommandOnce(ctx context.Context, timeout time.Duration, args []string) (
 // runCommandAttempt runs tmux once; ownDeadline reports that this attempt's
 // own timeout, not the caller's context, ended it.
 func runCommandAttempt(parent context.Context, timeout time.Duration, args []string) ([]byte, bool, error) {
+	if err := refuseForeignServerWide(args); err != nil {
+		return nil, false, err
+	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	bin, err := FindBinary()
@@ -489,6 +492,28 @@ func runCommandAttempt(parent context.Context, timeout time.Duration, args []str
 		return nil, ownDeadline, fmt.Errorf("tmux %v: %w", args, err)
 	}
 	return stdout.Bytes(), false, nil
+}
+
+// ErrForeignServer is returned for a server-wide command aimed at a tmux
+// server MARSHAL did not create.
+var ErrForeignServer = errors.New("refusing a server-wide tmux command on a server MARSHAL did not create")
+
+// serverWide names the tmux commands that end or take over a whole server.
+var serverWide = map[string]bool{"kill-server": true}
+
+// refuseForeignServerWide stops a server-wide command that would reach the
+// operator's own server. RunCommand carries no -S, so tmux picks the server
+// from $TMUX first and from TMUX_TMPDIR otherwise: the command is allowed only
+// when $TMUX is unset or names MARSHAL's own socket, never the enclosing
+// foreign server.
+func refuseForeignServerWide(args []string) error {
+	if len(args) == 0 || !serverWide[args[0]] {
+		return nil
+	}
+	if IsInsideTmux() && !sameSocket(enclosingSocketPath(), OwnSocketPath()) {
+		return fmt.Errorf("tmux %s: %w", args[0], ErrForeignServer)
+	}
+	return nil
 }
 
 // requireTarget rejects implicit-current targeting at explicit-target boundaries.
