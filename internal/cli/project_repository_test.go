@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/tui"
 )
 
 // unsetEnv removes a variable for the test and restores it afterwards.
@@ -367,9 +367,10 @@ func TestDoctorWithoutProjectCollapsesUncheckedLines(t *testing.T) {
 	}
 }
 
-// The control centre prepares the folder the same way and sets Marshal up in
-// it before going on to tmux.
-func TestControlCenterStartsRepositoryInHomeRepositorySubfolder(t *testing.T) {
+// Opening Marshal in a folder that is not a Git project of its own creates
+// nothing: the Board opens with a notice and `marshal init` remains the way
+// to have Marshal start the repository.
+func TestControlCenterLeavesHomeRepositorySubfolderAlone(t *testing.T) {
 	stubLiveCentre(t)
 	home := fakeHome(t, true)
 	before := homeState(t, home)
@@ -377,26 +378,15 @@ func TestControlCenterStartsRepositoryInHomeRepositorySubfolder(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("TMUX", "")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX_LAUNCH", "1")
-	fake := filepath.Join(t.TempDir(), "tmux")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
+	_, stderr, code := runCLI(t, dir)
+	if code != 0 || !strings.Contains(stderr, tui.NonGitFolderNotice) {
+		t.Fatalf("code %d, stderr %q", code, stderr)
 	}
-	tmux.SetBinaryPath(fake)
-	defer tmux.ResetBinaryPath()
-	_, stderr, _ := runCLI(t, dir)
-	assertStartedRepository(t, dir, stderr)
-	assertInitializedProject(t, dir)
-	// The control centre makes both commits too, and the line tells both.
-	if !strings.Contains(stderr, " (first commit: .gitignore). Marshal added CAPABILITIES.yaml, PACK-VERSION.yaml and RUNTIME-VERSION.yaml in a second commit.\n") {
-		t.Fatalf("the started line does not describe both commits: %q", stderr)
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); !os.IsNotExist(err) {
+		t.Fatalf("the launch started a repository: %v", err)
 	}
 	if after := homeState(t, home); after != before {
 		t.Fatal("the home repository changed")
-	}
-	if strings.Contains(stderr, "isn't set up") || strings.Contains(stderr, "home folder") {
-		t.Fatalf("the control centre did not continue as for a normal project: %q", stderr)
 	}
 }
 

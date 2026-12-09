@@ -8,6 +8,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/startup"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/tui"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -136,28 +137,22 @@ func TestTUIRejectsDamagedProjectWithoutWrites(t *testing.T) {
 	}
 }
 
-// Outside any repository the control centre would start one, but not without
-// the user's Git identity; then it stops, says how to set it and creates
-// nothing.
-func TestTUIOutsideRepositoryReportsFailure(t *testing.T) {
+// Outside any repository the control centre opens the folder Board: it
+// says the folder needs Git, starts no repository and creates nothing.
+func TestTUIOutsideRepositoryOpensWithNotice(t *testing.T) {
 	for _, args := range [][]string{nil, {"tui"}} {
 		dir := plainDirectory(t)
 		fakeHome(t, false)
 		stdout, stderr, code := runCLI(t, dir, args...)
-		if code == 0 || stdout != "" {
+		if code != 0 || stdout != "" || !strings.Contains(stderr, tui.NonGitFolderNotice) {
 			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 		}
 		if _, err := os.Stat(filepath.Join(dir, ".git")); !os.IsNotExist(err) {
-			t.Fatalf("a repository was started without an identity: %v", err)
-		}
-		for _, want := range []string{"Git does not know who you are yet", "git config --global user.name"} {
-			if !strings.Contains(stderr, want) {
-				t.Fatalf("missing %q in %q", want, stderr)
-			}
+			t.Fatalf("a repository was started: %v", err)
 		}
 		assertNoInternalLeak(t, stderr)
 		if _, err := os.Stat(statepath.Path(dir)); !os.IsNotExist(err) {
-			t.Fatalf("home startup created state: %v", err)
+			t.Fatalf("startup created state: %v", err)
 		}
 	}
 }
@@ -189,10 +184,11 @@ func TestSetupNeverMutatesTheDirectory(t *testing.T) {
 
 // Entering the control center must likewise create nothing.
 func TestControlCenterEntryNeverMutates(t *testing.T) {
-	// Without a Git identity the folder cannot be prepared, so nothing is made.
-	fakeHome(t, false)
+	// A folder that is not a Git project gets the folder Board, which
+	// writes nothing, whatever Git knows about the person.
+	fakeHome(t, true)
 	dir := plainDirectory(t)
-	if _, _, code := runCLI(t, dir); code == 0 {
+	if _, _, code := runCLI(t, dir); code != 0 {
 		t.Fatalf("control center exited %d", code)
 	}
 	for _, forbidden := range []string{".git", statepath.DirName, "CAPABILITIES.yaml"} {

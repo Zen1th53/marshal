@@ -30,8 +30,10 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	if len(args) > 0 && args[0] == workspaceConfirmedArg {
 		confirmed, args = true, args[1:]
 	}
-	if len(args) > 0 && args[0] == workspaceNoticeArg {
-		c.workspaceNotice, args = nonGitWorkspaceNote, args[1:]
+	if len(args) > 0 {
+		if notice, ok := strings.CutPrefix(args[0], workspaceNoticeArg+"="); ok {
+			c.workspaceNotice, args = notice, args[1:]
+		}
 	}
 	proceed, confirmed, err := c.checkWorkspaceFolder(ctx, confirmed)
 	if err != nil || !proceed {
@@ -47,21 +49,6 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 		return bugreport.Reportable(bugreport.KindStartFailed, "start.tmux_missing", fmt.Errorf("tmux is required to run the MARSHAL TUI; install with: %s", hint))
 	}
 
-	// A dedicated folder without a repository of its own gets one, and then
-	// Marshal is set up in it, as `marshal init` would: the person asked to
-	// work here, and a repository Marshal just started has nothing else in it
-	// to wait for.
-	started, err := c.prepareProjectRepository(ctx)
-	if err != nil {
-		return err
-	}
-	if started.Started {
-		_, committed, err := initializeProjectWithOptions(ctx, c.root, app.BootstrapOptions{DeferKnowledgeIndex: true})
-		c.reportStartedRepository(started, committed)
-		if err != nil {
-			return err
-		}
-	}
 	layout, err := app.ValidateProject(ctx, c.root)
 	if app.ProjectNotSetUp(err) {
 		// An existing Git project Marshal was never set up in is set up on
@@ -86,6 +73,11 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 		layout, err = app.ValidateProject(ctx, c.root)
 	}
 	if err != nil {
+		// A repository Marshal cannot open yet (no first commit, say) still
+		// gets a Board, with the reason as its notice.
+		if !c.tuiChild && c.isInteractiveTerminal() && !errors.Is(err, context.Canceled) {
+			return c.showFolderBoard(ctx, err.Error())
+		}
 		return err
 	}
 	canonicalRoot := layout.Root
@@ -176,7 +168,7 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 			fmt.Fprintf(c.stderr, "Warning: %s\n  %s\n  Run `marshal doctor` for details.\n", h.Impact, h.Remedy)
 		}
 		if c.workspaceNotice != "" {
-			args = append([]string{workspaceNoticeArg}, args...)
+			args = append([]string{workspaceNoticeArg + "=" + c.workspaceNotice}, args...)
 		}
 		if confirmed {
 			args = append([]string{workspaceConfirmedArg}, args...)

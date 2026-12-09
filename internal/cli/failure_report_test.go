@@ -27,6 +27,7 @@ func reportProject(t *testing.T) string {
 
 func TestReportableFailureGetsHintAndRecordButJSONDoesNot(t *testing.T) {
 	root := reportProject(t)
+	testGit(t, root, "init", "-q")
 	var stdout, stderr bytes.Buffer
 	code := Execute(context.Background(), root, []string{"tui"}, strings.NewReader(""), &stdout, &stderr)
 	if code == 0 {

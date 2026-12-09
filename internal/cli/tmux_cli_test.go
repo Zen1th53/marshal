@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -286,6 +287,15 @@ func TestTUIRefusesOldTmuxBeforeStartup(t *testing.T) {
 	for _, oldVer := range []string{"3.1c", "3.2", "3.2a"} {
 		t.Run(oldVer, func(t *testing.T) {
 			dir := t.TempDir()
+			project := t.TempDir()
+			testGit(t, project, "init", "-q")
+			git, err := exec.LookPath("git")
+			if err != nil {
+				t.Skip("git unavailable")
+			}
+			if err := os.Symlink(git, filepath.Join(dir, "git")); err != nil {
+				t.Fatal(err)
+			}
 			script := fmt.Sprintf("#!/bin/sh\necho 'tmux %s'\n", oldVer)
 			if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(script), 0700); err != nil {
 				t.Fatal(err)
@@ -295,7 +305,7 @@ func TestTUIRefusesOldTmuxBeforeStartup(t *testing.T) {
 			t.Setenv("PATH", dir)
 			t.Setenv("TMUX", "")
 			var stdout, stderr bytes.Buffer
-			code := Execute(context.Background(), dir, []string{"tui"}, strings.NewReader(""), &stdout, &stderr)
+			code := Execute(context.Background(), project, []string{"tui"}, strings.NewReader(""), &stdout, &stderr)
 			if code == 0 || !strings.Contains(stderr.String(), "requires tmux 3.3a or newer") || !strings.Contains(stderr.String(), oldVer) {
 				t.Fatalf("old tmux refusal: code=%d stderr=%q", code, stderr.String())
 			}

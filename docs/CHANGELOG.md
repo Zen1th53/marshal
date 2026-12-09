@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.7.6
+
+- **Marshal always opens.** A folder that is not a Git project opens the Board with a notice instead of a "too large to scan" screen; nothing in it is scanned, created or committed. In a Git project, a size check that does not finish at launch is a notice on the Board, not a refusal.
+- **No repository is created at launch.** Opening Marshal in a folder with no Git repository no longer starts a repository there by itself. Run `git init` and make a first commit, or `marshal init`, when you want to plan and build in that folder.
+
 ## 0.7.5
 
 - **Restart.** Quitting Marshal while an architecture revision waits for Accept no longer withdraws it: after the next start the same revision is offered again, the confirmed requirements stay, and the planner chat resumes (within 24 hours), also when the chat window ends first. A draft left by a closed run resumes as the next goal's plan pack; if its project context read is missing, the planner re-reads it ("Marshal is re-reading the project context..."). `a` on the Board opens the revision that waits for Accept, not the previously accepted one.
