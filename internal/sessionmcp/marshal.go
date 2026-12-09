@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
@@ -40,7 +41,7 @@ func ConfigureMarshal(provider, root string, args, env []string) ([]string, []st
 	if err != nil {
 		return nil, nil, noop, err
 	}
-	serverArgs := []string{"mcp", "serve", "--stdio", "--project", root, "--role", "marshal"}
+	serverArgs := []string{"mcp", "serve", "--stdio", "--project", root, "--role", "marshal", "--owner-pid", strconv.Itoa(os.Getpid())}
 	switch provider {
 	case "codex":
 		cleanup := noop

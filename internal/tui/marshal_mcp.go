@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -36,7 +37,9 @@ func marshalMCPServerArgs(root, role, taskID string) []string {
 	if role == "" {
 		role = "marshal"
 	}
-	args := []string{"mcp", "serve", "--stdio", "--project", root, "--role", role}
+	// --owner-pid ends the server with this Marshal session even while the
+	// provider CLI that spawned it keeps running.
+	args := []string{"mcp", "serve", "--stdio", "--project", root, "--role", role, "--owner-pid", strconv.Itoa(os.Getpid())}
 	if role == "worker" && taskID != "" {
 		args = append(args, "--task", taskID)
 	}
