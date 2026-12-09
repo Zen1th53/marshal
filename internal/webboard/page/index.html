@@ -322,15 +322,15 @@
     <div class="memory-grid">
       <section class="panel" aria-label="Project memory">
         <div class="mem-toolbar">
+          <label class="mem-search"><span class="sr">Search memory</span><input id="mem-search" type="search" maxlength="256" placeholder="Search memory by title or text" autocomplete="off"></label>
           <div id="mem-cats" class="filters" role="group" aria-label="Category"></div>
-          <label>View <select id="mem-view">
+          <label class="mem-view">View <select id="mem-view">
             <option value="active">Active</option>
             <option value="awaiting">Awaiting confirmation</option>
-            <option value="candidate">Candidates</option>
+            <option value="candidate">Proposed</option>
             <option value="confirmed">Confirmed</option>
             <option value="all">All</option>
           </select></label>
-          <label>Search <input id="mem-search" type="search" maxlength="256" placeholder="Title or text"></label>
           <button id="mem-reload" class="ghost" type="button">Refresh</button>
         </div>
         <p id="mem-notice" role="status"></p>
@@ -339,6 +339,7 @@
         <div class="acts"><button id="mem-more" class="ghost" type="button" hidden>More</button></div>
       </section>
       <section id="mem-detail" class="panel" aria-labelledby="mem-title" hidden>
+        <button id="mem-back" class="ghost mem-back" type="button">← All records</button>
         <h2 id="mem-title" tabindex="-1"></h2>
         <p id="mem-badges"></p>
         <pre id="mem-body" class="mem-body"></pre>

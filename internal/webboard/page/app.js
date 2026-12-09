@@ -2484,10 +2484,10 @@
   var memBodyMax = 16384, memTitleMax = 256, memReasonMax = 2000;
   function memBytes(text) { return new TextEncoder().encode(String(text || "")).length; }
   function memStatus(e) {
-    if (e.lifecycle === "candidate") return { text: "Candidate", tone: "info" };
+    if (e.lifecycle === "candidate") return { text: "Proposed", tone: "info" };
     if (e.lifecycle === "durable" || e.lifecycle === "verified") {
-      if (e.authority === "operator" || e.authority === "policy") return { text: "Confirmed", tone: "ok" };
-      return { text: "Awaiting", tone: "warn" };
+      if (e.authority === "operator" || e.authority === "policy") return { text: "Confirmed by you", tone: "ok" };
+      return { text: "Awaiting your confirmation", tone: "warn" };
     }
     return { text: cap(e.lifecycle || "unknown"), tone: "muted" };
   }
@@ -2516,6 +2516,10 @@
       memState.next = r.d.next || "";
       memState.counts = r.d.counts || null;
       memDrawCounts(); memDrawList();
+      // Wide screens show a record beside the list at once; a phone shows the list first.
+      var inList = memState.entries.some(function (e) { return e.id === memState.selected; });
+      if (!more && memState.entries.length && !inList && window.matchMedia("(min-width: 1001px)").matches) memOpen(memState.entries[0].id, false);
+      if (!memState.entries.length) { memState.selected = ""; memState.record = null; memDrawRecord(); }
     }).catch(function () { if (seq === memState.seq) setText("mem-notice", "Project memory could not be read."); });
   }
   function memDrawCounts() {
@@ -2529,7 +2533,7 @@
     if (!c) { show("mem-warn", false); return; }
     counts.appendChild(memBadge((c.confirmed || 0) + " confirmed", "ok"));
     counts.appendChild(memBadge(awaiting + " awaiting confirmation", awaiting ? "warn" : ""));
-    counts.appendChild(memBadge(plural(c.candidates || 0, "candidate")));
+    counts.appendChild(memBadge((c.candidates || 0) + " proposed"));
     if (c.mandatory) counts.appendChild(memBadge("~" + c.mandatory.percent + "% of plan memory limit"));
     var warn = (c.warnings || []).concat(c.problems || []);
     setText("mem-warn", warn.join(" "));
@@ -2563,15 +2567,20 @@
       b.onclick = function () { memOpen(e.id, true); };
       li.appendChild(b); list.appendChild(li);
     });
-    setText("mem-empty", memState.counts && memState.counts.healthy && memState.counts.total === 0 ?
-      "No saved memory yet. The Marshal can save decisions and preferences during a run." : "No memory matches this view.");
+    var none = memState.counts && memState.counts.healthy && memState.counts.total === 0, empty = clear($("mem-empty"));
+    if (none) {
+      empty.appendChild(el("b", "", "No memory yet"));
+      empty.appendChild(el("span", "", "Memory is what Marshal keeps about this project: decisions, requirements and preferences. The Marshal and its workers propose records during a run. You read each one here and confirm or reject it. Workers get your confirmed decisions, requirements and preferences in their brief."));
+    } else empty.textContent = "No memory matches this view. Try another category or view, or clear the search.";
     show("mem-empty", memState.entries.length === 0);
+    $("s-memory").classList.toggle("mem-bare", none && memState.entries.length === 0);
     show("mem-prompt", memState.entries.length > 0);
     show("mem-more", !!memState.next);
   }
   function memOpen(id, focus) {
     var seq = ++memState.recordSeq;
     memState.selected = id;
+    if (focus) $("s-memory").classList.add("detail-open");
     if (memState.record && memState.record.id !== id) {
       memState.record = null;
       memDrawRecord();
@@ -2708,7 +2717,7 @@
   }
   function renderMemory(f) {
     // Read again each time the tab opens; a closed tab reads nothing.
-    if (route.name !== "memory") { memState.shown = false; return; }
+    if (route.name !== "memory") { memState.shown = false; $("s-memory").classList.remove("detail-open"); return; }
     if (!memState.shown) { memState.shown = true; memLoad(false); }
     var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "memory"; }).map(function (c) { return c.op; });
     if (changed("memory-caps", caps) && memState.record) memDrawRecord();
@@ -2720,6 +2729,7 @@
     memState.timer = setTimeout(function () { memState.q = v.trim(); memLoad(false); }, 300);
   };
   $("mem-more").onclick = function () { memLoad(true); };
+  $("mem-back").onclick = function () { $("s-memory").classList.remove("detail-open"); var open = document.querySelector(".mem-row.sel .mem-open"); if (open && open.focus) open.focus(); };
   $("mem-reload").onclick = function () { memLoad(false); if (memState.selected) memOpen(memState.selected); };
   // ---- end Memory --------------------------------------------------------------
 

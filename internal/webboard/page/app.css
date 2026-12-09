@@ -792,3 +792,22 @@ main:has(#s-settings:not([hidden])) { max-width: 1320px; }
 .tasks .t-state > * { vertical-align: middle; }
 .tasks .el { display: inline-block; vertical-align: middle; }
 @media (max-width: 719px) { .tasks .t-who { display: block; flex-basis: auto; } .tasks .t-main { flex-direction: column; gap: 0; } .tasks td:first-child { width: auto; } }
+
+/* Memory: search first, a record always open beside the list on a wide screen, list then detail on a phone. */
+.mem-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
+.mem-toolbar .mem-search { flex: 1 0 100%; display: block; }
+.mem-toolbar .mem-search input { width: 100%; }
+.mem-toolbar #mem-cats { flex: 1 0 100%; margin: 0; }
+.mem-toolbar .mem-view { display: inline-flex; flex-direction: row; align-items: center; gap: var(--space-2); flex: 0 1 auto; font-size: 13px; }
+.mem-toolbar #mem-reload { margin-left: auto; }
+.mem-back { display: none; align-self: flex-start; margin-bottom: var(--space-3); }
+.mem-bare .memory-grid { grid-template-columns: minmax(0, 1fr); }
+.mem-bare #mem-detail, .mem-bare #mem-prompt { display: none; }
+.mem-bare .mem-toolbar { display: none; }
+#mem-empty > b { display: block; margin-bottom: var(--space-1); }
+#mem-empty { max-width: 62ch; }
+@media (max-width: 1000px) {
+  .mem-back { display: inline-flex; }
+  #s-memory:not(.detail-open) #mem-detail { display: none; }
+  #s-memory.detail-open .memory-grid > .panel:first-child { display: none; }
+}
