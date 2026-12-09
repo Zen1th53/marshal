@@ -277,7 +277,14 @@ test('Work says merged work waits on the integration branch until the run is del
   p.renderWork(frame);
   assert.equal(p.get('la-empty').textContent, 'No worker is running.');
   assert.equal(p.get('work-merged-note').hidden, false);
-  assert.match(p.get('work-merged-note').textContent, /integration branch.*until you deliver/);
+  assert.doesNotMatch(p.get('work-merged-note').textContent, /until you deliver/);
+  frame.top.workMode = 'manual';
+  frame.nowLine.deliveryBranch = 'main';
+  p.renderWork(frame);
+  assert.equal(p.get('work-merged-note').textContent, "Merged work sits on this run's integration branch; it is delivered to main when the run's last task is merged.");
+  frame.top.workMode = 'auto';
+  p.renderWork(frame);
+  assert.match(p.get('work-merged-note').textContent, /delivered to main after the run's final check\./);
   frame.tasks = [{ id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
   p.renderWork(frame);
   assert.equal(p.get('work-merged-note').hidden, true);

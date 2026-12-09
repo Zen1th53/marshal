@@ -870,9 +870,9 @@
     }
     renderControls(f);
     // Merged tasks are on the run's integration branch, not in the project's
-    // own branch, until the run is delivered.
+    // own branch, until the run delivers itself.
     var undelivered = ph !== "finished" && !f.lastRun && !f.nowLine.manualDelivered && f.tasks.some(function (t) { return t.state === "merged"; });
-    setText("work-merged-note", undelivered ? "Merged work sits on this run's integration branch until you deliver the run; it is not in your own branch yet." : "");
+    setText("work-merged-note", undelivered ? mergedNote(f) : "");
     show("work-merged-note", undelivered);
     var none = f.tasks.length === 0;
     $("work-empty").hidden = true;
@@ -888,6 +888,13 @@
     renderDrawer(f);
     renderPlan(f);
     renderLanes(f);
+  }
+  // What happens to merged work, true for the run's mode: Manual delivers when
+  // the last task is merged, Auto after the run's final check.
+  function mergedNote(f) {
+    var target = f.nowLine.deliveryBranch || "your branch";
+    var when = String(f.top.workMode || "").toLowerCase() === "manual" ? "when the run's last task is merged" : "after the run's final check";
+    return "Merged work sits on this run's integration branch; it is delivered to " + target + " " + when + ".";
   }
   function renderControls(f) {
     var rt = retryTask(f), stop = screenKey(f, "ctrl+x");

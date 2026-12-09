@@ -240,6 +240,7 @@ func flowNowLine(in flowIn) vm.NowLine {
 	}
 	n.Work = flowWork(in)
 	n.ManualDelivered = manualDeliveryShown(in)
+	n.DeliveryBranch = cleanBoard(strings.TrimPrefix(in.run.TargetRef, "refs/heads/"))
 	n.ArchitecturePending = in.archPending
 	if manualUnverifiedDelivery(in.run) {
 		n.VerificationNext = manualVerifyDelivered

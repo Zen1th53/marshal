@@ -138,6 +138,8 @@ func (t TopBar) WorkCounts() string {
 type NowLine struct {
 	ManualDelivered  bool
 	VerificationNext string
+	// DeliveryBranch is the branch the run delivers to (its target), "" unknown.
+	DeliveryBranch string
 	Marshal          string
 	Work             string
 	FromYou          string
