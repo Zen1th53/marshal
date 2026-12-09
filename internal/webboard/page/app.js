@@ -811,10 +811,12 @@
   // firstRun lists readiness checks that still need attention.
   function firstRun(f) {
     var todo = f.ready.checks.filter(function (c) { return c.mark !== "ok"; });
-    if (!todo.length) return;
     var box = clear($("home-empty"));
     box.hidden = false;
-    box.appendChild(el("b", "", "Set up your team"));
+    box.appendChild(el("b", "", "No run yet"));
+    box.appendChild(el("p", "", "Give Marshal a goal in the terminal chat. Its plan, tasks and progress show up here."));
+    if (!todo.length) return;
+    box.appendChild(el("p", "empty-sub", "Set up your team first"));
     var ul = el("ul", "plain");
     todo.forEach(function (c) {
       var li = el("li");
@@ -851,14 +853,46 @@
       warn.length ? warn[0].provider + ": " + (warn[0].reason || warn[0].tag) : "every provider is fine", warn.length ? "warn" : "");
   }
   function meaningful(e) { return e.tone !== "muted"; }
+  // Activity kinds in plain words, each with a small icon; an unknown kind
+  // keeps its own word.
+  var eventKinds = {
+    merge: ["Merged", "M5 12l4 4 10-10"],
+    review: ["Review", "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+    plan: ["Plan", "M4 6h16M4 12h16M4 18h10"],
+    arch: ["Architecture", "M3 3h7v6H3zM14 3h7v6h-7zM8.5 15h7v6h-7zM6.5 9v3h11V9M12 12v3"],
+    memory: ["Memory", "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"],
+    error: ["Problem", "M12 3l10 18H2zM12 10v5M12 18v.01"],
+    signal: ["Warning", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8v5M12 16v.01"],
+    note: ["Note", "M5 4h14v16H5zM8 9h8M8 13h8"],
+    request: ["Request", "M4 5h16v11H9l-5 4z"],
+    you: ["You", "M12 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 20c0-4 3-6 7-6s7 2 7 6"]
+  };
+  function kindWords(kind) { return (eventKinds[kind] || [cap(kind || "note")])[0]; }
+  function kindChip(kind, tone) {
+    var info = eventKinds[kind], out = el("span", "kind " + toneClass(tone));
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("focusable", "false");
+    if (info) { var p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", info[1]); svg.appendChild(p); }
+    out.appendChild(svg);
+    out.appendChild(el("span", "kn", kindWords(kind)));
+    return out;
+  }
   function eventRow(e) {
     var li = el("li");
     li.appendChild(el("time", "", hm(e.at)));
-    li.appendChild(el("span", "kind " + toneClass(e.tone), e.kind));
+    li.appendChild(kindChip(e.kind, e.tone));
     var text = e.kind === "error" && (e.text || "").startsWith("Why the Marshal didn't start: ") ? e.text : plainText(e.text);
     li.appendChild(el("span", "text", text));
     li.appendChild(el("span", "count", e.count > 1 ? "×" + e.count + (e.last ? " · last " + hm(e.last) : "") : ""));
     return li;
+  }
+  // dayName groups Activity by calendar day: Today, Yesterday, then the date.
+  function dayName(iso) {
+    var d = parse(iso);
+    if (!d) return "Earlier";
+    var n = new Date(), start = function (x) { return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
+    var diff = Math.round((start(n) - start(d)) / 86400000);
+    return diff === 0 ? "Today" : diff === 1 ? "Yesterday" : days[d.getDay()] + " " + d.getDate() + " " + months[d.getMonth()];
   }
   function renderLatest(f, ph) {
     var list = f.activity.filter(meaningful).slice(0, 3);
@@ -1640,7 +1674,8 @@
     awRevision();
     var evidencePanel = $("aw-evidence"); evidencePanel.replaceChildren();
     $("aw-evidence-panel").hidden = !awSnapshot;
-    $("aw-help").hidden = !awSnapshot;
+    $("aw-help-btn").hidden = !awSnapshot;
+    if (!awSnapshot) $("aw-help").hidden = true;
     if (!awSnapshot) return;
     $("aw-toolbar").hidden = false;
     $("aw-notice").textContent = awSnapshot.notice;
@@ -2414,12 +2449,11 @@
     if (changed("activity", all)) {
       var box = clear($("act-groups")), group = null, key = "";
       all.forEach(function (e) {
-        var d = parse(e.at);
-        var k = d ? when(e.at).replace(/\d\d:\d\d$/, "") + pad(d.getHours()) + ":00" : "Earlier";
+        var k = dayName(e.at);
         if (k !== key) {
           key = k;
           var g = el("section", "group");
-          g.appendChild(el("h3", "", k === "Earlier" ? k : "From " + k));
+          g.appendChild(el("h3", "", k));
           group = el("ol", "events");
           g.appendChild(group);
           box.appendChild(g);
@@ -4197,6 +4231,14 @@
     $("say-send").addEventListener("click", send);
     $("ev-load").addEventListener("click", evLoad);
     $("ar-review-full").onclick = function () { arvFull(!arvFullOn); };
+    (function () {
+      var btn = $("aw-help-btn"), pop = $("aw-help");
+      function close(back) { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); if (back) btn.focus(); }
+      btn.onclick = function () { if (pop.hidden) { pop.hidden = false; btn.setAttribute("aria-expanded", "true"); } else close(true); };
+      pop.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); close(true); } });
+      btn.addEventListener("keydown", function (e) { if (e.key === "Escape" && !pop.hidden) { e.stopPropagation(); close(true); } });
+      document.addEventListener("click", function (e) { if (!pop.hidden && e.target !== btn && !pop.contains(e.target)) close(false); });
+    })();
     $("ar-review-skip").onclick = function () {
       var now = $("h-now");
       now.focus({ preventScroll: true });

@@ -119,6 +119,17 @@
     </section>
     <div id="home-empty" class="empty" hidden></div>
 
+    <section id="home-progress" class="panel progress" aria-label="Progress" hidden>
+      <div id="prog-head" class="prog-head">
+        <p id="prog-lead" class="lead"></p>
+        <section id="run-controls" class="acts" aria-label="Run controls" hidden></section>
+      </div>
+      <div id="home-bar-row" class="barrow" hidden>
+        <div id="home-bar" class="bar" role="progressbar" aria-label="Tasks completed" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+      </div>
+      <p id="nums" class="nums"></p>
+    </section>
+
     <div id="home-facts" class="twin" hidden>
       <section class="panel fact" aria-labelledby="h-fact-marshal">
         <h2 id="h-fact-marshal" class="lbl">The Marshal</h2>
@@ -131,17 +142,6 @@
         <p id="fact-work-sub" class="sub"></p>
       </section>
     </div>
-
-    <section id="home-progress" class="panel progress" aria-label="Progress" hidden>
-      <div id="prog-head" class="prog-head">
-        <p id="prog-lead" class="lead"></p>
-        <section id="run-controls" class="acts" aria-label="Run controls" hidden></section>
-      </div>
-      <div id="home-bar-row" class="barrow" hidden>
-        <div id="home-bar" class="bar" role="progressbar" aria-label="Tasks completed" aria-valuemin="0" aria-valuemax="100"><span></span></div>
-      </div>
-      <p id="nums" class="nums"></p>
-    </section>
 
     <!-- A Marshal question that waits for an answer: the composer sits in
          the needs-you card and the card goes first (see placeSays). -->
@@ -185,7 +185,7 @@
 
   <!-- Work -->
   <section id="s-work" class="sect" aria-labelledby="h-work" hidden>
-    <div class="sect-head"><h1 id="h-work">Work</h1><span id="work-sum" class="muted"></span></div>
+    <div class="sect-head"><h1 id="h-work">Work</h1><p class="muted sect-sub">Every task in the run: who builds it and where it stands. <span id="work-sum"></span></p></div>
     <div id="work-run-slot"></div>
     <ol id="stages" class="stages" aria-label="Stages"></ol>
     <div id="controls" class="acts controls" hidden></div>
@@ -246,13 +246,13 @@
 
   <!-- Architecture -->
   <section id="s-architecture" class="sect" aria-labelledby="h-arch" hidden>
-    <div class="sect-head"><h1 id="h-arch">Architecture</h1></div>
+    <div class="sect-head"><h1 id="h-arch">Architecture</h1><p class="muted sect-sub">The accepted map of the project, and the review of a new proposal.</p></div>
     <div id="ar-acts" class="acts"></div>
     <div id="ar-open" class="acts"></div>
     <section id="ar-review" class="panel ar-review" aria-labelledby="h-review" hidden>
       <h2 id="h-review">Architecture review</h2>
       <p id="ar-review-note" class="muted" role="status"></p>
-      <div class="acts"><button id="ar-review-skip" class="ghost" type="button">Go to the NOW diagram</button><button id="ar-review-full" class="ghost" type="button" aria-pressed="false" title="Full screen (f)">Full screen</button></div>
+      <div class="acts"><button id="ar-review-full" class="ghost strong" type="button" aria-pressed="false" title="Full screen (f)">Full screen</button><button id="ar-review-skip" class="ghost" type="button">Go to the NOW diagram</button></div>
       <div id="ar-review-viewport" class="ar-review-viewport">
         <p id="ar-review-loading" role="status" hidden>Loading architecture review…</p>
       </div>
@@ -262,7 +262,9 @@
       </template>
     </section>
     <section class="panel" aria-label="NOW architecture diagram">
-      <h2 id="h-now" tabindex="-1">NOW architecture diagram</h2>
+      <div class="panel-head"><h2 id="h-now" tabindex="-1">NOW architecture diagram</h2>
+        <span class="pop-wrap"><button id="aw-help-btn" class="help" type="button" aria-label="How to use the diagram" aria-haspopup="dialog" aria-expanded="false" aria-controls="aw-help" hidden>?</button>
+        <div id="aw-help" class="pop help-pop" role="dialog" aria-label="Using the diagram" hidden>Wheel scrolls · Shift+wheel scrolls sideways · Ctrl or ⌘+wheel or pinch zooms · drag to pan · click an element for its details · arrows pan, + and − zoom, 0 fits, 1 is 100% · Esc clears</div></span></div>
       <div id="aw-revision-offer" class="aw-revision" hidden><p id="aw-revision-text"></p><div id="aw-revision-acts" class="acts"></div></div>
       <div id="architecture-confirm" role="status"></div>
       <div id="aw-toolbar" class="aw-toolbar" hidden>
@@ -302,7 +304,6 @@
       <p id="aw-drift" class="aw-drift" role="status" hidden></p>
       <p id="aw-grouping" class="aw-grouping" hidden></p>
       <p id="aw-notice" role="status"></p>
-      <p id="aw-help" class="muted" hidden>Wheel scrolls · Shift+wheel scrolls sideways · Ctrl or ⌘+wheel or pinch zooms · drag to pan · click an element for its details · arrows pan, + and − zoom, 0 fits, 1 is 100% · Esc clears</p>
       <details id="aw-evidence-panel" hidden><summary>Revision baseline, coverage and evidence</summary><div id="aw-evidence"></div></details>
         <div id="aw-views"></div>
     </section>
@@ -316,7 +317,7 @@
 
   <!-- Memory -->
   <section id="s-memory" class="sect" aria-labelledby="h-memory" hidden>
-    <h1 id="h-memory">Memory</h1>
+    <div class="sect-head"><h1 id="h-memory">Memory</h1><p class="muted sect-sub">What Marshal remembers about this project. Read each record, then confirm or reject it.</p></div>
     <div id="mem-counts" role="status"></div>
     <p id="mem-warn" class="tone-warn" role="alert" hidden></p>
     <div class="memory-grid">
@@ -354,7 +355,7 @@
 
   <!-- Team -->
   <section id="s-team" class="sect" aria-labelledby="h-team" hidden>
-    <div class="sect-head"><h1 id="h-team">Team</h1><span id="team-sum" class="muted"></span>
+    <div class="sect-head"><h1 id="h-team">Team</h1><p class="muted sect-sub">The providers Marshal can use, whether each is ready, and how much of its limit is left. <span id="team-sum"></span></p>
       <button id="team-refresh-limits" class="ghost" type="button">Refresh limits</button><span id="team-refresh-note" class="muted" role="status"></span></div>
     <ul id="team-cards" class="teamcards"></ul>
     <section id="tm-acts-box" class="panel" aria-labelledby="h-tm-acts" hidden>
@@ -374,9 +375,9 @@
 
   <!-- Activity -->
   <section id="s-activity" class="sect" aria-labelledby="h-activity" hidden>
-    <div class="sect-head"><h1 id="h-activity">Activity</h1></div>
+    <div class="sect-head"><h1 id="h-activity">Activity</h1><p class="muted sect-sub">What happened in this run, newest first.</p></div>
     <div class="tabs" role="tablist" aria-label="Activity views">
-      <button type="button" role="tab" id="tab-all" aria-controls="tp-all" aria-selected="true">Activity</button>
+      <button type="button" role="tab" id="tab-all" aria-controls="tp-all" aria-selected="true">All activity</button>
       <button type="button" role="tab" id="tab-steps" aria-controls="tp-steps" aria-selected="false" tabindex="-1">Marshal steps</button>
       <button type="button" role="tab" id="tab-req" aria-controls="tp-req" aria-selected="false" tabindex="-1">Requests to the Marshal</button>
     </div>

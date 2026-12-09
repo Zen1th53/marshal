@@ -233,7 +233,7 @@ input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: va
 /* Events (Latest, Activity, steps): time, kind, text, count. */
 .events { padding: 0 var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
 .events:empty { display: none; }
-.events li { display: grid; grid-template-columns: 44px 72px minmax(0, 1fr) auto; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.events li { display: grid; grid-template-columns: 44px 112px minmax(0, 1fr) auto; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); align-items: baseline; }
 .events li:last-child { border-bottom: 0; }
 .events time { font: 400 12px var(--mono); color: var(--dim); }
 .events .kind { font: 500 12px var(--sans); }
@@ -342,8 +342,8 @@ body.is-down main { opacity: 1; }
   .offline { margin: var(--space-3) var(--space-4) 0; }
   .sumcards { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
   .primary { width: 100%; }
-  .events li { grid-template-columns: 44px minmax(0, 1fr) auto; }
-  .events .kind { display: none; }
+  .events li { grid-template-columns: 44px 18px minmax(0, 1fr) auto; }
+  .events .kind .kn { display: none; }
   .checks li { grid-template-columns: 5.6em minmax(0, 1fr); }
   .checks li > :nth-child(3), .checks li > :nth-child(4), .checks .hint { grid-column: 1 / -1; }
   .teamcards { grid-template-columns: minmax(0, 1fr); }
@@ -675,7 +675,6 @@ body.ar-full .side { display: none; }
 @media (max-width: 719px) { .facts .kv { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); } .facts .kv dd { margin-bottom: var(--space-3); } }
 
 /* Settings: grouped rows, a section list on wide screens and one bar for pending changes. */
-main:has(#s-settings:not([hidden])) { max-width: 1320px; }
 .sect-sub { flex: 1 1 24em; margin: 0; }
 .set-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); align-items: start; }
 .set-nav { position: sticky; top: 132px; display: flex; flex-direction: column; gap: 2px; }
@@ -811,3 +810,33 @@ main:has(#s-settings:not([hidden])) { max-width: 1320px; }
   #s-memory:not(.detail-open) #mem-detail { display: none; }
   #s-memory.detail-open .memory-grid > .panel:first-child { display: none; }
 }
+
+/* Activity: a plain name with a small icon for each kind; groups by day; long lines wrap. */
+.events .kind { display: inline-flex; align-items: center; gap: 6px; }
+.events .kind svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.events li { align-items: start; }
+.events time, .events .count { padding-top: 1px; }
+.events .text { line-height: 1.5; }
+.group > h3 { margin: 0 0 var(--space-2); font: 600 11px/1.4 var(--sans); letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
+
+/* Architecture frame: the help sentence sits behind a "?"; Full screen is the obvious action. */
+.panel-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.panel-head > h2 { margin: 0; }
+.help { min-height: 28px; min-width: 28px; padding: 0; border-radius: 50%; color: var(--muted); font-weight: 600; font-size: 13px; }
+.help[aria-expanded="true"] { color: var(--accent); border-color: var(--accent-line); background: var(--accent-bg); }
+.help-pop { width: min(420px, calc(100vw - 48px)); left: 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.ghost.strong { border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.ghost.strong:hover:not(:disabled) { border-color: var(--accent); }
+
+/* Layout: every page is centred in the space beside the menu. Lists take the width, text stays in a readable column. */
+main { max-width: none; padding-inline: var(--space-6); }
+.sect { width: 100%; max-width: 1280px; margin-inline: auto; }
+#s-home { max-width: 1040px; }
+#s-activity { max-width: 980px; }
+#s-architecture { max-width: 1600px; }
+.sect-head { gap: var(--space-1) var(--space-4); align-items: baseline; }
+.sect-head .sect-sub { flex: 1 1 22em; }
+.sect-head > button { margin-left: auto; }
+.panel-head > h2 { font: 600 16px/1.4 var(--sans); color: var(--text); text-transform: none; letter-spacing: -.005em; }
+.empty-sub { margin: var(--space-3) 0 var(--space-1); font-weight: 600; color: var(--text); }
+@media (max-width: 719px) { main { padding-inline: var(--space-4); } .sect-head h1 { font-size: 22px; } }
