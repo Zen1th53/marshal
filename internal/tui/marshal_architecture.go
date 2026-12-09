@@ -122,7 +122,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 					w.resolveArchitectureProposal(id, err)
 				}
 				if err != nil {
-					w.RecordActivity(architectureFailedNote(target))
+					w.RecordActivity(architectureFailedNote(target, err))
 				}
 				w.architectureOpenResult(err)
 			}) {
@@ -242,7 +242,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 				return
 			}
 			// The page is up but no browser opened: where its link is.
-			w.RecordActivity(architectureFailedNote(target))
+			w.RecordActivity(architectureFailedNote(target, err))
 		} else if wanted {
 			w.RecordActivity(architectureOpenedNote(target))
 		} else if len(occurrences) > 0 {
@@ -369,8 +369,15 @@ func (w *Workspace) resolveArchitectureProposal(id string, err error) {
 
 var launchArchitectureBrowser = browser.Open
 
+// errBrowserKeptClosed: MARSHAL_WEB_OPEN=0 keeps every browser tab closed,
+// so the architecture view is offered by its link instead.
+var errBrowserKeptClosed = errors.New("MARSHAL_WEB_OPEN=0 keeps the browser closed")
+
 // openArchitectureBrowser opens url in the user's desktop browser.
 func openArchitectureBrowser(ctx context.Context, url string) error {
+	if strings.TrimSpace(v2Getenv("MARSHAL_WEB_OPEN")) == "0" {
+		return errBrowserKeptClosed
+	}
 	return launchArchitectureBrowser(ctx, url)
 }
 
@@ -512,6 +519,6 @@ func (w *Workspace) openManualReviewBrowser(ctx context.Context, m *marshalSessi
 		err = openArchitectureBoardTarget(ctx, open, target)
 	}
 	if err != nil {
-		w.RecordActivity(architectureFailedNote(target))
+		w.RecordActivity(architectureFailedNote(target, err))
 	}
 }

@@ -191,6 +191,10 @@ var architectureOpened = "The architecture is open in your browser. No page? Pre
 // architectureNoBrowser is the footer answer when no browser could be opened.
 var architectureNoBrowser = "Your browser could not be opened. The architecture card shows the link: press c on it to copy it."
 
+// architectureKeptClosed is the footer answer when MARSHAL_WEB_OPEN=0 kept
+// the browser closed.
+var architectureKeptClosed = "The architecture is ready. MARSHAL_WEB_OPEN=0 keeps the browser closed: its card shows the link, press c on it to copy it."
+
 // architectureShownURL is the Board's address without its key or fragment.
 func architectureShownURL(raw string) string {
 	u, err := url.Parse(raw)
@@ -207,7 +211,10 @@ func architectureOpenedNote(raw string) string {
 	return "Architecture view opened in your browser: " + architectureShownURL(raw) + "."
 }
 
-func architectureFailedNote(raw string) string {
+func architectureFailedNote(raw string, err error) string {
+	if errors.Is(err, errBrowserKeptClosed) {
+		return "Architecture view is ready; MARSHAL_WEB_OPEN=0 keeps the browser closed. The architecture card shows the link (" + architectureShownURL(raw) + "): press c on it to copy it."
+	}
 	return "Architecture view: your browser could not be opened. The architecture card shows the link (" + architectureShownURL(raw) + ")."
 }
 
@@ -215,7 +222,9 @@ func architectureFailedNote(raw string) string {
 // shown, with what happened.
 func (w *Workspace) architectureOpenResult(err error) {
 	text, isError := architectureOpened, false
-	if err != nil {
+	if errors.Is(err, errBrowserKeptClosed) {
+		text = architectureKeptClosed
+	} else if err != nil {
 		text, isError = architectureNoBrowser, true
 	}
 	w.mu.Lock()

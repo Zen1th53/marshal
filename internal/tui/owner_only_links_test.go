@@ -48,7 +48,7 @@ func TestMarshalChatIsDeniedTheOwnersLinksAndPane(t *testing.T) {
 // file or carries a key.
 func TestArchitectureTextsNameNoLinkFile(t *testing.T) {
 	link := "http://127.0.0.1:12345/?t=fixture-board-key#architecture/r=fixture-review-address"
-	for _, text := range []string{architectureOpened, architectureNoBrowser, architectureOpenedNote(link), architectureFailedNote(link)} {
+	for _, text := range []string{architectureOpened, architectureNoBrowser, architectureOpenedNote(link), architectureFailedNote(link, nil), architectureFailedNote(link, errBrowserKeptClosed), architectureKeptClosed} {
 		if strings.Contains(text, "url.txt") || strings.Contains(text, "token=") || strings.Contains(text, "fixture-") {
 			t.Errorf("text %q names the link file or the key", text)
 		}
