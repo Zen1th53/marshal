@@ -78,6 +78,7 @@ var proposalFields = map[string]*node{
 	"instructions": strMax(3500),
 	"acceptance":   arr(strMax(500), 8),
 	"files":        arr(strMax(300), 32),
+	"depends_on":   arr(strMax(200), 32),
 	"check":        strMax(1000),
 	// stage: one MARSHAL function the owner asked for in Manual work mode.
 	"stage": enum(ManualChatStages...),
@@ -85,7 +86,7 @@ var proposalFields = map[string]*node{
 
 // ManualChatStages are the MARSHAL functions the Marshal may call one at a
 // time in Manual work mode when the owner asks for them.
-var ManualChatStages = []string{"plan", "architecture", "tasks", "build", "build.skip-tests", "review", "return", "accept-unreviewed", "merge", "check", "close"}
+var ManualChatStages = []string{"plan", "architecture", "tasks", "build", "build.skip-tests", "review", "return", "accept-unreviewed", "merge", "drop", "edit", "stop", "check", "close"}
 
 // actionKeys lists each action's keys besides action; a trailing "?" marks an
 // optional key.
@@ -116,7 +117,7 @@ var actionKeys = map[string][]string{
 	"goal":           {"value", "criteria?"},
 	"approve-task":   {"id"},
 	"order":          orderActionKeys,
-	"stage":          {"stage", "task_id?", "value?"},
+	"stage":          {"stage", "task_id?", "value?", "files?", "acceptance?", "instructions?", "depends_on?"},
 }
 
 // ProposalActionKeys returns an action's required and optional keys

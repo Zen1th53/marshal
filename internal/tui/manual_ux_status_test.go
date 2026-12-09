@@ -170,12 +170,12 @@ func TestManualGoalNowLineAndRepeatedPress(t *testing.T) {
 		t.Fatalf("idle Manual stage counts time: %+v", stages[1])
 	}
 
-	release, refusal := w.beginManualStage("tasks")
+	stageCtx, release, refusal := w.beginManualStage(context.Background(), "tasks")
 	if refusal != "" {
 		t.Fatalf("first press refused: %q", refusal)
 	}
-	if _, again := w.beginManualStage("tasks"); !strings.Contains(again, "planning the tasks") {
-		t.Fatalf("second press = %q, want a wait", again)
+	if _, _, again := w.beginManualStage(context.Background(), "tasks"); !strings.Contains(again, "planning the tasks") || !strings.Contains(again, "stop planning") || !strings.Contains(again, "/marshal stop") {
+		t.Fatalf("second press = %q, want a wait that says how to cancel", again)
 	}
 	in = flowIn{goalGiven: true, now: time.Now()}
 	w.applyManualFlow(&in)
@@ -183,8 +183,23 @@ func TestManualGoalNowLineAndRepeatedPress(t *testing.T) {
 		t.Fatalf("busy Manual milestone = %+v", in.milestone)
 	}
 	release()
-	if _, refusal := w.beginManualStage("tasks"); refusal != "" {
+	if stageCtx.Err() == nil {
+		t.Fatal("release left the stage context running")
+	}
+	// D2-2: the owner stops a plan that is still being made.
+	stageCtx, release, refusal = w.beginManualStage(context.Background(), "tasks")
+	if refusal != "" {
 		t.Fatalf("press after release refused: %q", refusal)
+	}
+	if reply, ok := w.stopManualStage(); !ok || reply != "Stopped planning the tasks; nothing from it is saved. Give your next order." || stageCtx.Err() == nil {
+		t.Fatalf("stop = %q, %v, ctx %v", reply, ok, stageCtx.Err())
+	}
+	if _, ok := w.stopManualStage(); ok {
+		t.Fatal("a second stop found a stage")
+	}
+	release()
+	if _, _, refusal := w.beginManualStage(context.Background(), "tasks"); refusal != "" {
+		t.Fatalf("press after stop refused: %q", refusal)
 	}
 
 	// Auto mode is untouched.

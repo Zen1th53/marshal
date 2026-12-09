@@ -96,6 +96,11 @@ func pauseMarshal(run *marshal.Run, p marshal.Pause) {
 // Cancellation leaves approved criteria unresolved, including on runs written
 // by older runtimes that treated a cancelled task as completed integration.
 func (s *MarshalService) requireUncancelledScope(ctx context.Context, runID string, run marshal.Run, rev int64) error {
+	if standaloneManualRun(run) {
+		// The owner dropped the task by his own order: there is no approved
+		// scope to review again.
+		return nil
+	}
 	for _, task := range run.Tasks {
 		if task.State == marshal.Cancelled {
 			reason := "task " + task.PlanTaskID + " cancelled; approved plan scope requires review"

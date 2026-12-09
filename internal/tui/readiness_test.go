@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"context"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -134,5 +136,43 @@ func TestPlannerNoticeReducedGuaranteeApproval(t *testing.T) {
 	}
 	if item.Gate != boardmodel.GateSingle {
 		t.Errorf("reduced plan approval gate = %s", item.Gate)
+	}
+}
+
+// D2-6: a missing Git identity shows in the Board's readiness before the
+// first build, with the two commands that set it.
+func TestReadinessShowsAMissingGitIdentity(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit", "-q", "--allow-empty", "-m", "first"}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	repo := defaultV2Repo(context.Background(), root)
+	if !repo.OK || len(repo.NoIdentity) != 2 {
+		t.Fatalf("repo = %+v", repo)
+	}
+	in := v2MarshalIn{Probed: true, Probe: v2Probe{Lead: "claude", Installed: map[string]bool{"claude": true}, Repo: repo, PlatformOK: true}}
+	var found bool
+	for _, c := range buildV2Ready(in).Checks {
+		if c.Label == "Git identity" {
+			found = c.Mark == "bad" && strings.Contains(c.Text, "user.name and user.email") &&
+				strings.Contains(c.Hint, `git config --global user.name "Your Name"`) && strings.Contains(c.Hint, `git config --global user.email "you@example.com"`)
+		}
+	}
+	if !found {
+		t.Fatalf("readiness lacks the Git identity row: %+v", buildV2Ready(in).Checks)
+	}
+	if out, err := exec.Command("git", "-C", root, "config", "user.name", "Trial").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	if out, err := exec.Command("git", "-C", root, "config", "user.email", "t@example.invalid").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	if repo := defaultV2Repo(context.Background(), root); len(repo.NoIdentity) != 0 {
+		t.Fatalf("identity set, still missing: %v", repo.NoIdentity)
 	}
 }

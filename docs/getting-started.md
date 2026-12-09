@@ -311,8 +311,49 @@ No earlier stage is needed.
 | "build order-1" | `/marshal build <task>` |
 | "review order-1" | `/marshal review <task>` |
 | "merge order-1" | `/marshal merge <task>` |
+| "drop order-1" | `/marshal drop <task>` |
+| "let order-1 also change a_test.go" | `/marshal files <task> <file>...` |
+| "order-1's criteria are: ..." | `/marshal criteria <task> <c1; c2>` |
+| "note for order-1: ..." | `/marshal note <task> <text>` |
+| "order-2 does not need order-1" | `/marshal after <task> <task>...\|none` |
+| "stop planning" | `/marshal stop` (cancels a plan, architecture or task list still being made) |
 | "final check" | `/marshal check` |
 | "deliver" | `/marshal close` |
+
+A new task list (`/marshal tasks`, or "re-make the tasks" in the chat) never
+drops a task by itself: tasks that were never built and are not in the new list
+stay queued, and Marshal names them so you can remove one with
+`/marshal drop <task>`.
+
+`/marshal drop <task>` (or "drop order-1" in the chat; `/marshal cancel <task>`
+does the same in Manual) ends a task you no longer want, in any state but
+merged: queued, handed in, sent back or stuck. Its work stays on its branch and
+worktree, which the reply names. A dropped task no longer holds back another
+task's merge or the delivery; when every other task is merged, `/marshal close`
+delivers them.
+
+You can change a task's contract at any time before it is merged:
+`/marshal files <task> <file>...` lets it change more files (`-file` removes
+one), `/marshal criteria <task> <c1; c2>` replaces its acceptance criteria and
+`/marshal note <task> <text>` adds to its instructions, and
+`/marshal after <task> <task>...` sets the tasks it waits for (`none`: it waits
+for no task, so you can build it now). The task's worker brief
+and the check of its hand-in both read the changed task, so the next build is
+told and checked against the same thing. A `/marshal return` whose reason names
+project files (for example "you may edit pkg/a_test.go") lets the task change
+those files too, and the reply names exactly which (`/marshal files <task> -file`
+takes one back). A file named after "do not touch", "leave … alone", "without
+changing" or "not" is not added, and neither are CI, agent-instruction or policy
+files, `.git/`, `.marshal/` or anything outside the project. A hand-in that changed a file outside the
+task is not kept: the reply and Activity say which file, where the worker's
+commit is (its branch and worktree) and how to widen the task.
+
+In the default edition a worker may run the task's checks and the project's
+ordinary build and test commands itself (`go test`, `npm test`, `pytest`,
+`cargo test`, `make` and the like). A command its CLI refused appears at once in
+Activity and on the task row, for example "worker could not run: go test ./...
+(permission)". A hand-in with no changes, or whose check the worker never ran,
+says so on the row.
 
 Asking for tasks only plans them: nothing is built until you ask for a build.
 An architecture you order in the chat gets an **Accept architecture** card on

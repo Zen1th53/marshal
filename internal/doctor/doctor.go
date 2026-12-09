@@ -256,6 +256,9 @@ func Check(ctx context.Context, root string, options Options) Report {
 		return finalizeMissing(report)
 	}
 	add(success("repository", "git rev-parse", "repository identity resolved"))
+	if gitErr == nil {
+		add(gitIdentityResult(ctx, runGit, git, layout.Root))
+	}
 	identity := startup.ProjectIdentityCheck(ctx, layout.Root)
 	switch identity.Reason {
 	case startup.ReasonProjectIdentityBad:
@@ -789,4 +792,38 @@ func egmResult(status egm.Status) Result {
 		result.Verdict = Optional
 	}
 	return result
+}
+
+// GitIdentityFix is the two commands that give Git the name and email a
+// build's hand-in is committed under; the doctor row and the Board's
+// readiness both show them.
+const GitIdentityFix = "git config --global user.name \"Your Name\"\ngit config --global user.email \"you@example.com\""
+
+// MissingGitIdentity lists the Git identity keys (user.name, user.email)
+// that get reads as unset or empty.
+func MissingGitIdentity(get func(key string) (string, error)) []string {
+	var missing []string
+	for _, key := range []string{"user.name", "user.email"} {
+		if out, err := get(key); err != nil || strings.TrimSpace(out) == "" {
+			missing = append(missing, key)
+		}
+	}
+	return missing
+}
+
+// gitIdentityResult is the git.identity row: a build's hand-in is committed
+// under the owner's own Git name and email, so without them every build is
+// refused at dispatch. Saying so here, with the commands, comes before the
+// first build instead of after it.
+func gitIdentityResult(ctx context.Context, run func(context.Context, string, ...string) (string, error), git, root string) Result {
+	const method = "git config --get user.name / user.email"
+	missing := MissingGitIdentity(func(key string) (string, error) {
+		return runBounded(ctx, run, git, "-C", root, "config", "--get", key)
+	})
+	if len(missing) == 0 {
+		return success("git.identity", method, "Git knows who commits the builds")
+	}
+	return Result{Name: "git.identity", Verdict: Warn, Method: method, Capability: "builds are refused until it is set",
+		Detail: "Git has no " + strings.Join(missing, " and ") + " here, so Marshal cannot commit a build. Set them:\n    " +
+			strings.ReplaceAll(GitIdentityFix, "\n", "\n    ")}
 }

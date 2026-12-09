@@ -451,7 +451,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	} else if remaining := wallBudgetRemaining(run.Budget, taskUsage, planUsage); remaining > 0 {
 		deadline = time.Now().Add(remaining)
 		var cancel context.CancelFunc
-		dispatchCtx, cancel = context.WithDeadline(ctx, deadline)
+		// A run cancel after the deadline still ends the hand-in follow-up.
+		dispatchCtx, cancel = context.WithDeadline(driver.WithStopAnchor(ctx), deadline)
 		_ = cancel
 	}
 	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) && !s.defersArchitecture(ctx, run) {
@@ -663,6 +664,11 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return marshal.HandIn{}, err
 	}
 	handin, err := dispatch.Driver.Wait(ctx, dispatch.Handle)
+	if err == nil {
+		// The hand-in exists: the attempt's deadline no longer applies to
+		// recording it.
+		ctx = driver.DetachDeadline(ctx)
+	}
 	if dispatch.Driver.Mode() == marshal.Native {
 		select {
 		case <-dispatch.Handle.Done():
@@ -900,7 +906,12 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		run.Slots[j] = released
 	}
 	t.ResultCommit = handin.ResultCommit
+	t.HandInNote = marshal.HandInNote(*t, handin)
 	t.LaunchKey = ""
+	if len(handin.PermissionDenials) > 0 && s.RecordActivity != nil {
+		// Said at once, where the owner reads, not only in the transcript.
+		s.RecordActivity(t.PlanTaskID + ": worker could not run " + strings.Join(handin.PermissionDenials, "; ") + " (permission denied; nobody could approve it)")
+	}
 	if partialFailure != nil {
 		if err := pinPriorResult(ctx, s.Repository, runID, t.PlanTaskID, handin.ResultCommit); err != nil {
 			return handin, errors.Join(partialFailure, err)
@@ -1009,6 +1020,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		}
 		if validationErr != nil {
 			run.Tasks[i].ResultCommit = handin.ResultCommit
+			run.Tasks[i].HandInNote = marshal.HandInNote(run.Tasks[i], handin)
 			if run.State != marshal.AwaitingUser {
 				run.State = marshal.Reviewing
 			}
@@ -1590,6 +1602,20 @@ func (s *MarshalService) ReturnByUser(ctx context.Context, runID, taskID, reason
 			return "", err
 		}
 		task.OwnerReworkRequirements = append(slices.Clone(task.OwnerReworkRequirements), reason)
+		// Files the owner's reason allows join the task's scope, so the
+		// rework he asked for is not refused by the scope gate. Only a
+		// standalone default-edition Manual run: where Manual safeguards are
+		// required a scope change goes through /marshal amend and its approval.
+		if widened := manualReasonFiles(s.Repository, *task, reason); len(widened) > 0 && standaloneManualRun(run) {
+			verdict, err := s.finishMarshalReturn(ctx, runID, run, rev, i, marshal.Review{Reviewer: user, Reasons: []string{reason}}, map[string]any{"returned_by": user, "scope_added": widened})
+			if err != nil {
+				return verdict, err
+			}
+			if _, err := s.applyOwnerTaskEdit(ctx, runID, taskID, ManualTaskEdit{AddFiles: widened}, user); err != nil {
+				return verdict, fmt.Errorf("%s was returned, but its file list could not take %s: %w", taskID, strings.Join(widened, ", "), err)
+			}
+			return verdict, nil
+		}
 	}
 	return s.finishMarshalReturn(ctx, runID, run, rev, i, marshal.Review{Reviewer: user, Reasons: []string{reason}}, map[string]any{"returned_by": user})
 }
@@ -2141,7 +2167,8 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	next.State = marshal.Merging
 	all := true
 	for _, t := range next.Tasks {
-		if t.State != marshal.Merged {
+		// A task the owner dropped from a Manual run is done with.
+		if t.State != marshal.Merged && !(t.State == marshal.Cancelled && standaloneManualRun(next)) {
 			all = false
 		}
 	}
@@ -2841,6 +2868,22 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 			}
 			if same && (keep && (marshalTaskFinished(previous[old].State) || manualSave) || previous[old].State == marshal.Merged || previous[old].State == marshal.Cancelled) {
 				run.Tasks[i] = previous[old]
+				continue
+			}
+			if keepProgress := ownerTaskEdit(ctx); keepProgress && old >= 0 && previous[old].State != marshal.Merged && previous[old].State != marshal.Cancelled {
+				// The owner changed this task's contract: its progress, branch
+				// and hand-in stay; only the contract is new.
+				kept := run.Tasks[i]
+				if err := marshal.ResetTaskForAmendment(&kept, previous[old]); err != nil {
+					return run, err
+				}
+				if err := marshal.RestoreAmendedTaskState(&kept, previous[old]); err != nil {
+					return run, err
+				}
+				kept.Branch, kept.BaseCommit, kept.ResultCommit = previous[old].Branch, previous[old].BaseCommit, previous[old].ResultCommit
+				kept.FailedAttemptCommit, kept.ReturnsByAgent = previous[old].FailedAttemptCommit, previous[old].ReturnsByAgent
+				kept.EvidenceAttemptBase, kept.OwnerReworkRequirements = previous[old].EvidenceAttemptBase, previous[old].OwnerReworkRequirements
+				run.Tasks[i] = kept
 				continue
 			}
 			run.Tasks[i].EvidenceAttemptBase, err = s.Store.MarshalLastAttempt(ctx, runID, run.Tasks[i].PlanTaskID)

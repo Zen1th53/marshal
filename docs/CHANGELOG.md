@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Manual: a new task list never drops a task by itself.** `/marshal tasks` (or asking the planner to re-make the tasks) on a run that already has tasks keeps every old task; when the new list leaves out tasks that were never built, Marshal names them and says how to remove one with `/marshal drop <task>`.
+
+- **Manual: stop a plan that is still being made.** "stop planning" in the chat or `/marshal stop` on the Board cancels the running plan, architecture or task-list step and answers plainly; nothing from it is saved. A second planning order while one runs now says how to cancel it instead of only "wait for it to finish".
+
+- **A plan never gives a task to a provider that is out of limit** while another installed provider has limit left: Marshal reads the same limits the Team view shows (a 0% reading, or a limit the provider itself reported) and assigns the next provider; the plan's revision note says why. The Board's "building <task> with <provider>" now names the worker that really runs.
+
+- **Manual: `/marshal close` on a run in which nothing was built closes it** without delivering (your branch is unchanged), instead of asking you to merge tasks that never ran. A close that must wait for a hand-in now names both ways forward: merge it, or drop it.
+
+- **Manual: a dependency the planner guessed no longer traps a task.** `/marshal after <task> <task>...|none` (or "order-2 does not need order-1" in the chat) sets the tasks a task waits for; until now only a drop could remove one. A file you add to a task (by `/marshal files` or a return that names it) and your notes are told to the worker as overriding the planner's older "touch no other file" instructions, so the brief no longer contradicts what the hand-in is checked against.
+
+- **`marshal doctor` warns before the first build when Git has no user.name or user.email** and prints the two commands that set them; the Board's readiness (`c`) shows the same row before the first build. Until now a Manual build was refused only at dispatch.
+
+- **A finished build is never thrown away by Marshal's own time limit.** When a worker hands in before the 15-minute attempt limit, recording the hand-in and re-running its checks finish even if they pass the limit; the build is no longer reported as "took too long and was stopped" while the lane said "building". Stopping it yourself still stops it.
+
+- **Workers run their own tests (default edition).** Claude and Antigravity workers may run the task's checks and ordinary build and test commands (go test, npm test, pytest, cargo test, make and the like) without anyone to approve them; Codex keeps its workspace sandbox but may write to the Go, npm and other user build caches. The allowed commands are builds, tests, formatters and read-only listing (no shell, network tool, `git push`, `rm`, `npx`, `node` or `find`). A command the worker's CLI refused shows at once in Activity and on the task row ("worker could not run: go test ./... (permission)"). A hand-in with no changes, or whose check the worker never ran, says so on the row instead of looking plainly built. The governed edition is unchanged.
+
+- **Manual: change a task without starting over.** `/marshal files <task> <file>...` lets a task change more files (`-file` removes one), `/marshal criteria <task> <c1; c2>` replaces its acceptance criteria and `/marshal note <task> <text>` adds to its instructions; the same changes work as plain orders in the chat. A `/marshal return` whose reason names project files lets the task change them. A hand-in that was not kept says why and where the worker's commit, branch and worktree are; a dropped task no longer holds back the tasks that waited for it.
+
 ## 0.7.9
 
 - **Web Board fixes from the live trial.** Settings show an applied value at once (no flash of the old one), say why a row is locked and where it can be changed, and the Appearance block follows the filter. Header limits pick the tightest window for the headline, the phone summary and the Team badge (0% in any window reads "Limit reached"; a stale reading keeps every window and is labelled), and provider names are no longer cut. The architecture review keeps the "?" help, shows one Full screen button and marks Advanced view as on. Work says when the run waits for your Accept. Team cards no longer stretch beside an open Details and use plain labels. The goal box is on Home only. Memory search returns with the first record.

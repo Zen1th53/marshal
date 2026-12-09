@@ -59,6 +59,11 @@ func (w *Workspace) noteManualRefusal(runID, task string, started bool, err erro
 		w.firstUse.mu.Unlock()
 	}
 	w.logTUIError("Manual build "+task, err)
+	if started {
+		// A build that ran and whose hand-in was not kept says why where
+		// the owner reads, not only in the log.
+		w.RecordActivity(task + " build ended without a kept hand-in: " + strings.Join(strings.Fields(message), " "))
+	}
 	w.requestRepaint()
 }
 
@@ -463,7 +468,23 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 	default:
 		return nil
 	}
-	return &vm.Waiting{Code: vm.WaitOwner, Label: "waits for you: " + step + " " + t.ID + " (tell the Marshal, or /marshal " + step + " " + t.ID + ")", Source: "run", Inspect: "/marshal " + step + " " + t.ID}
+	label := "waits for you: " + step + " " + t.ID + " (tell the Marshal, or /marshal " + step + " " + t.ID + ")"
+	if note := manualHandInNote(in.run, t.ID); note != "" && step != "build" {
+		// A hand-in the worker could not test, or with nothing in it, is
+		// not shown as plainly built.
+		label = "handed in, but " + note + "; " + label
+	}
+	return &vm.Waiting{Code: vm.WaitOwner, Label: label, Source: "run", Inspect: "/marshal " + step + " " + t.ID}
+}
+
+// manualHandInNote is what the task's latest hand-in lacks, from the run.
+func manualHandInNote(run marshal.Run, task string) string {
+	for _, t := range run.Tasks {
+		if t.PlanTaskID == task {
+			return t.HandInNote
+		}
+	}
+	return ""
 }
 
 // runManualTurn is y on a Manual run's next command: the same command the

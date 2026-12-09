@@ -406,7 +406,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		usage += "\n" + manualUsage()
 		if marshal.ManualSafeguardsOptional {
 			usage += "  /marshal build <task> --skip-tests   Build without running the task checks\n" +
-				"  /marshal accept-unreviewed <task>    Accept the hand-in without review\n"
+				"  /marshal accept-unreviewed <task>    Accept the hand-in without review\n" + manualEditUsage
 		}
 	}
 	if len(args) == 0 {
@@ -418,6 +418,18 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		switch sub {
 		case "build", "review", "accept-unreviewed", "merge", "check", "close":
 			return w.manualRunCommand(ctx, sub, args[1:])
+		case "files", "criteria", "note", "after":
+			if marshal.ManualSafeguardsOptional {
+				return w.manualEditCommand(ctx, sub, args[1:])
+			}
+		case "drop", "cancel":
+			if marshal.ManualSafeguardsOptional {
+				// Manual: the owner drops any task, in any state but merged.
+				if len(args) < 2 {
+					return "", errors.New("usage: /marshal drop <task>")
+				}
+				return w.manualRunCommand(ctx, "drop", args[1:2])
+			}
 		case "plan":
 			return w.manualPlanningCommand(ctx, sub, strings.Join(args[1:], " "), nil)
 		case "tasks":
@@ -496,6 +508,9 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 	case "close":
 		return w.marshalClose(ctx)
 	case "stop":
+		if reply, ok := w.stopManualStage(); ok {
+			return reply, nil
+		}
 		m := w.marshalSession()
 		m.mu.Lock()
 		runID := m.runID
@@ -1276,6 +1291,7 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 	service.TellPlanner = w.tellPlannerOnce
 	service.QuotaLeft = w.providerLeft
 	service.ModelQuotaLeft = w.providerModelLeft
+	w.runtime.SetQuotaReader(w.providerLeft)
 	// A temporary host lane cap lowers the cap new admissions use.
 	service.LaneCap = w.thermalLaneCap
 	// The hooks take the run being dispatched, not runID: a draft that
@@ -2889,6 +2905,20 @@ func (w *Workspace) marshalAccept(ctx context.Context, args []string) (string, e
 	return "Approved result " + purpose + " once; /marshal resume to continue.", nil
 }
 
+// taskFilesOf is the file list of a task as stored, nil when unreadable.
+func taskFilesOf(ctx context.Context, service *app.MarshalService, runID, task string) []string {
+	run, err := service.Snapshot(ctx, runID)
+	if err != nil {
+		return nil
+	}
+	for _, t := range run.Tasks {
+		if t.PlanTaskID == task {
+			return t.Files
+		}
+	}
+	return nil
+}
+
 // marshalReturn is the person's decision to send a handed-in task back with
 // a reason. During execution the run writer applies it at a safe point.
 func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, error) {
@@ -2925,7 +2955,21 @@ func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, e
 		}
 	}
 	if w.runtime != nil {
-		return w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "return", TaskID: task, Reason: strings.Join(args[1:], " ")})
+		before := taskFilesOf(ctx, service, runID, task)
+		reply, err := w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "return", TaskID: task, Reason: strings.Join(args[1:], " ")})
+		if err == nil {
+			// A reason naming project files widened the task: say so.
+			var added []string
+			for _, f := range taskFilesOf(ctx, service, runID, task) {
+				if !slices.Contains(before, f) {
+					added = append(added, f)
+				}
+			}
+			if len(added) > 0 {
+				reply = strings.TrimSpace(reply + " Your reason named files, so " + task + " may now also change exactly: " + strings.Join(added, ", ") + ". To take one back: /marshal files " + task + " -" + added[0] + ".")
+			}
+		}
+		return reply, err
 	}
 	if err := m.busyErrorIfBusy("return"); err != nil {
 		return "", err

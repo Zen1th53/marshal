@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -713,6 +714,10 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 			text += " · " + s
 		}
 		add(vm.Check{Mark: mark, Label: "Repo", Text: text, Tag: tag, Hint: hint})
+		if len(repo.NoIdentity) > 0 {
+			add(vm.Check{Mark: "bad", Label: "Git identity", Text: "Git has no " + strings.Join(repo.NoIdentity, " and ") + " here: builds are refused until it is set", Tag: "action",
+				Hint: "set them, then press v: " + strings.ReplaceAll(doctor.GitIdentityFix, "\n", " ; ")})
+		}
 	}
 
 	// Browser: no display is not a fault; links are shown instead.
