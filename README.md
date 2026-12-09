@@ -17,6 +17,16 @@ separate Git worktrees, and you follow the run and review the architecture on th
 
 </div>
 
+## New in v0.7.2
+
+- If Marshal is killed, run `marshal` again in the project. Uncommitted work of interrupted builds
+  stays in their checkouts. An Auto run continues by itself; Manual waits for you.
+- When a reviewer or the final checker cannot run, Marshal moves the check to another provider.
+  If none is left, the run pauses and the Board lists what you can do.
+- Manual keeps the worker tasks of one goal in one run. `/marshal return <task> <reason>` sends a
+  hand-in back, and `/marshal close` on a paused run closes it without delivering.
+- Press `a` or `A` for Auto, `m` or `M` for Manual when the Board asks for a work mode.
+
 ## New in v0.7
 
 - The terminal and Web Boards have a new layout and a light theme. Choose **Light** on the
@@ -47,7 +57,7 @@ The installer verifies the release checksum. If it prints a PATH command, run it
 1. Run `marshal` in your repository. The setup preview shows which configuration files Marshal
    would commit and how many uncommitted paths workers will miss. Confirm to set up the project.
 2. Pick the planning agent and check readiness on the terminal Board. A new project asks
-   for a work mode. Press `Shift+A` for Auto or `Shift+M` for Manual.
+   for a work mode. Press `a` or `A` for Auto, `m` or `M` for Manual.
 3. Press `Enter` on the Board's home screen to open the Marshal chat and describe what you
    want done. Press `w` to open the Web Board or `a` to go to **Architecture**.
 
@@ -265,7 +275,7 @@ isolation test passes. Work continues while the host runs, even with both Boards
 Marshal is free and uses your own provider accounts where required. It keeps project state
 in `.marshal/`, which setup adds to `.git/info/exclude`.
 
-Run `marshal doctor` in your project to check local setup. To verify a provider with a model
+Run `marshal doctor` in your project, after the first `marshal` there, to check local setup. To verify a provider with a model
 call, press `4` on the Board, select the provider, then press `v` and `Enter`.
 
 From the source checkout, run `go build -o marshal ./cmd/marshal` for the default edition

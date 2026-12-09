@@ -13,6 +13,8 @@ follow the run and review the architecture on the Board.
 
 ## Quick start
 
+First install and sign in to at least one coding CLI (Claude Code, Codex, OpenCode or Antigravity); Marshal needs Git, tmux 3.3a or newer and one of them (see [Installation](installation.md)).
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
 cd /path/to/project
@@ -27,7 +29,7 @@ repository unchanged; setup without a terminal needs explicit consent.
    until checks finish and shows a reason when something is not ready. Claude
    Code, Codex, Antigravity and OpenCode can each be the Marshal; `m` changes it
    later.
-2. Choose the work mode once for the project: `Shift+A` for Auto or `Shift+M`
+2. Choose the work mode once for the project: `a` or `A` for Auto or `m` or `M`
    for Manual on the Board, or the Auto and Manual buttons on the Web Board's
    Home. Auto runs the stages and checks in the approved plan. In Manual,
    each stage runs when you ask.
@@ -40,7 +42,7 @@ repository unchanged; setup without a terminal needs explicit consent.
    work while you review the architecture. If the plan reduces guarantees,
    Marshal asks you once before approving. In Manual (default edition), the chat is as
    free as plain Claude Code or Codex: it does plain orders itself, starts a worker when you
-   ask for one, and "merge order-1" puts that order on your branch. Nothing is
+   ask for one, and "merge order-1" merges that order (the last task of the run puts the work on your branch). Nothing is
    forced, and nothing is pushed unless you ask
    ([Working in Manual](getting-started.md#working-in-manual)). In the governed
    edition the Marshal tells you which command to type

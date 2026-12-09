@@ -90,7 +90,7 @@ Only owner-confirmed memory can be required by the project contract. You can con
 three places:
 
 - **Web Board**: the **Memory** tab. Choose **Awaiting confirmation**, open a record, then
-  **Confirm as owner memory**, preview and **Confirm change**.
+  **Confirm as owner memory**, **Preview** and **Confirm**.
   Search on the tab matches title and body text and ignores case for ASCII letters only.
 - **Terminal Board**: press `3`. In **AWAITING YOUR CONFIRMATION**, select the record, then press
   `a`. The Board shows the whole record and warns about the contract; `Enter` confirms it. A

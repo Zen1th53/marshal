@@ -195,7 +195,7 @@ refused.
 | **Tell the Marshal…** + **Send** (at most 2000 characters) | `s` on the Board: opens or retries the chat as needed and sends the message as yours, even when it starts with `/` |
 | Every other card button (allow, deny, gates, the plan's reply, changed files, a change of goal, the question card, "what next?") | the card's own key after `o` opens the card; the terminal home says `o decides here · w opens the web` |
 
-The **Memory** tab lists project memory by category and state. It has a search box and a view of the records awaiting your confirmation. A record opens with its full text and where it came from. Its **Confirm as owner memory**, **Edit**, **Reject** and **Tombstone** buttons work as the settings do: a preview first, then **Confirm change**. Each one is bound to the record's revision, so a record that changed since you opened it is refused with "reload it and try again". An edit saves a new owner-confirmed record that supersedes the old one. A change to confirmed memory makes the accepted project contract out of date, and the page warns you before the preview.
+The **Memory** tab lists project memory by category and state. It has a search box and a view of the records awaiting your confirmation. A record opens with its full text and where it came from. Its **Confirm as owner memory**, **Edit**, **Reject** and **Tombstone** buttons work as the settings do: a preview first, then **Confirm**. Each one is bound to the record's revision, so a record that changed since you opened it is refused with "reload it and try again". An edit saves a new owner-confirmed record that supersedes the old one. A change to confirmed memory makes the accepted project contract out of date, and the page warns you before the preview.
 
 Not offered on the page: quitting or detaching, copying a link to the terminal's clipboard, opening a terminal view, and editing one requirements line (`e` on the terminal home; the page confirms them all).
 
@@ -273,6 +273,14 @@ reports the error and displays the classic drawing.
 
 The **Builder** picker uses the same provider limit readings as the Web Board
 header and **Team**. Open the part to see the latest reported figure.
+
+To write to the Marshal from the review, select a part or connection and, in
+its panel, choose **Comment** or **Change request** in the request type list
+(nothing is chosen at first; submitting without a choice says "Choose Comment
+or Change request first."), write your text under **Write to Marshal** and
+choose **Submit to Marshal**. When the Marshal answers with a question, the panel shows **Answer
+questions**: write your answer and choose **Send answer**. The answer continues
+the same request and keeps its type.
 
 The review shows the Marshal's reply in the part panel. On a review built from
 the project summary, Manual sends your request into the provider's terminal
@@ -390,10 +398,16 @@ own CLI. When you ask for a worker, a worker starts on a new task in its own
 run, even while other orders build. A named function, such as architecture,
 review or merge, runs on its own.
 
-**Merge.** A merge puts the order's work on your branch; review and close are
-optional. A built order's **From you** line reads "is built: merge it to put
-it on your branch (a review first is optional)", and the Web Board offers
-**Integrate** on a hand-in too.
+**Merge.** Worker orders for one goal share one run. A merge puts the order's
+work on your branch when it is the run's last open task; otherwise it lands on
+the run's integration branch and the run is delivered when its last task
+merges. Review and close are optional. A built order's **From you** line
+reads "is built: merge it to put it on your branch (a review first is
+optional)", or "merge it into the run's integration branch" while other tasks
+are open, and the Web Board offers **Integrate** on a hand-in too. To send a
+hand-in back, use the action palette or `/marshal return <task> <reason>`; the
+reason carries into the rework. `/marshal close` on a paused run closes it
+without delivering and keeps the work on the integration branch.
 
 **No guard and no typed requests.** In Manual no guard card asks you to keep
 or undo changed files, and decision requests wait in the Board inbox instead

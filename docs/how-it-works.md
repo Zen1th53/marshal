@@ -49,7 +49,7 @@ that refer to it.
 
 ### Manual planning
 
-Choose Manual on Home (on a new project, `Shift+M` on the terminal Board; **Manual** on the Web Board) or set `/marshal settings work-mode manual` before beginning a goal. Marshal stops after each action and waits for your next command.
+Choose Manual on Home (on a new project, `m` or `M` on the terminal Board; **Manual** on the Web Board) or set `/marshal settings work-mode manual` before beginning a goal. Marshal stops after each action and waits for your next command.
 
 | Owner action | Terminal Board | Web Board |
 | --- | --- | --- |
@@ -63,7 +63,18 @@ Choose Manual on Home (on a new project, `Shift+M` on the terminal Board; **Manu
 | Review a hand-in | `/marshal review <task>` | **Review** |
 | Integrate an accepted task | `/marshal merge <task>` | **Integrate** |
 | Check the integrated result | `/marshal check` | **Final check** |
+| Send a hand-in back with a reason | `/marshal return <task> <reason>` | **Return <task> for rework** in the terminal action palette |
 | Deliver the integrated result | `/marshal close` | **Deliver run** |
+
+The reason you give with a return stays visible on the task and carries into the
+rework. A task that was accepted must be returned before it can be built again.
+
+`/marshal close` delivers the integrated result. On a run that is paused, it
+closes the run without delivering instead: the finished work stays on the run's
+integration branch, your branch is not changed, and the reply names that
+branch (merge it yourself with `git merge <branch>` later, or start a new goal
+that builds on it). In the terminal action palette this is **close the
+paused run without delivering**.
 
 For each Manual build, review, integration, final check or delivery attempt,
 the Boards show its phase, start time, deadline and outcome. In the terminal,
@@ -95,17 +106,19 @@ those findings.
 
 In the default edition you can also simply tell the Marshal chat what to do: it
 does plain orders itself, like the provider's own CLI. When you ask it for a
-worker, the order is its own run with one task, and its build starts at once; no
-architecture or project contract is needed. An order may be plain language:
+worker, the order becomes a task in the goal's open run (the first order opens
+it), and its build starts at once; no architecture or project contract is
+needed. Follow-up orders and earlier hand-ins for the same goal stay in that one
+run. An order may be plain language:
 only what to do is required. A missing title, acceptance criterion, file list
 or check is filled in (an order without files may change any top-level file or
 folder the project tracks, except governance, CI and agent instruction files
 and tool configuration the next session loads (`.mcp.json`, `opencode.json`,
 `.vscode`, `.husky`, `.githooks`, `.envrc` and the like), which an order must name; a
 new top-level file must be named; an order without
-a check builds without running one). Orders never wait for each other: you can
-give the next order while earlier ones build or wait, their builds run side
-by side, and a review or merge of one order does not wait for another. No provider check runs first: a worker provider MARSHAL never checked
+a check builds without running one). Orders do not wait for each other to start:
+you can give the next order while earlier ones build or wait, their builds run
+side by side, and a review or merge of one order does not wait for another. No provider check runs first: a worker provider MARSHAL never checked
 builds in reduced mode, as its own CLI would, and the Activity says so with
 each such build, naming the provider and how to check it (Providers, `v`). When a build cannot start, the
 chat's answer and the Board's **From you** line say why and what fixes it.
@@ -116,11 +129,12 @@ activity and the Web Board receipt show that explanation with secrets
 redacted, along with the exit codes Marshal observed for the approved checks
 it ran on the recorded commit.
 
-`/marshal merge <task>` (or "merge order-1" in the chat) puts the order's work
-on your branch: it accepts a hand-in nobody reviewed (recorded as an acceptance
-without review) and delivers the run at once, onto your branch as it is now,
-even when it moved since the order started or has uncommitted changes Git can
-keep. A branch that changed the same files stops the delivery, says so and
+`/marshal merge <task>` (or "merge order-1" in the chat) accepts a hand-in
+nobody reviewed (recorded as an acceptance without review) and merges it. While
+other tasks of the run are still open, the work lands on the run's integration
+branch and the reply says so. When the last task merges, the run is delivered at
+once onto your branch as it is now, even when it moved since the order started
+or has uncommitted changes Git can keep. A branch that changed the same files stops the delivery, says so and
 changes nothing; once that is sorted out, merge the task again to retry the
 delivery. You can build after a commit, rebase or reset. After a rewrite, the worker
 starts from the order’s saved commit and the merge applies the order’s changes
@@ -150,10 +164,10 @@ out each one:
 | You say in the chat | What the Marshal does |
 | --- | --- |
 | A plain order, for example "add a div function to calc.py", "run the tests", "commit this", "push" | Does it itself in the project directory when the provider's tools are available and permitted. The provider's permission prompts are yours to answer in its terminal or in the Board inbox for the docked chat. If a required tool is unavailable or denied, the chat tells you which tool was blocked. A worker starts only when you ask for one. |
-| A worker order, for example "have a worker add a div function to calc.py" | Writes one task (instructions; acceptance criteria, files and a check when it knows them). Marshal saves a goal if none is active, starts the order as its own run, records your approval of that one task and starts a worker on it. |
-| Another worker order while earlier ones build or wait | Starts it as another run at once. Earlier orders keep their state; nothing has to be reviewed, accepted or merged first. |
+| A worker order, for example "have a worker add a div function to calc.py" | Writes one task (instructions; acceptance criteria, files and a check when it knows them). Marshal saves a goal if none is active, adds the order as a task to the goal's run (the first order opens it), records your approval of that one task and starts a worker on it. |
+| Another worker order while earlier ones build or wait | Adds it to the same run and starts it at once. Earlier orders keep their state; nothing has to be reviewed, accepted or merged first. |
 | "make the architecture", "make tasks", "requirements and design" | Runs that one function. With no goal yet, your request becomes the goal. No earlier stage is needed. |
-| "build / review / merge order-1", "final check", "deliver" | Runs that one function on the named task's run. A merge puts the work on the branch your checkout was on when you gave the order, and the reply names it. |
+| "build / review / merge order-1", "final check", "deliver" | Runs that one function on the named task's run. A merge lands on the run's integration branch while other tasks are open; the last task's merge delivers to the branch your checkout was on when you gave the order, and the reply names it. |
 
 Your chat message is the authorization. Only the live Marshal chat bound to
 this workspace can do this, and Auto mode refuses it. The Marshal never starts
@@ -252,7 +266,7 @@ Board’s Manual approval control.
 ## 2. Workers (Dispatching Phase)
 
 Once approved, eligible tasks run in parallel within the global and per-provider worker
-[limits](configuration.md#concurrency). Dependencies and overlapping file scopes can make tasks wait.
+[limits](configuration.md#concurrency). Dependencies and overlapping file scopes can make tasks wait. Tasks that edit the same file run one after another: Marshal holds the second task until the first has merged, then builds it on top of that work. In Auto, a worker slot is freed at hand-in, so an eligible queued task can start while the previous hand-in is being reviewed; worker caps still apply.
 
 - **Git Worktree Isolation**: Each task executes in its own dedicated Git worktree on a unique task branch. This ensures agents never conflict or overwrite each other's work while running in parallel.
 - **Scope Enforcement**: Workers are assigned specific files or directories and tasked with fulfilling the acceptance criteria.
@@ -264,7 +278,8 @@ Once approved, eligible tasks run in parallel within the global and per-provider
 
 In Auto, by default, every hand-in is reviewed by **another agent with a fresh context**. In Manual (default edition) a review runs only when you ask for one.
 
-- **No Self-Grading**: The reviewer runs in a session of its own, started clean: it shares no conversation with the worker and never resumes the worker's session. A provider other than the worker's is preferred (if Codex implemented a task, Claude Code or Antigravity reviews it). When no other provider is available, the worker's own provider reviews in a new session, and the review records that fallback and its session.
+- **No Self-Grading**: The reviewer runs in a session of its own, started clean: it shares no conversation with the worker and never resumes the worker's session. A provider other than the worker's is preferred (if Codex implemented a task, Claude Code or Antigravity reviews it). When no other provider is available, the worker's own provider reviews in a new session, and the review records that fallback and its session. What Marshal enforces is the independent, fresh session; a different provider is a preference, not a rule.
+- **When the reviewer cannot run**: If the reviewer is out of credits, over its limit or refused by its CLI, Marshal moves the review to another enabled provider that is not the worker's and has not failed yet, and records the move in Activity. If none is left, the run pauses and the paused card says what you can do: wait for the limit to free and press `y`, enable an installed provider (`/marshal settings <provider>-enabled on`), or lower the guarantee for this run only with `/marshal settings cross-review off` and approve the change when asked (the task then merges without an independent review). See [Handling provider limits](providers.md#handling-provider-limits-and-failover).
 - **Criteria Verification**: The reviewer inspects the Git diff against the plan's acceptance criteria, checking code quality, missing edge cases, and adherence to project invariants.
 - **Rework Loop**: If the reviewer finds defects or unmet criteria, the task is marked `returned` (`r`) and sent back to the worker with specific review comments. If criteria are met, the task is marked `accepted`.
 
@@ -277,6 +292,7 @@ After the tasks are integrated, Marshal checks the integrated commit:
 - **Final check**. By default, a fresh model session evaluates the integrated result and reruns its checks. An approved checks-only plan in the default edition reruns the approved checks on the integrated commit.
 - **A fresh session, not necessarily another provider**: The checker runs in a new agent session with no shared conversation and no worker's session resumed. Marshal prefers a provider that did none of the run's tasks; when none can take the role, a provider that did tasks checks them in a fresh session, and the evidence records that session and the fallback. A checker that reuses a worker's session is refused.
 - **Which provider checks**: Any provider can check when it is switched on, installed, can reach its tools and has room in its limit. Marshal prefers a provider other than the one that built the work. To choose the provider yourself for upcoming runs, use `/marshal settings final-provider <any|codex|claude|opencode|agy>`. When the final check uses a model, it runs in a fresh session.
+- **When the checker cannot run**: If the final checker is out of credits, over its limit or refused by its CLI, Marshal moves the check to another qualified provider and records the move in Activity. If none is left, the run pauses with your merged work on the integration branch. Sign in to or enable another provider, or name one with `/marshal settings final-provider`, then press `y`; or end the run without delivering with `/marshal close`.
 - **What is recorded**: For a model check, Marshal records the provider and model that checked the commit. It takes the model's name from the provider's own records of the session, never from what was asked for or from what the model says about itself. If those records are missing or disagree, the check is not recorded.
 - **Objective Proof**: Completion is based on real execution status, process exit codes, and test outputs, not on model self-assertions.
 

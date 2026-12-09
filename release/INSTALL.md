@@ -13,9 +13,14 @@ To do it by hand instead:
 
 1. Download the archive for your OS and CPU and `checksums.txt` from the
    same [GitHub release](https://github.com/Zen1th53/marshal/releases/latest).
-   The downloads ship with SHA-256 checksums only, without detached signatures.
+   The archive is named `marshal_<version>_<os>_<cpu>.tar.gz`: `<os>` is
+   `darwin` (macOS) or `linux`, and `<cpu>` is `arm64` (Apple Silicon, ARM
+   Linux) or `amd64` (Intel and AMD). `uname -s` and `uname -m` tell you which
+   you have (`x86_64` means `amd64`, `aarch64` means `arm64`). The downloads
+   ship with SHA-256 checksums only, without detached signatures.
 2. In the download directory, set `archive` to the exact filename you downloaded
-   and verify it. Continue only if the check succeeds.
+   (the line below is the macOS Apple Silicon file of v0.7.2) and verify it.
+   Continue only if the check succeeds.
 
    ```bash
    archive=marshal_0.7.2_darwin_arm64.tar.gz
@@ -26,7 +31,10 @@ To do it by hand instead:
    shasum -a 256 -c marshal-checksum.txt
    ```
 
-3. Extract and install the binary:
+3. Extract and install the binary. Any directory on your `PATH` works;
+   `$HOME/.local/bin` is the usual choice. If it is not on your `PATH`, the
+   `export` line adds it for this terminal only; add it to your shell's startup
+   file to keep it.
 
    ```bash
    tar -xzf "$archive" &&
@@ -36,7 +44,7 @@ To do it by hand instead:
    marshal version
    ```
 
-4. In an existing Git repository, initialize and diagnose Marshal:
+4. In an existing Git repository, set up the project and then check it:
 
    ```bash
    cd /path/to/repository
@@ -44,7 +52,14 @@ To do it by hand instead:
    marshal doctor
    ```
 
-5. Launch a native provider session when its CLI is installed:
+   `marshal doctor` is for a project that is already set up. Before the first
+   `marshal` or `marshal init` in a project it prints `Verdict: FAIL` and exits
+   with 2, saying "Marshal isn't set up in this project yet"; that is expected.
+
+5. Install and sign in to at least one coding CLI (`claude`, `codex`,
+   `opencode` or `agy`) before the first run; without one the first screen says
+   "No coding CLI is installed" and waits. Then launch a native provider
+   session:
 
    ```bash
    marshal codex
@@ -56,8 +71,9 @@ To do it by hand instead:
    captured as project candidate memory when the OpenCode process exits.
 
 Workers run on the host without a sandbox. Use a dedicated project directory;
-`/` and `$HOME` itself are refused. The TUI requires tmux 3.3a or newer. Provider
-CLIs and credentials are optional and are not bundled. Use
+`/` and `$HOME` itself are refused. The TUI requires tmux 3.3a or newer
+(check with `tmux -V`; Marshal refuses an older one and says so). Provider
+CLIs are not bundled; you need at least one to do work. Use
 `marshal doctor --probe-providers` to probe installed providers.
 
 Back up project state and stop old sessions before upgrading. Projects created
