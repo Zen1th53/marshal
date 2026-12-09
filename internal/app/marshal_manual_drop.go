@@ -142,3 +142,47 @@ func manualStateWords(state marshal.TaskState) string {
 	}
 	return string(state)
 }
+
+// manualNothingBuilt reports a run with tasks of which none was ever built
+// or merged: every task is queued or dropped, with no hand-in.
+func manualNothingBuilt(run marshal.Run) bool {
+	open := 0
+	for _, t := range run.Tasks {
+		switch {
+		case t.State == marshal.Cancelled:
+		case t.State == marshal.Queued && t.ResultCommit == "" && t.FailedAttemptCommit == "":
+			open++
+		default:
+			return false
+		}
+	}
+	return open > 0
+}
+
+// closeUnbuiltManualRun closes a default-edition Manual run in which nothing
+// was built: the owner's close drops every queued task, the last drop closes
+// the run without a delivery, and the branch is unchanged.
+func (s *MarshalService) closeUnbuiltManualRun(ctx context.Context, runID string, run marshal.Run, rev int64, actor string) (string, error) {
+	var dropped []string
+	for {
+		next := ""
+		for _, t := range run.Tasks {
+			if t.State != marshal.Cancelled {
+				next = t.PlanTaskID
+				break
+			}
+		}
+		if next == "" {
+			break
+		}
+		if _, err := s.dropManualTask(ctx, runID, run, rev, next, actor, isMarshalChatOrder(ctx)); err != nil {
+			return "", err
+		}
+		dropped = append(dropped, next)
+		var err error
+		if run, rev, err = s.load(ctx, runID); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("Nothing was built in this run, so it is closed without delivering; your branch is unchanged. Dropped: %s.", strings.Join(dropped, ", ")), nil
+}

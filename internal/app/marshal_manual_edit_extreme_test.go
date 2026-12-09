@@ -164,3 +164,35 @@ func TestManualOwnerEditTellsTheWorkerTheWideningOverrides(t *testing.T) {
 		}
 	}
 }
+
+// D2-5: /marshal close on a run in which nothing was built closes it, and a
+// close that must wait names both ways forward.
+func TestManualCloseOfAnUnbuiltRunClosesIt(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service := manualOrderProject(t, func() bool { return true })
+	first := placeManualOrder(t, ctx, r, service, "RUN-unbuilt", ManualOrder{Instructions: "Create order-1.txt.", Files: []string{"order-1.txt"}, Acceptance: []string{"order-1.txt exists"}, Check: "test -f order-1.txt"})
+	placeManualOrder(t, ctx, r, service, "RUN-unbuilt", ManualOrder{Instructions: "Create order-2.txt.", Files: []string{"order-2.txt"}, Acceptance: []string{"order-2.txt exists"}, Check: "test -f order-2.txt"})
+	row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), first.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := r.ManualRunStage(ctx, service, first.RunID, row.Revision, "close", "")
+	if err != nil || !strings.Contains(reply, "Nothing was built") {
+		t.Fatalf("close = %q, %v", reply, err)
+	}
+	run, err := service.Snapshot(ctx, first.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.State != marshal.Closed {
+		t.Fatalf("run state = %s", run.State)
+	}
+	for _, task := range run.Tasks {
+		if task.State != marshal.Cancelled {
+			t.Fatalf("task %s = %s", task.PlanTaskID, task.State)
+		}
+	}
+	if !manualNothingBuilt(marshal.Run{Tasks: []marshal.Task{{State: marshal.Queued}}}) || manualNothingBuilt(marshal.Run{Tasks: []marshal.Task{{State: marshal.Queued}, {State: marshal.HandedIn}}}) {
+		t.Fatal("manualNothingBuilt misjudged a run")
+	}
+}

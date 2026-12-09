@@ -276,6 +276,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		return s.dropManualTask(ctx, runID, run, rev, taskID, actor, isMarshalChatOrder(ctx))
 	}
+	if stage == "close" && marshal.ManualSafeguardsOptional && standaloneManualRun(run) && manualNothingBuilt(run) {
+		return s.closeUnbuiltManualRun(ctx, runID, run, rev, actor)
+	}
 	if err := s.requireUncancelledScope(ctx, runID, run, rev); err != nil {
 		return "", err
 	}
@@ -926,6 +929,9 @@ func manualStageReady(run marshal.Run, stage, taskID string) error {
 			return nil
 		}
 		if left := unmerged(); len(left) > 0 {
+			if marshal.ManualSafeguardsOptional {
+				return fmt.Errorf("merge every task before %s (/marshal merge <task>), or drop the ones you do not want (/marshal drop <task>); not merged yet: %s", stage, strings.Join(left, ", "))
+			}
 			return fmt.Errorf("merge every task before %s; not merged yet: %s", stage, strings.Join(left, ", "))
 		}
 	}
