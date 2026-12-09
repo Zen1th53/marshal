@@ -2,11 +2,13 @@
 
 ## Summary
 
-Measured with Marshal v0.7.3 (commit `3cccd34f`) on 2026-12-09 on an Apple-silicon laptop running macOS.
-The architecture benchmark compared deterministic architecture creation with an independent reference on 14 pinned public repositories.
-Two live end-to-end trials exercised the whole product on large repositories with Claude Code as the planner.
+Kubernetes was the largest repository on which goals were delivered in the v0.7.4 live trials, with 32,119 tracked files. One of two goals needed a restart. Larger repositories were not tried. Django delivered both goals, with the second given again after a restart lost the pending architecture revision and confirmed requirements.
 
-## Architecture accuracy
+The live trials measured one run per version per repository on 9 December 2026, using fresh shallow clones, the same class of Apple-silicon laptop running macOS, and Claude Code as the planner.
+
+## Architecture accuracy (v0.7.3)
+
+Marshal v0.7.3 (commit `3cccd34f`) was measured on 9 December 2026. The benchmark compared deterministic architecture creation with an independent reference on 14 pinned public repositories. It was not re-measured because the import resolvers did not change in v0.7.4.
 
 The repository names link to the pinned commits. The language column gives the primary
 language. The inventory includes all supported source extensions in each scored checkout.
@@ -99,46 +101,47 @@ Marshal resolves dependencies for Go, Python and JavaScript/TypeScript. In other
 
 ## Whole product on large repositories (live trials)
 
-Marshal v0.7.3 ran once per repository. These are single-run measurements.
 The live source counts cover only `.py` files in Django and `.go` files in Kubernetes.
 The architecture benchmark also counts other supported source extensions.
 The live Kubernetes tracked-file count includes 5 symlinks that the benchmark excludes.
+A dash marks a measurement with no result reported here.
 
-| Measurement | django/django | kubernetes/kubernetes |
-| --- | --- | --- |
-| Tracked files | 7,105 files | 32,119 files |
-| Source lines | 532,868 Python lines in 2,943 files | 5,716,171 Go lines in 18,383 files |
-| Repository size on disk (shallow clone) | 74 MB | 411 MB |
-| Time to a usable Board | about 25 s | about 70 s |
-| Architecture draft | about 1.5 min, 38 parts, 256 connections | about 1 min, 38 parts, 219 connections |
-| Goal 1 (one small function with tests) | Delivered in about 19 min, exactly 2 files changed | Undelivered. Planning did not complete in 60 min. |
-| Goal 2 (two tasks in parallel) | Delivered in about 22 min, 4 files changed | Not run |
-| Peak memory of Marshal | about 260 MB | about 640 MB |
-| Marshal data on disk (`.marshal`) | up to about 760 MB during the parallel goal, about 390 MB after delivery | 1.1 GB search index |
-| Restart to a usable Board | about 14 s | about 15 s |
+| Measurement | Django v0.7.3 | Django v0.7.4 | Kubernetes v0.7.3 | Kubernetes v0.7.4 |
+| --- | --- | --- | --- | --- |
+| Tracked files | 7,105 files | 7,105 files | 32,119 files | 32,119 files |
+| Source lines | 532,868 Python lines in 2,943 files | 532,868 Python lines | 5,716,171 Go lines in 18,383 files | 5,716,171 Go lines in 18,383 files |
+| Repository size on disk (shallow clone) | 74 MB | 74 MB | 411 MB | 411 MB |
+| Time to a usable Board | about 25 s | — | about 70 s | about 40 s |
+| Background indexing | — | — | more than 8 min, ran again after restart | about 2.5 min |
+| Search index | — | — | 1.1 GB | about 194 MB |
+| Architecture draft or map | about 1.5 min, 38 parts, 256 connections | — | about 1 min, 38 parts, 219 connections | 19 parts, 27 connections. The largest part, staging, held 58% of source files. |
+| Planning | Worked when the goal came first | Proceeded without refusal after architecture was accepted before the first goal | No plan approved | Plan approved about 2.5 min after the goal was given |
+| Goal 1 (one small function with tests) | Delivered in about 19 min, exactly 2 files changed | Delivered in about 11 min, exactly 2 files changed | Undelivered. Planning did not complete in 60 min. | Delivered in about 29 min, exactly 2 files changed (+57 lines), with a table-driven test. The final check stopped twice and passed after a restart and resume. |
+| Goal 1 review and final check | Review about 4 min, final check about 7 min | Review about 4 min, final check about 3 min | — | — |
+| Goal 2 (two tasks in parallel) | Delivered in about 22 min, 4 files changed | Delivered after the goal was given again following a restart | Not run | Delivered in about 17 min across two packages, 4 files changed (+91 lines), with no scan-limit stop |
+| Peak memory of Marshal | about 260 MB | about 214 MB | about 640 MB | about 355 MB |
+| Marshal data on disk (`.marshal`) | up to about 760 MB during the parallel goal, about 390 MB after delivery | about 385 MB at the end, including 363 MB of checkpoints | 1.1 GB search index | up to 3.0 GB, 579 MB after goal 1 closed. Each worker checkout used 358 MB plus its own copy of the search index, about 180 MB. |
+| Restart to a usable Board | about 14 s | — | about 15 s | about 16 s, with no full re-index |
 
 ### What limited it
 
-- **Kubernetes**. A fixed 10-second project scan limit blocked the context read the planner
-  needed, so no plan could be approved. Marshal reported “This folder is too large to scan.
-  The scan reached its 10-second time limit.” Indexing ran for more than 8 min at about
-  one full CPU core, produced a 1.1 GB index, and ran again after a restart.
-- **Django**. Accepting an architecture before giving the first goal blocked planning
-  for that project. Starting with the goal worked. The final check of a 5-line change
-  took about 7 min and review took about 4 min. Each worker checkout is a full copy of the repository.
-- **Both**. The 38-part map was hard to read in both trials because many connections
-  crossed. The largest part held 8,092 of 13,992 assigned source files in Kubernetes
-  (about 58%) and 2,026 of 3,054 assigned source files in Django (about 66%).
-  The live Board reported 5,709 Kubernetes files and 768 Django files belonged to no part.
+#### v0.7.4
+
+- **Kubernetes.** The scan limit can still stop a final check under load in a repository with 32,000 files. In goal 1 the check stopped twice with “This folder is too large to scan. The scan reached its 10-second time limit” and passed only after the owner quit Marshal and resumed the run with `/marshal resume`. The first build asked for approval twice in Auto.
+- **Django.** The owner quit Marshal on purpose while the Board was waiting for them to accept goal 2's architecture revision. After restart, the pending revision and confirmed requirements were lost. The owner discarded the draft by hand and gave the goal again. Marshal delivered it without offering the revision again.
+- **Disk and map.** Disk use grows with each worker checkout. Connection lines still bundle together on the Kubernetes map and are hard to follow.
+
+#### v0.7.3
+
+- **Kubernetes.** A fixed 10-second project scan limit blocked the context read the planner needed, so no plan could be approved. Marshal reported “This folder is too large to scan. The scan reached its 10-second time limit.” Indexing ran for more than 8 min at about one full CPU core, produced a 1.1 GB index, and ran again after a restart. Planning proceeded in v0.7.4, and the index was about 194 MB with no full re-index after restart.
+- **Django.** Accepting an architecture before giving the first goal blocked planning for that project. Starting with the goal worked. The same accept-before-goal sequence worked in v0.7.4. In v0.7.3 the final check of a 5-line change took about 7 min and review took about 4 min. Each worker checkout is a full copy of the repository.
+- **Both.** The 38-part map was hard to read in both trials because many connections crossed. The largest part held 8,092 of 13,992 assigned source files in Kubernetes (about 58%) and 2,026 of 3,054 assigned source files in Django (about 66%). The live Board reported 5,709 Kubernetes files and 768 Django files belonged to no part.
 
 ### What this means
 
-In v0.7.3, the largest repository on which a goal was delivered in our trial was
-Django, with 7,105 tracked files and about 530,000 Python lines. The largest tried,
-Kubernetes, with 32,119 tracked files, did not reach an approved plan. Sizes between
-them were not tried. Fixes for the scan limit, indexing, and the planning block after
-early architecture acceptance are in progress for the next release. We will update
-this page with measurements when those fixes ship.
+Django, with 7,105 tracked files, was the largest repository on which a goal was delivered in v0.7.3. In v0.7.4 the largest was Kubernetes, with 32,119 tracked files and one of two goals needing a restart. The live trials did not cover any repository between those sizes or above Kubernetes.
+
+Fixes are in progress, and this page will be re-measured.
 
 ## Reproduce
 
@@ -151,7 +154,7 @@ export GOCACHE=/path/to/go-cache
 go run ./tools/archbench accuracy /path/to/archbench-scratch
 ```
 
-For the live trials, shallow-clone Django and Kubernetes at the revisions linked
+For the v0.7.3 live trials, shallow-clone Django and Kubernetes at the revisions linked
 in the architecture table. Start Marshal v0.7.3 in each checkout in Auto with Claude
 Code as the planner. Time startup to a usable Board and open Architecture to inspect
 the draft. Confirm the requirements when asked.
