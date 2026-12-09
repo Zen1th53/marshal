@@ -22,7 +22,8 @@
   the supported CLIs and their install commands. Press `r` to check again,
   Enter to go on to the Board, or `q` to quit.
 - `marshal doctor` says NOT SET UP in a project that Marshal has not set up yet,
-  and NOT_INSTALLED for an optional CLI that is missing. It checks tmux 3.3a or
+  and NOT_INSTALLED for any CLI that is missing (Codex and
+  OpenCode too). Ollama rows say whether the server or the CLI is meant. It checks tmux 3.3a or
   newer. `--verbose` shows the optional rows.
 - The installer options are documented.
 

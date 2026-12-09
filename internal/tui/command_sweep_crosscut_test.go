@@ -625,7 +625,11 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 	for time.Now().Before(deadline) {
 		out := s.output()
 		screen := s.screenText(40, 160)
-		if strings.Contains(out, "not verified") || strings.Contains(screen, "not verified") {
+		// A run that cannot be verified is not delivered: close either refuses
+		// ("not verified") or, for a run nothing drives any more, ends it
+		// without delivering and keeps its work on the integration branch.
+		if strings.Contains(out, "not verified") || strings.Contains(screen, "not verified") ||
+			strings.Contains(screen, "Run closed without delivering") {
 			found = true
 			break
 		}

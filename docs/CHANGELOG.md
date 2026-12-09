@@ -5,8 +5,8 @@
 ## 0.7.3
 
 - **Close and Auto.** `/marshal close` always answers: while waiting for your Accept, while a worker builds, and when nothing is open. A second close closes without delivering. Auto says what it is waiting for and keeps building while delivery waits for your Accept. Activity records the Accept and the pick-up after an unexpected stop. Old decision cards no longer hide the live one. The Accept ask names the revision. Cross-review texts state the real rule: a fresh independent session, another provider preferred.
-- **First run and doctor.** Without a coding CLI, the first run shows one install screen. `marshal doctor` says NOT SET UP before Marshal is set up in a project, reports NOT_INSTALLED for optional CLIs, checks tmux, and shows optional rows with `--verbose`.
-- **Boards.** Activity lines wrap. Web confirmations fade and errors stay until dismissed. Work notes the integration branch. Architecture review fits a phone and hints beside Submit.
+- **First run and doctor.** Without a coding CLI, the first run shows one install screen. `marshal doctor` says NOT SET UP before Marshal is set up in a project, reports NOT_INSTALLED for missing CLIs, checks tmux, and shows optional rows with `--verbose`.
+- **Boards.** Activity lines wrap. Web confirmations fade and errors stay until dismissed. Work names the integration branch and the branch the run delivers to. Manual says after delivery to run your own checks. The quit question names what keeps running. A `/marshal` command typed in the chat points to F11. Architecture review fits a phone, opens at the top, counts review requests and hints beside Submit.
 - **Other.** The MCP server exits with its Marshal session. README screenshots are refreshed and the installer options are documented.
 
 ## 0.7.2
