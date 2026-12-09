@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,7 +104,7 @@ func TestProposalInner(t *testing.T) {
 	if strings.Count(inbox, "## MARSHAL run limited") != 1 || !strings.Contains(inbox, proposalmcp.ProposalLimitAction) {
 		t.Fatalf("chat delivery:\n%s", inbox)
 	}
-	if strings.Count(w.state.LastOutput, "more than the 4096-byte limit") != 1 {
+	if strings.Count(w.state.LastOutput, fmt.Sprintf("more than the %d-byte limit", proposalmcp.MaxProposalBytes)) != 1 {
 		t.Fatalf("Activity: %q", w.state.LastOutput)
 	}
 }

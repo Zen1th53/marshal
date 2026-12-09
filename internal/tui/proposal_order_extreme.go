@@ -50,7 +50,7 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		return nil, true, proposalParseRefusal(errors.New("invalid proposal submission"))
 	}
 	if len(args.Proposal) > proposalmcp.MaxProposalBytes {
-		return nil, true, innerLimit(proposalmcp.LimitKindProposal, len(args.Proposal), proposalParseRefusal(errors.New("order is too long; shorten the instructions")))
+		return nil, true, innerLimit(proposalmcp.LimitKindProposal, len(args.Proposal), proposalParseRefusal(fmt.Errorf("the order is %d bytes, more than the %d-byte limit; nothing was sent. Split it into two orders, or put the detail in a project file and name that file", len(args.Proposal), proposalmcp.MaxProposalBytes)))
 	}
 	if err := proposalmcp.ValidateProposal(args.Proposal); err != nil {
 		return nil, true, proposalParseRefusal(err)
@@ -185,8 +185,13 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 // manualPlanningCommand and manualRunCommand, exactly as for the typed
 // commands.
 func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.Context) (string, error), error) {
-	if len(value) > 2000 || strings.ContainsFunc(value+taskID, unicode.IsControl) {
-		return nil, errors.New("stage value must be one short line")
+	if len(value) > proposalmcp.MaxOrderTextBytes {
+		return nil, fmt.Errorf("the request is %d bytes, more than the %d-byte limit of one chat order; nothing was sent. Split it into two orders, or put the detail in a project file and name that file", len(value), proposalmcp.MaxOrderTextBytes)
+	}
+	// The owner's text is carried whole, line breaks included; only the
+	// task name must be one plain word.
+	if strings.ContainsFunc(taskID, unicode.IsControl) || strings.ContainsFunc(value, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' }) {
+		return nil, errors.New("stage value holds control characters; send the text without them")
 	}
 	var start func(context.Context) (string, error)
 	switch stage {
