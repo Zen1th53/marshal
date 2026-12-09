@@ -50,6 +50,9 @@ func (w *Workspace) trackManualBuild(m *marshalSession, service *app.MarshalServ
 			}
 		}
 	}
+	// The footer leads with this note while the build runs, so it names the
+	// key that stops it; the note published when the build ends does not.
+	note += " · " + manualStopKeyHint
 	publish := func() {
 		if service == nil || m == nil {
 			w.requestRepaint()
@@ -63,7 +66,7 @@ func (w *Workspace) trackManualBuild(m *marshalSession, service *app.MarshalServ
 		// the task to another): the note names the one the run records now.
 		note := note
 		if i := manualTaskIndex(run, task); i >= 0 && run.Tasks[i].Worker != "" {
-			note = "building " + task + " with " + providerName(run.Tasks[i].Worker)
+			note = "building " + task + " with " + providerName(run.Tasks[i].Worker) + " · " + manualStopKeyHint
 		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
 	}

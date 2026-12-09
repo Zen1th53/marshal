@@ -1739,6 +1739,10 @@ func (w *Workspace) runCommandFunc(ctx context.Context, label string, do func(co
 	if commandSeen != nil {
 		commandSeen(label)
 	}
+	if w.stopCommandStopsManualAttempt(label) {
+		// /marshal stop never waits behind the Manual build it stops.
+		return
+	}
 	if !w.commandBusy.CompareAndSwap(false, true) {
 		w.queueCommand(ctx, label, do)
 		return

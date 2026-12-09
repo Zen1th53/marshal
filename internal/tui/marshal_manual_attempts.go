@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -175,6 +176,18 @@ func (w *Workspace) stopManualAttemptKey(event KeyEvent) bool {
 		}
 		return false
 	}
+	w.requestManualAttemptStop(a)
+	return true
+}
+
+// manualStopKeyHint is how the Board names the key that stops the Manual
+// attempt running now. It is shown only while one runs.
+const manualStopKeyHint = "Shift+X stops it"
+
+// requestManualAttemptStop asks the running Manual attempt a to stop, off
+// the command lane, and answers on the Board. Shift+X and a typed
+// /marshal stop both end here.
+func (w *Workspace) requestManualAttemptStop(a marshal.ManualAttempt) {
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		if err := w.stopManualAttempt(ctx, a.RunID, a.RequestID); err != nil {
 			w.memoryAnswer("Could not stop the Manual attempt: "+err.Error(), true)
@@ -182,5 +195,21 @@ func (w *Workspace) stopManualAttemptKey(event KeyEvent) bool {
 			w.memoryAnswer("Stop requested for this Manual attempt.", false)
 		}
 	})
+}
+
+// stopCommandStopsManualAttempt handles /marshal stop typed while a Manual
+// attempt runs: the attempt's own command holds the lane, so the stop would
+// wait behind the very build it is meant to end and then find nothing
+// running. It stops the attempt at once instead, as Shift+X does. It
+// reports false for any other command and when no Manual attempt runs.
+func (w *Workspace) stopCommandStopsManualAttempt(cmd string) bool {
+	if f := strings.Fields(cmd); len(f) != 2 || f[0] != "/marshal" || !strings.EqualFold(f[1], "stop") {
+		return false
+	}
+	a, ok := w.runningManualAttempt(w.workers.context())
+	if !ok {
+		return false
+	}
+	w.requestManualAttemptStop(a)
 	return true
 }
