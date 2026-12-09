@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -40,18 +41,36 @@ const treeDigestFormat = "marshal.workspace-tree.v2"
 // instead of taking its hash from the cache.
 var digestFileRead func(rel string)
 
+// maxDigestPasses bounds how many time-limited passes one digest makes.
+const maxDigestPasses = 30
+
+// workspaceTreeDigest reads the tree in passes of workspaceScanTime. A
+// first read of a new worktree, or a read on a loaded machine, may need
+// longer than one pass: the hashes a pass finished are kept and the next
+// pass continues from them, so a final check never stops on the time limit
+// while the read still advances.
 func workspaceTreeDigest(ctx context.Context, root string, limits workspaceLimits) (string, error) {
+	for pass := 1; ; pass++ {
+		digest, stored, err := workspaceTreeDigestPass(ctx, root, limits)
+		var limit *WorkspaceScanLimit
+		if err == nil || !errors.As(err, &limit) || !limit.timeout || stored == 0 || pass >= maxDigestPasses || ctx.Err() != nil {
+			return digest, err
+		}
+	}
+}
+
+func workspaceTreeDigestPass(ctx context.Context, root string, limits workspaceLimits) (string, int, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	workspace, err := os.OpenRoot(root)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	_, err = workspace.Lstat(".git")
 	workspace.Close()
 	if err != nil && !os.IsNotExist(err) {
-		return "", err
+		return "", 0, err
 	}
 	h := sha256.New()
 	io.WriteString(h, treeDigestFormat)
@@ -111,9 +130,9 @@ func workspaceTreeDigest(ctx context.Context, root string, limits workspaceLimit
 	})
 	cache.finish(err == nil)
 	if err != nil {
-		return "", err
+		return "", cache.stored, err
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return hex.EncodeToString(h.Sum(nil)), cache.stored, nil
 }
 
 func (s *workspaceFiles) hashFile(tree io.Writer, relative string, info os.FileInfo) error {
