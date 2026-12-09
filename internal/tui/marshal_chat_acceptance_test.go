@@ -84,8 +84,14 @@ func TestMarshalClosedRunLeftoverOffersWorkingNextStep(t *testing.T) {
 	if message := marshalChatClosedMessage(root, false); !strings.Contains(message, "/marshal draft discard") || strings.Contains(message, "Use /marshal chat to reopen it") {
 		t.Fatalf("contradictory closure: %s", message)
 	}
-	if _, err := w.marshalChat(t.Context()); err == nil || !strings.Contains(err.Error(), "/marshal draft discard") {
-		t.Fatalf("reopen refusal: %v", err)
+	// v0.7.5: with its run closed and no other run open, the draft left behind
+	// is the next goal's plan pack; the resumed chat goes on with it instead
+	// of refusing (the refusal remains while another run is open, see
+	// TestMarshalChatResumesNextGoalPackAfterQuit).
+	// A ready draft that carries no project context read is imported and
+	// rejected for that (default edition); it is never refused as unimported.
+	if _, err := w.marshalChat(t.Context()); err != nil && !strings.Contains(err.Error(), "REQUIRED_CONTEXT_REVIEW_PENDING") {
+		t.Fatalf("resume of the next goal's pack: %v", err)
 	}
 	if _, err := w.ExecuteCommand(t.Context(), "/marshal draft discard"); err != nil {
 		t.Fatal(err)
