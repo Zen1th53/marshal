@@ -141,7 +141,8 @@ function designSection(title,item){const h=document.createElement('h3');h.textCo
 function openDesign(){if(!design?.present)return;const parts=[];if(design.brief)parts.push(...designSection(t('design_brief'),design.brief));for(const f of design.findings)parts.push(...designSection(t('design_findings').replace('{provider}',f.provider||'—'),f));const h=document.createElement('h3');h.textContent=t('design_resolutions');parts.push(h);if(design.resolutions.length)for(const r of design.resolutions){const p=document.createElement('div');p.className='design-text';p.textContent=r.text+(r.shortened?' '+t('design_shortened'):'');parts.push(p);}else{const p=document.createElement('div');p.className='design-text';p.textContent=t('design_no_resolutions');parts.push(p);}$('design-body').replaceChildren(...parts);$('design-title').textContent=t('design');$('design').hidden=false;$('design-close').focus();}
 $('design-open').onclick=openDesign;$('design-close').onclick=()=>{$('design').hidden=true;$('design-open').focus();};
 let message='',messageError=false,roomyError='';
-function notice(text,error=false){message=text;messageError=error;renderNotice();}
+let replyNotice=false;
+function notice(text,error=false){message=text;messageError=error;replyNotice=false;renderNotice();}
 function renderNotice(){$('message').textContent=[state?.translation_notice,roomyError,message].filter(Boolean).join(' ');$('message').className=roomyError||messageError?'error':'';}
 function acceptBlocker(){if(state.approved)return'';if(workspaceMode!=='technical'||view.startsWith('code:'))return t('accept_technical');if(useRoomy()&&!roomySVG)return t('accept_loading');if(!state.manual&&state.comments.some(c=>!c.derived&&activeRequest(c)))return t('accept_wait_reply');if(!state.manual&&state.comments.some(c=>!c.derived&&!c.resolved))return t('accept_open_request');if($('request-text').value.trim())return t('accept_unsent');return state.accept_blocked||'';}
 function acceptSummary(){const parts=state.architecture.components.length,open=state.comments.filter(c=>!c.resolved).length,chosen=Object.keys(state.builders||{}).length;return(builders?.supported?t('accept_summary').replace('{builders}',chosen):t('accept_summary_plain')).replace('{parts}',parts).replace('{open}',open)+(design?.present?' · '+t('accept_with_design'):'');}
@@ -1007,10 +1008,10 @@ $('diagram').onclick=e=>{if(dragged||areaMode)return;if(!e.target.closest?.('[da
 $('zoom-in').onclick=()=>zoomCentre(1.3);$('zoom-out').onclick=()=>zoomCentre(1/1.3);$('zoom-actual').onclick=actualSize;$('fit').onclick=()=>fit(true);
 $('request-text').oninput=()=>{if(state){renderAccept();renderSubmitHint(canAnswer(threadMatches().at(-1)));}};$('request-type').onchange=()=>{if(state)renderSubmitHint(canAnswer(threadMatches().at(-1)));};
 function openElement(kind,id,key=view){if(!closeEditor())return;selectionRect=null;target={kind,id,diagram_id:key,layout_version:shown().layouts[key].version};openEditor();}
-function openEditor(quiet){targetRevision=state.revision;targetDigest=state.digest;targetUIDigest=state.ui_digest;targetLanguage=state.language;$('editor').hidden=false;$('request-type').value='';$('request-text').value='';$('result').textContent='';$('selection-meta').textContent=t('version')+' '+contractRevisions().revision+(target.id?' · '+target.id:'');
+function openEditor(quiet){if(replyNotice)notice('');targetRevision=state.revision;targetDigest=state.digest;targetUIDigest=state.ui_digest;targetLanguage=state.language;$('editor').hidden=false;$('request-type').value='';$('request-text').value='';$('result').textContent='';$('selection-meta').textContent=t('version')+' '+contractRevisions().revision+(target.id?' · '+target.id:'');
 if(target.kind==='area'){$('target-title').textContent=t('selected_area');$('context').textContent=[...target.component_ids.map(id=>displayObject('component',id).name),...target.connection_ids.map(id=>connectionLabel({id}))].join('\n');if(!target.component_ids.length&&!target.connection_ids.length)$('context').textContent=t('empty_area');}else{const item=displayObject(target.kind,target.id);$('target-title').textContent=item.name||t('connection');$('context').textContent=target.kind==='component'?[item.responsibility,lifecycleText(item.logic||[])].filter(Boolean).join('\n'):connectionLabel(item);}
 if(target.kind==='component'){$('does-title').hidden=false;$('part').hidden=false;const files=object('component',target.id).files||[];$('files').replaceChildren(...(files.length?files.slice(0,50).map(f=>{const li=document.createElement('li');li.textContent=f;return li;}):[Object.assign(document.createElement('li'),{textContent:t('no_files')})]),...(files.length>50?[Object.assign(document.createElement('li'),{textContent:t('files_more').replace('{n}',String(files.length-50))})]:[]));$('builder').hidden=true;const sub=$('open-sub'),id=target.id,inside=view.startsWith('code:')?0:childrenOf(id).length;sub.hidden=!isDrillable(id)||path.includes(id);sub.textContent=inside?t('open_sub')+' ('+t('parts_inside').replace('{n}',String(inside))+')':'▸ '+t('open_part');sub.onclick=()=>useRoomy()?navigate([...ancestorsOf(id),id]):drill(id);}else{$('does-title').hidden=true;$('part').hidden=true;}
-$('form-error').hidden=true;$('form-error').textContent='';renderLinks();showChangeDetail();$('request-form').hidden=$('submit').hidden=state.read_only||selectedHistory!==null;$('comment-title').hidden=target.kind!=='component';const one=derivedTarget()&&target.kind==='component'&&derivedView?.data?.kind==='files';$('decl-row').hidden=!one;$('decl-label').textContent=t('decl_label');$('decl-name').value='';if(derivedTarget())$('selection-meta').textContent=t('derived_note')+' · '+derivedCrumb();mark();showResults();if(quiet)return;if(state.read_only||selectedHistory!==null)$('close').focus();else $('request-text').focus();}
+$('form-error').hidden=true;$('form-error').textContent='';renderLinks();showChangeDetail();$('request-form').hidden=$('submit').hidden=state.read_only||selectedHistory!==null;$('comment-title').hidden=target.kind!=='component';const one=derivedTarget()&&target.kind==='component'&&derivedView?.data?.kind==='files';$('decl-row').hidden=!one;$('decl-label').textContent=t('decl_label');$('decl-name').value='';if(derivedTarget())$('selection-meta').textContent=t('derived_note')+' · '+derivedCrumb();mark();showResults();if(quiet)return;if(state.read_only||selectedHistory!==null)$('close').focus();else{$('request-text').focus({preventScroll:true});$('request-form').scrollTop=0;$('editor-body').scrollTop=0;}}
 const openRequest=c=>!!c&&!c.resolved;
 const activeRequest=c=>openRequest(c)&&['queued','running'].includes(c.status);
 const retryableRequest=c=>!!c&&!c.superseded_by&&(openRequest(c)||c.withdrawn)&&
@@ -1102,13 +1103,19 @@ function showResults(){
 // Says next to Submit what is still missing, so a click is never the first hint.
 function renderSubmitHint(answering){
   const hint=$('submit-hint'),form=!state.read_only&&selectedHistory===null&&!$('submit').disabled;
-  let missing='';
+  let missing='',control='';
   if(form){
-   if(!answering&&!$('request-type').value)missing=t('choose_first');
-   else if(!$('request-text').value.trim())missing=t('request_empty');
+   if(!answering&&!$('request-type').value){missing=t('choose_first');control='request-type';}
+   else if(!$('request-text').value.trim()){missing=t('request_empty');control='request-text';}
   }
-  hint.textContent=missing;hint.hidden=!missing;
+  hint.textContent=missing;hint.hidden=!missing;hint.dataset.control=control;
 }
+// The hint names a control that may be scrolled out of view: bring it back and focus it.
+function showHintControl(){
+  const id=$('submit-hint').dataset.control;if(!id)return false;
+  const c=$(id);c.scrollIntoView({block:'nearest'});c.focus({preventScroll:true});return true;
+}
+$('submit-hint').onclick=showHintControl;
 function point(e){const p=$('diagram').createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform($('diagram').getScreenCTM().inverse());}
 function rectangle(a,b){const l=layout(),x=Math.max(0,Math.min(l.width,Math.min(a.x,b.x))),y=Math.max(0,Math.min(l.height,Math.min(a.y,b.y)));return{x,y,width:Math.max(0,Math.min(l.width,Math.max(a.x,b.x))-x),height:Math.max(0,Math.min(l.height,Math.max(a.y,b.y))-y)};}
 function intersectsBox(a,b){return a.x<=b.x+b.width&&a.x+a.width>=b.x&&a.y<=b.y+b.height&&a.y+a.height>=b.y;}
@@ -1166,10 +1173,10 @@ async function submitRequest(resend=false){
   }
   const followup=openRequest(prior)&&!activeRequest(prior)?{followup_to:prior.id}:{};
   const result=await api({action:'submit',revision:targetRevision,digest:targetDigest,target:bound,request_type,comment:text,...followup,...derivedAsk});
-  state=result;target.request_id=state.comments.at(-1).id;$('request-text').value='';$('request-type').value='';notice(outcomeText(state.comments.at(-1),answering));draw();showResults();
+  state=result;target.request_id=state.comments.at(-1).id;$('request-text').value='';$('request-type').value='';notice(outcomeText(state.comments.at(-1),answering));replyNotice=['answered','needs_clarification','proposed_change'].includes(state.comments.at(-1).status);draw();showResults();
  }catch(e){$('form-error').textContent=e.message;$('form-error').hidden=false;notice(e.message,true);showResults();}
 }
-$('submit').onclick=()=>submitRequest();
+$('submit').onclick=()=>{showHintControl();submitRequest();};
 $('resend-change').onclick=()=>{if(!$('resend-change').hidden)return submitRequest(true);};
 let requestActionPending=false;
 async function changeRequest(action,id){

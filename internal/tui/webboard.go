@@ -288,7 +288,7 @@ func (w *Workspace) webBoardFrame() vm.Board {
 	b := w.boardV2()
 	if snap := w.archSnapshotNow(); snap.Loaded && snap.Status.Exists {
 		b.Architecture = &vm.ArchitectureStatus{
-			Revision: snap.Status.Revision, Accepted: snap.Status.Accepted, OwnerAccepted: snap.Status.OwnerAccepted,
+			Revision: snap.Status.Revision, Accepted: snap.Status.Accepted, OwnerAccepted: snap.Status.OwnerAccepted, Requests: snap.Status.Requests,
 		}
 	}
 	state := w.GetUIState()

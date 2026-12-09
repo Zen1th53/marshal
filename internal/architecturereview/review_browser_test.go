@@ -442,6 +442,10 @@ const probe=setInterval(()=>{
   out('options',[...$('request-type').options].map(o=>o.textContent+'='+o.value).join('|'));
   out('about',$('request-about').textContent);
   out('hint',$('submit-hint').textContent);
+  out('formTop',$('request-form').scrollTop===0&&$('editor-body').scrollTop===0);
+  $('request-form').scrollTop=9999;$('submit-hint').click();
+  const sel=$('request-type').getBoundingClientRect(),rf=$('request-form').getBoundingClientRect();
+  out('hintScrolls',document.activeElement===$('request-type')&&sel.top>=rf.top-1&&sel.bottom<=rf.bottom+1);
   out('done','yes');
   if(CLOSED){closeEditor();setTimeout(()=>fit(true),50);}
  },100);
@@ -461,7 +465,7 @@ const probe=setInterval(()=>{
 			}
 			dom := string(out)
 			narrow := size == "390,844"
-			for _, want := range []string{`data-done="yes"`, `data-inside="true"`, `data-zoom-clear="true"`, `data-form-visible="true"`, `data-wide="true"`,
+			for _, want := range []string{`data-done="yes"`, `data-inside="true"`, `data-zoom-clear="true"`, `data-form-visible="true"`, `data-form-top="true"`, `data-hint-scrolls="true"`, `data-wide="true"`,
 				`data-options="Choose…=|Comment=comment|Change request=change"`, `data-about="Request about: Part ser long name"`, `data-hint="Choose Comment or Change request first."`} {
 				if !strings.Contains(dom, want) {
 					_, body, _ := strings.Cut(dom, "<body")

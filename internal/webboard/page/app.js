@@ -1884,7 +1884,7 @@
     var arch = f.plan.stages.find(function (s) { return s.name === "arch"; });
     var progress = arch && /^(Drafting|Applying the Accept for) revision \d+/.test(arch.note || "") ? arch.note : "";
     if (!rev && progress) rev = /revision (\d+)/.exec(progress)[1];
-    var pendingReq = (f.requests || []).filter(function (r) { return r.answer === "pending"; }).length;
+    var pendingReq = (f.requests || []).filter(function (r) { return r.answer === "pending"; }).length + ((review && review.requests) || 0);
     var openChoice = d && (d.choices || []).find(function (c) { return c.id === "architecture.open"; });
     var canOpen = !!(openChoice && f.act && f.act.tokens["choice:architecture.open/" + (openChoice.value || "")]);
     var hasReview = !!(f.review || arvHanded);

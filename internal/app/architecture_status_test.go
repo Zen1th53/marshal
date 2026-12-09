@@ -91,7 +91,7 @@ func TestArchitectureReviewStatusStates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !status.Answering || status.Open != 0 {
+		if !status.Answering || status.Open != 0 || status.Requests != 1 {
 			t.Fatalf("answering: %+v", status)
 		}
 	})
@@ -104,7 +104,7 @@ func TestArchitectureReviewStatusStates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if status.Answering || status.Open != 1 {
+		if status.Answering || status.Open != 1 || status.Requests != 1 {
 			t.Fatalf("open request: %+v", status)
 		}
 	})

@@ -29,6 +29,7 @@ type ArchitectureStatus struct {
 	OwnerAccepted bool
 	Answering     bool // the Marshal is answering a request
 	Open          int  // unresolved requests waiting for the owner
+	Requests      int  // every unresolved request: Open plus those the Marshal is answering
 }
 
 // ArchitectureReviewStatus reads the browser review's own state for the TUI
@@ -114,6 +115,7 @@ func (r *Runtime) readArchitectureStatus(ctx context.Context, directory string) 
 		if c.Resolved {
 			continue
 		}
+		status.Requests++
 		if c.Status == "queued" || c.Status == "running" {
 			status.Answering = true
 			continue

@@ -85,6 +85,9 @@ type ArchitectureStatus struct {
 	Revision      int64 `json:"revision"`
 	Accepted      bool  `json:"accepted"`
 	OwnerAccepted bool  `json:"ownerAccepted,omitempty"`
+	// Requests counts the owner's unresolved requests to the Marshal on the
+	// review, including one the Marshal is still answering.
+	Requests int `json:"requests,omitempty"`
 }
 
 // MarshalSays is the final text of the Marshal's last chat turn: assistant
