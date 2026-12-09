@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 // A refused Marshal draft used to be reported only as a fixed line in
@@ -95,6 +97,20 @@ func (w *Workspace) tellMarshalDraftRejected(text string) {
 }
 
 const draftRefusalPrefix = "Marshal can't offer plan approval"
+
+// draftContextReadActivity is the owner's line while the planner reads the
+// project context its resumed draft lacks.
+const draftContextReadActivity = "Marshal is re-reading the project context before it offers plan approval."
+
+// draftNeedsContextRead reports whether a draft was refused only because
+// the planner has not read the current project context for it.
+func draftNeedsContextRead(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := err.Error()
+	return errors.Is(err, projectcontext.ErrReviewPending) || strings.Contains(text, "REQUIRED_CONTEXT_REVIEW_PENDING") || strings.Contains(text, "REQUIRED_CONTEXT_CHANGED")
+}
 
 // draftContextReread reports whether a draft refusal only means the project
 // context changed (an Accept applied it, for one) and the planner re-reads

@@ -245,7 +245,7 @@ func (w *Workspace) privateProcess05Question(req permission.Request) bool {
 		return false
 	}
 	record, err := service.Store.GetMarshalRun(context.Background(), service.ProjectID, runID)
-	if err != nil || req.TaskID != marshalRunProposalBinding(record.Value.PlanVersion, record.Revision, nil) || !w.pendingProcess05Approval(context.Background(), record.Value, id) {
+	if err != nil || !approvalStillOpen(req.TaskID, record.Value.PlanVersion, func() bool { return w.pendingProcess05Approval(context.Background(), record.Value, id) }) {
 		return false
 	}
 	var reviewed execution.RuntimeApproval

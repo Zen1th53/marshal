@@ -224,11 +224,11 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture:
 		// One key for the architecture review everywhere (Activity says
 		// "Press a on the Board" too): a opens it in the browser.
-		return what + " — a opens it in the browser", true
+		return what + " — " + archOpenHint(), true
 	case !n.FromYouOK && n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && (b.Decision == nil || b.Decision.Kind == decisionArchitecture):
 		// No revision card yet (the first draft is the review itself): a
 		// opens the review in the browser, where the Accept is given.
-		return what + " — a opens it in the browser", true
+		return what + " — " + archOpenHint(), true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
 		return what + " — o decides here · w opens the web", true
 	case !n.FromYouOK:
@@ -970,4 +970,14 @@ func (w *Workspace) chooseWorkMode(ctx context.Context, mode string) {
 	if err == nil {
 		w.addNote(reply, false)
 	}
+}
+
+// archOpenHint says what a does on the architecture line. With
+// MARSHAL_WEB_OPEN=0 no browser opens: a shows the link on the
+// architecture card, where c copies it.
+func archOpenHint() string {
+	if browserKeptClosed() {
+		return "a shows the link · c on it copies"
+	}
+	return "a opens it in the browser"
 }

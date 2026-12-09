@@ -38,7 +38,7 @@ func TestOperatorLaunchesCarryLauncherOptOutPastRunningServer(t *testing.T) {
 	// earlier launch, another project or the person's own tmux would.
 	start := exec.Command(bin, "new-session", "-d", "-s", "first", "sleep 60")
 	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "MARSHAL_CLOUD_ENDPOINT=") && !strings.HasPrefix(e, "MARSHAL_NO_UPDATE_CHECK=") {
+		if !strings.HasPrefix(e, "MARSHAL_CLOUD_ENDPOINT=") && !strings.HasPrefix(e, "MARSHAL_NO_UPDATE_CHECK=") && !strings.HasPrefix(e, "MARSHAL_WEB_OPEN=") {
 			start.Env = append(start.Env, e)
 		}
 	}
@@ -47,12 +47,13 @@ func TestOperatorLaunchesCarryLauncherOptOutPastRunningServer(t *testing.T) {
 	}
 	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")
 	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "1")
+	t.Setenv("MARSHAL_WEB_OPEN", "0")
 	env := LauncherEnv()
-	if strings.Join(env, " ") != "MARSHAL_CLOUD_ENDPOINT=off MARSHAL_NO_UPDATE_CHECK=1" {
+	if strings.Join(env, " ") != "MARSHAL_CLOUD_ENDPOINT=off MARSHAL_NO_UPDATE_CHECK=1 MARSHAL_WEB_OPEN=0" {
 		t.Fatalf("LauncherEnv = %q", env)
 	}
 	probe := func(name string) []string {
-		return []string{"/bin/sh", "-c", `printf '%s|%s' "$MARSHAL_CLOUD_ENDPOINT" "$MARSHAL_NO_UPDATE_CHECK" > "$0.tmp" && mv "$0.tmp" "$0"; sleep 30`, filepath.Join(root, name)}
+		return []string{"/bin/sh", "-c", `printf '%s|%s|%s' "$MARSHAL_CLOUD_ENDPOINT" "$MARSHAL_NO_UPDATE_CHECK" "$MARSHAL_WEB_OPEN" > "$0.tmp" && mv "$0.tmp" "$0"; sleep 30`, filepath.Join(root, name)}
 	}
 	ctx := context.Background()
 	if err := NewOperatorSession(ctx, "second", root, "main", env, probe("session.out")); err != nil {
@@ -72,8 +73,8 @@ func TestOperatorLaunchesCarryLauncherOptOutPastRunningServer(t *testing.T) {
 				break
 			}
 		}
-		if string(got) != "off|1" {
-			t.Fatalf("%s: child saw MARSHAL_CLOUD_ENDPOINT|MARSHAL_NO_UPDATE_CHECK = %q, want %q", name, got, "off|1")
+		if string(got) != "off|1|0" {
+			t.Fatalf("%s: child saw MARSHAL_CLOUD_ENDPOINT|MARSHAL_NO_UPDATE_CHECK|MARSHAL_WEB_OPEN = %q, want %q", name, got, "off|1|0")
 		}
 	}
 }
@@ -82,6 +83,8 @@ func TestLauncherEnvLeavesUnsetVariablesOut(t *testing.T) {
 	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "")
 	os.Unsetenv("MARSHAL_CLOUD_ENDPOINT")
 	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "")
+	t.Setenv("MARSHAL_WEB_OPEN", "")
+	os.Unsetenv("MARSHAL_WEB_OPEN")
 	if got := strings.Join(LauncherEnv(), " "); got != "MARSHAL_NO_UPDATE_CHECK=" {
 		t.Fatalf("LauncherEnv = %q, want only the set (empty) update opt-out", got)
 	}

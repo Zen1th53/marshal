@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -260,6 +261,11 @@ func (s *MarshalService) cleanupDeliveredRun(ctx context.Context, runID string, 
 			continue
 		}
 		checkedOut[branch] = false
+		if s.runtime != nil {
+			// The checkout Marshal just removed takes its search index
+			// with it; no other index is touched.
+			projectknowledge.RemoveWorktreeIndex(s.runtime.layout.RuntimeDir, path)
+		}
 	}
 	refs, err := gitMarshal(ctx, s.Repository, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/"+statepath.RefName+"/")
 	if err != nil {

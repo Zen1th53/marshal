@@ -638,6 +638,24 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		" and nothing else. Confirm each write succeeded and each file exists on disk: write the pack first, then plan-draft.json, then read back and validate both. Only after successful read-back and validation, publish the completion marker "+marshalDraftRelativePath+".ready containing ready. Do not touch the draft or pack after publishing the marker; the watcher may move them. Do not read a planned path before its write succeeds; repair failed writes before read-back. An edit preview is not a completed write. Every field shown is required; use an empty list for no dependencies. Map each check only to the criteria it proves; a criterion without passing evidence cannot be accepted. After the runtime accepts the canonical plan, approval follows the protocol above. "+instructions+"\n"+buildRoleAuthority, ".marshal/", statepath.DirName+"/"), nil
 }
 
+// nextGoalDraft reports whether a draft left in the handoff belongs to the
+// next goal of the chat being resumed: its bound run closed and no other run
+// is open. A Marshal quit while the planner wrote the next goal's plan pack
+// (the requirements of record are its REQUIREMENTS.md) leaves that pack
+// behind; the resumed chat goes on writing it and the watcher imports it as
+// the new run's first draft. Refusing it made the owner discard the
+// requirements by hand and give the goal again.
+func (w *Workspace) nextGoalDraft(ctx context.Context, savedClosed bool) bool {
+	if !savedClosed || w.store == nil {
+		return false
+	}
+	_, latest, err := w.store.LatestMarshalRun(ctx, w.projectID)
+	if errors.Is(err, model.ErrNotFound) {
+		return true
+	}
+	return err == nil && latest.Value.State == marshal.Closed
+}
+
 // refuseUnimportedMarshalDraft keeps approvals bound to the imported plan,
 // even when the chat writes another draft after the first observer has exited.
 func refuseUnimportedMarshalDraft(root string) error {
@@ -797,6 +815,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	m.mu.Unlock()
 	runID := saved.RunID
 	var recoveringRun *marshal.Run
+	savedClosed := false
 	if runID != "" {
 		s, _, _, err := w.marshalService(ctx, runID)
 		if err != nil {
@@ -818,7 +837,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		case err != nil:
 			return "", err
 		case run.State == marshal.Closed:
-			runID = ""
+			runID, savedClosed = "", true
 		case run.State == marshal.Drafting:
 			p, err := s.Store.GetActivePlan(ctx, s.CanonicalPlanProjectID())
 			if err != nil && !errors.Is(err, plan.ErrPlanNotFound) {
@@ -858,7 +877,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		provider = selected
 	}
 	root := service.Repository
-	if !manual && saved.RunID != runID {
+	if !manual && saved.RunID != runID && !w.nextGoalDraft(ctx, savedClosed) {
 		if err := refuseUnimportedMarshalDraft(root); err != nil {
 			return "", err
 		}
@@ -966,6 +985,15 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	}
 	draft.Pack = &pack
 	run, err := w.persistNativePlanningDraft(ctx, provider, service, runID, draft, marshal.Budget{})
+	if err != nil && draftNeedsContextRead(err) {
+		// A draft resumed after a restart (a closed run's next-goal pack)
+		// carries no current project-context read. That is the planner's
+		// step, not the owner's: the planner is told to read and publish
+		// again (the watcher imports it), the owner reads a plain line.
+		w.tellMarshalDraftRejected(draftRejectNotice("the draft has no current project context read; call marshal_project_contract_context first"))
+		w.RecordActivity(draftContextReadActivity)
+		return draftContextReadActivity, nil
+	}
 	if err != nil {
 		return result, fmt.Errorf("Marshal draft rejected: %w", err)
 	}

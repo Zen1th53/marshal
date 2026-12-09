@@ -84,6 +84,13 @@ func (s *Server) callStdioProposal(ctx context.Context, req jsonRPCRequest) (jso
 				wireLimit = projectcontext.NativePlanningRPCMaximumBytes
 			case "marshal_project_contract_inventory":
 				wireLimit = projectcontext.InventoryWireBytes
+			case "marshal_architecture_at", "marshal_architecture_history", "marshal_architecture_conformance":
+				// The runtime bounds these answers to 10 KiB of JSON
+				// (BoundedArchitectureJSON) and sends them with a summary
+				// line. Under the 4 KiB page budget meant for contract
+				// pages, a conformance answer for a 38-part architecture
+				// was refused whole and the check never ran.
+				wireLimit = architectureWireBytes
 			}
 			if err != nil || len(frame)+1 > wireLimit {
 				resp.Result = nil

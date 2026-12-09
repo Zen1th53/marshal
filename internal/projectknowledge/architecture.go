@@ -176,3 +176,47 @@ func (i *Index) ArchitectureContext(ctx context.Context, maxBytes int) (Architec
 	}
 	return out, nil
 }
+
+// RemoveWorktreeIndex removes the disposable search index of one task
+// checkout Marshal itself has just removed (about 180 MB each on a large
+// repository; six of them filled 1.1 GB). Only that checkout's index goes,
+// and only once its folder is gone: an index whose checkout another
+// process may still use (a second terminal, the MCP server, another
+// edition's layout) is never touched, because nothing here guesses which
+// checkouts are live. It reports whether an index was removed.
+func RemoveWorktreeIndex(ownerState, checkout string) bool {
+	if checkout == "" {
+		return false
+	}
+	if _, err := os.Lstat(checkout); err == nil || !os.IsNotExist(err) {
+		return false
+	}
+	state, err := filepath.EvalSymlinks(ownerState)
+	if err != nil {
+		return false
+	}
+	names := map[string]bool{}
+	for _, path := range []string{checkout, filepath.Clean(checkout)} {
+		if abs, err := filepath.Abs(path); err == nil {
+			sum := sha256.Sum256([]byte(abs))
+			names[hex.EncodeToString(sum[:])] = true
+		}
+	}
+	// The checkout's parent still exists: its resolved form names the
+	// index OpenWorktree created through a symlinked path (/var on macOS).
+	if parent, err := filepath.EvalSymlinks(filepath.Dir(checkout)); err == nil {
+		sum := sha256.Sum256([]byte(filepath.Join(parent, filepath.Base(checkout))))
+		names[hex.EncodeToString(sum[:])] = true
+	}
+	removed := false
+	for name := range names {
+		dir := filepath.Join(state, "knowledge", "worktrees", name)
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+			continue
+		}
+		if os.RemoveAll(dir) == nil {
+			removed = true
+		}
+	}
+	return removed
+}

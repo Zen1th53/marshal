@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/model"
 	"slices"
 	"strings"
 	"sync"
@@ -891,5 +893,50 @@ func TestManualRepeatedConfirmKeepsBoardFocus(t *testing.T) {
 	w.handleHomeKey(KeyEvent{Type: KeyEnter, At: at.Add(1100 * time.Millisecond)})
 	if w.nativeChatFocused() {
 		t.Fatal("the confirmation's repeated Enter moved focus to the chat")
+	}
+}
+
+// The answered question leaves the footer: after y and Enter confirmed the
+// requirements, "Wait a moment, then ⏎ to confirm all · y keeps waiting"
+// stayed under the Board.
+func TestAnsweredKeyAskLeavesTheFooter(t *testing.T) {
+	w := &Workspace{}
+	at := time.Now()
+	w.askKeyStep(KeyEvent{Type: KeyRune, Rune: 'y', At: at}, "confirm all", func() {})
+	if !strings.Contains(w.state.LastOutput, "to confirm all") || w.boardUI.ackSeq == w.outputSeq.Load() {
+		t.Fatalf("the question is not in the footer: %q", w.state.LastOutput)
+	}
+	w.handleKeyAsk(KeyEvent{Type: KeyEnter, At: at.Add(time.Second)})
+	if w.boardUI.ackSeq != w.outputSeq.Load() {
+		t.Fatalf("the answered question stayed in the footer: %q", w.state.LastOutput)
+	}
+}
+
+// With MARSHAL_WEB_OPEN=0 the From-you line does not promise a browser:
+// a shows the link there, and c on the card copies it.
+func TestArchitectureHintWhenTheBrowserIsKeptClosed(t *testing.T) {
+	t.Setenv("MARSHAL_WEB_OPEN", "0")
+	if got := archOpenHint(); strings.Contains(got, "browser") || !strings.Contains(got, "link") {
+		t.Fatalf("kept closed: %q", got)
+	}
+	t.Setenv("MARSHAL_WEB_OPEN", "")
+	if got := archOpenHint(); got != "a opens it in the browser" {
+		t.Fatalf("browser allowed: %q", got)
+	}
+}
+
+// A revision waiting for the owner's Accept after an accepted one is the
+// owner's turn: Home said "planning the tasks · nothing" while rev 3
+// waited, and the owner was never asked.
+func TestPendingRevisionIsNotPlanning(t *testing.T) {
+	w := &Workspace{}
+	w.arch.snap = archSnapshot{Loaded: true, Status: app.ArchitectureStatus{Exists: true, Accepted: true}}
+	goal := model.GoalContract{ID: "GOAL-2", DesiredOutcome: "second goal"}
+	if !w.planningNow(true, goal) {
+		t.Fatal("fixture: an accepted architecture with a goal is planning")
+	}
+	w.gates.contract = &gateContract{ID: "django-project", Revision: 3}
+	if w.planningNow(true, goal) {
+		t.Fatal("a pending revision 3 still reads as planning the tasks")
 	}
 }

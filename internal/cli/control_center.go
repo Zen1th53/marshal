@@ -270,13 +270,19 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		exe = "marshal"
 	}
 	cmd := withLaunchSettings(tuiChildArgv(exe, c.startedRepository, args), os.Getenv)
-	// The launcher's opt-outs (MARSHAL_CLOUD_ENDPOINT, MARSHAL_NO_UPDATE_CHECK)
+	// The launcher's opt-outs (MARSHAL_CLOUD_ENDPOINT, MARSHAL_NO_UPDATE_CHECK,
+	// MARSHAL_WEB_OPEN)
 	// go to the child explicitly: a tmux server already running would start
 	// it with the server's environment and drop them.
 	env := tmux.LauncherEnv()
 	if _, set := os.LookupEnv(cloud.EnvEndpoint); !set {
 		// Clear any value inherited from an earlier tmux launcher.
 		env = append(env, cloud.EnvEndpoint+"=")
+	}
+	if _, set := os.LookupEnv(tmux.WebOpenEnv); !set {
+		// An earlier launcher's MARSHAL_WEB_OPEN=0 must not keep this
+		// launch's browser closed: empty is the default.
+		env = append(env, tmux.WebOpenEnv+"=")
 	}
 
 	return c.superviseControlCentre(ctx, root, sessionName, exe, env, cmd)

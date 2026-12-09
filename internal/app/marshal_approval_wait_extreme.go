@@ -234,7 +234,10 @@ func (s *MarshalService) pausePrivateProcess05Approval(ctx context.Context, runI
 	return true, s.save(context.WithoutCancel(ctx), runID, run, rev)
 }
 
-const process05WaitResolution = "When the Marshal has decided, press Enter to continue."
+// process05WaitResolution: the Marshal decides the approval and the run
+// resumes by itself; the owner is not asked for a key. It said "press
+// Enter to continue" where the Board's key is y.
+const process05WaitResolution = "The Marshal decides the approval; the run continues by itself."
 
 func approvalWaitReason(count int) string {
 	if count == 1 {

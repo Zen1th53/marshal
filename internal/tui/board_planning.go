@@ -30,7 +30,19 @@ func (w *Workspace) planningNow(empty bool, goal model.GoalContract) bool {
 		return false
 	}
 	snap := w.archSnapshotNow()
+	// A revision waiting for the owner's Accept is the owner's turn, not
+	// planning: after an accepted revision the stored acceptance said
+	// "planning the tasks · nothing" while rev 3 waited (v0.7.5 trial).
+	if goal.ID != "" && w.architectureAcceptPending() {
+		return false
+	}
 	if w.planning.Load() {
+		// An Accept with no goal on record plans nothing: the Marshal
+		// waits for a goal. Home said "planning the tasks" after the
+		// first architecture was accepted before any goal was given.
+		if goal.ID == "" {
+			return false
+		}
 		// The flag covers the seconds before the follower reads the
 		// review after an Accept; once read, the stored acceptance (the
 		// same project contract the Marshal's context reads) decides.

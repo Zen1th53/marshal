@@ -203,7 +203,7 @@ func TestPauseWithoutNoticeIDIsToldOncePerPause(t *testing.T) {
 func TestApprovalWaitPauseReachesTheMarshalChat(t *testing.T) {
 	w, told := runNoticeFixture(t)
 	wait := &marshal.Pause{Reason: "A task is waiting for the Marshal's go-ahead.", Code: marshal.CodeApprovalWait, NoticeID: "run:RUN-1:pause:2",
-		Resolutions: []string{"When the Marshal has decided, press Enter to continue."}}
+		Resolutions: []string{"The Marshal decides the approval; the run continues by itself."}}
 	w.noteRunMoved(runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, wait))
 	if got := nextRunNotice(t, told); !strings.Contains(got, "The run paused: A task is waiting for the Marshal's go-ahead.") {
 		t.Fatalf("approval wait notice: %q", got)
@@ -240,5 +240,30 @@ func TestRunPausedAgainWithAHigherCountIsTheSameReason(t *testing.T) {
 	w.noteRunMoved(running(), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, other))
 	if got := nextRunNotice(t, told); strings.Contains(got, "again for the same reason") || strings.Contains(got, "Do not resume") {
 		t.Fatalf("a stop of another task was counted as a repeat: %q", got)
+	}
+}
+
+// Two waits for two different approvals (run the task, then let its worker
+// reach its provider) are two questions, not one resume that did not help.
+// Counted as a repeat, the second told the Marshal not to resume after it
+// had approved, and the owner had to press Enter in Auto.
+func TestApprovalWaitsForDifferentApprovalsAreNotARepeat(t *testing.T) {
+	w, told := runNoticeFixture(t)
+	wait := func(n, approval string) *marshal.Pause {
+		return &marshal.Pause{Reason: "A task is waiting for the Marshal's go-ahead.", Code: marshal.CodeApprovalWait, NoticeID: "run:RUN-1:pause:" + n,
+			Resolutions: []string{"The Marshal decides the approval; the run continues by itself."},
+			Detail:      "process 05: approval " + approval + " required; use /marshal approve-task " + approval + ", then /marshal resume"}
+	}
+	running := func() *MarshalPanel { return runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil) }
+	w.noteRunMoved(nil, running())
+	w.noteRunMoved(running(), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, wait("1", "app-run-task")))
+	nextRunNotice(t, told)
+	w.noteRunMoved(running(), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, wait("2", "app-reach-provider")))
+	if got := nextRunNotice(t, told); strings.Contains(got, "again for the same reason") || strings.Contains(got, "Do not resume") {
+		t.Fatalf("a wait for another approval was counted as a repeat: %q", got)
+	}
+	w.noteRunMoved(running(), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, wait("3", "app-reach-provider")))
+	if got := nextRunNotice(t, told); !strings.Contains(got, "again for the same reason") {
+		t.Fatalf("the same approval waiting again is a repeat: %q", got)
 	}
 }

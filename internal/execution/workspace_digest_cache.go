@@ -29,8 +29,9 @@ type fileDigest struct {
 // with the same timestamps (coarse filesystem clocks), so it is not reused.
 var racyDigestWindow = 2 * time.Second
 
-// maxDigestRoots bounds the cache to the project and a few task worktrees.
-const maxDigestRoots = 8
+// maxDigestRoots bounds the cache to the project, its integration checkout
+// and the task worktrees of a run.
+const maxDigestRoots = 16
 
 type workspaceDigestCache struct {
 	mu    sync.Mutex
@@ -50,6 +51,8 @@ type digestRun struct {
 	prev  map[string]fileDigest
 	next  map[string]fileDigest
 	start time.Time
+	// stored counts the hashes this run added to the cache.
+	stored int
 }
 
 func (c *workspaceDigestCache) begin(root string) *digestRun {
@@ -91,6 +94,7 @@ func (r *digestRun) store(rel string, info os.FileInfo, sum [32]byte) {
 		return
 	}
 	r.next[rel] = fileDigest{key: key, sum: sum}
+	r.stored++
 }
 
 func (r *digestRun) finish(complete bool) {

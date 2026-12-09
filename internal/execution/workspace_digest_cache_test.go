@@ -144,3 +144,27 @@ func TestWorkspaceScanLimitAdvice(t *testing.T) {
 		}
 	}
 }
+
+// A read that needs longer than one time-limited pass (a new worktree on a
+// loaded machine) no longer stops a final check: each pass keeps what it
+// hashed and the next continues, so the digest completes and every file is
+// read once.
+func TestWorkspaceTreeDigestContinuesPastTheTimeLimit(t *testing.T) {
+	root, files := largeGitTree(t, 10, 6)
+	reads := countDigestReads(t)
+	limit := workspaceScanTime
+	workspaceScanTime = 150 * time.Millisecond
+	t.Cleanup(func() { workspaceScanTime = limit })
+	seen := map[string]int{}
+	digestFileRead = func(rel string) {
+		*reads++
+		seen[rel]++
+		time.Sleep(15 * time.Millisecond)
+	}
+	if _, err := WorkspaceTreeDigestContext(t.Context(), root); err != nil {
+		t.Fatalf("a digest that advances stopped on the time limit: %v", err)
+	}
+	if *reads != files || len(seen) != files {
+		t.Fatalf("read %d times over %d files, want each of %d once", *reads, len(seen), files)
+	}
+}
