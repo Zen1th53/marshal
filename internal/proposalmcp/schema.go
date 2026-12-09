@@ -93,6 +93,17 @@ var proposalFields = map[string]*node{
 	"stage": enum(ManualChatStages...),
 }
 
+var proposalProviderFields = map[string]*node{
+	"continue": enum("claude", "codex"),
+	"order":    enum(providerspec.WorkerIDs()...),
+}
+
+// IsContinuationProvider reports whether a live or file proposal can name this
+// provider when continuing work from a transcript.
+func IsContinuationProvider(provider string) bool {
+	return slices.Contains(proposalProviderFields["continue"].enum, provider)
+}
+
 // ManualChatStages are the MARSHAL functions the Marshal may call one at a
 // time in Manual work mode when the owner asks for them.
 var ManualChatStages = []string{"plan", "architecture", "tasks", "build", "build.skip-tests", "review", "return", "accept-unreviewed", "merge", "drop", "edit", "stop", "check", "close"}
@@ -145,8 +156,8 @@ func ProposalActionKeys(action string) (required, optional []string, ok bool) {
 
 func proposalField(action, key string) *node {
 	switch {
-	case action == "order" && key == "provider":
-		return enum(providerspec.WorkerIDs()...)
+	case key == "provider" && proposalProviderFields[action] != nil:
+		return proposalProviderFields[action]
 	case action == "stage" && key == "value":
 		return strMax(MaxOrderTextBytes)
 	default:
@@ -178,8 +189,8 @@ func ProposalSchema() map[string]any {
 			"properties":    map[string]any{"action": map[string]any{"enum": []string{action}}},
 			"propertyNames": map[string]any{"enum": names},
 		}
-		if action == "order" && slices.Contains(optional, "provider") {
-			b["properties"].(map[string]any)["provider"] = proposalField(action, "provider").schema()
+		if field := proposalProviderFields[action]; field != nil {
+			b["properties"].(map[string]any)["provider"] = field.schema()
 		}
 		if len(required) > 0 {
 			b["required"] = required

@@ -326,9 +326,11 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 			if canonicalNeutralProvider(agent.provider) == "codex" && agent.codexHomeID != "" {
 				if agent.codexHomeID != usage.CodexHomeID(home) {
 					watch.dir = ""
-				} else if agent.historyPath != "" && !filepath.IsAbs(agent.historyPath) {
-					agent.historyPath = filepath.Join(watch.dir, agent.historyPath)
+				} else {
 					agent.env = plannerCodexEnv(agent.env, home)
+					if agent.historyPath != "" && !filepath.IsAbs(agent.historyPath) {
+						agent.historyPath = filepath.Join(watch.dir, agent.historyPath)
+					}
 				}
 			}
 			baseline, err := w.prepareChatHistoryWatch(projectRoot, watch, saved.SessionID, saved.HistoryBaseline)
@@ -2760,24 +2762,29 @@ func (b chatBinding) plannerSessionFor(provider, root, home string, policy marsh
 	} else if prior == "" {
 		prior = usage.CodexHomeID(codexHomeFromEnv(root, b.Env))
 	}
-	if home == "" || prior != "" && prior != usage.CodexHomeID(home) {
+	if prior != "" && prior != usage.CodexHomeID(home) {
 		return "", ""
 	}
 	if history == "" {
-		if prior == "" {
-			return "", ""
-		}
 		return id, ""
+	}
+	if home == "" {
+		return "", ""
 	}
 	dir := filepath.Join(home, "sessions")
 	if !filepath.IsAbs(history) {
+		if prior == "" {
+			return "", ""
+		}
 		history = filepath.Join(dir, history)
 	}
 	if relativeChatHistory(dir, history) == "" {
 		return "", ""
 	}
-	if _, err := os.Stat(history); err != nil {
-		return "", ""
+	if prior != "" {
+		if _, err := os.Stat(history); err != nil {
+			return "", ""
+		}
 	}
 	return id, history
 }
@@ -2816,8 +2823,10 @@ func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, 
 		}
 	}
 	if prev.HistoryPath != "" {
-		if _, err := os.Stat(prev.HistoryPath); (want != "codex" || filepath.IsAbs(prev.HistoryPath)) && err != nil {
-			return "", ""
+		if want != "codex" || filepath.IsAbs(prev.HistoryPath) {
+			if _, err := os.Stat(prev.HistoryPath); err != nil {
+				return "", ""
+			}
 		}
 	} else if want != "opencode" {
 		// OpenCode keeps sessions in its own store and --session opens

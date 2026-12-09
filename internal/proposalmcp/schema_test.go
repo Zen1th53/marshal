@@ -63,14 +63,15 @@ func TestProposalSchemaMatchesLiveAcceptedActions(t *testing.T) {
 		}
 	}
 	for raw, field := range map[string]string{
+		`{"action":"continue","path":"/abs/path","provider":"agy"}`:                             "proposal.provider: must be one of claude, codex",
 		`{"action":"retry","task_id":"t","fresh_session":"yes"}`:                                "proposal.fresh_session: must be true or false",
 		`{"action":"retry","task_id":"t"}`:                                                      "proposal.fresh_session: required",
 		`{"action":"intake","language":"en","lang":"en"}`:                                       "proposal.lang: unknown field",
 		`{"action":"decide","id":"q","allow":true,"reason":"` + strings.Repeat("r", 501) + `"}`: "proposal.reason: is 501 bytes; the limit is 500",
 		`{"action":"setting","key":"speed","value":"1"}`:                                        "proposal.key: must be one of",
-		`{"action":"launch"}`:                                                                   "proposal.action: unknown action",
-		`{"action":"close","action":"close"}`:                                                   "duplicate",
-		`[]`:                                                                                    "proposal: must be a JSON object",
+		`{"action":"launch"}`:                 "proposal.action: unknown action",
+		`{"action":"close","action":"close"}`: "duplicate",
+		`[]`:                                  "proposal: must be a JSON object",
 	} {
 		err := ValidateProposal([]byte(raw))
 		if err == nil || !strings.Contains(err.Error(), field) {

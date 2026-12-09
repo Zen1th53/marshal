@@ -171,7 +171,7 @@ func memorySourceSchema() map[string]any {
 // rule. The owner's confirmation of the new record is what retires the old
 // one; until then both stand and the old one still applies.
 func memoryCorrectsSchema() map[string]any {
-	return map[string]any{"type": "string", "description": "Optional. The ID of a confirmed memory record this new record corrects. The old record stays in force until the owner confirms this one; that confirmation retires it. State the corrected rule only; never claim the owner already agreed."}
+	return map[string]any{"type": "string", "description": "ID of the confirmed record to correct. Owner confirmation of the new record retires the old one. State only the corrected rule."}
 }
 
 // memoryWordingText keeps a saved record to the rule itself: what the owner

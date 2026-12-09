@@ -37,12 +37,12 @@ func TestManualChatReassignAndOrderNameTheWorker(t *testing.T) {
 		t.Fatalf("chat reassign in Manual queued a confirmation: %+v", batch)
 	}
 
-	// An order may name its worker. One that cannot build here is refused
-	// with the workers that can, and no task is saved.
+	// The proposal schema refuses a provider outside the worker enum before
+	// the order reaches admission, so no task is saved.
 	saveManualTestGoal(t, w, "Document the interface")
-	r = mustSubmitChat(t, w, l, `{"submission_id":"order-named","proposal":{"action":"order","title":"Add a usage example","instructions":"Add a short usage example to README.md.","files":["README.md"],"provider":"gemini","model":"gemini-4-neon","effort":"high"}}`)
-	if r.State != "rejected" || !strings.Contains(r.Reason, `names worker "gemini"`) || !strings.Contains(r.Reason, "name one of:") {
-		t.Fatalf("order naming an unknown worker = %+v", r)
+	_, err := submitChat(t, w, l, `{"submission_id":"order-named","proposal":{"action":"order","title":"Add a usage example","instructions":"Add a short usage example to README.md.","files":["README.md"],"provider":"gemini","model":"gemini-4-neon","effort":"high"}}`)
+	if err == nil || !strings.Contains(err.Error(), "proposal.provider: must be one of claude, codex, agy, opencode") {
+		t.Fatalf("order naming an unknown worker = %v", err)
 	}
 	m := w.marshalSession()
 	m.mu.Lock()

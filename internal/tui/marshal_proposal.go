@@ -24,6 +24,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/google/uuid"
 )
@@ -182,7 +183,7 @@ func parseMarshalProposalRaw(line string) (marshalProposal, error) {
 		keys = []string{"action", "path"}
 		if p.action == "continue" {
 			keys = append(keys, "provider")
-			if p.provider != "codex" && p.provider != "claude" {
+			if !proposalmcp.IsContinuationProvider(p.provider) {
 				return p, invalid
 			}
 		}
