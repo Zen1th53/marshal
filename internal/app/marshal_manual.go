@@ -175,10 +175,14 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 			return "", run, err
 		}
 		run, err = s.saveManualTaskDraft(ctx, existing, run, revision, draft, "owner saved tasks")
-		if err != nil || !marshal.ManualSafeguardsOptional {
+		if err != nil {
 			return existing, run, err
 		}
-		run, err = s.dropReplacedManualTasks(ctx, existing, draft)
+		// Nothing is dropped implicitly: tasks the new list leaves out stay
+		// queued, and the owner is told which and how to drop one.
+		if left := manualTasksLeftOut(run, draft); len(left) > 0 && s.RecordActivity != nil {
+			s.RecordActivity("the new task list leaves out " + strings.Join(left, ", ") + "; they stay queued. To remove one: /marshal drop <task>")
+		}
 		return existing, run, err
 	}
 	if !errors.Is(err, sql.ErrNoRows) {

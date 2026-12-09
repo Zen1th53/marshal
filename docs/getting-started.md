@@ -318,9 +318,10 @@ No earlier stage is needed.
 | "final check" | `/marshal check` |
 | "deliver" | `/marshal close` |
 
-A new task list (`/marshal tasks`, or "re-make the tasks" in the chat) replaces
-the old one: tasks that were never built and are not in the new list are
-dropped; built, handed-in and merged tasks stay.
+A new task list (`/marshal tasks`, or "re-make the tasks" in the chat) never
+drops a task by itself: tasks that were never built and are not in the new list
+stay queued, and Marshal names them so you can remove one with
+`/marshal drop <task>`.
 
 `/marshal drop <task>` (or "drop order-1" in the chat; `/marshal cancel <task>`
 does the same in Manual) ends a task you no longer want, in any state but
