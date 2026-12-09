@@ -125,6 +125,11 @@ func (s *MarshalService) CommandRun(ctx context.Context, e CommandEnvelope, inpu
 
 // TaskCommandDigest binds a request to the exact task and attempt displayed.
 func TaskCommandDigest(t marshal.Task) string {
+	// The record of the owner's choice of worker is not part of the digest:
+	// it only ever changes together with Worker, except when a run saved
+	// before it existed gets it back on load (ownerWorkersOf). A client
+	// that read the stored run must still address the same task then.
+	t.OwnerWorker = ""
 	data, _ := json.Marshal(t)
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }

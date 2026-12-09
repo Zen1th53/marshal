@@ -109,7 +109,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		return MarshalDispatch{}, errors.New("dispatch is paused")
 	}
-	if err := s.executionAdmission(ctx, runID, taskID, run); err != nil {
+	// This first pass refuses what it must, but tells the owner nothing
+	// yet: the provider that builds is known only after the provider
+	// admission below (limits, sign-in, a move of an unpinned task). The
+	// pass after it gives the not-checked notice for that provider.
+	if err := s.executionAdmission(holdManualBuildNotes(ctx), runID, taskID, run); err != nil {
 		return MarshalDispatch{}, err
 	}
 	i := taskIndex(run, taskID)
@@ -177,6 +181,12 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	var commitFailover func(int64) (int64, error)
 	if ownerRebuild {
 		commitFailover, err = s.prepareProviderDispatch(ctx, runID, &run, i, brief)
+		// The stored task keeps its hand-in, and /marshal reassign does not
+		// apply to a handed-in task: the refusal must not offer it.
+		var chosen *OwnerWorkerError
+		if errors.As(err, &chosen) {
+			chosen.Fixed = marshal.HandedIn
+		}
 	} else {
 		rev, err = s.admitProviderDispatch(ctx, runID, &run, rev, i, brief)
 	}
@@ -260,6 +270,12 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	modelName := ""
 	if route, ok := approvedPlan.Routes[t.PlanTaskID]; ok && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
 		modelName = route.Model
+	}
+	if modelName == "" {
+		// The launch names the model whose limits admission checked, so a
+		// provider with one limit per model group (agy) cannot pass
+		// admission on one group and start on its CLI's default in another.
+		modelName = s.launchModel(ctx, run, *t, s.clock())
 	}
 	// A reassigned worker starts from the task's base, not from the work the
 	// previous worker had returned twice; so does a task lane rework (Extreme).
@@ -2851,6 +2867,11 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 	if err = instructionsPresent(run, d.Tasks); err != nil {
 		return run, err
 	}
+	// An amendment never ends the owner's choice of worker: the amended
+	// tasks come from the model, which does not know of a reassignment.
+	// Both amendment paths below (a new plan revision and a scoped
+	// amendment) then compare and store tasks that carry it.
+	keepOwnerWorkers(run.Tasks, d.Tasks)
 	p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
 	if err != nil {
 		return run, err

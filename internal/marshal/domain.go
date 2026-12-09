@@ -387,6 +387,10 @@ type Task struct {
 	// reassignment; "" when the owner chose none. While it names Worker,
 	// MARSHAL never moves the task to another provider on its own: the task
 	// builds on it or the build is refused with the reason and the choices.
+	// A plan amendment and a task list saved again carry it over. A run
+	// saved before this field existed loads without it; the runtime then
+	// restores it from the operator's recorded reassignment when it reads
+	// the run (the run's decisions hold that record).
 	OwnerWorker string `json:",omitempty"`
 	// FailedAttemptCommit is observed by the runtime after an attempt fails
 	// before hand-in. It is recovery identity, never completion evidence.

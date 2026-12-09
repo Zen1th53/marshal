@@ -35,6 +35,8 @@ type recoveryRamp struct {
 type providerHealthEntry struct {
 	reason string
 	until  time.Time
+	// at is when the cooldown was recorded.
+	at time.Time
 }
 
 // providerHealth is process-wide: a provider quota belongs to the account,
@@ -63,7 +65,15 @@ func (h *ProviderHealth) Mark(provider, reason string, until time.Time) {
 	if existing, ok := h.entries[key]; ok && existing.until.After(until) {
 		until = existing.until
 	}
-	h.entries[key] = providerHealthEntry{reason: reason, until: until}
+	h.entries[key] = providerHealthEntry{reason: reason, until: until, at: time.Now()}
+}
+
+// MarkedAt is when provider's cooldown was last recorded; zero when it has
+// none. A limits reading taken after it is newer than the limit.
+func (h *ProviderHealth) MarkedAt(provider string) time.Time {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.entries[providerHealthKey(provider)].at
 }
 
 // CooldownUntil returns the recorded reset time and reason, expired or not.

@@ -1293,6 +1293,10 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 	service.ModelQuotaLeft = w.providerModelLeft
 	w.runtime.SetQuotaReader(w.providerLeft)
 	w.runtime.SetModelQuotaReader(w.providerModelLeft)
+	service.ModelRoomSince = w.providerModelRoomSince
+	w.runtime.SetModelRoomReader(w.providerModelRoomSince)
+	// Admission refuses a build on a provider the Board shows signed out.
+	service.SignedOut = w.providerSignedOut
 	// A temporary host lane cap lowers the cap new admissions use.
 	service.LaneCap = w.thermalLaneCap
 	// The hooks take the run being dispatched, not runID: a draft that

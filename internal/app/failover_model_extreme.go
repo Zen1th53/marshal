@@ -85,3 +85,38 @@ func modelOutUntil(provider, model string) time.Time {
 func usedModel(provider, model string) string {
 	return usage.UsedModel(providerHealthKey(provider), model)
 }
+
+// admittedModel is the model whose limits admission judges task t's worker
+// on: the model the task runs there (taskModel), else the model of the one
+// group Marshal runs on a provider with per-family limits; "" when the
+// provider's limits are not per model and the model is unknown.
+func (s *MarshalService) admittedModel(ctx context.Context, run marshal.Run, t marshal.Task, now time.Time) string {
+	return usedModel(t.Worker, s.taskModel(ctx, run, t, now))
+}
+
+// launchModel is the model the launch of t names when the approved route
+// names none for its worker: on a provider with one limit per model group
+// (agy) the model admission checked (admittedModel), so the worker starts
+// on the group whose limit was read and never on whatever the CLI is
+// configured to default to. "" for any other provider: its CLI's own choice
+// runs on the one limit admission read.
+func (s *MarshalService) launchModel(ctx context.Context, run marshal.Run, t marshal.Task, now time.Time) string {
+	if usage.MarshalFamilyModel(providerHealthKey(t.Worker)) == "" {
+		return ""
+	}
+	return s.admittedModel(ctx, run, t, now)
+}
+
+// providerCoolingFor reports whether provider's provider-wide cooldown keeps
+// a task that runs on model off it at now. A cooldown recorded after one
+// model group's limit does not when a current limits reading taken after it
+// shows limit left in the group of model (ModelRoomSince: agy at its Claude
+// and GPT limit with Gemini read at 36% afterwards still runs Gemini). A
+// reading from before the limit, or none, keeps the cooldown. A cooldown of
+// the model itself (modelLimited) is not decided here.
+func (s *MarshalService) providerCoolingFor(provider, model string, now time.Time) bool {
+	if !isProviderUnavailable(provider, now) {
+		return false
+	}
+	return !(model != "" && s.ModelRoomSince != nil && s.ModelRoomSince(provider, model, providerHealth.MarkedAt(provider)))
+}

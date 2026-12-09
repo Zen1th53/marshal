@@ -23,6 +23,32 @@ func (w *Workspace) providerModelLeft(provider, model string) (left int, known, 
 	return 0, false, q.HasModelSpecificWindows(model)
 }
 
+// providerModelRoomSince reports whether the last local reading of provider
+// is current, was taken after since (a provider-wide limit) and shows limit
+// left in the group model runs on: the rule the Board's provider row and the
+// Marshal picker apply to a provider-wide limit (usage.FamilyRoomAfter).
+// Only a provider with one limit per model group (agy) can say yes.
+func (w *Workspace) providerModelRoomSince(provider, model string, since time.Time) bool {
+	qs, ok := w.usageQuotas()
+	if !ok {
+		return false
+	}
+	q, found := usage.DispatchQuota(qs, quotaProviderKey(provider))
+	return found && usage.FamilyRoomAfter(q, model, since, time.Now())
+}
+
+// providerSignedOut reports a provider the Board shows as not signed in, by
+// the Board's own rule and inputs (v2MarshalIn.signedOut): the provider
+// check, a failed sign-in seen by this workspace, or the provider's limits
+// report asking for authentication (agy).
+func (w *Workspace) providerSignedOut(provider string) bool {
+	name := quotaProviderKey(provider)
+	in := w.v2MarshalInput(time.Now())
+	q, _ := in.quota(name)
+	_, out := in.signedOut(name, q, in.Chat.Live && in.Chat.Provider == name)
+	return out
+}
+
 // modelLeftIn is providerModelLeft on a reading at now: a window that has
 // reset by now no longer counts.
 func modelLeftIn(qs []usage.Quota, provider, model string, now time.Time) (int, bool) {

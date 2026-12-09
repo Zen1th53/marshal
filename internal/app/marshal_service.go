@@ -113,6 +113,19 @@ type MarshalService struct {
 	// provider's worst window (failover_model_extreme.go).
 	// Scoped reports whether an unknown figure still has its own bucket.
 	ModelQuotaLeft func(provider, model string) (left int, known, scoped bool)
+	// ModelRoomSince reports whether a current limits reading of provider,
+	// taken after since, shows limit left in the group model runs on. It
+	// decides a provider-wide cooldown on a provider with one limit per
+	// model group (agy): a limit hit on one group does not keep a task off
+	// a group read with limit left afterwards. Nil keeps every cooldown.
+	ModelRoomSince func(provider, model string, since time.Time) bool
+	// SignedOut reports a provider the Board shows as not signed in, from
+	// the same evidence (the provider's own limits report included). A
+	// build on it is refused before a worker starts. Nil reports none.
+	SignedOut func(provider string) bool
+	// ownerWorkers is the runtime's record of reassignments read from run
+	// decisions; nil reads them on each load.
+	ownerWorkers *ownerWorkerRecord
 	// LaneCap is the global lane cap new admissions use given the
 	// configured one, lower while a temporary host lane cap holds. Nil
 	// keeps the configured cap.
@@ -194,6 +207,7 @@ func (s *MarshalService) record(ctx context.Context, runID, taskID string, kind 
 		return err
 	}
 	_, err = s.Store.AppendMarshalDecision(ctx, event)
+	s.reassignmentRecorded(runID, kind)
 	return err
 }
 func (s *MarshalService) decisionEvent(runID, taskID string, kind events.EventType, data map[string]any) (events.Event, error) {
@@ -244,6 +258,9 @@ func (s *MarshalService) saveWithDecision(ctx context.Context, runID string, run
 // saveMarshalState saves the run and, when it newly pauses, records the
 // pause's run notice after the pause is durable.
 func (s *MarshalService) saveMarshalState(ctx context.Context, runID string, run marshal.Run, revision int64, event *events.Event, handIn *marshal.HandIn, attempt int) error {
+	if event != nil {
+		defer s.reassignmentRecorded(runID, event.Type)
+	}
 	announce := s.assignPauseNotice(ctx, runID, &run)
 	var notices []store.NoticeWrite
 	if event != nil && event.Type == events.EventTypeMarshalTaskMerged {
@@ -299,6 +316,9 @@ func (s *MarshalService) readRun(ctx context.Context, runID string) (marshal.Run
 		return marshal.Run{}, 0, err
 	}
 	r, err := s.Store.GetMarshalRun(ctx, s.ProjectID, runID)
+	if err == nil {
+		s.ownerWorkersOf(ctx, runID, &r.Value)
+	}
 	return r.Value, r.Revision, err
 }
 

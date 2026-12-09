@@ -97,8 +97,10 @@ func UsedModel(provider, model string) string {
 // when this figure is known and 0: agy with its "Claude and GPT" group spent
 // and "Gemini" at 36% reports 36 for a Gemini model and 0 for a Claude one.
 // A group whose windows have all reset or are unknown is not known (never
-// spent). Only a model the quota cannot place in any group falls back to
-// the provider's tightest window (BindingAt).
+// spent). So is a group a per-family reading does not report at all: when
+// agy reports only its spent "Claude and GPT" group, the Gemini group is
+// unknown, never 0%. Only a provider whose limits are not per family falls
+// back to its tightest window (BindingAt).
 func (q Quota) UsedLeft(model string, now time.Time) (left int, known bool) {
 	if !q.Known {
 		return 0, false
@@ -107,7 +109,7 @@ func (q Quota) UsedLeft(model string, now time.Time) (left int, known bool) {
 		if win, ok := q.ModelBindingAt(used, now); ok {
 			return 100 - win.UsedShown(), true
 		}
-		if _, matched := q.ModelWindows(used); matched {
+		if _, matched := q.ModelWindows(used); matched || q.grouped() {
 			return 0, false
 		}
 	}

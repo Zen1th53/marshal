@@ -52,10 +52,20 @@ func ownerAgyReaders(s *MarshalService, q usage.Quota) {
 	}
 }
 
-// ownerWorkerLaunches counts the builds each provider's worker ran.
+// ownerWorkerLaunches counts the builds each provider's worker ran and
+// keeps the model each launch named; calls is the review stub's call file.
 type ownerWorkerLaunches struct {
-	mu sync.Mutex
-	by map[string]int
+	mu     sync.Mutex
+	by     map[string]int
+	models map[string][]string
+	calls  string
+}
+
+// modelsOf is the model each launch on provider named, in order.
+func (l *ownerWorkerLaunches) modelsOf(provider string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.models[provider]...)
 }
 
 func (l *ownerWorkerLaunches) of(provider string) int {
@@ -71,15 +81,16 @@ func ownerWorkerProject(t *testing.T) (context.Context, *Runtime, *MarshalServic
 	t.Helper()
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
-	manualReviewStub(t)
+	calls := manualReviewStub(t)
 	ctx, r, service, result := manualOrderFixture(t, func() bool { return false })
-	launches := &ownerWorkerLaunches{by: map[string]int{}}
+	launches := &ownerWorkerLaunches{by: map[string]int{}, models: map[string][]string{}, calls: calls}
 	drivers := map[string]driver.Driver{}
 	for _, name := range []string{"codex", "claude", "agy"} {
 		drivers[name] = manualTestWorker{driver.Governed{Provider: name,
 			Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
 				launches.mu.Lock()
 				launches.by[name]++
+				launches.models[name] = append(launches.models[name], req.Model)
 				launches.mu.Unlock()
 				return nil, os.WriteFile(filepath.Join(req.Worktree, req.Task.PlanTaskID+".txt"), []byte("done\n"), 0o600)
 			},
@@ -297,7 +308,7 @@ func TestTasksStageNeverAssignsSpentOrExcludedProvider(t *testing.T) {
 	defer func(old []string) { workerFallbackOrder = old }(workerFallbackOrder)
 	workerFallbackOrder = []string{"codex", "claude", "agy"}
 	enabled := func(p string) bool { return p != "claude" }
-	spent := func(p string) bool { return p == "codex" }
+	spent := func(p, _ string) bool { return p == "codex" }
 	usable := func(string) bool { return true }
 	draft := MarshalDraft{Tasks: []marshal.Task{
 		{PlanTaskID: "spent", Worker: "codex"},
@@ -319,7 +330,7 @@ func TestTasksStageNeverAssignsSpentOrExcludedProvider(t *testing.T) {
 
 	// Every other provider is spent or turned off: the list is refused,
 	// and no task is given to one of them.
-	spent = func(p string) bool { return p == "codex" || p == "agy" }
+	spent = func(p, _ string) bool { return p == "codex" || p == "agy" }
 	draft = MarshalDraft{Tasks: []marshal.Task{{PlanTaskID: "only", Worker: "codex"}}}
 	moves, err = moveUnusableDraftWorkers(&draft, enabled, spent, usable)
 	if err == nil || len(moves) != 0 || !strings.Contains(err.Error(), "task only cannot be given to codex") || !strings.Contains(err.Error(), "codex has no limit left") {

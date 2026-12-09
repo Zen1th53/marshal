@@ -12,10 +12,15 @@ import (
 
 // workerCannotRun says why worker cannot run a task on model now ("" when
 // it can): turned off by the owner, not installed, not signed in, or out of
-// limit. Out of limit means the model group the task would use is spent
-// (ModelQuotaLeft) or, when that model is unknown, the group Marshal would
-// use on the provider (QuotaLeft); a spent group the task does not use never
-// counts. It only reads: nothing is marked as cooling.
+// limit. Not signed in is what the provider check found or what the Board
+// shows from the provider's own limits report (SignedOut), so a build never
+// starts on a provider the Board calls signed out. Out of limit means the
+// model group the task would use is spent (ModelQuotaLeft) or, when that
+// model is unknown, the group Marshal would use on the provider
+// (QuotaLeft); a spent group the task does not use never counts, and a
+// provider-wide cooldown does not either when that group was read with
+// limit left after it (providerCoolingFor). It only reads: nothing is
+// marked as cooling.
 func (s *MarshalService) workerCannotRun(ctx context.Context, worker, model string, policy marshal.Settings, now time.Time) string {
 	if !policy.ProviderEnabled(worker) {
 		return "is turned off in project settings"
@@ -23,7 +28,11 @@ func (s *MarshalService) workerCannotRun(ctx context.Context, worker, model stri
 	if s.InstalledVersion != nil && s.InstalledVersion(ctx, worker) == "" {
 		return "is not installed"
 	}
-	if s.runtime != nil && s.runtime.ProviderCheckSnapshot(worker).Auth.Status == AuthStatusNotSignedIn {
+	signedOut := s.SignedOut != nil && s.SignedOut(worker)
+	if !signedOut && s.runtime != nil {
+		signedOut = s.runtime.ProviderCheckSnapshot(worker).Auth.Status == AuthStatusNotSignedIn
+	}
+	if signedOut {
 		return "is not signed in (" + workerSigninInstruction(worker) + ")"
 	}
 	placed := false
@@ -42,29 +51,37 @@ func (s *MarshalService) workerCannotRun(ctx context.Context, worker, model stri
 			return "has no limit left"
 		}
 	}
-	if until, cooling := getProviderCooldownUntil(worker); cooling && now.Before(until) {
+	if s.providerCoolingFor(worker, model, now) {
+		until, _ := getProviderCooldownUntil(worker)
 		return "reached its limit (usable again at " + formatLocalUntil(until, now) + ")"
 	}
 	return ""
 }
 
 // ownerWorkerRefusal is the refusal of a build whose worker the owner chose
-// and which cannot run now; nil when it can. The run is not changed.
+// and which cannot run now; nil when it can. The run is not changed. The
+// model judged is the one the launch then names (admittedModel).
 func (s *MarshalService) ownerWorkerRefusal(ctx context.Context, run marshal.Run, t marshal.Task, policy marshal.Settings, now time.Time) error {
-	reason := s.workerCannotRun(ctx, t.Worker, usedModel(t.Worker, s.taskModel(ctx, run, t, now)), policy, now)
+	reason := s.workerCannotRun(ctx, t.Worker, s.admittedModel(ctx, run, t, now), policy, now)
 	if reason == "" {
 		return nil
 	}
-	return s.ownerWorkerError(ctx, t, reason, policy, now)
+	fixed := marshal.TaskState("")
+	if !ownerCanReassign(t) {
+		fixed = t.State
+	}
+	return s.ownerWorkerError(ctx, t, reason, fixed, policy, now)
 }
 
 // ownerWorkerError names the providers that can run t now beside reason.
-func (s *MarshalService) ownerWorkerError(ctx context.Context, t marshal.Task, reason string, policy marshal.Settings, now time.Time) *OwnerWorkerError {
+// fixed is the state that keeps /marshal reassign from applying to t, ""
+// when it applies.
+func (s *MarshalService) ownerWorkerError(ctx context.Context, t marshal.Task, reason string, fixed marshal.TaskState, policy marshal.Settings, now time.Time) *OwnerWorkerError {
 	drivers := s.Drivers
 	if t.Mode == marshal.Governed && s.GovernedDrivers != nil {
 		drivers = s.GovernedDrivers
 	}
-	refusal := &OwnerWorkerError{Task: t.PlanTaskID, Provider: t.Worker, Reason: reason}
+	refusal := &OwnerWorkerError{Task: t.PlanTaskID, Provider: t.Worker, Reason: reason, Fixed: fixed}
 	for _, want := range GetEffectiveFailoverOrder(policy) {
 		if marshalHarnessName(want) == marshalHarnessName(t.Worker) {
 			continue

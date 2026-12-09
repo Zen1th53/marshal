@@ -82,6 +82,12 @@ func (s *MarshalService) reserveRecoveryStart(context.Context, marshal.Run, mars
 	return func() {}, nil
 }
 
+// launchModel names no model beyond the approved route's: this edition
+// launches exactly what its plan approved.
+func (s *MarshalService) launchModel(context.Context, marshal.Run, marshal.Task, time.Time) string {
+	return ""
+}
+
 // moveLimitedManualWorkers keeps the governed edition's plan as approved.
 func (r *Runtime) moveLimitedManualWorkers(*MarshalDraft, func(string) bool) ([]string, error) {
 	return nil, nil

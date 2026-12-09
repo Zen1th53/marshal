@@ -408,18 +408,8 @@ func (in v2MarshalIn) providerWithLimit(name, modelID string, q usage.Quota, has
 		return p
 	}
 	signIn, _ := in.providerAuth(name)
-	if signIn == "No" {
-		p.State, p.Reason = "not signed in", notSignedInReason(name)
-		return p
-	}
-	if reason, out := in.SignedOut[name]; out && !live && signIn != "Yes" {
+	if reason, out := in.signedOut(name, q, live); out {
 		p.State, p.Reason = "not signed in", reason
-		return p
-	}
-	if q.Reason == usage.ReasonNotSignedIn && !live && signIn != "Yes" {
-		// agy's limits report asked for authentication: signed out, not
-		// at a limit. Only the plain reason is shown, never its sign-in URL.
-		p.State, p.Reason = "not signed in", notSignedInReason(name)
 		return p
 	}
 	p.SignedIn = live || signIn == "Yes" || in.SignedIn[name] || (listed && !st.VerifiedAt.IsZero() && !st.Expired) ||
@@ -532,6 +522,31 @@ func (in v2MarshalIn) providerFacts(name string) *vm.ProviderFacts {
 		facts.VerifiedAt, facts.VerifiedTill = profile.VerifiedAt, profile.ExpiresAt
 	}
 	return facts
+}
+
+// signedOut is the one rule for "this provider is not signed in", with the
+// plain reason: the Board's provider row and build admission
+// (providerSignedOut) both use it, so a build never starts on a provider
+// the Board shows as signed out. q is the provider's limits reading as the
+// row shows it; live is a live Marshal session on the provider, which
+// proves a sign-in against anything but a newer explicit "No".
+func (in v2MarshalIn) signedOut(name string, q usage.Quota, live bool) (reason string, out bool) {
+	signIn, _ := in.providerAuth(name)
+	if signIn == "No" {
+		return notSignedInReason(name), true
+	}
+	if live || signIn == "Yes" {
+		return "", false
+	}
+	if reason, out := in.SignedOut[name]; out {
+		return reason, true
+	}
+	if q.Reason == usage.ReasonNotSignedIn {
+		// agy's limits report asked for authentication: signed out, not
+		// at a limit. Only the plain reason is shown, never its sign-in URL.
+		return notSignedInReason(name), true
+	}
+	return "", false
 }
 
 func (in v2MarshalIn) providerAuth(name string) (signIn, source string) {

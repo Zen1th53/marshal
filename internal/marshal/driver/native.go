@@ -75,6 +75,11 @@ func Claude(binary string) Native {
 }
 
 // Agy runs the Antigravity CLI in print mode with a stream-json transcript.
+// agy has one limit per model group, so the model matters to admission: the
+// request's Model is the model MARSHAL checked the limit of (the approved
+// route's, a per-task choice, or the Gemini model of the group it read) and
+// it is passed as --model. Only a request with no model at all leaves the
+// choice to the CLI's own configuration.
 func Agy(binary string) Native {
 	return Native{Provider: "agy", Binary: orDefault(binary, "agy"), Parse: parseAgy, Args: func(r Request) []string {
 		prompt := r.Brief + "\n\n" + agyWorkerNote
