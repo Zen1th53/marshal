@@ -821,7 +821,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 			if i < 0 || run.Tasks[i].State != marshal.Dispatched {
 				return handin, errors.New("task is not dispatched")
 			}
-			run.State = marshal.Reviewing
+			reviewUnlessPaused(&run)
 			var returnErr error
 			if infraRetryApplies(run, run.Tasks[i]) {
 				// No hand-in was delivered, so this is not rework.
@@ -847,7 +847,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 				// The worker delivered no hand-in: a provider, quota,
 				// transport, harness or tool failure is retried (with
 				// failover) under its own bound, never as rework (bug #23).
-				run.State = marshal.Reviewing
+				reviewUnlessPaused(&run)
 				if returnErr := s.returnInfraFailure(ctx, runID, run, rev, i, "worker failed: "+failureText); returnErr != nil {
 					return handin, errors.Join(err, returnErr)
 				}
@@ -951,7 +951,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 			return handin, errors.Join(partialFailure, err)
 		}
 		t.EvidenceAttemptBase++
-		run.State = marshal.Reviewing
+		reviewUnlessPaused(&run)
 		op.Event.Type = events.EventTypeMarshalTaskReturned
 		op.Event.Data["reason"] = partialFailure.Error()
 		op.Event.Data["return_attempt"] = fmt.Sprint(attempt)
@@ -961,7 +961,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		if err := marshal.SetTaskState(t, marshal.HandedIn); err != nil {
 			return marshal.HandIn{}, err
 		}
-		run.State = marshal.Reviewing
+		reviewUnlessPaused(&run)
 	}
 	run.Operation = nil
 	op.HandIn = &handin
@@ -1053,7 +1053,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 			run.Tasks[i].ResultCommit = handin.ResultCommit
 			run.Tasks[i].HandInNote = marshal.HandInNote(run.Tasks[i], handin)
 			if run.State != marshal.AwaitingUser {
-				run.State = marshal.Reviewing
+				reviewUnlessPaused(&run)
 			}
 		}
 		if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
@@ -1796,6 +1796,17 @@ func budgetBlocksDispatch(b marshal.Budget, task, plan marshal.Charge) (bool, st
 		}
 	}
 	return false, ""
+}
+
+// reviewUnlessPaused moves the run to Reviewing for a hand-in, unless the
+// run is paused: another task (an auth or budget pause, a hand-in that was not
+// recorded) or the owner (pause, stop) paused it while this worker worked,
+// and a hand-in must neither clear nor override that pause.
+func reviewUnlessPaused(run *marshal.Run) {
+	if run.Pause != nil || run.State == marshal.AwaitingUser {
+		return
+	}
+	run.State = marshal.Reviewing
 }
 
 // manualKeptWorkBrief opens the brief of a build that continues the

@@ -333,3 +333,44 @@ func TestManualOverlappingQueuedTaskBuildsAfterMerge(t *testing.T) {
 		t.Fatalf("%s was not built on the merged work: %q", second.TaskID, out)
 	}
 }
+
+// A pause set while a task builds (here by another task's worker failing its
+// sign-in) is neither cleared nor overridden by that build's hand-in, and no
+// further build starts until the pause is resolved.
+func TestManualHandInKeepsAnotherTasksPause(t *testing.T) {
+	m, first, second := manualParallelFixture(t)
+	held := holdManualBuilds(m.service, first)
+	built := m.start("build", first)
+	held.waitEntered(t, "build of "+first)
+	writer := m.service.runWriter(m.runID)
+	writer.mu.Lock()
+	run, rev, err := m.service.load(m.ctx, m.runID)
+	if err == nil {
+		pauseMarshal(&run, marshal.Pause{Reason: "worker sign-in expired", Code: marshal.CodeWorkerAuth, ResumeState: run.State})
+		err = m.service.save(m.ctx, m.runID, run, rev)
+	}
+	writer.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	held.free(first)
+	if got := manualAnswer(t, "build of "+first, built); !strings.HasSuffix(got, "|<nil>") {
+		t.Fatalf("build of %s = %q", first, got)
+	}
+	after, err := m.service.Snapshot(m.ctx, m.runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.State != marshal.AwaitingUser || after.Pause == nil || after.Pause.Code != marshal.CodeWorkerAuth {
+		t.Fatalf("run after the hand-in = %s, pause %+v; the pause must stay", after.State, after.Pause)
+	}
+	if task := m.task(first); task.State != marshal.HandedIn {
+		t.Fatalf("%s after its hand-in = %s", first, task.State)
+	}
+	if reply, err := m.stage("build.skip-tests", second); err == nil {
+		t.Fatalf("a build started while the run is paused: %q", reply)
+	}
+	if task := m.task(second); task.State != marshal.Queued {
+		t.Fatalf("%s while the run is paused = %s", second, task.State)
+	}
+}
