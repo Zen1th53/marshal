@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Manual: a new task list replaces the old one.** `/marshal tasks` (or asking the planner to re-make the tasks) on a run that already has tasks drops every old task that was never built and is not in the new list, the same way `/marshal drop` does; built, handed-in and merged tasks stay. Until now the new tasks were added beside the old ones.
+
 - **Manual: stop a plan that is still being made.** "stop planning" in the chat or `/marshal stop` on the Board cancels the running plan, architecture or task-list step and answers plainly; nothing from it is saved. A second planning order while one runs now says how to cancel it instead of only "wait for it to finish".
 
 - **A plan never gives a task to a provider that is out of limit** while another installed provider has limit left: Marshal reads the same limits the Team view shows (a 0% reading, or a limit the provider itself reported) and assigns the next provider; the plan's revision note says why. The Board's "building <task> with <provider>" now names the worker that really runs.

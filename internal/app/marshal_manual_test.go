@@ -465,6 +465,14 @@ func TestManualTaskSavesAppendAndReviseQueuedTasks(t *testing.T) {
 	if err != nil || id != "first" || second.PlanID != first.PlanID || len(second.Tasks) != 2 || second.Tasks[0].PlanTaskID != "order-1" {
 		t.Fatalf("second save: %q, %+v, %v", id, second.Tasks, err)
 	}
+	// D2-3: in the default edition a new task list replaces the old one:
+	// the never-built task it leaves out is dropped, not kept beside it.
+	if marshal.ManualSafeguardsOptional && (second.Tasks[0].State != marshal.Cancelled || second.Tasks[1].State != marshal.Queued) {
+		t.Fatalf("replaced task list: %+v", second.Tasks)
+	}
+	if !marshal.ManualSafeguardsOptional && second.Tasks[0].State != marshal.Queued {
+		t.Fatalf("governed save dropped a task: %+v", second.Tasks)
+	}
 	spy.draft.Tasks[0].Title = "Revised order"
 	spy.draft.Plan.Tasks[0].Title = "Revised order"
 	spy.draft.Plan.Graph, err = plan.BuildGraph(spy.draft.Plan.Tasks)

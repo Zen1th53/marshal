@@ -172,6 +172,10 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 			return "", run, err
 		}
 		run, err = s.saveManualTaskDraft(ctx, existing, run, revision, draft, "owner saved tasks")
+		if err != nil || !marshal.ManualSafeguardsOptional {
+			return existing, run, err
+		}
+		run, err = s.dropReplacedManualTasks(ctx, existing, draft)
 		return existing, run, err
 	}
 	if !errors.Is(err, sql.ErrNoRows) {

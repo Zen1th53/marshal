@@ -186,3 +186,40 @@ func (s *MarshalService) closeUnbuiltManualRun(ctx context.Context, runID string
 	}
 	return fmt.Sprintf("Nothing was built in this run, so it is closed without delivering; your branch is unchanged. Dropped: %s.", strings.Join(dropped, ", ")), nil
 }
+
+// dropReplacedManualTasks makes a new task list replace the old one: every
+// task of the run that was never built and is not in the new list is
+// dropped the way the owner's drop does it (its dependents are freed), so
+// the run holds one list with no stale or duplicated tasks. Built, handed
+// in and merged tasks stay. The caller holds the run's writer lock.
+func (s *MarshalService) dropReplacedManualTasks(ctx context.Context, runID string, draft MarshalDraft) (marshal.Run, error) {
+	actor := "owner"
+	if s.runtime != nil {
+		if a, err := s.runtime.requireManualPlanningOwner(ctx); err == nil && a != "" {
+			actor = a
+		}
+	}
+	keep := map[string]bool{}
+	for _, t := range draft.Tasks {
+		keep[t.PlanTaskID] = true
+	}
+	for {
+		run, rev, err := s.load(ctx, runID)
+		if err != nil {
+			return run, err
+		}
+		next := ""
+		for _, t := range run.Tasks {
+			if !keep[t.PlanTaskID] && t.State == marshal.Queued && t.ResultCommit == "" && t.FailedAttemptCommit == "" {
+				next = t.PlanTaskID
+				break
+			}
+		}
+		if next == "" {
+			return run, nil
+		}
+		if _, err := s.dropManualTask(ctx, runID, run, rev, next, actor, isMarshalChatOrder(ctx)); err != nil {
+			return run, err
+		}
+	}
+}
