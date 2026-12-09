@@ -119,7 +119,14 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 		if s := staleDecision(b); s != "" {
 			t.Fatalf("%s still shows the closed run's decision: %q", name, s)
 		}
-		if b.Inbox.Count > 0 || b.Decision != nil {
+		// The install step of a machine with no coding CLI is no trace of the run.
+		var left []string
+		for _, line := range b.Inbox.Lines {
+			if line != marshal.NoProviderBlocker {
+				left = append(left, line)
+			}
+		}
+		if len(left) > 0 || b.Decision != nil {
 			t.Fatalf("%s Inbox %+v decision %+v after the close", name, b.Inbox.Lines, b.Decision)
 		}
 		// On a machine with no coding CLI the install step is what waits; it is
