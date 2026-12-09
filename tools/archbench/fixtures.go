@@ -57,6 +57,9 @@ func fixtureNames() []string {
 	entries, _ := corpus.ReadDir("corpus")
 	var names []string
 	for _, e := range entries {
+		if e.Name() == "real.txt" {
+			continue
+		}
 		names = append(names, strings.TrimSuffix(e.Name(), ".txt"))
 	}
 	sort.Strings(names)
@@ -64,6 +67,9 @@ func fixtureNames() []string {
 }
 
 func loadFixture(name string) (Fixture, error) {
+	if name == "real" {
+		return Fixture{}, fmt.Errorf("no fixture %q in the built-in corpus", name)
+	}
 	raw, err := corpus.ReadFile("corpus/" + name + ".txt")
 	if err != nil {
 		return Fixture{}, fmt.Errorf("no fixture %q in the built-in corpus", name)

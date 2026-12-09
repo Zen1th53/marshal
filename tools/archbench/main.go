@@ -49,6 +49,14 @@ func main() {
 	}
 	var err error
 	switch cmd, args := os.Args[1], os.Args[2:]; {
+	case cmd == "accuracy":
+		err = runAccuracy(args)
+	case cmd == "accuracy-evidence" && len(args) == 2:
+		err = accuracyEvidence(args[0], args[1])
+	case cmd == "accuracy-bootstrap" && len(args) == 1:
+		err = accuracyBootstrap(args[0])
+	case cmd == "accuracy-accept" && len(args) == 1:
+		err = accuracyAccept(args[0])
 	case cmd == "dump" && (len(args) == 2 || len(args) == 3):
 		err = dump(args[0], args[1], optional(args, 2, "HEAD"))
 	case cmd == "check" && (len(args) == 2 || len(args) == 3):
@@ -81,7 +89,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: archbench dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | admit <repo> <contract.json> [commit] | submit <repo> <draft.json> <out.json> [commit] | create <repo> <out.json> [commit] | sync <repo> <accepted.json> <out.json> [commit] [from:to ...] | uses <repo> <contract.json> [commit] | symbols <repo> <commit> <file>... | fixture <name> <dir> | fixtures")
+	fmt.Fprintln(os.Stderr, "usage: archbench accuracy <scratch> | dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | admit <repo> <contract.json> [commit] | submit <repo> <draft.json> <out.json> [commit] | create <repo> <out.json> [commit] | sync <repo> <accepted.json> <out.json> [commit] [from:to ...] | uses <repo> <contract.json> [commit] | symbols <repo> <commit> <file>... | fixture <name> <dir> | fixtures")
 	os.Exit(2)
 }
 

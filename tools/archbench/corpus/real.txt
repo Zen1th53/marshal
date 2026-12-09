@@ -1,0 +1,15 @@
+# Language, GitHub repository and commit, selected before measuring (2026-12-09).
+Go spf13/cobra adbc8813901bba65827259daa8e22ff94ec1f30e
+Go gin-gonic/gin eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8
+Go prometheus/prometheus 646552db48a98789cc54f85709b3fa9aebbf1631
+Go kubernetes/kubernetes 471bc4539b3d7d4d3d2e550e5048706be691615a
+Python pallets/itsdangerous 672971d66a2ef9f85151e53283113f33d642dabd
+Python psf/requests 76dfda3dbbe33933fa68700320ad889a3b97aa6a
+Python pallets/flask 49943b5a94413a530761350f04e896f76e8d620e
+Python django/django 772fe0ac781c31cba6827337dcaeb7f08b7473b2
+Python pandas-dev/pandas bfb9d5d8ff1a817e86a613f05033c9dd4407a8d1
+JS/TS colinhacks/zod 9758cb66f47e82328f80ca59974dad0707f9ed48
+JS/TS expressjs/express 43fca52d28a422c8be48fd489cbd4f2d6152bab6
+JS/TS vitejs/vite f6409546af8c321e4c70bd8dbe2fa5391a529981
+JS/TS microsoft/TypeScript ead0cb347317c6bb635f7d44934bf5526b2cced5
+Rust sharkdp/fd 10f33263de173eb636121cc16827d29fbbef27ee

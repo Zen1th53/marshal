@@ -1,0 +1,188 @@
+{
+  "repository": null,
+  "seed": 713,
+  "decisions": [
+    {
+      "repository": "expressjs/express",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "category": "false_positives",
+      "source": "examples-vhost",
+      "target": "root",
+      "verdict": "Reference",
+      "evidence": "`examples/vhost/index.js:7` loads the repository entry point at `index.js:11`. The compiler host lost the directory path."
+    },
+    {
+      "repository": "expressjs/express",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "category": "false_positives",
+      "source": "examples-params",
+      "target": "root",
+      "verdict": "Reference",
+      "evidence": "`examples/params/index.js:8` loads the repository entry point at `index.js:11`. The compiler host lost the directory path."
+    },
+    {
+      "repository": "expressjs/express",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "category": "false_positives",
+      "source": "examples-static-files",
+      "target": "root",
+      "verdict": "Reference",
+      "evidence": "`examples/static-files/index.js:7` loads the repository entry point at `index.js:11`. The compiler host lost the directory path."
+    },
+    {
+      "repository": "gin-gonic/gin",
+      "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
+      "category": "false_positives",
+      "source": "render",
+      "target": "testdata",
+      "verdict": "Reference",
+      "evidence": "`render/render_test.go:19` explicitly imports `testdata/protoexample/test.pb.go`. The initial wildcard omitted that package."
+    },
+    {
+      "repository": "expressjs/express",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "category": "false_positives",
+      "source": "examples-view-constructor",
+      "target": "root",
+      "verdict": "Reference",
+      "evidence": "`examples/view-constructor/index.js:7` loads the repository entry point at `index.js:11`. The compiler host lost the directory path."
+    },
+    {
+      "repository": "expressjs/express",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "category": "false_positives",
+      "source": "examples-content-negotiation",
+      "target": "root",
+      "verdict": "Reference",
+      "evidence": "`examples/content-negotiation/index.js:3` loads the repository entry point at `index.js:11`. The compiler host lost the directory path."
+    },
+    {
+      "repository": "expressjs/express",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "category": "false_positives",
+      "source": "examples-ejs",
+      "target": "root",
+      "verdict": "Reference",
+      "evidence": "`examples/ejs/index.js:7` loads the repository entry point at `index.js:11`. The compiler host lost the directory path."
+    },
+    {
+      "repository": "gin-gonic/gin",
+      "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
+      "category": "false_positives",
+      "source": "binding",
+      "target": "testdata",
+      "verdict": "Reference",
+      "evidence": "`binding/binding_test.go:21` explicitly imports `testdata/protoexample/test.pb.go`. The initial wildcard omitted that package."
+    },
+    {
+      "repository": "expressjs/express",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "category": "false_positives",
+      "source": "examples-resource",
+      "target": "root",
+      "verdict": "Reference",
+      "evidence": "`examples/resource/index.js:7` loads the repository entry point at `index.js:11`. The compiler host lost the directory path."
+    },
+    {
+      "repository": "expressjs/express",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "category": "false_positives",
+      "source": "examples-multi-router-controllers",
+      "target": "root",
+      "verdict": "Reference",
+      "evidence": "`examples/multi-router/controllers/api_v1.js:3` loads the repository entry point at `index.js:11`. The compiler host lost the directory path."
+    },
+    {
+      "repository": "pallets/flask",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "category": "false_negatives",
+      "source": "examples-javascript-js_example",
+      "target": "src-flask",
+      "verdict": "Build context",
+      "evidence": "`examples/javascript/js_example/__init__.py:1`. The example declares an installed Flask dependency. The reference chooses the checkout copy."
+    },
+    {
+      "repository": "pandas-dev/pandas",
+      "commit": "bfb9d5d8ff1a817e86a613f05033c9dd4407a8d1",
+      "category": "false_negatives",
+      "source": "pandas-core",
+      "target": "pandas-io-sql",
+      "verdict": "Marshal",
+      "evidence": "`pandas/core/generic.py:3200`. The imported subpackage has an initializer at `pandas/io/sql/__init__.py`; Marshal leaves the package attribute unresolved."
+    },
+    {
+      "repository": "django/django",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "category": "false_negatives",
+      "source": "django-templatetags",
+      "target": "django",
+      "verdict": "Marshal",
+      "evidence": "`django/templatetags/static.py:3`. `from django import template` loads `django/__init__.py` as well as the template package; Marshal emits only the latter."
+    },
+    {
+      "repository": "vitejs/vite",
+      "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+      "category": "false_negatives",
+      "source": "packages-vite-src-node-ssr-runtime-__tests__-fixtures",
+      "target": "packages-vite-src-node-ssr-runtime-__tests__-fixtures-cjs-external",
+      "verdict": "Marshal",
+      "evidence": "`packages/vite/src/node/ssr/runtime/__tests__/fixtures/cjs-external-existing.js:1`. The enclosing fixture manifest explicitly links the CJS package in `package.json:9`."
+    },
+    {
+      "repository": "pallets/flask",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "category": "false_negatives",
+      "source": "examples-tutorial-tests",
+      "target": "src-flask",
+      "verdict": "Build context",
+      "evidence": "`examples/tutorial/tests/test_auth.py:2`. The tutorial declares Flask as a distribution dependency at `examples/tutorial/pyproject.toml:10`."
+    },
+    {
+      "repository": "django/django",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "category": "false_negatives",
+      "source": "scripts",
+      "target": "tests",
+      "verdict": "Marshal",
+      "evidence": "`scripts/check_migrations.py:9`. The script adds the tests directory at line 7 and imports its tracked `runtests.py`."
+    },
+    {
+      "repository": "django/django",
+      "commit": "772fe0ac781c31cba6827337dcaeb7f08b7473b2",
+      "category": "false_negatives",
+      "source": "django-forms",
+      "target": "django-db",
+      "verdict": "Marshal",
+      "evidence": "`django/forms/models.py:55`. The import loads `django/db/__init__.py` in addition to `django/db/models/__init__.py`."
+    },
+    {
+      "repository": "vitejs/vite",
+      "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+      "category": "false_negatives",
+      "source": "packages-vite-src-node-__tests__-fixtures",
+      "target": "packages-vite-src-node-__tests__-packages",
+      "verdict": "Marshal",
+      "evidence": "`packages/vite/src/node/__tests__/fixtures/runner-import/vite.config.outside-pkg-import.mts:1`. The enclosing test manifest explicitly links the parent fixture at `packages/vite/src/node/__tests__/package.json:6`."
+    },
+    {
+      "repository": "vitejs/vite",
+      "commit": "f6409546af8c321e4c70bd8dbe2fa5391a529981",
+      "category": "false_negatives",
+      "source": "packages-vite-src-node-ssr-runtime-__tests__-fixtures",
+      "target": "packages-vite-src-node-ssr-runtime-__tests__-fixtures-esm-external",
+      "verdict": "Marshal",
+      "evidence": "`packages/vite/src/node/ssr/runtime/__tests__/fixtures/esm-external-existing.js:1`. The enclosing fixture manifest explicitly links the ESM package in `package.json:10`."
+    },
+    {
+      "repository": "pallets/flask",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "category": "false_negatives",
+      "source": "examples-javascript-tests",
+      "target": "src-flask",
+      "verdict": "Build context",
+      "evidence": "`examples/javascript/tests/test_js_example.py:2`. The example declares Flask as a distribution dependency at `examples/javascript/pyproject.toml:9`."
+    }
+  ],
+  "first_pass": true,
+  "correction": "The first-pass audit found two reference defects. Go now lists explicitly imported packages that the wildcard omits, and the TypeScript host normalizes directory paths before existence checks. The published results use the corrected graphs. Other reference changes added Python project roots and literal imports, and allowed the TypeScript parser to continue past two invalid fixtures."
+}

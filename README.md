@@ -183,7 +183,12 @@ their legacy rules until you accept a revision. [Architecture workspace](docs/ar
 Marshal reports imports it cannot resolve as unknown. A check with unknowns and no failing
 rule returns **PARTIAL**. Describe HTTP, queue, and database connections separately.
 Languages without an import reader still get ownership checks.
-[Evaluation and results](docs/architecture-workspace.md#measuring-the-engine)
+[Architecture accuracy benchmark](docs/architecture-accuracy.md)
+
+In v0.7.3, 7 of 14 pinned repositories met all three 100% thresholds for
+coverage, dependency precision and dependency recall. The Rust repository was
+scored for coverage only. Kubernetes assigned 13,989 of 18,392 source files.
+All 14 repositories produced byte-identical JSON across two runs.
 
 ## How it works
 
