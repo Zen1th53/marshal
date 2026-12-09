@@ -542,3 +542,17 @@ func TestWireFieldDispositionsAndConsumerCompatibility(t *testing.T) {
 		t.Fatalf("an old frame decodes to values: %+v", old)
 	}
 }
+
+// A window reaches the page as 5h, wk or 30d, never as a long count of
+// minutes (an older report stored "43200m").
+func TestEncodeLimitsWindowWords(t *testing.T) {
+	b := vm.Board{Limits: []vm.ProviderLimits{{Provider: "codex", State: vm.LimitUsable, Rows: []vm.LimitRow{
+		{Window: "43200m", PercentLeft: 40}, {Window: "300m", PercentLeft: 50}, {Window: "5h", PercentLeft: 60},
+	}}}}
+	rows := FromBoard(b).Limits[0].Rows
+	for i, want := range []string{"30d", "5h", "5h"} {
+		if rows[i].Window != want {
+			t.Fatalf("row %d window %q, want %q", i, rows[i].Window, want)
+		}
+	}
+}

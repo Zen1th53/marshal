@@ -586,7 +586,7 @@ func limits(in []vm.ProviderLimits) []ProviderLimits {
 			if exact != nil && !(*exact >= 0 && *exact <= 100) {
 				percent, exact = -1, nil
 			}
-			l.Rows = append(l.Rows, LimitRow{Family: r.Family, Window: r.Window, PercentLeft: percent, ResetsAt: stamp(r.ResetsAt),
+			l.Rows = append(l.Rows, LimitRow{Family: r.Family, Window: usage.HumaneWindow(r.Window), PercentLeft: percent, ResetsAt: stamp(r.ResetsAt),
 				ObservedAt: stamp(r.ObservedAt), Source: r.Source, Drives: r.Drives, OtherModel: r.OtherModel, Label: r.Label, ExactLeft: exact, Duration: secs(r.Duration)})
 		}
 		out = append(out, l)

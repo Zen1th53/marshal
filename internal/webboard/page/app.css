@@ -651,16 +651,27 @@ body.ar-full .side { display: none; }
 }
 @media (max-width: 1499px) { .top .clock { display: none; } }
 @media (max-width: 719px) {
-  .top { position: static; }
-  .top .proj { order: 1; flex: 1 1 0; }
-  .top #t-state { order: 2; }
-  .top .gear { order: 3; }
-  .top .pill { order: 5; flex: 1 0 100%; }
-  .top .live { order: 6; margin-right: auto; }
-  .seg { order: 7; flex: none; }
-  .seg button { padding: 0 10px; min-height: 32px; }
-  .top-limits { order: 8; flex-basis: 100%; }
+  .top { position: static; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; padding: var(--space-2) var(--space-4); gap: var(--space-1) var(--space-2); }
+  .top .proj { grid-column: 1; grid-row: 1; min-width: 0; font-size: 15px; }
+  .top #t-run, .top .live.tone-ok, .top .seg, .top .clock { display: none; }
+  .top #t-state { grid-column: 2; grid-row: 1; }
+  .top .gear { grid-column: 3; grid-row: 1; width: 36px; height: 36px; }
+  .top .pill { grid-column: 1 / -1; min-height: 32px; flex: none; }
+  .top .pill #you { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top .live { grid-column: 1 / -1; }
+  .limits-toggle { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 32px; padding: 0 var(--space-1); border: 0; background: none; color: var(--muted); font-size: 12px; text-align: left; }
+  .limits-toggle .lt-lbl { font: 600 11px var(--sans); letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
+  .limits-toggle .lt-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .limits-toggle::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); flex: none; margin-right: var(--space-1); }
+  .limits-toggle[aria-expanded="true"]::after { transform: rotate(225deg); }
+  .top .top-limits { grid-column: 1 / -1; display: none; flex-direction: column; align-items: stretch; gap: var(--space-2); padding: var(--space-2) var(--space-1) var(--space-1); }
+  .top.limits-open .top-limits:not(:empty) { display: flex; }
+  .top-limit { min-height: 28px; flex-wrap: wrap; }
 }
+@media (min-width: 720px) { .limits-toggle { display: none; } }
+.proj { max-width: 100%; }
+.top-limits { flex: 1 0 100%; gap: var(--space-1) var(--space-5); }
+.top-limit, .top-limit .num { white-space: nowrap; }
 .tasks td:first-child a { display: inline-flex; align-items: center; }
 .tasks td:nth-child(3) { white-space: nowrap; }
 .facts .kv { grid-template-columns: 20em minmax(0, 1fr); }
@@ -738,3 +749,26 @@ main:has(#s-settings:not([hidden])) { max-width: 1320px; }
   .numfield input { width: 100%; flex: 1; }
   .srow-ctl { align-items: stretch; }
 }
+
+/* Team: one card per provider, equal height, a health chip first and the technical facts behind Details. */
+.teamcards { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+@media (min-width: 900px) { .teamcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tcard { gap: var(--space-3); }
+.tc-head { align-items: center; gap: var(--space-2) var(--space-3); }
+.tc-head b { font-size: 16px; }
+.tc-head .chip { margin-left: auto; }
+.tc-model { margin: calc(-1 * var(--space-2)) 0 0; color: var(--muted); }
+.tc-doing { margin: 0; }
+.meters { display: flex; flex-direction: column; gap: var(--space-3); }
+.meter { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-3); align-items: baseline; }
+.meter .m-what { font-weight: 500; overflow-wrap: anywhere; }
+.meter .m-num { font-size: 13px; }
+.meter .bar { grid-column: 1 / -1; height: 5px; }
+.meter .m-when { grid-column: 1 / -1; font-size: 12px; color: var(--dim); }
+.meter.quota-stale .bar { opacity: .55; }
+.m-none { margin: 0; font-size: 13px; }
+.tcard .reason { margin: 0; }
+.tc-details { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.tc-details summary { cursor: pointer; color: var(--muted); min-height: 28px; font-size: 13px; }
+.tc-details[open] summary { margin-bottom: var(--space-2); }
+.tc-details .quota { margin-top: var(--space-3); }
