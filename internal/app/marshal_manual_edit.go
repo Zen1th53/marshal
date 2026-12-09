@@ -81,6 +81,12 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		return "", ErrManualStageRequiresOwner
 	}
+	if !standaloneManualRun(run) {
+		// Where Manual safeguards are required (the governed edition, a run
+		// bound to an approval process) the owner's order is not an
+		// approval: a contract change goes through the amend gate.
+		return "", errors.New("changing a task needs an amended plan in this edition: /marshal amend <reason>")
+	}
 	if err := unfinishedMarshalOperation(run); err != nil {
 		return "", err
 	}

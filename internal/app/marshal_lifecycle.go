@@ -1603,8 +1603,10 @@ func (s *MarshalService) ReturnByUser(ctx context.Context, runID, taskID, reason
 		}
 		task.OwnerReworkRequirements = append(slices.Clone(task.OwnerReworkRequirements), reason)
 		// Files the owner's reason allows join the task's scope, so the
-		// rework he asked for is not refused by the scope gate.
-		if widened := manualReasonFiles(s.Repository, *task, reason); len(widened) > 0 {
+		// rework he asked for is not refused by the scope gate. Only a
+		// standalone default-edition Manual run: where Manual safeguards are
+		// required a scope change goes through /marshal amend and its approval.
+		if widened := manualReasonFiles(s.Repository, *task, reason); len(widened) > 0 && standaloneManualRun(run) {
 			verdict, err := s.finishMarshalReturn(ctx, runID, run, rev, i, marshal.Review{Reviewer: user, Reasons: []string{reason}}, map[string]any{"returned_by": user, "scope_added": widened})
 			if err != nil {
 				return verdict, err
