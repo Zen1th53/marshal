@@ -342,6 +342,9 @@ type ArchitectureConformance struct {
 	// cap; NewUses counts the pairs of parts behind the undeclared uses.
 	FailureCounts map[string]int `json:"failure_counts,omitempty"`
 	NewUses       int            `json:"new_uses,omitempty"`
+	// Omitted says, in one line, what the tool answer left out to fit its
+	// size: the counts above stay whole, the lists are cut.
+	Omitted string `json:"omitted,omitempty"`
 }
 
 const (
