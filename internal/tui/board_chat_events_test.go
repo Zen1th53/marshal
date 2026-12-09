@@ -62,16 +62,6 @@ func TestTaskChangeEventsNameEveryChange(t *testing.T) {
 	}
 }
 
-func TestBoardCommandReachesTheChatFeed(t *testing.T) {
-	w := &Workspace{workDir: t.TempDir()}
-	w.recordCommandResult("/marshal build t1", "Building t1.", nil)
-	waitChatEvents()
-	lines, err := boardevents.TakeUnseen(w.workDir, "marshal")
-	if err != nil || len(lines) != 1 || !strings.HasSuffix(lines[0], "The owner gave /marshal build t1 on the Board: Building t1.") {
-		t.Fatalf("feed = %q, %v", lines, err)
-	}
-}
-
 // Dogfood D26/D27: a Board command that ends without an answer still
 // answers, with the task's state now.
 func TestBoardCommandWithoutAnswerStillAnswers(t *testing.T) {

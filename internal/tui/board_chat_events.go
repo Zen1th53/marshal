@@ -131,11 +131,18 @@ func taskChangeReason(t marshal.Task) string {
 	return ""
 }
 
+// chatFeedRoot is the project root the feed lives under: the runtime's, the
+// same one marshal_status reads, not the folder Marshal was started in. ""
+// while no runtime is attached.
+func (w *Workspace) chatFeedRoot() string {
+	return w.beatRuntime.Load().ProjectRoot()
+}
+
 // recordChatEvents appends lines to the project's Board event feed. The
 // write is one short append, done in place so no write outlives the
 // workspace.
 func (w *Workspace) recordChatEvents(lines ...string) {
-	root := w.workDir
+	root := w.chatFeedRoot()
 	if root == "" {
 		return
 	}
