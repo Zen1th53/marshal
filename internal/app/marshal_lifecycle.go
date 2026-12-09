@@ -141,6 +141,15 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if t.State != marshal.Queued && t.State != marshal.Returned && t.State != marshal.Reassigned {
 		return MarshalDispatch{}, errors.New("task is not ready")
 	}
+	if t.KeptWork != "" {
+		// Unfinished work of a timed-out build is carried onto the run's
+		// current work (or saved aside) before admission checks the base.
+		if run, rev, err = s.carryManualKeptWork(ctx, runID, run, rev, i); err != nil {
+			return MarshalDispatch{}, err
+		}
+		handedIn = run
+		t = &run.Tasks[i]
+	}
 	// A governed worker receives its plan note inside a bounded brief; one
 	// that cannot fit is refused here rather than launched without it.
 	if t.Mode == marshal.Governed {
@@ -288,7 +297,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	continueKept := standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
 	if continueKept {
 		if t.BaseCommit != prevTaskBase {
-			return MarshalDispatch{}, fmt.Errorf("task %s has unfinished work from its last build in %s, made on an older state of the run's work that this build cannot continue from; finish or save that work by hand, then remove the folder and build the task again", taskID, t.KeptWork)
+			return MarshalDispatch{}, fmt.Errorf("task %s: the run's work changed while its build was starting; build it again and it continues from its kept work in %s", taskID, t.KeptWork)
+		}
+		if keptWorkMerging(ctx, t.KeptWork) {
+			brief = manualKeptConflictBrief + brief
 		}
 		brief = manualKeptWorkBrief + brief
 	}

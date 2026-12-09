@@ -285,6 +285,10 @@ func (s *MarshalService) unfinishedTaskWork(ctx context.Context, runID string, t
 		if _, err := gitMarshal(ctx, s.Repository, "merge-base", "--is-ancestor", t.BaseCommit, head); err == nil {
 			return dir
 		}
+		if merging, err := gitMarshal(ctx, dir, "rev-parse", "-q", "--verify", "MERGE_HEAD"); err == nil && merging == t.BaseCommit {
+			// A carry onto the merged work stopped on a conflict.
+			return dir
+		}
 		return ""
 	}
 	status, err := gitMarshalStdout(ctx, dir, "status", "--porcelain=v1", "--untracked-files=all")

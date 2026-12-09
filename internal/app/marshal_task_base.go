@@ -505,7 +505,7 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 			// from the new one: say so for a person.
 			return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
 				TaskID: task.PlanTaskID, NextCommands: []string{"/marshal build " + task.PlanTaskID},
-				Reason: fmt.Sprintf("task %s has unfinished work in %s that was made before another task changed the same files and was merged, so it cannot be continued as it is. Save what you need from that folder, remove it, then build %s again: it then starts from the merged work", task.PlanTaskID, task.KeptWork, task.PlanTaskID),
+				Reason: fmt.Sprintf("task %s has unfinished work in %s that was made before another task changed the same files and was merged; the run's work changed again while the build was starting. Build %s again: Marshal then carries that work onto the merged work", task.PlanTaskID, task.KeptWork, task.PlanTaskID),
 			})
 		}
 		if err != nil {
