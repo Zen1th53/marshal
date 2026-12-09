@@ -58,7 +58,9 @@ func TestApprovalWaitPauseIsPlain(t *testing.T) {
 		t.Fatalf("two waits: %q", got)
 	}
 	old := (&process05ApprovalWait{"run", "task", "approval"}).Error()
-	if !strings.Contains(old, "/marshal approve-task approval") || strings.Contains(process05WaitResolution, "/marshal") {
+	// The Board's key for a paused card is y, and in Auto the run goes on
+	// by itself: the wait never tells the owner to press Enter.
+	if !strings.Contains(old, "/marshal approve-task approval") || strings.Contains(process05WaitResolution, "/marshal") || strings.Contains(process05WaitResolution, "Enter") {
 		t.Fatalf("machine detail/resolution changed unexpectedly: %q / %q", old, process05WaitResolution)
 	}
 }
