@@ -1,5 +1,10 @@
 # Upgrading
 
+## Upgrading to 0.7.5
+
+- Nothing to do. An architecture revision waiting for Accept now survives
+  quitting Marshal and is offered again after the next start.
+
 ## Upgrading to 0.7.4
 
 - The project search index rebuilds once after the upgrade. Large repositories

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.7.5
+
+- **Restart.** Quitting Marshal while an architecture revision waits for Accept no longer withdraws it: after the next start the same revision is offered again, the confirmed requirements stay, and the planner chat resumes (within 24 hours). `a` on the Board opens the revision that waits for Accept, not the previously accepted one.
+- **Large repositories.** A final check continues past the 10-second scan pass instead of stopping; hashes are kept between passes. A worker checkout's copy of the search index is removed when the checkout is cleaned up (on a 32,000-file repository: 1.1 GB to 0 after delivery). Checkpoints share unchanged files with the previous one (Django, six checkpoints: 363 MB to 61 MB). The planner's architecture conformance tool always answers on large architectures: summary and counts, with lists cut and the count of what was left out stated.
+- **Smaller fixes.** Auto no longer asks you to approve a build because the same approval was queued twice. `MARSHAL_WEB_OPEN=0` reaches a Marshal started under an already running tmux server, and no reply says a browser was opened when it was kept closed. Home no longer says "planning the tasks" when no goal exists, and an answered prompt leaves the footer.
+
 ## 0.7.4
 
 - **Large repositories.** Reading project files opens each folder once and reuses unchanged file hashes: on a 32,000-file repository the first read went from timing out at 10 s to about 4 s, and later reads take about 0.5 s. The search index went from 1.06 GB to 178 MB and its memory from 565 MB to 99 MB; it is saved in batches, and queries and planner turns no longer wait for the first index. Accepted architecture states share one 1 MB limit; states over 128 KiB were refused as "policy denied" when read. The architecture scan opens each folder once.
