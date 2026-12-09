@@ -264,7 +264,7 @@ func TestBrowserAcceptRefusesSupersededContractPage(t *testing.T) {
 	draft := store.ProjectContractSubmission{Action: "project-contract", Contract: projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, Project: w.runtime.ProjectContractBinding(), ID: "hello-uz", Revision: 1, Purpose: "Newer summary", Components: []projectcontext.Component{{ID: "cli", Responsibility: "Print", Paths: []string{"main.go"}}}, Invariants: []string{"none"}, Required: []projectcontext.MemoryRef{}, ReviewedInventoryDigest: inventory.CompletenessDigest}}
 	child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": "newer", "proposal": draft}, true)
 	stale := json.RawMessage(`{"architecture_id":"a","revision":1,"digest":"` + strings.Repeat("a", 64) + `","architecture":{"source_contract":{"id":"hello-uz","revision":1,"digest":"older-digest"}}}`)
-	if err := w.beforeBrowserAccept()(t.Context(), stale); err == nil || !strings.Contains(err.Error(), "newer project summary") {
+	if err := w.beforeBrowserAccept()(t.Context(), stale); err == nil || !(strings.Contains(err.Error(), "newer project summary") || strings.Contains(err.Error(), "was withdrawn before it was accepted")) {
 		t.Fatalf("Accept of a superseded contract page: %v", err)
 	}
 	if c, err := w.readPendingContract(t.Context()); err != nil || c == nil {

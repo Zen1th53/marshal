@@ -65,7 +65,7 @@ func TestTerminalFindingManualCompletion(t *testing.T) {
 	in.v.board.Tasks = []boardmodel.TaskRow{{State: boardmodel.TaskMerged}}
 	now := flowNowLine(in)
 	got := now.Work + " " + now.FromYou
-	for _, want := range []string{"1 of 1", "main", "final check", "Run the approved checks"} {
+	for _, want := range []string{"1 of 1", "main", "final check", "Delivered without a final check", "run your own checks"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("completion %q lacks %q", got, want)
 		}

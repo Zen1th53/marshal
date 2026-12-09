@@ -14356,8 +14356,8 @@
     },
     {
       "path": "internal/tui/architecture_browser_accept_extreme_test.go",
-      "sha256": "4254693cef80a5c7ca4641c84216d905b9f0eea9c187b45eb4a744476ffd2553",
-      "bytes": 36190
+      "sha256": "6489ef3c4c8e49f7c27d3f683fa7f46d79e30c30ccf188f49e79616dd2f3445c",
+      "bytes": 36265
     },
     {
       "path": "internal/tui/architecture_create_extreme.go",
@@ -18326,8 +18326,8 @@
     },
     {
       "path": "internal/tui/terminal_findings_test.go",
-      "sha256": "5d36dea53debde0edcb6c4299da4473d9d9c56a460333158970e4d66aac9f531",
-      "bytes": 2986
+      "sha256": "04abacf26c2704854b2992fd611399aa717b3c83ff96d2832b7d0146a80a994f",
+      "bytes": 3017
     },
     {
       "path": "internal/tui/terminal_output.go",
