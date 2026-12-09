@@ -830,8 +830,8 @@ body.ar-full .side { display: none; }
 /* Layout: every page is centred in the space beside the menu. Lists take the width, text stays in a readable column. */
 main { max-width: none; padding-inline: var(--space-6); }
 .sect { width: 100%; max-width: 1280px; margin-inline: auto; }
-#s-home { max-width: 1040px; }
-#s-activity { max-width: 980px; }
+#s-home { max-width: 1120px; }
+#s-activity { max-width: 1120px; }
 #s-architecture { max-width: 1600px; }
 .sect-head { gap: var(--space-1) var(--space-4); align-items: baseline; }
 .sect-head .sect-sub { flex: 1 1 22em; }
