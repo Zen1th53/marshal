@@ -20,7 +20,9 @@ separate Git worktrees, and you follow the run and review the architecture on th
 ## New in v0.7.5
 
 - Quitting Marshal while an architecture revision waits for Accept no longer withdraws it. After the
-  next start the same revision is offered again and the planner chat resumes.
+  next start the same revision is offered again and the planner chat resumes, also when the chat
+  window ends first.
+- In Auto, an approval the planner answers is applied and the run continues by itself.
 - A final check on a very large repository continues instead of stopping, and a worker checkout's
   copy of the search index is removed when the checkout is cleaned up.
 - Checkpoints share unchanged files, so they take much less disk.
