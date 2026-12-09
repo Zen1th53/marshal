@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.11
 
 - **Manual: a build is no longer thrown away after 15 minutes.** A Manual build may now take 60 minutes, and you can change that with `/marshal settings manual-build-minutes <minutes>`. Reviews, merges and checks keep their own limit. `MARSHAL_ROLE_TURN_TIMEOUT` now really reaches a Marshal started inside an already running tmux server.
 
@@ -15,6 +15,8 @@
 - **Manual: a task that was never built starts from the merged work.** After a merge, building a queued task whose files overlap it no longer stops with a "stale_base" message; only unfinished work made on the old base is refused, and that refusal says in plain words what to do.
 
 - **Settings: the Web Board no longer suggests a command that does not exist.** The role-turn-timeout row now says it is set with `MARSHAL_ROLE_TURN_TIMEOUT` before launch and points to `manual-build-minutes` for builds.
+
+- **`/marshal stop` stops the running Manual build at once.** Typed on the Board while a build ran, it used to wait behind that build and then answer that nothing was running. The Board now names the stop key while a build runs.
 
 ## 0.7.10
 

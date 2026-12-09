@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.7.11
+
+Nothing to do. Manual builds now have 60 minutes instead of 15; change it with `/marshal settings manual-build-minutes <minutes>`.
+
 ## Upgrading to 0.7.10
 
 Nothing to do. In Manual, a new task list no longer removes older tasks that were never built: remove one with `/marshal drop <task>`.
