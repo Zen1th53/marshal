@@ -16,16 +16,20 @@ import (
 
 // workerBuildCommands are the command prefixes a Claude worker may run
 // without a person to approve them: builds, tests, formatters and
-// read-only git. Each becomes a Bash(<prefix>:*) allow rule.
+// read-only git and file listing. Each becomes a Bash(<prefix>:*) allow
+// rule. Nothing here runs an arbitrary program by name or fetches one
+// (no node -e, npx, pnpm dlx, bundle exec <any>, find -exec, go env -w), and
+// there is no shell, network tool, git push or rm: Claude Code checks each
+// part of a compound command against these rules on its own.
 var workerBuildCommands = []string{
-	"go build", "go test", "go vet", "go run", "go mod", "go fmt", "go generate", "go env", "go list", "gofmt", "goimports",
+	"go build", "go test", "go vet", "go run", "go mod", "go fmt", "go generate", "go list", "gofmt", "goimports",
 	"make", "just",
-	"npm test", "npm run", "npm ci", "npm install", "npx", "pnpm", "yarn", "node", "bun", "deno",
+	"npm test", "npm run", "npm ci", "npm install", "pnpm test", "pnpm run", "pnpm install", "yarn test", "yarn run", "yarn install",
 	"pytest", "python -m pytest", "python3 -m pytest", "python -m unittest", "python3 -m unittest", "tox", "ruff", "mypy",
 	"cargo build", "cargo test", "cargo check", "cargo fmt", "cargo clippy", "cargo run",
-	"mvn", "gradle", "./gradlew", "dotnet build", "dotnet test", "bundle exec", "rake", "rspec",
+	"mvn", "gradle", "./gradlew", "dotnet build", "dotnet test", "bundle exec rspec", "bundle exec rake", "rake", "rspec",
 	"git status", "git diff", "git log", "git show",
-	"ls", "cat", "head", "tail", "wc", "grep", "rg", "find", "sort", "diff", "test", "true",
+	"cd", "ls", "cat", "head", "tail", "wc", "grep", "rg", "diff",
 }
 
 // claudeWorkerArgs allows Bash for the task's own check commands and the

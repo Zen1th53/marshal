@@ -72,3 +72,47 @@ func TestAgyPermissionDenialsAreRead(t *testing.T) {
 		t.Fatalf("agy denials = %q", got)
 	}
 }
+
+// The allow rules cover build, test and read-only commands only: no shell
+// wildcard, no network tool, no push, no delete, nothing that runs an
+// arbitrary named program.
+func TestDefaultEditionWorkerAllowRulesStayNarrow(t *testing.T) {
+	req := Request{Task: marshal.Task{Checks: []marshal.Check{{Command: "go test ./..."}}}, Worktree: "/w", Brief: "do it"}
+	args := Claude("claude").Args(req)
+	i := slices.Index(args, "--settings")
+	var settings struct {
+		Permissions struct{ Allow []string }
+	}
+	if err := json.Unmarshal([]byte(args[i+1]), &settings); err != nil {
+		t.Fatal(err)
+	}
+	agy := Agy("agy").Args(req)
+	var agySettings struct {
+		Permissions struct{ Allow []string }
+	}
+	if err := json.Unmarshal([]byte(agy[slices.Index(agy, "--settings")+1]), &agySettings); err != nil {
+		t.Fatal(err)
+	}
+	rules := append(slices.Clone(settings.Permissions.Allow), agySettings.Permissions.Allow...)
+	for _, rule := range rules {
+		inner := rule[strings.Index(rule, "(")+1 : len(rule)-1]
+		inner = strings.TrimSuffix(strings.TrimSuffix(inner, ":*"), " *")
+		first := strings.Fields(inner + " x")[0]
+		if inner == "*" || inner == "" {
+			t.Errorf("rule %q allows any command", rule)
+		}
+		for _, banned := range []string{"curl", "wget", "ssh", "scp", "rsync", "nc", "rm", "sudo", "sh", "bash", "zsh", "env", "node", "npx", "bun", "deno", "find", "xargs", "eval", "python", "python3"} {
+			if first == banned && !strings.HasPrefix(inner, "python -m ") && !strings.HasPrefix(inner, "python3 -m ") {
+				t.Errorf("rule %q allows %s", rule, banned)
+			}
+		}
+		for _, banned := range []string{"git push", "git commit", "git reset", "git checkout", "git clean", "go env", "pnpm dlx", "yarn dlx"} {
+			if strings.HasPrefix(inner, banned) {
+				t.Errorf("rule %q allows %s", rule, banned)
+			}
+		}
+		if strings.HasPrefix(inner, "bundle exec") && inner != "bundle exec rspec" && inner != "bundle exec rake" {
+			t.Errorf("rule %q runs any program", rule)
+		}
+	}
+}
