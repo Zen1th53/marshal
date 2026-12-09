@@ -280,6 +280,9 @@ func (w *Workspace) clickNext(id string) {
 
 // requestExit asks the workspace to exit, as /quit does.
 func (w *Workspace) requestExit() {
+	// The chat's open submissions (a proposed revision) wait for the next
+	// start; keep its lease before anything is torn down.
+	w.keepChatLeaseForRestart()
 	w.mu.Lock()
 	w.exitRequested = true
 	w.mu.Unlock()

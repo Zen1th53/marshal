@@ -209,3 +209,28 @@ func TestQuitKeepsMarshalChatSubmissionsForNextStart(t *testing.T) {
 		t.Fatalf("kept lease record not consumed: %v", err)
 	}
 }
+
+// The quit keeps the chat lease the moment the owner confirms it: the chat
+// window can end (and revoke its lease) before the broker shuts down, and
+// the Board's proposal sweep can run in between. Neither may expire the
+// revision the Marshal just proposed (v0.7.5 Django trial: rev 3 expired as
+// "launch revoked" 4 s into the quit and never came back).
+func TestQuitKeepsTheRevisionWhenTheChatEndsFirst(t *testing.T) {
+	marshalDecidesWork(t)
+	w, old, oldCfg := liveMCPFixture(t)
+	waiting := submitMCP(t, oldCfg, `{"submission_id":"revision-waits","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	if waiting.State != "admitted" {
+		t.Fatalf("submission: %+v", waiting)
+	}
+	w.requestExit()
+	w.revokeProposalLease(old) // the chat window ended first
+	w.staleProposalMCP(waiting.OccurrenceID)
+	w.closeProposalMCP()
+	stored, err := w.store.MCPProposal(t.Context(), w.projectID, waiting.OccurrenceID)
+	if err != nil || stored.State != "admitted" {
+		t.Fatalf("the quit expired the proposed revision: %+v %v", stored, err)
+	}
+	if _, err := os.Stat(w.chatPredecessorPath()); err != nil {
+		t.Fatalf("the quit did not keep the chat for the next start: %v", err)
+	}
+}

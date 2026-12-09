@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/model"
 	"slices"
 	"strings"
 	"sync"
@@ -920,5 +922,21 @@ func TestArchitectureHintWhenTheBrowserIsKeptClosed(t *testing.T) {
 	t.Setenv("MARSHAL_WEB_OPEN", "")
 	if got := archOpenHint(); got != "a opens it in the browser" {
 		t.Fatalf("browser allowed: %q", got)
+	}
+}
+
+// A revision waiting for the owner's Accept after an accepted one is the
+// owner's turn: Home said "planning the tasks · nothing" while rev 3
+// waited, and the owner was never asked.
+func TestPendingRevisionIsNotPlanning(t *testing.T) {
+	w := &Workspace{}
+	w.arch.snap = archSnapshot{Loaded: true, Status: app.ArchitectureStatus{Exists: true, Accepted: true}}
+	goal := model.GoalContract{ID: "GOAL-2", DesiredOutcome: "second goal"}
+	if !w.planningNow(true, goal) {
+		t.Fatal("fixture: an accepted architecture with a goal is planning")
+	}
+	w.gates.contract = &gateContract{ID: "django-project", Revision: 3}
+	if w.planningNow(true, goal) {
+		t.Fatal("a pending revision 3 still reads as planning the tasks")
 	}
 }
