@@ -659,7 +659,9 @@ body.ar-full .side { display: none; }
   .top .live { grid-column: 1 / -1; }
   .limits-toggle { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 32px; padding: 0 var(--space-1); border: 0; background: none; color: var(--muted); font-size: 12px; text-align: left; }
   .limits-toggle .lt-lbl { font: 600 11px var(--sans); letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
-  .limits-toggle .lt-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .limits-toggle .lt-text { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .limits-toggle { height: auto; min-height: 32px; padding-block: var(--space-1); }
+  .top-limit b { flex: none; }
   .limits-toggle::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); flex: none; margin-right: var(--space-1); }
   .limits-toggle[aria-expanded="true"]::after { transform: rotate(225deg); }
   .top .top-limits { grid-column: 1 / -1; display: none; flex-direction: column; align-items: stretch; gap: var(--space-2); padding: var(--space-2) var(--space-1) var(--space-1); }
@@ -746,8 +748,8 @@ body.ar-full .side { display: none; }
   .srow-ctl { align-items: stretch; }
 }
 
-/* Team: one card per provider, equal height, a health chip first and the technical facts behind Details. */
-.teamcards { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+/* Team: one card per provider, each its own height (an open Details never stretches its neighbour), a health chip first and the technical facts behind Details. */
+.teamcards { grid-template-columns: minmax(0, 1fr); align-items: start; }
 @media (min-width: 900px) { .teamcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .tcard { gap: var(--space-3); }
 .tc-head { align-items: center; gap: var(--space-2) var(--space-3); }
@@ -840,3 +842,10 @@ main { max-width: none; padding-inline: var(--space-6); }
 .empty-sub { margin: var(--space-3) 0 var(--space-1); font-weight: 600; color: var(--text); }
 @media (max-width: 719px) { main { padding-inline: var(--space-4); } .sect-head h1 { font-size: 22px; } }
 @media (min-width: 720px) { .top { padding-inline: var(--space-6); } .foot { padding-inline: var(--space-6); } }
+
+/* The goal box is a Home thing; on a phone it is one line until it is used. */
+#manual-planning-controls textarea { min-width: 0; }
+@media (max-width: 719px) {
+  #manual-planning-controls textarea { flex: 1 1 100%; height: var(--ctl); min-height: var(--ctl); resize: none; padding-block: 8px; overflow: hidden; }
+  #manual-planning-controls textarea:focus, #manual-planning-controls textarea:not(:placeholder-shown) { height: 96px; overflow: auto; }
+}
