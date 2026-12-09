@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Zen1th53/marshal/internal/boardevents"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -72,4 +71,25 @@ func TestBoardCommandWithoutAnswerStillAnswers(t *testing.T) {
 		t.Fatalf("answer = %q", got)
 	}
 	waitChatEvents()
+}
+
+func TestChatFeedRedactsAndCapsWorkerText(t *testing.T) {
+	secret := "ghp_" + strings.Repeat("a1B2", 9)
+	mk := func(reason string) (*MarshalPanel, *MarshalPanel) {
+		prev := &MarshalPanel{RunID: "r", run: marshal.Run{Tasks: []marshal.Task{{PlanTaskID: "t1", State: marshal.Dispatched}}}}
+		cur := &MarshalPanel{RunID: "r", run: marshal.Run{Tasks: []marshal.Task{{PlanTaskID: "t1", State: marshal.Escalated, EscalationReason: reason}}}}
+		return prev, cur
+	}
+	prev, cur := mk("needs token " + secret + " " + strings.Repeat("y", 500))
+	feed := taskChangeFeed(prev, cur)
+	if len(feed) != 1 || !feed[0].Reported {
+		t.Fatalf("worker-sourced line not marked: %+v", feed)
+	}
+	if n := len([]rune(feed[0].Text)); n > 260 {
+		t.Fatalf("reason not capped: %d runes", n)
+	}
+	prev2, cur2 := mk("")
+	if f := taskChangeFeed(prev2, cur2); len(f) != 1 || f[0].Reported {
+		t.Fatalf("line without worker text marked: %+v", f)
+	}
 }

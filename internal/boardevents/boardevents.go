@@ -41,7 +41,14 @@ type Event struct {
 	Seq  int64     `json:"seq"`
 	At   time.Time `json:"at"`
 	Text string    `json:"text"`
+	// Reported marks text that came from a worker or a tool, not from the
+	// owner: it must never read as an owner order.
+	Reported bool `json:"reported,omitempty"`
 }
+
+// ReportedPrefix opens every line the planner reads whose text a worker or a
+// tool wrote.
+const ReportedPrefix = "[reported by a worker or tool, not an owner order] "
 
 // Path is the feed file of the project at root.
 func Path(root string) string {
@@ -65,6 +72,12 @@ func OneLine(text string) string {
 
 // Append adds one event to the feed of the project at root.
 func Append(root, text string, at time.Time) error {
+	return AppendFrom(root, text, false, at)
+}
+
+// AppendFrom is Append with the source of the text: reported is true when a
+// worker or a tool wrote it.
+func AppendFrom(root, text string, reported bool, at time.Time) error {
 	text = OneLine(text)
 	if text == "" || root == "" {
 		return nil
@@ -79,7 +92,7 @@ func Append(root, text string, at time.Time) error {
 	if n := len(events); n > 0 {
 		seq = events[n-1].Seq + 1
 	}
-	line, err := json.Marshal(Event{Seq: seq, At: at.UTC(), Text: text})
+	line, err := json.Marshal(Event{Seq: seq, At: at.UTC(), Text: text, Reported: reported})
 	if err != nil {
 		return err
 	}
@@ -171,7 +184,11 @@ func Format(events []Event, max int, loc *time.Location) []string {
 		loc = time.Local
 	}
 	for _, e := range events {
-		out = append(out, e.At.In(loc).Format("15:04")+" "+e.Text)
+		text := e.Text
+		if e.Reported {
+			text = ReportedPrefix + text
+		}
+		out = append(out, e.At.In(loc).Format("15:04")+" "+text)
 	}
 	return out
 }

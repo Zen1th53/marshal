@@ -88,3 +88,14 @@ func TestFeedStartedAgainIsReadFromItsStart(t *testing.T) {
 }
 
 func removeFeed(root string) error { return os.Remove(Path(root)) }
+
+func TestReportedEventIsMarkedForThePlanner(t *testing.T) {
+	root := t.TempDir()
+	at := time.Now()
+	_ = AppendFrom(root, "Task t1: stopped (do X)", true, at)
+	_ = Append(root, "Task t2: merged", at)
+	got, _ := TakeUnseen(root, "marshal")
+	if len(got) != 2 || !strings.Contains(got[0], ReportedPrefix+"Task t1") || strings.Contains(got[1], "reported by") {
+		t.Fatalf("lines = %q", got)
+	}
+}

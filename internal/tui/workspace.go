@@ -1960,7 +1960,7 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.scrollOffset = max(0, len(frame.Body)-bodyHeight)
 	}
 	w.mu.Unlock()
-	w.recordChatEvents(chatEvent)
+	w.recordChatFeed(feedLine{Text: chatEvent, Reported: err != nil || strings.TrimSpace(resp) != ""})
 	if err != nil {
 		w.logTUIError(cmd, err)
 		w.noteMarshalStartCause(err)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/boardevents"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 // The Marshal chat does not see the Board. Without this feed it told the
@@ -87,8 +88,27 @@ func chatTaskStateWords(s marshal.TaskState) string {
 	return string(s)
 }
 
+// feedLine is one line for the feed; Reported is true when it carries text a
+// worker or a tool wrote.
+type feedLine struct {
+	Text     string
+	Reported bool
+}
+
+// maxFeedReasonRunes caps a worker's reason in the feed.
+const maxFeedReasonRunes = 120
+
 // taskChangeEvents are the feed lines of the task changes from prev to cur.
 func taskChangeEvents(prev, cur *MarshalPanel) []string {
+	var out []string
+	for _, l := range taskChangeFeed(prev, cur) {
+		out = append(out, l.Text)
+	}
+	return out
+}
+
+// taskChangeFeed is taskChangeEvents with the source of each line.
+func taskChangeFeed(prev, cur *MarshalPanel) []feedLine {
 	if cur == nil || cur.RunID == "" {
 		return nil
 	}
@@ -98,12 +118,12 @@ func taskChangeEvents(prev, cur *MarshalPanel) []string {
 			before[t.PlanTaskID] = t
 		}
 	}
-	var out []string
+	var out []feedLine
 	for _, t := range cur.run.Tasks {
 		old, seen := before[t.PlanTaskID]
 		if !seen {
 			if prev != nil && prev.RunID == cur.RunID {
-				out = append(out, fmt.Sprintf("Task %s added: %s.", t.PlanTaskID, chatTaskStateWords(t.State)))
+				out = append(out, feedLine{Text: fmt.Sprintf("Task %s added: %s.", t.PlanTaskID, chatTaskStateWords(t.State))})
 			}
 			continue
 		}
@@ -114,10 +134,12 @@ func taskChangeEvents(prev, cur *MarshalPanel) []string {
 		if old.State == t.State {
 			line = fmt.Sprintf("Task %s has a new hand-in: %s", t.PlanTaskID, chatTaskStateWords(t.State))
 		}
+		reported := false
 		if why := taskChangeReason(t); why != "" {
 			line += " (" + why + ")"
+			reported = true
 		}
-		out = append(out, line+".")
+		out = append(out, feedLine{Text: line + ".", Reported: reported})
 	}
 	return out
 }
@@ -126,7 +148,7 @@ func taskChangeEvents(prev, cur *MarshalPanel) []string {
 func taskChangeReason(t marshal.Task) string {
 	switch t.State {
 	case marshal.Escalated, marshal.Returned, marshal.Reassigned, marshal.Cancelled:
-		return strings.TrimSpace(t.EscalationReason)
+		return capFeedText(t.EscalationReason, maxFeedReasonRunes)
 	}
 	return ""
 }
@@ -138,18 +160,39 @@ func (w *Workspace) chatFeedRoot() string {
 	return w.beatRuntime.Load().ProjectRoot()
 }
 
-// recordChatEvents appends lines to the project's Board event feed. The
-// write is one short append, done in place so no write outlives the
-// workspace.
+// capFeedText is free text squashed to one line of at most max runes.
+func capFeedText(text string, max int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if r := []rune(text); len(r) > max {
+		text = string(r[:max-1]) + "…"
+	}
+	return text
+}
+
+// recordChatEvents appends lines of the owner's own doing to the project's
+// Board event feed. The write is one short append, done in place so no write
+// outlives the workspace.
 func (w *Workspace) recordChatEvents(lines ...string) {
+	feed := make([]feedLine, 0, len(lines))
+	for _, l := range lines {
+		feed = append(feed, feedLine{Text: l})
+	}
+	w.recordChatFeed(feed...)
+}
+
+// recordChatFeed appends lines to the feed. Every line goes through the same
+// secret redaction the command lines get; lines with reported text are marked
+// so the planner reads them as a worker's or a tool's word.
+func (w *Workspace) recordChatFeed(lines ...feedLine) {
 	root := w.chatFeedRoot()
 	if root == "" {
 		return
 	}
 	at := time.Now()
 	for _, l := range lines {
-		if strings.TrimSpace(l) != "" {
-			_ = boardevents.Append(root, l, at)
+		text := redaction.RedactAll(l.Text)
+		if strings.TrimSpace(text) != "" {
+			_ = boardevents.AppendFrom(root, text, l.Reported, at)
 		}
 	}
 }

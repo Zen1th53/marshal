@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/boardevents"
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // The feed is written under the project root the planner's server reads,
@@ -34,5 +35,21 @@ func TestBoardCommandReachesTheChatFeedFromASubfolder(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(sub, ".marshal")); !os.IsNotExist(err) {
 		t.Fatalf("a stray .marshal was made in the subfolder: %v", err)
+	}
+}
+
+func TestChatFeedFileHasNoSecretAndMarksWorkerText(t *testing.T) {
+	w, runtime := realControlWorkspace(t, "SESSION-chat-feed-secret")
+	secret := "ghp_" + strings.Repeat("a1B2", 9)
+	prev := &MarshalPanel{RunID: "r", run: marshal.Run{Tasks: []marshal.Task{{PlanTaskID: "t1", State: marshal.Dispatched}}}}
+	cur := &MarshalPanel{RunID: "r", run: marshal.Run{Tasks: []marshal.Task{{PlanTaskID: "t1", State: marshal.Escalated, EscalationReason: "needs " + secret}}}}
+	w.recordChatFeed(taskChangeFeed(prev, cur)...)
+	raw, err := os.ReadFile(boardevents.Path(runtime.ProjectRoot()))
+	if err != nil || strings.Contains(string(raw), secret) {
+		t.Fatalf("feed file = %q, %v", raw, err)
+	}
+	lines, _ := boardevents.TakeUnseen(runtime.ProjectRoot(), "marshal")
+	if len(lines) != 1 || !strings.Contains(lines[0], boardevents.ReportedPrefix) {
+		t.Fatalf("planner text = %q", lines)
 	}
 }

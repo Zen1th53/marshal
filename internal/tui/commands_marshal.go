@@ -1609,7 +1609,7 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 		// In Auto the Marshal chat is told when the run starts and when it
 		// pauses and why (marshal_run_notices.go).
 		w.noteRunMoved(prev, p)
-		w.recordChatEvents(taskChangeEvents(prev, p)...)
+		w.recordChatFeed(taskChangeFeed(prev, p)...)
 		w.setMarshalPanel(p)
 		w.clearMootAsk(prev, p)
 		w.retireSupersededCards(prev, p)
