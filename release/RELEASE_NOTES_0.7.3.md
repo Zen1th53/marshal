@@ -1,0 +1,43 @@
+# v0.7.3
+
+## Close and Auto
+
+- `/marshal close` always answers. While the run waits for your Accept, it says
+  so. While a worker builds, it says which task and how to stop first. When
+  nothing is open, it says that. Type `/marshal close` a second time to close
+  without delivering.
+- Auto says what it is waiting for. Before you Accept the architecture, it asks
+  you to approve the plan first. Building continues while delivery waits for
+  your Accept.
+- Activity records "Architecture accepted · continuing" when you Accept, and
+  "Continuing the run after an unexpected stop." when Auto picks a run up again.
+- Old decision cards no longer hide the live one in the terminal or on Web Home.
+- The Accept ask names the architecture revision.
+- Cross-review texts state the real rule: an independent fresh session reviews
+  each result, and another provider is preferred.
+
+## First run and doctor
+
+- With no coding CLI installed, the first run shows one clear screen. It lists
+  the supported CLIs and their install commands. Press `r` to check again,
+  Enter to go on to the Board, or `q` to quit.
+- `marshal doctor` says NOT SET UP in a project that Marshal has not set up yet,
+  and NOT_INSTALLED for an optional CLI that is missing. It checks tmux 3.3a or
+  newer. `--verbose` shows the optional rows.
+- The installer options are documented.
+
+## Boards
+
+- Activity lines wrap instead of being cut off.
+- Web Board confirmations fade after four seconds. Errors stay until you
+  dismiss them.
+- The Web Work page says that merged work waits on the run's integration branch
+  until you deliver.
+- Architecture review fits a phone width, and a hint beside Submit says what is
+  missing.
+- Work lanes count reviews.
+
+## Other
+
+- The MCP server exits with its Marshal session.
+- The README screenshots show the current Boards.

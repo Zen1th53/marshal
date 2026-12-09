@@ -17,6 +17,14 @@ separate Git worktrees, and you follow the run and review the architecture on th
 
 </div>
 
+## New in v0.7.3
+
+- `/marshal close` always answers, and a second close closes without delivering.
+- Auto says what it is waiting for and keeps building while delivery waits for your Accept.
+- Without a coding CLI, the first run shows one clear install screen. `marshal doctor` says
+  NOT SET UP before a project is set up.
+- Old decision cards no longer hide the live one, and Activity lines wrap.
+
 ## New in v0.7.2
 
 - If Marshal is killed, run `marshal` again in the project. Uncommitted work of interrupted builds
@@ -40,7 +48,7 @@ separate Git worktrees, and you follow the run and review the architecture on th
   guarantees. Delivery still requires your architecture acceptance and a passing final check.
 - Chat leaves out internal memory requests, and ordinary messages are excluded from memory suggestions.
 
-[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md)
+[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md)
 
 ## Quick start
 
@@ -292,7 +300,7 @@ terminal to answer. Set these variables in front of `sh` to change that:
 | Variable | Effect | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | release tag to install, for example `v0.7.2` | latest release |
+| `MARSHAL_VERSION` | release tag to install, for example `v0.7.3` | latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | leave shell startup files alone and print the `PATH` line instead | edit the file |
 | `MARSHAL_INSTALL_DEPS=0` | only report a missing Git or tmux, never install it | install it |
 | `MARSHAL_INSTALL_YES=1` | answer yes to the installer's questions (still no `sudo` without a terminal) | ask |

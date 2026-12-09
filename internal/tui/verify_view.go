@@ -97,7 +97,7 @@ func verifyColumns(w int) verifyCols {
 // task is on, or -1.
 func (v boardVisual) verifyLines(m verifyPaint, w int) ([]string, int) {
 	s := m.Snap
-	summary := "a task merges only when its claims are SUPPORTED by evidence a different provider checked"
+	summary := "a task merges only when its claims are SUPPORTED by evidence a fresh session checked (another provider preferred)"
 	if VisibleLen("VERIFY "+summary) > w {
 		summary = "claims merge only when SUPPORTED by evidence"
 	}
