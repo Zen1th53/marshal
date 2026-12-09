@@ -118,6 +118,11 @@ class CleanInstallSmokeTests(unittest.TestCase):
             self.assertIn(doctor.returncode, (0, 2))
             if doctor.returncode == 0:
                 self.assertIn("MARSHAL Doctor Verdict: PASS", doctor.stdout)
+            elif "[FAIL]     tmux" in doctor.stdout:
+                # The host's tmux is older than Marshal needs (Ubuntu 22.04
+                # ships 3.2a): doctor must say so and fail the verdict.
+                self.assertIn("MARSHAL Doctor Verdict: FAIL", doctor.stdout)
+                self.assertIn("3.3a or newer", doctor.stdout)
             else:
                 self.assertIn("MARSHAL Doctor Verdict: DEGRADED", doctor.stdout)
                 self.assertTrue("bubblewrap" in doctor.stdout or "bwrap" in doctor.stdout)

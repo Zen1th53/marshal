@@ -21226,8 +21226,8 @@
     },
     {
       "path": "tools/tests/test_clean_install.py",
-      "sha256": "878ab7282a36cf8a83e3f84a3888316a0a9f179dc327ef7611e5db05a569ba9d",
-      "bytes": 6754
+      "sha256": "44066652808c6945e5f1d72a71a8d6abdca2cd526c656ed931e1181b1e9cba8c",
+      "bytes": 7094
     },
     {
       "path": "tools/tests/test_install_dependencies.py",
