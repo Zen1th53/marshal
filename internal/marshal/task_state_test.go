@@ -85,7 +85,7 @@ func TestAmendmentRestoreIsBoundToPreviousState(t *testing.T) {
 			continue
 		}
 		task := Task{PlanTaskID: "task", State: Queued}
-		if setTaskState(&task, state, &previous, false) == nil || task.State != Queued {
+		if setTaskState(&task, state, &previous, false, false) == nil || task.State != Queued {
 			t.Fatalf("restored %s absent from previous snapshot", state)
 		}
 	}

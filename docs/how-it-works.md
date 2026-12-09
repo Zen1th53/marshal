@@ -291,7 +291,7 @@ Board’s Manual approval control.
 ## 2. Workers (Dispatching Phase)
 
 Once approved, eligible tasks run in parallel within the global and per-provider worker
-[limits](configuration.md#concurrency). Dependencies and overlapping file scopes can make tasks wait. Tasks that edit the same file run one after another: Marshal holds the second task until the first has merged, then builds it on top of that work. In Auto, a worker slot is freed at hand-in, so an eligible queued task can start while the previous hand-in is being reviewed; worker caps still apply.
+[limits](configuration.md#concurrency). Dependencies and overlapping file scopes can make tasks wait. Tasks that edit the same file run one after another: Marshal holds the second task until the first has merged, then builds it on top of that work. In Manual you choose the order: a merge waits only while a worker is building a task with overlapping files; a hand-in, a returned or a dropped task never holds another task's merge back. A task merged later is checked against the work merged before it, and a conflict sends it back for rework. In Auto, a worker slot is freed at hand-in, so an eligible queued task can start while the previous hand-in is being reviewed; worker caps still apply.
 
 - **Git Worktree Isolation**: Each task executes in its own dedicated Git worktree on a unique task branch. This ensures agents never conflict or overwrite each other's work while running in parallel.
 - **Scope Enforcement**: Workers are assigned specific files or directories and tasked with fulfilling the acceptance criteria.

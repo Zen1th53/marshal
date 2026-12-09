@@ -418,6 +418,14 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		switch sub {
 		case "build", "review", "accept-unreviewed", "merge", "check", "close":
 			return w.manualRunCommand(ctx, sub, args[1:])
+		case "drop", "cancel":
+			if marshal.ManualSafeguardsOptional {
+				// Manual: the owner drops any task, in any state but merged.
+				if len(args) < 2 {
+					return "", errors.New("usage: /marshal drop <task>")
+				}
+				return w.manualRunCommand(ctx, "drop", args[1:2])
+			}
 		case "plan":
 			return w.manualPlanningCommand(ctx, sub, strings.Join(args[1:], " "), nil)
 		case "tasks":

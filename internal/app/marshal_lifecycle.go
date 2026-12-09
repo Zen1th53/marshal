@@ -2141,7 +2141,8 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	next.State = marshal.Merging
 	all := true
 	for _, t := range next.Tasks {
-		if t.State != marshal.Merged {
+		// A task the owner dropped from a Manual run is done with.
+		if t.State != marshal.Merged && !(t.State == marshal.Cancelled && standaloneManualRun(next)) {
 			all = false
 		}
 	}

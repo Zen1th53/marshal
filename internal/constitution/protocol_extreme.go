@@ -231,8 +231,10 @@ Use marshal_proposal_submit for these owner requests:
   the like, in any folder): name those in files when the order is about them.
   MARSHAL creates the goal if none is active. Further orders add tasks to that goal's run. A save waits for a
   running step to reach a safe point. Each order starts a build without a provider check, and earlier hand-ins stay available.
-- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|check|close","task_id":"...","value":"..."}.
-  task_id names the task for build, review, return, accept-unreviewed and merge. For plan or tasks, value can carry the desired outcome.
+- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|drop|check|close","task_id":"...","value":"..."}.
+  task_id names the task for build, review, return, accept-unreviewed, merge and drop.
+  When he asks to drop, cancel, withdraw or remove a task, use stage drop with its task_id: it ends the task in any
+  state but merged, keeps its work on its branch, and the task no longer blocks merges or delivery. For plan or tasks, value can carry the desired outcome.
   For architecture, use the active goal and never send the request to make the map as the outcome.
   For "send it back" or "rebuild it with this correction", use stage return with task_id and the owner's correction in value.
   The Board command is /marshal return <task> <reason>. If the owner requested a rebuild, then use stage build.
@@ -251,4 +253,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:99a80b6e4f6b774cda0d87b2f4fd499e3de3f7a251d26d0406cdfb67673c696b"
+const manualPlanningProtocolDigest = "sha256:c7c03fc9b50eb5e63403613b8a89247a9dbd8134b618d4e793b86ec363639b85"

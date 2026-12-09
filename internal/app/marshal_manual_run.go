@@ -268,6 +268,12 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", marshalPauseError(run)
 		}
 	}
+	if stage == "drop" {
+		if !standaloneManualRun(run) {
+			return "", errors.New("dropping a task needs an amended plan in this edition: /marshal amend <reason>")
+		}
+		return s.dropManualTask(ctx, runID, run, rev, taskID, actor, isMarshalChatOrder(ctx))
+	}
 	if err := s.requireUncancelledScope(ctx, runID, run, rev); err != nil {
 		return "", err
 	}

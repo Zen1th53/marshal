@@ -309,8 +309,16 @@ No earlier stage is needed.
 | "build order-1" | `/marshal build <task>` |
 | "review order-1" | `/marshal review <task>` |
 | "merge order-1" | `/marshal merge <task>` |
+| "drop order-1" | `/marshal drop <task>` |
 | "final check" | `/marshal check` |
 | "deliver" | `/marshal close` |
+
+`/marshal drop <task>` (or "drop order-1" in the chat; `/marshal cancel <task>`
+does the same in Manual) ends a task you no longer want, in any state but
+merged: queued, handed in, sent back or stuck. Its work stays on its branch and
+worktree, which the reply names. A dropped task no longer holds back another
+task's merge or the delivery; when every other task is merged, `/marshal close`
+delivers them.
 
 Asking for tasks only plans them: nothing is built until you ask for a build.
 An architecture you order in the chat gets an **Accept architecture** card on

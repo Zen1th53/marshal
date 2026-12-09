@@ -36,6 +36,7 @@ const manualFreeUsage = `  /marshal plan [<goal>]           Save requirements an
   /marshal merge <task>            Put the task's work on your branch (accepts it)
   /marshal check                   Run the final check (optional)
   /marshal close                   Deliver the run (optional: the last merge delivers)
+  /marshal drop <task>             Drop a task in any state but merged; its work is kept
   y on Home                        Do the next step From you names
 `
 
@@ -309,7 +310,7 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 	var result control.ManualPlanningResult
 	var err error
 	switch op.Stage {
-	case "build", "build.skip-tests", "review", "accept-unreviewed", "merge", "check", "close":
+	case "build", "build.skip-tests", "review", "accept-unreviewed", "merge", "check", "close", "drop":
 		result.Text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, c.RequestID), c.TargetID, c.ExpectedRevision, op.Stage, op.Text)
 		result.RunID = c.TargetID
 	case "cancel":
