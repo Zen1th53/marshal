@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/memory/importer"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // Requirements cards: the a–h project requirements the Marshal fills from the
@@ -135,6 +138,9 @@ func (w *Workspace) openRequirements(p marshalProposal) {
 		w.req.card = card
 	}
 	w.req.mu.Unlock()
+	if !again {
+		w.saveReqCard(card)
+	}
 	if again {
 		// The Marshal sent back the card the owner already confirmed,
 		// with its sources updated: it is recorded, and no card opens to
@@ -177,6 +183,7 @@ func reqTextsDigest(texts [8]string) string {
 // currentReq is a copy of the open card, nil for none: a paint or a key
 // reads it without holding w.req.mu while the card changes.
 func (w *Workspace) currentReq() *reqCard {
+	w.restoreReqCard()
 	w.req.mu.Lock()
 	defer w.req.mu.Unlock()
 	if w.req.card == nil {
@@ -191,7 +198,84 @@ func (w *Workspace) clearReq() {
 	w.req.mu.Lock()
 	w.req.card = nil
 	w.req.mu.Unlock()
+	w.forgetReqCard()
 	w.requestRepaint()
+}
+
+// reqCardFile keeps the open requirements card across a restart: its
+// proposal is resolved when the card opens, so the proposal files and the
+// store do not bring it back, and a Marshal restarted while the owner was
+// still to confirm would lose the only place that asks for it.
+const reqCardFile = "requirements-card.json"
+
+type reqCardSaved struct {
+	Lines [8]reqLine `json:"lines"`
+	At    time.Time  `json:"at"`
+}
+
+func (w *Workspace) reqCardPath() string {
+	if w == nil || w.runtime == nil || w.runtime.ProjectRoot() == "" {
+		return ""
+	}
+	return filepath.Join(w.runtime.ProjectRoot(), statepath.DirName, reqCardFile)
+}
+
+// saveReqCard writes the open card (temp file, then rename); a failure
+// only loses it across a restart, so it is logged.
+func (w *Workspace) saveReqCard(card *reqCard) {
+	path := w.reqCardPath()
+	if path == "" || card == nil {
+		return
+	}
+	w.req.restored.Store(true)
+	data, _ := json.Marshal(reqCardSaved{Lines: card.Lines, At: card.At.UTC()})
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		w.logTUIError("save the requirements card", err)
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		w.logTUIError("save the requirements card", err)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		w.logTUIError("save the requirements card", err)
+	}
+}
+
+func (w *Workspace) forgetReqCard() {
+	if path := w.reqCardPath(); path != "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			w.logTUIError("remove the requirements card", err)
+		}
+	}
+}
+
+// restoreReqCard brings back, once after a restart, the card the owner had
+// not confirmed yet; a card confirmed meanwhile (recorded in the store) or
+// one a run already took over from is dropped.
+func (w *Workspace) restoreReqCard() {
+	if w == nil || !w.req.restored.CompareAndSwap(false, true) {
+		return
+	}
+	path := w.reqCardPath()
+	if path == "" {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var saved reqCardSaved
+	if json.Unmarshal(data, &saved) != nil || w.requirementsConfirmedInStore(reqTexts(saved.Lines)) {
+		w.forgetReqCard()
+		return
+	}
+	w.req.mu.Lock()
+	if w.req.card == nil {
+		w.req.card = &reqCard{Lines: saved.Lines, At: saved.At}
+	}
+	w.req.mu.Unlock()
 }
 
 // setReqEditing turns the card's "which line?" prompt on or off.

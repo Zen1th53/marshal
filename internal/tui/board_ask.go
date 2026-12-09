@@ -361,7 +361,12 @@ var errAskChoices = errors.New("invalid ask choices")
 func parseAskChoices(s string) ([]askChoice, error) {
 	choices, err := app.ParseOwnerQuestionChoices(s)
 	if err != nil {
-		return nil, errAskChoices
+		// Keep the field and rule the app named.
+		_, detail, _ := strings.Cut(err.Error(), ": ")
+		if detail == "" {
+			return nil, errAskChoices
+		}
+		return nil, fmt.Errorf("%w: %s", errAskChoices, detail)
 	}
 	return choices, nil
 }

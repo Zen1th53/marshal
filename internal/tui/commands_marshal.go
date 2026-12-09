@@ -3281,6 +3281,10 @@ func (w *Workspace) marshalCloseUndelivered(ctx context.Context, m *marshalSessi
 		// whole branch name; the reply has the full text.
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, closedUndeliveredFooter(integration)))
 	}
+	// Every in-memory holder of the closed run's Accept goes now: the held
+	// "open the architecture" request (its gate, Inbox line and card) is
+	// moot with the run, as the store's withdrawn revision is.
+	w.retireArchitectureAsks()
 	// The withdrawn revision's Accept leaves the Board and the Web now,
 	// not on the next poll.
 	w.refreshGatesSoon()

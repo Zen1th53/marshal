@@ -1211,7 +1211,10 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 			e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, l.Word
 		}
 		if l.Word == boardmodel.CheckMovedWord {
-			e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, l.Word
+			// One note per move: the "Moved the final check to X: Y could
+			// not do it (…)" note says it, in the same words as a moved
+			// review; when no provider is left the pause says why.
+			return vm.Event{}, false
 		}
 	case events.EventTypeMarshalTaskCancelled:
 		e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, subject+" cancelled"
