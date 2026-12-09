@@ -900,7 +900,12 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		run.Slots[j] = released
 	}
 	t.ResultCommit = handin.ResultCommit
+	t.HandInNote = marshal.HandInNote(*t, handin)
 	t.LaunchKey = ""
+	if len(handin.PermissionDenials) > 0 && s.RecordActivity != nil {
+		// Said at once, where the owner reads, not only in the transcript.
+		s.RecordActivity(t.PlanTaskID + ": worker could not run " + strings.Join(handin.PermissionDenials, "; ") + " (permission denied; nobody could approve it)")
+	}
 	if partialFailure != nil {
 		if err := pinPriorResult(ctx, s.Repository, runID, t.PlanTaskID, handin.ResultCommit); err != nil {
 			return handin, errors.Join(partialFailure, err)
@@ -1009,6 +1014,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		}
 		if validationErr != nil {
 			run.Tasks[i].ResultCommit = handin.ResultCommit
+			run.Tasks[i].HandInNote = marshal.HandInNote(run.Tasks[i], handin)
 			if run.State != marshal.AwaitingUser {
 				run.State = marshal.Reviewing
 			}

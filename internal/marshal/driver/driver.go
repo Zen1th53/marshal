@@ -81,6 +81,7 @@ type Handle struct {
 	observed        marshal.CommandRecord
 	reported        []marshal.CommandRecord
 	claims          []string
+	denials         []string
 	runtimeObserved []marshal.CommandRecord
 	limits          []model.Limit
 	runErr          error

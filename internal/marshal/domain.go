@@ -368,10 +368,15 @@ type Task struct {
 	// FailedAttemptCommit is observed by the runtime after an attempt fails
 	// before hand-in. It is recovery identity, never completion evidence.
 	FailedAttemptCommit string `json:",omitempty"`
-	State               TaskState
-	ReturnsByAgent      map[string]int
-	Checks              []Check
-	Files               []string
+	// HandInNote says what the latest hand-in lacks that its state does not
+	// show: a command the worker was refused, no changes, or a required
+	// check the worker never ran. Empty for a plain hand-in; cleared when the
+	// task is dispatched again.
+	HandInNote     string `json:",omitempty"`
+	State          TaskState
+	ReturnsByAgent map[string]int
+	Checks         []Check
+	Files          []string
 	// OpenScope marks a default-edition Manual order given without files:
 	// its hand-in may change any project file, new ones too, except the
 	// names OpenScopeExcluded keeps out. Files then lists the project's
@@ -799,6 +804,9 @@ type HandIn struct {
 	WorkerReported      []CommandRecord
 	CheckResults        []CheckResult
 	Claims              []string
+	// PermissionDenials are the commands and tools the worker's CLI refused
+	// to run for it, as the CLI reported them ("Bash: go test ./...").
+	PermissionDenials []string `json:",omitempty"`
 	// Limits lists the parts of the hand-in kept out of it because they
 	// reached a byte cap, each with a pointer to the complete evidence.
 	Limits []model.Limit `json:",omitempty"`

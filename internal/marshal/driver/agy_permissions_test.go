@@ -13,7 +13,7 @@ func TestAgyHeadlessWorkerUsesFileToolsInsteadOfDeniedShell(t *testing.T) {
 			prompt = args[i+1]
 		}
 	}
-	if !strings.Contains(prompt, "file tools") || !strings.Contains(prompt, "Do not invoke run_command") || !strings.Contains(prompt, "Do not commit") {
+	if !strings.Contains(prompt, "file tools") || !strings.Contains(prompt, agyWorkerNote) || !strings.Contains(prompt, "Do not commit") {
 		t.Fatalf("headless worker can choose unavailable shell permission: %q", prompt)
 	}
 	for _, a := range args {

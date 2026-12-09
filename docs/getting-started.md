@@ -334,6 +334,13 @@ those files too, and the reply says so. A hand-in that changed a file outside th
 task is not kept: the reply and Activity say which file, where the worker's
 commit is (its branch and worktree) and how to widen the task.
 
+In the default edition a worker may run the task's checks and the project's
+ordinary build and test commands itself (`go test`, `npm test`, `pytest`,
+`cargo test`, `make` and the like). A command its CLI refused appears at once in
+Activity and on the task row, for example "worker could not run: go test ./...
+(permission)". A hand-in with no changes, or whose check the worker never ran,
+says so on the row.
+
 Asking for tasks only plans them: nothing is built until you ask for a build.
 An architecture you order in the chat gets an **Accept architecture** card on
 the Board. Press `a` to open the Web Board at **Architecture** and accept the
