@@ -112,7 +112,7 @@ func TestQuitDetachIsTheDefaultInTmux(t *testing.T) {
 		if kind != quitAskDetach {
 			t.Fatalf("quit question %v, want detach", kind)
 		}
-		if s := quitAskStatus(kind, hold); !strings.Contains(s, "⏎ or d: detach (the planner, workers and MCP keep running) · s: stop everything") {
+		if s := quitAskStatus(kind, hold); !strings.Contains(s, "⏎ or d: detach (planner, workers and MCP keep running) · s: stop everything") {
 			t.Fatalf("question %q", s)
 		}
 		if w.handleTerminalKey(ctx, key) {
