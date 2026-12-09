@@ -148,6 +148,9 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 		return "", marshal.Run{}, err
 	}
 	draft.Plan.Goal = plan.BindGoal(input.Goal)
+	if moves := r.moveLimitedManualWorkers(&draft); len(moves) > 0 && s.RecordActivity != nil {
+		s.RecordActivity("tasks moved off a provider out of limit: " + strings.Join(moves, "; "))
+	}
 	for i := range draft.Tasks {
 		if draft.Tasks[i].Mode != marshal.Governed || !s.requiresCanonicalGovernedApproval() {
 			continue
