@@ -16506,8 +16506,8 @@
     },
     {
       "path": "internal/tui/main_test.go",
-      "sha256": "064d9b2e0cc1844434809960652f1a1348ad33e7f5fb59843c1eb8d0e64e8acc",
-      "bytes": 2805
+      "sha256": "c56a3f1f3015317171b21b280149f45d79253abf7f7725d66bbd51461a9b9f5d",
+      "bytes": 2719
     },
     {
       "path": "internal/tui/manual_build_receipt_test.go",
