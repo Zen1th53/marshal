@@ -38,6 +38,12 @@ func TestManualOrderNamingItsWorkerIsBuiltByThatWorkerWithItsModelAndEffort(t *t
 			}}}
 	}
 	service.Drivers = map[string]driver.Driver{"codex": writer("codex"), "claude": writer("claude")}
+	service.InstalledVersion = func(_ context.Context, provider string) string {
+		if service.Drivers[provider] != nil {
+			return "test"
+		}
+		return ""
+	}
 	service.WorkerModels = fakeWorkerModels
 	// An order that names no worker goes to the Marshal's provider.
 	if worker, _ := manualOrderWorker(service); worker != "codex" {

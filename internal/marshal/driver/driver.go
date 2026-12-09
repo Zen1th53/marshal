@@ -170,7 +170,8 @@ type identity struct {
 func wait(ctx context.Context, h *Handle) error {
 	select {
 	case <-h.done:
-		return nil
+		// The worker may have exited because its launch context ended.
+		return ctx.Err()
 	case <-ctx.Done():
 		h.cancel()
 		<-h.done

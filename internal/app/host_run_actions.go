@@ -17,7 +17,7 @@ func (h *ExecutionHost) submitRunAction(ctx context.Context, c control.Command, 
 	if service == nil {
 		return control.Receipt{}, model.ErrUnavailable
 	}
-	result, err := service.CommandRun(ctx, CommandEnvelope{ProjectID: c.ProjectID, SessionID: c.SessionID, TargetID: c.TargetID, ExpectedVersion: c.ExpectedRevision, IdempotencyKey: c.IdempotencyKey}, RunCommandInput{Operation: op.Action, TaskID: op.TaskID, Worker: op.Worker, Reason: op.Reason, TaskDigest: op.TaskDigest, FreshSession: op.FreshSession})
+	result, err := service.CommandRun(ctx, CommandEnvelope{ProjectID: c.ProjectID, SessionID: c.SessionID, TargetID: c.TargetID, ExpectedVersion: c.ExpectedRevision, IdempotencyKey: c.IdempotencyKey}, RunCommandInput{Operation: op.Action, TaskID: op.TaskID, Worker: op.Worker, Reason: op.Reason, TaskDigest: op.TaskDigest, FreshSession: op.FreshSession, SelfApproved: op.SelfApproved})
 	if err != nil {
 		return control.Receipt{}, err
 	}

@@ -133,7 +133,7 @@ func recordedOwnerWorkers(decisions []events.Event) map[string]string {
 		}
 		seen[e.TaskID] = true
 		worker, _ := e.Data["worker"].(string)
-		if e.Data["actor"] == "operator" && worker != "" {
+		if e.Data["actor"] == "operator" && e.Data["self_approved"] != true && worker != "" {
 			out[e.TaskID] = worker
 		}
 	}

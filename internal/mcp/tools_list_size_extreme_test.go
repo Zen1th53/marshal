@@ -14,9 +14,11 @@ import (
 // cursor add 883 schema bytes. The Manual chat order and stage actions add
 // about 640 schema bytes. The memory kind enum and the stated memory size
 // limits on the two memory submit tools add 329 more, plus a small margin.
+// Worker choice and check editing add 69 bytes after shortening the proposal
+// submission description.
 const (
 	marshalToolsListBeforeBytes = 24720
-	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 329 + 64 + 68
+	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 329 + 64 + 68 + 69
 )
 
 func marshalToolsListServer() *Server {

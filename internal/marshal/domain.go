@@ -650,6 +650,7 @@ type RuntimeCompatibility struct {
 // RunCommand retains an immutable request and its durable outcome.
 type RunCommand struct {
 	FreshSession                                           bool `json:",omitempty"`
+	SelfApproved                                           bool `json:",omitempty"`
 	ID, Actor, GrantID, AuthorityProject, Resource, Digest string
 	Operation, TaskID, Worker, Reason                      string
 	Revision                                               int64

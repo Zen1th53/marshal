@@ -3314,6 +3314,9 @@ func joinFailoverArgs(args []string) []string {
 }
 
 func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalService, runID string, input app.RunCommandInput) (string, error) {
+	if input.Operation == "retry" || input.Operation == "reassign" {
+		input.SelfApproved = isAutomaticProposalContext(ctx)
+	}
 	a, ok := w.controlSource().Authority.(*runtimeControlAuthority)
 	if !ok || a == nil || a.localControl == nil {
 		return "", errors.New("local operator authority is unavailable")

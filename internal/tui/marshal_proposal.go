@@ -589,7 +589,7 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	// Scope and Reason are plain sentences for the operator; every technical
 	// value (IDs, revisions, digests) goes to Detail, which is never rendered.
 	scope, reason := marshalRunProposalPopupText(p, run)
-	ownerConfirmation := p.action == "reassign" || p.action == "retry"
+	ownerConfirmation := p.changesWorkerModel(run)
 	if p.action == "approve" || p.action == "amend-approve" {
 		var verdict marshal.Readiness
 		if p.imported != nil {
@@ -789,9 +789,6 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 			return w.finishProposalRefusal(ctx, automatic, req.RunID, target, p.action, req.TaskID, req.ProposalID, proposalStaleBindingRefusal(errors.New("Marshal proposal expired")))
 		}
 		binding := req.TaskID
-		if (automatic || !isOwnerActionContext(ctx)) && (p.action == "reassign" || p.action == "retry") {
-			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalAuthRefusal(errors.New("only the owner can order a task reassignment or retry")))
-		}
 		if p.action == "approve" || p.action == "amend-approve" {
 			var snapshot app.PlanApprovalSnapshot
 			if req.ApprovalBinding == "" || json.Unmarshal([]byte(req.ApprovalBinding), &snapshot) != nil {
@@ -832,6 +829,9 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 		}
 		if err != nil || (p.action != "deliver" && !replay && marshalRunProposalBinding(record.Value.PlanVersion, record.Revision, pending) != binding) || (p.action == "deliver" && record.Value.ApprovalScopeDigest != req.ApprovalBinding) {
 			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalStaleBindingRefusal(errors.New("Marshal proposal expired")))
+		}
+		if (automatic || !isOwnerActionContext(ctx)) && p.changesWorkerModel(record.Value) {
+			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalAuthRefusal(errors.New("only the owner can change a task's model or effort")))
 		}
 		if p.action == "approve" || p.action == "amend-approve" {
 			if p.imported != nil {
@@ -935,6 +935,22 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 	}
 	_, err := w.cmd.Handle(context.WithValue(ctx, settingsActorKey{}, req.Who), req.Object)
 	return err
+}
+
+func (p marshalProposal) changesWorkerModel(run marshal.Run) bool {
+	if p.action != "reassign" {
+		return false
+	}
+	if p.model != "" || p.effort != "" {
+		return true
+	}
+	for _, t := range run.Tasks {
+		if t.PlanTaskID == p.taskID {
+			modelName, effort := t.WorkerModelEffort()
+			return marshal.WorkerProviderID(p.targetWorker) != marshal.WorkerProviderID(t.Worker) && (modelName != "" || effort != "")
+		}
+	}
+	return false
 }
 
 func marshalRunProposalBinding(planVersion, revision int64, pending *marshalAmendment) string {

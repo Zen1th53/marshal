@@ -179,8 +179,10 @@ func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, 
 	if reason, err := s.architectureMergeGate(ctx, run, t, in); err != nil || reason != "" {
 		return nil, reason, err
 	}
-	if reason, err := s.checkMergeCandidate(ctx, runID, run.Tasks[i], in); err != nil || reason != "" {
-		return nil, reason, err
+	if revalidate || standaloneManualRun(run) {
+		if reason, err := s.checkMergeCandidate(ctx, runID, t, in); err != nil || reason != "" {
+			return nil, reason, err
+		}
 	}
 	if revalidate {
 		if reason, err := s.revalidateMergeCandidate(ctx, runID, run, i, in); err != nil || reason != "" {

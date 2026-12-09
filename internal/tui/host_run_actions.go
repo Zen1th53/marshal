@@ -17,6 +17,6 @@ func (w *Workspace) submitMarshalRunAction(service *app.MarshalService, ctx cont
 			return marshal.RunCommand{}, err
 		}
 	}
-	receipt, err := w.executionClient.Submit(ctx, control.Command{RequestID: e.IdempotencyKey, IdempotencyKey: e.IdempotencyKey, ProjectID: e.ProjectID, SessionID: e.SessionID, TargetID: e.TargetID, ExpectedRevision: e.ExpectedVersion, Operation: control.MarshalRunAction{Action: input.Operation, TaskID: input.TaskID, Worker: input.Worker, Reason: input.Reason, FreshSession: input.FreshSession, TaskDigest: input.TaskDigest}})
+	receipt, err := w.executionClient.Submit(ctx, control.Command{RequestID: e.IdempotencyKey, IdempotencyKey: e.IdempotencyKey, ProjectID: e.ProjectID, SessionID: e.SessionID, TargetID: e.TargetID, ExpectedRevision: e.ExpectedVersion, Operation: control.MarshalRunAction{Action: input.Operation, TaskID: input.TaskID, Worker: input.Worker, Reason: input.Reason, FreshSession: input.FreshSession, SelfApproved: input.SelfApproved, TaskDigest: input.TaskDigest}})
 	return receipt.RunCommand, err
 }

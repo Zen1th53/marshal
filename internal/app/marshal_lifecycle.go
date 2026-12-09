@@ -1956,7 +1956,9 @@ func (s *MarshalService) ReassignByOperator(ctx context.Context, runID, taskID, 
 func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, operatorReason string) error {
 	// worker is "provider [model] [effort]"; a named model and effort are
 	// checked against what the provider's installed CLI offers.
-	worker, choice, err := s.reassignTarget(ctx, worker, operatorReason != "")
+	command, _ := ctx.Value(runCommandCommitKey{}).(marshal.RunCommand)
+	byOwner := operatorReason != "" && !command.SelfApproved
+	worker, choice, err := s.reassignTarget(ctx, worker, byOwner)
 	if err != nil {
 		return err
 	}
@@ -1972,6 +1974,13 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		return errors.New("task not found")
 	}
 	t := &run.Tasks[i]
+	sameWorker := marshalHarnessName(worker) == marshalHarnessName(t.Worker)
+	if command.SelfApproved {
+		modelName, effort := t.WorkerModelEffort()
+		if choice != nil || !sameWorker && (modelName != "" || effort != "") {
+			return errors.New("only the owner can change a task's model or effort")
+		}
+	}
 	// In the private edition the operator may also move a task that is
 	// still waiting to be dispatched; it stays queued for its new worker.
 	queued := t.State == marshal.Queued && operatorReason != "" && governedProviderSwitchAllowed
@@ -1994,7 +2003,7 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	}
 	// The same worker with another model or effort the owner named is a
 	// change too.
-	if current := t.WorkerChoiceFor(t.Worker); marshalHarnessName(worker) == marshalHarnessName(t.Worker) &&
+	if current := t.WorkerChoiceFor(t.Worker); sameWorker &&
 		(choice == nil || choice.ByDefault || current != nil && current.ModelArg == choice.ModelArg && current.EffortArg == choice.EffortArg) {
 		return errors.New("cannot reassign to the same harness")
 	}
@@ -2017,7 +2026,7 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	t.Worker = worker
 	// The owner's choice is kept on the task; the runtime's own move ends it.
 	t.OwnerWorker = ""
-	if operatorReason != "" {
+	if byOwner {
 		t.OwnerWorker = worker
 	}
 	// nil when neither a named choice nor the owner's default applies: the
@@ -2033,7 +2042,9 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	if t.ReturnsByAgent == nil {
 		t.ReturnsByAgent = map[string]int{}
 	}
-	retireWorkerReturns(t, worker)
+	if !command.SelfApproved {
+		retireWorkerReturns(t, worker)
+	}
 	if run.CloseAuthorization != nil {
 		run.CloseAuthorization.Voided = true
 	}
@@ -2052,6 +2063,9 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		data["actor"] = "operator"
 		data["previous_worker"] = previous
 		data["reason"] = operatorReason
+		if command.SelfApproved {
+			data["self_approved"] = true
+		}
 	}
 	if providerSwitch != "" {
 		data["provider_switch"] = true
@@ -2131,7 +2145,8 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 	}
 	t.EscalationReason = ""
 	t.EscalationCode = ""
-	if t.ReturnsByAgent != nil && (wasEscalated || isExtremeBuild) {
+	command, _ := ctx.Value(runCommandCommitKey{}).(marshal.RunCommand)
+	if !command.SelfApproved && t.ReturnsByAgent != nil && (wasEscalated || isExtremeBuild) {
 		retireWorkerReturns(t, t.Worker)
 	}
 	resetInfraRetries(t)
@@ -2252,7 +2267,7 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 		return err
 	}
 	if refusal != "" {
-		if strings.HasPrefix(refusal, mergeCheckRefused) {
+		if standaloneManualRun(run) && strings.HasPrefix(refusal, mergeCheckRefused) {
 			// A check that failed at the merge does not send a finished
 			// hand-in back for rework by itself: nothing changes, and the
 			// owner is told the whole reason.

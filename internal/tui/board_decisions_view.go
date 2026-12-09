@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -483,12 +484,20 @@ func noCardNote(b vm.Board) string {
 // selectedInboxDecision is the decision key of the Inbox row the owner
 // selected, "" when the row names no decision card.
 func (w *Workspace) selectedInboxDecision() string {
-	st := &w.boardUI.homePageState
-	var i int
-	if _, err := fmt.Sscanf(st.sel, "inbox:%d:", &i); err != nil {
+	row, ok := strings.CutPrefix(w.boardUI.homePageState.sel, "inbox:")
+	index, line, found := strings.Cut(row, ":")
+	i, err := strconv.Atoi(index)
+	if !ok || !found || err != nil {
 		return ""
 	}
 	b := w.boardV2()
+	if i < 0 || i >= len(b.Inbox.Lines) || b.Inbox.Lines[i] != line {
+		// A readiness update can insert a row ahead of the selection.
+		i = slices.Index(b.Inbox.Lines, line)
+		if i >= 0 && slices.Contains(b.Inbox.Lines[i+1:], line) {
+			return ""
+		}
+	}
 	if i < 0 || i >= len(b.Inbox.Refs) {
 		return ""
 	}

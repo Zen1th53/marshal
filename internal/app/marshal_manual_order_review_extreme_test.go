@@ -39,6 +39,7 @@ func manualReviewStub(t *testing.T) string {
 	}
 	script := fmt.Sprintf(`#!/bin/sh
 if [ "$1" = "--version" ]; then printf 'codex-cli 1.0.0\n'; exit 0; fi
+if [ "$*" = "debug models" ]; then printf '%%s\n' '{"models":[]}'; exit 0; fi
 cat >/dev/null
 echo turn >> "$0.calls"
 printf '%%s\n' '{"type":"thread.started","thread_id":"stub-session"}'
@@ -372,7 +373,7 @@ func manualReviewStubVerdict(t *testing.T, calls, verdict, reason string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'codex-cli 1.0.0\\n'; exit 0; fi\ncat >/dev/null\necho turn >> \"$0.calls\"\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'codex-cli 1.0.0\\n'; exit 0; fi\nif [ \"$*\" = \"debug models\" ]; then printf '%%s\\n' '{\"models\":[]}'; exit 0; fi\ncat >/dev/null\necho turn >> \"$0.calls\"\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
 	if err := os.WriteFile(strings.TrimSuffix(calls, ".calls"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
