@@ -698,22 +698,53 @@ func (w *Runtime) ActiveContractRequirements(ctx context.Context, sessionID stri
 // until the report fits the tool answer. The status and every count stay
 // whole; what is no longer listed is counted in MoreFindings and MoreUnknown.
 func boundedConformanceJSON(report ArchitectureConformance) (json.RawMessage, error) {
+	shown := func() (int, int, int, int) {
+		return len(report.Findings), len(report.Unknown), len(report.Sync), len(report.UnownedSample)
+	}
+	f0, u0, s0, o0 := shown()
 	for {
-		raw, err := BoundedArchitectureJSON(report, "fix the reported findings first")
-		if !errors.Is(err, projectcontext.ErrBudget) || len(report.Findings)+len(report.Unknown)+len(report.UnownedSample) == 0 {
+		f, u, sy, o := shown()
+		report.Omitted = conformanceOmitted(f0-f, u0-u, s0-sy, o0-o)
+		raw, err := BoundedArchitectureJSON(report, "the summary alone is too large")
+		if !errors.Is(err, projectcontext.ErrBudget) || f+u+sy+o == 0 {
 			return raw, err
 		}
+		// Summary first: the status and every count stay; the lists are
+		// cut, the least telling first, and the answer says how many.
 		switch {
 		case len(report.Unknown) > 0:
 			keep := len(report.Unknown) / 2
 			report.MoreUnknown += len(report.Unknown) - keep
 			report.Unknown = report.Unknown[:keep]
-		case len(report.Findings) > 0:
+		case len(report.UnownedSample) > 0:
+			report.UnownedSample = report.UnownedSample[:len(report.UnownedSample)/2]
+		case len(report.Sync) > 0:
+			report.Sync = report.Sync[:len(report.Sync)/2]
+		default:
 			keep := len(report.Findings) / 2
 			report.MoreFindings += len(report.Findings) - keep
 			report.Findings = report.Findings[:keep]
-		default:
-			report.UnownedSample = nil
 		}
 	}
+}
+
+// conformanceOmitted is the omitted line of a cut answer, "" when nothing
+// was cut.
+func conformanceOmitted(findings, unknown, sync, unowned int) string {
+	var parts []string
+	add := func(n int, one, many string) {
+		if n == 1 {
+			parts = append(parts, "1 "+one)
+		} else if n > 1 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, many))
+		}
+	}
+	add(findings, "finding", "findings")
+	add(unknown, "unchecked file", "unchecked files")
+	add(sync, "out-of-date statement", "out-of-date statements")
+	add(unowned, "unowned file name", "unowned file names")
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Left out to fit the answer: " + strings.Join(parts, ", ") + ". The status and counts are complete; fix the findings shown and check again to see the rest."
 }

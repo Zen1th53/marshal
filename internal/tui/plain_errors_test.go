@@ -261,6 +261,7 @@ func TestMarshalPlanningChangeReasonVisibleInActivityHostAndWeb(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	defer w.Close()
 	w.workDir = t.TempDir()
+	w.state.Goal = model.GoalContract{ID: "GOAL-planning", DesiredOutcome: "Plan the notes"}
 	w.planning.Store(true)
 	reason := "the content of project file planning-notes.md changed while the planning context was being read"
 	err := w.marshalMCPLaunchFailed(t.Context(), "codex", projectcontext.ChangedBecause("planning file read", reason))

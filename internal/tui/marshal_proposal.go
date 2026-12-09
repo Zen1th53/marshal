@@ -554,6 +554,19 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	if w.permissions.runProposals == nil {
 		w.permissions.runProposals = map[string]marshalProposal{}
 	}
+	if p.action == "approve-task" {
+		// One question per approval. The run's state revision moves while
+		// the first question waits (the pause is saved), and asking again
+		// under the new revision made the Marshal answer twice: the second
+		// answer found the approval already decided, expired, and showed as
+		// "The Marshal turned down /marshal approve-task".
+		for _, open := range w.permissions.runProposals {
+			if open.action == "approve-task" && open.id == p.id {
+				w.permissions.mu.Unlock()
+				return nil
+			}
+		}
+	}
 	// Scope and Reason are plain sentences for the operator; every technical
 	// value (IDs, revisions, digests) goes to Detail, which is never rendered.
 	scope, reason := marshalRunProposalPopupText(p, run)

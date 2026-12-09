@@ -51,6 +51,12 @@ func TestBoardPlanningAfterAccept(t *testing.T) {
 		t.Fatalf("before the Accept:\n%s", got)
 	}
 	w.planning.Store(true) // what browserAccepted sets
+	if w.planningNow(true, model.GoalContract{}) {
+		t.Fatal("an Accept with no goal on record says the Marshal is planning the tasks")
+	}
+	w.mu.Lock()
+	w.state.Goal = model.GoalContract{ID: "GOAL-accepted", DesiredOutcome: "Document the API"}
+	w.mu.Unlock()
 	got := frame()
 	if strings.Contains(got, " READY ") || !strings.Contains(got, " PLANNING ") {
 		t.Fatalf("after the Accept:\n%s", got)
@@ -58,6 +64,9 @@ func TestBoardPlanningAfterAccept(t *testing.T) {
 	if w.planningNow(false, model.GoalContract{}) || w.planning.Load() {
 		t.Fatal("the planning state outlived the run's start")
 	}
+	w.mu.Lock()
+	w.state.Goal = model.GoalContract{}
+	w.mu.Unlock()
 	if got := frame(); !idleBeforePlannerReady(got) {
 		t.Fatalf("after the run started and closed:\n%s", got)
 	}

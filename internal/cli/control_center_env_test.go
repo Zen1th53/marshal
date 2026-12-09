@@ -14,12 +14,13 @@ import (
 	"github.com/Zen1th53/marshal/internal/update"
 )
 
-// The launcher's MARSHAL_CLOUD_ENDPOINT=off and MARSHAL_NO_UPDATE_CHECK reach
+// The launcher's MARSHAL_CLOUD_ENDPOINT=off, MARSHAL_NO_UPDATE_CHECK and
+// MARSHAL_WEB_OPEN=0 (macOS trial: the browser wording said "opened") reach
 // the control centre when it starts. Without -e a tmux server already
 // running starts the child with its own environment.
 func TestControlCentreLaunchCarriesLauncherOptOuts(t *testing.T) {
-	if strings.Join(tmux.LauncherEnvKeys, ",") != cloud.EnvEndpoint+","+update.DisableEnv {
-		t.Fatalf("tmux.LauncherEnvKeys = %v, want the cloud endpoint and update-check opt-outs", tmux.LauncherEnvKeys)
+	if strings.Join(tmux.LauncherEnvKeys, ",") != cloud.EnvEndpoint+","+update.DisableEnv+","+tmux.WebOpenEnv {
+		t.Fatalf("tmux.LauncherEnvKeys = %v, want the cloud endpoint, update-check and browser opt-outs", tmux.LauncherEnvKeys)
 	}
 	stubLiveCentre(t)
 	dir := t.TempDir()
@@ -41,6 +42,7 @@ esac
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX_LAUNCH", "1")
 	t.Setenv(cloud.EnvEndpoint, "off")
 	t.Setenv(update.DisableEnv, "1")
+	t.Setenv(tmux.WebOpenEnv, "0")
 	repo := cliRepo(t)
 	var stdout, stderr bytes.Buffer
 	if code := Execute(context.Background(), repo.Path(), []string{"init"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
@@ -60,7 +62,7 @@ esac
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.HasPrefix(line, "new-session"+" ") {
-			if !strings.Contains(line, " -e MARSHAL_CLOUD_ENDPOINT=off -e MARSHAL_NO_UPDATE_CHECK=1 ") {
+			if !strings.Contains(line, " -e MARSHAL_CLOUD_ENDPOINT=off -e MARSHAL_NO_UPDATE_CHECK=1 -e MARSHAL_WEB_OPEN=0 ") {
 				t.Fatalf("%s did not carry the launcher's opt-outs:\n%s", "new-session", line)
 			}
 			return

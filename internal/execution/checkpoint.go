@@ -79,6 +79,7 @@ func (ce *CheckpointEngine) CaptureCheckpoint(ctx context.Context, runID, taskID
 	if err := copyDir(ce.projectRoot, cpDir, []string{".git", statepath.DirName, statepath.OtherDirName}); err != nil {
 		return CheckpointRecord{}, fmt.Errorf("%w: failed to snapshot directory: %v", ErrCheckpointFailed, err)
 	}
+	ce.shareWithPrevious(cpID)
 	snapshotDigest, err := digestSnapshot(cpDir)
 	if err != nil {
 		return CheckpointRecord{}, fmt.Errorf("%w: failed to digest snapshot: %v", ErrCheckpointFailed, err)

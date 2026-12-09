@@ -224,3 +224,42 @@ func TestEnsureRecoversHotRollbackJournal(t *testing.T) {
 		t.Fatalf("Query after recovery = %v", err)
 	}
 }
+
+// A task checkout's index goes when the checkout goes. Six merged tasks on
+// Kubernetes left six ~180 MB copies under knowledge/worktrees.
+func TestWorktreeIndexPrunedWithItsCheckout(t *testing.T) {
+	root, _ := fixture(t)
+	state := filepath.Join(root, statepath.DirName)
+	if err := os.MkdirAll(state, 0700); err != nil {
+		t.Fatal(err)
+	}
+	open := func(name string) *Index {
+		t.Helper()
+		tree := filepath.Join(state, "worktrees", name)
+		git(t, root, "worktree", "add", "-b", name, tree, "HEAD")
+		index, err := OpenWorktree(tree, root, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := index.Ensure(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return index
+	}
+	merged := open("TASK-merged")
+	running := open("TASK-running")
+	keep := filepath.Join(state, "knowledge", "worktrees", "notes")
+	if err := os.MkdirAll(keep, 0700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "worktree", "remove", "--force", filepath.Join(state, "worktrees", "TASK-merged"))
+	open("TASK-next")
+	if _, err := os.Stat(filepath.Dir(merged.database)); !os.IsNotExist(err) {
+		t.Fatalf("the removed checkout's index stayed: %v", err)
+	}
+	for _, path := range []string{running.database, keep} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("pruning removed %s: %v", path, err)
+		}
+	}
+}

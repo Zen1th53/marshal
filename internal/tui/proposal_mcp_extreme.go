@@ -37,12 +37,18 @@ type proposalMCPState struct {
 	// revoked (it answers nothing), its open submissions kept for the
 	// launch that replaces it. Nil when no restart is in flight.
 	predecessor *proposalMCPPredecessor
+	// quitRead is set once the chat lease kept by the last quit
+	// (chatPredecessorFile) has been read into predecessor.
+	quitRead bool
 }
 
 // proposalMCPPredecessor is the identity of a retired Marshal chat lease.
+// quit marks the lease of a chat that Marshal's last quit kept for the
+// next start.
 type proposalMCPPredecessor struct {
 	id, owner, provider string
 	at                  time.Time
+	quit                bool
 }
 
 // proposalMCPRebindWindow bounds how long a restarted chat's submissions
@@ -61,8 +67,11 @@ type proposalMCPLease struct {
 	dir                          *briefingDir
 	active, revoked              bool
 	native                       bool // bound to the Board's native chat, not a tmux pane
-	cleanup                      func()
-	cleanupOnce                  sync.Once
+	// kept is set on the chat lease a quit retires: its open submissions
+	// stay for the chat the next start resumes (chatPredecessorFile).
+	kept        bool
+	cleanup     func()
+	cleanupOnce sync.Once
 }
 type proposalMCPSubmission struct {
 	SubmissionID string          `json:"submission_id"`
@@ -295,7 +304,7 @@ func (w *Workspace) revokeProposalLease(l *proposalMCPLease) {
 	if w.proposalMCP.active == l {
 		w.proposalMCP.active = nil
 	}
-	if w.store != nil {
+	if w.store != nil && !l.kept {
 		_ = w.store.ExpireMCPLaunch(context.Background(), w.projectID, l.id)
 	}
 	delete(w.proposalMCP.leases, l.dir)
@@ -323,6 +332,7 @@ func (w *Workspace) closeProposalMCP() {
 func (w *Workspace) shutdownProposalMCP() {
 	w.proposalMCP.mu.Lock()
 	w.proposalMCP.closed = true
+	w.keepChatLeaseForRestartLocked()
 	if pred := w.proposalMCP.predecessor; pred != nil && w.store != nil {
 		_ = w.store.ExpireMCPLaunch(context.Background(), w.projectID, pred.id)
 	}
@@ -745,9 +755,15 @@ func (w *Workspace) staleProposalMCP(id string) bool {
 			w.proposalMCP.mu.Lock()
 			l := w.proposalMCP.active
 			active := l != nil && l.id == p.Launch && w.validateProposalLease(l) == nil
+			pred := w.quitPredecessorLocked()
 			w.proposalMCP.mu.Unlock()
 			if active {
 				return false
+			}
+			if pred != nil && pred.id == p.Launch {
+				// The chat a quit kept: its submissions wait for the
+				// resumed chat (takeRebindSourceLocked), not expired here.
+				return true
 			}
 			_ = w.store.ExpireMCPLaunch(context.Background(), w.projectID, p.Launch)
 		}

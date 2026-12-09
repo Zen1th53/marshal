@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -274,6 +275,10 @@ func (s *MarshalService) cleanupDeliveredRun(ctx context.Context, runID string, 
 		if _, err := gitMarshal(ctx, s.Repository, "update-ref", "-d", branch, tip); err != nil {
 			failed(branch, "it changed while Marshal was removing it", err)
 		}
+	}
+	if s.runtime != nil {
+		// The removed task checkouts' search indexes go with them.
+		projectknowledge.PruneWorktreeIndexes(s.runtime.layout.RuntimeDir)
 	}
 	return errors.Join(failures...)
 }

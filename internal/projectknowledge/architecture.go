@@ -63,6 +63,7 @@ func OpenWorktree(root, ownerRoot, ownerState string) (*Index, error) {
 	if err != nil || a != b {
 		return nil, ErrBinding
 	}
+	PruneWorktreeIndexes(ownerState)
 	sum := sha256.Sum256([]byte(abs))
 	index := &Index{root: abs, state: owner.state, database: filepath.Join(ownerState, "knowledge", "worktrees", hex.EncodeToString(sum[:]), "index-v1.db"), seedRoot: filepath.Dir(owner.database)}
 	if err := index.safeState(); err != nil {
@@ -175,4 +176,47 @@ func (i *Index) ArchitectureContext(ctx context.Context, maxBytes int) (Architec
 		return Architecture{}, ErrStale
 	}
 	return out, nil
+}
+
+// PruneWorktreeIndexes removes the disposable index of every task checkout
+// that no longer exists. Each task worktree's index is a full copy of the
+// project's (about 180 MB on Kubernetes) named by the checkout's path, and
+// nothing removed it with the checkout: six merged tasks left six copies.
+// A checkout that still exists (worktrees/<id> or branches/<id>, one or two
+// levels deep) keeps its index; anything else under knowledge/worktrees that
+// is not such an index directory is left alone.
+func PruneWorktreeIndexes(ownerState string) int {
+	state, err := filepath.EvalSymlinks(ownerState)
+	if err != nil {
+		return 0
+	}
+	dir := filepath.Join(state, "knowledge", "worktrees")
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) == 0 {
+		return 0
+	}
+	live := map[string]bool{}
+	for _, base := range []string{"worktrees", "branches"} {
+		for _, pattern := range []string{"*", filepath.Join("*", "*")} {
+			matches, _ := filepath.Glob(filepath.Join(state, base, pattern))
+			for _, path := range matches {
+				sum := sha256.Sum256([]byte(path))
+				live[hex.EncodeToString(sum[:])] = true
+			}
+		}
+	}
+	removed := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() || len(name) != sha256.Size*2 || live[name] {
+			continue
+		}
+		if _, err := hex.DecodeString(name); err != nil {
+			continue
+		}
+		if os.RemoveAll(filepath.Join(dir, name)) == nil {
+			removed++
+		}
+	}
+	return removed
 }

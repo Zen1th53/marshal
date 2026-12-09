@@ -4,11 +4,15 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // proposalMCPRebind is one restarted Marshal chat taken over by the launch
@@ -63,6 +67,7 @@ func (w *Workspace) takeRebindSourceLocked(l *proposalMCPLease) (superseded *pro
 			_ = w.store.ExpireMCPLaunch(context.Background(), w.projectID, id)
 		}
 	}
+	w.quitPredecessorLocked()
 	if old := w.proposalMCP.active; old != nil && old != l {
 		old.planning = nil
 		if old.planningCancel != nil {
@@ -78,7 +83,12 @@ func (w *Workspace) takeRebindSourceLocked(l *proposalMCPLease) (superseded *pro
 	}
 	if pred := w.proposalMCP.predecessor; pred != nil {
 		w.proposalMCP.predecessor = nil
-		if superseded == nil && pred.provider == l.provider && time.Since(pred.at) < proposalMCPRebindWindow {
+		window := proposalMCPRebindWindow
+		if pred.quit {
+			window = proposalMCPQuitRebindWindow
+			w.removeChatPredecessor()
+		}
+		if superseded == nil && pred.provider == l.provider && time.Since(pred.at) < window {
 			from = pred
 		} else {
 			expire(pred.id)
@@ -187,4 +197,86 @@ func (w *Workspace) boardChatAuthorityBound() (bound, known bool) {
 	}
 	defer w.proposalMCP.mu.Unlock()
 	return w.liveProposalLaunchIDLocked(false) != "", true
+}
+
+// chatPredecessorFile keeps the Marshal chat's lease across a quit. Quitting
+// while the chat waits on the owner (an architecture revision to Accept, a
+// requirements card) used to expire those submissions with the lease, so
+// the next start offered nothing and the resumed chat believed they still
+// waited. The quit now retires the chat lease the way an in-place restart
+// does and records it here; the chat the next start resumes takes its open
+// submissions over (takeRebindSourceLocked), under the same rules: same
+// provider, the old lease answers nothing, memory and decisions expire.
+const chatPredecessorFile = "chat-predecessor.json"
+
+// proposalMCPQuitRebindWindow bounds how long a quit chat's submissions wait
+// for the next start's chat.
+const proposalMCPQuitRebindWindow = 24 * time.Hour
+
+type savedChatPredecessor struct {
+	Launch   string    `json:"launch_id"`
+	Owner    string    `json:"owner_id"`
+	Provider string    `json:"provider"`
+	At       time.Time `json:"at"`
+}
+
+func (w *Workspace) chatPredecessorPath() string {
+	if w.runtime == nil || w.runtime.ProjectRoot() == "" {
+		return ""
+	}
+	return statepath.Path(w.runtime.ProjectRoot(), chatPredecessorFile)
+}
+
+// keepChatLeaseForRestartLocked runs under proposalMCP.mu as Marshal quits:
+// the live chat lease is marked kept, so revoking it leaves its open
+// submissions, and is recorded for the next start. Without a live chat, or
+// when the record cannot be written, nothing is kept and the quit expires
+// the submissions as before.
+func (w *Workspace) keepChatLeaseForRestartLocked() {
+	l := w.proposalMCP.active
+	if l == nil || l.revoked || !l.active || w.store == nil {
+		return
+	}
+	path := w.chatPredecessorPath()
+	if path == "" {
+		return
+	}
+	data, err := json.Marshal(savedChatPredecessor{Launch: l.id, Owner: l.owner, Provider: l.provider, At: time.Now().UTC()})
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	l.kept = true
+}
+
+// quitPredecessorLocked runs under proposalMCP.mu: once per process it reads
+// the chat lease the last quit kept into predecessor, and returns the
+// predecessor now (nil for none).
+func (w *Workspace) quitPredecessorLocked() *proposalMCPPredecessor {
+	if !w.proposalMCP.quitRead {
+		w.proposalMCP.quitRead = true
+		if path := w.chatPredecessorPath(); path != "" && w.proposalMCP.predecessor == nil {
+			var saved savedChatPredecessor
+			if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &saved) == nil && saved.Launch != "" && saved.Provider != "" {
+				w.proposalMCP.predecessor = &proposalMCPPredecessor{id: saved.Launch, owner: saved.Owner, provider: saved.Provider, at: saved.At, quit: true}
+			}
+		}
+	}
+	return w.proposalMCP.predecessor
+}
+
+func (w *Workspace) removeChatPredecessor() {
+	if path := w.chatPredecessorPath(); path != "" {
+		_ = os.Remove(path)
+	}
 }

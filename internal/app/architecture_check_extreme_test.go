@@ -268,3 +268,25 @@ func TestUnreadableArchitectureFailsTheAutoBrief(t *testing.T) {
 		t.Fatalf("Manual brief: %v %q", err, bc.ArchitectureContext)
 	}
 }
+
+// A cut answer says how much it left out, so the Marshal knows the lists
+// are not the whole report.
+func TestConformanceToolAnswerStatesWhatItLeftOut(t *testing.T) {
+	report := ArchitectureConformance{Status: archconform.Partial, UnownedFiles: 400}
+	for i := 0; i < 200; i++ {
+		long := strings.Repeat("deep/", 20) + strconv.Itoa(i) + ".py"
+		report.Unknown = append(report.Unknown, archconform.Finding{Kind: archconform.KindUnread, File: long, Part: "core", Reason: "not parsed"})
+		report.UnownedSample = append(report.UnownedSample, long)
+	}
+	raw, err := boundedConformanceJSON(report)
+	if err != nil || len(raw) > 10<<10 {
+		t.Fatalf("answer of %d bytes: %v", len(raw), err)
+	}
+	var got ArchitectureConformance
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.UnownedFiles != 400 || len(got.Unknown)+got.MoreUnknown != 200 || !strings.Contains(got.Omitted, "unchecked files") {
+		t.Fatalf("answer = unowned %d, unknown %d+%d, omitted %q", got.UnownedFiles, len(got.Unknown), got.MoreUnknown, got.Omitted)
+	}
+}

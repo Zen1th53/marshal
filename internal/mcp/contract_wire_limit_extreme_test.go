@@ -45,3 +45,19 @@ func TestContractWireLimitAtCap(t *testing.T) {
 		t.Fatalf("one over limit: %+v", limit)
 	}
 }
+
+// The conformance answer the runtime bounds to 10 KiB of JSON reaches the
+// Marshal whole. Under the 4 KiB contract page budget the 38-part Django
+// check (about 7 KB) was refused as "too large to return".
+func TestArchitectureConformanceAnswerFitsItsWire(t *testing.T) {
+	s := NewExtremeServer(nil, "marshal", "")
+	s.proposalCall = func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+		return json.Marshal(map[string]any{"status": "PARTIAL", "unknown": strings.Repeat(`a "quoted" path/`, (10<<10)/20)})
+	}
+	for _, tool := range []string{"marshal_architecture_conformance", "marshal_architecture_at", "marshal_architecture_history"} {
+		req := jsonRPCRequest{JSONRPC: "2.0", ID: 1, Method: "tools/call", Params: json.RawMessage(`{"name":"` + tool + `","arguments":{}}`)}
+		if resp := s.handleStdioRequest(t.Context(), req); resp.Error != nil {
+			t.Fatalf("%s: a bounded answer was refused: %+v", tool, resp.Error)
+		}
+	}
+}

@@ -17,10 +17,13 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
-const (
-	workspaceLargeFile = 8 << 20
-	workspaceScanTime  = 10 * time.Second
-)
+const workspaceLargeFile = 8 << 20
+
+// workspaceScanTime bounds one pass over the folder. A content digest that
+// hits it keeps the hashes it finished and starts another pass while each
+// pass makes progress (workspaceTreeDigest), so only a pass that hashes
+// nothing new, or maxDigestPasses of them, ends in the time limit.
+var workspaceScanTime = 10 * time.Second
 
 type workspaceLimits struct {
 	entries int

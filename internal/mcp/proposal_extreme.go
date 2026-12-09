@@ -111,6 +111,11 @@ func liveProposalTool(name string) bool {
 	}
 }
 
+// architectureWireBytes is the complete JSON-RPC frame budget of the
+// architecture inspection tools: their 10 KiB answer, escaped as tool text,
+// plus its summary line.
+const architectureWireBytes = 24 << 10
+
 func projectContractTool(name string) bool {
 	switch name {
 	case "marshal_project_contract_submit", "marshal_project_contract_receipt", "marshal_project_contract_inventory", "marshal_project_contract_read", "marshal_project_contract_context", "marshal_architecture_at", "marshal_architecture_history", "marshal_architecture_conformance":
