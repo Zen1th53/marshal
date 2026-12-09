@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Marshal does not study your project when it starts.** Opening Marshal no longer sizes, hashes or indexes a Git project, however large: the Board is usable at once and uses no CPU for it. The project index is built only when a function needs it (the architecture, the planner's project context read, a search or knowledge query), and the Board shows "Indexing this project" only while a build really runs. A search or knowledge query made before the index is ready says it is indexing, with progress, instead of answering as if the project were empty. The launch size check of a Git project is gone, so its "size check did not finish" notice is gone too; the size limits apply when a function reads the project files.
+
 ## 0.7.7
 
 - **Architecture review.** A **Full screen** control (key `f`, `Esc` leaves) fills the whole window with the map and its toolbar, in the Web Board and on its own. A one-part or small drawing opens at a readable size, centred. History lists the revision waiting for your Accept instead of saying none exist. Limit windows read "30d" or "5h", not "43200m".
