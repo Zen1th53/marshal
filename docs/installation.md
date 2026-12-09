@@ -15,8 +15,8 @@ Before installing Marshal, make sure your system has:
 
 - **Linux or macOS**: amd64 or arm64 (Apple Silicon) architecture. Workers in `-tags governed` builds need Linux (amd64 or arm64).
 - **Git**: Required for project initialization, branch management, and worktree isolation.
-- **tmux 3.3a or newer**: Required by `marshal` and `marshal tui` for window management and the docked chat.
-- **Provider CLIs**: Install and log into the AI agent tools you plan to use:
+- **tmux 3.3a or newer**: Required by `marshal` and `marshal tui` for window management and the docked chat. Check with `tmux -V`; Marshal refuses an older tmux and says so (Ubuntu 22.04 ships 3.2a).
+- **Provider CLIs**: Install and log into at least one of these AI agent tools before the first run (without one, the first screen says "No coding CLI is installed" and waits):
   - Claude Code (`claude`)
   - OpenAI Codex (`codex`)
   - OpenCode (`opencode`)
@@ -73,14 +73,17 @@ export PATH="$HOME/.local/bin:$PATH"
 ## Manual download
 
 Download the archive for your OS and CPU and `checksums.txt` from the same
-[GitHub release](https://github.com/Zen1th53/marshal/releases/latest). Select
+[GitHub release](https://github.com/Zen1th53/marshal/releases/latest). The
+archive is named `marshal_<version>_<os>_<cpu>.tar.gz`. Select
 `darwin` for macOS or `linux` for Linux, and `arm64` for ARM64 (including
-Apple Silicon) or `amd64` for x86-64. Release downloads ship with SHA-256
+Apple Silicon) or `amd64` for x86-64 (`uname -s` and `uname -m` show which you
+have; `x86_64` is `amd64`, `aarch64` is `arm64`). Release downloads ship with SHA-256
 checksums only, without detached signatures.
 
 Follow the [release INSTALL.md](https://github.com/Zen1th53/marshal/blob/main/release/INSTALL.md)
 to verify the archive before extracting it and install the binary on macOS or
-Linux. The same guide is included in the tarball.
+Linux. The same guide is included in the tarball. The binary can go in any
+directory on your `PATH`; `$HOME/.local/bin` is only the default.
 
 ## Building from Source
 
@@ -108,14 +111,16 @@ Check the installed version and verify runtime dependencies:
 # Display binary version, commit hash, and build timestamp
 marshal version
 
-# Inside a project: check Git, the project's state and its folders
+# Inside a project that is already set up: check Git, the project's state and its folders
 marshal doctor
 
 # Probe installed agent provider CLIs
 marshal doctor --probe-providers
 ```
 
-`marshal doctor` checks system prerequisites, repository layout, and project
+Run `marshal doctor` after the first `marshal` (or `marshal init`) in a project.
+Before that it prints `FAIL` and exits with 2, saying "Marshal isn't set up in
+this project yet"; that is expected. `marshal doctor` checks system prerequisites, repository layout, and project
 state. It runs Git version and worktree checks on the host and reports Git's
 diagnostic if either check fails. Add `--probe-providers` to check installed
 provider CLIs and versions. It prints one verdict (`PASS`, `DEGRADED` or

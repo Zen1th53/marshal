@@ -13,6 +13,8 @@ follow the run and review the architecture on the Board.
 
 ## Quick start
 
+First install and sign in to at least one coding CLI (Claude Code, Codex, OpenCode or Antigravity); Marshal needs Git, tmux 3.3a or newer and one of them (see [Installation](installation.md)).
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
 cd /path/to/project

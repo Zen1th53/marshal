@@ -45,6 +45,7 @@ Marshal requires an initialized, valid Git project before launching the runtime 
    ```bash
    marshal doctor
    ```
+   Run it after the first open. In a project that is not set up yet it prints `Verdict: FAIL` (exit code 2) and "Marshal isn't set up in this project yet. Run marshal here and it sets the project up."; that is expected.
 
 ---
 
@@ -95,8 +96,10 @@ Closing the terminal window does not stop a run: Marshal keeps running in its tm
 - Unfinished task branches remain in their temporary worktrees.
 
 After a crash or kill, run `marshal` again in the project. Recovery keeps the
-uncommitted work of interrupted builds in their checkouts and shows the paths
-on the Board, and it pins committed work. The interrupted task is queued to
+uncommitted work of interrupted builds in their checkouts and pins committed
+work. In Manual, the Board's Activity line for an interrupted build names the
+checkout (`interrupted work kept at …`); in Auto the Board does not list the
+path. The interrupted task is queued to
 build again. An Auto run then continues by itself; in Manual, confirm the next
 build when the Board offers it.
 
@@ -140,7 +143,7 @@ marshal logs <TASK-ID>
 marshal status
 ```
 
-`marshal doctor` prints one verdict for the project and one row per check:
+`marshal doctor` is for a project that is already set up (before the first `marshal` in a project it fails with "Marshal isn't set up in this project yet", which is expected). It prints one verdict for the project and one row per check:
 
 ```text
 MARSHAL Doctor Verdict: DEGRADED

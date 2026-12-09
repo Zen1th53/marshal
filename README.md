@@ -275,7 +275,7 @@ isolation test passes. Work continues while the host runs, even with both Boards
 Marshal is free and uses your own provider accounts where required. It keeps project state
 in `.marshal/`, which setup adds to `.git/info/exclude`.
 
-Run `marshal doctor` in your project to check local setup. To verify a provider with a model
+Run `marshal doctor` in your project, after the first `marshal` there, to check local setup. To verify a provider with a model
 call, press `4` on the Board, select the provider, then press `v` and `Enter`.
 
 From the source checkout, run `go build -o marshal ./cmd/marshal` for the default edition
