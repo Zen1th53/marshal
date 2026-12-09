@@ -1743,6 +1743,9 @@
   });
   $("aw-only").onclick = function () { awOnly = !awOnly; this.setAttribute("aria-pressed", String(awOnly)); awDraw(); };
   window.addEventListener("resize", awClose);
+  // An error in the message line stays until it is dismissed.
+  $("feedback").addEventListener("click", function () { if (this.className === "feedback bad") feedback("", ""); });
+  $("feedback").addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && this.className === "feedback bad") { e.preventDefault(); feedback("", ""); } });
   $("aw-views").addEventListener("scroll", function (event) {
     if (!awPopup || !awPopup.contains(event.target)) awClose();
   }, true);
@@ -3231,12 +3234,23 @@
     queuedChatFeedback = true;
   }
 
+  // A confirmation fades after four seconds; an error stays until the owner
+  // dismisses it (click or Enter on it) or a newer message replaces it.
   function feedback(kind, text) {
     queuedChatFeedback = false;
     var fb = $("feedback");
+    if (fb.fadeTimer) { clearTimeout(fb.fadeTimer); fb.fadeTimer = null; }
     fb.hidden = !text;
     fb.className = "feedback " + kind;
     fb.textContent = text || "";
+    fb.tabIndex = text && kind === "bad" ? 0 : -1;
+    fb.title = text && kind === "bad" ? "Click to dismiss" : "";
+    if (text && kind === "ok") {
+      fb.fadeTimer = setTimeout(function () {
+        fb.fadeTimer = null;
+        if (fb.textContent === text && fb.className === "feedback ok") feedback("", "");
+      }, 4000);
+    }
   }
 
   // refresh reads the frame now, so the next click has a fresh token.
