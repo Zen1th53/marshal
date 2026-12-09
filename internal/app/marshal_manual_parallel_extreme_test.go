@@ -374,3 +374,60 @@ func TestManualHandInKeepsAnotherTasksPause(t *testing.T) {
 		t.Fatalf("%s while the run is paused = %s", second, task.State)
 	}
 }
+
+// Two tasks with overlapping files build at the same time from the same base
+// and are merged one after the other: the second merge is re-checked against
+// the first and never silently overwrites it.
+func TestManualOverlappingBuildsMergedInTurnNeverOverwrite(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, first := manualOrderFixture(t, func() bool { return true })
+	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "GOAL-order"}
+	second, err := r.ManualOrder(ctx, service, envelope, first.RunID, "RUN-order-2", ManualOrder{Instructions: "Rewrite order-1.txt and create order-2.txt.", Files: []string{"order-1.txt", "order-2.txt"}})
+	if err != nil || second.RunID != first.RunID {
+		t.Fatalf("second order = %+v, %v", second, err)
+	}
+	m := manualParallelRun{t, ctx, r, service, first.RunID}
+	held := holdManualBuilds(service, first.TaskID, second.TaskID)
+	// order-2's worker also writes order-1.txt, differently.
+	inner := service.Drivers["codex"].(manualTestWorker).Governed
+	wrapped := inner
+	wrapped.Run = func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+		if req.Task.PlanTaskID == second.TaskID {
+			if err := os.WriteFile(filepath.Join(req.Worktree, "order-1.txt"), []byte("from order-2\n"), 0o600); err != nil {
+				return nil, err
+			}
+		}
+		return inner.Run(ctx, req)
+	}
+	service.Drivers = map[string]driver.Driver{"codex": manualTestWorker{wrapped}}
+	builtFirst := m.start("build", first.TaskID)
+	held.waitEntered(t, "build of "+first.TaskID)
+	builtSecond := m.start("build.skip-tests", second.TaskID)
+	held.waitEntered(t, "build of "+second.TaskID)
+	held.free(first.TaskID)
+	held.free(second.TaskID)
+	for id, out := range map[string]<-chan string{first.TaskID: builtFirst, second.TaskID: builtSecond} {
+		if got := manualAnswer(t, "build of "+id, out); !strings.HasSuffix(got, "|<nil>") {
+			t.Fatalf("build of %s = %q", id, got)
+		}
+	}
+	if m.task(first.TaskID).BaseCommit != m.task(second.TaskID).BaseCommit {
+		t.Fatal("the two builds did not start from the same base")
+	}
+	if got := manualAnswer(t, "merge of "+first.TaskID, m.start("merge", first.TaskID)); !strings.Contains(got, "is merged") {
+		t.Fatalf("merge of %s = %q", first.TaskID, got)
+	}
+	got := manualAnswer(t, "merge of "+second.TaskID, m.start("merge", second.TaskID))
+	if task := m.task(second.TaskID); task.State == marshal.Merged {
+		t.Fatalf("the overlapping %s merged over %s without a re-check: %q", second.TaskID, first.TaskID, got)
+	}
+	run, err := service.Snapshot(ctx, first.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	integration := marshalGit(t, r.ProjectRoot(), "show", integrationBranch(first.RunID, run)+":order-1.txt")
+	if integration != "done" {
+		t.Fatalf("order-1.txt on the run's merged work = %q, want order-1's own work kept", integration)
+	}
+	t.Logf("second merge answered: %s", got)
+}
