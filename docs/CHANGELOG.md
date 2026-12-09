@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Task card.** `Enter` on a task row of the terminal Board's Run page now shows the whole task: instructions, acceptance criteria, check, rework asked for, branch, worktree and hand-in commit, the last step with its time, and the last review in the reviewer's words. Long cards scroll with `j`/`k`; `Esc` closes.
+- **Long chat orders.** An order or plan request you give in the chat is carried whole up to 24,000 bytes, line breaks included (it was cut at about 4 KB, and a plan request had to be one line). Over the limit Marshal refuses it, names the limit and sends nothing.
+
+- **Manual: the chat knows what you did on the Board.** Commands you type on the Board, with their answers, and every task state change reach the Marshal chat as one line each the next time it reads the run (`marshal_status` returns them as `board_events`, at most 20 with a count of earlier ones). The chat is told to read the run state before it answers how things stand, so it no longer says the run moved by itself or that you never ordered a step you gave on the Board.
+
 ## 0.7.5
 
 - **Restart.** Quitting Marshal while an architecture revision waits for Accept no longer withdraws it: after the next start the same revision is offered again, the confirmed requirements stay, and the planner chat resumes (within 24 hours), also when the chat window ends first. A draft left by a closed run resumes as the next goal's plan pack; if its project context read is missing, the planner re-reads it ("Marshal is re-reading the project context..."). `a` on the Board opens the revision that waits for Accept, not the previously accepted one.

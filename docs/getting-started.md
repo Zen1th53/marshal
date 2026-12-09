@@ -265,6 +265,12 @@ a task named `order-1` in the run for your goal, and a worker starts on it at
 once in its own Git worktree. Ask again and `order-2` joins the same run and
 builds side by side: orders do not wait for each other.
 
+An order may be long: up to 24,000 bytes of your text, with line breaks and
+file:line details, reaches the task whole. A longer one is refused with the
+limit named, and nothing is sent. On the Board, `r` and then `Enter` on the
+task's row shows its card: the instructions and acceptance criteria the
+worker got, where its work is and the last review.
+
 Press `F11` to go to the Board and watch: `r` opens the Run page with one row
 per worker. No provider check runs before the build. If a build cannot start,
 the chat's answer and the Board's *From you* line say why and what fixes it.
@@ -295,6 +301,14 @@ complete the review, it tells you it skipped the review and you can still
 merge the hand-in. If the review advises changes, the hand-in stays ready to merge. Ask for
 another build to apply the advice. If Marshal refuses the rebuild, the
 previous hand-in stays ready to merge.
+
+You can mix the chat and the Board freely. Every command you give on the
+Board, with its answer, and every change of a task's state (built, accepted
+or returned by review, merged, dropped, stopped) is written to a feed for the
+chat: one line each. Nothing is typed into the chat for you; the Marshal
+reads the feed when you ask it how things stand, through its `marshal_status`
+tool, which also returns the current state of every task. A long backlog
+arrives as its last 20 lines and a count of the earlier ones.
 
 ### 5. Ask for one function at a time
 
