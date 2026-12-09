@@ -270,7 +270,12 @@ test('Work says merged work waits on the integration branch until the run is del
   p.get('la-rows').closest = () => ({ hidden: false });
   frame.tasks = [{ id: 'T1', title: 'One', state: 'merged', files: '', writer: '', reviewer: '', note: '' }, { id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
   frame.plan.stages = [{ name: 'Build', state: 'current', note: '' }];
+  frame.top.reviewing = 1;
   p.renderWork(frame);
+  assert.equal(p.get('la-empty').textContent, 'No worker is building · 1 reviewing');
+  frame.top.reviewing = 0;
+  p.renderWork(frame);
+  assert.equal(p.get('la-empty').textContent, 'No worker is running.');
   assert.equal(p.get('work-merged-note').hidden, false);
   assert.match(p.get('work-merged-note').textContent, /integration branch.*until you deliver/);
   frame.tasks = [{ id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
