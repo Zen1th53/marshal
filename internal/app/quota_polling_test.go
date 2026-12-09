@@ -161,7 +161,7 @@ func TestExtraHomeNeverStandsInForDispatch(t *testing.T) {
 			close(release)
 		}
 	})
-	active := QuotaJob{Provider: "codex", Label: "~/.codex", Every: time.Hour, Timeout: time.Hour,
+	active := QuotaJob{Provider: "codex", Label: "~/.codex", Home: "/homes/a", Every: time.Hour, Timeout: time.Hour,
 		Read: func(ctx context.Context, _ time.Time) usage.Quota {
 			select {
 			case <-release:
@@ -169,7 +169,7 @@ func TestExtraHomeNeverStandsInForDispatch(t *testing.T) {
 			}
 			return usage.Quota{Known: true, AsOf: now, Windows: []usage.Window{{Label: "5h", LeftPercent: 80, ResetsAt: now.Add(time.Hour)}}}
 		}}
-	extra := QuotaJob{Provider: "codex", Account: "~/.codex-2", Label: "~/.codex-2", Every: time.Hour,
+	extra := QuotaJob{Provider: "codex", Account: "~/.codex-2", Label: "~/.codex-2", Home: "/homes/b", Every: time.Hour,
 		Read: func(context.Context, time.Time) usage.Quota {
 			return usage.Quota{Known: true, AsOf: now, Windows: []usage.Window{{Label: "5h", LeftPercent: 0, ResetsAt: now.Add(time.Hour)}}}
 		}}
@@ -177,18 +177,19 @@ func TestExtraHomeNeverStandsInForDispatch(t *testing.T) {
 	service.Start(t.Context())
 	t.Cleanup(service.Stop)
 	deadline := time.Now().Add(2 * time.Second)
-	for len(service.Quotas()) == 0 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
 	qs := service.Quotas()
-	if len(qs) != 1 || qs[0].Account != "~/.codex-2" {
-		t.Fatalf("snapshot = %+v", qs)
+	for (len(qs) != 2 || !qs[1].Known) && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+		qs = service.Quotas()
 	}
-	if q, ok := usage.DispatchQuota(qs, "codex"); ok {
-		t.Fatalf("dispatch quota is extra account %q (%v)", q.Account, q.Windows)
+	if len(qs) != 2 || qs[1].Account != extra.Account || !qs[1].Known {
+		t.Fatalf("snapshot = %+v, want both homes with the extra home's reading published", qs)
 	}
-	if got := usage.DispatchQuotas(qs); len(got) != 0 {
-		t.Fatalf("dispatch quotas = %+v", got)
+	if q, ok := usage.DispatchQuota(qs, "codex"); !ok || q.Label != active.Label || q.Known {
+		t.Fatalf("dispatch quota = %+v (%v), want the unread active home %q", q, ok, active.Label)
+	}
+	if got := usage.DispatchQuotas(qs); len(got) != 1 || got[0].Label != active.Label || got[0].Known {
+		t.Fatalf("dispatch quotas = %+v, want only the unread active home %q", got, active.Label)
 	}
 	if text, low := PlanQuotaText(qs, []string{"codex"}, 1, now); low || !strings.Contains(text, "codex limit unknown") {
 		t.Fatalf("plan text = %q, low %v", text, low)
@@ -197,9 +198,12 @@ func TestExtraHomeNeverStandsInForDispatch(t *testing.T) {
 		t.Fatalf("warned about the extra home: %q", notes)
 	}
 	close(release)
+	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if q, ok := usage.DispatchQuota(service.Quotas(), "codex"); ok && q.Account == "" {
-			return
+		if q, ok := usage.DispatchQuota(service.Quotas(), "codex"); ok && q.Label == active.Label {
+			if win, known := q.BindingAt(now); known && win.LeftPercent == 80 {
+				return
+			}
 		}
 		time.Sleep(time.Millisecond)
 	}
