@@ -31,8 +31,17 @@
 - Activity lines wrap instead of being cut off.
 - Web Board confirmations fade after four seconds. Errors stay until you
   dismiss them.
-- The Web Work page says that merged work waits on the run's integration branch
-  until you deliver.
+- The Web Work page says where merged work is: on the run's integration branch,
+  and which branch it is delivered to, when the last task is merged (Manual) or
+  after the final check (Auto).
+- Manual says after delivery: "Delivered without a final check: run your own
+  checks on the delivered commit."
+- When you type a `/marshal` command in the chat, the footer says to press F11
+  and type it on the Board.
+- The quit question says what keeps running when you detach: the planner, the
+  workers and the MCP server.
+- The review panel opens at the top, the hint scrolls to the control it names,
+  and the open-requests count includes review requests.
 - Architecture review fits a phone width, and a hint beside Submit says what is
   missing.
 - Work lanes count reviews.
