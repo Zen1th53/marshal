@@ -25,6 +25,17 @@
   the revision too.
 - On a first goal the Accept line says that `a` opens the review in the
   browser.
+- Closing a run without delivering also drops the architecture request held in
+  the running Board. Activity says "closed · not delivered · work on" the
+  branch, and the Now line wraps. `/marshal architecture` after a close adds
+  "Revision N was withdrawn when its run was closed; nothing is waiting for
+  your Accept."
+- The open requirements card is saved and comes back after a restart. When
+  Marshal's question is refused, the reply names the field and the limit.
+- Opening the architecture review is `a` everywhere; the Accept line says
+  "a opens it in the browser".
+- A moved check gives one note: "Moved the final check to X: Y could not do it".
+  A context re-read after Accept no longer says "Plan refused".
 - Plan approval is only mentioned when a plan approval really waits.
 - One architecture revision number is shown everywhere. A first revision reads
   "rev N · proposed". The Accept line reads "Accept the architecture (rev N)"
