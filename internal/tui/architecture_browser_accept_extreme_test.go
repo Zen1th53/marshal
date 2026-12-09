@@ -264,7 +264,7 @@ func TestBrowserAcceptRefusesSupersededContractPage(t *testing.T) {
 	draft := store.ProjectContractSubmission{Action: "project-contract", Contract: projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, Project: w.runtime.ProjectContractBinding(), ID: "hello-uz", Revision: 1, Purpose: "Newer summary", Components: []projectcontext.Component{{ID: "cli", Responsibility: "Print", Paths: []string{"main.go"}}}, Invariants: []string{"none"}, Required: []projectcontext.MemoryRef{}, ReviewedInventoryDigest: inventory.CompletenessDigest}}
 	child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": "newer", "proposal": draft}, true)
 	stale := json.RawMessage(`{"architecture_id":"a","revision":1,"digest":"` + strings.Repeat("a", 64) + `","architecture":{"source_contract":{"id":"hello-uz","revision":1,"digest":"older-digest"}}}`)
-	if err := w.beforeBrowserAccept()(t.Context(), stale); err == nil || !strings.Contains(err.Error(), "newer project summary") {
+	if err := w.beforeBrowserAccept()(t.Context(), stale); err == nil || !(strings.Contains(err.Error(), "newer project summary") || strings.Contains(err.Error(), "was withdrawn before it was accepted")) {
 		t.Fatalf("Accept of a superseded contract page: %v", err)
 	}
 	if c, err := w.readPendingContract(t.Context()); err != nil || c == nil {
@@ -494,6 +494,40 @@ func TestContractSubmitBindsAnOmittedProject(t *testing.T) {
 // revision, not the accepted page, and its Accept binds that revision so the
 // Marshal's allow makes it current. A revision that does not name what it
 // supersedes could never be accepted, so its submit is refused and says why.
+// startReviewAfterWorkspacePreparation opens the test's own review of the
+// pending contract. A submitted contract also makes the workspace prepare that
+// same review in the background for its decision card (through the guarded
+// marshalArchitectureBound path, which never runs two at once). A direct start
+// here can meet that preparation's lease, so the test lets it finish and closes
+// the review it left before taking the lease itself.
+func startReviewAfterWorkspacePreparation(t *testing.T, w *Workspace) *app.ArchitectureReviewSession {
+	t.Helper()
+	m := w.marshalSession()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		m.mu.Lock()
+		starting, prepared := m.architectureStarting, m.architecture
+		m.architecture = nil
+		m.mu.Unlock()
+		if prepared != nil {
+			_ = prepared.Close()
+			<-prepared.Done
+		}
+		if !starting {
+			session, err := w.startArchitectureReviewSession(t.Context(), w.runtime, "codex", "")
+			if err == nil {
+				return session
+			}
+			if !errors.Is(err, app.ErrRuntimeOwned) || time.Now().After(deadline) {
+				t.Fatal(err)
+			}
+		} else if time.Now().After(deadline) {
+			t.Fatal("the workspace kept preparing a review")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestBrowserReviewShowsPendingRevisionOfAcceptedContract(t *testing.T) {
 	w, _, cfg := liveMCPFixture(t)
 	child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
@@ -518,10 +552,7 @@ func TestBrowserReviewShowsPendingRevisionOfAcceptedContract(t *testing.T) {
 			t.Fatalf("no receipt for %s: %v", submission, err)
 		}
 		digest := answer.Contract.Digest
-		session, err := w.startArchitectureReviewSession(t.Context(), w.runtime, "codex", "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		session := startReviewAfterWorkspacePreparation(t, w)
 		defer func() { _ = session.Close(); <-session.Done }()
 		location, err := url.Parse(session.URL)
 		if err != nil {

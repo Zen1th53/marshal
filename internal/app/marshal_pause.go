@@ -119,6 +119,10 @@ func integrationTaskID(runID string, run marshal.Run) string {
 	}
 	return "TASK-" + runID + "-integration"
 }
+
+// IntegrationBranch is the branch that holds a run's merged work.
+func IntegrationBranch(runID string, run marshal.Run) string { return integrationBranch(runID, run) }
+
 func integrationBranch(runID string, run marshal.Run) string {
 	if run.ArtifactRevision > 0 {
 		return fmt.Sprintf(statepath.RefName+"/%s/r%d/integration", runID, run.ArtifactRevision)

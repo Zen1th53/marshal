@@ -157,6 +157,8 @@ type boardVisual struct {
 	docked bool
 	// chatKeys is set while the docked chat, not the Board, has the keyboard.
 	chatKeys bool
+	// chatSlash is set while the chat's input holds a /marshal command.
+	chatSlash bool
 	// launchProgress is the completed startup checks line shown under the
 	// opening wordmark while the launch check still runs (empty before any
 	// check finishes).
@@ -734,6 +736,16 @@ type footerSpan struct {
 	id     string
 }
 
+// chatKeysNote is the footer text while the keys go to the chat; with a /marshal command in the chat's
+// input it says instead that the Board runs it.
+func (v boardVisual) chatKeysNote(dash string) string {
+	if v.chatSlash {
+		// A /marshal line typed in the chat: this replaces the generic hint.
+		return "/marshal runs on the Board: press F11, then type it there"
+	}
+	return "keys go to the chat " + dash + " F11 for the Board"
+}
+
 // footerSpans is footer with the cells each hint takes. The hints are
 // v.hints, each written as its key and its registry Hint, and every one is a
 // button for its action. The run's note or stop notice leads; a status line
@@ -748,7 +760,7 @@ func (v boardVisual) footerSpans(w int) (string, []footerSpan) {
 		if v.theme == nil || v.theme.Unicode {
 			dash = "—"
 		}
-		return v.strong(PadCell(" keys go to the chat "+dash+" F11 for the Board", w)), nil
+		return v.strong(PadCell(" "+v.chatKeysNote(dash), w)), nil
 	}
 	type item = hintItem
 	var items []item

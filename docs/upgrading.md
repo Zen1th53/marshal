@@ -1,5 +1,17 @@
 # Upgrading
 
+## Upgrading to 0.7.3
+
+- `marshal doctor` words its verdict differently. In a project Marshal has not
+  set up yet, it prints NOT SET UP (the exit code is still 2). A missing CLI
+  (Codex and OpenCode too) shows NOT_INSTALLED and does not change the verdict. It also
+  checks tmux 3.3a or newer; `--verbose` shows the optional rows.
+- While the run waits for your Accept, or while a worker builds, `/marshal close`
+  only says what is going on. Type it a second time to close without
+  delivering.
+- With no coding CLI installed, the first screen lists the supported CLIs. Press
+  `r` to check again, Enter to go on to the Board, or `q` to quit.
+
 ## Upgrading to 0.7.2
 
 - In default Auto, review and accept any architecture revision that Marshal

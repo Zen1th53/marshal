@@ -17,6 +17,14 @@ separate Git worktrees, and you follow the run and review the architecture on th
 
 </div>
 
+## New in v0.7.3
+
+- `/marshal close` always answers, and a second close closes without delivering.
+- Auto says what it is waiting for and keeps building while delivery waits for your Accept.
+- Without a coding CLI, the first run shows one clear install screen. `marshal doctor` says
+  NOT SET UP before a project is set up.
+- Old decision cards no longer hide the live one, and Activity lines wrap.
+
 ## New in v0.7.2
 
 - If Marshal is killed, run `marshal` again in the project. Uncommitted work of interrupted builds
@@ -40,7 +48,7 @@ separate Git worktrees, and you follow the run and review the architecture on th
   guarantees. Delivery still requires your architecture acceptance and a passing final check.
 - Chat leaves out internal memory requests, and ordinary messages are excluded from memory suggestions.
 
-[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md)
+[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md)
 
 ## Quick start
 
@@ -146,7 +154,7 @@ Rules for this job:
 </details>
 
 <p align="center">
-  <img src=".github/assets/web-work.png" alt="Marshal Web Board showing run stages, four tasks marked building, and three active Codex and Claude Code workers." width="100%">
+  <img src=".github/assets/web-work.png" alt="Marshal v0.7.2 Web Board Work page for an inventory project: run stages, five tasks (two building, one in review, one sent back for rework, one waiting on its dependencies) and the Claude workers running them." width="100%">
 </p>
 
 ## Architecture from code
@@ -239,15 +247,15 @@ where you can inspect, comment on, and accept the proposal.
 <table>
   <tr>
     <td width="40%">
-      <img src=".github/assets/web-team.png" alt="Team view showing provider roles, models, reported quota windows, and reset times." width="100%">
+      <img src=".github/assets/web-team.png" alt="Team view showing the Claude Marshal and worker, agy and OpenCode workers, a Codex worker at its limit, with models, readiness checks, reported quota windows and reset times." width="100%">
       <br><sub><b>Team</b> · Roles and provider limits</sub>
     </td>
     <td width="40%">
-      <img src=".github/assets/web-architecture.png" alt="Architecture review showing proposed parts grouped by area, dependency arrows, and an Accept architecture button." width="100%">
+      <img src=".github/assets/web-architecture.png" alt="Architecture review of the inventory package showing new parts (alerts, bulk, export, stock, items) with dependency arrows, and the Accept architecture button." width="100%">
       <br><sub><b>Architecture</b> · Proposal diagram, comments, and acceptance</sub>
     </td>
     <td width="20%">
-      <img src=".github/assets/web-phone.png" alt="Work view at phone width showing task progress and bottom navigation." width="100%">
+      <img src=".github/assets/web-phone.png" alt="Work page at phone width showing run status, provider limits, stage filters and the task list with building, rework, in review and waiting states." width="100%">
       <br><sub><b>Mobile</b> · Task progress</sub>
     </td>
   </tr>
@@ -281,6 +289,23 @@ call, press `4` on the Board, select the provider, then press `v` and `Enter`.
 From the source checkout, run `go build -o marshal ./cmd/marshal` for the default edition
 or `go build -tags governed -o marshal ./cmd/marshal` for the governed edition. The governed
 edition adds OS confinement and runs workers on Linux. [Installation and source builds](docs/installation.md)
+
+### Installer options and what it changes
+
+By default the installer puts `marshal` in `~/.local/bin`, adds that folder to `PATH` with one line in
+your shell's startup file (only when it is not on `PATH` already), checks Git and tmux, and registers
+the anonymous install count (telemetry). It never installs a coding CLI and never runs `sudo` without a
+terminal to answer. Set these variables in front of `sh` to change that:
+
+| Variable | Effect | Default |
+|---|---|---|
+| `MARSHAL_INSTALL_DIR` | folder for the `marshal` binary | `$HOME/.local/bin` |
+| `MARSHAL_VERSION` | release tag to install, for example `v0.7.3` | latest release |
+| `MARSHAL_NO_MODIFY_PATH=1` | leave shell startup files alone and print the `PATH` line instead | edit the file |
+| `MARSHAL_INSTALL_DEPS=0` | only report a missing Git or tmux, never install it | install it |
+| `MARSHAL_INSTALL_YES=1` | answer yes to the installer's questions (still no `sudo` without a terminal) | ask |
+| `MARSHAL_INSTALL_NONINTERACTIVE` | any value: never ask, print the commands instead (also set when `CI` is) | ask on a terminal |
+| `MARSHAL_CLOUD_ENDPOINT=off` | skip the install count and save telemetry as disabled | register |
 
 ### Telemetry
 

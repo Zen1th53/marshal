@@ -46,5 +46,13 @@ func (r *Runtime) bindArchitectureAcceptance(ctx context.Context, state []byte, 
 		status.Accepted = same || later
 	}
 	status.OwnerAccepted = owner && !status.Accepted
+	status.ContractRevision = src.Revision
+	if !status.Accepted && !status.OwnerAccepted {
+		note, err := r.WithdrawnReviewNote(ctx, src.ID, src.Revision, src.Digest)
+		if err != nil {
+			return err
+		}
+		status.Withdrawn, status.WithdrawnNote = note != "", note
+	}
 	return nil
 }

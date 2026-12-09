@@ -96,11 +96,18 @@ func (w *Workspace) tellMarshalDraftRejected(text string) {
 
 const draftRefusalPrefix = "Marshal can't offer plan approval"
 
+// draftContextReread reports whether a draft refusal only means the project
+// context changed (an Accept applied it, for one) and the planner re-reads
+// it and resubmits by itself.
+func draftContextReread(reason string) bool {
+	return strings.Contains(reason, "REQUIRED_CONTEXT_CHANGED")
+}
+
 func draftRefusalActivity(reason string) string {
 	switch {
 	case strings.Contains(reason, "opencode reported no current model"):
 		return draftRefusalPrefix + " because OpenCode has no worker model configured."
-	case strings.Contains(reason, "REQUIRED_CONTEXT_CHANGED"):
+	case draftContextReread(reason):
 		// The planner re-reads the context and resubmits by itself; this is
 		// not a refusal the owner has to act on.
 		return "Marshal is re-reading the project context before it offers plan approval."

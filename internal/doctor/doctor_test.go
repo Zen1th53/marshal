@@ -61,7 +61,7 @@ func TestDefaultCheckDoesNotProbeOptionalProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: func(name string) (string, error) {
-		if name == "git" || name == "bwrap" {
+		if name == "git" || name == "bwrap" || name == "tmux" {
 			return availableTools(name)
 		}
 		if name == "/usr/bin/sandbox-exec" && workerlaunch.OSConfinement {
@@ -91,8 +91,8 @@ func TestMissingCodexAndBwrapAreDegraded(t *testing.T) {
 		}
 		return availableTools(name)
 	}})
-	if report.Verdict != Degraded || report.Check("codex").Verdict != Degraded {
-		t.Fatalf("report = %#v", report)
+	if row := report.Check("codex"); row.Verdict != NotInstalled || !strings.Contains(row.Detail, "npm i -g @openai/codex") {
+		t.Fatalf("codex = %#v", row)
 	}
 	if !workerlaunch.OSConfinement || runtime.GOOS == "darwin" {
 		if report.Check("bwrap").Verdict != Optional {
@@ -280,6 +280,9 @@ func successfulProbe(_ context.Context, path string, args ...string) (string, er
 	if filepath.Base(path) == "codex" && len(args) > 0 && args[0] == "exec" {
 		return "--json --sandbox --ephemeral --ignore-user-config --cd", nil
 	}
+	if filepath.Base(path) == "tmux" {
+		return "tmux 3.4", nil
+	}
 	return filepath.Base(path) + " 1.0", nil
 }
 
@@ -377,11 +380,20 @@ func TestProbeMCPProviders(t *testing.T) {
 func TestDoctorBeforeInitIsPlain(t *testing.T) {
 	repo := doctorRepo(t)
 	report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
-	if report.Verdict != Fail {
-		t.Fatalf("verdict = %s", report.Verdict)
+	if report.Verdict != Fail || !report.NotSetUp {
+		t.Fatalf("verdict = %s, not set up = %v", report.Verdict, report.NotSetUp)
 	}
 	text := report.FormattedText()
-	if !strings.Contains(text, notSetUpText) || strings.Count(text, "[FAIL]") != 1 {
+	if !strings.HasPrefix(text, "MARSHAL Doctor Verdict: NOT SET UP\n") {
+		t.Fatalf("a project not set up yet is not a FAIL verdict:\n%s", text)
+	}
+	if strings.Contains(text, "egm_") {
+		t.Fatalf("optional EGM rows are noise for a new user:\n%s", text)
+	}
+	if verbose := (Report{Verdict: report.Verdict, Results: report.Results, NotSetUp: true, Verbose: true}).FormattedText(); !strings.Contains(verbose, "egm_codex") {
+		t.Fatalf("--verbose hides the EGM rows:\n%s", verbose)
+	}
+	if !strings.Contains(text, notSetUpText) || strings.Count(text, "[NOT SET UP]") != 1 || strings.Contains(text, "[FAIL]") {
 		t.Fatalf("not one plain row:\n%s", text)
 	}
 	for _, gone := range []string{"canonical state cannot be opened", "pack version is invalid", "runtime version is invalid", "runtime directory must have mode 0700", "artifact directory", "policy is unavailable"} {
@@ -648,5 +660,91 @@ func mustDo(t *testing.T, errs ...error) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// Without any provider CLI, a missing optional one is NOT_INSTALLED (neutral,
+// never PASS), the expected ones say how to install, and tmux is checked.
+func TestDoctorMissingProvidersAndTmux(t *testing.T) {
+	repo := doctorRepo(t)
+	if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	r := marshal.Readiness{PlannerRunnable: false, SetupPending: true, Blocker: marshal.NoProviderBlocker}
+	report := Check(context.Background(), repo.Path(), Options{ProbeProviders: true, Readiness: &r, Run: successfulProbe, Lookup: func(name string) (string, error) {
+		switch name {
+		case "claude", "codex", "opencode", "agy", "ollama":
+			return "", os.ErrNotExist
+		}
+		return availableTools(name)
+	}})
+	for _, name := range []string{"claude", "agy", "ollama"} {
+		if row := report.Check(name); row == nil || row.Verdict != NotInstalled || strings.Contains(row.Detail, "missing") {
+			t.Fatalf("%s = %#v", name, row)
+		}
+	}
+	if row := report.Check("codex"); row == nil || row.Verdict != NotInstalled || !strings.Contains(row.Detail, "npm i -g @openai/codex") {
+		t.Fatalf("codex = %#v", row)
+	}
+	if row := report.Check("opencode"); row == nil || row.Verdict != NotInstalled || !strings.Contains(row.Detail, "install") {
+		t.Fatalf("opencode = %#v", row)
+	}
+	if row := report.Check("execution.readiness"); row == nil || row.Verdict != Degraded || strings.Contains(row.Detail, "/provider use") {
+		t.Fatalf("readiness = %#v", row)
+	}
+	if row := report.Check("tmux"); row == nil || row.Verdict != Pass || row.Detail != "tmux 3.4" {
+		t.Fatalf("tmux = %#v", row)
+	}
+	text := report.FormattedText()
+	if !strings.Contains(text, "[NOT_INSTALLED] claude") || strings.Contains(text, "[PASS]     claude") {
+		t.Fatalf("claude row:\n%s", text)
+	}
+	if report.Verdict == Fail {
+		t.Fatalf("missing optional providers failed the report:\n%s", text)
+	}
+}
+
+func TestDoctorTmuxTooOldOrMissing(t *testing.T) {
+	old := func(_ context.Context, _ string, _ ...string) (string, error) { return "tmux 3.2a", nil }
+	if row := tmuxResult(context.Background(), availableTools, old); row.Verdict != Fail || !strings.Contains(row.Detail, "3.2a") || !strings.Contains(row.Detail, "3.3a or newer") {
+		t.Fatalf("old tmux = %#v", row)
+	}
+	none := func(string) (string, error) { return "", os.ErrNotExist }
+	if row := tmuxResult(context.Background(), none, old); row.Verdict != Fail || !strings.Contains(row.Detail, "Install it with") {
+		t.Fatalf("missing tmux = %#v", row)
+	}
+	if row := tmuxResult(context.Background(), availableTools, successfulProbe); row.Verdict != Pass {
+		t.Fatalf("good tmux = %#v", row)
+	}
+}
+
+// Every missing coding CLI reads NOT_INSTALLED with its install hint, whether
+// or not another one is installed, and the Ollama rows agree on what was found.
+func TestDoctorMissingCLIsAreAllNotInstalled(t *testing.T) {
+	repo := doctorRepo(t)
+	if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	report := Check(context.Background(), repo.Path(), Options{ProbeProviders: true, Readiness: healthyReadiness(), Run: successfulProbe, Lookup: func(name string) (string, error) {
+		switch name {
+		case "codex", "opencode", "agy", "ollama":
+			return "", os.ErrNotExist
+		}
+		return availableTools(name)
+	}})
+	for _, name := range []string{"codex", "opencode", "agy", "ollama"} {
+		row := report.Check(name)
+		if row == nil || row.Verdict != NotInstalled || !strings.Contains(row.Detail, "not installed") && !strings.Contains(row.Detail, "not on PATH") {
+			t.Fatalf("%s = %#v", name, row)
+		}
+	}
+	if row := report.Check("claude"); row == nil || row.Verdict == NotInstalled {
+		t.Fatalf("claude = %#v", row)
+	}
+	if got, want := ollamaMissingDetail(true), "Ollama CLI is not on PATH (optional); the Ollama server still answers"; got != want {
+		t.Fatalf("detail = %q", got)
+	}
+	if row := report.Check("ollama_models"); row == nil || strings.Contains(row.Detail, "detected") {
+		t.Fatalf("ollama_models = %#v", row)
 	}
 }

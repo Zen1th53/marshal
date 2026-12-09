@@ -139,8 +139,8 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     theme(choice) { node('theme-' + choice).click(); },
     systemTheme(light) { system.matches = light; system.change(); },
     get facts() { return Object.fromEntries(node('ar-facts').children.map(row => [row.label, row.value])); },
-    render(review, decision, chatAsked, stages = []) {
-      context.frame = { review, decision, top: {}, nowLine: { chatAsked, architecturePending: !!review && !review.readOnly }, plan: { stages }, ready: { checks: [] }, requests: [] };
+    render(review, decision, chatAsked, stages = [], architecture) {
+      context.frame = { review, decision, architecture, top: {}, nowLine: { chatAsked, architecturePending: !!review && !review.readOnly }, plan: { stages }, ready: { checks: [] }, requests: [] };
       if (decision) context.frame.act = { tokens: { 'choice:architecture.open/': 'choice-token' } };
       context.render(context.frame);
     },
@@ -398,6 +398,22 @@ test('one transient review lookup failure recovers on a quiet Board without a re
   await new Promise(resolve => setImmediate(resolve));
   await p.answer(ok(first));
   assert.equal(p.iframe.attrs.get('src'), address + '&layout=classic');
+});
+
+test('a withdrawn revision says so, on load and live, instead of asking for the Accept', async () => {
+  const note = 'Revision 2 was withdrawn when its run was closed. The next goal drafts a new one.';
+  const live = page({ hash: '#architecture' });
+  live.render(first, undefined, false, [], { revision: 2 });
+  await live.answer(ok(first));
+  assert.equal(live.note.textContent, 'Review, comment and accept here.');
+  live.render(first, undefined, false, [], { revision: 2, withdrawn: note });
+  assert.equal(live.note.textContent, note);
+  assert.equal(live.states.at(-1), note);
+  const reload = page({ hash: '#architecture' });
+  reload.render(first, undefined, false, [], { revision: 2, withdrawn: note });
+  await reload.answer(ok(first));
+  assert.equal(reload.note.textContent, note);
+  assert.doesNotMatch(reload.states.at(-1), /Accept/);
 });
 
 test('drafting and accepting revision 2 do not reload the accepted workspace', () => {

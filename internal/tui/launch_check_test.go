@@ -224,7 +224,7 @@ func TestLaunchLinesCoverEveryDoctorFailure(t *testing.T) {
 	}
 	// Every name doctor.Check can FAIL with today (every failure(...) call in
 	// doctor.go outside finalizeMissing). Re-grep failure(" when a check moves.
-	names := []string{"git", "repository", "pack", "runtime_version", "sqlite", "security_subsystems", "permissions", "socket", "worktree", "artifacts", "policy"}
+	names := []string{"git", "tmux", "repository", "pack", "runtime_version", "sqlite", "security_subsystems", "permissions", "socket", "worktree", "artifacts", "policy"}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			report := doctor.Report{Verdict: doctor.Fail, Results: []doctor.Result{{Name: name, Verdict: doctor.Fail, Detail: "DISTINCT-DETAIL-" + name}}}

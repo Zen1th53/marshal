@@ -45,7 +45,7 @@ Marshal requires an initialized, valid Git project before launching the runtime 
    ```bash
    marshal doctor
    ```
-   Run it after the first open. In a project that is not set up yet it prints `Verdict: FAIL` (exit code 2) and "Marshal isn't set up in this project yet. Run marshal here and it sets the project up."; that is expected.
+   Run it after the first open. In a project that is not set up yet it prints `Verdict: NOT SET UP` (exit code 2, as for every verdict other than PASS) and "Marshal isn't set up in this project yet. Run marshal here and it sets the project up."; that is expected.
 
 ---
 
@@ -143,7 +143,7 @@ marshal logs <TASK-ID>
 marshal status
 ```
 
-`marshal doctor` is for a project that is already set up (before the first `marshal` in a project it fails with "Marshal isn't set up in this project yet", which is expected). It prints one verdict for the project and one row per check:
+`marshal doctor` is for a project that is already set up (before the first `marshal` in a project it says `NOT SET UP` with "Marshal isn't set up in this project yet", which is expected). It prints one verdict for the project and one row per check:
 
 ```text
 MARSHAL Doctor Verdict: DEGRADED
@@ -157,9 +157,10 @@ MARSHAL Doctor Verdict: DEGRADED
 - `PASS`: the check is fine.
 - `DEGRADED`: Marshal opens, but something is not set up yet (for example no
   Marshal chosen, or a provider not checked). The row says what to do.
+- `NOT_INSTALLED`: an optional program is not on this machine; it changes nothing.
 - `FAIL`: something is wrong. The row names the cause and what fixes it.
 - `NOT_RUN`: a provider probe that only runs with `--probe-providers`.
-- `OPTIONAL` and `WARN`: an add-on you do not need, or advice (for example low
+- `OPTIONAL` and `WARN`: an add-on you do not need (the EGM rows show only with `marshal doctor --verbose`), or advice (for example low
   memory). They never block.
 
 The doctor reports what it saw and nothing more: a provider whose Marshal chat

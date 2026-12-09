@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -83,6 +85,13 @@ func autoArchitectureDelivery(t *testing.T, scenario string) {
 	if err := s.save(t.Context(), id, run, rev); err != nil {
 		t.Fatal(err)
 	}
+	var activityMu sync.Mutex
+	var activity []string
+	s.RecordActivity = func(line string) {
+		activityMu.Lock()
+		activity = append(activity, line)
+		activityMu.Unlock()
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
@@ -135,6 +144,12 @@ func autoArchitectureDelivery(t *testing.T, scenario string) {
 		}
 	case <-ctx.Done():
 		t.Fatal("Accept did not continue the run")
+	}
+	activityMu.Lock()
+	continued := slices.Contains(activity, marshal.ArchitectureContinuing)
+	activityMu.Unlock()
+	if !continued {
+		t.Fatalf("Activity never said the Accept lets the run go on: %q", activity)
 	}
 	if head := gitTest(t, s.Repository, "rev-parse", "refs/heads/main"); (head == main) != failCheck {
 		t.Fatalf("unexpected target after the final check: %s (original %s)", head, main)

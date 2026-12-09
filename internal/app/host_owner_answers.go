@@ -386,6 +386,11 @@ var errAskChoices = errors.New("invalid ask choices")
 // other key is one lowercase ASCII letter, unique and not "q". Each label is
 // trimmed non-empty, at most 40 bytes, and unique across the choices.
 func ParseOwnerQuestionChoices(s string) ([]OwnerQuestionChoice, error) {
+	// Each refusal names the field and the rule it broke, so the Marshal
+	// can send the question again corrected instead of guessing.
+	bad := func(format string, args ...any) error {
+		return fmt.Errorf("%w: "+format, append([]any{errAskChoices}, args...)...)
+	}
 	dec := json.NewDecoder(strings.NewReader(s))
 	dec.DisallowUnknownFields()
 	var raw []struct {
@@ -393,13 +398,13 @@ func ParseOwnerQuestionChoices(s string) ([]OwnerQuestionChoice, error) {
 		Label string `json:"label"`
 	}
 	if err := dec.Decode(&raw); err != nil {
-		return nil, errAskChoices
+		return nil, bad("choices must be a JSON array of objects with only \"key\" and \"label\"")
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return nil, errAskChoices
+		return nil, bad("choices must hold one JSON array and nothing after it")
 	}
 	if len(raw) < 2 || len(raw) > 4 {
-		return nil, errAskChoices
+		return nil, bad("choices has %d entries; it needs 2 to 4", len(raw))
 	}
 	keys := map[string]bool{}
 	labels := map[string]bool{}
@@ -407,28 +412,35 @@ func ParseOwnerQuestionChoices(s string) ([]OwnerQuestionChoice, error) {
 	for i, c := range raw {
 		if i == 0 {
 			if c.Key != "enter" {
-				return nil, errAskChoices
+				return nil, bad("choice 1 key is %q; the first choice (your recommendation) has key \"enter\"", c.Key)
 			}
 		} else {
 			if len(c.Key) != 1 || c.Key[0] < 'a' || c.Key[0] > 'z' || c.Key == "q" {
-				return nil, errAskChoices
+				return nil, bad("choice %d key is %q; it must be one lowercase letter other than q", i+1, c.Key)
 			}
 		}
 		if keys[c.Key] {
-			return nil, errAskChoices
+			return nil, bad("choice %d key %q is used twice", i+1, c.Key)
 		}
 		keys[c.Key] = true
-		if strings.TrimSpace(c.Label) == "" || len(c.Label) > 40 {
-			return nil, errAskChoices
+		if strings.TrimSpace(c.Label) == "" {
+			return nil, bad("choice %d label is empty", i+1)
+		}
+		if len(c.Label) > OwnerQuestionLabelMax {
+			return nil, bad("choice %d label %q is %d bytes; the limit is %d", i+1, c.Label, len(c.Label), OwnerQuestionLabelMax)
 		}
 		if labels[c.Label] {
-			return nil, errAskChoices
+			return nil, bad("choice %d label %q is used twice", i+1, c.Label)
 		}
 		labels[c.Label] = true
 		out = append(out, OwnerQuestionChoice{Key: c.Key, Label: c.Label})
 	}
 	return out, nil
 }
+
+// OwnerQuestionLabelMax is the longest choice label, in bytes: it fits the
+// Board's ask card on one row.
+const OwnerQuestionLabelMax = 40
 
 // SupersedeOwnerQuestion closes only the exact current hosted card. Replacing a
 // card cannot retract an answer already admitted by its receiver.

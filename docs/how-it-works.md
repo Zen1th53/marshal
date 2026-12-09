@@ -33,7 +33,7 @@ Board buttons and one-use Board links under `marshal serve` need a local secret.
 A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; confirm all on the Web Board, or press `y` on the Board and then `Enter` a moment later (`y` asks first). Press `e` and a line's letter to edit an answer.
 
 1. **Clarification**: The model acting as the **Marshal** analyzes your repository structure, asks clarifying questions if requirements are ambiguous, and aligns on technical constraints.
-2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`). Press `a` to open the Web Board's **Architecture** page, where you can review, comment and accept. The terminal card shows the review link when available. In default Auto, planning and integration can proceed during review. Delivery requires your acceptance.
+2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`). Press `a` to open the Web Board's **Architecture** page, where you can review, comment and accept. The terminal card shows the review link when available. In default Auto, planning and integration can proceed during review. Delivery requires your acceptance. When you accept, Activity says "Architecture accepted · continuing" and the run goes on by itself.
 3. **Task Decomposition**: The Marshal breaks the architecture down into small, discrete tasks. Each task specifies:
    - Target files or directories.
    - Assigned worker provider.
@@ -75,6 +75,31 @@ integration branch, your branch is not changed, and the reply names that
 branch (merge it yourself with `git merge <branch>` later, or start a new goal
 that builds on it). In the terminal action palette this is **close the
 paused run without delivering**.
+
+`/marshal close` always answers in one line:
+
+- Nothing to close: "Nothing to close: the last run is already closed.", or,
+  while a new goal is still settled or planned, "Nothing to close yet: no
+  work has started for this goal." (in Auto, where the Marshal approves its
+  own plan); where you approve the plan, the line adds "When the plan is
+  ready, approve it with y on the Board."
+- The run waits for you, for example for your Accept of the architecture:
+  the first `/marshal close` says what it waits for and the key ("Waiting for
+  you to Accept the architecture (revision 3): press o on the Board. To close
+  without delivering, type /marshal close again."). Typing `/marshal close`
+  again within ten minutes closes the run without delivering, as above.
+  The architecture revision the run waited for is withdrawn (it stays in
+  the proposal history, not accepted), so its Accept leaves the Board, the
+  Inbox and the Web Board; the next goal drafts its own revision. A run
+  closed this way opens no "what next?" card: nothing was delivered.
+- A worker is building: "A worker is building task T1. To close the run now:
+  /marshal stop, then /marshal close; it closes without delivering." Nothing
+  is stopped until you stop it.
+- The run was stopped (`/marshal stop`) before delivery: it closes without
+  delivering.
+
+A wait for you is never reported as "a Marshal operation is already running".
+After the close a new goal starts as usual.
 
 For each Manual build, review, integration, final check or delivery attempt,
 the Boards show its phase, start time, deadline and outcome. In the terminal,

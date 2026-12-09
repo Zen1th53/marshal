@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -314,7 +315,7 @@ func (w *Workspace) openAcceptedArchitecture(ctx context.Context, digest string)
 			w.logTUIError("open accepted architecture", errors.New("browser could not open the accepted map"))
 			return "", plainSentence("Your browser could not open the accepted map. Try /marshal architecture again.", nil)
 		}
-		return "Opened the accepted architecture in your browser, read only.", nil
+		return "Opened the accepted architecture in your browser, read only." + w.withdrawnAfterOpen(ctx), nil
 	}
 	target, err := w.architectureBoardTarget(accepted.URL)
 	if err != nil {
@@ -323,7 +324,29 @@ func (w *Workspace) openAcceptedArchitecture(ctx context.Context, digest string)
 	if err := openArchitectureBoardTarget(ctx, open, target); err != nil {
 		return "Could not open your browser. Open the Web Board with /marshal web and choose Architecture.", nil
 	}
-	return "Opened the accepted architecture in the Web Board, read only.", nil
+	return "Opened the accepted architecture in the Web Board, read only." + w.withdrawnAfterOpen(ctx), nil
+}
+
+// withdrawnAfterOpen is what the reply that opens the accepted map adds
+// when the last proposed revision was withdrawn: that nothing waits for
+// the owner's Accept, and why. "" otherwise.
+func (w *Workspace) withdrawnAfterOpen(ctx context.Context) string {
+	if w.runtime == nil {
+		return ""
+	}
+	status, err := w.runtime.ArchitectureReviewStatus(ctx)
+	if err != nil || !status.Withdrawn || status.Accepted {
+		return ""
+	}
+	return " " + withdrawnReplyNote(status)
+}
+
+func withdrawnReplyNote(status app.ArchitectureStatus) string {
+	rev := status.ProposedRevision()
+	if strings.HasPrefix(status.WithdrawnNote, fmt.Sprintf("Revision %d was withdrawn when its run was closed", rev)) {
+		return fmt.Sprintf("Revision %d was withdrawn when its run was closed; nothing is waiting for your Accept.", rev)
+	}
+	return fmt.Sprintf("Revision %d was withdrawn; nothing is waiting for your Accept.", rev)
 }
 
 // architectureReadyNote says where a review prepared without a browser is:

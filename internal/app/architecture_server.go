@@ -354,6 +354,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		config.OnApprove = func(raw json.RawMessage) error { return hooks.BeforeAccept(serverCtx, raw) }
 	}
 	config.AcceptBlocked = hooks.AcceptBlocked
+	config.Withdrawn = r.cachedWithdrawnNote(serverCtx)
 	config.OnAccepted = hooks.Accepted
 	config.OnChange = hooks.Changed
 	config.Design = hooks.design
@@ -682,4 +683,30 @@ func readArchitecturePrivateFile(directory, name string, limit int64) ([]byte, e
 		return nil, model.ErrPolicyDenied
 	}
 	return data, nil
+}
+
+// cachedWithdrawnNote is WithdrawnReviewNote for a review page, read at
+// most every few seconds per contract: the page asks on each refresh.
+func (r *Runtime) cachedWithdrawnNote(ctx context.Context) func(string, int64, string) string {
+	var mu sync.Mutex
+	var key, note string
+	var at time.Time
+	return func(id string, revision int64, digest string) string {
+		mu.Lock()
+		defer mu.Unlock()
+		k := fmt.Sprintf("%s\x00%d\x00%s", id, revision, digest)
+		if k == key && time.Since(at) < 3*time.Second {
+			return note
+		}
+		read, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		n, err := r.WithdrawnReviewNote(read, id, revision, digest)
+		if err != nil {
+			// A failed read never invents a withdrawal; the Accept itself
+			// still checks the contract.
+			n = ""
+		}
+		key, note, at = k, n, time.Now()
+		return note
+	}
 }

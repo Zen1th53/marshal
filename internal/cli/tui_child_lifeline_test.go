@@ -148,3 +148,30 @@ func TestTUIChildExitsWhenPaneShellDies(t *testing.T) {
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 	t.Fatal("the control centre outlived its pane's shell")
 }
+
+// The stdio MCP server ends with the Marshal session that started it even
+// when the provider CLI that spawned it keeps running.
+func TestStdioParentWatchEndsWithOwner(t *testing.T) {
+	var owner atomic.Bool
+	owner.Store(true)
+	alive := func(int) bool { return owner.Load() }
+	watch := stdioParentWatch(4242, func() int { return 7 }, alive)
+	if watch() != 7 {
+		t.Fatal("live owner changes the parent")
+	}
+	ctx, stop := watchLifeline(context.Background(), nil, watch, 10*time.Millisecond, time.Hour, func() {})
+	defer stop()
+	owner.Store(false)
+	select {
+	case <-ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("server outlived its Marshal session")
+	}
+	// A configuration naming an owner that was already gone is stale.
+	if stdioParentWatch(4242, func() int { return 7 }, func(int) bool { return false })() != 7 {
+		t.Fatal("a stale owner stops the server")
+	}
+	if !processAlive(os.Getpid()) || processAlive(0) {
+		t.Fatal("processAlive")
+	}
+}

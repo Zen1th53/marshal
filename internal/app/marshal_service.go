@@ -98,6 +98,10 @@ type MarshalService struct {
 	// workerSlotFault injects a failure at a named slot transition in tests.
 	workerSlotFault func(point string) error
 	RecordActivity  func(string)
+	// TellPlanner tells the Marshal chat, once, of a change it did not
+	// make and the person may ask about: a review or final check moved to
+	// another provider. One plain line; nil tells nothing.
+	TellPlanner func(string)
 	// QuotaLeft reports a provider's percent quota left and whether it is
 	// known, from the local limits reader. Failover ranks eligible workers
 	// by it; a nil hook leaves failover at the failover order.

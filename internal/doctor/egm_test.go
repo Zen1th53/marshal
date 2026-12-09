@@ -40,6 +40,10 @@ func TestEGMAbsentReadsOptionalNotPass(t *testing.T) {
 		t.Fatalf("absent EGM: %+v report=%s", check, report.Verdict)
 	}
 	line := ""
+	if strings.Contains(report.FormattedText(), "egm_codex") {
+		t.Fatal("the EGM rows show without --verbose")
+	}
+	report.Verbose = true
 	for _, l := range strings.Split(report.FormattedText(), "\n") {
 		if strings.Contains(l, "egm_codex") {
 			line = l

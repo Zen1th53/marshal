@@ -387,10 +387,14 @@ func TestCommandSweepCrosscutMarshalSettings(t *testing.T) {
 			t.Errorf("accepted %s", line)
 		}
 	}
-	for _, line := range []string{"/marshal approve", "/marshal resume", "/marshal close", "/marshal return task reason", "/marshal accept task", "/marshal approve-task id", "/marshal use-plan", "/marshal chat"} {
+	for _, line := range []string{"/marshal approve", "/marshal resume", "/marshal return task reason", "/marshal accept task", "/marshal approve-task id", "/marshal use-plan", "/marshal chat"} {
 		if out, err := w.cmd.Handle(ctx, line); err == nil {
 			t.Errorf("no run/plan/terminal should refuse %s: %s", line, out)
 		}
+	}
+	// Close never refuses silently: with no run it says there is nothing to close.
+	if out, err := w.cmd.Handle(ctx, "/marshal close"); err != nil || !strings.Contains(out, "Nothing to close") {
+		t.Errorf("/marshal close with no run must answer that there is nothing to close: %q, %v", out, err)
 	}
 	// Explicit model switches require an installed CLI. Provider configuration
 	// may still name an absent CLI; asynchronous planning must fail visibly.
@@ -621,7 +625,11 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 	for time.Now().Before(deadline) {
 		out := s.output()
 		screen := s.screenText(40, 160)
-		if strings.Contains(out, "not verified") || strings.Contains(screen, "not verified") {
+		// A run that cannot be verified is not delivered: close either refuses
+		// ("not verified") or, for a run nothing drives any more, ends it
+		// without delivering and keeps its work on the integration branch.
+		if strings.Contains(out, "not verified") || strings.Contains(screen, "not verified") ||
+			strings.Contains(screen, "Run closed without delivering") {
 			found = true
 			break
 		}
@@ -667,7 +675,13 @@ func TestCommandSweepCrosscutMarshalFailuresKeepPanel(t *testing.T) {
 	m.service = w.runtime.Marshal()
 	for _, line := range []string{"/marshal close", "/marshal amend add a task", "/marshal approve", "/marshal resume"} {
 		w.state.Marshal = &MarshalPanel{RunID: m.runID, Tasks: []MarshalTaskRow{{ID: "original-task"}}}
-		if _, err := w.cmd.Handle(ctx, line); err == nil || !strings.Contains(err.Error(), "No Marshal run yet; start one with /marshal chat") {
+		out, err := w.cmd.Handle(ctx, line)
+		if line == "/marshal close" {
+			// Close answers instead of refusing.
+			if err != nil || !strings.Contains(out, "Nothing to close") {
+				t.Fatalf("%s must answer for the unsaved run immediately: %q, %v", line, out, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "No Marshal run yet; start one with /marshal chat") {
 			t.Fatalf("%s must refuse the unsaved run immediately: %v", line, err)
 		}
 		p := w.marshalPanel()

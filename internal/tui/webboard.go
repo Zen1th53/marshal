@@ -287,13 +287,20 @@ func (w *Workspace) webBoard() *webBoardState {
 func (w *Workspace) webBoardFrame() vm.Board {
 	b := w.boardV2()
 	if snap := w.archSnapshotNow(); snap.Loaded && snap.Status.Exists {
+		// The revision the header, the inbox and the review page name.
+		rev := snap.Status.ProposedRevision()
+		if !snap.Status.Accepted {
+			rev = w.proposedArchRevision(snap.Status)
+		}
 		b.Architecture = &vm.ArchitectureStatus{
-			Revision: snap.Status.Revision, Accepted: snap.Status.Accepted, OwnerAccepted: snap.Status.OwnerAccepted,
+			Revision: rev, Accepted: snap.Status.Accepted, OwnerAccepted: snap.Status.OwnerAccepted, Requests: snap.Status.Requests,
+			Withdrawn: snap.Status.WithdrawnNote,
 		}
 	}
 	state := w.GetUIState()
 	empty := w.currentFlowPanel(state) == nil
 	_, goalGiven := w.activeGoalNow(empty, state.Goal)
+	goalGiven = goalGiven || empty && w.nextGoalStarted()
 	b.Screen = v2Screen(b, empty, w.planningNow(empty, state.Goal) || goalGiven || empty && w.manualStage.Load() != nil)
 	if b.Now.IsZero() {
 		b.Now = boardNow()

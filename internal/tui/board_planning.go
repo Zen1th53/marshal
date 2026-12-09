@@ -34,7 +34,7 @@ func (w *Workspace) planningNow(empty bool, goal model.GoalContract) bool {
 		// The flag covers the seconds before the follower reads the
 		// review after an Accept; once read, the stored acceptance (the
 		// same project contract the Marshal's context reads) decides.
-		if snap.Loaded && snap.Status.Exists && !snap.Status.Accepted {
+		if snap.Loaded && snap.Status.Exists && !snap.Status.Accepted && !snap.Status.Withdrawn {
 			return false
 		}
 		return true
@@ -132,6 +132,12 @@ func (w *Workspace) refreshActiveGoal(ctx context.Context) {
 			w.state.Goal = goal
 			w.mu.Unlock()
 			changed = true
+			if goalReplaced(prev, goal) {
+				w.noteNextGoal(time.Now())
+			}
+		}
+		if w.retireNextForGoal(goal) {
+			changed = true
 		}
 	}
 	if w.refreshMilestone(time.Now()) {
@@ -150,6 +156,21 @@ func goalChanged(a, b model.GoalContract) bool {
 		a.OriginalRequest != b.OriginalRequest ||
 		!a.CreatedAt.Equal(b.CreatedAt) ||
 		!a.UpdatedAt.Equal(b.UpdatedAt)
+}
+
+// retireNextForGoal closes the finished run's "what next?" card once the
+// owner gave a new goal after it: the card asked for that goal, and it must
+// not stay first on the Board while the new goal waits for decisions.
+func (w *Workspace) retireNextForGoal(goal model.GoalContract) bool {
+	next := w.currentNext()
+	if next == nil {
+		return false
+	}
+	if _, active := w.activeGoalNow(true, goal); !active || !goal.CreatedAt.After(next.At) {
+		return false
+	}
+	w.clearNext()
+	return true
 }
 
 type finishedRun struct {
@@ -254,8 +275,9 @@ type planningMark struct {
 // time so the card can say how long the Marshal has been at this step.
 func (w *Workspace) refreshMilestone(now time.Time) bool {
 	w.mu.RLock()
-	running := w.state.Marshal != nil
+	p := w.state.Marshal
 	w.mu.RUnlock()
+	running := p != nil && !w.closedRunRetired(p)
 	var next *planningMark
 	if !running {
 		if h, ok := w.marshalGoalHandoff(""); ok {

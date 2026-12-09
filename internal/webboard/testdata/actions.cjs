@@ -71,7 +71,7 @@ function board() {
     cap: value => value.charAt(0).toUpperCase() + value.slice(1),
 
     sigs: {}, location: {hash: '#home'}, route: {name: 'home', task: ''}, clearTimeout: () => {},
-    setTimeout: fn => { context.poll = fn; },
+    setTimeout: (fn, ms) => { if (ms === 4000) context.fade = fn; else context.poll = fn; },
   });
   const slices = [
     ['  function el(', '  function toneClass('],
@@ -302,6 +302,20 @@ const cases = {
     assert.equal($('feedback').textContent, 'Goal saved.');
     assert.equal(run('savedSetting()'), null);
     assert.equal(refreshed, 2, 'the final outcome did not refresh the frame');
+  },
+  async confirmationFadesAndErrorStays() {
+    const {run, $} = await board();
+    run('feedback("ok", "Goal saved.")');
+    assert.equal($('feedback').hidden, false);
+    run('fade()');
+    assert.equal($('feedback').hidden, true, 'a confirmation stayed on the page');
+    run('feedback("bad", "Could not save.")');
+    assert.equal($('feedback').tabIndex, 0);
+    assert.equal($('feedback').hidden, false);
+    assert.equal($('feedback').textContent, 'Could not save.', 'an error faded by itself');
+    // A newer message replaces a confirmation that has not faded yet.
+    run('feedback("ok", "One.")'); run('feedback("ok", "Two.")'); run('fade()');
+    assert.equal($('feedback').hidden, true);
   },
   async newPreviewDoesNotLookUpAnUnsentReceipt() {
     const {context, reads, posts} = board();

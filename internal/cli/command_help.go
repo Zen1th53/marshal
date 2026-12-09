@@ -18,7 +18,7 @@ telemetry enable
 telemetry register
 report [--output PATH] [--id MR-XXXXXXXX] [--security]
 init
-doctor [--probe-providers] [--deep]
+doctor [--probe-providers] [--deep] [--verbose]
 board
 status
 agent register --name NAME --role ROLE [--provider PROVIDER] [--model MODEL]

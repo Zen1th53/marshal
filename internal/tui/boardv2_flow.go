@@ -32,12 +32,15 @@ type flowIn struct {
 	// run word, the inbox count, the stop) are reused so both Boards agree.
 	v                   boardVisual
 	planning, goalGiven bool
-	chatStartFailed     bool
-	plannerError        string
-	goal                model.GoalContract
-	goalSince           time.Time
-	goalText            string // the goal the Marshal works on, before a run
-	milestone           *planningMark
+	// ownerGoalSent: the owner's message after a closed run is the turn
+	// the planner runs now (ownerGoalSent in boardv2_collect_flow.go).
+	ownerGoalSent   bool
+	chatStartFailed bool
+	plannerError    string
+	goal            model.GoalContract
+	goalSince       time.Time
+	goalText        string // the goal the Marshal works on, before a run
+	milestone       *planningMark
 	// manual is set in Manual work mode: stages the owner did not ask for
 	// show as skipped, and nothing is said to run unless a command does.
 	manual bool
@@ -198,6 +201,12 @@ func flowState(in flowIn) (string, vm.Tone) {
 		// command: it is not running, whatever the run's stored state says.
 		return "YOUR TURN", vm.ToneWarn
 	}
+	if in.ownerGoalSent {
+		return "PLANNING", vm.ToneInfo
+	}
+	if notDeliveredBranch(in) != "" {
+		return "CLOSED · NOT DELIVERED", vm.ToneWarn
+	}
 	phase, _, _ := in.v.runWord()
 	if in.run.ArchitectureProgress == marshal.ArchitectureContinuing &&
 		(phase == phaseRunning || phase == phaseReviewing || phase == phaseFinalCheck) {
@@ -240,7 +249,9 @@ func flowNowLine(in flowIn) vm.NowLine {
 	}
 	n.Work = flowWork(in)
 	n.ManualDelivered = manualDeliveryShown(in)
+	n.DeliveryBranch = cleanBoard(strings.TrimPrefix(in.run.TargetRef, "refs/heads/"))
 	n.ArchitecturePending = in.archPending
+	n.NotDeliveredBranch = notDeliveredBranch(in)
 	if manualUnverifiedDelivery(in.run) {
 		n.VerificationNext = manualVerifyDelivered
 	}
@@ -377,10 +388,28 @@ func flowWork(in flowIn) string {
 	return fmt.Sprintf("%s · %d of %d merged in other runs (%d)", work, merged, total, len(other))
 }
 
+// notDeliveredBranch is the branch holding the merged work of the run
+// shown when the owner closed it without delivering, "" otherwise.
+func notDeliveredBranch(in flowIn) string {
+	if !in.hasRun || in.panel == nil || !ownerClosedUndelivered(in.run) {
+		return ""
+	}
+	return cleanBoard(app.IntegrationBranch(in.panel.RunID, in.run))
+}
+
 func flowRunWork(in flowIn) string {
 	completion := "merged"
 	if slices.ContainsFunc(in.v.board.Events, marshal.IntegrationReusedHead) {
 		completion = "complete"
+	}
+	if branch := notDeliveredBranch(in); branch != "" {
+		// Closed by the owner without delivering: never "done" or
+		// "merged" alone, and the branch with the work is named.
+		text := "closed · not delivered · work on " + branch
+		if in.lastRun {
+			text = "Last run: " + text
+		}
+		return text
 	}
 	if manualDeliveryShown(in) {
 		c := countTasks(in.v.board.Tasks)
@@ -566,16 +595,25 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 	return line
 }
 
+// architectureAcceptLine is the owner's pending Accept, naming the revision
+// the review shows when it is known.
+func architectureAcceptLine(revision int64) string {
+	if revision > 0 {
+		return fmt.Sprintf("Accept the architecture (rev %d)", revision)
+	}
+	return "Accept the architecture"
+}
+
 // fromYou is the NOW row's "from you": the first thing that waits for the
 // owner (and how many more), or "nothing" with the next expected ask.
-const manualVerifyDelivered = "Run the approved checks on the delivered commit to verify it"
+const manualVerifyDelivered = "Delivered without a final check: run your own checks on the delivered commit"
 
 func fromYou(in flowIn) (string, bool) {
 	if in.chatPrompt != "" {
 		return in.chatPrompt, false
 	}
 	if in.archPending && !in.archAnswering {
-		return "Accept the architecture", false
+		return archFromYou(in), false
 	}
 	if manualUnverifiedDelivery(in.run) {
 		return manualVerifyDelivered, true
@@ -602,6 +640,48 @@ func fromYou(in flowIn) (string, bool) {
 		line += fmt.Sprintf(" · +%d more", len(asks)-1)
 	}
 	return line, false
+}
+
+// Auto's From you lines while an architecture revision waits for the
+// owner's Accept: the plan approval comes first when it waits, and work that
+// builds meanwhile is not held up by the Accept, only delivery is.
+const (
+	archAfterPlan         = "Approve the plan first; the architecture Accept comes after it"
+	archWhileBuildingTail = " · building continues; delivery waits for your Accept"
+	archWhileBuilding     = archAcceptFromYou + archWhileBuildingTail
+	archAcceptFromYou     = "Accept the architecture"
+)
+
+// archFromYou is From you while the architecture waits for the Accept.
+func archFromYou(in flowIn) string {
+	if planApprovalWaiting(in) {
+		return archAfterPlan
+	}
+	if in.hasRun && !in.lastRun && in.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		if c := countTasks(in.v.board.Tasks); c.working+c.review+c.queued > 0 {
+			return architectureAcceptLine(in.archRev) + archWhileBuildingTail
+		}
+	}
+	return architectureAcceptLine(in.archRev)
+}
+
+// planApprovalWaiting reports whether the plan approval really waits for
+// the owner: a plan gate, a plan approval request in the inbox in Manual,
+// or, in Auto (where the Marshal approves its own plans), only an approval
+// with reduced review that the owner must choose.
+func planApprovalWaiting(in flowIn) bool {
+	for _, g := range in.v.gates {
+		if g.kind == decisionPlan && !g.sent {
+			return true
+		}
+	}
+	manual := in.manual || in.hasRun && in.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
+	for _, it := range in.v.board.Inbox {
+		if it.PlanReviewChoice() || manual && isPlanApproval(it) {
+			return true
+		}
+	}
+	return false
 }
 
 // nextAsk is the next thing the owner will be asked, "" when none is
@@ -1127,6 +1207,15 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 		e.Kind, e.Tone, e.Text = "plan", vm.ToneInfo, subject+" started"
 	case events.EventTypeMarshalEscalated:
 		e.Kind, e.Tone, e.Text = "error", vm.ToneBad, subject+" stuck"
+		if l.Word == boardmodel.OwnerClosedWord {
+			e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, l.Word
+		}
+		if l.Word == boardmodel.CheckMovedWord {
+			// One note per move: the "Moved the final check to X: Y could
+			// not do it (…)" note says it, in the same words as a moved
+			// review; when no provider is left the pause says why.
+			return vm.Event{}, false
+		}
 	case events.EventTypeMarshalTaskCancelled:
 		e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, subject+" cancelled"
 	case events.EventTypeMarshalPlanApproved:

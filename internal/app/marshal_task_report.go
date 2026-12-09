@@ -111,7 +111,7 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 			}
 			b.WriteString(".")
 			if run.DeliveryKind == "manual_unverified" {
-				b.WriteString(" Marshal has no passing final check for this delivery. Run the approved checks on the delivered commit to verify it.")
+				b.WriteString(" Marshal has no passing final check for this delivery. Marshal cannot run the final check after delivery: run your project's own checks on the delivered commit to verify it.")
 			}
 		} else {
 			b.WriteString(" The task is merged into the run branch and delivery is still pending.")

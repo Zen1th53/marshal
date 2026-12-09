@@ -3,8 +3,10 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -193,5 +195,26 @@ func TestRelaunchRecordsDetachedTUIExitOnce(t *testing.T) {
 	}
 	if strings.Count(stderr.String(), records[0].ID) != 1 {
 		t.Fatalf("expected one report hint: %s", stderr.String())
+	}
+}
+
+// A control centre killed by a signal leaves nothing on the pane: the shell
+// around it prints no "Killed" or "Terminated" line of its own.
+func TestTUIChildWrapperPrintsNothingWhenKilled(t *testing.T) {
+	root := t.TempDir()
+	argv, err := prepareTUIChild(root, []string{"/bin/sh", "-c", "kill -KILL $$"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err = cmd.Run()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 137 {
+		t.Fatalf("wrapper status: %v", err)
+	}
+	if stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("wrapper printed %q %q", stdout.String(), stderr.String())
 	}
 }

@@ -60,6 +60,9 @@ type Readiness struct {
 	SetupPending bool
 }
 
+// NoProviderBlocker is the blocker while no coding CLI is installed.
+const NoProviderBlocker = "No coding CLI is installed: install claude, codex, agy or opencode, then press r."
+
 func SignInCommand(provider string) string {
 	switch provider {
 	case "codex":
@@ -78,7 +81,18 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 	p := providers[planner]
 	r.PlannerRunnable = planner != "" && p.Runnable()
 	r.SetupPending = planner == "" || (p.Installed && p.AuthUnknown)
+	noneInstalled := len(providers) > 0
+	for _, f := range providers {
+		if f.Installed {
+			noneInstalled = false
+		}
+	}
 	switch {
+	case noneInstalled:
+		// Nothing to choose or sign in to yet: a setup step not taken, with
+		// one thing to do, whichever planner was saved or assumed.
+		r.SetupPending = true
+		r.Blocker = NoProviderBlocker
 	case planner == "":
 		r.Blocker = "Choose your planner: run `/provider use <name>`."
 	case !p.Installed:

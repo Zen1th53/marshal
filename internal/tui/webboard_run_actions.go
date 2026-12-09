@@ -109,7 +109,10 @@ func (w *Workspace) webRunCapabilities(service *app.MarshalService, run marshal.
 	if run.State == marshal.Closed || run.State == marshal.Drafting {
 		return nil
 	}
-	if run.State != marshal.AwaitingUser && run.CommandFence == "" && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+	// Pause and stop are for a run that is running: building, reviewing,
+	// merging or delivering. A run that waits for its plan approval or for
+	// the owner has nothing to pause.
+	if app.StoppedRunState(run.State) && run.CommandFence == "" && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		caps = add(caps, "run/pause", 0, webRunBinding(run, ""))
 		caps = add(caps, "run/stop", 0, webRunBinding(run, ""))
 	}

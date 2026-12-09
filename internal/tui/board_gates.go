@@ -2,11 +2,13 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -281,7 +283,21 @@ func (w *Workspace) architectureAcceptPending() bool {
 	}
 	_, _, pending := w.manualArchitectureGate()
 	status := w.archSnapshotNow().Status
-	return pending || w.manualModeSeen.Load() && status.Exists && !status.Accepted && !status.OwnerAccepted
+	return pending || w.manualModeSeen.Load() && status.Exists && !status.Accepted && !status.OwnerAccepted && !status.Withdrawn
+}
+
+// proposedArchRevision is the architecture revision the owner is asked to
+// Accept, the same number everywhere: the pending project contract's
+// revision (the inbox line and the review page name it), else the
+// contract revision the review shows, else the review's own counter.
+func (w *Workspace) proposedArchRevision(status app.ArchitectureStatus) int64 {
+	w.gates.mu.Lock()
+	c := w.gates.contract
+	w.gates.mu.Unlock()
+	if c != nil && c.Revision > 0 {
+		return c.Revision
+	}
+	return status.ProposedRevision()
 }
 
 // ownerGates is the gates waiting now for the run on the Board (p, nil
@@ -548,4 +564,24 @@ func planApprovalFirst(items []boardmodel.InboxItem, gates []ownerGate) []boardm
 		break
 	}
 	return items
+}
+
+// errRunClosedUndelivered resolves an architecture request whose run the
+// owner closed without delivering.
+var errRunClosedUndelivered = errors.New("the run was closed without delivering")
+
+// retireArchitectureAsks drops, at an undelivered close, every Accept the
+// closed run held in memory: the held or offered "open the architecture"
+// request (resolved as rejected in the store) and the gates built from it,
+// so o, the Inbox, From you and the Web hold nothing of it.
+func (w *Workspace) retireArchitectureAsks() {
+	for _, id := range w.clearDeferredArchitecture() {
+		w.resolveArchitectureProposal(id, errRunClosedUndelivered)
+	}
+	// The contract last read is the withdrawn one; the next read (the
+	// refresh the close starts) finds none or the next goal's.
+	w.gates.mu.Lock()
+	w.gates.contract = nil
+	w.gates.mu.Unlock()
+	w.requestRepaint()
 }

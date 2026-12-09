@@ -262,6 +262,38 @@ test('Planner failure replaces the drafting message on Home and Work', () => {
   }
 });
 
+test('Work says merged work waits on the integration branch until the run is delivered', () => {
+  const p = page();
+  const frame = firstRunFrame();
+  frame.screen = 'run';
+  frame.top.run = 'RUN-1';
+  p.get('la-rows').closest = () => ({ hidden: false });
+  frame.tasks = [{ id: 'T1', title: 'One', state: 'merged', files: '', writer: '', reviewer: '', note: '' }, { id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
+  frame.plan.stages = [{ name: 'Build', state: 'current', note: '' }];
+  frame.top.reviewing = 1;
+  p.renderWork(frame);
+  assert.equal(p.get('la-empty').textContent, 'No worker is building · 1 reviewing');
+  frame.top.reviewing = 0;
+  p.renderWork(frame);
+  assert.equal(p.get('la-empty').textContent, 'No worker is running.');
+  assert.equal(p.get('work-merged-note').hidden, false);
+  assert.doesNotMatch(p.get('work-merged-note').textContent, /until you deliver/);
+  frame.top.workMode = 'manual';
+  frame.nowLine.deliveryBranch = 'main';
+  p.renderWork(frame);
+  assert.equal(p.get('work-merged-note').textContent, "Merged work sits on this run's integration branch; it is delivered to main when the run's last task is merged.");
+  frame.top.workMode = 'auto';
+  p.renderWork(frame);
+  assert.match(p.get('work-merged-note').textContent, /delivered to main after the run's final check\./);
+  frame.tasks = [{ id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
+  p.renderWork(frame);
+  assert.equal(p.get('work-merged-note').hidden, true);
+  frame.tasks = [{ id: 'T1', title: 'One', state: 'merged', files: '', writer: '', reviewer: '', note: '' }];
+  frame.lastRun = true;
+  p.renderWork(frame);
+  assert.equal(p.get('work-merged-note').hidden, true);
+});
+
 test('Home hides empty first-run panels and reports live workers for an active run', () => {
   const p = page();
   const frame = firstRunFrame();

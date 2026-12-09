@@ -636,7 +636,7 @@
     setText("you", you);
     pill.className = "pill" + (needs || asked ? " act" : "");
     var rt = retryTask(f);
-    pill.setAttribute("href", (n.fromYouOK || n.fromYou === "Accept the architecture") && accept ? "#architecture" : f.decision || f.paused || asked || n.chatPrompt ? "#home" : rt ? "#work/" + rt : "#home");
+    pill.setAttribute("href", (n.fromYouOK || String(n.fromYou).indexOf("Accept the architecture") === 0) && accept ? "#architecture" : f.decision || f.paused || asked || n.chatPrompt ? "#home" : rt ? "#work/" + rt : "#home");
     pill.title = you;
     pill.setAttribute("aria-label", "From you: " + you + (needs || asked ? " (needs you)" : ""));
     // A dot (with words for a screen reader) where the owner must act.
@@ -663,6 +663,7 @@
     if (n.chatPrompt) return n.chatPrompt;
     if (f.decision) return "The Marshal is waiting on you: " + sentence(f.decision.title);
     if (f.paused) return "The run waits for your choice." + (n.work ? " Work: " + sentence(n.work) : "");
+    if (n.notDeliveredBranch) return "Closed · not delivered. The merged work stays on the branch " + n.notDeliveredBranch + ". Tell the Marshal a new goal below.";
     if (f.lastRun) return n.work + ". Tell the Marshal a new goal below.";
     var ph = phase(f);
     if (ph === "finished") return "Finished: " + plural(merged(f), "task") + " " + completionWord(f) + (cancelledCount(f) ? ", " + cancelledCount(f) + " cancelled." : ".");
@@ -721,7 +722,10 @@
     else if (!blocked && ph === "planning" && !f.decision) emptyBox("home-empty", "The Marshal is planning", "Tasks appear in Work once the plan is ready. Its steps are in Activity.");
     else if (ph === "finished") {
       var cancelled = f.tasks.filter(function (t) { return t.state === "cancelled"; }).length;
-      if (f.nowLine.manualDelivered) {
+      if (f.nowLine.notDeliveredBranch) {
+        emptyBox("home-empty", "Closed · not delivered", "The merged work stays on the branch " + f.nowLine.notDeliveredBranch + (f.nowLine.deliveryBranch ? "; " + f.nowLine.deliveryBranch + " was not changed" : "") +
+          ". What next? Tell the Marshal below.");
+      } else if (f.nowLine.manualDelivered) {
         var next = f.nowLine.verificationNext;
         emptyBox("home-empty", "Delivered", f.nowLine.work + "." + (next ? " " + next + "." : ""));
       } else emptyBox("home-empty", "Finished" + (f.top.run ? ": " + runLabel(f.top.run) : ""),
@@ -869,6 +873,11 @@
       });
     }
     renderControls(f);
+    // Merged tasks are on the run's integration branch, not in the project's
+    // own branch, until the run delivers itself.
+    var undelivered = ph !== "finished" && !f.lastRun && !f.nowLine.manualDelivered && f.tasks.some(function (t) { return t.state === "merged"; });
+    setText("work-merged-note", undelivered ? mergedNote(f) : "");
+    show("work-merged-note", undelivered);
     var none = f.tasks.length === 0;
     $("work-empty").hidden = true;
     if (none && !planningBlocked(f, "work-empty")) {
@@ -883,6 +892,13 @@
     renderDrawer(f);
     renderPlan(f);
     renderLanes(f);
+  }
+  // What happens to merged work, true for the run's mode: Manual delivers when
+  // the last task is merged, Auto after the run's final check.
+  function mergedNote(f) {
+    var target = f.nowLine.deliveryBranch || "your branch";
+    var when = String(f.top.workMode || "").toLowerCase() === "manual" ? "when the run's last task is merged" : "after the run's final check";
+    return "Merged work sits on this run's integration branch; it is delivered to " + target + " " + when + ".";
   }
   function renderControls(f) {
     var rt = retryTask(f), stop = screenKey(f, "ctrl+x");
@@ -1048,6 +1064,10 @@
   function renderLanes(f) {
     var l = f.lanes;
     show("w-lanes", l.items.length > 0 || !!f.top.run);
+    // With no lane, say what is going on in the counts the header shows: a
+    // review in progress is work, so "no worker is running" would be wrong.
+    var reviewing = f.top.reviewing || 0;
+    setText("la-empty", reviewing > 0 ? "No worker is building · " + reviewing + " reviewing" : "No worker is running.");
     if (!changed("lanes", l.items.map(function (x) { return [x.name, x.model, x.provider, x.task, x.step, x.reviewing, x.selected, x.process, x.turn, x.note, x.signal, x.waiting]; }))) { tickLanes(); return; }
     var tb = clear($("la-rows"));
     l.items.forEach(function (x, i) {
@@ -1743,6 +1763,9 @@
   });
   $("aw-only").onclick = function () { awOnly = !awOnly; this.setAttribute("aria-pressed", String(awOnly)); awDraw(); };
   window.addEventListener("resize", awClose);
+  // An error in the message line stays until it is dismissed.
+  $("feedback").addEventListener("click", function () { if (this.className === "feedback bad") feedback("", ""); });
+  $("feedback").addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && this.className === "feedback bad") { e.preventDefault(); feedback("", ""); } });
   $("aw-views").addEventListener("scroll", function (event) {
     if (!awPopup || !awPopup.contains(event.target)) awClose();
   }, true);
@@ -1817,7 +1840,11 @@
     var key = r ? r.key : arvHanded ? "handed" : "";
     var looking = route.name === "architecture";
     if (arvAsking && arvAsking.key !== key) arvAsking = null;
-    if (key === arvKey) return;
+    if (key === arvKey) {
+      // The shown revision can be withdrawn while it is open: say so live.
+      if (key && f.architecture && f.architecture.withdrawn) setText("ar-review-note", f.architecture.withdrawn);
+      return;
+    }
     if (arvKey) {
       arvKey = "";
       arvShow("", "");
@@ -1836,7 +1863,8 @@
       if (arvAsking !== request || route.name !== "architecture") return;
       if (!x.ok || !x.d || x.d.key !== key || !validReviewAddress(x.d.url)) return;
       arvKey = key;
-      arvShow(x.d.url, x.d.readOnly ? "The accepted architecture, read only." : "Review, comment and accept here.");
+      var gone = frame && frame.architecture && frame.architecture.withdrawn;
+      arvShow(x.d.url, x.d.readOnly ? "The accepted architecture, read only." : gone ? gone : "Review, comment and accept here.");
     }).catch(function () { /* Retry the lookup while the review is announced. */ }).finally(function () {
       if (arvAsking !== request) return;
       arvAsking = null;
@@ -1872,7 +1900,7 @@
     var arch = f.plan.stages.find(function (s) { return s.name === "arch"; });
     var progress = arch && /^(Drafting|Applying the Accept for) revision \d+/.test(arch.note || "") ? arch.note : "";
     if (!rev && progress) rev = /revision (\d+)/.exec(progress)[1];
-    var pendingReq = (f.requests || []).filter(function (r) { return r.answer === "pending"; }).length;
+    var pendingReq = (f.requests || []).filter(function (r) { return r.answer === "pending"; }).length + ((review && review.requests) || 0);
     var openChoice = d && (d.choices || []).find(function (c) { return c.id === "architecture.open"; });
     var canOpen = !!(openChoice && f.act && f.act.tokens["choice:architecture.open/" + (openChoice.value || "")]);
     var hasReview = !!(f.review || arvHanded);
@@ -1885,7 +1913,8 @@
     if (!changed("arch", [d, review, rev, progress, reviewReady, !!accepted, draft && [draft.target, draft.revision, draft.attemptId], pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
     var dl = clear($("ar-facts"));
     kv(dl, "Revision", rev ? "revision " + rev : "—");
-    var status = d && /^Review and Accept revision \d+/.test(d.title || "") ? d.title :
+    var status = review && review.withdrawn && !d ? review.withdrawn :
+      d && /^Review and Accept revision \d+/.test(d.title || "") ? d.title :
       review && review.ownerAccepted ? (progress || "Accepted by you. Applying the project contract.") :
       reviewReady ? "The architecture is ready for you to accept." :
       progress && !d ? progress :
@@ -3231,12 +3260,23 @@
     queuedChatFeedback = true;
   }
 
+  // A confirmation fades after four seconds; an error stays until the owner
+  // dismisses it (click or Enter on it) or a newer message replaces it.
   function feedback(kind, text) {
     queuedChatFeedback = false;
     var fb = $("feedback");
+    if (fb.fadeTimer) { clearTimeout(fb.fadeTimer); fb.fadeTimer = null; }
     fb.hidden = !text;
     fb.className = "feedback " + kind;
     fb.textContent = text || "";
+    fb.tabIndex = text && kind === "bad" ? 0 : -1;
+    fb.title = text && kind === "bad" ? "Click to dismiss" : "";
+    if (text && kind === "ok") {
+      fb.fadeTimer = setTimeout(function () {
+        fb.fadeTimer = null;
+        if (fb.textContent === text && fb.className === "feedback ok") feedback("", "");
+      }, 4000);
+    }
   }
 
   // refresh reads the frame now, so the next click has a fresh token.

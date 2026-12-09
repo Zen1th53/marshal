@@ -60,7 +60,7 @@ Commands:
   telemetry status | disable | enable | register
   report [--output PATH] [--id MR-XXXXXXXX] [--security]
   init
-  doctor [--probe-providers] [--deep]
+  doctor [--probe-providers] [--deep] [--verbose]
   board
   egm status [--provider X] | install --provider X | record --stage X --provider X --egm-version X --file PATH
   status
@@ -350,13 +350,17 @@ func (c command) init(ctx context.Context) error {
 }
 
 func (c command) doctor(ctx context.Context, args []string) int {
-	probeProviders := false
+	probeProviders, verbose := false, false
 	for _, arg := range args {
 		if arg == "--probe-providers" || arg == "--deep" {
 			probeProviders = true
 		}
+		if arg == "--verbose" || arg == "-v" {
+			verbose = true
+		}
 	}
 	report := doctor.Check(ctx, c.root, doctor.Options{ProbeProviders: probeProviders})
+	report.Verbose = verbose
 	if c.json {
 		if err := c.print(report, string(report.Verdict)); err != nil {
 			fmt.Fprintln(c.stderr, err)

@@ -19,11 +19,11 @@ To do it by hand instead:
    you have (`x86_64` means `amd64`, `aarch64` means `arm64`). The downloads
    ship with SHA-256 checksums only, without detached signatures.
 2. In the download directory, set `archive` to the exact filename you downloaded
-   (the line below is the macOS Apple Silicon file of v0.7.2) and verify it.
+   (the line below is the macOS Apple Silicon file of v0.7.3) and verify it.
    Continue only if the check succeeds.
 
    ```bash
-   archive=marshal_0.7.2_darwin_arm64.tar.gz
+   archive=marshal_0.7.3_darwin_arm64.tar.gz
    awk -v archive="$archive" '$2 == archive { print }' checksums.txt > marshal-checksum.txt
    # Linux
    sha256sum -c marshal-checksum.txt
@@ -53,12 +53,12 @@ To do it by hand instead:
    ```
 
    `marshal doctor` is for a project that is already set up. Before the first
-   `marshal` or `marshal init` in a project it prints `Verdict: FAIL` and exits
-   with 2, saying "Marshal isn't set up in this project yet"; that is expected.
+   `marshal` or `marshal init` in a project it prints `Verdict: NOT SET UP` and exits
+   with 2 (as for any verdict other than PASS), saying "Marshal isn't set up in this project yet"; that is expected.
 
 5. Install and sign in to at least one coding CLI (`claude`, `codex`,
    `opencode` or `agy`) before the first run; without one the first screen says
-   "No coding CLI is installed" and waits. Then launch a native provider
+   "No coding CLI is installed", lists the supported ones and waits for `r` (check again), Enter (go on to the Board) or `q`. Then launch a native provider
    session:
 
    ```bash

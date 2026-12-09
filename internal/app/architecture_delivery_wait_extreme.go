@@ -32,6 +32,9 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 		}
 	}
 	binding := s.runtime.ProjectContractBinding()
+	// While a revision waits for the owner's Accept, /marshal close can tell
+	// that wait apart from work in progress.
+	defer s.setOwnerWait(runID, OwnerWait{})
 	progress := ""
 	redrafted := false
 	for {
@@ -41,6 +44,7 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 		}
 		if accepted.Digest != "" && accepted.Digest != wait.previous {
 			publish(marshal.ArchitectureContinuing)
+			s.noteArchitectureContinuing()
 			return nil
 		}
 		pending, found, err := s.runtime.store.ReadPendingProjectContract(ctx, binding, "")
@@ -50,12 +54,14 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 		text := marshal.ArchitectureContinuing
 		if found {
 			text = fmt.Sprintf("Review and Accept revision %d", pending.Revision)
+			s.setOwnerWait(runID, OwnerWait{Kind: "architecture", Revision: pending.Revision})
 		} else if _, applying, err := s.runtime.store.ReadOwnerAcceptedProjectContract(ctx, binding); err != nil {
 			return err
 		} else if !applying {
 			// The active contract may have changed between the two reads.
 			if _, digest := s.runtime.AcceptedArchitecture(ctx); digest != "" && digest != wait.previous {
 				publish(marshal.ArchitectureContinuing)
+				s.noteArchitectureContinuing()
 				return nil
 			}
 			// The revision was withdrawn without the owner's decision. A
@@ -71,6 +77,9 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 				}
 			}
 			return architectureWithdrawnStop(wait.revision)
+		}
+		if !found {
+			s.setOwnerWait(runID, OwnerWait{})
 		}
 		if text != progress {
 			publish(text)

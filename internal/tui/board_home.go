@@ -151,6 +151,9 @@ func homeNow(b vm.Board) string {
 	if b.Top.State == "CONTINUING" {
 		return marshal.ArchitectureContinuing
 	}
+	if b.NowLine.NotDeliveredBranch != "" {
+		return b.NowLine.Work
+	}
 	if b.Top.Run != "" {
 		s := firstSet(b.NowLine.Work, "nothing running")
 		if pl := b.Plan; pl.Total > 0 {
@@ -205,6 +208,11 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	switch {
 	case n.ChatAsked:
 		return what + " — ⏎ open chat", true
+	case n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && b.Decision != nil && b.Decision.Kind != decisionArchitecture:
+		// The line asks for the Accept while another card leads: that
+		// card's keys (y confirms requirements, say) would act on it, not
+		// on the Accept. The Accept is given on the Web Board.
+		return what + " — w opens the web", true
 	case p.kind == decisionRequirements:
 		// The card's keys are on the line itself: y confirms (Enter here
 		// opens the chat), e then a letter edits one line.
@@ -213,8 +221,14 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		return what + " — y " + p.label, true
 	case !n.FromYouOK && b.Decision != nil && b.Decision.Title == reducedPlanTitle:
 		return reducedPlanTitle + " — o then y to approve, n to decline", true
-	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture && strings.HasPrefix(b.Decision.Title, "Review and Accept revision "):
-		return what + " — o shows the Board link", true
+	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture:
+		// One key for the architecture review everywhere (Activity says
+		// "Press a on the Board" too): a opens it in the browser.
+		return what + " — a opens it in the browser", true
+	case !n.FromYouOK && n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && (b.Decision == nil || b.Decision.Kind == decisionArchitecture):
+		// No revision card yet (the first draft is the review itself): a
+		// opens the review in the browser, where the Accept is given.
+		return what + " — a opens it in the browser", true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
 		return what + " — o decides here · w opens the web", true
 	case !n.FromYouOK:
@@ -295,8 +309,8 @@ func (v boardVisual) homeRow(label, value string, cols int) string {
 	return v.fg("dim", head) + Truncate(value, room)
 }
 
-// statusMost is how many rows a question or an answer may take at the
-// bottom of the home, its pages and a focused card.
+// statusMost is how many rows a question or an answer may take at least at the
+// bottom of the home, its pages and a focused card (a third of a tall screen).
 const statusMost = 3
 
 // statusRows is the status line as the rows it takes at the bottom of a
@@ -322,7 +336,9 @@ func (v boardVisual) statusRows(cols, rows int) []string {
 // at most statusMost rows, the last cut to fit, and never more than leave
 // the header, one row of the body and the key bar in view.
 func (v boardVisual) wrapRows(text, tone string, cols, rows int) []string {
-	most := max(1, min(statusMost, rows-3))
+	// A long answer (a close that names its branch and the withdrawn
+	// revision) may take up to a third of the screen, so it is read whole.
+	most := max(1, min(max(statusMost, rows/3), rows-3))
 	parts := wrapWords(text, cols-1)
 	if len(parts) > most {
 		parts = append(parts[:most-1], strings.Join(parts[most-1:], " "))
@@ -511,7 +527,12 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	if hasRule {
 		content = append(content, " "+v.rule(cols-2), "")
 	}
-	content = append(content, v.homeLine("Now", homeNow(b), cols, ""))
+	if b.NowLine.NotDeliveredBranch != "" {
+		// The branch with the closed run's work is read whole here.
+		content = append(content, v.homeLines("Now", homeNow(b), cols, "", 2)...)
+	} else {
+		content = append(content, v.homeLine("Now", homeNow(b), cols, ""))
+	}
 	if b.Top.ChooseWorkMode {
 		content = append(content, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
 	}
@@ -551,10 +572,11 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	}
 	if v.chatKeys {
 		// Keys typed now reach the docked chat, not these.
-		keys = "keys go to the chat — F11 for the Board"
+		dash := "—"
 		if !v.unicode() {
-			keys = "keys go to the chat - F11 for the Board"
+			dash = "-"
 		}
+		keys = v.chatKeysNote(dash)
 	}
 	// The status rows: a question or an answer, wrapped so its keys stay in
 	// view; else the stopped run's notice; else the run's note.
@@ -565,6 +587,15 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	if status == nil {
 		if lead := strings.TrimSpace(v.footerLead(cols)); lead != "" {
 			status = []string{PadCell(" "+Truncate(lead, cols-1), cols)}
+			if VisibleLen(" "+lead) > cols {
+				if _, stopped := v.stopNotice(); !stopped {
+					// A long note wraps instead of being cut, so a branch
+					// name in it is never cut in the middle.
+					if note := strings.TrimSpace(cleanBoard(v.note)); note != "" {
+						status = v.wrapRows("› "+StripANSI(v.quietNote(note)), "dim", cols, rows)
+					}
+				}
+			}
 		}
 	}
 	under := max(1, len(status)) // the status rows

@@ -46,6 +46,10 @@ type marshalDock struct {
 	// chatKeys is set while the chat pane, not the Board, has the keyboard:
 	// the Board's footer then says where its keys go.
 	chatKeys atomic.Bool
+	// chatSlash is set while the chat's input holds a line that starts with
+	// /marshal: those commands belong to the Board, and the chat's own CLI
+	// answers "Unknown command" to them. The Board says so next to its hint.
+	chatSlash atomic.Bool
 	// strip is what the v2 MARSHAL CHAT strip said at the last paint; a
 	// change kicks the dock so the chat's title follows.
 	strip atomic.Pointer[dockStrip]
@@ -74,7 +78,7 @@ func (w *Workspace) startDock(ctx context.Context) {
 		defer focus.Stop()
 		for {
 			if err := w.reconcileDock(ctx); err != nil && ctx.Err() == nil {
-				w.RecordActivity("Marshal dock: " + err.Error())
+				w.noteDockError(err)
 			}
 			// Between reconciles, watch which pane has the keyboard.
 			for wait := true; wait; {
@@ -154,7 +158,7 @@ func (w *Workspace) endDock() {
 	ctx, cancel := context.WithTimeout(context.Background(), dockWait)
 	defer cancel()
 	if err := w.reconcileDock(ctx); err != nil {
-		w.RecordActivity("Marshal dock: " + err.Error())
+		w.noteDockError(err)
 	}
 }
 
@@ -686,4 +690,12 @@ func (w *Workspace) focusMarshalChat(ctx context.Context) error {
 
 func isPaneID(s string) bool {
 	return len(s) > 1 && s[0] == '%'
+}
+
+// noteDockError keeps a failure of the dock's own tmux calls (a probe that
+// timed out or was killed) out of Activity: it is Marshal's machinery, not
+// news for the owner, and the next reconcile tries again. The detail goes
+// to the TUI error log.
+func (w *Workspace) noteDockError(err error) {
+	w.logTUIError("Marshal dock", err)
 }

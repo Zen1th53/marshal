@@ -52,8 +52,12 @@ func (v boardVisual) archStatusLine(s archSnapshot) (line string, open int) {
 		}
 		return v.fg("dim", head+sep+"not drafted yet"), -1
 	}
-	rev := fmt.Sprintf("rev %d", st.Revision)
+	rev := fmt.Sprintf("rev %d", st.ProposedRevision())
 	switch {
+	case st.Withdrawn && !st.Accepted:
+		// Nothing to accept: the page says why; o shows it.
+		plain := head + sep + firstSet(st.WithdrawnNote, rev+" was withdrawn") + sep
+		return v.fg("dim", plain) + button, VisibleLen(plain)
 	case st.Accepted:
 		plain := head + sep + rev + sep + "accepted" + sep
 		coloured := v.fg("dim", head+sep+rev+sep) + v.fg("merged", "accepted") + v.fg("dim", sep)

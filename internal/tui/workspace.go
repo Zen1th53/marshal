@@ -273,6 +273,8 @@ type Workspace struct {
 		// nil before any confirmation: the same card sent again is
 		// recorded, not shown, so it can never take a later Enter.
 		confirmed *[8]string
+		// restored is set once the card saved before a restart was read.
+		restored atomic.Bool
 	}
 	// change is the owner's open mid-run change card: the Marshal held the
 	// affected tasks and the owner chooses to apply the change or keep the
@@ -312,7 +314,15 @@ type Workspace struct {
 		ranSince  bool
 		cause     string
 		times     int
+		// archWait is the run and Accept wait the chat was told of last.
+		archWait string
+		// moved holds the reviewer and final-check moves already told.
+		moved map[string]bool
 	}
+	// recovered holds the runs this process already took on again after an
+	// unexpected stop, so the continuation and its Activity line happen once
+	// whichever startup path reaches the run first (marshal_recovered_run.go).
+	recovered sync.Map
 	// guard is the plan-only guard's baseline and alert (board_guard.go);
 	// guardSource replaces git status and guardTell the delivery to the
 	// Marshal chat in tests.
@@ -372,7 +382,11 @@ type Workspace struct {
 	// that goal is not planning.
 	closedGoal atomic.Pointer[string]
 	// lastRun is a finished result for display only, never a resumable session.
-	lastRun          atomic.Pointer[finishedRun]
+	lastRun atomic.Pointer[finishedRun]
+	// nextGoal marks the owner's new goal given after a run closed: from
+	// then on that run is history, not the Board's context (board_next_goal.go).
+	nextGoal         atomic.Pointer[nextGoalMark]
+	nextGoalRead     atomic.Bool // the saved mark was read from disk
 	manualRunHistory atomic.Pointer[[]finishedRun]
 	// milestone is where the Marshal's planning stands before a run exists,
 	// read on the architecture follower's beat (board_planning.go); nil when

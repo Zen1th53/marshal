@@ -67,6 +67,9 @@ func (s *MarshalService) retryAfterOwnerAccept(ctx context.Context, runID string
 				current.ArchitectureProgress = marshal.ArchitectureContinuing
 				observe(current)
 			}
+			if !published {
+				s.noteArchitectureContinuing()
+			}
 			return review()
 		}
 
@@ -80,9 +83,12 @@ func (s *MarshalService) retryAfterOwnerAccept(ctx context.Context, runID string
 			}
 			return err
 		}
-		if observe != nil && !published {
-			current.ArchitectureProgress = marshal.ArchitectureContinuing
-			observe(current)
+		if !published {
+			if observe != nil {
+				current.ArchitectureProgress = marshal.ArchitectureContinuing
+				observe(current)
+			}
+			s.noteArchitectureContinuing()
 			published = true
 		}
 		poll, stop := context.WithTimeout(wait, 250*time.Millisecond)

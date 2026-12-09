@@ -139,7 +139,9 @@ func (s *Store) recordProjectContractInstruction(ctx context.Context, project pr
 	if err != nil {
 		return ProjectContractInstruction{}, false, err
 	}
-	if found == nil || found.state == "committed" || found.state == "applied" {
+	// A withdrawn (expired) draft is not pending: an Accept of it, from a
+	// page still open on it, binds nothing.
+	if found == nil || found.state == "committed" || found.state == "applied" || found.state == "expired" || found.state == "uncertain" {
 		return ProjectContractInstruction{}, false, ErrNoPendingProjectContract
 	}
 	admitted, err := time.Parse(time.RFC3339Nano, found.at)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -94,6 +95,14 @@ func (w *Workspace) flowInputs() flowIn {
 		in.goalGiven, in.goalSince, in.goalText = true, goalStartedAt(goal), goalSummaryText(goal)
 		in.goal = goal
 	}
+	if !in.hasRun && !in.goalGiven && w.nextGoalStarted() {
+		// The new goal is stated but not written yet (its requirements
+		// are being settled): it is the Board's context already.
+		in.goalGiven = true
+		if mark := w.nextGoalMark(); mark != nil {
+			in.goalSince = mark.at
+		}
+	}
 	if in.planning || in.goalGiven {
 		in.milestone = w.milestone.Load()
 	}
@@ -103,7 +112,7 @@ func (w *Workspace) flowInputs() flowIn {
 	}
 	if snap := w.archSnapshotNow(); snap.Loaded {
 		in.archAnswering = snap.Status.Answering
-		in.archRev, in.archAccepted = snap.Status.Revision, snap.Status.Accepted
+		in.archRev, in.archAccepted = w.proposedArchRevision(snap.Status), snap.Status.Accepted
 		if !in.hasRun && (in.goalGiven || in.planning) {
 			switch {
 			case snap.Status.Answering:
@@ -114,11 +123,16 @@ func (w *Workspace) flowInputs() flowIn {
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageTasks, Now: "planning the tasks"}}
 			case snap.Status.OwnerAccepted:
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "applying the architecture you accepted", Applying: true}}
-			case snap.Status.Exists && !snap.Status.Accepted:
+			case snap.Status.Exists && !snap.Status.Accepted && !snap.Status.Withdrawn:
 				in.archReviewReady = true
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "the architecture is ready for you to accept", OwnerTurn: true}}
 			}
 		}
+	}
+	if in.archRev == 0 {
+		// The review is not read yet: the pending revision still names
+		// the Accept the owner is asked for.
+		in.archRev = w.proposedArchRevision(app.ArchitectureStatus{})
 	}
 	in.notes = w.foldedNotes()
 	in.steps, in.lastCall, in.stepsProvider = w.stepsLog().snapshot()
@@ -137,6 +151,7 @@ func (w *Workspace) flowInputs() flowIn {
 	}
 	in.chatBlocked, in.chatWaiting = w.chatDecisions()
 	in.chatAsked = w.boardChatAsked()
+	in.ownerGoalSent = w.ownerGoalSent(in)
 	in.chatPrompt = w.terminalChatPrompt()
 	in.milestone = w.timedMilestone(in)
 	w.applyManualFlow(&in)
@@ -152,7 +167,7 @@ func (w *Workspace) flowInputs() flowIn {
 	// A stored result is display data, not state.Marshal: chat startup must
 	// remain free to accept a new goal and create a fresh run.
 	if !in.hasRun && !in.planning && !in.goalGiven {
-		if last := w.lastRun.Load(); last != nil {
+		if last := w.lastRun.Load(); last != nil && !w.closedRunRetired(last.panel) {
 			in.hasRun, in.lastRun = true, true
 			in.panel, in.run = last.panel, last.panel.run
 			inbox := in.v.board.Inbox
@@ -167,6 +182,10 @@ func (w *Workspace) flowInputs() flowIn {
 // goal is saved. Show the new goal while the closed run remains in history.
 func (w *Workspace) currentFlowPanel(state UIState) *MarshalPanel {
 	p := state.Marshal
+	if w.closedRunRetired(p) {
+		// The owner gave a new goal after this run closed.
+		return nil
+	}
 	if p != nil && p.State == marshal.Closed && w.manualModeSeen.Load() {
 		if _, active := w.activeGoalNow(true, state.Goal); active {
 			return nil
@@ -231,4 +250,33 @@ func (w *Workspace) boardChatAsked() bool {
 	}
 	w.tmuxMu.Unlock()
 	return asked || w.nativeChatAsked()
+}
+
+// ownerGoalSent reports whether, with a closed run on the Board, the owner's
+// own message (typed in the Marshal chat after the close) is the turn the
+// planner runs now: the Board says PLANNING from that moment, before the
+// planner records the goal. A message the Marshal answers without a goal
+// leaves the closed run as it was once that turn ends.
+func (w *Workspace) ownerGoalSent(in flowIn) bool {
+	if !in.hasRun || in.run.State != marshal.Closed {
+		return false
+	}
+	var closed time.Time
+	for _, e := range in.v.board.Events {
+		if e.Type == events.EventTypeMarshalRunClosed || e.Type == events.EventTypeMarshalEscalated && e.TaskID == "" && e.Data["reason"] == app.OwnerClosedReason {
+			if e.At.After(closed) {
+				closed = e.At
+			}
+		}
+	}
+	if closed.IsZero() {
+		return false
+	}
+	w.tmuxMu.Lock()
+	pane := ""
+	if a := w.tmuxActiveWins["marshal-chat"]; a != nil {
+		pane = a.paneID
+	}
+	w.tmuxMu.Unlock()
+	return pane != "" && ownerTurnRunning(pane, closed)
 }

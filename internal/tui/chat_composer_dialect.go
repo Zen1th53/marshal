@@ -338,6 +338,13 @@ func (w *Workspace) observeChatInput(pane, provider, frame string) {
 		a.chatPrompt = wait
 	}
 	w.tmuxMu.Unlock()
+	content, composed := chatComposer(frame)
+	if composed && known && !clear {
+		w.dock.chatSlash.Store(typedMarshalCommand(content))
+	} else {
+		w.dock.chatSlash.Store(false)
+	}
+	noteOwnerTurn(pane, known && composed, clear, content, chatBusyNearPrompt(frame), time.Now())
 	if known && wait == chatWaitNone {
 		noteChatInput(pane, clear)
 		noteChatAsked(pane, clear && chatAskedIn(frame))
@@ -348,6 +355,13 @@ func (w *Workspace) observeChatInput(pane, provider, frame string) {
 	if changed {
 		w.requestRepaint()
 	}
+}
+
+// typedMarshalCommand reports whether the chat's input holds a /marshal
+// command: the chat's own CLI does not know it.
+func typedMarshalCommand(input string) bool {
+	input = strings.TrimSpace(input)
+	return input == "/marshal" || strings.HasPrefix(input, "/marshal ")
 }
 
 // chatAsked is, per chat pane, whether the monitor's last look saw the
@@ -453,4 +467,59 @@ func chatInputClear(pane string) (clear, known bool) {
 	defer chatInputs.mu.Unlock()
 	seen, ok := chatInputs.panes[pane]
 	return seen.clear, ok
+}
+
+// ownerTurns is, per chat pane, what the monitor saw of the owner's own
+// messages: text the owner typed in the input (not a /marshal command and
+// not a Marshal note), then the input clearing as a turn starts. sentAt is
+// when such a message went to the planner; busy is whether a turn runs now.
+var ownerTurns = struct {
+	mu    sync.Mutex
+	panes map[string]*ownerTurnSeen
+}{panes: map[string]*ownerTurnSeen{}}
+
+type ownerTurnSeen struct {
+	typed     bool
+	clearedAt time.Time
+	sentAt    time.Time
+	busy      bool
+}
+
+// ownerSendWindow is how long after the input cleared a turn may start and
+// still count as the owner's message being sent.
+const ownerSendWindow = 5 * time.Second
+
+// noteOwnerTurn records one look at the chat: whether its input is known
+// and clear, what it holds, and whether a turn runs.
+func noteOwnerTurn(pane string, known, clear bool, content string, busy bool, now time.Time) {
+	ownerTurns.mu.Lock()
+	defer ownerTurns.mu.Unlock()
+	t := ownerTurns.panes[pane]
+	if t == nil {
+		t = &ownerTurnSeen{}
+		ownerTurns.panes[pane] = t
+	}
+	t.busy = busy
+	switch {
+	case known && !clear:
+		text := strings.TrimSpace(content)
+		// The Marshal's own notes and pastes, and /marshal commands, are
+		// not the owner's message to the planner.
+		t.typed = text != "" && !typedMarshalCommand(text) && !strings.HasPrefix(text, strings.TrimSpace(marshalNotePrefix)) && !strings.HasPrefix(text, "[Pasted")
+		t.clearedAt = time.Time{}
+	case known && clear && t.typed:
+		t.typed, t.clearedAt = false, now
+	}
+	if busy && !t.clearedAt.IsZero() && now.Sub(t.clearedAt) <= ownerSendWindow {
+		t.sentAt, t.clearedAt = t.clearedAt, time.Time{}
+	}
+}
+
+// ownerTurnRunning reports whether the owner's message, sent after since,
+// is the turn the planner runs now.
+func ownerTurnRunning(pane string, since time.Time) bool {
+	ownerTurns.mu.Lock()
+	defer ownerTurns.mu.Unlock()
+	t := ownerTurns.panes[pane]
+	return t != nil && t.busy && !t.sentAt.IsZero() && t.sentAt.After(since)
 }

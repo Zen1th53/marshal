@@ -91,3 +91,21 @@ func TestReadinessFinalCheckerCapabilities(t *testing.T) {
 		})
 	}
 }
+
+func TestReadinessWithNoProviderInstalledSaysInstallFirst(t *testing.T) {
+	none := map[string]ProviderReadiness{"claude": {}, "codex": {}, "agy": {}, "opencode": {}}
+	for _, planner := range []string{"", "codex"} {
+		r := ComputeReadiness(planner, none, ReviewPolicy{})
+		if r.Blocker != NoProviderBlocker || !r.SetupPending || r.PlannerRunnable {
+			t.Fatalf("planner %q: %#v", planner, r)
+		}
+		if strings.Contains(r.Blocker, "/provider use") || strings.Contains(r.Blocker, planner+" can't") && planner != "" {
+			t.Fatalf("blocker names a planner nobody chose: %q", r.Blocker)
+		}
+	}
+	// One installed CLI keeps the old guidance.
+	some := map[string]ProviderReadiness{"claude": {Installed: true, SignedIn: true}}
+	if r := ComputeReadiness("", some, ReviewPolicy{}); !strings.Contains(r.Blocker, "/provider use") {
+		t.Fatalf("blocker = %q", r.Blocker)
+	}
+}

@@ -132,3 +132,39 @@ func (s *Store) ReadPendingProjectContract(ctx context.Context, project projectc
 func noSuchTable(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "no such table")
 }
+
+// ProjectContractProposalOutcome finds the newest project-contract
+// submission whose canonical contract has digest and reports its proposal
+// state and the reason recorded with it ("expired" with the reason a
+// withdrawal gave, for example). found is false when no submission has it.
+func (s *Store) ProjectContractProposalOutcome(ctx context.Context, project projectcontext.ProjectBinding, digest string) (state, reason string, found bool, err error) {
+	if s == nil || s.db == nil || project.StorageID == "" || digest == "" {
+		return "", "", false, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT payload,state,reason FROM extreme_mcp_proposals WHERE project_id=? ORDER BY rowid DESC LIMIT 256`, project.StorageID)
+	if err != nil {
+		if noSuchTable(err) {
+			return "", "", false, nil
+		}
+		return "", "", false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var payload, st, why string
+		if err = rows.Scan(&payload, &st, &why); err != nil {
+			return "", "", false, err
+		}
+		var sub ProjectContractSubmission
+		if json.Unmarshal([]byte(payload), &sub) != nil || sub.Action != "project-contract" {
+			continue
+		}
+		c, cerr := sub.Contract.Canonical()
+		if cerr != nil {
+			continue
+		}
+		if d, derr := c.CanonicalDigest(); derr == nil && d == digest {
+			return st, why, true, nil
+		}
+	}
+	return "", "", false, rows.Err()
+}

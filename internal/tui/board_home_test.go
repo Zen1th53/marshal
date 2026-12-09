@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -415,5 +416,25 @@ func TestHomeNowDoesNotDoubleASentence(t *testing.T) {
 		if got := homeNow(vm.Board{NowLine: vm.NowLine{Marshal: doing}}); got != want {
 			t.Errorf("homeNow(%q) = %q, want %q", doing, got, want)
 		}
+	}
+}
+
+// The NOW line carries the run's real delivery branch for the Web Board.
+func TestNowLineDeliveryBranch(t *testing.T) {
+	in := flowIn{run: marshal.Run{TargetRef: "refs/heads/release-x"}}
+	if n := flowNowLine(in); n.DeliveryBranch != "release-x" {
+		t.Fatalf("delivery branch = %q", n.DeliveryBranch)
+	}
+	if n := flowNowLine(flowIn{}); n.DeliveryBranch != "" {
+		t.Fatalf("no run: %q", n.DeliveryBranch)
+	}
+}
+
+// After an unverified Manual delivery the NOW line does not ask for an action
+// Marshal cannot run: the final check only runs before delivery.
+func TestUnverifiedDeliveryLineAsksForNothingMarshalCannotDo(t *testing.T) {
+	n := flowNowLine(flowIn{run: marshal.Run{DeliveryKind: "manual_unverified"}})
+	if n.VerificationNext != manualVerifyDelivered || strings.Contains(n.FromYou, "approved checks") || !strings.Contains(n.FromYou, "run your own checks") {
+		t.Fatalf("now line %+v", n)
 	}
 }

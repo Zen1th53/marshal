@@ -277,6 +277,14 @@ func (w *Workspace) releaseLaunchPending() {
 	}
 }
 
+// dropLaunchPending forgets the queued chat-start callbacks without running
+// them (the owner went on to the Board with no provider to start a chat on).
+func (w *Workspace) dropLaunchPending() {
+	w.launch.mu.Lock()
+	w.launch.pending = nil
+	w.launch.mu.Unlock()
+}
+
 // retryLaunchCheck re-runs the check after the owner fixed what blocked it.
 func (w *Workspace) retryLaunchCheck() {
 	w.launch.mu.Lock()
@@ -408,7 +416,7 @@ func blockLine(name, detail string, layout project.Layout) string {
 	if what, command, ok := launchTable(name, layout); ok {
 		return prefix + what + ". Run " + command + ", then press r."
 	}
-	return prefix + detail + ". Run marshal doctor, then press r."
+	return prefix + strings.TrimRight(strings.TrimSpace(detail), ". ") + ". Run marshal doctor, then press r."
 }
 
 // launchTable maps a FAILing doctor check to its plain-English cause and the
@@ -417,6 +425,8 @@ func launchTable(name string, layout project.Layout) (what, command string, ok b
 	switch name {
 	case "git":
 		return "Git is missing or not working", tmux.InstallCommandFor("git"), true
+	case "tmux":
+		return "tmux is missing or older than 3.3a", tmux.InstallCommandFor("tmux"), true
 	case "repository":
 		return "this folder is not a Git repository with a first commit", `git init && git add -A && git commit -m "first commit"`, true
 	case "pack", "runtime_version", "policy":

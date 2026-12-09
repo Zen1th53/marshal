@@ -156,6 +156,10 @@ func TestBusyReceiptNamesHolderWithoutEffects(t *testing.T) {
 	}
 
 	h := &CommandHandler{ws: w}
+	// Close does not refuse while busy: it answers, and does nothing else.
+	if out, err := h.handleMarshal(t.Context(), []string{"close"}); err != nil || !strings.Contains(out, "busy") {
+		t.Fatalf("close while busy must answer that Marshal is busy: %q, %v", out, err)
+	}
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -165,7 +169,6 @@ func TestBusyReceiptNamesHolderWithoutEffects(t *testing.T) {
 		{"return", []string{"return", "T-2", "needs another check"}},
 		{"cancel", []string{"cancel", "T-1"}},
 		{"resume", []string{"resume"}},
-		{"close", []string{"close"}},
 		{"use-plan", []string{"use-plan"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -388,7 +391,6 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 		{"approve", []string{"approve"}},
 		{"use-plan", []string{"use-plan"}},
 		{"resume", []string{"resume"}},
-		{"close", []string{"close"}},
 		{"retry", []string{"retry", "T-1"}},
 		{"return", []string{"return", "T-2", "fix tests"}},
 		{"reassign", []string{"reassign", "T-1", "claude"}},

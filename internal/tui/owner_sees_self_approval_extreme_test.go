@@ -62,7 +62,7 @@ func TestRefusedSelfAcceptanceShowsInTheInbox(t *testing.T) {
 	if d := w.boardV2().Decision; d == nil || d.Kind != decisionArchitecture || d.SelfApproval == "" {
 		t.Fatalf("the architecture card does not say the Marshal tried to accept: %+v", d)
 	}
-	if text := frameText(w, 200, 40); !strings.Contains(text, "o shows the Board link") {
+	if text := frameText(w, 200, 40); !strings.Contains(text, "a opens it in the browser") {
 		t.Fatalf("From you does not send the owner to the web:\n%s", text)
 	}
 	if n := w.noteList(); len(n) == 0 || n[0].Text != selfAcceptRefusedNote || n[0].Err {

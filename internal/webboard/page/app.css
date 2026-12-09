@@ -177,7 +177,8 @@ input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: va
 .more summary { cursor: pointer; color: var(--muted); min-height: 32px; }
 .feedback { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--space-4); padding: var(--space-2) var(--space-4); border-radius: var(--radius); border: 1px solid var(--line-2); background: var(--panel); box-shadow: var(--shadow); font-weight: 500; }
 .feedback.ok { border-color: var(--ok-line); color: var(--ok); }
-.feedback.bad { border-color: var(--red); color: var(--red); }
+.feedback.bad { border-color: var(--red); color: var(--red); cursor: pointer; }
+.feedback.bad::after { content: "  (click to dismiss)"; font-size: 12px; color: var(--muted); }
 .feedback.wait { color: var(--muted); }
 .setting-control { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .setting-control label { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; color: var(--muted); font-size: 12px; }

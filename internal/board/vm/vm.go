@@ -85,6 +85,12 @@ type ArchitectureStatus struct {
 	Revision      int64 `json:"revision"`
 	Accepted      bool  `json:"accepted"`
 	OwnerAccepted bool  `json:"ownerAccepted,omitempty"`
+	// Requests counts the owner's unresolved requests to the Marshal on the
+	// review, including one the Marshal is still answering.
+	Requests int `json:"requests,omitempty"`
+	// Withdrawn says why the review's revision can no longer be accepted
+	// (its run was closed without delivering, for example); "" otherwise.
+	Withdrawn string `json:"withdrawn,omitempty"`
 }
 
 // MarshalSays is the final text of the Marshal's last chat turn: assistant
@@ -135,10 +141,12 @@ func (t TopBar) WorkCounts() string {
 type NowLine struct {
 	ManualDelivered  bool
 	VerificationNext string
-	Marshal          string
-	Work             string
-	FromYou          string
-	FromYouOK        bool // true: nothing needed (green); false: owner action (yellow)
+	// DeliveryBranch is the branch the run delivers to (its target), "" unknown.
+	DeliveryBranch string
+	Marshal        string
+	Work           string
+	FromYou        string
+	FromYouOK      bool // true: nothing needed (green); false: owner action (yellow)
 	// ChatAsked is set when FromYou is the Marshal's question in its chat:
 	// its last turn ended asking the owner something and the chat's input
 	// sits idle, so the answer is typed in the chat, not on a card.
@@ -146,6 +154,9 @@ type NowLine struct {
 	ChatPrompt          string // provider dialog that must be answered in the terminal chat
 	ChatQueued          bool   // an owner message is waiting to reach the chat
 	ArchitecturePending bool   // the owner still needs to accept the architecture
+	// NotDeliveredBranch is set when the run shown was closed without
+	// delivering: the branch that holds its merged work.
+	NotDeliveredBranch string
 }
 
 // ChatAskedLine is FromYou while the Marshal waits on its question in chat.

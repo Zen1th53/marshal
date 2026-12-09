@@ -199,9 +199,9 @@ func (s *MarshalService) pauseUnavailableCrossReviewer(ctx context.Context, runI
 	}
 	ctx = context.WithoutCancel(ctx)
 	task := firstMarshalTask(run, marshal.HandedIn)
-	reason := "Independent cross-review is unavailable."
+	reason := "No reviewer could start the independent cross-review. " + crossReviewRule
 	if task != "" {
-		reason = "Independent cross-review of task " + task + " is unavailable."
+		reason = "No reviewer could start the independent cross-review of task " + task + ". " + crossReviewRule
 	}
 	pauseMarshal(&run, marshal.Pause{Reason: reason, Detail: boundedRedacted("review: "+cause.Error(), runNoticeDetailLimit), TaskID: task, Resolutions: crossReviewResolutions(run, cause), ResumeState: run.State, Code: marshal.CodeReviewFailed, Action: marshal.PauseResume})
 	if err := s.save(ctx, runID, run, revision); err != nil {
@@ -209,6 +209,11 @@ func (s *MarshalService) pauseUnavailableCrossReviewer(ctx context.Context, runI
 	}
 	return errors.Join(cause, s.record(ctx, runID, "", events.EventTypeMarshalEscalated, map[string]any{"reason": RedactApprovalText(cause.Error()), "summary": reason, "role": "independent-cross-reviewer"}))
 }
+
+// crossReviewRule is the review rule Marshal enforces, in the words every
+// owner- and planner-facing text uses: independence is a fresh session, not a
+// different provider (internal/marshal/cross_review.go).
+const crossReviewRule = "The rule is a fresh session that shares nothing with the worker; the worker's own provider may review, another provider is only preferred."
 
 // crossReviewResolutions says, in plain words, what the owner can do when no
 // reviewer could take a hand-in: wait for the provider, enable another one,

@@ -47,11 +47,22 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 		return
 	}
 	var decoded struct {
-		Revision json.Number       `json:"revision"`
-		Builders map[string]string `json:"builders"`
+		Revision     json.Number       `json:"revision"`
+		Builders     map[string]string `json:"builders"`
+		Architecture struct {
+			Source struct {
+				Revision int64 `json:"revision"`
+			} `json:"source_contract"`
+		} `json:"architecture"`
 	}
 	_ = json.Unmarshal(state, &decoded)
 	n, _ := decoded.Revision.Int64()
+	if c := decoded.Architecture.Source.Revision; c > 0 {
+		// One number for one proposal: the project contract's revision,
+		// as the ask and the review page name it (a withdrawn revision's
+		// number is used again by the next proposal).
+		n = c
+	}
 
 	w.browserContractMu.Lock()
 	binding := w.browserContract

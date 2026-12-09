@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -89,6 +90,14 @@ func (w *Workspace) pickerOpen() bool {
 	return w.picker.open
 }
 
+// noProviderScreen reports whether the launch picker is the "no coding CLI is
+// installed" screen: open with no candidate to choose.
+func (w *Workspace) noProviderScreen() bool {
+	w.picker.mu.Lock()
+	defer w.picker.mu.Unlock()
+	return w.picker.open && len(w.picker.cands) == 0
+}
+
 // pickerPaint copies the picker for one frame.
 func (w *Workspace) pickerPaint() pickerView {
 	w.picker.mu.Lock()
@@ -96,9 +105,25 @@ func (w *Workspace) pickerPaint() pickerView {
 	return pickerView{cands: slices.Clone(w.picker.cands), sel: w.picker.sel, reason: w.picker.reason}
 }
 
-// pickerInstallLine is shown when no coding CLI is installed. The command is
-// the first-use card's install hint when it has one, else this default.
-const pickerInstallLine = "No coding CLI is installed. Install one, for example npm i -g @openai/codex, then press r."
+// noProviderLines is the screen shown while no coding CLI is installed: what
+// is missing, the supported CLIs (with the install command Marshal knows for
+// each) and the three keys that work. The names and commands come from the
+// provider specs; no command is invented for a CLI that has none.
+func noProviderLines() []string {
+	lines := []string{
+		"No coding CLI is installed.",
+		"Marshal plans and runs workers through one. Install one of these (each has its own sign-in):",
+	}
+	for _, spec := range providerspec.All() {
+		hint := "see its own install page"
+		if spec.InstallHint != "" {
+			hint = spec.InstallHint
+		}
+		line := fmt.Sprintf("  %-12s %-11s %s", spec.Name, "("+spec.Binary+")", hint)
+		lines = append(lines, line)
+	}
+	return append(lines, "", "[r] check again   [Enter] continue to the Board   [q] quit")
+}
 
 // readUsageNow reads every provider's quota, through the test reader when one
 // is set (as the header does), so the picker never touches a provider file on
@@ -304,7 +329,9 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 		}
 	}
 	if len(cands) == 0 {
-		w.openPicker(nil, 0, reason+pickerInstallLine)
+		// Nothing is installed: no provider is named, whatever the saved or
+		// startup one was; the screen says what to install.
+		w.openPicker(nil, 0, "")
 		return true
 	}
 	if preferred != "" {
@@ -396,8 +423,15 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 		w.closePicker()
 		w.retryLaunchCheck()
 		return true
+	case n == 0 && ev.Type == KeyEnter:
+		// The install screen's Enter goes on to the Board without a Marshal
+		// chat: there is no provider to start it on.
+		w.closePicker()
+		w.dropLaunchPending()
+		w.requestRepaint()
+		return true
 	case n == 0:
-		// The install screen takes only r and q among the Board's keys.
+		// The install screen takes only r, Enter and q among the keys.
 		return ev.Type == KeyRune || ev.Type == KeyEsc
 	case ev.Type == KeyEnter:
 		w.confirmPicker(sel)
@@ -528,8 +562,19 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 	}
 	p := v.pick
 	if len(p.cands) == 0 {
-		for _, line := range wrapWords(p.reason, w) {
-			add(line)
+		for i, line := range noProviderLines() {
+			wrapped := []string{line}
+			if VisibleLen(line) > w {
+				// Only a line too wide is re-flowed; the others keep the
+				// columns of the list.
+				wrapped = wrapWords(line, w)
+			}
+			for _, part := range wrapped {
+				if i == 0 {
+					part = v.bold(part)
+				}
+				add(part)
+			}
 		}
 		return out[:min(len(out), h)]
 	}

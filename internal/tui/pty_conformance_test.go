@@ -473,12 +473,20 @@ func TestPTYTabCompletion(t *testing.T) {
 	// DIAGNOSTICS header on screen.
 	s := startCommandTUI(t, 43, 120)
 
+	// A machine with no coding CLI (CI, a fresh VM) opens on the install
+	// screen first; Enter goes on to the screen this test is about.
+	if s.waitFor("No coding CLI is installed", 3*time.Second) {
+		s.send("\r")
+	}
+
 	// "/doc" + Tab must resolve to /doctor and then run it.
 	s.send("/doc")
 	s.send("\t")
 	s.send("\r")
 
-	if !s.waitFor("DIAGNOSTICS", 20*time.Second) {
+	// The doctor lists more rows than the screen holds, so its header may
+	// scroll off; its closing line is on screen either way.
+	if !s.waitFor("DIAGNOSTICS", 20*time.Second) && !s.waitFor("Run marshal doctor from the project root", 2*time.Second) {
 		t.Fatalf("Tab did not complete /doc into a runnable /doctor.\n--- output tail ---\n%s",
 			tail(s.output(), 2500))
 	}

@@ -91,7 +91,7 @@ func TestExtremeMarshalMCPLaunchConfig(t *testing.T) {
 				if !ok {
 					t.Fatalf("claude mcp config missing 'marshal' server")
 				}
-				if len(server.Args) == 0 || server.Args[len(server.Args)-1] != "marshal" {
+				if !argsHavePair(server.Args, "--role", "marshal") {
 					t.Errorf("claude mcp args missing role marshal: %v", server.Args)
 				}
 
@@ -120,7 +120,7 @@ func TestExtremeMarshalMCPLaunchConfig(t *testing.T) {
 				if !ok || server.Type != "local" {
 					t.Fatalf("opencode config missing local 'marshal' server: %v", cfg)
 				}
-				if len(server.Command) == 0 || server.Command[len(server.Command)-1] != "marshal" {
+				if !argsHavePair(server.Command, "--role", "marshal") {
 					t.Errorf("opencode command missing role marshal: %v", server.Command)
 				}
 
@@ -424,4 +424,15 @@ func TestExtremeWorkerMCPPreservesRuntimeLease(t *testing.T) {
 	if !called || len(env) != 1 || env[0] != "LEASE=runtime-owned" {
 		t.Fatal("TUI replaced the runtime's lease-bound launch")
 	}
+}
+
+// argsHavePair reports whether flag is directly followed by value. The MCP
+// server's arguments end with --owner-pid, so the role is no longer last.
+func argsHavePair(args []string, flag, value string) bool {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == flag && args[i+1] == value {
+			return true
+		}
+	}
+	return false
 }

@@ -577,6 +577,18 @@ func plainVerificationStop(reason string) (string, bool) {
 	return "", false
 }
 
+// OwnerClosedReason is the reason Marshal records when the owner closes a
+// run without delivering (app.OwnerClosedReason); OwnerClosedWord is how
+// Activity names it.
+const (
+	OwnerClosedReason = "run closed without delivery"
+	OwnerClosedWord   = "closed · not delivered"
+	// CheckMovedWord marks a final check moved off a provider that could
+	// not take it (app recordCheckFailure, counted false): a note, not an
+	// error; the check goes on with another provider.
+	CheckMovedWord = "check moved"
+)
+
 // NewActivityLine projects an event into a line, or reports false when the
 // event is not a state change.
 func NewActivityLine(e events.Event) (ActivityLine, bool) {
@@ -598,6 +610,19 @@ func NewActivityLine(e events.Event) (ActivityLine, bool) {
 		detail = plain
 	}
 	line := ActivityLine{Seq: e.Sequence, At: e.At, Type: e.Type, TaskID: e.TaskID, Detail: detail, State: eventStates[e.Type]}
+	if reason, _ := e.Data["reason"].(string); e.Type == events.EventTypeMarshalEscalated && e.TaskID == "" && reason == OwnerClosedReason {
+		// The owner's own close is not a stuck run or an error.
+		line.Word = OwnerClosedWord
+		// Short enough for the Activity row to keep the branch whole.
+		if branch, _ := e.Data["integration_branch"].(string); branch != "" {
+			line.Detail = "work on " + branch
+		}
+		return line, true
+	}
+	if reason, _ := e.Data["reason"].(string); e.Type == events.EventTypeMarshalEscalated && e.Data["counted"] == false && strings.HasPrefix(reason, "final check provider failed: ") {
+		line.Word = CheckMovedWord
+		return line, true
+	}
 	switch e.Type {
 	case events.EventTypeMarshalTaskReturned:
 		// A retry the operator or Marshal ordered is recorded as a return
