@@ -5,6 +5,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -161,5 +162,50 @@ func TestLateDeliveredRequestStillAnswerable(t *testing.T) {
 	bound.markDelivered(time.Now())
 	if !bound.deadline.Equal(registered) {
 		t.Fatal("bound deadline moved")
+	}
+}
+
+// Quitting Marshal while the chat's submission waits for the owner (an
+// architecture revision to Accept) keeps it: the next start's chat takes it
+// over, so the same revision is offered again. It used to expire with the
+// quit ("launch revoked") and the owner was never asked again.
+func TestQuitKeepsMarshalChatSubmissionsForNextStart(t *testing.T) {
+	marshalDecidesWork(t)
+	w, old, oldCfg := liveMCPFixture(t)
+	waiting := submitMCP(t, oldCfg, `{"submission_id":"waits-for-owner","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	if waiting.State != "admitted" {
+		t.Fatalf("submission: %+v", waiting)
+	}
+	w.closeProposalMCP()
+	stored, err := w.store.MCPProposal(t.Context(), w.projectID, waiting.OccurrenceID)
+	if err != nil || stored.State != "admitted" || stored.Launch != old.id {
+		t.Fatalf("quit expired the open submission: %+v %v", stored, err)
+	}
+	if _, err := decideMCP(oldCfg, "after-quit", "x"); err == nil {
+		t.Fatal("the quit chat's lease still answers")
+	}
+
+	// The next start: a new Board process on the same project.
+	next := NewWorkspace(w.store, w.projectID, "SESSION-after-quit")
+	next.workDir = w.workDir
+	next.AttachRuntime(w.runtime, w.projectIdentity)
+	next.tmuxSession = w.tmuxSession
+	t.Cleanup(next.Close)
+	next.recoverMarshalProposals()
+	if stored, err = next.store.MCPProposal(t.Context(), next.projectID, waiting.OccurrenceID); err != nil || stored.State != "admitted" {
+		t.Fatalf("start-up recovery expired the kept submission: %+v %v", stored, err)
+	}
+	next.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", provider: old.provider, paneID: "%43", sessionID: "native-session"}}
+	bindWorkspaceMCP(t, next)
+	live := next.proposalMCP.active
+	if live == nil || live.id == old.id {
+		t.Fatal("no lease for the resumed chat")
+	}
+	stored, err = next.store.MCPProposal(t.Context(), next.projectID, waiting.OccurrenceID)
+	if err != nil || stored.State != "admitted" || stored.Launch != live.id || stored.Owner != live.owner {
+		t.Fatalf("submission not carried to the resumed chat: %+v %v", stored, err)
+	}
+	if _, err := os.Stat(next.chatPredecessorPath()); !os.IsNotExist(err) {
+		t.Fatalf("kept lease record not consumed: %v", err)
 	}
 }
