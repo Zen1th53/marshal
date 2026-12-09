@@ -34,7 +34,18 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		return "", plainSentence("No project is open.\nOpen Marshal from an initialized project folder.", nil)
 	}
 	if draft, _ := ctx.Value(architectureDraftKey{}).(bool); !draft && contractDigest == "" && strings.TrimSpace(goal) == "" && architectureBrowserWanted(ctx, occurrence) {
-		if _, digest := rt.AcceptedArchitecture(ctx); digest != "" {
+		// A revision that waits for the owner's Accept is what the owner
+		// opens: the same page, with Accept, as the Web Board's link. Only
+		// with nothing pending does the accepted map open, read only.
+		read := w.gateContractSource
+		if read == nil {
+			read = w.readPendingContract
+		}
+		if pending, err := read(ctx); err != nil {
+			return "", err
+		} else if pending != nil && pending.Digest != "" {
+			contractDigest = pending.Digest
+		} else if _, digest := rt.AcceptedArchitecture(ctx); digest != "" {
 			return w.openAcceptedArchitecture(ctx, digest)
 		}
 	}
