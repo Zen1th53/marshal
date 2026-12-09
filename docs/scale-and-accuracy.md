@@ -84,6 +84,19 @@ See the [static import and file-ownership benchmark](architecture-accuracy.md) f
 reference method, per-repository diagnostics, both creation timings, drift trials,
 the disagreement review, and reproduction details.
 
+### By language
+
+Pooled over each language's repositories:
+
+| Language | Repositories | Part graph exact | Part-edge precision | Part-edge recall | Single-import recall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Go | 4 | 3 of 4 | 100.00% (466/466) | 100.00% (466/466) | 99.92% (63,633/63,687) |
+| Python | 5 | 2 of 5 | 99.61% (512/514) | 97.90% (512/523) | 92.72% (16,622/17,927) |
+| JavaScript/TypeScript | 4 | 2 of 4 | 98.88% (266/269) | 98.88% (266/269) | 96.71% (18,533/19,164) |
+| Rust and other languages | 1 | not scored | not resolved | not resolved | not resolved |
+
+Marshal resolves dependencies for Go, Python and JavaScript/TypeScript. In other languages it assigns files to parts and reports the dependencies as not resolved.
+
 ## Whole product on large repositories (live trials)
 
 Marshal v0.7.3 ran once per repository. These are single-run measurements.
