@@ -202,6 +202,11 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	if err = inputFiles.verify(); err != nil {
 		return zero, err
 	}
+	// Only the canonical obligations are judged. A rule the contract states
+	// but the final check does not enforce (one restating a memory record
+	// the owner has not confirmed) may still be assessed by the checker from
+	// the contract text; that extra assessment is not part of the verdict.
+	verdict.Assessments = canonicalArchitectureAssessments(verdict.Assessments, input.Obligations)
 	// The final check judges the goal's change: a rule broken only in lines
 	// the run did not change is a pre-existing finding, reported and not
 	// blocking delivery.

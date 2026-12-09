@@ -51,3 +51,18 @@ func TestAcceptScreenLabelsRuleFromUnconfirmedMemoryAsSuggested(t *testing.T) {
 		t.Fatalf("labels: %q", c.Invariants)
 	}
 }
+
+// The checker may assess a rule the final check does not enforce (it reads
+// the contract text); that extra assessment is dropped instead of failing
+// the whole check with "the project changed while it was being checked".
+func TestFinalCheckIgnoresAssessmentsOfRulesItDoesNotEnforce(t *testing.T) {
+	got := canonicalArchitectureAssessments([]requiredArchitectureAssessment{
+		{ObligationID: "invariant:0", Status: "PASS"},
+		{ObligationID: "invariant:1", Status: "FAIL"},
+		{ObligationID: "invariant:0", Status: "FAIL"},
+		{ObligationID: "purpose", Status: "PASS"},
+	}, []string{"invariant:0", "purpose"})
+	if len(got) != 2 || got[0].ObligationID != "invariant:0" || got[0].Status != "PASS" || got[1].ObligationID != "purpose" {
+		t.Fatalf("assessments: %+v", got)
+	}
+}

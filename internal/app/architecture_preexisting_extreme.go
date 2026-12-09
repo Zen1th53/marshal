@@ -137,3 +137,24 @@ func (r *Runtime) reportPreexistingFindings(ctx context.Context, c projectcontex
 		service.RecordActivity("Found in code this run did not change (not blocking delivery): " + strings.Join(lines, "; "))
 	}
 }
+
+// canonicalArchitectureAssessments keeps the checker's assessments of the
+// canonical obligations, first one per obligation, and drops assessments of
+// anything else. A missing obligation stays missing, so an incomplete
+// verdict is still refused.
+func canonicalArchitectureAssessments(assessments []requiredArchitectureAssessment, obligations []string) []requiredArchitectureAssessment {
+	want := make(map[string]bool, len(obligations))
+	for _, id := range obligations {
+		want[id] = true
+	}
+	seen := map[string]bool{}
+	out := make([]requiredArchitectureAssessment, 0, len(assessments))
+	for _, a := range assessments {
+		if !want[a.ObligationID] || seen[a.ObligationID] {
+			continue
+		}
+		seen[a.ObligationID] = true
+		out = append(out, a)
+	}
+	return out
+}
