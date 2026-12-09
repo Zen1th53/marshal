@@ -249,6 +249,39 @@ func (r *Runtime) WaitKnowledgeIndex(ctx context.Context) error {
 	}
 }
 
+// knowledgeIndexReady is WaitKnowledgeIndex without the wait: while the
+// first index of a large repository is still being built (minutes), a
+// project-context read answers at once that it is indexing, with progress,
+// instead of holding a planner turn or an MCP call until the build ends.
+func (r *Runtime) knowledgeIndexReady() error {
+	if r == nil || r.knowledge == nil {
+		return nil
+	}
+	k := r.knowledge
+	k.mu.Lock()
+	if k.done {
+		err := k.err
+		k.mu.Unlock()
+		return err
+	}
+	started := k.started
+	k.mu.Unlock()
+	if !started {
+		r.StartKnowledgeIndex(context.Background(), nil)
+	}
+	select {
+	case <-k.doneCh:
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		return k.err
+	default:
+	}
+	if line := r.KnowledgeIndexStatus().ProgressLine(); line != "" {
+		return fmt.Errorf("%w (%s)", ErrKnowledgeIndexing, line)
+	}
+	return ErrKnowledgeIndexing
+}
+
 func (r *Runtime) stopKnowledgeIndex() {
 	if r == nil || r.knowledge == nil {
 		return

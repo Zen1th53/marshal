@@ -424,6 +424,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		if errors.Is(err, projectknowledge.ErrContextBudget) {
 			// Docs too large for one packet never fail a dispatch.
 			knowledge, err = marshalKnowledgeOversizedNote, nil
+		} else if errors.Is(err, ErrKnowledgeIndexing) {
+			knowledge, err = marshalKnowledgeIndexingNote(err), nil
 		}
 		if err != nil {
 			return MarshalDispatch{}, err

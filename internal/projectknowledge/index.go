@@ -32,13 +32,13 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const Version = 3
+const Version = 4
 const MaxFileBytes = 4 << 20
 
 // Bump Version on extraction/firewall/path-policy changes. The policy binding
 // also follows the verified protected protocol; incompatible caches fail stale.
 var policyDigest = func() string {
-	sum := sha256.Sum256([]byte("project-knowledge-v3:compact-file-identity:go-ast-top-level:private-paths-v1:syntax-binding-firewall-v1:" + sourceKnowledgeProtocolDigest()))
+	sum := sha256.Sum256([]byte("project-knowledge-v4:first-reference-per-file:compact-file-identity:go-ast-top-level:private-paths-v1:syntax-binding-firewall-v1:" + sourceKnowledgeProtocolDigest()))
 	return hex.EncodeToString(sum[:])
 }()
 
@@ -374,7 +374,9 @@ func gitHead(ctx context.Context, root string) (string, error) {
 }
 
 func gitDirty(ctx context.Context, root string) (bool, error) {
-	cmd, err := hostgit.Command(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=no")
+	// Marshal's own state folders are never source (deniedPath). A project
+	// that tracks one would otherwise turn dirty as this index commits.
+	cmd, err := hostgit.Command(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=no", "--", ".", ":(exclude)"+statepath.DirName, ":(exclude)"+statepath.OtherDirName)
 	if err != nil {
 		return false, err
 	}
@@ -642,6 +644,16 @@ func (i *Index) scan(ctx context.Context, classify bool) (Snapshot, map[string]F
 			onProgress(Progress{Phase: "scan", Done: done, Total: len(paths)})
 		}
 	}
+	root, err := os.OpenRoot(i.root)
+	if err != nil {
+		return Snapshot{}, nil, err
+	}
+	defer root.Close()
+	dirs := &sourceDirs{root: root}
+	defer dirs.close()
+	run := beginScan(i.root)
+	complete := false
+	defer func() { run.finish(complete) }()
 	for idx, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return Snapshot{}, nil, err
@@ -653,36 +665,77 @@ func (i *Index) scan(ctx context.Context, classify bool) (Snapshot, map[string]F
 			emitScan(idx + 1)
 			continue
 		}
-		data, ok, err := i.readFile(path)
+		st, dir, err := dirs.lstat(path)
 		if err != nil {
 			return Snapshot{}, nil, err
 		}
-		if !ok {
+		if st == nil || !st.Mode().IsRegular() || st.Size() > MaxFileBytes {
 			s.Stats.Skipped++
 			io.WriteString(digest, "unavailable\x00")
 			emitScan(idx + 1)
 			continue
 		}
-		sum := sha256.Sum256(data)
-		hash := hex.EncodeToString(sum[:])
-		io.WriteString(digest, hash+"\x00")
-		s.Stats.ScannedBytes += int64(len(data))
-		if classify {
-			safe, reused := contentVerdict(i.root, hash, data, path)
-			if reused {
-				s.Stats.PrivacyCacheHits++
-			} else {
-				s.Stats.ContentChecks++
+		// Unchanged files are not read again: their facts come from the
+		// scan cache. The bytes are never kept here; a refresh reads only
+		// the files it parses.
+		fact, hit := run.lookup(path, st)
+		var data []byte
+		if !hit {
+			if data, err = dirs.read(dir, path, st); err != nil {
+				return Snapshot{}, nil, err
 			}
-			if !safe {
+			if len(data) > MaxFileBytes {
+				s.Stats.Skipped++
+				io.WriteString(digest, "unavailable\x00")
+				emitScan(idx + 1)
+				continue
+			}
+			fact = scanFact{hash: contentHash(data), size: len(data), lines: strings.Count(string(data), "\n"), textOK: utf8.Valid(data) && !strings.ContainsRune(string(data), '\x00')}
+		}
+		hash := fact.hash
+		io.WriteString(digest, hash+"\x00")
+		s.Stats.ScannedBytes += int64(fact.size)
+		if classify {
+			if fact.verdict == 0 {
+				if data == nil {
+					if data, err = dirs.read(dir, path, st); err != nil {
+						return Snapshot{}, nil, err
+					}
+					if contentHash(data) != hash {
+						return Snapshot{}, nil, ErrStale
+					}
+				}
+				safe, reused := contentVerdict(i.root, hash, data, path)
+				if reused {
+					s.Stats.PrivacyCacheHits++
+				} else {
+					s.Stats.ContentChecks++
+				}
+				fact.verdict = -1
+				if safe {
+					fact.verdict = 1
+				}
+				run.store(path, st, fact)
+			} else {
+				s.Stats.PrivacyCacheHits++
+				if !hit {
+					run.store(path, st, fact)
+				}
+			}
+			if fact.verdict < 0 {
 				s.Stats.Skipped++
 				emitScan(idx + 1)
 				continue
 			}
-		} else if !utf8.Valid(data) || strings.ContainsRune(string(data), '\x00') {
-			continue
+		} else {
+			if !hit {
+				run.store(path, st, fact)
+			}
+			if !fact.textOK {
+				continue
+			}
 		}
-		file := File{Path: path, Hash: hash, Size: len(data), Lines: strings.Count(string(data), "\n"), Role: "source", Language: strings.TrimPrefix(filepath.Ext(path), "."), data: data}
+		file := File{Path: path, Hash: hash, Size: fact.size, Lines: fact.lines, Role: "source", Language: strings.TrimPrefix(filepath.Ext(path), ".")}
 		if strings.HasSuffix(path, "_test.go") {
 			file.Role = "test"
 		}
@@ -698,6 +751,7 @@ func (i *Index) scan(ctx context.Context, classify bool) (Snapshot, map[string]F
 	if end != head {
 		return Snapshot{}, nil, ErrStale
 	}
+	complete = true
 	return s, files, nil
 }
 
@@ -789,9 +843,13 @@ func parseFile(file File) File {
 			}
 		}
 	}
+	// One reference row per name and file, at its first line: every
+	// occurrence of err or nil in a large repository was millions of rows.
+	referenced := map[string]bool{}
 	ast.Inspect(tree, func(node ast.Node) bool {
 		id, ok := node.(*ast.Ident)
-		if ok && !defs[id.Pos()] && id.Name != "_" {
+		if ok && !defs[id.Pos()] && id.Name != "_" && !referenced[id.Name] {
+			referenced[id.Name] = true
 			add(fset.Position(id.Pos()).Line, id.Name, "syntactic_reference", "", "")
 		}
 		return true
@@ -861,6 +919,12 @@ CREATE INDEX IF NOT EXISTS entry_name ON entries(name,kind,file_id,line);
 CREATE INDEX IF NOT EXISTS entry_path ON entries(file_id,kind,line);
 CREATE INDEX IF NOT EXISTS entry_target ON entries(target,kind,file_id);`
 
+// refreshBatch is how many changed files one write transaction indexes. A
+// refresh commits as it goes, so a restart continues from the files already
+// indexed (they are reused by path and content hash), and a reader never
+// waits on one transaction spanning a whole large repository.
+var refreshBatch = 500
+
 func (i *Index) refresh(ctx context.Context) (Snapshot, error) {
 	unlock := i.lock()
 	defer unlock()
@@ -873,66 +937,20 @@ func (i *Index) refresh(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	defer db.Close()
-	_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS metadata(id INTEGER PRIMARY KEY CHECK(id=1),root TEXT NOT NULL,snapshot TEXT NOT NULL);`)
+	_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS metadata(id INTEGER PRIMARY KEY CHECK(id=1),root TEXT NOT NULL,snapshot TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS build(id INTEGER PRIMARY KEY CHECK(id=1),root TEXT NOT NULL,policy TEXT NOT NULL);`)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	seeded := i.seedFromSibling(ctx, db, s.Head)
-	tx, err := db.BeginTx(ctx, nil)
+	compact, err := i.prepareRows(ctx, db, seeded)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	defer tx.Rollback()
-	_, err = loadSnapshot(ctx, tx, i.root)
-	if err != nil && !errors.Is(err, ErrStale) {
-		return Snapshot{}, err
-	}
-	rebuilt := errors.Is(err, ErrStale)
-	compact := false
-	if rebuilt {
-		// Only an explicit authorized Refresh rebuilds incompatible derived
-		// metadata. loadSnapshot above checks root binding before any removal;
-		// this database contains no memory, tasks, decisions or grant tables.
-		var retained int
-		if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata").Scan(&retained); err != nil {
-			return Snapshot{}, err
-		}
-		compact = retained != 0
-		// Rows just seeded from a sibling index are kept: every one is
-		// reused below only when its path and content hash still match.
-		if !seeded || compact {
-			if _, err = tx.ExecContext(ctx, "DROP TABLE IF EXISTS entries; DROP TABLE IF EXISTS files"); err != nil {
-				return Snapshot{}, err
-			}
-		}
-	}
-	if _, err = tx.ExecContext(ctx, indexSchema); err != nil {
-		return Snapshot{}, err
-	}
-	rows, err := tx.QueryContext(ctx, "SELECT path,hash,metadata FROM files")
+	old, err := indexedHashes(ctx, db)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	old := map[string]File{}
-	for rows.Next() {
-		var path, hash, data string
-		if err = rows.Scan(&path, &hash, &data); err != nil {
-			rows.Close()
-			return Snapshot{}, err
-		}
-		var f File
-		if err = json.Unmarshal([]byte(data), &f); err != nil {
-			rows.Close()
-			return Snapshot{}, err
-		}
-		f.Hash = hash
-		old[path] = f
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return Snapshot{}, err
-	}
-	rows.Close()
 	paths := make([]string, 0, len(files))
 	for path := range files {
 		paths = append(paths, path)
@@ -943,17 +961,42 @@ func (i *Index) refresh(ctx context.Context) (Snapshot, error) {
 		onProgress(Progress{Phase: "index", Done: 0, Total: len(paths)})
 	}
 	var lastProgress time.Time
+	var tx *sql.Tx
+	pending := 0
+	defer func() {
+		if tx != nil {
+			_ = tx.Rollback()
+		}
+	}()
+	commit := func() error {
+		if tx == nil {
+			return nil
+		}
+		err := tx.Commit()
+		tx, pending = nil, 0
+		return err
+	}
 	for idx, path := range paths {
 		if err = ctx.Err(); err != nil {
 			return Snapshot{}, err
 		}
 		file := files[path]
 		if prior, ok := old[path]; ok && prior.Hash == file.Hash {
-			file = prior
+			file.Package, file.ParseError = prior.Package, prior.ParseError
 			s.Stats.Reused++
 		} else {
+			if file.data == nil {
+				if file.data, err = i.fileBytes(path, file.Hash); err != nil {
+					return Snapshot{}, err
+				}
+			}
 			file = parseFile(file)
 			s.Stats.Changed++
+			if tx == nil {
+				if tx, err = db.BeginTx(ctx, nil); err != nil {
+					return Snapshot{}, err
+				}
+			}
 			data, _ := json.Marshal(file)
 			var fileID int64
 			if err = tx.QueryRowContext(ctx, "INSERT INTO files(path,hash,package,metadata) VALUES(?,?,?,?) ON CONFLICT(path) DO UPDATE SET hash=excluded.hash,package=excluded.package,metadata=excluded.metadata RETURNING id", path, file.Hash, file.Package, string(data)).Scan(&fileID); err != nil {
@@ -967,7 +1010,13 @@ func (i *Index) refresh(ctx context.Context) (Snapshot, error) {
 					return Snapshot{}, err
 				}
 			}
+			if pending++; pending >= refreshBatch {
+				if err = commit(); err != nil {
+					return Snapshot{}, err
+				}
+			}
 		}
+		files[path] = File{}
 		if file.Language == "go" {
 			s.Stats.GoFiles++
 			s.Stats.GoLines += file.Lines
@@ -984,6 +1033,12 @@ func (i *Index) refresh(ctx context.Context) (Snapshot, error) {
 				onProgress(Progress{Phase: "index", Done: done, Total: len(paths)})
 			}
 		}
+	}
+	if err = commit(); err != nil {
+		return Snapshot{}, err
+	}
+	if tx, err = db.BeginTx(ctx, nil); err != nil {
+		return Snapshot{}, err
 	}
 	for path := range old {
 		s.Stats.Deleted++
@@ -1015,7 +1070,7 @@ func (i *Index) refresh(ctx context.Context) (Snapshot, error) {
 	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO metadata VALUES(1,?,?)", i.root, string(data)); err != nil {
 		return Snapshot{}, err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = commit(); err != nil {
 		return Snapshot{}, err
 	}
 	if compact {
@@ -1029,12 +1084,94 @@ func (i *Index) refresh(ctx context.Context) (Snapshot, error) {
 	return s, nil
 }
 
+// prepareRows keeps the derived rows a refresh may reuse: those of a
+// compatible index, of an interrupted refresh by this same policy (its
+// build row), or just seeded from a sibling. It reports whether rows of an
+// incompatible index were dropped, so their pages should be reclaimed.
+func (i *Index) prepareRows(ctx context.Context, db *sql.DB, seeded bool) (bool, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	_, err = loadSnapshot(ctx, tx, i.root)
+	if err != nil && !errors.Is(err, ErrStale) {
+		return false, err
+	}
+	compact := false
+	if errors.Is(err, ErrStale) {
+		// Only an explicit authorized Refresh rebuilds incompatible derived
+		// metadata. loadSnapshot above checks root binding before any removal;
+		// this database contains no memory, tasks, decisions or grant tables.
+		var retained int
+		if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata").Scan(&retained); err != nil {
+			return false, err
+		}
+		var root, policy string
+		resumed := tx.QueryRowContext(ctx, "SELECT root,policy FROM build WHERE id=1").Scan(&root, &policy) == nil && root == i.root && policy == policyDigest
+		compact = retained != 0
+		if compact || !seeded && !resumed {
+			if _, err = tx.ExecContext(ctx, "DROP TABLE IF EXISTS entries; DROP TABLE IF EXISTS files; DELETE FROM metadata"); err != nil {
+				return false, err
+			}
+		}
+	}
+	if _, err = tx.ExecContext(ctx, indexSchema); err != nil {
+		return false, err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO build VALUES(1,?,?)", i.root, policyDigest); err != nil {
+		return false, err
+	}
+	return compact, tx.Commit()
+}
+
+type indexedFile struct {
+	Hash       string
+	Package    string
+	ParseError bool
+}
+
+func indexedHashes(ctx context.Context, db *sql.DB) (map[string]indexedFile, error) {
+	rows, err := db.QueryContext(ctx, "SELECT path,hash,metadata FROM files")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	old := map[string]indexedFile{}
+	for rows.Next() {
+		var path, hash, data string
+		if err = rows.Scan(&path, &hash, &data); err != nil {
+			return nil, err
+		}
+		var f File
+		if err = json.Unmarshal([]byte(data), &f); err != nil {
+			return nil, err
+		}
+		old[path] = indexedFile{Hash: hash, Package: f.Package, ParseError: f.ParseError}
+	}
+	return old, rows.Err()
+}
+
+// fileBytes reads a file whose facts came from the scan cache, for parsing.
+// Bytes other than those the scan bound are a changed tree.
+func (i *Index) fileBytes(path, hash string) ([]byte, error) {
+	data, ok, err := i.readFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || contentHash(data) != hash {
+		return nil, ErrStale
+	}
+	return data, nil
+}
+
 func (i *Index) Query(ctx context.Context, q Query) (Result, error) {
 	if q.Offset < 0 || q.Limit < 1 || q.Limit > 100 {
 		return Result{}, errors.New("invalid knowledge pagination")
 	}
-	unlock := i.lock()
-	defer unlock()
+	// No i.lock: a refresh commits in batches and every row a query returns
+	// is checked against the live path and content hash, so a query never
+	// waits for a whole index build to finish.
 	live, eligible, err := i.scan(ctx, false)
 	if err != nil {
 		return Result{}, err
@@ -1095,7 +1232,13 @@ func (i *Index) Query(ctx context.Context, q Query) (Result, error) {
 		} else if err != nil {
 			return Result{}, err
 		}
-		if retainedHash != source.Hash || !safeSourceContent(source.Path, source.data) {
+		if retainedHash != source.Hash {
+			return Result{}, ErrStale
+		}
+		if source.data, err = i.fileBytes(source.Path, source.Hash); err != nil {
+			return Result{}, err
+		}
+		if !safeSourceContent(source.Path, source.data) {
 			return Result{}, ErrStale
 		}
 		pkg := parseFile(source).Package
@@ -1160,12 +1303,17 @@ func (i *Index) Query(ctx context.Context, q Query) (Result, error) {
 			return Result{}, ErrStale
 		}
 		if validated[e.Path] == nil {
-			if !safeSourceContent(e.Path, eligible[e.Path].data) {
+			source := eligible[e.Path]
+			if source.data, err = i.fileBytes(source.Path, source.Hash); err != nil {
+				rows.Close()
+				return Result{}, err
+			}
+			if !safeSourceContent(e.Path, source.data) {
 				rows.Close()
 				return Result{}, ErrStale
 			}
 			valid := map[Entry]bool{}
-			for _, actual := range parseFile(eligible[e.Path]).Entries {
+			for _, actual := range parseFile(source).Entries {
 				valid[actual] = true
 			}
 			validated[e.Path] = valid
