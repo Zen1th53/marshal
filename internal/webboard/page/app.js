@@ -589,14 +589,22 @@
   }
 
   // ---- header and nav ------------------------------------------------------
+  // The header's segmented control and the one in Settings drive the same select.
+  function themeButtons() {
+    var out = [];
+    ["system", "light", "dark"].forEach(function (c) {
+      ["theme-", "theme-set-"].forEach(function (p) { var b = $(p + c); if (b) out.push({ choice: c, button: b }); });
+    });
+    return out;
+  }
   function setupTheme() {
     var setting = $("theme"), system = window.matchMedia("(prefers-color-scheme: light)");
-    var saved, choices = ["system", "light", "dark"];
+    var saved;
     try { saved = localStorage.getItem("marshal-board-theme"); } catch (e) { /* Follow the system. */ }
     setting.value = saved === "dark" || saved === "light" ? saved : "system";
     function apply() {
       document.documentElement.dataset.theme = setting.value === "system" ? (system.matches ? "light" : "dark") : setting.value;
-      Array.prototype.forEach.call(document.querySelectorAll("[data-theme-choice]"), function (b) { b.setAttribute("aria-pressed", String(setting.value === b.dataset.themeChoice)); });
+      themeButtons().forEach(function (x) { x.button.setAttribute("aria-pressed", String(setting.value === x.choice)); });
       arvTheme($("ar-review-frame"));
     }
     system.addEventListener("change", apply);
@@ -612,8 +620,8 @@
     }
     setting.addEventListener("change", choose);
     // The segmented control drives the select, so there is one source of truth.
-    Array.prototype.forEach.call(document.querySelectorAll("[data-theme-choice]"), function (b) {
-      b.addEventListener("click", function () { setting.value = b.dataset.themeChoice; choose(); });
+    themeButtons().forEach(function (x) {
+      x.button.addEventListener("click", function () { setting.value = x.choice; choose(); });
     });
     apply();
   }
@@ -2202,7 +2210,7 @@
     headerLimitClocks.push(function () {
       var names = Object.keys(summary), toggle = $("limits-toggle");
       toggle.hidden = !names.length;
-      var text = clear(toggle.querySelector(".lt-text"));
+      var text = clear($("lt-text"));
       names.forEach(function (n, i) {
         if (i) text.appendChild(document.createTextNode(" · "));
         text.appendChild(el("span", toneClass(summary[n].tone), summary[n].text));
@@ -2320,8 +2328,10 @@
   }
   // providerHealth is the one line a card leads with, in plain words.
   function providerHealth(worker, accounts, extra, now) {
-    if (worker && !worker.installed) return { text: "Not installed", tone: "bad" };
-    if (worker && !worker.signedIn) return { text: "Needs sign-in", tone: "bad" };
+    var tag = worker && worker.tag || "";
+    if (worker && (worker.installed === false || /not installed/.test(tag))) return { text: "Not installed", tone: "bad" };
+    if (worker && (/not signed in/.test(tag) || (!tag && worker.installed && worker.signedIn === false))) return { text: "Needs sign-in", tone: "bad" };
+    if (/not checked/.test(tag)) return { text: "Not checked yet", tone: "" };
     var mine = accounts.length ? [dispatchAccount(accounts)] : [];
     var best = tightestLimit(mine, now);
     if (best && best.pct === 0) {
@@ -2342,7 +2352,7 @@
     li.appendChild(head);
     var sub = [o.model, o.effort && o.effort + " effort"].filter(Boolean).join(" · ");
     if (sub) li.appendChild(el("p", "tc-model", sub));
-    var extras = [o.doing && cap(o.doing), o.tag].filter(Boolean).join(" · ");
+    var extras = [o.tag, o.doing && cap(o.doing)].filter(Boolean).join(" · ");
     if (extras) li.appendChild(el("p", "muted tc-doing", extras));
     var quotas = o.accounts.length ? o.accounts : [{ rows: o.fallbackRows || [] }];
     var main = o.accounts.length ? dispatchAccount(o.accounts) : quotas[0];
@@ -2350,7 +2360,7 @@
     if (o.contextPct >= 0) {
       var cl = el("ul", "meters"), ci = el("li", "meter");
       ci.appendChild(el("span", "m-what", "Context used"));
-      ci.appendChild(el("span", "m-num num", o.contextPct + "%" + (o.contextWindow ? " of " + compact(o.contextWindow) : "")));
+      ci.appendChild(el("span", "m-num num", o.contextPct + "%" + (o.contextWindow ? " of " + compact(o.contextWindow) : "") + (o.contextUsed ? " · " + compact(o.contextUsed) + " used" : "")));
       ci.appendChild(newBar("Marshal context used", o.contextPct, o.contextPct >= 85 ? "bad" : o.contextPct >= 65 ? "warn" : ""));
       cl.appendChild(ci); li.appendChild(cl);
     }
@@ -2379,7 +2389,7 @@
     var problems = [];
     if (w.reason && !(disp && disp.reason === w.reason)) problems.push("⚠ " + w.reason);
     else if (disp && disp.reason && disp.state !== "out") problems.push(disp.reason);
-    var tag = w.tag ? w.tag.replace(/^(\d+) lanes?$/, function (all, n) { return plural(+n, "worker") + " running"; }) : "";
+    var tag = w.tag && !/^(not installed|not signed in|not checked)$/.test(w.tag) ? w.tag.replace(/^(\d+) lanes?$/, function (all, n) { return plural(+n, "worker") + " running"; }) : "";
     return teamCard({ name: w.provider, glyph: w.glyph, role: "Worker", model: disp && disp.model, tag: tag, accounts: accounts,
       worker: w, problems: problems, facts: teamProviderFacts(w, accounts) });
   }
@@ -2401,7 +2411,7 @@
       if (m.inputKnown) detail.push(el("p", "muted", m.inputClear ? "Chat input is clear" : "Chat input has unsent text: the Board waits before it sends"));
       detail.push(el("p", "muted", bound ? "Chat bound" + (f.chat.restarts ? " · " + plural(f.chat.restarts, "restart") : "") : "Chat not bound"));
       var card = teamCard({ name: m.provider, role: "Marshal", model: m.model, effort: m.effort, doing: m.doing, accounts: marshalLimits, fallbackRows: rows,
-        worker: marshalWorker, extra: { out: m.limit5hPct === 0 || m.weeklyPct === 0 }, contextPct: m.contextPct, contextWindow: m.contextWindow,
+        worker: marshalWorker, extra: { out: m.limit5hPct === 0 || m.weeklyPct === 0 }, contextPct: m.contextPct, contextWindow: m.contextWindow, contextUsed: m.contextUsed, tag: m.inUse ? "In use" : "Idle",
         problems: bound ? [] : ["⚠ Chat not bound"],
         facts: marshalWorker ? teamProviderFacts(marshalWorker, marshalLimits) : null, detailRows: detail });
       ul.appendChild(card);
@@ -2614,7 +2624,7 @@
   function memOpen(id, focus) {
     var seq = ++memState.recordSeq;
     memState.selected = id;
-    if (focus) $("s-memory").classList.add("detail-open");
+    if (focus) $("s-memory").classList.toggle("detail-open", true);
     if (memState.record && memState.record.id !== id) {
       memState.record = null;
       memDrawRecord();
@@ -2751,7 +2761,7 @@
   }
   function renderMemory(f) {
     // Read again each time the tab opens; a closed tab reads nothing.
-    if (route.name !== "memory") { memState.shown = false; $("s-memory").classList.remove("detail-open"); return; }
+    if (route.name !== "memory") { memState.shown = false; $("s-memory").classList.toggle("detail-open", false); return; }
     if (!memState.shown) { memState.shown = true; memLoad(false); }
     var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "memory"; }).map(function (c) { return c.op; });
     if (changed("memory-caps", caps) && memState.record) memDrawRecord();
@@ -2763,7 +2773,7 @@
     memState.timer = setTimeout(function () { memState.q = v.trim(); memLoad(false); }, 300);
   };
   $("mem-more").onclick = function () { memLoad(true); };
-  $("mem-back").onclick = function () { $("s-memory").classList.remove("detail-open"); var open = document.querySelector(".mem-row.sel .mem-open"); if (open && open.focus) open.focus(); };
+  $("mem-back").onclick = function () { $("s-memory").classList.toggle("detail-open", false); var open = document.querySelector(".mem-row.sel .mem-open"); if (open && open.focus) open.focus(); };
   $("mem-reload").onclick = function () { memLoad(false); if (memState.selected) memOpen(memState.selected); };
   // ---- end Memory --------------------------------------------------------------
 
@@ -3336,7 +3346,7 @@
   // reasonPopover is a stopping control that asks first: one "…" button that
   // opens a small popover with the optional reason and the confirm.
   var popClosers = [];
-  document.addEventListener("click", function (e) { popClosers.forEach(function (f) { f(e.target); }); });
+  var popListening = false;
   function reasonPopover(c, label) {
     var wrap = el("span", "pop-wrap"), id = "pop-" + c.op.replace(/[^a-z]/g, "-");
     var open = el("button", "ghost danger", label.replace(/^Stop the run's workers$/, "Stop workers") + "…"); open.type = "button";
@@ -3363,6 +3373,7 @@
       close(false);
       previewSetting(newWorkRequest(c, payload), open);
     };
+    if (!popListening) { popListening = true; document.addEventListener("click", function (e) { popClosers.forEach(function (f) { f(e.target); }); }); }
     popClosers.push(function (target) { if (!pop.hidden && !wrap.contains(target)) close(false); });
     wrap.appendChild(open); wrap.appendChild(pop);
     return wrap;

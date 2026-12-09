@@ -771,11 +771,10 @@ body.ar-full .side { display: none; }
 
 /* Work: the task title first, the id small, the worker in words, the state as a chip with its time. */
 .tasks td { padding: var(--space-3); }
-.tasks .t-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
-.tasks .t-title { font-weight: 600; color: var(--text); flex: 0 1 auto; }
+.tasks .t-title { font-weight: 600; color: var(--text); margin-right: var(--space-3); overflow-wrap: anywhere; }
 .tasks .t-title:hover { color: var(--accent); text-decoration: underline; }
 .tasks .t-id, .lanes .t-id { font: 400 12px var(--mono); color: var(--dim); }
-.tasks .t-who { display: none; font-size: 12px; color: var(--dim); flex-basis: 100%; }
+.tasks .t-who { display: none; font-size: 12px; color: var(--dim); }
 .tasks .t-state { white-space: nowrap; }
 .tasks .t-state .st { white-space: normal; }
 .tasks .el { margin-left: var(--space-2); }
@@ -790,7 +789,7 @@ body.ar-full .side { display: none; }
 .tasks td:first-child { width: 52%; }
 .tasks .t-state > * { vertical-align: middle; }
 .tasks .el { display: inline-block; vertical-align: middle; }
-@media (max-width: 719px) { .tasks .t-who { display: block; flex-basis: auto; } .tasks .t-main { flex-direction: column; gap: 0; } .tasks td:first-child { width: auto; } }
+@media (max-width: 719px) { .tasks .t-title { display: block; margin-right: 0; } .tasks .t-who { display: inline; } .tasks .t-who::before { content: " · "; } .tasks td:first-child { width: auto; } }
 
 /* Memory: search first, a record always open beside the list on a wide screen, list then detail on a phone. */
 .mem-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
@@ -840,3 +839,4 @@ main { max-width: none; padding-inline: var(--space-6); }
 .panel-head > h2 { font: 600 16px/1.4 var(--sans); color: var(--text); text-transform: none; letter-spacing: -.005em; }
 .empty-sub { margin: var(--space-3) 0 var(--space-1); font-weight: 600; color: var(--text); }
 @media (max-width: 719px) { main { padding-inline: var(--space-4); } .sect-head h1 { font-size: 22px; } }
+@media (min-width: 720px) { .top { padding-inline: var(--space-6); } .foot { padding-inline: var(--space-6); } }
