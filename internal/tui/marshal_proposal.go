@@ -115,11 +115,16 @@ func parseMarshalProposalRaw(line string) (marshalProposal, error) {
 		}
 	case "ask":
 		keys = []string{"action", "question", "choices"}
-		if strings.TrimSpace(p.question) == "" || len(p.question) > 300 {
-			return p, invalid
+		if strings.TrimSpace(p.question) == "" {
+			return p, fmt.Errorf("%w: the question is empty", invalid)
+		}
+		if len(p.question) > 300 {
+			return p, fmt.Errorf("%w: the question is %d bytes; the limit is 300", invalid, len(p.question))
 		}
 		if _, err := parseAskChoices(p.choices); err != nil {
-			return p, invalid
+			// The refusal names the choice and the rule it broke, so the
+			// Marshal can send the question again corrected.
+			return p, fmt.Errorf("%w: %w", invalid, err)
 		}
 	case "requirements":
 		keys = []string{"action", "card"}

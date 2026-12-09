@@ -273,6 +273,8 @@ type Workspace struct {
 		// nil before any confirmation: the same card sent again is
 		// recorded, not shown, so it can never take a later Enter.
 		confirmed *[8]string
+		// restored is set once the card saved before a restart was read.
+		restored atomic.Bool
 	}
 	// change is the owner's open mid-run change card: the Marshal held the
 	// affected tasks and the owner chooses to apply the change or keep the

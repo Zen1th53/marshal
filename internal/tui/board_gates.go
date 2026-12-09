@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -563,4 +564,24 @@ func planApprovalFirst(items []boardmodel.InboxItem, gates []ownerGate) []boardm
 		break
 	}
 	return items
+}
+
+// errRunClosedUndelivered resolves an architecture request whose run the
+// owner closed without delivering.
+var errRunClosedUndelivered = errors.New("the run was closed without delivering")
+
+// retireArchitectureAsks drops, at an undelivered close, every Accept the
+// closed run held in memory: the held or offered "open the architecture"
+// request (resolved as rejected in the store) and the gates built from it,
+// so o, the Inbox, From you and the Web hold nothing of it.
+func (w *Workspace) retireArchitectureAsks() {
+	for _, id := range w.clearDeferredArchitecture() {
+		w.resolveArchitectureProposal(id, errRunClosedUndelivered)
+	}
+	// The contract last read is the withdrawn one; the next read (the
+	// refresh the close starts) finds none or the next goal's.
+	w.gates.mu.Lock()
+	w.gates.contract = nil
+	w.gates.mu.Unlock()
+	w.requestRepaint()
 }

@@ -237,3 +237,23 @@ func TestPlanningBriefingOmitsUnconfiguredWorker(t *testing.T) {
 			w.v2AuthUnavailable()["claude"] != "", strings.Contains(brief, "No worker is ready"))
 	}
 }
+
+// After the owner's Accept the planner's draft meets the changed context and
+// is re-read: the Board says so, never "Plan refused".
+func TestContextRereadIsNotAPlanRefusal(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	m := w.marshalSession()
+	m.runID = "RUN-watched"
+	w.draftTell = func(string) {}
+	w.marshalDraftRejected(m, m.runID, "claude", "canonical Process 04 evidence unavailable",
+		errors.New("REQUIRED_CONTEXT_CHANGED (integrated architecture revision source)"))
+	w.mu.RLock()
+	p := w.state.Marshal
+	w.mu.RUnlock()
+	if p == nil {
+		t.Fatal("no panel published")
+	}
+	if strings.Contains(p.Note, "Plan refused") || !strings.Contains(p.Note, "re-reading the project context") {
+		t.Fatalf("panel note: %q", p.Note)
+	}
+}

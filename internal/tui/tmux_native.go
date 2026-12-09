@@ -3136,6 +3136,11 @@ func (w *Workspace) marshalDraftRejected(m *marshalSession, runID, provider, sta
 	if stage == "canonical Process 04 evidence unavailable" {
 		activity = draftRefusalActivity(reason)
 		status = "Plan refused. See Activity for the reason."
+		if draftContextReread(reason) {
+			// An expected re-read (after the owner's Accept, say) is no
+			// refusal: the Board says what happens, not an alarm.
+			status = activity
+		}
 	}
 	w.marshalPublish(m, runID, w.marshalPanelWithNote(runID, provider, status))
 	w.RecordActivity(activity)

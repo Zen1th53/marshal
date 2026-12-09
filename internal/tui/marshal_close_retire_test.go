@@ -66,7 +66,10 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 	// The store's pending revision, as the close leaves it: withdrawn once
 	// the run is closed (app.TestCloseAtAcceptWithdrawsRevisionAndNextGoalDelivers).
 	ws.gateContractSource = func(ctx context.Context) (*gateContract, error) {
-		if closeTestState(t, ws, ctx, id).State == marshal.Closed {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if closeTestState(t, ws, context.Background(), id).State == marshal.Closed {
 			return nil, nil
 		}
 		return &gateContract{ID: "PROJECT-CONTRACT", Revision: 2, Digest: "d2", Purpose: "power"}, nil
@@ -76,6 +79,14 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 		if b := ws.boardV2(); !strings.Contains(b.NowLine.FromYou, "Accept the architecture (rev 2)") {
 			t.Fatalf("fixture: the Accept does not wait: %q", b.NowLine.FromYou)
 		}
+	}
+	// The live retest: the Marshal's held "open the architecture" request,
+	// offered once the requirements were confirmed, lived on in this
+	// running Board after the close ("Bound to architecture:deferred").
+	ws.holdArchitectureRequest([]string{"mcp:held-open"}, "Review architecture revision 2: add the command line entry point")
+	ws.offerDeferredArchitecture()
+	if !ws.hasDeferredArchitecture() {
+		t.Fatal("fixture: no held architecture request")
 	}
 
 	if reply, err := ws.marshalClose(ctx); err != nil || !strings.Contains(reply, "/marshal close again") {
@@ -90,9 +101,26 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 	if ws.currentNext() != nil {
 		t.Fatal("a run closed without delivering opened a what-next card")
 	}
+	if ws.hasDeferredArchitecture() {
+		t.Fatal("the close left the held architecture request")
+	}
+	for _, c := range ws.v2OwnerCards() {
+		if c.kind == decisionArchitecture {
+			t.Fatalf("o still opens an architecture card: %+v", c)
+		}
+	}
+	raw, _ := json.Marshal(webboard.FromBoard(ws.webBoardFrame()))
+	for _, stale := range []string{"architecture:deferred", "ready to open in the browser", "revision 2", "Accept architecture"} {
+		if strings.Contains(string(raw), stale) {
+			t.Fatalf("the Web payload still holds %q: %s", stale, raw)
+		}
+	}
 	for name, b := range map[string]vm.Board{"Board": ws.boardV2(), "Web": ws.webBoardFrame()} {
 		if s := staleDecision(b); s != "" {
 			t.Fatalf("%s still shows the closed run's decision: %q", name, s)
+		}
+		if b.Inbox.Count > 0 || b.Decision != nil {
+			t.Fatalf("%s Inbox %+v decision %+v after the close", name, b.Inbox.Lines, b.Decision)
 		}
 		if b.NowLine.FromYou != "nothing" {
 			t.Fatalf("%s From you after the close = %q, want nothing", name, b.NowLine.FromYou)
@@ -147,7 +175,22 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 			t.Fatalf("%s Now still names the closed run: %q", name, b.NowLine.Work)
 		}
 	}
+	// A restart while the next goal's card waits (the live retest: the
+	// card vanished, the chat said "Press Enter on the Board"): the card
+	// and the next-goal mark are read back, and the card leads again.
+	ws.req.mu.Lock()
+	ws.req.card = nil
+	ws.req.mu.Unlock()
+	ws.req.restored.Store(false)
+	ws.nextGoal.Store(nil)
+	ws.nextGoalRead.Store(false)
+	if ws.currentReq() == nil {
+		t.Fatal("the next goal's requirements card was lost across a restart")
+	}
 	b := ws.boardV2()
+	if !strings.Contains(b.NowLine.FromYou, "check the requirements") {
+		t.Fatalf("after a restart From you = %q", b.NowLine.FromYou)
+	}
 	if line, _ := homeFromYou(b, homePrimaryOf(b, ws.homeIn())); !strings.HasPrefix(line, "check the requirements — y ") {
 		t.Fatalf("From you keys: %q", line)
 	}
@@ -185,13 +228,14 @@ func TestOwnerCloseActivityIsNotAnError(t *testing.T) {
 		t.Fatalf("the app records %q, the Board reads %q", app.OwnerClosedReason, boardmodel.OwnerClosedReason)
 	}
 	line, ok := boardmodel.NewActivityLine(events.Event{Type: events.EventTypeMarshalEscalated, Data: map[string]any{
-		"role": "owner", "reason": app.OwnerClosedReason, "summary": "The owner closed the run without delivering. The work stays on marshal/RUN-1/integration.",
+		"role": "owner", "reason": app.OwnerClosedReason, "summary": "The owner closed the run without delivering. The work stays on marshal/RUN-1796787816728806000/integration.",
+		"integration_branch": "marshal/RUN-1796787816728806000/integration",
 	}})
 	if !ok {
 		t.Fatal("the close is not in Activity")
 	}
 	e, ok := activityEvent(line)
-	if !ok || e.Kind == "error" || strings.Contains(e.Text, "stuck") || !strings.HasPrefix(e.Text, "closed · not delivered · The owner closed the run without delivering.") {
+	if !ok || e.Kind == "error" || strings.Contains(e.Text, "stuck") || e.Text != "closed · not delivered · work on marshal/RUN-1796787816728806000/integration" {
 		t.Fatalf("Activity row: %+v", e)
 	}
 }
@@ -379,6 +423,11 @@ func TestClosedUndeliveredRunIsNeverDone(t *testing.T) {
 	if now := homeNow(b); strings.Contains(now, "merged") || !strings.Contains(now, branch) {
 		t.Fatalf("Now: %q", now)
 	}
+	// On an 80-column Board the Now rows hold the branch whole.
+	rows := StripANSI(strings.Join(boardVisual{}.homeLines("Now", homeNow(b), 80, "", 2), " "))
+	if !strings.Contains(strings.Join(strings.Fields(rows), " "), branch) || strings.Contains(rows, "…") {
+		t.Fatalf("Now rows cut the branch: %q", rows)
+	}
 	in.lastRun = true
 	if last := flowWork(in); !strings.HasPrefix(last, "Last run: closed · not delivered") || strings.Contains(last, "done") {
 		t.Fatalf("last run: %q", last)
@@ -402,8 +451,9 @@ func TestCloseAnswerWrapsWhole(t *testing.T) {
 	}
 }
 
-// A final check moved off a provider that could not take it is a note in
-// Activity, not "error stuck".
+// A final check moved off a provider that could not take it is one note in
+// Activity ("Moved the final check to …", as a moved review reads), never
+// "error stuck" and never a second row.
 func TestCheckMovedToAnotherProviderIsANote(t *testing.T) {
 	e := events.Event{Type: events.EventTypeMarshalEscalated, Data: map[string]any{
 		"reason": "final check provider failed: it produced no structured answer", "counted": false,
@@ -412,9 +462,11 @@ func TestCheckMovedToAnotherProviderIsANote(t *testing.T) {
 	if !ok {
 		t.Fatal("no Activity line")
 	}
-	ev, ok := activityEvent(l)
-	if !ok || ev.Kind != "note" || ev.Tone == vm.ToneBad || strings.Contains(ev.Text, "stuck") || !strings.Contains(ev.Text, "Antigravity is not used") {
-		t.Fatalf("check moved: %+v", ev)
+	if ev, ok := activityEvent(l); ok {
+		t.Fatalf("a moved check has a second Activity row: %+v", ev)
+	}
+	if got := app.FinalCheckMovedActivity("Antigravity", "Claude", "it produced no structured answer"); !strings.HasPrefix(got, "Moved the final check to Claude: Antigravity could not") {
+		t.Fatalf("the one note for the move: %q", got)
 	}
 	// A real stuck task stays an error.
 	e.Data = map[string]any{"reason": "worker failed twice"}
@@ -433,7 +485,7 @@ func TestFirstRevisionAcceptNamesItsKey(t *testing.T) {
 	}
 	b.Decision = &vm.Decision{Kind: decisionArchitecture, Title: "Review and Accept revision 2"}
 	b.NowLine.FromYou = "Accept the architecture (rev 2)"
-	if line, _ := homeFromYou(b, homePrimary{}); line != "Accept the architecture (rev 2) — o shows the Board link" {
+	if line, _ := homeFromYou(b, homePrimary{}); line != "Accept the architecture (rev 2) — a opens it in the browser" {
 		t.Fatalf("rev 2 with its card: %q", line)
 	}
 }
@@ -496,5 +548,30 @@ func TestWithdrawnRevisionInWebPayloadAndTerminal(t *testing.T) {
 	line, _ := boardVisual{}.archStatusLine(ws.archSnapshotNow())
 	if plain := StripANSI(line); !strings.Contains(plain, note) || strings.Contains(plain, "waiting for you") {
 		t.Fatalf("terminal architecture line: %q", plain)
+	}
+}
+
+// /marshal architecture after a close says the withdrawn revision waits
+// for nothing, in the reply that opens the accepted map.
+func TestArchitectureReplySaysRevisionWithdrawn(t *testing.T) {
+	st := app.ArchitectureStatus{Exists: true, ContractRevision: 2, Withdrawn: true, WithdrawnNote: "Revision 2 was withdrawn when its run was closed. The next goal drafts a new one."}
+	if got := withdrawnReplyNote(st); got != "Revision 2 was withdrawn when its run was closed; nothing is waiting for your Accept." {
+		t.Fatalf("reply note: %q", got)
+	}
+}
+
+// The live refusal: a choice label over 40 bytes was refused as "invalid or
+// non-allow-listed Marshal proposal" with no reason, and the owner had to
+// answer in the chat. The refusal now names the choice and the limit.
+func TestAskRefusalNamesTheFieldAndLimit(t *testing.T) {
+	line := marshalProposalPrefix + `{"action":"ask","question":"How should the command handle numbers and bad input?","choices":"[{\"key\":\"enter\",\"label\":\"Ints+decimals; whole prints 5; error=exit 2\"},{\"key\":\"i\",\"label\":\"Integers only; error=exit 2\"}]"}`
+	_, err := parseMarshalProposal(line)
+	if err == nil {
+		t.Fatal("a 43-byte label was accepted")
+	}
+	for _, want := range []string{"invalid or non-allow-listed Marshal proposal", "choice 1 label", "43 bytes", "limit is 40"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("refusal %q does not say %q", err, want)
+		}
 	}
 }

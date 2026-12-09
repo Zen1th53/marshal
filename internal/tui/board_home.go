@@ -221,8 +221,10 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		return what + " — y " + p.label, true
 	case !n.FromYouOK && b.Decision != nil && b.Decision.Title == reducedPlanTitle:
 		return reducedPlanTitle + " — o then y to approve, n to decline", true
-	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture && strings.HasPrefix(b.Decision.Title, "Review and Accept revision "):
-		return what + " — o shows the Board link", true
+	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture:
+		// One key for the architecture review everywhere (Activity says
+		// "Press a on the Board" too): a opens it in the browser.
+		return what + " — a opens it in the browser", true
 	case !n.FromYouOK && n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && (b.Decision == nil || b.Decision.Kind == decisionArchitecture):
 		// No revision card yet (the first draft is the review itself): a
 		// opens the review in the browser, where the Accept is given.
@@ -525,7 +527,12 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	if hasRule {
 		content = append(content, " "+v.rule(cols-2), "")
 	}
-	content = append(content, v.homeLine("Now", homeNow(b), cols, ""))
+	if b.NowLine.NotDeliveredBranch != "" {
+		// The branch with the closed run's work is read whole here.
+		content = append(content, v.homeLines("Now", homeNow(b), cols, "", 2)...)
+	} else {
+		content = append(content, v.homeLine("Now", homeNow(b), cols, ""))
+	}
 	if b.Top.ChooseWorkMode {
 		content = append(content, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
 	}

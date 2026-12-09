@@ -613,6 +613,10 @@ func NewActivityLine(e events.Event) (ActivityLine, bool) {
 	if reason, _ := e.Data["reason"].(string); e.Type == events.EventTypeMarshalEscalated && e.TaskID == "" && reason == OwnerClosedReason {
 		// The owner's own close is not a stuck run or an error.
 		line.Word = OwnerClosedWord
+		// Short enough for the Activity row to keep the branch whole.
+		if branch, _ := e.Data["integration_branch"].(string); branch != "" {
+			line.Detail = "work on " + branch
+		}
 		return line, true
 	}
 	if reason, _ := e.Data["reason"].(string); e.Type == events.EventTypeMarshalEscalated && e.Data["counted"] == false && strings.HasPrefix(reason, "final check provider failed: ") {
