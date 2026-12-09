@@ -893,3 +893,19 @@ func TestManualRepeatedConfirmKeepsBoardFocus(t *testing.T) {
 		t.Fatal("the confirmation's repeated Enter moved focus to the chat")
 	}
 }
+
+// The answered question leaves the footer: after y and Enter confirmed the
+// requirements, "Wait a moment, then ⏎ to confirm all · y keeps waiting"
+// stayed under the Board.
+func TestAnsweredKeyAskLeavesTheFooter(t *testing.T) {
+	w := &Workspace{}
+	at := time.Now()
+	w.askKeyStep(KeyEvent{Type: KeyRune, Rune: 'y', At: at}, "confirm all", func() {})
+	if !strings.Contains(w.state.LastOutput, "to confirm all") || w.boardUI.ackSeq == w.outputSeq.Load() {
+		t.Fatalf("the question is not in the footer: %q", w.state.LastOutput)
+	}
+	w.handleKeyAsk(KeyEvent{Type: KeyEnter, At: at.Add(time.Second)})
+	if w.boardUI.ackSeq != w.outputSeq.Load() {
+		t.Fatalf("the answered question stayed in the footer: %q", w.state.LastOutput)
+	}
+}

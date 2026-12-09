@@ -608,6 +608,11 @@ func (w *Workspace) handleKeyAsk(event KeyEvent) bool {
 	}
 	switch {
 	case w.confirmAfter(a.arm, event, a.pause):
+		// The question is answered: its prompt leaves the footer. A step
+		// that says nothing itself (confirm all) left "Wait a moment,
+		// then ⏎ to confirm all" there after the requirements were
+		// confirmed.
+		w.retireFooterPrompt(a.prompt)
 		a.act()
 	case event.Type == KeyEnter && !event.Burst && !event.At.IsZero() && event.At.Sub(a.arm.at) < a.pause:
 		w.setOutput(tooSoonNote("nothing was done", "Press y, then Enter a moment later."), false)
@@ -615,6 +620,18 @@ func (w *Workspace) handleKeyAsk(event KeyEvent) bool {
 		w.setOutput(boardTakenBackNote, false)
 	}
 	return true
+}
+
+// retireFooterPrompt takes prompt out of the footer while it is still the
+// last thing said there; a newer answer stays.
+func (w *Workspace) retireFooterPrompt(prompt string) {
+	w.mu.RLock()
+	last := w.state.LastOutput
+	w.mu.RUnlock()
+	if last != prompt {
+		return
+	}
+	w.boardUI.ack, w.boardUI.ackSeq = last, w.outputSeq.Load()
 }
 
 // noteFromYou follows the From-you line, the step that waits for the owner.
