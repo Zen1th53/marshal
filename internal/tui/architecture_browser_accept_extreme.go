@@ -171,6 +171,11 @@ func (w *Workspace) beforeBrowserAccept() func(context.Context, json.RawMessage)
 				return errors.New("The Marshal's project summary is not ready yet. Try again in a moment.")
 			}
 			if c == nil || c.ID != src.ID || c.Revision != src.Revision || c.Digest != src.Digest {
+				// A withdrawn revision says so plainly; only a page behind
+				// a newer summary is told to open the architecture again.
+				if note, nerr := w.runtime.WithdrawnReviewNote(ctx, src.ID, src.Revision, src.Digest); nerr == nil && note != "" {
+					return errors.New(note)
+				}
 				return browserContractChanged
 			}
 			session := w.sessionID

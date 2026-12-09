@@ -37,8 +37,13 @@ type Config struct {
 	// AcceptBlocked, when it returns a non-empty reason, is shown on the page
 	// and refuses Accept. OnAccepted runs after an acceptance was saved.
 	AcceptBlocked func() string
-	OnAccepted    func(json.RawMessage)
-	OnChange      func()
+	// Withdrawn, when it returns a non-empty note for the project contract
+	// the page was built from (id, revision, digest), says the page's
+	// revision was withdrawn: the page shows the note instead of Accept,
+	// and Accept is refused with it.
+	Withdrawn  func(id string, revision int64, digest string) string
+	OnAccepted func(json.RawMessage)
+	OnChange   func()
 	// Design reads the design review of the current goal (nil = none). Its
 	// result is untrusted model-written memory and is normalised strictly.
 	Design func(context.Context) (json.RawMessage, error)
@@ -319,6 +324,26 @@ func New(config Config) (*Review, error) {
 	return r, nil
 }
 
+// withdrawnNote is Config.Withdrawn for the contract the page shows; ""
+// for a page that names no contract, or one already accepted.
+func (r *Review) withdrawnNote() string {
+	if r.config.Withdrawn == nil || r.state["approved"] == true {
+		return ""
+	}
+	architecture, _ := r.state["architecture"].(map[string]any)
+	source, _ := architecture["source_contract"].(map[string]any)
+	if source == nil {
+		return ""
+	}
+	id, _ := source["id"].(string)
+	digest, _ := source["digest"].(string)
+	revision, _ := integer(source["revision"])
+	if id == "" || digest == "" {
+		return ""
+	}
+	return r.config.Withdrawn(id, revision, digest)
+}
+
 func (r *Review) State() (json.RawMessage, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -359,6 +384,9 @@ func (r *Review) publicState() (json.RawMessage, error) {
 		if reason := r.config.AcceptBlocked(); reason != "" {
 			state["accept_blocked"] = reason
 		}
+	}
+	if note := r.withdrawnNote(); note != "" {
+		state["withdrawn"], state["accept_blocked"] = note, note
 	}
 	return canonicalJSON(state)
 }
@@ -774,6 +802,9 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 	if action == "approve" {
 		if q["builders_digest"] != next["builders_digest"] {
 			return nil, errors.New("Builders changed. Check them and press Accept again.")
+		}
+		if note := r.withdrawnNote(); note != "" {
+			return nil, errors.New(note)
 		}
 		if r.config.AcceptBlocked != nil {
 			if reason := r.config.AcceptBlocked(); reason != "" {

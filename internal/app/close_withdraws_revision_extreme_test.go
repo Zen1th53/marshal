@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +90,11 @@ func TestCloseAtAcceptWithdrawsRevisionAndNextGoalDelivers(t *testing.T) {
 	if closed.WithdrawnRevision != first.Revision {
 		t.Fatalf("withdrawn revision = %d, want %d", closed.WithdrawnRevision, first.Revision)
 	}
+	// What every summary of the closed run reads: not delivered, and the
+	// branch that holds the work.
+	if after, _, err := s.load(t.Context(), id); err != nil || after.DeliveryKind != DeliveryNotDelivered || IntegrationBranch(id, after) != closed.Integration {
+		t.Fatalf("closed run: delivery %q branch %q, close named %q (%v)", after.DeliveryKind, IntegrationBranch(id, after), closed.Integration, err)
+	}
 	if _, found, err := r.store.ReadPendingProjectContract(t.Context(), binding, ""); err != nil || found {
 		t.Fatalf("the closed run's revision still waits for the owner: %t %v", found, err)
 	}
@@ -98,6 +104,18 @@ func TestCloseAtAcceptWithdrawsRevisionAndNextGoalDelivers(t *testing.T) {
 	}
 	if head := gitTest(t, s.Repository, "rev-parse", "refs/heads/main"); head != main {
 		t.Fatalf("closing moved main: %s", head)
+	}
+	// The withdrawn revision's review page says why it cannot be accepted,
+	// and an Accept of it binds nothing in the store.
+	note, err := r.WithdrawnReviewNote(t.Context(), first.ID, first.Revision, first.Digest)
+	if want := fmt.Sprintf(WithdrawnByCloseNote, first.Revision); err != nil || note != want {
+		t.Fatalf("withdrawn note = %q %v, want %q", note, err, want)
+	}
+	if _, err := r.store.RecordProjectContractBrowserAcceptance(t.Context(), binding, "session", first.Launch, "browser:withdrawn-click", first.Digest, time.Now().UTC()); err == nil {
+		t.Fatal("the store bound an Accept to the withdrawn revision")
+	}
+	if _, found, _ := r.store.ReadPendingProjectContract(t.Context(), binding, ""); found {
+		t.Fatal("an Accept click revived the withdrawn revision")
 	}
 	if _, _, err := s.CloseUndelivered(t.Context(), id); err == nil || !strings.Contains(err.Error(), "already closed") {
 		t.Fatalf("second close: %v", err)
@@ -141,6 +159,15 @@ func TestCloseAtAcceptWithdrawsRevisionAndNextGoalDelivers(t *testing.T) {
 	if own.Occurrence == first.Occurrence {
 		t.Fatal("the next goal waits for the withdrawn revision")
 	}
+	// The store numbers the next proposal from the active contract, so it
+	// takes the withdrawn number again; that one number is what every
+	// label names, and the new proposal is not read as withdrawn.
+	if own.Revision != first.Revision {
+		t.Fatalf("next proposal is rev %d, the withdrawn one was rev %d", own.Revision, first.Revision)
+	}
+	if note, err := r.WithdrawnReviewNote(t.Context(), own.ID, own.Revision, own.Digest); err != nil || note != "" {
+		t.Fatalf("the waiting proposal reads as withdrawn: %q %v", note, err)
+	}
 	if _, _, err := r.store.RecordProjectContractInstruction(t.Context(), binding, "session", own.Launch, "browser:next", store.BrowserAcceptanceInstruction, time.Now().UTC().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -157,5 +184,54 @@ func TestCloseAtAcceptWithdrawsRevisionAndNextGoalDelivers(t *testing.T) {
 	}
 	if head := gitTest(t, s.Repository, "rev-parse", "refs/heads/main"); head == main {
 		t.Fatal("the next goal delivered nothing")
+	}
+}
+
+// A run stopped before its final check and then closed without delivering
+// also withdraws the revision that waits for the owner's Accept: nothing of
+// the closed run waits for the owner.
+func TestCloseBeforeFinalCheckWithdrawsRevision(t *testing.T) {
+	r, s, _ := closeFixtureUntil(t, true)
+	r.layout.Worktrees = s.Worktrees
+	allowStoreToUseAPI(t, r, false, "forbid")
+	const id = "run-arch"
+	run, rev, err := s.load(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Settings.AcceptanceMode = marshal.AcceptMarshal
+	run.CloseAuthorization = closeAuthorization(run, "user")
+	if err := s.save(t.Context(), id, run, rev); err != nil {
+		t.Fatal(err)
+	}
+	result, cancel := executeUntilAccept(t, s, id)
+	binding := r.ProjectContractBinding()
+	first, found, err := r.store.ReadPendingProjectContract(t.Context(), binding, "")
+	if err != nil || !found {
+		t.Fatalf("no pending revision: %t %v", found, err)
+	}
+	cancel()
+	<-result
+	// Stopped while building: the run is not at its final check.
+	run, rev, err = s.load(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.State = marshal.Dispatching
+	if err := s.save(t.Context(), id, run, rev); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := s.CloseUndeliveredDetail(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closed.WithdrawnRevision != first.Revision {
+		t.Fatalf("withdrawn revision = %d, want %d", closed.WithdrawnRevision, first.Revision)
+	}
+	if _, found, err := r.store.ReadPendingProjectContract(t.Context(), binding, ""); err != nil || found {
+		t.Fatalf("the closed run's revision still waits for the owner: %t %v", found, err)
+	}
+	if note, _ := r.WithdrawnReviewNote(t.Context(), first.ID, first.Revision, first.Digest); note != fmt.Sprintf(WithdrawnByCloseNote, first.Revision) {
+		t.Fatalf("review note: %q", note)
 	}
 }

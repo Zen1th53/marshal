@@ -312,7 +312,9 @@ func (w *MCPService) RecoverBoundMemory(record store.MarshalProposal, l MCPLaunc
 			note("Live MCP project contract recovery refused: exact request differs")
 			return true
 		}
-		if _, err := w.ResumeProjectContract(context.Background(), l, p); err != nil {
+		if _, err := w.ResumeProjectContract(context.Background(), l, p); err != nil && stillAdmitted(w, record.ID) {
+			// A draft withdrawn meanwhile (the owner closed its run) is
+			// not pending: nothing to retry, nothing to say.
 			note("Live MCP project contract recovery pending; retry the checked submission")
 		}
 		return true
@@ -353,4 +355,11 @@ func (w *MCPService) queuePermission(req permission.Request) error {
 		return model.ErrUnavailable
 	}
 	return w.QueuePermission(req)
+}
+
+// stillAdmitted reports whether the proposal still waits to be applied; a
+// failed read counts as waiting, so a real failure is still reported.
+func stillAdmitted(w *MCPService, id string) bool {
+	p, err := w.store.MCPProposal(context.Background(), w.runtime.ProjectID(), id)
+	return err != nil || p.State == "admitted"
 }

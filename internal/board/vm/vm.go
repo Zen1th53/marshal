@@ -88,6 +88,9 @@ type ArchitectureStatus struct {
 	// Requests counts the owner's unresolved requests to the Marshal on the
 	// review, including one the Marshal is still answering.
 	Requests int `json:"requests,omitempty"`
+	// Withdrawn says why the review's revision can no longer be accepted
+	// (its run was closed without delivering, for example); "" otherwise.
+	Withdrawn string `json:"withdrawn,omitempty"`
 }
 
 // MarshalSays is the final text of the Marshal's last chat turn: assistant
@@ -151,6 +154,9 @@ type NowLine struct {
 	ChatPrompt          string // provider dialog that must be answered in the terminal chat
 	ChatQueued          bool   // an owner message is waiting to reach the chat
 	ArchitecturePending bool   // the owner still needs to accept the architecture
+	// NotDeliveredBranch is set when the run shown was closed without
+	// delivering: the branch that holds its merged work.
+	NotDeliveredBranch string
 }
 
 // ChatAskedLine is FromYou while the Marshal waits on its question in chat.

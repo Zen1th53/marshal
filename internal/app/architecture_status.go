@@ -39,6 +39,8 @@ type ArchitectureStatus struct {
 	// withdrawn (for example when the owner closed the run that waited for
 	// it), so there is nothing to accept on it.
 	Withdrawn bool
+	// WithdrawnNote says why, in the words the review page shows.
+	WithdrawnNote string
 }
 
 // ProposedRevision is the contract revision the review proposes, falling

@@ -3,6 +3,7 @@ package architecturereview
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -202,5 +203,58 @@ func TestAcceptedReviewRejectsAllWrites(t *testing.T) {
 	after, _ := os.ReadFile(filepath.Join(r.config.StateDir, "state.json"))
 	if string(before) != string(after) || accepted != 0 || stateFixture(t, r)["approved"] != false {
 		t.Fatalf("a rejected write changed the accepted review (callbacks %d)", accepted)
+	}
+}
+
+// A page whose revision was withdrawn (its run was closed without
+// delivering) says so in place of the Accept, and the server refuses an
+// Accept of it with the same words, live and after a reload.
+func TestWithdrawnRevisionRefusesAcceptAndSaysSo(t *testing.T) {
+	var proposal map[string]any
+	_ = json.Unmarshal(proposalFixture(), &proposal)
+	proposal["source_contract"] = map[string]any{"id": "monitor", "revision": 2, "digest": "d2"}
+	raw, _ := json.Marshal(proposal)
+	view, err := GenericLayouts(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const note = "Revision 2 was withdrawn when its run was closed. The next goal drafts a new one."
+	withdrawn := false
+	var asked []string
+	cfg := Config{Context: t.Context(), Project: "fixture", ArchitectureID: "architecture-fixture", StateDir: filepath.Join(t.TempDir(), "state"), Proposal: raw, Layouts: view,
+		Withdrawn: func(id string, revision int64, digest string) string {
+			asked = append(asked, fmt.Sprintf("%s/%d/%s", id, revision, digest))
+			if withdrawn {
+				return note
+			}
+			return ""
+		}}
+	r, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := stateFixture(t, r); s["withdrawn"] != nil || s["accept_blocked"] != nil {
+		t.Fatalf("a waiting revision reads as withdrawn: %v", s["withdrawn"])
+	}
+	withdrawn = true
+	if s := stateFixture(t, r); s["withdrawn"] != note || s["accept_blocked"] != note {
+		t.Fatalf("live state: withdrawn %v blocked %v", s["withdrawn"], s["accept_blocked"])
+	}
+	if err := applyFixture(t, r, requestFixture(t, r, "approve")); err == nil || err.Error() != note {
+		t.Fatalf("Accept of a withdrawn revision: %v", err)
+	}
+	if stateFixture(t, r)["approved"] != false {
+		t.Fatal("a withdrawn revision was accepted")
+	}
+	// After a reload (a new server on the same saved state) it still says so.
+	again, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := stateFixture(t, again); s["withdrawn"] != note {
+		t.Fatalf("after reload: %v", s["withdrawn"])
+	}
+	if len(asked) == 0 || asked[0] != "monitor/2/d2" {
+		t.Fatalf("Withdrawn was asked about %v", asked)
 	}
 }

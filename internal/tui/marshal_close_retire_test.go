@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // staleDecision reports the first trace of the closed run's decisions in a
@@ -259,6 +260,18 @@ func TestNextGoalRetiresTheDeliveredRunsWhatNext(t *testing.T) {
 			t.Fatalf("%s header %q, want the new goal's stage", name, b.Top.State)
 		}
 	}
+	// A restart while the next goal's requirements are drafted keeps it:
+	// the mark is read back from disk and "What next?" does not return.
+	ws.nextGoal.Store(nil)
+	ws.nextGoalRead.Store(false)
+	ws.next.card = &nextCard{RunID: "RUN-old", Done: 2, Total: 2, At: time.Now().Add(-time.Minute)}
+	if !ws.nextGoalStarted() || !ws.closedRunRetired(done) {
+		t.Fatal("the next goal's mark was lost across a restart")
+	}
+	if b := ws.boardV2(); b.Top.State == "DONE" || strings.Contains(b.NowLine.FromYou, "the run is done") {
+		t.Fatalf("after a restart: state %q from %q", b.Top.State, b.NowLine.FromYou)
+	}
+	ws.next.card = nil
 	// A new run of the next goal is the context again.
 	ws.mu.Lock()
 	ws.state.Marshal = runPanel("RUN-new", marshal.Dispatching)
@@ -346,5 +359,144 @@ func TestArchitectureRevisionIsTheSameEverywhere(t *testing.T) {
 	inbox := strings.Join(b.Inbox.Lines, "\n")
 	if strings.Contains(inbox, "revision 3") || strings.Contains(b.NowLine.FromYou, "rev 3") {
 		t.Fatalf("the review counter leaked: %q / %q", b.NowLine.FromYou, inbox)
+	}
+}
+
+// A run the owner closed without delivering is never summarised as done
+// or merged: the header, Now, the work line and the Web frame say
+// "closed · not delivered" and name the branch that holds the work.
+func TestClosedUndeliveredRunIsNeverDone(t *testing.T) {
+	run := marshal.Run{State: marshal.Closed, Settings: marshal.DefaultSettings(), DeliveryKind: app.DeliveryNotDelivered, TargetRef: "refs/heads/main"}
+	in := flowIn{now: time.Now(), hasRun: true, run: run, panel: &MarshalPanel{RunID: "RUN-1"}}
+	in.v.board.Tasks = []boardmodel.TaskRow{{State: boardmodel.TaskMerged}}
+	branch := app.IntegrationBranch("RUN-1", run)
+	if word, _ := flowState(in); word != "CLOSED · NOT DELIVERED" {
+		t.Fatalf("header: %q", word)
+	}
+	work := flowWork(in)
+	if !strings.Contains(work, "closed · not delivered") || !strings.Contains(work, branch) || strings.Contains(work, "merged") {
+		t.Fatalf("work line: %q", work)
+	}
+	b := vm.Board{NowLine: vm.NowLine{Work: work, NotDeliveredBranch: branch}, Top: vm.TopBar{Run: "RUN-1"}}
+	if now := homeNow(b); strings.Contains(now, "merged") || !strings.Contains(now, branch) {
+		t.Fatalf("Now: %q", now)
+	}
+	in.lastRun = true
+	if last := flowWork(in); !strings.HasPrefix(last, "Last run: closed · not delivered") || strings.Contains(last, "done") {
+		t.Fatalf("last run: %q", last)
+	}
+	// A delivered run still reads as done.
+	in.run.DeliveryKind = ""
+	if word, _ := flowState(in); word == "CLOSED · NOT DELIVERED" {
+		t.Fatal("a delivered run reads as not delivered")
+	}
+}
+
+// The close answer is read whole: on a 24-row screen it wraps onto as many
+// rows as it needs instead of being cut after three.
+func TestCloseAnswerWrapsWhole(t *testing.T) {
+	note := closedUndeliveredNote("marshal/RUN-1796784229640701000/integration", "main", 2)
+	v := boardVisual{status: note}
+	rows := v.statusRows(80, 24)
+	got := strings.Join(strings.Fields(StripANSI(strings.Join(rows, " "))), " ")
+	if strings.Contains(got, "…") || got != note {
+		t.Fatalf("the close answer was cut: %q", got)
+	}
+}
+
+// A final check moved off a provider that could not take it is a note in
+// Activity, not "error stuck".
+func TestCheckMovedToAnotherProviderIsANote(t *testing.T) {
+	e := events.Event{Type: events.EventTypeMarshalEscalated, Data: map[string]any{
+		"reason": "final check provider failed: it produced no structured answer", "counted": false,
+		"summary": "Antigravity is not used for this run's checks: it produced no structured answer"}}
+	l, ok := boardmodel.NewActivityLine(e)
+	if !ok {
+		t.Fatal("no Activity line")
+	}
+	ev, ok := activityEvent(l)
+	if !ok || ev.Kind != "note" || ev.Tone == vm.ToneBad || strings.Contains(ev.Text, "stuck") || !strings.Contains(ev.Text, "Antigravity is not used") {
+		t.Fatalf("check moved: %+v", ev)
+	}
+	// A real stuck task stays an error.
+	e.Data = map[string]any{"reason": "worker failed twice"}
+	e.TaskID = "s1"
+	l, _ = boardmodel.NewActivityLine(e)
+	if ev, _ := activityEvent(l); ev.Kind != "error" {
+		t.Fatalf("stuck task: %+v", ev)
+	}
+}
+
+// The first goal's Accept names its key like every later one.
+func TestFirstRevisionAcceptNamesItsKey(t *testing.T) {
+	b := vm.Board{NowLine: vm.NowLine{FromYou: "Accept the architecture (rev 1)", ArchitecturePending: true}}
+	if line, _ := homeFromYou(b, homePrimary{}); line != "Accept the architecture (rev 1) — a opens it in the browser" {
+		t.Fatalf("rev 1 with no card: %q", line)
+	}
+	b.Decision = &vm.Decision{Kind: decisionArchitecture, Title: "Review and Accept revision 2"}
+	b.NowLine.FromYou = "Accept the architecture (rev 2)"
+	if line, _ := homeFromYou(b, homePrimary{}); line != "Accept the architecture (rev 2) — o shows the Board link" {
+		t.Fatalf("rev 2 with its card: %q", line)
+	}
+}
+
+// The owner's goal, typed in the Marshal chat after a close, turns the
+// header to PLANNING as soon as its turn starts; the Marshal's own notes
+// and /marshal commands do not.
+func TestOwnerGoalSentAfterCloseIsPlanning(t *testing.T) {
+	const pane = "%owner-turn-test"
+	closed := time.Now().Add(-time.Minute)
+	now := time.Now()
+	noteOwnerTurn(pane, true, false, "[Marshal] The person closed the run", false, now)
+	noteOwnerTurn(pane, true, true, "", true, now.Add(time.Second))
+	if ownerTurnRunning(pane, closed) {
+		t.Fatal("a Marshal note counted as the owner's goal")
+	}
+	noteOwnerTurn(pane, true, false, "/marshal status", false, now.Add(2*time.Second))
+	noteOwnerTurn(pane, true, true, "", true, now.Add(3*time.Second))
+	if ownerTurnRunning(pane, closed) {
+		t.Fatal("a /marshal command counted as the owner's goal")
+	}
+	noteOwnerTurn(pane, true, false, "add a percent key", false, now.Add(4*time.Second))
+	noteOwnerTurn(pane, true, true, "", false, now.Add(5*time.Second))
+	noteOwnerTurn(pane, true, true, "", true, now.Add(6*time.Second))
+	if !ownerTurnRunning(pane, closed) {
+		t.Fatal("the owner's goal was not seen going to the planner")
+	}
+	if ownerTurnRunning(pane, now.Add(10*time.Second)) {
+		t.Fatal("a message sent before the close counted")
+	}
+	noteOwnerTurn(pane, true, true, "", false, now.Add(20*time.Second))
+	if ownerTurnRunning(pane, closed) {
+		t.Fatal("the turn that ended still reads as planning")
+	}
+	in := flowIn{now: now, hasRun: true, panel: &MarshalPanel{RunID: "RUN-1"},
+		run: marshal.Run{State: marshal.Closed, Settings: marshal.DefaultSettings(), DeliveryKind: app.DeliveryNotDelivered}}
+	in.ownerGoalSent = true
+	if word, _ := flowState(in); word != "PLANNING" {
+		t.Fatalf("header after the owner's goal: %q", word)
+	}
+}
+
+// The Web payload of a withdrawn revision carries why it cannot be
+// accepted (the Architecture page shows it instead of "Review, comment and
+// accept here."); the terminal's architecture line says the same.
+func TestWithdrawnRevisionInWebPayloadAndTerminal(t *testing.T) {
+	ws, _ := closeTestWorkspace(t)
+	const note = "Revision 2 was withdrawn when its run was closed. The next goal drafts a new one."
+	ws.arch.mu.Lock()
+	ws.arch.snap = archSnapshot{Loaded: true, Status: app.ArchitectureStatus{Exists: true, Revision: 2, ContractRevision: 2, Withdrawn: true, WithdrawnNote: note}}
+	ws.arch.mu.Unlock()
+	frame := webboard.FromBoard(ws.webBoardFrame())
+	raw, err := json.Marshal(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"withdrawn":"`+note+`"`) {
+		t.Fatalf("payload has no withdrawn note: %s", raw)
+	}
+	line, _ := boardVisual{}.archStatusLine(ws.archSnapshotNow())
+	if plain := StripANSI(line); !strings.Contains(plain, note) || strings.Contains(plain, "waiting for you") {
+		t.Fatalf("terminal architecture line: %q", plain)
 	}
 }

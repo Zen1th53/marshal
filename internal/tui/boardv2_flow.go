@@ -32,12 +32,15 @@ type flowIn struct {
 	// run word, the inbox count, the stop) are reused so both Boards agree.
 	v                   boardVisual
 	planning, goalGiven bool
-	chatStartFailed     bool
-	plannerError        string
-	goal                model.GoalContract
-	goalSince           time.Time
-	goalText            string // the goal the Marshal works on, before a run
-	milestone           *planningMark
+	// ownerGoalSent: the owner's message after a closed run is the turn
+	// the planner runs now (ownerGoalSent in boardv2_collect_flow.go).
+	ownerGoalSent   bool
+	chatStartFailed bool
+	plannerError    string
+	goal            model.GoalContract
+	goalSince       time.Time
+	goalText        string // the goal the Marshal works on, before a run
+	milestone       *planningMark
 	// manual is set in Manual work mode: stages the owner did not ask for
 	// show as skipped, and nothing is said to run unless a command does.
 	manual bool
@@ -198,6 +201,12 @@ func flowState(in flowIn) (string, vm.Tone) {
 		// command: it is not running, whatever the run's stored state says.
 		return "YOUR TURN", vm.ToneWarn
 	}
+	if in.ownerGoalSent {
+		return "PLANNING", vm.ToneInfo
+	}
+	if notDeliveredBranch(in) != "" {
+		return "CLOSED · NOT DELIVERED", vm.ToneWarn
+	}
 	phase, _, _ := in.v.runWord()
 	if in.run.ArchitectureProgress == marshal.ArchitectureContinuing &&
 		(phase == phaseRunning || phase == phaseReviewing || phase == phaseFinalCheck) {
@@ -242,6 +251,7 @@ func flowNowLine(in flowIn) vm.NowLine {
 	n.ManualDelivered = manualDeliveryShown(in)
 	n.DeliveryBranch = cleanBoard(strings.TrimPrefix(in.run.TargetRef, "refs/heads/"))
 	n.ArchitecturePending = in.archPending
+	n.NotDeliveredBranch = notDeliveredBranch(in)
 	if manualUnverifiedDelivery(in.run) {
 		n.VerificationNext = manualVerifyDelivered
 	}
@@ -378,10 +388,28 @@ func flowWork(in flowIn) string {
 	return fmt.Sprintf("%s · %d of %d merged in other runs (%d)", work, merged, total, len(other))
 }
 
+// notDeliveredBranch is the branch holding the merged work of the run
+// shown when the owner closed it without delivering, "" otherwise.
+func notDeliveredBranch(in flowIn) string {
+	if !in.hasRun || in.panel == nil || !ownerClosedUndelivered(in.run) {
+		return ""
+	}
+	return cleanBoard(app.IntegrationBranch(in.panel.RunID, in.run))
+}
+
 func flowRunWork(in flowIn) string {
 	completion := "merged"
 	if slices.ContainsFunc(in.v.board.Events, marshal.IntegrationReusedHead) {
 		completion = "complete"
+	}
+	if branch := notDeliveredBranch(in); branch != "" {
+		// Closed by the owner without delivering: never "done" or
+		// "merged" alone, and the branch with the work is named.
+		text := "closed · not delivered · work on " + branch
+		if in.lastRun {
+			text = "Last run: " + text
+		}
+		return text
 	}
 	if manualDeliveryShown(in) {
 		c := countTasks(in.v.board.Tasks)
@@ -618,9 +646,10 @@ func fromYou(in flowIn) (string, bool) {
 // owner's Accept: the plan approval comes first when it waits, and work that
 // builds meanwhile is not held up by the Accept, only delivery is.
 const (
-	archAfterPlan     = "Approve the plan first; the architecture Accept comes after it"
-	archWhileBuilding = "Accept the architecture · building continues; delivery waits for your Accept"
-	archAcceptFromYou = "Accept the architecture"
+	archAfterPlan         = "Approve the plan first; the architecture Accept comes after it"
+	archWhileBuildingTail = " · building continues; delivery waits for your Accept"
+	archWhileBuilding     = archAcceptFromYou + archWhileBuildingTail
+	archAcceptFromYou     = "Accept the architecture"
 )
 
 // archFromYou is From you while the architecture waits for the Accept.
@@ -630,7 +659,7 @@ func archFromYou(in flowIn) string {
 	}
 	if in.hasRun && !in.lastRun && in.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		if c := countTasks(in.v.board.Tasks); c.working+c.review+c.queued > 0 {
-			return archWhileBuilding
+			return architectureAcceptLine(in.archRev) + archWhileBuildingTail
 		}
 	}
 	return architectureAcceptLine(in.archRev)
@@ -1179,6 +1208,9 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 	case events.EventTypeMarshalEscalated:
 		e.Kind, e.Tone, e.Text = "error", vm.ToneBad, subject+" stuck"
 		if l.Word == boardmodel.OwnerClosedWord {
+			e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, l.Word
+		}
+		if l.Word == boardmodel.CheckMovedWord {
 			e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, l.Word
 		}
 	case events.EventTypeMarshalTaskCancelled:

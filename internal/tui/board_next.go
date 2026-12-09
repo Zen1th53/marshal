@@ -217,8 +217,16 @@ func (w *Workspace) openNextCard(head boardmodel.RunHead, unverified bool) {
 // currentNext is the open card, nil for none.
 func (w *Workspace) currentNext() *nextCard {
 	w.next.mu.Lock()
-	defer w.next.mu.Unlock()
-	return w.next.card
+	card := w.next.card
+	w.next.mu.Unlock()
+	if card != nil {
+		// A card re-opened for a run the next goal took over from (after
+		// a restart, say) is history, not an ask.
+		if mark := w.nextGoalMark(); mark != nil && mark.afterRun == card.RunID {
+			return nil
+		}
+	}
+	return card
 }
 
 // clearNext closes the open card. The run id it was shown for is remembered,

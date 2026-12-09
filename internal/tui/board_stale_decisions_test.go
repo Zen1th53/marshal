@@ -151,4 +151,9 @@ func TestArchitectureFromYouSaysTheRealNextStep(t *testing.T) {
 	if line, _ := fromYou(building); line != archWhileBuilding {
 		t.Fatalf("building while the Accept waits: %q", line)
 	}
+	// The first goal's revision is named there too, like every later one.
+	building.archRev = 1
+	if line, _ := fromYou(building); line != "Accept the architecture (rev 1) · building continues; delivery waits for your Accept" {
+		t.Fatalf("building while rev 1 waits: %q", line)
+	}
 }
