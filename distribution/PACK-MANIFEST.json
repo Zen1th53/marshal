@@ -20991,8 +20991,8 @@
     },
     {
       "path": "tools/archbench/accuracy_test.go",
-      "sha256": "bf4ef03a924934705767e0ea4dc8fa47cc5f51ec7a13e0df9c0f1495be0dda35",
-      "bytes": 1788
+      "sha256": "b0bccf92264c5174c33b87f66a1df379b2bad60a74154606c3a7ca96db4451e1",
+      "bytes": 2200
     },
     {
       "path": "tools/archbench/accuracy_test.py",

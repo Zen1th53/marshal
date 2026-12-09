@@ -9,7 +9,17 @@ import (
 	"testing"
 )
 
+// requirePython311 skips where python3 is older than the benchmark needs
+// (tomllib is in the standard library from 3.11).
+func requirePython311(t *testing.T) {
+	t.Helper()
+	if err := exec.Command("python3", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)").Run(); err != nil {
+		t.Skip("the accuracy benchmark needs python3 3.11 or newer")
+	}
+}
+
 func TestAccuracyMetrics(t *testing.T) {
+	requirePython311(t)
 	cmd := exec.Command("python3", "-B", "-m", "unittest", "accuracy_test.py")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("accuracy metric tests: %v\n%s", err, out)
@@ -17,6 +27,7 @@ func TestAccuracyMetrics(t *testing.T) {
 }
 
 func TestAccuracyScoresARealDraftBelowOne(t *testing.T) {
+	requirePython311(t)
 	root := t.TempDir()
 	fixture := Fixture{Files: map[string]string{
 		"client/entry.py":       "from pkg import child\n",
