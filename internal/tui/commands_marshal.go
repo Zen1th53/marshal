@@ -3267,25 +3267,42 @@ type marshalRunRequest struct {
 // marshalCloseUndelivered closes a paused run without delivering it and says
 // exactly what that means and what to do next.
 func (w *Workspace) marshalCloseUndelivered(ctx context.Context, m *marshalSession, service *app.MarshalService, runID, provider string) (string, error) {
-	integration, target, err := service.CloseUndelivered(ctx, runID)
+	closed, err := service.CloseUndeliveredDetail(ctx, runID)
 	if err != nil {
 		return "", err
 	}
-	target = strings.TrimPrefix(target, "refs/heads/")
+	integration, target := closed.Integration, strings.TrimPrefix(closed.Target, "refs/heads/")
 	if target == "" {
 		target = "your branch"
 	}
-	note := closedUndeliveredNote(integration, target)
+	note := closedUndeliveredNote(integration, target, closed.WithdrawnRevision)
 	if run, rerr := service.Snapshot(ctx, runID); rerr == nil {
-		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
+		// The Board's footer gets the short form, which always shows the
+		// whole branch name; the reply has the full text.
+		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, closedUndeliveredFooter(integration)))
 	}
+	// The withdrawn revision's Accept leaves the Board and the Web now,
+	// not on the next poll.
+	w.refreshGatesSoon()
+	w.startBackground(w.workers.context(), func(ctx context.Context) { w.refreshArch(ctx) })
 	return note, nil
 }
 
-// closedUndeliveredNote is the Board's and the answer's text for a run closed
-// while paused.
-func closedUndeliveredNote(integration, target string) string {
-	return "Run closed without delivering. Your merged work stays on the branch " + integration + "; " + target + " was not changed. To deliver it later, merge that branch yourself (git merge " + integration + "), or start a new goal and ask the Marshal to build on it."
+// closedUndeliveredNote is the answer's text for a run closed without
+// delivering: where the work is, that the target is unchanged, what became
+// of the architecture revision it waited for, and how to deliver later.
+func closedUndeliveredNote(integration, target string, withdrawn int64) string {
+	s := "Run closed without delivering. Your merged work stays on the branch " + integration + "; " + target + " was not changed."
+	if withdrawn > 0 {
+		s += fmt.Sprintf(" Architecture revision %d, which waited for your Accept, is withdrawn; the next goal drafts its own revision.", withdrawn)
+	}
+	return s + " To deliver it later, merge that branch yourself (git merge " + integration + "), or start a new goal and ask the Marshal to build on it."
+}
+
+// closedUndeliveredFooter is the Board's one-line note for that close: short
+// enough that the branch name is never cut.
+func closedUndeliveredFooter(integration string) string {
+	return "Not delivered; work kept on " + integration
 }
 
 // recoveredRunContinues reports whether a run found at start was executing

@@ -79,13 +79,19 @@ paused run without delivering**.
 `/marshal close` always answers in one line:
 
 - Nothing to close: "Nothing to close: the last run is already closed.", or,
-  while a new goal is still planned, "Nothing to close yet: no work has
-  started."
+  while a new goal is still settled or planned, "Nothing to close yet: no
+  work has started for this goal." (in Auto, where the Marshal approves its
+  own plan); where you approve the plan, the line adds "When the plan is
+  ready, approve it with y on the Board."
 - The run waits for you, for example for your Accept of the architecture:
   the first `/marshal close` says what it waits for and the key ("Waiting for
   you to Accept the architecture (revision 3): press o on the Board. To close
   without delivering, type /marshal close again."). Typing `/marshal close`
   again within ten minutes closes the run without delivering, as above.
+  The architecture revision the run waited for is withdrawn (it stays in
+  the proposal history, not accepted), so its Accept leaves the Board, the
+  Inbox and the Web Board; the next goal drafts its own revision. A run
+  closed this way opens no "what next?" card: nothing was delivered.
 - A worker is building: "A worker is building task T1. To close the run now:
   /marshal stop, then /marshal close; it closes without delivering." Nothing
   is stopped until you stop it.

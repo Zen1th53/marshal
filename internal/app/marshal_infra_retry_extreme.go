@@ -97,9 +97,18 @@ func (s *MarshalService) returnInfraFailure(ctx context.Context, runID string, r
 		retryProgress = fmt.Sprintf("Retrying (%d, unlimited)", t.InfraRetries)
 		retryLimitLabel = "unlimited"
 	}
+	summary := fmt.Sprintf("%s: %s. %s; this doesn't count against the task.", firstNonEmpty(strings.TrimSpace(t.Title), t.PlanTaskID), infraFailurePhrase(ProviderDisplayName(t.Worker), kind), retryProgress) + " " + reason
+	if kind == workerInterruptedByStop {
+		// Nothing crashed: Marshal stopped while the worker ran.
+		try := fmt.Sprintf("try %d of %d", t.InfraRetries, retryLimit)
+		if retryLimit == 0 {
+			try = fmt.Sprintf("try %d", t.InfraRetries)
+		}
+		summary = fmt.Sprintf("%s: The worker was interrupted when Marshal stopped; starting it again (%s).", firstNonEmpty(strings.TrimSpace(t.Title), t.PlanTaskID), try)
+	}
 	data := map[string]any{
 		"reason":                note,
-		"summary":               fmt.Sprintf("%s: %s. %s; this doesn't count against the task.", firstNonEmpty(strings.TrimSpace(t.Title), t.PlanTaskID), infraFailurePhrase(ProviderDisplayName(t.Worker), kind), retryProgress) + " " + reason,
+		"summary":               summary,
 		"return_attempt":        fmt.Sprint(attempt),
 		"return_reasons":        []string{note},
 		"counted":               false,

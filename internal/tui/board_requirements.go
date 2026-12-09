@@ -146,6 +146,9 @@ func (w *Workspace) openRequirements(p marshalProposal) {
 		w.requestRepaint()
 		return
 	}
+	// A requirements card after a closed run is the next goal's: from now
+	// on that run is history, not a decision.
+	w.noteNextGoal(card.At)
 	w.clearAsk()
 	w.RecordActivity(fmt.Sprintf("Marshal: requirements card updated (%d of 8 filled).", card.filled()))
 	if w.store != nil {

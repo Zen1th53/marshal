@@ -46,5 +46,17 @@ func (r *Runtime) bindArchitectureAcceptance(ctx context.Context, state []byte, 
 		status.Accepted = same || later
 	}
 	status.OwnerAccepted = owner && !status.Accepted
+	status.ContractRevision = src.Revision
+	if !status.Accepted && !status.OwnerAccepted {
+		pending, found, err := r.store.ReadPendingProjectContract(ctx, r.ProjectContractBinding(), "")
+		if err != nil {
+			return err
+		}
+		if !found || pending.Digest != src.Digest {
+			if _, applying, err := r.store.ReadOwnerAcceptedProjectContract(ctx, r.ProjectContractBinding()); err == nil && !applying {
+				status.Withdrawn = true
+			}
+		}
+	}
 	return nil
 }

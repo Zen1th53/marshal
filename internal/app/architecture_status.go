@@ -30,6 +30,24 @@ type ArchitectureStatus struct {
 	Answering     bool // the Marshal is answering a request
 	Open          int  // unresolved requests waiting for the owner
 	Requests      int  // every unresolved request: Open plus those the Marshal is answering
+	// ContractRevision is the project contract revision the review shows
+	// (the revision the owner accepts), 0 when the review names none.
+	// Revision is the review page's own counter and can differ from it.
+	ContractRevision int64
+	// Withdrawn is set when the review shows a proposal that is neither
+	// accepted, accepted by the owner, nor waiting any more: it was
+	// withdrawn (for example when the owner closed the run that waited for
+	// it), so there is nothing to accept on it.
+	Withdrawn bool
+}
+
+// ProposedRevision is the contract revision the review proposes, falling
+// back to the review's own revision when it names no contract.
+func (s ArchitectureStatus) ProposedRevision() int64 {
+	if s.ContractRevision > 0 {
+		return s.ContractRevision
+	}
+	return s.Revision
 }
 
 // ArchitectureReviewStatus reads the browser review's own state for the TUI

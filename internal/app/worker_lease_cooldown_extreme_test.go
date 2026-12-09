@@ -4,6 +4,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -73,5 +74,35 @@ func TestQuotaWaitAfterFailuresNamesTheFailure(t *testing.T) {
 	limit := &quotaWaitError{mode: marshal.Governed, until: until, reason: "provider limit"}
 	if reason, _ := limit.StopReason(); !strings.Contains(reason, "usage limit") {
 		t.Fatalf("a real limit is no longer a usage limit: %q", reason)
+	}
+}
+
+// A worker cut short because Marshal stopped did not crash: the retry note
+// says what happened, in plain words, and never "hit a crash".
+func TestWorkerInterruptedByStopRetryNote(t *testing.T) {
+	ResetProviderCooldowns()
+	t.Cleanup(ResetProviderCooldowns)
+	s, _, _ := parallelWaitFixture(t, 1)
+	run, rev := advanceTaskFixture(t, s, "par", 0, marshal.Dispatched)
+	if err := s.returnInfraFailure(t.Context(), "par", run, rev, 0, workerInterruptedCause); err != nil {
+		t.Fatal(err)
+	}
+	if isProviderUnavailable("worker", s.clock()) {
+		t.Fatal("an interruption by Marshal's own stop cooled the provider")
+	}
+	decisions, err := s.Store.MarshalDecisions(t.Context(), "par")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var summary string
+	for _, event := range decisions {
+		if event.Data["infra_failure"] != nil {
+			summary, _ = event.Data["summary"].(string)
+		}
+	}
+	limit := run.Settings.EffectiveInfraRetryLimit()
+	want := fmt.Sprintf("The worker was interrupted when Marshal stopped; starting it again (try 1 of %d).", limit)
+	if !strings.HasSuffix(summary, want) || strings.Contains(summary, "crash") {
+		t.Fatalf("retry note = %q, want it to end %q", summary, want)
 	}
 }

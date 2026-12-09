@@ -78,7 +78,7 @@ func (w *Workspace) startDock(ctx context.Context) {
 		defer focus.Stop()
 		for {
 			if err := w.reconcileDock(ctx); err != nil && ctx.Err() == nil {
-				w.RecordActivity("Marshal dock: " + err.Error())
+				w.noteDockError(err)
 			}
 			// Between reconciles, watch which pane has the keyboard.
 			for wait := true; wait; {
@@ -158,7 +158,7 @@ func (w *Workspace) endDock() {
 	ctx, cancel := context.WithTimeout(context.Background(), dockWait)
 	defer cancel()
 	if err := w.reconcileDock(ctx); err != nil {
-		w.RecordActivity("Marshal dock: " + err.Error())
+		w.noteDockError(err)
 	}
 }
 
@@ -690,4 +690,12 @@ func (w *Workspace) focusMarshalChat(ctx context.Context) error {
 
 func isPaneID(s string) bool {
 	return len(s) > 1 && s[0] == '%'
+}
+
+// noteDockError keeps a failure of the dock's own tmux calls (a probe that
+// timed out or was killed) out of Activity: it is Marshal's machinery, not
+// news for the owner, and the next reconcile tries again. The detail goes
+// to the TUI error log.
+func (w *Workspace) noteDockError(err error) {
+	w.logTUIError("Marshal dock", err)
 }

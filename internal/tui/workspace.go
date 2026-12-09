@@ -380,7 +380,10 @@ type Workspace struct {
 	// that goal is not planning.
 	closedGoal atomic.Pointer[string]
 	// lastRun is a finished result for display only, never a resumable session.
-	lastRun          atomic.Pointer[finishedRun]
+	lastRun atomic.Pointer[finishedRun]
+	// nextGoal marks the owner's new goal given after a run closed: from
+	// then on that run is history, not the Board's context (board_next_goal.go).
+	nextGoal         atomic.Pointer[nextGoalMark]
 	manualRunHistory atomic.Pointer[[]finishedRun]
 	// milestone is where the Marshal's planning stands before a run exists,
 	// read on the architecture follower's beat (board_planning.go); nil when

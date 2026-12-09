@@ -205,6 +205,11 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	switch {
 	case n.ChatAsked:
 		return what + " — ⏎ open chat", true
+	case n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && b.Decision != nil && b.Decision.Kind != decisionArchitecture:
+		// The line asks for the Accept while another card leads: that
+		// card's keys (y confirms requirements, say) would act on it, not
+		// on the Accept. The Accept is given on the Web Board.
+		return what + " — w opens the web", true
 	case p.kind == decisionRequirements:
 		// The card's keys are on the line itself: y confirms (Enter here
 		// opens the chat), e then a letter edits one line.
@@ -566,6 +571,15 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	if status == nil {
 		if lead := strings.TrimSpace(v.footerLead(cols)); lead != "" {
 			status = []string{PadCell(" "+Truncate(lead, cols-1), cols)}
+			if VisibleLen(" "+lead) > cols {
+				if _, stopped := v.stopNotice(); !stopped {
+					// A long note wraps instead of being cut, so a branch
+					// name in it is never cut in the middle.
+					if note := strings.TrimSpace(cleanBoard(v.note)); note != "" {
+						status = v.wrapRows("› "+StripANSI(v.quietNote(note)), "dim", cols, rows)
+					}
+				}
+			}
 		}
 	}
 	under := max(1, len(status)) // the status rows

@@ -3298,7 +3298,7 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 				// Observe the failed attempt before preparing a base checkout.
 				// Its branch may legitimately have advanced before hand-in.
 				run.State = marshal.Reviewing
-				if err = s.returnInfraFailure(ctx, runID, run, rev, i, "worker interrupted by restart"); err != nil {
+				if err = s.returnInfraFailure(ctx, runID, run, rev, i, workerInterruptedCause); err != nil {
 					return run, err
 				}
 				run, rev, err = s.load(ctx, runID)

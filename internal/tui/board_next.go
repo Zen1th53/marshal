@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -79,8 +80,50 @@ func (w *Workspace) noteRunClosed(prev, cur *MarshalPanel) {
 	if manualRunClosedQuietly(cur.run) {
 		return
 	}
+	if ownerClosedUndelivered(cur.run) {
+		// The owner closed the run without delivering and already has
+		// the reply: nothing was delivered, so there is no "what next?"
+		// about it; the Marshal is told the truth and asks nothing.
+		w.tellMarshalClosedUndelivered(cur)
+		return
+	}
 	w.openNextCard(head, manualUnverifiedDelivery(cur.run))
 	w.tellMarshalRunClosed(cur)
+}
+
+// ownerClosedUndelivered reports whether the owner closed run without
+// delivering it (/marshal close on a waiting or stopped run).
+func ownerClosedUndelivered(run marshal.Run) bool {
+	return run.DeliveryKind == app.DeliveryNotDelivered
+}
+
+// closedUndeliveredNotice is what the Marshal chat is told when the owner
+// closed the run without delivering: never "merged to main".
+func closedUndeliveredNotice(integration, target string) string {
+	if target == "" {
+		target = "the target branch"
+	}
+	return marshalNotePrefix + "The person closed the run without delivering. The merged work stays on the branch " + integration + "; " + target + " was not changed. Do not ask what is next and start nothing; wait for the person's next message."
+}
+
+// tellMarshalClosedUndelivered sends closedUndeliveredNotice once per run.
+func (w *Workspace) tellMarshalClosedUndelivered(cur *MarshalPanel) {
+	head := cur.Board.Run
+	w.next.mu.Lock()
+	if w.next.toldFor == head.ID {
+		w.next.mu.Unlock()
+		return
+	}
+	w.next.toldFor = head.ID
+	w.next.mu.Unlock()
+	if w.sayPane() == "" && !w.nativeChatActive() {
+		return
+	}
+	text := closedUndeliveredNotice(app.IntegrationBranch(cur.RunID, cur.run), strings.TrimPrefix(cur.run.TargetRef, "refs/heads/"))
+	ctx := w.workers.context()
+	w.startBackground(ctx, func(context.Context) {
+		w.noticeToMarshal(ctx, text)
+	})
 }
 
 // manualRunClosedQuietly reports whether a closed run opens no "what next?"

@@ -94,6 +94,14 @@ func (w *Workspace) flowInputs() flowIn {
 		in.goalGiven, in.goalSince, in.goalText = true, goalStartedAt(goal), goalSummaryText(goal)
 		in.goal = goal
 	}
+	if !in.hasRun && !in.goalGiven && w.nextGoalStarted() {
+		// The new goal is stated but not written yet (its requirements
+		// are being settled): it is the Board's context already.
+		in.goalGiven = true
+		if mark := w.nextGoal.Load(); mark != nil {
+			in.goalSince = mark.at
+		}
+	}
 	if in.planning || in.goalGiven {
 		in.milestone = w.milestone.Load()
 	}
@@ -103,7 +111,7 @@ func (w *Workspace) flowInputs() flowIn {
 	}
 	if snap := w.archSnapshotNow(); snap.Loaded {
 		in.archAnswering = snap.Status.Answering
-		in.archRev, in.archAccepted = snap.Status.Revision, snap.Status.Accepted
+		in.archRev, in.archAccepted = w.proposedArchRevision(snap.Status), snap.Status.Accepted
 		if !in.hasRun && (in.goalGiven || in.planning) {
 			switch {
 			case snap.Status.Answering:
@@ -114,11 +122,16 @@ func (w *Workspace) flowInputs() flowIn {
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageTasks, Now: "planning the tasks"}}
 			case snap.Status.OwnerAccepted:
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "applying the architecture you accepted", Applying: true}}
-			case snap.Status.Exists && !snap.Status.Accepted:
+			case snap.Status.Exists && !snap.Status.Accepted && !snap.Status.Withdrawn:
 				in.archReviewReady = true
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "the architecture is ready for you to accept", OwnerTurn: true}}
 			}
 		}
+	}
+	if in.archRev == 0 {
+		// The review is not read yet: the pending revision still names
+		// the Accept the owner is asked for.
+		in.archRev = w.proposedArchRevision(app.ArchitectureStatus{})
 	}
 	in.notes = w.foldedNotes()
 	in.steps, in.lastCall, in.stepsProvider = w.stepsLog().snapshot()
@@ -152,7 +165,7 @@ func (w *Workspace) flowInputs() flowIn {
 	// A stored result is display data, not state.Marshal: chat startup must
 	// remain free to accept a new goal and create a fresh run.
 	if !in.hasRun && !in.planning && !in.goalGiven {
-		if last := w.lastRun.Load(); last != nil {
+		if last := w.lastRun.Load(); last != nil && !w.closedRunRetired(last.panel) {
 			in.hasRun, in.lastRun = true, true
 			in.panel, in.run = last.panel, last.panel.run
 			inbox := in.v.board.Inbox
@@ -167,6 +180,10 @@ func (w *Workspace) flowInputs() flowIn {
 // goal is saved. Show the new goal while the closed run remains in history.
 func (w *Workspace) currentFlowPanel(state UIState) *MarshalPanel {
 	p := state.Marshal
+	if w.closedRunRetired(p) {
+		// The owner gave a new goal after this run closed.
+		return nil
+	}
 	if p != nil && p.State == marshal.Closed && w.manualModeSeen.Load() {
 		if _, active := w.activeGoalNow(true, state.Goal); active {
 			return nil

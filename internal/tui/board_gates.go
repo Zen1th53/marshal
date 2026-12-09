@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -281,7 +282,21 @@ func (w *Workspace) architectureAcceptPending() bool {
 	}
 	_, _, pending := w.manualArchitectureGate()
 	status := w.archSnapshotNow().Status
-	return pending || w.manualModeSeen.Load() && status.Exists && !status.Accepted && !status.OwnerAccepted
+	return pending || w.manualModeSeen.Load() && status.Exists && !status.Accepted && !status.OwnerAccepted && !status.Withdrawn
+}
+
+// proposedArchRevision is the architecture revision the owner is asked to
+// Accept, the same number everywhere: the pending project contract's
+// revision (the inbox line and the review page name it), else the
+// contract revision the review shows, else the review's own counter.
+func (w *Workspace) proposedArchRevision(status app.ArchitectureStatus) int64 {
+	w.gates.mu.Lock()
+	c := w.gates.contract
+	w.gates.mu.Unlock()
+	if c != nil && c.Revision > 0 {
+		return c.Revision
+	}
+	return status.ProposedRevision()
 }
 
 // ownerGates is the gates waiting now for the run on the Board (p, nil

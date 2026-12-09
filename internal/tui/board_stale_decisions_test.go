@@ -119,10 +119,29 @@ func TestArchitectureFromYouSaysTheRealNextStep(t *testing.T) {
 	if line, _ := fromYou(in); line != archAcceptFromYou {
 		t.Fatalf("plain wait: %q", line)
 	}
-	plan := in
-	plan.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal approve"})}
+	// Auto approves its own plan: an Accept drafted before the plan is
+	// approved is valid (the owner may accept early), and the line never
+	// claims the owner must approve a plan.
+	auto := in
+	auto.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal approve"})}
+	if line, _ := fromYou(auto); line != archAcceptFromYou || strings.Contains(strings.ToLower(line), "plan") {
+		t.Fatalf("Auto before its plan: %q", line)
+	}
+	// Manual: the plan approval is the owner's and comes first.
+	plan := auto
+	plan.manual = true
 	if line, _ := fromYou(plan); line != archAfterPlan {
 		t.Fatalf("plan waits first: %q", line)
+	}
+	// Auto with an approval at reduced review: the owner chooses it first.
+	reduced := in
+	reduced.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal approve", OwnerConfirmation: true})}
+	want := archAcceptFromYou
+	if reduced.v.board.Inbox[0].PlanReviewChoice() {
+		want = archAfterPlan
+	}
+	if line, _ := fromYou(reduced); line != want {
+		t.Fatalf("Auto with a reduced-review approval: %q, want %q", line, want)
 	}
 	building := in
 	building.hasRun = true
