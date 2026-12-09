@@ -339,7 +339,10 @@ for no task, so you can build it now). The task's worker brief
 and the check of its hand-in both read the changed task, so the next build is
 told and checked against the same thing. A `/marshal return` whose reason names
 project files (for example "you may edit pkg/a_test.go") lets the task change
-those files too, and the reply says so. A hand-in that changed a file outside the
+those files too, and the reply names exactly which (`/marshal files <task> -file`
+takes one back). A file named after "do not touch", "leave … alone", "without
+changing" or "not" is not added, and neither are CI, agent-instruction or policy
+files, `.git/`, `.marshal/` or anything outside the project. A hand-in that changed a file outside the
 task is not kept: the reply and Activity say which file, where the worker's
 commit is (its branch and worktree) and how to widen the task.
 

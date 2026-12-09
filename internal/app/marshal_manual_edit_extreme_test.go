@@ -109,6 +109,51 @@ func TestManualReasonFilesNamesOnlyProjectPaths(t *testing.T) {
 	}
 }
 
+// A reason never adds a reserved or excluded path, Git's or Marshal's
+// folder, a path outside the project, or a file named after a negation.
+func TestManualReasonFilesSkipsReservedOutsideAndNegated(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	for _, dir := range []string{".github/workflows", ".git", ".marshal", "pkg"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{".github/workflows/ci.yml", ".git/config.txt", ".marshal/state.json", "CLAUDE.md", "main.go", "go.mod", "keep.go", "x.go", "pkg/a.go"} {
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(f)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(outside, "secret.go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "secret.go"), filepath.Join(root, "link.go")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "out")); err != nil {
+		t.Fatal(err)
+	}
+	task := marshal.Task{Files: []string{"a.txt"}}
+	for _, tc := range []struct {
+		reason string
+		want   []string
+	}{
+		{"Edit main.go but do not touch .github/workflows/ci.yml.", []string{"main.go"}},
+		{"You may edit .github/workflows/ci.yml and CLAUDE.md", nil},
+		{"See .git/config.txt and .marshal/state.json, then fix main.go", []string{"main.go"}},
+		{"Use link.go and out/new.go", nil},
+		{"Do not touch go.mod or keep.go. Fix x.go", []string{"x.go"}},
+		{"Don't touch go.mod; edit pkg/a.go", []string{"pkg/a.go"}},
+		{"leave go.mod alone, but edit main.go", []string{"main.go"}},
+		{"Fix it without changing keep.go", nil},
+		{"main.go is not the problem", []string{"main.go"}},
+	} {
+		if got := manualReasonFiles(root, task, tc.reason); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: files = %v, want %v", tc.reason, got, tc.want)
+		}
+	}
+}
+
 // Live check: the owner sets and clears the tasks a Manual task waits for,
 // so a dependency the planner guessed never traps a build.
 func TestManualOwnerEditSetsAndClearsDependencies(t *testing.T) {

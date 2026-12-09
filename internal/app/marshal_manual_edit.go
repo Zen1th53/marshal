@@ -272,34 +272,94 @@ func manualVia(ctx context.Context) string {
 // manualReasonFiles lists the project files an owner's return reason names
 // that the task may not change yet: a path with a folder or an extension
 // that is in the project, or whose folder is. "You may edit x_test.go"
-// widens the scope by the very file it allows.
+// widens the scope by the very file it allows. Never added: a reserved or
+// excluded path (CI, agent instructions, policy, .git/, .marshal/), a path
+// outside the project, and a file named after a negation in the same
+// sentence ("do not touch ci.yml", "leave go.mod alone", "without changing
+// x.go"). The owner is told which files were added.
 func manualReasonFiles(root string, t marshal.Task, reason string) []string {
 	if t.OpenScope {
 		return nil
 	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil
+	}
+	inside := func(p string) bool {
+		resolved, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			return false
+		}
+		rel, err := filepath.Rel(realRoot, resolved)
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+	}
 	var out []string
-	for _, word := range strings.Fields(reason) {
-		f := strings.TrimLeft(word, "`'\"([{<*")
-		f = strings.TrimRight(f, "`'\")]}>,;:!?*./")
-		f = strings.TrimPrefix(f, "./")
-		if f == "" || strings.Contains(f, "://") || !marshal.ValidScopePath(f) || slices.Contains(out, f) || marshal.InScope(t, f) {
-			continue
-		}
-		ext := filepath.Ext(f)
-		if !strings.Contains(f, "/") && (len(ext) < 2 || len(ext) > 8) {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(f))); err == nil {
-			out = append(out, f)
-			continue
-		}
-		if dir := filepath.Dir(filepath.FromSlash(f)); ext != "" && dir != "." {
-			if info, err := os.Stat(filepath.Join(root, dir)); err == nil && info.IsDir() {
-				out = append(out, f)
+	for _, line := range strings.Split(reason, "\n") {
+		negated := false
+		for _, word := range strings.Fields(line) {
+			lower := strings.ToLower(strings.Trim(word, "`'\"()[]{}<>*,;:!?."))
+			switch lower {
+			case "but", "however", "instead", "rather":
+				// A new clause: "do not touch a.go, but edit b.go".
+				negated = false
+			case "not", "never", "without", "leave", "avoid", "except", "no":
+				negated = true
+			}
+			if strings.HasSuffix(lower, "n't") || strings.HasSuffix(lower, "n’t") || lower == "dont" {
+				negated = true
+			}
+			end := strings.TrimRight(word, "`'\")]}>*")
+			clauseEnds := strings.HasSuffix(end, ".") || strings.HasSuffix(end, ";") || strings.HasSuffix(end, "!") || strings.HasSuffix(end, "?")
+			f := strings.TrimLeft(word, "`'\"([{<*")
+			f = strings.TrimRight(f, "`'\")]}>,;:!?*./")
+			f = strings.TrimPrefix(f, "./")
+			if candidate := manualReasonFile(root, t, f, out); candidate != "" && !negated && inside(filepath.Join(root, filepath.FromSlash(manualExistingPart(root, candidate)))) {
+				out = append(out, candidate)
+			}
+			if clauseEnds {
+				negated = false
 			}
 		}
 	}
 	return out
+}
+
+// manualReasonFile returns f when it is a project-relative file path a
+// reason may add to the task, or "".
+func manualReasonFile(root string, t marshal.Task, f string, seen []string) string {
+	if f == "" || strings.Contains(f, "://") || !marshal.ValidScopePath(f) || slices.Contains(seen, f) || marshal.InScope(t, f) {
+		return ""
+	}
+	if marshal.ReservedPath(f) || marshal.OpenScopeExcluded(f) {
+		return ""
+	}
+	for _, part := range strings.Split(strings.ToLower(f), "/") {
+		if part == ".git" || part == ".marshal" || part == ".." {
+			return ""
+		}
+	}
+	ext := filepath.Ext(f)
+	if !strings.Contains(f, "/") && (len(ext) < 2 || len(ext) > 8) {
+		return ""
+	}
+	if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(f))); err == nil {
+		return f
+	}
+	if dir := filepath.Dir(filepath.FromSlash(f)); ext != "" && dir != "." {
+		if info, err := os.Stat(filepath.Join(root, dir)); err == nil && info.IsDir() {
+			return f
+		}
+	}
+	return ""
+}
+
+// manualExistingPart is the part of a reason file that exists: the file, or
+// for a new file its folder.
+func manualExistingPart(root, f string) string {
+	if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(f))); err == nil {
+		return f
+	}
+	return filepath.ToSlash(filepath.Dir(filepath.FromSlash(f)))
 }
 
 func shortCommit(c string) string {

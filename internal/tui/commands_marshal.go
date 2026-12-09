@@ -2966,7 +2966,7 @@ func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, e
 				}
 			}
 			if len(added) > 0 {
-				reply = strings.TrimSpace(reply + " " + task + " may now also change " + strings.Join(added, ", ") + ".")
+				reply = strings.TrimSpace(reply + " Your reason named files, so " + task + " may now also change exactly: " + strings.Join(added, ", ") + ". To take one back: /marshal files " + task + " -" + added[0] + ".")
 			}
 		}
 		return reply, err
