@@ -3757,7 +3757,7 @@ features:
       - docs/board-and-keys.md
     web:
       - routeOrCommand: "#team"
-        anchor: 'head.appendChild(el("span", "tc-role", "Marshal"));'
+        anchor: 'var card = teamCard({ name: m.provider, role: "Marshal",'
         kind: view
     tui:
       - routeOrCommand: /marshal model
