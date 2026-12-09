@@ -1940,6 +1940,7 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.firstUse.mu.Unlock()
 	}
 	w.state.LastCommand = RedactContent(cmd, w.state.KnownSecrets)
+	w.recordChatEvents(RedactContent(boardCommandEvent(cmd, resp, err), w.state.KnownSecrets))
 	w.lastCommandError = ""
 	if err != nil {
 		w.lastCommandError = w.state.LastOutput

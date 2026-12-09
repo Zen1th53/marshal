@@ -1,0 +1,67 @@
+package tui
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/boardevents"
+	"github.com/Zen1th53/marshal/internal/marshal"
+)
+
+func TestBoardCommandEventSaysWhoDidWhatAndTheAnswer(t *testing.T) {
+	got := boardCommandEvent("/marshal build t1", "Building t1 with claude.\nIts worker started.", nil)
+	if got != "The owner gave /marshal build t1 on the Board: Building t1 with claude. Its worker started." {
+		t.Fatalf("command event = %q", got)
+	}
+	failed := boardCommandEvent("/marshal merge t2", "", plainSentence("task t2 waits for overlapping task t1.", errors.New("x")))
+	if failed != "The owner gave /marshal merge t2 on the Board; it failed: task t2 waits for overlapping task t1." {
+		t.Fatalf("failed command event = %q", failed)
+	}
+	if boardCommandEvent("  ", "x", nil) != "" {
+		t.Fatal("empty command recorded")
+	}
+}
+
+func TestTaskChangeEventsNameEveryChange(t *testing.T) {
+	prev := &MarshalPanel{RunID: "r", run: marshal.Run{Tasks: []marshal.Task{
+		{PlanTaskID: "t1", State: marshal.Dispatched},
+		{PlanTaskID: "t2", State: marshal.HandedIn, ResultCommit: "a"},
+		{PlanTaskID: "t3", State: marshal.Accepted},
+		{PlanTaskID: "t4", State: marshal.Queued},
+	}}}
+	cur := &MarshalPanel{RunID: "r", run: marshal.Run{Tasks: []marshal.Task{
+		{PlanTaskID: "t1", State: marshal.HandedIn},
+		{PlanTaskID: "t2", State: marshal.HandedIn, ResultCommit: "b"},
+		{PlanTaskID: "t3", State: marshal.Merged},
+		{PlanTaskID: "t4", State: marshal.Escalated, EscalationReason: "build timed out after 15m"},
+		{PlanTaskID: "t5", State: marshal.Queued},
+	}}}
+	got := strings.Join(taskChangeEvents(prev, cur), "\n")
+	want := strings.Join([]string{
+		"Task t1: building -> built, its hand-in waits for review or merge.",
+		"Task t2 has a new hand-in: built, its hand-in waits for review or merge.",
+		"Task t3: accepted by review -> merged.",
+		"Task t4: not built -> stopped, waits for the owner (build timed out after 15m).",
+		"Task t5 added: not built.",
+	}, "\n")
+	if got != want {
+		t.Fatalf("task events:\n%s\nwant:\n%s", got, want)
+	}
+	if again := taskChangeEvents(cur, cur); len(again) != 0 {
+		t.Fatalf("unchanged panel gave events: %q", again)
+	}
+	if first := taskChangeEvents(nil, cur); len(first) != 0 {
+		t.Fatalf("first panel gave events: %q", first)
+	}
+}
+
+func TestBoardCommandReachesTheChatFeed(t *testing.T) {
+	w := &Workspace{workDir: t.TempDir()}
+	w.recordCommandResult("/marshal build t1", "Building t1.", nil)
+	waitChatEvents()
+	lines, err := boardevents.TakeUnseen(w.workDir, "marshal")
+	if err != nil || len(lines) != 1 || !strings.HasSuffix(lines[0], "The owner gave /marshal build t1 on the Board: Building t1.") {
+		t.Fatalf("feed = %q, %v", lines, err)
+	}
+}

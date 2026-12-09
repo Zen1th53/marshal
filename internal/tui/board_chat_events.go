@@ -1,0 +1,186 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/boardevents"
+	"github.com/Zen1th53/marshal/internal/marshal"
+)
+
+// The Marshal chat does not see the Board. Without this feed it told the
+// owner things that were false: that the run moved by itself, that he never
+// ordered a step he typed on the Board, that an order was rejected (dogfood
+// D7, D9, D15, D19). Every command the owner gives on the Board, with its
+// answer, and every task state change goes to the feed as one line; the
+// Marshal chat's marshal_status hands it the lines it has not seen
+// (internal/boardevents). Nothing is typed into the chat: the planner reads
+// them on its next look, so a running turn is never interrupted.
+
+// boardCommandEvent is the feed line of a command the owner gave on the Board.
+func boardCommandEvent(cmd, resp string, err error) string {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return ""
+	}
+	answer := strings.TrimSpace(resp)
+	if err != nil {
+		answer = strings.TrimSpace(plainCommandError(cmd, err))
+		if r := strings.TrimSpace(resp); r != "" {
+			answer = r + " " + answer
+		}
+		return fmt.Sprintf("The owner gave %s on the Board; it failed: %s", cmd, firstLines(answer))
+	}
+	if answer == "" {
+		return fmt.Sprintf("The owner gave %s on the Board.", cmd)
+	}
+	return fmt.Sprintf("The owner gave %s on the Board: %s", cmd, firstLines(answer))
+}
+
+// firstLines joins the first lines of text into one.
+func firstLines(text string) string {
+	lines := strings.Split(hideMarshalProtocol(text), "\n")
+	if len(lines) > 3 {
+		lines = lines[:3]
+	}
+	return boardevents.OneLine(strings.Join(lines, " "))
+}
+
+// chatTaskStateWords names a task state for the feed.
+func chatTaskStateWords(s marshal.TaskState) string {
+	switch s {
+	case marshal.Queued:
+		return "not built"
+	case marshal.Dispatched:
+		return "building"
+	case marshal.HandedIn:
+		return "built, its hand-in waits for review or merge"
+	case marshal.Accepted:
+		return "accepted by review"
+	case marshal.Returned:
+		return "returned for rework"
+	case marshal.Reassigned:
+		return "reassigned"
+	case marshal.Escalated:
+		return "stopped, waits for the owner"
+	case marshal.Merged:
+		return "merged"
+	case marshal.Cancelled:
+		return "dropped"
+	}
+	return string(s)
+}
+
+// taskChangeEvents are the feed lines of the task changes from prev to cur.
+func taskChangeEvents(prev, cur *MarshalPanel) []string {
+	if cur == nil || cur.RunID == "" {
+		return nil
+	}
+	before := map[string]marshal.Task{}
+	if prev != nil && prev.RunID == cur.RunID {
+		for _, t := range prev.run.Tasks {
+			before[t.PlanTaskID] = t
+		}
+	}
+	var out []string
+	for _, t := range cur.run.Tasks {
+		old, seen := before[t.PlanTaskID]
+		if !seen {
+			if prev != nil && prev.RunID == cur.RunID {
+				out = append(out, fmt.Sprintf("Task %s added: %s.", t.PlanTaskID, chatTaskStateWords(t.State)))
+			}
+			continue
+		}
+		if old.State == t.State && old.ResultCommit == t.ResultCommit {
+			continue
+		}
+		line := fmt.Sprintf("Task %s: %s -> %s", t.PlanTaskID, chatTaskStateWords(old.State), chatTaskStateWords(t.State))
+		if old.State == t.State {
+			line = fmt.Sprintf("Task %s has a new hand-in: %s", t.PlanTaskID, chatTaskStateWords(t.State))
+		}
+		if why := taskChangeReason(t); why != "" {
+			line += " (" + why + ")"
+		}
+		out = append(out, line+".")
+	}
+	return out
+}
+
+// taskChangeReason is the short reason a task stopped, failed or came back.
+func taskChangeReason(t marshal.Task) string {
+	switch t.State {
+	case marshal.Escalated, marshal.Returned, marshal.Reassigned, marshal.Cancelled:
+		return strings.TrimSpace(t.EscalationReason)
+	}
+	return ""
+}
+
+// chatEventQueue keeps feed lines in the order they happened while one
+// goroutine writes them.
+var chatEventQueue struct {
+	sync.Mutex
+	pending []chatEventLine
+	running bool
+}
+
+type chatEventLine struct {
+	root, text string
+	at         time.Time
+}
+
+// recordChatEvents appends lines to the project's Board event feed, in
+// order and off the caller's goroutine.
+func (w *Workspace) recordChatEvents(lines ...string) {
+	root := w.workDir
+	if root == "" {
+		return
+	}
+	at := time.Now()
+	q := &chatEventQueue
+	q.Lock()
+	for _, l := range lines {
+		if strings.TrimSpace(l) != "" {
+			q.pending = append(q.pending, chatEventLine{root: root, text: l, at: at})
+		}
+	}
+	start := !q.running && len(q.pending) > 0
+	q.running = q.running || start
+	q.Unlock()
+	if start {
+		go drainChatEvents()
+	}
+}
+
+func drainChatEvents() {
+	q := &chatEventQueue
+	for {
+		q.Lock()
+		if len(q.pending) == 0 {
+			q.running = false
+			q.Unlock()
+			return
+		}
+		next := q.pending
+		q.pending = nil
+		q.Unlock()
+		for _, e := range next {
+			_ = boardevents.Append(e.root, e.text, e.at)
+		}
+	}
+}
+
+// waitChatEvents waits until every queued feed line is written (tests).
+func waitChatEvents() {
+	for {
+		q := &chatEventQueue
+		q.Lock()
+		idle := !q.running && len(q.pending) == 0
+		q.Unlock()
+		if idle {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}

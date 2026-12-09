@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/boardevents"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 )
@@ -16,6 +17,27 @@ type manualRunStatus struct {
 	PlanID      string           `json:"plan_id"`
 	PlanVersion int64            `json:"plan_version"`
 	Tasks       []runTaskView    `json:"tasks"`
+	BoardEvents []string         `json:"board_events,omitempty"`
+}
+
+// statusWithEvents is the status of a Marshal chat with no Manual run.
+type statusWithEvents struct {
+	app.Status
+	BoardEvents []string `json:"board_events,omitempty"`
+}
+
+// boardEvents are the Board's events the Marshal chat has not been given
+// yet: commands the owner typed on the Board with their answers, and task
+// state changes (boardevents). Only the Marshal's own server takes them.
+func (s *Server) boardEvents() []string {
+	if s.role != "marshal" || s.runtime == nil {
+		return nil
+	}
+	lines, err := boardevents.TakeUnseen(s.runtime.ProjectRoot(), "marshal")
+	if err != nil {
+		return nil
+	}
+	return lines
 }
 
 // Read on each call so a long-lived planner sees the plan the Board just saved.
@@ -56,10 +78,16 @@ func (s *Server) marshalStatus(ctx context.Context) (any, error) {
 		return status, err
 	}
 	id, run, err := s.currentManualRun(ctx)
-	if err != nil || id == "" {
+	if err != nil {
 		return status, err
+	}
+	if id == "" {
+		if events := s.boardEvents(); len(events) > 0 {
+			return statusWithEvents{Status: status, BoardEvents: events}, nil
+		}
+		return status, nil
 	}
 	tasks := runTaskViews(id, run)
 	status.TaskCount = len(tasks)
-	return manualRunStatus{Status: status, RunID: id, State: run.State, PlanID: run.PlanID, PlanVersion: run.PlanVersion, Tasks: tasks}, nil
+	return manualRunStatus{Status: status, RunID: id, State: run.State, PlanID: run.PlanID, PlanVersion: run.PlanVersion, Tasks: tasks, BoardEvents: s.boardEvents()}, nil
 }

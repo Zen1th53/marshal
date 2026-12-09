@@ -6,9 +6,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/boardevents"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 )
@@ -149,6 +152,26 @@ func TestManualRunReadsAfterSavingPlan(t *testing.T) {
 	raw, err := worker.callTool(ctx, worker.defaultCaller(), "marshal_status", nil)
 	if err != nil || json.Unmarshal([]byte(raw), &workerStatus) != nil || workerStatus.TaskCount != 0 {
 		t.Fatalf("worker status = %s, %v", raw, err)
+	}
+
+	// The Marshal chat's server hands it the Board's events once; a worker's
+	// status never takes them.
+	if err := boardevents.Append(root, "You typed /marshal build docs on the Board: Building docs.", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := worker.callTool(ctx, worker.defaultCaller(), "marshal_status", nil); err != nil || strings.Contains(raw, "board_events") {
+		t.Fatalf("worker status carries board events: %s, %v", raw, err)
+	}
+	chatServer := NewServer(client)
+	chatServer.role = "marshal"
+	var withEvents manualRunStatus
+	raw, err = chatServer.callTool(ctx, chatServer.defaultCaller(), "marshal_status", nil)
+	if err != nil || json.Unmarshal([]byte(raw), &withEvents) != nil || len(withEvents.BoardEvents) != 1 || !strings.HasSuffix(withEvents.BoardEvents[0], "You typed /marshal build docs on the Board: Building docs.") || withEvents.RunID != runID {
+		t.Fatalf("Marshal chat status = %s, %v", raw, err)
+	}
+	raw, err = chatServer.callTool(ctx, chatServer.defaultCaller(), "marshal_status", nil)
+	if err != nil || strings.Contains(raw, "board_events") {
+		t.Fatalf("board events handed out twice: %s, %v", raw, err)
 	}
 
 	record, err := owner.Store().GetMarshalRun(ctx, owner.ProjectID(), runID)
