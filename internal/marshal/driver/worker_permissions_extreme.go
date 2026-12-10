@@ -189,6 +189,7 @@ func agyWorkerArgs(r Request) []string {
 		allow = append(allow, "command("+prefix+" *)")
 	}
 	if r.Manual {
+		allow = append(allow, "command(pwd)", "command(pwd *)")
 		// Exact rules exclude branch mutations and diff/log output files.
 		allow = append(allow,
 			"command(git branch)", "command(git branch -a)", "command(git branch -r)",
