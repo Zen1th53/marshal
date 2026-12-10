@@ -205,6 +205,9 @@ type Options struct {
 	Run            func(context.Context, string, ...string) (string, error)
 	ProbeProviders bool
 	Readiness      *marshal.Readiness
+	// Shell marks a run printed in a plain shell (marshal doctor), where the
+	// owner re-checks by running the command again.
+	Shell bool
 	// OnProgress, when set, is called with each check's name as it finishes
 	// (skipped for checks marked NOT_RUN). Used by the Board opening screen to
 	// show live startup progress.
@@ -271,6 +274,9 @@ func Check(ctx context.Context, root string, options Options) Report {
 		verdict = *options.Readiness
 	} else {
 		verdict = startup.ObserveReadiness(ctx, startup.NewSystemProber(), layout.Root, marshal.ReviewPolicy{}, options.ProbeProviders)
+	}
+	if options.Shell {
+		verdict.Blocker = startup.NoProviderBlockerFor(verdict.Blocker, startup.NoProviderAfterShell)
 	}
 	switch {
 	case verdict.Blocker != "" && verdict.SetupPending:
@@ -450,11 +456,10 @@ func tmuxResult(ctx context.Context, lookup func(string) (string, error), run fu
 	return success("tmux", method, "tmux "+version)
 }
 
-// codexInstall is the one install command Marshal knows for a provider CLI.
-var codexInstall = func() string {
-	spec, _ := providerspec.Lookup("codex")
+func providerInstallHint(id string) string {
+	spec, _ := providerspec.Lookup(id)
 	return spec.InstallHint
-}()
+}
 
 func probeMCP(_ context.Context, _ string, add func(Result)) {
 	states := mcp.CheckProviderStates(nil)
@@ -471,7 +476,7 @@ func probeMCP(_ context.Context, _ string, add func(Result)) {
 func probeCodex(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("codex")
 	if err != nil {
-		add(Result{Name: "codex", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Codex execution unavailable", Detail: "Codex CLI is not installed; install it with " + codexInstall})
+		add(Result{Name: "codex", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Codex execution unavailable", Detail: "Codex CLI is not installed; install it with " + providerInstallHint("codex")})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -496,7 +501,11 @@ func probeCodex(ctx context.Context, lookup func(string) (string, error), run fu
 func probeOpenCode(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("opencode")
 	if err != nil {
-		add(Result{Name: "opencode", Verdict: NotInstalled, Method: "PATH lookup", Capability: "OpenCode execution unavailable", Detail: "OpenCode CLI is not installed; install it from OpenCode's own install page to use it"})
+		detail := "OpenCode CLI is not installed; install it from OpenCode's own install page to use it"
+		if hint := providerInstallHint("opencode"); hint != "" {
+			detail = "OpenCode CLI is not installed; install it from " + hint + " to use it"
+		}
+		add(Result{Name: "opencode", Verdict: NotInstalled, Method: "PATH lookup", Capability: "OpenCode execution unavailable", Detail: detail})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")

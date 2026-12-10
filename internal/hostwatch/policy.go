@@ -70,6 +70,31 @@ func (p Policy) DiskFreeThresholdBytes(total uint64) uint64 {
 	return min(gb, pct)
 }
 
+// MemAvailableFractionLow is the share of the machine's memory below which
+// available memory counts as short, however large the absolute threshold.
+const MemAvailableFractionLow = 0.10
+
+// MemAvailableThresholdBytes is the available memory below which a machine
+// with total bytes is short: the GiB threshold or a tenth of the machine's
+// memory, whichever is smaller. With an unknown total (0) it is the GiB
+// threshold alone.
+func (p Policy) MemAvailableThresholdBytes(total uint64) uint64 {
+	abs := uint64(p.MemAvailableThresholdGiB * 1024 * 1024 * 1024)
+	if total == 0 {
+		return abs
+	}
+	return min(abs, uint64(float64(total)*MemAvailableFractionLow))
+}
+
+// MemoryLow is the one decision on short memory shared by the header, the
+// Host view and doctor. A zero or negative GiB threshold turns it off.
+func (p Policy) MemoryLow(total, available uint64) bool {
+	if p.MemAvailableThresholdGiB <= 0 {
+		return false
+	}
+	return available < p.MemAvailableThresholdBytes(total)
+}
+
 // GBText formats a byte count as whole gigabytes (rounded down) or "0.X GB" if below 1 GB.
 func GBText(b uint64) string {
 	if b >= 1e9 {
@@ -191,22 +216,26 @@ func (p Policy) Evaluate(window []Sample, prev State) (State, []Action) {
 	if p.MemAvailableThresholdGiB > 0 && latest.MemAvailableBytesKnown {
 		ruleMem := "memory_available_low"
 		wasActive := prev.ActiveRules != nil && prev.ActiveRules[ruleMem]
-		thresholdBytes := uint64(p.MemAvailableThresholdGiB * 1024 * 1024 * 1024)
-		isLow := latest.MemAvailableBytes < thresholdBytes
+		var memTotal uint64
+		if latest.MemTotalBytesKnown {
+			memTotal = latest.MemTotalBytes
+		}
+		thresholdGiB := float64(p.MemAvailableThresholdBytes(memTotal)) / (1024 * 1024 * 1024)
+		isLow := p.MemoryLow(memTotal, latest.MemAvailableBytes)
 
 		if !wasActive && isLow {
 			next.ActiveRules[ruleMem] = true
 			actions = append(actions, Action{
 				Rule:   ruleMem,
 				Kind:   ActionTrigger,
-				Reason: fmt.Sprintf("Available memory %.2f GiB < threshold %.2f GiB", float64(latest.MemAvailableBytes)/(1024*1024*1024), p.MemAvailableThresholdGiB),
+				Reason: fmt.Sprintf("Available memory %.2f GiB < threshold %.2f GiB", float64(latest.MemAvailableBytes)/(1024*1024*1024), thresholdGiB),
 			})
 		} else if wasActive && !isLow {
 			next.ActiveRules[ruleMem] = false
 			actions = append(actions, Action{
 				Rule:   ruleMem,
 				Kind:   ActionRelease,
-				Reason: fmt.Sprintf("Available memory %.2f GiB >= threshold %.2f GiB", float64(latest.MemAvailableBytes)/(1024*1024*1024), p.MemAvailableThresholdGiB),
+				Reason: fmt.Sprintf("Available memory %.2f GiB >= threshold %.2f GiB", float64(latest.MemAvailableBytes)/(1024*1024*1024), thresholdGiB),
 			})
 		}
 	}

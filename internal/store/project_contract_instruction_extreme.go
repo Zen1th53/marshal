@@ -79,20 +79,20 @@ func (i ProjectContractInstruction) digest() string {
 // project-contract draft of the live MCP launch that was admitted BEFORE the
 // message and is not yet accepted. Repeating the same ref is idempotent.
 func (s *Store) RecordProjectContractInstruction(ctx context.Context, project projectcontext.ProjectBinding, session, launch, ref, text string, messageAt time.Time) (ProjectContractInstruction, bool, error) {
-	return s.recordProjectContractInstruction(ctx, project, session, launch, ref, text, "", messageAt)
+	return s.recordProjectContractInstruction(ctx, project, session, launch, ref, text, "", messageAt, nil)
 }
 
 // RecordProjectContractBrowserAcceptance binds a review's Accept inside the
 // transaction to the exact contract digest shown in that review.
-func (s *Store) RecordProjectContractBrowserAcceptance(ctx context.Context, project projectcontext.ProjectBinding, session, launch, ref, digest string, at time.Time) (ProjectContractInstruction, error) {
+func (s *Store) RecordProjectContractBrowserAcceptance(ctx context.Context, project projectcontext.ProjectBinding, session, launch, ref, digest string, at time.Time, shown ...[]string) (ProjectContractInstruction, error) {
 	if digest == "" || !strings.HasPrefix(ref, "browser:") {
 		return ProjectContractInstruction{}, model.ErrPolicyDenied
 	}
-	i, _, err := s.recordProjectContractInstruction(ctx, project, session, launch, ref, BrowserAcceptanceInstruction, digest, at)
+	i, _, err := s.recordProjectContractInstruction(ctx, project, session, launch, ref, BrowserAcceptanceInstruction, digest, at, shown)
 	return i, err
 }
 
-func (s *Store) recordProjectContractInstruction(ctx context.Context, project projectcontext.ProjectBinding, session, launch, ref, text, expectedDigest string, messageAt time.Time) (ProjectContractInstruction, bool, error) {
+func (s *Store) recordProjectContractInstruction(ctx context.Context, project projectcontext.ProjectBinding, session, launch, ref, text, expectedDigest string, messageAt time.Time, shown [][]string) (ProjectContractInstruction, bool, error) {
 	if s == nil || s.db == nil || project.StorageID == "" || session == "" || launch == "" || ref == "" || len(ref) > 200 || messageAt.IsZero() || !ArchitectureAcceptanceInstruction(text) {
 		return ProjectContractInstruction{}, false, model.ErrPolicyDenied
 	}
@@ -164,6 +164,27 @@ func (s *Store) recordProjectContractInstruction(ctx context.Context, project pr
 	if expectedDigest != "" && contractDigest != expectedDigest {
 		return ProjectContractInstruction{}, false, projectcontext.Changed("architecture shown in the browser")
 	}
+	var suggested []int
+	if len(shown) > 0 {
+		if len(shown[0]) != len(c.Invariants) {
+			return ProjectContractInstruction{}, false, projectcontext.Changed("architecture rules shown in the browser")
+		}
+		for n, rule := range shown[0] {
+			switch rule {
+			case c.Invariants[n]:
+			case projectcontext.SuggestedPrefix + c.Invariants[n]:
+				suggested = append(suggested, n)
+			default:
+				return ProjectContractInstruction{}, false, projectcontext.Changed("architecture rules shown in the browser")
+			}
+		}
+	} else {
+		live, lerr := suggestedProjectInvariants(ctx, tx, project.StorageID, c.Invariants)
+		if lerr != nil {
+			return ProjectContractInstruction{}, false, lerr
+		}
+		suggested = suggestedIndexes(live)
+	}
 	var current int64
 	err = tx.QueryRowContext(ctx, `SELECT cas_version FROM extreme_project_contract_active WHERE project_id=?`, project.CanonicalID).Scan(&current)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) && !strings.Contains(err.Error(), "no such table") {
@@ -175,6 +196,9 @@ func (s *Store) recordProjectContractInstruction(ctx context.Context, project pr
 	i := ProjectContractInstruction{Ref: ref, Session: session, Launch: launch, Instruction: text, ProposalOccurrence: found.id, ProposalDigest: found.digest, ContractID: c.ID, Revision: c.Revision, ContractDigest: contractDigest, InventoryDigest: c.ReviewedInventoryDigest, ExpectedVersion: sub.ExpectedVersion, MessageAt: messageAt.UTC().Format(time.RFC3339Nano)}
 	i.BindingDigest = i.digest()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO extreme_project_contract_instructions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, project.StorageID, i.Ref, i.Session, i.Launch, i.Instruction, i.ProposalOccurrence, i.ProposalDigest, i.ContractID, i.Revision, i.ContractDigest, i.InventoryDigest, i.ExpectedVersion, i.MessageAt, i.BindingDigest); err != nil {
+		return ProjectContractInstruction{}, false, err
+	}
+	if err = recordAcceptStandingTx(ctx, tx, project.StorageID, i.Ref, suggested); err != nil {
 		return ProjectContractInstruction{}, false, err
 	}
 	if err = s.AppendEvent(ctx, tx, model.Event{ID: "project-contract-instruction-" + i.BindingDigest[:32], Type: "PROJECT_CONTRACT_OWNER_INSTRUCTION", ProjectID: project.StorageID, Timestamp: time.Now().UTC(), Data: map[string]any{"instruction_ref": i.Ref, "session_id": i.Session, "launch_id": i.Launch, "proposal_occurrence": i.ProposalOccurrence, "contract_id": i.ContractID, "revision": i.Revision, "contract_digest": i.ContractDigest, "binding_digest": i.BindingDigest}}); err != nil {

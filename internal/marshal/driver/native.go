@@ -315,6 +315,9 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		cancel()
 		return nil, nil, err
 	}
+	if manual {
+		runCtx = workerterminal.WithOutputFilter(runCtx, redaction.Private)
+	}
 	closeTerminal, err := workerterminal.Attach(runCtx, cmd)
 	if err != nil {
 		closeGate()
@@ -340,17 +343,6 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	command := n.Provider + " (headless worker)"
 	if !manual {
 		command = n.Binary + " " + strings.Join(argv, " ")
-		if req.Manual && marshal.ManualSafeguardsOptional && req.WorkerTestCommand != "" {
-			raw := req.WorkerTestCommand
-			display := marshal.DisplayWorkerTestCommand(raw)
-			// Claude also embeds the prefix in its JSON settings argument.
-			rawJSON, _ := json.Marshal(raw)
-			displayJSON, _ := json.Marshal(display)
-			command = strings.NewReplacer(
-				raw, display,
-				string(rawJSON[1:len(rawJSON)-1]), string(displayJSON[1:len(displayJSON)-1]),
-			).Replace(command)
-		}
 	}
 	started = true
 	go func() {
@@ -377,6 +369,12 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		}
 		stdoutText := stdout.String()
 		stderrText := stderr.String()
+		observedStdout := stdoutText
+		if manual {
+			// Masked before h.observed is set: Outcome never shows raw output.
+			observedStdout = redaction.Private(worktreeRelative(req, stdoutText))
+			stderrText = redaction.Private(worktreeRelative(req, stderrText))
+		}
 		var streamErr *opencodecli.StreamError
 		parse := n.Parse
 		if openCodeWorker {
@@ -392,7 +390,11 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		h.reported, h.limits = stdout.result(parse)
 		switch n.Provider {
 		case "claude":
-			h.denials = claudePermissionDenials([]byte(stdoutText))
+			stream := stdoutText
+			if manual {
+				stream = worktreeRelative(req, stream)
+			}
+			h.denials = claudePermissionDenials([]byte(stream), manual, req.WorkerTestCommand)
 		case "agy":
 			if manualAgy {
 				stdout.flushLine()
@@ -401,15 +403,10 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				h.denials = agyPermissionDenials([]byte(stdoutText), false)
 			}
 		}
-		observedStdout := stdoutText
 		if req.Task.PlanTaskID != "" {
 			if reply := stdout.finalReply(n.Provider); reply != "" {
 				if manual {
-					masked := marshal.DisplayWorkerReply(reply)
-					if masked != reply {
-						observedStdout = omitPrivateWorkerReplies(stdoutText, n.Provider, reply)
-					}
-					reply = masked
+					reply = redaction.Private(reply)
 				}
 				h.claims = []string{bound(redaction.RedactAll(reply))}
 			}
@@ -497,7 +494,7 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 		out.Claims = h.claims
 		out.PermissionDenials = h.denials
 		out.Limits = append(out.Limits, h.limits...)
-		scrubManualNativeDiagnostics(h.req, &out)
+		maskManualHandIn(h.req, &out)
 	}
 	var streamErr *opencodecli.StreamError
 	if errors.As(h.runErr, &streamErr) {
@@ -509,54 +506,92 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	return out, err
 }
 
-// The observed output can include the same reply as a JSON record.
-func omitPrivateWorkerReplies(output, provider, reply string) string {
-	var cleaned strings.Builder
-	for line := range strings.SplitAfterSeq(output, "\n") {
-		if parseReplyRecord(provider, []byte(line)) == reply {
-			cleaned.WriteString("[private reply omitted]")
-			if strings.HasSuffix(line, "\n") {
-				cleaned.WriteByte('\n')
-			}
-		} else {
-			cleaned.WriteString(line)
-		}
-	}
-	return cleaned.String()
-}
-
 // RecordKeptNativeWork assembles a hand-in for an exited worker whose checkout
 // is still available. The caller verifies the recorded checkout identity.
 func RecordKeptNativeWork(ctx context.Context, req Request) (marshal.HandIn, error) {
 	id := identity{worker: req.Task.Worker, provider: marshal.WorkerProviderID(req.Task.Worker), model: req.Model, mode: marshal.Native}
-	return assemble(ctx, req, id, nil, nil, 0)
+	out, err := assemble(ctx, req, id, nil, nil, 0)
+	if err == nil {
+		maskManualHandIn(req, &out)
+	}
+	return out, err
 }
 
-// Keep recorded diagnostics relative to the worker's checkout. Approved
-// check commands are evidence identifiers and must still match the task.
-func scrubManualNativeDiagnostics(req Request, out *marshal.HandIn) {
-	if !req.Manual || !marshal.ManualSafeguardsOptional || out.Provider == "agy" || !filepath.IsAbs(req.Worktree) || req.Worktree == string(filepath.Separator) {
+// worktreeRelative shows the worker's checkout as "." in text. It runs before
+// masking: the home rule would otherwise turn the path into "~/...".
+func worktreeRelative(req Request, text string) string {
+	if !filepath.IsAbs(req.Worktree) || req.Worktree == string(filepath.Separator) {
+		return text
+	}
+	return strings.ReplaceAll(text, req.Worktree, ".")
+}
+
+// maskManualHandIn masks the worker's own text in a Manual hand-in. Diff,
+// FilesTouched and the Command of observed runs and check results are Marshal's
+// own evidence (compared with the approved checks) and stay as they are.
+func maskManualHandIn(req Request, out *marshal.HandIn) {
+	if !req.Manual || !marshal.ManualSafeguardsOptional {
 		return
 	}
-	scrub := func(text string) string {
-		return redaction.Diagnostic(strings.ReplaceAll(text, req.Worktree, "."))
-	}
+	mask := func(text string) string { return redaction.Private(worktreeRelative(req, text)) }
+	out.RuntimeObserved = slices.Clone(out.RuntimeObserved)
 	for i := range out.RuntimeObserved {
-		out.RuntimeObserved[i].Output = scrub(out.RuntimeObserved[i].Output)
+		out.RuntimeObserved[i].Output = mask(out.RuntimeObserved[i].Output)
 	}
 	out.WorkerReported = slices.Clone(out.WorkerReported)
 	for i := range out.WorkerReported {
 		r := &out.WorkerReported[i]
-		r.Command, r.Output = scrub(r.Command), scrub(r.Output)
+		r.Command, r.Output = maskReportedCommand(req, r.Command), mask(r.Output)
 	}
 	out.Claims = slices.Clone(out.Claims)
 	for i := range out.Claims {
-		out.Claims[i] = scrub(out.Claims[i])
+		out.Claims[i] = mask(out.Claims[i])
 	}
 	out.PermissionDenials = slices.Clone(out.PermissionDenials)
 	for i := range out.PermissionDenials {
-		out.PermissionDenials[i] = scrub(out.PermissionDenials[i])
+		out.PermissionDenials[i] = mask(out.PermissionDenials[i])
 	}
+}
+
+// maskReportedCommand masks a command the worker reported. An approved check
+// is found in the raw text first, typed or JSON-encoded, and put back in the
+// masked form marshal.HandInNote looks for; only the exact check stays raw, and
+// a flag ending it still masks the value after it. A "Name {json}" record is masked
+// as JSON, so a quoted value is masked whole.
+func maskReportedCommand(req Request, command string) string {
+	type swap struct{ token, form string }
+	var swaps []swap
+	for _, c := range req.Task.Checks {
+		check := strings.TrimSpace(c.Command)
+		if check == "" {
+			continue
+		}
+		masked := redaction.Private(check)
+		for _, f := range [][2]string{{check, masked}, {marshal.JSONInner(check), marshal.JSONInner(masked)}} {
+			if strings.Contains(command, f[0]) {
+				token := fmt.Sprintf("zqmchk%dq", len(swaps))
+				// The check's last word stays in the text, so a sensitive
+				// flag ending the check still masks the value after it.
+				form, kept := f[1], ""
+				if i := strings.LastIndexAny(f[0], " \t"); i >= 0 && strings.HasPrefix(f[0][i+1:], "-") && strings.HasSuffix(f[1], f[0][i:]) {
+					kept = f[0][i:]
+					form = strings.TrimSuffix(f[1], kept)
+				}
+				command = strings.ReplaceAll(command, f[0], token+kept)
+				swaps = append(swaps, swap{token, form})
+			}
+		}
+	}
+	command = worktreeRelative(req, command)
+	if i := strings.Index(command, " {"); i > 0 && json.Valid([]byte(command[i+1:])) {
+		command = redaction.Private(command[:i]) + " " + redaction.Private(command[i+1:])
+	} else {
+		command = redaction.Private(command)
+	}
+	for _, s := range swaps {
+		command = strings.ReplaceAll(command, s.token, s.form)
+	}
+	return command
 }
 
 // Cancel stops the CLI and its children. The worktree is not touched.
@@ -635,7 +670,7 @@ func parseClaude(stream []byte) []marshal.CommandRecord {
 // as denied: "Bash: go test ./..." for a shell command, the tool name
 // otherwise. A worker that could not run a command says so here even when
 // its final reply does not.
-func claudePermissionDenials(stream []byte) []string {
+func claudePermissionDenials(stream []byte, manual bool, workerTest string) []string {
 	var out []string
 	eachJSON(stream, func(event map[string]any) {
 		if event["type"] != "result" {
@@ -652,7 +687,15 @@ func claudePermissionDenials(stream []byte) []string {
 			input, _ := denial["tool_input"].(map[string]any)
 			for _, key := range []string{"command", "file_path", "path", "url"} {
 				if v, ok := input[key].(string); ok && strings.TrimSpace(v) != "" {
-					entry += ": " + strings.Join(strings.Fields(v), " ")
+					v = strings.Join(strings.Fields(v), " ")
+					switch {
+					case manual && name == "Bash":
+						// Denied commands are summarised, never quoted.
+						v = marshal.DisplayDeniedCommand(v, workerTest)
+					case manual:
+						v = redaction.Private(v)
+					}
+					entry += ": " + v
 					break
 				}
 			}

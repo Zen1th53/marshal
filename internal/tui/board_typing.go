@@ -289,7 +289,6 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 	}
 	if !w.boardTypingApplies() {
 		if event.Type == KeyRune {
-			w.keepSayOpener(event)
 			g.lastAt, g.lastRune, g.lastOff = event.At, event.Rune, true
 		}
 		return false
@@ -375,20 +374,6 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 // boardTakenBackNote is the footer when Esc or Backspace took back a key
 // that waited out keySettle.
 const boardTakenBackNote = "Nothing was done."
-
-// keepSayOpener puts back the s that opened the line to the Marshal when
-// event, the first letter in the line, came right behind it: the owner was
-// typing a sentence that starts with s ("salom"), not opening the line.
-func (w *Workspace) keepSayOpener(event KeyEvent) {
-	g := &w.typing
-	if g.lastOff || g.lastRune != 's' || g.lastAt.IsZero() || event.At.IsZero() {
-		return
-	}
-	if !w.composing() || w.composer.Text() != "" || !event.Burst && event.At.Sub(g.lastAt) >= typingGap {
-		return
-	}
-	w.composer.SetText("s")
-}
 
 // holdBoardKey holds a letter or digit for the bare Board until keySettle
 // passed with no key after it, then hands it back to the Board, which acts

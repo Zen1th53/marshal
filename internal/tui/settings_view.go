@@ -54,7 +54,11 @@ func settingChangeNotice(c store.SettingChange) string {
 	if applies == "" {
 		applies = "next run"
 	}
-	return fmt.Sprintf("Settings r%d: %s changed %s → %s by %s. Applies to %s. [%s]", c.Revision, c.Key, c.Old, c.New, c.Actor, applies, c.ID)
+	timing := ". Applies to " + applies
+	if applies == "between goals" {
+		timing = " · applies between goals"
+	}
+	return fmt.Sprintf("Settings r%d: %s changed %s → %s by %s%s. [%s]", c.Revision, c.Key, c.Old, c.New, c.Actor, timing, c.ID)
 }
 
 func (w *Workspace) publishSettingChange(c store.SettingChange) {
@@ -127,6 +131,13 @@ func (w *Workspace) applyUserSettingContext(ctx context.Context, key, value, act
 		if actor != "owner" {
 			return "", errCodexHomeOwnerOnly
 		}
+		if editionExtreme && w.manualCodexHomeSetting(ctx) {
+			label, err := app.ResolveCodexHomeChoice(value)
+			if err != nil {
+				return "", plainSentence(err.Error(), err)
+			}
+			value = label
+		}
 		if w.hostCodexAccount != nil {
 			if value == "" {
 				return "", app.ErrCodexHomeNotListed
@@ -170,6 +181,14 @@ func (w *Workspace) applyUserSettingContext(ctx context.Context, key, value, act
 	}
 	w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: "next launch"})
 	return fmt.Sprintf("%s set to %s for the next launch.", key, value), nil
+}
+
+func (w *Workspace) manualCodexHomeSetting(ctx context.Context) bool {
+	if w.runtime == nil {
+		return true
+	}
+	record, err := w.runtime.Store().GetMarshalSettings(ctx, w.runtime.ProjectID())
+	return err == nil && record.Value.EffectiveWorkMode() == marshal.WorkModeManual
 }
 
 func projectFileSetting(root, key string) (string, bool) {

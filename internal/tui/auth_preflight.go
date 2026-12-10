@@ -881,42 +881,9 @@ func applyAuthUnavailableToState(s UIState, workDir string) (UIState, []string) 
 }
 
 func (w *Workspace) monitorTaskAuthAndState(ctx context.Context, agent *activeTmuxAgent, h *driver.Handle) {
-	authCtx, cancelAuth := context.WithCancel(ctx)
-	var authWG sync.WaitGroup
-	authWG.Add(1)
-	go func() {
-		defer authWG.Done()
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		reported := false
-		for {
-			select {
-			case <-authCtx.Done():
-				return
-			case <-h.Done():
-				return
-			case <-ticker.C:
-				w.tmuxMu.Lock()
-				paneID := agent.paneID
-				provider := agent.provider
-				w.tmuxMu.Unlock()
-				if strings.TrimSpace(paneID) == "" || reported {
-					continue
-				}
-				visible, err := tmux.CaptureVisiblePane(authCtx, paneID)
-				if err == nil && detectProviderAuthFailure(provider, visible) {
-					reported = true
-					w.tmuxMu.Lock()
-					agent.state = "unavailable"
-					w.tmuxMu.Unlock()
-					w.markProviderAuthUnavailable(provider, providerNotSignedInMessage(provider))
-				}
-			}
-		}
-	}()
+	// A running worker's pane holds the worker's own words, so it is never
+	// read to mark its provider signed out; only the CLI's own exit does.
 	w.monitorTaskState(ctx, agent, h)
-	cancelAuth()
-	authWG.Wait()
 }
 
 // Chat panes contain arbitrary tool output, including other providers' login

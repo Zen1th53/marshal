@@ -52,12 +52,43 @@ func TestDefaultEditionWorkersMayRunBuildAndTestCommands(t *testing.T) {
 	}
 }
 
+func TestClaudeWorkerAllowsEverySpellingOfTheTestCommand(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	req := Request{Manual: true, Worktree: "/w", Brief: "do it", WorkerTestCommand: "~/bin/vmtest"}
+	args := Claude("claude").Args(req)
+	i := slices.Index(args, "--settings")
+	if i < 0 {
+		t.Fatalf("no settings: %q", args)
+	}
+	var settings struct {
+		Permissions struct{ Allow []string }
+	}
+	if err := json.Unmarshal([]byte(args[i+1]), &settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Bash(" + home + "/bin/vmtest:*)", "Bash(~/bin/vmtest:*)", "Bash($HOME/bin/vmtest:*)"} {
+		if !slices.Contains(settings.Permissions.Allow, want) {
+			t.Errorf("allow rules lack %q: %v", want, settings.Permissions.Allow)
+		}
+	}
+}
+
 func TestClaudePermissionDenialsAreRead(t *testing.T) {
 	stream := `{"type":"assistant","message":{"content":[]}}
 {"type":"result","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"go   test ./..."}},{"tool_name":"WebFetch"},{"tool_name":"Bash","tool_input":{"command":"go   test ./..."}}]}`
-	got := claudePermissionDenials([]byte(stream))
+	got := claudePermissionDenials([]byte(stream), false, "")
 	if !slices.Equal(got, []string{"Bash: go test ./...", "WebFetch"}) {
 		t.Fatalf("denials = %q", got)
+	}
+	const secret = `{"type":"result","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"curl --token s3cr3t https://x"}},{"tool_name":"Read","tool_input":{"file_path":"/srv/u/alice/f --token s3cr3t"}}]}`
+	t.Setenv("HOME", "/srv/u/alice")
+	if got := claudePermissionDenials([]byte(secret), true, ""); !slices.Equal(got, []string{"Bash: curl …", "Read: ~/f --token [redacted]"}) {
+		t.Fatalf("Manual denials = %q", got)
+	}
+	// Outside Manual nothing changes: the command is quoted as before.
+	if got := claudePermissionDenials([]byte(secret), false, ""); !slices.Equal(got, []string{"Bash: curl --token s3cr3t https://x", "Read: /srv/u/alice/f --token s3cr3t"}) {
+		t.Fatalf("non-Manual denials = %q", got)
 	}
 	note := marshal.HandInNote(marshal.Task{Checks: []marshal.Check{{Command: "go test ./..."}}}, marshal.HandIn{PermissionDenials: got, FilesTouched: []string{"a.go"}, Diff: "x"})
 	for _, want := range []string{"worker could not run: go test ./... (permission)", "worker could not run: WebFetch (permission)", "did not run its check: go test ./..."} {

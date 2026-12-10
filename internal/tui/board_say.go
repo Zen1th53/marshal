@@ -116,6 +116,20 @@ func (w *Workspace) openSay() {
 	w.closeCompletion()
 }
 
+// noCodingCLI reports whether the machine was read and holds no coding CLI.
+func (w *Workspace) noCodingCLI() bool {
+	installed := w.installedProviders()
+	if installed == nil {
+		return false
+	}
+	for _, ok := range installed {
+		if ok {
+			return false
+		}
+	}
+	return true
+}
+
 // sayEchoList is the echoes for a paint, newest first.
 func (w *Workspace) sayEchoList() []sayEcho {
 	w.say.mu.Lock()
@@ -274,6 +288,12 @@ func (w *Workspace) sayTurn(ctx context.Context, turn chattransport.Turn, delive
 		w.sayNote(echo)
 		if runtime {
 			// Nothing the owner typed is lost: the notice is not theirs.
+			return id
+		}
+		if w.noCodingCLI() {
+			// An open line hides the footer's answer, so the line stays
+			// closed and the footer says why nothing was sent.
+			w.memoryAnswer(noProviderLines()[0]+" Nothing was sent.", true)
 			return id
 		}
 		// The text goes back in the composer: nothing typed is lost.

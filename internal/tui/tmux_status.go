@@ -120,7 +120,7 @@ func (w *Workspace) startStatus(ctx context.Context) {
 				reported = false
 			case ctx.Err() != nil:
 				return
-			case !editionExtreme || !w.manualModeSeen.Load():
+			case !editionExtreme:
 				w.RecordActivity("Marshal status line: " + err.Error())
 				reported = false
 			case !reported:
@@ -164,6 +164,9 @@ func (w *Workspace) publishDockStatus(d *dockStatus) {
 	w.kickStatus()
 }
 
+// errNoStatusGeometry says tmux gave no window size to lay the status line out.
+var errNoStatusGeometry = errors.New("tmux returned no pane geometry")
+
 // statusTarget is the session target the options are set on.
 func statusTarget(session string) string { return "=" + session + ":" }
 
@@ -182,12 +185,18 @@ func (w *Workspace) reconcileStatus(ctx context.Context, measure bool) error {
 		w.tmuxMu.Lock()
 		board := w.tmuxMarshalPaneID
 		w.tmuxMu.Unlock()
+		noGeometry := false
 		if isPaneID(board) {
 			if g, err := tmux.QueryPaneGeometry(ctx, board); err == nil && g.WindowWidth > 0 {
 				w.status.width = g.WindowWidth
+			} else {
+				noGeometry = true
 			}
 		}
 		if w.status.width <= 0 {
+			if noGeometry && editionExtreme {
+				return errNoStatusGeometry
+			}
 			return nil
 		}
 	}

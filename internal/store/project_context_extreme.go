@@ -482,12 +482,13 @@ func (s *Store) commitMCPProjectContractDecision(ctx context.Context, req permis
 	if err = checkProjectContractActivationTx(ctx, tx, sub, audience, now); err != nil {
 		return projectcontext.Contract{}, err
 	}
+	instructionRef := ""
 	if ownerInstruction {
-		if _, err = consumeProjectContractInstructionTx(ctx, tx, req.Scope, req.SourceLaunch, decision.ID, sub, contractDigest); err != nil {
+		if instructionRef, err = consumeProjectContractInstructionTx(ctx, tx, req.Scope, req.SourceLaunch, decision.ID, sub, contractDigest); err != nil {
 			return projectcontext.Contract{}, err
 		}
 	}
-	if err = activateProjectContractTx(ctx, tx, sub, contractDigest, decision.ID, now); err != nil {
+	if err = activateProjectContractTx(ctx, tx, sub, contractDigest, decision.ID, instructionRef, now); err != nil {
 		return projectcontext.Contract{}, err
 	}
 	if err = commitProjectDecisionJournal(ctx, s, tx, original, decision, "committed", audit); err != nil {
@@ -537,9 +538,26 @@ func checkProjectContractActivationTx(ctx context.Context, tx *sql.Tx, sub Proje
 
 // activateProjectContractTx writes the accepted revision, its required refs
 // and the active pointer under compare-and-swap on the expected version.
-func activateProjectContractTx(ctx context.Context, tx *sql.Tx, sub ProjectContractSubmission, contractDigest, acceptanceOccurrence string, now time.Time) error {
+func activateProjectContractTx(ctx context.Context, tx *sql.Tx, sub ProjectContractSubmission, contractDigest, acceptanceOccurrence, instructionRef string, now time.Time) error {
 	contractJSON, _ := json.Marshal(sub.Contract)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO extreme_project_contract_revisions(project_id,contract_id,revision,digest,contract_json,acceptance_occurrence,created_at) VALUES(?,?,?,?,?,?,?)`, sub.Contract.Project.CanonicalID, sub.Contract.ID, sub.Contract.Revision, contractDigest, string(contractJSON), acceptanceOccurrence, now.UTC().Format(time.RFC3339Nano)); err != nil {
+		return err
+	}
+	// The standing the rules have at acceptance, kept for the final check.
+	// A browser Accept recorded what its page showed; that set wins.
+	standing, found, err := readAcceptStanding(ctx, tx, sub.Contract.Project.StorageID, instructionRef)
+	if err != nil {
+		return err
+	}
+	origin := "accept"
+	if !found {
+		live, err := suggestedProjectInvariants(ctx, tx, sub.Contract.Project.StorageID, sub.Contract.Invariants)
+		if err != nil {
+			return err
+		}
+		standing, origin = suggestedIndexes(live), "activate"
+	}
+	if err := recordRuleStandingTx(ctx, tx, sub.Contract, standing, origin); err != nil {
 		return err
 	}
 	for _, ref := range sub.Contract.Required {

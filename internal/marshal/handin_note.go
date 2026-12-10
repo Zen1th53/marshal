@@ -3,6 +3,8 @@ package marshal
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 // HandInNote says what a hand-in lacks that "handed in" alone would hide:
@@ -31,14 +33,24 @@ func HandInNote(task Task, h HandIn) string {
 	return strings.Join(notes, "; ")
 }
 
+// JSONInner is text as encoding/json writes it inside a string, without the
+// quotes: the form a Claude tool-call record carries.
+func JSONInner(text string) string {
+	encoded, _ := json.Marshal(text)
+	return string(encoded[1 : len(encoded)-1])
+}
+
 // workerRan reports whether the worker's own reported actions include the
-// command, as typed or as it appears JSON-encoded in a tool call.
+// command, as typed or JSON-encoded in a tool call, or in the masked form a
+// Manual hand-in stores.
 func workerRan(reported []CommandRecord, command string) bool {
-	encoded, _ := json.Marshal(command)
-	quoted := strings.Trim(string(encoded), `"`)
+	masked := redaction.Private(command)
+	forms := []string{command, JSONInner(command), masked, JSONInner(masked)}
 	for _, r := range reported {
-		if strings.Contains(r.Command, command) || strings.Contains(r.Command, quoted) {
-			return true
+		for _, f := range forms {
+			if strings.Contains(r.Command, f) {
+				return true
+			}
 		}
 	}
 	return false

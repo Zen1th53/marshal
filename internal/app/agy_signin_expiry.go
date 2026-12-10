@@ -41,17 +41,11 @@ func classifyAgySigninExpiry(runErr error, exitCode int, stdout, stderr []byte, 
 	if errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded) {
 		return false
 	}
-	var sb strings.Builder
-	if runErr != nil {
-		sb.WriteString(runErr.Error())
-	}
-	sb.WriteString("\n")
-	sb.Write(stdout)
-	sb.WriteString("\n")
-	sb.Write(stderr)
-	sb.WriteString("\n")
-	lower := strings.ToLower(sb.String())
-	if lineNamesLimit(strings.ToLower(providerLimitText(sb.String()))) {
+	// Only agy's own launch error and error output are read for a sign-in
+	// marker; its reply on stdout never is (it is kept for the no-output test).
+	own := cliOwnFailureText(runErr, max(exitCode, 1), stderr)
+	lower := strings.ToLower(own)
+	if lineNamesLimit(strings.ToLower(providerLimitText(own))) {
 		return false
 	}
 	for _, m := range agySigninMarkers {

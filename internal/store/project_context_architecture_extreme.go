@@ -65,6 +65,9 @@ type projectArchitectureEvidenceRecord struct {
 }
 
 func (s *Store) ReadProjectArchitectureReview(ctx context.Context, a ProjectContextAdmission, verificationID string, version int64, envelope verification.BundleEnvelope) (ProjectArchitectureReviewInput, error) {
+	if err := s.freezeAcceptedRuleStanding(ctx, a.Binding.Project.CanonicalID); err != nil {
+		return ProjectArchitectureReviewInput{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return ProjectArchitectureReviewInput{}, err
@@ -87,6 +90,9 @@ func (s *Store) CommitProjectArchitectureCompatibility(ctx context.Context, a Pr
 	zero := projectcontext.Receipt{}
 	if a.ExpectedAuthority == nil || a.ExpectedAuthority.Request.Purpose != ProjectContextAuthorityCompletion || observation.ID == "" || observation.Invocation.ID == "" || observation.Invocation.ContextReceiptID == "" {
 		return zero, projectcontext.ErrInvalid
+	}
+	if err := s.freezeAcceptedRuleStanding(ctx, a.Binding.Project.CanonicalID); err != nil {
+		return zero, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -289,11 +295,10 @@ func readProjectArchitectureReviewTx(ctx context.Context, tx *sql.Tx, a ProjectC
 	for _, component := range contract.Components {
 		input.Obligations = append(input.Obligations, "component:"+component.ID)
 	}
-	// An invariant that restates a memory record the owner has not confirmed
-	// (or confirmed and then retired or corrected, with no confirmed record in
-	// force that restates it) is a suggestion: the final check does not
-	// enforce it until the owner confirms that record.
-	suggested, err := suggestedProjectInvariants(ctx, tx, b.Project.StorageID, contract.Invariants)
+	// A rule keeps the standing it had when its revision was accepted: a rule
+	// suggested then is not enforced, any other is, whatever memory says now.
+	// There is no Auto/Manual branch: the standing is the same in both modes.
+	suggested, err := acceptedSuggestedInvariants(ctx, tx, contract)
 	if err != nil {
 		return zero, err
 	}

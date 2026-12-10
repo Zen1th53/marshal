@@ -531,10 +531,13 @@ func assess(m Memory, d Storage, thermal Status, thermalWarning string) Health {
 	h := Health{RAM: StatusUnknown, Swap: StatusUnknown, Disk: StatusUnknown, Thermal: thermal, Overall: StatusUnknown}
 	if m.TotalBytes > 0 {
 		ratio := float64(m.AvailableBytes) / float64(m.TotalBytes)
-		if ratio < .05 {
+		// One rule for short memory everywhere, the Host view's: available
+		// below the GiB threshold or a tenth of the machine, whichever is smaller.
+		low := hostwatch.DefaultPolicy().MemoryLow(m.TotalBytes, m.AvailableBytes)
+		if low && ratio < .05 {
 			h.RAM = StatusCritical
 			h.Warnings = append(h.Warnings, "very low available RAM")
-		} else if ratio < .10 {
+		} else if low {
 			h.RAM = StatusWarn
 			h.Warnings = append(h.Warnings, "low available RAM")
 		} else {

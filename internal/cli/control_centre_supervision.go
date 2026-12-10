@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -267,11 +268,17 @@ func (c *command) attachControlCentre(ctx context.Context, root, name string, ru
 	if ok {
 		terminal, _ = term.GetState(int(input.Fd()))
 	}
-	err := attach(attachCtx, centre.id, c.stdin, c.stdout, c.stderr)
+	// tmux draws on the tty from stdin and sends its final status to stdout.
+	// Marshal reports the control centre's exit using the recorded child status.
+	var attachOutput bytes.Buffer
+	err := attach(attachCtx, centre.id, c.stdin, &attachOutput, c.stderr)
 	cancel()
 	died := <-done
 	if terminal != nil {
 		_ = term.Restore(int(input.Fd()), terminal)
+	}
+	if attachOutput.String() != "[exited]\n" {
+		_, _ = attachOutput.WriteTo(c.stdout)
 	}
 	// Attach can return first when the last pane exits. Check the child
 	// again before calling this a detach.
@@ -307,7 +314,7 @@ func (s controlCentreSession) cleanUp(ctx context.Context, run centreCommand, na
 
 func (c *command) controlCentreExit(root, instance string, result error, recorded bool) error {
 	if failure, ok := bugreport.AsReportable(result); ok {
-		failure.Err = fmt.Errorf("Marshal stopped unexpectedly (status %d). Your work is kept. Run `marshal tui` here to start again.", failure.ExitCode)
+		failure.Err = fmt.Errorf("Marshal stopped unexpectedly (status %d). Your work is kept. Run `marshal` here to start again.", failure.ExitCode)
 		c.supervisedCrash = true
 		return failure
 	}
@@ -315,11 +322,11 @@ func (c *command) controlCentreExit(root, instance string, result error, recorde
 		return result
 	}
 	if recorded {
-		fmt.Fprintln(c.stderr, "Marshal exited. Your work is kept. Run `marshal tui` here to start again.")
+		fmt.Fprintln(c.stderr, "Marshal exited. Your work is kept. Run `marshal` here to start again.")
 		return nil
 	}
 	c.supervisedCrash = true
-	failure := reportableTUIChild(1, nil, fmt.Errorf("Marshal stopped unexpectedly. Your work is kept. Run `marshal tui` here to start again."))
+	failure := reportableTUIChild(1, nil, fmt.Errorf("Marshal stopped unexpectedly. Your work is kept. Run `marshal` here to start again."))
 	failure.ProjectRoot = root
 	failure.TUIInstance = instance
 	failure.At = time.Now()

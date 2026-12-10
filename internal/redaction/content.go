@@ -246,7 +246,13 @@ const Marker = "[REDACTED secret]"
 func RedactAll(input string) string {
 	input = redactPrivateKeyBlocks(input, Marker)
 	for _, p := range []*regexp.Regexp{netrcPattern, credentialFilePattern, skPattern, githubTokenPattern, awsKeyPattern, slackTokenPattern, googleApiKeyPattern, dbConnStringPattern, jwtPattern, sessionCookiePattern, oauthTokenPattern} {
-		input = p.ReplaceAllString(input, Marker)
+		input = p.ReplaceAllStringFunc(input, func(m string) string {
+			// netrc's "password <value>" must not take a marker as its value.
+			if p == netrcPattern && strings.HasPrefix(m[strings.LastIndexAny(m, " \t\r\n")+1:], "[REDACTED") {
+				return m
+			}
+			return Marker
+		})
 	}
 	input = authorizationPattern.ReplaceAllStringFunc(input, func(m string) string {
 		if detectSecret(m, false) == "" {
@@ -263,7 +269,9 @@ func RedactAll(input string) string {
 	assignment := func(p *regexp.Regexp, value int, keep func([]string) bool) {
 		input = p.ReplaceAllStringFunc(input, func(m string) string {
 			idx := p.FindStringSubmatchIndex(m)
-			if len(idx) <= 2*value+1 || idx[2*value] < 0 || (keep != nil && keep(p.FindStringSubmatch(m))) {
+			// A value that starts like Marker is a marker already placed: matching
+			// it again would append to it on every pass.
+			if len(idx) <= 2*value+1 || idx[2*value] < 0 || strings.HasPrefix(m[idx[2*value]:], "[REDACTED") || (keep != nil && keep(p.FindStringSubmatch(m))) {
 				return m
 			}
 			// Drop the separator too: "key: <Marker>" would read as a new
@@ -334,15 +342,6 @@ func redactPrivateKeyBlocks(input, replacement string) string {
 	return out.String()
 }
 
-var (
-	diagnosticHome  = regexp.MustCompile(`/(?:Users|home)/[A-Za-z0-9_.@%+~-]+`)
-	diagnosticEmail = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
-)
-
 // Diagnostic removes secrets and personal identifiers from check and provider
 // output while preserving line breaks and the paths relative to home.
-func Diagnostic(text string) string {
-	text = diagnosticHome.ReplaceAllString(text, "~")
-	text = diagnosticEmail.ReplaceAllString(text, "<email>")
-	return RedactAll(text)
-}
+func Diagnostic(text string) string { return Private(text) }

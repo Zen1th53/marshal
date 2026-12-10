@@ -146,7 +146,7 @@ func (p *observedTaskProvider) Run(ctx context.Context, request adapter.Request)
 	execution.AcknowledgeWorkerLaunch(ctx)
 	if err != nil || result.ExitCode != 0 || result.Status == adapter.StatusFailure {
 		failure := openCodeFailure(result.Events)
-		if isProviderAuthFailure(fmt.Sprint(err)+"\n"+string(result.Stderr)+"\n"+string(result.Stdout)) || (failure != nil && isProviderAuthFailure(failure.Message)) {
+		if isProviderAuthFailure(cliOwnFailureText(err, max(result.ExitCode, 1), result.Stderr)) || (failure != nil && isProviderAuthFailure(failure.Message)) {
 			p.runtime.NoteProviderAuthFailure(p.provider)
 		}
 	} else if result.Status == adapter.StatusSuccess {

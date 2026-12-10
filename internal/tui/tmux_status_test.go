@@ -124,7 +124,7 @@ func TestStartupStatusLineFailureActivity(t *testing.T) {
 			stop := startStatusForTest(t, w)
 			waitFor(t, func() bool { return w.noteSeq() > 0 })
 
-			if editionExtreme && tc.manual {
+			if editionExtreme {
 				// A third attempt proves the second failure has already
 				// been handled by the startup loop.
 				command := "set-option -t =" + w.tmuxSession + ": status-format[0] "
@@ -143,7 +143,7 @@ func TestStartupStatusLineFailureActivity(t *testing.T) {
 			if len(notes) != 1 {
 				t.Fatalf("expected one status failure in Activity, got %+v", notes)
 			}
-			if editionExtreme && tc.manual {
+			if editionExtreme {
 				const want = "Could not set the Marshal status line."
 				if notes[0].Text != want || w.state.LastOutput != want {
 					t.Fatalf("expected one plain failure sentence, got Activity %q and output %q", notes[0].Text, w.state.LastOutput)
@@ -152,6 +152,31 @@ func TestStartupStatusLineFailureActivity(t *testing.T) {
 				mustContain(t, notes[0].Text, "Marshal status line: tmux [set-option ", "#[fg=", "status format rejected")
 			}
 		})
+	}
+}
+
+func TestStartupStatusLineNoGeometryIsOnePlainSentence(t *testing.T) {
+	f := newDockFake(t, 0)
+	f.write("owned", "1")
+	w, _ := dockWorkspace(t)
+	w.manualModeSeen.Store(true)
+	stop := startStatusForTest(t, w)
+	if !editionExtreme {
+		time.Sleep(200 * time.Millisecond)
+		stop()
+		if notes := w.noteList(); len(notes) != 0 {
+			t.Fatalf("governed status line changed: %+v", notes)
+		}
+		return
+	}
+	waitFor(t, func() bool { return w.noteSeq() > 0 })
+	w.kickStatus()
+	time.Sleep(200 * time.Millisecond)
+	stop()
+	notes := w.noteList()
+	const want = "Could not set the Marshal status line."
+	if len(notes) != 1 || notes[0].Text != want {
+		t.Fatalf("expected one plain sentence, got %+v", notes)
 	}
 }
 

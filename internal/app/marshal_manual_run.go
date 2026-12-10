@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
@@ -1143,18 +1144,11 @@ var manualCheckWords = map[verification.Decision]string{
 // workerReason quotes the worker's own last words, if it gave any.
 func workerReason(h marshal.HandIn) string {
 	for i := len(h.Claims) - 1; i >= 0; i-- {
-		if claim := strings.Join(strings.Fields(manualBuildText(manualWorkerReply(h.Claims[i]), 4000)), " "); claim != "" {
+		if claim := strings.Join(strings.Fields(manualBuildText(h.Claims[i], 4000)), " "); claim != "" {
 			return ". The worker said: " + strings.TrimSuffix(claim, ".")
 		}
 	}
 	return ""
-}
-
-func manualWorkerReply(claim string) string {
-	if marshal.ManualSafeguardsOptional {
-		return marshal.DisplayWorkerReply(claim)
-	}
-	return claim
 }
 
 var (
@@ -1176,7 +1170,11 @@ func manualNoChangeBuildDetails(h marshal.HandIn) string {
 // is shortened. The matching sentence still goes through the preview sanitizer.
 func workerScopeBlocker(h marshal.HandIn) string {
 	for i := len(h.Claims) - 1; i >= 0; i-- {
-		claim := RedactApprovalText(manualWorkerReply(h.Claims[i]))
+		claim := h.Claims[i]
+		if marshal.ManualSafeguardsOptional {
+			claim = redaction.Private(claim)
+		}
+		claim = RedactApprovalText(claim)
 		if strings.TrimSpace(claim) == "" {
 			continue
 		}
@@ -1247,6 +1245,9 @@ func manualBuildText(text string, limit int) string {
 		}
 		return r
 	}, text)
+	if marshal.ManualSafeguardsOptional {
+		text = redaction.Private(text)
+	}
 	return boundedRedacted(stripCheckControl(text), limit)
 }
 

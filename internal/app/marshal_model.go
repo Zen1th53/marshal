@@ -1041,12 +1041,12 @@ func marshalTurnError(err error, stdout []byte) error {
 	}
 	detail := strings.TrimSpace(string(stderr) + "\n" + string(stdout))
 	if detail == "" {
-		return fmt.Errorf("Marshal model turn: %w", err)
+		return &cliLaunchFailure{cause: err, text: fmt.Sprintf("Marshal model turn: %v", err)}
 	}
 	if len(detail) > 4096 {
 		detail = strings.ToValidUTF8(detail[:4096], "") + " [truncated]"
 	}
-	return fmt.Errorf("Marshal model turn: %w: %s", err, detail)
+	return &cliLaunchFailure{cause: err, stderr: stderr, text: fmt.Sprintf("Marshal model turn: %v: %s", err, detail)}
 }
 
 // turnModel is the model this turn runs: the surface's choice (TurnModel,

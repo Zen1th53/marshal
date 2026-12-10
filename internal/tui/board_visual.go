@@ -19,11 +19,14 @@ import (
 type boardVisual struct {
 	manualReviews map[string]string
 	board         model.Board
-	now           time.Time
-	theme         *Theme
-	frame         anim.Frame
-	focus         layout.PaneID
-	health        map[string]string
+	// readinessWaits is the readiness blocker the Inbox queues first; the
+	// header counts it as the Inbox does.
+	readinessWaits bool
+	now            time.Time
+	theme          *Theme
+	frame          anim.Frame
+	focus          layout.PaneID
+	health         map[string]string
 	// vitals is the data the top-of-every-view vitals row paints.
 	vitals vitalsData
 	// telemetry is the help's footer line saying whether anonymous
@@ -906,7 +909,11 @@ var runWordColor = map[string]string{"closed": "merged", "approved": "working", 
 // waiting for a reply and each open card (guard, ask, requirements, change,
 // "what next?"). It is the one count the header and the layout read.
 func (v boardVisual) inboxCount() int {
-	return len(v.board.Inbox) + waitingGates(v.gates) + v.cardCount()
+	n := len(v.board.Inbox) + waitingGates(v.gates) + v.cardCount()
+	if v.readinessWaits {
+		n++
+	}
+	return n
 }
 
 // cardCount is the open inbox cards: guard, ask, requirements, change and

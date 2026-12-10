@@ -39,6 +39,58 @@ func isProviderAuthFailure(text string) bool {
 	return strings.Contains(lower, "auth.json") && (strings.Contains(lower, "no such file") || strings.Contains(lower, "not found") || strings.Contains(lower, "does not exist"))
 }
 
+// cliLaunchFailure is a provider CLI's own failed launch: its error, exit code
+// and own error output, kept apart from anything the model said. Only this
+// may mark a provider signed out.
+type cliLaunchFailure struct {
+	cause  error
+	stderr []byte
+	// text is the full error text, as before.
+	text string
+}
+
+func (e *cliLaunchFailure) Error() string { return e.text }
+func (e *cliLaunchFailure) Unwrap() error { return e.cause }
+
+// cliOwnFailureText is the text of a provider CLI's own failure to start or
+// authenticate: the launch error and the CLI's stderr. Stdout is the model's
+// reply stream and is never read.
+func cliOwnFailureText(runErr error, exitCode int, stderr []byte) string {
+	if runErr == nil && exitCode == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	if runErr != nil {
+		sb.WriteString(runErr.Error())
+	}
+	sb.WriteString("\n")
+	sb.Write(stderr)
+	return sb.String()
+}
+
+// workerLaunchFailureText is what a worker CLI's own failed launch left on a
+// finished handle: its run error and, when it exited non-zero and its launch
+// produced no hand-in, its output if that is as short as a CLI's error (a
+// worker that did any work prints far more, and its words are not the CLI's
+// own). The handle's output is one record of the CLI's streams.
+func workerLaunchFailureText(h *driver.Handle, handin marshal.HandIn) string {
+	if h == nil || handin.ResultCommit != "" {
+		return ""
+	}
+	obs, runErr, done := h.Outcome()
+	if !done {
+		return ""
+	}
+	var parts []string
+	if runErr != nil {
+		parts = append(parts, runErr.Error())
+	}
+	if out := strings.TrimSpace(obs.Output); obs.ExitCode != 0 && out != "" && len(out) <= 2048 {
+		parts = append(parts, out)
+	}
+	return strings.Join(parts, "\n")
+}
+
 func workerFailureText(err error, handin marshal.HandIn, h *driver.Handle) (string, bool) {
 	var parts []string
 	failed := err != nil

@@ -26,6 +26,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/nativehistory"
 	"github.com/Zen1th53/marshal/internal/processgroup"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -1437,14 +1438,11 @@ func (w *Workspace) monitorAgent(
 					}
 
 					authExit := authReported
-					if !authExit && !closedByOperator && !shouldSkipAuthPreflight(nil, snapshot.args) {
+					if !authExit && !closedByOperator && exitCode != 0 && time.Since(launchedAt) <= cliAuthExitWindow && !shouldSkipAuthPreflight(nil, snapshot.args) {
+						// The CLI's own failure to start or sign in: a non-zero
+						// exit soon after launch, with its own error output.
 						if snapshot.handle != nil {
-							if record, outcomeErr, ok := snapshot.handle.Outcome(); ok {
-								if detectProviderAuthFailure(snapshot.provider, record.Output) ||
-									(outcomeErr != nil && detectProviderAuthFailure(snapshot.provider, outcomeErr.Error())) {
-									authExit = true
-								}
-							}
+							authExit = cliLaunchAuthFailure(snapshot.provider, snapshot.handle)
 						}
 						if !authExit && snapshot.paneID != "" {
 							if paneText, capErr := tmux.CapturePane(agentCtx, snapshot.paneID); capErr == nil && confirmedChatAuthFailure(agentCtx, snapshot.provider, snapshot.binary, snapshot.env, paneText) {
@@ -1575,7 +1573,7 @@ func (w *Workspace) monitorAgent(
 						if trustDue && moveTrustHighlightIn(agentCtx, snapshot.paneID, visible) {
 							trustMoves++
 						}
-						if confirmedChatAuthFailure(agentCtx, snapshot.provider, snapshot.binary, snapshot.env, visible) {
+						if statusConfirmedAuthFailure(agentCtx, snapshot.provider, snapshot.binary, snapshot.env, visible) {
 							if !authReported {
 								authReported = true
 								w.tmuxMu.Lock()
@@ -1643,7 +1641,7 @@ func (w *Workspace) returnFromExitedAgent(ctx context.Context, agent *activeTmux
 // Activity line (the whole text a click away) and never opens the ANSWER
 // overlay or replaces the footer, which answer only what the operator did.
 func (w *Workspace) RecordActivity(msg string) {
-	msg = hideMarshalProtocol(RedactContent(msg, nil))
+	msg = hideMarshalProtocol(redaction.Private(RedactContent(msg, nil)))
 	// Consecutive reroutes of the same provider pair within a minute collapse
 	// into one line ("… I moved 2 tasks to …"); the newest entry is replaced
 	// in place (board_quota.go).
@@ -2181,7 +2179,7 @@ func writeRuntimeEvidence(root, identifier, evidence string, meta runtimeEvidenc
 		return runtimeEvidenceReceipt{}, err
 	}
 	defer fs.Close()
-	redacted := RedactContent(evidence, nil)
+	redacted := redaction.Private(RedactContent(evidence, nil))
 	sum := sha256.Sum256([]byte(redacted))
 	digest := "sha256:" + hex.EncodeToString(sum[:])
 
@@ -2588,16 +2586,10 @@ func (t *tmuxTaskDriver) Wait(ctx context.Context, h *driver.Handle) (marshal.Ha
 	}
 
 	hasFailure, failedChecks := failedCheckExits(handin, err)
-	authFailed := false
-	if err != nil && detectProviderAuthFailure(worker, err.Error()) {
-		authFailed = true
-	}
-	for _, record := range handin.RuntimeObserved {
-		if (record.ExitCode != 0 || err != nil) && detectProviderAuthFailure(worker, record.Output) {
-			authFailed = true
-			break
-		}
-	}
+	// Only the CLI's own failed launch marks its provider signed out: its exit
+	// and its own short error output. Not the worker's reply, its hand-in
+	// records or its pane.
+	authFailed := cliLaunchAuthFailure(worker, h)
 
 	t.w.tmuxMu.Lock()
 	agent, ok := t.w.tmuxActiveWins[agentID]
@@ -2605,24 +2597,13 @@ func (t *tmuxTaskDriver) Wait(ctx context.Context, h *driver.Handle) (marshal.Ha
 	if ok && agent != nil {
 		approvalID, waiting = taskHandleApprovalWait(agent, h, err)
 	}
-	var agentPane string
-	var agentState string
-	if ok && agent != nil {
-		agentPane = agent.paneID
-		agentState = agent.state
-	}
 	t.w.tmuxMu.Unlock()
 
-	if agentState == "unavailable" {
-		authFailed = true
-	}
-	if !authFailed && hasFailure && strings.TrimSpace(agentPane) != "" {
-		if paneText, capErr := tmux.CapturePane(context.Background(), agentPane); capErr == nil && detectProviderAuthFailure(worker, paneText) {
-			authFailed = true
-		}
-	}
 	if authFailed {
 		t.w.markProviderAuthUnavailable(worker, providerNotSignedInMessage(worker))
+	} else if err == nil && !hasFailure && handin.ResultCommit != "" {
+		// A launch that ended with a hand-in is the provider answering.
+		t.w.providerAnswered(worker)
 	}
 
 	if ok && agent != nil {

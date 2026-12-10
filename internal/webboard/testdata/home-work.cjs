@@ -884,6 +884,42 @@ test('Settings omit a model invalidated while another change is saving', { skip:
   assert.equal(control(n => n.attrs.get('role') === 'alert').textContent, modelFixture.messages['two words']);
 });
 
+test('A model made invalid during its own preview is not submitted', { skip: modelFixture.edition !== 'default' }, async () => {
+  const frame = structuredClone(modelFixture.frames.manual);
+  frame.settingsActions.projectId = 'fixture';
+  const requests = [];
+  let startPreview, finishPreview;
+  const previewing = new Promise(resolve => { startPreview = resolve; });
+  const previewed = new Promise(resolve => { finishPreview = resolve; });
+  const p = page('#settings', async (path, options) => {
+    if (path === '/api/board') return { ok: true, text: async () => JSON.stringify(frame) };
+    assert.equal(path, '/api/act');
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    if (body.preview) { startPreview(); await previewed; return response({ confirmation: 'confirmed' }); }
+    return response({ status: 'applied', requestId: body.requestId });
+  });
+  const find = (node, pred) => pred(node) ? node : node.children.map(c => find(c, pred)).find(Boolean);
+  const control = pred => find(p.get('settings-controls'), pred);
+  const modelInput = () => control(n => n.tag === 'input');
+  const enter = value => { const input = modelInput(); input.value = value; input.oninput(); };
+  p.setFrame(frame);
+  p.renderSettings(frame);
+  enter('other-model');
+  p.get('set-bar-review').onclick();
+  const apply = p.get('set-bar-apply').onclick();
+  await Promise.race([previewing, apply.then(() => { throw new Error('The preview did not start'); })]);
+  enter('two words');
+  finishPreview();
+  await apply;
+
+  assert.deepEqual(requests.map(r => r.preview === true), [true]);
+  assert.equal(modelInput().value, 'two words');
+  assert.equal(modelInput().attrs.get('aria-invalid'), 'true');
+  assert.equal(control(n => n.attrs.get('role') === 'alert').textContent, modelFixture.messages['two words']);
+  assert.equal(frame.settings.rows[0].value, 'saved-model');
+});
+
 test('Limit windows read 5h, weekly or 30d and never a count of minutes', () => {
   const p = page();
   assert.equal(p.humaneWindow('43200m'), '30d');

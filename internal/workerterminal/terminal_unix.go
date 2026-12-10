@@ -87,10 +87,12 @@ func Attach(ctx context.Context, cmd *exec.Cmd) (func(), error) {
 		io.Copy(output, master)
 	}()
 	stopResize := func() {}
+	flushFilters := func() {}
 	var once sync.Once
 	cleanup := func() {
 		once.Do(func() {
 			stopResize()
+			flushFilters()
 			slave.Close()
 			select {
 			case <-drained:
@@ -125,6 +127,15 @@ func Attach(ctx context.Context, cmd *exec.Cmd) (func(), error) {
 	// Keep explicit provider stdin (a request document) unchanged.
 	if cmd.Stdin == nil {
 		cmd.Stdin = slave
+	}
+	if filter, _ := ctx.Value(filterKey{}).(func(string) string); filter != nil {
+		var fmu sync.Mutex
+		out := newFilterWriter(slave, &fmu, filter)
+		errw := newFilterWriter(slave, &fmu, filter)
+		flushFilters = func() { out.Flush(); errw.Flush() }
+		cmd.Stdout = io.MultiWriter(cmd.Stdout, out)
+		cmd.Stderr = io.MultiWriter(cmd.Stderr, errw)
+		return cleanup, nil
 	}
 	cmd.Stdout = io.MultiWriter(cmd.Stdout, slave)
 	cmd.Stderr = io.MultiWriter(cmd.Stderr, slave)

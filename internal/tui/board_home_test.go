@@ -434,7 +434,10 @@ func TestNowLineDeliveryBranch(t *testing.T) {
 // Marshal cannot run: the final check only runs before delivery.
 func TestUnverifiedDeliveryLineAsksForNothingMarshalCannotDo(t *testing.T) {
 	n := flowNowLine(flowIn{hasRun: true, run: marshal.Run{State: marshal.Closed, DeliveryKind: "manual_unverified"}})
-	want := "Delivered without a final check: run your own checks on the delivered commit. Next run, bind an approved plan with /marshal use-plan so you can run /marshal check before delivery"
+	want := "Delivered without a final check: run your own checks on the delivered commit. Next run, set a task's check with /marshal edit <task> check <command> (it sets that task's check, not a run-wide final check)"
+	if strings.Contains(want, "use-plan") {
+		t.Fatal("notice must not send an owner without a plan to /marshal use-plan")
+	}
 	if n.VerificationNext != want || n.FromYou != want {
 		t.Fatalf("now line %+v", n)
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -206,13 +207,14 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		if last, ok := v.host.latest(); ok && last.MemTotalBytesKnown && last.MemAvailableBytesKnown && last.MemTotalBytes > 0 {
 			pct := math.Round(float64(last.MemTotalBytes-last.MemAvailableBytes) / float64(last.MemTotalBytes) * 100)
 			col := ""
+			low := hostwatch.DefaultPolicy().MemoryLow(last.MemTotalBytes, last.MemAvailableBytes)
 			switch {
-			case pct >= 90:
+			case low:
 				col = "failed"
 			case pct >= 80:
 				col = "waiting"
 			}
-			ramHigh = pct >= 80
+			ramHigh = low || pct >= 80
 			ramTxt = v.fg("dim", "ram ") + v.fg(col, fmt.Sprintf("%.0f%%", pct))
 		}
 		if c.DiskKnown {

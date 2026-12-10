@@ -24,13 +24,20 @@ func architectureFixture(t *testing.T, futureTaskMemory ...bool) (*Store, Projec
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(futureTaskMemory) > 0 && futureTaskMemory[0] {
+	if len(futureTaskMemory) > 0 && (futureTaskMemory[0] || len(futureTaskMemory) > 1 && futureTaskMemory[1]) {
 		contract := accepted.Contract
+		if len(futureTaskMemory) > 1 && futureTaskMemory[1] {
+			// Invariant 1: a rule no memory record restates.
+			contract.Invariants = append(append([]string{}, contract.Invariants...), extraInvariant)
+			if beforeRevisionAccept != nil {
+				beforeRevisionAccept(s, contract.Project)
+			}
+		}
 		contract.Revision++
 		contract.RevisionReason = "Fixture reviewed mandatory future-task memory"
 		contract.SupersedesDigest = accepted.Digest
 		for i := range contract.Required {
-			if contract.Required[i].ID == "MEM-inspect-task-only" {
+			if futureTaskMemory[0] && contract.Required[i].ID == "MEM-inspect-task-only" {
 				contract.Required[i].Applies = projectcontext.Applicability{TaskIDs: []string{"future-task"}}
 			}
 		}
