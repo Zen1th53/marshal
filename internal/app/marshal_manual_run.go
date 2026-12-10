@@ -205,6 +205,9 @@ func (s *MarshalService) waitManualBuildCapacity(ctx context.Context, runID, tas
 		if i < 0 || TaskCommandDigest(run.Tasks[i]) != wait.digest {
 			return 0, model.ErrConflict
 		}
+		if run.ManualTaskWallPaused() {
+			continue
+		}
 		if !standaloneManualRun(run) || run.Pause != nil || run.CommandFence != "" {
 			return rev, nil
 		}
@@ -242,13 +245,17 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	if queue {
 		ctx = onceManualBuildNotes(ctx)
 	}
+	var pending *manualBuildCapacityWait
 	for {
-		reply, err := r.manualRunStage(ctx, s, runID, revision, stage, taskID, queue, binding)
+		reply, err := r.manualRunStage(ctx, s, runID, revision, stage, taskID, queue, binding, pending)
 		wait, ok := err.(*manualBuildCapacityWait)
 		if !ok {
 			return reply, err
 		}
-		binding.notify(wait.Error())
+		if wait != pending {
+			binding.notify(wait.Error())
+		}
+		pending = wait
 		revision, err = s.waitManualBuildCapacity(ctx, runID, taskID, wait)
 		if err != nil {
 			return "", err
@@ -257,7 +264,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 }
 
-func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID string, revision int64, stage, taskID string, queue bool, binding manualBuildQueue) (reply string, retErr error) {
+func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID string, revision int64, stage, taskID string, queue bool, binding manualBuildQueue, pending *manualBuildCapacityWait) (reply string, retErr error) {
 	actor, err := r.requireManualPlanningOwner(ctx)
 	if err != nil {
 		return "", err
@@ -309,6 +316,11 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if seen == "" || !standaloneManualRun(run) || i < 0 || TaskCommandDigest(run.Tasks[i]) != seen {
 			return "", model.ErrConflict
 		}
+	}
+	// A worker can hit its deadline after the capacity check but before
+	// this retry takes the writer. Keep the accepted build waiting then too.
+	if pending != nil && run.ManualTaskWallPaused() {
+		return "", pending
 	}
 	if marshal.ManualSafeguardsOptional && !manualBuildStageName(stage) {
 		writer.setLongStep(stage)
