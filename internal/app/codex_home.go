@@ -39,18 +39,32 @@ func setProcessCodexHome(dir string) {
 	_ = os.Setenv("CODEX_HOME", dir)
 }
 
-// listedCodexHomeLabels is the labels of the Codex homes MARSHAL lists now,
-// the home in use first: the values the codex-home setting accepts.
-func listedCodexHomeLabels() []string {
+func listedCodexHomes(userHome string) []usage.CodexHome {
 	active, err := providerspec.Must("codex").StateDirIn(nil, "")
 	if err != nil {
 		active = ""
 	}
+	return usage.CodexHomes(userHome, active)
+}
+
+// listedCodexHomeLabels is the labels of the Codex homes MARSHAL lists now,
+// the home in use first.
+func listedCodexHomeLabels() []string {
 	var labels []string
-	for _, h := range usage.CodexHomes(userHomeDir(), active) {
+	for _, h := range listedCodexHomes(userHomeDir()) {
 		labels = append(labels, h.Label)
 	}
 	return labels
+}
+
+// ResolveCodexHomeChoice returns the preference label for the owner's choice.
+func ResolveCodexHomeChoice(value string) (string, error) {
+	if value == settingscatalog.CodexHomeStart {
+		return value, nil
+	}
+	userHome := userHomeDir()
+	home, err := usage.ResolveCodexHome(listedCodexHomes(userHome), userHome, value)
+	return home.Label, err
 }
 
 // SavedCodexHome is the listed home a saved codex-home choice puts in use at

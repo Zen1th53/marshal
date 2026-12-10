@@ -884,8 +884,19 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		return marshal.HandIn{}, errors.Join(s.escalateGovernedHarnessMismatch(context.WithoutCancel(ctx), runID, dispatch.TaskID))
 	}
 	failureText, failed := workerFailureText(err, handin, dispatch.Handle)
-	if partialFailure == nil && failed && !errors.Is(err, context.Canceled) && isProviderAuthFailure(failureText) {
-		return marshal.HandIn{}, s.pauseWorkerAuth(context.WithoutCancel(ctx), runID, dispatch.TaskID, failureText)
+	if standaloneManualRun(initial) && err == nil && !failed && partialFailure == nil && handin.Provider != "" {
+		// A launch that ended with a hand-in proves the provider answers.
+		s.runtime.noteProviderSessionSucceeded(handin.Provider)
+	}
+	authText := failureText
+	if standaloneManualRun(initial) {
+		// A Manual worker's own words (its reply, its hand-in records, its
+		// pane) never say its provider is signed out: only the CLI's own
+		// failed launch does.
+		authText = workerLaunchFailureText(dispatch.Handle, handin)
+	}
+	if partialFailure == nil && failed && !errors.Is(err, context.Canceled) && isProviderAuthFailure(authText) {
+		return marshal.HandIn{}, s.pauseWorkerAuth(context.WithoutCancel(ctx), runID, dispatch.TaskID, authText)
 	}
 	if errors.Is(err, execution.ErrHandInNotRecorded) && !errors.Is(err, context.Canceled) {
 		// The worker finished; another attempt would re-run the model and

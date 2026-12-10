@@ -26,6 +26,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/startup"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/anim"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
@@ -856,7 +857,7 @@ func (w *Workspace) GetUIState() UIState {
 	state := w.state
 	w.mu.RUnlock()
 	readiness, _ := w.executionReadiness()
-	state.ReadinessBlocker = readiness.Blocker
+	state.ReadinessBlocker = startup.NoProviderBlockerFor(readiness.Blocker, startup.NoProviderAfterBoard)
 	return state
 }
 
@@ -1500,6 +1501,14 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		switch event.Type {
 		case KeyEsc:
 			w.closeCompletion()
+			if w.boardVisible() && strings.HasPrefix(w.composer.Text(), "/") {
+				// On the Board Esc closes the command line: the "/" and
+				// what follows it are dropped and the keys go back to the
+				// Board.
+				w.composer.SetText("")
+				w.renderFullView()
+				return false
+			}
 			w.renderComposer()
 			return false
 		case KeyUp:

@@ -125,12 +125,31 @@ func marshalFamilyRoom(provider string, limitAt, now time.Time) bool {
 	return ok && usage.FamilyRoomAfter(q, model, limitAt, now)
 }
 
+// NoProviderBlockerFor words the no-coding-CLI blocker for the place that
+// shows it: after is the action that works there. Any other blocker is
+// returned unchanged.
+func NoProviderBlockerFor(blocker, after string) string {
+	const tail = ", then press r."
+	if blocker != marshal.NoProviderBlocker {
+		return blocker
+	}
+	return strings.TrimSuffix(blocker, tail) + ", then " + after
+}
+
+// Where the no-coding-CLI blocker is shown, and what works there.
+const (
+	NoProviderAfterShell     = "run this command again."
+	NoProviderAfterBoard     = "open Readiness (press c): it checks again by itself."
+	NoProviderAfterReadiness = "wait a moment: this page checks again by itself."
+)
+
 func readinessCheck(r marshal.Readiness) Check {
 	c := Check{ID: "execution.readiness", Dimension: DimensionExecution, Required: true, Status: StatusReady, Summary: r.Guarantee, Capabilities: []Capability{CapProviderExecution}}
 	if r.Blocker != "" {
+		blocker := NoProviderBlockerFor(r.Blocker, NoProviderAfterShell)
 		c.Status = StatusNeedsAttention
-		c.Summary = r.Blocker
-		c.Remedy = r.Blocker
+		c.Summary = blocker
+		c.Remedy = blocker
 	}
 	return c
 }

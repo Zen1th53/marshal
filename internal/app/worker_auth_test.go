@@ -9,15 +9,17 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
+var workerAuthFixtures = []string{
+	"HTTP 401 Unauthorized; quota lookup failed",
+	"codex is not logged in",
+	"missing auth.json",
+	"open /home/owner/.codex/auth.json: no such file or directory",
+	"authentication failed: usage limit unavailable",
+	"credential broker unavailable; governed provider work refused",
+}
+
 func TestWorkerAuthIsNeverAQuotaLimit(t *testing.T) {
-	for _, message := range []string{
-		"HTTP 401 Unauthorized; quota lookup failed",
-		"codex is not logged in",
-		"missing auth.json",
-		"open /home/owner/.codex/auth.json: no such file or directory",
-		"authentication failed: usage limit unavailable",
-		"credential broker unavailable; governed provider work refused",
-	} {
+	for _, message := range workerAuthFixtures {
 		t.Run(message, func(t *testing.T) {
 			if kind, _ := classifyInfraFailure(message); kind != providerAuthFailure {
 				t.Fatalf("classified as %q", kind)

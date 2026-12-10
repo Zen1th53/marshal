@@ -157,6 +157,7 @@ func (w *Workspace) beforeBrowserAccept() func(context.Context, json.RawMessage)
 					Revision int64  `json:"revision"`
 					Digest   string `json:"digest"`
 				} `json:"source_contract"`
+				Constraints []string `json:"constraints"`
 			} `json:"architecture"`
 		}
 		if err := json.Unmarshal(state, &sel); err != nil {
@@ -185,7 +186,11 @@ func (w *Workspace) beforeBrowserAccept() func(context.Context, json.RawMessage)
 					return err
 				}
 			}
-			i, err := w.store.RecordProjectContractBrowserAcceptance(ctx, w.runtime.ProjectContractBinding(), session, c.Launch, ref, c.Digest, time.Now().UTC())
+			i, err := w.store.RecordProjectContractBrowserAcceptance(ctx, w.runtime.ProjectContractBinding(), session, c.Launch, ref, c.Digest, time.Now().UTC(), sel.Architecture.Constraints)
+			if errors.Is(err, projectcontext.ErrChanged) {
+				// The page's rules are not the revision's: never read as live.
+				return browserContractChanged
+			}
 			if err != nil {
 				return err
 			}

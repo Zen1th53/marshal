@@ -452,6 +452,9 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 			// slash must never be read as consent to start a session.
 			return plainTextRunsNothing(line, h.ws.knownCommand), nil
 		}
+		if strings.EqualFold(cmd, "/settings") {
+			return "There is no /settings command. Use /marshal settings to see and change the settings.", nil
+		}
 		return fmt.Sprintf("Unknown command %q. Type /help for available commands.", cmd), nil
 	}
 }
@@ -536,6 +539,8 @@ func (h *CommandHandler) handleWhy(ctx context.Context) (string, error) {
 	return "No route explanation is available yet.", nil
 }
 
+const f11Help = "Switch focus between chat and Board"
+
 const helpOverview = `Talk to the Marshal: /marshal chat — plan and coordinate work
   /marshal status   View the plan and task progress
   /marshal approve  Approve the drafted plan and start work
@@ -544,7 +549,7 @@ const helpOverview = `Talk to the Marshal: /marshal chat — plan and coordinate
   /diff             Review changes · F2: Review · F3: Diff
   Native sessions: /codex · /claude · /opencode · /agy
   F7: Codex · F8: Claude · F9: OpenCode · F12: Antigravity
-  F11: Control centre · Ctrl+X: Stop workers · /exit: Exit
+  F11: ` + f11Help + ` · Ctrl+X: Stop workers · /exit: Exit
   /help all         Full reference (PgUp/PgDn to page) · F1: This overview`
 
 func (h *CommandHandler) helpText() string {
@@ -634,7 +639,7 @@ Function Keys & Shortcuts:
   F1: Help       F2: Review     F3: Diff viewer
   F4: Status     F5: Models     F6: MCP failure
   F7: Codex      F8: Claude     F9: OpenCode     F12: Antigravity
-  F10: Update    F11: Return to control centre    Ctrl+X: Stop all workers
+  F10: Update    F11: ` + f11Help + `    Ctrl+X: Stop all workers
 
 Composer:
   /  or  @                 Opens the command menu as you type

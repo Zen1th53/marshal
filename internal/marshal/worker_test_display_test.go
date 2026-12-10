@@ -1,6 +1,10 @@
 package marshal
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/redaction"
+)
 
 func TestWorkerTestCommandDisplay(t *testing.T) {
 	home := t.TempDir()
@@ -14,6 +18,7 @@ func TestWorkerTestCommandDisplay(t *testing.T) {
 		{"~/vmtest --paths=" + home + "/one:/opt/bin:" + home + "/two", "~/vmtest --paths=~/one:/opt/bin:~/two"},
 		{"~/vmtest --path=" + home + "-other/bin", "~/vmtest --path=" + home + "-other/bin"},
 		{`vmtest --token="invalid fixture"`, "[configured]"},
+		{"tool --token VALUE --email bob@x.org", "tool --token [redacted] --email [redacted]"},
 	} {
 		if got := DisplayWorkerTestCommand(tc.command); got != tc.want {
 			t.Errorf("DisplayWorkerTestCommand(%q) = %q, want %q", tc.command, got, tc.want)
@@ -34,8 +39,8 @@ func TestWorkerReplyDisplay(t *testing.T) {
 		{"Denied: (tool --email=fixture-address " + home + "/bin)", "Denied: (tool --email=[redacted] ~/bin)"},
 		{"The file is unchanged.", "The file is unchanged."},
 	} {
-		if got := DisplayWorkerReply(tc.reply); got != tc.want {
-			t.Errorf("DisplayWorkerReply(%q) = %q, want %q", tc.reply, got, tc.want)
+		if got := redaction.Private(tc.reply); got != tc.want {
+			t.Errorf("Private(%q) = %q, want %q", tc.reply, got, tc.want)
 		}
 	}
 }

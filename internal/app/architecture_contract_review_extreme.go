@@ -58,7 +58,11 @@ func (r *Runtime) StartArchitectureReviewFromContract(ctx context.Context, provi
 			return nil, true, err
 		}
 	}
-	seed, err := r.contractReviewSeed(ctx, pendingContract, digest, language, base)
+	seedFor := r.contractReviewSeed
+	if !found {
+		seedFor = r.acceptedContractReviewSeed
+	}
+	seed, err := seedFor(ctx, pendingContract, digest, language, base)
 	if err != nil {
 		return nil, true, err
 	}
@@ -188,7 +192,7 @@ func (r *Runtime) StartAcceptedArchitectureReview(ctx context.Context, provider,
 	if err != nil {
 		return nil, err
 	}
-	seed, err := r.contractReviewSeed(ctx, accepted.Contract, accepted.Digest, language, base)
+	seed, err := r.acceptedContractReviewSeed(ctx, accepted.Contract, accepted.Digest, language, base)
 	if err != nil {
 		return nil, err
 	}
@@ -244,4 +248,26 @@ func (r *Runtime) confirmedInvariants(ctx context.Context, c projectcontext.Cont
 // the architecture's own.
 func (r *Runtime) contractReviewSeed(ctx context.Context, c projectcontext.Contract, digest, language string, base projectcontext.Contract) (*contractReviewSeed, error) {
 	return contractReviewSeedWithRules(r.labelSuggestedInvariants(ctx, c), r.confirmedInvariants(ctx, c), digest, language, base)
+}
+
+// acceptedContractReviewSeed draws the ACCEPTED contract c with the standing
+// the final check enforces (store.AcceptedProjectRuleStanding): rules it does
+// not enforce are labelled suggested, rules an owner-confirmed record in force
+// restates are listed as confirmed. A store error is returned, never hidden.
+func (r *Runtime) acceptedContractReviewSeed(ctx context.Context, c projectcontext.Contract, digest, language string, base projectcontext.Contract) (*contractReviewSeed, error) {
+	suggested, confirmed, err := r.store.AcceptedProjectRuleStanding(ctx, r.ProjectContractBinding(), c)
+	if err != nil {
+		return nil, err
+	}
+	labeled := append([]string(nil), c.Invariants...)
+	rules := []string{}
+	for i, rule := range c.Invariants {
+		if _, ok := suggested[i]; ok {
+			labeled[i] = projectcontext.SuggestedPrefix + rule
+		} else if _, ok := confirmed[i]; ok {
+			rules = append(rules, rule)
+		}
+	}
+	c.Invariants = labeled
+	return contractReviewSeedWithRules(c, rules, digest, language, base)
 }

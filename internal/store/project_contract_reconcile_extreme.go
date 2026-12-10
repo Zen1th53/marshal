@@ -262,7 +262,7 @@ func (s *Store) ApplyOwnerAcceptedProjectContract(ctx context.Context, project p
 	if _, err = tx.ExecContext(ctx, `INSERT INTO extreme_project_contract_instruction_receipts VALUES(?,?,?,?,?,?)`, project.StorageID, got.Instruction.Ref, decision, got.Submission.Contract.ID, got.Submission.Contract.Revision, got.Digest); err != nil {
 		return OwnerAcceptedProjectContract{}, false, err
 	}
-	if err = activateProjectContractTx(ctx, tx, activate, activeDigest, got.Draft.ID, now); err != nil {
+	if err = activateProjectContractTx(ctx, tx, activate, activeDigest, got.Draft.ID, got.Instruction.Ref, now); err != nil {
 		return OwnerAcceptedProjectContract{}, false, err
 	}
 	const settled = "owner browser acceptance applied"

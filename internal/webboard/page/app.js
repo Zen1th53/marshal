@@ -3311,6 +3311,7 @@
   function applySettingOne(key, value) {
     var entry = settingRows[key], label = entry ? entry.meta.label : key;
     return refresh().then(function () {
+      if (settingStaged[key] !== value) return null;
       var capability = settingCapability(frame, key);
       if (!capability) throw new Error(label + " can no longer be changed here.");
       var body = newSettingRequest(capability, value);
@@ -3318,10 +3319,13 @@
         body.confirmation = r.confirmation;
         return refresh();
       }).then(function () {
+        // The field may have changed or turned invalid while its own preview was pending.
+        if (settingStaged[key] !== value) return null;
         try { rememberSetting(body); sessionStorage.setItem(settingSubmitted, body.requestId); }
         catch (e) { throw new Error("Browser storage is unavailable. Enable it before applying."); }
         return settingPost(body);
       }).then(function (receipt) {
+        if (!receipt) return null;
         return showSettingReceipt(body, receipt).then(function () { return receipt; });
       });
     });
@@ -3338,6 +3342,7 @@
         var value = settingStaged[key];
         if (value === undefined) return true;
         return applySettingOne(key, value).then(function (receipt) {
+          if (!receipt) return true;
           if (receipt.status === "applied") { delete settingStaged[key]; settingApplied[key] = { value: value, at: Date.now() }; done++; return true; }
           settingUi.status = receiptMessage(receipt); settingUi.tone = receipt.status === "queued" || receipt.status === "applying" ? "warn" : "bad";
           return false;
@@ -3346,8 +3351,13 @@
     });
     return chain.then(function (ok) {
       settingUi.applying = false;
-      if (ok) { settingUi.reviewing = false; settingUi.status = done === 1 ? "Saved 1 change." : "Saved " + done + " changes."; settingUi.tone = "ok"; sigs.settings = null; renderSettings(frame); setTimeout(function () { if (settingUi.tone === "ok" && !settingDirty().length) { settingUi.status = ""; syncSettingBar(); } }, 4000); }
-      else { sigs.settings = null; renderSettings(frame); }
+      if (ok) {
+        settingUi.reviewing = false;
+        settingUi.status = done ? (done === 1 ? "Saved 1 change." : "Saved " + done + " changes.") : "";
+        settingUi.tone = done ? "ok" : "";
+        sigs.settings = null; renderSettings(frame);
+        if (done) setTimeout(function () { if (settingUi.tone === "ok" && !settingDirty().length) { settingUi.status = ""; syncSettingBar(); } }, 4000);
+      } else { sigs.settings = null; renderSettings(frame); }
       syncSettingBar();
     }).catch(function (e) {
       settingUi.applying = false; settingUi.status = (done ? "Saved " + done + ", then stopped: " : "Nothing was saved: ") + e.message; settingUi.tone = "bad";

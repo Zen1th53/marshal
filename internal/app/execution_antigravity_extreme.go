@@ -149,7 +149,7 @@ func (r *Runtime) executeProcess05Antigravity(ctx context.Context, task executio
 	signinExpired, signinErr := false, error(nil)
 	if runErr != nil || result.ExitCode != 0 {
 		if signinExpired, signinErr = r.noteAgySigninExpiry(ctx, task, runErr, result); !signinExpired {
-			r.noteAgyLimit(ctx, task.AssignedModel, fmt.Sprint(runErr)+"\n"+string(result.FinalText)+"\n"+string(result.Stdout)+"\n"+string(result.Stderr))
+			r.noteAgyLimit(ctx, task.AssignedModel, cliOwnFailureText(runErr, max(result.ExitCode, 1), result.Stderr))
 		}
 	}
 	if contextErr := finishContext(); contextErr != nil {

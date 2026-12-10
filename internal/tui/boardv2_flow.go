@@ -639,7 +639,7 @@ func architectureAcceptLine(revision int64) string {
 
 // fromYou is the NOW row's "from you": the first thing that waits for the
 // owner (and how many more), or "nothing" with the next expected ask.
-const manualVerifyDelivered = "Delivered without a final check: run your own checks on the delivered commit. Next run, bind an approved plan with /marshal use-plan so you can run /marshal check before delivery"
+const manualVerifyDelivered = "Delivered without a final check: run your own checks on the delivered commit. Next run, set a task's check with /marshal edit <task> check <command> (it sets that task's check, not a run-wide final check)"
 
 func fromYou(in flowIn) (string, bool) {
 	if in.chatPrompt != "" {

@@ -292,7 +292,7 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 	case "agy":
 		return c.nativeProvider(ctx, "antigravity", args[1:])
 	default:
-		err = fmt.Errorf("%w: unknown command %s", model.ErrInvalid, args[0])
+		err = fmt.Errorf("%w: unknown command %s (run marshal --help)", model.ErrInvalid, args[0])
 	}
 	if err != nil {
 		var status exitStatus
@@ -359,7 +359,7 @@ func (c command) doctor(ctx context.Context, args []string) int {
 			verbose = true
 		}
 	}
-	report := doctor.Check(ctx, c.root, doctor.Options{ProbeProviders: probeProviders})
+	report := doctor.Check(ctx, c.root, doctor.Options{ProbeProviders: probeProviders, Shell: true})
 	report.Verbose = verbose
 	if c.json {
 		if err := c.print(report, string(report.Verdict)); err != nil {

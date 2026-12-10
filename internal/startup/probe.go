@@ -374,7 +374,7 @@ func probeHarness(prober Prober) Check {
 		ID: "env.harness", Dimension: DimensionEnvironment, Status: StatusMissing,
 		Required: false, Reason: ReasonHarnessMissing,
 		Summary:      "No supported coding tool was found.",
-		Impact:       "Marshal opens, but no work can run until one is installed. Install one of: claude (Claude Code), codex (OpenAI Codex), opencode (OpenCode) or agy (Antigravity).",
+		Impact:       "Marshal opens, but no work can run until a coding CLI is installed. Install one of: claude (Claude Code), codex (OpenAI Codex), opencode (OpenCode) or agy (Antigravity).",
 		Remedy:       Describe(ReasonHarnessMissing).Remedy,
 		Capabilities: []Capability{CapProviderExecution},
 	}

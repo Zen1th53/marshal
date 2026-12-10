@@ -35,7 +35,7 @@ type Spec struct {
 	Name string
 	// Binary is the executable looked up on PATH.
 	Binary string
-	// InstallHint is the one command Marshal knows that installs the CLI;
+	// InstallHint is the install command or URL Marshal knows for the CLI;
 	// "" when it knows none (the CLI's own install page is then the way).
 	InstallHint string
 	// Harness is the key of the provider's harness profile.
@@ -62,7 +62,7 @@ type Spec struct {
 var specs = []Spec{
 	{ID: "codex", Name: "Codex", Binary: "codex", InstallHint: "npm i -g @openai/codex", Harness: "codex", StateEnv: "CODEX_HOME", StateDefault: ".codex", HistorySubdir: "sessions", CredentialsFile: "auth.json"},
 	{ID: "claude", Name: "Claude", Binary: "claude", Harness: "claude-code", StateEnv: "CLAUDE_CONFIG_DIR", StateDefault: ".claude", HistorySubdir: "projects", CredentialsFile: ".credentials.json"},
-	{ID: "opencode", Name: "OpenCode", Binary: "opencode", Harness: "opencode", StateEnv: "XDG_DATA_HOME", StateEnvSubdir: "opencode", StateDefault: filepath.Join(".local", "share", "opencode")},
+	{ID: "opencode", Name: "OpenCode", Binary: "opencode", InstallHint: "https://opencode.ai", Harness: "opencode", StateEnv: "XDG_DATA_HOME", StateEnvSubdir: "opencode", StateDefault: filepath.Join(".local", "share", "opencode")},
 	{ID: "agy", Name: "Antigravity", Binary: "agy", Harness: "antigravity", Aliases: []string{"antigravity"}, StateDefault: filepath.Join(".gemini", "antigravity-cli"), CredentialsFile: "antigravity-oauth-token"},
 }
 

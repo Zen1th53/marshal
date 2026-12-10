@@ -5,6 +5,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/startup"
 )
 
 func (in v2MarshalIn) readiness() marshal.Readiness {
@@ -59,6 +60,7 @@ func applyReadiness(b *vm.Board, r marshal.Readiness, probed bool) {
 	if r.Blocker == "" {
 		return
 	}
+	r.Blocker = startup.NoProviderBlockerFor(r.Blocker, startup.NoProviderAfterBoard)
 	if b.Top.State == "READY" {
 		b.Top.State, b.Top.StateTone = "YOUR TURN", vm.ToneWarn
 	}

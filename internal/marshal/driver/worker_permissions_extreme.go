@@ -54,14 +54,17 @@ func claudeWorkerArgs(r Request) []string {
 		}
 	}
 	if r.WorkerTestCommand != "" {
-		command := r.WorkerTestCommand
+		commands := []string{r.WorkerTestCommand}
 		if r.Manual {
+			// Expanded absolute form, saved ~ spelling and $HOME spelling, like agy.
 			home, _ := os.UserHomeDir()
-			if forms := marshal.WorkerTestCommandForms(command, home); len(forms) != 0 {
-				command = forms[0]
+			if forms := marshal.WorkerTestCommandForms(r.WorkerTestCommand, home); len(forms) != 0 {
+				commands = forms
 			}
 		}
-		allow = append(allow, "Bash("+command+":*)")
+		for _, command := range commands {
+			allow = append(allow, "Bash("+command+":*)")
+		}
 	}
 	for _, prefix := range workerBuildCommands {
 		allow = append(allow, "Bash("+prefix+":*)")

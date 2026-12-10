@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/startup"
 	"github.com/Zen1th53/marshal/internal/store"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -86,6 +87,16 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 	}
 	for _, p := range v2ProviderOrder {
 		in.Checks[p] = rt.ProviderCheckSnapshot(p)
+		// The provider check read signed in after every failure it knows of
+		// (a failure is newer evidence): the Board's own marks are stale, so
+		// they go and cannot return.
+		if in.Checks[p].Auth.Status == app.AuthStatusSignedIn && in.Checks[p].Auth.IsFresh(usage.FreshFor, now) {
+			delete(signedOut, p)
+			w.providerAnswered(p)
+			if obs, ok := GetAuthPreflightObservation(p, 0); ok && obs.Status == "NOT_SIGNED_IN" && obs.ObservedAt.Before(in.Checks[p].Auth.ObservedAt) {
+				continue
+			}
+		}
 		if obs, ok := GetAuthPreflightObservation(p, 0); ok {
 			switch obs.Status {
 			case "NOT_SIGNED_IN":
@@ -626,7 +637,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 	if in.Probed {
 		verdict := in.readiness()
 		if verdict.Blocker != "" {
-			add(vm.Check{Mark: "bad", Label: "Readiness", Text: verdict.Blocker, Tag: "action"})
+			add(vm.Check{Mark: "bad", Label: "Readiness", Text: startup.NoProviderBlockerFor(verdict.Blocker, startup.NoProviderAfterReadiness), Tag: "action"})
 		}
 		guaranteeMark := "ok"
 		if verdict.NeedsConfirmation {
@@ -702,7 +713,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		return v2Count(r, in, limits, globalCap)
 	}
 	if installed == 0 {
-		add(vm.Check{Mark: "bad", Label: "Workers", Text: "no provider CLI is installed", Tag: "install", Hint: "install claude, codex, agy or opencode, then press v"})
+		add(vm.Check{Mark: "bad", Label: "Workers", Text: "no provider CLI is installed", Tag: "install", Hint: "install claude, codex, agy or opencode, then wait a moment: this page checks again by itself"})
 	}
 
 	// Platform: the confinement refusal a worker would stop on.

@@ -650,7 +650,7 @@ func FromBoard(b vm.Board) Frame {
 			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
 	}
 	for _, t := range b.Tasks {
-		f.Tasks = append(f.Tasks, Task{ManualAttempts: t.ManualAttempts, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: t.Note, Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)})
+		f.Tasks = append(f.Tasks, Task{ManualAttempts: t.ManualAttempts, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)})
 	}
 	for _, w := range b.Workers {
 		row := Worker{Provider: w.Provider, Glyph: w.Glyph, LeftPct: w.LeftPct, Tag: w.Tag, TagTone: string(w.TagTone),
@@ -662,7 +662,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Workers = append(f.Workers, row)
 	}
 	for _, e := range b.Activity {
-		f.Activity = append(f.Activity, Event{At: stamp(e.At), Kind: e.Kind, Text: e.Text, Tone: string(e.Tone), Count: e.Count, Last: stamp(e.Last)})
+		f.Activity = append(f.Activity, Event{At: stamp(e.At), Kind: e.Kind, Text: redaction.Private(e.Text), Tone: string(e.Tone), Count: e.Count, Last: stamp(e.Last)})
 	}
 	for _, s := range b.Steps.Items {
 		f.Steps.Items = append(f.Steps.Items, Step{At: stamp(s.At), Kind: s.Kind, Text: s.Text})

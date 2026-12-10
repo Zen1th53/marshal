@@ -169,6 +169,7 @@ func (r *Runtime) refreshAgySignin(ctx context.Context, now time.Time) {
 		agySigninKeepaliveState.lastSuccess = now
 		agySigninKeepaliveState.Unlock()
 		clearAgySigninExpiryEpisode()
+		r.noteProviderSessionSucceeded("agy")
 		r.recordAgySigninRefresh(ctx, true, "")
 		return
 	}

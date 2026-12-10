@@ -14,7 +14,13 @@ import (
 // migrated underneath it. Reading the ledger does not create migration tables.
 func migrateRuntimeStore(ctx context.Context, database *store.Store, ownsLifecycle bool) error {
 	if ownsLifecycle {
-		return database.Migrate(ctx)
+		if err := database.Migrate(ctx); err != nil {
+			return err
+		}
+		// Freeze legacy accepted rules before this binary's first memory write.
+		// An error is ignored so Marshal opens; the final check retries and fails closed.
+		_ = database.FreezeAcceptedRuleStanding(ctx)
+		return nil
 	}
 	return verifyAttachedRuntimeSchema(ctx, database)
 }

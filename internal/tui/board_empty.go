@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/viewdata"
 )
@@ -208,6 +209,12 @@ func (w *Workspace) openChatFromBoard(ctx context.Context) {
 			w.focusChatFromBoard(ctx)
 			return
 		}
+	}
+	// With no coding CLI at all there is nothing to open: say what every
+	// other place says, not the missing binary of the documented first choice.
+	if ctx.Err() == nil && len(installedNeutralProviders(ctx)) == 0 {
+		w.setOutput(marshal.NoProviderBlocker, true)
+		return
 	}
 	keys := w.typing.keys
 	finish := func(err error) {

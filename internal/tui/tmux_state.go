@@ -9,6 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 func taskNativeWaiting(runs []execution.ExecutionRun, project, plan string, version int64, taskID string, boundRun ...string) bool {
@@ -126,7 +127,7 @@ func taskExitAnnouncement(taskID string, attempt int, approvalID string, waiting
 	case (err != nil || failed) && authMessage != "":
 		return "failed", label + " failed: " + authMessage
 	case err != nil:
-		return "failed", label + " failed: " + err.Error()
+		return "failed", label + " failed: " + redaction.Private(err.Error())
 	case failed:
 		return "failed", label + " failed."
 	}

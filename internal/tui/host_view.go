@@ -420,7 +420,7 @@ func (v boardVisual) hostMem(s hostSnapshot, w int) []string {
 	out := []string{v.title("MEMORY", fmt.Sprintf("%.1f / %.0f GiB used · %.1f available", used, total, avail), false, w)}
 	pct := used / total * 100
 	col := "working"
-	if pct > 85 {
+	if hostwatch.DefaultPolicy().MemoryLow(last.MemTotalBytes, last.MemAvailableBytes) {
 		col = "failed"
 	}
 	out = append(out, v.gauge(PadCell("ram", 8), used, total, col, nil, fmt.Sprintf("%.0f%%", pct), w))
@@ -585,7 +585,7 @@ func (s hostSnapshot) policyRows() []hostPolicyRow {
 	}
 	rows = append(rows, disk)
 
-	mem := hostPolicyRow{rule: fmt.Sprintf("available < %s GiB", trimFloat(p.MemAvailableThresholdGiB)), action: "notice in footer and log"}
+	mem := hostPolicyRow{rule: memRuleText(p, last, ok), action: "notice in footer and log"}
 	if ok && last.MemAvailableBytesKnown {
 		mem.state = state(ruleMemory, false)
 		mem.now = fmt.Sprintf("%.1f GiB", gibF(last.MemAvailableBytes))
@@ -682,4 +682,14 @@ func (v boardVisual) hostLog(s hostSnapshot, w, n int) []string {
 		out = append(out, v.fg("dim", PadCell("  nothing yet", w)))
 	}
 	return out
+}
+
+// memRuleText states the memory rule for this machine: the GiB threshold, or a
+// tenth of the machine's memory when that is smaller.
+func memRuleText(p hostwatch.Policy, last hostwatch.Sample, ok bool) string {
+	var total uint64
+	if ok && last.MemTotalBytesKnown {
+		total = last.MemTotalBytes
+	}
+	return fmt.Sprintf("available < %s GiB", trimFloat(math.Round(gibF(p.MemAvailableThresholdBytes(total))*10)/10))
 }

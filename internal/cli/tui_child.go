@@ -20,7 +20,7 @@ func tuiChildPaths(root string) (string, string) {
 
 // prepareTUIChild captures stderr and the actual child's status, rather than
 // tmux attach's status (which is zero even when the pane failed). The shell
-// records status before the pane exits, so attach returning after [exited]
+// records status before the pane exits, so tmux attach returning
 // cannot race the report. Keep it across detach for the next attachment.
 // The shell's own stderr is closed after the arguments are read: a child ended
 // by a signal would otherwise make the shell print "Killed" or "Terminated"
@@ -151,7 +151,7 @@ func readTUIChildResult(root, instance, reasonPath, statusPath string, attachErr
 		exitErr = fmt.Errorf("MARSHAL TUI child exited with status %d in %q; run `marshal doctor` for details", code, root)
 	}
 	if !bugreport.FailedTUIChildExit(code) {
-		return fmt.Errorf("Marshal stopped (status %d). Your work is kept. Run `marshal tui` here to start again.", code), true
+		return fmt.Errorf("Marshal stopped (status %d). Your work is kept. Run `marshal` here to start again.", code), true
 	}
 	failure := reportableTUIChild(code, reason, exitErr)
 	failure.ProjectRoot = root

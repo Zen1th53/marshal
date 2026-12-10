@@ -182,6 +182,9 @@ func (s *MarshalService) verifyWithCheckerFailover(ctx context.Context, runID st
 			captureStage = true
 			err = s.captureIndependentVerification(ctx, runID, run, head, session)
 		}
+		if err == nil && chosen != "" && rt != nil {
+			rt.noteProviderSessionSucceeded(chosen)
+		}
 		if err == nil || chosen == "" || ctx.Err() != nil || tries >= len(MarshalProviders()) {
 			return session, binding, captureStage, err
 		}

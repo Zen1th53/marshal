@@ -695,6 +695,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if v.planning || v.goalGiven {
 		v.milestone = w.milestone.Load()
 	}
+	if r, ok := w.executionReadiness(); ok && r.Blocker != "" {
+		v.readinessWaits = true
+	}
 	v.gates, v.gateArmed = w.ownerGates(state.Marshal), w.gateArmed()
 	v.ask = w.currentAsk()
 	v.req = w.currentReq()

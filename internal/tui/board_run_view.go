@@ -877,6 +877,9 @@ func inboxPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	out := []pageLine{v.section("FROM YOU")}
 	if b.NowLine.FromYou == "" {
 		out = append(out, v.dimLine("nothing"))
+	} else if slices.Contains(b.Inbox.Lines, b.NowLine.FromYou) {
+		// The queue below already holds this sentence: it is said once.
+		out = append(out, v.dimLine("queued below"))
 	} else {
 		out = append(out, wrapLine(b.NowLine.FromYou))
 	}
@@ -899,7 +902,7 @@ func inboxPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		line.id = fmt.Sprintf("inbox:%d:%s", i, l)
 		out = append(out, line)
 	}
-	if b.Inbox.Next != "" {
+	if b.Inbox.Next != "" && !slices.Contains(b.Inbox.Lines, b.Inbox.Next) && b.Inbox.Next != b.NowLine.FromYou {
 		out = append(out, pageLine{text: "next: " + b.Inbox.Next, fill: func(w int) []string {
 			return []string{v.fg("dim", "next ") + Truncate(b.Inbox.Next, max(1, w-5))}
 		}})
@@ -1115,7 +1118,11 @@ func readinessResetClock(at, now time.Time) string {
 // hostText is the host's state with the keys that reach more: 2 the Host
 // view, F10 the update, F6 what MCP failed on.
 func hostText(s vm.System) string {
-	parts := []string{fmt.Sprintf("cpu %d%% · memory %d%% · disk %d%% · %d°C (2)", s.CPUPct, s.MemPct, s.DiskPct, s.TempC)}
+	temp := "temp n/a"
+	if s.TempC >= 0 {
+		temp = fmt.Sprintf("%d°C", s.TempC)
+	}
+	parts := []string{fmt.Sprintf("cpu %d%% · memory %d%% · disk %d%% · %s (2)", s.CPUPct, s.MemPct, s.DiskPct, temp)}
 	if s.ThermalGuard {
 		g := "thermal guard"
 		if s.ThermalCap > 0 {

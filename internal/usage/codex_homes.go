@@ -2,6 +2,7 @@ package usage
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -163,6 +164,47 @@ func CodexHomeByLabel(homes []CodexHome, label string) (CodexHome, bool) {
 		}
 	}
 	return CodexHome{}, false
+}
+
+// ResolveCodexHome accepts a listed label or an existing path to a listed home.
+// Labels take precedence because they can look like paths.
+func ResolveCodexHome(homes []CodexHome, userHome, value string) (CodexHome, error) {
+	value = strings.TrimSpace(value)
+	if home, ok := CodexHomeByLabel(homes, value); ok {
+		return home, nil
+	}
+	path := value
+	prefix, rel, _ := strings.Cut(value, "/")
+	switch prefix {
+	case "~", "$HOME", "${HOME}":
+		if userHome == "" {
+			return CodexHome{}, errors.New("Marshal could not find your home directory to expand the Codex home path.")
+		}
+		path = userHome + string(filepath.Separator) + rel
+	}
+	if !filepath.IsAbs(path) {
+		return CodexHome{}, errors.New("Use a Codex home label from the Team view, an absolute path, or a path starting with ~/ or $HOME/.")
+	}
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return CodexHome{}, errors.New("The Codex home path does not exist.")
+	}
+	if err != nil {
+		return CodexHome{}, errors.New("Marshal could not access the Codex home path.")
+	}
+	if !info.IsDir() {
+		return CodexHome{}, errors.New("The Codex home path must point to a directory.")
+	}
+	dir, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return CodexHome{}, errors.New("Marshal could not resolve the Codex home path.")
+	}
+	for _, home := range homes {
+		if home.Dir == dir {
+			return home, nil
+		}
+	}
+	return CodexHome{}, errors.New("The directory is not a listed Codex home. Choose a Codex home shown in the Team view.")
 }
 
 // uniqueLabel is label, or label with " (2)", " (3)" … when a listed home

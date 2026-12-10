@@ -164,7 +164,17 @@ func (s *Server) readPage(id string) (pageClaims, bool) {
 
 // plain is text for the page: redacted, trimmed and capped.
 func plain(text string, max int) string {
-	text = strings.TrimSpace(redaction.RedactAll(strings.ToValidUTF8(text, "?")))
+	text = strings.TrimSpace(redaction.Private(strings.ToValidUTF8(text, "?")))
+	if r := []rune(text); len(r) > max {
+		return string(r[:max]) + "…"
+	}
+	return text
+}
+
+// plainCode is the owner's own code diff for the page: not masked, but
+// trimmed, made valid UTF-8 and capped like plain.
+func plainCode(text string, max int) string {
+	text = strings.TrimSpace(strings.ToValidUTF8(text, "?"))
 	if r := []rune(text); len(r) > max {
 		return string(r[:max]) + "…"
 	}
@@ -346,7 +356,7 @@ func (s *Server) serveDetailsPage(w http.ResponseWriter, q *http.Request, src *D
 			s.detailsFail(w, http.StatusServiceUnavailable, "The diff could not be read.")
 			return
 		}
-		out := DiffReply{Text: plain(part.Text, diffPageChars), Note: plain(part.Note, DetailChars)}
+		out := DiffReply{Text: plainCode(part.Text, diffPageChars), Note: plain(part.Note, DetailChars)}
 		if part.Next != "" {
 			out.Next = s.signPage(pageClaims{Scope: scope, Kind: "diff", Subject: c.Subject, Cursor: part.Next})
 		}

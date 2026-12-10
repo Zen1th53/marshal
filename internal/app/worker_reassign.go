@@ -97,9 +97,6 @@ const providerLimitWindow = time.Hour
 // noteProviderLimit records that provider reported its own quota or rate
 // limit; it returns false when the text names no such limit.
 func (r *Runtime) noteProviderLimit(provider, text string) bool {
-	if isProviderAuthFailure(text) {
-		r.NoteProviderAuthFailure(provider)
-	}
 	reason := providerLimitReason([]byte(text))
 	if r == nil || provider == "" || reason == "" {
 		return false
@@ -278,6 +275,22 @@ func (r *Runtime) enabledRoleProviders(ctx context.Context, s *MarshalService) [
 
 var reviewModelRejection = regexp.MustCompile(`(?i)\b(?:unsupported model|(?:invalid|unsupported)_model|model_(?:not_found|not_supported)|model(?: [^\r\n]{1,100})? (?:not supported|not available|not found|does not exist))\b`)
 
+// reviewLaunchAuthFailure reports whether err is the review CLI's own failure
+// to authenticate: its launch error and stderr only. The reviewer's findings
+// and stdout are never read.
+func reviewLaunchAuthFailure(err error) bool {
+	var launch *cliLaunchFailure
+	if !errors.As(err, &launch) {
+		return false
+	}
+	code := 0
+	var exit *exec.ExitError
+	if errors.As(launch.cause, &exit) {
+		code = exit.ExitCode()
+	}
+	return isProviderAuthFailure(cliOwnFailureText(launch.cause, code, launch.stderr))
+}
+
 // reviewProviderFault recognizes provider failures to run a review and
 // returns a short reason for the fallback.
 func (r *Runtime) reviewProviderFault(provider string, err error) (string, bool) {
@@ -287,7 +300,7 @@ func (r *Runtime) reviewProviderFault(provider string, err error) (string, bool)
 	text := err.Error()
 	lower := strings.ToLower(text)
 	switch {
-	case isProviderAuthFailure(text):
+	case reviewLaunchAuthFailure(err):
 		r.NoteProviderAuthFailure(provider)
 		return "authentication required", true
 	case reviewModelRejection.MatchString(text):
@@ -336,6 +349,9 @@ func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, ma
 			}
 		}
 		review, err := turn(provider)
+		if err == nil && r != nil {
+			r.noteProviderSessionSucceeded(provider)
+		}
 		if err == nil || !providerLimitFallback || r == nil || ctx.Err() != nil || slices.Contains(tried, provider) {
 			return review, provider, err
 		}
