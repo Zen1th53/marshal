@@ -41,6 +41,95 @@ func settingsWorkspace(t *testing.T) (*store.Store, *Workspace) {
 	return rt.Store(), w
 }
 
+func TestWorkerTestCommandSettingsCommand(t *testing.T) {
+	st, w := settingsWorkspace(t)
+	const command = "/opt/test/vmtest  --local"
+	out, err := NewCommandHandler(w).Handle(t.Context(), "/marshal settings worker-test-command "+command)
+	record, readErr := st.GetMarshalSettings(t.Context(), w.projectID)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if settingscatalog.EditionLabel == "governed" {
+		if err == nil || record.Revision != 0 || record.Value.WorkerTestCommand != "" {
+			t.Fatalf("governed settings changed: %q, %v, %+v", out, err, record)
+		}
+		return
+	}
+	if err != nil || record.Revision != 1 || record.Value.WorkerTestCommand != command {
+		t.Fatalf("settings command did not save the prefix: %q, %v, %+v", out, err, record)
+	}
+}
+
+func TestWorkerTestCommandClearAndQuotedPath(t *testing.T) {
+	st, w := settingsWorkspace(t)
+	h := NewCommandHandler(w)
+	const prefix = "/marshal settings worker-test-command"
+	const quoted = `"/opt/test tools/vmtest" --local`
+	for _, input := range []string{"", ` ""`} {
+		out, err := h.Handle(t.Context(), prefix+" "+quoted)
+		if settingscatalog.EditionLabel == "governed" {
+			if err == nil {
+				t.Fatal("governed accepted the setting")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(out, err)
+		}
+		saved, err := st.GetMarshalSettings(t.Context(), w.projectID)
+		if err != nil || saved.Value.WorkerTestCommand != quoted {
+			t.Fatal("quoted path was not saved", err)
+		}
+		if out, err = h.Handle(t.Context(), prefix+input); err != nil {
+			t.Fatal(out, err)
+		}
+		cleared, err := st.GetMarshalSettings(t.Context(), w.projectID)
+		if err != nil || cleared.Value.WorkerTestCommand != "" || cleared.Revision != saved.Revision+1 {
+			t.Fatal("clear did not persist", err)
+		}
+	}
+}
+
+func TestWorkerTestCommandInboxMasksValues(t *testing.T) {
+	_, w := settingsWorkspace(t)
+	h := NewCommandHandler(w)
+	const prefix = "/marshal settings worker-test-command "
+	const fixture = "/home/test-owner/vmtest --email=owner@example.test --token=fixture-value"
+	for _, command := range []string{fixture, `""`} {
+		_, err := h.Handle(t.Context(), prefix+command)
+		if settingscatalog.EditionLabel == "governed" {
+			if err == nil {
+				t.Fatal("governed accepted the setting")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if settingscatalog.EditionLabel == "governed" {
+		return
+	}
+	inbox, err := openMarshalInbox(w.providerRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(inbox.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"[empty] → [configured]", "[configured] → [empty]"} {
+		if !strings.Contains(string(data), "worker-test-command changed "+want) {
+			t.Fatal("inbox missing masked change", want)
+		}
+	}
+	for _, fragment := range []string{"/home/test-owner", "owner@example.test", "fixture-value"} {
+		if strings.Contains(string(data), fragment) {
+			t.Fatal("inbox contains a raw command fragment")
+		}
+	}
+}
+
 func TestSettingsViewShowsLocksAndActor(t *testing.T) {
 	rows := append(settingscatalog.Rows(marshal.DefaultSettings(), 0), settingscatalog.PolicyRows()...)
 	text := formatSettingsView(rows, []store.SettingChange{{Revision: 1, Key: "control", Old: "free", New: "strict", Actor: "Marshal", At: time.Now()}})
@@ -103,6 +192,9 @@ func TestCatalogueEveryKeyResolvesStoreOverrideAndFailedWrite(t *testing.T) {
 		if d.Key == "failover-order" {
 			value = "claude,codex"
 		}
+		if d.Key == "worker-test-command" {
+			value = "/opt/test/vmtest --local"
+		}
 		if _, err = w.marshalSettings(t.Context(), []string{d.Key, value}); err != nil {
 			t.Fatal(d.Key, err)
 		}
@@ -114,6 +206,9 @@ func TestCatalogueEveryKeyResolvesStoreOverrideAndFailedWrite(t *testing.T) {
 		invalid := "invalid"
 		if d.Key == "failover-order" {
 			invalid = "unknown"
+		}
+		if d.Key == "worker-test-command" {
+			invalid = "vmtest; other-command"
 		}
 		if _, err = w.marshalSettings(t.Context(), []string{d.Key, invalid}); err == nil {
 			t.Fatal("invalid accepted", d.Key)

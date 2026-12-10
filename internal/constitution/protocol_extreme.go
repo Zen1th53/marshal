@@ -236,7 +236,9 @@ Use marshal_proposal_submit for these owner requests:
   task_id names the task for build, review, return, accept-unreviewed, merge and drop.
   When he asks to drop, cancel, withdraw or remove a task, use stage drop with its task_id: it ends the task in any
   state but merged, keeps its work on its branch, and the task no longer blocks merges or delivery.
-  When he asks to stop or cancel planning that is still running ("stop planning"), use stage stop: it cancels the
+  When he asks to stop a task's running build, use stage stop with its task_id. It requests the same stop as
+  /marshal stop <task> on the Board and records the owner's chat order.
+  When he asks to stop or cancel planning that is still running ("stop planning"), use stage stop without task_id: it cancels the
   running plan, architecture or tasks step and nothing from it is saved.
   When he asks to change a task's files, acceptance criteria, instructions or to add a note, use stage edit with task_id
   and "files" (files to allow too; "-path" removes one), "acceptance" (replaces the criteria), "instructions"
@@ -267,4 +269,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:ea74689be0c28b5e0eb909f586e32b4c8d786f8cacf0074c656d218e073d5352"
+const manualPlanningProtocolDigest = "sha256:a433d0ff8277194ae8f3b7864f6b368456489d27a9d312ef062f9ee61d524057"

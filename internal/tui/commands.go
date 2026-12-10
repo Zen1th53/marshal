@@ -313,7 +313,9 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		if len(parts) > 1 && strings.EqualFold(parts[1], "import") {
 			return h.ws.marshalImport(ctx, marshalImportArgs(rawLine))
 		}
-		if len(parts) > 3 && strings.EqualFold(parts[1], "settings") && parts[2] == settingscatalog.CodexHomeKey {
+		if len(parts) >= 3 && strings.EqualFold(parts[1], "settings") &&
+			(len(parts) > 3 && parts[2] == settingscatalog.CodexHomeKey ||
+				settingscatalog.EditionLabel == "default" && strings.EqualFold(parts[2], settingscatalog.WorkerTestCommandKey)) {
 			value := strings.TrimSpace(line)
 			for _, part := range parts[:3] {
 				value = strings.TrimSpace(strings.TrimPrefix(value, part))

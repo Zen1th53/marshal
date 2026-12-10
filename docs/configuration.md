@@ -96,6 +96,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `opencode-limit` | workers | `4` | next run | Approved and running settings keep their snapshot. |
 | `global-cap` | workers | `12` | next run | Approved and running settings keep their snapshot. |
 | `failover-order` | string | `codex,claude,agy,opencode` | next admission | Controls provider failover order for new dispatches, reassignments and quota failovers. |
+| `worker-test-command` | text | `none` | next run | Test command prefix for Manual workers, followed by the package and test regex. Quote executable paths containing spaces. Omit the value or enter two double quotes to clear it. |
 | `infra-retry-limit` | attempts | `6` | next run | Approved and running settings keep their snapshot. Zero makes infrastructure retries unlimited; blank restores 6. |
 | `infra-failover-streak` | failures | `2` | next run | Approved and running settings keep their snapshot. Zero disables failure-streak cooldown; blank restores 2. |
 | `infra-cooldown-seconds` | seconds | `600` | next run | Approved and running settings keep their snapshot. Zero disables provider cooldown after failure streaks; blank restores 600 seconds. |

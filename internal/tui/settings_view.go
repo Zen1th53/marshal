@@ -49,6 +49,7 @@ func formatSettingsView(rows []settingscatalog.Row, changes []store.SettingChang
 }
 
 func settingChangeNotice(c store.SettingChange) string {
+	c = c.ForAudit()
 	applies := c.Applies
 	if applies == "" {
 		applies = "next run"

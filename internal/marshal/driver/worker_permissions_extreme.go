@@ -51,6 +51,9 @@ func claudeWorkerArgs(r Request) []string {
 			allow = append(allow, "Bash("+cmd+")", "Bash("+cmd+":*)")
 		}
 	}
+	if r.WorkerTestCommand != "" {
+		allow = append(allow, "Bash("+r.WorkerTestCommand+":*)")
+	}
 	for _, prefix := range workerBuildCommands {
 		allow = append(allow, "Bash("+prefix+":*)")
 	}
@@ -154,8 +157,24 @@ func agyWorkerArgs(r Request) []string {
 			allow = append(allow, "command("+cmd+")", "command("+cmd+" *)")
 		}
 	}
+	if r.WorkerTestCommand != "" {
+		allow = append(allow, "command("+r.WorkerTestCommand+" *)")
+	}
 	for _, prefix := range workerBuildCommands {
 		allow = append(allow, "command("+prefix+")", "command("+prefix+" *)")
+	}
+	if r.Manual {
+		// Bare branch lists branches. A prefix rule here would also allow
+		// creating or deleting them.
+		allow = append(allow, "command(git branch)")
+		prefixes := []string{"git branch --list", "git branch --show-current", "git grep", "git -C . status", "git rev-parse", "git ls-files", "git show-ref"}
+		for _, prefix := range prefixes {
+			allow = append(allow, "command("+prefix+")", "command("+prefix+" *)")
+		}
+		if tree := filepath.Clean(r.Worktree); filepath.IsAbs(tree) && filepath.Dir(tree) != tree {
+			dir := filepath.ToSlash(tree) + "/"
+			allow = append(allow, "read_file("+dir+")", "write_file("+dir+")")
+		}
 	}
 	allow = slices.Compact(allow)
 	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"allow": allow}})

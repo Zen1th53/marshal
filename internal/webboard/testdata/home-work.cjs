@@ -295,6 +295,24 @@ test('Work says merged work waits on the integration branch until the run is del
   assert.equal(p.get('work-merged-note').hidden, true);
 });
 
+test('Home renders one earlier-run summary and Work labels the last run read-only', () => {
+  const p = page();
+  const frame = firstRunFrame();
+  p.get('la-rows').closest = () => ({ hidden: false });
+  frame.lastRun = true;
+  frame.nowLine.manualDelivered = true;
+  frame.nowLine.work = 'Last run: 1 of 1 tasks merged · delivered to main';
+  frame.nowLine.earlierRuns = '3 earlier runs · 3 tasks merged';
+  p.renderHome(frame);
+  assert.equal(p.get('earlier-runs').hidden, false);
+  assert.equal(p.get('earlier-runs').textContent, frame.nowLine.earlierRuns);
+  p.renderWork(frame);
+  assert.equal(p.get('work-sum').textContent, frame.nowLine.work + ' · read-only');
+  delete frame.nowLine.earlierRuns;
+  p.renderHome(frame);
+  assert.equal(p.get('earlier-runs').hidden, true);
+});
+
 test('Home hides empty first-run panels and reports live workers for an active run', () => {
   const p = page();
   const frame = firstRunFrame();

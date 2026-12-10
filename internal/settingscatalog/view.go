@@ -2,6 +2,8 @@ package settingscatalog
 
 import "time"
 
+const WorkerTestCommandKey = "worker-test-command"
+
 // Change is a durable settings receipt.
 type Change struct {
 	Scope    string    `json:"scope,omitempty"`
@@ -13,6 +15,22 @@ type Change struct {
 	New      string    `json:"new"`
 	Actor    string    `json:"actor"`
 	At       time.Time `json:"at"`
+}
+
+// ForAudit keeps the presence of a test command without exposing its path or arguments.
+func (c Change) ForAudit() Change {
+	if c.Key == WorkerTestCommandKey {
+		c.Old = workerTestCommandState(c.Old)
+		c.New = workerTestCommandState(c.New)
+	}
+	return c
+}
+
+func workerTestCommandState(value string) string {
+	if value == "" || value == "[empty]" {
+		return "[empty]"
+	}
+	return "[configured]"
 }
 
 type Snapshot struct {

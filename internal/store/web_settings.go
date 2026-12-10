@@ -181,6 +181,16 @@ func (s *Store) RefuseWebSetting(ctx context.Context, i WebIntent, code string) 
 
 // ApplyWebSetting commits the local effect, audit facts and terminal receipt together.
 func (s *Store) ApplyWebSetting(ctx context.Context, i WebIntent) (WebReceipt, error) {
+	return s.applyWebSetting(ctx, i, "Saved; applies at the next admission or run.")
+}
+
+// ApplyWebSettingForManualBuild records next-build timing for a setting
+// the owner surface has checked against the current standalone Manual run.
+func (s *Store) ApplyWebSettingForManualBuild(ctx context.Context, i WebIntent) (WebReceipt, error) {
+	return s.applyWebSetting(ctx, i, "Saved. It applies to the next build of the current Manual run.")
+}
+
+func (s *Store) applyWebSetting(ctx context.Context, i WebIntent, result string) (WebReceipt, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return WebReceipt{}, err
@@ -228,7 +238,7 @@ func (s *Store) ApplyWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 	if err != nil {
 		return WebReceipt{}, err
 	}
-	r := WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: next, Effects: []string{i.Key}, Result: "Saved; applies at the next admission or run."}
+	r := WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: next, Effects: []string{i.Key}, Result: result}
 	raw, _ := json.Marshal(r)
 	_, err = tx.ExecContext(ctx, `UPDATE web_settings_actions SET status='applied',receipt=? WHERE project_id=? AND owner=? AND request_id=?`, string(raw), i.ProjectID, i.Owner, i.RequestID)
 	if err != nil {

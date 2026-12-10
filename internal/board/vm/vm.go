@@ -148,6 +148,7 @@ type NowLine struct {
 	DeliveryBranch string
 	Marshal        string
 	Work           string
+	EarlierRuns    string
 	FromYou        string
 	FromYouOK      bool // true: nothing needed (green); false: owner action (yellow)
 	// ChatAsked is set when FromYou is the Marshal's question in its chat:

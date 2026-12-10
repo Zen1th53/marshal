@@ -1347,6 +1347,17 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 		handled = false
 	}
 	w.chat.mu.Unlock()
+	if send != "" {
+		if reply, handled, err := w.continueManualChat(ctx, send); handled {
+			w.nativeChatSendFailed(tr)
+			if err != nil {
+				w.chatNote(chat.Error, err.Error())
+			} else {
+				w.chatNote(chat.Note, reply)
+			}
+			return true
+		}
+	}
 	if send != "" && tr != nil {
 		w.startBackground(ctx, func(ctx context.Context) {
 			turn := chattransport.NewTurn(send)

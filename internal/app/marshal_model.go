@@ -1008,10 +1008,15 @@ func marshalRoleTurnTimeout() time.Duration {
 func (s *MarshalService) manualBuildLimit(ctx context.Context) time.Duration {
 	if s != nil && s.Store != nil {
 		if rec, err := s.Store.GetMarshalSettings(ctx, s.ProjectID); err == nil {
-			if n := rec.Value.EffectiveManualBuildMinutes(); n > 0 {
-				return time.Duration(n) * time.Minute
-			}
+			return manualBuildLimitFor(rec.Value)
 		}
+	}
+	return manualBuildLimitFor(marshal.Settings{})
+}
+
+func manualBuildLimitFor(settings marshal.Settings) time.Duration {
+	if n := settings.EffectiveManualBuildMinutes(); n > 0 {
+		return time.Duration(n) * time.Minute
 	}
 	if value := strings.TrimSpace(os.Getenv(marshalRoleTurnTimeoutEnv)); value != "" {
 		if d, err := time.ParseDuration(value); err == nil && d > 0 {
