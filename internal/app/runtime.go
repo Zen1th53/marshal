@@ -2513,7 +2513,9 @@ func (r *Runtime) Memory() *MemoryService { return r.memoryService }
 
 // Marshal exposes the project Marshal service.
 func (r *Runtime) Marshal() *MarshalService {
-	if r == nil {
+	if r == nil || r.store == nil {
+		// A runtime without a store (closed, or not opened yet) has no
+		// Marshal service; a background refresh may still ask.
 		return nil
 	}
 	project, err := r.store.Project(context.Background())
