@@ -2601,8 +2601,8 @@
     },
     {
       "path": "internal/app/handin_retry_extreme_test.go",
-      "sha256": "8f04d864345ecf22dae3adc05c942d534e635569222a609a5521a9cda735a92a",
-      "bytes": 3787
+      "sha256": "660cccce5e486a8ab98c62440d0f24e323c945cfe7e8b625ce3c3eade251a15f",
+      "bytes": 4212
     },
     {
       "path": "internal/app/handoff_compiler_test.go",
@@ -9791,8 +9791,8 @@
     },
     {
       "path": "internal/marshal/driver/driver.go",
-      "sha256": "5cb87334c600c162d6e512a53b77cffc09f6d517406faa8c0223a94c06680a15",
-      "bytes": 23047
+      "sha256": "6827e8ee6fcb5b60525d8ec5ddc7e83e73c8bdf58ca10439b79c230dab0a940c",
+      "bytes": 23640
     },
     {
       "path": "internal/marshal/driver/driver_test.go",
@@ -21916,7 +21916,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "8ab78f2cd8136ff7388da6f1dc1e64a8cc9626f6164aa8a7816cf4c83300d7df",
+      "sha256": "063dfcc2732e7bfbcda44a97c01799e539279f57de5249bf7b2c984353f50dc5",
       "bytes": 665583
     },
     {
