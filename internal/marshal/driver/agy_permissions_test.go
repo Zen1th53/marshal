@@ -137,3 +137,19 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 		}
 	}
 }
+
+// A Manual agy worker is launched in the CLI's default mode: accept-edits
+// denies a command that must run outside the CLI's sandbox even when an
+// allow rule names it, which denied the project's own test command.
+func TestManualAgyLaunchesWithoutAcceptEdits(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	manual := Agy("agy").Args(Request{Manual: true, Worktree: filepath.Join(home, "task"), Brief: "Do the task"})
+	auto := Agy("agy").Args(Request{Worktree: filepath.Join(home, "task"), Brief: "Do the task"})
+	if !slices.Contains(auto, "accept-edits") {
+		t.Fatalf("Auto launch lost accept-edits: %q", auto)
+	}
+	if marshal.ManualSafeguardsOptional == slices.Contains(manual, "accept-edits") {
+		t.Fatalf("Manual launch mode is wrong for this edition: %q", manual)
+	}
+}

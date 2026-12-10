@@ -91,7 +91,16 @@ func Agy(binary string) Native {
 			prompt += " Use your own file and search tools (view_file, list_dir, find_by_name, and grep_search) instead of rg, find, sed, or awk."
 			prompt += " If a shell command is denied, continue with your file tools and finish the task."
 		}
-		args := append([]string{"-p", prompt, "--output-format", "stream-json", "--mode", "accept-edits"}, agyWorkerArgs(r)...)
+		args := []string{"-p", prompt, "--output-format", "stream-json"}
+		if !(r.Manual && marshal.ManualSafeguardsOptional) {
+			// accept-edits denies any command the CLI must run outside its
+			// own sandbox, even one an allow rule names (a test helper
+			// outside the worktree, for example). A Manual worker gets
+			// read and write rules for its worktree instead, so the
+			// default mode edits files and honours the allow rules.
+			args = append(args, "--mode", "accept-edits")
+		}
+		args = append(args, agyWorkerArgs(r)...)
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
 		}
