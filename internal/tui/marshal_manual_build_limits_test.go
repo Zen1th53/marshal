@@ -110,6 +110,77 @@ func TestBrowserComposerContinueLiftsManualTaskWallPause(t *testing.T) {
 	assertTaskWallPauseAfterContinue(t, w, s)
 }
 
+func TestBoardDoesNotCountChatBuildWaitingForAdmission(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional {
+		t.Skip("only default-edition Manual chat queues builds")
+	}
+	w, rt := receiptTestWorkspace(t, "chat-build-admission")
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	ctx, err := w.manualOwner(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := rt.MarshalWired(app.MarshalWiring{Provider: "claude", Approver: func(context.Context, string, string) (string, error) {
+		return "owner", nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
+		return constitution.RuntimeState{AuthorizedActor: true, HarnessGovernance: constitution.GovernanceUnverified}, nil
+	}
+	bin := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	service.Drivers["claude"] = driver.Claude(bin)
+	waiting := make(chan struct{})
+	service.ProjectContext = func(ctx context.Context, _, _ string) (string, error) {
+		close(waiting)
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	order, err := rt.ManualOrder(ctx, service, app.CommandEnvelope{ProjectID: rt.ProjectIdentity(), SessionID: w.sessionID,
+		TargetID: "GOAL-chat-build", IdempotencyKey: "chat-build"}, "", "RUN-chat-build",
+		app.ManualOrder{Title: "Write result.txt", Instructions: "Write result.txt", Files: []string{"result.txt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.service, m.runID, m.provider = service, order.RunID, "claude"
+	m.mu.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() {
+		buildCtx := app.WithManualBuildQueue(app.WithMarshalChatOrder(ctx), order.TaskDigest, nil)
+		_, err := w.runManualRunStage(buildCtx, order.RunID, order.Revision, "build", order.TaskID)
+		done <- err
+	}()
+	select {
+	case <-waiting:
+	case err := <-done:
+		cancel()
+		t.Fatalf("build ended before admission: %v", err)
+	case <-time.After(20 * time.Second):
+		cancel()
+		<-done
+		t.Fatal("build did not reach admission")
+	}
+	defer func() {
+		cancel()
+		<-done
+	}()
+	run, err := service.Snapshot(ctx, order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board := w.projectBoard(newMarshalPanel(order.RunID, "claude", run, ""), nil)
+	if counts := boardWorkCounts(board); counts.Workers != 0 || board.Run.ActiveLanes != 0 {
+		t.Fatalf("waiting build counted as a worker: workers=%d, active lanes=%d", counts.Workers, board.Run.ActiveLanes)
+	}
+}
+
 func TestBrowserSettingsReceiptConfirmsNextManualBuild(t *testing.T) {
 	w, s := taskWallPauseWorkspace(t)
 	settings, err := w.store.GetMarshalSettings(t.Context(), s.ProjectID)

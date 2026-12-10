@@ -568,14 +568,24 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		return "", err
 	}
 	var began atomic.Bool
+	stopProgress := func() {}
 	if manualBuildStage(stage) {
+		track := func() {
+			stopProgress = w.trackManualBuild(m, service, id, provider, stage, task)
+		}
+		chatBuild := marshal.ManualSafeguardsOptional && app.IsMarshalChatOrder(runCtx)
+		if !chatBuild {
+			track()
+		}
 		runCtx = app.WithManualBuildHooks(runCtx, func() {
 			began.Store(true)
 			w.clearManualRefusal(id, task)
+			if chatBuild {
+				track()
+			}
 			w.requestRepaint()
 		}, func(note string) { w.RecordActivity(note) })
 	}
-	stopProgress := w.trackManualBuild(m, service, id, provider, stage, task)
 	reply, err := w.runtime.ManualRunStage(app.WithManualAttemptObserver(runCtx, w.requestRepaint), service, id, revision, stage, task)
 	stopProgress()
 	if app.IsManualAttemptStopped(err) {
