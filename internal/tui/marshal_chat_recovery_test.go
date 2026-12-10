@@ -36,7 +36,9 @@ func recoveryChatWorkspace(t *testing.T) *Workspace {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
-	t.Setenv("TMUX", "/tmp/tmux-test,1,0")
+	// Governed workers mask the socket's parent directory. Give the fake
+	// server its own directory so that mask leaves the provider fixtures visible.
+	t.Setenv("TMUX", filepath.Join(t.TempDir(), "default")+",1,0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	_, w, _ := acceptanceWorkspace(t)
 	cleanupTmuxWorkspace(t, w)
