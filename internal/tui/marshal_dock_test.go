@@ -64,6 +64,10 @@ case "$1" in
         exit 0;;
     esac;;
   show-options) [ -f "$d/owned" ] && cat "$d/owned"; exit 0;;
+  set-option)
+    if [ "$4" = "status-format[0]" ] && [ -f "$d/fail-status-format" ]; then
+      echo 'status format rejected' >&2; exit 1
+    fi;;
   list-panes) [ -f "$d/panes" ] && cat "$d/panes"; exit 0;;
   join-pane) k=$(key "$src"); echo @0 > "$d/win_$k"; echo "$width" > "$d/w_$k";;
   break-pane) k=$(key "$src"); echo @9 > "$d/win_$k";;

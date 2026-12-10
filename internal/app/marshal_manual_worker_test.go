@@ -15,6 +15,77 @@ import (
 
 const agyAutoDeniedEvent = `{"event":"step_update","step_update":{"state":"ERROR","tool_name":"run_command","tool_info":{"parameters":{"CommandLine":"git branch --list"},"error":{"message":"headless mode cannot prompt for, so it was auto-denied"}}}}`
 
+func TestHeadlessWorkerReplyPrivacy(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	command := "tool " + home + "/bin --email=fixture-address --token=fixture-value someone@example.test"
+	reply := "I couldn't run `" + command + "` because permission was denied."
+	response, err := json.Marshal(reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the command arguments in the reply only, so this exercises reply
+	// masking independently of how the denied command is displayed.
+	stream := agyAutoDeniedEvent + "\n" + `{"event":"result","result":{"status":"SUCCESS","response":` + string(response) + "}}"
+	for _, tc := range []struct {
+		name   string
+		manual bool
+	}{{"Manual", true}, {"Auto", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := fakeAgyHandIn(t, tc.manual, "", stream)
+			if !tc.manual || !marshal.ManualSafeguardsOptional {
+				if !slices.Equal(h.Claims, []string{reply}) {
+					t.Fatalf("existing reply changed: %q", h.Claims)
+				}
+				return
+			}
+			want := strings.Replace(reply, command, marshal.DisplayWorkerTestCommand(command), 1)
+			if !slices.Equal(h.Claims, []string{want}) {
+				t.Fatalf("hand-in reply = %q, want %q", h.Claims, want)
+			}
+			stored, err := json.Marshal(h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, fragment := range []string{home, "fixture-address", "fixture-value", "someone@example.test"} {
+				if strings.Contains(string(stored), fragment) {
+					t.Fatalf("hand-in retained private reply fragment %q", fragment)
+				}
+			}
+			if details := manualNoChangeBuildDetails(h); !strings.Contains(details, strings.TrimSuffix(want, ".")) {
+				t.Fatalf("owner's build message omitted the masked reply: %q", details)
+			}
+		})
+	}
+}
+
+func TestManualBuildMessageMasksStoredWorkerReply(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	const text = "Permission denied for `tool --email=someone@example.test --token=fixture-value "
+	reply := text + home + "/bin`."
+	h := marshal.HandIn{Claims: []string{reply}}
+	want := reply
+	if marshal.ManualSafeguardsOptional {
+		want = "Permission denied for `tool --email=[redacted] --token=[redacted] ~/bin`."
+	}
+	for _, details := range []string{manualWorkerBuildDetails(h), manualNoChangeBuildDetails(h)} {
+		if !strings.Contains(details, strings.TrimSuffix(want, ".")) {
+			t.Errorf("owner's build message = %q, want reply %q", details, want)
+		}
+	}
+}
+
+func TestHeadlessWorkerReplyOmitsPrivateOutputCopy(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const stream = `{"event":"result","result":{"status":"SUCCESS","response":"Denied: tool --token=fixture-value"}}`
+	h := fakeAgyHandIn(t, true, "", stream)
+	out := h.RuntimeObserved[0].Output
+	if strings.Contains(out, "fixture-value") == marshal.ManualSafeguardsOptional {
+		t.Fatalf("unexpected output copy of the reply: %q", out)
+	}
+}
+
 func TestManualWorkerShowsAutoDeniedCommand(t *testing.T) {
 	h := fakeAgyHandIn(t, true, "", agyAutoDeniedEvent+"\n"+`{"event":"result","result":{"status":"SUCCESS","response":""}}`)
 	if h.BaseCommit != h.ResultCommit || len(h.Claims) != 0 {

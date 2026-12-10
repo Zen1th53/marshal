@@ -31,21 +31,18 @@ func codexWorkerTestEnvironment(req Request, env []string) ([]string, func() err
 	if len(words) == 0 {
 		return env, func() error { return nil }, nil
 	}
-	if strings.HasPrefix(req.WorkerTestCommand, "~/") {
-		var userHome string
-		for _, entry := range slices.Backward(env) {
-			if value, ok := strings.CutPrefix(entry, "HOME="); ok && value != "" {
-				userHome = value
-				break
-			}
+	var userHome string
+	for _, entry := range slices.Backward(env) {
+		if value, ok := strings.CutPrefix(entry, "HOME="); ok && value != "" {
+			userHome = value
+			break
 		}
-		if userHome == "" {
-			userHome, err = os.UserHomeDir()
-			if err != nil {
-				return nil, nil, err
-			}
+	}
+	if userHome == "" {
+		userHome, err = os.UserHomeDir()
+		if err != nil && strings.HasPrefix(words[0], "~/") {
+			return nil, nil, err
 		}
-		words[0] = strings.TrimRight(userHome, "/") + words[0][1:]
 	}
 	var home string
 	for _, entry := range slices.Backward(env) {
@@ -73,7 +70,7 @@ func codexWorkerTestEnvironment(req Request, env []string) ([]string, func() err
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := writeCodexWorkerTestRules(home, session, words); err != nil {
+	if err := writeCodexWorkerTestRules(home, session, words, userHome); err != nil {
 		_ = os.RemoveAll(session)
 		return nil, nil, err
 	}
@@ -114,7 +111,7 @@ func preserveCodexWorkerAuth(home, session string) error {
 	return os.Rename(workerAuth, accountAuth)
 }
 
-func writeCodexWorkerTestRules(home, session string, words []string) error {
+func writeCodexWorkerTestRules(home, session string, words []string, userHome string) error {
 	rules := filepath.Join(session, "rules")
 	if err := os.Mkdir(rules, 0700); err != nil {
 		return err
@@ -129,9 +126,18 @@ func writeCodexWorkerTestRules(home, session string, words []string) error {
 	if err != nil {
 		return err
 	}
-	pattern, _ := json.Marshal(words)
-	_, writeErr := f.WriteString("prefix_rule(pattern = " + string(pattern) + ", decision = \"allow\")\n")
-	return errors.Join(writeErr, f.Close())
+	programs := marshal.WorkerTestExecutables(words[0], userHome)
+	if len(programs) == 0 {
+		programs = []string{words[0]}
+	}
+	for _, program := range programs {
+		words[0] = program
+		pattern, _ := json.Marshal(words)
+		if _, err := f.WriteString("prefix_rule(pattern = " + string(pattern) + ", decision = \"allow\")\n"); err != nil {
+			return errors.Join(err, f.Close())
+		}
+	}
+	return f.Close()
 }
 
 func linkCodexHomeEntries(source, target, skip string) error {

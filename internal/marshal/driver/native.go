@@ -87,8 +87,20 @@ func Agy(binary string) Native {
 		prompt := r.Brief + "\n\n" + agyWorkerNote
 		if r.Manual && marshal.ManualSafeguardsOptional {
 			prompt += "\n\nDo not launch background subagents or delegate work to subagents. Finish the task yourself in one turn. If you are blocked, report the blocker in your final reply."
+			prompt += "\n\nAllowed shell command families are the exact task checks, the worker test command, ordinary build, test, and formatting tools, read-only Git commands, and directory navigation and file inspection commands (cd, diff, grep, ls, cat, head, tail, wc, and pwd)."
+			prompt += " Use your own file and search tools (view_file, list_dir, find_by_name, and grep_search) instead of rg, find, sed, or awk."
+			prompt += " If a shell command is denied, continue with your file tools and finish the task."
 		}
-		args := append([]string{"-p", prompt, "--output-format", "stream-json", "--mode", "accept-edits"}, agyWorkerArgs(r)...)
+		args := []string{"-p", prompt, "--output-format", "stream-json"}
+		if !(r.Manual && marshal.ManualSafeguardsOptional) {
+			// accept-edits denies any command the CLI must run outside its
+			// own sandbox, even one an allow rule names (a test helper
+			// outside the worktree, for example). A Manual worker gets
+			// read and write rules for its worktree instead, so the
+			// default mode edits files and honours the allow rules.
+			args = append(args, "--mode", "accept-edits")
+		}
+		args = append(args, agyWorkerArgs(r)...)
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
 		}
@@ -389,14 +401,22 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				h.denials = agyPermissionDenials([]byte(stdoutText), false)
 			}
 		}
+		observedStdout := stdoutText
 		if req.Task.PlanTaskID != "" {
 			if reply := stdout.finalReply(n.Provider); reply != "" {
+				if manual {
+					masked := marshal.DisplayWorkerReply(reply)
+					if masked != reply {
+						observedStdout = omitPrivateWorkerReplies(stdoutText, n.Provider, reply)
+					}
+					reply = masked
+				}
 				h.claims = []string{bound(redaction.RedactAll(reply))}
 			}
 		}
-		output := bound(stdoutText) + stderrText
+		output := bound(observedStdout) + stderrText
 		if manualAgy {
-			output = bound(agyDiagnosticOutput(stdoutText, privateDiagnostic)) + agyDiagnosticOutput(stderrText, privateDiagnostic)
+			output = bound(agyDiagnosticOutput(observedStdout, privateDiagnostic)) + agyDiagnosticOutput(stderrText, privateDiagnostic)
 		}
 		if streamErr != nil {
 			output = streamErr.Error()
@@ -487,6 +507,22 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 		err = errors.Join(err, h.testRulesErr)
 	}
 	return out, err
+}
+
+// The observed output can include the same reply as a JSON record.
+func omitPrivateWorkerReplies(output, provider, reply string) string {
+	var cleaned strings.Builder
+	for line := range strings.SplitAfterSeq(output, "\n") {
+		if parseReplyRecord(provider, []byte(line)) == reply {
+			cleaned.WriteString("[private reply omitted]")
+			if strings.HasSuffix(line, "\n") {
+				cleaned.WriteByte('\n')
+			}
+		} else {
+			cleaned.WriteString(line)
+		}
+	}
+	return cleaned.String()
 }
 
 // RecordKeptNativeWork assembles a hand-in for an exited worker whose checkout

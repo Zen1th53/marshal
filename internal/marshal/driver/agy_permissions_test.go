@@ -28,11 +28,28 @@ func TestAgyHeadlessWorkerUsesFileToolsInsteadOfDeniedShell(t *testing.T) {
 	}
 }
 
+func TestManualAgyBriefContinuesAfterDeniedCommand(t *testing.T) {
+	for _, manual := range []bool{true, false} {
+		prompt := Agy("agy").Args(Request{Manual: manual, Brief: "Do the task"})[1]
+		want := manual && marshal.ManualSafeguardsOptional
+		for _, sentence := range []string{
+			"Allowed shell command families are the exact task checks, the worker test command, ordinary build, test, and formatting tools, read-only Git commands, and directory navigation and file inspection commands (cd, diff, grep, ls, cat, head, tail, wc, and pwd).",
+			"Use your own file and search tools (view_file, list_dir, find_by_name, and grep_search) instead of rg, find, sed, or awk.",
+			"If a shell command is denied, continue with your file tools and finish the task.",
+		} {
+			if strings.Contains(prompt, sentence) != want {
+				t.Errorf("Manual=%t: expected brief to include %q: %t", manual, sentence, want)
+			}
+		}
+	}
+}
+
 func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	worktree := filepath.Join(home, "task")
-	req := Request{Manual: true, Worktree: worktree, WorkerTestCommand: "/opt/test/runtests", Brief: "Do the task", Task: marshal.Task{
+	vmtest := home + "/runtests --local"
+	req := Request{Manual: true, Worktree: worktree, WorkerTestCommand: vmtest, Brief: "Do the task", Task: marshal.Task{
 		Checks: []marshal.Check{{Command: "test -f marker.txt"}, {Command: "git log -1 --oneline"}},
 	}}
 	args := Agy("agy").Args(req)
@@ -50,12 +67,19 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	if err := json.Unmarshal([]byte(args[i+1]), &settings); err != nil {
 		t.Fatal(err)
 	}
-	vmtest := "/opt/test/runtests"
+	for _, command := range []string{"grep", "ls", "cat", "head", "tail", "wc", "pwd"} {
+		for _, rule := range []string{"command(" + command + ")", "command(" + command + " *)"} {
+			if !slices.Contains(settings.Permissions.Allow, rule) {
+				t.Errorf("Manual settings lack %s", rule)
+			}
+		}
+	}
 	for _, rule := range []string{
 		"command(git branch)", "command(git branch --list)", "command(git grep *)", "command(git -C . status)",
 		"command(git -C . status *)", "command(git status *)", "command(git diff *)",
 		"command(go build *)", "command(go vet *)", "command(gofmt *)", "command(test -f marker.txt)",
-		"command(" + vmtest + " *)", "read_file(" + worktree + "/)", "write_file(" + worktree + "/)",
+		"command(" + vmtest + " *)", "command(~/runtests --local *)", "command($HOME/runtests --local *)",
+		"read_file(" + worktree + "/)", "write_file(" + worktree + "/)",
 	} {
 		if !slices.Contains(settings.Permissions.Allow, rule) {
 			t.Errorf("Manual settings lack %s", rule)
@@ -64,6 +88,7 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	for _, rule := range []string{
 		"command(*)", "command(git *)", "command(git branch *)", "write_file(" + home + "/)",
 		"command(test -f marker.txt *)", "command(git log -1 --oneline *)",
+		"command(~/runtests *)", "command($HOME/runtests *)",
 	} {
 		if slices.Contains(settings.Permissions.Allow, rule) {
 			t.Errorf("Manual settings allow %s", rule)
@@ -79,6 +104,9 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 		"git -C . commit", "git -C other diff", "git -C other log",
 		"git -C . diff --output=notes.txt", "git -C . log --output=notes.txt",
 		"git log --output=notes.txt", "git log -1 --oneline --output=notes.txt", "git show --output=notes.txt",
+		"rg", "rg needle .", "rg --pre helper needle .",
+		"find", "find . -name marker.txt", "sed", "sed -n 1p marker.txt", "awk", "awk '{print}' marker.txt",
+		"xargs", "xargs wc", "tee", "tee marker.txt",
 	} {
 		for _, rule := range settings.Permissions.Allow {
 			if rule == "command(*)" || rule == "command("+command+")" {
@@ -92,6 +120,8 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	req.Manual = false
 	auto := strings.Join(Agy("agy").Args(req), " ")
 	for _, rule := range []string{
+		"command(pwd)", "command(pwd *)",
+		"command(~/runtests --local *)", "command($HOME/runtests --local *)",
 		"command(git branch)", "command(git branch --list)", "command(git grep *)", "command(git -C . status)",
 		"command(git branch -a)", "command(git branch -r)", "command(git -C . diff)", "command(git -C . log)",
 	} {
@@ -105,5 +135,21 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 		if !strings.Contains(auto, rule) {
 			t.Errorf("Auto settings lack %s", rule)
 		}
+	}
+}
+
+// A Manual agy worker is launched in the CLI's default mode: accept-edits
+// denies a command that must run outside the CLI's sandbox even when an
+// allow rule names it, which denied the project's own test command.
+func TestManualAgyLaunchesWithoutAcceptEdits(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	manual := Agy("agy").Args(Request{Manual: true, Worktree: filepath.Join(home, "task"), Brief: "Do the task"})
+	auto := Agy("agy").Args(Request{Worktree: filepath.Join(home, "task"), Brief: "Do the task"})
+	if !slices.Contains(auto, "accept-edits") {
+		t.Fatalf("Auto launch lost accept-edits: %q", auto)
+	}
+	if marshal.ManualSafeguardsOptional == slices.Contains(manual, "accept-edits") {
+		t.Fatalf("Manual launch mode is wrong for this edition: %q", manual)
 	}
 }

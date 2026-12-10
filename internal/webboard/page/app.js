@@ -2965,6 +2965,7 @@
     return "text";
   }
   var settingStaged = {};   // key -> value the owner chose and has not applied
+  var invalidMarshalModel = null;   // keep the unsaved input across settings refreshes
   var settingUi = { filter: "", applying: false, reviewing: false, status: "", tone: "", active: "mode", flash: "" };
   function settingDirty() { return Object.keys(settingStaged); }
   // The Marshal's own model and effort are names, not numbers.
@@ -3015,17 +3016,24 @@
       if (row.key !== "failover-order" && row.key !== "worker-stall-minutes" && !settingIsName(row)) inp.setAttribute("inputmode", "numeric");
       var err = el("span", "serr"); err.setAttribute("role", "alert");
       var rule = entry.modelRule, modelPattern = rule ? new RegExp(rule.pattern) : null;
+      if (rule && invalidMarshalModel !== null) {
+        inp.value = invalidMarshalModel;
+        err.textContent = rule.message;
+        inp.setAttribute("aria-invalid", "true");
+      }
       inp.oninput = function () {
         // Match Go's TrimSpace for the catalogue rule.
         var v = rule ? inp.value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "") : inp.value.trim();
         if (rule) {
           if (v === rule.defaultAlias || v.toLowerCase() === "default") v = "";
           if (v !== "" && !modelPattern.test(v)) {
+            invalidMarshalModel = inp.value;
             set(row.value);
             err.textContent = rule.message;
             inp.setAttribute("aria-invalid", "true");
             return;
           }
+          invalidMarshalModel = null;
         } else if (v !== "" || row.key === "worker-stall-minutes") {
           if (!validSettingText(row, v)) { err.textContent = settingIsName(row) ? "Enter one name without spaces, or leave it empty for the default." : "Enter a whole number, 0 or more."; inp.setAttribute("aria-invalid", "true"); return; }
         }
@@ -3226,6 +3234,7 @@
     var s = f.system || {};
     if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.v, s, f.settings, f.marshalModelRule, Object.keys(settingApplied).join(), ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
     var settings = f.settings || { rows: [], changes: [] };
+    if (!f.marshalModelRule) invalidMarshalModel = null;
     var rows = settingRowsWithApplied(settings.rows || [], settingApplied, Date.now());
     // A choice the server already holds is no longer a change.
     var prevFocus = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute("aria-label") : "";
@@ -3327,6 +3336,7 @@
       chain = chain.then(function (ok) {
         if (!ok) return false;
         var value = settingStaged[key];
+        if (value === undefined) return true;
         return applySettingOne(key, value).then(function (receipt) {
           if (receipt.status === "applied") { delete settingStaged[key]; settingApplied[key] = { value: value, at: Date.now() }; done++; return true; }
           settingUi.status = receiptMessage(receipt); settingUi.tone = receipt.status === "queued" || receipt.status === "applying" ? "warn" : "bad";
@@ -3345,7 +3355,7 @@
     });
   }
   $("set-bar-review").onclick = function () { settingUi.reviewing = !settingUi.reviewing; syncSettingBar(); };
-  $("set-bar-discard").onclick = function () { settingStaged = {}; settingUi.reviewing = false; settingUi.status = ""; sigs.settings = null; renderSettings(frame); };
+  $("set-bar-discard").onclick = function () { settingStaged = {}; invalidMarshalModel = null; settingUi.reviewing = false; settingUi.status = ""; sigs.settings = null; renderSettings(frame); };
   $("set-bar-apply").onclick = applySettings;
   $("set-filter").oninput = function () { settingUi.filter = this.value.trim(); filterSettings(); };
 
