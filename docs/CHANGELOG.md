@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.8
+
+v0.8.7 was tagged but never released: a release check stopped it on new Go standard-library vulnerabilities. Everything planned for v0.8.7 ships in v0.8.8.
+
+- Built with Go 1.26.12, which fixes standard-library `net/http` vulnerabilities (GO-2026-7049, GO-2026-7051, GO-2026-7052).
+
 ## 0.8.7
 
 Built by Marshal itself from a fifth first-user trial on the Mac.
