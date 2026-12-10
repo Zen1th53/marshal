@@ -13,6 +13,13 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
+func manualWorkerTestInstruction(settings marshal.Settings) (command, instruction string) {
+	if marshal.ManualSafeguardsOptional && settings.EffectiveWorkMode() == marshal.WorkModeManual && settings.WorkerTestCommand != "" {
+		return settings.WorkerTestCommand, "Run tests with: " + settings.WorkerTestCommand + " <package> <test-regex>\n"
+	}
+	return "", ""
+}
+
 // MarshalTaskBrief is the instruction a worker receives: its approved task
 // and note, the files it may change, the checks its work will be judged by,
 // how closely it must follow the approved instructions, why earlier attempts
