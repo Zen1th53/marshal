@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -32,5 +33,24 @@ func TestManualAttemptStorageOnSchema118(t *testing.T) {
 	}
 	if got, err := s.ManualAttempts(ctx, "project", "run"); err != nil || len(got) != 1 || got[0] != attempt {
 		t.Fatalf("attempts = %+v, %v; want %+v", got, err, attempt)
+	}
+}
+
+func TestManualAttemptConflictPreservesOriginal(t *testing.T) {
+	ctx := t.Context()
+	s := openTestStore(t)
+	now := time.Now().UTC()
+	original := marshal.ManualAttempt{RequestID: "request", RunID: "run", TaskID: "task", Stage: "build", Started: now, Deadline: now.Add(time.Minute)}
+	if err := s.StartManualAttempt(ctx, "project", original); err != nil {
+		t.Fatal(err)
+	}
+	second := original
+	second.TaskID = "other-task"
+	if err := s.StartManualAttempt(ctx, "project", second); !errors.Is(err, ErrManualAttemptExists) {
+		t.Fatalf("duplicate request = %v, want ErrManualAttemptExists", err)
+	}
+	rows, err := s.ManualAttempts(ctx, "project", "run")
+	if err != nil || len(rows) != 1 || rows[0] != original {
+		t.Fatalf("attempts = %+v, %v; want %+v", rows, err, original)
 	}
 }

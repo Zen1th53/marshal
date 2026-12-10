@@ -1,9 +1,48 @@
 package store
 
 import (
-	"github.com/Zen1th53/marshal/internal/marshal"
+	"encoding/json"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
+
+func TestManualRecordingRetryRequiresStagedResult(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional {
+		t.Skip("recording retry is for default-edition Manual runs")
+	}
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	prior := marshal.Task{PlanTaskID: "task", Worker: "codex", Mode: marshal.Native, State: marshal.Escalated,
+		EscalationCode: marshal.CodeHandInNotRecorded, BaseCommit: "base", Branch: "task-branch"}
+	old := marshal.Run{State: marshal.AwaitingUser, Settings: settings, Tasks: []marshal.Task{prior},
+		Pause:     &marshal.Pause{Code: marshal.CodeHandInNotRecorded, Action: marshal.PauseRetryTask, TaskID: "task"},
+		Operation: &marshal.LifecycleOperation{Kind: "hand-in", TaskID: "task", Event: events.Event{Data: map[string]any{"recording_retry": true}}}}
+	task := prior
+	task.State, task.ResultCommit, task.EscalationCode = marshal.HandedIn, "result", ""
+	next := marshal.Run{State: marshal.Reviewing, Settings: settings, Tasks: []marshal.Task{task}}
+	old.Operation.Next = &next
+	check := func() error {
+		t.Helper()
+		previous, err := json.Marshal(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return checkTaskSnapshotWrite(previous, next)
+	}
+	if err := check(); err == nil {
+		t.Fatal("accepted a recording retry without a staged result")
+	}
+	old.Operation.HandIn = &marshal.HandIn{Worker: prior.Worker, Mode: prior.Mode, BaseCommit: prior.BaseCommit, ResultCommit: "other-result"}
+	if err := check(); err == nil {
+		t.Fatal("accepted a result different from the staged hand-in")
+	}
+	old.Operation.HandIn.ResultCommit = task.ResultCommit
+	if err := check(); err != nil {
+		t.Fatalf("recording retry could not complete its staged result: %v", err)
+	}
+}
 
 func TestTaskSnapshotWritersRefuseOffTableMoves(t *testing.T) {
 	for _, writer := range []string{"run", "task", "atomic"} {

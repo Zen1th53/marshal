@@ -1,0 +1,111 @@
+//go:build !governed
+
+package app
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
+)
+
+func TestManualHandInRecordingRetry(t *testing.T) {
+	for _, route := range []string{"retry", "resume", "build", "stale lock"} {
+		t.Run(route, func(t *testing.T) {
+			ctx, r, s := manualTasksFixture(t)
+			const runID, taskID = "two", "a"
+			before, err := s.Snapshot(ctx, runID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			worker := before.Tasks[taskIndex(before, taskID)].Worker
+			d := s.Drivers[worker].(manualTestWorker)
+			runWorker := d.Run
+			var lock string
+			launches := 0
+			d.Run = func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+				launches++
+				reported, err := runWorker(ctx, req)
+				if err != nil {
+					return nil, err
+				}
+				lock, err = gitMarshal(ctx, req.Worktree, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
+				if err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(lock, nil, 0o600); err != nil {
+					return nil, err
+				}
+				if route == "stale lock" {
+					old := time.Now().Add(-time.Minute)
+					return reported, os.Chtimes(lock, old, old)
+				}
+				return reported, nil
+			}
+			s.Drivers[worker] = d
+			reply, err := manualStageAt(t, ctx, r, s, runID, "build", taskID)
+			if route == "stale lock" {
+				if err != nil || !strings.Contains(reply, "Build finished") {
+					t.Fatalf("build with stale lock = %q, %v", reply, err)
+				}
+			} else {
+				if !errors.Is(err, execution.ErrHandInNotRecorded) {
+					t.Fatalf("build with a fresh lock = %q, %v", reply, err)
+				}
+				paused, err := s.Snapshot(ctx, runID)
+				if err != nil || !manualHandInRetryTask(paused, taskID) {
+					t.Fatalf("expected recording pause, got %v, %v", paused.Pause, err)
+				}
+				if err := os.Remove(lock); err != nil {
+					t.Fatal(err)
+				}
+				switch route {
+				case "retry":
+					row, err := s.Store.GetMarshalRun(ctx, s.ProjectID, runID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: runID, TargetID: taskID, ExpectedVersion: row.Revision, IdempotencyKey: "retry-recording"}
+					receipt, err := s.CommandRun(ctx, envelope, RunCommandInput{Operation: "retry", TaskID: taskID})
+					if err != nil || receipt.State != "applied" {
+						t.Fatalf("retry receipt = %s (%s), %v", receipt.State, receipt.Detail, err)
+					}
+				case "resume":
+					_, err = s.Resume(ctx, runID)
+				case "build":
+					_, err = manualStageAt(t, ctx, r, s, runID, "build", taskID)
+				}
+				if err != nil {
+					t.Fatalf("recording retry: %v", err)
+				}
+			}
+			after, err := s.Snapshot(ctx, runID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := after.Tasks[taskIndex(after, taskID)]
+			if launches != 1 || after.Pause != nil || after.State != marshal.Reviewing || task.State != marshal.HandedIn {
+				t.Fatalf("launches=%d, run=%s, pause=%+v, task=%s", launches, after.State, after.Pause, task.State)
+			}
+			h, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, TaskAttempt(task))
+			if err != nil || h.Value.ResultCommit != task.ResultCommit || !strings.Contains(h.Value.Diff, "+done") {
+				t.Fatalf("expected the original edits to be recorded, got %+v, %v", h.Value, err)
+			}
+		})
+	}
+}
+
+func TestWorkerBriefForbidsGitWrites(t *testing.T) {
+	brief := MarshalTaskBrief(marshal.Task{PlanTaskID: "a"}, BriefContext{})
+	for _, phrase := range []string{"Do not run Git commands that write", "git add", "git commit", "git stash", "git checkout", "git reset", "Marshal records your work"} {
+		if !strings.Contains(brief, phrase) {
+			t.Errorf("worker brief lacks %q", phrase)
+		}
+	}
+}

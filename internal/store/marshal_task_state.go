@@ -43,7 +43,7 @@ func checkTaskSnapshotWrite[T any](previous []byte, value T) error {
 				if err := marshal.ResetTaskForAmendment(&reset, prior); err != nil {
 					return err
 				}
-			} else if marshal.ManualDropAllowed(next, prior.State, task.State) {
+			} else if marshal.ManualDropAllowed(next, prior.State, task.State) || recordingRetryCompleted(old, prior, task) {
 				continue
 			} else if err := marshal.SetTaskState(&prior, task.State); err != nil {
 				return err
@@ -53,4 +53,18 @@ func checkTaskSnapshotWrite[T any](previous []byte, value T) error {
 		return fmt.Errorf("cannot save task state: unsupported snapshot type %T", value)
 	}
 	return nil
+}
+
+// A verified recording retry completes the original dispatch directly from
+// its recording pause. The staged receipt binds the result to that task.
+func recordingRetryCompleted(old marshal.Run, prior, next marshal.Task) bool {
+	op, pause := old.Operation, old.Pause
+	return marshal.ManualSafeguardsOptional && old.Settings.EffectiveWorkMode() == marshal.WorkModeManual && !old.Process05Bound &&
+		old.State == marshal.AwaitingUser && old.CommandFence == "" && pause != nil && pause.Code == marshal.CodeHandInNotRecorded &&
+		pause.Action == marshal.PauseRetryTask && prior.State == marshal.Escalated && prior.Mode == marshal.Native &&
+		prior.EscalationCode == marshal.CodeHandInNotRecorded && next.State == marshal.HandedIn &&
+		op != nil && op.Kind == "hand-in" && op.TaskID == prior.PlanTaskID && op.Event.Data["recording_retry"] == true &&
+		op.Next != nil && op.HandIn != nil && op.HandIn.ResultCommit != "" && op.HandIn.ResultCommit == next.ResultCommit &&
+		op.HandIn.BaseCommit == prior.BaseCommit && op.HandIn.Worker == prior.Worker && op.HandIn.Mode == prior.Mode &&
+		next.BaseCommit == prior.BaseCommit && next.Branch == prior.Branch && next.Worker == prior.Worker && next.Mode == prior.Mode
 }

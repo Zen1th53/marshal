@@ -415,6 +415,13 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	return out, err
 }
 
+// RecordKeptNativeWork assembles a hand-in for an exited worker whose checkout
+// is still available. The caller verifies the recorded checkout identity.
+func RecordKeptNativeWork(ctx context.Context, req Request) (marshal.HandIn, error) {
+	id := identity{worker: req.Task.Worker, provider: marshal.WorkerProviderID(req.Task.Worker), model: req.Model, mode: marshal.Native}
+	return assemble(ctx, req, id, nil, nil, 0)
+}
+
 // Cancel stops the CLI and its children. The worktree is not touched.
 func (n Native) Cancel(h *Handle) error {
 	h.cancel()

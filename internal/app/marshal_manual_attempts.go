@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
@@ -98,6 +99,15 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 	reg := &r.manualAttempts
 	reg.mu.Lock()
 	err := r.store.StartManualAttempt(ctx, r.ProjectID(), a)
+	for errors.Is(err, store.ErrManualAttemptExists) {
+		// The same command context can be used again after a run revision
+		// conflict. Keep its previous attempt and give this attempt its own ID.
+		id, err = model.NewID("manual-attempt-")
+		if err == nil {
+			a.RequestID = id
+			err = r.store.StartManualAttempt(ctx, r.ProjectID(), a)
+		}
+	}
 	if err == nil {
 		if reg.live == nil {
 			reg.live = make(map[string]liveManualAttempt)
@@ -108,7 +118,10 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 	if err != nil {
 		cancel(nil)
 		release()
-		return nil, marshal.ManualAttempt{}, nil, err
+		if ctx.Err() != nil {
+			return nil, marshal.ManualAttempt{}, nil, ctx.Err()
+		}
+		return nil, marshal.ManualAttempt{}, nil, errors.New("Marshal could not record the start of this Manual step. Try the command again.")
 	}
 	if notify, _ := ctx.Value(manualAttemptObserverKey{}).(func()); notify != nil {
 		notify()
@@ -195,6 +208,9 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 		}
 	}
 	saveErr := r.store.FinishManualAttempt(ctx, r.ProjectID(), a.RequestID, outcome, time.Now())
+	if saveErr != nil {
+		saveErr = errors.New("Marshal could not save the outcome of this Manual step. Check the run status before retrying.")
+	}
 	if IsManualAttemptStopped(cause) && chargeErr == nil && recoveryErr == nil && saveErr == nil && onlyManualCancellation(stageErr) {
 		return errManualAttemptStopped
 	}

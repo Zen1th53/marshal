@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.7.14
+
+Nothing to do.
+
 ## Upgrading to 0.7.13
 
 Nothing to do. This release carries everything of 0.7.12, whose files were never published; read its notes below.
