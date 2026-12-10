@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -83,6 +84,9 @@ func Claude(binary string) Native {
 func Agy(binary string) Native {
 	return Native{Provider: "agy", Binary: orDefault(binary, "agy"), Parse: parseAgy, Args: func(r Request) []string {
 		prompt := r.Brief + "\n\n" + agyWorkerNote
+		if r.Manual && marshal.ManualSafeguardsOptional {
+			prompt += "\n\nDo not launch background subagents or delegate work to subagents. Finish the task yourself in one turn. If you are blocked, report the blocker in your final reply."
+		}
 		args := append([]string{"-p", prompt, "--output-format", "stream-json", "--mode", "accept-edits"}, agyWorkerArgs(r)...)
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
@@ -242,6 +246,36 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	// A nil Stdin reads from the null device: never a terminal.
 	cmd.Stdin = nil
 	stdout := newStreamBuffer(maxStream)
+	manualAgy := n.Provider == "agy" && req.Manual && marshal.ManualSafeguardsOptional
+	var denials []string
+	privateDiagnostic := func(string) bool { return false }
+	if manualAgy {
+		home, _ := os.UserHomeDir()
+		privateDiagnostic = func(text string) bool {
+			return agyPrivateIdentifier.MatchString(text) ||
+				home != "" && home != "/" && strings.Contains(text, home) ||
+				req.Worktree != "" && req.Worktree != "/" && strings.Contains(text, req.Worktree)
+		}
+		stdout.observeLine = func(line []byte) {
+			const maxDenials = 32
+			if len(denials) >= maxDenials || !bytes.Contains(line, []byte("run_command")) {
+				return
+			}
+			eachJSON(line, func(event map[string]any) {
+				command, ok := agyDeniedCommand(event, true)
+				if !ok {
+					return
+				}
+				if privateDiagnostic(command) {
+					command = "[private command]"
+				}
+				entry := agyDenialEntry(command)
+				if !slices.Contains(denials, entry) {
+					denials = append(denials, entry)
+				}
+			})
+		}
+	}
 	stderr := &capBuffer{limit: maxOutput}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
@@ -281,7 +315,10 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		return nil, nil, err
 	}
 	h := &Handle{req: req, cancel: cancel, done: make(chan struct{})}
-	command := n.Binary + " " + strings.Join(argv, " ")
+	command := "agy (headless worker)"
+	if !manualAgy {
+		command = n.Binary + " " + strings.Join(argv, " ")
+	}
 	started = true
 	go func() {
 		defer close(h.done)
@@ -320,7 +357,12 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		case "claude":
 			h.denials = claudePermissionDenials([]byte(stdoutText))
 		case "agy":
-			h.denials = agyPermissionDenials([]byte(stdoutText))
+			if manualAgy {
+				stdout.flushLine()
+				h.denials = denials
+			} else {
+				h.denials = agyPermissionDenials([]byte(stdoutText), false)
+			}
 		}
 		if req.Task.PlanTaskID != "" {
 			if reply := stdout.finalReply(n.Provider); reply != "" {
@@ -328,6 +370,9 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			}
 		}
 		output := bound(stdoutText) + stderrText
+		if manualAgy {
+			output = bound(agyDiagnosticOutput(stdoutText, privateDiagnostic)) + agyDiagnosticOutput(stderrText, privateDiagnostic)
+		}
 		if streamErr != nil {
 			output = streamErr.Error()
 			err = errors.Join(err, streamErr)
@@ -523,31 +568,64 @@ func claudePermissionDenials(stream []byte) []string {
 	return out
 }
 
+var agyPrivateIdentifier = regexp.MustCompile(`(?i)/Users/|/home/|/root/|~/|\$(?:HOME|\{HOME\})/|[[:alnum:]_.%+-]+@[[:alnum:].-]+`)
+
+// Permission records have their own sanitized hand-in field. Omit their
+// raw JSON here, where identifiers can also appear as JSON escapes.
+func agyDiagnosticOutput(output string, private func(string) bool) string {
+	var cleaned strings.Builder
+	for line := range strings.SplitAfterSeq(output, "\n") {
+		denial := strings.Contains(line, "run_command") &&
+			(strings.Contains(line, "auto-denied") || strings.Contains(line, "denied permission"))
+		if denial || private(line) {
+			cleaned.WriteString("[private diagnostic omitted]")
+			if strings.HasSuffix(line, "\n") {
+				cleaned.WriteByte('\n')
+			}
+		} else {
+			cleaned.WriteString(line)
+		}
+	}
+	return cleaned.String()
+}
+
 // agyPermissionDenials reads the commands the Antigravity CLI refused in
 // headless mode: a run_command step that ended in a permission error.
-func agyPermissionDenials(stream []byte) []string {
+func agyPermissionDenials(stream []byte, manual bool) []string {
 	var out []string
 	eachJSON(stream, func(event map[string]any) {
-		step, _ := event["step_update"].(map[string]any)
-		if step["state"] != "ERROR" || step["tool_name"] != "run_command" {
-			return
-		}
-		info, _ := step["tool_info"].(map[string]any)
-		failure, _ := info["error"].(map[string]any)
-		if message, _ := failure["message"].(string); !strings.Contains(message, "denied permission") {
-			return
-		}
-		params, _ := info["parameters"].(map[string]any)
-		command, _ := params["CommandLine"].(string)
-		entry := "Bash: " + strings.Join(strings.Fields(command), " ")
-		if len(entry) > 300 {
-			entry = strings.ToValidUTF8(entry[:300], "") + "…"
-		}
-		if entry = redaction.RedactAll(entry); !slices.Contains(out, entry) {
-			out = append(out, entry)
+		if command, ok := agyDeniedCommand(event, manual); ok {
+			entry := agyDenialEntry(command)
+			if !slices.Contains(out, entry) {
+				out = append(out, entry)
+			}
 		}
 	})
 	return out
+}
+
+func agyDeniedCommand(event map[string]any, manual bool) (string, bool) {
+	step, _ := event["step_update"].(map[string]any)
+	if step["state"] != "ERROR" || step["tool_name"] != "run_command" {
+		return "", false
+	}
+	info, _ := step["tool_info"].(map[string]any)
+	failure, _ := info["error"].(map[string]any)
+	message, _ := failure["message"].(string)
+	if !strings.Contains(message, "denied permission") && !(manual && strings.Contains(message, "auto-denied")) {
+		return "", false
+	}
+	params, _ := info["parameters"].(map[string]any)
+	command, _ := params["CommandLine"].(string)
+	return command, true
+}
+
+func agyDenialEntry(command string) string {
+	entry := "Bash: " + strings.Join(strings.Fields(command), " ")
+	if len(entry) > 300 {
+		entry = strings.ToValidUTF8(entry[:300], "") + "…"
+	}
+	return redaction.RedactAll(entry)
 }
 
 // parseAgy reads tool steps from the Antigravity CLI's stream-json

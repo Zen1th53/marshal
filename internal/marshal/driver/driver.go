@@ -56,6 +56,8 @@ type Request struct {
 	// Model selects the worker's model; empty leaves the CLI's default.
 	Model      string
 	SkipChecks bool
+	// Manual enables default-edition Manual worker behavior.
+	Manual bool
 }
 
 func (r Request) validate() error {
