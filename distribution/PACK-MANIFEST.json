@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "ae92dead184cc1121e29f28c3f98557c6d551140906c41f6dcd13c28e3c11979",
-      "bytes": 158159
+      "sha256": "99cc897751198bcedf4426d1183496920e645b2596e1d9d819bbb03bd398823c",
+      "bytes": 158428
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -15401,13 +15401,13 @@
     },
     {
       "path": "internal/tui/board_home.go",
-      "sha256": "86687c1d08690af6637067688c1b343d1e7fbffbc176d4095297d3cf539eb484",
-      "bytes": 34009
+      "sha256": "fa2b07b4b9aea68d3e86baff7da17ee2946dfa1e3658a6e8def51af6f07f77cd",
+      "bytes": 34195
     },
     {
       "path": "internal/tui/board_home_test.go",
-      "sha256": "a8c55de16a38755436b38b3ab5ab4afa53298f6c637a8dffbf2ad6ebe82e850c",
-      "bytes": 16740
+      "sha256": "7901cdcef03a0da8d9f5ffbae202c0997fa1fc4c271a4120a6765a08fa844ca8",
+      "bytes": 18479
     },
     {
       "path": "internal/tui/board_inbox.go",
@@ -21356,8 +21356,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_0.8.2.md",
-      "sha256": "6db6766eeb386fd1811beea5b83e197e581db3e0e45db8096eedb1bf2c1d05dc",
-      "bytes": 1720
+      "sha256": "df4f41237756dca88ecab527706851026e318b7dcf064f8f9c65e77a820ea25d",
+      "bytes": 1989
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
