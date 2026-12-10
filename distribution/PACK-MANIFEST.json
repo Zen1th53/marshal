@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "0c0f4cc9ef5989f9bb24da34434883203c8a58eb5e81f67163438acd42998d36",
-      "bytes": 165832
+      "sha256": "83bb651bcf48096c865c96fabfffcc15d49c8c833ba5d7f7c4a95ca549010650",
+      "bytes": 166125
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -581,7 +581,7 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "665b7d00e3fbc4731d88d3a662fee6dd0eea924627c0583032d78e1b48713f24",
+      "sha256": "b1fddafbec65c850312ddd48f8c43ec9371769d4d009bbd35f1bb5859fed6dbb",
       "bytes": 7794
     },
     {
@@ -651,7 +651,7 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "5a921c2b88c2b43f328225a2c00a2f7ada64013f4c59966d0c7819e063aa0092",
+      "sha256": "ada2741786fe60dd1ed56b288f080b08add7ed43f222b1b687ee4a4ee515125d",
       "bytes": 10680
     },
     {
@@ -661,8 +661,8 @@
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "0f42d0c696467c77e49230fd3d7520579cf0e2483718b477679c3c1f82370bb7",
-      "bytes": 11275
+      "sha256": "73ef4605caa2a63637f91c9ba6beeec92187407319fce1aea0e0910155cf415f",
+      "bytes": 11314
     },
     {
       "path": "examples/01-codex-task.json",
@@ -686,7 +686,7 @@
     },
     {
       "path": "go.mod",
-      "sha256": "64b22a1292579fd64f56266e76ac100b80eb2e1ffee40668940e08104a1e4f49",
+      "sha256": "e8a240ce7a66eb9eb194535c70d8f661e1877b99e11cdff0559a00fab4a896b0",
       "bytes": 756
     },
     {
@@ -21106,7 +21106,7 @@
     },
     {
       "path": "release/INSTALL.md",
-      "sha256": "ea71a58ce0e0cc0c7aedd96a49ca6fcf3432785a1212ae5642c483c21d6992c1",
+      "sha256": "d14d8ab43d165b7b49f6d48dc7a45b229d488de07aeea3f795a0094fc33d5f01",
       "bytes": 3629
     },
     {
@@ -21495,6 +21495,11 @@
       "bytes": 1162
     },
     {
+      "path": "release/RELEASE_NOTES_0.8.8.md",
+      "sha256": "ec2161becba26703fefc1431c70a2bb03eafdf2234def6ba6696372467ff8271",
+      "bytes": 1467
+    },
+    {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
       "sha256": "60da76751a5ad983b797e0ecae6816bdd0b60286c8d6ab508211c0a754d3bbf0",
       "bytes": 2823
@@ -21686,7 +21691,7 @@
     },
     {
       "path": "third_party/code-evidence/go.mod",
-      "sha256": "ce0ca7e0222c4717afbac85165600c56e5f033c8c0d23205e0a5943bd5a312d6",
+      "sha256": "f80a91a81fc88afa04b9a74c6f198049cacc8c10486983e72b6ab42fce656b31",
       "bytes": 552
     },
     {
@@ -22041,7 +22046,7 @@
     },
     {
       "path": "tools/e2e/extreme-e2e.sh",
-      "sha256": "a181a40c0cc255db83df62c3d833924c1c38e2e1a4ee2bd0a239e47881290a95",
+      "sha256": "5e97f18ddd8942600ac1e0766d9d578be511ada05f994398bd209546203dc658",
       "bytes": 30967
     },
     {

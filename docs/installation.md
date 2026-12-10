@@ -50,7 +50,7 @@ You can override default settings using environment variables:
 | Variable | Description | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | Destination folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v0.8.7`) | Latest release |
+| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v0.8.8`) | Latest release |
 | `MARSHAL_NO_MODIFY_PATH` | `1` leaves shell startup files alone | unset |
 | `MARSHAL_INSTALL_DEPS` | `0` only reports a missing Git or tmux, never installs it | `1` |
 | `MARSHAL_INSTALL_YES` | `1` answers yes to the installer's questions | unset |
@@ -61,7 +61,7 @@ Example:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | \
-  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v0.8.7" sh
+  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v0.8.8" sh
 ```
 
 The installer puts the installation directory on your `PATH` for new terminals; for the terminal you installed from it prints the one line to run:
@@ -89,7 +89,7 @@ directory on your `PATH`; `$HOME/.local/bin` is only the default.
 
 ## Building from Source
 
-To compile Marshal directly from the Git repository, you need a Go compiler (Go 1.26.11 or newer):
+To compile Marshal directly from the Git repository, you need a Go compiler (Go 1.26.12 or newer):
 
 ```bash
 # 1. Clone the repository
