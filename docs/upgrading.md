@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.7.12
+
+Nothing to do. Marshal now uses the Codex home it is started with (`CODEX_HOME`); choose another with `/marshal settings codex-home <label>`. A task keeps the provider you reassign it to: when that provider cannot run, the build is refused with the reason instead of moving to another provider.
+
 ## Upgrading to 0.7.11
 
 Nothing to do. Manual builds now have 60 minutes instead of 15; change it with `/marshal settings manual-build-minutes <minutes>`.
