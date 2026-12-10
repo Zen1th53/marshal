@@ -28,6 +28,22 @@ func TestAgyHeadlessWorkerUsesFileToolsInsteadOfDeniedShell(t *testing.T) {
 	}
 }
 
+func TestManualAgyBriefContinuesAfterDeniedCommand(t *testing.T) {
+	for _, manual := range []bool{true, false} {
+		prompt := Agy("agy").Args(Request{Manual: manual, Brief: "Do the task"})[1]
+		want := manual && marshal.ManualSafeguardsOptional
+		for _, sentence := range []string{
+			"Allowed shell command families are the exact task checks, the worker test command, ordinary build, test, and formatting tools, read-only Git commands, and directory navigation and file inspection commands (cd, diff, grep, ls, cat, head, tail, wc, and pwd).",
+			"Use your own file and search tools (view_file, list_dir, find_by_name, and grep_search) instead of rg, find, sed, or awk.",
+			"If a shell command is denied, continue with your file tools and finish the task.",
+		} {
+			if strings.Contains(prompt, sentence) != want {
+				t.Errorf("Manual=%t: expected brief to include %q: %t", manual, sentence, want)
+			}
+		}
+	}
+}
+
 func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -50,6 +66,13 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	var settings struct{ Permissions struct{ Allow []string } }
 	if err := json.Unmarshal([]byte(args[i+1]), &settings); err != nil {
 		t.Fatal(err)
+	}
+	for _, command := range []string{"grep", "ls", "cat", "head", "tail", "wc", "pwd"} {
+		for _, rule := range []string{"command(" + command + ")", "command(" + command + " *)"} {
+			if !slices.Contains(settings.Permissions.Allow, rule) {
+				t.Errorf("Manual settings lack %s", rule)
+			}
+		}
 	}
 	for _, rule := range []string{
 		"command(git branch)", "command(git branch --list)", "command(git grep *)", "command(git -C . status)",
@@ -81,6 +104,9 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 		"git -C . commit", "git -C other diff", "git -C other log",
 		"git -C . diff --output=notes.txt", "git -C . log --output=notes.txt",
 		"git log --output=notes.txt", "git log -1 --oneline --output=notes.txt", "git show --output=notes.txt",
+		"rg", "rg needle .", "rg --pre helper needle .",
+		"find", "find . -name marker.txt", "sed", "sed -n 1p marker.txt", "awk", "awk '{print}' marker.txt",
+		"xargs", "xargs wc", "tee", "tee marker.txt",
 	} {
 		for _, rule := range settings.Permissions.Allow {
 			if rule == "command(*)" || rule == "command("+command+")" {
@@ -94,6 +120,7 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	req.Manual = false
 	auto := strings.Join(Agy("agy").Args(req), " ")
 	for _, rule := range []string{
+		"command(pwd)", "command(pwd *)",
 		"command(~/runtests --local *)", "command($HOME/runtests --local *)",
 		"command(git branch)", "command(git branch --list)", "command(git grep *)", "command(git -C . status)",
 		"command(git branch -a)", "command(git branch -r)", "command(git -C . diff)", "command(git -C . log)",

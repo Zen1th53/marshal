@@ -87,6 +87,9 @@ func Agy(binary string) Native {
 		prompt := r.Brief + "\n\n" + agyWorkerNote
 		if r.Manual && marshal.ManualSafeguardsOptional {
 			prompt += "\n\nDo not launch background subagents or delegate work to subagents. Finish the task yourself in one turn. If you are blocked, report the blocker in your final reply."
+			prompt += "\n\nAllowed shell command families are the exact task checks, the worker test command, ordinary build, test, and formatting tools, read-only Git commands, and directory navigation and file inspection commands (cd, diff, grep, ls, cat, head, tail, wc, and pwd)."
+			prompt += " Use your own file and search tools (view_file, list_dir, find_by_name, and grep_search) instead of rg, find, sed, or awk."
+			prompt += " If a shell command is denied, continue with your file tools and finish the task."
 		}
 		args := append([]string{"-p", prompt, "--output-format", "stream-json", "--mode", "accept-edits"}, agyWorkerArgs(r)...)
 		if r.Model != "" {
