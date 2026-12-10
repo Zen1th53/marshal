@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -295,6 +296,11 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 		}
 		start = func(ctx context.Context) (string, error) { return w.marshalReturn(ctx, []string{taskID, value}) }
 	case "stop":
+		if taskID != "" {
+			return func(ctx context.Context) (string, error) {
+				return w.stopManualChatBuild(ctx, taskID)
+			}, nil
+		}
 		start = func(context.Context) (string, error) {
 			if reply, ok := w.stopManualStage(); ok {
 				return reply, nil
@@ -348,6 +354,46 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 		}
 		return reply, nil
 	}, nil
+}
+
+func (w *Workspace) stopManualChatBuild(ctx context.Context, taskID string) (string, error) {
+	const noBuild = "Nothing is building for that task."
+	stopped := func(task string) string {
+		return "Stop requested for the build of " + task + " on the owner's chat order."
+	}
+	runID, task, qualified := strings.Cut(taskID, "/")
+	var running []marshal.ManualAttempt
+	if qualified {
+		if runID == "" || task == "" {
+			return noBuild, nil
+		}
+		taskID = task
+		running = slices.DeleteFunc(w.manualAttempts(ctx, runID), func(a marshal.ManualAttempt) bool {
+			return !a.Finished.IsZero()
+		})
+	} else {
+		running = w.runningManualAttempts(ctx)
+	}
+	if a, ok := namedManualAttempt(running, taskID, "build"); ok {
+		err := w.stopManualAttempt(ctx, a.RunID, a.RequestID)
+		if err == nil {
+			return stopped(a.TaskID), nil
+		}
+		if !errors.Is(err, errManualAttemptFinished) {
+			return "", err
+		}
+	} else {
+		starting := w.startingManualBuilds(running)
+		if qualified {
+			starting = slices.DeleteFunc(starting, func(b *startingBuild) bool { return b.runID != runID })
+		}
+		if b := namedStartingBuild(starting, taskID); b != nil {
+			b.stopped.Store(true)
+			w.cancelStartingBuild(ctx, b)
+			return stopped(b.task), nil
+		}
+	}
+	return noBuild, nil
 }
 
 // manualBuildStartedReply is the chat's answer once a build it asked for has
