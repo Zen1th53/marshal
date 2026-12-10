@@ -210,6 +210,9 @@ func TestCatalogueEveryKeyResolvesStoreOverrideAndFailedWrite(t *testing.T) {
 		if d.Key == "worker-test-command" {
 			invalid = "vmtest; other-command"
 		}
+		if d.Key == settingscatalog.MarshalModelKey || strings.HasSuffix(d.Key, "-worker-model") {
+			invalid = "bad model!"
+		}
 		if _, err = w.marshalSettings(t.Context(), []string{d.Key, invalid}); err == nil {
 			t.Fatal("invalid accepted", d.Key)
 		}
