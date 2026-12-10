@@ -22,11 +22,14 @@ type boardVisual struct {
 	// readinessWaits is the readiness blocker the Inbox queues first; the
 	// header counts it as the Inbox does.
 	readinessWaits bool
-	now            time.Time
-	theme          *Theme
-	frame          anim.Frame
-	focus          layout.PaneID
-	health         map[string]string
+	// brokenWaits is the hand-ins that do not compile: each waits for the
+	// owner's call, so the inbox counts it.
+	brokenWaits int
+	now         time.Time
+	theme       *Theme
+	frame       anim.Frame
+	focus       layout.PaneID
+	health      map[string]string
 	// vitals is the data the top-of-every-view vitals row paints.
 	vitals vitalsData
 	// telemetry is the help's footer line saying whether anonymous
@@ -65,7 +68,7 @@ type boardVisual struct {
 	// the host notice and the host key out.
 	host *hostSnapshot
 	// hostView paints the Host view in the body instead of the Board.
-	hostView bool
+	hostView, hostRunCancelled bool
 	// memory is set when the Memory view can open; memView paints it in
 	// the body instead of the Board.
 	memory, memView bool
@@ -598,6 +601,9 @@ func (v boardVisual) stateMark(phase runPhase) string {
 // headerState is the run's state with its glyph: "● running". short leaves
 // out the reason after ": ".
 func (v boardVisual) headerState(short bool) string {
+	if v.hostRunCancelled {
+		return v.fg("waiting", v.stateMark(phaseStopped)+" ") + v.bold(v.fg("waiting", "cancelled"))
+	}
 	phase, word, color := v.runWord()
 	if short {
 		word, _, _ = strings.Cut(word, ": ")
@@ -630,8 +636,10 @@ func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 	parts = append(parts, []headerPart{
 		{"run", run, shortRun},
 		{"state", v.headerState(false), v.headerState(true)},
-		{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d done", b.Run.Total)), v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total))},
 	}...)
+	if !v.hostRunCancelled {
+		parts = append(parts, headerPart{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d done", b.Run.Total)), v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total))})
+	}
 	if budget, ok := v.budgetHeaderPart(); ok {
 		parts = append(parts, budget)
 	}
@@ -671,7 +679,9 @@ func (v boardVisual) narrowHeader(w int, brand, full, run, shortRun string) (str
 		{"brand", full, brand},
 		{"run", run, shortRun},
 		{"state", v.headerState(false), v.headerState(true)},
-		{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total)), ""},
+	}
+	if !v.hostRunCancelled {
+		parts = append(parts, headerPart{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total)), ""})
 	}
 	if budget, ok := v.budgetHeaderPart(); ok {
 		budget.text = budget.short
@@ -909,7 +919,7 @@ var runWordColor = map[string]string{"closed": "merged", "approved": "working", 
 // waiting for a reply and each open card (guard, ask, requirements, change,
 // "what next?"). It is the one count the header and the layout read.
 func (v boardVisual) inboxCount() int {
-	n := len(v.board.Inbox) + waitingGates(v.gates) + v.cardCount()
+	n := len(v.board.Inbox) + waitingGates(v.gates) + v.cardCount() + v.brokenWaits
 	if v.readinessWaits {
 		n++
 	}

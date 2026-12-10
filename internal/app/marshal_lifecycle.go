@@ -1081,9 +1081,9 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		clearHandInRecordingPause(&run, dispatch.TaskID)
 	}
 	t.HandInNote = marshal.HandInNote(*t, handin)
-	if len(handin.PermissionDenials) > 0 && s.RecordActivity != nil {
+	if affecting := marshal.AffectingDenials(*t, handin); len(affecting) > 0 && s.RecordActivity != nil {
 		// Said at once, where the owner reads, not only in the transcript.
-		s.RecordActivity(t.PlanTaskID + ": worker could not run " + strings.Join(handin.PermissionDenials, "; ") + " (permission denied; nobody could approve it)")
+		s.RecordActivity(t.PlanTaskID + ": worker could not run " + strings.Join(affecting, "; ") + " (permission denied; nobody could approve it)")
 	}
 	if partialFailure != nil {
 		if err := pinPriorResult(ctx, s.Repository, runID, t.PlanTaskID, handin.ResultCommit); err != nil {
@@ -3136,6 +3136,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 		headChanged = true
 	}
 	major := err != nil || policyChanged
+	ownerEdit := ownerTaskEditEvent(ctx, run)
 	if policyChanged {
 		run.Settings.ReviewPolicy = d.ReviewPolicy.Effective()
 		run.ReviewPolicy = marshal.NewReviewPolicySnapshot(run.Settings.ReviewPolicy, d.Plan.Graph.Digest, "", time.Time{})
@@ -3186,7 +3187,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 				run.Tasks[i] = previous[old]
 				continue
 			}
-			if keepProgress := ownerTaskEdit(ctx); keepProgress && old >= 0 && previous[old].State != marshal.Merged && previous[old].State != marshal.Cancelled {
+			if ownerEdit != nil && old >= 0 && previous[old].State != marshal.Merged && previous[old].State != marshal.Cancelled {
 				// The owner changed this task's contract: its progress, branch
 				// and hand-in stay; only the contract is new.
 				kept := run.Tasks[i]
@@ -3305,6 +3306,9 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 	}
 	if runDesignDraftDigest(run) != beforeDraftDigest {
 		run.DesignReview = nil
+	}
+	if ownerEdit != nil {
+		return run, s.Store.SaveMarshalPlanState(ctx, s.ProjectID, runID, amended, p.Version, run, rev, ownerEdit)
 	}
 	event, err := s.decisionEvent(runID, "", events.EventTypeMarshalPlanAmended, map[string]any{"major": major})
 	if err != nil {

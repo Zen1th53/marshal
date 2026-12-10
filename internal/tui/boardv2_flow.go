@@ -602,10 +602,14 @@ func ownerAsks(in flowIn) []ownerAsk {
 		// a build did not start, instead of "nothing". An open card (an
 		// architecture review the run does not need) comes first and
 		// counts it in "+N more"; the task row names it either way.
-		add(false, t.ask())
-		if t.broken != "" {
-			add(false, "tell the Marshal to send "+t.task+" back or drop it")
+		if t.broken == "" {
+			add(false, t.ask())
 		}
+	}
+	// A hand-in that does not compile waits for the owner's call: one line
+	// each, with what to do, and the inbox counts it (inboxCount).
+	for _, bt := range manualBrokenTasks(in.run) {
+		add(true, brokenAsk(bt.DoesNotCompile()))
 	}
 	if s := in.stall; s.overdue(in.now) && len(out) == 0 {
 		// Nothing else waits for the owner and the run has not moved:
@@ -663,7 +667,8 @@ func fromYou(in flowIn) (string, bool) {
 		return archFromYou(in), false
 	}
 	if manualUnverifiedDelivery(in.run) {
-		return firstSet(in.deliveryNotice, manualVerifyDelivered), true
+		notice := firstSet(in.deliveryNotice, manualVerifyDelivered)
+		return notice, notice != app.ManualDeliveryNoFinalCheck
 	}
 	if in.chatBlocksPlanning() {
 		if in.plannerError != "" {
@@ -687,7 +692,7 @@ func fromYou(in flowIn) (string, bool) {
 	}
 	line := asks[0].line
 	if len(asks) > 1 {
-		line += fmt.Sprintf(" · +%d more", len(asks)-1)
+		line += fmt.Sprintf(" · %d more waiting", len(asks)-1)
 	}
 	return line, false
 }
@@ -1190,6 +1195,10 @@ func flowTasks(in flowIn) []vm.Task {
 			row.State, row.Note = "waiting", waitsOn(deps[t.ID], state)
 		}
 		row.Waiting = taskWaiting(in, t, deps[t.ID], state, approvals)
+		if (t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted) && slices.ContainsFunc(manualBrokenTasks(in.run), func(rt marshal.Task) bool { return rt.PlanTaskID == t.ID }) {
+			// It does not compile: it is not in review, the call is the owner's.
+			row.State, row.Note = "waiting", doesNotCompileWord
+		}
 		if row.State == "building" {
 			row.Provider = laneWait(b, t.ID)
 		}
@@ -1305,6 +1314,9 @@ func flowActivity(in flowIn) []vm.Event {
 		if l.Type == events.EventTypeMarshalTaskMerged && unchanged[l.Seq] {
 			l.Word = "was already integrated"
 		}
+		if l.Type == events.EventTypeMarshalTaskMerged && in.scopesManualRuns() {
+			l.Detail = ""
+		}
 		if l.Type == events.EventTypeMarshalTaskAccepted {
 			// The Board model writes "checks passed" on every acceptance;
 			// the line says so only when the acceptance record proves it.
@@ -1387,7 +1399,7 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 	case events.EventTypeMarshalPlanApproved:
 		e.Kind, e.Tone, e.Text = "plan", vm.ToneInfo, "plan approved"
 	case events.EventTypeMarshalPlanAmended:
-		e.Kind, e.Tone, e.Text = "plan", vm.ToneInfo, "plan amended"
+		e.Kind, e.Tone, e.Text = "plan", vm.ToneInfo, firstSet(subject, "plan")+" "+firstSet(l.Word, "amended")
 	default:
 		return vm.Event{}, false
 	}

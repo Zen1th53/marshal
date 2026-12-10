@@ -293,7 +293,8 @@
         break;
       case "merged": add(t.note || "merged", "ok"); break;
       case "review": add(t.note === "merging" ? "accepted, merging" : "in review", "vio"); break;
-      case "waiting": add(t.waiting ? manualWait(t.waiting, t.id) || pageTurn(t.waiting.label) : t.note ? t.note : "waiting", /stuck/.test(t.note || "") ? "bad" : ""); break;
+      case "waiting": if (t.note === "does not compile · your call") { add(t.note, "bad"); break; }
+        add(t.waiting ? manualWait(t.waiting, t.id) || pageTurn(t.waiting.label) : t.note ? t.note : "waiting", /stuck/.test(t.note || "") ? "bad" : ""); break;
       default: add(t.state || "–", /stuck/.test(t.note || "") ? "bad" : taskTone[t.state]);
     }
     return out;

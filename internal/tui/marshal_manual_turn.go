@@ -644,3 +644,29 @@ func (w *Workspace) runManualTurn(ctx context.Context, t *manualTurn) {
 		return w.manualRunCommand(ctx, t.step, args)
 	})
 }
+
+// doesNotCompileWord is the task row's state word for a hand-in that failed
+// Marshal's compile gate: nothing is offered for merge, the call is the owner's.
+const doesNotCompileWord = "does not compile · your call"
+
+// brokenAsk is the From-you and Inbox line for a hand-in that does not
+// compile: the gate's line, then that the call is the owner's. The task row
+// keeps the full commands.
+func brokenAsk(line string) string {
+	return line + " · your call: send it back or drop it"
+}
+
+// manualBrokenTasks is the hand-ins of a Manual run that do not compile. Each
+// waits for the owner (send back or drop), so each counts in the inbox.
+func manualBrokenTasks(run marshal.Run) []marshal.Task {
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || run.State == marshal.Closed || run.State == "" {
+		return nil
+	}
+	var out []marshal.Task
+	for _, t := range run.Tasks {
+		if t.DoesNotCompile() != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}

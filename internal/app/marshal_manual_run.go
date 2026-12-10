@@ -348,7 +348,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	if run.State == marshal.Closed && standaloneManualRun(run) && (stage == "close" || stage == "merge") {
 		// A merge already delivered this run; asking again changes nothing.
-		return "This run is already delivered. " + s.manualDeliveryReply(ctx, runID, run), nil
+		return s.manualDeliveryReply(ctx, runID, run, "This run is already delivered. "), nil
 	}
 	var attempt marshal.ManualAttempt
 	var attemptOutcome string
@@ -761,7 +761,11 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			if alreadyPresent {
 				if err == nil {
-					reply = integrated + strings.Replace(reply, taskID+" is merged and delivered:", " Run delivered:", 1)
+					if strings.HasPrefix(reply, ManualDeliveryNoFinalCheck) {
+						reply = integrated + " " + reply
+					} else {
+						reply = integrated + strings.Replace(reply, taskID+" is merged and delivered:", " Run delivered:", 1)
+					}
 				} else {
 					reply = integrated + strings.Replace(reply, taskID+" is merged, but putting", " Putting", 1)
 				}
@@ -800,7 +804,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if err != nil {
 			return "Run delivered. Use /marshal status for the final result.", nil
 		}
-		return "Run delivered. " + s.manualDeliveryReply(ctx, runID, closed), nil
+		return s.manualDeliveryReply(ctx, runID, closed, "Run delivered. "), nil
 	default:
 		return "", model.ErrInvalid
 	}
@@ -1018,7 +1022,7 @@ func recordAcceptedChecks(data map[string]any, run marshal.Run, task marshal.Tas
 		for _, check := range task.Checks {
 			if denial := marshal.DeniedCheck(h.PermissionDenials, check.Command); denial != "" {
 				data[AcceptedChecksKey] = AcceptedChecksNotRun
-				data[AcceptedChecksReasonKey] = "CLI permission denied for " + manualBuildText(strings.TrimPrefix(denial, "Bash: "), 250)
+				data[AcceptedChecksReasonKey] = "CLI permission denied for " + manualBuildText(strings.TrimPrefix(denial, "Bash: "), 2000)
 				return
 			}
 		}
@@ -1049,7 +1053,7 @@ func (s *MarshalService) deliverMergedManual(ctx context.Context, runID, taskID,
 	if err == nil {
 		where := "The work is delivered."
 		if after, err := s.Snapshot(ctx, runID); err == nil {
-			return fmt.Sprintf("%s %s. %s", taskID, done, s.manualDeliveryReply(ctx, runID, after)), nil
+			return s.manualDeliveryReply(ctx, runID, after, fmt.Sprintf("%s %s. ", taskID, done)), nil
 		}
 		return fmt.Sprintf("%s %s. %s", taskID, done, where), nil
 	}
@@ -1057,8 +1061,9 @@ func (s *MarshalService) deliverMergedManual(ctx context.Context, runID, taskID,
 }
 
 const (
-	ManualDeliveryNoFinalCheck = "Delivered. No final check is set for this project. Use /marshal check on runs awaiting delivery."
+	ManualDeliveryNoFinalCheck = "Delivered."
 	ManualDeliveryCheckWarning = "Delivered without a passing final check: run your own checks on the delivered commit."
+	manualFinalCheckSetup      = "No final check is set: /marshal settings to add one."
 )
 
 // ManualDeliveryNotice describes a delivery without a passing check. Manual
@@ -1077,9 +1082,19 @@ func ManualDeliveryNotice(ctx context.Context, st *store.Store, projectID, runID
 	return ManualDeliveryCheckWarning
 }
 
-func (s *MarshalService) manualDeliveryReply(ctx context.Context, runID string, run marshal.Run) string {
-	text := s.manualDeliveredWhere(ctx, run) + "."
-	if ManualDeliveryNotice(ctx, s.Store, s.ProjectID, runID, run) == ManualDeliveryCheckWarning {
+func (s *MarshalService) manualDeliveryReply(ctx context.Context, runID string, run marshal.Run, prefix string) string {
+	notice := ManualDeliveryNotice(ctx, s.Store, s.ProjectID, runID, run)
+	if notice == ManualDeliveryNoFinalCheck {
+		// Use a project-scoped notice ID so subsequent deliveries and
+		// repeated close orders do not repeat the settings guidance.
+		id := "manual-final-check-setup:" + s.ProjectID
+		if admitted, _ := s.Store.AdmitNotice(ctx, "manual-delivery-reply", id, manualFinalCheckSetup, s.clock()); admitted {
+			return notice + "\n" + manualFinalCheckSetup
+		}
+		return notice
+	}
+	text := prefix + s.manualDeliveredWhere(ctx, run) + "."
+	if notice == ManualDeliveryCheckWarning {
 		text += " Marshal has no passing final check for this delivery. Marshal cannot run the final check after delivery: run your project's own checks on the delivered commit to verify it."
 	}
 	return text

@@ -60,23 +60,102 @@ func inspectControlCentre(ctx context.Context, run centreCommand, name string) (
 var centreChildAlive = liveControlCentreChild
 
 func liveControlCentreChild(ctx context.Context, shell int) (bool, error) {
+	pid, err := controlCentreChildPID(ctx, shell)
+	return pid > 0, err
+}
+
+// controlCentreChildPID is the PID of the live control centre process under
+// the pane shell, or 0 when there is none.
+func controlCentreChildPID(ctx context.Context, shell int) (int, error) {
 	if shell <= 0 {
-		return false, nil
+		return 0, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "/bin/ps", "-xww", "-o", "pid=,ppid=,stat=,command=").Output()
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) >= 6 && fields[1] == strconv.Itoa(shell) && !strings.HasPrefix(fields[2], "Z") &&
 			controlCentreArgv(fields[3:]) {
-			return true, nil
+			pid, _ := strconv.Atoi(fields[0])
+			return pid, nil
 		}
 	}
-	return false, nil
+	return 0, nil
+}
+
+// Seams for the stop-and-wait below; replaced in tests.
+var (
+	centreChildPID = controlCentreChildPID
+	// centrePIDRunning reports whether pid is still a live (not zombie) process.
+	centrePIDRunning = func(pid int) bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "/bin/ps", "-p", strconv.Itoa(pid), "-o", "stat=").Output()
+		if err != nil {
+			// ps also fails for a PID that does not exist; only ESRCH proves it is gone.
+			return syscall.Kill(pid, 0) != syscall.ESRCH
+		}
+		stat := strings.TrimSpace(string(out))
+		return stat != "" && !strings.HasPrefix(stat, "Z")
+	}
+	centreSignal = syscall.Kill
+)
+
+const (
+	// centreStopWait is how long the old control centre gets to end after its
+	// pane is closed; its own orderly shutdown is bounded at 15 seconds.
+	centreStopWait = 20 * time.Second
+	// centreTermWait is the extra time after SIGTERM before giving up.
+	centreTermWait = 10 * time.Second
+)
+
+func waitCentrePIDGone(ctx context.Context, pid int, limit time.Duration) bool {
+	deadline := time.Now().Add(limit)
+	for centrePIDRunning(pid) {
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return true
+}
+
+// stopControlCentre stops the running control centre the way "stop
+// everything" does (its pane is closed, so it shuts down in order), then waits
+// until that process has really exited. If it does not, it is asked to end
+// with SIGTERM. An error says plainly that it is still running.
+func (s controlCentreSession) stopAndWait(ctx context.Context, run centreCommand, name string) error {
+	pid, err := centreChildPID(ctx, s.shell)
+	if err != nil || pid <= 0 {
+		return fmt.Errorf("Could not stop the old control centre: its process could not be identified. It is still running; nothing was restarted.")
+	}
+	killErr := s.kill(ctx, run)
+	if !waitCentrePIDGone(ctx, pid, centreStopWait) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		_ = centreSignal(pid, syscall.SIGTERM)
+		if !waitCentrePIDGone(ctx, pid, centreTermWait) {
+			return fmt.Errorf("Could not stop the old control centre (process %d is still running). Stop it, then run marshal again; nothing was restarted.", pid)
+		}
+	}
+	// The session must be gone too, or a new start would attach to it.
+	if tmux.HasSession(ctx, name) {
+		if current, _ := centreStatus(ctx, run, name); s.same(current) {
+			_, _ = run(ctx, "kill-session", "-t", s.id)
+		}
+		if tmux.HasSession(ctx, name) {
+			if killErr == nil {
+				killErr = fmt.Errorf("its tmux session remains")
+			}
+			return fmt.Errorf("Could not stop the old control centre: %w. Nothing was restarted.", killErr)
+		}
+	}
+	return nil
 }
 
 func controlCentreArgv(argv []string) bool {
@@ -144,7 +223,14 @@ func (c *command) superviseControlCentre(ctx context.Context, root, name, exe st
 		if err != nil {
 			return fmt.Errorf("check Marshal process: %w", err)
 		}
-		if !alive || (controlCentreOutdated(root, exe) && c.isInteractiveTerminal() && c.confirmRestartUpdated()) {
+		if alive && controlCentreOutdated(root, exe) && c.isInteractiveTerminal() && c.confirmRestartUpdated() {
+			// Stop the old version as "stop everything" does and wait until
+			// it has exited; the new one must never attach to it.
+			if err := centre.stopAndWait(ctx, run, name); err != nil {
+				return err
+			}
+			centre = controlCentreSession{}
+		} else if !alive {
 			if err := centre.kill(ctx, run); err != nil {
 				// A normal pane exit may already have removed the session.
 				if tmux.HasSession(ctx, name) {

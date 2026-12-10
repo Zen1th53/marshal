@@ -104,7 +104,7 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 		return homePrimary{}
 	case in.retry != "":
 		return homePrimary{label: "retry " + in.retry, kind: "retry", task: in.retry}
-	case in.manual != nil && !b.NowLine.ChatAsked && b.NowLine.FromYou == homeAskLine(in.manual.ask()):
+	case in.manual != nil && !b.NowLine.ChatAsked && (b.NowLine.FromYou == homeAskLine(in.manual.ask()) || in.manual.broken != "" && b.NowLine.FromYou == homeAskLine(brokenAsk(in.manual.broken))):
 		// The From-you line is the Manual run's next command: y runs it,
 		// or the check that lets a refused build start.
 		if in.manual.check != "" {

@@ -65,11 +65,14 @@ func (r *Runtime) ManualEditTask(ctx context.Context, s *MarshalService, runID, 
 
 type ownerTaskEditKey struct{}
 
-// ownerTaskEdit marks a plan amendment made by the owner's edit of one task:
-// the task keeps its progress and only its contract changes.
-func ownerTaskEdit(ctx context.Context) bool {
-	on, _ := ctx.Value(ownerTaskEditKey{}).(bool)
-	return on
+// ownerTaskEditEvent identifies an owner edit whose task keeps its progress
+// and whose Activity entry describes the edit to its contract.
+func ownerTaskEditEvent(ctx context.Context, run marshal.Run) *events.Event {
+	if !standaloneManualRun(run) {
+		return nil
+	}
+	event, _ := ctx.Value(ownerTaskEditKey{}).(*events.Event)
+	return event
 }
 
 // applyOwnerTaskEdit changes the task in the run and in its approved plan
@@ -265,7 +268,15 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		return "", err
 	}
 	approved := run.State != marshal.Drafting
-	if _, err := s.applyAmendDraftBound(context.WithValue(ctx, ownerTaskEditKey{}, true), runID, "owner changed task "+taskID, combined, run.PlanVersion, true, rev); err != nil {
+	event, err := s.decisionEvent(runID, taskID, events.EventTypeMarshalPlanAmended, map[string]any{
+		"major": false, "actor": actor, "edited_by": "owner", "task": taskID, "changed": changed,
+		"files": t.Files, "criteria": t.Criteria, "via": manualVia(ctx),
+	})
+	if err != nil {
+		return "", err
+	}
+	ctx = context.WithValue(ctx, ownerTaskEditKey{}, &event)
+	if _, err := s.applyAmendDraftBound(ctx, runID, "owner changed task "+taskID, combined, run.PlanVersion, true, rev); err != nil {
 		return "", err
 	}
 	if approved {
@@ -273,12 +284,6 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		if err := s.approveManualDraft(ctx, runID, actor); err != nil {
 			return "", err
 		}
-	}
-	if err := s.record(ctx, runID, taskID, events.EventTypeMarshalPlanAmended, map[string]any{
-		"actor": actor, "edited_by": "owner", "task": taskID, "changed": changed,
-		"files": t.Files, "criteria": t.Criteria, "via": manualVia(ctx),
-	}); err != nil {
-		return "", err
 	}
 	if checkChanged && len(changed) == 1 {
 		// Only the check changed: the hand-in, its acceptance and its review

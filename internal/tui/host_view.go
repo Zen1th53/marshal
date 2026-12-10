@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -513,6 +514,13 @@ func (v boardVisual) hostDisk(s hostSnapshot, w int) []string {
 
 func (v boardVisual) hostGPU(s hostSnapshot, w int) []string {
 	last, _ := s.latest()
+	if runtime.GOOS == "darwin" {
+		line := PadCell("use not available on macOS", w)
+		if last.GPUUtilizationKnown {
+			line = v.kv("use", fmt.Sprintf("%.0f%% busy", last.GPUUtilizationPercent), w)
+		}
+		return []string{v.title("GPU", last.GPUModelName, false, w), line}
+	}
 	if last.GPUModelName != "" {
 		return []string{v.title("GPU", last.GPUModelName, false, w)}
 	}
@@ -534,10 +542,11 @@ func (v boardVisual) hostNet(s hostSnapshot, w int) []string {
 	if iface == "" {
 		return []string{v.title("NETWORK", "no default route", false, w)}
 	}
-	out := []string{v.title("NETWORK", strings.TrimSpace(iface+" "+s.Facts.IP), false, w)}
-	if !last.NetRxBytesKnown {
-		return out
+	ip := ""
+	if iface == s.Facts.Iface {
+		ip = s.Facts.IP
 	}
+	out := []string{v.title("NETWORK", strings.TrimSpace(iface+" "+ip), false, w)}
 	if s.Net.Known {
 		label := "today"
 		day := time.Date(s.Net.Since.Year(), s.Net.Since.Month(), s.Net.Since.Day(), 0, 0, 0, 0, s.Net.Since.Location())
@@ -546,9 +555,23 @@ func (v boardVisual) hostNet(s hostSnapshot, w int) []string {
 		}
 		out = append(out, v.kv(label, fmt.Sprintf("↓ %s · ↑ %s", decimalSize(s.Net.Rx), decimalSize(s.Net.Tx)), w))
 	}
-	rx, okRx := s.rate(func(x hostwatch.Sample) (uint64, bool) { return x.NetRxBytes, x.NetRxBytesKnown }, 1)
-	tx, okTx := s.rate(func(x hostwatch.Sample) (uint64, bool) { return x.NetTxBytes, x.NetTxBytesKnown }, 1)
-	rate := "—"
+	// Only compare counters from the current interface.
+	for i := len(s.Samples) - 2; i >= 0; i-- {
+		if s.Samples[i].NetInterface != last.NetInterface {
+			s.Samples = s.Samples[i+1:]
+			break
+		}
+	}
+	rx, okRx := s.rate(func(x hostwatch.Sample) (uint64, bool) {
+		return x.NetRxBytes, x.NetRxBytesKnown
+	}, 1)
+	tx, okTx := s.rate(func(x hostwatch.Sample) (uint64, bool) {
+		return x.NetTxBytes, x.NetTxBytesKnown
+	}, 1)
+	rate := "waiting for samples"
+	if !last.NetRxBytesKnown || !last.NetTxBytesKnown {
+		rate = "counters unavailable"
+	}
 	if okRx && okTx {
 		rate = fmt.Sprintf("↓ %s/s · ↑ %s/s", decimalSize(uint64(rx)), decimalSize(uint64(tx)))
 	}
@@ -573,7 +596,10 @@ func (s hostSnapshot) policyRows() []hostPolicyRow {
 		}
 		return "OK"
 	}
-	unknown := func(r hostPolicyRow) hostPolicyRow { r.state, r.now = "n/a", "—"; return r }
+	unknown := func(r hostPolicyRow, reason string) hostPolicyRow {
+		r.state, r.action, r.now = "n/a", reason, "n/a"
+		return r
+	}
 	var rows []hostPolicyRow
 
 	thermal := hostPolicyRow{rule: fmt.Sprintf("CPU package > %s °C (%d s avg)", trimFloat(p.PackageTempTriggerC), int(p.ThermalWindow()/time.Second)), action: fmt.Sprintf("ask owner: lanes −50%% · restore < %s °C", trimFloat(p.PackageTempReleaseC))}
@@ -587,7 +613,7 @@ func (s hostSnapshot) policyRows() []hostPolicyRow {
 		}
 		thermal.now = fmt.Sprintf("%.1f °C", avg)
 	} else {
-		thermal = unknown(thermal)
+		thermal = unknown(thermal, "no CPU package temperature")
 	}
 	rows = append(rows, thermal)
 
@@ -599,7 +625,7 @@ func (s hostSnapshot) policyRows() []hostPolicyRow {
 		disk.state = state(ruleDisk, r.FreeBytes < 2*p.DiskFreeThresholdBytes(r.TotalBytes))
 		disk.now = hostwatch.GBText(r.FreeBytes)
 	} else {
-		disk = unknown(disk)
+		disk = unknown(disk, "no disk usage reading")
 	}
 	rows = append(rows, disk)
 
@@ -608,7 +634,7 @@ func (s hostSnapshot) policyRows() []hostPolicyRow {
 		mem.state = state(ruleMemory, false)
 		mem.now = fmt.Sprintf("%.1f GiB", gibF(last.MemAvailableBytes))
 	} else {
-		mem.state, mem.now = "n/a", "n/a"
+		mem = unknown(mem, "no available memory reading")
 	}
 	rows = append(rows, mem)
 
@@ -617,7 +643,11 @@ func (s hostSnapshot) policyRows() []hostPolicyRow {
 		thr.state = state(ruleThrottle, false)
 		thr.now = fmt.Sprintf("%.0f/min", rate)
 	} else {
-		thr = unknown(thr)
+		reason := "no throttling counter"
+		if last.CPUPackageThrottleKnown {
+			reason = "waiting for counter samples"
+		}
+		thr = unknown(thr, reason)
 	}
 	rows = append(rows, thr)
 
@@ -630,7 +660,7 @@ func (s hostSnapshot) policyRows() []hostPolicyRow {
 		gpu.state = state(ruleGPU, false)
 		gpu.now = fmt.Sprintf("%.0f °C", hi)
 	} else {
-		gpu = unknown(gpu)
+		gpu = unknown(gpu, "no GPU temperature")
 	}
 	rows = append(rows, gpu)
 
@@ -643,7 +673,7 @@ func (s hostSnapshot) policyRows() []hostPolicyRow {
 		nvme.state = state(ruleNVMe, false)
 		nvme.now = fmt.Sprintf("%.0f °C", hi)
 	} else {
-		nvme = unknown(nvme)
+		nvme = unknown(nvme, "no NVMe temperature")
 	}
 	rows = append(rows, nvme)
 	return rows
@@ -680,6 +710,12 @@ func (v boardVisual) hostPolicy(s hostSnapshot, w int) []string {
 			glyph = "●"
 		case "n/a":
 			glyph, col = "·", "dim"
+			reason := wrapBoardDetail(r.action, max(1, aw))
+			out = append(out, row(v.fg(col, glyph), r.rule, v.fg(col, r.state), v.fg("dim", reason[0]), r.now))
+			for _, line := range reason[1:] {
+				out = append(out, row("", "", "", v.fg("dim", line), ""))
+			}
+			continue
 		}
 		out = append(out, row(v.fg(col, glyph), r.rule, v.fg(col, r.state), v.fg("dim", r.action), r.now))
 	}

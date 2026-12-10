@@ -44,7 +44,7 @@ func manualWorkerBuildDetailsWithReason(h marshal.HandIn, reason string) string 
 	details := ""
 	if marshal.ManualSafeguardsOptional && len(h.PermissionDenials) > 0 {
 		denials := strings.Join(h.PermissionDenials, ", ")
-		details = ". The headless runner denied permission for " + manualBuildText(denials, 600)
+		details = ". The headless runner denied permission for " + manualBuildText(denials, 4000)
 	}
 	if manualAgyWaitingForSubagents(h) {
 		details += ". " + agySubagentsPending
