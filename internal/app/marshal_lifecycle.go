@@ -697,6 +697,10 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	if dispatch.Driver == nil || dispatch.Handle == nil {
 		return marshal.HandIn{}, errors.New("missing dispatch handle")
 	}
+	return s.collectHandIn(ctx, runID, dispatch, false)
+}
+
+func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispatch MarshalDispatch, recordingRetry bool) (marshal.HandIn, error) {
 	manualWall := manualBuildWallOf(ctx)
 	// A Manual build waits for its worker outside the run's writer, so the
 	// owner's stop or the deadline can come before collection begins. It is
@@ -720,23 +724,44 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	}
 	// A late, duplicate or foreign result is refused before anything is
 	// recorded, so it neither ends the current attempt nor counts as rework.
-	if err := s.matchAssignedDispatch(runID, initial, dispatch); err != nil {
+	if recordingRetry {
+		if !manualHandInRetryTask(initial, dispatch.TaskID) {
+			return marshal.HandIn{}, ErrUnassignedHandIn
+		}
+		launchKey = "" // The original worker's slot was released when recording failed.
+	} else if err := s.matchAssignedDispatch(runID, initial, dispatch); err != nil {
 		return marshal.HandIn{}, err
 	}
 	if s.LaunchSupervisor != nil && launchKey != "" && s.LaunchSupervisor.Quarantined(launchKey) {
 		return marshal.HandIn{}, &driver.LaunchHeldError{Key: launchKey, Disposition: driver.LaunchAmbiguous, Reason: "output from an ambiguous launch is quarantined", Recovery: "inspect the worker process and its worktree, then resolve the held launch", ProcessMayExist: true}
 	}
 	op := &marshal.LifecycleOperation{Kind: "hand-in", TaskID: dispatch.TaskID, Dir: dispatch.Handle.Worktree(), Event: events.Event{Type: events.EventTypeMarshalTaskHandedIn}}
+	if recordingRetry {
+		op.Event.Data = map[string]any{"recording_retry": true}
+	}
 	if _, err = s.beginOperation(prep, runID, initial, initialRev, op); err != nil {
 		return marshal.HandIn{}, err
 	}
-	handin, err := dispatch.Driver.Wait(ctx, dispatch.Handle)
+	var handin marshal.HandIn
+	if recordingRetry {
+		handin, err = driver.RecordKeptNativeWork(ctx, dispatch.Handle.Request())
+		if err != nil {
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			} else {
+				err = fmt.Errorf("Marshal could not record the kept work. %s", handInRecordingDiagnostic(err.Error()))
+			}
+			return handin, errors.Join(err, s.abandonOperationBecause(ctx, runID, op, "Could not record the kept hand-in"))
+		}
+	} else {
+		handin, err = dispatch.Driver.Wait(ctx, dispatch.Handle)
+	}
 	if err == nil {
 		// The hand-in exists: the attempt's deadline no longer applies to
 		// recording it.
 		ctx = driver.DetachDeadline(ctx)
 	}
-	if dispatch.Driver.Mode() == marshal.Native {
+	if !recordingRetry && dispatch.Driver.Mode() == marshal.Native {
 		select {
 		case <-dispatch.Handle.Done():
 			s.runtime.workerQuotaFinished(dispatch.Handle.Request().Task.Worker)
@@ -820,12 +845,14 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return handin, parkErr
 	}
 	exitAttempt := slotAttempt(dispatch.Handle.Request().Task)
-	if partialFailure != nil {
-		s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited with a partial hand-in: "+partialFailure.Error(), "")
-	} else if err == nil {
-		s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited; its hand-in is being checked.", "")
-	} else if !errors.Is(err, context.Canceled) {
-		s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited without a hand-in.", "")
+	if !recordingRetry {
+		if partialFailure != nil {
+			s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited with a partial hand-in: "+partialFailure.Error(), "")
+		} else if err == nil {
+			s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited; its hand-in is being checked.", "")
+		} else if !errors.Is(err, context.Canceled) {
+			s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited without a hand-in.", "")
+		}
 	}
 	if errors.Is(err, ErrStaleBase) {
 		return handin, err
@@ -840,7 +867,11 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	if errors.Is(err, execution.ErrHandInNotRecorded) && !errors.Is(err, context.Canceled) {
 		// The worker finished; another attempt would re-run the model and
 		// fail the same way, so this is never an infrastructure retry.
-		return marshal.HandIn{}, s.pauseHandInNotRecorded(context.WithoutCancel(ctx), runID, dispatch.TaskID, err.Error())
+		pauseErr := s.pauseHandInNotRecorded(context.WithoutCancel(ctx), runID, dispatch.TaskID, err.Error(), dispatch.Handle.Request().SkipChecks)
+		if standaloneManualRun(initial) {
+			return marshal.HandIn{}, errors.Join(execution.ErrHandInNotRecorded, pauseErr)
+		}
+		return marshal.HandIn{}, pauseErr
 	}
 	if partialFailure == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (dispatch.Deadline.IsZero() || time.Now().Before(dispatch.Deadline)) {
 		if isLimit, reason, cooldown := classifyProviderLimitAt(err, handin, dispatch.Handle, s.clock()); isLimit {
@@ -900,7 +931,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return handin, err
 	}
 	i := taskIndex(run, dispatch.TaskID)
-	if i < 0 || run.Tasks[i].State != marshal.Dispatched {
+	if i < 0 || !recordingRetry && run.Tasks[i].State != marshal.Dispatched || recordingRetry && !manualHandInRetryTask(run, dispatch.TaskID) {
 		return handin, errors.New("task is not dispatched")
 	}
 	t := &run.Tasks[i]
@@ -973,8 +1004,21 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		run.Slots[j] = released
 	}
 	t.ResultCommit = handin.ResultCommit
-	t.HandInNote = marshal.HandInNote(*t, handin)
 	t.LaunchKey = ""
+	if recordingRetry {
+		if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
+			return handin, err
+		}
+		if validationErr == nil {
+			if err := marshal.SetTaskState(t, marshal.Dispatched); err != nil {
+				return handin, err
+			}
+		}
+		t.EscalationCode, t.EscalationReason = "", ""
+		t.HandInChecksOmitted = false
+		clearHandInRecordingPause(&run, dispatch.TaskID)
+	}
+	t.HandInNote = marshal.HandInNote(*t, handin)
 	if len(handin.PermissionDenials) > 0 && s.RecordActivity != nil {
 		// Said at once, where the owner reads, not only in the transcript.
 		s.RecordActivity(t.PlanTaskID + ": worker could not run " + strings.Join(handin.PermissionDenials, "; ") + " (permission denied; nobody could approve it)")
@@ -2098,6 +2142,10 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 		return err
 	}
 	if err = unfinishedMarshalOperation(run); err != nil {
+		return err
+	}
+	if manualHandInRetryTask(run, taskID) {
+		_, err := s.retryManualHandIn(ctx, runID, run, taskID)
 		return err
 	}
 	i := taskIndex(run, taskID)
@@ -3375,6 +3423,11 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 			return run, err
 		}
 		rev++
+	}
+	if run.Pause != nil && manualHandInRetryTask(run, run.Pause.TaskID) {
+		_, retryErr := s.retryManualHandIn(ctx, runID, run, run.Pause.TaskID)
+		after, _, loadErr := s.load(context.WithoutCancel(ctx), runID)
+		return after, errors.Join(retryErr, loadErr)
 	}
 	if run.State == marshal.AwaitingUser {
 		if run.Pause != nil && run.Pause.Code == marshal.CodeStaleBase {

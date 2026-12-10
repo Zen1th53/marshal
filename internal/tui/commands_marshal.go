@@ -3371,6 +3371,15 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 				return message + " Use /marshal build " + runID + "/" + input.TaskID + " when ready.", nil
 			}
 		case "retry":
+			if p := record.Value.Pause; p != nil && p.Code == marshal.CodeHandInNotRecorded && p.TaskID == input.TaskID {
+				if after, err := service.Snapshot(ctx, runID); err == nil {
+					for _, task := range after.Tasks {
+						if task.PlanTaskID == input.TaskID && task.State == marshal.HandedIn {
+							return fmt.Sprintf("Marshal recorded the kept work for %s. It is ready for review.", input.TaskID), nil
+						}
+					}
+				}
+			}
 			return fmt.Sprintf("Run action retry: applied (%s). Task %s starts again; the run continues when you resume it.", receipt.ID, input.TaskID), nil
 		case "reassign":
 			return fmt.Sprintf("Run action reassign: applied (%s). Task %s will run on %s; the run continues when you resume it.", receipt.ID, input.TaskID, input.Worker), nil

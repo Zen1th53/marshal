@@ -332,54 +332,12 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		ctx = context.WithValue(ctx, manualSkipChecksKey{}, skip)
 		ctx = onceManualBuildNotes(ctx)
-		d, err := s.dispatchWithBrief(ctx, runID, taskID, "", MarshalTaskBrief, rebuildBy)
-		if err != nil {
-			if rebuildBy != "" {
-				if current, _, loadErr := s.load(context.WithoutCancel(ctx), runID); loadErr == nil && current.Operation == nil {
-					switch i := taskIndex(current, taskID); {
-					case i >= 0 && current.Tasks[i].State == marshal.HandedIn:
-						return "", fmt.Errorf("rebuild of %s did not start: %w\nThe earlier hand-in is intact. To merge it, type /marshal merge %s", taskID, err, taskID)
-					case i >= 0 && (current.Tasks[i].State == marshal.Returned || current.Tasks[i].State == marshal.Reassigned):
-						return "", fmt.Errorf("rebuild of %s stopped: %w\nThe earlier hand-in commit is intact. Fix the cause, then type /marshal build %s", taskID, err, taskID)
-					}
-				}
-				return "", fmt.Errorf("rebuild of %s could not finish dispatching: %w\nThe earlier hand-in commit is intact. Check the rebuild with /marshal status", taskID, err)
-			}
-			return "", err
+		var h marshal.HandIn
+		if manualHandInRetryTask(run, taskID) {
+			h, err = s.retryManualHandIn(ctx, runID, run, taskID)
+		} else {
+			h, err = s.buildManualHandIn(ctx, writer, &run, runID, taskID, rebuildBy, attempt)
 		}
-		if err := s.Store.SetManualAttemptPhase(ctx, s.ProjectID, attempt.RequestID, "collecting worker result"); err != nil {
-			cancelErr := d.Driver.Cancel(d.Handle)
-			if ctx.Err() != nil {
-				return "", errors.Join(ctx.Err(), err, cancelErr)
-			}
-			return "", errors.Join(err, cancelErr, s.recoverManualAttempt(context.WithoutCancel(ctx), attempt))
-		}
-		defer func() {
-			if ctx.Err() != nil {
-				_ = d.Driver.Cancel(d.Handle)
-			}
-		}()
-		if started := manualBuildHooksOf(ctx).started; started != nil {
-			started()
-		}
-		s.markDispatchLive(runID, []MarshalDispatch{d})
-		defer s.clearDispatchLive(runID, taskID)
-		if standaloneManualRun(run) && d.Handle != nil && d.Handle.Done() != nil {
-			// Only the wait for the worker happens outside the run's
-			// writer: meanwhile another task of the run builds, merges, is
-			// edited, reassigned or dropped. The hand-in is collected under
-			// the writer again, against the run as it is then.
-			writer.mu.Unlock()
-			select {
-			case <-d.Handle.Done():
-			case <-ctx.Done():
-			}
-			writer.mu.Lock()
-			if current, _, err := s.load(context.WithoutCancel(ctx), runID); err == nil {
-				run = current
-			}
-		}
-		h, err := s.CollectHandIn(ctx, runID, d)
 		if err != nil {
 			return "", err
 		}
@@ -629,6 +587,60 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	default:
 		return "", model.ErrInvalid
 	}
+}
+
+// buildManualHandIn dispatches a worker and collects its result. The caller holds
+// writer before entering and again when this function returns.
+func (s *MarshalService) buildManualHandIn(ctx context.Context, writer *runWriter, run *marshal.Run, runID, taskID, rebuildBy string, attempt marshal.ManualAttempt) (marshal.HandIn, error) {
+	d, err := s.dispatchWithBrief(ctx, runID, taskID, "", MarshalTaskBrief, rebuildBy)
+	if err != nil {
+		if rebuildBy != "" {
+			if current, _, loadErr := s.load(context.WithoutCancel(ctx), runID); loadErr == nil && current.Operation == nil {
+				switch i := taskIndex(current, taskID); {
+				case i >= 0 && current.Tasks[i].State == marshal.HandedIn:
+					return marshal.HandIn{}, fmt.Errorf("rebuild of %s did not start: %w\nThe earlier hand-in is intact. To merge it, type /marshal merge %s", taskID, err, taskID)
+				case i >= 0 && (current.Tasks[i].State == marshal.Returned || current.Tasks[i].State == marshal.Reassigned):
+					return marshal.HandIn{}, fmt.Errorf("rebuild of %s stopped: %w\nThe earlier hand-in commit is intact. Fix the cause, then type /marshal build %s", taskID, err, taskID)
+				}
+			}
+			return marshal.HandIn{}, fmt.Errorf("rebuild of %s could not finish dispatching: %w\nThe earlier hand-in commit is intact. Check the rebuild with /marshal status", taskID, err)
+		}
+		return marshal.HandIn{}, err
+	}
+	if err := s.Store.SetManualAttemptPhase(ctx, s.ProjectID, attempt.RequestID, "collecting worker result"); err != nil {
+		cancelErr := d.Driver.Cancel(d.Handle)
+		recordErr := errors.New("Marshal could not update the Manual build's progress")
+		if ctx.Err() != nil {
+			return marshal.HandIn{}, errors.Join(ctx.Err(), recordErr, cancelErr)
+		}
+		return marshal.HandIn{}, errors.Join(recordErr, cancelErr, s.recoverManualAttempt(context.WithoutCancel(ctx), attempt))
+	}
+	defer func() {
+		if ctx.Err() != nil {
+			_ = d.Driver.Cancel(d.Handle)
+		}
+	}()
+	if started := manualBuildHooksOf(ctx).started; started != nil {
+		started()
+	}
+	s.markDispatchLive(runID, []MarshalDispatch{d})
+	defer s.clearDispatchLive(runID, taskID)
+	if standaloneManualRun(*run) && d.Handle != nil && d.Handle.Done() != nil {
+		// Only the wait for the worker happens outside the run's
+		// writer: meanwhile another task of the run builds, merges, is
+		// edited, reassigned or dropped. The hand-in is collected under
+		// the writer again, against the run as it is then.
+		writer.mu.Unlock()
+		select {
+		case <-d.Handle.Done():
+		case <-ctx.Done():
+		}
+		writer.mu.Lock()
+		if current, _, err := s.load(context.WithoutCancel(ctx), runID); err == nil {
+			*run = current
+		}
+	}
+	return s.CollectHandIn(ctx, runID, d)
 }
 
 // ManualReviewPauseTask names the hand-in that can recover a saved review

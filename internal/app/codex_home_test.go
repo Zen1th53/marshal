@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -225,6 +226,45 @@ func TestPollingServiceUsesAnotherCodexHomeWhenSpent(t *testing.T) {
 	manual.publishQuota(0, jobs[0], codexHomeQuota("~/.codex", 0, now), now)
 	if len(kept) != 0 || manual.CodexHomeLabel() != "~/.codex" || len(manual.CodexHomeNotes()) != 0 {
 		t.Fatalf("switched with the automatic switch off: %q", kept)
+	}
+}
+
+func TestCodexHomeSwitchRequiresPaidPlanForWorkerModel(t *testing.T) {
+	now := time.Now()
+	const model = "gpt-6.2-sol"
+	var set []string
+	service, jobs := codexHomeService(t, true, &set)
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Polling must respect the configured worker model before dispatch runs.
+	service.runtime = &Runtime{store: st}
+	free := codexHomeQuota(jobs[1].Label, 90, now)
+	free.Plan = "Free"
+	service.publishQuota(1, jobs[1], free, now)
+	spent := codexHomeQuota(jobs[0].Label, 0, now)
+	spent.Plan = "Plus"
+	service.publishQuota(0, jobs[0], spent, now)
+	if service.SwitchCodexHomeForModel(model, now) || len(set) != 0 || service.CodexHomeLabel() != jobs[0].Label {
+		t.Fatal("switched to the Free account for a configured model")
+	}
+	if notes := service.CodexHomeNotes(); len(notes) != 1 || !strings.Contains(notes[0], "kept the current account") {
+		t.Fatalf("expected one explanation about keeping the account, got %q", notes)
+	}
+
+	paid := codexHomeQuota("~/.codex-paid", 20, now)
+	paid.Provider, paid.Account, paid.Plan = "codex", paid.Label, "Pro"
+	qs := append(service.Quotas(), paid)
+	if to, left, ok := codexHomeSwitchFor(qs, model, now); !ok || to.Account != paid.Account || left != 20 {
+		t.Fatalf("expected the paid account with 20%% left, got %q, %d%%, %v", to.Account, left, ok)
+	}
+	if to, _, ok := codexHomeSwitchFor(qs, "", now); !ok || to.Plan != "Free" {
+		t.Fatalf("expected the most limit left with no model selected, got plan %q, %v", to.Plan, ok)
 	}
 }
 

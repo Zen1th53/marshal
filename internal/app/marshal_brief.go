@@ -20,6 +20,7 @@ import (
 func MarshalTaskBrief(t marshal.Task, bc BriefContext) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are a worker on MARSHAL task %s.\n", t.PlanTaskID)
+	b.WriteString("Do not run Git commands that write, including git add, git commit, git stash, git checkout, and git reset. Marshal records your work.\n")
 	if t.Title != "" {
 		fmt.Fprintf(&b, "Task: %s\n", t.Title)
 	}

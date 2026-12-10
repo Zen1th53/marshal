@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -119,6 +121,9 @@ func codexHomeSwitchFor(qs []usage.Quota, model string, now time.Time) (to usage
 		if q.Provider != "codex" || q.Account == "" || q.Stale || q.Err != "" {
 			continue
 		}
+		if plan := strings.TrimSpace(q.Plan); model != "" && (plan == "" || strings.EqualFold(plan, "Free")) {
+			continue
+		}
 		if l, known := codexHomeLeft(q, model, now); known && l > 0 && (!ok || l > left) {
 			to, left, ok = q, l, true
 		}
@@ -156,6 +161,7 @@ func (s *PollingService) jobAccountLocked(i int) string {
 // dispatch account's, and the process's CODEX_HOME names it.
 func (s *PollingService) useCodexHomeLocked(i int) {
 	s.codexAutoModel = ""
+	s.codexNoEligibleHome = false
 	s.codexActive = s.quotaJobs[i].Home
 	for j := range s.quotas {
 		if s.quotas[j].Provider != "" {
@@ -188,14 +194,28 @@ func (s *PollingService) autoSwitchCodexHomeLocked(model string, now time.Time) 
 		return false
 	}
 	qs := s.quotaSnapshotLocked()
-	if model == "" && s.codexAutoModel != "" {
-		active, _ := usage.DispatchQuota(qs, "codex")
-		if _, known := codexHomeLeft(active, s.codexAutoModel, now); known {
-			model = s.codexAutoModel
+	if model != "" {
+		s.codexAutoModel = model
+	} else {
+		model = s.codexAutoModel
+		if model == "" && s.runtime != nil && s.runtime.store != nil {
+			settings := marshal.DefaultSettings()
+			if saved, err := s.runtime.store.GetMarshalSettings(context.Background(), s.runtime.ProjectID()); err == nil {
+				settings = saved.Value
+			}
+			model, _ = settings.WorkerDefault("codex")
 		}
 	}
 	to, left, ok := codexHomeSwitchFor(qs, model, now)
 	if !ok {
+		active, _ := usage.DispatchQuota(qs, "codex")
+		activeLeft, known := codexHomeLeft(active, model, now)
+		if model == "" || known && activeLeft > 0 {
+			s.codexNoEligibleHome = false
+		} else if known && !s.codexNoEligibleHome {
+			s.codexNoEligibleHome = true
+			s.noteCodexHomeLocked("Codex has no limit left for the worker model. Marshal kept the current account because no other account has a verified paid plan with limit left for that model.")
+		}
 		return false
 	}
 	next := s.codexJobLocked(to.Account)
@@ -212,10 +232,14 @@ func (s *PollingService) autoSwitchCodexHomeLocked(model string, now time.Time) 
 	if model != "" {
 		note = strings.Replace(note, "has no limit left.", "has no limit left for "+model+".", 1)
 	}
-	s.codexNotes = append(s.codexNotes, note)
-	s.codexLastSwitch = CodexSwitchNotice{ID: fmt.Sprintf("%s:%d", s.Cursor().HostEpoch, s.codexSwitches+1), Text: note}
-	s.codexSwitches++
+	s.noteCodexHomeLocked(note)
 	return true
+}
+
+func (s *PollingService) noteCodexHomeLocked(note string) {
+	s.codexNotes = append(s.codexNotes, note)
+	s.codexSwitches++
+	s.codexLastSwitch = CodexSwitchNotice{ID: fmt.Sprintf("%s:%d", s.Cursor().HostEpoch, s.codexSwitches), Text: note}
 }
 
 // SwitchCodexHomeForModel checks the account for the model dispatch is about

@@ -432,6 +432,9 @@ type Task struct {
 	EscalationReason    string  `json:",omitempty"`
 	EscalationCode      string  `json:",omitempty"`
 	FreshSessionRetries int     `json:",omitempty"`
+	// HandInChecksOmitted carries the Manual build's check choice while its
+	// hand-in is waiting to be recorded.
+	HandInChecksOmitted bool `json:",omitempty"`
 	// Exact pending Process 05 continuation; private builds validate its
 	// canonical approval receipt before returning this task to dispatch.
 	Process05WaitRunID      string `json:",omitempty"`

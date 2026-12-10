@@ -277,6 +277,13 @@ func handInSubject(taskID, title string) string {
 // the result commit. The commit uses the repository's own identity: a
 // runtime that invented an author would falsify who made the change.
 func recordResult(ctx context.Context, wt, taskID, title string) (string, error) {
+	lock, err := git(ctx, wt, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
+	if err != nil {
+		return "", err
+	}
+	if err := removeStaleIndexLock(strings.TrimRight(lock, "\n"), time.Now()); err != nil {
+		return "", err
+	}
 	status, err := git(ctx, wt, "status", "--porcelain=v1", "--untracked-files=normal")
 	if err != nil {
 		return "", err
@@ -296,6 +303,31 @@ func recordResult(ctx context.Context, wt, taskID, title string) (string, error)
 	}
 	head, err := git(ctx, wt, "rev-parse", "HEAD")
 	return strings.TrimSpace(head), err
+}
+
+func removeStaleIndexLock(path string, now time.Time) error {
+	stale := func(info os.FileInfo) bool {
+		return info.Mode().IsRegular() && info.Size() == 0 && now.Sub(info.ModTime()) > 30*time.Second
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) || err == nil && !stale(info) {
+		return nil
+	}
+	if err != nil {
+		return errors.New("could not inspect the Git index lock")
+	}
+	// A Git process or the owner may have released and replaced it since the first check.
+	current, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) || err == nil && (!os.SameFile(info, current) || !stale(current)) {
+		return nil
+	}
+	if err != nil {
+		return errors.New("could not inspect the Git index lock")
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("could not remove the stale Git index lock")
+	}
+	return nil
 }
 
 // CheckRunner receives the detached checkout and approved command. Runtime

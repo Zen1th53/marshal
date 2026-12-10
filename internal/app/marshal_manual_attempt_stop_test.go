@@ -2,10 +2,13 @@ package app
 
 import (
 	"errors"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 // The owner's stop still ends a manual attempt's follow-up on a hand-in after
@@ -44,5 +47,46 @@ func TestManualAttemptStopAfterDeadlineEndsFollowUp(t *testing.T) {
 	}
 	if cause := finish(); !errors.Is(cause, errManualAttemptStopped) {
 		t.Fatalf("attempt cause = %v, want stopped by owner", cause)
+	}
+}
+
+func TestManualAttemptReusedRequestGetsNewID(t *testing.T) {
+	ctx := WithManualAttemptRequest(t.Context(), "build-request")
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r := &Runtime{store: st}
+	deadline := time.Now().Add(time.Minute)
+	_, first, finish, err := r.startManualAttempt(ctx, "run", "task", "build", deadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = finish()
+	if err := st.FinishManualAttempt(ctx, r.ProjectID(), first.RequestID, "failed", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	_, second, finish, err := r.startManualAttempt(ctx, "run", "task", "build", deadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer finish()
+	if first.RequestID != "build-request" || second.RequestID == first.RequestID || r.manualAttempts.requestForRun("run") != second.RequestID {
+		t.Fatalf("first request=%q, second request=%q", first.RequestID, second.RequestID)
+	}
+	rows, err := st.ManualAttempts(ctx, r.ProjectID(), "run")
+	if err != nil || len(rows) != 2 || rows[0].RequestID != second.RequestID || rows[1].Outcome != "failed" {
+		t.Fatalf("attempt history = %+v, %v", rows, err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, err = r.startManualAttempt(ctx, "run", "task", "build", deadline)
+	if err == nil || !strings.Contains(err.Error(), "could not record the start") || strings.Contains(err.Error(), "sql:") {
+		t.Fatalf("expected a plain error when storage is unavailable, got %v", err)
 	}
 }

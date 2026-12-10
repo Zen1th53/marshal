@@ -69,7 +69,11 @@ func (s *MarshalService) completeOperation(ctx context.Context, runID string, re
 	}
 	next := *op.Next
 	next.Operation = nil
-	if err := s.saveMarshalState(ctx, runID, next, rev, &op.Event, op.HandIn, op.Attempt); err != nil {
+	save := s.saveMarshalState
+	if op.Kind == "hand-in" && op.Event.Data["recording_retry"] == true {
+		save = s.saveCommandResult
+	}
+	if err := save(ctx, runID, next, rev, &op.Event, op.HandIn, op.Attempt); err != nil {
 		return err
 	}
 	return s.atLifecycleBoundary(op.Kind, "receipt")
@@ -205,6 +209,14 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 		completed = true
 	case "hand-in":
 		completed = op.HandIn != nil && op.Next != nil
+		if !completed && op.Event.Data["recording_retry"] == true {
+			// Keep the recording pause. The kept branch may already contain
+			// the commit, so a retry can still assemble it from the same checkout.
+			if err := s.abandonOperationBecause(ctx, runID, op, "Recording the kept hand-in was interrupted"); err != nil {
+				return run, rev, err
+			}
+			return s.load(ctx, runID)
+		}
 		if completed {
 			// A paused run keeps the staged result and its reservation until
 			// the person resumes it.

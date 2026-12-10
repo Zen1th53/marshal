@@ -63,14 +63,15 @@ type PollingService struct {
 	// the dispatch account), codexStart the one MARSHAL was started with and
 	// codexNotes the Activity lines of automatic switches not yet shown.
 	// All are guarded by quotaMu.
-	codexActive     string
-	codexStart      string
-	codexNotes      []string
-	codexLastSwitch CodexSwitchNotice
-	codexSwitches   uint64
-	codexAutoModel  string
-	codexAutoSwitch bool
-	setCodexHome    func(dir string)
+	codexActive         string
+	codexStart          string
+	codexNotes          []string
+	codexLastSwitch     CodexSwitchNotice
+	codexSwitches       uint64
+	codexAutoModel      string
+	codexAutoSwitch     bool
+	codexNoEligibleHome bool
+	setCodexHome        func(dir string)
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc

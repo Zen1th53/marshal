@@ -2,10 +2,14 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
+
+// ErrManualAttemptExists means the request already identifies a saved attempt.
+var ErrManualAttemptExists = errors.New("manual attempt request already exists")
 
 const manualAttemptSchema = `CREATE TABLE IF NOT EXISTS marshal_manual_attempts (
 		project_id TEXT NOT NULL,
@@ -23,10 +27,18 @@ const manualAttemptSchema = `CREATE TABLE IF NOT EXISTS marshal_manual_attempts 
 	CREATE INDEX IF NOT EXISTS marshal_manual_attempts_run ON marshal_manual_attempts(project_id, run_id, started_ns DESC);`
 
 func (s *Store) StartManualAttempt(ctx context.Context, project string, a marshal.ManualAttempt) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO marshal_manual_attempts
+	result, err := s.db.ExecContext(ctx, `INSERT INTO marshal_manual_attempts
 		(project_id, request_id, run_id, task_id, stage, phase, started_ns, deadline_ns)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, project, a.RequestID, a.RunID, a.TaskID, a.Stage, a.Phase, a.Started.UnixNano(), a.Deadline.UnixNano())
-	return err
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id, request_id) DO NOTHING`, project, a.RequestID, a.RunID, a.TaskID, a.Stage, a.Phase, a.Started.UnixNano(), a.Deadline.UnixNano())
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrManualAttemptExists
+	}
+	return nil
 }
 
 func (s *Store) SetManualAttemptPhase(ctx context.Context, project, request, phase string) error {
