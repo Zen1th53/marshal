@@ -226,6 +226,9 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 	case a.Stage == "build" && outcome == "timed out":
 		// One plain sentence: the limit, where the work is and how to go
 		// on. The deadline's own error says nothing more.
+		if marshal.ManualSafeguardsOptional && keptWork != "" {
+			keptWork = s.manualWorktreeLocation(keptWork, a.TaskID)
+		}
 		stageErr = &ManualBuildTimeoutError{TaskID: a.TaskID, Limit: a.Deadline.Sub(a.Started).Round(time.Minute), KeptWork: keptWork, Continues: marshal.ManualSafeguardsOptional}
 		if taskWallTimeout {
 			stageErr = &ManualBuildTimeoutError{TaskID: a.TaskID, Limit: time.Duration(manualBuildWallOf(ctx).taskLimit) * time.Second, KeptWork: keptWork, Continues: true, TaskWallCeiling: true}
@@ -237,6 +240,16 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 		return errors.Join(stageErr, chargeErr, recoveryErr, saveErr)
 	}
 	return stageErr
+}
+
+// manualWorktreeLocation describes a checkout relative to the project when it
+// is inside the project. An external checkout is identified by its task.
+func (s *MarshalService) manualWorktreeLocation(worktree, taskID string) string {
+	rel, err := filepath.Rel(s.Repository, worktree)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "the worktree for " + taskID
+	}
+	return rel
 }
 
 func (s *MarshalService) pauseManualTaskWall(ctx context.Context, a marshal.ManualAttempt) error {

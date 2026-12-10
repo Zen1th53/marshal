@@ -79,7 +79,11 @@ func TestManualBuildTimeoutKeepsWorkAndRebuildContinues(t *testing.T) {
 		t.Fatalf("build past its limit = %v, want a ManualBuildTimeoutError", err)
 	}
 	text := err.Error()
-	if strings.Contains(text, "deadline exceeded") || !strings.Contains(text, firstTree) || !strings.Contains(text, "continues from that work") || !strings.Contains(text, "manual-build-minutes") {
+	relativeTree, relErr := filepath.Rel(service.Repository, firstTree)
+	if relErr != nil {
+		t.Fatal(relErr)
+	}
+	if strings.Contains(text, "deadline exceeded") || strings.Contains(text, firstTree) || !strings.Contains(text, relativeTree) || !strings.Contains(text, "continues from that work") || !strings.Contains(text, "manual-build-minutes") {
 		t.Fatalf("timeout message = %q", text)
 	}
 	run, err := service.Snapshot(ctx, first.RunID)

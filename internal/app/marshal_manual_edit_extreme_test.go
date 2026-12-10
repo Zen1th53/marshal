@@ -22,8 +22,10 @@ import (
 func TestManualOwnerEditWidensTheScopeTheGateChecks(t *testing.T) {
 	manualReviewStub(t)
 	ctx, r, service := manualOrderProject(t, func() bool { return true })
+	var worktree string
 	service.Drivers = map[string]driver.Driver{"codex": manualTestWorker{driver.Governed{Provider: "codex",
 		Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+			worktree = req.Worktree
 			if err := os.WriteFile(filepath.Join(req.Worktree, req.Task.PlanTaskID+".txt"), []byte("done\n"), 0o600); err != nil {
 				return nil, err
 			}
@@ -49,6 +51,13 @@ func TestManualOwnerEditWidensTheScopeTheGateChecks(t *testing.T) {
 	_, err := stage("build")
 	if err == nil || !strings.Contains(err.Error(), "out of scope file: tests/expect.txt") || !strings.Contains(err.Error(), "kept: commit") || !strings.Contains(err.Error(), "/marshal files "+taskID) {
 		t.Fatalf("out-of-scope hand-in = %v", err)
+	}
+	relativeTree, relErr := filepath.Rel(service.Repository, worktree)
+	if relErr != nil {
+		t.Fatal(relErr)
+	}
+	if strings.Contains(err.Error(), worktree) || !strings.Contains(err.Error(), relativeTree) {
+		t.Fatal("returned hand-in should identify the worktree relative to the project")
 	}
 	// The work the reply names is really there.
 	_, rest, _ := strings.Cut(err.Error(), "kept: commit ")

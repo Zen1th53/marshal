@@ -384,13 +384,21 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			if i := taskIndex(after, taskID); i >= 0 && after.Tasks[i].State != marshal.HandedIn {
 				// Say why it was sent back: a bare "was not kept" left the
 				// owner rebuilding into the same return.
+				worktree := filepath.Join(s.Worktrees, taskArtifactID(runID, after.Tasks[i]))
+				location := "worktree " + worktree
+				reason := s.manualReturnReason(ctx, runID, taskID)
+				if marshal.ManualSafeguardsOptional {
+					location = s.manualWorktreeLocation(worktree, taskID)
+					reason = strings.ReplaceAll(reason, worktree, location)
+					details = strings.ReplaceAll(details, worktree, location)
+				}
 				why := ""
-				if reason := s.manualReturnReason(ctx, runID, taskID); reason != "" {
+				if reason != "" {
 					why = ": " + manualBuildText(reason, 2000)
 				}
 				kept := ""
 				if h.ResultCommit != "" {
-					kept = fmt.Sprintf(". The worker's work is kept: commit %s on branch %s (worktree %s)", shortCommit(h.ResultCommit), after.Tasks[i].Branch, filepath.Join(s.Worktrees, taskArtifactID(runID, after.Tasks[i])))
+					kept = fmt.Sprintf(". The worker's work is kept: commit %s on branch %s (%s)", shortCommit(h.ResultCommit), after.Tasks[i].Branch, location)
 				}
 				fix := ""
 				if strings.Contains(why, "out of scope file") {
