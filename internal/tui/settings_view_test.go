@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
@@ -18,6 +20,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 func settingsWorkspace(t *testing.T) (*store.Store, *Workspace) {
@@ -43,7 +46,9 @@ func settingsWorkspace(t *testing.T) (*store.Store, *Workspace) {
 
 func TestWorkerTestCommandSettingsCommand(t *testing.T) {
 	st, w := settingsWorkspace(t)
-	const command = "/opt/test/vmtest  --local"
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	command := home + "/vmtest  --paths=/opt/bin:" + home + "/bin --email-address=fixture-address --token=fixture-token"
 	out, err := NewCommandHandler(w).Handle(t.Context(), "/marshal settings worker-test-command "+command)
 	record, readErr := st.GetMarshalSettings(t.Context(), w.projectID)
 	if readErr != nil {
@@ -58,6 +63,32 @@ func TestWorkerTestCommandSettingsCommand(t *testing.T) {
 	if err != nil || record.Revision != 1 || record.Value.WorkerTestCommand != command {
 		t.Fatalf("settings command did not save the prefix: %q, %v, %+v", out, err, record)
 	}
+	const display = "~/vmtest  --paths=/opt/bin:~/bin --email-address=[redacted] --token=[redacted]"
+	terminal, err := NewCommandHandler(w).Handle(t.Context(), "/marshal settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := readSettingsView(t.Context(), st, w.projectID, w.providerRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := json.Marshal(webboard.FromBoard(vm.Board{Settings: snapshot}).Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, surface := range []struct{ name, body string }{
+		{"receipt", out}, {"terminal", terminal}, {"Web Board", string(frame)},
+	} {
+		if !strings.Contains(surface.body, display) {
+			t.Errorf("%s missed the masked command", surface.name)
+		}
+		for _, private := range []string{home, "fixture-address", "fixture-token"} {
+			if strings.Contains(surface.body, private) {
+				t.Errorf("%s exposed a private fragment", surface.name)
+			}
+		}
+	}
+
 }
 
 func TestWorkerTestCommandClearAndQuotedPath(t *testing.T) {
@@ -209,6 +240,9 @@ func TestCatalogueEveryKeyResolvesStoreOverrideAndFailedWrite(t *testing.T) {
 		}
 		if d.Key == "worker-test-command" {
 			invalid = "vmtest; other-command"
+		}
+		if d.Key == settingscatalog.MarshalModelKey || strings.HasSuffix(d.Key, "-worker-model") {
+			invalid = "bad model!"
 		}
 		if _, err = w.marshalSettings(t.Context(), []string{d.Key, invalid}); err == nil {
 			t.Fatal("invalid accepted", d.Key)

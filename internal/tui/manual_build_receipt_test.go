@@ -24,6 +24,7 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 		name, work, reply, outcome, status, exit string
 	}{
 		{"denied", "", "Bash permission was denied while generating result.txt.", "stopped without changes", "refused", "7"},
+		{"scope", "", "The task architecture authorizes writes only in another folder.", "stopped without changes", "refused", "7"},
 		{"committed", "printf done > result.txt\ngit add result.txt\ngit -c commit.gpgsign=false commit -qm 'Worker result'\n", "Generated and committed result.txt.", "changed result.txt", "applied", "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -50,6 +51,10 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 			w.mu.Unlock()
 			// Put the exit beyond the generic 300-character error preview.
 			reply := tc.reply + " " + secret + strings.Repeat(" detail", 40) + "\n\u202e"
+			if tc.status == "refused" {
+				// A long report's preview used to hide the blocking sentence.
+				reply = strings.Repeat("I inspected the project files. ", 150) + "\n" + reply
+			}
 			if tc.status == "applied" {
 				reply += " " + known
 			}

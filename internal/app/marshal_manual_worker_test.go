@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
@@ -100,14 +101,106 @@ func TestManualAgyWaitingForSubagentsIsIncomplete(t *testing.T) {
 	if err := validateManualWorkerCompletion(false, h); err != nil {
 		t.Fatalf("Auto completion changed: %v", err)
 	}
-	h.Claims = []string{"I have saved a partial change. I'm blocked waiting for my subagents."}
-	if err := validateManualWorkerCompletion(true, h); (err != nil) != marshal.ManualSafeguardsOptional {
-		t.Fatalf("blocked Manual completion validation: %v", err)
+	for _, tc := range []struct {
+		name, answer string
+		want         bool
+	}{
+		{"subagents first", "My subagents are still running, so I'll wait for them", true},
+		{"blocked", "I'm blocked waiting for my subagents", true},
+		{"two subagents", "I'm waiting for my two subagents to finish", true},
+		{"possessive", "I’m waiting for my subagents’ tests to pass", true},
+		{"past tense tests", "I waited for the tests", false},
+		{"past tense subagents", "I waited for my subagents and they finished", false},
+		{"past tense in same sentence", "I waited for my subagents so I don't have to wait anymore.", false},
+		{"past tense in another sentence", "I waited for the tests. Now I’ll wait for my subagent.", true},
+		{"separate sentences", "My subagents are still running. I'll wait for them.", false},
+		{"quoted sentence boundary", "They said, “The subagents are done.” I’ll wait for the tests.", false},
+		{"earlier claim", "The work is complete.", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h.Claims = []string{"I'm waiting for my subagent.", tc.answer}
+			want := tc.want && marshal.ManualSafeguardsOptional
+			if err := validateManualWorkerCompletion(true, h); (err != nil) != want {
+				t.Fatalf("Manual completion validation: %v, want returned = %t", err, want)
+			}
+		})
 	}
-	h.Claims = []string{"I removed the wait for subagents. The task is complete."}
-	if err := validateManualWorkerCompletion(true, h); err != nil {
-		t.Fatalf("completed work refused: %v", err)
+}
+
+func TestManualAgyWaitingForSubagentsReturnsBuild(t *testing.T) {
+	ctx, r, service := manualOrderRuntime(t)
+	binary := filepath.Join(t.TempDir(), "agy")
+	script := `#!/bin/sh
+set -e
+printf 'partial\n' > order-1.txt
+cat <<'EVENT'
+{"event":"result","result":{"status":"SUCCESS","response":"My subagents are still running, so I'll wait for them."}}
+EVENT
+`
+	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
 	}
+	service.Drivers = map[string]driver.Driver{"agy": driver.Agy(binary)}
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "order"}
+	order, err := r.ManualOrder(ctx, service, envelope, "", "RUN-agy", manualOrderFor("order-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, buildErr := r.ManualRunStage(ctx, service, order.RunID, order.Revision, "build", order.TaskID)
+	run, err := service.Snapshot(ctx, order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := run.Tasks[0]
+	if !marshal.ManualSafeguardsOptional {
+		if buildErr != nil || task.State != marshal.HandedIn {
+			t.Fatalf("governed build = %q, %v, state %s", reply, buildErr, task.State)
+		}
+		return
+	}
+	if task.State != marshal.Returned || task.ResultCommit == "" || task.ResultCommit == task.BaseCommit {
+		t.Fatalf("build did not return and keep the partial commit: state %s, error %v", task.State, buildErr)
+	}
+	worktree := filepath.Join(service.Worktrees, taskArtifactID(order.RunID, task))
+	relativeTree, err := filepath.Rel(service.Repository, worktree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if buildErr == nil || !strings.Contains(buildErr.Error(), agySubagentsPending) ||
+		!strings.Contains(buildErr.Error(), relativeTree) ||
+		strings.Contains(buildErr.Error(), worktree) {
+		t.Fatalf("unexpected owner build message: %v", buildErr)
+	}
+	decisions, err := service.Store.MarshalDecisions(ctx, order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	returnRecorded := false
+	for _, decision := range decisions {
+		if decision.TaskID == order.TaskID && decision.Type == events.EventTypeMarshalTaskReturned {
+			returnRecorded = decision.Data["reason"] == agySubagentsPending
+		}
+	}
+	if !returnRecorded {
+		t.Fatal("no return decision recorded with the pending-subagents reason")
+	}
+	_, notices, err := r.ApprovalProjection(ctx, order.RunID, run, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, notice := range notices {
+		if notice.TaskID == order.TaskID && notice.Transition == TaskNoticeReviewReturned &&
+			strings.Contains(notice.Summary, agySubagentsPending) &&
+			!strings.Contains(notice.Summary, worktree) {
+			return
+		}
+	}
+	t.Fatal("no Board return notice with the pending-subagents reason")
 }
 
 func fakeManualAgyHandIn(t *testing.T, edit, stream string) marshal.HandIn {

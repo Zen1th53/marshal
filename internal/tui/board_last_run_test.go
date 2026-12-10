@@ -237,6 +237,18 @@ func TestManualFinalMergeKeepsLastRunUntilNextGoal(t *testing.T) {
 		return
 	}
 
+	testManualFinalMergeKeepsLastRun(t, false)
+}
+
+func TestGeneratedManualTasksFinalMergeKeepsLastRun(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional {
+		t.Skip("Manual task generation with a separate request is available in the default edition")
+	}
+	testManualFinalMergeKeepsLastRun(t, true)
+}
+
+func testManualFinalMergeKeepsLastRun(t *testing.T, generated bool) {
+	t.Helper()
 	w, rt := receiptTestWorkspace(t, "default-session")
 	ctx := t.Context()
 	setWorkModeQuietly(t, w, marshal.WorkModeManual)
@@ -265,12 +277,30 @@ printf '%s\n' '{"type":"result","subtype":"success","result":"Wrote result.txt"}
 	m.provider = "claude"
 	m.mu.Unlock()
 	order := app.ManualOrder{Title: "Generate result.txt", Files: []string{"result.txt"}, Check: "test -f result.txt"}
-	if reply, err := w.manualOrderCommand(ctx, order); err != nil || !strings.Contains(reply, "added to a new run") {
+	goalText, taskID := order.Title, "order-1"
+	if generated {
+		goalText, taskID = "Ship a working example", "result"
+		if _, err := w.manualPlanningCommand(ctx, "goal", goalText, nil); err != nil {
+			t.Fatal(err)
+		}
+		const request = "Write the example result file"
+		const tasks = `{"tasks":[{"id":"result","title":"Write result.txt","criteria":["result exists"],"paths":["result.txt"],"worker":"claude","mode":"native","checks":[{"command":"test -f result.txt","criteria":["result exists"]}],"instructions":"Write result.txt.","control":"free","expected_output":"result.txt"}]}`
+		manualTestModelWithTasks(t, w, tasks, request)
+		if reply, err := w.ExecuteCommand(ctx, "/marshal tasks "+request); err != nil || !strings.Contains(reply, "Tasks saved") {
+			t.Fatalf("tasks = %q, %v", reply, err)
+		}
+		if p := w.marshalPanel(); p == nil || p.run.GoalBinding != request {
+			t.Fatal("generated run did not bind its display text to the task request")
+		}
+		if reply, err := w.ExecuteCommand(ctx, "/marshal build "+taskID); err != nil {
+			t.Fatalf("build = %q, %v", reply, err)
+		}
+	} else if reply, err := w.manualOrderCommand(ctx, order); err != nil || !strings.Contains(reply, "added to a new run") {
 		t.Fatalf("order = %q, %v", reply, err)
 	}
 	goal := w.GetUIState().Goal
-	if goal.ID == "" || goal.OriginalRequest != order.Title {
-		t.Fatalf("order goal did not reach Board state: %+v", goal)
+	if goal.ID == "" || goal.OriginalRequest != goalText {
+		t.Fatalf("saved goal did not reach Board state: %+v", goal)
 	}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		p := w.marshalPanel()
@@ -281,7 +311,7 @@ printf '%s\n' '{"type":"result","subtype":"success","result":"Wrote result.txt"}
 			t.Fatalf("Manual build did not publish its hand-in: %s", w.GetUIState().LastOutput)
 		}
 	}
-	if reply, err := w.manualRunCommand(ctx, "merge", []string{"order-1"}); err != nil || !strings.Contains(reply, "merged and delivered") {
+	if reply, err := w.manualRunCommand(ctx, "merge", []string{taskID}); err != nil || !strings.Contains(reply, "merged and delivered") {
 		t.Fatalf("merge = %q, %v", reply, err)
 	}
 	if p := w.marshalPanel(); p == nil || p.State != marshal.Closed {
@@ -294,7 +324,7 @@ printf '%s\n' '{"type":"result","subtype":"success","result":"Wrote result.txt"}
 	t.Run("TerminalLastRun", func(t *testing.T) {
 		b := w.boardV2()
 		if !b.LastRun || !strings.HasPrefix(homeNow(b), "Last run: 1 of 1 tasks merged") ||
-			len(b.Tasks) != 1 || b.Tasks[0].State != "merged" || b.Plan.Done != 1 || b.Plan.Total != 1 {
+			len(b.Tasks) != 1 || b.Tasks[0].ID != taskID || b.Tasks[0].State != "merged" || b.Plan.Done != 1 || b.Plan.Total != 1 {
 			t.Fatalf("terminal after merge: %q, tasks=%+v, plan=%+v", homeNow(b), b.Tasks, b.Plan)
 		}
 	})
@@ -302,7 +332,7 @@ printf '%s\n' '{"type":"result","subtype":"success","result":"Wrote result.txt"}
 		t.Helper()
 		f := webboard.FromBoard(w.webBoardFrame())
 		if !f.LastRun || !strings.HasPrefix(f.NowLine.Work, "Last run: 1 of 1 tasks merged") ||
-			len(f.Tasks) != 1 || f.Tasks[0].State != "merged" || f.Plan.Done != 1 || f.Plan.Total != 1 {
+			len(f.Tasks) != 1 || f.Tasks[0].ID != taskID || f.Tasks[0].State != "merged" || f.Plan.Done != 1 || f.Plan.Total != 1 {
 			t.Fatalf("Web after merge: last=%v, work=%q, tasks=%+v, plan=%+v", f.LastRun, f.NowLine.Work, f.Tasks, f.Plan)
 		}
 	}
@@ -324,7 +354,24 @@ printf '%s\n' '{"type":"result","subtype":"success","result":"Wrote result.txt"}
 		checkWeb(t, board.workspace)
 	})
 
-	if _, err := w.manualPlanningCommand(ctx, "goal", order.Title, nil); err != nil {
+	if generated {
+		t.Run("StoredLastRunAndGoalRevision", func(t *testing.T) {
+			state := w.GetUIState()
+			state.Goal.Revision++
+			if w.currentFlowPanel(state) != nil {
+				t.Fatal("closed panel still matches a newer revision of the same goal")
+			}
+			w.readClosedGoal(ctx)
+			if !w.goalDelivered(goal) || w.goalDelivered(state.Goal) {
+				t.Fatal("stored run did not identify the delivered goal revision")
+			}
+			w.setMarshalPanel(nil)
+			defer w.setMarshalPanel(state.Marshal)
+			checkWeb(t, w)
+		})
+	}
+
+	if _, err := w.manualPlanningCommand(ctx, "goal", goalText, nil); err != nil {
 		t.Fatal(err)
 	}
 	t.Run("NextGoalTakesOverEvenWithTheSameTitle", func(t *testing.T) {
@@ -334,19 +381,19 @@ printf '%s\n' '{"type":"result","subtype":"success","result":"Wrote result.txt"}
 		}
 		b := w.boardV2()
 		f := webboard.FromBoard(w.webBoardFrame())
-		if b.LastRun || b.Top.Run != "" || len(b.Tasks) != 0 || b.Plan.Title != order.Title ||
-			f.LastRun || f.Top.Run != "" || len(f.Tasks) != 0 || f.Plan.Title != order.Title {
+		if b.LastRun || b.Top.Run != "" || len(b.Tasks) != 0 || b.Plan.Title != goalText ||
+			f.LastRun || f.Top.Run != "" || len(f.Tasks) != 0 || f.Plan.Title != goalText {
 			t.Fatalf("terminal or Web still selects the closed run: terminal=%+v web=%+v", b.Top, f.Top)
 		}
 		w.readClosedGoal(ctx)
-		if f := webboard.FromBoard(w.webBoardFrame()); f.LastRun || f.Top.Run != "" || f.Plan.Title != order.Title {
+		if f := webboard.FromBoard(w.webBoardFrame()); f.LastRun || f.Top.Run != "" || f.Plan.Title != goalText {
 			t.Fatalf("history refresh displaced the next goal: %+v", f.Top)
 		}
 		if err := board.workspace.RefreshState(ctx); err != nil {
 			t.Fatal(err)
 		}
 		board.workspace.refreshHostBoardRun(ctx)
-		if f := webboard.FromBoard(board.workspace.webBoardFrame()); f.LastRun || f.Top.Run != "" || f.Plan.Title != order.Title {
+		if f := webboard.FromBoard(board.workspace.webBoardFrame()); f.LastRun || f.Top.Run != "" || f.Plan.Title != goalText {
 			t.Fatalf("hosted Web Board still selects the closed run: %+v", f.Top)
 		}
 	})

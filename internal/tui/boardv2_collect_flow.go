@@ -203,13 +203,7 @@ func (w *Workspace) currentFlowPanel(state UIState) *MarshalPanel {
 	}
 	if closedManualFlowPanel(p) {
 		goal := state.Goal
-		goalPanel := p
-		if last := w.lastRun.Load(); p.Board.Run.Started.IsZero() && last != nil && last.panel.RunID == p.RunID {
-			// The hosted snapshot can omit decision events. The retained
-			// panel has the plan approval time for this same run.
-			goalPanel = last.panel
-		}
-		if goal.ID != "" && goal.Confirmation != model.ConfirmationCancelled && !manualFlowGoalMatches(goalPanel, goal) {
+		if goal.ID != "" && goal.Confirmation != model.ConfirmationCancelled && !manualFlowGoalMatches(p, goal) {
 			return nil
 		}
 	} else if p != nil && p.State == marshal.Closed && w.manualModeSeen.Load() {
@@ -226,12 +220,7 @@ func closedManualFlowPanel(p *MarshalPanel) bool {
 }
 
 func manualFlowGoalMatches(p *MarshalPanel, goal model.GoalContract) bool {
-	// Manual orders bind the run to the goal's desired outcome. The run
-	// already had its goal when the plan was approved.
-	binding := p.run.GoalBinding
-	started := p.Board.Run.Started
-	return binding != "" && (binding == goal.DesiredOutcome || binding == goal.OriginalRequest) &&
-		(started.IsZero() || !goalStartedAt(goal).After(started))
+	return p.goalID != "" && p.goalID == goal.ID && p.goalRevision == goal.Revision
 }
 
 // marshalModelLabel is "claude opus-5.5", or whichever half is known.

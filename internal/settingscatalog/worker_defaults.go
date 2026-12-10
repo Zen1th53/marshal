@@ -42,8 +42,14 @@ func workerDefaultField(provider, what string, get func(marshal.Settings) string
 	d.Default = d.get(marshal.DefaultSettings())
 	d.set = func(s *marshal.Settings, raw string) error {
 		value := strings.TrimSpace(raw)
-		if what == "model" && strings.EqualFold(value, reservedModelName) {
-			return fmt.Errorf("%s: %q is a reserved model name", key, value)
+		if what == "model" {
+			switch strings.ToLower(value) {
+			case "", "default", marshal.WorkerDefaultNone:
+			default:
+				if !validSettingModel(value) {
+					return fmt.Errorf("%s needs a model name (%s), none, or default", key, modelNameRule)
+				}
+			}
 		}
 		if what == "effort" {
 			switch strings.ToLower(value) {

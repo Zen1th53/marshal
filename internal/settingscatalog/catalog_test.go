@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -187,5 +188,63 @@ func TestPresetLabelRemainsReadOnly(t *testing.T) {
 	settings.Control = marshal.ControlFree
 	if got := PresetFor(settings); got != "custom" {
 		t.Fatalf("preset label = %q", got)
+	}
+}
+
+func TestModelSettingSyntaxRule(t *testing.T) {
+	modelKeys := []string{
+		MarshalModelKey,
+		"claude-worker-model",
+		"codex-worker-model",
+		"agy-worker-model",
+		"opencode-worker-model",
+	}
+	validValues := []string{
+		"invalid",
+		"INVALID",
+		"a",
+		strings.Repeat("a", 80),
+		"AZaz09._-/:1",
+		"ollama/qwen3:latest",
+		"claude-sonnet-4.5",
+	}
+	invalidValues := []string{
+		strings.Repeat("a", 81),
+		"bad model",
+		"bad!model",
+		"opus[1m]",
+		"model@1",
+		"model;rm",
+		"mödél",
+		"-m",
+		"--dangerously-skip-permissions",
+	}
+
+	base := marshal.DefaultSettings()
+	for _, key := range modelKeys {
+		for _, v := range validValues {
+			next, err := Apply(base, key, v)
+			if err != nil {
+				t.Fatalf("%s rejected valid model %q: %v", key, v, err)
+			}
+			got, err := Get(next, key)
+			if err != nil || got != v {
+				t.Fatalf("%s stored %q (err=%v), want %q", key, got, err, v)
+			}
+		}
+		for _, v := range invalidValues {
+			next, err := Apply(base, key, v)
+			if err == nil {
+				t.Fatalf("%s accepted invalid model %q", key, v)
+			}
+			for _, want := range []string{key, "1 to 80", "letters", "digits"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("%s error for %q missing %q: %v", key, v, want, err)
+				}
+			}
+			if !reflect.DeepEqual(next, base) {
+				t.Fatalf("%s failed apply changed settings for %q", key, v)
+			}
+		}
 	}
 }
