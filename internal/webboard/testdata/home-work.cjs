@@ -7,6 +7,7 @@ const html = fs.readFileSync('page/index.html', 'utf8');
 const css = fs.readFileSync('page/app.css', 'utf8');
 const script = fs.readFileSync('page/app.js', 'utf8');
 const sayMax = Number(process.argv[2]);
+const modelFixture = JSON.parse(process.argv[3]);
 
 function eventTarget() {
   const listeners = new Map();
@@ -798,6 +799,36 @@ test('Settings without a writer are read-only, and no rows yet shows a waiting s
   assert.equal(p.get('set-loading').hidden, true);
   assert.equal(p.get('set-readonly').hidden, false);
   assert.match(p.get('settings-controls').textContent, /ControlHow Marshal controls[\s\S]*In the terminal, run \/marshal settings control/);
+});
+
+test('Marshal model field matches the catalogue in default Manual mode', () => {
+  const find = (node, pred) => pred(node) ? node : node.children.map(c => find(c, pred)).find(Boolean);
+  for (const [mode, frame] of Object.entries(modelFixture.frames)) {
+    const p = page('#settings');
+    p.setFrame(frame);
+    p.renderSettings(frame);
+    const controls = p.get('settings-controls');
+    const input = find(controls, n => n.tag === 'input');
+    const alert = find(controls, n => n.attrs.get('role') === 'alert');
+    const enter = value => { input.value = value; input.oninput(); };
+
+    if (mode !== 'manual' || modelFixture.edition !== 'default') {
+      enter('opus[1m]');
+      assert.equal(alert.textContent, '');
+      assert.equal(p.get('set-bar-count').textContent, '1 change');
+      continue;
+    }
+    for (const [value, message] of Object.entries(modelFixture.messages)) {
+      enter('other-model');
+      enter(value);
+      assert.equal(alert.textContent, message, JSON.stringify(value));
+      assert.equal(input.attrs.get('aria-invalid'), message ? 'true' : undefined, JSON.stringify(value));
+      assert.equal(p.get('set-bar-count').textContent, message ? '0 changes' : '1 change', JSON.stringify(value));
+    }
+    enter('provider default');
+    p.get('set-bar-review').onclick();
+    assert.match(p.get('set-bar-list').textContent, /saved-model → Default/);
+  }
 });
 
 test('Limit windows read 5h, weekly or 30d and never a count of minutes', () => {
