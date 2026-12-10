@@ -15,7 +15,8 @@ const (
 	MarshalEffortKey = "marshal-effort"
 	// marshalChatDefault is the value shown, and accepted, for no choice.
 	marshalChatDefault = "provider default"
-	reservedModelName  = "invalid"
+	maxModelNameLen    = 80
+	modelNameRule      = "1 to 80 characters: letters, digits, dot (.), dash (-), underscore (_), slash (/), or colon (:), not starting with -"
 	settingEffortNames = "minimal, low, medium, high, xhigh, max, ultra"
 )
 
@@ -23,6 +24,25 @@ var settingEfforts = strings.Split(settingEffortNames, ", ")
 
 func validSettingEffort(value string) bool {
 	return slices.Contains(settingEfforts, strings.ToLower(value))
+}
+
+// validSettingModel reports whether value matches the model name syntax rule:
+// 1 to 80 characters using letters, digits, dot, dash, underscore, slash, or
+// colon, and not starting with a dash so a provider CLI never reads it as a
+// flag.
+func validSettingModel(value string) bool {
+	if len(value) == 0 || len(value) > maxModelNameLen || value[0] == '-' {
+		return false
+	}
+	for _, r := range value {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '.', r == '-', r == '_', r == '/', r == ':':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // marshalChatFields checks model syntax and known effort names. The Board
@@ -46,15 +66,15 @@ func marshalChatFields() []Descriptor {
 				*ptr(s) = ""
 				return nil
 			}
-			switch {
-			case key == MarshalEffortKey:
+			switch key {
+			case MarshalEffortKey:
 				if !validSettingEffort(v) {
 					return fmt.Errorf("%s needs one of %s, or default", key, settingEffortNames)
 				}
-			case strings.EqualFold(v, reservedModelName):
-				return fmt.Errorf("%s: %q is a reserved model name", key, v)
-			case !marshal.ValidMarshalChatValue(v):
-				return fmt.Errorf("%s needs one model name (up to 128 characters using letters, digits and . _ : / - [ ]), or default", key)
+			default:
+				if !validSettingModel(v) {
+					return fmt.Errorf("%s needs a model name (%s), or default", key, modelNameRule)
+				}
 			}
 			*ptr(s) = v
 			return nil
