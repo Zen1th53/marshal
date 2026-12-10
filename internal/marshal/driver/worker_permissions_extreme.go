@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // The default edition puts no Marshal sandbox around a worker (owner's
@@ -52,7 +54,14 @@ func claudeWorkerArgs(r Request) []string {
 		}
 	}
 	if r.WorkerTestCommand != "" {
-		allow = append(allow, "Bash("+r.WorkerTestCommand+":*)")
+		command := r.WorkerTestCommand
+		if r.Manual {
+			home, _ := os.UserHomeDir()
+			if forms := marshal.WorkerTestCommandForms(command, home); len(forms) != 0 {
+				command = forms[0]
+			}
+		}
+		allow = append(allow, "Bash("+command+":*)")
 	}
 	for _, prefix := range workerBuildCommands {
 		allow = append(allow, "Bash("+prefix+":*)")
@@ -162,6 +171,14 @@ func agyWorkerArgs(r Request) []string {
 	}
 	if r.WorkerTestCommand != "" {
 		allow = append(allow, "command("+r.WorkerTestCommand+" *)")
+		if r.Manual {
+			home, _ := os.UserHomeDir()
+			for _, command := range marshal.WorkerTestCommandForms(r.WorkerTestCommand, home) {
+				if command != r.WorkerTestCommand {
+					allow = append(allow, "command("+command+" *)")
+				}
+			}
+		}
 	}
 	for _, prefix := range workerBuildCommands {
 		allow = append(allow, "command("+prefix+")")

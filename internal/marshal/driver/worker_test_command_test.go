@@ -15,17 +15,25 @@ import (
 const testCommandPrefix = `"/opt/test tools/vmtest" --local`
 
 func TestWorkerTestCommandClaudePermission(t *testing.T) {
-	checkWorkerTestPermission(t, Claude("claude"), "Bash("+testCommandPrefix+":*)")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	checkWorkerTestPermission(t, Claude("claude"), `"~/vmtest tool" --local`,
+		`Bash("`+home+`/vmtest tool" --local:*)`)
 }
 
 func TestWorkerTestCommandAgyPermission(t *testing.T) {
-	checkWorkerTestPermission(t, Agy("agy"), "command("+testCommandPrefix+" *)")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	checkWorkerTestPermission(t, Agy("agy"), testCommandPrefix, "command("+testCommandPrefix+" *)")
+	checkWorkerTestPermission(t, Agy("agy"), `"~/vmtest tool" --local`,
+		`command("`+home+`/vmtest tool" --local *)`, `command(~/"vmtest tool" --local *)`,
+		`command("$HOME/vmtest tool" --local *)`)
 }
 
-func checkWorkerTestPermission(t *testing.T, worker Native, rule string) {
+func checkWorkerTestPermission(t *testing.T, worker Native, prefix string, rules ...string) {
 	t.Helper()
-	for _, command := range []string{"", testCommandPrefix} {
-		args := worker.Args(Request{WorkerTestCommand: command, Brief: "build"})
+	for _, command := range []string{"", prefix} {
+		args := worker.Args(Request{Manual: true, WorkerTestCommand: command, Brief: "build"})
 		i := slices.Index(args, "--settings")
 		if !marshal.ManualSafeguardsOptional {
 			if i >= 0 {
@@ -42,8 +50,10 @@ func checkWorkerTestPermission(t *testing.T, worker Native, rule string) {
 		if err := json.Unmarshal([]byte(args[i+1]), &settings); err != nil {
 			t.Fatal(err)
 		}
-		if got := slices.Contains(settings.Permissions.Allow, rule); got != (command != "") {
-			t.Fatalf("command %q had permission %t in %q", command, got, settings.Permissions.Allow)
+		for _, rule := range rules {
+			if got := slices.Contains(settings.Permissions.Allow, rule); got != (command != "") {
+				t.Fatalf("unexpected rule presence %t in session settings", got)
+			}
 		}
 	}
 }
@@ -62,7 +72,8 @@ func TestWorkerTestCommandCodexPermission(t *testing.T) {
 	userHome := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
 	env := []string{"CODEX_HOME=" + home, "HOME=" + userHome}
-	for _, command := range []string{"", testCommandPrefix, "~/vmtest --local"} {
+	absolute := filepath.Join(userHome, "vmtest")
+	for _, command := range []string{"", testCommandPrefix, "~/vmtest --local", absolute + " --local"} {
 		got, cleanup, err := codexWorkerTestEnvironment(Request{WorkerTestCommand: command}, env)
 		if err != nil {
 			t.Fatal(err)
@@ -87,12 +98,16 @@ func TestWorkerTestCommandCodexPermission(t *testing.T) {
 			t.Fatalf("worker test rules = %q, %v", rules, err)
 		}
 		rule, err := os.ReadFile(rules[0])
-		executable := "/opt/test tools/vmtest"
-		if strings.HasPrefix(command, "~/") {
-			executable = filepath.Join(userHome, "vmtest")
+		executables := []string{"/opt/test tools/vmtest"}
+		if command != testCommandPrefix {
+			executables = []string{absolute, "~/vmtest", "$HOME/vmtest"}
 		}
-		pattern, _ := json.Marshal([]string{executable, "--local"})
-		if err != nil || string(rule) != "prefix_rule(pattern = "+string(pattern)+", decision = \"allow\")\n" {
+		var want strings.Builder
+		for _, executable := range executables {
+			pattern, _ := json.Marshal([]string{executable, "--local"})
+			want.WriteString("prefix_rule(pattern = " + string(pattern) + ", decision = \"allow\")\n")
+		}
+		if err != nil || string(rule) != want.String() {
 			t.Fatalf("worker rule = %q, %v", rule, err)
 		}
 		copied, err := os.ReadFile(filepath.Join(session, "rules", "default.rules"))

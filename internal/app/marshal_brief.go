@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -15,7 +16,12 @@ import (
 
 func manualWorkerTestInstruction(settings marshal.Settings) (command, instruction string) {
 	if marshal.ManualSafeguardsOptional && settings.EffectiveWorkMode() == marshal.WorkModeManual && settings.WorkerTestCommand != "" {
-		return settings.WorkerTestCommand, workerTestInstruction(settings.WorkerTestCommand)
+		command := settings.WorkerTestCommand
+		home, _ := os.UserHomeDir()
+		if forms := marshal.WorkerTestCommandForms(command, home); len(forms) != 0 {
+			return command, workerTestInstruction(forms[0])
+		}
+		return command, workerTestInstruction(command)
 	}
 	return "", ""
 }
