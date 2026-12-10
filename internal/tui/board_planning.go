@@ -77,6 +77,9 @@ func (w *Workspace) activeGoalNow(empty bool, goal model.GoalContract) (model.Go
 
 // goalDelivered reports whether the latest closed run already delivered goal.
 func (w *Workspace) goalDelivered(goal model.GoalContract) bool {
+	if last := w.lastRun.Load(); w.manualModeSeen.Load() && last != nil && closedManualFlowPanel(last.panel) {
+		return !w.closedRunRetired(last.panel) && manualFlowGoalMatches(last.panel, goal)
+	}
 	done := w.closedGoal.Load()
 	if done == nil || *done == "" {
 		return false

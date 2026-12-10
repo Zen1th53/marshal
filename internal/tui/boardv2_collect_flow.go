@@ -37,7 +37,7 @@ func (w *Workspace) collectV2Flow(b *vm.Board) string {
 	b.Plan = flowPlan(in)
 	b.Lanes = flowLanes(in)
 	b.Tasks = flowTasks(in)
-	for _, saved := range in.otherManualRuns() {
+	for _, saved := range in.otherRunsInTaskList() {
 		p := saved.panel
 		other := flowIn{now: in.now, hasRun: true, run: p.run}
 		other.v.board = p.Board
@@ -94,6 +94,7 @@ func (w *Workspace) flowInputs() flowIn {
 	if in.run.State == "" {
 		in.run.State = p.State
 	}
+	in.lastRun = closedManualFlowPanel(p)
 	v := w.stopVisual(p)
 	v.board.ManualReviewing = w.runningManualReviews(p)
 	v.now = in.now
@@ -200,12 +201,37 @@ func (w *Workspace) currentFlowPanel(state UIState) *MarshalPanel {
 		// The owner gave a new goal after this run closed.
 		return nil
 	}
-	if p != nil && p.State == marshal.Closed && w.manualModeSeen.Load() {
+	if closedManualFlowPanel(p) {
+		goal := state.Goal
+		goalPanel := p
+		if last := w.lastRun.Load(); p.Board.Run.Started.IsZero() && last != nil && last.panel.RunID == p.RunID {
+			// The hosted snapshot can omit decision events. The retained
+			// panel has the plan approval time for this same run.
+			goalPanel = last.panel
+		}
+		if goal.ID != "" && goal.Confirmation != model.ConfirmationCancelled && !manualFlowGoalMatches(goalPanel, goal) {
+			return nil
+		}
+	} else if p != nil && p.State == marshal.Closed && w.manualModeSeen.Load() {
 		if _, active := w.activeGoalNow(true, state.Goal); active {
 			return nil
 		}
 	}
 	return p
+}
+
+func closedManualFlowPanel(p *MarshalPanel) bool {
+	return marshal.ManualSafeguardsOptional && p != nil && (p.State == marshal.Closed || p.run.State == marshal.Closed) &&
+		p.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
+}
+
+func manualFlowGoalMatches(p *MarshalPanel, goal model.GoalContract) bool {
+	// Manual orders bind the run to the goal's desired outcome. The run
+	// already had its goal when the plan was approved.
+	binding := p.run.GoalBinding
+	started := p.Board.Run.Started
+	return binding != "" && (binding == goal.DesiredOutcome || binding == goal.OriginalRequest) &&
+		(started.IsZero() || !goalStartedAt(goal).After(started))
 }
 
 // marshalModelLabel is "claude opus-5.5", or whichever half is known.
