@@ -233,7 +233,7 @@
       .replace(/\bdecision-[0-9a-f]{6,}\b/gi, "a decision").replace(hexID, "…");
   }
 
-  var taskTone = { merged: "ok", review: "vio", building: "info", waiting: "", cancelled: "muted" };
+  var taskTone = { merged: "ok", review: "vio", building: "info", waiting: "", cancelled: "muted", dropped: "muted" };
   function rework(t) { var m = /^rework (\d+)/.exec(t.note || ""); return m ? +m[1] : 0; }
   // A worker in words: its provider and number ("claude · worker 1"). The raw
   // lane name stays in the task drawer.
@@ -264,7 +264,7 @@
     return null;
   }
   function bucket(t) {
-    if (t.state === "merged" || t.state === "review" || t.state === "cancelled") return t.state;
+    if (t.state === "merged" || t.state === "review" || t.state === "cancelled" || t.state === "dropped") return t.state;
     if (rework(t)) return "sentback";
     if (t.state === "building") return "building";
     if (t.state === "waiting") return "waiting";
@@ -315,7 +315,11 @@
   }
   // finished: the Board says DONE, or every task is merged or cancelled
   // and none is active.
-  function cancelledCount(f) { return f.tasks.filter(function (t) { return t.state === "cancelled"; }).length; }
+  function taskStateCount(f, state) { return f.tasks.filter(function (t) { return t.state === state; }).length; }
+  function endedTaskWords(f) {
+    var cancelled = taskStateCount(f, "cancelled"), dropped = taskStateCount(f, "dropped");
+    return [cancelled ? cancelled + " cancelled" : "", dropped ? dropped + " dropped" : ""].filter(Boolean).join(", ");
+  }
   // merged counts the task rows when the frame has them, else the plan's.
   function merged(f) { return f.tasks.length ? f.tasks.filter(function (t) { return t.state === "merged"; }).length : f.plan.done; }
   function completionWord(f) {
@@ -323,7 +327,7 @@
   }
   function finished(f) {
     if (f.top.state === "DONE") return true;
-    return f.plan.total > 0 && f.plan.done + cancelledCount(f) >= f.plan.total && f.plan.active === 0;
+    return f.plan.total > 0 && f.plan.done + taskStateCount(f, "cancelled") + taskStateCount(f, "dropped") >= f.plan.total && f.plan.active === 0;
   }
   // phase is what kind of moment this is, for the empty states.
   function phase(f) {
@@ -710,7 +714,7 @@
     if (n.notDeliveredBranch) return "Closed · not delivered. The merged work stays on the branch " + n.notDeliveredBranch + ". Tell the Marshal a new goal below.";
     if (f.lastRun) return n.work + ". Tell the Marshal a new goal below.";
     var ph = phase(f);
-    if (ph === "finished") return "Finished: " + plural(merged(f), "task") + " " + completionWord(f) + (cancelledCount(f) ? ", " + cancelledCount(f) + " cancelled." : ".");
+    if (ph === "finished") return "Finished: " + plural(merged(f), "task") + " " + completionWord(f) + (endedTaskWords(f) ? ", " + endedTaskWords(f) + "." : ".");
     var parts = [];
     if (n.marshal) parts.push("The Marshal: " + pageTurn(n.marshal));
     if (n.work) parts.push("Work: " + n.work);
@@ -767,7 +771,7 @@
     else if (!blocked && ph === "norun" && !f.decision) firstRun(f);
     else if (!blocked && ph === "planning" && !f.decision) emptyBox("home-empty", "The Marshal is planning", "Tasks appear in Work once the plan is ready. Its steps are in Activity.");
     else if (ph === "finished") {
-      var cancelled = f.tasks.filter(function (t) { return t.state === "cancelled"; }).length;
+      var ended = endedTaskWords(f);
       if (f.nowLine.notDeliveredBranch) {
         emptyBox("home-empty", "Closed · not delivered", "The merged work stays on the branch " + f.nowLine.notDeliveredBranch + (f.nowLine.deliveryBranch ? "; " + f.nowLine.deliveryBranch + " was not changed" : "") +
           ". What next? Tell the Marshal below.");
@@ -776,7 +780,7 @@
         if (next) emptyBox("home-empty", "Delivery", next);
         else emptyBox("home-empty", "Delivered", f.nowLine.work + ".");
       } else emptyBox("home-empty", "Finished" + (f.top.run ? ": " + runLabel(f.top.run) : ""),
-        plural(f.tasks.length ? f.tasks.filter(function (t) { return t.state === "merged"; }).length : p.done, "task") + " " + completionWord(f) + (cancelled ?", " + cancelled + " cancelled" : ", none failed") +
+        plural(f.tasks.length ? f.tasks.filter(function (t) { return t.state === "merged"; }).length : p.done, "task") + " " + completionWord(f) + (ended ? ", " + ended : ", none failed") +
         ". What next? Tell the Marshal below; the run's own branch and its final review are in the terminal Board.");
     }
     renderSummary(f, ph);
@@ -939,7 +943,7 @@
 
   // ---- Work ------------------------------------------------------------------
   var filter = "all";
-  var filters = [["all", "All"], ["building", "Building"], ["review", "In review"], ["sentback", "Sent back"], ["waiting", "Waiting"], ["merged", "Merged"], ["cancelled", "Cancelled"], ["other", "Other"]];
+  var filters = [["all", "All"], ["building", "Building"], ["review", "In review"], ["sentback", "Sent back"], ["waiting", "Waiting"], ["merged", "Merged"], ["cancelled", "Cancelled"], ["dropped", "Dropped"], ["other", "Other"]];
   function renderWork(f) {
     var p = f.plan, ph = phase(f);
     setText("work-sum", f.lastRun ? f.nowLine.work + " · read-only" : p.total ? p.done + " of " + p.total + " " + completionWord(f) + (p.title ? " · " + p.title : "") : p.title);
@@ -1121,7 +1125,7 @@
     var stats = [];
     if (p.mergedPerHr) stats.push(p.mergedPerHr + " merged per hour");
     if (p.reworked) stats.push(p.reworked + " sent back");
-    if (p.tokens) stats.push(compact(p.tokens) + " tokens used");
+    if (p.tokensKnown || p.tokens) stats.push(compact(p.tokens) + " tokens used");
     if (p.etaSec > 0) stats.push("≈ " + dur(p.etaSec) + " to go");
     setText("pl-stats", stats.join(" · "));
     if (changed("spark", p.throughput)) spark(p.throughput);
@@ -3236,7 +3240,7 @@
   function renderSettings(f) {
     var r = f.ready;
     var s = f.system || {};
-    if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.v, s, f.settings, f.marshalModelRule, Object.keys(settingApplied).join(), ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
+    if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.plan.tokensKnown, f.v, s, f.settings, f.marshalModelRule, Object.keys(settingApplied).join(), ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
     var settings = f.settings || { rows: [], changes: [] };
     if (!f.marshalModelRule) invalidMarshalModel = null;
     var rows = settingRowsWithApplied(settings.rows || [], settingApplied, Date.now());
@@ -3299,7 +3303,7 @@
     kv(dl, "Approval mode", approval || "not reported to this page yet");
     kv(dl, "Project", f.top.project || "–");
     kv(dl, "Run", runLabel(f.top.run) || "no run");
-    if (f.plan.tokens) kv(dl, "Tokens this run", compact(f.plan.tokens));
+    if (f.plan.tokensKnown || f.plan.tokens) kv(dl, "Tokens this run", compact(f.plan.tokens));
     kv(dl, "Session label", r.sessionLabel || "unknown");
     kv(dl, "Budget usage", "Run ceilings use tokens, minor currency units and seconds. Zero is unlimited. Configured token and money ceilings require reported usage.");
     var changes = settings.changes || [];

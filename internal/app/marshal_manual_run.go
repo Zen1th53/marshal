@@ -996,10 +996,28 @@ func handInChecks(h marshal.HandIn) string {
 // run there, whatever the earlier check did.
 func taskHandInChecks(task marshal.Task, h marshal.HandIn) string {
 	ended := handInChecks(h)
-	if ended != AcceptedChecksPassed {
+	// The owner's check Marshal ran on this exact result stands in for the
+	// worker's result of a check the hand-in has none for.
+	ownRan := func(c marshal.Check) bool {
+		return c.Command == task.OwnerCheckCommand && task.OwnerCheckOutcome() != "" &&
+			!slices.ContainsFunc(h.CheckResults, func(r marshal.CheckResult) bool { return r.Command == c.Command })
+	}
+	replaced := len(task.Checks) > 0 && !slices.ContainsFunc(task.Checks, func(c marshal.Check) bool {
+		return slices.ContainsFunc(h.CheckResults, func(r marshal.CheckResult) bool { return r.Command == c.Command })
+	})
+	if ended != AcceptedChecksPassed && !(replaced && slices.ContainsFunc(task.Checks, ownRan)) {
 		return ended
 	}
 	for _, c := range task.Checks {
+		if ownRan(c) {
+			switch task.OwnerCheckOutcome() {
+			case marshal.OwnerCheckPassed:
+				continue
+			case marshal.OwnerCheckFailed:
+				return AcceptedChecksFailed
+			}
+			return AcceptedChecksNotRun
+		}
 		if !slices.ContainsFunc(h.CheckResults, func(r marshal.CheckResult) bool { return r.Command == c.Command }) {
 			return AcceptedChecksNotRun
 		}

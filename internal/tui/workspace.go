@@ -313,6 +313,9 @@ type Workspace struct {
 		shownFor string
 		toldFor  string
 	}
+	// chatResults is which tasks the owner ordered in the chat and the result
+	// lines waiting for a free chat input (chat_result_line.go).
+	chatResults chatResultState
 	// runTold is what the Marshal chat was told about the run's progress
 	// (marshal_run_notices.go): the run it was told started, and the pause
 	// it was told of last, so a re-published panel says nothing twice; and

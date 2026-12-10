@@ -214,9 +214,9 @@ func (t *manualTurn) waiting() string {
 		return "build did not start: " + t.refused
 	}
 	if t.step == "merge" && marshal.ManualSafeguardsOptional {
-		return "waits for you: " + t.mergeAction() + " (y, or tell the Marshal)"
+		return "waits for you: merge it"
 	}
-	return "waits for you: " + t.label() + " (y, or tell the Marshal)"
+	return "waits for you: " + t.label()
 }
 
 // manualTurnNow is the owner's next step in run, nil while anything runs or
@@ -560,6 +560,9 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 		}
 		return &vm.Waiting{Code: vm.WaitOwner, Label: turn.waiting(), Source: "run", Inspect: inspect}
 	}
+	if in.v.board.ManualReviewing[t.ID] {
+		return nil
+	}
 	if t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted {
 		for _, rt := range in.run.Tasks {
 			if rt.PlanTaskID == t.ID && rt.DoesNotCompile() != "" {
@@ -595,29 +598,50 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 	default:
 		return nil
 	}
-	label := "waits for you: " + step + " " + t.ID + " (tell the Marshal, or /marshal " + step + " " + t.ID + ")"
-	if step == "merge" && marshal.ManualSafeguardsOptional {
-		label = "waits for you: " + app.ManualMergeAction + " (tell the Marshal, or /marshal merge " + t.ID + ")"
-	}
+	label := (&manualTurn{task: t.ID, step: step}).waiting()
 	if note := manualHandInNote(in.run, t.ID); note != "" && step != "build" {
 		// A hand-in the worker could not test, or with nothing in it, is
 		// not shown as plainly built.
 		label = "handed in, but " + note + "; " + label
+	} else if passed := manualOwnerCheckPassed(in.run, t.ID); passed != "" && step != "build" {
+		label = passed + "; " + label
 	}
 	return &vm.Waiting{Code: vm.WaitOwner, Label: label, Source: "run", Inspect: "/marshal " + step + " " + t.ID}
+}
+
+// ownerCheckProblem is the line about the owner's check on the task's result
+// when it is not (yet) a pass: still running, failed, or could not run.
+func ownerCheckProblem(t marshal.Task) string {
+	if t.OwnerCheckOutcome() == marshal.OwnerCheckPassed {
+		return ""
+	}
+	return t.OwnerCheckText()
+}
+
+// manualOwnerCheckPassed is the line that the owner's check passed on the
+// task's result, or "".
+func manualOwnerCheckPassed(run marshal.Run, task string) string {
+	for _, t := range run.Tasks {
+		if t.PlanTaskID == task && t.OwnerCheckOutcome() == marshal.OwnerCheckPassed {
+			return t.OwnerCheckText()
+		}
+	}
+	return ""
 }
 
 // manualHandInNote is what the task's latest hand-in lacks, from the run.
 func manualHandInNote(run marshal.Run, task string) string {
 	for _, t := range run.Tasks {
 		if t.PlanTaskID == task {
-			if n := t.BuildNoteLine(); n != "" {
-				if t.HandInNote == "" {
-					return n
+			note := t.HandInNote
+			for _, n := range []string{t.BuildNoteLine(), ownerCheckProblem(t)} {
+				if n != "" && note != "" {
+					note += "; " + n
+				} else if n != "" {
+					note = n
 				}
-				return t.HandInNote + "; " + n
 			}
-			return t.HandInNote
+			return note
 		}
 	}
 	return ""
@@ -654,6 +678,28 @@ const doesNotCompileWord = "does not compile · your call"
 // keeps the full commands.
 func brokenAsk(line string) string {
 	return line + " · your call: send it back or drop it"
+}
+
+// manualInboxAsks lists the hand-ins that need the owner to act.
+func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
+	var asks []string
+	if turn != nil && turn.step == "merge" {
+		if turn.broken == "" {
+			asks = append(asks, turn.ask())
+		}
+		for _, task := range run.Tasks {
+			if task.PlanTaskID == turn.task || task.DoesNotCompile() != "" {
+				continue
+			}
+			if task.State == marshal.Accepted || (marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) {
+				asks = append(asks, task.PlanTaskID+" waits for your merge")
+			}
+		}
+	}
+	for _, task := range manualBrokenTasks(run) {
+		asks = append(asks, brokenAsk(task.DoesNotCompile()))
+	}
+	return asks
 }
 
 // manualBrokenTasks is the hand-ins of a Manual run that do not compile. Each

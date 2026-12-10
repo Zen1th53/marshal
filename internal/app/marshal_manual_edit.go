@@ -220,11 +220,9 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		if len(proved) == 0 {
 			proved = []string{"the check passes: " + command}
 		}
-		// The project's build comes first when the command has no build step.
+		// The owner's command replaces the task's checks, whole. Marshal's
+		// own build gate is separate and is not added to them.
 		wanted := []marshal.Check{{Command: command, Criteria: slices.Clone(proved)}}
-		if build := projectBuildCheckCommand(ctx, s.Repository); build != "" && !checkHasBuildStep(command) {
-			wanted = append([]marshal.Check{{Command: build, Criteria: slices.Clone(proved)}}, wanted...)
-		}
 		ownerCheck = command
 		if !slices.EqualFunc(t.Checks, wanted, func(a, b marshal.Check) bool {
 			return a.Command == b.Command && slices.Equal(a.Criteria, b.Criteria)
@@ -285,15 +283,25 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 			return "", err
 		}
 	}
+	started := false
+	if checkChanged {
+		switch t.State {
+		case marshal.HandedIn, marshal.Accepted:
+			started = s.beginOwnerCheck(ctx, runID, taskID, ownerCheck)
+		}
+	}
 	if checkChanged && len(changed) == 1 {
 		// Only the check changed: the hand-in, its acceptance and its review
 		// stay, and no replacement task is made.
-		reply := fmt.Sprintf("%s is now checked with: %s.", taskID, ownerCheck)
+		reply := fmt.Sprintf("%s is now checked with: %s", taskID, ownerCheck)
 		switch t.State {
 		case marshal.HandedIn, marshal.Accepted:
-			return reply + " Its hand-in is kept as it is: the merge runs this check when other work was merged first (/marshal merge " + taskID + "), and so does the next build.", nil
+			if started {
+				return reply + "\nIts hand-in is kept as it is. Marshal is running this check on its result now and shows the outcome before the merge (/marshal merge " + taskID + "); the merge and the next build run it again.", nil
+			}
+			return reply + "\nIts hand-in is kept as it is. The merge and the next build run this check (/marshal merge " + taskID + ").", nil
 		}
-		return reply + " The next build of it runs this check.", nil
+		return reply + "\nThe next build of it runs this check.", nil
 	}
 	reply := fmt.Sprintf("%s now may change: %s.", taskID, strings.Join(t.Files, ", "))
 	if t.OpenScope {
@@ -309,15 +317,16 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 			reply += " It waits for " + strings.Join(t.DependsOn, ", ") + "."
 		}
 	}
-	if checkChanged {
-		reply += " Its check: " + ownerCheck + "."
-	}
 	tail := " The next build of it gets this contract"
 	switch t.State {
 	case marshal.HandedIn, marshal.Accepted:
 		tail += ": to apply it, return it (/marshal return " + taskID + " <reason>) or build it again"
 	}
-	return reply + tail + ".", nil
+	reply += tail + "."
+	if checkChanged {
+		reply += "\nIts check: " + ownerCheck
+	}
+	return reply, nil
 }
 
 func manualVia(ctx context.Context) string {

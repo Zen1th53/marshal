@@ -99,7 +99,6 @@ func (w *Workspace) flowInputs() flowIn {
 	v.board = w.boardWithLiveReviews(p)
 	v.now = in.now
 	v.board.Inbox = w.boardInbox()
-	v.brokenWaits = len(manualBrokenTasks(p.run))
 	v.gates = w.ownerGates(p)
 	v.ask, v.req, v.change, v.next = w.currentAsk(), w.currentReq(), w.currentChange(), w.currentNext()
 	v.guard, _, _, _ = w.guardPaint()

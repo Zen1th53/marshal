@@ -428,16 +428,18 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	if pl.ETA > 0 {
 		eta = "ETA " + compactDur(pl.ETA)
 	}
-	out = append(out, v.itemsLine(
+	stats := []string{
 		fmt.Sprintf("%d/%d done", pl.Done, pl.Total),
 		b.Top.WorkCounts(),
 		fmt.Sprintf("%d waiting", pl.Waiting),
 		eta,
 		fmt.Sprintf("%d merged/h", pl.MergedPerHr),
 		fmt.Sprintf("%d reworked", pl.Reworked),
-		compactTokens(pl.Tokens)+" tokens",
-		sparkline(pl.Throughput, v.unicode()),
-	))
+	}
+	if pl.TokensKnown || pl.Tokens > 0 {
+		stats = append(stats, compactTokens(pl.Tokens)+" tokens")
+	}
+	out = append(out, v.itemsLine(append(stats, sparkline(pl.Throughput, v.unicode()))...))
 	if b.Waiting != nil {
 		out = append(out, v.itemsLine("run waits: "+waitText(*b.Waiting, now)))
 	}
@@ -522,8 +524,8 @@ func taskState(t vm.Task) (st model.TaskState, word, extra string) {
 			return model.TaskWorking, "building", "sent back " + n + "×"
 		}
 		return model.TaskWorking, "building", ""
-	case "cancelled":
-		return "cancelled", "cancelled", ""
+	case "cancelled", "dropped":
+		return model.TaskCancelled, t.State, ""
 	case "waiting":
 		if t.Note == doesNotCompileWord {
 			return "needs", doesNotCompileWord, ""
@@ -579,7 +581,7 @@ func (v boardVisual) taskRows(t vm.Task, now time.Time, idW, stW, w int) []strin
 	}
 	switch {
 	case t.Waiting != nil:
-		tail = append(tail, v.fg("dim", "waits: "+waitText(*t.Waiting, now)))
+		tail = append(tail, v.fg("dim", taskWaitText(*t.Waiting, now)))
 	case t.Note != "" && st != model.TaskQueued && st != "needs" && extra == "":
 		tail = append(tail, v.fg("dim", t.Note))
 	}
@@ -619,6 +621,17 @@ func (v boardVisual) uniOr(u, a string) string {
 		return u
 	}
 	return a
+}
+
+// taskWaitText keeps the task's waiting reason in the owner's words.
+func taskWaitText(w vm.Waiting, now time.Time) string {
+	if w.Code == vm.WaitOwner && w.Label != "" {
+		if strings.Contains(w.Label, "waits for you: ") {
+			return w.Label
+		}
+		return "waits: " + w.Label
+	}
+	return "waits: " + waitText(w, now)
 }
 
 // waitText is why something waits: the reason, its code, what blocks it
@@ -945,7 +958,7 @@ func inboxPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	var waits []pageLine
 	for _, t := range b.Tasks {
 		if t.Waiting != nil {
-			line := v.itemsLine(v.strong(t.ID) + " waits: " + waitText(*t.Waiting, now))
+			line := v.itemsLine(v.strong(t.ID) + " " + taskWaitText(*t.Waiting, now))
 			line.id = "task:" + t.ID
 			waits = append(waits, line)
 		}
@@ -1510,7 +1523,7 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 		}
 		switch {
 		case t.Waiting != nil:
-			lines = append(lines, "waits: "+waitText(*t.Waiting, now))
+			lines = append(lines, taskWaitText(*t.Waiting, now))
 		case t.Note != "":
 			lines = append(lines, t.Note)
 		}

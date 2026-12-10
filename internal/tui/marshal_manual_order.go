@@ -164,21 +164,37 @@ func manualStageCall(stage, task string) string {
 		call += `,"task_id":"` + task + `"`
 		cmd += " " + task
 	}
+	if marshal.ManualSafeguardsOptional {
+		// A /marshal line typed in the chat runs as the Board command.
+		return call + "}, or the owner types " + cmd + " in this chat or on the Board"
+	}
 	return call + "}, or the owner types " + cmd + " on the Board"
 }
 
 // manualStageCallRE matches manualStageCall's text.
-var manualStageCallRE = regexp.MustCompile(`\{"action":"stage","stage":"[a-z.-]+"(?:,"task_id":"[^"]*")?\}, or the owner types (/marshal [a-z.-]+(?: [^ ]+)?) on the Board`)
+var manualStageCallRE = regexp.MustCompile(`\{"action":"stage","stage":"[a-z.-]+"(?:,"task_id":"[^"]*")?\}, or the owner types (/marshal [a-z.-]+(?: [^ ]+)?)(?: in this chat or)? on the Board`)
 
 // manualChatOnlyNote is the part of a chat stage reply written for the
-// Marshal alone; Activity never shows it.
-const manualChatOnlyNote = " It will not appear in this chat by itself: tell the owner that, and when he asks how it went, look it up and tell him the worker's own words."
+// Marshal alone; Activity never shows it. For a task the owner ordered in the
+// chat, MARSHAL posts one short line itself when it is built, fails or is
+// merged (chat_result_line.go).
+var manualChatOnlyNote = func() string {
+	if marshal.ManualSafeguardsOptional {
+		return " MARSHAL posts one short result line by itself when this task is built, fails or is merged (the docked chat shows it, the Board shows it with the terminal chat): do not repeat it. When the owner asks how it went, look it up and tell him the worker's own words."
+	}
+	return " It will not appear in this chat by itself: tell the owner that, and when he asks how it went, look it up and tell him the worker's own words."
+}()
+
+// manualChatNoLineNote is the Marshal-only part of a chat reply for a step
+// that posts no result line: the Marshal looks the result up when asked.
+const manualChatNoLineNote = " When the owner asks how it ended, look it up with marshal_status and tell him in plain words."
 
 // manualOwnerWords is a chat stage reply as the owner reads it in Activity:
 // the note for the Marshal is dropped and the tool call written for it is
 // replaced by the command the owner can type.
 func manualOwnerWords(text string) string {
 	text = strings.ReplaceAll(text, manualChatOnlyNote, "")
+	text = strings.ReplaceAll(text, manualChatNoLineNote, "")
 	return manualStageCallRE.ReplaceAllString(text, "tell the Marshal, or type $1")
 }
 

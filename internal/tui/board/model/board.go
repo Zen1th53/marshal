@@ -589,6 +589,12 @@ const (
 	CheckMovedWord = "check moved"
 )
 
+// OwnerDroppedTask distinguishes a Manual drop from other task cancellations.
+func OwnerDroppedTask(e events.Event) bool {
+	reason, _ := e.Data["reason"].(string)
+	return e.Type == events.EventTypeMarshalTaskCancelled && reason == "dropped by the owner"
+}
+
 // NewActivityLine projects an event into a line, or reports false when the
 // event is not a state change.
 func NewActivityLine(e events.Event) (ActivityLine, bool) {
@@ -624,6 +630,10 @@ func NewActivityLine(e events.Event) (ActivityLine, bool) {
 		return line, true
 	}
 	switch e.Type {
+	case events.EventTypeMarshalTaskCancelled:
+		if OwnerDroppedTask(e) {
+			line.Word, line.Detail = "dropped", ""
+		}
 	case events.EventTypeMarshalTaskReturned:
 		// A retry the operator or Marshal ordered is recorded as a return
 		// with retry set: nothing was handed in or judged, so it is not

@@ -114,7 +114,7 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 				return "", manualPlainError(err)
 			}
 			if !done {
-				return "MARSHAL reassign started and still runs; its result appears in the Activity and on the Board." + manualChatOnlyNote, nil
+				return "MARSHAL reassign started and still runs; its result appears in the Activity and on the Board." + manualChatNoLineNote, nil
 			}
 			return reply, nil
 		}
@@ -350,7 +350,11 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			return "", manualPlainError(err)
 		}
 		if !done {
-			return "MARSHAL " + stage + " started and still runs; its result appears in the Activity and on the Board." + manualChatOnlyNote, nil
+			note := manualChatNoLineNote
+			if manualBuildStage(stage) {
+				note = manualChatOnlyNote
+			}
+			return "MARSHAL " + stage + " started and still runs; its result appears in the Activity and on the Board." + note, nil
 		}
 		return reply, nil
 	}, nil

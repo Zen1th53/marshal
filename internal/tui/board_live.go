@@ -697,7 +697,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if r, ok := w.executionReadiness(); ok && r.Blocker != "" {
 		v.readinessWaits = true
 	}
-	v.brokenWaits = len(manualBrokenTasks(p.run))
+	v.manualWaits = len(manualInboxAsks(p.run, w.manualTurnNow(p.RunID, p.run, v)))
 	v.gates, v.gateArmed = w.ownerGates(state.Marshal), w.gateArmed()
 	v.ask = w.currentAsk()
 	v.req = w.currentReq()

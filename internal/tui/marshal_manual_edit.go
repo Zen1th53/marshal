@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // manualEditUsage lists the Board commands that change a Manual task's
@@ -85,5 +87,36 @@ func (w *Workspace) manualEditTask(ctx context.Context, task string, edit app.Ma
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "task "+taskID+" changed by you"))
 	}
 	w.RecordActivity(reply)
+	if edit.Check != "" {
+		go w.announceOwnerCheck(context.WithoutCancel(ctx), m, service, runID, taskID, current, provider)
+	}
 	return reply, nil
+}
+
+// announceOwnerCheck waits, off the command, until the check the owner just
+// set has an outcome on the task's result, then shows it on the Board and in
+// Activity. It gives up once the check's own bound has passed.
+func (w *Workspace) announceOwnerCheck(ctx context.Context, m *marshalSession, service *app.MarshalService, runID, taskID, current, provider string) {
+	for deadline := time.Now().Add(11 * time.Minute); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		run, err := service.Snapshot(ctx, runID)
+		if err != nil {
+			return
+		}
+		for _, t := range run.Tasks {
+			if t.PlanTaskID != taskID {
+				continue
+			}
+			switch t.OwnerCheckOutcome() {
+			case "":
+				return
+			case marshal.OwnerCheckRunning:
+				continue
+			}
+			if runID == current {
+				w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "task "+taskID+": "+t.OwnerCheckText()))
+			}
+			w.RecordActivity(taskID + ": " + t.OwnerCheckText())
+			return
+		}
+	}
 }

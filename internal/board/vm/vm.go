@@ -221,6 +221,7 @@ type Plan struct {
 	MergedPerHr                  int
 	Reworked                     int
 	Tokens                       int64
+	TokensKnown                  bool
 }
 
 // Lane is one worker lane, from heartbeats.

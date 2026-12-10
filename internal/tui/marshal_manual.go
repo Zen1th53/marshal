@@ -456,6 +456,9 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 		return "", fmt.Errorf("cannot read run %s: %w", id, err)
 	}
 	chatBuild := marshal.ManualSafeguardsOptional && manualBuildStage(stage) && app.IsMarshalChatOrder(ctx)
+	if marshal.ManualSafeguardsOptional && task != "" && app.IsMarshalChatOrder(ctx) {
+		w.markChatOrdered(id, task)
+	}
 	digest := ""
 	if i := manualTaskIndex(record.Value, task); chatBuild && i >= 0 {
 		digest = app.TaskCommandDigest(record.Value.Tasks[i])
@@ -528,6 +531,10 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 			return "", err
 		}
 	}
+	if marshal.ManualSafeguardsOptional && task != "" && app.IsMarshalChatOrder(ctx) {
+		// The owner asked for this in the chat: its result is told there.
+		w.markChatOrdered(id, task)
+	}
 	var runCtx context.Context
 	var cancel context.CancelFunc
 	keepNativeTurn := false
@@ -599,6 +606,13 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 			}
 			// The Board keeps the reason until the task builds again.
 			w.noteManualRefusal(id, task, began.Load(), err)
+			// A build that ran and failed is reported to the chat as well.
+			var failure *app.ManualBuildFailure
+			if errors.As(err, &failure) {
+				w.noteChatBuildFailed(id, task, failure.Reason)
+			} else if reason, failed := strings.CutPrefix(err.Error(), task+" build failed: "); failed {
+				w.noteChatBuildFailed(id, task, reason)
+			}
 		}
 	}
 	if run, readErr := service.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
