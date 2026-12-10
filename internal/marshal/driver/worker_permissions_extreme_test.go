@@ -70,7 +70,7 @@ func TestClaudePermissionDenialsAreRead(t *testing.T) {
 func TestAgyPermissionDenialsAreRead(t *testing.T) {
 	stream := `{"event":"step_update","step_update":{"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"echo x \u003e out.txt"},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed: user denied permission to run command"}}}}
 {"event":"step_update","step_update":{"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"parameters":{"CommandLine":"go test ./..."},"error":{"message":"exit status 1"}}}}`
-	if got := agyPermissionDenials([]byte(stream)); !slices.Equal(got, []string{"Bash: echo x > out.txt"}) {
+	if got := agyPermissionDenials([]byte(stream), false); !slices.Equal(got, []string{"Bash: echo x > out.txt"}) {
 		t.Fatalf("agy denials = %q", got)
 	}
 }

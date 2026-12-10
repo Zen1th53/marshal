@@ -206,7 +206,14 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
-	if blocked, reason := budgetBlocksDispatch(run.Budget, taskUsage, planUsage); blocked {
+	budget := run.Budget
+	if standaloneManualRun(run) {
+		taskUsage.WallTime = 0
+		if manualWall != nil {
+			budget.WallTime.Task = manualWall.taskLimit
+		}
+	}
+	if blocked, reason := budgetBlocksDispatch(budget, taskUsage, planUsage); blocked {
 		return MarshalDispatch{}, s.refuseDispatchBudget(ctx, runID, run, rev, ownerRebuild, reason)
 	}
 	if err := checkDispatchAdmission(run, *t, i); err != nil {
@@ -292,6 +299,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	fresh := (t.ResultCommit != "" || t.FailedAttemptCommit != "") &&
 		(t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || s.rebuildTaskOnHead(ctx, run, *t, buildHead))
 	t.BaseCommit = pin.AdmittedBaseCommit
+	testCommand, testInstruction := manualWorkerTestInstruction(run.Settings)
 	if builder != nil {
 		// Admission can reassign a cooling provider. Recall only for the final
 		// admitted actor and the frozen execution base, never an earlier brief.
@@ -303,11 +311,12 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		if skipChecks {
 			taskForBrief.Checks = nil
 		}
-		brief, err = fitWorkerBrief(taskForBrief, bc, builder, marshalWorkerBriefBytes)
+		brief, err = fitWorkerBrief(taskForBrief, bc, builder, marshalWorkerBriefBytes-len(testInstruction))
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
 	}
+	brief = testInstruction + brief
 	// A default-edition Manual build that ran out of time left its work in
 	// the task's worktree: this build continues there, on the same base.
 	continueKept := standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
@@ -530,7 +539,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	launchTask := *t
 	launchTask.WorkerChoice = providerAdmission.choice
-	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks}
+	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks,
+		Manual: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual, WorkerTestCommand: testCommand}
 	var codexHomeID string
 	if marshal.WorkerProviderID(t.Worker) == "codex" {
 		if home, err := providerspec.Must("codex").StateDirIn(nil, s.Repository); err == nil {
@@ -961,6 +971,9 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		validateHandIn = marshal.ValidateHandInWithoutChecks
 	}
 	validationErr := validateHandIn(*t, handin)
+	if err := validateManualWorkerCompletion(dispatch.Handle.Request().Manual, handin); err != nil {
+		validationErr = errors.Join(validationErr, err)
+	}
 	if t.HoneypotRequired && s.HandInGuard == nil {
 		validationErr = errors.Join(validationErr, errors.New("honeypot: required scan guard unavailable after recovery"))
 	}
@@ -1781,7 +1794,15 @@ func (s *MarshalService) chargeMarshal(ctx context.Context, runID, taskID, phase
 	if err != nil {
 		return marshal.BudgetResult{}, err
 	}
-	result := marshal.CheckBudget(run.Budget, task, planTotal)
+	budget := run.Budget
+	if standaloneManualRun(run) {
+		task.WallTime = 0
+		if wall != nil {
+			task.WallTime = charge.WallTime
+			budget.WallTime.Task = wall.taskLimit
+		}
+	}
+	result := marshal.CheckBudget(budget, task, planTotal)
 	if len(result.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, result) {
 		pauseMarshalBudget(&run, result)
 		if err := s.save(ctx, runID, run, rev); err != nil {
@@ -3469,6 +3490,10 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 			// the person's resume takes the run on again. A run that still
 			// cannot progress stalls again within the same round bound.
 			run.Pause.ResumeState = marshal.Reviewing
+		}
+		if run.ManualTaskWallPaused() && run.Pause.ResumeState == "" {
+			// Older dispatches saved this pause without its prior state.
+			run.Pause.ResumeState = marshal.Approved
 		}
 		if run.Pause == nil || run.Pause.ResumeState == "" {
 			return run, marshalPauseError(run)

@@ -533,6 +533,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	} else {
 		content = append(content, v.homeLine("Now", homeNow(b), cols, ""))
 	}
+	if b.NowLine.EarlierRuns != "" {
+		content = append(content, v.homeLine("", b.NowLine.EarlierRuns, cols, "dim"))
+	}
 	if b.Top.ChooseWorkMode {
 		content = append(content, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
 	}

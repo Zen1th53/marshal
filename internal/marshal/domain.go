@@ -95,6 +95,8 @@ type Settings struct {
 	// DisabledProviders is a comma-separated list of canonical provider IDs
 	// excluded from worker admission. Empty leaves every provider enabled.
 	DisabledProviders string `json:"disabled_providers,omitempty"`
+	// WorkerTestCommand is the optional test prefix for Manual workers.
+	WorkerTestCommand string `json:"worker_test_command,omitempty"`
 	concurrencySettings
 	failoverSettings
 	runtimeLimitSettings
@@ -712,6 +714,22 @@ type Run struct {
 	DeliveryKind string `json:",omitempty"`
 	// ManualVerificationCommit records a successful check ordered by the owner.
 	ManualVerificationCommit string `json:",omitempty"`
+}
+
+// StandaloneManual reports whether the run came from a Manual order in the
+// default edition and has no approved Process 05 plan binding.
+func (r Run) StandaloneManual() bool {
+	return ManualSafeguardsOptional && r.Settings.EffectiveWorkMode() == WorkModeManual && !r.Process05Bound
+}
+
+const TaskWallCeilingReached = "task wall time ceiling reached"
+
+// ManualTaskWallPaused also recognizes pauses saved before they had a
+// resume state. Other budget pauses still require their original resolution.
+func (r Run) ManualTaskWallPaused() bool {
+	return r.StandaloneManual() && r.State == AwaitingUser && r.Pause != nil &&
+		r.Pause.Code == CodeBudget && r.Pause.Action == PauseResume &&
+		r.Pause.Reason == "budget boundary: "+TaskWallCeilingReached
 }
 
 // PlanPack is what the Marshal gathered from the person, written as

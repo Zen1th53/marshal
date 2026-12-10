@@ -240,6 +240,15 @@ func (w *Workspace) requestManualAttemptStop(a marshal.ManualAttempt) {
 	})
 }
 
+func namedManualAttempt(attempts []marshal.ManualAttempt, taskID, stage string) (marshal.ManualAttempt, bool) {
+	for _, a := range attempts {
+		if strings.EqualFold(a.TaskID, taskID) && (stage == "" || a.Stage == stage) {
+			return a, true
+		}
+	}
+	return marshal.ManualAttempt{}, false
+}
+
 // stopCommandStopsManualAttempt handles /marshal stop typed while a Manual
 // attempt runs: the attempt's own command holds the lane, so the stop would
 // wait behind the very build it is meant to end and then find nothing
@@ -256,17 +265,13 @@ func (w *Workspace) stopCommandStopsManualAttempt(cmd string) bool {
 	running := w.runningManualAttempts(w.workers.context())
 	starting := w.startingManualBuilds(running)
 	if len(f) == 3 {
-		for _, a := range running {
-			if strings.EqualFold(a.TaskID, f[2]) {
-				w.requestManualAttemptStop(a)
-				return true
-			}
+		if a, ok := namedManualAttempt(running, f[2], ""); ok {
+			w.requestManualAttemptStop(a)
+			return true
 		}
-		for _, b := range starting {
-			if strings.EqualFold(b.task, f[2]) {
-				w.stopStartingBuild(b)
-				return true
-			}
+		if b := namedStartingBuild(starting, f[2]); b != nil {
+			w.stopStartingBuild(b)
+			return true
 		}
 		w.memoryAnswer(fmt.Sprintf("No Manual step of %s is running, so nothing was stopped.", f[2]), false)
 		return true
@@ -333,9 +338,22 @@ func (w *Workspace) startingManualBuilds(running []marshal.ManualAttempt) []*sta
 func (w *Workspace) stopStartingBuild(b *startingBuild) {
 	b.stopped.Store(true)
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
-		if err := w.stopManualAttempt(ctx, b.runID, b.request); err != nil {
-			b.cancel(app.ManualAttemptStopCause())
-		}
+		w.cancelStartingBuild(ctx, b)
 		w.memoryAnswer("Stop requested for the build of "+b.task+".", false)
 	})
+}
+
+func namedStartingBuild(builds []*startingBuild, taskID string) *startingBuild {
+	for _, b := range builds {
+		if strings.EqualFold(b.task, taskID) {
+			return b
+		}
+	}
+	return nil
+}
+
+func (w *Workspace) cancelStartingBuild(ctx context.Context, b *startingBuild) {
+	if err := w.stopManualAttempt(ctx, b.runID, b.request); err != nil {
+		b.cancel(app.ManualAttemptStopCause())
+	}
 }

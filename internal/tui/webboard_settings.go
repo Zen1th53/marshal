@@ -66,13 +66,19 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 		return w.webMarshalOwnSetting(a, i)
 	}
 	res := a.Commit(func() webboard.Result {
+		ctx := context.Background()
+		nextBuild := w.settingAppliesToCurrentManualBuild(ctx, i.Key)
 		w.mu.Lock()
 		if w.store == nil || w.settingsProjectLocked() != i.ProjectID || webboard.SettingsEpoch(w.webSettingsFenceLocked()) != i.ProjectEpoch {
 			w.mu.Unlock()
 			return refused("The project changed before the setting was applied.")
 		}
 		st := w.store
-		receipt, err := st.ApplyWebSetting(context.Background(), i)
+		apply := st.ApplyWebSetting
+		if nextBuild {
+			apply = st.ApplyWebSettingForManualBuild
+		}
+		receipt, err := apply(ctx, i)
 		if err != nil {
 			w.mu.Unlock()
 			_, _ = st.RefuseWebSetting(context.Background(), i, "stale_or_locked")
