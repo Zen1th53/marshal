@@ -29,7 +29,8 @@ const Version = 1
 // Frame is one Board frame as the browser reads it. Times are RFC 3339 with
 // their zone ("" when unknown), durations whole seconds (0 when unknown).
 type Frame struct {
-	SettingsActions *SettingsState `json:"settingsActions,omitempty"`
+	SettingsActions  *SettingsState                  `json:"settingsActions,omitempty"`
+	MarshalModelRule *settingscatalog.ModelInputRule `json:"marshalModelRule,omitempty"`
 	// Review is the architecture review the Architecture section embeds:
 	// its key and read-only flag, never its address. Absent when none is live.
 	Review       *ReviewInfo            `json:"review,omitempty"`
@@ -634,6 +635,10 @@ func FromBoard(b vm.Board) Frame {
 			LowDisk: b.System.LowDisk, ThermalGuard: b.System.ThermalGuard, ThermalCap: b.System.ThermalCap, Notice: b.System.Notice,
 			UpdateAvailable: b.System.UpdateAvailable, MCPFailed: b.System.MCPFailed, MCPFailure: plain(b.System.MCPFailure, DetailChars)},
 		MarshalSays: marshalSays(b.MarshalSays),
+	}
+	if settingscatalog.EditionLabel == "default" && f.Top.WorkMode == string(marshal.WorkModeManual) {
+		rule := settingscatalog.MarshalModelInputRule()
+		f.MarshalModelRule = &rule
 	}
 	for _, s := range b.Plan.Stages {
 		f.Plan.Stages = append(f.Plan.Stages, Stage{Name: s.Name, State: s.State, Note: s.Note, ReviewReady: s.ReviewReady})

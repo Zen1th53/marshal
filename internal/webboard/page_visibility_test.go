@@ -1,6 +1,7 @@
 package webboard
 
 import (
+	"encoding/json"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -8,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
 func TestRequirementLinesAreVisibleOutsideDisclosure(t *testing.T) {
@@ -59,9 +62,41 @@ func TestHomeAndWorkPage(t *testing.T) {
 	if err != nil {
 		t.Skip("node is needed for page interaction checks")
 	}
-	if out, err := exec.Command(node, "testdata/home-work.cjs", strconv.Itoa(SayMax)).CombinedOutput(); err != nil {
+	if out, err := exec.Command(node, "testdata/home-work.cjs", strconv.Itoa(SayMax), marshalModelPageFixture(t)).CombinedOutput(); err != nil {
 		t.Fatalf("Home and Work: %v\n%s", err, out)
 	}
+}
+
+func marshalModelPageFixture(t *testing.T) string {
+	t.Helper()
+	key := settingscatalog.MarshalModelKey
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	values := []string{"", "default", "DEFAULT", "provider default", "AZaz09._-/:1", ".model", "_model", "/model", ":model",
+		"-model", "opus[1m]", "two words", "mödél", "\u0085model\u0085", "\ufeffmodel", "model\nname", strings.Repeat("a", 80)}
+	for size := 81; size <= 128; size++ {
+		values = append(values, strings.Repeat("a", size))
+	}
+	messages := make(map[string]string, len(values))
+	for _, value := range values {
+		messages[value] = ""
+		if err := settingscatalog.Validate(settings, key, value); err != nil {
+			messages[value] = err.Error()
+		}
+	}
+	frames := make(map[marshal.WorkMode]Frame)
+	for _, mode := range []marshal.WorkMode{marshal.WorkModeAuto, marshal.WorkModeManual} {
+		board := vm.Board{Top: vm.TopBar{WorkMode: string(mode)}}
+		board.Settings.Rows = []settingscatalog.Row{{Key: key, Value: "saved-model"}}
+		frame := FromBoard(board)
+		frame.SettingsActions = &SettingsState{Capabilities: []SettingCapability{{Op: "settings/set", Target: Target{Kind: "setting", ID: key}}}}
+		frames[mode] = frame
+	}
+	data, err := json.Marshal(map[string]any{"frames": frames, "edition": settingscatalog.EditionLabel, "messages": messages})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func TestArchitectureReviewPage(t *testing.T) {
