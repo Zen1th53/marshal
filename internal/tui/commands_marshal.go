@@ -3211,6 +3211,9 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		w.requestRepaint()
 		return fmt.Sprintf("Work mode set to %s.", next.EffectiveWorkMode()), nil
 	}
+	if key == settingscatalog.WorkerTestCommandKey {
+		return fmt.Sprintf("%s set to %s. It applies to the next Manual build.", key, marshal.DisplayWorkerTestCommand(next.WorkerTestCommand)), nil
+	}
 	if !proposed && w.settingAppliesToCurrentManualBuild(ctx, key) {
 		return fmt.Sprintf("%s set to %s. It applies to the next build of the current Manual run.", key, settingscatalog.Effective(next, key)), nil
 	}

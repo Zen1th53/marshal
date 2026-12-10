@@ -59,8 +59,10 @@ func TestWorkerTestCommandCodexPermission(t *testing.T) {
 	if err := os.WriteFile(existingRule, []byte(existing), 0600); err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"CODEX_HOME=" + home}
-	for _, command := range []string{"", testCommandPrefix} {
+	userHome := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	env := []string{"CODEX_HOME=" + home, "HOME=" + userHome}
+	for _, command := range []string{"", testCommandPrefix, "~/vmtest --local"} {
 		got, cleanup, err := codexWorkerTestEnvironment(Request{WorkerTestCommand: command}, env)
 		if err != nil {
 			t.Fatal(err)
@@ -85,7 +87,12 @@ func TestWorkerTestCommandCodexPermission(t *testing.T) {
 			t.Fatalf("worker test rules = %q, %v", rules, err)
 		}
 		rule, err := os.ReadFile(rules[0])
-		if err != nil || string(rule) != "prefix_rule(pattern = [\"/opt/test tools/vmtest\",\"--local\"], decision = \"allow\")\n" {
+		executable := "/opt/test tools/vmtest"
+		if strings.HasPrefix(command, "~/") {
+			executable = filepath.Join(userHome, "vmtest")
+		}
+		pattern, _ := json.Marshal([]string{executable, "--local"})
+		if err != nil || string(rule) != "prefix_rule(pattern = "+string(pattern)+", decision = \"allow\")\n" {
 			t.Fatalf("worker rule = %q, %v", rule, err)
 		}
 		copied, err := os.ReadFile(filepath.Join(session, "rules", "default.rules"))

@@ -145,6 +145,8 @@ func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID str
 	if err := policySnap.Validate(); err != nil {
 		return marshal.Run{}, err
 	}
+	// Read the live test prefix at dispatch so the raw value stays in settings.
+	settings.Value.WorkerTestCommand = ""
 	run := marshal.Run{Compatibility: newMarshalCompatibility(settings.Value.EffectiveWorkMode()), PlanID: p.ID, Process05Bound: true, PlanVersion: p.Version, BaseCommit: base, GoalBinding: goal.OriginalRequest, Tasks: tasks, State: marshal.Approved, Settings: settings.Value, Budget: settings.Value.Budget, ReviewPolicy: policySnap}
 	if err := validateRunDesignReview(run); err != nil {
 		return marshal.Run{}, err

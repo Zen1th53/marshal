@@ -299,7 +299,19 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	fresh := (t.ResultCommit != "" || t.FailedAttemptCommit != "") &&
 		(t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || s.rebuildTaskOnHead(ctx, run, *t, buildHead))
 	t.BaseCommit = pin.AdmittedBaseCommit
-	testCommand, testInstruction := manualWorkerTestInstruction(run.Settings)
+	testSettings := run.Settings
+	if marshal.ManualSafeguardsOptional && testSettings.EffectiveWorkMode() == marshal.WorkModeManual {
+		saved, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
+		if err != nil {
+			return MarshalDispatch{}, err
+		}
+		testSettings.WorkerTestCommand = saved.Value.WorkerTestCommand
+	}
+	testCommand, testInstruction := manualWorkerTestInstruction(testSettings)
+	displayInstruction := testInstruction
+	if testCommand != "" {
+		displayInstruction = workerTestInstruction(marshal.DisplayWorkerTestCommand(testCommand))
+	}
 	if builder != nil {
 		// Admission can reassign a cooling provider. Recall only for the final
 		// admitted actor and the frozen execution base, never an earlier brief.
@@ -316,7 +328,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return MarshalDispatch{}, err
 		}
 	}
-	brief = testInstruction + brief
+	var keptBrief string
 	// A default-edition Manual build that ran out of time left its work in
 	// the task's worktree: this build continues there, on the same base.
 	continueKept := standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
@@ -325,9 +337,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return MarshalDispatch{}, fmt.Errorf("task %s: the run's work changed while its build was starting; build it again and it continues from its kept work in %s", taskID, t.KeptWork)
 		}
 		if keptWorkMerging(ctx, t.KeptWork) {
-			brief = manualKeptConflictBrief + brief
+			keptBrief = manualKeptConflictBrief
 		}
-		brief = manualKeptWorkBrief + brief
+		keptBrief = manualKeptWorkBrief + keptBrief
 	}
 	next := run
 	next.Tasks = append([]marshal.Task(nil), run.Tasks...)
@@ -357,13 +369,14 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		next.Tasks[i].FailedAttemptCommit = ""
 	}
 	next.State = marshal.Dispatching
-	briefSum := sha256.Sum256([]byte(brief))
+	dispatchBrief := keptBrief + displayInstruction + brief
+	briefSum := sha256.Sum256([]byte(dispatchBrief))
 	launchPin := cloneLaunchBasePin(&pin)
 	launchPin.ProcessStarted = false
 	opDir := filepath.Join(s.Worktrees, taskArtifactID(runID, *t))
 	eventData := map[string]any{
 		"worker":               t.Worker,
-		"brief":                brief,
+		"brief":                dispatchBrief,
 		"brief_sha256":         hex.EncodeToString(briefSum[:]),
 		"delivery_ref":         launchPin.DeliveryRef,
 		"delivery_commit":      launchPin.DeliveryCommit,
@@ -489,13 +502,13 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
-		brief = appendOptionalWorkerKnowledge(brief, knowledge, marshalWorkerBriefBytes)
-		fullEvent, err := s.marshalEventWithBrief(op.Event, brief)
+		brief = appendOptionalWorkerKnowledge(brief, knowledge, marshalWorkerBriefBytes-len(keptBrief)-len(testInstruction))
+		fullEvent, err := s.marshalEventWithBrief(op.Event, keptBrief+displayInstruction+brief)
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
 		op.Event = fullEvent
-		// Persist the exact delivered data before launch, retaining the existing
+		// Persist the display copy before launch, retaining the existing
 		// operation identity and CAS recovery boundary.
 		run.Operation = op
 		if err := s.save(ctx, runID, run, rev); err != nil {
@@ -539,7 +552,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	launchTask := *t
 	launchTask.WorkerChoice = providerAdmission.choice
-	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks,
+	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Brief: keptBrief + testInstruction + brief, Model: modelName, SkipChecks: skipChecks,
 		Manual: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual, WorkerTestCommand: testCommand}
 	var codexHomeID string
 	if marshal.WorkerProviderID(t.Worker) == "codex" {
