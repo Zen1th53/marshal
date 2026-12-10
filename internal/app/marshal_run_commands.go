@@ -138,6 +138,9 @@ func TaskCommandDigest(t marshal.Task) string {
 	// before it existed gets it back on load (ownerWorkersOf). A client
 	// that read the stored run must still address the same task then.
 	t.OwnerWorker = ""
+	// Nor is the outcome of the owner's check: it arrives later, on its own,
+	// and must not make a command that read the task before it stale.
+	t.OwnerCheckCommand, t.OwnerCheckCommit, t.OwnerCheckState, t.OwnerCheckLine = "", "", "", ""
 	data, _ := json.Marshal(t)
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }

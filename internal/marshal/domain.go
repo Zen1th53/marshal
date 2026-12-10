@@ -418,7 +418,15 @@ type Task struct {
 	// either"); it binds only BuildNoteCommit.
 	BuildNote       string `json:",omitempty"`
 	BuildNoteCommit string `json:",omitempty"`
-	State           TaskState
+	// OwnerCheckCommand is the check the owner set after the build, run by
+	// Marshal on the result commit OwnerCheckCommit. OwnerCheckState is
+	// OwnerCheckRunning, OwnerCheckPassed or OwnerCheckFailed; OwnerCheckLine
+	// is the masked first line of a failure or of why it could not run.
+	OwnerCheckCommand string `json:",omitempty"`
+	OwnerCheckCommit  string `json:",omitempty"`
+	OwnerCheckState   string `json:",omitempty"`
+	OwnerCheckLine    string `json:",omitempty"`
+	State             TaskState
 	ReturnsByAgent  map[string]int
 	Checks          []Check
 	Files           []string

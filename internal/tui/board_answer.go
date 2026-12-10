@@ -98,7 +98,7 @@ func parseTaskAnswer(text string) (taskAnswer, bool) {
 	}
 	t := taskAnswer{id: id, state: strings.TrimSpace(state)}
 	lines = lines[1:]
-	if !strings.HasPrefix(lines[0], "by ") && !strings.HasPrefix(lines[0], "files: ") && !strings.HasPrefix(lines[0], "waits: ") {
+	if !strings.HasPrefix(lines[0], "by ") && !strings.HasPrefix(lines[0], "files: ") && !strings.HasPrefix(lines[0], "waits: ") && !strings.HasPrefix(lines[0], "waits for you: ") {
 		t.title, lines = lines[0], lines[1:]
 	}
 	for _, l := range lines {
@@ -114,6 +114,8 @@ func parseTaskAnswer(text string) (taskAnswer, bool) {
 			t.facts = append(t.facts, [2]string{"worker", who}, [2]string{"review", review})
 		case strings.HasPrefix(l, "files: "):
 			t.facts = append(t.facts, [2]string{"files", strings.TrimPrefix(l, "files: ")})
+		case strings.HasPrefix(l, "waits for you: "):
+			t.rest = append(t.rest, l)
 		case strings.HasPrefix(l, "waits: "):
 			t.facts = append(t.facts, [2]string{"waits", strings.TrimPrefix(l, "waits: ")})
 		default:
@@ -137,7 +139,7 @@ func (v boardVisual) taskStateMark(word string) (mark, color string) {
 		st = model.TaskMerged
 	case "waiting":
 		st = model.TaskQueued
-	case "cancelled":
+	case "cancelled", "dropped":
 		st = model.TaskCancelled
 	default:
 		return "", ""
@@ -153,7 +155,7 @@ func (v boardVisual) taskStateMark(word string) (mark, color string) {
 // written while the task lived and the task is dropped (cancelled) now.
 func answerTaskDropped(text string, b model.Board) bool {
 	id := ""
-	if t, ok := parseTaskAnswer(text); ok && t.state != "cancelled" {
+	if t, ok := parseTaskAnswer(text); ok && t.state != "cancelled" && t.state != "dropped" {
 		id = t.id
 	} else if rest, found := strings.CutPrefix(doesNotCompileReason(text), "does not compile: "); found {
 		// A refusal that names the task: "... (/marshal drop order-3)".

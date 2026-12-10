@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
@@ -88,6 +89,17 @@ func (p vitalsLeft) text() string {
 
 var compactLimitReason = strings.NewReplacer(" to Claude", "", "OpenCode ", "", "limit read", "read", "limits reported", "report")
 
+// vitalsQuota is the display reading shared by the vitals row and launch picker.
+func (v boardVisual) vitalsQuota(provider string) (usage.Quota, bool) {
+	q, found := quotaForDisplay(v.vitals.quotas, provider, v.now)
+	return providerRowQuota(q, v.vitals.models.providerRowModel(provider)), found
+}
+
+func vitalsLimit(q usage.Quota, now time.Time) (usage.Window, bool) {
+	win, known := tightestLimit(q, now)
+	return win, known && (win.LeftPercent != 0 || win.ResetsAt.After(now))
+}
+
 // vitalsLine paints the vitals row w cells wide and where each part landed:
 // "limit:<provider>", "host", "lanes".
 func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
@@ -100,12 +112,8 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 	// Left block: each installed, profiled or read provider's glyph and usage.
 	var left []vitalsLeft
 	for _, p := range []string{"claude", "codex", "agy", "opencode"} {
-		q, found := quotaForDisplay(v.vitals.quotas, p, v.now)
-		q = providerRowQuota(q, v.vitals.models.providerRowModel(p))
-		win, known := tightestLimit(q, v.now)
-		if known && win.LeftPercent == 0 && !win.ResetsAt.After(v.now) {
-			known = false
-		}
+		q, found := v.vitalsQuota(p)
+		win, known := vitalsLimit(q, v.now)
 		if !v.vitals.installed[p] && v.health[p] == "" && !known {
 			continue
 		}

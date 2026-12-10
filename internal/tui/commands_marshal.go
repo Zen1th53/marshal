@@ -644,6 +644,9 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		if err != nil {
 			return "", err
 		}
+		if marshal.ManualSafeguardsOptional {
+			manual += "\n" + manualChatCommandsNote
+		}
 		return manual + "\n" + marshalOwnerTreeLine, nil
 	}
 	workerList := noWorkerLine

@@ -307,7 +307,7 @@ func (v boardVisual) runWord() (runPhase, string, string) {
 	switch v.board.Run.State {
 	case marshal.Reviewing:
 		rework := slices.ContainsFunc(v.board.Tasks, func(t model.TaskRow) bool { return t.State == model.TaskRework })
-		if !rework || v.onlyReviewing() {
+		if (v.board.ManualReviewing == nil && !rework) || v.onlyReviewing() {
 			return phaseReviewing, "reviewing", "accent"
 		}
 		if v.liveLanes() == 0 && !v.board.Run.Driving {
@@ -357,16 +357,12 @@ func (v boardVisual) ownerWaitsForRun() bool {
 // onlyReviewing reports whether at least one task is in review and none is
 // working: the run is reviewing.
 func (v boardVisual) onlyReviewing() bool {
-	review := 0
-	for _, t := range v.board.Tasks {
-		switch t.State {
-		case model.TaskReview:
-			review++
-		case model.TaskWorking, "verifying":
-			return false
-		}
+	if v.liveLanes() != 0 || boardWorkCounts(v.board).Reviewing == 0 {
+		return false
 	}
-	return review > 0 && v.liveLanes() == 0
+	return !slices.ContainsFunc(v.board.Tasks, func(t model.TaskRow) bool {
+		return t.State == model.TaskWorking || t.State == "verifying"
+	})
 }
 
 // onlyNextWaits reports whether the "what next?" card is the only thing open

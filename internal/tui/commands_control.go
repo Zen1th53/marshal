@@ -40,10 +40,10 @@ func (w *Workspace) plainStatus() string {
 		return out.String()
 	}
 
-	b := p.Board
+	b := w.boardWithLiveReviews(p)
 	b.Inbox = w.boardInbox()
 	v := boardVisual{board: b, now: time.Now(), note: p.Note}
-	v.brokenWaits = len(manualBrokenTasks(p.run))
+	v.manualWaits = len(manualInboxAsks(p.run, w.manualTurnNow(p.RunID, p.run, v)))
 	v.gates = w.ownerGates(p)
 	v.guard, _, _, _ = w.guardPaint()
 	v.ask, v.req, v.change, v.next = w.currentAsk(), w.currentReq(), w.currentChange(), w.currentNext()

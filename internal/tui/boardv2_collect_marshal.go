@@ -80,6 +80,7 @@ type v2MarshalIn struct {
 	Installed map[string]bool
 	Run       bool
 	RunState  marshal.RunState
+	RunIdle   bool
 	Lanes     map[string]int
 	Milestone string
 	Sessions  []scanSessions
@@ -148,8 +149,10 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 			in.Probe.Settings.ReviewPolicy = p.run.EffectiveReviewPolicy()
 		}
 		in.Lanes = liveLanesByProvider(w.liveBoardLanes(p))
+		in.RunIdle = !p.Board.Run.Driving && len(in.Lanes) == 0 && p.run.Operation == nil &&
+			!w.marshalStepRunning() && !w.manualBuildRunning(p.RunID) && w.manualStage.Load() == nil
 	}
-	if m := w.milestone.Load(); m != nil {
+	if m := w.milestone.Load(); m != nil && !m.OwnerTurn {
 		in.Milestone = m.Now
 	}
 	w.launch.mu.Lock()
@@ -324,7 +327,6 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 	m.Provider = prov
 	m.InUse = in.Chat.Live
 	if prov == "" {
-		m.Doing = "not chosen yet"
 		return m
 	}
 	session := in.liveSession()
@@ -357,6 +359,9 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 
 // v2Doing is what the Marshal does, in a few words.
 func v2Doing(in v2MarshalIn) string {
+	if in.Run && in.RunIdle {
+		return ""
+	}
 	if in.Milestone != "" {
 		return in.Milestone
 	}
@@ -374,14 +379,9 @@ func v2Doing(in v2MarshalIn) string {
 			return "merging"
 		case marshal.Verifying:
 			return "verifying the run"
-		case marshal.AwaitingUser:
-			return "waiting for you"
 		}
 	}
-	if in.Chat.Live {
-		return "ready"
-	}
-	return "not started"
+	return ""
 }
 
 // v2Provider is one provider's state as the Workers pane and the checklist

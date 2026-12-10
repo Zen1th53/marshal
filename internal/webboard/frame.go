@@ -190,6 +190,7 @@ type Plan struct {
 	MergedPerHr int     `json:"mergedPerHr"`
 	Reworked    int     `json:"reworked"`
 	Tokens      int64   `json:"tokens"`
+	TokensKnown bool    `json:"tokensKnown,omitempty"`
 }
 
 type Lane struct {
@@ -617,7 +618,7 @@ func FromBoard(b vm.Board) Frame {
 			InputClear: b.Marshal.InputClear, InputKnown: b.Marshal.InputKnown},
 		Plan: Plan{Title: b.Plan.Title, Accepted: b.Plan.Accepted, Stages: []Stage{}, Done: b.Plan.Done, Active: b.Plan.Active,
 			Waiting: b.Plan.Waiting, Total: b.Plan.Total, ETA: secs(b.Plan.ETA), Throughput: append([]int{}, b.Plan.Throughput...),
-			MergedPerHr: b.Plan.MergedPerHr, Reworked: b.Plan.Reworked, Tokens: b.Plan.Tokens},
+			MergedPerHr: b.Plan.MergedPerHr, Reworked: b.Plan.Reworked, Tokens: b.Plan.Tokens, TokensKnown: b.Plan.TokensKnown},
 		Lanes:     Lanes{Items: []Lane{}, Limits: b.Lanes.Limits},
 		Tasks:     []Task{},
 		Waiting:   waiting(b.Waiting),

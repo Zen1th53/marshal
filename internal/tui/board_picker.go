@@ -593,7 +593,10 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 			line += " · "
 			x += 3
 		}
-		var figure, colour string
+		var figure, colour, display string
+		if c.provider == "agy" {
+			display = v.pickerQuotaFigure(c.provider)
+		}
 		switch {
 		case c.out:
 			figure = outFigure(c, v.now)
@@ -601,6 +604,11 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		case c.readiness != "":
 			figure = c.readiness
 			colour = "failed"
+		case display != "":
+			figure = display
+			if strings.Contains(display, "~") {
+				colour = "dim"
+			}
 		case !c.known && c.offer != "":
 			figure = c.offer
 		case !c.known:
@@ -657,6 +665,24 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 	}
 	add(v.fg("dim", keys))
 	return out[:min(len(out), h)]
+}
+
+// pickerQuotaFigure shows the same displayed limit as the vitals row.
+func (v boardVisual) pickerQuotaFigure(provider string) string {
+	q, found := v.vitalsQuota(provider)
+	if !found || !v.vitals.read {
+		return ""
+	}
+	if win, known := vitalsLimit(q, v.now); known {
+		fig, _, _ := limitFigure(q, v.now)
+		left, _, _ := strings.Cut(fig, " ·")
+		return cleanBoard(windowName(win.Label)) + " " + left
+	}
+	if len(q.Offer) > 0 && q.Reason != usage.ReasonDisabled {
+		offer, _, _ := offerText(q)
+		return offer
+	}
+	return limitUnknown
 }
 
 // pickerFigure is a known, choosable candidate's limit as both pickers show

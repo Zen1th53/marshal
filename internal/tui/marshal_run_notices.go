@@ -139,6 +139,8 @@ func (w *Workspace) noteRunMoved(prev, cur *MarshalPanel) {
 	if cur == nil || cur.RunID == "" {
 		return
 	}
+	// A task the owner ordered in the chat reports its result (chat_result_line.go).
+	w.noteChatResults(prev, cur)
 	run := cur.run
 	started, paused := "", ""
 	w.runTold.mu.Lock()

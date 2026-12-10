@@ -1,5 +1,7 @@
 package marshal
 
+import "slices"
+
 // DoesNotCompile is the one line "order-N does not compile: <first error>"
 // while the task's current result is a hand-in that failed Marshal's own
 // build gate, and "" otherwise.
@@ -32,6 +34,47 @@ func (t *Task) CarryBuildGate(from Task) {
 	t.BuildFailure, t.BuildFailureCommit = from.BuildFailure, from.BuildFailureCommit
 	t.BuildGateCommit = from.BuildGateCommit
 	t.BuildNote, t.BuildNoteCommit = from.BuildNote, from.BuildNoteCommit
+	t.OwnerCheckCommand, t.OwnerCheckCommit = from.OwnerCheckCommand, from.OwnerCheckCommit
+	t.OwnerCheckState, t.OwnerCheckLine = from.OwnerCheckState, from.OwnerCheckLine
+}
+
+// The states of the check the owner set on a built task.
+const (
+	OwnerCheckRunning = "running"
+	OwnerCheckPassed  = "passed"
+	OwnerCheckFailed  = "failed"
+	OwnerCheckNotRun  = "not run"
+)
+
+// OwnerCheckOutcome is how the owner's check ended on the task's current
+// result commit: "" when it is not recorded for that exact commit and for the
+// check the task has now.
+func (t Task) OwnerCheckOutcome() string {
+	if t.OwnerCheckState == "" || t.ResultCommit == "" || t.OwnerCheckCommit != t.ResultCommit ||
+		!slices.ContainsFunc(t.Checks, func(c Check) bool { return c.Command == t.OwnerCheckCommand }) {
+		return ""
+	}
+	return t.OwnerCheckState
+}
+
+// OwnerCheckText is the one line that says how the owner's check ended on
+// the task's result ("" when nothing is recorded for it).
+func (t Task) OwnerCheckText() string {
+	if t.State != HandedIn && t.State != Accepted {
+		return ""
+	}
+	text := "your check " + t.OwnerCheckCommand
+	switch t.OwnerCheckOutcome() {
+	case OwnerCheckRunning:
+		return text + " is running on its result"
+	case OwnerCheckPassed:
+		return text + " passed on its result"
+	case OwnerCheckFailed:
+		return text + " failed on its result: " + t.OwnerCheckLine
+	case OwnerCheckNotRun:
+		return text + " did not run on its result: " + t.OwnerCheckLine
+	}
+	return ""
 }
 
 // DoesNotCompileAction says what the owner does with a hand-in that does not

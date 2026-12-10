@@ -146,9 +146,37 @@ func countTasks(tasks []boardmodel.TaskRow) taskCounts {
 	return c
 }
 
+func ownerDroppedTasks(evs []events.Event) map[string]bool {
+	dropped := make(map[string]bool)
+	for _, e := range evs {
+		if boardmodel.OwnerDroppedTask(e) {
+			dropped[e.TaskID] = true
+		}
+	}
+	return dropped
+}
+
+func endedTaskWords(b boardmodel.Board, ended int) string {
+	dropped := ownerDroppedTasks(b.Events)
+	n := 0
+	for _, task := range b.Tasks {
+		if task.State == boardmodel.TaskCancelled && dropped[task.ID] {
+			n++
+		}
+	}
+	switch {
+	case n == 0:
+		return fmt.Sprintf("%d cancelled", ended)
+	case n == ended:
+		return fmt.Sprintf("%d dropped", n)
+	default:
+		return fmt.Sprintf("%d dropped, %d cancelled", n, ended-n)
+	}
+}
+
 // flowTop is the top bar.
 func flowTop(in flowIn) vm.TopBar {
-	t := vm.TopBar{Version: in.version, Project: in.project, Clock: in.now, Inbox: in.v.inboxCount()}
+	t := vm.TopBar{Version: in.version, Project: in.project, Clock: in.now}
 	if in.hasRun {
 		b := in.v.board
 		t.Run = firstSet(firstLine(b.Run.Title), b.Run.ID)
@@ -156,6 +184,10 @@ func flowTop(in flowIn) vm.TopBar {
 		t.Workers, t.Reviewing = counts.Workers, counts.Reviewing
 	}
 	t.State, t.StateTone = flowState(in)
+	t.Inbox = in.inboxCount()
+	if t.State == "YOUR TURN" && t.Inbox == 0 {
+		t.Inbox = 1
+	}
 	return t
 }
 
@@ -473,7 +505,7 @@ func flowRunWork(in flowIn) string {
 		c := countTasks(in.v.board.Tasks)
 		result := fmt.Sprintf("Last run: done · %d of %d %s", c.merged, c.total, completion)
 		if c.cancelled > 0 {
-			result += fmt.Sprintf(" · %d cancelled", c.cancelled)
+			result += " · " + endedTaskWords(in.v.board, c.cancelled)
 		}
 		for i := len(in.v.board.Events) - 1; i >= 0; i-- {
 			e := in.v.board.Events[i]
@@ -504,7 +536,7 @@ func flowRunWork(in flowIn) string {
 	}
 	if c.total > 0 && c.merged == c.total-c.cancelled {
 		if c.cancelled > 0 {
-			return fmt.Sprintf("%d of %d %s · %d cancelled", c.merged, c.total, completion, c.cancelled)
+			return fmt.Sprintf("%d of %d %s · %s", c.merged, c.total, completion, endedTaskWords(in.v.board, c.cancelled))
 		}
 		return fmt.Sprintf("all %d %s", c.merged, completion)
 	}
@@ -597,19 +629,11 @@ func ownerAsks(in flowIn) []ownerAsk {
 		// the owner looks at the chat (Activity has the reason).
 		add(false, "plan refused "+goalElapsed(in.now.Sub(r.since))+" ago, no fix yet: open the Marshal chat")
 	}
-	if t := in.manualTurn; t != nil {
-		// The Manual run's next command is the owner's: say which, and why
-		// a build did not start, instead of "nothing". An open card (an
-		// architecture review the run does not need) comes first and
-		// counts it in "+N more"; the task row names it either way.
-		if t.broken == "" {
-			add(false, t.ask())
-		}
+	if t := in.manualTurn; t != nil && t.broken == "" && t.step != "merge" {
+		add(false, t.ask())
 	}
-	// A hand-in that does not compile waits for the owner's call: one line
-	// each, with what to do, and the inbox counts it (inboxCount).
-	for _, bt := range manualBrokenTasks(in.run) {
-		add(true, brokenAsk(bt.DoesNotCompile()))
+	for _, line := range manualInboxAsks(in.run, in.manualTurn) {
+		add(true, line)
 	}
 	if s := in.stall; s.overdue(in.now) && len(out) == 0 {
 		// Nothing else waits for the owner and the run has not moved:
@@ -783,9 +807,13 @@ func nextAsk(in flowIn) string {
 	return ""
 }
 
+func (in flowIn) inboxCount() int {
+	return in.v.inboxCount() + len(manualInboxAsks(in.run, in.manualTurn))
+}
+
 // flowInbox is the Inbox pane.
 func flowInbox(in flowIn) vm.Inbox {
-	ib := vm.Inbox{Count: in.v.inboxCount(), Next: nextAsk(in)}
+	ib := vm.Inbox{Count: in.inboxCount(), Next: nextAsk(in)}
 	for _, gate := range in.v.gates {
 		if gate.next {
 			ib.Next = gate.title
@@ -797,6 +825,16 @@ func flowInbox(in flowIn) vm.Inbox {
 			ib.Lines = append(ib.Lines, a.line)
 			ib.Refs = append(ib.Refs, a.ref)
 		}
+	}
+	state, _ := flowState(in)
+	if state == "YOUR TURN" && ib.Count == 0 {
+		line, clear := fromYou(in)
+		if clear {
+			line = "Check the run for the next action"
+		}
+		ib.Count = 1
+		ib.Lines = append(ib.Lines, line)
+		ib.Refs = append(ib.Refs, "")
 	}
 	return ib
 }
@@ -845,7 +883,7 @@ func flowPlan(in flowIn) vm.Plan {
 		p.Reworked += t.Returns
 	}
 	if b.Run.Tokens.Known {
-		p.Tokens = b.Run.Tokens.Value
+		p.Tokens, p.TokensKnown = b.Run.Tokens.Value, true
 	}
 	return p
 }
@@ -878,11 +916,22 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 		if state == marshal.AwaitingUser && in.run.Pause != nil && in.run.Pause.ResumeState != "" {
 			state = in.run.Pause.ResumeState
 		}
+		reviewing := boardWorkCounts(in.v.board).Reviewing
+		// In Manual, the stored review phase can describe a hand-in
+		// that is waiting for an order.
+		if in.v.board.ManualReviewing != nil {
+			switch {
+			case reviewing > 0:
+				state = marshal.Reviewing
+			case state == marshal.Reviewing:
+				state = marshal.Dispatching
+			}
+		}
 		switch state {
 		case marshal.Drafting:
 			cur = stageTasks
 		case marshal.Reviewing:
-			cur, note = stageRev, reviewNote(c)
+			cur, note = stageRev, reviewNote(reviewing)
 		case marshal.Merging:
 			cur = stageMerge
 		case marshal.Verifying:
@@ -893,8 +942,8 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 			switch {
 			case c.total > 0 && c.merged+c.cancelled == c.total:
 				cur = stageMerge
-			case c.working+c.queued+c.parked == 0 && c.review > 0:
-				cur, note = stageRev, reviewNote(c)
+			case reviewing > 0 && c.working+c.queued+c.parked == 0:
+				cur, note = stageRev, reviewNote(reviewing)
 			default:
 				cur, note = stageBuild, fmt.Sprintf("%d/%d", c.merged, c.total)
 			}
@@ -940,11 +989,11 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 	return out
 }
 
-func reviewNote(c taskCounts) string {
-	if c.review == 0 {
+func reviewNote(reviewing int) string {
+	if reviewing == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d in review", c.review)
+	return fmt.Sprintf("%d in review", reviewing)
 }
 
 // flowETA is the average time a merged task took, times the tasks left,
@@ -1154,6 +1203,7 @@ func flowTasks(in flowIn) []vm.Task {
 		}
 	}
 	approvals := pendingApprovals(in)
+	dropped := ownerDroppedTasks(b.Events)
 	rows := slices.Clone(b.Tasks)
 	slices.SortStableFunc(rows, func(x, y boardmodel.TaskRow) int { return cmp.Compare(x.ID, y.ID) })
 	out := make([]vm.Task, 0, len(rows))
@@ -1191,10 +1241,21 @@ func flowTasks(in flowIn) []vm.Task {
 			row.State, row.Note = "waiting", "stuck: needs you"
 		case boardmodel.TaskCancelled:
 			row.State = "cancelled"
+			if dropped[t.ID] {
+				row.State = "dropped"
+			}
 		default:
 			row.State, row.Note = "waiting", waitsOn(deps[t.ID], state)
 		}
 		row.Waiting = taskWaiting(in, t, deps[t.ID], state, approvals)
+		if row.Waiting != nil && strings.HasPrefix(row.Waiting.Inspect, "/marshal merge ") {
+			switch t.State {
+			case boardmodel.TaskReview:
+				row.State, row.Note = "waiting", "built"
+			case boardmodel.TaskAccepted:
+				row.State, row.Note = "waiting", "accepted"
+			}
+		}
 		if (t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted) && slices.ContainsFunc(manualBrokenTasks(in.run), func(rt marshal.Task) bool { return rt.PlanTaskID == t.ID }) {
 			// It does not compile: it is not in review, the call is the owner's.
 			row.State, row.Note = "waiting", doesNotCompileWord
@@ -1395,7 +1456,7 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 			return vm.Event{}, false
 		}
 	case events.EventTypeMarshalTaskCancelled:
-		e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, subject+" cancelled"
+		e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, subject+" "+firstSet(l.Word, "cancelled")
 	case events.EventTypeMarshalPlanApproved:
 		e.Kind, e.Tone, e.Text = "plan", vm.ToneInfo, "plan approved"
 	case events.EventTypeMarshalPlanAmended:

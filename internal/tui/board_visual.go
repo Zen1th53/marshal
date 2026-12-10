@@ -22,9 +22,8 @@ type boardVisual struct {
 	// readinessWaits is the readiness blocker the Inbox queues first; the
 	// header counts it as the Inbox does.
 	readinessWaits bool
-	// brokenWaits is the hand-ins that do not compile: each waits for the
-	// owner's call, so the inbox counts it.
-	brokenWaits int
+	// manualWaits counts the hand-ins that need an owner's decision.
+	manualWaits int
 	now         time.Time
 	theme       *Theme
 	frame       anim.Frame
@@ -919,7 +918,7 @@ var runWordColor = map[string]string{"closed": "merged", "approved": "working", 
 // waiting for a reply and each open card (guard, ask, requirements, change,
 // "what next?"). It is the one count the header and the layout read.
 func (v boardVisual) inboxCount() int {
-	n := len(v.board.Inbox) + waitingGates(v.gates) + v.cardCount() + v.brokenWaits
+	n := len(v.board.Inbox) + waitingGates(v.gates) + v.cardCount() + v.manualWaits
 	if v.readinessWaits {
 		n++
 	}
