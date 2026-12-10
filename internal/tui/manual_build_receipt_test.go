@@ -24,17 +24,23 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 		name, work, reply, outcome, status, exit string
 	}{
 		{"denied", "", "Bash permission was denied while generating result.txt.", "stopped without changes", "refused", "7"},
+		{"agy-denied", "", "Bash permission was denied while generating result.txt.", "stopped without changes", "refused", "7"},
 		{"scope", "", "The task architecture authorizes writes only in another folder.", "stopped without changes", "refused", "7"},
 		{"committed", "printf done > result.txt\ngit add result.txt\ngit -c commit.gpgsign=false commit -qm 'Worker result'\n", "Generated and committed result.txt.", "changed result.txt", "applied", "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
 			w, rt := receiptTestWorkspace(t, "manual-build-"+tc.name)
 			setWorkModeQuietly(t, w, marshal.WorkModeManual)
 			ctx, err := w.manualOwner(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
-			service, err := rt.MarshalWired(app.MarshalWiring{Provider: "claude", Approver: func(context.Context, string, string) (string, error) {
+			provider := "claude"
+			if tc.name == "agy-denied" {
+				provider = "agy"
+			}
+			service, err := rt.MarshalWired(app.MarshalWiring{Provider: provider, Approver: func(context.Context, string, string) (string, error) {
 				return "owner", nil
 			}})
 			if err != nil {
@@ -58,15 +64,32 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 			if tc.status == "applied" {
 				reply += " " + known
 			}
-			event, err := json.Marshal(map[string]any{"type": "result", "subtype": "success", "result": reply})
+			final := map[string]any{"type": "result", "subtype": "success", "result": reply}
+			var denials string
+			if provider == "agy" {
+				final = map[string]any{"event": "result", "result": map[string]string{"status": "SUCCESS", "response": reply}}
+				const step = `{"event":"step_update","step_update":{"state":"ERROR","tool_name":"run_command","tool_info":{"parameters":{"CommandLine":%q},"error":{"message":"auto-denied"}}}}`
+				for _, command := range []string{
+					"curl --user alice:fixture-password --config ~/.curlrc https://example.test",
+					"git -C ~/repo log --author=用户@example.test",
+					"go test ./internal/users/...",
+				} {
+					denials += fmt.Sprintf(step, command) + "\n"
+				}
+			}
+			event, err := json.Marshal(final)
 			if err != nil {
 				t.Fatal(err)
 			}
-			bin := filepath.Join(t.TempDir(), "claude")
-			if err := os.WriteFile(bin, []byte("#!/bin/sh\nset -eu\n"+tc.work+"printf '%s\\n' '"+string(event)+"'\n"), 0o700); err != nil {
+			bin := filepath.Join(t.TempDir(), provider)
+			if err := os.WriteFile(bin, []byte("#!/bin/sh\nset -eu\n"+tc.work+"cat <<'EVENTS'\n"+denials+string(event)+"\nEVENTS\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			service.Drivers["claude"] = driver.Claude(bin)
+			if provider == "agy" {
+				service.Drivers[provider] = driver.Agy(bin)
+			} else {
+				service.Drivers[provider] = driver.Claude(bin)
+			}
 
 			const check = "test -f result.txt || exit 7"
 			order := app.ManualOrder{Title: "Generate result.txt", Instructions: "Write result.txt", Files: []string{"result.txt"}, Check: check}
@@ -78,7 +101,7 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 				}
 				m := w.marshalSession()
 				m.mu.Lock()
-				m.service, m.runID, m.provider = service, result.RunID, "claude"
+				m.service, m.runID, m.provider = service, result.RunID, provider
 				m.mu.Unlock()
 				return result
 			}
@@ -92,6 +115,17 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 				for _, unsafe := range []string{secret, known, "\u202e"} {
 					if strings.Contains(text, unsafe) {
 						t.Fatalf("unscrubbed build answer: %q", text)
+					}
+				}
+				if provider == "agy" {
+					const want = "The headless runner denied permission for Bash: curl …, Bash: git …, Bash: go test …"
+					if !strings.Contains(text, want) {
+						t.Fatal("build answer lacks the three denied command summaries")
+					}
+					for _, fragment := range []string{"fixture-password", "用户@example.test", "./internal/users/"} {
+						if strings.Contains(text, fragment) {
+							t.Fatal("build answer retained a denied argument")
+						}
 					}
 				}
 			}
