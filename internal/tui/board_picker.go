@@ -384,6 +384,12 @@ func (w *Workspace) closePicker() bool {
 	open := w.picker.open
 	w.picker.open, w.picker.cands, w.picker.reason, w.picker.sel = false, nil, "", 0
 	w.picker.mu.Unlock()
+	if open {
+		// The "Who plans?" line must leave the screen as soon as the picker
+		// closes, whichever path chose the planner (the saved or startup one,
+		// a single usable provider, a re-check), not at some later paint.
+		w.requestRepaint()
+	}
 	return open
 }
 

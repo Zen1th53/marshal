@@ -418,6 +418,11 @@ type Task struct {
 	// either"); it binds only BuildNoteCommit.
 	BuildNote       string `json:",omitempty"`
 	BuildNoteCommit string `json:",omitempty"`
+	// BuildJudgedCommit is the hand-in commit Marshal really built (its go
+	// build ran and was judged: it compiled, or it did not). It is empty for a
+	// project that is not a Go project and for a build that could not be
+	// checked, so a "compiles" line is never shown for work nothing compiled.
+	BuildJudgedCommit string `json:",omitempty"`
 	// OwnerCheckCommand is the check the owner set after the build, run by
 	// Marshal on the result commit OwnerCheckCommit. OwnerCheckState is
 	// OwnerCheckRunning, OwnerCheckPassed or OwnerCheckFailed; OwnerCheckLine
@@ -427,9 +432,9 @@ type Task struct {
 	OwnerCheckState   string `json:",omitempty"`
 	OwnerCheckLine    string `json:",omitempty"`
 	State             TaskState
-	ReturnsByAgent  map[string]int
-	Checks          []Check
-	Files           []string
+	ReturnsByAgent    map[string]int
+	Checks            []Check
+	Files             []string
 	// OpenScope marks a default-edition Manual order given without files:
 	// its hand-in may change any project file, new ones too, except the
 	// names OpenScopeExcluded keeps out. Files then lists the project's

@@ -180,7 +180,7 @@ var manualStageCallRE = regexp.MustCompile(`\{"action":"stage","stage":"[a-z.-]+
 // merged (chat_result_line.go).
 var manualChatOnlyNote = func() string {
 	if marshal.ManualSafeguardsOptional {
-		return " MARSHAL posts one short result line by itself when this task is built, fails or is merged (the docked chat shows it, the Board shows it with the terminal chat): do not repeat it. When the owner asks how it went, look it up and tell him the worker's own words."
+		return " MARSHAL posts one short result line by itself when this task is built, fails or is merged (the docked chat shows it as a note, the terminal chat shows it in the MARSHAL CHAT strip above the chat until the owner types, and the Board shows it in Activity; nothing is typed into the chat): do not repeat it. When the owner asks how it went, look it up and tell him the worker's own words."
 	}
 	return " It will not appear in this chat by itself: tell the owner that, and when he asks how it went, look it up and tell him the worker's own words."
 }()

@@ -53,6 +53,15 @@ func (d taskDetail) lines(now time.Time) []string {
 			out = append(out, "model: "+model)
 		}
 	}
+	if marshal.ManualSafeguardsOptional {
+		// Marshal's own compile gate, as its own line: read from the gate's
+		// record of a build it really ran on this result, never from a
+		// worker's or the owner's check. No line when nothing was compiled
+		// (a project that is not Go) or the gate has no record.
+		if line := t.BuildGateLine(); line != "" {
+			out = append(out, line)
+		}
+	}
 	section("Instructions", strings.Split(strings.TrimSpace(t.Instructions), "\n")...)
 	section("Acceptance criteria", bulletLines(t.Criteria)...)
 	var checks []string
@@ -97,7 +106,8 @@ func (d taskDetail) lines(now time.Time) []string {
 	if t.EscalationReason != "" {
 		out = append(out, "", "why it stopped: "+t.EscalationReason)
 	}
-	if r := d.review; r != nil {
+	if r := d.review; r != nil && !(marshal.ManualSafeguardsOptional && t.DoesNotCompile() != "") {
+		// A hand-in that does not compile shows no review verdict, as the list shows none.
 		head := strings.TrimSpace(string(r.Verdict))
 		if r.Reviewer != "" {
 			head += " · by " + r.Reviewer

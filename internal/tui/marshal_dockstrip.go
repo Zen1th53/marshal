@@ -26,6 +26,9 @@ type dockStrip struct {
 	stage      string
 	answered   int
 	failure    string
+	// result is the latest result line of a chat-ordered task, shown in the
+	// strip until the owner types or the next line replaces it.
+	result string
 }
 
 // dockStripOf reads the strip's fields out of a v2 frame.
@@ -60,7 +63,9 @@ func dockStripOf(b vm.Board) dockStrip {
 // so the caller must hold neither w.mu nor dock.mu: the collectors read the
 // workspace through GetUIState.
 func (w *Workspace) dockStripNow() dockStrip {
-	return dockStripOf(w.boardV2())
+	s := dockStripOf(w.boardV2())
+	s.result = w.chatResultShown()
+	return s
 }
 
 // noteDockStrip is called with each painted v2 frame: when what the strip
@@ -71,6 +76,8 @@ func (w *Workspace) noteDockStrip(b vm.Board) {
 		return
 	}
 	s := dockStripOf(b)
+	// The latest result line is shown in the strip until the owner types.
+	s.result = w.chatResultSeen(s.inputKnown, s.clear)
 	if old := w.dock.strip.Load(); old != nil && *old == s {
 		return
 	}
@@ -85,6 +92,24 @@ func dockStripText(s string) string {
 	n := 0
 	for _, r := range s {
 		if n >= 40 {
+			break
+		}
+		if r == '#' || !unicode.IsPrint(r) {
+			continue
+		}
+		b.WriteRune(r)
+		n++
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// dockResultText keeps a result line safe for a tmux title: printable, no '#',
+// at most 200 runes, trimmed.
+func dockResultText(s string) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		if n >= 200 {
 			break
 		}
 		if r == '#' || !unicode.IsPrint(r) {
@@ -154,6 +179,7 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 			answered = "1 request answered"
 		}
 	}
+	result := dockResultText(s.result)
 	input := ""
 	if s.inputKnown {
 		input = "input waiting"
@@ -200,6 +226,10 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 		if st := use(stripStage, stage); st != "" {
 			head += "  " + bar + " stage " + st
 		}
+		// The result line never gives way whole; it is cut to fit below.
+		if result != "" {
+			head += "  " + bar + " " + result
+		}
 		info := use(stripAnswered, answered)
 		if in := use(stripInput, input); in != "" {
 			if info != "" {
@@ -228,6 +258,27 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 		t, _ := build()
 		return VisibleLen(t) <= avail
 	}
+	// cut shortens the result line to at most n runes, with an ellipsis.
+	full := []rune(result)
+	cut := func(n int) {
+		if n >= len(full) {
+			result = string(full)
+			return
+		}
+		n = max(n, 8)
+		if n >= len(full) {
+			result = string(full)
+			return
+		}
+		result = strings.TrimSpace(string(full[:n-1])) + "…"
+		if !unicode {
+			result = strings.TrimSpace(string(full[:n-3])) + "..."
+		}
+	}
+	if result != "" {
+		// Leave the rest of the strip room first.
+		cut(max(20, avail*2/3))
+	}
 	var gone []int
 	for k := 0; k < stripParts && !fits(); k++ {
 		off[k] = true
@@ -238,6 +289,11 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 		if !fits() {
 			off[gone[i]] = true
 		}
+	}
+	// Still too wide with everything else gone: the result line gives up its
+	// own tail, never all of itself.
+	for n := len(result); result != "" && !fits() && n > 8; n -= 4 {
+		cut(n)
 	}
 	return build()
 }

@@ -1,6 +1,9 @@
 package marshal
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // DoesNotCompile is the one line "order-N does not compile: <first error>"
 // while the task's current result is a hand-in that failed Marshal's own
@@ -28,11 +31,43 @@ func (t Task) BuildNoteLine() string {
 	return t.BuildNote
 }
 
+// BuildUnclearPrefix starts the gate's note when it could not judge the build.
+const BuildUnclearPrefix = "could not check that it compiles: "
+
+// BuildGateLine is Marshal's own compile gate as one line for the task card,
+// read from the gate's record for the task's current result commit:
+// "Marshal: compiles ✓", "Marshal: does not compile" or "Marshal: could not
+// check (<reason>)". It is empty when Marshal did not build that commit (a
+// project that is not a Go project, no record yet, or a newer result), and
+// stays after the merge.
+func (t Task) BuildGateLine() string {
+	c := t.ResultCommit
+	if c == "" {
+		return ""
+	}
+	switch {
+	case t.BuildFailure != "" && t.BuildFailureCommit == c:
+		return "Marshal: does not compile"
+	case t.BuildNote != "" && t.BuildNoteCommit == c:
+		if reason, ok := strings.CutPrefix(t.BuildNote, BuildUnclearPrefix); ok {
+			return "Marshal: could not check (" + reason + ")"
+		}
+		if t.BuildJudgedCommit == c {
+			// The project did not build before the task either, and it still
+			// does not: never a tick.
+			return "Marshal: does not compile"
+		}
+	case t.BuildJudgedCommit == c && t.BuildGateCommit == c:
+		return "Marshal: compiles ✓"
+	}
+	return ""
+}
+
 // CarryBuildGate copies the gate's record from the task it replaces, so an
 // edit of a handed-in task cannot switch the gate off.
 func (t *Task) CarryBuildGate(from Task) {
 	t.BuildFailure, t.BuildFailureCommit = from.BuildFailure, from.BuildFailureCommit
-	t.BuildGateCommit = from.BuildGateCommit
+	t.BuildGateCommit, t.BuildJudgedCommit = from.BuildGateCommit, from.BuildJudgedCommit
 	t.BuildNote, t.BuildNoteCommit = from.BuildNote, from.BuildNoteCommit
 	t.OwnerCheckCommand, t.OwnerCheckCommit = from.OwnerCheckCommand, from.OwnerCheckCommit
 	t.OwnerCheckState, t.OwnerCheckLine = from.OwnerCheckState, from.OwnerCheckLine
@@ -68,6 +103,10 @@ func (t Task) OwnerCheckText() string {
 	case OwnerCheckRunning:
 		return text + " is running on its result"
 	case OwnerCheckPassed:
+		if t.DoesNotCompile() != "" {
+			// A passing check never reads as green on code that does not build.
+			return text + " passed, but the code does not compile"
+		}
 		return text + " passed on its result"
 	case OwnerCheckFailed:
 		return text + " failed on its result: " + t.OwnerCheckLine

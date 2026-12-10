@@ -101,8 +101,8 @@ func manualMergeEffect(run marshal.Run, taskID string) string {
 	return ManualMergeAction
 }
 
-// manualIntegratedWhere is the sentence after a merge that did not deliver:
-// the work is on the run's integration branch, and where it goes next.
+// manualIntegratedWhere is the clause after "is merged into the run;" for a
+// merge that did not deliver: where the work goes next and when.
 func (s *MarshalService) manualIntegratedWhere(ctx context.Context, run marshal.Run) string {
 	target := "your branch"
 	if project, err := s.Store.Project(ctx); err == nil {
@@ -110,5 +110,5 @@ func (s *MarshalService) manualIntegratedWhere(ctx context.Context, run marshal.
 			target = branch
 		}
 	}
-	return " It is merged into the run's integration branch; it is delivered to " + target + " when the run's last task is merged."
+	return "it reaches " + target + " when the run's last task is merged."
 }

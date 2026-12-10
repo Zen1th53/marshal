@@ -24,7 +24,7 @@ import (
 // commands, and where results are told.
 const manualChatCommandsNote = `Chat commands and results (this overrides any earlier line that says otherwise):
 - The owner can type /marshal commands (/marshal merge <task>, /marshal build <task>, /marshal return <task> <reason>, /marshal review <task>, /marshal check, /marshal close and the rest) in this chat: the line runs as the Board command. Never tell him to go to the Board to type one; tell him the command to type in this chat.
-- When a task the owner ordered in this chat is built, fails or is merged, MARSHAL posts one short result line itself: the docked chat shows it, and the Board shows it with the terminal chat. Do not repeat it and do not tell him that results will not appear or that he must ask you. When he asks how a task went, call marshal_status or task_get and answer from it; marshal_status also hands you these lines.
+- When a task the owner ordered in this chat is built, fails or is merged, MARSHAL posts one short result line itself: the docked chat shows it as a note in its transcript; the terminal chat shows it in the MARSHAL CHAT strip above the chat (the latest line, replaced by the next, gone when he types), and the Board shows it in Activity. Nothing is typed into the chat. Tell him the line appears there, not in the chat's own text. Do not repeat it and do not tell him that results will not appear or that he must ask you. When he asks how a task went, call marshal_status or task_get and answer from it; marshal_status also hands you these lines.
 `
 
 // chatResultWait bounds how long a line waits for the owner to stop typing.
@@ -41,6 +41,10 @@ type chatResultLine struct {
 	at   time.Time
 	// failed marks a failed build, which the event feed does not carry yet.
 	failed bool
+	// state and commit are the task's state and hand-in the line is about; ""
+	// until the poster looks the task up.
+	state  marshal.TaskState
+	commit string
 }
 
 // chatSeen is what was last seen of one task: its state and hand-in.
@@ -58,6 +62,75 @@ type chatResultState struct {
 	seen    map[string]chatSeen // run and task to what was last seen
 	waiting []chatResultLine
 	running bool
+	// shown is the latest result line in the chat pane's strip; armed is set
+	// once a frame showed the input clear after it was set, so a stale frame
+	// does not wipe it.
+	shown string
+	armed bool
+	// shownRun, shownTask, shownState and shownCommit say which task and
+	// which state of it the strip's line is true of; the line is cleared when
+	// that task moves on (a rebuild, a merge, a drop) or the run changes.
+	shownRun, shownTask string
+	shownState          marshal.TaskState
+	shownCommit         string
+}
+
+// setChatResultFor shows line in the strip and remembers what it is true of.
+func (w *Workspace) setChatResultFor(line chatResultLine) {
+	state, commit := line.state, line.commit
+	if line.failed {
+		// A failed build's line stays until the task is built again or ends:
+		// the panel shown when it posts may still be the build's own state.
+		state, commit = "failed-build", ""
+	} else if state == "" {
+		if p := w.marshalPanel(); p != nil && p.RunID == line.run {
+			for _, t := range p.run.Tasks {
+				if t.PlanTaskID == line.task {
+					state, commit = t.State, t.ResultCommit
+				}
+			}
+		}
+	}
+	s := &w.chatResults
+	s.mu.Lock()
+	s.shown, s.armed = line.text, false
+	s.shownRun, s.shownTask, s.shownState, s.shownCommit = line.run, line.task, state, commit
+	s.mu.Unlock()
+	go w.kickDock()
+}
+
+// chatResultShown is the line the chat pane's strip shows now.
+func (w *Workspace) chatResultShown() string {
+	s := &w.chatResults
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.shown
+}
+
+// setChatResultShown replaces the strip's line and kicks the dock.
+func (w *Workspace) setChatResultShown(text string) {
+	s := &w.chatResults
+	s.mu.Lock()
+	s.shown, s.armed = text, false
+	s.mu.Unlock()
+	go w.kickDock()
+}
+
+// chatResultSeen is the line for a painted frame: it is dropped once the owner
+// types (the input was seen clear, then not).
+func (w *Workspace) chatResultSeen(inputKnown, clear bool) string {
+	s := &w.chatResults
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.shown == "" || !inputKnown {
+		return s.shown
+	}
+	if clear {
+		s.armed = true
+	} else if s.armed {
+		s.shown, s.armed = "", false
+	}
+	return s.shown
 }
 
 func chatResultKey(run, task string) string { return run + "\x00" + task }
@@ -79,7 +152,7 @@ func (w *Workspace) markChatOrdered(run, task string) {
 // chatResultText is the line for a task that changed state, "" when that
 // change is not a built or merged result. A failed build is not read from the
 // task's state; it comes from the build's own failure (noteChatBuildFailed).
-func chatResultText(old chatSeen, t marshal.Task) string {
+func chatResultText(old chatSeen, t marshal.Task, othersOpen bool) string {
 	id := t.PlanTaskID
 	switch t.State {
 	case marshal.HandedIn:
@@ -87,9 +160,21 @@ func chatResultText(old chatSeen, t marshal.Task) string {
 		if old.state == marshal.HandedIn && old.commit == t.ResultCommit {
 			return ""
 		}
+		if t.DoesNotCompile() != "" {
+			// Marshal's own compile gate refused it: never "built, merge it".
+			return fmt.Sprintf("Task %s was handed in but does not compile; it is not offered for merge. Next: %s.", id, marshal.DoesNotCompileAction(id))
+		}
+		if note := t.BuildNoteLine(); note != "" {
+			// The gate could not clear it (or the project did not build before
+			// either): it is not plainly "built".
+			return fmt.Sprintf("Task %s is handed in, but %s. Merge it with /marshal merge %s only if you accept that.", id, note, id)
+		}
 		return fmt.Sprintf("Task %s is built. Merge it with /marshal merge %s.", id, id)
 	case marshal.Merged:
 		if old.state != marshal.Merged {
+			if othersOpen {
+				return fmt.Sprintf("Task %s is merged into the run; it reaches your branch when the run's last task is merged.", id)
+			}
 			return fmt.Sprintf("Task %s is merged.", id)
 		}
 	}
@@ -143,22 +228,58 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 	}
 	s := &w.chatResults
 	var fresh []chatResultLine
+	cleared := false
 	s.mu.Lock()
 	if s.seen == nil {
 		s.seen = map[string]chatSeen{}
+	}
+	if s.shown != "" && s.shownRun != "" && s.shownRun != cur.RunID {
+		// The strip's line is about another run.
+		s.shown, s.armed, cleared = "", false, true
 	}
 	for _, t := range cur.run.Tasks {
 		key := chatResultKey(cur.RunID, t.PlanTaskID)
 		last, known := s.seen[key]
 		s.seen[key] = chatSeen{state: t.State, commit: t.ResultCommit}
+		stale := t.ResultCommit != s.shownCommit || t.State != s.shownState && !(s.shownState == marshal.HandedIn && t.State == marshal.Accepted)
+		if s.shownState == "failed-build" {
+			// Clear a failed build's line only when the task is built again
+			// or reaches a result, merge or drop.
+			switch t.State {
+			case marshal.HandedIn, marshal.Accepted, marshal.Merged, marshal.Cancelled:
+				stale = true
+			case marshal.Dispatched:
+				stale = last.state != marshal.Dispatched && known
+			default:
+				stale = false
+			}
+		}
+		if s.shown != "" && s.shownRun == cur.RunID && s.shownTask == t.PlanTaskID && stale {
+			// A later rebuild, merge or drop of the task: the line is no longer true.
+			s.shown, s.armed, cleared = "", false, true
+		}
 		if !known || !s.ordered[key] || prev == nil || prev.RunID != cur.RunID {
 			continue
 		}
-		if text := chatResultText(last, t); text != "" {
-			fresh = append(fresh, chatResultLine{run: cur.RunID, task: t.PlanTaskID, text: text, at: time.Now()})
+		// Only a standalone run reaches the owner's branch on its last merge.
+		othersOpen := false
+		for _, o := range cur.run.Tasks {
+			if !cur.run.StandaloneManual() {
+				break
+			}
+			if o.PlanTaskID != t.PlanTaskID && o.State != marshal.Merged && o.State != marshal.Cancelled {
+				othersOpen = true
+				break
+			}
+		}
+		if text := chatResultText(last, t, othersOpen); text != "" {
+			fresh = append(fresh, chatResultLine{run: cur.RunID, task: t.PlanTaskID, text: text, at: time.Now(), state: t.State, commit: t.ResultCommit})
 		}
 	}
 	s.mu.Unlock()
+	if cleared {
+		go w.kickDock()
+	}
 	if len(fresh) > 0 {
 		w.queueChatResult(fresh...)
 	}
@@ -222,6 +343,9 @@ func (w *Workspace) postChatResult(line chatResultLine) bool {
 	} else {
 		w.chat.mu.Unlock()
 		w.addNote(line.text, false)
+		// The terminal chat: the line goes in the strip Marshal draws for
+		// the chat pane (its title), never into the CLI.
+		w.setChatResultFor(line)
 	}
 	if line.failed {
 		// Built and merged changes are already in the event feed

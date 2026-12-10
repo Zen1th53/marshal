@@ -225,7 +225,7 @@ no cookies), at most 16 KiB:
   "sig": "1dfdee75003cd87a",
   "kind": "panic",
   "error_class": "runtime.nil_deref",
-  "version": "0.8.8",
+  "version": "0.8.9",
   "commit": "c3de2829",
   "build_date": "2026-12-07T00:00:00Z",
   "edition": "default",
