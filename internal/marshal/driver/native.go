@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -257,7 +258,8 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	// A nil Stdin reads from the null device: never a terminal.
 	cmd.Stdin = nil
 	stdout := newStreamBuffer(maxStream)
-	manualAgy := n.Provider == "agy" && req.Manual && marshal.ManualSafeguardsOptional
+	manual := req.Manual && marshal.ManualSafeguardsOptional
+	manualAgy := n.Provider == "agy" && manual
 	var denials []string
 	privateDiagnostic := func(string) bool { return false }
 	if manualAgy {
@@ -326,8 +328,8 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		return nil, nil, err
 	}
 	h := &Handle{req: req, cancel: cancel, done: make(chan struct{})}
-	command := "agy (headless worker)"
-	if !manualAgy {
+	command := n.Provider + " (headless worker)"
+	if !manual {
 		command = n.Binary + " " + strings.Join(argv, " ")
 	}
 	started = true
@@ -467,6 +469,7 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 		out.Claims = h.claims
 		out.PermissionDenials = h.denials
 		out.Limits = append(out.Limits, h.limits...)
+		scrubManualNativeDiagnostics(h.req, &out)
 	}
 	var streamErr *opencodecli.StreamError
 	if errors.As(h.runErr, &streamErr) {
@@ -483,6 +486,33 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 func RecordKeptNativeWork(ctx context.Context, req Request) (marshal.HandIn, error) {
 	id := identity{worker: req.Task.Worker, provider: marshal.WorkerProviderID(req.Task.Worker), model: req.Model, mode: marshal.Native}
 	return assemble(ctx, req, id, nil, nil, 0)
+}
+
+// Keep recorded diagnostics relative to the worker's checkout. Approved
+// check commands are evidence identifiers and must still match the task.
+func scrubManualNativeDiagnostics(req Request, out *marshal.HandIn) {
+	if !req.Manual || !marshal.ManualSafeguardsOptional || out.Provider == "agy" || !filepath.IsAbs(req.Worktree) || req.Worktree == string(filepath.Separator) {
+		return
+	}
+	scrub := func(text string) string {
+		return redaction.Diagnostic(strings.ReplaceAll(text, req.Worktree, "."))
+	}
+	for i := range out.RuntimeObserved {
+		out.RuntimeObserved[i].Output = scrub(out.RuntimeObserved[i].Output)
+	}
+	out.WorkerReported = slices.Clone(out.WorkerReported)
+	for i := range out.WorkerReported {
+		r := &out.WorkerReported[i]
+		r.Command, r.Output = scrub(r.Command), scrub(r.Output)
+	}
+	out.Claims = slices.Clone(out.Claims)
+	for i := range out.Claims {
+		out.Claims[i] = scrub(out.Claims[i])
+	}
+	out.PermissionDenials = slices.Clone(out.PermissionDenials)
+	for i := range out.PermissionDenials {
+		out.PermissionDenials[i] = scrub(out.PermissionDenials[i])
+	}
 }
 
 // Cancel stops the CLI and its children. The worktree is not touched.
