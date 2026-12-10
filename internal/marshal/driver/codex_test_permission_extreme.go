@@ -31,6 +31,22 @@ func codexWorkerTestEnvironment(req Request, env []string) ([]string, func() err
 	if len(words) == 0 {
 		return env, func() error { return nil }, nil
 	}
+	if strings.HasPrefix(req.WorkerTestCommand, "~/") {
+		var userHome string
+		for _, entry := range slices.Backward(env) {
+			if value, ok := strings.CutPrefix(entry, "HOME="); ok && value != "" {
+				userHome = value
+				break
+			}
+		}
+		if userHome == "" {
+			userHome, err = os.UserHomeDir()
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		words[0] = strings.TrimRight(userHome, "/") + words[0][1:]
+	}
 	var home string
 	for _, entry := range slices.Backward(env) {
 		if value, ok := strings.CutPrefix(entry, "CODEX_HOME="); ok {

@@ -331,6 +331,17 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	command := n.Provider + " (headless worker)"
 	if !manual {
 		command = n.Binary + " " + strings.Join(argv, " ")
+		if req.Manual && marshal.ManualSafeguardsOptional && req.WorkerTestCommand != "" {
+			raw := req.WorkerTestCommand
+			display := marshal.DisplayWorkerTestCommand(raw)
+			// Claude also embeds the prefix in its JSON settings argument.
+			rawJSON, _ := json.Marshal(raw)
+			displayJSON, _ := json.Marshal(display)
+			command = strings.NewReplacer(
+				raw, display,
+				string(rawJSON[1:len(rawJSON)-1]), string(displayJSON[1:len(displayJSON)-1]),
+			).Replace(command)
+		}
 	}
 	started = true
 	go func() {

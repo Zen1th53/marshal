@@ -15,9 +15,13 @@ import (
 
 func manualWorkerTestInstruction(settings marshal.Settings) (command, instruction string) {
 	if marshal.ManualSafeguardsOptional && settings.EffectiveWorkMode() == marshal.WorkModeManual && settings.WorkerTestCommand != "" {
-		return settings.WorkerTestCommand, "Run tests with: " + settings.WorkerTestCommand + " <package> <test-regex>\n"
+		return settings.WorkerTestCommand, workerTestInstruction(settings.WorkerTestCommand)
 	}
 	return "", ""
+}
+
+func workerTestInstruction(command string) string {
+	return "Run tests with: " + command + " <package> <test-regex>\n"
 }
 
 // MarshalTaskBrief is the instruction a worker receives: its approved task
