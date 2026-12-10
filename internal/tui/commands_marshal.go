@@ -3211,6 +3211,9 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		w.requestRepaint()
 		return fmt.Sprintf("Work mode set to %s.", next.EffectiveWorkMode()), nil
 	}
+	if !proposed && w.settingAppliesToCurrentManualBuild(ctx, key) {
+		return fmt.Sprintf("%s set to %s. It applies to the next build of the current Manual run.", key, settingscatalog.Effective(next, key)), nil
+	}
 	note := ""
 	if checkerSettingKey(key) {
 		if _, latest, lerr := service.Store.LatestMarshalRun(ctx, service.ProjectID); lerr == nil && latest.Value.State == marshal.AwaitingUser && latest.Value.Pause != nil && latest.Value.Pause.Code == marshal.CodeVerificationStopped {
@@ -3218,6 +3221,41 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		}
 	}
 	return fmt.Sprintf("%s set to %s. It applies to the next Marshal run.%s", key, settingscatalog.Effective(next, key), note), nil
+}
+
+func (w *Workspace) settingAppliesToCurrentManualBuild(ctx context.Context, key string) bool {
+	switch settingscatalog.Canonical(key) {
+	case "claude-limit", "codex-limit", "agy-limit", "global-cap", "task-wall-seconds", "manual-build-minutes":
+		run := w.currentRunForManualBuild(ctx)
+		return run.StandaloneManual() && run.State != marshal.Closed
+	}
+	return false
+}
+
+func (w *Workspace) currentRunForManualBuild(ctx context.Context) marshal.Run {
+	if !marshal.ManualSafeguardsOptional || w.runtime == nil || w.store == nil {
+		return marshal.Run{}
+	}
+	m := w.marshalSession()
+	m.mu.Lock()
+	id := m.runID
+	m.mu.Unlock()
+	if id != "" {
+		row, _ := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), id)
+		return row.Value
+	}
+	_, run, _ := w.latestAdmittedMarshalRun(ctx)
+	return run
+}
+
+// continueManualChat handles the owner's direct chat request for this pause.
+// Other chat messages still go through the normal provider conversation.
+func (w *Workspace) continueManualChat(ctx context.Context, text string) (string, bool, error) {
+	if !strings.EqualFold(strings.TrimSpace(text), "continue") || !w.currentRunForManualBuild(ctx).ManualTaskWallPaused() {
+		return "", false, nil
+	}
+	reply, err := w.marshalResume(ctx)
+	return reply, true, err
 }
 
 // checkerSettingKey names the settings that only decide who checks the work.

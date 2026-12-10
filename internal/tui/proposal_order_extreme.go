@@ -254,6 +254,18 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 	if strings.ContainsFunc(taskID, unicode.IsControl) || orderTextHasControl(value) {
 		return nil, errors.New("stage value holds control characters; send the text without them")
 	}
+	if stage == "resume" {
+		if taskID != "" {
+			return nil, errors.New("stage resume takes no task_id")
+		}
+		return func(ctx context.Context) (string, error) {
+			reply, handled, err := w.continueManualChat(context.WithoutCancel(ctx), "continue")
+			if !handled {
+				return "", errors.New("the current run is not paused at the Manual task wall-time ceiling")
+			}
+			return reply, err
+		}, nil
+	}
 	var start func(context.Context) (string, error)
 	switch stage {
 	case "plan", "architecture", "tasks":

@@ -711,6 +711,22 @@ type Run struct {
 	ManualVerificationCommit string `json:",omitempty"`
 }
 
+// StandaloneManual reports whether the run came from a Manual order in the
+// default edition and has no approved Process 05 plan binding.
+func (r Run) StandaloneManual() bool {
+	return ManualSafeguardsOptional && r.Settings.EffectiveWorkMode() == WorkModeManual && !r.Process05Bound
+}
+
+const TaskWallCeilingReached = "task wall time ceiling reached"
+
+// ManualTaskWallPaused also recognizes pauses saved before they had a
+// resume state. Other budget pauses still require their original resolution.
+func (r Run) ManualTaskWallPaused() bool {
+	return r.StandaloneManual() && r.State == AwaitingUser && r.Pause != nil &&
+		r.Pause.Code == CodeBudget && r.Pause.Action == PauseResume &&
+		r.Pause.Reason == "budget boundary: "+TaskWallCeilingReached
+}
+
 // PlanPack is what the Marshal gathered from the person, written as
 // Markdown: the requirements, the task index and one note per task. The
 // approval digest binds it, and every worker's brief carries the parts that
