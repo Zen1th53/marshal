@@ -77,94 +77,9 @@ flowchart LR
 | **Your machine, your branch** | Marshal runs the CLIs you already installed and only pushes when you ask. |
 | **Tried on large code** | Goals were delivered on Kubernetes (32,119 tracked files). |
 
-## New in v0.8.0
+## What changed
 
-- **Marshal builds Marshal.** Since v0.7.15 every release was ordered, built in parallel by Codex and agy workers and merged through Marshal in Manual mode. Marshal starts every build you order, a worker's brief names the whole write scope, and a leftover git lock no longer stops a run.
-- **Marshal works with the providers and models you choose.** `/marshal reassign <task> <provider> [model] [effort]`, or name the worker in a chat order; the choice is kept, never replaced silently, and shown on the task, the lane and the Web Board.
-- **The Codex account you start Marshal with is the one it uses** (`CODEX_HOME`), for limits, workers and the planner; `/marshal settings codex-home` chooses another.
-- **The Marshal's own model is a setting** (`marshal-model`, `marshal-effort`, `[m]` on the Board).
-- **Manual merging is plain:** the whole reason for a refused merge, clean same-file merges without a rebuild, and `/marshal edit <task> check <command>`.
-
-## New in v0.7.11
-
-- **Manual builds are not thrown away after 15 minutes.** A build has 60 minutes (`/marshal settings manual-build-minutes`), keeps its work when it reaches the limit, and building again continues from it.
-- **Manual is no longer one build at a time.** Tasks of one run build side by side, and merge, drop and reassign of other tasks run at once.
-- **`/marshal stop` stops the running build at once**, and the Board names the stop key while something builds.
-
-## New in v0.7.10
-
-- **Manual: change the work without starting over.** `/marshal drop`, `/marshal files`, `/marshal criteria`, `/marshal note` and `/marshal after` edit or remove a task; "stop planning" cancels a plan in progress; closing a run in which nothing was built just closes it.
-- **Workers run their own tests** (default edition): the task's checks and ordinary build and test commands need no approval. This is a convenience, not a security boundary.
-- **The chat knows what you did on the Board**, carries orders up to 24,000 bytes, and `Enter` on a task row shows the whole task.
-- **Project memory you can rely on.** Confirming a record no longer strands an Accept, an unconfirmed record is a suggestion and never blocks delivery, the Marshal can propose a correction of a confirmed rule, and a key typed in the chat is not stored.
-- **Your tmux servers are left alone.** Marshal no longer looks into tmux servers it did not start.
-
-## New in v0.7.9
-
-- **Web Board fixes.** One rule for provider limits everywhere, locked settings say why, an applied setting shows at once, and the architecture review has one Full screen control and a help button.
-
-## New in v0.7.8
-
-- **No study at start.** Marshal no longer sizes or indexes your project when it opens. The search index is built the first time a function needs it.
-- **Web Board redesigned.** Settings are grouped, named and explained, with one review-and-apply step. Team, Work, Memory, Activity and Home are easier to read, and the phone header is compact.
-
-## New in v0.7.7
-
-- **Full-screen architecture.** The architecture review has a Full screen control (`f`, Esc to leave) that covers the whole browser window, on the Board and on its own page.
-
-## New in v0.7.6
-
-- **Marshal always opens.** A folder that is not a Git project, or one too large for the start-up size check, opens the Board with a notice instead of a refusal screen.
-
-## New in v0.7.5
-
-- Quitting Marshal while an architecture revision waits for Accept no longer withdraws it. After the
-  next start the same revision is offered again and the planner chat resumes, also when the chat
-  window ends first.
-- In Auto, an approval the planner answers is applied and the run continues by itself.
-- A final check on a very large repository continues instead of stopping, and a worker checkout's
-  copy of the search index is removed when the checkout is cleaned up.
-- Checkpoints share unchanged files, so they take much less disk.
-
-## New in v0.7.4
-
-- Large repositories: project files are read within the time limit, and the search index is much
-  smaller and no longer blocks queries. It rebuilds once after you upgrade.
-- Accepted architectures over 128 KiB are read instead of refused.
-- `MARSHAL_WEB_OPEN=0` also keeps the architecture tab closed.
-
-## New in v0.7.3
-
-- `/marshal close` always answers, and a second close closes without delivering.
-- Auto says what it is waiting for and keeps building while delivery waits for your Accept.
-- Without a coding CLI, the first run shows one clear install screen. `marshal doctor` says
-  NOT SET UP before a project is set up.
-- Old decision cards no longer hide the live one, and Activity lines wrap.
-
-## New in v0.7.2
-
-- If Marshal is killed, run `marshal` again in the project. Uncommitted work of interrupted builds
-  stays in their checkouts. An Auto run continues by itself; Manual waits for you.
-- When a reviewer or the final checker cannot run, Marshal moves the check to another provider.
-  If none is left, the run pauses and the Board lists what you can do.
-- Manual keeps the worker tasks of one goal in one run. `/marshal return <task> <reason>` sends a
-  hand-in back, and `/marshal close` on a paused run closes it without delivering.
-- Press `a` or `A` for Auto, `m` or `M` for Manual when the Board asks for a work mode.
-
-## New in v0.7
-
-- The terminal and Web Boards have a new layout and a light theme. Choose **Light** on the
-  Web Board or use `/marshal settings display-theme light` for the terminal.
-- Review the drawing, leave comments, and select **Accept architecture** in the Web Board's
-  **Architecture** section.
-- Eligible workers run in parallel by default, within a global cap and a cap for each provider.
-- Each Manual build, review, merge, final check, and delivery attempt shows its status and
-  deadline. Press `Shift+X` on the terminal Board or choose **Stop** in the Web Board to stop it.
-- Default Auto approves the imported plan itself and asks you once if the plan reduces
-  guarantees. Delivery still requires your architecture acceptance and a passing final check.
-- Chat leaves out internal memory requests, and ordinary messages are excluded from memory suggestions.
-
-[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md) · [v0.7.5 release notes](release/RELEASE_NOTES_0.7.5.md) · [v0.7.6 release notes](release/RELEASE_NOTES_0.7.6.md) · [v0.7.7 release notes](release/RELEASE_NOTES_0.7.7.md) · [v0.7.8 release notes](release/RELEASE_NOTES_0.7.8.md) · [v0.7.9 release notes](release/RELEASE_NOTES_0.7.9.md) · [v0.7.10 release notes](release/RELEASE_NOTES_0.7.10.md) · [v0.7.11 release notes](release/RELEASE_NOTES_0.7.11.md) · [v0.7.12 release notes](release/RELEASE_NOTES_0.7.12.md) · [v0.7.13 release notes](release/RELEASE_NOTES_0.7.13.md) · [v0.7.14 release notes](release/RELEASE_NOTES_0.7.14.md) · [v0.7.15 release notes](release/RELEASE_NOTES_0.7.15.md) · [v0.7.16 release notes](release/RELEASE_NOTES_0.7.16.md) · [v0.8.0 release notes](release/RELEASE_NOTES_0.8.0.md) · [v0.8.1 release notes](release/RELEASE_NOTES_0.8.1.md) · [v0.8.2 release notes](release/RELEASE_NOTES_0.8.2.md) · [v0.8.3 release notes](release/RELEASE_NOTES_0.8.3.md)
+Each release is described in the [changelog](docs/CHANGELOG.md) and on the [releases page](https://github.com/Zen1th53/marshal/releases).
 
 ## Quick start
 
