@@ -66,11 +66,39 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 			t.Errorf("Manual settings allow %s", rule)
 		}
 	}
+	for _, command := range []string{"git branch -a", "git branch -r", "git -C . diff", "git -C . log", "git log", "git show"} {
+		if !slices.Contains(settings.Permissions.Allow, "command("+command+")") {
+			t.Errorf("Manual settings lack exact rule for %q", command)
+		}
+	}
+	for _, command := range []string{
+		"git branch feature", "git branch -d feature", "git branch -a -d feature", "git branch -r -d origin/feature",
+		"git -C . commit", "git -C other diff", "git -C other log",
+		"git -C . diff --output=notes.txt", "git -C . log --output=notes.txt",
+		"git log --output=notes.txt", "git show --output=notes.txt",
+	} {
+		for _, rule := range settings.Permissions.Allow {
+			if rule == "command(*)" || rule == "command("+command+")" {
+				t.Errorf("Manual rule %q allows %q", rule, command)
+			}
+			if prefix, ok := strings.CutSuffix(rule, " *)"); ok && strings.HasPrefix("command("+command, prefix+" ") {
+				t.Errorf("Manual rule %q allows %q", rule, command)
+			}
+		}
+	}
 	req.Manual = false
 	auto := strings.Join(Agy("agy").Args(req), " ")
-	for _, rule := range []string{"command(git branch)", "command(git branch --list)", "command(git grep *)", "command(git -C . status)"} {
+	for _, rule := range []string{
+		"command(git branch)", "command(git branch --list)", "command(git grep *)", "command(git -C . status)",
+		"command(git branch -a)", "command(git branch -r)", "command(git -C . diff)", "command(git -C . log)",
+	} {
 		if strings.Contains(auto, rule) {
 			t.Fatalf("Auto launch received Manual rule %q", rule)
+		}
+	}
+	for _, rule := range []string{"command(git log *)", "command(git show *)"} {
+		if !strings.Contains(auto, rule) {
+			t.Errorf("Auto settings lack %s", rule)
 		}
 	}
 }

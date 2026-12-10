@@ -161,12 +161,19 @@ func agyWorkerArgs(r Request) []string {
 		allow = append(allow, "command("+r.WorkerTestCommand+" *)")
 	}
 	for _, prefix := range workerBuildCommands {
-		allow = append(allow, "command("+prefix+")", "command("+prefix+" *)")
+		allow = append(allow, "command("+prefix+")")
+		if r.Manual && (prefix == "git log" || prefix == "git show") {
+			// These commands accept --output, so Manual allows only the bare forms.
+			continue
+		}
+		allow = append(allow, "command("+prefix+" *)")
 	}
 	if r.Manual {
-		// Bare branch lists branches. A prefix rule here would also allow
-		// creating or deleting them.
-		allow = append(allow, "command(git branch)")
+		// Exact rules exclude branch mutations and diff/log output files.
+		allow = append(allow,
+			"command(git branch)", "command(git branch -a)", "command(git branch -r)",
+			"command(git -C . diff)", "command(git -C . log)",
+		)
 		prefixes := []string{"git branch --list", "git branch --show-current", "git grep", "git -C . status", "git rev-parse", "git ls-files", "git show-ref"}
 		for _, prefix := range prefixes {
 			allow = append(allow, "command("+prefix+")", "command("+prefix+" *)")
