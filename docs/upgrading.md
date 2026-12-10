@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.7.13
+
+Nothing to do. This release carries everything of 0.7.12, whose files were never published; read its notes below.
+
 ## Upgrading to 0.7.12
 
 Nothing to do. Marshal now uses the Codex home it is started with (`CODEX_HOME`); choose another with `/marshal settings codex-home <label>`. A task keeps the provider you reassign it to: when that provider cannot run, the build is refused with the reason instead of moving to another provider.

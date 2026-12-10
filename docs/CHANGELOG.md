@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.13
+
+- **A model list that could not be read is reported, not shown as empty.** When the provider's CLI could not be asked for its models (it did not start, or its answer was cut short), Marshal now says so instead of answering that the provider "listed no models".
+
+- v0.7.12 was tagged but its files were never published; everything listed under 0.7.12 below ships in this release.
+
 ## 0.7.12
 
 - **Marshal uses the Codex account you start it with.** A `CODEX_HOME` given when Marshal starts is now used everywhere: for the Codex limit on the Board and the Web Board, for the decision whether Codex has limit left, for Codex workers and for a Codex planner. The Board names the account in use by its label. `/marshal settings codex-home <label>` chooses among the Codex homes the Team view lists. When the account in use is spent and another listed one has limit left, Marshal moves to it by itself and says so in the Activity (the governed edition never switches by itself).
