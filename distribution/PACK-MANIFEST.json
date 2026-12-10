@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "f9949d025c40de93eda290d759e555a1da631d686a7b50ae56274c6eaaff55f9",
-      "bytes": 45672
+      "sha256": "d0a0664c4995a9fb0f69fe5751366bf9d4a4d7f3aeaf6e8b9d52779339477771",
+      "bytes": 45278
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -12471,8 +12471,8 @@
     },
     {
       "path": "internal/settingscatalog/marshal_chat.go",
-      "sha256": "f0c343019bfeb9e0c97659add6016f70005ecdb939a2d7c3ec6e43a3476e8623",
-      "bytes": 3079
+      "sha256": "d59a95cf6f2d9a0befd23cbf1a1b7c3a9f27b0fe9c94d9c09f9e35479d8fc990",
+      "bytes": 3015
     },
     {
       "path": "internal/settingscatalog/marshal_chat_test.go",
@@ -12496,8 +12496,8 @@
     },
     {
       "path": "internal/settingscatalog/worker_defaults.go",
-      "sha256": "646b028425adbbbf374e500670b36a0351f79df02fd2b34aa7006714a70d5b75",
-      "bytes": 2356
+      "sha256": "d8c1fd069d208d01492b45858c5962fa63afc1d8630789bae58b75c894478221",
+      "bytes": 2302
     },
     {
       "path": "internal/settingscatalog/worker_defaults_test.go",
@@ -16141,8 +16141,8 @@
     },
     {
       "path": "internal/tui/command_discovery_test.go",
-      "sha256": "d8c69cf6398a9aeb82785ba4da0f7c98b6e66187ab525a0a5a0c8c35047ff4e6",
-      "bytes": 9062
+      "sha256": "c924d77e8493d00c79bc9f82299e8d5cae3f871eeb9adc08c4f658cd17444734",
+      "bytes": 9264
     },
     {
       "path": "internal/tui/command_error_alert_test.go",
