@@ -83,6 +83,9 @@ func Claude(binary string) Native {
 func Agy(binary string) Native {
 	return Native{Provider: "agy", Binary: orDefault(binary, "agy"), Parse: parseAgy, Args: func(r Request) []string {
 		prompt := r.Brief + "\n\n" + agyWorkerNote
+		if r.Manual && marshal.ManualSafeguardsOptional {
+			prompt += "\n\nDo not launch background subagents or delegate work to subagents. Finish the task yourself in one turn. If you are blocked, report the blocker in your final reply."
+		}
 		args := append([]string{"-p", prompt, "--output-format", "stream-json", "--mode", "accept-edits"}, agyWorkerArgs(r)...)
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
@@ -320,7 +323,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		case "claude":
 			h.denials = claudePermissionDenials([]byte(stdoutText))
 		case "agy":
-			h.denials = agyPermissionDenials([]byte(stdoutText))
+			h.denials = agyPermissionDenials([]byte(stdoutText), req.Manual && marshal.ManualSafeguardsOptional)
 		}
 		if req.Task.PlanTaskID != "" {
 			if reply := stdout.finalReply(n.Provider); reply != "" {
@@ -525,7 +528,7 @@ func claudePermissionDenials(stream []byte) []string {
 
 // agyPermissionDenials reads the commands the Antigravity CLI refused in
 // headless mode: a run_command step that ended in a permission error.
-func agyPermissionDenials(stream []byte) []string {
+func agyPermissionDenials(stream []byte, manual bool) []string {
 	var out []string
 	eachJSON(stream, func(event map[string]any) {
 		step, _ := event["step_update"].(map[string]any)
@@ -534,7 +537,8 @@ func agyPermissionDenials(stream []byte) []string {
 		}
 		info, _ := step["tool_info"].(map[string]any)
 		failure, _ := info["error"].(map[string]any)
-		if message, _ := failure["message"].(string); !strings.Contains(message, "denied permission") {
+		message, _ := failure["message"].(string)
+		if !strings.Contains(message, "denied permission") && !(manual && strings.Contains(message, "auto-denied")) {
 			return
 		}
 		params, _ := info["parameters"].(map[string]any)

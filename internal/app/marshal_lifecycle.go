@@ -530,7 +530,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	launchTask := *t
 	launchTask.WorkerChoice = providerAdmission.choice
-	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks}
+	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks,
+		Manual: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual}
 	var codexHomeID string
 	if marshal.WorkerProviderID(t.Worker) == "codex" {
 		if home, err := providerspec.Must("codex").StateDirIn(nil, s.Repository); err == nil {
@@ -930,6 +931,9 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		validateHandIn = marshal.ValidateHandInWithoutChecks
 	}
 	validationErr := validateHandIn(*t, handin)
+	if err := validateManualWorkerCompletion(dispatch.Handle.Request().Manual, handin); err != nil {
+		validationErr = errors.Join(validationErr, err)
+	}
 	if t.HoneypotRequired && s.HandInGuard == nil {
 		validationErr = errors.Join(validationErr, errors.New("honeypot: required scan guard unavailable after recovery"))
 	}

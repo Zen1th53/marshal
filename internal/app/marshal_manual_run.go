@@ -391,7 +391,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if i := taskIndex(run, taskID); i >= 0 {
 			changeTask = run.Tasks[i].EffectiveType() == marshal.TaskChange
 		}
-		details := workerReason(h) + observedCheckExits(h)
+		details := manualWorkerBuildDetails(h)
 		if h.ResultCommit == "" || changeTask && (h.ResultCommit == h.BaseCommit || len(h.FilesTouched) == 0 && strings.TrimSpace(h.Diff) == "") {
 			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, details)
 		}

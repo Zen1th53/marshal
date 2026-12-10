@@ -157,6 +157,19 @@ func agyWorkerArgs(r Request) []string {
 	for _, prefix := range workerBuildCommands {
 		allow = append(allow, "command("+prefix+")", "command("+prefix+" *)")
 	}
+	if r.Manual {
+		prefixes := []string{"git branch --list", "git branch --show-current", "git rev-parse", "git ls-files", "git show-ref", "vmtest"}
+		if home, err := os.UserHomeDir(); err == nil {
+			prefixes = append(prefixes, filepath.Join(home, "Projects", ".marshal-work", "bin", "vmtest"))
+		}
+		for _, prefix := range prefixes {
+			allow = append(allow, "command("+prefix+")", "command("+prefix+" *)")
+		}
+		if tree := filepath.Clean(r.Worktree); filepath.IsAbs(tree) && filepath.Dir(tree) != tree {
+			dir := filepath.ToSlash(tree) + "/"
+			allow = append(allow, "read_file("+dir+")", "write_file("+dir+")")
+		}
+	}
 	allow = slices.Compact(allow)
 	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"allow": allow}})
 	return []string{"--settings", string(settings)}
