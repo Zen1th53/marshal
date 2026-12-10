@@ -80,7 +80,12 @@ function page(hash = '#home', arg = {}) {
     querySelectorAll: () => [], createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
     createTextNode(text) { const node = new Element('#text'); node.textContent = text; return node; }
   });
-  const sessionStorage = { getItem: key => key === 'marshal-board-session' && fetch ? 'test-session' : null };
+  const session = new Map(fetch ? [['marshal-board-session', 'test-session']] : []);
+  const sessionStorage = {
+    getItem: key => session.get(key) ?? null,
+    setItem: (key, value) => session.set(key, value),
+    removeItem: key => session.delete(key)
+  };
   const read = (path, options) => path === '/api/events' ? new Promise(() => {}) : fetch(path, options);
   const previews = [];
   const context = vm.createContext({
@@ -829,6 +834,54 @@ test('Marshal model field matches the catalogue in default Manual mode', () => {
     p.get('set-bar-review').onclick();
     assert.match(p.get('set-bar-list').textContent, /saved-model → Default/);
   }
+});
+
+test('Settings omit a model invalidated while another change is saving', { skip: modelFixture.edition !== 'default' }, async () => {
+  const frame = structuredClone(modelFixture.frames.manual);
+  const actions = frame.settingsActions;
+  actions.projectId = 'fixture';
+  actions.capabilities.push({
+    op: 'settings/set', target: { kind: 'setting', id: 'codex-enabled' }, values: ['on', 'off']
+  });
+  frame.settings.rows.push({ key: 'codex-enabled', value: 'on' });
+  const requests = [];
+  let startSave, finishSave;
+  const saving = new Promise(resolve => { startSave = resolve; });
+  const saved = new Promise(resolve => { finishSave = resolve; });
+  const p = page('#settings', async (path, options) => {
+    if (path === '/api/board') return { ok: true, text: async () => JSON.stringify(frame) };
+    assert.equal(path, '/api/act');
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    if (body.preview) return response({ confirmation: 'confirmed' });
+    startSave();
+    await saved;
+    return response({ status: 'applied', requestId: body.requestId });
+  });
+  const find = (node, pred) => pred(node) ? node : node.children.map(c => find(c, pred)).find(Boolean);
+  const control = pred => find(p.get('settings-controls'), pred);
+  const modelInput = () => control(n => n.tag === 'input');
+  const enter = value => { const input = modelInput(); input.value = value; input.oninput(); };
+  p.setFrame(frame);
+  p.renderSettings(frame);
+  control(n => n.attrs.get('role') === 'switch').onclick();
+  enter('other-model');
+  p.get('set-bar-review').onclick();
+  assert.equal(p.get('set-bar-apply').textContent, 'Apply 2 changes');
+  const apply = p.get('set-bar-apply').onclick();
+  await Promise.race([saving, apply.then(() => { throw new Error('The first save did not start'); })]);
+  enter('two words');
+  finishSave();
+  await apply;
+
+  assert.deepEqual(requests.map(r => [r.preview === true, r.payload]), [
+    [true, { key: 'codex-enabled', value: 'off' }],
+    [false, { key: 'codex-enabled', value: 'off' }]
+  ]);
+  assert.equal(p.get('set-bar-status').textContent, 'Saved 1 change.');
+  assert.equal(modelInput().value, 'two words');
+  assert.equal(modelInput().attrs.get('aria-invalid'), 'true');
+  assert.equal(control(n => n.attrs.get('role') === 'alert').textContent, modelFixture.messages['two words']);
 });
 
 test('Limit windows read 5h, weekly or 30d and never a count of minutes', () => {
