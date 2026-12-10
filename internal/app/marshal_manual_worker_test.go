@@ -76,7 +76,7 @@ func TestManualAgyHandInHidesPrivateDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, private := range []string{homePath, email, "--settings", ".marshal-work/bin/vmtest"} {
+	for _, private := range []string{homePath, email, "--settings"} {
 		if strings.Contains(string(stored), private) || strings.Contains(details, private) {
 			t.Errorf("hand-in or owner details retained %q", private)
 		}

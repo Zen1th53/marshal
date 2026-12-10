@@ -32,7 +32,7 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	worktree := filepath.Join(home, "task")
-	req := Request{Manual: true, Worktree: worktree, Brief: "Do the task", Task: marshal.Task{
+	req := Request{Manual: true, Worktree: worktree, WorkerTestCommand: "/opt/test/runtests", Brief: "Do the task", Task: marshal.Task{
 		Checks: []marshal.Check{{Command: "test -f marker.txt"}},
 	}}
 	args := Agy("agy").Args(req)
@@ -50,7 +50,7 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	if err := json.Unmarshal([]byte(args[i+1]), &settings); err != nil {
 		t.Fatal(err)
 	}
-	vmtest := filepath.Join(home, "Projects", ".marshal-work", "bin", "vmtest")
+	vmtest := "/opt/test/runtests"
 	for _, rule := range []string{
 		"command(git branch)", "command(git branch --list)", "command(git grep *)", "command(git -C . status)",
 		"command(git -C . status *)", "command(git status *)", "command(git diff *)",

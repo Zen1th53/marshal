@@ -167,10 +167,7 @@ func agyWorkerArgs(r Request) []string {
 		// Bare branch lists branches. A prefix rule here would also allow
 		// creating or deleting them.
 		allow = append(allow, "command(git branch)")
-		prefixes := []string{"git branch --list", "git branch --show-current", "git grep", "git -C . status", "git rev-parse", "git ls-files", "git show-ref", "vmtest"}
-		if home, err := os.UserHomeDir(); err == nil {
-			prefixes = append(prefixes, filepath.Join(home, "Projects", ".marshal-work", "bin", "vmtest"))
-		}
+		prefixes := []string{"git branch --list", "git branch --show-current", "git grep", "git -C . status", "git rev-parse", "git ls-files", "git show-ref"}
 		for _, prefix := range prefixes {
 			allow = append(allow, "command("+prefix+")", "command("+prefix+" *)")
 		}
