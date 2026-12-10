@@ -84,6 +84,7 @@ func editionRows() []Descriptor {
 		return nil
 	}
 	rows = append(rows,
+		workerTestCommandField(),
 		optIntField("infra-retry-limit", "attempts", strconv.Itoa(marshal.DefaultInfraRetryLimit), "next run",
 			"Approved and running settings keep their snapshot. Zero makes infrastructure retries unlimited; blank restores 6.",
 			func(s *marshal.Settings) **int { return &s.InfraRetryLimit }),
@@ -98,6 +99,24 @@ func editionRows() []Descriptor {
 			func(s *marshal.Settings) **int { return &s.VerificationTimeoutSeconds }),
 	)
 	return rows
+}
+
+func workerTestCommandField() Descriptor {
+	d := field(WorkerTestCommandKey, "text", "", nil, func(s *marshal.Settings) *string { return &s.WorkerTestCommand })
+	d.Editions = []string{"default"}
+	d.Help = "Test command prefix for Manual workers, followed by the package and test regex. Quote executable paths containing spaces. Omit the value or enter two double quotes to clear it."
+	d.set = func(s *marshal.Settings, raw string) error {
+		raw = strings.TrimSpace(raw)
+		if raw == `""` || raw == "''" {
+			raw = ""
+		}
+		if _, err := marshal.ParseWorkerTestPrefix(raw); err != nil {
+			return err
+		}
+		s.WorkerTestCommand = raw
+		return nil
+	}
+	return d
 }
 
 func editionEffective(s marshal.Settings, key string) (string, bool) {

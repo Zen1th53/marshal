@@ -299,6 +299,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	fresh := (t.ResultCommit != "" || t.FailedAttemptCommit != "") &&
 		(t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || s.rebuildTaskOnHead(ctx, run, *t, buildHead))
 	t.BaseCommit = pin.AdmittedBaseCommit
+	testCommand, testInstruction := manualWorkerTestInstruction(run.Settings)
 	if builder != nil {
 		// Admission can reassign a cooling provider. Recall only for the final
 		// admitted actor and the frozen execution base, never an earlier brief.
@@ -310,11 +311,12 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		if skipChecks {
 			taskForBrief.Checks = nil
 		}
-		brief, err = fitWorkerBrief(taskForBrief, bc, builder, marshalWorkerBriefBytes)
+		brief, err = fitWorkerBrief(taskForBrief, bc, builder, marshalWorkerBriefBytes-len(testInstruction))
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
 	}
+	brief = testInstruction + brief
 	// A default-edition Manual build that ran out of time left its work in
 	// the task's worktree: this build continues there, on the same base.
 	continueKept := standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
@@ -538,7 +540,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	launchTask := *t
 	launchTask.WorkerChoice = providerAdmission.choice
 	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks,
-		Manual: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual}
+		Manual: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual, WorkerTestCommand: testCommand}
 	var codexHomeID string
 	if marshal.WorkerProviderID(t.Worker) == "codex" {
 		if home, err := providerspec.Must("codex").StateDirIn(nil, s.Repository); err == nil {

@@ -53,6 +53,8 @@ type Request struct {
 	Worktree string
 	// Brief is the instruction the worker receives.
 	Brief string
+	// WorkerTestCommand is the project's approved test command prefix for this worker.
+	WorkerTestCommand string
 	// Model selects the worker's model; empty leaves the CLI's default.
 	Model      string
 	SkipChecks bool
@@ -88,6 +90,7 @@ type Handle struct {
 	runtimeObserved []marshal.CommandRecord
 	limits          []model.Limit
 	runErr          error
+	testRulesErr    error
 	// receipt is set when a supervised launch recorded this worker.
 	receipt *LaunchReceipt
 	// unheld is set when a supervised launch's worker never reached a

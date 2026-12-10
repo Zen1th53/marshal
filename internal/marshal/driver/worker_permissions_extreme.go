@@ -51,6 +51,9 @@ func claudeWorkerArgs(r Request) []string {
 			allow = append(allow, "Bash("+cmd+")", "Bash("+cmd+":*)")
 		}
 	}
+	if r.WorkerTestCommand != "" {
+		allow = append(allow, "Bash("+r.WorkerTestCommand+":*)")
+	}
 	for _, prefix := range workerBuildCommands {
 		allow = append(allow, "Bash("+prefix+":*)")
 	}
@@ -153,6 +156,9 @@ func agyWorkerArgs(r Request) []string {
 		if cmd := strings.TrimSpace(c.Command); cmd != "" {
 			allow = append(allow, "command("+cmd+")", "command("+cmd+" *)")
 		}
+	}
+	if r.WorkerTestCommand != "" {
+		allow = append(allow, "command("+r.WorkerTestCommand+" *)")
 	}
 	for _, prefix := range workerBuildCommands {
 		allow = append(allow, "command("+prefix+")", "command("+prefix+" *)")

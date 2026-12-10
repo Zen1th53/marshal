@@ -207,6 +207,16 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			cleanup = func() {}
 		}
 	}
+	finishTestRules := func() error { return nil }
+	if n.Provider == "codex" && req.WorkerTestCommand != "" {
+		workerEnv, removeRules, err := codexWorkerTestEnvironment(req, env)
+		if err != nil {
+			cleanup()
+			return nil, nil, fmt.Errorf("prepare Codex worker test permission: %w", err)
+		}
+		env = workerEnv
+		finishTestRules = removeRules
+	}
 	openCodeWorker := n.Provider == "opencode" && req.Task.PlanTaskID != ""
 	if openCodeWorker {
 		var removeState func()
@@ -226,6 +236,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	started := false
 	defer func() {
 		if !started {
+			_ = finishTestRules()
 			cleanup()
 		}
 	}()
@@ -338,6 +349,10 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		err = errors.Join(err, workerterminal.Completed(runCtx, code))
 		closeTerminal()
 		cancel()
+		h.testRulesErr = finishTestRules()
+		if h.testRulesErr != nil {
+			err = errors.Join(err, h.testRulesErr)
+		}
 		stdoutText := stdout.String()
 		stderrText := stderr.String()
 		var streamErr *opencodecli.StreamError
@@ -457,6 +472,9 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	if errors.As(h.runErr, &streamErr) {
 		err = errors.Join(err, h.runErr)
 	}
+	if h.testRulesErr != nil {
+		err = errors.Join(err, h.testRulesErr)
+	}
 	return out, err
 }
 
@@ -464,7 +482,7 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 func (n Native) Cancel(h *Handle) error {
 	h.cancel()
 	<-h.done
-	return nil
+	return h.testRulesErr
 }
 
 // eachJSON calls fn for every JSON object line in a stream. Lines that are

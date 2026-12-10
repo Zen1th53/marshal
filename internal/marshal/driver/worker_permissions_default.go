@@ -11,6 +11,10 @@ const claudeWorkerNote = "Claude Code runs headlessly in acceptEdits mode. File 
 
 func codexWorkerArgs() []string { return nil }
 
+func codexWorkerTestEnvironment(_ Request, env []string) ([]string, func() error, error) {
+	return env, func() error { return nil }, nil
+}
+
 func agyWorkerArgs(Request) []string { return nil }
 
 const agyWorkerNote = "Native agy headless execution: use file tools (view_file, replace_file_content, write_to_file) to inspect and edit the assigned files inside the runtime-assigned worktree. Do not invoke run_command, command_status, ask_permission or ask_question: no interactive command approval is available. Do not run startup routines or use MCP tools. Do not commit or push; MARSHAL records the file changes and runs all acceptance commands after you finish."

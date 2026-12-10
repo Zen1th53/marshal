@@ -64,7 +64,7 @@ func (s *Store) MarshalSettingsChanges(ctx context.Context, projectID string) ([
 		if err = json.Unmarshal([]byte(raw), &c); err != nil {
 			return nil, err
 		}
-		out = append(out, c)
+		out = append(out, c.ForAudit())
 	}
 	return out, rows.Err()
 }
@@ -98,9 +98,9 @@ func (s *Store) commitMarshalSettingsTx(ctx context.Context, tx *sql.Tx, project
 			continue
 		}
 		id := fmt.Sprintf("settings:%x:%d:%s", sha256.Sum256([]byte(projectID)), next, d.Key)
-		change := SettingChange{ID: id, Revision: next, Key: d.Key, Old: before, New: after, Actor: actor, At: time.Now().UTC(), Scope: d.Scope, Applies: d.Applies}
+		change := (SettingChange{ID: id, Revision: next, Key: d.Key, Old: before, New: after, Actor: actor, At: time.Now().UTC(), Scope: d.Scope, Applies: d.Applies}).ForAudit()
 		changes = append(changes, change)
-		data := map[string]any{"id": change.ID, "revision": next, "key": d.Key, "old": before, "new": after, "actor": actor, "at": change.At, "scope": d.Scope, "applies": d.Applies}
+		data := map[string]any{"id": change.ID, "revision": next, "key": d.Key, "old": change.Old, "new": change.New, "actor": actor, "at": change.At, "scope": d.Scope, "applies": d.Applies}
 		err = s.appendEventTx(ctx, tx, model.Event{ID: id, Type: "marshal.settings.changed", ProjectID: projectID, AggregateRevision: next, Timestamp: change.At, Data: data})
 		if err != nil {
 			return 0, nil, err

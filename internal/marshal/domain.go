@@ -95,6 +95,8 @@ type Settings struct {
 	// DisabledProviders is a comma-separated list of canonical provider IDs
 	// excluded from worker admission. Empty leaves every provider enabled.
 	DisabledProviders string `json:"disabled_providers,omitempty"`
+	// WorkerTestCommand is the optional test prefix for Manual workers.
+	WorkerTestCommand string `json:"worker_test_command,omitempty"`
 	concurrencySettings
 	failoverSettings
 	runtimeLimitSettings
