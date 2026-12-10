@@ -539,7 +539,12 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	if b.Top.ChooseWorkMode {
 		content = append(content, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
 	}
-	content = append(content, v.homeLines("From you", from, cols, fromTone, 3)...)
+	fromMost := 3
+	if b.NowLine.VerificationNext != "" && !b.NowLine.ArchitecturePending {
+		// The delivered-without-check notice wraps whole instead of clipping.
+		fromMost = 0
+	}
+	content = append(content, v.homeLines("From you", from, cols, fromTone, fromMost)...)
 	if b.NowLine.ArchitecturePending && strings.HasPrefix(b.Inbox.Next, "Review and Accept revision ") {
 		content = append(content, v.homeLine("Next", b.Inbox.Next, cols, "dim"))
 	}

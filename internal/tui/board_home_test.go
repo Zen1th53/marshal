@@ -439,3 +439,53 @@ func TestUnverifiedDeliveryLineAsksForNothingMarshalCannotDo(t *testing.T) {
 		t.Fatalf("now line %+v", n)
 	}
 }
+
+// The delivered-without-check notice wraps onto continuation lines on the
+// terminal Board instead of being clipped at 100 columns or narrower widths.
+func TestHomeUnverifiedDeliveryNoticeWrapsWithoutClipping(t *testing.T) {
+	in := flowIn{
+		hasRun: true,
+		run: marshal.Run{
+			State:        marshal.Closed,
+			DeliveryKind: "manual_unverified",
+			TargetRef:    "refs/heads/main",
+		},
+	}
+	b := vm.Board{
+		Top:     vm.TopBar{Project: "demo", Run: "R-1", WorkMode: "manual", State: "DONE", StateTone: vm.ToneOK},
+		NowLine: flowNowLine(in),
+	}
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false)}
+	for _, cols := range []int{100, 70, 60} {
+		frame := renderHome(v, b, homePrimaryOf(b, homeIn{}), cols, 24)
+		if len(frame) != 24 {
+			t.Fatalf("%d cols: got %d rows, want 24", cols, len(frame))
+		}
+		var noticeRows []string
+		inNotice := false
+		for i, row := range frame {
+			if n := VisibleLen(row); n != cols {
+				t.Fatalf("%d cols: row %d is %d cells wide", cols, i, n)
+			}
+			plain := StripANSI(row)
+			if strings.HasPrefix(plain, " From you") {
+				inNotice = true
+				noticeRows = append(noticeRows, strings.TrimSpace(strings.TrimPrefix(plain, " From you")))
+				continue
+			}
+			if inNotice {
+				if strings.TrimSpace(plain) == "" || !strings.HasPrefix(plain, "            ") {
+					break
+				}
+				noticeRows = append(noticeRows, strings.TrimSpace(plain))
+			}
+		}
+		if len(noticeRows) < 2 {
+			t.Fatalf("%d cols: notice did not wrap (%d rows):\n%s", cols, len(noticeRows), strings.Join(frame, "\n"))
+		}
+		got := strings.Join(noticeRows, " ")
+		if got != manualVerifyDelivered || strings.Contains(got, "…") {
+			t.Fatalf("%d cols: notice clipped:\ngot:  %q\nwant: %q", cols, got, manualVerifyDelivered)
+		}
+	}
+}
