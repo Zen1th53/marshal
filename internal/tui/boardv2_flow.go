@@ -251,6 +251,9 @@ func flowNowLine(in flowIn) vm.NowLine {
 		n.Marshal += " · " + doing
 	}
 	n.Work = flowWork(in)
+	if in.scopesManualRuns() {
+		n.EarlierRuns = in.earlierRunsSummary()
+	}
 	n.ManualDelivered = manualDeliveryShown(in)
 	n.DeliveryBranch = cleanBoard(strings.TrimPrefix(in.run.TargetRef, "refs/heads/"))
 	n.ArchitecturePending = in.archPending
@@ -373,10 +376,34 @@ func (in flowIn) otherManualRuns() []finishedRun {
 	return slices.DeleteFunc(slices.Clone(in.manualRuns), func(saved finishedRun) bool { return saved.panel.RunID == id })
 }
 
+func (in flowIn) scopesManualRuns() bool {
+	return marshal.ManualSafeguardsOptional && (in.hasRun && in.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual ||
+		!in.hasRun && in.manual)
+}
+
+func (in flowIn) otherRunsInTaskList() []finishedRun {
+	if in.scopesManualRuns() {
+		return nil
+	}
+	return in.otherManualRuns()
+}
+
+func (in flowIn) earlierRunsSummary() string {
+	earlier := in.otherManualRuns()
+	if len(earlier) == 0 {
+		return ""
+	}
+	merged := 0
+	for _, saved := range earlier {
+		merged += countTasks(saved.panel.Board.Tasks).merged
+	}
+	return countOf(len(earlier), "earlier run") + " · " + countOf(merged, "task") + " merged"
+}
+
 // flowWork reports building, review and queued work.
 func flowWork(in flowIn) string {
 	work := flowRunWork(in)
-	other := in.otherManualRuns()
+	other := in.otherRunsInTaskList()
 	if len(other) == 0 {
 		return work
 	}
@@ -425,6 +452,9 @@ func flowRunWork(in flowIn) string {
 			text += " · no passing final check"
 		} else if in.run.ManualVerificationCommit != "" {
 			text += " · final check passed"
+		}
+		if in.lastRun && in.scopesManualRuns() {
+			text = "Last run: " + text
 		}
 		return text
 	}
@@ -769,7 +799,8 @@ func flowPlan(in flowIn) vm.Plan {
 		return p
 	}
 	p.Done, p.Active, p.Waiting, p.Total = c.merged, c.working+c.review, c.queued+c.parked, c.total
-	for _, saved := range in.otherManualRuns() {
+	other := in.otherRunsInTaskList()
+	for _, saved := range other {
 		counts := countTasks(saved.panel.Board.Tasks)
 		p.Done += counts.merged
 		p.Active += counts.working + counts.review
@@ -779,7 +810,7 @@ func flowPlan(in flowIn) vm.Plan {
 	if p.Total > 0 {
 		p.Title = countOf(p.Total, "task")
 	}
-	if other := in.otherManualRuns(); len(other) != 0 {
+	if len(other) != 0 {
 		p.Title += fmt.Sprintf(" across %d runs", len(other)+1)
 	}
 	if !b.Run.Started.IsZero() {

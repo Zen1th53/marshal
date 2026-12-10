@@ -715,6 +715,8 @@
   }
   function renderHome(f) {
     setText("now", heroSentence(f));
+    setText("earlier-runs", f.nowLine.earlierRuns);
+    show("earlier-runs", !!f.nowLine.earlierRuns);
     var choice = f.top.chooseWorkMode && settingCapability(f, "work-mode");
     if (changed("choose-work-mode", choice && [choice.revision, choice.values])) {
       var modes = clear($("work-mode-options"));
