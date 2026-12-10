@@ -28,7 +28,18 @@ func (w *Workspace) bindWorkspaceKeys(ctx context.Context, pane, root string) er
 	w.tmuxMu.Lock()
 	target := w.marshalTarget()
 	w.tmuxMu.Unlock()
-	return w.bindKeyTable(ctx, pane, workspaceKeyTable(root), target, "select-window", "-t", target, ";", "send-keys", "-t", target, "F11")
+	table := workspaceKeyTable(root)
+	if err := w.bindKeyTable(ctx, pane, table, target, "select-window", "-t", target, ";", "send-keys", "-t", target, "F11"); err != nil {
+		return err
+	}
+	w.tmuxMu.Lock()
+	chat := w.tmuxActiveWins["marshal-chat"]
+	isChat := chat != nil && chat.paneID == pane
+	w.tmuxMu.Unlock()
+	if isChat {
+		return bindChatEnter(ctx, pane, table, target)
+	}
+	return nil
 }
 
 // bindWorkspaceKeysBestEffort binds the pane's keys but never fails the
@@ -76,6 +87,9 @@ const (
 func (w *Workspace) bindDockKeys(ctx context.Context, chat, board, root string) error {
 	table := dockKeyTable(root)
 	if err := w.bindKeyTable(ctx, chat, table, board, "select-pane", "-t", board); err != nil {
+		return err
+	}
+	if err := bindChatEnter(ctx, chat, table, board); err != nil {
 		return err
 	}
 	return tmux.BindWindowKey(ctx, chat, table, dockToBoard, "select-pane", "-t", board)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/startup"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/viewdata"
 )
@@ -213,7 +214,7 @@ func (w *Workspace) openChatFromBoard(ctx context.Context) {
 	// With no coding CLI at all there is nothing to open: say what every
 	// other place says, not the missing binary of the documented first choice.
 	if ctx.Err() == nil && len(installedNeutralProviders(ctx)) == 0 {
-		w.setOutput(marshal.NoProviderBlocker, true)
+		w.setOutput(startup.NoProviderBlockerFor(marshal.NoProviderBlocker, startup.NoProviderAfterBoard), true)
 		return
 	}
 	keys := w.typing.keys
@@ -307,7 +308,7 @@ func (v boardVisual) firstUseHeaderLine(w int) (string, []headerSpan) {
 		// project contract to accept, or files changed to keep or undo.
 		parts[len(parts)-1] = state(pick("◆", ">"), "needs", "NEEDS YOU")
 	}
-	parts = append(parts, v.inboxHeaderPart())
+	parts = append(parts, v.inboxHeaderPart(v.inboxCount()))
 	parts = append(parts, headerPart{"clock", v.fg("dim", v.now.Format("15:04:05")), ""})
 	// The edition and the project stay longest: they are what this
 	// header is for while no run is open. Provider readiness and host vitals

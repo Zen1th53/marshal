@@ -195,6 +195,30 @@ func (m *Manager) Remove(ctx context.Context, worktree model.Worktree) error {
 	return nil
 }
 
+// RemoveFinished removes a task checkout with no source changes. Like
+// delivery cleanup, it allows ignored files and disposable build caches.
+// The caller must confirm the task's worker has exited.
+func (m *Manager) RemoveFinished(ctx context.Context, worktree model.Worktree) error {
+	state, err := m.Inspect(ctx, worktree.Path)
+	if err != nil {
+		return err
+	}
+	if worktree.Branch != state.Branch {
+		return fmt.Errorf("%w: worktree branch changed", model.ErrConflict)
+	}
+	status, err := m.git(ctx, state.Path, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil {
+		return err
+	}
+	if len(hostgit.SourceStatusChanges(status)) > 0 {
+		return fmt.Errorf("%w: refusing to remove %s", model.ErrDirtyWorktree, state.Path)
+	}
+	if _, err := m.git(ctx, m.repository, "worktree", "remove", "--force", state.Path); err != nil {
+		return fmt.Errorf("remove finished task worktree: %w", err)
+	}
+	return nil
+}
+
 // git runs the manager's git commands with repository hooks disabled. Task
 // worktrees hold worker-written content; creating or reattaching one must
 // not run a post-checkout hook a worker could have configured.

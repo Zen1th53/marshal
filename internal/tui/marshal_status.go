@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -35,7 +36,11 @@ func (w *Workspace) marshalStatus(ctx context.Context) (string, error) {
 			w.setMarshalPanel(panel)
 		}
 	}
-	status := marshalStatusText(panel)
+	var notice string
+	if panel != nil && w.runtime != nil {
+		notice = app.ManualDeliveryNotice(ctx, w.store, w.runtime.ProjectID(), panel.RunID, panel.run)
+	}
+	status := marshalStatusTextWithDelivery(panel, notice)
 	project := w.projectID
 	if w.runtime != nil {
 		project = w.runtime.ProjectID()

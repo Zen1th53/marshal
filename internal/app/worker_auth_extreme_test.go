@@ -27,7 +27,7 @@ func TestWorkerAuthPausesWithoutRetryOrCooldown(t *testing.T) {
 		t.Fatal(err)
 	}
 	message := "first: starting worker\n401 not logged in; missing auth.json\nlast: run codex login"
-	if err := s.pauseWorkerAuth(t.Context(), "par", run.Tasks[0].PlanTaskID, message); err != nil {
+	if err := s.pauseWorkerAuth(t.Context(), "par", run.Tasks[0].PlanTaskID, message, true); err != nil {
 		t.Fatal(err)
 	}
 	run, _, err = s.load(t.Context(), "par")

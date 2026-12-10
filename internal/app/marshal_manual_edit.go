@@ -206,6 +206,7 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		}
 	}
 	checkChanged := false
+	ownerCheck := ""
 	if command := strings.TrimSpace(edit.Check); command != "" {
 		if err := orderText(command, 1000); err != nil {
 			return "", fmt.Errorf("the check %w", err)
@@ -216,9 +217,17 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		if len(proved) == 0 {
 			proved = []string{"the check passes: " + command}
 		}
-		if len(t.Checks) != 1 || t.Checks[0].Command != command || !slices.Equal(t.Checks[0].Criteria, proved) || !slices.Equal(t.Criteria, proved) {
+		// The project's build comes first when the command has no build step.
+		wanted := []marshal.Check{{Command: command, Criteria: slices.Clone(proved)}}
+		if build := projectBuildCheckCommand(ctx, s.Repository); build != "" && !checkHasBuildStep(command) {
+			wanted = append([]marshal.Check{{Command: build, Criteria: slices.Clone(proved)}}, wanted...)
+		}
+		ownerCheck = command
+		if !slices.EqualFunc(t.Checks, wanted, func(a, b marshal.Check) bool {
+			return a.Command == b.Command && slices.Equal(a.Criteria, b.Criteria)
+		}) || !slices.Equal(t.Criteria, proved) {
 			t.Criteria = proved
-			t.Checks = []marshal.Check{{Command: command, Criteria: slices.Clone(proved)}}
+			t.Checks = wanted
 			changed = append(changed, "check")
 			checkChanged = true
 		}
@@ -245,7 +254,11 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		if combined.Plan.Checks == nil {
 			combined.Plan.Checks = make(map[string][]string)
 		}
-		combined.Plan.Checks[taskID] = []string{t.Checks[0].Command}
+		commands := make([]string, 0, len(t.Checks))
+		for _, c := range t.Checks {
+			commands = append(commands, c.Command)
+		}
+		combined.Plan.Checks[taskID] = commands
 	}
 	combined.Plan.State = plan.StateReady
 	if combined.Plan.Graph, err = plan.BuildGraph(combined.Plan.Tasks); err != nil {
@@ -270,7 +283,7 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 	if checkChanged && len(changed) == 1 {
 		// Only the check changed: the hand-in, its acceptance and its review
 		// stay, and no replacement task is made.
-		reply := fmt.Sprintf("%s is now checked with: %s.", taskID, t.Checks[0].Command)
+		reply := fmt.Sprintf("%s is now checked with: %s.", taskID, ownerCheck)
 		switch t.State {
 		case marshal.HandedIn, marshal.Accepted:
 			return reply + " Its hand-in is kept as it is: the merge runs this check when other work was merged first (/marshal merge " + taskID + "), and so does the next build.", nil
@@ -292,7 +305,7 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		}
 	}
 	if checkChanged {
-		reply += " Its check: " + t.Checks[0].Command + "."
+		reply += " Its check: " + ownerCheck + "."
 	}
 	tail := " The next build of it gets this contract"
 	switch t.State {

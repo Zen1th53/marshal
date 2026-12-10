@@ -143,7 +143,7 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 		// Nothing more is required: the owner merges when he wants the work
 		// on his branch, reviews first only if he asks, and may give more
 		// orders meanwhile.
-		next = "Nothing more is needed now. When the owner wants the work on his branch, merge it (" + manualStageCall("merge", result.TaskID) + "); a review first is optional, only if he asks (" + manualStageCall("review", result.TaskID) + ")."
+		next = "When the build finishes, " + app.ManualMergeAction + " (" + manualStageCall("merge", result.TaskID) + "). A review first is optional (" + manualStageCall("review", result.TaskID) + ")."
 	}
 	if !started {
 		if marshal.ManualSafeguardsOptional {
@@ -179,7 +179,7 @@ const manualChatOnlyNote = " It will not appear in this chat by itself: tell the
 // replaced by the command the owner can type.
 func manualOwnerWords(text string) string {
 	text = strings.ReplaceAll(text, manualChatOnlyNote, "")
-	return manualStageCallRE.ReplaceAllString(text, "tell the Marshal, or type $1 on the Board")
+	return manualStageCallRE.ReplaceAllString(text, "tell the Marshal, or type $1")
 }
 
 // manualOrderContext is the owner context a default-edition order runs in

@@ -1442,7 +1442,7 @@ func (w *Workspace) monitorAgent(
 						// The CLI's own failure to start or sign in: a non-zero
 						// exit soon after launch, with its own error output.
 						if snapshot.handle != nil {
-							authExit = cliLaunchAuthFailure(snapshot.provider, snapshot.handle)
+							_, authExit = cliLaunchAuthFailure(agentCtx, snapshot.provider, snapshot.binary, snapshot.env, snapshot.handle)
 						}
 						if !authExit && snapshot.paneID != "" {
 							if paneText, capErr := tmux.CapturePane(agentCtx, snapshot.paneID); capErr == nil && confirmedChatAuthFailure(agentCtx, snapshot.provider, snapshot.binary, snapshot.env, paneText) {
@@ -2586,10 +2586,14 @@ func (t *tmuxTaskDriver) Wait(ctx context.Context, h *driver.Handle) (marshal.Ha
 	}
 
 	hasFailure, failedChecks := failedCheckExits(handin, err)
-	// Only the CLI's own failed launch marks its provider signed out: its exit
-	// and its own short error output. Not the worker's reply, its hand-in
-	// records or its pane.
-	authFailed := cliLaunchAuthFailure(worker, h)
+	// authFailed only reports this task's exit; providerFailed (the CLI's own
+	// sign-in error, or codex confirmed by `codex login status`) alone marks
+	// the provider. Not the worker's reply, its hand-in records or its pane.
+	var launchBinary string
+	if nativeDrv, ok := t.inner.(driver.Native); ok {
+		launchBinary = nativeDrv.Binary
+	}
+	authFailed, providerFailed := cliLaunchAuthFailure(ctx, worker, launchBinary, workerenv.PinWorkerEnv(ctx, worker, nil), h)
 
 	t.w.tmuxMu.Lock()
 	agent, ok := t.w.tmuxActiveWins[agentID]
@@ -2599,9 +2603,9 @@ func (t *tmuxTaskDriver) Wait(ctx context.Context, h *driver.Handle) (marshal.Ha
 	}
 	t.w.tmuxMu.Unlock()
 
-	if authFailed {
+	if providerFailed {
 		t.w.markProviderAuthUnavailable(worker, providerNotSignedInMessage(worker))
-	} else if err == nil && !hasFailure && handin.ResultCommit != "" {
+	} else if !authFailed && err == nil && !hasFailure && handin.ResultCommit != "" {
 		// A launch that ended with a hand-in is the provider answering.
 		t.w.providerAnswered(worker)
 	}
@@ -3035,6 +3039,20 @@ func (w *Workspace) prepareChatHistoryWatch(root string, watch *nativeHistoryWat
 			return true
 		}
 		watch.observeSession = func(tr importer.SessionTranscript) error {
+			w.chat.mu.Lock()
+			nativeCodex := w.chat.watch == watch && w.chat.provider == "codex" &&
+				w.chat.tr != nil && w.chat.tr.SessionID() == tr.SessionID && tr.SessionID != ""
+			pathChanged := nativeCodex && w.chat.historyPath != candidatePath
+			if nativeCodex {
+				w.chat.historyPath = candidatePath
+			}
+			w.chat.mu.Unlock()
+			if nativeCodex {
+				if pathChanged {
+					w.requestRepaint()
+				}
+				return nil
+			}
 			if savedID != "" && tr.SessionID != savedID || savedID == "" && baseline[tr.SessionID] {
 				return nil
 			}

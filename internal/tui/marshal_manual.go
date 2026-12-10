@@ -33,7 +33,7 @@ const manualFreeUsage = `  /marshal plan [<goal>]           Save requirements an
   /marshal tasks [<request>|import]  Generate tasks or import the bound draft
   /marshal build <task>            Build one task and collect its hand-in
   /marshal review <task>           Review one hand-in (optional)
-  /marshal merge <task>            Put the task's work on your branch (accepts it)
+  /marshal merge <task>            ` + app.ManualMergeAction + ` (accepts it)
   /marshal check                   Run the final check (optional)
   /marshal close                   Deliver the run (optional: the last merge delivers)
   /marshal drop <task>             Drop a task in any state but merged; its work is kept

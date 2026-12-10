@@ -48,7 +48,8 @@ type marshalDock struct {
 	chatKeys atomic.Bool
 	// chatSlash is set while the chat's input holds a line that starts with
 	// /marshal: those commands belong to the Board, and the chat's own CLI
-	// answers "Unknown command" to them. The Board says so next to its hint.
+	// answers "Unknown command" to them. Enter then goes to the Board, which
+	// runs the line (chat_slash.go); the Board says so next to its hint.
 	chatSlash atomic.Bool
 	// strip is what the v2 MARSHAL CHAT strip said at the last paint; a
 	// change kicks the dock so the chat's title follows.
@@ -567,7 +568,7 @@ func dockStripFill(s dockStrip, provider string, args []string, qs []usage.Quota
 	if s.provider == "" {
 		s.provider = dockTitleText(provider)
 	}
-	if s.model == "" && s.provider == dockTitleText(provider) {
+	if s.model == "" && s.provider == dockTitleText(provider) && providerWorker(provider) != "codex" {
 		id := chatModelArg(args)
 		if id == "" && read {
 			if q, ok := usage.DispatchQuota(qs, s.provider); ok {

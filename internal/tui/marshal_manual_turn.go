@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -23,6 +24,7 @@ type manualRefusal struct {
 	// started is set when the worker had started and the build stopped
 	// later; otherwise the build never started.
 	started    bool
+	failed     bool
 	dependency bool
 	cause      error
 	at         time.Time
@@ -34,11 +36,22 @@ func (w *Workspace) noteManualRefusal(runID, task string, started bool, err erro
 	if err == nil {
 		return
 	}
-	check := uncheckedProvider(err)
 	message := strings.TrimSpace(err.Error())
 	lower := strings.ToLower(message)
+	var failure *app.ManualBuildFailure
+	failed := errors.As(err, &failure)
+	failureReason := ""
+	if failed {
+		failureReason = failure.Reason
+	} else if marshal.ManualSafeguardsOptional {
+		failureReason, failed = strings.CutPrefix(message, task+" build failed: ")
+	}
+	check := ""
+	if !failed {
+		check = uncheckedProvider(err)
+	}
 	// Execution-host receipts can carry a build outcome as plain text.
-	started = started || strings.HasPrefix(lower, "the worker stopped without changes") ||
+	started = started || failed || strings.HasPrefix(lower, "the worker stopped without changes") ||
 		strings.HasPrefix(lower, "the hand-in of ") && strings.Contains(lower, " was not kept")
 	var admission *app.DispatchAdmissionError
 	dependency := (errors.As(err, &admission) && admission.Admission.Code == app.AdmissionDependencyUnmerged) ||
@@ -50,9 +63,12 @@ func (w *Workspace) noteManualRefusal(runID, task string, started bool, err erro
 			reason = detail
 		}
 	}
+	if failed {
+		reason = w.redactedLabel(redaction.Private(firstLine(failureReason)))
+	}
 	w.manualRefused.Store(&manualRefusal{
 		runID: runID, task: task, reason: reason, check: check, started: started,
-		dependency: dependency, cause: err, at: time.Now(),
+		failed: failed, dependency: dependency, cause: err, at: time.Now(),
 	})
 	if check != "" {
 		w.firstUse.mu.Lock()
@@ -60,7 +76,13 @@ func (w *Workspace) noteManualRefusal(runID, task string, started bool, err erro
 		w.firstUse.mu.Unlock()
 	}
 	w.logTUIError("Manual build "+task, err)
-	if started {
+	if failed {
+		// A recorded return already supplies the Activity row. Text-only
+		// receipts come from an execution host that handled the outcome.
+		if failure != nil && !failure.Recorded {
+			w.RecordActivity(task + " build failed: " + reason)
+		}
+	} else if started {
 		// A build that ran and whose hand-in was not kept says why where
 		// the owner reads, not only in the log.
 		w.RecordActivity(task + " build ended without a kept hand-in: " + strings.Join(strings.Fields(message), " "))
@@ -98,6 +120,13 @@ type manualTurn struct {
 	runID, task, step string
 	refused, check    string
 	stopped           bool
+	failed            bool
+	// broken is the one line "order-N does not compile: ..." when the
+	// task's hand-in failed Marshal's own build gate: no merge is offered.
+	broken string
+	// buildNote is the gate's line that does not refuse the merge (could not
+	// check that it compiles, or the project did not build before either).
+	buildNote string
 	// built marks a merge step on a hand-in nobody reviewed (default
 	// edition): the merge accepts and delivers it.
 	built        bool
@@ -113,7 +142,19 @@ type manualTurn struct {
 
 // ask is the From-you line for the step.
 func (t *manualTurn) ask() string {
+	line := t.askBase()
+	if t.buildNote != "" && t.broken == "" {
+		line += "; " + t.buildNote
+	}
+	return line
+}
+
+func (t *manualTurn) askBase() string {
 	switch {
+	case t.broken != "":
+		return t.broken
+	case t.failed:
+		return t.task + " build failed: " + t.refused
 	case t.refused != "" && t.stopped:
 		return t.task + " build ended without a result: " + t.refused
 	case t.refused != "":
@@ -123,13 +164,13 @@ func (t *manualTurn) ask() string {
 	case t.step == "review":
 		return t.task + " is built: review it"
 	case t.step == "merge" && t.reviewAdvice:
-		return t.task + " review advises changes: merge it as built or build it again"
+		return t.task + " review advises changes: " + t.mergeAction() + ", or build it again"
 	case t.step == "merge" && t.built:
-		if t.otherOpen {
-			return t.task + " is built: merge it into the run's integration branch (a review first is optional)"
-		}
-		return t.task + " is built: merge it to put it on your branch (a review first is optional)"
+		return t.task + " is built: " + t.mergeAction() + " (a review first is optional)"
 	case t.step == "merge":
+		if marshal.ManualSafeguardsOptional {
+			return t.task + " is accepted: " + t.mergeAction()
+		}
 		return t.task + " is accepted: merge it"
 	case t.step == "check":
 		return "every task is merged: run the final check"
@@ -137,8 +178,18 @@ func (t *manualTurn) ask() string {
 	return "every task is merged: close the run to deliver it"
 }
 
+func (t *manualTurn) mergeAction() string {
+	if t.otherOpen {
+		return app.ManualMergeAction + " (delivery follows the last task's merge)"
+	}
+	return app.ManualMergeAction
+}
+
 // label is y's action for the step.
 func (t *manualTurn) label() string {
+	if t.broken != "" {
+		return "send back or drop " + t.task
+	}
 	if t.task == "" {
 		if t.step == "check" {
 			return "run the final check"
@@ -150,11 +201,20 @@ func (t *manualTurn) label() string {
 
 // waiting is the task row's reason while the step is the owner's.
 func (t *manualTurn) waiting() string {
+	if t.broken != "" {
+		return t.ask() + ": " + marshal.DoesNotCompileAction(t.task)
+	}
+	if t.failed {
+		return t.ask()
+	}
 	if t.refused != "" && t.stopped {
 		return "build ended without a result: " + t.refused + " · y builds it again"
 	}
 	if t.refused != "" {
 		return "build did not start: " + t.refused
+	}
+	if t.step == "merge" && marshal.ManualSafeguardsOptional {
+		return "waits for you: " + t.mergeAction() + " (y, or tell the Marshal)"
 	}
 	return "waits for you: " + t.label() + " (y, or tell the Marshal)"
 }
@@ -273,13 +333,20 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		}
 		return turn
 	}
+	if turn.task != "" && (turn.step == "merge" || turn.step == "review") {
+		for _, t := range run.Tasks {
+			if t.PlanTaskID == turn.task {
+				turn.broken, turn.buildNote = t.DoesNotCompile(), t.BuildNoteLine()
+			}
+		}
+	}
 	if r := w.manualRefused.Load(); r != nil && turn.step == "build" && r.runID == runID && r.task == turn.task {
 		if r.dependency {
 			// The selected build is ready, so its earlier dependency refusal is settled.
 			w.manualRefused.CompareAndSwap(r, nil)
 			return turn
 		}
-		turn.refused, turn.check, turn.stopped = r.reason, r.check, r.started
+		turn.refused, turn.check, turn.stopped, turn.failed = r.reason, r.check, r.started, r.failed
 		if r.check != "" {
 			// A check made since (y, Providers or /harness verify) lets the
 			// build start: the refusal no longer applies.
@@ -301,7 +368,7 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 var manualBuildStartWait = 45 * time.Second
 
 func manualBuildStartedReply(taskID string) string {
-	return "A worker is building " + taskID + " now; its result appears in the Activity and on the Board." + manualChatOnlyNote + " When the owner wants the work on his branch, merge it (" + manualStageCall("merge", taskID) + "); a review first is optional, only if he asks."
+	return "A worker is building " + taskID + " now; its result appears in the Activity and on the Board." + manualChatOnlyNote + " When the build finishes, " + app.ManualMergeAction + " (" + manualStageCall("merge", taskID) + "). A review first is optional."
 }
 
 func manualChatBuildReply(task string, started bool) string {
@@ -374,6 +441,12 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 			reply, err = "Manual build of "+task+" stopped.", nil
 		}
 		if err != nil {
+			var failure *app.ManualBuildFailure
+			if errors.As(err, &failure) {
+				// runManualRunStage already handled this build outcome.
+				done <- err
+				return
+			}
 			began := false
 			select {
 			case <-up:
@@ -481,9 +554,23 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 		return nil
 	}
 	if turn := in.manualTurn; turn != nil && turn.task == t.ID {
-		return &vm.Waiting{Code: vm.WaitOwner, Label: turn.waiting(), Source: "run", Inspect: "/marshal " + turn.step + " " + t.ID}
+		inspect := "/marshal " + turn.step + " " + t.ID
+		if turn.broken != "" {
+			inspect = "" // nothing to merge: send it back or drop it
+		}
+		return &vm.Waiting{Code: vm.WaitOwner, Label: turn.waiting(), Source: "run", Inspect: inspect}
+	}
+	if t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted {
+		for _, rt := range in.run.Tasks {
+			if rt.PlanTaskID == t.ID && rt.DoesNotCompile() != "" {
+				return &vm.Waiting{Code: vm.WaitOwner, Label: rt.DoesNotCompile() + ": " + marshal.DoesNotCompileAction(t.ID), Source: "run"}
+			}
+		}
 	}
 	if stop := in.manualStop; stop != nil && stop.task == t.ID && (t.State == boardmodel.TaskQueued || t.State == boardmodel.TaskRework) {
+		if stop.failed {
+			return &vm.Waiting{Code: vm.WaitOwner, Label: t.ID + " build failed: " + stop.reason, Source: "run"}
+		}
 		return &vm.Waiting{Code: vm.WaitOwner, Label: "build ended without a result: " + stop.reason, Source: "run", Inspect: "/marshal build " + t.ID}
 	}
 	step := ""
@@ -509,6 +596,9 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 		return nil
 	}
 	label := "waits for you: " + step + " " + t.ID + " (tell the Marshal, or /marshal " + step + " " + t.ID + ")"
+	if step == "merge" && marshal.ManualSafeguardsOptional {
+		label = "waits for you: " + app.ManualMergeAction + " (tell the Marshal, or /marshal merge " + t.ID + ")"
+	}
 	if note := manualHandInNote(in.run, t.ID); note != "" && step != "build" {
 		// A hand-in the worker could not test, or with nothing in it, is
 		// not shown as plainly built.
@@ -521,6 +611,12 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 func manualHandInNote(run marshal.Run, task string) string {
 	for _, t := range run.Tasks {
 		if t.PlanTaskID == task {
+			if n := t.BuildNoteLine(); n != "" {
+				if t.HandInNote == "" {
+					return n
+				}
+				return t.HandInNote + "; " + n
+			}
 			return t.HandInNote
 		}
 	}
@@ -531,6 +627,11 @@ func manualHandInNote(run marshal.Run, task string) string {
 // owner could type on the Board.
 func (w *Workspace) runManualTurn(ctx context.Context, t *manualTurn) {
 	if t == nil {
+		return
+	}
+	if t.broken != "" {
+		// Nothing to merge: say the same line again instead of a command.
+		w.RecordActivity(t.ask() + ": " + marshal.DoesNotCompileAction(t.task))
 		return
 	}
 	var args []string

@@ -144,24 +144,24 @@ func swapSummary(path string) string {
 	return strings.Join(parts, " + ")
 }
 
-// storageSummary lists the whole disks under /sys/block, grouped by model
-// and size: "2 × Lexar NM610 PRO 2.0 TB NVMe".
+// storageSummary lists whole-disk capacities from /sys/block. NVMe disks
+// can be grouped by model and size; other disks are named by block device.
 func storageSummary(dir string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ""
 	}
-	type disk struct{ model, size, bus string }
+	type disk struct{ model, size, label string }
 	count := map[disk]int{}
 	var order []disk
 	for _, e := range entries {
 		name := e.Name()
-		bus := ""
+		label := ""
 		switch {
 		case strings.HasPrefix(name, "nvme"):
-			bus = "NVMe"
+			label = "NVMe"
 		case strings.HasPrefix(name, "sd"), strings.HasPrefix(name, "vd"):
-			bus = "disk"
+			label = "capacity (" + name + ")"
 		default:
 			continue
 		}
@@ -178,7 +178,7 @@ func storageSummary(dir string) string {
 		if bytes == 0 {
 			continue
 		}
-		d := disk{model, decimalSize(bytes), bus}
+		d := disk{model, decimalSize(bytes), label}
 		if count[d] == 0 {
 			order = append(order, d)
 		}
@@ -186,7 +186,7 @@ func storageSummary(dir string) string {
 	}
 	var parts []string
 	for _, d := range order {
-		s := strings.TrimSpace(d.model + " " + d.size + " " + d.bus)
+		s := strings.TrimSpace(d.model + " " + d.size + " " + d.label)
 		if n := count[d]; n > 1 {
 			s = fmt.Sprintf("%d × %s", n, s)
 		}

@@ -53,13 +53,15 @@ func classifyProviderLimit(err error, handin marshal.HandIn, h *driver.Handle) (
 }
 
 func classifyProviderLimitAt(err error, handin marshal.HandIn, h *driver.Handle, now time.Time) (bool, string, time.Duration) {
-	fullText, failed := workerFailureText(err, handin, h)
+	// Detection reads the raw text; every reason that is kept is masked.
+	fullText, failed := workerFailureTextFrom(err, handin, h, true)
 	if isProviderAuthFailure(fullText) {
 		return false, "", 0
 	}
 	lower := strings.ToLower(fullText)
 	if failed && providerLimitFallback && strings.Contains(lower, "worker stalled: no output or worktree change for ") {
-		for _, line := range strings.Split(fullText, "\n") {
+		maskedText, _ := workerFailureTextFrom(err, handin, h, false)
+		for _, line := range strings.Split(maskedText, "\n") {
 			if i := strings.Index(strings.ToLower(line), "worker stalled: no output or worktree change for "); i >= 0 {
 				return true, redactWorkerDiagnostic(strings.TrimSpace(line[i:])), 0
 			}
@@ -81,7 +83,8 @@ func classifyProviderLimitAt(err error, handin marshal.HandIn, h *driver.Handle,
 		return false, "", 0
 	}
 
-	reason := extractLimitReason(limitText)
+	maskedFull, _ := workerFailureTextFrom(err, handin, h, false)
+	reason := extractLimitReason(providerLimitText(maskedFull))
 	if limitErr != nil && !limitErr.resetAt.IsZero() {
 		return true, reason, max(limitErr.resetAt.Sub(now), 0)
 	}

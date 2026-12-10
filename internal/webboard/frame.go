@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
@@ -29,8 +30,9 @@ const Version = 1
 // Frame is one Board frame as the browser reads it. Times are RFC 3339 with
 // their zone ("" when unknown), durations whole seconds (0 when unknown).
 type Frame struct {
-	SettingsActions  *SettingsState                  `json:"settingsActions,omitempty"`
-	MarshalModelRule *settingscatalog.ModelInputRule `json:"marshalModelRule,omitempty"`
+	SettingsActions   *SettingsState                  `json:"settingsActions,omitempty"`
+	MarshalModelRule  *settingscatalog.ModelInputRule `json:"marshalModelRule,omitempty"`
+	ManualMergeAction string                          `json:"manualMergeAction,omitempty"`
 	// Review is the architecture review the Architecture section embeds:
 	// its key and read-only flag, never its address. Absent when none is live.
 	Review       *ReviewInfo            `json:"review,omitempty"`
@@ -639,6 +641,9 @@ func FromBoard(b vm.Board) Frame {
 	if settingscatalog.EditionLabel == "default" && f.Top.WorkMode == string(marshal.WorkModeManual) {
 		rule := settingscatalog.MarshalModelInputRule()
 		f.MarshalModelRule = &rule
+	}
+	if marshal.ManualSafeguardsOptional {
+		f.ManualMergeAction = app.ManualMergeAction
 	}
 	for _, s := range b.Plan.Stages {
 		f.Plan.Stages = append(f.Plan.Stages, Stage{Name: s.Name, State: s.State, Note: s.Note, ReviewReady: s.ReviewReady})

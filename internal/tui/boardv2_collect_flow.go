@@ -37,11 +37,16 @@ func (w *Workspace) collectV2Flow(b *vm.Board) string {
 	b.Plan = flowPlan(in)
 	b.Lanes = flowLanes(in)
 	b.Tasks = flowTasks(in)
-	for _, saved := range in.otherRunsInTaskList() {
+	for _, saved := range in.otherManualRuns() {
 		p := saved.panel
 		other := flowIn{now: in.now, hasRun: true, run: p.run}
 		other.v.board = p.Board
-		for _, task := range flowTasks(other) {
+		tasks := flowTasks(other)
+		if in.scopesManualRuns() {
+			b.EarlierRuns = append(b.EarlierRuns, vm.RunTasks{ID: p.RunID, Tasks: tasks})
+			continue
+		}
+		for _, task := range tasks {
 			task.ID = p.RunID + "/" + task.ID
 			task.Title += " (" + p.RunID + ")"
 			b.Tasks = append(b.Tasks, task)
@@ -76,12 +81,7 @@ func (w *Workspace) flowInputs() flowIn {
 	}
 	in.chatStartFailed = w.marshalMCPLaunchFailure() != ""
 	in.plannerError = w.plannerPaneError()
-	p := w.currentFlowPanel(state)
-	if p != nil && planningFailedForNoGoal(p) && state.Goal.ID != "" && state.Goal.Confirmation != model.ConfirmationCancelled {
-		// That run was asked for before the goal existed; the goal (and
-		// any plan made for it) is what Home shows now.
-		p = nil
-	}
+	p := w.workFlowPanel(state)
 	in.hasRun = p != nil
 	if p == nil {
 		p = &MarshalPanel{}
@@ -96,7 +96,7 @@ func (w *Workspace) flowInputs() flowIn {
 	}
 	in.lastRun = closedManualFlowPanel(p)
 	v := w.stopVisual(p)
-	v.board.ManualReviewing = w.runningManualReviews(p)
+	v.board = w.boardWithLiveReviews(p)
 	v.now = in.now
 	v.board.Inbox = w.boardInbox()
 	v.gates = w.ownerGates(p)
@@ -161,7 +161,7 @@ func (w *Workspace) flowInputs() flowIn {
 	// the top bar's Marshal segment: the live chat window and its probe.
 	mi := w.v2MarshalModelIn(in.now)
 	if prov := mi.marshalProvider(); prov != "" {
-		in.marshalProvider, in.marshalModel = prov, mi.marshalModel(prov)
+		in.marshalProvider, in.marshalModel = prov, mi.marshalModelLabel(prov)
 		in.stepsModel = marshalModelLabel(prov, in.marshalModel)
 	}
 	in.chatBlocked, in.chatWaiting = w.chatDecisions()
@@ -190,7 +190,19 @@ func (w *Workspace) flowInputs() flowIn {
 			in.v.board.Inbox = inbox
 		}
 	}
+	if manualUnverifiedDelivery(in.run) && w.runtime != nil {
+		in.deliveryNotice = app.ManualDeliveryNotice(w.workers.context(), w.store, w.runtime.ProjectID(), in.panel.RunID, in.run)
+	}
 	return in
+}
+
+func (w *Workspace) workFlowPanel(state UIState) *MarshalPanel {
+	p := w.currentFlowPanel(state)
+	if p != nil && planningFailedForNoGoal(p) && state.Goal.ID != "" && state.Goal.Confirmation != model.ConfirmationCancelled {
+		// A new goal supersedes a planning attempt made before it existed.
+		return nil
+	}
+	return p
 }
 
 // A closed Manual run can still be the last published panel when the next

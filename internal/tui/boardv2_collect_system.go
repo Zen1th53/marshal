@@ -17,7 +17,7 @@ func (w *Workspace) collectV2System(b *vm.Board) {
 		if pct, ok := snap.cpuBusy(); ok {
 			s.CPUPct = int(math.Round(pct))
 		}
-		if last, ok := snap.latest(); ok && last.MemTotalBytesKnown && last.MemAvailableBytesKnown && last.MemTotalBytes > 0 {
+		if last, ok := snap.memorySample(); ok {
 			s.MemPct = int(math.Round(float64(last.MemTotalBytes-last.MemAvailableBytes) / float64(last.MemTotalBytes) * 100))
 		}
 		c := snap.chip()

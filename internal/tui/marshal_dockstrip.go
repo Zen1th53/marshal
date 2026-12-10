@@ -32,7 +32,7 @@ type dockStrip struct {
 func dockStripOf(b vm.Board) dockStrip {
 	s := dockStrip{
 		provider: dockTitleText(b.Marshal.Provider),
-		model:    dockStripText(b.Marshal.Model),
+		model:    dockStripText(marshalModelWords(b.Marshal.Model, b.Marshal.ModelDefault)),
 		effort:   dockTitleText(b.Marshal.Effort),
 		stage:    dockStripText(b.Chat.Stage),
 		answered: b.Chat.Answered,

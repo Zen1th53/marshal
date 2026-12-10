@@ -262,6 +262,7 @@ func prepareMarshalLaunchFor(provider, root string, args []string, protocol stri
 	args = denyMarshalStateFiles(provider, args)
 	args = marshalChatEffortArgs(provider, root, args, "")
 	args = marshalChatViewArgs(provider, root, args)
+	args = marshalChatUpdateArgs(provider, root, args)
 	if channel != injectMarshalDir {
 		updated, _, err := applyBriefing(provider, root, args, protocol, channel)
 		if err != nil {

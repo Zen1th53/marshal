@@ -16,6 +16,9 @@ func HandInNote(task Task, h HandIn) string {
 	for _, d := range h.PermissionDenials {
 		notes = append(notes, "worker could not run: "+strings.TrimPrefix(d, "Bash: ")+" (permission)")
 	}
+	if len(h.SkippedBuildOutputs) > 0 {
+		notes = append(notes, "build output left by the worker was not recorded: "+strings.Join(h.SkippedBuildOutputs, ", "))
+	}
 	if strings.TrimSpace(h.Diff) == "" && len(h.FilesTouched) == 0 {
 		notes = append(notes, "no changes handed in")
 	}
@@ -44,13 +47,41 @@ func JSONInner(text string) string {
 // command, as typed or JSON-encoded in a tool call, or in the masked form a
 // Manual hand-in stores.
 func workerRan(reported []CommandRecord, command string) bool {
+	for _, r := range reported {
+		if matchesWorkerCommand(r.Command, command) {
+			return true
+		}
+	}
+	return false
+}
+
+// DeniedCheck returns the recorded CLI denial for an approved check.
+func DeniedCheck(denials []string, command string) string {
+	command = strings.Join(strings.Fields(command), " ")
+	if command == "" {
+		return ""
+	}
+	for _, denial := range denials {
+		denied, ok := strings.CutPrefix(denial, "Bash: ")
+		if !ok || denied == "[command] …" {
+			continue
+		}
+		// Manual CLIs can store only an executable and subcommands.
+		if matchesWorkerCommand(denied, command) ||
+			denied == DisplayDeniedCommand(command, "") ||
+			denied == DisplayDeniedCommand(command, command) {
+			return denial
+		}
+	}
+	return ""
+}
+
+func matchesWorkerCommand(record, command string) bool {
 	masked := redaction.Private(command)
 	forms := []string{command, JSONInner(command), masked, JSONInner(masked)}
-	for _, r := range reported {
-		for _, f := range forms {
-			if strings.Contains(r.Command, f) {
-				return true
-			}
+	for _, f := range forms {
+		if strings.Contains(record, f) {
+			return true
 		}
 	}
 	return false

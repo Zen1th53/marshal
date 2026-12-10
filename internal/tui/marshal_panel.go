@@ -128,6 +128,10 @@ func marshalBudgetText(p *MarshalPanel) string {
 
 // marshalStatusText is the plain-text form of the panel for /marshal status.
 func marshalStatusText(p *MarshalPanel) string {
+	return marshalStatusTextWithDelivery(p, "")
+}
+
+func marshalStatusTextWithDelivery(p *MarshalPanel, notice string) string {
 	if p == nil {
 		return "No Marshal run. Start one with /marshal <goal>."
 	}
@@ -137,7 +141,7 @@ func marshalStatusText(p *MarshalPanel) string {
 	if manualDeliveryShown(in) {
 		b.WriteString(flowWork(in) + "\n")
 		if manualUnverifiedDelivery(p.run) {
-			b.WriteString(manualVerifyDelivered + "\n")
+			b.WriteString(firstSet(notice, manualVerifyDelivered) + "\n")
 		}
 	}
 	for _, t := range p.Tasks {

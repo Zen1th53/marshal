@@ -63,7 +63,7 @@ func (s hostSnapshot) vitalsKey() string {
 		cpu = strconv.Itoa(int(math.Round(pct)))
 	}
 	ram := "-"
-	if last, ok := s.latest(); ok && last.MemTotalBytesKnown && last.MemAvailableBytesKnown && last.MemTotalBytes > 0 {
+	if last, ok := s.memorySample(); ok {
 		ram = strconv.Itoa(int(math.Round(float64(last.MemTotalBytes-last.MemAvailableBytes) / float64(last.MemTotalBytes) * 100)))
 	}
 	c := s.chip()
@@ -282,15 +282,19 @@ func (v boardVisual) hostTop(s hostSnapshot, w int) []string {
 	if f.MaxGHz > 0 {
 		cpu = joinNonEmpty(" · ", cpu, fmt.Sprintf("max %.1f GHz", f.MaxGHz))
 	}
-	out = append(out, v.kv("CPU", firstNonEmpty(cpu, "—"), w))
-	mem := "—"
-	if last.MemTotalBytesKnown {
+	busy := "n/a"
+	if pct, ok := s.cpuBusy(); ok {
+		busy = fmt.Sprintf("%.0f%% busy", pct)
+	}
+	out = append(out, v.kv("CPU", joinNonEmpty(" · ", cpu, busy), w))
+	mem := "n/a"
+	if last.MemTotalBytesKnown && last.MemTotalBytes > 0 {
 		mem = fmt.Sprintf("%.0f GiB", gibF(last.MemTotalBytes))
 		swap := firstNonEmpty(f.Swap, "none")
 		mem += " · swap: " + swap
 	}
 	out = append(out, v.kv("memory", mem, w))
-	gpu := "none seen"
+	gpu := firstNonEmpty(last.GPUModelName, "none seen")
 	if len(last.GPUs) > 0 {
 		g := last.GPUs[0]
 		gpu = fmt.Sprintf("%s %.0f GB", g.Name, gibF(g.MemoryTotalBytes))
@@ -299,7 +303,11 @@ func (v boardVisual) hostTop(s hostSnapshot, w int) []string {
 		}
 	}
 	out = append(out, v.kv("GPU", gpu, w))
-	out = append(out, v.kv("storage", firstNonEmpty(f.Storage, "—"), w))
+	storage := firstNonEmpty(f.Storage, "—")
+	if disk, ok := s.root(); f.Storage == "" && ok && disk.MountPoint == hostwatch.DarwinDataVolume {
+		storage = fmt.Sprintf("Data volume · %.0f GB", float64(disk.TotalBytes)/1e9)
+	}
+	out = append(out, v.kv("storage", storage, w))
 	state := v.fg("merged", "watching")
 	if s.Active[ruleThermal] {
 		state = v.fg("failed", "thermal guard ACTIVE")
@@ -411,9 +419,9 @@ func commas(n int64) string {
 }
 
 func (v boardVisual) hostMem(s hostSnapshot, w int) []string {
-	last, ok := s.latest()
-	if !ok || !last.MemTotalBytesKnown || !last.MemAvailableBytesKnown {
-		return []string{v.title("MEMORY", "not readable", false, w)}
+	last, ok := s.memorySample()
+	if !ok {
+		return []string{v.title("MEMORY", "n/a", false, w)}
 	}
 	total, avail := gibF(last.MemTotalBytes), gibF(last.MemAvailableBytes)
 	used := total - avail
@@ -433,7 +441,7 @@ func (v boardVisual) hostMem(s hostSnapshot, w int) []string {
 		cache = fmt.Sprintf("%.0f GiB", gibF(last.MemCachedBytes))
 	}
 	out = append(out, v.kv("page cache", cache, w))
-	pressure := "—"
+	pressure := firstNonEmpty(last.MemoryPressure, "—")
 	if last.MemPressureSomeKnown {
 		pressure = fmt.Sprintf("some %.2f · full %.2f", last.MemPressureSomeAvg10Percent, last.MemPressureFullAvg10Percent)
 		col := "merged"
@@ -456,7 +464,11 @@ func (v boardVisual) hostDisk(s hostSnapshot, w int) []string {
 	}
 	pct := float64(r.UsedBytes) / float64(r.TotalBytes) * 100
 	free := float64(r.FreeBytes) / 1e9
-	out := []string{v.title("DISK", fmt.Sprintf("/ %.0f%% used · %.0f GB free", pct, free), false, w)}
+	mount := r.MountPoint
+	if mount == hostwatch.DarwinDataVolume {
+		mount = "Data"
+	}
+	out := []string{v.title("DISK", fmt.Sprintf("%s %.0f%% used · %.0f GB free", mount, pct, free), false, w)}
 	thr := s.Policy.DiskFreeThresholdBytes(r.TotalBytes)
 	col := "merged"
 	switch {
@@ -469,7 +481,7 @@ func (v boardVisual) hostDisk(s hostSnapshot, w int) []string {
 	if r.FreeBytes < 2*thr {
 		suffix = v.fg("waiting", suffix)
 	}
-	out = append(out, v.gauge(PadCell("/", 8), float64(r.UsedBytes), float64(r.TotalBytes), col, nil, suffix, w))
+	out = append(out, v.gauge(PadCell(mount, 8), float64(r.UsedBytes), float64(r.TotalBytes), col, nil, suffix, w))
 	cache := "measuring"
 	if s.GoCache.Known {
 		cache = fmt.Sprintf("%.0f GB", float64(s.GoCache.Bytes)/1e9)
@@ -501,6 +513,9 @@ func (v boardVisual) hostDisk(s hostSnapshot, w int) []string {
 
 func (v boardVisual) hostGPU(s hostSnapshot, w int) []string {
 	last, _ := s.latest()
+	if last.GPUModelName != "" {
+		return []string{v.title("GPU", last.GPUModelName, false, w)}
+	}
 	if len(last.GPUs) == 0 {
 		return []string{v.title("GPU", "none seen · nvidia-smi absent or no NVIDIA GPU", false, w)}
 	}
@@ -516,10 +531,13 @@ func (v boardVisual) hostGPU(s hostSnapshot, w int) []string {
 func (v boardVisual) hostNet(s hostSnapshot, w int) []string {
 	last, _ := s.latest()
 	iface := firstNonEmpty(last.NetInterface, s.Facts.Iface)
-	if iface == "" || !last.NetRxBytesKnown {
+	if iface == "" {
 		return []string{v.title("NETWORK", "no default route", false, w)}
 	}
 	out := []string{v.title("NETWORK", strings.TrimSpace(iface+" "+s.Facts.IP), false, w)}
+	if !last.NetRxBytesKnown {
+		return out
+	}
 	if s.Net.Known {
 		label := "today"
 		day := time.Date(s.Net.Since.Year(), s.Net.Since.Month(), s.Net.Since.Day(), 0, 0, 0, 0, s.Net.Since.Location())
@@ -586,11 +604,11 @@ func (s hostSnapshot) policyRows() []hostPolicyRow {
 	rows = append(rows, disk)
 
 	mem := hostPolicyRow{rule: memRuleText(p, last, ok), action: "notice in footer and log"}
-	if ok && last.MemAvailableBytesKnown {
+	if _, known := s.memorySample(); known {
 		mem.state = state(ruleMemory, false)
 		mem.now = fmt.Sprintf("%.1f GiB", gibF(last.MemAvailableBytes))
 	} else {
-		mem = unknown(mem)
+		mem.state, mem.now = "n/a", "n/a"
 	}
 	rows = append(rows, mem)
 

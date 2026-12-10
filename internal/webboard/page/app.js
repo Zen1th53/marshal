@@ -277,6 +277,7 @@
     var caps = (frame.settingsActions || {}).capabilities || [];
     var m = /^\/marshal (build|review|merge) (.+)$/.exec(w.inspect || "");
     if (!m || m[2] !== task || !caps.some(function (c) { return c.op === "manual/" + m[1] && c.taskId === task; })) return "";
+    if (m[1] === "merge" && frame.manualMergeAction) return sentence(frame.manualMergeAction);
     var action = {build: "Build", review: "Review", merge: "Integrate"}[m[1]];
     return "Choose " + action + " " + task;
   }
@@ -662,7 +663,8 @@
     var accept = !!n.architecturePending;
     var architectureAction = accept || !!(f.decision && f.decision.kind === "architecture" && !asked);
     var needs = !n.fromYouOK || !!f.decision || !!f.paused || accept;
-    var you = n.fromYouOK && accept ? "Accept the architecture" : pageTurn(n.fromYou) || "nothing";
+    var you = n.fromYouOK && accept ? "Accept the architecture" :
+      pageTurn(n.fromYou === n.verificationNext ? "" : n.fromYou) || "nothing";
     setText("you", you);
     pill.className = "pill" + (needs || asked ? " act" : "");
     var rt = retryTask(f);
@@ -770,7 +772,8 @@
           ". What next? Tell the Marshal below.");
       } else if (f.nowLine.manualDelivered) {
         var next = f.nowLine.verificationNext;
-        emptyBox("home-empty", "Delivered", f.nowLine.work + "." + (next ? " " + next + "." : ""));
+        if (next) emptyBox("home-empty", "Delivery", next);
+        else emptyBox("home-empty", "Delivered", f.nowLine.work + ".");
       } else emptyBox("home-empty", "Finished" + (f.top.run ? ": " + runLabel(f.top.run) : ""),
         plural(f.tasks.length ? f.tasks.filter(function (t) { return t.state === "merged"; }).length : p.done, "task") + " " + completionWord(f) + (cancelled ?", " + cancelled + " cancelled" : ", none failed") +
         ". What next? Tell the Marshal below; the run's own branch and its final review are in the terminal Board.");
@@ -3590,7 +3593,10 @@
       box.appendChild(goal);
     }
     caps.forEach(function (c) {
-      var button = el("button", "ghost", c.op === "manual/build.skip-tests" && c.taskId ? "Build " + c.taskId + " without tests" : labels[c.op] + (c.taskId ? " " + c.taskId : "")); button.type = "button";
+      var label = labels[c.op] + (c.taskId ? " " + c.taskId : "");
+      if (c.op === "manual/build.skip-tests" && c.taskId) label = "Build " + c.taskId + " without tests";
+      if (c.op === "manual/merge" && f.manualMergeAction) label = c.taskId + " · " + f.manualMergeAction;
+      var button = el("button", "ghost", label); button.type = "button";
       button.onclick = function () {
         var payload = {};
         if (c.op === "manual/goal") {
@@ -3818,7 +3824,8 @@
       "manual/use-plan": "Use the approved plan for this run",
       "manual/build": "Build " + task, "manual/build.skip-tests": "Build " + task + " without tests",
       "manual/review": "Review " + task, "manual/accept-unreviewed": "Accept " + task + " without review",
-      "manual/merge": "Integrate " + task, "manual/check": "Run the final check", "manual/close": "Deliver the run",
+      "manual/merge": frame.manualMergeAction ? "For " + task + ", " + frame.manualMergeAction : "Integrate " + task,
+      "manual/check": "Run the final check", "manual/close": "Deliver the run",
       "team/provider.verify": "Recheck " + id, "team/provider.route-around": "Move pending tasks away from " + id,
       "team/provider.signin.start": "Open the sign-in window for " + id,
       "team/session.import.request": "Request access to this earlier session",

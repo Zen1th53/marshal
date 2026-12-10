@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tmux"
@@ -12,10 +13,10 @@ import (
 
 // Quitting ends the tmux session MARSHAL made (endOwnedSession): every
 // worker, the Marshal chat and every other terminal attached to it. While
-// work runs, while a run is open (it waits for the owner's next step),
-// while the Marshal chat or a provider session is open, or while another
-// terminal shows this Board, q therefore asks first and offers detaching
-// this terminal instead, which leaves everything running. s there only asks
+// work runs, q asks first and offers detaching this terminal instead, which
+// leaves everything running. With nothing running, detach is not offered:
+// q asks once (naming what is open, a run, the chat, a provider session or
+// another terminal, which quitting closes) and a deliberate Enter quits. s there only asks
 // again: Enter, pressed on its own a moment later, stops everything
 // (board_typing.go), so a typed word holding "qs" stops nothing. With no
 // open run, nothing open and no other terminal, q read from the terminal
@@ -88,7 +89,11 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 	}
 	switch kind {
 	case quitAskQuit:
-		return "Quit Marshal? Wait a moment, then ⏎ quits · any other key stays. Nothing is running."
+		note := "Nothing is running. Marshal stops and nothing is left running."
+		if h.any() {
+			note = "Nothing is running. " + strings.TrimSuffix(what, ".") + "; quitting closes it. Marshal stops and nothing is left running."
+		}
+		return "Quit Marshal? Wait a moment, then ⏎ quits · any other key stays. " + note
 	case quitAskStopSure:
 		return stopEverythingAsk
 	case quitAskStop:
@@ -138,10 +143,14 @@ func (w *Workspace) requestQuitKey(ctx context.Context, event KeyEvent) {
 // lost and arm is unset.
 func (w *Workspace) askQuit(ctx context.Context, arm keyArm) {
 	h := quitHold{working: w.workRunning(), openRun: w.runOpen(), sessions: w.openProviderSessions(), others: w.otherClients(ctx), chat: w.v2LiveChat().Live}
-	if !h.any() {
-		if !arm.armed {
+	if !h.working {
+		// Nothing runs: detach is not offered; one confirmation quits.
+		if !h.any() && !arm.armed {
 			w.requestExit()
 			return
+		}
+		if !arm.armed {
+			arm = keyArm{armed: true, at: time.Now(), keys: w.typing.keys}
 		}
 		w.openQuitAsk(ctx, quitAskQuit, h, arm)
 		return

@@ -403,11 +403,25 @@ type Task struct {
 	// show: a command the worker was refused, no changes, or a required
 	// check the worker never ran. Empty for a plain hand-in; cleared when the
 	// task is dispatched again.
-	HandInNote     string `json:",omitempty"`
-	State          TaskState
-	ReturnsByAgent map[string]int
-	Checks         []Check
-	Files          []string
+	HandInNote string `json:",omitempty"`
+	// BuildFailure is the masked first error line of Marshal's own
+	// `go build ./...` gate on the hand-in whose commit is BuildFailureCommit.
+	// It binds only that commit: a newer hand-in sets or clears it again.
+	BuildFailure       string `json:",omitempty"`
+	BuildFailureCommit string `json:",omitempty"`
+	// BuildGateCommit is the hand-in commit the gate reached a verdict on
+	// (it compiles, it does not, or the project did not build before the
+	// task either). Empty or another commit means no verdict is recorded.
+	BuildGateCommit string `json:",omitempty"`
+	// BuildNote is a line that does not refuse the merge ("could not check
+	// that it compiles: ..." or "the project did not build before this task
+	// either"); it binds only BuildNoteCommit.
+	BuildNote       string `json:",omitempty"`
+	BuildNoteCommit string `json:",omitempty"`
+	State           TaskState
+	ReturnsByAgent  map[string]int
+	Checks          []Check
+	Files           []string
 	// OpenScope marks a default-edition Manual order given without files:
 	// its hand-in may change any project file, new ones too, except the
 	// names OpenScopeExcluded keeps out. Files then lists the project's
@@ -863,6 +877,9 @@ type HandIn struct {
 	// PermissionDenials are the commands and tools the worker's CLI refused
 	// to run for it, as the CLI reported them ("Bash: go test ./...").
 	PermissionDenials []string `json:",omitempty"`
+	// SkippedBuildOutputs are compiled executables the worker left untracked
+	// in its worktree: deleted, never recorded as part of the task's work.
+	SkippedBuildOutputs []string `json:",omitempty"`
 	// Limits lists the parts of the hand-in kept out of it because they
 	// reached a byte cap, each with a pointer to the complete evidence.
 	Limits []model.Limit `json:",omitempty"`

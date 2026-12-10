@@ -11,6 +11,17 @@ import (
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
+// boardWithLiveReviews supplies the same run projection to the terminal top
+// bar and the Board, including which Manual reviews are actually running.
+func (w *Workspace) boardWithLiveReviews(p *MarshalPanel) model.Board {
+	if p == nil {
+		return model.Board{}
+	}
+	b := p.Board
+	b.ManualReviewing = w.runningManualReviews(p)
+	return b
+}
+
 // boardWorkCounts is the common source for the vitals, Board header and Run view.
 func boardWorkCounts(b model.Board) vm.TopBar {
 	var counts vm.TopBar
@@ -81,9 +92,9 @@ var compactLimitReason = strings.NewReplacer(" to Claude", "", "OpenCode ", "", 
 // "limit:<provider>", "host", "lanes".
 func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 	sep := v.fg("dim", " · ")
-	dash, ellip, degC := "—", "…", "°C"
+	ellip, degC := "…", "°C"
 	if !v.unicode() {
-		dash, ellip, degC = "-", ".", "C"
+		ellip, degC = ".", "C"
 	}
 
 	// Left block: each installed, profiled or read provider's glyph and usage.
@@ -92,7 +103,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		q, found := quotaForDisplay(v.vitals.quotas, p, v.now)
 		q = providerRowQuota(q, v.vitals.models.providerRowModel(p))
 		win, known := tightestLimit(q, v.now)
-		if known && win.LeftPercent == 0 && (quotaStale(q, v.now) || !win.ResetsAt.After(v.now)) {
+		if known && win.LeftPercent == 0 && !win.ResetsAt.After(v.now) {
 			known = false
 		}
 		if !v.vitals.installed[p] && v.health[p] == "" && !known {
@@ -164,26 +175,27 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			// Both forms also name the Codex account in use by its home's
 			// label ("codex Team ~/.codex-5"), after the plan.
 			name += account
-			full := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+fig)
+			label := cleanBoard(windowName(win.Label))
+			full := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, label+" "+fig)
 			for _, other := range additionalLimitWindows(q, win, v.now) {
-				full += v.fg("dim", " / "+other.Label+" "+limitPercent(other.LeftPercent)+" left")
+				full += v.fg("dim", " / "+cleanBoard(windowName(other.Label))+" "+limitPercent(other.LeftPercent)+" left")
 			}
 			full += suffix
 			// The narrower forms keep the "left" label: the reset goes
 			// first, then the name and the bar, so a narrow row still says
 			// which quantity it shows.
 			shortFig, _, _ := strings.Cut(fig, " ·")
-			mid := mk + v.fg("dim", name) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+shortFig) + badge
-			short := compact + v.fg(figColor, cleanBoard(win.Label)+" "+shortFig) + badge
+			mid := mk + v.fg("dim", name) + " " + v.fg(figColor, label+" "+shortFig) + badge
+			short := compact + v.fg(figColor, label+" "+shortFig) + badge
 			left = append(left, vitalsLeft{"limit:" + p, full, mid, short, false, 0})
 		}
 	}
 
 	// Right block: cpu, temperature, ram, disk and the running count.
 	var cpuTxt, tempTxt, ramTxt, diskTxt string
-	tempKnown, tempGuard, diskKnown, diskLow, ramHigh := false, false, false, false, false
+	tempKnown, tempGuard, diskLow, ramHigh := false, false, false, false
 	if v.host != nil {
-		cpuTxt = v.fg("dim", "cpu ") + dash
+		cpuTxt = v.fg("dim", "cpu n/a")
 		if pct, ok := v.host.cpuBusy(); ok {
 			col := ""
 			switch {
@@ -203,8 +215,8 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 				tempTxt += " " + v.fg("failed", "GUARD")
 			}
 		}
-		ramTxt = v.fg("dim", "ram ") + dash
-		if last, ok := v.host.latest(); ok && last.MemTotalBytesKnown && last.MemAvailableBytesKnown && last.MemTotalBytes > 0 {
+		ramTxt = v.fg("dim", "ram n/a")
+		if last, ok := v.host.memorySample(); ok {
 			pct := math.Round(float64(last.MemTotalBytes-last.MemAvailableBytes) / float64(last.MemTotalBytes) * 100)
 			col := ""
 			low := hostwatch.DefaultPolicy().MemoryLow(last.MemTotalBytes, last.MemAvailableBytes)
@@ -217,14 +229,15 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			ramHigh = low || pct >= 80
 			ramTxt = v.fg("dim", "ram ") + v.fg(col, fmt.Sprintf("%.0f%%", pct))
 		}
+		diskPct := -1
 		if c.DiskKnown {
-			diskKnown, diskLow = true, c.LowDisk
-			col := "dim"
-			if c.LowDisk {
-				col = "waiting"
-			}
-			diskTxt = v.fg(col, fmt.Sprintf("disk %d%%", c.DiskPct))
+			diskPct, diskLow = c.DiskPct, c.LowDisk
 		}
+		col := "dim"
+		if diskLow {
+			col = "waiting"
+		}
+		diskTxt = v.fg(col, "disk "+hostPercent(diskPct))
 	}
 	work := v.fg("dim", boardWorkCounts(v.board).WorkCounts())
 
@@ -244,7 +257,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			if !dropRam {
 				out = append(out, rseg{"host", ramTxt})
 			}
-			if diskKnown && !dropDisk {
+			if !dropDisk {
 				out = append(out, rseg{"host", diskTxt})
 			}
 		}
@@ -313,7 +326,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		if shift(false, 1, 2) || shiftAll(2, 3) { // 4-5. bars, unavailable parts
 			return true
 		}
-		if diskKnown && !dropDisk && !diskLow { // 6. disk, unless low
+		if v.host != nil && !dropDisk && !diskLow { // 6. disk, unless low
 			dropDisk = true
 			return true
 		}

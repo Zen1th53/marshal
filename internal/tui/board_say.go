@@ -373,6 +373,9 @@ func (w *Workspace) terminalChatPrompt() string {
 	case "opencode":
 		name = "OpenCode"
 	}
+	if a.chatPrompt == chatWaitHooks {
+		return name + " asks you to review hooks (its own question). Marshal does not need those hooks; decide it in the chat."
+	}
 	return name + " is asking a question in the terminal chat. Answer it there."
 }
 
@@ -873,6 +876,9 @@ const (
 	chatWaitTrust
 	chatWaitPermission
 	chatWaitQuestion
+	// chatWaitHooks is Codex's own "Hooks need review" question. Only the
+	// owner answers it; Marshal never does.
+	chatWaitHooks
 )
 
 // chatWaitWords puts a provider prompt in plain words: who is waiting for
@@ -888,6 +894,8 @@ func chatWaitWords(who string, wait chatWait, queued, runtime bool, review chatR
 		msg = "Waiting for you: " + review.plain + " — open the chat (F11) and choose Yes or No. Activity has the exact command."
 	case wait == chatWaitPermission:
 		msg = "Waiting for you: " + who + " asks permission to continue — open the chat (F11) and choose Yes or No."
+	case wait == chatWaitHooks:
+		msg = "Waiting for you: " + who + " asks you to review hooks (its own question). Marshal does not need those hooks — open the chat (F11) and decide there."
 	case wait == chatWaitQuestion:
 		msg = "Waiting for you: " + who + " is asking a question in the terminal chat. Answer it there."
 	default:
@@ -1076,6 +1084,9 @@ func chatWaitingFor(frame string) chatWait {
 		return chatWaitNone
 	}
 	tail := lines[max(0, len(lines)-20):]
+	if linesContainAny(tail, []string{"hooks need review"}) {
+		return chatWaitHooks
+	}
 	if linesContainAny(tail, chatTrustPhrases) {
 		return chatWaitTrust
 	}

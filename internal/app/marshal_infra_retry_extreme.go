@@ -45,7 +45,7 @@ func infraRetryApplies(run marshal.Run, t marshal.Task) bool { return reworkFail
 func (s *MarshalService) returnInfraFailure(ctx context.Context, runID string, run marshal.Run, rev int64, i int, cause string) error {
 	t := &run.Tasks[i]
 	if isProviderAuthFailure(cause) {
-		return s.pauseWorkerAuth(ctx, runID, run.Tasks[i].PlanTaskID, cause)
+		return s.pauseWorkerAuth(ctx, runID, run.Tasks[i].PlanTaskID, cause, true)
 	}
 	// Capture the actual branch before clearing delivery identity. A Process05
 	// import can advance it before a later hand-in step fails.

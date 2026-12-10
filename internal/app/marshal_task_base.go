@@ -498,8 +498,9 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 		mergeConflictResume := !fresh && task.BaseCommit == integrationHead
 		// A fresh dependent build must incorporate the verified integration
 		// history, including when admission reassigned it before launch.
-		canRefresh := rebuild || (fresh && len(mergedDepHeads) > 0) || s.unusedLaunchBase(ctx, runID, run, task, expected) || manualUnbuiltTask(run, task, expected)
-		hasNonDepAdvance, err := s.verifyPrivateIntegrationAdvance(ctx, binding.BaseCommit, integrationHead, run, task, depTasks, mergedDepHeads, mergeConflictResume, canRefresh)
+		neverBuilt := s.unusedLaunchBase(ctx, runID, run, task, expected) || manualUnbuiltTask(run, task, expected)
+		canRefresh := rebuild || (fresh && len(mergedDepHeads) > 0) || neverBuilt
+		hasNonDepAdvance, err := s.verifyPrivateIntegrationAdvance(ctx, binding.BaseCommit, integrationHead, run, task, depTasks, mergedDepHeads, mergeConflictResume, canRefresh, neverBuilt)
 		if err != nil && standalone && task.KeptWork != "" {
 			// Work already done on the old base cannot simply start again
 			// from the new one: say so for a person.
@@ -740,7 +741,7 @@ func verifyExpectedLaunchPin(expected *marshal.LaunchBasePin, binding approvedDe
 	return nil
 }
 
-func (s *MarshalService) verifyPrivateIntegrationAdvance(ctx context.Context, baseCommit, integrationHead string, run marshal.Run, task marshal.Task, depTasks []marshal.Task, mergedDepHeads map[string]string, mergeConflictResume, allowRefresh bool) (bool, error) {
+func (s *MarshalService) verifyPrivateIntegrationAdvance(ctx context.Context, baseCommit, integrationHead string, run marshal.Run, task marshal.Task, depTasks []marshal.Task, mergedDepHeads map[string]string, mergeConflictResume, allowRefresh, neverBuilt bool) (bool, error) {
 	if _, err := gitMarshal(ctx, s.Repository, "merge-base", "--is-ancestor", baseCommit, integrationHead); err != nil {
 		return false, fmt.Errorf("private integration head %s is not a descendant of approved base %s", integrationHead, baseCommit)
 	}
@@ -770,6 +771,17 @@ func (s *MarshalService) verifyPrivateIntegrationAdvance(ctx context.Context, ba
 		}
 	}
 	incorporatedAdvance := provenRunAdvance && (allowRefresh || task.BaseCommit == integrationHead)
+	// A task of a standalone Manual run that never started building, or that
+	// is building on a base already holding the commit, starts from the merged
+	// work: a reserved-path change merged earlier in this run is part of its
+	// base, not a conflict. A started task qualifies only for commits already
+	// in its own base, so a merge made after it started is still refused.
+	// Auto, governed and Process 05 runs are not standalone Manual, so they
+	// keep the refusal.
+	manualStartBase := standaloneManualRun(run) && provenRunAdvance
+	inStartedBase := func(sha string) bool {
+		return task.BaseCommit != "" && gitIsAncestor(ctx, s.Repository, sha, task.BaseCommit)
+	}
 	depByID := make(map[string]marshal.Task, len(depTasks))
 	depResultIDs := make(map[string]string, len(mergedDepHeads))
 	for _, d := range depTasks {
@@ -853,7 +865,7 @@ func (s *MarshalService) verifyPrivateIntegrationAdvance(ctx context.Context, ba
 			if _, ok := canonicalScopePath(f); !ok {
 				return false, fmt.Errorf("unproven path %q in private integration commit %s", f, sha)
 			}
-			if governingFile(f) || marshal.ReservedPath(f) {
+			if (governingFile(f) || marshal.ReservedPath(f)) && !(manualStartBase && (neverBuilt || inStartedBase(sha))) {
 				return false, fmt.Errorf("private integration commit %s modifies governing or reserved path %s", sha, f)
 			}
 			if incorporatedAdvance {

@@ -47,12 +47,13 @@ type PollingOptions struct {
 // It publishes copied observations through the same bounded event hub used by
 // control clients; polling never depends on a subscriber being present.
 type PollingService struct {
-	quotaJobs []QuotaJob
-	host      HostPoller
-	runtime   *Runtime
-	hostEvery time.Duration
-	hub       *control.Hub
-	now       func() time.Time
+	quotaJobs  []QuotaJob
+	host       HostPoller
+	runtime    *Runtime
+	hostEvery  time.Duration
+	hub        *control.Hub
+	hostEvents *control.Hub
+	now        func() time.Time
 
 	quotaMu sync.Mutex
 	quotas  []usage.Quota
@@ -92,6 +93,10 @@ type PollingService struct {
 // StartPollingService starts the single polling service owned by this runtime.
 // It is deliberately independent of workspace/client subscriptions.
 func (r *Runtime) StartPollingService(ctx context.Context) *PollingService {
+	return r.startPollingService(ctx, nil)
+}
+
+func (r *Runtime) startPollingService(ctx context.Context, hostEvents *control.Hub) *PollingService {
 	if r == nil {
 		return nil
 	}
@@ -103,6 +108,7 @@ func (r *Runtime) StartPollingService(ctx context.Context) *PollingService {
 	service := r.pollingService.Load()
 	if service == nil {
 		service = NewPollingService(r)
+		service.hostEvents = hostEvents
 		service.Start(ctx)
 		r.pollingService.Store(service)
 	}
@@ -225,7 +231,7 @@ func (s *PollingService) Start(parent context.Context) {
 	if s.runtime != nil {
 		s.thermalNotice = s.runtime.RepairThermalCap(ctx)
 		if s.thermalNotice != "" {
-			s.hub.PublishObservation(control.Observation{Host: &control.HostObservation{ThermalNotice: s.thermalNotice}})
+			s.publishHost(&control.HostObservation{ThermalNotice: s.thermalNotice})
 		}
 	}
 	s.wg.Add(len(s.quotaJobs))
@@ -284,14 +290,22 @@ func (s *PollingService) pollHost(ctx context.Context) {
 	}
 	next, actions := s.policy.Evaluate(all[first:], s.state)
 	s.state = next
-	observation := control.Observation{Host: &control.HostObservation{
+	observation := &control.HostObservation{
 		Sample:        sample,
 		State:         next,
 		Actions:       append([]hostwatch.Action(nil), actions...),
 		ThermalNotice: s.thermalNotice,
-	}}
+	}
 	s.hostMu.Unlock()
+	s.publishHost(observation)
+}
+
+func (s *PollingService) publishHost(host *control.HostObservation) {
+	observation := control.Observation{Host: host}
 	s.hub.PublishObservation(observation)
+	if s.hostEvents != nil {
+		s.hostEvents.PublishObservation(observation)
+	}
 }
 
 // PublishesHost reports whether this service samples host health (and runs

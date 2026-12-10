@@ -30,10 +30,11 @@ func SplitLabel(label string) (family, kind string) {
 // KindName is a window kind in plain words: "wk" is "weekly"; "5h" and
 // any other length ("90m") stay as they are.
 func KindName(kind string) string {
+	kind = HumaneWindow(kind)
 	if kind == "wk" {
 		return "weekly"
 	}
-	return HumaneWindow(kind)
+	return kind
 }
 
 // ReasonNotSignedIn is the reason of a provider whose limits report asked

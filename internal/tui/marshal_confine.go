@@ -312,6 +312,20 @@ func marshalChatViewArgs(provider, root string, args []string) []string {
 	return insertBeforeKickoff("codex", root, args, []string{"-c", codexMarshalChatTips})
 }
 
+// codexMarshalChatNoUpdateCheck keeps Codex from stopping the Marshal chat on
+// its "Update available … Update now" prompt: Codex's config key
+// check_for_update_on_startup, as a -c override for this launch only. The
+// owner's config.toml is never edited; workers are not given it.
+const codexMarshalChatNoUpdateCheck = "check_for_update_on_startup=false"
+
+// marshalChatUpdateArgs adds that override to a Marshal chat launch, once.
+func marshalChatUpdateArgs(provider, root string, args []string) []string {
+	if canonicalNeutralProvider(provider) != "codex" || codexConfigOverrides(args, "check_for_update_on_startup") {
+		return args
+	}
+	return insertBeforeKickoff("codex", root, args, []string{"-c", codexMarshalChatNoUpdateCheck})
+}
+
 // codexMarshalConfineFlags are the -c overrides of MARSHAL's Codex
 // permission profile: the whole disk readable, the project read-only, only
 // .marshal/marshal and .marshal/proposals writable, and MARSHAL's private

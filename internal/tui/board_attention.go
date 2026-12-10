@@ -221,6 +221,9 @@ func (w *Workspace) notifyCommand(args []string) string {
 		status = "off"
 	}
 	msg := fmt.Sprintf("Notifications %s for this project (%s)", status, attentionPath(root))
+	if len(args) == 0 {
+		msg += "\nUsage: /notify on|off|status (bare /notify changes nothing)"
+	}
 	w.addNote(msg, false)
 	return msg
 }

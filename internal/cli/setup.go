@@ -60,7 +60,10 @@ func renderAssessment(assessment startup.Assessment) string {
 	if blocking := assessment.Blocking(); len(blocking) > 0 {
 		b.WriteString("\nWork cannot run until these are resolved:\n")
 		for _, check := range blocking {
-			fmt.Fprintf(&b, "  - %s\n    %s\n", check.Summary, check.Remedy)
+			fmt.Fprintf(&b, "  - %s\n", check.Summary)
+			if check.Remedy != "" && check.Remedy != check.Summary {
+				fmt.Fprintf(&b, "    %s\n", check.Remedy)
+			}
 		}
 	}
 	return b.String()

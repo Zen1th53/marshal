@@ -10,7 +10,8 @@ import (
 )
 
 // A provider is marked signed out only by its CLI's own failure to start or
-// authenticate: its exit and its own short error output for that launch. What
+// authenticate: its run error (which carries the CLI's own sign-in result), or
+// for codex its output confirmed by `codex login status`. What
 // a running worker prints or quotes (its reply, its pane, its hand-in
 // records) never does. A later successful launch or answer clears the mark.
 
@@ -21,21 +22,33 @@ const cliAuthExitWindow = 2 * time.Minute
 // cliOwnErrorMax is the longest output read as a CLI's own error line.
 const cliOwnErrorMax = 2048
 
-// cliLaunchAuthFailure reports whether the finished handle h is its worker
-// CLI's own failed sign-in: a non-zero exit with the run error or a short,
-// unstructured error output that names a missing sign-in.
-func cliLaunchAuthFailure(provider string, h *driver.Handle) bool {
+// cliLaunchAuthFailure reads the finished handle h, the worker CLI's own
+// launch. authFailed is how this task's exit is reported: the run error, or a
+// short raw error output, names a missing sign-in. providerFailed is the
+// stronger claim that may mark the provider signed out: the run error says so
+// (it carries the CLI's own sign-in result), or, for codex, the raw output
+// says so and `codex login status` confirms it. The detector reads the raw
+// output; masking is only for what is stored and shown.
+func cliLaunchAuthFailure(ctx context.Context, provider, binary string, env []string, h *driver.Handle) (authFailed, providerFailed bool) {
 	if h == nil {
-		return false
+		return false, false
 	}
 	obs, runErr, done := h.Outcome()
 	if !done {
-		return false
+		return false, false
 	}
 	if runErr != nil && detectProviderAuthFailure(provider, runErr.Error()) {
-		return true
+		return true, true
 	}
-	return obs.ExitCode != 0 && cliOwnErrorLine(provider, obs.Output)
+	raw, _ := h.RawOutput()
+	if obs.ExitCode == 0 || !cliOwnErrorLine(provider, raw) {
+		return false, false
+	}
+	if canonicalAuthProvider(provider) == "codex" {
+		confirmed := errors.Is(defaultAuthPreflight(ctx, provider, binary, env), ErrProviderNotSignedIn)
+		return true, confirmed
+	}
+	return true, false
 }
 
 func cliOwnErrorLine(provider, output string) bool {

@@ -805,7 +805,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 	if handin.Mode == marshal.Native && handin.ResultCommit != "" && errors.As(err, &streamErr) &&
 		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
 		(dispatch.Deadline.IsZero() || time.Now().Before(dispatch.Deadline)) {
-		failureText, _ := workerFailureText(err, handin, dispatch.Handle)
+		failureText := workerDetectionText(err, handin, dispatch.Handle)
 		limited, _, _ := classifyProviderLimitAt(err, handin, dispatch.Handle, s.clock())
 		if !isProviderAuthFailure(failureText) && !limited {
 			partialFailure, err = err, nil
@@ -888,15 +888,25 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		// A launch that ended with a hand-in proves the provider answers.
 		s.runtime.noteProviderSessionSucceeded(handin.Provider)
 	}
-	authText := failureText
+	// Detectors read the raw worker text; failureText (masked) is what is
+	// stored and shown.
+	authText := workerDetectionText(err, handin, dispatch.Handle)
+	cause := failureText
+	// In every mode a provider is marked signed out only from its CLI's own
+	// failure (claude: the stream's final error result, carried in err; codex:
+	// confirmed by the provider check's `codex login status`), never from the
+	// worker's words.
+	markProvider := err != nil && isProviderAuthFailure(err.Error())
 	if standaloneManualRun(initial) {
 		// A Manual worker's own words (its reply, its hand-in records, its
 		// pane) never say its provider is signed out: only the CLI's own
 		// failed launch does.
 		authText = workerLaunchFailureText(dispatch.Handle, handin)
+		// The stored cause is the masked text, never the raw one.
+		cause = failureText
 	}
 	if partialFailure == nil && failed && !errors.Is(err, context.Canceled) && isProviderAuthFailure(authText) {
-		return marshal.HandIn{}, s.pauseWorkerAuth(context.WithoutCancel(ctx), runID, dispatch.TaskID, authText)
+		return marshal.HandIn{}, s.pauseWorkerAuth(context.WithoutCancel(ctx), runID, dispatch.TaskID, cause, markProvider)
 	}
 	if errors.Is(err, execution.ErrHandInNotRecorded) && !errors.Is(err, context.Canceled) {
 		// The worker finished; another attempt would re-run the model and
@@ -1042,6 +1052,21 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 	}
 	t.ResultCommit = handin.ResultCommit
 	t.LaunchKey = ""
+	// Marshal's own compile gate, recorded with the hand-in in the same
+	// write: no check wording reaches it, and a hand-in that does not
+	// compile is never offered for merge.
+	recordBuildGate(t, buildGateVerdict{}, "")
+	if validationErr == nil && partialFailure == nil && handin.ResultCommit != "" {
+		verdict := s.goBuildGate(ctx, dispatch.Handle.Worktree(), handin.ResultCommit, t.BaseCommit)
+		recordBuildGate(t, verdict, handin.ResultCommit)
+		if s.RecordActivity != nil {
+			if verdict.Refuse != "" {
+				s.RecordActivity(t.PlanTaskID + " does not compile: " + verdict.Refuse)
+			} else if verdict.Note != "" {
+				s.RecordActivity(t.PlanTaskID + ": " + verdict.Note)
+			}
+		}
+	}
 	if recordingRetry {
 		if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
 			return handin, err
@@ -1074,6 +1099,9 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		op.Event.Data["return_attempt"] = fmt.Sprint(attempt)
 		op.Event.Data["return_reasons"] = []string{partialFailure.Error()}
 		op.Event.Data["counted"] = false
+		if standaloneManualRun(run) {
+			op.Event.Data[ManualBuildFailureKey] = manualBuildFailureReason(handin, partialFailure.Error())
+		}
 	} else if validationErr == nil {
 		if err := marshal.SetTaskState(t, marshal.HandedIn); err != nil {
 			return marshal.HandIn{}, err
@@ -1085,6 +1113,9 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 	op.Attempt = attempt
 	op.Next = &run
 	op.Event.Data["result_commit"] = handin.ResultCommit
+	if op.Event.Type == events.EventTypeMarshalTaskHandedIn && validationErr != nil && standaloneManualRun(run) {
+		op.Event.Data[ManualRejectedHandInKey] = true
+	}
 	if dispatch.Handle.Request().SkipChecks {
 		op.Event.Data["checks_omitted"] = true
 	}
@@ -1184,7 +1215,15 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 			reasons = append(reasons, "task budget exceeded")
 		}
 		if len(reasons) > 0 {
-			_, err = s.finishMarshalReturn(ctx, runID, run, rev, i, marshal.Review{Reviewer: "marshal-runtime", Reasons: reasons}, nil)
+			var data map[string]any
+			if standaloneManualRun(run) {
+				reason, _, _ := strings.Cut(reasons[0], "; ")
+				data = map[string]any{
+					ManualBuildFailureKey: manualBuildFailureReason(handin, reason),
+					"manual_request_id":   op.Event.Data["manual_request_id"],
+				}
+			}
+			_, err = s.finishMarshalReturn(ctx, runID, run, rev, i, marshal.Review{Reviewer: "marshal-runtime", Reasons: reasons}, data)
 			return handin, err
 		}
 		if err = s.save(ctx, runID, run, rev); err != nil {
@@ -1439,7 +1478,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if err = s.save(ctx, runID, run, rev); err != nil {
 		return "", err
 	}
-	eventData[AcceptedChecksKey] = taskHandInChecks(*t, h)
+	recordAcceptedChecks(eventData, run, *t, h)
 	if err = s.record(ctx, runID, taskID, events.EventTypeMarshalTaskAccepted, eventData); err != nil {
 		return result, err
 	}
@@ -2321,6 +2360,9 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	if i < 0 || run.Tasks[i].State != marshal.Accepted {
 		return errors.New("task is not accepted")
 	}
+	if line := run.Tasks[i].DoesNotCompile(); line != "" {
+		return errors.New(line + "; " + marshal.DoesNotCompileAction(taskID))
+	}
 	if reason := mergeBlocked(run, i); reason != "" {
 		return errors.New(reason)
 	}
@@ -2333,6 +2375,48 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	}
 	if _, err = gitMarshal(ctx, s.Repository, "cat-file", "-e", accepted+"^{commit}"); err != nil {
 		return err
+	}
+	if !run.Tasks[i].BuildGateRecorded() {
+		// No gate result is recorded for this exact commit (an edit or an
+		// older record): run Marshal's own build gate here, so nothing can
+		// switch it off.
+		verdict := s.gateCommitVerdict(ctx, accepted, run.Tasks[i].BaseCommit)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		run, rev, err = s.load(ctx, runID)
+		if err != nil {
+			return err
+		}
+		if err := s.requireUncancelledScope(ctx, runID, run, rev); err != nil {
+			return err
+		}
+		i = taskIndex(run, taskID)
+		if i < 0 || run.Tasks[i].State != marshal.Accepted || run.Tasks[i].ResultCommit != accepted {
+			return errors.New("the task changed while its build was checked; check it again")
+		}
+		if reason := mergeBlocked(run, i); reason != "" {
+			return errors.New(reason)
+		}
+		recordBuildGate(&run.Tasks[i], verdict, accepted)
+		if verdict.Conclusive || verdict.Note != "" {
+			if err = s.save(ctx, runID, run, rev); err != nil {
+				return err
+			}
+			run, rev, err = s.load(ctx, runID)
+			if err != nil {
+				return err
+			}
+			if i = taskIndex(run, taskID); i < 0 || run.Tasks[i].State != marshal.Accepted || run.Tasks[i].ResultCommit != accepted {
+				return errors.New("the task changed while its build was checked; check it again")
+			}
+		}
+		if line := run.Tasks[i].DoesNotCompile(); line != "" {
+			return errors.New(line + "; " + marshal.DoesNotCompileAction(taskID))
+		}
+		if verdict.Note != "" && s.RecordActivity != nil {
+			s.RecordActivity(taskID + ": " + verdict.Note)
+		}
 	}
 	if err := s.checkGoverningIntegrity(ctx, runID, run); err != nil {
 		return err
@@ -3113,6 +3197,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 					return run, err
 				}
 				kept.Branch, kept.BaseCommit, kept.ResultCommit = previous[old].Branch, previous[old].BaseCommit, previous[old].ResultCommit
+				kept.CarryBuildGate(previous[old])
 				kept.FailedAttemptCommit, kept.ReturnsByAgent = previous[old].FailedAttemptCommit, previous[old].ReturnsByAgent
 				kept.EvidenceAttemptBase, kept.OwnerReworkRequirements = previous[old].EvidenceAttemptBase, previous[old].OwnerReworkRequirements
 				run.Tasks[i] = kept
@@ -3205,6 +3290,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 					run.Tasks[i].Branch = old.Branch
 					run.Tasks[i].BaseCommit = old.BaseCommit
 					run.Tasks[i].ResultCommit = old.ResultCommit
+					run.Tasks[i].CarryBuildGate(old)
 					run.Tasks[i].FailedAttemptCommit = old.FailedAttemptCommit
 					run.Tasks[i].ReturnsByAgent = old.ReturnsByAgent
 					run.Tasks[i].EvidenceAttemptBase = old.EvidenceAttemptBase
@@ -3540,6 +3626,9 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 	wm := worktree.New(s.Repository, s.Worktrees)
 	for i := range run.Tasks {
 		t := &run.Tasks[i]
+		if standaloneManualRun(run) && t.State == marshal.Cancelled {
+			continue
+		}
 		if t.ResultCommit != "" && t.State != marshal.Merged {
 			_, err = wm.Resume(ctx, model.WorktreeRequest{TaskID: taskArtifactID(runID, *t), Branch: t.Branch, BaseCommit: t.ResultCommit})
 			if err != nil {

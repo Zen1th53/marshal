@@ -397,10 +397,16 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 		criteria = append(criteria, manualOrderNoCheck)
 		check = marshalProposedCheck{Command: "true", Criteria: []string{manualOrderNoCheck}}
 	}
+	checks := []marshalProposedCheck{check}
+	if !skipChecks {
+		// A check never only greps: the project's build comes first when
+		// the owner's check has no build step.
+		checks = withBuildCheck(checks, criteria, projectBuildCheckCommand(ctx, s.Repository))
+	}
 	proposal := marshalTaskProposal{Tasks: []marshalProposedTask{{
 		ID: id, Title: order.Title, Criteria: criteria, Paths: files,
 		Worker: worker, Mode: marshal.Native, Type: marshal.TaskChange,
-		Checks:       []marshalProposedCheck{check},
+		Checks:       checks,
 		Instructions: order.Instructions, Control: string(marshal.ControlFree), ExpectedOutput: order.Title,
 	}}}
 	m := &MarshalCLI{Provider: s.ModelProvider, ProjectID: string(s.CanonicalPlanProjectID()), runtime: r, service: s}

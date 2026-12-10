@@ -60,7 +60,7 @@ func builderLimitText(quotas []usage.Quota, provider string) string {
 			if !window.Known() {
 				continue
 			}
-			windows = append(windows, fmt.Sprintf("%s %d%% left", window.Label, int(math.Floor(window.LeftPercent))))
+			windows = append(windows, fmt.Sprintf("%s %d%% left", QuotaWindowName(window.Label), int(math.Floor(window.LeftPercent))))
 			if reset == "" {
 				reset = window.ResetsAt.Local().Format("15:04")
 			}

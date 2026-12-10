@@ -65,6 +65,7 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 	// the TUI at once; its first Activity line says it again.
 	if started := cmp.Or(options.startedRepository, c.startedRepository); started != "" {
 		workspace.RecordActivity(started)
+		workspace.OpenBoardAfterSetup()
 	}
 	if options.nativeCodex != nil {
 		workspace.StartWithNativeCodex(options.nativeCodex)

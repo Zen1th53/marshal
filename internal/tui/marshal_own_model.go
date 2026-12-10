@@ -493,7 +493,7 @@ func (w *Workspace) marshalOwnSetting(ctx context.Context, args []string) (strin
 // (web true) edits the row, so its value is the choice itself ("" for none),
 // the text is what is in effect, and a row that cannot be edited now says
 // why.
-func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingscatalog.Snapshot, web bool) {
+func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingscatalog.Snapshot, web bool) marshalOwn {
 	own := w.marshalOwn(ctx, w.currentMarshalProvider())
 	locked := ""
 	if web {
@@ -532,16 +532,17 @@ func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingsca
 			r.Source = "no choice for " + own.name
 		}
 	}
+	return own
 }
 
 // describeOwnRowsForWeb is describeMarshalOwnRows for the Web Board's rows,
 // as the Board's probe calls it. It is assigned in init so that the probe
 // does not form a package initialization cycle with the Board's keymap.
-var describeOwnRowsForWeb func(w *Workspace, ctx context.Context, view *settingscatalog.Snapshot)
+var describeOwnRowsForWeb func(w *Workspace, ctx context.Context, view *settingscatalog.Snapshot) marshalOwn
 
 func init() {
-	describeOwnRowsForWeb = func(w *Workspace, ctx context.Context, view *settingscatalog.Snapshot) {
-		w.describeMarshalOwnRows(ctx, view, true)
+	describeOwnRowsForWeb = func(w *Workspace, ctx context.Context, view *settingscatalog.Snapshot) marshalOwn {
+		return w.describeMarshalOwnRows(ctx, view, true)
 	}
 }
 

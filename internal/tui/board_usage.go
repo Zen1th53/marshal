@@ -23,6 +23,9 @@ type usageState struct {
 	mu     sync.Mutex
 	read   bool
 	quotas []usage.Quota
+	// display holds the last visible windows by provider account while a
+	// refresh temporarily leaves them out.
+	display map[[2]string][]usage.Window
 	// readFn and every replace the reader and the refresh interval in
 	// tests; nil and zero mean readUsage and usageRefreshEvery.
 	readFn func(time.Time) []usage.Quota
@@ -108,6 +111,57 @@ func (w *Workspace) usageQuotas() (qs []usage.Quota, ok bool) {
 		return nil, false
 	}
 	return slices.Clone(w.usage.quotas), true
+}
+
+// displayUsageQuotas keeps incomplete refreshes from clearing the top bar.
+// Usage other than the display continues to read the current snapshot.
+func (w *Workspace) displayUsageQuotas(now time.Time) ([]usage.Quota, bool) {
+	w.usage.mu.Lock()
+	defer w.usage.mu.Unlock()
+	var quotas []usage.Quota
+	if w.polling != nil {
+		quotas = w.polling.Quotas()
+	}
+	if quotas == nil {
+		if !w.usage.read {
+			return nil, false
+		}
+		quotas = slices.Clone(w.usage.quotas)
+	}
+	previous := w.usage.display
+	w.usage.display = make(map[[2]string][]usage.Window, len(quotas))
+	for i := range quotas {
+		q := &quotas[i]
+		account := q.Account
+		if q.Provider == "codex" {
+			account = q.Label
+		}
+		key := [2]string{q.Provider, account}
+		switch q.Reason {
+		case "", usage.ReasonReset, usage.ReasonNoFile, usage.ReasonNotReported, usage.ReasonStale, usage.ReasonQuotaFailed:
+			q.Windows = slices.Clone(q.Windows)
+			for _, last := range previous[key] {
+				if !reportedLimitWindow(last) || now.Sub(last.ResetsAt) >= usage.FreshFor ||
+					(last.LeftPercent == 0 && !last.ResetsAt.After(now)) {
+					continue
+				}
+				at := slices.IndexFunc(q.Windows, func(win usage.Window) bool {
+					return win.Label == last.Label && win.LimitID == last.LimitID
+				})
+				switch {
+				case at < 0:
+					q.Windows = append(q.Windows, last)
+				case !q.Windows[at].Known() && !q.Windows[at].Disabled:
+					q.Windows[at] = last
+				default:
+					continue
+				}
+				q.Known, q.Stale = true, true
+			}
+			w.usage.display[key] = q.Windows
+		}
+	}
+	return quotas, true
 }
 
 // storeUsage caches a reading, notes any window that ran low and the limit

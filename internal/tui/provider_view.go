@@ -195,7 +195,7 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 				text += " · Stale"
 				colour = "dim"
 			}
-			if label := cleanBoard(win.Label); label != "" && c.limit > VisibleLen(text)+1 {
+			if label := cleanBoard(windowName(win.Label)); label != "" && c.limit > VisibleLen(text)+1 {
 				text = Truncate(label, c.limit-VisibleLen(text)-1) + " " + text
 			}
 			limit = v.fg(colour, text)
@@ -270,9 +270,9 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		note += " Not used for checks: " + reason + "."
 	}
 	if win, ok := tightestLimit(q, v.now); ok && (win.LeftPercent > 0 || !quotaStale(q, v.now) && win.ResetsAt.After(v.now)) {
-		details := []string{cleanBoard(win.Label) + " " + limitPercent(win.LeftPercent) + " left"}
+		details := []string{cleanBoard(windowName(win.Label)) + " " + limitPercent(win.LeftPercent) + " left"}
 		for _, other := range additionalLimitWindows(q, win, v.now) {
-			details = append(details, other.Label+" "+limitPercent(other.LeftPercent)+" left")
+			details = append(details, cleanBoard(windowName(other.Label))+" "+limitPercent(other.LeftPercent)+" left")
 		}
 		details = append(details, q.Source())
 		if age := limitAge(q, v.now); age != "" {
@@ -302,7 +302,7 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 	}
 	for _, win := range q.Windows {
 		if win.Disabled {
-			note += " " + cleanBoard(win.Label) + " disabled."
+			note += " " + cleanBoard(windowName(win.Label)) + " disabled."
 		}
 	}
 	if q.Err != "" {
@@ -375,7 +375,7 @@ func (v boardVisual) codexHomeLines(accounts []usage.Quota, dispatch usage.Quota
 			noteText = "dispatch"
 		}
 		if win, ok := tightestLimit(a, v.now); ok {
-			limitText = cleanBoard(win.Label) + " " + limitPercent(win.LeftPercent) + " left"
+			limitText = cleanBoard(windowName(win.Label)) + " " + limitPercent(win.LeftPercent) + " left"
 			if quotaStale(a, v.now) || !win.ResetsAt.After(v.now) {
 				noteText += " · Stale"
 			}

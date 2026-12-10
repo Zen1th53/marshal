@@ -635,7 +635,7 @@ func (w *Workspace) fillVitals(v *boardVisual, state UIState) {
 			v.health[providerOf(provider.Provider)] = providerState(provider, v.now)
 		}
 	}
-	v.vitals.quotas, v.vitals.read = w.usageQuotas()
+	v.vitals.quotas, v.vitals.read = w.displayUsageQuotas(v.now)
 	v.vitals.installed = w.installedProviders()
 	v.vitals.models = w.v2MarshalModelIn(v.now)
 }
@@ -657,8 +657,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		// No run is open: the Board shows the first-use card.
 		p = &MarshalPanel{}
 	}
-	b := p.Board
-	b.ManualReviewing = w.runningManualReviews(p)
+	b := w.boardWithLiveReviews(p)
 	// The inbox is read live: requests arrive between projections and the
 	// permission queue repaints for each one.
 	items := w.boardInbox()
