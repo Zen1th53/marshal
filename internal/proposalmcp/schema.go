@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 )
 
 // The inner payloads of marshal_proposal_submit and
@@ -74,8 +76,9 @@ var proposalFields = map[string]*node{
 	"path":          str(),
 	"provider":      strMax(100),
 	"model":         strMax(200),
+	"effort":        strMax(50),
 	"task_id":       strMax(200),
-	"target_worker": strMax(100),
+	"target_worker": enum(providerspec.WorkerIDs()...),
 	"fresh_session": boolean(),
 	"criteria":      str(),
 	// order fields: one owner order in Manual work mode. Which are required
@@ -88,6 +91,17 @@ var proposalFields = map[string]*node{
 	"check":        strMax(1000),
 	// stage: one MARSHAL function the owner asked for in Manual work mode.
 	"stage": enum(ManualChatStages...),
+}
+
+var proposalProviderFields = map[string]*node{
+	"continue": enum("claude", "codex"),
+	"order":    enum(providerspec.WorkerIDs()...),
+}
+
+// IsContinuationProvider reports whether a live or file proposal can name this
+// provider when continuing work from a transcript.
+func IsContinuationProvider(provider string) bool {
+	return slices.Contains(proposalProviderFields["continue"].enum, provider)
 }
 
 // ManualChatStages are the MARSHAL functions the Marshal may call one at a
@@ -118,12 +132,12 @@ var actionKeys = map[string][]string{
 	"amend":          {"reason"},
 	"architecture":   {"reason"},
 	"retry":          {"task_id", "fresh_session"},
-	"reassign":       {"task_id", "target_worker"},
+	"reassign":       {"task_id", "target_worker", "model?", "effort?"},
 	"harness-verify": {"provider", "model?"},
 	"goal":           {"value", "criteria?"},
 	"approve-task":   {"id"},
 	"order":          orderActionKeys,
-	"stage":          {"stage", "task_id?", "value?", "files?", "acceptance?", "instructions?", "depends_on?"},
+	"stage":          {"stage", "task_id?", "value?", "files?", "acceptance?", "instructions?", "depends_on?", "check?"},
 }
 
 // ProposalActionKeys returns an action's required and optional keys
@@ -138,6 +152,17 @@ func ProposalActionKeys(action string) (required, optional []string, ok bool) {
 		}
 	}
 	return required, optional, ok
+}
+
+func proposalField(action, key string) *node {
+	switch {
+	case key == "provider" && proposalProviderFields[action] != nil:
+		return proposalProviderFields[action]
+	case action == "stage" && key == "value":
+		return strMax(MaxOrderTextBytes)
+	default:
+		return proposalFields[key]
+	}
 }
 
 // ProposalSchema is the JSON Schema of the marshal_proposal_submit proposal.
@@ -163,6 +188,9 @@ func ProposalSchema() map[string]any {
 		b := map[string]any{
 			"properties":    map[string]any{"action": map[string]any{"enum": []string{action}}},
 			"propertyNames": map[string]any{"enum": names},
+		}
+		if field := proposalProviderFields[action]; field != nil {
+			b["properties"].(map[string]any)["provider"] = field.schema()
 		}
 		if len(required) > 0 {
 			b["required"] = required
@@ -194,12 +222,7 @@ func ValidateProposal(raw []byte) error {
 	allowed := append(append([]string{"action"}, required...), optional...)
 	shape := obj(map[string]*node{}, append([]string{"action"}, required...)...)
 	for _, k := range allowed {
-		shape.props[k] = proposalFields[k]
-		if action == "stage" && k == "value" {
-			// A stage's value is the owner's text (a plan request, a return
-			// reason); it is bounded like an order's instructions.
-			shape.props[k] = strMax(MaxOrderTextBytes)
-		}
+		shape.props[k] = proposalField(action, k)
 	}
 	if err := shape.check("proposal", m); err != nil {
 		return fmt.Errorf("%w (action %q takes %s)", err, action, strings.Join(allowed, ", "))

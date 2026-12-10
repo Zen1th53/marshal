@@ -58,6 +58,16 @@ type Runtime struct {
 	// quotaLeft reads a provider's limit left (percent, known) from the
 	// Board's usage readings; nil before the TUI wires it.
 	quotaLeft atomic.Pointer[func(string) (int, bool)]
+	// modelQuotaLeft reads the limit left of the model group one model of a
+	// provider runs on (percent, known, scoped); see SetModelQuotaReader.
+	modelQuotaLeft atomic.Pointer[func(provider, model string) (int, bool, bool)]
+	// modelRoomSince reports a reading of a provider taken after since
+	// that shows limit left in the group one model runs on; see
+	// SetModelRoomReader.
+	modelRoomSince atomic.Pointer[func(provider, model string, since time.Time) bool]
+	// ownerWorkers is what was read of each run's recorded reassignments by
+	// the owner (owner_worker.go).
+	ownerWorkers ownerWorkerRecord
 	// architectureReports keeps recent whole-tree checks by commit and
 	// contract, so an unchanged HEAD is not read again on every request.
 	architectureReports architectureReportCache
@@ -188,13 +198,14 @@ type Options struct {
 }
 
 type Status struct {
-	Project       model.Project `json:"project"`
-	SchemaVersion int           `json:"schema_version"`
-	AgentCount    int           `json:"agent_count"`
-	SessionCount  int           `json:"session_count"`
-	TaskCount     int           `json:"task_count"`
-	LeaseCount    int           `json:"lease_count"`
-	Honeypot      string        `json:"honeypot"`
+	CodexAccount  *CodexAccountStatus `json:"codex_account,omitempty"`
+	Project       model.Project       `json:"project"`
+	SchemaVersion int                 `json:"schema_version"`
+	AgentCount    int                 `json:"agent_count"`
+	SessionCount  int                 `json:"session_count"`
+	TaskCount     int                 `json:"task_count"`
+	LeaseCount    int                 `json:"lease_count"`
+	Honeypot      string              `json:"honeypot"`
 }
 
 type RegisterAgentRequest struct {
@@ -2513,7 +2524,7 @@ func (r *Runtime) Marshal() *MarshalService {
 }
 
 func (r *Runtime) marshalService(projectID string) *MarshalService {
-	service := &MarshalService{runtime: r, Store: r.store, ProjectID: projectID, Repository: r.layout.Root, Worktrees: r.layout.Worktrees}
+	service := &MarshalService{runtime: r, Store: r.store, ProjectID: projectID, Repository: r.layout.Root, Worktrees: r.layout.Worktrees, ownerWorkers: &r.ownerWorkers}
 	configureWorkerMemory(service, r)
 	service.process05Paused = r.process05Paused
 	service.process05RootRunning = r.process05RootRunning
@@ -2550,5 +2561,23 @@ func ensureProjectKnowledge(ctx context.Context, layout project.Layout, previous
 func (r *Runtime) SetQuotaReader(read func(provider string) (int, bool)) {
 	if r != nil && read != nil {
 		r.quotaLeft.Store(&read)
+	}
+}
+
+// SetModelQuotaReader gives the runtime the Board's per-model limit
+// readings, so a provider counts as out of limit only when the model group
+// Marshal would use on it is spent.
+func (r *Runtime) SetModelQuotaReader(read func(provider, model string) (left int, known, scoped bool)) {
+	if r != nil && read != nil {
+		r.modelQuotaLeft.Store(&read)
+	}
+}
+
+// SetModelRoomReader gives the runtime the Board's rule for a provider-wide
+// cooldown on a provider with one limit per model group: a current reading
+// taken after the limit that shows limit left in the group of model.
+func (r *Runtime) SetModelRoomReader(read func(provider, model string, since time.Time) bool) {
+	if r != nil && read != nil {
+		r.modelRoomSince.Store(&read)
 	}
 }

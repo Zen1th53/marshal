@@ -14,6 +14,7 @@ import (
 )
 
 const operatorBoardStatusPath = "/v1/operator/board/status"
+const operatorCodexAccountPath = "/v1/operator/codex-account"
 
 // WithBoardLinks installs the serve-owned Board before starting the listener.
 func (s *Server) WithBoardLinks(link func() (string, error), reused func() bool) *Server {
@@ -48,6 +49,21 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		}
 		return struct{ LinkReused bool }{s.boardLinkReused()}, nil
 	}))
+	codexAccount := s.handle(func(ctx context.Context, r *http.Request) (any, error) {
+		if !credential.Authorizes(r.Header.Get("Authorization")) {
+			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
+		}
+		if r.Method == http.MethodGet {
+			return runtime.OperatorCodexAccount()
+		}
+		var input struct{ Label string }
+		if err := decode(r, &input); err != nil {
+			return nil, err
+		}
+		return runtime.SelectOperatorCodexAccount(ctx, input.Label)
+	})
+	mux.HandleFunc("GET "+operatorCodexAccountPath, codexAccount)
+	mux.HandleFunc("POST "+operatorCodexAccountPath, codexAccount)
 	mux.HandleFunc("GET /v1/operator/version", s.handle(func(ctx context.Context, _ *http.Request) (any, error) {
 		return struct{ Version, ProjectID string }{"v1", runtime.ProjectIdentity()}, nil
 	}))

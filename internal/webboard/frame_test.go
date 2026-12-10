@@ -442,7 +442,6 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 // state it names, so none is removed until its replacement is on the page
 // and no consumer reads it.
 var retained = map[string]string{
-	"SettingsState.-":     "server side only",
 	"TopBar.clock":        "the page keeps its own clock",
 	"Lane.stale":          "the page derives staleness from lastSignal",
 	"Lane.modelWaitSec":   "waiting is told by Lane.waiting",
@@ -481,7 +480,7 @@ func TestWireFieldDispositionsAndConsumerCompatibility(t *testing.T) {
 		for i := 0; i < v.NumField(); i++ {
 			f := v.Field(i)
 			name := strings.Split(f.Tag.Get("json"), ",")[0]
-			if name == "" {
+			if name == "" || name == "-" {
 				continue
 			}
 			key := v.Name() + "." + name
@@ -554,5 +553,19 @@ func TestEncodeLimitsWindowWords(t *testing.T) {
 		if rows[i].Window != want {
 			t.Fatalf("row %d window %q, want %q", i, rows[i].Window, want)
 		}
+	}
+}
+
+func TestFrameCarriesTaskAndLaneWorkerChoice(t *testing.T) {
+	frame := FromBoard(vm.Board{
+		Tasks: []vm.Task{{ID: "T1", Writer: "codex", Model: "gpt-6.2-sol", Effort: "high", Provider: "retry in 5s"}},
+		Lanes: vm.Lanes{Items: []vm.Lane{{Name: "codex-1", Provider: "codex", Model: "gpt-6.2-sol", Effort: "high"}}},
+	})
+	task, lane := frame.Tasks[0], frame.Lanes.Items[0]
+	if task.Writer != "codex" || task.Model != "gpt-6.2-sol" || task.Effort != "high" || task.Provider != "retry in 5s" {
+		t.Fatalf("task = %+v", task)
+	}
+	if lane.Provider != "codex" || lane.Model != "gpt-6.2-sol" || lane.Effort != "high" {
+		t.Fatalf("lane = %+v", lane)
 	}
 }

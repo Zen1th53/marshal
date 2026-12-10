@@ -225,6 +225,7 @@ Use marshal_proposal_submit for these owner requests:
 - A code change to build now: {"action":"order","instructions":"...","title":"...","acceptance":["..."],"files":["..."],"check":"..."}.
   Only instructions is required: the goal and the exact change. Add a title, the acceptance criteria, the exact
   project-relative files and the verification command that proves the criteria in check when you know them.
+  When the owner names a worker, model or effort, send those values in provider, model and effort.
   When choosing a new Python check, prefer python3 if python is unavailable.
   Without files the worker may change any project file and add new ones, except agent instruction, tool, hook, CI and
   environment configuration (CLAUDE.md, AGENTS.md, .claude, .github, .mcp.json, .vscode, .githooks, .envrc, .env and
@@ -266,4 +267,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:abc5ff6199fe49f6a2ccd5a23598cd94b5dd51af4e6051f547cb2d22b5ac9556"
+const manualPlanningProtocolDigest = "sha256:ea74689be0c28b5e0eb909f586e32b4c8d786f8cacf0074c656d218e073d5352"

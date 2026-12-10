@@ -18,6 +18,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/adapter/codex"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -503,11 +504,14 @@ func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (M
 		return MarshalDraft{}, errors.New("Marshal model has no project binding")
 	}
 	workers := m.availableWorkers()
-	offered := m.assignableWorkers()
+	standalone := m.manualPlanning && marshal.ManualSafeguardsOptional
+	offered := workers
+	if !standalone {
+		offered = m.assignableWorkers()
+	}
 	if len(offered) == 0 {
 		return MarshalDraft{}, errors.New("no worker CLI is available")
 	}
-	standalone := m.manualPlanning && marshal.ManualSafeguardsOptional
 	taskPolicy := marshalDraftTaskPolicy()
 	if standalone {
 		taskPolicy = "Use native mode for each task. Return at least one task for the request. Prior planning material provides context for the request."
@@ -747,7 +751,7 @@ func (s *MarshalService) DraftFromProposal(data []byte, provider string, manual 
 
 func (m *MarshalCLI) availableWorkers() []string {
 	var workers []string
-	for _, provider := range []string{"codex", "claude", "agy", "opencode"} {
+	for _, provider := range marshal.DefaultProviderOrder() {
 		if _, err := exec.LookPath(provider); err == nil {
 			workers = append(workers, provider)
 		}
@@ -873,7 +877,7 @@ func (m *MarshalCLI) materializeWithMode(proposal marshalTaskProposal, planID st
 		if mode != marshal.Native && mode != marshal.Governed {
 			return MarshalDraft{}, rejectDraft(fmt.Errorf("invalid task mode %q", mode), at("mode"), "must be native or governed")
 		}
-		if mode == marshal.Governed && item.Worker != "codex" && item.Worker != "claude" && item.Worker != "opencode" && !(item.Worker == "agy" && privateAGYEnabled()) {
+		if mode == marshal.Governed && (!providerspec.IsWorker(item.Worker) || item.Worker == "agy" && !privateAGYEnabled()) {
 			rule := "worker %s does not support governed mode on this host"
 			if !draftAssignableWorker(item.Worker) {
 				rule += "; it cannot take tasks here, so give this task to another worker"

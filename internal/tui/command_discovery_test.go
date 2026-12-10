@@ -166,6 +166,11 @@ func TestEveryUnlockedSettingApplies(t *testing.T) {
 		if d.Key == "failover-order" {
 			v = "claude,codex"
 		}
+		// An effort setting takes an effort name; the Board checks which
+		// ones the provider offers, so the catalogue lists no fixed values.
+		if strings.HasSuffix(d.Key, "-effort") {
+			v = "medium"
+		}
 		if _, err := settingscatalog.Apply(marshal.DefaultSettings(), d.Key, v); err != nil && !strings.Contains(err.Error(), "not configurable") {
 			t.Errorf("%s %s: %v", d.Key, v, err)
 		}

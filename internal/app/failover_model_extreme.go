@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // Per-model limits at dispatch. agy reports one limit per model family: its
@@ -21,26 +22,33 @@ import (
 // candidateModel is the model worker would run a task on when the plan names
 // none for it: the one its current verified profile chooses; "" unknown.
 func (s *MarshalService) candidateModel(ctx context.Context, worker string, now time.Time) string {
-	if s.ModelQuotaLeft == nil || s.Store == nil {
+	if s.Store == nil {
 		return ""
 	}
 	m, _ := flexibleWorkerModel(ctx, s.Store, worker, "", now)
 	return m
 }
 
-// taskModel is the model task t runs on with its worker: the approved plan's
-// route model when the route names that worker (what Dispatch launches),
-// else candidateModel; "" when unknown.
-func (s *MarshalService) taskModel(ctx context.Context, run marshal.Run, t marshal.Task, now time.Time) string {
-	if s.ModelQuotaLeft == nil || s.Store == nil {
-		return ""
+// dispatchModel resolves the model and the effort together so the same model
+// can be used for the quota decision and the launch request.
+func (s *MarshalService) dispatchModel(ctx context.Context, run marshal.Run, t marshal.Task, policy marshal.Settings, now time.Time) providerDispatch {
+	choice := s.dispatchWorkerChoice(ctx, policy, t)
+	if choice != nil && (choice.ModelArg != "" || choice.EffortArg != "") {
+		return providerDispatch{model: choice.ModelArg, choice: choice}
 	}
-	if p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion); err == nil {
-		if route, ok := p.Routes[t.PlanTaskID]; ok && route.Model != "" && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
-			return route.Model
+	if s.Store != nil {
+		if p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion); err == nil {
+			if route, ok := p.Routes[t.PlanTaskID]; ok && route.Model != "" && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
+				return providerDispatch{model: route.Model, choice: choice}
+			}
 		}
 	}
-	return s.candidateModel(ctx, t.Worker, now)
+	model := s.candidateModel(ctx, t.Worker, now)
+	return providerDispatch{model: model, choice: choice}
+}
+
+func (s *MarshalService) taskModel(ctx context.Context, run marshal.Run, t marshal.Task, now time.Time) string {
+	return s.dispatchModel(ctx, run, t, s.projectSettingsSnapshot(ctx, run.Settings), now).model
 }
 
 // markKnownEmptyFor is markKnownEmpty for the model a task runs on. When the
@@ -49,6 +57,7 @@ func (s *MarshalService) taskModel(ctx context.Context, run marshal.Run, t marsh
 // models stay usable) and out is true; a model with limit left marks
 // nothing. Otherwise the provider-level rule applies and out is false.
 func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time) (out bool) {
+	s.runtime.switchCodexHomeForDispatch(provider, model, now)
 	if model != "" && s.ModelQuotaLeft != nil {
 		left, known, scoped := s.ModelQuotaLeft(provider, model)
 		if known {
@@ -68,9 +77,39 @@ func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time
 	return false
 }
 
+func (r *Runtime) switchCodexHomeForDispatch(provider, model string, now time.Time) {
+	if r != nil && providerHealthKey(provider) == "codex" {
+		r.pollingService.Load().SwitchCodexHomeForModel(model, now)
+	}
+}
+
 // modelOutUntil is when a model kept out by markKnownEmptyFor or a limit
 // is usable again; zero when it is not out.
 func modelOutUntil(provider, model string) time.Time {
 	until, _, _ := providerHealth.CooldownUntil(modelHealthKey(provider, model))
 	return until
+}
+
+// usedModel is the model whose limits decide whether provider is out of
+// limit for a task: model when it is known, else the model of the one group
+// Marshal runs on a provider with per-family limits (agy: Gemini). Without
+// it an agy task whose model was unknown (agy not checked yet) read agy's
+// worst window, so a spent "Claude and GPT" group moved the task away
+// although the Gemini group it would run on had limit left.
+func usedModel(provider, model string) string {
+	return usage.UsedModel(providerHealthKey(provider), model)
+}
+
+// providerCoolingFor reports whether provider's provider-wide cooldown keeps
+// a task that runs on model off it at now. A cooldown recorded after one
+// model group's limit does not when a current limits reading taken after it
+// shows limit left in the group of model (ModelRoomSince: agy at its Claude
+// and GPT limit with Gemini read at 36% afterwards still runs Gemini). A
+// reading from before the limit, or none, keeps the cooldown. A cooldown of
+// the model itself (modelLimited) is not decided here.
+func (s *MarshalService) providerCoolingFor(provider, model string, now time.Time) bool {
+	if !isProviderUnavailable(provider, now) {
+		return false
+	}
+	return !(model != "" && s.ModelRoomSince != nil && s.ModelRoomSince(provider, model, providerHealth.MarkedAt(provider)))
 }

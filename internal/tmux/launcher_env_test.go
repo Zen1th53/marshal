@@ -16,7 +16,7 @@ import (
 // centre inside tmux even when the tmux server was already running without
 // them: the server gives a new session, window or respawn its own environment,
 // not the launching client's. Uses a real tmux on an isolated socket directory.
-func TestOperatorLaunchesCarryLauncherOptOutPastRunningServer(t *testing.T) {
+func TestOperatorLaunchesCarryCodexHomePastRunningServer(t *testing.T) {
 	_ = tmuxtest.New(t)
 	base, err := os.MkdirTemp("", "mxenv")
 	if err != nil {
@@ -34,21 +34,26 @@ func TestOperatorLaunchesCarryLauncherOptOutPastRunningServer(t *testing.T) {
 	start := exec.Command(tmuxtest.RealBinary(), "new-session", "-d", "-s", "first", "sleep 60")
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(e, "MARSHAL_CLOUD_ENDPOINT=") && !strings.HasPrefix(e, "MARSHAL_NO_UPDATE_CHECK=") && !strings.HasPrefix(e, "MARSHAL_WEB_OPEN=") {
-			start.Env = append(start.Env, e)
+			if !strings.HasPrefix(e, "CODEX_HOME=") && !strings.HasPrefix(e, RoleTurnTimeoutEnv+"=") {
+				start.Env = append(start.Env, e)
+			}
 		}
 	}
+	start.Env = append(start.Env, "CODEX_HOME=/old/server/home")
 	if out, err := start.CombinedOutput(); err != nil {
 		t.Skipf("tmux server unavailable: %v %s", err, out)
 	}
 	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")
 	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "1")
 	t.Setenv("MARSHAL_WEB_OPEN", "0")
+	t.Setenv("CODEX_HOME", "/caller/home with spaces")
+	t.Setenv(RoleTurnTimeoutEnv, "")
 	env := LauncherEnv()
-	if strings.Join(env, " ") != "MARSHAL_CLOUD_ENDPOINT=off MARSHAL_NO_UPDATE_CHECK=1 MARSHAL_WEB_OPEN=0" {
+	if strings.Join(env, " ") != "MARSHAL_CLOUD_ENDPOINT=off MARSHAL_NO_UPDATE_CHECK=1 MARSHAL_WEB_OPEN=0 "+RoleTurnTimeoutEnv+"= CODEX_HOME=/caller/home with spaces" {
 		t.Fatalf("LauncherEnv = %q", env)
 	}
 	probe := func(name string) []string {
-		return []string{"/bin/sh", "-c", `printf '%s|%s|%s' "$MARSHAL_CLOUD_ENDPOINT" "$MARSHAL_NO_UPDATE_CHECK" "$MARSHAL_WEB_OPEN" > "$0.tmp" && mv "$0.tmp" "$0"; sleep 30`, filepath.Join(root, name)}
+		return []string{"/bin/sh", "-c", `printf '%s|%s|%s|%s' "$MARSHAL_CLOUD_ENDPOINT" "$MARSHAL_NO_UPDATE_CHECK" "$MARSHAL_WEB_OPEN" "$CODEX_HOME" > "$0.tmp" && mv "$0.tmp" "$0"; sleep 30`, filepath.Join(root, name)}
 	}
 	ctx := context.Background()
 	if err := NewOperatorSession(ctx, "second", root, "main", env, probe("session.out")); err != nil {
@@ -68,13 +73,19 @@ func TestOperatorLaunchesCarryLauncherOptOutPastRunningServer(t *testing.T) {
 				break
 			}
 		}
-		if string(got) != "off|1|0" {
-			t.Fatalf("%s: child saw MARSHAL_CLOUD_ENDPOINT|MARSHAL_NO_UPDATE_CHECK|MARSHAL_WEB_OPEN = %q, want %q", name, got, "off|1|0")
+		if string(got) != "off|1|0|/caller/home with spaces" {
+			t.Fatalf("%s: child saw MARSHAL_CLOUD_ENDPOINT|MARSHAL_NO_UPDATE_CHECK|MARSHAL_WEB_OPEN|CODEX_HOME = %q, want %q", name, got, "off|1|0|/caller/home with spaces")
 		}
 	}
 }
 
 func TestLauncherEnvLeavesUnsetVariablesOut(t *testing.T) {
+	for _, key := range []string{RoleTurnTimeoutEnv, "CODEX_HOME"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "")
 	os.Unsetenv("MARSHAL_CLOUD_ENDPOINT")
 	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "")

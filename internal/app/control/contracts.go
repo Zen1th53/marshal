@@ -191,6 +191,7 @@ func (TaskRetry) Name() string { return "task/retry" }
 type MarshalRunAction struct {
 	Action, TaskID, Worker, Reason, TaskDigest string
 	FreshSession                               bool
+	SelfApproved                               bool
 }
 
 func (MarshalRunAction) operation()   {}

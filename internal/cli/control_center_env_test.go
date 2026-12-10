@@ -19,8 +19,8 @@ import (
 // the control centre when it starts. Without -e a tmux server already
 // running starts the child with its own environment.
 func TestControlCentreLaunchCarriesLauncherOptOuts(t *testing.T) {
-	if strings.Join(tmux.LauncherEnvKeys, ",") != cloud.EnvEndpoint+","+update.DisableEnv+","+tmux.WebOpenEnv+","+tmux.RoleTurnTimeoutEnv {
-		t.Fatalf("tmux.LauncherEnvKeys = %v, want the cloud endpoint, update-check and browser opt-outs and the role turn limit", tmux.LauncherEnvKeys)
+	if strings.Join(tmux.LauncherEnvKeys, ",") != cloud.EnvEndpoint+","+update.DisableEnv+","+tmux.WebOpenEnv+","+tmux.RoleTurnTimeoutEnv+",CODEX_HOME" {
+		t.Fatalf("tmux.LauncherEnvKeys = %v, want the cloud endpoint, update-check and browser opt-outs, the role turn limit, and CODEX_HOME", tmux.LauncherEnvKeys)
 	}
 	stubLiveCentre(t)
 	dir := t.TempDir()

@@ -153,7 +153,12 @@ func (w *Workspace) v2MarshalSnapshot(now time.Time, chat v2Chat) (p v2Probe, pr
 	s := &w.v2m
 	s.mu.Lock()
 	p, probed = s.probe, !s.at.IsZero()
-	signedOut, current = cloneStrings(s.signedOut), cloneStrings(s.current)
+	signedOut, current = make(map[string]string, len(s.signedOut)), cloneStrings(s.current)
+	for key, reason := range s.signedOut {
+		if provider, active := currentAuthProvider(key); active {
+			signedOut[provider] = reason
+		}
+	}
 	start := !s.running && (s.at.IsZero() || now.Sub(s.at) >= v2MarshalEvery || s.key != key)
 	if start {
 		s.running = true
@@ -236,6 +241,10 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 		p.SettingsView, err = in.SettingsView(ctx)
 		if err != nil {
 			p.SettingsView = settingscatalog.Snapshot{Rows: []settingscatalog.Row{{Key: "settings", Effective: "unavailable", Help: err.Error()}}, Changes: []settingscatalog.Change{}}
+		} else {
+			// The Marshal's own model and effort are shown for the
+			// provider that is the Marshal now (marshal_own_model.go).
+			describeOwnRowsForWeb(w, ctx, &p.SettingsView)
 		}
 	}
 	s := &w.v2m
@@ -338,12 +347,12 @@ func (w *Workspace) noteV2Verify(provider string, err error) {
 	defer s.mu.Unlock()
 	switch {
 	case err == nil:
-		delete(s.signedOut, name)
+		delete(s.signedOut, authProviderKey(name))
 	case signedOut:
 		if s.signedOut == nil {
 			s.signedOut = map[string]string{}
 		}
-		s.signedOut[name] = notSignedInReason(name)
+		s.signedOut[authProviderKey(name)] = notSignedInReason(name)
 	}
 }
 
@@ -357,8 +366,10 @@ func (w *Workspace) v2AuthUnavailable() map[string]string {
 	out := map[string]string{}
 	authUnavailableMu.RLock()
 	for _, k := range keys {
-		for p, msg := range authUnavailableState[k] {
-			out[p] = msg
+		for key, msg := range authUnavailableState[k] {
+			if p, current := currentAuthProvider(key); current {
+				out[p] = msg
+			}
 		}
 	}
 	authUnavailableMu.RUnlock()

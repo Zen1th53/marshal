@@ -35,6 +35,12 @@ func TestGovernedCodexKeepsLeaseThroughSlowPreparationAndSilentWorker(t *testing
 	if _, err := Bootstrap(ctx, repo.Path()); err != nil {
 		t.Fatal(err)
 	}
+	home := isolateCodexHomes(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	start, next := filepath.Join(home, ".codex"), filepath.Join(home, ".codex-worker")
+	writeFakeCodexHome(t, start, "start@example.invalid", "team", 60, time.Now())
+	writeFakeCodexHome(t, next, "worker@example.invalid", "team", 53, time.Now())
+	t.Setenv("CODEX_HOME", start)
 	bin := t.TempDir()
 	log := filepath.Join(bin, "calls")
 	script := `#!/bin/sh
@@ -44,6 +50,8 @@ case "$1" in
 debug) sleep 1.3; exit 1;;
 exec)
 	if [ "$2" = --help ]; then echo '--json --sandbox --ephemeral --ignore-user-config --cd'; exit 0; fi
+	printf 'worker home %s\n' "${CODEX_HOME##*/}" >> ` + log + `
+	test "${CODEX_HOME##*/}" = .codex-worker || exit 34
 	cat >/dev/null
 	sleep 1.6
 	echo '{"type":"turn.completed"}';;
@@ -59,6 +67,10 @@ esac
 		t.Fatal(err)
 	}
 	defer runtime.Close()
+	runtime.StartPollingService(t.Context())
+	if state, err := runtime.SelectOperatorCodexAccount(t.Context(), "~/.codex-worker"); err != nil || state.Label != "~/.codex-worker" {
+		t.Fatalf("select worker account: %q %v", state.Label, err)
+	}
 	runtime.workerLeaseTTL = ttl
 	if got := runtime.Execution().Engine().WorkerLeaseTTL(); got != ttl {
 		t.Fatalf("engine lease TTL = %v", got)
@@ -115,7 +127,7 @@ esac
 	if task.State == execution.TaskFailed || strings.Contains(task.LastFailureReason, "lease") {
 		t.Fatalf("a live attempt lost its lease: state=%s reason=%q (codex calls: %q)", task.State, task.LastFailureReason, calls)
 	}
-	if !strings.Contains(string(calls), "exec --json") {
+	if !strings.Contains(string(calls), "exec --json") || !strings.Contains(string(calls), "worker home .codex-worker") {
 		t.Fatalf("the worker process never ran: %q", calls)
 	}
 }

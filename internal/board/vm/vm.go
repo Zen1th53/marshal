@@ -7,6 +7,9 @@ package vm
 
 import (
 	"fmt"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -216,6 +219,7 @@ type Lane struct {
 	Name       string // claude-1
 	Provider   string
 	Model      string
+	Effort     string // the effort its task's worker runs with, "" for the provider's own
 	Task       string // "T03 sub-view external links" or "review T02 (by agy-1)"
 	Step       string // editing, tests, reviewing
 	Reviewing  bool
@@ -317,6 +321,16 @@ type Task struct {
 	Provider string
 	// Waiting is why the task does not move; nil while it builds or is done.
 	Waiting *Waiting
+	// Model and Effort are what the task's worker (Writer) runs with: the
+	// owner's choice for the task, or the provider default its build used.
+	// Empty when none is chosen: the provider's own applies.
+	Model, Effort string
+}
+
+// WriterWords is the task's worker as a card shows it: provider, model and
+// effort, the unset parts left out.
+func (t Task) WriterWords() string {
+	return strings.Join(strings.Fields(t.Writer+" "+t.Model+" "+t.Effort), " ")
 }
 
 // Worker is one provider row of the Workers pane.
@@ -389,6 +403,238 @@ type LimitRow struct {
 	OtherModel  bool // this window does not apply to the provider row’s model
 	ExactLeft   *float64
 	Duration    time.Duration
+}
+
+// LimitReached is what every surface says of a provider with no limit left:
+// the desktop headline, the phone summary and the terminal views.
+const LimitReached = "Limit reached"
+
+// ProviderHeadline is the one reading of a provider's limits that every
+// surface shows: the Web Board header and Team badge, the phone summary and
+// the terminal views.
+type ProviderHeadline struct {
+	Words       string       // "Gemini · 5h 80% · weekly 69% left", "Limit reached · resets at Nov 26 09:32", or why nothing is known
+	Phone       string       // the phone summary: "agy 69%", "codex Limit reached", "claude ?"
+	Spent       []SpentGroup // every window at 0% that has yet to reset, whichever group it belongs to
+	Row         int          // index in Rows of the tightest window; -1 when none is known
+	PercentLeft float64      // of that window; -1 when none is known
+	Limited     bool         // the provider has no limit left for the model groups Marshal would use
+	Stale       bool         // the reading is old, failed, or its tightest window has reset since
+}
+
+// SpentGroup names one spent window with its reset time: "Claude and GPT
+// weekly spent, resets Nov 26 09:32".
+type SpentGroup struct {
+	Row  int // index in Rows
+	Text string
+}
+
+// Headline is the provider's headline at now. It is the tightest window
+// (lowest percent left) among the model groups Marshal would use for the
+// provider: the rows not marked OtherModel. A window of another group never
+// decides it, but every spent window is named in Spent with its reset time,
+// even while another group has limit left. A window that reached 0% and has
+// not reset gates work, stale or not; one whose reset time has passed no
+// longer counts as spent.
+func (l ProviderLimits) Headline(now time.Time) ProviderHeadline {
+	h := ProviderHeadline{Row: -1, PercentLeft: -1}
+	bestExpired := false
+	for i, row := range l.Rows {
+		pct := row.left()
+		if pct < 0 {
+			continue
+		}
+		expired := row.expired(now)
+		if pct == 0 && expired {
+			continue
+		}
+		if pct == 0 {
+			h.Spent = append(h.Spent, SpentGroup{Row: i, Text: row.spentText(now)})
+		}
+		if row.OtherModel {
+			continue
+		}
+		tighter := h.Row < 0 || bestExpired && !expired
+		if !tighter && bestExpired == expired {
+			best := l.Rows[h.Row].ResetsAt
+			earlier := !row.ResetsAt.IsZero() && (best.IsZero() || row.ResetsAt.Before(best))
+			tighter = pct < h.PercentLeft || pct == h.PercentLeft && earlier
+		}
+		if tighter {
+			h.Row, h.PercentLeft, bestExpired = i, pct, expired
+		}
+	}
+	spent := h.Row >= 0 && !bestExpired && h.PercentLeft == 0
+	h.Limited = spent || l.State == LimitOut
+	h.Stale = h.Row >= 0 && (bestExpired || l.Stale || l.Err != "")
+	switch {
+	case h.Limited:
+		h.Words = LimitReached
+		if spent && !l.Rows[h.Row].ResetsAt.IsZero() {
+			h.Words += " · resets at " + limitResetClock(l.Rows[h.Row].ResetsAt, now)
+		}
+	case h.Row < 0:
+		h.Words = "Limits unknown"
+		for _, row := range l.Rows {
+			if row.left() < 0 && row.Source != "" {
+				h.Words = row.Source
+				break
+			}
+		}
+	default:
+		h.Words = l.windowWords(h.Row, now)
+	}
+	if h.Stale {
+		h.Words += " · Stale"
+	}
+	switch {
+	case h.Limited:
+		h.Phone = l.Provider + " " + LimitReached
+	case h.Row >= 0:
+		h.Phone = fmt.Sprintf("%s %d%%", l.Provider, int(h.PercentLeft))
+	default:
+		h.Phone = l.Provider + " ?"
+	}
+	return h
+}
+
+// windowWords is the windows of the tightest row's group on one line: "5h
+// 58% · weekly 71% left", led by the group's name when it has one.
+func (l ProviderLimits) windowWords(best int, now time.Time) string {
+	family := l.Rows[best].Family
+	byWindow := map[string]float64{}
+	var names []string
+	for _, row := range l.Rows {
+		pct, name := row.left(), limitWindowName(row.Window)
+		if row.OtherModel || pct < 0 || row.expired(now) || row.Family != family || name == "" {
+			continue
+		}
+		if old, ok := byWindow[name]; !ok {
+			names = append(names, name)
+			byWindow[name] = pct
+		} else if pct < old {
+			byWindow[name] = pct
+		}
+	}
+	if len(names) == 0 {
+		return l.Rows[best].label() + " " + limitLeftText(l.Rows[best].left()) + " left"
+	}
+	rank := func(name string) int {
+		switch name {
+		case "5h":
+			return 1
+		case "weekly":
+			return 2
+		case "30d":
+			return 3
+		}
+		return 9
+	}
+	sort.SliceStable(names, func(i, j int) bool {
+		if rank(names[i]) != rank(names[j]) {
+			return rank(names[i]) < rank(names[j])
+		}
+		return names[i] < names[j]
+	})
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		parts = append(parts, name+" "+limitLeftText(byWindow[name]))
+	}
+	text := strings.Join(parts, " · ") + " left"
+	if family != "" {
+		return family + " · " + text
+	}
+	return text
+}
+
+// left is the percent the window has left, with the provider's precision
+// when it gave one; -1 when it is not reported.
+func (r LimitRow) left() float64 {
+	if r.ExactLeft != nil {
+		if *r.ExactLeft >= 0 && *r.ExactLeft <= 100 {
+			return *r.ExactLeft
+		}
+		return -1
+	}
+	if r.PercentLeft < 0 {
+		return -1
+	}
+	return float64(r.PercentLeft)
+}
+
+// expired reports whether the window's reset time has passed: its figure is
+// then from the period before.
+func (r LimitRow) expired(now time.Time) bool {
+	return !r.ResetsAt.IsZero() && !r.ResetsAt.After(now)
+}
+
+// label names the window: its own label, else its group and length.
+func (r LimitRow) label() string {
+	if r.Label != "" {
+		return r.Label
+	}
+	if name := strings.TrimSpace(r.Family + " " + limitWindowName(r.Window)); name != "" {
+		return name
+	}
+	return "Usage window"
+}
+
+// spentText is "Claude and GPT weekly spent, resets Nov 26 09:32".
+func (r LimitRow) spentText(now time.Time) string {
+	name := strings.TrimSpace(r.Family + " " + limitWindowName(r.Window))
+	if name == "" {
+		name = r.label()
+	}
+	if r.ResetsAt.IsZero() {
+		return name + " spent"
+	}
+	return name + " spent, resets " + limitResetClock(r.ResetsAt, now)
+}
+
+// limitWindowName is a window's length in plain units: "wk" and "10080m" are
+// "weekly", "300m" is "5h", "43200m" is "30d"; never a count of minutes.
+func limitWindowName(window string) string {
+	if window == "wk" {
+		return "weekly"
+	}
+	minutes, ok := strings.CutSuffix(window, "m")
+	n, err := strconv.Atoi(minutes)
+	if !ok || err != nil || n <= 0 {
+		return window
+	}
+	switch {
+	case n == 10080:
+		return "weekly"
+	case n >= 1440 && n%1440 == 0:
+		return strconv.Itoa(n/1440) + "d"
+	case n >= 60 && n%60 == 0:
+		return strconv.Itoa(n/60) + "h"
+	}
+	return window
+}
+
+// limitLeftText is a percent left as the page writes it: whole, with one
+// decimal under 10 when the provider gave one, "<0.1%" for a trace.
+func limitLeftText(pct float64) string {
+	whole := float64(int(pct))
+	switch {
+	case pct > 0 && pct < 0.05:
+		return "<0.1%"
+	case pct < 10 && pct != whole:
+		return strconv.FormatFloat(pct, 'f', 1, 64) + "%"
+	}
+	return strconv.Itoa(int(whole)) + "%"
+}
+
+// limitResetClock is when a window resets in the owner's words: the time of
+// day when that is today ("14:32"), the date and the time on any other day
+// ("Nov 26 09:32").
+func limitResetClock(at, now time.Time) string {
+	at = at.In(now.Location())
+	if y, m, d := at.Date(); y == now.Year() && m == now.Month() && d == now.Day() {
+		return at.Format("15:04")
+	}
+	return at.Format("Jan 2 15:04")
 }
 
 // Inbox is the Inbox pane.

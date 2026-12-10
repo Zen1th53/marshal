@@ -241,7 +241,14 @@
     var m = /^(.+)-(\d+)$/.exec(name || "");
     return m ? m[1] + " · worker " + m[2] : name || provider || "";
   }
-  function workerLabel(t, l) { return l ? laneWords(l.lane.name, l.lane.provider || t.writer) : t.writer || ""; }
+  function modelEffortWords(model, effort) {
+    return [model, effort && effort + " effort"].filter(Boolean).join(" · ");
+  }
+  function workerLabel(t, l) {
+    var lane = l && l.lane;
+    var provider = lane ? laneWords(lane.name, lane.provider || t.writer) : t.writer;
+    return [provider, modelEffortWords(t.model || (lane && lane.model), t.effort || (lane && lane.effort))].filter(Boolean).join(" · ");
+  }
   function laneFor(f, id) {
     for (var i = 0; i < f.lanes.items.length; i++) {
       var x = f.lanes.items[i];
@@ -1008,7 +1015,7 @@
   }
   function renderTasks(f) {
     var rows = f.tasks.filter(function (t) { return filter === "all" || bucket(t) === filter; });
-    var lanes = f.lanes.items.map(function (x) { return [x.name, x.task, x.step, x.reviewing]; });
+    var lanes = f.lanes.items.map(function (x) { return [x.name, x.provider, x.model, x.effort, x.task, x.step, x.reviewing]; });
     if (!changed("tasks", [rows, lanes, route.task])) return;
     var tb = clear($("task-rows"));
     rows.forEach(function (t) {
@@ -1044,7 +1051,7 @@
     if (!id) { dr.hidden = true; sigs.drawer = ""; return; }
     var l = t ? laneFor(f, t.id) : null, rl = t ? reviewLaneFor(f, t.id) : null;
     var rt = retryTask(f);
-    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, rt, armed, pending, f.act && f.act.card, !!f.paused, caps])) return;
+    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.effort, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, rt, armed, pending, f.act && f.act.card, !!f.paused, caps])) return;
     dr.hidden = false;
     var facts = clear($("dr-facts")), acts = clear($("dr-acts"));
     setText("dr-note", "");
@@ -1072,7 +1079,7 @@
     var stBox = clear($("dr-state"));
     stBox.appendChild(stateWords(f, t));
     kv(facts, "Worker", workerLabel(t, l) || "not assigned yet");
-    if (l) kv(facts, "Lane", [l.lane.name, l.lane.model].filter(Boolean).join(" · "), "mono");
+    if (l) kv(facts, "Lane", [l.lane.name, modelEffortWords(l.lane.model, l.lane.effort)].filter(Boolean).join(" · "), "mono");
     kv(facts, "Reviewer", [t.reviewer, rl && "reviewing now on " + rl.lane.name].filter(Boolean).join(" · "));
     if (l) {
       kv(facts, "Step", l.lane.step);
@@ -1137,7 +1144,7 @@
     // review in progress is work, so "no worker is running" would be wrong.
     var reviewing = f.top.reviewing || 0;
     setText("la-empty", reviewing > 0 ? "No worker is building · " + reviewing + " reviewing" : "No worker is running.");
-    if (!changed("lanes", l.items.map(function (x) { return [x.name, x.model, x.provider, x.task, x.step, x.reviewing, x.selected, x.process, x.turn, x.note, x.signal, x.waiting]; }))) { tickLanes(); return; }
+    if (!changed("lanes", l.items.map(function (x) { return [x.name, x.model, x.effort, x.provider, x.task, x.step, x.reviewing, x.selected, x.process, x.turn, x.note, x.signal, x.waiting]; }))) { tickLanes(); return; }
     var tb = clear($("la-rows"));
     l.items.forEach(function (x, i) {
       var tr = el("tr");
@@ -1145,7 +1152,7 @@
       var who = el("td", "", laneWords(x.name, x.provider));
       who.title = x.name;
       tr.appendChild(who);
-      tr.appendChild(el("td", "muted", x.model || x.provider));
+      tr.appendChild(el("td", "muted", modelEffortWords(x.model, x.effort) || x.provider));
       var doing = el("td", x.reviewing ? "tone-vio" : ""), m = /^(T\d+)\s+(.*)$/.exec(x.task || "");
       if (m) { doing.appendChild(document.createTextNode(m[2] + " ")); doing.appendChild(el("span", "t-id", m[1])); }
       else doing.textContent = x.task;
@@ -1934,9 +1941,54 @@
     $("aw-help-btn").hidden = !shown;
     if (!shown) { $("aw-help").hidden = true; $("aw-help-btn").setAttribute("aria-expanded", "false"); }
   }
+  // The rules of the architecture under review, listed on the Accept screen:
+  // each is marked confirmed (it restates a memory record you confirmed, and
+  // binds), binding (the architecture's own rule; it restates no confirmed
+  // record) or suggested (it restates a memory record you have not confirmed,
+  // and does not bind until you confirm it).
+  var arvRulesBox = null;
+  function arvRules(rules) {
+    var box = arvRulesBox;
+    var list = Array.isArray(rules) ? rules.filter(function (r) { return r && r.text; }) : [];
+    if (!box) {
+      if (!list.length) return;
+      // Built here, under the review's note and above its frame.
+      box = arvRulesBox = el("details", "ar-review-rules");
+      var note = $("ar-review-note");
+      note.parentNode.insertBefore(box, note.nextSibling);
+    }
+    clear(box);
+    box.hidden = !list.length;
+    if (!list.length) return;
+    var suggested = list.filter(function (r) { return r.status === "suggested"; }).length;
+    var confirmed = list.filter(function (r) { return r.status === "confirmed"; }).length;
+    var binding = list.length - suggested - confirmed;
+    var counts = [];
+    if (confirmed) counts.push(confirmed + " confirmed");
+    if (binding) counts.push(binding + " binding");
+    if (suggested) counts.push(suggested + " suggested (not confirmed)");
+    box.appendChild(el("summary", "", "Rules of this architecture: " + counts.join(", ")));
+    // A suggested rule needs the owner's eye before Accept: show the list.
+    box.open = suggested > 0;
+    var ul = el("ul", "plain");
+    list.forEach(function (r) {
+      var isSuggested = r.status === "suggested";
+      var li = el("li");
+      // Only a rule that restates a record you confirmed is "Confirmed".
+      var isConfirmed = r.status === "confirmed";
+      li.appendChild(el("strong", isSuggested ? "tone-warn" : isConfirmed ? "tone-ok" : "", isSuggested ? "Suggested (not confirmed)" : isConfirmed ? "Confirmed" : "Binding"));
+      li.appendChild(document.createTextNode(" " + r.text));
+      if (isSuggested) li.appendChild(el("small", "muted", " It does not bind until you confirm its memory record in Memory."));
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+  }
+
   function arvShow(url, note) {
     var viewport = $("ar-review-viewport");
     var old = $("ar-review-frame");
+    // The rules belong to the review that was shown: a new one lists its own.
+    arvRules(null);
     if (!url) arvFull(false);
     if (old) old.remove();
     viewport.style?.removeProperty?.("--review-height");
@@ -1996,6 +2048,7 @@
       arvKey = key;
       var gone = frame && frame.architecture && frame.architecture.withdrawn;
       arvShow(x.d.url, x.d.readOnly ? "The accepted architecture, read only." : gone ? gone : "Review, comment and accept here.");
+      arvRules(x.d.rules);
     }).catch(function () { /* Retry the lookup while the review is announced. */ }).finally(function () {
       if (arvAsking !== request) return;
       arvAsking = null;
@@ -2175,23 +2228,32 @@
     });
     return best;
   }
-  // limitStanding is the one reading of a provider account that the header and
-  // the Team badge share: its tightest window (lowest % left), whether that
-  // window gates work, and whether the reading is stale (labelled, never
-  // dropping a window).
+  // limitStanding is the one reading of a provider account that the header,
+  // the phone summary and the Team badge share. It draws the view model's
+  // headline rule (vm.ProviderLimits.Headline) on the page's clock between
+  // frames: the tightest window (lowest % left) among the model groups the
+  // Marshal would use, which the view model marks (a row with otherModel set
+  // never decides it); whether the provider has no limit left (that window is
+  // spent, or the view model says the provider is out); and whether the
+  // reading is stale (labelled, never dropping a window).
   function limitStanding(main, now) {
     var best = tightestLimit([main], now);
     var stale = !!best && (best.expired || quotaStale(best.quota, now));
-    return { best: best, stale: stale, limited: !!best && !best.expired && best.pct === 0 };
+    return { best: best, stale: stale, limited: (!!best && !best.expired && best.pct === 0) || main.state === "out" };
   }
+  // limitReached is what every surface says of a provider with no limit left:
+  // the header, the phone summary and the Team badge (vm.LimitReached).
+  var limitReached = "Limit reached";
   function limitReachedText(best) {
-    var at = Date.parse(best.row.resetsAt);
-    return "Limit reached" + (at ? " · resets at " + when(best.row.resetsAt) : "");
+    var at = best && best.pct === 0 && Date.parse(best.row.resetsAt);
+    return limitReached + (at ? " · resets at " + when(best.row.resetsAt) : "");
   }
-  // accountText names a provider account: its label ("~/.codex-2"), plan
-  // and masked email, as "~/.codex-2 · Team · dev…@example.com"; "" when the
-  // provider reported none. The TUI's accountLine is its twin.
-  function accountText(quota) { return [quota.label, quota.plan, quota.email].filter(Boolean).join(" · "); }
+  // spentGroups is the spent model groups the view model names with their
+  // reset times ("Claude and GPT weekly spent, resets Nov 26 09:32"), said
+  // even while another group has limit left; "" when there is none.
+  function spentGroups(quota) { return quota && quota.state === "usable" && quota.reason || ""; }
+  // Codex accounts are named by their home label.
+  function accountText(quota) { return [quota.label, quota.plan, quota.provider === "codex" ? "" : quota.email].filter(Boolean).join(" · "); }
   // dispatchAccount is the account Marshal's workers run with: the one
   // marked dispatch, else the first.
   function dispatchAccount(accounts) { return accounts.filter(function (q) { return q.dispatch; })[0] || accounts[0]; }
@@ -2216,6 +2278,8 @@
       var cell = link("#team", "", "top-limit");
       cell.appendChild(el("b", "", provider));
       if (main.plan) cell.appendChild(el("span", "plan muted", main.plan));
+      var label = provider === "codex" && main.label ? main.label : "";
+      if (label) cell.appendChild(el("span", "account muted", label));
       var figure = el("span", "num");
       cell.appendChild(figure);
       // The meter is last in the page order and first on screen (CSS order).
@@ -2224,13 +2288,15 @@
       strip.appendChild(cell);
       headerLimitClocks.push(function (now) {
         var st = limitStanding(main, now), best = st.best, stale = st.stale;
-        var words = !best ? unknownLimit(main) : st.limited ? limitReachedText(best) : headerWords(main, best, stale, now);
+        var words = st.limited ? limitReachedText(best) : !best ? unknownLimit(main) : headerWords(main, best, stale, now);
         figure.textContent = words + (stale ? " · Stale" : "");
         figure.className = "num " + (st.limited ? "tone-bad" : stale ? "tone-warn" : best ? toneClass(leftTone(best.pct)) : "muted");
-        summary[provider] = { text: provider + " " + (best ? Math.floor(best.pct) + "%" : "?"), tone: st.limited ? "bad" : stale ? "warn" : best ? leftTone(best.pct) : "" };
+        // The phone summary says what the desktop cell says: "Limit reached",
+        // never a bare "0%".
+        summary[provider] = { text: provider + (label ? " " + label : "") + " " + (st.limited ? limitReached : best ? Math.floor(best.pct) + "%" : "?"), tone: st.limited ? "bad" : stale ? "warn" : best ? leftTone(best.pct) : "" };
         meter.hidden = !best;
         if (best) setBar(meter, Math.max(0, Math.min(100, best.pct)), st.limited ? "bad" : stale ? "warn" : leftTone(best.pct));
-        cell.title = accounts.map(function (quota) {
+        cell.title = (spentGroups(main) ? spentGroups(main) + "\n" : "") + accounts.map(function (quota) {
           var tight = tightestLimit([quota], now);
           var line = (accountText(quota) || quota.account || provider) + " — " +
             (tight ? (quota.rows || []).filter(function (r) { return limitPercent(r) >= 0; }).map(function (r) {
@@ -2369,8 +2435,7 @@
     var mine = accounts.length ? [dispatchAccount(accounts)] : [];
     var st = mine.length ? limitStanding(mine[0], now) : { best: null };
     if (st.limited) return { text: limitReachedText(st.best), tone: "bad" };
-    if (extra && extra.out) return { text: "Limit reached", tone: "bad" };
-    if (mine.some(function (q) { return q.state === "out"; })) return { text: "Limit reached", tone: "bad" };
+    if (extra && extra.out) return { text: limitReached, tone: "bad" };
     if (st.stale) return { text: "Ready · reading is stale", tone: "warn" };
     return { text: "Ready", tone: "ok" };
   }
@@ -2419,8 +2484,10 @@
   function teamWorkerCard(w, accounts) {
     var disp = accounts.length ? dispatchAccount(accounts) : undefined;
     var problems = [];
-    if (w.reason && !(disp && disp.reason === w.reason)) problems.push("⚠ " + w.reason);
-    else if (disp && disp.reason && disp.state !== "out") problems.push(disp.reason);
+    // The limits reason may add the spent model groups to the worker's own.
+    var same = !!(disp && disp.reason && w.reason && disp.reason.indexOf(w.reason) === 0);
+    if (w.reason && !same) problems.push("⚠ " + w.reason);
+    if (disp && disp.reason && disp.state !== "out" && (same || !w.reason || disp.state === "usable")) problems.push(disp.reason);
     var tag = w.tag && !/^(not installed|not signed in|not checked)$/.test(w.tag) ? w.tag.replace(/^(\d+) lanes?$/, function (all, n) { return plural(+n, "worker") + " running"; }) : "";
     return teamCard({ name: w.provider, glyph: w.glyph, role: "Worker", model: disp && disp.model, tag: tag, accounts: accounts,
       worker: w, problems: problems, facts: teamProviderFacts(w, accounts) });
@@ -2444,7 +2511,7 @@
       detail.push(el("p", "muted", bound ? "Connected to the Marshal's chat" + (f.chat.restarts ? " · restarted " + plural(f.chat.restarts, "time") : "") : "Not connected to the Marshal's chat"));
       var card = teamCard({ name: m.provider, role: "Marshal", model: m.model, effort: m.effort, doing: m.doing, accounts: marshalLimits, fallbackRows: rows,
         worker: marshalWorker, extra: { out: m.limit5hPct === 0 || m.weeklyPct === 0 }, contextPct: m.contextPct, contextWindow: m.contextWindow, contextUsed: m.contextUsed, tag: m.inUse ? "In use" : "Idle",
-        problems: bound ? [] : ["⚠ Not connected to the Marshal's chat"],
+        problems: (bound ? [] : ["⚠ Not connected to the Marshal's chat"]).concat(spentGroups(marshalLimits.length ? dispatchAccount(marshalLimits) : null) || []),
         facts: marshalWorker ? teamProviderFacts(marshalWorker, marshalLimits) : null, detailRows: detail });
       ul.appendChild(card);
     }
@@ -2858,6 +2925,8 @@
     "plan-money": { g: "limits", label: "Cost per plan", help: "Most one plan may cost, in minor currency units (cents).", zero: "Unlimited" },
     "task-wall-seconds": { g: "limits", label: "Time per task", help: "Most wall-clock seconds one task may take.", zero: "Unlimited" },
     "plan-wall-seconds": { g: "limits", label: "Time per plan", help: "Most wall-clock seconds one plan may take.", zero: "Unlimited" },
+    "marshal-model": { g: "providers", label: "The Marshal's own model", help: "The model the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' model. Leave empty for the default. It is checked against what that provider offers when you apply it." },
+    "marshal-effort": { g: "providers", label: "The Marshal's own effort", help: "The reasoning effort the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' effort. Leave empty for the default. It is checked against what that provider offers when you apply it." },
     "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers." },
     "failover-order": { g: "advanced", label: "Provider failover order", help: "The order Marshal tries providers for new work and quota failovers." },
     "worker-stall-minutes": { g: "advanced", label: "Stalled-worker watchdog", help: "Minutes of silence before a worker counts as stalled. 0 or off turns it off; blank restores 15.", zero: "Off" },
@@ -2896,8 +2965,11 @@
   var settingStaged = {};   // key -> value the owner chose and has not applied
   var settingUi = { filter: "", applying: false, reviewing: false, status: "", tone: "", active: "mode", flash: "" };
   function settingDirty() { return Object.keys(settingStaged); }
+  // The Marshal's own model and effort are names, not numbers.
+  function settingIsName(row) { return row.key === "marshal-model" || row.key === "marshal-effort"; }
   function validSettingText(row, value) {
     if (row.key === "failover-order" || row.key === "worker-stall-minutes") return true;
+    if (settingIsName(row)) return /^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,127}$/.test(value);
     return /^\d+$/.test(value);
   }
   function stageSetting(row, value) {
@@ -2938,12 +3010,12 @@
     } else {
       var wrap = el("div", "numfield");
       var inp = el("input"); inp.type = "text"; inp.setAttribute("aria-label", label); inp.value = current; inp.placeholder = "default";
-      if (row.key !== "failover-order" && row.key !== "worker-stall-minutes") inp.setAttribute("inputmode", "numeric");
+      if (row.key !== "failover-order" && row.key !== "worker-stall-minutes" && !settingIsName(row)) inp.setAttribute("inputmode", "numeric");
       var err = el("span", "serr"); err.setAttribute("role", "alert");
       inp.oninput = function () {
         var v = inp.value.trim();
         if (v !== "" || row.key === "worker-stall-minutes") {
-          if (!validSettingText(row, v)) { err.textContent = "Enter a whole number, 0 or more."; inp.setAttribute("aria-invalid", "true"); return; }
+          if (!validSettingText(row, v)) { err.textContent = settingIsName(row) ? "Enter one name without spaces, or leave it empty for the default." : "Enter a whole number, 0 or more."; inp.setAttribute("aria-invalid", "true"); return; }
         }
         err.textContent = ""; inp.removeAttribute("aria-invalid");
         set(v);
@@ -3087,6 +3159,9 @@
     if (r) {
       r = r.charAt(0).toUpperCase() + r.slice(1);
       if (!/[.!?]$/.test(r)) r += ".";
+      // The Marshal's own model and effort: the reason is the whole answer
+      // (not applicable to this provider, or the work mode comes first).
+      if (row.key === "marshal-model" || row.key === "marshal-effort") return r;
       // A launch setting is not changed by a command: its reason says how.
       return r + (row.source === "edition policy" || row.scope === "launch" ? "" : " " + cmd);
     }
@@ -3722,8 +3797,11 @@
         p.value === "never" ? "Never send crash reports" : "Ask at the next crash before sending a crash report",
       "architecture/note.add": "Save this note on " + id,
       "architecture/finding.status": "Mark this finding " + p.value,
-      "settings/set": "Set " + id.replace(/-/g, " ") + " to " + p.value,
+      "settings/set": "Set " + id.replace(/-/g, " ") + " to " + (p.value === "" && (id === "marshal-model" || id === "marshal-effort") ? "the default" : p.value),
     };
+    if (body.op === "settings/set" && body.confirmation && body.confirmation.provider) {
+      return questions[body.op] + " for the Marshal on " + body.confirmation.provider + "?";
+    }
     var question = (body.target.kind === "memory" ? memSummary(body) : questions[body.op] || "Apply this change") + "?";
     if ((body.op === "team/crash-reports.choose" || (body.op === "settings/set" && id === "crash-reports")) && p.value === "always") {
       var row = ((frame.settings || {}).rows || []).find(function (r) { return r.key === "crash-reports"; });

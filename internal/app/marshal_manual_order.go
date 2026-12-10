@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"maps"
 	"slices"
 	"sort"
@@ -16,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
@@ -27,6 +27,15 @@ type ManualOrder struct {
 	Acceptance   []string `json:"acceptance,omitempty"`
 	Files        []string `json:"files,omitempty"`
 	Check        string   `json:"check,omitempty"`
+	// Provider, Model and Effort name the order's worker ("build this with
+	// agy gemini-4-neon high"); a part left out takes the owner's default
+	// for that provider. With none named the order goes to the Marshal's
+	// provider and its own model, as before.
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"`
+	// worker is the named worker once checked (MarshalService.manualOrderChoice).
+	worker *marshal.WorkerChoice
 }
 
 // ManualOrderResult names the run and the task the order added.
@@ -155,6 +164,11 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 		return ManualOrderResult{}, err
 	}
 	order = order.WithDefaults()
+	// The order's named worker is checked before the run is held: asking a
+	// provider what it offers can take a while.
+	if order.worker, err = s.manualOrderChoice(ctx, order); err != nil {
+		return ManualOrderResult{}, err
+	}
 	goal, err := r.ManualGoal(ctx)
 	if errors.Is(err, model.ErrGoalNotFound) {
 		goal, err = r.CommandCreateGoal(ctx, goalEnvelope, order.Title)
@@ -275,6 +289,13 @@ func (s *MarshalService) saveManualTaskDraft(ctx context.Context, runID string, 
 			combined.Tasks = append(combined.Tasks, task)
 			continue
 		}
+		// A task list saved again never replaces the worker the owner gave
+		// a task with a reassignment, and the worker the model names for a
+		// task that has started is not a change to it.
+		if ownerChoseWorker(run.Tasks[i]) {
+			task.Worker, task.OwnerWorker = run.Tasks[i].Worker, run.Tasks[i].OwnerWorker
+			task.WorkerChoice = run.Tasks[i].WorkerChoiceFor(task.Worker)
+		}
 		if run.Tasks[i].State == marshal.Queued {
 			combined.Tasks[i] = task
 		} else if !sameManualTask(run.Tasks[i], task) {
@@ -351,6 +372,9 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 		id = fmt.Sprintf("order-%d", n)
 	}
 	worker, workers := manualOrderWorker(s)
+	if order.worker != nil {
+		worker = order.worker.Provider
+	}
 	if worker == "" {
 		return MarshalDraft{}, false, errors.New("no worker is available for the order")
 	}
@@ -380,6 +404,14 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 	if err == nil && openScope {
 		for i := range draft.Tasks {
 			draft.Tasks[i].OpenScope = true
+		}
+	}
+	if err == nil && order.worker != nil {
+		for i := range draft.Tasks {
+			draft.Tasks[i].OwnerWorker = order.worker.Provider
+			if order.worker.Model != "" || order.worker.Effort != "" {
+				draft.Tasks[i].WorkerChoice = order.worker
+			}
 		}
 	}
 	return draft, skipChecks, err
@@ -421,18 +453,18 @@ func manualOrderScope(ctx context.Context, repo string) ([]string, error) {
 func manualOrderWorker(s *MarshalService) (string, []string) {
 	var workers []string
 	for name := range s.Drivers {
-		workers = append(workers, name)
+		if s.Drivers[name] != nil && s.Drivers[name].Mode() == marshal.Native {
+			workers = append(workers, name)
+		}
 	}
 	sort.Strings(workers)
-	for _, name := range append([]string{s.ModelProvider}, "codex", "claude", "opencode", "agy") {
-		if name != "" && slices.Contains(workers, name) && draftAssignableWorker(name) {
+	for _, name := range append([]string{marshal.WorkerProviderID(s.ModelProvider)}, marshal.DefaultProviderOrder()...) {
+		if slices.Contains(workers, name) {
 			return name, workers
 		}
 	}
-	for _, name := range workers {
-		if draftAssignableWorker(name) {
-			return name, workers
-		}
+	if len(workers) != 0 {
+		return workers[0], workers
 	}
 	return "", workers
 }

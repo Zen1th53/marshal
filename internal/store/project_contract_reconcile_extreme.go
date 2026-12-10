@@ -214,13 +214,31 @@ func (s *Store) ApplyOwnerAcceptedProjectContract(ctx context.Context, project p
 	// drafted changes the reviewed memory inventory. Marshal re-bases the
 	// revision onto the current confirmed memory: when no binding rule
 	// changes, the Accept applies to the re-based revision; otherwise the
-	// re-based revision is offered to the owner as a fresh draft.
+	// re-based revision is offered to the owner as a fresh draft
+	// (ErrArchitectureMemoryChanged).
 	activate, activeDigest := got.Submission, got.Digest
 	rebased, changed, alters, err := rebaseProjectContractTx(ctx, tx, got.Submission.Contract, audience)
 	if err != nil {
 		return OwnerAcceptedProjectContract{}, false, err
 	}
 	if changed {
+		// A record confirmed since the draft that one of its rules restates
+		// makes that rule binding, and a record bound that way that was
+		// retired or corrected since no longer binds: either changes what the
+		// owner accepted, so the settled revision is offered and nothing is
+		// applied. Without this the record would be applied as context only
+		// and the accepted rule would stay a suggestion.
+		inventory, err := readProjectContractInventory(ctx, tx, project, audience)
+		if err != nil {
+			return OwnerAcceptedProjectContract{}, false, err
+		}
+		settled, _, _, ruleChanged := bindConfirmedRules(got.Submission.Contract, rebased, inventory)
+		if ruleChanged {
+			if rebased, err = settled.Canonical(); err != nil {
+				return OwnerAcceptedProjectContract{}, false, err
+			}
+			alters = true
+		}
 		activate.Contract = rebased
 		if activeDigest, err = rebased.CanonicalDigest(); err != nil {
 			return OwnerAcceptedProjectContract{}, false, err

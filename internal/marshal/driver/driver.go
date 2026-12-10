@@ -23,6 +23,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/worker"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
@@ -169,7 +170,8 @@ type identity struct {
 func wait(ctx context.Context, h *Handle) error {
 	select {
 	case <-h.done:
-		return nil
+		// The worker may have exited because its launch context ended.
+		return ctx.Err()
 	case <-ctx.Done():
 		h.cancel()
 		<-h.done
@@ -316,6 +318,12 @@ func RunCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 }
 
 func runCheck(ctx context.Context, wt, result, command string, timeout time.Duration) (record marshal.CommandRecord) {
+	defer func() {
+		if record.ExitCode != 0 {
+			record.Output = redaction.Diagnostic(record.Output)
+		}
+	}()
+
 	binding, governed := ctx.Value(checkRunnerKey{}).(checkRunnerBinding)
 	if governed && binding.run == nil {
 		return marshal.CommandRecord{Command: command, ExitCode: -1, Output: "governed check sandbox runner unavailable"}

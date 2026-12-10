@@ -39,6 +39,9 @@ type Workspace struct {
 	hostTaskObserver sync.Once
 	hostTaskIDs      map[string]bool
 	executionClient  control.Client
+	hostCodexAccount codexAccountClient
+	hostCodexMu      sync.Mutex
+	hostCodexNotice  string
 
 	settingNotices map[string]bool
 	// marshalLive is marshal once it exists, for lock-free readers.
@@ -876,7 +879,9 @@ func (w *Workspace) ExecuteCommand(ctx context.Context, line string) (string, er
 func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if w.polling == nil {
+	if w.hostCodexAccount != nil {
+		w.startBackground(ctx, w.observeHostCodexAccount)
+	} else if w.polling == nil {
 		w.startUsage(ctx)
 	} else {
 		w.startBackground(ctx, w.observePolling)
@@ -1963,13 +1968,9 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 	}
 	w.scrollOffset = 0
 	if cmd == "/help all" && err == nil {
-		cols, rows := 80, 24
-		if w.terminal != nil {
-			cols, rows = w.terminal.Size()
-		}
-		frame := BuildFrame(w.state, w.theme, w.workDir, w.composer, nil, cols, rows)
-		bodyHeight := rows - len(frame.Header) - 2 - len(frame.Composer)
-		w.scrollOffset = max(0, len(frame.Body)-bodyHeight)
+		// Request the top of the reference. The paint uses the actual
+		// viewport, including any vitals, composer and popup rows.
+		w.scrollOffset = strings.Count(w.state.LastOutput, "\n") + 2
 	}
 	w.mu.Unlock()
 	w.recordChatFeed(feedLine{Text: chatEvent, Reported: err != nil || strings.TrimSpace(resp) != ""})
@@ -2727,6 +2728,10 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	frame := BuildFrame(state, th, workDir, w.composer, popup, cols, inner)
 	if w.interruptArmed {
 		frame.Status = PadCell(th.Colorize(th.Warning, " Press Ctrl+C again to exit, or /quit. Durable session data is preserved."), cols)
+	}
+	if state.LastCommand == "/help all" {
+		bodyHeight, _ := frame.bodyViewport(inner)
+		w.scrollOffset = min(w.scrollOffset, max(0, len(frame.Body)-bodyHeight))
 	}
 	frame.ScrollOffset = w.scrollOffset
 	frame.UnreadCount = w.unreadNew

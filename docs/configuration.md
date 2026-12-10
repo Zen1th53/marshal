@@ -88,6 +88,8 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `plan-money` | minor currency units | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
 | `task-wall-seconds` | seconds | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
 | `plan-wall-seconds` | seconds | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
+| `marshal-model` | text | `provider default` | next Marshal chat start | The model the Marshal chat (the planner) is started with, for the provider that is the Marshal; not the workers' model. Set it on the Board (/marshal settings marshal-model <value>, or m), where it is checked against what that provider offers; default returns to the provider's own. A running chat keeps what it started with. |
+| `marshal-effort` | text | `provider default` | next Marshal chat start | The effort the Marshal chat (the planner) is started with, for the provider that is the Marshal; not the workers' effort. Set it on the Board (/marshal settings marshal-effort <value>, or m), where it is checked against what that provider offers; default returns to the provider's own. A running chat keeps what it started with. |
 | `codex-limit` | workers | `4` | next run | Approved and running settings keep their snapshot. |
 | `claude-limit` | workers | `2` | next run | Approved and running settings keep their snapshot. |
 | `agy-limit` | workers | `4` | next run | Approved and running settings keep their snapshot. |
@@ -98,6 +100,15 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `infra-failover-streak` | failures | `2` | next run | Approved and running settings keep their snapshot. Zero disables failure-streak cooldown; blank restores 2. |
 | `infra-cooldown-seconds` | seconds | `600` | next run | Approved and running settings keep their snapshot. Zero disables provider cooldown after failure streaks; blank restores 600 seconds. |
 | `verification-timeout-seconds` | seconds | `0` | next verification | Zero leaves repository verification unlimited; blank uses the unlimited default. |
+| `claude-worker-model` | string | `sonnet-5.5` | next worker choice | Default model for a native claude worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `claude-worker-effort` | string | `medium` | next worker choice | Default effort for a native claude worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `codex-worker-model` | string | `gpt-6.2-sol` | next worker choice | Default model for a native codex worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `codex-worker-effort` | string | `medium` | next worker choice | Default effort for a native codex worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `agy-worker-model` | string | `gemini-4-neon` | next worker choice | Default model for a native agy worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `agy-worker-effort` | string | `high` | next worker choice | Default effort for a native agy worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `opencode-worker-model` | string | `none` | next worker choice | Default model for a native opencode worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `opencode-worker-effort` | string | `none` | next worker choice | Default effort for a native opencode worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `codex-home` | start, listed home label | `start` | next Codex launch | The Codex home (account) MARSHAL uses for the Codex limit, Codex workers and the Codex planner, by the label the Team view lists (for example ~/.codex-2). start is the CODEX_HOME MARSHAL was started with, else ~/.codex. A CODEX_HOME given at start wins over a saved choice for that run. Workers and chats already running keep their home. When the home in use has no limit left and another listed home has, MARSHAL uses that one and says so in Activity. |
 
 <!-- settings-table:default:end -->
 
@@ -129,6 +140,8 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `plan-money` | minor currency units | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
 | `task-wall-seconds` | seconds | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
 | `plan-wall-seconds` | seconds | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
+| `marshal-model` | text | `provider default` | next Marshal chat start | The model the Marshal chat (the planner) is started with, for the provider that is the Marshal; not the workers' model. Set it on the Board (/marshal settings marshal-model <value>, or m), where it is checked against what that provider offers; default returns to the provider's own. A running chat keeps what it started with. |
+| `marshal-effort` | text | `provider default` | next Marshal chat start | The effort the Marshal chat (the planner) is started with, for the provider that is the Marshal; not the workers' effort. Set it on the Board (/marshal settings marshal-effort <value>, or m), where it is checked against what that provider offers; default returns to the provider's own. A running chat keeps what it started with. |
 | `codex-limit` | workers | `4` | this build | Locked: not configurable in this edition. Fixed worker limit. |
 | `claude-limit` | workers | `2` | this build | Locked: not configurable in this edition. Fixed worker limit. |
 | `agy-limit` | workers | `4` | this build | Locked: not configurable in this edition. Fixed worker limit. |
@@ -139,6 +152,15 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `infra-failover-streak` | policy | `not available` | this build | Locked: not available in this edition. Automatic provider failover is not available in this edition. |
 | `infra-cooldown-seconds` | policy | `not available` | this build | Locked: not available in this edition. Automatic provider failover is not available in this edition. |
 | `verification-timeout-seconds` | seconds | `900` | this build | Locked: fixed at 15 minutes in this edition. Repository verification stays fixed at 15 minutes (900 seconds) in this edition. |
+| `claude-worker-model` | string | `sonnet-5.5` | next worker choice | Default model for a native claude worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `claude-worker-effort` | string | `medium` | next worker choice | Default effort for a native claude worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `codex-worker-model` | string | `gpt-6.2-sol` | next worker choice | Default model for a native codex worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `codex-worker-effort` | string | `medium` | next worker choice | Default effort for a native codex worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `agy-worker-model` | string | `gemini-4-neon` | next worker choice | Default model for a native agy worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `agy-worker-effort` | string | `high` | next worker choice | Default effort for a native agy worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `opencode-worker-model` | string | `none` | next worker choice | Default model for a native opencode worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `opencode-worker-effort` | string | `none` | next worker choice | Default effort for a native opencode worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
+| `codex-home` | start, listed home label | `start` | next Codex launch | The Codex home (account) MARSHAL uses for the Codex limit, Codex workers and the Codex planner, by the label the Team view lists (for example ~/.codex-2). start is the CODEX_HOME MARSHAL was started with, else ~/.codex. A CODEX_HOME given at start wins over a saved choice for that run. Workers and chats already running keep their home. In the governed edition, only the owner can switch Codex accounts. |
 
 <!-- settings-table:governed:end -->
 

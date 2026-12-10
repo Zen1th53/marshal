@@ -51,7 +51,7 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal accept <task>           Approve one task for user acceptance mode
   /marshal return <task> <reason>  Send a task awaiting your decision back to its worker
   /marshal retry <task> [fresh-session]  Retry a returned or escalated task (fresh session required for one provider)
-  /marshal reassign <task> <worker>      Reassign an escalated task to another worker
+  /marshal reassign <task> <provider> [model] [effort]  Reassign an escalated task to another worker, model or effort
   /marshal cancel <task>                 Cancel an escalated task
   /marshal resume                  Continue a run that stopped or was interrupted
   /marshal stop                    Stop the running run; its state is kept
@@ -418,7 +418,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		switch sub {
 		case "build", "review", "accept-unreviewed", "merge", "check", "close":
 			return w.manualRunCommand(ctx, sub, args[1:])
-		case "files", "criteria", "note", "after":
+		case "files", "criteria", "note", "after", "edit":
 			if marshal.ManualSafeguardsOptional {
 				return w.manualEditCommand(ctx, sub, args[1:])
 			}
@@ -1292,6 +1292,11 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 	service.QuotaLeft = w.providerLeft
 	service.ModelQuotaLeft = w.providerModelLeft
 	w.runtime.SetQuotaReader(w.providerLeft)
+	w.runtime.SetModelQuotaReader(w.providerModelLeft)
+	service.ModelRoomSince = w.providerModelRoomSince
+	w.runtime.SetModelRoomReader(w.providerModelRoomSince)
+	// Admission refuses a build on a provider the Board shows signed out.
+	service.SignedOut = w.providerSignedOut
 	// A temporary host lane cap lowers the cap new admissions use.
 	service.LaneCap = w.thermalLaneCap
 	// The hooks take the run being dispatched, not runID: a draft that
@@ -3027,14 +3032,24 @@ func (w *Workspace) marshalRetry(ctx context.Context, args []string) (string, er
 }
 
 func (w *Workspace) marshalReassign(ctx context.Context, args []string) (string, error) {
-	if len(args) != 2 || strings.TrimSpace(args[0]) == "" || strings.TrimSpace(args[1]) == "" {
-		return "", errors.New("usage: /marshal reassign <task> <worker>")
+	if len(args) < 2 || len(args) > 4 || strings.TrimSpace(args[0]) == "" || strings.TrimSpace(args[1]) == "" {
+		return "", errors.New("usage: /marshal reassign <task> <provider> [model] [effort]")
 	}
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {
 		return "", err
 	}
-	task, worker := args[0], args[1]
+	// worker is "provider [model] [effort]", the one string a reassignment
+	// carries; the service checks the model and effort against the provider.
+	task, worker := args[0], strings.Join(strings.Fields(strings.Join(args[1:], " ")), " ")
+	if w.runtime != nil && !isAutomaticProposalContext(ctx) {
+		// A Manual task may sit in another run of the goal than the open one.
+		if manual, err := w.manualMode(ctx); err == nil && manual {
+			if id, found := w.manualTaskRun(ctx, runID, task); found {
+				runID = id
+			}
+		}
+	}
 	if !isAutomaticProposalContext(ctx) {
 		w.resetAutomaticRefusalSuppression(runID, task)
 	}
@@ -3108,6 +3123,11 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 	if len(args) > 2 {
 		return "", errors.New("usage: /marshal settings <key> <value>")
 	}
+	if len(args) > 0 && marshalOwnKey(args[0]) {
+		// The Marshal's own model and effort are checked against what its
+		// provider offers (marshal_own_model.go).
+		return w.marshalOwnSetting(ctx, args)
+	}
 	if len(args) == 1 {
 		if _, ok := projectFileSetting("", args[0]); ok {
 			return "", fmt.Errorf("usage: /marshal settings %s <value> · project file", args[0])
@@ -3134,7 +3154,7 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 			return w.applyFileSetting(args[0], args[1], actor)
 		}
 		if _, ok := userSettingUsage(args[0]); ok {
-			return w.applyUserSetting(args[0], args[1], actor)
+			return w.applyUserSettingContext(ctx, args[0], args[1], actor)
 		}
 	}
 	if w.runtime == nil || w.runtime.Marshal() == nil {
@@ -3151,6 +3171,7 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 			return "", err
 		}
 		w.addSessionSettings(&view)
+		w.describeMarshalOwnRows(ctx, &view, false)
 		return formatSettingsView(view.Rows, view.Changes), nil
 	}
 	key := settingscatalog.Canonical(args[0])
@@ -3293,6 +3314,9 @@ func joinFailoverArgs(args []string) []string {
 }
 
 func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalService, runID string, input app.RunCommandInput) (string, error) {
+	if input.Operation == "retry" || input.Operation == "reassign" {
+		input.SelfApproved = isAutomaticProposalContext(ctx)
+	}
 	a, ok := w.controlSource().Authority.(*runtimeControlAuthority)
 	if !ok || a == nil || a.localControl == nil {
 		return "", errors.New("local operator authority is unavailable")

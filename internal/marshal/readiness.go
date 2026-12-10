@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 )
 
@@ -104,7 +105,7 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 	case p.Unavailable != "":
 		r.Blocker = fmt.Sprintf("Your planner %s can't run: %s. Choose another planner with `/provider use <name>`.", planner, p.Unavailable)
 	}
-	for _, name := range []string{"claude", "codex", "agy", "opencode"} {
+	for _, name := range providerspec.WorkerIDs() {
 		if providers[name].Runnable() {
 			r.Workers = append(r.Workers, name)
 		}
@@ -132,7 +133,7 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 		}
 		// An installed provider not checked yet that would qualify makes
 		// this a setup step not taken, not an observed failure.
-		for _, name := range []string{"claude", "codex", "agy", "opencode"} {
+		for _, name := range providerspec.WorkerIDs() {
 			p := providers[name]
 			if p.Installed && p.AuthUnknown && len(FinalCheckerGaps(name, p.Installed, p.Disabled, p.Unavailable, r.ReviewPolicy)) == 0 {
 				r.SetupPending = true

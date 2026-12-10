@@ -67,9 +67,9 @@ func TestProviderQuotaJobsOneJobPerCodexHome(t *testing.T) {
 		account, label, plan, email string
 		left                        float64
 	}{
-		{"", "~/.codex", "Team", "dev…@example.com", 80},
-		{"~/.codex-2", "~/.codex-2", "Plus", "d…@example.com", 50},
-		{"~/.codex-work", "~/.codex-work", "Pro", "fix…@example.invalid", 20},
+		{"", "~/.codex", "Team", "", 80},
+		{"~/.codex-2", "~/.codex-2", "Plus", "", 50},
+		{"~/.codex-work", "~/.codex-work", "Pro", "", 20},
 	}
 	if len(codex) != len(want) {
 		t.Fatalf("codex jobs = %d, want %d", len(codex), len(want))
@@ -159,8 +159,7 @@ func TestProviderQuotaJobsSkipCopiedCodexHome(t *testing.T) {
 	}
 }
 
-// A home named after its account shows that email half-masked in the job's
-// label and account key and in every read, never whole.
+// A home named after its account redacts the directory name for display.
 func TestProviderQuotaJobsMaskEmailHomeName(t *testing.T) {
 	home := isolateCodexHomes(t)
 	now := time.Now()
@@ -177,8 +176,8 @@ func TestProviderQuotaJobsMaskEmailHomeName(t *testing.T) {
 		t.Fatal("the email-named home is not listed")
 	}
 	q := extra.Read(t.Context(), now)
-	text := fmt.Sprintf("%+v %+v", *extra, q)
-	if strings.Contains(text, "dev.user@") || extra.Label != "~/.codex-dev…@example.com" || extra.Account != extra.Label || q.Label != extra.Label {
+	text := fmt.Sprintf("%s %s %+v", extra.Label, extra.Account, q)
+	if strings.Contains(text, "@") || extra.Label != "~/.codex-…" || extra.Account != extra.Label || q.Label != extra.Label {
 		t.Fatalf("job %+v read %+v", *extra, q)
 	}
 }

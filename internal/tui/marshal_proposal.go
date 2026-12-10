@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,8 +16,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/google/uuid"
-
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -26,6 +24,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/proposalmcp"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/google/uuid"
 )
 
 const marshalProposalPrefix = "MARSHAL_PROPOSAL "
@@ -42,6 +43,8 @@ type marshalProposal struct {
 	question, choices, card                                   string
 	ids, until                                                string
 	freshSession                                              bool
+	// effort, with model, is the reassign action's optional worker choice.
+	effort string
 }
 
 // Parse a single visible assistant line, never shell source. Reject unknown,
@@ -104,6 +107,7 @@ func parseMarshalProposalRaw(line string) (marshalProposal, error) {
 	}
 	p = marshalProposal{action: fields["action"], key: fields["key"], value: fields["value"], provider: fields["provider"], path: fields["path"], id: fields["id"], reason: fields["reason"], language: fields["language"], taskID: fields["task_id"], targetWorker: fields["target_worker"], model: fields["model"], freshSession: freshSessionVal}
 	p.revision, p.digest, p.instructionRef, p.criteria = fields["revision"], fields["digest"], fields["instruction_ref"], fields["criteria"]
+	p.effort = fields["effort"]
 	p.question, p.choices, p.card = fields["question"], fields["choices"], fields["card"]
 	p.ids, p.until = fields["ids"], fields["until"]
 	var keys []string
@@ -179,7 +183,7 @@ func parseMarshalProposalRaw(line string) (marshalProposal, error) {
 		keys = []string{"action", "path"}
 		if p.action == "continue" {
 			keys = append(keys, "provider")
-			if p.provider != "codex" && p.provider != "claude" {
+			if !proposalmcp.IsContinuationProvider(p.provider) {
 				return p, invalid
 			}
 		}
@@ -214,9 +218,21 @@ func parseMarshalProposalRaw(line string) (marshalProposal, error) {
 		}) {
 			return p, invalid
 		}
-		if p.targetWorker == "" || len(p.targetWorker) > 100 || strings.ContainsFunc(p.targetWorker, func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_'
-		}) {
+		if !providerspec.IsWorker(p.targetWorker) {
+			return p, invalid
+		}
+		// model and effort are optional; an effort needs its model named.
+		for _, key := range []string{"model", "effort"} {
+			value, has := fields[key]
+			if !has {
+				continue
+			}
+			keys = append(keys, key)
+			if _, _, _, err := marshal.ParseWorkerSpec(p.targetWorker + " " + value); err != nil || value == "" || len(strings.Fields(value)) != 1 {
+				return p, invalid
+			}
+		}
+		if p.effort != "" && p.model == "" {
 			return p, invalid
 		}
 	case "harness-verify":
@@ -309,7 +325,7 @@ func (p marshalProposal) command() string {
 	case "approve-task":
 		return "/marshal approve-task " + p.id
 	case "reassign":
-		return "/marshal reassign " + p.taskID + " " + p.targetWorker
+		return "/marshal reassign " + p.taskID + " " + p.reassignWorker()
 	case "harness-verify":
 		if p.model != "" {
 			return "/harness verify " + p.provider + " " + p.model
@@ -572,7 +588,7 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	// Scope and Reason are plain sentences for the operator; every technical
 	// value (IDs, revisions, digests) goes to Detail, which is never rendered.
 	scope, reason := marshalRunProposalPopupText(p, run)
-	ownerConfirmation := false
+	ownerConfirmation := p.needsOwnerWorkerApproval(run)
 	if p.action == "approve" || p.action == "amend-approve" {
 		var verdict marshal.Readiness
 		if p.imported != nil {
@@ -813,6 +829,9 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 		if err != nil || (p.action != "deliver" && !replay && marshalRunProposalBinding(record.Value.PlanVersion, record.Revision, pending) != binding) || (p.action == "deliver" && record.Value.ApprovalScopeDigest != req.ApprovalBinding) {
 			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalStaleBindingRefusal(errors.New("Marshal proposal expired")))
 		}
+		if (automatic || !isOwnerActionContext(ctx)) && p.needsOwnerWorkerApproval(record.Value) {
+			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalAuthRefusal(errors.New("only the owner can change a task's pinned provider, model or effort")))
+		}
 		if p.action == "approve" || p.action == "amend-approve" {
 			if p.imported != nil {
 				if !isOwnerActionContext(ctx) || automatic {
@@ -877,7 +896,7 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 					return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, err)
 				}
 			}
-			input := app.RunCommandInput{Operation: p.action, TaskID: target, Worker: p.targetWorker, Reason: p.reason, FreshSession: p.freshSession}
+			input := app.RunCommandInput{Operation: p.action, TaskID: target, Worker: p.reassignWorker(), Reason: p.reason, FreshSession: p.freshSession}
 			_, err = w.marshalRunCommand(ctx, service, runID, input)
 			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, err)
 		}
@@ -917,6 +936,22 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 	return err
 }
 
+func (p marshalProposal) needsOwnerWorkerApproval(run marshal.Run) bool {
+	if p.action != "reassign" {
+		return false
+	}
+	if p.model != "" || p.effort != "" {
+		return true
+	}
+	for _, t := range run.Tasks {
+		if t.PlanTaskID == p.taskID {
+			modelName, effort := t.WorkerModelEffort()
+			return marshal.WorkerProviderID(p.targetWorker) != marshal.WorkerProviderID(t.Worker) && (t.HasOwnerWorker() || modelName != "" || effort != "")
+		}
+	}
+	return false
+}
+
 func marshalRunProposalBinding(planVersion, revision int64, pending *marshalAmendment) string {
 	binding := fmt.Sprintf("%d:%d", planVersion, revision)
 	if pending != nil {
@@ -926,6 +961,15 @@ func marshalRunProposalBinding(planVersion, revision int64, pending *marshalAmen
 	return binding
 }
 
+// reassignWorker is a reassign proposal's worker as the reassignment carries
+// it: "provider [model] [effort]".
+func (p marshalProposal) reassignWorker() string {
+	if p.action != "reassign" {
+		return p.targetWorker
+	}
+	return marshal.WorkerWords(p.targetWorker, p.model, p.effort)
+}
+
 func marshalProposalArgs(p marshalProposal) []string {
 	switch p.action {
 	case "amend-approve":
@@ -933,7 +977,7 @@ func marshalProposalArgs(p marshalProposal) []string {
 	case "amend-deny":
 		return []string{"amend", "deny"}
 	case "reassign":
-		return []string{"reassign", p.taskID, p.targetWorker}
+		return append([]string{"reassign", p.taskID}, strings.Fields(p.reassignWorker())...)
 	case "retry":
 		if p.freshSession {
 			return []string{"retry", p.taskID, "fresh-session"}

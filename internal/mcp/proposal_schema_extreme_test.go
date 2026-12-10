@@ -122,6 +122,10 @@ func TestLiveProposalToolActionsMatchParser(t *testing.T) {
 				proposal[k] = []string{"x"}
 			case "stage":
 				proposal[k] = "plan"
+			case "target_worker":
+				proposal[k] = "agy"
+			case "provider":
+				proposal[k] = "codex"
 			default:
 				proposal[k] = "x"
 			}

@@ -63,14 +63,15 @@ func TestProposalSchemaMatchesLiveAcceptedActions(t *testing.T) {
 		}
 	}
 	for raw, field := range map[string]string{
+		`{"action":"continue","path":"/abs/path","provider":"agy"}`:                             "proposal.provider: must be one of claude, codex",
 		`{"action":"retry","task_id":"t","fresh_session":"yes"}`:                                "proposal.fresh_session: must be true or false",
 		`{"action":"retry","task_id":"t"}`:                                                      "proposal.fresh_session: required",
 		`{"action":"intake","language":"en","lang":"en"}`:                                       "proposal.lang: unknown field",
 		`{"action":"decide","id":"q","allow":true,"reason":"` + strings.Repeat("r", 501) + `"}`: "proposal.reason: is 501 bytes; the limit is 500",
 		`{"action":"setting","key":"speed","value":"1"}`:                                        "proposal.key: must be one of",
-		`{"action":"launch"}`:                                                                   "proposal.action: unknown action",
-		`{"action":"close","action":"close"}`:                                                   "duplicate",
-		`[]`:                                                                                    "proposal: must be a JSON object",
+		`{"action":"launch"}`:                 "proposal.action: unknown action",
+		`{"action":"close","action":"close"}`: "duplicate",
+		`[]`:                                  "proposal: must be a JSON object",
 	} {
 		err := ValidateProposal([]byte(raw))
 		if err == nil || !strings.Contains(err.Error(), field) {
@@ -83,6 +84,25 @@ func TestManualReturnStageSchema(t *testing.T) {
 	raw := []byte(`{"action":"stage","stage":"return","task_id":"order-1","value":"Lowercase the rest"}`)
 	if err := ValidateProposal(raw); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The chat's stage edit takes the task's new check, typed and bounded like an
+// order's check.
+func TestManualEditStageSchemaTakesCheck(t *testing.T) {
+	raw := []byte(`{"action":"stage","stage":"edit","task_id":"order-1","check":"go build ./..."}`)
+	if err := ValidateProposal(raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, optional, _ := ProposalActionKeys("stage"); !slices.Contains(optional, "check") {
+		t.Fatalf("stage's optional keys = %v, want check among them", optional)
+	}
+	long := `{"action":"stage","stage":"edit","task_id":"order-1","check":"` + strings.Repeat("x", 1001) + `"}`
+	if err := ValidateProposal([]byte(long)); err == nil || !strings.Contains(err.Error(), "proposal.check: is 1001 bytes; the limit is 1000") {
+		t.Fatalf("over-long check = %v, want the limit named", err)
+	}
+	if err := ValidateProposal([]byte(`{"action":"stage","stage":"edit","task_id":"order-1","check":7}`)); err == nil || !strings.Contains(err.Error(), "proposal.check: must be a string") {
+		t.Fatalf("a check that is not text = %v", err)
 	}
 }
 

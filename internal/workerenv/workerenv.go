@@ -11,7 +11,11 @@
 // is dropped.
 package workerenv
 
-import "strings"
+import (
+	"context"
+	"os"
+	"strings"
+)
 
 // allowedKeys are inherited by exact name.
 var allowedKeys = []string{
@@ -97,4 +101,31 @@ func Allowed(key string, extra []string) bool {
 		}
 	}
 	return false
+}
+
+type codexHomeKey struct{}
+
+// WithCodexHome pins the selected Codex state directory for one worker launch.
+func WithCodexHome(ctx context.Context, home string) context.Context {
+	return context.WithValue(ctx, codexHomeKey{}, home)
+}
+
+// WorkerGetenv reads the pinned worker home and falls back to the host environment.
+func WorkerGetenv(ctx context.Context) func(string) string {
+	return func(key string) string {
+		if key == "CODEX_HOME" {
+			if home, ok := ctx.Value(codexHomeKey{}).(string); ok {
+				return home
+			}
+		}
+		return os.Getenv(key)
+	}
+}
+
+// PinWorkerEnv applies the selected Codex home to a worker command.
+func PinWorkerEnv(ctx context.Context, provider string, env []string) []string {
+	if home, ok := ctx.Value(codexHomeKey{}).(string); provider == "codex" && ok {
+		return append(env, "CODEX_HOME="+home)
+	}
+	return env
 }

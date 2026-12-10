@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -20,9 +21,11 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 		q, read := in.quota(name)
 		l := providerLimits(name, q, read, in.Now)
 		if read {
-			applicable := providerRowQuota(q, p.ModelID)
+			// The model groups Marshal would use on this provider: its
+			// planner's model there and its workers' model.
+			applicable := q.MarshalWindows(p.ModelID, in.workerModelID(name))
 			for i, win := range q.Windows {
-				l.Rows[i].OtherModel = !slices.Contains(applicable.Windows, win)
+				l.Rows[i].OtherModel = !slices.Contains(applicable, win)
 			}
 		}
 		l.Model, l.Reason = p.ModelID, p.Reason
@@ -44,6 +47,7 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 			l.State = vm.LimitNotChecked
 		}
 		markDrivingRows(&l, p, q)
+		l.Reason = withSpentGroups(l, in.Now)
 		l.Dispatch = true
 		out = append(out, l)
 		for _, account := range in.QuotaAccounts {
@@ -53,6 +57,28 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 		}
 	}
 	return out
+}
+
+// withSpentGroups is l's reason with every spent model group named beside
+// it, in the view model's words ("Claude and GPT weekly spent, resets Nov 26
+// 09:32"), so the Team views say it even while another group has limit left.
+// A provider out of limit already names the spent window of the model it
+// runs in its reason; only its other groups are added.
+func withSpentGroups(l vm.ProviderLimits, now time.Time) string {
+	if l.State != vm.LimitUsable && l.State != vm.LimitOut {
+		return l.Reason
+	}
+	var parts []string
+	if l.Reason != "" {
+		parts = append(parts, l.Reason)
+	}
+	for _, spent := range l.Headline(now).Spent {
+		if l.State == vm.LimitOut && !l.Rows[spent.Row].OtherModel {
+			continue
+		}
+		parts = append(parts, spent.Text)
+	}
+	return strings.Join(parts, " · ")
 }
 
 func providerLimits(name string, q usage.Quota, read bool, now time.Time) vm.ProviderLimits {

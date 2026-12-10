@@ -39,8 +39,9 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 	if json.Unmarshal(args.Proposal, &probe) != nil {
 		return nil, false, nil
 	}
-	if probe.Action == "return" {
-		// The legacy return action uses the same owner-turn check as stage return in Manual.
+	if probe.Action == "return" || probe.Action == "reassign" {
+		// The legacy return action uses the same owner-turn check as stage return in Manual;
+		// so does reassign, the owner's choice of worker, model and effort for a task.
 		if manual, err := w.manualMode(ctx); err != nil || !manual {
 			return nil, false, nil
 		}
@@ -80,6 +81,9 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		Reason string `json:"reason"`
 		// DependsOn, when present on stage edit, replaces the tasks the task waits for.
 		DependsOn *[]string `json:"depends_on"`
+		// TargetWorker is the reassign action's provider; its model and
+		// effort arrive in the order's fields of the same names.
+		TargetWorker string `json:"target_worker"`
 		app.ManualOrder
 	}
 	if err := proposalmcp.DecodeStrict(args.Proposal, &payload); err != nil {
@@ -96,11 +100,28 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		if err := order.Validate(); err != nil {
 			return nil, true, proposalParseRefusal(err)
 		}
+	} else if payload.Action == "reassign" {
+		if payload.Effort != "" && payload.Model == "" {
+			return nil, true, proposalParseRefusal(errors.New("reassign with an effort needs the model named too"))
+		}
+		args := append([]string{payload.TaskID}, strings.Fields(marshal.WorkerWords(payload.TargetWorker, payload.Model, payload.Effort))...)
+		apply = func(ctx context.Context) (string, error) {
+			reply, done, err := w.runManualChatStage(ctx, "reassign", func(bg context.Context) (string, error) {
+				return w.marshalReassign(bg, args)
+			}, chatCallWait(ctx, manualChatStageWait))
+			if err != nil {
+				return "", manualPlainError(err)
+			}
+			if !done {
+				return "MARSHAL reassign started and still runs; its result appears in the Activity and on the Board." + manualChatOnlyNote, nil
+			}
+			return reply, nil
+		}
 	} else if payload.Stage == "edit" {
 		if payload.TaskID == "" {
-			return nil, true, proposalParseRefusal(errors.New("stage edit needs task_id. On the Board use /marshal files <task> <file>..., /marshal criteria <task> <c1; c2> or /marshal note <task> <text>"))
+			return nil, true, proposalParseRefusal(errors.New("stage edit needs task_id. On the Board use /marshal files <task> <file>..., /marshal criteria <task> <c1; c2>, /marshal note <task> <text> or /marshal edit <task> check <command>"))
 		}
-		edit := app.ManualTaskEdit{Instructions: payload.Instructions, Note: payload.Value}
+		edit := app.ManualTaskEdit{Instructions: payload.Instructions, Note: payload.Value, Check: payload.Check}
 		for _, f := range payload.Files {
 			if name, remove := strings.CutPrefix(f, "-"); remove {
 				edit.RemoveFiles = append(edit.RemoveFiles, name)

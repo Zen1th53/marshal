@@ -96,7 +96,8 @@ func attachCodexMarshalRelay(provider, root string, args, env []string, dir *bri
 	if !nativeMarshalAuthority {
 		role = "session"
 	}
-	path, cleanup, err := sessionmcp.StartCodexRelay(marshalMCPBinary(), marshalMCPServerArgs(root, role, ""), sessionmcp.CodexMCPRelayEnv(env))
+	relayEnv := append(sessionmcp.CodexMCPRelayEnv(env), "CODEX_HOME="+os.Getenv("CODEX_HOME"))
+	path, cleanup, err := sessionmcp.StartCodexRelay(marshalMCPBinary(), marshalMCPServerArgs(root, role, ""), relayEnv)
 	if err != nil {
 		return nil, nil, dir, err
 	}
@@ -124,7 +125,7 @@ func replaceCodexMarshalMCP(root string, args, flags []string) []string {
 			}
 			key, _, _ := strings.Cut(value, "=")
 			switch strings.TrimSpace(key) {
-			case "mcp_servers.marshal.command", "mcp_servers.marshal.args", "mcp_servers.marshal.startup_timeout_sec":
+			case "mcp_servers.marshal.command", "mcp_servers.marshal.args", "mcp_servers.marshal.startup_timeout_sec", "mcp_servers.marshal.env_vars":
 				continue
 			}
 		}
@@ -323,8 +324,16 @@ func configureMarshalMCPWith(provider, root string, args, env []string, dir *bri
 			}
 		}
 		args = configureCodexMCP(root, args, role, taskID)
+		var inherited []string
 		if dir != nil && dir.mcpToken != "" {
-			args = insertBeforeKickoff("codex", root, args, []string{"-c", `mcp_servers.marshal.env_vars=["MARSHAL_MCP_TOKEN"]`})
+			inherited = append(inherited, "MARSHAL_MCP_TOKEN")
+		}
+		if marshalChat || role == "marshal" {
+			inherited = append(inherited, "CODEX_HOME")
+		}
+		if len(inherited) != 0 {
+			names, _ := json.Marshal(inherited)
+			args = insertBeforeKickoff("codex", root, args, []string{"-c", "mcp_servers.marshal.env_vars=" + string(names)})
 		}
 	case "claude":
 		if dir == nil {

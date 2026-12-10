@@ -570,7 +570,7 @@ func shortDur(d time.Duration) string {
 
 // startHostWatch starts the screen's host watcher on the live host. It
 // follows the polling service's host samples only when that service takes
-// them; a quota-only collector (the default TUI) leaves sampling, the
+// them; a workspace with no host samples leaves sampling, the
 // thermal repair and the lane guard to this watcher.
 func (w *Workspace) startHostWatch(ctx context.Context) {
 	if w.polling.PublishesHost() {

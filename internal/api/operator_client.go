@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/model"
 )
@@ -140,4 +141,15 @@ func (c *Client) OperatorVersion(ctx context.Context) (struct{ Version, ProjectI
 	var value struct{ Version, ProjectID string }
 	_, err := c.do(ctx, http.MethodGet, "/v1/operator/version", nil, &value)
 	return value, err
+}
+
+// OperatorCodexAccount reads the dispatch account, or sets a listed label.
+func (c *Client) OperatorCodexAccount(ctx context.Context, label string) (app.OperatorCodexState, error) {
+	var state app.OperatorCodexState
+	if label == "" {
+		_, err := c.do(ctx, http.MethodGet, operatorCodexAccountPath, nil, &state)
+		return state, err
+	}
+	_, err := c.do(ctx, http.MethodPost, operatorCodexAccountPath, struct{ Label string }{label}, &state)
+	return state, err
 }

@@ -242,6 +242,10 @@ func classify(call *ast.CallExpr, imports map[string]string, file string) string
 		if name == "RunCommand" || name == "NewSession" || name == "AttachSession" || name == "AttachSessionContext" || name == "KillPane" {
 			return "program-wrapper"
 		}
+	case "github.com/Zen1th53/marshal/internal/settingscatalog":
+		if name == "ApplyCodexHome" || name == "ApplyListedCodexHome" {
+			return "record-write-wrapper"
+		}
 	case "net":
 		if strings.HasPrefix(name, "Listen") {
 			return "listener"
@@ -250,6 +254,9 @@ func classify(call *ast.CallExpr, imports map[string]string, file string) string
 		if name == "Command" || name == "CommitCommand" || name == "ListFilesCommand" || name == "Root" {
 			return "git-program"
 		}
+	}
+	if file == "internal/api/operator.go" && name == "SelectOperatorCodexAccount" {
+		return "record-write-wrapper"
 	}
 	// Git wrappers are effect dispatch sites as well as their concrete command
 	// boundary. Count source sites, not executions or distinct user operations.

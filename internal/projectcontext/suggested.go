@@ -9,8 +9,39 @@ import (
 // restates a memory record the owner has not confirmed.
 const SuggestedPrefix = "Suggested (not confirmed): "
 
+// Rule marks, as the Accept screen lists them: a confirmed rule restates a
+// memory record the owner confirmed and binds through it; a binding rule is
+// the architecture's own and restates no confirmed record; a suggested one
+// restates a memory record the owner has not confirmed and does not bind.
+const (
+	RuleConfirmed = "confirmed"
+	RuleBinding   = "binding"
+	RuleSuggested = "suggested"
+)
+
+// ConfirmedRulesKey names, in an architecture built from a contract, the list
+// of its rules that are confirmed (RuleConfirmed), each exactly as its
+// constraint is written. It is absent when no rule is confirmed.
+const ConfirmedRulesKey = "confirmed_constraints"
+
+// RuleStatus reads one rule as a review lists it: the rule's own text and its
+// mark. A rule that carries SuggestedPrefix is suggested; any other is
+// confirmed when confirmed lists its text, and binding otherwise.
+func RuleStatus(shown string, confirmed ...string) (text, status string) {
+	if rest, ok := strings.CutPrefix(shown, SuggestedPrefix); ok {
+		return rest, RuleSuggested
+	}
+	for _, rule := range confirmed {
+		if rule == shown {
+			return shown, RuleConfirmed
+		}
+	}
+	return shown, RuleBinding
+}
+
 // UnconfirmedRule is a memory record an agent saved that the owner has not
-// confirmed: a suggestion, never a project rule by itself.
+// confirmed: a suggestion, never a project rule by itself. RestatedInvariants
+// reads a confirmed record through the same shape.
 type UnconfirmedRule struct {
 	ID, Title, Body string
 }
@@ -34,6 +65,14 @@ func ruleWords(text string) map[string]bool {
 // until the owner confirms the record. An invariant matches a record when at
 // least 80% of its significant words (three or more) appear in the record.
 func SuggestedInvariants(invariants []string, unconfirmed []UnconfirmedRule) map[int]string {
+	return RestatedInvariants(invariants, unconfirmed)
+}
+
+// RestatedInvariants are the invariants, by index, that restate one of the
+// given memory records, with that record's ID, by the match SuggestedInvariants
+// describes. Given the records the owner confirmed, it names the rules a
+// confirmation makes binding.
+func RestatedInvariants(invariants []string, unconfirmed []UnconfirmedRule) map[int]string {
 	out := map[int]string{}
 	if len(unconfirmed) == 0 {
 		return out

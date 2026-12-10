@@ -124,7 +124,7 @@ func usageWorkspaceAccounts(qs []usage.Quota) *Workspace {
 	return w
 }
 
-func TestProvidersViewShowsMaskedAccount(t *testing.T) {
+func TestProvidersViewShowsCodexHomeWithoutEmail(t *testing.T) {
 	qs := dispatchAndExtra()
 	longHome := "~/.codex-" + strings.Repeat("長", 40)
 	qs = append(qs, usage.Quota{Provider: "codex", Account: longHome, Label: longHome, Plan: "Pro"})
@@ -147,7 +147,6 @@ func TestProvidersViewShowsMaskedAccount(t *testing.T) {
 	for _, column := range [][]string{
 		{"home", "~/.codex", "~/.codex-2", "~/.codex-"},
 		{"plan", "Plus", "Team", "Pro"},
-		{"account", "d…@example.com", "dev…@example.com", "—"},
 		{"limit", "5h 80% left", "5h 0% left", "codex's usage"},
 		{"note", "dispatch", "display only", "display only"},
 	} {
@@ -173,11 +172,11 @@ func TestProvidersViewShowsMaskedAccount(t *testing.T) {
 		lines = append(lines, l.text)
 	}
 	page := strings.Join(lines, "\n")
-	if !strings.Contains(page, "limits codex ~/.codex-2 · Team · dev…@example.com") {
+	if !strings.Contains(page, "limits codex ~/.codex-2 · Team") {
 		t.Errorf("PROVIDERS lines miss the extra account:\n%s", page)
 	}
-	if strings.Contains(text+page, "developer@") {
-		t.Error("a full email was shown")
+	if strings.Contains(text+page, "@example.com") {
+		t.Error("an email was shown")
 	}
 }
 
@@ -221,7 +220,7 @@ func TestUsageKeyChangesWithPlan(t *testing.T) {
 
 // End to end: a Codex home with tokens and a full email in auth.json, read
 // by the quota jobs, collected for the Board and encoded for the Web Board,
-// shows only the masked email and never a token or the home's path.
+// shows the label without emails, tokens or the home’s path.
 func TestLimitsFrameLeaksNoSecret(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -229,7 +228,7 @@ func TestLimitsFrameLeaksNoSecret(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
 	now := time.Now()
-	// A home named after its account must show that email half-masked.
+	// A home named after its account uses a redacted label.
 	for _, name := range []string{".codex", ".codex-2", ".codex-dev.user@example.com"} {
 		writeLeakCheckCodexHome(t, filepath.Join(home, name), now)
 	}
@@ -262,12 +261,12 @@ func TestLimitsFrameLeaksNoSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	frame := string(data)
-	if !strings.Contains(frame, "dev…@example.com") || !strings.Contains(frame, `"label":"~/.codex-2"`) || !strings.Contains(frame, `"plan":"Team"`) ||
-		!strings.Contains(frame, `"label":"~/.codex-dev…@example.com"`) || !strings.Contains(frame, `"account":"~/.codex-dev…@example.com"`) {
+	if !strings.Contains(frame, `"label":"~/.codex-2"`) || !strings.Contains(frame, `"plan":"Team"`) ||
+		!strings.Contains(frame, `"label":"~/.codex-…"`) || !strings.Contains(frame, `"account":"~/.codex-…"`) {
 		t.Fatalf("frame lacks the account identity: %s", frame)
 	}
 	real, _ := filepath.EvalSymlinks(home)
-	for _, leak := range []string{"tok-LEAKCHECK", "developer@", "dev.user@", "eyJ", home, real} {
+	for _, leak := range []string{"tok-LEAKCHECK", "@example.com", "eyJ", home, real} {
 		if strings.Contains(frame, leak) {
 			t.Fatalf("frame holds %q: %s", leak, frame)
 		}

@@ -140,7 +140,7 @@ func (s *Server) proposalTools() []Tool {
 		{Name: "marshal_project_contract_read", Description: "Accepted contract (after=next_after_id,cursor=next_cursor)", InputSchema: objectSchema(map[string]any{"after": stringSchema(), "cursor": stringSchema(), "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 8}})},
 		{Name: "marshal_memory_candidate_submit", Description: "Submit memory candidate " + memoryLimitsText + memoryWordingText, InputSchema: objectSchema(map[string]any{"submission_id": stringSchema(), "title": stringSchema(), "body": stringSchema(), "kind": memoryKindSchema(), "sources": memorySourceSchema(), "corrects": memoryCorrectsSchema()}, "submission_id", "title", "body")},
 		{Name: "marshal_memory_receipt", Description: "Memory receipt", InputSchema: objectSchema(map[string]any{"submission_id": stringSchema()}, "submission_id")},
-		{Name: "marshal_proposal_submit", Description: "Submit proposal; keys per action in oneOf", InputSchema: submitSchema(proposalmcp.ProposalSchema())},
+		{Name: "marshal_proposal_submit", Description: "Submit proposal", InputSchema: submitSchema(proposalmcp.ProposalSchema())},
 		{Name: "marshal_architecture_request_answer", Description: "Answer request (submit contract first for proposed_change)", InputSchema: objectSchema(map[string]any{"request_id": stringSchema(), "status": map[string]any{"type": "string", "enum": []string{"answered", "needs_clarification", "proposed_change"}}, "reply": stringSchema(), "questions": map[string]any{"type": "array", "maxItems": 8, "items": stringSchema()}}, "request_id", "status", "reply")},
 		{Name: "marshal_architecture_at", Description: "Recorded architecture at commit (default HEAD)", InputSchema: objectSchema(map[string]any{"commit": stringSchema(), "component": stringSchema()})},
 		{Name: "marshal_architecture_history", Description: "Architecture bindings, newest first", InputSchema: objectSchema(map[string]any{"component": stringSchema(), "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 200}})},
@@ -171,7 +171,7 @@ func memorySourceSchema() map[string]any {
 // rule. The owner's confirmation of the new record is what retires the old
 // one; until then both stand and the old one still applies.
 func memoryCorrectsSchema() map[string]any {
-	return map[string]any{"type": "string", "description": "Optional. The ID of a confirmed memory record this new record corrects. The old record stays in force until the owner confirms this one; that confirmation retires it. State the corrected rule only; never claim the owner already agreed."}
+	return map[string]any{"type": "string", "description": "ID of the confirmed record to correct. Owner confirmation of the new record retires the old one. State only the corrected rule."}
 }
 
 // memoryWordingText keeps a saved record to the rule itself: what the owner

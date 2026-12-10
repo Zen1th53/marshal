@@ -435,7 +435,7 @@ func TestWorkerReasonKeepsTheWholeAnswerOnOneLine(t *testing.T) {
 	}
 }
 
-func TestManualTaskSavesAppendAndReviseQueuedTasks(t *testing.T) {
+func TestManualTaskSavesPreservePinnedWorkerChoice(t *testing.T) {
 	ctx, r, s := manualOrderRuntime(t)
 	settings := marshal.DefaultSettings()
 	settings.WorkMode = marshal.WorkModeManual
@@ -475,6 +475,15 @@ func TestManualTaskSavesAppendAndReviseQueuedTasks(t *testing.T) {
 	if len(activity) != 1 || !strings.Contains(activity[0], "leaves out order-1") || !strings.Contains(activity[0], "/marshal drop") {
 		t.Fatalf("owner not told which task the list left out: %q", activity)
 	}
+	pinned := marshal.WorkerChoice{Provider: second.Tasks[1].Worker, Model: "chosen", ModelArg: "chosen", Effort: "high", EffortArg: "high"}
+	saved, rev, err := s.load(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved.Tasks[1].OwnerWorker, saved.Tasks[1].WorkerChoice = pinned.Provider, &pinned
+	if err := s.save(ctx, id, saved, rev); err != nil {
+		t.Fatal(err)
+	}
 	spy.draft.Tasks[0].Title = "Revised order"
 	spy.draft.Plan.Tasks[0].Title = "Revised order"
 	spy.draft.Plan.Graph, err = plan.BuildGraph(spy.draft.Plan.Tasks)
@@ -484,5 +493,8 @@ func TestManualTaskSavesAppendAndReviseQueuedTasks(t *testing.T) {
 	id, third, err := r.ManualTasks(ctx, s, "unused", goal, "", nil)
 	if err != nil || id != "first" || len(third.Tasks) != 2 || third.Tasks[1].Title != "Revised order" || third.PlanVersion <= second.PlanVersion {
 		t.Fatalf("third save: %q, %+v, %v", id, third.Tasks, err)
+	}
+	if task := third.Tasks[1]; task.OwnerWorker != pinned.Provider || task.WorkerChoice == nil || *task.WorkerChoice != pinned {
+		t.Fatalf("revised task lost its owner choice: %+v, choice = %+v", task, task.WorkerChoice)
 	}
 }

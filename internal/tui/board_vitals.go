@@ -102,11 +102,21 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			glyphColor = "dim"
 		}
 		mk := v.mark(p, glyphColor)
+		account := ""
+		if p == "codex" {
+			if label := codexAccountName(q.Label); label != "" {
+				account = " " + label
+			}
+		}
+		compact := mk + v.fg("dim", strings.TrimSpace(account))
+		if account != "" {
+			compact += " "
+		}
 		switch {
 		case !v.vitals.read || !found:
 			short := "checking" + ellip
-			full := mk + v.fg("dim", p+" "+short)
-			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", short), true, 0})
+			full := mk + v.fg("dim", p+account+" "+short)
+			left = append(left, vitalsLeft{"limit:" + p, full, full, compact + v.fg("dim", short), true, 0})
 		case !known && found && len(q.Offer) > 0 && q.Reason != usage.ReasonDisabled:
 			text, short, colour := offerText(q)
 			if colour == "" {
@@ -117,11 +127,11 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		case !known:
 			label := q.UnknownLabel()
 			short := compactLimitReason.Replace(label)
-			full := mk + v.fg("dim", label)
+			full := mk + v.fg("dim", label+account)
 			if q.Err != "" {
 				full += v.fg("dim", " · "+cleanBoard(q.Err))
 			}
-			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", short), true, 0})
+			left = append(left, vitalsLeft{"limit:" + p, full, full, compact + v.fg("dim", short), true, 0})
 		default:
 			fig, pct, _ := limitFigure(q, v.now)
 			bar := limitBar(pct, v.unicode())
@@ -150,6 +160,9 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			if plan := cleanBoard(q.Plan); plan != "" {
 				name += " " + plan
 			}
+			// Both forms also name the Codex account in use by its home's
+			// label ("codex Team ~/.codex-5"), after the plan.
+			name += account
 			full := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+fig)
 			for _, other := range additionalLimitWindows(q, win, v.now) {
 				full += v.fg("dim", " / "+other.Label+" "+limitPercent(other.LeftPercent)+" left")
@@ -160,7 +173,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			// which quantity it shows.
 			shortFig, _, _ := strings.Cut(fig, " ·")
 			mid := mk + v.fg("dim", name) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+shortFig) + badge
-			short := mk + v.fg(figColor, cleanBoard(win.Label)+" "+shortFig) + badge
+			short := compact + v.fg(figColor, cleanBoard(win.Label)+" "+shortFig) + badge
 			left = append(left, vitalsLeft{"limit:" + p, full, mid, short, false, 0})
 		}
 	}

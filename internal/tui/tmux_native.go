@@ -7,9 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/memory/importer"
-	"github.com/Zen1th53/marshal/internal/processgroup"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,8 +23,13 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/nativehistory"
+	"github.com/Zen1th53/marshal/internal/processgroup"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/usage"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
@@ -83,6 +85,7 @@ type activeTmuxAgent struct {
 	binary          string
 	args            []string
 	env             []string
+	codexHomeID     string
 	historyBaseline []string
 	chatWatch       *nativeHistoryWatch
 	chatConfinement chatConfinement
@@ -316,8 +319,20 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 			agent.chatConfinement = saved.Confinement
 			agent.sessionID = saved.SessionID
 			agent.historyPath = saved.HistoryPath
+			agent.codexHomeID = saved.CodexHomeID
 			agent.historyBaseline = saved.HistoryBaseline
-			watch = w.chatHistoryWatch(projectRoot, agent.provider, agent.binary)
+			home, _ := codexHomeIn(projectRoot, os.Getenv("CODEX_HOME"))
+			watch = w.chatHistoryWatch(projectRoot, agent.provider, agent.binary, home)
+			if canonicalNeutralProvider(agent.provider) == "codex" && agent.codexHomeID != "" {
+				if agent.codexHomeID != usage.CodexHomeID(home) {
+					watch.dir = ""
+				} else {
+					agent.env = plannerCodexEnv(agent.env, home)
+					if agent.historyPath != "" && !filepath.IsAbs(agent.historyPath) {
+						agent.historyPath = filepath.Join(watch.dir, agent.historyPath)
+					}
+				}
+			}
 			baseline, err := w.prepareChatHistoryWatch(projectRoot, watch, saved.SessionID, saved.HistoryBaseline)
 			if err == nil {
 				agent.historyBaseline = baseline
@@ -405,11 +420,16 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	if err != nil {
 		return marshalNotStarted(provider, errors.New("protocol unavailable"))
 	}
+	home, err := w.plannerCodexHome(ctx, provider, projectRoot)
+	if err != nil {
+		return marshalNotStarted(provider, err)
+	}
+
+	policy := w.marshalChatPolicy(ctx)
 	// The binding decides whether this launch resumes a saved conversation,
 	// and a resumed conversation takes no opening cue, so it is read first.
-	policy := w.marshalChatPolicy(ctx)
 	saved := loadChatBinding(projectRoot)
-	sessionID, historyPath := saved.sessionFor(provider, policy)
+	sessionID, historyPath := saved.plannerSessionFor(provider, projectRoot, home, policy)
 	resume := sessionID != ""
 	base, err := w.marshalChatEffortArgs(ctx, provider, projectRoot, nil)
 	if err != nil {
@@ -417,6 +437,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	}
 	args, env, dir, err := prepareMarshalLaunchFor(provider, projectRoot, base, w.marshalContinuityBriefing(projectRoot, brief)+chatHandoffBlock(projectRoot, provider, !resume), resume, policy)
 	if err == nil {
+		env = plannerCodexEnv(append(env, providerHomeEnv(os.Getenv)...), home)
 		w.noteMarshalWritesFor(provider, policy)
 		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, projectRoot, policy)
 		env = append(env, marshalConfinementEnv(decision)...)
@@ -454,12 +475,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	if resume {
 		args = append(marshalResumeArgs(provider, sessionID), args...)
 	}
-	for _, key := range []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "HOME"} {
-		if value := os.Getenv(key); value != "" {
-			env = append(env, key+"="+value)
-		}
-	}
-	watch := w.chatHistoryWatch(projectRoot, provider, binary)
+	watch := w.chatHistoryWatch(projectRoot, provider, binary, home)
 	baseline, err := w.prepareChatHistoryWatch(projectRoot, watch, sessionID)
 	if err != nil {
 		return err
@@ -611,10 +627,15 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		provider, _ = w.chooseMarshalProvider(ctx)
 	}
 
+	home, err := w.plannerCodexHome(ctx, provider, root)
+	if err != nil {
+		return marshalNotStarted(provider, err)
+	}
+
 	policy := w.marshalChatPolicy(ctx)
 	// Use this pane's exact conversation, not an earlier launch's ID.
-	binding := chatBinding{Provider: provider, SessionID: agent.sessionID, HistoryPath: agent.historyPath, Args: agent.args, Confinement: agent.chatConfinement}
-	sessionID, historyPath := binding.sessionFor(provider, policy)
+	binding := chatBinding{Provider: provider, SessionID: agent.sessionID, HistoryPath: agent.historyPath, Args: agent.args, Env: agent.env, CodexHomeID: agent.codexHomeID, Confinement: agent.chatConfinement}
+	sessionID, historyPath := binding.plannerSessionFor(provider, root, home, policy)
 
 	bin := agent.binary
 	if bin == "" {
@@ -644,6 +665,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	}
 	resumeArgs, env, dir, err := prepareMarshalLaunchFor(provider, root, base, w.marshalContinuityBriefing(root, brief)+chatHandoffBlock(root, provider, sessionID == ""), sessionID != "", policy)
 	if err == nil {
+		env = plannerCodexEnv(env, home)
 		w.noteMarshalWritesFor(provider, policy)
 		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, root, policy)
 		env = append(env, marshalConfinementEnv(decision)...)
@@ -669,7 +691,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		}
 	}()
 	for _, prior := range agent.env {
-		if strings.HasPrefix(prior, "CODEX_HOME=") || strings.HasPrefix(prior, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(prior, "HOME=") {
+		if strings.HasPrefix(prior, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(prior, "HOME=") {
 			env = append(env, prior)
 		}
 	}
@@ -698,7 +720,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	if sessionID == "" {
 		// A fresh process must bind its own transcript, even after an old
 		// watch had pinned the transcript of the process being replaced.
-		agent.chatWatch = w.chatHistoryWatch(root, provider, bin)
+		agent.chatWatch = w.chatHistoryWatch(root, provider, bin, home)
 		agent.historyBaseline, err = w.prepareChatHistoryWatch(root, agent.chatWatch, "")
 		if err != nil {
 			w.RecordActivity("Marshal chat history: " + err.Error())
@@ -762,6 +784,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	original.binary, original.briefingDir, original.args, original.env = agent.binary, agent.briefingDir, agent.args, agent.env
 	original.sessionID, original.historyPath = sessionID, historyPath
 	original.historyBaseline, original.chatWatch = agent.historyBaseline, agent.chatWatch
+	original.codexHomeID = usage.CodexHomeID(home)
 	original.chatConfinement = chatLaunchConfinement(policy, provider, resumeArgs)
 	original.paneID, original.windowID, original.pid, original.pgid = agent.paneID, agent.windowID, agent.pid, agent.pgid
 	original.state, original.readOnly = agent.state, agent.readOnly
@@ -1033,6 +1056,18 @@ func (w *Workspace) runNativeAgentInTmux(
 		w.updateTmuxStatusLine(ctx)
 		return fmt.Sprintf("Switched to active %s session (tmux window %s). The session continues running. Press F11 to return to MARSHAL.", agentLabel, winName), nil
 	}
+	var home string
+	if isChat && canonicalNeutralProvider(provider) == "codex" {
+		home = codexHomeFromEnv(root, briefingEnv)
+		if home == "" {
+			var err error
+			home, err = w.plannerCodexHome(ctx, provider, root)
+			if err != nil {
+				return "", marshalNotStarted(provider, err)
+			}
+			briefingEnv = plannerCodexEnv(briefingEnv, home)
+		}
+	}
 	if !shouldSkipAuthPreflight(operatorArgs, args) {
 		if err := w.preflightProviderAuth(ctx, provider, binary, briefingEnv); err != nil {
 			dir.remove()
@@ -1046,7 +1081,7 @@ func (w *Workspace) runNativeAgentInTmux(
 	if isChat {
 		saved := loadChatBinding(root)
 		policy = w.marshalChatPolicy(ctx)
-		sessionID, historyPath := saved.sessionFor(provider, policy)
+		sessionID, historyPath := saved.plannerSessionFor(provider, root, home, policy)
 		if sessionID != "" {
 			// A resumed conversation already carries its history. No launch
 			// appends an opening cue; one left by an earlier version's argv
@@ -2419,7 +2454,7 @@ func (t *tmuxTaskDriver) Launch(ctx context.Context, req driver.Request) (*drive
 		if nativeDrv, ok := t.inner.(driver.Native); ok {
 			binary = nativeDrv.Binary
 		}
-		if err := t.w.preflightProviderAuth(ctx, req.Task.Worker, binary, nil); err != nil {
+		if err := t.w.preflightProviderAuth(ctx, req.Task.Worker, binary, workerenv.PinWorkerEnv(ctx, req.Task.Worker, nil)); err != nil {
 			return nil, err
 		}
 	}
@@ -2671,6 +2706,7 @@ type chatBinding struct {
 	Binary          string          `json:"binary"`
 	Args            []string        `json:"args"`
 	Env             []string        `json:"env"`
+	CodexHomeID     string          `json:"codex_home_id,omitempty"`
 	SessionID       string          `json:"session_id"`
 	HistoryPath     string          `json:"history_path,omitempty"`
 	RunID           string          `json:"run_id"`
@@ -2687,6 +2723,7 @@ type chatProviderSession struct {
 	HistoryPath    string          `json:"history_path,omitempty"`
 	Confinement    chatConfinement `json:"confinement,omitempty"`
 	ManualProtocol string          `json:"manual_protocol,omitempty"`
+	CodexHomeID    string          `json:"codex_home_id,omitempty"`
 }
 
 type chatConfinement string
@@ -2711,6 +2748,53 @@ func (b chatBinding) hasProviderPermissions(provider string) bool {
 func (b chatBinding) manualChatBindingCurrent(provider string, policy marshalChatPolicy) bool {
 	return !policy.ManualFree || b.hasProviderPermissions(provider) &&
 		(canonicalNeutralProvider(provider) != "codex" || manualCodexProtocol(b.Args) != "")
+}
+
+// plannerSessionFor keeps a Codex resume attached to its original home.
+func (b chatBinding) plannerSessionFor(provider, root, home string, policy marshalChatPolicy) (id, history string) {
+	id, history = b.sessionFor(provider, policy)
+	if id == "" || canonicalNeutralProvider(provider) != "codex" {
+		return id, history
+	}
+	prior := b.CodexHomeID
+	if canonicalNeutralProvider(b.Provider) != "codex" {
+		prior = b.Sessions["codex"].CodexHomeID
+	} else if prior == "" {
+		prior = usage.CodexHomeID(codexHomeFromEnv(root, b.Env))
+	}
+	if prior != "" && prior != usage.CodexHomeID(home) {
+		return "", ""
+	}
+	if history == "" {
+		return id, ""
+	}
+	if home == "" {
+		return "", ""
+	}
+	dir := filepath.Join(home, "sessions")
+	if !filepath.IsAbs(history) {
+		if prior == "" {
+			return "", ""
+		}
+		history = filepath.Join(dir, history)
+	}
+	if relativeChatHistory(dir, history) == "" {
+		return "", ""
+	}
+	if prior != "" {
+		if _, err := os.Stat(history); err != nil {
+			return "", ""
+		}
+	}
+	return id, history
+}
+
+func relativeChatHistory(dir, history string) string {
+	rel, err := filepath.Rel(dir, history)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return rel
 }
 
 // sessionFor is the conversation a Marshal chat on provider resumes: the
@@ -2739,8 +2823,10 @@ func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, 
 		}
 	}
 	if prev.HistoryPath != "" {
-		if _, err := os.Stat(prev.HistoryPath); err != nil {
-			return "", ""
+		if want != "codex" || filepath.IsAbs(prev.HistoryPath) {
+			if _, err := os.Stat(prev.HistoryPath); err != nil {
+				return "", ""
+			}
 		}
 	} else if want != "opencode" {
 		// OpenCode keeps sessions in its own store and --session opens
@@ -2780,13 +2866,25 @@ func loadChatBinding(root string) chatBinding {
 	return binding
 }
 func (w *Workspace) saveChatBindingForAgent(root string, a *activeTmuxAgent) error {
-	if err := saveChatBinding(root, chatBinding{MCPLaunchID: a.mcpLaunchID, Project: tmux.ProjectHash(root), TmuxSession: w.tmuxSession, PaneID: a.paneID, Provider: a.provider, Binary: a.binary, Args: a.args, Env: a.env, SessionID: a.sessionID, HistoryPath: a.historyPath, RunID: a.runID, HistoryBaseline: a.historyBaseline, Confinement: a.chatConfinement}); err != nil {
+	if err := saveChatBinding(root, chatBinding{MCPLaunchID: a.mcpLaunchID, Project: tmux.ProjectHash(root), TmuxSession: w.tmuxSession, PaneID: a.paneID, Provider: a.provider, Binary: a.binary, Args: a.args, Env: a.env, CodexHomeID: a.codexHomeID, SessionID: a.sessionID, HistoryPath: a.historyPath, RunID: a.runID, HistoryBaseline: a.historyBaseline, Confinement: a.chatConfinement}); err != nil {
 		return err
 	}
 	return saveAgentRecord(root, w.tmuxSession, a)
 }
 func saveChatBinding(root string, binding chatBinding) error {
 	binding.Namespace = statepath.DirName
+	if canonicalNeutralProvider(binding.Provider) == "codex" {
+		home := codexHomeFromEnv(root, binding.Env)
+		if home != "" {
+			binding.CodexHomeID = usage.CodexHomeID(home)
+			if filepath.IsAbs(binding.HistoryPath) {
+				binding.HistoryPath = relativeChatHistory(filepath.Join(home, "sessions"), binding.HistoryPath)
+			}
+		}
+	}
+	binding.Env = slices.DeleteFunc(slices.Clone(binding.Env), func(entry string) bool {
+		return strings.HasPrefix(entry, "CODEX_HOME=")
+	})
 	if err := statepath.CheckPath(root, statepath.Path(root, "tmux-chat.json")); err != nil {
 		return err
 	}
@@ -2800,7 +2898,7 @@ func saveChatBinding(root string, binding chatBinding) error {
 		sessions[k] = v
 	}
 	if p := canonicalNeutralProvider(binding.Provider); p != "" && binding.SessionID != "" {
-		saved := chatProviderSession{SessionID: binding.SessionID, HistoryPath: binding.HistoryPath, Confinement: binding.Confinement}
+		saved := chatProviderSession{SessionID: binding.SessionID, HistoryPath: binding.HistoryPath, Confinement: binding.Confinement, CodexHomeID: binding.CodexHomeID}
 		if p == "codex" && binding.Confinement == chatFree {
 			saved.ManualProtocol = manualCodexProtocol(binding.Args)
 		}
@@ -2922,6 +3020,9 @@ func (w *Workspace) prepareChatHistoryWatch(root string, watch *nativeHistoryWat
 		saved := loadChatBinding(root)
 		if saved.SessionID == savedID && savedID != "" {
 			boundPath = saved.HistoryPath
+			if saved.CodexHomeID != "" && boundPath != "" && !filepath.IsAbs(boundPath) {
+				boundPath = filepath.Join(watch.dir, boundPath)
+			}
 		}
 		var candidatePath string
 		watch.chatFile = func(path string) bool {
@@ -3017,7 +3118,7 @@ func (w *Workspace) prepareChatHistoryWatch(root string, watch *nativeHistoryWat
 	return ids, nil
 }
 
-func (w *Workspace) chatHistoryWatch(root, provider, binary string) *nativeHistoryWatch {
+func (w *Workspace) chatHistoryWatch(root, provider, binary, home string) *nativeHistoryWatch {
 	var watch *nativeHistoryWatch
 	switch provider {
 	case "opencode":
@@ -3026,6 +3127,9 @@ func (w *Workspace) chatHistoryWatch(root, provider, binary string) *nativeHisto
 		watch, _ = newAntigravityHistoryWatch(root)
 	default:
 		history, _ := nativehistory.HistoryDir(nativehistory.Provider(provider), root)
+		if provider == "codex" && home != "" {
+			history = filepath.Join(home, "sessions")
+		}
 		watch = newNativeHistoryWatch(history, root)
 		watch.claude = provider == "claude"
 		if !workerlaunch.OSConfinement && provider == "codex" {

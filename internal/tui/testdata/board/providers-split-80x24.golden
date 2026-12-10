@@ -15,9 +15,9 @@
  [38;5;245m  usage limit reached. wk 42% left · codex session log · updated 5m ago.       [0m
                                                                                 
  [1mCODEX HOMES[0m [38;5;239m───────────────────────────────────────────────────────────────────[0m
- [38;5;245mhome            plan     account               limit           note            [0m
- ~/.codex        Plus     d…@example.com        wk 42% left     [38;5;245mdispatch[0m        
- ~/.codex-2      Team     dev…@example.com      5h 23% left     [38;5;245mdisplay only[0m    
+ [38;5;245mhome                      plan        limit                     note           [0m
+ ~/.codex                  Plus        wk 42% left               [38;5;245mdispatch[0m       
+ ~/.codex-2                Team        5h 23% left               [38;5;245mdisplay only[0m   
                                                                                 
                                                                                 
                                                                                 

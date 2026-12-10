@@ -745,3 +745,59 @@ func TestQuotaWaitErrorHasPlainStopReason(t *testing.T) {
 		t.Fatalf("machine message changed: %v", err)
 	}
 }
+
+func TestProviderLimitReasonRedactsPathsAndEmailBeforeTruncation(t *testing.T) {
+	message := "usage limit /Users/privateuser/project /home/otheruser/log privateuser@example.org resets in 3 hours"
+	limited, reason, cooldown := classifyProviderLimit(errors.New(message), marshal.HandIn{}, nil)
+	if !limited || cooldown != 3*time.Hour || !strings.Contains(reason, "~/project ~/log <email>") {
+		t.Fatalf("classification = %v, %q, %s", limited, reason, cooldown)
+	}
+	for _, private := range []string{"privateuser", "otheruser", "@example.org"} {
+		if strings.Contains(reason, private) {
+			t.Fatalf("reason exposes %q: %q", private, reason)
+		}
+	}
+	_, reason, _ = classifyProviderLimit(errors.New("usage limit "+strings.Repeat("x", 94)+" privateuser@example.org"), marshal.HandIn{}, nil)
+	if strings.Contains(reason, "private") {
+		t.Fatalf("truncated reason exposes an email prefix: %q", reason)
+	}
+}
+
+func TestLateCodexQuotaFailureCoolsOnlyLaunchHome(t *testing.T) {
+	ResetProviderCooldowns()
+	t.Cleanup(ResetProviderCooldowns)
+	homeA, homeB := t.TempDir(), t.TempDir()
+	t.Setenv("CODEX_HOME", homeA)
+
+	s, _ := marshalFixture(t, 1)
+	startIntegrityRun(t, s, marshal.Budget{})
+	ctx := t.Context()
+	run, rev, err := s.load(ctx, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Tasks[0].Worker, run.Tasks[0].Mode = "codex", marshal.Governed
+	if err := s.save(ctx, "run", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	s.GovernedDrivers = map[string]driver.Driver{
+		"codex": &extremeMockDriver{mode: marshal.Governed, errMsg: "rate limit exceeded: retry after 60s"},
+		"agy":   &extremeMockDriver{mode: marshal.Governed},
+	}
+	s.Drivers = s.GovernedDrivers
+	dispatch, err := s.Dispatch(ctx, "run", "a", "implement feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", homeB)
+	if _, err := s.CollectHandIn(ctx, "run", dispatch); err != nil {
+		t.Fatal(err)
+	}
+	if isProviderUnavailable("codex", s.clock()) {
+		t.Fatal("the failure on A cooled down B")
+	}
+	t.Setenv("CODEX_HOME", homeA)
+	if !isProviderUnavailable("codex", s.clock()) {
+		t.Fatal("A's cooldown was lost")
+	}
+}

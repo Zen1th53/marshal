@@ -147,6 +147,20 @@ func (w *Workspace) marshalTurnModel(ctx context.Context, provider string) strin
 // the provider's own default applies. agy is not read here: its Marshal runs
 // Gemini 4 Neon, the family the pickers and readiness judge it on.
 func (w *Workspace) ownerMarshalModel(ctx context.Context, provider string) string {
+	// The Marshal's own model (marshal-model) comes first: it is the
+	// owner's choice for the planner, not for the workers.
+	if chosen, _, err := w.marshalOwnChoice(ctx, provider); err == nil && chosen != "" {
+		switch providerWorker(provider) {
+		case "claude", "codex":
+			return chosen
+		}
+	}
+	return w.preferredMarshalModel(ctx, provider)
+}
+
+// preferredMarshalModel is the model chosen for provider with /model select,
+// which the Marshal runs when the owner chose no Marshal model of its own.
+func (w *Workspace) preferredMarshalModel(ctx context.Context, provider string) string {
 	if w == nil || w.runtime == nil {
 		if providerWorker(provider) == "opencode" {
 			return w.openCodeModel(ctx)

@@ -134,7 +134,7 @@ func TestKnownEmptyProviderIsUnavailable(t *testing.T) {
 	}
 	fx.Drivers = fx.GovernedDrivers
 
-	if _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
+	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}
 	if run.Tasks[0].Worker != "agy" {

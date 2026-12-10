@@ -79,6 +79,11 @@ func preferenceDefault(key string) (string, bool) {
 	case CrashReportsKey:
 		return CrashReportsAsk, true
 	}
+	if strings.HasPrefix(key, codexHomeChoicePrefix) {
+		// One on/off record per Codex home; the one that is on is the choice
+		// (ApplyCodexHome, CodexHomePreference).
+		return "off", true
+	}
 	return "", false
 }
 
@@ -229,7 +234,7 @@ func UserPreference(key string) string {
 
 func UserRows(p Preferences, getenv func(string) string) []Row {
 	out := []Row{}
-	for _, key := range []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation", CrashReportsKey} {
+	for _, key := range []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation", CrashReportsKey, CodexHomeKey} {
 		raw := Preference(p, key)
 		eff, source := raw, "user default"
 		if _, ok := p.Values[key]; ok {
@@ -253,6 +258,13 @@ func UserRows(p Preferences, getenv func(string) string) []Row {
 			help, applies = CrashReportsHelp, "next crash"
 			if CrashReportsEndpointOff(getenv("MARSHAL_CLOUD_ENDPOINT")) {
 				eff, source = "off", "launch environment"
+			}
+		}
+		if key == CodexHomeKey {
+			help, applies = CodexHomeHelp, "next Codex launch"
+			raw, eff, source = CodexHomePreference(p), CodexHomePreference(p), "user default"
+			if raw != CodexHomeStart || p.Values[codexHomeChoicePrefix+CodexHomeStart] == "on" {
+				source = "saved user preference"
 			}
 		}
 

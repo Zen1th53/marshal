@@ -46,6 +46,16 @@ type contractReviewSource struct {
 // language; the page's own labels stay in English because no model turn may
 // translate them before the contract is accepted.
 func contractReviewSeedFor(c projectcontext.Contract, digest, language string, base ...projectcontext.Contract) (*contractReviewSeed, error) {
+	return contractReviewSeedWithRules(c, nil, digest, language, base...)
+}
+
+// contractReviewSeedWithRules is contractReviewSeedFor for a contract whose
+// rules in confirmed restate a memory record the owner confirmed that is in
+// force: the architecture lists them beside its
+// constraints (projectcontext.ConfirmedRulesKey), so a rule list can tell a
+// confirmed rule from one that binds as the architecture's own. The key is
+// absent when no rule is confirmed.
+func contractReviewSeedWithRules(c projectcontext.Contract, confirmed []string, digest, language string, base ...projectcontext.Contract) (*contractReviewSeed, error) {
 	if c.ID == "" || c.Revision < 1 || digest == "" {
 		return nil, errors.New("the project summary is incomplete")
 	}
@@ -91,6 +101,9 @@ func contractReviewSeedFor(c projectcontext.Contract, digest, language string, b
 
 	source := contractReviewSource{ID: c.ID, Revision: c.Revision, Digest: digest}
 	graph := map[string]any{"title": c.ID, "purpose": c.Purpose, "components": components, "connections": connections, "constraints": append([]string{}, c.Invariants...), "source_contract": source, "base_revision": changes.BaseRevision}
+	if len(confirmed) > 0 {
+		graph[projectcontext.ConfirmedRulesKey] = append([]string{}, confirmed...)
+	}
 	if len(c.ProhibitedChanges) > 0 {
 		graph["prohibited_changes"] = append([]string{}, c.ProhibitedChanges...)
 	}

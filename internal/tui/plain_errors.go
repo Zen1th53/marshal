@@ -103,6 +103,12 @@ func plainCommandError(line string, err error) string {
 	if errors.As(err, &unchecked) {
 		return unchecked.Error()
 	}
+	// A build refused because the provider the owner chose cannot run says
+	// why and which providers can: it is shown whole.
+	var chosen *app.OwnerWorkerError
+	if errors.As(err, &chosen) {
+		return ownerWorkerText(chosen)
+	}
 	if receipt, ok := marshal.RefusalOf(err); ok {
 		return RedactContent(receipt.Summary(), nil)
 	}
@@ -207,6 +213,13 @@ func invalidInputReason(err error) string {
 		reason += "."
 	}
 	return reason
+}
+
+// ownerWorkerText is the refusal of a build whose provider the owner chose,
+// as written at its source: the reason, then the choices.
+func ownerWorkerText(e *app.OwnerWorkerError) string {
+	reason, next := e.StopReason()
+	return strings.TrimSpace(reason + " " + next)
 }
 
 // uncheckedProviderText matches app.ProviderNotCheckedError's sentence, for

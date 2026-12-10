@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
@@ -209,4 +210,53 @@ func TestUnconfinedSurvivingChatIsRetired(t *testing.T) {
 		adopted.cancel()
 		t.Fatal("a chat saved without read-only launch settings was adopted")
 	}
+}
+
+func TestCodexPlannerRespawnUsesSwitchedHome(t *testing.T) {
+	w := realTmuxWorkspace(t)
+	home := t.TempDir()
+	a, b := filepath.Join(home, ".codex"), filepath.Join(home, ".codex-team")
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", a)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
+	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
+	for _, dir := range []string{a, b} {
+		writeLeakCheckCodexHome(t, dir, time.Now())
+	}
+	binDir := t.TempDir()
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	script := `#!/bin/sh
+case "$1" in
+  --version) echo 'codex-cli 0.100.0'; exit ;;
+  login) echo 'Logged in using ChatGPT'; exit ;;
+esac
+printf 'planner home=%s\n' "${CODEX_HOME##*/}"
+while read -r line; do :; done
+`
+	if err := os.WriteFile(filepath.Join(binDir, "codex"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveDefaultProvider(w.workDir, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	w.SetPollingService(app.NewQuotaPollingService(w.workDir))
+	if err := w.startMarshalChat(t.Context(), w.workDir); err != nil {
+		t.Fatal(err)
+	}
+	w.tmuxMu.Lock()
+	agent := w.tmuxActiveWins["marshal-chat"]
+	w.tmuxMu.Unlock()
+	if agent == nil {
+		t.Fatal("planner pane was not registered")
+	}
+	waitForTmuxOutput(t, agent.paneID, "planner home=.codex")
+	reply, err := w.cmd.Handle(t.Context(), "/marshal settings codex-home ~/.codex-team")
+	if err != nil || !strings.Contains(reply, "uses the Codex account ~/.codex-team") {
+		t.Fatalf("select account: %q, %v", reply, err)
+	}
+	if err := w.respawnMarshalChat(t.Context(), agent, w.workDir, false); err != nil {
+		t.Fatal(err)
+	}
+	waitForTmuxOutput(t, agent.paneID, "planner home=.codex-team")
 }

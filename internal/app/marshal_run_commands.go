@@ -22,6 +22,7 @@ const runCommandLimit = 128
 type RunCommandInput struct {
 	Operation, TaskID, Worker, Reason string
 	FreshSession                      bool   `json:",omitempty"`
+	SelfApproved                      bool   `json:",omitempty"`
 	TaskDigest                        string `json:",omitempty"`
 }
 type runCommandCommitKey struct{}
@@ -111,7 +112,7 @@ func (s *MarshalService) CommandRun(ctx context.Context, e CommandEnvelope, inpu
 		return marshal.RunCommand{}, err
 	}
 	c := marshal.RunCommand{ID: e.IdempotencyKey, Actor: p.ID(), GrantID: decision.CapabilityGrantID, AuthorityProject: e.ProjectID, Resource: r.layout.Database,
-		Operation: input.Operation, TaskID: input.TaskID, Worker: input.Worker, Reason: input.Reason, FreshSession: input.FreshSession, TaskDigest: input.TaskDigest, Revision: e.ExpectedVersion}
+		Operation: input.Operation, TaskID: input.TaskID, Worker: input.Worker, Reason: input.Reason, FreshSession: input.FreshSession, SelfApproved: input.SelfApproved, TaskDigest: input.TaskDigest, Revision: e.ExpectedVersion}
 	payload, _ := json.Marshal(struct {
 		Envelope CommandEnvelope
 		Input    RunCommandInput
@@ -120,11 +121,23 @@ func (s *MarshalService) CommandRun(ctx context.Context, e CommandEnvelope, inpu
 	if e.TargetID != input.TaskID || e.SessionID == "" || c.ID == "" || len(c.ID) > 256 {
 		return c, model.ErrInvalid
 	}
+	if c.Operation == "reassign" {
+		// A model or effort the provider does not offer is refused here,
+		// before the request is queued, with the values it does offer.
+		if _, _, err := s.reassignTarget(ctx, c.Worker, false); err != nil {
+			return c, err
+		}
+	}
 	return s.enqueueRunCommand(ctx, e.SessionID, c)
 }
 
 // TaskCommandDigest binds a request to the exact task and attempt displayed.
 func TaskCommandDigest(t marshal.Task) string {
+	// The record of the owner's choice of worker is not part of the digest:
+	// it only ever changes together with Worker, except when a run saved
+	// before it existed gets it back on load (ownerWorkersOf). A client
+	// that read the stored run must still address the same task then.
+	t.OwnerWorker = ""
 	data, _ := json.Marshal(t)
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }

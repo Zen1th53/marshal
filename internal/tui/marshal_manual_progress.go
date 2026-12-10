@@ -319,7 +319,11 @@ func manualPlainError(err error) error {
 		return err
 	}
 	var unchecked *app.ProviderNotCheckedError
+	var chosen *app.OwnerWorkerError
 	switch {
+	case errors.As(err, &chosen):
+		// The owner's provider cannot run: the reason and the choices, whole.
+		return plainSentence(ownerWorkerText(chosen), err)
 	case errors.As(err, &unchecked):
 		// Already a sentence naming the provider and the key that checks it.
 		return plainSentence(unchecked.Error(), err)

@@ -63,7 +63,7 @@ func (s *MarshalService) executionAdmission(ctx context.Context, runID, taskID s
 		}
 		// The owner is told, with every such build, that the provider runs
 		// unchecked, and how to check it if he wants to.
-		if note := manualBuildHooksOf(ctx).note; note != nil {
+		if note := manualBuildHooksOf(ctx).note; note != nil && !manualBuildNotesHeld(ctx) {
 			note(uncheckedManualWorkerNote(run, taskID, state))
 		}
 	}
@@ -94,19 +94,49 @@ func uncheckedManualWorkerAdmitted(run marshal.Run, taskID string, result Decide
 // uncheckedManualWorkerNote is the owner's notice for a build admitted by
 // uncheckedManualWorkerAdmitted: which provider runs unchecked, and how to
 // check it. No check runs unless the owner asks for one.
+//
+// The provider named is the one the build is about to launch: the task's
+// worker in the run admission judges after the provider admission of that
+// dispatch (limits, sign-in, a move of an unpinned task) has passed. The
+// pass before that admission gives no notice (holdManualBuildNotes), so the
+// notice never names a provider that the same dispatch then refuses or
+// moves away from. (It once said "claude" for a task the owner had
+// reassigned to agy: the provider admission had read agy's spent Claude and
+// GPT group as "agy is out of limit" and moved the task to claude, and the
+// pass after the move named the new worker, which was not checked either.
+// An owner's choice is no longer moved, and the notice says whose choice
+// the provider is.) It promises nothing about what follows: a later step
+// can still refuse the build and says so itself. /marshal reassign is
+// offered only for a task it applies to.
 func uncheckedManualWorkerNote(run marshal.Run, taskID string, state constitution.RuntimeState) string {
-	provider := "its worker provider"
+	provider, chosen, other := "its worker provider", "", ""
 	if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].Worker != "" {
-		provider = run.Tasks[i].Worker
-		if provider == "claude-code" {
-			provider = "claude"
+		provider = providerHealthKey(run.Tasks[i].Worker)
+		if ownerChoseWorker(run.Tasks[i]) {
+			chosen = " (the provider you gave this task)"
+		}
+		if ownerCanReassign(run.Tasks[i]) {
+			other = fmt.Sprintf(" To build with another provider instead, type /marshal reassign %s <provider>.", taskID)
 		}
 	}
 	what := "has not been checked by MARSHAL"
 	if state.HarnessGovernance == constitution.GovernanceDegraded {
 		what = "was checked for another version or its check expired"
 	}
-	return fmt.Sprintf("%s builds with %s, which %s: it runs as its own CLI would (reduced mode). To check it, open Providers (4), pick %s and press v.", taskID, provider, what, provider)
+	return fmt.Sprintf("%s builds with %s%s, which %s: it runs as its own CLI would (reduced mode). To check %s, open Providers (4), pick %s and press v.%s", taskID, provider, chosen, what, provider, provider, other)
+}
+
+type manualBuildNotesHeldKey struct{}
+
+// holdManualBuildNotes makes an admission pass keep its notices to itself:
+// it still refuses, but the owner is told nothing by it.
+func holdManualBuildNotes(ctx context.Context) context.Context {
+	return context.WithValue(ctx, manualBuildNotesHeldKey{}, true)
+}
+
+func manualBuildNotesHeld(ctx context.Context) bool {
+	held, _ := ctx.Value(manualBuildNotesHeldKey{}).(bool)
+	return held
 }
 
 // providerNotChecked names the provider whose unchecked harness is why

@@ -124,7 +124,7 @@ const out = context.teamWorkerCard({provider: 'codex', tag: 'at limit', reason: 
 assert.equal((text(out).match(/codex has no quota left/g) || []).length, 1, 'the reason is said once: ' + text(out));
 
 // Every Codex home is its own account: the header names the dispatch
-// account's plan and lists each account, with its plan and masked email,
+// account's label and plan and lists each account with its plan,
 // in its title; the Team card shows the dispatch account first.
 now = start;
 const homeA = {provider: 'codex', account: '~/.codex-2', label: '~/.codex-2', plan: 'Team', email: 'dev…@example.com', asOf: at(0), rows: [
@@ -134,16 +134,19 @@ const homeMain = {provider: 'codex', label: '~/.codex', plan: 'Plus', email: 'd�
   {label: '5h', percentLeft: 42, exactLeft: 42, resetsAt: at(600)}
 ]};
 context.renderHeaderLimits({limits: [homeA, homeMain]});
-assert.match(text(header), /codex Plus 5h 42% left/);
+assert.match(text(header), /codex Plus ~\/\.codex 5h 42% left/);
 assert.doesNotMatch(text(header), /12% left/);
 const title = header.children[0].title;
-assert.match(title, /~\/\.codex-2 · Team · dev…@example\.com — 12% left/);
-assert.match(title, /~\/\.codex · Plus · d…@example\.com — 42% left/);
+assert.match(title, /~\/\.codex-2 · Team — 12% left/);
+assert.match(title, /~\/\.codex · Plus — 42% left/);
 assert.equal(title.split('\n').length, 2, 'one title line per account: ' + title);
-assert.match(text(context.limitRows(homeA, 'codex')), /~\/\.codex-2 · Team · dev…@example\.com/);
+assert.match(text(context.limitRows(homeA, 'codex')), /~\/\.codex-2 · Team/);
 const team = context.teamWorkerCard({provider: 'codex', tag: 'ready'}, [homeA, homeMain]);
-assert.match(text(team), /Usable.*~\/\.codex · Plus · d…@example\.com.*42% left.*~\/\.codex-2 · Team · dev…@example\.com.*12% left/);
-assert.doesNotMatch(text(team) + title, /developer@/);
+assert.match(text(team), /Usable.*~\/\.codex · Plus.*42% left.*~\/\.codex-2 · Team.*12% left/);
+assert.doesNotMatch(text(team) + title, /@example\.com/);
+
+context.renderHeaderLimits({limits: [{...homeMain, rows: []}]});
+assert.match(text(header), /codex Plus ~\/\.codex/);
 
 // The planner runs Gemini even when this account's other family is spent.
 const agy = {provider: 'agy', dispatch: true, state: 'usable', model: 'gemini-4-neon', asOf: at(0), rows: [

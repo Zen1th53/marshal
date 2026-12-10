@@ -268,7 +268,7 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	args = dropMarshalCue(provider, args)
 	saved := loadChatBinding(root)
 	policy := w.marshalChatPolicy(ctx)
-	resume, historyPath := saved.sessionFor(provider, policy)
+	resume, historyPath := saved.plannerSessionFor(provider, root, codexHomeFromEnv(root, env), policy)
 	var baseline []string
 	if watch != nil {
 		if baseline, err = w.prepareChatHistoryWatch(root, watch, resume); err != nil {
@@ -325,7 +325,7 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 		m.mu.Unlock()
 	}
 	// Save the launch before pumping events that bind its new conversation ID.
-	if err := saveChatBinding(root, chatBinding{Provider: provider, Binary: binary, SessionID: resume, HistoryPath: historyPath, HistoryBaseline: baseline, RunID: runID, Confinement: chatLaunchConfinement(policy, provider, args)}); err != nil {
+	if err := saveChatBinding(root, chatBinding{Provider: provider, Binary: binary, Env: plannerCodexEnv(nil, codexHomeFromEnv(root, env)), SessionID: resume, HistoryPath: historyPath, HistoryBaseline: baseline, RunID: runID, Confinement: chatLaunchConfinement(policy, provider, args)}); err != nil {
 		w.RecordActivity("Marshal chat binding: " + err.Error())
 	}
 	w.clearChatFailure()

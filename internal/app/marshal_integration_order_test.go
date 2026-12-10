@@ -321,13 +321,14 @@ func TestMergeRevalidatesEvidenceWhenHeadAdvances(t *testing.T) {
 			}
 			headB := marshalGit(t, repo, "rev-parse", integrationRef())
 			reviewsBefore := len(reviewed)
-			if err := s.Merge(ctx, "run", "a"); err != nil {
+			err := s.Merge(ctx, "run", "a")
+			if err != nil {
 				t.Fatal(err)
 			}
 			head := marshalGit(t, repo, "rev-parse", integrationRef())
 			if failing {
 				if head != headB || taskState(t, s, "a") != marshal.Returned {
-					t.Fatalf("failing candidate published: head %s, a %s", head, taskState(t, s, "a"))
+					t.Fatalf("failing candidate published or was not returned: head %s, a %s", head, taskState(t, s, "a"))
 				}
 				return
 			}

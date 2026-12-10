@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/execution"
@@ -25,17 +26,20 @@ import (
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/usage"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"github.com/Zen1th53/marshal/internal/worker"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 type MarshalDispatch struct {
-	Driver   driver.Driver
-	Handle   *driver.Handle
-	TaskID   string
-	Started  time.Time
-	Deadline time.Time
+	Driver      driver.Driver
+	Handle      *driver.Handle
+	TaskID      string
+	Started     time.Time
+	Deadline    time.Time
+	codexHomeID string
 }
 
 func (s *MarshalService) Dispatch(ctx context.Context, runID, taskID, brief string) (MarshalDispatch, error) {
@@ -109,7 +113,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		return MarshalDispatch{}, errors.New("dispatch is paused")
 	}
-	if err := s.executionAdmission(ctx, runID, taskID, run); err != nil {
+	// This first pass refuses what it must, but tells the owner nothing
+	// yet: the provider that builds is known only after the provider
+	// admission below (limits, sign-in, a move of an unpinned task). The
+	// pass after it gives the not-checked notice for that provider.
+	if err := s.executionAdmission(holdManualBuildNotes(ctx), runID, taskID, run); err != nil {
 		return MarshalDispatch{}, err
 	}
 	i := taskIndex(run, taskID)
@@ -174,16 +182,22 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err := s.admitPriorResult(ctx, runID, run, *t); err != nil {
 		return MarshalDispatch{}, err
 	}
-	var commitFailover func(int64) (int64, error)
+	var providerAdmission providerDispatch
 	if ownerRebuild {
-		commitFailover, err = s.prepareProviderDispatch(ctx, runID, &run, i, brief)
+		providerAdmission, err = s.prepareProviderDispatch(ctx, runID, &run, i, brief)
+		// The stored task keeps its hand-in, and /marshal reassign does not
+		// apply to a handed-in task: the refusal must not offer it.
+		var chosen *OwnerWorkerError
+		if errors.As(err, &chosen) {
+			chosen.Fixed = marshal.HandedIn
+		}
 	} else {
-		rev, err = s.admitProviderDispatch(ctx, runID, &run, rev, i, brief)
+		rev, providerAdmission, err = s.admitProviderDispatch(ctx, runID, &run, rev, i, brief)
 	}
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
-	if commitFailover == nil {
+	if providerAdmission.commit == nil {
 		if err := s.executionAdmission(ctx, runID, taskID, run); err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -198,7 +212,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err := checkDispatchAdmission(run, *t, i); err != nil {
 		return MarshalDispatch{}, err
 	}
-	undoRecovery, err := s.reserveRecoveryStart(ctx, run, *t)
+	undoRecovery, err := s.reserveRecoveryStart(ctx, run, *t, providerAdmission.model)
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
@@ -246,8 +260,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return MarshalDispatch{}, err
 		}
 		rev++
-		if commitFailover != nil {
-			rev, err = commitFailover(rev)
+		if providerAdmission.commit != nil {
+			rev, err = providerAdmission.commit(rev)
 			if err != nil {
 				return MarshalDispatch{}, err
 			}
@@ -257,9 +271,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			}
 		}
 	}
-	modelName := ""
-	if route, ok := approvedPlan.Routes[t.PlanTaskID]; ok && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
-		modelName = route.Model
+	modelName := providerAdmission.model
+	if modelName == "" && (providerAdmission.choice == nil || providerAdmission.choice.EffortArg == "") {
+		if route, ok := approvedPlan.Routes[t.PlanTaskID]; ok && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
+			modelName = route.Model
+		}
 	}
 	// A reassigned worker starts from the task's base, not from the work the
 	// previous worker had returned twice; so does a task lane rework (Extreme).
@@ -347,6 +363,17 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	if skipChecks {
 		eventData["checks_omitted"] = true
+	}
+	if modelName != "" {
+		eventData["model"] = modelName
+	}
+	if c := providerAdmission.choice; c != nil {
+		if c.Model != "" {
+			eventData["model"] = c.Model
+		}
+		if c.Effort != "" {
+			eventData["effort"] = c.Effort
+		}
 	}
 	if launchPin.IntegrationHead != "" {
 		eventData["integration_head"] = launchPin.IntegrationHead
@@ -501,7 +528,16 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err := dispatchCtx.Err(); err != nil {
 		return MarshalDispatch{}, err
 	}
-	req := driver.Request{RunID: runID, Task: *t, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks}
+	launchTask := *t
+	launchTask.WorkerChoice = providerAdmission.choice
+	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks}
+	var codexHomeID string
+	if marshal.WorkerProviderID(t.Worker) == "codex" {
+		if home, err := providerspec.Must("codex").StateDirIn(nil, s.Repository); err == nil {
+			dispatchCtx = workerenv.WithCodexHome(dispatchCtx, home)
+			codexHomeID = usage.CodexHomeID(home)
+		}
+	}
 	var handle *driver.Handle
 	if s.LaunchSupervisor == nil || t.LaunchKey == "" {
 		handle, err = d.Launch(dispatchCtx, req)
@@ -556,7 +592,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		_ = d.Cancel(handle)
 		return MarshalDispatch{}, err
 	}
-	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline}, nil
+	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline, codexHomeID: codexHomeID}, nil
 }
 
 // restartTaskBranch sets a task's branch and worktree back to its base for a
@@ -1322,6 +1358,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if err = s.save(ctx, runID, run, rev); err != nil {
 		return "", err
 	}
+	eventData[AcceptedChecksKey] = taskHandInChecks(*t, h)
 	if err = s.record(ctx, runID, taskID, events.EventTypeMarshalTaskAccepted, eventData); err != nil {
 		return result, err
 	}
@@ -1928,6 +1965,14 @@ func (s *MarshalService) ReassignByOperator(ctx context.Context, runID, taskID, 
 }
 
 func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, operatorReason string) error {
+	// worker is "provider [model] [effort]"; a named model and effort are
+	// checked against what the provider's installed CLI offers.
+	command, _ := ctx.Value(runCommandCommitKey{}).(marshal.RunCommand)
+	byOwner := operatorReason != "" && !command.SelfApproved
+	worker, choice, err := s.reassignTarget(ctx, worker, byOwner)
+	if err != nil {
+		return err
+	}
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return err
@@ -1940,6 +1985,16 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		return errors.New("task not found")
 	}
 	t := &run.Tasks[i]
+	sameWorker := marshalHarnessName(worker) == marshalHarnessName(t.Worker)
+	if !byOwner && !sameWorker && t.HasOwnerWorker() {
+		return errors.New("only the owner can change a task's pinned provider")
+	}
+	if command.SelfApproved {
+		modelName, effort := t.WorkerModelEffort()
+		if choice != nil || !sameWorker && (modelName != "" || effort != "") {
+			return errors.New("only the owner can change a task's model or effort")
+		}
+	}
 	// In the private edition the operator may also move a task that is
 	// still waiting to be dispatched; it stays queued for its new worker.
 	queued := t.State == marshal.Queued && operatorReason != "" && governedProviderSwitchAllowed
@@ -1953,7 +2008,17 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	if worker == "" {
 		return errors.New("worker is required")
 	}
-	if marshalHarnessName(worker) == marshalHarnessName(t.Worker) {
+	if choice != nil && t.Mode != marshal.Native {
+		// A governed task's model is its approved plan's binding.
+		if !choice.ByDefault {
+			return fmt.Errorf("task %s is governed by its approved plan, which sets its model; name the worker alone", t.PlanTaskID)
+		}
+		choice = nil
+	}
+	// The same worker with another model or effort the owner named is a
+	// change too.
+	if current := t.WorkerChoiceFor(t.Worker); sameWorker &&
+		(choice == nil || choice.ByDefault || current != nil && current.ModelArg == choice.ModelArg && current.EffortArg == choice.EffortArg) {
 		return errors.New("cannot reassign to the same harness")
 	}
 	policy := s.projectSettingsSnapshot(ctx, run.Settings)
@@ -1973,6 +2038,14 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		return fmt.Errorf("worker %s does not support task mode %s", worker, t.Mode)
 	}
 	t.Worker = worker
+	// The owner's choice is kept on the task; the runtime's own move ends it.
+	t.OwnerWorker = ""
+	if byOwner {
+		t.OwnerWorker = worker
+	}
+	// nil when neither a named choice nor the owner's default applies: the
+	// provider's own model runs.
+	t.WorkerChoice = choice
 	if !queued {
 		if err := marshal.SetTaskState(t, marshal.Reassigned); err != nil {
 			return err
@@ -1983,7 +2056,9 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	if t.ReturnsByAgent == nil {
 		t.ReturnsByAgent = map[string]int{}
 	}
-	retireWorkerReturns(t, worker)
+	if !command.SelfApproved {
+		retireWorkerReturns(t, worker)
+	}
 	if run.CloseAuthorization != nil {
 		run.CloseAuthorization.Voided = true
 	}
@@ -1995,10 +2070,16 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		return err
 	}
 	data := map[string]any{"worker": worker}
+	if choice != nil {
+		data["model"], data["effort"] = choice.Model, choice.Effort
+	}
 	if operatorReason != "" {
 		data["actor"] = "operator"
 		data["previous_worker"] = previous
 		data["reason"] = operatorReason
+		if command.SelfApproved {
+			data["self_approved"] = true
+		}
 	}
 	if providerSwitch != "" {
 		data["provider_switch"] = true
@@ -2078,7 +2159,8 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 	}
 	t.EscalationReason = ""
 	t.EscalationCode = ""
-	if t.ReturnsByAgent != nil && (wasEscalated || isExtremeBuild) {
+	command, _ := ctx.Value(runCommandCommitKey{}).(marshal.RunCommand)
+	if !command.SelfApproved && t.ReturnsByAgent != nil && (wasEscalated || isExtremeBuild) {
 		retireWorkerReturns(t, t.Worker)
 	}
 	resetInfraRetries(t)
@@ -2199,6 +2281,12 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 		return err
 	}
 	if refusal != "" {
+		if standaloneManualRun(run) && strings.HasPrefix(refusal, mergeCheckRefused) {
+			// A check that failed at the merge does not send a finished
+			// hand-in back for rework by itself: nothing changes, and the
+			// owner is told the whole reason.
+			return &MergeRefusedError{TaskID: taskID, Reason: refusal}
+		}
 		data := map[string]any{}
 		if strings.HasPrefix(refusal, ErrStaleBase.Error()) {
 			data["merge_refusal"] = ErrStaleBase.Error()
@@ -2846,6 +2934,11 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 	if err = instructionsPresent(run, d.Tasks); err != nil {
 		return run, err
 	}
+	// An amendment never ends the owner's choice of worker: the amended
+	// tasks come from the model, which does not know of a reassignment.
+	// Both amendment paths below (a new plan revision and a scoped
+	// amendment) then compare and store tasks that carry it.
+	keepOwnerWorkers(run.Tasks, d.Tasks)
 	p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
 	if err != nil {
 		return run, err

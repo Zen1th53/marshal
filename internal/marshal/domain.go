@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/verification"
@@ -97,6 +98,8 @@ type Settings struct {
 	concurrencySettings
 	failoverSettings
 	runtimeLimitSettings
+	marshalChatChoice
+	workerDefaultSettings
 }
 
 // CanonicalProviderID normalizes provider names and aliases.
@@ -258,9 +261,7 @@ func (s Settings) validateDisabledProviders() error {
 	}
 	seen := map[string]bool{}
 	for _, id := range s.DisabledProviderList() {
-		switch id {
-		case "codex", "claude", "agy", "opencode":
-		default:
+		if !providerspec.IsWorker(id) {
 			return fmt.Errorf("invalid disabled provider: %s", id)
 		}
 		if seen[id] {
@@ -371,6 +372,7 @@ type Task struct {
 	OwnerReworkRequirements []string `json:",omitempty"`
 	failoverTask
 	WorkerSelection  *WorkerSelection `json:",omitempty"`
+	WorkerChoice     *WorkerChoice    `json:",omitempty"`
 	Type             TaskType         `json:",omitempty"`
 	HoneypotScanID   string           `json:",omitempty"`
 	HoneypotRequired bool             `json:",omitempty"`
@@ -383,6 +385,15 @@ type Task struct {
 	Branch           string
 	BaseCommit       string
 	ResultCommit     string
+	// OwnerWorker is the provider the owner gave this task with a
+	// reassignment; "" when the owner chose none. While it names Worker,
+	// MARSHAL never moves the task to another provider on its own: the task
+	// builds on it or the build is refused with the reason and the choices.
+	// A plan amendment and a task list saved again carry it over. A run
+	// saved before this field existed loads without it; the runtime then
+	// restores it from the operator's recorded reassignment when it reads
+	// the run (the run's decisions hold that record).
+	OwnerWorker string `json:",omitempty"`
 	// FailedAttemptCommit is observed by the runtime after an attempt fails
 	// before hand-in. It is recovery identity, never completion evidence.
 	FailedAttemptCommit string `json:",omitempty"`
@@ -638,6 +649,7 @@ type RuntimeCompatibility struct {
 // RunCommand retains an immutable request and its durable outcome.
 type RunCommand struct {
 	FreshSession                                           bool `json:",omitempty"`
+	SelfApproved                                           bool `json:",omitempty"`
 	ID, Actor, GrantID, AuthorityProject, Resource, Digest string
 	Operation, TaskID, Worker, Reason                      string
 	Revision                                               int64
@@ -1067,7 +1079,13 @@ type VerifierEvidence struct {
 }
 
 // DefaultProviderOrder is the fallback preference shared by every runtime role.
-func DefaultProviderOrder() []string { return []string{"codex", "claude", "agy", "opencode"} }
+func DefaultProviderOrder() []string {
+	order := providerspec.WorkerIDs()
+	i := slices.Index(order, "codex")
+	copy(order[1:i+1], order[:i])
+	order[0] = "codex"
+	return order
+}
 
 // TaskMoves returns a copy of the task lifecycle table TransitionTask checks.
 func TaskMoves() map[TaskState][]TaskState {

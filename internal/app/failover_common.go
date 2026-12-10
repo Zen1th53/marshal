@@ -14,13 +14,21 @@ import (
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 )
 
+type providerDispatch struct {
+	model  string
+	choice *marshal.WorkerChoice
+	commit func(int64) (int64, error)
+}
+
 // admitProviderDispatch records a provider change immediately for ordinary dispatch.
-func (s *MarshalService) admitProviderDispatch(ctx context.Context, runID string, run *marshal.Run, rev int64, index int, brief string) (int64, error) {
-	commit, err := s.prepareProviderDispatch(ctx, runID, run, index, brief)
-	if err != nil || commit == nil {
-		return rev, err
+func (s *MarshalService) admitProviderDispatch(ctx context.Context, runID string, run *marshal.Run, rev int64, index int, brief string) (int64, providerDispatch, error) {
+	admission, err := s.prepareProviderDispatch(ctx, runID, run, index, brief)
+	if err != nil || admission.commit == nil {
+		return rev, admission, err
 	}
-	return commit(rev)
+	rev, err = admission.commit(rev)
+	admission.commit = nil
+	return rev, admission, err
 }
 
 var (
@@ -53,7 +61,7 @@ func classifyProviderLimitAt(err error, handin marshal.HandIn, h *driver.Handle,
 	if failed && providerLimitFallback && strings.Contains(lower, "worker stalled: no output or worktree change for ") {
 		for _, line := range strings.Split(fullText, "\n") {
 			if i := strings.Index(strings.ToLower(line), "worker stalled: no output or worktree change for "); i >= 0 {
-				return true, strings.TrimSpace(line[i:]), 0
+				return true, redactWorkerDiagnostic(strings.TrimSpace(line[i:])), 0
 			}
 		}
 	}
@@ -101,10 +109,7 @@ func extractLimitReason(text string) string {
 		trimmed := strings.TrimSpace(line)
 		lower := strings.ToLower(trimmed)
 		if lineNamesLimit(lower) {
-			if len(trimmed) > 120 {
-				return trimmed[:120]
-			}
-			return trimmed
+			return boundedRedacted(redactWorkerDiagnostic(trimmed), 120)
 		}
 	}
 	return "provider rate or usage limit exceeded"

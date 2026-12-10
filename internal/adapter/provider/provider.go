@@ -12,8 +12,17 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
+
+var workerIDs = []string{"claude", "codex", "agy", "opencode"}
+
+// WorkerIDs lists the canonical providers that can be named for a task.
+func WorkerIDs() []string { return slices.Clone(workerIDs) }
+
+// IsWorker reports whether id is a canonical task worker provider.
+func IsWorker(id string) bool { return slices.Contains(workerIDs, id) }
 
 // Getenv reads one environment variable; os.Getenv is the usual one.
 type Getenv func(string) string

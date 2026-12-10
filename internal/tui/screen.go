@@ -104,41 +104,27 @@ type Frame struct {
 	CursorCol       int
 }
 
+func (f Frame) bodyViewport(rows int) (height int, popup []string) {
+	// Reserve the separator, statusline, and at least one composer row.
+	available := max(rows, 4) - len(f.Header) - 2 - max(1, len(f.Composer))
+	popup = f.Popup[:min(len(f.Popup), max(0, available-1))]
+	return max(0, available-len(popup)), popup
+}
+
 // Lines lays the frame out for a terminal of the given size.
 //
 // The composer and statusline are pinned to the last rows so they hold still
 // while the body scrolls, and the body is padded or clipped to fill exactly the
 // space between. Returns the frame plus the row the cursor belongs on.
 func (f Frame) Lines(cols, rows int) ([]string, int) {
-	if rows < 4 {
-		rows = 4
-	}
-
 	var out []string
 	out = append(out, f.Header...)
 
-	// Reserve the trailing rows: separator, statusline, composer lines.
 	composerLines := f.Composer
 	if len(composerLines) == 0 {
 		composerLines = []string{""}
 	}
-	reserved := 2 + len(composerLines)
-	popup := f.Popup
-	if len(popup) > 0 {
-		maxPopup := rows - len(f.Header) - reserved - 1
-		if maxPopup < 0 {
-			maxPopup = 0
-		}
-		if len(popup) > maxPopup {
-			popup = popup[:maxPopup]
-		}
-		reserved += len(popup)
-	}
-
-	bodyHeight := rows - len(f.Header) - reserved
-	if bodyHeight < 0 {
-		bodyHeight = 0
-	}
+	bodyHeight, popup := f.bodyViewport(rows)
 
 	body := f.Body
 	if len(body) > bodyHeight {

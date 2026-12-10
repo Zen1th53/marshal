@@ -2,6 +2,6 @@
 
 package proposalmcp
 
-// orderActionKeys: the governed edition keeps every part of an order
-// required, as app.ManualOrder.Validate does there.
-var orderActionKeys = []string{"title", "instructions", "acceptance", "files", "check"}
+// orderActionKeys: the governed edition keeps the written scope and check
+// required when the owner names a worker.
+var orderActionKeys = []string{"title", "instructions", "acceptance", "files", "check", "provider?", "model?", "effort?"}

@@ -420,7 +420,7 @@ features:
       - internal/app.TestDispatchOnlyProjections
       - internal/tui.TestLimitRowsCarryAccountIdentity
       - internal/tui.TestDispatchReadersIgnoreExtraHomes
-      - internal/tui.TestProvidersViewShowsMaskedAccount
+      - internal/tui.TestProvidersViewShowsCodexHomeWithoutEmail
       - internal/tui.TestUsageKeyChangesWithPlan
       - internal/tui.TestLimitsFrameLeaksNoSecret
       - internal/usage.TestCodexHomesMaskEmailInLabel

@@ -201,7 +201,9 @@ func Catalogue() []Descriptor {
 		field("task-wall-seconds", "integer", "seconds", nil, func(s *marshal.Settings) *int64 { return &s.Budget.WallTime.Task }),
 		field("plan-wall-seconds", "integer", "seconds", nil, func(s *marshal.Settings) *int64 { return &s.Budget.WallTime.Plan }),
 	}
+	rows = append(rows, marshalChatFields()...)
 	rows = append(rows, editionRows()...)
+	rows = append(rows, workerDefaultRows()...)
 	for i := range rows {
 		if rows[i].Key == "final-provider" {
 			rows[i].Default = "any"
@@ -239,6 +241,9 @@ func Canonical(key string) string {
 				p = "agy"
 			}
 			return p + "-enabled"
+		}
+		if what, ok := strings.CutPrefix(key, p+"-worker-"); ok && p == "antigravity" {
+			return "agy-worker-" + what
 		}
 	}
 	if key == "global-limit" || key == "global-concurrency" {
@@ -349,6 +354,9 @@ func Effective(s marshal.Settings, key string) string {
 		return strconv.Itoa(marshal.DefaultManualBuildMinutes)
 	}
 	if v, ok := editionEffective(s, key); ok {
+		return v
+	}
+	if v, ok := marshalChatEffective(s, key); ok {
 		return v
 	}
 	v, _ := Get(s, key)

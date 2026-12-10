@@ -100,7 +100,7 @@ func (r *Runtime) providerBroker(ctx context.Context, provider, model string) (*
 		if _, err := r.waitBoundCredential(ctx, scope); err != nil {
 			return nil, fmt.Errorf("%w: bounded %s credential permission unavailable: %w", netpolicy.ErrCredentialBroker, provider, err)
 		}
-		return netpolicy.LoadCredentialBroker(provider, model)
+		return netpolicy.LoadWorkerCredentialBroker(ctx, provider, model)
 	}
 	granted, err := r.waitCredentialGrant(ctx, provider, 30*time.Second)
 	if err != nil {
@@ -109,7 +109,7 @@ func (r *Runtime) providerBroker(ctx context.Context, provider, model string) (*
 	if !granted {
 		return nil, fmt.Errorf("%w: %s credential use denied (operator denial or permission timeout)", netpolicy.ErrCredentialBroker, provider)
 	}
-	return netpolicy.LoadCredentialBroker(provider, model)
+	return netpolicy.LoadWorkerCredentialBroker(ctx, provider, model)
 }
 
 func (r *Runtime) sandboxBroker(socket, home string) ([]string, error) {

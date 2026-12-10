@@ -290,13 +290,13 @@ func readProjectArchitectureReviewTx(ctx context.Context, tx *sql.Tx, a ProjectC
 		input.Obligations = append(input.Obligations, "component:"+component.ID)
 	}
 	// An invariant that restates a memory record the owner has not confirmed
-	// is a suggestion: the final check does not enforce it until the owner
-	// confirms that record.
-	unconfirmed, err := readUnconfirmedProjectRules(ctx, tx, b.Project.StorageID)
+	// (or confirmed and then retired or corrected, with no confirmed record in
+	// force that restates it) is a suggestion: the final check does not
+	// enforce it until the owner confirms that record.
+	suggested, err := suggestedProjectInvariants(ctx, tx, b.Project.StorageID, contract.Invariants)
 	if err != nil {
 		return zero, err
 	}
-	suggested := projectcontext.SuggestedInvariants(contract.Invariants, unconfirmed)
 	for i := range contract.Invariants {
 		if _, ok := suggested[i]; ok {
 			continue

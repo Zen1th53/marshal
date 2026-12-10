@@ -478,7 +478,7 @@ func laneItems(v boardVisual, l vm.Lane, now time.Time) []string {
 	if l.Stale {
 		signal += " " + v.fg("failed", "STALE")
 	}
-	who := strings.Trim(l.Provider+"/"+l.Model, "/")
+	who := strings.TrimSpace(strings.Trim(l.Provider+"/"+l.Model, "/") + " " + l.Effort)
 	items := []string{v.strong(l.Name), who, l.Task, l.Step, compactDur(l.Elapsed), v.fg("dim", signal)}
 	if l.Waiting != nil {
 		items = append(items, "waits: "+waitText(*l.Waiting, now))
@@ -564,7 +564,7 @@ func (v boardVisual) taskRows(t vm.Task, now time.Time, idW, stW, w int) []strin
 		tail = append(tail, v.fg("waiting", v.uniOr("▲", "^")+" "+extra))
 	}
 	if t.Writer != "" || t.Reviewer != "" {
-		tail = append(tail, v.fg("dim", strings.Trim("by "+t.Writer+" · review "+t.Reviewer, " ·")))
+		tail = append(tail, v.fg("dim", strings.Trim("by "+t.WriterWords()+" · review "+t.Reviewer, " ·")))
 	}
 	switch {
 	case t.Waiting != nil:
@@ -1086,7 +1086,7 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			rows = append(rows, strings.TrimSpace(label+" "+text))
 		}
 		who := l.Provider
-		if account := cleanBoard(accountLine(firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {
+		if account := cleanBoard(accountLine(l.Provider, firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {
 			who += " " + account
 		}
 		heading := []string{"", strings.Trim(who+" "+l.Model, " "), string(l.State), l.Reason}
@@ -1465,7 +1465,7 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 			lines = append(lines, t.Title)
 		}
 		if t.Writer != "" || t.Reviewer != "" {
-			lines = append(lines, strings.Trim("by "+t.Writer+" · review "+t.Reviewer, " ·"))
+			lines = append(lines, strings.Trim("by "+t.WriterWords()+" · review "+t.Reviewer, " ·"))
 		}
 		if t.Files != "" {
 			lines = append(lines, "files: "+t.Files)

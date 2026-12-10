@@ -1,10 +1,13 @@
 package app
 
 import (
-	"github.com/Zen1th53/marshal/internal/marshal"
 	"strings"
 	"sync"
 	"time"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // ProviderHealth is the single in-memory registry of providers that reported
@@ -12,8 +15,9 @@ import (
 // reassignment and review/verify role selection all read and write it.
 // SQLite persistence is a later step (M3).
 type ProviderHealth struct {
-	mu      sync.RWMutex
-	entries map[string]providerHealthEntry
+	mu         sync.RWMutex
+	entries    map[string]providerHealthEntry
+	codexInfra providerHealthEntry
 	// ramps paces new starts on a provider (or one model of it) after its
 	// limit reset. They are kept apart from entries so a Clear after a
 	// successful verification does not end a ramp half way.
@@ -35,6 +39,8 @@ type recoveryRamp struct {
 type providerHealthEntry struct {
 	reason string
 	until  time.Time
+	// at is when the cooldown was recorded.
+	at time.Time
 }
 
 // providerHealth is process-wide: a provider quota belongs to the account,
@@ -55,23 +61,68 @@ func providerHealthKey(provider string) string {
 	return name
 }
 
+func activeCodexHomeID() string {
+	home, _, _ := providerspec.Must("codex").StateDir(nil)
+	return usage.CodexHomeID(home)
+}
+
+func quotaHealthKey(key, codexHomeID string) string {
+	if key != "codex" && !strings.HasPrefix(key, "model:codex/") {
+		return key
+	}
+	if codexHomeID == "" {
+		codexHomeID = activeCodexHomeID()
+	}
+	return key + "@" + codexHomeID
+}
+
 // Mark records provider as cooling down until until; a later existing reset wins.
 func (h *ProviderHealth) Mark(provider, reason string, until time.Time) {
+	h.markForHome(provider, "", reason, until)
+}
+
+func (h *ProviderHealth) markForHome(provider, codexHomeID, reason string, until time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	key := providerHealthKey(provider)
+	if key == "codex" && strings.HasPrefix(reason, "infrastructure failure") {
+		if h.codexInfra.until.After(until) {
+			until = h.codexInfra.until
+		}
+		h.codexInfra = providerHealthEntry{reason: reason, until: until, at: time.Now()}
+		return
+	}
+	key = quotaHealthKey(key, codexHomeID)
 	if existing, ok := h.entries[key]; ok && existing.until.After(until) {
 		until = existing.until
 	}
-	h.entries[key] = providerHealthEntry{reason: reason, until: until}
+	h.entries[key] = providerHealthEntry{reason: reason, until: until, at: time.Now()}
+}
+
+// MarkedAt is when provider's cooldown was last recorded; zero when it has
+// none. A limits reading taken after it is newer than the limit.
+func (h *ProviderHealth) MarkedAt(provider string) time.Time {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	e, _ := h.cooldownLocked(provider)
+	return e.at
 }
 
 // CooldownUntil returns the recorded reset time and reason, expired or not.
 func (h *ProviderHealth) CooldownUntil(provider string) (time.Time, string, bool) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	e, ok := h.entries[providerHealthKey(provider)]
+	e, ok := h.cooldownLocked(provider)
 	return e.until, e.reason, ok
+}
+
+func (h *ProviderHealth) cooldownLocked(provider string) (providerHealthEntry, bool) {
+	key := providerHealthKey(provider)
+	e, ok := h.entries[quotaHealthKey(key, "")]
+	if key == "codex" && !h.codexInfra.until.IsZero() && !h.codexInfra.until.Before(e.until) {
+		return h.codexInfra, true
+	}
+	return e, ok
 }
 
 // Cooling reports whether provider is still cooling down at now.
@@ -87,7 +138,11 @@ func (h *ProviderHealth) Cooling(provider string, now time.Time) (string, bool) 
 func (h *ProviderHealth) Clear(provider string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	delete(h.entries, providerHealthKey(provider))
+	key := providerHealthKey(provider)
+	delete(h.entries, quotaHealthKey(key, ""))
+	if key == "codex" {
+		h.codexInfra = providerHealthEntry{}
+	}
 }
 
 // Reset forgets every cooldown and recovery ramp.
@@ -96,6 +151,7 @@ func (h *ProviderHealth) Reset() {
 	defer h.mu.Unlock()
 	h.entries = map[string]providerHealthEntry{}
 	h.ramps = nil
+	h.codexInfra = providerHealthEntry{}
 }
 
 // Recovering reports whether key is coming back from its limit at now: a
@@ -103,7 +159,7 @@ func (h *ProviderHealth) Reset() {
 func (h *ProviderHealth) Recovering(key string, now time.Time, cap int) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	_, ramping := h.rampLocked(key, now, cap)
+	_, ramping := h.rampLocked(quotaHealthKey(key, ""), now, cap)
 	return ramping
 }
 
@@ -126,7 +182,7 @@ func (h *ProviderHealth) rampLocked(key string, now time.Time, cap int) (recover
 func (h *ProviderHealth) RampAdmit(key string, now time.Time, cap int) (retry time.Time, ok bool) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	r, ramping := h.rampLocked(key, now, cap)
+	r, ramping := h.rampLocked(quotaHealthKey(key, ""), now, cap)
 	if !ramping || r.starts == 0 || !now.Before(r.last.Add(recoveryInterval)) {
 		return time.Time{}, true
 	}
@@ -136,6 +192,7 @@ func (h *ProviderHealth) RampAdmit(key string, now time.Time, cap int) (retry ti
 // RampTake records a start on key at now when it recovers, and returns the
 // undo for a start that did not begin.
 func (h *ProviderHealth) RampTake(key string, now time.Time, cap int) (undo func()) {
+	key = quotaHealthKey(key, "")
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	r, ramping := h.rampLocked(key, now, cap)
@@ -166,8 +223,12 @@ func (h *ProviderHealth) RampTake(key string, now time.Time, cap int) (undo func
 func (h *ProviderHealth) RampReserve(keys []string, now time.Time, cap int) (func(), time.Time, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var retry time.Time
+	scopedKeys := make([]string, 0, len(keys))
 	for _, key := range keys {
+		scopedKeys = append(scopedKeys, quotaHealthKey(key, ""))
+	}
+	var retry time.Time
+	for _, key := range scopedKeys {
 		if r, active := h.rampLocked(key, now, cap); active && r.starts > 0 && now.Before(r.last.Add(recoveryInterval)) {
 			if next := r.last.Add(recoveryInterval); next.After(retry) {
 				retry = next
@@ -183,7 +244,7 @@ func (h *ProviderHealth) RampReserve(keys []string, now time.Time, cap int) (fun
 		had           bool
 	}
 	var taken []reservation
-	for _, key := range keys {
+	for _, key := range scopedKeys {
 		r, active := h.rampLocked(key, now, cap)
 		if !active {
 			continue
