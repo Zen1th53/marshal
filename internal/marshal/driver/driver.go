@@ -321,10 +321,21 @@ func recordResult(ctx context.Context, wt, taskID, title string) (string, error)
 	return strings.TrimSpace(head), err
 }
 
-const (
+var (
 	indexLockPollInterval = 2 * time.Second
 	indexLockWaitLimit    = 45 * time.Second
+	indexLockStaleAge     = 30 * time.Second
 )
+
+// SetIndexLockTimingForTest overrides the timing for a non-parallel test.
+// The returned function restores the previous timing.
+func SetIndexLockTimingForTest(pollInterval, waitLimit, staleAge time.Duration) func() {
+	previousPoll, previousWait, previousAge := indexLockPollInterval, indexLockWaitLimit, indexLockStaleAge
+	indexLockPollInterval, indexLockWaitLimit, indexLockStaleAge = pollInterval, waitLimit, staleAge
+	return func() {
+		indexLockPollInterval, indexLockWaitLimit, indexLockStaleAge = previousPoll, previousWait, previousAge
+	}
+}
 
 var indexLockNow = time.Now
 
@@ -367,7 +378,7 @@ func waitForIndexLock(ctx context.Context, path string, deadline *time.Time) err
 // removeStaleIndexLock reports whether the index is unlocked after inspection.
 func removeStaleIndexLock(path string, now time.Time) (bool, error) {
 	stale := func(info os.FileInfo) bool {
-		return info.Mode().IsRegular() && info.Size() == 0 && now.Sub(info.ModTime()) > 30*time.Second
+		return info.Mode().IsRegular() && info.Size() == 0 && now.Sub(info.ModTime()) > indexLockStaleAge
 	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
