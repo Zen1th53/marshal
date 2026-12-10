@@ -41,6 +41,8 @@ type BriefContext struct {
 	// the person asked for, how the tasks fit together, and this task's own
 	// note. They are empty for a run drafted without a pack.
 	Requirements, Index, Note string
+	// ManualFileScope makes the approved task the source of write authority.
+	ManualFileScope bool
 	// ArchitectureContext is the accepted contract slice for this task. Brief
 	// renderers carry it alongside Note, inside their own text or JSON format.
 	ArchitectureContext string
@@ -63,22 +65,22 @@ type BriefContext struct {
 type MarshalBrief func(marshal.Task, BriefContext) string
 
 func (s *MarshalService) briefContextFromTask(ctx context.Context, runID string, run marshal.Run, t marshal.Task, baseResolved bool) (BriefContext, error) {
-	bc := BriefContext{Control: run.TaskControl(t)}
-	architecture, required, err := s.taskArchitectureSlice(ctx, t)
-	if err != nil {
-		// A task whose architecture rules do not fit whole is not sent with
-		// part of them. Manual work stays as free as the provider's own CLI:
-		// it gets the refusal as its architecture text and carries on.
-		if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
-			return bc, fmt.Errorf("task %s: %w", t.PlanTaskID, err)
+	manual := run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
+	bc := BriefContext{Control: run.TaskControl(t), ManualFileScope: marshal.ManualSafeguardsOptional && manual && t.Mode != marshal.Governed}
+	if !bc.ManualFileScope {
+		architecture, required, err := s.taskArchitectureSlice(ctx, t)
+		if err != nil {
+			if !manual {
+				return bc, fmt.Errorf("task %s: %w", t.PlanTaskID, err)
+			}
+			architecture = "ARCHITECTURE FOR THIS TASK: refused: " + err.Error() + "\n"
 		}
-		architecture = "ARCHITECTURE FOR THIS TASK: refused: " + err.Error() + "\n"
-	}
-	if required {
-		if s.defersArchitecture(ctx, run) {
-			architecture = advisoryTaskArchitecture(architecture)
+		if required {
+			if s.defersArchitecture(ctx, run) {
+				architecture = advisoryTaskArchitecture(architecture)
+			}
+			bc.ArchitectureContext = architecture
 		}
-		bc.ArchitectureContext = architecture
 	}
 	if run.Pack != nil {
 		bc.Requirements, bc.Index, bc.Note = run.Pack.Requirements, run.Pack.Index, run.Pack.Tasks[t.PlanTaskID]

@@ -27,6 +27,10 @@ func validateManualWorkerCompletion(manual bool, h marshal.HandIn) error {
 }
 
 func manualWorkerBuildDetails(h marshal.HandIn) string {
+	return manualWorkerBuildDetailsWithReason(h, workerReason(h))
+}
+
+func manualWorkerBuildDetailsWithReason(h marshal.HandIn, reason string) string {
 	details := ""
 	if marshal.ManualSafeguardsOptional && len(h.PermissionDenials) > 0 {
 		denials := strings.Join(h.PermissionDenials, ", ")
@@ -35,5 +39,5 @@ func manualWorkerBuildDetails(h marshal.HandIn) string {
 	if manualAgyWaitingForSubagents(h) {
 		details += ". " + agySubagentsPending
 	}
-	return details + workerReason(h) + observedCheckExits(h)
+	return details + reason + observedCheckExits(h)
 }
