@@ -189,9 +189,43 @@ func TestNewDraftsGetExplicitDependencies(t *testing.T) {
 	}
 }
 
-// A task whose architecture rules do not fit whole is not dispatched with
-// part of them in Auto; Manual work carries on with the refusal as its
-// architecture text.
+func TestManualWorkerBriefUsesEntireApprovedFileScope(t *testing.T) {
+	r, dir := checkRuntime(t, func(c *projectcontext.Contract) {
+		c.Components[0].Paths = []string{"internal/api/*"}
+		c.Components = append(c.Components, projectcontext.Component{
+			ID: "control", Responsibility: "API control", Paths: []string{"internal/api/control"},
+		})
+	})
+	s := &MarshalService{runtime: r, Repository: dir, Store: r.store}
+	task := marshal.Task{PlanTaskID: "T1", Mode: marshal.Native, Files: []string{
+		"internal/api", "internal/store", "web", "unmapped",
+	}}
+	for _, mode := range []marshal.WorkMode{marshal.WorkModeManual, marshal.WorkModeAuto} {
+		t.Run(string(mode), func(t *testing.T) {
+			run := marshal.Run{Settings: marshal.Settings{WorkMode: mode}}
+			bc, err := s.briefContextFromTask(t.Context(), "run", run, task, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			brief := MarshalTaskBrief(task, bc)
+			if mode == marshal.WorkModeManual {
+				want := "Authorized write scope (the task's complete files list): internal/api, internal/store, web, unmapped."
+				if !strings.Contains(brief, want) {
+					t.Fatalf("brief omits the approved scope: %s", brief)
+				}
+				for _, marker := range []string{"ARCHITECTURE FOR THIS TASK", "Write only inside these parts", `"task_parts"`} {
+					if strings.Contains(brief, marker) {
+						t.Fatalf("brief has a competing architecture restriction %q: %s", marker, brief)
+					}
+				}
+			} else if !strings.Contains(brief, "Write only inside these parts") || !strings.Contains(brief, `"task_parts"`) {
+				t.Fatalf("Auto brief lost its architecture slice: %s", brief)
+			}
+		})
+	}
+}
+
+// Oversized architecture rules still refuse Auto and Process 05 dispatch.
 func TestTooBroadTaskSliceRefusesAutoDispatchOnly(t *testing.T) {
 	var paths []string
 	for i := 0; i < 1400; i++ {
@@ -212,7 +246,7 @@ func TestTooBroadTaskSliceRefusesAutoDispatchOnly(t *testing.T) {
 	}
 	manual := marshal.Run{Settings: marshal.Settings{WorkMode: marshal.WorkModeManual}}
 	bc, err := s.briefContextFromTask(t.Context(), "run", manual, task, false)
-	if errors.Is(err, archconform.ErrTaskScopeTooBroad) || !strings.Contains(bc.ArchitectureContext, "TASK_SCOPE_TOO_BROAD") {
+	if err != nil || bc.ArchitectureContext != "" {
 		t.Fatalf("manual dispatch: %v %q", err, bc.ArchitectureContext)
 	}
 	// The Process 05 brief refuses the same way.
@@ -249,8 +283,8 @@ func TestConformanceToolAnswerFitsByListingFewer(t *testing.T) {
 }
 
 // Fault injection: an accepted architecture that cannot be read is not an
-// absent one. An Auto brief is not built without it; Manual carries on and
-// is told the architecture is unavailable.
+// absent one. An Auto brief is not built without it; native Manual uses
+// the files approved for the task.
 func TestUnreadableArchitectureFailsTheAutoBrief(t *testing.T) {
 	r, dir := conformanceRuntime(t, true)
 	s := &MarshalService{runtime: r, Repository: dir, Store: r.store}
@@ -264,7 +298,7 @@ func TestUnreadableArchitectureFailsTheAutoBrief(t *testing.T) {
 		t.Fatalf("Auto brief built without the architecture: %v", err)
 	}
 	manual := marshal.Run{Settings: marshal.Settings{WorkMode: marshal.WorkModeManual}}
-	if bc, err := s.briefContextFromTask(t.Context(), "run", manual, task, false); err != nil || !strings.Contains(bc.ArchitectureContext, "cannot be read") {
+	if bc, err := s.briefContextFromTask(t.Context(), "run", manual, task, false); err != nil || bc.ArchitectureContext != "" {
 		t.Fatalf("Manual brief: %v %q", err, bc.ArchitectureContext)
 	}
 }

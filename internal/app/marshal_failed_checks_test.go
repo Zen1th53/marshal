@@ -8,6 +8,20 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
+func TestManualNoChangeBuildDetailsUsesScopeBlocker(t *testing.T) {
+	const blocker = "I cannot edit internal/app because it is outside the authorized write scope."
+	report := strings.Repeat("I read the project files. ", 170) + "\n" + blocker
+	h := marshal.HandIn{Claims: []string{"Permission was denied in an earlier reply.", report}}
+	details := manualNoChangeBuildDetails(h)
+	if strings.Contains(details, strings.TrimSuffix(blocker, ".")) != marshal.ManualSafeguardsOptional {
+		t.Fatalf("unexpected scope blocker in build details: %q", details)
+	}
+	h.Claims = append(h.Claims, "The approved scope includes the task files. I stopped for another reason.")
+	if got := manualNoChangeBuildDetails(h); got != manualWorkerBuildDetails(h) {
+		t.Fatalf("newer answer without a scope blocker was replaced: %q", got)
+	}
+}
+
 func TestManualBuildDetailsRedactAndPreserveObservedCheckOrder(t *testing.T) {
 	secret := "ghp_" + strings.Repeat("x", 36)
 	command := "go test ./... # token=" + secret
