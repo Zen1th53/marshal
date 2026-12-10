@@ -154,7 +154,10 @@ func agyWorkerArgs(r Request) []string {
 	var allow []string
 	for _, c := range r.Task.Checks {
 		if cmd := strings.TrimSpace(c.Command); cmd != "" {
-			allow = append(allow, "command("+cmd+")", "command("+cmd+" *)")
+			allow = append(allow, "command("+cmd+")")
+			if !r.Manual {
+				allow = append(allow, "command("+cmd+" *)")
+			}
 		}
 	}
 	if r.WorkerTestCommand != "" {

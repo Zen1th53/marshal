@@ -33,7 +33,7 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	t.Setenv("HOME", home)
 	worktree := filepath.Join(home, "task")
 	req := Request{Manual: true, Worktree: worktree, WorkerTestCommand: "/opt/test/runtests", Brief: "Do the task", Task: marshal.Task{
-		Checks: []marshal.Check{{Command: "test -f marker.txt"}},
+		Checks: []marshal.Check{{Command: "test -f marker.txt"}, {Command: "git log -1 --oneline"}},
 	}}
 	args := Agy("agy").Args(req)
 	i := slices.Index(args, "--settings")
@@ -61,12 +61,15 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 			t.Errorf("Manual settings lack %s", rule)
 		}
 	}
-	for _, rule := range []string{"command(*)", "command(git *)", "command(git branch *)", "write_file(" + home + "/)"} {
+	for _, rule := range []string{
+		"command(*)", "command(git *)", "command(git branch *)", "write_file(" + home + "/)",
+		"command(test -f marker.txt *)", "command(git log -1 --oneline *)",
+	} {
 		if slices.Contains(settings.Permissions.Allow, rule) {
 			t.Errorf("Manual settings allow %s", rule)
 		}
 	}
-	for _, command := range []string{"git branch -a", "git branch -r", "git -C . diff", "git -C . log", "git log", "git show"} {
+	for _, command := range []string{"git branch -a", "git branch -r", "git -C . diff", "git -C . log", "git log", "git log -1 --oneline", "git show"} {
 		if !slices.Contains(settings.Permissions.Allow, "command("+command+")") {
 			t.Errorf("Manual settings lack exact rule for %q", command)
 		}
@@ -75,7 +78,7 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 		"git branch feature", "git branch -d feature", "git branch -a -d feature", "git branch -r -d origin/feature",
 		"git -C . commit", "git -C other diff", "git -C other log",
 		"git -C . diff --output=notes.txt", "git -C . log --output=notes.txt",
-		"git log --output=notes.txt", "git show --output=notes.txt",
+		"git log --output=notes.txt", "git log -1 --oneline --output=notes.txt", "git show --output=notes.txt",
 	} {
 		for _, rule := range settings.Permissions.Allow {
 			if rule == "command(*)" || rule == "command("+command+")" {
@@ -96,7 +99,9 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 			t.Fatalf("Auto launch received Manual rule %q", rule)
 		}
 	}
-	for _, rule := range []string{"command(git log *)", "command(git show *)"} {
+	for _, rule := range []string{
+		"command(git log *)", "command(git show *)", "command(test -f marker.txt *)", "command(git log -1 --oneline *)",
+	} {
 		if !strings.Contains(auto, rule) {
 			t.Errorf("Auto settings lack %s", rule)
 		}

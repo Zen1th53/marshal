@@ -128,6 +128,7 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 		build = "build.skip-tests"
 	}
 	started, err := w.startManualBuild(ctx, result.RunID, result.TaskID, func(bg context.Context) (string, error) {
+		bg = app.WithManualBuildQueue(app.WithMarshalChatOrder(bg), result.TaskDigest, nil)
 		return w.runManualRunStage(bg, result.RunID, result.Revision, build, result.TaskID)
 	}, chatCallWait(ctx, manualBuildStartWait))
 	if err != nil {
@@ -145,6 +146,9 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 		next = "Nothing more is needed now. When the owner wants the work on his branch, merge it (" + manualStageCall("merge", result.TaskID) + "); a review first is optional, only if he asks (" + manualStageCall("review", result.TaskID) + ")."
 	}
 	if !started {
+		if marshal.ManualSafeguardsOptional {
+			return added + ". Its build is pending and will start when admitted. Its result appears in the Activity and on the Board. " + next + manualChatOnlyNote, nil
+		}
 		return added + "; its build is still starting. Its result appears in the Activity and on the Board. " + next + manualChatOnlyNote, nil
 	}
 	return added + " and a worker is building it now. " + next + manualChatOnlyNote, nil

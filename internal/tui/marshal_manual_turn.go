@@ -300,6 +300,17 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 // promise. chatCallWait shortens it to fit the tool call it answers.
 var manualBuildStartWait = 45 * time.Second
 
+func manualBuildStartedReply(taskID string) string {
+	return "A worker is building " + taskID + " now; its result appears in the Activity and on the Board." + manualChatOnlyNote + " When the owner wants the work on his branch, merge it (" + manualStageCall("merge", taskID) + "); a review first is optional, only if he asks."
+}
+
+func manualChatBuildReply(task string, started bool) string {
+	if started {
+		return manualBuildStartedReply(task)
+	}
+	return "The build of " + task + " is pending and will start when admitted. Its result appears in the Activity and on the Board." + manualChatOnlyNote
+}
+
 // manualChatStageWait is how long a chat stage other than a build waits for
 // its result before answering that it still runs. chatCallWait shortens it to
 // fit the tool call it answers.
@@ -334,7 +345,9 @@ func chatCallWait(ctx context.Context, configured time.Duration) time.Duration {
 // starting. Every outcome reaches Activity; a refusal also reaches the Board.
 func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, run func(context.Context) (string, error), wait time.Duration) (started bool, err error) {
 	var once sync.Once
+	var waitOnce sync.Once
 	up := make(chan struct{})
+	waiting := make(chan struct{})
 	done := make(chan error, 1)
 	bound := context.WithoutCancel(ctx)
 	if !w.startBackground(bound, func(bg context.Context) {
@@ -349,6 +362,12 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 			once.Do(func() { close(up) })
 			w.clearManualRefusal(runID, task)
 		}, nil) // runManualRunStage records the build's notes in Activity.
+		bg = app.WithManualBuildQueue(bg, "", func(reason string) {
+			waitOnce.Do(func() {
+				w.RecordActivity(task + " build is waiting: " + reason)
+				close(waiting)
+			})
+		})
 		reply, err := run(bg)
 		if err != nil && starting.stopped.Load() {
 			// Stopped by the owner while it was still starting.
@@ -379,6 +398,8 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 	select {
 	case <-up:
 		return true, nil
+	case <-waiting:
+		return false, nil
 	case err := <-done:
 		if err != nil {
 			return false, err
