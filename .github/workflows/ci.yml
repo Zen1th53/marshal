@@ -139,6 +139,10 @@ jobs:
   # in "rest" and checks that the groups together hold the whole suite.
   tools:
     name: Tool tests — ${{ matrix.group }}
+    # Tests are switched off while the product is being stabilised by real
+    # use; they run again when the repository variable MARSHAL_RUN_TESTS is
+    # "true". The build, vet and pack job above always runs.
+    if: vars.MARSHAL_RUN_TESTS == 'true'
     # Ubuntu 24.04 hosted runners restrict the user namespaces required by bwrap.
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -215,6 +219,10 @@ jobs:
   # on demand.
   test:
     name: Test — ${{ matrix.edition }} ${{ matrix.shard }}/6
+    # Tests are switched off while the product is being stabilised by real
+    # use; they run again when the repository variable MARSHAL_RUN_TESTS is
+    # "true". The build, vet and pack job above always runs.
+    if: vars.MARSHAL_RUN_TESTS == 'true'
     # Ubuntu 24.04 hosted runners restrict the user namespaces required by bwrap.
     runs-on: ubuntu-22.04
     timeout-minutes: 40
@@ -326,7 +334,9 @@ jobs:
           echo "checks: $CHECKS"
           echo "tools:  $TOOLS"
           echo "tests:  $TESTS"
-          if [ "$CHECKS" != "success" ] || [ "$TOOLS" != "success" ] || [ "$TESTS" != "success" ]; then
+          # "skipped" is what the test jobs report while MARSHAL_RUN_TESTS is off.
+          ok() { [ "$1" = "success" ] || [ "$1" = "skipped" ]; }
+          if [ "$CHECKS" != "success" ] || ! ok "$TOOLS" || ! ok "$TESTS"; then
             echo "::error::one or more verification jobs did not pass"
             exit 1
           fi

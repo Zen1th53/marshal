@@ -106,8 +106,8 @@
     },
     {
       "path": ".github/workflows/ci.yml",
-      "sha256": "c20f669f999ee79e9b5e6861f7ea3dc1e51146746b54c0265ccb0da2a6279d97",
-      "bytes": 13600
+      "sha256": "35b9ca28581696bfeafe96cb4c5482137172696f967594da4790d02b0d9a36c4",
+      "bytes": 14230
     },
     {
       "path": ".github/workflows/codeql.yml",
