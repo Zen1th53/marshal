@@ -165,7 +165,7 @@ func (s *MarshalService) closeUnbuiltManualRun(ctx context.Context, runID string
 		if next == "" {
 			break
 		}
-		if _, err := s.dropManualTask(ctx, runID, run, rev, next, actor, isMarshalChatOrder(ctx)); err != nil {
+		if _, err := s.dropManualTask(ctx, runID, run, rev, next, actor, IsMarshalChatOrder(ctx)); err != nil {
 			return "", err
 		}
 		dropped = append(dropped, next)

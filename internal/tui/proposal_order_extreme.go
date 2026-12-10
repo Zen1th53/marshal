@@ -322,6 +322,9 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			}
 		}
 		if manualBuildStage(stage) {
+			if w.executionClient != nil && w.executionHost == nil {
+				return start(app.WithMarshalChatOrder(ctx))
+			}
 			m := w.marshalSession()
 			m.mu.Lock()
 			runID := m.runID
@@ -340,10 +343,7 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			if err != nil {
 				return "", fmt.Errorf("the build of %s did not start: %w", label, manualPlainError(err))
 			}
-			if !started {
-				return "MARSHAL build of " + label + " is still starting; its result appears in the Activity and on the Board." + manualChatOnlyNote, nil
-			}
-			return manualBuildStartedReply(label), nil
+			return manualChatBuildReply(label, started), nil
 		}
 		reply, done, err := w.runManualChatStage(ctx, stage, start, chatCallWait(ctx, manualChatStageWait))
 		if err != nil {
@@ -399,10 +399,6 @@ func (w *Workspace) stopManualChatBuild(ctx context.Context, taskID string) (str
 // manualBuildStartedReply is the chat's answer once a build it asked for has
 // its worker. Merge puts the work on the owner's branch; a review is offered
 // as optional, never as a required next step.
-func manualBuildStartedReply(taskID string) string {
-	return "A worker is building " + taskID + " now; its result appears in the Activity and on the Board." + manualChatOnlyNote + " When the owner wants the work on his branch, merge it (" + manualStageCall("merge", taskID) + "); a review first is optional, only if he asks."
-}
-
 // ownerDrivesTmuxChat reports whether the Marshal chat is the provider's own
 // terminal in tmux (no structured chat running) and is live.
 func (w *Workspace) ownerDrivesTmuxChat() bool {

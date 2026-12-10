@@ -43,6 +43,7 @@ type ManualOrderResult struct {
 	RunID, TaskID, Title string
 	Revision             int64
 	FollowUp             bool
+	TaskDigest           string
 	// SkipChecks is set for an order given without a check: its build
 	// skips checks (build.skip-tests) instead of running an invented one.
 	SkipChecks bool
@@ -236,6 +237,9 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 		return result, err
 	}
 	result.Revision = record.Revision
+	if i := taskIndex(record.Value, result.TaskID); i >= 0 {
+		result.TaskDigest = TaskCommandDigest(record.Value.Tasks[i])
+	}
 	return result, nil
 }
 
