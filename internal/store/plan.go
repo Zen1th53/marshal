@@ -160,6 +160,14 @@ func (s *Store) GetPlan(ctx context.Context, planID string, version int64) (plan
 	return decodePlan(body)
 }
 
+// PlanGoalRevision reads the goal identity bound to one stored plan version.
+func (s *Store) PlanGoalRevision(ctx context.Context, planID string, version int64) (goalID string, revision int64, err error) {
+	err = s.db.QueryRowContext(ctx, `
+		SELECT goal_id, goal_revision FROM execution_plans WHERE plan_id = ? AND version = ?
+	`, planID, version).Scan(&goalID, &revision)
+	return goalID, revision, err
+}
+
 // GetActivePlan reads the current plan for a project.
 func (s *Store) GetActivePlan(ctx context.Context, project projectid.ID) (plan.ExecutionPlan, error) {
 	var body string

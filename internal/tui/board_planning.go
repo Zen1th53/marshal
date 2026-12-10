@@ -193,6 +193,30 @@ type finishedRun struct {
 	revision int64
 }
 
+// withManualFlowGoal reads the plan binding before a closed panel is published
+// or retained, so both Board views can match it without reading the store.
+func (w *Workspace) withManualFlowGoal(ctx context.Context, p *MarshalPanel) *MarshalPanel {
+	if !closedManualFlowPanel(p) || p.run.PlanID == "" || p.run.PlanVersion < 1 || p.goalID != "" {
+		return p
+	}
+	w.mu.RLock()
+	st, rt := w.store, w.runtime
+	w.mu.RUnlock()
+	if st == nil && rt != nil {
+		st = rt.Store()
+	}
+	if st == nil {
+		return p
+	}
+	id, revision, err := st.PlanGoalRevision(ctx, p.run.PlanID, p.run.PlanVersion)
+	if err != nil {
+		return p
+	}
+	panel := *p
+	panel.goalID, panel.goalRevision = id, revision
+	return &panel
+}
+
 // readClosedGoal caches the latest finished result and its delivered goal,
 // and reports whether either changed. LatestMarshalRun prefers an active run,
 // so history is cleared as soon as a new stored run exists. It reads the
@@ -234,7 +258,7 @@ func (w *Workspace) readClosedGoal(ctx context.Context) bool {
 		w.mu.RUnlock()
 		panel.manualReviews = readManualReviewOutcomes(ctx, reviewStore, panel)
 		// Keep only durable final state: there are no live workers or owner requests.
-		w.lastRun.Store(&finishedRun{panel: panel, revision: record.Revision})
+		w.lastRun.Store(&finishedRun{panel: w.withManualFlowGoal(ctx, panel), revision: record.Revision})
 	}
 	goal := record.Value.GoalBinding
 	w.closedGoal.Store(&goal)

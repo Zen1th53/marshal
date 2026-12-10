@@ -232,6 +232,7 @@ func (w *Workspace) marshalSession() *marshalSession {
 // setMarshalPanel publishes a snapshot and repaints. It is safe to call from
 // the goroutine that runs the plan.
 func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
+	p = w.withManualFlowGoal(context.Background(), p)
 	w.mu.Lock()
 	prior := w.state.Marshal
 	w.state.Marshal = p
