@@ -692,6 +692,17 @@ func (c *Composer) RenderWrapped(cols int) (lines []string, cursorRow, cursorCol
 				width += w
 				end++
 			}
+			if end < len(runes) && end > start && runes[end] != ' ' {
+				// The line breaks inside a word: break after the last space
+				// instead, so a word is never split ("tw o"). A word longer
+				// than a line has no space to break at and is cut.
+				for i := end; i > start; i-- {
+					if runes[i-1] == ' ' {
+						end = i
+						break
+					}
+				}
+			}
 			if end == start && end < len(runes) {
 				end++ // a rune wider than the line still advances
 			}

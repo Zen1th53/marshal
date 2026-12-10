@@ -715,6 +715,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if v.host != nil {
 		v.hostView = w.hostView.Load()
 		v.hostRunCancelled = v.hostView && cancelledManualRun(p.run)
+		v.hostRunDropped = v.hostRunCancelled && droppedLastTask(p.run, p.Board.Events)
 	}
 	v.memory = w.memorySrc() != nil
 	v.memView = v.memory && w.memView.Load()

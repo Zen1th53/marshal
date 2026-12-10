@@ -123,6 +123,9 @@ const staleSignal = 60 * time.Second
 // taskCounts are a run's tasks by what they wait on.
 type taskCounts struct {
 	working, review, queued, parked, merged, cancelled, total int
+	// owner is how many of review wait for the owner, not for a reviewer
+	// (set by countBoardTasks only).
+	owner int
 }
 
 func countTasks(tasks []boardmodel.TaskRow) taskCounts {
@@ -141,6 +144,22 @@ func countTasks(tasks []boardmodel.TaskRow) taskCounts {
 			c.merged++
 		case boardmodel.TaskCancelled:
 			c.cancelled++
+		}
+	}
+	return c
+}
+
+// countBoardTasks is countTasks with owner: the built or accepted tasks of a
+// Manual run that no review is working on, which wait for the owner's merge.
+// They are counted in review too; the run line moves them to waiting.
+func countBoardTasks(b boardmodel.Board) taskCounts {
+	c := countTasks(b.Tasks)
+	if b.ManualReviewing == nil {
+		return c
+	}
+	for _, t := range b.Tasks {
+		if (t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted) && !b.ManualReviewing[t.ID] {
+			c.owner++
 		}
 	}
 	return c
@@ -239,6 +258,9 @@ func flowState(in flowIn) (string, vm.Tone) {
 	}
 	if in.ownerGoalSent {
 		return "PLANNING", vm.ToneInfo
+	}
+	if droppedLastTask(in.run, b.Events) {
+		return "CLOSED · NOTHING DELIVERED", vm.ToneWarn
 	}
 	if cancelledManualRun(in.run) {
 		return "CANCELLED", vm.ToneWarn
@@ -462,6 +484,34 @@ func cancelledManualRun(run marshal.Run) bool {
 	})
 }
 
+// droppedLastTask reports a run closed because its last task was dropped, not
+// because the owner closed or cancelled the run (/marshal close drops every
+// unbuilt task and marks those drops: app dropManualTask, run_close). A run
+// recorded before that mark reads as dropped.
+func droppedLastTask(run marshal.Run, evs []events.Event) bool {
+	return cancelledManualRun(run) && slices.ContainsFunc(evs, boardmodel.OwnerDroppedTask) && !slices.ContainsFunc(evs, func(e events.Event) bool {
+		closing, _ := e.Data["run_close"].(bool)
+		return closing && boardmodel.OwnerDroppedTask(e)
+	})
+}
+
+// droppedRunWords says what a run closed by dropping its tasks delivered:
+// "order-3 dropped · nothing delivered".
+func droppedRunWords(run marshal.Run) string {
+	if len(run.Tasks) == 1 {
+		return run.Tasks[0].PlanTaskID + " dropped · nothing delivered"
+	}
+	return fmt.Sprintf("%d tasks dropped · nothing delivered", len(run.Tasks))
+}
+
+// droppedRunStage is the one stage of a run closed by dropping its tasks.
+func droppedRunStage(run marshal.Run) string {
+	if len(run.Tasks) == 1 {
+		return "run closed: its only task was dropped"
+	}
+	return "run closed: every task was dropped"
+}
+
 // notDeliveredBranch is the branch holding the merged work of the run
 // shown when the owner closed it without delivering, "" otherwise.
 func notDeliveredBranch(in flowIn) string {
@@ -478,6 +528,9 @@ func flowRunWork(in flowIn) string {
 	}
 	if in.hasRun && ownerClosedUndelivered(in.run) {
 		text := "closed · not delivered"
+		if droppedLastTask(in.run, in.v.board.Events) {
+			text = droppedRunWords(in.run)
+		}
 		if branch := notDeliveredBranch(in); branch != "" {
 			text += " · work on " + branch
 		}
@@ -855,13 +908,14 @@ func flowPlan(in flowIn) vm.Plan {
 		}
 		return p
 	}
-	p.Done, p.Active, p.Waiting, p.Total = c.merged, c.working+c.review, c.queued+c.parked, c.total
+	co := countBoardTasks(b)
+	p.Done, p.Active, p.Waiting, p.Total = c.merged, c.working+c.review-co.owner, c.queued+c.parked+co.owner, c.total
 	other := in.otherRunsInTaskList()
 	for _, saved := range other {
-		counts := countTasks(saved.panel.Board.Tasks)
+		counts := countBoardTasks(saved.panel.Board)
 		p.Done += counts.merged
-		p.Active += counts.working + counts.review
-		p.Waiting += counts.queued + counts.parked
+		p.Active += counts.working + counts.review - counts.owner
+		p.Waiting += counts.queued + counts.parked + counts.owner
 		p.Total += counts.total
 	}
 	if p.Total > 0 {
@@ -892,6 +946,9 @@ func flowPlan(in flowIn) vm.Plan {
 // onto goal → reqs → design → arch → tasks → build → review → merge.
 func flowStages(in flowIn, c taskCounts) []vm.Stage {
 	if in.hasRun && cancelledManualRun(in.run) {
+		if droppedLastTask(in.run, in.v.board.Events) {
+			return []vm.Stage{{Name: droppedRunStage(in.run), State: "cancelled"}}
+		}
 		return []vm.Stage{{Name: "run cancelled", State: "cancelled"}}
 	}
 	cur, note := -1, ""

@@ -1511,11 +1511,22 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 			return ""
 		}
 		t := b.Tasks[i]
-		lines = append(lines, "Task "+joinDot(t.ID, t.State))
+		broken := t.State == "waiting" && t.Note == doesNotCompileWord
+		if broken {
+			// The list's own words: it does not compile, so it is not
+			// waiting, not in review and not built.
+			lines = append(lines, "Task "+joinDot(t.ID, doesNotCompileWord))
+		} else {
+			lines = append(lines, "Task "+joinDot(t.ID, t.State))
+		}
 		if t.Title != "" {
 			lines = append(lines, t.Title)
 		}
-		if t.Writer != "" || t.Reviewer != "" {
+		if broken {
+			if t.Writer != "" {
+				lines = append(lines, "by "+t.WriterWords())
+			}
+		} else if t.Writer != "" || t.Reviewer != "" {
 			lines = append(lines, strings.Trim("by "+t.WriterWords()+" · review "+t.Reviewer, " ·"))
 		}
 		if t.Files != "" {
@@ -1524,7 +1535,7 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 		switch {
 		case t.Waiting != nil:
 			lines = append(lines, taskWaitText(*t.Waiting, now))
-		case t.Note != "":
+		case t.Note != "" && !broken:
 			lines = append(lines, t.Note)
 		}
 		if t.Provider != "" {

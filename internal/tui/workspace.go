@@ -1753,16 +1753,16 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 		w.workers.start(ctx, &w.commandWG, func(ctx context.Context) {
 			commandCtx, cancel := context.WithTimeout(ctx, commandTimeout)
 			defer cancel()
-			resp, err := w.cmd.Handle(commandCtx, cmd)
+			resp, err := w.handleCommand(commandCtx, cmd)
 			w.postUI(ctx, func() { w.recordCommandResult(cmd, resp, err) })
 		})
 		return
 	}
 	if w.uiEvents != nil && !w.directTerminalCommand(cmd) {
-		w.runCommandFunc(ctx, cmd, func(ctx context.Context) (string, error) { return w.cmd.Handle(ctx, cmd) })
+		w.runCommandFunc(ctx, cmd, func(ctx context.Context) (string, error) { return w.handleCommand(ctx, cmd) })
 		return
 	}
-	resp, err := w.cmd.Handle(ctx, cmd)
+	resp, err := w.handleCommand(ctx, cmd)
 	_ = w.RefreshState(ctx)
 	w.recordCommandResult(cmd, resp, err)
 	w.renderFullView()

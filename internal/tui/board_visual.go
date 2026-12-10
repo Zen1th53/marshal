@@ -68,6 +68,9 @@ type boardVisual struct {
 	host *hostSnapshot
 	// hostView paints the Host view in the body instead of the Board.
 	hostView, hostRunCancelled bool
+	// hostRunDropped: the run counted by hostRunCancelled closed because its
+	// last task was dropped.
+	hostRunDropped bool
 	// memory is set when the Memory view can open; memView paints it in
 	// the body instead of the Board.
 	memory, memView bool
@@ -601,6 +604,10 @@ func (v boardVisual) stateMark(phase runPhase) string {
 // out the reason after ": ".
 func (v boardVisual) headerState(short bool) string {
 	if v.hostRunCancelled {
+		if v.hostRunDropped {
+			// The last task was dropped: nothing was cancelled or failed.
+			return v.fg("waiting", v.stateMark(phaseDone)+" ") + v.bold(v.fg("waiting", "closed · nothing delivered"))
+		}
 		return v.fg("waiting", v.stateMark(phaseStopped)+" ") + v.bold(v.fg("waiting", "cancelled"))
 	}
 	phase, word, color := v.runWord()
@@ -919,7 +926,9 @@ var runWordColor = map[string]string{"closed": "merged", "approved": "working", 
 // "what next?"). It is the one count the header and the layout read.
 func (v boardVisual) inboxCount() int {
 	n := len(v.board.Inbox) + waitingGates(v.gates) + v.cardCount() + v.manualWaits
-	if v.readinessWaits {
+	// A fresh project, before a goal or a run, has nothing waiting for the
+	// person: a readiness note is not an inbox entry yet.
+	if v.readinessWaits && !(v.empty && !v.goalGiven && !v.planning) {
 		n++
 	}
 	return n

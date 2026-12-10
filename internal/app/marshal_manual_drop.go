@@ -87,6 +87,11 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 	if chat {
 		data["via"] = MarshalChatOrderVia
 	}
+	if closing, _ := ctx.Value(closingRunKey{}).(bool); closing {
+		// The owner closed the run: the Board reads that as cancelling the
+		// run, not as dropping its last task.
+		data["run_close"] = true
+	}
 	if t.Branch != "" {
 		data["branch"] = t.Branch
 	}
@@ -175,11 +180,15 @@ func manualNothingBuilt(run marshal.Run) bool {
 	return open > 0
 }
 
+// closingRunKey marks a drop made by the owner's close of the whole run.
+type closingRunKey struct{}
+
 // closeUnbuiltManualRun closes a default-edition Manual run in which nothing
 // was built: the owner's close drops every queued task, the last drop closes
 // the run without a delivery, and the branch is unchanged.
 func (s *MarshalService) closeUnbuiltManualRun(ctx context.Context, runID string, run marshal.Run, rev int64, actor string) (string, error) {
 	var dropped []string
+	ctx = context.WithValue(ctx, closingRunKey{}, true)
 	for {
 		next := ""
 		for _, t := range run.Tasks {

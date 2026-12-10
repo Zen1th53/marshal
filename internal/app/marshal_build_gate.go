@@ -61,6 +61,9 @@ type buildGateVerdict struct {
 	// Conclusive is true when the gate reached a verdict (pass, refuse, or
 	// the base was already broken); false when it could not check.
 	Conclusive bool
+	// Judged is true only when Marshal really ran its build on the commit and
+	// read its result (compiled or not); never for a project that is not Go.
+	Judged bool
 }
 
 // buildOutcome is one `go build` run.
@@ -145,17 +148,17 @@ func (s *MarshalService) goBuildGate(ctx context.Context, dir, commit, base stri
 	}
 	res := runGoBuild(ctx, dir)
 	if res.ok {
-		return buildGateVerdict{Conclusive: true}
+		return buildGateVerdict{Conclusive: true, Judged: true}
 	}
 	if res.unclear != "" {
 		return unclearBuildVerdict(res.unclear)
 	}
 	if baseGo, baseErr := s.commitGoMod(ctx, base); baseErr == nil && !baseGo {
 		// The base was not a Go project: there is no earlier build to excuse it.
-		return buildGateVerdict{Refuse: res.line, Conclusive: true}
+		return buildGateVerdict{Refuse: res.line, Conclusive: true, Judged: true}
 	} else if baseErr != nil {
 		if base == "" {
-			return buildGateVerdict{Refuse: res.line, Conclusive: true}
+			return buildGateVerdict{Refuse: res.line, Conclusive: true, Judged: true}
 		}
 		return unclearBuildVerdict("the base of the task could not be read")
 	}
@@ -164,13 +167,13 @@ func (s *MarshalService) goBuildGate(ctx context.Context, dir, commit, base stri
 	case baseRes.unclear != "":
 		return unclearBuildVerdict(baseRes.unclear)
 	case baseRes.ok:
-		return buildGateVerdict{Refuse: res.line, Conclusive: true}
+		return buildGateVerdict{Refuse: res.line, Conclusive: true, Judged: true}
 	}
-	return buildGateVerdict{Note: "the project did not build before this task either", Conclusive: true}
+	return buildGateVerdict{Note: "the project did not build before this task either", Conclusive: true, Judged: true}
 }
 
 func unclearBuildVerdict(reason string) buildGateVerdict {
-	return buildGateVerdict{Note: "could not check that it compiles: " + reason}
+	return buildGateVerdict{Note: marshal.BuildUnclearPrefix + reason}
 }
 
 // buildCommit builds a commit that is not checked out, in a scratch detached
@@ -228,7 +231,10 @@ func (s *MarshalService) gateCommitVerdict(ctx context.Context, commit, base str
 // recordBuildGate writes a verdict onto the task for its result commit.
 func recordBuildGate(t *marshal.Task, v buildGateVerdict, commit string) {
 	t.BuildFailure, t.BuildFailureCommit, t.BuildGateCommit = "", "", ""
-	t.BuildNote, t.BuildNoteCommit = "", ""
+	t.BuildNote, t.BuildNoteCommit, t.BuildJudgedCommit = "", "", ""
+	if v.Judged {
+		t.BuildJudgedCommit = commit
+	}
 	if v.Refuse != "" {
 		t.BuildFailure, t.BuildFailureCommit = v.Refuse, commit
 	}

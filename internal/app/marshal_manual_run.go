@@ -781,7 +781,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			next += "."
 		}
 		if next == "" && standaloneManualRun(after) && marshal.ManualSafeguardsOptional {
-			next = s.manualIntegratedWhere(ctx, after)
+			next = " " + s.manualIntegratedWhere(ctx, after)
+			if alreadyPresent {
+				next = " It is merged into the run; " + s.manualIntegratedWhere(ctx, after)
+			} else {
+				integrated = taskID + " is merged into the run;"
+			}
 		}
 		return integrated + next, nil
 	case "check":

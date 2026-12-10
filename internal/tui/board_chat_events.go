@@ -88,6 +88,20 @@ func chatTaskStateWords(s marshal.TaskState) string {
 	return string(s)
 }
 
+// chatTaskWords names a task's state for the feed: a hand-in that failed
+// Marshal's own compile gate is "does not compile", never "built".
+func chatTaskWords(t marshal.Task) string {
+	if t.DoesNotCompile() != "" {
+		return "handed in but does not compile, not offered for merge"
+	}
+	if note := t.BuildNoteLine(); note != "" && !strings.HasPrefix(note, marshal.BuildUnclearPrefix) {
+		// The project did not build before the task either; fixed words, since
+		// a could-not-check reason is tool output.
+		return "handed in, but the project did not build before this task either"
+	}
+	return chatTaskStateWords(t.State)
+}
+
 // feedLine is one line for the feed; Reported is true when it carries text a
 // worker or a tool wrote.
 type feedLine struct {
@@ -123,16 +137,16 @@ func taskChangeFeed(prev, cur *MarshalPanel) []feedLine {
 		old, seen := before[t.PlanTaskID]
 		if !seen {
 			if prev != nil && prev.RunID == cur.RunID {
-				out = append(out, feedLine{Text: fmt.Sprintf("Task %s added: %s.", t.PlanTaskID, chatTaskStateWords(t.State))})
+				out = append(out, feedLine{Text: fmt.Sprintf("Task %s added: %s.", t.PlanTaskID, chatTaskWords(t))})
 			}
 			continue
 		}
 		if old.State == t.State && old.ResultCommit == t.ResultCommit {
 			continue
 		}
-		line := fmt.Sprintf("Task %s: %s -> %s", t.PlanTaskID, chatTaskStateWords(old.State), chatTaskStateWords(t.State))
+		line := fmt.Sprintf("Task %s: %s -> %s", t.PlanTaskID, chatTaskWords(old), chatTaskWords(t))
 		if old.State == t.State {
-			line = fmt.Sprintf("Task %s has a new hand-in: %s", t.PlanTaskID, chatTaskStateWords(t.State))
+			line = fmt.Sprintf("Task %s has a new hand-in: %s", t.PlanTaskID, chatTaskWords(t))
 		}
 		reported := false
 		if why := taskChangeReason(t); why != "" {
@@ -214,7 +228,7 @@ func (w *Workspace) emptyCommandAnswer(cmd string) string {
 		if p := w.state.Marshal; p != nil {
 			for _, t := range p.run.Tasks {
 				if t.PlanTaskID == fields[2] {
-					out += " Task " + t.PlanTaskID + " is now " + chatTaskStateWords(t.State) + "."
+					out += " Task " + t.PlanTaskID + " is now " + chatTaskWords(t) + "."
 					if t.EscalationReason != "" {
 						out += " " + t.EscalationReason
 					}
