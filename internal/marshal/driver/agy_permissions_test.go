@@ -32,7 +32,8 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	worktree := filepath.Join(home, "task")
-	req := Request{Manual: true, Worktree: worktree, WorkerTestCommand: "/opt/test/runtests", Brief: "Do the task", Task: marshal.Task{
+	vmtest := home + "/runtests --local"
+	req := Request{Manual: true, Worktree: worktree, WorkerTestCommand: vmtest, Brief: "Do the task", Task: marshal.Task{
 		Checks: []marshal.Check{{Command: "test -f marker.txt"}, {Command: "git log -1 --oneline"}},
 	}}
 	args := Agy("agy").Args(req)
@@ -50,12 +51,12 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	if err := json.Unmarshal([]byte(args[i+1]), &settings); err != nil {
 		t.Fatal(err)
 	}
-	vmtest := "/opt/test/runtests"
 	for _, rule := range []string{
 		"command(git branch)", "command(git branch --list)", "command(git grep *)", "command(git -C . status)",
 		"command(git -C . status *)", "command(git status *)", "command(git diff *)",
 		"command(go build *)", "command(go vet *)", "command(gofmt *)", "command(test -f marker.txt)",
-		"command(" + vmtest + " *)", "read_file(" + worktree + "/)", "write_file(" + worktree + "/)",
+		"command(" + vmtest + " *)", "command(~/runtests --local *)", "command($HOME/runtests --local *)",
+		"read_file(" + worktree + "/)", "write_file(" + worktree + "/)",
 	} {
 		if !slices.Contains(settings.Permissions.Allow, rule) {
 			t.Errorf("Manual settings lack %s", rule)
@@ -64,6 +65,7 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	for _, rule := range []string{
 		"command(*)", "command(git *)", "command(git branch *)", "write_file(" + home + "/)",
 		"command(test -f marker.txt *)", "command(git log -1 --oneline *)",
+		"command(~/runtests *)", "command($HOME/runtests *)",
 	} {
 		if slices.Contains(settings.Permissions.Allow, rule) {
 			t.Errorf("Manual settings allow %s", rule)
@@ -92,6 +94,7 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	req.Manual = false
 	auto := strings.Join(Agy("agy").Args(req), " ")
 	for _, rule := range []string{
+		"command(~/runtests --local *)", "command($HOME/runtests --local *)",
 		"command(git branch)", "command(git branch --list)", "command(git grep *)", "command(git -C . status)",
 		"command(git branch -a)", "command(git branch -r)", "command(git -C . diff)", "command(git -C . log)",
 	} {

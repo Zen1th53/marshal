@@ -113,9 +113,19 @@ func (w *Workspace) startStatus(ctx context.Context) {
 		t := time.NewTicker(statusEvery)
 		defer t.Stop()
 		measure := true
+		reported := false
 		for {
-			if err := w.reconcileStatus(ctx, measure); err != nil && ctx.Err() == nil {
+			switch err := w.reconcileStatus(ctx, measure); {
+			case err == nil:
+				reported = false
+			case ctx.Err() != nil:
+				return
+			case !editionExtreme || !w.manualModeSeen.Load():
 				w.RecordActivity("Marshal status line: " + err.Error())
+				reported = false
+			case !reported:
+				w.RecordActivity("Could not set the Marshal status line.")
+				reported = true
 			}
 			select {
 			case <-ctx.Done():

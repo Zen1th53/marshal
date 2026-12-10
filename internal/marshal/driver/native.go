@@ -389,14 +389,22 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				h.denials = agyPermissionDenials([]byte(stdoutText), false)
 			}
 		}
+		observedStdout := stdoutText
 		if req.Task.PlanTaskID != "" {
 			if reply := stdout.finalReply(n.Provider); reply != "" {
+				if manual {
+					masked := marshal.DisplayWorkerReply(reply)
+					if masked != reply {
+						observedStdout = omitPrivateWorkerReplies(stdoutText, n.Provider, reply)
+					}
+					reply = masked
+				}
 				h.claims = []string{bound(redaction.RedactAll(reply))}
 			}
 		}
-		output := bound(stdoutText) + stderrText
+		output := bound(observedStdout) + stderrText
 		if manualAgy {
-			output = bound(agyDiagnosticOutput(stdoutText, privateDiagnostic)) + agyDiagnosticOutput(stderrText, privateDiagnostic)
+			output = bound(agyDiagnosticOutput(observedStdout, privateDiagnostic)) + agyDiagnosticOutput(stderrText, privateDiagnostic)
 		}
 		if streamErr != nil {
 			output = streamErr.Error()
@@ -487,6 +495,22 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 		err = errors.Join(err, h.testRulesErr)
 	}
 	return out, err
+}
+
+// The observed output can include the same reply as a JSON record.
+func omitPrivateWorkerReplies(output, provider, reply string) string {
+	var cleaned strings.Builder
+	for line := range strings.SplitAfterSeq(output, "\n") {
+		if parseReplyRecord(provider, []byte(line)) == reply {
+			cleaned.WriteString("[private reply omitted]")
+			if strings.HasSuffix(line, "\n") {
+				cleaned.WriteByte('\n')
+			}
+		} else {
+			cleaned.WriteString(line)
+		}
+	}
+	return cleaned.String()
 }
 
 // RecordKeptNativeWork assembles a hand-in for an exited worker whose checkout
