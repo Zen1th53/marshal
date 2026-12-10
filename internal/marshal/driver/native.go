@@ -279,10 +279,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				if !ok {
 					return
 				}
-				if privateDiagnostic(command) {
-					command = "[private command]"
-				}
-				entry := agyDenialEntry(command)
+				entry := agyDenialEntry(marshal.DisplayDeniedCommand(command, req.WorkerTestCommand))
 				if !slices.Contains(denials, entry) {
 					denials = append(denials, entry)
 				}

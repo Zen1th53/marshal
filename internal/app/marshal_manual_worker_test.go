@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,17 +16,51 @@ import (
 const agyAutoDeniedEvent = `{"event":"step_update","step_update":{"state":"ERROR","tool_name":"run_command","tool_info":{"parameters":{"CommandLine":"git branch --list"},"error":{"message":"headless mode cannot prompt for, so it was auto-denied"}}}}`
 
 func TestManualWorkerShowsAutoDeniedCommand(t *testing.T) {
-	h := fakeManualAgyHandIn(t, "", agyAutoDeniedEvent+"\n"+`{"event":"result","result":{"status":"SUCCESS","response":""}}`)
+	h := fakeAgyHandIn(t, true, "", agyAutoDeniedEvent+"\n"+`{"event":"result","result":{"status":"SUCCESS","response":""}}`)
 	if h.BaseCommit != h.ResultCommit || len(h.Claims) != 0 {
 		t.Fatalf("expected an empty hand-in: %+v", h)
 	}
 	details := manualWorkerBuildDetails(h)
 	if marshal.ManualSafeguardsOptional {
-		if !strings.Contains(details, "denied permission") || !strings.Contains(details, "git branch --list") {
+		if !strings.Contains(details, "denied permission for Bash: git branch …") {
 			t.Fatalf("owner's build details omit the denial: %q", details)
 		}
 	} else if details != "" || len(h.PermissionDenials) != 0 {
 		t.Fatalf("governed output changed: %q, denials %q", details, h.PermissionDenials)
+	}
+}
+
+func TestAgyDeniedCommandsKeepAutoAndGovernedBehavior(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var stream strings.Builder
+	var original []string
+	for _, command := range []string{
+		"curl --user alice:fixture-password --config ~/.curlrc https://example.test",
+		"git -C ~/repo log --author=用户@example.test",
+		"go test ./internal/users/...",
+	} {
+		line := strings.Replace(agyAutoDeniedEvent, "git branch --list", command, 1)
+		stream.WriteString(strings.Replace(line, "auto-denied", "denied permission", 1) + "\n")
+		original = append(original, "Bash: "+command)
+	}
+	for _, manual := range []bool{false, true} {
+		h := fakeAgyHandIn(t, manual, "", stream.String())
+		want := original
+		if manual && marshal.ManualSafeguardsOptional {
+			want = []string{"Bash: curl …", "Bash: git …", "Bash: go test …"}
+			stored, err := json.Marshal(h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, fragment := range []string{"fixture-password", "用户@example.test", "./internal/users/"} {
+				if strings.Contains(string(stored), fragment) {
+					t.Fatal("Manual hand-in retained a denied argument")
+				}
+			}
+		}
+		if !slices.Equal(h.PermissionDenials, want) {
+			t.Fatalf("wrong denied command display in hand-in for manual=%t", manual)
+		}
 	}
 }
 
@@ -36,7 +71,7 @@ pad 2100
 printf '%s\n' '` + agyAutoDeniedEvent + `'
 pad 800
 `
-	h := fakeManualAgyHandIn(t, script, `{"event":"result","result":{"status":"SUCCESS","response":""}}`)
+	h := fakeAgyHandIn(t, true, script, `{"event":"result","result":{"status":"SUCCESS","response":""}}`)
 	foundLimit := false
 	for _, limit := range h.Limits {
 		foundLimit = foundLimit || limit.Kind == "worker_stream"
@@ -45,7 +80,7 @@ pad 800
 		t.Fatal("test did not exceed the retained stream head")
 	}
 	details := manualWorkerBuildDetails(h)
-	if strings.Contains(details, "denied permission for Bash: git branch --list") != marshal.ManualSafeguardsOptional {
+	if strings.Contains(details, "denied permission for Bash: git branch …") != marshal.ManualSafeguardsOptional {
 		t.Fatalf("unexpected denial details after stdout truncation: %q", details)
 	}
 }
@@ -56,7 +91,7 @@ func TestManualAgyHandInHidesPrivateDiagnostics(t *testing.T) {
 	escapedEmail := strings.Replace(email, "@", `\u0040`, 1)
 	stream := strings.Replace(agyAutoDeniedEvent, "git branch --list", "cat '"+homePath+"'", 1) + "\n" +
 		strings.Replace(agyAutoDeniedEvent, "git branch --list", "git grep "+escapedEmail, 1)
-	h := fakeManualAgyHandIn(t, "", stream)
+	h := fakeAgyHandIn(t, true, "", stream)
 	if !marshal.ManualSafeguardsOptional {
 		if len(h.PermissionDenials) != 0 || !strings.Contains(h.RuntimeObserved[0].Command, "-p") {
 			t.Fatalf("governed hand-in diagnostics changed: %+v", h)
@@ -91,7 +126,7 @@ func TestManualAgyWaitingForSubagentsIsIncomplete(t *testing.T) {
 			t.Errorf("brief has wrong edition behavior for %q: %q", rule, args[1])
 		}
 	}
-	h := fakeManualAgyHandIn(t, "printf 'partial\\n' > marker.txt\n", `{"event":"result","result":{"status":"SUCCESS","response":"I have saved a partial change. I'm waiting for my subagents to finish."}}`)
+	h := fakeAgyHandIn(t, true, "printf 'partial\\n' > marker.txt\n", `{"event":"result","result":{"status":"SUCCESS","response":"I have saved a partial change. I'm waiting for my subagents to finish."}}`)
 	if h.BaseCommit == h.ResultCommit || len(h.FilesTouched) != 1 {
 		t.Fatalf("expected to record the partial change: %+v", h)
 	}
@@ -203,7 +238,7 @@ EVENT
 	t.Fatal("no Board return notice with the pending-subagents reason")
 }
 
-func fakeManualAgyHandIn(t *testing.T, edit, stream string) marshal.HandIn {
+func fakeAgyHandIn(t *testing.T, manual bool, edit, stream string) marshal.HandIn {
 	t.Helper()
 	_, repo := marshalFixture(t, 1)
 	binary := filepath.Join(t.TempDir(), "agy")
@@ -212,7 +247,7 @@ func fakeManualAgyHandIn(t *testing.T, edit, stream string) marshal.HandIn {
 	}
 	d := driver.Agy(binary)
 	ctx := t.Context()
-	handle, err := d.Launch(ctx, driver.Request{Manual: true, Worktree: repo, Brief: "Create the marker", Task: marshal.Task{
+	handle, err := d.Launch(ctx, driver.Request{Manual: manual, Worktree: repo, Brief: "Create the marker", Task: marshal.Task{
 		PlanTaskID: "order-1", Worker: "agy", BaseCommit: marshalGit(t, repo, "rev-parse", "HEAD"),
 	}})
 	if err != nil {
