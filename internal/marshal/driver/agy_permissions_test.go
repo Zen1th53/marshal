@@ -52,7 +52,8 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	}
 	vmtest := filepath.Join(home, "Projects", ".marshal-work", "bin", "vmtest")
 	for _, rule := range []string{
-		"command(git branch --list)", "command(git status *)", "command(git diff *)",
+		"command(git branch)", "command(git branch --list)", "command(git grep *)", "command(git -C . status)",
+		"command(git -C . status *)", "command(git status *)", "command(git diff *)",
 		"command(go build *)", "command(go vet *)", "command(gofmt *)", "command(test -f marker.txt)",
 		"command(" + vmtest + " *)", "read_file(" + worktree + "/)", "write_file(" + worktree + "/)",
 	} {
@@ -66,7 +67,10 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 		}
 	}
 	req.Manual = false
-	if auto := Agy("agy").Args(req); strings.Contains(strings.Join(auto, " "), "git branch --list") {
-		t.Fatalf("Auto launch received Manual rules: %q", auto)
+	auto := strings.Join(Agy("agy").Args(req), " ")
+	for _, rule := range []string{"command(git branch)", "command(git branch --list)", "command(git grep *)", "command(git -C . status)"} {
+		if strings.Contains(auto, rule) {
+			t.Fatalf("Auto launch received Manual rule %q", rule)
+		}
 	}
 }

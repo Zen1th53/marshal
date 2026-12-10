@@ -20,6 +20,10 @@ type streamBuffer struct {
 	head    capBuffer
 	tail    []byte
 	written int64
+
+	observeLine func([]byte)
+	line        []byte
+	skipLine    bool
 }
 
 func newStreamBuffer(limit int) *streamBuffer { return &streamBuffer{head: capBuffer{limit: limit}} }
@@ -31,7 +35,31 @@ func (b *streamBuffer) Write(p []byte) (int, error) {
 	if len(b.tail) > 2*(maxTerminalRecord+1) {
 		b.tail = append([]byte(nil), b.tail[len(b.tail)-(maxTerminalRecord+1):]...)
 	}
+	if b.observeLine != nil {
+		for rest := p; len(rest) > 0; {
+			line, next, complete := bytes.Cut(rest, []byte{'\n'})
+			if !b.skipLine {
+				if len(b.line)+len(line) > maxTerminalRecord {
+					b.skipLine = true
+				} else {
+					b.line = append(b.line, line...)
+				}
+			}
+			if complete {
+				b.flushLine()
+			}
+			rest = next
+		}
+	}
 	return len(p), nil
+}
+
+func (b *streamBuffer) flushLine() {
+	if !b.skipLine && len(b.line) > 0 {
+		b.observeLine(b.line)
+	}
+	b.line = b.line[:0]
+	b.skipLine = false
 }
 
 // String is the kept head with its truncation stated, for the output record.
