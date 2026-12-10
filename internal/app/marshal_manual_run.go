@@ -1143,11 +1143,18 @@ var manualCheckWords = map[verification.Decision]string{
 // workerReason quotes the worker's own last words, if it gave any.
 func workerReason(h marshal.HandIn) string {
 	for i := len(h.Claims) - 1; i >= 0; i-- {
-		if claim := strings.Join(strings.Fields(manualBuildText(h.Claims[i], 4000)), " "); claim != "" {
+		if claim := strings.Join(strings.Fields(manualBuildText(manualWorkerReply(h.Claims[i]), 4000)), " "); claim != "" {
 			return ". The worker said: " + strings.TrimSuffix(claim, ".")
 		}
 	}
 	return ""
+}
+
+func manualWorkerReply(claim string) string {
+	if marshal.ManualSafeguardsOptional {
+		return marshal.DisplayWorkerReply(claim)
+	}
+	return claim
 }
 
 var (
@@ -1169,7 +1176,7 @@ func manualNoChangeBuildDetails(h marshal.HandIn) string {
 // is shortened. The matching sentence still goes through the preview sanitizer.
 func workerScopeBlocker(h marshal.HandIn) string {
 	for i := len(h.Claims) - 1; i >= 0; i-- {
-		claim := RedactApprovalText(h.Claims[i])
+		claim := RedactApprovalText(manualWorkerReply(h.Claims[i]))
 		if strings.TrimSpace(claim) == "" {
 			continue
 		}
