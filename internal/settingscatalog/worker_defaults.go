@@ -33,9 +33,6 @@ func workerDefaultField(provider, what string, get func(marshal.Settings) string
 		Applies:  "next worker choice",
 		Help:     "Default " + what + " for a native " + provider + " worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value.",
 	}
-	if what == "effort" {
-		d.Values = settingEfforts
-	}
 	d.get = func(s marshal.Settings) string {
 		if v := get(s); v != "" {
 			return v
