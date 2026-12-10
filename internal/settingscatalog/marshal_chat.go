@@ -39,6 +39,9 @@ func marshalChatFields() []Descriptor {
 			Applies:  "next Marshal chat start",
 			Help:     "The " + what + " the Marshal chat (the planner) is started with, for the provider that is the Marshal; not the workers' " + what + ". Set it on the Board (/marshal settings " + key + " <value>, or m), where it is checked against what that provider offers; default returns to the provider's own. A running chat keeps what it started with.",
 		}
+		if key == MarshalEffortKey {
+			d.Values = settingEfforts
+		}
 		d.get = func(s marshal.Settings) string { return *ptr(&s) }
 		d.set = func(s *marshal.Settings, raw string) error {
 			v := strings.TrimSpace(raw)
