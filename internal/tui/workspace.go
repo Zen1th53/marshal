@@ -1615,7 +1615,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		// Marshal: it goes to the chat as the operator's message.
 		w.say.open.Store(false)
 		if w.boardVisible() && !strings.HasPrefix(strings.TrimSpace(cmd), "/") {
-			w.sayToMarshal(ctx, cmd)
+			if reply, handled, err := w.continueManualChat(ctx, cmd); handled {
+				w.recordCommandResult("/marshal resume", reply, err)
+			} else {
+				w.sayToMarshal(ctx, cmd)
+			}
 			w.renderFullView()
 			return false
 		}

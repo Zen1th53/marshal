@@ -80,7 +80,8 @@ func TestManualRefusedRebuildPreservesMergeableHandIn(t *testing.T) {
 			manualReviewStub(t)
 			budget := marshal.Budget{}
 			if refusal == "budget" {
-				budget.WallTime.Task = 60
+				// The plan ceiling remains cumulative across builds.
+				budget.WallTime.Plan = 60
 			}
 			ctx, r, service, result := manualOrderFixture(t, func() bool { return true }, budget)
 			if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
@@ -106,7 +107,7 @@ func TestManualRefusedRebuildPreservesMergeableHandIn(t *testing.T) {
 				if err := service.recordMarshalCharge(ctx, result.RunID, result.TaskID, "collect", charge); err != nil {
 					t.Fatal(err)
 				}
-				want = "ceiling reached"
+				want = "plan wall time ceiling reached"
 			case "Git identity":
 				clearGitIdentity(t, r.ProjectRoot())
 				want = "Git has no user.name and user.email"

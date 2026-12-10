@@ -206,7 +206,14 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
-	if blocked, reason := budgetBlocksDispatch(run.Budget, taskUsage, planUsage); blocked {
+	budget := run.Budget
+	if standaloneManualRun(run) {
+		taskUsage.WallTime = 0
+		if manualWall != nil {
+			budget.WallTime.Task = manualWall.taskLimit
+		}
+	}
+	if blocked, reason := budgetBlocksDispatch(budget, taskUsage, planUsage); blocked {
 		return MarshalDispatch{}, s.refuseDispatchBudget(ctx, runID, run, rev, ownerRebuild, reason)
 	}
 	if err := checkDispatchAdmission(run, *t, i); err != nil {
@@ -1737,7 +1744,15 @@ func (s *MarshalService) chargeMarshal(ctx context.Context, runID, taskID, phase
 	if err != nil {
 		return marshal.BudgetResult{}, err
 	}
-	result := marshal.CheckBudget(run.Budget, task, planTotal)
+	budget := run.Budget
+	if standaloneManualRun(run) {
+		task.WallTime = 0
+		if wall != nil {
+			task.WallTime = charge.WallTime
+			budget.WallTime.Task = wall.taskLimit
+		}
+	}
+	result := marshal.CheckBudget(budget, task, planTotal)
 	if len(result.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, result) {
 		pauseMarshalBudget(&run, result)
 		if err := s.save(ctx, runID, run, rev); err != nil {
@@ -3416,6 +3431,10 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 			// the person's resume takes the run on again. A run that still
 			// cannot progress stalls again within the same round bound.
 			run.Pause.ResumeState = marshal.Reviewing
+		}
+		if run.ManualTaskWallPaused() && run.Pause.ResumeState == "" {
+			// Older dispatches saved this pause without its prior state.
+			run.Pause.ResumeState = marshal.Approved
 		}
 		if run.Pause == nil || run.Pause.ResumeState == "" {
 			return run, marshalPauseError(run)

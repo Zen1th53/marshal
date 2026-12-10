@@ -137,6 +137,14 @@ func (w *Workspace) webComposerCommand(i store.WebIntent, p webboard.SettingPayl
 	}
 	return func() webboard.Result {
 		res := w.webOwnerMessage(i, record.Value, p.Text, func(text string) webboard.Result {
+			if i.Op == "run/chat.send" && record.Value.ManualTaskWallPaused() {
+				if reply, handled, err := w.continueManualChat(w.workers.context(), text); handled {
+					if err != nil {
+						return refusedErr(err)
+					}
+					return webboard.Result{Status: "done", Text: reply}
+				}
+			}
 			if i.Op == "run/goal.amend.propose" {
 				// The existing amendment writer: a major change waits for the
 				// owner's approval and the run is left as it is meanwhile.
@@ -237,6 +245,12 @@ func (w *Workspace) webSay(text string) webboard.Result {
 	}
 	// Only the immediately following owner submission can confirm a cancellation.
 	w.takeGoalCancel()
+	if reply, handled, err := w.continueManualChat(w.workers.context(), text); handled {
+		if err != nil {
+			return refusedErr(err)
+		}
+		return webboard.Result{Status: "done", Text: reply}
+	}
 
 	if !w.webChatReachable() {
 		if w.runtime == nil {

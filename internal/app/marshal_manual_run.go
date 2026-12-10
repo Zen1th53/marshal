@@ -21,7 +21,7 @@ import (
 
 // A default-edition Manual draft can execute directly with native workers.
 func standaloneManualRun(run marshal.Run) bool {
-	return marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && !run.Process05Bound
+	return run.StandaloneManual()
 }
 
 // standaloneManualTurnKey marks the model turns of one stage of a standalone
@@ -230,19 +230,37 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		started := time.Now()
 		deadline := started.Add(marshalRoleTurnTimeout())
 		if phase == "build" {
-			deadline = started.Add(s.manualBuildLimit(ctx))
+			if standaloneManualRun(run) {
+				deadline = started.Add(manualBuildLimitFor(run.Settings))
+			} else {
+				deadline = started.Add(s.manualBuildLimit(ctx))
+			}
 			wall := &manualBuildWall{}
 			if taskIndex(run, taskID) >= 0 && (stage == "build" || marshal.ManualSafeguardsOptional) {
 				wall.started = started
-				if run.Budget.WallTime.Task > 0 || run.Budget.WallTime.Plan > 0 {
+				budget := marshal.Budget{WallTime: run.Budget.WallTime}
+				if standaloneManualRun(run) {
+					// The live task ceiling bounds this attempt from zero.
+					// The approved run budget stays bound to the delivery.
+					budget.WallTime.Task = 0
+					wall.taskLimit = run.Settings.Budget.WallTime.Task
+					if wall.taskLimit > 0 && wall.taskLimit <= int64(deadline.Sub(started)/time.Second) {
+						wall.taskDeadline = started.Add(time.Duration(wall.taskLimit) * time.Second)
+						deadline = wall.taskDeadline
+					}
+				}
+				if budget.WallTime.Task > 0 || budget.WallTime.Plan > 0 {
 					task, total, err := s.marshalUsage(ctx, runID, taskID)
 					if err != nil {
 						return nil, err
 					}
-					if remaining := wallBudgetRemaining(run.Budget, task, total); remaining > 0 {
-						deadline = started.Add(min(remaining, deadline.Sub(started)))
+					if remaining := wallBudgetRemaining(budget, task, total); remaining > 0 {
+						if boundary := started.Add(remaining); !boundary.After(deadline) {
+							deadline = boundary
+							wall.taskDeadline = time.Time{}
+						}
 					} else {
-						_, wall.exhausted = budgetBlocksDispatch(marshal.Budget{WallTime: run.Budget.WallTime}, task, total)
+						_, wall.exhausted = budgetBlocksDispatch(budget, task, total)
 						wall.started = time.Time{}
 					}
 				}
@@ -300,6 +318,14 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	if err := manualStageReady(run, stage, taskID); err != nil {
 		return "", err
+	}
+	if standaloneManualRun(run) && manualBuildStageName(stage) &&
+		(run.State == marshal.Drafting || run.State == marshal.Approved || run.State == marshal.Dispatching || run.State == marshal.Reviewing || run.State == marshal.Merging ||
+			run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Code == marshal.CodeGitIdentity) {
+		rev, err = s.refreshManualBuildSettings(ctx, runID, &run, rev)
+		if err != nil {
+			return "", err
+		}
 	}
 	if manualAttemptStage(stage) != "" {
 		finish, err := startAttempt()
@@ -629,6 +655,22 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	default:
 		return "", model.ErrInvalid
 	}
+}
+
+// Refresh only build settings, leaving the run's approved scope and other
+// ceilings alone. The writer holds the run lock through worker admission.
+func (s *MarshalService) refreshManualBuildSettings(ctx context.Context, id string, run *marshal.Run, rev int64) (int64, error) {
+	record, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
+	if err != nil {
+		return rev, err
+	}
+	if !run.RefreshManualBuildSettings(record.Value) {
+		return rev, nil
+	}
+	if err := s.save(ctx, id, *run, rev); err != nil {
+		return rev, err
+	}
+	return rev + 1, nil
 }
 
 // ManualReviewPauseTask names the hand-in that can recover a saved review
