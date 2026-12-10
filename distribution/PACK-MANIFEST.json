@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "db14752b10d795877a1030228f033c0dd960cf756908f636cab7057ec0f98bc7",
-      "bytes": 158913
+      "sha256": "da049ca84de7e131bf1b19866d19c2e1cb017f54cd8d0d87bc1de0b3c526e06c",
+      "bytes": 159114
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -5541,8 +5541,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "cd9eca41e72baef576af680500502a1a3481a8ba008ba1606f5bb79d27056e90",
-      "bytes": 100063
+      "sha256": "17d8059e692c2d09c63f4e22de17dc303827d51db7d3b9dc4e2cdc2fe17ddccb",
+      "bytes": 100205
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -19886,8 +19886,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "c8d3b88ca89ffd72b7ea0e5d0e5345cdb6376cc2a76cdd62e243deedcf22c277",
-      "bytes": 102067
+      "sha256": "ea6f9450053349476d3fb60d15e4085b5b961ec9297115dba6cecaea65ecdb24",
+      "bytes": 102209
     },
     {
       "path": "internal/tui/workspace_keys_test.go",
@@ -21361,8 +21361,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_0.8.3.md",
-      "sha256": "7993090824def8b7891c392f22a216edf9f39f5ab13fdbc8a7ccf03399fc702b",
-      "bytes": 614
+      "sha256": "e4f9a67158c2c5da1565c9a9e020553acdc285505e60ddce3bfa03a0600754d6",
+      "bytes": 815
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
