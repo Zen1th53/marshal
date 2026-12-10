@@ -3816,8 +3816,8 @@
     },
     {
       "path": "internal/app/marshal_manual_worker_test.go",
-      "sha256": "53f1c3a770b5ad03cf01eb8e21c087f66f91190fa0f887d445a890f7c9c9f7e6",
-      "bytes": 5520
+      "sha256": "07098af07c0311c79d8cb1a5c55acb2f6d25a1f7044405c9da57ed9118640e1b",
+      "bytes": 5492
     },
     {
       "path": "internal/app/marshal_memory_default.go",
@@ -9736,8 +9736,8 @@
     },
     {
       "path": "internal/marshal/driver/agy_permissions_test.go",
-      "sha256": "992e2e9f0244d7b584ef2b6790c4d6a3c452ab44bcda5ebe2e2318efc25f40a5",
-      "bytes": 2630
+      "sha256": "e8627593a703ab32c43f0058604c0c5d366b3959de8e3a518bfd07a0f0903b19",
+      "bytes": 2626
     },
     {
       "path": "internal/marshal/driver/check_cache_artifacts_test.go",
@@ -9966,8 +9966,8 @@
     },
     {
       "path": "internal/marshal/driver/worker_permissions_extreme.go",
-      "sha256": "06e36cc3292e99c19e3b8d6452fe4c6767cbddab32af1b27b81d7d99bdd76d96",
-      "bytes": 8239
+      "sha256": "28cdf1035ac86b5f9c2b0b26e10639bc712552283e6c1c93515a8b23e53af9df",
+      "bytes": 8078
     },
     {
       "path": "internal/marshal/driver/worker_permissions_extreme_test.go",
