@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
@@ -69,7 +70,7 @@ func TestProcess05ReviewDeadlineTighterCanonicalCeilings(t *testing.T) {
 		want time.Duration
 	}{
 		{"task", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, taskSeconds: 45}, 45 * time.Second},
-		{"remaining-plan", process05ReviewFixtureOptions{started: time.Now().Add(-870 * time.Second), ttl: 15 * time.Minute}, 30 * time.Second},
+		{"remaining-plan", process05ReviewFixtureOptions{ttl: 15 * time.Minute}, 30 * time.Second},
 		{"canonical-approval", process05ReviewFixtureOptions{started: time.Now(), ttl: 30 * time.Second}, 30 * time.Second},
 		{"explicit-hard-review", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, constraints: []model.Constraint{{ID: "review-cap", Text: "Provider transport review must finish within 40 seconds", IsHard: true}}}, 40 * time.Second},
 		{"explicit-do-not-do", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, doNotDo: []string{"Do not let approval review exceed its maximum 30 seconds"}}, 30 * time.Second},
@@ -78,23 +79,22 @@ func TestProcess05ReviewDeadlineTighterCanonicalCeilings(t *testing.T) {
 		{"explicit-original120", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, constraints: []model.Constraint{{ID: "two-minute-policy", Text: "All transport review decisions must finish within two minutes", IsHard: true}}}, 120 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Build the fixture clock when this subtest begins. Earlier subtests
-			// may take seconds under the race detector.
 			if tc.name == "remaining-plan" {
-				tc.opt.started = time.Now().Add(-870 * time.Second)
-			} else {
-				tc.opt.started = time.Now()
-			}
-			_, _, _, p := registerBoundReview(t, tc.opt)
-			if tc.name == "remaining-plan" {
-				// Fixture setup consumes the same plan clock as the review. Check
-				// the immutable absolute ceiling, not the time left after setup.
-				planDeadline := tc.opt.started.Add(tc.opt.ttl)
-				if p.deadline.After(planDeadline) || p.deadline.Before(planDeadline.Add(-time.Second)) {
-					t.Fatalf("review deadline missed plan ceiling: got=%s plan=%s", p.deadline, planDeadline)
-				}
+				// Host scheduling and fixture I/O must not eat the plan's
+				// remaining review window before registration completes.
+				synctest.Test(t, func(t *testing.T) {
+					// Keep fractional elapsed time to exercise rounding at the ceiling.
+					tc.opt.started = time.Now().Add(tc.want - tc.opt.ttl - 500*time.Millisecond)
+					_, _, _, p := registerBoundReview(t, tc.opt)
+					planDeadline := tc.opt.started.Add(tc.opt.ttl)
+					if p.deadline.After(planDeadline) || p.deadline.Before(planDeadline.Add(-time.Second)) {
+						t.Fatalf("review deadline missed plan ceiling: got=%s plan=%s", p.deadline, planDeadline)
+					}
+				})
 				return
 			}
+			tc.opt.started = time.Now()
+			_, _, _, p := registerBoundReview(t, tc.opt)
 			remaining := time.Until(p.deadline)
 			if remaining > tc.want || remaining < tc.want-5*time.Second {
 				t.Fatalf("review exceeded tighter %s bound: remaining=%s want<=%s", tc.name, remaining, tc.want)
