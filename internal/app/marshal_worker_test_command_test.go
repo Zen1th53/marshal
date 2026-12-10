@@ -26,13 +26,15 @@ func TestWorkerTestCommandDefaultsEmpty(t *testing.T) {
 }
 
 func TestWorkerTestCommandBrief(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	settings := marshal.DefaultSettings()
-	settings.WorkerTestCommand = "/opt/test/vmtest --local"
+	settings.WorkerTestCommand = `"~/vmtest tool" --local`
 	if command, instruction := manualWorkerTestInstruction(settings); command != "" || instruction != "" {
 		t.Fatal("Auto used the Manual test command")
 	}
 	req := launchWithWorkerTestCommand(t, settings)
-	const instruction = "Run tests with: /opt/test/vmtest --local <package> <test-regex>"
+	instruction := `Run tests with: "` + home + `/vmtest tool" --local <package> <test-regex>`
 	if !marshal.ManualSafeguardsOptional {
 		if req.WorkerTestCommand != "" || strings.Contains(req.Brief, "Run tests with:") {
 			t.Fatalf("governed worker received the setting: %+v", req)
