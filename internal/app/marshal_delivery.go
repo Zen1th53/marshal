@@ -150,7 +150,11 @@ func (s *MarshalService) cleanupDeliveredRun(ctx context.Context, runID string, 
 	runBranches := "refs/heads/" + statepath.RefName + "/" + runID + "/"
 	results := map[string]bool{}
 	tasks := map[string]bool{}
+	droppedBranches := map[string]bool{}
 	for _, t := range run.Tasks {
+		if standaloneManualRun(run) && t.State == marshal.Cancelled {
+			droppedBranches["refs/heads/"+t.Branch] = true
+		}
 		tasks[t.PlanTaskID] = true
 		if t.ResultCommit != "" {
 			results[t.ResultCommit] = true
@@ -190,7 +194,7 @@ func (s *MarshalService) cleanupDeliveredRun(ctx context.Context, runID string, 
 		}
 	}
 	owned := func(branch, tip string) bool {
-		if interrupted[branch] {
+		if interrupted[branch] || droppedBranches[branch] {
 			return false
 		}
 		if strings.HasPrefix(branch, runBranches) {

@@ -25,6 +25,7 @@ type flowIn struct {
 	hasRun           bool
 	lastRun          bool
 	manualRuns       []finishedRun
+	deliveryNotice   string
 	panel            *MarshalPanel
 	run              marshal.Run
 	// v is the Board as the classic paint sees it: the run's Board with the
@@ -207,7 +208,10 @@ func flowState(in flowIn) (string, vm.Tone) {
 	if in.ownerGoalSent {
 		return "PLANNING", vm.ToneInfo
 	}
-	if notDeliveredBranch(in) != "" {
+	if cancelledManualRun(in.run) {
+		return "CANCELLED", vm.ToneWarn
+	}
+	if ownerClosedUndelivered(in.run) {
 		return "CLOSED · NOT DELIVERED", vm.ToneWarn
 	}
 	phase, _, _ := in.v.runWord()
@@ -259,7 +263,7 @@ func flowNowLine(in flowIn) vm.NowLine {
 	n.ArchitecturePending = in.archPending
 	n.NotDeliveredBranch = notDeliveredBranch(in)
 	if manualUnverifiedDelivery(in.run) {
-		n.VerificationNext = manualVerifyDelivered
+		n.VerificationNext = firstSet(in.deliveryNotice, manualVerifyDelivered)
 	}
 	n.FromYou, n.FromYouOK = fromYou(in)
 	n.ChatAsked = n.FromYou == vm.ChatAskedLine
@@ -418,10 +422,18 @@ func flowWork(in flowIn) string {
 	return fmt.Sprintf("%s · %d of %d merged in other runs (%d)", work, merged, total, len(other))
 }
 
+// cancelledManualRun covers Manual runs closed by dropping every task.
+func cancelledManualRun(run marshal.Run) bool {
+	return run.State == marshal.Closed && run.StandaloneManual() && ownerClosedUndelivered(run) &&
+		len(run.Tasks) > 0 && !slices.ContainsFunc(run.Tasks, func(t marshal.Task) bool {
+		return t.State != marshal.Cancelled
+	})
+}
+
 // notDeliveredBranch is the branch holding the merged work of the run
 // shown when the owner closed it without delivering, "" otherwise.
 func notDeliveredBranch(in flowIn) string {
-	if !in.hasRun || in.panel == nil || !ownerClosedUndelivered(in.run) {
+	if !in.hasRun || in.panel == nil || !ownerClosedUndelivered(in.run) || cancelledManualRun(in.run) {
 		return ""
 	}
 	return cleanBoard(app.IntegrationBranch(in.panel.RunID, in.run))
@@ -432,10 +444,11 @@ func flowRunWork(in flowIn) string {
 	if slices.ContainsFunc(in.v.board.Events, marshal.IntegrationReusedHead) {
 		completion = "complete"
 	}
-	if branch := notDeliveredBranch(in); branch != "" {
-		// Closed by the owner without delivering: never "done" or
-		// "merged" alone, and the branch with the work is named.
-		text := "closed · not delivered · work on " + branch
+	if in.hasRun && ownerClosedUndelivered(in.run) {
+		text := "closed · not delivered"
+		if branch := notDeliveredBranch(in); branch != "" {
+			text += " · work on " + branch
+		}
 		if in.lastRun {
 			text = "Last run: " + text
 		}
@@ -448,9 +461,7 @@ func flowRunWork(in flowIn) string {
 			where += " to " + cleanBoard(branch)
 		}
 		text := fmt.Sprintf("%d of %d tasks %s · %s", c.merged, c.total, completion, where)
-		if manualUnverifiedDelivery(in.run) {
-			text += " · no passing final check"
-		} else if in.run.ManualVerificationCommit != "" {
+		if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
 			text += " · final check passed"
 		}
 		if in.lastRun && in.scopesManualRuns() {
@@ -592,6 +603,9 @@ func ownerAsks(in flowIn) []ownerAsk {
 		// architecture review the run does not need) comes first and
 		// counts it in "+N more"; the task row names it either way.
 		add(false, t.ask())
+		if t.broken != "" {
+			add(false, "tell the Marshal to send "+t.task+" back or drop it")
+		}
 	}
 	if s := in.stall; s.overdue(in.now) && len(out) == 0 {
 		// Nothing else waits for the owner and the run has not moved:
@@ -639,7 +653,7 @@ func architectureAcceptLine(revision int64) string {
 
 // fromYou is the NOW row's "from you": the first thing that waits for the
 // owner (and how many more), or "nothing" with the next expected ask.
-const manualVerifyDelivered = "Delivered without a final check: run your own checks on the delivered commit. Next run, set a task's check with /marshal edit <task> check <command> (it sets that task's check, not a run-wide final check)"
+const manualVerifyDelivered = app.ManualDeliveryCheckWarning
 
 func fromYou(in flowIn) (string, bool) {
 	if in.chatPrompt != "" {
@@ -649,7 +663,7 @@ func fromYou(in flowIn) (string, bool) {
 		return archFromYou(in), false
 	}
 	if manualUnverifiedDelivery(in.run) {
-		return manualVerifyDelivered, true
+		return firstSet(in.deliveryNotice, manualVerifyDelivered), true
 	}
 	if in.chatBlocksPlanning() {
 		if in.plannerError != "" {
@@ -834,6 +848,9 @@ func flowPlan(in flowIn) vm.Plan {
 // flowStages maps the run (or the planning milestone before one exists)
 // onto goal → reqs → design → arch → tasks → build → review → merge.
 func flowStages(in flowIn, c taskCounts) []vm.Stage {
+	if in.hasRun && cancelledManualRun(in.run) {
+		return []vm.Stage{{Name: "run cancelled", State: "cancelled"}}
+	}
 	cur, note := -1, ""
 	allDone := false
 	if !in.hasRun {
@@ -890,10 +907,17 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 				s.Note = "blocked by provider"
 			}
 		}
-		if in.manual && s.State == "done" && manualStageSkipped(in, i) {
-			s.State = "skipped"
-			if i == stageRev {
-				s.Note = "Some tasks lack a recorded review"
+		if s.State == "done" {
+			switch {
+			case i == stageRev && in.hasRun && in.scopesManualRuns() && c.merged > 0:
+				if manualStageSkipped(in, i) {
+					s.State, s.Note = "skipped", "Merged without a separate recorded review"
+				}
+			case in.manual && manualStageSkipped(in, i):
+				s.State = "skipped"
+				if i == stageRev {
+					s.Note = "Some tasks lack a recorded review"
+				}
 			}
 		}
 		if i == stageArch && in.archRev > 0 && (in.archAccepted || s.State != "todo") {
@@ -1241,12 +1265,20 @@ func flowActivity(in flowIn) []vm.Event {
 	var evs []vm.Event
 	unchanged := map[events.Sequence]bool{}
 	accepted := map[events.Sequence]string{}
+	buildFailures := map[events.Sequence]string{}
+	rejectedHandIns := map[events.Sequence]bool{}
 	for _, e := range in.v.board.Events {
 		if marshal.IntegrationReusedHead(e) {
 			unchanged[e.Sequence] = true
 		}
 		if e.Type == events.EventTypeMarshalTaskAccepted {
 			accepted[e.Sequence] = acceptedChecksDetail(e)
+		}
+		if reason, _ := e.Data[app.ManualBuildFailureKey].(string); reason != "" {
+			buildFailures[e.Sequence] = reason
+		}
+		if e.Data[app.ManualRejectedHandInKey] == true {
+			rejectedHandIns[e.Sequence] = true
 		}
 	}
 	// A start or a move names the worker's model and effort when it has them.
@@ -1263,6 +1295,13 @@ func flowActivity(in flowIn) []vm.Event {
 		}
 	}
 	for _, l := range in.v.board.Activity {
+		if rejectedHandIns[l.Seq] {
+			continue
+		}
+		if reason := buildFailures[l.Seq]; reason != "" {
+			evs = append(evs, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "error", Tone: vm.ToneBad, Text: l.TaskID + " build failed: " + firstLine(reason)})
+			continue
+		}
 		if l.Type == events.EventTypeMarshalTaskMerged && unchanged[l.Seq] {
 			l.Word = "was already integrated"
 		}
@@ -1302,6 +1341,9 @@ func acceptedChecksDetail(e events.Event) string {
 	case checks == app.AcceptedChecksFailed:
 		return "its check failed"
 	case stamped:
+		if reason, _ := e.Data[app.AcceptedChecksReasonKey].(string); reason != "" {
+			return "its check did not run (" + reason + ")"
+		}
 		return "its check did not run"
 	}
 	return ""

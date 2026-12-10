@@ -277,13 +277,27 @@ func (c *command) attachControlCentre(ctx context.Context, root, name string, ru
 	if terminal != nil {
 		_ = term.Restore(int(input.Fd()), terminal)
 	}
-	if attachOutput.String() != "[exited]\n" {
-		_, _ = attachOutput.WriteTo(c.stdout)
+	// tmux's own "[exited]" and "[detached (from session …)]" lines are
+	// dropped: Marshal's closing line below says what really happened.
+	if text := tmuxClientNoteFree(attachOutput.String()); text != "" {
+		_, _ = io.WriteString(c.stdout, text)
 	}
-	// Attach can return first when the last pane exits. Check the child
-	// again before calling this a detach.
+	// Attach can return first when the last pane exits. A quit ends the
+	// child a moment after the client leaves, so give it that moment before
+	// calling this a detach.
 	if !died && ctx.Err() == nil {
+		for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(25 * time.Millisecond) {
+			if alive, checkErr := centreChildAlive(ctx, centre.shell); checkErr != nil || !alive {
+				break
+			}
+			if _, found := tuiChildInstanceResult(root, centre.instance, nil); found {
+				break
+			}
+		}
 		alive, checkErr := centreChildAlive(ctx, centre.shell)
+		if _, found := tuiChildInstanceResult(root, centre.instance, nil); found {
+			alive = false
+		}
 		died = checkErr == nil && !alive
 		if !died && err == nil && alive {
 			exe, _ := os.Executable()
@@ -296,6 +310,20 @@ func (c *command) attachControlCentre(ctx context.Context, root, name string, ru
 		return c.controlCentreExit(root, centre.instance, result, found)
 	}
 	return err
+}
+
+// tmuxClientNoteFree removes the lines tmux prints when a client leaves:
+// "[exited]" and "[detached (from session …)]".
+func tmuxClientNoteFree(out string) string {
+	var kept []string
+	for _, line := range strings.SplitAfter(out, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "[exited]" || (strings.HasPrefix(t, "[detached") && strings.HasSuffix(t, "]")) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "")
 }
 
 func (s controlCentreSession) cleanUp(ctx context.Context, run centreCommand, name string) {
@@ -322,7 +350,7 @@ func (c *command) controlCentreExit(root, instance string, result error, recorde
 		return result
 	}
 	if recorded {
-		fmt.Fprintln(c.stderr, "Marshal exited. Your work is kept. Run `marshal` here to start again.")
+		fmt.Fprintln(c.stderr, "Marshal stopped; nothing is left running. Your work is kept. Run `marshal` here to start again.")
 		return nil
 	}
 	c.supervisedCrash = true

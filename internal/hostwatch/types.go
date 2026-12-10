@@ -2,6 +2,8 @@ package hostwatch
 
 import "time"
 
+const DarwinDataVolume = "/System/Volumes/Data"
+
 // Sample captures host telemetry at a point in time with explicit units.
 type Sample struct {
 	At time.Time
@@ -50,6 +52,7 @@ type Sample struct {
 	MemPressureSomeKnown        bool
 	MemPressureFullAvg10Percent float64
 	MemPressureFullKnown        bool
+	MemoryPressure              string // native pressure reading when PSI is unavailable
 
 	// Disk metrics
 	DiskMounts []DiskMountUsage
@@ -63,7 +66,8 @@ type Sample struct {
 	NetTxBytesKnown bool
 
 	// GPU metrics
-	GPUs []GPUSample
+	GPUs         []GPUSample
+	GPUModelName string // inventory on hosts without GPU telemetry
 }
 
 // DiskMountUsage contains disk capacity and usage for a mount point.

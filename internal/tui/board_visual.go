@@ -635,7 +635,7 @@ func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 	if budget, ok := v.budgetHeaderPart(); ok {
 		parts = append(parts, budget)
 	}
-	parts = append(parts, v.inboxHeaderPart())
+	parts = append(parts, v.inboxHeaderPart(v.inboxCount()))
 	parts = append(parts, headerPart{"clock", v.fg("dim", v.now.Format("15:04:05")), ""})
 	if w <= 100 {
 		return v.narrowHeader(w, brand, full, run, shortRun)
@@ -646,12 +646,12 @@ func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 
 // inboxHeaderPart is the inbox count: orange while something waits for the
 // owner, dim at zero.
-func (v boardVisual) inboxHeaderPart() headerPart {
+func (v boardVisual) inboxHeaderPart(count int) headerPart {
 	color := "dim"
-	if v.inboxCount() > 0 {
+	if count > 0 {
 		color = "needs"
 	}
-	n := fmt.Sprint(v.inboxCount())
+	n := fmt.Sprint(count)
 	return headerPart{"inbox", v.fg("dim", "inbox ") + v.fg(color, n), v.fg(color, "⚑"+n)}
 }
 
@@ -666,7 +666,7 @@ var narrowHeaderSteps = []string{"-brand", "-inbox", "-state", "budget", "done",
 // count visible. The provider limits and host vitals are on the vitals row.
 func (v boardVisual) narrowHeader(w int, brand, full, run, shortRun string) (string, []headerSpan) {
 	b := v.board
-	inbox := v.inboxHeaderPart()
+	inbox := v.inboxHeaderPart(v.inboxCount())
 	parts := []headerPart{
 		{"brand", full, brand},
 		{"run", run, shortRun},
@@ -744,7 +744,7 @@ type footerSpan struct {
 func (v boardVisual) chatKeysNote(dash string) string {
 	if v.chatSlash {
 		// A /marshal line typed in the chat: this replaces the generic hint.
-		return "/marshal runs on the Board: press F11, then type it there"
+		return "Enter runs the /marshal line on the Board"
 	}
 	return "keys go to the chat " + dash + " F11 for the Board"
 }

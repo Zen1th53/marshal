@@ -135,6 +135,13 @@ func (s *MarshalService) boundMarshalEvent(event *events.Event) error {
 			bounded.Data[key] = value
 		}
 	}
+	if reason, ok := event.Data[ManualBuildFailureKey].(string); ok {
+		bounded.Data[ManualBuildFailureKey] = reason
+		bounded.Data["manual_request_id"] = event.Data["manual_request_id"]
+	}
+	if event.Data[ManualRejectedHandInKey] == true {
+		bounded.Data[ManualRejectedHandInKey] = true
+	}
 	if err := bounded.Validate(); err != nil {
 		return err
 	}

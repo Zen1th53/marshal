@@ -146,7 +146,10 @@ func (p *observedTaskProvider) Run(ctx context.Context, request adapter.Request)
 	execution.AcknowledgeWorkerLaunch(ctx)
 	if err != nil || result.ExitCode != 0 || result.Status == adapter.StatusFailure {
 		failure := openCodeFailure(result.Events)
-		if isProviderAuthFailure(cliOwnFailureText(err, max(result.ExitCode, 1), result.Stderr)) || (failure != nil && isProviderAuthFailure(failure.Message)) {
+		// Claude says it is signed out in the stream's own final error result
+		// (stdout), never in assistant or tool text.
+		claudeSignedOut := p.provider == "claude" && driver.ClaudeSignInResult(result.Stdout) != ""
+		if claudeSignedOut || isProviderAuthFailure(cliOwnFailureText(err, max(result.ExitCode, 1), result.Stderr)) || (failure != nil && isProviderAuthFailure(failure.Message)) {
 			p.runtime.NoteProviderAuthFailure(p.provider)
 		}
 	} else if result.Status == adapter.StatusSuccess {

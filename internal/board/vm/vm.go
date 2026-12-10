@@ -46,15 +46,16 @@ const (
 type Board struct {
 	Settings settingscatalog.Snapshot
 	// LastRun marks a finished result shown while waiting for a new goal.
-	LastRun bool
-	Screen  Screen
-	Now     time.Time
-	Top     TopBar
-	NowLine NowLine
-	Marshal Marshal
-	Plan    Plan
-	Lanes   Lanes
-	Tasks   []Task
+	LastRun     bool
+	Screen      Screen
+	Now         time.Time
+	Top         TopBar
+	NowLine     NowLine
+	Marshal     Marshal
+	Plan        Plan
+	Lanes       Lanes
+	Tasks       []Task
+	EarlierRuns []RunTasks
 
 	Architecture *ArchitectureStatus
 	// Waiting is why the run as a whole does not move (a pause, a lease,
@@ -81,6 +82,12 @@ type Board struct {
 
 	// MarshalSays is the Marshal chat's last turn to the owner.
 	MarshalSays MarshalSays
+}
+
+// RunTasks holds the tasks behind a collapsed row in the terminal Run view.
+type RunTasks struct {
+	ID    string
+	Tasks []Task
 }
 
 // ArchitectureStatus describes the architecture review for the current goal.
@@ -178,6 +185,7 @@ type Web struct {
 type Marshal struct {
 	Provider      string // claude, codex, agy, opencode
 	Model         string // as the provider names it
+	ModelDefault  bool   // the live chat uses the provider's default model
 	Effort        string // low, medium, high ... empty when the provider has none
 	InUse         bool
 	Doing         string
@@ -197,7 +205,7 @@ type Marshal struct {
 // Stage is one step of the plan pipeline.
 type Stage struct {
 	Name        string
-	State       string // done, skipped (Manual: not asked for), current, todo
+	State       string // done, skipped (Manual: not asked for), current, todo, cancelled
 	Note        string // "5/12", "6m"
 	ReviewReady bool   // a saved architecture proposal is waiting for Accept
 }
@@ -415,7 +423,7 @@ const LimitReached = "Limit reached"
 // the terminal views.
 type ProviderHeadline struct {
 	Words       string       // "Gemini · 5h 80% · weekly 69% left", "Limit reached · resets at Nov 26 09:32", or why nothing is known
-	Phone       string       // the phone summary: "agy 69%", "codex Limit reached", "claude ?"
+	Phone       string       // the phone summary: "agy weekly 69% left", "codex Limit reached", "claude ?"
 	Spent       []SpentGroup // every window at 0% that has yet to reset, whichever group it belongs to
 	Row         int          // index in Rows of the tightest window; -1 when none is known
 	PercentLeft float64      // of that window; -1 when none is known
@@ -492,7 +500,8 @@ func (l ProviderLimits) Headline(now time.Time) ProviderHeadline {
 	case h.Limited:
 		h.Phone = l.Provider + " " + LimitReached
 	case h.Row >= 0:
-		h.Phone = fmt.Sprintf("%s %d%%", l.Provider, int(h.PercentLeft))
+		window := limitWindowName(l.Rows[h.Row].Window)
+		h.Phone = strings.TrimSpace(l.Provider+" "+window) + " " + limitLeftText(h.PercentLeft) + " left"
 	default:
 		h.Phone = l.Provider + " ?"
 	}

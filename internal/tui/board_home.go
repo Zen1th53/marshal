@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -21,7 +22,7 @@ import (
 // model; the cards and their decisions are the Web Board's
 // (internal/webboard).
 //
-//	 MARSHAL · demo · RUNNING · 2 building · 1 reviewing · 14:05
+//	 MARSHAL · demo · RUNNING · 2 building · 1 reviewing · inbox 0 · 14:05
 //
 //	 Now:       2 building · 1 reviewing · 9 queued (4/12 done)
 //	 From you:  nothing
@@ -182,7 +183,7 @@ func homeNow(b vm.Board) string {
 func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	n := b.NowLine
 	if n.VerificationNext != "" && !n.ArchitecturePending {
-		return n.VerificationNext, true
+		return n.VerificationNext, n.VerificationNext != app.ManualDeliveryNoFinalCheck
 	}
 	what := firstSet(n.FromYou, "nothing")
 	if n.FromYouOK {
@@ -217,6 +218,10 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		// The card's keys are on the line itself: y confirms (Enter here
 		// opens the chat), e then a letter edits one line.
 		return what + " — y " + p.label + " · e edits a line", true
+	case p.kind == "manual" && p.manual.broken != "":
+		return what + " — tell the Marshal to send it back or drop it", true
+	case p.kind == "manual" && p.manual.failed:
+		return what, true
 	case p.label != "":
 		return what + " — y " + p.label, true
 	case !n.FromYouOK && b.Decision != nil && b.Decision.Title == reducedPlanTitle:
@@ -425,9 +430,9 @@ func (v boardVisual) stateGlyph(t vm.TopBar) (mark, color string) {
 }
 
 // homeHeader is row 0: the brand, project and mode on the left; the run
-// state with its glyph, the worker count (or the Marshal's own step) and the
-// clock on the right. When the two halves do not fit side by side the row
-// flows left to right, dropping its last parts first.
+// state with its glyph, the worker count (or the Marshal's own step), the
+// inbox count and the clock on the right. When the two halves do not fit
+// side by side the row flows left to right, dropping its last parts first.
 func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	sep := v.fg("dim", " · ")
 	left := []string{v.bold(v.fg("accent", "MARSHAL"))}
@@ -451,6 +456,7 @@ func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	if t.Run != "" || t.Workers > 0 || t.Reviewing > 0 {
 		right = append(right, t.WorkCounts())
 	}
+	right = append(right, v.inboxHeaderPart(t.Inbox).text)
 	if !t.Clock.IsZero() {
 		right = append(right, v.fg("dim", t.Clock.Local().Format("15:04")))
 	}
@@ -540,11 +546,25 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 		content = append(content, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
 	}
 	fromMost := 3
+	fromLabel := "From you"
 	if b.NowLine.VerificationNext != "" && !b.NowLine.ArchitecturePending {
 		// The delivered-without-check notice wraps whole instead of clipping.
 		fromMost = 0
+		if from == app.ManualDeliveryNoFinalCheck {
+			fromLabel = "Delivery"
+		}
 	}
-	content = append(content, v.homeLines("From you", from, cols, fromTone, fromMost)...)
+	if p.kind == "manual" && p.manual.failed && from == b.NowLine.FromYou {
+		content = append(content, v.homeLine("From you", from, cols, fromTone))
+		if file := scopeRefusedFile(p.manual.refused); file != "" && p.manual.task != "" {
+			// Building again fails the same way: the task must be widened.
+			content = append(content, v.homeLines("", "widen the task: /marshal files "+p.manual.task+" "+file+" · or y builds again · tell the Marshal to drop it", cols, fromTone, 3)...)
+		} else {
+			content = append(content, v.homeLine("", "y builds again · tell the Marshal to drop it", cols, fromTone))
+		}
+	} else {
+		content = append(content, v.homeLines(fromLabel, from, cols, fromTone, fromMost)...)
+	}
 	if b.NowLine.ArchitecturePending && strings.HasPrefix(b.Inbox.Next, "Review and Accept revision ") {
 		content = append(content, v.homeLine("Next", b.Inbox.Next, cols, "dim"))
 	}

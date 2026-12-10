@@ -26,6 +26,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/worker"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 // maxOutput bounds each captured output. A worker or a check can print
@@ -84,6 +85,8 @@ type Handle struct {
 
 	// Set before done is closed and read only after it.
 	observed        marshal.CommandRecord
+	rawOutput       string
+	signInErr       error
 	reported        []marshal.CommandRecord
 	claims          []string
 	denials         []string
@@ -150,6 +153,20 @@ func (h *Handle) Outcome() (marshal.CommandRecord, error, bool) {
 	}
 }
 
+// RawOutput is the finished worker's output as the CLI wrote it, for
+// detectors only. It is never stored or shown: Outcome has the masked text.
+func (h *Handle) RawOutput() (string, bool) {
+	select {
+	case <-h.done:
+		if h.rawOutput == "" {
+			return h.observed.Output, true
+		}
+		return h.rawOutput, true
+	default:
+		return "", false
+	}
+}
+
 // Driver runs tasks on one kind of worker.
 type Driver interface {
 	Mode() marshal.WorkerMode
@@ -189,7 +206,12 @@ func wait(ctx context.Context, h *Handle) error {
 // are kept apart and never count as acceptance evidence.
 func assemble(ctx context.Context, req Request, id identity, observed, reported []marshal.CommandRecord, checkTimeout time.Duration) (marshal.HandIn, error) {
 	wt := req.Worktree
-	result, err := recordResult(ctx, wt, req.Task.PlanTaskID, req.Task.Title)
+	declared := req.Task.Files
+	if req.Task.OpenScope {
+		// Files is then a record of top-level names, not a claim on paths.
+		declared = nil
+	}
+	result, skipped, err := recordResultSkipping(ctx, wt, req.Task.PlanTaskID, req.Task.Title, declared)
 	if err != nil {
 		// The worker has finished: running it again cannot record its work.
 		return marshal.HandIn{}, execution.HandInNotRecorded(err)
@@ -248,19 +270,20 @@ func assemble(ctx context.Context, req Request, id identity, observed, reported 
 		})
 	}
 	return marshal.HandIn{
-		TreeDigest:      tree,
-		BaseCommit:      req.Task.BaseCommit,
-		ResultCommit:    result,
-		Diff:            diff,
-		FilesTouched:    nulPaths(names),
-		Worker:          id.worker,
-		Provider:        id.provider,
-		Model:           id.model,
-		Mode:            id.mode,
-		RuntimeObserved: observed,
-		WorkerReported:  reported,
-		CheckResults:    checks,
-		Limits:          limits,
+		SkippedBuildOutputs: skipped,
+		TreeDigest:          tree,
+		BaseCommit:          req.Task.BaseCommit,
+		ResultCommit:        result,
+		Diff:                diff,
+		FilesTouched:        nulPaths(names),
+		Worker:              id.worker,
+		Provider:            id.provider,
+		Model:               id.model,
+		Mode:                id.mode,
+		RuntimeObserved:     observed,
+		WorkerReported:      reported,
+		CheckResults:        checks,
+		Limits:              limits,
 	}, nil
 }
 
@@ -281,24 +304,39 @@ func handInSubject(taskID, title string) string {
 // recordResult commits whatever the worker left in the worktree and returns
 // the result commit. The commit uses the repository's own identity: a
 // runtime that invented an author would falsify who made the change.
+//
+// A compiled executable a build left untracked (outside the task's own files)
+// is not the owner's work: it is deleted from the worktree before recording,
+// so it is neither committed nor left to make the worktree differ from the
+// recorded result. The deleted paths are returned.
 func recordResult(ctx context.Context, wt, taskID, title string) (string, error) {
+	head, _, err := recordResultSkipping(ctx, wt, taskID, title, nil)
+	return head, err
+}
+
+func recordResultSkipping(ctx context.Context, wt, taskID, title string, declared []string) (string, []string, error) {
 	lockPath, err := git(ctx, wt, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	lockPath = strings.TrimRight(lockPath, "\n")
 	var lockDeadline time.Time
 	if err := waitForIndexLock(ctx, lockPath, &lockDeadline); err != nil {
-		return "", err
+		return "", nil, err
+	}
+	var skipped []string
+	if untracked, err := git(ctx, wt, "ls-files", "--others", "--exclude-standard", "-z"); err == nil {
+		skipped = worktree.BuildOutputs(wt, nulPaths(untracked), declared)
+		skipped = worktree.RemoveBuildOutputs(wt, skipped)
 	}
 	status, err := git(ctx, wt, "status", "--porcelain=v1", "--untracked-files=normal")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if strings.TrimSpace(status) != "" {
 		for _, key := range []string{"user.name", "user.email"} {
 			if value, err := git(ctx, wt, "config", "--get", key); err != nil || strings.TrimSpace(value) == "" {
-				return "", fmt.Errorf("recording the hand-in needs git %s; configure it in the repository or git configuration", key)
+				return "", nil, fmt.Errorf("recording the hand-in needs git %s; configure it in the repository or git configuration", key)
 			}
 		}
 		for attempt := 0; ; attempt++ {
@@ -307,18 +345,18 @@ func recordResult(ctx context.Context, wt, taskID, title string) (string, error)
 				break
 			}
 			if attempt > 0 || !strings.Contains(err.Error(), "index.lock': File exists") {
-				return "", err
+				return "", nil, err
 			}
 			if err := waitForIndexLock(ctx, lockPath, &lockDeadline); err != nil {
-				return "", err
+				return "", nil, err
 			}
 		}
 		if _, err := git(ctx, wt, "commit", "--no-verify", "-m", handInSubject(taskID, title)); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	head, err := git(ctx, wt, "rev-parse", "HEAD")
-	return strings.TrimSpace(head), err
+	return strings.TrimSpace(head), skipped, err
 }
 
 var (

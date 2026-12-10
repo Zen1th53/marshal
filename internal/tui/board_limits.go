@@ -102,8 +102,8 @@ func planProviders(b boardmodel.Board) []string {
 }
 
 // planLimitText is the one-line limit check for a plan of tasks tasks on
-// providers: "Limits: codex 19% weekly (resets 21 Nov), 45% 5h — this plan
-// has 18 tasks. Below 20%: codex weekly." low reports whether any window is
+// providers: "Limits: codex weekly 19% left (resets Nov 21 09:00), 5h 45% left".
+// low reports whether any window is
 // under lowLimitPercent. Each provider shows its two lowest windows and every
 // low one; a low window says when it resets.
 func planLimitText(qs []usage.Quota, providers []string, tasks int, now time.Time) (text string, low bool) {

@@ -19,11 +19,13 @@ type LimitWarned struct {
 func QuotaLeft(win usage.Window) int { return 100 - win.UsedShown() }
 
 func QuotaWindowName(label string) string {
-	if label == "wk" {
-		return "weekly"
-	}
-	if group, ok := strings.CutSuffix(label, " wk"); ok {
-		return group + " weekly"
+	for _, kind := range []string{"wk", "10080m"} {
+		if label == kind {
+			return "weekly"
+		}
+		if group, ok := strings.CutSuffix(label, " "+kind); ok {
+			return group + " weekly"
+		}
 	}
 	return label
 }
@@ -135,11 +137,7 @@ func PlanQuotaText(qs []usage.Quota, providers []string, tasks int, now time.Tim
 			if i >= 2 && left >= 20 {
 				continue
 			}
-			group, kind := "", win.Label
-			if split := strings.LastIndex(win.Label, " "); split >= 0 {
-				group, kind = win.Label[:split+1], win.Label[split+1:]
-			}
-			figure := fmt.Sprintf("%s%s%d%% %s", group, prefix, left, QuotaWindowName(kind))
+			figure := fmt.Sprintf("%s %s%d%% left", QuotaWindowName(win.Label), prefix, left)
 			if left < 20 {
 				figure += " (resets " + QuotaResetClock(win.ResetsAt, now) + ")"
 				lows = append(lows, provider+" "+QuotaWindowName(win.Label))
@@ -154,7 +152,7 @@ func PlanQuotaText(qs []usage.Quota, providers []string, tasks int, now time.Tim
 	}
 	text = fmt.Sprintf("Limits: %s — this plan has %d %s", strings.Join(parts, " · "), tasks, noun)
 	if len(lows) > 0 {
-		text += ". Below 20%: " + strings.Join(lows, ", ") + "."
+		text += ". Below 20% left: " + strings.Join(lows, ", ") + "."
 	}
 	return text, len(lows) > 0
 }

@@ -340,9 +340,9 @@ func (w *Workspace) observeChatInput(pane, provider, frame string) {
 	w.tmuxMu.Unlock()
 	content, composed := chatComposer(frame)
 	if composed && known && !clear {
-		w.dock.chatSlash.Store(typedMarshalCommand(content))
+		w.armChatSlash(pane, typedMarshalCommand(content))
 	} else {
-		w.dock.chatSlash.Store(false)
+		w.armChatSlash(pane, false)
 	}
 	noteOwnerTurn(pane, known && composed, clear, content, chatBusyNearPrompt(frame), time.Now())
 	if known && wait == chatWaitNone {

@@ -54,6 +54,8 @@ type nativeChatState struct {
 	provider         string
 	root             string
 	model            string
+	args             []string
+	historyPath      string
 	status           string
 	dir              *briefingDir
 	cleanup          func()
@@ -226,6 +228,11 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	if w.executionHost != nil {
 		if existing, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
 			sessionID := existing.SessionID()
+			if provider == "codex" && watch != nil {
+				if _, err := w.prepareChatHistoryWatch(root, watch, sessionID); err != nil {
+					w.RecordActivity("Marshal chat history: " + err.Error())
+				}
+			}
 			w.clearChatFailure()
 			w.attachNativeChat(existing, root, dir, watch, nil, loadNativeChatHistory(root, sessionID, 200), "Session "+shortID(sessionID)+" resumed.", false, provider)
 			w.notePendingNativeChat(existing)
@@ -331,7 +338,7 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	w.clearChatFailure()
 	// Nothing is sent on the person's behalf: the model's first turn is the
 	// answer to the first message they type.
-	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, false, provider)
+	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, false, append([]string{provider}, args...)...)
 	w.notePendingNativeChat(durable)
 	w.activateNativeProposalMCP(dir)
 	w.ensureMarshalDraftWatch(root, provider, runID)
@@ -370,10 +377,11 @@ func (w *Workspace) notePendingNativeChat(durable *chattransport.Durable) {
 }
 
 // attachNativeChat makes tr the docked chat and starts its pumps.
-func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, dir *briefingDir, watch *nativeHistoryWatch, cleanup func(), history []chat.Entry, note string, thinking bool, providers ...string) {
+func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, dir *briefingDir, watch *nativeHistoryWatch, cleanup func(), history []chat.Entry, note string, thinking bool, launch ...string) {
 	provider := "claude"
-	if len(providers) > 0 {
-		provider = providers[0]
+	var args []string
+	if len(launch) > 0 {
+		provider, args = launch[0], launch[1:]
 	}
 	pumps, cancel := context.WithCancel(context.Background())
 	instance := w.workspaceInstanceID()
@@ -388,6 +396,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.cleanup, w.chat.cancel, w.chat.watch = cleanup, cancel, watch
 	w.chat.asks = map[string]chattransport.PermissionAsk{}
 	w.chat.model, w.chat.status = "", "live"
+	w.chat.args, w.chat.historyPath = args, ""
 	w.chat.view = chat.View{}
 	for _, e := range history {
 		w.chat.view.Append(e)

@@ -501,6 +501,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		// (marshal_state_guard.go), whatever the execution rights.
 		args = denyMarshalStateFiles(provider, args)
 		args = marshalChatViewArgs(provider, root, args)
+		args = marshalChatUpdateArgs(provider, root, args)
 	}
 	args, briefingEnv, err := dir.launch(args)
 	briefingEnv = plannerCodexEnv(briefingEnv, plannerHome)

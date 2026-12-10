@@ -57,6 +57,8 @@ type launchState struct {
 	scan              projectScan
 	knowledgeProgress string
 	progress          launchProgress
+
+	openBoardAfterSetup bool
 	// pending holds afterLaunchCheck callbacks waiting for the check to
 	// finish ready; they run once then, and a later retry that turns ready
 	// runs any registered since.
@@ -64,6 +66,12 @@ type launchState struct {
 	// permissionNoted is set once opening's state-folder repair note is in
 	// Activity, so a retried check does not repeat it.
 	permissionNoted bool
+}
+
+// OpenBoardAfterSetup lets a newly set-up project reach the Board when
+// there is no provider to choose. The launcher sets it before Run.
+func (w *Workspace) OpenBoardAfterSetup() {
+	w.launch.openBoardAfterSetup = true
 }
 
 // noteLaunchStep marks one named startup check as completed and repaints the

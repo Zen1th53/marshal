@@ -54,7 +54,7 @@ func (s *MarshalService) carryManualKeptWork(ctx context.Context, runID string, 
 	}
 	saveAside := func(cause string) (marshal.Run, int64, error) {
 		_, _ = gitMarshal(ctx, dir, "merge", "--abort")
-		if err := commitKeptWork(ctx, dir, t.PlanTaskID); err != nil {
+		if err := commitKeptWork(ctx, dir, t.PlanTaskID, keptDeclaredFiles(t)); err != nil {
 			return run, rev, fmt.Errorf("task %s: its unfinished work could not be saved before starting again (%s): %w", t.PlanTaskID, cause, err)
 		}
 		tip, err := gitMarshal(ctx, dir, "rev-parse", "HEAD")
@@ -73,7 +73,7 @@ func (s *MarshalService) carryManualKeptWork(ctx context.Context, runID string, 
 		// An earlier carry already left a conflict for the worker.
 		return run, rev, nil
 	}
-	if err := commitKeptWork(ctx, dir, t.PlanTaskID); err != nil {
+	if err := commitKeptWork(ctx, dir, t.PlanTaskID, keptDeclaredFiles(t)); err != nil {
 		return run, rev, fmt.Errorf("task %s: its unfinished work could not be committed to carry it onto the merged work: %w", t.PlanTaskID, err)
 	}
 	if _, err := gitMarshal(ctx, dir, "merge", "--no-edit", "-m", "Marshal: bring the merged work into "+t.PlanTaskID, head); err != nil && !keptWorkMerging(ctx, dir) {
@@ -86,8 +86,29 @@ func (s *MarshalService) carryManualKeptWork(ctx context.Context, runID string, 
 	return run, rev + 1, nil
 }
 
+// keptDeclaredFiles are the files the task claims; an open-scope task claims
+// none (its Files is only a record of top-level names).
+func keptDeclaredFiles(t marshal.Task) []string {
+	if t.OpenScope {
+		return nil
+	}
+	return t.Files
+}
+
 // commitKeptWork commits whatever unfinished work dir holds on its branch.
-func commitKeptWork(ctx context.Context, dir, taskID string) error {
+//
+// Compiled executables a build left untracked outside the task's own files
+// are deleted, not committed.
+func commitKeptWork(ctx context.Context, dir, taskID string, declared []string) error {
+	if untracked, err := gitMarshalStdout(ctx, dir, "ls-files", "--others", "--exclude-standard", "-z"); err == nil {
+		var paths []string
+		for _, p := range strings.Split(untracked, "\x00") {
+			if p != "" {
+				paths = append(paths, p)
+			}
+		}
+		worktree.RemoveBuildOutputs(dir, worktree.BuildOutputs(dir, paths, declared))
+	}
 	status, err := gitMarshalStdout(ctx, dir, "status", "--porcelain=v1", "--untracked-files=all")
 	if err != nil || strings.TrimSpace(status) == "" {
 		return err

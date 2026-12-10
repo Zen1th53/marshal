@@ -1,0 +1,263 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/Zen1th53/marshal/internal/hostgit"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/redaction"
+)
+
+// buildGateTimeout bounds Marshal's own `go build` of a hand-in.
+var buildGateTimeout = 10 * time.Minute
+
+const buildGateLineLimit = 300
+
+// buildGateNetworkMarkers in a module-fetch line of the build's output mean
+// Go could not reach a module source (offline, proxy down): the build could
+// not be judged. Only lines that start with "go: " or contain a fetch URL
+// (Get "http...) are looked at, so a compile error is never read as this.
+var buildGateNetworkMarkers = []string{
+	"dial tcp", "no such host", "network is unreachable", "connection refused",
+	"connection reset", "i/o timeout", "tls handshake timeout", "proxyconnect",
+	"server misbehaving", "temporary failure in name resolution", "goproxy=off",
+	"module lookup disabled",
+}
+
+// moduleFetchLine is the masked first output line that shows Go could not
+// fetch a module, or "".
+func moduleFetchLine(output string) string {
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(raw)
+		lower := strings.ToLower(line)
+		if !strings.HasPrefix(lower, "go: ") && !strings.Contains(lower, "get \"http") && !strings.Contains(lower, "module lookup disabled") {
+			continue
+		}
+		for _, marker := range buildGateNetworkMarkers {
+			if strings.Contains(lower, marker) {
+				return firstBuildErrorLine(line)
+			}
+		}
+	}
+	return ""
+}
+
+// buildGateVerdict is the outcome of Marshal's compile gate on one commit.
+type buildGateVerdict struct {
+	// Refuse is the masked first error line: the hand-in does not compile
+	// (and the project built before the task).
+	Refuse string
+	// Note is a line that does not refuse the merge: "could not check that
+	// it compiles: <reason>" or the project did not build before either.
+	Note string
+	// Conclusive is true when the gate reached a verdict (pass, refuse, or
+	// the base was already broken); false when it could not check.
+	Conclusive bool
+}
+
+// buildOutcome is one `go build` run.
+type buildOutcome struct {
+	ok      bool
+	line    string // masked first error line when it failed
+	unclear string // why the build could not be judged ("" when it could)
+}
+
+// runGoBuild runs `go build -o /dev/null ./...` in dir with Go's defaults.
+func runGoBuild(ctx context.Context, dir string) buildOutcome {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		return buildOutcome{unclear: "the go tool was not found"}
+	}
+	runCtx, cancel := context.WithTimeout(ctx, buildGateTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, goBin, "build", "-o", "/dev/null", "./...")
+	cmd.Dir = dir
+	cmd.WaitDelay = 10 * time.Second
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err = cmd.Run()
+	if err == nil {
+		return buildOutcome{ok: true}
+	}
+	if ctx.Err() != nil {
+		return buildOutcome{unclear: "the build was cancelled before it finished"}
+	}
+	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+		return buildOutcome{unclear: "the build did not finish within " + strconv.Itoa(int(buildGateTimeout/time.Minute)) + " minutes"}
+	}
+	line := firstBuildErrorLine(out.String())
+	if fetch := moduleFetchLine(out.String()); fetch != "" {
+		return buildOutcome{unclear: fetch}
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		// The tool could not run at all; it is not the code's fault.
+		return buildOutcome{unclear: "the go tool could not run"}
+	}
+	if line == "" {
+		line = "go build failed"
+	}
+	return buildOutcome{line: line}
+}
+
+// commitGoMod reports whether the commit tracks a root go.mod (the project is
+// a Go project). An error means it could not be read: never "not Go".
+func (s *MarshalService) commitGoMod(ctx context.Context, commit string) (bool, error) {
+	if commit == "" {
+		return false, errors.New("no commit")
+	}
+	cmd, err := hostgit.Command(ctx, s.Repository, "ls-tree", "--name-only", commit, "--", "go.mod")
+	if err != nil {
+		return false, err
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(string(out)) == "go.mod", nil
+}
+
+// goBuildGate is Marshal's own compile gate on a hand-in, separate from the
+// task's check text: in a Go project (a tracked root go.mod) it runs
+// `go build -o /dev/null ./...` in dir (the task's worktree or a checkout of
+// its result), with Go's defaults. A build that fails is compared with the
+// base commit: it is refused only when the base builds.
+//
+// A build that could not be judged (no go tool, no network for a module,
+// cancellation, the timeout) is not a failure of the code: the verdict is a
+// non-conclusive "could not check that it compiles: <reason>" note, and the
+// owner may merge after seeing it.
+func (s *MarshalService) goBuildGate(ctx context.Context, dir, commit, base string) buildGateVerdict {
+	isGo, err := s.commitGoMod(ctx, commit)
+	if err != nil {
+		return unclearBuildVerdict("the project's files could not be read")
+	}
+	if !isGo {
+		return buildGateVerdict{Conclusive: true}
+	}
+	res := runGoBuild(ctx, dir)
+	if res.ok {
+		return buildGateVerdict{Conclusive: true}
+	}
+	if res.unclear != "" {
+		return unclearBuildVerdict(res.unclear)
+	}
+	if baseGo, baseErr := s.commitGoMod(ctx, base); baseErr == nil && !baseGo {
+		// The base was not a Go project: there is no earlier build to excuse it.
+		return buildGateVerdict{Refuse: res.line, Conclusive: true}
+	} else if baseErr != nil {
+		if base == "" {
+			return buildGateVerdict{Refuse: res.line, Conclusive: true}
+		}
+		return unclearBuildVerdict("the base of the task could not be read")
+	}
+	baseRes := s.buildCommit(ctx, base)
+	switch {
+	case baseRes.unclear != "":
+		return unclearBuildVerdict(baseRes.unclear)
+	case baseRes.ok:
+		return buildGateVerdict{Refuse: res.line, Conclusive: true}
+	}
+	return buildGateVerdict{Note: "the project did not build before this task either", Conclusive: true}
+}
+
+func unclearBuildVerdict(reason string) buildGateVerdict {
+	return buildGateVerdict{Note: "could not check that it compiles: " + reason}
+}
+
+// buildCommit builds a commit that is not checked out, in a scratch detached
+// worktree that is always removed.
+func (s *MarshalService) buildCommit(ctx context.Context, commit string) buildOutcome {
+	var res buildOutcome
+	err := s.withCommitCheckout(ctx, commit, func(dir string) { res = runGoBuild(ctx, dir) })
+	if err != nil {
+		return buildOutcome{unclear: "the project could not be checked out to build it"}
+	}
+	return res
+}
+
+// withCommitCheckout runs fn in a scratch detached worktree of commit under
+// the Marshal worktrees directory, then removes it (no branch is left).
+func (s *MarshalService) withCommitCheckout(ctx context.Context, commit string, fn func(dir string)) error {
+	if s.Worktrees == "" {
+		return errors.New("no worktrees directory")
+	}
+	if err := os.MkdirAll(s.Worktrees, 0o700); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp(s.Worktrees, "build-gate-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	if _, err := gitMarshal(ctx, s.Repository, "worktree", "add", "--detach", dir, commit); err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = gitMarshal(context.Background(), s.Repository, "worktree", "remove", "--force", dir)
+		_, _ = gitMarshal(context.Background(), s.Repository, "worktree", "prune")
+	}()
+	fn(dir)
+	return nil
+}
+
+// gateCommitVerdict is the gate on a commit that is not checked out.
+func (s *MarshalService) gateCommitVerdict(ctx context.Context, commit, base string) buildGateVerdict {
+	isGo, err := s.commitGoMod(ctx, commit)
+	if err != nil {
+		return unclearBuildVerdict("the project's files could not be read")
+	}
+	if !isGo {
+		return buildGateVerdict{Conclusive: true}
+	}
+	verdict := unclearBuildVerdict("the project could not be checked out to build it")
+	if err := s.withCommitCheckout(ctx, commit, func(dir string) { verdict = s.goBuildGate(ctx, dir, commit, base) }); err != nil {
+		return verdict
+	}
+	return verdict
+}
+
+// recordBuildGate writes a verdict onto the task for its result commit.
+func recordBuildGate(t *marshal.Task, v buildGateVerdict, commit string) {
+	t.BuildFailure, t.BuildFailureCommit, t.BuildGateCommit = "", "", ""
+	t.BuildNote, t.BuildNoteCommit = "", ""
+	if v.Refuse != "" {
+		t.BuildFailure, t.BuildFailureCommit = v.Refuse, commit
+	}
+	if v.Conclusive {
+		t.BuildGateCommit = commit
+	}
+	if v.Note != "" {
+		t.BuildNote, t.BuildNoteCommit = v.Note, commit
+	}
+}
+
+// firstBuildErrorLine is the first line of the compiler's output that is an
+// error: not the "# package" header or a download note.
+func firstBuildErrorLine(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.Join(strings.Fields(line), " ")
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "go: downloading ") {
+			continue
+		}
+		line = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+				return -1
+			}
+			return r
+		}, redaction.Private(line))
+		if r := []rune(line); len(r) > buildGateLineLimit {
+			line = string(r[:buildGateLineLimit]) + "…"
+		}
+		return line
+	}
+	return ""
+}

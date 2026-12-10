@@ -85,13 +85,30 @@ func workerLaunchFailureText(h *driver.Handle, handin marshal.HandIn) string {
 	if runErr != nil {
 		parts = append(parts, runErr.Error())
 	}
-	if out := strings.TrimSpace(obs.Output); obs.ExitCode != 0 && out != "" && len(out) <= 2048 {
+	// The detector reads the CLI's raw output; only what is stored and shown
+	// is masked. This text only pauses the task: marking the provider is the
+	// caller's own, narrower test (and codex needs `codex login status`).
+	raw, _ := h.RawOutput()
+	if out := strings.TrimSpace(raw); obs.ExitCode != 0 && out != "" && len(out) <= 2048 {
 		parts = append(parts, out)
 	}
 	return strings.Join(parts, "\n")
 }
 
+// workerFailureText is the worker's failure text as stored and shown: masked.
 func workerFailureText(err error, handin marshal.HandIn, h *driver.Handle) (string, bool) {
+	return workerFailureTextFrom(err, handin, h, false)
+}
+
+// workerDetectionText is the same text with the worker's output as the CLI
+// wrote it, for the sign-in and limit detectors only. It is never stored or
+// shown.
+func workerDetectionText(err error, handin marshal.HandIn, h *driver.Handle) string {
+	text, _ := workerFailureTextFrom(err, handin, h, true)
+	return text
+}
+
+func workerFailureTextFrom(err error, handin marshal.HandIn, h *driver.Handle, raw bool) (string, bool) {
 	var parts []string
 	failed := err != nil
 	if err != nil {
@@ -104,8 +121,12 @@ func workerFailureText(err error, handin marshal.HandIn, h *driver.Handle) (stri
 			if runErr != nil && (err == nil || runErr.Error() != err.Error()) {
 				parts = append(parts, runErr.Error())
 			}
-			if obs.Output != "" && !strings.Contains(strings.Join(parts, "\n"), obs.Output) {
-				parts = append(parts, obs.Output)
+			output := obs.Output
+			if raw {
+				output, _ = h.RawOutput()
+			}
+			if output != "" && !strings.Contains(strings.Join(parts, "\n"), output) {
+				parts = append(parts, output)
 			}
 		}
 	}
@@ -131,7 +152,9 @@ func workerSigninInstruction(provider string) string {
 	}
 }
 
-func (s *MarshalService) pauseWorkerAuth(ctx context.Context, runID, taskID, cause string) error {
+// pauseWorkerAuth pauses the task for sign-in. markProvider says whether the
+// provider itself is marked signed out; it is never fed from a worker's reply.
+func (s *MarshalService) pauseWorkerAuth(ctx context.Context, runID, taskID, cause string, markProvider bool) error {
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return err
@@ -141,7 +164,9 @@ func (s *MarshalService) pauseWorkerAuth(ctx context.Context, runID, taskID, cau
 		return model.ErrNotFound
 	}
 	t := &run.Tasks[i]
-	s.runtime.NoteProviderAuthFailure(t.Worker)
+	if markProvider {
+		s.runtime.NoteProviderAuthFailure(t.Worker)
+	}
 	reason := adapter.DiagnosticSummary(cause, 1000)
 	plain := fmt.Sprintf("%s is not signed in for workers: %s. %s", t.Worker, workerSigninInstruction(t.Worker), reason)
 	retireWorkerAuthLane(run, t)

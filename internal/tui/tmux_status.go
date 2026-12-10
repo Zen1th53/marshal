@@ -376,8 +376,8 @@ func ansiToTmux(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		if s[i] != 0x1b {
-			if s[i] == '#' {
-				b.WriteByte('#')
+			if s[i] == '#' || s[i] == '%' {
+				b.WriteByte(s[i])
 			}
 			b.WriteByte(s[i])
 			continue

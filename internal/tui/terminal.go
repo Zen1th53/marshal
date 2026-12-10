@@ -75,6 +75,9 @@ const (
 	// KeyMarshalPick is the private sequence a click on [m] in the docked
 	// chat's title row sends the Board (marshalPickSeq): open the picker.
 	KeyMarshalPick
+	// KeyMarshalSlash is the private sequence the chat pane's Enter sends the
+	// Board while its input holds a /marshal line (marshalSlashSeq).
+	KeyMarshalSlash
 	KeyUnknown
 )
 
@@ -534,6 +537,8 @@ func ParseNextKey(b []byte) (KeyEvent, int) {
 						return KeyEvent{Type: KeyF12, Raw: raw}, consumed
 					case "9001~":
 						return KeyEvent{Type: KeyMarshalPick, Raw: raw}, consumed
+					case "9002~":
+						return KeyEvent{Type: KeyMarshalSlash, Raw: raw}, consumed
 					default:
 						return KeyEvent{Type: KeyUnknown, Raw: raw}, consumed
 					}

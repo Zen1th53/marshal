@@ -109,7 +109,7 @@ func limitRows(q usage.Quota, read bool) []vm.LimitRow {
 			observed = q.AsOf
 		}
 		row := vm.LimitRow{Family: family, Window: usage.KindName(kind), PercentLeft: -1, ObservedAt: observed, Source: usage.SourceNotReported,
-			Label: win.Label, Duration: win.Duration}
+			Label: windowName(win.Label), Duration: win.Duration}
 		if win.Disabled {
 			row.Source = usage.ReasonDisabled
 		} else if q.Known && reportedLimitWindow(win) {

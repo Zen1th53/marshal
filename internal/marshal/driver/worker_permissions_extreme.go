@@ -50,7 +50,17 @@ func claudeWorkerArgs(r Request) []string {
 	var allow []string
 	for _, c := range r.Task.Checks {
 		if cmd := strings.TrimSpace(c.Command); cmd != "" {
-			allow = append(allow, "Bash("+cmd+")", "Bash("+cmd+":*)")
+			commands := []string{cmd}
+			if r.Manual {
+				// Every spelling of the check's program, like the test command.
+				home, _ := os.UserHomeDir()
+				if forms := marshal.WorkerTestCommandForms(cmd, home); len(forms) != 0 {
+					commands = append(commands, forms...)
+				}
+			}
+			for _, command := range commands {
+				allow = append(allow, "Bash("+command+")", "Bash("+command+":*)")
+			}
 		}
 	}
 	if r.WorkerTestCommand != "" {
@@ -69,12 +79,19 @@ func claudeWorkerArgs(r Request) []string {
 	for _, prefix := range workerBuildCommands {
 		allow = append(allow, "Bash("+prefix+":*)")
 	}
+	if r.Manual {
+		// Reading is limited to the worktree by path; a leading "//" marks an absolute path.
+		if tree := filepath.Clean(r.Worktree); filepath.IsAbs(tree) && filepath.Dir(tree) != tree {
+			allow = append(allow, "Read(/"+filepath.ToSlash(tree)+"/**)")
+		}
+		allow = append(allow, "Bash(pwd)")
+	}
 	allow = slices.Compact(allow)
 	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"allow": allow}})
 	return []string{"--settings", string(settings)}
 }
 
-const claudeWorkerNote = "Claude Code runs headlessly in acceptEdits mode. You may run the task's checks and the project's ordinary build and test commands (go test, go build, npm test, pytest, cargo test, make and the like) yourself, and you should run the task's checks before you finish. Other shell commands that need permission can be denied because nobody can approve them here. MARSHAL also runs the approved checks on your recorded result when checks are enabled. In your final reply, explain exactly what blocked you if you could not finish or made no changes. If a tool was denied, name the tool, what you tried to do, and what remains for the owner."
+const claudeWorkerNote = "Claude Code runs headlessly in acceptEdits mode. You may run the task's checks and the project's ordinary build and test commands (go test, go build, npm test, pytest, cargo test, make and the like) yourself, and you should run the task's checks before you finish. Build with the output sent to /dev/null (Go: go build -o /dev/null ./...) and never leave a build output in the worktree. Other shell commands that need permission can be denied because nobody can approve them here. MARSHAL also runs the approved checks on your recorded result when checks are enabled. In your final reply, explain exactly what blocked you if you could not finish or made no changes. If a tool was denied, name the tool, what you tried to do, and what remains for the owner."
 
 // codexWorkerArgs keeps Codex's workspace-write sandbox and makes the
 // build tools' own cache folders writable too, so a Go, npm, pip, uv or
@@ -212,4 +229,4 @@ func agyWorkerArgs(r Request) []string {
 	return []string{"--settings", string(settings)}
 }
 
-const agyWorkerNote = "Native agy headless execution: use file tools (view_file, replace_file_content, write_to_file) to inspect and edit the assigned files inside the runtime-assigned worktree. You may use run_command for the task's checks and the project's ordinary build and test commands (go test, go build, npm test, pytest, cargo test, make and the like), one plain command at a time without redirection or pipes, and you should run the task's checks before you finish. Other commands are denied because nobody can approve them here. Do not invoke ask_permission or ask_question, do not run startup routines or use MCP tools. Do not commit or push; MARSHAL records the file changes and also runs the acceptance commands after you finish."
+const agyWorkerNote = "Native agy headless execution: use file tools (view_file, replace_file_content, write_to_file) to inspect and edit the assigned files inside the runtime-assigned worktree. You may use run_command for the task's checks and the project's ordinary build and test commands (go test, go build, npm test, pytest, cargo test, make and the like), one plain command at a time without redirection or pipes (build with the output sent to /dev/null, for Go go build -o /dev/null ./..., and never leave a build output in the worktree), and you should run the task's checks before you finish. Other commands are denied because nobody can approve them here. Do not invoke ask_permission or ask_question, do not run startup routines or use MCP tools. Do not commit or push; MARSHAL records the file changes and also runs the acceptance commands after you finish."

@@ -461,6 +461,18 @@ func providerInstallHint(id string) string {
 	return spec.InstallHint
 }
 
+func providerNotInstalledDetail(id, label string) string {
+	hint := providerInstallHint(id)
+	switch {
+	case hint == "":
+		return label + " CLI is not installed; install it from its own install page to use it"
+	case strings.HasPrefix(hint, "https://"), strings.HasPrefix(hint, "http://"):
+		return label + " CLI is not installed; install it from " + hint + " to use it"
+	default:
+		return label + " CLI is not installed; install it with " + hint
+	}
+}
+
 func probeMCP(_ context.Context, _ string, add func(Result)) {
 	states := mcp.CheckProviderStates(nil)
 	parts := make([]string, 0, len(states))
@@ -476,7 +488,7 @@ func probeMCP(_ context.Context, _ string, add func(Result)) {
 func probeCodex(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("codex")
 	if err != nil {
-		add(Result{Name: "codex", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Codex execution unavailable", Detail: "Codex CLI is not installed; install it with " + providerInstallHint("codex")})
+		add(Result{Name: "codex", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Codex execution unavailable", Detail: providerNotInstalledDetail("codex", "Codex")})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -501,11 +513,7 @@ func probeCodex(ctx context.Context, lookup func(string) (string, error), run fu
 func probeOpenCode(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("opencode")
 	if err != nil {
-		detail := "OpenCode CLI is not installed; install it from OpenCode's own install page to use it"
-		if hint := providerInstallHint("opencode"); hint != "" {
-			detail = "OpenCode CLI is not installed; install it from " + hint + " to use it"
-		}
-		add(Result{Name: "opencode", Verdict: NotInstalled, Method: "PATH lookup", Capability: "OpenCode execution unavailable", Detail: detail})
+		add(Result{Name: "opencode", Verdict: NotInstalled, Method: "PATH lookup", Capability: "OpenCode execution unavailable", Detail: providerNotInstalledDetail("opencode", "OpenCode")})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -546,7 +554,7 @@ func probeOllama(ctx context.Context, lookup func(string) (string, error), run f
 func probeAgy(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("agy")
 	if err != nil {
-		add(Result{Name: "agy", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Antigravity execution optional", Detail: "Antigravity CLI is not installed; install it from its own install page to use it"})
+		add(Result{Name: "agy", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Antigravity execution optional", Detail: providerNotInstalledDetail("agy", "Antigravity")})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -560,7 +568,7 @@ func probeAgy(ctx context.Context, lookup func(string) (string, error), run func
 func probeClaude(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
 	binary, err := lookup("claude")
 	if err != nil {
-		add(Result{Name: "claude", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Claude execution optional", Detail: "Claude CLI is not installed; install it from its own install page to use it"})
+		add(Result{Name: "claude", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Claude execution optional", Detail: providerNotInstalledDetail("claude", "Claude")})
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")

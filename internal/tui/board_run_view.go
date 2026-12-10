@@ -370,6 +370,8 @@ func (v boardVisual) stageItem(s vm.Stage) string {
 		return v.fg("done", pick("✓", "v")) + " " + name
 	case "skipped":
 		return v.fg("dim", pick("–", "-")+" "+name)
+	case "cancelled":
+		return v.fg("waiting", name)
 	case "current":
 		return v.bold(v.fg("accent", pick("▸", ">")+" "+name))
 	}
@@ -464,6 +466,12 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		out = append(out, pageLine{id: "task:" + t.ID, text: joinDot(t.ID, t.State, t.Title), fill: func(w int) []string {
 			return v.taskRows(t, now, idW, stW, w)
 		}})
+	}
+	for _, run := range b.EarlierRuns {
+		out = append(out, pageLine{
+			id:   "earlier-run:" + run.ID,
+			text: joinDot("Earlier run "+run.ID, countOf(len(run.Tasks), "task"), "Enter to view"),
+		})
 	}
 	return out
 }
@@ -811,7 +819,7 @@ func (v boardVisual) marshalItems(m vm.Marshal) []string {
 	} else {
 		wk = "weekly " + v.pctTone(fmt.Sprintf("%d%% left", m.WeeklyPct), m.WeeklyPct)
 	}
-	return []string{m.Provider, m.Model, m.Effort, ctx, h5, wk}
+	return []string{m.Provider, marshalModelWords(m.Model, m.ModelDefault), m.Effort, ctx, h5, wk}
 }
 
 // marshalLine is the Marshal's identity, context and quota.
@@ -1122,7 +1130,7 @@ func hostText(s vm.System) string {
 	if s.TempC >= 0 {
 		temp = fmt.Sprintf("%d°C", s.TempC)
 	}
-	parts := []string{fmt.Sprintf("cpu %d%% · memory %d%% · disk %d%% · %s (2)", s.CPUPct, s.MemPct, s.DiskPct, temp)}
+	parts := []string{fmt.Sprintf("cpu %s · memory %s · disk %s · %s (2)", hostPercent(s.CPUPct), hostPercent(s.MemPct), hostPercent(s.DiskPct), temp)}
 	if s.ThermalGuard {
 		g := "thermal guard"
 		if s.ThermalCap > 0 {
@@ -1142,6 +1150,13 @@ func hostText(s vm.System) string {
 	return strings.Join(parts, " · ")
 }
 
+func hostPercent(pct int) string {
+	if pct < 0 {
+		return "n/a"
+	}
+	return fmt.Sprintf("%d%%", pct)
+}
+
 // hostAbnormal is the home's host line, "" while the host, the update and
 // MCP need nothing.
 func hostAbnormal(s vm.System) string {
@@ -1157,7 +1172,7 @@ func hostAbnormal(s vm.System) string {
 		parts = append(parts, fmt.Sprintf("lanes capped at %d", s.ThermalCap))
 	}
 	if s.LowDisk && !strings.Contains(notice, "disk") {
-		parts = append(parts, fmt.Sprintf("low disk %d%%", s.DiskPct))
+		parts = append(parts, "low disk "+hostPercent(s.DiskPct))
 	}
 	if s.UpdateAvailable != "" {
 		parts = append(parts, "update "+s.UpdateAvailable+" (F10)")
@@ -1262,9 +1277,10 @@ func (v boardVisual) homeMarshal(m vm.Marshal) string {
 		if m.LimitsStale {
 			prefix = "~"
 		}
-		return w + " " + v.pctTone(fmt.Sprintf("%s%d%%", prefix, p), p)
+		return w + " " + v.pctTone(fmt.Sprintf("%s%d%% left", prefix, p), p)
 	}
-	return v.joinItems(nonEmpty(strings.TrimSpace(m.Provider+" "+m.Model+" "+m.Effort), ctx, quota("5h", m.Limit5hPct), quota("weekly", m.WeeklyPct)))
+	model := marshalModelWords(m.Model, m.ModelDefault)
+	return v.joinItems(nonEmpty(strings.Join(nonEmpty(m.Provider, model, m.Effort), " "), ctx, quota("5h", m.Limit5hPct), quota("weekly", m.WeeklyPct)))
 }
 
 // nonEmpty is the parts that are not blank.
@@ -1461,6 +1477,16 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 	kind, id, _ := strings.Cut(sel, ":")
 	var lines []string
 	switch kind {
+	case "earlier-run":
+		i := slices.IndexFunc(b.EarlierRuns, func(run vm.RunTasks) bool { return run.ID == id })
+		if i < 0 {
+			return ""
+		}
+		run := b.EarlierRuns[i]
+		lines = append(lines, "Earlier run "+run.ID)
+		for _, task := range run.Tasks {
+			lines = append(lines, joinDot(task.ID, task.State, task.Title))
+		}
 	case "task":
 		i := slices.IndexFunc(b.Tasks, func(t vm.Task) bool { return t.ID == id })
 		if i < 0 {

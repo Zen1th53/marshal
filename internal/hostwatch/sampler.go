@@ -30,6 +30,8 @@ type Sampler struct {
 	gpuMu   sync.Mutex
 	gpuAt   time.Time
 	gpuLast []GPUSample
+
+	platform platformSampler
 }
 
 // NewSampler creates a Sampler configured with system defaults.
@@ -37,7 +39,7 @@ func NewSampler() *Sampler {
 	return &Sampler{
 		SysRoot:    "/sys",
 		ProcRoot:   "/proc",
-		DiskMounts: []string{"/"},
+		DiskMounts: []string{defaultDiskMount()},
 	}
 }
 
@@ -80,9 +82,12 @@ func (s *Sampler) Read(ctx context.Context) (Sample, error) {
 	// 6. Memory & pressure
 	s.readMemInfo(procRoot, &sample)
 	s.readPressure(procRoot, &sample)
-
 	// 7. Disk statfs
 	s.readDiskMounts(&sample)
+
+	if procRoot == "/proc" && sysRoot == "/sys" && s.platform.read(ctx, &sample) {
+		return sample, nil
+	}
 
 	// 8. Network stats
 	if s.NetInterface != "" {

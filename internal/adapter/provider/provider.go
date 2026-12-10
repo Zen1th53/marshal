@@ -61,9 +61,9 @@ type Spec struct {
 
 var specs = []Spec{
 	{ID: "codex", Name: "Codex", Binary: "codex", InstallHint: "npm i -g @openai/codex", Harness: "codex", StateEnv: "CODEX_HOME", StateDefault: ".codex", HistorySubdir: "sessions", CredentialsFile: "auth.json"},
-	{ID: "claude", Name: "Claude", Binary: "claude", Harness: "claude-code", StateEnv: "CLAUDE_CONFIG_DIR", StateDefault: ".claude", HistorySubdir: "projects", CredentialsFile: ".credentials.json"},
+	{ID: "claude", Name: "Claude", Binary: "claude", InstallHint: "curl -fsSL https://claude.ai/install.sh | bash", Harness: "claude-code", StateEnv: "CLAUDE_CONFIG_DIR", StateDefault: ".claude", HistorySubdir: "projects", CredentialsFile: ".credentials.json"},
 	{ID: "opencode", Name: "OpenCode", Binary: "opencode", InstallHint: "https://opencode.ai", Harness: "opencode", StateEnv: "XDG_DATA_HOME", StateEnvSubdir: "opencode", StateDefault: filepath.Join(".local", "share", "opencode")},
-	{ID: "agy", Name: "Antigravity", Binary: "agy", Harness: "antigravity", Aliases: []string{"antigravity"}, StateDefault: filepath.Join(".gemini", "antigravity-cli"), CredentialsFile: "antigravity-oauth-token"},
+	{ID: "agy", Name: "Antigravity", Binary: "agy", InstallHint: "https://antigravity.google", Harness: "antigravity", Aliases: []string{"antigravity"}, StateDefault: filepath.Join(".gemini", "antigravity-cli"), CredentialsFile: "antigravity-oauth-token"},
 }
 
 // All is every registered provider, in the order they are named to the

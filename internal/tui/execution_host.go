@@ -60,6 +60,15 @@ func (w *Workspace) AttachExecutionClient(client control.Client) {
 
 func (w *Workspace) watchExecutionClient(client control.Client) {
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		detached := w.executionHost == nil
+		if detached {
+			defer func() {
+				if watcher := w.hostWatch.Load(); watcher != nil {
+					watcher.guard.stop()
+					watcher.wg.Wait()
+				}
+			}()
+		}
 		cursor := control.Cursor{}
 		completed := ""
 		for ctx.Err() == nil {
@@ -73,8 +82,18 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 					continue
 				}
 			}
+			reconcileHost := true
 			for event := range sub.Events() {
 				cursor = event.Cursor
+				if event.Kind == control.ObservationPublished {
+					if detached && event.Observation != nil && event.Observation.Host != nil && w.hostWatch.Load() != nil {
+						w.applyObservation(ctx, *event.Observation, reconcileHost)
+						if !event.Observation.Host.Sample.At.IsZero() {
+							reconcileHost = false
+						}
+					}
+					continue
+				}
 				if event.TargetID == "goal" || event.Kind == control.ResyncRequired {
 					if snapshot, err := client.Snapshot(ctx, control.ActiveGoal{SessionID: w.sessionID}); err == nil {
 						w.mu.Lock()

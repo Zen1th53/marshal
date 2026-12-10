@@ -65,21 +65,22 @@ type v2Repo struct {
 
 // v2Probe is one off-paint reading.
 type v2Probe struct {
-	SettingsView settingscatalog.Snapshot
-	Lead         string
-	Installed    map[string]bool
-	Settings     marshal.Settings
-	HasSettings  bool
-	Repo         v2Repo
-	PlatformOK   bool
-	Platform     string
-	PlatformWhy  string
-	Browser      bool
-	BrowserWhy   string
-	TelemetryOn  bool
-	Told         bool
-	Session      usage.Session
-	HasSession   bool
+	SettingsView      settingscatalog.Snapshot
+	Lead              string
+	Installed         map[string]bool
+	Settings          marshal.Settings
+	HasSettings       bool
+	Repo              v2Repo
+	PlatformOK        bool
+	Platform          string
+	PlatformWhy       string
+	Browser           bool
+	BrowserWhy        string
+	TelemetryOn       bool
+	Told              bool
+	Session           usage.Session
+	HasSession        bool
+	CodexModelDefault bool
 }
 
 // v2ProbeInput is what a probe reads besides the workspace's own state.
@@ -138,7 +139,7 @@ func (w *Workspace) v2LiveChat() v2Chat {
 	}
 	w.chat.mu.Lock()
 	if w.chat.tr != nil {
-		c = v2Chat{Live: true, Provider: canonicalNeutralProvider(w.chat.provider), Model: w.chat.model}
+		c = v2Chat{Live: true, Provider: canonicalNeutralProvider(w.chat.provider), Model: w.chat.model, Args: slices.Clone(w.chat.args), History: w.chat.historyPath}
 	}
 	w.chat.mu.Unlock()
 	return c
@@ -153,6 +154,9 @@ func (w *Workspace) v2MarshalSnapshot(now time.Time, chat v2Chat) (p v2Probe, pr
 	s := &w.v2m
 	s.mu.Lock()
 	p, probed = s.probe, !s.at.IsZero()
+	if s.key != key {
+		p.Session, p.HasSession = usage.Session{}, false
+	}
 	signedOut, current = make(map[string]string, len(s.signedOut)), cloneStrings(s.current)
 	for key, reason := range s.signedOut {
 		if provider, active := currentAuthProvider(key); active {
@@ -244,7 +248,8 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 		} else {
 			// The Marshal's own model and effort are shown for the
 			// provider that is the Marshal now (marshal_own_model.go).
-			describeOwnRowsForWeb(w, ctx, &p.SettingsView)
+			own := describeOwnRowsForWeb(w, ctx, &p.SettingsView)
+			p.CodexModelDefault = own.provider == "codex" && !own.unread && own.model == "" && own.prefModel == ""
 		}
 	}
 	s := &w.v2m

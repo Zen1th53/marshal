@@ -1165,6 +1165,13 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// waits out keySettle, or a question a key asked, sees that another
 	// key came (board_typing.go).
 	w.countKey(event)
+	// Enter in the chat while its input holds a /marshal line (chat_slash.go):
+	// no overlay or view may swallow it, or that Enter would do nothing.
+	if event.Type == KeyMarshalSlash {
+		w.submitChatSlash(ctx)
+		w.renderFullView()
+		return false
+	}
 	if took, exit := w.handleQuitAskKey(ctx, event); took {
 		if exit {
 			w.clearTerminal()
@@ -2767,9 +2774,7 @@ func (w *Workspace) vitalsRow(th *Theme, cols int) string {
 	w.mu.RUnlock()
 	v := boardVisual{theme: th, now: time.Now()}
 	w.fillVitals(&v, state)
-	if state.Marshal != nil {
-		v.board = state.Marshal.Board
-	}
+	v.board = w.boardWithLiveReviews(w.workFlowPanel(state))
 	return v.render(layout.Pane{ID: layout.Vitals, Rect: layout.Rect{W: cols, H: 1}})[0]
 }
 

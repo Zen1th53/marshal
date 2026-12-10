@@ -91,13 +91,14 @@ func manualOtherTasksOpen(run marshal.Run, taskID string) bool {
 	return false
 }
 
-// manualMergeEffect says in words what merging taskID does now: it puts the
-// work on the owner's branch only for the run's last task.
+const ManualMergeAction = "merge it to put it on your branch"
+
+// manualMergeEffect names the action and says when a multi-task run delivers.
 func manualMergeEffect(run marshal.Run, taskID string) string {
 	if manualOtherTasksOpen(run, taskID) {
-		return "merge it into the run's integration branch"
+		return ManualMergeAction + " (the integration branch is delivered after the last task is merged)"
 	}
-	return "put it on your branch, merge it"
+	return ManualMergeAction
 }
 
 // manualIntegratedWhere is the sentence after a merge that did not deliver:

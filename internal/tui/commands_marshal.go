@@ -609,6 +609,25 @@ func marshalRoleBriefingNoWorker(failed []string, settings marshal.Settings) (st
 	return strings.Replace(brief, noWorkerLine, noWorkerLine+"  What Marshal already tried: "+strings.Join(failed, "; ")+". Ask the owner exactly one question: which installed tool should build (they sign in to it first if it says not signed in; they can also run /harness verify <provider> <model>). Do not hold the plan for anything else.\n", 1), nil
 }
 
+// marshalOwnerTreeLine keeps the Marshal's own look at the project from
+// leaving files in the owner's working tree.
+const marshalOwnerTreeLine = "- Anything you run to look at the project writes nothing into the owner's working tree. For Go build with `go build -o /dev/null ./...` or run `go vet ./...`; never a bare `go build`, which leaves a binary there. Send any other build output outside the project folder.\n"
+
+// scopeRefusedFile names the file in a build refused with "out of scope file:
+// X; ..." and is "" for any other reason.
+func scopeRefusedFile(reason string) string {
+	_, rest, ok := strings.Cut(reason, "out of scope file: ")
+	if !ok {
+		return ""
+	}
+	file, _, _ := strings.Cut(rest, ";")
+	file = strings.TrimSpace(file)
+	if strings.ContainsAny(file, " \t\n") {
+		return ""
+	}
+	return file
+}
+
 const noWorkerLine = "- No worker is ready for assignments. Continue requirements and architecture planning. Ask the owner to set up a worker. The owner can verify one with /harness verify <provider> <model> and reopen the Marshal chat to refresh the list.\n"
 
 func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, error) {
@@ -621,7 +640,11 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 	// Delivering it once, at the end, keeps that order and saves its ~9 KiB.
 	protocol = strings.TrimSuffix(protocol, buildRoleAuthority)
 	if settings.EffectiveWorkMode() == marshal.WorkModeManual {
-		return constitution.ManualPlanningProtocol()
+		manual, err := constitution.ManualPlanningProtocol()
+		if err != nil {
+			return "", err
+		}
+		return manual + "\n" + marshalOwnerTreeLine, nil
 	}
 	workerList := noWorkerLine
 	if len(workers) != 0 {
@@ -646,6 +669,8 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		runAuthority.goal+
 		"- "+app.MarshalTaskDecomposition+"\n"+
 		"- "+app.MarshalCheckContract+"\n"+
+		"- "+app.MarshalOrderCheckBuild+"\n"+
+		marshalOwnerTreeLine+
 		"- A worker sees only its own brief (task, note, approved requirements), never this conversation: make each task self-contained, name where the relevant code lives and the contract it keeps, and use the project's own build, test and lint commands as its checks.\n"+
 		"- Architecture submissions revise the one project contract. Keep every existing component or mark it removed:true, describe every connection's carries, and map each requirement to a component; the first submission covers the whole project.\n"+
 		"- Write the plan pack to "+app.MarshalPackRelativePath+"/: REQUIREMENTS.md, 00_INDEX.md and tasks/<id>.md for every task id, each a non-empty Markdown file of at most 64 KiB. The runtime refuses a draft whose pack is missing a note or has a note for no task. A governed worker's worktree has no copy of the pack: the runtime delivers its own tasks/<id>.md text inside a brief of at most 4 KiB and refuses a draft whose governed task note does not fit, so keep each such note under 3.5 KiB and name in it every path the worker must write.\n"+

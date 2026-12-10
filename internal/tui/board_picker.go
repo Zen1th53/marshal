@@ -299,9 +299,8 @@ func familyOf(q usage.Quota, modelID string) string {
 
 // decideMarshalPicker decides whether the launch picker opens. It returns true
 // when it does; the caller then holds the chat-start callbacks until
-// confirmPicker releases them. When it returns false it has already settled the
-// provider (a returning owner's saved one, or the single candidate it saved),
-// and the chat may start.
+// confirmPicker releases them. When it returns false, any pending callbacks
+// can run.
 func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	root := w.providerRoot()
 	cands := w.marshalCandidates(ctx)
@@ -329,6 +328,11 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 		}
 	}
 	if len(cands) == 0 {
+		if editionExtreme && w.launch.openBoardAfterSetup {
+			w.closePicker()
+			w.dropLaunchPending()
+			return false
+		}
 		// Nothing is installed: no provider is named, whatever the saved or
 		// startup one was; the screen says what to install.
 		w.openPicker(nil, 0, "")

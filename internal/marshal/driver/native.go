@@ -369,6 +369,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		}
 		stdoutText := stdout.String()
 		stderrText := stderr.String()
+		rawStderrText := stderrText
 		observedStdout := stdoutText
 		if manual {
 			// Masked before h.observed is set: Outcome never shows raw output.
@@ -418,6 +419,20 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		if streamErr != nil {
 			output = streamErr.Error()
 			err = errors.Join(err, streamErr)
+		}
+		// The detectors read the CLI's output as it was written; only what is
+		// stored and shown is masked.
+		h.rawOutput = bound(stdoutText) + rawStderrText
+		if manualAgy || streamErr != nil {
+			h.rawOutput = output
+		}
+		if n.Provider == "claude" && code != 0 {
+			// Only the CLI's own final result event counts: never assistant
+			// text or tool output.
+			if text := claudeSignInResult([]byte(stdoutText)); text != "" {
+				h.signInErr = errors.New(redaction.Private(text))
+				err = errors.Join(err, h.signInErr)
+			}
 		}
 		h.observed = marshal.CommandRecord{Command: command, ExitCode: code, Output: output}
 		h.runErr = err
@@ -499,6 +514,10 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	var streamErr *opencodecli.StreamError
 	if errors.As(h.runErr, &streamErr) {
 		err = errors.Join(err, h.runErr)
+	}
+	if h.signInErr != nil {
+		// The CLI's own final error result: it said it is not signed in.
+		err = errors.Join(err, h.signInErr)
 	}
 	if h.testRulesErr != nil {
 		err = errors.Join(err, h.testRulesErr)
@@ -605,6 +624,51 @@ func (n Native) Cancel(h *Handle) error {
 // not JSON are skipped: a stream is a claim, not a contract. Each line is
 // parsed on its own, so one overlong or malformed record never hides the
 // records after it.
+// claudeSignInResult is the text of the stream's final result event when that
+// event is the Claude CLI's own error saying it is not signed in, else "".
+func claudeSignInResult(stream []byte) string {
+	var last map[string]any
+	note := func(event map[string]any) {
+		if event["type"] == "result" {
+			last = event
+		}
+	}
+	// --output-format json may print one array of every event.
+	var array []map[string]any
+	if json.Unmarshal(bytes.TrimSpace(stream), &array) == nil {
+		for _, event := range array {
+			note(event)
+		}
+	} else {
+		eachJSON(stream, note)
+	}
+	if last == nil {
+		return ""
+	}
+	if isErr, _ := last["is_error"].(bool); !isErr {
+		return ""
+	}
+	text, _ := last["result"].(string)
+	text = strings.TrimSpace(text)
+	lower := strings.ToLower(text)
+	if len(text) > 512 {
+		return ""
+	}
+	// The CLI's own sign-in sentence starts the result; prose that merely
+	// mentions it does not count.
+	for _, prefix := range []string{"not logged in", "invalid api key"} {
+		if strings.HasPrefix(lower, prefix) {
+			return text
+		}
+	}
+	return ""
+}
+
+// ClaudeSignInResult is claudeSignInResult for callers outside the driver: the
+// text of the Claude CLI's own final is_error result when it is a sign-in
+// sentence, else "".
+func ClaudeSignInResult(stream []byte) string { return claudeSignInResult(stream) }
+
 func eachJSON(stream []byte, fn func(map[string]any)) {
 	for len(stream) > 0 {
 		line := stream

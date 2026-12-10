@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/doctor"
@@ -30,6 +31,19 @@ func (w *Workspace) collectV2Marshal(b *vm.Board) {
 	}
 	in := w.v2MarshalInput(now)
 	b.Marshal = buildV2Marshal(in)
+	if b.Marshal.Provider != "" {
+		quotas, _ := w.displayUsageQuotas(now)
+		q, _ := quotaForDisplay(quotas, b.Marshal.Provider, now)
+		q = providerRowQuota(q, in.providerRowModel(b.Marshal.Provider))
+		if b.Marshal.Limit5hPct < 0 {
+			b.Marshal.Limit5hPct = lastWindowLeft(q, "5h", now)
+			b.Marshal.LimitsStale = b.Marshal.LimitsStale || b.Marshal.Limit5hPct >= 0
+		}
+		if b.Marshal.WeeklyPct < 0 {
+			b.Marshal.WeeklyPct = lastWindowLeft(q, "weekly", now)
+			b.Marshal.LimitsStale = b.Marshal.LimitsStale || b.Marshal.WeeklyPct >= 0
+		}
+	}
 	b.Workers = buildV2Workers(in)
 	b.Limits = buildV2Limits(in)
 	b.Ready = buildV2Ready(in)
@@ -162,12 +176,38 @@ func (in v2MarshalIn) liveSession() usage.Session {
 	return in.Probe.Session
 }
 
-// marshalModel is the model the Marshal runs on, as the top bar names it
-// ("Opus 5.5"): the live session's, the chat's arguments or its own record,
-// before the chat runs the model its harness was verified on, then what the
-// usage reading or the provider CLI said.
+// marshalModel is the displayed model. A running Codex chat uses its own
+// rollout or native report; the harness and quota can reflect another session.
 func (in v2MarshalIn) marshalModel(prov string) string {
+	if prov == "codex" && in.Chat.Live {
+		for _, id := range []string{in.liveSession().Model, in.Chat.Model} {
+			if id != "" && !internalReviewModel(id) {
+				return v2ModelName(prov, id)
+			}
+		}
+		return ""
+	}
 	return v2ModelName(prov, in.marshalModelID(prov))
+}
+
+func (in v2MarshalIn) marshalModelDefault(prov string) bool {
+	return prov == "codex" && in.Chat.Live && in.Probe.CodexModelDefault &&
+		!argsNameModel(in.Chat.Args) && !codexArgsHave(in.Chat.Args, "-p", "--profile") &&
+		!codexConfigOverrides(in.Chat.Args, "model")
+}
+
+func (in v2MarshalIn) marshalModelLabel(prov string) string {
+	return marshalModelWords(in.marshalModel(prov), in.marshalModelDefault(prov))
+}
+
+func marshalModelWords(model string, defaulted bool) string {
+	if !defaulted {
+		return model
+	}
+	if model == "" {
+		return "Codex default (model unknown)"
+	}
+	return model + " (default)"
 }
 
 func (in v2MarshalIn) marshalModelID(prov string) string {
@@ -251,7 +291,8 @@ func windowLeft(q usage.Quota, suffix string, now time.Time) (int, usage.Window)
 		return -1, at
 	}
 	for _, win := range q.Windows {
-		if !win.ResetsAt.After(now) || !strings.HasSuffix(win.Label, suffix) {
+		_, kind := usage.SplitLabel(win.Label)
+		if !win.ResetsAt.After(now) || usage.KindName(kind) != usage.KindName(suffix) {
 			continue
 		}
 		if pct := usageLeft(win); left < 0 || pct < left {
@@ -259,6 +300,21 @@ func windowLeft(q usage.Quota, suffix string, now time.Time) (int, usage.Window)
 		}
 	}
 	return left, at
+}
+
+func lastWindowLeft(q usage.Quota, window string, now time.Time) int {
+	var best usage.Window
+	for _, win := range q.Windows {
+		_, kind := usage.SplitLabel(win.Label)
+		if reportedLimitWindow(win) && win.LeftPercent > 0 && now.Sub(win.ResetsAt) < usage.FreshFor &&
+			usage.KindName(kind) == window && (!best.Known() || tighterLimit(win, best, now)) {
+			best = win
+		}
+	}
+	if best.Known() {
+		return usageLeft(best)
+	}
+	return -1
 }
 
 // buildV2Marshal is the Marshal pane and the top bar's Marshal segment.
@@ -275,6 +331,7 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 	q, _ := in.quota(prov)
 	q = providerRowQuota(q, in.providerRowModel(prov))
 	m.Model = in.marshalModel(prov)
+	m.ModelDefault = in.marshalModelDefault(prov)
 	m.Effort = firstNonEmpty(session.Effort, chatEffortArg(in.Chat.Args))
 	if session.ContextUsed > 0 {
 		m.ContextUsed = session.ContextUsed
@@ -494,7 +551,7 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 		}
 		if p.Left >= 0 {
 			if p.State != "limit" {
-				row.Detail = joinDot(row.Detail, p.Window.Label)
+				row.Detail = joinDot(row.Detail, windowName(p.Window.Label))
 			}
 			if p.Left <= 30 && (row.TagTone == vm.ToneOK || row.TagTone == vm.ToneMuted) {
 				row.TagTone = vm.ToneWarn
@@ -654,7 +711,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 	} else {
 		p := in.marshalSide(prov)
 		name := prov
-		if model := buildV2Marshal(in).Model; model != "" {
+		if model := in.marshalModelLabel(prov); model != "" {
 			name += " · " + model
 		}
 		switch p.State {
@@ -663,7 +720,11 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		case "ready":
 			add(vm.Check{Mark: "ok", Label: "Marshal", Text: name + " · signed in", Tag: "ready"})
 		case "not installed":
-			add(vm.Check{Mark: "bad", Label: "Marshal", Text: prov + " is not installed", Tag: "install", Hint: "put " + prov + " on PATH, or m picks another provider"})
+			hint := "put " + prov + " on PATH, or m picks another provider"
+			if spec, ok := providerspec.Lookup(prov); ok && spec.InstallHint != "" {
+				hint = "install " + prov + ": " + spec.InstallHint + " · or m picks another provider"
+			}
+			add(vm.Check{Mark: "bad", Label: "Marshal", Text: prov + " is not installed", Tag: "install", Hint: hint})
 		case "not signed in":
 			add(vm.Check{Mark: "warn", Label: "Marshal", Text: prov + " is installed but not signed in", Tag: "action", Hint: signInHint(prov)})
 		case "limit":
@@ -700,7 +761,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		case p.State == "unchecked":
 			add(vm.Check{Mark: "warn", Label: "Workers", Text: name + " is installed, not checked yet", Tag: "check", Hint: "v checks it (one model call)"})
 		case wk >= 0 && wk <= 30:
-			text := fmt.Sprintf("%s signed in · weekly %d%%", name, wk)
+			text := fmt.Sprintf("%s signed in · weekly %d%% left", name, wk)
 			if !wkWin.ResetsAt.IsZero() {
 				text += " · resets " + resetClock(wkWin.ResetsAt, in.Now)
 			}
@@ -713,7 +774,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		return v2Count(r, in, limits, globalCap)
 	}
 	if installed == 0 {
-		add(vm.Check{Mark: "bad", Label: "Workers", Text: "no provider CLI is installed", Tag: "install", Hint: "install claude, codex, agy or opencode, then wait a moment: this page checks again by itself"})
+		add(vm.Check{Mark: "bad", Label: "Workers", Text: "no provider CLI is installed", Tag: "install", Hint: providerInstallListHint() + " · then wait a moment: this page checks again by itself"})
 	}
 
 	// Platform: the confinement refusal a worker would stop on.
@@ -753,6 +814,21 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		add(vm.Check{Mark: "ok", Label: "Browser", Text: "no display: links are shown on the Board", Tag: "ready"})
 	}
 	return v2Count(r, in, limits, globalCap)
+}
+
+// providerInstallListHint lists every supported provider CLI with its install
+// hint from the provider table, for the Readiness install row.
+func providerInstallListHint() string {
+	specs := providerspec.All()
+	parts := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		if spec.InstallHint != "" {
+			parts = append(parts, spec.Binary+": "+spec.InstallHint)
+		} else {
+			parts = append(parts, spec.Binary)
+		}
+	}
+	return "install one: " + strings.Join(parts, " · ")
 }
 
 // v2Count finishes the checklist: the counts, telemetry and defaults.

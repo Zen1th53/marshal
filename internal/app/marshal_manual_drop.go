@@ -2,20 +2,25 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectknowledge"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 // dropManualTask ends one task of a default-edition Manual run on the
 // owner's order, from any state but merged. The run is not paused: a
 // dropped task neither blocks another task's merge nor the delivery. Its
-// branch and worktree are kept so the work stays recoverable, and the reply
-// names them. Tasks that depended on it no longer wait for it.
+// branch is kept so committed work stays recoverable. Tasks that depended
+// on it no longer wait for it.
 func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run marshal.Run, rev int64, taskID, actor string, chat bool) (string, error) {
 	i := taskIndex(run, taskID)
 	if i < 0 {
@@ -26,6 +31,9 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 	case marshal.Merged:
 		return "", fmt.Errorf("task %s is already merged into the run, so it cannot be dropped", taskID)
 	case marshal.Cancelled:
+		if err := s.removeDroppedTaskWorktree(context.WithoutCancel(ctx), runID, *t); err != nil {
+			return "", err
+		}
 		return taskID + " was already dropped.", nil
 	}
 	if s.dispatchLive(runID, taskID) {
@@ -90,33 +98,51 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 		return "", err
 	}
 	s.forgetLaneAdmissionRetry(runID, taskID)
+	cleanupCtx := context.WithoutCancel(ctx)
+	cleanupErr := s.removeDroppedTaskWorktree(cleanupCtx, runID, *t)
 	// Tasks that waited for it no longer do: their contract changes with the
 	// plan, as an owner's edit, so their launch still matches the plan.
 	for _, id := range freed {
 		if _, err := s.applyOwnerTaskEdit(ctx, runID, id, ManualTaskEdit{RemoveDependsOn: []string{taskID}}, actor); err != nil {
-			return "", fmt.Errorf("%s is dropped, but %s still waits for it: %w", taskID, id, err)
+			return "", errors.Join(fmt.Errorf("%s is dropped, but %s still waits for it: %w", taskID, id, err), cleanupErr)
 		}
 	}
-	reply := fmt.Sprintf("%s is dropped (it was %s). It no longer blocks other tasks' merges or the delivery.", taskID, manualStateWords(was))
-	if where := s.manualDroppedWorkWhere(*t, runID); where != "" {
-		reply += " " + where
+	if cleanupErr != nil {
+		return "", cleanupErr
 	}
+	reply := fmt.Sprintf("%s is dropped (it was %s). It no longer blocks other tasks' merges or the delivery.", taskID, manualStateWords(was))
 	if len(freed) > 0 {
 		reply += " " + strings.Join(freed, ", ") + " no longer wait for it."
+	}
+	if t.Branch != "" {
+		if _, err := gitMarshal(cleanupCtx, s.Repository, "show-ref", "--verify", "--quiet", "refs/heads/"+t.Branch); err == nil {
+			reply += " Its branch " + t.Branch + " is kept."
+		}
 	}
 	return reply + next, nil
 }
 
-// manualDroppedWorkWhere names where a dropped task's work is kept.
-func (s *MarshalService) manualDroppedWorkWhere(t marshal.Task, runID string) string {
-	if t.ResultCommit == "" && t.FailedAttemptCommit == "" {
-		return ""
+func (s *MarshalService) removeDroppedTaskWorktree(ctx context.Context, runID string, t marshal.Task) error {
+	if s.Worktrees == "" || t.Branch == "" {
+		return nil
 	}
-	where := "Its work is kept on the branch " + t.Branch
-	if s.Worktrees != "" {
-		where += " (worktree " + filepath.Join(s.Worktrees, taskArtifactID(runID, t)) + ")"
+	path := filepath.Join(s.Worktrees, taskArtifactID(runID, t))
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("%s is dropped, but its worktree could not be inspected: %w", t.PlanTaskID, err)
 	}
-	return where + "."
+	if t.StaleProcessExitUnverified || s.dispatchLive(runID, t.PlanTaskID) {
+		return fmt.Errorf("%s is dropped, but its worktree is still held because worker exit has not been verified", t.PlanTaskID)
+	}
+	wm := worktree.New(s.Repository, s.Worktrees)
+	if err := wm.RemoveFinished(ctx, model.Worktree{Path: path, Branch: t.Branch}); err != nil {
+		return fmt.Errorf("%s is dropped, but its worktree could not be removed: %w", t.PlanTaskID, err)
+	}
+	if s.runtime != nil {
+		projectknowledge.RemoveWorktreeIndex(s.runtime.layout.RuntimeDir, path)
+	}
+	return nil
 }
 
 func manualStateWords(state marshal.TaskState) string {

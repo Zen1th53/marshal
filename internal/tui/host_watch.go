@@ -12,12 +12,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostwatch"
 )
 
-// The host watcher samples the machine Marshal runs on for as long as the
-// TUI runs, whether or not the Host view is open: Marshal is meant to know
-// the host's state at all times. A sample reads /proc and /sys only; the
-// GPU probe runs at most every hostGPUEvery and the go build cache is
-// measured at most every hostCacheEvery, off the sampling path. Nothing is
-// written to the store per sample.
+// The host watcher follows samples as long as the TUI runs. A standalone
+// workspace samples locally. The GPU probe runs at most every hostGPUEvery
+// and the build cache is measured off the sampling path.
 const (
 	hostSampleEvery = time.Second
 	hostRingSize    = 120
@@ -471,14 +468,14 @@ func avgPackage(window []hostwatch.Sample, d time.Duration) (float64, bool) {
 	return sum / float64(n), true
 }
 
-// root is the root mount of the latest sample.
+// root is the primary storage volume of the latest sample.
 func (s hostSnapshot) root() (hostwatch.DiskMountUsage, bool) {
 	last, ok := s.latest()
 	if !ok {
 		return hostwatch.DiskMountUsage{}, false
 	}
 	for _, m := range last.DiskMounts {
-		if m.MountPoint == "/" && m.Known && m.TotalBytes > 0 {
+		if (m.MountPoint == "/" || m.MountPoint == hostwatch.DarwinDataVolume) && m.Known && m.TotalBytes > 0 {
 			return m, true
 		}
 	}
@@ -492,31 +489,35 @@ func (s hostSnapshot) throttleRate() (float64, bool) {
 	}, 60)
 }
 
-// cpuBusy is the percent of CPU time not idle between the last two
-// samples that carry tick counters; ok is false without two such samples
-// or when the counters went backwards.
+// cpuBusy is the percent of CPU time not idle between the latest sample
+// and the preceding sample with ticks.
 func (s hostSnapshot) cpuBusy() (pct float64, ok bool) {
-	// Find the newest sample with ticks (b), then the next older one (a).
-	var b hostwatch.Sample
-	haveB := false
-	for i := len(s.Samples) - 1; i >= 0; i-- {
-		if !s.Samples[i].CPUTicksKnown {
-			continue
-		}
-		if !haveB {
-			b = s.Samples[i]
-			haveB = true
-			continue
-		}
+	b, ok := s.latest()
+	if !ok || !b.CPUTicksKnown {
+		return 0, false
+	}
+	for i := len(s.Samples) - 2; i >= 0; i-- {
 		a := s.Samples[i]
+		if !a.CPUTicksKnown {
+			continue
+		}
+		if b.CPUTicksTotal <= a.CPUTicksTotal || b.CPUTicksIdle < a.CPUTicksIdle {
+			return 0, false
+		}
 		dt := b.CPUTicksTotal - a.CPUTicksTotal
 		di := b.CPUTicksIdle - a.CPUTicksIdle
-		if b.CPUTicksTotal <= a.CPUTicksTotal || b.CPUTicksIdle < a.CPUTicksIdle || di > dt {
+		if di > dt {
 			return 0, false
 		}
 		return 100 * float64(dt-di) / float64(dt), true
 	}
 	return 0, false
+}
+
+func (s hostSnapshot) memorySample() (hostwatch.Sample, bool) {
+	last, ok := s.latest()
+	return last, ok && last.MemTotalBytesKnown && last.MemAvailableBytesKnown &&
+		last.MemTotalBytes > 0 && last.MemAvailableBytes <= last.MemTotalBytes
 }
 
 // rate is the per-second (scale 1) or per-minute (scale 60) rate of a
@@ -569,30 +570,31 @@ func shortDur(d time.Duration) string {
 }
 
 // startHostWatch starts the screen's host watcher on the live host. It
-// follows the polling service's host samples only when that service takes
-// them; a workspace with no host samples leaves sampling, the
-// thermal repair and the lane guard to this watcher.
+// follows the runtime's samples over its in-process or detached connection.
+// A standalone workspace handles sampling and thermal repair locally.
 func (w *Workspace) startHostWatch(ctx context.Context) {
-	if w.polling.PublishesHost() {
-		h := newHostWatcher(nil)
-		h.facts = func() hostFacts { return readHostFacts(liveHostRoots, time.Now()) }
-		h.cacheSize = goBuildCacheSize
+	remoteHost := w.executionClient != nil && w.executionHost == nil
+	h := newHostWatcher(nil)
+	h.facts = func() hostFacts { return readHostFacts(liveHostRoots, time.Now()) }
+	h.cacheSize = goBuildCacheSize
+	localHost := w.polling.PublishesHost()
+	if localHost || remoteHost {
 		w.configureHostWatcher(h)
 		w.hostWatch.Store(h)
-		if latest, ok := w.polling.Latest(); ok && latest.Host != nil {
-			h.noteThermalRepair(latest.Host.ThermalNotice)
-			if !latest.Host.Sample.At.IsZero() {
-				h.observe(ctx, latest.Host.Sample, latest.Host.State, latest.Host.Actions, true)
+		if localHost {
+			if latest, ok := w.polling.Latest(); ok && latest.Host != nil {
+				h.noteThermalRepair(latest.Host.ThermalNotice)
+				if !latest.Host.Sample.At.IsZero() {
+					h.observe(ctx, latest.Host.Sample, latest.Host.State, latest.Host.Actions, true)
+				}
 			}
 		}
 		return
 	}
-	s := hostwatch.NewSampler()
-	s.GPUEvery = hostGPUEvery
-	s.NetInterface = defaultRouteIface(liveHostRoots.Proc + "/net/route")
-	h := newHostWatcher(s)
-	h.facts = func() hostFacts { return readHostFacts(liveHostRoots, time.Now()) }
-	h.cacheSize = goBuildCacheSize
+	sampler := hostwatch.NewSampler()
+	sampler.GPUEvery = hostGPUEvery
+	sampler.NetInterface = defaultRouteIface(liveHostRoots.Proc + "/net/route")
+	h.sampler = sampler
 	w.startHostWatchWith(ctx, h)
 }
 
