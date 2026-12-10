@@ -1,6 +1,9 @@
 package settingscatalog
 
 import (
+	"fmt"
+	"strings"
+
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
@@ -38,10 +41,27 @@ func workerDefaultField(provider, what string, get func(marshal.Settings) string
 	}
 	d.Default = d.get(marshal.DefaultSettings())
 	d.set = func(s *marshal.Settings, raw string) error {
-		if raw == d.get(*s) {
-			return nil
+		value := strings.TrimSpace(raw)
+		if what == "model" && strings.EqualFold(value, reservedModelName) {
+			return fmt.Errorf("%s: %q is a reserved model name", key, value)
 		}
-		return set(s, provider, raw)
+		if what == "effort" {
+			switch strings.ToLower(value) {
+			case "", "default", marshal.WorkerDefaultNone:
+			default:
+				if !validSettingEffort(value) {
+					return fmt.Errorf("%s needs one of %s, none, or default", key, settingEffortNames)
+				}
+			}
+		}
+		next := *s
+		if err := set(&next, provider, value); err != nil {
+			return err
+		}
+		if raw != d.get(*s) {
+			*s = next
+		}
+		return nil
 	}
 	return d
 }

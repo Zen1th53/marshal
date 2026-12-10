@@ -2,6 +2,7 @@ package settingscatalog
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -14,11 +15,18 @@ const (
 	MarshalEffortKey = "marshal-effort"
 	// marshalChatDefault is the value shown, and accepted, for no choice.
 	marshalChatDefault = "provider default"
+	reservedModelName  = "invalid"
+	settingEffortNames = "minimal, low, medium, high, xhigh, max, ultra"
 )
 
-// marshalChatFields are the two descriptors. The catalogue checks only the
-// shape of a value: which models and efforts the Marshal's provider offers is
-// the installed CLI's answer, and the Board checks it before it saves.
+var settingEfforts = strings.Split(settingEffortNames, ", ")
+
+func validSettingEffort(value string) bool {
+	return slices.Contains(settingEfforts, strings.ToLower(value))
+}
+
+// marshalChatFields checks model syntax and known effort names. The Board
+// checks which choices the installed provider offers before it saves.
 func marshalChatFields() []Descriptor {
 	field := func(key, what string, ptr func(*marshal.Settings) *string) Descriptor {
 		d := Descriptor{
@@ -38,8 +46,15 @@ func marshalChatFields() []Descriptor {
 				*ptr(s) = ""
 				return nil
 			}
-			if !marshal.ValidMarshalChatValue(v) {
-				return fmt.Errorf("%s needs one %s name (letters, digits and . _ : / - [ ]), or default", key, what)
+			switch {
+			case key == MarshalEffortKey:
+				if !validSettingEffort(v) {
+					return fmt.Errorf("%s needs one of %s, or default", key, settingEffortNames)
+				}
+			case strings.EqualFold(v, reservedModelName):
+				return fmt.Errorf("%s: %q is a reserved model name", key, v)
+			case !marshal.ValidMarshalChatValue(v):
+				return fmt.Errorf("%s needs one model name (up to 128 characters using letters, digits and . _ : / - [ ]), or default", key)
 			}
 			*ptr(s) = v
 			return nil
