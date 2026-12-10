@@ -42,7 +42,7 @@ func fakeClaudeCLI(t *testing.T) string {
 	if err := os.WriteFile(helpFile, help, 0600); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\nif [ \"$1\" = --help ]; then cat '" + helpFile + "'; exit 0; fi\necho '0.159.2'\n"
+	script := "#!/bin/sh\nif [ \"$1\" = --help ]; then exec /bin/cat \"${0%/*}/help.txt\"; fi\necho '0.159.2'\n"
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}

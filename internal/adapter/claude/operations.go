@@ -8,6 +8,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -222,7 +223,8 @@ func helpOptionWords(help, option string, pick func(string) []string) []string {
 }
 
 // HelpModels asks the installed Claude Code which model aliases and effort
-// levels it names in its own --help. It starts no session.
+// levels it names in its own --help. Each call reads live help, so a replaced
+// CLI can change its offer even at the same version. It starts no session.
 func HelpModels(ctx context.Context, binary string, runner adapter.ProcessRunner) (aliases, efforts []string, err error) {
 	if binary == "" || runner == nil {
 		return nil, nil, fmt.Errorf("%w: binary and runner required", model.ErrInvalid)
@@ -230,8 +232,12 @@ func HelpModels(ctx context.Context, binary string, runner adapter.ProcessRunner
 	helpCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	result, err := runner.Run(helpCtx, adapter.Command{Path: binary, Args: []string{"--help"}, Env: append(os.Environ(), "NO_COLOR=1", "TERM=dumb", "CI=1")})
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: claude --help: %v", model.ErrUnavailable, err)
+	if err := errors.Join(err, helpCtx.Err()); err != nil {
+		return nil, nil, fmt.Errorf("%w: claude --help: %w", model.ErrUnavailable, err)
+	}
+	if result.ExitCode != 0 || result.TimedOut || result.Cancelled || result.OutputTruncated {
+		return nil, nil, fmt.Errorf("%w: claude --help failed (exit=%d timeout=%t cancelled=%t truncated=%t)",
+			model.ErrUnavailable, result.ExitCode, result.TimedOut, result.Cancelled, result.OutputTruncated)
 	}
 	aliases, efforts = ParseHelpModels(string(result.Stdout) + "\n" + string(result.Stderr))
 	return aliases, efforts, nil

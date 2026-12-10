@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "37bbb2d373d703951007ab33648f773ae5c0b25a281718621bbfdb0a908f47e1",
-      "bytes": 33673
+      "sha256": "4e39803bc7bdc5676be4b0299bfc4e2a3a451adf71d6d294b309b9d8265c6953",
+      "bytes": 33733
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "ae01106b4c1df4ff531f1ce8fef9d150ca81b27a03aec88e82f5201ea379a261",
-      "bytes": 150316
+      "sha256": "364f8bf048bce791cb291306bd1d74b3d6f08b767991b8a9100abcc93b50f26b",
+      "bytes": 150707
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -581,7 +581,7 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "69783fe6e3f74748d71f936c8e7bae9f2e6d693f8f8e7416b3f8693322b3bc4c",
+      "sha256": "fa36e1e783d68569e7eea8481d59f675b70181b405ff337857e3918fd44f4915",
       "bytes": 7796
     },
     {
@@ -651,7 +651,7 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "c01899e014cc750bb90491c79f4903f858f564030f63a502d422503582f0660f",
+      "sha256": "25d32ebb27b5557e282ef4f4d3d6650fa94030fc8b3d85f0d87495d17cfb4256",
       "bytes": 10681
     },
     {
@@ -661,8 +661,8 @@
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "df43e487154e5a0674dc90a51de43eaddb235e729a78ca8be7aca221c72ec3b7",
-      "bytes": 10704
+      "sha256": "11d3d26d5f683a0a34618493b4d1028fafd718eb8c0fb89f923a7b0a174ab622",
+      "bytes": 10843
     },
     {
       "path": "examples/01-codex-task.json",
@@ -801,13 +801,13 @@
     },
     {
       "path": "internal/adapter/claude/operations.go",
-      "sha256": "a28840f6e8ac91ddcda3bf172c2e57a9500e182a0e736aaac33680cb9c2e60d4",
-      "bytes": 13569
+      "sha256": "949c04c1efac736f491002d7d2b03aa68c5a6da3c6cca7d0d4d0dad48b3780b1",
+      "bytes": 14015
     },
     {
       "path": "internal/adapter/claude/operations_test.go",
-      "sha256": "69490d09ef8814567dc15bb155d9ae11d0408f6f52df01a551bb6acaf6f15951",
-      "bytes": 15423
+      "sha256": "f30e2c9fd7710303a8065b084ef52a2bd7162737370fb2f1b07d4a0526db4d69",
+      "bytes": 16630
     },
     {
       "path": "internal/adapter/claude/output_shapes_test.go",
@@ -17041,8 +17041,8 @@
     },
     {
       "path": "internal/tui/marshal_chat_recovery_test.go",
-      "sha256": "032d2192b91134ae7e825fd3c3d3a7583f1b105afd791f9175759b57ea3bdb34",
-      "bytes": 12232
+      "sha256": "d496057425729657bc8ff71f0c8c0b8af187fbd17357c74c44692faaaa310f94",
+      "bytes": 12407
     },
     {
       "path": "internal/tui/marshal_chat_test.go",
@@ -17366,8 +17366,8 @@
     },
     {
       "path": "internal/tui/marshal_own_model_rework_test.go",
-      "sha256": "3dae4b2fee07b1c882df0c4b7749aa6b449a5bb7d96a733ffa2196f8902671ea",
-      "bytes": 30611
+      "sha256": "b893764c7977b55937188ef01bc34207ff4f014896b13beb0905aab7679f4175",
+      "bytes": 30615
     },
     {
       "path": "internal/tui/marshal_own_model_test.go",
@@ -20906,7 +20906,7 @@
     },
     {
       "path": "release/INSTALL.md",
-      "sha256": "f470be2bf516d060f4692dc2cd0b7ccc07d1227efe376732901f8df206a29c5a",
+      "sha256": "68dfe9c22f82e42dc11aea6d1caed2b052ded3e0a521ef2f81c28a15b95caebb",
       "bytes": 3631
     },
     {
@@ -21193,6 +21193,11 @@
       "path": "release/RELEASE_NOTES_0.7.12.md",
       "sha256": "e8511114340da4d1c6bd5dd45197e075ac3bf9ae7aabaa3d7eed32a240de12bc",
       "bytes": 3656
+    },
+    {
+      "path": "release/RELEASE_NOTES_0.7.13.md",
+      "sha256": "169f96f78c5908f0fa93eab3d447edcd2e488210e7a9ce7917426c0f6a21fa58",
+      "bytes": 4005
     },
     {
       "path": "release/RELEASE_NOTES_0.7.2.md",
@@ -21816,7 +21821,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "338acb29876d244974323f985837a73cb5a8e8cefd24982f7767c3c99b974a28",
+      "sha256": "a8dd3a6df80fdb59fdf4a68970ec3f68057da165a487b488b560ecc3c4c433bd",
       "bytes": 662864
     },
     {

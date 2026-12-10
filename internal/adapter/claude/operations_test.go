@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/worker"
 )
 
 type mockOperationsRunner struct {
@@ -434,6 +436,30 @@ func TestParseHelpModelsReadsTheInstalledHelp(t *testing.T) {
 	}
 	if a, e := ParseHelpModels("Usage: claude\n  --print   Print\n"); a != nil || e != nil {
 		t.Fatalf("a help naming no models produced %v %v", a, e)
+	}
+}
+
+func TestHelpModelsReadsSameVersionReplacementAfterFailedHelp(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TMUX", "")
+	binary := filepath.Join(t.TempDir(), "claude")
+	runner := worker.New(20*time.Second, time.Second, 1<<20)
+	probe := func(helpScript string) ([]string, []string, error) {
+		t.Helper()
+		script := "#!/bin/sh\nif [ \"$1\" = --version ]; then\n  echo '0.159.2'\n  exit 0\nfi\n" + helpScript
+		if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		return HelpModels(t.Context(), binary, runner)
+	}
+	aliases, efforts, err := probe("printf 'Usage: claude\\n' >&2\nexit 125\n")
+	if !errors.Is(err, model.ErrUnavailable) || len(aliases) != 0 || len(efforts) != 0 {
+		t.Errorf("failed help returned aliases=%v efforts=%v err=%v", aliases, efforts, err)
+	}
+	aliases, efforts, err = probe(`printf '%s\n' "  --model <model>  Use 'opus' or 'sonnet'" '  --effort <level>  Effort (low, high)'
+`)
+	if err != nil || strings.Join(aliases, ",") != "opus,sonnet" || strings.Join(efforts, ",") != "low,high" {
+		t.Fatalf("replacement help returned aliases=%v efforts=%v err=%v", aliases, efforts, err)
 	}
 }
 
