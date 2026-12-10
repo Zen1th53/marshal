@@ -16,8 +16,10 @@ import (
 )
 
 func TestManualHandInRecordingRetry(t *testing.T) {
-	for _, route := range []string{"retry", "resume", "build", "stale lock"} {
+	t.Cleanup(driver.SetIndexLockTimingForTest(2*time.Millisecond, 30*time.Millisecond, 20*time.Millisecond))
+	for _, route := range []string{"retry", "resume", "build", "stale lock", "fresh empty lock"} {
 		t.Run(route, func(t *testing.T) {
+			wantPause := route != "stale lock" && route != "fresh empty lock"
 			ctx, r, s := manualTasksFixture(t)
 			const runID, taskID = "two", "a"
 			before, err := s.Snapshot(ctx, runID)
@@ -39,7 +41,11 @@ func TestManualHandInRecordingRetry(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				if err := os.WriteFile(lock, nil, 0o600); err != nil {
+				var content []byte
+				if wantPause {
+					content = []byte("index in progress")
+				}
+				if err := os.WriteFile(lock, content, 0o600); err != nil {
 					return nil, err
 				}
 				if route == "stale lock" {
@@ -50,13 +56,16 @@ func TestManualHandInRecordingRetry(t *testing.T) {
 			}
 			s.Drivers[worker] = d
 			reply, err := manualStageAt(t, ctx, r, s, runID, "build", taskID)
-			if route == "stale lock" {
+			if !wantPause {
 				if err != nil || !strings.Contains(reply, "Build finished") {
-					t.Fatalf("build with stale lock = %q, %v", reply, err)
+					t.Fatalf("build with %s = %q, %v", route, reply, err)
+				}
+				if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("expected %s to be removed, stat error = %v", route, err)
 				}
 			} else {
 				if !errors.Is(err, execution.ErrHandInNotRecorded) {
-					t.Fatalf("build with a fresh lock = %q, %v", reply, err)
+					t.Fatalf("build with non-empty lock = %q, %v", reply, err)
 				}
 				paused, err := s.Snapshot(ctx, runID)
 				if err != nil || !manualHandInRetryTask(paused, taskID) {

@@ -232,6 +232,7 @@ func (w *Workspace) marshalSession() *marshalSession {
 // setMarshalPanel publishes a snapshot and repaints. It is safe to call from
 // the goroutine that runs the plan.
 func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
+	p = w.withManualFlowGoal(context.Background(), p)
 	w.mu.Lock()
 	prior := w.state.Marshal
 	w.state.Marshal = p
@@ -3210,6 +3211,9 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		// (workModeChanged).
 		w.requestRepaint()
 		return fmt.Sprintf("Work mode set to %s.", next.EffectiveWorkMode()), nil
+	}
+	if key == settingscatalog.WorkerTestCommandKey {
+		return fmt.Sprintf("%s set to %s. It applies to the next Manual build.", key, marshal.DisplayWorkerTestCommand(next.WorkerTestCommand)), nil
 	}
 	if !proposed && w.settingAppliesToCurrentManualBuild(ctx, key) {
 		return fmt.Sprintf("%s set to %s. It applies to the next build of the current Manual run.", key, settingscatalog.Effective(next, key)), nil

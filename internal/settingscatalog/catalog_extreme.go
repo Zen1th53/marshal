@@ -104,6 +104,7 @@ func editionRows() []Descriptor {
 func workerTestCommandField() Descriptor {
 	d := field(WorkerTestCommandKey, "text", "", nil, func(s *marshal.Settings) *string { return &s.WorkerTestCommand })
 	d.Editions = []string{"default"}
+	d.Applies = "next Manual build"
 	d.Help = "Test command prefix for Manual workers, followed by the package and test regex. Quote executable paths containing spaces. Omit the value or enter two double quotes to clear it."
 	d.set = func(s *marshal.Settings, raw string) error {
 		raw = strings.TrimSpace(raw)

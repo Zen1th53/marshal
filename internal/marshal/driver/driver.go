@@ -282,11 +282,13 @@ func handInSubject(taskID, title string) string {
 // the result commit. The commit uses the repository's own identity: a
 // runtime that invented an author would falsify who made the change.
 func recordResult(ctx context.Context, wt, taskID, title string) (string, error) {
-	lock, err := git(ctx, wt, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
+	lockPath, err := git(ctx, wt, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
 	if err != nil {
 		return "", err
 	}
-	if err := removeStaleIndexLock(strings.TrimRight(lock, "\n"), time.Now()); err != nil {
+	lockPath = strings.TrimRight(lockPath, "\n")
+	var lockDeadline time.Time
+	if err := waitForIndexLock(ctx, lockPath, &lockDeadline); err != nil {
 		return "", err
 	}
 	status, err := git(ctx, wt, "status", "--porcelain=v1", "--untracked-files=normal")
@@ -299,8 +301,17 @@ func recordResult(ctx context.Context, wt, taskID, title string) (string, error)
 				return "", fmt.Errorf("recording the hand-in needs git %s; configure it in the repository or git configuration", key)
 			}
 		}
-		if _, err := git(ctx, wt, "add", "-A"); err != nil {
-			return "", err
+		for attempt := 0; ; attempt++ {
+			_, err := git(ctx, wt, "add", "-A")
+			if err == nil {
+				break
+			}
+			if attempt > 0 || !strings.Contains(err.Error(), "index.lock': File exists") {
+				return "", err
+			}
+			if err := waitForIndexLock(ctx, lockPath, &lockDeadline); err != nil {
+				return "", err
+			}
 		}
 		if _, err := git(ctx, wt, "commit", "--no-verify", "-m", handInSubject(taskID, title)); err != nil {
 			return "", err
@@ -310,29 +321,90 @@ func recordResult(ctx context.Context, wt, taskID, title string) (string, error)
 	return strings.TrimSpace(head), err
 }
 
-func removeStaleIndexLock(path string, now time.Time) error {
-	stale := func(info os.FileInfo) bool {
-		return info.Mode().IsRegular() && info.Size() == 0 && now.Sub(info.ModTime()) > 30*time.Second
+var (
+	indexLockPollInterval = 2 * time.Second
+	indexLockWaitLimit    = 45 * time.Second
+	indexLockStaleAge     = 30 * time.Second
+)
+
+// SetIndexLockTimingForTest overrides the timing for a non-parallel test.
+// The returned function restores the previous timing.
+func SetIndexLockTimingForTest(pollInterval, waitLimit, staleAge time.Duration) func() {
+	previousPoll, previousWait, previousAge := indexLockPollInterval, indexLockWaitLimit, indexLockStaleAge
+	indexLockPollInterval, indexLockWaitLimit, indexLockStaleAge = pollInterval, waitLimit, staleAge
+	return func() {
+		indexLockPollInterval, indexLockWaitLimit, indexLockStaleAge = previousPoll, previousWait, previousAge
 	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) || err == nil && !stale(info) {
+}
+
+var indexLockNow = time.Now
+
+var indexLockSleep = func(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
 		return nil
 	}
+}
+
+// Both waits share a deadline that starts when a lock first blocks recording.
+// At the deadline, let Git attempt staging and report its usual error if needed.
+func waitForIndexLock(ctx context.Context, path string, deadline *time.Time) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		now := indexLockNow()
+		ready, err := removeStaleIndexLock(path, now)
+		if ready || err != nil {
+			return err
+		}
+		if deadline.IsZero() {
+			*deadline = now.Add(indexLockWaitLimit)
+		}
+		remaining := deadline.Sub(now)
+		if remaining <= 0 {
+			return nil
+		}
+		if err := indexLockSleep(ctx, min(indexLockPollInterval, remaining)); err != nil {
+			return err
+		}
+	}
+}
+
+// removeStaleIndexLock reports whether the index is unlocked after inspection.
+func removeStaleIndexLock(path string, now time.Time) (bool, error) {
+	stale := func(info os.FileInfo) bool {
+		return info.Mode().IsRegular() && info.Size() == 0 && now.Sub(info.ModTime()) > indexLockStaleAge
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
 	if err != nil {
-		return errors.New("could not inspect the Git index lock")
+		return false, errors.New("could not inspect the Git index lock")
+	}
+	if !stale(info) {
+		return false, nil
 	}
 	// A Git process or the owner may have released and replaced it since the first check.
 	current, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) || err == nil && (!os.SameFile(info, current) || !stale(current)) {
-		return nil
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
 	}
 	if err != nil {
-		return errors.New("could not inspect the Git index lock")
+		return false, errors.New("could not inspect the Git index lock")
+	}
+	if !os.SameFile(info, current) || !stale(current) {
+		return false, nil
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return errors.New("could not remove the stale Git index lock")
+		return false, errors.New("could not remove the stale Git index lock")
 	}
-	return nil
+	return true, nil
 }
 
 // CheckRunner receives the detached checkout and approved command. Runtime
@@ -458,6 +530,10 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd, err := hostgit.Command(ctx, dir, args...)
 	if err != nil {
 		return "", err
+	}
+	if args[0] == "add" {
+		// Recording recognizes Git's lock collision by its diagnostic.
+		cmd.Env = append(cmd.Env, "LC_ALL=C")
 	}
 	stdout := &capBuffer{limit: maxGitOutput}
 	stderr := &capBuffer{limit: maxOutput}

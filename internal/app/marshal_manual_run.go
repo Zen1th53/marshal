@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -376,21 +377,29 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if i := taskIndex(run, taskID); i >= 0 {
 			changeTask = run.Tasks[i].EffectiveType() == marshal.TaskChange
 		}
-		details := manualWorkerBuildDetails(h)
 		if h.ResultCommit == "" || changeTask && (h.ResultCommit == h.BaseCommit || len(h.FilesTouched) == 0 && strings.TrimSpace(h.Diff) == "") {
-			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, details)
+			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, manualNoChangeBuildDetails(h))
 		}
+		details := manualWorkerBuildDetails(h)
 		if after, err := s.Snapshot(ctx, runID); err == nil {
 			if i := taskIndex(after, taskID); i >= 0 && after.Tasks[i].State != marshal.HandedIn {
 				// Say why it was sent back: a bare "was not kept" left the
 				// owner rebuilding into the same return.
+				worktree := filepath.Join(s.Worktrees, taskArtifactID(runID, after.Tasks[i]))
+				location := "worktree " + worktree
+				reason := s.manualReturnReason(ctx, runID, taskID)
+				if marshal.ManualSafeguardsOptional {
+					location = s.manualWorktreeLocation(worktree, taskID)
+					reason = strings.ReplaceAll(reason, worktree, location)
+					details = strings.ReplaceAll(details, worktree, location)
+				}
 				why := ""
-				if reason := s.manualReturnReason(ctx, runID, taskID); reason != "" {
+				if reason != "" {
 					why = ": " + manualBuildText(reason, 2000)
 				}
 				kept := ""
 				if h.ResultCommit != "" {
-					kept = fmt.Sprintf(". The worker's work is kept: commit %s on branch %s (worktree %s)", shortCommit(h.ResultCommit), after.Tasks[i].Branch, filepath.Join(s.Worktrees, taskArtifactID(runID, after.Tasks[i])))
+					kept = fmt.Sprintf(". The worker's work is kept: commit %s on branch %s (%s)", shortCommit(h.ResultCommit), after.Tasks[i].Branch, location)
 				}
 				fix := ""
 				if strings.Contains(why, "out of scope file") {
@@ -1011,6 +1020,49 @@ func workerReason(h marshal.HandIn) string {
 		}
 	}
 	return ""
+}
+
+var (
+	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t]+|\n+`)
+	workerScopeTopic  = regexp.MustCompile(`(?i)\b(?:scope|permissions?|authori[sz](?:ation|ed?|es)|write access|read-only)\b`)
+	workerBlockWords  = regexp.MustCompile(`(?i)\b(?:outside|blocked|denied|refused|restricted|limited|only|cannot|can['’]t|could not|couldn['’]t|unable|not allowed|not permitted|not authorized)\b`)
+)
+
+func manualNoChangeBuildDetails(h marshal.HandIn) string {
+	if marshal.ManualSafeguardsOptional {
+		if reason := workerScopeBlocker(h); reason != "" {
+			return manualWorkerBuildDetailsWithReason(h, reason)
+		}
+	}
+	return manualWorkerBuildDetails(h)
+}
+
+// workerScopeBlocker finds the worker's explanation before the reply preview
+// is shortened. The matching sentence still goes through the preview sanitizer.
+func workerScopeBlocker(h marshal.HandIn) string {
+	for i := len(h.Claims) - 1; i >= 0; i-- {
+		claim := RedactApprovalText(h.Claims[i])
+		if strings.TrimSpace(claim) == "" {
+			continue
+		}
+		start := 0
+		for _, end := range workerSentenceEnd.FindAllStringIndex(claim, -1) {
+			if reason := scopeBlockerSentence(claim[start:end[1]]); reason != "" {
+				return reason
+			}
+			start = end[1]
+		}
+		return scopeBlockerSentence(claim[start:])
+	}
+	return ""
+}
+
+func scopeBlockerSentence(sentence string) string {
+	if !workerScopeTopic.MatchString(sentence) || !workerBlockWords.MatchString(sentence) {
+		return ""
+	}
+	sentence = strings.Join(strings.Fields(manualBuildText(sentence, 4000)), " ")
+	return ". The worker said: " + strings.TrimSuffix(sentence, ".")
 }
 
 // assemble appends one observed command for each check result, in the same

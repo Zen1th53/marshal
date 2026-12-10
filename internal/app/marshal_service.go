@@ -572,6 +572,8 @@ func (s *MarshalService) startPlanningFromDraft(ctx context.Context, runID, goal
 		return marshal.Run{}, err
 	}
 	policySnap := marshal.NewReviewPolicySnapshot(settings.Value.ReviewPolicy, d.Plan.Graph.Digest, "", time.Time{})
+	// Read the live test prefix at dispatch so the raw value stays in settings.
+	settings.Value.WorkerTestCommand = ""
 	run := marshal.Run{Compatibility: newMarshalCompatibility(settings.Value.EffectiveWorkMode()), PlanID: d.Plan.ID, PlanVersion: d.Plan.Version, BaseCommit: strings.TrimSpace(base), Settings: settings.Value, GoalBinding: goal, Budget: budget, Tasks: d.Tasks, State: marshal.Drafting, Pack: d.Pack, ReviewPolicy: policySnap}
 	for i := range run.Tasks {
 		if err := marshal.SetTaskState(&run.Tasks[i], marshal.Queued); err != nil {

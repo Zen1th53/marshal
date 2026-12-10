@@ -403,6 +403,10 @@ func Rows(s marshal.Settings, revision int64) []Row {
 		if d.LockReason != "" {
 			source = "edition policy"
 		}
+		if d.Key == WorkerTestCommandKey {
+			raw = marshal.DisplayWorkerTestCommand(raw)
+			effective = marshal.DisplayWorkerTestCommand(effective)
+		}
 		out = append(out, Row{Key: d.Key, Value: raw, Effective: effective, Next: effective, Applies: d.Applies, LockedReason: d.LockReason, Source: source, Help: d.Help, Units: d.Units, Scope: d.Scope})
 	}
 	return out

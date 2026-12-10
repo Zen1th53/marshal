@@ -10,13 +10,23 @@ import (
 
 const agySubagentsPending = "the agy worker ended its turn while waiting for subagents"
 
-// Match a pending wait in the final reply. A mention of subagents alone can
-// be part of a completed task, for example when documenting worker behavior.
-var agySubagentWait = regexp.MustCompile(`(?i)(?:^|[.!?]\s+|\b(?:i am|i['’]m|i will|i['’]ll|i need to|i have to|and am)\s+)(?:(?:still|now|currently)\s+)?(?:blocked\s+)?(?:wait(?:ing)? (?:for|on|until)|await(?:ing)?)\b[^.!?]{0,200}\b(?:sub[- ]?agents?|background agents?)\b`)
+var (
+	agySentenceEnd = regexp.MustCompile(`[.!?]+["”’')\]]*(?:\s+|$)`)
+	agySubagent    = regexp.MustCompile(`(?i)\bsubagents?\b`)
+	agyWaiting     = regexp.MustCompile(`(?i)\b(?:wait|waiting)\b`)
+	agyWaited      = regexp.MustCompile(`(?i)\bwaited\b`)
+)
 
 func manualAgyWaitingForSubagents(h marshal.HandIn) bool {
-	return marshal.ManualSafeguardsOptional && h.Provider == "agy" && h.Mode == marshal.Native &&
-		len(h.Claims) > 0 && agySubagentWait.MatchString(strings.Join(strings.Fields(h.Claims[len(h.Claims)-1]), " "))
+	if !marshal.ManualSafeguardsOptional || h.Provider != "agy" || h.Mode != marshal.Native || len(h.Claims) == 0 {
+		return false
+	}
+	for _, sentence := range agySentenceEnd.Split(h.Claims[len(h.Claims)-1], -1) {
+		if agyWaiting.MatchString(sentence) && agySubagent.MatchString(sentence) && !agyWaited.MatchString(sentence) {
+			return true
+		}
+	}
+	return false
 }
 
 func validateManualWorkerCompletion(manual bool, h marshal.HandIn) error {
@@ -27,6 +37,10 @@ func validateManualWorkerCompletion(manual bool, h marshal.HandIn) error {
 }
 
 func manualWorkerBuildDetails(h marshal.HandIn) string {
+	return manualWorkerBuildDetailsWithReason(h, workerReason(h))
+}
+
+func manualWorkerBuildDetailsWithReason(h marshal.HandIn, reason string) string {
 	details := ""
 	if marshal.ManualSafeguardsOptional && len(h.PermissionDenials) > 0 {
 		denials := strings.Join(h.PermissionDenials, ", ")
@@ -35,5 +49,5 @@ func manualWorkerBuildDetails(h marshal.HandIn) string {
 	if manualAgyWaitingForSubagents(h) {
 		details += ". " + agySubagentsPending
 	}
-	return details + workerReason(h) + observedCheckExits(h)
+	return details + reason + observedCheckExits(h)
 }
