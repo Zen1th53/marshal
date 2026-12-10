@@ -164,7 +164,7 @@ flowchart LR
   guarantees. Delivery still requires your architecture acceptance and a passing final check.
 - Chat leaves out internal memory requests, and ordinary messages are excluded from memory suggestions.
 
-[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md) · [v0.7.5 release notes](release/RELEASE_NOTES_0.7.5.md) · [v0.7.6 release notes](release/RELEASE_NOTES_0.7.6.md) · [v0.7.7 release notes](release/RELEASE_NOTES_0.7.7.md) · [v0.7.8 release notes](release/RELEASE_NOTES_0.7.8.md) · [v0.7.9 release notes](release/RELEASE_NOTES_0.7.9.md) · [v0.7.10 release notes](release/RELEASE_NOTES_0.7.10.md) · [v0.7.11 release notes](release/RELEASE_NOTES_0.7.11.md) · [v0.7.12 release notes](release/RELEASE_NOTES_0.7.12.md) · [v0.7.13 release notes](release/RELEASE_NOTES_0.7.13.md) · [v0.7.14 release notes](release/RELEASE_NOTES_0.7.14.md) · [v0.7.15 release notes](release/RELEASE_NOTES_0.7.15.md) · [v0.7.16 release notes](release/RELEASE_NOTES_0.7.16.md) · [v0.8.0 release notes](release/RELEASE_NOTES_0.8.0.md) · [v0.8.1 release notes](release/RELEASE_NOTES_0.8.1.md) · [v0.8.2 release notes](release/RELEASE_NOTES_0.8.2.md)
+[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md) · [v0.7.5 release notes](release/RELEASE_NOTES_0.7.5.md) · [v0.7.6 release notes](release/RELEASE_NOTES_0.7.6.md) · [v0.7.7 release notes](release/RELEASE_NOTES_0.7.7.md) · [v0.7.8 release notes](release/RELEASE_NOTES_0.7.8.md) · [v0.7.9 release notes](release/RELEASE_NOTES_0.7.9.md) · [v0.7.10 release notes](release/RELEASE_NOTES_0.7.10.md) · [v0.7.11 release notes](release/RELEASE_NOTES_0.7.11.md) · [v0.7.12 release notes](release/RELEASE_NOTES_0.7.12.md) · [v0.7.13 release notes](release/RELEASE_NOTES_0.7.13.md) · [v0.7.14 release notes](release/RELEASE_NOTES_0.7.14.md) · [v0.7.15 release notes](release/RELEASE_NOTES_0.7.15.md) · [v0.7.16 release notes](release/RELEASE_NOTES_0.7.16.md) · [v0.8.0 release notes](release/RELEASE_NOTES_0.8.0.md) · [v0.8.1 release notes](release/RELEASE_NOTES_0.8.1.md) · [v0.8.2 release notes](release/RELEASE_NOTES_0.8.2.md) · [v0.8.3 release notes](release/RELEASE_NOTES_0.8.3.md)
 
 ## Quick start
 
@@ -448,7 +448,7 @@ terminal to answer. Set these variables in front of `sh` to change that:
 | Variable | Effect | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | release tag to install, for example `v0.8.2` | latest release |
+| `MARSHAL_VERSION` | release tag to install, for example `v0.8.3` | latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | leave shell startup files alone and print the `PATH` line instead | edit the file |
 | `MARSHAL_INSTALL_DEPS=0` | only report a missing Git or tmux, never install it | install it |
 | `MARSHAL_INSTALL_YES=1` | answer yes to the installer's questions (still no `sudo` without a terminal) | ask |

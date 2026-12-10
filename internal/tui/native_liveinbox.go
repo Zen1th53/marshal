@@ -412,17 +412,21 @@ func (v *inboxView) trim() error {
 			if len(regular) == 0 && len(unanswered) > 0 {
 				target = &unanswered
 			}
-			entry := (*target)[len(*target)-1]
-			droppedNow = append(droppedNow, entry)
-			d := dropCount()
-			cur := dropCursor()
-			note = inboxCutDropNote(d, cur)
-			keep := max(viewMaxBytes-len(header)-len(note), 0)
-			cut := max(len(entry)-keep, 0)
-			for cut < len(entry) && !utf8.RuneStart(entry[cut]) {
-				cut++
+			// With nothing left to cut (the header and note alone exceed the
+			// view) keep what there is rather than fail.
+			if len(*target) > 0 {
+				entry := (*target)[len(*target)-1]
+				droppedNow = append(droppedNow, entry)
+				d := dropCount()
+				cur := dropCursor()
+				note = inboxCutDropNote(d, cur)
+				keep := max(viewMaxBytes-len(header)-len(note), 0)
+				cut := max(len(entry)-keep, 0)
+				for cut < len(entry) && !utf8.RuneStart(entry[cut]) {
+					cut++
+				}
+				*target = []string{entry[cut:]}
 			}
-			*target = []string{entry[cut:]}
 		}
 	}
 
@@ -581,11 +585,14 @@ func encodedInboxPage(page inboxPage) int {
 }
 
 func splitInboxHeaderAndBody(raw, reader string) (string, string) {
-	if header, rest, found := strings.Cut(raw, "\n---\n"); found {
-		return header + "\n---\n", rest
-	}
+	// The current header comes first: an entry may itself contain a "---"
+	// line (quoted front matter, a horizontal rule), and cutting there would
+	// take every entry before it as header.
 	if hdr := viewHeader(reader); strings.HasPrefix(raw, hdr) {
 		return hdr, raw[len(hdr):]
+	}
+	if header, rest, found := strings.Cut(raw, "\n---\n"); found && !strings.Contains(header, "\n## ") {
+		return header + "\n---\n", rest
 	}
 	return "", raw
 }

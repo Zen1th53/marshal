@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -184,5 +185,62 @@ func TestInboxViewCursorAndUnansweredFirst(t *testing.T) {
 		if item.Unanswered {
 			t.Fatalf("answered item remained marked unanswered: %+v", item)
 		}
+	}
+}
+
+// An entry that quotes a "---" line (front matter, a horizontal rule) is an
+// entry, not the end of the header: trimming an oversized view that contains
+// one drops old entries and does not panic.
+func TestInboxViewTrimKeepsEntriesWithRuleLines(t *testing.T) {
+	root := t.TempDir()
+	path := inboxPath(root, "marshal")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	b.WriteString(viewHeader("marshal"))
+	entry := "## runtime · 2026-01-01T00:00:00Z · note\n\n" + strings.Repeat("filler line of text\n", 60) + "\n"
+	for b.Len() < viewMaxBytes+2048 {
+		b.WriteString(entry)
+	}
+	b.WriteString("## runtime · 2026-01-01T00:00:01Z · quoted\n\nname: x\n---\n\nlast entry body\n\n")
+	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	header, body := splitInboxHeaderAndBody(b.String(), "marshal")
+	if header != viewHeader("marshal") || !strings.HasPrefix(body, "## runtime") {
+		t.Fatalf("header split took entries as header: header is %d bytes", len(header))
+	}
+	v, err := openInboxView(root, "marshal", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = v
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) > viewMaxBytes {
+		t.Fatalf("view is %d bytes, over the %d limit", len(data), viewMaxBytes)
+	}
+	if !strings.Contains(string(data), "last entry body") {
+		t.Fatal("the newest entry was lost")
+	}
+}
+
+// A view whose header alone is over the limit has nothing to cut: trim keeps
+// it rather than panic.
+func TestInboxViewTrimWithNothingToCut(t *testing.T) {
+	root := t.TempDir()
+	path := inboxPath(root, "marshal")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw := strings.Repeat("old header text without entries\n", viewMaxBytes/16) + "\n---\n"
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openInboxView(root, "marshal", false); err != nil {
+		t.Fatal(err)
 	}
 }

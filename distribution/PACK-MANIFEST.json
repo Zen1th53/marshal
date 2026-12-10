@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "271dd374d5f3567338af6cad167e7845534ab6d5fe676b0cc025e0b17d45d575",
-      "bytes": 34373
+      "sha256": "017dd1cf7cfbd2bea2683b8c3cf749afa41d333e6e6b8eaab2894685f2cf3301",
+      "bytes": 34431
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "99cc897751198bcedf4426d1183496920e645b2596e1d9d819bbb03bd398823c",
-      "bytes": 158428
+      "sha256": "da049ca84de7e131bf1b19866d19c2e1cb017f54cd8d0d87bc1de0b3c526e06c",
+      "bytes": 159114
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -581,7 +581,7 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "1017795d1cad78df174292aeeaaa72262890ce1b2de26bce79755b832a932682",
+      "sha256": "58d82d53191627fabaa9702b20674dbdc2e30c298a5eaf6d70d244d1f44fa76f",
       "bytes": 7794
     },
     {
@@ -651,7 +651,7 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "f307d1019a9dfad1f0db6808fc88ab9ac504eb2401842d9eedeb3ee2d07dc410",
+      "sha256": "6edb8c2dee387116e6ee13e9fd28bc82e50f58a9881fda0397387bcb75ba57e3",
       "bytes": 10680
     },
     {
@@ -661,8 +661,8 @@
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "c8a9469cc900da191de801efe92e1b3ffc6960efed67088dbcb4650faa5b893c",
-      "bytes": 11080
+      "sha256": "9f717dff679f2c0750abf3374747c93ab4b5f38f72227ca4f26fac571df45dff",
+      "bytes": 11119
     },
     {
       "path": "examples/01-codex-task.json",
@@ -5541,8 +5541,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "cd9eca41e72baef576af680500502a1a3481a8ba008ba1606f5bb79d27056e90",
-      "bytes": 100063
+      "sha256": "17d8059e692c2d09c63f4e22de17dc303827d51db7d3b9dc4e2cdc2fe17ddccb",
+      "bytes": 100205
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -17941,13 +17941,13 @@
     },
     {
       "path": "internal/tui/native_liveinbox.go",
-      "sha256": "4110b1d08b0d1fbf7a618f498b0ddde46e8a1c4e6d908505d315494bce343600",
-      "bytes": 26792
+      "sha256": "1adb27d1429949d27bf6a3e45a154d4d92c64f38ac163d496c39135f3160368c",
+      "bytes": 27178
     },
     {
       "path": "internal/tui/native_liveinbox_limit_test.go",
-      "sha256": "1a35c5767dd9eedb93de3a43cecb66b497f60862272f8764fc20a3014ddd988a",
-      "bytes": 6234
+      "sha256": "9474c928900f8adebaa7e9ff5036d4cbb7ff2f37ef74b42dd1e4e597b649cc35",
+      "bytes": 8233
     },
     {
       "path": "internal/tui/native_liveinbox_test.go",
@@ -19886,8 +19886,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "c8d3b88ca89ffd72b7ea0e5d0e5345cdb6376cc2a76cdd62e243deedcf22c277",
-      "bytes": 102067
+      "sha256": "ea6f9450053349476d3fb60d15e4085b5b961ec9297115dba6cecaea65ecdb24",
+      "bytes": 102209
     },
     {
       "path": "internal/tui/workspace_keys_test.go",
@@ -20996,7 +20996,7 @@
     },
     {
       "path": "release/INSTALL.md",
-      "sha256": "f5341dadd3f4e413b125b281fba8288678216b91c425a77cfca3af173af1016b",
+      "sha256": "1495ff88140273380b8e80010dc864df7f2608a6cad6332b6844b7d20af47501",
       "bytes": 3629
     },
     {
@@ -21358,6 +21358,11 @@
       "path": "release/RELEASE_NOTES_0.8.2.md",
       "sha256": "df4f41237756dca88ecab527706851026e318b7dcf064f8f9c65e77a820ea25d",
       "bytes": 1989
+    },
+    {
+      "path": "release/RELEASE_NOTES_0.8.3.md",
+      "sha256": "e4f9a67158c2c5da1565c9a9e020553acdc285505e60ddce3bfa03a0600754d6",
+      "bytes": 815
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
@@ -21941,7 +21946,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "9bdf79d66048516b73a9dbcea4cc4d743db5c722c4abc33ec20397a08f5323ec",
+      "sha256": "8d64c0b0193f76409608789154252e26d1ecb88ef391bb1f22bcdb40bae79296",
       "bytes": 665583
     },
     {

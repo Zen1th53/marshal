@@ -476,8 +476,12 @@ type Workspace struct {
 }
 
 func (w *Workspace) settingsProjectLocked() string {
-	if w.runtime != nil && w.runtime.Marshal() != nil {
-		return w.runtime.Marshal().ProjectID
+	// Read the runtime once: a background refresh can run while the
+	// workspace is closing, and the field may be cleared between two reads.
+	if rt := w.runtime; rt != nil {
+		if m := rt.Marshal(); m != nil {
+			return m.ProjectID
+		}
 	}
 	return w.projectID
 }
