@@ -752,6 +752,11 @@ func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...
 			run.CloseAuthorization = closeAuthorization(run, actor)
 		}
 	}
+	if ownerTaskEditEvent(ctx, run) != nil {
+		// The edit already records the owner's decision. This revision binds
+		// the new scope for dispatch and verification.
+		return run, s.Store.SaveMarshalPlanState(ctx, s.ProjectID, runID, approved, p.Version, run, rev, nil)
+	}
 	event, err := s.decisionEvent(runID, "", events.EventTypeMarshalPlanApproved, map[string]any{"plan_version": run.PlanVersion})
 	if err != nil {
 		return run, err

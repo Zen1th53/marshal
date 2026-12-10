@@ -66,8 +66,10 @@ type Sample struct {
 	NetTxBytesKnown bool
 
 	// GPU metrics
-	GPUs         []GPUSample
-	GPUModelName string // inventory on hosts without GPU telemetry
+	GPUs                  []GPUSample
+	GPUModelName          string // inventory on hosts without full GPU telemetry
+	GPUUtilizationPercent float64
+	GPUUtilizationKnown   bool
 }
 
 // DiskMountUsage contains disk capacity and usage for a mount point.

@@ -77,6 +77,7 @@ type hostWatcher struct {
 	}
 	net struct {
 		day      string
+		iface    string
 		rx, tx   uint64 // counters at the start of the day's baseline
 		since    time.Time
 		baseline bool
@@ -383,8 +384,9 @@ func (h *hostWatcher) noteNet(s hostwatch.Sample) {
 	day := s.At.Format("2006-01-02")
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.net.baseline || h.net.day != day || s.NetRxBytes < h.net.rx || s.NetTxBytes < h.net.tx {
+	if !h.net.baseline || h.net.day != day || h.net.iface != s.NetInterface || s.NetRxBytes < h.net.rx || s.NetTxBytes < h.net.tx {
 		h.net.day, h.net.rx, h.net.tx, h.net.since, h.net.baseline = day, s.NetRxBytes, s.NetTxBytes, s.At, true
+		h.net.iface = s.NetInterface
 	}
 }
 
@@ -435,7 +437,8 @@ func (h *hostWatcher) snapshot() hostSnapshot {
 	if h.guard != nil {
 		s.Guard = h.guard.view()
 	}
-	if last, ok := s.latest(); ok && h.net.baseline && last.NetRxBytesKnown && last.NetTxBytesKnown {
+	if last, ok := s.latest(); ok && h.net.baseline && last.NetInterface == h.net.iface &&
+		last.NetRxBytesKnown && last.NetTxBytesKnown && last.NetRxBytes >= h.net.rx && last.NetTxBytes >= h.net.tx {
 		s.Net.Since, s.Net.Rx, s.Net.Tx, s.Net.Known = h.net.since, last.NetRxBytes-h.net.rx, last.NetTxBytes-h.net.tx, true
 	}
 	return s

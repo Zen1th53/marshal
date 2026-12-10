@@ -7,7 +7,9 @@ package driver
 
 func claudeWorkerArgs(Request) []string { return nil }
 
-const claudeWorkerNote = "Claude Code runs headlessly in acceptEdits mode. File edit tools can work, but shell commands that need permission can be denied because nobody can approve them here. Leave the approved checks to MARSHAL, which runs them on your recorded result when checks are enabled. In your final reply, explain exactly what blocked you if you could not finish or made no changes. If a tool was denied, name the tool, what you tried to do, and what remains for the owner."
+const claudeManualShellNote = ""
+
+const claudeWorkerNote ="Claude Code runs headlessly in acceptEdits mode. File edit tools can work, but shell commands that need permission can be denied because nobody can approve them here. Leave the approved checks to MARSHAL, which runs them on your recorded result when checks are enabled. In your final reply, explain exactly what blocked you if you could not finish or made no changes. If a tool was denied, name the tool, what you tried to do, and what remains for the owner."
 
 func codexWorkerArgs() []string { return nil }
 

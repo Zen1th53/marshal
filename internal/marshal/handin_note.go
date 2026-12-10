@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/redaction"
@@ -13,7 +14,7 @@ import (
 // the worker never ran. Empty when there is nothing to say.
 func HandInNote(task Task, h HandIn) string {
 	var notes []string
-	for _, d := range h.PermissionDenials {
+	for _, d := range AffectingDenials(task, h) {
 		notes = append(notes, "worker could not run: "+strings.TrimPrefix(d, "Bash: ")+" (permission)")
 	}
 	if len(h.SkippedBuildOutputs) > 0 {
@@ -34,6 +35,26 @@ func HandInNote(task Task, h HandIn) string {
 		}
 	}
 	return strings.Join(notes, "; ")
+}
+
+// AffectingDenials are the recorded denials worth showing: all of them when
+// the worker handed in no changes, otherwise only those that refused one of
+// the task's own checks. A denied read the worker worked around changed
+// nothing and is left out (it stays in h.PermissionDenials).
+func AffectingDenials(task Task, h HandIn) []string {
+	if len(h.PermissionDenials) == 0 {
+		return nil
+	}
+	if strings.TrimSpace(h.Diff) == "" && len(h.FilesTouched) == 0 {
+		return h.PermissionDenials
+	}
+	var out []string
+	for _, c := range task.Checks {
+		if d := DeniedCheck(h.PermissionDenials, c.Command); d != "" && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // JSONInner is text as encoding/json writes it inside a string, without the

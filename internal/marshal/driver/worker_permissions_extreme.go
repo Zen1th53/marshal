@@ -85,13 +85,41 @@ func claudeWorkerArgs(r Request) []string {
 			allow = append(allow, "Read(/"+filepath.ToSlash(tree)+"/**)")
 		}
 		allow = append(allow, "Bash(pwd)")
+		// Read-only git against the worktree by directory: ".", the absolute
+		// path, the symlink-resolved path, and the ~ and $HOME spellings.
+		if tree := filepath.Clean(r.Worktree); filepath.IsAbs(tree) && filepath.Dir(tree) != tree {
+			dirs := []string{".", tree}
+			if resolved, err := filepath.EvalSymlinks(tree); err == nil && resolved != tree {
+				dirs = append(dirs, resolved)
+			}
+			if home, _ := os.UserHomeDir(); home != "" {
+				home = filepath.Clean(home)
+				for _, d := range slices.Clone(dirs[1:]) {
+					if rel, err := filepath.Rel(home, d); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+						dirs = append(dirs, "~/"+filepath.ToSlash(rel), "$HOME/"+filepath.ToSlash(rel))
+					}
+				}
+			}
+			for _, d := range dirs {
+				if strings.ContainsAny(d, " \t\"'`;&|<>()*?[]{}\\") {
+					continue
+				}
+				for _, sub := range []string{"status", "diff", "log", "show"} {
+					allow = append(allow, "Bash(git -C "+d+" "+sub+":*)")
+				}
+			}
+		}
 	}
 	allow = slices.Compact(allow)
 	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"allow": allow}})
 	return []string{"--settings", string(settings)}
 }
 
-const claudeWorkerNote = "Claude Code runs headlessly in acceptEdits mode. You may run the task's checks and the project's ordinary build and test commands (go test, go build, npm test, pytest, cargo test, make and the like) yourself, and you should run the task's checks before you finish. Build with the output sent to /dev/null (Go: go build -o /dev/null ./...) and never leave a build output in the worktree. Other shell commands that need permission can be denied because nobody can approve them here. MARSHAL also runs the approved checks on your recorded result when checks are enabled. In your final reply, explain exactly what blocked you if you could not finish or made no changes. If a tool was denied, name the tool, what you tried to do, and what remains for the owner."
+// claudeManualShellNote is added for a Manual worker only: Claude's CLI checks
+// each part of a compound command and cd and $(...) are not allowed.
+const claudeManualShellNote = "Run one command per Bash call: never cd, and never use ;, &&, pipes or $(...), because each part of a compound is checked and cd and command substitution are not allowed. Read files with the Read tool, not cat, sed or head. Run git as plain `git status --short`, `git diff`, `git log` or `git show`; your working directory is already the worktree."
+
+const claudeWorkerNote ="Claude Code runs headlessly in acceptEdits mode. You may run the task's checks and the project's ordinary build and test commands (go test, go build, npm test, pytest, cargo test, make and the like) yourself, and you should run the task's checks before you finish. Build with the output sent to /dev/null (Go: go build -o /dev/null ./...) and never leave a build output in the worktree. Other shell commands that need permission can be denied because nobody can approve them here. MARSHAL also runs the approved checks on your recorded result when checks are enabled. In your final reply, explain exactly what blocked you if you could not finish or made no changes. If a tool was denied, name the tool, what you tried to do, and what remains for the owner."
 
 // codexWorkerArgs keeps Codex's workspace-write sandbox and makes the
 // build tools' own cache folders writable too, so a Go, npm, pip, uv or

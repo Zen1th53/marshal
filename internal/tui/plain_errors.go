@@ -112,6 +112,11 @@ func plainCommandError(line string, err error) string {
 	if receipt, ok := marshal.RefusalOf(err); ok {
 		return RedactContent(receipt.Summary(), nil)
 	}
+	// A hand-in that does not compile is refused with the Board's own
+	// one-line reason, whole: "does not compile: <first error>; <what to do>".
+	if reason := doesNotCompileReason(err.Error()); reason != "" {
+		return subject + " didn't work: " + reason
+	}
 	switch {
 	case errors.Is(err, model.ErrNotFound), errors.Is(err, model.ErrGoalNotFound):
 		return subject + " didn't work: nothing by that name was found."
@@ -189,6 +194,19 @@ func isPlainSentence(text string) bool {
 		}
 	}
 	return !pathAfterFirstWord.MatchString(boardCommandInText.ReplaceAllString(text, "$1$2"))
+}
+
+// doesNotCompileReason is the first line of a refusal that carries the
+// compile gate's line ("order-N does not compile: <error>; <action>") from
+// "does not compile:" on, "" for any other error. It works on the text, as
+// the refusal may have crossed the control boundary as text.
+func doesNotCompileReason(text string) string {
+	i := strings.Index(text, "does not compile: ")
+	if i < 0 {
+		return ""
+	}
+	line, _, _ := strings.Cut(text[i:], "\n")
+	return strings.TrimSpace(line)
 }
 
 // invalidInputReason is the explanation after the last "invalid input: " in

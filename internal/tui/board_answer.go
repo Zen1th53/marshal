@@ -149,6 +149,29 @@ func (v boardVisual) taskStateMark(word string) (mark, color string) {
 	return mark, boardStateColor(st)
 }
 
+// answerTaskDropped reports whether an answer that describes one task was
+// written while the task lived and the task is dropped (cancelled) now.
+func answerTaskDropped(text string, b model.Board) bool {
+	id := ""
+	if t, ok := parseTaskAnswer(text); ok && t.state != "cancelled" {
+		id = t.id
+	} else if rest, found := strings.CutPrefix(doesNotCompileReason(text), "does not compile: "); found {
+		// A refusal that names the task: "... (/marshal drop order-3)".
+		if _, after, ok := strings.Cut(rest, "/marshal drop "); ok {
+			id, _, _ = strings.Cut(after, ")")
+		}
+	}
+	if id == "" {
+		return false
+	}
+	for _, row := range b.Tasks {
+		if row.ID == id {
+			return row.State == model.TaskCancelled
+		}
+	}
+	return false
+}
+
 // answerOverlay boxes a command answer w cells wide, at most h rows high and
 // as tall as its text needs, scrolled down by scroll lines, and returns how
 // far it can scroll. A blank row sits above and below the text. An answer

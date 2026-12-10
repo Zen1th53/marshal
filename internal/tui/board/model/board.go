@@ -642,7 +642,9 @@ func NewActivityLine(e events.Event) (ActivityLine, bool) {
 		}
 	case events.EventTypeMarshalPlanAmended:
 		line.Subject, line.Word = "plan", "amended"
-		if major, ok := e.Data["major"].(bool); ok {
+		if e.TaskID != "" && e.Data["edited_by"] == "owner" {
+			line.Subject, line.Word, line.Detail = e.TaskID, "edited by you", "minor change"
+		} else if major, ok := e.Data["major"].(bool); ok {
 			line.Detail = map[bool]string{true: "major change", false: "in scope"}[major]
 		}
 	}

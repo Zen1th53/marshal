@@ -525,6 +525,9 @@ func taskState(t vm.Task) (st model.TaskState, word, extra string) {
 	case "cancelled":
 		return "cancelled", "cancelled", ""
 	case "waiting":
+		if t.Note == doesNotCompileWord {
+			return "needs", doesNotCompileWord, ""
+		}
 		if strings.HasPrefix(t.Note, "stuck") {
 			return "needs", "needs you", ""
 		}
@@ -1249,7 +1252,9 @@ func (v boardVisual) homeTasks(b vm.Board) []string {
 		if extra != "" {
 			s += " " + v.fg("waiting", v.uniOr("▲", "^")+" "+extra)
 		}
-		if t.Waiting != nil {
+		if t.Note == doesNotCompileWord {
+			// The word says it whole: no "(owner)" after it.
+		} else if t.Waiting != nil {
 			s += " " + v.fg("dim", "("+firstSet(t.Waiting.Code, t.Waiting.Label)+")")
 		} else if t.Note != "" && st != model.TaskQueued && st != "needs" && extra == "" {
 			s += " " + v.fg("dim", "("+t.Note+")")

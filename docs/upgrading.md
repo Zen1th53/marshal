@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.8.6
+
+Nothing to do.
+
 ## Upgrading to 0.8.5
 
 Nothing to do.

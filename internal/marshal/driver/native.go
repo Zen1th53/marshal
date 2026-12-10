@@ -72,6 +72,9 @@ func Claude(binary string) Native {
 			args = append(args, "--model", r.Model)
 		}
 		prompt := r.Brief + "\n\n" + claudeWorkerNote
+		if r.Manual && claudeManualShellNote != "" {
+			prompt += "\n\n" + claudeManualShellNote
+		}
 		return append(args, prompt)
 	}}
 }
@@ -752,18 +755,15 @@ func claudePermissionDenials(stream []byte, manual bool, workerTest string) []st
 			for _, key := range []string{"command", "file_path", "path", "url"} {
 				if v, ok := input[key].(string); ok && strings.TrimSpace(v) != "" {
 					v = strings.Join(strings.Fields(v), " ")
-					switch {
-					case manual && name == "Bash":
-						// Denied commands are summarised, never quoted.
-						v = marshal.DisplayDeniedCommand(v, workerTest)
-					case manual:
+					if manual {
+						// Shown in full, with private values masked.
 						v = redaction.Private(v)
 					}
 					entry += ": " + v
 					break
 				}
 			}
-			if len(entry) > 300 {
+			if len(entry) > 300 && !manual {
 				entry = strings.ToValidUTF8(entry[:300], "") + "…"
 			}
 			if !slices.Contains(out, entry) {

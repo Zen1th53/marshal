@@ -3,8 +3,11 @@ package hostwatch
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,7 +75,10 @@ type platformSampler struct {
 	mu       sync.Mutex
 	probedAt time.Time
 	route    string
+	ifIndex  int
 	pressure string
+	gpuUse   float64
+	gpuKnown bool
 }
 
 func defaultDiskMount() string {
@@ -91,15 +97,53 @@ func (p *platformSampler) read(ctx context.Context, sample *Sample) bool {
 		if iface == "" {
 			iface = darwinDefaultRoute(ctx)
 		}
+		if iface == "" {
+			iface = "en0"
+		}
+		index := 0
+		if nic, err := net.InterfaceByName(iface); err == nil {
+			index = nic.Index
+		}
 		pressure := darwinMemoryPressure(ctx)
+		gpuUse, gpuKnown := darwinGPUUtilization(ctx)
 		if ctx.Err() != nil {
 			return true
 		}
 		p.probedAt, p.route, p.pressure = sample.At, iface, pressure
+		p.ifIndex, p.gpuUse, p.gpuKnown = index, gpuUse, gpuKnown
 	}
 	sample.NetInterface = p.route
 	sample.MemoryPressure = p.pressure
+	sample.GPUUtilizationPercent, sample.GPUUtilizationKnown = p.gpuUse, p.gpuKnown
+	readDarwinInterfaceCounters(p.ifIndex, sample)
 	return true
+}
+
+// NET_RT_IFLIST2 exposes 64-bit link counters without a subprocess or a
+// privileged routing socket. The interface index is resolved on the slow path.
+func readDarwinInterfaceCounters(index int, sample *Sample) {
+	if index == 0 {
+		return
+	}
+	data, err := syscall.RouteRIB(unix.NET_RT_IFLIST2, index)
+	if err != nil {
+		return
+	}
+	for len(data) >= 4 {
+		size := int(*(*uint16)(unsafe.Pointer(&data[0])))
+		if size < 4 || size > len(data) {
+			return
+		}
+		if size >= unix.SizeofIfMsghdr2 && data[2] == unix.RTM_VERSION && data[3] == unix.RTM_IFINFO2 {
+			msg := (*unix.IfMsghdr2)(unsafe.Pointer(&data[0]))
+			if int(msg.Index) == index {
+				sample.NetRxBytes, sample.NetTxBytes = msg.Data.Ibytes, msg.Data.Obytes
+				sample.NetRxBytesKnown, sample.NetTxBytesKnown = true, true
+				return
+			}
+		}
+		data = data[size:]
+	}
 }
 
 func darwinDefaultRoute(ctx context.Context) string {
@@ -116,7 +160,49 @@ func darwinDefaultRoute(ctx context.Context) string {
 			}
 		}
 	}
+	// A restricted process may be able to read the routing table even when
+	// it cannot open the routing socket used by route(8).
+	output, err := exec.CommandContext(ctx, "/usr/sbin/netstat", "-rn").Output()
+	if err == nil {
+		netif := -1
+		for _, line := range strings.Split(string(output), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			if fields[0] == "Destination" {
+				netif = slices.Index(fields, "Netif")
+			}
+			if fields[0] == "default" && netif >= 0 && netif < len(fields) {
+				return fields[netif]
+			}
+		}
+	}
 	return ""
+}
+
+var darwinGPUUse = regexp.MustCompile(`"Device Utilization %"\s*=\s*([0-9]+)(?:[, }]|$)`)
+
+func darwinGPUUtilization(ctx context.Context) (float64, bool) {
+	ctx, cancel := context.WithTimeout(ctx, 350*time.Millisecond)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "/usr/sbin/ioreg", "-r", "-c", "IOAccelerator", "-d", "1", "-w", "0").Output()
+	if err != nil {
+		return 0, false
+	}
+	var busiest float64
+	var known bool
+	for _, line := range strings.Split(string(output), "\n") {
+		if !strings.Contains(line, `"PerformanceStatistics"`) {
+			continue
+		}
+		if match := darwinGPUUse.FindStringSubmatch(line); match != nil {
+			if use, err := strconv.ParseFloat(match[1], 64); err == nil && use <= 100 {
+				busiest, known = max(busiest, use), true
+			}
+		}
+	}
+	return busiest, known
 }
 
 func darwinMemoryPressure(ctx context.Context) string {

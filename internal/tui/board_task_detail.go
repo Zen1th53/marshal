@@ -83,7 +83,16 @@ func (d taskDetail) lines(now time.Time) []string {
 		if a.Outcome != "" {
 			line += " · " + a.Outcome
 		}
-		section("Last step", line)
+		timing := []string{line}
+		if marshal.ManualSafeguardsOptional && a.Stage == "merge" {
+			if !a.Started.IsZero() && !a.Finished.IsZero() {
+				timing = append(timing, "started "+a.Started.Local().Format("Jan 2 15:04:05"))
+			}
+			if !a.Deadline.IsZero() {
+				timing = append(timing, "deadline "+a.Deadline.Local().Format("Jan 2 15:04:05"))
+			}
+		}
+		section("Last step", timing...)
 	}
 	if t.EscalationReason != "" {
 		out = append(out, "", "why it stopped: "+t.EscalationReason)
@@ -135,6 +144,11 @@ func (w *Workspace) taskDetailFor(id string, rowAttempts []marshal.ManualAttempt
 	d := taskDetail{task: p.run.Tasks[i]}
 	if n := len(rowAttempts); n > 0 {
 		a := rowAttempts[n-1]
+		// Manual attempts arrive newest first. Keep the merge timing in
+		// this card when the merge is the task's latest step.
+		if latest := rowAttempts[0]; marshal.ManualSafeguardsOptional && latest.Stage == "merge" {
+			a = latest
+		}
 		d.attempt = &a
 	}
 	m := w.marshalSession()

@@ -697,6 +697,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if r, ok := w.executionReadiness(); ok && r.Blocker != "" {
 		v.readinessWaits = true
 	}
+	v.brokenWaits = len(manualBrokenTasks(p.run))
 	v.gates, v.gateArmed = w.ownerGates(state.Marshal), w.gateArmed()
 	v.ask = w.currentAsk()
 	v.req = w.currentReq()
@@ -713,6 +714,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	w.fillVitals(&v, state)
 	if v.host != nil {
 		v.hostView = w.hostView.Load()
+		v.hostRunCancelled = v.hostView && cancelledManualRun(p.run)
 	}
 	v.memory = w.memorySrc() != nil
 	v.memView = v.memory && w.memView.Load()
@@ -739,6 +741,12 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	w.mu.RUnlock()
 	seq := w.outputSeq.Load()
 	overlayAnswer := boardAnswerOverlayText(answer, answerIsError)
+	if overlayAnswer != "" && seq != ui.ackSeq && answerTaskDropped(overlayAnswer, b) {
+		// The popup describes a task the owner has since dropped: it closes
+		// on its own.
+		ui.ack, ui.ackSeq, ui.answerScroll = answer, seq, 0
+		overlayAnswer = ""
+	}
 	if p.Note != ui.note {
 		ui.note = p.Note
 		// A command that also republished the run (/view chat native

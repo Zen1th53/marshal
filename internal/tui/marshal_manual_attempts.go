@@ -72,9 +72,13 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 	// Older attempt records only say "completed". Match the current
 	// review to the latest such attempt since the current build started.
 	latestBuild := make(map[string]time.Time)
+	mergedTasks := make(map[string]bool)
 	for _, ev := range p.Board.Events {
-		if ev.Type == events.EventTypeMarshalTaskDispatched {
+		switch ev.Type {
+		case events.EventTypeMarshalTaskDispatched:
 			latestBuild[ev.TaskID] = ev.At
+		case events.EventTypeMarshalTaskMerged:
+			mergedTasks[ev.TaskID] = true
 		}
 	}
 	seenReview := make(map[string]bool)
@@ -107,11 +111,28 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 		if a.TaskID != "" {
 			label = a.TaskID + " " + label
 		}
+		var text string
+		if marshal.ManualSafeguardsOptional && a.Stage == "merge" {
+			switch outcome {
+			case "completed", "already in the integration history":
+				if mergedTasks[a.TaskID] {
+					continue // The merge event already has an Activity row.
+				}
+				text = a.TaskID + " merged"
+				if outcome == "already in the integration history" {
+					text = a.TaskID + " was already integrated"
+				}
+			default:
+				text = joinDot(label, a.Phase, outcome)
+			}
+		} else {
+			text = fmt.Sprintf("%s · %s · %s · started %s · deadline %s",
+				label, a.Phase, outcome,
+				a.Started.Local().Format("Jan 2 15:04:05"), a.Deadline.Local().Format("Jan 2 15:04:05"))
+		}
 		b.Activity = append(b.Activity, vm.Event{
 			At: at, Last: at, Kind: "manual", Count: 1, Tone: vm.ToneInfo,
-			Text: fmt.Sprintf("%s · %s · %s · started %s · deadline %s",
-				label, a.Phase, outcome,
-				a.Started.Local().Format("Jan 2 15:04:05"), a.Deadline.Local().Format("Jan 2 15:04:05")),
+			Text: text,
 		})
 	}
 	slices.SortStableFunc(b.Activity, func(a, b vm.Event) int { return b.Last.Compare(a.Last) })
