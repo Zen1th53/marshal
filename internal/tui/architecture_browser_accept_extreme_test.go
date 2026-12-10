@@ -17,6 +17,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/marshal"
 
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -102,7 +103,28 @@ func TestManualArchitectureGateOpensBoundContract(t *testing.T) {
 
 func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 	t.Helper()
-	w, _, cfg := liveMCPFixture(t)
+	w, _ := realControlWorkspace(t, "SESSION-live-mcp", false)
+	var opened chan string
+	if manual {
+		// Set the mode before binding the fake Marshal chat. The settings
+		// command would schedule a restart of that chat and its MCP launch.
+		setWorkModeQuietly(t, w, marshal.WorkModeManual)
+		w.manualModeSeen.Store(true)
+		// Contract submission can start preparing the review in the
+		// background. Install the opener before it can capture one.
+		opened = make(chan string, 1)
+		m := w.marshalSession()
+		m.mu.Lock()
+		m.architectureBrowser = func(_ context.Context, target string) error {
+			opened <- target
+			return nil
+		}
+		m.mu.Unlock()
+		if _, err := w.webBoardServer(); err != nil {
+			t.Fatalf("start the test Web Board: %v", err)
+		}
+	}
+	cfg := bindWorkspaceMCP(t, w)
 	child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
 	// Any provider turn would run this script and leave a marker.
 	bin := t.TempDir()
@@ -122,31 +144,18 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 
 	var link string
 	if manual {
-		enableManualPlanningForTest(t, w)
 		if _, err := w.manualPlanningCommand(t.Context(), "goal", "Describe the greeting", nil); err != nil {
 			t.Fatal(err)
 		}
-		opened := make(chan string, 1)
-		m := w.marshalSession()
-		m.mu.Lock()
-		m.architectureBrowser = func(_ context.Context, url string) error {
-			opened <- url
-			return nil
-		}
-		m.mu.Unlock()
 		w.refreshGates(t.Context())
 		gates := w.ownerGates(nil)
-		if len(gates) != 1 || gates[0].contractDigest != digest {
+		if len(gates) != 1 || gates[0].contractDigest != digest || gates[0].autoReview {
 			t.Fatalf("pending contract gate = %+v", gates)
 		}
 		w.clickGate(gates[0].key, 'y')
-		select {
-		case target := <-opened:
-			link = requireArchitectureReviewURL(t, w)
-			assertArchitectureBoardTarget(t, target, link)
-		case <-time.After(5 * time.Second):
-			t.Fatalf("contract review did not open: %s", lastOutput(w))
-		}
+		target := waitForArchitectureGateBrowser(t, w, opened)
+		link = requireArchitectureReviewURL(t, w)
+		assertArchitectureBoardTarget(t, target, link)
 	} else {
 		session, err := w.startArchitectureReviewSession(t.Context(), w.runtime, "codex", "")
 		if err != nil {
@@ -220,9 +229,16 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 	if manual {
 		waitFor = "No decision is needed from you."
 	}
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !strings.Contains(inbox, waitFor); time.Sleep(20 * time.Millisecond) {
+	readInbox := func() bool {
 		raw, _ := os.ReadFile(inboxPath(w.runtime.ProjectRoot(), "marshal"))
 		inbox = string(raw)
+		return strings.Contains(inbox, waitFor)
+	}
+	if manual {
+		waitForArchitectureGateRepaint(t, w, "browser acceptance in the Marshal inbox", readInbox)
+	} else {
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !readInbox(); time.Sleep(20 * time.Millisecond) {
+		}
 	}
 	if !strings.Contains(inbox, "instruction_ref=browser:") || !strings.Contains(inbox, "contract_id=hello-uz; revision=1; digest="+digest) {
 		t.Fatalf("Accept did not bind the shown contract: %s", inbox)

@@ -303,7 +303,7 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 }
 
 func manualVia(ctx context.Context) string {
-	if isMarshalChatOrder(ctx) {
+	if IsMarshalChatOrder(ctx) {
 		return MarshalChatOrderVia
 	}
 	return "owner command"

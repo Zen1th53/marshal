@@ -149,14 +149,115 @@ func WithMarshalChatOrder(ctx context.Context) context.Context {
 	return context.WithValue(ctx, marshalChatOrderKey{}, true)
 }
 
-func isMarshalChatOrder(ctx context.Context) bool {
+// IsMarshalChatOrder reports whether the owner requested this step in chat.
+func IsMarshalChatOrder(ctx context.Context) bool {
 	on, _ := ctx.Value(marshalChatOrderKey{}).(bool)
 	return on
 }
 
+type manualBuildQueueKey struct{}
+
+type manualBuildQueue struct {
+	digest  string
+	waiting func(string)
+}
+
+// WithManualBuildQueue binds a chat build to the task the owner ordered and
+// lets its caller acknowledge the build while admission is pending.
+func WithManualBuildQueue(ctx context.Context, digest string, waiting func(string)) context.Context {
+	binding, _ := ctx.Value(manualBuildQueueKey{}).(manualBuildQueue)
+	if digest != "" {
+		binding.digest = digest
+	}
+	if waiting != nil {
+		binding.waiting = waiting
+	}
+	return context.WithValue(ctx, manualBuildQueueKey{}, binding)
+}
+
+func (q manualBuildQueue) notify(reason string) {
+	if q.waiting != nil {
+		q.waiting(reason)
+	}
+}
+
+type manualBuildCapacityWait struct {
+	*DispatchAdmissionError
+	digest string
+}
+
+// Wait outside the run writer so active builds can hand in. Admission and
+// authorization are checked again under the writer before a worker starts.
+func (s *MarshalService) waitManualBuildCapacity(ctx context.Context, runID, taskID string, wait *manualBuildCapacityWait) (int64, error) {
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return 0, context.Cause(ctx)
+		case <-tick.C:
+		}
+		run, rev, err := s.load(ctx, runID)
+		if err != nil {
+			return 0, err
+		}
+		i := taskIndex(run, taskID)
+		if i < 0 || TaskCommandDigest(run.Tasks[i]) != wait.digest {
+			return 0, model.ErrConflict
+		}
+		if !standaloneManualRun(run) || run.Pause != nil || run.CommandFence != "" {
+			return rev, nil
+		}
+		settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
+		if err != nil {
+			return 0, err
+		}
+		run.RefreshManualBuildSettings(settings.Value)
+		limits, cap := marshal.EffectiveWorkerLimits(run.Settings)
+		provider := wait.Admission.Provider
+		if provider != "" {
+			cap = workerProviderLimit(limits, provider)
+		} else if s.LaneCap != nil {
+			if hostCap := s.LaneCap(cap); hostCap > 0 {
+				cap = min(cap, hostCap)
+			}
+		}
+		held := 0
+		for _, task := range run.Tasks {
+			if holdsWorkerSlot(task, run.Tasks[i]) && (provider == "" || normalizeProvider(task.Worker) == provider) {
+				held++
+			}
+		}
+		if held < cap {
+			return rev, nil
+		}
+	}
+}
+
 // ManualRunStage runs one owner-selected operation against the advertised run
 // revision. Build includes collecting the worker's output as its result.
-func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID string, revision int64, stage, taskID string) (reply string, retErr error) {
+func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID string, revision int64, stage, taskID string) (string, error) {
+	queue := marshal.ManualSafeguardsOptional && manualBuildStageName(stage) && IsMarshalChatOrder(ctx)
+	binding, _ := ctx.Value(manualBuildQueueKey{}).(manualBuildQueue)
+	if queue {
+		ctx = onceManualBuildNotes(ctx)
+	}
+	for {
+		reply, err := r.manualRunStage(ctx, s, runID, revision, stage, taskID, queue, binding)
+		wait, ok := err.(*manualBuildCapacityWait)
+		if !ok {
+			return reply, err
+		}
+		binding.notify(wait.Error())
+		revision, err = s.waitManualBuildCapacity(ctx, runID, taskID, wait)
+		if err != nil {
+			return "", err
+		}
+		binding.digest = wait.digest
+	}
+}
+
+func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID string, revision int64, stage, taskID string, queue bool, binding manualBuildQueue) (reply string, retErr error) {
 	actor, err := r.requireManualPlanningOwner(ctx)
 	if err != nil {
 		return "", err
@@ -171,8 +272,24 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		// on a run whose review or merge still runs answers at once instead
 		// of waiting behind it. A build of another task is no such step: it
 		// leaves the run free while its worker works.
-		seen = s.manualTaskSeen(ctx, runID, revision, taskID)
-		if !lockManualRun(ctx, writer) {
+		current, currentRev, readErr := s.readRun(ctx, runID)
+		queue = queue && readErr == nil && standaloneManualRun(current)
+		if queue {
+			seen = binding.digest
+		}
+		if i := taskIndex(current, taskID); seen == "" && readErr == nil && currentRev == revision && i >= 0 {
+			seen = TaskCommandDigest(current.Tasks[i])
+		}
+		if queue {
+			if !writer.mu.TryLock() {
+				if writer.longStepNow() != "" {
+					binding.notify("another step on this run is finishing")
+				}
+				if err := waitManualPlanWriter(ctx, &writer.mu); err != nil {
+					return "", err
+				}
+			}
+		} else if !lockManualRun(ctx, writer) {
 			return "", ErrManualRunBusy
 		}
 	} else {
@@ -183,7 +300,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	if err != nil {
 		return "", err
 	}
-	if rev != revision {
+	if rev != revision || queue && seen != "" && standaloneManualRun(run) {
 		// Tasks of one run move at the same time, so the run's revision
 		// changes while the owner orders a step on another task. The order
 		// is then bound to its own task: it stands when that task is still
@@ -274,6 +391,12 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			return nil, err
 		}
 		return func() {
+			if _, waiting := retErr.(*manualBuildCapacityWait); waiting {
+				if err := r.finishManualAttempt(ctx, s, attempt, finish(), nil, "waiting for worker capacity"); err != nil {
+					retErr = err
+				}
+				return
+			}
 			retErr = r.finishManualAttempt(ctx, s, attempt, finish(), retErr, attemptOutcome)
 		}, nil
 	}
@@ -310,7 +433,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if !standaloneManualRun(run) {
 			return "", errors.New("dropping a task needs an amended plan in this edition: /marshal amend <reason>")
 		}
-		return s.dropManualTask(ctx, runID, run, rev, taskID, actor, isMarshalChatOrder(ctx))
+		return s.dropManualTask(ctx, runID, run, rev, taskID, actor, IsMarshalChatOrder(ctx))
 	}
 	if stage == "close" && marshal.ManualSafeguardsOptional && standaloneManualRun(run) && manualNothingBuilt(run) {
 		return s.closeUnbuiltManualRun(ctx, runID, run, rev, actor)
@@ -367,6 +490,16 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			h, err = s.buildManualHandIn(ctx, writer, &run, runID, taskID, rebuildBy, attempt)
 		}
 		if err != nil {
+			var admission *DispatchAdmissionError
+			if queue && standaloneManualRun(run) && !recordingRetry && errors.As(err, &admission) && admission.Admission.Code == AdmissionCapacity {
+				current, _, readErr := s.load(ctx, runID)
+				if i := taskIndex(current, taskID); readErr == nil && i >= 0 {
+					// Admission never launched a worker. End this attempt without
+					// charging the wait or using up the next attempt's deadline.
+					manualBuildWallOf(ctx).started = time.Time{}
+					return "", &manualBuildCapacityWait{admission, TaskCommandDigest(current.Tasks[i])}
+				}
+			}
 			return "", err
 		}
 		// The hand-in is recorded: a deadline that passes during Marshal's
@@ -492,7 +625,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		data := map[string]any{"actor": actor, "review_omitted": true, "result_commit": task.ResultCommit}
 		s.acceptedHandInChecks(ctx, runID, *task, data)
-		if isMarshalChatOrder(ctx) {
+		if IsMarshalChatOrder(ctx) {
 			data["via"] = MarshalChatOrderVia
 		}
 		event, err := s.decisionEvent(runID, taskID, events.EventTypeMarshalTaskAccepted, data)
@@ -516,7 +649,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				data["review_omitted"], data["review_advised"] = false, true
 			}
 			s.acceptedHandInChecks(ctx, runID, *task, data)
-			if isMarshalChatOrder(ctx) {
+			if IsMarshalChatOrder(ctx) {
 				data["via"] = MarshalChatOrderVia
 			}
 			event, err := s.decisionEvent(runID, taskID, events.EventTypeMarshalTaskAccepted, data)
@@ -742,23 +875,6 @@ func lockManualRun(ctx context.Context, w *runWriter) bool {
 // manualBuildStageName reports whether stage runs a worker.
 func manualBuildStageName(stage string) bool {
 	return stage == "build" || stage == "build.skip-tests"
-}
-
-// manualTaskSeen is the digest of taskID as the run recorded it at revision,
-// the one the owner's order was given against, or "" when the run has moved
-// on since or the order names no task.
-func (s *MarshalService) manualTaskSeen(ctx context.Context, runID string, revision int64, taskID string) string {
-	if taskID == "" {
-		return ""
-	}
-	run, rev, err := s.readRun(ctx, runID)
-	if err != nil || rev != revision {
-		return ""
-	}
-	if i := taskIndex(run, taskID); i >= 0 {
-		return TaskCommandDigest(run.Tasks[i])
-	}
-	return ""
 }
 
 // ManualStopKey names the Board key that stops a running Manual build.

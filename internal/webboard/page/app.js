@@ -3014,9 +3014,19 @@
       var inp = el("input"); inp.type = "text"; inp.setAttribute("aria-label", label); inp.value = current; inp.placeholder = "default";
       if (row.key !== "failover-order" && row.key !== "worker-stall-minutes" && !settingIsName(row)) inp.setAttribute("inputmode", "numeric");
       var err = el("span", "serr"); err.setAttribute("role", "alert");
+      var rule = entry.modelRule, modelPattern = rule ? new RegExp(rule.pattern) : null;
       inp.oninput = function () {
-        var v = inp.value.trim();
-        if (v !== "" || row.key === "worker-stall-minutes") {
+        // Match Go's TrimSpace for the catalogue rule.
+        var v = rule ? inp.value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "") : inp.value.trim();
+        if (rule) {
+          if (v === rule.defaultAlias || v.toLowerCase() === "default") v = "";
+          if (v !== "" && !modelPattern.test(v)) {
+            set(row.value);
+            err.textContent = rule.message;
+            inp.setAttribute("aria-invalid", "true");
+            return;
+          }
+        } else if (v !== "" || row.key === "worker-stall-minutes") {
           if (!validSettingText(row, v)) { err.textContent = settingIsName(row) ? "Enter one name without spaces, or leave it empty for the default." : "Enter a whole number, 0 or more."; inp.setAttribute("aria-invalid", "true"); return; }
         }
         err.textContent = ""; inp.removeAttribute("aria-invalid");
@@ -3193,6 +3203,7 @@
     var ctl = el("div", "srow-ctl");
     var kind = settingKind(row, capability);
     var entry = { row: row, meta: meta, node: node, capability: capability, kind: kind, state: state, opt: opt, ctl: ctl, locked: locked || reason };
+    if (row.key === "marshal-model") entry.modelRule = f.marshalModelRule;
     if (!entry.locked && capability) renderSettingControl(entry, ctl); else entry.kind = "none";
     node.appendChild(text); node.appendChild(ctl);
     settingRows[row.key] = entry;
@@ -3213,7 +3224,7 @@
   function renderSettings(f) {
     var r = f.ready;
     var s = f.system || {};
-    if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.v, s, f.settings, Object.keys(settingApplied).join(), ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
+    if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.v, s, f.settings, f.marshalModelRule, Object.keys(settingApplied).join(), ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
     var settings = f.settings || { rows: [], changes: [] };
     var rows = settingRowsWithApplied(settings.rows || [], settingApplied, Date.now());
     // A choice the server already holds is no longer a change.

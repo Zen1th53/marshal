@@ -77,8 +77,9 @@ flowchart LR
 | **Your machine, your branch** | Marshal runs the CLIs you already installed and only pushes when you ask. |
 | **Tried on large code** | Goals were delivered on Kubernetes (32,119 tracked files). |
 
-## New in v0.7.13
+## New in v0.8.0
 
+- **Marshal builds Marshal.** Since v0.7.15 every release was ordered, built in parallel by Codex and agy workers and merged through Marshal in Manual mode. Marshal starts every build you order, a worker's brief names the whole write scope, and a leftover git lock no longer stops a run.
 - **Marshal works with the providers and models you choose.** `/marshal reassign <task> <provider> [model] [effort]`, or name the worker in a chat order; the choice is kept, never replaced silently, and shown on the task, the lane and the Web Board.
 - **The Codex account you start Marshal with is the one it uses** (`CODEX_HOME`), for limits, workers and the planner; `/marshal settings codex-home` chooses another.
 - **The Marshal's own model is a setting** (`marshal-model`, `marshal-effort`, `[m]` on the Board).
@@ -163,7 +164,7 @@ flowchart LR
   guarantees. Delivery still requires your architecture acceptance and a passing final check.
 - Chat leaves out internal memory requests, and ordinary messages are excluded from memory suggestions.
 
-[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md) · [v0.7.5 release notes](release/RELEASE_NOTES_0.7.5.md) · [v0.7.6 release notes](release/RELEASE_NOTES_0.7.6.md) · [v0.7.7 release notes](release/RELEASE_NOTES_0.7.7.md) · [v0.7.8 release notes](release/RELEASE_NOTES_0.7.8.md) · [v0.7.9 release notes](release/RELEASE_NOTES_0.7.9.md) · [v0.7.10 release notes](release/RELEASE_NOTES_0.7.10.md) · [v0.7.11 release notes](release/RELEASE_NOTES_0.7.11.md) · [v0.7.12 release notes](release/RELEASE_NOTES_0.7.12.md) · [v0.7.13 release notes](release/RELEASE_NOTES_0.7.13.md) · [v0.7.14 release notes](release/RELEASE_NOTES_0.7.14.md) · [v0.7.15 release notes](release/RELEASE_NOTES_0.7.15.md) · [v0.7.16 release notes](release/RELEASE_NOTES_0.7.16.md)
+[v0.7.0 release notes](release/RELEASE_NOTES_0.7.0.md) · [v0.7.1 release notes](release/RELEASE_NOTES_0.7.1.md) · [v0.7.2 release notes](release/RELEASE_NOTES_0.7.2.md) · [v0.7.3 release notes](release/RELEASE_NOTES_0.7.3.md) · [v0.7.4 release notes](release/RELEASE_NOTES_0.7.4.md) · [v0.7.5 release notes](release/RELEASE_NOTES_0.7.5.md) · [v0.7.6 release notes](release/RELEASE_NOTES_0.7.6.md) · [v0.7.7 release notes](release/RELEASE_NOTES_0.7.7.md) · [v0.7.8 release notes](release/RELEASE_NOTES_0.7.8.md) · [v0.7.9 release notes](release/RELEASE_NOTES_0.7.9.md) · [v0.7.10 release notes](release/RELEASE_NOTES_0.7.10.md) · [v0.7.11 release notes](release/RELEASE_NOTES_0.7.11.md) · [v0.7.12 release notes](release/RELEASE_NOTES_0.7.12.md) · [v0.7.13 release notes](release/RELEASE_NOTES_0.7.13.md) · [v0.7.14 release notes](release/RELEASE_NOTES_0.7.14.md) · [v0.7.15 release notes](release/RELEASE_NOTES_0.7.15.md) · [v0.7.16 release notes](release/RELEASE_NOTES_0.7.16.md) · [v0.8.0 release notes](release/RELEASE_NOTES_0.8.0.md)
 
 ## Quick start
 
@@ -447,7 +448,7 @@ terminal to answer. Set these variables in front of `sh` to change that:
 | Variable | Effect | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | release tag to install, for example `v0.7.16` | latest release |
+| `MARSHAL_VERSION` | release tag to install, for example `v0.8.0` | latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | leave shell startup files alone and print the `PATH` line instead | edit the file |
 | `MARSHAL_INSTALL_DEPS=0` | only report a missing Git or tmux, never install it | install it |
 | `MARSHAL_INSTALL_YES=1` | answer yes to the installer's questions (still no `sudo` without a terminal) | ask |

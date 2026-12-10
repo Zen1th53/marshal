@@ -280,17 +280,21 @@ func (w *Workspace) manualTasksError(err error) error {
 	return plainSentence("Could not save tasks. "+architectureCause(errors.New(cause)), err)
 }
 
-func (w *Workspace) submitManualPlanning(ctx context.Context, e app.CommandEnvelope, stage, text string) (control.ManualPlanningResult, error) {
+func (w *Workspace) submitManualPlanning(ctx context.Context, e app.CommandEnvelope, stage, text string, taskDigest ...string) (control.ManualPlanningResult, error) {
 	// The host runs the stage on this request's context: the command lane's
 	// deadline must not end it there either, only the owner's stop (ownerStop).
 	submitCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	stop := context.AfterFunc(ctx, ownerStop(ctx, cancel))
 	defer stop()
+	op := control.ManualPlanning{Stage: stage, Text: text}
+	if len(taskDigest) != 0 {
+		op.TaskDigest = taskDigest[0]
+	}
 	receipt, err := w.executionClient.Submit(submitCtx, control.Command{
 		RequestID: e.IdempotencyKey, IdempotencyKey: e.IdempotencyKey, ProjectID: e.ProjectID,
 		SessionID: e.SessionID, TargetID: e.TargetID, ExpectedRevision: e.ExpectedVersion,
-		Operation: control.ManualPlanning{Stage: stage, Text: text},
+		Operation: op,
 	})
 	if err != nil {
 		return control.ManualPlanningResult{}, err
@@ -312,6 +316,20 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 	var result control.ManualPlanningResult
 	var err error
 	switch op.Stage {
+	case "chat:build", "chat:build.skip-tests":
+		if !marshal.ManualSafeguardsOptional {
+			return result, model.ErrInvalid
+		}
+		stage := strings.TrimPrefix(op.Stage, manualChatStagePrefix)
+		task := op.Text
+		started, err := w.startManualBuild(ctx, c.TargetID, task, func(bg context.Context) (string, error) {
+			bg = app.WithManualBuildQueue(app.WithMarshalChatOrder(bg), op.TaskDigest, nil)
+			return w.runManualRunStage(bg, c.TargetID, c.ExpectedRevision, stage, task)
+		}, chatCallWait(ctx, manualBuildStartWait))
+		if err != nil {
+			return result, err
+		}
+		result.RunID, result.Text = c.TargetID, manualChatBuildReply(task, started)
 	case "build", "build.skip-tests", "review", "accept-unreviewed", "merge", "check", "close", "drop":
 		result.Text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, c.RequestID), c.TargetID, c.ExpectedRevision, op.Stage, op.Text)
 		result.RunID = c.TargetID
@@ -437,12 +455,20 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	if err != nil {
 		return "", fmt.Errorf("cannot read run %s: %w", id, err)
 	}
+	chatBuild := marshal.ManualSafeguardsOptional && manualBuildStage(stage) && app.IsMarshalChatOrder(ctx)
+	digest := ""
+	if i := manualTaskIndex(record.Value, task); chatBuild && i >= 0 {
+		digest = app.TaskCommandDigest(record.Value.Tasks[i])
+	}
 	if w.executionClient != nil && w.executionHost == nil {
+		if chatBuild {
+			stage = manualChatStagePrefix + stage
+		}
 		key := uuid.NewString()
 		result, err := w.submitManualPlanning(ctx, app.CommandEnvelope{
 			ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: id,
 			ExpectedVersion: record.Revision, IdempotencyKey: key,
-		}, stage, task)
+		}, stage, task, digest)
 		if err != nil && manualBuildStage(stage) {
 			w.noteManualRefusal(id, task, false, err)
 		}
@@ -451,6 +477,9 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	ctx, err = w.manualOwner(ctx)
 	if err != nil {
 		return "", err
+	}
+	if chatBuild {
+		return w.runManualRunStage(app.WithManualBuildQueue(ctx, digest, nil), id, record.Revision, stage, task)
 	}
 	if marshal.ManualSafeguardsOptional && manualBuildStage(stage) && task != "" {
 		// A build runs as background work with its own tracking: it does

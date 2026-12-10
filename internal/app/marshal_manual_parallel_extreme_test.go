@@ -137,6 +137,95 @@ func manualAnswer(t *testing.T, what string, out <-chan string) string {
 	}
 }
 
+func TestChatManualBuildsWaitForStageAndWorkerCapacity(t *testing.T) {
+	ctx, r, service, first := manualOrderFixture(t, func() bool { return true })
+	ctx, cancel := context.WithCancel(ctx)
+	ids := []string{first.TaskID, "order-2", "order-3", "order-4", "order-5"}
+	held := holdManualBuilds(service, ids...)
+	service.InstalledVersion = func(context.Context, string) string { return "test-worker" }
+	var builds sync.WaitGroup
+	defer func() {
+		cancel()
+		builds.Wait()
+	}()
+	settings, err := r.Store().GetMarshalSettings(ctx, r.ProjectID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Value.ProviderLimits.Codex, settings.Value.GlobalCap = 2, 3
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings.Value, settings.Revision, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "GOAL-order"}
+	add := func(id string, provider string) ManualOrderResult {
+		t.Helper()
+		order := manualOrderFor(id)
+		order.Provider = provider
+		result, err := r.ManualOrder(ctx, service, envelope, first.RunID, "RUN-"+id, order)
+		if err != nil || result.RunID != first.RunID || result.TaskID != id {
+			t.Fatalf("order %s = %+v, %v", id, result, err)
+		}
+		return result
+	}
+	done := map[string]<-chan string{}
+	start := func(order ManualOrderResult) <-chan string {
+		waiting, result := make(chan string, 4), make(chan string, 1)
+		done[order.TaskID] = result
+		builds.Go(func() {
+			buildCtx := WithManualBuildQueue(WithMarshalChatOrder(ctx), order.TaskDigest, func(reason string) {
+				waiting <- reason
+			})
+			reply, err := r.ManualRunStage(buildCtx, service, order.RunID, order.Revision, "build", order.TaskID)
+			result <- fmt.Sprintf("%s|%v", reply, err)
+		})
+		return waiting
+	}
+	expectWaiting := func(id, reason string, waiting <-chan string) {
+		t.Helper()
+		if got := manualAnswer(t, id+" waiting", waiting); !strings.Contains(got, reason) {
+			t.Fatalf("%s waiting = %q, want %q", id, got, reason)
+		}
+	}
+	expectStarted := func(id string) {
+		t.Helper()
+		select {
+		case req := <-held.entered:
+			if got := req.Task.PlanTaskID; got != id {
+				t.Fatalf("worker started for %s, want %s", got, id)
+			}
+		case got := <-done[id]:
+			t.Fatalf("%s finished without starting: %s", id, got)
+		case <-time.After(manualParallelStep):
+			t.Fatalf("worker did not start for %s", id)
+		}
+	}
+	func() {
+		writer := service.runWriter(first.RunID)
+		writer.mu.Lock()
+		defer writer.mu.Unlock()
+		writer.setLongStep("review")
+		defer writer.setLongStep("")
+		expectWaiting(first.TaskID, "another step", start(first))
+	}()
+	expectStarted(first.TaskID)
+	start(add(ids[1], ""))
+	expectStarted(ids[1])
+	expectWaiting(ids[2], "codex worker cap of 2", start(add(ids[2], "")))
+	start(add(ids[3], "claude"))
+	expectStarted(ids[3])
+	expectWaiting(ids[4], "global worker cap of 3", start(add(ids[4], "claude")))
+	held.free(ids[3])
+	expectStarted(ids[4])
+	held.free(first.TaskID)
+	expectStarted(ids[2])
+	for _, id := range ids {
+		held.free(id)
+		if got := manualAnswer(t, id+" build", done[id]); !strings.Contains(got, "Build finished") || !strings.HasSuffix(got, "|<nil>") {
+			t.Fatalf("%s build = %q", id, got)
+		}
+	}
+}
+
 // Two independent tasks of one Manual run build at the same moment, each in
 // its own worktree, and both hand-ins are saved.
 func TestManualTwoTasksBuildAtOnce(t *testing.T) {

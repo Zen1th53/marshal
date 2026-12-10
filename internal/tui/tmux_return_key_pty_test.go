@@ -17,9 +17,6 @@ import (
 )
 
 func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
-	if !editionExtreme && os.Getenv("CI") != "" {
-		t.Skip("governed-edition attached-client timing is not reliable on shared CI runners; run locally")
-	}
 	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "1")
 	fakeProviderCLIs(t, "codex", "claude", "opencode", "agy")
 	w := realTmuxWorkspace(t)
@@ -52,18 +49,41 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 	}
 	defer func() { _ = client.Process.Kill(); _ = client.Wait() }()
 	go io.Copy(io.Discard, master)
-	waitForTmuxOutput(t, pane, "Marshal")
-	// Wait for the home Board frame (not just the header, which the launch
-	// picker also paints). The picker is kept closed by the saved provider,
-	// but still assert it is gone before attaching input.
-	waitForTmuxOutput(t, pane, "From you  ")
-	waitForTmuxOutput(t, pane, "Now  ")
-	waitForTmuxOutput(t, pane, "Web  ")
-	waitForTmuxOutputAbsent(t, pane, "Who plans?")
-	if err := tmux.NewWindow(ctx, w.tmuxSession, "worker", project, nil, []string{"sleep", "600"}); err != nil {
+	clientState := func(ctx context.Context, t *testing.T) string {
+		t.Helper()
+		out, err := tmux.RunCommand(ctx, "list-clients", "-t", w.tmuxSession, "-F", "#{pane_id} #{client_key_table}")
+		if err != nil {
+			t.Fatalf("query attached client: %v", err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	boardFrame := func(out string) bool {
+		return (strings.Contains(out, "MARSHAL") || strings.Contains(out, "Marshal")) &&
+			strings.Contains(out, "From you  ") && strings.Contains(out, "Now  ") &&
+			strings.Contains(out, "Web  ") && !strings.Contains(out, "Who plans?")
+	}
+	waitForBoard := func(t *testing.T, stage string) {
+		t.Helper()
+		waitForF11Condition(t, stage, func(ctx context.Context) (bool, string) {
+			active := clientState(ctx, t)
+			out, err := tmux.CapturePane(ctx, pane)
+			if err != nil {
+				t.Fatalf("capture control pane: %v", err)
+			}
+			selected, _, _ := strings.Cut(active, " ")
+			// The header can survive a redraw of an overlay. Require the
+			// Board rows and both overlay titles to agree in one capture.
+			return selected == pane && boardFrame(out) &&
+					!strings.Contains(out, "Git Diff") && !strings.Contains(out, " ACTIONS "),
+				"client=" + active + "\n" + out
+		})
+	}
+	waitForBoard(t, "client attached to the home Board")
+	var workerPane string
+	if err := tmux.NewWindow(ctx, w.tmuxSession, "worker", project, nil, []string{"sleep", "600"}, &workerPane); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.bindWorkspaceKeys(ctx, w.tmuxSession+":worker", project); err != nil {
+	if err := w.bindWorkspaceKeys(ctx, workerPane, project); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -107,33 +127,42 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 				}
 			}
 			if tc.worker {
-				if err := tmux.SelectWindow(ctx, w.tmuxSession+":worker"); err != nil {
+				if err := tmux.SelectWindow(ctx, workerPane); err != nil {
 					t.Fatal(err)
 				}
+				// Window selection and the hook that activates the worker
+				// key table must both reach the client before it reads F11.
+				want := workerPane + " " + workspaceKeyTable(project)
+				waitForF11Condition(t, "worker key table active", func(ctx context.Context) (bool, string) {
+					active := clientState(ctx, t)
+					return active == want, active
+				})
 			}
 			if _, err := master.Write([]byte("\x1b[23~")); err != nil {
 				t.Fatal(err)
 			}
-			deadline := time.Now().Add(ptyWait(3 * time.Second))
-			for {
-				out, err := tmux.CapturePane(ctx, pane)
-				if err != nil {
-					t.Fatal(err)
-				}
-				selected, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", w.tmuxSession, "#{pane_id}")
-				if err != nil {
-					t.Fatal(err)
-				}
-				if strings.TrimSpace(string(selected)) == pane && (strings.Contains(out, "MARSHAL") || strings.Contains(out, "Marshal")) && !strings.Contains(out, "Git Diff") && !strings.Contains(out, " ACTIONS ") {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("attached-client F11 failed to return to the control centre (selected=%s): %s", selected, out)
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
+			waitForBoard(t, "F11 returned to the control centre with both overlays closed")
 		}) {
 			return
+		}
+	}
+}
+
+func waitForF11Condition(t *testing.T, want string, observe func(context.Context) (bool, string)) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), ptyWait(3*time.Second))
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		ready, state := observe(ctx)
+		if ready {
+			return
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s\n%s", want, state)
 		}
 	}
 }

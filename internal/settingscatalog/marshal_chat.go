@@ -1,7 +1,9 @@
 package settingscatalog
 
 import (
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -15,12 +17,26 @@ const (
 	MarshalEffortKey = "marshal-effort"
 	// marshalChatDefault is the value shown, and accepted, for no choice.
 	marshalChatDefault = "provider default"
-	maxModelNameLen    = 80
+	modelNamePattern   = `^[A-Za-z0-9._/:][A-Za-z0-9._/:-]{0,79}$`
 	modelNameRule      = "1 to 80 characters: letters, digits, dot (.), dash (-), underscore (_), slash (/), or colon (:), not starting with -"
+	marshalModelError  = MarshalModelKey + " needs a model name (" + modelNameRule + "), or default"
 	settingEffortNames = "minimal, low, medium, high, xhigh, max, ultra"
 )
 
 var settingEfforts = strings.Split(settingEffortNames, ", ")
+var settingModelPattern = regexp.MustCompile(modelNamePattern)
+
+// ModelInputRule describes the Marshal model syntax and its default alias.
+type ModelInputRule struct {
+	Pattern      string `json:"pattern"`
+	Message      string `json:"message"`
+	DefaultAlias string `json:"defaultAlias"`
+}
+
+// MarshalModelInputRule gives clients the catalogue's Marshal model rule.
+func MarshalModelInputRule() ModelInputRule {
+	return ModelInputRule{Pattern: modelNamePattern, Message: marshalModelError, DefaultAlias: marshalChatDefault}
+}
 
 func validSettingEffort(value string) bool {
 	return slices.Contains(settingEfforts, strings.ToLower(value))
@@ -31,18 +47,7 @@ func validSettingEffort(value string) bool {
 // colon, and not starting with a dash so a provider CLI never reads it as a
 // flag.
 func validSettingModel(value string) bool {
-	if len(value) == 0 || len(value) > maxModelNameLen || value[0] == '-' {
-		return false
-	}
-	for _, r := range value {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-		case r == '.', r == '-', r == '_', r == '/', r == ':':
-		default:
-			return false
-		}
-	}
-	return true
+	return settingModelPattern.MatchString(value)
 }
 
 // marshalChatFields checks model syntax and known effort names. The Board
@@ -73,7 +78,7 @@ func marshalChatFields() []Descriptor {
 				}
 			default:
 				if !validSettingModel(v) {
-					return fmt.Errorf("%s needs a model name (%s), or default", key, modelNameRule)
+					return errors.New(marshalModelError)
 				}
 			}
 			*ptr(s) = v

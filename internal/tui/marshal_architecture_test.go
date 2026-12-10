@@ -5,9 +5,9 @@ package tui
 import (
 	"context"
 	"errors"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 func TestMarshalArchitectureProposalGrammarIsStrict(t *testing.T) {
@@ -252,6 +253,9 @@ func TestMarshalArchitectureHeldUntilRequirementsConfirmed(t *testing.T) {
 		w.tmuxMu.Lock()
 		w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{role: "marshal-chat", state: "working", sessionID: "fixture-bound-session"}
 		w.tmuxMu.Unlock()
+		if _, err := w.webBoardServer(); err != nil {
+			t.Fatalf("start the test Web Board: %v", err)
+		}
 
 		rp, err := parseMarshalProposal(reqProposalLine(fullReqCard))
 		if err != nil {
@@ -286,19 +290,19 @@ func TestMarshalArchitectureHeldUntilRequirementsConfirmed(t *testing.T) {
 		if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'a'}) {
 			t.Fatal("a did not open the offered architecture")
 		}
-		select {
-		case <-opened:
-		case <-time.After(3 * time.Second):
-			t.Fatal("offered architecture did not open in browser")
+		target := waitForArchitectureGateBrowser(t, w, opened)
+		assertArchitectureBoardTarget(t, target, "")
+		// The worker records the open after clearing the gate and resolving
+		// the proposal. Read the durable state after that notification.
+		waitForArchitectureGateRepaint(t, w, "architecture opened activity", func() bool {
+			return slices.ContainsFunc(w.noteList(), func(note boardNote) bool {
+				return note.Text == architectureOpenedNote(target)
+			})
+		})
+		pending, err := rt.Store().PendingMarshalProposals(t.Context(), w.projectID)
+		if gates := w.ownerGates(nil); err != nil || len(pending) != 0 || len(gates) != 0 {
+			t.Fatalf("architecture offer did not clear/resolve after opening: gates=%+v pending=%+v err=%v", gates, pending, err)
 		}
-		for until := time.Now().Add(3 * time.Second); time.Now().Before(until); {
-			pending, err := rt.Store().PendingMarshalProposals(t.Context(), w.projectID)
-			if err == nil && len(pending) == 0 && len(w.ownerGates(nil)) == 0 {
-				return
-			}
-			time.Sleep(time.Millisecond)
-		}
-		t.Fatalf("architecture offer did not clear/resolve after opening: gates=%+v", w.ownerGates(nil))
 	})
 
 	t.Run("before the requirements card opens", func(t *testing.T) {
@@ -317,6 +321,9 @@ func TestMarshalArchitectureHeldUntilRequirementsConfirmed(t *testing.T) {
 		w.tmuxMu.Lock()
 		w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{role: "marshal-chat", state: "working", sessionID: "fixture-bound-session"}
 		w.tmuxMu.Unlock()
+		if _, err := w.webBoardServer(); err != nil {
+			t.Fatalf("start the test Web Board: %v", err)
+		}
 
 		dir := filepath.Join(rt.ProjectRoot(), statepath.DirName, "proposals")
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -350,10 +357,36 @@ func TestMarshalArchitectureHeldUntilRequirementsConfirmed(t *testing.T) {
 		if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'a'}) {
 			t.Fatal("a did not open the offered architecture")
 		}
-		select {
-		case <-opened:
-		case <-time.After(3 * time.Second):
-			t.Fatal("offered architecture did not open in browser")
-		}
+		assertArchitectureBoardTarget(t, waitForArchitectureGateBrowser(t, w, opened), "")
 	})
+}
+
+// These tests synchronize with the opener and repaint notifications. The
+// deadline only bounds a failure when the expected event never arrives.
+const architectureGateTestTimeout = 30 * time.Second
+
+func waitForArchitectureGateBrowser(t *testing.T, w *Workspace, opened <-chan string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), architectureGateTestTimeout)
+	defer cancel()
+	select {
+	case target := <-opened:
+		return target
+	case <-ctx.Done():
+		t.Fatalf("architecture browser opener was not called: %s", lastOutput(w))
+		return ""
+	}
+}
+
+func waitForArchitectureGateRepaint(t *testing.T, w *Workspace, event string, ready func() bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), architectureGateTestTimeout)
+	defer cancel()
+	for !ready() {
+		select {
+		case <-w.repaint:
+		case <-ctx.Done():
+			t.Fatalf("waiting for %s: %s", event, lastOutput(w))
+		}
+	}
 }
