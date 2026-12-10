@@ -141,11 +141,11 @@ func TestMarshalProposalPopupKeysAndEvidence(t *testing.T) {
 			if before.Revision != 0 {
 				t.Fatal("model applied before A")
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-			w.runPermissionQueue(ctx)
+			// The popup command and decision write complete synchronously.
+			// Let the queue drain before replaying the proposal or reading evidence.
+			w.runPermissionQueue(t.Context())
 			w.observeMarshalProposals(tr)
-			w.runPermissionQueue(ctx)
+			w.runPermissionQueue(t.Context())
 			calls, err := os.ReadFile(filepath.Join(dir, "calls"))
 			if err != nil || string(calls) != "popup\n" {
 				t.Fatalf("calls=%q %v", calls, err)
