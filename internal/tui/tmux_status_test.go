@@ -91,3 +91,78 @@ func TestStatusLineOwnedSessionOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestStartupStatusLineSuccessIsSilent(t *testing.T) {
+	f := newDockFake(t, 160)
+	f.write("owned", "1")
+	w, _ := dockWorkspace(t)
+	w.manualModeSeen.Store(true)
+	stop := startStatusForTest(t, w)
+	waitFor(t, w.vitalsInStatus)
+	stop()
+
+	mustContain(t, f.take(), "set-option -t ="+w.tmuxSession+": status-format[0] ")
+	if notes := w.noteList(); len(notes) != 0 {
+		t.Fatalf("successful status setup recorded Activity: %+v", notes)
+	}
+}
+
+func TestStartupStatusLineFailureActivity(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		manual bool
+	}{
+		{"Manual", true},
+		{"Auto", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDockFake(t, 160)
+			f.write("owned", "1")
+			f.write("fail-status-format", "1")
+			w, _ := dockWorkspace(t)
+			w.manualModeSeen.Store(tc.manual)
+			stop := startStatusForTest(t, w)
+			waitFor(t, func() bool { return w.noteSeq() > 0 })
+
+			if editionExtreme && tc.manual {
+				// A third attempt proves the second failure has already
+				// been handled by the startup loop.
+				command := "set-option -t =" + w.tmuxSession + ": status-format[0] "
+				attempts := 0
+				for minAttempts := 2; minAttempts <= 3; minAttempts++ {
+					w.kickStatus()
+					waitFor(t, func() bool {
+						attempts += strings.Count(f.take(), command)
+						return attempts >= minAttempts
+					})
+				}
+			}
+			stop()
+
+			notes := w.noteList()
+			if len(notes) != 1 {
+				t.Fatalf("expected one status failure in Activity, got %+v", notes)
+			}
+			if editionExtreme && tc.manual {
+				const want = "Could not set the Marshal status line."
+				if notes[0].Text != want || w.state.LastOutput != want {
+					t.Fatalf("expected one plain failure sentence, got Activity %q and output %q", notes[0].Text, w.state.LastOutput)
+				}
+			} else {
+				mustContain(t, notes[0].Text, "Marshal status line: tmux [set-option ", "#[fg=", "status format rejected")
+			}
+		})
+	}
+}
+
+func startStatusForTest(t *testing.T, w *Workspace) func() {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	stop := func() {
+		cancel()
+		w.workers.wg.Wait()
+	}
+	t.Cleanup(stop)
+	w.startStatus(ctx)
+	return stop
+}
