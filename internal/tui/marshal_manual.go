@@ -593,6 +593,36 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 			w.requestRepaint()
 		}, func(note string) { w.RecordActivity(note) })
 	}
+	if stage == "merge" && task != "" && service != nil {
+		// The merge runs the task's check first, with no limit in some editions:
+		// say so, and that the stop key ends it. The step runs off the UI
+		// goroutine (command lane), so the screen stays live meanwhile.
+		w.manualBuildsMu.Lock()
+		if w.manualMerging == nil {
+			w.manualMerging = map[string]int{}
+		}
+		w.manualMerging[id]++
+		w.manualBuildsMu.Unlock()
+		defer func() {
+			w.manualBuildsMu.Lock()
+			if w.manualMerging[id]--; w.manualMerging[id] <= 0 {
+				delete(w.manualMerging, id)
+			}
+			w.manualBuildsMu.Unlock()
+		}()
+		if run, snapErr := service.Snapshot(context.WithoutCancel(ctx), id); snapErr == nil {
+			if i := manualTaskIndex(run, task); i >= 0 && len(run.Tasks[i].Checks) > 0 && run.StandaloneManual() {
+				w.marshalPublish(m, id, newMarshalPanel(id, provider, run, "merging "+task+": running your check… ("+manualStopKeyHint+")"))
+			}
+		}
+	}
+	if stage == "merge" && task != "" {
+		// A refused merge answered on the Board also leaves one line in the
+		// chat strip, whoever ordered the task.
+		runCtx = app.WithMergeRefusalHook(runCtx, func(line string, handInKept bool) {
+			w.queueChatResult(chatResultLine{run: id, task: task, text: w.redactedLabel(line), at: time.Now(), failed: true, refused: handInKept})
+		})
+	}
 	reply, err := w.runtime.ManualRunStage(app.WithManualAttemptObserver(runCtx, w.requestRepaint), service, id, revision, stage, task)
 	stopProgress()
 	if app.IsManualAttemptStopped(err) {

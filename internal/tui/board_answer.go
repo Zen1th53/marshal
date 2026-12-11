@@ -45,9 +45,17 @@ func multiLine(s string) bool {
 	return strings.Contains(strings.TrimSpace(s), "\n")
 }
 
+// closeBoardAnswer marks the open answer overlay as read, as Esc does; F11
+// uses it so the popup does not stay over the chat it opens.
+func (w *Workspace) closeBoardAnswer() {
+	if out := w.boardAnswerText(); out != "" {
+		w.boardUI.ack, w.boardUI.ackSeq, w.boardUI.answerScroll = out, w.outputSeq.Load(), 0
+	}
+}
+
 // handleBoardAnswerKey is the answer overlay's keys while it is open.
 func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
-	if !w.boardVisible() || w.diffViewer.IsOpen() || w.palette.IsOpen() || w.completionOpen || w.composing() || w.inboxView.Confirming() {
+	if !w.boardVisible() || w.diffViewer.IsOpen() || w.palette.IsOpen() || w.composing() || w.inboxView.Confirming() {
 		return false
 	}
 	out := w.boardAnswerText()

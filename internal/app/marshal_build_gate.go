@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -250,20 +251,47 @@ func recordBuildGate(t *marshal.Task, v buildGateVerdict, commit string) {
 // error: not the "# package" header or a download note.
 func firstBuildErrorLine(output string) string {
 	for _, line := range strings.Split(output, "\n") {
-		line = strings.Join(strings.Fields(line), " ")
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "go: downloading ") {
-			continue
+		if line = cleanBuildLine(line); line != "" {
+			return line
 		}
-		line = strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-				return -1
-			}
-			return r
-		}, redaction.Private(line))
-		if r := []rune(line); len(r) > buildGateLineLimit {
-			line = string(r[:buildGateLineLimit]) + "…"
-		}
-		return line
 	}
 	return ""
+}
+
+// checkReasonLine is the line of a failed check's output that tells the owner
+// what went wrong: the first error line, except when that is a Python
+// traceback header, where the last non-empty line ("AssertionError: ...") is
+// the one that names the error.
+func checkReasonLine(output string) string {
+	first := firstBuildErrorLine(output)
+	if !strings.Contains(output, "Traceback (most recent call last)") {
+		return first
+	}
+	lines := strings.Split(output, "\n")
+	for _, line := range slices.Backward(lines) {
+		if line = cleanBuildLine(line); line != "" {
+			return line
+		}
+	}
+	return first
+}
+
+// cleanBuildLine is one output line made safe to show: spaces collapsed,
+// secrets and control characters removed, cut to the line limit; "" for a
+// blank line, a "# package" header or a download note.
+func cleanBuildLine(line string) string {
+	line = strings.Join(strings.Fields(line), " ")
+	if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "go: downloading ") {
+		return ""
+	}
+	line = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, redaction.Private(line))
+	if r := []rune(line); len(r) > buildGateLineLimit {
+		line = string(r[:buildGateLineLimit]) + "…"
+	}
+	return line
 }

@@ -137,6 +137,10 @@ func (t Task) CheckStatus() (state, reason string) {
 	if t.HandInChecksOmitted {
 		return OwnerCheckNotRun, "checks skipped (--skip-tests)"
 	}
+	if t.OwnerCheckState == "" {
+		// A hand-in recorded before the outcome was kept: still one verdict.
+		return OwnerCheckNotRun, "no result recorded"
+	}
 	return OwnerCheckNotRun, "it did not run on this result"
 }
 
@@ -193,6 +197,18 @@ func (t Task) CheckMergeNote() string {
 		return ""
 	}
 	return "/marshal merge runs the check again and refuses if it fails"
+}
+
+// CheckMergeRefusedLine is the one line for a hand-in whose check did not run
+// for a reason that does not go away by itself (a word that is not a command):
+// a merge runs the same check and refuses, so it is not offered for merge. It
+// is empty otherwise.
+func (t Task) CheckMergeRefusedLine() string {
+	state, reason := t.CheckStatus()
+	if state != OwnerCheckNotRun || !strings.Contains(reason, "is not a command") && !strings.Contains(reason, "was not found (exit 127)") {
+		return ""
+	}
+	return t.PlanTaskID + ": " + t.CheckLine() + " — not offered for merge: change the check (/marshal edit " + t.PlanTaskID + " check …) or drop it"
 }
 
 // DoesNotCompileAction says what the owner does with a hand-in that does not

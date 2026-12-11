@@ -505,7 +505,10 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 		head, headErr := git(context.WithoutCancel(ctx), checkout, "rev-parse", "HEAD")
 		if err != nil || headErr != nil || len(hostgit.SourceStatusChanges(status)) != 0 || strings.TrimSpace(head) != result {
 			record.ExitCode = -1
-			record.Cut = marshal.CheckCutChangedSource
+			if record.Cut == "" {
+				// A timeout or too-large cut keeps its own reason.
+				record.Cut = marshal.CheckCutChangedSource
+			}
 			record.Output += "\ncheck changed tested source or its identity"
 		}
 	}()

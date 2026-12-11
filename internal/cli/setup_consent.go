@@ -8,6 +8,9 @@ import (
 	"os"
 	"strings"
 
+	"golang.org/x/sys/unix"
+	"golang.org/x/term"
+
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -161,7 +164,16 @@ func (c *command) consentToSetup(ctx context.Context) (bool, error) {
 	}
 	fmt.Fprint(c.stderr, "\n"+preview.Render())
 	reader := bufio.NewReader(c.stdin)
-	if !askYesNo(c.stderr, reader, "Set up Marshal here? [y/N] ", false) {
+	const setupQuestion = "Set up Marshal here? [y/N] "
+	yes, keyed := false, false
+	if in, ok := c.stdin.(*os.File); ok && term.IsTerminal(int(in.Fd())) {
+		// One key answers; no Enter is needed.
+		yes, keyed = readSetupKey(in, c.stderr, setupQuestion)
+	}
+	if !keyed {
+		yes = askYesNo(c.stderr, reader, setupQuestion, false)
+	}
+	if !yes {
 		fmt.Fprintln(c.stderr, setupDeclinedLine)
 		return false, nil
 	}
@@ -170,6 +182,78 @@ func (c *command) consentToSetup(ctx context.Context) (bool, error) {
 		c.chooseTelemetryAtSetup(ctx, keep)
 	}
 	return true, nil
+}
+
+// readSetupKey asks question and takes one key as the answer: y or Y is yes,
+// anything else that ends the question (n, Enter, Esc, Ctrl+C, Ctrl+D) is no.
+// Any input typed with it, such as the Enter of a habitual y+Enter, is
+// drained so it cannot answer the next prompt. keyed is false when the
+// terminal could not be read key by key; nothing was asked then.
+func readSetupKey(in *os.File, out io.Writer, question string) (yes, keyed bool) {
+	fd := int(in.Fd())
+	flags, err := unix.FcntlInt(in.Fd(), unix.F_GETFL, 0)
+	if err != nil {
+		return false, false
+	}
+	if flags&unix.O_NONBLOCK == 0 {
+		if err := unix.SetNonblock(fd, true); err != nil {
+			return false, false
+		}
+		defer unix.FcntlInt(in.Fd(), unix.F_SETFL, flags)
+	}
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return false, false
+	}
+	fmt.Fprint(out, question)
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	var key [1]byte
+	answered, enterAnswered := "", false
+	for answered == "" {
+		n, err := unix.Poll(fds, 1000)
+		if err == unix.EINTR || n == 0 && err == nil {
+			continue
+		}
+		if err != nil || fds[0].Revents&unix.POLLIN == 0 {
+			answered = "n"
+			break
+		}
+		n, err = unix.Read(fd, key[:])
+		if err == unix.EAGAIN || err == unix.EINTR {
+			continue
+		}
+		if err != nil || n == 0 {
+			answered = "n"
+			break
+		}
+		switch key[0] {
+		case 'y', 'Y':
+			answered, yes = "y", true
+		case 'n', 'N', '\r', '\n', 3, 4, 27:
+			answered = "n"
+			enterAnswered = key[0] == '\r' || key[0] == '\n'
+		}
+	}
+	// Drain what was typed with the answer, waiting briefly for an Enter that
+	// follows the key.
+	wait := 300
+	if enterAnswered {
+		wait = 0
+	}
+	for {
+		n, err := unix.Poll(fds, wait)
+		if n <= 0 || err != nil || fds[0].Revents&unix.POLLIN == 0 {
+			break
+		}
+		var junk [256]byte
+		m, err := unix.Read(fd, junk[:])
+		if m <= 0 || err != nil || strings.ContainsAny(string(junk[:m]), "\r\n") {
+			break
+		}
+	}
+	_ = term.Restore(fd, state)
+	fmt.Fprintln(out, answered)
+	return yes, true
 }
 
 // askYesNo reads one answer; an empty answer is def, a closed input is no.

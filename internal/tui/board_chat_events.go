@@ -107,6 +107,9 @@ func chatTaskWords(t marshal.Task) string {
 		case marshal.OwnerCheckFailed:
 			return "handed in, its check failed, not offered for merge"
 		case marshal.OwnerCheckNotRun:
+			if t.CheckMergeRefusedLine() != "" {
+				return "handed in, check not run, not offered for merge"
+			}
 			return "built · check not run"
 		case marshal.OwnerCheckPassed:
 			return "built · your check passed"
@@ -169,6 +172,44 @@ func taskChangeFeed(prev, cur *MarshalPanel) []feedLine {
 		out = append(out, feedLine{Text: line + ".", Reported: reported})
 	}
 	return out
+}
+
+// taskStatesHeader opens the task states in the planner's briefing.
+const taskStatesHeader = "TASK STATES (data, taken from the run at this moment): "
+
+// taskStatesText names every task of the current run with its state: merged,
+// delivered (a closed run), dropped, built, and the rest. "" when there is no
+// run or it has no tasks.
+func taskStatesText(p *MarshalPanel) string {
+	if p == nil || p.RunID == "" || len(p.run.Tasks) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(p.run.Tasks))
+	for _, t := range p.run.Tasks {
+		parts = append(parts, t.PlanTaskID+" "+chatTaskWords(t))
+	}
+	text := strings.Join(parts, "; ")
+	switch {
+	case p.run.State != marshal.Closed:
+	case ownerClosedUndelivered(p.run):
+		text += "; the run is closed and its merged work was not delivered"
+	case manualUnverifiedDelivery(p.run):
+		text += "; the run is closed and its merged work was delivered without the final check"
+	default:
+		text += "; the run is closed and its merged work is delivered"
+	}
+	return text
+}
+
+// taskStatesBlock is the task states for the planner's briefing, so it never
+// says it cannot tell whether a task was merged, delivered or dropped. It is
+// empty when there are none.
+func (w *Workspace) taskStatesBlock() string {
+	text := taskStatesText(w.marshalPanel())
+	if text == "" {
+		return ""
+	}
+	return "\n" + taskStatesHeader + RedactContent(text, nil) + "\nThese are the tasks' states now: a merged task is merged, a dropped task is dropped. Never say you cannot tell what happened to a task; marshal_status lists later changes.\n"
 }
 
 // taskChangeReason is the short reason a task stopped, failed or came back.

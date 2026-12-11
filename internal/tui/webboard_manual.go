@@ -93,11 +93,16 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 								addRun("review", task.PlanTaskID)
 								if marshal.ManualSafeguardsOptional {
 									addRun("accept-unreviewed", task.PlanTaskID)
-									// The merge accepts and delivers it.
-									addRun("merge", task.PlanTaskID)
+									// The merge accepts and delivers it; a check that cannot run
+									// is refused at merge, so it is not offered.
+									if task.CheckMergeRefusedLine() == "" {
+										addRun("merge", task.PlanTaskID)
+									}
 								}
 							case marshal.Accepted:
-								addRun("merge", task.PlanTaskID)
+								if task.CheckMergeRefusedLine() == "" {
+									addRun("merge", task.PlanTaskID)
+								}
 							}
 						}
 					}

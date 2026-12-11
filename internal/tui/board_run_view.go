@@ -528,7 +528,7 @@ func taskState(t vm.Task) (st model.TaskState, word, extra string) {
 	case "cancelled", "dropped":
 		return model.TaskCancelled, t.State, ""
 	case "waiting":
-		if t.Note == doesNotCompileWord || t.Note == checkFailedWord {
+		if t.Note == doesNotCompileWord || t.Note == checkFailedWord || t.Note == checkNotRunWord {
 			return "needs", t.Note, ""
 		}
 		if strings.HasPrefix(t.Note, "stuck") {
@@ -1275,7 +1275,7 @@ func (v boardVisual) homeTasks(b vm.Board) []string {
 		if extra != "" {
 			s += " " + v.fg("waiting", v.uniOr("▲", "^")+" "+extra)
 		}
-		if t.Note == doesNotCompileWord || t.Note == checkFailedWord {
+		if t.Note == doesNotCompileWord || t.Note == checkFailedWord || t.Note == checkNotRunWord {
 			// The word says it whole: no "(owner)" after it.
 		} else if t.Waiting != nil {
 			s += " " + v.fg("dim", "("+firstSet(t.Waiting.Code, t.Waiting.Label)+")")
@@ -1521,7 +1521,7 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 			return ""
 		}
 		t := b.Tasks[i]
-		broken := t.State == "waiting" && (t.Note == doesNotCompileWord || t.Note == checkFailedWord)
+		broken := t.State == "waiting" && (t.Note == doesNotCompileWord || t.Note == checkFailedWord || t.Note == checkNotRunWord)
 		if broken {
 			// The list's own words: it does not compile (or its check
 			// failed), so it is not waiting, not in review and not built.

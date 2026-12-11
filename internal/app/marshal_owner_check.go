@@ -13,9 +13,14 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-// ownerCheckTimeout bounds the owner's check on a built task, like the build
-// gate: the default edition's check timeout is none.
-var ownerCheckTimeout = 10 * time.Minute
+// ownerCheckTimeout bounds the owner's check on a built task: the edition's
+// DefaultCheckTimeout, the same as the hand-in check and the merge-time run
+// (zero means no limit).
+const ownerCheckTimeout = driver.DefaultCheckTimeout
+
+// ownerCheckWriterWait is how long recording an outcome waits for a long step
+// that holds the run's writer.
+const ownerCheckWriterWait = 10 * time.Minute
 
 // beginOwnerCheck records, for the task's exact result commit, that the check
 // the owner just set is running, and runs it in the background outside the
@@ -46,10 +51,13 @@ func (s *MarshalService) beginOwnerCheck(ctx context.Context, runID, taskID, com
 }
 
 // runOwnerCheck runs the command in the task's worktree at its recorded
-// result, with the runner and timeout the merge uses for a task's check: a
-// governed task runs it in the sandbox or not at all.
+// result, with the runner the merge uses for a task's check: a governed task
+// runs it in the sandbox or not at all.
 func (s *MarshalService) runOwnerCheck(ctx context.Context, runID string, t marshal.Task, command, commit string) (string, string) {
-	ctx, cancel := context.WithTimeout(ctx, ownerCheckTimeout)
+	cancel := context.CancelFunc(func() {})
+	if ownerCheckTimeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, ownerCheckTimeout)
+	}
 	defer cancel()
 	if t.Mode == marshal.Governed {
 		if s.GovernedCheck == nil {
@@ -61,7 +69,7 @@ func (s *MarshalService) runOwnerCheck(ctx context.Context, runID string, t mars
 	}
 	record := driver.RunCheck(ctx, s.Repository, commit, command, ownerCheckTimeout)
 	record.Command = command
-	if record.Cut == "" && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if (record.Cut == "" || record.Cut == marshal.CheckCutChangedSource) && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		record.Cut = marshal.CheckCutTimedOut
 	}
 	return classifyCheck(record, ownerCheckTimeout)
@@ -124,7 +132,7 @@ func classifyCheck(record marshal.CommandRecord, limit time.Duration) (string, s
 		// Inside a script, or after `cd x && tool`: not the first word.
 		return marshal.OwnerCheckNotRun, "a command in it was not found (exit 127)"
 	}
-	line := firstBuildErrorLine(redactWorkerDiagnostic(record.Output))
+	line := checkReasonLine(redactWorkerDiagnostic(record.Output))
 	if record.CheckCouldNotRun() {
 		if line == "" {
 			line = "it could not run"
@@ -173,7 +181,7 @@ func (s *MarshalService) finishOwnerCheck(ctx context.Context, runID, taskID, co
 	writer := s.runWriter(runID)
 	// A long step may hold the writer: wait for it, a bounded while.
 	var locked bool
-	for deadline := time.Now().Add(ownerCheckTimeout); !locked && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(ownerCheckWriterWait); !locked && time.Now().Before(deadline); {
 		locked = lockManualRun(ctx, writer)
 	}
 	if !locked {
