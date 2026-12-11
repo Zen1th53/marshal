@@ -174,13 +174,14 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 		st := w.store
 		execute = func() webboard.Result {
 			receipt, err := w.submitMarshalRunAction(service, a.localControl.Context(context.Background()), app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: i.RunID, TargetID: i.Key, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, input)
-			r := webboard.Result{Status: "done", Text: "Run action " + receipt.Operation + ": " + receipt.State + "."}
+			r := webboard.Result{Status: "done", Text: runActionResultText(receipt.Operation, receipt.State)}
 			status := "applied"
 			if err != nil {
 				r = refusedErr(err)
+				r.Text = ownerWords(r.Text)
 				status = "refused"
 			} else if receipt.State == "refused" || receipt.State == "held" {
-				r = refused(receipt.Detail)
+				r = refused(ownerWords(receipt.Detail))
 				status = "refused"
 			} else if receipt.State == "queued" {
 				r.Status = "started"

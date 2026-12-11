@@ -124,12 +124,15 @@ func (w *Workspace) closeTypedFocus() {
 // keyAsk is the step a key asked about: when, what the question named, and
 // what a deliberate Enter does.
 type keyAsk struct {
-	arm    keyArm
-	fromY  bool
-	pause  time.Duration
-	label  string
-	act    func()
-	prompt string
+	arm   keyArm
+	fromY bool
+	// yCancels: a second y cancels this question instead of being ignored,
+	// when its own words say any other key cancels.
+	yCancels bool
+	pause    time.Duration
+	label    string
+	act      func()
+	prompt   string
 }
 
 // settledKey is a key that acts once keySettle passed with no letter: the
@@ -543,6 +546,13 @@ func (w *Workspace) holdAfterStray(event KeyEvent) {
 // on its own a moment later, does it (handleKeyAsk). A key Marshal made
 // itself (a click, a test) acts at once.
 func (w *Workspace) askKeyStep(event KeyEvent, label string, act func()) {
+	w.askKeyStepAs(event, label, "", act)
+}
+
+// askKeyStepAs is askKeyStep with the question's own words: own, when set,
+// is the whole prompt shown in the footer, and a y then cancels it like any
+// other key.
+func (w *Workspace) askKeyStepAs(event KeyEvent, label, own string, act func()) {
 	if event.At.IsZero() {
 		act()
 		return
@@ -557,14 +567,17 @@ func (w *Workspace) askKeyStep(event KeyEvent, label string, act func()) {
 		prompt = strings.Replace(prompt, "any other key: nothing is done", "y keeps waiting · other keys cancel", 1)
 		pause = yesPause
 	}
-	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, fromY: fromY, pause: pause, label: label, act: act, prompt: prompt}
+	if own != "" {
+		prompt = own
+	}
+	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, fromY: fromY, yCancels: own != "", pause: pause, label: label, act: act, prompt: prompt}
 	w.setOutput(prompt, false)
 }
 
 // ignoreRepeatedYes keeps the original confirmation and its time guard.
 func (w *Workspace) ignoreRepeatedYes(event KeyEvent) bool {
 	ask := w.typing.ask
-	if ask == nil || !ask.fromY || !isRune(event, 'y') {
+	if ask == nil || !ask.fromY || ask.yCancels || !isRune(event, 'y') {
 		return false
 	}
 	if w.typing.keys-ask.arm.keys == 1 {

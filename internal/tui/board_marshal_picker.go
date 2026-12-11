@@ -456,13 +456,25 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 				colour = "dim"
 			}
 		}
-		row := marker + glyph + PadRight(marshalDisplayName(c.provider), 13) + " " + PadRight(mark, 4) + " " + figure + openCodeModelNote(c)
-		// Every row says whether a lane is running on it.
+		row := marker + glyph + PadRight(marshalDisplayName(c.provider), 13) + " " + PadRight(mark, 4) + " " + figure
+		busy := "   free"
 		if c.busy {
-			row += "   busy"
-		} else {
-			row += "   free"
+			busy = "   busy"
 		}
+		// A model note that does not fit the row goes on rows of its own under
+		// it, wrapped, so "/model select opencode <model>" is read whole.
+		var noteRows []string
+		if note := openCodeModelNote(c); note != "" {
+			if VisibleLen(row+note+busy) <= inner {
+				row += note
+			} else {
+				for _, p := range wrapWords(strings.TrimPrefix(note, " · "), max(1, inner-4)) {
+					noteRows = append(noteRows, strings.Repeat(" ", 4)+p)
+				}
+			}
+		}
+		// Every row says whether a lane is running on it.
+		row += busy
 		coloured := row
 		if colour != "" {
 			coloured = v.fg(colour, row)
@@ -473,6 +485,12 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 		// The whole row is a click region that picks-and-applies it.
 		v.hit(boardHit{row: r.Y + 1 + len(body), x0: r.X + 1 + in, x1: r.X + 1 + in + inner, kind: hitPicker, id: c.provider})
 		body = append(body, coloured)
+		for _, n := range noteRows {
+			if colour != "" {
+				n = v.fg(colour, n)
+			}
+			body = append(body, n)
+		}
 	}
 
 	title := view.title

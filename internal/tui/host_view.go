@@ -710,14 +710,16 @@ func (v boardVisual) hostPolicy(s hostSnapshot, w int) []string {
 			glyph = "●"
 		case "n/a":
 			glyph, col = "·", "dim"
-			reason := wrapBoardDetail(r.action, max(1, aw))
-			out = append(out, row(v.fg(col, glyph), r.rule, v.fg(col, r.state), v.fg("dim", reason[0]), r.now))
-			for _, line := range reason[1:] {
-				out = append(out, row("", "", "", v.fg("dim", line), ""))
-			}
-			continue
 		}
-		out = append(out, row(v.fg(col, glyph), r.rule, v.fg(col, r.state), v.fg("dim", r.action), r.now))
+		// An action too long for its column wraps under itself, never cut.
+		reason := wrapBoardDetail(r.action, max(1, aw))
+		if len(reason) == 0 {
+			reason = []string{""}
+		}
+		out = append(out, row(v.fg(col, glyph), r.rule, v.fg(col, r.state), v.fg("dim", reason[0]), r.now))
+		for _, line := range reason[1:] {
+			out = append(out, row("", "", "", v.fg("dim", line), ""))
+		}
 	}
 	return out
 }

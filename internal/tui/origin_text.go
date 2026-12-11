@@ -15,12 +15,17 @@ import (
 // boardTypedHint is "type /marshal <command> on the Board" wherever it stands.
 var boardTypedHint = regexp.MustCompile(`(\btype /marshal [^()\n.;]+?) on the Board\b`)
 
+// boardUseHint is "On the Board use /marshal …" as a sentence of its own.
+var boardUseHint = regexp.MustCompile(`\bOn the Board use /marshal\b`)
+
 // textForSource words text for a command given at source (a commandSource).
 func textForSource(source, text string) string {
 	switch source {
 	case commandSourceChat:
+		text = boardUseHint.ReplaceAllString(text, "In this chat use /marshal")
 		return boardTypedHint.ReplaceAllString(text, "$1 in this chat")
 	case commandSourceWeb:
+		text = boardUseHint.ReplaceAllString(text, "Use /marshal")
 		return manualTerminalHint.ReplaceAllString(text, "")
 	}
 	return text

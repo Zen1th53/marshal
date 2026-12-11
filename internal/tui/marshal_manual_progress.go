@@ -245,7 +245,7 @@ func (w *Workspace) beginManualStage(ctx context.Context, stage string) (context
 		if cur := w.manualStage.Load(); cur != nil {
 			busy = manualStageWork(cur.stage)
 		}
-		return ctx, func() {}, "The Marshal is still " + busy + ". To cancel it, say \"stop planning\" in the chat or type /marshal stop on the Board; otherwise wait for it to finish."
+		return ctx, func() {}, textForSource(sourceOfContext(ctx), "The Marshal is still "+busy+". To cancel it, say \"stop planning\" in the chat or type /marshal stop on the Board; otherwise wait for it to finish.")
 	}
 	w.requestRepaint()
 	return ctx, func() {

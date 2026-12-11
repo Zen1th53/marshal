@@ -84,7 +84,7 @@ func (d taskDetail) lines(now time.Time) []string {
 	section("Rework asked for", bulletLines(t.OwnerReworkRequirements)...)
 	var where []string
 	if t.Branch != "" {
-		where = append(where, "branch: "+t.Branch)
+		where = append(where, "branch: "+branchWords(t.Branch))
 	}
 	if d.worktree != "" {
 		where = append(where, "worktree: "+d.worktree)
@@ -131,6 +131,37 @@ func (d taskDetail) lines(now time.Time) []string {
 		section("Last review", body...)
 	}
 	return out
+}
+
+// branchWords is a branch as the card shows it: the run id inside it in its
+// short form. Display only: the stored branch is whole.
+func branchWords(branch string) string {
+	parts := strings.Split(branch, "/")
+	for i, p := range parts {
+		if _, ok := runIDDigits(p); ok {
+			parts[i] = shortRunID(p)
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
+// cardWithoutBackticks is the card's prose without the Markdown backticks a
+// worker or the Marshal wrote around a name; a check command ("$ ...") keeps
+// its text, and a line of nothing but a code fence leaves.
+func cardWithoutBackticks(text string) string {
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "$ ") || !strings.Contains(line, "`") {
+			out = append(out, line)
+			continue
+		}
+		stripped := strings.ReplaceAll(line, "`", "")
+		if strings.TrimSpace(stripped) == "" || strings.Trim(strings.TrimSpace(line), "`") == "" {
+			continue
+		}
+		out = append(out, stripped)
+	}
+	return strings.Join(out, "\n")
 }
 
 func bulletLines(items []string) []string {

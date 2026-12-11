@@ -24,7 +24,7 @@ func runIDDigits(id string) (string, bool) {
 }
 
 // shortRunID is a run id as the screen shows it: "RUN-1796971328144061000"
-// reads "run …144061", the last six digits once the trailing zeros are
+// reads "run 144061", the last six digits once the trailing zeros are
 // dropped. Display only: a command the owner types and anything stored keep
 // the whole id.
 func shortRunID(id string) string {
@@ -36,7 +36,7 @@ func shortRunIDLen(id string, n int) string {
 	if !ok || len(digits) <= n {
 		return strings.TrimSpace(id)
 	}
-	return "run …" + digits[len(digits)-n:]
+	return "run " + digits[len(digits)-n:]
 }
 
 // shortRunIDs gives every id of the rows shown its short form, with as many

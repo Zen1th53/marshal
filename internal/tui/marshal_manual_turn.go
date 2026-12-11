@@ -532,9 +532,9 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 			default:
 			}
 			if began {
-				w.RecordActivity(task + " build ended without a result: " + err.Error())
+				w.recordActivityFrom(ctx, task+" build ended without a result: "+err.Error())
 			} else {
-				w.RecordActivity(task + " build did not start: " + err.Error())
+				w.recordActivityFrom(ctx, task+" build did not start: "+err.Error())
 			}
 			w.noteManualRefusal(runID, task, began, err)
 		} else {
@@ -585,13 +585,14 @@ func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start 
 		defer mu.Unlock()
 		if err != nil {
 			plain := manualPlainError(err)
-			w.RecordActivity("MARSHAL " + stage + " stopped: " + plain.Error())
+			chatCtx := app.WithMarshalChatOrder(ctx)
+			w.recordActivityFrom(chatCtx, "MARSHAL "+stage+" stopped: "+plain.Error())
 			w.logTUIError("MARSHAL "+stage+" (from the Marshal chat)", err)
 			if marshal.ManualSafeguardsOptional && stage == "tasks" {
-				w.memoryAnswer(plain.Error(), true)
+				w.memoryAnswer(textForSource(sourceOfContext(chatCtx), plain.Error()), true)
 			}
 			if late.Load() {
-				w.tellMarshal(marshalNotePrefix + "MARSHAL " + stage + " stopped: " + plain.Error() + " Tell the owner this reason; nothing was saved by this " + stage + ".")
+				w.tellMarshal(marshalNotePrefix + "MARSHAL " + stage + " stopped: " + textForSource(sourceOfContext(chatCtx), plain.Error()) + " Tell the owner this reason; nothing was saved by this " + stage + ".")
 			}
 		} else {
 			w.recordActivityFrom(ctx, strings.TrimSpace(reply))

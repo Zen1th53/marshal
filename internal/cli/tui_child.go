@@ -151,7 +151,7 @@ func readTUIChildResult(root, instance, reasonPath, statusPath string, attachErr
 		exitErr = fmt.Errorf("MARSHAL TUI child exited with status %d in %q; run `marshal doctor` for details", code, root)
 	}
 	if !bugreport.FailedTUIChildExit(code) {
-		return fmt.Errorf("Marshal stopped (status %d). Your work is kept. Run `marshal` here to start again.", code), true
+		return fmt.Errorf("Marshal stopped (status %d). Your work is kept. Run marshal here to start again.", code), true
 	}
 	failure := reportableTUIChild(code, reason, exitErr)
 	failure.ProjectRoot = root

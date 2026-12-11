@@ -90,6 +90,13 @@ func overlayBoardMargins(frame []string, l layout.Layout, th *Theme, depth int, 
 			out[y] = strings.Repeat(" ", r.X) + PadCell(s, r.W) + strings.Repeat(" ", max(0, l.Cols-r.X-r.W))
 			continue
 		}
+		if clear && !inBox {
+			// A row of the overlay's rectangle below a short box keeps its
+			// whole line, dimmed: cut at the box's edges it would leave a
+			// label fragment ("Activ") beside nothing.
+			out[y] = th.Colorize(th.Dim, plain)
+			continue
+		}
 		out[y] = th.Colorize(th.Dim, cellRange(plain, 0, r.X)) + PadCell(s, r.W) + th.Colorize(th.Dim, cellRange(plain, r.X+r.W, l.Cols))
 	}
 	return out

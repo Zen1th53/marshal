@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -265,6 +266,15 @@ func (v boardVisual) homeLine(label, value string, cols int, tone string) string
 	return v.homeLines(label, value, cols, tone, 1)[0]
 }
 
+// homeCommand is a /marshal command as a line names it: the command word and
+// up to six words after it, never past a bracket, a "·" or a comma.
+var homeCommand = regexp.MustCompile(`/marshal(?: [^\s()·,;]+){1,6}`)
+
+// homeGlue stands in for the spaces of a command while a line is wrapped. It
+// is one column wide (like the space it replaces) and is not white space, so
+// the wrap measures the command at its real width and never splits it.
+const homeGlue = "‿"
+
 // homeLines wraps a labelled value under its first row. A positive limit
 // clips the last row so other Board content keeps its place.
 func (v boardVisual) homeLines(label, value string, cols int, tone string, most int) []string {
@@ -273,19 +283,39 @@ func (v boardVisual) homeLines(label, value string, cols int, tone string, most 
 	if room <= 0 {
 		return []string{v.fg("dim", Truncate(head, cols))}
 	}
-	parts := wrapWords(value, room)
+	// A command is a word to the wrapping: it moves to the next row whole.
+	protected := homeCommand.ReplaceAllStringFunc(value, func(c string) string {
+		if VisibleLen(c) > room {
+			return c
+		}
+		return strings.ReplaceAll(c, " ", homeGlue)
+	})
+	parts := wrapWords(protected, room)
 	if most == 0 {
 		parts = wrapBoardDetail(value, room)
 	}
+	for i := range parts {
+		parts[i] = strings.ReplaceAll(parts[i], homeGlue, " ")
+	}
 	if len(parts) == 0 {
 		parts = []string{""}
+	}
+	if most > 0 && len(parts) > most && strings.Contains(value, "/marshal ") {
+		// A line that names commands is never cut where the screen has
+		// room: it takes up to four more rows (the From you line at least
+		// six), so a line with four commands is read whole.
+		if label == "From you" {
+			most = min(len(parts), max(most+4, 6))
+		} else {
+			most = min(len(parts), most+4)
+		}
 	}
 	if most > 0 && len(parts) > most {
 		parts = append(parts[:most-1], strings.Join(parts[most-1:], " "))
 	}
 	out := make([]string, len(parts))
 	for i, p := range parts {
-		p = Truncate(p, room)
+		p = cutKeepingCommand(p, room)
 		if tone != "" {
 			p = v.fg(tone, p)
 		}
@@ -808,14 +838,15 @@ func (w *Workspace) homeIn() homeIn {
 
 // homeAskLine is an owner ask as the From-you line shows it (ownerAsks).
 func homeAskLine(line string) string {
-	return Truncate(strings.TrimSpace(cleanBoard(line)), askCells)
+	return cutKeepingCommand(strings.TrimSpace(cleanBoard(line)), askCells)
 }
 
 // askCells is how long one owner ask may be. The home wraps the From-you
-// line onto three rows, so a sentence of ordinary length is shown whole; 72
-// cells cut "order-1 is built: merge it … (a review first is optional)" in
-// the middle. A line with room for one row cuts it to its own width.
-const askCells = 160
+// line onto up to seven rows, so a failure's reason with the commands after
+// it is shown whole; 160 cells cut "change the check (/marshal edit order-4
+// check …) or dro…" at 160 columns. Only an ask past this cuts, and then
+// the words before its first command give way, never the command.
+const askCells = 600
 
 // homeKeyShown reports whether a home key's prompt is on the From-you line
 // now: t only with the usage counts, g only with agy's sign-in, e only with
@@ -842,6 +873,16 @@ func (w *Workspace) homeYesReady() bool {
 	return homePrimaryOf(w.boardV2(), w.homeIn()).kind != ""
 }
 
+// mergeAsk is the question before y merges a task, in plain words; "" when y
+// does anything else, which keeps the general question.
+func mergeAsk(p homePrimary) string {
+	m := p.manual
+	if p.kind != "manual" || m == nil || m.broken != "" || m.checkFailed != "" || m.task == "" || m.step != "merge" || p.label != "merge "+m.task {
+		return ""
+	}
+	return "Merge " + m.task + "? Wait a moment, then ⏎ merges · any other key cancels"
+}
+
 // homeYesKey is y read from the terminal: it asks before the step the
 // From-you line names, and only a deliberate Enter does it, so a sentence
 // whose y came slowly ("y", a pause, "axshi") merges or resumes nothing.
@@ -852,7 +893,7 @@ func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 		w.homeYes(ctx)
 		return
 	}
-	w.askKeyStep(event, p.label, func() {
+	w.askKeyStepAs(event, p.label, mergeAsk(p), func() {
 		if now := homePrimaryOf(w.boardV2(), w.homeIn()); now.kind != p.kind || now.label != p.label {
 			w.setOutput("That changed on the Board, so nothing was done; look again.", false)
 			return

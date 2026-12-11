@@ -104,6 +104,11 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 	for _, a := range attempts {
 		outcome, at := a.Outcome, a.Finished
 		if at.IsZero() {
+			if manualAttemptOutlived(*b, a) {
+				// The record is still open, but the task has moved on: the
+				// attempt's internal lines are not the owner's to read.
+				continue
+			}
 			outcome, at = "running", a.Started
 			b.ManualAttemptRunning = true
 		}
@@ -125,6 +130,9 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 			default:
 				text = joinDot(label, a.Phase, outcome)
 			}
+		} else if !a.Finished.IsZero() {
+			// A finished attempt keeps its task, step and outcome only.
+			text = joinDot(label, outcome)
 		} else {
 			text = fmt.Sprintf("%s · %s · %s · started %s · deadline %s",
 				label, a.Phase, outcome,
@@ -137,6 +145,30 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 	}
 	slices.SortStableFunc(b.Activity, func(a, b vm.Event) int { return b.Last.Compare(a.Last) })
 	b.Activity = b.Activity[:min(len(b.Activity), 32)]
+}
+
+// manualAttemptOutlived reports that an open build attempt's task is already
+// handed in, merged or cancelled on the Board: the build ended, so the record
+// that still reads "running" shows nothing to the owner.
+func manualAttemptOutlived(b vm.Board, a marshal.ManualAttempt) bool {
+	if a.Stage != "build" {
+		return false
+	}
+	for _, t := range b.Tasks {
+		if t.ID == a.TaskID {
+			switch t.State {
+			case "review", "merged", "cancelled", "dropped":
+				return true
+			case "waiting":
+				// A hand-in the owner decides on shows as waiting with a note.
+				switch t.Note {
+				case "built", "accepted", doesNotCompileWord, checkFailedWord, checkNotRunWord:
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (w *Workspace) stopManualAttempt(ctx context.Context, runID, request string) error {

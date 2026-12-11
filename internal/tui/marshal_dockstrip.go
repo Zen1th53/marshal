@@ -104,12 +104,13 @@ func dockStripText(s string) string {
 }
 
 // dockResultText keeps a result line safe for a tmux title: printable, no '#',
-// at most 200 runes, trimmed.
+// at most 600 runes, trimmed (a failure's reason and the commands after it
+// are never clipped here; the strip cuts to its own width).
 func dockResultText(s string) string {
 	var b strings.Builder
 	n := 0
 	for _, r := range s {
-		if n >= 200 {
+		if n >= 600 {
 			break
 		}
 		if r == '#' || !unicode.IsPrint(r) {
@@ -119,6 +120,28 @@ func dockResultText(s string) string {
 		n++
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// stripClausePrefix is the longest whole clause-prefix of text (cut before a
+// "; ", ". ", " — " or " · ") of at most n runes, with no command in what
+// goes. "" when no clause boundary leaves a prefix of at least 12 runes.
+func stripClausePrefix(text string, n int) string {
+	best := ""
+	for _, sep := range []string{"; ", ". ", " — ", " · "} {
+		for off := 0; ; {
+			i := strings.Index(text[off:], sep)
+			if i < 0 {
+				break
+			}
+			i += off
+			off = i + len(sep)
+			head := strings.TrimSpace(text[:i])
+			if r := []rune(head); len(r) >= 12 && len(r) <= n && len(head) > len(best) && !strings.Contains(text[i:], "/marshal ") {
+				best = head
+			}
+		}
+	}
+	return best
 }
 
 // resultForms is a result line as it can be shown, longest first: the forms
@@ -306,9 +329,47 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 			result = string(full)
 			return
 		}
-		result = strings.TrimSpace(string(full[:n-1])) + "…"
+		// "task: reason" with no clause to give up: the front of the reason
+		// goes (a file frame, a test name), its end stays, since a failure's
+		// last words are what it asserts ("AssertionError: 2 != 3").
+		if id, reason, ok := strings.Cut(string(full), ": "); ok && len(forms) > 1 && id != "" && !strings.ContainsAny(id, " ") && len([]rune(id)) <= 24 && !strings.Contains(reason, "/marshal ") {
+			dots := "…"
+			if !unicode {
+				dots = "..."
+			}
+			rr := []rune(reason)
+			keep := n - len([]rune(id)) - 2 - len([]rune(dots))
+			if keep >= 8 && keep < len(rr) {
+				tail := string(rr[len(rr)-keep:])
+				if rr[len(rr)-keep-1] != ' ' {
+					if i := strings.IndexByte(tail, ' '); i >= 0 {
+						tail = tail[i+1:]
+					}
+				}
+				result = id + ": " + dots + tail
+				return
+			}
+		}
+		// The prose gives up whole clauses first ("…; it reaches your branch
+		// when…" goes), so the line still reads as a sentence.
+		if clause := stripClausePrefix(string(full), n); clause != "" {
+			result = clause
+			return
+		}
+		// Else it is cut at a word, never in the middle of one.
+		cutAt := n - 1
 		if !unicode {
-			result = strings.TrimSpace(string(full[:n-3])) + "..."
+			cutAt = n - 3
+		}
+		head := string(full[:cutAt])
+		if full[cutAt] != ' ' {
+			if i := strings.LastIndexByte(head, ' '); i > 0 {
+				head = head[:i]
+			}
+		}
+		result = strings.TrimRight(strings.TrimSpace(head), ",;:") + "…"
+		if !unicode {
+			result = strings.TrimRight(strings.TrimSpace(head), ",;:") + "..."
 		}
 	}
 	if result != "" && len(forms) > 0 {

@@ -266,15 +266,21 @@ func firstBuildErrorLine(output string) string {
 // then "panic:", then the first line with "AssertionError", "Error:",
 // "Expected", "!==" or "assert" (in that order), then the error line that ends
 // Python's last traceback, then the first "at …:line:col" frame in the
-// project's own files, and otherwise the last other non-empty line.
+// project's own files, and otherwise the last other non-empty line. A Python
+// failure line that names no file and line gets the first project-file frame
+// ("test_wc.py:23") added, as the Node case does; frames in the standard library
+// and site-packages are skipped.
 func checkReasonLine(output string) string {
 	lines := dropSourceEcho(strings.Split(stripCheckoutPaths(output), "\n"))
-	var failLine, panicLine, frameLine string
+	var failLine, panicLine, frameLine, pyFrame string
 	var keyed [len(checkKeywordRanks)]string
 	for _, raw := range lines {
 		line := cleanBuildLine(raw)
 		if line == "" || checkSummaryLine(line) {
 			continue
+		}
+		if pyFrame == "" {
+			pyFrame = pythonProjectFrame(line)
 		}
 		switch {
 		case goTestFileLine.MatchString(line):
@@ -287,6 +293,7 @@ func checkReasonLine(output string) string {
 			if frameLine == "" && ownFrameLine.MatchString(line) && !strings.Contains(line, "node:") && !strings.Contains(line, "node_modules/") {
 				frameLine = line
 			}
+		case strings.HasPrefix(line, "File \""):
 		default:
 			for i, word := range checkKeywordRanks {
 				if keyed[i] == "" && strings.Contains(line, word) {
@@ -304,7 +311,10 @@ func checkReasonLine(output string) string {
 	}
 	for _, line := range keyed {
 		if line != "" {
-			return line
+			if pyFrame != "" {
+				return withFrame(line, pyFrame)
+			}
+			return withAssertionFrame(line, frameLine)
 		}
 	}
 	// A Python traceback ends with the line that names the error: the first
@@ -313,12 +323,20 @@ func checkReasonLine(output string) string {
 		if !strings.HasPrefix(raw, "Traceback (most recent call last)") {
 			continue
 		}
+		// The frame comes from this traceback, not an earlier failure's.
+		frame := ""
 		for _, next := range lines[i+1:] {
-			if next == "" || next[0] == ' ' || next[0] == '\t' {
+			if next == "" {
+				continue
+			}
+			if next[0] == ' ' || next[0] == '\t' {
+				if frame == "" {
+					frame = pythonProjectFrame(cleanBuildLine(next))
+				}
 				continue
 			}
 			if line := cleanBuildLine(next); line != "" && !checkSummaryLine(line) {
-				return line
+				return withFrame(line, frame)
 			}
 		}
 		break
@@ -336,6 +354,69 @@ func checkReasonLine(output string) string {
 
 // checkKeywordRanks are the words that mark a failure line, best first.
 var checkKeywordRanks = [...]string{"AssertionError", "Error:", "Expected", "!==", "assert"}
+
+// reasonFileLine is a file and line in a reason: "test.js:60".
+var reasonFileLine = regexp.MustCompile(`[\w./-]+\.\w+:\d+`)
+
+// frameFileLine is the file and line of a stack frame, without the column:
+// "at f (/x/test.js:60:8)" gives "test.js:60".
+var frameFileLine = regexp.MustCompile(`([^\s()]+):(\d+):\d+\)?$`)
+
+// withAssertionFrame adds the first project-file frame ("test.js:60") to an
+// assertion failure whose message names no file and line itself.
+func withAssertionFrame(reason, frame string) string {
+	if frame == "" || !strings.Contains(reason, "AssertionError") {
+		return reason
+	}
+	m := frameFileLine.FindStringSubmatch(frame)
+	if m == nil {
+		return reason
+	}
+	file := strings.TrimPrefix(m[1], "file://")
+	if strings.HasPrefix(file, "/") {
+		file = file[strings.LastIndex(file, "/")+1:]
+	}
+	return withFrame(reason, file+":"+m[2])
+}
+
+// withFrame appends a frame ("test.js:60", "test_wc.py:23") to a failure line
+// that names no file and line itself. Node and Python share it.
+func withFrame(reason, frame string) string {
+	if frame == "" || reasonFileLine.MatchString(reason) {
+		return reason
+	}
+	return reason + " (" + frame + ")"
+}
+
+// pythonFrameLine is a Python traceback frame: `File "/x/test_wc.py", line 23, in f`.
+var pythonFrameLine = regexp.MustCompile(`^File "([^"]+)", line (\d+)`)
+
+// pytestFrameLine is pytest's own location line: "test_wc.py:23: AssertionError"
+// or, with a short traceback, "test_wc.py:23: in test_count".
+var pytestFrameLine = regexp.MustCompile(`^([\w./\\-]+\.py):(\d+):(?: |$)`)
+
+// pythonProjectFrame is "test_wc.py:23" for a traceback frame in the project's
+// own files; "" for a frame in the standard library, site-packages or frozen
+// or generated code.
+func pythonProjectFrame(line string) string {
+	m := pythonFrameLine.FindStringSubmatch(line)
+	if m == nil {
+		m = pytestFrameLine.FindStringSubmatch(line)
+	}
+	if m == nil {
+		return ""
+	}
+	path := strings.ReplaceAll(m[1], "\\", "/")
+	if strings.HasPrefix(path, "<") {
+		return ""
+	}
+	for _, skip := range []string{"/lib/python", "/Lib/", "/lib64/python", "site-packages", "dist-packages", "/Python.framework/", "/.venv/", "/venv/"} {
+		if strings.Contains(path, skip) {
+			return ""
+		}
+	}
+	return path[strings.LastIndex(path, "/")+1:] + ":" + m[2]
+}
 
 // ownFrameLine is a stack frame with a file, line and column: "at f (x.js:75:10)".
 var ownFrameLine = regexp.MustCompile(`^at .*:\d+:\d+\)?$`)

@@ -603,6 +603,7 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 	// picks-and-confirms it.
 	line := p.reason + "Who plans?  "
 	x := VisibleLen(line)
+	var modelNotes []string
 	for i, c := range p.cands {
 		if i > 0 {
 			line += " · "
@@ -644,7 +645,14 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		if g := v.pickerGlyph(c.provider); g != "" {
 			entry = g + " "
 		}
-		entry += c.provider + " " + figure + openCodeModelNote(c)
+		entry += c.provider + " " + figure
+		if note := openCodeModelNote(c); c.model != "" {
+			entry += note
+		} else if note != "" {
+			// How to choose a model is words and a command: it gets rows of
+			// its own under the list, wrapped, never cut.
+			modelNotes = append(modelNotes, c.provider+" "+strings.TrimPrefix(note, " · "))
+		}
 		if c.busy {
 			entry += " busy"
 		}
@@ -662,6 +670,11 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		x += n
 	}
 	add(line)
+	for _, n := range modelNotes {
+		for _, part := range wrapWords(n, max(1, w-1)) {
+			add(v.fg("dim", part))
+		}
+	}
 
 	// The keys line names the provider Enter keeps and how to change it.
 	sel := ""
