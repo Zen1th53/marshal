@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.9.1
+
+Nothing to do. Your projects, settings and memory are kept. Telemetry is now opt-in: setup asks once, and nothing is sent before you answer Yes.
+
 ## Upgrading to 0.9.0
 
 Nothing to do. Your projects, settings and memory are kept.

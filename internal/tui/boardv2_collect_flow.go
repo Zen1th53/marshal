@@ -155,6 +155,9 @@ func (w *Workspace) flowInputs() flowIn {
 		// the Accept the owner is asked for.
 		in.archRev = w.proposedArchRevision(app.ArchitectureStatus{})
 	}
+	if activity := w.credentialActivity.Load(); activity != nil && activity.runtime == w.beatRuntime.Load() {
+		in.credentialActivity = activity.events
+	}
 	in.notes = w.foldedNotes()
 	in.steps, in.lastCall, in.stepsProvider = w.stepsLog().snapshot()
 	w.chat.mu.Lock()

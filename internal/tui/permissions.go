@@ -18,6 +18,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -259,10 +260,10 @@ func (w *Workspace) runPermissionQueue(ctx context.Context) {
 			deadlines[req.Key()] = deadline
 		}
 		remaining := time.Until(deadline)
-		allow := false
+		answer := permission.PopupDismissed
 		var popupErr error
 		if remaining > 0 {
-			allow, popupErr = permission.Popup(ctx, target, batch, remaining)
+			answer, popupErr = permission.ReadPopupDecision(ctx, target, batch, remaining)
 		}
 		var navigation *permission.Navigation
 		if errors.As(popupErr, &navigation) {
@@ -272,9 +273,14 @@ func (w *Workspace) runPermissionQueue(ctx context.Context) {
 			w.navigatePermissionPopup(ctx, target, navigation.Key)
 			continue
 		}
+		allow := answer == permission.PopupAllow
 		for _, req := range batch {
 			delete(deadlines, req.Key())
-			if err := w.decidePermission(ctx, req, allow, "operator popup"); err != nil {
+			source := "operator popup"
+			if answer == permission.PopupDeny {
+				source = credentialDenySource(req, source)
+			}
+			if err := w.decidePermission(ctx, req, allow, source); err != nil {
 				w.mu.Lock()
 				w.state.LastOutput = "Permission decision failed: " + err.Error()
 				w.mu.Unlock()
@@ -312,6 +318,8 @@ func (w *Workspace) pendingInboxRequests() []permission.Request {
 	var requests []permission.Request
 	if w.executionHost != nil {
 		requests = w.executionHost.PendingPermissions()
+	} else if w.runtime != nil {
+		requests = w.runtime.PendingOwnerDeliveries()
 	}
 	seen := make(map[string]bool, len(requests)+len(local))
 	for _, req := range requests {
@@ -410,6 +418,9 @@ func (w *Workspace) decideInbox(ctx context.Context, d inbox.Decision) error {
 		return fmt.Errorf("permission request is no longer pending")
 	}
 	item := boardmodel.NewInboxItem(req)
+	if item.OwnerDelivery() {
+		return app.ErrOwnerDeliveryRequired
+	}
 	if d.Canonical != item.Canonical || d.Blast != inbox.Blast(item) || d.Allow != (d.Action == 'a' || d.Action == 'A') {
 		return fmt.Errorf("permission confirmation no longer matches the pending request")
 	}
@@ -424,6 +435,9 @@ func (w *Workspace) decideInbox(ctx context.Context, d inbox.Decision) error {
 	if d.Reason != "" {
 		source += "; reason=" + strings.ReplaceAll(d.Reason, "\n", " ")
 	}
+	if d.Action == 'd' {
+		source = credentialDenySource(req, source)
+	}
 	if err := w.decidePermission(ctx, req, d.Allow, source); err != nil {
 		return err
 	}
@@ -432,6 +446,13 @@ func (w *Workspace) decideInbox(ctx context.Context, d inbox.Decision) error {
 	w.permissions.mu.Unlock()
 	w.requestRepaint()
 	return nil
+}
+
+func credentialDenySource(req permission.Request, source string) string {
+	if editionExtreme && (req.Kind == "credential" || req.Kind == "credential-bound") {
+		return permission.OperatorDenySource
+	}
+	return source
 }
 
 // Large memory batches stay pending for per-entry operator review. They never
@@ -640,6 +661,21 @@ func (w *Workspace) decideReadRevoke(ctx context.Context, folder string) error {
 	return a.runtime.CommandRevokeReadGrant(a.localControl.Context(ctx), folder)
 }
 
+const credentialRevokePattern = `stop[[:blank:]]+using[[:blank:]]+the[[:blank:]]+(codex|claude|opencode|agy)[[:blank:]]+credential[.]?`
+
+var credentialRevokeSentence = regexp.MustCompile("^(?i:" + credentialRevokePattern + ")$")
+
+func credentialRevokeCommand(text string) string {
+	if !editionExtreme {
+		return ""
+	}
+	match := credentialRevokeSentence.FindStringSubmatch(strings.TrimSpace(text))
+	if match == nil || strings.EqualFold(match[1], "agy") && privateCredentialProviderHelp() == "" {
+		return ""
+	}
+	return "/permission credential revoke " + strings.ToLower(match[1])
+}
+
 func (h *CommandHandler) handlePermission(ctx context.Context, args []string) (string, error) {
 	if len(args) == 1 && args[0] == "status" {
 		return "Permission status is not available in this view. Use /egress status for governed network grants; /permission read and /permission credential record read and credential decisions.", nil
@@ -660,6 +696,7 @@ func (h *CommandHandler) handlePermission(ctx context.Context, args []string) (s
 			return credentialRevocationMessage(req.Object, state), nil
 		}
 		if args[1] == "request" {
+			req.OwnerConfirmation = editionExtreme
 			h.ws.queuePermission(req)
 			return credentialRequestQueuedText(req.Object), nil
 		}

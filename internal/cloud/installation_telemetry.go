@@ -3,9 +3,7 @@ package cloud
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -15,8 +13,7 @@ const telemetryTimeout = 900 * time.Millisecond
 const startupTelemetryTimeout = 300 * time.Millisecond
 const telemetryInterval = 2 * time.Minute
 
-// registerTimeout bounds `marshal telemetry register`, which the installer
-// runs once: a first HTTPS connection from far away can take over a second.
+// registerTimeout bounds a foreground registration, including the first HTTPS connection.
 const registerTimeout = 8 * time.Second
 
 // telemetryRetry is how soon a failed attempt is retried before falling back
@@ -68,7 +65,7 @@ func (s *Store) SetTelemetryEnabled(ctx context.Context, enabled bool) (State, b
 	err := s.withState(ctx, func() error {
 		var err error
 		st, err = s.LoadOrCreate()
-		if err != nil || st.TelemetryDisabled == !enabled {
+		if err != nil || (enabled && st.TelemetryEnabled()) || (!enabled && st.TelemetryDisabled) {
 			return err
 		}
 		if enabled {
@@ -78,10 +75,13 @@ func (s *Store) SetTelemetryEnabled(ctx context.Context, enabled bool) (State, b
 				// keep it, so later starts deliver it after the swap.
 				pending = append(pending, PendingOptOut{InstallationID: st.InstallationID, Endpoint: st.RegisteredEndpoint})
 			}
-			st, err = NewInstallation()
-			if err != nil {
-				return err
+			if st.TelemetryDisabled {
+				st, err = NewInstallation()
+				if err != nil {
+					return err
+				}
 			}
+			st.TelemetryAllowed = true
 			st.TelemetryNoticeShown = shown
 			if len(pending) > maxPendingOptOuts {
 				pending = pending[len(pending)-maxPendingOptOuts:]
@@ -221,9 +221,8 @@ func StartInstallationHeartbeat(ctx context.Context, cfg Config, dir, version st
 	return cancel
 }
 
-// RegisterInstallation enrolls this machine's anonymous identity now, so an
-// install is counted before Marshal is first opened. It honours the opt-out
-// and an endpoint switched off, reporting registered false for both.
+// RegisterInstallation enrolls this machine's anonymous identity. It honours
+// the opt-out and an endpoint switched off, reporting registered false for both.
 func RegisterInstallation(ctx context.Context, cfg Config, dir, version string) (bool, error) {
 	if !cfg.Enabled() {
 		return false, nil
@@ -360,11 +359,8 @@ func runInstallationTelemetryClientStarted(ctx context.Context, client *Client, 
 	}
 }
 
-// TelemetryActive reports whether this machine sends anonymous telemetry
-// now: an endpoint is configured and the owner has not disabled it. It only
-// reads; a missing identity counts as on, because the next start creates
-// one with telemetry on. An unreadable identity counts as off, because the
-// reporter stops on it too.
+// TelemetryActive reports whether an endpoint is configured and the owner has
+// opted in. It only reads the saved choice.
 func TelemetryActive() bool {
 	if !LoadConfig().Enabled() {
 		return false
@@ -373,10 +369,6 @@ func TelemetryActive() bool {
 	if err != nil {
 		return false
 	}
-	store := NewStore(filepath.Join(base, machineConfigName))
-	if _, err := os.Stat(store.Path()); errors.Is(err, fs.ErrNotExist) {
-		return true
-	}
-	st, err := store.Load()
-	return err == nil && !st.TelemetryDisabled
+	st, err := NewStore(filepath.Join(base, machineConfigName)).Load()
+	return err == nil && st.TelemetryEnabled()
 }

@@ -2211,7 +2211,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "plan approved"))
 			return
 		}
-		if run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
+		if !app.OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
 			_ = w.queueMarshalRunProposal(marshalProposal{action: "deliver"})
 			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "approved · confirm automatic delivery, or /marshal resume for manual close"))
 			return
@@ -2220,7 +2220,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 		keepNativeTurn = w.marshalExecute(runCtx, m, holderID, service, runID, provider)
 	})
 	if already {
-		if run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
+		if !app.OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
 			return "Plan already approved; confirm automatic delivery, or /marshal resume for manual close.", nil
 		}
 		return "Plan already approved; starting queued tasks. The panel will show the result.", nil
@@ -2522,7 +2522,7 @@ func marshalOutcomeNote(run marshal.Run, err error) string {
 	switch run.State {
 	case marshal.Verifying:
 		if editionExtreme && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
-			return "integrated · /marshal close to verify and deliver"
+			return "integrated · resume for the final check and Deliver card"
 		}
 		return "verified · /marshal close to move the target branch"
 	case marshal.AwaitingUser:
@@ -2554,6 +2554,17 @@ func (w *Workspace) marshalClose(ctx context.Context) (string, error) {
 	if pending {
 		return "", errors.New("decide the proposed amendment before closing")
 	}
+	ownerDelivery := false
+	if editionExtreme {
+		run, err := service.Snapshot(ctx, runID)
+		if err != nil {
+			return "", err
+		}
+		ownerDelivery = app.OwnerDeliveryRequired(run)
+		if ownerDelivery && (run.State == marshal.Verifying || isAutomaticProposalContext(ctx)) {
+			return "", app.ErrOwnerDeliveryRequired
+		}
+	}
 	if reply, done, err := w.marshalCloseTriage(ctx, m, service, runID, provider); done || err != nil {
 		return reply, err
 	}
@@ -2564,6 +2575,9 @@ func (w *Workspace) marshalClose(ctx context.Context) (string, error) {
 			return "", err
 		}
 		return w.marshalCloseUndelivered(ctx, m, service, runID, provider)
+	}
+	if ownerDelivery {
+		return "", app.ErrOwnerDeliveryRequired
 	}
 	if w.executionClient != nil {
 		if w.executionHost != nil {
@@ -2841,7 +2855,7 @@ func (w *Workspace) runAmend(runCtx context.Context, m *marshalSession, service 
 		w.marshalPublish(m, runID, w.marshalFailurePanel(runID, provider, run, "amendment failed: "+err.Error()))
 		return false, err
 	}
-	if run.CloseAuthorization != nil && run.CloseAuthorization.Voided {
+	if !app.OwnerDeliveryRequired(run) && run.CloseAuthorization != nil && run.CloseAuthorization.Voided {
 		note += " · standing delivery cancelled because approval changed; confirm delivery again"
 		_ = w.queueMarshalRunProposal(marshalProposal{action: "deliver"})
 	}

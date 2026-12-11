@@ -157,7 +157,7 @@ func (s *MarshalService) ApproveImportedPlan(ctx context.Context, runID string, 
 	// authority, and commits with the exact plan and run revisions.
 	approved := *s
 	approved.ApprovalActor = func(_ context.Context, id, purpose string) (string, error) {
-		if id == runID && (purpose == "plan" || strings.HasPrefix(purpose, "standing-close:")) {
+		if id == runID && purpose == "plan" {
 			return owner.ID(), nil
 		}
 		return "", authz.ErrDenied
@@ -274,6 +274,9 @@ func (s *MarshalService) AuthorizeDelivery(ctx context.Context, runID, digest st
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return err
+	}
+	if OwnerDeliveryRequired(run) {
+		return ErrOwnerDeliveryRequired
 	}
 	if digest == "" || digest != run.ApprovalScopeDigest || run.State == marshal.Drafting || run.State == marshal.Closed {
 		return errors.New("delivery approval expired")

@@ -310,17 +310,16 @@ else
     add_todo "install a coding agent: Claude Code, Codex, OpenCode or Antigravity"
 fi
 
-# The binary itself, and the anonymous install count. Registration happens
-# here so an install is counted even before Marshal is first opened; it
-# honours `marshal telemetry disable` and MARSHAL_CLOUD_ENDPOINT=off, and a
-# failure changes nothing. Installing with MARSHAL_CLOUD_ENDPOINT=off also
-# saves telemetry as disabled, so later starts without the variable stay off.
+# Check the binary and persist an explicit opt-out locally. The installer
+# leaves registration to the setup consent prompt.
 if "$bin" version >/dev/null 2>&1; then
-    telemetry=$("$bin" telemetry register 2>/dev/null | head -n 1) || telemetry=""
-    case "$telemetry" in
-        *disabled* | *off*) ok "Anonymous telemetry is off" ;;
-        "") ;;
-        *) ok "Anonymous telemetry is on ${dim}(random ID, version, OS; never code or prompts · marshal telemetry disable)${reset}" ;;
+    case "${MARSHAL_CLOUD_ENDPOINT:-}" in
+        [Oo][Ff][Ff] | [Nn][Oo][Nn][Ee] | [Dd][Ii][Ss][Aa][Bb][Ll][Ee][Dd] | 0 | [Ff][Aa][Ll][Ss][Ee])
+            if MARSHAL_CLOUD_ENDPOINT=off "$bin" telemetry disable >/dev/null 2>&1; then
+                ok "Anonymous telemetry is off"
+            else
+                warn "Could not save the telemetry opt-out"
+            fi ;;
     esac
 else
     warn "$bin does not run on this machine"

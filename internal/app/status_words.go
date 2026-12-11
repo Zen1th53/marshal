@@ -17,21 +17,19 @@ const (
 )
 
 // TelemetryLine says, plainly, whether anonymous telemetry is on for this
-// installation. It reads the saved choice and never creates an identity:
-// telemetry is on unless the endpoint is switched off or the user disabled
-// it with `marshal telemetry disable`.
+// installation. It reads the saved choice and never creates an identity.
 func TelemetryLine(root string) string {
 	if !cloud.LoadConfig().Enabled() {
 		return TelemetryOffLine
 	}
 	dir, err := cloud.MachineStateDir(filepath.Join(root, projectid.StateDirName))
 	if err != nil {
-		return TelemetryOnLine
-	}
-	if st, err := cloud.NewStore(dir).Load(); err == nil && st.TelemetryDisabled {
 		return TelemetryOffLine
 	}
-	return TelemetryOnLine
+	if st, err := cloud.NewStore(dir).Load(); err == nil && st.TelemetryEnabled() {
+		return TelemetryOnLine
+	}
+	return TelemetryOffLine
 }
 
 // MarshalProviderName is the display name of the project's saved Marshal

@@ -188,9 +188,12 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		}
 		c.startCrashReports(ctx, crashReports, args)
 	}
-	ctx, stopTelemetry := c.startTelemetry(ctx, args)
-	c.stopTelemetry = sync.OnceFunc(stopTelemetry)
-	defer c.stopTelemetry()
+	if !startsControlCenter(args) {
+		var stopTelemetry context.CancelFunc
+		ctx, stopTelemetry = c.startTelemetry(ctx, args)
+		c.stopTelemetry = sync.OnceFunc(stopTelemetry)
+		defer c.stopTelemetry()
+	}
 	if c.tuiChild {
 		args = append(args[:1], args[2:]...)
 		// The in-tmux control centre ends with its pane (SIGHUP or a dead

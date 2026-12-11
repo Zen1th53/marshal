@@ -21,6 +21,7 @@ var ErrState = errors.New("cloud: state")
 // Only the private key is genuinely sensitive. Everything else is a cache:
 // deleting this file costs a registration round trip.
 type State struct {
+	TelemetryAllowed     bool `json:"telemetry_allowed,omitempty"`
 	TelemetryDisabled    bool `json:"telemetry_disabled,omitempty"`
 	TelemetryNoticeShown bool `json:"telemetry_notice_shown,omitempty"`
 	// TelemetryOptOutPending marks an opt-out the Cloud that registered this
@@ -38,6 +39,11 @@ type State struct {
 	// the identity; these keep the old identity's opt-out so later starts
 	// still deliver it.
 	PendingOptOuts []PendingOptOut `json:"pending_opt_outs,omitempty"`
+}
+
+// TelemetryEnabled reports whether the owner has opted in.
+func (s State) TelemetryEnabled() bool {
+	return s.TelemetryAllowed && !s.TelemetryDisabled
 }
 
 // PendingOptOut is an earlier identity's undelivered opt-out: only its
@@ -85,7 +91,7 @@ func (s *Store) Load() (State, error) {
 
 	info, err := os.Stat(s.path)
 	if err != nil {
-		return State{}, fmt.Errorf("%w: %s", ErrState, err)
+		return State{}, fmt.Errorf("%w: %w", ErrState, err)
 	}
 	if perm := info.Mode().Perm(); perm&0o077 != 0 {
 		return State{}, fmt.Errorf(

@@ -513,6 +513,10 @@ func NewInboxItem(r permission.Request) InboxItem {
 	if item.PlanReviewChoice() {
 		item.Gate = GateSingle
 	}
+	if item.OwnerDelivery() {
+		item.Gate = GateSingle
+		item.Actions = []string{"open delivery card"}
+	}
 	return item
 }
 
@@ -530,6 +534,10 @@ func reassignTaskID(r permission.Request) string {
 		}
 	}
 	return ""
+}
+
+func (it InboxItem) OwnerDelivery() bool {
+	return it.Request.OwnerConfirmation && it.Request.Kind == permission.OwnerDeliveryKind
 }
 
 // PlanReviewChoice is the default edition's explicit consent to run a plan
@@ -698,6 +706,11 @@ func runClosedDetail(data map[string]any) string {
 	}
 	if commit = strings.TrimSpace(commit); commit != "" {
 		parts = append(parts, commit)
+	}
+	if ownerDelivery, _ := data["owner_delivery"].(bool); ownerDelivery {
+		if previous, _ := data["previous_commit"].(string); previous != "" {
+			parts = append(parts, "· previous tip "+previous)
+		}
 	}
 	return strings.Join(parts, " ")
 }

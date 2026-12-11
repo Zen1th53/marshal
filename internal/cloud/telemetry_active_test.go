@@ -18,8 +18,8 @@ func TestTelemetryActiveFollowsEndpointAndPreference(t *testing.T) {
 
 	allowProductionEndpoint(t)
 	t.Setenv(EnvEndpoint, "")
-	if !TelemetryActive() {
-		t.Fatalf("TelemetryActive() = false with default endpoint and no state file, want true")
+	if TelemetryActive() {
+		t.Fatalf("TelemetryActive() = true without consent, want false")
 	}
 
 	dir, err := userConfigDir()

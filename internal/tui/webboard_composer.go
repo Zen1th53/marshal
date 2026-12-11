@@ -137,6 +137,11 @@ func (w *Workspace) webComposerCommand(i store.WebIntent, p webboard.SettingPayl
 	}
 	return func() webboard.Result {
 		res := w.webOwnerMessage(i, record.Value, p.Text, func(text string) webboard.Result {
+			if i.Op == "run/chat.send" {
+				if revoke := credentialRevokeCommand(text); revoke != "" {
+					return w.webCredentialRevoke(revoke)
+				}
+			}
 			if i.Op == "run/chat.send" && record.Value.ManualTaskWallPaused() {
 				if reply, handled, err := w.continueManualChat(w.workers.context(), text); handled {
 					if err != nil {
@@ -208,12 +213,16 @@ func (w *Workspace) webOwnerMessage(i store.WebIntent, run marshal.Run, text str
 	default:
 		status, code = "refused", "refused"
 	}
-	if res.Status != "refused" {
+	credentialRevoke := i.Op == "run/chat.send" && credentialRevokeCommand(text) != ""
+	if res.Status != "refused" && !credentialRevoke {
 		w.RecordActivity("From the web: a message to the Marshal (" + res.Status + ").")
 	}
 	effects := []string{"owner-message"}
 	if i.Op == "run/goal.amend.propose" {
 		effects = []string{"amendment-proposed"}
+	}
+	if credentialRevoke {
+		effects = []string{"credential-revoked"}
 	}
 	if status == "refused" {
 		effects = []string{}
@@ -243,6 +252,9 @@ func (w *Workspace) webSay(text string) webboard.Result {
 		w.requestRepaint()
 		return webboard.Result{Status: "done", Text: out}
 	}
+	if revoke := credentialRevokeCommand(text); revoke != "" {
+		return w.webCredentialRevoke(revoke)
+	}
 	// Only the immediately following owner submission can confirm a cancellation.
 	w.takeGoalCancel()
 	if reply, handled, err := w.continueManualChat(w.workers.context(), text); handled {
@@ -270,6 +282,15 @@ func (w *Workspace) webSay(text string) webboard.Result {
 		return res
 	}
 	return w.webOwnerMessage(i, marshal.Run{}, text, w.webDeliverChat)
+}
+
+func (w *Workspace) webCredentialRevoke(command string) webboard.Result {
+	out, err := w.handleCommand(w.workers.context(), command)
+	if err != nil {
+		return refusedErr(err)
+	}
+	w.requestRepaint()
+	return webboard.Result{Status: "done", Text: out}
 }
 
 // webLegacyIntent journals a legacy message under the chat's current launch.

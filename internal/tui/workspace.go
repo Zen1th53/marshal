@@ -272,7 +272,8 @@ type Workspace struct {
 	stopAskSeq uint64
 	// notes is what happened in the background (re-deliveries, alerts,
 	// verify results) as the Board's Activity shows it.
-	notes boardNotes
+	notes              boardNotes
+	credentialActivity atomic.Pointer[credentialActivitySnapshot]
 	// gates is the owner gates the Board's inbox shows (board_gates.go);
 	// gateContractSource replaces the store's pending contract in tests.
 	gates              gateState
@@ -1652,6 +1653,9 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.closeCompletion()
 	}
 	if submitted {
+		if revoke := credentialRevokeCommand(cmd); revoke != "" {
+			cmd = revoke
+		}
 		if cmd == "/quit" || cmd == "/exit" {
 			return true
 		}
@@ -1682,6 +1686,9 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 // sleeps without reading anything.
 func (w *Workspace) startFollowers(ctx context.Context) {
 	w.startBackground(ctx, w.followBoard)
+	if editionExtreme {
+		w.startBackground(ctx, w.followCredentialActivity)
+	}
 	// The first-use card reads the providers once, off the paint path.
 	w.startBackground(ctx, w.loadFirstUse)
 	// The Memory view reads the store only while it is open.

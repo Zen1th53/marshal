@@ -327,13 +327,6 @@ func (r *Runtime) waitBoundCredential(ctx context.Context, scope boundCredential
 }
 
 func (r *Runtime) applyAutomaticBoundCredential(ctx context.Context, lease *boundCredentialLease) error {
-	// The operator's explicit revoke command is the one standing denial the
-	// runtime keeps honoring; it is never produced by a popup keypress.
-	if revoked, err := r.explicitlyRevokedCredential(ctx, lease.scope.Provider); err != nil {
-		return err
-	} else if revoked {
-		return fmt.Errorf("%s credential explicitly revoked by the operator; /permission credential request %s restores it", lease.scope.Provider, lease.scope.Provider)
-	}
 	if _, err := r.checkBoundCredentialDecision(ctx, lease.request, true); err != nil {
 		return err
 	}

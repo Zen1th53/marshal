@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -33,7 +34,7 @@ type setupPreview struct {
 	Commit      string   // short HEAD commit workers start from
 	Uncommitted int      // changed or untracked paths workers will not see
 	HostWorkers bool     // workers run as the user with their provider sandbox
-	Telemetry   bool     // anonymous telemetry is on
+	Telemetry   bool     // setup can ask about anonymous telemetry
 }
 
 // previewSetup reads, without changing anything, what setup would do in the
@@ -132,7 +133,7 @@ func (p setupPreview) Render() string {
 		b.WriteString("Workers run as you using their provider's sandbox settings.\n")
 	}
 	if p.Telemetry {
-		b.WriteString("Anonymous telemetry is on (install ID, version, OS; never code or file names).\n")
+		b.WriteString("You can opt in to anonymous telemetry (install ID, public key, version, OS and architecture, and usage times).\n")
 	} else {
 		b.WriteString("Anonymous telemetry is off.\n")
 	}
@@ -155,7 +156,7 @@ func (c *command) consentToSetup(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	preview.Telemetry = c.telemetryOn(ctx)
+	preview.Telemetry = c.telemetryAvailable()
 	if os.Getenv(acceptSetupEnv) == "1" {
 		return true, nil
 	}
@@ -178,8 +179,8 @@ func (c *command) consentToSetup(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	if preview.Telemetry {
-		keep := askYesNo(c.stderr, reader, "Keep anonymous telemetry on? [Y/n] ", true)
-		c.chooseTelemetryAtSetup(ctx, keep)
+		enable := askYesNo(c.stderr, reader, "Enable anonymous telemetry? [y/N] ", false)
+		c.chooseTelemetryAtSetup(ctx, enable)
 	}
 	return true, nil
 }
@@ -273,8 +274,8 @@ func askYesNo(out io.Writer, reader *bufio.Reader, question string, def bool) bo
 	return false
 }
 
-// telemetryOn reports whether anonymous telemetry is on for this machine.
-func (c *command) telemetryOn(ctx context.Context) bool {
+// telemetryAvailable reports whether setup can offer the telemetry choice.
+func (c *command) telemetryAvailable() bool {
 	if !cloud.LoadConfig().Enabled() {
 		return false
 	}
@@ -282,27 +283,25 @@ func (c *command) telemetryOn(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	st, err := cloud.NewStore(dir).TelemetryPreference(ctx)
-	return err == nil && !st.TelemetryDisabled
+	st, err := cloud.NewStore(dir).Load()
+	return errors.Is(err, os.ErrNotExist) || (err == nil && !st.TelemetryDisabled)
 }
 
-// chooseTelemetryAtSetup saves the consent screen's telemetry answer, as the
-// Board's Usage counts card does, so the Board does not ask again.
-func (c *command) chooseTelemetryAtSetup(ctx context.Context, keep bool) {
+// chooseTelemetryAtSetup saves the answer locally before any registration.
+func (c *command) chooseTelemetryAtSetup(ctx context.Context, enable bool) {
 	dir, err := c.machineCloudDir()
 	if err != nil {
 		return
 	}
-	if keep {
-		cloud.NewStore(dir).TakeTelemetryNotice(ctx)
+	store := cloud.NewStore(dir)
+	if _, _, err := store.SetTelemetryEnabled(ctx, enable); err != nil {
+		fmt.Fprintf(c.stderr, "Could not save the telemetry choice: %v.\n", err)
 		return
 	}
-	if _, _, err := cloud.SetTelemetry(ctx, dir, false, Version); err != nil {
-		fmt.Fprintf(c.stderr, "Could not turn telemetry off: %v. Run `marshal telemetry disable`.\n", err)
+	if enable {
+		store.TakeTelemetryNotice(ctx)
+		_, _ = cloud.RegisterInstallation(ctx, cloud.LoadConfig(), dir, cloudClientVersion(Version))
 		return
-	}
-	if c.stopTelemetry != nil {
-		c.stopTelemetry()
 	}
 	fmt.Fprintln(c.stderr, "Telemetry is off. `marshal telemetry enable` turns it back on.")
 }

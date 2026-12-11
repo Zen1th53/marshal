@@ -96,6 +96,10 @@ func decisionChoices(d v2Decision) []vm.Choice {
 			case "k":
 				c.ID, c.Local = "architecture.comment", true
 			}
+		case decisionDelivery:
+			if k.Key == "y" {
+				c.ID = "delivery.confirm"
+			}
 		case decisionInbox:
 			switch k.Key {
 			case "a", "y":
@@ -253,6 +257,12 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		return w.webEditRequirement(cur, a)
 	case "plan.read", "plan.approve":
 		return w.webPlanChoice(cur, d, c, a)
+	case "delivery.confirm":
+		if err := w.confirmDeliveryCard(w.workers.context(), cur.key, "operator Web Board delivery card"); err != nil {
+			return refused(err.Error())
+		}
+		done.Text = "Delivery confirmed."
+		return done
 	case "inbox.inspect":
 		if !w.boardInboxAvailable() || (!w.inboxView.Confirming() && w.composing()) {
 			return staleCard("The inbox is hidden. Close the open view and try again.")

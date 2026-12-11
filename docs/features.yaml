@@ -2505,6 +2505,12 @@ features:
       - routeOrCommand: A
         anchor: 'func (w *Workspace) runPermissionQueue('
         kind: control
+      - routeOrCommand: D
+        anchor: 'answer == permission.PopupDeny'
+        kind: control
+      - routeOrCommand: /permission credential request
+        anchor: 'req.OwnerConfirmation = editionExtreme'
+        kind: control
 
   - id: TUI-POPUP-onboarding-and-auth
     status: unknown
@@ -2924,6 +2930,30 @@ features:
     tui:
       - routeOrCommand: /marshal tasks
         anchor: 'case "tasks":'
+        kind: control
+
+  - id: auto-owner-delivery
+    status: partial
+    name: Confirm Auto delivery to the owner's branch after the final check
+    editions: [default]
+    sources:
+      - internal/tui/boardv2_cards_decision.go
+      - internal/tui/boardv2_cards_keys.go
+      - internal/tui/webboard_decisions.go
+      - internal/app/marshal_owner_delivery.go
+      - internal/app/marshal_lifecycle.go
+      - internal/constitution/protocol_extreme.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: "return d.choices.map(function (c)"
+        kind: control
+    tui:
+      - routeOrCommand: Enter or y (deliver)
+        anchor: 'Title: "Deliver to "'
         kind: control
 
   - id: manual-run-stages
@@ -3675,16 +3705,26 @@ features:
 
   - id: automatic-credential-decision
     status: unknown
-    name: Edition policy for automatic runtime provider credential grants
-    editions: [default, governed]
+    name: Automatic credential grants, Activity notices and owner revocation
+    editions: [default]
     sources:
+      - internal/tui/credential_activity.go
+      - internal/tui/permissions.go
+      - internal/tui/chat_slash.go
       - internal/app/credential_auto_extreme.go
       - internal/app/credential_auto_default.go
+      - internal/webboard/page/app.js
     tests:
       - internal/app.TestExtremeBoundProbeCredentialAppliesAutomatically
     docs: []
-    web: []
-    tui: []
+    web:
+      - routeOrCommand: "#activity"
+        anchor: 'function renderActivity(f)'
+        kind: view
+    tui:
+      - routeOrCommand: "Activity"
+        anchor: 'credential used automatically · stop it'
+        kind: view
 
   - id: automatic-outside-reads
     status: unknown
@@ -3885,17 +3925,19 @@ features:
 
   - id: telemetry
     status: unknown
-    name: Anonymous operational telemetry preference and CLI control
+    name: Opt-in anonymous operational telemetry and CLI control
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
       - internal/webboard/page/app.js
       - internal/cli/telemetry.go
+      - internal/cli/setup_consent.go
       - internal/cloud/telemetry.go
     tests:
       - internal/cloud.TestEventCarriesNoFreeFormField
     docs:
       - docs/telemetry.md
+      - docs/installation.md
     web:
       - routeOrCommand: "#settings"
         anchor: 'kv(dl, "Usage counts (telemetry)"'
@@ -5007,9 +5049,6 @@ pending:
   - id: marshal-knowledge-via-recall
     missing: both
     source: internal/app/project_context_marshal_extreme.go
-  - id: automatic-credential-decision
-    missing: both
-    source: internal/app/credential_auto_extreme.go
   - id: automatic-outside-reads
     missing: both
     source: internal/app/unrestricted_extreme.go

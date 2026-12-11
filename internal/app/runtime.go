@@ -102,6 +102,7 @@ type Runtime struct {
 	automaticReads             sync.Map
 	continuationCandidates     map[string]model.MemoryRecordV2
 	permissionSink             func(permission.Request)
+	ownerDeliveries            sync.Map
 	layout                     project.Layout
 	admittedProjectIdentity    projectid.ID
 	store                      *store.Store

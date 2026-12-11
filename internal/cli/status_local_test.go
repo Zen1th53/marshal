@@ -143,7 +143,7 @@ func TestTelemetryLineFollowsTheChoice(t *testing.T) {
 	root := initProject(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "https://telemetry.invalid")
-	if got := app.TelemetryLine(root); got != "anonymous telemetry: on (marshal telemetry disable turns it off)" {
+	if got := app.TelemetryLine(root); got != "anonymous telemetry: off" {
 		t.Fatalf("default: %q", got)
 	}
 	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")

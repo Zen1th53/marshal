@@ -4,7 +4,6 @@ package tui
 
 import (
 	"context"
-	"strings"
 
 	"github.com/Zen1th53/marshal/internal/permission"
 )
@@ -14,14 +13,14 @@ const (
 	extremeNetworkClosedReason  = "Marshal: the run ended or the operator revoked this destination; nothing to grant"
 	extremeReadReason           = "Marshal: reads outside the project apply automatically"
 	extremeAwaitMarshalActivity = "Waiting for the Marshal to decide (no operator popup in Marshal): "
-	extremeRunActionReason      = "Marshal: plan approval and delivery apply automatically under Marshal authority; no operator popup"
+	extremeRunActionReason      = "Marshal: plan approval applies automatically under Marshal authority; no operator popup"
 )
 
 // automaticRunActions are run actions MARSHAL raises itself (an operator's
-// /marshal approve, a runtime delivery confirmation after approval) that the
+// /marshal approve or amendment approval) that the
 // private edition applies without an operator popup. They stay bound to the
 // exact plan snapshot recorded in runProposals.
-var automaticRunActions = map[string]bool{"approve": true, "amend-approve": true, "deliver": true}
+var automaticRunActions = map[string]bool{"approve": true, "amend-approve": true}
 
 // routeAutomaticRunAction applies a runtime- or operator-raised run action.
 // Model proposals keep their own provenance path; foreign proposals still go
@@ -30,7 +29,7 @@ func (w *Workspace) routeAutomaticRunAction(ctx context.Context, req permission.
 	if req.Kind != "marshal-command" || req.RunID == "" || req.SourceLaunch != "" || req.SourceOccurrence != "" {
 		return false
 	}
-	if req.ProposalID != "" && !strings.HasPrefix(req.ProposalID, "marshal-delivery-") {
+	if req.ProposalID != "" {
 		return false
 	}
 	w.permissions.mu.Lock()

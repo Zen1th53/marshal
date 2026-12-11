@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/term"
@@ -81,6 +82,12 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 		return err
 	}
 	canonicalRoot := layout.Root
+
+	// The control centre may have needed setup consent. Start telemetry only
+	// after that question has been resolved.
+	ctx, stopTelemetry := c.startTelemetry(ctx, []string{"tui"})
+	c.stopTelemetry = sync.OnceFunc(stopTelemetry)
+	defer c.stopTelemetry()
 
 	assessment := startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
 	if identity, ok := assessment.Check("project.identity"); ok {

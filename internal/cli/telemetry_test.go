@@ -136,7 +136,11 @@ func TestTelemetryOfflineCommandDoesNotWait(t *testing.T) {
 }
 
 func TestShortCommandSendsInstallationStartBeforeExit(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	if _, _, err := cloud.NewStore(filepath.Join(config, "marshal")).SetTelemetryEnabled(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
 	var events atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/telemetry/events" {
@@ -222,7 +226,11 @@ func TestTelemetryRegisterWithEndpointOffPersistsOptOut(t *testing.T) {
 }
 
 func TestTUIChildDoesNotStartInstallationTelemetry(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	if _, _, err := cloud.NewStore(filepath.Join(config, "marshal")).SetTelemetryEnabled(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
@@ -230,8 +238,8 @@ func TestTUIChildDoesNotStartInstallationTelemetry(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv(cloud.EnvEndpoint, server.URL)
-	c := command{}
-	_, stop := c.startTelemetry(t.Context(), []string{"tui", telemetryChildFlag})
+	c := command{tuiChild: true}
+	_, stop := c.startTelemetry(t.Context(), []string{"tui"})
 	stop()
 	if got := requests.Load(); got != 0 {
 		t.Fatalf("TUI child sent %d startup requests", got)
@@ -280,7 +288,6 @@ func TestTelemetryRegisterCountsTheInstall(t *testing.T) {
 		{"unreachable", "http://127.0.0.1:1", false, "Anonymous telemetry: enabled; registration will be retried when Marshal starts.\n", 0},
 		{"disabled", server.URL, true, "Anonymous telemetry: disabled.\n", 0},
 		{"endpoint off", "off", false, "Anonymous telemetry: off (MARSHAL_CLOUD_ENDPOINT=off; nothing is sent); saved as disabled for later starts.\n", 0},
-		// What install.sh runs from a development binary: never the production Cloud.
 		{"development build default", "", false, "Anonymous telemetry: off (development build; nothing is sent).\n", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -288,10 +295,8 @@ func TestTelemetryRegisterCountsTheInstall(t *testing.T) {
 			config := t.TempDir()
 			t.Setenv("XDG_CONFIG_HOME", config)
 			t.Setenv(cloud.EnvEndpoint, tc.endpoint)
-			if tc.disabled {
-				if _, _, err := cloud.NewStore(filepath.Join(config, "marshal")).SetTelemetryEnabled(t.Context(), false); err != nil {
-					t.Fatal(err)
-				}
+			if _, _, err := cloud.NewStore(filepath.Join(config, "marshal")).SetTelemetryEnabled(t.Context(), !tc.disabled); err != nil {
+				t.Fatal(err)
 			}
 			var out, errout bytes.Buffer
 			if code := Execute(t.Context(), t.TempDir(), []string{"telemetry", "register"}, nil, &out, &errout); code != 0 {

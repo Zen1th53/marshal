@@ -25,6 +25,7 @@ const (
 	decisionArchitecture = "architecture"
 	decisionPlan         = "plan"
 	decisionInbox        = "inbox"
+	decisionDelivery     = "delivery"
 )
 
 const reducedPlanTitle = "Approve the plan with reduced review?"
@@ -320,6 +321,14 @@ func (w *Workspace) v2PlanArmed() string {
 // are the inbox's own (handleBoardInboxKey).
 func inboxDecision(it boardmodel.InboxItem) v2Decision {
 	r := it.Request
+	if it.OwnerDelivery() {
+		c := vm.Decision{
+			Kind: decisionDelivery, Title: "Deliver to " + cleanBoard(r.Object),
+			Summary: cleanBoard(r.Scope), ChangedNote: cleanBoard(r.Reason) + "  •  Current branch tip " + r.Detail,
+			Actions: []vm.Key{{Key: "⏎", Label: "deliver"}, {Key: "y", Label: "deliver"}},
+		}
+		return v2Decision{kind: decisionDelivery, key: "inbox:" + it.Canonical, card: c}
+	}
 	what := strings.TrimSpace(r.Kind + " " + r.Object)
 	c := vm.Decision{Kind: decisionInbox, Title: "Decide · " + firstLine(what)}
 	var summary []string

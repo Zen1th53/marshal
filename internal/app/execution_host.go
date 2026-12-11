@@ -365,6 +365,9 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		}
 	} else {
 		if e := h.executions[c.TargetID]; e != nil && e.state.Running {
+			if _, closeRun := c.Operation.(control.MarshalClose); closeRun && OwnerDeliveryRequired(e.state.Run) {
+				return control.Receipt{}, ErrOwnerDeliveryRequired
+			}
 			if deliveryPayload != nil || amendPayload != nil || amendDecisionPayload != nil {
 				return control.Receipt{}, model.ErrConflict
 			}
@@ -394,6 +397,10 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 			}
 			if current.Revision != c.ExpectedRevision {
 				return control.Receipt{}, model.ErrConflict
+			}
+			_, closeRun := c.Operation.(control.MarshalClose)
+			if (closeRun || deliveryPayload != nil) && OwnerDeliveryRequired(current.Value) {
+				return control.Receipt{}, ErrOwnerDeliveryRequired
 			}
 		}
 		record.State = int(control.Accepted)
@@ -536,7 +543,7 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	if e.resume || e.approval != nil || e.delivery != nil {
 		shouldExecute = shouldExecute && run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser
 	}
-	if e.approval != nil && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
+	if e.approval != nil && !OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
 		shouldExecute = false
 	}
 	if shouldExecute && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {

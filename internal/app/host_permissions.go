@@ -41,7 +41,7 @@ func (h *ExecutionHost) QueuePermission(req permission.Request) error {
 func (h *ExecutionHost) PendingPermissions() []permission.Request {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	out := make([]permission.Request, 0, len(h.permissions))
+	out := h.runtime.PendingOwnerDeliveries()
 	for _, req := range h.permissions {
 		out = append(out, req)
 	}

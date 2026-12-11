@@ -1352,6 +1352,9 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 		v.SetFocused(false)
 	case KeyEnter:
 		text := v.Take()
+		if revoke := credentialRevokeCommand(text); revoke != "" {
+			text = revoke
+		}
 		switch {
 		case text == "":
 		case strings.HasPrefix(text, "/"):
