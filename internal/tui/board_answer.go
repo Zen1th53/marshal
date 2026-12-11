@@ -226,7 +226,7 @@ func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) 
 	} else {
 		for _, l := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
 			l = cleanBoard(strings.ReplaceAll(l, "\t", "    "))
-			if isError && VisibleLen(l)+1 > inner {
+			if VisibleLen(l)+1 > inner {
 				for _, line := range wrapBoardDetail(l, max(1, inner-1)) {
 					lines = append(lines, " "+line)
 				}

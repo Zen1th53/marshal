@@ -1049,6 +1049,8 @@ func (w *Workspace) stopTmuxChat(ctx context.Context) error {
 	w.tmuxMu.Lock()
 	delete(w.tmuxActiveWins, "marshal-chat")
 	w.tmuxMu.Unlock()
+	// The closed chat leaves no Enter or Escape waiting for the Board.
+	releaseChatKeys(ctx, chatAgent.paneID, workspaceKeyTable(w.providerRoot()), dockKeyTable(w.providerRoot()))
 	w.revokeProposalMCP(chatAgent)
 	chatAgent.briefingDir.remove()
 	w.kickDock()

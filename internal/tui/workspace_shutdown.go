@@ -114,6 +114,9 @@ func (w *Workspace) Close() {
 	w.workers.stop()
 	w.cmd.closeOperatorMemoryReads()
 	w.closeNativeChat(true)
+	// After the chat's undock, which binds its keys again: no Enter, Escape or
+	// option is left that waits for a Board that is gone.
+	w.releaseChat()
 	w.closeProposalMCP()
 	w.closeWebBoard()
 	w.closeWebTeamReview()

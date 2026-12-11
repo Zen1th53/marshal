@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -259,21 +260,67 @@ func firstBuildErrorLine(output string) string {
 }
 
 // checkReasonLine is the line of a failed check's output that tells the owner
-// what went wrong: the first error line, except when that is a Python
-// traceback header, where the last non-empty line ("AssertionError: ...") is
-// the one that names the error.
+// what went wrong. Never a summary line ("ok pkg", "?", "PASS", "FAIL pkg",
+// "exit status N"). It prefers a Go "_test.go:<n>:" line, then "--- FAIL:",
+// then "panic:", then the error line that ends Python's last traceback, and
+// otherwise the last non-empty line that is not a summary line.
 func checkReasonLine(output string) string {
-	first := firstBuildErrorLine(output)
-	if !strings.Contains(output, "Traceback (most recent call last)") {
-		return first
-	}
 	lines := strings.Split(output, "\n")
-	for _, line := range slices.Backward(lines) {
-		if line = cleanBuildLine(line); line != "" {
+	var failLine, panicLine string
+	for _, raw := range lines {
+		line := cleanBuildLine(raw)
+		if line == "" || checkSummaryLine(line) {
+			continue
+		}
+		switch {
+		case goTestFileLine.MatchString(line):
+			return line
+		case failLine == "" && strings.HasPrefix(line, "--- FAIL:"):
+			failLine = line
+		case panicLine == "" && strings.HasPrefix(line, "panic:"):
+			panicLine = line
+		}
+	}
+	if failLine != "" {
+		return failLine
+	}
+	if panicLine != "" {
+		return panicLine
+	}
+	// A Python traceback ends with the line that names the error: the first
+	// unindented line after the last "Traceback" header.
+	for i, raw := range slices.Backward(lines) {
+		if !strings.HasPrefix(raw, "Traceback (most recent call last)") {
+			continue
+		}
+		for _, next := range lines[i+1:] {
+			if next == "" || next[0] == ' ' || next[0] == '\t' {
+				continue
+			}
+			if line := cleanBuildLine(next); line != "" && !checkSummaryLine(line) {
+				return line
+			}
+		}
+		break
+	}
+	for _, raw := range slices.Backward(lines) {
+		if line := cleanBuildLine(raw); line != "" && !checkSummaryLine(line) {
 			return line
 		}
 	}
-	return first
+	return ""
+}
+
+// goTestFileLine is a Go test's own failure line: "calc_test.go:9: ...".
+var goTestFileLine = regexp.MustCompile(`_test\.go:\d+:`)
+
+// checkSummaryLine is a cleaned line of a check's output that never says why
+// it failed: a passing package ("ok  pkg 0.4s"), one with no tests ("?"),
+// "PASS", "FAIL <pkg>" or a bare "FAIL", and "exit status N".
+func checkSummaryLine(line string) bool {
+	return strings.HasPrefix(line, "ok ") || strings.HasPrefix(line, "?") ||
+		strings.HasPrefix(line, "PASS") || line == "FAIL" || strings.HasPrefix(line, "FAIL ") ||
+		strings.HasPrefix(line, "exit status")
 }
 
 // cleanBuildLine is one output line made safe to show: spaces collapsed,

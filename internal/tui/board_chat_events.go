@@ -209,7 +209,7 @@ func (w *Workspace) taskStatesBlock() string {
 	if text == "" {
 		return ""
 	}
-	return "\n" + taskStatesHeader + RedactContent(text, nil) + "\nThese are the tasks' states now: a merged task is merged, a dropped task is dropped. Never say you cannot tell what happened to a task; marshal_status lists later changes.\n"
+	return "\n" + taskStatesHeader + RedactContent(text, nil) + "\nThese are the tasks' states now: a merged task is merged, a dropped task is dropped. Never say you cannot tell what happened to a task, and never state a task's merge state from memory: marshal_status and every order, merge and build reply carry a \"Task states now\" line, so take the state from it; marshal_status lists later changes.\n"
 }
 
 // taskChangeReason is the short reason a task stopped, failed or came back.

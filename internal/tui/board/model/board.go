@@ -98,6 +98,10 @@ type Board struct {
 	// awaits the owner's merge is not in it. Nil outside Manual, where every
 	// task in review counts.
 	ManualReviewing map[string]bool
+	// CheckFailed is set in Manual mode, with ManualReviewing: the tasks whose
+	// check failed on their result. They wait for the owner's call and are not
+	// counted as built.
+	CheckFailed map[string]bool
 	// Stale is set by the caller when the store could not be read, so the
 	// last projection stays on screen with a notice. Project and Tail clear it.
 	Stale bool

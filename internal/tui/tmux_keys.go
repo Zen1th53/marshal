@@ -92,6 +92,9 @@ func (w *Workspace) bindDockKeys(ctx context.Context, chat, board, root string) 
 	if err := bindChatEnter(ctx, chat, table, board); err != nil {
 		return err
 	}
+	if err := bindChatEscape(ctx, chat, table, board); err != nil {
+		return err
+	}
 	return tmux.BindWindowKey(ctx, chat, table, dockToBoard, "select-pane", "-t", board)
 }
 
