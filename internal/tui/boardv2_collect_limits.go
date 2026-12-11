@@ -84,7 +84,7 @@ func withSpentGroups(l vm.ProviderLimits, now time.Time) string {
 func providerLimits(name string, q usage.Quota, read bool, now time.Time) vm.ProviderLimits {
 	q.Provider = name
 	result := vm.ProviderLimits{Provider: name, Rows: limitRows(q, read), Account: q.Account, Label: q.Label, Plan: q.Plan,
-		Email: q.Email, AsOf: q.AsOf, ReadAt: q.ReadAt, Err: q.Err, Stale: quotaStale(q, now)}
+		Email: q.Email, AsOf: q.AsOf, ReadAt: q.ReadAt, Err: q.Err, Stale: read && quotaStale(q, now)}
 	if read {
 		if q.Known {
 			result.From = q.Source()

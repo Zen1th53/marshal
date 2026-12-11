@@ -743,6 +743,14 @@ func eventText(e vm.Event) string {
 	return s
 }
 
+// eventWraps reports that an Activity line wraps at the words instead of being
+// cut: a Manual attempt's rows, the Marshal's start notes, a draft refusal and
+// a drop's answer, whose last words say what happened to the owner's branch.
+func eventWraps(e vm.Event) bool {
+	return e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix) ||
+		strings.Contains(e.Text, " is dropped") || strings.Contains(e.Text, "your branch")
+}
+
 // eventLine is one Activity row in columns; a Manual attempt's rows and the
 // Marshal's start notes wrap at the words instead of being cut.
 func (v boardVisual) eventLine(e vm.Event) pageLine {
@@ -750,7 +758,7 @@ func (v boardVisual) eventLine(e vm.Event) pageLine {
 	if e.Count > 1 {
 		text += fmt.Sprintf(" ×%d", e.Count)
 	}
-	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix)
+	wrap := eventWraps(e)
 	l := v.columnLine(eventClock(e), e.Kind, eventKindColor(e.Kind), text, wrap)
 	l.text = eventText(e)
 	return l
@@ -763,7 +771,7 @@ func (v boardVisual) eventRows(e vm.Event, w int, chain bool) []string {
 	if e.Count > 1 {
 		text += fmt.Sprintf(" ×%d", e.Count)
 	}
-	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix)
+	wrap := eventWraps(e)
 	return v.columnRows(eventClock(e), e.Kind, eventKindColor(e.Kind), text, wrap, w, chain)
 }
 
@@ -1281,6 +1289,10 @@ func (v boardVisual) homeTasks(b vm.Board) []string {
 			s += " " + v.fg("dim", "("+firstSet(t.Waiting.Code, t.Waiting.Label)+")")
 		} else if t.Note != "" && st != model.TaskQueued && st != "needs" && extra == "" {
 			s += " " + v.fg("dim", "("+t.Note+")")
+		}
+		if who := t.WriterWords(); who != "" {
+			// Who works on it: the worker's CLI, model and effort.
+			s += v.fg("dim", " · by "+who)
 		}
 		if t.Provider != "" {
 			s += v.fg("dim", " · "+t.Provider)

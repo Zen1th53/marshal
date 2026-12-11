@@ -172,10 +172,13 @@ type Workspace struct {
 	tmuxMonitors      sync.WaitGroup
 
 	// Scroll and activity unread tracking
-	uiEvents              chan func()
-	repaint               chan struct{}
-	animator              atomic.Pointer[anim.Animator] // set while runRawTerminal owns the screen
-	commandBusy           atomic.Bool
+	uiEvents    chan func()
+	repaint     chan struct{}
+	animator    atomic.Pointer[anim.Animator] // set while runRawTerminal owns the screen
+	commandBusy atomic.Bool
+	// webActing is true while the input loop runs a Web Board action, so a
+	// command it starts is recorded as given on the Web Board.
+	webActing             atomic.Bool
 	commandWG             sync.WaitGroup
 	commandCancelMu       sync.Mutex
 	commandCancel         context.CancelFunc
@@ -387,6 +390,9 @@ type Workspace struct {
 	hostWatch atomic.Pointer[hostWatcher]
 	// mcpFault is why MCP last failed (mcp_fault.go); nil while it works.
 	mcpFault atomic.Pointer[mcpFault]
+	// marshalStartWhy is the plain reason the Marshal chat last failed to
+	// start (native_briefing.go); nil until it failed, cleared on a new start.
+	marshalStartWhy atomic.Pointer[string]
 	// marshalSaid is the bound Marshal chat's last turn to the owner, for
 	// the Web Board (marshal_says.go); nil until it said something.
 	marshalSaid atomic.Pointer[marshalSaid]
@@ -1751,6 +1757,8 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 	if commandSeen != nil {
 		commandSeen(cmd)
 	}
+	ctx = w.stampCommandSource(ctx)
+	src := commandSourceOf(ctx)
 	if w.uiEvents != nil && priorityCommand(cmd) {
 		// Safety and navigation must remain available while ordinary work runs.
 		// They own neither the ordinary lane nor its cancellation token.
@@ -1758,7 +1766,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 			commandCtx, cancel := context.WithTimeout(ctx, commandTimeout)
 			defer cancel()
 			resp, err := w.handleCommand(commandCtx, cmd)
-			w.postUI(ctx, func() { w.recordCommandResult(cmd, resp, err) })
+			w.postUI(ctx, func() { w.recordCommandResultFrom(src, cmd, resp, err) })
 		})
 		return
 	}
@@ -1768,7 +1776,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 	}
 	resp, err := w.handleCommand(ctx, cmd)
 	_ = w.RefreshState(ctx)
-	w.recordCommandResult(cmd, resp, err)
+	w.recordCommandResultFrom(src, cmd, resp, err)
 	w.renderFullView()
 }
 
@@ -1782,6 +1790,7 @@ func (w *Workspace) runCommandFunc(ctx context.Context, label string, do func(co
 	if commandSeen != nil {
 		commandSeen(label)
 	}
+	ctx = w.stampCommandSource(ctx)
 	if w.stopCommandStopsManualAttempt(label) {
 		// /marshal stop never waits behind the Manual build it stops.
 		return
@@ -1808,7 +1817,8 @@ var commandTimeout = 2 * time.Minute
 // true). When it ends, the next queued command takes the lane; only when the
 // queue is empty does the lane free and the Board's own queued work apply.
 func (w *Workspace) startCommand(parent context.Context, label string, do func(context.Context) (string, error)) {
-	w.recordChatEvents(boardCommandStartEvent(w.redactedLabel(label)))
+	src := commandSourceOf(parent)
+	w.recordChatEvents(boardCommandStartEventFrom(src, w.redactedLabel(label)))
 	commandCtx, cancel := context.WithTimeout(parent, commandTimeout)
 	w.commandCancelMu.Lock()
 	w.commandCancel = cancel
@@ -1828,7 +1838,7 @@ func (w *Workspace) startCommand(parent context.Context, label string, do func(c
 		}
 		_ = w.RefreshState(deliver)
 		if !w.postUI(deliver, func() {
-			w.recordCommandResult(label, resp, err)
+			w.recordCommandResultFrom(src, label, resp, err)
 			if next, ok := w.nextQueuedCommand(); ok {
 				w.startCommand(next.ctx, next.label, next.do)
 				return
@@ -1957,6 +1967,12 @@ func (w *Workspace) redactedLabel(label string) string {
 }
 
 func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
+	w.recordCommandResultFrom(commandSourceBoard, cmd, resp, err)
+}
+
+// recordCommandResultFrom records the result of a command given at from (a
+// commandSource).
+func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 	stop := w.manualRefused.Load()
 	taskStop := stop != nil && stop.started && errors.Is(err, stop.cause)
 
@@ -1996,7 +2012,7 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.firstUse.mu.Unlock()
 	}
 	w.state.LastCommand = RedactContent(cmd, w.state.KnownSecrets)
-	chatEvent := RedactContent(boardCommandEvent(cmd, resp, err), w.state.KnownSecrets)
+	chatEvent := RedactContent(boardCommandEventFrom(from, cmd, resp, err), w.state.KnownSecrets)
 	w.lastCommandError = ""
 	if err != nil {
 		w.lastCommandError = w.state.LastOutput

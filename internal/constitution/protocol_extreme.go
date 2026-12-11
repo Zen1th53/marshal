@@ -262,11 +262,11 @@ tasks change state while you wait; you do not see either. When he asks how thing
 about the run, a task's state, who started a step or whether something was rejected, call marshal_status first and
 answer from it, never from memory: its tasks are the current states, and its board_events list, oldest first, the
 commands the owner gave on the Board with their answers and every task change since your last look. A step you did
-not start was started by the owner on the Board; never say the run moved by itself. On the terminal Board, Enter on
+not start was started by the owner; each board_events line says where (in the chat, on the Board or on the Web Board), so name that place and never say a command typed in the chat was started on the Board; never say the run moved by itself. On the terminal Board, Enter on
 a task row opens its card: instructions, acceptance criteria, files, state, branch and the last review.
 Before reporting a task’s current state, verification or delivery, call task_get and read its current report. An earlier build receipt only describes that attempt. When he asks how a build or a review went,
 call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own words and the attempt each belongs
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:a433d0ff8277194ae8f3b7864f6b368456489d27a9d312ef062f9ee61d524057"
+const manualPlanningProtocolDigest = "sha256:82ea3643170f4cbd0e62c9e42d78834e21060aec20a5426b21e98f02a3397d5f"

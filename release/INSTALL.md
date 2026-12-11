@@ -19,11 +19,11 @@ To do it by hand instead:
    you have (`x86_64` means `amd64`, `aarch64` means `arm64`). The downloads
    ship with SHA-256 checksums only, without detached signatures.
 2. In the download directory, set `archive` to the exact filename you downloaded
-   (the line below is the macOS Apple Silicon file of v0.8.13) and verify it.
+   (the line below is the macOS Apple Silicon file of v0.8.14) and verify it.
    Continue only if the check succeeds.
 
    ```bash
-   archive=marshal_0.8.13_darwin_arm64.tar.gz
+   archive=marshal_0.8.14_darwin_arm64.tar.gz
    awk -v archive="$archive" '$2 == archive { print }' checksums.txt > marshal-checksum.txt
    # Linux
    sha256sum -c marshal-checksum.txt

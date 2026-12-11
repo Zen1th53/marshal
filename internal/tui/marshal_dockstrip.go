@@ -278,7 +278,12 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 	// in it first gives up its words and keeps the command whole ("Next:
 	// /marshal merge a, then /marshal merge b"); only a line with no command
 	// is cut with an ellipsis.
+	// An ellipsis cut lands on the shortest form (the one with the advice gone),
+	// never inside the advice.
 	full := []rune(result)
+	if len(forms) > 1 {
+		full = []rune(forms[len(forms)-1])
+	}
 	cut := func(n int) {
 		for _, f := range forms {
 			if len([]rune(f)) <= n {
@@ -306,13 +311,26 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 			result = strings.TrimSpace(string(full[:n-3])) + "..."
 		}
 	}
-	if result != "" {
-		// Leave the rest of the strip room first; a line with shorter forms
-		// takes what the glyph, the model and the keys leave.
-		if len(forms) > 1 {
-			cut(max(20, avail-34))
-		} else {
-			cut(max(20, avail*2/3))
+	if result != "" && len(forms) > 0 {
+		// The longest whole form that fits once the other parts have given way
+		// is kept; the parts then come back as far as they still fit. No form
+		// is cut here: an ellipsis is the last resort, below.
+		for k := range off {
+			off[k] = true
+		}
+		chosen := false
+		for _, f := range forms {
+			result = f
+			if fits() {
+				chosen = true
+				break
+			}
+		}
+		for k := range off {
+			off[k] = false
+		}
+		if !chosen {
+			result = forms[len(forms)-1]
 		}
 	}
 	var gone []int

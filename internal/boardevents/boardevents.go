@@ -65,7 +65,14 @@ var mu sync.Mutex
 func OneLine(text string) string {
 	text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 	if r := []rune(text); len(r) > MaxTextRunes {
-		text = string(r[:MaxTextRunes-1]) + "…"
+		// Cut at a word, not inside one ("…your branc…").
+		cut := string(r[:MaxTextRunes-1])
+		if r[MaxTextRunes-1] != ' ' {
+			if sp := strings.LastIndexByte(cut, ' '); sp >= 0 && len([]rune(cut[sp:])) <= 24 {
+				cut = cut[:sp]
+			}
+		}
+		text = strings.TrimRight(cut, " ,;:") + "…"
 	}
 	return text
 }

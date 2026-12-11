@@ -78,7 +78,10 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) webboard
 			go func() { done <- webActed{res: w.webMarshalOwnSetting(a, *a.Command)} }()
 			return
 		}
-		done <- w.webAct(a)
+		w.webActing.Store(true)
+		r := w.webAct(a)
+		w.webActing.Store(false)
+		done <- r
 	}
 	wait, cancel := context.WithTimeout(ctx, webActWait)
 	defer cancel()

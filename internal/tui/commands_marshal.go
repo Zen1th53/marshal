@@ -809,6 +809,7 @@ func consumeMarshalDraft(root string) ([]byte, bool, error) {
 func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	w.chatBinding.launchMu.Lock()
 	defer w.chatBinding.launchMu.Unlock()
+	w.marshalStartWhy.Store(nil)
 	retryingMCP := w.marshalMCPLaunchFailure() != ""
 	manual, err := w.manualMode(ctx)
 	if err != nil {
@@ -932,7 +933,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	}
 	briefing, err := w.marshalRoleBriefing(ctx, provider, settings.Value)
 	if err != nil {
-		return "", err
+		return "", w.markMarshalStartFailure(provider, fmt.Errorf("protocol unavailable: %w", err))
 	}
 	if !w.hasHealthyMarshalChatWindow(ctx, provider) {
 		if bin, findErr := project.FindBinary(provider); findErr == nil {
@@ -1201,7 +1202,9 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		w.tmuxMu.Unlock()
 		_ = tmux.SelectWindow(ctx, target)
 		if err != nil {
-			w.reportMarshalStartFailure(err)
+			if w.reportMarshalStartFailure(err) {
+				return "", fmt.Errorf("The Marshal is now %s. %w", name, err)
+			}
 			return "", fmt.Errorf("The Marshal is now %s, but its chat did not start. Press m and choose it again.", name)
 		}
 		handedOff = true

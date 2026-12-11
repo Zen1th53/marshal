@@ -299,7 +299,15 @@ func (w *Workspace) sayTurn(ctx context.Context, turn chattransport.Turn, delive
 		// The text goes back in the composer: nothing typed is lost.
 		w.composer.SetText(text)
 		w.say.open.Store(true)
-		w.setOutput("No Marshal chat is open, so nothing was sent; /marshal chat starts one. Your text is back in the line below.", true)
+		why := "no Marshal chat is open; /marshal chat starts one"
+		if p := w.marshalStartWhy.Load(); p != nil && *p != "" {
+			why = *p
+		}
+		notSent := "Not sent: the Marshal chat is not running (" + why + ")"
+		// The line below is open with the text in it, which hides the footer's
+		// answer; Activity carries the refusal where the owner can see it.
+		w.RecordActivity(notSent + ". Your text is kept in the line for a retry.")
+		w.setOutput(notSent+". Your text is back in the line below for a retry.", true)
 		return id
 	}
 	outboxPath := ""
