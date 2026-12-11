@@ -591,7 +591,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 				track()
 			}
 			w.requestRepaint()
-		}, func(note string) { w.recordActivityFrom(runCtx, note) })
+		}, func(note string) { w.recordActivityFrom(ctx, note) })
 	}
 	if stage == "merge" && task != "" && service != nil {
 		// The merge runs the task's check first, with no limit in some editions:

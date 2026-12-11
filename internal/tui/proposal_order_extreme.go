@@ -120,7 +120,7 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		}
 	} else if payload.Stage == "edit" {
 		if payload.TaskID == "" {
-			return nil, true, proposalParseRefusal(errors.New("stage edit needs task_id. On the Board use /marshal files <task> <file>..., /marshal criteria <task> <c1; c2>, /marshal note <task> <text> or /marshal edit <task> check <command>"))
+			return nil, true, proposalParseRefusal(errors.New(textForSource(commandSourceChat, "stage edit needs task_id. On the Board use /marshal files <task> <file>..., /marshal criteria <task> <c1; c2>, /marshal note <task> <text> or /marshal edit <task> check <command>")))
 		}
 		edit := app.ManualTaskEdit{Instructions: payload.Instructions, Note: payload.Value, Check: payload.Check, Title: payload.Title}
 		for _, f := range payload.Files {
@@ -185,13 +185,16 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 			return nil, true, err
 		}
 		finish := func(applyCtx context.Context) error {
+			// The owner gave this in the Marshal chat: every line it leaves in
+			// Activity names the chat, never the Board.
+			applyCtx = context.WithValue(applyCtx, commandSourceKey{}, commandSourceChat)
 			text, err := apply(applyCtx)
 			state := "applied"
 			if err != nil {
 				state, text = "rejected", err.Error()
 			}
 			text = RedactContent(text, nil)
-			w.RecordActivity(manualOwnerWords(text))
+			w.recordActivityFrom(applyCtx, manualOwnerWords(text))
 			saveCtx := context.WithoutCancel(applyCtx)
 			if err := w.store.SetMCPProposalState(saveCtx, w.projectID, id, state, text); err != nil {
 				return err
@@ -285,14 +288,14 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 		start = func(ctx context.Context) (string, error) { return w.manualRunCommand(ctx, name, args) }
 	case "drop":
 		if taskID == "" {
-			return nil, errors.New("stage drop needs task_id. On the Board use /marshal drop <task>")
+			return nil, errors.New(textForSource(commandSourceChat, "stage drop needs task_id. On the Board use /marshal drop <task>"))
 		}
 		start = func(ctx context.Context) (string, error) {
 			return w.manualRunCommand(app.WithMarshalChatOrder(ctx), "drop", []string{taskID})
 		}
 	case "return":
 		if taskID == "" || strings.TrimSpace(value) == "" {
-			return nil, errors.New("stage return needs task_id and a reason in value. On the Board use /marshal return <task> <reason>")
+			return nil, errors.New(textForSource(commandSourceChat, "stage return needs task_id and a reason in value. On the Board use /marshal return <task> <reason>"))
 		}
 		start = func(ctx context.Context) (string, error) { return w.marshalReturn(ctx, []string{taskID, value}) }
 	case "stop":
@@ -337,7 +340,7 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			if targetRun != runID {
 				label = targetRun + "/" + targetTask
 			}
-			started, err := w.startManualBuild(ctx, targetRun, targetTask, func(bg context.Context) (string, error) {
+			started, err := w.startManualBuild(app.WithMarshalChatOrder(ctx), targetRun, targetTask, func(bg context.Context) (string, error) {
 				return start(app.WithMarshalChatOrder(bg))
 			}, chatCallWait(ctx, manualBuildStartWait))
 			if err != nil {

@@ -710,7 +710,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 	ref := ""
 	add := func(inbox bool, line string) {
 		if line = strings.TrimSpace(cleanBoard(line)); line != "" {
-			out = append(out, ownerAsk{line: Truncate(line, askCells), inbox: inbox, ref: ref})
+			out = append(out, ownerAsk{line: cutKeepingCommand(line, askCells), inbox: inbox, ref: ref})
 		}
 		ref = ""
 	}
@@ -1023,6 +1023,10 @@ func flowPlan(in flowIn) vm.Plan {
 	}
 	if len(other) != 0 {
 		p.Title += fmt.Sprintf(" across %d runs", len(other)+1)
+	} else if p.Total > 0 {
+		if words := sessionOrdersWords(in, p.Total); words != "" {
+			p.Title = words
+		}
 	}
 	if !b.Run.Started.IsZero() {
 		p.Accepted = "accepted"
@@ -1559,12 +1563,12 @@ func flowActivity(in flowIn) []vm.Event {
 	}
 	for _, n := range in.notes {
 		kind, tone := noteKind(n)
-		evs = append(evs, vm.Event{At: n.First, Last: n.Last, Kind: kind, Text: noteSummary(n.Text), Tone: tone, Count: n.Count})
+		evs = append(evs, vm.Event{At: n.First, Last: n.Last, Kind: kind, Text: noteActivityText(n.Text), Tone: tone, Count: n.Count})
 	}
 	for i := range evs {
 		// A worker's note carries markdown emphasis (**Changed**); a terminal
 		// line shows none.
-		evs[i].Text = stripMarkdownEmphasis(evs[i].Text)
+		evs[i].Text = ownerWords(stripMarkdownEmphasis(evs[i].Text))
 	}
 	return foldEvents(evs, foldWindow, 32)
 }
@@ -1646,7 +1650,7 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 	if d := firstLine(l.Detail); d != "" {
 		e.Text += " · " + d
 	}
-	e.Text = Truncate(e.Text, 80)
+	e.Text = Truncate(e.Text, 400)
 	return e, true
 }
 

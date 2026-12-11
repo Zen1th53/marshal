@@ -112,6 +112,40 @@ func (w *Workspace) openNote(id int) bool {
 	return false
 }
 
+// noteActivityBullets is how many "- " bullet lines of a worker's note follow
+// its first line in Activity.
+const noteActivityBullets = 3
+
+// noteActivityText is a message's Activity text: its first line and, when the
+// lines after it are "- " bullets, the first few of them, each on its own line
+// (joined by "\n"; the Board paints one row each). Any other later line stays
+// dropped, as in noteSummary.
+func noteActivityText(text string) string {
+	first := noteSummary(text)
+	if first == "" {
+		return ""
+	}
+	out := []string{first}
+	seen := false
+	for _, l := range strings.Split(text, "\n") {
+		l = strings.TrimSpace(l)
+		if !seen {
+			seen = l != "" && cleanBoard(l) == first
+			continue
+		}
+		if !strings.HasPrefix(l, "- ") {
+			continue
+		}
+		if len(out) > noteActivityBullets {
+			break
+		}
+		if b := strings.TrimSpace(cleanBoard(l)); b != "-" {
+			out = append(out, Truncate(b, 400))
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 // noteSummary is a message's one Activity line: its first non-empty line.
 func noteSummary(text string) string {
 	for _, l := range strings.Split(text, "\n") {

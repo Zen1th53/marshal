@@ -9,6 +9,9 @@ import "regexp"
 var (
 	markdownStrong = regexp.MustCompile(`(^|[\s(])\*\*([^*\s](?:[^*\n]*[^*\s])?)\*\*($|[\s).,;:!?])`)
 	markdownStar   = regexp.MustCompile(`(^|[\s(])\*([^*\s](?:[^*\n]*[^*\s])?)\*($|[\s).,;:!?])`)
+	// markdownCode is a command or a name between backticks: the terminal
+	// shows the words, not the marks around them.
+	markdownCode = regexp.MustCompile("`+([^`\n]+)`+")
 )
 
 // stripMarkdownEmphasis is text without its paired markdown emphasis markers.
@@ -22,5 +25,5 @@ func stripMarkdownEmphasis(text string) string {
 		text = markdownStrong.ReplaceAllString(text, "$1$2$3")
 		text = markdownStar.ReplaceAllString(text, "$1$2$3")
 	}
-	return text
+	return markdownCode.ReplaceAllString(text, "$1")
 }

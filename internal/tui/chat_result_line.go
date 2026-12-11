@@ -215,6 +215,20 @@ func chatStripForms(text string) string {
 		forms = append(forms, head+" — not offered", head)
 		return strings.Join(forms, chatResultFormSep)
 	}
+	if rest, ok := strings.CutPrefix(text, "The build of task "); ok {
+		// "The build of task T failed[: reason]. Build it again with /marshal
+		// build T.": the reason goes first, then the sentence, and the
+		// command stays whole.
+		if id, _, ok := strings.Cut(rest, " failed"); ok && !strings.Contains(id, " ") {
+			if cmd := "/marshal build " + id; strings.HasSuffix(text, cmd+".") {
+				return strings.Join([]string{
+					text,
+					"The build of task " + id + " failed. Build it again with " + cmd + ".",
+					id + " build failed: " + cmd,
+				}, chatResultFormSep)
+			}
+		}
+	}
 	if id, rest, ok := strings.Cut(text, " not merged: its check failed"); ok && !strings.Contains(id, " ") {
 		return strings.Join([]string{text, id + " not merged: check failed" + rest}, chatResultFormSep)
 	}

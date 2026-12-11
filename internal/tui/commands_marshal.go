@@ -3014,6 +3014,7 @@ func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, e
 			if len(added) > 0 {
 				reply = strings.TrimSpace(reply + " Your reason named files, so " + task + " may now also change exactly: " + strings.Join(added, ", ") + ". To take one back: /marshal files " + task + " -" + added[0] + ".")
 			}
+			reply = w.rebuildAfterChatReturn(ctx, service, runID, task, reply)
 		}
 		return reply, err
 	}
@@ -3435,11 +3436,11 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 		provider := m.provider
 		m.mu.Unlock()
 		if run, loadErr := service.Snapshot(ctx, runID); loadErr == nil {
-			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "run action "+receipt.Operation+" applied"))
+			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, runActionDoneWords(receipt.Operation)))
 		}
 	}
 	if receipt.State == "queued" {
-		return fmt.Sprintf("Run action %s: queued (%s), execution %s.", receipt.Operation, receipt.ID, service.ActiveExecution(runID)), nil
+		return fmt.Sprintf("Your command is queued (%s) and waits for the run's current work (%s).", receipt.ID, service.ActiveExecution(runID)), nil
 	}
 	if receipt.State == "applied" {
 		switch receipt.Operation {
@@ -3461,14 +3462,14 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 					}
 				}
 			}
-			return fmt.Sprintf("Run action retry: applied (%s). Task %s starts again; the run continues when you resume it.", receipt.ID, input.TaskID), nil
+			return fmt.Sprintf("Task %s starts again; the run continues when you resume it.", input.TaskID), nil
 		case "reassign":
-			return fmt.Sprintf("Run action reassign: applied (%s). Task %s will run on %s; the run continues when you resume it.", receipt.ID, input.TaskID, input.Worker), nil
+			return fmt.Sprintf("Task %s will run on %s; the run continues when you resume it.", input.TaskID, input.Worker), nil
 		case "cancel":
-			return fmt.Sprintf("Run action cancel: applied (%s). Task %s cancelled; /marshal resume to continue.", receipt.ID, input.TaskID), nil
+			return fmt.Sprintf("Task %s cancelled; /marshal resume to continue.", input.TaskID), nil
 		}
 	}
-	return fmt.Sprintf("Run action %s: %s (%s).", receipt.Operation, receipt.State, receipt.ID), nil
+	return fmt.Sprintf("Your command was %s (%s).", receipt.State, receipt.ID), nil
 }
 
 // A validated proposal carries one immutable request identity to the writer.

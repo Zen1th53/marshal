@@ -1656,6 +1656,7 @@ func (w *Workspace) RecordActivity(msg string) {
 		w.requestRepaint()
 		return
 	}
+	msg = ownerWords(msg)
 	w.addNote(msg, false)
 	w.mu.Lock()
 	if w.state.LastOutput != "" {

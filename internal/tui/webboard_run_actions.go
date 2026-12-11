@@ -156,7 +156,7 @@ func (w *Workspace) webRunCommand(i store.WebIntent, p webboard.SettingPayload, 
 		return nil, refused("The run, its approved plan or its workers changed; refresh and try again.")
 	}
 	if err = w.store.StartWebRequest(context.Background(), i, i.AttemptID); err != nil {
-		return nil, refused("The run action journal could not be recorded.")
+		return nil, refused("Your command could not be written to the run's history; try again.")
 	}
 	finish := func(status, code string, effects []string, r webboard.Result) webboard.Result {
 		_ = w.store.FinishWebRequest(context.Background(), i, store.WebReceipt{RequestID: i.RequestID, Status: status, Code: code, Revision: i.Revision, Effects: effects, Result: r.Text})

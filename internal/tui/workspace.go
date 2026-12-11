@@ -1997,7 +1997,7 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 		}
 		w.state.LastOutputIsError = false
 	}
-	w.state.LastOutput = textForSource(from, hideMarshalProtocol(w.state.LastOutput))
+	w.state.LastOutput = ownerWords(textForSource(from, hideMarshalProtocol(w.state.LastOutput)))
 	if cmd != "/help all" {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
 	}

@@ -3555,7 +3555,7 @@
     open.setAttribute("aria-haspopup", "dialog"); open.setAttribute("aria-expanded", "false"); open.setAttribute("aria-controls", id);
     var pop = el("div", "pop"); pop.id = id; pop.hidden = true; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", label);
     var field = el("label", "pop-field", "Reason (optional)");
-    var reason = el("input"); reason.maxLength = 2000; reason.setAttribute("aria-label", "Run action reason"); reason.placeholder = "Why, for the record";
+    var reason = el("input"); reason.maxLength = 2000; reason.setAttribute("aria-label", "Why you give this command"); reason.placeholder = "Why, for the record";
     field.appendChild(reason);
     var row = el("div", "pop-acts");
     var ok = el("button", "primary danger", label); ok.type = "button";

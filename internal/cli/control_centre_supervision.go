@@ -428,7 +428,7 @@ func (s controlCentreSession) cleanUp(ctx context.Context, run centreCommand, na
 
 func (c *command) controlCentreExit(root, instance string, result error, recorded bool) error {
 	if failure, ok := bugreport.AsReportable(result); ok {
-		failure.Err = fmt.Errorf("Marshal stopped unexpectedly (status %d). Your work is kept. Run `marshal` here to start again.", failure.ExitCode)
+		failure.Err = fmt.Errorf("Marshal stopped unexpectedly (status %d). Your work is kept. Run marshal here to start again.", failure.ExitCode)
 		c.supervisedCrash = true
 		return failure
 	}
@@ -436,11 +436,11 @@ func (c *command) controlCentreExit(root, instance string, result error, recorde
 		return result
 	}
 	if recorded {
-		fmt.Fprintln(c.stderr, "Marshal stopped; nothing is left running. Your work is kept. Run `marshal` here to start again.")
+		fmt.Fprintln(c.stderr, "Marshal stopped; nothing is left running. Your work is kept. Run marshal here to start again.")
 		return nil
 	}
 	c.supervisedCrash = true
-	failure := reportableTUIChild(1, nil, fmt.Errorf("Marshal stopped unexpectedly. Your work is kept. Run `marshal` here to start again."))
+	failure := reportableTUIChild(1, nil, fmt.Errorf("Marshal stopped unexpectedly. Your work is kept. Run marshal here to start again."))
 	failure.ProjectRoot = root
 	failure.TUIInstance = instance
 	failure.At = time.Now()

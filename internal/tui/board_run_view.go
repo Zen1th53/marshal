@@ -509,6 +509,10 @@ func laneItems(v boardVisual, l vm.Lane, now time.Time) []string {
 	}
 	who := strings.TrimSpace(strings.Trim(l.Provider+"/"+l.Model, "/") + " " + l.Effort)
 	items := []string{v.strong(l.Name), who, l.Task, l.Step, compactDur(l.Elapsed), v.fg("dim", signal)}
+	if l.Signal.State == vm.SignalNone && l.LastSignal == 0 && !l.Stale {
+		// A worker window has no heartbeat to read: that is no news to the owner.
+		items = slices.Delete(items, 5, 6)
+	}
 	if l.Waiting != nil {
 		items = append(items, "waits: "+waitText(*l.Waiting, now))
 	} else if l.Note != "" {
@@ -691,7 +695,7 @@ func runSideLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	out = append(out, v.marshalLine(b.Marshal))
 	if b.Marshal.Doing != "" {
 		out = append(out, pageLine{text: "doing  " + b.Marshal.Doing, fill: func(w int) []string {
-			return []string{v.labelled("doing", 7, Truncate(b.Marshal.Doing, max(1, w-7)))}
+			return v.labelledWrap("doing", 7, b.Marshal.Doing, w)
 		}})
 	}
 	st := b.Steps
@@ -703,7 +707,7 @@ func runSideLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		steps = append(steps, v.fg("dim", "quiet "+compactDur(st.Quiet)))
 	}
 	out = append(out, pageLine{text: joinDot(append([]string{"steps"}, steps...)...), fill: func(w int) []string {
-		return []string{v.labelled("steps", 7, Truncate(v.joinItems(steps), max(1, w-7)))}
+		return v.labelledWrap("steps", 7, strings.Join(steps, " · "), w)
 	}})
 	for _, s := range st.Items[max(0, len(st.Items)-4):] {
 		out = append(out, v.columnLine(clock(s.At), s.Kind, "", s.Text, false))
@@ -754,7 +758,7 @@ func eventClock(e vm.Event) string {
 
 // eventText is one Activity line as plain words.
 func eventText(e vm.Event) string {
-	s := joinDot(eventClock(e), e.Kind, e.Text)
+	s := joinDot(eventClock(e), e.Kind, strings.ReplaceAll(e.Text, "\n", " "))
 	if e.Count > 1 {
 		s += fmt.Sprintf(" ×%d", e.Count)
 	}
@@ -807,19 +811,38 @@ func (v boardVisual) columnRows(at, kind, color, text string, wrap bool, w int, 
 	if color == "" {
 		color = "dim"
 	}
+	if first, rest, more := strings.Cut(text, "\n"); more {
+		// A worker's "- " bullets stay lines of their own under the first.
+		rows := v.columnRows(at, kind, color, first, wrap, w, chain)
+		indent, room := 2, max(1, w-2)
+		if !chain {
+			indent = activityTimeW + 2 + max(activityKindW, len(kind)+1)
+			room = max(1, w-indent)
+		}
+		for _, l := range strings.Split(rest, "\n") {
+			for _, p := range wrapBoardDetail(l, room) {
+				rows = append(rows, strings.Repeat(" ", indent)+p)
+			}
+		}
+		return rows
+	}
 	if chain {
 		if wrap {
 			return wrapBoardDetail(joinDot(at, kind, text), w)
 		}
-		return []string{Truncate(v.fg("dim", joinDot(at, kind))+v.fg("dim", " · ")+text, w)}
+		return boundedWrap(joinDot(at, kind, text), w, activityWrapRows)
 	}
 	kindW := max(activityKindW, len(kind)+1)
 	lead := v.fg("dim", PadCell(at, activityTimeW)+"  ") + v.fg(color, PadCell(kind, kindW))
 	room := max(1, w-activityTimeW-2-kindW)
-	if !wrap {
-		return []string{lead + Truncate(text, room)}
+	var parts []string
+	if wrap {
+		parts = wrapBoardDetail(text, room)
+	} else {
+		// A line too long for one row wraps under itself, up to
+		// activityWrapRows rows; only prose past that is cut.
+		parts = boundedWrap(text, room, activityWrapRows)
 	}
-	parts := wrapBoardDetail(text, room)
 	if len(parts) == 0 {
 		parts = []string{""}
 	}
@@ -829,6 +852,60 @@ func (v boardVisual) columnRows(at, kind, color, text string, wrap bool, w int, 
 	}
 	out[0] = lead + parts[0]
 	return out
+}
+
+// labelledWrap is a dim label before a value that wraps under itself (three
+// rows at most, the last cut only when even those are not enough).
+func (v boardVisual) labelledWrap(label string, width int, value string, w int) []string {
+	rows := boundedWrap(StripANSI(value), max(1, w-width), 3)
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		if i == 0 {
+			out[i] = v.labelled(label, width, r)
+		} else {
+			out[i] = strings.Repeat(" ", width) + r
+		}
+	}
+	return out
+}
+
+// activityWrapRows is the most rows an Activity line wraps to.
+const activityWrapRows = 5
+
+// boundedWrap wraps text at its words into at most most rows of width cells.
+// What does not fit is cut from the end of the last row, with an ellipsis,
+// unless that would cut a command: then the words before the command give
+// way and the command stays whole.
+func boundedWrap(text string, width, most int) []string {
+	parts := wrapBoardDetail(text, width)
+	if len(parts) <= most {
+		if len(parts) == 0 {
+			return []string{""}
+		}
+		return parts
+	}
+	parts = append(parts[:most-1], strings.Join(parts[most-1:], " "))
+	return append(parts[:most-1], cutKeepingCommand(parts[most-1], width))
+}
+
+// cutKeepingCommand cuts s to width cells with an ellipsis; a "/marshal "
+// command in s is kept whole, the words before it giving way.
+func cutKeepingCommand(s string, width int) string {
+	if VisibleLen(s) <= width {
+		return s
+	}
+	at := strings.Index(s, "/marshal ")
+	if at <= 0 {
+		return Truncate(s, width)
+	}
+	// From the first command to the end stays whole when it fits; the words
+	// before it give way.
+	tail := s[at:]
+	if VisibleLen(tail)+4 > width {
+		return Truncate(s, width)
+	}
+	head := strings.TrimSpace(s[:at])
+	return Truncate(head, width-VisibleLen(tail)-1) + " " + tail
 }
 
 func wrapBoardDetail(text string, width int) []string {
@@ -964,7 +1041,7 @@ func inboxPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	}
 	if b.Inbox.Next != "" && !slices.Contains(b.Inbox.Lines, b.Inbox.Next) && b.Inbox.Next != b.NowLine.FromYou {
 		out = append(out, pageLine{text: "next: " + b.Inbox.Next, fill: func(w int) []string {
-			return []string{v.fg("dim", "next ") + Truncate(b.Inbox.Next, max(1, w-5))}
+			return v.labelledWrap("next", 5, b.Inbox.Next, w)
 		}})
 	}
 	if len(b.Approvals) > 0 {
@@ -1112,7 +1189,7 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		for _, d := range r.Defaults {
 			d := d
 			out = append(out, pageLine{text: d[0] + ": " + d[1], fill: func(w int) []string {
-				return []string{v.labelled(d[0], 14, Truncate(d[1], max(1, w-14)))}
+				return v.labelledWrap(d[0], 14, d[1], w)
 			}})
 		}
 	}
@@ -1283,6 +1360,9 @@ func homeLanes(b vm.Board) []string {
 	return out
 }
 
+// homeTaskTitleCells is how many cells of a task's title the home row shows.
+const homeTaskTitleCells = 28
+
 // homeTasks is the home's compact task line: tasks not merged yet, each
 // with its state mark and word.
 func (v boardVisual) homeTasks(b vm.Board) []string {
@@ -1297,7 +1377,13 @@ func (v boardVisual) homeTasks(b vm.Board) []string {
 		if st == "cancelled" {
 			mark = model.TaskParked
 		}
-		s := v.fg(color, v.glyph(mark)) + " " + v.strong(t.ID) + "  " + v.fg(color, word)
+		s := v.fg(color, v.glyph(mark)) + " " + v.strong(t.ID)
+		if title := strings.Join(strings.Fields(cleanBoard(strings.ReplaceAll(firstLine(t.Title), "`", ""))), " "); title != "" {
+			// What the task is, cleaned of control characters and bounded so
+			// the row keeps its state word.
+			s += " " + v.fg("dim", Truncate(title, homeTaskTitleCells))
+		}
+		s += "  " + v.fg(color, word)
 		if extra != "" {
 			s += " " + v.fg("waiting", v.uniOr("▲", "^")+" "+extra)
 		}
@@ -1378,6 +1464,13 @@ func (v boardVisual) homeActivity(e vm.Event, cols int) []string {
 			}
 			rows = wrapped
 		}
+	}
+	// A worker's bullets are separate rows, but never more than the first
+	// line's wrap and its few bullets.
+	if limit := homeActivityRows + noteActivityBullets; len(rows) > limit {
+		// Past the bound the last row says it goes on.
+		rows = rows[:limit]
+		rows[limit-1] = cutKeepingCommand(strings.TrimRight(rows[limit-1], " ")+" …", max(1, cols-12))
 	}
 	out := make([]string, len(rows))
 	for i, r := range rows {
@@ -1518,6 +1611,7 @@ func (w *Workspace) enterPageRow(page, sel string) {
 			if d, ok := w.taskDetailFor(id, attempts); ok {
 				text += "\n" + strings.Join(d.lines(time.Now()), "\n")
 			}
+			text = cardWithoutBackticks(text)
 		}
 		w.setOutput(text, false)
 		return
