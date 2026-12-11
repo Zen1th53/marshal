@@ -530,6 +530,10 @@ type Pause struct {
 	// pause. It is saved with the pause, so a notice that failed to record
 	// is recorded again on restart and a re-saved pause never repeats it.
 	NoticeID string `json:",omitempty"`
+	// ArchitectureNAReview identifies the review containing N/A assessments
+	// the owner may accept. Acceptance does not qualify the review for delivery.
+	ArchitectureNAReview   string `json:",omitempty"`
+	ArchitectureNAAccepted bool   `json:",omitempty"`
 	// Limit is the byte cap behind a "limit_exceeded" pause: what reached
 	// it, the sizes and the supported split or inspection.
 	Limit *model.Limit `json:",omitempty"`

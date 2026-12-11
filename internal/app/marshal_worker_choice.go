@@ -257,13 +257,13 @@ func (s *MarshalService) ownerWorkerChoice(ctx context.Context, provider, modelN
 
 // dispatchWorkerChoice keeps the model and effort validated for this task.
 func (s *MarshalService) dispatchWorkerChoice(ctx context.Context, policy marshal.Settings, t marshal.Task) *marshal.WorkerChoice {
-	if t.Mode != marshal.Native {
-		return nil
-	}
 	if choice := t.WorkerChoiceFor(t.Worker); choice != nil {
 		return choice
 	}
-	return s.defaultWorkerChoice(ctx, policy, t.Worker)
+	if t.Mode == marshal.Native {
+		return s.defaultWorkerChoice(ctx, policy, t.Worker)
+	}
+	return nil
 }
 
 // workerEffortArgs adds the task's effort to a native worker's command line

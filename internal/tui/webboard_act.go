@@ -331,6 +331,15 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if !ok {
 		return staleCard("The paused card closed. Refresh the page."), false, 0
 	}
+	if a.Choice == "pause/accept-na" {
+		if f.Paused.Binding == "" || f.Paused.Binding != z.card.Binding {
+			return staleCard("The architecture review changed. Refresh the page."), false, 0
+		}
+		if err := w.acceptArchitectureNA(w.workers.context(), z, "web"); err != nil {
+			return refusedErr(err), false, 0
+		}
+		return webboard.Result{Status: "done", Text: architectureNAAccepted}, false, 0
+	}
 	if a.Choice == "pause/continue" && !z.wait && z.enter.action != marshal.PauseUsePlan {
 		if err := w.marshalSession().busyErrorIfBusy("paused_enter"); err != nil {
 			return refusedErr(err), false, 0

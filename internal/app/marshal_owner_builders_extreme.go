@@ -52,6 +52,11 @@ func applyOwnerBuilders(draft *MarshalDraft, packet json.RawMessage) ([]string, 
 				return nil, fmt.Errorf("%w: task %s names unknown architecture part %s", model.ErrInvalid, task.PlanTaskID, component)
 			}
 		}
+		// A worker named for the whole goal takes precedence over the
+		// architecture's per-part routing.
+		if task.HasOwnerWorker() {
+			continue
+		}
 		providers := make(map[string]bool)
 		for _, component := range task.Components {
 			if provider := context.Builders[component]; provider != "" {

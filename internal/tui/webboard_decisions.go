@@ -428,7 +428,10 @@ func (w *Workspace) webInboxChoice(d *webboard.Decision, c webboard.Choice, a we
 	}
 	confirm := func() webboard.Result {
 		prompt := v.Prompt()
-		return webboard.Result{Status: "done", Text: prompt, Confirm: &webboard.Confirm{Label: "Confirm " + c.Label, Prompt: prompt, Text: v.WantsText()}}
+		optional := action == 'a' && item.ReassignTaskID() != ""
+		return webboard.Result{Status: "done", Text: prompt, Confirm: &webboard.Confirm{
+			Label: "Confirm " + c.Label, Prompt: prompt, Text: v.WantsText(), TextOptional: optional,
+		}}
 	}
 	if !a.Confirmed {
 		v.Cancel()
@@ -449,6 +452,9 @@ func (w *Workspace) webInboxChoice(d *webboard.Decision, c webboard.Choice, a we
 	}
 	dec, ok := v.Confirm()
 	if !ok {
+		if problem := v.Problem(); problem != "" {
+			return refused(problem)
+		}
 		if v.Confirming() && strings.HasPrefix(v.Prompt(), "Reason then Enter: ") && strings.TrimSpace(a.Text+a.Reason) != "" && item.Gate == boardmodel.GateTyped {
 			// The hard gate's id matched; the return's reason is next.
 			return confirm()

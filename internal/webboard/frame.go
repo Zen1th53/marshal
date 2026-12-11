@@ -543,6 +543,7 @@ type PausedTask struct {
 }
 
 type Paused struct {
+	Binding string       `json:"binding,omitempty"`
 	Kind    string       `json:"kind"`
 	Title   string       `json:"title"`
 	Resets  string       `json:"resets"`
@@ -702,7 +703,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Decision = c
 	}
 	if p := b.Paused; p != nil {
-		c := &Paused{Kind: p.Kind, Title: p.Title, Resets: p.Resets, Cause: p.Cause, Tasks: []PausedTask{}, Will: p.Will,
+		c := &Paused{Binding: p.Binding, Kind: p.Kind, Title: p.Title, Resets: p.Resets, Cause: p.Cause, Tasks: []PausedTask{}, Will: p.Will,
 			Actions: keys(p.Actions), Room: p.Room, Run: p.Run}
 		for _, t := range p.Tasks {
 			c.Tasks = append(c.Tasks, PausedTask{Title: t.Title, Progress: t.Progress, Kept: t.Kept})

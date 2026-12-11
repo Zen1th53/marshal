@@ -146,6 +146,7 @@ main { padding: var(--space-5) var(--space-5) var(--space-7); max-width: 1120px;
 .card.paused { border-color: var(--red-line); border-left-color: var(--red); }
 .card .lbl { margin-bottom: var(--space-2); }
 .card h2 { font: 600 20px/1.3 var(--sans); letter-spacing: -.01em; margin: 0 0 var(--space-2); }
+#card-summary { overflow-wrap: anywhere; }
 .self { color: var(--red); font-weight: 600; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
 .acts:empty { display: none; }

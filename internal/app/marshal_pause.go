@@ -52,6 +52,10 @@ func (s *MarshalService) pauseVerificationFailure(ctx context.Context, runID str
 		data["summary"] = pause.Reason
 	} else if reason, next, code, ok := s.verificationVerdictStop(ctx, cause); ok {
 		pause.Reason, pause.Resolutions, pause.Detail, pause.Code = reason, []string{next}, machine, code
+		var verdict *architectureNotAcceptedError
+		if errors.As(cause, &verdict) && verdict.hasNA() {
+			pause.ArchitectureNAReview = verdict.ReceiptID
+		}
 		data["summary"] = pause.Reason
 	} else if reason, next, ok := plainContextVerificationStop(cause); ok {
 		pause.Reason, pause.Resolutions, pause.Detail = reason, []string{next}, machine
@@ -408,7 +412,8 @@ func (s *MarshalService) assignPauseNotice(ctx context.Context, runID string, ru
 		return false
 	}
 	if stored, _, err := s.readRun(ctx, runID); err == nil && stored.Pause != nil && stored.Pause.NoticeID != "" &&
-		stored.Pause.Code == run.Pause.Code && stored.Pause.Reason == run.Pause.Reason && stored.Pause.TaskID == run.Pause.TaskID {
+		stored.Pause.Code == run.Pause.Code && stored.Pause.Reason == run.Pause.Reason && stored.Pause.TaskID == run.Pause.TaskID &&
+		stored.Pause.ArchitectureNAReview == run.Pause.ArchitectureNAReview {
 		run.Pause.NoticeID = stored.Pause.NoticeID
 		return false
 	}
@@ -426,8 +431,12 @@ func pauseNotice(runID string, p marshal.Pause, at time.Time) RunNotice {
 	if strings.HasPrefix(p.Reason, "operator requested stop") {
 		state = RunNoticeStopped
 	}
+	summary := boundedRedacted(p.Reason, 500)
+	if p.Code == marshal.CodeVerificationFailed {
+		summary = RedactApprovalText(p.Reason)
+	}
 	return RunNotice{EventID: p.NoticeID, RunID: runID, TaskID: p.TaskID, State: state, Code: p.Code,
-		Summary: boundedRedacted(p.Reason, 500), Next: boundedRedacted(strings.Join(p.Resolutions, "; "), 500), Limit: p.Limit, At: at}
+		Summary: summary, Next: boundedRedacted(strings.Join(p.Resolutions, "; "), 500), Limit: p.Limit, At: at}
 }
 
 // noticeProjectID is the project the notice outbox is read under.

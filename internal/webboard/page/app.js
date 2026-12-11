@@ -511,7 +511,7 @@
       prim.addEventListener("click", function () {
         if (confirmStep !== step) return;
         var text = step.text ? typed.value.trim() : "";
-        if (step.text && !text) { feedback("bad", "Type what the Board asks for first."); typed.focus(); return; }
+        if (step.text && !step.textOptional && !text) { feedback("bad", "Type what the Board asks for first."); typed.focus(); return; }
         return act(Object.assign({action: "decide", choice: step.choice, value: step.value, confirmed: true, text: text}, step.binding), "Confirm");
       });
       sec.appendChild(button("linkbtn", "Cancel", function () {
@@ -556,7 +556,7 @@
           return;
         }
         armedStop = null;
-        var op = {"⏎": "pause/continue", w: "pause/wait", d: "pause/details", x: "pause/stop"}[b.key];
+        var op = {"⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na", x: "pause/stop"}[b.key];
         if (!f.paused || !op) { feedback("bad", "Refresh the page and choose a named action."); return; }
         act({ action: "decide", choice: op, value: "", cardRevision: f.act.card, confirmed: stop }, b.label);
       };
@@ -4199,11 +4199,19 @@
         var res = x.res, text = res.text || "";
         if (x.code === 401) { feedback("bad", "Refused: this link has expired. Run /marshal web in the Board for a new one."); return false; }
         if (x.code === 409) { confirmStep = null; feedback("bad", "Refused: " + (text || "the Board changed.")); return false; }
-        if (x.code !== 200 || res.status === "refused") { feedback("bad", "Refused: " + (text || "the Board answered " + x.code + ".")); return false; }
+        if (x.code !== 200 || res.status === "refused") {
+          if (text && body.confirmed && confirmStep && confirmStep.textOptional && sameCardBinding(frame, binding)) {
+            confirmStep.prompt = text;
+            setText("card-confirm-prompt", text);
+          } else {
+            feedback("bad", "Refused: " + (text || "the Board answered " + x.code + "."));
+          }
+          return false;
+        }
         confirmStep = null;
         if (res.confirm && body.action === "decide") {
           if (!sameCardBinding(frame, binding)) { feedback("bad", cardChanged); return false; }
-          confirmStep = {prompt: res.confirm.prompt || text, text: !!res.confirm.text, binding: binding, choice: body.choice, value: body.value};
+          confirmStep = {prompt: res.confirm.prompt || text, text: !!res.confirm.text, textOptional: !!res.confirm.textOptional, binding: binding, choice: body.choice, value: body.value};
         }
         if (body.action === "decide" && body.choice === "plan.read") planOpen = binding.planDigest;
         if (body.action === "decide" && body.choice === "requirements.edit") editing = null;

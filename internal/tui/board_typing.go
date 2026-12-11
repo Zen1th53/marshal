@@ -447,7 +447,7 @@ func (w *Workspace) cancelKeyQuestions() {
 	w.boardUI.decisionStop = false
 	s := w.v2CardState()
 	s.mu.Lock()
-	s.planArmed, s.archArmed, s.planArm = "", nil, keyArm{}
+	s.planArmed, s.planArm = "", keyArm{}
 	s.mu.Unlock()
 	if w.inboxView.Confirming() && !w.inboxView.WantsText() {
 		w.inboxView.Cancel()

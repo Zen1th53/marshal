@@ -10,7 +10,7 @@ const architectureDraftInstructions = `   - Draft the standalone architecture fo
      mechanism, and access (R, W, X, RW, RX, WX or RWX) when verified.`
 
 // MarshalProtocolDigest pins the governed protocol text.
-const MarshalProtocolDigest = "sha256:de254bbcc4105db4f1216b437b6bdb8ca4ebb3435e0cab5ad618f71f076ee336"
+const MarshalProtocolDigest = "sha256:073698c1d70e70c337209139ed5fe1932966ad344452275c2c9e59879127dc9b"
 
 func buildMarshalProtocol(base string) (string, error) { return base, nil }
 

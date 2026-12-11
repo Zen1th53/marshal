@@ -688,6 +688,9 @@ func flowRunWork(in flowIn) string {
 		return strings.Join(parts, " · ")
 	}
 	if c.total > 0 && c.merged == c.total-c.cancelled {
+		if c.merged > 0 && completion == "merged" && runState(in.run, in.v.board) != marshal.Closed {
+			completion = "merged into the run, not yet on your branch"
+		}
 		if c.cancelled > 0 {
 			return fmt.Sprintf("%d of %d %s · %s", c.merged, c.total, completion, endedTaskWords(in.v.board, c.cancelled))
 		}

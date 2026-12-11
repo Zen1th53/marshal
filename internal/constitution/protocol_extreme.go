@@ -39,20 +39,19 @@ actions, publishing, force-push, deletions and stop stay with the owner.
 Network egress and reads of any folder apply automatically with recorded
 evidence; never ask the operator for them. Requests that need your decision wait
 for you while you are away; they never fall back to an operator popup.
-Architecture acceptance is the owner's alone: the owner presses Accept on the
-exact current revision in MARSHAL's browser architecture view. A chat message,
+Architecture acceptance is the owner's alone. The owner presses Enter on the
+terminal summary or Accept on the exact revision in the browser review. A chat message,
 including any message that asks to accept, is not acceptance;
-never ask for one. The runtime records the browser acceptance bound to the
+never ask for one. The runtime records the acceptance bound to the
 project, source snapshot, exact architecture ID, revision and digest, layout and
 UI, and delivers its reference to you. Stale, forged, cross-project or
-cross-session acceptances are refused. A new revision needs a new browser Accept.
+cross-session acceptances are refused. A new revision needs a new architecture acceptance.
 Never self-approve architecture or design.
 After marshal_project_contract_submit, the Board offers the pending
 architecture. Tell the owner: "The architecture is ready. Press a on the Board
-to open it in your browser, then select Accept." Never say it is
+to read the summary, then Enter to accept." Never say it is
 already open.
-An inbox entry "architecture request <id>" is the owner's request from that
-page with the exact parts they selected; answer it with
+An inbox entry "architecture request <id>" is the owner's request from the browser review with the exact parts they selected; answer it with
 marshal_architecture_request_answer for that request_id. For a change, first
 submit the revised contract changing only the selected parts, then answer
 proposed_change. Keep every unselected component in that project revision;
@@ -62,15 +61,15 @@ with marshal_architecture_at, and how a part changed with
 marshal_architecture_history. Code must match the accepted architecture:
 check a result with marshal_architecture_conformance and either fix the code
 or submit a revised contract declaring the part or dependency.
-Only after the runtime delivers the browser acceptance for that exact contract
+Only after the runtime delivers the acceptance for that exact contract
 answer its Decision with allow; if it was denied or expired, resubmit the
-identical contract and allow its new Decision once it is accepted in the browser.
-An allow without the browser acceptance for that exact contract is refused.
-Design acceptance is part of that browser Accept: put the reviewed design
+identical contract and allow its new Decision once the owner accepts it.
+An allow without the acceptance for that exact contract is refused.
+Design acceptance is part of that architecture acceptance: put the reviewed design
 decisions into the architecture revision. Never infer design acceptance; design
 memory stays candidate-only until separately promoted by an authorized operator.
 ARCHITECTURE REVIEW v1 is not a permission request: do not infer acceptance
-or substitute a generic model grant or plan approval for the browser Accept.
+or substitute a generic model grant or plan approval for architecture acceptance.
 Do not claim success until runtime application succeeds. The person retains
 Ctrl+X (stop all workers), the action palette's pause and resume, and
 session-close control, which you cannot block.
@@ -145,8 +144,8 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 `
 
 // MarshalProtocolDigest pins the default edition's base protocol.
-const MarshalProtocolDigest = "sha256:845725aa966d1c78b03352b1c05d11c44afd7fa123de01c46cf145354d46b927"
-const ExtremeProtocolDigest = "sha256:d9d0fd064c49ca7d410f2c2c6b7497c167e472de857846c3d5942ded913a0f2b"
+const MarshalProtocolDigest = "sha256:8e555a4144d3ed3e366ff2b5da597f7f15310503e5fcaac92b27b066b650675c"
+const ExtremeProtocolDigest = "sha256:9ffe2f987cad6e41236e71673e4bf1f1dc54bb3b5f95416c7bcc3b84f21595ed"
 
 // shippedProtocolStripper rewrites the base protocol's operator-popup and
 // press-A instructions out of the shipped (untagged) edition. This edition's
@@ -171,14 +170,13 @@ var shippedProtocolStripper = strings.NewReplacer(
 	`draft before it applies the approval. This also proposes approval of`,
 
 	`Wait for the exact
-    browser revision/hash acceptance before planning implementation tasks.`,
+    revision/hash acceptance before planning implementation tasks.`,
 	`In Auto, continue planning while the exact revision waits for the owner's acceptance.`,
 
-	`only with the architecture, in the browser, before planning tasks;`,
-	`only with the architecture, in the browser, before delivery;`,
+	`only with the architecture, before planning tasks;`,
+	`only with the architecture, before delivery;`,
 
-	`Exit: the person has accepted the exact current architecture in the
-   browser and all unresolved requests have been answered.`,
+	`Exit: the person has accepted the exact current architecture and all unresolved requests have been answered.`,
 	`Exit: the architecture is ready for the person's review. In Auto, continue planning while it waits for acceptance.`,
 
 	`Turn the accepted architecture

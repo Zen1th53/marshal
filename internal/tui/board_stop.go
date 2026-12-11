@@ -6,9 +6,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 )
+
+const retryDeliveryLabel = "retry delivery"
 
 // runStop is why the run on the Board no longer moves on its own and what
 // the operator does next: it waits for the operator (awaiting_user, the
@@ -23,11 +26,12 @@ type runStop struct {
 	// next is what resolves it, in the run's words; commands are the
 	// exact commands it names, in order, "/marshal resume" when it names
 	// none.
-	next     string
-	commands []string
-	code     string
-	verb     string
-	action   marshal.PauseAction
+	next          string
+	commands      []string
+	code          string
+	verb          string
+	action        marshal.PauseAction
+	retryDelivery bool
 }
 
 // stopNotice is the run's stop, if it stopped.
@@ -63,6 +67,10 @@ func (v boardVisual) stopNotice() (runStop, bool) {
 				s.next = next
 			}
 			s.commands = []string{command}
+			if strings.HasSuffix(s.next, app.RetryUntrackedDelivery) {
+				s.retryDelivery = true
+				s.verb = retryDeliveryLabel
+			}
 		}
 		return s, true
 	}

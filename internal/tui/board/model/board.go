@@ -481,7 +481,7 @@ func NewInboxItem(r permission.Request) InboxItem {
 		kind = InboxGate
 	}
 	gate := GateSingle
-	if kind == InboxGate {
+	if kind == InboxGate && reassignTaskID(r) == "" {
 		gate = GateTyped
 	}
 	// A task gate uses the plan's canonical task id and a readable action slug.
@@ -514,6 +514,22 @@ func NewInboxItem(r permission.Request) InboxItem {
 		item.Gate = GateSingle
 	}
 	return item
+}
+
+// ReassignTaskID is the single task named in an already bound run proposal.
+// Request.TaskID is the proposal's run revision binding in this case.
+func (it InboxItem) ReassignTaskID() string {
+	return reassignTaskID(it.Request)
+}
+
+func reassignTaskID(r permission.Request) string {
+	if r.Kind == "marshal-command" && r.RunID != "" && r.ApprovalBinding != "" {
+		parts := strings.Fields(r.Object)
+		if len(parts) >= 4 && parts[0] == "/marshal" && parts[1] == "reassign" {
+			return parts[2]
+		}
+	}
+	return ""
 }
 
 // PlanReviewChoice is the default edition's explicit consent to run a plan

@@ -60,11 +60,11 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 	if kind == quitAskStopSure {
 		return stopEverythingAsk
 	}
-	keys := "Quit Marshal? Wait a moment, then ⏎ quits"
+	keys := "Quit Marshal? ⏎ quits (ready in a moment) · Esc stays"
 	if kind == quitAskDetach {
 		keys += " · d detaches"
 	}
-	keys += " · Esc stays."
+	keys += "."
 	var note string
 	switch {
 	case h.working:

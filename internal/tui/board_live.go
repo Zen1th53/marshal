@@ -543,9 +543,12 @@ type boardUI struct {
 	// decisionRev the revision its keys are bound to; decisionStop is an
 	// armed stop of the paused run (board_decisions_view.go).
 	decisionFocus, decisionRev string
+	decisionScroll             int
 	// decisionKey is the key of the decision card the focus is bound to.
-	decisionKey  string
-	decisionStop bool
+	decisionKey string
+	// architectureShown binds Enter to the review displayed in the terminal.
+	architectureShown *armedArchitecture
+	decisionStop      bool
 	// stopArm is when the armed stop was asked, and inboxArm when a
 	// permission decision was (board_typing.go).
 	stopArm, inboxArm keyArm
@@ -683,7 +686,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	v.marshalLeads = editionExtreme && accMode == marshal.AcceptMarshal
 	v.empty, v.docked, v.notes = empty, w.dock.docked.Load(), w.noteList()
-	v.chatKeys = v.docked && w.dock.chatKeys.Load()
+	v.chatKeys = v.docked && w.dock.chatKeys.Load() || w.nativeChatShown() && w.nativeChatFocused()
 	v.chatSlash = v.chatKeys && w.dock.chatSlash.Load()
 	v.planning = w.planningNow(empty, state.Goal)
 	if goal, ok := w.activeGoalNow(empty, state.Goal); ok {

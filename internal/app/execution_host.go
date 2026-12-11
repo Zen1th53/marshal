@@ -559,7 +559,7 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	if err != nil {
 		e.state.Error = err.Error()
 		var stop *DeliveryStopError
-		if deferArchitectureGate(run) && errors.As(err, &stop) {
+		if errors.As(err, &stop) {
 			e.state.DeliveryStop = &control.MarshalDeliveryStop{Reason: stop.Reason, Next: stop.Next, RetryClose: e.closeRun}
 		}
 		receipt.State = control.Failed

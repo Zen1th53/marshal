@@ -18,6 +18,8 @@ func proposalFromRun(run marshal.Run) marshalTaskProposal {
 	var p marshalTaskProposal
 	for _, task := range run.Tasks {
 		item := marshalProposedTask{ID: task.PlanTaskID, Title: task.Title, Criteria: task.Criteria, Paths: task.Files, DependsOn: task.DependsOn, Worker: task.Worker, Mode: task.Mode, Type: task.EffectiveType(), Instructions: task.Instructions, ExpectedOutput: task.ExpectedOutput}
+		item.Model, item.Effort = task.WorkerModelEffort()
+		item.workerChoice = task.WorkerChoiceFor(task.Worker)
 		for _, check := range task.Checks {
 			item.Checks = append(item.Checks, marshalProposedCheck{Command: check.Command, Criteria: check.Criteria})
 		}

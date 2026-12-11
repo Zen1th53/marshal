@@ -279,7 +279,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 	}
 	modelName := providerAdmission.model
-	if modelName == "" && (providerAdmission.choice == nil || providerAdmission.choice.EffortArg == "") {
+	if modelName == "" && (t.Mode == marshal.Governed || providerAdmission.choice == nil || providerAdmission.choice.EffortArg == "") {
 		if route, ok := approvedPlan.Routes[t.PlanTaskID]; ok && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
 			modelName = route.Model
 		}

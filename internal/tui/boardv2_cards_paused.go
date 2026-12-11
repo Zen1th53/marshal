@@ -29,11 +29,13 @@ const (
 	pauseStalled     = "stalled"
 	pauseStopped     = "stopped"
 	pauseNewPlan     = "new_plan"
+	pauseFinalCheck  = "final_check"
 	pauseOther       = "other"
 )
 
 // v2Pause is the paused card and what its keys act on.
 type v2Pause struct {
+	runID string
 	cause string
 	card  vm.Paused
 	// enter is what Enter runs, through actOnStop; wait is set instead
@@ -56,6 +58,8 @@ func pauseCause(pause *marshal.Pause) string {
 	}
 	text := strings.ToLower(pause.Detail + " " + pause.Reason)
 	switch {
+	case pause.Code == marshal.CodeVerificationFailed:
+		return pauseFinalCheck
 	case pause.Kind == "quota" || pause.Code == marshal.CodeProviderQuota || pause.Code == marshal.CodeProviderLimit:
 		return pauseQuota
 	case pause.Code == marshal.CodeWorkerAuth || strings.Contains(text, "not signed in"):
@@ -87,6 +91,7 @@ var pauseTitles = map[string]string{
 	pauseStalled:     "run stalled",
 	pauseStopped:     "run stopped",
 	pauseNewPlan:     "needs a new plan",
+	pauseFinalCheck:  "final check needs attention",
 	pauseOther:       "needs your choice",
 }
 
@@ -104,7 +109,7 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 		return v2Pause{}, false
 	}
 	run := p.run
-	var z v2Pause
+	z := v2Pause{runID: p.RunID}
 	z.enter = stop
 	switch {
 	case p.Board.Run.State == marshal.AwaitingUser:
@@ -164,6 +169,8 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 	c := vm.Paused{Kind: z.cause, Title: "Paused · " + pauseTitles[z.cause], Cause: stop.reason}
 	qs, _ := w.usageQuotas()
 	switch z.cause {
+	case pauseFinalCheck:
+		c.Cause = cleanBoard(app.RedactApprovalText(run.Pause.Reason))
 	case pauseQuota:
 		w.quotaPause(&z, &c, qs, now)
 	case pauseAuth:
@@ -184,7 +191,9 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 			c.Will += "\n" + strings.Join(wrapWords("The run asks: "+cleanBoard(next), 68), "\n")
 		}
 	}
-	if c.Will == "" {
+	if stop.retryDelivery {
+		c.Will = stop.next
+	} else if c.Will == "" {
 		c.Will = willText(z.enter)
 	}
 	for _, t := range z.tasks {
@@ -196,6 +205,14 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 	}
 	if z.detail != "" {
 		c.Actions = append(c.Actions, vm.Key{Key: "d", Label: "raw error"})
+	}
+	if z.cause == pauseFinalCheck && run.Pause.ArchitectureNAReview != "" {
+		c.Binding = run.Pause.ArchitectureNAReview
+		if run.Pause.ArchitectureNAAccepted {
+			c.Will += "\n" + architectureNAAccepted
+		} else {
+			c.Actions = append(c.Actions, vm.Key{Key: "n", Label: "accept the N/A assessments (delivery stays paused)"})
+		}
 	}
 	c.Actions = append(c.Actions, vm.Key{Key: "x", Label: "stop the run"})
 	z.card = c

@@ -1038,6 +1038,9 @@ features:
       - routeOrCommand: /marshal chat
         anchor: 'case "chat":'
         kind: control
+      - routeOrCommand: /marshal chat
+        anchor: 'Each task may add optional string fields'
+        kind: view
 
   - id: TUI-CMD-marshal-architecture
     status: unknown
@@ -2163,7 +2166,7 @@ features:
         anchor: 'w.openSay()'
         kind: control
       - routeOrCommand: q
-        anchor: 'case ''q'':'
+        anchor: 'w.requestQuitKey(ctx, event)'
         kind: control
 
   - id: TUI-KEY-first-run-prompts
@@ -2234,6 +2237,9 @@ features:
         anchor: 'screenKey(f, "ctrl+x")'
         kind: control
     tui:
+      - routeOrCommand: a
+        anchor: 'open the architecture summary or browser review'
+        kind: view
       - routeOrCommand: m
         anchor: 'ID: "marshal.pick"'
         kind: control
@@ -2288,8 +2294,20 @@ features:
         kind: view
     tui:
       - routeOrCommand: a (architecture acceptance)
-        anchor: 'return architectureAcceptHint'
+        anchor: 'w.openDecisionFocusOn(focusDecision, d.key)'
         kind: control
+      - routeOrCommand: F11 then y
+        anchor: 'F11 to the Board, then '
+        kind: view
+      - routeOrCommand: F11 then r
+        anchor: 'F11 to the Board, then r for Run'
+        kind: view
+      - routeOrCommand: y (retry delivery)
+        anchor: 'w.actOnPause(ctx, z)'
+        kind: control
+      - routeOrCommand: Now
+        anchor: 'func homeNow('
+        kind: view
       - routeOrCommand: "1"
         anchor: 'func renderHome('
         kind: view
@@ -2336,7 +2354,7 @@ features:
   # ---- TUI cards and overlays ------------------------------------------------
   - id: TUI-CARD-paused
     status: unknown
-    name: Paused run cards (quota, auth, orphan, timeout, lease, interrupted, stalled, stopped, new_plan)
+    name: Paused run cards and scrollable final-check reasons
     editions: [default, governed]
     sources:
       - internal/tui/boardv2_cards_paused.go
@@ -2358,11 +2376,20 @@ features:
       - routeOrCommand: y
         anchor: 'func (w *Workspace) v2PauseNow('
         kind: control
+      - routeOrCommand: o (open the paused card, then ↑ and ↓ to scroll)
+        anchor: 'c.Cause = cleanBoard(app.RedactApprovalText(run.Pause.Reason))'
+        kind: view
+      - routeOrCommand: n then Enter (record acceptance of the N/A assessments)
+        anchor: 'Key: "n", Label: "accept the N/A assessments (delivery stays paused)"'
+        kind: control
+      - routeOrCommand: Enter (retry delivery)
+        anchor: 'if stop.retryDelivery {'
+        kind: control
 
   - id: TUI-CARD-decision-architecture
     status: unknown
-    name: Architecture decision card with owner acceptance and browser review
-    editions: [default]
+    name: Architecture decision card with terminal acceptance and browser review
+    editions: [default, governed]
     sources:
       - internal/tui/boardv2_cards_keys.go
       - internal/tui/boardv2_cards_decision.go
@@ -2383,14 +2410,15 @@ features:
         anchor: 'w.openArchitectureGate(d.gate)'
         kind: control
       - routeOrCommand: Enter
-        anchor: 'w.memoryAnswer(acceptArchitectureAsk, false)'
+        anchor: 'w.acceptArchitectureHere(d.gate, shown)'
         kind: control
 
   - id: TUI-CARD-decision-web-only
     status: unknown
-    name: Bound terminal rendering and actions for plan, inbox, guard, what-next, ask and goal-change cards
+    name: Bound terminal actions for decision cards, including task reassignment
     editions: [default, governed]
     sources:
+      - internal/tui/board_decisions_view.go
       - internal/tui/boardv2_cards_owner.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_cards_decision.go
@@ -2402,7 +2430,13 @@ features:
       - routeOrCommand: "#home"
         anchor: 'function renderCard(f)'
         kind: control
-    tui: []
+      - routeOrCommand: "#home"
+        anchor: 'step.text && !step.textOptional && !text'
+        kind: control
+    tui:
+      - routeOrCommand: a then Enter (confirm reassignment on the focused decision card)
+        anchor: 'w.inboxView.Prompt()'
+        kind: control
 
   - id: TUI-CARD-unreachable-inspector
     status: unknown
@@ -3327,7 +3361,7 @@ features:
 
   - id: architecture-owner-accept
     status: unknown
-    name: Owner-only acceptance from the browser review, with Logic and Hybrid inspection
+    name: Owner-only architecture acceptance from the terminal or browser review, with Logic and Hybrid inspection
     editions: [default]
     sources:
       - internal/tui/board_home.go
@@ -3368,8 +3402,8 @@ features:
       - routeOrCommand: a
         anchor: 'w.marshalArchitecture(ctx, "", "")'
         kind: control
-      - routeOrCommand: Home a, then browser Accept
-        anchor: 'The project architecture needs your acceptance.'
+      - routeOrCommand: Home a, then Enter
+        anchor: 'opens the summary · Enter accepts'
         kind: view
 
   - id: permission-decision-authority
@@ -4524,6 +4558,7 @@ features:
     name: Browser-native provider terminal operations (quit, pane attach, provider CLI trust/TTY prompts)
     editions: [default, governed]
     sources:
+      - internal/tui/quit_ask.go
       - internal/tui/board_home.go
       - internal/tui/webboard_act.go
       - internal/tui/tmux_native.go
@@ -4532,7 +4567,7 @@ features:
     web: []
     tui:
       - routeOrCommand: q
-        anchor: 'w.requestQuitKey(ctx, event)'
+        anchor: 'Quit Marshal? ⏎ quits (ready in a moment)'
         kind: control
 
   - id: L11

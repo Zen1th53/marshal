@@ -10,7 +10,7 @@ const architectureDraftInstructions = `   - Draft the compound contract describe
      dependency or an import connection, MARSHAL extracts them from the code.
      Give every connection you state carries, protocol and
      access, and declare sourced lifecycles in contract.logic for Logic and
-     Hybrid. Keep the revision, coverage, removal and browser Accept rules.`
+     Hybrid. Keep the revision, coverage, removal and acceptance rules.`
 
 // ProjectArchitectureInstructions is shared with the native briefing so a new
 // goal cannot quietly replace the accepted project with a small isolated plan.
@@ -104,7 +104,7 @@ If refused, the error names what to fix; fix it and submit again.
 The browser compares the proposal with the accepted revision: existing parts
 remain solid; new parts and their connections are dashed; changed parts show
 before and after; removed parts stay visible as faded removals. All baseline
-parts are new. Every revision needs the owner's exact browser Accept.
+parts are new. Every revision needs the owner's acceptance of that exact revision.
 The owner can press a on the Board or use /marshal architecture to inspect the
 project at any time. Accepted revisions remain in history with their date,
 goal, run and who accepted. Never describe submission or inspection as acceptance.

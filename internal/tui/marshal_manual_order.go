@@ -162,10 +162,10 @@ const manualCheckFormNote = " A task's check is one runnable shell command line 
 // Marshal runs it with marshal_proposal_submit, the owner can also type it
 // on the Board.
 func manualStageCall(stage, task string) string {
-	call := `{"action":"stage","stage":` + manualJSONString(stage)
+	call := fmt.Sprintf(`{"action":"stage","stage":%s`, manualJSONString(stage))
 	cmd := "/marshal " + stage
 	if task != "" {
-		call += `,"task_id":` + manualJSONString(task)
+		call += fmt.Sprintf(`,"task_id":%s`, manualJSONString(task))
 		cmd += " " + task
 	}
 	if marshal.ManualSafeguardsOptional {
@@ -175,18 +175,13 @@ func manualStageCall(stage, task string) string {
 	return call + "}, or the owner types " + cmd + " on the Board"
 }
 
-// manualJSONString quotes s as a JSON string, so a value with a quote or a
-// backslash cannot break out of the call it is written into.
 func manualJSONString(s string) string {
-	b, err := json.Marshal(s)
-	if err != nil {
-		return `""`
-	}
-	return string(b)
+	encoded, _ := json.Marshal(s) // Marshaling a string cannot fail.
+	return string(encoded)
 }
 
 // manualStageCallRE matches manualStageCall's text.
-var manualStageCallRE = regexp.MustCompile(`\{"action":"stage","stage":"[a-z.-]+"(?:,"task_id":"[^"]*")?\}, or the owner types (/marshal [a-z.-]+(?: [^ ]+)?)(?: in this chat or)? on the Board`)
+var manualStageCallRE = regexp.MustCompile(`\{"action":"stage","stage":"(?:[^"\\]|\\.)*"(?:,"task_id":"(?:[^"\\]|\\.)*")?\}, or the owner types (/marshal [^ ]+(?: [^ ]+)?)(?: in this chat or)? on the Board`)
 
 // manualChatOnlyNote is the part of a chat stage reply written for the
 // Marshal alone; Activity never shows it. For a task the owner ordered in the

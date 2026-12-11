@@ -644,7 +644,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		workerList = "- Installed, enabled worker candidates: " + strings.Join(workers, ", ") + ". Honour a worker the owner names in the goal. The runtime checks that choice when it prepares the tasks and reports the actual cause and recovery step if verification fails.\n"
 	}
 	runAuthority := marshalRunAuthorityInstructions(settings)
-	instructions := "Each task may add \"instructions\" (purpose, approach, steps, what to leave alone), \"expected_output\" and \"control\" (\"strict\" or \"free\"). A strict task must carry instructions and its worker is held to them exactly; a free task's worker chooses its own approach within the task's files."
+	instructions := "Each task may add optional string fields \"model\" and \"effort\" for its worker choice. Each task may also add \"instructions\" (purpose, approach, steps, what to leave alone), \"expected_output\" and \"control\" (\"strict\" or \"free\"). A strict task must carry instructions and its worker is held to them exactly; a free task's worker chooses its own approach within the task's files."
 	if settings.EffectiveControl() == marshal.ControlStrict {
 		instructions += " Control is strict for this run: every task is strict and must carry instructions."
 	}

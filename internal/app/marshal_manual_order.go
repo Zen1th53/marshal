@@ -437,7 +437,7 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 		Instructions: order.Instructions, Control: string(marshal.ControlFree), ExpectedOutput: order.Title,
 	}}}
 	m := &MarshalCLI{Provider: s.ModelProvider, ProjectID: string(s.CanonicalPlanProjectID()), runtime: r, service: s}
-	draft, err := m.materializeWithMode(proposal, "", 1, workers, draftPlanMode())
+	draft, err := m.materializeWithMode(ctx, proposal, "", 1, workers, draftPlanMode())
 	if err == nil && openScope {
 		for i := range draft.Tasks {
 			draft.Tasks[i].OpenScope = true

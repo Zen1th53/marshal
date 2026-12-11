@@ -264,16 +264,18 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 		return zero, err
 	}
 	r.reportPreexistingFindings(ctx, accepted.Contract, preexisting)
-	if completion != nil && receipt.Outcome == "COMPATIBLE" {
+	if completion == nil {
+		return receipt, nil
+	}
+	if receipt.Outcome == "COMPATIBLE" {
 		*completion = &requiredArchitectureCompletionProof{runtime: r, receipt: receipt, capture: capture, target: target}
-	} else if completion != nil && receipt.Outcome == "INCOMPATIBLE" {
-		// A verdict that does not accept: keep which obligations failed and
-		// why, so the pause names them instead of a binding problem. This
-		// proof cannot complete: its receipt is not COMPATIBLE. An UNKNOWN
-		// outcome leaves no proof at all.
-		if shortfalls := architectureShortfalls(accepted.Contract, verdict.Assessments); len(shortfalls) > 0 {
-			*completion = &requiredArchitectureCompletionProof{runtime: r, receipt: receipt, shortfalls: shortfalls}
-		}
+		return receipt, nil
+	}
+	// A non-passing review carries diagnostics to the pause without
+	// minting a completion proof. UNKNOWN from missing identity metadata
+	// may have no shortfalls and follows the binding error path.
+	if shortfalls := architectureShortfalls(accepted.Contract, verdict.Assessments); len(shortfalls) > 0 {
+		return receipt, &architectureNotAcceptedError{Outcome: receipt.Outcome, ReceiptID: receipt.ID, Shortfalls: shortfalls}
 	}
 	return receipt, nil
 }
@@ -301,12 +303,12 @@ func (r *Runtime) runRequiredArchitectureReview(ctx context.Context, verificatio
 	return r.runRequiredArchitectureReviewWithCLI(ctx, cli, verificationID, envelope)
 }
 
-// architectureShortfalls lists the assessments that are neither PASS nor N/A,
+// architectureShortfalls lists the assessments that did not pass,
 // in the reviewer's order, named from the accepted contract.
 func architectureShortfalls(c projectcontext.Contract, assessments []requiredArchitectureAssessment) []architectureShortfall {
 	var out []architectureShortfall
 	for _, a := range assessments {
-		if a.Status == "PASS" || a.Status == "N/A" {
+		if a.Status == "PASS" {
 			continue
 		}
 		out = append(out, architectureShortfall{What: architectureObligationText(c, a.ObligationID), Status: a.Status, Reason: a.Reason})
