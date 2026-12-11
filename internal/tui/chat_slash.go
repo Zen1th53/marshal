@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -198,16 +197,10 @@ func (w *Workspace) submitChatSlash(ctx context.Context) {
 // Marshal chat: its answer must not send the owner "to the Board".
 type chatTypedKey struct{}
 
-// chatTypedHint is the part of a command answer that names where the owner
-// types the next command ("or type /marshal merge t1 on the Board").
-var chatTypedHint = regexp.MustCompile(`(or type /marshal [^()\n]+?) on the Board\)`)
-
 // handleCommand runs cmd; an answer to a line typed in the chat names the
 // chat, not the Board, as where the owner types the next command.
 func (w *Workspace) handleCommand(ctx context.Context, cmd string) (string, error) {
 	resp, err := w.cmd.Handle(ctx, cmd)
-	if typed, _ := ctx.Value(chatTypedKey{}).(bool); typed {
-		resp = chatTypedHint.ReplaceAllString(resp, "$1 in this chat)")
-	}
+	resp = textForSource(sourceOfContext(ctx), resp)
 	return resp, err
 }

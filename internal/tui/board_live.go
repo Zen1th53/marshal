@@ -763,7 +763,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	quitKind, quitHeld := w.quitAsking()
 	switch {
 	case quitKind != quitAskNone:
-		v.status = quitAskStatus(quitKind, quitHeld)
+		v.quit = quitAskStatus(quitKind, quitHeld)
 	case text != "" || saying:
 		prefix := ""
 		if saying || !strings.HasPrefix(text, "/") {
@@ -890,7 +890,13 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		w.armChatPopup(answerOpen)
 	}
 	if len(popup) > 0 {
-		lines = overlayBoard(lines, l, th, 0, popup)
+		if answerOpen {
+			// The ANSWER box clears the rows it covers: no label of the
+			// Board behind it is left cut ("Deli") or with a stray tail.
+			lines = overlayBoardClear(lines, l, th, 0, popup)
+		} else {
+			lines = overlayBoard(lines, l, th, 0, popup)
+		}
 	}
 	if len(popup) > 0 {
 		// Something covers the body: only the header, the hint bar and the

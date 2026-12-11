@@ -16,7 +16,11 @@ func (s *Store) AppendMarshalDecision(ctx context.Context, event events.Event) (
 	if event.RunID == "" || !strings.HasPrefix(string(event.Type), "marshal.") {
 		return events.Event{}, events.ErrEventTypeInvalid
 	}
-	return s.Append(ctx, event)
+	saved, err := s.Append(ctx, event)
+	if err == nil {
+		s.notifyMarshalChanged(ctx, "", event.RunID)
+	}
+	return saved, err
 }
 
 // MarshalDecisions returns one run's decisions in durable sequence order.

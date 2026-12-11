@@ -26,6 +26,9 @@ type ManualTaskEdit struct {
 	Criteria, AddCriteria []string
 	// Instructions, when set, replace the instructions; Note is added to them.
 	Instructions, Note string
+	// Title, when set, is the task's new title, set explicitly by the planner.
+	// Instructions, Note and send-back reasons never change it.
+	Title string
 	// RemoveDependsOn are tasks this one no longer waits for (a dropped one).
 	RemoveDependsOn []string
 	// DependsOn, when SetDependsOn, replaces the tasks this one waits for:
@@ -39,7 +42,7 @@ type ManualTaskEdit struct {
 
 func (e ManualTaskEdit) empty() bool {
 	return len(e.AddFiles)+len(e.RemoveFiles)+len(e.Criteria)+len(e.AddCriteria)+len(e.RemoveDependsOn) == 0 && !e.SetDependsOn &&
-		strings.TrimSpace(e.Instructions) == "" && strings.TrimSpace(e.Note) == "" && strings.TrimSpace(e.Check) == ""
+		strings.TrimSpace(e.Instructions) == "" && strings.TrimSpace(e.Note) == "" && strings.TrimSpace(e.Check) == "" && strings.TrimSpace(e.Title) == ""
 }
 
 // ManualEditTask applies the owner's edit to a task of a Manual run that is
@@ -178,6 +181,12 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		t.Instructions = strings.TrimSpace(t.Instructions + "\n\nOwner's note (overrides anything above that contradicts it): " + note)
 		changed = append(changed, "note")
 	}
+	// Only a title the planner sets explicitly renames the task: owner notes,
+	// instruction edits and send-back reasons never do.
+	if newTitle := ownerEditTitle(edit.Title); newTitle != "" && newTitle != t.Title {
+		t.Title = newTitle
+		changed = append(changed, "title")
+	}
 	for _, dep := range edit.RemoveDependsOn {
 		if k := slices.Index(t.DependsOn, dep); k >= 0 {
 			t.DependsOn = slices.Delete(t.DependsOn, k, k+1)
@@ -249,6 +258,7 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 	combined.Plan.Tasks = slices.Clone(p.Tasks)
 	pt := combined.Plan.Tasks[j]
 	pt.Paths, pt.Criteria, pt.Instructions, pt.DependsOn = slices.Clone(t.Files), slices.Clone(t.Criteria), t.Instructions, slices.Clone(t.DependsOn)
+	pt.Title = t.Title
 	combined.Plan.Tasks[j] = pt
 	combined.Plan.Checks = maps.Clone(p.Checks)
 	if checkChanged {
@@ -327,6 +337,17 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		reply += "\nIts check: " + ownerCheck
 	}
 	return reply, nil
+}
+
+// ownerEditTitle is the title an owner's words give a task: their first
+// line, in one line, at most 120 characters.
+func ownerEditTitle(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	line = strings.Join(strings.Fields(line), " ")
+	if r := []rune(line); len(r) > 120 {
+		line = string(r[:117]) + "..."
+	}
+	return line
 }
 
 func manualVia(ctx context.Context) string {

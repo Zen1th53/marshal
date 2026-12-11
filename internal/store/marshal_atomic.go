@@ -29,7 +29,11 @@ func (s *Store) SaveMarshalState(ctx context.Context, projectID, runID string, r
 			return err
 		}
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.notifyMarshalChanged(ctx, projectID, runID)
+	return nil
 }
 
 func saveMarshalStateTx(ctx context.Context, tx *sql.Tx, projectID, runID string, run marshal.Run, expected int64, event *events.Event, handin *marshal.HandIn, attempt int) error {
@@ -183,5 +187,9 @@ func (s *Store) SaveMarshalPlanState(ctx context.Context, projectID, runID strin
 			return err
 		}
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.notifyMarshalChanged(ctx, projectID, runID)
+	return nil
 }

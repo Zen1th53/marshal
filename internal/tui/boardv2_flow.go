@@ -201,7 +201,7 @@ func flowTop(in flowIn) vm.TopBar {
 	t := vm.TopBar{Version: in.version, Project: in.project, Clock: in.now}
 	if in.hasRun {
 		b := in.v.board
-		t.Run = firstSet(firstLine(b.Run.Title), b.Run.ID)
+		t.Run = firstSet(firstLine(b.Run.Title), shortRunID(b.Run.ID))
 		counts := boardWorkCounts(b)
 		t.Workers, t.Reviewing, t.Built, t.Failed = counts.Workers, counts.Reviewing, counts.Built, counts.Failed
 	}
@@ -1560,6 +1560,11 @@ func flowActivity(in flowIn) []vm.Event {
 	for _, n := range in.notes {
 		kind, tone := noteKind(n)
 		evs = append(evs, vm.Event{At: n.First, Last: n.Last, Kind: kind, Text: noteSummary(n.Text), Tone: tone, Count: n.Count})
+	}
+	for i := range evs {
+		// A worker's note carries markdown emphasis (**Changed**); a terminal
+		// line shows none.
+		evs[i].Text = stripMarkdownEmphasis(evs[i].Text)
 	}
 	return foldEvents(evs, foldWindow, 32)
 }
