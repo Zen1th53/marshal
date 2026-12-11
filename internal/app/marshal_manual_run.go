@@ -1148,7 +1148,7 @@ const (
 	manualFinalCheckSetup      = "No final check is set: /marshal settings to add one."
 	// Said after a merge whose task check passed: the run-wide final check is
 	// only an extra, named once in plain words.
-	manualTaskCheckPassedAtMerge = "Its check passed again at merge."
+	manualTaskCheckPassedAtMerge = "Your check passed again at merge."
 	manualFinalCheckOptional     = "If you want one more check over the whole run, you can set it in /marshal settings."
 )
 

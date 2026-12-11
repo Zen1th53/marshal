@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -142,7 +143,7 @@ func builtStripText(tasks []chatShownTask) string {
 		return strings.Join([]string{
 			fmt.Sprintf("Task %s is built · your check passed. Merge it with /marshal merge %s.", id, id),
 			fmt.Sprintf("%s is built · your check passed: /marshal merge %s", id, id),
-			fmt.Sprintf("%s built · check passed: /marshal merge %s", id, id),
+			fmt.Sprintf("%s built · your check passed: /marshal merge %s", id, id),
 		}, chatResultFormSep)
 	}
 	// Tasks whose check did not run are named with that, so none reads as passed.
@@ -180,8 +181,8 @@ func builtStripText(tasks []chatShownTask) string {
 		return strings.Join([]string{
 			fmt.Sprintf("%s are built · your check passed. Merge them one at a time: %s.", names, all),
 			fmt.Sprintf("%s are built · your check passed: %s", names, short),
-			fmt.Sprintf("%s built · check passed: %s", names, short),
-			"built · check passed: " + short,
+			fmt.Sprintf("%s built · your check passed: %s", names, short),
+			"built · your check passed: " + short,
 		}, chatResultFormSep)
 	}
 	return strings.Join([]string{
@@ -190,6 +191,34 @@ func builtStripText(tasks []chatShownTask) string {
 		fmt.Sprintf("%s built: %s", names, short),
 		"built: " + short,
 	}, chatResultFormSep)
+}
+
+// stripAdviceCmd is the first command an advice names in brackets.
+var stripAdviceCmd = regexp.MustCompile(`\((/marshal [^)]+)\)`)
+
+// chatStripForms gives a refusal line its shorter forms, longest first, joined
+// by chatResultFormSep: the strip drops the least important words first. The
+// task id, the outcome and the reason stay in every form; the advice is
+// shortened to its command ("— not offered · /marshal build order-2"), then
+// dropped, before the reason is ever cut. A line that is already in forms, or
+// has none to give, comes back as it was.
+func chatStripForms(text string) string {
+	if strings.Contains(text, chatResultFormSep) {
+		return text
+	}
+	const offered = " — not offered for merge: "
+	if head, advice, ok := strings.Cut(text, offered); ok && strings.Contains(head, ": ") {
+		forms := []string{text}
+		if m := stripAdviceCmd.FindStringSubmatch(advice); m != nil {
+			forms = append(forms, head+" — not offered · "+m[1])
+		}
+		forms = append(forms, head+" — not offered", head)
+		return strings.Join(forms, chatResultFormSep)
+	}
+	if id, rest, ok := strings.Cut(text, " not merged: its check failed"); ok && !strings.Contains(id, " ") {
+		return strings.Join([]string{text, id + " not merged: check failed" + rest}, chatResultFormSep)
+	}
+	return text
 }
 
 // chatCheckNotRun reports that a check line says the check did not run.
@@ -277,7 +306,7 @@ func (w *Workspace) setChatResultFor(line chatResultLine) {
 		}
 	}
 	s.shownRun, s.armed = line.run, false
-	s.shown = line.text
+	s.shown = chatStripForms(line.text)
 	if s.shownBuilt {
 		s.shown = s.builtTextLocked()
 	}

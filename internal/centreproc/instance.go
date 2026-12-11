@@ -288,6 +288,11 @@ func Reap(ctx context.Context, root string, report io.Writer) error {
 			err = stopLaunch(ctx, receipt, i.ownsDir)
 		}
 		if err != nil {
+			// A launch that has already exited needs no recovery and
+			// nothing to tell the user.
+			if start, serr := startTime(receipt.PID); serr == nil && start != receipt.Start {
+				continue
+			}
 			fmt.Fprintf(report, "Control centre recovery skipped launch %s: %v\n", name, err)
 		} else {
 			fmt.Fprintf(report, "Control centre recovery reaped PID %d (launched in %s)\n", receipt.PID, receipt.Dir)

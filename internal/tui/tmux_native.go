@@ -405,8 +405,10 @@ func (w *Workspace) ensureMarshalChatAuto(projectRoot string) {
 	}
 }
 
-func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) error {
+func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (err error) {
+	w.marshalStartWhy.Store(nil)
 	provider, _ := w.chooseMarshalProvider(ctx)
+	defer func() { err = w.markMarshalStartFailure(provider, err) }()
 	binaryName := provider
 	if provider == "antigravity" {
 		binaryName = "agy"

@@ -1037,9 +1037,9 @@
       td.appendChild(a);
       var l = laneFor(f, t.id), who = workerLabel(t, l);
       td.appendChild(el("span", "t-id", t.id));
-      if (who) td.appendChild(el("span", "t-who", who));
+      if (who) td.appendChild(el("span", "t-who", "by " + who));
       tr.appendChild(td);
-      tr.appendChild(el("td", "muted", who || "Not assigned yet"));
+      tr.appendChild(el("td", "muted", who ? "by " + who : "Not assigned yet"));
       var st = el("td", "t-state");
       st.appendChild(stateWords(f, t));
       tr.appendChild(st);
@@ -1088,7 +1088,7 @@
     setText("dr-title", t.title);
     var stBox = clear($("dr-state"));
     stBox.appendChild(stateWords(f, t));
-    kv(facts, "Worker", workerLabel(t, l) || "not assigned yet");
+    kv(facts, "Worker", workerLabel(t, l) ? "by " + workerLabel(t, l) : "not assigned yet");
     if (l) kv(facts, "Lane", [l.lane.name, modelEffortWords(l.lane.model, l.lane.effort)].filter(Boolean).join(" · "), "mono");
     kv(facts, "Reviewer", [t.reviewer, rl && "reviewing now on " + rl.lane.name].filter(Boolean).join(" · "));
     if (l) {

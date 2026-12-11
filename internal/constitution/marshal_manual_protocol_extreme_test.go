@@ -49,7 +49,7 @@ func TestManualProtocolRoutesProjectChangesThroughTasks(t *testing.T) {
 			t.Errorf("default Manual protocol still forces %q", forced)
 		}
 	}
-	if manualPlanningProtocolDigest != "sha256:a433d0ff8277194ae8f3b7864f6b368456489d27a9d312ef062f9ee61d524057" {
+	if manualPlanningProtocolDigest != "sha256:82ea3643170f4cbd0e62c9e42d78834e21060aec20a5426b21e98f02a3397d5f" {
 		t.Fatalf("default Manual protocol digest = %s", manualPlanningProtocolDigest)
 	}
 }

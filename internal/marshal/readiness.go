@@ -99,7 +99,7 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 	case !p.Installed:
 		r.Blocker = fmt.Sprintf("Your planner %s can't run: install `%s` on PATH.", planner, planner)
 	case p.AuthUnknown:
-		r.Blocker = fmt.Sprintf("Your planner %s has not been checked: run `%s` and check sign-in, then press v on the Board.", planner, SignInCommand(planner))
+		r.Blocker = fmt.Sprintf("Check %s: run `%s`, then press v.", planner, SignInCommand(planner))
 	case !p.SignedIn:
 		r.Blocker = fmt.Sprintf("Your planner %s can't run: run `%s` and sign in.", planner, SignInCommand(planner))
 	case p.Unavailable != "":

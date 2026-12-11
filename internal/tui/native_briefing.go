@@ -128,7 +128,7 @@ type marshalStartError struct {
 }
 
 func (e *marshalStartError) Error() string {
-	return "The Marshal couldn't start with " + providerDisplayName(e.provider) + " because " + marshalStartReason(e.cause) + ". Press m to try again, or check it on the Providers view (press 4)."
+	return "The Marshal chat could not start: " + marshalStartReason(e.cause) + ". This is a Marshal problem, not your setup: run `marshal report` and update Marshal."
 }
 func (e *marshalStartError) Unwrap() error { return e.cause }
 func marshalNotStarted(provider string, cause error) error {
@@ -144,7 +144,7 @@ func marshalStartReason(cause error) string {
 	}
 	switch {
 	case cause == nil:
-		return "of an unknown error"
+		return "an unknown error"
 	case errors.Is(cause, projectcontext.ErrBudget):
 		return "the project's planning context is too large to hand over"
 	case errors.Is(cause, projectcontext.ErrChanged):
@@ -184,6 +184,25 @@ type redactedCause struct{ err error }
 func (e redactedCause) Error() string { return RedactContent(e.err.Error(), nil) }
 func (e redactedCause) Unwrap() error { return e.err }
 
+// markMarshalStartFailure makes any failure of a Marshal chat start read the
+// same plain way. A launch error that is not yet a marshalStartError is
+// wrapped (its raw text stays reachable through Unwrap for Activity and the
+// log); the plain reason is kept for a later "Not sent" line. A cancelled
+// start and a provider sign-in error pass through unchanged.
+func (w *Workspace) markMarshalStartFailure(provider string, err error) error {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, errProposalWorkspaceClosed) || isProviderAuthError(err) {
+		return err
+	}
+	var start *marshalStartError
+	if !errors.As(err, &start) {
+		err = marshalNotStarted(provider, err)
+		errors.As(err, &start)
+	}
+	plain := marshalStartReason(start.cause)
+	w.marshalStartWhy.Store(&plain)
+	return err
+}
+
 // marshalStartCause is the raw cause of a failed Marshal launch, or nil when
 // err is not one.
 func marshalStartCause(err error) error {
@@ -219,6 +238,8 @@ func (w *Workspace) noteMarshalStartCause(err error) bool {
 	if errors.Is(cause, projectcontext.ErrChanged) {
 		reason = marshalStartReason(cause)
 	}
+	plain := marshalStartReason(cause)
+	w.marshalStartWhy.Store(&plain)
 	w.RecordActivity(marshalStartActivityPrefix + reason)
 	return true
 }

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -21,6 +22,44 @@ import (
 
 // boardCommandEvent is the feed line of a command the owner gave on the Board.
 func boardCommandEvent(cmd, resp string, err error) string {
+	return boardCommandEventFrom(commandSourceBoard, cmd, resp, err)
+}
+
+// Where the owner gave a command, as the feed words it.
+const (
+	commandSourceBoard = "on the Board"
+	commandSourceChat  = "in the chat"
+	commandSourceWeb   = "on the Web Board"
+)
+
+type commandSourceKey struct{}
+
+// stampCommandSource marks ctx with where the command comes from, unless it
+// already says: a line typed in the Marshal chat, a Web Board action, or the
+// Board itself.
+func (w *Workspace) stampCommandSource(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(commandSourceKey{}).(string); ok {
+		return ctx
+	}
+	src := commandSourceBoard
+	if typed, _ := ctx.Value(chatTypedKey{}).(bool); typed {
+		src = commandSourceChat
+	} else if w.webActing.Load() {
+		src = commandSourceWeb
+	}
+	return context.WithValue(ctx, commandSourceKey{}, src)
+}
+
+// commandSourceOf is where the command of ctx was given.
+func commandSourceOf(ctx context.Context) string {
+	if s, _ := ctx.Value(commandSourceKey{}).(string); s != "" {
+		return s
+	}
+	return commandSourceBoard
+}
+
+// boardCommandEventFrom is boardCommandEvent for a command given at source.
+func boardCommandEventFrom(source, cmd, resp string, err error) string {
 	cmd = strings.TrimSpace(cmd)
 	if cmd == "" {
 		return ""
@@ -31,25 +70,31 @@ func boardCommandEvent(cmd, resp string, err error) string {
 		if r := strings.TrimSpace(resp); r != "" {
 			answer = r + " " + answer
 		}
-		return fmt.Sprintf("The owner gave %s on the Board; it failed: %s", cmd, firstLines(answer))
+		return fmt.Sprintf("The owner gave %s %s; it failed: %s", cmd, source, firstLines(answer))
 	}
 	if answer == "" {
-		return fmt.Sprintf("The owner gave %s on the Board.", cmd)
+		return fmt.Sprintf("The owner gave %s %s.", cmd, source)
 	}
-	return fmt.Sprintf("The owner gave %s on the Board: %s", cmd, firstLines(answer))
+	return fmt.Sprintf("The owner gave %s %s: %s", cmd, source, firstLines(answer))
 }
 
 // boardCommandStartEvent is the feed line of a Board stage command when it
 // starts: a build's answer comes only when its worker is under way, and the
 // chat must know meanwhile that the owner started it. "" for other commands.
 func boardCommandStartEvent(cmd string) string {
+	return boardCommandStartEventFrom(commandSourceBoard, cmd)
+}
+
+// boardCommandStartEventFrom is boardCommandStartEvent for a command given at
+// source.
+func boardCommandStartEventFrom(source, cmd string) string {
 	fields := strings.Fields(cmd)
 	if len(fields) < 2 || fields[0] != "/marshal" {
 		return ""
 	}
 	switch fields[1] {
 	case "build", "review", "return", "merge", "drop", "accept-unreviewed", "check", "close", "stop":
-		return fmt.Sprintf("The owner started %s on the Board.", strings.Join(fields, " "))
+		return fmt.Sprintf("The owner started %s %s.", strings.Join(fields, " "), source)
 	}
 	return ""
 }

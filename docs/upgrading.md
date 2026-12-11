@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.8.14
+
+Nothing to do.
+
 ## Upgrading to 0.8.13
 
 Nothing to do.

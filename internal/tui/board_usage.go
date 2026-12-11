@@ -120,7 +120,12 @@ func (w *Workspace) displayUsageQuotas(now time.Time) ([]usage.Quota, bool) {
 	defer w.usage.mu.Unlock()
 	var quotas []usage.Quota
 	if w.polling != nil {
-		quotas = w.polling.Quotas()
+		// A quota whose first read has not finished says nothing yet: not even
+		// "Stale", which a placeholder or a cached figure would otherwise show.
+		quotas = slices.DeleteFunc(w.polling.Quotas(), func(q usage.Quota) bool { return q.ReadAt.IsZero() })
+		if len(quotas) == 0 {
+			quotas = nil
+		}
 	}
 	if quotas == nil {
 		if !w.usage.read {

@@ -81,7 +81,7 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 	case open == 0 && merged == 0:
 		run.State, run.Pause = marshal.Closed, nil
 		run.DeliveryKind = DeliveryNotDelivered
-		next = " No task is left in this run, so it is closed without delivering; your branch is unchanged."
+		next = " No task is left, so the run is closed; your branch is unchanged."
 	}
 	data := map[string]any{"reason": "dropped by the owner", "actor": actor, "from_state": string(was)}
 	if chat {
@@ -119,7 +119,7 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 	if was_ != "" {
 		was_ = " (it was " + was_ + ")"
 	}
-	reply := fmt.Sprintf("%s is dropped%s. It no longer blocks other tasks' merges or the delivery.", taskID, was_)
+	reply := fmt.Sprintf("%s is dropped%s. It no longer blocks other merges.", taskID, was_)
 	if len(freed) > 0 {
 		reply += " " + strings.Join(freed, ", ") + " no longer wait for it."
 	}
