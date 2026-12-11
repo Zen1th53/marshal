@@ -477,8 +477,17 @@ func ParseNextKey(b []byte) (KeyEvent, int) {
 
 		// CSI sequences: \x1b[... or \x1bO...
 		if b[1] == '[' || b[1] == 'O' {
+			// A real sequence has the shape of one. Esc followed at once by
+			// typed text ("Esc", then "Order…" or "[x") is the Esc key and
+			// the text, not a sequence that swallows the text.
+			if b[1] == 'O' && len(b) > 2 && !bytes.ContainsRune([]byte("PQRSABCDHF"), rune(b[2])) && (b[2] < '0' || b[2] > '?') {
+				return KeyEvent{Type: KeyEsc, Raw: b[:1]}, 1
+			}
 			for i := 2; i < len(b); i++ {
 				c := b[i]
+				if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '~' || c >= 0x20 && c <= 0x3f || c == '[') {
+					return KeyEvent{Type: KeyEsc, Raw: b[:1]}, 1
+				}
 				if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '~' {
 					seq := string(b[2 : i+1])
 					consumed := i + 1

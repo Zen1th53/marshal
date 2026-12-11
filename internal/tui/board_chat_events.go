@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/boardevents"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
@@ -230,7 +231,13 @@ func taskStatesText(p *MarshalPanel) string {
 		return ""
 	}
 	parts := make([]string, 0, len(p.run.Tasks))
+	refused := app.MergeRefusals(p.Board.Events)
 	for _, t := range p.run.Tasks {
+		if reason := refused[t.PlanTaskID]; reason != "" {
+			// "order-3: merge refused (conflict with order-2), rebuilt, merged"
+			parts = append(parts, t.PlanTaskID+": "+app.RefusedMergeWords(reason, t.State == marshal.Merged, chatTaskWords(t)))
+			continue
+		}
 		parts = append(parts, t.PlanTaskID+" "+chatTaskWords(t))
 	}
 	text := strings.Join(parts, "; ")

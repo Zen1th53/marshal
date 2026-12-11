@@ -314,7 +314,8 @@ func flowNowLine(in flowIn) vm.NowLine {
 		n.Marshal += " · " + doing
 	}
 	n.Work = flowWork(in)
-	if in.scopesManualRuns() {
+	if in.scopesManualRuns() && !strings.Contains(n.Work, "merged this session") {
+		// The session's total already counts this session's earlier runs.
 		n.EarlierRuns = in.earlierRunsSummary()
 	}
 	n.ManualDelivered = manualDeliveryShown(in)
@@ -458,17 +459,86 @@ func (in flowIn) earlierRunsSummary() string {
 	}
 	merged := 0
 	for _, saved := range earlier {
-		// Count the run's own merged tasks, not its Board rows, so a run that
-		// merged several tasks adds all of them.
-		n := 0
-		for _, t := range saved.panel.run.Tasks {
-			if t.State == marshal.Merged {
-				n++
-			}
-		}
-		merged += max(n, countTasks(saved.panel.Board.Tasks).merged)
+		merged += finishedMerged(saved)
 	}
 	return countOf(len(earlier), "earlier run") + " · " + countOf(merged, "task") + " merged"
+}
+
+// finishedMerged counts the run's own merged tasks, not its Board rows, so a
+// run that merged several tasks adds all of them.
+func finishedMerged(saved finishedRun) int {
+	n := 0
+	for _, t := range saved.panel.run.Tasks {
+		if t.State == marshal.Merged {
+			n++
+		}
+	}
+	return max(n, countTasks(saved.panel.Board.Tasks).merged)
+}
+
+// inSession reports whether the run was started since this process started:
+// runs stored by an earlier session are not this session's.
+func (in flowIn) inSession(runID string) bool {
+	for _, saved := range in.manualRuns {
+		if saved.panel.RunID == runID {
+			return saved.thisSession
+		}
+	}
+	return true
+}
+
+// sessionMergedWords is the session's total once earlier runs of this session
+// exist, since each delivered order closes its run: "4 orders merged this
+// session · last: order-4 · 4 delivered to main". "" when this run is the only
+// one of the session. Only runs of this session count. Delivery is named for
+// the orders delivered when some run was closed without delivery.
+func sessionMergedWords(in flowIn, thisRun int, where string) string {
+	var others []finishedRun
+	for _, saved := range in.otherManualRuns() {
+		if saved.thisSession {
+			others = append(others, saved)
+		}
+	}
+	if len(others) == 0 {
+		return ""
+	}
+	if in.panel == nil || !in.inSession(in.panel.RunID) {
+		thisRun = 0
+	}
+	total, delivered := thisRun, thisRun
+	for _, saved := range others {
+		n := finishedMerged(saved)
+		total += n
+		if r := saved.panel.run; r.State == marshal.Closed && !ownerClosedUndelivered(r) && r.TargetRef == in.run.TargetRef {
+			delivered += n
+		}
+	}
+	text := countOf(total, "order") + " merged this session"
+	if thisRun > 0 {
+		last := ""
+		for i := len(in.v.board.Events) - 1; i >= 0 && last == ""; i-- {
+			if e := in.v.board.Events[i]; e.Type == events.EventTypeMarshalTaskMerged && !marshal.IntegrationReusedHead(e) {
+				last = e.TaskID
+			}
+		}
+		if last == "" {
+			for _, t := range in.run.Tasks {
+				if t.State == marshal.Merged {
+					last = t.PlanTaskID
+				}
+			}
+		}
+		if last != "" {
+			text += " · last: " + cleanBoard(last)
+		}
+	}
+	switch {
+	case delivered == total:
+		text += " · " + where
+	case delivered > 0:
+		text += fmt.Sprintf(" · %d %s", delivered, where)
+	}
+	return text
 }
 
 // flowWork reports building, review and queued work.
@@ -563,6 +633,14 @@ func flowRunWork(in flowIn) string {
 			text += " · final check passed"
 		}
 		if in.lastRun && in.scopesManualRuns() {
+			if session := sessionMergedWords(in, c.merged, where); session != "" {
+				// Each delivered order closes its run: the session's total, not
+				// the last run's own "1 of 1".
+				if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
+					session += " · final check passed"
+				}
+				return session
+			}
 			text = "Last run: " + text
 		}
 		return text
@@ -1044,12 +1122,12 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 			switch {
 			case i == stageRev && in.hasRun && in.scopesManualRuns() && c.merged > 0:
 				if manualStageSkipped(in, i) {
-					s.State, s.Note = "skipped", "Merged without a separate recorded review"
+					s.State, s.Note = "skipped", "accepted without a separate review"
 				}
 			case in.manual && manualStageSkipped(in, i):
 				s.State = "skipped"
 				if i == stageRev {
-					s.Note = "Some tasks lack a recorded review"
+					s.Note = "accepted without a separate review"
 				}
 			}
 		}

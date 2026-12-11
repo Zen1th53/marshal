@@ -474,6 +474,7 @@ When he asks for a MARSHAL function (requirements and design, architecture, task
 Use the architecture stage when the owner requests a map of the project. It can draft the map from the code without a saved goal. A request to make a map is never itself the goal.
 Each stage stops when its own result is saved. The owner can also type /marshal plan, /marshal architecture, /marshal tasks, /marshal build, /marshal review, /marshal return, /marshal merge, /marshal check and /marshal close on the MARSHAL Board, not in this chat; y on the Board does the next step it names.
 When you name a command to the owner, name only one of these.
+When an order conflicts with another order, Marshal's own way on is /marshal build order-N after the other order is merged. Name it in that form and never invent another, such as a return with a rebase.
 Ask one short question only when an order is truly ambiguous.
 `
 

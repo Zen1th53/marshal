@@ -191,6 +191,9 @@ func (w *Workspace) retireNextForGoal(goal model.GoalContract) bool {
 type finishedRun struct {
 	panel    *MarshalPanel
 	revision int64
+	// thisSession: the run was not stored when this process first read the
+	// history, so it started in this session.
+	thisSession bool
 }
 
 // withManualFlowGoal reads the plan binding before a closed panel is published
@@ -281,12 +284,22 @@ func (w *Workspace) readManualRunHistory(ctx context.Context, project string) bo
 		return false
 	}
 	previous := w.manualRunHistory.Load()
+	base := w.sessionRunBase.Load()
+	if base == nil {
+		first := make(map[string]int64, len(records))
+		for id, record := range records {
+			first[id] = record.Revision
+		}
+		w.sessionRunBase.CompareAndSwap(nil, &first)
+		base = &first
+	}
 	var runs []finishedRun
 	for id, record := range records {
 		if record.Value.Settings.EffectiveWorkMode() != marshal.WorkModeManual || len(record.Value.Tasks) == 0 {
 			continue
 		}
-		runs = append(runs, finishedRun{panel: newMarshalPanel(id, "", record.Value, ""), revision: record.Revision})
+		_, known := (*base)[id]
+		runs = append(runs, finishedRun{panel: newMarshalPanel(id, "", record.Value, ""), revision: record.Revision, thisSession: !known})
 	}
 	sort.Slice(runs, func(i, j int) bool { return runs[i].panel.RunID > runs[j].panel.RunID })
 	if previous != nil && slices.EqualFunc(*previous, runs, func(a, b finishedRun) bool {

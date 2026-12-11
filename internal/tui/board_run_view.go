@@ -471,9 +471,13 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		}})
 	}
 	for _, run := range b.EarlierRuns {
+		names := make([]string, 0, len(run.Tasks))
+		for _, task := range run.Tasks {
+			names = append(names, strings.TrimSpace(task.ID+" "+firstLine(task.Title)))
+		}
 		out = append(out, pageLine{
 			id:   "earlier-run:" + run.ID,
-			text: joinDot("Earlier run "+run.ID, countOf(len(run.Tasks), "task"), "Enter to view"),
+			text: joinDot("Earlier run: "+strings.Join(names, ", "), countOf(len(run.Tasks), "task"), run.ID, "Enter to view"),
 		})
 	}
 	return out

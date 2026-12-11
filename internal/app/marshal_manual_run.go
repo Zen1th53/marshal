@@ -1642,17 +1642,77 @@ func plainMergeRefusal(reason string) string {
 		if command, output, ok := strings.Cut(check, mergeCheckOnHead); ok {
 			// The whole output: it is what tells the owner what to fix.
 			reason = "its check " + command + " on the work merged so far"
-			if output = strings.TrimSpace(output); output == "" {
+			if output = strings.TrimSpace(stripCheckoutPaths(output)); output == "" {
 				return reason + ", with no output"
 			}
-			return reason + ". The check's output: " + strings.TrimSuffix(output, ".")
+			output = strings.TrimSuffix(output, ".")
+			if line := checkReasonLine(output); line != "" && line != strings.Join(strings.Fields(output), " ") {
+				// The failing line on its own line, then the whole output.
+				return reason + ".\nWhat failed: " + line + "\nThe check's output: " + output
+			}
+			return reason + ". The check's output: " + output
 		}
 	}
 	// The reason is given whole: a reason cut short hid what to fix.
 	return strings.TrimSuffix(reason, ".")
 }
 
-// manualOneLine puts a reason on one line, whole: the Activity shows one
+// MergeRefusalWords is a merge refusal in fixed words for the planner's task
+// states: "conflict with order-2" for a conflict with a task merged first. No
+// tool or Git output is quoted.
+func MergeRefusalWords(reason string) string {
+	if _, file, ok := strings.Cut(reason, "the integration head also changed "); ok {
+		if _, merged, named := strings.Cut(file, ": "); named {
+			if merged, _, ok := strings.Cut(merged, " was merged meanwhile"); ok && strings.TrimSpace(merged) != "" {
+				return "conflict with " + strings.TrimSpace(merged)
+			}
+		}
+		return "conflict with a task merged before it"
+	}
+	plain := plainMergeRefusal(reason)
+	switch {
+	case strings.HasPrefix(plain, "check not run"):
+		return "its check could not run"
+	case strings.HasPrefix(plain, "its check "):
+		return "its check failed on the work merged so far"
+	case strings.Contains(plain, "no longer in this run's merged work"):
+		return "built on work no longer in the run"
+	case strings.Contains(plain, ".gitattributes"):
+		return "it declares a merge driver"
+	}
+	return "the changes conflict"
+}
+
+// MergeRefusals is, per task, the last merge refusal the events record on a
+// return, in MergeRefusalWords. A task that merged afterwards keeps it, so
+// the planner sees that a merge was refused first.
+func MergeRefusals(history []events.Event) map[string]string {
+	out := map[string]string{}
+	for _, e := range history {
+		if e.TaskID == "" || e.Type != events.EventTypeMarshalTaskReturned && e.Type != events.EventTypeMarshalTaskReassigned && e.Type != events.EventTypeMarshalEscalated {
+			continue
+		}
+		if reason, _ := e.Data["merge_refused"].(string); strings.TrimSpace(reason) != "" {
+			out[e.TaskID] = MergeRefusalWords(reason)
+		}
+	}
+	return out
+}
+
+// RefusedMergeWords prefixes a task's state words with its refused merge:
+// "merge refused (conflict with order-2), rebuilt, merged". Words are the
+// state alone when no refusal is recorded.
+func RefusedMergeWords(refusal string, merged bool, words string) string {
+	switch {
+	case refusal == "":
+		return words
+	case merged:
+		return "merge refused (" + refusal + "), rebuilt, merged"
+	}
+	return "merge refused (" + refusal + "), " + words
+}
+
+// manualOneLine puts a reason on one line, whole:the Activity shows one
 // line for a step, so the output of a check must not end at its first line.
 func manualOneLine(text string) string {
 	return manualBuildText(strings.Join(strings.Fields(text), " "), 16000)

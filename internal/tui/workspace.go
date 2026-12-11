@@ -411,6 +411,10 @@ type Workspace struct {
 	nextGoal         atomic.Pointer[nextGoalMark]
 	nextGoalRead     atomic.Bool // the saved mark was read from disk
 	manualRunHistory atomic.Pointer[[]finishedRun]
+	// sessionRunBase is each stored run's revision when this process first read
+	// the history: a run absent from it started in this session; one in it
+	// started before this process did.
+	sessionRunBase atomic.Pointer[map[string]int64]
 	// milestone is where the Marshal's planning stands before a run exists,
 	// read on the architecture follower's beat (board_planning.go); nil when
 	// no goal is being planned.

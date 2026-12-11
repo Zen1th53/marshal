@@ -269,4 +269,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:82ea3643170f4cbd0e62c9e42d78834e21060aec20a5426b21e98f02a3397d5f"
+const manualPlanningProtocolDigest = "sha256:a3b4e5e7440e2036b82ba9eb2605d50e10f79dedf5506b6da459473924690f69"

@@ -261,12 +261,16 @@ func firstBuildErrorLine(output string) string {
 
 // checkReasonLine is the line of a failed check's output that tells the owner
 // what went wrong. Never a summary line ("ok pkg", "?", "PASS", "FAIL pkg",
-// "exit status N"). It prefers a Go "_test.go:<n>:" line, then "--- FAIL:",
-// then "panic:", then the error line that ends Python's last traceback, and
-// otherwise the last non-empty line that is not a summary line.
+// "exit status N") or a runtime banner ("Node.js v…", "npm ERR!" footers,
+// "Process exited…"). It prefers a Go "_test.go:<n>:" line, then "--- FAIL:",
+// then "panic:", then the first line with "AssertionError", "Error:",
+// "Expected", "!==" or "assert" (in that order), then the error line that ends
+// Python's last traceback, then the first "at …:line:col" frame in the
+// project's own files, and otherwise the last other non-empty line.
 func checkReasonLine(output string) string {
-	lines := strings.Split(output, "\n")
-	var failLine, panicLine string
+	lines := dropSourceEcho(strings.Split(stripCheckoutPaths(output), "\n"))
+	var failLine, panicLine, frameLine string
+	var keyed [len(checkKeywordRanks)]string
 	for _, raw := range lines {
 		line := cleanBuildLine(raw)
 		if line == "" || checkSummaryLine(line) {
@@ -279,6 +283,17 @@ func checkReasonLine(output string) string {
 			failLine = line
 		case panicLine == "" && strings.HasPrefix(line, "panic:"):
 			panicLine = line
+		case strings.HasPrefix(line, "at "):
+			if frameLine == "" && ownFrameLine.MatchString(line) && !strings.Contains(line, "node:") && !strings.Contains(line, "node_modules/") {
+				frameLine = line
+			}
+		default:
+			for i, word := range checkKeywordRanks {
+				if keyed[i] == "" && strings.Contains(line, word) {
+					keyed[i] = line
+					break
+				}
+			}
 		}
 	}
 	if failLine != "" {
@@ -286,6 +301,11 @@ func checkReasonLine(output string) string {
 	}
 	if panicLine != "" {
 		return panicLine
+	}
+	for _, line := range keyed {
+		if line != "" {
+			return line
+		}
 	}
 	// A Python traceback ends with the line that names the error: the first
 	// unindented line after the last "Traceback" header.
@@ -303,12 +323,57 @@ func checkReasonLine(output string) string {
 		}
 		break
 	}
+	if frameLine != "" {
+		return frameLine
+	}
 	for _, raw := range slices.Backward(lines) {
 		if line := cleanBuildLine(raw); line != "" && !checkSummaryLine(line) {
 			return line
 		}
 	}
 	return ""
+}
+
+// checkKeywordRanks are the words that mark a failure line, best first.
+var checkKeywordRanks = [...]string{"AssertionError", "Error:", "Expected", "!==", "assert"}
+
+// ownFrameLine is a stack frame with a file, line and column: "at f (x.js:75:10)".
+var ownFrameLine = regexp.MustCompile(`^at .*:\d+:\d+\)?$`)
+
+// checkoutPath is a temp checkout of the tested result, as a check prints it.
+var checkoutPath = regexp.MustCompile(`(?:file://)?[^\s()"']*marshal-check-[A-Za-z0-9]+/tree/`)
+
+// stripCheckoutPaths turns paths in a temp checkout into the task's relative path.
+func stripCheckoutPaths(text string) string {
+	return checkoutPath.ReplaceAllString(text, "")
+}
+
+// dropSourceEcho removes what Node echoes before an error: the source line and
+// the line of "^" under it.
+func dropSourceEcho(lines []string) []string {
+	out := make([]string, 0, len(lines))
+	for _, raw := range lines {
+		if t := strings.TrimSpace(raw); t != "" && strings.Trim(t, "^") == "" {
+			for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
+				out = out[:len(out)-1]
+			}
+			if len(out) > 0 {
+				out = out[:len(out)-1]
+			}
+			continue
+		}
+		out = append(out, raw)
+	}
+	return out
+}
+
+// nodeInternalLine is "node:assert:126", where Node's own code threw.
+var nodeInternalLine = regexp.MustCompile(`^node:\S+:\d+$`)
+
+// checkBannerLine is a runtime's own banner or footer, never the reason.
+func checkBannerLine(line string) bool {
+	return nodeInternalLine.MatchString(line) || strings.HasPrefix(line, "Node.js v") || strings.HasPrefix(line, "npm ERR!") ||
+		strings.HasPrefix(line, "npm error") || strings.HasPrefix(line, "Process exited")
 }
 
 // goTestFileLine is a Go test's own failure line: "calc_test.go:9: ...".
@@ -320,7 +385,7 @@ var goTestFileLine = regexp.MustCompile(`_test\.go:\d+:`)
 func checkSummaryLine(line string) bool {
 	return strings.HasPrefix(line, "ok ") || strings.HasPrefix(line, "?") ||
 		strings.HasPrefix(line, "PASS") || line == "FAIL" || strings.HasPrefix(line, "FAIL ") ||
-		strings.HasPrefix(line, "exit status")
+		strings.HasPrefix(line, "exit status") || checkBannerLine(line)
 }
 
 // cleanBuildLine is one output line made safe to show: spaces collapsed,
