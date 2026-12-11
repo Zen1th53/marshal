@@ -1081,7 +1081,7 @@ features:
         anchor: 'case "architecture":'
         kind: control
       - routeOrCommand: /marshal architecture draft
-        anchor: 'The draft took longer than %s. Try again.'
+        anchor: 'args[1] == "draft"'
         kind: view
 
   - id: architecture-diagram-pointer-controls
@@ -2163,7 +2163,7 @@ features:
         anchor: 'w.openSay()'
         kind: control
       - routeOrCommand: q
-        anchor: 'quit: q asks, then ⏎ quits; d detaches while work runs'
+        anchor: 'case ''q'':'
         kind: control
 
   - id: TUI-KEY-first-run-prompts
