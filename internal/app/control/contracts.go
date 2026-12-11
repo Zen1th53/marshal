@@ -72,7 +72,17 @@ func (MarshalPlan) operation()   {}
 func (MarshalPlan) Name() string { return "marshal/plan" }
 
 // ManualPlanning invokes an explicit stage against the goal in the command envelope.
-type ManualPlanning struct{ Stage, Text, TaskDigest string }
+type ManualPlanning struct {
+	Stage, Text, TaskDigest string
+	Source                  string `json:",omitempty"`
+}
+
+// Manual planning source labels affect only the wording of operator replies.
+const (
+	SourceBoard = "on the Board"
+	SourceChat  = "in the chat"
+	SourceWeb   = "on the Web Board"
+)
 
 func (ManualPlanning) operation()   {}
 func (ManualPlanning) Name() string { return "marshal/manual" }

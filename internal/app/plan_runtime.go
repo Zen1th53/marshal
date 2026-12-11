@@ -47,6 +47,8 @@ type CreatePlanRequest struct {
 	// never carry approval or harness evidence; the runtime validates them.
 	Checks        map[string][]string `json:"checks,omitempty"`
 	TaskProviders map[string]string   `json:"task_providers,omitempty"`
+	// Exact models selected by the runtime from the owner's verified choice.
+	taskModels map[string]string
 }
 
 // Create builds a plan from the session's active Goal, assigns its harnesses,

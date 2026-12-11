@@ -200,7 +200,9 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 			}
 			limit = v.fg(colour, text)
 			resets = providerUntil(win.ResetsAt, v.now)
-			if !win.ResetsAt.After(v.now) {
+			if q.WindowNotStarted(win, v.now) {
+				resets = "not started"
+			} else if !win.ResetsAt.After(v.now) {
 				resets = "reset time passed"
 			}
 		case st == "limit":

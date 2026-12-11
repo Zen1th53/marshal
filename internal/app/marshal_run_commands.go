@@ -24,6 +24,7 @@ type RunCommandInput struct {
 	FreshSession                      bool   `json:",omitempty"`
 	SelfApproved                      bool   `json:",omitempty"`
 	TaskDigest                        string `json:",omitempty"`
+	Source                            string `json:",omitempty"`
 }
 type runCommandCommitKey struct{}
 
@@ -112,7 +113,7 @@ func (s *MarshalService) CommandRun(ctx context.Context, e CommandEnvelope, inpu
 		return marshal.RunCommand{}, err
 	}
 	c := marshal.RunCommand{ID: e.IdempotencyKey, Actor: p.ID(), GrantID: decision.CapabilityGrantID, AuthorityProject: e.ProjectID, Resource: r.layout.Database,
-		Operation: input.Operation, TaskID: input.TaskID, Worker: input.Worker, Reason: input.Reason, FreshSession: input.FreshSession, SelfApproved: input.SelfApproved, TaskDigest: input.TaskDigest, Revision: e.ExpectedVersion}
+		Operation: input.Operation, TaskID: input.TaskID, Worker: input.Worker, Reason: input.Reason, FreshSession: input.FreshSession, SelfApproved: input.SelfApproved, TaskDigest: input.TaskDigest, Revision: e.ExpectedVersion, Source: input.Source}
 	payload, _ := json.Marshal(struct {
 		Envelope CommandEnvelope
 		Input    RunCommandInput

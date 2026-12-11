@@ -24,8 +24,18 @@ func (w *Workspace) boardV2() vm.Board {
 	readiness, probed := w.executionReadiness()
 	applyReadiness(&b, readiness, probed)
 	if plannerError != "" {
-		b.Marshal.Doing = plannerBlockedText
-		b.Chat.Stage, b.Chat.Error = "provider error", plannerError
+		if line, ownerAction := planningContextLine(plannerError); line != "" {
+			if ownerAction {
+				b.Marshal.Doing = "waiting for project context"
+				b.Chat.Stage, b.Chat.Error = "project context review", line
+			} else {
+				b.Marshal.Doing = "re-reading project context"
+				b.Chat.Stage, b.Chat.Error = "reading project context", ""
+			}
+		} else {
+			b.Marshal.Doing = plannerBlockedText
+			b.Chat.Stage, b.Chat.Error = "provider error", plannerError
+		}
 	}
 	if b.Chat.Stage == "failed" && (b.NowLine.FromYouOK || b.NowLine.FromYou == "") {
 		b.NowLine.FromYou = "Retry Marshal chat with Enter · " + b.Chat.Error

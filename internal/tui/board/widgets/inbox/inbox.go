@@ -28,6 +28,7 @@ type View struct {
 	selected    string
 	action      rune
 	input       string
+	problem     string
 	idConfirmed bool
 	inspect     bool
 }
@@ -84,7 +85,8 @@ func (v *View) Begin(action rune) bool {
 	}
 	switch action {
 	case 'a', 'A', 'd', 'r':
-		v.action, v.input, v.inspect, v.idConfirmed = action, "", false, false
+		v.Cancel()
+		v.action = action
 	case 'i':
 		v.inspect = !v.inspect
 	case 'x':
@@ -101,6 +103,7 @@ func (v *View) Begin(action rune) bool {
 func (v *View) Input(s string) {
 	if v.WantsText() {
 		v.input += s
+		v.problem = ""
 	}
 }
 
@@ -113,16 +116,37 @@ func (v *View) WantsText() bool {
 		return true
 	}
 	item, ok := v.Current()
-	return ok && item.Gate == model.GateTyped && !v.idConfirmed
+	return ok && (item.Gate == model.GateTyped && !v.idConfirmed || v.optionalTaskID(item) != "")
 }
-func (v *View) ClearInput() { v.input = "" }
+
+func (v *View) optionalTaskID(item model.InboxItem) string {
+	if v.action == 'a' || v.action == 'A' {
+		return item.ReassignTaskID()
+	}
+	return ""
+}
+
+// RequiresDeliberateEnter is true when Enter would decide with no typed text.
+func (v *View) RequiresDeliberateEnter() bool {
+	if !v.WantsText() {
+		return true
+	}
+	item, ok := v.Current()
+	return ok && v.optionalTaskID(item) != "" && v.input == ""
+}
+
+func (v *View) Problem() string { return v.problem }
+func (v *View) ClearInput()     { v.input, v.problem = "", "" }
 func (v *View) Backspace() {
 	r := []rune(v.input)
 	if len(r) > 0 {
 		v.input = string(r[:len(r)-1])
 	}
+	v.problem = ""
 }
-func (v *View) Cancel()          { v.action, v.input, v.inspect, v.idConfirmed = 0, "", false, false }
+func (v *View) Cancel() {
+	v.action, v.input, v.problem, v.inspect, v.idConfirmed = 0, "", "", false, false
+}
 func (v *View) Confirming() bool { return v.action != 0 }
 
 // Action is the decision under confirmation, 0 for none.
@@ -136,8 +160,13 @@ func (v *View) Confirm() (Decision, bool) {
 	if !ok || v.action == 0 {
 		return Decision{}, false
 	}
+	if id := v.optionalTaskID(item); id != "" && v.input != "" && strings.TrimSpace(v.input) != id {
+		v.problem = "Task ID does not match. Edit it or press Esc to cancel."
+		return Decision{}, false
+	}
 	if item.Gate == model.GateTyped && !v.idConfirmed {
 		if v.input != item.Canonical {
+			v.problem = "ID does not match. Edit it or press Esc to cancel."
 			return Decision{}, false
 		}
 		if v.action == 'r' {
@@ -197,11 +226,19 @@ func (v *View) Prompt() string {
 	case !ok:
 		return ""
 	case v.action != 0:
+		if v.problem != "" {
+			return v.problem + " " + clean(v.input)
+		}
 		prompt := "Enter to confirm " + string(v.action)
-		if item.Gate == model.GateTyped && !v.idConfirmed {
-			prompt = "Type " + item.Canonical + " then Enter: " + v.input
+		if id := v.optionalTaskID(item); id != "" {
+			prompt = "Press Enter to reassign " + id + ", or type its task ID and press Enter."
+			if v.input != "" {
+				prompt += " " + clean(v.input)
+			}
+		} else if item.Gate == model.GateTyped && !v.idConfirmed {
+			prompt = "Type " + item.Canonical + " then Enter: " + clean(v.input)
 		} else if v.action == 'r' {
-			prompt = "Reason then Enter: " + v.input
+			prompt = "Reason then Enter: " + clean(v.input)
 		}
 		return prompt
 	case v.inspect:

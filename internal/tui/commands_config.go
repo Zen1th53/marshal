@@ -28,8 +28,17 @@ func configCommandUsage(parts []string) string {
 		usage = "/harness [probe|status|verify <provider> [model]|verify-native agy [model]|select <role> <harness>]"
 		valid = len(args) == 0 || oneOf(sub, "probe", "status") && len(args) == 1 || sub == "select" && len(args) == 3 || oneOf(sub, "verify", "verify-native") && (len(args) == 2 || len(args) == 3)
 	case "/model":
-		usage = "/model [show|select <harness> <model_name>|<model_slug>]"
-		valid = len(args) == 0 || sub == "show" && len(args) == 1 || sub == "select" && len(args) == 3 || !oneOf(sub, "show", "select") && len(args) == 1
+		usage = modelUsage
+		switch sub {
+		case "", "show":
+			valid = len(args) <= 1
+		case "select":
+			valid = len(args) == 3
+		case "effort":
+			valid = len(args) == 2
+		default:
+			valid = len(args) == 1 || canonicalNeutralProvider(sub) != "" && len(args) == 3
+		}
 	case "/effort":
 		usage = "/effort [minimal|low|medium|high|xhigh|default]"
 		valid = len(args) == 0 || len(args) == 1 && oneOf(sub, "minimal", "low", "medium", "high", "xhigh", "default")
@@ -69,3 +78,5 @@ func oneOf(value string, options ...string) bool {
 }
 
 const configStoreUnavailable = msgNoProjectData
+
+const modelUsage = "/model [show|<provider> <model> <effort>|effort <level>|select <provider> <model>|<model_slug>]"

@@ -84,6 +84,9 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 	if !manual {
 		return "", marshal.ErrManualWorkModeUnavailable
 	}
+	if strings.HasPrefix(stage, manualChatStagePrefix) {
+		ctx = context.WithValue(ctx, commandSourceKey{}, commandSourceChat)
+	}
 	// Default-edition orders use the run writer and the store's revision
 	// checks, so a session-wide planning reservation is unnecessary.
 	if stage != manualOrderStage || !marshal.ManualSafeguardsOptional {
@@ -141,8 +144,9 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 	stage, fromChat := strings.CutPrefix(stage, manualChatStagePrefix)
 	if fromChat {
 		// A chat order prepares the review; only the owner's a opens a browser.
-		ctx = withoutBrowser(ctx)
+		ctx = context.WithValue(withoutBrowser(ctx), commandSourceKey{}, commandSourceChat)
 	}
+	ctx = app.WithManualPlanningSource(ctx, sourceOfContext(ctx))
 	switch stage {
 	case "goal", "plan", "architecture", "tasks", manualOrderStage:
 	default:
@@ -287,7 +291,7 @@ func (w *Workspace) submitManualPlanning(ctx context.Context, e app.CommandEnvel
 	defer cancel()
 	stop := context.AfterFunc(ctx, ownerStop(ctx, cancel))
 	defer stop()
-	op := control.ManualPlanning{Stage: stage, Text: text}
+	op := control.ManualPlanning{Stage: stage, Text: text, Source: sourceOfContext(ctx)}
 	if len(taskDigest) != 0 {
 		op.TaskDigest = taskDigest[0]
 	}
@@ -309,6 +313,7 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ctx = w.workers.bind(ctx)
+	ctx = context.WithValue(ctx, commandSourceKey{}, op.Source)
 	expected := model.GoalContract{Revision: c.ExpectedRevision, SessionID: c.SessionID, ProjectID: c.ProjectID}
 	if c.ExpectedRevision > 0 {
 		expected.ID = c.TargetID
@@ -665,13 +670,18 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 // choice starts now, briefed for it, and a chat that was already running
 // restarts with the new mode's briefing. It runs off the caller's loop.
 func (w *Workspace) workModeChanged(mode string) {
+	ready := make(chan struct{})
+	w.chatBinding.mu.Lock()
+	w.chatBinding.modeReady = ready
+	w.chatBinding.mu.Unlock()
 	w.mu.Lock()
 	w.boardSettings.workMode, w.boardSettings.chooseWorkMode = mode, false
 	w.boardSettings.generation++
 	w.manualModeSeen.Store(mode == string(marshal.WorkModeManual))
 	w.mu.Unlock()
 	w.requestRepaint()
-	w.startBackground(context.Background(), func(ctx context.Context) {
+	if !w.startBackground(context.Background(), func(ctx context.Context) {
+		defer close(ready)
 		// Only a chat that ran before the change is restarted; the held
 		// launch released below already starts with the new briefing. The
 		// chat is looked at under the launch lock, so a launch in flight
@@ -683,7 +693,9 @@ func (w *Workspace) workModeChanged(mode string) {
 		if tmuxLive || nativeLive {
 			w.rebriefMarshalChatForMode(ctx, mode, tmuxLive)
 		}
-	})
+	}) {
+		close(ready)
+	}
 }
 
 // liveMarshalChat reports a provider-terminal chat whose pane may still run

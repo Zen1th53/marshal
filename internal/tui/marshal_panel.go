@@ -80,7 +80,7 @@ func marshalSection(s UIState, th *Theme, cols int) []string {
 	}
 	out := []string{PadCell(fmt.Sprintf(" %s  %s",
 		th.Colorize(th.Bold, "Marshal"),
-		th.Colorize(th.Muted, fmt.Sprintf("%s · %s", p.RunID, p.State))), cols)}
+		th.Colorize(th.Muted, fmt.Sprintf("%s · %s", shortRunID(p.RunID), p.State))), cols)}
 	out = append(out, PadCell("   "+marshalBudgetText(p), cols))
 	for _, t := range p.Tasks {
 		glyph, color := marshalTaskGlyph(th, t.State)

@@ -71,6 +71,7 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 		}
 		cursor := control.Cursor{}
 		completed := ""
+		var announcedGoal model.GoalContract
 		for ctx.Err() == nil {
 			sub, err := client.Subscribe(ctx, cursor)
 			if err != nil {
@@ -101,6 +102,10 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 						w.mu.Unlock()
 						if snapshot.ActiveGoal.Confirmation.Settled() {
 							w.offerDeferredArchitecture()
+							if goal := snapshot.ActiveGoal; event.TargetID == "goal" && (goal.ID != announcedGoal.ID || goal.Revision != announcedGoal.Revision) {
+								announcedGoal = goal
+								w.autoGoalConfirmed(ctx, goal)
+							}
 						}
 						w.requestRepaint()
 					}

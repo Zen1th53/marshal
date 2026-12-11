@@ -55,7 +55,7 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal cancel <task>                 Cancel an escalated task
   /marshal resume                  Continue a run that stopped or was interrupted
   /marshal stop                    Stop the running run; its state is kept
-  /marshal model <` + marshalProviderUsage + `>  Switch the Marshal and remember the provider for this project
+  /marshal model [` + marshalProviderUsage + `]  Show model settings or switch the Marshal provider
   /marshal import <TASK-id> <check>  Review a finished CLI task through normal approval and merge
     Check is the raw text after TASK-id, with its quotes and spacing preserved.
   /marshal settings [key value]    Show the settings catalogue, defaults, edition locks and applies boundaries; set one key`
@@ -448,6 +448,11 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 	}
 
 	switch sub {
+	case "plan":
+		if editionExtreme {
+			return w.startAutoGoalPlanning(ctx, strings.Join(args[1:], " "))
+		}
+		return w.marshalStart(ctx, strings.Join(args, " "))
 	case "architecture":
 		if len(args) == 2 && args[1] == "draft" {
 			return w.marshalArchitecture(context.WithValue(ctx, architectureDraftKey{}, true), "", "")
@@ -484,6 +489,9 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		status, err := w.marshalStatus(ctx)
 		return w.decorateMarshalStatus(ctx, status), err
 	case "model":
+		if len(args) == 1 {
+			return h.renderModelSelections(ctx)
+		}
 		return w.marshalSetModel(ctx, args[1:])
 	case "approve":
 		return w.marshalApprove(ctx)
@@ -579,34 +587,16 @@ func (w *Workspace) currentMarshalRoleBriefing(ctx context.Context, provider str
 	return w.marshalRoleBriefing(ctx, provider, settings)
 }
 
-func (w *Workspace) marshalRoleBriefing(ctx context.Context, provider string, settings marshal.Settings) (string, error) {
+func (w *Workspace) marshalRoleBriefing(_ context.Context, provider string, settings marshal.Settings) (string, error) {
 	var workers []string
 	if settings.EffectiveWorkMode() != marshal.WorkModeManual {
-		w.mu.RLock()
-		rt := w.runtime
-		w.mu.RUnlock()
-		authUnavailable := w.v2AuthUnavailable()
-		found, failed := rt.EnsurePlannerWorkers(ctx, provider, settings)
-		for _, worker := range found {
-			if authUnavailable[worker] == "" {
+		for _, worker := range app.MarshalWorkers(provider) {
+			if settings.ProviderEnabled(worker) {
 				workers = append(workers, worker)
 			}
 		}
-		if len(workers) == 0 {
-			return marshalRoleBriefingNoWorker(failed, settings)
-		}
 	}
 	return marshalRoleBriefing(workers, settings)
-}
-
-// marshalRoleBriefingNoWorker is the briefing when Marshal could verify no
-// worker itself: the planner asks one plain question with the keys to answer.
-func marshalRoleBriefingNoWorker(failed []string, settings marshal.Settings) (string, error) {
-	brief, err := marshalRoleBriefing(nil, settings)
-	if err != nil || len(failed) == 0 {
-		return brief, err
-	}
-	return strings.Replace(brief, noWorkerLine, noWorkerLine+"  What Marshal already tried: "+strings.Join(failed, "; ")+". Ask the owner exactly one question: which installed tool should build (they sign in to it first if it says not signed in; they can also run /harness verify <provider> <model>). Do not hold the plan for anything else.\n", 1), nil
 }
 
 // marshalOwnerTreeLine keeps the Marshal's own look at the project from
@@ -628,7 +618,7 @@ func scopeRefusedFile(reason string) string {
 	return file
 }
 
-const noWorkerLine = "- No worker is ready for assignments. Continue requirements and architecture planning. Ask the owner to set up a worker. The owner can verify one with /harness verify <provider> <model> and reopen the Marshal chat to refresh the list.\n"
+const noWorkerLine = "- No installed, enabled worker was found at startup. Continue requirements and architecture planning. Honour an explicit worker choice in the goal; the runtime reports the reason and recovery step if it cannot be used.\n"
 
 func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, error) {
 	protocol, err := constitution.MarshalProtocol()
@@ -651,10 +641,10 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 	}
 	workerList := noWorkerLine
 	if len(workers) != 0 {
-		workerList = "- Workers you may assign tasks to: " + strings.Join(workers, ", ") + ".\n"
+		workerList = "- Installed, enabled worker candidates: " + strings.Join(workers, ", ") + ". Honour a worker the owner names in the goal. The runtime checks that choice when it prepares the tasks and reports the actual cause and recovery step if verification fails.\n"
 	}
 	runAuthority := marshalRunAuthorityInstructions(settings)
-	instructions := "Each task may add \"instructions\" (purpose, approach, steps, what to leave alone), \"expected_output\" and \"control\" (\"strict\" or \"free\"). A strict task must carry instructions and its worker is held to them exactly; a free task's worker chooses its own approach within the task's files."
+	instructions := "Each task may add optional string fields \"model\" and \"effort\" for its worker choice. Each task may also add \"instructions\" (purpose, approach, steps, what to leave alone), \"expected_output\" and \"control\" (\"strict\" or \"free\"). A strict task must carry instructions and its worker is held to them exactly; a free task's worker chooses its own approach within the task's files."
 	if settings.EffectiveControl() == marshal.ControlStrict {
 		instructions += " Control is strict for this run: every task is strict and must carry instructions."
 	}
@@ -1697,6 +1687,9 @@ func (w *Workspace) marshalStart(ctx context.Context, goal string) (string, erro
 		return "", err
 	} else if manual {
 		return "", errors.New("use /marshal plan to draft requirements and design in Manual mode")
+	}
+	if editionExtreme {
+		return w.startAutoGoalPlanning(ctx, goal)
 	}
 	m := w.marshalSession()
 	runCtx, holderID, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{
@@ -3014,7 +3007,6 @@ func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, e
 			if len(added) > 0 {
 				reply = strings.TrimSpace(reply + " Your reason named files, so " + task + " may now also change exactly: " + strings.Join(added, ", ") + ". To take one back: /marshal files " + task + " -" + added[0] + ".")
 			}
-			reply = w.rebuildAfterChatReturn(ctx, service, runID, task, reply)
 		}
 		return reply, err
 	}
@@ -3440,7 +3432,11 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 		}
 	}
 	if receipt.State == "queued" {
-		return fmt.Sprintf("Your command is queued (%s) and waits for the run's current work (%s).", receipt.ID, service.ActiveExecution(runID)), nil
+		message := fmt.Sprintf("Your command is queued (%s) and waits for the run's current work (%s).", receipt.ID, service.ActiveExecution(runID))
+		if receipt.Operation == "return" && record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+			message += " " + queuedManualReturnHint(sourceOfContext(ctx), runID, input.TaskID)
+		}
+		return message, nil
 	}
 	if receipt.State == "applied" {
 		switch receipt.Operation {
@@ -3448,9 +3444,11 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 			if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 				message := fmt.Sprintf("Task %s was returned in run %s.", input.TaskID, runID)
 				if run, err := service.Snapshot(ctx, runID); err == nil && run.Pause != nil {
-					return message + " " + strings.Join(run.Pause.Resolutions, " "), nil
+					message += " " + strings.Join(run.Pause.Resolutions, " ")
+				} else {
+					message += " Use /marshal build " + runID + "/" + input.TaskID + " when ready."
 				}
-				return message + " Use /marshal build " + runID + "/" + input.TaskID + " when ready.", nil
+				return w.rebuildAfterChatReturn(ctx, service, runID, input.TaskID, message), nil
 			}
 		case "retry":
 			if p := record.Value.Pause; p != nil && p.Code == marshal.CodeHandInNotRecorded && p.TaskID == input.TaskID {

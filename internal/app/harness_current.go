@@ -21,6 +21,14 @@ import (
 // a reason for work to stop. The probe still runs the real CLI and records
 // evidence, so nothing is trusted that was not just observed.
 func (r *Runtime) currentHarnessProfile(ctx context.Context, provider string) (*model.HarnessProfile, string, error) {
+	profile, installed, err := r.currentHarnessProfileForModel(ctx, provider, "", false)
+	if err != nil && installed != "" {
+		return nil, installed, fmt.Errorf("%w: verified harness profile required for %s; Marshal tried to verify %s %s itself and it failed (%v); fix that, or run /harness verify %s <model> to retry", model.ErrUnavailable, provider, provider, installed, err, provider)
+	}
+	return profile, installed, err
+}
+
+func (r *Runtime) currentHarnessProfileForModel(ctx context.Context, provider, modelName string, nativeAGY bool) (*model.HarnessProfile, string, error) {
 	installed := installedCLIVersion(ctx, provider)
 	if installed == "" {
 		return nil, "", fmt.Errorf("%w: %s is not installed or does not answer --version", model.ErrUnavailable, provider)
@@ -30,18 +38,27 @@ func (r *Runtime) currentHarnessProfile(ctx context.Context, provider string) (*
 		return nil, installed, err
 	}
 	if profile != nil && strings.TrimSpace(profile.DefaultModel) != "" && strings.TrimSpace(profile.ProbeEvidenceID) != "" &&
-		harness.AssessGovernance(*profile, installed, time.Now().UTC()).State == constitution.GovernanceVerified {
+		(modelName == "" || slices.Contains(profile.SupportedModels, modelName)) &&
+		r.ProviderCheckSnapshot(provider).Auth.Status != AuthStatusNotSignedIn &&
+		((nativeAGY && profile.InstalledVersion == installed && profile.IsFresh(time.Now().UTC())) ||
+			(!nativeAGY && harness.AssessGovernance(*profile, installed, time.Now().UTC()).State == constitution.GovernanceVerified)) {
 		return profile, installed, nil
 	}
-	modelName := ""
-	if profile != nil && profile.InstalledVersion == installed {
+	if modelName == "" && profile != nil && profile.InstalledVersion == installed {
 		modelName = strings.TrimSpace(profile.DefaultModel) // expired only: keep the same model
 	}
-	fresh, err := r.VerifyMarshalWorker(ctx, provider, modelName)
-	if err != nil {
-		return nil, installed, fmt.Errorf("%w: verified harness profile required for %s; Marshal tried to verify %s %s itself and it failed (%v); fix that, or run /harness verify %s <model> to retry", model.ErrUnavailable, provider, provider, installed, err, provider)
+	verify := r.VerifyMarshalWorker
+	if nativeAGY {
+		verify = func(ctx context.Context, _ string, modelName string) (model.HarnessProfile, error) {
+			return r.VerifyNativeAgyWorker(ctx, modelName)
+		}
 	}
-	return &fresh, installedCLIVersion(ctx, provider), nil
+	fresh, err := verify(ctx, provider, modelName)
+	if err != nil {
+		return nil, installed, err
+	}
+	r.noteProviderSessionSucceeded(provider)
+	return &fresh, fresh.InstalledVersion, nil
 }
 
 // currentVerifiedWorker reports whether provider has a current verified

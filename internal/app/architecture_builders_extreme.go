@@ -47,6 +47,9 @@ func (r *Runtime) architectureBuilders() func(context.Context) []architecturerev
 // An unreadable or unexposed limit is "limit unknown"; never estimated. The
 // percent left is rounded down, as the launch picker and vitals row show it.
 func builderLimitText(quotas []usage.Quota, provider string) string {
+	if provider == "opencode" {
+		return usage.LimitsNotReported
+	}
 	for _, quota := range quotas {
 		if quota.Provider != provider {
 			continue

@@ -65,7 +65,8 @@ func (s *Server) refreshFrameSettings(read *frameSettingsRead) {
 		_ = recover()
 		s.settingsReadMu.Lock()
 		defer s.settingsReadMu.Unlock()
-		if state != nil {
+		if state != nil && (state.Capabilities != nil || read.state == nil ||
+			state.ProjectID != read.state.ProjectID || state.Fence != read.state.Fence) {
 			read.state = state
 		}
 		close(read.done)

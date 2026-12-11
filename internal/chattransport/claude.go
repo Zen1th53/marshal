@@ -435,7 +435,11 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 		var out []Event
 		for _, b := range blocks(m.Content) {
 			if b.Type == "tool_result" {
-				out = append(out, Event{Kind: EventToolResult, ToolID: b.ToolUseID, Text: OneLine(resultText(b.Content), 160), IsError: b.IsError})
+				text := resultText(b.Content)
+				if !b.IsError {
+					text = OneLine(text, 160)
+				}
+				out = append(out, Event{Kind: EventToolResult, ToolID: b.ToolUseID, Text: text, IsError: b.IsError})
 			}
 		}
 		return out

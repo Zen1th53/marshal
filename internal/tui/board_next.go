@@ -241,7 +241,7 @@ func (w *Workspace) clearNext() {
 // handleNextKey is the card's keys on the Board, taken before the gate keys
 // while the card is open: n focuses the Marshal chat for the next goal (as m
 // does) and closes the card; d opens the Web Board and leaves the card up;
-// q is the normal quit (it asks first while work runs). The owner types the next goal; nothing auto-starts.
+// q asks before quitting. The owner types the next goal; nothing auto-starts.
 func (w *Workspace) handleNextKey(event KeyEvent) bool {
 	if w.currentNext() == nil {
 		return false

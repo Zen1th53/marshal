@@ -17,7 +17,11 @@ func (w *Workspace) observePlannerPaneError(pane, provider, frame string) {
 	c.mu.Unlock()
 	if changed {
 		if message != "" {
-			w.RecordActivity("The planner reported an error: " + message + " Fix the provider or switch planners (m).")
+			if line, _ := planningContextLine(message); line != "" {
+				w.RecordActivity(line)
+			} else {
+				w.RecordActivity("The planner reported an error: " + message + " Fix the provider or switch planners (m).")
+			}
 		}
 		w.requestRepaint()
 	}

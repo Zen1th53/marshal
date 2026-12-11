@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -20,7 +21,7 @@ import (
 // architectureReviewHooks connect the browser's Accept to this workspace.
 func (w *Workspace) architectureReviewHooks() app.ArchitectureReviewHooks {
 	return app.ArchitectureReviewHooks{
-		BeforeAccept: w.beforeBrowserAccept(), AcceptBlocked: w.browserAcceptBlocked(), Accepted: w.browserAccepted,
+		BeforeAccept: w.beforeBrowserAccept(), AcceptBlocked: w.browserAcceptBlocked(), AcceptedFrom: w.browserAcceptedFrom,
 		Forward: w.forwardArchitectureRequest, KnownSecrets: func() []string { return w.GetUIState().KnownSecrets },
 		BuilderLimits: w.architectureBuilderLimits, Changed: w.architectureReviewChanged,
 		FrameAncestors: w.webBoardOrigins,
@@ -42,6 +43,23 @@ func (w *Workspace) architectureBuilderLimits() map[string]string {
 // contract, when one was bound inside the Accept) is accepted, closes the
 // Architecture view and moves the run on without any key.
 func (w *Workspace) browserAccepted(state json.RawMessage) {
+	w.browserAcceptedFrom(state, architecturereview.AcceptSource{})
+}
+
+func architectureAcceptPlace(source architecturereview.AcceptSource) string {
+	switch {
+	case source.Board:
+		return "on the Board"
+	case source.WebOrigin != "":
+		return "on the Web Board at " + source.WebOrigin
+	case source.Chat:
+		return "in the chat"
+	default:
+		return "in the browser"
+	}
+}
+
+func (w *Workspace) browserAcceptedFrom(state json.RawMessage, source architecturereview.AcceptSource) {
 	manual, err := w.manualMode(context.Background())
 	if err != nil {
 		return
@@ -69,14 +87,10 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 	w.browserContract = nil
 	w.browserContractMu.Unlock()
 
-	// Where the owner pressed Accept: the Board's card or the page.
-	where := "in the browser"
-	if _, board := boardAccepts.LoadAndDelete(w); board {
-		where = "on the Board"
-	}
+	where := architectureAcceptPlace(source)
 	var b strings.Builder
 	if manual && (binding == nil || binding.Ref == "") {
-		w.manualBrowserAccepted(state)
+		w.manualBrowserAccepted(state, source)
 		return
 	}
 	if !manual {
@@ -276,6 +290,9 @@ func plainArchitectureError(err error) string {
 	if errors.Is(err, errArchitectureAwaitsSummary) {
 		return err.Error() + "."
 	}
+	if errors.Is(err, app.ErrArchitectureDraftTimeout) {
+		return err.Error()
+	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return "try again in a moment"
 	}
@@ -309,13 +326,13 @@ func architectureCause(err error) string {
 	return cause
 }
 
-func (w *Workspace) manualBrowserAccepted(_ json.RawMessage) {
+func (w *Workspace) manualBrowserAccepted(_ json.RawMessage, source architecturereview.AcceptSource) {
 	// Accepted: the Board's card for it goes away.
 	m := w.marshalSession()
 	m.mu.Lock()
 	m.manualArchitecture = nil
 	m.mu.Unlock()
-	w.RecordActivity("Architecture accepted. Use /marshal tasks to prepare tasks.")
+	w.RecordActivity("Architecture accepted " + architectureAcceptPlace(source) + ".")
 	w.wakeArch()
 	w.requestRepaint()
 }

@@ -189,26 +189,61 @@ func CheckFailedAction(taskID string) string {
 	return "fix it (/marshal build " + taskID + "), change the check (/marshal edit " + taskID + " check …) or drop it"
 }
 
-// CheckMergeNote says what a merge does when the check did not run on the
-// result although the task has one: the merge runs it again and refuses if it
-// fails. It is empty when the check ran or the task has none.
-func (t Task) CheckMergeNote() string {
-	if state, reason := t.CheckStatus(); state != OwnerCheckNotRun || reason == "no check set" {
+// CheckNotRunAction recommends the next way to get a verdict on the result.
+func (t Task) CheckNotRunAction() string {
+	state, reason := t.CheckStatus()
+	if state != OwnerCheckNotRun {
 		return ""
 	}
-	return "/marshal merge runs the check again and refuses if it fails"
+	edit := " (/marshal edit " + t.PlanTaskID + " check …)"
+	retry := edit
+	if !ManualSafeguardsOptional {
+		edit = " (/marshal amend <reason>)"
+		retry = ""
+	}
+	switch {
+	case reason == "no check set":
+		return "set a check" + edit
+	case reason == "checks skipped (--skip-tests)":
+		return "run the skipped check" + retry
+	case reason == "no result recorded" || reason == "it did not run on this result":
+		return "run the check on this result" + retry
+	case strings.HasPrefix(reason, "check timed out"):
+		return "use a faster check" + edit
+	case strings.HasPrefix(reason, "check output too large"):
+		return "reduce the check output" + edit
+	case strings.Contains(reason, "changed the tested source"):
+		return "use a check that leaves the source unchanged" + edit
+	case strings.Contains(reason, "is not a command"), strings.Contains(reason, "was not found (exit 127)"):
+		return "make the command available or change the check" + edit
+	case strings.Contains(reason, "runner") && strings.Contains(reason, "unavailable"):
+		return "restore the check runner and retry" + retry
+	case strings.HasPrefix(reason, "prepare check checkout"):
+		return "fix the checkout error and retry" + retry
+	default:
+		return "resolve the reported error and retry the check" + retry
+	}
 }
 
-// CheckMergeRefusedLine is the one line for a hand-in whose check did not run
-// for a reason that does not go away by itself (a word that is not a command):
-// a merge runs the same check and refuses, so it is not offered for merge. It
-// is empty otherwise.
+// CheckNotRunLine reports the cause and next step for a missing check verdict.
+func (t Task) CheckNotRunLine() string {
+	if action := t.CheckNotRunAction(); action != "" {
+		return t.PlanTaskID + ": " + t.CheckLine() + " — " + action
+	}
+	return ""
+}
+
+// CheckMergeRefusedLine identifies a recorded check execution problem that
+// should be addressed before offering a merge.
 func (t Task) CheckMergeRefusedLine() string {
-	state, reason := t.CheckStatus()
-	if state != OwnerCheckNotRun || !strings.Contains(reason, "is not a command") && !strings.Contains(reason, "was not found (exit 127)") {
+	if t.OwnerCheckOutcome() != OwnerCheckNotRun {
 		return ""
 	}
-	return t.PlanTaskID + ": " + t.CheckLine() + " — not offered for merge: change the check (/marshal edit " + t.PlanTaskID + " check …) or drop it"
+	switch _, reason := t.CheckStatus(); reason {
+	case "no check set", "checks skipped (--skip-tests)", "no result recorded", "it did not run on this result":
+		return ""
+	}
+	return t.CheckNotRunLine()
 }
 
 // DoesNotCompileAction says what the owner does with a hand-in that does not

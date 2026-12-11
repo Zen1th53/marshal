@@ -81,6 +81,9 @@ func (r *Runtime) executeProcess05Codex(ctx context.Context, task execution.Task
 			effort = preference.Effort
 		}
 	}
+	if selected := process05WorkerEffort(ctx, task); selected != "" {
+		effort = selected
+	}
 	egressRunID, err := model.NewID("RUN-EGRESS-")
 	if err != nil {
 		return execution.TaskResult{TaskID: task.TaskID}, err

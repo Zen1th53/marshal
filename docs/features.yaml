@@ -663,7 +663,7 @@ features:
         anchor: 'What: "memory: review queue"'
         kind: view
       - routeOrCommand: a
-        anchor: 'What: "memory: a keeps or confirms an item, r rejects it, i shows its evidence"'
+        anchor: 'What: "memory: a keep/confirm, r reject candidates only, i evidence"'
         kind: control
 
   - id: memory-owner-confirm
@@ -671,8 +671,8 @@ features:
     name: Owner confirm, edit, reject and tombstone of project memory, with categories and contract churn notices
     editions: [default, governed]
     sources:
-      - internal/tui/board_keymap.go
       - internal/tui/memory_view_live.go
+      - internal/tui/board_keymap.go
       - internal/tui/webboard_memory.go
       - internal/model/memory_category.go
       - internal/store/memory_owner.go
@@ -728,9 +728,15 @@ features:
         anchor: 'function memoryConfirm('
         kind: control
     tui:
-      - routeOrCommand: a
-        anchor: 'What: "memory: a keeps or confirms an item, r rejects it, i shows its evidence"'
+      - routeOrCommand: Enter
+        anchor: 'w.confirmMemory(*shown)'
         kind: control
+      - routeOrCommand: a
+        anchor: 'w.openMemoryConfirm(confirmItem)'
+        kind: control
+      - routeOrCommand: a
+        anchor: 'func memoryConfirmLines('
+        kind: view
 
   - id: web-memory-tab
     status: unknown
@@ -881,7 +887,7 @@ features:
 
   - id: F25
     status: unknown
-    name: Requirements card review, line editing and confirmation
+    name: Requirements card review, line editing and shared chat or Board confirmation
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
@@ -896,6 +902,9 @@ features:
         anchor: '$("card-lines").appendChild(el("dt", "", l.label || l.key || ""));'
         kind: control
     tui:
+      - routeOrCommand: y then Enter
+        anchor: 'key("y") + ", then ⏎ confirms all'
+        kind: control
       - routeOrCommand: e
         anchor: 'return w.handleRequirementsKey(event)'
         kind: control
@@ -1029,15 +1038,21 @@ features:
       - routeOrCommand: /marshal chat
         anchor: 'case "chat":'
         kind: control
+      - routeOrCommand: /marshal chat
+        anchor: 'Each task may add optional string fields'
+        kind: view
 
   - id: TUI-CMD-marshal-architecture
     status: unknown
-    name: Draft sourced lifecycles, review compound architecture with revision styling and navigation to nested parts, and open the first supplied CLI proposal without a model for English, with detailed opening errors when state-folder permissions cannot be repaired
+    name: Draft sourced lifecycles and build-tag editions, review compound architecture with revision styling and navigation to nested parts, and open the first supplied CLI proposal without a model for English, with draft timeout and state-folder permission errors
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
       - internal/tui/marshal_architecture.go
       - internal/app/marshal_architecture.go
+      - internal/app/architecture_build_tags.go
+      - internal/app/architecture_server.go
+      - internal/archtree/go_headers.go
       - internal/architecturecodec/roomy.go
       - internal/architecturereview/review.html
       - internal/architecturereview/server.go
@@ -1068,6 +1083,9 @@ features:
       - routeOrCommand: /marshal architecture
         anchor: 'case "architecture":'
         kind: control
+      - routeOrCommand: /marshal architecture draft
+        anchor: 'args[1] == "draft"'
+        kind: view
 
   - id: architecture-diagram-pointer-controls
     status: partial
@@ -1093,6 +1111,15 @@ features:
       - routeOrCommand: "#architecture"
         anchor: 'function awViewport(scroll, svg, key, width, height, label)'
         kind: control
+      - routeOrCommand: "#architecture"
+        anchor: 'id="aw-all-edges"'
+        kind: control
+      - routeOrCommand: "#architecture"
+        anchor: 'id="aw-mode"'
+        kind: control
+      - routeOrCommand: "#architecture"
+        anchor: 'id="aw-access-legend"'
+        kind: view
     tui:
       - routeOrCommand: w → Architecture
         anchor: 'srv.ConfigureArchitecture('
@@ -1100,12 +1127,14 @@ features:
 
   - id: TUI-CMD-marshal-web
     status: unknown
-    name: Open the Web Board on a fresh one-use loopback link
+    name: Open or copy a fresh one-use loopback Web Board link
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
       - internal/webboard/page/app.js
+      - internal/webboard/server.go
       - internal/tui/webboard.go
+      - internal/tui/board_answer.go
     tests:
       - internal/webboard.TestStartBindsLoopbackWithStrongToken
       - internal/webboard.TestLinkReplayRefusedUntilOwnerRecovers
@@ -1113,12 +1142,21 @@ features:
     docs:
       - docs/board-and-keys.md
     web:
+      - routeOrCommand: GET /?t=…
+        anchor: 'w.WriteHeader(http.StatusGone)'
+        kind: view
+      - routeOrCommand: "#home"
+        anchor: 'used ? "link already used" : ""'
+        kind: view
       - routeOrCommand: "#home"
         anchor: 'function spendLink(next)'
         kind: control
     tui:
       - routeOrCommand: /marshal web
         anchor: 'case "web":'
+        kind: control
+      - routeOrCommand: /marshal web copy
+        anchor: 'return w.marshalWebCopy()'
         kind: control
 
   - id: TUI-CMD-marshal-draft-discard
@@ -1182,7 +1220,7 @@ features:
 
   - id: TUI-CMD-marshal-model
     status: unknown
-    name: Switch the Marshal chat provider and persist for the project
+    name: Show model and effort settings or switch the Marshal chat provider
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -1329,12 +1367,17 @@ features:
     sources:
       - internal/tui/commands_marshal.go
       - internal/app/marshal_run_commands.go
+      - internal/tui/webboard_commands.go
+      - internal/webboard/page/app.js
     tests:
       - internal/app.TestRunCommandsUseSingleWriter
       - internal/app.TestTaskActionEligibilityMatrix
     docs:
       - docs/board-and-keys.md
-    web: []
+    web:
+      - routeOrCommand: "#work"
+        anchor: 'provider.placeholder = "Provider [model] [effort]"'
+        kind: control
     tui:
       - routeOrCommand: /marshal reassign
         anchor: 'case "reassign":'
@@ -1711,6 +1754,9 @@ features:
     web:
       - routeOrCommand: "#home"
         anchor: 'id="say-text"'
+        kind: control
+      - routeOrCommand: "#home"
+        anchor: 'id="home-goal"'
         kind: control
     tui:
       - routeOrCommand: /goal
@@ -2119,6 +2165,9 @@ features:
       - routeOrCommand: s
         anchor: 'w.openSay()'
         kind: control
+      - routeOrCommand: q
+        anchor: 'w.requestQuitKey(ctx, event)'
+        kind: control
 
   - id: TUI-KEY-first-run-prompts
     status: unknown
@@ -2188,6 +2237,9 @@ features:
         anchor: 'screenKey(f, "ctrl+x")'
         kind: control
     tui:
+      - routeOrCommand: a
+        anchor: 'open the architecture summary or browser review'
+        kind: view
       - routeOrCommand: m
         anchor: 'ID: "marshal.pick"'
         kind: control
@@ -2228,6 +2280,7 @@ features:
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
+      - internal/tui/marshal_architecture.go
       - internal/webboard/page/app.js
       - internal/tui/marshal_dockstrip.go
     tests:
@@ -2240,6 +2293,21 @@ features:
         anchor: 'function renderHome(f)'
         kind: view
     tui:
+      - routeOrCommand: a (architecture acceptance)
+        anchor: 'w.openDecisionFocusOn(focusDecision, d.key)'
+        kind: control
+      - routeOrCommand: F11 then y
+        anchor: 'F11 to the Board, then '
+        kind: view
+      - routeOrCommand: F11 then r
+        anchor: 'F11 to the Board, then r for Run'
+        kind: view
+      - routeOrCommand: y (retry delivery)
+        anchor: 'w.actOnPause(ctx, z)'
+        kind: control
+      - routeOrCommand: Now
+        anchor: 'func homeNow('
+        kind: view
       - routeOrCommand: "1"
         anchor: 'func renderHome('
         kind: view
@@ -2286,7 +2354,7 @@ features:
   # ---- TUI cards and overlays ------------------------------------------------
   - id: TUI-CARD-paused
     status: unknown
-    name: Paused run cards (quota, auth, orphan, timeout, lease, interrupted, stalled, stopped, new_plan)
+    name: Paused run cards and scrollable final-check reasons
     editions: [default, governed]
     sources:
       - internal/tui/boardv2_cards_paused.go
@@ -2308,11 +2376,20 @@ features:
       - routeOrCommand: y
         anchor: 'func (w *Workspace) v2PauseNow('
         kind: control
+      - routeOrCommand: o (open the paused card, then ↑ and ↓ to scroll)
+        anchor: 'c.Cause = cleanBoard(app.RedactApprovalText(run.Pause.Reason))'
+        kind: view
+      - routeOrCommand: n then Enter (record acceptance of the N/A assessments)
+        anchor: 'Key: "n", Label: "accept the N/A assessments (delivery stays paused)"'
+        kind: control
+      - routeOrCommand: Enter (retry delivery)
+        anchor: 'if stop.retryDelivery {'
+        kind: control
 
   - id: TUI-CARD-decision-architecture
     status: unknown
-    name: Architecture decision card with owner acceptance and browser review
-    editions: [default]
+    name: Architecture decision card with terminal acceptance and browser review
+    editions: [default, governed]
     sources:
       - internal/tui/boardv2_cards_keys.go
       - internal/tui/boardv2_cards_decision.go
@@ -2333,14 +2410,15 @@ features:
         anchor: 'w.openArchitectureGate(d.gate)'
         kind: control
       - routeOrCommand: Enter
-        anchor: 'w.memoryAnswer(acceptArchitectureAsk, false)'
+        anchor: 'w.acceptArchitectureHere(d.gate, shown)'
         kind: control
 
   - id: TUI-CARD-decision-web-only
     status: unknown
-    name: Bound terminal rendering and actions for plan, inbox, guard, what-next, ask and goal-change cards
+    name: Bound terminal actions for decision cards, including task reassignment
     editions: [default, governed]
     sources:
+      - internal/tui/board_decisions_view.go
       - internal/tui/boardv2_cards_owner.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_cards_decision.go
@@ -2352,7 +2430,13 @@ features:
       - routeOrCommand: "#home"
         anchor: 'function renderCard(f)'
         kind: control
-    tui: []
+      - routeOrCommand: "#home"
+        anchor: 'step.text && !step.textOptional && !text'
+        kind: control
+    tui:
+      - routeOrCommand: a then Enter (confirm reassignment on the focused decision card)
+        anchor: 'w.inboxView.Prompt()'
+        kind: control
 
   - id: TUI-CARD-unreachable-inspector
     status: unknown
@@ -2397,6 +2481,9 @@ features:
       - routeOrCommand: m
         anchor: 'func (w *Workspace) openMarshalPicker('
         kind: control
+      - routeOrCommand: m (provider limits)
+        anchor: 'figure = usage.LimitsNotReported'
+        kind: view
 
   # ---- TUI popups and prompts ------------------------------------------------
   - id: TUI-POPUP-permissions
@@ -2635,6 +2722,7 @@ features:
       - internal/store/work_mode.go
       - internal/store/web_settings.go
       - internal/tui/commands_marshal.go
+      - internal/tui/marshal_run_authority_extreme.go
       - internal/tui/webboard_settings.go
       - internal/tui/board_home.go
       - internal/webboard/page/app.js
@@ -2669,6 +2757,9 @@ features:
       - routeOrCommand: Home a / m on a new project
         anchor: 'func (w *Workspace) marshalSettings('
         kind: control
+      - routeOrCommand: /marshal plan in Auto
+        anchor: 'return w.startAutoGoalPlanning('
+        kind: view
 
   - id: manual-planning-plan
     status: partial
@@ -2828,7 +2919,7 @@ features:
       - docs/board-and-keys.md#manual-planning-controls
     web:
       - routeOrCommand: "#home"
-        anchor: 'Generate tasks'
+        anchor: 'Prepare tasks'
         kind: control
     tui:
       - routeOrCommand: /marshal tasks
@@ -2853,6 +2944,9 @@ features:
     web:
       - routeOrCommand: "#home"
         anchor: '"manual/close": "Deliver run"'
+        kind: control
+      - routeOrCommand: "#home"
+        anchor: '"manual/build": "Build " + task + buildWorker'
         kind: control
     tui:
       - routeOrCommand: /marshal build
@@ -3267,11 +3361,13 @@ features:
 
   - id: architecture-owner-accept
     status: unknown
-    name: Owner-only acceptance from the browser review, with Logic and Hybrid inspection
+    name: Owner-only architecture acceptance from the terminal or browser review, with Logic and Hybrid inspection
     editions: [default]
     sources:
+      - internal/tui/board_home.go
       - internal/tui/boardv2_cards_keys.go
       - internal/tui/marshal_architecture.go
+      - internal/tui/marshal_draft_reject.go
       - internal/tui/proposal_mcp_extreme.go
       - internal/tui/boardv2_cards_decision.go
       - internal/webboard/architecture.go
@@ -3304,8 +3400,11 @@ features:
         kind: control
     tui:
       - routeOrCommand: a
-        anchor: 'w.openArchitectureGate(d.gate)'
+        anchor: 'w.marshalArchitecture(ctx, "", "")'
         kind: control
+      - routeOrCommand: Home a, then Enter
+        anchor: 'opens the summary · Enter accepts'
+        kind: view
 
   - id: permission-decision-authority
     status: unknown
@@ -4459,6 +4558,7 @@ features:
     name: Browser-native provider terminal operations (quit, pane attach, provider CLI trust/TTY prompts)
     editions: [default, governed]
     sources:
+      - internal/tui/quit_ask.go
       - internal/tui/board_home.go
       - internal/tui/webboard_act.go
       - internal/tui/tmux_native.go
@@ -4467,7 +4567,7 @@ features:
     web: []
     tui:
       - routeOrCommand: q
-        anchor: 'w.requestQuitKey(ctx, event)'
+        anchor: 'Quit Marshal? ⏎ quits (ready in a moment)'
         kind: control
 
   - id: L11
@@ -4758,9 +4858,6 @@ pending:
   - id: TUI-CMD-marshal-retry
     missing: web
     source: internal/tui/commands_marshal.go
-  - id: TUI-CMD-marshal-reassign
-    missing: web
-    source: internal/tui/commands_marshal.go
   - id: TUI-CMD-marshal-cancel
     missing: web
     source: internal/tui/commands_marshal.go
@@ -4881,9 +4978,6 @@ pending:
   - id: TUI-KEY-task-diff-D
     missing: both
     source: internal/tui/board_task_diff.go
-  - id: TUI-CARD-decision-web-only
-    missing: tui
-    source: internal/tui/boardv2_cards_owner.go
   - id: TUI-CARD-unreachable-inspector
     missing: tui
     source: internal/tui/board_live.go

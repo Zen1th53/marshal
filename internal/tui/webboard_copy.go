@@ -42,9 +42,7 @@ func (w *Workspace) marshalWebCopy() (string, error) {
 	}
 	sure, err := w.copyBoardLink(url)
 	if err != nil {
-		// Shown as /marshal web shows it with no display: the link and
-		// what it can do.
-		return url + " · Could not reach the clipboard: open this link in a browser on this computer. It works once and can act for you; keep it private.", nil
+		return webLinkReply(url, "Could not reach the clipboard."), nil
 	}
 	if !sure {
 		return "Sent a new Web Board link to your terminal's clipboard. If paste finds nothing, run /marshal web to see it (in tmux, set-clipboard must be on).", nil

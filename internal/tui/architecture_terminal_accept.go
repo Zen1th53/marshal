@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -12,29 +11,15 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-// The owner's Accept of the architecture, given on the Board's architecture
-// card (o, then Enter, and Enter again a moment later). It is the browser's Accept, not a copy of it:
-// the review page's own approve action runs in process
-// (ArchitectureReviewSession.Accept), so the same checks refuse it, the same
-// hooks record the owner's instruction for the pending project contract and
-// apply it, and the same approval is saved. Only an owner key reaches it: no
-// slash command, Marshal proposal or file does.
-
-// architectureAccepting is the footer while the terminal Accept runs.
+// The terminal Accept runs the review's approval action with its validation
+// and persisted owner instruction, bound to the summary shown on the Board.
 const architectureAccepting = "Accepting the architecture…"
+const acceptArchitectureAsk = "accept this architecture"
+const architecturePreparing = "The review is being prepared."
 
-// architectureNotShown answers Enter on an architecture card with no review
-// open: there is nothing shown to accept.
-const architectureNotShown = "No architecture review is open, so nothing here can be accepted yet: press a to open it, read it, then press Enter, and Enter again a moment later."
+const architectureNotShown = "Review the architecture summary on the Board before pressing Enter to accept."
 
-// architecturePreparing answers Enter on an architecture card whose review
-// is still being prepared: nothing was accepted, and the card says when
-// Enter accepts.
-const architecturePreparing = "The architecture review is being prepared, so nothing was accepted yet. The card changes by itself when it is ready: then press Enter, and Enter again a moment later."
-
-// errArchitectureNotShown refuses an Accept that was not armed on an open
-// review.
-var errArchitectureNotShown = errors.New("no architecture review was open when you pressed Enter, so nothing was accepted; press a to open it, then Enter, and Enter again a moment later")
+var errArchitectureNotShown = errors.New("the architecture summary was not shown")
 
 // architectureSessionAccept runs the review's own Accept, bound to shown
 // when the owner armed it on an open review; tests replace it.
@@ -75,7 +60,7 @@ type armedArchitecture struct {
 }
 
 // liveArchitectureReview is the live review for gate g, nil when none is
-// open: only then can Enter on its card arm the Accept. It is read, never
+// open: only then can the summary offer Enter to accept. It is read, never
 // made, and cheap enough for every paint of the card.
 func (w *Workspace) liveArchitectureReview(g ownerGate) *app.ArchitectureReviewSession {
 	w.mu.RLock()
@@ -93,9 +78,8 @@ func (w *Workspace) liveArchitectureReview(g ownerGate) *app.ArchitectureReviewS
 	return s
 }
 
-// armArchitecture captures what the open review for gate g shows now, nil
-// when none is open: the second Enter accepts exactly that, and a revision
-// or builder change in between is refused rather than accepted unseen.
+// armArchitecture captures the open review for the terminal summary. Enter
+// accepts that view, and a subsequent revision or builder change is refused.
 func (w *Workspace) armArchitecture(g ownerGate) *armedArchitecture {
 	s := w.liveArchitectureReview(g)
 	if s == nil {
@@ -108,10 +92,6 @@ func (w *Workspace) armArchitecture(g ownerGate) *armedArchitecture {
 	return &armedArchitecture{session: s, shown: shown}
 }
 
-// boardAccepts marks a workspace whose next saved Accept came from the
-// Board, so browserAccepted names where the owner accepted.
-var boardAccepts sync.Map
-
 // noBrowserCtxKey marks a context whose architecture review is prepared
 // without opening any browser.
 type noBrowserCtxKey struct{}
@@ -123,7 +103,7 @@ func withoutBrowser(ctx context.Context) context.Context {
 // architectureBrowserWanted reports whether a review prepared under ctx for
 // occurrence may open the browser: only for the owner's own key or command.
 // The Marshal's request (an occurrence, or a proposal it made) only prepares
-// the review; the owner opens it with a or accepts it with o.
+// the review; the owner opens it in the browser or accepts its summary.
 func architectureBrowserWanted(ctx context.Context, occurrence string) bool {
 	if occurrence != "" || isAutomaticProposalContext(ctx) {
 		return false
@@ -139,7 +119,6 @@ func (w *Workspace) acceptArchitectureHere(g ownerGate, armed *armedArchitecture
 	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
 		err := w.acceptArchitectureSession(ctx, g, armed)
 		if err != nil {
-			boardAccepts.Delete(w)
 			w.logTUIError("accept the architecture on the Board", err)
 			w.memoryAnswer("The architecture was not accepted: "+architectureAcceptError(err), true)
 			return
@@ -159,7 +138,7 @@ func architectureAcceptError(err error) string {
 
 // acceptArchitectureSession accepts the review of gate g the owner armed
 // the Accept on, bound to what it showed then. It never prepares a review:
-// with none armed (no review was open at the first Enter) it refuses, and a
+// with no displayed summary it refuses, and a
 // review that closed, was replaced or no longer shows the current project
 // contract is refused as changed.
 func (w *Workspace) acceptArchitectureSession(ctx context.Context, g ownerGate, armed *armedArchitecture) error {
@@ -187,7 +166,6 @@ func (w *Workspace) acceptArchitectureSession(ctx context.Context, g ownerGate, 
 			return architecturereview.ErrChangedSinceShown
 		}
 	}
-	boardAccepts.Store(w, true)
 	_, err := architectureSessionAccept(ctx, live, &armed.shown)
 	return err
 }

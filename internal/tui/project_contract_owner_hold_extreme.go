@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -63,9 +64,35 @@ func (w *Workspace) applyOwnerAcceptedContract(ctx context.Context) (bool, error
 	}
 	w.permissions.mu.Unlock()
 	w.releaseOwnerHeld(keys...)
+	w.clearArchitecturePlanningBlock()
 	w.refreshGatesSoon()
 	w.requestRepaint()
 	return true, err
+}
+
+// The browser and the Board both apply the same owner acceptance. Clear
+// planning notices for that gate once the accepted revision is active.
+func (w *Workspace) clearArchitecturePlanningBlock() {
+	w.chatBinding.mu.Lock()
+	if line, _ := planningContextLine(w.chatBinding.paneError); line == architectureReviewNext {
+		w.chatBinding.paneError = ""
+	}
+	w.chatBinding.mu.Unlock()
+
+	w.draftReject.mu.Lock()
+	if line, _ := planningContextLine(w.draftReject.mark.reason); line == architectureReviewNext {
+		w.draftReject.mark = draftRejectMark{}
+	}
+	w.draftReject.mu.Unlock()
+
+	m := w.marshalSession()
+	m.mu.Lock()
+	if p := w.marshalPanel(); p != nil && p.State == marshal.Drafting && len(p.run.Tasks) == 0 {
+		if line, _ := planningContextLine(p.Note); line == architectureReviewNext {
+			w.setMarshalPanel(nil)
+		}
+	}
+	m.mu.Unlock()
 }
 
 // releaseOwnerHeld forgets held project-contract requests: they no longer

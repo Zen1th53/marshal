@@ -294,7 +294,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.handleNeutral(ctx, "models", parts[1:], line)
 
 	case "/model":
-		if len(parts) == 2 && !strings.EqualFold(parts[1], "show") && !strings.EqualFold(parts[1], "select") {
+		if len(parts) == 2 && !oneOf(strings.ToLower(parts[1]), "show", "select", "effort") {
 			return h.handleNeutral(ctx, "model", parts[1:], line)
 		}
 		return h.handleModel(ctx, parts[1:])
@@ -596,7 +596,9 @@ func (h *CommandHandler) helpText() string {
   /models [provider]       List models of the default provider, or of each installed provider
   /model [show]            Show execution model preferences and saved harness defaults
   /model <slug>            Select a model of the default provider (Codex, Claude)
-  /model select <codex|claude> <model>  Set the model future governed runs use
+  /model <provider> <model> <effort>   Set defaults for new native workers
+  /model effort <level>               Set effort for the default provider
+  /model select <provider> <model>    Set the model future governed runs use
   /harness [probe|status|select <role> <harness>]  Probe availability; selection unavailable
   /effort [<level>|default]  Show or set the reasoning effort future Codex runs request
   /provider [status|use <name>|config <name>]  Probe availability, choose the default provider (/providers alias)

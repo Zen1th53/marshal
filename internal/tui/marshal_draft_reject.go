@@ -102,14 +102,35 @@ const draftRefusalPrefix = "Marshal can't offer plan approval"
 // project context its resumed draft lacks.
 const draftContextReadActivity = "Marshal is re-reading the project context before it offers plan approval."
 
+// planningContextLine handles runtime context refusals that reach the Board
+// through either a planning panel or the provider terminal.
+func planningContextLine(reason string) (line string, ownerAction bool) {
+	switch {
+	case draftContextReread(reason),
+		strings.Contains(reason, "this draft has no current project context read"):
+		return draftContextReadActivity, false
+	case !strings.Contains(reason, projectcontext.ErrReviewPending.Error()):
+		return "", false
+	}
+	if _, detail, ok := strings.Cut(reason, projectcontext.RequiredMemoryDetail); ok {
+		if id, _, ok := strings.Cut(detail, " "); ok && strings.HasPrefix(id, "MEM-") {
+			if strings.Contains(detail, "is not confirmed by the owner") {
+				return "Confirm " + id + " in the Web Board's Memory tab, then run /marshal plan on the Board.", true
+			}
+			return "The architecture's memory list needs updating for " + id + ". Run /marshal plan on the Board to refresh it.", true
+		}
+	}
+	return architectureReviewNext, true
+}
+
 // draftNeedsContextRead reports whether a draft was refused only because
 // the planner has not read the current project context for it.
 func draftNeedsContextRead(err error) bool {
 	if err == nil {
 		return false
 	}
-	text := err.Error()
-	return errors.Is(err, projectcontext.ErrReviewPending) || strings.Contains(text, "REQUIRED_CONTEXT_REVIEW_PENDING") || strings.Contains(text, "REQUIRED_CONTEXT_CHANGED")
+	line, ownerAction := planningContextLine(err.Error())
+	return errors.Is(err, projectcontext.ErrChanged) || line != "" && !ownerAction
 }
 
 // draftContextReread reports whether a draft refusal only means the project
@@ -120,15 +141,12 @@ func draftContextReread(reason string) bool {
 }
 
 func draftRefusalActivity(reason string) string {
+	if line, _ := planningContextLine(reason); line != "" {
+		return line
+	}
 	switch {
 	case strings.Contains(reason, "opencode reported no current model"):
 		return draftRefusalPrefix + " because OpenCode has no worker model configured."
-	case draftContextReread(reason):
-		// The planner re-reads the context and resubmits by itself; this is
-		// not a refusal the owner has to act on.
-		return "Marshal is re-reading the project context before it offers plan approval."
-	case strings.Contains(reason, "this draft has no current project context read"):
-		return draftRefusalPrefix + " because the planner hasn't read the current project context for this draft."
 	}
 	reason = strings.TrimSpace(reason)
 	for _, prefix := range []string{"invalid input: ", "unavailable: ", "REQUIRED_CONTEXT_REVIEW_PENDING: "} {

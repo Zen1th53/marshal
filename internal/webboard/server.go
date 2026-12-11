@@ -56,14 +56,11 @@ type Server struct {
 	// token is the page's bearer secret for the API. It is never in a link,
 	// on a screen or in a file: a page gets it only by spending a link
 	// (POST /api/session). tokenMu also guards the link and replay state.
-	tokenMu sync.Mutex
-	token   string
-	// links holds the unspent link secrets. spent records known used links;
-	// its value says whether the link was spent for the current bearer.
-	// Keep all current links so even an early replay revokes that bearer.
-	links        map[string]bool
-	spent        map[string]bool
+	tokenMu      sync.Mutex
+	token        string
 	revokedToken string
+	links        map[string]time.Time
+	spent        map[string]bool // true if the link issued the current bearer
 	// demo keeps one fixed link that is never spent (the demo only).
 	demo   bool
 	source Source
@@ -163,7 +160,7 @@ func start(addr, token string, source Source, sink Sink) (*Server, error) {
 	s := &Server{
 		addr: "127.0.0.1:" + port, port: port, token: token, source: source, sink: sink, actKey: actKey, listener: ln,
 		ctx: ctx, cancel: cancel, done: make(chan struct{}), subs: map[chan struct{}]struct{}{},
-		links: map[string]bool{}, spent: map[string]bool{}, demo: demo,
+		links: map[string]time.Time{}, spent: map[string]bool{}, demo: demo,
 	}
 	// No Read or WriteTimeout: the event stream is long-lived. Closing the base
 	// context ends every stream.
@@ -238,18 +235,25 @@ func (s *Server) finishDetached() {
 // read still running, so a source stuck on a lock cannot hold shutdown.
 const closeJoinWait = time.Second
 
-// maxLinks bounds the links handed out and not yet opened, and the links
-// remembered from prior sessions; the oldest-by-chance is dropped past it.
+// LinkLifetime is the maximum time an unused one-time link can be spent.
+const LinkLifetime = 5 * time.Minute
+
+// maxLinks bounds outstanding links and remembered links from older sessions.
 const maxLinks = 64
 
-// dropOne removes one entry of m once it holds more than maxLinks.
-func dropOne(m map[string]bool) {
-	if len(m) <= maxLinks {
-		return
+// makeLinkRoom drops expired links and, at capacity, the oldest unused link.
+func (s *Server) makeLinkRoom(now time.Time) {
+	var oldest string
+	var first time.Time
+	for secret, expires := range s.links {
+		if !now.Before(expires) {
+			delete(s.links, secret)
+		} else if oldest == "" || expires.Before(first) {
+			oldest, first = secret, expires
+		}
 	}
-	for k := range m {
-		delete(m, k)
-		return
+	if len(s.links) >= maxLinks {
+		delete(s.links, oldest)
 	}
 }
 
@@ -266,8 +270,9 @@ func (s *Server) Link() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s.links[link] = true
-	dropOne(s.links)
+	now := time.Now()
+	s.makeLinkRoom(now)
+	s.links[link] = now.Add(LinkLifetime)
 	return "http://" + s.addr + "/?t=" + link, nil
 }
 
@@ -279,7 +284,7 @@ func (s *Server) LinkUnspent(raw string) bool {
 	}
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
-	return s.links[secret] || s.demo && equalSecret(secret, s.token)
+	return s.linkUnspentLocked(secret)
 }
 
 // bearer is the request's "Authorization: Bearer <value>", "" for none.
@@ -307,6 +312,10 @@ func (s *Server) authorized(q *http.Request) bool {
 	return equalSecret(bearer(q), token)
 }
 
+func (s *Server) linkUnspentLocked(secret string) bool {
+	return time.Now().Before(s.links[secret]) || s.demo && equalSecret(secret, s.token)
+}
+
 // LinkReused reports whether the terminal needs to issue a new link.
 func (s *Server) LinkReused() bool {
 	s.tokenMu.Lock()
@@ -315,8 +324,13 @@ func (s *Server) LinkReused() bool {
 }
 
 const (
-	linkReusedText = "A Board link was reused, so this page lost access. Press w in the terminal for a new link, or run /marshal web copy."
-	openLinkText   = "Open the link the Board printed. To get a new one-time link press w on the Board, or run /marshal web in the terminal."
+	newLinkText   = "To get a new link, type /marshal web in the chat, or run marshal board."
+	spentLinkText = "For safety the Board page opened with this link was signed out. Get a new link: type /marshal web in the chat, or run marshal board."
+	goneLinkText  = "This Board link is no longer available. " + newLinkText
+	openLinkText  = "Open the link the Board printed. " + newLinkText
+	spentLinkHTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Disconnected from the Marshal Board</title></head>
+<body><main><h1>Disconnected from the Marshal Board</h1><p>%s</p></main></body></html>`
 )
 
 func (s *Server) sessionRequired(w http.ResponseWriter, q *http.Request) string {
@@ -326,7 +340,7 @@ func (s *Server) sessionRequired(w http.ResponseWriter, q *http.Request) string 
 	s.tokenMu.Unlock()
 	if revoked {
 		w.Header().Set("X-Marshal-Board-Link-Reused", "1")
-		return linkReusedText
+		return spentLinkText
 	}
 	return openLinkText
 }
@@ -340,75 +354,79 @@ func (s *Server) allowRead(w http.ResponseWriter, q *http.Request) bool {
 	return false
 }
 
-// serveSession trades each link for an API bearer once. A replay of a link
-// from the current session revokes the shared bearer and any unused links.
+// refusedLink is called under actMu and tokenMu. A replay revokes only
+// the bearer issued by that link, even if another session has since opened.
+func (s *Server) refusedLink(link string) (used, revoked bool) {
+	current, used := s.spent[link]
+	if current && s.token != "" {
+		s.revokedToken, s.token = s.token, ""
+		clear(s.links)
+		for prior := range s.spent {
+			if len(s.spent) > maxLinks && prior != link {
+				delete(s.spent, prior)
+			} else {
+				s.spent[prior] = false
+			}
+		}
+		return true, true
+	}
+	return used, false
+}
+
+// finishLinkRevocation invalidates access issued through the old bearer.
+// The caller holds actMu so new actions cannot race this cleanup.
+func (s *Server) finishLinkRevocation() {
+	s.previews = nil
+	s.spend()
+	s.wakeStreams()
+	if access := s.review.Load(); access != nil && access.revoke != nil {
+		access.revoke()
+	}
+}
+
+// serveSession trades each link for an API bearer once.
 func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	if !s.originAllowed(q.Header.Get("Origin")) {
 		refuse(w, http.StatusForbidden, "Open the Web Board from its own link.")
 		return
 	}
-	s.actMu.Lock()
-	defer s.actMu.Unlock()
 	presented := bearer(q)
-	s.tokenMu.Lock()
-	fromCurrentSession, used := s.spent[presented]
-	switch {
-	case s.demo && equalSecret(presented, s.token), presented != "" && s.links[presented]:
-		recovering := s.token == ""
-		if recovering {
-			fresh, err := randomToken(32)
-			if err != nil {
-				s.tokenMu.Unlock()
-				refuse(w, http.StatusServiceUnavailable, "Could not renew the Board session. Try the link again.")
-				return
-			}
-			s.token = fresh
-			clear(s.links)
-			for link := range s.spent {
-				if len(s.spent) > maxLinks {
-					delete(s.spent, link)
-				} else {
-					s.spent[link] = false
-				}
-			}
-			s.previews = nil
-		}
-		if !s.demo {
-			delete(s.links, presented)
-			s.spent[presented] = true
-		}
-		token := s.token
-		s.tokenMu.Unlock()
-		if recovering {
-			s.spend()
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"session": token})
-		return
-	case used:
-		replayed := fromCurrentSession && s.token != ""
-		if replayed {
-			s.revokedToken, s.token = s.token, ""
-			clear(s.links)
-		}
-		s.tokenMu.Unlock()
-		if replayed {
-			s.previews = nil
-			s.spend()
-			s.wakeStreams()
-			if access := s.review.Load(); access != nil && access.revoke != nil {
-				access.revoke()
-			}
-		}
-		w.Header().Set("WWW-Authenticate", `Bearer realm="marshal-board"`)
-		writeJSON(w, http.StatusUnauthorized, Result{
-			Status: "refused",
-			Code:   "link-already-used",
-			Text:   "This Board link was already used. Press w in the terminal for a new link, or run /marshal web copy.",
-		})
+	if presented == "" {
+		refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 		return
 	}
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	s.tokenMu.Lock()
+	if !s.linkUnspentLocked(presented) {
+		used, revoked := s.refusedLink(presented)
+		s.tokenMu.Unlock()
+		if revoked {
+			s.finishLinkRevocation()
+		}
+		text, code := goneLinkText, "link-unavailable"
+		if used {
+			text, code = spentLinkText, "link-already-used"
+		}
+		writeJSON(w, http.StatusGone, Result{Status: "refused", Code: code, Text: text})
+		return
+	}
+	if s.token == "" {
+		fresh, err := randomToken(32)
+		if err != nil {
+			s.tokenMu.Unlock()
+			refuse(w, http.StatusServiceUnavailable, "Could not renew the Board session. Try the link again.")
+			return
+		}
+		s.token = fresh
+	}
+	if !s.demo {
+		delete(s.links, presented)
+		s.spent[presented] = true
+	}
+	token := s.token
 	s.tokenMu.Unlock()
-	refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
+	writeJSON(w, http.StatusOK, map[string]string{"session": token})
 }
 
 // hostAllowed is the DNS-rebinding guard: the Host header must name this
@@ -430,8 +448,7 @@ func deny(w http.ResponseWriter, status int, text string) {
 	_, _ = w.Write([]byte(text + "\n"))
 }
 
-// Handler is the Web Board's HTTP handler: GET everywhere, and POST on
-// /api/act only.
+// Handler serves GET requests and POST requests to /api/session and /api/act.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		h := w.Header()
@@ -476,6 +493,30 @@ func (s *Server) Handler() http.Handler {
 			h.Set("Allow", http.MethodGet)
 			deny(w, http.StatusMethodNotAllowed, "Only GET here; actions go to /api/act.")
 			return
+		}
+		if link := q.URL.Query().Get("t"); q.URL.Path == "/" && link != "" {
+			s.actMu.Lock()
+			s.tokenMu.Lock()
+			unspent := s.linkUnspentLocked(link)
+			var used, revoked bool
+			if !unspent {
+				used, revoked = s.refusedLink(link)
+			}
+			s.tokenMu.Unlock()
+			if revoked {
+				s.finishLinkRevocation()
+			}
+			s.actMu.Unlock()
+			if !unspent {
+				h.Set("Content-Type", "text/html; charset=utf-8")
+				w.WriteHeader(http.StatusGone)
+				text := goneLinkText
+				if used {
+					text = spentLinkText
+				}
+				_, _ = fmt.Fprintf(w, spentLinkHTML, text)
+				return
+			}
 		}
 		if f, ok := static[q.URL.Path]; ok {
 			s.serveFile(w, f.name, f.contentType)
@@ -783,18 +824,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 		}
 		return writer.Flush()
 	}
-	// Events can only reach this handler after the bearer passed the initial
-	// check. A lost bearer can receive one notice before the stream closes.
-	checkAccess := func() bool {
-		if s.authorized(q) {
-			return true
-		}
-		_ = write(func() error {
-			_, err := fmt.Fprintf(w, "event: link-reused\ndata: %s\n\n", linkReusedText)
-			return err
-		})
-		return false
-	}
+	checkAccess := func() bool { return s.authorized(q) }
 	if err := write(func() error {
 		w.WriteHeader(http.StatusOK)
 		_, err := w.Write([]byte("retry: 2000\n\n"))

@@ -68,7 +68,11 @@ func runPausedNotice(p marshal.Pause, times int) string {
 	if times > 1 {
 		text = fmt.Sprintf(marshalNotePrefix+"The run paused again for the same reason (%d times in a row)", times)
 	}
-	if reason := runNoticePart(p.Reason); reason != "" {
+	reason := runNoticePart(p.Reason)
+	if p.Code == marshal.CodeVerificationFailed {
+		reason = strings.TrimRight(strings.Join(strings.Fields(app.RedactApprovalText(p.Reason)), " "), ". ")
+	}
+	if reason != "" {
 		text += ": " + reason
 	}
 	text += "."
@@ -228,7 +232,7 @@ func architectureAcceptWait(progress string) (string, bool) {
 // delivery waits for the person's Accept of a revision MARSHAL drafted, so it
 // can tell the person instead of saying nothing.
 func runArchitectureWaitNotice(revision string) string {
-	return marshalNotePrefix + "Delivery waits for the person to Accept architecture revision " + revision + ", which MARSHAL drafted from the integrated code. Tell the person in one line: press o on the Board, or open Architecture in the Web Board, to review and Accept it."
+	return marshalNotePrefix + "Delivery waits for the person to Accept architecture revision " + revision + ", which MARSHAL drafted from the integrated code. Tell the person in one line. " + architectureAcceptHint
 }
 
 // tellPlannerOnce tells the Marshal chat a runtime change it did not make

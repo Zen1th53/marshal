@@ -162,7 +162,12 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 				ctx = execution.WithManualTaskAttempt(ctx, id)
 			}
 		}
-		completed, err := service.ExecuteTaskBound(withProcess05Brief(withWorkerStall(r.privateApprovedPlanExecution(ctx, run, p05, req.Task.PlanTaskID), run.Settings), req.Task.PlanTaskID, brief), p05.RunID, req.Task.PlanTaskID, req.Task.BaseCommit)
+		executionCtx := withWorkerStall(r.privateApprovedPlanExecution(ctx, run, p05, req.Task.PlanTaskID), run.Settings)
+		executionCtx = withProcess05Brief(executionCtx, req.Task.PlanTaskID, brief)
+		if choice := stored.WorkerChoiceFor(task.AssignedHarness); choice != nil {
+			executionCtx = context.WithValue(executionCtx, process05WorkerChoiceKey{}, process05WorkerChoice{task.CanonicalTaskID, *choice})
+		}
+		completed, err := service.ExecuteTaskBound(executionCtx, p05.RunID, req.Task.PlanTaskID, req.Task.BaseCommit)
 		if errors.Is(err, execution.ErrInvalidStateTransition) && strings.Contains(err.Error(), "already executing") {
 			// A provider-native approval resumes its bound turn in the background.
 			// The Marshal resume command waits for that same task's durable result.

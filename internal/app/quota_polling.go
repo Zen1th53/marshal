@@ -43,6 +43,7 @@ type QuotaJob struct {
 	// Refresh updates sources that the regular Read picks up from disk.
 	Refresh     func(context.Context, time.Time) (changed bool, err error)
 	AutoRefresh bool
+	initial     usage.Quota
 }
 
 func providerQuotaJobs(root string) []QuotaJob {
@@ -124,8 +125,13 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 			}
 		case "agy":
 			job.Every, job.Timeout = usage.AgyQuotaEvery, agyQuotaTimeout
+			seen := usage.AgySeenGroupsFile()
+			if seen != "" && os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
+				if cached, ok := usage.CachedAgy(time.Now(), seen); ok && cached.Known {
+					job.initial = cached
+				}
+			}
 			job.Read = func(ctx context.Context, now time.Time) usage.Quota {
-				seen := usage.AgySeenGroupsFile()
 				if seen == "" {
 					return usage.Unexposed("agy")
 				}

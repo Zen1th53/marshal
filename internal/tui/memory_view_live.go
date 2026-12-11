@@ -358,7 +358,7 @@ func (w *Workspace) handleMemoryKey(event KeyEvent) bool {
 	case is('a') && confirming:
 		w.openMemoryConfirm(confirmItem)
 	case is('r') && confirming:
-		w.memoryAnswer("Memory: "+sel+" is durable; reject applies to candidates. Tombstone it on the Web Board Memory tab or with marshal memory tombstone.", false)
+		w.memoryAnswer("Durable memory. To tombstone it, run marshal memory tombstone "+sel+" --reason=TEXT in your terminal.", false)
 	case is('a'), is('r'):
 		if sel != "" {
 			m.mu.Lock()
@@ -382,7 +382,7 @@ func (w *Workspace) handleMemoryKey(event KeyEvent) bool {
 		case pending == 'c' && confirming && shown != nil:
 			w.confirmMemory(*shown)
 		case pending == 'c' && confirming:
-			w.memoryAnswer("Memory: Enter confirms "+sel+" only after all of it was on screen. Read it to the end with j or PgDn, or read and confirm it on the Web Board Memory tab, or with marshal memory show and marshal memory confirm.", false)
+			w.memoryAnswer("Memory: Enter confirms "+sel+" after you read it to the end with j or PgDn. You can also review and confirm it with marshal memory confirm "+sel+".", false)
 		case pending == 'a' || pending == 'r':
 			w.decideMemory(sel, pending == 'a')
 		}
@@ -572,7 +572,7 @@ func memoryConfirmContent(it viewdata.MemoryReviewQueueItem, rec model.MemoryRec
 	}}
 	if c := model.MemoryCategoryOf(rec); !app.MemoryCategoryBindsWorkers(c) {
 		// Said before Enter, not only after: a confirmed note binds no worker.
-		view.header = append(view.header, "! a confirmed "+string(c)+" is not sent to workers in the brief as binding owner memory; to bind workers, confirm it as a decision, requirement or preference on the Web Board Memory tab")
+		view.header = append(view.header, "! a confirmed "+string(c)+" is not sent to workers in the brief as binding owner memory. To bind workers, run marshal memory confirm "+clean(it.ID)+" and use --category to choose decision, requirement or preference.")
 	}
 	for _, l := range strings.Split(strings.TrimRight(RedactContent(rec.Body, secrets), "\n"), "\n") {
 		view.body = append(view.body, strings.TrimRight(cleanBoard(l), " "))
@@ -591,22 +591,21 @@ const memoryConfirmWarning = "Confirming makes this owner memory that the projec
 // screen (c.shown). readable is false when the terminal would draw some of
 // the text as '?': then nothing can be confirmed here.
 func memoryConfirmLines(c *memoryConfirmView, w, h int, readable bool) []string {
-	title := "CONFIRM " + cleanBoard(c.item.ID) + " AS OWNER MEMORY"
+	id := cleanBoard(c.item.ID)
+	title := wrapMemoryReviewLine("CONFIRM "+id+" AS OWNER MEMORY", w)
 	elsewhere := func(why string) []string {
 		c.shown = false
-		return []string{
-			title, "",
-			"  " + why + ", so it cannot be confirmed",
-			"  from this view. Read and confirm it on the Web Board Memory tab,",
-			"  or with marshal memory show and marshal memory confirm.",
-			"", "esc closes",
+		out := append(title, "")
+		for _, line := range wrapMemoryReviewLine(why+". To review and confirm it, run marshal memory confirm "+id+" in your terminal.", max(1, w-2)) {
+			out = append(out, "  "+line)
 		}
+		return append(out, "", "esc closes")
 	}
 	if !readable {
 		return elsewhere("This terminal cannot draw all of the record's text")
 	}
 	inner := max(1, w-4)
-	top := []string{title, ""}
+	top := append(slices.Clone(title), "")
 	for _, l := range c.header {
 		for _, seg := range wrapMemoryReviewLine(l, inner) {
 			top = append(top, "  "+seg)
@@ -622,7 +621,9 @@ func memoryConfirmLines(c *memoryConfirmView, w, h int, readable bool) []string 
 			rows = append(rows, "    "+seg)
 		}
 	}
-	page := h - len(top) - 4 // the body line, a blank line and the footer's two
+	confirmFooter := wrapMemoryReviewLine("Enter confirms this whole text as owner memory · j k scroll · esc cancels", w)
+	readFooter := wrapMemoryReviewLine("read to the end (j, PgDn) before Enter can confirm · esc cancels", w)
+	page := h - len(top) - 3 - max(len(confirmFooter), len(readFooter)) // the body label and two blank rows
 	if page < 1 {
 		return elsewhere("The record does not fit at this terminal size")
 	}
@@ -643,11 +644,11 @@ func memoryConfirmLines(c *memoryConfirmView, w, h int, readable bool) []string 
 	}
 	out := append(top, "", label)
 	out = append(out, rows[c.offset:end]...)
-	footer := "Enter confirms this whole text as owner memory · j k scroll · esc cancels"
+	footer := confirmFooter
 	if !c.shown {
-		footer = "read to the end (j, PgDn) before Enter can confirm · esc cancels"
+		footer = readFooter
 	}
-	return append(out, "", footer)
+	return append(append(out, ""), footer...)
 }
 
 // openMemoryEvidence opens the evidence overlay for a candidate: its
@@ -735,6 +736,7 @@ func (w *Workspace) paintMemory(l layout.Layout, th *Theme, v boardVisual) []str
 	w.mem.mu.Lock()
 	scroll, follow := w.mem.scroll, w.mem.follow
 	evidence := slices.Clone(w.mem.evidence)
+	paint.Pending = w.mem.pending
 	if confirm := w.mem.confirm; confirm != nil {
 		r := l.Overlay(0)
 		// An ASCII terminal would draw some of the text as '?'.
@@ -774,7 +776,11 @@ func paintMemory(l layout.Layout, th *Theme, v boardVisual, m memoryPaint, scrol
 		if !v.unicode() {
 			evidence = hostASCII(evidence, l.Overlay(0).W)
 		}
-		lines = overlayBoard(lines, l, th, 0, evidence)
+		if m.Pending == 'c' {
+			lines = overlayBoardClear(lines, l, th, 0, evidence)
+		} else {
+			lines = overlayBoard(lines, l, th, 0, evidence)
+		}
 	}
 	return lines, scroll, maxScroll
 }

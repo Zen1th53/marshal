@@ -14,7 +14,7 @@ func validCommandTarget(c Command) bool {
 			return false
 		}
 		switch c.Op {
-		case "manual/approve", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/check", "manual/close":
+		case "manual/approve", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/drop", "manual/check", "manual/close":
 			return c.Target.Kind == "run" && c.Target.ID == c.RunID && c.Revision > 0
 		case "manual/goal":
 			return c.Target.Kind == "project" && c.RunID == "" && c.Revision == 0
@@ -126,7 +126,7 @@ func validTeamPayload(c Command) bool {
 
 func IsManualOp(op string) bool {
 	switch op {
-	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/check", "manual/close":
+	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/drop", "manual/check", "manual/close":
 		return true
 	}
 	return false

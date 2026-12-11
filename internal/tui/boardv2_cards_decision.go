@@ -29,9 +29,6 @@ const (
 
 const reducedPlanTitle = "Approve the plan with reduced review?"
 
-// Architecture acceptance is available on the browser review.
-const boardAcceptsArchitecture = false
-
 // v2Decision is the decision card and what its keys act on.
 type v2Decision struct {
 	kind string
@@ -271,16 +268,6 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 			c.Actions = append(c.Actions, vm.Key{Key: "r", Label: words["request_retry"]})
 		}
 	}
-	// Enter accepts only a review that is open: with none (a card from the
-	// Marshal's own request, or one whose review is still being prepared)
-	// the card offers a, not an Accept.
-	if boardAcceptsArchitecture && session != nil && !d.feedback.BlocksAccept {
-		label := "accept here (Enter, then again a moment later)"
-		if w.v2PlanArmed() == d.key {
-			label = "accept: press Enter again a moment later"
-		}
-		c.Actions = append(c.Actions, vm.Key{Key: "⏎", Label: label})
-	}
 	c.Actions = append(c.Actions, vm.Key{Key: "a", Label: "open in browser"})
 	if session != nil {
 		c.Actions = append(c.Actions, vm.Key{Key: "c", Label: "copy link"})
@@ -342,7 +329,9 @@ func inboxDecision(it boardmodel.InboxItem) v2Decision {
 	if r.Scope != "" {
 		summary = append(summary, "scope "+firstLine(r.Scope))
 	}
-	if r.TaskID != "" {
+	if id := it.ReassignTaskID(); id != "" {
+		summary = append(summary, "task "+cleanBoard(id))
+	} else if r.TaskID != "" {
 		summary = append(summary, "task "+cleanBoard(r.TaskID))
 	}
 	c.Summary = strings.Join(summary, " · ")

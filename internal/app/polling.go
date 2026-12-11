@@ -176,9 +176,11 @@ func NewPollingServiceWithOptions(options PollingOptions) *PollingService {
 	}
 	kicks := make([]chan chan LimitRefreshResult, len(options.QuotaJobs))
 	workerDone := make([]chan struct{}, len(kicks))
+	quotas := make([]usage.Quota, len(kicks))
 	for i := range kicks {
 		kicks[i] = make(chan chan LimitRefreshResult, 1)
 		workerDone[i] = make(chan struct{}, 1)
+		quotas[i] = options.QuotaJobs[i].initial
 	}
 	codexActive := ""
 	for _, job := range options.QuotaJobs {
@@ -203,7 +205,7 @@ func NewPollingServiceWithOptions(options PollingOptions) *PollingService {
 		kicks:      kicks,
 		workerDone: workerDone,
 		quotaJobs:  slices.Clone(options.QuotaJobs),
-		quotas:     make([]usage.Quota, len(options.QuotaJobs)),
+		quotas:     quotas,
 		host:       options.Host,
 		hostEvery:  options.HostEvery,
 		hub:        options.Hub,

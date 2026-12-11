@@ -32,9 +32,8 @@ import (
 //
 // Enter always opens the Marshal chat. Only a safe continue-type action
 // (retry, continue, move and continue, resume, confirm the requirements)
-// gets a key, y, named on the From-you line; a decision with authority
-// (allow or deny, a gate, the architecture, stopping the run) says to open
-// the Web Board instead.
+// gets a key, y, named on the From-you line. Architecture has its own
+// summary and Enter action in decision focus.
 
 // homeYesQuiet is how long a second y does nothing after the first: one
 // action per press, no queue of repeats.
@@ -85,6 +84,9 @@ type homeIn struct {
 // with no card, the retry of the stuck task the Web Board would offer.
 // A decision with authority has none.
 func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
+	if b.Paused != nil && cardEnterLabel(b.Paused.Actions) == retryDeliveryLabel {
+		return homePrimary{label: retryDeliveryLabel, kind: "delivery"}
+	}
 	switch {
 	case b.Decision != nil:
 		if b.Decision.Kind == decisionRequirements {
@@ -180,45 +182,62 @@ func homeNow(b vm.Board) string {
 	return "the Marshal is " + doing
 }
 
+const architectureReviewNext = "The project architecture needs your acceptance. " + architectureAcceptHint
+
 // homeFromYou is the From-you line and whether it needs the owner.
-func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
+func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
+	chatKeys := len(chatFocus) > 0 && chatFocus[0]
+	key := func(k string) string {
+		if chatKeys {
+			return "F11 to the Board, then " + k
+		}
+		return k
+	}
+	if p.kind == "delivery" {
+		return b.Paused.Cause + " " + b.Paused.Will + " " + key("y") + " retries.", true
+	}
 	n := b.NowLine
 	if n.VerificationNext != "" && !n.ArchitecturePending {
 		return n.VerificationNext, n.VerificationNext != app.ManualDeliveryNoFinalCheck
 	}
 	what := firstSet(n.FromYou, "nothing")
+	if what == architectureReviewNext {
+		what = "The project architecture needs your acceptance."
+		if b.Decision != nil && b.Decision.Kind == decisionArchitecture {
+			return what + " " + key("a") + " opens the summary · Enter accepts", true
+		}
+		return what + " " + key("a") + " opens the review.", true
+	}
 	if n.FromYouOK {
 		// Nothing on a card: the line says what the key is for.
 		switch p.kind {
 		case "telemetry":
-			return "anonymous usage counts are on (docs/telemetry.md) — y " + p.label, true
+			return "anonymous usage counts are on (docs/telemetry.md) — " + key("y") + " " + p.label, true
 		case "crash":
-			return crashAskLine(p.task) + " — y " + p.label, true
+			return crashAskLine(p.task) + " — " + key("y") + " " + p.label, true
 		case "retry":
-			return p.task + " is stuck — y " + p.label, true
+			return p.task + " is stuck — " + key("y") + " " + p.label, true
 		case "verify":
 			if p.leads {
-				return p.task + " runs the Marshal; its workers need one check — y " + p.label, true
+				return p.task + " runs the Marshal; its workers need one check — " + key("y") + " " + p.label, true
 			}
-			return p.task + " is not checked yet — y " + p.label, true
+			return p.task + " is not checked yet — " + key("y") + " " + p.label, true
 		case "":
 			if homeSignIn(b) {
-				return "agy is not signed in — g opens its sign-in window", true
+				return "agy is not signed in — " + key("g") + " opens its sign-in window", true
 			}
 		}
 	}
 	switch {
 	case n.ChatAsked:
+		if chatKeys {
+			return what, true
+		}
 		return what + " — ⏎ open chat", true
 	case n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && b.Decision != nil && b.Decision.Kind != decisionArchitecture:
-		// The line asks for the Accept while another card leads: that
-		// card's keys (y confirms requirements, say) would act on it, not
-		// on the Accept. The Accept is given on the Web Board.
-		return what + " — w opens the web", true
+		return what + " — " + key("a") + " opens the browser review", true
 	case p.kind == decisionRequirements:
-		// The card's keys are on the line itself: y confirms (Enter here
-		// opens the chat), e then a letter edits one line.
-		return what + " — y " + p.label + " · e edits a line", true
+		return "Confirm requirements — " + key("y") + ", then ⏎ confirms all · e edits a line", true
 	case p.kind == "manual" && p.manual.broken != "":
 		return what + " — tell the Marshal to send it back or drop it", true
 	case p.kind == "manual" && p.manual.checkFailed != "":
@@ -226,19 +245,15 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	case p.kind == "manual" && p.manual.failed:
 		return what, true
 	case p.label != "":
-		return what + " — y " + p.label, true
+		return what + " — " + key("y") + " " + p.label, true
 	case !n.FromYouOK && b.Decision != nil && b.Decision.Title == reducedPlanTitle:
-		return reducedPlanTitle + " — o then y to approve, n to decline", true
+		return reducedPlanTitle + " — " + key("o") + " then y to approve, n to decline", true
 	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture:
-		// One key for the architecture review everywhere (Activity says
-		// "Press a on the Board" too): a opens it in the browser.
-		return what + " — " + archOpenHint(), true
+		return what + " — " + key("a") + " opens the summary · Enter accepts", true
 	case !n.FromYouOK && n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && (b.Decision == nil || b.Decision.Kind == decisionArchitecture):
-		// No revision card yet (the first draft is the review itself): a
-		// opens the review in the browser, where the Accept is given.
-		return what + " — " + archOpenHint(), true
+		return what + " — " + key("a") + " opens the review", true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
-		return what + " — o decides here · w opens the web", true
+		return what + " — " + key("o") + " decides here · w opens the web", true
 	case !n.FromYouOK:
 		// Nothing on a card to decide: o has nothing to open, so the line
 		// does not promise it.
@@ -290,32 +305,18 @@ func (v boardVisual) homeLines(label, value string, cols int, tone string, most 
 		}
 		return strings.ReplaceAll(c, " ", homeGlue)
 	})
-	parts := wrapWords(protected, room)
-	if most == 0 {
-		parts = wrapBoardDetail(value, room)
-	}
+	parts := wrapBoardDetail(protected, room)
 	for i := range parts {
 		parts[i] = strings.ReplaceAll(parts[i], homeGlue, " ")
 	}
 	if len(parts) == 0 {
 		parts = []string{""}
 	}
-	if most > 0 && len(parts) > most && strings.Contains(value, "/marshal ") {
-		// A line that names commands is never cut where the screen has
-		// room: it takes up to four more rows (the From you line at least
-		// six), so a line with four commands is read whole.
-		if label == "From you" {
-			most = min(len(parts), max(most+4, 6))
-		} else {
-			most = min(len(parts), most+4)
-		}
-	}
 	if most > 0 && len(parts) > most {
-		parts = append(parts[:most-1], strings.Join(parts[most-1:], " "))
+		parts = cutKeepingCommand(value, room, most)
 	}
 	out := make([]string, len(parts))
 	for i, p := range parts {
-		p = cutKeepingCommand(p, room)
 		if tone != "" {
 			p = v.fg(tone, p)
 		}
@@ -552,7 +553,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	if cols <= 0 || rows <= 0 {
 		return nil
 	}
-	from, needs := homeFromYou(b, p)
+	from, needs := homeFromYou(b, p, v.chatKeys)
 	fromTone := ""
 	if needs {
 		// Only the owner can act: the colour kept for that.
@@ -585,6 +586,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 		if from == app.ManualDeliveryNoFinalCheck {
 			fromLabel = "Delivery"
 		}
+	}
+	if p.kind == "delivery" {
+		fromMost = 0
 	}
 	if p.kind == "manual" && p.manual.failed && from == b.NowLine.FromYou {
 		content = append(content, v.homeLines("From you", from, cols, fromTone, 3)...)
@@ -637,6 +641,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 			dash = "-"
 		}
 		keys = v.chatKeysNote(dash)
+		if b.Top.Run != "" && !v.chatSlash {
+			keys = "F11 to the Board, then r for Run"
+		}
 	}
 	// The status rows: a question or an answer, wrapped so its keys stay in
 	// view; else the stopped run's notice; else the run's note.
@@ -792,9 +799,12 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		w.settleKey(event, func() { w.requestQuitKey(ctx, event) })
 		return true
 	case 'a':
-		// The project architecture in the browser; it never accepts one.
-		// It waits out keySettle: in a typed word it does nothing.
+		// A pending architecture opens its summary on the Board.
 		w.settleKey(event, func() {
+			if d, ok := w.v2DecisionNow(time.Now()); ok && d.kind == decisionArchitecture {
+				w.openDecisionFocusOn(focusDecision, d.key)
+				return
+			}
 			if w.manualPlanningVisible() {
 				w.runCommandFunc(ctx, "/marshal architecture", func(ctx context.Context) (string, error) {
 					return w.marshalArchitecture(ctx, "", "")
@@ -838,7 +848,16 @@ func (w *Workspace) homeIn() homeIn {
 
 // homeAskLine is an owner ask as the From-you line shows it (ownerAsks).
 func homeAskLine(line string) string {
-	return cutKeepingCommand(strings.TrimSpace(cleanBoard(line)), askCells)
+	line = strings.TrimSpace(cleanBoard(line))
+	if at := boardDetailStart(line); at >= 0 {
+		tail := line[at:]
+		room := askCells - VisibleLen(tail) - 1
+		if VisibleLen(line) <= askCells || room < 1 {
+			return line
+		}
+		return Truncate(strings.TrimSpace(line[:at]), room) + " " + tail
+	}
+	return Truncate(line, askCells)
 }
 
 // askCells is how long one owner ask may be. The home wraps the From-you
@@ -889,7 +908,7 @@ func mergeAsk(p homePrimary) string {
 // With no step, y only says where the decision is made, at once.
 func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 	p := homePrimaryOf(w.boardV2(), w.homeIn())
-	if p.kind == "" || event.At.IsZero() {
+	if p.kind == "" || p.kind == "delivery" || event.At.IsZero() {
 		w.homeYes(ctx)
 		return
 	}
@@ -926,6 +945,11 @@ func (w *Workspace) homeYes(ctx context.Context) {
 			w.setOutput("Nothing waits for you.", false)
 		}
 		return
+	case "delivery":
+		if z, ok := w.v2PauseNow(now); ok && z.enter.retryDelivery {
+			ui.homeYesAt = now
+			w.actOnPause(ctx, z)
+		}
 	case "retry":
 		ui.homeYesAt = now
 		w.retryAndContinue(ctx, p.task)
@@ -1049,12 +1073,5 @@ func (w *Workspace) chooseWorkMode(ctx context.Context, mode string) {
 	}
 }
 
-// archOpenHint says what a does on the architecture line. With
-// MARSHAL_WEB_OPEN=0 no browser opens: a shows the link on the
-// architecture card, where c copies it.
-func archOpenHint() string {
-	if browserKeptClosed() {
-		return "a shows the link · c on it copies"
-	}
-	return "a opens it in the browser"
-}
+// archOpenHint names the Board keys for accepting a pending revision.
+func archOpenHint() string { return architectureAcceptHint }

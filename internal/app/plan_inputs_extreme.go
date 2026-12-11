@@ -79,9 +79,12 @@ func (s *PlanService) applyModelPlanInputs(ctx context.Context, built *plan.Exec
 		if provider != "codex" && provider != "claude" && provider != "opencode" && !(provider == "agy" && privateAGYEnabled()) {
 			return fmt.Errorf("%w: unsupported governed provider %s", model.ErrInvalid, provider)
 		}
-		profile, installed, err := s.runtime.currentHarnessProfile(ctx, provider)
+		profile, installed, err := s.runtime.currentHarnessProfileForModel(ctx, provider, req.taskModels[task.ID], false)
 		if err != nil {
 			return fmt.Errorf("%w: %v", model.ErrInvalid, err)
+		}
+		if selected := req.taskModels[task.ID]; selected != "" {
+			profile.DefaultModel = selected
 		}
 		role := plan.Role(task.Role)
 		if role == "" {

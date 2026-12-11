@@ -264,6 +264,9 @@ func (w *Workspace) sayTurn(ctx context.Context, turn chattransport.Turn, delive
 				return id
 			}
 		}
+		if turn.Owner {
+			w.confirmRequirementsFromChat(text, now)
+		}
 		echo.State = saySent
 		w.sayNote(echo)
 		w.startBackground(bg, func(ctx context.Context) {
@@ -322,6 +325,7 @@ func (w *Workspace) sayTurn(ctx context.Context, turn chattransport.Turn, delive
 			w.memoryAnswer("Chat outbox could not save your message: "+err.Error(), true)
 			return id
 		}
+		w.confirmRequirementsFromChat(text, now)
 	}
 	w.sayNote(echo)
 	w.say.mu.Lock()

@@ -89,7 +89,8 @@ type Confirm struct {
 	Prompt string `json:"prompt"`
 	// Text is set when the confirmation reads typed text (a hard gate's
 	// canonical id).
-	Text bool `json:"text"`
+	Text         bool `json:"text"`
+	TextOptional bool `json:"textOptional,omitempty"`
 }
 
 // Sink runs an action on the Board. It is nil for a read-only server.
@@ -156,10 +157,10 @@ func CardID(f Frame) string {
 			titles = append(titles, t.Title)
 		}
 		return "paused:" + cardDigest(struct {
-			Kind, Title, Cause, Will string
-			Tasks                    []string
-			Actions                  []Key
-		}{p.Kind, p.Title, p.Cause, p.Will, titles, p.Actions})
+			Binding, Kind, Title, Cause, Will string
+			Tasks                             []string
+			Actions                           []Key
+		}{p.Binding, p.Kind, p.Title, p.Cause, p.Will, titles, p.Actions})
 	}
 	return "screen:" + f.Screen + ":" + cardDigest(f.Keys)
 }
@@ -394,6 +395,8 @@ func PauseOp(key string) string {
 		return "pause/wait"
 	case "d":
 		return "pause/details"
+	case "n":
+		return "pause/accept-na"
 	case "x":
 		return "pause/stop"
 	}

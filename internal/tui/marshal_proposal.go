@@ -32,6 +32,7 @@ import (
 const marshalProposalPrefix = "MARSHAL_PROPOSAL "
 
 type marshalProposal struct {
+	proposedAt                                                time.Time
 	reviewed                                                  *app.PlanApprovalSnapshot
 	imported                                                  *importedPlanConfirmation
 	occurrence                                                string
@@ -381,6 +382,7 @@ func (w *Workspace) observeMarshalProposalSource(tr importer.SessionTranscript, 
 			}
 			fingerprint := fmt.Sprintf("%s\x00%d\x00%s\x00%s", tr.SessionID, messageIndex, message.Timestamp, line)
 			p.who = who
+			p.proposedAt = message.Timestamp
 			if who == "Marshal" && occurrence == "" {
 				p.sourceSession = tr.SessionID
 			}
@@ -796,6 +798,7 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 			p.reviewed = &snapshot
 		}
 		var request marshalRunRequest
+		var proposalPlanVersion int64
 		journaledTask := w.runtime != nil && (p.action == "accept" || p.action == "return" || p.action == "retry" || p.action == "reassign")
 		if journaledTask {
 			if req.ApprovalBinding == "" {
@@ -803,7 +806,7 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 			}
 			request.ID = fmt.Sprintf("proposal-%x", sha256.Sum256([]byte(req.RunID+"\x00"+req.ProposalID+"\x00"+req.Key())))
 			request.TaskDigest = req.ApprovalBinding
-			if _, err := fmt.Sscanf(req.TaskID, "%d:%d", new(int64), &request.Revision); err != nil {
+			if _, err := fmt.Sscanf(req.TaskID, "%d:%d", &proposalPlanVersion, &request.Revision); err != nil {
 				return proposalStaleBindingRefusal(err)
 			}
 			ctx = context.WithValue(ctx, marshalRunRequestKey{}, request)
@@ -826,7 +829,19 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 			// timed out (v0.7.5 Kubernetes trial: 34 minutes, no task).
 			binding = marshalRunProposalBinding(record.Value.PlanVersion, record.Revision, pending)
 		}
-		if err != nil || (p.action != "deliver" && !replay && marshalRunProposalBinding(record.Value.PlanVersion, record.Revision, pending) != binding) || (p.action == "deliver" && record.Value.ApprovalScopeDigest != req.ApprovalBinding) {
+		sameBinding := marshalRunProposalBinding(record.Value.PlanVersion, record.Revision, pending) == binding
+		if err == nil && journaledTask && p.action == "reassign" && record.Value.PlanVersion == proposalPlanVersion {
+			// Saving a pause notice or another task's progress can advance the
+			// run revision. The writer checks this task digest again at admission
+			// and application, so unrelated saves need not expire the confirmation.
+			for _, task := range record.Value.Tasks {
+				if task.PlanTaskID == target && app.TaskCommandDigest(task) == request.TaskDigest {
+					sameBinding = true
+					break
+				}
+			}
+		}
+		if err != nil || (p.action != "deliver" && !replay && !sameBinding) || (p.action == "deliver" && record.Value.ApprovalScopeDigest != req.ApprovalBinding) {
 			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalStaleBindingRefusal(errors.New("Marshal proposal expired")))
 		}
 		if (automatic || !isOwnerActionContext(ctx)) && p.needsOwnerWorkerApproval(record.Value) {
@@ -898,6 +913,14 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 			}
 			input := app.RunCommandInput{Operation: p.action, TaskID: target, Worker: p.reassignWorker(), Reason: p.reason, FreshSession: p.freshSession}
 			_, err = w.marshalRunCommand(ctx, service, runID, input)
+			if err == nil && !replay && p.action == "reassign" && isOwnerActionContext(ctx) &&
+				record.Value.State == marshal.AwaitingUser && record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+				if after, loadErr := service.Snapshot(ctx, runID); loadErr == nil && after.State == marshal.Dispatching && after.Pause == nil {
+					if _, resumeErr := w.marshalResume(ctx); resumeErr != nil {
+						w.RecordActivity("The task was reassigned. Resume failed: " + resumeErr.Error())
+					}
+				}
+			}
 			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, err)
 		}
 		// Dispatch arguments directly so spaces in free-text reasons are exact.

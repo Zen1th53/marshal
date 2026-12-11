@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -167,7 +168,13 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 	order = order.WithDefaults()
 	// The order's named worker is checked before the run is held: asking a
 	// provider what it offers can take a while.
-	if order.worker, err = s.manualOrderChoice(ctx, order); err != nil {
+	if order.Provider != "" {
+		named := marshal.WorkerChoice{Provider: marshal.WorkerProviderID(order.Provider), Model: order.Model, Effort: order.Effort}
+		order.worker, err = r.checkGoalWorker(ctx, s, named, marshal.Native)
+	} else {
+		order.worker, err = s.manualOrderChoice(ctx, order)
+	}
+	if err != nil {
 		return ManualOrderResult{}, err
 	}
 	goal, err := r.ManualGoal(ctx)
@@ -263,11 +270,29 @@ func manualRunBranchCheck(ctx context.Context, s *MarshalService, runID string, 
 	return nil
 }
 
+type manualPlanningSourceKey struct{}
+
+// WithManualPlanningSource carries the request's origin for reply text.
+func WithManualPlanningSource(ctx context.Context, source string) context.Context {
+	return context.WithValue(ctx, manualPlanningSourceKey{}, source)
+}
+
 // saveManualTaskDraft applies additions and queued-task revisions while
 // retaining tasks omitted by a later save, including their existing results.
 func (s *MarshalService) saveManualTaskDraft(ctx context.Context, runID string, run marshal.Run, revision int64, draft MarshalDraft, reason string) (marshal.Run, error) {
 	if run.Pause != nil || run.CommandFence != "" {
-		return run, fmt.Errorf("run %s is paused. Resolve the pause on the Board before saving more tasks", runID)
+		source, _ := ctx.Value(manualPlanningSourceKey{}).(string)
+		if source == "" && IsMarshalChatOrder(ctx) {
+			source = control.SourceChat
+		}
+		switch source {
+		case control.SourceWeb:
+			return run, fmt.Errorf("run %s is paused. Open the paused card on Web Board Home before saving more tasks", runID)
+		case control.SourceChat:
+			return run, fmt.Errorf("run %s is paused. Ask the Marshal about the pause before saving more tasks", runID)
+		default:
+			return run, fmt.Errorf("run %s is paused. Resolve the pause on the Board before saving more tasks", runID)
+		}
 	}
 	current, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
 	if err != nil {
@@ -412,7 +437,7 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 		Instructions: order.Instructions, Control: string(marshal.ControlFree), ExpectedOutput: order.Title,
 	}}}
 	m := &MarshalCLI{Provider: s.ModelProvider, ProjectID: string(s.CanonicalPlanProjectID()), runtime: r, service: s}
-	draft, err := m.materializeWithMode(proposal, "", 1, workers, draftPlanMode())
+	draft, err := m.materializeWithMode(ctx, proposal, "", 1, workers, draftPlanMode())
 	if err == nil && openScope {
 		for i := range draft.Tasks {
 			draft.Tasks[i].OpenScope = true

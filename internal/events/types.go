@@ -103,6 +103,7 @@ const (
 	EventTypeMarshalTaskMerged              EventType = "marshal.task.merged"
 	EventTypeMarshalTaskCancelled           EventType = "marshal.task.cancelled"
 	EventTypeMarshalVerifierRecorded        EventType = "marshal.verifier.recorded"
+	EventTypeMarshalArchitectureNAAccepted  EventType = "marshal.architecture.na_accepted"
 	EventTypeMarshalRunClosed               EventType = "marshal.run.closed"
 	EventTypeMarshalCloseFencePassed        EventType = "marshal.close.fence_passed"
 	// Code evidence (Extreme): a worker's evidence receipt recorded with its
@@ -148,7 +149,8 @@ var eventTypes = map[EventType]struct{}{
 	EventTypeMarshalTaskAccepted: {}, EventTypeMarshalTaskReturned: {},
 	EventTypeMarshalTaskReassigned: {}, EventTypeMarshalPlanAmended: {},
 	EventTypeMarshalEscalated: {}, EventTypeMarshalTaskMerged: {}, EventTypeMarshalTaskCancelled: {}, EventTypeMarshalRunClosed: {}, EventTypeMarshalCloseFencePassed: {}, EventTypeMarshalVerifierRecorded: {},
-	EventTypeMarshalEvidenceReceipt: {}, EventTypeMarshalEvidenceValidated: {},
+	EventTypeMarshalArchitectureNAAccepted: {},
+	EventTypeMarshalEvidenceReceipt:        {}, EventTypeMarshalEvidenceValidated: {},
 	EventTypeAppended: {}, EventTypeSubscriberDropped: {}, EventTypeSchemaRejected: {},
 }
 

@@ -146,6 +146,7 @@ main { padding: var(--space-5) var(--space-5) var(--space-7); max-width: 1120px;
 .card.paused { border-color: var(--red-line); border-left-color: var(--red); }
 .card .lbl { margin-bottom: var(--space-2); }
 .card h2 { font: 600 20px/1.3 var(--sans); letter-spacing: -.01em; margin: 0 0 var(--space-2); }
+#card-summary { overflow-wrap: anywhere; }
 .self { color: var(--red); font-weight: 600; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
 .acts:empty { display: none; }
@@ -213,6 +214,8 @@ input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: va
 .sayrow:has(.command-confirm) { flex-wrap: wrap; }
 .latest { margin-top: var(--space-1); }
 .saystext { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; max-width: 68ch; }
+.saystext > :first-child { margin-top: 0; }
+.saystext > :last-child { margin-bottom: 0; }
 #conversation, #choose-work-mode { padding: var(--space-4); }
 .says:not([hidden]) + .say { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); }
 #h-work-mode, #mem-title { border: 0; padding: 0; margin: 0; background: none; color: var(--text); font: 600 16px/1.4 var(--sans); letter-spacing: normal; text-transform: none; }
@@ -420,6 +423,7 @@ body.ar-full .side { display: none; }
 .aw-zoombar button:hover {background:var(--panel-2);}
 .aw-zoom-level {min-width:44px; text-align:center; font:11px var(--mono); color:var(--muted);}
 .aw-edge, .aw-target {transition:opacity .15s;}
+.aw-filter-edges .aw-edge:not(.aw-lit), .aw-filter-edges .aw-pill:not(.aw-lit) {display:none;}
 .aw-focusing .aw-target:not(.aw-lit):not(.aw-zone), .aw-focusing .aw-edge:not(.aw-lit) {opacity:.22;}
 .aw-target.aw-chosen .aw-block, .aw-target.aw-chosen .aw-edge-pill {stroke:var(--focus); stroke-width:2.6;}
 .aw-target.aw-lit .aw-block, .aw-target.aw-lit .aw-edge-pill {stroke:var(--focus);}
@@ -541,7 +545,7 @@ body.ar-full .side { display: none; }
 .seg button { min-height: 28px; padding: 0 var(--space-3); border: 0; border-radius: 4px; background: none; color: var(--muted); font-size: 12px; font-weight: 500; }
 .seg button[aria-pressed="true"] { background: var(--panel-2); color: var(--text); font-weight: 600; }
 .seg button:hover:not([aria-pressed="true"]) { color: var(--text); }
-.top-limit .plan { display: none; }
+.top-limit:not(.codex-limit) .plan { display: none; }
 
 /* Home. */
 .twin { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
@@ -678,7 +682,6 @@ body.ar-full .side { display: none; }
 @media (min-width: 720px) { .limits-toggle { display: none; } }
 .proj { max-width: 100%; }
 .top-limits { flex: 1 0 100%; gap: var(--space-1) var(--space-5); }
-.top-limit, .top-limit .num { white-space: nowrap; }
 .tasks td:nth-child(2) { white-space: nowrap; }
 .facts .kv { grid-template-columns: 20em minmax(0, 1fr); }
 @media (max-width: 719px) { .facts .kv { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); } .facts .kv dd { margin-bottom: var(--space-3); } }
@@ -850,9 +853,20 @@ main { max-width: none; padding-inline: var(--space-6); }
 @media (max-width: 719px) { main { padding-inline: var(--space-4); } .sect-head h1 { font-size: 22px; } }
 @media (min-width: 720px) { .top { padding-inline: var(--space-6); } .foot { padding-inline: var(--space-6); } }
 
-/* The goal box is a Home thing; on a phone it is one line until it is used. */
-#manual-planning-controls textarea { min-width: 0; }
-@media (max-width: 719px) {
-  #manual-planning-controls textarea { flex: 1 1 100%; height: var(--ctl); min-height: var(--ctl); resize: none; padding-block: 8px; overflow: hidden; }
-  #manual-planning-controls textarea:focus, #manual-planning-controls textarea:not(:placeholder-shown) { height: 96px; overflow: auto; }
+#home-goal {
+  margin-bottom: var(--space-4);
+  align-items: flex-start;
+}
+#home-goal > .command-confirm {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+#home-goal textarea {
+  flex: 1 1 14rem;
+  field-sizing: content;
+  min-width: 0;
+  min-height: 3.5rem;
+  max-height: 14rem;
+  resize: none;
+  overflow-y: auto;
 }

@@ -41,9 +41,10 @@ type Config struct {
 	// the page was built from (id, revision, digest), says the page's
 	// revision was withdrawn: the page shows the note instead of Accept,
 	// and Accept is refused with it.
-	Withdrawn  func(id string, revision int64, digest string) string
-	OnAccepted func(json.RawMessage)
-	OnChange   func()
+	Withdrawn      func(id string, revision int64, digest string) string
+	OnAccepted     func(json.RawMessage)
+	OnAcceptedFrom func(json.RawMessage, AcceptSource)
+	OnChange       func()
 	// Design reads the design review of the current goal (nil = none). Its
 	// result is untrusted model-written memory and is normalised strictly.
 	Design func(context.Context) (json.RawMessage, error)
@@ -739,7 +740,7 @@ func (r *Review) AcceptShown(ctx context.Context, shown *AcceptView) (json.RawMe
 	if err != nil {
 		return nil, err
 	}
-	out, err := r.Apply(ctx, raw)
+	out, err := r.apply(ctx, raw, AcceptSource{Board: true})
 	if shown != nil && err != nil && !r.Shown().same(*shown) {
 		// It changed between the check and the approve.
 		return nil, ErrChangedSinceShown
@@ -747,7 +748,18 @@ func (r *Review) AcceptShown(ctx context.Context, shown *AcceptView) (json.RawMe
 	return out, err
 }
 
+// AcceptSource describes where the owner pressed Accept.
+type AcceptSource struct {
+	Board     bool
+	Chat      bool
+	WebOrigin string
+}
+
 func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
+	return r.apply(ctx, raw, AcceptSource{Chat: true})
+}
+
+func (r *Review) apply(ctx context.Context, raw json.RawMessage, source AcceptSource) (json.RawMessage, error) {
 	if r.config.ReadOnly {
 		return nil, errors.New("This project architecture is already accepted; submit a new revision to change it.")
 	}
@@ -839,7 +851,11 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 		if err = r.commit(next); err != nil {
 			return nil, err
 		}
-		if r.config.OnAccepted != nil {
+		if r.config.OnAcceptedFrom != nil {
+			accepted, _ := r.publicState()
+			r.work.Add(1)
+			go func() { defer r.work.Done(); r.config.OnAcceptedFrom(accepted, source) }()
+		} else if r.config.OnAccepted != nil {
 			accepted, _ := r.publicState()
 			r.work.Add(1)
 			go func() { defer r.work.Done(); r.config.OnAccepted(accepted) }()

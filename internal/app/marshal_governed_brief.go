@@ -126,6 +126,23 @@ func validateGovernedPlanNotes(pack *marshal.PlanPack, tasks []marshal.Task) err
 	return nil
 }
 
+type process05WorkerChoiceKey struct{}
+
+type process05WorkerChoice struct {
+	canonicalTaskID string
+	choice          marshal.WorkerChoice
+}
+
+func process05WorkerEffort(ctx context.Context, task execution.TaskExecution) string {
+	bound, ok := ctx.Value(process05WorkerChoiceKey{}).(process05WorkerChoice)
+	if !ok || bound.canonicalTaskID == "" || bound.canonicalTaskID != task.CanonicalTaskID ||
+		bound.choice.Provider != marshal.WorkerProviderID(task.AssignedHarness) ||
+		bound.choice.ModelArg != "" && bound.choice.ModelArg != task.AssignedModel {
+		return ""
+	}
+	return bound.choice.EffortArg
+}
+
 type process05BriefKey struct{}
 
 type process05Brief struct {

@@ -5,40 +5,26 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
-// Quitting ends the tmux session MARSHAL made (endOwnedSession): every
-// worker, the Marshal chat and every other terminal attached to it. While
-// work runs, q asks first and offers detaching this terminal instead, which
-// leaves everything running. With nothing running, detach is not offered:
-// q asks once (naming what is open, a run, the chat, a provider session or
-// another terminal, which quitting closes) and a deliberate Enter quits. s there only asks
-// again: Enter, pressed on its own a moment later, stops everything
-// (board_typing.go), so a typed word holding "qs" stops nothing. With no
-// open run, nothing open and no other terminal, q read from the terminal
-// still asks (quitAskQuit): only Enter, pressed on its own a moment later,
-// quits, so a sentence whose q came slowly ("q", a pause, "ani natija?")
-// never quits. A q Marshal makes itself (a click) quits at once then.
-
+// Quitting ends the owned session. q asks before ending it, even if there
+// is no work running. While work runs in tmux, d can detach this terminal.
 // quitAskKind is what the open quit question offers.
 type quitAskKind int32
 
 const (
 	quitAskNone quitAskKind = iota
-	// quitAskDetach offers detach (the default) or stop everything.
+	// quitAskDetach offers quit or an explicit detach.
 	quitAskDetach
-	// quitAskStop is outside tmux, where nothing can keep running once
-	// this process ends: stop everything, or stay.
+	// quitAskStop offers quit while work runs outside tmux.
 	quitAskStop
 	// quitAskStopSure is s pressed on the question: Enter stops
 	// everything, any other key stays.
 	quitAskStopSure
-	// quitAskQuit is q read from the terminal with nothing open: Enter a
-	// moment later quits, any other key stays.
+	// quitAskQuit offers quit when no work is running.
 	quitAskQuit
 )
 
@@ -57,10 +43,6 @@ type quitHold struct {
 	chat bool
 }
 
-func (h quitHold) any() bool {
-	return h.working || h.openRun || len(h.sessions) > 0 || h.others > 0 || h.chat
-}
-
 // stillHereAfterStop answers any key but Enter on the stop-everything
 // question: nothing was stopped, and which keys stop.
 const stillHereAfterStop = "Still here. Nothing was stopped. To stop everything: q, s, wait a moment, then Enter."
@@ -75,35 +57,30 @@ const stopEverythingAsk = "Stop everything? Wait a moment, then ⏎ stops everyt
 // is named as that, not as work. The keys come first: the line is cut at the
 // pane's edge wherever it does not wrap.
 func quitAskStatus(kind quitAskKind, h quitHold) string {
-	what, keeps := "Work is still running.", "planner, workers and MCP keep running"
+	if kind == quitAskStopSure {
+		return stopEverythingAsk
+	}
+	keys := "Quit Marshal? ⏎ quits (ready in a moment) · Esc stays"
+	if kind == quitAskDetach {
+		keys += " · d detaches"
+	}
+	keys += "."
+	var note string
 	switch {
 	case h.working:
+		note = "Work is still running. Quitting stops it."
 	case h.openRun:
-		what, keeps = "The run is open and waits for your next step.", "the run and its chat stay"
+		note = "The run is open and waits for your next step."
 	case len(h.sessions) > 0:
-		what, keeps = "Your "+joinAnd(h.sessions)+" "+pickWord(len(h.sessions), "session is", "sessions are")+" still open.", "everything stays open"
+		note = "Your " + joinAnd(h.sessions) + " " + pickWord(len(h.sessions), "session is", "sessions are") + " still open."
 	case h.others > 0:
-		what, keeps = "Another terminal shows this Marshal.", "everything keeps running"
+		note = "Quitting closes the Board in the other terminal too."
+	case h.chat:
+		note = "Quitting closes the Marshal chat."
 	default:
-		what, keeps = "The Marshal chat is open.", "it stays open"
+		note = "Nothing is running."
 	}
-	switch kind {
-	case quitAskQuit:
-		note := "Nothing is running. Marshal stops and nothing is left running."
-		if h.any() {
-			note = "Nothing is running. " + strings.TrimSuffix(what, ".") + "; quitting closes it. Marshal stops and nothing is left running."
-		}
-		return "Quit Marshal? Wait a moment, then ⏎ quits · any other key stays. " + note
-	case quitAskStopSure:
-		return stopEverythingAsk
-	case quitAskStop:
-		return "s: stop everything · Esc: stay. " + what + " Quitting stops it."
-	}
-	stop := "s: stop everything"
-	if h.others > 0 {
-		stop += " (closes the other terminal too)"
-	}
-	return "⏎ or d: detach (" + keeps + ") · " + stop + " · Esc: stay. " + what
+	return keys + " " + note
 }
 
 func joinAnd(xs []string) string {
@@ -123,41 +100,28 @@ func pickWord(n int, one, many string) string {
 	return many
 }
 
-// requestQuit is q: it quits at once when nothing would be lost, and opens
-// the quit question otherwise.
-func (w *Workspace) requestQuit(ctx context.Context) { w.askQuit(ctx, keyArm{}) }
+// requestQuit opens the question for a key the Board generated itself.
+func (w *Workspace) requestQuit(ctx context.Context) {
+	w.askQuit(ctx, w.armKey(KeyEvent{}))
+}
 
-// requestQuitKey is q read from the terminal (or handed back after
-// keySettle): with nothing open it still asks, and a deliberate Enter quits.
-// A key Marshal made itself quits as requestQuit does.
+// requestQuitKey arms the question once a terminal key has settled.
 func (w *Workspace) requestQuitKey(ctx context.Context, event KeyEvent) {
 	if event.At.IsZero() {
 		w.requestQuit(ctx)
 		return
 	}
-	// The question shows once the key settled; the Enter counts from then.
 	w.askQuit(ctx, keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys})
 }
 
-// askQuit opens the quit question, or quits at once when nothing would be
-// lost and arm is unset.
 func (w *Workspace) askQuit(ctx context.Context, arm keyArm) {
 	h := quitHold{working: w.workRunning(), openRun: w.runOpen(), sessions: w.openProviderSessions(), others: w.otherClients(ctx), chat: w.v2LiveChat().Live}
-	if !h.working {
-		// Nothing runs: detach is not offered; one confirmation quits.
-		if !h.any() && !arm.armed {
-			w.requestExit()
-			return
-		}
-		if !arm.armed {
-			arm = keyArm{armed: true, at: time.Now(), keys: w.typing.keys}
-		}
-		w.openQuitAsk(ctx, quitAskQuit, h, arm)
-		return
-	}
-	kind := quitAskDetach
-	if !w.isTmuxActive() {
+	kind := quitAskQuit
+	if h.working {
 		kind = quitAskStop
+		if w.isTmuxActive() {
+			kind = quitAskDetach
+		}
 	}
 	w.openQuitAsk(ctx, kind, h, arm)
 }
@@ -215,8 +179,8 @@ func (w *Workspace) closeQuitAsk() {
 	}
 }
 
-// handleQuitAskKey answers the open quit question with event: Enter or d
-// detaches (where tmux can), s stops everything, any other key stays. It
+// handleQuitAskKey answers the open quit question with event: Enter quits,
+// d detaches where offered, and s asks again before stopping everything. It
 // reports whether the question took the key and whether the workspace
 // exits.
 func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took, exit bool) {
@@ -258,7 +222,15 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 		// would have stopped, for an owner who could not read them.
 		w.setOutput(stillHereAfterStop, false)
 		return true, false
-	case kind == quitAskQuit:
+	case kind == quitAskDetach && isRune(event, 'd'):
+		if err := w.detachThisClient(ctx); err != nil {
+			w.setOutput("Could not detach: "+err.Error()+". Nothing was stopped; tmux's own detach key (Ctrl+B then d) also works.", true)
+			return true, false
+		}
+		w.RecordActivity(quitDetachedNote)
+		w.keysBackToChat(ctx, hold)
+		return true, false
+	default:
 		w.mu.RLock()
 		arm := w.quitArm
 		w.mu.RUnlock()
@@ -270,17 +242,6 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 			w.setOutput(tooSoonNote("Marshal did not quit", "Press q, then Enter a moment later."), false)
 			return true, false
 		}
-	case kind == quitAskDetach && (event.Type == KeyEnter || isRune(event, 'd')):
-		if err := w.detachThisClient(ctx); err != nil {
-			w.setOutput("Could not detach: "+err.Error()+". Nothing was stopped; tmux's own detach key (Ctrl+B then d) also works.", true)
-			return true, false
-		}
-		// The terminal that detached prints that Marshal keeps running;
-		// the Board says it once in Activity, never in the footer, which
-		// the next terminal to attach would find stale.
-		w.RecordActivity(quitDetachedNote)
-		w.keysBackToChat(ctx, hold)
-		return true, false
 	}
 	w.setOutput("Still here. Nothing was stopped.", false)
 	return true, false
@@ -334,7 +295,7 @@ func (w *Workspace) workRunning() bool {
 
 // runOpen reports whether a run is open: it exists and is not closed. A run
 // that waits for the owner (a hand-in to review, an accepted task to merge,
-// a Manual run between orders) is not work running, but quitting at once
+// a Manual run between orders) is not work running, but quitting
 // would still end its Marshal chat in the middle of it, so q asks.
 func (w *Workspace) runOpen() bool {
 	p := w.marshalPanel()

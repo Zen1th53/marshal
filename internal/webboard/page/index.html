@@ -77,7 +77,8 @@
 
   <!-- Home -->
   <section id="s-home" class="sect" aria-labelledby="h-home">
-    <h1 id="h-home" class="sr">Home</h1>
+    <div class="sect-head"><h1 id="h-home">Home</h1></div>
+    <section id="home-goal" class="acts" aria-label="Goal" hidden></section>
 
     <section id="card" class="card" aria-labelledby="card-title" hidden>
       <p class="lbl tone-warn">Waiting for you</p>
@@ -152,7 +153,7 @@
       <div id="marshal-says" class="says" hidden>
         <p id="says-label" class="lbl tone-warn" hidden>Needs you</p>
         <h2 id="says-title" class="lbl">The Marshal says</h2>
-        <p id="says-text" class="saystext"></p>
+        <div id="says-text" class="saystext"></div>
         <p id="says-more" class="muted" hidden>Read the rest in the terminal chat.</p>
         <p id="says-meta" class="muted"></p>
       </div>
@@ -272,6 +273,7 @@
       <div id="aw-toolbar" class="aw-toolbar" hidden>
         <label>Mode <select id="aw-mode"><option value="technical">Technical</option><option value="logic">Logic</option><option value="hybrid">Hybrid</option></select></label>
         <label id="aw-lifecycle" hidden>Lifecycle <select id="aw-logic-view"></select></label>
+        <label id="aw-edge-options"><input id="aw-all-edges" type="checkbox"> Show all connections</label>
         <label>Revision <select id="aw-revision"><option value="">Current workspace</option></select></label>
         <button id="aw-load" class="ghost" type="button">Refresh diagram</button>
         <div class="filters" role="group" aria-label="Finding severity">
@@ -306,6 +308,7 @@
       <p id="aw-drift" class="aw-drift" role="status" hidden></p>
       <p id="aw-grouping" class="aw-grouping" hidden></p>
       <p id="aw-notice" role="status"></p>
+      <p id="aw-access-legend" class="muted" hidden>Connection access · R = read · W = write · X = execute. RX = read and execute · RWX = read, write and execute.</p>
       <details id="aw-evidence-panel" hidden><summary>Revision baseline, coverage and evidence</summary><div id="aw-evidence"></div></details>
         <div id="aw-views"></div>
     </section>

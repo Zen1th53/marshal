@@ -279,7 +279,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 	}
 	modelName := providerAdmission.model
-	if modelName == "" && (providerAdmission.choice == nil || providerAdmission.choice.EffortArg == "") {
+	if modelName == "" && (t.Mode == marshal.Governed || providerAdmission.choice == nil || providerAdmission.choice.EffortArg == "") {
 		if route, ok := approvedPlan.Routes[t.PlanTaskID]; ok && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
 			modelName = route.Model
 		}
@@ -614,6 +614,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if _, err = s.Charge(ctx, runID, taskID, "dispatch", marshal.Charge{Tokens: marshal.Amount{}, Money: marshal.Amount{}}); err != nil {
 		_ = d.Cancel(handle)
 		return MarshalDispatch{}, err
+	}
+	if !skipChecks && len(t.Checks) > 0 {
+		go s.checkDispatchBaseline(context.WithoutCancel(ctx), runID, run, *t)
 	}
 	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline, codexHomeID: codexHomeID}, nil
 }
@@ -1005,6 +1008,11 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		validateHandIn = marshal.ValidateHandInWithoutChecks
 	}
 	validationErr := validateHandIn(*t, handin)
+	var unchangedReason string
+	if errors.Is(validationErr, marshal.ErrUnchangedChangeTask) {
+		unchangedReason = unchangedBuildFailureReason(handin)
+		validationErr = errors.New(unchangedReason)
+	}
 	if err := validateManualWorkerCompletion(dispatch.Handle.Request().Manual, handin); err != nil {
 		validationErr = errors.Join(validationErr, err)
 	}
@@ -1097,7 +1105,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 	t.HandInNote = marshal.HandInNote(*t, handin)
 	if affecting := marshal.AffectingDenials(*t, handin); len(affecting) > 0 && s.RecordActivity != nil {
 		// Said at once, where the owner reads, not only in the transcript.
-		s.RecordActivity(t.PlanTaskID + ": worker could not run " + strings.Join(affecting, "; ") + " (permission denied; nobody could approve it)")
+		s.RecordActivity(t.PlanTaskID + ": The worker could not run a task check because permission was denied.")
 	}
 	if partialFailure != nil {
 		if err := pinPriorResult(ctx, s.Repository, runID, t.PlanTaskID, handin.ResultCommit); err != nil {
@@ -1231,9 +1239,13 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		if len(reasons) > 0 {
 			var data map[string]any
 			if standaloneManualRun(run) {
-				reason, _, _ := strings.Cut(reasons[0], "; ")
+				reason := unchangedReason
+				if reason == "" {
+					fallback, _, _ := strings.Cut(reasons[0], "; ")
+					reason = manualBuildFailureReason(handin, fallback)
+				}
 				data = map[string]any{
-					ManualBuildFailureKey: manualBuildFailureReason(handin, reason),
+					ManualBuildFailureKey: reason,
 					"manual_request_id":   op.Event.Data["manual_request_id"],
 				}
 			}
@@ -2140,9 +2152,10 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 			return errors.New("only the owner can change a task's model or effort")
 		}
 	}
-	// In the private edition the operator may also move a task that is
-	// still waiting to be dispatched; it stays queued for its new worker.
-	queued := t.State == marshal.Queued && operatorReason != "" && governedProviderSwitchAllowed
+	// An owner can move a queued native task before its first build.
+	// Queued governed switches retain the edition's plan-binding rule.
+	queued := t.State == marshal.Queued && (byOwner && t.Mode == marshal.Native ||
+		operatorReason != "" && governedProviderSwitchAllowed)
 	if t.State == marshal.Escalated {
 		if isPermanentEscalation(*t) {
 			return fmt.Errorf("cannot reassign task with escalation reason: %s", t.EscalationReason)
@@ -2168,7 +2181,7 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	}
 	policy := s.projectSettingsSnapshot(ctx, run.Settings)
 	if !policy.ProviderEnabled(worker) {
-		return fmt.Errorf("provider %s is disabled by project settings", worker)
+		return fmt.Errorf("provider %s is turned off in project settings. Run /marshal settings %s-enabled on, then reassign again", worker, worker)
 	}
 	previous := t.Worker
 	providerSwitch, err := s.governedProviderSwitch(ctx, run, *t, worker, operatorReason != "")
@@ -2222,6 +2235,9 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		data["actor"] = "operator"
 		data["previous_worker"] = previous
 		data["reason"] = operatorReason
+		if command.Source != "" {
+			data["source"] = command.Source
+		}
 		if command.SelfApproved {
 			data["self_approved"] = true
 		}

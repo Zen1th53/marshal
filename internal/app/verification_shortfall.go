@@ -7,10 +7,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
-// verificationShortfallLimit bounds how much of one producer's reason a pause
-// carries; the full record stays in the verification session.
-const verificationShortfallLimit = 300
-
 // verificationFailedPause is the resumable stop for a final check that ran and
 // did not pass. It says in plain words which goal criteria were not accepted
 // and why, as the producers recorded it; the bare decision code goes to Detail.
@@ -46,14 +42,14 @@ func verificationShortfalls(session verification.Session) []string {
 		if what == "" {
 			what = claim.CriterionID
 		}
-		lines = append(lines, "Not accepted: "+clipShortfall(what)+" — "+strings.Join(why, "; ")+".")
+		lines = append(lines, "Not accepted: "+what+" — "+strings.Join(why, "; ")+".")
 	}
 	return lines
 }
 
 func shortfallWhy(ev verification.Evidence) string {
 	if r := strings.Join(strings.Fields(ev.Reason), " "); r != "" {
-		return clipShortfall(strings.TrimRight(r, "."))
+		return strings.TrimRight(r, ".")
 	}
 	if len(ev.Command) > 0 {
 		return "the check `" + strings.Join(ev.Command, " ") + "` did not pass"
@@ -65,12 +61,4 @@ func shortfallWhy(ev verification.Evidence) string {
 		return "the independent check found it not met"
 	}
 	return "its evidence is " + strings.ToLower(string(ev.Status))
-}
-
-func clipShortfall(s string) string {
-	r := []rune(s)
-	if len(r) <= verificationShortfallLimit {
-		return s
-	}
-	return strings.TrimSpace(string(r[:verificationShortfallLimit-1])) + "…"
 }

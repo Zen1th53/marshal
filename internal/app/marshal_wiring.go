@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 	"github.com/Zen1th53/marshal/internal/verification"
@@ -70,7 +71,6 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 		return err
 	}
 	s.InstalledVersion = installedCLIVersion
-	s.WorkerModels = installedWorkerModels
 	s.HandInGuard = r.guardHoneypotHandIn
 	// Every role runs in a session of its own. The cross-reviewer and
 	// the verifier are started fresh, never resumed from the Marshal's or a
@@ -101,11 +101,15 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 		}
 		return s.knowledgeRoleCLI(provider, filepath.Join(s.Worktrees, integrationTaskID(marshalRunID(run), run))).VerifyEvidence(ctx, run, head, session)
 	}
+	binary := func(name string) string {
+		path, _ := project.FindBinary(name)
+		return path
+	}
 	s.Drivers = map[string]driver.Driver{
-		"codex":    driver.Codex(""),
-		"claude":   driver.Claude(""),
-		"agy":      driver.Agy(""),
-		"opencode": driver.OpenCode(""),
+		"codex":    driver.Codex(binary("codex")),
+		"claude":   driver.Claude(binary("claude")),
+		"agy":      driver.Agy(binary("agy")),
+		"opencode": driver.OpenCode(binary("opencode")),
 	}
 	for provider, d := range s.Drivers {
 		native := d.(driver.Native)
@@ -227,9 +231,13 @@ func installedCLIVersion(ctx context.Context, worker string) string {
 	if !ok {
 		return ""
 	}
+	binary, err := project.FindBinary(provider.Binary)
+	if err != nil {
+		return ""
+	}
 	versionCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := workerlaunch.Output(exec.CommandContext(versionCtx, provider.Binary, "--version"))
+	out, err := workerlaunch.Output(exec.CommandContext(versionCtx, binary, "--version"))
 	if err != nil {
 		return ""
 	}

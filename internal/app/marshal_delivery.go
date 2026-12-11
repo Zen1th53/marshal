@@ -5,13 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
@@ -38,6 +38,9 @@ func (e *DeliveryStopError) Unwrap() error { return e.Cause }
 
 // StopReason is the stop as the Board shows it.
 func (e *DeliveryStopError) StopReason() (string, string) { return e.Reason, e.Next }
+
+// RetryUntrackedDelivery is the next step for an untracked-file delivery stop.
+const RetryUntrackedDelivery = "Move or remove the untracked files."
 
 // maxDirtyNames bounds the file names a delivery stop lists.
 const maxDirtyNames = 6
@@ -68,6 +71,23 @@ func (s *MarshalService) deliveryCheckout(ctx context.Context, branch, target, o
 		return "", &DeliveryStopError{Reason: fmt.Sprintf("MARSHAL could not read your checkout of %s.", branch), Next: "Press Enter to try again.", Cause: err}
 	}
 	if changes := hostgit.SourceStatusChanges(status); len(changes) > 0 && !keepLocal {
+		var untracked, tracked []string
+		for _, change := range changes {
+			if strings.HasPrefix(change, "?? ") {
+				untracked = append(untracked, change)
+			} else {
+				tracked = append(tracked, change)
+			}
+		}
+		if len(untracked) > 0 {
+			reason := "Untracked files block delivery (" + dirtyNames(untracked) + ")."
+			next := RetryUntrackedDelivery
+			if len(tracked) > 0 {
+				reason += " Your checkout also has uncommitted changes (" + dirtyNames(tracked) + ")."
+				next = "Commit, stash or undo the tracked changes. " + next
+			}
+			return "", &DeliveryStopError{Reason: reason, Next: next}
+		}
 		return "", &DeliveryStopError{
 			Reason: fmt.Sprintf("Your checkout of %s has uncommitted changes (%s).", branch, dirtyNames(changes)),
 			Next:   "Stash them (git stash -u) or undo them, then press Enter to finish delivering.",
@@ -90,8 +110,10 @@ func dirtyNames(lines []string) string {
 			continue
 		}
 		name := line[3:]
-		if _, renamed, ok := strings.Cut(name, " -> "); ok {
-			name = renamed
+		if strings.ContainsAny(line[:2], "RC") {
+			if _, renamed, ok := strings.Cut(name, " -> "); ok {
+				name = renamed
+			}
 		}
 		names = append(names, strings.TrimSuffix(name, "/"))
 	}

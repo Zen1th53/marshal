@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -260,7 +261,14 @@ func (r *Review) Handler(token string) http.Handler {
 			reply(http.StatusBadRequest, map[string]any{"error": "Review request body is invalid or too large"})
 			return
 		}
-		state, err := r.Apply(q.Context(), body)
+		var source AcceptSource
+		if origin := q.Header.Get("X-Marshal-Board-Origin"); origin != "" {
+			ancestors, framed := r.frameAncestors()
+			if framed && slices.Contains(strings.Fields(ancestors), origin) {
+				source.WebOrigin = origin
+			}
+		}
+		state, err := r.apply(q.Context(), body, source)
 		if err != nil {
 			reply(http.StatusConflict, map[string]any{"error": err.Error()})
 			return

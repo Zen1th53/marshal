@@ -37,9 +37,15 @@ func (w *Workspace) collectV2Flow(b *vm.Board) string {
 	b.Plan = flowPlan(in)
 	b.Lanes = flowLanes(in)
 	b.Tasks = flowTasks(in)
-	for _, saved := range in.otherManualRuns() {
+	earlier := in.otherManualRuns()
+	ids := make([]string, 0, len(earlier))
+	for _, saved := range earlier {
+		ids = append(ids, saved.panel.RunID)
+	}
+	shortIDs := shortRunIDs(ids)
+	for i, saved := range earlier {
 		p := saved.panel
-		other := flowIn{now: in.now, hasRun: true, run: p.run}
+		other := flowIn{now: in.now, hasRun: true, run: p.run, manual: marshal.ManualSafeguardsOptional}
 		other.v.board = p.Board
 		tasks := flowTasks(other)
 		if in.scopesManualRuns() {
@@ -48,7 +54,7 @@ func (w *Workspace) collectV2Flow(b *vm.Board) string {
 		}
 		for _, task := range tasks {
 			task.ID = p.RunID + "/" + task.ID
-			task.Title += " (" + p.RunID + ")"
+			task.Title += " (" + shortIDs[i] + ")"
 			b.Tasks = append(b.Tasks, task)
 		}
 	}
@@ -172,6 +178,11 @@ func (w *Workspace) flowInputs() flowIn {
 	w.applyManualFlow(&in)
 	in.limits, in.globalCap = marshal.EffectiveWorkerLimits(in.run.Settings)
 	in.draftRejected = w.draftRejectedNow()
+	if in.fixingPlan() {
+		if line, _ := planningContextLine(in.draftRejected.reason); line != "" {
+			in.plannerError = firstNonEmpty(in.plannerError, in.draftRejected.reason)
+		}
+	}
 	stallKey, stallReason := stallCondition(in)
 	in.stall = w.stallSince(stallKey, stallReason, in.now)
 	ui := &w.boardUI

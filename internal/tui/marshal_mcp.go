@@ -316,6 +316,11 @@ func configureMarshalMCPWith(provider, root string, args, env []string, dir *bri
 	var err error
 	switch canonical {
 	case "codex":
+		if marshalChat {
+			// Disable hooks on planner launches so Codex cannot execute them
+			// or reopen the review prompt when the owner declines trust.
+			args = insertBeforeKickoff("codex", root, args, []string{"--disable", "hooks"})
+		}
 		if marshalChat && !workerlaunch.OSConfinement && codexConfigOverrides(args, codexPlannerSandboxConfig) {
 			briefing := fmt.Sprintf("The project root is %q. Your session starts in the plan output directory. Resolve project-relative paths in the protocol against the project root, including the plan pack, draft, ready marker and proposals.", root)
 			args, _, err = applyBriefing(provider, root, args, briefing, injectDeveloperInstructions)

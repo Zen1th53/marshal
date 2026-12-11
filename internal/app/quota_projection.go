@@ -54,8 +54,17 @@ func QuotaLowWindowText(q usage.Quota, win usage.Window, now time.Time) string {
 func LowQuotaNotes(qs []usage.Quota, waitingByProvider map[string]int, warned map[string]LimitWarned, now time.Time) []string {
 	var notes []string
 	qs = usage.DispatchQuotas(qs)
+	// OpenCode Go allowance is model-specific. The provider-wide status is
+	// the same when an OpenCode task is waiting for its first reading.
+	if _, hasReading := usage.DispatchQuota(qs, "opencode"); hasReading || waitingByProvider["opencode"] > 0 {
+		const key = "opencode|provider-wide"
+		if _, said := warned[key]; !said {
+			notes = append(notes, "opencode "+usage.LimitsNotReported)
+			warned[key] = LimitWarned{}
+		}
+	}
 	for _, q := range qs {
-		if !q.Known {
+		if q.Provider == "opencode" || !q.Known {
 			continue
 		}
 		for _, win := range q.Windows {
@@ -91,7 +100,7 @@ func waitingText(qs []usage.Quota, provider string, n int, now time.Time) string
 		head, them = "1 task waits for "+provider, "it"
 	}
 	best, bestLeft := "", 0
-	for _, name := range []string{"codex", "claude", "agy", "opencode"} {
+	for _, name := range []string{"codex", "claude", "agy"} {
 		if name == provider {
 			continue
 		}
@@ -113,6 +122,10 @@ func waitingText(qs []usage.Quota, provider string, n int, now time.Time) string
 func PlanQuotaText(qs []usage.Quota, providers []string, tasks int, now time.Time) (text string, low bool) {
 	var parts, lows []string
 	for _, provider := range providers {
+		if provider == "opencode" {
+			parts = append(parts, provider+" "+usage.LimitsNotReported)
+			continue
+		}
 		quota, _ := usage.DispatchQuota(qs, provider)
 		var windows []usage.Window
 		if quota.Known {

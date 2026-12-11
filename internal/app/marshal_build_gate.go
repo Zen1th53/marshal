@@ -397,7 +397,7 @@ var pytestFrameLine = regexp.MustCompile(`^([\w./\\-]+\.py):(\d+):(?: |$)`)
 
 // pythonProjectFrame is "test_wc.py:23" for a traceback frame in the project's
 // own files; "" for a frame in the standard library, site-packages or frozen
-// or generated code.
+// or generated code, or in a temporary directory.
 func pythonProjectFrame(line string) string {
 	m := pythonFrameLine.FindStringSubmatch(line)
 	if m == nil {
@@ -408,6 +408,19 @@ func pythonProjectFrame(line string) string {
 	}
 	path := strings.ReplaceAll(m[1], "\\", "/")
 	if strings.HasPrefix(path, "<") {
+		return ""
+	}
+	lower := strings.ToLower(path)
+	temp := strings.TrimRight(strings.ToLower(strings.ReplaceAll(os.TempDir(), "\\", "/")), "/")
+	if temp != "" && strings.HasPrefix(lower, temp+"/") {
+		return ""
+	}
+	for _, root := range []string{"/tmp/", "/private/tmp/", "/var/tmp/", "/private/var/tmp/", "/var/folders/", "/private/var/folders/"} {
+		if strings.HasPrefix(lower, root) {
+			return ""
+		}
+	}
+	if len(lower) > 2 && lower[1:3] == ":/" && strings.Contains(lower, "/appdata/local/temp/") {
 		return ""
 	}
 	for _, skip := range []string{"/lib/python", "/Lib/", "/lib64/python", "site-packages", "dist-packages", "/Python.framework/", "/.venv/", "/venv/"} {

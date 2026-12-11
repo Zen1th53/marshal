@@ -17,6 +17,7 @@ type chatBindingState struct {
 	launchMu  sync.Mutex
 	boardOpen atomic.Bool
 	mu        sync.Mutex
+	modeReady chan struct{}
 	failure   string
 	errorPane string
 	paneError string

@@ -15,6 +15,15 @@ func (w *Workspace) handleBoardInboxKey(ctx context.Context, event KeyEvent) boo
 			w.inboxView.Cancel()
 		case KeyBackspace:
 			w.inboxView.Backspace()
+			if w.inboxView.WantsText() && w.inboxView.RequiresDeliberateEnter() {
+				w.boardUI.inboxArm = w.armKey(event)
+			}
+		case KeyPaste:
+			if w.inboxView.WantsText() {
+				w.inboxView.Input(event.Paste)
+			} else {
+				w.inboxView.Cancel()
+			}
 		case KeyRune:
 			if !w.inboxView.WantsText() {
 				// x cancels a confirmation that reads no text, as the help
@@ -29,16 +38,23 @@ func (w *Workspace) handleBoardInboxKey(ctx context.Context, event KeyEvent) boo
 			}
 			w.inboxView.Input(string(event.Rune))
 		case KeyEnter:
-			if !w.inboxView.WantsText() && !w.deliberateConfirm(w.boardUI.inboxArm, event) {
+			if w.inboxView.RequiresDeliberateEnter() && !w.deliberateConfirm(w.boardUI.inboxArm, event) {
 				// A decision that reads no text takes only a deliberate
 				// Enter: the next key, a moment after a or d.
+				if w.inboxView.WantsText() {
+					w.boardUI.inboxArm = w.armKey(event)
+					break
+				}
 				w.inboxView.Cancel()
 				w.setOutput("Not decided: that Enter came right after the key. Press the decision's key, then Enter a moment later.", false)
 				break
 			}
+			item, _ := w.inboxView.Current()
 			if d, ok := w.inboxView.Confirm(); ok {
 				if err := w.decideInbox(ctx, d); err != nil {
 					w.setOutput("Permission decision failed: "+err.Error(), false)
+				} else if item.ReassignTaskID() != "" && w.boardUI.decisionFocus == focusDecision {
+					w.closeDecisionFocus()
 				}
 			}
 		default:

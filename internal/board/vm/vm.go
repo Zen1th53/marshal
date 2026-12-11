@@ -444,6 +444,7 @@ type LimitRow struct {
 	OtherModel  bool // this window does not apply to the provider row’s model
 	ExactLeft   *float64
 	Duration    time.Duration
+	NotStarted  bool
 }
 
 // LimitReached is what every surface says of a provider with no limit left:
@@ -836,6 +837,7 @@ type PausedTask struct{ Title, Progress, Kept string }
 
 // Paused is the one-choice recovery card.
 type Paused struct {
+	Binding string // exact review shown when the card offers N/A acceptance
 	Kind    string // quota, auth, orphan, timeout, lease, interrupted, stalled, stopped, other
 	Title   string // "Paused · agy Gemini 5h limit"
 	Resets  string

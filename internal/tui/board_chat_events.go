@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/boardevents"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
@@ -28,9 +29,9 @@ func boardCommandEvent(cmd, resp string, err error) string {
 
 // Where the owner gave a command, as the feed words it.
 const (
-	commandSourceBoard = "on the Board"
-	commandSourceChat  = "in the chat"
-	commandSourceWeb   = "on the Web Board"
+	commandSourceBoard = control.SourceBoard
+	commandSourceChat  = control.SourceChat
+	commandSourceWeb   = control.SourceWeb
 )
 
 type commandSourceKey struct{}
@@ -100,9 +101,25 @@ func boardCommandStartEventFrom(source, cmd string) string {
 	return ""
 }
 
+// recordWebTaskStart tells the operator and the chat which task operation
+// the Web Board started.
+func (w *Workspace) recordWebTaskStart(command string) {
+	if !isWebTaskStart(command) {
+		return
+	}
+	line := boardCommandStartEventFrom(commandSourceWeb, w.redactedLabel(command))
+	w.RecordActivity(line)
+	w.recordChatEvents(line)
+}
+
+func isWebTaskStart(command string) bool {
+	fields := strings.Fields(command)
+	return len(fields) >= 3 && fields[0] == "/marshal" && oneOf(fields[1], "build", "review", "merge", "drop")
+}
+
 // firstLines joins the first lines of text into one.
 func firstLines(text string) string {
-	lines := strings.Split(hideMarshalProtocol(text), "\n")
+	lines := strings.Split(redaction.RedactBoardLinks(hideMarshalProtocol(text)), "\n")
 	if len(lines) > 3 {
 		lines = lines[:3]
 	}

@@ -24,6 +24,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/processgroup"
+	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
@@ -70,7 +71,7 @@ func (m *MarshalCLI) SetMarshalConversationID(id string) {
 	}
 }
 
-const marshalDraftSchema = `{"type":"object","additionalProperties":false,"properties":{"tasks":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"title":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"}},"paths":{"type":"array","items":{"type":"string"}},"depends_on":{"type":"array","items":{"type":"string"}},"components":{"type":"array","items":{"type":"string"}},"worker":{"type":"string"},"mode":{"type":"string","enum":["native","governed"]},"type":{"type":"string","enum":["change","inspection","verification"]},"checks":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"command":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"}}},"required":["command","criteria"]}},"instructions":{"type":"string"},"expected_output":{"type":"string"},"control":{"type":"string","enum":["strict","free"]}},"required":["id","title","criteria","paths","depends_on","components","worker","mode","type","checks","instructions","expected_output","control"]}}},"required":["tasks"]}`
+const marshalDraftSchema = `{"type":"object","additionalProperties":false,"properties":{"tasks":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"title":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"}},"paths":{"type":"array","items":{"type":"string"}},"depends_on":{"type":"array","items":{"type":"string"}},"components":{"type":"array","items":{"type":"string"}},"worker":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"},"mode":{"type":"string","enum":["native","governed"]},"type":{"type":"string","enum":["change","inspection","verification"]},"checks":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"command":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"}}},"required":["command","criteria"]}},"instructions":{"type":"string"},"expected_output":{"type":"string"},"control":{"type":"string","enum":["strict","free"]}},"required":["id","title","criteria","paths","depends_on","components","worker","model","effort","mode","type","checks","instructions","expected_output","control"]}}},"required":["tasks"]}`
 const marshalReviewSchema = `{"type":"object","additionalProperties":false,"properties":{"ArchitectureVerdict":{"type":"string"},"ArchitectureMismatches":{"type":"array","items":{"type":"string"}},"Verdict":{"type":"string","enum":["accept","return","reassign","escalate"]},"Reviewer":{"type":"string"},"Reasons":{"type":"array","items":{"type":"string"}},"EvidenceRefs":{"type":"array","items":{"type":"string"}}},"required":["ArchitectureVerdict","ArchitectureMismatches","Verdict","Reviewer","Reasons","EvidenceRefs"]}`
 const marshalVerifySchema = `{"type":"object","additionalProperties":false,"properties":{"head":{"type":"string"},"verdict":{"type":"string","enum":["pass","fail"]},"findings":{"type":"array","items":{"type":"string"}}},"required":["head","verdict","findings"]}`
 
@@ -258,6 +259,9 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	// not hold the run in REVIEWING forever: the turn is bounded, and on
 	// expiry the provider's whole session is killed.
 	timeout := marshalRoleTurnTimeout()
+	if schema == marshalArchitectureSchema {
+		timeout = marshalTurnTimeout(architectureDraftLimit)
+	}
 	cmdCtx, cancelTurn := context.WithTimeoutCause(ctx, timeout, errMarshalTurnDeadline)
 	defer cancelTurn()
 	cmd := exec.CommandContext(cmdCtx, binary, args...)
@@ -458,6 +462,7 @@ type manualPlanningInput struct {
 	Notes        store.ManualPlanNotes
 	Architecture json.RawMessage
 	TaskRequest  string
+	worker       *marshal.WorkerChoice
 }
 
 func (i manualPlanningInput) prompt() string {
@@ -491,14 +496,28 @@ func (m *MarshalCLI) DraftManualTasks(ctx context.Context, input manualPlanningI
 	if input.TaskRequest != "" {
 		outcome = input.TaskRequest
 	}
-	return cli.draft(ctx, outcome, input.prompt())
+	return cli.draftWithWorker(ctx, outcome, input.prompt(), input.worker)
 }
 
 func (m *MarshalCLI) Draft(ctx context.Context, goal string) (MarshalDraft, error) {
-	return m.draft(ctx, goal, "")
+	var choice *marshal.WorkerChoice
+	if !isExtremeBuild && m.runtime != nil && m.service != nil {
+		if named, ok := goalWorkerChoice(goal); ok {
+			var err error
+			mode := marshal.Governed
+			if !requestsGovernedWork(goal) && (named.Provider == "opencode" || named.Provider == "agy") {
+				mode = marshal.Native
+			}
+			choice, err = m.runtime.checkGoalWorker(ctx, m.service, named, mode)
+			if err != nil {
+				return MarshalDraft{}, err
+			}
+		}
+	}
+	return m.draftWithWorker(ctx, goal, "", choice)
 }
 
-func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (MarshalDraft, error) {
+func (m *MarshalCLI) draftWithWorker(ctx context.Context, goal, planningContext string, choice *marshal.WorkerChoice) (MarshalDraft, error) {
 	if m.ProjectID == "" {
 		return MarshalDraft{}, errors.New("Marshal model has no project binding")
 	}
@@ -507,6 +526,9 @@ func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (M
 	offered := workers
 	if !standalone {
 		offered = m.assignableWorkers()
+	}
+	if choice != nil {
+		offered = []string{choice.Provider}
 	}
 	if len(offered) == 0 {
 		return MarshalDraft{}, errors.New("no worker CLI is available")
@@ -529,13 +551,17 @@ func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (M
 		planningContext = "\n" + planningContext
 	}
 	var proposal marshalTaskProposal
-	err := m.turn(ctx, "Return JSON tasks for this goal. Use only worker names from "+strings.Join(offered, ", ")+". "+MarshalTaskDecomposition+taskPolicy+" Each task declares type change, inspection, or verification. Change tasks must produce a change; inspection and verification may have an unchanged result only with complete passing evidence. Each task needs a unique short id, precise acceptance criteria, exact files to change, dependencies, components (the ids of the accepted architecture parts the task builds, exactly as the architecture spells them; [] when there is no accepted architecture or no part fits), and executable checks with explicit command and criteria fields: copy each criterion string verbatim from the task criteria into the checks that prove it; cover every criterion without paraphrasing. "+MarshalCheckContract+"Instructions must refer to the runtime-assigned worktree, never hardcode this checkout path; file tools may use absolute paths inside that assigned worktree, and must carry instructions (purpose, approach, what to leave alone) and an expected output. A worker sees only its own task, never this goal or conversation: make each task self-contained, naming where the relevant code lives and the contract it must keep, and use the project's own build, test and lint commands as its checks. Each task sets control strict when the worker must follow its instructions exactly, otherwise free. Draft the tasks only; do not perform them. Keep tasks small. Goal: "+goal+planningContext, marshalDraftSchema, &proposal)
+	err := m.turn(ctx, "Return JSON tasks for this goal. Use only worker names from "+strings.Join(offered, ", ")+". Use model and effort for task worker choices. Use empty strings for unspecified values. "+MarshalTaskDecomposition+taskPolicy+" Each task declares type change, inspection, or verification. Change tasks must produce a change; inspection and verification may have an unchanged result only with complete passing evidence. Each task needs a unique short id, precise acceptance criteria, exact files to change, dependencies, components (the ids of the accepted architecture parts the task builds, exactly as the architecture spells them; [] when there is no accepted architecture or no part fits), and executable checks with explicit command and criteria fields: copy each criterion string verbatim from the task criteria into the checks that prove it; cover every criterion without paraphrasing. "+MarshalCheckContract+"Instructions must refer to the runtime-assigned worktree, never hardcode this checkout path; file tools may use absolute paths inside that assigned worktree, and must carry instructions (purpose, approach, what to leave alone) and an expected output. A worker sees only its own task, never this goal or conversation: make each task self-contained, naming where the relevant code lives and the contract it must keep, and use the project's own build, test and lint commands as its checks. Each task sets control strict when the worker must follow its instructions exactly, otherwise free. Draft the tasks only; do not perform them. Keep tasks small. Goal: "+goal+planningContext, marshalDraftSchema, &proposal)
 	if err != nil {
 		return MarshalDraft{}, err
 	}
 	preferPython3ForDraft(&proposal, goal+planningContext, exec.LookPath)
 	mode := draftPlanMode()
-	return m.materializeWithMode(proposal, "", 1, workers, mode)
+	draft, err := m.materializeWithMode(ctx, proposal, "", 1, workers, mode)
+	if err == nil && choice != nil {
+		bindGoalWorker(draft.Tasks, choice)
+	}
+	return draft, err
 }
 
 // Prefer the available Python interpreter in fresh proposals before approval.
@@ -577,7 +603,7 @@ func (m *MarshalCLI) Amend(ctx context.Context, run marshal.Run, reason string) 
 	if target >= 0 {
 		preamble = "Return the amended target task and any new tasks needed. The runtime preserves every other existing task unchanged. "
 	}
-	err = m.turn(ctx, preamble+"Use only workers "+strings.Join(m.assignableWorkers(), ", ")+". Preserve each existing task mode and type unless the operator requests a change. Copy each existing task's criteria, checks and check criteria verbatim unless the operator asks to change them; each check criterion must be the exact text of one of its task's criteria. Declare type change, inspection or verification for new tasks. "+newTaskModes+" "+MarshalTaskDecomposition+MarshalCheckContract+"Amendment packet: "+string(input), marshalDraftSchema, &proposal)
+	err = m.turn(ctx, preamble+"Use only workers "+strings.Join(m.assignableWorkers(), ", ")+". Preserve each existing task model and effort unless the worker or its choice changes. Use empty strings for unspecified model and effort. Preserve each existing task mode and type unless the operator requests a change. Copy each existing task's criteria, checks and check criteria verbatim unless the operator asks to change them; each check criterion must be the exact text of one of its task's criteria. Declare type change, inspection or verification for new tasks. "+newTaskModes+" "+MarshalTaskDecomposition+MarshalCheckContract+"Amendment packet: "+string(input), marshalDraftSchema, &proposal)
 	if err != nil {
 		return MarshalDraft{}, err
 	}
@@ -606,7 +632,7 @@ func (m *MarshalCLI) Amend(ctx context.Context, run marshal.Run, reason string) 
 		proposal = original
 	}
 	bindAmendCriteria(&proposal, run.Tasks)
-	return m.materializeWithMode(proposal, run.PlanID, run.PlanVersion, workers, m.amendPlanMode(ctx, run))
+	return m.materializeWithMode(ctx, proposal, run.PlanID, run.PlanVersion, workers, m.amendPlanMode(ctx, run))
 }
 
 type marshalTaskProposal struct {
@@ -614,16 +640,19 @@ type marshalTaskProposal struct {
 }
 
 type marshalProposedTask struct {
-	ID         string                 `json:"id"`
-	Title      string                 `json:"title"`
-	Criteria   []string               `json:"criteria"`
-	Paths      []string               `json:"paths"`
-	DependsOn  []string               `json:"depends_on"`
-	Components []string               `json:"components"`
-	Worker     string                 `json:"worker"`
-	Mode       marshal.WorkerMode     `json:"mode"`
-	Type       marshal.TaskType       `json:"type"`
-	Checks     []marshalProposedCheck `json:"checks"`
+	ID           string   `json:"id"`
+	Title        string   `json:"title"`
+	Criteria     []string `json:"criteria"`
+	Paths        []string `json:"paths"`
+	DependsOn    []string `json:"depends_on"`
+	Components   []string `json:"components"`
+	Worker       string   `json:"worker"`
+	Model        string   `json:"model,omitempty"`
+	Effort       string   `json:"effort,omitempty"`
+	workerChoice *marshal.WorkerChoice
+	Mode         marshal.WorkerMode     `json:"mode"`
+	Type         marshal.TaskType       `json:"type"`
+	Checks       []marshalProposedCheck `json:"checks"`
 	// Instructions and ExpectedOutput become part of the approved plan
 	// task. Strict control requires instructions for every task.
 	Instructions   string `json:"instructions,omitempty"`
@@ -749,13 +778,13 @@ func (s *MarshalService) DraftFromProposal(data []byte, provider string, manual 
 		service:   s,
 	}
 	mode := draftPlanMode()
-	return m.materializeWithMode(proposal, "", 1, m.availableWorkers(), mode)
+	return m.materializeWithMode(context.Background(), proposal, "", 1, m.availableWorkers(), mode)
 }
 
 func (m *MarshalCLI) availableWorkers() []string {
 	var workers []string
 	for _, provider := range marshal.DefaultProviderOrder() {
-		if _, err := exec.LookPath(provider); err == nil {
+		if _, err := project.FindBinary(provider); err == nil {
 			workers = append(workers, provider)
 		}
 	}
@@ -808,10 +837,10 @@ func (m *MarshalCLI) amendPlanMode(ctx context.Context, run marshal.Run) plan.Mo
 }
 
 func (m *MarshalCLI) materialize(proposal marshalTaskProposal, planID string, version int64, workers []string) (MarshalDraft, error) {
-	return m.materializeWithMode(proposal, planID, version, workers, draftPlanMode())
+	return m.materializeWithMode(context.Background(), proposal, planID, version, workers, draftPlanMode())
 }
 
-func (m *MarshalCLI) materializeWithMode(proposal marshalTaskProposal, planID string, version int64, workers []string, mode plan.Mode) (MarshalDraft, error) {
+func (m *MarshalCLI) materializeWithMode(ctx context.Context, proposal marshalTaskProposal, planID string, version int64, workers []string, mode plan.Mode) (MarshalDraft, error) {
 	if len(proposal.Tasks) == 0 || !projectid.ID(m.ProjectID).Valid() {
 		err := errors.New("invalid Marshal proposal or project")
 		if len(proposal.Tasks) == 0 {
@@ -849,7 +878,7 @@ func (m *MarshalCLI) materializeWithMode(proposal marshalTaskProposal, planID st
 			err := fmt.Errorf("invalid proposed task %q", item.ID)
 			switch {
 			case !allowed && knownWorkerName(item.Worker) != "":
-				return MarshalDraft{}, rejectDraft(err, at("worker"), "%s is not installed here; use one of: %s", item.Worker, strings.Join(workers, ", "))
+				return MarshalDraft{}, rejectDraft(err, at("worker"), "%s is not installed here; install its CLI and reopen Marshal, or use /goal edit to choose an installed worker", item.Worker)
 			case !allowed:
 				return MarshalDraft{}, rejectDraft(err, at("worker"), "not an installed worker; use one of: %s", strings.Join(workers, ", "))
 			case item.ID == "":
@@ -905,6 +934,14 @@ func (m *MarshalCLI) materializeWithMode(proposal marshalTaskProposal, planID st
 		}
 		draft.Plan.Tasks = append(draft.Plan.Tasks, plan.Task{ID: item.ID, Title: item.Title, Criteria: item.Criteria, Paths: item.Paths, DependsOn: item.DependsOn, Type: string(kind), Mutating: true, Weight: 1, Instructions: item.Instructions, Control: item.Control, ExpectedOutput: item.ExpectedOutput})
 		task := marshal.Task{Type: kind, PlanTaskID: item.ID, Title: item.Title, Worker: item.Worker, Mode: mode, Criteria: item.Criteria, Files: item.Paths, DependsOn: item.DependsOn, Components: append([]string(nil), item.Components...), Instructions: item.Instructions, Control: control, ExpectedOutput: item.ExpectedOutput}
+		task.WorkerChoice = item.workerChoice
+		if task.WorkerChoice == nil && (item.Model != "" || item.Effort != "") {
+			choice, err := m.service.ResolveWorkerChoice(ctx, item.Worker, item.Model, item.Effort)
+			if err != nil {
+				return MarshalDraft{}, rejectDraft(err, at("worker"), "%v", err)
+			}
+			task.WorkerChoice = choice
+		}
 		for _, check := range item.Checks {
 			task.Checks = append(task.Checks, marshal.Check{Command: check.Command, Criteria: check.Criteria, MarshalWritten: !check.ownerSet})
 			draft.Plan.Checks[item.ID] = append(draft.Plan.Checks[item.ID], check.Command)
@@ -996,12 +1033,16 @@ var ErrMarshalTurnTimeout = errors.New("Marshal turn timed out")
 var errMarshalTurnDeadline = errors.New("Marshal role turn deadline")
 
 func marshalRoleTurnTimeout() time.Duration {
+	return marshalTurnTimeout(defaultMarshalRoleTurnTimeout)
+}
+
+func marshalTurnTimeout(fallback time.Duration) time.Duration {
 	if value := strings.TrimSpace(os.Getenv(marshalRoleTurnTimeoutEnv)); value != "" {
 		if d, err := time.ParseDuration(value); err == nil && d > 0 {
 			return d
 		}
 	}
-	return defaultMarshalRoleTurnTimeout
+	return fallback
 }
 
 // manualBuildLimit is the time one Manual build attempt may take: the owner's

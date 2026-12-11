@@ -530,6 +530,10 @@ type Pause struct {
 	// pause. It is saved with the pause, so a notice that failed to record
 	// is recorded again on restart and a re-saved pause never repeats it.
 	NoticeID string `json:",omitempty"`
+	// ArchitectureNAReview identifies the review containing N/A assessments
+	// the owner may accept. Acceptance does not qualify the review for delivery.
+	ArchitectureNAReview   string `json:",omitempty"`
+	ArchitectureNAAccepted bool   `json:",omitempty"`
 	// Limit is the byte cap behind a "limit_exceeded" pause: what reached
 	// it, the sizes and the supported split or inspection.
 	Limit *model.Limit `json:",omitempty"`
@@ -693,6 +697,7 @@ type RunCommand struct {
 	PlanVersion                                            int64
 	ScopeDigest, TaskDigest, Purpose                       string
 	State, Detail                                          string
+	Source                                                 string `json:",omitempty"`
 }
 
 // ArchitectureContinuing is the live progress published during an owner-accepted revision.
@@ -923,6 +928,9 @@ func ValidateHandInWithoutChecks(task Task, h HandIn) error {
 	return validateHandIn(task, h, !ManualSafeguardsOptional)
 }
 
+// ErrUnchangedChangeTask identifies a change task that produced no changed result.
+var ErrUnchangedChangeTask = errors.New("change task requires a changed result")
+
 func validateHandIn(task Task, h HandIn, requireChecks bool) error {
 	if task.BaseCommit != "" && h.TreeDigest == "" {
 		return errors.New("missing tested tree digest")
@@ -933,7 +941,7 @@ func validateHandIn(task Task, h HandIn, requireChecks bool) error {
 	switch task.EffectiveType() {
 	case TaskChange:
 		if task.BaseCommit != "" && (h.ResultCommit == task.BaseCommit || len(h.FilesTouched) == 0) {
-			return errors.New("change task requires a changed result")
+			return ErrUnchangedChangeTask
 		}
 	case TaskInspection, TaskVerification:
 		if requireChecks && h.ResultCommit == task.BaseCommit {

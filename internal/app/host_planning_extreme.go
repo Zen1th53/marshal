@@ -138,35 +138,15 @@ func (s *MCPService) ReadPlanning(ctx context.Context, l MCPLaunch, sessionID st
 	}
 	// Unsettled intake may inspect DATA, but obtains no planning proof.
 	if view.Bootstrap {
-		inspection, err := s.runtime.InspectProjectPlanningContext(ownerCtx, principal, sessionID, 3072)
-		if errors.Is(err, model.ErrGoalNotFound) {
-			// No Goal yet is the normal start of intake, not a failure: say
-			// what is missing and how the Marshal establishes it.
-			return BoundedProjectContractJSON(struct {
-				ProjectPlanningInspection
-				Missing string `json:"missing"`
-				Next    string `json:"next"`
-			}{view.ProjectPlanningInspection, "goal", marshalGoalNextStep})
+		next := marshalGoalNextStep
+		if view.GoalID != "" {
+			next = "The active Goal still needs confirmation. Formalize and confirm it with the goal proposal, then read this context again to plan it in Auto."
 		}
-		if errors.Is(err, projectcontext.ErrReviewPending) && s.architectureAwaitsAccept(ownerCtx, sessionID) {
-			// A confirmed Goal whose architecture the owner has not
-			// accepted in the browser yet is the normal middle of intake,
-			// not a failure: say what is missing and what to do. It is
-			// data only and mints no planning proof.
-			next := marshalArchitectureNextStep
-			if owner, found, err := s.store.ReadOwnerAcceptedProjectContract(ownerCtx, s.runtime.ProjectContractBinding()); err == nil && found {
-				next = fmt.Sprintf(marshalArchitectureOwnerAcceptedStep, owner.Submission.Contract.ID, owner.Submission.Contract.Revision, owner.Digest)
-			}
-			return BoundedProjectContractJSON(struct {
-				ProjectPlanningInspection
-				Missing string `json:"missing"`
-				Next    string `json:"next"`
-			}{view.ProjectPlanningInspection, "architecture", next})
-		}
-		if err != nil {
-			return nil, err
-		}
-		return BoundedProjectContractJSON(inspection)
+		return BoundedProjectContractJSON(struct {
+			ProjectPlanningInspection
+			Missing string `json:"missing"`
+			Next    string `json:"next"`
+		}{view.ProjectPlanningInspection, "goal", next})
 	}
 	readID, err := randomPlanningReadID()
 	if err != nil {
@@ -210,31 +190,6 @@ func boundedNativePlanningJSON(v any) (json.RawMessage, error) {
 		return nil, projectcontext.ErrBudget
 	}
 	return raw, nil
-}
-
-// marshalArchitectureNextStep tells the Marshal what to do while the
-// architecture waits for the owner's browser Accept.
-const marshalArchitectureNextStep = `The architecture is not accepted yet, so there is no project context to read. Carry on with the intake: submit the architecture with marshal_project_contract_submit if it is not submitted yet (every component needs a non-empty responsibility and paths no other component lists; never write dependencies or import connections, MARSHAL extracts them from the code; every connection you state in contract.connections needs a carries that says what flows over it; and every goal success criterion and confirmed requirement must be covered in at least one component's covers list; copy the full text of goal criteria, confirmed goal scope/constraints/do-not-do, and filled confirmed requirements card lines without their captions). It opens in the browser when the person presses y on the Board, and they accept it there. Call marshal_project_contract_context again after the runtime tells you the architecture was accepted.`
-
-// marshalArchitectureOwnerAcceptedStep is the next step when the owner
-// already accepted this exact contract in the browser and only its
-// application is missing.
-const marshalArchitectureOwnerAcceptedStep = `The owner already accepted the architecture in the browser (contract %s, revision %d, digest %s), but it is not applied yet. Do not submit it again and do not ask the owner to accept it again: answer the pending project-contract Decision for exactly this contract with allow. If no Decision is pending, it is applied when Marshal starts again. Call marshal_project_contract_context again after that.`
-
-// architectureAwaitsAccept reports whether the only reason the planning
-// context is unavailable is the architecture: the active Goal is confirmed
-// and no project contract is accepted yet. A pending required memory or an
-// unconfirmed Goal still reads as the refusal it is.
-func (s *MCPService) architectureAwaitsAccept(ctx context.Context, sessionID string) bool {
-	if s.store == nil || s.runtime == nil {
-		return false
-	}
-	goal, err := s.store.GetActiveGoalContract(ctx, sessionID)
-	if err != nil || !goal.Confirmation.Settled() {
-		return false
-	}
-	_, err = s.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding())
-	return errors.Is(err, projectcontext.ErrReviewPending)
 }
 
 const marshalGoalNextStep = `No Goal exists yet. Formalize the owner's request: call marshal_proposal_submit with proposal {"action":"goal","value":"<desired outcome, one line>","criteria":"<JSON array of success criteria strings>"}; the runtime creates the Goal and records your confirmation. Then call marshal_project_contract_context again.`
@@ -449,7 +404,7 @@ func planningPointer(view NativePlanningInspection, tools bool) string {
 	if view.GoalID != "" {
 		fmt.Fprintf(&b, "- Active Goal %s revision %d.\n", view.GoalID, view.GoalRevision)
 	}
-	if view.Bootstrap {
+	if view.Context != "" {
 		b.WriteString("- " + view.Context + "\n")
 	} else if view.RequiredCount > 0 {
 		fmt.Fprintf(&b, "- %d mandatory memories apply.\n", view.RequiredCount)

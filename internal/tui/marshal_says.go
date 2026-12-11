@@ -55,22 +55,34 @@ func (w *Workspace) noteMarshalText(text string, at time.Time) {
 	if prose == "" {
 		return
 	}
-	if prev := w.marshalSaid.Load(); prev != nil && prev.text == prose {
-		return
-	}
 	if at.IsZero() {
 		at = time.Now()
 	}
-	w.marshalSaid.Store(&marshalSaid{text: prose, at: at})
+	next := &marshalSaid{text: prose, at: at}
+	for {
+		prev := w.marshalSaid.Load()
+		if prev != nil && (prev.text == prose || at.Before(prev.at)) {
+			return
+		}
+		if w.marshalSaid.CompareAndSwap(prev, next) {
+			return
+		}
+	}
 }
 
 // markMarshalAnswered notes that someone wrote in the chat after the
 // Marshal's last turn: the owner, or the Board on the owner's behalf.
 func (w *Workspace) markMarshalAnswered() {
-	if prev := w.marshalSaid.Load(); prev != nil && !prev.answered {
+	for {
+		prev := w.marshalSaid.Load()
+		if prev == nil || prev.answered {
+			return
+		}
 		next := *prev
 		next.answered = true
-		w.marshalSaid.Store(&next)
+		if w.marshalSaid.CompareAndSwap(prev, &next) {
+			return
+		}
 	}
 }
 
@@ -119,6 +131,13 @@ func (w *Workspace) collectV2MarshalSays(b *vm.Board) {
 		goal := w.GetUIState().Goal
 		if !b.NowLine.ChatAsked && s.at.Before(goalStartedAt(goal)) {
 			return
+		}
+		if b.LastRun && !b.NowLine.ChatAsked {
+			for _, event := range b.Activity {
+				if event.Kind == "merge" && strings.HasPrefix(event.Text, "run closed") && s.at.Before(event.At) {
+					return
+				}
+			}
 		}
 		b.MarshalSays = vm.MarshalSays{Text: s.text, At: s.at, Answered: s.answered}
 	}

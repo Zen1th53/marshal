@@ -13,9 +13,9 @@ import (
 // does once the task is back: in a Manual run it builds the task again at once
 // (the same build /marshal build runs, whose brief carries the note) instead of
 // leaving it parked for a separate "build". The Board's own /marshal return keeps
-// parking the task. When the task is not sent back yet (the command is queued),
-// the run is paused or the build cannot start, the task stays as it is and the
-// reply says so plainly.
+// parking the task. Queued returns get their next step in the queue receipt.
+// If the run is paused or the build cannot start, the reply tells the owner
+// how to rebuild.
 func (w *Workspace) rebuildAfterChatReturn(ctx context.Context, service *app.MarshalService, runID, task, reply string) string {
 	if !app.IsMarshalChatOrder(ctx) {
 		return reply
@@ -41,4 +41,17 @@ func (w *Workspace) rebuildAfterChatReturn(ctx context.Context, service *app.Mar
 	}
 	reply = strings.Replace(reply, " Use /marshal build "+label+" when ready.", "", 1)
 	return strings.TrimSpace(reply + " It is being built again with your note. " + manualChatBuildReply(task, started))
+}
+
+// queuedManualReturnHint tells the owner what starts a build once the return
+// reaches the run writer.
+func queuedManualReturnHint(source, runID, task string) string {
+	switch source {
+	case commandSourceChat:
+		return "Once " + task + " is sent back, type build " + task + " to rebuild it."
+	case commandSourceWeb:
+		return "Once " + task + " is sent back, use Build on the task to rebuild it."
+	default:
+		return "Once it is sent back, type /marshal build " + runID + "/" + task + " to rebuild it."
+	}
 }

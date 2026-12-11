@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"strings"
@@ -49,8 +50,8 @@ type webBoardState struct {
 	opened bool
 }
 
-// UseHostBoard selects link retrieval from serve before the terminal starts.
-// Closing this workspace detaches the client and leaves the host Board running.
+// UseHostBoard selects link retrieval from the lifecycle owner before the terminal
+// starts. Closing this workspace leaves the owner’s Board running.
 func (w *Workspace) UseHostBoard(link func(context.Context) (string, error)) {
 	s := w.webBoard()
 	s.mu.Lock()
@@ -233,12 +234,15 @@ func (w *Workspace) autoStartWebBoard(ctx context.Context) {
 	if headlessDisplay() || !webOpenAtStart() {
 		return
 	}
-	// A fresh one-use link: the page spends it as it opens, so the copy in
-	// the opener's argv or the browser's history is worthless after.
-	if err := webBoardOpen(ctx, url); err != nil {
-		return
+	seq := w.outputSeq.Load()
+	if reply, err := w.presentWebBoardLink(ctx, url); webLinkInAnswer(reply) != "" {
+		w.postUI(ctx, func() {
+			if w.outputSeq.Load() == seq {
+				w.recordCommandResult("/marshal web", reply, err)
+				w.requestRepaint()
+			}
+		})
 	}
-	w.noteWebOpened()
 }
 
 // noteWebOpened records that the browser was opened on the Web Board.
@@ -418,98 +422,89 @@ func (w *Workspace) closeWebBoard() {
 	srv.Close()
 }
 
-// marshalWeb is /marshal web: it starts the Web Board if needed, opens it in
-// the browser where there is a display, and answers. The link can act for
-// the owner, so it is shown only where it has to be: in the footer when no
-// browser can be opened, never in Activity (which the Web Board itself
-// shows), a file, the home screen or the Marshal. Each link works once (the
-// page spends it for its own secret), so a copy left in the footer, the
-// browser opener's argv or the browser's history is worthless once the
-// owner's page opened; each /marshal web brings a fresh one.
+// OperatorBoardLink issues a link from the lifecycle owner's local Board.
+func (w *Workspace) OperatorBoardLink() (string, error) {
+	return w.webBoardLink()
+}
+
+// OperatorBoardLinkReused reports the local Board's replay notice.
+func (w *Workspace) OperatorBoardLinkReused() bool {
+	return w.webState().LinkReused
+}
+
+// marshalWeb opens a fresh link or returns it to the owner for manual use.
 func (w *Workspace) marshalWeb() (string, error) {
-	url, err := w.webBoardLink()
+	return w.openWebBoard(w.workers.context())
+}
+
+func (w *Workspace) openWebBoard(ctx context.Context) (string, error) {
+	link, err := w.webBoardLink()
 	if err != nil {
 		return "", err
 	}
-	// The link comes first, so a narrow footer still shows it whole.
-	const what = webLinkWarning
+	return w.presentWebBoardLink(ctx, link)
+}
+
+func (w *Workspace) presentWebBoardLink(ctx context.Context, link string) (string, error) {
+	if browserKeptClosed() {
+		return webLinkReply(link, "Automatic browser opening is disabled."), nil
+	}
 	if headlessDisplay() {
-		return url + what + " · no display here: open the link in a browser on this computer", nil
+		return webLinkReply(link, "There is no display here."), nil
 	}
-	failed, err := w.openWebBrowser(url, url+what)
-	if err != nil {
-		return "", err
-	}
-	// The browser's answer comes off the input loop, and the caller writes
-	// this response over whatever is shown once it returns: a launcher that
-	// fails at once is reported here, so "opening" is never written after
-	// the failure it would hide.
-	select {
-	case openErr := <-failed:
-		if openErr != nil {
-			return "", errors.New("your browser could not be opened. Open this link in a browser on this computer: " + url + what)
+	if err := webBoardOpen(ctx, link); err != nil {
+		if errors.Is(err, errBrowserKeptClosed) {
+			return webLinkReply(link, "Automatic browser opening is disabled."), nil
 		}
-	case <-time.After(webOpenGrace):
+		const reason = "Your browser could not be opened."
+		return webLinkReply(link, reason), plainSentence(reason, err)
 	}
-	address, _, _ := strings.Cut(url, "?")
-	return "Web Board: opening in your browser (" + address + ", this computer only). Each /marshal web opens a new link.", nil
+	w.noteWebOpened()
+	return webOpeningText, nil
 }
 
-// openWebBrowser opens the one-use link url in the browser off the input
-// loop. When the browser cannot be opened, fallback (the link with its
-// warning, or "" to keep the link off screen) goes to the footer.
-//
-// The returned channel receives the opener's result once (nil on success).
-func (w *Workspace) openWebBrowser(url, fallback string) (<-chan error, error) {
-	result := make(chan error, 1)
-	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
-		err := webBoardOpen(ctx, url)
-		result <- err
-		if err != nil {
-			if fallback != "" {
-				w.setOutput("Your browser could not be opened. Open this link in a browser on this computer: "+fallback, true)
-			} else {
-				w.setOutput("Your browser could not be opened: /marshal web shows the Web Board's link to open.", true)
-			}
-			return
-		}
-		w.noteWebOpened()
-	}) {
-		return nil, errWorkspaceClosing
-	}
-	return result, nil
-}
-
-// webOpenGrace is how long /marshal web waits for a launcher that fails at
-// once before it answers "opening".
-var webOpenGrace = 300 * time.Millisecond
-
-// openWebBoardKey is the Board's w: it opens the Web Board in the browser
-// on a fresh one-use link, and mints no other. The private link is shown
-// only where no browser could take it: with no display (/marshal web's
-// answer), or when the opener failed, which left that same link unspent.
-// For another screen, /marshal web copy puts a fresh link on the clipboard.
+// openWebBoardKey is the Board's w. The browser launch runs outside the input loop.
 func (w *Workspace) openWebBoardKey() {
 	if headlessDisplay() {
 		resp, err := w.marshalWeb()
 		w.recordCommandResult("/marshal web", resp, err)
 		return
 	}
-	url, err := w.webBoardLink()
-	if err != nil {
-		w.recordCommandResult("/marshal web", "", err)
-		return
+	if !browserKeptClosed() {
+		w.setOutput(webOpeningText, false)
 	}
-	// Said before the opener runs: a failure it reports replaces this, and
-	// this never lands after the failure.
-	w.setOutput(webOpeningText, false)
-	if _, err := w.openWebBrowser(url, url+webLinkWarning); err != nil {
-		w.recordCommandResult("/marshal web", "", err)
-	}
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		resp, err := w.openWebBoard(ctx)
+		w.postUI(ctx, func() {
+			w.recordCommandResult("/marshal web", resp, err)
+			w.requestRepaint()
+		})
+	})
 }
 
-// webOpeningText is the footer while w opens the Web Board.
 const webOpeningText = "Web Board: opening in your browser. For another screen, /marshal web copy puts a fresh link on the clipboard."
 
-// webLinkWarning follows a printed Web Board link.
-const webLinkWarning = " · Web Board: this computer only; the link works once and can act for you, keep it private"
+const webLinkHeading = "Web Board link"
+
+func webLinkReply(link, reason string) string {
+	return fmt.Sprintf("%s\n%s\n%s\nOpen on this computer. The link works once and expires after %d minutes. Keep it private.", webLinkHeading, link, reason, webboard.LinkLifetime/time.Minute)
+}
+
+// webLinkInAnswer recognizes the private reply and extracts the complete URL
+// for copying, independently of how the terminal wraps it.
+func webLinkInAnswer(answer string) string {
+	rest, ok := strings.CutPrefix(answer, webLinkHeading+"\n")
+	if !ok {
+		return ""
+	}
+	link, _, _ := strings.Cut(rest, "\n")
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.Path != "/" {
+		return ""
+	}
+	secret, ok := strings.CutPrefix(u.RawQuery, "t=")
+	if !ok || secret == "" || secret == "…" {
+		return ""
+	}
+	return link
+}

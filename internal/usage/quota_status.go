@@ -3,6 +3,9 @@ package usage
 // CheckingLimits is shown while an account's first read is pending.
 const CheckingLimits = "checking…"
 
+// LimitsNotReported describes a provider with no applicable limit reading.
+const LimitsNotReported = "limits not reported"
+
 // UnknownLabel is a short, safe description for an account with no figures.
 // It uses reason codes and never displays a raw provider response.
 func (q Quota) UnknownLabel() string {
@@ -31,14 +34,14 @@ func (q Quota) UnknownLabel() string {
 			return "no Claude subscription limits"
 		}
 		if q.Provider == "opencode" {
-			return "no OpenCode Go limits"
+			return LimitsNotReported
 		}
 	case "", ReasonNoFile, ReasonNotReported:
 		if q.Err != "" {
 			return "limit read failed"
 		}
 		if q.Provider == "opencode" {
-			return "no OpenCode Go limits"
+			return LimitsNotReported
 		}
 		return "no limits reported"
 	default:

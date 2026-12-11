@@ -471,7 +471,7 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	idW, stW := taskColumns(b.Tasks)
 	for _, t := range b.Tasks {
 		t := t
-		out = append(out, pageLine{id: "task:" + t.ID, text: joinDot(t.ID, t.State, t.Title), fill: func(w int) []string {
+		out = append(out, pageLine{id: "task:" + t.ID, text: joinDot(terminalTaskID(t.ID), t.State, t.Title), fill: func(w int) []string {
 			return v.taskRows(t, now, idW, stW, w)
 		}})
 	}
@@ -565,9 +565,20 @@ func taskState(t vm.Task) (st model.TaskState, word, extra string) {
 }
 
 // taskColumns is the width of the id and state-word columns for tasks.
+// terminalTaskID shows the task portion of a retained run's qualified ID.
+// The title beside it carries the short run ID and the selection keeps the full ID.
+func terminalTaskID(id string) string {
+	if run, task, ok := strings.Cut(id, "/"); ok {
+		if _, numeric := runIDDigits(run); numeric {
+			return task
+		}
+	}
+	return id
+}
+
 func taskColumns(tasks []vm.Task) (idW, stW int) {
 	for _, t := range tasks {
-		idW = min(max(idW, VisibleLen(t.ID)), maxTaskIDWidth)
+		idW = min(max(idW, VisibleLen(terminalTaskID(t.ID))), maxTaskIDWidth)
 		_, word, _ := taskState(t)
 		stW = max(stW, VisibleLen(word))
 	}
@@ -582,6 +593,17 @@ func taskColor(st model.TaskState) string {
 	return boardStateColor(st)
 }
 
+func taskPeople(t vm.Task) string {
+	var writer, reviewer string
+	if who := t.WriterWords(); who != "" {
+		writer = "by " + who
+	}
+	if t.Reviewer != "" {
+		reviewer = "review " + t.Reviewer
+	}
+	return joinDot(writer, reviewer)
+}
+
 // taskRows is one task as rows of w cells: glyph, id, state word, title and,
 // quieter, who writes and reviews and why it waits. The title wraps under
 // itself and the quiet columns move to a row of their own before anything is
@@ -593,14 +615,14 @@ func (v boardVisual) taskRows(t vm.Task, now time.Time, idW, stW, w int) []strin
 	if st == "cancelled" {
 		mark = model.TaskParked
 	}
-	head := v.fg(color, v.glyph(mark)) + " " + v.strong(PadCell(t.ID, idW)) + " " + v.fg(color, PadCell(word, stW))
+	head := v.fg(color, v.glyph(mark)) + " " + v.strong(PadCell(terminalTaskID(t.ID), idW)) + " " + v.fg(color, PadCell(word, stW))
 	headW := VisibleLen(head) + 2
 	var tail []string
 	if extra != "" {
 		tail = append(tail, v.fg("waiting", v.uniOr("▲", "^")+" "+extra))
 	}
-	if t.Writer != "" || t.Reviewer != "" {
-		tail = append(tail, v.fg("dim", strings.Trim("by "+t.WriterWords()+" · review "+t.Reviewer, " ·")))
+	if people := taskPeople(t); people != "" {
+		tail = append(tail, v.fg("dim", people))
 	}
 	switch {
 	case t.Waiting != nil:
@@ -872,40 +894,52 @@ func (v boardVisual) labelledWrap(label string, width int, value string, w int) 
 // activityWrapRows is the most rows an Activity line wraps to.
 const activityWrapRows = 5
 
-// boundedWrap wraps text at its words into at most most rows of width cells.
-// What does not fit is cut from the end of the last row, with an ellipsis,
-// unless that would cut a command: then the words before the command give
-// way and the command stays whole.
+// boundedWrap limits prose to most rows, while keeping commands and check
+// details readable at the current width.
 func boundedWrap(text string, width, most int) []string {
 	parts := wrapBoardDetail(text, width)
+	if len(parts) == 0 {
+		return []string{""}
+	}
 	if len(parts) <= most {
-		if len(parts) == 0 {
-			return []string{""}
-		}
 		return parts
 	}
-	parts = append(parts[:most-1], strings.Join(parts[most-1:], " "))
-	return append(parts[:most-1], cutKeepingCommand(parts[most-1], width))
+	return cutKeepingCommand(text, width, most)
 }
 
-// cutKeepingCommand cuts s to width cells with an ellipsis; a "/marshal "
-// command in s is kept whole, the words before it giving way.
-func cutKeepingCommand(s string, width int) string {
-	if VisibleLen(s) <= width {
-		return s
+// cutKeepingCommand gives the command or check at the end of a message
+// room to wrap. Extra rows are used only if that detail needs them.
+func cutKeepingCommand(s string, width, most int) []string {
+	at := boardDetailStart(s)
+	if at < 0 {
+		return cutBoardRows(wrapBoardDetail(s, width), width, most)
 	}
-	at := strings.Index(s, "/marshal ")
-	if at <= 0 {
-		return Truncate(s, width)
+	tail := wrapBoardDetail(s[at:], width)
+	head := wrapBoardDetail(s[:at], width)
+	room := most - len(tail)
+	if room <= 0 || len(head) == 0 {
+		return tail
 	}
-	// From the first command to the end stays whole when it fits; the words
-	// before it give way.
-	tail := s[at:]
-	if VisibleLen(tail)+4 > width {
-		return Truncate(s, width)
+	return append(cutBoardRows(head, width, room), tail...)
+}
+
+func boardDetailStart(s string) int {
+	command, check := strings.Index(s, "/marshal "), strings.Index(s, "Check: ")
+	if command < 0 {
+		return check
 	}
-	head := strings.TrimSpace(s[:at])
-	return Truncate(head, width-VisibleLen(tail)-1) + " " + tail
+	if check < 0 {
+		return command
+	}
+	return min(command, check)
+}
+
+func cutBoardRows(rows []string, width, most int) []string {
+	if len(rows) <= most {
+		return rows
+	}
+	rows[most-1] = Truncate(strings.Join(rows[most-1:], " "), width)
+	return rows[:most]
 }
 
 func wrapBoardDetail(text string, width int) []string {
@@ -1220,7 +1254,9 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			default:
 				text = "unknown"
 			}
-			if !row.ResetsAt.IsZero() {
+			if row.NotStarted {
+				text += " · not started"
+			} else if !row.ResetsAt.IsZero() {
 				text += " resets " + readinessResetClock(row.ResetsAt, now)
 			}
 			rows = append(rows, strings.TrimSpace(label+" "+text))
@@ -1457,20 +1493,16 @@ func (v boardVisual) homeActivity(e vm.Event, cols int) []string {
 			text += fmt.Sprintf(" ×%d", e.Count)
 		}
 		if wrapped := v.columnRows(eventClock(e), e.Kind, eventKindColor(e.Kind), text, true, max(1, cols-12), false); len(wrapped) > 1 {
-			if len(wrapped) > homeActivityRows {
-				wrapped = wrapped[:homeActivityRows]
-				last := strings.TrimRight(wrapped[homeActivityRows-1], " ")
-				wrapped[homeActivityRows-1] = Truncate(last+" …", max(1, cols-12))
+			if boardDetailStart(text) < 0 {
+				wrapped = cutBoardRows(wrapped, max(1, cols-12), homeActivityRows)
 			}
 			rows = wrapped
 		}
 	}
 	// A worker's bullets are separate rows, but never more than the first
 	// line's wrap and its few bullets.
-	if limit := homeActivityRows + noteActivityBullets; len(rows) > limit {
-		// Past the bound the last row says it goes on.
-		rows = rows[:limit]
-		rows[limit-1] = cutKeepingCommand(strings.TrimRight(rows[limit-1], " ")+" …", max(1, cols-12))
+	if boardDetailStart(e.Text) < 0 {
+		rows = cutBoardRows(rows, max(1, cols-12), homeActivityRows+noteActivityBullets)
 	}
 	out := make([]string, len(rows))
 	for i, r := range rows {
@@ -1635,7 +1667,7 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 			return ""
 		}
 		run := b.EarlierRuns[i]
-		lines = append(lines, "Earlier run "+run.ID)
+		lines = append(lines, ownerWords("Earlier run "+run.ID))
 		for _, task := range run.Tasks {
 			lines = append(lines, joinDot(task.ID, task.State, task.Title))
 		}
@@ -1649,9 +1681,9 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 		if broken {
 			// The list's own words: it does not compile (or its check
 			// failed), so it is not waiting, not in review and not built.
-			lines = append(lines, "Task "+joinDot(t.ID, t.Note))
+			lines = append(lines, "Task "+joinDot(terminalTaskID(t.ID), t.Note))
 		} else {
-			lines = append(lines, "Task "+joinDot(t.ID, t.State))
+			lines = append(lines, "Task "+joinDot(terminalTaskID(t.ID), t.State))
 		}
 		if t.Title != "" {
 			lines = append(lines, t.Title)
@@ -1660,8 +1692,8 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 			if t.Writer != "" {
 				lines = append(lines, "by "+t.WriterWords())
 			}
-		} else if t.Writer != "" || t.Reviewer != "" {
-			lines = append(lines, strings.Trim("by "+t.WriterWords()+" · review "+t.Reviewer, " ·"))
+		} else if people := taskPeople(t); people != "" {
+			lines = append(lines, people)
 		}
 		if t.Files != "" {
 			lines = append(lines, "files: "+t.Files)

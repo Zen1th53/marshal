@@ -15,7 +15,7 @@ import (
 func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.SettingsState {
 	w.mu.RLock()
 	project, st := w.settingsProjectLocked(), w.store
-	state := webboard.SettingsState{ProjectID: project, Fence: w.webSettingsFenceLocked(), Capabilities: []webboard.SettingCapability{}}
+	state := webboard.SettingsState{ProjectID: project, Fence: w.webSettingsFenceLocked()}
 	w.mu.RUnlock()
 	if st == nil {
 		return state
@@ -26,6 +26,7 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 	if err != nil {
 		return state
 	}
+	state.Capabilities = []webboard.SettingCapability{}
 	active, activityErr := st.HasActiveGoalOrRun(ctx, project)
 	ownProvider := marshalOwnProvider(w.currentMarshalProvider())
 	ownEditable := w.webMarshalOwnEditable(ctx, ownProvider)
@@ -51,6 +52,10 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 	defer w.mu.RUnlock()
 	if state.Fence != w.webSettingsFenceLocked() || project != w.settingsProjectLocked() {
 		return webboard.SettingsState{ProjectID: w.settingsProjectLocked(), Fence: w.webSettingsFenceLocked()}
+	}
+	if ctx.Err() != nil {
+		// An incomplete read cannot show that an advertised action changed.
+		state.Capabilities = nil
 	}
 	return state
 }

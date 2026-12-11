@@ -434,8 +434,7 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 	}
 	switch {
 	case ev.Type == KeyRune && ev.Rune == 'q':
-		// q quits even while the picker waits, as on the Blocked screen; a q
-		// read from the terminal asks first (requestQuitKey).
+		// q asks before quitting even while the picker waits.
 		w.requestQuitKey(context.Background(), ev)
 		return true
 	case ev.Type == KeyRune && ev.Rune == 'r':
@@ -626,6 +625,8 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		case c.readiness != "":
 			figure = c.readiness
 			colour = "failed"
+		case c.provider == "opencode":
+			figure = usage.LimitsNotReported
 		case display != "":
 			figure = display
 			if strings.Contains(display, "~") {
@@ -751,6 +752,9 @@ func pickerReadiness(in v2MarshalIn) string {
 // outFigure is an out-of-limit row's figure in both pickers: "out of limit",
 // the family it is out for when limits are per family, and when it resets.
 func outFigure(c pickerCand, now time.Time) string {
+	if c.provider == "opencode" {
+		return "temporarily unavailable · " + usage.LimitsNotReported
+	}
 	figure := "out of limit"
 	if c.family != "" {
 		figure = c.family + " out of limit"

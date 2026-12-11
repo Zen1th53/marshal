@@ -243,6 +243,10 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		}
 	}
 	if len(changed) == 0 {
+		if state, _ := t.CheckStatus(); ownerCheck != "" && state == marshal.OwnerCheckNotRun &&
+			s.beginOwnerCheck(ctx, runID, taskID, ownerCheck) {
+			return "Marshal is running the check on " + taskID + "'s existing result.", nil
+		}
 		return taskID + " already has that contract; nothing changed.", nil
 	}
 	p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
