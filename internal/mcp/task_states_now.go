@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
 )
@@ -65,24 +66,31 @@ func (s *Server) taskStatesNowLine(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statesNowWait)
 	defer cancel()
 	var run marshal.Run
-	if s.boundRunID != "" {
-		rec, err := s.runtime.Store().GetMarshalRun(ctx, bare.ProjectID, s.boundRunID)
+	runID := s.boundRunID
+	if runID != "" {
+		rec, err := s.runtime.Store().GetMarshalRun(ctx, bare.ProjectID, runID)
 		if err != nil {
 			return "Task states now: not readable at this moment; call marshal_status. Do not state a task's merge state from memory."
 		}
 		run = rec.Value
 	} else {
-		_, r, err := s.runtime.CurrentMarshalRun(ctx)
+		id, r, err := s.runtime.CurrentMarshalRun(ctx)
 		if err != nil {
 			return "Task states now: no run yet."
 		}
-		run = r
+		runID, run = id, r
 	}
-	return taskStatesNow(run)
+	var refused map[string]string
+	if history, err := s.runtime.Store().MarshalDecisions(ctx, runID); err == nil {
+		refused = app.MergeRefusals(history)
+	}
+	return taskStatesNow(run, refused)
 }
 
-// taskStatesNow words each task of run in the owner's terms, as one line.
-func taskStatesNow(run marshal.Run) string {
+// taskStatesNow words each task of run in the owner's terms, as one line. A
+// task whose merge was refused says so with the reason, whatever its state is
+// now: "order-3: merge refused (conflict with order-2), rebuilt, merged".
+func taskStatesNow(run marshal.Run, refused map[string]string) string {
 	if len(run.Tasks) == 0 {
 		return "Task states now: no tasks yet."
 	}
@@ -92,7 +100,12 @@ func taskStatesNow(run marshal.Run) string {
 			parts = append(parts, fmt.Sprintf("and %d more", len(run.Tasks)-i))
 			break
 		}
-		parts = append(parts, t.PlanTaskID+" "+taskNowWords(t))
+		words := taskNowWords(t)
+		if reason := refused[t.PlanTaskID]; reason != "" {
+			parts = append(parts, t.PlanTaskID+": "+app.RefusedMergeWords(reason, t.State == marshal.Merged, words))
+			continue
+		}
+		parts = append(parts, t.PlanTaskID+" "+words)
 	}
 	text := redaction.RedactContent(strings.Join(strings.Fields(strings.Join(parts, "; ")), " "), nil)
 	if r := []rune(text); len(r) > maxStatesNowRunes {

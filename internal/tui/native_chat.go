@@ -1293,6 +1293,16 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 		w.closeBoardAnswer()
 		return true
 	}
+	if len(event.Raw) == 2 && event.Raw[0] == 0x1b && w.boardVisible() && w.boardAnswerText() != "" &&
+		(event.Type == KeyWordLeft || event.Type == KeyWordRight || event.Type == KeyWordDeleteAfter) {
+		// Esc closing the ANSWER popup, then a letter typed at once, reach us
+		// as one Alt+letter key: close the popup and keep the letter.
+		w.closeBoardAnswer()
+		w.chat.mu.Lock()
+		w.chat.view.Insert(string(rune(event.Raw[1])))
+		w.chat.mu.Unlock()
+		return true
+	}
 	w.chat.mu.Lock()
 	v := &w.chat.view
 	tr := w.chat.tr

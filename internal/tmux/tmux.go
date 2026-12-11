@@ -724,6 +724,16 @@ func NewOperatorSession(ctx context.Context, session, workDir, windowName string
 		marker.WaitDelay = cmd.WaitDelay
 		marker.Dir = cmd.Dir
 		_ = marker.Run()
+		// tmux folds Esc and a key typed within escape-time (500 ms by
+		// default) into one Meta key, so Esc closing the ANSWER popup and
+		// typing at once never reached the Escape binding and the typed text
+		// went to the chat with an Esc in front of it. Only a server started
+		// here is changed.
+		esc := exec.CommandContext(ctx, bin, "set-option", "-s", "escape-time", "25")
+		esc.Env = cmd.Env
+		esc.WaitDelay = cmd.WaitDelay
+		esc.Dir = cmd.Dir
+		_ = esc.Run()
 	}
 	// MARSHAL paints its own header and inbox; tmux's status line only
 	// repeated alerts in a bar the operator asked not to see.

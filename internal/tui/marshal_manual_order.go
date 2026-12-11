@@ -199,6 +199,7 @@ const manualChatNoLineNote = " When the owner asks how it ended, look it up with
 func manualOwnerWords(text string) string {
 	text = strings.ReplaceAll(text, manualChatOnlyNote, "")
 	text = strings.ReplaceAll(text, manualChatNoLineNote, "")
+	text = strings.ReplaceAll(text, manualCheckFormNote, "")
 	return manualStageCallRE.ReplaceAllString(text, "tell the Marshal, or type $1")
 }
 

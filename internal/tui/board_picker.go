@@ -209,6 +209,15 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 			left, known, reset := modelLeft(q, modelID, now)
 			cands[i].left, cands[i].known, cands[i].until = left, known, reset
 			cands[i].family = familyOf(q, modelID)
+			if cands[i].family == "" {
+				// The top bar's own read (vitalsLimit), so the picker never
+				// says "limit unknown" or ranks a lower figure beside a bar
+				// that shows the provider's limit. Dispatch keeps its own
+				// binding rule; this is only what is shown and ranked.
+				if win, ok := vitalsLimit(providerRowQuota(q, modelID), now); ok {
+					cands[i].left, cands[i].known, cands[i].until = usageLeft(win), true, win.ResetsAt
+				}
+			}
 			if len(q.Offer) > 0 {
 				cands[i].offer, _, _ = offerText(q)
 				// Every family spent: nothing can run on it now.
@@ -223,12 +232,12 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 			}
 			// The same age mark vitals shows for this reading, so the
 			// picker and vitals never look different for it.
-			if known {
+			if cands[i].known {
 				cands[i].age = readAgo(q, now)
 			}
 			// Only a current reading blocks. An old one at 0% may predate a
 			// reset the provider has not written yet, so it stays choosable.
-			if known && left == 0 {
+			if cands[i].known && cands[i].left == 0 {
 				if q.Stale {
 					cands[i].dated = true
 				} else {
@@ -602,6 +611,12 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		var figure, colour, display string
 		if c.provider == "agy" {
 			display = v.pickerQuotaFigure(c.provider)
+		} else if !c.known && !c.out && c.readiness == "" {
+			// A row the open-time read missed shows the top bar's current
+			// figure, never "limit unknown" beside it.
+			if d := v.pickerQuotaFigure(c.provider); d != limitUnknown && !strings.HasSuffix(d, "unknown") {
+				display = d
+			}
 		}
 		switch {
 		case c.out:
