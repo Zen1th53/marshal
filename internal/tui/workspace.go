@@ -26,10 +26,12 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/startup"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/anim"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 )
 
@@ -1196,6 +1198,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
+	// The link popup's copy key also works when the docked chat has focus.
+	if event.Type == KeyRune && event.Rune == 'c' && webLinkInAnswer(w.boardAnswerText()) != "" && w.handleBoardAnswerKey(event) {
+		w.renderFullView()
+		return false
+	}
 	// The native Marshal chat owns typing while its composer is focused.
 	if w.handleNativeChatKey(ctx, event) {
 		w.renderFullView()
@@ -1822,7 +1829,11 @@ var commandTimeout = 2 * time.Minute
 // queue is empty does the lane free and the Board's own queued work apply.
 func (w *Workspace) startCommand(parent context.Context, label string, do func(context.Context) (string, error)) {
 	src := commandSourceOf(parent)
-	w.recordChatEvents(boardCommandStartEventFrom(src, w.redactedLabel(label)))
+	if src == commandSourceWeb && isWebTaskStart(label) {
+		w.recordWebTaskStart(label)
+	} else {
+		w.recordChatEvents(boardCommandStartEventFrom(src, w.redactedLabel(label)))
+	}
 	commandCtx, cancel := context.WithTimeout(parent, commandTimeout)
 	w.commandCancelMu.Lock()
 	w.commandCancel = cancel
@@ -1978,26 +1989,29 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 // commandSource).
 func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 	// Every line of the answer names where the command was really given.
+	if from == commandSourceWeb {
+		resp = redaction.RedactBoardLinks(resp)
+	}
 	resp = textForSource(from, resp)
+	privateLink := webLinkInAnswer(resp) != ""
 	stop := w.manualRefused.Load()
 	taskStop := stop != nil && stop.started && errors.Is(err, stop.cause)
 
 	w.mu.Lock()
 	w.outputSeq.Add(1)
-	if err != nil {
+	w.state.LastOutput = resp
+	w.state.LastOutputIsError = err != nil
+	if err != nil && !privateLink {
 		w.state.LastOutput = RedactContent(plainCommandError(cmd, err), w.state.KnownSecrets)
 		if strings.TrimSpace(resp) != "" {
 			w.state.LastOutput = resp + "\n" + w.state.LastOutput
 		}
-		w.state.LastOutputIsError = true
-	} else {
-		w.state.LastOutput = resp
-		if strings.TrimSpace(resp) == "" {
-			w.state.LastOutput = w.emptyCommandAnswer(cmd)
-		}
-		w.state.LastOutputIsError = false
+	} else if err == nil && strings.TrimSpace(resp) == "" {
+		w.state.LastOutput = w.emptyCommandAnswer(cmd)
 	}
-	w.state.LastOutput = ownerWords(textForSource(from, hideMarshalProtocol(w.state.LastOutput)))
+	if !privateLink {
+		w.state.LastOutput = ownerWords(textForSource(from, hideMarshalProtocol(w.state.LastOutput)))
+	}
 	if cmd != "/help all" {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
 	}
@@ -2037,6 +2051,9 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 	w.mu.Unlock()
 	if transient != "" {
 		time.AfterFunc(transientAnswerFor, func() { w.clearAnswerIf(transient) })
+	}
+	if from == commandSourceChat && privateLink {
+		w.chatNote(chat.Note, resp)
 	}
 	w.recordChatFeed(feedLine{Text: chatEvent, Reported: err != nil || strings.TrimSpace(resp) != ""})
 	if err != nil {

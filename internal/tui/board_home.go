@@ -180,6 +180,8 @@ func homeNow(b vm.Board) string {
 	return "the Marshal is " + doing
 }
 
+const architectureReviewNext = "The project architecture needs your acceptance. " + architectureAcceptHint
+
 // homeFromYou is the From-you line and whether it needs the owner.
 func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	n := b.NowLine
@@ -187,6 +189,9 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		return n.VerificationNext, n.VerificationNext != app.ManualDeliveryNoFinalCheck
 	}
 	what := firstSet(n.FromYou, "nothing")
+	if what == architectureReviewNext {
+		return "The project architecture needs your acceptance. " + archOpenHint(), true
+	}
 	if n.FromYouOK {
 		// Nothing on a card: the line says what the key is for.
 		switch p.kind {
@@ -211,14 +216,9 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	case n.ChatAsked:
 		return what + " — ⏎ open chat", true
 	case n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && b.Decision != nil && b.Decision.Kind != decisionArchitecture:
-		// The line asks for the Accept while another card leads: that
-		// card's keys (y confirms requirements, say) would act on it, not
-		// on the Accept. The Accept is given on the Web Board.
-		return what + " — w opens the web", true
+		return what + ". " + archOpenHint(), true
 	case p.kind == decisionRequirements:
-		// The card's keys are on the line itself: y confirms (Enter here
-		// opens the chat), e then a letter edits one line.
-		return what + " — y " + p.label + " · e edits a line", true
+		return "Confirm requirements — y, then ⏎ confirms all · e edits a line", true
 	case p.kind == "manual" && p.manual.broken != "":
 		return what + " — tell the Marshal to send it back or drop it", true
 	case p.kind == "manual" && p.manual.checkFailed != "":
@@ -232,11 +232,11 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture:
 		// One key for the architecture review everywhere (Activity says
 		// "Press a on the Board" too): a opens it in the browser.
-		return what + " — " + archOpenHint(), true
+		return what + ". " + archOpenHint(), true
 	case !n.FromYouOK && n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && (b.Decision == nil || b.Decision.Kind == decisionArchitecture):
 		// No revision card yet (the first draft is the review itself): a
 		// opens the review in the browser, where the Accept is given.
-		return what + " — " + archOpenHint(), true
+		return what + ". " + archOpenHint(), true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
 		return what + " — o decides here · w opens the web", true
 	case !n.FromYouOK:
@@ -290,32 +290,18 @@ func (v boardVisual) homeLines(label, value string, cols int, tone string, most 
 		}
 		return strings.ReplaceAll(c, " ", homeGlue)
 	})
-	parts := wrapWords(protected, room)
-	if most == 0 {
-		parts = wrapBoardDetail(value, room)
-	}
+	parts := wrapBoardDetail(protected, room)
 	for i := range parts {
 		parts[i] = strings.ReplaceAll(parts[i], homeGlue, " ")
 	}
 	if len(parts) == 0 {
 		parts = []string{""}
 	}
-	if most > 0 && len(parts) > most && strings.Contains(value, "/marshal ") {
-		// A line that names commands is never cut where the screen has
-		// room: it takes up to four more rows (the From you line at least
-		// six), so a line with four commands is read whole.
-		if label == "From you" {
-			most = min(len(parts), max(most+4, 6))
-		} else {
-			most = min(len(parts), most+4)
-		}
-	}
 	if most > 0 && len(parts) > most {
-		parts = append(parts[:most-1], strings.Join(parts[most-1:], " "))
+		parts = cutKeepingCommand(value, room, most)
 	}
 	out := make([]string, len(parts))
 	for i, p := range parts {
-		p = cutKeepingCommand(p, room)
 		if tone != "" {
 			p = v.fg(tone, p)
 		}
@@ -838,7 +824,16 @@ func (w *Workspace) homeIn() homeIn {
 
 // homeAskLine is an owner ask as the From-you line shows it (ownerAsks).
 func homeAskLine(line string) string {
-	return cutKeepingCommand(strings.TrimSpace(cleanBoard(line)), askCells)
+	line = strings.TrimSpace(cleanBoard(line))
+	if at := boardDetailStart(line); at >= 0 {
+		tail := line[at:]
+		room := askCells - VisibleLen(tail) - 1
+		if VisibleLen(line) <= askCells || room < 1 {
+			return line
+		}
+		return Truncate(strings.TrimSpace(line[:at]), room) + " " + tail
+	}
+	return Truncate(line, askCells)
 }
 
 // askCells is how long one owner ask may be. The home wraps the From-you
@@ -1054,7 +1049,7 @@ func (w *Workspace) chooseWorkMode(ctx context.Context, mode string) {
 // architecture card, where c copies it.
 func archOpenHint() string {
 	if browserKeptClosed() {
-		return "a shows the link · c on it copies"
+		return "Press a on the Board to show the link, then open it and select Accept."
 	}
-	return "a opens it in the browser"
+	return architectureAcceptHint
 }

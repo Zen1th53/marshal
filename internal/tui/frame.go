@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/model"
 )
@@ -295,27 +296,37 @@ func outputSection(s UIState, th *Theme, cols int) []string {
 	return out
 }
 
-// wrapMemoryReviewLine preserves every displayed rune. PadCell alone replaces
-// the unseen suffix with an ellipsis, which would certify a read the operator
-// could never actually inspect.
+// wrapMemoryReviewLine prefers word boundaries and preserves every displayed
+// rune, including spaces in record text. A word wider than the line is split.
 func wrapMemoryReviewLine(line string, width int) []string {
 	if width < 1 {
 		return []string{""}
 	}
 	var out []string
-	var current strings.Builder
-	columns := 0
-	for _, r := range line {
-		runeColumns := RuneWidth(r)
-		if columns > 0 && columns+runeColumns > width {
-			out = append(out, current.String())
-			current.Reset()
-			columns = 0
+	for {
+		columns, wordStart, end := 0, 0, len(line)
+		afterSpace := false
+		for i, r := range line {
+			space := unicode.IsSpace(r)
+			if afterSpace && !space {
+				wordStart = i
+			}
+			if i > 0 && columns+RuneWidth(r) > width {
+				end = i
+				if wordStart > 0 && !space {
+					end = wordStart
+				}
+				break
+			}
+			columns += RuneWidth(r)
+			afterSpace = space
 		}
-		current.WriteRune(r)
-		columns += runeColumns
+		out = append(out, line[:end])
+		if end == len(line) {
+			return out
+		}
+		line = line[end:]
 	}
-	return append(out, current.String())
 }
 
 func blockerSection(s UIState, th *Theme, cols int) []string {

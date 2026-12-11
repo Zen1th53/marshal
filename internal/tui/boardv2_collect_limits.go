@@ -83,7 +83,7 @@ func withSpentGroups(l vm.ProviderLimits, now time.Time) string {
 
 func providerLimits(name string, q usage.Quota, read bool, now time.Time) vm.ProviderLimits {
 	q.Provider = name
-	result := vm.ProviderLimits{Provider: name, Rows: limitRows(q, read), Account: q.Account, Label: q.Label, Plan: q.Plan,
+	result := vm.ProviderLimits{Provider: name, Rows: limitRows(q, read, now), Account: q.Account, Label: q.Label, Plan: q.Plan,
 		Email: q.Email, AsOf: q.AsOf, ReadAt: q.ReadAt, Err: q.Err, Stale: read && quotaStale(q, now)}
 	if read {
 		if q.Known {
@@ -94,7 +94,7 @@ func providerLimits(name string, q usage.Quota, read bool, now time.Time) vm.Pro
 }
 
 // limitRows is a quota as rows. read is false before the first reading.
-func limitRows(q usage.Quota, read bool) []vm.LimitRow {
+func limitRows(q usage.Quota, read bool, now time.Time) []vm.LimitRow {
 	if !read {
 		return []vm.LimitRow{{PercentLeft: -1, Source: usage.CheckingLimits}}
 	}
@@ -115,6 +115,7 @@ func limitRows(q usage.Quota, read bool) []vm.LimitRow {
 		} else if q.Known && reportedLimitWindow(win) {
 			row.PercentLeft, row.ResetsAt, row.Source = usageLeft(win), win.ResetsAt, firstNonEmpty(win.From, q.Source())
 			row.ExactLeft = &win.LeftPercent
+			row.NotStarted = q.WindowNotStarted(win, now)
 		} else if !q.Known {
 			row.Source = q.UnknownLabel()
 		}

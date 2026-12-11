@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -108,10 +107,6 @@ func (w *Workspace) armArchitecture(g ownerGate) *armedArchitecture {
 	return &armedArchitecture{session: s, shown: shown}
 }
 
-// boardAccepts marks a workspace whose next saved Accept came from the
-// Board, so browserAccepted names where the owner accepted.
-var boardAccepts sync.Map
-
 // noBrowserCtxKey marks a context whose architecture review is prepared
 // without opening any browser.
 type noBrowserCtxKey struct{}
@@ -139,7 +134,6 @@ func (w *Workspace) acceptArchitectureHere(g ownerGate, armed *armedArchitecture
 	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
 		err := w.acceptArchitectureSession(ctx, g, armed)
 		if err != nil {
-			boardAccepts.Delete(w)
 			w.logTUIError("accept the architecture on the Board", err)
 			w.memoryAnswer("The architecture was not accepted: "+architectureAcceptError(err), true)
 			return
@@ -187,7 +181,6 @@ func (w *Workspace) acceptArchitectureSession(ctx context.Context, g ownerGate, 
 			return architecturereview.ErrChangedSinceShown
 		}
 	}
-	boardAccepts.Store(w, true)
 	_, err := architectureSessionAccept(ctx, live, &armed.shown)
 	return err
 }

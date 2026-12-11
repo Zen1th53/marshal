@@ -131,6 +131,16 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 		input.TaskRequest = request
 		outcome = request
 	}
+	named, explicit := explicitGoalWorker(input.TaskRequest)
+	if !explicit {
+		named, _ = workerNamedInGoal(input.Goal)
+	}
+	if named.Provider != "" {
+		input.worker, err = r.checkGoalWorker(ctx, s, named, marshal.Native)
+		if err != nil {
+			return "", marshal.Run{}, err
+		}
+	}
 	var draft MarshalDraft
 	if data != nil {
 		draft, err = s.DraftFromProposal(data, s.ModelProvider, binding)
@@ -146,6 +156,9 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 	}
 	if err != nil {
 		return "", marshal.Run{}, err
+	}
+	if input.worker != nil {
+		bindGoalWorker(draft.Tasks, input.worker)
 	}
 	draft.Plan.Goal = plan.BindGoal(input.Goal)
 	moves, err := r.moveLimitedManualWorkers(&draft, s.projectSettingsSnapshot(ctx, marshal.DefaultSettings()).ProviderEnabled)

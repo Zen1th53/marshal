@@ -24,6 +24,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/processgroup"
+	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
@@ -258,6 +259,9 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	// not hold the run in REVIEWING forever: the turn is bounded, and on
 	// expiry the provider's whole session is killed.
 	timeout := marshalRoleTurnTimeout()
+	if schema == marshalArchitectureSchema {
+		timeout = marshalTurnTimeout(architectureDraftLimit)
+	}
 	cmdCtx, cancelTurn := context.WithTimeoutCause(ctx, timeout, errMarshalTurnDeadline)
 	defer cancelTurn()
 	cmd := exec.CommandContext(cmdCtx, binary, args...)
@@ -458,6 +462,7 @@ type manualPlanningInput struct {
 	Notes        store.ManualPlanNotes
 	Architecture json.RawMessage
 	TaskRequest  string
+	worker       *marshal.WorkerChoice
 }
 
 func (i manualPlanningInput) prompt() string {
@@ -491,14 +496,28 @@ func (m *MarshalCLI) DraftManualTasks(ctx context.Context, input manualPlanningI
 	if input.TaskRequest != "" {
 		outcome = input.TaskRequest
 	}
-	return cli.draft(ctx, outcome, input.prompt())
+	return cli.draftWithWorker(ctx, outcome, input.prompt(), input.worker)
 }
 
 func (m *MarshalCLI) Draft(ctx context.Context, goal string) (MarshalDraft, error) {
-	return m.draft(ctx, goal, "")
+	var choice *marshal.WorkerChoice
+	if !isExtremeBuild && m.runtime != nil && m.service != nil {
+		if named, ok := goalWorkerChoice(goal); ok {
+			var err error
+			mode := marshal.Governed
+			if !requestsGovernedWork(goal) && (named.Provider == "opencode" || named.Provider == "agy") {
+				mode = marshal.Native
+			}
+			choice, err = m.runtime.checkGoalWorker(ctx, m.service, named, mode)
+			if err != nil {
+				return MarshalDraft{}, err
+			}
+		}
+	}
+	return m.draftWithWorker(ctx, goal, "", choice)
 }
 
-func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (MarshalDraft, error) {
+func (m *MarshalCLI) draftWithWorker(ctx context.Context, goal, planningContext string, choice *marshal.WorkerChoice) (MarshalDraft, error) {
 	if m.ProjectID == "" {
 		return MarshalDraft{}, errors.New("Marshal model has no project binding")
 	}
@@ -507,6 +526,9 @@ func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (M
 	offered := workers
 	if !standalone {
 		offered = m.assignableWorkers()
+	}
+	if choice != nil {
+		offered = []string{choice.Provider}
 	}
 	if len(offered) == 0 {
 		return MarshalDraft{}, errors.New("no worker CLI is available")
@@ -535,7 +557,11 @@ func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (M
 	}
 	preferPython3ForDraft(&proposal, goal+planningContext, exec.LookPath)
 	mode := draftPlanMode()
-	return m.materializeWithMode(proposal, "", 1, workers, mode)
+	draft, err := m.materializeWithMode(proposal, "", 1, workers, mode)
+	if err == nil && choice != nil {
+		bindGoalWorker(draft.Tasks, choice)
+	}
+	return draft, err
 }
 
 // Prefer the available Python interpreter in fresh proposals before approval.
@@ -755,7 +781,7 @@ func (s *MarshalService) DraftFromProposal(data []byte, provider string, manual 
 func (m *MarshalCLI) availableWorkers() []string {
 	var workers []string
 	for _, provider := range marshal.DefaultProviderOrder() {
-		if _, err := exec.LookPath(provider); err == nil {
+		if _, err := project.FindBinary(provider); err == nil {
 			workers = append(workers, provider)
 		}
 	}
@@ -849,7 +875,7 @@ func (m *MarshalCLI) materializeWithMode(proposal marshalTaskProposal, planID st
 			err := fmt.Errorf("invalid proposed task %q", item.ID)
 			switch {
 			case !allowed && knownWorkerName(item.Worker) != "":
-				return MarshalDraft{}, rejectDraft(err, at("worker"), "%s is not installed here; use one of: %s", item.Worker, strings.Join(workers, ", "))
+				return MarshalDraft{}, rejectDraft(err, at("worker"), "%s is not installed here; install its CLI and reopen Marshal, or use /goal edit to choose an installed worker", item.Worker)
 			case !allowed:
 				return MarshalDraft{}, rejectDraft(err, at("worker"), "not an installed worker; use one of: %s", strings.Join(workers, ", "))
 			case item.ID == "":
@@ -996,12 +1022,16 @@ var ErrMarshalTurnTimeout = errors.New("Marshal turn timed out")
 var errMarshalTurnDeadline = errors.New("Marshal role turn deadline")
 
 func marshalRoleTurnTimeout() time.Duration {
+	return marshalTurnTimeout(defaultMarshalRoleTurnTimeout)
+}
+
+func marshalTurnTimeout(fallback time.Duration) time.Duration {
 	if value := strings.TrimSpace(os.Getenv(marshalRoleTurnTimeoutEnv)); value != "" {
 		if d, err := time.ParseDuration(value); err == nil && d > 0 {
 			return d
 		}
 	}
-	return defaultMarshalRoleTurnTimeout
+	return fallback
 }
 
 // manualBuildLimit is the time one Manual build attempt may take: the owner's

@@ -71,6 +71,9 @@ func applyOwnerBuilders(draft *MarshalDraft, packet json.RawMessage) ([]string, 
 			for choice := range providers {
 				provider = choice
 			}
+			if marshal.WorkerProviderID(task.Worker) != marshal.WorkerProviderID(provider) {
+				task.OwnerWorker, task.WorkerChoice = "", nil
+			}
 			task.Worker = provider
 			for _, component := range task.Components {
 				if context.Builders[component] == provider {

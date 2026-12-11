@@ -149,7 +149,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			compact += " "
 		}
 		switch {
-		case !v.vitals.read || !found:
+		case !found:
 			short := "checking" + ellip
 			full := mk + v.fg("dim", p+account+" "+short)
 			left = append(left, vitalsLeft{"limit:" + p, full, full, compact + v.fg("dim", short), true, 0})

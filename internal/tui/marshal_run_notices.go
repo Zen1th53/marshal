@@ -228,7 +228,7 @@ func architectureAcceptWait(progress string) (string, bool) {
 // delivery waits for the person's Accept of a revision MARSHAL drafted, so it
 // can tell the person instead of saying nothing.
 func runArchitectureWaitNotice(revision string) string {
-	return marshalNotePrefix + "Delivery waits for the person to Accept architecture revision " + revision + ", which MARSHAL drafted from the integrated code. Tell the person in one line: press o on the Board, or open Architecture in the Web Board, to review and Accept it."
+	return marshalNotePrefix + "Delivery waits for the person to Accept architecture revision " + revision + ", which MARSHAL drafted from the integrated code. Tell the person in one line. " + archOpenHint()
 }
 
 // tellPlannerOnce tells the Marshal chat a runtime change it did not make

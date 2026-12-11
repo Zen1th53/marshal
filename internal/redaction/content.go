@@ -9,6 +9,7 @@ import (
 )
 
 var (
+	boardLinkPattern   = regexp.MustCompile(`\?t=[A-Za-z0-9_-]{43,}`)
 	bearerPattern      = regexp.MustCompile(`(?i)\bBearer\s+[a-zA-Z0-9_\-\.=]{10,}`)
 	skPattern          = regexp.MustCompile(`(?i)\bsk-(?:proj-|ant-)?[a-zA-Z0-9_-]{16,}\b`)
 	githubTokenPattern = regexp.MustCompile(`(?i)\b(?:gh[pousr]|github_pat)_[0-9a-zA-Z_]{16,255}\b`)
@@ -55,6 +56,9 @@ func detectSecret(input string, assignments bool) string {
 		return ""
 	}
 
+	if boardLinkPattern.MatchString(input) {
+		return "Web Board link credential"
+	}
 	if privateKeyPattern.MatchString(input) {
 		return "private key pattern"
 	}
@@ -208,6 +212,7 @@ func isBearerToken(match string) bool {
 
 // RedactContent scrubs sensitive tokens, keys, and patterns from text before rendering in TUI.
 func RedactContent(input string, knownSecrets []string) string {
+	input = RedactBoardLinks(input)
 	if len(knownSecrets) > 0 {
 		b := auth.RedactSecrets([]byte(input), knownSecrets)
 		input = string(b)
@@ -235,6 +240,11 @@ func RedactContent(input string, knownSecrets []string) string {
 	return input
 }
 
+// RedactBoardLinks hides URL-safe Web Board credentials while retaining the URL.
+func RedactBoardLinks(text string) string {
+	return boardLinkPattern.ReplaceAllString(text, "?t=…")
+}
+
 // Marker replaces a secret value that was removed. It matches no detector, so
 // redacted text passes a later scan.
 const Marker = "[REDACTED secret]"
@@ -244,6 +254,7 @@ const Marker = "[REDACTED secret]"
 // still recognizes afterwards is redacted further by the caller, line by line;
 // see security.Firewall.Redact.
 func RedactAll(input string) string {
+	input = RedactBoardLinks(input)
 	input = redactPrivateKeyBlocks(input, Marker)
 	for _, p := range []*regexp.Regexp{netrcPattern, credentialFilePattern, skPattern, githubTokenPattern, awsKeyPattern, slackTokenPattern, googleApiKeyPattern, dbConnStringPattern, jwtPattern, sessionCookiePattern, oauthTokenPattern} {
 		input = p.ReplaceAllStringFunc(input, func(m string) string {

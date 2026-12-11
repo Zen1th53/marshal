@@ -201,7 +201,7 @@ func flowTop(in flowIn) vm.TopBar {
 	t := vm.TopBar{Version: in.version, Project: in.project, Clock: in.now}
 	if in.hasRun {
 		b := in.v.board
-		t.Run = firstSet(firstLine(b.Run.Title), shortRunID(b.Run.ID))
+		t.Run = shortRunID(firstSet(firstLine(b.Run.Title), b.Run.ID))
 		counts := boardWorkCounts(b)
 		t.Workers, t.Reviewing, t.Built, t.Failed = counts.Workers, counts.Reviewing, counts.Built, counts.Failed
 	}
@@ -228,6 +228,9 @@ func flowState(in flowIn) (string, vm.Tone) {
 		return "READY", vm.ToneMuted
 	}
 	if in.chatBlocksPlanning() {
+		if line, ownerAction := planningContextLine(in.plannerError); line != "" && !ownerAction {
+			return "PLANNING", vm.ToneInfo
+		}
 		return "YOUR TURN", vm.ToneWarn
 	}
 	if in.fixingPlan() {
@@ -338,6 +341,12 @@ func flowDoing(in flowIn) string {
 	}
 	if in.chatBlocksPlanning() {
 		if in.plannerError != "" {
+			if line, ownerAction := planningContextLine(in.plannerError); line != "" {
+				if ownerAction {
+					return "waiting for project context"
+				}
+				return "re-reading project context"
+			}
 			return plannerBlockedText
 		}
 		return "chat couldn't start"
@@ -709,8 +718,8 @@ func ownerAsks(in flowIn) []ownerAsk {
 	var out []ownerAsk
 	ref := ""
 	add := func(inbox bool, line string) {
-		if line = strings.TrimSpace(cleanBoard(line)); line != "" {
-			out = append(out, ownerAsk{line: cutKeepingCommand(line, askCells), inbox: inbox, ref: ref})
+		if line = homeAskLine(line); line != "" {
+			out = append(out, ownerAsk{line: line, inbox: inbox, ref: ref})
 		}
 		ref = ""
 	}
@@ -830,6 +839,16 @@ const manualVerifyDelivered = app.ManualDeliveryCheckWarning
 func fromYou(in flowIn) (string, bool) {
 	if in.chatPrompt != "" {
 		return in.chatPrompt, false
+	}
+	if in.chatBlocksPlanning() {
+		if line, ownerAction := planningContextLine(in.plannerError); line != "" {
+			if ownerAction {
+				return line, false
+			}
+			if !in.archPending || in.archAnswering {
+				return line, true
+			}
+		}
 	}
 	if in.archPending && !in.archAnswering {
 		return archFromYou(in), false
@@ -1110,6 +1129,18 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 			}
 		}
 	}
+	if in.chatBlocksPlanning() && in.plannerError != "" {
+		switch line, ownerAction := planningContextLine(in.plannerError); {
+		case line == architectureReviewNext:
+			cur, note = stageArch, "review required"
+		case line == "":
+			note = "blocked by provider"
+		case ownerAction:
+			note = "waiting for project context"
+		default:
+			note = "re-reading project context"
+		}
+	}
 	out := make([]vm.Stage, len(stageNames))
 	for i, name := range stageNames {
 		s := vm.Stage{Name: name, State: "todo"}
@@ -1118,9 +1149,6 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 			s.State = "done"
 		case i == cur:
 			s.State, s.Note = "current", note
-			if in.chatBlocksPlanning() && in.plannerError != "" {
-				s.Note = "blocked by provider"
-			}
 		}
 		if s.State == "done" {
 			switch {
@@ -1409,6 +1437,9 @@ func flowTasks(in flowIn) []vm.Task {
 			row.State, row.Note = "waiting", waitsOn(deps[t.ID], state)
 		}
 		row.Waiting = taskWaiting(in, t, deps[t.ID], state, approvals)
+		if t.State == boardmodel.TaskRework && row.Waiting != nil && row.Waiting.Code == vm.WaitOwner {
+			row.Note = "waiting for you"
+		}
 		if row.Waiting != nil && strings.HasPrefix(row.Waiting.Inspect, "/marshal merge ") {
 			switch t.State {
 			case boardmodel.TaskReview:
@@ -1423,7 +1454,7 @@ func flowTasks(in flowIn) []vm.Task {
 		} else if (t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted) && slices.ContainsFunc(manualCheckFailedTasks(in.run), func(rt marshal.Task) bool { return rt.PlanTaskID == t.ID }) {
 			// Its check failed: not built, not offered for merge.
 			row.State, row.Note = "waiting", checkFailedWord
-			if slices.ContainsFunc(in.run.Tasks, func(rt marshal.Task) bool { return rt.PlanTaskID == t.ID && rt.CheckMergeRefusedLine() != "" }) {
+			if slices.ContainsFunc(in.run.Tasks, func(rt marshal.Task) bool { return rt.PlanTaskID == t.ID && rt.CheckNotRunLine() != "" }) {
 				row.Note = checkNotRunWord
 			}
 		}
@@ -1600,7 +1631,7 @@ func acceptedChecksDetail(e events.Event) string {
 	}
 	// The worker's own attempt is only a secondary note.
 	if note, _ := e.Data[app.AcceptedWorkerNoteKey].(string); note != "" {
-		detail += " (" + note + ")"
+		detail += " (the worker reported that it could not run the check)"
 	}
 	return detail
 }

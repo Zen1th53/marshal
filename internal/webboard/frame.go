@@ -365,6 +365,7 @@ type LimitRow struct {
 	OtherModel  bool     `json:"otherModel,omitempty"`
 	ExactLeft   *float64 `json:"exactLeft,omitempty"`
 	Duration    int64    `json:"durationSec,omitempty"`
+	NotStarted  bool     `json:"notStarted,omitempty"`
 }
 
 type Inbox struct {
@@ -595,7 +596,7 @@ func limits(in []vm.ProviderLimits) []ProviderLimits {
 				percent, exact = -1, nil
 			}
 			l.Rows = append(l.Rows, LimitRow{Family: r.Family, Window: usage.HumaneWindow(r.Window), PercentLeft: percent, ResetsAt: stamp(r.ResetsAt),
-				ObservedAt: stamp(r.ObservedAt), Source: r.Source, Drives: r.Drives, OtherModel: r.OtherModel, Label: r.Label, ExactLeft: exact, Duration: secs(r.Duration)})
+				ObservedAt: stamp(r.ObservedAt), Source: r.Source, Drives: r.Drives, OtherModel: r.OtherModel, Label: r.Label, ExactLeft: exact, Duration: secs(r.Duration), NotStarted: r.NotStarted})
 		}
 		out = append(out, l)
 	}

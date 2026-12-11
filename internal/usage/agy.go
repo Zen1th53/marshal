@@ -176,7 +176,7 @@ func ReadAgyContext(ctx context.Context, now time.Time, seenFile string) Quota {
 	}
 	offered, ok := agyOfferedGroups(ctx, now)
 	if !ok {
-		q.Reason = NotExposed
+		q.Reason = ReasonQuotaFailed
 		q.Err = "Could not read the agy model list."
 		return q
 	}

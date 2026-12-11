@@ -131,6 +131,12 @@ func (s Settings) WorkerDefault(provider string) (model, effort string) {
 	return model, effort
 }
 
+// HasWorkerModelDefault reports whether the owner explicitly selected a model.
+func (s Settings) HasWorkerModelDefault(provider string) bool {
+	value, ok := workerDefaultEntry(s.WorkerModels, WorkerProviderID(provider))
+	return ok && value != WorkerDefaultNone
+}
+
 // SetWorkerDefaultModel sets the owner's default model for provider. An
 // empty value or "default" restores the built-in default; "none" names none.
 func (s *Settings) SetWorkerDefaultModel(provider, value string) error {

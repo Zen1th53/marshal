@@ -61,6 +61,7 @@ type Command struct {
 }
 type SettingCapability struct {
 	TaskID          string   `json:"taskId,omitempty"`
+	Worker          string   `json:"worker,omitempty"`
 	Op              string   `json:"op"`
 	Target          Target   `json:"target"`
 	Revision        int64    `json:"revision"`
@@ -345,7 +346,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		key = c.Target.ID
 		raw, _ := json.Marshal(c.Payload)
 		value = string(raw)
-	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/check", "manual/close", "task/retry", "task/retry.debug", "task/stop", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose":
+	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/drop", "manual/check", "manual/close", "task/retry", "task/retry.debug", "task/stop", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose":
 		if !validWorkPayload(c) {
 			refuse(w, 400, "Invalid work payload.")
 			return

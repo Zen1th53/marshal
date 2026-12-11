@@ -17,6 +17,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/bundle"
 	"github.com/Zen1th53/marshal/internal/doctor"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/reinjection"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -789,14 +790,20 @@ func (h *CommandHandler) handleHarness(ctx context.Context, args []string) (stri
 	return "Usage: /harness [probe|status|select <role> <harness>]", nil
 }
 
-// handleModel shows model preferences and selects the model future governed
-// runs of an adapter use, through the authenticated operator boundary.
+// handleModel shows execution preferences and sets defaults for future workers.
 func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string, error) {
 	if len(args) == 0 || strings.EqualFold(args[0], "show") {
 		return h.renderModelSelections(ctx)
 	}
-	if !strings.EqualFold(args[0], "select") || len(args) != 3 {
-		return "Usage: /model select <codex|claude|agy|opencode> <model_name>  (or /model show; agy also takes auto, best, fast, carbon, argon, hydrogen; /models opencode lists OpenCode's, free ones marked)", nil
+	if strings.EqualFold(args[0], "effort") {
+		provider, note := h.defaultProvider(ctx)
+		if provider == "" {
+			return note, nil
+		}
+		return h.setWorkerModelDefaults(ctx, provider, "", args[1])
+	}
+	if !strings.EqualFold(args[0], "select") {
+		return h.setWorkerModelDefaults(ctx, canonicalNeutralProvider(args[0]), args[1], args[2])
 	}
 	a, ok := h.ws.controlSource().Authority.(*runtimeControlAuthority)
 	if !ok || a == nil || a.runtime == nil || a.localControl == nil {
@@ -827,41 +834,100 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 	return fmt.Sprintf("Future governed %s runs will use %s (preference revision %d). Runs already started keep their model.", adapter, preference.Model, preference.Revision), nil
 }
 
-// renderModelSelections reports the persisted model preference per harness.
+// setWorkerModelDefaults validates the model and effort together, then
+// commits both to the project settings in one revision.
+func (h *CommandHandler) setWorkerModelDefaults(ctx context.Context, provider, modelName, effort string) (string, error) {
+	service := h.ws.runtime.Marshal()
+	if service == nil {
+		return configStoreUnavailable, nil
+	}
+	record, err := service.Store.GetMarshalSettings(ctx, service.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	next := record.Value
+	if modelName != "" {
+		if err := next.SetWorkerDefaultModel(provider, modelName); err != nil {
+			return "", err
+		}
+	}
+	effort = strings.ToLower(strings.TrimSpace(effort))
+	if effort == "default" {
+		effort = marshal.WorkerDefaultNone
+	}
+	if err := next.SetWorkerDefaultEffort(provider, effort); err != nil {
+		return "", err
+	}
+	selectedModel, selectedEffort := next.WorkerDefault(provider)
+	if _, err := service.ResolveWorkerChoice(ctx, provider, selectedModel, selectedEffort); err != nil {
+		return "", err
+	}
+	revision, changes, err := service.Store.CommitMarshalSettings(ctx, service.ProjectID, next, record.Revision, "owner")
+	if err != nil {
+		return "", err
+	}
+	for _, change := range changes {
+		if change.Revision == revision {
+			h.ws.publishSettingChange(change)
+		}
+	}
+	return fmt.Sprintf("New %s tasks will use %s · effort %s.", provider, workerDefaultText(selectedModel), workerDefaultText(selectedEffort)), nil
+}
+
+func workerDefaultText(value string) string {
+	if value == "" {
+		return "provider default"
+	}
+	return value
+}
+
+// renderModelSelections reports the preferences read by each execution path.
 func (h *CommandHandler) renderModelSelections(ctx context.Context) (string, error) {
 	if h.ws.store == nil {
 		return configStoreUnavailable, nil
 	}
 	var b strings.Builder
-	if a, ok := h.ws.controlSource().Authority.(*runtimeControlAuthority); ok && a != nil && a.runtime != nil {
-		b.WriteString("EXECUTION MODEL PREFERENCES (read by future governed runs):\n")
+	if service := h.ws.runtime.Marshal(); service != nil {
+		record, err := service.Store.GetMarshalSettings(ctx, service.ProjectID)
+		if err != nil {
+			return "", fmt.Errorf("read worker defaults: %w", err)
+		}
+		provider := h.ws.currentMarshalProvider()
+		own := h.ws.marshalOwnFor(ctx, provider, record.Value, nil)
+		b.WriteString("MARSHAL MODEL SETTINGS:\n")
+		switch own.provider {
+		case "":
+			fmt.Fprintln(&b, "  No Marshal provider is chosen yet.")
+		case "opencode":
+			fmt.Fprintf(&b, "  %s · %s · no effort setting\n", own.name, workerDefaultText(h.ws.openCodeModel(ctx)))
+		case "agy":
+			fmt.Fprintln(&b, "  Antigravity · Gemini 4 Neon · high effort when available")
+		default:
+			fmt.Fprintf(&b, "  %s · model %s · effort %s\n", own.name, own.modelText(), own.effortText())
+		}
+		b.WriteString("WORKER DEFAULTS (APPLIED TO NEW NATIVE TASKS):\n")
+		for _, provider := range app.ModelPreferenceAdapters {
+			modelName, effort := record.Value.WorkerDefault(provider)
+			fmt.Fprintf(&b, "  %-12s %s · effort %s\n", provider, workerDefaultText(modelName), workerDefaultText(effort))
+		}
+		b.WriteString("GOVERNED EXECUTION PREFERENCES:\n")
 		for _, adapter := range app.ModelPreferenceAdapters {
-			revision, current, err := a.runtime.ModelPreferenceRevision(ctx, adapter)
+			_, current, err := h.ws.runtime.ModelPreferenceRevision(ctx, adapter)
 			if err != nil {
 				return "", fmt.Errorf("read model preference: %w", err)
 			}
-			if current == "" {
-				current = "(none; the adapter's own default applies)"
-			} else {
-				current = fmt.Sprintf("%s (revision %d)", current, revision)
+			if adapter == "codex" && current != "" {
+				pref, err := h.ws.runtime.CodexModelPreference(ctx)
+				if err != nil {
+					return "", fmt.Errorf("read Codex preference: %w", err)
+				}
+				current = pref.Model + " · effort " + workerDefaultText(pref.Effort)
 			}
-			b.WriteString(fmt.Sprintf("  %-12s %s\n", adapter, current))
+			fmt.Fprintf(&b, "  %-12s %s\n", adapter, workerDefaultText(current))
 		}
+		return strings.TrimSuffix(b.String(), "\n"), nil
 	}
-	b.WriteString("SAVED MODEL PREFERENCES (NOT APPLIED TO RUNTIME):\n")
-	for _, pr := range ProbeHarnesses() {
-		profile, err := h.ws.store.GetHarnessProfile(ctx, pr.HarnessName)
-		if err != nil && !errors.Is(err, model.ErrNotFound) {
-			return "", fmt.Errorf("read model preferences: %w; reopen the TUI and check /store", err)
-		}
-		selected := UnknownModel
-		if err == nil && profile != nil && profile.DefaultModel != "" {
-			selected = profile.DefaultModel
-		}
-		b.WriteString(fmt.Sprintf("  %-12s %s\n", pr.HarnessName, selected))
-	}
-	b.WriteString("Runtime execution-profile integration is unavailable.")
-	return b.String(), nil
+	return "Execution model preferences are unavailable without an open project runtime.", nil
 }
 
 // currentRoutePlan asks the advisory router what it would select right now.

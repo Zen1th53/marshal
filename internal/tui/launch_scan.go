@@ -948,7 +948,9 @@ func (s projectScan) briefingBlock(doctorWarnings []string) string {
 	} else if len(s.Limits) > 0 {
 		var limParts []string
 		for _, lim := range s.Limits {
-			if lim.Known {
+			if lim.Provider == "opencode" {
+				limParts = append(limParts, lim.Provider+" "+usage.LimitsNotReported)
+			} else if lim.Known {
 				limParts = append(limParts, fmt.Sprintf("%s %d%% left", lim.Provider, lim.LeftPercent))
 			} else {
 				limParts = append(limParts, fmt.Sprintf("%s %s", lim.Provider, limitUnknown))

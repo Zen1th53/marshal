@@ -300,10 +300,10 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 				}
 			}
 			saved = loadChatBinding(projectRoot)
-			if !saved.manualChatBindingCurrent(agent.provider, policy) {
+			if !saved.chatBindingCurrent(agent.provider, policy) {
 				_ = tmux.KillPane(agentCtx, agent.paneID)
 				cancel()
-				w.RecordActivity("Previous chat retired; Manual mode starts it again with the current briefing and provider permissions.")
+				w.RecordActivity("The previous chat was closed. Its replacement opens with the current work mode.")
 				continue
 			}
 			checked, checkErr := confineMarshalChatFor(agent.provider, projectRoot, slices.Clone(saved.Args), policy)
@@ -817,7 +817,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 // chat whose drafts nobody imports stalls the whole flow. Without a runtime
 // no draft can be imported, so nothing is started.
 func (w *Workspace) ensureMarshalDraftWatch(root, provider, runID string) {
-	if w.runtime == nil || !w.isTmuxActive() {
+	if w.runtime == nil || !w.nativeChatActive() && !w.isTmuxActive() {
 		return
 	}
 	m := w.marshalSession()
@@ -2733,8 +2733,11 @@ func (b chatBinding) hasProviderPermissions(provider string) bool {
 		b.Confinement == chatFree && !marshalChatArgsConfined(provider, b.Args)
 }
 
-func (b chatBinding) manualChatBindingCurrent(provider string, policy marshalChatPolicy) bool {
-	return !policy.ManualFree || b.hasProviderPermissions(provider) &&
+func (b chatBinding) chatBindingCurrent(provider string, policy marshalChatPolicy) bool {
+	if !policy.ManualFree {
+		return !editionExtreme || b.Confinement != chatFree
+	}
+	return b.hasProviderPermissions(provider) &&
 		(canonicalNeutralProvider(provider) != "codex" || manualCodexProtocol(b.Args) != "")
 }
 
@@ -2795,13 +2798,13 @@ func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, 
 	// A launch with an older Manual protocol needs a fresh conversation.
 	checkBriefing := want == "codex" && policy.ManualFree
 	if canonicalNeutralProvider(b.Provider) == want {
-		if !b.manualChatBindingCurrent(provider, policy) {
+		if !b.chatBindingCurrent(provider, policy) {
 			return "", ""
 		}
 		return b.SessionID, b.HistoryPath
 	}
 	prev, ok := b.Sessions[want]
-	if !ok || prev.SessionID == "" || policy.ManualFree && prev.Confinement != chatFree {
+	if !ok || prev.SessionID == "" || editionExtreme && policy.ManualFree != (prev.Confinement == chatFree) {
 		return "", ""
 	}
 	if checkBriefing {
@@ -3097,6 +3100,8 @@ func (w *Workspace) prepareChatHistoryWatch(root string, watch *nativeHistoryWat
 			}
 			w.chat.mu.Unlock()
 			if nativeProvider != "" {
+				w.noteRequirementsConfirmedInChat(tr)
+				w.noteMarshalSaid(tr)
 				w.rememberChatTail(root, nativeProvider, tr)
 			}
 		}
@@ -3237,7 +3242,11 @@ func (w *Workspace) marshalDraftRejected(m *marshalSession, runID, provider, sta
 		note += " Reason: " + reason
 	}
 	note += " The draft watcher remains active: publish a corrected draft to import it."
-	w.markDraftRejected(runID, stage, told, time.Now())
+	markReason := told
+	if line, _ := planningContextLine(reason); line != "" {
+		markReason = reason
+	}
+	w.markDraftRejected(runID, stage, markReason, time.Now())
 	activity, status := note, note
 	if stage == "canonical Process 04 evidence unavailable" {
 		activity = draftRefusalActivity(reason)

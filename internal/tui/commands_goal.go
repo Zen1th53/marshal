@@ -92,6 +92,9 @@ func (h *CommandHandler) handleGoalMutation(ctx context.Context, verb, text stri
 	h.ws.state.Goal = stored
 	secrets := append([]string{}, h.ws.state.KnownSecrets...)
 	h.ws.mu.Unlock()
+	if editionExtreme && !manual && verb == "create" {
+		h.ws.queueAutoGoalPlanning(stored)
+	}
 	return fmt.Sprintf("Goal %s [rev %d] %s: %s", stored.ID, stored.Revision, stored.Confirmation, RedactContent(stored.DesiredOutcome, secrets)), nil
 }
 

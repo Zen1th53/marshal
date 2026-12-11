@@ -62,6 +62,20 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 	if out == "" {
 		return false
 	}
+	if event.Type == KeyRune && event.Rune == 'c' {
+		if link := webLinkInAnswer(out); link != "" {
+			sure, err := w.copyBoardLink(link)
+			note := "Clipboard: link copied."
+			if err != nil {
+				note = "Clipboard: unavailable. Select the link in your terminal to copy it."
+			} else if !sure {
+				note = "Clipboard: link sent to the terminal. Check that it pastes."
+			}
+			base, _, _ := strings.Cut(out, "\nClipboard: ")
+			w.setOutput(base+"\n"+note, false)
+			return true
+		}
+	}
 	ui := &w.boardUI
 	switch {
 	case event.Type == KeyDown || event.Type == KeyRune && event.Rune == 'j':
@@ -190,6 +204,11 @@ func answerTaskDropped(text string, b model.Board) bool {
 func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) ([]string, int) {
 	inner := max(1, w-4-boxInset(w))
 	title := " ANSWER "
+	privateLink := webLinkInAnswer(text) != ""
+	if privateLink {
+		title = " WEB BOARD LINK "
+		text = strings.TrimPrefix(text, webLinkHeading+"\n")
+	}
 	var lines []string
 	if t, ok := parseTaskAnswer(text); ok && !isError {
 		title = " " + t.id
@@ -253,6 +272,9 @@ func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) 
 	hint := "Esc closes"
 	if maxScroll > 0 {
 		hint = "j/k scroll · " + count(maxScroll-scroll, "more line", "more lines") + " · Esc closes"
+	}
+	if privateLink {
+		hint = "c copy link · " + hint
 	}
 	body = append(append([]string{""}, body...), "")
 	return v.box(title, body, nil, hint, w, len(body)+2), maxScroll

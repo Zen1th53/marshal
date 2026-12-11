@@ -22,9 +22,10 @@ func (c command) board(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	defer client.HTTP().CloseIdleConnections()
 	link, err := client.OperatorBoardLink(ctx)
 	if errors.Is(err, api.ErrRuntimeNotRunning) {
-		return fmt.Errorf("%w: start `marshal serve` before opening the Board", model.ErrUnavailable)
+		return fmt.Errorf("%w: open the project’s TUI or start `marshal serve` before opening the Board", model.ErrUnavailable)
 	}
 	if err != nil {
 		return err

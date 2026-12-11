@@ -2527,7 +2527,7 @@ func (r *Runtime) Marshal() *MarshalService {
 }
 
 func (r *Runtime) marshalService(projectID string) *MarshalService {
-	service := &MarshalService{runtime: r, Store: r.store, ProjectID: projectID, Repository: r.layout.Root, Worktrees: r.layout.Worktrees, ownerWorkers: &r.ownerWorkers}
+	service := &MarshalService{runtime: r, Store: r.store, ProjectID: projectID, Repository: r.layout.Root, Worktrees: r.layout.Worktrees, ownerWorkers: &r.ownerWorkers, WorkerModels: installedWorkerModels}
 	configureWorkerMemory(service, r)
 	service.process05Paused = r.process05Paused
 	service.process05RootRunning = r.process05RootRunning

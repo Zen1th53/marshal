@@ -219,11 +219,16 @@ func (in v2MarshalIn) marshalModelID(prov string) string {
 	// fallback, because the provider's newest session may be a worker's or
 	// the provider's internal reviewer ("codex-auto-review"), and reading it
 	// first made the label flip between models.
-	id := firstNonEmpty(chatModelArg(in.Chat.Args), in.Chat.Model, in.Providers[prov].Model)
-	if session := in.liveSession().Model; id == "" && !internalReviewModel(session) {
-		id = session
+	return firstNonReviewModel(chatModelArg(in.Chat.Args), in.Chat.Model, in.Providers[prov].Model, in.liveSession().Model, in.Quotas[prov].Model, in.Current[prov])
+}
+
+func firstNonReviewModel(ids ...string) string {
+	for _, id := range ids {
+		if id != "" && !internalReviewModel(id) {
+			return id
+		}
 	}
-	return firstNonEmpty(id, in.Quotas[prov].Model, in.Current[prov])
+	return ""
 }
 
 // internalReviewModel reports a provider's own reviewer model, which never
@@ -641,6 +646,11 @@ func (in v2MarshalIn) providerAuth(name string) (signIn, source string) {
 }
 
 func (in v2MarshalIn) quota(name string) (usage.Quota, bool) {
+	if name == "opencode" {
+		// The Go subscription allowance does not describe the selected
+		// workspace's models. It is not a provider-wide Board limit.
+		return usage.Unexposed(name), true
+	}
 	q, ok := in.Quotas[name]
 	if name == "codex" {
 		q = quotaAfterCodexAuth(q, in.Checks[name], in.Now)
@@ -677,6 +687,24 @@ func quotaAfterCodexAuth(q usage.Quota, check app.ProviderCheck, now time.Time) 
 		q.Reason, q.Err = usage.ReasonNotReported, ""
 	}
 	return q
+}
+
+// codexHomeWithRoom describes the best current alternative for the worker model.
+func (in v2MarshalIn) codexHomeWithRoom(modelID string) string {
+	var label string
+	best := usage.Window{LeftPercent: 30}
+	for _, q := range in.QuotaAccounts {
+		if q.Provider != "codex" || q.Account == "" || q.Label == "" || quotaStale(q, in.Now) {
+			continue
+		}
+		if win, ok := q.ModelBindingAt(modelID, in.Now); ok && win.LeftPercent > best.LeftPercent {
+			label, best = q.Label, win
+		}
+	}
+	if label == "" {
+		return ""
+	}
+	return " · " + label + " has " + best.LeftShown() + "%"
 }
 
 // buildV2Ready is the first-open checklist: the Marshal, each installed
@@ -740,34 +768,58 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 	installed := 0
 	for _, name := range v2ProviderOrder {
 		p := in.provider(name)
+		if name == "codex" {
+			// Readiness describes what new tasks are set up to use.
+			// The latest provider session can be Codex's internal reviewer.
+			configured, _ := settings.WorkerDefault(name)
+			id := firstNonReviewModel(configured, in.Providers[name].Model, in.Quotas[name].Model, in.Current[name])
+			p = in.providerRunning(name, id)
+			p.Model = v2ModelName(name, id)
+		}
 		if !p.Installed {
 			continue
 		}
 		installed++
-		head := name
+		q, _ := in.quota(name)
+		who := name
+		if name == "codex" && q.Label != "" {
+			who += " " + q.Label
+		}
+		head := who
 		if p.Model != "" {
 			head += " " + p.Model
 		}
 		if n := limits[name]; n > 0 {
 			head += fmt.Sprintf(" · up to %d at once", n)
 		}
-		q, _ := in.quota(name)
 		wk, wkWin := windowLeft(modelQuota(q, p.ModelID), "wk", in.Now)
+		alternate := ""
+		if name == "codex" && (p.State == "limit" || wk >= 0 && wk <= 30) {
+			alternate = in.codexHomeWithRoom(p.ModelID)
+		}
+		limitNote := ""
+		if name == "opencode" {
+			limitNote = " · " + usage.LimitsNotReported
+		}
 		switch {
 		case p.State == "not signed in":
-			add(vm.Check{Mark: "warn", Label: "Workers", Text: name + " is installed but not signed in", Tag: "action", Hint: signInHint(name)})
+			add(vm.Check{Mark: "warn", Label: "Workers", Text: who + " is installed but not signed in" + limitNote, Tag: "action", Hint: signInHint(name)})
 		case p.State == "limit":
-			add(vm.Check{Mark: "warn", Label: "Workers", Text: p.Reason, Tag: "limit"})
+			text := p.Reason
+			if name == "codex" {
+				text = who + strings.TrimPrefix(text, name) + alternate
+			}
+			add(vm.Check{Mark: "warn", Label: "Workers", Text: text + limitNote, Tag: "limit"})
 		case p.State == "unchecked":
-			add(vm.Check{Mark: "warn", Label: "Workers", Text: name + " is installed, not checked yet", Tag: "check", Hint: "v checks it (one model call)"})
+			add(vm.Check{Mark: "warn", Label: "Workers", Text: who + " is installed, not checked yet" + alternate + limitNote, Tag: "check", Hint: "v checks it (one model call)"})
 		case wk >= 0 && wk <= 30:
-			text := fmt.Sprintf("%s signed in · weekly %d%% left", name, wk)
+			text := fmt.Sprintf("%s signed in · weekly %d%% left", who, wk)
 			if !wkWin.ResetsAt.IsZero() {
 				text += " · resets " + resetClock(wkWin.ResetsAt, in.Now)
 			}
-			add(vm.Check{Mark: "warn", Label: "Workers", Text: text, Tag: "low"})
+			add(vm.Check{Mark: "warn", Label: "Workers", Text: text + alternate, Tag: "low"})
 		default:
-			add(vm.Check{Mark: "ok", Label: "Workers", Text: head, Tag: "ready"})
+			add(vm.Check{Mark: "ok", Label: "Workers", Text: head + limitNote, Tag: "ready"})
 		}
 	}
 	if !in.Probed {

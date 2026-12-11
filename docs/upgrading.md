@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.9.0
+
+Nothing to do. Your projects, settings and memory are kept.
+
 ## Upgrading to 0.8.17
 
 Nothing to do.

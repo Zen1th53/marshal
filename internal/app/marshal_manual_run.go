@@ -537,6 +537,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		noChanges := h.ResultCommit == "" || changeTask && (h.ResultCommit == h.BaseCommit || len(h.FilesTouched) == 0 && strings.TrimSpace(h.Diff) == "")
 		standalone := standaloneManualRun(run)
 		if noChanges && !standalone {
+			if reason := failedBuildCheck(h); reason != "" {
+				return "", &ManualBuildFailure{TaskID: taskID, Reason: reason}
+			}
 			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, manualNoChangeBuildDetails(h))
 		}
 		after, snapshotErr := s.Snapshot(ctx, runID)
@@ -599,15 +602,11 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			// A failed check is never offered for merge.
 			return "Build finished: " + failed, nil
 		}
-		if refused := after.Tasks[i].CheckMergeRefusedLine(); refused != "" {
-			// A check that cannot run is refused at merge: not offered.
-			return "Build finished: " + refused, nil
+		if line := after.Tasks[i].CheckNotRunLine(); line != "" {
+			return "Build finished: " + line, nil
 		}
 		if line := after.Tasks[i].CheckLine(); line != "" {
 			details += " · " + line
-			if note := after.Tasks[i].CheckMergeNote(); note != "" {
-				details += " (" + note + ")"
-			}
 		}
 		if !changeTask {
 			return fmt.Sprintf("Build finished: %s handed in%s. %s", taskID, details, next), nil
@@ -1442,24 +1441,33 @@ func (e *ManualBuildFailure) Error() string {
 }
 
 func manualBuildFailureReason(h marshal.HandIn, fallback string) string {
-	// The runtime appends its check records after the worker's own commands.
-	start := len(h.RuntimeObserved) - len(h.CheckResults)
-	if start >= 0 {
-		for i, check := range h.CheckResults {
-			record := h.RuntimeObserved[start+i]
-			if check.Passed || record.Command != check.Command {
-				continue
-			}
-			for _, line := range strings.Split(redactWorkerDiagnostic(record.Output), "\n") {
-				line = strings.TrimSpace(line)
-				// Go prints the package header before its compiler diagnostics.
-				if line != "" && !strings.HasPrefix(line, "# ") {
-					return manualBuildFailureLine(line)
-				}
-			}
-		}
+	if reason := failedBuildCheck(h); reason != "" {
+		return reason
 	}
 	return manualBuildFailureLine(fallback)
+}
+
+func unchangedBuildFailureReason(h marshal.HandIn) string {
+	return manualBuildFailureReason(h, "the worker stopped without changes"+workerReason(h))
+}
+
+func failedBuildCheck(h marshal.HandIn) string {
+	// The runtime appends its check records after the worker's own commands.
+	start := len(h.RuntimeObserved) - len(h.CheckResults)
+	if start < 0 {
+		return ""
+	}
+	for i, check := range h.CheckResults {
+		record := h.RuntimeObserved[start+i]
+		if check.Passed || record.Command != check.Command {
+			continue
+		}
+		if state, line := classifyCheck(record, driver.DefaultCheckTimeout); state == marshal.OwnerCheckFailed {
+			// Leave room for the worker's explanation even when the check is verbose.
+			return manualBuildFailureLine("check failed: " + manualBuildText(line, 180) + workerReason(h))
+		}
+	}
+	return ""
 }
 
 func manualBuildFailureLine(reason string) string {

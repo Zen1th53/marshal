@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -217,7 +218,7 @@ func (s *MarshalService) defaultWorkerChoice(ctx context.Context, settings marsh
 		if try[0] == "" && try[1] == "" {
 			continue
 		}
-		if choice, err := resolveWorkerChoice(id, catalog, try[0], try[1], false); err == nil {
+		if choice, err := resolveWorkerChoice(id, catalog, try[0], try[1], settings.HasWorkerModelDefault(id)); err == nil {
 			choice.ByDefault = true
 			return &choice
 		}
@@ -338,4 +339,149 @@ func (s *MarshalService) manualOrderChoice(ctx context.Context, order ManualOrde
 		choice = &marshal.WorkerChoice{Provider: provider}
 	}
 	return choice, nil
+}
+
+// Only an explicit directive naming one worker choice binds the whole run.
+// Lists and per-task choices stay with the planner.
+const goalWorkerProvider = `(?:codex|claude(?:-code)?|opencode|agy|antigravity)`
+const goalWorkerModel = `[a-z0-9](?:[a-z0-9_./:-]*[a-z0-9_/-])?`
+const goalWorkerEffort = `(?:minimal|low|medium|high|xhigh|max|ultra)`
+const goalWorkerSeparator = `(?:[ \t]+(?:and|or)[ \t]+|[ \t]*,[ \t]*(?:and[ \t]+)?)`
+const goalWorkerName = `(?:opencode(?:-go)?/` + goalWorkerModel + `|` + goalWorkerProvider + `)`
+const goalWorkerItem = goalWorkerName + `(?:[ \t]+` + goalWorkerModel + `){0,2}?`
+const goalWorkerItems = goalWorkerItem + `(?:` + goalWorkerSeparator + goalWorkerItem + `)*`
+
+var goalWorkerPattern = regexp.MustCompile(`(?i)\b(?:` +
+	`(` + goalWorkerItems + `)[ \t]+(?:as (?:the |a )?)?(?:build )?workers?\b(?:[ \t]+(` + goalWorkerEffort + `)\b)?|` +
+	`workers?(?:[ \t]*:[ \t]*|[ \t]+)((?:` + goalWorkerItem + goalWorkerSeparator + `)*` +
+	goalWorkerName + `(?:[ \t]+` + goalWorkerModel + `)?(?:[ \t]+` + goalWorkerEffort + `)?))\b`)
+var goalWorkerSpec = regexp.MustCompile(`(?i)^(` + goalWorkerName + `)(?:[ \t]+(` + goalWorkerModel + `))?(?:[ \t]+([a-z0-9][a-z0-9_-]*))?$`)
+var goalWorkerProviderName = regexp.MustCompile(`(?i)^` + goalWorkerProvider + `$`)
+var goalWorkerEffortName = regexp.MustCompile(`(?i)^` + goalWorkerEffort + `$`)
+var goalWorkerList = regexp.MustCompile(`(?i)` + goalWorkerSeparator)
+var goalWorkerExcluded = regexp.MustCompile(`(?i)(?:[-/]|(?:\b(?:do not|don['’]t|without|not|never)(?:[ \t]+(?:use|with|on))?|\b(?:where|when|that|which))[ \t]+)$`)
+
+func goalWorkerChoice(text string) (marshal.WorkerChoice, bool) {
+	choice, _ := explicitGoalWorker(text)
+	return choice, choice.Provider != ""
+}
+
+// explicitGoalWorker also reports whether the owner named several choices,
+// so callers can preserve a list instead of falling back to another field.
+func explicitGoalWorker(text string) (marshal.WorkerChoice, bool) {
+	var choice marshal.WorkerChoice
+matches:
+	for _, match := range goalWorkerPattern.FindAllStringSubmatchIndex(text, -1) {
+		if goalWorkerExcluded.MatchString(text[:match[0]]) {
+			continue
+		}
+		var specs, trailingEffort string
+		directive := match[2] == -1
+		if directive {
+			specs = text[match[6]:match[7]]
+		} else {
+			specs = text[match[2]:match[3]]
+			if match[4] != -1 {
+				trailingEffort = strings.ToLower(text[match[4]:match[5]])
+			}
+		}
+		var choices []marshal.WorkerChoice
+		for _, spec := range goalWorkerList.Split(specs, -1) {
+			parts := goalWorkerSpec.FindStringSubmatch(spec)
+			if parts == nil {
+				continue matches
+			}
+			modelName, effort := parts[2], strings.ToLower(parts[3])
+			switch strings.ToLower(modelName) {
+			case "for", "in", "on", "to", "then":
+				if !directive {
+					continue matches
+				}
+				modelName, effort = "", ""
+			case "and", "or", "as", "build", "not", "without", "use",
+				"codex", "claude", "claude-code", "opencode", "agy", "antigravity":
+				continue matches
+			}
+			if effort == "" && goalWorkerEffortName.MatchString(modelName) {
+				modelName, effort = "", strings.ToLower(modelName)
+			}
+			if effort == "" {
+				effort = trailingEffort
+			}
+			if effort == "not" || effort == "without" || goalWorkerProviderName.MatchString(effort) {
+				continue matches
+			}
+			provider := marshal.WorkerProviderID(parts[1])
+			if strings.Contains(parts[1], "/") {
+				provider, modelName = "opencode", parts[1]
+			}
+			choices = append(choices, marshal.WorkerChoice{Provider: provider, Model: modelName, Effort: effort})
+		}
+		for _, next := range choices {
+			if choice.Provider != "" && choice != next {
+				return marshal.WorkerChoice{}, true
+			}
+			choice = next
+		}
+	}
+	return choice, choice.Provider != ""
+}
+
+// checkGoalWorker reuses the same capability probe as Providers (v). The
+// chosen model is verified before routing, and the project profile lets
+// subsequent admission reuse that evidence.
+func (r *Runtime) checkGoalWorker(ctx context.Context, s *MarshalService, named marshal.WorkerChoice, mode marshal.WorkerMode) (*marshal.WorkerChoice, error) {
+	provider := named.Provider
+	spec, known := providerspec.ByHarness(provider)
+	if !known {
+		return nil, fmt.Errorf("worker %s is unknown. Edit the goal to name an installed worker", provider)
+	}
+	if _, err := project.FindBinary(spec.Binary); err != nil {
+		return nil, fmt.Errorf("worker %s is not installed or is missing from PATH. Install the %s CLI and reopen Marshal, or edit the goal to choose another worker", provider, spec.Binary)
+	}
+	settings := s.projectSettingsSnapshot(ctx, marshal.DefaultSettings())
+	if !settings.ProviderEnabled(provider) {
+		return nil, fmt.Errorf("worker %s is turned off in project settings. Run /marshal settings %s-enabled on, then try again", provider, provider)
+	}
+	if mode == marshal.Governed && (!draftAssignableWorker(provider) || provider == "agy" && !privateAGYEnabled()) {
+		return nil, fmt.Errorf("worker %s does not support governed execution on this host. Edit the goal with /goal edit to choose a worker that supports governed execution here", provider)
+	}
+	retry := "/harness verify " + provider
+	if named.Model != "" {
+		retry += " " + named.Model
+	}
+	choice, err := s.ownerWorkerChoice(ctx, provider, named.Model, named.Effort)
+	if err != nil {
+		return nil, fmt.Errorf("%w. Use /goal edit to choose a model and effort the worker offers", err)
+	}
+	if choice == nil {
+		choice = &marshal.WorkerChoice{Provider: provider}
+	}
+	if _, _, err = r.currentHarnessProfileForModel(ctx, provider, choice.ModelArg, mode == marshal.Native && provider == "agy" && !privateAGYEnabled()); err != nil {
+		if IsSignInFailure(err.Error()) || r.ProviderCheckSnapshot(provider).Auth.Status == AuthStatusNotSignedIn {
+			return nil, fmt.Errorf("worker %s is signed out: %s, then open Providers (4) and press v or run %s", provider, goalWorkerSignin(provider), retry)
+		}
+		return nil, fmt.Errorf("worker %s could not be checked: %w. After fixing the reported cause, press v in Providers (4) or run %s", provider, err, retry)
+	}
+	return choice, nil
+}
+
+func goalWorkerSignin(provider string) string {
+	if provider == "opencode" {
+		return "run opencode auth login"
+	}
+	return workerSigninInstruction(provider)
+}
+
+func workerNamedInGoal(goal model.GoalContract) (marshal.WorkerChoice, bool) {
+	if choice, explicit := explicitGoalWorker(goal.DesiredOutcome); explicit {
+		return choice, choice.Provider != ""
+	}
+	return goalWorkerChoice(goal.OriginalRequest)
+}
+
+func bindGoalWorker(tasks []marshal.Task, choice *marshal.WorkerChoice) {
+	for i := range tasks {
+		tasks[i].Worker, tasks[i].OwnerWorker, tasks[i].WorkerChoice = choice.Provider, choice.Provider, choice
+	}
 }

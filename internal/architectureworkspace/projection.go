@@ -153,6 +153,7 @@ type ConnectionDetail struct {
 	To       string `json:"to"`
 	Carries  string `json:"carries,omitempty"`
 	Protocol string `json:"protocol,omitempty"`
+	Access   string `json:"access,omitempty"`
 	// Origin and Imports are a compiled architecture's: where the
 	// connection comes from (extracted from the code, planned, or stated)
 	// and the imported names Marshal read. Stated is true when Carries and
@@ -166,7 +167,7 @@ type ConnectionDetail struct {
 // Marshal extracted is kept apart from what a model stated, so the panel can
 // label each.
 func connectionDetail(edge projectcontext.ContractConnection) ConnectionDetail {
-	d := ConnectionDetail{From: edge.From, To: edge.To, Carries: edge.Carries, Protocol: edge.Protocol, Origin: edge.Origin, Imports: edge.Imports}
+	d := ConnectionDetail{From: edge.From, To: edge.To, Carries: edge.Carries, Protocol: edge.Protocol, Access: edge.Access, Origin: edge.Origin, Imports: edge.Imports}
 	if edge.Origin != "" && edge.Kind != projectcontext.ConnectionImport {
 		d.Stated = edge.Carries != "" || edge.Protocol != ""
 	}

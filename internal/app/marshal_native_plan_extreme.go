@@ -45,6 +45,17 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 	if err != nil {
 		return MarshalDraft{}, err
 	}
+	if named, ok := workerNamedInGoal(goal); ok {
+		choice, err := r.checkGoalWorker(ctx, r.Marshal(), named, marshal.Governed)
+		if err != nil {
+			return MarshalDraft{}, err
+		}
+		draft.Tasks = append([]marshal.Task(nil), draft.Tasks...)
+		bindGoalWorker(draft.Tasks, choice)
+	} else if len(draft.Tasks) > 0 {
+		settings := r.Marshal().projectSettingsSnapshot(ctx, marshal.DefaultSettings())
+		r.EnsurePlannerWorkers(ctx, draft.Tasks[0].Worker, settings)
+	}
 	ownerLines, err := applyOwnerBuilders(&draft, packet)
 	if err != nil {
 		return MarshalDraft{}, err
@@ -52,7 +63,8 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 	request := CreatePlanRequest{SessionID: sessionID, ProjectID: projectid.ID(r.ProjectIdentity()),
 		Assessment: assessment, Tasks: draft.Plan.Tasks, Mode: mode,
 		Scope: append([]string(nil), goal.Scope...), Checks: draft.Plan.Checks,
-		TaskProviders: make(map[string]string, len(draft.Tasks))}
+		TaskProviders: make(map[string]string, len(draft.Tasks)),
+		taskModels:    make(map[string]string)}
 	reassignments, err := r.prepareWorkerReassignments(ctx, &draft)
 	if err != nil {
 		return MarshalDraft{}, err
@@ -67,6 +79,9 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 			return MarshalDraft{}, fmt.Errorf("%w: task %s requires an exact provider and one criterion for checks", model.ErrInvalid, task.PlanTaskID)
 		}
 		request.TaskProviders[task.PlanTaskID] = provider
+		if choice := task.WorkerChoiceFor(provider); choice != nil {
+			request.taskModels[task.PlanTaskID] = choice.ModelArg
+		}
 		if seen[provider] {
 			continue
 		}

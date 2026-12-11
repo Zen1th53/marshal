@@ -89,10 +89,13 @@ func ownerCanReassign(t marshal.Task) bool {
 	case marshal.Reassigned:
 		return true
 	case marshal.Queued:
-		return governedProviderSwitchAllowed
+		return t.Mode == marshal.Native || governedProviderSwitchAllowed
 	}
 	return false
 }
+
+// CanReassignTask exposes the writer's task-state eligibility to the Web Board.
+func CanReassignTask(t marshal.Task) bool { return ownerCanReassign(t) }
 
 // keepOwnerWorkers carries the owner's choice of worker over a plan
 // amendment or a task list saved again. tasks replaced previous; a task of
@@ -258,7 +261,7 @@ func (s *MarshalService) reassignmentRecorded(runID string, kind events.EventTyp
 func unassignableDraftWorkers(draft MarshalDraft, out func(marshal.Task) bool, why func(marshal.Task) string) error {
 	for _, task := range draft.Tasks {
 		provider := reassignProviderName(task.Worker)
-		if provider == "" || !out(task) {
+		if provider == "" || task.HasOwnerWorker() || !out(task) {
 			continue
 		}
 		return fmt.Errorf("task %s cannot be given to %s: %s, and no other installed provider is turned on with limit left. Wait for a limit to reset or turn a provider on in Settings, then save the tasks again", task.PlanTaskID, provider, why(task))

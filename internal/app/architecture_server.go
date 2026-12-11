@@ -102,6 +102,7 @@ type ArchitectureReviewHooks struct {
 	BeforeAccept  func(context.Context, json.RawMessage) error
 	AcceptBlocked func() string
 	Accepted      func(json.RawMessage)
+	AcceptedFrom  func(json.RawMessage, architecturereview.AcceptSource)
 	Changed       func()
 	KnownSecrets  func() []string
 	BuilderLimits func() map[string]string
@@ -332,9 +333,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		if goal == "" {
 			goal = "Derive the current imported project's architecture from its observed purpose, tracked code and interfaces. Cite evidence for every existing component and connection. Identify unknown facts explicitly; do not guess topology or implementation. Prepare the browser draft for the owner to review."
 		}
-		modelCtx, cancel := context.WithTimeout(ctx, 600*time.Second)
-		config.Proposal, err = cli.DraftArchitecture(modelCtx, goal+"\nOwner-approved language: "+language)
-		cancel()
+		config.Proposal, err = cli.DraftArchitecture(ctx, goal+"\nOwner-approved language: "+language)
 		if err != nil {
 			return nil, err
 		}
@@ -356,6 +355,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 	config.AcceptBlocked = hooks.AcceptBlocked
 	config.Withdrawn = r.cachedWithdrawnNote(serverCtx)
 	config.OnAccepted = hooks.Accepted
+	config.OnAcceptedFrom = hooks.AcceptedFrom
 	config.OnChange = hooks.Changed
 	config.Design = hooks.design
 	var turns sync.WaitGroup

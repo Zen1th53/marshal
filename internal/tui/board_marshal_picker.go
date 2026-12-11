@@ -9,6 +9,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // The Marshal picker (m) changes which model plans. Unlike the launch picker
@@ -445,6 +446,8 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 		case c.out:
 			figure = outFigure(c, v.now)
 			colour = "failed"
+		case c.provider == "opencode":
+			figure = usage.LimitsNotReported
 		case !c.known:
 			// The launch picker's and vitals' word: the provider may still
 			// be usable, so it is never "unavailable".

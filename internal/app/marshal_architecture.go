@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecturecodec"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -65,10 +66,21 @@ func (m *MarshalCLI) DraftArchitecture(ctx context.Context, goal string) (json.R
 	if strings.TrimSpace(goal) == "" {
 		return nil, errors.New("architecture request is empty")
 	}
+	if m == nil {
+		return nil, errors.New("Marshal CLI is unavailable")
+	}
+	limit := marshalTurnTimeout(architectureDraftLimit)
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	buildTags, err := draftGoBuildEvidence(ctx, m.Dir)
+	if err != nil {
+		return nil, architectureDraftError(ctx, limit, fmt.Errorf("read Go build headers: %w", err))
+	}
 	var proposal json.RawMessage
 	prompt := "Prepare a precise architecture DRAFT for operator browser review, not implementation. Map the repository as a whole. Inspect the source tree and cover every source module and package, regardless of the current goal. Use the goal to describe proposed changes on top of that map. Treat discovery as a starting point, and inspect the source with read-only tools when available. Include component responsibilities, exact proposed file ownership, interfaces/data flows, accounting semantics, operational boundaries, executable checks, and explicit assumptions. Cite observed repository facts where available; do not invent existing code. Keep the grouping proportional to the code. A tiny package can be a single part, but list every real source module it covers in its files. Group auxiliary helpers and tests with the code they support and never invent planes, layers, or subsystems to fill the map. Add a child only for a distinct responsibility supported by the code or requested design. Exclude Marshal-generated project files and folders entirely from the map, including " + strings.Join(defaultProjectFiles, ", ") + " and .marshal/ (including the legacy .marshal-extreme/). Do not cite them as project evidence. Draw dependencies between separate parts; never connect a part to an ancestor or descendant. Give each connection a label naming what flows and a protocol naming the transport or call mechanism. Point the arrow from the dependent source to its target and set access to R (read), W (write), X (execute or call), RW, RX, WX or RWX. For an unverified protocol or access, record the question in assumptions and leave the protocol empty or omit the access. Use unique stable short IDs for every component and connection; every connection endpoint must name a declared component. For a known workflow or state machine, add logic to its owning component. Give each lifecycle a stable ID, its owning component ID and a source from observed code or confirmed design. Describe states or steps with IDs, labels, lanes and order within each lane. Give transitions stable IDs, from/to step IDs and known guards. Omit logic for behavior without a source. Match the requested provider roles. Do not run commands, write files, start workers, or claim approval. Return only the JSON architecture proposal. Owner request: " + goal
+	prompt += "\nDerive Go build editions from the observed header constraints and cite representative files. Filename suffixes are not edition evidence. When complementary constraints are !governed and governed, !governed is the default edition and governed is the tagged edition. Treat OS, architecture and toolchain constraints separately unless the repository defines them as editions. Show each build-tag edition and each provider adapter as its own part, or place the variants in visibly labelled groups whose names or responsibilities list every edition or provider and distinguish their files. Shared code can remain in a common part." + buildTags
 	if err := m.turn(ctx, prompt, marshalArchitectureSchema, &proposal); err != nil {
-		return nil, architectureModelError(err)
+		return nil, architectureDraftError(ctx, limit, architectureModelError(err))
 	}
 	if err := m.validateArchitectureDraft(proposal); err != nil {
 		repair := fmt.Sprintf("%s\nThe previous draft failed validation: %s. Repair or redraw it and return a complete proposal.", prompt, err)
@@ -77,13 +89,40 @@ func (m *MarshalCLI) DraftArchitecture(ctx context.Context, goal string) (json.R
 		}
 		proposal = nil
 		if retryErr := m.turn(ctx, repair, marshalArchitectureSchema, &proposal); retryErr != nil {
-			return nil, fmt.Errorf("Marshal could not repair the first draft. Try opening the architecture review again. %w", architectureModelError(retryErr))
+			err := architectureDraftError(ctx, limit, architectureModelError(retryErr))
+			if ctx.Err() != nil || errors.Is(err, ErrArchitectureDraftTimeout) {
+				return nil, err
+			}
+			return nil, fmt.Errorf("Marshal could not repair the first draft. Try opening the architecture review again. %w", err)
 		}
 		if err := m.validateArchitectureDraft(proposal); err != nil {
 			return nil, fmt.Errorf("Marshal redrafted the architecture, but it still failed validation. Try opening the architecture review again. %w", err)
 		}
 	}
 	return proposal, nil
+}
+
+const architectureDraftLimit = 30 * time.Minute
+
+// ErrArchitectureDraftTimeout is reported when the draft budget expires.
+var ErrArchitectureDraftTimeout = errors.New("architecture draft timed out")
+
+func architectureDraftError(ctx context.Context, limit time.Duration, err error) error {
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded), errors.Is(err, ErrMarshalTurnTimeout):
+		duration := limit.String()
+		if limit%time.Minute == 0 {
+			duration = fmt.Sprintf("%d minutes", limit/time.Minute)
+		}
+		return architectureTurnError{
+			message: fmt.Sprintf("The draft took longer than %s. Try again.", duration),
+			cause:   errors.Join(ErrArchitectureDraftTimeout, context.DeadlineExceeded),
+		}
+	case ctx.Err() != nil:
+		return ctx.Err()
+	default:
+		return err
+	}
 }
 
 func (m *MarshalCLI) validateArchitectureDraft(proposal json.RawMessage) error {

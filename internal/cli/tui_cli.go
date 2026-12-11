@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
@@ -17,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/tui"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // tui validates the project before launching the control center.
@@ -29,7 +31,8 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 	options := parseWorkspaceArgs(args)
 	var host *app.ExecutionHost
 	var remote *api.Client
-	if options.executionHost && runtime.IsLifecycleOwner() {
+	owner := runtime.IsLifecycleOwner()
+	if options.executionHost && owner {
 		var err error
 		host, err = app.NewExecutionHost(runtime)
 		if err != nil {
@@ -38,7 +41,7 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		defer host.Shutdown(context.Background())
 	}
 	workspace := tui.NewWorkspace(runtime.Store(), runtime.ProjectID(), options.sessionID)
-	if !runtime.IsLifecycleOwner() {
+	if !owner {
 		layout, err := project.Discover(runtime.ProjectRoot())
 		if err != nil {
 			return err
@@ -49,9 +52,15 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		}
 		workspace.UseHostBoard(client.OperatorBoardLink)
 		workspace.WatchHostBoardLink(client.OperatorBoardLinkReused)
-		remote = client
+		defer client.HTTP().CloseIdleConnections()
+		probe, cancel := context.WithTimeout(ctx, time.Second)
+		version, _ := client.OperatorVersion(probe)
+		cancel()
+		if version.Version != api.OperatorBoardOnlyVersion {
+			remote = client
+		}
 	}
-	if runtime.IsLifecycleOwner() {
+	if owner {
 		// Quotas and authentication follow the same runtime in both in-process
 		// modes. Detached terminals get their observations from serve.
 		workspace.SetPollingService(runtime.StartPollingService(ctx))
@@ -107,7 +116,42 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 	tmuxRoot := c.canonicalRoot(ctx)
 	workspace.InitTmux(tmuxRoot)
 
+	if owner {
+		serveCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if err := serveWorkspaceBoard(serveCtx, runtime, workspace); err != nil && serveCtx.Err() == nil {
+				workspace.RecordActivity("Could not make the Web Board available to the marshal board command.")
+			}
+		}()
+		defer func() {
+			cancel()
+			<-done
+		}()
+	}
 	return workspace.Run(ctx, c.stdin, c.stdout)
+}
+
+func serveWorkspaceBoard(ctx context.Context, runtime *app.Runtime, workspace *tui.Workspace) error {
+	layout, err := project.Discover(runtime.ProjectRoot())
+	if err != nil {
+		return err
+	}
+	credential, err := workerlaunch.EnsureOperator(ctx)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	socket, err := workerlaunch.OperatorSocket(layout.RuntimeDir)
+	if err != nil {
+		return err
+	}
+	return api.NewBoardOperatorServer(runtime, credential).
+		WithBoardLinks(workspace.OperatorBoardLink, workspace.OperatorBoardLinkReused).
+		Serve(ctx, socket)
 }
 
 type workspaceOptions struct {

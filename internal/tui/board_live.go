@@ -878,14 +878,13 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// Only the answer to the operator's own command opens the overlay: a
 	// background message is never one (RecordActivity leaves answer and
 	// outputSeq alone).
-	if len(popup) == 0 && text == "" && !saying && !w.inboxView.Confirming() && seq != ui.ackSeq && overlayAnswer != "" {
+	if len(popup) == 0 && quitKind == quitAskNone && text == "" && !saying && !w.inboxView.Confirming() && seq != ui.ackSeq && overlayAnswer != "" {
 		r := l.Overlay(0)
 		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
 		answerOpen = true
 	}
-	// With keys in the docked chat, Esc reaches the Board only through the
-	// chat pane's Escape binding, which reads this option.
+	// The docked chat sends Esc to the Board while ANSWER is open.
 	if v.docked {
 		w.armChatPopup(answerOpen)
 	}

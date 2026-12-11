@@ -742,7 +742,7 @@ func moveUnusableDraftWorkers(draft *MarshalDraft, enabled func(string) bool, sp
 	var moves []string
 	for i, task := range draft.Tasks {
 		provider := reassignProviderName(task.Worker)
-		if provider == "" || !out(task) {
+		if provider == "" || task.HasOwnerWorker() || !out(task) {
 			continue
 		}
 		for _, candidate := range workerFallbackOrder {

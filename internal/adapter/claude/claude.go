@@ -135,6 +135,12 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		}
 		args = append(args, "--model", request.Model)
 	}
+	if request.Effort != "" {
+		if !isNativeIdentifier(request.Effort) {
+			return adapter.Result{}, fmt.Errorf("%w: invalid Claude effort", model.ErrInvalid)
+		}
+		args = append(args, "--effort", request.Effort)
+	}
 	args, env, cleanup, err := sessionmcp.Configure(ctx, "claude", args, workerenv.Host(os.Environ()))
 	if err != nil {
 		return adapter.Result{}, err

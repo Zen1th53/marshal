@@ -444,6 +444,7 @@ type LimitRow struct {
 	OtherModel  bool // this window does not apply to the provider row’s model
 	ExactLeft   *float64
 	Duration    time.Duration
+	NotStarted  bool
 }
 
 // LimitReached is what every surface says of a provider with no limit left:

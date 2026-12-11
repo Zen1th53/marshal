@@ -400,6 +400,12 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.view = chat.View{}
 	for _, e := range history {
 		w.chat.view.Append(e)
+		switch e.Role {
+		case chat.Marshal:
+			w.noteMarshalText(e.Text, e.At)
+		case chat.You:
+			w.markMarshalAnswered()
+		}
 	}
 	if note != "" {
 		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: note})
@@ -488,10 +494,38 @@ func (w *Workspace) pumpChatEvents(ctx context.Context, tr chattransport.Transpo
 	}
 }
 
+func failedToolReason(text string, knownSecrets []string) string {
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
+		decoder := json.NewDecoder(strings.NewReader(text))
+		var payload json.RawMessage
+		if decoder.Decode(&payload) == nil {
+			text = text[decoder.InputOffset():]
+		}
+		_, text, _ = strings.Cut(text, "\n")
+	}
+	reason := firstLine(text)
+	if reason == "" || strings.HasPrefix(reason, "{") || strings.HasPrefix(reason, "[") ||
+		strings.HasPrefix(reason, "```") || json.Valid([]byte(reason)) {
+		return "failed"
+	}
+	if summary := chattransport.OneLine(firstLine(redactChatText(text, knownSecrets)), 160); summary != "" {
+		return summary
+	}
+	return "failed"
+}
+
 // applyChatEvent feeds one event to the widget and repaints only when the
 // widget changed: an idle chat costs no frames.
 func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattransport.Transport) {
 	now := time.Now()
+	var toolFailure string
+	if e.Kind == chattransport.EventToolResult && e.IsError {
+		w.mu.RLock()
+		knownSecrets := w.state.KnownSecrets
+		w.mu.RUnlock()
+		toolFailure = failedToolReason(e.Text, knownSecrets)
+	}
 	w.chat.mu.Lock()
 	if w.chat.tr == nil || len(source) > 0 && source[0] != w.chat.tr {
 		w.chat.mu.Unlock()
@@ -509,9 +543,9 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 	case chattransport.EventText:
 		v.Final(now, e.MessageID, e.Text)
 	case chattransport.EventToolUse:
-		v.ToolUse(now, e.ToolID, e.ToolName, e.ToolInput)
+		v.ToolUse(now, e.ToolID, e.ToolName, "")
 	case chattransport.EventToolResult:
-		v.ToolResult(e.ToolID, e.Text, e.IsError)
+		v.ToolResult(e.ToolID, toolFailure, e.IsError)
 	case chattransport.EventResult:
 		v.EndTurn()
 		if e.IsError {
@@ -1386,6 +1420,7 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 		}
 	}
 	if send != "" && tr != nil {
+		w.confirmRequirementsFromChat(send, time.Now())
 		w.startBackground(ctx, func(ctx context.Context) {
 			turn := chattransport.NewTurn(send)
 			turn.Owner = true
@@ -1399,6 +1434,10 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 	if command != "" {
 		if strings.HasPrefix(command, "/marshal ") {
 			w.focusNativeChat(false)
+		}
+		switch strings.Join(strings.Fields(command), " ") {
+		case "/marshal web", "/marshal web copy":
+			ctx = context.WithValue(ctx, chatTypedKey{}, true)
 		}
 		w.runCommand(ctx, command)
 	}

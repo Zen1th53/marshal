@@ -57,6 +57,9 @@ func limitFigure(q usage.Quota, now time.Time) (s string, pct int, ok bool) {
 	if quotaStale(q, now) || !win.ResetsAt.After(now) {
 		prefix = "~"
 	}
+	if q.WindowNotStarted(win, now) {
+		return prefix + "100% left · not started", pct, true
+	}
 	return fmt.Sprintf("%s%s left ·%s", prefix, limitPercent(win.LeftPercent), resetIn(win.ResetsAt.Sub(now))), pct, true
 }
 
@@ -93,6 +96,9 @@ func tighterLimit(win, best usage.Window, now time.Time) bool {
 // (the vitals and the Providers view show it); the other accounts are
 // listed in the Providers view and the PROVIDERS limit lines.
 func quotaForDisplay(quotas []usage.Quota, provider string, now time.Time) (usage.Quota, bool) {
+	if provider == "opencode" {
+		return usage.Unexposed(provider), true
+	}
 	return usage.DispatchQuota(quotas, provider)
 }
 
@@ -163,7 +169,7 @@ func limitReason(q usage.Quota) string {
 	switch q.Reason {
 	case usage.NotExposed:
 		if p == "opencode" {
-			return usage.OpencodeLimitsNotExposed
+			return usage.LimitsNotReported
 		}
 		return p + " does not write its usage limits where Marshal can read them"
 	case usage.ReasonDisabled:
@@ -222,8 +228,6 @@ func limitAction(q usage.Quota) string {
 			return "Check limits in your API provider's console."
 		}
 		return "Open /usage in Claude Code to check this account."
-	case "opencode":
-		return "Check your plan in OpenCode Console or connect an active Go key."
 	case "codex":
 		return "Use Refresh limits to ask Codex for a new reading."
 	}

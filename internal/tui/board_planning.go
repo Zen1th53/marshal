@@ -284,6 +284,12 @@ func (w *Workspace) readManualRunHistory(ctx context.Context, project string) bo
 		return false
 	}
 	previous := w.manualRunHistory.Load()
+	cached := make(map[string]finishedRun)
+	if previous != nil {
+		for _, saved := range *previous {
+			cached[saved.panel.RunID] = saved
+		}
+	}
 	base := w.sessionRunBase.Load()
 	if base == nil {
 		first := make(map[string]int64, len(records))
@@ -298,8 +304,20 @@ func (w *Workspace) readManualRunHistory(ctx context.Context, project string) bo
 		if record.Value.Settings.EffectiveWorkMode() != marshal.WorkModeManual || len(record.Value.Tasks) == 0 {
 			continue
 		}
+		if saved, ok := cached[id]; ok && saved.revision == record.Revision {
+			runs = append(runs, saved)
+			continue
+		}
+		// The snapshot has task states. Its decisions distinguish owner
+		// drops from cancellations and name the independent reviewer.
+		decisions, err := st.MarshalDecisions(ctx, id)
+		if err != nil {
+			return false
+		}
+		panel := newMarshalPanel(id, "", record.Value, "")
+		panel.Board = boardmodel.Project(boardmodel.Snapshot{RunID: id, Run: record.Value}, decisions)
 		_, known := (*base)[id]
-		runs = append(runs, finishedRun{panel: newMarshalPanel(id, "", record.Value, ""), revision: record.Revision, thisSession: !known})
+		runs = append(runs, finishedRun{panel: panel, revision: record.Revision, thisSession: !known})
 	}
 	sort.Slice(runs, func(i, j int) bool { return runs[i].panel.RunID > runs[j].panel.RunID })
 	if previous != nil && slices.EqualFunc(*previous, runs, func(a, b finishedRun) bool {

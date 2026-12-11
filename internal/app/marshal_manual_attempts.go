@@ -159,6 +159,18 @@ func (reg *manualAttemptRegistry) requestForRun(runID string) string {
 	return ""
 }
 
+// ManualAttemptRunning reports whether this runtime still owns the saved attempt.
+func (r *Runtime) ManualAttemptRunning(runID, request string) bool {
+	if r == nil {
+		return false
+	}
+	reg := &r.manualAttempts
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	a, ok := reg.live[request]
+	return ok && a.runID == runID && a.ctx.Err() == nil
+}
+
 // StopManualAttempt cancels only the request named by the Board.
 func (r *Runtime) StopManualAttempt(ctx context.Context, runID, request string) (bool, error) {
 	if err := r.requireLifecycleOwner(); err != nil {

@@ -10,7 +10,7 @@ func TestGovernedManualProtocolUnchanged(t *testing.T) {
 	if _, err := ManualPlanningProtocol(); err != nil {
 		t.Fatal(err)
 	}
-	if manualPlanningProtocolDigest != "sha256:01181af716ebe87c85ebd1523676e68b730297a8707f06e400db0314ab317216" {
+	if manualPlanningProtocolDigest != "sha256:87b510a4479997086e01f692f0e4d29300dc3267c6caa0bc5bb1b594f81d9074" {
 		t.Fatalf("governed Manual protocol digest changed: %s", manualPlanningProtocolDigest)
 	}
 }

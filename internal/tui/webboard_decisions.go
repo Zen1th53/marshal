@@ -13,6 +13,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -160,6 +161,7 @@ func (w *Workspace) webAnswer(before uint64) (string, *webboard.Result) {
 	text, isErr := w.answer, w.answerIsError
 	refusal := w.lastRefusal
 	w.mu.RUnlock()
+	text = redaction.RedactBoardLinks(text)
 	if !isErr {
 		return text, nil
 	}

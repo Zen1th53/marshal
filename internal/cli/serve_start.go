@@ -33,6 +33,9 @@ func ensureServe(ctx context.Context, root string) error {
 		probe, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		version, err := client.OperatorVersion(probe)
+		if err == nil && version.Version == api.OperatorBoardOnlyVersion {
+			return fmt.Errorf("the project's TUI owns its lifecycle. Use `marshal board` for a fresh Web Board link")
+		}
 		if err == nil && (version.Version != "v1" || version.ProjectID == "") {
 			return fmt.Errorf("incompatible serve endpoint")
 		}

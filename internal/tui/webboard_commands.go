@@ -67,8 +67,8 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 		case marshal.Reassigned:
 			ops = []string{"reassign", "model.set"}
 		case marshal.Queued:
-			if app.OperatorCanMoveQueuedTask() {
-				ops = []string{"model.set"}
+			if app.CanReassignTask(task) {
+				ops = []string{"reassign"}
 			}
 		case marshal.HandedIn:
 			ops = []string{"accept", "return"}
@@ -77,6 +77,9 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 			// Manual runs move forward only through the owner's Manual stage
 			// commands; keep the task controls that never start new work.
 			ops = slices.DeleteFunc(ops, func(op string) bool { return op != "reassign" && op != "model.set" && op != "skip" })
+		}
+		if !app.CanReassignTask(task) {
+			ops = slices.DeleteFunc(ops, func(op string) bool { return op == "reassign" || op == "model.set" })
 		}
 		for _, op := range ops {
 			caps = append(caps, webboard.SettingCapability{Op: "task/" + op, Target: webboard.Target{Kind: "task", ID: task.PlanTaskID}, Revision: record.Revision, RunID: runID, AttemptID: app.TaskCommandDigest(task)})
@@ -187,6 +190,12 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 				r.Status = "started"
 				status = "applying"
 			}
+			if input.Operation == "reassign" {
+				command := w.redactedLabel("/marshal reassign " + i.Key + " " + input.Worker)
+				line := boardCommandEventFrom(commandSourceWeb, command, r.Text, nil)
+				w.RecordActivity(line)
+				w.recordChatEvents(line)
+			}
 			_ = st.FinishWebRequest(context.Background(), i, store.WebReceipt{RequestID: i.RequestID, Status: status, Code: receipt.State, Revision: i.Revision, Effects: []string{"run-command"}, Result: r.Text})
 			w.requestRepaint()
 			return r
@@ -206,7 +215,12 @@ func webRunInput(i store.WebIntent, p webboard.SettingPayload) (app.RunCommandIn
 		input.Operation = "retry"
 		input.FreshSession = true
 	case "task/reassign", "task/model.set":
-		input = taskModelCommand(i.Key, p.Provider, p.Reason, i.AttemptID)
+		reason := strings.TrimSpace(p.Reason)
+		if reason == "" {
+			reason = "operator reassignment"
+		}
+		input = taskModelCommand(i.Key, p.Provider, reason, i.AttemptID)
+		input.Source = commandSourceWeb
 	case "task/skip":
 		input.Operation = "cancel"
 	case "task/accept":

@@ -32,6 +32,7 @@ import (
 const marshalProposalPrefix = "MARSHAL_PROPOSAL "
 
 type marshalProposal struct {
+	proposedAt                                                time.Time
 	reviewed                                                  *app.PlanApprovalSnapshot
 	imported                                                  *importedPlanConfirmation
 	occurrence                                                string
@@ -381,6 +382,7 @@ func (w *Workspace) observeMarshalProposalSource(tr importer.SessionTranscript, 
 			}
 			fingerprint := fmt.Sprintf("%s\x00%d\x00%s\x00%s", tr.SessionID, messageIndex, message.Timestamp, line)
 			p.who = who
+			p.proposedAt = message.Timestamp
 			if who == "Marshal" && occurrence == "" {
 				p.sourceSession = tr.SessionID
 			}

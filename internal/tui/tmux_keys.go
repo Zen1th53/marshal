@@ -83,13 +83,17 @@ const (
 // bindDockKeys gives the docked chat pane its own table: F11 and Alt+Right
 // select the Board pane beside it instead of switching windows, and the
 // provider keys reach the Board as they do from any agent pane.
-// Every other key is unbound in the table and so reaches the chat.
+// Enter handles slash submits, and Escape can dismiss the Board's ANSWER popup.
 func (w *Workspace) bindDockKeys(ctx context.Context, chat, board, root string) error {
 	table := dockKeyTable(root)
 	if err := w.bindKeyTable(ctx, chat, table, board, "select-pane", "-t", board); err != nil {
 		return err
 	}
 	if err := bindChatEnter(ctx, chat, table, board); err != nil {
+		return err
+	}
+	// A reused table may still forward q from an earlier version.
+	if err := tmux.UnbindKey(ctx, table, "q"); err != nil {
 		return err
 	}
 	if err := bindChatEscape(ctx, chat, table, board); err != nil {

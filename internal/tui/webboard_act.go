@@ -9,6 +9,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -137,7 +138,7 @@ func (w *Workspace) webCommandResult(ctx context.Context, r webActed) webboard.R
 		text, isErr := w.answer, w.answerIsError
 		refusal := w.lastRefusal
 		w.mu.RUnlock()
-		res.Text = text
+		res.Text = redaction.RedactBoardLinks(text)
 		if isErr {
 			res.Status = "refused"
 		}
@@ -341,7 +342,7 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	res := webboard.Result{Status: "done"}
 	if seq != before {
 		w.mu.RLock()
-		res.Text = w.answer
+		res.Text = redaction.RedactBoardLinks(w.answer)
 		bad, receipt := w.answerIsError, w.lastRefusal
 		w.mu.RUnlock()
 		if bad && a.Choice != "pause/details" {

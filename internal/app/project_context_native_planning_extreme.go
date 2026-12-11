@@ -171,7 +171,7 @@ func nativePlanningBootstrap() NativePlanningInspection {
 // already active: telling a switched Marshal that no Goal exists causes it to
 // ignore the active Goal and record a second one.
 func nativePlanningBootstrapForGoal(goal model.GoalContract, settled bool) NativePlanningInspection {
-	msg := fmt.Sprintf("INTAKE ONLY: Goal %s (rev %d) is already active (%s), and reviewed accepted project context is not ready yet. Continue this Goal rather than recording a new one. Planning, draft admission and execution are blocked until the complete current context is read.",
+	msg := fmt.Sprintf("INTAKE ONLY: Goal %s (rev %d) is already active (%s). Confirm this Goal before planning. After confirmation, read the current project context.",
 		goal.ID, goal.Revision, strings.ToLower(string(goal.Confirmation)))
 	if settled {
 		msg = fmt.Sprintf("INTAKE ONLY: Goal %s (rev %d) is already active and confirmed; reviewed accepted architecture is still pending. Continue this Goal (do not record a new one) and obtain browser architecture acceptance before planning. Planning, draft admission and execution are blocked until the complete current context is read.",

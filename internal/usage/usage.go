@@ -39,6 +39,23 @@ type Window struct {
 // Known reports whether the window's percent can be shown.
 func (w Window) Known() bool { return !w.Disabled && !w.ResetsAt.IsZero() }
 
+// WindowNotStarted identifies the full-length reset that a provider reports
+// before a full window starts. Compare against the reading time when known.
+func (q Quota) WindowNotStarted(w Window, now time.Time) bool {
+	if !w.Known() || w.LeftPercent != 100 || w.Duration <= 0 {
+		return false
+	}
+	at := w.ObservedAt
+	if at.IsZero() {
+		at = q.AsOf
+	}
+	if at.IsZero() {
+		at = now
+	}
+	offset := w.ResetsAt.Sub(at.Add(w.Duration))
+	return offset >= -time.Minute && offset <= time.Minute
+}
+
 // UsedShown is whole percent used for callers that take an integer. Only
 // a spent window returns 100, even when less than 1 percent remains.
 func (w Window) UsedShown() int {

@@ -693,6 +693,7 @@ type RunCommand struct {
 	PlanVersion                                            int64
 	ScopeDigest, TaskDigest, Purpose                       string
 	State, Detail                                          string
+	Source                                                 string `json:",omitempty"`
 }
 
 // ArchitectureContinuing is the live progress published during an owner-accepted revision.
@@ -923,6 +924,9 @@ func ValidateHandInWithoutChecks(task Task, h HandIn) error {
 	return validateHandIn(task, h, !ManualSafeguardsOptional)
 }
 
+// ErrUnchangedChangeTask identifies a change task that produced no changed result.
+var ErrUnchangedChangeTask = errors.New("change task requires a changed result")
+
 func validateHandIn(task Task, h HandIn, requireChecks bool) error {
 	if task.BaseCommit != "" && h.TreeDigest == "" {
 		return errors.New("missing tested tree digest")
@@ -933,7 +937,7 @@ func validateHandIn(task Task, h HandIn, requireChecks bool) error {
 	switch task.EffectiveType() {
 	case TaskChange:
 		if task.BaseCommit != "" && (h.ResultCommit == task.BaseCommit || len(h.FilesTouched) == 0) {
-			return errors.New("change task requires a changed result")
+			return ErrUnchangedChangeTask
 		}
 	case TaskInspection, TaskVerification:
 		if requireChecks && h.ResultCommit == task.BaseCommit {

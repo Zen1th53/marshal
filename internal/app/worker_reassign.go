@@ -46,7 +46,7 @@ func reassignDraftWorkers(draft *MarshalDraft, verified func(string) bool, recor
 	}
 	for i, task := range draft.Tasks {
 		provider := reassignProviderName(task.Worker)
-		if provider == "" || task.Mode != "governed" || check(provider) {
+		if provider == "" || task.HasOwnerWorker() || task.Mode != "governed" || check(provider) {
 			continue
 		}
 		replacement := nextVerifiedWorker(workerFallbackOrder, provider, check)
@@ -69,7 +69,7 @@ func reassignDraftWorkers(draft *MarshalDraft, verified func(string) bool, recor
 func reassignLimitedDraftWorkers(draft *MarshalDraft, out, usable func(string) bool, record func(task, from, to string) error) error {
 	for i, task := range draft.Tasks {
 		provider := reassignProviderName(task.Worker)
-		if provider == "" || !out(provider) {
+		if provider == "" || task.HasOwnerWorker() || !out(provider) {
 			continue
 		}
 		replacement := ""

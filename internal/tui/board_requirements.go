@@ -40,6 +40,8 @@ type reqCard struct {
 	Lines   [8]reqLine
 	editing bool
 	At      time.Time
+	// ProposedAt is the source time when a watcher delivers the card late.
+	ProposedAt time.Time
 	// edits counts the owner's line edits sent from this card: each one
 	// moves the card's revision, so an edit made against an older view is
 	// refused.
@@ -127,7 +129,7 @@ func (w *Workspace) openRequirements(p marshalProposal) {
 	}
 	texts := reqTexts(lines)
 	confirmedBefore := w.requirementsConfirmedInStore(texts)
-	card := &reqCard{Lines: lines, At: time.Now()}
+	card := &reqCard{Lines: lines, At: time.Now(), ProposedAt: p.proposedAt}
 	w.req.mu.Lock()
 	again := (w.req.confirmed != nil && *w.req.confirmed == texts) || confirmedBefore
 	if again && w.req.confirmed == nil {
@@ -136,11 +138,9 @@ func (w *Workspace) openRequirements(p marshalProposal) {
 	}
 	if !again {
 		w.req.card = card
-	}
-	w.req.mu.Unlock()
-	if !again {
 		w.saveReqCard(card)
 	}
+	w.req.mu.Unlock()
 	if again {
 		// The Marshal sent back the card the owner already confirmed,
 		// with its sources updated: it is recorded, and no card opens to
@@ -197,8 +197,8 @@ func (w *Workspace) currentReq() *reqCard {
 func (w *Workspace) clearReq() {
 	w.req.mu.Lock()
 	w.req.card = nil
-	w.req.mu.Unlock()
 	w.forgetReqCard()
+	w.req.mu.Unlock()
 	w.requestRepaint()
 }
 
@@ -209,8 +209,9 @@ func (w *Workspace) clearReq() {
 const reqCardFile = "requirements-card.json"
 
 type reqCardSaved struct {
-	Lines [8]reqLine `json:"lines"`
-	At    time.Time  `json:"at"`
+	Lines      [8]reqLine `json:"lines"`
+	At         time.Time  `json:"at"`
+	ProposedAt time.Time  `json:"proposed_at,omitzero"`
 }
 
 func (w *Workspace) reqCardPath() string {
@@ -228,7 +229,7 @@ func (w *Workspace) saveReqCard(card *reqCard) {
 		return
 	}
 	w.req.restored.Store(true)
-	data, _ := json.Marshal(reqCardSaved{Lines: card.Lines, At: card.At.UTC()})
+	data, _ := json.Marshal(reqCardSaved{Lines: card.Lines, At: card.At.UTC(), ProposedAt: card.ProposedAt.UTC()})
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		w.logTUIError("save the requirements card", err)
 		return
@@ -273,7 +274,7 @@ func (w *Workspace) restoreReqCard() {
 	}
 	w.req.mu.Lock()
 	if w.req.card == nil {
-		w.req.card = &reqCard{Lines: saved.Lines, At: saved.At}
+		w.req.card = &reqCard{Lines: saved.Lines, At: saved.At, ProposedAt: saved.ProposedAt}
 	}
 	w.req.mu.Unlock()
 }
@@ -343,59 +344,63 @@ func (w *Workspace) confirmRequirements() {
 		w.setOutput("Answer the blank lines first; the Marshal asks them one at a time.", false)
 		return
 	}
-	w.settleRequirements(reqTexts(card.Lines))
+	if !w.settleRequirements(card) {
+		return
+	}
 	w.sayToMarshal(w.workers.context(), "confirm all")
 	w.RecordActivity("You confirmed the requirements.")
 	w.offerDeferredArchitecture()
 }
 
-// settleRequirements records texts as the requirements the owner confirmed
-// and closes the card.
-func (w *Workspace) settleRequirements(texts [8]string) {
+// settleRequirements records the owner's confirmation and closes that exact
+// card. A chat turn and a card action can arrive together.
+func (w *Workspace) settleRequirements(card *reqCard) bool {
 	w.req.mu.Lock()
+	current := w.req.card
+	if current == nil || !current.At.Equal(card.At) {
+		w.req.mu.Unlock()
+		return false
+	}
+	texts := reqTexts(current.Lines)
 	w.req.confirmed = &texts
-	w.req.mu.Unlock()
 	w.recordRequirementsConfirmed(texts)
 	w.recordProposalCardLatest("requirements")
-	w.clearReq()
+	w.req.card = nil
+	w.forgetReqCard()
+	w.req.mu.Unlock()
+	w.requestRepaint()
+	return true
 }
 
-// noteRequirementsConfirmedInChat closes the open requirements card when
-// the owner confirmed it in the Marshal chat: the Marshal asks there for
-// the words "confirm all", the same words the card's own Enter sends. A
-// live trial confirmed in the chat and was then asked again by the card,
-// whose Enter sent "confirm all" a second time. The bound chat's consumer
-// calls it with a transcript or a batch of new messages; a transcript read
-// again whole confirms nothing new, since only an owner turn written after
-// the card was shown counts, and only for a card with every line filled.
-// Nothing is sent to the chat: the owner already said it there.
 func (w *Workspace) noteRequirementsConfirmedInChat(tr importer.SessionTranscript) {
-	card := w.currentReq()
-	if card == nil || card.filled() < 8 {
-		return
-	}
-	said := false
 	for _, m := range tr.Messages {
-		if m.Role == "user" && (m.Kind == "" || m.Kind == importer.MessageKindText) && m.Timestamp.After(card.At) && saysConfirmAll(m.Content) {
-			said = true
-			break
+		if m.Role == "user" && (m.Kind == "" || m.Kind == importer.MessageKindText) &&
+			w.confirmRequirementsFromChat(m.Content, m.Timestamp) {
+			return
 		}
 	}
-	if !said {
-		return
+}
+
+// confirmRequirementsFromChat handles the owner's own turn, including chat
+// sent directly from the Board. Chat already has the reply, so send nothing.
+func (w *Workspace) confirmRequirementsFromChat(text string, at time.Time) bool {
+	if !saysConfirmAll(text) {
+		return false
 	}
-	texts := reqTexts(card.Lines)
-	// The card may have been replaced since it was read: only the card the
-	// owner answered is settled.
-	w.req.mu.Lock()
-	same := w.req.card != nil && reqTexts(w.req.card.Lines) == texts && w.req.card.At.Equal(card.At)
-	w.req.mu.Unlock()
-	if !same {
-		return
+	card := w.currentReq()
+	if card == nil || card.filled() < 8 {
+		return false
 	}
-	w.settleRequirements(texts)
+	proposedAt := card.ProposedAt
+	if proposedAt.IsZero() {
+		proposedAt = card.At
+	}
+	if !at.After(proposedAt) || !w.settleRequirements(card) {
+		return false
+	}
 	w.RecordActivity("You confirmed the requirements in the chat.")
 	w.offerDeferredArchitecture()
+	return true
 }
 
 // saysConfirmAll reports whether an owner turn is the confirmation the

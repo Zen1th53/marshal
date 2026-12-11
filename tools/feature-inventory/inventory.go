@@ -382,6 +382,7 @@ func checkSurface(repo fs.FS, f Feature, s Surface, tui bool, edition string) er
 	if s.Kind == "locked" && strings.TrimSpace(s.Reason) == "" {
 		return fmt.Errorf("locked surface requires a reason")
 	}
+	serverView := !tui && s.Kind == "view" && strings.HasPrefix(s.RouteOrCommand, "GET /")
 	if !tui {
 		anchor := strings.TrimSpace(s.Anchor)
 		// Require a useful literal, while allowing simple function declarations.
@@ -424,6 +425,24 @@ func checkSurface(repo fs.FS, f Feature, s Surface, tui bool, edition string) er
 		}
 		text += "\n" + string(script)
 		file = "internal/webboard/page/{index.html,app.js}"
+		// Some views, such as the spent-link page, are served directly by Go.
+		if serverView {
+			text, file = "", "declared Web Board Go sources"
+			for _, source := range f.Sources {
+				candidate, _, _ := strings.Cut(source, ":")
+				if !strings.HasPrefix(candidate, "internal/webboard/") || !strings.HasSuffix(candidate, ".go") {
+					continue
+				}
+				server, err := readRepo(repo, candidate)
+				if err != nil {
+					return err
+				}
+				if strings.Contains(string(server), s.Anchor) {
+					text, file = string(server), candidate
+					break
+				}
+			}
+		}
 	}
 	if !strings.Contains(text, s.Anchor) {
 		return fmt.Errorf("anchor %q not found in %s", s.Anchor, file)
@@ -454,7 +473,7 @@ func checkSurface(repo fs.FS, f Feature, s Surface, tui bool, edition string) er
 				return fmt.Errorf("source %s is unavailable in %s", file, edition)
 			}
 		}
-	} else {
+	} else if !serverView {
 		if strings.Contains(strings.ToLower(text), "coming soon") {
 			return fmt.Errorf("web page %s contains Coming soon", file)
 		}

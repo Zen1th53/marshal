@@ -147,9 +147,7 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 		if goal == "" {
 			goal = "Derive the project's current architecture from the current source, project purpose and saved memory for browser review. Distinguish observed code from proposals. Unknown facts must remain explicit unanswered questions; do not invent topology or accepted decisions."
 		}
-		turn, cancel := context.WithTimeout(ctx, 600*time.Second)
-		proposal, err = marshalModel.DraftArchitecture(turn, goal+"\nOwner-approved interface and response language: "+language)
-		cancel()
+		proposal, err = marshalModel.DraftArchitecture(ctx, goal+"\nOwner-approved interface and response language: "+language)
 		if err != nil {
 			return err
 		}

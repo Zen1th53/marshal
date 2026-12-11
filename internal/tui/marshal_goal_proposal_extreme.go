@@ -63,6 +63,7 @@ func (w *Workspace) applyMarshalGoalProposal(p marshalProposal) {
 	w.RecordActivity(note)
 	if err == nil && goal.Confirmation.Settled() {
 		w.offerDeferredArchitecture()
+		w.autoGoalConfirmed(ctx, goal)
 	}
 }
 

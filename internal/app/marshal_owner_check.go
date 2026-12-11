@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +19,44 @@ import (
 // DefaultCheckTimeout, the same as the hand-in check and the merge-time run
 // (zero means no limit).
 const ownerCheckTimeout = driver.DefaultCheckTimeout
+
+const baselineCheckWarning = "this check already passes before any change; it proves nothing — give a sharper check if you want one"
+
+var baselineBuildCheck = regexp.MustCompile(`^(?:[a-zA-Z_][a-zA-Z0-9_]*=[^ \t\r\n;&|]*[ \t]+)*(?:go[ \t]+(?:build|vet)|npm[ \t]+run[ \t]+build|tsc)(?:[ \t]+[^;&|\r\n]*)?$`)
+
+func baselineBuildOnly(command string) bool {
+	for _, step := range strings.Split(command, "&&") {
+		if !baselineBuildCheck.MatchString(strings.TrimSpace(step)) {
+			return false
+		}
+	}
+	return true
+}
+
+// checkDispatchBaseline uses the same clean checkout and edition-specific
+// runner as hand-in. Regression build guards can already pass on the base.
+func (s *MarshalService) checkDispatchBaseline(ctx context.Context, runID string, run marshal.Run, task marshal.Task) {
+	if s.RecordActivity == nil || run.BaseCommit == "" || s.Repository == "" || task.EffectiveType() != marshal.TaskChange {
+		return
+	}
+	wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	for _, check := range task.Checks {
+		command := strings.TrimSpace(check.Command)
+		noCheck := command == "true" && slices.Contains(check.Criteria, manualOrderNoCheck)
+		if command == "" || noCheck || baselineBuildOnly(command) {
+			continue
+		}
+		state, _ := s.runOwnerCheck(wait, runID, task, command, run.BaseCommit)
+		if state == marshal.OwnerCheckPassed {
+			s.RecordActivity(baselineCheckWarning)
+			return
+		}
+		if wait.Err() != nil {
+			break
+		}
+	}
+}
 
 // ownerCheckWriterWait is how long recording an outcome waits for a long step
 // that holds the run's writer.

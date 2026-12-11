@@ -70,13 +70,28 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 					caps = append(caps, webboard.SettingCapability{Op: "manual/" + stage, Target: webboard.Target{Kind: "run", ID: runID},
 						TaskID: task, Revision: record.Revision, RunID: runID, AttemptID: webBindingHash(binding, p.ID, fmt.Sprint(p.Version), task)})
 				}
+				addBuild := func(stage string, task marshal.Task) {
+					addRun(stage, task.PlanTaskID)
+					modelName, effort := task.WorkerModelEffort()
+					if route := p.Routes[task.PlanTaskID]; modelName == "" && marshal.WorkerProviderID(route.Provider) == marshal.WorkerProviderID(task.Worker) {
+						modelName = route.Model
+					}
+					caps[len(caps)-1].Worker = marshal.WorkerWords(task.Worker, modelName, effort)
+				}
+				if run.StandaloneManual() && run.State != marshal.Closed && run.Operation == nil {
+					for _, task := range run.Tasks {
+						if task.State != marshal.Dispatched && marshal.ManualDropAllowed(run, task.State, marshal.Cancelled) {
+							addRun("drop", task.PlanTaskID)
+						}
+					}
+				}
 				switch run.State {
 				case marshal.Drafting:
 					addRun("approve", "")
 					if marshal.ManualSafeguardsOptional && p.RequiredProjectContract == nil {
 						for _, task := range run.Tasks {
 							if task.State == marshal.Queued && len(task.DependsOn) == 0 {
-								addRun("build", task.PlanTaskID)
+								addBuild("build", task)
 							}
 						}
 					}
@@ -85,9 +100,9 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 						for _, task := range run.Tasks {
 							switch task.State {
 							case marshal.Queued, marshal.Returned, marshal.Reassigned:
-								addRun("build", task.PlanTaskID)
+								addBuild("build", task)
 								if marshal.ManualSafeguardsOptional {
-									addRun("build.skip-tests", task.PlanTaskID)
+									addBuild("build.skip-tests", task)
 								}
 							case marshal.HandedIn:
 								addRun("review", task.PlanTaskID)
@@ -156,6 +171,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 		return nil, refused("The Manual planning request could not be recorded.")
 	}
 	return func() webboard.Result {
+		ctx := context.WithValue(ctx, commandSourceKey{}, commandSourceWeb)
 		if !w.startBackground(ctx, func(ctx context.Context) {
 			defer webMessagesInFlight.Delete(i.RequestID)
 			var text string
@@ -173,8 +189,20 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 				}
 			case i.Op == "manual/approve":
 				text, err = w.approveManualPlan(ctx, i.RunID, i.Revision, nil)
+				if err == nil {
+					line := "The owner approved the plan " + commandSourceWeb + "."
+					w.RecordActivity(line)
+					w.recordChatEvents(line)
+				}
 			case i.TargetKind == "run":
-				text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, i.RequestID), i.RunID, i.Revision, strings.TrimPrefix(i.Op, "manual/"), taskID)
+				stage := strings.TrimPrefix(i.Op, "manual/")
+				ctx = context.WithValue(ctx, commandSourceKey{}, commandSourceWeb)
+				command := "/marshal " + stage + " " + taskID
+				if stage == "build.skip-tests" {
+					command = "/marshal build " + taskID + " --skip-tests"
+				}
+				w.recordWebTaskStart(command)
+				text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, i.RequestID), i.RunID, i.Revision, stage, taskID)
 			default:
 				stage, input := strings.TrimPrefix(i.Op, "manual/"), payload.Text
 				if stage == "tasks.import" {
@@ -230,7 +258,7 @@ func webManualResult(op, text string) string {
 	switch op {
 	case "manual/goal":
 		if text == "Goal saved. Use /marshal plan to draft requirements and design." {
-			return "Goal saved. Choose Draft requirements and design to continue."
+			return "Goal saved."
 		}
 	case "manual/tasks", "manual/tasks.import":
 		if text == "Tasks saved for the active goal. Use /marshal approve to record approval." {

@@ -16,20 +16,17 @@ import (
 const operatorBoardStatusPath = "/v1/operator/board/status"
 const operatorCodexAccountPath = "/v1/operator/codex-account"
 
-// WithBoardLinks installs the serve-owned Board before starting the listener.
+// WithBoardLinks installs the lifecycle owner’s Board before starting the listener.
 func (s *Server) WithBoardLinks(link func() (string, error), reused func() bool) *Server {
 	s.boardLink = link
 	s.boardLinkReused = reused
 	return s
 }
 
-// NewConfinedOperatorServer authenticates mutations with the private operator
-// token and requires a successful confinement probe in governed builds.
-// A nil credential is read-only.
-func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, credential *workerlaunch.Credential) *Server {
-	s := NewServer(runtime)
-	s.operatorStreamLifetime = 5 * time.Minute
-	mux := http.NewServeMux()
+// OperatorBoardOnlyVersion identifies a TUI publishing Board links without a serve host.
+const OperatorBoardOnlyVersion = "v1-board"
+
+func (s *Server) operatorBoardRoutes(mux *http.ServeMux, credential *workerlaunch.Credential, version string) {
 	mux.HandleFunc("POST /v1/operator/board/link", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
 		if !credential.Authorizes(r.Header.Get("Authorization")) {
 			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
@@ -49,6 +46,28 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		}
 		return struct{ LinkReused bool }{s.boardLinkReused()}, nil
 	}))
+	mux.HandleFunc("GET /v1/operator/version", s.handle(func(ctx context.Context, _ *http.Request) (any, error) {
+		return struct{ Version, ProjectID string }{version, s.runtime.ProjectIdentity()}, nil
+	}))
+}
+
+// NewBoardOperatorServer exposes the owner TUI's links on the private operator socket.
+func NewBoardOperatorServer(runtime *app.Runtime, credential *workerlaunch.Credential) *Server {
+	s := NewServer(runtime)
+	mux := http.NewServeMux()
+	s.operatorBoardRoutes(mux, credential, OperatorBoardOnlyVersion)
+	s.operator = mux
+	return s
+}
+
+// NewConfinedOperatorServer authenticates mutations with the private operator
+// token and requires a successful confinement probe in governed builds.
+// A nil credential is read-only.
+func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, credential *workerlaunch.Credential) *Server {
+	s := NewServer(runtime)
+	s.operatorStreamLifetime = 5 * time.Minute
+	mux := http.NewServeMux()
+	s.operatorBoardRoutes(mux, credential, "v1")
 	codexAccount := s.handle(func(ctx context.Context, r *http.Request) (any, error) {
 		if !credential.Authorizes(r.Header.Get("Authorization")) {
 			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
@@ -64,9 +83,6 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 	})
 	mux.HandleFunc("GET "+operatorCodexAccountPath, codexAccount)
 	mux.HandleFunc("POST "+operatorCodexAccountPath, codexAccount)
-	mux.HandleFunc("GET /v1/operator/version", s.handle(func(ctx context.Context, _ *http.Request) (any, error) {
-		return struct{ Version, ProjectID string }{"v1", runtime.ProjectIdentity()}, nil
-	}))
 	mux.HandleFunc("GET /v1/operator/snapshot", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
 		if r.URL.Query().Has("execution") {
 			return host.Snapshot(ctx, control.MarshalExecution{ID: r.URL.Query().Get("execution")})

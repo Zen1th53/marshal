@@ -27,20 +27,20 @@
   }
   function auth() { return { "Authorization": "Bearer " + token }; }
 
-  var linkReusedMessage = "A Board link was reused, so this page lost access. Press w in the terminal for a new link, or run /marshal web copy.";
+  var newLinkMessage = "To get a new link, type /marshal web in the chat, or run marshal board.";
 
-  function loseSession(reused) {
+  function loseSession() {
     token = null;
     arvHanded = "";
     clearTimeout(retryTimer);
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
-    disconnected(reused ? linkReusedMessage : "This link has expired. Press w in the terminal for a new link, or run /marshal web copy.");
+    disconnected("This session has expired.");
   }
 
   function boardFetch(path, options) {
     return fetch(path, options).then(function (r) {
       if (r.status === 401 && token) {
-        loseSession(r.headers && r.headers.get("X-Marshal-Board-Link-Reused") === "1");
+        loseSession();
       }
       return r;
     });
@@ -68,10 +68,10 @@
           return;
         }
         var used = x.d.code === "link-already-used";
-        disconnected(x.d.text || "This Board link could not be opened. Press w in the terminal for a new one.",
+        disconnected(x.d.text || "This Board link could not be opened.",
           used ? "link already used" : "");
       })
-      .catch(function () { disconnected("Marshal is not answering; it may have been stopped. Run `marshal` in the project, then press w there for a new Board link."); });
+      .catch(function () { disconnected("Marshal is not answering."); });
   }
 
   var docsURL = "https://marshal.blackhat.uz/docs/";
@@ -228,9 +228,16 @@
       var obj = (m[2] || "").replace(/\b[A-Z]+(?:-[A-Z]+)*-[0-9a-f]{8,}\b/g, "").replace(hexID, "").trim();
       return "The Marshal asked for " + kind + (obj ? " (" + obj + ")" : "");
     }
-    return text.replace(/\brun `(\/provider use) <name>`/g, "type $1 and a provider name, for example $1 codex")
-      .replace(/`(\/provider use) <name>`/g, "$1 and a provider name")
-      .replace(/\bdecision-[0-9a-f]{6,}\b/gi, "a decision").replace(hexID, "…");
+    return webHint(text).replace(/\bdecision-[0-9a-f]{6,}\b/gi, "a decision").replace(hexID, "…");
+  }
+
+  function webHint(text) {
+    return String(text || "")
+      .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "Choose the planner when starting Marshal.")
+      .replace(/run `[^`]+`, then press v/gi, "sign in, then choose Recheck in Team")
+      .replace(/\bthen press v\b|\bv checks it/gi, "choose Recheck in Team")
+      .replace(/Press y on Home to check it, or open Providers \(4\), pick \S+ and press v\./gi, "Choose Recheck for that provider in Team.")
+      .replace(/To check (\S+), open Providers \(4\), pick \S+ and press v\./gi, "In Team, choose Recheck for $1.");
   }
 
   var taskTone = { merged: "ok", review: "vio", building: "info", waiting: "", cancelled: "muted", dropped: "muted" };
@@ -701,7 +708,7 @@
   }
   function planningBlocked(f, id) {
     if (!f.chat || f.chat.stage !== "provider error") return false;
-    emptyBox(id, "Planning blocked", f.chat.error + " Fix the provider or press m in the terminal to switch planners.");
+    emptyBox(id, "Planning blocked", webHint(f.chat.error) + " Check the planner under Provider actions in Team.");
     return true;
   }
 
@@ -817,8 +824,55 @@
     box.parentNode.insertBefore(box, anchor);
     if (had && box.contains && box.contains(had)) had.focus();
   }
-  // renderSays is the Marshal's last chat turn to the owner, above the box
-  // that answers it.
+  function appendSaysInline(box, text) {
+    var spans = /`([^`\n]+)`|\*\*([^*\n]+)\*\*/g, match, start = 0;
+    while ((match = spans.exec(text))) {
+      box.appendChild(document.createTextNode(text.slice(start, match.index)));
+      if (match[1] !== undefined) {
+        box.appendChild(el("code", "", match[1]));
+      } else {
+        var strong = el("strong");
+        appendSaysInline(strong, match[2]);
+        box.appendChild(strong);
+      }
+      start = spans.lastIndex;
+    }
+    box.appendChild(document.createTextNode(text.slice(start)));
+  }
+  function renderSaysBody(box, text) {
+    clear(box);
+    if (!text) return;
+    var list, listTag, paragraph = [];
+    function flushParagraph() {
+      if (!paragraph.length) return;
+      var p = el("p");
+      appendSaysInline(p, paragraph.join("\n"));
+      box.appendChild(p);
+      paragraph = [];
+    }
+    text.split(/\r?\n/).forEach(function (line) {
+      var item = /^ {0,3}(?:([-+*])|(\d{1,9})\.)[ \t]+(.+)$/.exec(line);
+      if (!item) {
+        list = null;
+        if (line.trim()) paragraph.push(line);
+        else flushParagraph();
+        return;
+      }
+      flushParagraph();
+      var tag = item[1] ? "ul" : "ol";
+      if (!list || listTag !== tag) {
+        list = el(tag);
+        if (tag === "ol") list.start = Number(item[2]);
+        listTag = tag;
+        box.appendChild(list);
+      }
+      var li = el("li");
+      appendSaysInline(li, item[3]);
+      list.appendChild(li);
+    });
+    flushParagraph();
+  }
+  // The last chat turn appears above the box that answers it.
   function renderSays(f) {
     var m = f.marshalSays || {}, asks = asksOwner(f);
     var has = !!m.text;
@@ -834,10 +888,11 @@
       if (q >= 0) { title = paras[q].trim(); titleCls = "q"; paras.splice(q, 1); text = paras.join("\n\n").trim(); }
     }
     $("say-text").placeholder = asks ? "Reply to the Marshal…" : "Write a message…";
-    setText("says-title", title);
-    $("says-title").className = titleCls;
+    var heading = clear($("says-title"));
+    appendSaysInline(heading, title);
+    heading.className = titleCls;
     show("says-label", asks);
-    setText("says-text", text);
+    renderSaysBody($("says-text"), text);
     var meta = [];
     if (m.at) meta.push("said " + when(m.at));
     if (asks) meta.push("Reply in “Tell the Marshal” below.");
@@ -852,14 +907,15 @@
     var box = clear($("home-empty"));
     box.hidden = false;
     box.appendChild(el("b", "", "No run yet"));
-    box.appendChild(el("p", "", "Give Marshal a goal in the terminal chat. Its plan, tasks and progress show up here."));
+    var manualGoal = ((f.settingsActions || {}).capabilities || []).some(function (c) { return c.op === "manual/goal"; });
+    box.appendChild(el("p", "", manualGoal ? "Describe the goal above and choose Save goal." : "Describe the goal in “Tell the Marshal” on Home."));
     if (!todo.length) return;
     box.appendChild(el("p", "empty-sub", "Set up your team first"));
     var ul = el("ul", "plain");
     todo.forEach(function (c) {
       var li = el("li");
       li.appendChild(el("b", "", (c.mark === "bad" ? "✗ " : "! ") + c.label + ": "));
-      li.appendChild(document.createTextNode(c.text + (c.hint ? " (" + c.hint.replace(/\s+/g, " ").trim() + ")" : "")));
+      li.appendChild(document.createTextNode(webHint(c.text) + (c.hint ? " (" + webHint(c.hint).replace(/\s+/g, " ").trim() + ")" : "")));
       ul.appendChild(li);
     });
     box.appendChild(ul);
@@ -888,7 +944,7 @@
     card("#work", "Building now", String(building.length), building.length ? ids(building) + " · " + plural(f.lanes.items.length, "worker") + " busy" : "nothing is being built");
     card(back.length ? "#work/" + back[0].id : "#work", "Sent back", String(back.length), back.length ? ids(back) + ": reviewers asked for changes" : "no task was sent back", back.length ? "warn" : "");
     card("#team", "Team warning", warn.length ? String(warn.length) : "none",
-      warn.length ? warn[0].provider + ": " + (warn[0].reason || warn[0].tag) : "every provider is fine", warn.length ? "warn" : "");
+      warn.length ? warn[0].provider + ": " + webHint(warn[0].reason || warn[0].tag) : "every provider is fine", warn.length ? "warn" : "");
   }
   function meaningful(e) { return e.tone !== "muted"; }
   // Activity kinds in plain words, each with a small icon; an unknown kind
@@ -1338,13 +1394,20 @@
       awDraw();
     }
     var target = Array.from($("aw-views").querySelectorAll("[data-arch-key]")).find(function (n) {return n.getAttribute("data-arch-key") === key;});
-    if (target) { target.scrollIntoView({block:"nearest",inline:"nearest"}); target.onclick({stopPropagation:function(){}}); }
+    if (target) {
+      if (target.ownerSVGElement && Object.hasOwn(awSnapshot.connections || {}, key)) awSelect(target.ownerSVGElement, key, false);
+      target.scrollIntoView({block:"nearest",inline:"nearest"});
+      target.onclick({stopPropagation:function(){}});
+    }
   }
   function awToggle(n, name, on) { if (n.classList) n.classList.toggle(name, !!on); }
+  function awEdgeVisibility() {
+    awToggle($("aw-views"), "aw-filter-edges", awMode !== "logic" && !$("aw-all-edges").checked);
+  }
   // The element's neighbours: a connection lights its two ends, a part or a
   // step lights its connections or transitions and their other ends.
   function awLinks(id) {
-    var lit = {}, pairs = {};
+    var lit = Object.create(null), pairs = Object.create(null);
     Object.keys(awSnapshot.connections || {}).forEach(function (k) { var c = awSnapshot.connections[k]; pairs[k] = [c.from, c.to]; });
     var ends = (awSnapshot.logic || {}).ends || {};
     Object.keys(ends).forEach(function (k) { pairs[k] = ends[k]; });
@@ -1363,7 +1426,7 @@
     awUnselect();
     if (!svg || !svg.querySelectorAll) return;
     awSelected = {svg: svg, id: id};
-    var lit = isArea ? {} : awLinks(id).lit;
+    var lit = !isArea || Object.hasOwn(awSnapshot.parts || {}, id) ? awLinks(id).lit : {};
     lit[id] = true;
     awToggle(svg, "aw-focusing", !isArea);
     Array.prototype.forEach.call(svg.querySelectorAll("[data-arch-key],[data-arch-edge]"), function (n) {
@@ -1388,6 +1451,7 @@
       if (connection.origin === "extracted") rows.push(["Extracted from code", connection.imports ? "imports " + connection.imports : "an import"]);
       if (connection.origin === "planned") rows.push(["Planned", "stated as planned; the code does not have this use yet"]);
       if (said) rows.push([connection.stated ? "Stated by a model" : "Carries", said]);
+      if (connection.access) rows.push(["Access", connection.access]);
     } else if ((logic.ends || {})[id]) {
       rows.push(["From", name(logic.ends[id][0])], ["To", name(logic.ends[id][1])]);
     } else if (!isArea) {
@@ -1430,7 +1494,7 @@
     var details = awDetails(id, isArea);
     if (details.length) {
       var facts = document.createElement("dl"); facts.className = "aw-details";
-      details.forEach(function (row) { var dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = row[0]; dd.textContent = row[1]; facts.appendChild(dt); facts.appendChild(dd); });
+      details.forEach(function (row) { var dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = row[0]; appendSaysInline(dd, row[1]); facts.appendChild(dt); facts.appendChild(dd); });
       box.appendChild(facts);
     }
     if (transitionLabel) {
@@ -1501,11 +1565,17 @@
     }
     close.focus();
   }
+  function awConnectionLabel(id, fallback) {
+    var edge = (awSnapshot.connections || {})[id];
+    return edge && [edge.carries || edge.imports, edge.protocol, edge.access].filter(Boolean).join(" · ") || fallback;
+  }
   function awTarget(svg, id, x, y, width, height, label, edge, header, zone) {
-    var items = awItems(id), group = awSVG("g", {tabindex:0,role:"button","aria-label":label + ": " + items.length + " findings",class:"aw-target" + (edge ? " aw-pill" : zone ? " aw-zone" : "")});
+    var fullLabel = edge ? awConnectionLabel(id, label) : label;
+    var items = awItems(id), group = awSVG("g", {tabindex:0,role:"button","aria-label":fullLabel + ": " + items.length + " findings",class:"aw-target" + (edge ? " aw-pill" : zone ? " aw-zone" : "")});
     group.setAttribute("data-arch-key", id);
     group.setAttribute("pointer-events", "bounding-box");
     if (zone) group.setAttribute("data-zone", zone);
+    group.appendChild(awSVG("title", {}, fullLabel));
     group.appendChild(awSVG("rect", {x:x,y:y,width:width,height:height,rx:edge ? 6 : zone ? 14 : 9,class:edge ? "aw-edge-pill" : zone ? "aw-plane" : "aw-block"}));
     if (zone) group.appendChild(awSVG("rect", {x:x+1,y:y+1,width:Math.min(width-2,label.length*8+20),height:30,rx:6,class:"aw-tag"}));
     var isLogic = !!(((awSnapshot.logic || {}).kinds || {})[id]);
@@ -1717,6 +1787,7 @@
     awHelpSync();
     if (!awSnapshot) return;
     $("aw-toolbar").hidden = false;
+    show("aw-access-legend", awMode !== "logic" && Object.values(awSnapshot.connections || {}).some(function (edge) { return edge.access; }));
     $("aw-notice").textContent = awSnapshot.notice;
     if (awSnapshot.baseline) { var baseline = document.createElement("p"); baseline.textContent = "Baseline: " + awSnapshot.baseline.commit + " · dirty digest " + awSnapshot.baseline.dirty_digest + " · build tags " + (awSnapshot.baseline.build_tags || []).join(", "); evidencePanel.appendChild(baseline); }
     (awSnapshot.coverage || []).forEach(function (c) { var p = document.createElement("p"); p.textContent = "Coverage: " + c.scope + " · " + c.status; evidencePanel.appendChild(p); });
@@ -1728,6 +1799,8 @@
     if (logicNames.indexOf(awLogicView)<0) awLogicView=logicNames[0] || "";
     chooser.value=awLogicView;
     $("aw-lifecycle").hidden = awMode !== "logic" || !logicNames.length;
+    $("aw-edge-options").hidden = awMode === "logic";
+    awEdgeVisibility();
     if (awMode === "logic") $("aw-notice").textContent = (logic.sources || {})[awLogicView] || logic.source || "Behavior coverage unknown.";
     if (awMode === "hybrid") $("aw-notice").textContent = (awSnapshot.notice || "") + " · Select a block to open its lifecycle; select a marker for findings.";
     var layouts = awMode === "logic" ? logic.layouts : awSnapshot.layouts;
@@ -1751,7 +1824,9 @@
       (layout.edges || []).forEach(function (e) {
         var items = awItems(e.id); if (awOnly && !items.length) return;
         var path = awSVG("polyline", {points:e.points.map(function(p){return p.join(",");}).join(" "),class:"aw-edge"+(items.length ? " aw-problem" : ""),"marker-end":"url(#aw-arrow-"+view+(items.length ? "-problem" : "")+")"});
-        path.setAttribute("tabindex","0");path.setAttribute("role","button");path.setAttribute("aria-label",e.id);path.setAttribute("data-arch-edge",e.id);
+        var fullLabel = awConnectionLabel(e.id, e.caption || e.id);
+        path.appendChild(awSVG("title", {}, fullLabel));
+        path.setAttribute("tabindex","0");path.setAttribute("role","button");path.setAttribute("aria-label",fullLabel);path.setAttribute("data-arch-edge",e.id);
         path.onclick=function(event){event.stopPropagation();awOpen(svg,path,e.id,items);};path.onkeydown=function(event){if(event.key==="Enter")path.onclick(event);}; drawing.appendChild(path);
         // Center on the longest routed segment at natural text size.
         var segment = null, length = -1;
@@ -1807,6 +1882,7 @@
   function awLoad() {
     var selector = $("aw-revision"), selected = selector.value, request = ++awRequest;
     awSnapshot = null;
+    show("aw-access-legend", false);
     awDraw();
     $("aw-notice").textContent = "Reading architecture…";
     var query = selected ? "?kind=" + encodeURIComponent(selected.split(":")[0]) + "&revision=" + encodeURIComponent(selected.split(":")[1]) : "";
@@ -1815,7 +1891,7 @@
       if (r.code === 401) { $("aw-notice").textContent = "This Board session expired. Open a new Board link."; return; }
       if (r.code === 204 && !selected) {
         $("aw-toolbar").hidden = true;
-        $("aw-notice").textContent = awHasAccepted ? "Use Show the accepted architecture map above to view the accepted revision." :
+        $("aw-notice").textContent = awHasAccepted ? "" :
           "No project-wide architecture contract has been accepted yet.";
         return;
       }
@@ -1841,6 +1917,8 @@
   window.addEventListener("hashchange", function () { setTimeout(awDeepLink, 0); });
   $("aw-mode").onchange = function () { awMode=this.value; awDraw(); };
   $("aw-logic-view").onchange = function () { awLogicView=this.value; awDraw(); };
+  $("aw-edge-options").onclick = function (event) { event.stopPropagation(); };
+  $("aw-all-edges").onchange = awEdgeVisibility;
   $("aw-load").onclick = awLoad;
   $("team-refresh-limits").onclick = function () { refreshLimits(true); };
   $("aw-revision").onchange = awLoad;
@@ -2015,7 +2093,7 @@
         arvTheme(frameEl);
         arvFullTell(frameEl);
       }, { once: true });
-      frameEl.setAttribute("src", url + "&layout=classic");
+      frameEl.setAttribute("src", url + "&layout=classic&boardOrigin=" + encodeURIComponent(location.origin));
       viewport.appendChild(frameEl);
     }
     show("ar-review", !!url);
@@ -2185,7 +2263,7 @@
   var teamLimitClocks = [], headerLimitClocks = [];
   function unknownLimit(quota) {
     var row = (quota.rows || []).find(function (r) { return r.source && limitPercent(r) < 0; });
-    return row ? row.source : "Limits unknown";
+    return row ? row.source : quota.provider === "opencode" ? "limits not reported" : "Limits unknown";
   }
 
   function limitPercent(row) {
@@ -2264,6 +2342,14 @@
   function spentGroups(quota) { return quota && quota.state === "usable" && quota.reason || ""; }
   // Codex accounts are named by their home label.
   function accountText(quota) { return [quota.label, quota.plan, quota.provider === "codex" ? "" : quota.email].filter(Boolean).join(" · "); }
+  function codexHomeText(quota) {
+    if (quota.provider !== "codex") return "";
+    var label = quota.label || quota.account || "";
+    return label && quota.dispatch ? label + " (in use)" : label;
+  }
+  function ageSince(at, now) {
+    return now - at < 1000 ? "just now" : resetIn((now - at) / 1000) + " ago";
+  }
   // dispatchAccount is the account Marshal's workers run with: the one
   // marked dispatch, else the first.
   function dispatchAccount(accounts) { return accounts.filter(function (q) { return q.dispatch; })[0] || accounts[0]; }
@@ -2280,50 +2366,50 @@
     if (!changed("header-limits", f.limits || [])) return;
     var strip = clear($("t-limits"));
     headerLimitClocks = [];
-    var summary = {};
+    var summary = [];
     groupLimits(f.limits).forEach(function (accounts, provider) {
-      // One cell per provider, with the figure of the account its workers
-      // run with; every account is listed in the cell's title.
       var main = dispatchAccount(accounts);
-      var cell = link("#team", "", "top-limit");
-      cell.appendChild(el("b", "", provider));
-      if (main.plan) cell.appendChild(el("span", "plan muted", main.plan));
-      var label = provider === "codex" && main.label ? main.label : "";
-      if (label) cell.appendChild(el("span", "account muted", label));
-      var figure = el("span", "num");
-      cell.appendChild(figure);
-      // The meter is last in the page order and first on screen (CSS order).
-      var meter = newBar(provider + " limit left", -1);
-      cell.appendChild(meter);
-      strip.appendChild(cell);
-      headerLimitClocks.push(function (now) {
-        var st = limitStanding(main, now), best = st.best, stale = st.stale;
-        var words = st.limited ? limitReachedText(best) : !best ? unknownLimit(main) : headerWords(main, best, stale, now);
-        figure.textContent = words + (stale ? " · Stale" : "");
-        figure.className = "num " + (st.limited ? "tone-bad" : stale ? "tone-warn" : best ? toneClass(leftTone(best.pct)) : "muted");
-        // The phone summary says what the desktop cell says: "Limit reached",
-        // never a bare "0%".
-        summary[provider] = { text: provider + (label ? " " + label : "") + " " + (st.limited ? limitReached : best ? Math.floor(best.pct) + "%" : "?"), tone: st.limited ? "bad" : stale ? "warn" : best ? leftTone(best.pct) : "" };
-        meter.hidden = !best;
-        if (best) setBar(meter, Math.max(0, Math.min(100, best.pct)), st.limited ? "bad" : stale ? "warn" : leftTone(best.pct));
-        cell.title = (spentGroups(main) ? spentGroups(main) + "\n" : "") + accounts.map(function (quota) {
-          var tight = tightestLimit([quota], now);
-          var line = (accountText(quota) || quota.account || provider) + " — " +
-            (tight ? (quota.rows || []).filter(function (r) { return limitPercent(r) >= 0; }).map(function (r) {
-              return percentLeftText(limitPercent(r)) + " · " + limitLabel(r);
-            }).join(" · ") : unknownLimit(quota));
-          return line + (quota.err ? " · " + quota.err : "");
-        }).join("\n");
+      var visible = provider === "codex" ? [main].concat(accounts.filter(function (q) { return q !== main; })) : [main];
+      visible.forEach(function (quota) {
+        var cell = link("#team", "", provider === "codex" ? "top-limit codex-limit" : "top-limit");
+        cell.appendChild(el("b", "", provider));
+        if (quota.plan) cell.appendChild(el("span", "plan muted", quota.plan));
+        var label = codexHomeText(quota);
+        if (label) cell.appendChild(el("span", "account muted", label));
+        var figure = el("span", "num");
+        cell.appendChild(figure);
+        // CSS places the meter before its figure.
+        var meter = newBar(provider + (label ? " " + label : "") + " limit left", -1);
+        cell.appendChild(meter);
+        strip.appendChild(cell);
+        var entry = {};
+        summary.push(entry);
+        var windows = (quota.rows || []).filter(function (row) { return limitPercent(row) >= 0; }).map(function (row) {
+          return limitLabel(row) + " · " + percentLeftText(limitPercent(row)) + (row.notStarted ? " · not started" : "");
+        });
+        cell.title = [accountText(quota), spentGroups(quota)].concat(windows, quota.err).filter(Boolean).join(" · ");
+        headerLimitClocks.push(function (now) {
+          var st = limitStanding(quota, now), best = st.best, stale = st.stale;
+          var words = st.limited ? limitReachedText(best) : !best ? unknownLimit(quota) : headerWords(quota, best, stale, now);
+          var asOf = Date.parse(quota.asOf);
+          var age = provider === "agy" && best && Number.isFinite(asOf) ? " · updated " + ageSince(asOf, now) : "";
+          figure.textContent = words + (stale ? " · Stale" : "") + age;
+          entry.tone = st.limited ? "bad" : stale ? "warn" : best ? leftTone(best.pct) : "";
+          figure.className = "num " + (entry.tone ? toneClass(entry.tone) : best ? "" : "muted");
+          entry.text = provider + (label ? " " + label : "") + " " +
+            (st.limited ? limitReached : best ? Math.floor(best.pct) + "%" : provider === "opencode" ? words : "?") + age;
+          meter.hidden = !best;
+          if (best) setBar(meter, Math.max(0, Math.min(100, best.pct)), entry.tone);
+        });
       });
     });
     // Phone: one summary line that opens the strip.
     headerLimitClocks.push(function () {
-      var names = Object.keys(summary), toggle = $("limits-toggle");
-      toggle.hidden = !names.length;
+      $("limits-toggle").hidden = !summary.length;
       var text = clear($("lt-text"));
-      names.forEach(function (n, i) {
+      summary.forEach(function (entry, i) {
         if (i) text.appendChild(document.createTextNode(" · "));
-        text.appendChild(el("span", toneClass(summary[n].tone), summary[n].text));
+        text.appendChild(el("span", toneClass(entry.tone), entry.text));
       });
     });
     tickLimits(Date.now());
@@ -2335,7 +2421,8 @@
   function limitRows(quota, who) {
     var box = el("div", "quota");
     var info = el("p", "quota-info muted");
-    var account = accountText(quota) || (quota.account ? "Account " + quota.account : "");
+    var account = quota.provider === "codex" ? [codexHomeText(quota), quota.plan].filter(Boolean).join(" · ") :
+      accountText(quota) || (quota.account ? "Account " + quota.account : "");
     if (account) info.appendChild(el("span", "", account));
     if (quota.from) info.appendChild(el("span", "", quota.from));
     var stale = el("span");
@@ -2359,7 +2446,9 @@
       var whenRow = el("span", "when");
       var resetAt = Date.parse(r.resetsAt), observedAt = Date.parse(r.observedAt || quota.asOf);
       var reset, age;
-      if (Number.isFinite(resetAt)) {
+      if (r.notStarted) {
+        whenRow.appendChild(el("span", "", "not started"));
+      } else if (Number.isFinite(resetAt)) {
         reset = el("time");
         reset.setAttribute("datetime", r.resetsAt);
         reset.title = when(r.resetsAt);
@@ -2407,7 +2496,7 @@
         return (quota.rows || []).some(function (row) { return limitPercent(row) >= 0 && !limitExpired(row, now); });
       });
       var last = tightestLimit(mine, now);
-      readable.textContent = current ? "Yes" : worker.provider === "opencode" ? "Not exposed" :
+      readable.textContent = current ? "Yes" : worker.provider === "opencode" ? "limits not reported" :
         last ? "Stale" : mine.some(function (quota) { return quota.err; }) ? "Read failed" : "Unknown";
       var until = facts && Date.parse(facts.verifiedTill);
       verified.textContent = until ? now < until ? "Harness profile current" : "Harness profile expired" : "No harness verification recorded";
@@ -2425,16 +2514,24 @@
       li.appendChild(el("span", "m-what", limitLabel(r)));
       li.appendChild(el("span", "m-num num " + toneClass(leftTone(pct)), percentLeftText(pct)));
       li.appendChild(newBar(who + " " + limitLabel(r) + " left", pct, leftTone(pct)));
-      var reset = el("time", "m-when");
-      if (Date.parse(r.resetsAt)) { reset.setAttribute("datetime", r.resetsAt); reset.title = when(r.resetsAt); li.appendChild(reset); }
+      var reset;
+      var resetAt = Date.parse(r.resetsAt);
+      if (r.notStarted) {
+        li.appendChild(el("span", "m-when", "not started"));
+      } else if (Number.isFinite(resetAt)) {
+        reset = el("time", "m-when");
+        reset.setAttribute("datetime", r.resetsAt);
+        reset.title = when(r.resetsAt);
+        li.appendChild(reset);
+      }
       ul.appendChild(li);
       teamLimitClocks.push(function (now) {
         var expired = limitExpired(r, now);
-        reset.textContent = expired ? "Reset time passed" : "Resets in " + resetIn((Date.parse(r.resetsAt) - now) / 1000);
+        if (reset) reset.textContent = expired ? "Reset time passed" : "Resets in " + resetIn((resetAt - now) / 1000);
         li.classList.toggle("quota-stale", expired || quotaStale(quota, now));
       });
     });
-    return rows.length ? ul : el("p", "muted m-none", "Limits are not reported right now.");
+    return rows.length ? ul : el("p", "muted m-none", unknownLimit(quota));
   }
   // providerHealth is the one line a card leads with, in plain words.
   function providerHealth(worker, accounts, extra, now) {
@@ -2461,9 +2558,17 @@
     if (sub) li.appendChild(el("p", "tc-model", sub));
     var extras = [o.tag, o.doing && cap(o.doing)].filter(Boolean).join(" · ");
     if (extras) li.appendChild(el("p", "muted tc-doing", extras));
-    var quotas = o.accounts.length ? o.accounts : [{ rows: o.fallbackRows || [] }];
-    var main = o.accounts.length ? dispatchAccount(o.accounts) : quotas[0];
-    li.appendChild(limitMeters(main, o.name));
+    var disp = dispatchAccount(o.accounts);
+    var ordered = disp ? [disp].concat(o.accounts.filter(function (quota) { return quota !== disp; })) : [];
+    if (ordered.length && disp.provider === "codex") {
+      ordered.forEach(function (quota) {
+        var heading = [codexHomeText(quota), quota.plan].filter(Boolean).join(" · ");
+        if (heading) li.appendChild(el("p", "quota-info muted", heading));
+        li.appendChild(limitMeters(quota, o.name));
+      });
+    } else {
+      li.appendChild(limitMeters(disp || { provider: o.name, rows: o.fallbackRows || [] }, o.name));
+    }
     if (o.contextPct >= 0) {
       var cl = el("ul", "meters"), ci = el("li", "meter");
       ci.appendChild(el("span", "m-what", "Context used"));
@@ -2475,14 +2580,12 @@
     var det = el("details", "tc-details");
     det.appendChild(el("summary", "", "Details"));
     if (o.facts) det.appendChild(o.facts);
-    var disp = o.accounts.length ? dispatchAccount(o.accounts) : undefined;
     if (disp && (disp.state === "usable" || disp.state === "out")) {
-      var dp = el("p", "muted"), why = [disp.model && "runs " + disp.model, disp.reason].filter(Boolean).join(" · ");
+      var dp = el("p", "muted"), why = [disp.model && "runs " + disp.model, webHint(disp.reason)].filter(Boolean).join(" · ");
       dp.textContent = cap(disp.state) + (why ? " · " + why : "");
       det.appendChild(dp);
     }
     (o.detailRows || []).forEach(function (n) { det.appendChild(n); });
-    var ordered = disp ? [disp].concat(o.accounts.filter(function (quota) { return quota !== disp; })) : [];
     ordered.forEach(function (quota) { det.appendChild(limitRows(quota, o.name)); });
     li.appendChild(det);
     teamLimitClocks.push(function (now) {
@@ -2496,8 +2599,8 @@
     var problems = [];
     // The limits reason may add the spent model groups to the worker's own.
     var same = !!(disp && disp.reason && w.reason && disp.reason.indexOf(w.reason) === 0);
-    if (w.reason && !same) problems.push("⚠ " + w.reason);
-    if (disp && disp.reason && disp.state !== "out" && (same || !w.reason || disp.state === "usable")) problems.push(disp.reason);
+    if (w.reason && !same) problems.push("⚠ " + webHint(w.reason));
+    if (disp && disp.reason && disp.state !== "out" && (same || !w.reason || disp.state === "usable")) problems.push(webHint(disp.reason));
     var tag = w.tag && !/^(not installed|not signed in|not checked)$/.test(w.tag) ? w.tag.replace(/^(\d+) lanes?$/, function (all, n) { return plural(+n, "worker") + " running"; }) : "";
     return teamCard({ name: w.provider, glyph: w.glyph, role: "Worker", model: disp && disp.model, tag: tag, accounts: accounts,
       worker: w, problems: problems, facts: teamProviderFacts(w, accounts) });
@@ -2547,12 +2650,12 @@
       var li = el("li");
       var ch = el("span"); chip(ch, mk[0], mk[1]); li.appendChild(ch);
       li.appendChild(el("b", "", c.label));
-      li.appendChild(el("span", "", c.text));
+      li.appendChild(el("span", "", webHint(c.text)));
       li.appendChild(el("span", "muted", c.tag));
-      if (c.hint) li.appendChild(el("span", "hint", c.hint));
+      if (c.hint) li.appendChild(el("span", "hint", webHint(c.hint)));
       cl2.appendChild(li);
     });
-    setText("r-checked", r.checked ? "Checked " + when(r.checked) + ". Recheck a provider under Provider actions, or from the terminal Board." : "");
+    setText("r-checked", r.checked ? "Checked " + when(r.checked) + ". Recheck a provider under Provider actions." : "");
   }
 
   // ---- Activity ------------------------------------------------------------------
@@ -2943,6 +3046,8 @@
     "infra-retry-limit": { g: "advanced", label: "Infrastructure retries", help: "How often Marshal retries a task after an infrastructure failure.", zero: "Unlimited" },
     "infra-failover-streak": { g: "advanced", label: "Failures before a provider rests", help: "Consecutive failures before a provider is set aside.", zero: "Off" },
     "infra-cooldown-seconds": { g: "advanced", label: "Provider rest time", help: "Seconds a provider rests after a failure streak.", zero: "Off" },
+    "role-turn-timeout": { g: "advanced", label: "Role turn timeout", help: "Time allowed for a Marshal turn, or for a Manual review, integration or final check." },
+    "manual-build-minutes": { g: "advanced", label: "Manual build timeout" },
     "verification-timeout-seconds": { g: "advanced", label: "Verification time limit", help: "How long repository verification may run.", zero: "Unlimited" }
   };
   ["codex", "claude", "agy", "opencode"].forEach(function (p) {
@@ -3177,25 +3282,14 @@
     });
     $("set-none").hidden = any || !q;
   }
-  // settingLockText says why a row has no control and where it CAN be changed.
-  // The server's own reason wins; a launch override, a between-goals setting
-  // and a user preference each get their real cause; the terminal command is
-  // the way out in every case.
   function settingLockText(row, serverReason) {
-    var cmd = "In the terminal: /marshal settings " + row.key + " <value>.";
-    var r = String(serverReason || "").trim();
-    if (r) {
-      r = r.charAt(0).toUpperCase() + r.slice(1);
-      if (!/[.!?]$/.test(r)) r += ".";
-      // The Marshal's own model and effort: the reason is the whole answer
-      // (not applicable to this provider, or the work mode comes first).
-      if (row.key === "marshal-model" || row.key === "marshal-effort") return r;
-      // A launch setting is not changed by a command: its reason says how.
-      return r + (row.source === "edition policy" || row.scope === "launch" ? "" : " " + cmd);
-    }
-    if (row.source === "launch environment") return "Set by the launch configuration (an environment variable of this run), so it cannot be changed here. Remove it and restart, or see /marshal settings " + row.key + ".";
-    if (row.key === "work-mode" || row.applies === "between goals") return "Work mode changes only between goals: finish or close the current goal first. " + cmd;
-    return "Not editable on the Web Board. In the terminal, run /marshal settings " + row.key + " <value>.";
+    if (row.source === "launch environment") return "Set by the launch configuration. Change it there and restart Marshal.";
+    if (row.key === "role-turn-timeout") return "Set by MARSHAL_ROLE_TURN_TIMEOUT before launch. For builds, use Manual build timeout in Settings.";
+    if (row.key === "work-mode" || row.applies === "between goals") return "Work mode changes between goals. Finish or close the current goal first.";
+    var reason = String(serverReason || "").trim();
+    if (/choose the work mode first/i.test(reason)) return "Choose Auto or Manual on Home before changing this setting.";
+    if (reason) return reason.charAt(0).toUpperCase() + reason.slice(1) + (/[.!?]$/.test(reason) ? "" : ".");
+    return "Read only on the Web Board.";
   }
   function buildSettingRow(f, row) {
     var meta = settingMeta(row), capability = settingCapability(f, row.key);
@@ -3460,7 +3554,7 @@
     });
   }
   function renderWorkControls(f, id, box) {
-    var labels = {"task/stop": "Stop", "task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Change task provider", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
+    var labels = {"task/stop": "Stop", "task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Reassign worker", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
     var caps = workCapabilities(f, id);
     var hasRetry = caps.some(function (c) { return c.op === "task/retry"; });
     var hasReassign = caps.some(function (c) { return c.op === "task/reassign"; });
@@ -3469,7 +3563,7 @@
       var row = el("div", "acts"), provider, reason;
       var changesProvider = c.op === "task/reassign" || c.op === "task/model.set";
       if (changesProvider) {
-        provider = el("input"); provider.placeholder = "Provider"; provider.setAttribute("aria-label", "Task provider"); row.appendChild(provider);
+        provider = el("input"); provider.placeholder = "Provider [model] [effort]"; provider.setAttribute("aria-label", "New worker"); row.appendChild(provider);
       }
       if (c.op === "task/return" || c.op === "task/reassign") {
         reason = el("input"); reason.placeholder = "Reason"; reason.maxLength = 2000; reason.setAttribute("aria-label", "Action reason"); row.appendChild(reason);
@@ -3481,7 +3575,10 @@
           return;
         }
         var payload = {};
-        if (provider) payload.provider = provider.value.trim();
+        if (provider) {
+          payload.provider = provider.value.trim();
+          if (!payload.provider) { provider.focus(); return; }
+        }
         if (reason) payload.reason = reason.value.trim();
         if (c.approvalId) payload.approvalId = c.approvalId;
         previewSetting(newWorkRequest(c, payload), button);
@@ -3581,23 +3678,34 @@
     return wrap;
   }
   function renderManualPlanning(f) {
-    var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Generate tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/check": "Final check", "manual/close": "Deliver run"};
+    var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Prepare tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/drop": "Drop", "manual/check": "Final check", "manual/close": "Deliver run"};
     var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) {
       // The goal box and its Save are for Home; the other next-step buttons
       // stay on every page, because the run's next step is needed wherever the owner is.
       return labels[c.op] && !(route.name === "architecture" && c.op === "manual/architecture") && !(c.op === "manual/goal" && route.name !== "home");
     });
     if (!changed("manual-planning-controls", [route.name].concat(caps.map(function (c) { return [c.op, c.target, c.runId, c.revision, c.attemptId, c.approvalId]; })))) return;
-    var box = clear($("manual-planning-controls")), goal;
-    box.hidden = !caps.length;
-    if (caps.some(function (c) { return c.op === "manual/goal"; })) {
+    var box = clear($("manual-planning-controls")), goalBox = $("home-goal");
+    var goalCap = caps.find(function (c) { return c.op === "manual/goal"; });
+    var drawGoal = changed("home-goal", goalCap && [goalCap.target, goalCap.revision, goalCap.attemptId]);
+    var goal;
+    box.hidden = !caps.some(function (c) { return c.op !== "manual/goal"; });
+    goalBox.hidden = !goalCap;
+    if (drawGoal) clear(goalBox);
+    if (drawGoal && goalCap) {
       goal = el("textarea");
+      goal.rows = 2;
       goal.placeholder = "Describe the goal";
       goal.setAttribute("aria-label", "Goal outcome");
       goal.maxLength = $("say-text").maxLength;
-      box.appendChild(goal);
+      goalBox.appendChild(goal);
+      if (!window.CSS || !CSS.supports("field-sizing", "content")) {
+        goal.oninput = resizeGoal;
+        resizeGoal();
+      }
     }
     caps.forEach(function (c) {
+      if (c === goalCap && !drawGoal) return;
       var label = labels[c.op] + (c.taskId ? " " + c.taskId : "");
       if (c.op === "manual/build.skip-tests" && c.taskId) label = "Build " + c.taskId + " without tests";
       if (c.op === "manual/merge" && f.manualMergeAction) label = c.taskId + " · " + f.manualMergeAction;
@@ -3610,9 +3718,16 @@
         }
         previewSetting(newWorkRequest(c, payload), button);
       };
-      box.appendChild(button);
+      (c.op === "manual/goal" ? goalBox : box).appendChild(button);
     });
   }
+  function resizeGoal() {
+    var goal = $("home-goal").querySelector("textarea");
+    if (!goal) return;
+    goal.style.height = "auto";
+    goal.style.height = goal.scrollHeight + goal.offsetHeight - goal.clientHeight + "px";
+  }
+  if (!window.CSS || !CSS.supports("field-sizing", "content")) window.addEventListener("resize", resizeGoal);
   function teamCapabilities(f) {
     return ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "team"; });
   }
@@ -3696,7 +3811,7 @@
   }
   function settingPost(body, token) {
     var cap = token ? {token: token} : commandCapability(body);
-    if (!cap) return Promise.reject(new Error("This action changed. Look it over and preview it again."));
+    if (!cap) return Promise.reject(new Error("This action is currently unavailable. Try again from the Board."));
     var headers = auth(); headers["Content-Type"] = "application/json";
     return boardFetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
       body: JSON.stringify(Object.assign({}, body, {token: cap.token}))}).then(function (r) {
@@ -3804,6 +3919,7 @@
   function commandQuestion(body) {
     var p = body.payload, id = body.target.id, capability = commandCapability(body);
     var task = "task " + (capability && capability.taskId || id);
+    var buildWorker = capability && capability.worker ? " with " + capability.worker : "";
     var questions = {
       "task/retry": "Retry " + task + " in a fresh session",
       "task/retry.debug": "Retry " + task + " in a fresh session with diagnostics",
@@ -3824,13 +3940,13 @@
       "run/goal.intake": "Send these goal details to the Marshal",
       "run/goal.amend.propose": "Propose this change to the goal",
       "manual/goal": "Save this goal", "manual/plan": "Draft requirements and design",
-      "manual/architecture": "Open an architecture review", "manual/tasks": "Generate tasks for the goal",
+      "manual/architecture": "Open an architecture review", "manual/tasks": "Prepare tasks for the goal",
       "manual/tasks.import": "Import the published tasks", "manual/approve": "Approve the plan",
       "manual/use-plan": "Use the approved plan for this run",
-      "manual/build": "Build " + task, "manual/build.skip-tests": "Build " + task + " without tests",
+      "manual/build": "Build " + task + buildWorker, "manual/build.skip-tests": "Build " + task + buildWorker + " without tests",
       "manual/review": "Review " + task, "manual/accept-unreviewed": "Accept " + task + " without review",
       "manual/merge": frame.manualMergeAction ? "For " + task + ", " + frame.manualMergeAction : "Integrate " + task,
-      "manual/check": "Run the final check", "manual/close": "Deliver the run",
+      "manual/drop": "Drop " + task + " from this run", "manual/check": "Run the final check", "manual/close": "Deliver the run",
       "team/provider.verify": "Recheck " + id, "team/provider.route-around": "Move pending tasks away from " + id,
       "team/provider.signin.start": "Open the sign-in window for " + id,
       "team/session.import.request": "Request access to this earlier session",
@@ -3869,7 +3985,9 @@
     if (preview.route.name !== route.name || preview.route.task !== route.task) {
       closeCommandPreview();
       feedback("", "");
-    } else if (!commandCapability(preview.body)) {
+    } else if (preview.panel && frame && frame.settingsActions &&
+        (frame.settingsActions.projectId !== preview.body.projectId ||
+         (Array.isArray(frame.settingsActions.capabilities) && !commandCapability(preview.body)))) {
       closeCommandPreview();
       feedback("bad", "This action changed. Look it over and preview it again.");
     } else if (preview.panel && !preview.panel.isConnected) {
@@ -4140,6 +4258,7 @@
     arvShow("", "");
     var o = $("offline");
     o.hidden = false;
+    if (why.indexOf(newLinkMessage) === -1) why += " " + newLinkMessage;
     o.textContent = "Disconnected from the Marshal Board. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
     live("down", label || "disconnected");
   }
@@ -4163,7 +4282,6 @@
       if (line.indexOf("event:") === 0) event = line.slice(6).trim();
       else if (line.indexOf("data:") === 0) data.push(line.slice(5).replace(/^ /, ""));
     });
-    if (event === "link-reused") loseSession(true);
     if (event === "board" && data.length) onFrame(data.join("\n"));
   }
 
@@ -4171,7 +4289,7 @@
   // bearer header, and reconnects with backoff when the stream ends.
   function connect() {
     retryTimer = null;
-    if (!token) { disconnected("Open the link the Board printed. To get a new one-time link press w on the Board, or run /marshal web in the terminal."); return; }
+    if (!token) { disconnected("Open the link the Board printed."); return; }
     live("wait", retry ? "reconnecting…" : "connecting…");
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
     var watchdog = null, ended = false;
@@ -4219,7 +4337,7 @@
       }
       return pump();
     }).catch(function () {
-      again("Marshal is not answering; it may have been stopped. Run `marshal` in the project, then press w there for a new Board link.");
+      again("Marshal is not answering.");
     });
   }
 

@@ -120,7 +120,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 				for _, id := range w.clearDeferredArchitecture() {
 					w.resolveArchitectureProposal(id, nil)
 				}
-				return architectureReadyNote, nil
+				return architectureReadyNote(), nil
 			}
 			target, err := w.architectureBoardTarget(url)
 			if err != nil {
@@ -258,7 +258,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 			w.RecordActivity(architectureOpenedNote(target))
 		} else if len(occurrences) > 0 {
 			// The Marshal asked for it: the owner reads where it is.
-			w.RecordActivity(architectureReadyNote)
+			w.RecordActivity(architectureReadyNote())
 		}
 		if wanted {
 			w.architectureOpenResult(err)
@@ -285,7 +285,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		return "", errors.New("workspace is closing")
 	}
 	if !wanted {
-		return "Marshal is preparing the architecture review. " + architectureReadyNote, nil
+		return "Marshal is preparing the architecture review. " + architectureReadyNote(), nil
 	}
 	if browserKeptClosed() {
 		return "Marshal is preparing the architecture view. MARSHAL_WEB_OPEN=0 keeps the browser closed: its card shows the link when it is ready.", nil
@@ -369,7 +369,11 @@ func withdrawnReplyNote(status app.ArchitectureStatus) string {
 
 // architectureReadyNote says where a review prepared without a browser is:
 // the owner accepts it on the Board or opens it in the browser.
-const architectureReadyNote = "The architecture is ready: o on the Board accepts it there, a opens it in your browser."
+const architectureAcceptHint = "Press a on the Board to open it in your browser, then select Accept."
+
+func architectureReadyNote() string {
+	return "The architecture is ready. " + archOpenHint()
+}
 
 func (w *Workspace) resolveArchitectureProposal(id string, err error) {
 	if id == "" || w.store == nil {
@@ -494,7 +498,7 @@ func (w *Workspace) openManualArchitecture(turn context.Context, m *marshalSessi
 		return nil, err
 	}
 	session, err := w.runtime.ManualArchitecture(owner, service, goal, app.ArchitectureReviewHooks{
-		Accepted:       w.manualBrowserAccepted,
+		AcceptedFrom:   w.manualBrowserAccepted,
 		Changed:        w.architectureReviewChanged,
 		KnownSecrets:   func() []string { return w.GetUIState().KnownSecrets },
 		FrameAncestors: w.webBoardOrigins,
@@ -532,7 +536,7 @@ func (w *Workspace) openManualArchitecture(turn context.Context, m *marshalSessi
 
 func (w *Workspace) openManualReviewBrowser(ctx context.Context, m *marshalSession, reviewURL string) {
 	if !architectureBrowserWanted(ctx, "") {
-		w.RecordActivity(architectureReadyNote)
+		w.RecordActivity(architectureReadyNote())
 		return
 	}
 	m.mu.Lock()

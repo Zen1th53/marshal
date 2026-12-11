@@ -29,6 +29,19 @@ func (w *Workspace) manualAttempts(ctx context.Context, runID string) []marshal.
 	return attempts
 }
 
+func (w *Workspace) manualAttemptRunning(a marshal.ManualAttempt, now time.Time) bool {
+	if !a.Finished.IsZero() {
+		return false
+	}
+	if w.executionClient != nil && w.executionHost == nil {
+		// The detached host owns the attempt. An open row alone does not
+		// prove that the host is driving the run.
+		session := w.marshalLive.Load()
+		return session != nil && session.hostRunning.Load() && now.Before(a.Deadline)
+	}
+	return w.runtime.ManualAttemptRunning(a.RunID, a.RequestID)
+}
+
 // readManualReviewOutcomes loads the durable verdicts alongside a run snapshot.
 func readManualReviewOutcomes(ctx context.Context, st *store.Store, p *MarshalPanel) map[string]string {
 	if st == nil || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
@@ -56,8 +69,9 @@ func (w *Workspace) runningManualReviews(p *MarshalPanel) map[string]bool {
 		return nil
 	}
 	running := map[string]bool{}
+	now := boardNow()
 	for _, a := range w.manualAttempts(context.Background(), p.RunID) {
-		if a.Stage == "review" && a.Finished.IsZero() {
+		if a.Stage == "review" && w.manualAttemptRunning(a, now) {
 			running[a.TaskID] = true
 		}
 	}
@@ -93,6 +107,10 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 		a.Phase = w.webSecret(a.Phase)
 		a.Outcome = w.webSecret(a.Outcome)
 	}
+	now := boardNow()
+	attempts = slices.DeleteFunc(attempts, func(a marshal.ManualAttempt) bool {
+		return a.Finished.IsZero() && (p.run.State == marshal.Closed || !w.manualAttemptRunning(a, now))
+	})
 	for i := range b.Tasks {
 		t := &b.Tasks[i]
 		for _, a := range attempts {
@@ -219,8 +237,9 @@ func (w *Workspace) runningManualAttempt(ctx context.Context) (marshal.ManualAtt
 func (w *Workspace) runningManualAttempts(ctx context.Context) []marshal.ManualAttempt {
 	var running []marshal.ManualAttempt
 	if p := w.marshalPanel(); p != nil && p.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		now := boardNow()
 		for _, a := range w.manualAttempts(ctx, p.RunID) {
-			if a.Finished.IsZero() {
+			if w.manualAttemptRunning(a, now) {
 				running = append(running, a)
 			}
 		}

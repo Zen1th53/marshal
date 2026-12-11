@@ -65,7 +65,7 @@ func goConstraint(file, text string) (string, error) {
 			and(&constraint.TagExpr{Tag: parts[n-1]})
 		}
 	}
-	x, err := goHeaderConstraint(text)
+	x, err := GoHeaderConstraint(text)
 	if err != nil {
 		return "", err
 	}
@@ -80,12 +80,12 @@ func goConstraint(file, text string) (string, error) {
 	return strings.Clone(all.String()), nil
 }
 
-// goHeaderConstraint reads the constraint a file's header states, the way
+// GoHeaderConstraint reads the constraint a file's header states, the way
 // the go command reads it. A //go:build line anywhere above the first code
 // decides alone, and a second one is an error. Without one, every
 // // +build line counts that stands above the
 // last blank line before the first line that is not a // comment.
-func goHeaderConstraint(text string) (constraint.Expr, error) {
+func GoHeaderConstraint(text string) (constraint.Expr, error) {
 	text = strings.TrimPrefix(text, "\ufeff")
 	goBuild := ""
 	end := 0
