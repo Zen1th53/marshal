@@ -54,6 +54,9 @@ type boardVisual struct {
 	// status is drawn in ("failed" for an error), "" for none.
 	statusInput bool
 	statusTone  string
+	// quit is the open quit question: it takes the footer line itself,
+	// highlighted, instead of a status row under it (quit_footer.go).
+	quit string
 	// indexing is the background project-knowledge indexing progress line,
 	// shown in the footer while initial indexing runs.
 	indexing string
@@ -621,7 +624,7 @@ func (v boardVisual) headerState(short bool) string {
 // headerLine is header with where each part landed, for the mouse.
 func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 	b := v.board
-	title := firstLine(b.Run.Title)
+	title := shortRunID(firstLine(b.Run.Title))
 	if title == "" {
 		title = "current run"
 	} else {
@@ -783,6 +786,10 @@ func (v boardVisual) chatKeysNote(dash string) string {
 // of a confirmation, picker or composer right-aligned after it, or help after
 // an answer, while they fit beside it.
 func (v boardVisual) footerSpans(w int) (string, []footerSpan) {
+	if v.quit != "" {
+		// The quit question is the footer line itself, highlighted.
+		return v.quitFooterLine(w), nil
+	}
 	if v.chatKeys {
 		// Keys typed now reach the chat, so the Board's own hints would
 		// mislead: say where the keyboard is instead.

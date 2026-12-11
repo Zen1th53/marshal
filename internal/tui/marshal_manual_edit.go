@@ -86,7 +86,7 @@ func (w *Workspace) manualEditTask(ctx context.Context, task string, edit app.Ma
 	if run, readErr := service.Snapshot(context.WithoutCancel(ctx), runID); readErr == nil && runID == current {
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "task "+taskID+" changed by you"))
 	}
-	w.RecordActivity(reply)
+	w.recordActivityFrom(ctx, reply)
 	if edit.Check != "" {
 		go w.announceOwnerCheck(context.WithoutCancel(ctx), m, service, runID, taskID, current, provider)
 	}

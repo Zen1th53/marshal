@@ -36,7 +36,7 @@ const boardNoteLimit = 16
 // addNote records a background message for the Board's Activity and
 // repaints. An empty message, or one repeating the newest, adds nothing.
 func (w *Workspace) addNote(text string, isError bool) {
-	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(stripMarkdownEmphasis(text))
 	if text == "" {
 		return
 	}

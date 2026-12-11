@@ -122,7 +122,7 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		if payload.TaskID == "" {
 			return nil, true, proposalParseRefusal(errors.New("stage edit needs task_id. On the Board use /marshal files <task> <file>..., /marshal criteria <task> <c1; c2>, /marshal note <task> <text> or /marshal edit <task> check <command>"))
 		}
-		edit := app.ManualTaskEdit{Instructions: payload.Instructions, Note: payload.Value, Check: payload.Check}
+		edit := app.ManualTaskEdit{Instructions: payload.Instructions, Note: payload.Value, Check: payload.Check, Title: payload.Title}
 		for _, f := range payload.Files {
 			if name, remove := strings.CutPrefix(f, "-"); remove {
 				edit.RemoveFiles = append(edit.RemoveFiles, name)

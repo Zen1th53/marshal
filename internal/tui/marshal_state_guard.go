@@ -3,8 +3,11 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -181,6 +184,96 @@ func denyMarshalStateToClaude(args []string) []string {
 		at--
 	}
 	return slices.Concat(args[:at], []string{"--settings", settings}, args[at:])
+}
+
+// marshalProcessStart is when this Marshal process started: a task-states
+// cache older than that was not written by it (marshalStatesHookArgs).
+var marshalProcessStart = time.Now()
+
+// shellQuote quotes one word for a POSIX shell command line.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// marshalStatesHookArgs gives a Claude Marshal chat launch a UserPromptSubmit
+// hook, in the launch's own inline --settings (the one denyMarshalStateToClaude
+// left there, in Manual and Auto alike): with every owner message the hook
+// prints the current "Task states now: …" line as additional context, read
+// from the cache file the running Marshal keeps (`marshal mcp states-hook`
+// opens no store and prints nothing on any failure). The settings live in the
+// launch's arguments only, so the hook ends with the session and nothing is
+// written to the owner's ~/.claude files. Other providers, and a --settings
+// naming the person's file, keep today's behaviour.
+func marshalStatesHookArgs(provider, root string, args []string) []string {
+	if canonicalNeutralProvider(provider) != "claude" {
+		return args
+	}
+	command := strings.Join([]string{shellQuote(marshalMCPBinary()), "mcp", "states-hook", "--project", shellQuote(root), "--owner-pid", strconv.Itoa(os.Getpid()), "--not-before", strconv.FormatInt(marshalProcessStart.UnixMilli(), 10)}, " ")
+	for i, a := range args {
+		if a == "--" {
+			break
+		}
+		value, inline := "", false
+		switch {
+		case a == "--settings" && i+1 < len(args):
+			value = args[i+1]
+		case strings.HasPrefix(a, "--settings="):
+			value, inline = strings.TrimPrefix(a, "--settings="), true
+		default:
+			continue
+		}
+		merged, ok := withStatesHook(value, command)
+		if !ok {
+			return args
+		}
+		out := slices.Clone(args)
+		if inline {
+			out[i] = "--settings=" + merged
+		} else {
+			out[i+1] = merged
+		}
+		return out
+	}
+	return args
+}
+
+// withStatesHook adds the UserPromptSubmit hook to a --settings JSON object,
+// keeping everything else in it; false when the value is not such an object.
+func withStatesHook(value, command string) (string, bool) {
+	settings := map[string]any{}
+	if strings.TrimSpace(value) != "" {
+		if err := json.Unmarshal([]byte(value), &settings); err != nil || settings == nil {
+			return "", false
+		}
+	}
+	hooks, ok := settings["hooks"].(map[string]any)
+	if !ok {
+		if _, present := settings["hooks"]; present {
+			return "", false
+		}
+		hooks = map[string]any{}
+		settings["hooks"] = hooks
+	}
+	var groups []any
+	if existing, present := hooks["UserPromptSubmit"]; present {
+		list, ok := existing.([]any)
+		if !ok {
+			return "", false
+		}
+		// A saved argv from an earlier launch carries that launch's hook (and
+		// its owner pid): drop it, the current one replaces it.
+		for _, g := range list {
+			if text, _ := json.Marshal(g); !strings.Contains(string(text), "mcp states-hook") {
+				groups = append(groups, g)
+			}
+		}
+	}
+	hooks["UserPromptSubmit"] = append(groups, map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 1}}})
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return "", false
+	}
+	return string(data), true
 }
 
 // denyMarshalStateFiles adds the provider's private-state rules to a Marshal

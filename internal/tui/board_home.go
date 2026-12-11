@@ -539,10 +539,10 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 		// The branch with the closed run's work is read whole here.
 		content = append(content, v.homeLines("Now", homeNow(b), cols, "", 2)...)
 	} else {
-		content = append(content, v.homeLine("Now", homeNow(b), cols, ""))
+		content = append(content, v.homeLines("Now", homeNow(b), cols, "", 2)...)
 	}
 	if b.NowLine.EarlierRuns != "" {
-		content = append(content, v.homeLine("", b.NowLine.EarlierRuns, cols, "dim"))
+		content = append(content, v.homeLines("", b.NowLine.EarlierRuns, cols, "dim", 2)...)
 	}
 	if b.Top.ChooseWorkMode {
 		content = append(content, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
@@ -557,12 +557,12 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 		}
 	}
 	if p.kind == "manual" && p.manual.failed && from == b.NowLine.FromYou {
-		content = append(content, v.homeLine("From you", from, cols, fromTone))
+		content = append(content, v.homeLines("From you", from, cols, fromTone, 3)...)
 		if file := scopeRefusedFile(p.manual.refused); file != "" && p.manual.task != "" {
 			// Building again fails the same way: the task must be widened.
 			content = append(content, v.homeLines("", "widen the task: /marshal files "+p.manual.task+" "+file+" · or y builds again · tell the Marshal to drop it", cols, fromTone, 3)...)
 		} else {
-			content = append(content, v.homeLine("", "y builds again · tell the Marshal to drop it", cols, fromTone))
+			content = append(content, v.homeLines("", "y builds again · tell the Marshal to drop it", cols, fromTone, 2)...)
 		}
 	} else {
 		content = append(content, v.homeLines(fromLabel, from, cols, fromTone, fromMost)...)
@@ -632,6 +632,12 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	bottom := under
 	if rows >= 4 {
 		bottom++ // and the key bar
+	}
+	if v.quit != "" && rows >= 2 {
+		// The quit question is the key bar's own line, the last row,
+		// highlighted: no status row under it where it is easily missed.
+		status = v.quitRows(cols, rows)
+		under, bottom = len(status), len(status)
 	}
 	if room := rows - bottom; len(content) > room {
 		// Blank rows go first, the lowest first, then the rule under the

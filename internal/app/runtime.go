@@ -567,6 +567,7 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 			rt.providerChecks.start(loopCtx)
 		}
 	}
+	rt.watchTaskStates()
 	opened = true
 	return rt, nil
 }

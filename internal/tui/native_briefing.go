@@ -281,6 +281,9 @@ func prepareMarshalLaunchFor(provider, root string, args []string, protocol stri
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
 	args = denyMarshalStateFiles(provider, args)
+	// The task states reach a Claude planner with every owner message, Manual
+	// included (same inline --settings as the deny rules).
+	args = marshalStatesHookArgs(provider, root, args)
 	args = marshalChatEffortArgs(provider, root, args, "")
 	args = marshalChatViewArgs(provider, root, args)
 	args = marshalChatUpdateArgs(provider, root, args)

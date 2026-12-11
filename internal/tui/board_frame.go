@@ -62,6 +62,17 @@ func paintBoard(l layout.Layout, th *Theme, content func(layout.Pane) []string) 
 // as they are. Drawing the next overlay of a stack over the result dims the
 // one below it, so only the top of the stack is bright.
 func overlayBoard(frame []string, l layout.Layout, th *Theme, depth int, lines []string) []string {
+	return overlayBoardMargins(frame, l, th, depth, lines, false)
+}
+
+// overlayBoardClear is overlayBoard that clears the rows the box covers across
+// the whole body: what stands left and right of the box on those rows (a label
+// cut to "Deli", the tail "ore" of a word) is blanked, not left dimmed.
+func overlayBoardClear(frame []string, l layout.Layout, th *Theme, depth int, lines []string) []string {
+	return overlayBoardMargins(frame, l, th, depth, lines, true)
+}
+
+func overlayBoardMargins(frame []string, l layout.Layout, th *Theme, depth int, lines []string, clear bool) []string {
 	r := l.Overlay(depth)
 	out := slices.Clone(frame)
 	for y := l.Body.Y; y < l.Body.Y+l.Body.H; y++ {
@@ -71,8 +82,13 @@ func overlayBoard(frame []string, l layout.Layout, th *Theme, depth int, lines [
 			continue
 		}
 		s := ""
+		inBox := false
 		if i := y - r.Y; i < len(lines) {
-			s = lines[i]
+			s, inBox = lines[i], true
+		}
+		if clear && inBox {
+			out[y] = strings.Repeat(" ", r.X) + PadCell(s, r.W) + strings.Repeat(" ", max(0, l.Cols-r.X-r.W))
+			continue
 		}
 		out[y] = th.Colorize(th.Dim, cellRange(plain, 0, r.X)) + PadCell(s, r.W) + th.Colorize(th.Dim, cellRange(plain, r.X+r.W, l.Cols))
 	}

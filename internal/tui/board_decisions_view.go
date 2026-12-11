@@ -293,6 +293,11 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 	if rows >= 4 {
 		bottom++
 	}
+	if v.quit != "" && rows >= 2 {
+		// The quit question is the key bar's own line, highlighted.
+		status = v.quitRows(cols, rows)
+		under, bottom = len(status), len(status)
+	}
 	if room := rows - bottom; len(content) > room {
 		content = content[:max(0, room)]
 	}

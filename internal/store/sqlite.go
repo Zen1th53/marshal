@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/evidence"
@@ -45,6 +46,26 @@ type Store struct {
 	metrics          *evidence.MetricsRecorder
 	// credentialDecisions caches CredentialDecisionEvents per project/provider.
 	credentialDecisions credentialDecisionCache
+	// marshalChanged is told, after a commit, that a Marshal run or one of its
+	// decisions changed (see SetMarshalChangeObserver).
+	marshalChanged atomic.Pointer[func(ctx context.Context, projectID, runID string)]
+}
+
+// SetMarshalChangeObserver registers a function called after a Marshal run is
+// saved or a decision is appended to it, with the project and run. It must be
+// quick and must not fail the save; nil removes it.
+func (s *Store) SetMarshalChangeObserver(f func(ctx context.Context, projectID, runID string)) {
+	if f == nil {
+		s.marshalChanged.Store(nil)
+		return
+	}
+	s.marshalChanged.Store(&f)
+}
+
+func (s *Store) notifyMarshalChanged(ctx context.Context, projectID, runID string) {
+	if f := s.marshalChanged.Load(); f != nil {
+		(*f)(ctx, projectID, runID)
+	}
 }
 
 func Open(ctx context.Context, path string) (*Store, error) {

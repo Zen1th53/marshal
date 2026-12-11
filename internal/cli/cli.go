@@ -137,6 +137,9 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 }
 
 func Execute(ctx context.Context, root string, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if isStatesHook(args) {
+		return runStatesHook(args, stdout)
+	}
 	ctx = withWorkerHost(ctx)
 	c := command{root: root, stdin: stdin, stdout: stdout, stderr: stderr}
 	if dispatcherHelp(args, stdout) {

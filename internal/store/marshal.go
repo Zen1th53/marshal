@@ -158,7 +158,11 @@ func (s *Store) SetMarshalRun(ctx context.Context, projectID, runID string, run 
 	if err != nil {
 		return 0, err
 	}
-	return next, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return next, err
+	}
+	s.notifyMarshalChanged(ctx, projectID, runID)
+	return next, nil
 }
 
 // GetMarshalRun loads the durable state needed to resume a run.

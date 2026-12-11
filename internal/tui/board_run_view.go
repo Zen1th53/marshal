@@ -129,6 +129,11 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 	if rows >= 4 {
 		bottom++
 	}
+	if v.quit != "" && rows >= 2 {
+		// The quit question is the key bar's own line, highlighted.
+		status = v.quitRows(cols, rows)
+		under, bottom = len(status), len(status)
+	}
 	room := max(0, rows-bottom-len(head))
 	if room == 0 {
 		head = head[:min(len(head), max(0, rows-bottom))]
@@ -470,14 +475,23 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			return v.taskRows(t, now, idW, stW, w)
 		}})
 	}
+	earlierIDs := make([]string, 0, len(b.EarlierRuns))
 	for _, run := range b.EarlierRuns {
+		earlierIDs = append(earlierIDs, run.ID)
+	}
+	earlierShort := shortRunIDs(earlierIDs)
+	for k, run := range b.EarlierRuns {
 		names := make([]string, 0, len(run.Tasks))
 		for _, task := range run.Tasks {
 			names = append(names, strings.TrimSpace(task.ID+" "+firstLine(task.Title)))
 		}
+		// The run's short id and the key hint wrap onto the next row instead of
+		// being cut at the edge.
+		items := []string{"Earlier run: " + strings.Join(names, ", "), countOf(len(run.Tasks), "task"), earlierShort[k], "Enter to view"}
 		out = append(out, pageLine{
 			id:   "earlier-run:" + run.ID,
-			text: joinDot("Earlier run: "+strings.Join(names, ", "), countOf(len(run.Tasks), "task"), run.ID, "Enter to view"),
+			text: joinDot(items...),
+			fill: func(w int) []string { return v.flowItems(items, w) },
 		})
 	}
 	return out

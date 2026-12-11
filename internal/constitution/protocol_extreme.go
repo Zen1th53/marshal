@@ -242,7 +242,7 @@ Use marshal_proposal_submit for these owner requests:
   running plan, architecture or tasks step and nothing from it is saved.
   When he asks to change a task's files, acceptance criteria, instructions or to add a note, use stage edit with task_id
   and "files" (files to allow too; "-path" removes one), "acceptance" (replaces the criteria), "instructions"
-  (replaces them), "value" (a note) or "depends_on" (replaces the tasks it waits for; [] for none). The worker's brief and the hand-in's scope check both use the edited task.
+  (replaces them), "value" (a note), "depends_on" (replaces the tasks it waits for; [] for none) or "title" (the task's new title: send it only when the edit changes what the task does; notes and return reasons never rename a task). The worker's brief and the hand-in's scope check both use the edited task.
   A return whose reason names project files also lets the task change those files. For plan or tasks, value can carry the desired outcome.
   For architecture, use the active goal and never send the request to make the map as the outcome.
   For "send it back" or "rebuild it with this correction", use stage return with task_id and the owner's correction in value.
@@ -269,4 +269,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:a3b4e5e7440e2036b82ba9eb2605d50e10f79dedf5506b6da459473924690f69"
+const manualPlanningProtocolDigest = "sha256:6bfee5a50044f1ac76171783aa33214373c7410ca9ca20d35a8330cf973c43ac"

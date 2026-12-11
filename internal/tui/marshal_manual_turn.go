@@ -538,7 +538,7 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 			}
 			w.noteManualRefusal(runID, task, began, err)
 		} else {
-			w.RecordActivity(strings.TrimSpace(reply))
+			w.recordActivityFrom(ctx, strings.TrimSpace(reply))
 		}
 		done <- err
 	}) {
@@ -594,7 +594,7 @@ func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start 
 				w.tellMarshal(marshalNotePrefix + "MARSHAL " + stage + " stopped: " + plain.Error() + " Tell the owner this reason; nothing was saved by this " + stage + ".")
 			}
 		} else {
-			w.RecordActivity(strings.TrimSpace(reply))
+			w.recordActivityFrom(ctx, strings.TrimSpace(reply))
 			if late.Load() {
 				w.tellMarshal(marshalNotePrefix + "MARSHAL " + stage + " finished: " + strings.TrimSpace(reply) + " Tell the owner; start nothing else unless the owner orders it.")
 			}

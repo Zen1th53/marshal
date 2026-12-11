@@ -1977,6 +1977,8 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 // recordCommandResultFrom records the result of a command given at from (a
 // commandSource).
 func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
+	// Every line of the answer names where the command was really given.
+	resp = textForSource(from, resp)
 	stop := w.manualRefused.Load()
 	taskStop := stop != nil && stop.started && errors.Is(err, stop.cause)
 
@@ -1995,7 +1997,7 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 		}
 		w.state.LastOutputIsError = false
 	}
-	w.state.LastOutput = hideMarshalProtocol(w.state.LastOutput)
+	w.state.LastOutput = textForSource(from, hideMarshalProtocol(w.state.LastOutput))
 	if cmd != "/help all" {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
 	}
@@ -2016,7 +2018,7 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 		w.firstUse.mu.Unlock()
 	}
 	w.state.LastCommand = RedactContent(cmd, w.state.KnownSecrets)
-	chatEvent := RedactContent(boardCommandEventFrom(from, cmd, resp, err), w.state.KnownSecrets)
+	chatEvent := textForSource(from, RedactContent(boardCommandEventFrom(from, cmd, resp, err), w.state.KnownSecrets))
 	w.lastCommandError = ""
 	if err != nil {
 		w.lastCommandError = w.state.LastOutput

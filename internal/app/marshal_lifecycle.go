@@ -1818,6 +1818,9 @@ func (s *MarshalService) ReturnByUser(ctx context.Context, runID, taskID, reason
 			}
 			return verdict, nil
 		}
+		if standaloneManualRun(run) {
+			return s.finishMarshalReturn(ctx, runID, run, rev, i, marshal.Review{Reviewer: user, Reasons: []string{reason}}, map[string]any{"returned_by": user})
+		}
 	}
 	return s.finishMarshalReturn(ctx, runID, run, rev, i, marshal.Review{Reviewer: user, Reasons: []string{reason}}, map[string]any{"returned_by": user})
 }

@@ -500,6 +500,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		// MARSHAL's private state is read through its tools only
 		// (marshal_state_guard.go), whatever the execution rights.
 		args = denyMarshalStateFiles(provider, args)
+		args = marshalStatesHookArgs(provider, root, args)
 		args = marshalChatViewArgs(provider, root, args)
 		args = marshalChatUpdateArgs(provider, root, args)
 	}
