@@ -15,6 +15,8 @@ import (
 	"unicode"
 )
 
+const OwnerDeliveryKind = "owner-delivery"
+
 type Request struct {
 	// OwnerConfirmation keeps an effective-guarantee decision with the owner.
 	OwnerConfirmation bool   `json:",omitempty"`
@@ -47,6 +49,7 @@ const MaxPopupItems = 5
 
 func Render(requests []Request) (string, error) {
 	var b strings.Builder
+	ownerCredential := false
 	b.WriteString("Permission request\n\n")
 	for _, request := range requests {
 		if request.Kind == "network" {
@@ -68,6 +71,7 @@ func Render(requests []Request) (string, error) {
 			continue
 		}
 		if r.Kind == "credential" || r.Kind == "credential-bound" {
+			ownerCredential = ownerCredential || r.OwnerConfirmation
 			names := map[string]string{"codex": "Codex", "claude": "Claude Code", "opencode": "OpenCode"}
 			name, ok := names[r.Object]
 			if !ok {
@@ -119,7 +123,13 @@ func Render(requests []Request) (string, error) {
 	if len(requests) > MaxPopupItems {
 		fmt.Fprintf(&b, "and %d more (require separate decisions)\n\n", len(requests)-MaxPopupItems)
 	}
-	b.WriteString("A = Allow   D = Deny\nEsc, D, n, Enter, other non-navigation keys or timeout = Deny\nF7/F8/F9/F11/F12 navigate; request stays pending · Time remaining: -- s\n")
+	b.WriteString("A = Allow   D = Deny\n")
+	if ownerCredential {
+		b.WriteString("D blocks credential use until you allow it. Esc or timeout dismisses this request.\n")
+	} else {
+		b.WriteString("Esc, D, n, Enter, other non-navigation keys or timeout = Deny\n")
+	}
+	b.WriteString("F7/F8/F9/F11/F12 navigate; request stays pending · Time remaining: -- s\n")
 	return b.String(), nil
 }
 
@@ -185,15 +195,32 @@ func popupTerminalSize(ctx context.Context, target string) (int, int, error) {
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
-// Popup reads one literal operator key. On tmux 3.2a it uses a dedicated
-// window: display-popup -E was observed crashing during native window creation.
+// PopupDecision distinguishes an explicit Deny key from a dismissed request.
+type PopupDecision int
+
+const (
+	PopupDismissed PopupDecision = iota
+	PopupAllow
+	PopupDeny
+)
+
+// OperatorDenySource marks a deliberate owner credential denial in the audit.
+const OperatorDenySource = "operator deny"
+
 func Popup(ctx context.Context, target string, requests []Request, timeout time.Duration) (bool, error) {
+	decision, err := ReadPopupDecision(ctx, target, requests, timeout)
+	return decision == PopupAllow, err
+}
+
+// ReadPopupDecision reads one literal operator key. On tmux 3.2a it uses a dedicated
+// window: display-popup -E was observed crashing during native window creation.
+func ReadPopupDecision(ctx context.Context, target string, requests []Request, timeout time.Duration) (PopupDecision, error) {
 	text, err := Render(requests)
 	if err != nil {
-		return false, err
+		return PopupDismissed, err
 	}
 	if len(requests) == 0 {
-		return false, nil
+		return PopupDismissed, nil
 	}
 	if timeout <= 0 {
 		timeout = 30 * time.Second
@@ -201,14 +228,14 @@ func Popup(ctx context.Context, target string, requests []Request, timeout time.
 
 	cols, rows, err := popupTerminalSize(ctx, target)
 	if err != nil {
-		return false, err
+		return PopupDismissed, err
 	}
 	width, height, fits := popupDimensions(text, cols, rows)
 	if len(requests) > MaxPopupItems {
-		return false, nil
+		return PopupDismissed, nil
 	}
 	if !fits {
-		return false, fmt.Errorf("permission request does not fit terminal")
+		return PopupDismissed, fmt.Errorf("permission request does not fit terminal")
 	}
 	var lineWidths strings.Builder
 	for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
@@ -216,14 +243,14 @@ func Popup(ctx context.Context, target string, requests []Request, timeout time.
 	}
 	dir, err := os.MkdirTemp("", "marshal-permission-")
 	if err != nil {
-		return false, err
+		return PopupDismissed, err
 	}
 	defer os.RemoveAll(dir)
 	prompt := filepath.Join(dir, "prompt")
 	result := filepath.Join(dir, "decision")
 	script := filepath.Join(dir, "popup")
 	if err = os.WriteFile(prompt, []byte(text), 0600); err != nil {
-		return false, err
+		return PopupDismissed, err
 	}
 	// Read the full terminal sequence before treating Escape as a decision.
 	body := fmt.Sprintf(`#!/bin/bash
@@ -284,13 +311,14 @@ case "$key" in
   if (( actualCols > 1 )); then
    for cells in %s; do (( needed += cells / (actualCols - 1) + 1 )); done
   fi
-  if (( actualCols > 1 && needed <= actualRows )); then printf allow > %s; else printf deny > %s; fi;;
+  if (( actualCols > 1 && needed <= actualRows )); then printf allow > %s; else printf dismiss > %s; fi;;
+ D|d) printf deny > %s;;
  F7|F8|F9|F11|F12) printf 'navigate:%%s' "$key" > %s;;
- *) printf deny > %s;;
+ *) printf dismiss > %s;;
 esac
-`, quote(prompt), timeout.Microseconds(), height-2, width-2, lineWidths.String(), quote(result), quote(result), quote(result), quote(result))
+`, quote(prompt), timeout.Microseconds(), height-2, width-2, lineWidths.String(), quote(result), quote(result), quote(result), quote(result), quote(result))
 	if err = os.WriteFile(script, []byte(body), 0700); err != nil {
-		return false, err
+		return PopupDismissed, err
 	}
 	// The script owns expiry and consumes dismissal before releasing input.
 	child, cancel := context.WithCancel(ctx)
@@ -306,18 +334,18 @@ esac
 	}
 	args = append(args, "/bin/bash "+quote(script))
 	if _, err = tmux.RunCommand(child, args...); err != nil {
-		return false, err
+		return PopupDismissed, err
 	}
 	data, err := os.ReadFile(result)
 	if os.IsNotExist(err) {
-		return false, nil
+		return PopupDismissed, nil
 	}
 	return popupResult(data, len(requests), err)
 }
 
 // Create detached, then select only after tmux has finished creating the pane.
 // Closing the window, EOF, or timeout all deny, just as closing a popup does.
-func windowDecision(ctx context.Context, target, script, result string, count int) (bool, error) {
+func windowDecision(ctx context.Context, target, script, result string, count int) (PopupDecision, error) {
 	args := []string{"new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "marshal-permission"}
 	if target != "" {
 		args = append(args, "-t", target)
@@ -325,32 +353,38 @@ func windowDecision(ctx context.Context, target, script, result string, count in
 	args = append(args, "/bin/bash", script)
 	out, err := tmux.RunCommand(ctx, args...)
 	if err != nil {
-		return false, err
+		return PopupDismissed, err
 	}
 	pane := strings.TrimSpace(string(out))
 	if !strings.HasPrefix(pane, "%") {
-		return false, fmt.Errorf("permission window has no pane identity")
+		return PopupDismissed, fmt.Errorf("permission window has no pane identity")
 	}
 	defer tmux.RunCommand(context.Background(), "kill-window", "-t", pane)
 	if _, err := tmux.RunCommand(ctx, "select-window", "-t", pane); err != nil {
-		return false, err
+		return PopupDismissed, err
 	}
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		data, err := os.ReadFile(result)
-		if err == nil {
+		if err == nil && len(data) > 0 {
 			return popupResult(data, count, nil)
 		}
-		if !os.IsNotExist(err) {
-			return false, err
+		if err != nil && !os.IsNotExist(err) {
+			return PopupDismissed, err
 		}
 		if _, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", pane, "#{pane_id}"); err != nil {
-			return false, nil
+			// The window can close after writing its decision, between the
+			// first read and the pane probe.
+			data, err := os.ReadFile(result)
+			if os.IsNotExist(err) {
+				return PopupDismissed, nil
+			}
+			return popupResult(data, count, err)
 		}
 		select {
 		case <-ctx.Done():
-			return false, nil
+			return PopupDismissed, nil
 		case <-ticker.C:
 		}
 	}
@@ -394,9 +428,19 @@ func (q *Queue) Empty() bool { q.mu.Lock(); defer q.mu.Unlock(); return len(q.pe
 type Navigation struct{ Key string }
 
 func (n *Navigation) Error() string { return "permission popup navigation: " + n.Key }
-func popupResult(data []byte, count int, err error) (bool, error) {
-	if strings.HasPrefix(string(data), "navigate:") {
-		return false, &Navigation{Key: strings.TrimPrefix(string(data), "navigate:")}
+func popupResult(data []byte, count int, err error) (PopupDecision, error) {
+	if err != nil || count > MaxPopupItems {
+		return PopupDismissed, err
 	}
-	return string(data) == "allow" && count <= MaxPopupItems, err
+	result := string(data)
+	switch result {
+	case "allow":
+		return PopupAllow, nil
+	case "deny":
+		return PopupDeny, nil
+	}
+	if key, ok := strings.CutPrefix(result, "navigate:"); ok {
+		return PopupDismissed, &Navigation{Key: key}
+	}
+	return PopupDismissed, nil
 }

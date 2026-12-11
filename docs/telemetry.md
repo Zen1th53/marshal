@@ -2,7 +2,7 @@
 
 Marshal includes lightweight, anonymous telemetry to help the development team understand version adoption, operating system distribution, and runtime stability.
 
-Telemetry is **anonymous** and **opt-out**. It is sent to Marshal's server at:
+Telemetry is **anonymous** and **opt-in**. When enabled, it is sent to Marshal's server at:
 
 ```text
 https://marshal.blackhat.uz
@@ -29,12 +29,14 @@ sends one small opt-out event to the server that registered this installation;
 its fields are listed below too. Requests go through `HTTPS_PROXY`/`HTTP_PROXY`
 when those are set, and Marshal never follows a redirect to another address.
 
-**Registration** (once per install), over HTTPS. The installer sends it right
-after installing (`marshal telemetry register`), so an install is counted before
-Marshal is first opened; if that attempt fails, the next start retries it within
-seconds. Disabling telemetry before installing, or installing with
-`MARSHAL_CLOUD_ENDPOINT=off`, means nothing is sent; the installer then saves
-telemetry as disabled, so later starts without the variable stay off too:
+**Registration** (once per installation identity), over HTTPS. Marshal registers
+after you answer Yes to “Enable anonymous telemetry?” during setup. Answering No,
+pressing Enter, or leaving the prompt unanswered sends no registration. Headless
+setup leaves telemetry off unless you already opted in. You can opt in later
+with `marshal telemetry enable`, and Marshal will register on the next start.
+Installing with `MARSHAL_CLOUD_ENDPOINT=off` saves a local opt-out that persists
+after the variable is unset. A failed registration can be retried after consent.
+The request contains the following fields.
 
 ```json
 {
@@ -130,10 +132,10 @@ In short:
 | You want | Do this |
 |---|---|
 | Turn it off for good on this machine | `marshal telemetry disable` |
-| Never be counted, not even at install | install with `MARSHAL_CLOUD_ENDPOINT=off` (see [Installation](installation.md)) |
+| Save an opt-out at install time | install with `MARSHAL_CLOUD_ENDPOINT=off` (see [Installation](installation.md)) |
 | Turn it off for one shell or CI job | `export MARSHAL_CLOUD_ENDPOINT=off` |
 | Also stop the update check | `export MARSHAL_NO_UPDATE_CHECK=1` |
-| Turn it off when a project is first set up | answer `n` to "Keep anonymous telemetry on? [Y/n]" |
+| Leave it off when a project is first set up | answer `n` or press Enter at "Enable anonymous telemetry? [y/N]" |
 | Turn it off from the Board on first use | `t` when *From you* names the usage counts |
 
 ### Option 1: Via the Marshal CLI
@@ -225,7 +227,7 @@ no cookies), at most 16 KiB:
   "sig": "1dfdee75003cd87a",
   "kind": "panic",
   "error_class": "runtime.nil_deref",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "commit": "c3de2829",
   "build_date": "2026-12-07T00:00:00Z",
   "edition": "default",

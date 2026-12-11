@@ -2691,7 +2691,7 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 }
 
 func (s *MarshalService) Close(ctx context.Context, runID string) error {
-	err := s.closeRun(ctx, runID)
+	err := s.closeRun(ctx, runID, nil, false)
 	var stage *closeVerificationError
 	if errors.As(err, &stage) {
 		return stage.err
@@ -2719,10 +2719,13 @@ func closeVerificationStage(err error) error {
 	return &closeVerificationError{err: err}
 }
 
-func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr error) {
+func (s *MarshalService) closeRun(ctx context.Context, runID string, observe MarshalObserver, ownerDelivery bool) (retErr error) {
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return closeVerificationStage(err)
+	}
+	if OwnerDeliveryRequired(run) && !ownerDelivery {
+		return ErrOwnerDeliveryRequired
 	}
 	if err := run.ValidateReviewPolicy(); err != nil {
 		return closeVerificationStage(err)
@@ -2811,7 +2814,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 		}
 	} else if checksOnly {
 		authority := "owner-close"
-		if run.ValidCloseAuthorization() {
+		if !ownerDelivery && run.ValidCloseAuthorization() {
 			authority = "standing-close-authorization"
 		}
 		observed, err := s.runChecksOnlyReceipt(ctx, runID, run, head, authority)
@@ -2820,11 +2823,6 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 		}
 		if !observed.Passed() {
 			return &closeVerificationError{err: errors.New("integrated result is not verified"), result: verification.VerificationFailed, session: checksOnlySession(observed)}
-		}
-		if s.requiredChecksOnlyClose != nil {
-			if err = s.requiredChecksOnlyClose(ctx, runID, run, head, observed); err != nil {
-				return closeVerificationStage(fmt.Errorf("integrated result is not verified: %w", err))
-			}
 		}
 		receipt = &observed
 	} else {
@@ -2844,10 +2842,6 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	if after, err := gitMarshal(ctx, dir, "rev-parse", "HEAD"); err != nil || after != head {
 		return errors.New("the integration branch moved during verification")
 	}
-	env, state, err := s.gateInputs(ctx, runID, "close", run, constitution.DomainProjectMutation)
-	if err != nil {
-		return err
-	}
 	// The checkpoint is real: the target's current commit is recorded as a ref
 	// before the target moves, so the close is undone by moving the target
 	// back to it. A checkpoint ID with nothing behind it would satisfy the
@@ -2863,6 +2857,35 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	if err = s.validateDelivery(ctx, run); err != nil {
 		return err
 	}
+	userApproval := ""
+	if ownerDelivery {
+		userApproval, err = s.waitOwnerDelivery(ctx, runID, run, rev, branch, old, head, observe)
+		if err != nil {
+			return err
+		}
+		if after, readErr := gitMarshal(ctx, dir, "rev-parse", "HEAD"); readErr != nil || after != head {
+			return errors.New("the integration branch moved while delivery was waiting")
+		}
+		if tip, readErr := gitMarshal(ctx, s.Repository, "rev-parse", target); readErr != nil || tip != old {
+			return errors.New("the target branch moved while delivery was waiting")
+		}
+		if err = s.checkGoverningIntegrity(ctx, runID, run); err != nil {
+			return err
+		}
+		if receipt != nil {
+			receipt.Actor = userApproval
+			receipt.Digest = receipt.ComputeDigest()
+		}
+	}
+	if receipt != nil && s.requiredChecksOnlyClose != nil {
+		if err = s.requiredChecksOnlyClose(ctx, runID, run, head, *receipt); err != nil {
+			return closeVerificationStage(fmt.Errorf("integrated result is not verified: %w", err))
+		}
+	}
+	env, state, err := s.gateInputs(ctx, runID, "close", run, constitution.DomainProjectMutation)
+	if err != nil {
+		return err
+	}
 	checkpoint := "refs/" + statepath.RefName + "/" + runID + "/pre-close"
 	if run.ArtifactRevision > 0 {
 		checkpoint = fmt.Sprintf("refs/"+statepath.RefName+"/%s/r%d/pre-close", runID, run.ArtifactRevision)
@@ -2870,6 +2893,9 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	next := run
 	next.State = marshal.Closed
 	op := &marshal.LifecycleOperation{Kind: "close", Before: old, After: head, Target: target, Next: &next, Event: events.Event{Type: events.EventTypeMarshalRunClosed, Data: map[string]any{"target": branch, "commit": head, "checkpoint": checkpoint, "previous_commit": old}}}
+	if ownerDelivery {
+		op.Event.Data["owner_delivery"] = true
+	}
 	if manual && run.ManualVerificationCommit != head {
 		next.DeliveryKind = "manual_unverified"
 		op.Event.Data["delivery_kind"] = next.DeliveryKind
@@ -2917,8 +2943,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	}
 	env.Reversibility = constitution.ReversibleInternal
 	env.CheckpointID = checkpoint + "@" + old
-	userApproval := ""
-	if manual || !run.ValidCloseAuthorization() {
+	if !ownerDelivery && (manual || !run.ValidCloseAuthorization()) {
 		if s.ApprovalActor == nil {
 			return errors.New("user approval source is unavailable")
 		}

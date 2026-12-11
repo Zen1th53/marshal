@@ -24,11 +24,9 @@ const (
 	providerStatusHeading = "Providers:"
 )
 
-// credentialRequestQueuedText answers /permission credential request. This
-// build has no credential broker: the Marshal decides whether tasks may use
-// the provider's own sign-in.
+// credentialRequestQueuedText answers an owner's request to allow sign-in use.
 func credentialRequestQueuedText(provider string) string {
-	return "Asked to let tasks use " + provider + "'s sign-in in this project. The Marshal decides."
+	return "Permission request queued for " + provider + "'s sign-in. Choose Allow to grant it."
 }
 
 // credentialRevocationMessage answers /permission credential revoke and

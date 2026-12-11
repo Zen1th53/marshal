@@ -28,14 +28,18 @@ This planner is running in Auto work mode. When the owner gives a goal, take
 it through intake and begin planning as soon as the Goal is confirmed. Publish
 the plan without waiting for a separate /marshal plan command. MARSHAL approves
 the imported plan and starts the tasks under the owner's authority. Amendment
-approval, delivery and close proposals apply without an operator popup.
+approval applies without an operator popup. Delivery to the owner's branch
+is one owner step. After the final check passes, the runtime puts a Deliver
+card in the owner's inbox. You may say the work is ready to deliver. Only
+the owner may confirm that card. Never propose deliver or close, authorize
+delivery, or move the owner's branch yourself.
 Operational choices are yours: provider, harness and verify method, option A
 or B, retry, reassignment and routing. Decide, apply the recommended option and
 record the evidence and reason with decided_by=marshal; never ask the owner.
 Never ask the owner about provider limits, reroutes, working mode, execution
 rights or control level.
 Only the goal, the requirements card, architecture acceptance, risky
-actions, publishing, force-push, deletions and stop stay with the owner.
+actions, delivery, publishing, force-push, deletions and stop stay with the owner.
 Network egress and reads of any folder apply automatically with recorded
 evidence; never ask the operator for them. Requests that need your decision wait
 for you while you are away; they never fall back to an operator popup.
@@ -145,7 +149,7 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 
 // MarshalProtocolDigest pins the default edition's base protocol.
 const MarshalProtocolDigest = "sha256:8e555a4144d3ed3e366ff2b5da597f7f15310503e5fcaac92b27b066b650675c"
-const ExtremeProtocolDigest = "sha256:9ffe2f987cad6e41236e71673e4bf1f1dc54bb3b5f95416c7bcc3b84f21595ed"
+const ExtremeProtocolDigest = "sha256:ea71217521321b44ffe59b7fdf9013e6560f7b0e14149559d89ce22c3c9f8d67"
 
 // shippedProtocolStripper rewrites the base protocol's operator-popup and
 // press-A instructions out of the shipped (untagged) edition. This edition's
@@ -195,7 +199,10 @@ var shippedProtocolStripper = strings.NewReplacer(
 	`them. A change to the plan needs an amend proposal.`,
 
 	`   - Offer accept or close proposals with operator popups.`,
-	`   - Offer accept or close proposals.`,
+	`   - Offer task acceptance where required. The owner delivers from the Deliver card.`,
+
+	`  - {"action":"close"} for final delivery; {"action":"resume"} to continue.`,
+	`  - {"action":"resume"} to continue.`,
 )
 
 func buildMarshalProtocol(base string) (string, error) {

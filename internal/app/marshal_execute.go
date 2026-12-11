@@ -271,10 +271,8 @@ func (s *MarshalService) loadOwnerReworkRequirements(ctx context.Context, runID 
 // frees a slot for dispatch immediately. Collection and review keep their
 // state changes in the same ordered writer stream.
 //
-// Execute returns when the run awaits the user, is closed, is ready for the
-// user to close, or ctx ends. Under acceptance mode "marshal" with a valid
-// standing close authorization it closes the run itself; the gate still
-// decides.
+// Execute drives the run until it stops, closes or ctx ends. Default Auto
+// waits at the verified delivery card with the same execution reservation.
 func (s *MarshalService) Execute(ctx context.Context, runID string, brief MarshalBrief, observe MarshalObserver) (marshal.Run, error) {
 	if brief == nil {
 		return marshal.Run{}, fmt.Errorf("marshal execute: no brief for workers")
@@ -345,6 +343,9 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 				continue
 			}
 			finished, err := s.finish(ctx, runID, current, observe)
+			if errors.Is(err, errOwnerDeliveryChanged) {
+				continue
+			}
 			var architecture *architectureDeliveryWait
 			if !errors.As(err, &architecture) {
 				return finished, err
@@ -899,13 +900,13 @@ func (s *MarshalService) waitHeldTasks(ctx context.Context, runID string, run ma
 	return s.waitRunChange(ctx, runID, changed)
 }
 
-// finish verifies the integrated result and, when the user granted a
-// standing close authorization, closes the run.
+// finish verifies the integrated result and closes the run with the
+// edition's required delivery authority.
 func (s *MarshalService) finish(ctx context.Context, runID string, current func() (marshal.Run, error), observe MarshalObserver) (marshal.Run, error) {
-	// A run that will close on its own first checks that the delivery can
+	// A run that can deliver first checks that the delivery can
 	// land: a retry while the checkout is still in the way does not verify
 	// the same result again.
-	if run, err := current(); err == nil && run.State == marshal.Verifying && run.Settings.AcceptanceMode == marshal.AcceptMarshal && run.ValidCloseAuthorization() {
+	if run, err := current(); err == nil && run.State == marshal.Verifying && (OwnerDeliveryRequired(run) || run.Settings.AcceptanceMode == marshal.AcceptMarshal && run.ValidCloseAuthorization()) {
 		if project, err := s.Store.Project(ctx); err == nil && project.DefaultBranch != "" {
 			if err := s.deliveryPrecheck(ctx, deliveryBranch(run, project), false); err != nil {
 				var stop *DeliveryStopError
@@ -923,10 +924,9 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 				}
 			}
 		}
-		// The close verifies the integrated head itself right before its
-		// gate. A run made on this runtime has nothing a separate pass would
-		// add, so it verifies once, in the close.
-		if run.Compatibility != nil && run.Compatibility.Disposition == "current" {
+		// The close verifies the integrated head. Auto uses this single pass
+		// to prepare the owner's delivery decision.
+		if OwnerDeliveryRequired(run) || run.Compatibility != nil && run.Compatibility.Disposition == "current" {
 			return s.verifyAndClose(ctx, runID, run, current, observe)
 		}
 	}
@@ -961,13 +961,9 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 	return run, nil
 }
 
-// verifyAndClose closes a self-closing run with the close's own
-// verification as its only one. The verification itself is unchanged: the
-// close runs every approved check and, where required, the fresh independent
-// verifier on the exact head it then delivers. Around it this does what a
-// separate VerifyMerged did: usage is charged and a budget that needs the
-// person stops before any verification; a result that does not pass, or a
-// verification that cannot run, leaves the same resumable pause.
+// verifyAndClose charges for the final check and pauses if the budget needs
+// the owner before verification. A failed or unavailable check leaves a
+// resumable pause.
 func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run marshal.Run, current func() (marshal.Run, error), observe MarshalObserver) (marshal.Run, error) {
 	// The charge is unmeasured usage, so whether it stops the run does not
 	// depend on the verification's outcome.
@@ -987,7 +983,7 @@ func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run m
 		return after, err
 	}
 	s.codeEvidenceVerify(ctx, runID, run, head)
-	err = s.retryAfterOwnerAccept(ctx, runID, observe, func() error { return s.closeRun(ctx, runID) })
+	err = s.retryAfterOwnerAccept(ctx, runID, observe, func() error { return s.closeRun(ctx, runID, observe, OwnerDeliveryRequired(run)) })
 	var stage *closeVerificationError
 	if errors.As(err, &stage) {
 		if stage.result != "" {

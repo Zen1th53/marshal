@@ -746,7 +746,7 @@ func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...
 		return run, err
 	}
 	run.State = marshal.Approved
-	if run.Settings.AcceptanceMode == marshal.AcceptMarshal {
+	if !OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal {
 		// Standing delivery is a separate approval question from plan approval.
 		if actor, e := s.ApprovalActor(ctx, runID, "standing-close:"+run.ApprovalScopeDigest); e == nil && actor != "" {
 			run.CloseAuthorization = closeAuthorization(run, actor)

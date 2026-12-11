@@ -33,7 +33,7 @@ The official installer downloads the release binary, verifies its SHA-256 checks
 - **PATH** — if the install folder is not on your `PATH`, it adds one line to your shell's startup file (`~/.zshrc`, `~/.bashrc` or `~/.bash_profile` on macOS, fish's `conf.d`, or `~/.profile`) and tells you which file it changed.
 - **Git and tmux 3.3a+** — checked. On macOS with Homebrew a missing one is installed with `brew install` (no password). On Linux the installer asks before running the `sudo` command for your package manager; with no terminal to answer (CI, a coding agent) it prints the command instead and never runs `sudo`.
 - **Coding agents** — lists which of Claude Code, Codex, OpenCode and Antigravity it found. It never installs or signs in to them.
-- **Anonymous telemetry** — registers this installation's random ID once, so the install is counted (see [Telemetry](telemetry.md); `marshal telemetry disable` turns it off).
+- **Anonymous telemetry** — the installer sends no registration. Marshal registers the installation once after you answer Yes to “Enable anonymous telemetry?” during setup. No or an unanswered prompt leaves registration off. See [Telemetry](telemetry.md).
 
 It ends with what is left to do, if anything, and the command to start.
 
@@ -41,7 +41,7 @@ It ends with what is left to do, if anything, and the command to start.
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
 ```
 
-To install without being counted, run the installer with telemetry off: `curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | MARSHAL_CLOUD_ENDPOINT=off sh`. The installer then saves telemetry as disabled, so it stays off afterwards (`marshal telemetry enable` turns it back on).
+To save an opt-out during installation, run `curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | MARSHAL_CLOUD_ENDPOINT=off sh`. The installer saves the choice locally, so telemetry stays off after the variable is unset. You can turn it on later with `marshal telemetry enable`.
 
 ### Customizing the Installation
 
@@ -50,18 +50,18 @@ You can override default settings using environment variables:
 | Variable | Description | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | Destination folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v0.9.0`) | Latest release |
+| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v0.9.1`) | Latest release |
 | `MARSHAL_NO_MODIFY_PATH` | `1` leaves shell startup files alone | unset |
 | `MARSHAL_INSTALL_DEPS` | `0` only reports a missing Git or tmux, never installs it | `1` |
 | `MARSHAL_INSTALL_YES` | `1` answers yes to the installer's questions | unset |
 | `MARSHAL_INSTALL_NONINTERACTIVE` | any value: never ask, print the commands instead (also the case when `CI` is set) | unset |
-| `MARSHAL_CLOUD_ENDPOINT` | `off` skips the install count and saves telemetry as disabled | production endpoint |
+| `MARSHAL_CLOUD_ENDPOINT` | `off` saves telemetry as disabled during installation | production endpoint |
 
 Example:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | \
-  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v0.9.0" sh
+  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v0.9.1" sh
 ```
 
 The installer puts the installation directory on your `PATH` for new terminals; for the terminal you installed from it prints the one line to run:

@@ -51,9 +51,14 @@ func chatEnterCheck() string {
 	// prompt marker) must start with /marshal: a transcript line quoting the
 	// command does not count.
 	prompt := "^( |" + nbsp + "|│|┃|║|[|])*(>|›|❯)"
+	revokeCheck := ""
+	if editionExtreme {
+		revokeCheck = `if printf %s "$l" | LC_ALL=C grep -Eiq "` + prompt + space + credentialRevokePattern + space + `$"; then sleep 0.05; exit 0; fi; `
+	}
 	script := `n=0; while [ "$n" -lt 4 ]; do ` +
 		`l=$(LC_ALL=C ` + bin + ` capture-pane -p -t "$1" 2>/dev/null | LC_ALL=C grep -Ev "^[[:space:]]*$" | tail -n 8 | LC_ALL=C grep -E "` + prompt + `" | tail -n 1); ` +
 		`if printf %s "$l" | LC_ALL=C grep -Eq "` + prompt + space + `/marshal( |` + nbsp + `|$)"; then sleep 0.05; exit 0; fi; ` +
+		revokeCheck +
 		// An empty input or a prefix of /marshal may be a line still being
 		// drawn: look again shortly. Anything else is not a /marshal line.
 		`if printf %s "$l" | LC_ALL=C grep -Eq "` + prompt + space + `(/|/m|/ma|/mar|/mars|/marsh|/marsha|/marshal)?$"; then n=$((n+1)); sleep 0.05; continue; fi; ` +
@@ -137,7 +142,7 @@ func (w *Workspace) armChatSlash(pane string, on bool) {
 	w.dock.chatSlash.Store(on)
 }
 
-// submitChatSlash runs Enter pressed in the chat with a /marshal line typed:
+// submitChatSlash handles Enter in the chat for a local command:
 // it reads the input fresh, runs the line as the Board's own command (the
 // path a line typed on the Board takes) and clears the input, so the chat's
 // CLI never sees it. Anything else typed gets its Enter as usual.
@@ -158,11 +163,13 @@ func (w *Workspace) submitChatSlash(ctx context.Context) {
 	if err == nil {
 		content, ok = chatComposer(string(frame))
 	}
-	if !ok || !typedMarshalCommand(content) {
+	line := strings.TrimSpace(content)
+	if revoke := credentialRevokeCommand(content); revoke != "" {
+		line = revoke
+	} else if !ok || !typedMarshalCommand(content) {
 		_, _ = tmux.RunCommand(tctx, "send-keys", "-t", pane, "Enter")
 		return
 	}
-	line := strings.TrimSpace(content)
 	// Clear the input with backspaces, then look again: a wrapped row or a
 	// trailing space can leave something behind, which would be put in front
 	// of the owner's next order.
@@ -188,7 +195,11 @@ func (w *Workspace) submitChatSlash(ctx context.Context) {
 	}
 	w.armChatSlash(pane, false)
 	if !cleared {
-		w.RecordActivity("The /marshal line is still in the chat input: clear it before you write the Marshal.")
+		if strings.HasPrefix(line, "/permission credential revoke ") {
+			w.RecordActivity("The revoke sentence is still in the chat input: clear it before you write the Marshal.")
+		} else {
+			w.RecordActivity("The /marshal line is still in the chat input: clear it before you write the Marshal.")
+		}
 	}
 	w.runCommand(context.WithValue(ctx, chatTypedKey{}, true), line)
 }

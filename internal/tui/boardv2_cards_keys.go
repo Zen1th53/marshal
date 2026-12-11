@@ -141,6 +141,13 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			w.openSay()
 			return true
 		}
+	case decisionDelivery:
+		if event.Type == KeyEnter || isRune(event, 'y') {
+			if err := w.confirmDeliveryCard(ctx, d.key, "operator delivery card"); err != nil {
+				w.memoryAnswer("Delivery decision failed: "+err.Error(), true)
+			}
+			return true
+		}
 	case decisionInbox:
 		if isRune(event, 'y') || isRune(event, 'n') {
 			item, ok := w.inboxItemFor(d.key)
@@ -163,6 +170,26 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 		}
 	}
 	return false
+}
+
+func (w *Workspace) confirmDeliveryCard(ctx context.Context, key, source string) error {
+	item, ok := w.inboxItemFor(key)
+	if !ok || !item.OwnerDelivery() {
+		return app.ErrOwnerDeliveryRequired
+	}
+	control := w.controlSource()
+	if control == nil {
+		return errNoRuntime
+	}
+	a, _ := control.Authority.(*runtimeControlAuthority)
+	if a == nil || a.localControl == nil || a.runtime == nil {
+		return errNoRuntime
+	}
+	if err := a.runtime.ConfirmOwnerDelivery(a.localControl.Context(ctx), item.Request, source); err != nil {
+		return err
+	}
+	w.requestRepaint()
+	return nil
 }
 
 type armedArchitectureRequest struct {

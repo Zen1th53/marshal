@@ -2,7 +2,11 @@
 
 package app
 
-import "time"
+import (
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/permission"
+)
 
 // Extreme: a registered provider's credential is applied by the runtime
 // itself, standing or bounded, with or without a decision surface. Bounded
@@ -17,8 +21,7 @@ const automaticCredentialDecision = true
 // shortens it, and the lease still closes when its egress ends.
 const boundTaskCredentialWindow = 4 * time.Hour
 
-// bindingCredentialDenial reports whether a recorded credential denial keeps
-// blocking. Only the explicit operator revoke command does; a popup answer
-// (for example a stray keypress) or a timeout is superseded by the next
-// automatic grant instead of stopping work permanently.
-func bindingCredentialDenial(source string) bool { return source == "operator revoke" }
+// A deliberate owner denial holds until the owner grants access again.
+func bindingCredentialDenial(source string) bool {
+	return source == "operator revoke" || source == permission.OperatorDenySource
+}

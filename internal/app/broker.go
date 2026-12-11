@@ -24,7 +24,7 @@ func (r *Runtime) HasCredentialGrant(ctx context.Context, provider string) bool 
 }
 
 // standingCredentialDecision replays the latest standing decision and the
-// surface that recorded it. The latest decision always wins.
+// surface that recorded it. A dismissed request cannot clear an owner denial.
 func (r *Runtime) standingCredentialDecision(ctx context.Context, provider string) (allowed, decided bool, source string, err error) {
 	records, err := r.store.ListEvents(ctx)
 	if err != nil {
@@ -34,18 +34,16 @@ func (r *Runtime) standingCredentialDecision(ctx context.Context, provider strin
 		if e.Type != "PERMISSION_DECIDED" || e.ProjectID != r.ProjectID() || e.Data["kind"] != "credential" || e.Data["object"] != provider {
 			continue
 		}
-		allowed, _ = e.Data["allow"].(bool)
-		source, _ = e.Data["source"].(string)
+		nextAllowed, _ := e.Data["allow"].(bool)
+		nextSource, _ := e.Data["source"].(string)
+		if automaticCredentialDecision && decided && !allowed && bindingCredentialDenial(source) &&
+			(nextSource == credentialRuntimeDecider || nextSource == "marshal" || !nextAllowed && !bindingCredentialDenial(nextSource)) {
+			continue
+		}
+		allowed, source = nextAllowed, nextSource
 		decided = true
 	}
 	return allowed, decided, source, nil
-}
-
-// explicitlyRevokedCredential reports whether the latest standing decision is
-// a binding operator revoke (Extreme keeps honoring only that denial).
-func (r *Runtime) explicitlyRevokedCredential(ctx context.Context, provider string) (bool, error) {
-	allowed, decided, source, err := r.standingCredentialDecision(ctx, provider)
-	return decided && !allowed && bindingCredentialDenial(source), err
 }
 
 const (
@@ -61,6 +59,21 @@ func (r *Runtime) recordAutomaticCredentialDecision(ctx context.Context, req per
 	if !automaticCredentialDecision || !credentialProvider(req.Object) {
 		return "", errors.New("automatic credential decision unavailable")
 	}
+	r.permissionMu.Lock()
+	defer r.permissionMu.Unlock()
+	allowed, decided, source, err := r.standingCredentialDecision(ctx, req.Object)
+	if err != nil {
+		return "", err
+	}
+	if decided && !allowed && bindingCredentialDenial(source) {
+		if lease == nil {
+			return "", nil
+		}
+		return "", fmt.Errorf("%s credential denied by the operator; /permission credential request %s restores it", req.Object, req.Object)
+	}
+	if lease == nil && allowed {
+		return "", nil
+	}
 	id, err := model.NewID("EVENT-PERMISSION-")
 	if err != nil {
 		return "", err
@@ -71,8 +84,7 @@ func (r *Runtime) recordAutomaticCredentialDecision(ctx context.Context, req per
 		data["bound_scope"] = string(scope)
 		data["bound_expires"] = lease.expires.Format(time.RFC3339Nano)
 	}
-	r.permissionMu.Lock()
-	defer r.permissionMu.Unlock()
+	data["automatic_credential_activity"] = true
 	return id, r.store.AppendEvent(ctx, nil, model.Event{ID: id, Type: "PERMISSION_DECIDED", ProjectID: r.ProjectID(), Timestamp: time.Now().UTC(), Data: data})
 }
 
@@ -149,8 +161,8 @@ func (r *Runtime) waitCredentialGrant(ctx context.Context, provider string, time
 		return false, err
 	}
 	if automaticCredentialDecision && !allowed && !(decided && bindingCredentialDenial(source)) && credentialProvider(provider) {
-		// No sink or popup is consulted. A later automatic grant supersedes a
-		// popup/timeout denial; only an explicit operator revoke still holds.
+		// No sink or popup is consulted. The recorder rechecks the standing
+		// decision under the same lock used for owner answers.
 		req := permission.Request{Kind: "credential", Object: provider, Scope: "this project, until revoked", Who: "MARSHAL", Reason: "governed provider work needs its credential broker"}
 		if _, err := r.recordAutomaticCredentialDecision(ctx, req, nil); err != nil {
 			return false, err

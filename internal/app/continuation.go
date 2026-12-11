@@ -42,7 +42,7 @@ func (r *Runtime) CommandPermission(ctx context.Context, req permission.Request,
 	if req.Kind == "read" && !filepath.IsAbs(req.Object) {
 		return model.ErrInvalid
 	}
-	if req.Kind != "read" && req.Kind != "memory" && req.Kind != "network" && req.Kind != "credential" && req.Kind != "credential-bound" && req.Kind != "marshal-command" && req.Kind != MarshalToolPermissionKind && !privateProjectContractKind(req) {
+	if req.Kind != "read" && req.Kind != "memory" && req.Kind != "network" && req.Kind != "credential" && req.Kind != "credential-bound" && req.Kind != "marshal-command" && req.Kind != MarshalToolPermissionKind && req.Kind != permission.OwnerDeliveryKind && !privateProjectContractKind(req) {
 		return model.ErrInvalid
 	}
 	var boundLease *boundCredentialLease
@@ -96,6 +96,10 @@ func (r *Runtime) CommandPermission(ctx context.Context, req permission.Request,
 		audit.Data["bound_scope"] = string(scope)
 		audit.Data["bound_expires"] = boundLease.expires.Format(time.RFC3339Nano)
 	}
+	if automaticCredentialDecision && boundLease != nil && !allow && source == permission.OperatorDenySource {
+		// An explicit owner Deny also closes standing use of the provider.
+		audit.Data["kind"] = "credential"
+	}
 	if handled, hookErr := r.commitBrokerProjectContractPermission(ctx, req, allow, audit); handled {
 		return hookErr
 	}
@@ -108,7 +112,7 @@ func (r *Runtime) CommandPermission(ctx context.Context, req permission.Request,
 	if boundLease != nil {
 		r.finishBoundCredentialDecision(boundLease, allow, id)
 	}
-	if req.Kind == "credential" && !allow {
+	if audit.Data["kind"] == "credential" && !allow {
 		r.egressMu.Lock()
 		for _, scope := range r.egressRuns {
 			if scope.provider == req.Object && scope.broker != nil {

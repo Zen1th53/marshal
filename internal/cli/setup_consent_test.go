@@ -164,7 +164,7 @@ func TestSetupPreviewRender(t *testing.T) {
 		"commit CAPABILITIES.yaml on a detached HEAD",
 		"Workers start from your last commit (abc1234). 1 uncommitted file is not included",
 		"Workers run as you using their provider's sandbox settings.",
-		"Anonymous telemetry is on",
+		"You can opt in to anonymous telemetry",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %q", want, got)

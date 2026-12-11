@@ -496,6 +496,9 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 		return err
 	}
 	run := record.Value
+	if app.OwnerDeliveryRequired(run) && (p.action == "deliver" || p.action == "close") {
+		return proposalAuthRefusal(app.ErrOwnerDeliveryRequired)
+	}
 	if p.action == "approve" || p.action == "amend-approve" {
 		if err := refuseUnimportedMarshalDraft(service.Repository); err != nil {
 			return proposalStaleBindingRefusal(err)
@@ -601,8 +604,8 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 		ownerConfirmation = verdict.NeedsConfirmation
 		scope, reason = approvalGuaranteeText(scope, reason, verdict)
 		if p.imported != nil && run.Settings.AcceptanceMode == marshal.AcceptMarshal {
-			if editionExtreme && ownerConfirmation {
-				reason += " In Auto, approving also lets Marshal deliver after the required final check passes and you have accepted the architecture."
+			if app.OwnerDeliveryRequired(run) {
+				reason += " Delivery waits for your Deliver card after the final check passes."
 			} else {
 				reason += " Approval also authorizes automatic delivery when the run meets its delivery requirements."
 			}
@@ -812,6 +815,9 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 			ctx = context.WithValue(ctx, marshalRunRequestKey{}, request)
 		}
 		record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, runID)
+		if err == nil && app.OwnerDeliveryRequired(record.Value) && (p.action == "deliver" || p.action == "close") {
+			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalAuthRefusal(app.ErrOwnerDeliveryRequired))
+		}
 		replay := false
 		if journaledTask && err == nil {
 			for _, command := range record.Value.Commands {
@@ -1455,6 +1461,16 @@ func (w *Workspace) recoverMarshalProposals() {
 			p, err := parseMarshalProposal(record.Line)
 			if err != nil {
 				continue
+			}
+			if editionExtreme && (p.action == "deliver" || p.action == "close") {
+				run, err := w.store.GetMarshalRun(context.Background(), w.projectID, req.RunID)
+				if err != nil {
+					continue
+				}
+				if app.OwnerDeliveryRequired(run.Value) {
+					_ = w.store.ResolveMarshalProposal(context.Background(), w.projectID, record.ID, "rejected")
+					continue
+				}
 			}
 			p.occurrence = record.ID
 			w.permissions.mu.Lock()

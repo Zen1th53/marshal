@@ -20,7 +20,7 @@ func (c *command) startTelemetry(ctx context.Context, args []string) (context.Co
 	noop := func() {}
 	// A control-center launcher owns this user-visible start. Its tmux child
 	// keeps reporting heartbeats after the terminal detaches.
-	child := len(args) > 1 && args[0] == "tui" && args[1] == telemetryChildFlag
+	child := c.tuiChild
 	if len(args) > 0 && !reportsStart(args[0]) {
 		return ctx, noop
 	}
@@ -32,12 +32,18 @@ func (c *command) startTelemetry(ctx context.Context, args []string) (context.Co
 	if err != nil {
 		return ctx, noop
 	}
+	store := cloud.NewStore(dir)
+	st, err := store.Load()
+	// Disabled installations still use the startup path to deliver pending
+	// opt-outs. Installations with no saved choice do not start telemetry.
+	if err != nil || (!st.TelemetryEnabled() && !st.TelemetryDisabled) {
+		return ctx, noop
+	}
 	if child {
 		// The child outlives the launcher once the terminal detaches, so it
 		// keeps the installation's heartbeat; the start is not reported twice.
 		return ctx, cloud.StartInstallationHeartbeat(ctx, cfg, dir, cloudClientVersion(Version))
 	}
-	store := cloud.NewStore(dir)
 	if !c.json && c.isInteractiveTerminal() && store.TakeTelemetryNotice(ctx) {
 		fmt.Fprintln(c.stderr, "Anonymous telemetry is on: random ID/public key, version, OS/arch and start/heartbeat times; no project content. Disable: marshal telemetry disable.")
 	}
@@ -75,6 +81,7 @@ func (c *command) telemetry(ctx context.Context, args []string) error {
 		return err
 	}
 	changed := false
+	wasDisabled := st.TelemetryDisabled
 	if args[0] != "status" {
 		// The Board's Usage counts card turns it off through the same call.
 		st, changed, err = cloud.SetTelemetry(ctx, dir, args[0] == "enable", Version)
@@ -91,23 +98,23 @@ func (c *command) telemetry(ctx context.Context, args []string) error {
 		status = "off (development build; nothing is sent)"
 	case !cfg.Enabled():
 		status = "off (MARSHAL_CLOUD_ENDPOINT=off; nothing is sent)"
+	case !st.TelemetryEnabled():
+		status = "off (waiting for telemetry consent)"
 	default:
 		if endpoint, err := url.Parse(cfg.Endpoint); err == nil && endpoint.Host != "" {
 			status += " (" + endpoint.Host + ")"
 		}
 	}
 	detail := "Anonymous telemetry: " + status + "."
-	if changed && !st.TelemetryDisabled {
+	if changed && wasDisabled && st.TelemetryEnabled() {
 		detail += " A new anonymous installation identity was created."
 	}
 	return c.print(struct {
 		Enabled bool `json:"enabled"`
-	}{cfg.Enabled() && !st.TelemetryDisabled}, detail)
+	}{cfg.Enabled() && st.TelemetryEnabled()}, detail)
 }
 
-// registerTelemetry is what the installer runs: it counts this install now,
-// before Marshal is first opened, and says what it did. A failed network
-// attempt is not an error; the next start retries it.
+// registerTelemetry allows an explicit registration attempt after consent.
 func (c *command) registerTelemetry(ctx context.Context, dir string) error {
 	cfg := cloud.LoadConfig()
 	offAtInstall := !cfg.Enabled() && !cfg.DevelopmentBuild
@@ -119,11 +126,12 @@ func (c *command) registerTelemetry(ctx context.Context, dir string) error {
 			return err
 		}
 	}
-	registered, err := cloud.RegisterInstallation(ctx, cfg, dir, cloudClientVersion(Version))
 	store := cloud.NewStore(dir)
 	st, prefErr := store.TelemetryPreference(ctx)
-	if prefErr == nil && !st.TelemetryDisabled && cfg.Enabled() {
-		// The installer has just told the user; the first start need not repeat it.
+	registered := false
+	var err error
+	if prefErr == nil && st.TelemetryEnabled() && cfg.Enabled() {
+		registered, err = cloud.RegisterInstallation(ctx, cfg, dir, cloudClientVersion(Version))
 		store.TakeTelemetryNotice(ctx)
 	}
 	detail := "Anonymous telemetry: enabled; this installation is registered."
@@ -134,13 +142,15 @@ func (c *command) registerTelemetry(ctx context.Context, dir string) error {
 		detail = "Anonymous telemetry: off (MARSHAL_CLOUD_ENDPOINT=off; nothing is sent); saved as disabled for later starts."
 	case prefErr == nil && st.TelemetryDisabled:
 		detail = "Anonymous telemetry: disabled."
+	case prefErr == nil && !st.TelemetryEnabled():
+		detail = "Anonymous telemetry: off (waiting for telemetry consent)."
 	case !registered || err != nil:
 		detail = "Anonymous telemetry: enabled; registration will be retried when Marshal starts."
 	}
 	return c.print(struct {
 		Enabled    bool `json:"enabled"`
 		Registered bool `json:"registered"`
-	}{cfg.Enabled() && prefErr == nil && !st.TelemetryDisabled, registered}, detail)
+	}{cfg.Enabled() && prefErr == nil && st.TelemetryEnabled(), registered}, detail)
 }
 
 // cloudClientVersion is the MARSHAL version as the Cloud records it: a bare

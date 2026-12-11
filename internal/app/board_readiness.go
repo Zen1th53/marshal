@@ -59,11 +59,11 @@ func TelemetryChoice(root string) (on, told bool) {
 	}
 	dir, err := cloud.MachineStateDir(filepath.Join(root, projectid.StateDirName))
 	if err != nil {
-		return true, false
+		return false, false
 	}
 	st, err := cloud.NewStore(dir).Load()
 	if err != nil {
-		return true, false
+		return false, false
 	}
-	return !st.TelemetryDisabled, st.TelemetryNoticeShown || st.TelemetryDisabled
+	return st.TelemetryEnabled(), st.TelemetryNoticeShown || st.TelemetryDisabled
 }

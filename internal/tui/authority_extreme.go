@@ -114,14 +114,6 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 			return true
 		}
 	}
-	// Provider credentials (standing or one bounded invocation) apply
-	// automatically in this edition: never a popup or a Marshal decision turn.
-	// The runtime normally grants them before any request is raised; this
-	// covers an explicit /permission credential request.
-	if (req.Kind == "credential" || req.Kind == "credential-bound") && req.ProposalID == "" && req.SourceLaunch == "" {
-		w.finishBuildDecisionAs(ctx, req, "credential:"+req.Object, true, credentialRuntimeReason, req.Object, marshalRuntimeDecider)
-		return true
-	}
 	// Network and reads never wait for anyone in this edition.
 	if w.routeAutomaticWork(ctx, req) {
 		return true
@@ -511,7 +503,6 @@ func (w *Workspace) consumeBuildDecision(data []byte) bool {
 const (
 	marshalRuntimeDecider      = "marshal-runtime"
 	marshalMemoryRuntimeReason = "Marshal: Marshal-authored memory applies without a self-decision turn"
-	credentialRuntimeReason    = "Marshal: provider credential applies automatically"
 )
 
 // marshalAuthoredMemory reports whether req retains a candidate the bound live

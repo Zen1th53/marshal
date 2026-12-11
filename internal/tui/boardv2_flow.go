@@ -20,14 +20,15 @@ import (
 // flowIn is everything the flow collector reads for one frame. The
 // builders below are pure over it, so each is tested without a terminal.
 type flowIn struct {
-	now              time.Time
-	version, project string
-	hasRun           bool
-	lastRun          bool
-	manualRuns       []finishedRun
-	deliveryNotice   string
-	panel            *MarshalPanel
-	run              marshal.Run
+	now                time.Time
+	version, project   string
+	credentialActivity []vm.Event
+	hasRun             bool
+	lastRun            bool
+	manualRuns         []finishedRun
+	deliveryNotice     string
+	panel              *MarshalPanel
+	run                marshal.Run
 	// v is the Board as the classic paint sees it: the run's Board with the
 	// live inbox, the owner gates and the open cards. Its own rules (the
 	// run word, the inbox count, the stop) are reused so both Boards agree.
@@ -805,6 +806,8 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 	object := firstSet(firstLine(r.Object), it.Canonical)
 	var line string
 	switch {
+	case it.OwnerDelivery():
+		line = "Deliver to " + object
 	case it.PlanReviewChoice():
 		line = "approve the plan with reduced review?"
 	case it.Kind == boardmodel.InboxEgress:
@@ -966,6 +969,9 @@ func nextAsk(in flowIn) string {
 	c := countTasks(in.v.board.Tasks)
 	if in.run.Settings.AcceptanceMode == marshal.AcceptUser && c.merged+c.cancelled < c.total {
 		return "task acceptance"
+	}
+	if app.OwnerDeliveryRequired(in.run) {
+		return "delivery after the final check"
 	}
 	if !in.run.ValidCloseAuthorization() {
 		return "final review before merge"
@@ -1533,7 +1539,7 @@ func taskReviewers(evs []events.Event) map[string]string {
 // flowActivity is the Activity pane: the run's state changes and the
 // background notes, newest first, equal events within foldWindow folded.
 func flowActivity(in flowIn) []vm.Event {
-	var evs []vm.Event
+	evs := slices.Clone(in.credentialActivity)
 	unchanged := map[events.Sequence]bool{}
 	accepted := map[events.Sequence]string{}
 	buildFailures := map[events.Sequence]string{}
@@ -1723,6 +1729,10 @@ func foldEvents(evs []vm.Event, window time.Duration, limit int) []vm.Event {
 	var out []vm.Event
 	open := map[string]int{}
 	for _, e := range evs {
+		if e.Kind == credentialActivityKind {
+			out = append(out, e)
+			continue
+		}
 		key := e.Kind + "\x00" + e.Text
 		if i, ok := open[key]; ok && e.At.Sub(out[i].Last) <= window {
 			out[i].Count += e.Count

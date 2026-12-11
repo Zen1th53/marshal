@@ -80,7 +80,8 @@ func (v *View) Move(delta int) {
 }
 
 func (v *View) Begin(action rune) bool {
-	if _, ok := v.Current(); !ok {
+	item, ok := v.Current()
+	if !ok || item.OwnerDelivery() && action != 'i' && action != 'x' {
 		return false
 	}
 	switch action {

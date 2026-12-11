@@ -16,7 +16,6 @@ MARSHAL_STUB = """#!/bin/sh
 echo "$*" >> "$FIXTURES/marshal-calls"
 case "$1" in
     version) echo "Marshal v0.0.5" ;;
-    telemetry) echo "Anonymous telemetry: enabled; this installation is registered." ;;
 esac
 """
 
@@ -101,11 +100,10 @@ esac''')
         self.install(None, ("git", "tmux"), uname=("Darwin", "arm64"), platform="darwin_arm64",
                      install_stub=True)
 
-    def test_install_registers_telemetry_once(self):
+    def test_install_leaves_telemetry_registration_to_setup(self):
         out, read, _ = self.install(None, ("git", "tmux"))
-        self.assertEqual(read("marshal-calls"), "version\ntelemetry register\n")
-        self.assertIn("✓ Anonymous telemetry is on", out)
-        self.assertIn("marshal telemetry disable", out)
+        self.assertEqual(read("marshal-calls"), "version\n")
+        self.assertNotIn("Anonymous telemetry is on", out)
 
     def test_path_is_added_once_to_the_shell_startup_file(self):
         for shell, rc in (("/bin/bash", ".bashrc"), ("/bin/zsh", ".zshrc"), ("/bin/sh", ".profile")):
