@@ -897,7 +897,7 @@ func chatWaitWords(who string, wait chatWait, queued, runtime bool, review chatR
 	var msg string
 	switch {
 	case wait == chatWaitTrust:
-		msg = "Waiting for you: " + who + " asks whether you trust this folder (its own question): answer it in the chat."
+		msg = "Waiting for you: " + who + " asks whether you trust this folder (its own setup question): answer it in the chat."
 	case wait == chatWaitPermission && review.plain != "":
 		msg = "Waiting for you: " + review.plain + " — open the chat (F11) and choose Yes or No. Activity has the exact command."
 	case wait == chatWaitPermission:

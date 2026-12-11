@@ -585,6 +585,16 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if note := after.Tasks[i].BuildNoteLine(); note != "" {
 			details += "; " + note
 		}
+		if failed := after.Tasks[i].CheckFailedLine(); failed != "" {
+			// A failed check is never offered for merge.
+			return "Build finished: " + failed, nil
+		}
+		if line := after.Tasks[i].CheckLine(); line != "" {
+			details += " · " + line
+			if note := after.Tasks[i].CheckMergeNote(); note != "" {
+				details += " (" + note + ")"
+			}
+		}
 		if !changeTask {
 			return fmt.Sprintf("Build finished: %s handed in%s. %s", taskID, details, next), nil
 		}

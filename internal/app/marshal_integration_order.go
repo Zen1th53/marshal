@@ -327,7 +327,7 @@ func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, 
 			})
 		}
 		// The check runs in its own detached checkout of the candidate.
-		if record := driver.RunCheck(checkCtx, s.Repository, in.Candidate, c.Command, driver.DefaultCheckTimeout); record.ExitCode != 0 {
+		if record := driver.RunCheck(checkCtx, s.Repository, in.Candidate, c.Command, ownerCheckTimeout); record.ExitCode != 0 {
 			return fmt.Sprintf("%s%s failed (exit %d)%s %s", mergeCheckRefused, redactWorkerDiagnostic(c.Command), record.ExitCode, mergeCheckOnHead, strings.TrimSpace(redactWorkerDiagnostic(record.Output))), nil
 		}
 	}

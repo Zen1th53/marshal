@@ -850,7 +850,17 @@ type CommandRecord struct {
 	Command  string
 	ExitCode int
 	Output   string
+	// Cut says, as a structured reason and never read from Output, that a
+	// check was cut off rather than finished: one of the CheckCut values.
+	Cut string `json:",omitempty"`
 }
+
+// How a check run was cut off, in CommandRecord.Cut.
+const (
+	CheckCutTimedOut       = "timed_out"
+	CheckCutOutputTooLarge = "output_too_large"
+	CheckCutChangedSource  = "changed_source"
+)
 
 // CheckCouldNotRun identifies an unavailable command or execution environment.
 func (r CommandRecord) CheckCouldNotRun() bool {

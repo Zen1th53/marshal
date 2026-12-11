@@ -62,6 +62,10 @@ func (d taskDetail) lines(now time.Time) []string {
 			out = append(out, line)
 		}
 	}
+	if line := t.CheckLine(); line != "" {
+		// How the task's check ended on its result: Marshal ran it at hand-in.
+		out = append(out, "Marshal: "+line)
+	}
 	section("Instructions", strings.Split(strings.TrimSpace(t.Instructions), "\n")...)
 	section("Acceptance criteria", bulletLines(t.Criteria)...)
 	var checks []string

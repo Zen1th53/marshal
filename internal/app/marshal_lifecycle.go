@@ -1067,6 +1067,20 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 			}
 		}
 	}
+	// How the task's check ended on the result, recorded with the hand-in from
+	// the run the driver already made (never a second run), so the card, the
+	// built line and the chat all say whether it ran and how it ended.
+	if validationErr == nil && partialFailure == nil && handin.ResultCommit != "" && len(t.Checks) > 0 {
+		command, state, line := handInCheckOutcome(*t, handin, dispatch.Handle.Request().SkipChecks)
+		t.OwnerCheckCommand, t.OwnerCheckCommit, t.OwnerCheckState, t.OwnerCheckLine = command, handin.ResultCommit, state, strings.TrimSpace(line)
+		if s.RecordActivity != nil && state != marshal.OwnerCheckPassed {
+			word := "check failed: "
+			if state == marshal.OwnerCheckNotRun {
+				word = "check not run: "
+			}
+			s.RecordActivity(t.PlanTaskID + ": " + word + strings.TrimSpace(line))
+		}
+	}
 	if recordingRetry {
 		if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
 			return handin, err

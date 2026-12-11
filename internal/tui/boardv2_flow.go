@@ -458,7 +458,15 @@ func (in flowIn) earlierRunsSummary() string {
 	}
 	merged := 0
 	for _, saved := range earlier {
-		merged += countTasks(saved.panel.Board.Tasks).merged
+		// Count the run's own merged tasks, not its Board rows, so a run that
+		// merged several tasks adds all of them.
+		n := 0
+		for _, t := range saved.panel.run.Tasks {
+			if t.State == marshal.Merged {
+				n++
+			}
+		}
+		merged += max(n, countTasks(saved.panel.Board.Tasks).merged)
 	}
 	return countOf(len(earlier), "earlier run") + " · " + countOf(merged, "task") + " merged"
 }
@@ -1330,6 +1338,9 @@ func flowTasks(in flowIn) []vm.Task {
 		if (t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted) && slices.ContainsFunc(manualBrokenTasks(in.run), func(rt marshal.Task) bool { return rt.PlanTaskID == t.ID }) {
 			// It does not compile: it is not in review, the call is the owner's.
 			row.State, row.Note = "waiting", doesNotCompileWord
+		} else if (t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted) && slices.ContainsFunc(manualCheckFailedTasks(in.run), func(rt marshal.Task) bool { return rt.PlanTaskID == t.ID }) {
+			// Its check failed: not built, not offered for merge.
+			row.State, row.Note = "waiting", checkFailedWord
 		}
 		if row.State == "building" {
 			row.Provider = laneWait(b, t.ID)
