@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
@@ -54,25 +53,20 @@ func TestLiveBoundProbeCredentialAppliesWithoutDecision(t *testing.T) {
 	}
 }
 
-// An explicit /permission credential request is applied by the runtime, not
-// shown as a popup or a Marshal Decision.
-func TestExtremeCredentialRequestAppliesWithoutDecision(t *testing.T) {
-	w, rt := realControlWorkspace(t, "SESSION-credential-auto", false)
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%42", provider: "claude", sessionID: "chat", role: "marshal-chat", state: "working"}}
-	req := permission.Request{Kind: "credential", Object: "claude", Scope: "this project, until revoked", Who: "Marshal"}
-	if !w.routeBuildPermission(t.Context(), req) {
-		t.Fatal("credential request not applied")
-	}
-	if len(w.permissions.build.pending) != 0 || !rt.HasCredentialGrant(t.Context(), "claude") {
-		t.Fatal("credential sent for decision or not granted")
-	}
-	events, err := rt.Store().ListEvents(t.Context())
-	if err != nil {
+func TestExtremeCredentialRequestRequiresOwnerConfirmation(t *testing.T) {
+	w, rt := realControlWorkspace(t, "SESSION-credential-owner", false)
+	ctx := t.Context()
+	if _, err := NewCommandHandler(w).Handle(ctx, "/permission credential request claude"); err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range events {
-		if e.Type == "PERMISSION_DECIDED" && e.Data["kind"] == "credential" && (e.Data["decided_by"] != marshalRuntimeDecider || e.Data["reason"] != credentialRuntimeReason) {
-			t.Fatalf("evidence: %+v", e.Data)
-		}
+	requests := w.permissions.queue.Take(false)
+	if len(requests) != 1 || requests[0].Kind != "credential" || requests[0].Object != "claude" || !requests[0].OwnerConfirmation {
+		t.Fatalf("expected a Claude credential request pending owner confirmation, got %+v", requests)
+	}
+	if w.routeBuildPermission(ctx, requests[0]) {
+		t.Fatal("credential request routed for a build decision")
+	}
+	if rt.HasCredentialGrant(ctx, "claude") {
+		t.Fatal("credential granted before owner confirmation")
 	}
 }

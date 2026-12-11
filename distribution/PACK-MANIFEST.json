@@ -16656,8 +16656,8 @@
     },
     {
       "path": "internal/tui/credential_bound_mcp_extreme_test.go",
-      "sha256": "cee453927bae1ad88a57d4d9ef4a5d7eafa78cd68b509f46e443a84807205e10",
-      "bytes": 3056
+      "sha256": "c152a4cba56904f583c98d810bb964a066e272c46a4f3c371c0acf1145b9ad38",
+      "bytes": 2662
     },
     {
       "path": "internal/tui/credential_provider_help_default.go",
@@ -21628,6 +21628,11 @@
       "path": "release/RELEASE_NOTES_0.9.0.md",
       "sha256": "80d2e0c1def79c9e60d92ea7b875ef4adbad5cfeea114151f1db8cb51144e430",
       "bytes": 3606
+    },
+    {
+      "path": "release/RELEASE_NOTES_0.9.1.md",
+      "sha256": "d1c19fc11c255daa4ab0f9fa1d0d47ea4246dabfd5d89d4d4f7dce6be104df8a",
+      "bytes": 1219
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
