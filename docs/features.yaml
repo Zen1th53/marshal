@@ -903,7 +903,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: y then Enter
-        anchor: 'y, then ⏎ confirms all'
+        anchor: 'key("y") + ", then ⏎ confirms all'
         kind: control
       - routeOrCommand: e
         anchor: 'return w.handleRequirementsKey(event)'
