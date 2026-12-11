@@ -15,53 +15,127 @@ import (
 // terminal sends, which the Board reads as KeyMarshalSlash.
 var marshalSlashSeq = []string{"1b", "5b", "39", "30", "30", "32", "7e"} // ESC [ 9 0 0 2 ~
 
-// chatSlashOption is the chat pane's tmux option the Enter binding reads.
-const chatSlashOption = "@marshal_slash"
+// The chat's Enter is decided inside tmux, at the moment of the key, never by
+// the Board's polling: a normal Enter stays a tmux-native send-keys and does
+// not pass through the Board. On every Enter in the chat pane a check reads
+// the pane's own input line right then (waiting a moment for characters typed
+// an instant before to be drawn), so speed of typing cannot matter, and a
+// pasted line is checked the same way. Only a line that starts with /marshal
+// goes to the Board. A check that fails or cannot run sends the plain Enter.
+// The owner's text never reaches a command string: the check reads it from
+// the pane inside a script that is fixed text.
+const (
+	// chatPaneOption marks the chat pane, so the shared key table's Enter acts
+	// only there.
+	chatPaneOption = "@marshal_chat_pane"
+	// chatCheckOption holds the check command the Enter binding runs.
+	chatCheckOption = "@marshal_enter_check"
+	// chatSlashOption and chatSlashSeenOption are options earlier builds set;
+	// they are unset at release.
+	chatSlashOption     = "@marshal_slash"
+	chatSlashSeenOption = "@marshal_slash_seen"
+)
 
-// bindChatEnter binds Enter in table: with the chat pane's option set it goes
-// to the Board, otherwise to the pane as ever.
-func bindChatEnter(ctx context.Context, chat, table, board string) error {
-	cond := "'#{" + chatSlashOption + "}'"
-	toBoard := "'send-keys -t " + board + " -H " + strings.Join(marshalSlashSeq, " ") + "'"
-	return tmux.BindWindowKey(ctx, chat, table, "Enter", "if-shell", "-F", cond, toBoard, "'send-keys Enter'")
+// chatEnterCheck is the check command: /bin/sh runs a fixed script on the pane
+// id the key was typed in (a positional argument). The script has no single
+// quote, backslash or "#", so it survives tmux's format expansion and any
+// default shell (fish included); the no-break space Claude Code draws after
+// its prompt marker is spelt out as its bytes.
+func chatEnterCheck() string {
+	bin := "tmux"
+	if b, err := tmux.FindBinary(); err == nil && b != "" && !strings.ContainsAny(b, "'\"#%$`\\ \n") {
+		bin = b
+	}
+	const nbsp = " "
+	space := "( |" + nbsp + ")*"
+	// The last prompt row among the bottom lines (border characters, then a
+	// prompt marker) must start with /marshal: a transcript line quoting the
+	// command does not count.
+	prompt := "^( |" + nbsp + "|│|┃|║|[|])*(>|›|❯)"
+	script := `n=0; while [ "$n" -lt 4 ]; do ` +
+		`l=$(LC_ALL=C ` + bin + ` capture-pane -p -t "$1" 2>/dev/null | LC_ALL=C grep -Ev "^[[:space:]]*$" | tail -n 8 | LC_ALL=C grep -E "` + prompt + `" | tail -n 1); ` +
+		`if printf %s "$l" | LC_ALL=C grep -Eq "` + prompt + space + `/marshal( |` + nbsp + `|$)"; then sleep 0.05; exit 0; fi; ` +
+		// An empty input or a prefix of /marshal may be a line still being
+		// drawn: look again shortly. Anything else is not a /marshal line.
+		`if printf %s "$l" | LC_ALL=C grep -Eq "` + prompt + space + `(/|/m|/ma|/mar|/mars|/marsh|/marsha|/marshal)?$"; then n=$((n+1)); sleep 0.05; continue; fi; ` +
+		`exit 1; done; exit 1`
+	return "/bin/sh -c '" + script + "' sh '#{pane_id}'"
 }
 
-// slashTold is, per chat pane, what the pane's option was last set to in
-// tmux. A pane never told (a restarted Board) or whose write failed is told
-// again at the next look.
-var slashTold = struct {
-	mu    sync.Mutex
-	panes map[string]bool
-}{panes: map[string]bool{}}
+// bindChatEnter binds Enter in table for the chat pane. In the chat pane the
+// check decides, at the key; in any other pane of the shared table Enter is the
+// plain one.
+func bindChatEnter(ctx context.Context, chat, table, board string) error {
+	for option, value := range map[string]string{chatPaneOption: "1", chatCheckOption: chatEnterCheck()} {
+		if _, err := tmux.RunCommand(ctx, "set-option", "-p", "-t", chat, option, value); err != nil {
+			return err
+		}
+	}
+	toBoard := "send-keys -t " + board + " -H " + strings.Join(marshalSlashSeq, " ")
+	run := "if-shell \"#{E:" + chatCheckOption + "}\" \"" + toBoard + "\" \"send-keys Enter\""
+	if err := tmux.BindWindowKey(ctx, chat, table, "Enter", "if-shell", "-F", "'#{"+chatPaneOption+"}'", "'"+run+"'", "'send-keys Enter'"); err != nil {
+		return err
+	}
+	chatEnterPanes.mu.Lock()
+	chatEnterPanes.set[chat] = true
+	chatEnterPanes.mu.Unlock()
+	return nil
+}
 
-// armChatSlash records whether the chat's input holds a /marshal line and
-// sets the chat pane's option the Enter binding reads, when tmux was not
-// already told so.
+// chatEnterPanes are the panes bindChatEnter set options on, so the release
+// finds them after the chat's window record is gone.
+var chatEnterPanes = struct {
+	mu  sync.Mutex
+	set map[string]bool
+}{set: map[string]bool{}}
+
+// releaseChatKeys ends the chat's Enter diversion: the pane's options are
+// unset and Enter, Escape and "/" are unbound in each given table, so no key
+// is left that waits for a Board that is gone.
+func releaseChatKeys(ctx context.Context, pane string, tables ...string) {
+	if pane != "" {
+		for _, option := range []string{chatPaneOption, chatCheckOption, chatSlashOption, chatSlashSeenOption, chatPopupOption} {
+			_, _ = tmux.RunCommand(ctx, "set-option", "-pu", "-t", pane, option)
+		}
+		chatEnterPanes.mu.Lock()
+		delete(chatEnterPanes.set, pane)
+		chatEnterPanes.mu.Unlock()
+	}
+	for _, table := range tables {
+		if table == "" {
+			continue
+		}
+		for _, key := range []string{"Enter", "Escape", "/"} {
+			_ = tmux.UnbindKey(ctx, table, key)
+		}
+	}
+}
+
+// releaseChat releases the diversion of every chat pane it was set on, in the
+// shared workspace table and the dock's own, when the chat closes or quits.
+func (w *Workspace) releaseChat() {
+	chatEnterPanes.mu.Lock()
+	panes := make([]string, 0, len(chatEnterPanes.set))
+	for pane := range chatEnterPanes.set {
+		panes = append(panes, pane)
+	}
+	chatEnterPanes.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	root := w.providerRoot()
+	tables := []string{workspaceKeyTable(root), dockKeyTable(root)}
+	for _, pane := range panes {
+		releaseChatKeys(ctx, pane, tables...)
+	}
+	if len(panes) == 0 {
+		releaseChatKeys(ctx, "", tables...)
+	}
+}
+
+// armChatSlash records whether the chat's input holds a /marshal line, for
+// the Board's hint only. tmux decides every Enter itself.
 func (w *Workspace) armChatSlash(pane string, on bool) {
 	w.dock.chatSlash.Store(on)
-	if pane == "" {
-		return
-	}
-	slashTold.mu.Lock()
-	told, known := slashTold.panes[pane]
-	slashTold.mu.Unlock()
-	if known && told == on {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	var err error
-	if on {
-		_, err = tmux.RunCommand(ctx, "set-option", "-p", "-t", pane, chatSlashOption, "1")
-	} else {
-		_, err = tmux.RunCommand(ctx, "set-option", "-p", "-u", "-t", pane, chatSlashOption)
-	}
-	if err != nil {
-		return
-	}
-	slashTold.mu.Lock()
-	slashTold.panes[pane] = on
-	slashTold.mu.Unlock()
 }
 
 // submitChatSlash runs Enter pressed in the chat with a /marshal line typed:

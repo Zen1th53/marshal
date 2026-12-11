@@ -869,6 +869,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// The mid-run Marshal picker (m) is an overlay like help; its rows record
 	// click regions kept past the popup hit sweep below.
 	marshalPickerPopup := false
+	answerOpen := false
 	if len(popup) == 0 && w.marshalPickerOpen() {
 		r := l.Overlay(0)
 		popup = v.marshalPickerOverlay(r, w.marshalPickerPaint())
@@ -881,6 +882,12 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		r := l.Overlay(0)
 		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
+		answerOpen = true
+	}
+	// With keys in the docked chat, Esc reaches the Board only through the
+	// chat pane's Escape binding, which reads this option.
+	if v.docked {
+		w.armChatPopup(answerOpen)
 	}
 	if len(popup) > 0 {
 		lines = overlayBoard(lines, l, th, 0, popup)

@@ -139,6 +139,7 @@ type TopBar struct {
 	Workers        int // building worker lanes
 	Reviewing      int // hand-ins in review
 	Built          int // hand-ins built and waiting for the owner (Manual, no review running)
+	Failed         int // hand-ins whose check failed: the owner's call, not "built"
 	Inbox          int
 	Clock          time.Time
 }
@@ -152,6 +153,21 @@ func (t TopBar) WorkCounts() string {
 // none merged yet the progress reads "2 built · waiting for you" rather than
 // "0/2 done". short is the form for a narrow bar.
 func (t TopBar) DoneCounts(done, total int) (full, short string) {
+	if t.Failed > 0 {
+		// A task whose check failed is not "built, waiting": it is the owner's call.
+		words := fmt.Sprintf("%d failed its check · your call", t.Failed)
+		if t.Failed > 1 {
+			words = fmt.Sprintf("%d failed their check · your call", t.Failed)
+		}
+		shortWords := fmt.Sprintf("%d failed", t.Failed)
+		if t.Built > 0 {
+			words = fmt.Sprintf("%d built · %s", t.Built, words)
+		}
+		if done == 0 {
+			return words, shortWords
+		}
+		return fmt.Sprintf("%d/%d done · %s", done, total, words), fmt.Sprintf("%d/%d", done, total)
+	}
 	switch {
 	case t.Built > 0 && done == 0:
 		return fmt.Sprintf("%d built · waiting for you", t.Built), fmt.Sprintf("%d built", t.Built)

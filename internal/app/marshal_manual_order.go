@@ -426,6 +426,16 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 			}
 		}
 	}
+	if err == nil {
+		// An order that names no model still runs with one: the owner's
+		// default for the worker, recorded so the task row shows it.
+		settings := s.projectSettingsSnapshot(ctx, marshal.DefaultSettings())
+		for i := range draft.Tasks {
+			if draft.Tasks[i].WorkerChoice == nil {
+				draft.Tasks[i].WorkerChoice = s.defaultWorkerChoice(ctx, settings, worker)
+			}
+		}
+	}
 	return draft, skipChecks, err
 }
 

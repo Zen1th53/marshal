@@ -408,11 +408,15 @@ func (w *Workspace) undockLocked(ctx context.Context, root string, chat *activeT
 				w.tmuxMu.Unlock()
 			}
 		}
-		if chat != nil && chat.paneID == pane {
+	}
+	errs = append(errs, w.forgetDockLocked(ctx))
+	// After the dock's release, which unsets the pane's options: a chat that
+	// stays gets its workspace keys back.
+	if chat != nil && chat.paneID == pane {
+		if _, err := tmux.QueryPaneGeometry(ctx, pane); err == nil {
 			errs = append(errs, w.bindWorkspaceKeys(ctx, pane, root))
 		}
 	}
-	errs = append(errs, w.forgetDockLocked(ctx))
 	if isPaneID(board) {
 		_ = tmux.SelectPane(ctx, board)
 	}
@@ -438,6 +442,10 @@ func (w *Workspace) forgetDockLocked(ctx context.Context) error {
 	}
 	if isPaneID(w.dock.pane) {
 		_, _ = tmux.RunCommand(ctx, "set-option", "-pu", "-t", w.dock.pane, "@marshal_dock_title")
+		// No Enter or Escape of the dock waits for a Board it left, and a
+		// popup left open must not keep Escape from the chat's CLI.
+		releaseChatKeys(ctx, w.dock.pane, w.dock.table)
+		chatPopupSync.want.Store(0)
 	}
 	if w.dock.table != "" {
 		errs = append(errs, tmux.UnbindKeyTable(ctx, w.dock.table))

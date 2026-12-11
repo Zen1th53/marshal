@@ -115,7 +115,11 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 	if cleanupErr != nil {
 		return "", cleanupErr
 	}
-	reply := fmt.Sprintf("%s is dropped (it was %s). It no longer blocks other tasks' merges or the delivery.", taskID, manualStateWords(was))
+	was_ := manualStateWords(was)
+	if was_ != "" {
+		was_ = " (it was " + was_ + ")"
+	}
+	reply := fmt.Sprintf("%s is dropped%s. It no longer blocks other tasks' merges or the delivery.", taskID, was_)
 	if len(freed) > 0 {
 		reply += " " + strings.Join(freed, ", ") + " no longer wait for it."
 	}
@@ -158,10 +162,10 @@ func manualStateWords(state marshal.TaskState) string {
 		return "handed in"
 	case marshal.Returned, marshal.Reassigned:
 		return "sent back for rework"
-	case "":
-		return "new"
 	}
-	return string(state)
+	// Any other state (accepted, in review, ...) says more than the drop
+	// knows happened to the task: say nothing of it.
+	return ""
 }
 
 // manualNothingBuilt reports a run with tasks of which none was ever built

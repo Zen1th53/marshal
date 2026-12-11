@@ -196,7 +196,7 @@ func (s *Server) handleStdioRequest(ctx context.Context, req jsonRPCRequest) jso
 			resp.Error = toolError(params.Name, err)
 			return resp
 		}
-		resp.Result = map[string]any{"content": s.marshalResultContent(params.Name, res)}
+		resp.Result = map[string]any{"content": s.marshalReplyContent(ctx, params.Name, res)}
 
 	case "ping":
 		resp.Result = map[string]any{}

@@ -203,7 +203,7 @@ func flowTop(in flowIn) vm.TopBar {
 		b := in.v.board
 		t.Run = firstSet(firstLine(b.Run.Title), b.Run.ID)
 		counts := boardWorkCounts(b)
-		t.Workers, t.Reviewing, t.Built = counts.Workers, counts.Reviewing, counts.Built
+		t.Workers, t.Reviewing, t.Built, t.Failed = counts.Workers, counts.Reviewing, counts.Built, counts.Failed
 	}
 	t.State, t.StateTone = flowState(in)
 	t.Inbox = in.inboxCount()

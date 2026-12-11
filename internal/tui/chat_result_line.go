@@ -142,7 +142,7 @@ func builtStripText(tasks []chatShownTask) string {
 		return strings.Join([]string{
 			fmt.Sprintf("Task %s is built · your check passed. Merge it with /marshal merge %s.", id, id),
 			fmt.Sprintf("%s is built · your check passed: /marshal merge %s", id, id),
-			fmt.Sprintf("%s is built: /marshal merge %s", id, id),
+			fmt.Sprintf("%s built · check passed: /marshal merge %s", id, id),
 		}, chatResultFormSep)
 	}
 	// Tasks whose check did not run are named with that, so none reads as passed.
@@ -175,6 +175,15 @@ func builtStripText(tasks []chatShownTask) string {
 	// The short command shows /marshal merge once and the later tasks by id, so
 	// every task is still named.
 	short := cmds[0] + ", then " + strings.Join(ids[1:], ", then ")
+	if !slices.ContainsFunc(tasks, func(e chatShownTask) bool { return e.check != "your check passed" }) {
+		// Every check passed: the line says so.
+		return strings.Join([]string{
+			fmt.Sprintf("%s are built · your check passed. Merge them one at a time: %s.", names, all),
+			fmt.Sprintf("%s are built · your check passed: %s", names, short),
+			fmt.Sprintf("%s built · check passed: %s", names, short),
+			"built · check passed: " + short,
+		}, chatResultFormSep)
+	}
 	return strings.Join([]string{
 		fmt.Sprintf("%s are built. Merge them one at a time: %s.", names, all),
 		fmt.Sprintf("%s are built: %s", names, short),

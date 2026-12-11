@@ -743,7 +743,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				if marshal.ManualSafeguardsOptional {
 					retry = manualMergeEffect(run, taskID)
 				}
-				return fmt.Sprintf("%s was not merged: %s.\nIts hand-in is kept as it is, with its review; nothing was sent back for rework. Fix the cause, or change the task's check (/marshal edit %s check <command>), then %s (%s).", taskID, why, taskID, retry, manualNext("merge", taskID)), nil
+				return fmt.Sprintf("%s was not merged: %s.\nIts hand-in is kept as it is; nothing was sent back for rework. Fix the cause, or change the task's check (/marshal edit %s check <command>), then %s (%s).", taskID, why, taskID, retry, manualNext("merge", taskID)), nil
 			}
 			return "", err
 		}
@@ -1132,7 +1132,10 @@ func (s *MarshalService) deliverMergedManual(ctx context.Context, runID, taskID,
 	if err == nil {
 		where := "The work is delivered."
 		if after, err := s.Snapshot(ctx, runID); err == nil {
-			return s.manualDeliveryReply(ctx, runID, after, fmt.Sprintf("%s %s. ", taskID, done)), nil
+			passed := slices.ContainsFunc(after.Tasks, func(t marshal.Task) bool {
+				return t.PlanTaskID == taskID && t.OwnerCheckOutcome() == marshal.OwnerCheckPassed
+			})
+			return s.manualDeliveryReplyChecked(ctx, runID, after, fmt.Sprintf("%s %s. ", taskID, done), passed), nil
 		}
 		return fmt.Sprintf("%s %s. %s", taskID, done, where), nil
 	}
@@ -1143,6 +1146,10 @@ const (
 	ManualDeliveryNoFinalCheck = "Delivered."
 	ManualDeliveryCheckWarning = "Delivered without a passing final check: run your own checks on the delivered commit."
 	manualFinalCheckSetup      = "No final check is set: /marshal settings to add one."
+	// Said after a merge whose task check passed: the run-wide final check is
+	// only an extra, named once in plain words.
+	manualTaskCheckPassedAtMerge = "Its check passed again at merge."
+	manualFinalCheckOptional     = "If you want one more check over the whole run, you can set it in /marshal settings."
 )
 
 // ManualDeliveryNotice describes a delivery without a passing check. Manual
@@ -1162,13 +1169,25 @@ func ManualDeliveryNotice(ctx context.Context, st *store.Store, projectID, runID
 }
 
 func (s *MarshalService) manualDeliveryReply(ctx context.Context, runID string, run marshal.Run, prefix string) string {
+	return s.manualDeliveryReplyChecked(ctx, runID, run, prefix, false)
+}
+
+// manualDeliveryReplyChecked is manualDeliveryReply for a delivery that
+// follows a merge: taskPassed says the merged task's own check passed (it ran
+// again at the merge), so the reply never says that no check is set.
+func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID string, run marshal.Run, prefix string, taskPassed bool) string {
 	notice := ManualDeliveryNotice(ctx, s.Store, s.ProjectID, runID, run)
 	if notice == ManualDeliveryNoFinalCheck {
+		setup := manualFinalCheckSetup
+		if taskPassed {
+			notice += " " + manualTaskCheckPassedAtMerge
+			setup = manualFinalCheckOptional
+		}
 		// Use a project-scoped notice ID so subsequent deliveries and
 		// repeated close orders do not repeat the settings guidance.
 		id := "manual-final-check-setup:" + s.ProjectID
 		if admitted, _ := s.Store.AdmitNotice(ctx, "manual-delivery-reply", id, manualFinalCheckSetup, s.clock()); admitted {
-			return notice + "\n" + manualFinalCheckSetup
+			return notice + "\n" + setup
 		}
 		return notice
 	}

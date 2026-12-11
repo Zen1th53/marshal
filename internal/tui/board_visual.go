@@ -645,8 +645,8 @@ func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 		{"state", v.headerState(false), v.headerState(true)},
 	}...)
 	if !v.hostRunCancelled {
-		if built := boardWorkCounts(b).Built; built > 0 {
-			full, short := vm.TopBar{Built: built}.DoneCounts(b.Run.Done, b.Run.Total)
+		if counts := boardWorkCounts(b); counts.Built+counts.Failed > 0 {
+			full, short := vm.TopBar{Built: counts.Built, Failed: counts.Failed}.DoneCounts(b.Run.Done, b.Run.Total)
 			parts = append(parts, headerPart{"done", v.fg("needs", full), v.fg("needs", short)})
 		} else {
 			parts = append(parts, headerPart{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d done", b.Run.Total)), v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total))})
@@ -693,8 +693,8 @@ func (v boardVisual) narrowHeader(w int, brand, full, run, shortRun string) (str
 		{"state", v.headerState(false), v.headerState(true)},
 	}
 	if !v.hostRunCancelled {
-		if built := boardWorkCounts(b).Built; built > 0 {
-			_, short := vm.TopBar{Built: built}.DoneCounts(b.Run.Done, b.Run.Total)
+		if counts := boardWorkCounts(b); counts.Built+counts.Failed > 0 {
+			_, short := vm.TopBar{Built: counts.Built, Failed: counts.Failed}.DoneCounts(b.Run.Done, b.Run.Total)
 			parts = append(parts, headerPart{"done", v.fg("needs", short), ""})
 		} else {
 			parts = append(parts, headerPart{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total)), ""})
