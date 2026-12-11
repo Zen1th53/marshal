@@ -15,5 +15,5 @@ func Host(env []string) []string {
 	if env == nil {
 		env = os.Environ()
 	}
-	return Safe(env, nil)
+	return append(Safe(env, nil), NoBytecode)
 }

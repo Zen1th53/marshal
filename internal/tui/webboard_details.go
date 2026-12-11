@@ -162,6 +162,9 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 				}
 			}
 		}
+		if hint := app.MarshalChecksHint(t.Checks); hint != "" {
+			e.Checks = append(e.Checks, hint)
+		}
 		tasks = append(tasks, e)
 	}
 	return tasks

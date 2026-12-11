@@ -121,6 +121,18 @@ func dockResultText(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
+// resultForms is a result line as it can be shown, longest first: the forms
+// the line carries (chatResultFormSep), each made safe for a title.
+func resultForms(text string) []string {
+	var forms []string
+	for _, f := range strings.Split(text, chatResultFormSep) {
+		if f = dockResultText(f); f != "" {
+			forms = append(forms, f)
+		}
+	}
+	return forms
+}
+
 // The parts of the strip that give way, in the order they go.
 const (
 	stripTail     = iota // "  F11 Board"
@@ -179,7 +191,11 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 			answered = "1 request answered"
 		}
 	}
-	result := dockResultText(s.result)
+	forms := resultForms(s.result)
+	result := ""
+	if len(forms) > 0 {
+		result = forms[0]
+	}
 	input := ""
 	if s.inputKnown {
 		input = "input waiting"
@@ -258,9 +274,24 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 		t, _ := build()
 		return VisibleLen(t) <= avail
 	}
-	// cut shortens the result line to at most n runes, with an ellipsis.
+	// cut shortens the result line to at most n runes. A line with a command
+	// in it first gives up its words and keeps the command whole ("Next:
+	// /marshal merge a, then /marshal merge b"); only a line with no command
+	// is cut with an ellipsis.
 	full := []rune(result)
 	cut := func(n int) {
+		for _, f := range forms {
+			if len([]rune(f)) <= n {
+				result = f
+				return
+			}
+		}
+		if last := forms[len(forms)-1]; strings.Contains(last, "/marshal ") {
+			// Never cut the command: tmux cuts the title only when even this
+			// cannot fit.
+			result = last
+			return
+		}
 		if n >= len(full) {
 			result = string(full)
 			return
@@ -276,8 +307,13 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 		}
 	}
 	if result != "" {
-		// Leave the rest of the strip room first.
-		cut(max(20, avail*2/3))
+		// Leave the rest of the strip room first; a line with shorter forms
+		// takes what the glyph, the model and the keys leave.
+		if len(forms) > 1 {
+			cut(max(20, avail-34))
+		} else {
+			cut(max(20, avail*2/3))
+		}
 	}
 	var gone []int
 	for k := 0; k < stripParts && !fits(); k++ {

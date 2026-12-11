@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
 // NativeTransport owns provider processes independently of terminal clients.
@@ -179,7 +180,7 @@ func NativeChatProcessEnv(extra []string) []string {
 		}
 		env = append(env, e)
 	}
-	return append(env, extra...)
+	return append(append(env, workerenv.NoBytecode), extra...)
 }
 
 func newHostNativeTransport(runtime *Runtime) *NativeTransport {

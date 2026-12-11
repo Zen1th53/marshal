@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/tui/board/anim"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -644,7 +645,12 @@ func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 		{"state", v.headerState(false), v.headerState(true)},
 	}...)
 	if !v.hostRunCancelled {
-		parts = append(parts, headerPart{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d done", b.Run.Total)), v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total))})
+		if built := boardWorkCounts(b).Built; built > 0 {
+			full, short := vm.TopBar{Built: built}.DoneCounts(b.Run.Done, b.Run.Total)
+			parts = append(parts, headerPart{"done", v.fg("needs", full), v.fg("needs", short)})
+		} else {
+			parts = append(parts, headerPart{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d done", b.Run.Total)), v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total))})
+		}
 	}
 	if budget, ok := v.budgetHeaderPart(); ok {
 		parts = append(parts, budget)
@@ -687,7 +693,12 @@ func (v boardVisual) narrowHeader(w int, brand, full, run, shortRun string) (str
 		{"state", v.headerState(false), v.headerState(true)},
 	}
 	if !v.hostRunCancelled {
-		parts = append(parts, headerPart{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total)), ""})
+		if built := boardWorkCounts(b).Built; built > 0 {
+			_, short := vm.TopBar{Built: built}.DoneCounts(b.Run.Done, b.Run.Total)
+			parts = append(parts, headerPart{"done", v.fg("needs", short), ""})
+		} else {
+			parts = append(parts, headerPart{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total)), ""})
+		}
 	}
 	if budget, ok := v.budgetHeaderPart(); ok {
 		budget.text = budget.short

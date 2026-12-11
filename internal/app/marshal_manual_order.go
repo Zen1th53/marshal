@@ -391,11 +391,13 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 		}
 	}
 	criteria := append([]string(nil), order.Acceptance...)
-	check := marshalProposedCheck{Command: order.Check, Criteria: criteria}
+	// A check given in an order is the owner's, whether typed on the Board or
+	// dictated in the chat: it is marked owner-set and never gets the hint.
+	check := marshalProposedCheck{Command: order.Check, Criteria: criteria, ownerSet: true}
 	skipChecks := strings.TrimSpace(order.Check) == ""
 	if skipChecks {
 		criteria = append(criteria, manualOrderNoCheck)
-		check = marshalProposedCheck{Command: "true", Criteria: []string{manualOrderNoCheck}}
+		check = marshalProposedCheck{Command: "true", Criteria: []string{manualOrderNoCheck}, ownerSet: true}
 	}
 	checks := []marshalProposedCheck{check}
 	if !skipChecks {

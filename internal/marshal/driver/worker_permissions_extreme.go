@@ -44,12 +44,22 @@ var workerBuildCommands = []string{
 	"cd", "ls", "cat", "head", "tail", "wc", "grep", "diff",
 }
 
+// literalCheck reports whether a check command may be allow-listed as one
+// exact literal rule. A check with a wildcard, a compound or a substitution is
+// never allow-listed (the worker then asks or is denied for it).
+func literalCheck(cmd string) bool {
+	if cmd == "" || strings.ContainsAny(cmd, "*?\n\r;|`") {
+		return false
+	}
+	return !strings.Contains(cmd, "$(") && !strings.Contains(cmd, "&&")
+}
+
 // claudeWorkerArgs allows Bash for the task's own check commands and the
 // ordinary build and test commands through a session settings object.
 func claudeWorkerArgs(r Request) []string {
 	var allow []string
 	for _, c := range r.Task.Checks {
-		if cmd := strings.TrimSpace(c.Command); cmd != "" {
+		if cmd := strings.TrimSpace(c.Command); cmd != "" && literalCheck(cmd) {
 			commands := []string{cmd}
 			if r.Manual {
 				// Every spelling of the check's program, like the test command.
@@ -59,7 +69,9 @@ func claudeWorkerArgs(r Request) []string {
 				}
 			}
 			for _, command := range commands {
-				allow = append(allow, "Bash("+command+")", "Bash("+command+":*)")
+				if literalCheck(command) {
+					allow = append(allow, "Bash("+command+")")
+				}
 			}
 		}
 	}
@@ -210,11 +222,8 @@ var workerCacheDirs = func() []string {
 func agyWorkerArgs(r Request) []string {
 	var allow []string
 	for _, c := range r.Task.Checks {
-		if cmd := strings.TrimSpace(c.Command); cmd != "" {
+		if cmd := strings.TrimSpace(c.Command); cmd != "" && literalCheck(cmd) {
 			allow = append(allow, "command("+cmd+")")
-			if !r.Manual {
-				allow = append(allow, "command("+cmd+" *)")
-			}
 		}
 	}
 	if r.WorkerTestCommand != "" {

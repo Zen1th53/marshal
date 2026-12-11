@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,7 +26,7 @@ import (
 // commands, and where results are told.
 const manualChatCommandsNote = `Chat commands and results (this overrides any earlier line that says otherwise):
 - The owner can type /marshal commands (/marshal merge <task>, /marshal build <task>, /marshal return <task> <reason>, /marshal review <task>, /marshal check, /marshal close and the rest) in this chat: the line runs as the Board command. Never tell him to go to the Board to type one; tell him the command to type in this chat.
-- When a task the owner ordered in this chat is built, fails or is merged, MARSHAL posts one short result line itself: the docked chat shows it as a note in its transcript; the terminal chat shows it in the MARSHAL CHAT strip above the chat (the latest line, replaced by the next, gone when he types), and the Board shows it in Activity. Nothing is typed into the chat. Tell him the line appears there, not in the chat's own text. Do not repeat it and do not tell him that results will not appear or that he must ask you. When he asks how a task went, call marshal_status or task_get and answer from it; marshal_status also hands you these lines.
+- When a task the owner ordered in this chat is built, fails or is merged, MARSHAL posts one short result line itself: the docked chat shows it as a note in its transcript; the terminal chat shows it in the MARSHAL CHAT strip above the chat (the latest line, replaced by the next, gone when he types; tasks built and waiting are named together in one line, with one /marshal merge command per task since a merge takes one task), and the Board shows it in Activity. Nothing is typed into the chat. Tell him the line appears there, not in the chat's own text. Do not repeat it and do not tell him that results will not appear or that he must ask you. When he asks how a task went, call marshal_status or task_get and answer from it; marshal_status also hands you these lines.
 `
 
 // chatResultWait bounds how long a line waits for the owner to stop typing.
@@ -41,6 +43,9 @@ type chatResultLine struct {
 	at   time.Time
 	// failed marks a failed build, which the event feed does not carry yet.
 	failed bool
+	// built marks the plain "built, merge it" line: in the strip it is joined
+	// with the other built tasks waiting.
+	built bool
 	// state and commit are the task's state and hand-in the line is about; ""
 	// until the poster looks the task up.
 	state  marshal.TaskState
@@ -67,15 +72,62 @@ type chatResultState struct {
 	// does not wipe it.
 	shown string
 	armed bool
-	// shownRun, shownTask, shownState and shownCommit say which task and
-	// which state of it the strip's line is true of; the line is cleared when
-	// that task moves on (a rebuild, a merge, a drop) or the run changes.
-	shownRun, shownTask string
-	shownState          marshal.TaskState
-	shownCommit         string
+	// shownRun and shownTasks say which tasks, and which state of each, the
+	// strip's line is true of; a task leaves the line when it moves on (a
+	// rebuild, a merge, a drop) and the line is cleared when none is left or
+	// the run changes. shownBuilt marks a line made of built tasks: it names
+	// every built task waiting, in one line.
+	shownRun   string
+	shownTasks []chatShownTask
+	shownBuilt bool
+}
+
+// chatShownTask is one task the strip's line is true of, and what state of it.
+type chatShownTask struct {
+	task   string
+	state  marshal.TaskState
+	commit string
+}
+
+// chatResultFormSep separates the forms of one strip line, longest first; the
+// strip picks the longest that fits its width.
+const chatResultFormSep = "\x1f"
+
+// builtStripText is the strip's line for the built tasks waiting for a merge,
+// as its forms joined by chatResultFormSep. /marshal merge takes one task, so
+// several are merged one command after another. Every form names the tasks
+// as built and keeps each command it shows whole.
+func builtStripText(ids []string) string {
+	if len(ids) == 1 {
+		id := ids[0]
+		return strings.Join([]string{
+			fmt.Sprintf("Task %s is built. Merge it with /marshal merge %s.", id, id),
+			fmt.Sprintf("%s is built: /marshal merge %s", id, id),
+		}, chatResultFormSep)
+	}
+	names := strings.Join(ids[:len(ids)-1], ", ") + " and " + ids[len(ids)-1]
+	cmds := make([]string, len(ids))
+	for i, id := range ids {
+		cmds[i] = "/marshal merge " + id
+	}
+	all := strings.Join(cmds, ", then ")
+	count := fmt.Sprintf("%d tasks built: ", len(ids))
+	return strings.Join([]string{
+		fmt.Sprintf("%s are built. Merge them one at a time: %s.", names, all),
+		fmt.Sprintf("%s are built: %s", names, all),
+		count + all,
+		fmt.Sprintf("%s%s, then %d more", count, cmds[0], len(ids)-1),
+	}, chatResultFormSep)
+}
+
+// clearShownLocked empties the strip's line; the caller holds s.mu.
+func (s *chatResultState) clearShownLocked() {
+	s.shown, s.armed = "", false
+	s.shownTasks, s.shownBuilt = nil, false
 }
 
 // setChatResultFor shows line in the strip and remembers what it is true of.
+// A built line joins the built tasks already shown for the same run.
 func (w *Workspace) setChatResultFor(line chatResultLine) {
 	state, commit := line.state, line.commit
 	if line.failed {
@@ -92,11 +144,56 @@ func (w *Workspace) setChatResultFor(line chatResultLine) {
 		}
 	}
 	s := &w.chatResults
+	entry := chatShownTask{task: line.task, state: state, commit: commit}
+	// Every chat-ordered task of the run that is built and still waiting, even
+	// when its own line was cleared when the owner typed.
+	var pending []chatShownTask
+	if line.built {
+		if p := w.marshalPanel(); p != nil && p.RunID == line.run {
+			for _, t := range p.run.Tasks {
+				if t.State == marshal.HandedIn && t.DoesNotCompile() == "" && t.BuildNoteLine() == "" {
+					pending = append(pending, chatShownTask{task: t.PlanTaskID, state: t.State, commit: t.ResultCommit})
+				}
+			}
+		}
+	}
 	s.mu.Lock()
-	s.shown, s.armed = line.text, false
-	s.shownRun, s.shownTask, s.shownState, s.shownCommit = line.run, line.task, state, commit
+	add := func(e chatShownTask) {
+		if i := slices.IndexFunc(s.shownTasks, func(o chatShownTask) bool { return o.task == e.task }); i >= 0 {
+			s.shownTasks[i] = e
+		} else {
+			s.shownTasks = append(s.shownTasks, e)
+		}
+	}
+	if line.built && s.shownBuilt && s.shown != "" && s.shownRun == line.run {
+		add(entry)
+	} else {
+		s.shownTasks, s.shownBuilt = []chatShownTask{entry}, line.built
+	}
+	if line.built {
+		for _, e := range pending {
+			if e.task != line.task && s.ordered[chatResultKey(line.run, e.task)] {
+				add(e)
+			}
+		}
+	}
+	s.shownRun, s.armed = line.run, false
+	s.shown = line.text
+	if s.shownBuilt {
+		s.shown = s.builtTextLocked()
+	}
 	s.mu.Unlock()
 	go w.kickDock()
+}
+
+// builtTextLocked is the line for the built tasks shown; the caller holds s.mu.
+func (s *chatResultState) builtTextLocked() string {
+	ids := make([]string, len(s.shownTasks))
+	for i, e := range s.shownTasks {
+		ids[i] = e.task
+	}
+	slices.Sort(ids)
+	return builtStripText(ids)
 }
 
 // chatResultShown is the line the chat pane's strip shows now.
@@ -112,6 +209,7 @@ func (w *Workspace) setChatResultShown(text string) {
 	s := &w.chatResults
 	s.mu.Lock()
 	s.shown, s.armed = text, false
+	s.shownTasks, s.shownBuilt = nil, false
 	s.mu.Unlock()
 	go w.kickDock()
 }
@@ -128,7 +226,7 @@ func (w *Workspace) chatResultSeen(inputKnown, clear bool) string {
 	if clear {
 		s.armed = true
 	} else if s.armed {
-		s.shown, s.armed = "", false
+		s.clearShownLocked()
 	}
 	return s.shown
 }
@@ -235,14 +333,23 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 	}
 	if s.shown != "" && s.shownRun != "" && s.shownRun != cur.RunID {
 		// The strip's line is about another run.
-		s.shown, s.armed, cleared = "", false, true
+		s.clearShownLocked()
+		cleared = true
 	}
 	for _, t := range cur.run.Tasks {
 		key := chatResultKey(cur.RunID, t.PlanTaskID)
 		last, known := s.seen[key]
 		s.seen[key] = chatSeen{state: t.State, commit: t.ResultCommit}
-		stale := t.ResultCommit != s.shownCommit || t.State != s.shownState && !(s.shownState == marshal.HandedIn && t.State == marshal.Accepted)
-		if s.shownState == "failed-build" {
+		shownAt := -1
+		if s.shown != "" && s.shownRun == cur.RunID {
+			shownAt = slices.IndexFunc(s.shownTasks, func(e chatShownTask) bool { return e.task == t.PlanTaskID })
+		}
+		var shownEntry chatShownTask
+		if shownAt >= 0 {
+			shownEntry = s.shownTasks[shownAt]
+		}
+		stale := t.ResultCommit != shownEntry.commit || t.State != shownEntry.state && !(shownEntry.state == marshal.HandedIn && t.State == marshal.Accepted)
+		if shownEntry.state == "failed-build" {
 			// Clear a failed build's line only when the task is built again
 			// or reaches a result, merge or drop.
 			switch t.State {
@@ -254,9 +361,16 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 				stale = false
 			}
 		}
-		if s.shown != "" && s.shownRun == cur.RunID && s.shownTask == t.PlanTaskID && stale {
-			// A later rebuild, merge or drop of the task: the line is no longer true.
-			s.shown, s.armed, cleared = "", false, true
+		if shownAt >= 0 && stale {
+			// A later rebuild, merge or drop of the task: the line is no longer
+			// true of it. The other built tasks stay in the line.
+			s.shownTasks = slices.Delete(s.shownTasks, shownAt, shownAt+1)
+			if len(s.shownTasks) == 0 {
+				s.clearShownLocked()
+			} else if s.shownBuilt {
+				s.shown, s.armed = s.builtTextLocked(), false
+			}
+			cleared = true
 		}
 		if !known || !s.ordered[key] || prev == nil || prev.RunID != cur.RunID {
 			continue
@@ -273,7 +387,8 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 			}
 		}
 		if text := chatResultText(last, t, othersOpen); text != "" {
-			fresh = append(fresh, chatResultLine{run: cur.RunID, task: t.PlanTaskID, text: text, at: time.Now(), state: t.State, commit: t.ResultCommit})
+			built := t.State == marshal.HandedIn && t.DoesNotCompile() == "" && t.BuildNoteLine() == ""
+			fresh = append(fresh, chatResultLine{run: cur.RunID, task: t.PlanTaskID, text: text, at: time.Now(), state: t.State, commit: t.ResultCommit, built: built})
 		}
 	}
 	s.mu.Unlock()

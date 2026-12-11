@@ -70,6 +70,12 @@ func (d taskDetail) lines(now time.Time) []string {
 			checks = append(checks, "$ "+cmd)
 		}
 	}
+	// The task's checks are judged together: a plain hint shows only when a
+	// Marshal-written check is there and none runs code. It is display only
+	// and an owner's check never gets one.
+	if h := app.MarshalChecksHint(t.Checks); h != "" {
+		checks = append(checks, h)
+	}
 	section("Check", checks...)
 	section("Rework asked for", bulletLines(t.OwnerReworkRequirements)...)
 	var where []string

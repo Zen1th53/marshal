@@ -60,6 +60,10 @@ var deniedPrefixes = []string{
 	"MARSHAL_MASTER_", "MARSHAL_OPERATOR_", "AWS_SECRET", "GITHUB_TOKEN", "SSH_PRIVATE", "DOCKER_AUTH",
 }
 
+// NoBytecode keeps Python from writing __pycache__ into the owner's tree. It
+// is an environment value only and widens nothing.
+const NoBytecode = "PYTHONDONTWRITEBYTECODE=1"
+
 // Safe returns the entries of inherited that a host worker may keep, in
 // their original order. extra admits further exact names; it never admits a
 // denied one.
