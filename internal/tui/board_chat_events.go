@@ -99,6 +99,19 @@ func chatTaskWords(t marshal.Task) string {
 		// a could-not-check reason is tool output.
 		return "handed in, but the project did not build before this task either"
 	}
+	if t.State == marshal.HandedIn && t.OwnerCheckOutcome() != "" {
+		// Only when the outcome is known from the run recorded at hand-in; the
+		// words stay as they were otherwise.
+		// Fixed words: the reason of a check line is tool output.
+		switch state, _ := t.CheckStatus(); state {
+		case marshal.OwnerCheckFailed:
+			return "handed in, its check failed, not offered for merge"
+		case marshal.OwnerCheckNotRun:
+			return "built · check not run"
+		case marshal.OwnerCheckPassed:
+			return "built · your check passed"
+		}
+	}
 	return chatTaskStateWords(t.State)
 }
 

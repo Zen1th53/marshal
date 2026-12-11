@@ -445,6 +445,16 @@ func removeStaleIndexLock(path string, now time.Time) (bool, error) {
 	return true, nil
 }
 
+// CheckOutputLimit is the most output of a check that is kept.
+const CheckOutputLimit = maxOutput
+
+// ShellArgs are the arguments that run a check command with /bin/sh: the
+// command is the shell's own script, run as given, with Python told not to
+// write bytecode into the tested tree.
+func ShellArgs(command string) []string {
+	return []string{"-c", "PYTHONDONTWRITEBYTECODE=1; export PYTHONDONTWRITEBYTECODE\n" + command}
+}
+
 // CheckRunner receives the detached checkout and approved command. Runtime
 // composition supplies a sandboxed runner; native sessions retain their runner.
 type CheckRunner func(context.Context, string, string) marshal.CommandRecord
@@ -495,6 +505,7 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 		head, headErr := git(context.WithoutCancel(ctx), checkout, "rev-parse", "HEAD")
 		if err != nil || headErr != nil || len(hostgit.SourceStatusChanges(status)) != 0 || strings.TrimSpace(head) != result {
 			record.ExitCode = -1
+			record.Cut = marshal.CheckCutChangedSource
 			record.Output += "\ncheck changed tested source or its identity"
 		}
 	}()
@@ -513,7 +524,7 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 		defer cancel()
 		return binding.run(checkCtx, checkout, command)
 	}
-	process, err := worker.RunVerification(ctx, checkout, []string{"/bin/sh", "-c", command}, timeout, maxOutput)
+	process, err := worker.RunVerification(ctx, checkout, append([]string{"/bin/sh"}, ShellArgs(command)...), timeout, maxOutput)
 	code := process.ExitCode
 	if err != nil {
 		code = -1
@@ -522,7 +533,14 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 	if err != nil {
 		output += "\ncheck failed: " + err.Error()
 	}
-	return marshal.CommandRecord{Command: command, ExitCode: code, Output: output}
+	cut := ""
+	switch {
+	case process.TimedOut:
+		cut = marshal.CheckCutTimedOut
+	case process.OutputTruncated:
+		cut = marshal.CheckCutOutputTooLarge
+	}
+	return marshal.CommandRecord{Command: command, ExitCode: code, Output: output, Cut: cut}
 }
 
 // capBuffer keeps the first limit bytes written to it and counts the rest.

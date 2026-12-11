@@ -116,6 +116,85 @@ func (t Task) OwnerCheckText() string {
 	return ""
 }
 
+// CheckStatus is how the task's check ended on its current result, for every
+// surface: the state (OwnerCheckPassed, OwnerCheckFailed, OwnerCheckNotRun or
+// OwnerCheckRunning; "" while the task has no hand-in) and, for a failure or a
+// check that did not run, the reason. A task with no check, or one built with
+// --skip-tests, says so as "not run": a missing check is never a pass.
+func (t Task) CheckStatus() (state, reason string) {
+	if t.State != HandedIn && t.State != Accepted {
+		return "", ""
+	}
+	if !slices.ContainsFunc(t.Checks, func(c Check) bool {
+		return strings.TrimSpace(c.Command) != "" && strings.TrimSpace(c.Command) != "true"
+	}) {
+		// An order given without a check carries the stand-in `true`.
+		return OwnerCheckNotRun, "no check set"
+	}
+	if o := t.OwnerCheckOutcome(); o != "" {
+		return o, t.OwnerCheckLine
+	}
+	if t.HandInChecksOmitted {
+		return OwnerCheckNotRun, "checks skipped (--skip-tests)"
+	}
+	return OwnerCheckNotRun, "it did not run on this result"
+}
+
+// CheckLine is the check's outcome as the words every surface uses:
+// "your check passed", "check failed: <first line>" or "check not run:
+// <reason>"; "" while the task has no hand-in.
+func (t Task) CheckLine() string {
+	state, reason := t.CheckStatus()
+	switch state {
+	case OwnerCheckPassed:
+		return "your check passed"
+	case OwnerCheckFailed:
+		return "check failed: " + reason
+	case OwnerCheckNotRun:
+		return "check not run: " + reason
+	case OwnerCheckRunning:
+		return "your check is running"
+	}
+	return ""
+}
+
+// CheckPassed reports that the check ran and passed on the task's result.
+func (t Task) CheckPassed() bool {
+	state, _ := t.CheckStatus()
+	return state == OwnerCheckPassed
+}
+
+// CheckNotPassed reports that the task has a hand-in whose check did not pass:
+// it failed, did not run (or there is none), or is still running.
+func (t Task) CheckNotPassed() bool {
+	state, _ := t.CheckStatus()
+	return state != "" && state != OwnerCheckPassed
+}
+
+// CheckFailedLine is the one line for a hand-in whose check failed: never
+// offered for merge. It is empty when the check did not fail.
+func (t Task) CheckFailedLine() string {
+	if state, _ := t.CheckStatus(); state != OwnerCheckFailed {
+		return ""
+	}
+	return t.PlanTaskID + ": " + t.CheckLine() + " — not offered for merge: " + CheckFailedAction(t.PlanTaskID)
+}
+
+// CheckFailedAction says what the owner does with a hand-in whose check failed.
+func CheckFailedAction(taskID string) string {
+	return "fix it (/marshal build " + taskID + "), change the check (/marshal edit " + taskID + " check …) or drop it"
+}
+
+// CheckMergeNote says what a merge does when the check did not run on the
+// result although the task has one: the merge runs it again and refuses if it
+// fails. It is empty when the check ran or the task has none.
+func (t Task) CheckMergeNote() string {
+	if state, reason := t.CheckStatus(); state != OwnerCheckNotRun || reason == "no check set" {
+		return ""
+	}
+	return "/marshal merge runs the check again and refuses if it fails"
+}
+
 // DoesNotCompileAction says what the owner does with a hand-in that does not
 // compile: it is never offered for merge.
 func DoesNotCompileAction(taskID string) string {

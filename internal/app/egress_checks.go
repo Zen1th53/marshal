@@ -55,13 +55,20 @@ func (r *Runtime) runGovernedCheck(ctx context.Context, parent, taskID, subject,
 	}
 	request.NetworkAllowed, request.EgressSocket, request.BridgeBinary = true, socket, bridge
 	runner := worker.NewObservedSandboxed(worker.New(driver.DefaultCheckTimeout, time.Second, 64<<10), sandbox.NewBwrap(bwrap), request, r.socketObserver(socket))
-	result, err := runner.Run(ctx, adapter.Command{Path: "/bin/sh", Args: []string{"-c", command}})
+	result, err := runner.Run(ctx, adapter.Command{Path: "/bin/sh", Args: driver.ShellArgs(command)})
 	if err != nil {
 		return fail(err)
 	}
 	if err := worker.VerificationResultError(result); err != nil {
 		if sandbox.UnconfinedFallbackAllowed() && !result.TimedOut && !result.Cancelled && !result.OutputTruncated {
 			return fail(err)
+		}
+		// The reason a check was cut off is structured, not read from text.
+		switch {
+		case result.TimedOut:
+			record.Cut = marshal.CheckCutTimedOut
+		case result.OutputTruncated:
+			record.Cut = marshal.CheckCutOutputTooLarge
 		}
 		record.Output = err.Error()
 		return record
@@ -81,9 +88,15 @@ func (r *Runtime) governedHandInCheck(ctx context.Context, req driver.Request, d
 // runCheckUnconfined runs a check on the host after confinement refused it
 // (Marshal build only) and says so in the recorded output and the event log.
 func (r *Runtime) runCheckUnconfined(ctx context.Context, taskID, subject, dir, command string, cause error) marshal.CommandRecord {
-	result, runErr := worker.New(driver.DefaultCheckTimeout, time.Second, 64<<10).Run(ctx, adapter.Command{Path: "/bin/sh", Args: []string{"-c", command}, Dir: dir})
+	result, runErr := worker.New(driver.DefaultCheckTimeout, time.Second, 64<<10).Run(ctx, adapter.Command{Path: "/bin/sh", Args: driver.ShellArgs(command), Dir: dir})
 	r.recordUnconfined(ctx, taskID, subject, cause)
 	record := marshal.CommandRecord{Command: command, ExitCode: result.ExitCode}
+	switch {
+	case result.TimedOut:
+		record.Cut = marshal.CheckCutTimedOut
+	case result.OutputTruncated:
+		record.Cut = marshal.CheckCutOutputTooLarge
+	}
 	record.Output = string(result.Stdout) + string(result.Stderr) + fmt.Sprintf("\nmarshal-evidence: ran unconfined on the host (confinement refused: %v)", cause)
 	if runErr != nil {
 		record.ExitCode = -1

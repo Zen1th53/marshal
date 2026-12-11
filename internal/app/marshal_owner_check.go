@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -59,13 +60,72 @@ func (s *MarshalService) runOwnerCheck(ctx context.Context, runID string, t mars
 		})
 	}
 	record := driver.RunCheck(ctx, s.Repository, commit, command, ownerCheckTimeout)
-	line := firstBuildErrorLine(redactWorkerDiagnostic(record.Output))
-	switch {
-	case record.ExitCode == 0:
+	record.Command = command
+	if record.Cut == "" && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		record.Cut = marshal.CheckCutTimedOut
+	}
+	return classifyCheck(record, ownerCheckTimeout)
+}
+
+// handInCheckOutcome reads how the task's checks ended from the runs the
+// driver already made at hand-in (the observed records), never from a second
+// run: the first check that did not pass decides; all passing is a pass.
+func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (command, state, line string) {
+	if len(t.Checks) == 0 {
+		return "", "", ""
+	}
+	command = t.Checks[len(t.Checks)-1].Command
+	if skipped {
+		return command, marshal.OwnerCheckNotRun, "checks skipped (--skip-tests)"
+	}
+	for _, c := range t.Checks {
+		var record *marshal.CommandRecord
+		for i := len(handin.RuntimeObserved) - 1; i >= 0; i-- {
+			if handin.RuntimeObserved[i].Command == c.Command {
+				record = &handin.RuntimeObserved[i]
+				break
+			}
+		}
+		if record == nil {
+			return c.Command, marshal.OwnerCheckNotRun, "it did not run on this result"
+		}
+		if state, line = classifyCheck(*record, driver.DefaultCheckTimeout); state != marshal.OwnerCheckPassed {
+			return c.Command, state, line
+		}
+	}
+	return command, marshal.OwnerCheckPassed, ""
+}
+
+// classifyCheck turns one check run into the state and the line every surface
+// shows. A check that exited 0 is never anything but a pass; one cut off (the
+// record says so as a structured reason, never by its output text) or whose
+// command was not found did not run; the rest that exit non-zero failed.
+func classifyCheck(record marshal.CommandRecord, limit time.Duration) (string, string) {
+	if record.ExitCode == 0 {
 		return marshal.OwnerCheckPassed, ""
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return marshal.OwnerCheckNotRun, "it did not finish within " + strconv.Itoa(int(ownerCheckTimeout/time.Minute)) + " minutes"
-	case record.CheckCouldNotRun():
+	}
+	switch record.Cut {
+	case marshal.CheckCutTimedOut:
+		if limit > 0 {
+			return marshal.OwnerCheckNotRun, "check timed out after " + strconv.Itoa(int(limit/time.Minute)) + " min"
+		}
+		return marshal.OwnerCheckNotRun, "check timed out"
+	case marshal.CheckCutOutputTooLarge:
+		return marshal.OwnerCheckNotRun, "check output too large (stopped at " + strconv.Itoa(driver.CheckOutputLimit>>10) + " KB)"
+	case marshal.CheckCutChangedSource:
+		// The run overwrote the exit code: it may have exited 0, so it is not
+		// reported as a failure of the code.
+		return marshal.OwnerCheckNotRun, "the check changed the tested source, so its result does not count"
+	}
+	if record.ExitCode == checkNotACommand {
+		if word := checkFirstWord(record.Command); checkWordNotOnPath(word) {
+			return marshal.OwnerCheckNotRun, "'" + word + "' is not a command — give the check as a shell command"
+		}
+		// Inside a script, or after `cd x && tool`: not the first word.
+		return marshal.OwnerCheckNotRun, "a command in it was not found (exit 127)"
+	}
+	line := firstBuildErrorLine(redactWorkerDiagnostic(record.Output))
+	if record.CheckCouldNotRun() {
 		if line == "" {
 			line = "it could not run"
 		}
@@ -75,6 +135,35 @@ func (s *MarshalService) runOwnerCheck(ctx context.Context, runID string, t mars
 		line = "exit " + strconv.Itoa(record.ExitCode)
 	}
 	return marshal.OwnerCheckFailed, line
+}
+
+// checkNotACommand is the exit code a shell gives for a command not found.
+const checkNotACommand = 127
+
+// checkFirstWord is the first word of a check command, past any leading
+// VAR=value assignments.
+func checkFirstWord(command string) string {
+	for _, w := range strings.Fields(command) {
+		if i := strings.IndexByte(w, '='); i > 0 && !strings.ContainsAny(w[:i], "/\"'") {
+			continue
+		}
+		return redactWorkerDiagnostic(w)
+	}
+	return ""
+}
+
+// checkWordNotOnPath reports that the word itself is what is not a command: a
+// plain word that is neither on PATH nor a shell builtin or keyword.
+func checkWordNotOnPath(word string) bool {
+	if word == "" || strings.ContainsAny(word, "/$`\"'(){}<>*?~\\") {
+		return false
+	}
+	switch word {
+	case "cd", "exec", "exit", "export", "set", "source", ".", "eval", "if", "for", "while", "case", "test", "[", "[[", "!", "{", "(", "command", "type", "read", "unset", "alias", "umask", "trap", "wait", "true", "false", ":", "echo", "printf", "pwd":
+		return false
+	}
+	_, err := exec.LookPath(word)
+	return err != nil
 }
 
 // finishOwnerCheck records the outcome under the run's writer lock, only for

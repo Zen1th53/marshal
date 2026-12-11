@@ -307,6 +307,7 @@ Once approved, eligible tasks run in parallel within the global and per-provider
 - **Git Worktree Isolation**: Each task executes in its own dedicated Git worktree on a unique task branch. This ensures agents never conflict or overwrite each other's work while running in parallel.
 - **Scope Enforcement**: Workers are assigned specific files or directories and tasked with fulfilling the acceptance criteria.
 - **Hand-in**: When the worker completes its code edits, it submits a hand-in containing commit digests, modified files, and initial check results.
+- **Task checks**: A task's check is one runnable shell command line, for example `python3 -B app.py | grep -qx 5`; when you describe a check in plain words, the Marshal writes the command form and keeps your words as the task's goal. Marshal itself runs the check when the task is handed in and again when you merge it, and says how it ended on the task card, in the built line and in the chat: **your check passed**; **check failed: `<first line>`**, which is never offered for merge (fix it with `/marshal build`, change the check with `/marshal edit <task> check ...`, or drop the task; a merge you still type runs the check again and is refused while it fails); or **check not run: `<reason>`**, such as no check set, checks skipped (`--skip-tests`), a check that timed out or printed too much, or a command in it that was not found. A check that did not run is not a pass, and the merge runs it again.
 
 ---
 

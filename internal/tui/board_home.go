@@ -220,6 +220,8 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		return what + " — y " + p.label + " · e edits a line", true
 	case p.kind == "manual" && p.manual.broken != "":
 		return what + " — tell the Marshal to send it back or drop it", true
+	case p.kind == "manual" && p.manual.checkFailed != "":
+		return what, true
 	case p.kind == "manual" && p.manual.failed:
 		return what, true
 	case p.label != "":

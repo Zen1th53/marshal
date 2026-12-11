@@ -147,12 +147,16 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 	}
 	if !started {
 		if marshal.ManualSafeguardsOptional {
-			return added + ". Its build is pending and will start when admitted. Its result appears in the Activity and on the Board. " + next + manualChatOnlyNote, nil
+			return added + ". Its build is pending and will start when admitted. Its result appears in the Activity and on the Board. " + next + manualChatOnlyNote + manualCheckFormNote, nil
 		}
-		return added + "; its build is still starting. Its result appears in the Activity and on the Board. " + next + manualChatOnlyNote, nil
+		return added + "; its build is still starting. Its result appears in the Activity and on the Board. " + next + manualChatOnlyNote + manualCheckFormNote, nil
 	}
-	return added + " and a worker is building it now. " + next + manualChatOnlyNote, nil
+	return added + " and a worker is building it now. " + next + manualChatOnlyNote + manualCheckFormNote, nil
 }
+
+// manualCheckFormNote tells the planner, in every order reply, how a task's
+// check is written: Marshal runs it as given, so prose cannot run.
+const manualCheckFormNote = " A task's check is one runnable shell command line (run with sh -c in the task's worktree); Marshal runs it when the task is handed in and again at merge. If the owner gave the check as prose, write the command form for it (for example `python3 -B app.py | grep -qx 5`) and keep the owner's own words as the task's goal text. Prefer forms without |, ; and &&, which a worker cannot run (a ; inside a quoted -c string counts too): `python3 -B -m unittest` or `python3 -B -c \"assert __import__('calc').add(2, 3) == 5\"`."
 
 // manualStageCall names one Manual step for the Marshal and the owner: the
 // Marshal runs it with marshal_proposal_submit, the owner can also type it

@@ -25,6 +25,7 @@ import (
 // word on two points the protocol above it still words the old way: /marshal
 // commands, and where results are told.
 const manualChatCommandsNote = `Chat commands and results (this overrides any earlier line that says otherwise):
+- A task's check is stored as one runnable shell command line (Marshal runs it with sh -c, as written, in the task's worktree, when the task is handed in and again at merge). When the owner gives a check in prose, write the command form for it (for example python3 -B app.py | grep -qx 5) and keep the owner's own words as the task's goal text. Prefer forms without |, ; and && (a worker cannot run those; a ; inside a quoted -c string counts too): python3 -B -m unittest, or python3 -B -c "assert __import__('calc').add(2, 3) == 5". The built line says whether the check ran: "your check passed", "check failed: <first line>" (never offered for merge) or "check not run: <reason>".
 - The owner can type /marshal commands (/marshal merge <task>, /marshal build <task>, /marshal return <task> <reason>, /marshal review <task>, /marshal check, /marshal close and the rest) in this chat: the line runs as the Board command. Never tell him to go to the Board to type one; tell him the command to type in this chat.
 - When a task the owner ordered in this chat is built, fails or is merged, MARSHAL posts one short result line itself: the docked chat shows it as a note in its transcript; the terminal chat shows it in the MARSHAL CHAT strip above the chat (the latest line, replaced by the next, gone when he types; tasks built and waiting are named together in one line, with one /marshal merge command per task since a merge takes one task), and the Board shows it in Activity. Nothing is typed into the chat. Tell him the line appears there, not in the chat's own text. Do not repeat it and do not tell him that results will not appear or that he must ask you. When he asks how a task went, call marshal_status or task_get and answer from it; marshal_status also hands you these lines.
 `
@@ -101,7 +102,8 @@ func builtStripText(ids []string) string {
 	if len(ids) == 1 {
 		id := ids[0]
 		return strings.Join([]string{
-			fmt.Sprintf("Task %s is built. Merge it with /marshal merge %s.", id, id),
+			fmt.Sprintf("Task %s is built · your check passed. Merge it with /marshal merge %s.", id, id),
+			fmt.Sprintf("%s is built · your check passed: /marshal merge %s", id, id),
 			fmt.Sprintf("%s is built: /marshal merge %s", id, id),
 		}, chatResultFormSep)
 	}
@@ -111,12 +113,14 @@ func builtStripText(ids []string) string {
 		cmds[i] = "/marshal merge " + id
 	}
 	all := strings.Join(cmds, ", then ")
-	count := fmt.Sprintf("%d tasks built: ", len(ids))
+	// The short command shows /marshal merge once and the later tasks by id, so
+	// every task is still named.
+	short := cmds[0] + ", then " + strings.Join(ids[1:], ", then ")
 	return strings.Join([]string{
 		fmt.Sprintf("%s are built. Merge them one at a time: %s.", names, all),
-		fmt.Sprintf("%s are built: %s", names, all),
-		count + all,
-		fmt.Sprintf("%s%s, then %d more", count, cmds[0], len(ids)-1),
+		fmt.Sprintf("%s are built: %s", names, short),
+		fmt.Sprintf("%s built: %s", names, short),
+		"built: " + short,
 	}, chatResultFormSep)
 }
 
@@ -151,7 +155,7 @@ func (w *Workspace) setChatResultFor(line chatResultLine) {
 	if line.built {
 		if p := w.marshalPanel(); p != nil && p.RunID == line.run {
 			for _, t := range p.run.Tasks {
-				if t.State == marshal.HandedIn && t.DoesNotCompile() == "" && t.BuildNoteLine() == "" {
+				if t.State == marshal.HandedIn && t.DoesNotCompile() == "" && t.BuildNoteLine() == "" && t.CheckPassed() {
 					pending = append(pending, chatShownTask{task: t.PlanTaskID, state: t.State, commit: t.ResultCommit})
 				}
 			}
@@ -267,7 +271,19 @@ func chatResultText(old chatSeen, t marshal.Task, othersOpen bool) string {
 			// either): it is not plainly "built".
 			return fmt.Sprintf("Task %s is handed in, but %s. Merge it with /marshal merge %s only if you accept that.", id, note, id)
 		}
-		return fmt.Sprintf("Task %s is built. Merge it with /marshal merge %s.", id, id)
+		if t.CheckFailedLine() != "" {
+			// A failed check is never offered for merge.
+			return t.CheckFailedLine()
+		}
+		if t.CheckNotPassed() {
+			// No check, or one that did not run: built, but it says so.
+			text := fmt.Sprintf("Task %s is built · %s. Merge it with /marshal merge %s", id, t.CheckLine(), id)
+			if note := t.CheckMergeNote(); note != "" {
+				text += " (" + note + ")"
+			}
+			return text + "."
+		}
+		return fmt.Sprintf("Task %s is built · your check passed. Merge it with /marshal merge %s.", id, id)
 	case marshal.Merged:
 		if old.state != marshal.Merged {
 			if othersOpen {
@@ -387,7 +403,7 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 			}
 		}
 		if text := chatResultText(last, t, othersOpen); text != "" {
-			built := t.State == marshal.HandedIn && t.DoesNotCompile() == "" && t.BuildNoteLine() == ""
+			built := t.State == marshal.HandedIn && t.DoesNotCompile() == "" && t.BuildNoteLine() == "" && t.CheckPassed()
 			fresh = append(fresh, chatResultLine{run: cur.RunID, task: t.PlanTaskID, text: text, at: time.Now(), state: t.State, commit: t.ResultCommit, built: built})
 		}
 	}

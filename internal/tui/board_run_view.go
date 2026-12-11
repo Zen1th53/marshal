@@ -528,8 +528,8 @@ func taskState(t vm.Task) (st model.TaskState, word, extra string) {
 	case "cancelled", "dropped":
 		return model.TaskCancelled, t.State, ""
 	case "waiting":
-		if t.Note == doesNotCompileWord {
-			return "needs", doesNotCompileWord, ""
+		if t.Note == doesNotCompileWord || t.Note == checkFailedWord {
+			return "needs", t.Note, ""
 		}
 		if strings.HasPrefix(t.Note, "stuck") {
 			return "needs", "needs you", ""
@@ -1275,7 +1275,7 @@ func (v boardVisual) homeTasks(b vm.Board) []string {
 		if extra != "" {
 			s += " " + v.fg("waiting", v.uniOr("▲", "^")+" "+extra)
 		}
-		if t.Note == doesNotCompileWord {
+		if t.Note == doesNotCompileWord || t.Note == checkFailedWord {
 			// The word says it whole: no "(owner)" after it.
 		} else if t.Waiting != nil {
 			s += " " + v.fg("dim", "("+firstSet(t.Waiting.Code, t.Waiting.Label)+")")
@@ -1521,11 +1521,11 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 			return ""
 		}
 		t := b.Tasks[i]
-		broken := t.State == "waiting" && t.Note == doesNotCompileWord
+		broken := t.State == "waiting" && (t.Note == doesNotCompileWord || t.Note == checkFailedWord)
 		if broken {
-			// The list's own words: it does not compile, so it is not
-			// waiting, not in review and not built.
-			lines = append(lines, "Task "+joinDot(t.ID, doesNotCompileWord))
+			// The list's own words: it does not compile (or its check
+			// failed), so it is not waiting, not in review and not built.
+			lines = append(lines, "Task "+joinDot(t.ID, t.Note))
 		} else {
 			lines = append(lines, "Task "+joinDot(t.ID, t.State))
 		}

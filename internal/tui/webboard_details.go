@@ -165,6 +165,10 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 		if hint := app.MarshalChecksHint(t.Checks); hint != "" {
 			e.Checks = append(e.Checks, hint)
 		}
+		if line := t.CheckLine(); line != "" {
+			// How the task's check ended when Marshal ran it on the result.
+			e.Checks = append(e.Checks, "Marshal: "+w.webSecret(line))
+		}
 		tasks = append(tasks, e)
 	}
 	return tasks
