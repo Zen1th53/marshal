@@ -47,5 +47,9 @@ func (w *Workspace) marshalContinuityBriefing(root, brief string) string {
 	if !strings.Contains(brief, app.MarshalGoalHandoffHeader) {
 		handoff = w.marshalGoalHandoffBlock(root)
 	}
-	return w.appendProjectKnowledge(root, appendMarshalIntake(root, brief)+scan+handoff)
+	states := ""
+	if !strings.Contains(brief, taskStatesHeader) {
+		states = w.taskStatesBlock()
+	}
+	return w.appendProjectKnowledge(root, appendMarshalIntake(root, brief)+scan+handoff+states)
 }

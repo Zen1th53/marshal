@@ -299,7 +299,34 @@ func (s *MarshalService) mergeConflicts(ctx context.Context, head, result string
 const (
 	mergeCheckRefused = "merge refused: approved check "
 	mergeCheckOnHead  = " on the merge candidate:"
+	// mergeCheckNotRunWord follows mergeCheckRefused when the check did not
+	// run at the merge (not a failure of the code).
+	mergeCheckNotRunWord = "not run: "
 )
+
+// MergeRefusalKind says why a merge was refused, for the surfaces that show it.
+type MergeRefusalKind string
+
+const (
+	MergeRefusedOther       MergeRefusalKind = ""
+	MergeRefusedCheckFailed MergeRefusalKind = "check_failed"
+	MergeRefusedCheckNotRun MergeRefusalKind = "check_not_run"
+)
+
+// mergeRefusalKind reads the kind of a refusal made by checkMergeCandidate.
+func mergeRefusalKind(refusal string) MergeRefusalKind {
+	check, ok := strings.CutPrefix(refusal, mergeCheckRefused)
+	if !ok {
+		return MergeRefusedOther
+	}
+	if strings.HasPrefix(check, mergeCheckNotRunWord) {
+		return MergeRefusedCheckNotRun
+	}
+	if strings.Contains(check, mergeCheckOnHead) {
+		return MergeRefusedCheckFailed
+	}
+	return MergeRefusedOther
+}
 
 // MergeRefusedError preserves the accepted hand-in and its review when a
 // check fails before publication.
@@ -307,6 +334,31 @@ type MergeRefusedError struct {
 	TaskID string
 	// Reason is the whole refusal, with the output of a failed check.
 	Reason string
+	// Kind is why the merge was refused.
+	Kind MergeRefusalKind
+}
+
+// OneLine is the refusal on one line for the chat strip: the task, that it
+// was not merged, and the line of the check's output that names the cause.
+func (e *MergeRefusedError) OneLine() string {
+	prefix := e.TaskID + " not merged: "
+	check, _ := strings.CutPrefix(e.Reason, mergeCheckRefused)
+	switch e.Kind {
+	case MergeRefusedCheckNotRun:
+		output := strings.TrimSpace(redactWorkerDiagnostic(strings.TrimPrefix(check, mergeCheckNotRunWord)))
+		if output == "" {
+			output = "it could not run"
+		}
+		return prefix + "check not run: " + manualOneLine(strings.TrimSuffix(output, "."))
+	case MergeRefusedCheckFailed:
+		_, output, _ := strings.Cut(check, mergeCheckOnHead)
+		line := checkReasonLine(strings.TrimSpace(redactWorkerDiagnostic(output)))
+		if line == "" {
+			return prefix + "its check failed"
+		}
+		return prefix + "its check failed: " + line
+	}
+	return prefix + manualOneLine(plainMergeRefusal(e.Reason))
 }
 
 func (e *MergeRefusedError) Error() string {
@@ -315,6 +367,14 @@ func (e *MergeRefusedError) Error() string {
 
 // checkMergeCandidate runs the task's current checks on the staged candidate.
 func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, t marshal.Task, in *marshal.MergeIntent) (string, error) {
+	if request, _ := ctx.Value(activeManualAttemptKey{}).(string); request != "" && len(t.Checks) > 0 && s.Store != nil {
+		// The Board's Activity says the merge waits on the check; the stop
+		// reaches the check through the attempt's context.
+		_ = s.Store.SetManualAttemptPhase(ctx, s.ProjectID, request, "running your check")
+		defer func() {
+			_ = s.Store.SetManualAttemptPhase(context.WithoutCancel(ctx), s.ProjectID, request, "integrating hand-in")
+		}()
+	}
 	for _, c := range t.Checks {
 		checkCtx := ctx
 		if t.Mode == marshal.Governed {
@@ -327,7 +387,18 @@ func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, 
 			})
 		}
 		// The check runs in its own detached checkout of the candidate.
-		if record := driver.RunCheck(checkCtx, s.Repository, in.Candidate, c.Command, ownerCheckTimeout); record.ExitCode != 0 {
+		if record := driver.RunCheck(checkCtx, s.Repository, in.Candidate, c.Command, driver.DefaultCheckTimeout); record.ExitCode != 0 {
+			if ctx.Err() != nil {
+				// The owner stopped the merge (or its time ran out): not a failed check.
+				return "", ctx.Err()
+			}
+			if record.Command == "" {
+				record.Command = c.Command
+			}
+			if state, line := classifyCheck(record, driver.DefaultCheckTimeout); state == marshal.OwnerCheckNotRun {
+				// Said as the build says it: it did not run, it did not fail.
+				return mergeCheckRefused + mergeCheckNotRunWord + line, nil
+			}
 			return fmt.Sprintf("%s%s failed (exit %d)%s %s", mergeCheckRefused, redactWorkerDiagnostic(c.Command), record.ExitCode, mergeCheckOnHead, strings.TrimSpace(redactWorkerDiagnostic(record.Output))), nil
 		}
 	}

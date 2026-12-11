@@ -36,6 +36,9 @@ const chatResultWait = 10 * time.Minute
 // chatResultPoll is how often a waiting line looks at the chat input again.
 const chatResultPoll = 2 * time.Second
 
+// chatMergeRefusedState marks the strip's entry for a refused merge.
+const chatMergeRefusedState marshal.TaskState = "merge-refused"
+
 // chatResultLine is one result line waiting to be posted.
 type chatResultLine struct {
 	run  string
@@ -44,6 +47,10 @@ type chatResultLine struct {
 	at   time.Time
 	// failed marks a failed build, which the event feed does not carry yet.
 	failed bool
+	// refused marks a merge the check refused: its line stays while the hand-in
+	// stands, and the planner already has the refusal from the Board command's
+	// feed line.
+	refused bool
 	// built marks the plain "built, merge it" line: in the strip it is joined
 	// with the other built tasks waiting.
 	built bool
@@ -51,6 +58,9 @@ type chatResultLine struct {
 	// until the poster looks the task up.
 	state  marshal.TaskState
 	commit string
+	// check is how the check ended (marshal.Task.CheckLine, "" when unknown) and
+	// note what a merge does about a check that did not run.
+	check, note string
 }
 
 // chatSeen is what was last seen of one task: its state and hand-in.
@@ -66,6 +76,9 @@ type chatResultState struct {
 	mu      sync.Mutex
 	ordered map[string]bool     // run and task of an order given in the chat
 	seen    map[string]chatSeen // run and task to what was last seen
+	// recheck holds a task taken off the strip while its check ran, with its
+	// result commit: it is named again when the check ends.
+	recheck map[string]string
 	waiting []chatResultLine
 	running bool
 	// shown is the latest result line in the chat pane's strip; armed is set
@@ -88,6 +101,9 @@ type chatShownTask struct {
 	task   string
 	state  marshal.TaskState
 	commit string
+	// check is how the check ended (marshal.Task.CheckLine, "" when unknown) and
+	// note what a merge does about a check that did not run.
+	check, note string
 }
 
 // chatResultFormSep separates the forms of one strip line, longest first; the
@@ -98,16 +114,59 @@ const chatResultFormSep = "\x1f"
 // as its forms joined by chatResultFormSep. /marshal merge takes one task, so
 // several are merged one command after another. Every form names the tasks
 // as built and keeps each command it shows whole.
-func builtStripText(ids []string) string {
+func builtStripText(tasks []chatShownTask) string {
+	ids := make([]string, len(tasks))
+	for i, e := range tasks {
+		ids[i] = e.task
+	}
 	if len(ids) == 1 {
-		id := ids[0]
+		id, e := ids[0], tasks[0]
+		switch {
+		case chatCheckNotRun(e.check):
+			text := fmt.Sprintf("Task %s is built · %s. Merge it with /marshal merge %s", id, e.check, id)
+			if e.note != "" {
+				text += " (" + e.note + ")"
+			}
+			return strings.Join([]string{
+				text + ".",
+				fmt.Sprintf("%s is built · %s: /marshal merge %s", id, e.check, id),
+				fmt.Sprintf("%s is built · check not run: /marshal merge %s", id, id),
+			}, chatResultFormSep)
+		case e.check == "":
+			// An outcome that was never recorded: nothing is said about the check.
+			return strings.Join([]string{
+				fmt.Sprintf("Task %s is built. Merge it with /marshal merge %s.", id, id),
+				fmt.Sprintf("%s is built: /marshal merge %s", id, id),
+			}, chatResultFormSep)
+		}
 		return strings.Join([]string{
 			fmt.Sprintf("Task %s is built · your check passed. Merge it with /marshal merge %s.", id, id),
 			fmt.Sprintf("%s is built · your check passed: /marshal merge %s", id, id),
 			fmt.Sprintf("%s is built: /marshal merge %s", id, id),
 		}, chatResultFormSep)
 	}
+	// Tasks whose check did not run are named with that, so none reads as passed.
+	var full, brief []string
+	for _, e := range tasks {
+		if chatCheckNotRun(e.check) {
+			full = append(full, e.task+" "+e.check)
+			brief = append(brief, e.task+" check not run")
+		}
+	}
 	names := strings.Join(ids[:len(ids)-1], ", ") + " and " + ids[len(ids)-1]
+	if len(full) > 0 {
+		cmds := make([]string, len(ids))
+		for i, id := range ids {
+			cmds[i] = "/marshal merge " + id
+		}
+		short := cmds[0] + ", then " + strings.Join(ids[1:], ", then ")
+		return strings.Join([]string{
+			fmt.Sprintf("%s are built · %s. Merge them one at a time: %s.", names, strings.Join(full, "; "), strings.Join(cmds, ", then ")),
+			fmt.Sprintf("%s are built · %s: %s", names, strings.Join(brief, "; "), short),
+			fmt.Sprintf("%s built · %s: %s", names, strings.Join(brief, "; "), short),
+			fmt.Sprintf("built · %s: %s", strings.Join(brief, "; "), short),
+		}, chatResultFormSep)
+	}
 	cmds := make([]string, len(ids))
 	for i, id := range ids {
 		cmds[i] = "/marshal merge " + id
@@ -124,6 +183,24 @@ func builtStripText(ids []string) string {
 	}, chatResultFormSep)
 }
 
+// chatCheckNotRun reports that a check line says the check did not run.
+func chatCheckNotRun(check string) bool { return strings.HasPrefix(check, "check not run") }
+
+// chatBuilt reports that the task is built and waiting for a merge: handed in,
+// compiling, with no build note, and a check that passed, did not run or was
+// never recorded. A failed or still running check is not "built".
+func chatBuilt(t marshal.Task) bool {
+	if t.State != marshal.HandedIn || t.DoesNotCompile() != "" || t.BuildNoteLine() != "" {
+		return false
+	}
+	if t.CheckMergeRefusedLine() != "" {
+		// A merge refuses it: never offered, like a failed check.
+		return false
+	}
+	state, _ := t.CheckStatus()
+	return state == "" || state == marshal.OwnerCheckPassed || state == marshal.OwnerCheckNotRun
+}
+
 // clearShownLocked empties the strip's line; the caller holds s.mu.
 func (s *chatResultState) clearShownLocked() {
 	s.shown, s.armed = "", false
@@ -134,7 +211,16 @@ func (s *chatResultState) clearShownLocked() {
 // A built line joins the built tasks already shown for the same run.
 func (w *Workspace) setChatResultFor(line chatResultLine) {
 	state, commit := line.state, line.commit
-	if line.failed {
+	if line.refused {
+		state, commit = chatMergeRefusedState, ""
+		if p := w.marshalPanel(); p != nil && p.RunID == line.run {
+			for _, t := range p.run.Tasks {
+				if t.PlanTaskID == line.task {
+					commit = t.ResultCommit
+				}
+			}
+		}
+	} else if line.failed {
 		// A failed build's line stays until the task is built again or ends:
 		// the panel shown when it posts may still be the build's own state.
 		state, commit = "failed-build", ""
@@ -148,15 +234,15 @@ func (w *Workspace) setChatResultFor(line chatResultLine) {
 		}
 	}
 	s := &w.chatResults
-	entry := chatShownTask{task: line.task, state: state, commit: commit}
+	entry := chatShownTask{task: line.task, state: state, commit: commit, check: line.check, note: line.note}
 	// Every chat-ordered task of the run that is built and still waiting, even
 	// when its own line was cleared when the owner typed.
 	var pending []chatShownTask
 	if line.built {
 		if p := w.marshalPanel(); p != nil && p.RunID == line.run {
 			for _, t := range p.run.Tasks {
-				if t.State == marshal.HandedIn && t.DoesNotCompile() == "" && t.BuildNoteLine() == "" && t.CheckPassed() {
-					pending = append(pending, chatShownTask{task: t.PlanTaskID, state: t.State, commit: t.ResultCommit})
+				if chatBuilt(t) {
+					pending = append(pending, chatShownTask{task: t.PlanTaskID, state: t.State, commit: t.ResultCommit, check: t.CheckLine(), note: t.CheckMergeNote()})
 				}
 			}
 		}
@@ -192,12 +278,9 @@ func (w *Workspace) setChatResultFor(line chatResultLine) {
 
 // builtTextLocked is the line for the built tasks shown; the caller holds s.mu.
 func (s *chatResultState) builtTextLocked() string {
-	ids := make([]string, len(s.shownTasks))
-	for i, e := range s.shownTasks {
-		ids[i] = e.task
-	}
-	slices.Sort(ids)
-	return builtStripText(ids)
+	tasks := slices.Clone(s.shownTasks)
+	slices.SortFunc(tasks, func(a, b chatShownTask) int { return strings.Compare(a.task, b.task) })
+	return builtStripText(tasks)
 }
 
 // chatResultShown is the line the chat pane's strip shows now.
@@ -266,7 +349,7 @@ func chatResultText(old chatSeen, t marshal.Task, othersOpen bool) string {
 			// Marshal's own compile gate refused it: never "built, merge it".
 			return fmt.Sprintf("Task %s was handed in but does not compile; it is not offered for merge. Next: %s.", id, marshal.DoesNotCompileAction(id))
 		}
-		if note := t.BuildNoteLine(); note != "" {
+		if note := t.BuildNoteLine(); note != "" && t.CheckMergeRefusedLine() == "" {
 			// The gate could not clear it (or the project did not build before
 			// either): it is not plainly "built".
 			return fmt.Sprintf("Task %s is handed in, but %s. Merge it with /marshal merge %s only if you accept that.", id, note, id)
@@ -274,6 +357,10 @@ func chatResultText(old chatSeen, t marshal.Task, othersOpen bool) string {
 		if t.CheckFailedLine() != "" {
 			// A failed check is never offered for merge.
 			return t.CheckFailedLine()
+		}
+		if t.CheckMergeRefusedLine() != "" {
+			// A check that cannot run is refused at merge: not "merge it".
+			return t.CheckMergeRefusedLine()
 		}
 		if t.CheckNotPassed() {
 			// No check, or one that did not run: built, but it says so.
@@ -283,7 +370,11 @@ func chatResultText(old chatSeen, t marshal.Task, othersOpen bool) string {
 			}
 			return text + "."
 		}
-		return fmt.Sprintf("Task %s is built · your check passed. Merge it with /marshal merge %s.", id, id)
+		if t.CheckPassed() {
+			return fmt.Sprintf("Task %s is built · your check passed. Merge it with /marshal merge %s.", id, id)
+		}
+		// An outcome that was never recorded: nothing is said about the check.
+		return fmt.Sprintf("Task %s is built. Merge it with /marshal merge %s.", id, id)
 	case marshal.Merged:
 		if old.state != marshal.Merged {
 			if othersOpen {
@@ -365,6 +456,11 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 			shownEntry = s.shownTasks[shownAt]
 		}
 		stale := t.ResultCommit != shownEntry.commit || t.State != shownEntry.state && !(shownEntry.state == marshal.HandedIn && t.State == marshal.Accepted)
+		if shownEntry.state == chatMergeRefusedState {
+			// A refused merge leaves the hand-in as it was: its line stays until
+			// the hand-in changes or the task is merged, sent back or dropped.
+			stale = t.ResultCommit != shownEntry.commit || t.State != marshal.HandedIn && t.State != marshal.Accepted
+		}
 		if shownEntry.state == "failed-build" {
 			// Clear a failed build's line only when the task is built again
 			// or reaches a result, merge or drop.
@@ -377,6 +473,24 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 				stale = false
 			}
 		}
+		if shownAt >= 0 && !stale && s.shownBuilt {
+			// The check's outcome on the same hand-in moved: a failed or running
+			// check leaves the line, any other outcome is refreshed.
+			if st, _ := t.CheckStatus(); st == marshal.OwnerCheckFailed || st == marshal.OwnerCheckRunning || t.CheckMergeRefusedLine() != "" {
+				stale = true
+				if st == marshal.OwnerCheckRunning {
+					// Put the task back with its new outcome when the check ends.
+					if s.recheck == nil {
+						s.recheck = map[string]string{}
+					}
+					s.recheck[key] = t.ResultCommit
+				}
+			} else if cl := t.CheckLine(); cl != shownEntry.check {
+				s.shownTasks[shownAt].check, s.shownTasks[shownAt].note = cl, t.CheckMergeNote()
+				s.shown, s.armed = s.builtTextLocked(), false
+				cleared = true
+			}
+		}
 		if shownAt >= 0 && stale {
 			// A later rebuild, merge or drop of the task: the line is no longer
 			// true of it. The other built tasks stay in the line.
@@ -387,6 +501,33 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 				s.shown, s.armed = s.builtTextLocked(), false
 			}
 			cleared = true
+		}
+		if rc, waiting := s.recheck[key]; waiting {
+			st, _ := t.CheckStatus()
+			switch {
+			case t.State != marshal.HandedIn || t.ResultCommit != rc:
+				delete(s.recheck, key)
+			case st == marshal.OwnerCheckRunning:
+			case chatBuilt(t):
+				// The check ended and the task is still built: name it again.
+				delete(s.recheck, key)
+				// Back into the strip directly (no second chat line), with the
+				// outcome the check ended with.
+				entry := chatShownTask{task: t.PlanTaskID, state: t.State, commit: t.ResultCommit, check: t.CheckLine(), note: t.CheckMergeNote()}
+				if s.shown != "" && s.shownBuilt && s.shownRun == cur.RunID {
+					if j := slices.IndexFunc(s.shownTasks, func(o chatShownTask) bool { return o.task == entry.task }); j >= 0 {
+						s.shownTasks[j] = entry
+					} else {
+						s.shownTasks = append(s.shownTasks, entry)
+					}
+				} else {
+					s.shownTasks, s.shownBuilt, s.shownRun = []chatShownTask{entry}, true, cur.RunID
+				}
+				s.shown, s.armed = s.builtTextLocked(), false
+				cleared = true
+			default:
+				delete(s.recheck, key)
+			}
 		}
 		if !known || !s.ordered[key] || prev == nil || prev.RunID != cur.RunID {
 			continue
@@ -403,8 +544,8 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 			}
 		}
 		if text := chatResultText(last, t, othersOpen); text != "" {
-			built := t.State == marshal.HandedIn && t.DoesNotCompile() == "" && t.BuildNoteLine() == "" && t.CheckPassed()
-			fresh = append(fresh, chatResultLine{run: cur.RunID, task: t.PlanTaskID, text: text, at: time.Now(), state: t.State, commit: t.ResultCommit, built: built})
+			built := chatBuilt(t)
+			fresh = append(fresh, chatResultLine{run: cur.RunID, task: t.PlanTaskID, text: text, at: time.Now(), state: t.State, commit: t.ResultCommit, built: built, check: t.CheckLine(), note: t.CheckMergeNote()})
 		}
 	}
 	s.mu.Unlock()
@@ -478,7 +619,7 @@ func (w *Workspace) postChatResult(line chatResultLine) bool {
 		// the chat pane (its title), never into the CLI.
 		w.setChatResultFor(line)
 	}
-	if line.failed {
+	if line.failed && !line.refused {
 		// Built and merged changes are already in the event feed
 		// (taskChangeFeed); the planner reads a failure there too.
 		w.recordChatEvents(line.text)

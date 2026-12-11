@@ -1341,6 +1341,9 @@ func flowTasks(in flowIn) []vm.Task {
 		} else if (t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted) && slices.ContainsFunc(manualCheckFailedTasks(in.run), func(rt marshal.Task) bool { return rt.PlanTaskID == t.ID }) {
 			// Its check failed: not built, not offered for merge.
 			row.State, row.Note = "waiting", checkFailedWord
+			if slices.ContainsFunc(in.run.Tasks, func(rt marshal.Task) bool { return rt.PlanTaskID == t.ID && rt.CheckMergeRefusedLine() != "" }) {
+				row.Note = checkNotRunWord
+			}
 		}
 		if row.State == "building" {
 			row.Provider = laneWait(b, t.ID)
@@ -1490,18 +1493,29 @@ func flowActivity(in flowIn) []vm.Event {
 // saved by an older build) claims nothing.
 func acceptedChecksDetail(e events.Event) string {
 	checks, stamped := e.Data[app.AcceptedChecksKey].(string)
+	reason, _ := e.Data[app.AcceptedChecksReasonKey].(string)
+	detail := ""
 	switch {
 	case checks == app.AcceptedChecksPassed:
-		return "checks passed"
+		detail = "your check passed"
 	case checks == app.AcceptedChecksFailed:
-		return "its check failed"
-	case stamped:
-		if reason, _ := e.Data[app.AcceptedChecksReasonKey].(string); reason != "" {
-			return "its check did not run (" + reason + ")"
+		detail = "check failed"
+		if reason != "" {
+			detail += ": " + reason
 		}
-		return "its check did not run"
+	case stamped:
+		detail = "check not run"
+		if reason != "" {
+			detail += ": " + reason
+		}
+	default:
+		return ""
 	}
-	return ""
+	// The worker's own attempt is only a secondary note.
+	if note, _ := e.Data[app.AcceptedWorkerNoteKey].(string); note != "" {
+		detail += " (" + note + ")"
+	}
+	return detail
 }
 
 // activityEvent is one run state change as an Activity row.

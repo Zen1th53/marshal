@@ -1651,7 +1651,15 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 		// In Auto the Marshal chat is told when the run starts and when it
 		// pauses and why (marshal_run_notices.go).
 		w.noteRunMoved(prev, p)
-		w.recordChatFeed(taskChangeFeed(prev, p)...)
+		changes := taskChangeFeed(prev, p)
+		if len(changes) > 0 || prev != nil && prev.RunID == p.RunID && (prev.run.State != p.run.State || prev.run.DeliveryKind != p.run.DeliveryKind) {
+			// The planner gets every task's state whenever one changes, through
+			// the same hidden feed marshal_status reads, never typed into the chat.
+			if states := taskStatesText(p); states != "" {
+				changes = append(changes, feedLine{Text: "Task states now: " + states + "."})
+			}
+		}
+		w.recordChatFeed(changes...)
 		w.setMarshalPanel(p)
 		w.clearMootAsk(prev, p)
 		w.retireSupersededCards(prev, p)

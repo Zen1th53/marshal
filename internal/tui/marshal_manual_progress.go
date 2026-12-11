@@ -199,6 +199,13 @@ func (w *Workspace) manualBuildRunning(runID string) bool {
 	return false
 }
 
+// manualMergeRunning reports whether a merge of runID runs in this process.
+func (w *Workspace) manualMergeRunning(runID string) bool {
+	w.manualBuildsMu.Lock()
+	defer w.manualBuildsMu.Unlock()
+	return w.manualMerging[runID] > 0
+}
+
 // manualStageMark is a Manual planning stage in flight in this process.
 type manualStageMark struct {
 	stage  string

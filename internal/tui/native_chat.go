@@ -1285,6 +1285,12 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 	if !w.nativeChatShown() || !w.nativeChatFocused() {
 		return false
 	}
+	if (event.Type == KeyEsc || event.Type == KeyF11) && w.boardVisible() && w.boardAnswerText() != "" {
+		// An open ANSWER popup closes first, as the chat's own focus would
+		// otherwise swallow the key and leave the popup over the Board.
+		w.closeBoardAnswer()
+		return true
+	}
 	w.chat.mu.Lock()
 	v := &w.chat.view
 	tr := w.chat.tr

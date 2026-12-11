@@ -31,10 +31,22 @@ func HandInNote(task Task, h HandIn) string {
 			}
 		}
 		if len(missing) > 0 {
-			notes = append(notes, "the worker did not run its check: "+strings.Join(missing, "; "))
+			notes = append(notes, "the worker did not run the check itself: "+strings.Join(missing, "; "))
 		}
 	}
 	return strings.Join(notes, "; ")
+}
+
+// WorkerDenialReason is why a worker's CLI would not run its check, in words
+// for a secondary note: "not allowed (it contains ';')" when the command has
+// a shell operator a worker cannot run, "not allowed" otherwise.
+func WorkerDenialReason(_, command string) string {
+	for _, op := range []string{";", "&&", "||", "|", "$(", "`"} {
+		if strings.Contains(command, op) {
+			return "not allowed (it contains '" + op + "')"
+		}
+	}
+	return "not allowed"
 }
 
 // AffectingDenials are the recorded denials worth showing: all of them when

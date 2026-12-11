@@ -148,6 +148,39 @@ type manualTurn struct {
 
 // ask is the From-you line for the step.
 func (t *manualTurn) ask() string {
+	line := t.askFull()
+	if VisibleLen(line) <= askCells || t.checkLine == "" {
+		return line
+	}
+	// Too long for the From-you cut, which would drop the merge command: say
+	// the merge note shorter, then cut the check's reason, so the command stays.
+	c := *t
+	if c.checkNote != "" {
+		c.checkNote = "merge runs it again"
+	}
+	line = c.askFull()
+	if VisibleLen(line) > askCells {
+		c.checkNote = ""
+		line = c.askFull()
+	}
+	const notRun = "check not run: "
+	if over := VisibleLen(line) - askCells; over > 0 && strings.HasPrefix(c.checkLine, notRun) {
+		// Cut only the reason after "check not run: "; the outcome words stay.
+		// When the whole reason is too short to make it fit, leave the line.
+		reason := c.checkLine[len(notRun):]
+		if keep := VisibleLen(reason) - over; keep >= 2 {
+			c.checkLine = notRun + Truncate(reason, keep)
+			line = c.askFull()
+		} else {
+			// The reason cannot be cut enough: leave the line as it was.
+			line = t.askFull()
+		}
+	}
+	return line
+}
+
+// askFull is the ask with the check outcome in full.
+func (t *manualTurn) askFull() string {
 	line := t.askBase()
 	if t.buildNote != "" && t.broken == "" {
 		line += "; " + t.buildNote
@@ -286,7 +319,7 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	if run.Pause != nil && !identityPause || v.board.Run.UserPaused || v.liveLanes() > 0 {
 		return nil
 	}
-	if w.manualBuildRunning(runID) || w.manualStage.Load() != nil {
+	if w.manualBuildRunning(runID) || w.manualStage.Load() != nil || w.manualMergeRunning(runID) {
 		return nil
 	}
 	if m := w.marshalLive.Load(); m != nil && (m.running.Load() || m.hostRunning.Load()) {
@@ -377,7 +410,7 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 			if t.PlanTaskID == turn.task {
 				turn.broken, turn.buildNote = t.DoesNotCompile(), t.BuildNoteLine()
 				if turn.broken == "" {
-					turn.checkFailed = t.CheckFailedLine()
+					turn.checkFailed = firstSet(t.CheckFailedLine(), t.CheckMergeRefusedLine())
 					if turn.checkFailed == "" {
 						turn.checkLine, turn.checkNote = t.CheckLine(), t.CheckMergeNote()
 					}
@@ -613,6 +646,10 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 			if rt.PlanTaskID == t.ID && rt.DoesNotCompile() != "" {
 				return &vm.Waiting{Code: vm.WaitOwner, Label: rt.DoesNotCompile() + ": " + marshal.DoesNotCompileAction(t.ID), Source: "run"}
 			}
+			if rt.PlanTaskID == t.ID && rt.CheckMergeRefusedLine() != "" {
+				// A check that cannot run is refused at merge: not "merge it".
+				return &vm.Waiting{Code: vm.WaitOwner, Label: rt.CheckMergeRefusedLine(), Source: "run"}
+			}
 			if rt.PlanTaskID == t.ID && rt.CheckFailedLine() != "" {
 				// A failed check is never offered for merge.
 				return &vm.Waiting{Code: vm.WaitOwner, Label: rt.CheckFailedLine(), Source: "run"}
@@ -652,6 +689,9 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 		// A hand-in the worker could not test, or with nothing in it, is
 		// not shown as plainly built.
 		label = "handed in, but " + note + "; " + label
+		if passed := manualOwnerCheckPassed(in.run, t.ID); passed != "" {
+			label = passed + "; " + label
+		}
 	} else if passed := manualOwnerCheckPassed(in.run, t.ID); passed != "" && step != "build" {
 		label = passed + "; " + label
 	}
@@ -685,8 +725,8 @@ func manualOwnerCheckPassed(run marshal.Run, task string) string {
 func manualHandInNote(run marshal.Run, task string) string {
 	for _, t := range run.Tasks {
 		if t.PlanTaskID == task {
-			note := t.HandInNote
-			for _, n := range []string{t.BuildNoteLine(), ownerCheckProblem(t)} {
+			var note string // Marshal's own lines first: the worker's note is secondary.
+			for _, n := range []string{t.BuildNoteLine(), ownerCheckProblem(t), t.HandInNote} {
 				if n != "" && note != "" {
 					note += "; " + n
 				} else if n != "" {
@@ -734,6 +774,10 @@ const doesNotCompileWord = "does not compile · your call"
 // failed: nothing is offered for merge, the call is the owner's.
 const checkFailedWord = "check failed · your call"
 
+// checkNotRunWord is the same for a hand-in whose check cannot run (a word
+// that is not a command): a merge refuses it, so it is not offered either.
+const checkNotRunWord = "check not run · your call"
+
 // brokenAsk is the From-you and Inbox line for a hand-in that does not
 // compile: the gate's line, then that the call is the owner's. The task row
 // keeps the full commands.
@@ -749,6 +793,9 @@ func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 			asks = append(asks, turn.ask())
 		}
 		for _, task := range run.Tasks {
+			if task.CheckMergeRefusedLine() != "" {
+				continue // listed below with the other checks that are not offered for merge
+			}
 			if task.PlanTaskID == turn.task || task.DoesNotCompile() != "" || task.CheckFailedLine() != "" {
 				continue
 			}
@@ -768,7 +815,7 @@ func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 		if turn != nil && turn.task == task.PlanTaskID && turn.checkFailed != "" {
 			continue // the turn's own ask already says it
 		}
-		asks = append(asks, task.CheckFailedLine())
+		asks = append(asks, firstSet(task.CheckFailedLine(), task.CheckMergeRefusedLine()))
 	}
 	return asks
 }
@@ -781,7 +828,7 @@ func manualCheckFailedTasks(run marshal.Run) []marshal.Task {
 	}
 	var out []marshal.Task
 	for _, t := range run.Tasks {
-		if t.DoesNotCompile() == "" && t.CheckFailedLine() != "" {
+		if t.DoesNotCompile() == "" && (t.CheckFailedLine() != "" || t.CheckMergeRefusedLine() != "") {
 			out = append(out, t)
 		}
 	}

@@ -88,6 +88,16 @@ func WithManualBuildHooks(ctx context.Context, started func(), note func(string)
 	return context.WithValue(ctx, manualBuildKey{}, h)
 }
 
+type mergeRefusalHookKey struct{}
+
+// WithMergeRefusalHook has a Manual merge that is refused pass the one-line
+// refusal ("order-4 not merged: its check failed: AssertionError") to fn, so
+// the surface that asked can show it beside the whole answer. handInKept is
+// true when the refusal left the hand-in as it was.
+func WithMergeRefusalHook(ctx context.Context, fn func(line string, handInKept bool)) context.Context {
+	return context.WithValue(ctx, mergeRefusalHookKey{}, fn)
+}
+
 // onceManualBuildNotes passes each distinct note of one build to the
 // caller once, however many admission passes the build makes.
 func onceManualBuildNotes(ctx context.Context) context.Context {
@@ -589,6 +599,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			// A failed check is never offered for merge.
 			return "Build finished: " + failed, nil
 		}
+		if refused := after.Tasks[i].CheckMergeRefusedLine(); refused != "" {
+			// A check that cannot run is refused at merge: not offered.
+			return "Build finished: " + refused, nil
+		}
 		if line := after.Tasks[i].CheckLine(); line != "" {
 			details += " · " + line
 			if note := after.Tasks[i].CheckMergeNote(); note != "" {
@@ -722,6 +736,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				// output, so the Activity line has it too.
 				why := manualOneLine(plainMergeRefusal(refused.Reason))
 				attemptOutcome = "not merged: " + why
+				if fn, _ := ctx.Value(mergeRefusalHookKey{}).(func(string, bool)); fn != nil {
+					fn(refused.OneLine(), true)
+				}
 				retry := "merge it again"
 				if marshal.ManualSafeguardsOptional {
 					retry = manualMergeEffect(run, taskID)
@@ -745,6 +762,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			// The Activity line of this merge says why, not only "failed".
 			attemptOutcome = "not merged: " + why
+			if fn, _ := ctx.Value(mergeRefusalHookKey{}).(func(string, bool)); fn != nil {
+				// The task changed state (sent back, for one): the line is plain.
+				fn(taskID+" not merged: "+why, false)
+			}
 			next := ""
 			if st := after.Tasks[i].State; st == marshal.Returned || st == marshal.Reassigned {
 				// On its own line: an answer of several lines opens whole on
@@ -1050,15 +1071,40 @@ func (s *MarshalService) acceptedHandInChecks(ctx context.Context, runID string,
 	}
 }
 
+// AcceptedWorkerNoteKey carries the worker's own attempt at the check as a
+// secondary note; it is never the verdict.
+const AcceptedWorkerNoteKey = "worker_check_note"
+
 func recordAcceptedChecks(data map[string]any, run marshal.Run, task marshal.Task, h marshal.HandIn) {
-	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+	manual := marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
+	if manual {
 		for _, check := range task.Checks {
 			if denial := marshal.DeniedCheck(h.PermissionDenials, check.Command); denial != "" {
-				data[AcceptedChecksKey] = AcceptedChecksNotRun
-				data[AcceptedChecksReasonKey] = "CLI permission denied for " + manualBuildText(strings.TrimPrefix(denial, "Bash: "), 2000)
-				return
+				data[AcceptedWorkerNoteKey] = "the worker could not run it itself: " + marshal.WorkerDenialReason(strings.TrimPrefix(denial, "Bash: "), check.Command)
+				break
 			}
 		}
+	}
+	// Marshal's own run of the check is the verdict whenever it has one.
+	// In a Manual run it is the task row's own status (so a missing check or
+	// one without a recorded result reads as the row reads); elsewhere only a
+	// recorded outcome.
+	outcome, reason := task.OwnerCheckOutcome(), task.OwnerCheckLine
+	if manual {
+		outcome, reason = task.CheckStatus()
+	}
+	if outcome != "" && outcome != marshal.OwnerCheckRunning {
+		switch outcome {
+		case marshal.OwnerCheckPassed:
+			data[AcceptedChecksKey] = AcceptedChecksPassed
+		case marshal.OwnerCheckFailed:
+			data[AcceptedChecksKey] = AcceptedChecksFailed
+			data[AcceptedChecksReasonKey] = reason
+		default:
+			data[AcceptedChecksKey] = AcceptedChecksNotRun
+			data[AcceptedChecksReasonKey] = reason
+		}
+		return
 	}
 	data[AcceptedChecksKey] = taskHandInChecks(task, h)
 }
@@ -1570,6 +1616,9 @@ func plainMergeRefusal(reason string) string {
 		return "it was built on work that is no longer in this run's merged work"
 	}
 	if check, ok := strings.CutPrefix(reason, strings.TrimPrefix(mergeCheckRefused, "merge refused: ")); ok {
+		if why, ok := strings.CutPrefix(check, mergeCheckNotRunWord); ok {
+			return "check not run: " + strings.TrimSuffix(redactWorkerDiagnostic(why), ".")
+		}
 		check = redactWorkerDiagnostic(check)
 		if command, output, ok := strings.Cut(check, mergeCheckOnHead); ok {
 			// The whole output: it is what tells the owner what to fix.

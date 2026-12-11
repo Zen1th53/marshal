@@ -230,6 +230,9 @@ type Workspace struct {
 	manualBuild    atomic.Pointer[manualBuildMark]
 	manualBuildsMu sync.Mutex
 	manualBuilds   map[*manualBuildMark]struct{}
+	// manualMerging counts the merges of each run this process runs now (under
+	// manualBuildsMu): the owner's turn waits while one runs.
+	manualMerging map[string]int
 	// startingBuilds are background Manual builds from their start to their
 	// end, so a stop reaches one whose attempt is not recorded yet.
 	startingBuilds map[*startingBuild]struct{}
@@ -1194,6 +1197,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.diffViewer.Close()
 		w.palette.Close()
 		w.boardHelp.Store(false)
+		w.closeBoardAnswer()
 		if w.completionOpen {
 			w.closeCompletion()
 		}

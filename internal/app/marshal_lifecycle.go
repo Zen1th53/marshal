@@ -2476,7 +2476,7 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 			// A check that failed at the merge does not send a finished
 			// hand-in back for rework by itself: nothing changes, and the
 			// owner is told the whole reason.
-			return &MergeRefusedError{TaskID: taskID, Reason: refusal}
+			return &MergeRefusedError{TaskID: taskID, Reason: refusal, Kind: mergeRefusalKind(refusal)}
 		}
 		data := map[string]any{}
 		if strings.HasPrefix(refusal, ErrStaleBase.Error()) {
