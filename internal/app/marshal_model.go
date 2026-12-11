@@ -30,6 +30,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"github.com/Zen1th53/marshal/internal/worker"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -274,9 +275,7 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		return err
 	}
 	startedAt := time.Now().UTC()
-	if launchEnv != nil {
-		cmd.Env = append(os.Environ(), launchEnv...)
-	}
+	cmd.Env = append(append(os.Environ(), launchEnv...), workerenv.NoBytecode)
 	cleanup, err := workerlaunch.Prepare(cmd)
 	if err != nil {
 		return err
@@ -637,6 +636,10 @@ type marshalProposedTask struct {
 type marshalProposedCheck struct {
 	Command  string   `json:"command"`
 	Criteria []string `json:"criteria"`
+	// ownerSet marks a command that did not come from the Marshal's own
+	// proposal (the owner's order, or the runtime's build step). It is never
+	// read from the Marshal's JSON.
+	ownerSet bool
 }
 
 // MarshalWorkers lists the worker CLIs a Marshal of the given provider may
@@ -903,7 +906,7 @@ func (m *MarshalCLI) materializeWithMode(proposal marshalTaskProposal, planID st
 		draft.Plan.Tasks = append(draft.Plan.Tasks, plan.Task{ID: item.ID, Title: item.Title, Criteria: item.Criteria, Paths: item.Paths, DependsOn: item.DependsOn, Type: string(kind), Mutating: true, Weight: 1, Instructions: item.Instructions, Control: item.Control, ExpectedOutput: item.ExpectedOutput})
 		task := marshal.Task{Type: kind, PlanTaskID: item.ID, Title: item.Title, Worker: item.Worker, Mode: mode, Criteria: item.Criteria, Files: item.Paths, DependsOn: item.DependsOn, Components: append([]string(nil), item.Components...), Instructions: item.Instructions, Control: control, ExpectedOutput: item.ExpectedOutput}
 		for _, check := range item.Checks {
-			task.Checks = append(task.Checks, marshal.Check{Command: check.Command, Criteria: check.Criteria})
+			task.Checks = append(task.Checks, marshal.Check{Command: check.Command, Criteria: check.Criteria, MarshalWritten: !check.ownerSet})
 			draft.Plan.Checks[item.ID] = append(draft.Plan.Checks[item.ID], check.Command)
 		}
 		draft.Tasks = append(draft.Tasks, task)

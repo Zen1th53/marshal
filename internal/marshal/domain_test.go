@@ -49,7 +49,7 @@ func TestFailedCheckIsValidHandIn(t *testing.T) {
 	}
 }
 func fixture() Run {
-	return Run{GoalBinding: "g", ApprovalScopeDigest: "d", Tasks: []Task{{PlanTaskID: "a", Mode: Native, Files: []string{"a.go", "b.go"}, Criteria: []string{"one", "two"}, Checks: []Check{{"go test", []string{"one", "two"}}}}, {PlanTaskID: "b", Mode: Native, Files: []string{"c.go"}, Criteria: []string{"three"}, DependsOn: []string{"a"}, Checks: []Check{{"go vet", []string{"three"}}}}}}
+	return Run{GoalBinding: "g", ApprovalScopeDigest: "d", Tasks: []Task{{PlanTaskID: "a", Mode: Native, Files: []string{"a.go", "b.go"}, Criteria: []string{"one", "two"}, Checks: []Check{{Command: "go test", Criteria: []string{"one", "two"}}}}, {PlanTaskID: "b", Mode: Native, Files: []string{"c.go"}, Criteria: []string{"three"}, DependsOn: []string{"a"}, Checks: []Check{{Command: "go vet", Criteria: []string{"three"}}}}}}
 }
 func TestHandInScopeAndEvidence(t *testing.T) {
 	task := fixture().Tasks[0]

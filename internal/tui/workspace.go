@@ -1789,6 +1789,10 @@ func (w *Workspace) runCommandFunc(ctx context.Context, label string, do func(co
 	w.startCommand(ctx, label, do)
 }
 
+// transientAnswerFor is how long a confirmation such as "Work mode set to
+// manual." stays on the bottom line.
+const transientAnswerFor = 6 * time.Second
+
 // commandSeen, when set (tests), sees every command a key or the line runs.
 var commandSeen func(cmd string)
 
@@ -1999,7 +2003,15 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		// viewport, including any vitals, composer and popup rows.
 		w.scrollOffset = strings.Count(w.state.LastOutput, "\n") + 2
 	}
+	transient := ""
+	if err == nil && (strings.HasPrefix(resp, "Work mode set to ") || strings.HasPrefix(resp, "Work mode is set to ")) {
+		// A confirmation, not a state: it leaves the bottom line by itself.
+		transient = w.answer
+	}
 	w.mu.Unlock()
+	if transient != "" {
+		time.AfterFunc(transientAnswerFor, func() { w.clearAnswerIf(transient) })
+	}
 	w.recordChatFeed(feedLine{Text: chatEvent, Reported: err != nil || strings.TrimSpace(resp) != ""})
 	if err != nil {
 		w.logTUIError(cmd, err)

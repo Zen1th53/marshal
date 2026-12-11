@@ -428,8 +428,9 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	if pl.ETA > 0 {
 		eta = "ETA " + compactDur(pl.ETA)
 	}
+	doneText, _ := b.Top.DoneCounts(pl.Done, pl.Total)
 	stats := []string{
-		fmt.Sprintf("%d/%d done", pl.Done, pl.Total),
+		doneText,
 		b.Top.WorkCounts(),
 		fmt.Sprintf("%d waiting", pl.Waiting),
 		eta,
@@ -724,9 +725,18 @@ func eventKindColor(kind string) string {
 	return "dim"
 }
 
+// eventClock is the time an Activity line shows: a repeated note shows when it
+// last happened, so the time moves while its count grows.
+func eventClock(e vm.Event) string {
+	if e.Count > 1 && !e.Last.IsZero() {
+		return clock(e.Last)
+	}
+	return clock(e.At)
+}
+
 // eventText is one Activity line as plain words.
 func eventText(e vm.Event) string {
-	s := joinDot(clock(e.At), e.Kind, e.Text)
+	s := joinDot(eventClock(e), e.Kind, e.Text)
 	if e.Count > 1 {
 		s += fmt.Sprintf(" ×%d", e.Count)
 	}
@@ -741,7 +751,7 @@ func (v boardVisual) eventLine(e vm.Event) pageLine {
 		text += fmt.Sprintf(" ×%d", e.Count)
 	}
 	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix)
-	l := v.columnLine(clock(e.At), e.Kind, eventKindColor(e.Kind), text, wrap)
+	l := v.columnLine(eventClock(e), e.Kind, eventKindColor(e.Kind), text, wrap)
 	l.text = eventText(e)
 	return l
 }
@@ -754,7 +764,7 @@ func (v boardVisual) eventRows(e vm.Event, w int, chain bool) []string {
 		text += fmt.Sprintf(" ×%d", e.Count)
 	}
 	wrap := e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix)
-	return v.columnRows(clock(e.At), e.Kind, eventKindColor(e.Kind), text, wrap, w, chain)
+	return v.columnRows(eventClock(e), e.Kind, eventKindColor(e.Kind), text, wrap, w, chain)
 }
 
 // columnLine is time, kind and text as columns: "14:52  note    text". The
@@ -1330,7 +1340,7 @@ func (v boardVisual) homeActivity(e vm.Event, cols int) []string {
 		if e.Count > 1 {
 			text += fmt.Sprintf(" ×%d", e.Count)
 		}
-		if wrapped := v.columnRows(clock(e.At), e.Kind, eventKindColor(e.Kind), text, true, max(1, cols-12), false); len(wrapped) > 1 {
+		if wrapped := v.columnRows(eventClock(e), e.Kind, eventKindColor(e.Kind), text, true, max(1, cols-12), false); len(wrapped) > 1 {
 			if len(wrapped) > homeActivityRows {
 				wrapped = wrapped[:homeActivityRows]
 				last := strings.TrimRight(wrapped[homeActivityRows-1], " ")

@@ -138,12 +138,27 @@ type TopBar struct {
 	StateTone      Tone
 	Workers        int // building worker lanes
 	Reviewing      int // hand-ins in review
+	Built          int // hand-ins built and waiting for the owner (Manual, no review running)
 	Inbox          int
 	Clock          time.Time
 }
 
 func (t TopBar) WorkCounts() string {
 	return fmt.Sprintf("%d building · %d reviewing", t.Workers, t.Reviewing)
+}
+
+// DoneCounts is the run's progress as the Board says it, from the same counts
+// as WorkCounts. Tasks built and waiting for the owner are not "done": with
+// none merged yet the progress reads "2 built · waiting for you" rather than
+// "0/2 done". short is the form for a narrow bar.
+func (t TopBar) DoneCounts(done, total int) (full, short string) {
+	switch {
+	case t.Built > 0 && done == 0:
+		return fmt.Sprintf("%d built · waiting for you", t.Built), fmt.Sprintf("%d built", t.Built)
+	case t.Built > 0:
+		return fmt.Sprintf("%d/%d done · %d built · waiting for you", done, total, t.Built), fmt.Sprintf("%d/%d", done, total)
+	}
+	return fmt.Sprintf("%d/%d done", done, total), fmt.Sprintf("%d/%d", done, total)
 }
 
 // NowLine is row 1: what the Marshal does, what the work does, what is

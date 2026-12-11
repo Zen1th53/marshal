@@ -167,7 +167,7 @@ func (w *Workspace) flowInputs() flowIn {
 	in.chatBlocked, in.chatWaiting = w.chatDecisions()
 	in.chatAsked = w.boardChatAsked()
 	in.ownerGoalSent = w.ownerGoalSent(in)
-	in.chatPrompt = w.terminalChatPrompt()
+	in.chatPrompt, in.chatSetup = w.terminalChatPromptKind()
 	in.milestone = w.timedMilestone(in)
 	w.applyManualFlow(&in)
 	in.limits, in.globalCap = marshal.EffectiveWorkerLimits(in.run.Settings)

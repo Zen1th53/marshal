@@ -225,7 +225,7 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		wanted := []marshal.Check{{Command: command, Criteria: slices.Clone(proved)}}
 		ownerCheck = command
 		if !slices.EqualFunc(t.Checks, wanted, func(a, b marshal.Check) bool {
-			return a.Command == b.Command && slices.Equal(a.Criteria, b.Criteria)
+			return a.Command == b.Command && a.MarshalWritten == b.MarshalWritten && slices.Equal(a.Criteria, b.Criteria)
 		}) || !slices.Equal(t.Criteria, proved) {
 			t.Criteria = proved
 			t.Checks = wanted

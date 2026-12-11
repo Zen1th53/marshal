@@ -70,7 +70,10 @@ type flowIn struct {
 	chatWaiting     int
 	// chatAsked is set when the Marshal's last chat turn asked the owner
 	// something and the chat's input sits idle (chatAskedIn).
-	chatPrompt   string
+	chatPrompt string
+	// chatSetup: chatPrompt is the CLI's own setup dialog (folder trust,
+	// hooks), not a permission or question dialog.
+	chatSetup    bool
 	chatAsked    bool
 	limits       map[string]int
 	globalCap    int
@@ -200,11 +203,13 @@ func flowTop(in flowIn) vm.TopBar {
 		b := in.v.board
 		t.Run = firstSet(firstLine(b.Run.Title), b.Run.ID)
 		counts := boardWorkCounts(b)
-		t.Workers, t.Reviewing = counts.Workers, counts.Reviewing
+		t.Workers, t.Reviewing, t.Built = counts.Workers, counts.Reviewing, counts.Built
 	}
 	t.State, t.StateTone = flowState(in)
 	t.Inbox = in.inboxCount()
-	if t.State == "YOUR TURN" && t.Inbox == 0 {
+	// The CLI's own setup prompt (folder trust, hooks) is not an inbox entry;
+	// the one-line hint says where to answer it.
+	if t.State == "YOUR TURN" && t.Inbox == 0 && !in.cliSetupPrompt() {
 		t.Inbox = 1
 	}
 	return t
@@ -860,6 +865,15 @@ func nextAsk(in flowIn) string {
 	return ""
 }
 
+// cliSetupPrompt reports a dialog of the planner CLI's own setup (folder trust,
+// hooks) before any run exists: it is not an inbox entry. The NOW row's
+// one-line hint still says where to answer it; the Inbox pane no longer lists
+// it. A permission or question dialog, and any dialog during a run, still
+// counts.
+func (in flowIn) cliSetupPrompt() bool {
+	return in.chatPrompt != "" && in.chatSetup && !in.hasRun
+}
+
 func (in flowIn) inboxCount() int {
 	return in.v.inboxCount() + len(manualInboxAsks(in.run, in.manualTurn))
 }
@@ -880,7 +894,7 @@ func flowInbox(in flowIn) vm.Inbox {
 		}
 	}
 	state, _ := flowState(in)
-	if state == "YOUR TURN" && ib.Count == 0 {
+	if state == "YOUR TURN" && ib.Count == 0 && !in.cliSetupPrompt() {
 		line, clear := fromYou(in)
 		if clear {
 			line = "Check the run for the next action"

@@ -332,6 +332,10 @@ func TransitionTask(from, to TaskState) error {
 type Check struct {
 	Command  string
 	Criteria []string
+	// MarshalWritten marks a command the Marshal wrote itself (its plan, or an
+	// order or edit it proposed). A command the owner set stays unmarked. It
+	// only drives a hint on the task card and never refuses anything.
+	MarshalWritten bool `json:",omitempty"`
 }
 
 // Task binds an approved plan task to its worker, branch, and checks.

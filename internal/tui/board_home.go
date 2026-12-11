@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -158,7 +157,8 @@ func homeNow(b vm.Board) string {
 	if b.Top.Run != "" {
 		s := firstSet(b.NowLine.Work, "nothing running")
 		if pl := b.Plan; pl.Total > 0 {
-			s += fmt.Sprintf(" (%d/%d done)", pl.Done, pl.Total)
+			doneText, _ := b.Top.DoneCounts(pl.Done, pl.Total)
+			s += " (" + doneText + ")"
 		}
 		if b.Paused != nil {
 			s = "paused · " + s

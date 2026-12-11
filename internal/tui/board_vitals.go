@@ -34,6 +34,10 @@ func boardWorkCounts(b model.Board) vm.TopBar {
 	for _, task := range b.Tasks {
 		if task.State == model.TaskReview && (b.ManualReviewing == nil || b.ManualReviewing[task.ID]) {
 			counts.Reviewing++
+		} else if (task.State == model.TaskReview || task.State == model.TaskAccepted) && b.ManualReviewing != nil && !b.ManualReviewing[task.ID] {
+			// Manual: built, no review running, waiting for the owner (the
+			// same set countBoardTasks calls the owner's).
+			counts.Built++
 		}
 	}
 	return counts
@@ -147,6 +151,11 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		case !known:
 			label := q.UnknownLabel()
 			short := compactLimitReason.Replace(label)
+			if label == "limit read failed" {
+				// Say which provider's limits could not be read.
+				label = p + " " + label
+				short = p + " limit read failed"
+			}
 			full := mk + v.fg("dim", label+account)
 			if q.Err != "" {
 				full += v.fg("dim", " · "+cleanBoard(q.Err))

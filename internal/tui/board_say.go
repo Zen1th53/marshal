@@ -356,12 +356,20 @@ func (w *Workspace) sayProvider() string {
 
 // terminalChatPrompt describes the dialog on the live planner pane.
 func (w *Workspace) terminalChatPrompt() string {
+	text, _ := w.terminalChatPromptKind()
+	return text
+}
+
+// terminalChatPromptKind is terminalChatPrompt plus whether the dialog is the
+// CLI's own setup prompt (folder trust, hooks). Both come from one lock.
+func (w *Workspace) terminalChatPromptKind() (string, bool) {
 	w.tmuxMu.Lock()
 	defer w.tmuxMu.Unlock()
 	a := w.tmuxActiveWins["marshal-chat"]
 	if a == nil || a.chatPrompt == chatWaitNone || a.state == "failed" || a.state == "restarting" {
-		return ""
+		return "", false
 	}
+	setup := a.chatPrompt == chatWaitTrust || a.chatPrompt == chatWaitHooks
 	name := "The planner"
 	switch canonicalNeutralProvider(a.provider) {
 	case "claude":
@@ -374,9 +382,9 @@ func (w *Workspace) terminalChatPrompt() string {
 		name = "OpenCode"
 	}
 	if a.chatPrompt == chatWaitHooks {
-		return name + " asks you to review hooks (its own question). Marshal does not need those hooks; decide it in the chat."
+		return name + " asks you to review hooks (its own question). Marshal does not need those hooks; decide it in the chat.", setup
 	}
-	return name + " is asking a question in the terminal chat. Answer it there."
+	return name + " is asking a question in the terminal chat. Answer it there.", setup
 }
 
 // sayWait pauses one poll interval before looking at the chat again; it
