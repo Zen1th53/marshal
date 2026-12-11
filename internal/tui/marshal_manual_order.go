@@ -162,10 +162,10 @@ const manualCheckFormNote = " A task's check is one runnable shell command line 
 // Marshal runs it with marshal_proposal_submit, the owner can also type it
 // on the Board.
 func manualStageCall(stage, task string) string {
-	call := `{"action":"stage","stage":"` + stage + `"`
+	call := `{"action":"stage","stage":` + manualJSONString(stage)
 	cmd := "/marshal " + stage
 	if task != "" {
-		call += `,"task_id":"` + task + `"`
+		call += `,"task_id":` + manualJSONString(task)
 		cmd += " " + task
 	}
 	if marshal.ManualSafeguardsOptional {
@@ -173,6 +173,16 @@ func manualStageCall(stage, task string) string {
 		return call + "}, or the owner types " + cmd + " in this chat or on the Board"
 	}
 	return call + "}, or the owner types " + cmd + " on the Board"
+}
+
+// manualJSONString quotes s as a JSON string, so a value with a quote or a
+// backslash cannot break out of the call it is written into.
+func manualJSONString(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return `""`
+	}
+	return string(b)
 }
 
 // manualStageCallRE matches manualStageCall's text.

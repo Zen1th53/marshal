@@ -17466,8 +17466,8 @@
     },
     {
       "path": "internal/tui/marshal_manual_order.go",
-      "sha256": "e3928ee5b35be2dacdf6db911e82130617c310b69bb57010023a6f67fd243d37",
-      "bytes": 10014
+      "sha256": "6b1f9d1dcb64c8859df4122772ba02102dc3195cd1862e01140a51370b85c232",
+      "bytes": 10297
     },
     {
       "path": "internal/tui/marshal_manual_plain_error_test.go",
