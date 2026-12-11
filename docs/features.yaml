@@ -4978,9 +4978,6 @@ pending:
   - id: TUI-KEY-task-diff-D
     missing: both
     source: internal/tui/board_task_diff.go
-  - id: TUI-CARD-decision-web-only
-    missing: tui
-    source: internal/tui/boardv2_cards_owner.go
   - id: TUI-CARD-unreachable-inspector
     missing: tui
     source: internal/tui/board_live.go
