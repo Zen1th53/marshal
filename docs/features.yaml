@@ -3173,11 +3173,15 @@ features:
       - internal/tui/permissions.go
       - internal/tui/launch_scan.go
       - internal/tui/settings_view.go
+      - internal/webboard/page/app.js
     tests:
       - internal/constitution.TestContinuationProtocolSafety
     docs:
       - docs/memory-and-mcp.md
-    web: []
+    web:
+      - routeOrCommand: "#team"
+        anchor: Load an earlier session source
+        kind: control
     tui:
       - routeOrCommand: /continue
         anchor: 'Continue earlier '
@@ -4529,9 +4533,6 @@ pending:
   - id: F24
     missing: web
     source: internal/tui/launch_scan.go
-  - id: session-import-continuation
-    missing: web
-    source: internal/tui/permissions.go
   - id: F27
     missing: both
     source: internal/marshal/domain.go

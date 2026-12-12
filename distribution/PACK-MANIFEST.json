@@ -561,8 +561,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "3c521a477185b2ee595a451d7666c05eeecff948ee645c3b71c932610bafbd35",
-      "bytes": 168589
+      "sha256": "6dfad9234d80df7a5e2f560c3c061f9ae3e396a6d597c25ac4e738284cb788e7",
+      "bytes": 168632
     },
     {
       "path": "docs/getting-started.md",
@@ -21653,6 +21653,11 @@
       "path": "release/RELEASE_NOTES_0.9.1.md",
       "sha256": "d1c19fc11c255daa4ab0f9fa1d0d47ea4246dabfd5d89d4d4f7dce6be104df8a",
       "bytes": 1219
+    },
+    {
+      "path": "release/RELEASE_NOTES_0.9.2.md",
+      "sha256": "d9369833ff161a3c54854f907cd97cad47e0f6fc93762ee3ecfb9e41b811e73d",
+      "bytes": 2736
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
