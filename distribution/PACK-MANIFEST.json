@@ -21620,6 +21620,11 @@
       "bytes": 2736
     },
     {
+      "path": "release/RELEASE_NOTES_0.9.3.md",
+      "sha256": "da8be5455852a15d1f5162669c12fe219ba0b0565ebf863e66bd1d96df120c42",
+      "bytes": 1939
+    },
+    {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
       "sha256": "60da76751a5ad983b797e0ecae6816bdd0b60286c8d6ab508211c0a754d3bbf0",
       "bytes": 2823
