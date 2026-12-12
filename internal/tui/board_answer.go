@@ -36,7 +36,7 @@ func boardAnswerOverlayText(out string, isError bool) string {
 	}
 	if isError && !multiLine(out) && strings.HasSuffix(out, "The details are in .marshal/logs/tui-errors.log.") {
 		out = strings.TrimSpace(strings.TrimSuffix(out, "The details are in .marshal/logs/tui-errors.log."))
-		out += "\nPress ? to see the commands available on this Board."
+		out += "\nOpen Ctrl+K for Board actions or type /help."
 	}
 	return out
 }

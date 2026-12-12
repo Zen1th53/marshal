@@ -671,7 +671,9 @@ func NewActivityLine(e events.Event) (ActivityLine, bool) {
 		// A retry the operator or Marshal ordered is recorded as a return
 		// with retry set: nothing was handed in or judged, so it is not
 		// counted as one.
-		if retry, _ := e.Data["retry"].(bool); retry {
+		if cause, _ := e.Data["interruption"].(string); cause != "" {
+			line.Word, line.Detail = "retrying (fresh session)", strings.ReplaceAll(cause, "_", " ")
+		} else if retry, _ := e.Data["retry"].(bool); retry {
 			line.Word = "set to try again"
 		}
 	case events.EventTypeMarshalRunClosed:

@@ -234,8 +234,9 @@ Use marshal_proposal_submit for these owner requests:
   Without files the worker may change any project file and add new ones, except agent instruction, tool, hook, CI and
   environment configuration (CLAUDE.md, AGENTS.md, .claude, .github, .mcp.json, .vscode, .githooks, .envrc, .env and
   the like, in any folder): name those in files when the order is about them.
-  MARSHAL creates the goal if none is active. Further orders add tasks to that goal's run. A save waits for a
-  running step to reach a safe point. Marshal checks a worker the owner explicitly names before it starts the build.
+  MARSHAL creates the goal if none is active. Further orders add tasks to that goal's run. An order given while a
+  review, merge or check runs is saved at once ("saved; applies when <command> finishes"): MARSHAL adds the task and
+  builds it by itself when that command finishes. Marshal checks a worker the owner explicitly names before it starts the build.
   Earlier hand-ins stay available.
 - A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|drop|edit|stop|check|close","task_id":"...","value":"..."}.
   task_id names the task for build, review, return, accept-unreviewed, merge and drop.
@@ -253,12 +254,18 @@ Use marshal_proposal_submit for these owner requests:
   For "send it back" or "rebuild it with this correction", use stage return with task_id and the owner's correction in value.
   The Board command is /marshal return <task> <reason>. If the owner requested a rebuild, then use stage build.
   For build, add "value":"again" only when he asks to build a task again that is already built; without it MARSHAL
-  keeps a hand-in nobody reviewed and says so.
+  keeps a hand-in nobody reviewed and says so. Marshal carries the previous hand-in onto the current integration head
+  for a rebuild and gives the worker any Git conflicts to resolve. Send "value":"from scratch" with stage build
+  only when the owner explicitly asks for a fresh build.
   When he asks only for tasks (a plan of the work), use the tasks stage, never orders: tasks only plans, and no task is
   built until he asks for its build.
   An order or a function needs no accepted architecture or project contract; an order's review judges it against its own acceptance criteria.
-  merge accepts a hand-in. Once all tasks are merged, the run delivers to the owner's branch. Review, check and close are optional. A function asked
-  for on an order whose step still runs answers that the step is still running.
+  merge accepts a hand-in. Once all tasks are merged, the run delivers to the owner's branch. Review, check and close are optional. An edit (note), a return
+  or a build (rebuild) asked for while a review, merge or check runs on the run is never refused: it is saved at once,
+  the receipt says "saved; applies when <command> finishes", and MARSHAL applies it by itself, in order, when that command reaches its
+  safe point, even after a restart. Tell the owner it is saved; never send it again and never retry it. A note for a task
+  under review applies to its next build. A saved order never merges, delivers or accepts anything. A review, merge,
+  accept-unreviewed, check or close asked for while another such step runs answers that the step is still running.
 Write file names, paths and code in backticks (` + "`pkg/__init__.py`" + `), so the chat does not read their underscores as markdown.
 Read the receipt before you answer: it says what the stage did, or whether the build started and, if not, why and
 what fixes it. Tell the owner exactly that in plain words; never say a build started when the receipt says it did not.
@@ -274,4 +281,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:681c46c077d1e1b693892d1bbe32826f0efdeef9a1a4966c378d602b9fb917d1"
+const manualPlanningProtocolDigest = "sha256:d82015341f23a9ae7dbb9c23cf8a1661ed9a8718bb6c8ba9576baccfc12636a4"

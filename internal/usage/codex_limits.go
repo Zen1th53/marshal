@@ -137,10 +137,7 @@ func mergeCodexLimits(q Quota, logs map[string]Quota, rec codexLimitsRecord, now
 			}
 			for _, w := range report.Windows {
 				w.ObservedAt, w.From = report.AsOf, report.From
-				if !w.ResetsAt.After(now) {
-					w.LeftPercent, w.ResetsAt = 0, time.Time{}
-				}
-				q.Windows = append(q.Windows, w)
+				q.Windows = append(q.Windows, w.At(now))
 				if w.Known() {
 					q.Known = true
 					q.Stale = q.Stale || report.AsOf.IsZero() || now.Sub(report.AsOf) >= FreshFor

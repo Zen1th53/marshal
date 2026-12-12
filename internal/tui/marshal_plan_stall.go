@@ -24,20 +24,27 @@ var planStallBound = 5 * time.Minute
 // stallWatch remembers since when the Board has seen the current run stuck
 // in the same way.
 type stallWatch struct {
-	mu    sync.Mutex
-	key   string
-	since time.Time
+	mu      sync.Mutex
+	key     string
+	since   time.Time
+	retried map[string]bool // present while submitting, true once submitted or refused
 }
 
 // planStall is a run that has not moved: why, and since when. reason is a
 // format with one %s for the time it has not moved.
 type planStall struct {
-	since  time.Time
-	reason string
+	since      time.Time
+	reason     string
+	retry      control.MarshalResume
+	retrySpent bool
 }
 
 func (s *planStall) overdue(now time.Time) bool {
 	return s != nil && now.Sub(s.since) > planStallBound
+}
+
+func (s *planStall) ownerTurn(now time.Time) bool {
+	return s.overdue(now) && (s.retry.StalledTask == "" || s.retrySpent)
 }
 
 // stallCondition names how the run on the Board is stuck, "" when it is
@@ -96,13 +103,66 @@ func (w *Workspace) stallSince(key, reason string, now time.Time) *planStall {
 	if s.key != key {
 		s.key, s.since = key, now
 	}
-	return &planStall{since: s.since, reason: reason}
+	return &planStall{since: s.since, reason: reason, retrySpent: s.retried[key]}
 }
 
 // stallAsk is the owner's line for an overdue stall: a short sentence with
 // the time in it.
 func stallAsk(s *planStall, now time.Time) string {
 	return fmt.Sprintf(s.reason, goalElapsed(now.Sub(s.since))) + ": open the Marshal chat"
+}
+
+func (s *planStall) taskWait(now time.Time) string {
+	if !s.overdue(now) || s.retry.StalledTask == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s waiting for a worker for %s", cleanBoard(s.retry.StalledTask), goalElapsed(now.Sub(s.since)))
+}
+
+func (w *Workspace) recoverBoardStall() {
+	p := w.marshalPanel()
+	if w.executionClient == nil || p == nil || w.marshalDriving(p.RunID) || app.StalledTaskRetry(p.run).StalledTask == "" {
+		return
+	}
+	in := w.flowInputs()
+	if !in.v.board.Run.Driving && in.stall.taskWait(in.now) != "" && !in.stall.retrySpent {
+		w.retryStalledTask(in.panel.RunID, in.stall.retry)
+	}
+}
+
+func (w *Workspace) retryStalledTask(runID string, retry control.MarshalResume) {
+	key := retry.StallRetryKey(runID)
+	w.stall.mu.Lock()
+	if _, seen := w.stall.retried[key]; seen {
+		w.stall.mu.Unlock()
+		return
+	}
+	if w.stall.retried == nil {
+		w.stall.retried = make(map[string]bool)
+	}
+	w.stall.retried[key] = false
+	w.stall.mu.Unlock()
+	spend := func() {
+		w.stall.mu.Lock()
+		w.stall.retried[key] = true
+		w.stall.mu.Unlock()
+		w.requestRepaint()
+	}
+	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
+		// Submit also returns the durable receipt if another Board or an
+		// earlier session already spent this retry.
+		receipt, err := w.executionClient.Submit(ctx, control.Command{
+			RequestID: key, IdempotencyKey: key, TargetID: runID, Operation: retry,
+		})
+		spend()
+		if err != nil {
+			w.RecordActivity("Could not restart stalled task " + retry.StalledTask + ": " + err.Error())
+		} else if receipt.RequestID == key && receipt.State == control.Accepted {
+			w.RecordActivity("Retrying stalled task " + retry.StalledTask + ".")
+		}
+	}) {
+		spend()
+	}
 }
 
 // planImportedNotice is what the Marshal chat is told when its plan is in

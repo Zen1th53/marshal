@@ -103,6 +103,7 @@ func limitRows(q usage.Quota, read bool, now time.Time) []vm.LimitRow {
 	}
 	var rows []vm.LimitRow
 	for _, win := range q.Windows {
+		win = win.At(now)
 		family, kind := usage.SplitLabel(win.Label)
 		observed := win.ObservedAt
 		if observed.IsZero() && win.From == "" {
@@ -116,6 +117,9 @@ func limitRows(q usage.Quota, read bool, now time.Time) []vm.LimitRow {
 			row.PercentLeft, row.ResetsAt, row.Source = usageLeft(win), win.ResetsAt, firstNonEmpty(win.From, q.Source())
 			row.ExactLeft = &win.LeftPercent
 			row.NotStarted = q.WindowNotStarted(win, now)
+			if win.ResetPassed(now) {
+				row.ResetsAt = time.Time{}
+			}
 		} else if !q.Known {
 			row.Source = q.UnknownLabel()
 		}

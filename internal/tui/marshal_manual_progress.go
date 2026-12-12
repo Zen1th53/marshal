@@ -30,7 +30,7 @@ var manualBuildPoll = time.Second
 
 // manualBuildStage reports whether a Manual stage runs a worker.
 func manualBuildStage(stage string) bool {
-	return stage == "build" || stage == "build.skip-tests"
+	return stage == "build" || stage == "build.skip-tests" || stage == "build.from-scratch"
 }
 
 // trackManualBuild shows a Manual build as running until the returned stop

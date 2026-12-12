@@ -65,6 +65,7 @@ type hostExecution struct {
 	amendReason   string
 	amendRevision int64
 	resume        bool
+	stallRetry    control.MarshalResume
 	state         control.MarshalExecutionState
 	cancel        context.CancelFunc
 }
@@ -268,6 +269,17 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 	if op, ok := c.Operation.(control.MarshalAmend); ok && (strings.TrimSpace(op.Reason) == "" || c.ExpectedRevision <= 0) {
 		return control.Receipt{}, model.ErrInvalid
 	}
+	var stallRetry control.MarshalResume
+	if op, ok := c.Operation.(control.MarshalResume); ok && op != (control.MarshalResume{}) {
+		if op.StalledTask == "" || op.StalledAttempt < 1 {
+			return control.Receipt{}, model.ErrInvalid
+		}
+		stallRetry = op
+		// Use the same durable command receipt across clients and restarts.
+		key := op.StallRetryKey(c.TargetID)
+		c.RequestID, c.IdempotencyKey = key, key
+		c.SessionID = ""
+	}
 	if c.RequestID == "" || c.IdempotencyKey == "" || c.TargetID == "" {
 		return control.Receipt{}, model.ErrInvalid
 	}
@@ -305,6 +317,10 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 	if op, ok := c.Operation.(control.MarshalAuthorizeDelivery); ok {
 		deliveryPayload = &op
 	}
+	var stallPayload *control.MarshalResume
+	if stallRetry.StalledTask != "" {
+		stallPayload = &stallRetry
+	}
 	payload, _ := json.Marshal(struct {
 		Target, Key, Session, Operation string
 		Expected                        int64
@@ -314,7 +330,8 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		Approval                        *control.MarshalApprove           `json:",omitempty"`
 		Delivery                        *control.MarshalAuthorizeDelivery `json:",omitempty"`
 		ManualStop                      *control.MarshalStop              `json:",omitempty"`
-	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, amendDecisionPayload, amendPayload, planPayload, approvalPayload, deliveryPayload, manualStop})
+		StallRetry                      *control.MarshalResume            `json:",omitempty"`
+	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, amendDecisionPayload, amendPayload, planPayload, approvalPayload, deliveryPayload, manualStop, stallPayload})
 	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
 	saved, readErr := h.runtime.Store().HostCommandReceipt(ctx, h.runtime.ProjectID(), c.RequestID, c.IdempotencyKey)
 	if readErr == nil {
@@ -426,6 +443,8 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		e := &hostExecution{state: control.MarshalExecutionState{RunID: c.TargetID, Provider: service.ModelProvider, Running: true, RequestID: c.RequestID}, cancel: cancel}
 		_, e.resume = c.Operation.(control.MarshalResume)
+		e.stallRetry = stallRetry
+		e.resume = e.resume && stallRetry.StalledTask == ""
 		if op, ok := c.Operation.(control.MarshalAmendDecide); ok {
 			e.amendDecision = &op
 			e.amendRevision = c.ExpectedRevision
@@ -552,7 +571,7 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 		shouldExecute = false
 	}
 	if shouldExecute && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
-		run, err = s.Execute(ctx, id, MarshalTaskBrief, observe)
+		run, err = s.execute(ctx, id, MarshalTaskBrief, observe, e.stallRetry)
 	}
 	if saved, readErr := s.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
 		run = saved

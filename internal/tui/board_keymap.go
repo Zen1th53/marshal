@@ -96,12 +96,22 @@ func reason(s string) func(*Workspace) string { return func(*Workspace) string {
 
 // boardKeymap is every key the Board binds, in the order help lists them.
 var boardKeymap = []boardKey{
-	{Group: "VIEWS", Keys: "1", What: "back to the Board", View: "Board", Press: pressRune('1'), Class: KeyOpen, ID: "view.board", Hint: "board", When: func(w *Workspace) bool { return w.boardVisible() && w.anyBodyView() }, Why: reason("No view is open to leave.")},
-	{Group: "VIEWS", Keys: "2  h", What: "host: temperature, disk, guards", View: "Host", Press: pressRune('2'), Class: KeyOpen, ID: "view.host", Hint: "host", When: func(w *Workspace) bool { return w.hostWatch.Load() != nil }, Why: reason("Host vitals are not available in this session.")},
-	{Group: "VIEWS", Keys: "3", What: "memory: review queue", View: "Memory", Press: pressRune('3'), Class: KeyOpen, ID: "view.memory", Hint: "memory", When: func(w *Workspace) bool { return w.memorySrc() != nil }, Why: reason("The memory review queue has nothing to show in this session.")},
-	{Group: "VIEWS", Keys: "4", What: "providers: harness health", View: "Providers", Press: pressRune('4'), Class: KeyOpen, ID: "view.providers", Hint: "providers", When: func(w *Workspace) bool { return w.providerSrc() != nil }, Why: reason("Provider health has nothing to show in this session.")},
-	{Group: "VIEWS", Keys: "7", What: "plan: task graph and plan versions", View: "Plan", Press: pressRune('7'), Class: KeyOpen, ID: "view.plan", Hint: "plan", When: func(w *Workspace) bool { return w.planSrc() != nil && w.planRunID() != "" }, Why: runViewOff("Plan", "There is no plan to show in this session.")},
-	{Group: "VIEWS", Keys: "8  b", What: "architecture and business process", View: "Architecture", Press: pressRune('8'), Class: KeyOpen, ID: "view.architecture", Hint: "architecture", When: func(w *Workspace) bool { return w.archSrc() != nil }, Why: reason("There is no architecture to show in this session.")},
+	{Group: "VIEWS", Keys: "1", What: "back to the Board", View: "Board", Press: pressRune('1'), Class: KeyOpen, ID: "view.board", Hint: "board", When: func(w *Workspace) bool { return w.boardVisible() && !w.onBoardHome() }, Why: reason("No view is open to leave.")},
+	{Group: "VIEWS", What: "host: temperature, disk, guards", View: "Host", Press: pressRune('2'), Class: KeyOpen, ID: "view.host", Hint: "host", When: func(w *Workspace) bool { return w.hostWatch.Load() != nil }, Why: reason("Host vitals are not available in this session.")},
+	{Group: "VIEWS", What: "memory: review queue", View: "Memory", Press: pressRune('3'), Class: KeyOpen, ID: "view.memory", Hint: "memory", When: func(w *Workspace) bool { return w.memorySrc() != nil }, Why: reason("The memory review queue has nothing to show in this session.")},
+	{Group: "VIEWS", What: "providers: harness health", View: "Providers", Press: pressRune('4'), Class: KeyOpen, ID: "view.providers", Hint: "providers", When: func(w *Workspace) bool { return w.providerSrc() != nil }, Why: reason("Provider health has nothing to show in this session.")},
+	{Group: "VIEWS", What: "plan: task graph and plan versions", View: "Plan", Press: pressRune('7'), Class: KeyOpen, ID: "view.plan", Hint: "plan", When: func(w *Workspace) bool { return w.planSrc() != nil && w.planRunID() != "" }, Why: runViewOff("Plan", "There is no plan to show in this session.")},
+	{Group: "VIEWS", What: "architecture and business process", View: "Architecture", Press: pressRune('8'), Class: KeyOpen, ID: "view.architecture", Hint: "architecture", When: func(w *Workspace) bool { return w.archSrc() != nil }, Why: reason("There is no architecture to show in this session.")},
+
+	{Group: "VIEWS", What: "Verification results", View: "Verify", Class: KeyOpen, ID: "view.verify", When: func(w *Workspace) bool { return w.boardVisible() && w.hasRun() && w.verifySrc() != nil }, Why: runViewOff("Verify", "Verification results are unavailable.")},
+	{Group: "VIEWS", What: "Security and permission details", View: "Security", Class: KeyOpen, ID: "view.security", When: func(w *Workspace) bool { return w.boardVisible() && w.hasRun() && w.securitySrc() != nil }, Why: runViewOff("Security", "Security details are unavailable.")},
+	{Group: "VIEWS", What: "Open the classic transcript", Command: "/view classic", Class: KeyOpen, ID: "view.classic"},
+	{Group: "VIEWS", What: "Return from the classic transcript to the Board", Command: "/view board", Class: KeyOpen, ID: "view.from-classic", When: func(w *Workspace) bool { return !w.boardVisible() }, Why: reason("The Board is already open.")},
+	{Group: "VIEWS", What: "Show the active worker pane", Command: "/view worker", Class: KeyOpen, ID: "view.worker"},
+	{Group: "VIEWS", What: "Show the Board and worker side by side", Command: "/view side-by-side", Class: KeyOpen, ID: "view.split"},
+	{Group: "VIEWS", What: "Focus the Board pane", Command: "/view focus", Class: KeyOpen, ID: "view.focus"},
+	{Group: "VIEWS", What: "Use Marshal's native chat view", Command: "/view chat native", Class: KeyOpen, ID: "view.chat-native"},
+	{Group: "VIEWS", What: "Use the provider chat view in tmux", Command: "/view chat tmux", Class: KeyOpen, ID: "view.chat-tmux"},
 
 	// Home has five keys, the Core rows of the palette: Enter, w, s, Ctrl+X, q.
 	{Group: "HOME", Keys: "Enter", What: "open the Marshal chat; with a From-you card, say yes", Press: &KeyEvent{Type: KeyEnter}, Class: KeyOpen, ID: "home.chat", Hint: "chat", Core: true, CoreOrder: 1, CoreKey: "Enter", CoreLabel: "open the Marshal chat", When: func(w *Workspace) bool { return w.boardVisible() && !w.anyBodyView() && w.boardUI.homePage == "" }, Why: reason("Go home first: Esc. On a page, Enter shows the selected row.")},
@@ -110,18 +120,20 @@ var boardKeymap = []boardKey{
 	{Group: "HOME", Keys: "Ctrl+X", What: "Stop running work (press twice)", Press: &KeyEvent{Type: KeyCtrlX}, Hint: "Stop", Class: KeyConfirm, Direct: "spec: Ctrl+X on the Board confirms Stop on the second press", ID: "workers.stop", Core: true, CoreOrder: 4, CoreKey: "Ctrl+X", CoreLabel: "Stop"},
 	{Group: "HOME", Keys: "q", What: "leave: q asks, then ⏎ leaves this terminal", Press: pressRune('q'), Class: KeyConfirm, ID: "home.quit", Hint: "quit", Core: true, CoreOrder: 5, CoreKey: "q", CoreLabel: "quit"},
 	{Group: "HOME", Keys: "y", What: "do the safe step named under From you", Press: pressRune('y'), Class: KeyConfirm, ID: "task.retry", Hint: "yes", When: (*Workspace).homeYesReady, Why: reason("Nothing safe to continue now: decide a waiting card here (Ctrl+K, decide) or on the Web Board (w).")},
-	{Group: "HOME", Keys: "o", What: "decide the waiting card (from Ctrl+K)", Press: pressRune('o'), Class: KeyOpen, ID: "home.decide", When: func(w *Workspace) bool {
+	{Group: "HOME", What: "decide the waiting card", Press: pressRune('o'), Class: KeyOpen, ID: "home.decide", When: func(w *Workspace) bool {
 		_, _, ok := w.decisionFocusTarget("")
 		return w.boardVisible() && ok
 	}, Why: reason("No card waits for you.")},
-	{Group: "HOME", Keys: "r", What: "run: stages, lanes, tasks, Activity (from Ctrl+K)", Press: pressRune('r'), Class: KeyOpen, ID: "home.run", Hint: "run", When: homeShown, Why: reason("Leave the view first: Esc.")},
-	{Group: "HOME", Keys: "i", What: "inbox: everything waiting for you (from Ctrl+K)", Press: pressRune('i'), Class: KeyOpen, ID: "home.inbox", Hint: "inbox", When: homeShown, Why: reason("Leave the view first: Esc.")},
-	{Group: "HOME", Keys: "c", What: "readiness: checks, providers, limits (from Ctrl+K)", Press: pressRune('c'), Class: KeyOpen, ID: "home.ready", Hint: "readiness", When: homeShown, Why: reason("Leave the view first: Esc.")},
+	{Group: "HOME", What: "run: stages, lanes, tasks, Activity", Press: pressRune('r'), Class: KeyOpen, ID: "home.run", Hint: "run", When: homeShown, Why: reason("Leave the view first: Esc.")},
+	{Group: "HOME", What: "inbox: everything waiting for you", Press: pressRune('i'), Class: KeyOpen, ID: "home.inbox", Hint: "inbox", When: homeShown, Why: reason("Leave the view first: Esc.")},
+	{Group: "HOME", What: "readiness: checks, providers, limits", Press: pressRune('c'), Class: KeyOpen, ID: "home.ready", Hint: "readiness", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", Keys: "Esc", What: "close a view, help", Class: KeyOpen, ID: "board.close", Hint: "esc", When: func(w *Workspace) bool { return w.anyBodyView() || w.boardHelp.Load() }, Why: reason("Nothing is open to close.")},
 	{Group: "HOME", Keys: "a/A  m/M", What: "when asked: Auto / Manual", HelpOnly: true, Class: KeyConfirm, ID: "home.workmode"},
 	{Group: "MANUAL", Keys: "/marshal <step>", What: "Manual: build review return merge close", Listed: true, HelpOnly: true, Command: "/marshal", Class: KeyOpen, ID: "manual.stages"},
-	{Group: "BOARD", Keys: "d", What: "the diff view (also /diff)", Command: "/diff", Class: KeyOpen, ID: "task.diff", Hint: "diff"},
-	{Group: "BOARD", Keys: "a", What: "open the architecture summary or browser review (from Ctrl+K)", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
+	{Group: "MANUAL", Keys: "/marshal build <task>", What: "Rebuild carries the last hand-in onto merged work", Listed: true, HelpOnly: true},
+	{Group: "MANUAL", Keys: "--from-scratch", What: "Add to build to start fresh", Listed: true, HelpOnly: true},
+	{Group: "BOARD", What: "Open the working-tree diff", Command: "/diff", Class: KeyOpen, ID: "task.diff", Hint: "diff"},
+	{Group: "BOARD", What: "open the architecture summary or browser review", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
 
 	{Group: "IN A VIEW", Keys: "a  r  i", What: "memory: a keep/confirm, r reject candidates only, i evidence", Class: KeyConfirm, Except: map[string]KeyClass{"i": KeyOpen}, ID: "memory.decide", When: func(w *Workspace) bool { return w.memView.Load() }, Why: reason("Open the Memory view first.")},
 	{Group: "IN A VIEW", Keys: "PgUp PgDn", What: "memory: scroll", Class: KeyMove, ID: "memory.scroll", When: func(w *Workspace) bool { return w.memView.Load() }, Why: reason("Open the Memory view first.")},
@@ -129,27 +141,29 @@ var boardKeymap = []boardKey{
 	{Group: "IN A VIEW", Keys: "r", What: "providers: route around, then Enter", Class: KeyConfirm, ID: "providers.route", When: func(w *Workspace) bool { return w.provView.Load() }, Why: reason("Open the Providers view first.")},
 	{Group: "IN A VIEW", Keys: "o", What: "architecture: open in the browser", Press: pressRune('o'), Class: KeyOpen, ID: "arch.open", Hint: "open in browser", When: func(w *Workspace) bool { return w.archView.Load() }, Why: reason("Open the Architecture view first.")},
 
-	{Group: "MARSHAL", Keys: "m", What: "change the Marshal", Hint: "Marshal", Press: pressRune('m'), Class: KeyOpen, ID: "marshal.pick", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
+	{Group: "MARSHAL", What: "change the Marshal", Hint: "Marshal", Press: pressRune('m'), Class: KeyOpen, ID: "marshal.pick", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
 	{Group: "MARSHAL", Keys: "F11", What: f11Help, Hint: "chat", Press: &KeyEvent{Type: KeyF11}, Class: KeyOpen, ID: "marshal.chat"},
-	{Group: "MARSHAL", Keys: "/", What: "command; alerts: /marshal settings notifications", Class: KeyOpen, ID: "command.line", Hint: "command"},
+	{Group: "MARSHAL", Keys: "/", What: "Open command completion", Class: KeyOpen, ID: "command.line", Hint: "command"},
 	{ID: "palette", Group: "MARSHAL", Keys: "space  Ctrl+K", What: "all actions; type to filter", Hint: "actions", Class: KeyOpen},
-	{Group: "MARSHAL", Keys: "?", What: "this help", Press: pressRune('?'), Class: KeyOpen, ID: "help", Hint: "help"},
+	{Group: "MARSHAL", What: "Open the keys help overlay", Press: pressRune('?'), Class: KeyOpen, ID: "help", Hint: "help", When: (*Workspace).boardVisible, Why: reason("Open the Board first.")},
 	{Group: "MARSHAL", Keys: "Ctrl+C", What: "interrupt; twice to exit", Class: KeyConfirm, Direct: "spec: ^C unchanged, it interrupts; a second press exits", ID: "interrupt"},
 
-	{Group: "FUNCTION KEYS", Keys: "F1", What: "help overview", Command: "/help", Class: KeyOpen, ID: "fkey.help"},
-	{Group: "FUNCTION KEYS", Keys: "F2", What: "review", Command: "/review", Class: KeyOpen, ID: "fkey.review"},
-	{Group: "FUNCTION KEYS", Keys: "F4", What: "status", Command: "/status", Class: KeyOpen, ID: "fkey.status"},
-	{Group: "FUNCTION KEYS", Keys: "F5", What: "models", Command: "/models", Class: KeyOpen, ID: "fkey.models"},
-	{Group: "FUNCTION KEYS", Keys: "F6", What: "MCP: what failed", Class: KeyOpen, ID: "fkey.mcp", When: (*Workspace).mcpFailed, Why: reason(mcpNoFailure)},
-	{Group: "FUNCTION KEYS", Keys: "F7", What: "native Codex", Command: "/codex", Class: KeyOpen, ID: "fkey.codex"},
-	{Group: "FUNCTION KEYS", Keys: "F8", What: "native Claude", Command: "/claude", Class: KeyOpen, ID: "fkey.claude"},
-	{Group: "FUNCTION KEYS", Keys: "F9", What: "native OpenCode", Command: "/opencode", Class: KeyOpen, ID: "fkey.opencode"},
-	{Group: "FUNCTION KEYS", Keys: "F10", What: "update: check only", Press: &KeyEvent{Type: KeyF10}, Class: KeyOpen, ID: "fkey.update"},
-	{Group: "FUNCTION KEYS", Keys: "F12", What: "native Antigravity", Command: "/agy", Class: KeyOpen, ID: "fkey.agy"},
+	{Group: "MORE ACTIONS", What: "List palette actions and commands", Command: "/help", Class: KeyOpen, ID: "fkey.help"},
+	{Group: "MORE ACTIONS", What: "Review work", Command: "/review", Class: KeyOpen, ID: "fkey.review"},
+	{Group: "MORE ACTIONS", What: "Show run status", Command: "/status", Class: KeyOpen, ID: "fkey.status"},
+	{Group: "MORE ACTIONS", What: "List models", Command: "/models", Class: KeyOpen, ID: "fkey.models"},
+	{Group: "MORE ACTIONS", What: "Inspect MCP failure", Class: KeyOpen, ID: "fkey.mcp", When: (*Workspace).mcpFailed, Why: reason(mcpNoFailure)},
+	{Group: "MORE ACTIONS", What: "Open native Codex", Command: "/codex", Class: KeyOpen, ID: "fkey.codex"},
+	{Group: "MORE ACTIONS", What: "Open native Claude", Command: "/claude", Class: KeyOpen, ID: "fkey.claude"},
+	{Group: "MORE ACTIONS", What: "Open native OpenCode", Command: "/opencode", Class: KeyOpen, ID: "fkey.opencode"},
+	{Group: "MORE ACTIONS", What: "Check for updates", Command: "/update", Class: KeyOpen, ID: "fkey.update"},
+	{Group: "MORE ACTIONS", What: "Open native Antigravity", Command: "/agy", Class: KeyOpen, ID: "fkey.agy"},
 }
 
 // homeShown reports whether the home, or one of its pages, is on screen.
 func homeShown(w *Workspace) bool { return w.boardVisible() && !w.anyBodyView() }
+
+func (w *Workspace) onBoardHome() bool { return homeShown(w) && w.boardUI.homePage == "" }
 
 // boardStopWaiting reports whether a stopped run is waiting with an empty
 // inbox, the only time run.stopped's Enter arms what the stop suggests and a
@@ -176,7 +190,7 @@ func (w *Workspace) boardStopWaiting() bool {
 func (k boardKey) action() PaletteAction {
 	a := PaletteAction{
 		ID: k.ID, Category: "KEY", Title: k.What, Description: k.Group, Shortcut: k.Keys,
-		Command: k.Command, Key: k.Press, Pane: k.pane(),
+		Command: k.Command, Key: k.Press, Run: k.Run, Pane: k.pane(),
 		Core: k.Core, CoreOrder: k.CoreOrder, CoreKey: k.CoreKey, CoreLabel: k.CoreLabel,
 	}
 	if k.View != "" {
@@ -232,7 +246,7 @@ func boardPaletteActions(w *Workspace) []PaletteAction {
 			views = append(views, a)
 			continue
 		}
-		if k.Command == "" && k.Press == nil {
+		if k.Command == "" && k.Press == nil && k.Run == nil {
 			a.Disabled, a.Reason = true, "press "+k.Keys
 		}
 		keys = append(keys, a)
@@ -251,6 +265,44 @@ func boardPaletteActions(w *Workspace) []PaletteAction {
 			}
 		}
 		addReturn(p, "")
+		if p != nil {
+			for _, task := range p.Board.Tasks {
+				id, runID := task.ID, p.RunID
+				keys = append(keys, PaletteAction{
+					ID: "task.details/" + id, Category: "TASKS", Title: "Inspect task " + id, Description: task.Title,
+					Run: func(w *Workspace, _ context.Context) {
+						if w.paletteRunCurrent(runID) {
+							w.enterPageRow(homePageRun, "task:"+id)
+						}
+					},
+				}, PaletteAction{
+					ID: "task.model/" + id, Category: "TASKS", Title: "Change task model for " + id, Description: task.Title,
+					Run: func(w *Workspace, ctx context.Context) {
+						command := "/task-model " + id
+						w.runCommandFunc(ctx, command, func(ctx context.Context) (string, error) {
+							if p := w.marshalPanel(); p == nil || p.RunID != runID {
+								return paletteRunChanged, nil
+							}
+							return w.handleCommand(ctx, command)
+						})
+					},
+				})
+			}
+			for _, lane := range p.Board.Lanes {
+				worker, runID := lane.Worker, p.RunID
+				if lane.Pane == "" {
+					continue
+				}
+				keys = append(keys, PaletteAction{
+					ID: "worker.pane/" + worker, Category: "WORKERS", Title: "Open worker pane " + worker, Description: lane.TaskID,
+					Run: func(w *Workspace, _ context.Context) {
+						if w.paletteRunCurrent(runID) {
+							w.openWorkerPaneFromPalette(worker)
+						}
+					},
+				})
+			}
+		}
 		if history := w.manualRunHistory.Load(); history != nil {
 			for _, saved := range *history {
 				if p == nil || saved.panel.RunID != p.RunID {
@@ -260,6 +312,18 @@ func boardPaletteActions(w *Workspace) []PaletteAction {
 		}
 	}
 	return append(views, keys...)
+}
+
+const paletteRunChanged = "The run changed. Open Ctrl+K again to see its tasks and workers."
+
+// paletteRunCurrent checks that a run-scoped action still names the run
+// that was shown when the operator opened the palette.
+func (w *Workspace) paletteRunCurrent(runID string) bool {
+	if p := w.marshalPanel(); p != nil && p.RunID == runID {
+		return true
+	}
+	w.setOutput(paletteRunChanged, false)
+	return false
 }
 
 // paletteCommand is a palette row that runs a command no Board key runs.
@@ -354,10 +418,6 @@ func (w *Workspace) runBoardAction(ctx context.Context, id string) {
 		w.setOutput(why, false)
 		return
 	}
-	if k.Run != nil {
-		k.Run(w, ctx)
-		return
-	}
 	w.runPaletteAction(ctx, k.action())
 }
 
@@ -439,6 +499,8 @@ func (w *Workspace) runPaletteAction(ctx context.Context, a PaletteAction) {
 	switch {
 	case a.Inbox != "":
 		w.beginInboxFromPalette(a)
+	case a.Run != nil:
+		a.Run(w, ctx)
 	case a.View:
 		w.openViewFromPalette(a)
 	case a.Key != nil:
@@ -462,6 +524,7 @@ func (w *Workspace) openViewFromPalette(a PaletteAction) {
 	}
 	w.closeBodyViews()
 	if a.Key.Rune == '1' {
+		w.boardUI.homePage = ""
 		return
 	}
 	if !w.switchBodyView(*a.Key) {
@@ -476,10 +539,6 @@ func (w *Workspace) pressBoardKey(ctx context.Context, event KeyEvent) {
 		w.handleTerminalKey(ctx, event)
 		return
 	}
-	if event.Type == KeyF10 {
-		w.runCommand(ctx, w.updateKeyCommand())
-		return
-	}
 	w.dropDecisionFocus()
 	w.boardUI.paletteKey = true
 	defer func() { w.boardUI.paletteKey = false }()
@@ -487,6 +546,34 @@ func (w *Workspace) pressBoardKey(ctx context.Context, event KeyEvent) {
 		return
 	}
 	w.handleShortcut(ctx, event)
+}
+
+// paletteHelp lists the same action names operators can search for.
+func paletteHelp() string {
+	var out strings.Builder
+	out.WriteString("Ctrl+K (or Space) opens the action palette. Type to find an action.\n")
+	group := ""
+	for _, key := range boardKeymap {
+		if key.HelpOnly || key.Command == "" && key.Press == nil && key.Run == nil {
+			continue
+		}
+		if key.Group != group {
+			group = key.Group
+			out.WriteString("\n" + group + "\n")
+		}
+		action := key.action()
+		out.WriteString("  " + action.Title)
+		if action.Command != "" {
+			out.WriteString(" · " + action.Command)
+		}
+		out.WriteByte('\n')
+	}
+	out.WriteString("\nTASKS AND WORKERS\n")
+	out.WriteString("  Inspect task <id> · task details, instructions and review evidence\n")
+	out.WriteString("  Change task model for <id> · /task-model <id>\n")
+	out.WriteString("  Open worker pane <name> · available for live tmux panes\n")
+	out.WriteString("\n  Continue · /continue\n  Type / to open command completion. Commands can open a scrollable answer.\n")
+	return out.String()
 }
 
 // boardMouseHelp is what a left click does on the Board, as help lists
@@ -538,7 +625,7 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 		// nothing, so its line stays plain text. A KeyConfirm key still only
 		// opens its confirmation, so the mouse never decides.
 		id := ""
-		if k.Press != nil || k.Command != "" || k.View != "" {
+		if k.Press != nil || k.Command != "" || k.Run != nil {
 			id = k.ID
 		}
 		// PadRight pads the common keys to a column but never clips a wider
@@ -546,7 +633,12 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 		// A description too long for the column wraps under itself (three rows
 		// at most) instead of being cut.
 		keys := PadRight(k.Keys, 11)
-		rows := boundedWrap(k.What, max(1, w-1-VisibleLen(keys)-1), 3)
+		label := k.What
+		if k.Keys == "" {
+			keys = PadRight("Ctrl+K", 11)
+			label = k.action().Title
+		}
+		rows := boundedWrap(label, max(1, w-1-VisibleLen(keys)-1), 3)
 		*g = append(*g, helpLine{text: PadCell(" "+v.strong(keys)+" "+rows[0], w), id: id})
 		for _, r := range rows[1:] {
 			*g = append(*g, helpLine{text: PadCell(strings.Repeat(" ", 2+VisibleLen(keys))+r, w)})
@@ -696,9 +788,9 @@ func (w *Workspace) handleBlockedBoardKey(event KeyEvent) (handled, exit bool) {
 		// A q read from the terminal asks first: a typed word never quits.
 		w.requestQuitKey(context.Background(), event)
 		return true, w.commandExitRequested()
-	case event.Type == KeyRune && event.Rune == '?', event.Type == KeyF1:
-		// Help keeps its normal meaning while blocked.
-		return false, false
+	case event.Type == KeyRune && event.Rune == '?':
+		w.openBoardHelp()
+		return true, false
 	}
 	return true, false
 }

@@ -395,12 +395,14 @@ features:
 
   - id: F16
     status: unknown
-    name: Worker liveness heartbeat and stale lane signal
+    name: Worker liveness, coded interruption and fresh-session retry
     editions: [default, governed]
     sources:
+      - internal/tui/board/model/board.go
       - internal/tui/board_liveness.go
       - internal/webboard/page/app.js
       - internal/app/worker_liveness.go
+      - internal/app/marshal_interruption.go
     tests:
       - internal/webboard.TestEncodeRunningFrame
       - internal/webboard.TestUnverifiableWorkerNeverRendersDead
@@ -410,9 +412,12 @@ features:
       - routeOrCommand: "#work"
         anchor: 'function signalView(x, add)'
         kind: view
+      - routeOrCommand: "#activity"
+        anchor: 'function renderActivity(f)'
+        kind: view
     tui:
-      - routeOrCommand: "1"
-        anchor: 'not running: no worker for '
+      - routeOrCommand: "r → Activity"
+        anchor: 'line.Word, line.Detail = "retrying (fresh session)"'
         kind: view
 
   - id: F17
@@ -420,21 +425,27 @@ features:
     name: Task and run waiting reason diagnosis
     editions: [default, governed]
     sources:
-      - internal/tui/commands.go
+      - internal/tui/board_home.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_flow.go
+      - internal/tui/marshal_plan_stall.go
+      - internal/app/marshal_execute.go
     tests:
       - internal/webboard.TestEncodeRunningFrame
       - internal/tui.TestBoardExplainsEveryWaitingState
       - internal/tui.TestAllBlockedEntitiesHaveWaitReasonAndDestination
-    docs: []
+    docs:
+      - docs/board-and-keys.md#stall-recovery
     web:
       - routeOrCommand: "#work"
         anchor: 'add(t.waiting ? manualWait(t.waiting, t.id) || pageTurn(t.waiting.label)'
         kind: view
+      - routeOrCommand: "#home"
+        anchor: 'setText("fact-work", n.stallWaiting || w[0])'
+        kind: view
     tui:
-      - routeOrCommand: /why
-        anchor: 'case "/why":'
+      - routeOrCommand: Home → Now
+        anchor: 'return b.NowLine.StallWaiting'
         kind: view
 
   - id: F18
@@ -462,15 +473,17 @@ features:
 
   - id: F19
     status: unknown
-    name: Paused and stopped run cause, raw error and recovery action
+    name: Run interruption, pause cause and recovery action
     editions: [default, governed]
     sources:
+      - internal/tui/board/model/board.go
       - internal/tui/board_home.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_cards_paused.go
       - internal/tui/board_stop.go
       - internal/app/limit_recovery_extreme.go
       - internal/app/limit_recovery_default.go
+      - internal/app/marshal_interruption.go
     tests:
       - internal/webboard.TestActRunsNamedPauseAction
     docs:
@@ -480,10 +493,13 @@ features:
       - routeOrCommand: "#home"
         anchor: 'setText("card-summary", [p.cause, p.resets].filter(Boolean).join(" · "));'
         kind: control
+      - routeOrCommand: "#activity"
+        anchor: 'function renderActivity(f)'
+        kind: view
     tui:
-      - routeOrCommand: y
-        anchor: 'if !w.handleV2CardKey(KeyEvent{Type: KeyEnter})'
-        kind: control
+      - routeOrCommand: "r → Activity"
+        anchor: 'line.Word, line.Detail = "retrying (fresh session)"'
+        kind: view
 
   - id: memory-owner-confirm
     status: unknown
@@ -703,10 +719,10 @@ features:
       - docs/board-and-keys.md
     web: []
     tui:
-      - routeOrCommand: d
+      - routeOrCommand: Ctrl+K then Open the working-tree diff
         anchor: 'Command: "/diff"'
         kind: view
-      - routeOrCommand: F2
+      - routeOrCommand: Ctrl+K then Review work
         anchor: 'Command: "/review"'
         kind: view
 
@@ -1069,7 +1085,7 @@ features:
 
   - id: TUI-CMD-marshal-retry
     status: unknown
-    name: Retry a bound returned or escalated attempt through the run writer
+    name: Bound owner retry and automatic fresh-session retry for coded interruption
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -1077,6 +1093,8 @@ features:
       - internal/app/marshal_run_commands.go
       - internal/app/marshal_lifecycle.go
       - internal/app/marshal_execute.go
+      - internal/app/marshal_interruption.go
+      - internal/model/worker_interruption.go
     tests:
       - internal/app.TestQueuedRetryRetainsFreshSession
       - internal/app.TestNativeOpenCodeExitZeroProviderFailure
@@ -1086,7 +1104,10 @@ features:
     docs:
       - docs/board-and-keys.md
       - docs/configuration.md
-    web: []
+    web:
+      - routeOrCommand: "#work"
+        anchor: 'function renderWorkControls('
+        kind: control
     tui:
       - routeOrCommand: /marshal retry
         anchor: 'case "retry":'
@@ -1270,16 +1291,21 @@ features:
 
   - id: TUI-CMD-view
     status: unknown
-    name: Switch Board/classic views and control tmux worker panes (/view, /focus, /takeover)
+    name: Board and classic transcript, chat and worker layouts from Ctrl+K and /view
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
       - internal/tui/tmux_native.go
+      - internal/webboard/page/index.html
     tests: []
-    docs: []
-    web: []
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#settings"
+        anchor: 'id="terminal-worker-views"'
+        kind: view
     tui:
-      - routeOrCommand: /view
+      - routeOrCommand: /view and Ctrl+K
         anchor: 'case "/view":'
         kind: control
       - routeOrCommand: /takeover
@@ -1288,7 +1314,7 @@ features:
 
   - id: TUI-CMD-help
     status: unknown
-    name: "The one help, overview and full reference (/help; /? and /marshal help are aliases)"
+    name: Palette action reference (/help), clickable keys overlay and full command reference (/help all)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
@@ -1298,7 +1324,7 @@ features:
       - docs/board-and-keys.md
     web:
       - routeOrCommand: "#settings"
-        anchor: 'id="docs-link"'
+        anchor: 'id="terminal-board-help"'
         kind: view
     tui:
       - routeOrCommand: /help
@@ -1430,7 +1456,8 @@ features:
     sources:
       - internal/tui/commands.go
     tests: []
-    docs: []
+    docs:
+      - docs/board-and-keys.md#roster-and-routing
     web: []
     tui:
       - routeOrCommand: /roster
@@ -1602,7 +1629,7 @@ features:
 
   - id: TUI-CMD-diff
     status: unknown
-    name: The one diff view, key d on the Board and /diff in the terminal, and the reviewed diff in the Web task drawer
+    name: Working-tree diff in Ctrl+K and /diff, and reviewed diff in the Web task drawer
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
@@ -1621,8 +1648,8 @@ features:
       - routeOrCommand: /diff
         anchor: 'case "/diff":'
         kind: view
-      - routeOrCommand: d
-        anchor: 'The one diff view (key d on the Board)'
+      - routeOrCommand: Ctrl+K then Open the working-tree diff
+        anchor: 'Open the working-tree diff (also in Ctrl+K)'
         kind: view
 
   - id: TUI-CMD-update
@@ -1758,43 +1785,57 @@ features:
 
   - id: TUI-KEY-body-views
     status: unknown
-    name: Board views (1–8, h, b) and in-view provider verify (v) and route-around (r) keys
+    name: Board body views in Ctrl+K and keys within an open view
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
       - internal/tui/board_live.go
+      - internal/webboard/page/index.html
     tests:
       - internal/tui.TestHostViewKeys
     docs:
       - docs/board-and-keys.md
-    web: []
+    web:
+      - routeOrCommand: "#settings"
+        anchor: 'id="terminal-view-links"'
+        kind: view
     tui:
-      - routeOrCommand: "2"
+      - routeOrCommand: Ctrl+K then Host
         anchor: 'ID: "view.host"'
         kind: view
-      - routeOrCommand: "4"
+      - routeOrCommand: Ctrl+K then Memory
+        anchor: 'ID: "view.memory"'
+        kind: view
+      - routeOrCommand: Ctrl+K then Providers
         anchor: 'ID: "view.providers"'
         kind: view
-      - routeOrCommand: v
-        anchor: 'ID: "providers.verify"'
-        kind: control
-      - routeOrCommand: r
-        anchor: 'ID: "providers.route"'
-        kind: control
-      - routeOrCommand: "7"
+      - routeOrCommand: Ctrl+K then Plan
         anchor: 'ID: "view.plan"'
         kind: view
-      - routeOrCommand: "8"
+      - routeOrCommand: Ctrl+K then Architecture
         anchor: 'ID: "view.architecture"'
         kind: view
+      - routeOrCommand: Ctrl+K then Verify
+        anchor: 'ID: "view.verify"'
+        kind: view
+      - routeOrCommand: Ctrl+K then Security
+        anchor: 'ID: "view.security"'
+        kind: view
+      - routeOrCommand: Providers then v
+        anchor: 'ID: "providers.verify"'
+        kind: control
+      - routeOrCommand: Providers then r
+        anchor: 'ID: "providers.route"'
+        kind: control
 
   - id: TUI-KEY-shortcuts-and-fkeys
     status: unknown
-    name: Action palette (Space/Ctrl+K), help overlay (?), Marshal picker (m), Stop (Ctrl+X), Continue and F1–F12
+    name: Home action palette, F11 chat toggle, Stop and Continue
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
       - internal/webboard/page/app.js
+      - internal/webboard/page/index.html
       - internal/tui/workspace.go
     tests:
       - internal/webboard.TestActScreenKeys
@@ -1804,27 +1845,30 @@ features:
       - routeOrCommand: "#work"
         anchor: 'function renderRunControls('
         kind: control
-    tui:
-      - routeOrCommand: a
-        anchor: 'open the architecture summary or browser review'
+      - routeOrCommand: "#settings"
+        anchor: 'id="terminal-board-help"'
         kind: view
-      - routeOrCommand: m
-        anchor: 'ID: "marshal.pick"'
-        kind: control
-      - routeOrCommand: Space
+    tui:
+      - routeOrCommand: Ctrl+K or Space
         anchor: 'ID: "palette"'
         kind: control
-      - routeOrCommand: "?"
+      - routeOrCommand: Ctrl+K then change the Marshal
+        anchor: 'ID: "marshal.pick"'
+        kind: control
+      - routeOrCommand: Ctrl+K then help
         anchor: 'ID: "help"'
         kind: view
-      - routeOrCommand: Ctrl+X
-        anchor: 'ID: "workers.stop"'
-        kind: control
-      - routeOrCommand: F6
+      - routeOrCommand: Ctrl+K then Inspect MCP failure
         anchor: 'ID: "fkey.mcp"'
         kind: view
-      - routeOrCommand: F10
+      - routeOrCommand: Ctrl+K then Check for updates
         anchor: 'ID: "fkey.update"'
+        kind: control
+      - routeOrCommand: F11
+        anchor: 'ID: "marshal.chat"'
+        kind: control
+      - routeOrCommand: Ctrl+X
+        anchor: 'ID: "workers.stop"'
         kind: control
 
   # ---- TUI home screen rendering ---------------------------------------------
@@ -1974,17 +2018,20 @@ features:
 
   - id: TUI-CARD-unreachable-inspector
     status: unknown
-    name: Terminal task inspector and lane Enter worker-pane jump
+    name: Task inspector and worker pane from Ctrl+K
     editions: [default, governed]
     sources:
+      - internal/tui/board_keymap.go
       - internal/tui/board_live.go
       - internal/webboard/page/app.js
-      - internal/tui/board_mouse.go
       - internal/webboard/details.go
+      - internal/tui/board_run_view.go
+      - internal/webboard/page/index.html
     tests:
       - internal/webboard.TestHomeAndWorkPage
       - internal/webboard.TestDiffAndTranscriptPageBindings
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#work"
         anchor: 'function renderDrawer(f)'
@@ -1992,17 +2039,27 @@ features:
       - routeOrCommand: "#work"
         anchor: 'function renderDrawerEvidence('
         kind: view
-    tui: []
+      - routeOrCommand: "#work"
+        anchor: 'id="work-task-inspection"'
+        kind: view
+    tui:
+      - routeOrCommand: Ctrl+K then Inspect task <id>
+        anchor: 'ID: "task.details/"'
+        kind: view
+      - routeOrCommand: Ctrl+K then Open worker pane <name>
+        anchor: 'ID: "worker.pane/"'
+        kind: view
 
   - id: TUI-CARD-overlays
     status: unknown
-    name: Terminal KEYS help overlay, Marshal provider picker, task-model picker and classic transcript screen
+    name: Keys help overlay, Marshal provider picker, task-model picker and classic transcript in Ctrl+K
     editions: [default, governed]
     sources:
+      - internal/tui/board_keymap.go
       - internal/tui/board_marshal_picker.go
       - internal/webboard/page/app.js
+      - internal/webboard/page/index.html
       - internal/tui/board_task_model.go
-      - internal/tui/board_keymap.go
     tests:
       - internal/tui.TestMarshalModelSwitchPersistsAndRestarts
     docs:
@@ -2011,12 +2068,21 @@ features:
       - routeOrCommand: "#team"
         anchor: 'function renderTeam(f)'
         kind: view
+      - routeOrCommand: "#settings"
+        anchor: 'id="terminal-board-help"'
+        kind: view
     tui:
-      - routeOrCommand: m
-        anchor: 'func (w *Workspace) openMarshalPicker('
+      - routeOrCommand: Ctrl+K then help
+        anchor: 'ID: "help"'
+        kind: view
+      - routeOrCommand: Ctrl+K then change the Marshal
+        anchor: 'ID: "marshal.pick"'
         kind: control
-      - routeOrCommand: m (provider limits)
-        anchor: 'figure = usage.LimitsNotReported'
+      - routeOrCommand: Ctrl+K then Change task model for <id>
+        anchor: 'ID: "task.model/"'
+        kind: control
+      - routeOrCommand: Ctrl+K then Open the classic transcript
+        anchor: 'ID: "view.classic"'
         kind: view
 
   # ---- TUI popups and prompts ------------------------------------------------
@@ -2066,20 +2132,31 @@ features:
 
   - id: TUI-POPUP-composer-and-views
     status: unknown
-    name: Multi-line answer overlay, command completion menu, diff viewer and MCP failure report
+    name: Command completion, multi-line answers, working-tree diff and MCP failure details in Ctrl+K
     editions: [default, governed]
     sources:
+      - internal/tui/board_keymap.go
       - internal/tui/mcp_fault.go
       - internal/tui/completion_popup.go
       - internal/tui/board_answer.go
       - internal/tui/diff_view.go
+      - internal/webboard/page/index.html
     tests: []
     docs:
       - docs/board-and-keys.md
-    web: []
+    web:
+      - routeOrCommand: "#settings"
+        anchor: 'id="terminal-popup-help"'
+        kind: view
     tui:
-      - routeOrCommand: F6
-        anchor: 'func (w *Workspace) showMCPFailure('
+      - routeOrCommand: Ctrl+K then Open command completion
+        anchor: 'ID: "command.line"'
+        kind: view
+      - routeOrCommand: Ctrl+K then Open the working-tree diff
+        anchor: 'ID: "task.diff"'
+        kind: view
+      - routeOrCommand: Ctrl+K then Inspect MCP failure
+        anchor: 'ID: "fkey.mcp"'
         kind: view
 
   # ---- Notices sent into the Marshal chat ------------------------------------
@@ -2336,6 +2413,9 @@ features:
       - internal/proposalmcp/schema.go
       - internal/constitution/protocol_extreme.go
       - internal/tui/chat_sentence.go
+      - internal/app/marshal_long_step.go
+      - internal/store/deferred_owner_orders_extreme.go
+      - internal/tui/deferred_owner_extreme.go
     tests:
       - internal/app.TestManualOrderStartsBuildAndFollowUpJoinsRun
       - internal/app.TestManualOrderSaveWaitsForHandInAndDeliversTogether
@@ -2523,6 +2603,30 @@ features:
     tui:
       - routeOrCommand: /marshal build
         anchor: '/marshal build <task>'
+        kind: control
+
+  - id: manual-rebuild
+    status: works
+    name: Rebuild a task with its prior hand-in and explicitly start from scratch
+    editions: [default, governed]
+    sources:
+      - internal/tui/board_keymap.go
+      - internal/tui/marshal_manual.go
+      - internal/tui/webboard_manual.go
+      - internal/webboard/page/app.js
+      - internal/app/marshal_manual_rebuild.go
+      - internal/app/marshal_lifecycle.go
+      - internal/worktree/replay.go
+    tests: []
+    docs:
+      - docs/how-it-works.md#rebuilding-a-task
+    web:
+      - routeOrCommand: "#work"
+        anchor: '"Build " + c.taskId + " from scratch"'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal build <task> --from-scratch
+        anchor: 'Add to build to start fresh'
         kind: control
 
   - id: setting-control
@@ -4283,7 +4387,7 @@ features:
 
   - id: bound-browser-work-actions
     status: unknown
-    name: Browser task and worker actions with attempt bindings and durable receipts
+    name: Browser task Details actions with attempt bindings and durable receipts
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -4299,7 +4403,8 @@ features:
       - internal/tui.TestSkipRequiresReplan
       - internal/tui.TestWebOpMatrixUsesExistingAuthorityAndPayload
       - internal/tui.TestWebLaneMutationRechecksAttemptAtDequeue
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#work"
         anchor: 'function renderWorkControls('
@@ -4381,9 +4486,6 @@ pending:
   - id: TUI-CMD-marshal-return
     missing: web
     source: internal/tui/commands_marshal.go
-  - id: TUI-CMD-marshal-retry
-    missing: web
-    source: internal/tui/commands_marshal.go
   - id: TUI-CMD-marshal-cancel
     missing: web
     source: internal/tui/commands_marshal.go
@@ -4399,10 +4501,6 @@ pending:
   - id: TUI-CMD-cancel
     missing: web
     source: internal/tui/commands.go
-  - id: TUI-CMD-view
-    missing: web
-    source: internal/tui/commands.go
-    pendingScopeDecision: true
   - id: TUI-CMD-quit
     missing: web
     source: internal/tui/commands.go
@@ -4447,17 +4545,6 @@ pending:
   - id: TUI-CMD-sessions
     missing: web
     source: internal/tui/commands.go
-
-  # TUI keys, home projections, cards, popups and notices
-  - id: TUI-KEY-body-views
-    missing: web
-    source: internal/tui/board_keymap.go
-  - id: TUI-CARD-unreachable-inspector
-    missing: tui
-    source: internal/tui/board_live.go
-  - id: TUI-POPUP-composer-and-views
-    missing: web
-    source: internal/tui/mcp_fault.go
 
   # Settings and policy items with incomplete surface coverage
   - id: memory-candidate-review

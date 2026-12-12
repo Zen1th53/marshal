@@ -12,11 +12,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
-// The home screen's pages: the Run view (r), the Inbox view (i) and the
-// Readiness view (c). Each reads the same view model the home and the Web
-// Board read (boardV2), so the terminal shows what the browser shows
-// without a second collector. A page is drawn in the home's place; Esc or 1
-// goes back to the home, and every home key still works on a page.
+// Open Run, Inbox and Readiness from Ctrl+K. Each uses the same view model
+// as Home and the Web Board. A page is drawn in Home's place. Esc or 1
+// returns to Home, and every Home key still works on a page.
 const (
 	homePageRun   = "run"
 	homePageInbox = "inbox"
@@ -1241,14 +1239,18 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	for _, l := range b.Limits {
 		var rows []string
 		for _, row := range l.Rows {
-			if row.OtherModel || row.PercentLeft == 0 && l.Stale {
+			if row.OtherModel {
 				continue
 			}
 			label := strings.TrimSpace(row.Family + " " + row.Window)
 			var text string
 			switch {
 			case row.PercentLeft >= 0:
-				text = v.pctTone(fmt.Sprintf("%d%% left", row.PercentLeft), row.PercentLeft)
+				left := float64(row.PercentLeft)
+				if row.ExactLeft != nil {
+					left = *row.ExactLeft
+				}
+				text = v.pctTone(limitPercent(left)+" left", row.PercentLeft)
 			case label == "" || row.Source == usage.ReasonDisabled:
 				text = firstSet(row.Source, "unknown")
 			default:
@@ -1288,14 +1290,14 @@ func readinessResetClock(at, now time.Time) string {
 	return providerUntil(at, now)
 }
 
-// hostText is the host's state with the keys that reach more: 2 the Host
-// view, F6 what MCP failed on; a newer release is named with /update install.
+// hostText shows the host's state and points to the Host and MCP palette
+// actions and the update install command.
 func hostText(s vm.System) string {
 	temp := "temp n/a"
 	if s.TempC >= 0 {
 		temp = fmt.Sprintf("%d°C", s.TempC)
 	}
-	parts := []string{fmt.Sprintf("cpu %s · memory %s · disk %s · %s (2)", hostPercent(s.CPUPct), hostPercent(s.MemPct), hostPercent(s.DiskPct), temp)}
+	parts := []string{fmt.Sprintf("cpu %s · memory %s · disk %s · %s (Ctrl+K, Host)", hostPercent(s.CPUPct), hostPercent(s.MemPct), hostPercent(s.DiskPct), temp)}
 	if s.ThermalGuard {
 		g := "thermal guard"
 		if s.ThermalCap > 0 {
@@ -1310,7 +1312,7 @@ func hostText(s vm.System) string {
 		parts = append(parts, "update "+s.UpdateAvailable+" (/update install)")
 	}
 	if s.MCPFailed {
-		parts = append(parts, "MCP failed (F6)")
+		parts = append(parts, "MCP failed (Ctrl+K, MCP)")
 	}
 	return strings.Join(parts, " · ")
 }
@@ -1322,8 +1324,7 @@ func hostPercent(pct int) string {
 	return fmt.Sprintf("%d%%", pct)
 }
 
-// hostAbnormal is the home's host line, "" while the host, the update and
-// MCP need nothing.
+// hostAbnormal summarizes host and MCP warnings when they need attention.
 func hostAbnormal(s vm.System) string {
 	if s.Notice == "" && !s.ThermalGuard && !s.LowDisk && !s.MCPFailed {
 		return ""
@@ -1340,9 +1341,9 @@ func hostAbnormal(s vm.System) string {
 		parts = append(parts, "low disk "+hostPercent(s.DiskPct))
 	}
 	if s.MCPFailed {
-		parts = append(parts, "MCP failed (F6)")
+		parts = append(parts, "MCP failed (Ctrl+K, MCP)")
 	}
-	return joinDot(append(parts, "2 host view")...)
+	return joinDot(append(parts, "Ctrl+K, Host")...)
 }
 
 // homeWork reports live workers and tasks waiting to run.

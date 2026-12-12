@@ -29,6 +29,9 @@ func (w *Workspace) bindWorkspaceKeys(ctx context.Context, pane, root string) er
 	target := w.marshalTarget()
 	w.tmuxMu.Unlock()
 	table := workspaceKeyTable(root)
+	if pane == target {
+		return w.bindBoardKeyTable(ctx, pane, table+"-board", "send-keys", "-t", pane, "F11")
+	}
 	if err := w.bindKeyTable(ctx, pane, table, target, "select-window", "-t", target, ";", "send-keys", "-t", target, "F11"); err != nil {
 		return err
 	}
@@ -106,7 +109,7 @@ func (w *Workspace) bindDockKeys(ctx context.Context, chat, board, root string) 
 // docked. F11 selects a live chat or asks the Board to reopen a dead one.
 func (w *Workspace) bindBoardDockKeys(ctx context.Context, board, chat, root string) error {
 	table := boardDockKeyTable(root)
-	if err := w.bindKeyTable(ctx, board, table, board, "if-shell", "-F", "-t", chat, "'#{pane_dead}'",
+	if err := w.bindBoardKeyTable(ctx, board, table, "if-shell", "-F", "-t", chat, "'#{pane_dead}'",
 		"'send-keys -t "+board+" F11'", "'select-pane -t "+chat+"'"); err != nil {
 		return err
 	}
@@ -116,6 +119,17 @@ func (w *Workspace) bindBoardDockKeys(ctx context.Context, board, chat, root str
 // forwardedStopKeys are the keys earlier builds forwarded from every agent
 // and chat pane to the Board as Stop.
 var forwardedStopKeys = []string{"C-x", "M-x"}
+
+// bindBoardKeyTable lets the Board handle its own function keys. Its table
+// must never jump directly to a provider pane, bypassing Home's input routing.
+func (w *Workspace) bindBoardKeyTable(ctx context.Context, pane, table string, f11 ...string) error {
+	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+		if err := tmux.UnbindKey(ctx, table, providerFKey(provider)); err != nil {
+			return err
+		}
+	}
+	return bindControlKeys(ctx, pane, table, f11...)
+}
 
 // bindKeyTable binds the control-centre keys of pane in table: the provider
 // keys not yet open are sent to target, F11 runs f11. The
@@ -133,6 +147,10 @@ func (w *Workspace) bindKeyTable(ctx context.Context, pane, table, target string
 			}
 		}
 	}
+	return bindControlKeys(ctx, pane, table, f11...)
+}
+
+func bindControlKeys(ctx context.Context, pane, table string, f11 ...string) error {
 	if err := tmux.BindWindowKey(ctx, pane, table, dockToggleKey, f11...); err != nil {
 		return err
 	}

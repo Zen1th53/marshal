@@ -106,7 +106,8 @@ func command(ctx context.Context, dir string, standardExcludes bool, args ...str
 			}
 			flags = append(flags, "-c", key+"="+value)
 		}
-		if strings.HasPrefix(lower, "merge.") && strings.HasSuffix(lower, ".driver") && len(args) > 0 && args[0] == "merge" && (len(args) == 1 || args[1] != "--abort") {
+		if strings.HasPrefix(lower, "merge.") && strings.HasSuffix(lower, ".driver") && len(args) > 0 &&
+			(args[0] == "cherry-pick" || args[0] == "merge" && (len(args) == 1 || args[1] != "--abort")) {
 			return nil, fmt.Errorf("host merge requires built-in merge drivers")
 		}
 	}
@@ -126,6 +127,9 @@ func command(ctx context.Context, dir string, standardExcludes bool, args ...str
 			}
 		}
 		args = append(append(append([]string(nil), args[:end]...), safe...), args[end:]...)
+	}
+	if len(args) > 0 && args[0] == "cherry-pick" {
+		flags = append(flags, "-c", "rerere.enabled=false")
 	}
 	cmd := exec.CommandContext(ctx, binary, append(flags, args...)...)
 	cmd.Env = env

@@ -175,6 +175,7 @@ func (s *MarshalService) enqueueRunCommand(ctx context.Context, runID string, c 
 	w := s.runWriter(runID)
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	noteDeferredOwnerStarted(ctx)
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return c, err

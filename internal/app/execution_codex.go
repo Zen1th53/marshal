@@ -162,6 +162,11 @@ func (r *Runtime) executeProcess05Codex(ctx context.Context, task execution.Task
 	if stdoutErr != nil || stderrErr != nil {
 		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: "provider output rejected by evidence sanitizer"}, fmt.Errorf("sanitize Codex Process 05 output: stdout=%w stderr=%w", stdoutErr, stderrErr)
 	}
+	if runErr == nil {
+		if cause := result.Interruption; cause != 0 {
+			return execution.TaskResult{TaskID: task.TaskID}, cause
+		}
+	}
 	if runErr != nil {
 		failure := workerFailureMessage(runErr.Error(), stderr, stdout)
 		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failure}, fmt.Errorf("%w: %s", runErr, failure)

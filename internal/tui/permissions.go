@@ -126,6 +126,7 @@ func (w *Workspace) queuePermissionChecked(req permission.Request) error {
 // submitted by a headless runtime must not launch readers of terminal state.
 func (w *Workspace) startPermissionQueue() {
 	w.recoverMarshalProposals()
+	w.resumeDeferredOwnerOrders()
 	w.permissions.mu.Lock()
 	defer w.permissions.mu.Unlock()
 	w.permissions.ready = true

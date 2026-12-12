@@ -105,20 +105,12 @@ func readClaudeEvents(now time.Time, path string) (Quota, bool) {
 			continue
 		}
 		resets := time.Unix(e.ResetsAt, 0)
-		if !resets.After(now) {
-			// The window reset since it was read: its figure no longer holds.
-			q.Windows = append(q.Windows, Window{Label: kl.label})
-			continue
-		}
 		used := float64(100 * min(1, *e.Utilization)) // Round before subtracting, including on architectures with fused multiply-add.
 		left := 100 - used
-		q.Windows = append(q.Windows, Window{Label: kl.label, LeftPercent: left, ResetsAt: resets})
+		q.Windows = append(q.Windows, (Window{Label: kl.label, LeftPercent: left, ResetsAt: resets}).At(now))
 		q.Known = true
 	}
 	if !q.Known {
-		if len(q.Windows) > 0 && q.Err == "" {
-			q.Reason = ReasonReset
-		}
 		return q, false
 	}
 	if now.Sub(rec.RecordedAt) >= staleAfter {

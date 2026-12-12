@@ -605,7 +605,7 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 		}
 	}
 	if p.reviewed != nil {
-		scope += " Tasks and checks are on the Plan view (press 7)."
+		scope += " See tasks and checks in Ctrl+K, Plan."
 	}
 	req := permission.Request{OwnerConfirmation: ownerConfirmation, PlanChange: planChange, ProposalID: p.occurrence, Kind: "marshal-command", Object: p.command(), Scope: scope, Who: p.requester(), Reason: reason, RunID: runID, TaskID: binding, Detail: fmt.Sprintf("run %s, plan %s version %d, state revision %d", runID, run.PlanID, run.PlanVersion, record.Revision)}
 	if p.action == "approve-task" {
@@ -1216,6 +1216,7 @@ type pendingProposalFile struct {
 func (w *Workspace) observeMarshalProposalFiles(root string) {
 	w.monitorGoverningIntegrity()
 	w.recoverMarshalProposals()
+	w.resumeDeferredOwnerOrders()
 	project, err := os.OpenRoot(root)
 	if err != nil {
 		return

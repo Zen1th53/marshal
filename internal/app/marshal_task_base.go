@@ -242,7 +242,7 @@ func (s *MarshalService) rebuildTaskOnHead(ctx context.Context, run marshal.Run,
 
 // unusedLaunchBase permits a refresh only before any attempt or retained output.
 func (s *MarshalService) unusedLaunchBase(ctx context.Context, runID string, run marshal.Run, task marshal.Task, expected *marshal.LaunchBasePin) bool {
-	if expected != nil || task.State != marshal.Queued || task.ResultCommit != "" || task.FailedAttemptCommit != "" || taskReturns(task) != 0 || task.EvidenceAttemptBase != 0 || task.FreshSessionRetries != 0 || task.QuarantinedRef != "" || task.StaleProcessExitUnverified || s.dispatchLive(runID, task.PlanTaskID) {
+	if expected != nil || task.State != marshal.Queued || task.ResultCommit != "" || task.FailedAttemptCommit != "" || taskReturns(task) != 0 || task.EvidenceAttemptBase != 0 || task.RebuildSeed != nil || task.FreshSessionRetries != 0 || task.QuarantinedRef != "" || task.StaleProcessExitUnverified || s.dispatchLive(runID, task.PlanTaskID) {
 		return false
 	}
 	if run.Operation != nil && run.Operation.Kind == "launch" && run.Operation.TaskID == task.PlanTaskID {
@@ -285,7 +285,7 @@ func (s *MarshalService) unusedLaunchBase(ctx context.Context, runID string, run
 // so its build simply starts from the run's current merged work.
 func manualUnbuiltTask(run marshal.Run, task marshal.Task, expected *marshal.LaunchBasePin) bool {
 	return expected == nil && standaloneManualRun(run) && task.State == marshal.Queued &&
-		task.ResultCommit == "" && task.FailedAttemptCommit == "" && task.KeptWork == "" && task.QuarantinedRef == ""
+		task.ResultCommit == "" && task.FailedAttemptCommit == "" && task.KeptWork == "" && task.RebuildSeed == nil && task.QuarantinedRef == ""
 }
 
 // AdmitLaunchBase validates the approved delivery ref, repository, plan/scope,
@@ -485,17 +485,18 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 		}
 	}
 
+	rebuildWorkspace := ownerRebuildWorkspace(ctx, task) || expected != nil && expected.RebuildWorkspace
 	buildHead := integrationHead
-	if len(mergedDepHeads) > 0 && standalone {
+	if len(mergedDepHeads) > 0 && standalone && !rebuildWorkspace {
 		buildHead = s.dependentBuildHead(ctx, integrationHead, deliveryHead)
 	}
-	rebuild := s.rebuildTaskOnHead(ctx, run, task, buildHead)
+	rebuild := rebuildWorkspace || s.rebuildTaskOnHead(ctx, run, task, buildHead)
 	fresh := (task.ResultCommit == "" && task.FailedAttemptCommit == "") || task.State == marshal.Reassigned || reworkInTaskLane(run, task) || rebuild
 	disjointAdmitted := false
 	admittedBase := binding.BaseCommit
 
 	if hasIntegration && integrationHead != "" && integrationHead != binding.BaseCommit {
-		mergeConflictResume := !fresh && task.BaseCommit == integrationHead
+		mergeConflictResume := task.BaseCommit == integrationHead && (!fresh || rebuildWorkspace)
 		// A fresh dependent build must incorporate the verified integration
 		// history, including when admission reassigned it before launch.
 		neverBuilt := s.unusedLaunchBase(ctx, runID, run, task, expected) || manualUnbuiltTask(run, task, expected)
@@ -599,7 +600,8 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 	if fresh && len(mergedDepHeads) > 0 {
 		admittedBase = buildHead
 	}
-	if len(mergedDepHeads) > 0 && expected != nil && expected.AdmittedBaseCommit != "" && admittedBase != expected.AdmittedBaseCommit {
+	if expected != nil && ((len(mergedDepHeads) > 0 && expected.AdmittedBaseCommit != "" && admittedBase != expected.AdmittedBaseCommit) ||
+		expected.RebuildWorkspace && (expected.IntegrationHead != integrationHead || expected.AdmittedBaseCommit != admittedBase)) {
 		return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
 			TaskID: task.PlanTaskID, ApprovedRef: binding.TargetRef, ApprovedCommit: binding.BaseCommit,
 			CurrentRef: binding.TargetRef, CurrentCommit: deliveryHead, IntegrationRef: integrationRef, IntegrationHead: integrationHead,
@@ -618,6 +620,7 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 		AdmittedBaseCommit:      admittedBase,
 		MergedDependencyHeads:   mergedDepHeads,
 		DisjointAdvanceAdmitted: disjointAdmitted,
+		RebuildWorkspace:        rebuildWorkspace,
 	}, nil
 }
 

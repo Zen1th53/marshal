@@ -212,11 +212,11 @@ func (s *MarshalService) selectFailoverWorkerFor(ctx context.Context, currentWor
 				continue
 			}
 		}
-		c := failoverCandidate{name: cand}
-		if s.QuotaLeft != nil {
-			c.left, c.known = s.QuotaLeft(cand)
+		left, known := s.routingQuota(cand, candModel)
+		if known && !HasDispatchRoom(cand, left) {
+			continue
 		}
-		cands = append(cands, c)
+		cands = append(cands, failoverCandidate{name: cand, left: left, known: known})
 	}
 	if len(cands) > 0 {
 		best := 0
@@ -538,7 +538,9 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 	// A worker the limits reader reports known-empty is cooling too; with
 	// per-model limits, only when the model this task runs on is out.
 	modelOut := !disabled && s.markKnownEmptyFor(t.Worker, taskModel, now)
-	if !disabled && !modelOut && !s.providerCoolingFor(t.Worker, taskModel, now) {
+	left, known := s.routingQuota(t.Worker, taskModel)
+	low := known && left > 0 && !HasDispatchRoom(t.Worker, left)
+	if !disabled && !modelOut && !low && !s.providerCoolingFor(t.Worker, taskModel, now) {
 		return models[t.Worker], nil
 	}
 	drivers := s.Drivers
@@ -551,6 +553,8 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 			err = &ProviderDisabledError{Provider: t.Worker, Cause: err}
 		} else if modelOut {
 			err = fmt.Errorf("%w: %w; %s has no limit left for %s", errSafetyProviderLimit, err, t.Worker, taskModel)
+		} else if low {
+			err = fmt.Errorf("%w: %w; %s has %d%% limit left", errSafetyProviderLimit, err, t.Worker, left)
 		} else if reason, _ := providerHealth.Cooling(t.Worker, now); reason != "" {
 			err = fmt.Errorf("%w: %w; %s", errSafetyProviderLimit, err, reason)
 		}
@@ -659,11 +663,11 @@ func (r *Runtime) workerOutOfLimitFor(provider, model string, now time.Time) boo
 	}
 	if read := r.modelQuotaLeft.Load(); read != nil && used != "" {
 		if left, known, scoped := (*read)(provider, used); known || scoped {
-			return known && left <= 0
+			return known && !HasDispatchRoom(provider, left)
 		}
 	}
 	if read := r.quotaLeft.Load(); read != nil {
-		if left, known := (*read)(provider); known && left <= 0 {
+		if left, known := (*read)(provider); known && !HasDispatchRoom(provider, left) {
 			return true
 		}
 	}

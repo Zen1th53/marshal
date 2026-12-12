@@ -54,7 +54,7 @@ func limitFigure(q usage.Quota, now time.Time) (s string, pct int, ok bool) {
 		pct = max(1, pct)
 	}
 	prefix := ""
-	if quotaStale(q, now) || !win.ResetsAt.After(now) {
+	if quotaStale(q, now) {
 		prefix = "~"
 	}
 	if q.WindowNotStarted(win, now) {
@@ -63,8 +63,7 @@ func limitFigure(q usage.Quota, now time.Time) (s string, pct int, ok bool) {
 	return fmt.Sprintf("%s%s left ·%s", prefix, limitPercent(win.LeftPercent), resetIn(win.ResetsAt.Sub(now))), pct, true
 }
 
-// tightestLimit uses provider precision for display and prefers windows that
-// have yet to reset. The dispatcher's binding is independent of this view.
+// tightestLimit compares the current readings of every reported window.
 func tightestLimit(q usage.Quota, now time.Time) (best usage.Window, found bool) {
 	if !q.Known {
 		return best, false
@@ -73,6 +72,7 @@ func tightestLimit(q usage.Quota, now time.Time) (best usage.Window, found bool)
 		if !reportedLimitWindow(win) {
 			continue
 		}
+		win = win.At(now)
 		if !found || tighterLimit(win, best, now) {
 			best, found = win, true
 		}
@@ -85,11 +85,15 @@ func reportedLimitWindow(win usage.Window) bool {
 }
 
 func tighterLimit(win, best usage.Window, now time.Time) bool {
+	win, best = win.At(now), best.At(now)
+	if win.LeftPercent != best.LeftPercent {
+		return win.LeftPercent < best.LeftPercent
+	}
 	live, bestLive := win.ResetsAt.After(now), best.ResetsAt.After(now)
 	if live != bestLive {
 		return live
 	}
-	return win.LeftPercent < best.LeftPercent || (win.LeftPercent == best.LeftPercent && win.ResetsAt.Before(best.ResetsAt))
+	return win.ResetsAt.Before(best.ResetsAt)
 }
 
 // quotaForDisplay is provider's quota for the account its workers run with
@@ -197,7 +201,8 @@ func additionalLimitWindows(q usage.Quota, selected usage.Window, now time.Time)
 	}
 	var windows []usage.Window
 	for _, w := range q.Windows {
-		if w != selected && w.LimitID == selected.LimitID && reportedLimitWindow(w) && w.ResetsAt.After(now) {
+		w = w.At(now)
+		if w != selected && w.LimitID == selected.LimitID && reportedLimitWindow(w) {
 			windows = append(windows, w)
 		}
 	}

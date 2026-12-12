@@ -282,7 +282,7 @@ func (h *CommandHandler) handleMemory(ctx context.Context, args []string, line s
 			return "Memory view opened (Esc closes it). The same queue is the Web Board Memory tab.", nil
 		}
 		return "SHARED EPISTEMIC MEMORY:\n" +
-			"  The Memory view is key 3 on the Board and the Memory tab on the Web Board.\n" +
+			"  Choose Memory from Ctrl+K or open the Memory tab on the Web Board.\n" +
 			"  Shared memory stores verified records and agent-authority candidates; candidates are not verified facts.\n" +
 			"  Use /memory list, /memory search <query>, or /memory provenance <id> to inspect records.\n" +
 			"  Use /memory peers to show or change cross-agent visibility.\n" +

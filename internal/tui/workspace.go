@@ -41,6 +41,11 @@ type Workspace struct {
 	executionHost    *app.ExecutionHost
 	hostTaskObserver sync.Once
 	hostTaskIDs      map[string]bool
+	// deferredResume runs the start-up drain of saved chat orders once;
+	// deferredRecover settles what a stopped process left claimed, once,
+	// before any order is claimed.
+	deferredResume   sync.Once
+	deferredRecover  sync.Once
 	executionClient  control.Client
 	hostCodexAccount codexAccountClient
 	hostCodexMu      sync.Mutex
@@ -1326,7 +1331,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	}
 
 	// A click on [m] in the chat's title row (tmux_status.go) opens the
-	// Marshal picker, as m does on the Board.
+	// same Marshal picker as Change the Marshal in the palette.
 	if event.Type == KeyMarshalPick {
 		if w.boardVisible() && !w.marshalPickerOpen() && !w.pickerOpen() {
 			w.openMarshalPicker(ctx)
@@ -1335,27 +1340,25 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 
-	// F-keys run their commands.
-	if event.Type == KeyF7 {
+	// Home offers these actions through the palette. Other screens retain
+	// their local function keys, and F11 is handled above for every screen.
+	if w.onBoardHome() && event.Type >= KeyF1 && event.Type <= KeyF12 {
+		return false
+	}
+	switch event.Type {
+	case KeyF7:
 		w.runCommand(ctx, "/codex")
 		return false
-	}
-	if event.Type == KeyF8 {
+	case KeyF8:
 		w.runCommand(ctx, "/claude")
 		return false
-	}
-	if event.Type == KeyF9 {
+	case KeyF9:
 		w.runCommand(ctx, "/opencode")
 		return false
-	}
-	// F10 is the update check: one line saying whether a release is
-	// available. It never installs; /update install stays typed.
-	if event.Type == KeyF10 {
+	case KeyF10:
 		w.runCommand(ctx, w.updateKeyCommand())
 		return false
-	}
-
-	if event.Type == KeyF12 {
+	case KeyF12:
 		w.runCommand(ctx, "/agy")
 		return false
 	}
@@ -1481,7 +1484,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	}
 
 	// Advertised single-rune shortcuts when composer is empty and no popup/overlay is active
-	if w.handleShortcut(ctx, event) {
+	if !w.onBoardHome() && w.handleShortcut(ctx, event) {
 		return false
 	}
 
@@ -1692,7 +1695,7 @@ func (w *Workspace) handleShortcut(ctx context.Context, event KeyEvent) bool {
 	if event.Type == KeyRune && !w.composing() && !w.completionOpen && !w.diffViewer.IsOpen() && !w.palette.IsOpen() {
 		switch event.Rune {
 		case 'm':
-			// m opens the Marshal picker on the Board; chat focus is F11.
+			// The palette also dispatches this picker shortcut. F11 focuses chat.
 			// With no Board, an inbox confirmation or the inspector open, m
 			// is ordinary composer input.
 			if !w.boardVisible() || w.inboxView.Confirming() || w.inboxView.Inspecting() {

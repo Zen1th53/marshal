@@ -417,6 +417,7 @@ func (w *Workspace) followBoard(ctx context.Context) {
 		w.signalModelWaits(ctx)
 		w.refreshBoard(ctx)
 		w.noteRunControl(ctx)
+		w.recoverBoardStall()
 	}
 }
 
@@ -1075,11 +1076,11 @@ func (w *Workspace) strayBoardKey(event KeyEvent) bool {
 	}
 	// The letters after it are the rest of a typed word, not keys.
 	w.holdAfterStray(event)
-	w.setOutput(key+" does nothing here. s writes to the Marshal; ? lists the keys.", false)
+	w.setOutput(key+" does nothing here. s writes to the Marshal; Ctrl+K opens actions.", false)
 	return true
 }
 
-// openViewKey opens a view from the home screen by its key: 2 or h the
+// openViewKey opens a view from a Board page or a palette action: 2 or h the
 // Host view, 3 Memory, 4 Providers, 7 Plan, 8 or b
 // Architecture, each when it can open.
 func (w *Workspace) openViewKey(event KeyEvent) bool {
@@ -1374,6 +1375,19 @@ func (w *Workspace) inspectorDecision(taskID string, key rune) {
 	if key != 'i' {
 		w.inboxView.Begin(key)
 	}
+}
+
+// openWorkerPaneFromPalette resolves the named lane against the current run.
+func (w *Workspace) openWorkerPaneFromPalette(worker string) {
+	panel := w.marshalPanel()
+	if panel != nil && boardInTmux(w) && slices.ContainsFunc(panel.Board.Lanes, func(l boardmodel.Lane) bool {
+		return l.Worker == worker && l.Pane != ""
+	}) {
+		w.boardUI.lane = worker
+		w.enterLane(panel.Board)
+		return
+	}
+	w.setOutput(cleanBoard(worker)+" has no worker pane open.", false)
 }
 
 // inspectorWorkerPane is o in the inspector: the task's worker pane, as

@@ -638,7 +638,7 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 		case time.Since(giveUpFrom) > sayGiveUp:
 			pop()
 			w.sayNote(sayEcho{id: item.id, At: item.at, Text: item.text, State: sayFailed, Why: "the chat stayed busy", Runtime: item.runtime})
-			w.memoryAnswer(sayWhose(item.runtime, "The Marshal chat stayed busy, so your message was not sent: press m to type it there.", "The Marshal chat stayed busy, so Marshal's notice was not sent."), true)
+			w.memoryAnswer(sayWhose(item.runtime, "The Marshal chat stayed busy, so your message was not sent. Press F11 to open the chat and type it there.", "The Marshal chat stayed busy, so Marshal's notice was not sent."), true)
 			continue
 		case !told[item.id]:
 			told[item.id] = true

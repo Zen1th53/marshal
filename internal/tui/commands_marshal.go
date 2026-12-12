@@ -1173,7 +1173,7 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 			if w.reportMarshalStartFailure(err) {
 				return "", fmt.Errorf("The Marshal is now %s. %w", name, err)
 			}
-			return "", fmt.Errorf("The Marshal is now %s, but its chat did not start. Press m and choose it again.", name)
+			return "", fmt.Errorf("The Marshal is now %s, but its chat did not start. Open Ctrl+K, select Change the Marshal and choose it again.", name)
 		}
 		handedOff = true
 	}
@@ -1206,7 +1206,7 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		w.stopNativeChat()
 		if _, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)); err != nil {
 			w.reportMarshalStartFailure(err)
-			return "", fmt.Errorf("The Marshal is now %s, but its chat did not start. Press m and choose it again.", name)
+			return "", fmt.Errorf("The Marshal is now %s, but its chat did not start. Open Ctrl+K, select Change the Marshal and choose it again.", name)
 		}
 		handedOff = true
 	}

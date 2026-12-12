@@ -279,7 +279,7 @@ func (w *Workspace) quotaPause(z *v2Pause, c *vm.Paused, qs []usage.Quota, now t
 		}
 		if win, ok := q.BindingAt(now); ok {
 			window = windowName(win.Label)
-			if z.until.IsZero() {
+			if z.until.IsZero() && !win.ResetPassed(now) {
 				z.until = win.ResetsAt
 			}
 		}
@@ -296,17 +296,13 @@ func (w *Workspace) quotaPause(z *v2Pause, c *vm.Paused, qs []usage.Quota, now t
 	if who != "" {
 		c.Cause = who + " hit the " + title + ". " + plural(len(z.tasks), "Its", "Their") + " work is kept."
 	}
+	bestLeft := 0
 	for _, p := range providerLeftOrder {
 		if limited[p] {
 			continue
 		}
-		for _, q := range qs {
-			if q.Provider != p {
-				continue
-			}
-			if win, ok := q.BindingAt(now); ok && usageLeft(win) > 0 && (z.target == "" || usageLeft(win) > w.leftOf(qs, z.target, now)) {
-				z.target = p
-			}
+		if left := w.leftOf(qs, p, now); app.HasDispatchRoom(p, left) && left > bestLeft {
+			z.target, bestLeft = p, left
 		}
 	}
 	if z.target != "" && len(z.tasks) > 0 {

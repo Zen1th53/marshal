@@ -240,7 +240,7 @@ func flowState(in flowIn) (string, vm.Tone) {
 		}
 		return "FIXING PLAN", vm.ToneWarn
 	}
-	if in.stall.overdue(in.now) {
+	if in.stall.ownerTurn(in.now) {
 		return "YOUR TURN", vm.ToneWarn
 	}
 	if !in.hasRun {
@@ -318,6 +318,7 @@ func flowNowLine(in flowIn) vm.NowLine {
 		n.Marshal += " · " + doing
 	}
 	n.Work = flowWork(in)
+	n.StallWaiting = in.stall.taskWait(in.now)
 	if in.scopesManualRuns() && !strings.Contains(n.Work, "merged this session") {
 		// The session's total already counts this session's earlier runs.
 		n.EarlierRuns = in.earlierRunsSummary()
@@ -792,7 +793,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 	for _, line := range manualInboxAsks(in.run, in.manualTurn) {
 		add(true, line)
 	}
-	if s := in.stall; s.overdue(in.now) && len(out) == 0 {
+	if s := in.stall; s.ownerTurn(in.now) && len(out) == 0 {
 		// Nothing else waits for the owner and the run has not moved:
 		// say why instead of a silent "queued".
 		add(false, stallAsk(s, in.now))
@@ -1867,7 +1868,7 @@ func runStopWaiting(in flowIn) *vm.Waiting {
 	if in.v.board.Run.UserPaused {
 		return &vm.Waiting{Code: vm.WaitPause, Label: "You stopped the run", Source: "run", Inspect: "continue"}
 	}
-	if s := in.stall; s.overdue(in.now) {
+	if s := in.stall; s.ownerTurn(in.now) {
 		return &vm.Waiting{Code: vm.WaitUnknown, Label: stallAsk(s, in.now), Source: "run", Inspect: inspectStatus}
 	}
 	return nil
@@ -1878,6 +1879,11 @@ func runStopWaiting(in flowIn) *vm.Waiting {
 func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[string]boardmodel.TaskState, approvals map[string]app.ApprovalNoticeView) *vm.Waiting {
 	if a, ok := approvals[t.ID]; ok && t.State != boardmodel.TaskMerged && t.State != boardmodel.TaskCancelled {
 		return approvalWait(a)
+	}
+	if s := in.stall; s != nil && s.retry.StalledTask == t.ID {
+		if reason := s.taskWait(in.now); reason != "" {
+			return &vm.Waiting{Code: vm.WaitAdmission, Label: reason, Source: "board", Inspect: inspectStatus}
+		}
 	}
 	if w := manualTaskWaiting(in, t, deps, state); w != nil {
 		return w

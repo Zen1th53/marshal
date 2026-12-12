@@ -296,9 +296,10 @@ func windowLeft(q usage.Quota, suffix string, now time.Time) (int, usage.Window)
 	}
 	for _, win := range q.Windows {
 		_, kind := usage.SplitLabel(win.Label)
-		if !win.ResetsAt.After(now) || usage.KindName(kind) != usage.KindName(suffix) {
+		if !win.Known() || usage.KindName(kind) != usage.KindName(suffix) {
 			continue
 		}
+		win = win.At(now)
 		if pct := usageLeft(win); left < 0 || pct < left {
 			left, at = pct, win
 		}
@@ -309,6 +310,7 @@ func windowLeft(q usage.Quota, suffix string, now time.Time) (int, usage.Window)
 func lastWindowLeft(q usage.Quota, window string, now time.Time) int {
 	var best usage.Window
 	for _, win := range q.Windows {
+		win = win.At(now)
 		_, kind := usage.SplitLabel(win.Label)
 		if reportedLimitWindow(win) && win.LeftPercent > 0 && now.Sub(win.ResetsAt) < usage.FreshFor &&
 			usage.KindName(kind) == window && (!best.Known() || tighterLimit(win, best, now)) {
@@ -346,14 +348,6 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 	m.Limit5hPct, _ = windowLeft(q, "5h", in.Now)
 	m.WeeklyPct, _ = windowLeft(q, "wk", in.Now)
 	m.LimitsStale = quotaStale(q, in.Now)
-	if m.LimitsStale {
-		if m.Limit5hPct == 0 {
-			m.Limit5hPct = -1
-		}
-		if m.WeeklyPct == 0 {
-			m.WeeklyPct = -1
-		}
-	}
 	m.Doing = v2Doing(in)
 	return m
 }
@@ -441,9 +435,6 @@ func (in v2MarshalIn) providerRow(name string) v2Provider {
 	modelID := in.providerRowModel(name)
 	q, read := in.quota(name)
 	win, known := q.ModelBindingAt(modelID, in.Now)
-	if known && win.LeftPercent == 0 && quotaStale(q, in.Now) {
-		known = false
-	}
 	return in.providerWithLimit(name, modelID, q, read, win, known)
 }
 

@@ -455,12 +455,23 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 	waiting := make(chan struct{})
 	done := make(chan error, 1)
 	bound := context.WithoutCancel(ctx)
+	// abandon withdraws a saved order's build whose wait to start ran out, so
+	// it can never start behind the order that goes back to the queue.
+	abandon := make(chan struct{})
+	var abandoned atomic.Bool
 	if !w.startBackground(bound, func(bg context.Context) {
 		// The build is stoppable from now on, also before its attempt is
 		// recorded: a stop meanwhile cancels it before its worker starts.
 		request := strings.ReplaceAll(uuid.NewString(), "-", "")
 		bg, cancel := context.WithCancelCause(app.WithManualAttemptRequest(bg, request))
 		defer cancel(nil)
+		go func() {
+			select {
+			case <-abandon:
+				cancel(errSavedOrderNotStarted)
+			case <-bg.Done():
+			}
+		}()
 		starting := w.registerStartingBuild(runID, task, request, cancel)
 		defer w.forgetStartingBuild(starting)
 		bg = app.WithManualBuildHooks(bg, func() {
@@ -477,6 +488,11 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 		if err != nil && starting.stopped.Load() {
 			// Stopped by the owner while it was still starting.
 			reply, err = "Manual build of "+task+" stopped.", nil
+		}
+		if err != nil && abandoned.Load() {
+			// Withdrawn before it started: the caller puts the order back.
+			done <- err
+			return
 		}
 		if err != nil {
 			var failure *app.ManualBuildFailure
@@ -506,22 +522,78 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
-	select {
-	case <-up:
-		return true, nil
-	case <-waiting:
-		return false, nil
-	case err := <-done:
-		if err != nil {
-			return false, err
+	// A saved order's build keeps waiting while it waits for capacity: the
+	// order is applied only when the build has really started or was refused.
+	_, untilStarted := ctx.Value(untilStartedKey{}).(bool)
+	waitCh := (<-chan struct{})(waiting)
+	for {
+		select {
+		case <-up:
+			return true, nil
+		case <-waitCh:
+			if !untilStarted {
+				return false, nil
+			}
+			waitCh = nil
+		case err := <-done:
+			if err != nil {
+				return false, err
+			}
+			return true, nil
+		case <-timer.C:
+			if untilStarted && withdrawSavedOrder(ctx) {
+				// The wait for the build to start ran out: withdraw it and say
+				// so, so the saved order stays queued instead of being marked.
+				abandoned.Store(true)
+				close(abandon)
+				select {
+				case <-done:
+				case <-time.After(30 * time.Second):
+				}
+				return false, errSavedOrderNotStarted
+			}
+			return false, nil
+		case <-ctx.Done():
+			return false, nil
 		}
-		return true, nil
-	case <-timer.C:
-		return false, nil
-	case <-ctx.Done():
-		return false, nil
 	}
 }
+
+// errSavedOrderNotStarted ends the application of a saved order whose wait to
+// start ran out: the order is put back in the queue, never applied or refused.
+var errSavedOrderNotStarted = errors.New("the saved order did not start in time")
+
+type savedOrderStartedKey struct{}
+
+// The states of a saved order's application: waiting to start, started, or
+// withdrawn because its wait to start ran out. Only one of the last two can
+// follow the first.
+const (
+	savedWaiting int32 = iota
+	savedStarted
+	savedWithdrawn
+)
+
+// withdrawSavedOrder withdraws ctx's saved order if it is still waiting to
+// start. It reports false for any other context and for work that already
+// started, which must then be left alone.
+func withdrawSavedOrder(ctx context.Context) bool {
+	state, _ := ctx.Value(savedOrderStartedKey{}).(*atomic.Int32)
+	return state != nil && state.CompareAndSwap(savedWaiting, savedWithdrawn)
+}
+
+type untilStartedKey struct{}
+
+// withUntilStarted marks the application of a saved order: its stage waits
+// for its own start or end, not for a chat call's few seconds, because the
+// order must not be marked applied (nor applied twice) while it still waits.
+func withUntilStarted(ctx context.Context) context.Context {
+	return context.WithValue(ctx, untilStartedKey{}, true)
+}
+
+// savedOrderWait is how long the application of a saved order waits for its
+// stage; only a stop of MARSHAL ends the wait sooner.
+const savedOrderWait = 24 * time.Hour
 
 // runManualChatStage runs a non-build stage the owner asked for in chat and
 // waits up to wait for its result, so "review and merge" can be done in one
@@ -539,10 +611,25 @@ func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start 
 	var late atomic.Bool
 	var mu sync.Mutex
 	bound := context.WithoutCancel(ctx)
+	// A saved order's stage that has not started when the wait runs out is
+	// withdrawn, so it cannot start behind the order that goes back to the queue.
+	_, untilStarted := ctx.Value(untilStartedKey{}).(bool)
+	var withdraw context.CancelFunc
+	var withdrawn atomic.Bool
+	if untilStarted {
+		bound, withdraw = context.WithCancel(bound)
+	}
 	if !w.startBackground(bound, func(bg context.Context) {
 		reply, err := start(app.WithMarshalChatOrder(bg))
+		if withdraw != nil {
+			defer withdraw()
+		}
 		mu.Lock()
 		defer mu.Unlock()
+		if err != nil && withdrawn.Load() {
+			out <- result{reply, err}
+			return
+		}
 		if err != nil {
 			plain := manualPlainError(err)
 			chatCtx := app.WithMarshalChatOrder(ctx)
@@ -571,6 +658,17 @@ func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start 
 		return r.reply, true, r.err
 	case <-timer.C:
 	case <-ctx.Done():
+	}
+	if untilStarted && ctx.Err() == nil && withdrawSavedOrder(ctx) {
+		// Still waiting to start when the wait ran out: withdraw it and say so,
+		// so the saved order stays queued instead of being marked.
+		withdrawn.Store(true)
+		withdraw()
+		select {
+		case <-out:
+		case <-time.After(30 * time.Second):
+		}
+		return "", false, errSavedOrderNotStarted
 	}
 	mu.Lock()
 	defer mu.Unlock()

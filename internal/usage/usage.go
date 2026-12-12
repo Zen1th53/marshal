@@ -7,12 +7,12 @@ import (
 	"time"
 )
 
-// FreshFor is how long a report reads as current. Older reports are still
-// shown, marked as old, until staleAfter.
+// FreshFor is how long a report reads as current. Older retained reports
+// are marked as old.
 const FreshFor = 30 * time.Minute
 
-// Window is one rate-limit window. A known window has a ResetsAt after the
-// time it was read; an unknown window has a zero ResetsAt and no percent.
+// Window is one rate-limit window. A known window has a reset time, which
+// may have passed. An unknown window has a zero ResetsAt and no percent.
 type Window struct {
 	Label       string
 	LeftPercent float64
@@ -39,9 +39,26 @@ type Window struct {
 // Known reports whether the window's percent can be shown.
 func (w Window) Known() bool { return !w.Disabled && !w.ResetsAt.IsZero() }
 
-// WindowNotStarted identifies the full-length reset that a provider reports
-// before a full window starts. Compare against the reading time when known.
+// ResetPassed reports whether this window has reached its own reset time.
+func (w Window) ResetPassed(now time.Time) bool {
+	return w.Known() && !now.IsZero() && !w.ResetsAt.After(now)
+}
+
+// At is the window's reading at now. Keep its reset time as evidence of
+// why the previous period's usage no longer applies.
+func (w Window) At(now time.Time) Window {
+	if w.ResetPassed(now) {
+		w.LeftPercent = 100
+	}
+	return w
+}
+
+// WindowNotStarted identifies a reset window or the full-length reset that
+// a provider reports before a fresh window starts.
 func (q Quota) WindowNotStarted(w Window, now time.Time) bool {
+	if w.ResetPassed(now) {
+		return true
+	}
 	if !w.Known() || w.LeftPercent != 100 || w.Duration <= 0 {
 		return false
 	}
@@ -132,9 +149,7 @@ type Quota struct {
 // (Window{}, false) when the quota is not known or no window is known.
 func (q Quota) Binding() (Window, bool) { return q.BindingAt(time.Time{}) }
 
-// BindingAt is Binding among the windows that have not reset by now, so a
-// retained or cached reading never reports a window that already reset. A
-// zero now skips no window.
+// BindingAt is Binding using each window's reading at now.
 func (q Quota) BindingAt(now time.Time) (Window, bool) {
 	if !q.Known {
 		return Window{}, false
@@ -142,19 +157,21 @@ func (q Quota) BindingAt(now time.Time) (Window, bool) {
 	return tightest(q.Windows, now, false)
 }
 
-// tightest is the known window with the least left that has not reset by
-// now (any, when now is zero). Unless named is set, a window of a named
+// tightest is the known window with the least left at now. Prefer a future
+// reset on a tie. Unless named is set, a window of a named
 // limit bucket (LimitID) is not considered: it limits one model, not the
 // provider.
 func tightest(wins []Window, now time.Time, named bool) (Window, bool) {
 	var best Window
 	found := false
 	for _, w := range wins {
-		if !w.Known() || (!now.IsZero() && !w.ResetsAt.After(now)) || (!named && w.LimitID != "") {
+		if !w.Known() || (!named && w.LimitID != "") {
 			continue
 		}
+		w = w.At(now)
+		passed, bestPassed := w.ResetPassed(now), best.ResetPassed(now)
 		if !found || w.LeftPercent < best.LeftPercent ||
-			(w.LeftPercent == best.LeftPercent && w.ResetsAt.Before(best.ResetsAt)) {
+			(w.LeftPercent == best.LeftPercent && (bestPassed && !passed || passed == bestPassed && w.ResetsAt.Before(best.ResetsAt))) {
 			best, found = w, true
 		}
 	}

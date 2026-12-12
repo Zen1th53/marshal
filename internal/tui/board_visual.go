@@ -104,7 +104,7 @@ type boardVisual struct {
 	// planning is set between the architecture's Accept and the run it
 	// plans: the first-use header and card say the Marshal is planning.
 	planning bool
-	// mcpFailed is set once MCP has failed; until then help leaves F6 out.
+	// mcpFailed is set once MCP has failed; until then the MCP failure action is unavailable.
 	mcpFailed  bool
 	mcpFailure string
 	// arch is set when the Architecture view can open; archView paints it

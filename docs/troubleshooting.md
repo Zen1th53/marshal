@@ -55,7 +55,7 @@ Marshal requires an initialized, valid Git project before launching the runtime 
 
 - A worker lane hangs or marks a task as `failed` / `returned`.
 - The provider reports HTTP 429, token quota exhaustion, or authentication expiration.
-- The provider lane shows as `limited` in the Providers view (`4`).
+- The provider lane shows as `limited` in the **Providers** view under **Ctrl+K**.
 
 ### How to Fix It
 
@@ -345,14 +345,13 @@ soon", start again: the key, a short wait, then `Enter`.
 | Continue | Type `continue` or click **Continue** in the Web Board toolbar |
 | Leave the terminal | `q`, then `Enter` a moment later |
 | Do the step *From you* names | `y`, then `Enter` a moment later |
-| Review and accept the architecture | `a` opens the Web Board's **Architecture** page. Select **Accept architecture** there. |
+| Review and accept the architecture | Type `/marshal architecture` to open the Web Board's **Architecture** page. Select **Accept architecture** there. |
 
 The Board's [Stop and Continue controls](board-and-keys.md#stop-and-continue) preserve the run's worktrees, branches and hand-ins.
 
 ## No Browser Tab Opened
 
-By default, Marshal opens the browser when you ask. Press `w` for the Web Board and `a` for the
-architecture. To have the Web Board open at start again, set
+By default, Marshal opens the browser when you ask. Press `w` for the Web Board. Type `/marshal architecture` to open the architecture review. To have the Web Board open at start again, set
 `/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1`.
 
 ## The Marshal Chat Looks Different After the Update
@@ -361,7 +360,7 @@ From 0.4.11 the Marshal chat opens in the provider's own interface (Claude Code,
 
 ## Codex Fails as the Marshal on macOS with `sandbox_apply: Operation not permitted`
 
-macOS refuses a sandbox inside a sandbox. Before 0.4.10, the default edition wrapped Codex in Marshal's own sandbox, so Codex failed at start. Update Marshal (`/update install`, `marshal update install`, or the installer): the default edition now leaves sandboxing to Codex itself.
+macOS refuses a sandbox inside a sandbox. Before 0.4.10, the default edition wrapped Codex in Marshal's own sandbox, so Codex failed at start. On the Board, open **Ctrl+K** and choose **Check for updates**. Install with `/update install`, `marshal update install`, or the installer. The current default edition leaves sandboxing to Codex itself.
 
 ## The Architecture Was Refused When the Marshal Sent It
 
@@ -380,7 +379,7 @@ Claude Code draws its prompt with a no-break space, so earlier Boards did not re
 ### How to Fix It
 
 - **0.3.5 or newer**: nothing to do. If *From you* on the Board says `send or clear your unsent text in the Marshal chat`, the input holds text you typed: send it or clear it, and the Board delivers its next request.
-- **Older versions**: press `F11` to go to the chat and press `Enter` to submit the pasted text. If the request already expired, clear the input and press `s` on the Board to ask the Marshal to read its inbox again. Then update Marshal (`/update install`, or the installer) to get the fix.
+- **Older versions**: press `F11` to go to the chat and press `Enter` to submit the pasted text. If the request already expired, clear the input and press `s` on the Board to ask the Marshal to read its inbox again. On the Board, choose **Check for updates** from **Ctrl+K**, then use `/update install` or the installer to get the fix.
 
 ## The Marshal Chat Restarted and Its Answers Are Refused
 

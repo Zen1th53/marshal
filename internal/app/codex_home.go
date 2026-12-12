@@ -104,8 +104,7 @@ func applySavedCodexHome() {
 	}
 }
 
-// codexHomeLeft is a reading's percent left in its tightest window that has
-// not reset, the figure the limit decision reads (QuotaLeft).
+// codexHomeLeft is the reading of the tightest window for this model at now.
 func codexHomeLeft(q usage.Quota, model string, now time.Time) (int, bool) {
 	win, ok := q.ModelBindingAt(model, now)
 	if !ok {
@@ -114,9 +113,18 @@ func codexHomeLeft(q usage.Quota, model string, now time.Time) (int, bool) {
 	return QuotaLeft(win), true
 }
 
+// HasDispatchRoom keeps automatic routing off a Codex account with only
+// one percent left, while preserving the measured percentage for display.
+func HasDispatchRoom(provider string, left int) bool {
+	if marshalHarnessName(provider) == "codex" {
+		return left > 1
+	}
+	return left > 0
+}
+
 // CodexHomeSwitch reports the listed Codex home to use instead of the one in
-// use (the reading with Account ""): only when that one is known to have no
-// limit left and another listed home has a current reading with limit left.
+// use (the reading with Account ""): only when that one is known to lack
+// dispatch room and another listed home has a current reading with room.
 // Of several it is the one with the most left, the first listed of equals.
 // A home whose reading is unknown, failed or stale is never switched to.
 func CodexHomeSwitch(qs []usage.Quota, now time.Time) (to usage.Quota, left int, ok bool) {
@@ -128,7 +136,7 @@ func codexHomeSwitchFor(qs []usage.Quota, model string, now time.Time) (to usage
 	if !found {
 		return usage.Quota{}, 0, false
 	}
-	if activeLeft, known := codexHomeLeft(active, model, now); !known || activeLeft > 0 {
+	if activeLeft, known := codexHomeLeft(active, model, now); !known || HasDispatchRoom(active.Provider, activeLeft) {
 		return usage.Quota{}, 0, false
 	}
 	for _, q := range qs {
@@ -138,7 +146,7 @@ func codexHomeSwitchFor(qs []usage.Quota, model string, now time.Time) (to usage
 		if plan := strings.TrimSpace(q.Plan); model != "" && (plan == "" || strings.EqualFold(plan, "Free")) {
 			continue
 		}
-		if l, known := codexHomeLeft(q, model, now); known && l > 0 && (!ok || l > left) {
+		if l, known := codexHomeLeft(q, model, now); known && HasDispatchRoom(q.Provider, l) && (!ok || l > left) {
 			to, left, ok = q, l, true
 		}
 	}
@@ -148,10 +156,21 @@ func codexHomeSwitchFor(qs []usage.Quota, model string, now time.Time) (to usage
 // CodexHomeSwitchNote is the Activity line of an automatic switch. It names
 // both homes by label only.
 func CodexHomeSwitchNote(from, to string, left int) string {
+	return codexHomeSwitchNote(from, to, "", 0, left)
+}
+
+func codexHomeSwitchNote(from, to, model string, activeLeft, left int) string {
 	if from == "" {
 		from = "in use"
 	}
-	return fmt.Sprintf("Codex account %s has no limit left. MARSHAL now uses %s (%d%% left) for the Codex limit and for Codex workers and the Codex planner started from now on.", from, to, left)
+	reason := "has no limit left"
+	if activeLeft > 0 {
+		reason = fmt.Sprintf("has too little limit left to dispatch (%d%% left)", activeLeft)
+	}
+	if model != "" {
+		reason += " for " + model
+	}
+	return fmt.Sprintf("Codex account %s %s. MARSHAL now uses %s (%d%% left) for the Codex limit and for Codex workers and the Codex planner started from now on.", from, reason, to, left)
 }
 
 // jobAccountLocked is the account key job i publishes with. A Codex home's
@@ -220,15 +239,15 @@ func (s *PollingService) autoSwitchCodexHomeLocked(model string, now time.Time) 
 			model, _ = settings.WorkerDefault("codex")
 		}
 	}
+	active, _ := usage.DispatchQuota(qs, "codex")
+	activeLeft, known := codexHomeLeft(active, model, now)
 	to, left, ok := codexHomeSwitchFor(qs, model, now)
 	if !ok {
-		active, _ := usage.DispatchQuota(qs, "codex")
-		activeLeft, known := codexHomeLeft(active, model, now)
-		if model == "" || known && activeLeft > 0 {
+		if model == "" || known && HasDispatchRoom(active.Provider, activeLeft) {
 			s.codexNoEligibleHome = false
 		} else if known && !s.codexNoEligibleHome {
 			s.codexNoEligibleHome = true
-			s.noteCodexHomeLocked("Codex has no limit left for the worker model. Marshal kept the current account because no other account has a verified paid plan with limit left for that model.")
+			s.noteCodexHomeLocked("Codex has too little limit left to dispatch the worker model. Marshal kept the current account because no other account has a verified paid plan with room for that model.")
 		}
 		return false
 	}
@@ -242,11 +261,7 @@ func (s *PollingService) autoSwitchCodexHomeLocked(model string, now time.Time) 
 	}
 	s.useCodexHomeLocked(next)
 	s.codexAutoModel = model
-	note := CodexHomeSwitchNote(from, s.quotaJobs[next].Label, left)
-	if model != "" {
-		note = strings.Replace(note, "has no limit left.", "has no limit left for "+model+".", 1)
-	}
-	s.noteCodexHomeLocked(note)
+	s.noteCodexHomeLocked(codexHomeSwitchNote(from, s.quotaJobs[next].Label, model, activeLeft, left))
 	return true
 }
 

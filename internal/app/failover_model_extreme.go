@@ -51,6 +51,20 @@ func (s *MarshalService) taskModel(ctx context.Context, run marshal.Run, t marsh
 	return s.dispatchModel(ctx, run, t, s.projectSettingsSnapshot(ctx, run.Settings), now).model
 }
 
+// routingQuota is the reading for the model dispatch would actually run.
+// An unreported model-specific bucket cannot inherit another model's room.
+func (s *MarshalService) routingQuota(provider, model string) (int, bool) {
+	if model != "" && s.ModelQuotaLeft != nil {
+		if left, known, scoped := s.ModelQuotaLeft(provider, model); known || scoped {
+			return left, known
+		}
+	}
+	if s.QuotaLeft == nil {
+		return 0, false
+	}
+	return s.QuotaLeft(provider)
+}
+
 // markKnownEmptyFor is markKnownEmpty for the model a task runs on. When the
 // limits reader knows that model's limits they decide: a model with none
 // left is kept out of use until defaultCooldown (the provider's other

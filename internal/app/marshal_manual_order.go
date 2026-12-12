@@ -178,6 +178,10 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 		return ManualOrderResult{}, err
 	}
 	goal, err := r.ManualGoal(ctx)
+	if errors.Is(err, model.ErrGoalNotFound) && DeferredOwnerApply(ctx) && DeferredOwnerRun(ctx) != "" {
+		// A saved order never creates a goal of its own.
+		return ManualOrderResult{}, fmt.Errorf("the run this order was saved for (%s) is no longer the open run of the goal, so the task was not added. Give the order again", DeferredOwnerRun(ctx))
+	}
 	if errors.Is(err, model.ErrGoalNotFound) {
 		goal, err = r.CommandCreateGoal(ctx, goalEnvelope, order.Title)
 	}
@@ -189,6 +193,11 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ManualOrderResult{}, err
 	}
+	if bound := DeferredOwnerRun(ctx); DeferredOwnerApply(ctx) && bound != "" && runID != bound {
+		// A saved order joins the run it was given for, or is refused: it is
+		// never added to another run, nor does it start a new one.
+		return ManualOrderResult{}, fmt.Errorf("the run this order was saved for (%s) is no longer the open run of the goal, so the task was not added. Give the order again", bound)
+	}
 	var current *marshal.Run
 	var revision int64
 	if runID != "" {
@@ -197,6 +206,7 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 			return ManualOrderResult{}, err
 		}
 		defer writer.mu.Unlock()
+		noteDeferredOwnerStarted(ctx)
 		run, rev, err := s.load(ctx, runID)
 		if err != nil {
 			return ManualOrderResult{}, err

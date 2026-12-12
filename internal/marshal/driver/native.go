@@ -20,6 +20,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/redaction"
+	"github.com/Zen1th53/marshal/internal/worker"
 	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
@@ -327,6 +328,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		cancel()
 		return nil, nil, err
 	}
+	sleepAtStart := worker.HostSleepTime()
 	if err := cmd.Start(); err != nil {
 		closeGate()
 		closeTerminal()
@@ -353,6 +355,11 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		defer cleanup()
 		defer closeScratch()
 		err := cmd.Wait()
+		if runCtx.Err() == nil {
+			if cause := worker.ProcessInterruption(cmd.ProcessState, sleepAtStart); cause != 0 {
+				err = errors.Join(cause, err)
+			}
+		}
 		if errors.Is(err, exec.ErrWaitDelay) && cmd.Cancel != nil {
 			_ = cmd.Cancel()
 		}
@@ -502,6 +509,10 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	if err := wait(ctx, h); err != nil {
 		return marshal.HandIn{}, err
+	}
+	var interruption model.WorkerInterruption
+	if errors.As(h.runErr, &interruption) {
+		return marshal.HandIn{}, h.runErr
 	}
 	// The worker finished in time: recording its result and re-running the
 	// checks are Marshal's own work and are not cut by the attempt deadline.

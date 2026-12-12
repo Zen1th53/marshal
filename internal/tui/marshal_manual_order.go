@@ -53,6 +53,11 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 	if _, _, id, _, err := w.marshalActive(ctx); err == nil {
 		activeID = id
 	}
+	if bound := app.DeferredOwnerRun(ctx); bound != "" && app.DeferredOwnerApply(ctx) {
+		// A saved order is applied to the run it was given for, whatever run
+		// is active now.
+		activeID = bound
+	}
 	m := w.marshalSession()
 	var runCtx context.Context
 	var finish func()
@@ -198,12 +203,17 @@ var manualChatOnlyNote = func() string {
 // that posts no result line: the Marshal looks the result up when asked.
 const manualChatNoLineNote = " When the owner asks how it ended, look it up with marshal_status and tell him in plain words."
 
+// manualChatDeferNote is the part of the "saved; applies when <command>
+// finishes" reply written for the Marshal alone; Activity never shows it.
+const manualChatDeferNote = " MARSHAL applies it by itself, in the order given, as soon as that command finishes, and keeps it through a restart: do not send it again and do not retry. A saved order never merges, delivers or accepts anything."
+
 // manualOwnerWords is a chat stage reply as the owner reads it in Activity:
 // the note for the Marshal is dropped and the tool call written for it is
 // replaced by the command the owner can type.
 func manualOwnerWords(text string) string {
 	text = strings.ReplaceAll(text, manualChatOnlyNote, "")
 	text = strings.ReplaceAll(text, manualChatNoLineNote, "")
+	text = strings.ReplaceAll(text, manualChatDeferNote, "")
 	text = strings.ReplaceAll(text, manualCheckFormNote, "")
 	return manualStageCallRE.ReplaceAllString(text, "tell the Marshal, or type $1")
 }

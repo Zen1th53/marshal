@@ -19,15 +19,14 @@ func keptWorkMerging(ctx context.Context, dir string) bool {
 // carryManualKeptWork prepares a default-edition Manual task whose earlier
 // build ran out of time with unfinished work kept in its worktree, before
 // admission checks its base:
-//   - the folder is gone or holds nothing unfinished: the task simply starts
-//     again from the run's current work on a new branch;
+//   - if the recorded worktree is unavailable, the build stops;
 //   - the run's work moved on since (another task merged): Marshal commits
 //     the unfinished work on the task branch and merges the run's current
 //     work into it, so the build continues on the new base; a conflict is
 //     left in the worktree for the worker, whose brief says so;
 //   - the work cannot be carried (the base was rewritten, the merge failed
 //     for another reason): the unfinished work is saved under a recovery
-//     ref and the task starts afresh from the current work.
+//     ref and the build stops so the owner can decide how to proceed.
 //
 // The owner never has to move or remove folders by hand.
 func (s *MarshalService) carryManualKeptWork(ctx context.Context, runID string, run marshal.Run, rev int64, i int) (marshal.Run, int64, error) {
@@ -35,17 +34,9 @@ func (s *MarshalService) carryManualKeptWork(ctx context.Context, runID string, 
 	if !standaloneManualRun(run) || t.KeptWork == "" || t.ResultCommit != "" || t.FailedAttemptCommit != "" {
 		return run, rev, nil
 	}
-	restart := func() (marshal.Run, int64, error) {
-		run.Tasks[i].KeptWork = ""
-		run.Tasks[i].Branch = marshalTaskBranch(runID, t.PlanTaskID, rev+1)
-		if err := s.save(ctx, runID, run, rev); err != nil {
-			return run, rev, err
-		}
-		return run, rev + 1, nil
-	}
 	dir := s.unfinishedTaskWork(ctx, runID, t)
 	if dir == "" {
-		return restart()
+		return run, rev, fmt.Errorf("task %s: its recorded unfinished work is unavailable at %s", t.PlanTaskID, t.KeptWork)
 	}
 	head, has, err := s.observeIntegrationHead(ctx, runID, run)
 	if err != nil || !has || head == "" || head == t.BaseCommit {
@@ -64,14 +55,13 @@ func (s *MarshalService) carryManualKeptWork(ctx context.Context, runID string, 
 		if _, err := gitMarshal(ctx, s.Repository, "update-ref", worktree.RecoveryRefPrefix+t.Branch+"/"+tip, tip); err != nil {
 			return run, rev, err
 		}
-		return restart()
+		return run, rev, fmt.Errorf("task %s: %s; its unfinished work is preserved at %s", t.PlanTaskID, cause, dir)
+	}
+	if keptWorkMerging(ctx, dir) {
+		return run, rev, fmt.Errorf("task %s: the integration head moved again while conflicts were unresolved in %s", t.PlanTaskID, dir)
 	}
 	if _, err := gitMarshal(ctx, s.Repository, "merge-base", "--is-ancestor", t.BaseCommit, head); err != nil {
 		return saveAside("the run's work was rewritten")
-	}
-	if keptWorkMerging(ctx, dir) {
-		// An earlier carry already left a conflict for the worker.
-		return run, rev, nil
 	}
 	if err := commitKeptWork(ctx, dir, t.PlanTaskID, keptDeclaredFiles(t)); err != nil {
 		return run, rev, fmt.Errorf("task %s: its unfinished work could not be committed to carry it onto the merged work: %w", t.PlanTaskID, err)
@@ -100,6 +90,11 @@ func keptDeclaredFiles(t marshal.Task) []string {
 // Compiled executables a build left untracked outside the task's own files
 // are deleted, not committed.
 func commitKeptWork(ctx context.Context, dir, taskID string, declared []string) error {
+	if unmerged, err := worktree.UnmergedPaths(ctx, dir); err != nil {
+		return err
+	} else if unmerged {
+		return fmt.Errorf("task %s: unresolved paths are preserved in %s", taskID, dir)
+	}
 	if untracked, err := gitMarshalStdout(ctx, dir, "ls-files", "--others", "--exclude-standard", "-z"); err == nil {
 		var paths []string
 		for _, p := range strings.Split(untracked, "\x00") {

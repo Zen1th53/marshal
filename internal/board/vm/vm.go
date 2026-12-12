@@ -186,6 +186,7 @@ type NowLine struct {
 	DeliveryBranch string
 	Marshal        string
 	Work           string
+	StallWaiting   string
 	EarlierRuns    string
 	FromYou        string
 	FromYouOK      bool // true: nothing needed (green); false: owner action (yellow)

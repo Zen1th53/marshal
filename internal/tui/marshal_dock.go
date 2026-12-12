@@ -436,8 +436,7 @@ func (w *Workspace) forgetDockLocked(ctx context.Context) error {
 		_, _ = tmux.RunCommand(ctx, "set-option", "-pu", "-t", w.dock.board, "@marshal_board_title")
 		// Mouse focus is the dock's; the session's own setting returns.
 		_, _ = tmux.RunCommand(ctx, "set-option", "-u", "-t", w.dock.board, "mouse")
-		// The Board pane gets the agent key table back: F11 there is
-		// the Board's own key again.
+		// Restore the undocked Board's F11 binding.
 		errs = append(errs, tmux.UnbindKeyTable(ctx, boardDockKeyTable(root)), w.bindWorkspaceKeys(ctx, w.dock.board, root))
 	}
 	if isPaneID(w.dock.pane) {

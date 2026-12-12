@@ -300,6 +300,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		AdapterVersion:   c.version,
 		Model:            effectiveModel,
 		ExitCode:         process.ExitCode,
+		Interruption:     process.Interruption,
 		Stdout:           process.Stdout,
 		Stderr:           process.Stderr,
 		StartedAt:        process.StartedAt,

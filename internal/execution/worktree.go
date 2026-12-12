@@ -3,8 +3,8 @@ package execution
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	branchworktree "github.com/Zen1th53/marshal/internal/worktree"
 )
 
@@ -67,8 +68,17 @@ func (e *Engine) prepareTaskWorktree(ctx context.Context, run ExecutionRun, task
 		wt, err := e.branchManager().Resume(ctx, request)
 		return wt.Path, err
 	}
-	wt, err := e.branchManager().Prepare(ctx, request)
-	return wt.Path, err
+	manager := e.branchManager()
+	wt, err := manager.Prepare(ctx, request)
+	if err != nil {
+		return "", err
+	}
+	if task.RebuildReplay != nil {
+		if err := manager.ApplyReplay(ctx, wt.Path, *task.RebuildReplay); err != nil {
+			return "", err
+		}
+	}
+	return wt.Path, nil
 }
 
 func taskBranchRequest(run ExecutionRun, task TaskExecution) model.WorktreeRequest {
@@ -101,6 +111,11 @@ func handInCommitMessage(taskID, title string) string {
 }
 
 func commitTaskWorktree(ctx context.Context, path, taskID, title string) (string, error) {
+	if unmerged, err := branchworktree.UnmergedPaths(ctx, path); err != nil {
+		return "", err
+	} else if unmerged {
+		return "", errors.New("resolve and stage unmerged paths before handing in")
+	}
 	git := func(args ...string) (string, error) {
 		cmd, err := hostgit.Command(ctx, path, args...)
 		if err != nil {

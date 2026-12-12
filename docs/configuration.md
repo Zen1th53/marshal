@@ -180,6 +180,11 @@ To run up to three workers on one OpenCode model in the default edition, sign in
 
 The provider limit is shared by every model on that provider, so three lanes on the same model use three slots. The same rule applies to Codex, Claude and, where available, Antigravity. The approved plan's settings, dependency and scope checks, provider cooldowns and usage limits still govern when a task can start.
 
+Both editions retry confirmed worker interruptions in a fresh session, once per
+interrupted attempt. This uses the existing automatic fresh-session limit. When
+the limit or another pause prevents recovery, the Board leaves the decision with
+you. See [Interrupted work retries once](board-and-keys.md#interrupted-work-retries-once).
+
 OpenCode can exit with status zero after reporting a failure in its JSON stream. Marshal recognizes structured quota errors and uses the provider’s reset time, including OpenCode 1.x retry headers, for cooldown or a quota pause according to the execution route and edition. Authentication failures and other stream errors do not trigger quota cooldown. When a native worker leaves a partial result after a non-quota, non-authentication stream failure, Marshal retains the hand-in and returns the task for an automatic retry from that commit. The run continues collecting workers and refilling available slots. For a failed worker, the failure details show the provider's own error message, with secrets removed, when there is one. Otherwise, the summary reports any recognized sign-in, provider limit, or lost Marshal tools connection and indicates other stderr errors without quoting provider output.
 
 ### Units

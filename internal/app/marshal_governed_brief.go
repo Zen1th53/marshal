@@ -9,6 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 // governedBriefBytes bounds the approved plan note and return reasons added
@@ -160,11 +161,15 @@ func withProcess05Brief(ctx context.Context, taskID, text string) context.Contex
 }
 
 func process05BriefFor(ctx context.Context, task execution.TaskExecution) string {
+	replay := ""
+	if task.RebuildReplay != nil {
+		replay = "\n" + worktree.ReplayBrief
+	}
 	brief, ok := ctx.Value(process05BriefKey{}).(process05Brief)
 	if !ok || brief.taskID == "" || brief.taskID != task.TaskID {
-		return ""
+		return replay
 	}
-	return brief.text
+	return replay + brief.text
 }
 
 // process05Brief renders the governed brief for a Process 05 dispatch from

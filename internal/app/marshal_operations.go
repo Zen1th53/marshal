@@ -173,6 +173,12 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 				return run, rev, model.ErrNotFound
 			}
 			if _, baseErr := s.admitLaunchBase(ctx, runID, checkRun, checkRun.Tasks[i], op.LaunchBase); baseErr != nil {
+				if op.LaunchBase != nil && op.LaunchBase.RebuildWorkspace && op.Next != nil {
+					if next := taskIndex(*op.Next, op.TaskID); next >= 0 {
+						checkRun = *op.Next
+						i = next
+					}
+				}
 				dir := filepath.Join(s.Worktrees, taskArtifactID(runID, checkRun.Tasks[i]))
 				if op.Dir != "" && op.Dir != dir {
 					return run, rev, interruptedOperationRefusal(runID, op, marshal.EffectsUnknown, "unfinished launch names a different task worktree", []string{"/marshal status"})

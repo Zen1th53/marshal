@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ type PaletteAction struct {
 	// Key is the Board key the entry sends instead of a command; View
 	// marks an entry that opens one of the Board's views with it.
 	Key  *KeyEvent
+	Run  func(*Workspace, context.Context)
 	View bool
 	// Pane is the Board pane or view the entry acts in ("inbox", "Memory");
 	// empty for an entry that acts anywhere. The palette ranks the focused

@@ -292,7 +292,7 @@ func commandArguments(request adapter.Request, prompt []byte, sessionID string) 
 
 func (c *Client) processResult(process adapter.ProcessResult) adapter.Result {
 	result := adapter.Result{
-		Adapter: "antigravity", AdapterVersion: c.version, ExitCode: process.ExitCode,
+		Adapter: "antigravity", AdapterVersion: c.version, ExitCode: process.ExitCode, Interruption: process.Interruption,
 		Stdout: process.Stdout, Stderr: process.Stderr, StartedAt: process.StartedAt,
 		EndedAt: process.EndedAt, TimedOut: process.TimedOut, Cancelled: process.Cancelled,
 		OutputTruncated: process.OutputTruncated, Isolation: process.Isolation,

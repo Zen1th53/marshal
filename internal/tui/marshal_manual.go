@@ -19,7 +19,8 @@ import (
 
 const manualPlanningUsage = `  /marshal plan [<goal>]           Save requirements and design for the goal
   /marshal tasks [import]          Generate tasks or import the bound draft
-  /marshal build <task>            Build one task and collect its hand-in
+  /marshal build <task>            Build a task, carrying its last hand-in on a rebuild
+  /marshal build <task> --from-scratch  Start a fresh build
   /marshal review <task>           Review one hand-in
   /marshal merge <task>            Integrate one accepted task
   /marshal check                   Run the final check
@@ -32,7 +33,8 @@ const manualPlanningUsage = `  /marshal plan [<goal>]           Save requirement
 // delivers, so review, check and close are optional.
 const manualFreeUsage = `  /marshal plan [<goal>]           Save requirements and design for the goal
   /marshal tasks [<request>|import]  Generate tasks or import the bound draft
-  /marshal build <task>            Build one task and collect its hand-in
+  /marshal build <task>            Build a task, carrying its last hand-in on a rebuild
+  /marshal build <task> --from-scratch  Start a fresh build
   /marshal review <task>           Review one hand-in (optional)
   /marshal merge <task>            ` + app.ManualMergeAction + ` (accepts it)
   /marshal check                   Run the final check (optional)
@@ -329,7 +331,7 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 	var result control.ManualPlanningResult
 	var err error
 	switch op.Stage {
-	case "chat:build", "chat:build.skip-tests":
+	case "chat:build", "chat:build.skip-tests", "chat:build.from-scratch":
 		if !marshal.ManualSafeguardsOptional {
 			return result, model.ErrInvalid
 		}
@@ -343,7 +345,7 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 			return result, err
 		}
 		result.RunID, result.Text = c.TargetID, manualChatBuildReply(task, started)
-	case "build", "build.skip-tests", "review", "accept-unreviewed", "merge", "check", "close", "drop":
+	case "build", "build.skip-tests", "build.from-scratch", "review", "accept-unreviewed", "merge", "check", "close", "drop":
 		result.Text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, c.RequestID), c.TargetID, c.ExpectedRevision, op.Stage, op.Text)
 		result.RunID = c.TargetID
 	case "cancel":
@@ -445,6 +447,8 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 		task = args[0]
 	case stage == "build" && len(args) == 2 && args[1] == "--skip-tests":
 		stage, task = "build.skip-tests", args[0]
+	case stage == "build" && len(args) == 2 && args[1] == "--from-scratch":
+		stage, task = "build.from-scratch", args[0]
 	case runWide:
 		return "", fmt.Errorf("usage: /marshal %s", stage)
 	default:
@@ -463,6 +467,13 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	}
 	if task != "" {
 		id, task = w.manualTaskTarget(ctx, id, task)
+	}
+	if marshal.ManualSafeguardsOptional && task != "" && manualBuildStage(stage) {
+		// A build or rebuild given while a review, merge or check runs on the
+		// run is saved at once and starts when that command finishes.
+		if saved, ok := w.saveTypedOwnerBuild(ctx, id+"/"+task, stage, false); ok {
+			return saved, nil
+		}
 	}
 	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), id)
 	if err != nil {
@@ -637,9 +648,12 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		})
 	}
 	reply, err := w.runtime.ManualRunStage(app.WithManualAttemptObserver(runCtx, w.requestRepaint), service, id, revision, stage, task)
+	// The run's writer is free again: what the owner's chat saved while this
+	// review, merge or check ran applies now, in order.
+	w.kickDeferredOwnerOrders(id)
 	stopProgress()
 	if app.IsManualAttemptStopped(err) {
-		reply, err = "Manual "+strings.TrimSuffix(stage, ".skip-tests")+" stopped.", nil
+		reply, err = "Manual "+strings.TrimSuffix(strings.TrimSuffix(stage, ".skip-tests"), ".from-scratch")+" stopped.", nil
 	}
 	if manualBuildStage(stage) {
 		reply = w.redactedLabel(reply)

@@ -250,17 +250,14 @@ func (r codexRateLimitsResponse) windows(now time.Time) ([]Window, bool, string)
 			if id != "codex" {
 				window = codexNamedWindow(window, id, bucket.NormalModelSlug)
 			}
-			if why != "" && why != ReasonReset {
+			if why != "" {
 				if reason == ReasonNotReported {
 					reason = why
 				}
 				continue
 			}
 			windows = append(windows, window)
-			known = known || window.Known()
-			if why != "" && reason == ReasonNotReported {
-				reason = why
-			}
+			known = true
 		}
 	}
 	if known {
@@ -314,10 +311,6 @@ func (r codexAppRateWindow) window(now time.Time, label string) (Window, string)
 	if *r.UsedPercent < 0 || *r.UsedPercent > 100 {
 		return w, ReasonOutOfRange
 	}
-	reset := time.Unix(r.ResetsAt, 0)
-	if !reset.After(now) {
-		return w, ReasonReset
-	}
-	w.LeftPercent, w.ResetsAt = 100-*r.UsedPercent, reset
-	return w, ""
+	w.LeftPercent, w.ResetsAt = 100-*r.UsedPercent, time.Unix(r.ResetsAt, 0)
+	return w.At(now), ""
 }
