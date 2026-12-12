@@ -93,7 +93,7 @@ func (qc *quotaCard) isArmed() bool {
 var providerLeftOrder = []string{"codex", "claude", "agy", "opencode"}
 
 // armQuotaResume arms auto-resume for the quota pause: a background loop
-// resumes the run (the same path /marshal resume takes) as soon as the
+// resumes the run (the same path continue takes) as soon as the
 // limits reader reports a candidate provider with limit left, or the reset
 // time passes, then disarms. Arming twice is a no-op.
 func (w *Workspace) armQuotaResume(parent context.Context, until time.Time) {

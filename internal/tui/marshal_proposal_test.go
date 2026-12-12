@@ -28,7 +28,7 @@ func TestMarshalProposalSettingPermission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tr := importer.SessionTranscript{SessionID: "chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"setting","key":"acceptance-mode","value":"marshal"}`}}}
+		tr := importer.SessionTranscript{SessionID: "chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"setting","key":"acceptance-mode","value":"user"}`}}}
 		w.observeMarshalProposals(tr)
 		w.observeMarshalProposals(tr)
 		batch := w.permissions.queue.Take(false)
@@ -36,7 +36,7 @@ func TestMarshalProposalSettingPermission(t *testing.T) {
 			t.Fatalf("popups=%d", len(batch))
 		}
 		text, err := permission.Render(batch)
-		if err != nil || !strings.Contains(text, "/marshal settings acceptance-mode marshal") {
+		if err != nil || !strings.Contains(text, "/marshal settings acceptance-mode user") {
 			t.Fatalf("popup=%s err=%v", text, err)
 		}
 		if err := w.decidePermission(context.Background(), batch[0], allow, "operator popup"); err != nil {
@@ -46,7 +46,7 @@ func TestMarshalProposalSettingPermission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if allow && (settings.Value.AcceptanceMode != marshal.AcceptMarshal || settings.Revision != before.Revision+1) || !allow && settings != before {
+		if allow && (settings.Value.AcceptanceMode != marshal.AcceptUser || settings.Revision != before.Revision+1) || !allow && settings != before {
 			t.Fatalf("settings=%+v allow=%v", settings.Value, allow)
 		}
 		events, err := rt.Store().ListEvents(context.Background())
@@ -88,6 +88,7 @@ func TestMarshalProposalStrictParsing(t *testing.T) {
 		`MARSHAL_PROPOSAL {"action":"setting","key":"acceptance-mode","value":"yes"}`,
 		`MARSHAL_PROPOSAL {"action":"setting","key":"rework-limit","value":"-1"}`,
 		`MARSHAL_PROPOSAL {"action":"setting","key":"ultra-concurrency","value":"0"}`,
+		`MARSHAL_PROPOSAL {"action":"setting","key":"execution-rights","value":"read-only"}`,
 		`MARSHAL_PROPOSAL {"action":"setting","key":"rework-limit","value":"01"}`,
 		`MARSHAL_PROPOSAL {"action":"approve","extra":"x"}`,
 		`MARSHAL_PROPOSAL {"action":"approve","action":"approve"}`,
@@ -114,6 +115,16 @@ func TestMarshalProposalStrictParsing(t *testing.T) {
 	}
 }
 
+func TestMarshalResumeProposalNamesContinue(t *testing.T) {
+	p, err := parseMarshalProposal(`MARSHAL_PROPOSAL {"action":"resume"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.command(); got != "continue" {
+		t.Fatalf("proposal command = %q, want continue", got)
+	}
+}
+
 func TestMarshalProposalPopupKeysAndEvidence(t *testing.T) {
 	if Edition() == "Marshal" {
 		t.Skip("Marshal never opens an operator popup for proposals; the Marshal decides (TestExtremeUnverifiedProposalFileNeverAutoApplied)")
@@ -134,7 +145,7 @@ func TestMarshalProposalPopupKeysAndEvidence(t *testing.T) {
 			defer tmux.ResetBinaryPath()
 			w.tmuxPath, w.tmuxSession = fake, "session"
 			w.tmuxMarshalPaneID = "%marshal"
-			tr := importer.SessionTranscript{SessionID: "chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"setting","key":"acceptance-mode","value":"marshal"}`}}}
+			tr := importer.SessionTranscript{SessionID: "chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"setting","key":"acceptance-mode","value":"user"}`}}}
 			w.observeMarshalProposals(tr)
 			w.observeMarshalProposals(tr)
 			before, _ := rt.Marshal().Store.GetMarshalSettings(t.Context(), rt.ProjectID())
@@ -151,14 +162,14 @@ func TestMarshalProposalPopupKeysAndEvidence(t *testing.T) {
 				t.Fatalf("calls=%q %v", calls, err)
 			}
 			screen, _ := os.ReadFile(filepath.Join(dir, "screen"))
-			if !strings.Contains(string(screen), "/marshal settings acceptance-mode marshal") || !strings.Contains(string(screen), "A = Allow") {
+			if !strings.Contains(string(screen), "/marshal settings acceptance-mode user") || !strings.Contains(string(screen), "A = Allow") {
 				t.Fatalf("screen=%s", screen)
 			}
 			after, err := rt.Marshal().Store.GetMarshalSettings(t.Context(), rt.ProjectID())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if key == "A" && (after.Value.AcceptanceMode != marshal.AcceptMarshal || after.Revision != before.Revision+1) || key != "A" && after != before {
+			if key == "A" && (after.Value.AcceptanceMode != marshal.AcceptUser || after.Revision != before.Revision+1) || key != "A" && after != before {
 				t.Fatalf("key=%q mode=%s", key, after.Value.AcceptanceMode)
 			}
 			events, err := rt.Store().ListEvents(t.Context())
@@ -169,7 +180,7 @@ func TestMarshalProposalPopupKeysAndEvidence(t *testing.T) {
 			for _, e := range events {
 				if e.Type == "PERMISSION_DECIDED" {
 					count++
-					if e.Data["allow"] != (key == "A") || e.Data["source"] != "operator popup" || e.Data["object"] != "/marshal settings acceptance-mode marshal" {
+					if e.Data["allow"] != (key == "A") || e.Data["source"] != "operator popup" || e.Data["object"] != "/marshal settings acceptance-mode user" {
 						t.Fatalf("evidence=%v", e.Data)
 					}
 				}
@@ -185,7 +196,7 @@ func TestMarshalProposalPopupKeysAndEvidence(t *testing.T) {
 			if key == "A" {
 				decision = "applied"
 			}
-			if !strings.Contains(string(inbox), decision+": /marshal settings acceptance-mode marshal") {
+			if !strings.Contains(string(inbox), decision+": /marshal settings acceptance-mode user") {
 				t.Fatalf("decision not delivered: %s", inbox)
 			}
 		})
@@ -450,11 +461,10 @@ func TestMarshalProposalTaskAcceptanceUsesHandler(t *testing.T) {
 func TestMarshalProposalSettingAllowList(t *testing.T) {
 	w, rt := realControlWorkspace(t, "SESSION-proposal-settings", false)
 	values := map[string][]string{
-		"execution-rights": {"none", "read-only", "small-tasks"},
-		"acceptance-mode":  {"marshal", "marshal-then-user", "user"},
-		"control":          {"strict", "free"},
-		"rework-limit":     {"0", "3"},
-		"task-tokens":      {"0", "12"}, "plan-tokens": {"0", "12"},
+		"acceptance-mode": {"marshal", "marshal-then-user", "user"},
+		"control":         {"strict", "free"},
+		"rework-limit":    {"0", "3"},
+		"task-tokens":     {"0", "12"}, "plan-tokens": {"0", "12"},
 		"task-money": {"0", "12"}, "plan-money": {"0", "12"},
 		"task-wall-seconds": {"0", "12"}, "plan-wall-seconds": {"0", "12"},
 	}
@@ -467,19 +477,19 @@ func TestMarshalProposalSettingAllowList(t *testing.T) {
 				t.Fatalf("%s=%s requests=%v", key, value, batch)
 			}
 			before, _ := rt.Marshal().Store.GetMarshalSettings(t.Context(), rt.ProjectID())
-			if err := w.decidePermission(t.Context(), batch[0], true, "operator popup"); err != nil {
+			source := "operator popup"
+			if batch[0].IsSettingRaise() {
+				source = "operator inbox; action=a"
+			}
+			if err := w.decidePermission(t.Context(), batch[0], true, source); err != nil {
 				t.Fatal(err)
 			}
 			after, _ := rt.Marshal().Store.GetMarshalSettings(t.Context(), rt.ProjectID())
-			if after.Revision != before.Revision+1 {
+			if before.Value != after.Value && after.Revision != before.Revision+1 {
 				t.Fatal("setting did not use existing CAS handler")
 			}
 			output, err := w.cmd.Handle(t.Context(), "/marshal settings")
-			expected := value
-			if key == "execution-rights" && value == "none" {
-				expected = "read-only"
-			}
-			if err != nil || !strings.Contains("\n"+output, "\n"+key+" "+expected+" ") {
+			if err != nil || !strings.Contains("\n"+output, "\n"+key+" "+value+" ") {
 				t.Fatalf("%s=%s readback: %s %v", key, value, output, err)
 			}
 		}

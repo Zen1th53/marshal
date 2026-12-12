@@ -82,6 +82,7 @@ func (r *Runtime) RecordProposalRefusal(ctx context.Context, markerID string, re
 // AdmitPermissionRequest preserves the exact source and permission key before
 // a decision is queued. A completed occurrence cannot regain application authority.
 func (r *Runtime) AdmitPermissionRequest(ctx context.Context, req permission.Request) (permission.Request, bool, error) {
+	req = PrepareReadPermission(req)
 	var settled bool
 	var err error
 	req, settled, err = r.bindPermissionProposalSource(ctx, req)

@@ -74,8 +74,15 @@ type Report struct {
 	// The machine-readable verdict stays FAIL; the human report says
 	// NOT SET UP.
 	NotSetUp bool `json:"not_set_up,omitempty"`
-	// Verbose shows the optional EGM rows in the human report.
+	// Verbose lists every check in the human report; without it only failures
+	// and warnings are listed.
 	Verbose bool `json:"-"`
+}
+
+// NeedsAttention reports whether a row is a failure or a warning: the only
+// rows the human report lists unless it is verbose.
+func NeedsAttention(v Verdict) bool {
+	return v == Fail || v == Degraded || v == Warn
 }
 
 // VerdictLabel is the verdict as the human report words it.
@@ -100,6 +107,7 @@ func (r Report) FormattedText() string {
 	sb.WriteString(fmt.Sprintf("MARSHAL Doctor Verdict: %s\n", r.VerdictLabel()))
 	sb.WriteString("========================================\n")
 	notChecked := 0
+	hidden := 0
 	width := 10
 	label := func(res Result) string {
 		if r.NotSetUp && res.Verdict == Fail && res.text == notSetUpText {
@@ -111,12 +119,22 @@ func (r Report) FormattedText() string {
 		width = max(width, len(label(res))+2)
 	}
 	for _, res := range r.Results {
-		if res.Verdict == Fail && res.Detail == notCheckedDetail {
-			notChecked++
-			continue
-		}
-		if res.folded || (!r.Verbose && strings.HasPrefix(res.Name, "egm_") && res.Verdict == Optional) {
-			continue
+		// Quiet by default: only a failure or a warning is listed, and a check
+		// that could not run for lack of a project is one line below.
+		// --verbose lists every check, each as its own row.
+		if !r.Verbose {
+			if res.Verdict == Fail && res.Detail == notCheckedDetail {
+				notChecked++
+				continue
+			}
+			if res.folded {
+				// A failure another row already states once.
+				continue
+			}
+			if !NeedsAttention(res.Verdict) {
+				hidden++
+				continue
+			}
 		}
 		status := fmt.Sprintf("[%s]", label(res))
 		detail := res.Detail
@@ -129,8 +147,11 @@ func (r Report) FormattedText() string {
 		}
 	}
 	// Checks that need a project say so once rather than failing one by one.
-	if notChecked > 0 {
+	if notChecked > 0 && !r.Verbose {
 		sb.WriteString("Other checks need a project; run marshal in your project folder first.\n")
+	}
+	if hidden > 0 {
+		sb.WriteString(fmt.Sprintf("%d more checks are fine or optional; run with --verbose to list them.\n", hidden))
 	}
 	return strings.TrimSpace(sb.String())
 }

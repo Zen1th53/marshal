@@ -427,7 +427,7 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 		if !ok || receipt.Code != marshal.RefusalCodePausedByOwner || receipt.Effects != marshal.EffectsNone {
 			t.Fatalf("receipt = %+v (ok=%v)", receipt, ok)
 		}
-		if want := []string{"/resume"}; !slices.Equal(receipt.NextCommands, want) {
+		if want := []string{"continue"}; !slices.Equal(receipt.NextCommands, want) {
 			t.Fatalf("nextCommands = %q, want %q", receipt.NextCommands, want)
 		}
 		assertNoMutation(t, rev)
@@ -477,7 +477,7 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 		if !ok || boardReceipt.Code != marshal.RefusalCodeBusy || boardReceipt.Effects != marshal.EffectsNone || boardReceipt.Blocker == nil || boardReceipt.Blocker.ID != "op-matrix-1" {
 			t.Fatalf("Board Enter refusal = %+v (ok=%v)", boardReceipt, ok)
 		}
-		if want := []string{"/marshal status", "/marshal stop"}; !slices.Equal(boardReceipt.NextCommands, want) {
+		if want := []string{"/marshal status", "/stop"}; !slices.Equal(boardReceipt.NextCommands, want) {
 			t.Fatalf("Board Enter nextCommands = %q, want %q", boardReceipt.NextCommands, want)
 		}
 		// Clear queued stop before releasing holder so drain doesn't run anything.
@@ -593,7 +593,7 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 		if receipt.Effects == marshal.EffectsNone {
 			t.Fatalf("interrupted journal op must never claim effects=none: %+v", receipt)
 		}
-		if want := []string{"/marshal resume"}; !slices.Equal(receipt.NextCommands, want) {
+		if want := []string{"continue"}; !slices.Equal(receipt.NextCommands, want) {
 			t.Fatalf("journal nextCommands = %q, want %q", receipt.NextCommands, want)
 		}
 		assertNoMutation(t, nextRev)

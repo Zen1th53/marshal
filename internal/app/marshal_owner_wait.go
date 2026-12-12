@@ -25,9 +25,9 @@ func (w OwnerWait) Line() string {
 	switch w.Kind {
 	case "architecture":
 		if w.Revision > 0 {
-			return fmt.Sprintf("Waiting for you to Accept the architecture (revision %d): press a on the Board to read the summary, then Enter to accept.", w.Revision)
+			return fmt.Sprintf("Waiting for you to Accept the architecture (revision %d): press a on the Board to open Architecture, then select Accept in the Web Board.", w.Revision)
 		}
-		return "Waiting for you to Accept the architecture: press a on the Board to read the summary, then Enter to accept."
+		return "Waiting for you to Accept the architecture: press a on the Board to open Architecture, then select Accept in the Web Board."
 	}
 	return ""
 }

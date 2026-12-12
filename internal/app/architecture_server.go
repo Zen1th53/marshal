@@ -45,8 +45,7 @@ type ArchitectureReviewSession struct {
 }
 
 // ArchitectureView is what an architecture review shows at one moment (its
-// revision, digests and builders), so a terminal Accept armed on it accepts
-// exactly that.
+// revision, digests and builders) for a bound approval.
 type ArchitectureView = architecturereview.AcceptView
 
 // Shown is what the review shows now; ok is false for a session that serves
@@ -72,10 +71,7 @@ func (s *ArchitectureReviewSession) ActOnRequest(ctx context.Context, action, id
 	return s.actOnRequest(ctx, action, id)
 }
 
-// Accept is the owner's Accept given in the terminal: the same approve the
-// page's Accept button sends, with the same checks, hooks and saved
-// approval. Only an owner key on the Board calls it; no proposal, command
-// or file reaches it.
+// Accept invokes the review's approval handler against the current view.
 func (s *ArchitectureReviewSession) Accept(ctx context.Context) (json.RawMessage, error) {
 	return s.AcceptShown(ctx, nil)
 }
@@ -345,6 +341,11 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 	config.AllowUntranslatedUI = seed == nil
 	serverCtx, cancel := context.WithCancel(ctx)
 	config.Context = serverCtx
+	if isExtremeBuild && !config.ReadOnly {
+		if project, err := r.store.Project(serverCtx); err == nil {
+			config.AutoDeliveryBranch = project.DefaultBranch
+		}
+	}
 	config.Manual = func() bool {
 		manual, err := r.ManualWorkMode(serverCtx)
 		return err == nil && manual

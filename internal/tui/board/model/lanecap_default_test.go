@@ -14,8 +14,4 @@ func TestLaneCapIgnoresLegacyConcurrency(t *testing.T) {
 	if got, want := Project(Snapshot{RunID: "R1", Run: r}, nil).Run.LaneCap, cap; got != want {
 		t.Fatalf("unset cap = %d, want the default concurrency %d", got, want)
 	}
-	r.Settings.UltraConcurrency = 2
-	if got := Project(Snapshot{RunID: "R1", Run: r}, nil).Run.LaneCap; got != cap {
-		t.Fatalf("cap = %d, want fixed capacity despite legacy setting", got)
-	}
 }

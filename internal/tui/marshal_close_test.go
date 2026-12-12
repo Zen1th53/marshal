@@ -92,7 +92,7 @@ func TestMarshalCloseWhileWaitingForAccept(t *testing.T) {
 	t.Cleanup(func() { runOwnerWait = prev })
 
 	reply, err := ws.marshalClose(ctx)
-	want := "Waiting for you to Accept the architecture (revision 3): press o on the Board. To close without delivering, type /marshal close again."
+	want := "Waiting for you to Accept the architecture (revision 3): press a on the Board to open Architecture, then select Accept in the Web Board. To close without delivering, type /marshal close again."
 	if err != nil || reply != want {
 		t.Fatalf("first close:\n got %q %v\nwant %q", reply, err, want)
 	}

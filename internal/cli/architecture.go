@@ -174,9 +174,11 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 		defer cancel()
 		return marshalModel.GenerateArchitectureUI(turn, approved, architecture)
 	}
+	project, _ := rt.Store().Project(ctx)
 	review, err := architecturereview.New(architecturereview.Config{Context: ctx, Project: rt.ProjectIdentity(),
 		ArchitectureID: "architecture-" + rt.ProjectIdentity(), StateDir: directory, Proposal: proposal, Layouts: geometry,
 		Feedback: feedback, Language: language, Localize: localize, AllowUntranslatedUI: true,
+		AutoDeliveryBranch: project.DefaultBranch,
 		Manual: func() bool {
 			manual, err := rt.ManualWorkMode(ctx)
 			return err == nil && manual

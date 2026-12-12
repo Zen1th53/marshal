@@ -175,10 +175,15 @@ func TestPickerTextShape(t *testing.T) {
 		},
 		sel: 0,
 	}
-	first := strings.TrimRight(StripANSI(v.pickerBody(120, 6, 0)[0]), " ")
-	want := "Who plans?  ⬡ codex 42% left · ✳ claude 94% left"
-	if first != want {
-		t.Fatalf("first line = %q, want %q", first, want)
+	v.first = firstRunView{rows: []firstRunRow{{"codex", "signed in"}, {"claude", "not signed in · run claude once in a terminal and sign in"}}}
+	body := StripANSI(strings.Join(v.pickerBody(120, 12, 0), "\n"))
+	for _, want := range []string{"codex", "signed in", "claude", "not signed in", "[r] check again"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("screen lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "Who plans") {
+		t.Fatalf("screen still asks who plans:\n%s", body)
 	}
 }
 
@@ -203,15 +208,16 @@ func TestPickerHoldsChatStartUntilConfirm(t *testing.T) {
 	w.afterLaunchCheck(func() { ran = true })
 	w.runLaunchCheck(t.Context())
 
-	if !w.pickerOpen() {
-		t.Fatal("picker did not open after a ready check with the saved provider out of limit")
+	// The saved provider is out of limit: claude takes the Marshal by itself,
+	// nothing is asked, and the chat start is not held.
+	if w.pickerOpen() {
+		t.Fatal("the screen opened although claude can plan")
 	}
-	if ran {
-		t.Fatal("chat start ran before the picker was answered")
-	}
-	w.confirmPicker(1) // claude
 	if !ran {
-		t.Fatal("chat start did not run after the picker was confirmed")
+		t.Fatal("chat start did not run after the automatic choice")
+	}
+	if got := loadDefaultProvider(root); got != "claude" {
+		t.Fatalf("planner = %q, want claude", got)
 	}
 }
 

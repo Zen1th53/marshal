@@ -180,13 +180,11 @@ func Catalogue() []Descriptor {
 	rows := []Descriptor{
 		workMode,
 		field("final-provider", "enum", "", []string{"any", "codex", "claude", "opencode", "agy"}, func(s *marshal.Settings) *string { return &s.ReviewPolicy.FinalProvider }),
-		field("execution-rights", "enum", "", []string{"read-only", "small-tasks"}, func(s *marshal.Settings) *marshal.ExecutionRights { return &s.ExecutionRights }),
 		field("acceptance-mode", "enum", "", []string{"marshal", "marshal-then-user", "user"}, func(s *marshal.Settings) *marshal.AcceptanceMode { return &s.AcceptanceMode }),
 		field("control", "enum", "", []string{"free", "strict"}, func(s *marshal.Settings) *marshal.Control { return &s.Control }),
 		field("cross-review", "enum", "", []string{"required", "off"}, func(s *marshal.Settings) *marshal.CrossReviewPolicy { return &s.ReviewPolicy.CrossReview }),
 		field("design-review", "enum", "", []string{"on-demand", "required", "off"}, func(s *marshal.Settings) *marshal.DesignReviewPolicy { return &s.ReviewPolicy.Design }),
 		field("architecture-conformance", "enum", "", []string{"enforce", "warn", "off"}, func(s *marshal.Settings) *marshal.ConformancePolicy { return &s.ReviewPolicy.Conformance }),
-		field("final-model", "enum", "", []string{"required", "off"}, func(s *marshal.Settings) *marshal.FinalModelPolicy { return &s.ReviewPolicy.FinalModel }),
 		field("rework-limit", "integer", "attempts", nil, func(s *marshal.Settings) *int { return &s.ReworkLimit }),
 		workerStallField(),
 		manualBuildField(),
@@ -211,10 +209,6 @@ func Catalogue() []Descriptor {
 		}
 		if rows[i].Key == "control" {
 			rows[i].Default = string(marshal.DefaultSettings().EffectiveControl())
-		}
-		if rows[i].Key == "final-model" {
-			rows[i].LockReason = "canonical completion requires the independent verifier"
-			rows[i].Help = "Canonical completion requires the independent verifier; no settings edit alone authorizes delivery."
 		}
 		if strings.HasPrefix(rows[i].Key, "task-") || strings.HasPrefix(rows[i].Key, "plan-") {
 			rows[i].Help += " Zero leaves this ceiling unlimited."
@@ -308,9 +302,6 @@ func Apply(s marshal.Settings, key, value string) (marshal.Settings, error) {
 		return s, fmt.Errorf("work-mode needs auto or manual")
 	}
 	next := s
-	if key == "execution-rights" && value == "none" {
-		value = "read-only"
-	}
 	if err = d.set(&next, value); err != nil {
 		return s, err
 	}
@@ -328,9 +319,6 @@ func Validate(s marshal.Settings, key, value string) error {
 // Effective separates legacy/unconfigured values from the values used by a new run.
 func Effective(s marshal.Settings, key string) string {
 	key = Canonical(key)
-	if key == "execution-rights" && s.ExecutionRights == marshal.RightsNone {
-		return "read-only"
-	}
 	if key == "control" {
 		return string(s.EffectiveControl())
 	}
@@ -345,8 +333,6 @@ func Effective(s marshal.Settings, key string) string {
 		return string(s.ReviewPolicy.Effective().Conformance)
 	case "final-provider":
 		return s.ReviewPolicy.Effective().FinalProvider
-	case "final-model":
-		return string(s.ReviewPolicy.Effective().FinalModel)
 	case "manual-build-minutes":
 		if s.ManualBuildMinutes > 0 {
 			return strconv.Itoa(s.ManualBuildMinutes)
@@ -378,7 +364,7 @@ type Row struct {
 
 func isReviewPolicyKey(key string) bool {
 	switch key {
-	case "cross-review", "design-review", "architecture-conformance", "final-model", "final-provider":
+	case "cross-review", "design-review", "architecture-conformance", "final-provider":
 		return true
 	}
 	return false

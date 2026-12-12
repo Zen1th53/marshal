@@ -224,15 +224,20 @@ func (w *Workspace) sayTurn(ctx context.Context, turn chattransport.Turn, delive
 		role = chat.Note
 	}
 
+	// A runtime notice is not a chat message: it is one Activity line. Only a
+	// notice whose line was really written stays out of the chat.
+	folded := runtime && w.noticeActivity(text)
 	w.chat.mu.Lock()
 	tr := w.chat.tr
 	if tr != nil {
 		w.chat.view.ScrollEnd()
-		visible := text
-		if runtime {
-			visible = nativeChatVisibleText(text)
+		if !folded {
+			visible := text
+			if runtime {
+				visible = nativeChatVisibleText(text)
+			}
+			w.chat.view.Append(chat.Entry{Role: role, At: now, Text: visible})
 		}
-		w.chat.view.Append(chat.Entry{Role: role, At: now, Text: visible})
 		w.chat.view.SetThinking(true)
 	}
 	w.chat.mu.Unlock()
@@ -296,7 +301,7 @@ func (w *Workspace) sayTurn(ctx context.Context, turn chattransport.Turn, delive
 		if w.noCodingCLI() {
 			// An open line hides the footer's answer, so the line stays
 			// closed and the footer says why nothing was sent.
-			w.memoryAnswer(noProviderLines()[0]+" Nothing was sent.", true)
+			w.memoryAnswer(noProviderHead+" Nothing was sent.", true)
 			return id
 		}
 		// The text goes back in the composer: nothing typed is lost.
@@ -339,6 +344,18 @@ func (w *Workspace) sayTurn(ctx context.Context, turn chattransport.Turn, delive
 		w.say.mu.Unlock()
 	}
 	return id
+}
+
+// noticeActivity records the one Activity line a runtime notice becomes in
+// place of a chat message, and reports whether a line was written. The
+// Marshal still receives the full turn; only the owner's view is one line.
+func (w *Workspace) noticeActivity(text string) bool {
+	line := strings.TrimSpace(chattransport.OneLine(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(nativeChatVisibleText(text)), strings.TrimSpace(marshalNotePrefix))), 160))
+	if line == "" {
+		return false
+	}
+	w.RecordActivity("Told the Marshal: " + line)
+	return true
 }
 
 // sayPane is the tmux chat's pane, or "" with no tmux chat.

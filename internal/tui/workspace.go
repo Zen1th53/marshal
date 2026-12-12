@@ -559,14 +559,14 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 
 	compCtx := CompletionContext{
 		Commands: []string{
-			"/status", "/mode", "/goal", "/agents", "/claims", "/evidence", "/budget", "/inspect", "/approve", "/reject",
+			"/status", "/goal", "/agents", "/claims", "/evidence", "/budget", "/inspect", "/approve", "/reject",
 			"/route", "/why", "/msg", "/handoff",
-			"/checkpoint", "/task", "/export", "/rollback", "/pause", "/resume", "/cancel", "/doctor",
-			"/policy", "/context", "/sandbox", "/memory", "/provider", "/providers", "/harness", "/model", "/models",
-			"/effort", "/marshal", "/backup", "/fingerprint", "/runtime", "/store",
-			"/reinjection", "/alignment", "/optimization", "/verification", "/notify", "/diff", "/review",
+			"/checkpoint", "/task", "/export", "/rollback", "/doctor",
+			"/policy", "/memory", "/provider", "/providers", "/harness", "/model", "/models",
+			"/effort", "/marshal", "/backup", "/store",
+			"/alignment", "/verification", "/diff", "/review",
 			"/codex", "/claude", "/opencode", "/agy", "/antigravity", "/mcp", "/plugin", "/plugins", "/apply", "/fork",
-			"/permission", "/continue", "/egress", "/roster", "/say", "/approval", "/termination", "/update", "/report", "/?", "/exit",
+			"/permission", "/continue", "/egress", "/roster", "/say", "/approval", "/update", "/report", "/?", "/exit",
 			"/search", "/features", "/skill", "/skills", "/login", "/logout", "/help", "/quit",
 			"/view", "/focus", "/takeover", "/take-over", "/stop", "/task-model",
 		},
@@ -576,7 +576,6 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/view chat"] = []string{"native", "tmux"}
 	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "focus", "side-by-side", "worker", "show", "hide", "follow", "readonly", "takeover"}
 	compCtx.Subcommands["/view show"] = []string{"codex", "claude", "opencode", "agy", "marshal"}
-	compCtx.Subcommands["/stop"] = []string{"all", "workers"}
 	compCtx.Subcommands["/report"] = []string{"g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
 	compCtx.Subcommands["/store check"] = []string{"quick", "full"}
@@ -586,7 +585,6 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/checkpoint"] = []string{"create"}
 	compCtx.Subcommands["/task"] = []string{"create", "assign", "pause", "resume", "cancel", "retry"}
 
-	compCtx.Subcommands["/mode"] = []string{"manual", "auto"}
 	compCtx.Subcommands["/inspect"] = []string{"claim", "evidence", "checkpoint", "task", "handoff", "approval", "agent"}
 	compCtx.Subcommands["/diff"] = []string{"staged", "unstaged", "untracked"}
 	compCtx.Subcommands["/memory"] = operatorMemoryReviewSubcommands([]string{"list", "search", "provenance", "inject", "peers", "review", "request", "allow", "deny"})
@@ -631,14 +629,12 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/models"] = compCtx.Subcommands["/provider use"]
 	compCtx.Subcommands["/effort"] = []string{"minimal", "low", "medium", "high", "xhigh", "default"}
 	compCtx.Subcommands["/features"] = []string{"list", "enable", "disable"}
-	compCtx.Subcommands["/doctor"] = []string{"codex", "provider"}
+	compCtx.Subcommands["/doctor"] = []string{"--verbose", "codex", "provider"}
 	compCtx.Subcommands["/search"] = []string{"on", "off", "enable", "disable", "true", "false"}
-	compCtx.Subcommands["/sandbox"] = []string{"read-only", "workspace-write"}
-	compCtx.Subcommands["/resume"] = []string{"--last"}
 	compCtx.Subcommands["/fork"] = []string{"--last"}
-	compCtx.Subcommands["/codex resume"] = compCtx.Subcommands["/resume"]
+	compCtx.Subcommands["/codex resume"] = []string{"--last"}
 	compCtx.Subcommands["/codex fork"] = compCtx.Subcommands["/fork"]
-	compCtx.Subcommands["/codex sandbox"] = compCtx.Subcommands["/sandbox"]
+	compCtx.Subcommands["/codex sandbox"] = []string{"read-only", "workspace-write"}
 	compCtx.Subcommands["/codex approval"] = []string{"on-request", "never"}
 	compCtx.Subcommands["/codex search"] = compCtx.Subcommands["/search"]
 
@@ -1139,7 +1135,7 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 }
 
 // stopAskNote is the question the Board's first Ctrl+X asks.
-const stopAskNote = "Stop all workers? Ctrl+X again stops them: press it a moment later (the Marshal and the run stay). Any other key keeps them."
+const stopAskNote = "Stop running work? Press Ctrl+X again in a moment. Worktrees, branches and hand-ins stay."
 
 // stopAskWindow is how long the Ctrl+X question waits for its answer; after
 // it a Ctrl+X asks again.
@@ -1362,10 +1358,8 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.runCommand(ctx, "/opencode")
 		return false
 	}
-	// F10 is the update action next to the notice. With a release
-	// already found it installs that release; with none found it is
-	// the check, so the key means the same thing either way: ask
-	// about the update.
+	// F10 is the update check: one line saying whether a release is
+	// available. It never installs; /update install stays typed.
 	if event.Type == KeyF10 {
 		w.runCommand(ctx, w.updateKeyCommand())
 		return false
@@ -1376,15 +1370,12 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 	if event.Type == KeyCtrlX {
-		// Stop all workers, never the Marshal. The first Ctrl+X asks and a
-		// second one stops: a single press typed by habit (it is OpenCode's
-		// leader key) used to stop every worker at once.
-		// The second counts only a moment after the first and while the
-		// question is still shown: a held key or a bounce does not stop.
+		// A deliberate second press confirms Stop. A held key or a bounce
+		// cannot stop running work.
 		switch w.ctrlXConfirms(event) {
 		case ctrlXStop:
 			w.stopAsk.Store(false)
-			w.runCommand(ctx, "/stop all")
+			w.runCommand(ctx, "/stop")
 		case ctrlXTooSoon:
 			w.stopAsk.Store(false)
 			w.setOutput("That Ctrl+X came too soon, so nothing was stopped. Press Ctrl+X, then Ctrl+X again a moment later.", false)
@@ -1488,9 +1479,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	case KeyF2:
 		w.runCommand(ctx, "/review")
 		return false
-	case KeyF3:
-		w.runCommand(ctx, "/diff")
-		return false
 	case KeyF4:
 		w.runCommand(ctx, "/status")
 		return false
@@ -1579,9 +1567,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 				w.closeCompletion()
 				cmd, submitted := w.composer.HandleKey(KeyEvent{Type: KeyEnter})
 				if submitted {
-					if cmd == "/quit" || cmd == "/exit" {
-						return true
-					}
 					w.runCommand(ctx, cmd)
 					if w.commandExitRequested() {
 						w.clearTerminal()
@@ -1656,15 +1641,17 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		if revoke := credentialRevokeCommand(cmd); revoke != "" {
 			cmd = revoke
 		}
-		if cmd == "/quit" || cmd == "/exit" {
-			return true
-		}
 		// On the Board, a line that is not a command is said to the
 		// Marshal: it goes to the chat as the operator's message.
 		w.say.open.Store(false)
-		if w.boardVisible() && !strings.HasPrefix(strings.TrimSpace(cmd), "/") {
+		if w.boardVisible() && !strings.HasPrefix(strings.TrimSpace(cmd), "/") && !strings.EqualFold(strings.TrimSpace(cmd), "continue") {
 			if reply, handled, err := w.continueManualChat(ctx, cmd); handled {
-				w.recordCommandResult("/marshal resume", reply, err)
+				w.recordCommandResult("continue", reply, err)
+			} else if reply, handled := w.terminalSentence(ctx, cmd); handled {
+				// A Manual step said in words: the typed command its button stands for.
+				if reply != "" {
+					w.recordCommandResult(strings.TrimSpace(cmd), reply, nil)
+				}
 			} else {
 				w.sayToMarshal(ctx, cmd)
 			}
@@ -1759,9 +1746,15 @@ func priorityCommand(cmd string) bool {
 	if len(parts) == 0 {
 		return false
 	}
-	switch parts[0] {
-	case "/stop", "/takeover", "/take-over", "/cancel", "/focus", "/view":
+	switch strings.ToLower(parts[0]) {
+	case "/stop", "/pause", "continue", "/takeover", "/take-over", "/cancel", "/focus", "/view":
 		return true
+	case "/continue":
+		return len(parts) == 1
+	case "/resume":
+		return len(parts) == 1 || strings.EqualFold(parts[1], "all") || strings.HasPrefix(parts[1], "run:")
+	case "/marshal":
+		return len(parts) > 1 && oneOf(strings.ToLower(parts[1]), "stop", "pause", "resume")
 	}
 	return false
 }
@@ -1774,6 +1767,12 @@ func priorityCommand(cmd string) bool {
 func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 	if commandSeen != nil {
 		commandSeen(cmd)
+	}
+	switch strings.ToLower(strings.TrimSpace(cmd)) {
+	case "/quit", "/exit":
+		w.requestQuit(ctx)
+		w.renderFullView()
+		return
 	}
 	ctx = w.stampCommandSource(ctx)
 	src := commandSourceOf(ctx)
@@ -1809,10 +1808,6 @@ func (w *Workspace) runCommandFunc(ctx context.Context, label string, do func(co
 		commandSeen(label)
 	}
 	ctx = w.stampCommandSource(ctx)
-	if w.stopCommandStopsManualAttempt(label) {
-		// /marshal stop never waits behind the Manual build it stops.
-		return
-	}
 	if !w.commandBusy.CompareAndSwap(false, true) {
 		w.queueCommand(ctx, label, do)
 		return
@@ -2888,9 +2883,12 @@ func (w *Workspace) runLineScanner(ctx context.Context, in io.Reader, out io.Wri
 		if line == "" {
 			continue
 		}
-
 		if line == "/quit" || line == "/exit" {
-			fmt.Fprintln(out, "Exiting MARSHAL terminal workspace. Any durable session data is preserved.")
+			if w.quitWouldStopWork() {
+				fmt.Fprintln(out, leaveAfterWork)
+				continue
+			}
+			fmt.Fprintln(out, "Leaving the terminal.")
 			return nil
 		}
 
@@ -2966,8 +2964,6 @@ func (w *Workspace) directTerminalCommand(line string) bool {
 		return len(parts) > 1 && !strings.HasPrefix(parts[1], "run:") && !strings.EqualFold(parts[1], "all")
 	case "/review":
 		return len(parts) != 2 || !strings.HasPrefix(parts[1], "ver-")
-	case "/sandbox":
-		return len(parts) > 1
 	case "/marshal":
 		return len(parts) == 2 && strings.EqualFold(parts[1], "chat")
 	}

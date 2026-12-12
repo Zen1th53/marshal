@@ -28,7 +28,7 @@
 [2m      [0m [38;5;239m│[0m                                                       [1mF7         [0m native Codex                          [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m [1mBOARD[0m                                                 [1mF8         [0m native Claude                         [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m  [1md          [0m project diff                             [1mF9         [0m native OpenCode                       [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1ma          [0m project architecture in the browser      [1mF10        [0m update: check or install              [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1ma          [0m project architecture in the browser      [1mF10        [0m update: check only[38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m                                                       [1mF12        [0m native Antigravity                    [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m [1mMOUSE[0m[38;5;245m left click; never decides[0m                                                                         [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m  [1mheader chip   [0m in a view: open that view                                                               [38;5;239m│[0m[2m      [0m

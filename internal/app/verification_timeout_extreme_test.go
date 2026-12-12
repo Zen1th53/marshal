@@ -2,12 +2,13 @@
 
 package app
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
-// TestExtremeVerificationHasNoWallClockLimit: Extreme repository
-// verification is never killed by a wall-clock limit.
-func TestExtremeVerificationHasNoWallClockLimit(t *testing.T) {
-	if verificationTimeout != 0 {
-		t.Fatalf("verificationTimeout = %v, want 0 (no limit) in Marshal", verificationTimeout)
+func TestExtremeVerificationTimeoutDefaultsTo30Minutes(t *testing.T) {
+	if verificationTimeout != 30*time.Minute {
+		t.Fatalf("verificationTimeout = %v, want 30m", verificationTimeout)
 	}
 }

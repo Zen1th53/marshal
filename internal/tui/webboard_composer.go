@@ -136,10 +136,14 @@ func (w *Workspace) webComposerCommand(i store.WebIntent, p webboard.SettingPayl
 		return nil, refused("The message journal could not be recorded.")
 	}
 	return func() webboard.Result {
-		res := w.webOwnerMessage(i, record.Value, p.Text, func(text string) webboard.Result {
+		var inner string
+		res := w.webOwnerMessageFollowing(i, record.Value, p.Text, &inner, func(text string) webboard.Result {
 			if i.Op == "run/chat.send" {
 				if revoke := credentialRevokeCommand(text); revoke != "" {
 					return w.webCredentialRevoke(revoke)
+				}
+				if webSlashChat(text) {
+					return w.webChatCommand(text)
 				}
 			}
 			if i.Op == "run/chat.send" && record.Value.ManualTaskWallPaused() {
@@ -148,6 +152,13 @@ func (w *Workspace) webComposerCommand(i store.WebIntent, p webboard.SettingPayl
 						return refusedErr(err)
 					}
 					return webboard.Result{Status: "done", Text: reply}
+				}
+			}
+			if i.Op == "run/chat.send" {
+				// A Manual step said in words runs as its button would.
+				if sentence, request, handled := w.webSentence(text); handled {
+					inner = request
+					return sentence
 				}
 			}
 			if i.Op == "run/goal.amend.propose" {
@@ -200,8 +211,14 @@ func (w *Workspace) webDeliverChat(text string) webboard.Result {
 
 // webOwnerMessage is the one writer for owner messages: the journal entry
 // is already started; deliver runs once, and the receipt records the
-// admission of the message, not any reply.
+// admission of the message, not any reply. A message that was a Manual
+// sentence leaves the journal id of its step in followed; the receipt names
+// it, so the page can follow that step to its own receipt.
 func (w *Workspace) webOwnerMessage(i store.WebIntent, run marshal.Run, text string, deliver func(string) webboard.Result) webboard.Result {
+	return w.webOwnerMessageFollowing(i, run, text, nil, deliver)
+}
+
+func (w *Workspace) webOwnerMessageFollowing(i store.WebIntent, run marshal.Run, text string, followed *string, deliver func(string) webboard.Result) webboard.Result {
 	webMessagesInFlight.Store(i.RequestID, true)
 	defer webMessagesInFlight.Delete(i.RequestID)
 	res := deliver(strings.TrimSpace(text))
@@ -214,10 +231,17 @@ func (w *Workspace) webOwnerMessage(i store.WebIntent, run marshal.Run, text str
 		status, code = "refused", "refused"
 	}
 	credentialRevoke := i.Op == "run/chat.send" && credentialRevokeCommand(text) != ""
-	if res.Status != "refused" && !credentialRevoke {
+	step := ""
+	if followed != nil {
+		step = *followed
+	}
+	if res.Status != "refused" && !credentialRevoke && step == "" {
 		w.RecordActivity("From the web: a message to the Marshal (" + res.Status + ").")
 	}
 	effects := []string{"owner-message"}
+	if step != "" {
+		effects = []string{"owner-message", "manual-request:" + step}
+	}
 	if i.Op == "run/goal.amend.propose" {
 		effects = []string{"amendment-proposed"}
 	}
@@ -244,13 +268,10 @@ func (w *Workspace) webSay(text string) webboard.Result {
 	if utf8.RuneCountInString(text) > webboard.SayMax {
 		return refused("The message is too long: at most " + fmt.Sprint(webboard.SayMax) + " characters.")
 	}
-	if command := strings.Fields(text)[0]; strings.EqualFold(command, "/goal") || strings.EqualFold(command, "/budget") {
-		out, err := w.cmd.Handle(w.workers.context(), text)
-		if err != nil {
-			return refusedErr(err)
-		}
-		w.requestRepaint()
-		return webboard.Result{Status: "done", Text: out}
+	if webSlashChat(text) {
+		// /goal, /budget and the team's /say, /msg and /handoff are the typed
+		// commands, folded into the chat box.
+		return w.webChatCommand(text)
 	}
 	if revoke := credentialRevokeCommand(text); revoke != "" {
 		return w.webCredentialRevoke(revoke)
@@ -262,6 +283,14 @@ func (w *Workspace) webSay(text string) webboard.Result {
 			return refusedErr(err)
 		}
 		return webboard.Result{Status: "done", Text: reply}
+	}
+	// A Manual step said in words runs as its button would; it needs no open chat.
+	if res, request, handled := w.webSentence(text); handled {
+		res.Request = request
+		if request != "" {
+			w.RecordActivity("From the web: a Manual step said in the chat (" + res.Status + ").")
+		}
+		return res
 	}
 
 	if !w.webChatReachable() {

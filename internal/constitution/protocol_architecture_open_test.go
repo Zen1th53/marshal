@@ -15,7 +15,7 @@ func TestMarshalProtocolUsesBoardKeys(t *testing.T) {
 	if strings.Contains(flat, "The architecture is open in your browser") {
 		t.Error("the protocol has the Marshal claim the architecture is already open")
 	}
-	if !strings.Contains(flat, "The architecture is ready. Press a on the Board to open it in your browser") {
+	if !strings.Contains(flat, "The architecture is ready. Press a on the Board to open Architecture, then select Accept in the Web Board.") {
 		t.Error("the protocol does not say the page opens when the person presses a")
 	}
 	for _, want := range []string{

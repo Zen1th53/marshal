@@ -106,8 +106,7 @@ const fixtureArchitectureLink = "http://127.0.0.1:37667/?token=7964abcd462b"
 
 // withArchitectureLink gives w a live review session with a fixture link:
 // the link is held by the session only, never read from a file.
-// withShownArchitecture opens the fixture review for the architecture card
-// and makes it answer what it shows, so Enter can arm the Accept on it.
+// withShownArchitecture opens the fixture review for the architecture card.
 func withShownArchitecture(t *testing.T, w *Workspace) {
 	t.Helper()
 	withArchitectureLink(w)
@@ -115,11 +114,6 @@ func withShownArchitecture(t *testing.T, w *Workspace) {
 	m.mu.Lock()
 	m.architecture.SourceContractDigest = walkContract().Digest
 	m.mu.Unlock()
-	orig := architectureSessionShown
-	t.Cleanup(func() { architectureSessionShown = orig })
-	architectureSessionShown = func(*app.ArchitectureReviewSession) (app.ArchitectureView, bool) {
-		return app.ArchitectureView{}, true
-	}
 }
 
 func withArchitectureLink(w *Workspace) {
@@ -179,13 +173,11 @@ func TestDecisionCardArchitectureWithDisplay(t *testing.T) {
 	if d.NoDisplay || (d.Link != "" && !editionExtreme) {
 		t.Fatalf("a desktop got the no-display link: %v %q", d.NoDisplay, d.Link)
 	}
-	// No review page is up yet, so there is no link to copy (no file holds
-	// one), and nothing shown that Enter could accept: a opens it first.
-	wantActions := []string{"a open in browser", "k comment"}
+	// The card's one key is o: it opens the review in the Web Board, where
+	// accepting happens; nothing here accepts.
+	wantActions := []string{"o open in browser"}
 	if editionExtreme {
-		// The review is the Web Board's: the card opens or copies its link,
-		// and accepting happens only there.
-		wantActions = []string{"a open Architecture in the Web Board", "c copy Board link"}
+		wantActions = []string{"o open Architecture in the Web Board"}
 	}
 	if got := keyNames(d.Actions); !slices.Equal(got, wantActions) {
 		t.Fatalf("actions %q", got)
@@ -228,8 +220,8 @@ func TestDecisionCardArchitectureWithoutDisplay(t *testing.T) {
 	// The review of another architecture (an earlier revision, a draft) is
 	// not this card's: its link is not shown on it.
 	withArchitectureLink(w)
-	if d := cardsFrame(w).Decision; d == nil || d.Link != "" {
-		t.Fatalf("the card shows the link of a review that is not its own: %+v", d)
+	if d := cardsFrame(w).Decision; d == nil || d.Link != "" && !strings.HasSuffix(d.Link, "#architecture") {
+		t.Fatalf("expected a Web Board link or a link still being prepared: %+v", d)
 	}
 	withContractReviewLink(w)
 	if _, err := w.webBoardServer(); err != nil {
@@ -385,7 +377,7 @@ func TestPausedCardQuotaWithTwoTasks(t *testing.T) {
 	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) {
 		t.Fatal("Enter was not taken")
 	}
-	if want := []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "/marshal resume"}; !slices.Equal(*ran, want) {
+	if want := []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "continue"}; !slices.Equal(*ran, want) {
 		t.Fatalf("Enter ran %q, want %q", *ran, want)
 	}
 }
@@ -462,7 +454,7 @@ func TestPausedCardAuthFailureSaysWhatToRun(t *testing.T) {
 		t.Fatalf("tasks %+v", z.Tasks)
 	}
 	w.handleV2CardKey(KeyEvent{Type: KeyEnter})
-	if want := []string{"/marshal retry T03 fresh-session", "/marshal resume"}; !slices.Equal(*ran, want) {
+	if want := []string{"/marshal retry T03 fresh-session", "continue"}; !slices.Equal(*ran, want) {
 		t.Fatalf("Enter ran %q, want %q", *ran, want)
 	}
 }
@@ -476,10 +468,10 @@ func TestPausedCardEnterDispatchesPerCause(t *testing.T) {
 		pause      marshal.Pause
 		want       []string
 	}{
-		{"lease", "lease", marshal.Pause{Reason: "codex failed 4 times in a row", Detail: "infra retry: task time ran out", Code: marshal.CodeInfraRetry, Action: marshal.PauseRetryTask, TaskID: "T03"}, []string{"/marshal retry T03 fresh-session", "/marshal resume"}},
-		{"orphan", "orphan", marshal.Pause{Reason: "A task's earlier attempt was interrupted, and Marshal couldn't close it.", Detail: "lane admission: orphan task lane requires explicit reconciliation", Code: marshal.CodeLaneAdmission, Action: marshal.PauseRetryTask, TaskID: "T03"}, []string{"/marshal retry T03 fresh-session", "/marshal resume"}},
-		{"timeout", "timeout", marshal.Pause{Reason: "codex stopped answering.", Detail: "infra retry: worker operation timed out", Code: marshal.CodeInfraRetry, Action: marshal.PauseRetryTask, TaskID: "T03"}, []string{"/marshal retry T03 fresh-session", "/marshal resume"}},
-		{"budget", "other", marshal.Pause{Reason: "budget boundary: plan tokens", Code: marshal.CodeBudget, Action: marshal.PauseResume}, []string{"/marshal resume"}},
+		{"lease", "lease", marshal.Pause{Reason: "codex failed 4 times in a row", Detail: "infra retry: task time ran out", Code: marshal.CodeInfraRetry, Action: marshal.PauseRetryTask, TaskID: "T03"}, []string{"/marshal retry T03 fresh-session", "continue"}},
+		{"orphan", "orphan", marshal.Pause{Reason: "A task's earlier attempt was interrupted, and Marshal couldn't close it.", Detail: "lane admission: orphan task lane requires explicit reconciliation", Code: marshal.CodeLaneAdmission, Action: marshal.PauseRetryTask, TaskID: "T03"}, []string{"/marshal retry T03 fresh-session", "continue"}},
+		{"timeout", "timeout", marshal.Pause{Reason: "codex stopped answering.", Detail: "infra retry: worker operation timed out", Code: marshal.CodeInfraRetry, Action: marshal.PauseRetryTask, TaskID: "T03"}, []string{"/marshal retry T03 fresh-session", "continue"}},
+		{"budget", "other", marshal.Pause{Reason: "budget boundary: plan tokens", Code: marshal.CodeBudget, Action: marshal.PauseResume}, []string{"continue"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ran := recordStopCommands(t)
@@ -504,7 +496,7 @@ func TestPausedCardEnterDispatchesPerCause(t *testing.T) {
 			t.Fatalf("stalled card %+v", z)
 		}
 		w.handleV2CardKey(KeyEvent{Type: KeyEnter})
-		if want := []string{"/marshal retry browser-fixes fresh-session", "/marshal resume"}; !slices.Equal(*ran, want) {
+		if want := []string{"/marshal retry browser-fixes fresh-session", "continue"}; !slices.Equal(*ran, want) {
 			t.Fatalf("Enter ran %q, want %q", *ran, want)
 		}
 	})
@@ -529,7 +521,7 @@ func TestHomeYesIsThePausedCardsEnter(t *testing.T) {
 	}
 	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'y'})
 	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'y'})
-	if want := []string{"/marshal retry T03 fresh-session", "/marshal resume"}; !slices.Equal(*ran, want) {
+	if want := []string{"/marshal retry T03 fresh-session", "continue"}; !slices.Equal(*ran, want) {
 		t.Fatalf("y ran %q, want %q once", *ran, want)
 	}
 }

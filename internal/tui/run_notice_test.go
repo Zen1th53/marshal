@@ -138,9 +138,9 @@ func TestOwnerCancelHasDistinctOutcome(t *testing.T) {
 	if ownerNote == shutdownNote || ownerNote == failNote || shutdownNote == failNote {
 		t.Fatalf("outcomes not distinct: %q %q %q", ownerNote, shutdownNote, failNote)
 	}
-	for note, want := range map[string]string{ownerNote: "You stopped the run", shutdownNote: "interrupted"} {
+	for note, want := range map[string]string{ownerNote: "You stopped the run", shutdownNote: "its own shutdown", marshalCancelNote(marshalStopUnknown): "source of the cancellation is unknown"} {
 		reason, next, command, ok := parseKnownStopNote(note)
-		if !ok || !strings.Contains(reason, want) || strings.Contains(reason, "unexpectedly") || next == "" || command != "/marshal resume" {
+		if !ok || !strings.Contains(reason, want) || strings.Contains(reason, "unexpectedly") || next != "Type continue or use Continue on the Web Board." || command != "continue" {
 			t.Fatalf("note %q -> %q %q %q %v", note, reason, next, command, ok)
 		}
 	}

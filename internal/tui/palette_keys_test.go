@@ -84,7 +84,7 @@ func TestPaletteRowsUnique(t *testing.T) {
 func TestRunControlCounts(t *testing.T) {
 	runs := []execution.ExecutionRun{{State: execution.RunRunning}, {State: execution.RunNeedsApproval}, {State: execution.RunPaused}, {State: execution.RunCancelled}, {State: execution.RunReady}}
 	none := func(execution.ExecutionRun) bool { return false }
-	if pause, resume := runControlCounts(runs, none); pause != 2 || resume != 1 {
+	if pause, resume := runControlCounts(runs, none); pause != 1 || resume != 1 {
 		t.Fatalf("pause %d resume %d, want 2 and 1", pause, resume)
 	}
 	if pause, resume := runControlCounts(nil, none); pause != 0 || resume != 0 {
@@ -109,8 +109,8 @@ func TestPaletteCoreActionsRegistry(t *testing.T) {
 		{"a", "open the architecture"},
 		{"y", "retry or continue"},
 		{"m", "change model or provider"},
-		{"p", "pause everything"},
-		{"Ctrl+X", "stop all workers"},
+		{"", "Continue"},
+		{"Ctrl+X", "Stop"},
 		{"l", "limits and workers"},
 		{"?", "help"},
 	}

@@ -4,11 +4,14 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/permission"
 )
@@ -160,4 +163,76 @@ func TestOutsideReadsExcludeMarshalTemporaryState(t *testing.T) {
 	if outsideReadExcluded(other, "/home/u", "/home/u/p") {
 		t.Fatal("an owner's temporary folder was excluded")
 	}
+}
+
+func TestCredentialReadRequiresCurrentOwnerAuthority(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	protected := filepath.Join(home, netrcName)
+	const fixture = "synthetic fixture"
+	if err := os.WriteFile(protected, []byte(fixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.Symlink(protected, alias); err != nil {
+		t.Fatal(err)
+	}
+	r := openNetpolRuntime(t)
+	local, err := r.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := local.Context(t.Context())
+	readDenied := func() {
+		t.Helper()
+		if _, err := r.ReadGranted(ctx, alias); !errors.Is(err, authz.ErrDenied) {
+			t.Fatalf("protected read error = %v, want denied", err)
+		}
+	}
+	readAllowed := func() {
+		t.Helper()
+		if data, err := r.ReadGranted(ctx, alias); err != nil || string(data) != fixture {
+			t.Fatalf("approved read failed: %v", err)
+		}
+	}
+	request := PrepareReadPermission(permission.Request{Kind: "read", Object: alias, Who: "Marshal"})
+	if !request.OwnerConfirmation || request.ReadOncePath != protected {
+		t.Fatal("credential target was not bound for owner confirmation")
+	}
+	readDenied()
+	if err := r.store.SetOperatorReadGrant(ctx, r.ProjectIdentity(), protected, true); err != nil {
+		t.Fatal(err)
+	}
+	readDenied()
+	if err := r.CommandPermission(ctx, request, true, "marshal"); !errors.Is(err, authz.ErrDenied) {
+		t.Fatalf("Marshal decision error = %v, want denied", err)
+	}
+	expired := request
+	expired.ReadOnceUntil = time.Now().Add(-time.Second).UnixNano()
+	if err := r.CommandPermission(ctx, expired, true, "operator inbox"); !errors.Is(err, authz.ErrDenied) {
+		t.Fatalf("expired decision error = %v, want denied", err)
+	}
+	readDenied()
+	if err := r.CommandPermission(ctx, request, true, "operator inbox"); err != nil {
+		t.Fatal(err)
+	}
+	readAllowed()
+	readDenied()
+
+	direct := permission.Request{Kind: "read", Object: protected, Who: "operator"}
+	if err := r.CommandPermission(ctx, direct, true, OwnerTypedReadSource); err != nil {
+		t.Fatal(err)
+	}
+	readAllowed()
+	readAllowed()
+	if mounts := r.outsideReadMounts(withOutsideReadHints(ctx, alias), "task", "worker", r.ProjectRoot()); len(mounts) != 0 {
+		t.Fatal("credential path was included in outside-read mounts")
+	}
+	if err := r.CommandRevokeReadGrant(ctx, protected); err != nil {
+		t.Fatal(err)
+	}
+	readDenied()
 }

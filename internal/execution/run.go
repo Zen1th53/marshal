@@ -142,6 +142,7 @@ func (r *ExecutionRun) Start(now time.Time) error {
 	}
 	r.State = RunRunning
 	r.CurrentPhase = PhaseExecuting
+	r.StoppedByOperator = false
 	r.UpdatedAt = now
 	return nil
 }
@@ -164,6 +165,7 @@ func (r *ExecutionRun) Resume(now time.Time) error {
 	}
 	r.State = RunRunning
 	r.CurrentPhase = PhaseExecuting
+	r.StoppedByOperator = false
 	r.UpdatedAt = now
 	return nil
 }

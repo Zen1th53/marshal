@@ -29,6 +29,17 @@ func (s *Store) ResolveMarshalProposal(ctx context.Context, projectID, id, outco
 	_, err := s.db.ExecContext(ctx, `UPDATE marshal_proposals SET outcome=? WHERE project_id=? AND occurrence_id=? AND outcome=''`, outcome, projectID, id)
 	return err
 }
+
+// PendingMarshalProposalRequest reads the original binding for a pending occurrence.
+func (s *Store) PendingMarshalProposalRequest(ctx context.Context, projectID, id string) (string, error) {
+	var request string
+	err := s.db.QueryRowContext(ctx, `SELECT request_json FROM marshal_proposals WHERE project_id=? AND occurrence_id=? AND outcome=''`, projectID, id).Scan(&request)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return request, err
+}
+
 func (s *Store) PendingMarshalProposals(ctx context.Context, projectID string) ([]MarshalProposal, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT occurrence_id,line,request_json FROM marshal_proposals WHERE project_id=? AND outcome='' ORDER BY rowid`, projectID)
 	if err != nil {

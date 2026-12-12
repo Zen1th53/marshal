@@ -24,7 +24,8 @@ const manualPlanningUsage = `  /marshal plan [<goal>]           Save requirement
   /marshal merge <task>            Integrate one accepted task
   /marshal check                   Run the final check
   /marshal close                   Deliver the run: the merged work goes on your branch
-  y on Home                        Do the next step From you names
+  in the chat, say it              "plan it", "make the tasks", "build <task>", "review <task>", "draw the architecture"
+  y on Home                       Do the next step From you names
 `
 
 // manualFreeUsage is the default edition's Manual usage: a merge accepts and
@@ -37,7 +38,8 @@ const manualFreeUsage = `  /marshal plan [<goal>]           Save requirements an
   /marshal check                   Run the final check (optional)
   /marshal close                   Deliver the run (optional: the last merge delivers)
   /marshal drop <task>             Drop a task in any state but merged; its work is kept
-  y on Home                        Do the next step From you names
+  in the chat, say it              "plan it", "make the tasks", "build <task>", "review <task>", "merge <task>", "deliver the run"
+  y on Home                       Do the next step From you names
 `
 
 func manualUsage() string {
@@ -92,7 +94,13 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 	if stage != manualOrderStage || !marshal.ManualSafeguardsOptional {
 		var release func()
 		var refusal string
-		ctx, release, refusal = w.beginManualStage(ctx, stage)
+		var resume func(context.Context) (string, error)
+		if oneOf(strings.TrimPrefix(stage, manualChatStagePrefix), "goal", "plan", "architecture", "tasks") {
+			resume = func(ctx context.Context) (string, error) {
+				return w.manualPlanningCommand(ctx, stage, text, expected)
+			}
+		}
+		ctx, release, refusal = w.beginManualStage(ctx, stage, resume)
 		if refusal != "" {
 			return "", plainSentence(refusal, nil)
 		}
@@ -547,7 +555,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		// Default edition: a Manual function holds no session-wide
 		// reservation, so the owner's next order or function never waits for
 		// a build or a review of another order. Functions on the same run
-		// take turns on that run's own lock. /marshal stop and shutdown still
+		// take turns on that run's own lock. Stop and shutdown still
 		// reach it.
 		if runCtx, cancel, err = w.manualOrderContext(ctx); err != nil {
 			return "", err

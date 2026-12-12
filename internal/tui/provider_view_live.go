@@ -447,7 +447,7 @@ func (w *Workspace) routeProvider(r providerRoute) {
 		case len(failed) > 0:
 			w.memoryAnswer("Route around "+r.From+" failed for "+strings.Join(failed, "; "), true)
 		default:
-			w.memoryAnswer(fmt.Sprintf("Routed %s from %s to %s; /marshal resume to continue.", strings.Join(moved, ", "), r.From, r.To), false)
+			w.memoryAnswer(fmt.Sprintf("Routed %s from %s to %s; continue to continue.", strings.Join(moved, ", "), r.From, r.To), false)
 		}
 		w.wakeProviders()
 	})

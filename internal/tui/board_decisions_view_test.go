@@ -167,7 +167,7 @@ func TestPausedCardAllActionsReachable(t *testing.T) {
 		t.Fatal("w did not wait for the reset")
 	}
 	w.disarmQuotaResume()
-	if !w.handleBoardKey(KeyEvent{Type: KeyEnter}) || !slices.Equal(*ran, []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "/marshal resume"}) {
+	if !w.handleBoardKey(KeyEvent{Type: KeyEnter}) || !slices.Equal(*ran, []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "continue"}) {
 		t.Fatalf("Enter ran %q", *ran)
 	}
 	*ran = nil
@@ -284,7 +284,7 @@ func TestPausedRevisionBindsWhatEnterDoes(t *testing.T) {
 	base := v2Pause{cause: "quota", wait: true, until: time.Unix(1000, 0), tasks: []marshal.Task{{PlanTaskID: "T01"}}}
 	moved := base
 	moved.wait, moved.target = false, "codex"
-	moved.enter.commands = []string{"/marshal reassign T01 codex", "/marshal resume"}
+	moved.enter.commands = []string{"/marshal reassign T01 codex", "continue"}
 	if pausedRevision(base) == pausedRevision(moved) {
 		t.Fatal("a paused card whose Enter changed kept its binding")
 	}

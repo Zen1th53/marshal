@@ -233,7 +233,7 @@
 
   function webHint(text) {
     return String(text || "")
-      .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "Choose the planner when starting Marshal.")
+      .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "Marshal chooses the planner once a provider is signed in.")
       .replace(/run `[^`]+`, then press v/gi, "sign in, then choose Recheck in Team")
       .replace(/\bthen press v\b|\bv checks it/gi, "choose Recheck in Team")
       .replace(/Press y on Home to check it, or open Providers \(4\), pick \S+ and press v\./gi, "Choose Recheck for that provider in Team.")
@@ -354,9 +354,13 @@
 
   // ---- owner actions -----------------------------------------------------
   // Keys that only change the terminal's own screen are not offered here:
-  // c copies to the terminal's clipboard, 7 opens a terminal view, e edits
-  // in the terminal, q quits the terminal Board, esc steps the card aside.
+  // c copies to the terminal's clipboard, 7 opens a terminal view, e is
+  // the terminal's own, q quits the terminal Board, esc steps the card aside.
   var terminalOnly = { "c": 1, "7": 1, "e": 1, "q": 1, "esc": 1 };
+  function fromYouCard(d) {
+    return d && d.choices && d.choices.length &&
+      /^(from-you\.decide|setting-raise\.decide|delivery\.show)$/.test(d.choices[0].id);
+  }
   function cardButtons(f) {
     var d = f.decision, p = f.paused, keys = d ? d.actions : p ? p.actions : [];
     if (d && d.choices && d.choices.length) {
@@ -366,7 +370,7 @@
     }
     var out = [], choices = d && (d.kind === "ask" || d.kind === "guard");
     keys.forEach(function (k) {
-      if (terminalOnly[k.key] && !choices) return;
+      if (terminalOnly[k.key] && !choices || p && p.kind !== "safety" && k.key === "x") return;
       if (d && d.kind === "inbox" && k.key === "⏎") return; // details: the terminal's inspector
       out.push({ key: k.key, label: cap(k.label), local: k.key === "k" && !choices && !!d && (d.kind === "architecture" || d.kind === "plan") });
     });
@@ -377,18 +381,29 @@
   }
   // decide sends a typed choice of the card on screen, bound to the revision
   // and plan digest the page shows.
-  function decide(c, extra, label) {
-    var d = frame && frame.decision;
+  function decide(c, extra, label, shown) {
+    shown = shown || frame;
+    var d = shown && shown.decision;
     if (!d) return Promise.resolve();
-    var body = { action: "decide", choice: c.id, value: c.value || "", cardRevision: d.revision, planDigest: d.plan ? d.plan.digest : "" };
+    var body = Object.assign({ action: "decide", choice: c.id, value: c.value || "" }, cardBinding(shown));
     Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
     return act(body, label || cap(c.label));
   }
+  document.addEventListener("keydown", function (event) {
+    if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
+        (event.target && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(event.target.tagName)))) return;
+    if (location.hash && location.hash !== "#home") return;
+    var d = frame && frame.decision;
+    if (!fromYouCard(d) || confirmStep || pending || $("card").hidden || !$("card").getClientRects().length) return;
+    var index = event.key === "Enter" || event.key === "y" ? 0 : event.key === "n" ? 1 : -1;
+    if (index < 0 || !d.choices[index]) return;
+    event.preventDefault();
+    decide(d.choices[index]);
+  });
   var planOpen = "", editing = null;
   function screenKey(f, key) {
-    if (f.decision || f.paused || !f.act || !f.act.tokens[key]) return null;
-    if (key === "r" && !workCapabilities(f, retryTaskID(f)).some(function (c) { return c.op === "task/retry"; })) return null;
-    if (key === "ctrl+x" && !runCapabilities(f).some(function (c) { return c.op === "run/stop-workers"; })) return null;
+    if (key !== "r" || f.decision || f.paused || !f.act || !f.act.tokens[key]) return null;
+    if (!workCapabilities(f, retryTaskID(f)).some(function (c) { return c.op === "task/retry"; })) return null;
     for (var i = 0; i < f.keys.length; i++) if (f.keys[i].key === key) return f.keys[i];
     return null;
   }
@@ -403,7 +418,7 @@
     return m ? m[1] : "";
   }
 
-  var armedStop = null, confirmStep = null, armed = null, pending = false;
+  var armedSafetyStop = null, confirmStep = null, pending = false;
   var cardChanged = "The card changed. Look it over and choose the action again.";
   function cardBinding(f) {
     var d = f.decision;
@@ -417,11 +432,6 @@
     if (key === "r" && frame) {
       var retry = workCapabilities(frame, retryTask(frame)).find(function (c) { return c.op === "task/retry"; });
       if (retry) { var typed = el("button", cls, label); typed.type = "button"; typed.onclick = function () { previewSetting(newWorkRequest(retry, {}), typed); }; return typed; }
-    }
-    if (key === "ctrl+x" && frame) {
-      // The screen's stop key takes the same bound request as the run control.
-      var workers = runCapabilities(frame).find(function (c) { return c.op === "run/stop-workers"; });
-      if (workers) { var bound = el("button", cls, label); bound.type = "button"; bound.onclick = function () { previewSetting(newWorkRequest(workers, {}), bound); }; return bound; }
     }
     return null;
   }
@@ -442,21 +452,22 @@
       confirmStep = null;
       feedback("bad", cardChanged);
     }
-    if (!changed("card", [cardID, !!f.act, d, p, pending, confirmStep, armedStop, planOpen, !!editing])) return;
+    if (!changed("card", [cardID, !!f.act, d, p, pending, confirmStep, armedSafetyStop, planOpen, !!editing])) return;
     if ((!d && !p) || (asksOwner(f) && d && d.kind === "architecture")) { card.hidden = true; confirmStep = null; return; }
     card.hidden = false;
+    card.querySelector(".lbl").textContent = fromYouCard(d) ? "From you" : "Waiting for you";
     card.className = "card" + (p && !d ? " paused" : "");
     clear($("card-nodes")); clear($("card-lines")); clear($("card-tasks"));
     var more = false;
-    var kinds = { ask: "the Marshal’s question", architecture: "the architecture", inbox: "a request waiting in the inbox", plan: "the plan" };
-    setText("card-who", d && d.kind === "ask" ? "Needs you · Choose an answer below." : d ? "What is decided: " + (kinds[d.kind] || (d.kind ? d.kind.replace(/[-_]/g, " ") : "this card")) + " · decided by: you, never the Marshal" :
+    var kinds = { ask: "the Marshal’s question", architecture: "the architecture", inbox: "a permission request", plan: "the plan" };
+    setText("card-who", fromYouCard(d) ? "" : d && d.kind === "ask" ? "Needs you · Choose an answer below." : d ? "What is decided: " + (kinds[d.kind] || (d.kind ? d.kind.replace(/[-_]/g, " ") : "this card")) + " · decided by: you, never the Marshal" :
       "What is decided: how the run goes on · decided by: you");
     if (d) {
       setText("card-title", d.title);
       $("card-self").hidden = !d.selfApproval;
       setText("card-self", d.selfApproval);
       setText("card-summary", d.summary);
-      setText("card-will", d.corner || "");
+      setText("card-will", fromYouCard(d) ? d.changedNote : d.corner || "");
       setText("card-changed", d.changedNote);
       d.nodes.forEach(function (n) {
         var li = el("li", n.changed ? "changed" : "", n.name);
@@ -472,7 +483,7 @@
       });
       renderPlanPreview(d);
       setText("card-extra", "");
-      more = !!(d.changedNote || d.nodes.length || d.lines.length);
+      more = !!(!fromYouCard(d) && (d.changedNote || d.nodes.length || d.lines.length));
     } else {
       setText("card-title", p.title);
       $("card-self").hidden = true;
@@ -527,8 +538,8 @@
     typed.hidden = true;
     typed.value = "";
     var bs = cardButtons(f);
-    var d = f.decision;
-    if (d && !d.summary && !d.lines.length && !d.nodes.length && !d.corner) {
+    var d = f.decision, p = f.paused, cardID = f.act ? f.act.card : "";
+    if (d && !fromYouCard(d) && !d.summary && !d.lines.length && !d.nodes.length && !d.corner) {
       // The frame does not carry what this decision rests on: it is not
       // offered here.
       prim.hidden = true;
@@ -539,33 +550,33 @@
     if (editing && d && d.kind === "requirements") { renderEdit(d, prim, sec); return; }
     prim.hidden = false;
     bs.forEach(function (b, i) {
-      var stop = !!f.paused && b.key === "x";
-      var on = stop && armedStop === (f.act && f.act.card);
-      var text = on ? "Click again to stop the run" : b.label;
+      var safetyStop = p && p.kind === "safety" && b.key === "x";
+      var confirmStop = safetyStop && armedSafetyStop === cardID;
+      var label = safetyStop ? (confirmStop ? "Confirm stop at safety limit" : "Stop at safety limit") : b.label;
       var go = function () {
         if (b.section) { location.hash = "#" + b.section; return; }
         if (b.choice && b.choice.id === "next.details") { location.hash = "#work"; return; }
         if (b.local) { location.hash = "#home"; openComposer(d && d.kind === "architecture" ? "run/architecture.comment" : d && d.kind === "plan" ? "run/plan.comment" : "run/chat.send"); feedback("wait", "Write what to change in \"Tell the Marshal\" and press Send."); return; }
         if (b.choice && b.choice.id === "requirements.edit") { editing = { line: "", text: "" }; sigs.card = ""; render(frame); return; }
-        if (b.choice) { armedStop = null; decide(b.choice); return; }
-        if (stop && !on) {
-          armedStop = f.act && f.act.card;
-          feedback("wait", "Stopping keeps the run and its work; /marshal resume continues it. Click again to stop.");
+        if (b.choice) { armedSafetyStop = null; decide(b.choice, null, null, f); return; }
+        if (safetyStop && !confirmStop) {
+          armedSafetyStop = cardID;
           render(frame);
-          setTimeout(function () { if (armedStop) { armedStop = null; render(frame); } }, 6000);
+          setTimeout(function () {
+            if (armedSafetyStop === cardID) { armedSafetyStop = null; render(frame); }
+          }, 6000);
           return;
         }
-        armedStop = null;
-        var op = {"⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na", x: "pause/stop"}[b.key];
+        armedSafetyStop = null;
+        var op = safetyStop ? "pause/stop" : {"⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na"}[b.key];
         if (!f.paused || !op) { feedback("bad", "Refresh the page and choose a named action."); return; }
-        act({ action: "decide", choice: op, value: "", cardRevision: f.act.card, confirmed: stop }, b.label);
+        act({ action: "decide", choice: op, value: "", cardRevision: f.act.card, confirmed: !!confirmStop }, label);
       };
       if (i === 0) {
-        prim.textContent = text;
-        if (on) prim.className = "primary danger";
+        prim.textContent = label;
         prim.addEventListener("click", go);
       } else {
-        sec.appendChild(button("linkbtn" + (on ? " danger" : ""), text, go));
+        sec.appendChild(button("linkbtn", label, go));
       }
     });
   }
@@ -611,16 +622,16 @@
   }
 
   // ---- header and nav ------------------------------------------------------
-  // The header's segmented control and the one in Settings drive the same select.
+  // The Theme row in Settings (Advanced) is the only theme control.
   function themeButtons() {
     var out = [];
     ["system", "light", "dark"].forEach(function (c) {
-      ["theme-", "theme-set-"].forEach(function (p) { var b = $(p + c); if (b) out.push({ choice: c, button: b }); });
+      var b = $("theme-set-" + c); if (b) out.push({ choice: c, button: b });
     });
     return out;
   }
   function setupTheme() {
-    var setting = $("theme"), system = window.matchMedia("(prefers-color-scheme: light)");
+    var setting = { value: "system" }, system = window.matchMedia("(prefers-color-scheme: light)");
     var saved;
     try { saved = localStorage.getItem("marshal-board-theme"); } catch (e) { /* Follow the system. */ }
     setting.value = saved === "dark" || saved === "light" ? saved : "system";
@@ -640,8 +651,6 @@
       apply();
       try { localStorage.setItem("marshal-board-theme", setting.value); } catch (e) { /* Keep the choice for this page. */ }
     }
-    setting.addEventListener("change", choose);
-    // The segmented control drives the select, so there is one source of truth.
     themeButtons().forEach(function (x) {
       x.button.addEventListener("click", function () { setting.value = x.choice; choose(); });
     });
@@ -675,12 +684,12 @@
     var accept = !!n.architecturePending;
     var architectureAction = accept || !!(f.decision && f.decision.kind === "architecture" && !asked);
     var needs = !n.fromYouOK || !!f.decision || !!f.paused || accept;
-    var you = n.fromYouOK && accept ? "Accept the architecture" :
+    var you = fromYouCard(f.decision) ? f.decision.title : n.fromYouOK && accept ? "Accept the architecture" :
       pageTurn(n.fromYou === n.verificationNext ? "" : n.fromYou) || "nothing";
     setText("you", you);
     pill.className = "pill" + (needs || asked ? " act" : "");
     var rt = retryTask(f);
-    pill.setAttribute("href", (n.fromYouOK || String(n.fromYou).indexOf("Accept the architecture") === 0) && accept ? "#architecture" : f.decision || f.paused || asked || n.chatPrompt ? "#home" : rt ? "#work/" + rt : "#home");
+    pill.setAttribute("href", fromYouCard(f.decision) ? "#home" : (n.fromYouOK || String(n.fromYou).indexOf("Accept the architecture") === 0) && accept ? "#architecture" : f.decision || f.paused || asked || n.chatPrompt ? "#home" : rt ? "#work/" + rt : "#home");
     pill.title = you;
     pill.setAttribute("aria-label", "From you: " + you + (needs || asked ? " (needs you)" : ""));
     // A dot (with words for a screen reader) where the owner must act.
@@ -777,7 +786,7 @@
     }
     else if (!blocked && ph === "norun" && !f.decision) firstRun(f);
     else if (!blocked && ph === "planning" && !f.decision) emptyBox("home-empty", "The Marshal is planning", "Tasks appear in Work once the plan is ready. Its steps are in Activity.");
-    else if (ph === "finished") {
+    else if (!blocked && ph === "finished") {
       var ended = endedTaskWords(f);
       if (f.nowLine.notDeliveredBranch) {
         emptyBox("home-empty", "Closed · not delivered", "The merged work stays on the branch " + f.nowLine.notDeliveredBranch + (f.nowLine.deliveryBranch ? "; " + f.nowLine.deliveryBranch + " was not changed" : "") +
@@ -790,6 +799,10 @@
         plural(f.tasks.length ? f.tasks.filter(function (t) { return t.state === "merged"; }).length : p.done, "task") + " " + completionWord(f) + (ended ? ", " + ended : ", none failed") +
         ". What next? Tell the Marshal below; the run's own branch and its final review are in the terminal Board.");
     }
+    // The first-run controls stay beside whatever the box above says (planning
+    // blocked, a terminal prompt, planning, finished) until each is answered.
+    // The terminal shows them under the same condition (firstRunOpen).
+    if (f.top.chooseWorkMode || (f.ready.telemetryAsk && !f.top.run)) firstRunSetup(f);
     renderSummary(f, ph);
     renderSays(f);
     show("evidence", ph !== "norun" || (f.system && f.system.mcpFailed) || (f.marshalSays && f.marshalSays.text));
@@ -801,6 +814,10 @@
   function renderFacts(f, ph) {
     var n = f.nowLine || {};
     show("home-facts", !!(n.marshal || n.work));
+    // A newer release is one quiet line; installing stays typed in the terminal.
+    var upd = (f.system || {}).updateAvailable || "";
+    setText("home-update", upd ? "MARSHAL " + upd + " is available · /update install in the terminal" : "");
+    show("home-update", !!upd);
     if (!changed("facts", [n.marshal, n.work, f.top.workers, f.top.reviewing, ph])) return;
     function split(text) {
       text = String(text || "");
@@ -878,7 +895,7 @@
     var has = !!m.text;
     show("marshal-says", has || asks);
     placeSays(asks);
-    if (!changed("says", [m, asks])) return;
+    if (!changed("says", [m, asks, String((f.top || {}).workMode || "")])) return;
     // While the Marshal waits, its last paragraph that asks something is the
     // card's headline and the rest is the context under it.
     var text = has ? m.text : "", title = "The Marshal says", titleCls = "lbl";
@@ -887,7 +904,9 @@
       paras.forEach(function (p, i) { if (/\?\s*$/.test(p.trim())) q = i; });
       if (q >= 0) { title = paras[q].trim(); titleCls = "q"; paras.splice(q, 1); text = paras.join("\n\n").trim(); }
     }
-    $("say-text").placeholder = asks ? "Reply to the Marshal…" : "Write a message…";
+    // In Manual the box also takes a step in words, as the buttons do.
+    var manualSay = String((f.top || {}).workMode || "").toLowerCase() === "manual";
+    $("say-text").placeholder = asks ? "Reply to the Marshal…" : manualSay ? "Write a message, or say a step: “plan it”, “make the tasks”, “build order-12”…" : "Write a message…";
     var heading = clear($("says-title"));
     appendSaysInline(heading, title);
     heading.className = titleCls;
@@ -901,25 +920,45 @@
     $("says-meta").className = asks ? "tone-warn" : "muted";
     show("says-more", !!m.truncated);
   }
-  // firstRun lists readiness checks that still need attention.
+  // firstRun is the empty Home before any run: where the goal goes. The
+  // first-run controls (providers, usage counts) are added by firstRunSetup.
   function firstRun(f) {
-    var todo = f.ready.checks.filter(function (c) { return c.mark !== "ok"; });
     var box = clear($("home-empty"));
     box.hidden = false;
     box.appendChild(el("b", "", "No run yet"));
     var manualGoal = ((f.settingsActions || {}).capabilities || []).some(function (c) { return c.op === "manual/goal"; });
     box.appendChild(el("p", "", manualGoal ? "Describe the goal above and choose Save goal." : "Describe the goal in “Tell the Marshal” on Home."));
-    if (!todo.length) return;
-    box.appendChild(el("p", "empty-sub", "Set up your team first"));
-    var ul = el("ul", "plain");
-    todo.forEach(function (c) {
-      var li = el("li");
-      li.appendChild(el("b", "", (c.mark === "bad" ? "✗ " : "! ") + c.label + ": "));
-      li.appendChild(document.createTextNode(webHint(c.text) + (c.hint ? " (" + webHint(c.hint).replace(/\s+/g, " ").trim() + ")" : "")));
-      ul.appendChild(li);
-    });
-    box.appendChild(ul);
-    box.appendChild(link("#team", "See the team's readiness"));
+  }
+  // firstRunSetup adds the first-run screen to #home-empty without clearing
+  // what is there: each provider's sign-in state with how to sign in or
+  // install (the words the terminal prints, from the same field), and the
+  // usage counts question while it is open. Auto or Manual is the
+  // #choose-work-mode panel above. Nothing is sent before the answer. The
+  // planner is chosen by Marshal; /marshal model changes it later.
+  function firstRunSetup(f) {
+    var box = $("home-empty");
+    if (box.hidden) { clear(box); box.hidden = false; }
+    var rows = f.workers || [];
+    if (rows.length) {
+      box.appendChild(el("p", "empty-sub", "Your providers"));
+      var ul = el("ul", "plain");
+      rows.forEach(function (w) {
+        var li = el("li");
+        li.appendChild(el("b", "", w.provider + ": "));
+        li.appendChild(document.createTextNode(webHint(w.firstRun || (w.installed ? (w.signedIn ? "signed in" : "sign-in not checked yet") : "not installed"))));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+    }
+    if (!f.ready.telemetryAsk) return;
+    box.appendChild(el("p", "empty-sub", "Usage counts"));
+    box.appendChild(el("p", "", "Anonymous usage counts are on. Nothing is sent until you answer."));
+    var ask = teamCapabilities(f).filter(function (c) { return c.op === "team/telemetry.choose"; })[0];
+    if (!ask) return;
+    var acts = el("div", "acts");
+    acts.appendChild(teamButton(ask, "Keep usage counts on", "keep"));
+    acts.appendChild(teamButton(ask, "Turn them off", "off"));
+    box.appendChild(acts);
   }
   function renderSummary(f, ph) {
     var ul = $("sum-cards");
@@ -1036,17 +1075,18 @@
     renderPlan(f);
     renderLanes(f);
   }
-  // What happens to merged work, true for the run's mode: Manual delivers when
-  // the last task is merged, Auto after the run's final check.
+  // What happens to merged work in the run's mode.
   function mergedNote(f) {
     var target = f.nowLine.deliveryBranch || "your branch";
-    var when = String(f.top.workMode || "").toLowerCase() === "manual" ? "when the run's last task is merged" : "after the run's final check";
-    return "Merged work sits on this run's integration branch; it is delivered to " + target + " " + when + ".";
+    var manual = String(f.top.workMode || "").toLowerCase() === "manual";
+    var next = manual ? "It is delivered to " + target + " when the run's last task is merged." :
+      "Delivery to " + target + " waits for the run's final check.";
+    return "Merged work sits on this run's integration branch. " + next;
   }
   function renderControls(f) {
-    var rt = retryTask(f), stop = screenKey(f, "ctrl+x");
+    var rt = retryTask(f);
     var rtTask = f.tasks.filter(function (x) { return x.id === rt; });
-    if (!changed("controls", [rt, rtTask, !!stop, f.settingsActions, f.top.workers, f.top.reviewing, armed, pending, f.act && f.act.card])) return;
+    if (!changed("controls", [rt, rtTask, f.settingsActions, f.top.workers, f.top.reviewing, pending, f.act && f.act.card])) return;
     var box = clear($("controls"));
     // Each button with the facts it decides on next to it.
     if (rt) {
@@ -1054,10 +1094,6 @@
       f.tasks.forEach(function (x) { if (x.id === rt) t = x; });
       box.appendChild(twoStep("ghost", "r", "retry " + rt + " from scratch"));
       box.appendChild(el("span", "muted", rt + (t ? " · " + t.title + (t.note ? " · " + t.note : "") : "") + " · starts again in a fresh session, keeps its branch"));
-    }
-    if (stop) {
-      box.appendChild(twoStep("ghost", "ctrl+x", "stop all workers"));
-      box.appendChild(el("span", "muted", (f.top.workers || 0) + " building · " + (f.top.reviewing || 0) + " reviewing"));
     }
     box.hidden = !box.firstChild;
   }
@@ -1117,7 +1153,7 @@
     if (!id) { dr.hidden = true; sigs.drawer = ""; return; }
     var l = t ? laneFor(f, t.id) : null, rl = t ? reviewLaneFor(f, t.id) : null;
     var rt = retryTask(f);
-    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.effort, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, rt, armed, pending, f.act && f.act.card, !!f.paused, caps])) return;
+    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.effort, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, rt, pending, f.act && f.act.card, !!f.paused, caps])) return;
     dr.hidden = false;
     var facts = clear($("dr-facts")), acts = clear($("dr-acts"));
     setText("dr-note", "");
@@ -1323,27 +1359,11 @@
         li.appendChild(el("span", "muted ap-age")).dataset.approvalAge = a.id;
         li.appendChild(el("p", "ap-wait"));
         li.appendChild(el("p", "muted ap-reason"));
-        li.appendChild(el("span", "acts ap-acts"));
       }
       if (box.children[i] !== li) box.insertBefore(li, box.children[i] || null);
-      li.querySelector(".ap-title").textContent = (a.taskId ? a.taskId + ": " : "") + "approval " + a.id + " · " + (a.awaiting === "owner" ? "you answer" : "the Marshal answers") + " ";
+      li.querySelector(".ap-title").textContent = (a.taskId ? a.taskId + ": " : "") + "approval · " + (a.awaiting === "owner" ? "From you" : "the Marshal answers") + " ";
       li.querySelector(".ap-wait").textContent = a.waiting ? waitText(a.waiting) : "";
       li.querySelector(".ap-reason").textContent = a.reason || "";
-      var acts = li.querySelector(".ap-acts"), sig = JSON.stringify([a.status, a.actions, a.destination]);
-      if (acts.dataset.sig !== sig) {
-        acts.dataset.sig = sig;
-        clear(acts);
-        if (a.actions.length) {
-          a.actions.forEach(function (k) {
-            acts.appendChild(button("ghost", "Copy " + k.label + " command", function () {
-              if (navigator.clipboard) navigator.clipboard.writeText(k.key);
-              feedback("ok", "Copied: " + k.key + " (run it in the terminal).");
-            }));
-          });
-        } else if (a.status === "requested") {
-          acts.appendChild(el("span", "muted", "Answered at " + (a.destination || "the Marshal") + "."));
-        }
-      }
     });
   }
 
@@ -2194,7 +2214,11 @@
       d || review ? "Proposed. Waiting for your Accept." :
       accepted ? "Accepted" : "No architecture review yet";
     kv(dl, "State", status, (d || reviewReady) && !(review && review.accepted) ? "tone-warn" : "");
-    if (d) kv(dl, "Proposal", [d.summary, d.changedNote].filter(Boolean).join(" · "));
+    if (d) {
+      kv(dl, "Proposal", [d.summary, d.changedNote].filter(Boolean).join(" · "));
+      var acceptNext = d.lines.find(function (line) { return line.label === "After Accept"; });
+      if (acceptNext) kv(dl, acceptNext.label, acceptNext.text);
+    }
     kv(dl, "Open requests to the Marshal", String(pendingReq));
     var acts = clear($("ar-acts"));
     if (showOpen) {
@@ -3020,15 +3044,12 @@
     "control": { g: "mode", label: "Control", help: "How Marshal controls the work of a run.", opts: { free: ["Free"], strict: ["Strict"] } },
     "acceptance-mode": { g: "mode", label: "Who accepts finished work", help: "Who signs off a finished task before it counts as done.",
       opts: { marshal: ["Marshal", "Marshal accepts finished tasks."], "marshal-then-user": ["Marshal, then you", "Marshal accepts, then you confirm."], user: ["You", "You accept every task."] } },
-    "execution-rights": { g: "mode", label: "What the Marshal chat may do", help: "Read when the Marshal chat starts.",
-      opts: { "read-only": ["Read only", "The chat reads the project and changes no files."], "small-tasks": ["Small tasks", "The chat may make small changes itself. This build cannot start such a chat in Auto yet."] } },
     "final-provider": { g: "review", label: "Final verifier", help: "Which provider family makes the last independent check.",
       opts: { any: ["Any provider", "Prefers a family other than the one that wrote the code."], codex: ["Codex", "Always verify with Codex."], claude: ["Claude", "Always verify with Claude."], opencode: ["OpenCode", "Always verify with OpenCode."], agy: ["Antigravity (agy)", "Always verify with Antigravity."] } },
     "cross-review": { g: "review", label: "Cross-review", help: "Another model reviews each hand-in. Architecture verdicts stay required either way.",
       opts: { required: ["Required", "Every hand-in is reviewed."], off: ["Off", "Hand-ins are not cross-reviewed; the omission is recorded."] } },
     "design-review": { g: "review", label: "Design review", help: "An independent critique of the draft plan before it is approved.",
       opts: { "on-demand": ["On request", "Only when you or the plan ask for it."], required: ["Always", "Every draft gets a fresh-session critique."], off: ["Off", "No design critique."] } },
-    "final-model": { g: "review", label: "Independent final check", help: "Delivery needs the independent verifier. No setting alone authorizes delivery.", opts: { required: ["Required"], off: ["Off"] } },
     "architecture-conformance": { g: "architecture", label: "Architecture check at delivery", help: "Compares each hand-in and merge with the accepted architecture.",
       opts: { enforce: ["Enforce", "Findings can block delivery."], warn: ["Warn", "Findings are recorded; delivery goes on."], off: ["Off", "Skip the check when the plan allows it."] } },
     "rework-limit": { g: "limits", label: "Rework attempts per task", help: "How often a task goes back to its worker after review.", zero: "No rework" },
@@ -3229,7 +3250,7 @@
   }
   function settingNav(groups) {
     var nav = clear($("set-nav"));
-    groups = groups.concat([{ id: "appearance", title: "Appearance" }, { id: "machine", title: "This computer and run" }, { id: "report", title: "Report a problem" }]);
+    groups = groups.concat([{ id: "machine", title: "This computer and run" }, { id: "report", title: "Report a problem" }]);
     groups.forEach(function (g) {
       var b = el("button", "setnav" + (g.id === settingUi.active ? " on" : ""), g.title); b.type = "button"; b.dataset.id = g.id;
       if (g.id === settingUi.active) b.setAttribute("aria-current", "true");
@@ -3274,9 +3295,10 @@
       });
       sec.hidden = shown === 0; if (shown) any = true;
     });
-    // Appearance, the machine facts and the report panel only stay when they match too.
-    ["setsec-appearance", "setsec-machine", "report-panel", "set-notyet-panel"].forEach(function (id) {
+    // The Theme holder (before settings load), the machine facts and the report panel only stay when they match too.
+    ["setsec-theme-holder", "setsec-machine", "report-panel", "set-notyet-panel"].forEach(function (id) {
       var n = $(id); if (!n) return;
+      if (id === "setsec-theme-holder" && n.querySelector && !n.querySelector("#theme-row")) { n.hidden = true; return; }
       var hit = !q || (n.dataset.search || "").indexOf(q) >= 0;
       n.hidden = !hit; if (hit && q) any = true;
     });
@@ -3343,10 +3365,15 @@
     rows.forEach(function (row) { if (settingStaged[row.key] === row.value) delete settingStaged[row.key]; });
     Object.keys(settingStaged).forEach(function (k) { if (!rows.some(function (x) { return x.key === k; })) delete settingStaged[k]; });
     settingRows = {};
+    // The Theme row is static HTML bound once at load. Take it out before the controls are cleared, then put the same node back.
+    var themeList = $("theme-row") && $("setsec-theme-holder") ? $("setsec-theme-holder").querySelector(".setlist") : null;
+    if (themeList && $("theme-row").parentNode !== themeList) themeList.appendChild($("theme-row"));
     var host = clear($("settings-controls"));
     var byGroup = {};
     rows.forEach(function (row) { var g = settingMeta(row).g; (byGroup[g] = byGroup[g] || []).push(row); });
-    var used = SETTING_GROUPS.filter(function (g) { return byGroup[g.id]; });
+    // The browser Theme row is an Advanced setting, so Advanced shows whenever settings load.
+    var used = SETTING_GROUPS.filter(function (g) { return byGroup[g.id] || (g.id === "advanced" && rows.length > 0); });
+    var themeRow = $("theme-row"), themeHolder = $("setsec-theme-holder");
     $("set-loading").hidden = rows.length > 0;
     $("set-tools").hidden = rows.length === 0;
     var writable = ((f.settingsActions || {}).capabilities || []).some(function (c) { return c.op === "settings/set"; });
@@ -3358,10 +3385,13 @@
       head.appendChild(el("p", "muted", g.blurb));
       sec.appendChild(head);
       var list = el("div", "setlist");
-      byGroup[g.id].forEach(function (row) { list.appendChild(buildSettingRow(f, row)); });
+      (byGroup[g.id] || []).forEach(function (row) { list.appendChild(buildSettingRow(f, row)); });
+      if (g.id === "advanced" && themeRow) list.appendChild(themeRow);
       sec.appendChild(list);
       host.appendChild(sec);
     });
+    // Show the holder only while the row has not moved into Advanced.
+    if (themeHolder) themeHolder.hidden = !!themeRow && themeRow.parentNode !== themeList;
     settingNav(used);
     filterSettings();
     settingDirty().forEach(syncSettingRow);
@@ -3377,13 +3407,13 @@
       return facts.appendChild(el("dl", "kv big"));
     }
     var dl = group("This computer");
-    kv(dl, "Version", (f.top.version || "unknown") + (s.updateAvailable ? " · " + s.updateAvailable + " is available (F10 or /update in the terminal)" : ""),
-      s.updateAvailable ? "tone-warn" : "");
+    kv(dl, "Version", (f.top.version || "unknown") + (s.updateAvailable ? " · " + s.updateAvailable + " is available (/update install in the terminal)" : ""),
+      "");
     var pct = function (n, what) { return n >= 0 ? n + "% " + what : what + " unknown"; };
     var host = [pct(s.cpuPct, "CPU"), pct(s.memPct, "memory used"), pct(s.diskPct, "disk used") + (s.lowDisk ? " (low on space)" : ""),
       s.tempC >= 0 ? s.tempC + " °C" : ""].filter(Boolean).join(" · ");
     kv(dl, "Host load", host);
-    kv(dl, "Thermal cap", s.thermalGuard ? "on: the host runs hot" + (s.thermalCap ? "; temporary lane cap " + s.thermalCap + " for new lanes" : "") : "off", s.thermalGuard ? "tone-warn" : "");
+    kv(dl, "Thermal cap", s.thermalGuard ? "machine hot" + (s.thermalCap ? " · starting at most " + s.thermalCap + " workers until it cools" : " · no worker start was lowered yet") : "off", s.thermalGuard ? "tone-warn" : "");
     if (s.notice) kv(dl, "Host note", s.notice);
     kv(dl, "MCP", s.mcpFailure || (s.mcpFailed ? "failed in this session" : "working"), s.mcpFailed ? "tone-bad" : "");
     // Telemetry is known once the Board probed this computer (the checks
@@ -3543,22 +3573,13 @@
     body.runId = capability.runId; body.attemptId = capability.attemptId; body.payload = payload;
     return body;
   }
-  function stopManualAttempt(capability, button) {
-    var request = newWorkRequest(capability, {});
-    button.disabled = true;
-    settingPost(request, capability.token).then(function (receipt) {
-      return showSettingReceipt(request, receipt);
-    }).catch(function (e) {
-      button.disabled = false;
-      feedback("bad", e.message);
-    });
-  }
   function renderWorkControls(f, id, box) {
-    var labels = {"task/stop": "Stop", "task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Reassign worker", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
+    var labels = {"task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Reassign worker", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
     var caps = workCapabilities(f, id);
     var hasRetry = caps.some(function (c) { return c.op === "task/retry"; });
     var hasReassign = caps.some(function (c) { return c.op === "task/reassign"; });
     caps.forEach(function (c) {
+      if (c.op === "task/approve-task") return;
       if (c.op === "task/retry.debug" && hasRetry || c.op === "task/model.set" && hasReassign) return;
       var row = el("div", "acts"), provider, reason;
       var changesProvider = c.op === "task/reassign" || c.op === "task/model.set";
@@ -3570,10 +3591,6 @@
       }
       var button = el("button", "ghost", labels[c.op]); button.type = "button";
       button.onclick = function () {
-        if (c.op === "task/stop") {
-          stopManualAttempt(c, button);
-          return;
-        }
         var payload = {};
         if (provider) {
           payload.provider = provider.value.trim();
@@ -3612,10 +3629,10 @@
     if (op && Array.prototype.some.call(sel.options, function (o) { return o.value === op; })) sel.value = op;
     $("say-text").focus();
   }
-  // Run-wide controls sit above Home and Work, so they stay reachable with a
+  // Board controls sit above Home and Work, so they stay reachable with a
   // card or a drawer open; each one previews and confirms its bound request.
   function renderRunControls(f) {
-    var labels = {"task/stop": "Stop Manual attempt", "run/pause": "Pause the run", "run/stop": "Stop the run", "run/resume": "Resume the run", "run/close": "Approve delivery", "run/stop-workers": "Stop the run's workers", "run/amend.deny": "Deny the amendment"};
+    var labels = {"run/stop": "Stop", "run/resume": "Continue", "run/close": "Approve delivery", "run/amend.deny": "Deny the amendment"};
     renderComposerScopes(f);
     var caps = runCapabilities(f).filter(function (c) { return labels[c.op]; }), box = $("run-controls");
     box.hidden = !caps.length || route.name !== "home" && route.name !== "work";
@@ -3629,11 +3646,10 @@
     popClosers = [];
     if (!caps.length) return;
     caps.forEach(function (c) {
-      if (c.op === "task/stop" || c.op === "run/close" || c.op === "run/resume") {
+      if (c.op === "run/stop" || c.op === "run/close" || c.op === "run/resume") {
         var style = c.op === "run/close" ? "primary" : "ghost";
         var b = el("button", style, labels[c.op]); b.type = "button";
         b.onclick = function () {
-          if (c.op === "task/stop") { stopManualAttempt(c, b); return; }
           previewSetting(newWorkRequest(c, {}), b);
         };
         box.appendChild(b);
@@ -3648,7 +3664,7 @@
   var popListening = false;
   function reasonPopover(c, label) {
     var wrap = el("span", "pop-wrap"), id = "pop-" + c.op.replace(/[^a-z]/g, "-");
-    var open = el("button", "ghost danger", label.replace(/^Stop the run's workers$/, "Stop workers") + "…"); open.type = "button";
+    var open = el("button", "ghost danger", label + "…"); open.type = "button";
     open.setAttribute("aria-haspopup", "dialog"); open.setAttribute("aria-expanded", "false"); open.setAttribute("aria-controls", id);
     var pop = el("div", "pop"); pop.id = id; pop.hidden = true; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", label);
     var field = el("label", "pop-field", "Reason (optional)");
@@ -3892,6 +3908,31 @@
     sessionStorage.removeItem(settingStorage);
     clear($("command-recovery"));
   }
+  // followManualRequest follows a Manual step the owner said in the chat box
+  // to its own receipt, as a button's receipt is followed: its answer is
+  // shown, and the architecture's opens the review.
+  var followedRequest = "";
+  function followManualRequest(id) {
+    if (!/^[0-9a-f]{32}$/.test(id || "") || id === followedRequest) return;
+    followedRequest = id;
+    var tries = 0;
+    (function poll() {
+      settingReceipt({requestId: id}).then(function (inner) {
+        if (inner && inner.status !== "queued" && inner.status !== "applying") {
+          feedback(inner.status === "applied" ? "ok" : "bad", receiptMessage(inner));
+          if (inner.code === "manual-architecture-ready" && inner.status === "applied") location.hash = "#architecture";
+          return refresh();
+        }
+        if (++tries < 900) setTimeout(poll, 1000);
+      }).catch(function () { if (++tries < 900) setTimeout(poll, 2000); });
+    })();
+  }
+  function followSentenceEffects(r) {
+    ((r && r.effects) || []).forEach(function (e) {
+      var m = /^manual-request:([0-9a-f]{32})$/.exec(e);
+      if (m) followManualRequest(m[1]);
+    });
+  }
   var buildReceiptWaiting = false;
   function showSettingReceipt(body, r) {
     var waiting = r.status === "queued" || r.status === "applying";
@@ -3911,6 +3952,7 @@
       submittedComposer = null;
     }
     if (r.code === "manual-architecture-ready" && r.status === "applied") location.hash = "#architecture";
+    if (r.status === "applied") followSentenceEffects(r);
     if (route.name === "architecture" && r.status === "applied" && body && body.requestId === r.requestId &&
         (body.op.indexOf("architecture/") === 0 || body.op === "team/architecture.sync")) awLoad();
     if (body.target.kind === "memory") memAfterReceipt(r);
@@ -3931,8 +3973,8 @@
       "task/approve-task": "Approve " + task,
       "lane/nudge": "Ask " + id + " for a progress update",
       "lane/restart": "Restart worker " + id,
-      "run/pause": "Pause the run", "run/stop": "Stop the run", "run/resume": "Resume the run",
-      "run/close": "Approve delivery for this run", "run/stop-workers": "Stop all workers for this run",
+      "run/stop": "Stop running work and keep its worktrees, branches and hand-ins", "run/resume": "Continue work stopped here",
+      "run/close": "Approve delivery for this run",
       "run/amend.deny": "Deny the proposed change",
       "run/chat.send": "Send this message to the Marshal",
       "run/plan.comment": "Send this comment on the plan",
@@ -4218,6 +4260,7 @@
         var word = res.status === "sent" ? "Sent" : res.status === "queued" ? "Queued" : res.status === "started" ? "Started" : "Done";
         feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
         if (body.action === "say" && res.status === "queued") showQueuedChatFeedback(frame, true);
+        if (body.action === "say" && res.request) followManualRequest(res.request);
         if (body.action === "decide" && body.choice === "architecture.open") location.hash = "#architecture";
         return true;
       })
@@ -4238,7 +4281,7 @@
     if (text.length > max) { feedback("bad", "Too long: at most " + max + " characters."); return; }
     var sel = $("say-scope"), cap = sel && !sel.hidden && composerCapabilities(frame).find(function (c) { return c.op === sel.value; });
     var clearDraft = function () { if (box.value === draft) box.value = ""; };
-    if (cap && (cap.op !== "run/chat.send" || !/^\/(goal|budget)(\s|$)/i.test(text))) return previewSetting(newWorkRequest(cap, {text: text}), $("say-send"), clearDraft);
+    if (cap && (cap.op !== "run/chat.send" || !/^\/(goal|budget|msg|say|handoff)(\s|$)/i.test(text))) return previewSetting(newWorkRequest(cap, {text: text}), $("say-send"), clearDraft);
     return act({ action: "say", text: text }, "Send").then(function (ok) { if (ok) clearDraft(); });
   }
 

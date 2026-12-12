@@ -22,6 +22,8 @@ import (
 //   - pause stops new dispatch at the next task boundary; a task already in a
 //     provider turn finishes it, so the result reports whether the run is
 //     still settling.
+//   - interrupt pauses running work and interrupts its supervised turn, keeping
+//     the worktree, branch and recorded results for Continue.
 //   - cancel ends the run and also cancels the supervised provider turns of
 //     its tasks; their processes stop when the turn context is cancelled.
 //   - resume re-validates the goal binding, marks the run RUNNING and starts
@@ -31,7 +33,7 @@ func (r *Runtime) CommandRunControl(ctx context.Context, e CommandEnvelope, oper
 	if r == nil || r.store == nil || !ok || ctx.Value(localControlKey{}) != r || p.ProjectID() != e.ProjectID || e.ProjectID != r.ProjectIdentity() {
 		return execution.RunControlResult{}, authz.ErrDenied
 	}
-	if operation != "pause" && operation != "resume" && operation != "cancel" {
+	if operation != "pause" && operation != "interrupt" && operation != "resume" && operation != "cancel" {
 		return execution.RunControlResult{}, model.ErrInvalid
 	}
 	runID, typed := strings.CutPrefix(e.TargetID, "run:")
@@ -89,6 +91,11 @@ func (r *Runtime) CommandRunControl(ctx context.Context, e CommandEnvelope, oper
 	case "cancel":
 		r.cancelRunTurns(result.Run)
 	case "resume":
+		if current.StoppedByOperator && (current.ParentRunID != "" || len(current.TaskLanes) != 0) {
+			// The Marshal owns task-lane admission and collection. It
+			// resumes these runs under the selected task's binding.
+			break
+		}
 		start := r.resumeRun
 		if start == nil {
 			start = func(runID string) { _, _ = r.Execution().ExecuteRun(context.Background(), runID) }

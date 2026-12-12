@@ -110,8 +110,9 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 			r.Workers = append(r.Workers, name)
 		}
 	}
-	r.ChecksOnly = r.ReviewPolicy.FinalModel == FinalModelOff
-	r.FinalCheckEligible = r.ChecksOnly
+	// final-model is not a setting: ReviewPolicy.Effective ignores any stored
+	// finalModel and reads it as required, so it never makes delivery
+	// checks-only.
 	var exclusions []string
 	for _, name := range r.Workers {
 		p := providers[name]
@@ -127,7 +128,7 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 		r.Blocker = "No worker can run: run `claude` and sign in."
 	}
 	if r.Blocker == "" && !r.FinalCheckEligible {
-		r.Blocker = "Final check needs a qualified provider allowed by final-provider: sign in, or approve a checks-only policy with `/marshal settings final-model off`."
+		r.Blocker = "Final check needs a qualified provider allowed by final-provider: sign in to one."
 		if len(exclusions) > 0 {
 			r.Blocker += " " + strings.Join(exclusions, "; ")
 		}
@@ -152,7 +153,7 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 	case r.ChecksOnly:
 		r.Guarantee += " Checks-only delivery: executable checks run; no independent final model check or verified-delivery receipt."
 	case !r.FinalCheckEligible:
-		r.Guarantee += " Final check is unavailable; closure will wait for a qualified provider. Sign in, or approve a checks-only policy before dispatch."
+		r.Guarantee += " Final check is unavailable; closure will wait for a qualified provider. Sign in to one before dispatch."
 	default:
 		r.Guarantee += " A qualified provider independently checks the integrated result in a fresh session; native model identity and commit binding are required."
 	}

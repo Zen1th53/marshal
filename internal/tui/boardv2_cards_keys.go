@@ -6,8 +6,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -20,8 +21,8 @@ import (
 // (sendGate), the inbox's own decision keys (handleBoardInboxKey), the stop
 // commands the inbox's stop entry runs (actOnStop), the quota card's
 // auto-resume (armQuotaResume) and the classic owner cards' own key
-// handlers (handleV2OwnerKey). Enter on the displayed architecture summary
-// runs the same acceptance as the browser (acceptArchitectureHere).
+// handlers (handleV2OwnerKey). On the architecture card, Enter and o open
+// the Web Board's Architecture section.
 
 // handleV2CardKey is a key while a Board v2 card is shown; it reports
 // whether a card took it.
@@ -38,16 +39,17 @@ func (w *Workspace) handleV2CardKey(event KeyEvent) bool {
 
 // handleV2DecisionKey is the decision card's keys.
 func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
+	if (d.fromYou() || d.deliveryDeferred) && (event.Type == KeyEnter || isRune(event, 'y') || isRune(event, 'n')) {
+		if !event.Burst {
+			w.settleKey(event, func() { w.answerFromYouKey(event, w.decisionRevision(d)) })
+		}
+		return true
+	}
 	if ownerCardKind(d.kind) {
 		return w.handleV2OwnerKey(event, d)
 	}
 	ctx := w.workers.context()
 	s := w.v2CardState()
-	if d.kind == decisionArchitecture {
-		if w.confirmArchitectureRequest(event, d) {
-			return true
-		}
-	}
 	if d.kind == decisionPlan {
 		if armed := w.v2PlanArmed(); armed != "" {
 			s.mu.Lock()
@@ -76,48 +78,9 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	}
 	switch d.kind {
 	case decisionArchitecture:
-		switch {
-		case event.Type == KeyEnter:
-			shown := w.boardUI.architectureShown
-			if shown == nil || w.boardUI.decisionKey != d.key {
-				w.memoryAnswer(architectureNotShown, false)
-				return true
-			}
-			if req := shown.session.RequestControl(); req.BlocksAccept {
-				w.memoryAnswer(architecturereview.RequestUIStrings(req.Language)["accept_open_request"], false)
-				return true
-			}
-			w.acceptArchitectureHere(d.gate, shown)
-			return true
-		case isRune(event, 'a'):
+		// The card's one key: o or Enter opens the revision this card shows.
+		if event.Type == KeyEnter || isRune(event, 'o') {
 			w.openArchitectureGate(d.gate)
-			return true
-		case isRune(event, 'c'):
-			reviewURL := w.architectureGateLink(d.gate)
-			if reviewURL == "" && !d.gate.autoReview {
-				w.copyCardLink("")
-				return true
-			}
-			if w.webBoardIsRemote() && !d.gate.autoReview {
-				w.memoryAnswer("Press a to open the hosted architecture review in your browser.", false)
-				return true
-			}
-			target, err := w.architectureBoardTarget(reviewURL)
-			if err != nil {
-				w.memoryAnswer("The review link could not be made: "+plainArchitectureError(err), true)
-				return true
-			}
-			w.copyCardLink(target)
-			return true
-		case isRune(event, 'x') && d.feedback.Withdraw:
-			w.armArchitectureRequest(event, d, "withdraw")
-			return true
-		case isRune(event, 'r') && d.feedback.Retry:
-			w.armArchitectureRequest(event, d, "retry")
-			return true
-		case isRune(event, 'k'):
-			w.openSay()
-			w.memoryAnswer("Say what to change in the architecture; the Marshal reads it in the chat.", false)
 			return true
 		}
 	case decisionPlan:
@@ -141,29 +104,9 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			w.openSay()
 			return true
 		}
-	case decisionDelivery:
-		if event.Type == KeyEnter || isRune(event, 'y') {
-			if err := w.confirmDeliveryCard(ctx, d.key, "operator delivery card"); err != nil {
-				w.memoryAnswer("Delivery decision failed: "+err.Error(), true)
-			}
-			return true
-		}
 	case decisionInbox:
-		if isRune(event, 'y') || isRune(event, 'n') {
-			item, ok := w.inboxItemFor(d.key)
-			if !ok || !item.PlanReviewChoice() {
-				return false
-			}
-			allow := event.Rune == 'y'
-			action := 'd'
-			if allow {
-				action = 'a'
-			}
-			decision := inbox.Decision{RequestKey: item.Request.Key(), Canonical: item.Canonical, Blast: inbox.Blast(item), Action: action, Allow: allow}
-			if err := w.decideInbox(ctx, decision); err != nil {
-				w.memoryAnswer("Plan decision failed: "+err.Error(), true)
-			}
-			return true
+		if d.fromYou() {
+			return false
 		}
 		if event.Type == KeyEnter || isRune(event, 'a') || isRune(event, 'd') {
 			return w.handleBoardInboxKey(ctx, event)
@@ -172,75 +115,81 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	return false
 }
 
-func (w *Workspace) confirmDeliveryCard(ctx context.Context, key, source string) error {
-	item, ok := w.inboxItemFor(key)
-	if !ok || !item.OwnerDelivery() {
-		return app.ErrOwnerDeliveryRequired
+func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
+	allow := !isRune(event, 'n')
+	d, ok := w.v2DecisionNow(time.Now())
+	if !ok || (!d.fromYou() && !d.deliveryDeferred) || w.decisionRevision(d) != revision {
+		w.memoryAnswer("That card changed. Look at the next card before deciding.", false)
+		return
 	}
-	control := w.controlSource()
-	if control == nil {
-		return errNoRuntime
+	if d.deliveryDeferred && !allow {
+		return
 	}
-	a, _ := control.Authority.(*runtimeControlAuthority)
-	if a == nil || a.localControl == nil || a.runtime == nil {
-		return errNoRuntime
+	source := "operator delivery card"
+	text, err := w.decideFromYou(w.workers.context(), d, allow, source)
+	if err != nil {
+		w.memoryAnswer("Decision failed: "+err.Error(), true)
+	} else {
+		w.memoryAnswer(text, false)
 	}
-	if err := a.runtime.ConfirmOwnerDelivery(a.localControl.Context(ctx), item.Request, source); err != nil {
-		return err
-	}
-	w.requestRepaint()
-	return nil
 }
 
-type armedArchitectureRequest struct {
-	key, action, id, language string
-	session                   *app.ArchitectureReviewSession
-	arm                       keyArm
-}
-
-func (w *Workspace) armArchitectureRequest(event KeyEvent, d v2Decision, action string) {
-	req := d.feedback
-	session := w.liveArchitectureReview(d.gate)
-	s := w.v2CardState()
-	s.mu.Lock()
-	s.archRequestArmed = &armedArchitectureRequest{key: d.key, action: action, id: req.ID, language: req.Language, session: session, arm: w.armKey(event)}
-	s.mu.Unlock()
-	words := architecturereview.RequestUIStrings(req.Language)
-	prompt := words["request_confirm_"+action]
-	if action == "retry" && req.Reopens {
-		prompt = words["reopen_prompt"] + " " + prompt
+func (w *Workspace) decideFromYou(ctx context.Context, d v2Decision, allow bool, deliverySource string) (string, error) {
+	if w.commandBusy.Load() {
+		return "", errors.New("a command is still running on the Board")
 	}
-	w.memoryAnswer(prompt, false)
-}
-
-func (w *Workspace) confirmArchitectureRequest(event KeyEvent, d v2Decision) bool {
-	s := w.v2CardState()
-	s.mu.Lock()
-	armed := s.archRequestArmed
-	s.archRequestArmed = nil
-	s.mu.Unlock()
-	if armed == nil {
-		return false
+	defer w.requestRepaint()
+	if d.taskApproval != nil {
+		return w.decideProcess05Task(ctx, d.taskApproval.id, uuid.NewString(), true, allow, d.taskApproval)
 	}
-	words := architecturereview.RequestUIStrings(armed.language)
-	if armed.key != d.key || armed.session == nil || armed.session != w.liveArchitectureReview(d.gate) || !w.deliberateConfirm(armed.arm, event) {
-		w.memoryAnswer(words["request_action_cancelled"], false)
-		return true
+	item, ok := w.inboxItemFor(d.key)
+	if !ok || item.Request != d.request {
+		return "", errors.New("the request is no longer pending")
 	}
-	w.startBackground(w.workers.context(), func(ctx context.Context) {
-		if err := armed.session.ActOnRequest(ctx, armed.action, armed.id); err != nil {
-			w.memoryAnswer(err.Error(), true)
-		} else if armed.action == "retry" {
-			w.memoryAnswer(words["request_retried"], false)
-		} else {
-			w.memoryAnswer(words["withdrawn"], false)
+	if d.kind == decisionDelivery {
+		if !item.OwnerDelivery() {
+			return "", app.ErrOwnerDeliveryRequired
 		}
-	})
-	return true
+		if d.deliveryDeferred {
+			s := w.v2CardState()
+			s.mu.Lock()
+			delete(s.dismissed, d.key)
+			s.mu.Unlock()
+			return "Delivery actions are open.", nil
+		}
+		if !allow {
+			w.dismissV2Card(d.key)
+			return "Delivery set aside. It is still waiting for you.", nil
+		}
+		control := w.controlSource()
+		if control == nil {
+			return "", errNoRuntime
+		}
+		a, _ := control.Authority.(*runtimeControlAuthority)
+		if a == nil || a.localControl == nil || a.runtime == nil {
+			return "", errNoRuntime
+		}
+		if err := a.runtime.ConfirmOwnerDelivery(a.localControl.Context(ctx), item.Request, deliverySource); err != nil {
+			return "", err
+		}
+		return "Delivery confirmed.", nil
+	}
+	action := 'd'
+	if allow {
+		action = 'a'
+	}
+	decision := inbox.Decision{RequestKey: item.Request.Key(), Canonical: item.Canonical, Blast: inbox.Blast(item), Action: action, Allow: allow}
+	if err := w.decideBoundInbox(ctx, decision, &d.request); err != nil {
+		return "", err
+	}
+	label := d.card.Actions[1].Label
+	if allow {
+		label = d.card.Actions[0].Label
+	}
+	return label + ": decided.", nil
 }
 
-// handleV2PauseKey is the paused card's keys: Enter does what the card says,
-// w waits for the reset, d shows the raw error, x asks to stop the run.
+// handleV2PauseKey handles recovery, details and the Stop confirmation.
 func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 	if ui := &w.boardUI; ui.decisionStop {
 		ui.decisionStop = false
@@ -248,7 +197,7 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 		// repeats it), not an Enter typed right after it.
 		switch {
 		case w.deliberateConfirm(ui.stopArm, event):
-			w.stopPausedRun(w.workers.context())
+			w.runPauseAction("pause/stop", z)
 			if ui.decisionFocus != "" {
 				w.closeDecisionFocus()
 			}
@@ -269,7 +218,7 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 	if webboard.PauseOp(key) == "pause/stop" {
 		// x only asks; a deliberate Enter stops (handleDecisionFocusKey),
 		// as the Web Board asks before its own stop.
-		w.armRunStop(event)
+		w.armRunStop(event, z)
 		return true
 	}
 	if webboard.PauseOp(key) == "pause/accept-na" && slices.ContainsFunc(z.card.Actions, func(k vm.Key) bool { return k.Key == key }) {
@@ -328,10 +277,14 @@ func (w *Workspace) acceptArchitectureNA(ctx context.Context, z v2Pause, origin 
 }
 
 // armRunStop is x on the paused card: it asks before the run stops.
-func (w *Workspace) armRunStop(event KeyEvent) {
+func (w *Workspace) armRunStop(event KeyEvent, z v2Pause) {
 	ui := &w.boardUI
 	ui.decisionStop, ui.stopArm = true, w.armKey(event)
-	w.setOutput(stopRunAsk, false)
+	prompt := stopRunAsk
+	if z.cause == pauseSafety {
+		prompt = "Stop at this safety limit? Press Enter in a moment to confirm. Active workers can still hand in their work."
+	}
+	w.setOutput(prompt, false)
 }
 
 // runPauseAction is shared by terminal controls and named web actions; the
@@ -355,7 +308,11 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 			w.memoryAnswer("Raw error: "+z.detail, true)
 		}
 	case "pause/stop":
-		w.stopPausedRun(ctx)
+		if z.cause == pauseSafety {
+			w.stopSafetyDecision(ctx, z)
+		} else {
+			w.runCommand(ctx, "/stop")
+		}
 	default:
 		return false
 	}
@@ -372,45 +329,37 @@ func (w *Workspace) actOnPause(ctx context.Context, z v2Pause) {
 		w.memoryAnswer("No provider has limit left yet: the run resumes as soon as one has, the work stays saved.", false)
 		return
 	}
+	if z.cause == pauseSafety {
+		ctx = context.WithValue(ctx, safetyContinueKey{}, z.card.Binding)
+	}
 	w.actOnStop(ctx, z.enter)
 }
 
-// stopPausedRun is x on the paused card: any armed auto-resume is cancelled
-// and any Marshal operation stops (/marshal stop); the run and its work are
-// kept, and /marshal resume continues it.
-func (w *Workspace) stopPausedRun(ctx context.Context) {
-	w.disarmQuotaResume()
-	resp, err := boardStopHandle(w, ctx, "/marshal stop")
+func (w *Workspace) stopSafetyDecision(ctx context.Context, z v2Pause) {
+	m, service, runID, provider, err := w.marshalActive(ctx)
+	if err == nil && runID != z.runID {
+		err = errors.New("The safety decision changed.")
+	}
+	if err == nil {
+		ctx, err = w.manualOwner(ctx)
+	}
+	if err == nil {
+		err = service.StopAtSafetyDecision(ctx, runID, z.card.Binding)
+	}
 	if err != nil {
-		w.memoryAnswer("Could not stop the run: "+err.Error(), true)
+		w.memoryAnswer(err.Error(), true)
 		return
 	}
-	_ = resp
-	w.RecordActivity("Stopped here. The run and its work are kept; /marshal resume continues it.")
-	w.memoryAnswer("Stopped. The run and its work are kept; /marshal resume continues it.", false)
-}
-
-// copyCardLink puts the review link on the clipboard.
-func (w *Workspace) copyCardLink(link string) {
-	if link == "" {
-		w.memoryAnswer("No review link yet: a opens the architecture and makes one.", false)
-		return
+	if run, err := service.Snapshot(ctx, runID); err == nil {
+		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "Stopped by the owner."))
 	}
-	sure, err := w.copyBoardLink(link)
-	switch {
-	case err != nil:
-		w.memoryAnswer("Could not reach the clipboard. Copy the link from the architecture card.", false)
-	case sure:
-		w.memoryAnswer("Copied the review link to the clipboard.", false)
-	default:
-		w.memoryAnswer("Sent the review link to your terminal's clipboard. If paste finds nothing, copy the link from the architecture card.", false)
-	}
+	w.memoryAnswer("Stopped. Active workers can finish and hand in their work.", false)
 }
 
 func isRune(event KeyEvent, r rune) bool { return event.Type == KeyRune && event.Rune == r }
 
 // stopRunAsk names the key before the detail, so a narrow pane shows what to press.
-const stopRunAsk = "Stop the run? Press Enter a moment later to stop it (the run and its work are kept, and /marshal resume continues it). Any other key cancels."
+const stopRunAsk = "Stop running work? Press Enter in a moment. Worktrees, branches and hand-ins stay. Type continue when ready."
 
 // sendReplyAsk is the question before a card sends reply to the Marshal.
 func sendReplyAsk(reply string) string {

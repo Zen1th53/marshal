@@ -170,11 +170,11 @@ func TestManualGoalNowLineAndRepeatedPress(t *testing.T) {
 		t.Fatalf("idle Manual stage counts time: %+v", stages[1])
 	}
 
-	stageCtx, release, refusal := w.beginManualStage(context.Background(), "tasks")
+	stageCtx, release, refusal := w.beginManualStage(context.Background(), "tasks", nil)
 	if refusal != "" {
 		t.Fatalf("first press refused: %q", refusal)
 	}
-	if _, _, again := w.beginManualStage(context.Background(), "tasks"); !strings.Contains(again, "planning the tasks") || !strings.Contains(again, "stop planning") || !strings.Contains(again, "/marshal stop") {
+	if _, _, again := w.beginManualStage(context.Background(), "tasks", nil); !strings.Contains(again, "planning the tasks") || !strings.Contains(again, "Use Stop") {
 		t.Fatalf("second press = %q, want a wait that says how to cancel", again)
 	}
 	in = flowIn{goalGiven: true, now: time.Now()}
@@ -187,7 +187,7 @@ func TestManualGoalNowLineAndRepeatedPress(t *testing.T) {
 		t.Fatal("release left the stage context running")
 	}
 	// D2-2: the owner stops a plan that is still being made.
-	stageCtx, release, refusal = w.beginManualStage(context.Background(), "tasks")
+	stageCtx, release, refusal = w.beginManualStage(context.Background(), "tasks", nil)
 	if refusal != "" {
 		t.Fatalf("press after release refused: %q", refusal)
 	}
@@ -198,7 +198,7 @@ func TestManualGoalNowLineAndRepeatedPress(t *testing.T) {
 		t.Fatal("a second stop found a stage")
 	}
 	release()
-	if _, _, refusal := w.beginManualStage(context.Background(), "tasks"); refusal != "" {
+	if _, _, refusal := w.beginManualStage(context.Background(), "tasks", nil); refusal != "" {
 		t.Fatalf("press after stop refused: %q", refusal)
 	}
 

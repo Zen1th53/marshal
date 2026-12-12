@@ -25,7 +25,8 @@ func checksOnlyDelivery(run marshal.Run) bool {
 		return false
 	}
 	policy := run.EffectiveReviewPolicy()
-	return policy.FinalModel == marshal.FinalModelOff || policy.CrossReview == marshal.CrossReviewOff
+	// A stored finalModel never opts out: EffectiveReviewPolicy reads it as required.
+	return policy.CrossReview == marshal.CrossReviewOff
 }
 
 func checksOnlyDigest(v any) string {
@@ -96,7 +97,14 @@ func (s *MarshalService) validateChecksOnlyMandatoryReviews(ctx context.Context,
 // the integration worktree at head and seals what the runtime observed. A
 // check that fails, cannot run or changes the checkout is recorded as not
 // passing, so the receipt blocks delivery.
-func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string, run marshal.Run, head, authority string) (verification.ChecksOnlyReceipt, error) {
+func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string, run marshal.Run, head, authority string) (receiptOut verification.ChecksOnlyReceipt, retErr error) {
+	ctx, cancel := s.verificationScope(ctx, run)
+	defer cancel()
+	defer func() {
+		if errors.Is(context.Cause(ctx), errRepositoryVerificationTimeout) {
+			receiptOut, retErr = verification.ChecksOnlyReceipt{}, errRepositoryVerificationTimeout
+		}
+	}()
 	archEvidence, err := s.validateChecksOnlyMandatoryReviews(ctx, runID, run)
 	if err != nil {
 		return verification.ChecksOnlyReceipt{}, err
@@ -221,6 +229,9 @@ func (s *MarshalService) verifyChecksOnly(ctx context.Context, runID string, run
 	}
 	receipt, err := s.runChecksOnlyReceipt(ctx, runID, run, head, "verification")
 	if err != nil {
+		if errors.Is(err, errRepositoryVerificationTimeout) {
+			return verification.Blocked, s.pauseVerificationFailure(ctx, runID, err)
+		}
 		return verification.Blocked, err
 	}
 	result := verification.ChecksOnlyPassed
@@ -231,7 +242,7 @@ func (s *MarshalService) verifyChecksOnly(ctx context.Context, runID string, run
 	if err != nil {
 		return result, err
 	}
-	if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+	if marshalBudgetStopped(run, budget) {
 		paused, pausedRev, loadErr := s.load(ctx, runID)
 		if loadErr != nil {
 			return result, loadErr

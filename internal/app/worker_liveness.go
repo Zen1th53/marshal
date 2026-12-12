@@ -418,7 +418,7 @@ func (r *Runtime) SignalModelWaits(ctx context.Context) []string {
 			EventID: modelWaitNoticeID(a.RunID, a.attemptID, a.waitGen), RunID: a.RunID, TaskID: a.TaskID,
 			State: RunNoticeModelWait, Code: RunNoticeModelWait, At: now,
 			Summary: boundedRedacted(fmt.Sprintf("The worker on task %s has waited %s for its model; its process is still running.", a.TaskID, wait), 500),
-			Next:    "Keep waiting, or /marshal stop and then /marshal resume to start the task again.",
+			Next:    "Keep waiting, or /stop and then continue to start the task again.",
 		}})
 	}
 	g.mu.Unlock()

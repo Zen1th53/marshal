@@ -486,7 +486,11 @@ func NewInboxItem(r permission.Request) InboxItem {
 	}
 	// A task gate uses the plan's canonical task id and a readable action slug.
 	// Requests without a task retain a stable digest identity.
-	sum := sha256.Sum256([]byte(r.Key()))
+	binding := r.Key()
+	if r.ReadOncePath != "" {
+		binding = fmt.Sprintf("%s\x00%d", binding, r.ReadOnceUntil)
+	}
+	sum := sha256.Sum256([]byte(binding))
 	canonical := string(kind) + "." + hex.EncodeToString(sum[:4])
 	if gate == GateTyped && r.TaskID != "" {
 		slug := strings.ToLower(r.Object)
@@ -510,8 +514,11 @@ func NewInboxItem(r permission.Request) InboxItem {
 		canonical = "task." + r.TaskID + "." + slug
 	}
 	item := InboxItem{Kind: kind, Gate: gate, Canonical: canonical, Actions: []string{"allow once", "allow run", "deny", "inspect", "return", "cancel"}, Request: r}
-	if item.PlanReviewChoice() {
+	if item.PlanReviewChoice() || r.IsSettingRaise() {
 		item.Gate = GateSingle
+	}
+	if r.IsSettingRaise() {
+		item.Actions = []string{"allow", "keep"}
 	}
 	if item.OwnerDelivery() {
 		item.Gate = GateSingle
@@ -720,7 +727,7 @@ func runClosedDetail(data map[string]any) string {
 func Project(s Snapshot, evs []events.Event) Board {
 	b := Board{Run: RunHead{ID: s.RunID, State: s.Run.State, Total: len(s.Run.Tasks), TokenLimit: s.Run.Budget.Tokens.Plan, LaneCap: laneCap(s.Run.Settings), Driving: s.Driving, UserPaused: s.UserPaused, WorkerSeen: s.WorkerSeen, Checking: slices.Clone(s.Checking)}, PlanID: s.Run.PlanID, Budget: s.Run.Budget}
 	if s.Run.State == marshal.AwaitingUser && s.Run.Pause != nil {
-		b.Run.Paused, b.Run.Next = s.Run.Pause.Reason, slices.Clone(s.Run.Pause.Resolutions)
+		b.Run.Paused, b.Run.Next = s.Run.Pause.DisplayReason(), slices.Clone(s.Run.Pause.Resolutions)
 		if s.Run.Pause.Code == marshal.CodeVerificationStopped {
 			if reason, ok := plainVerificationStop(s.Run.Pause.Reason); ok {
 				b.Run.Paused, b.Run.Next = reason, []string{plainVerificationRetry}

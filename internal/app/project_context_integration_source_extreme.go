@@ -102,7 +102,7 @@ func (r *Runtime) observeRequiredMarshalIntegrationSource(ctx context.Context, s
 		}
 	}
 	if root.RunID == "" {
-		return fmt.Errorf("%w: no completed canonical Process05 root matches this goal/plan; re-review the current goal and plan and re-execute before /marshal resume", projectcontext.ErrReviewPending)
+		return fmt.Errorf("%w: no completed canonical Process05 root matches this goal/plan; re-review the current goal and plan and re-execute before continue", projectcontext.ErrReviewPending)
 	}
 	versions, err := requiredCompletionVersions(ctx, engine, root)
 	if err != nil {
@@ -202,7 +202,7 @@ func (r *Runtime) requiredCompletionSourceFenced(ctx context.Context, snapshots 
 	observed := r.requiredIntegrationSources.byRun[rootRunID]
 	r.requiredIntegrationSources.mu.Unlock()
 	if observed == nil || observed.runtime != r || observed.observationID == "" || !reflect.DeepEqual(observed.rootRun, root) || len(observed.versions) != len(snapshots) {
-		return nil, fmt.Errorf("%w: integration source has no fresh observation in this runtime; /marshal resume to re-observe and rerun verification against the approved goal and plan", projectcontext.ErrReviewPending)
+		return nil, fmt.Errorf("%w: integration source has no fresh observation in this runtime; continue to re-observe and rerun verification against the approved goal and plan", projectcontext.ErrReviewPending)
 	}
 	for id, row := range snapshots {
 		if observed.versions[id] != row.Version {

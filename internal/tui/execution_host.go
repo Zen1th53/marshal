@@ -110,6 +110,16 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 						w.requestRepaint()
 					}
 				}
+				if w.store != nil && (event.TargetID == app.SettingProposalActivity || event.Kind == control.ResyncRequired) {
+					if changes, err := w.store.MarshalSettingsChanges(ctx, w.projectID); err == nil {
+						for i := len(changes) - 1; i >= 0; i-- {
+							c := changes[i]
+							if c.Actor == "Marshal" && (event.Kind == control.ResyncRequired || c.Revision == event.Revision) {
+								w.noteProposedSetting(c)
+							}
+						}
+					}
+				}
 				if event.TargetID == "gates" || event.Kind == control.ResyncRequired {
 					w.refreshGatesSoon()
 				}

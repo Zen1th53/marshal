@@ -28,8 +28,8 @@ func (w *Workspace) collectV2System(b *vm.Board) {
 			s.DiskPct, s.LowDisk = c.DiskPct, c.LowDisk
 		}
 		s.ThermalGuard = c.Guard || snap.Guard.Active
-		// Only an owner-approved temporary cap is in effect; an undecided
-		// or declined request leaves the cap as configured.
+		// The cap Marshal applied to itself while the machine is hot;
+		// 0 until a worker start was really lowered.
 		s.ThermalCap = snap.Guard.Temporary
 		s.Notice = snap.Notice
 	}

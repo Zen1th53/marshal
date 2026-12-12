@@ -15,7 +15,7 @@ import (
 // /marshal stop typed on the Board while a Manual attempt runs used to wait
 // in the command queue behind the very command it was meant to stop, and
 // then answer "Nothing is running". It must stop the attempt at once, as
-// Shift+X does, and the Board must name that key while a build runs.
+// the Home Stop shortcut does.
 func TestBoardStopCommandStopsRunningManualBuild(t *testing.T) {
 	w, rt := receiptTestWorkspace(t, "manual-stop-command")
 	enableManualPlanningForTest(t, w)
@@ -46,11 +46,8 @@ func TestBoardStopCommandStopsRunningManualBuild(t *testing.T) {
 
 	// Nothing runs: the Board does not offer the stop key, and /marshal
 	// stop answers as it always did.
-	if got := footer(); strings.Contains(got, "Shift+X") {
+	if got := footer(); strings.Contains(got, manualStopKeyHint) {
 		t.Fatalf("the stop key is shown while nothing runs: %q", got)
-	}
-	if w.stopCommandStopsManualAttempt("/marshal stop") {
-		t.Fatal("/marshal stop took the Manual stop path with no attempt running")
 	}
 	if got := w.marshalStop(); got != marshalNothingToStop {
 		t.Fatalf("/marshal stop with nothing running = %q", got)
@@ -71,7 +68,7 @@ func TestBoardStopCommandStopsRunningManualBuild(t *testing.T) {
 	// longer does once the build has ended.
 	m := w.marshalSession()
 	buildEnded := w.trackManualBuild(m, service, runID, "codex", "build", "docs")
-	if got := footer(); !strings.Contains(got, "building docs") || !strings.Contains(got, "Shift+X") {
+	if got := footer(); !strings.Contains(got, "building docs") || !strings.Contains(got, manualStopKeyHint) {
 		buildEnded()
 		t.Fatalf("the stop key is not shown while a build runs: %q", got)
 	}
@@ -82,7 +79,7 @@ func TestBoardStopCommandStopsRunningManualBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.marshalPublish(m, runID, newMarshalPanel(runID, "codex", after, "waiting for a Manual command"))
-	if got := footer(); strings.Contains(got, "Shift+X") {
+	if got := footer(); strings.Contains(got, manualStopKeyHint) {
 		t.Fatalf("the stop key is still shown after the build ended: %q", got)
 	}
 

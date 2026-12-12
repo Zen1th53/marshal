@@ -98,7 +98,8 @@ type architectureCardLinkState struct {
 // architectureCardLink reuses the card's one-use link across repaints. The
 // owner's open and copy actions always take a fresh link and clear this cache.
 func (w *Workspace) architectureCardLink(g ownerGate) string {
-	if !g.autoReview && w.architectureGateLink(g) == "" {
+	noDisplay := g.kind == decisionArchitecture && w.architectureNoDisplay()
+	if !g.autoReview && w.architectureGateLink(g) == "" && !noDisplay {
 		return ""
 	}
 	s := w.webBoard()
@@ -106,11 +107,10 @@ func (w *Workspace) architectureCardLink(g ownerGate) string {
 	server := s.runningLocalServer()
 	s.mu.Unlock()
 	if server == nil {
-		if !g.autoReview {
+		if !g.autoReview && !noDisplay {
 			return ""
 		}
-		// The card that asks for the Accept always carries the Board link
-		// to Architecture: one is taken in the background, off the paint path.
+		// Start the Board or get its link from the host off the paint path.
 		return w.architectureCardLinkLater(g)
 	}
 	cache := &w.archCardLink

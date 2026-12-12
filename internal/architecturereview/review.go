@@ -31,6 +31,7 @@ type Config struct {
 	AllowUntranslatedUI               bool
 	Feedback                          func(context.Context, json.RawMessage) (json.RawMessage, error)
 	Manual                            func() bool // in the default edition, open feedback never prevents accepting in Manual mode
+	AutoDeliveryBranch                string
 	OnApprove                         func(json.RawMessage) error
 	Builders                          func(context.Context) []BuilderOption
 	BuilderLimits                     func() map[string]string
@@ -355,13 +356,28 @@ func (r *Review) manual() bool {
 	return marshal.ManualSafeguardsOptional && r.config.Manual != nil && r.config.Manual()
 }
 
+const (
+	AcceptNextManual = "Accepting records the architecture. Nothing starts by itself: give the next order (tasks, build) when you want it."
+	AcceptNextAuto   = "Accept lets the Marshal plan and build; delivery to %s still waits for your Deliver."
+)
+
 func (r *Review) publicState() (json.RawMessage, error) {
 	state, err := cloneObject(r.state)
 	if err != nil {
 		return nil, err
 	}
 	state["layouts"] = r.layouts
-	state["manual"] = r.manual()
+	manual := r.manual()
+	state["manual"] = manual
+	if manual {
+		state["accept_next"] = AcceptNextManual
+	} else if marshal.ManualSafeguardsOptional {
+		branch := r.config.AutoDeliveryBranch
+		if branch == "" {
+			branch = "your branch"
+		}
+		state["accept_next"] = fmt.Sprintf(AcceptNextAuto, branch)
+	}
 	language, _ := state["language"].(string)
 	if words, localized := architecturecodec.RequestUIStrings(language); localized {
 		state["request_strings"] = words

@@ -312,11 +312,8 @@ func (v boardVisual) hostTop(s hostSnapshot, w int) []string {
 	state := v.fg("merged", "watching")
 	if s.Active[ruleThermal] {
 		state = v.fg("failed", "thermal guard ACTIVE")
-		if s.Guard.Pending && s.Guard.Lowered > 0 {
-			state += v.fg("dim", fmt.Sprintf(" · lane cap %d waits in inbox", s.Guard.Lowered))
-		}
 		if s.Guard.Temporary > 0 {
-			state += v.fg("dim", fmt.Sprintf(" · temporary lane cap %d for new lanes", s.Guard.Temporary))
+			state += v.fg("dim", fmt.Sprintf(" · starting at most %d workers until it cools", s.Guard.Temporary))
 		}
 	}
 	parts := []string{state}
@@ -602,7 +599,7 @@ func (s hostSnapshot) policyRows() []hostPolicyRow {
 	}
 	var rows []hostPolicyRow
 
-	thermal := hostPolicyRow{rule: fmt.Sprintf("CPU package > %s °C (%d s avg)", trimFloat(p.PackageTempTriggerC), int(p.ThermalWindow()/time.Second)), action: fmt.Sprintf("ask owner: lanes −50%% · restore < %s °C", trimFloat(p.PackageTempReleaseC))}
+	thermal := hostPolicyRow{rule: fmt.Sprintf("CPU package > %s °C (%d s avg)", trimFloat(p.PackageTempTriggerC), int(p.ThermalWindow()/time.Second)), action: fmt.Sprintf("automatic: lanes −50%% · restore < %s °C", trimFloat(p.PackageTempReleaseC))}
 	if avg, ok := avgPackage(s.Samples, s.Policy.ThermalWindow()); ok {
 		thermal.state = state(ruleThermal, false)
 		if p.ThermalDisabled {

@@ -73,7 +73,7 @@ flowchart LR
 | --- | --- |
 | **Any mix of providers** | The planner, builders, reviewer, and final checker can each be a different CLI. Marshal prefers a reviewer from a different provider than the builder. |
 | **Parallel work without collisions** | Every task has its own Git worktree and branch, a file scope, acceptance criteria, and a check. |
-| **Auto or Manual** | Auto takes a goal to delivery and asks you for the requirements and the architecture. Manual follows your orders in chat. |
+| **Auto or Manual** | Default Auto asks for the requirements and architecture, then shows one Deliver card after the final check. Manual follows your orders in chat. |
 | **Your machine, your branch** | Marshal runs the CLIs you already installed and only pushes when you ask. |
 | **Tried on large code** | Goals were delivered on Kubernetes (32,119 tracked files). |
 
@@ -112,9 +112,9 @@ In the default edition, workers run as your OS user with their provider's sandbo
 Those settings can let workers read or change files outside the worktree and use the network.
 Use a dedicated project directory. Marshal refuses `/` and `$HOME` as project roots.
 
-On the terminal Board, press `Ctrl+X` twice with a short pause to stop all workers and keep
-the chat and run. In tmux with a chat or run open, press `q` then `Enter` to detach and keep
-work running. To stop everything, press `q`, then `s`, wait a moment, and press `Enter`.
+Stop (`Ctrl+X` on the terminal Board or **Stop** on the Web Board) stops the work and keeps
+everything, including the chat, run, and worktrees. **Continue** resumes the work.
+Press `q` to ask to leave the terminal Board or detach in tmux. Work keeps running.
 
 <details>
 <summary>Essential terminal Board keys</summary>
@@ -125,8 +125,7 @@ work running. To stop everything, press `q`, then `s`, wait a moment, and press 
 | `F11` | Switch between chat and the Board. |
 | `y`, then `Enter` after a short pause | Confirm requirements when prompted. |
 | `a` | Open the Web Board's **Architecture** page to review, comment and accept. |
-| `o` | Open the waiting card, or open the review from the terminal Architecture view. |
-| `c` | On the architecture card, copy the Web Board review link when available. |
+| `o` | Open the waiting card; on the architecture card, `o` or Enter opens **Architecture** in the Web Board. Or open the review from the terminal Architecture view. |
 | `m` / `?` | Choose the Marshal's provider / show all keys. |
 
 </details>
@@ -242,8 +241,9 @@ Marshal only pushes when you ask.
    observed model in the default edition. An approved checks-only policy in the default edition
    reruns the approved checks on the integrated commit before delivery.
 4. **Deliver to your branch.** In the default edition, delivery requires your architecture
-   acceptance and a passing final check on the integrated result. Review missing ownership and
-   dependencies under **Architecture** on the Web Board. Marshal delivers to the project's base branch.
+   acceptance, a passing final check on the integrated result, and your **Deliver** on the final card.
+   Review missing ownership and dependencies under **Architecture** on the Web Board. Marshal delivers
+   to the project's base branch.
    In the default edition with architecture enforcement enabled, drift introduced by the
    run can block hand-in, merge, or delivery.
 
@@ -304,7 +304,7 @@ Marshal resolves dependencies for Go, Python and JavaScript/TypeScript. In other
 
 Press `w` from the terminal Board to open the local Web Board with a one-use link. For a
 terminal-only workflow, use the shortcuts in the [keyboard guide](docs/board-and-keys.md).
-Press `a` on the terminal architecture card to open the Web Board's **Architecture** section,
+Press `o` or Enter on the terminal architecture card to open the Web Board's **Architecture** section,
 where you can inspect, comment on, and accept the proposal.
 
 <table>

@@ -26,8 +26,6 @@ func TestExtremeDefaultsDoNotOverrideSavedPolicyAfterReopen(t *testing.T) {
 	}
 	saved := fresh.Value
 	saved.AcceptanceMode = marshal.AcceptMarshalThenUser
-	saved.ExecutionRights = marshal.RightsReadOnly
-	saved.UltraConcurrency = 1
 	if _, err := s.SetMarshalSettings(ctx, "p", saved, 0); err != nil {
 		t.Fatal(err)
 	}

@@ -3,7 +3,7 @@
 Marshal provides project-level configuration files, in-session TUI settings, CLI flags, and environment variables.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Press `Ctrl+X` twice on the Board to stop the workers at any time.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Use **Stop** on the Board (`Ctrl+X` twice in the terminal) to stop running work.
 
 ---
 
@@ -17,7 +17,7 @@ You can inspect and update orchestration settings directly from the Board comman
 /marshal settings
 ```
 
-Settings shows configured and effective values, units, scope, source, and when a change applies. The browser Settings page shows the same project rows, grouped by topic (work mode and control, providers and workers, review and checks, architecture, budgets and limits, advanced) with a plain name, one line of meaning and the raw key under each, and the latest 100 change records. Pick a value and the row shows "Changed" with its effect; the bar at the bottom counts the changes, **Review and apply** lists them, and **Apply** sends each one through the server's preview and confirmation. **Discard** drops them. A locked setting shows its reason, and work mode, which changes only between goals, is locked while a goal is open. Every change to a project setting is recorded with who made it and the old and new value. A run that is already approved keeps the settings it was approved with. A key without a value shows usage and never writes.
+Settings shows configured and effective values, units, scope, source, and when a change applies. The browser Settings page shows the same project rows, grouped by topic (work mode and control, providers and workers, review and checks, architecture, budgets and limits, advanced) with a plain name, one line of meaning and the raw key under each, and the latest 100 change records, which stay on the page under **Recent setting changes**. This page and `/marshal settings` are the one settings door; the browser-only **Theme** choice is a row under Advanced. Pick a value and the row shows "Changed" with its effect; the bar at the bottom counts the changes, **Review and apply** lists them, and **Apply** sends each one through the server's preview and confirmation. **Discard** drops them. A locked setting shows its reason, and work mode, which changes only between goals, is locked while a goal is open. Every change to a project setting is recorded with who made it and the old and new value. A run that is already approved keeps the settings it was approved with. A key without a value shows usage and never writes.
 
 Run money ceilings use minor currency units. Goal money ceilings use USD and belong to an approved goal revision. Set goal ceilings in either Board with `/budget set` and one or more fields such as `calls=10`, `duration=30m`, `tokens=10000`, `cost=5`, `handoffs=2`, or `reserve=1`. Use `/budget` to see usage and limits or `/budget clear` to clear the limits.
 
@@ -26,11 +26,12 @@ User defaults use `/marshal settings <key> <value>` too:
 - `update-check`, `web-auto-open`, `thermal-enabled`, `display-animation`: `on|off`. `web-auto-open` is `off` by default: the Board never opens a browser tab at start unless you turn it on.
 - `thermal-trigger` and `thermal-release`: degrees Celsius; release must be below trigger.
 - `thermal-window`: 1–60 seconds.
-- `display-theme`: `default|light|monochrome|high-contrast|no-color` for the terminal. Use the Web Board’s theme control for the browser.
+- `display-theme`: `default|light|monochrome|high-contrast|no-color` for the terminal. Use **Settings → Advanced → Theme** on the Web Board for the browser.
+- `crash-reports`: `ask|always|never`. `ask` (the default) asks once at the next start after a crash; `always` sends each anonymous crash report without asking; `never` sends none and does not ask again. It is separate from the telemetry choice, and `MARSHAL_CLOUD_ENDPOINT=off` sends nothing whatever it says.
 
 These defaults apply at the next launch, and their change history is saved with them. A flag given at launch or an environment variable wins over a saved default. `MARSHAL_NO_UPDATE_CHECK`, `MARSHAL_WEB_OPEN=0`, and `MARSHAL_CLOUD_ENDPOINT=off` retain their opt-outs.
 
-Project file preferences are `notifications` (`on|off`), `session-import` (`on|off`, applied at launch), and `memory-channel` (the same values as `/memory inject`). Session import never grants permission to read history. These files accept earlier one-line values and save value and audit history together. The fixed policy rows describe the current build and cannot be edited here.
+Project file preferences are `notifications` (`on|off`), `session-import` (`on|off`; nothing is read at launch, see "Earlier sessions (advanced)" in Memory and MCP), and `memory-channel` (the same values as `/memory inject`). Session import never grants permission to read history. These files accept earlier one-line values and save value and audit history together. The fixed policy rows describe the current build and cannot be edited here.
 
 ### Changing Settings
 
@@ -40,9 +41,9 @@ Project file preferences are `notifications` (`on|off`), `session-import` (`on|o
 /marshal settings acceptance-mode user
 ```
 
-`/marshal settings <key>` with no value shows the choices, units and when a change applies; it never writes. Each setting says when it applies in the **Applies** column of the tables below: most apply to the **next run**, and provider switches and failover order apply at the **next admission**. The Marshal chat reads `execution-rights` when it launches. An approved run keeps the snapshot it was approved with.
+`/marshal settings <key>` with no value shows the choices, units and when a change applies; it never writes. Each setting says when it applies in the **Applies** column of the tables below: most apply to the **next run**, and provider switches and failover order apply at the **next admission**. An approved run keeps the snapshot it was approved with.
 
-In the default edition the Marshal can also change the settings listed in its proposal schema (`acceptance-mode`, `execution-rights`, `control`, `rework-limit` and the six budget ceilings) when you ask it to, without a separate confirmation step. In the governed edition the Marshal's proposal opens a popup and nothing changes until you press `A`. The audit and activity trail record every change.
+In the default edition the Marshal can also change `acceptance-mode`, `control` and `rework-limit` when you ask it to, without a separate confirmation step. It cannot change the safety limits: the six budget ceilings (`task-tokens`, `plan-tokens`, `task-money`, `plan-money`, `task-wall-seconds`, `plan-wall-seconds`), `verification-timeout-seconds`, `goal-wall-time-seconds`, `fresh-session-retry-limit` and `infra-retry-limit`. The request is refused with "Only the owner can change safety limits.", and you change them yourself. In the governed edition the Marshal's proposal, which may also name the six budget ceilings, opens a popup and nothing changes until you press `A`. The audit and activity trail record every change.
 
 Choose **Auto** or **Manual** on the Board before your first goal. In the terminal, use `/marshal settings work-mode auto` or `/marshal settings work-mode manual`. The Web Board offers both choices on Home and shows the current mode in its header. To change modes between goals, use the same terminal command or the Web Board's Settings page. Existing projects use Auto by default, with no schema migration.
 
@@ -68,13 +69,11 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 |---|---|---|---|---|
 | `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
-| `execution-rights` | read-only, small-tasks | `read-only` | next run | Approved and running settings keep their snapshot. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal` | next run | Approved and running settings keep their snapshot. |
 | `control` | free, strict | `free` | next run | Approved and running settings keep their snapshot. |
 | `cross-review` | required, off | `required` | next run | Controls optional independent hand-in cross-review for upcoming runs. Omission is recorded per attempt; mandatory architecture verdicts remain required. |
 | `design-review` | on-demand, required, off | `on-demand` | next run | Controls pre-approval independent design critique in a fresh session bound to the draft digest. |
 | `architecture-conformance` | enforce, warn, off | `enforce` | next run | Auto records architecture findings at hand-in and merge. Enforce can block delivery, where its check uses the accepted architecture. Warn records findings and off skips the check when the plan allows it. Plans with a mandatory architecture obligation lock delivery conformance to enforce. Manual drift is advisory. |
-| `final-model` | required, off | `required` | next run | Locked: canonical completion requires the independent verifier. Canonical completion requires the independent verifier; no settings edit alone authorizes delivery. |
 | `rework-limit` | attempts | `2` | next run | Approved and running settings keep their snapshot. Zero allows no rework attempts. |
 | `worker-stall-minutes` | minutes | `15` | next run | Approved and running settings keep their snapshot. Zero or off disables the stall watchdog while keeping observation signals; blank restores 15 minutes. |
 | `manual-build-minutes` | minutes | `60` | next build | Time one Manual build may take before its worker is stopped (1 to 1440 minutes). The unfinished work stays in the task's worktree and the next build continues from it. Reviews, merges and checks keep their own limit (MARSHAL_ROLE_TURN_TIMEOUT). |
@@ -100,7 +99,9 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `infra-retry-limit` | attempts | `6` | next run | Approved and running settings keep their snapshot. Zero makes infrastructure retries unlimited; blank restores 6. |
 | `infra-failover-streak` | failures | `2` | next run | Approved and running settings keep their snapshot. Zero disables failure-streak cooldown; blank restores 2. |
 | `infra-cooldown-seconds` | seconds | `600` | next run | Approved and running settings keep their snapshot. Zero disables provider cooldown after failure streaks; blank restores 600 seconds. |
-| `verification-timeout-seconds` | seconds | `0` | next verification | Zero leaves repository verification unlimited; blank uses the unlimited default. |
+| `verification-timeout-seconds` | seconds | `1800` | next verification | Zero disables the timeout; blank restores 30 minutes. |
+| `goal-wall-time-seconds` | seconds | `28800` | current and future goals | Pauses new work and asks once, while active workers finish. Zero disables the net; blank restores eight hours. |
+| `fresh-session-retry-limit` | retries | `2` | next retry | Caps automatic retries per task, and the times the Marshal itself recovers a task from an out-of-limit pause (it moves the task to a provider with limit left, or waits until one has limit left). Zero requires your choice for every fresh retry and every limit pause; blank restores two. |
 | `claude-worker-model` | string | `sonnet-5.5` | next worker choice | Default model for a native claude worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
 | `claude-worker-effort` | string | `medium` | next worker choice | Default effort for a native claude worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
 | `codex-worker-model` | string | `gpt-6.2-sol` | next worker choice | Default model for a native codex worker. A choice for the task takes precedence. The installed CLI must offer the default. Use none to clear the default, or default to restore the built-in value. |
@@ -121,13 +122,11 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 |---|---|---|---|---|
 | `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
-| `execution-rights` | read-only, small-tasks | `read-only` | next run | Approved and running settings keep their snapshot. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal-then-user` | next run | Approved and running settings keep their snapshot. |
 | `control` | free, strict | `free` | next run | Approved and running settings keep their snapshot. |
 | `cross-review` | required, off | `required` | this build | Locked: review policy is locked in this edition. Approved and running settings keep their snapshot. |
 | `design-review` | on-demand, required | `on-demand` | next run | Controls pre-approval independent design critique in a fresh session bound to the draft digest. Disabling design review (off) is locked in this edition. Value off is locked: weakening review policy is locked in this edition. |
 | `architecture-conformance` | enforce, warn, off | `enforce` | this build | Locked: review policy is locked in this edition. Approved and running settings keep their snapshot. |
-| `final-model` | required, off | `required` | this build | Locked: review policy is locked in this edition. Canonical completion requires the independent verifier; no settings edit alone authorizes delivery. |
 | `rework-limit` | attempts | `2` | next run | Approved and running settings keep their snapshot. Zero allows no rework attempts. |
 | `worker-stall-minutes` | minutes | `none` | this build | Locked: not used in this edition. Approved and running settings keep their snapshot. |
 | `manual-build-minutes` | minutes | `60` | next build | Time one Manual build may take before its worker is stopped (1 to 1440 minutes). The unfinished work stays in the task's worktree for you to look at; the next build starts afresh in a new worktree. Reviews, merges and checks keep their own limit (MARSHAL_ROLE_TURN_TIMEOUT). |
@@ -167,7 +166,9 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 Notes that apply to both tables:
 
-- `execution-rights` accepts `none` as an older spelling; it is stored and behaves as `read-only`. `small-tasks` is meant to let the Marshal make small changes itself in a scoped worktree; this build does not yet provide that worktree, so in Auto (and in the governed edition) a Marshal chat with `small-tasks` does not start, and a running one is stopped when it is reattached. Keep `read-only` for Auto. In the default edition's Manual work mode the Marshal chat is not confined by this setting: it starts like the provider's own CLI whatever `execution-rights` says.
+- The Marshal chat's rights are a fixed rule, not a setting: in Auto (and in the governed edition) the chat is read-only and changes no project files; in the default edition's Manual work mode it starts like the provider's own CLI.
+- The independent final model check is not a setting. The review policy always reads it as required.
+- Older projects may still hold stored `execution-rights`, `ultra-concurrency` and `final-model` values. They are ignored when settings load: they change nothing and never stop a project from opening or running.
 - `acceptance-mode` defaults to `marshal` in the default edition and to `marshal-then-user` in the governed edition.
 - A value locked by the edition is shown in its row and refused with the reason.
 
@@ -200,13 +201,9 @@ Set `task-wall-seconds` and `plan-wall-seconds` in Web Settings or with `/marsha
 
 Other units: `rework-limit` counts attempts, and the thermal preferences above are degrees Celsius and seconds. In the default edition the worker stall window is `worker-stall-minutes` (default 15; `off` or `0` disables the watchdog); the governed edition does not use it.
 
-### Session Label
-
-`/mode [manual|auto]` shows or sets the session label. The work mode controls which stages Marshal runs for you and is set with `/marshal settings work-mode <auto|manual>`. The session label grants no authority, and hard approvals stay with you.
-
 ### Other Controls
 
-- `/notify on|off|status` controls attention notifications (the `notifications` project preference above).
+- Attention notifications are the `notifications` project preference above: set it in Web Settings or with `/marshal settings notifications on|off`. The old `/notify on|off|status` still works as an alias that writes the same setting, but it is no longer listed in help.
 - `/memory inject [channel]` sets how a native session receives the other agents' work; see [Memory and MCP](memory-and-mcp.md).
 - `marshal telemetry status|enable|disable` controls anonymous usage counts; `MARSHAL_CLOUD_ENDPOINT=off` disables cloud communication entirely.
 - Project setting changes made from the Web Settings page or the command line record the actor, old and new values and revision in the settings change history.
@@ -262,7 +259,7 @@ marshal --json memory list
 | `MARSHAL_NO_MODIFY_PATH` | `1` stops `install.sh` from adding the install folder to a shell startup file. |
 | `MARSHAL_INSTALL_DEPS` | `0` stops `install.sh` from installing a missing Git or tmux; it only reports them. |
 | `MARSHAL_INSTALL_YES` | `1` answers yes to `install.sh`'s questions (sudo still needs a terminal). |
-| `MARSHAL_WEB_OPEN` | `1` opens the Web Board in your browser when the Board starts; `0` keeps it closed whatever `web-auto-open` says. `0` also keeps the architecture view from opening a tab: its card on the Board shows the link, and `c` copies it. Unset (the default) follows `web-auto-open`, which is `off`: the Web Board still starts, and `w` or `/marshal web` opens it. |
+| `MARSHAL_WEB_OPEN` | `1` opens the Web Board in your browser when the Board starts; `0` keeps it closed whatever `web-auto-open` says. `0` also keeps the architecture view from opening a tab: its card on the Board shows the link as text; copy it by hand. Unset (the default) follows `web-auto-open`, which is `off`: the Web Board still starts, and `w` or `/marshal web` opens it. |
 | `MARSHAL_NO_USAGE_PROBES` | Any non-empty value stops Marshal from probing provider usage (the `agy` listing and `/usage` report, and the Codex app-server read the Web Board's Team page asks for); admission usage is then unknown, and unknown usage never bypasses quota. Codex limits are otherwise read from Codex's session log every 30 seconds; opening the Team page or pressing **Refresh limits** also asks `codex app-server`, at most once every 5 minutes per Codex home, for every signed-in home (`~/.codex` and `~/.codex-*`, one per account; an extra home whose sign-in names no user is never asked), shared by every Marshal process. |
 | `MARSHAL_REDUCED_MOTION` | Any value other than empty or `0` turns Board animation off. |
 | `MARSHAL_OPENCODE_MODEL` | The model Marshal uses for OpenCode, including its harness verification, the Marshal chat and OpenCode sessions opened from the Board, when no model was chosen with `/model select opencode`. It reaches the Board started by `marshal`. |
@@ -414,6 +411,7 @@ provider sandbox settings.
 Trusted terminal presentation relays and the egress bootstrap stay outside the
 worker boundary; they run fixed host code, never provider commands. They do not
 add terminal or egress sockets to the worker allowlist.
+Marshal never grants automatic reads of `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.azure`, `~/.kube`, `~/.docker/config.json`, `~/.netrc`, `~/.git-credentials`, `~/Library/Keychains`, or Codex, Claude and Gemini provider-home auth and credentials JSON.
 These boundaries apply to worker launches made through the service, not other
 programs the account starts independently; they do not isolate a compromised host
 or protect against the account owner or administrator.

@@ -76,13 +76,8 @@ func TestOwnerCardCollectors(t *testing.T) {
 		if l := d.Lines[7]; l.Text != "—" || l.Note != "· (to ask)" || l.Tone != vm.ToneMuted {
 			t.Fatalf("blank line h %+v", l)
 		}
-		if got := keyNames(d.Actions); !slices.Equal(got, []string{"⏎ confirm all", "e edit a line"}) || !slices.Equal(d.Refs, []string{"requirements:enter", "requirements:edit"}) {
+		if got := keyNames(d.Actions); !slices.Equal(got, []string{"⏎ confirm all", "s type a correction"}) || !slices.Equal(d.Refs, []string{"requirements:enter", "requirements:edit"}) {
 			t.Fatalf("actions %q refs %q", got, d.Refs)
-		}
-		w.setReqEditing(true)
-		d = cardsFrame(w).Decision
-		if got := keyNames(d.Actions); !slices.Equal(got, []string{"esc cancel"}) || d.Corner != "esc cancel" || !strings.HasPrefix(d.ChangedNote, "Which line?") {
-			t.Fatalf("editing card %q %q %q", got, d.Corner, d.ChangedNote)
 		}
 	})
 	t.Run("change", func(t *testing.T) {
@@ -181,11 +176,8 @@ var ownerKeyCases = []keyCase{
 	{"requirements blanks", func(t *testing.T) *Workspace { return reqBoard(t) }, []KeyEvent{{Type: KeyEnter}}, func(w *Workspace) string {
 		return "req open " + boolWord(w.currentReq() != nil) + " · " + lastOutput(w)
 	}},
-	{"requirements edit", func(t *testing.T) *Workspace { return reqBoard(t) }, []KeyEvent{runeKey('e'), runeKey('c')}, func(w *Workspace) string {
+	{"requirements correction", func(t *testing.T) *Workspace { return reqBoard(t) }, []KeyEvent{runeKey('s')}, func(w *Workspace) string {
 		return "composer " + w.composer.Text() + " · open " + boolWord(w.say.open.Load())
-	}},
-	{"requirements edit cancel", func(t *testing.T) *Workspace { return reqBoard(t) }, []KeyEvent{runeKey('e'), {Type: KeyEsc}}, func(w *Workspace) string {
-		return "editing " + boolWord(w.currentReq().editing)
 	}},
 	{"requirements confirm", func(t *testing.T) *Workspace {
 		w, _, _ := boardWithNativeChat(t)

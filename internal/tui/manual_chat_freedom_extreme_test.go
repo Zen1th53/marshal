@@ -109,8 +109,7 @@ func TestManualChatWorkspaceLaunchIsFree(t *testing.T) {
 	}
 
 	setWorkModeQuietly(t, w, marshal.WorkModeManual)
-	for _, rights := range []marshal.ExecutionRights{marshal.RightsReadOnly, marshal.RightsSmallTasks} {
-		setRightsQuietly(t, w, rights)
+	for _, rights := range []marshal.ExecutionRights{marshal.RightsReadOnly} {
 		for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
 			args, err := w.confineWorkspaceMarshalChat(ctx, provider, root, []string{"Hello."})
 			if err != nil {
@@ -143,7 +142,6 @@ func TestManualChatWorkspaceLaunchIsFree(t *testing.T) {
 	}
 
 	// Back to Auto: the next launch is confined again.
-	setRightsQuietly(t, w, marshal.RightsReadOnly)
 	setWorkModeQuietly(t, w, marshal.WorkModeAuto)
 	args, err = w.confineWorkspaceMarshalChat(ctx, "codex", root, []string{"Hello."})
 	if err != nil || !mfCodexSandbox(args) {

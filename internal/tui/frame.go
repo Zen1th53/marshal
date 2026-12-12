@@ -117,15 +117,12 @@ func activitySection(s UIState, th *Theme, cols int) []string {
 func activitySectionWithNotices(s UIState, th *Theme, cols int, authNotices []string) []string {
 	events := MeaningfulMessages(s.RecentMessages)
 
-	// A newer release is stated where the operator is already looking, with
-	// the key that installs it. Nothing is downloaded until that key is
-	// pressed.
+	// A newer release is one quiet line where the operator is already looking.
+	// Nothing is downloaded until /update install is typed and confirmed.
 	var notice []string
 	if s.UpdateAvailable != "" {
-		notice = append(notice, PadCell(fmt.Sprintf(" %s  %s  %s",
-			th.Colorize(th.Bold, "Update"),
-			th.Colorize(th.Success, "MARSHAL "+s.UpdateAvailable+" is available"),
-			th.Colorize(th.Active, "[F10] Download and install")+th.Colorize(th.Muted, " · /update")), cols))
+		notice = append(notice, PadCell(th.Colorize(th.Muted,
+			" Update  MARSHAL "+s.UpdateAvailable+" is available · /update install"), cols))
 	}
 	for _, msg := range authNotices {
 		if !strings.Contains(s.LastOutput, msg) {
@@ -139,10 +136,10 @@ func activitySectionWithNotices(s UIState, th *Theme, cols int, authNotices []st
 		var out []string
 		out = append(out, PadCell(" Activity · Talk to the Marshal: /marshal chat — plan and coordinate work", cols))
 		out = append(out, PadCell(" Native sessions: F7 Codex · F8 Claude · F9 OpenCode · F12 Antigravity", cols))
-		out = append(out, PadCell(fmt.Sprintf("   %s Help   %s Review   %s Diff   %s Control centre",
+		out = append(out, PadCell(fmt.Sprintf("   %s Help   %s Review   /diff   %s Control centre",
 			th.Colorize(th.Active, "[F1]"),
 			th.Colorize(th.Active, "[F2]"),
-			th.Colorize(th.Active, "[F3]"), th.Colorize(th.Active, "[F11]")), cols))
+			th.Colorize(th.Active, "[F11]")), cols))
 		shortcuts := fmt.Sprintf("   %s Status   %s Models",
 			th.Colorize(th.Active, "[F4]"), th.Colorize(th.Active, "[F5]"))
 		out = append(out, PadCell(shortcuts, cols))
@@ -150,7 +147,7 @@ func activitySectionWithNotices(s UIState, th *Theme, cols int, authNotices []st
 			th.Colorize(th.Active, "[F7] Codex · [F8] Claude · [F9] OpenCode · [F12] Antigravity"), "Native sessions · automatic memory"), cols))
 		out = append(out, PadCell(fmt.Sprintf("   %s %s",
 			th.Colorize(th.Muted, "Quick Commands:"),
-			"/marshal chat · /marshal status · /help · /diff"), cols))
+			"/marshal chat · /status · /help · /diff"), cols))
 		return append(notice, out...)
 	}
 

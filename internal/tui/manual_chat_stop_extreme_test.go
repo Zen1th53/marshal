@@ -97,8 +97,8 @@ func TestManualChatStopBuildMatchesBoard(t *testing.T) {
 	w, lease := startManualChatStopTest(t)
 	runID, taskID, start := startManualChatStopTestBuild(t, w)
 	start("board-build")
-	if !w.stopCommandStopsManualAttempt("/marshal stop " + taskID) {
-		t.Fatal("Board did not handle the named stop")
+	if _, err := w.ExecuteCommand(t.Context(), "/marshal stop "+taskID); err != nil {
+		t.Fatal(err)
 	}
 	board := waitManualAttempt(t, w, runID, "board-build", "stopped by owner")
 	start("chat-build")
@@ -141,7 +141,7 @@ func TestManualChatStopRecordsOwnerOrder(t *testing.T) {
 
 func TestManualChatStopPlanning(t *testing.T) {
 	w, lease := startManualChatStopTest(t)
-	ctx, release, refusal := w.beginManualStage(t.Context(), "tasks")
+	ctx, release, refusal := w.beginManualStage(t.Context(), "tasks", nil)
 	defer release()
 	if refusal != "" {
 		t.Fatal(refusal)
@@ -166,7 +166,7 @@ func TestManualChatStopTaskWithoutBuild(t *testing.T) {
 		State: marshal.Dispatching, Settings: settings,
 		Tasks: []marshal.Task{{PlanTaskID: "order-5", State: marshal.Queued}},
 	})
-	ctx, release, refusal := w.beginManualStage(t.Context(), "tasks")
+	ctx, release, refusal := w.beginManualStage(t.Context(), "tasks", nil)
 	defer release()
 	if refusal != "" {
 		t.Fatal(refusal)

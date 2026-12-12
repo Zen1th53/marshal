@@ -12,6 +12,7 @@ import (
 // by an applied setting or a change of authority.
 type boardSettings struct {
 	workMode       string
+	deliveryBranch string
 	chooseWorkMode bool
 	conformance    boardConformance
 	generation     uint64
@@ -45,6 +46,9 @@ func (w *Workspace) refreshBoardSettings(parent context.Context) {
 	defer cancel()
 	if rt != nil {
 		st, project := rt.Store(), rt.ProjectID()
+		if record, err := st.Project(ctx); err == nil {
+			next.deliveryBranch = record.DefaultBranch
+		}
 		// Read the choice first so a concurrently committed mode cannot
 		// be replaced with the default after the choice has been recorded.
 		pending, err := st.ProjectNeedsWorkModeChoice(ctx, project)

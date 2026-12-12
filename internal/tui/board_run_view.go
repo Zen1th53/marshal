@@ -704,7 +704,7 @@ func waitText(w vm.Waiting, now time.Time) string {
 func runSideLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	out := []pageLine{v.section("ACTIVITY")}
 	if b.ManualAttemptRunning {
-		out = append(out, pageLine{text: "X  Stop Manual attempt"})
+		out = append(out, pageLine{text: manualStopKeyHint})
 	}
 	if len(b.Activity) == 0 {
 		out = append(out, v.dimLine("nothing yet"))
@@ -1289,7 +1289,7 @@ func readinessResetClock(at, now time.Time) string {
 }
 
 // hostText is the host's state with the keys that reach more: 2 the Host
-// view, F10 the update, F6 what MCP failed on.
+// view, F6 what MCP failed on; a newer release is named with /update install.
 func hostText(s vm.System) string {
 	temp := "temp n/a"
 	if s.TempC >= 0 {
@@ -1307,7 +1307,7 @@ func hostText(s vm.System) string {
 		parts = append(parts, "low disk")
 	}
 	if s.UpdateAvailable != "" {
-		parts = append(parts, "update "+s.UpdateAvailable+" (F10)")
+		parts = append(parts, "update "+s.UpdateAvailable+" (/update install)")
 	}
 	if s.MCPFailed {
 		parts = append(parts, "MCP failed (F6)")
@@ -1325,7 +1325,7 @@ func hostPercent(pct int) string {
 // hostAbnormal is the home's host line, "" while the host, the update and
 // MCP need nothing.
 func hostAbnormal(s vm.System) string {
-	if s.Notice == "" && !s.ThermalGuard && !s.LowDisk && s.UpdateAvailable == "" && !s.MCPFailed {
+	if s.Notice == "" && !s.ThermalGuard && !s.LowDisk && !s.MCPFailed {
 		return ""
 	}
 	notice := strings.TrimPrefix(s.Notice, "host: ")
@@ -1338,9 +1338,6 @@ func hostAbnormal(s vm.System) string {
 	}
 	if s.LowDisk && !strings.Contains(notice, "disk") {
 		parts = append(parts, "low disk "+hostPercent(s.DiskPct))
-	}
-	if s.UpdateAvailable != "" {
-		parts = append(parts, "update "+s.UpdateAvailable+" (F10)")
 	}
 	if s.MCPFailed {
 		parts = append(parts, "MCP failed (F6)")

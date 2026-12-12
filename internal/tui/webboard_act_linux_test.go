@@ -22,7 +22,7 @@ func TestWebActQuotaMoveIsTheKey(t *testing.T) {
 	if res.Status != "done" {
 		t.Fatalf("result %+v", res)
 	}
-	if want := []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "/marshal resume"}; !slices.Equal(*ran, want) {
+	if want := []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "continue"}; !slices.Equal(*ran, want) {
 		t.Fatalf("web ran %q, want %q", *ran, want)
 	}
 }

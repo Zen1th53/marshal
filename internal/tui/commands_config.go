@@ -15,12 +15,9 @@ func configCommandUsage(parts []string) string {
 	case "/policy":
 		usage = "/policy [network|sandbox|capability|scope|write|audit]"
 		valid = len(args) == 0 || len(args) == 1 && oneOf(sub, "network", "sandbox", "capability", "scope", "write", "audit")
-	case "/sandbox":
-		usage = "/sandbox [read-only|workspace-write]"
-		valid = len(args) == 0 || len(args) == 1 && oneOf(sub, "read-only", "workspace-write")
 	case "/doctor":
-		usage = "/doctor [codex|provider]"
-		valid = len(args) == 0 || len(args) == 1 && oneOf(sub, "codex", "provider")
+		usage = "/doctor [--verbose|codex|provider]"
+		valid = len(args) == 0 || len(args) == 1 && oneOf(sub, "codex", "provider", "--verbose", "-v")
 	case "/provider", "/providers":
 		usage = "/provider [status|use <name>|config <name>] (credentials must stay in the provider's own login flow)"
 		valid = len(args) == 0 || sub == "status" && len(args) == 1 || sub == "use" && len(args) <= 2 || sub == "config" && len(args) >= 2 // The handler explicitly refuses inline credentials.
@@ -59,7 +56,7 @@ func configCommandUsage(parts []string) string {
 		valid = len(args) == 0 || len(args) == 1 && sub == "counts" || len(args) == 2 && sub == "check" && oneOf(strings.ToLower(args[1]), "quick", "full")
 	case "/models", "/login", "/logout":
 		usage, valid = cmd+" [codex|claude|opencode|agy]", len(args) <= 1
-	case "/fingerprint", "/runtime", "/export", "/reinjection":
+	case "/export":
 		usage, valid = cmd, len(args) == 0
 	}
 	if !valid {

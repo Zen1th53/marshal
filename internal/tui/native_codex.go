@@ -901,7 +901,13 @@ func (w *Workspace) marshalChatLaunchArgs(ctx context.Context, provider, root st
 		case preferred != "":
 			args = append([]string{"--model", preferred}, args...)
 		default:
-			if chosen := w.preferredMarshalModel(ctx, provider); chosen != "" {
+			chosen := w.preferredMarshalModel(ctx, provider)
+			if chosen == "" {
+				// Nobody chose a model: claude plans on opus and codex on
+				// gpt-6.2-sol when the installed CLI offers them.
+				chosen = marshalDefaultModel(ctx, provider)
+			}
+			if chosen != "" {
 				args = insertBeforeKickoff(provider, root, args, []string{"--model", chosen})
 			}
 		}

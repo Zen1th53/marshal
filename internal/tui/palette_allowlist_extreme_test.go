@@ -19,8 +19,8 @@ var shippedPaletteAllowList = []string{
 	"home.chat", "task.retry", "home.web", "home.decide", "home.run", "home.inbox", "home.ready", "home.reqedit", "home.quit", "board.close", "task.diff", "architecture.browse",
 	"memory.decide", "memory.scroll", "providers.verify", "providers.route", "arch.open",
 	"marshal.pick", "marshal.chat", "marshal.say", "command.line", "palette", "help", "workers.stop", "interrupt",
-	"fkey.help", "fkey.review", "fkey.diff", "fkey.status", "fkey.models", "fkey.mcp", "fkey.codex", "fkey.claude", "fkey.opencode", "fkey.update", "fkey.agy",
-	"run.pause", "run.resume", "run.close", "web.open", "app.doctor", "app.quit",
+	"fkey.help", "fkey.review","fkey.status", "fkey.models", "fkey.mcp", "fkey.codex", "fkey.claude", "fkey.opencode", "fkey.update", "fkey.agy",
+	"run.resume", "run.close", "web.open", "app.doctor",
 }
 
 func TestShippedPaletteAllowList(t *testing.T) {
@@ -40,10 +40,6 @@ func TestShippedPaletteAllowList(t *testing.T) {
 	check("live", w.palette.refresh())
 }
 
-// Pause and resume are the user's run controls in the palette, and Ctrl+X's
-// stop-all is a row too. Each row is on only when its command can act: pause
-// while a run of the session is running, resume while one is paused;
-// otherwise the row says why.
 func TestShippedPaletteRunControls(t *testing.T) {
 	w, _ := boardWorkspace(t)
 	defer w.Close()
@@ -57,29 +53,15 @@ func TestShippedPaletteRunControls(t *testing.T) {
 		t.Fatalf("the palette has no %s row", id)
 		return PaletteAction{}
 	}
-	if stop := row("workers.stop"); stop.Command != "/stop all" || stop.Shortcut != "Ctrl+X" || stop.Disabled {
+	if stop := row("workers.stop"); stop.Key == nil || stop.Shortcut != "Ctrl+X" || stop.Disabled {
 		t.Fatalf("stop-all row: %+v", stop)
 	}
-	for _, c := range []struct {
-		pause, resume int32
-		pauseOn       bool
-		pauseWhy      string
-		resumeOn      bool
-		resumeWhy     string
-	}{
-		{0, 0, false, "No run is running to pause.", false, "No run is paused."},
-		{1, 0, true, "", false, "No run is paused."},
-		{0, 1, false, "No run is running to pause.", true, ""},
-		{3, 2, true, "", true, ""},
-	} {
-		w.runPausable.Store(c.pause)
-		w.runResumable.Store(c.resume)
-		p, r := row("run.pause"), row("run.resume")
-		if p.Command != "/pause all" || r.Command != "/resume all" {
-			t.Fatalf("run rows run %q and %q", p.Command, r.Command)
-		}
-		if p.Disabled == c.pauseOn || p.Reason != c.pauseWhy || r.Disabled == c.resumeOn || r.Reason != c.resumeWhy {
-			t.Errorf("pausable %d resumable %d: pause %v %q, resume %v %q", c.pause, c.resume, !p.Disabled, p.Reason, !r.Disabled, r.Reason)
+	if resume := row("run.resume"); resume.Command != "/continue" || resume.Disabled {
+		t.Fatalf("Continue row: %+v", resume)
+	}
+	for _, a := range w.palette.refresh() {
+		if slices.Contains([]string{"run.pause", "goal.pause", "goal.resume", "goal.cancel", "team.pause_resume"}, a.ID) {
+			t.Fatalf("obsolete work control: %+v", a)
 		}
 	}
 }

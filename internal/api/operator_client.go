@@ -39,6 +39,8 @@ func (w OperatorCommand) Command() (control.Command, error) {
 	switch w.Operation {
 	case "run/pause":
 		op = control.RunPause{}
+	case "run/interrupt":
+		op = control.RunInterrupt{}
 	case "run/resume":
 		op = control.RunResume{}
 	case "run/stop":

@@ -46,18 +46,6 @@
   <a id="you-pill" class="pill" href="#home"><span class="lbl">From you</span> <span id="you">–</span></a>
   <span class="grow"></span>
   <span id="t-live" class="live tone-muted" role="status" aria-live="polite">connecting…</span>
-  <label class="theme-picker">Theme
-    <select id="theme">
-      <option value="system">Follow system</option>
-      <option value="dark">Dark</option>
-      <option value="light">Light</option>
-    </select>
-  </label>
-  <div class="seg" role="group" aria-label="Theme">
-    <button id="theme-system" type="button" data-theme-choice="system" aria-pressed="false" aria-label="Follow the system theme">Follow system</button>
-    <button id="theme-light" type="button" data-theme-choice="light" aria-pressed="false">Light</button>
-    <button id="theme-dark" type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
-  </div>
   <time id="t-clock" class="clock"></time>
   <a class="gear" href="#settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></a>
   <button id="limits-toggle" class="limits-toggle" type="button" aria-expanded="false" aria-controls="t-limits" hidden><span class="lt-lbl">Limits</span> <span id="lt-text" class="lt-text"></span></button>
@@ -132,6 +120,7 @@
     </section>
 
     <p id="earlier-runs" class="muted" hidden></p>
+    <p id="home-update" class="muted" hidden></p>
 
     <div id="home-facts" class="twin" hidden>
       <section class="panel fact" aria-labelledby="h-fact-marshal">
@@ -426,9 +415,9 @@
         <p id="set-readonly" class="note" hidden>These settings are read-only here: this Board session cannot change them. Use <code>/marshal settings</code> in the terminal.</p>
         <p id="set-none" class="empty" hidden>No setting matches that filter.</p>
         <div id="settings-controls"></div>
-        <section class="setsec" id="setsec-appearance" data-search="appearance theme light dark follow system" aria-labelledby="h-appearance">
-          <div class="setsec-head"><h2 id="h-appearance">Appearance</h2><p class="muted">Light or dark for this browser. Follow system uses your device setting.</p></div>
-          <div class="setlist"><div class="srow"><div class="srow-text"><h3 class="srow-label">Theme</h3><p class="srow-help">Remembered in this browser only.</p></div>
+        <!-- The Theme row is one Advanced setting. renderSettings moves this node into the Advanced list; this holder shows it only until settings rows load. -->
+        <section class="setsec" id="setsec-theme-holder" data-search="theme light dark follow system appearance browser" aria-label="Theme">
+          <div class="setlist"><div class="srow" id="theme-row" data-search="theme light dark follow system appearance browser"><div class="srow-text"><h3 class="srow-label">Theme</h3><p class="srow-help">Light or dark for this browser. Follow system uses your device setting. Remembered in this browser only.</p></div>
             <div class="seg wide" role="group" aria-label="Theme">
               <button id="theme-set-system" type="button" data-theme-choice="system" aria-pressed="false">Follow system</button>
               <button id="theme-set-light" type="button" data-theme-choice="light" aria-pressed="false">Light</button>

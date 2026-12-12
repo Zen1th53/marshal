@@ -341,6 +341,18 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		return "", ErrManualStageRequiresOwner
 	}
+	if paused, err := s.checkGoalWallTime(ctx, runID); err != nil || paused {
+		if err != nil {
+			return "", err
+		}
+		return "", errors.New(marshal.SafetyPauseReason(marshal.CodeWallTime))
+	}
+	if isExtremeBuild && run.GoalWallStarted.IsZero() && goalWallActive(run.State) {
+		run, rev, err = s.load(ctx, runID)
+		if err != nil {
+			return "", err
+		}
+	}
 	p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
 	if err != nil {
 		return "", err
@@ -379,7 +391,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				deadline = started.Add(s.manualBuildLimit(ctx))
 			}
 			wall := &manualBuildWall{}
-			if taskIndex(run, taskID) >= 0 && (stage == "build" || marshal.ManualSafeguardsOptional) {
+			if !run.BudgetContinued && taskIndex(run, taskID) >= 0 && (stage == "build" || marshal.ManualSafeguardsOptional) {
 				wall.started = started
 				budget := marshal.Budget{WallTime: run.Budget.WallTime}
 				if standaloneManualRun(run) {
@@ -881,17 +893,39 @@ func (s *MarshalService) buildManualHandIn(ctx context.Context, writer *runWrite
 	}
 	s.markDispatchLive(runID, []MarshalDispatch{d})
 	defer s.clearDispatchLive(runID, taskID)
-	if standaloneManualRun(*run) && d.Handle != nil && d.Handle.Done() != nil {
+	if (isExtremeBuild || standaloneManualRun(*run)) && d.Handle != nil && d.Handle.Done() != nil {
 		// Only the wait for the worker happens outside the run's
 		// writer: meanwhile another task of the run builds, merges, is
 		// edited, reassigned or dropped. The hand-in is collected under
 		// the writer again, against the run as it is then.
-		writer.mu.Unlock()
-		select {
-		case <-d.Handle.Done():
-		case <-ctx.Done():
+		for {
+			timer, wall := s.goalWallTimer(ctx, runID)
+			writer.mu.Unlock()
+			select {
+			case <-d.Handle.Done():
+			case <-ctx.Done():
+			case <-wall:
+				writer.mu.Lock()
+				_, pauseErr := s.checkGoalWallTime(ctx, runID)
+				if pauseErr == nil {
+					continue
+				}
+				// Preserve collection even if writing the pause failed.
+				if s.RecordActivity != nil {
+					s.RecordActivity("Could not save goal wall-time pause: " + RedactApprovalText(pauseErr.Error()))
+				}
+				writer.mu.Unlock()
+				select {
+				case <-d.Handle.Done():
+				case <-ctx.Done():
+				}
+			}
+			if timer != nil {
+				timer.Stop()
+			}
+			writer.mu.Lock()
+			break
 		}
-		writer.mu.Lock()
 		if current, _, err := s.load(context.WithoutCancel(ctx), runID); err == nil {
 			*run = current
 		}
@@ -964,13 +998,13 @@ func manualBuildStageName(stage string) bool {
 	return stage == "build" || stage == "build.skip-tests"
 }
 
-// ManualStopKey names the Board key that stops a running Manual build.
-const ManualStopKey = "Shift+X"
+// ManualStopKey names the Board shortcut for Stop.
+const ManualStopKey = "Ctrl+X twice"
 
 // manualTaskBuilding refuses a step that needs a task a worker is building
 // now, and names the way to stop that build.
 func manualTaskBuilding(taskID, then string) error {
-	return fmt.Errorf("task %s is being built by a worker now. Wait for its build to end, or stop it (select it on the Board and press %s, or type /marshal stop %s), then %s", taskID, ManualStopKey, taskID, then)
+	return fmt.Errorf("task %s is being built by a worker now. Wait for the build to end, or use Stop (%s on the Board), then %s", taskID, ManualStopKey, then)
 }
 
 // A task save takes the run's writer between the short saves of the steps

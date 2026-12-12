@@ -32,9 +32,12 @@ func (s *MarshalService) pauseVerificationFailure(ctx context.Context, runID str
 	}
 	machine := "verification stopped: " + cause.Error()
 	pause := marshal.Pause{Reason: machine,
-		Resolutions: []string{"inspect the retained verification error and artifacts; resolve the reported cause, then /marshal resume to rerun verification; if historical Process05 proof is missing, create and approve a new plan and use /marshal use-plan"}, ResumeState: marshal.Verifying, Code: marshal.CodeVerificationStopped, Action: marshal.PauseResume}
+		Resolutions: []string{"inspect the retained verification error and artifacts; resolve the reported cause, then continue to rerun verification; if historical Process05 proof is missing, create and approve a new plan and use /marshal use-plan"}, ResumeState: marshal.Verifying, Code: marshal.CodeVerificationStopped, Action: marshal.PauseResume}
 	data := map[string]any{"reason": machine, "role": "verification"}
-	if limit, ok := model.LimitOf(cause); ok {
+	if errors.Is(cause, errRepositoryVerificationTimeout) {
+		pause = safetyPause(marshal.CodeVerificationTimeout, "", machine, marshal.Verifying)
+		data["summary"], data["code"] = pause.Reason, pause.Code
+	} else if limit, ok := model.LimitOf(cause); ok {
 		// The same input would not fit again: the pause names the cap and
 		// the split that lets the check run, never a plain retry.
 		pause = limitPause(limit, machine)
@@ -119,6 +122,9 @@ func plainContextVerificationStop(cause error) (reason, next string, ok bool) {
 }
 
 func pauseMarshal(run *marshal.Run, p marshal.Pause) {
+	if isExtremeBuild && deferPauseDuringSafetyDecision(run, p) {
+		return
+	}
 	run.State = marshal.AwaitingUser
 	run.Pause = &p
 }
@@ -213,6 +219,9 @@ func pauseMarshalBudget(run *marshal.Run, result marshal.BudgetResult) {
 	if len(result.PlanExceeded) > 0 {
 		reasons = append(reasons, "plan budget exceeded: "+strings.Join(result.PlanExceeded, ", "))
 	}
+	if len(result.TaskExceeded) > 0 && isExtremeBuild {
+		reasons = append(reasons, "task budget exceeded: "+strings.Join(result.TaskExceeded, ", "))
+	}
 	var unknown []string
 	for _, name := range result.Unknown {
 		if (name == "tokens" && (run.Budget.Tokens.Task > 0 || run.Budget.Tokens.Plan > 0)) || (name == "money" && (run.Budget.Money.Task > 0 || run.Budget.Money.Plan > 0)) {
@@ -221,6 +230,12 @@ func pauseMarshalBudget(run *marshal.Run, result marshal.BudgetResult) {
 	}
 	if len(unknown) > 0 {
 		reasons = append(reasons, "configured budget cannot be evaluated; usage unknown: "+strings.Join(unknown, ", "))
+	}
+	if isExtremeBuild {
+		if run.State != marshal.AwaitingUser {
+			pauseMarshal(run, safetyPause(marshal.CodeBudget, "", strings.Join(reasons, "; "), run.State))
+		}
+		return
 	}
 	pauseMarshal(run, marshal.Pause{Reason: strings.Join(reasons, "; "), Resolutions: []string{"start a new run with updated budget settings; settings do not change this run"}, Code: marshal.CodeBudget, Action: marshal.PauseResume})
 }
@@ -316,7 +331,7 @@ func (s *MarshalService) pauseStageFailure(ctx context.Context, runID, stage str
 	if unfinishedMarshalOperation(run) != nil {
 		return cause
 	}
-	pause := marshal.Pause{ResumeState: run.State, Action: marshal.PauseResume, Detail: boundedRedacted(stage+": "+cause.Error(), runNoticeDetailLimit), Resolutions: []string{"Press Enter to try again (/marshal resume). The task's attempt is kept."}}
+	pause := marshal.Pause{ResumeState: run.State, Action: marshal.PauseResume, Detail: boundedRedacted(stage+": "+cause.Error(), runNoticeDetailLimit), Resolutions: []string{"Press Enter to try again. The task's attempt is kept."}}
 	limit, limited := model.LimitOf(cause)
 	switch {
 	case limited:
@@ -514,7 +529,7 @@ func (s *MarshalService) noteResumeFailure(ctx context.Context, runID string, ca
 	if err != nil {
 		return
 	}
-	n := RunNotice{RunID: runID, State: RunNoticeResumeFailed, Code: "resume_failed", Summary: boundedRedacted("Resume did not go through: "+cause.Error(), 500), Next: "Resolve the reported cause, then press Enter to resume (/marshal resume)."}
+	n := RunNotice{RunID: runID, State: RunNoticeResumeFailed, Code: "resume_failed", Summary: boundedRedacted("Resume did not go through: "+cause.Error(), 500), Next: "Resolve the reported cause, then type continue."}
 	anchor := string(run.State)
 	if run.Pause != nil {
 		n.TaskID, n.Code = run.Pause.TaskID, run.Pause.Code

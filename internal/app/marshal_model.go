@@ -1025,7 +1025,7 @@ const marshalRoleTurnTimeoutEnv = "MARSHAL_ROLE_TURN_TIMEOUT"
 
 // ErrMarshalTurnTimeout marks a Marshal role turn the runtime stopped because
 // the provider did not answer in time. Nothing was decided, so the run stops
-// with the task where it was and /marshal resume repeats the turn.
+// with the task where it was and continue repeats the turn.
 var ErrMarshalTurnTimeout = errors.New("Marshal turn timed out")
 
 // errMarshalTurnDeadline is the cancellation cause of the turn's own bound,
@@ -1071,7 +1071,7 @@ func manualBuildLimitFor(settings marshal.Settings) time.Duration {
 }
 
 func marshalTurnTimeoutError(timeout time.Duration, err error) error {
-	return fmt.Errorf("%w after %s; the provider was stopped and nothing was decided; /marshal resume to retry the turn (set %s to change the limit): %w", ErrMarshalTurnTimeout, timeout, marshalRoleTurnTimeoutEnv, err)
+	return fmt.Errorf("%w after %s; the provider was stopped and nothing was decided; continue to retry the turn (set %s to change the limit): %w", ErrMarshalTurnTimeout, timeout, marshalRoleTurnTimeoutEnv, err)
 }
 
 // marshalTurnError names a failed model turn with the provider's own output.

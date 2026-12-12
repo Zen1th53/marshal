@@ -15,11 +15,11 @@ type RunControlResult struct {
 	Executing bool
 }
 
-// ControlRun records pause, resume or cancel on the exact run version the
+// ControlRun records pause, interrupt, resume or cancel on the exact run version the
 // operator saw. The execution loop re-reads the run at every task boundary
 // and stops dispatching once it is no longer RUNNING, so pause and cancel
 // take effect there; resume validates the goal binding again before the run
-// may dispatch. It never kills a process itself.
+// may dispatch. Interrupt also cancels the active turn's supervised context.
 func (e *Engine) ControlRun(ctx context.Context, runID, operation string, expectedVersion int64) (RunControlResult, error) {
 	e.operationMu.Lock()
 	defer e.operationMu.Unlock()
@@ -40,9 +40,41 @@ func (e *Engine) controlRunLocked(ctx context.Context, runID, operation string, 
 	switch operation {
 	case "pause":
 		err = run.Pause(now)
+	case "interrupt":
+		if run.State != RunRunning {
+			return RunControlResult{}, ErrRunConflict
+		}
+		err = run.Pause(now)
+		run.StoppedByOperator = true
 	case "resume":
+		stopped := run.StoppedByOperator
+		if run.StoppedByOperator {
+			if _, active := e.activeRuns[runID]; active || e.taskLanesExecuting(runID) {
+				return RunControlResult{}, fmt.Errorf("%w: workers are still stopping", ErrRunConflict)
+			}
+		}
 		if err = e.ValidateRunGoal(ctx, run); err == nil {
 			err = run.Resume(now)
+		}
+		if err == nil && stopped {
+			for id, task := range run.Tasks {
+				// Stop may have won the final CAS before the worker
+				// recorded its interruption. Preserve native approval
+				// bindings and make only the interrupted task ready again.
+				if task.State == TaskRunning && task.NativeTurn == nil {
+					task.State, task.StartedAt, task.LeaseID = TaskPending, nil, ""
+					if run.Delivery == DeliveryPreserveBranch && task.CanonicalTaskID != "" {
+						task.InterruptedAttempt = task.Attempts
+					}
+					run.Tasks[id] = task
+				}
+			}
+			if run.ParentRunID != "" && !workComplete(run) {
+				// The Marshal reopens this exact lane before starting
+				// its bound task. Ready keeps it distinct from an
+				// orphaned running lane.
+				run.State, run.CurrentPhase = RunReady, PhaseScheduling
+			}
 		}
 	case "cancel":
 		if run.State.IsTerminal() {
@@ -58,6 +90,9 @@ func (e *Engine) controlRunLocked(ctx context.Context, runID, operation string, 
 	}
 	if err := e.persistRun(ctx, &run); err != nil {
 		return RunControlResult{}, err
+	}
+	if operation == "interrupt" {
+		e.interruptTurnLocked(runID)
 	}
 	if err := e.controlTaskLanes(ctx, run, operation); err != nil {
 		// operationMu is held here: read the executors directly, as below,
@@ -123,7 +158,7 @@ func (e *Engine) SettleCompletedRun(ctx context.Context, runID string) (bool, er
 	if err != nil {
 		return false, err
 	}
-	if (run.State != RunPaused && run.State != RunRunning) || !workComplete(run) {
+	if run.StoppedByOperator || (run.State != RunPaused && run.State != RunRunning) || !workComplete(run) {
 		return false, nil
 	}
 	if run.State == RunPaused {

@@ -43,14 +43,12 @@ type permissionState struct {
 	planApprovalPending    bool
 	planApprovalRunID      string
 	planApprovalOccurrence string
-	// hostCapLive holds the lane-cap requests host-watch still stands
-	// behind; an accepted one is applied only while it is here.
-	hostCapLive map[string]bool
 	// askLedger tracks durable ask records, receipts and legacy file adoptions.
 	askLedger *askLedgerState
 }
 
 func (w *Workspace) queuePermission(req permission.Request) {
+	req = app.PrepareReadPermission(req)
 	if w.executionHost != nil {
 		if err := w.executionHost.QueuePermission(req); err != nil {
 			w.RecordActivity("Proposal admission failed: " + err.Error())
@@ -61,6 +59,11 @@ func (w *Workspace) queuePermission(req permission.Request) {
 }
 
 func (w *Workspace) queuePermissionChecked(req permission.Request) error {
+	// The runtime publishes verified delivery cards directly and owns their lifetime.
+	if req.Kind == permission.OwnerDeliveryKind {
+		return nil
+	}
+	req = app.PrepareReadPermission(req)
 	if w.executionHost != nil {
 		var settled bool
 		var err error
@@ -155,10 +158,9 @@ func (w *Workspace) permissionBusy() bool {
 	return false
 }
 func (w *Workspace) runPermissionQueue(ctx context.Context) {
-	// Collect requests arising in the same poll into one review list.
+	// Keep the existing automatic authority routing ahead of owner decisions.
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
-	deadlines := map[string]time.Time{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -168,17 +170,30 @@ func (w *Workspace) runPermissionQueue(ctx context.Context) {
 		batch := w.permissions.queue.Take(false)
 		if len(batch) == 0 {
 			w.permissions.mu.Lock()
-			if w.permissions.queue.Empty() {
+			empty := w.permissions.queue.Empty()
+			if empty {
 				w.permissions.running = false
-				w.permissions.mu.Unlock()
-				return
 			}
 			w.permissions.mu.Unlock()
+			if empty {
+				return
+			}
 			continue
 		}
-		var live []permission.Request
 		w.registerPrivateProcess05Questions(ctx, batch)
 		for _, req := range batch {
+			if req.ReadOncePath != "" {
+				w.permissions.mu.Lock()
+				pending := w.permissions.outstanding[req.Key()]
+				w.permissions.mu.Unlock()
+				if !pending {
+					continue
+				}
+				if req.ReadOnceExpired(time.Now()) {
+					_ = w.decidePermission(ctx, req, false, "operator read timeout")
+					continue
+				}
+			}
 			if w.routeBuildPermission(ctx, req) {
 				continue
 			}
@@ -188,109 +203,22 @@ func (w *Workspace) runPermissionQueue(ctx context.Context) {
 				w.permissions.mu.Unlock()
 				continue
 			}
-			if w.boardVisible() {
-				w.permissions.mu.Lock()
-				w.permissions.inbox = append(w.permissions.inbox, req)
-				w.permissions.mu.Unlock()
-				w.requestRepaint()
-				continue
-			}
-			if deadline, ok := deadlines[req.Key()]; ok && !time.Now().Before(deadline) {
-				_ = w.decidePermission(ctx, req, false, "operator popup")
-				delete(deadlines, req.Key())
-				continue
-			}
-			if w.permissionPopupTarget(ctx, []permission.Request{req}) == "" {
-				w.permissions.queue.Add(req)
-				continue
-			}
 			if req.Kind == "network" && w.runtime != nil && !w.runtime.EgressRequestPending(req.RunID, req.Object) {
 				_ = w.decidePermission(ctx, req, false, "expired run request")
 				continue
 			}
-			live = append(live, req)
-		}
-		batch, review := partitionPermissionBatch(live)
-		for _, req := range review {
 			w.permissions.mu.Lock()
-			delete(w.permissions.outstanding, req.Key())
+			added := req.ReadOncePath == "" || !slices.ContainsFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == req.Key() })
+			if added {
+				w.permissions.inbox = append(w.permissions.inbox, req)
+			}
+			if req.ReadOncePath != "" {
+				w.permissions.queue.Add(req)
+			}
 			w.permissions.mu.Unlock()
-		}
-		if len(review) > 0 {
-			w.runCommand(ctx, "/memory review")
-		}
-		if len(batch) == 0 {
-			continue
-		}
-		// Keep human proposals separate from shorter-lived worker requests.
-		var deferred []permission.Request
-		batch, deferred = partitionPermissionTimeout(batch)
-		for _, req := range deferred {
-			w.permissions.queue.Add(req)
-		}
-		// Every popup decision covers only the visible items. Keep overflow queued.
-		if len(batch) > permission.MaxPopupItems {
-			for _, req := range batch[permission.MaxPopupItems:] {
-				w.permissions.queue.Add(req)
+			if added {
+				w.requestRepaint()
 			}
-			batch = batch[:permission.MaxPopupItems]
-		}
-		target := w.permissionPopupTarget(ctx, batch)
-		if target == "" {
-			for _, req := range batch {
-				w.permissions.queue.Add(req)
-			}
-			continue
-		}
-		if count := permission.PopupCapacity(ctx, target, batch); count < len(batch) {
-			for _, req := range batch[count:] {
-				w.permissions.queue.Add(req)
-			}
-			batch = batch[:count]
-		}
-		text, _ := permission.Render(batch)
-		w.RecordActivity(text)
-		deadline := time.Now().Add(permissionPopupTimeout(batch))
-		for _, req := range batch {
-			if saved, ok := deadlines[req.Key()]; ok && saved.Before(deadline) {
-				deadline = saved
-			}
-		}
-		for _, req := range batch {
-			deadlines[req.Key()] = deadline
-		}
-		remaining := time.Until(deadline)
-		answer := permission.PopupDismissed
-		var popupErr error
-		if remaining > 0 {
-			answer, popupErr = permission.ReadPopupDecision(ctx, target, batch, remaining)
-		}
-		var navigation *permission.Navigation
-		if errors.As(popupErr, &navigation) {
-			for _, req := range batch {
-				w.permissions.queue.Add(req)
-			}
-			w.navigatePermissionPopup(ctx, target, navigation.Key)
-			continue
-		}
-		allow := answer == permission.PopupAllow
-		for _, req := range batch {
-			delete(deadlines, req.Key())
-			source := "operator popup"
-			if answer == permission.PopupDeny {
-				source = credentialDenySource(req, source)
-			}
-			if err := w.decidePermission(ctx, req, allow, source); err != nil {
-				w.mu.Lock()
-				w.state.LastOutput = "Permission decision failed: " + err.Error()
-				w.mu.Unlock()
-				w.addNote("Permission decision failed: "+err.Error(), true)
-			}
-			decision := "denied"
-			if allow {
-				decision = "allowed"
-			}
-			w.RecordActivity("Permission request resolved: " + req.Object + " — " + decision)
 		}
 	}
 }
@@ -317,15 +245,28 @@ func (w *Workspace) pendingInboxRequests() []permission.Request {
 	w.permissions.mu.Unlock()
 	var requests []permission.Request
 	if w.executionHost != nil {
-		requests = w.executionHost.PendingPermissions()
+		for _, req := range w.executionHost.PendingPermissions() {
+			// The default edition first routes ordinary requests through
+			// runtime authority. An owner-bound request can appear immediately.
+			if !editionExtreme || req.OwnerConfirmation {
+				requests = append(requests, req)
+			}
+		}
 	} else if w.runtime != nil {
 		requests = w.runtime.PendingOwnerDeliveries()
 	}
 	seen := make(map[string]bool, len(requests)+len(local))
+	settingRaises := make(map[string]bool)
 	for _, req := range requests {
 		seen[req.Key()] = true
+		if req.IsSettingRaise() && req.ProposalID != "" {
+			settingRaises[req.ProposalID] = true
+		}
 	}
 	for _, req := range local {
+		if req.IsSettingProposal() && settingRaises[req.ProposalID] {
+			continue
+		}
 		if w.executionHost != nil && w.executionHost.ProposalDecisionDelivered(req) {
 			continue
 		}
@@ -343,8 +284,9 @@ func (w *Workspace) boardInbox() []boardmodel.InboxItem {
 	inactive := w.permissions.inactiveApprovals
 	w.permissions.mu.Unlock()
 	items := make([]boardmodel.InboxItem, 0, len(requests))
+	now := time.Now()
 	for _, req := range requests {
-		if inactive[req.Key()] {
+		if inactive[req.Key()] || req.ReadOnceExpired(now) {
 			continue
 		}
 		items = append(items, boardmodel.NewInboxItem(req))
@@ -406,6 +348,10 @@ func inboxBlastRank(scope string) int {
 }
 
 func (w *Workspace) decideInbox(ctx context.Context, d inbox.Decision) error {
+	return w.decideBoundInbox(ctx, d, nil)
+}
+
+func (w *Workspace) decideBoundInbox(ctx context.Context, d inbox.Decision, expected *permission.Request) error {
 	var req permission.Request
 	found := false
 	for _, pending := range w.pendingInboxRequests() {
@@ -414,7 +360,7 @@ func (w *Workspace) decideInbox(ctx context.Context, d inbox.Decision) error {
 			break
 		}
 	}
-	if !found {
+	if !found || expected != nil && req != *expected {
 		return fmt.Errorf("permission request is no longer pending")
 	}
 	item := boardmodel.NewInboxItem(req)
@@ -440,6 +386,13 @@ func (w *Workspace) decideInbox(ctx context.Context, d inbox.Decision) error {
 	}
 	if err := w.decidePermission(ctx, req, d.Allow, source); err != nil {
 		return err
+	}
+	if req.Kind == "marshal-command" && strings.HasPrefix(req.Object, "/marshal approve-task ") && w.runtime != nil {
+		if panel := w.marshalPanel(); panel != nil && panel.RunID == req.RunID {
+			if service := w.runtime.Marshal(); service != nil {
+				w.refreshBoardWaits(service, panel)
+			}
+		}
 	}
 	w.permissions.mu.Lock()
 	w.permissions.inbox = slices.DeleteFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == req.Key() })
@@ -475,6 +428,13 @@ func partitionPermissionBatch(batch []permission.Request) (popup, review []permi
 }
 
 func (w *Workspace) decidePermission(ctx context.Context, req permission.Request, allow bool, source string) (err error) {
+	if req.ReadOnceExpired(time.Now()) {
+		allow = false
+		source = "operator read timeout"
+	}
+	if req.IsSettingRaise() && !strings.HasPrefix(source, "operator inbox;") {
+		return errors.New("only the owner can answer the setting raise card")
+	}
 	if handled, hostErr := w.decideHostReadProposal(ctx, req, allow, source); handled {
 		if hostErr == nil || w.executionHost.ProposalDecisionDelivered(req) {
 			w.permissions.mu.Lock()
@@ -503,7 +463,21 @@ func (w *Workspace) decidePermission(ctx context.Context, req permission.Request
 			delete(w.permissions.runProposals, req.Key())
 		}
 		delete(w.permissions.outstanding, req.Key())
+		if req.IsSettingRaise() || req.ReadOncePath != "" {
+			w.permissions.inbox = slices.DeleteFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == req.Key() })
+		}
 		w.permissions.mu.Unlock()
+		if !allow && req.OwnerConfirmation && req.Kind == "marshal-command" && req.Object == "/marshal amend approve" &&
+			strings.HasPrefix(source, "operator") && !strings.Contains(source, "timeout") {
+			// The owner declined the major amendment on its card: it is dropped
+			// and the approved plan stays, as /marshal amend deny does.
+			if _, denyErr := w.marshalAmendDeny(); denyErr != nil {
+				w.RecordActivity("The plan change was declined, but could not be dropped yet: " + denyErr.Error())
+			}
+		}
+		if req.ReadOncePath != "" {
+			w.requestRepaint()
+		}
 		if req.SourceLaunch == "" && (req.ProposalID != "" || req.Kind == "memory") && w.store != nil {
 			outcome := "declined"
 			if allow {
@@ -552,7 +526,7 @@ func (w *Workspace) decidePermission(ctx context.Context, req permission.Request
 				return err
 			}
 			_ = w.answerNativeChatAsk(ctx, req, false, refusalSource+"; reason="+boundary.Reason)
-			return proposalAuthRefusal(errors.New(boundary.Reason), "/marshal settings execution-rights")
+			return proposalAuthRefusal(errors.New(boundary.Reason), "/marshal status")
 		}
 	}
 	if err := a.runtime.CommandPermission(ctx, req, allow, source); err != nil {
@@ -709,6 +683,9 @@ func (h *CommandHandler) handlePermission(ctx context.Context, args []string) (s
 		}
 		return credentialRevocationMessage(req.Object, state), nil
 	}
+	if len(args) >= 2 && args[0] == "allow" {
+		args = append([]string{"read"}, args...)
+	}
 	if len(args) < 3 || args[0] != "read" || (args[1] != "allow" && args[1] != "deny" && args[1] != "revoke" && args[1] != "list") {
 		return "Usage: /permission read <allow|deny|revoke|list> <exact absolute folder> | /permission credential <request|revoke|status> <codex|claude|opencode" + privateCredentialProviderHelp() + ">", nil
 	}
@@ -746,7 +723,10 @@ func (h *CommandHandler) handlePermission(ctx context.Context, args []string) (s
 		return "Read decision revoked: " + folder, nil
 	}
 	req := permission.Request{Kind: "read", Object: folder, Scope: "this project, until revoked, read-only", Who: "operator", Reason: "operator read decision"}
-	if err := h.ws.decidePermission(ctx, req, args[1] == "allow", "operator command"); err != nil {
+	if isAutomaticProposalContext(ctx) {
+		return "", errors.New("read decisions require the owner")
+	}
+	if err := h.ws.decidePermission(ctx, req, args[1] == "allow", app.OwnerTypedReadSource); err != nil {
 		return "", err
 	}
 	return "Read decision recorded: " + req.Object, nil
@@ -770,6 +750,9 @@ func (h *CommandHandler) handleContinue(ctx context.Context, args []string) (str
 		h.ws.permissions.continuations[folder] = args[0]
 		h.ws.permissions.mu.Unlock()
 		h.ws.queuePermission(permission.Request{Kind: "read", Object: folder, Scope: "this project, until revoked, read-only", Who: "Marshal", Reason: "Continue earlier " + args[0] + " work in this project"})
+		if app.CredentialReadPath(folder) {
+			return "Credential read queued for your decision. Timeout denies the read.", nil
+		}
 		return "Read request queued. After allowing it, project-scoped earlier work is delivered to the Marshal inbox automatically. Enter, Escape and timeout deny.", nil
 	}
 	return h.ws.continueEarlierWork(ctx, args[0], folder)
@@ -978,7 +961,7 @@ func partitionPermissionTimeout(batch []permission.Request) (popup, deferred []p
 	}
 	duration := permissionPopupTimeout(batch[:1])
 	for _, req := range batch {
-		if permissionPopupTimeout([]permission.Request{req}) == duration {
+		if len(popup) == 0 || (batch[0].ReadOncePath == "" && req.ReadOncePath == "" && permissionPopupTimeout([]permission.Request{req}) == duration) {
 			popup = append(popup, req)
 		} else {
 			deferred = append(deferred, req)

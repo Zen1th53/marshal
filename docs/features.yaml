@@ -138,23 +138,6 @@ features:
         kind: control
 
   # ---- Web Board features ---------------------------------------------------
-  - id: F01
-    status: unknown
-    name: Session supervision label
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/tui/statusline.go
-    tests:
-      - internal/tui.TestModeLabelManualAndAuto
-    docs:
-      - docs/configuration.md#session-label
-    web: []
-    tui:
-      - routeOrCommand: /mode
-        anchor: 'case "/mode":'
-        kind: control
-
   - id: execution-mode-display
     status: unknown
     name: Building and reviewing counts on both Boards
@@ -301,24 +284,6 @@ features:
     web: []
     tui: []
 
-  - id: F07
-    status: unknown
-    name: Task instruction control mode (free or strict)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_marshal.go
-      - internal/marshal/domain.go
-      - internal/app/marshal_service.go
-    tests:
-      - internal/marshal.TestRunTaskControl
-    docs:
-      - docs/configuration.md
-    web: []
-    tui:
-      - routeOrCommand: /marshal settings control
-        anchor: 'settingscatalog.Apply('
-        kind: control
-
   - id: F08
     status: unknown
     name: Task and close acceptance mode (marshal, marshal-then-user, user)
@@ -341,46 +306,6 @@ features:
         anchor: 'settingscatalog.Apply('
         kind: control
 
-  - id: F09
-    status: unknown
-    name: Marshal chat execution rights (none, read-only, small-tasks)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_marshal.go
-      - internal/tui/marshal_confine.go
-      - internal/marshal/domain.go
-      - internal/workerlaunch/codex.go
-    tests:
-      - internal/marshal.TestSettingsDefaultsAndEnums
-      - internal/tui.TestReadOnlyMarshalCannotCommitFromChat
-      - internal/tui.TestUnsupportedConfinementFallsBackToToolOnly
-      - internal/workerlaunch.TestDarwinCodexUsesMarshalProfile
-    docs:
-      - docs/configuration.md
-    web: []
-    tui:
-      - routeOrCommand: /marshal settings execution-rights
-        anchor: 'settingscatalog.Apply('
-        kind: control
-
-  - id: F10
-    status: unknown
-    name: Task rework limit before reassignment or escalation
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_marshal.go
-      - internal/marshal/domain.go
-      - internal/app/marshal_lifecycle.go
-    tests:
-      - internal/marshal.TestReworkPolicy
-    docs:
-      - docs/configuration.md
-    web: []
-    tui:
-      - routeOrCommand: /marshal settings rework-limit
-        anchor: 'settingscatalog.Apply('
-        kind: control
-
   - id: F11
     status: unknown
     name: Provider quota windows and dispatch eligibility
@@ -398,6 +323,8 @@ features:
       - internal/webboard/frame.go
       - internal/tui/provider_view.go
       - internal/tui/board_vitals.go
+      - internal/app/limit_recovery_extreme.go
+      - internal/app/limit_recovery_default.go
     tests:
       - internal/webboard.TestEncodeLimits
       - internal/webboard.TestProviderLimitsTickBetweenFrames
@@ -443,61 +370,6 @@ features:
         anchor: 'What: "providers: harness health"'
         kind: view
 
-  - id: F12
-    status: unknown
-    name: Global worker concurrency cap across providers
-    editions: [default]
-    sources:
-      - internal/tui/settings_extreme.go
-      - internal/webboard/page/app.js
-      - internal/tui/boardv2_flow.go
-      - internal/marshal/settings_concurrency_extreme.go
-    tests:
-      - internal/tui.TestExtremeSettingsApplyAndFormat
-      - internal/marshal.TestExtremeConcurrencySettingsRoundTripAndValidation
-    docs:
-      - docs/configuration.md
-    web:
-      - routeOrCommand: "#team"
-        anchor: 'kv(dl, "Lane caps"'
-        kind: view
-    tui:
-      - routeOrCommand: /marshal settings global-cap
-        anchor: 'settingscatalog.Apply('
-        kind: control
-
-  - id: F13
-    status: unknown
-    name: Provider failover order on quota exhaustion
-    editions: [default]
-    sources:
-      - internal/tui/failover_extreme.go
-      - internal/webboard/page/app.js
-      - internal/tui/boardv2_collect_marshal.go
-      - internal/marshal/failover_settings_extreme.go
-      - internal/app/task_dispatch.go
-      - internal/app/failover_common.go
-      - internal/app/marshal_process05_failover_extreme.go
-      - internal/marshal/driver/native.go
-      - internal/opencodecli/stream.go
-    tests:
-      - internal/marshal.TestExtremeFailoverSettingsRoundTrip
-      - internal/app.TestProcess05OpenCodeExitZeroProviderFailure
-      - internal/app.TestProcess05OpenCodeStderrOnlyFailureKeepsClassification
-      - internal/app.TestNativeOpenCodeExitZeroProviderFailure
-      - internal/app.TestOpenCodeStructuredAdapterCooldown
-      - internal/opencodecli.TestLegacyStreamErrorRetryHeaders
-    docs:
-      - docs/configuration.md
-    web:
-      - routeOrCommand: "#team"
-        anchor: 'f.ready.defaults.forEach(function (d) { kv(dl, cap(d.name), d.value); });'
-        kind: view
-    tui:
-      - routeOrCommand: /marshal settings failover-order
-        anchor: 'func handleFailoverSetting('
-        kind: control
-
   - id: F14
     status: unknown
     name: Task and plan wall-time ceilings
@@ -523,7 +395,7 @@ features:
 
   - id: F15
     status: unknown
-    name: Host thermal guard and lane cap reduction request
+    name: Host thermal guard that lowers the workers Marshal starts by itself
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
@@ -590,9 +462,10 @@ features:
 
   - id: F18
     status: unknown
-    name: Pending approvals inbox, age and decision controls
+    name: From you approval cards and approval history
     editions: [default, governed]
     sources:
+      - internal/tui/board_home.go
       - internal/tui/commands.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_cards_decision.go
@@ -603,17 +476,11 @@ features:
       - docs/board-and-keys.md
     web:
       - routeOrCommand: "#home"
-        anchor: 'inbox: "a request waiting in the inbox"'
+        anchor: 'function fromYouCard(d)'
         kind: control
-      - routeOrCommand: "#home"
-        anchor: 'function renderInbox(f)'
-        kind: view
     tui:
-      - routeOrCommand: /approvals
-        anchor: 'case "/approvals":'
-        kind: view
-      - routeOrCommand: /approve
-        anchor: 'case "/approve":'
+      - routeOrCommand: Home → From you
+        anchor: 'v.homeLines("From you", d.Title'
         kind: control
 
   - id: F19
@@ -624,10 +491,14 @@ features:
       - internal/tui/board_home.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_cards_paused.go
+      - internal/tui/board_stop.go
+      - internal/app/limit_recovery_extreme.go
+      - internal/app/limit_recovery_default.go
     tests:
       - internal/webboard.TestActRunsNamedPauseAction
     docs:
       - docs/board-and-keys.md
+      - docs/configuration.md
     web:
       - routeOrCommand: "#home"
         anchor: 'setText("card-summary", [p.cause, p.resets].filter(Boolean).join(" · "));'
@@ -635,35 +506,6 @@ features:
     tui:
       - routeOrCommand: y
         anchor: 'if !w.handleV2CardKey(KeyEvent{Type: KeyEnter})'
-        kind: control
-
-  - id: F20
-    status: unknown
-    name: Memory review queue, owner confirm queue, candidate decisions and retention view
-    editions: [default, governed]
-    sources:
-      - internal/tui/board_keymap.go
-      - internal/tui/memory_view.go
-      - internal/tui/memory_view_live.go
-      - internal/tui/memory_review_extreme.go
-    tests:
-      - internal/app.TestOperatorMemoryReadCannotBeForgedTransferredOrExpired
-      - internal/tui.TestMemoryViewConfirmQueue
-      - internal/tui.TestMemoryViewConfirmScrollsTheWholeRecord
-      - internal/tui.TestMemoryViewListsConfirmedMemory
-      - internal/tui.TestMemoryViewFooterOffersRejectOnlyForCandidates
-      - internal/tui.TestMemoryConfirmOverlaySaysNotesDoNotBindWorkers
-      - internal/store.TestMemoryOverviewConfirmQueue
-    docs:
-      - docs/board-and-keys.md
-      - docs/memory-and-mcp.md
-    web: []
-    tui:
-      - routeOrCommand: "3"
-        anchor: 'What: "memory: review queue"'
-        kind: view
-      - routeOrCommand: a
-        anchor: 'What: "memory: a keep/confirm, r reject candidates only, i evidence"'
         kind: control
 
   - id: memory-owner-confirm
@@ -740,16 +582,33 @@ features:
 
   - id: web-memory-tab
     status: unknown
-    name: Web Board Memory tab with categories, search, record detail and previewed memory actions
+    name: The one Memory tab (Web Board) and its terminal twin, the Memory view (key 3, /memory), with categories, search, record detail, review queue and previewed memory actions
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
+      - internal/tui/commands.go
+      - internal/tui/commands_expanded.go
+      - internal/tui/memory_view.go
+      - internal/tui/memory_view_live.go
+      - internal/tui/memory_review_extreme.go
       - internal/tui/webboard_memory.go
+      - internal/cli/memory_cli.go
       - internal/webboard/memory.go
       - internal/webboard/page/app.js
       - internal/webboard/page/index.html
       - internal/store/web_settings.go
     tests:
+      - internal/app.TestOperatorMemoryReadCannotBeForgedTransferredOrExpired
+      - internal/tui.TestMemoryViewConfirmQueue
+      - internal/tui.TestMemoryViewConfirmScrollsTheWholeRecord
+      - internal/tui.TestMemoryViewListsConfirmedMemory
+      - internal/tui.TestMemoryViewFooterOffersRejectOnlyForCandidates
+      - internal/tui.TestMemoryConfirmOverlaySaysNotesDoNotBindWorkers
+      - internal/store.TestMemoryOverviewConfirmQueue
+      - internal/cli.TestMemoryListOmitsTombstonedUnlessRequested
+      - internal/cli.TestMemoryRememberInvalidKindListsValidKinds
+      - internal/cli.TestDocumentedMemoryRecallExample
+      - internal/cli.TestMemoryHumanOutputStripsTerminalControl
       - internal/webboard.TestMemoryListAndRecordRequireBearer
       - internal/webboard.TestMemoryEndpointsRejectBadParams
       - internal/webboard.TestMemoryCommandPayloadValidation
@@ -770,6 +629,12 @@ features:
       - routeOrCommand: "3"
         anchor: 'What: "memory: review queue"'
         kind: view
+      - routeOrCommand: /memory
+        anchor: 'ID: "view.memory"'
+        kind: view
+      - routeOrCommand: a
+        anchor: 'What: "memory: a keep/confirm, r reject candidates only, i evidence"'
+        kind: control
 
   - id: memory-briefing-project-section
     status: unknown
@@ -809,22 +674,24 @@ features:
 
   - id: F21
     status: unknown
-    name: Egress status and permission decisions
+    name: Egress status and From you permission decisions
     editions: [default, governed]
     sources:
+      - internal/tui/boardv2_cards_decision.go
       - internal/tui/commands.go
       - internal/tui/security_view_live.go
       - internal/tui/claims_extreme.go
+      - internal/webboard/page/app.js
     tests: []
     docs:
       - docs/board-and-keys.md
-    web: []
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function fromYouCard(d)'
+        kind: control
     tui:
-      - routeOrCommand: /egress status
-        anchor: 'case "/egress":'
-        kind: view
-      - routeOrCommand: /approve
-        anchor: 'case "/approve":'
+      - routeOrCommand: Home → From you
+        anchor: 'Network access for this worker run only.'
         kind: control
 
   - id: F22
@@ -868,26 +735,27 @@ features:
 
   - id: F24
     status: unknown
-    name: Earlier-session discovery and granted continuation import
+    name: Earlier-session listing and granted continuation import (advanced typed commands; no launch scan)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
       - internal/tui/session_inventory.go
       - internal/tui/launch_scan.go
     tests: []
-    docs: []
+    docs:
+      - docs/memory-and-mcp.md
     web: []
     tui:
       - routeOrCommand: /sessions
         anchor: 'case "/sessions":'
         kind: view
       - routeOrCommand: /continue
-        anchor: 'case "/continue":'
+        anchor: 'return h.handleContinue(ctx, parts[1:])'
         kind: control
 
   - id: F25
     status: unknown
-    name: Requirements card review, line editing and shared chat or Board confirmation
+    name: "Requirements card review, confirm all or type a correction, and shared chat or Board confirmation"
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
@@ -901,12 +769,15 @@ features:
       - routeOrCommand: "#home"
         anchor: '$("card-lines").appendChild(el("dt", "", l.label || l.key || ""));'
         kind: control
-    tui:
-      - routeOrCommand: y then Enter
-        anchor: 'key("y") + ", then ⏎ confirms all'
+      - routeOrCommand: "#home"
+        anchor: 'return d.choices.map(function (c) { return { key: c.key, label: cap(c.label), local: !!c.local, choice: c }; });'
         kind: control
-      - routeOrCommand: e
-        anchor: 'return w.handleRequirementsKey(event)'
+    tui:
+      - routeOrCommand: y
+        anchor: 'key("y") + " confirms all · "'
+        kind: control
+      - routeOrCommand: s
+        anchor: 'key("s") + " types a correction"'
         kind: control
 
   - id: F26
@@ -961,7 +832,7 @@ features:
   # ---- /marshal subcommands and top-level commands ---------------------------
   - id: TUI-CMD-marshal
     status: unknown
-    name: Start goal planning or display Marshal run status and usage
+    name: "Display the /marshal command reference (bare /marshal); /marshal <goal> still starts planning as an alias of /goal <sentence> and is not listed in help"
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -1003,6 +874,7 @@ features:
       - internal/workerlaunch/credential.go
       - internal/sessionmcp/codex_relay.go
       - internal/webboard/page/index.html
+      - internal/tui/chat_sentence.go
     tests:
       - internal/webboard.TestFrameMarshalSays
       - internal/chattransport.TestVersionedFixtures
@@ -1040,89 +912,6 @@ features:
         kind: control
       - routeOrCommand: /marshal chat
         anchor: 'Each task may add optional string fields'
-        kind: view
-
-  - id: TUI-CMD-marshal-architecture
-    status: unknown
-    name: Draft sourced lifecycles and build-tag editions, review compound architecture with revision styling and navigation to nested parts, and open the first supplied CLI proposal without a model for English, with draft timeout and state-folder permission errors
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_marshal.go
-      - internal/tui/marshal_architecture.go
-      - internal/app/marshal_architecture.go
-      - internal/app/architecture_build_tags.go
-      - internal/app/architecture_server.go
-      - internal/archtree/go_headers.go
-      - internal/architecturecodec/roomy.go
-      - internal/architecturereview/review.html
-      - internal/architecturereview/server.go
-      - internal/cli/architecture.go
-      - internal/architecturereview/language.go
-      - internal/auth/local.go
-      - internal/app/local_control.go
-      - internal/tui/architecture_browser_accept.go
-      - internal/tui/native_planning_context_extreme.go
-    tests:
-      - internal/auth.TestLocalPrincipalOwnerAndContext
-      - internal/tui.TestArchitecturePlanningRestoresStateFolderMode
-      - internal/app.TestMarshalArchitectureProposalPreservesStableTargets
-      - internal/app.TestMarshalArchitectureProposalIncludesSourcedLifecycle
-      - internal/projectcontext.TestContractChangesMarksLifecycleOwnerForGuardEdit
-      - internal/architecturecodec.TestRoomyCountsCollapsedBlocksAndRoutesTheirConnections
-      - internal/architecturereview.TestPageArchitectureLifecycle
-      - internal/architecturereview.TestReviewWorkspaceProjectsDeclaredLifecycle
-      - internal/architecturereview.TestHandlerRejectsHostileLayoutAndPath
-      - internal/cli.TestArchitectureServeFirstProposalWithoutProvider
-    docs:
-      - docs/troubleshooting.md
-      - docs/board-and-keys.md
-      - docs/how-it-works.md
-      - docs/architecture-workspace.md
-    web: []
-    tui:
-      - routeOrCommand: /marshal architecture
-        anchor: 'case "architecture":'
-        kind: control
-      - routeOrCommand: /marshal architecture draft
-        anchor: 'args[1] == "draft"'
-        kind: view
-
-  - id: architecture-diagram-pointer-controls
-    status: partial
-    name: Mouse, keyboard and touch navigation and selection in the architecture diagrams
-    editions: [default, governed]
-    sources:
-      - internal/architecturereview/review.html
-      - internal/webboard/page/app.js
-      - internal/webboard/page/app.css
-      - internal/webboard/page/index.html
-      - internal/architectureworkspace/projection.go
-      - internal/architectureworkspace/logic.go
-      - internal/tui/webboard.go
-    tests:
-      - internal/architecturereview.TestPageArchitectureLifecycle
-      - internal/architecturereview.TestPageViewerContract
-      - internal/webboard.TestArchitecturePageInteractions
-      - internal/architectureworkspace.TestProjectionCarriesElementDetails
-    docs:
-      - docs/board-and-keys.md
-      - docs/how-it-works.md
-    web:
-      - routeOrCommand: "#architecture"
-        anchor: 'function awViewport(scroll, svg, key, width, height, label)'
-        kind: control
-      - routeOrCommand: "#architecture"
-        anchor: 'id="aw-all-edges"'
-        kind: control
-      - routeOrCommand: "#architecture"
-        anchor: 'id="aw-mode"'
-        kind: control
-      - routeOrCommand: "#architecture"
-        anchor: 'id="aw-access-legend"'
-        kind: view
-    tui:
-      - routeOrCommand: w → Architecture
-        anchor: 'srv.ConfigureArchitecture('
         kind: view
 
   - id: TUI-CMD-marshal-web
@@ -1177,7 +966,7 @@ features:
 
   - id: TUI-CMD-marshal-help
     status: unknown
-    name: Display Marshal subcommand usage text
+    name: "Alias of /help all, the one full command reference (/marshal help)"
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -1198,7 +987,7 @@ features:
 
   - id: TUI-CMD-marshal-status
     status: unknown
-    name: Print Marshal run state, tasks, criteria, budget and completion report
+    name: "Alias of /status, which prints Marshal run state, tasks, criteria, budget (including unreported provider cost) and completion report (/marshal status)"
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -1220,14 +1009,15 @@ features:
 
   - id: TUI-CMD-marshal-model
     status: unknown
-    name: Show model and effort settings or switch the Marshal chat provider
+    name: Show model and effort settings or switch the Marshal chat provider (the way to change the automatic planner later)
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
       - internal/tui/board_marshal_picker.go
     tests:
       - internal/tui.TestMarshalModelSwitchPersistsAndRestarts
-    docs: []
+    docs:
+      - docs/providers.md#choosing-the-marshal
     web: []
     tui:
       - routeOrCommand: /marshal model
@@ -1275,16 +1065,22 @@ features:
 
   - id: TUI-CMD-marshal-approve-task
     status: unknown
-    name: Approve a Process 05 task paused for the owner
+    name: Approve or decline the bound Process 05 task from Home
     editions: [default, governed]
     sources:
+      - internal/tui/boardv2_cards_decision.go
       - internal/tui/commands_marshal.go
+      - internal/webboard/page/app.js
     tests: []
-    docs: []
-    web: []
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function fromYouCard(d)'
+        kind: control
     tui:
-      - routeOrCommand: /marshal approve-task
-        anchor: 'case "approve-task":'
+      - routeOrCommand: Home → From you
+        anchor: 'func taskApprovalDecision('
         kind: control
 
   - id: TUI-CMD-marshal-import
@@ -1369,6 +1165,8 @@ features:
       - internal/app/marshal_run_commands.go
       - internal/tui/webboard_commands.go
       - internal/webboard/page/app.js
+      - internal/app/limit_recovery_extreme.go
+      - internal/app/limit_recovery_default.go
     tests:
       - internal/app.TestRunCommandsUseSingleWriter
       - internal/app.TestTaskActionEligibilityMatrix
@@ -1415,110 +1213,20 @@ features:
         anchor: 'case "close":'
         kind: control
 
-  - id: TUI-CMD-marshal-stop
-    status: unknown
-    name: Cancel the running Marshal operation while preserving run state
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_marshal.go
-      - internal/app/marshal_run_commands.go
-    tests:
-      - internal/app.TestPriorityPauseFencesNewStarts
-    docs:
-      - docs/board-and-keys.md
-    web: []
-    tui:
-      - routeOrCommand: /marshal stop
-        anchor: 'case "stop":'
-        kind: control
-
-  - id: TUI-CMD-marshal-resume
-    status: unknown
-    name: Continue a stopped or interrupted Marshal run
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_marshal.go
-    tests: []
-    docs:
-      - docs/board-and-keys.md
-    web: []
-    tui:
-      - routeOrCommand: /marshal resume
-        anchor: 'case "resume":'
-        kind: control
-
   - id: TUI-CMD-marshal-amend
     status: unknown
-    name: Propose, approve or deny a Marshal plan amendment
+    name: "Alias of /goal <sentence> for a plan amendment; approve or deny a major one (a major amendment waits on an owner card)"
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
     tests: []
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web: []
     tui:
       - routeOrCommand: /marshal amend
         anchor: 'case "amend":'
         kind: control
-
-  - id: TUI-CMD-marshal-settings
-    status: unknown
-    name: List effective settings or modify a value with usage errors and project recovery hints
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_marshal.go
-      - internal/tui/settings_extreme.go
-      - internal/tui/failover_extreme.go
-    tests:
-      - internal/tui.TestExtremeSettingsApplyAndFormat
-      - internal/tui.TestSettingsMissingValueDoesNotWrite
-      - internal/tui.TestSettingsWithoutProjectGivesRecoveryHint
-      - internal/tui.TestSettingsReadbackShowsCanonicalValueAndUnits
-    docs:
-      - docs/configuration.md
-      - docs/board-and-keys.md
-    web: []
-    tui:
-      - routeOrCommand: /marshal settings
-        anchor: 'case "settings":'
-        kind: control
-
-  - id: TUI-CMD-mode
-    status: unknown
-    name: View or switch session supervision mode label (/mode)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/webboard/page/app.js
-    tests:
-      - internal/tui.TestModeLabelManualAndAuto
-    docs: []
-    web:
-      - routeOrCommand: "#settings"
-        anchor: 'kv(dl, "Session label"'
-        kind: view
-    tui:
-      - routeOrCommand: /mode
-        anchor: 'case "/mode":'
-        kind: control
-
-  - id: TUI-CMD-ultra
-    status: unknown
-    name: Retirement notice for legacy execution commands
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/webboard/settings.go
-    tests:
-      - internal/tui.TestRetiredUltraCommandsReturnOneLine
-      - internal/webboard.TestRetiredUltraOperationsReturnOneLine
-    docs:
-      - docs/configuration.md#concurrency
-    web: []
-    tui:
-      - routeOrCommand: /ultra
-        anchor: 'return retiredUltraNote, nil'
-        kind: view
 
   - id: TUI-CMD-task-model
     status: unknown
@@ -1536,41 +1244,31 @@ features:
         anchor: 'case "/task-model":'
         kind: control
 
-  - id: TUI-CMD-pause
-    status: unknown
-    name: Pause active execution runs and hold Marshal dispatch (/pause)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/tui/commands_runcontrol.go
-    tests: []
-    docs:
-      - docs/board-and-keys.md
-    web: []
-    tui:
-      - routeOrCommand: /pause
-        anchor: 'case "/pause":'
-        kind: control
-
   - id: TUI-CMD-resume
     status: unknown
-    name: Resume paused execution runs and release dispatch hold (/resume)
+    name: Continue the work stopped through Board work control
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
       - internal/tui/commands_runcontrol.go
+      - internal/tui/webboard_commands.go
+      - internal/webboard/page/app.js
     tests: []
     docs:
+      - README.md#safety
       - docs/board-and-keys.md
-    web: []
+    web:
+      - routeOrCommand: "#home"
+        anchor: '"run/resume": "Continue"'
+        kind: control
     tui:
-      - routeOrCommand: /resume
-        anchor: 'case "/resume":'
+      - routeOrCommand: continue
+        anchor: 'case "continue", "/continue":'
         kind: control
 
   - id: TUI-CMD-cancel
     status: unknown
-    name: Cancel an execution run and its provider turns (/cancel)
+    name: Preview and confirm typed execution run cancellation
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
@@ -1579,28 +1277,33 @@ features:
     docs: []
     web: []
     tui:
-      - routeOrCommand: /cancel
+      - routeOrCommand: /cancel run:<id> confirm
         anchor: 'case "/cancel":'
         kind: control
 
   - id: TUI-CMD-stop-all
     status: unknown
-    name: Stop all background worker sessions while keeping Marshal active (/stop all)
+    name: Stop running work and preserve worktrees, branches and hand-ins
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
+      - internal/tui/commands_runcontrol.go
+      - internal/execution/run_control.go
+      - internal/execution/engine.go
+      - internal/tui/webboard_commands.go
       - internal/webboard/page/app.js
-      - internal/tui/tmux_native.go
     tests:
-      - internal/webboard.TestActScreenKeys
+      - internal/app.TestCommandRunControlStopsResumesAndCancels
+      - internal/tui.TestManualStopStopsEveryStartingBuild
     docs:
+      - README.md#safety
       - docs/board-and-keys.md
     web:
-      - routeOrCommand: "#work"
-        anchor: 'twoStep("ghost", "ctrl+x", "stop all workers")'
+      - routeOrCommand: "#home"
+        anchor: '"run/stop": "Stop"'
         kind: control
     tui:
-      - routeOrCommand: /stop all
+      - routeOrCommand: /stop
         anchor: 'case "/stop":'
         kind: control
 
@@ -1672,21 +1375,6 @@ features:
         anchor: 'case "/budget":'
         kind: control
 
-  - id: TUI-CMD-notify
-    status: unknown
-    name: Configure bell and desktop notifications per project (/notify)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/tui/board_attention.go
-    tests: []
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /notify
-        anchor: 'case "/notify":'
-        kind: control
-
   - id: TUI-CMD-view
     status: unknown
     name: Switch Board/classic views and control tmux worker panes (/view, /focus, /takeover)
@@ -1707,13 +1395,14 @@ features:
 
   - id: TUI-CMD-help
     status: unknown
-    name: Display command overview and full reference (/help, /?)
+    name: "The one help, overview and full reference (/help; /? and /marshal help are aliases)"
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
       - internal/webboard/page/index.html
     tests: []
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#settings"
         anchor: 'id="docs-link"'
@@ -1725,7 +1414,7 @@ features:
 
   - id: TUI-CMD-quit
     status: unknown
-    name: Exit the terminal workspace (/quit, /exit)
+    name: Confirm leaving the terminal while preserving running work
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
@@ -1740,7 +1429,7 @@ features:
 
   - id: TUI-CMD-goal
     status: unknown
-    name: Create, edit or cancel goals and add or remove constraints
+    name: "One goal sentence (/goal <sentence>, a new goal or a change to the current one; /marshal amend is its alias), cancel goals and add or remove constraints"
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
@@ -1762,17 +1451,21 @@ features:
       - routeOrCommand: /goal
         anchor: 'case "/goal":'
         kind: control
+      - routeOrCommand: /marshal amend <sentence>
+        anchor: 'return h.handleGoalShortForm(ctx, goalCommandText(rawLine))'
+        kind: control
 
   - id: TUI-CMD-status
     status: unknown
-    name: Display canonical session status (/status)
+    name: "The one status, covering the workspace, the run, its tasks and what waits for you (/status; /marshal status is an alias)"
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
       - internal/webboard/page/app.js
       - internal/tui/commands_control.go
     tests: []
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#home"
         anchor: 'function renderTop(f)'
@@ -1800,21 +1493,6 @@ features:
         anchor: 'case "/review":'
         kind: view
 
-  - id: TUI-CMD-learning-reports
-    status: unknown
-    name: Inspect historical optimization cycles
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/tui/commands_optimization.go
-    tests: []
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /optimization
-        anchor: 'case "/optimization":'
-        kind: view
-
   - id: TUI-CMD-inspect
     status: unknown
     name: Inspect claim, evidence, checkpoint, task, handoff or approval records (/inspect)
@@ -1832,27 +1510,24 @@ features:
 
   - id: TUI-CMD-approvals
     status: unknown
-    name: List, inspect and decide pending authenticated approvals (/approvals, /approval, /approve, /reject)
+    name: From you approvals with typed approval commands for advanced use
     editions: [default, governed]
     sources:
+      - internal/tui/board_home.go
       - internal/tui/commands.go
       - internal/tui/commands_approvals.go
       - internal/tui/commands_missing.go
+      - internal/webboard/page/app.js
     tests: []
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /approvals
-        anchor: 'case "/approvals":'
-        kind: view
-      - routeOrCommand: /approval
-        anchor: 'case "/approval":'
-        kind: view
-      - routeOrCommand: /approve
-        anchor: 'case "/approve":'
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function fromYouCard(d)'
         kind: control
-      - routeOrCommand: /reject
-        anchor: 'case "/reject":'
+    tui:
+      - routeOrCommand: Home → From you
+        anchor: 'v.homeLines("From you", d.Title'
         kind: control
 
   - id: TUI-CMD-claims-evidence
@@ -1880,9 +1555,11 @@ features:
       - internal/tui/commands.go
       - internal/webboard/page/app.js
       - internal/tui/commands_collaboration.go
+      - internal/tui/chat_sentence.go
     tests:
       - internal/webboard.TestActSay
-    docs: []
+    docs:
+      - docs/how-it-works.md#manual-planning
     web:
       - routeOrCommand: "#home"
         anchor: 'function send()'
@@ -1935,10 +1612,14 @@ features:
     docs:
       - docs/getting-started.md
       - docs/installation.md
+      - docs/troubleshooting.md
     web: []
     tui:
       - routeOrCommand: /doctor
         anchor: 'case "/doctor":'
+        kind: control
+      - routeOrCommand: /doctor --verbose
+        anchor: 'parts[1] == "--verbose"'
         kind: control
 
   - id: TUI-CMD-tasks
@@ -1955,46 +1636,6 @@ features:
     tui:
       - routeOrCommand: /tasks
         anchor: 'case "/tasks", "/task":'
-        kind: control
-
-  - id: TUI-CMD-low-level-reports
-    status: unknown
-    name: Inspect runtime, fingerprint, reinjection and termination status or open native Codex sandbox
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/tui/commands_expanded.go
-      - internal/tui/commands_fingerprint.go
-      - internal/tui/commands_missing.go
-    tests: []
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /sandbox read-only
-        anchor: 'case "/sandbox":'
-        kind: control
-
-  - id: TUI-CMD-memory
-    status: unknown
-    name: List, search, review, promote, confirm, edit, reject, tombstone, review-legacy and configure project memory (/memory, marshal memory)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/tui/commands_expanded.go
-      - internal/tui/memory_review_extreme.go
-      - internal/cli/memory_cli.go
-    tests:
-      - internal/app.TestOperatorMemoryReadCannotBeForgedTransferredOrExpired
-      - internal/cli.TestMemoryListOmitsTombstonedUnlessRequested
-      - internal/cli.TestMemoryRememberInvalidKindListsValidKinds
-      - internal/cli.TestDocumentedMemoryRecallExample
-      - internal/cli.TestMemoryHumanOutputStripsTerminalControl
-    docs:
-      - docs/memory-and-mcp.md
-    web: []
-    tui:
-      - routeOrCommand: /memory
-        anchor: 'case "/memory":'
         kind: control
 
   - id: TUI-CMD-providers-harness
@@ -2033,7 +1674,7 @@ features:
         anchor: 'case "/permission":'
         kind: control
       - routeOrCommand: /continue
-        anchor: 'case "/continue":'
+        anchor: 'return h.handleContinue(ctx, parts[1:])'
         kind: control
       - routeOrCommand: /egress
         anchor: 'case "/egress":'
@@ -2063,22 +1704,32 @@ features:
 
   - id: TUI-CMD-diff
     status: unknown
-    name: Inspect bounded git diff inventory (/diff)
+    name: The one diff view, key d on the Board and /diff in the terminal, and the reviewed diff in the Web task drawer
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
+      - internal/tui/board_keymap.go
       - internal/tui/diff_view.go
+      - internal/tui/board_task_diff.go
+      - internal/webboard/page/app.js
     tests: []
-    docs: []
-    web: []
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#work"
+        anchor: 'section.appendChild(el("h4", null, "Reviewed diff"));'
+        kind: view
     tui:
       - routeOrCommand: /diff
         anchor: 'case "/diff":'
         kind: view
+      - routeOrCommand: d
+        anchor: 'The one diff view (key d on the Board)'
+        kind: view
 
   - id: TUI-CMD-update
     status: unknown
-    name: Check for or install Marshal software updates (/update)
+    name: Check for Marshal software updates in one line, or install them only when typed (/update, /update install)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
@@ -2086,6 +1737,7 @@ features:
     tests: []
     docs:
       - docs/upgrading.md
+      - docs/board-and-keys.md
     web: []
     tui:
       - routeOrCommand: /update
@@ -2122,13 +1774,14 @@ features:
 
   - id: TUI-CMD-sessions
     status: unknown
-    name: List native provider conversations and governed runs (/sessions)
+    name: List native provider conversations and governed runs (/sessions, advanced)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
       - internal/tui/session_inventory.go
     tests: []
-    docs: []
+    docs:
+      - docs/memory-and-mcp.md
     web: []
     tui:
       - routeOrCommand: /sessions
@@ -2171,15 +1824,20 @@ features:
 
   - id: TUI-KEY-first-run-prompts
     status: unknown
-    name: First-run From-you prompt keys (t telemetry disable, g agy sign-in, y provider check)
+    name: First-run screen without a quiz (provider sign-in rows, usage counts y/t keys, g agy sign-in; Auto or Manual once per project)
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
       - internal/tui/boardv2_ready_keys.go
+      - internal/webboard/page/app.js
     tests: []
     docs:
       - docs/board-and-keys.md
-    web: []
+      - docs/getting-started.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'teamButton(ask, "Keep usage counts on", "keep")'
+        kind: control
     tui:
       - routeOrCommand: t
         anchor: 'w.chooseTelemetry(ctx, false)'
@@ -2222,7 +1880,7 @@ features:
 
   - id: TUI-KEY-shortcuts-and-fkeys
     status: unknown
-    name: Action palette (Space/Ctrl+K), help overlay (?), Marshal picker (m), stop workers (Ctrl+X) and F1–F12
+    name: Action palette (Space/Ctrl+K), help overlay (?), Marshal picker (m), Stop (Ctrl+X), Continue and F1–F12
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
@@ -2234,7 +1892,7 @@ features:
       - docs/board-and-keys.md
     web:
       - routeOrCommand: "#work"
-        anchor: 'screenKey(f, "ctrl+x")'
+        anchor: 'function renderRunControls('
         kind: control
     tui:
       - routeOrCommand: a
@@ -2259,20 +1917,6 @@ features:
         anchor: 'ID: "fkey.update"'
         kind: control
 
-  - id: TUI-KEY-task-diff-D
-    status: unknown
-    name: Task diff against base overlay key (D) and mouse hit regions
-    editions: [default, governed]
-    sources:
-      - internal/tui/board_task_diff.go
-      - internal/tui/board_keymap.go
-      - internal/tui/board_mouse.go
-    tests: []
-    docs:
-      - docs/board-and-keys.md
-    web: []
-    tui: []
-
   # ---- TUI home screen rendering ---------------------------------------------
   - id: TUI-HOME-minimal-screen
     status: unknown
@@ -2293,8 +1937,8 @@ features:
         anchor: 'function renderHome(f)'
         kind: view
     tui:
-      - routeOrCommand: a (architecture acceptance)
-        anchor: 'w.openDecisionFocusOn(focusDecision, d.key)'
+      - routeOrCommand: a (open Web Board Architecture)
+        anchor: 'w.openArchitectureGate(d.gate)'
         kind: control
       - routeOrCommand: F11 then y
         anchor: 'F11 to the Board, then '
@@ -2362,6 +2006,9 @@ features:
       - internal/tui/boardv2_cards_keys.go
       - internal/app/runtime.go
       - internal/app/worker_diagnostic.go
+      - internal/tui/board_stop.go
+      - internal/app/limit_recovery_extreme.go
+      - internal/app/limit_recovery_default.go
     tests:
       - internal/webboard.TestActRunsNamedPauseAction
       - internal/app.TestRuntimeOpenCodeExitZeroProviderFailure
@@ -2385,39 +2032,16 @@ features:
       - routeOrCommand: Enter (retry delivery)
         anchor: 'if stop.retryDelivery {'
         kind: control
-
-  - id: TUI-CARD-decision-architecture
-    status: unknown
-    name: Architecture decision card with terminal acceptance and browser review
-    editions: [default, governed]
-    sources:
-      - internal/tui/boardv2_cards_keys.go
-      - internal/tui/boardv2_cards_decision.go
-      - internal/webboard/page/app.js
-      - internal/architecturereview/server.go
-    tests:
-      - internal/webboard.TestChatQuestionHidesStaleArchitectureCard
-      - internal/webboard.TestDecisionRendersAllAvailableActions
-      - internal/webboard.TestArchitectureReviewPage
-    docs:
-      - docs/board-and-keys.md
-    web:
-      - routeOrCommand: "#architecture"
-        anchor: 'Show the review here'
-        kind: control
-    tui:
-      - routeOrCommand: a
-        anchor: 'w.openArchitectureGate(d.gate)'
-        kind: control
-      - routeOrCommand: Enter
-        anchor: 'w.acceptArchitectureHere(d.gate, shown)'
+      - routeOrCommand: Enter or x (continue or stop at a safety limit)
+        anchor: 'pauseSafety'
         kind: control
 
   - id: TUI-CARD-decision-web-only
     status: unknown
-    name: Bound terminal actions for decision cards, including task reassignment
+    name: Shared Board cards for owner decisions on Web and terminal
     editions: [default, governed]
     sources:
+      - internal/tui/board_home.go
       - internal/tui/board_decisions_view.go
       - internal/tui/boardv2_cards_owner.go
       - internal/webboard/page/app.js
@@ -2428,14 +2052,11 @@ features:
       - docs/board-and-keys.md
     web:
       - routeOrCommand: "#home"
-        anchor: 'function renderCard(f)'
-        kind: control
-      - routeOrCommand: "#home"
-        anchor: 'step.text && !step.textOptional && !text'
+        anchor: 'function fromYouCard(d)'
         kind: control
     tui:
-      - routeOrCommand: a then Enter (confirm reassignment on the focused decision card)
-        anchor: 'w.inboxView.Prompt()'
+      - routeOrCommand: Home → From you
+        anchor: 'v.homeLines("From you", d.Title'
         kind: control
 
   - id: TUI-CARD-unreachable-inspector
@@ -2488,33 +2109,29 @@ features:
   # ---- TUI popups and prompts ------------------------------------------------
   - id: TUI-POPUP-permissions
     status: unknown
-    name: Permission request popup and inbox routing for read, credential, network, memory and marshal-command
+    name: From you cards for permission requests, including credential reads
     editions: [default, governed]
     sources:
+      - internal/tui/boardv2_cards_decision.go
       - internal/tui/permissions.go
       - internal/webboard/page/app.js
       - internal/permission/popup.go
     tests:
       - internal/webboard.TestActRunsNamedPauseAction
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#home"
-        anchor: 'inbox: "a request waiting in the inbox"'
+        anchor: 'function fromYouCard(d)'
         kind: control
     tui:
-      - routeOrCommand: A
-        anchor: 'func (w *Workspace) runPermissionQueue('
-        kind: control
-      - routeOrCommand: D
-        anchor: 'answer == permission.PopupDeny'
-        kind: control
-      - routeOrCommand: /permission credential request
-        anchor: 'req.OwnerConfirmation = editionExtreme'
+      - routeOrCommand: Home → From you
+        anchor: 'func inboxDecision('
         kind: control
 
   - id: TUI-POPUP-onboarding-and-auth
     status: unknown
-    name: Provider auth preflight, launch Marshal picker, opening animation and Blocked screen
+    name: Provider auth preflight, first-run sign-in screen (automatic planner, no Who-plans picker), opening animation and Blocked screen
     editions: [default, governed]
     sources:
       - internal/tui/auth_preflight.go
@@ -2522,7 +2139,9 @@ features:
       - internal/tui/board_picker.go
       - internal/tui/board_blocked.go
     tests: []
-    docs: []
+    docs:
+      - docs/getting-started.md
+      - docs/providers.md
     web:
       - routeOrCommand: "#home"
         anchor: 'function firstRun(f)'
@@ -2563,7 +2182,8 @@ features:
       - internal/tui/board_guard.go
       - internal/tui/architecture_requests.go
     tests: []
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#activity"
         anchor: 'function eventRow(e)'
@@ -2575,10 +2195,11 @@ features:
 
   - id: TUI-NOTICE-pause-and-offline-replay
     status: unknown
-    name: Durable chat and Board notices for pauses, approval outcomes, resume failures and offline replay
+    name: Durable notices for pauses, approval outcomes, resume failures and offline replay, one Activity line each (a replay folds several into one)
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
+      - internal/webboard/page/app.js
       - internal/tui/board_next.go
       - internal/tui/marshal_plan_stall.go
       - internal/app/approval_notices.go
@@ -2588,32 +2209,18 @@ features:
       - internal/app.TestApprovalTerminalNoticeRecovery
       - internal/app.TestApprovalNoticeConcurrentDelivery
       - internal/tui.TestApprovalNoticeInboxDeduplication
-    docs: []
-    web: []
-    tui: []
-
-  # ---- Settings and policy ---------------------------------------------------
-  - id: session-mode
-    status: unknown
-    name: Per-session supervision mode label (manual, auto)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/webboard/page/app.js
-      - internal/tui/statusline.go
-      - internal/tui/view.go
-    tests:
-      - internal/tui.TestModeLabelManualAndAuto
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
-      - routeOrCommand: "#settings"
-        anchor: 'kv(dl, "Session label"'
+      - routeOrCommand: "#activity"
+        anchor: 'function eventRow(e)'
         kind: view
     tui:
-      - routeOrCommand: /mode
-        anchor: 'Operating mode switched to '
-        kind: control
+      - routeOrCommand: Enter
+        anchor: 'func noticeActivityLine('
+        kind: view
 
+  # ---- Settings and policy ---------------------------------------------------
   - id: same-model-worker-lanes
     status: unknown
     name: Parallel tasks on one worker provider and model
@@ -2697,7 +2304,7 @@ features:
 
   - id: verifier-required
     status: unknown
-    name: Final model verifier policy switch and checks-only proof selection
+    name: Required independent final verifier and checks-only proof selection
     editions: [default, governed]
     sources:
       - internal/settingscatalog/catalog.go
@@ -2713,13 +2320,13 @@ features:
         anchor: 'var settings = f.settings'
         kind: view
     tui:
-      - routeOrCommand: /marshal settings final-model
+      - routeOrCommand: /marshal settings
         anchor: 'func formatSettingsView('
         kind: view
 
   - id: setting-work-mode
     status: partial
-    name: Owner-selectable Auto and Manual work modes with a first-start choice and an active-goal lock
+    name: Owner-selectable Auto and Manual work modes, asked once per project on the first-run screen, with an active-goal lock
     editions: [default, governed]
     sources:
       - internal/app/runtime.go
@@ -2749,6 +2356,7 @@ features:
       - internal/tui.TestBoardWorkModeKeysAfterChoice
     docs:
       - docs/configuration.md#changing-settings
+      - docs/getting-started.md#choose-auto-or-manual
     web:
       - routeOrCommand: "#settings"
         anchor: 'var settings = f.settings'
@@ -2777,6 +2385,7 @@ features:
       - internal/tui/webboard_manual.go
       - internal/webboard/page/app.js
       - internal/api/operator.go
+      - internal/tui/chat_sentence.go
     tests:
       - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
       - internal/tui.TestManualGoalIntakeStopsBeforePlanning
@@ -2808,6 +2417,7 @@ features:
       - internal/tui/proposal_order_extreme.go
       - internal/proposalmcp/schema.go
       - internal/constitution/protocol_extreme.go
+      - internal/tui/chat_sentence.go
     tests:
       - internal/app.TestManualOrderStartsBuildAndFollowUpJoinsRun
       - internal/app.TestManualOrderSaveWaitsForHandInAndDeliversTogether
@@ -2847,6 +2457,7 @@ features:
       - internal/tui/board_say.go
       - internal/tui/marshal_plan_stall.go
       - internal/constitution/protocol_extreme.go
+      - internal/tui/chat_sentence.go
     tests:
       - internal/tui.TestManualChatLaunchHasNoReadOnlySettings
       - internal/tui.TestManualChatWorkspaceLaunchIsFree
@@ -2882,6 +2493,7 @@ features:
       - internal/app/architecture_status.go
       - internal/tui/architecture_browser_accept_extreme.go
       - internal/tui/board_home.go
+      - internal/tui/chat_sentence.go
     tests:
       - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
       - internal/tui.TestManualGoalIntakeStopsBeforePlanning
@@ -2913,6 +2525,7 @@ features:
       - internal/webboard/page/app.js
       - internal/tui/board_gates.go
       - internal/tui/commands_marshal.go
+      - internal/tui/chat_sentence.go
     tests:
       - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
       - internal/tui.TestManualGoalIntakeStopsBeforePlanning
@@ -2934,7 +2547,7 @@ features:
 
   - id: auto-owner-delivery
     status: partial
-    name: Confirm Auto delivery to the owner's branch after the final check
+    name: Confirm Auto delivery on the Web or terminal Board after the final check
     editions: [default]
     sources:
       - internal/tui/boardv2_cards_decision.go
@@ -2947,13 +2560,14 @@ features:
     tests: []
     docs:
       - docs/board-and-keys.md
+      - docs/how-it-works.md#5-delivery-to-your-branch
     web:
       - routeOrCommand: "#home"
-        anchor: "return d.choices.map(function (c)"
+        anchor: 'function fromYouCard(d)'
         kind: control
     tui:
-      - routeOrCommand: Enter or y (deliver)
-        anchor: 'Title: "Deliver to "'
+      - routeOrCommand: Enter or y to deliver, n for Not now
+        anchor: 'c.Title = "Deliver to "'
         kind: control
 
   - id: manual-run-stages
@@ -2966,6 +2580,7 @@ features:
       - internal/tui/marshal_manual.go
       - internal/tui/webboard_manual.go
       - internal/webboard/page/app.js
+      - internal/tui/chat_sentence.go
     tests:
       - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
       - internal/tui.TestManualWebTaskActionsFollowActivePlan
@@ -3033,31 +2648,6 @@ features:
         anchor: 'settingscatalog.Apply('
         kind: control
 
-  - id: setting-execution-rights
-    status: unknown
-    name: Project setting execution-rights (none, read-only, small-tasks)
-    editions: [default, governed]
-    sources:
-      - internal/webboard/page/app.js
-      - internal/settingscatalog/catalog.go
-      - internal/settingscatalog/catalog_extreme.go
-      - internal/tui/commands_marshal.go
-      - internal/tui/marshal_confine.go
-      - internal/marshal/domain.go
-      - internal/tui/settings_view.go
-    tests:
-      - internal/marshal.TestSettingsDefaultsAndEnums
-    docs:
-      - docs/configuration.md#settings-reference
-    web:
-      - routeOrCommand: "#settings"
-        anchor: 'var settings = f.settings'
-        kind: view
-    tui:
-      - routeOrCommand: /marshal settings execution-rights
-        anchor: 'settingscatalog.Apply('
-        kind: control
-
   - id: setting-rework-limit
     status: unknown
     name: Project setting rework-limit
@@ -3120,13 +2710,15 @@ features:
       - internal/webboard/page/app.js
       - internal/marshal/settings_concurrency_extreme.go
       - internal/tui/settings_view.go
+      - internal/tui/boardv2_flow.go
     tests:
       - internal/tui.TestExtremeSettingsApplyAndFormat
+      - internal/marshal.TestExtremeConcurrencySettingsRoundTripAndValidation
     docs:
       - docs/configuration.md#concurrency
     web:
-      - routeOrCommand: "#team"
-        anchor: 'kv(dl, "Lane caps"'
+      - routeOrCommand: "#settings"
+        anchor: 'var settings = f.settings'
         kind: view
     tui:
       - routeOrCommand: /marshal settings global-cap
@@ -3144,13 +2736,24 @@ features:
       - internal/webboard/page/app.js
       - internal/marshal/failover_settings_extreme.go
       - internal/tui/settings_view.go
+      - internal/tui/boardv2_collect_marshal.go
+      - internal/app/task_dispatch.go
+      - internal/app/failover_common.go
+      - internal/app/marshal_process05_failover_extreme.go
+      - internal/marshal/driver/native.go
+      - internal/opencodecli/stream.go
     tests:
       - internal/marshal.TestExtremeFailoverSettingsRoundTrip
+      - internal/app.TestProcess05OpenCodeExitZeroProviderFailure
+      - internal/app.TestProcess05OpenCodeStderrOnlyFailureKeepsClassification
+      - internal/app.TestNativeOpenCodeExitZeroProviderFailure
+      - internal/app.TestOpenCodeStructuredAdapterCooldown
+      - internal/opencodecli.TestLegacyStreamErrorRetryHeaders
     docs:
       - docs/configuration.md#concurrency
     web:
-      - routeOrCommand: "#team"
-        anchor: 'f.ready.defaults.forEach(function (d) { kv(dl, cap(d.name), d.value); });'
+      - routeOrCommand: "#settings"
+        anchor: 'var settings = f.settings'
         kind: view
     tui:
       - routeOrCommand: /marshal settings failover-order
@@ -3314,7 +2917,7 @@ features:
 
   - id: thermal-guard
     status: unknown
-    name: Host CPU thermal guard and temporary lane-cap overlay
+    name: The thermal cap applies itself (a hot machine lowers the workers started, no inbox request)
     editions: [default, governed]
     sources:
       - internal/tui/host_guard.go
@@ -3326,7 +2929,8 @@ features:
       - internal/tui.TestThermalOverlayClearsWithoutPersistingCap
       - internal/tui.TestLegacyThermalCapMigrationPreservesOwnerEdits
       - internal/hostwatch.TestPolicyHysteresis
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#settings"
         anchor: 'kv(dl, "Thermal cap"'
@@ -3341,20 +2945,22 @@ features:
     name: Host advisory health rules (disk, memory, CPU throttle, GPU and NVMe temperature)
     editions: [default, governed]
     sources:
+      - internal/tui/host_view.go
       - internal/tui/host_watch.go
       - internal/webboard/page/app.js
       - internal/hostwatch/policy.go
     tests:
       - internal/hostwatch.TestPolicyDiskAndMemoryRules
       - internal/tui.TestHostPolicyEdgesLogAndNotice
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#settings"
         anchor: 'kv(dl, "Host load"'
         kind: view
     tui:
       - routeOrCommand: "2"
-        anchor: 'func newHostWatcher('
+        anchor: 'automatic: lanes'
         kind: view
 
   - id: owner-plan-gate
@@ -3391,8 +2997,8 @@ features:
 
   - id: architecture-owner-accept
     status: unknown
-    name: Owner-only architecture acceptance from the terminal or browser review, with Logic and Hybrid inspection
-    editions: [default]
+    name: Owner-only architecture acceptance in the Web Board (the terminal card only opens it with o or Enter, bound to the revision it shows), reading the architecture first with the diagram pointer controls, Logic and Hybrid inspection, the /marshal architecture command and its drafts
+    editions: [default, governed]
     sources:
       - internal/tui/board_home.go
       - internal/tui/boardv2_cards_keys.go
@@ -3400,15 +3006,46 @@ features:
       - internal/tui/marshal_draft_reject.go
       - internal/tui/proposal_mcp_extreme.go
       - internal/tui/boardv2_cards_decision.go
+      - internal/tui/board_decisions_view.go
+      - internal/tui/webboard_decisions.go
+      - internal/tui/commands_marshal.go
+      - internal/tui/architecture_browser_accept.go
+      - internal/tui/native_planning_context_extreme.go
+      - internal/tui/webboard.go
       - internal/webboard/architecture.go
       - internal/webboard/page/app.js
+      - internal/webboard/page/app.css
       - internal/webboard/page/index.html
       - internal/architecturereview/server.go
+      - internal/architecturereview/review.go
       - internal/architecturereview/review.html
+      - internal/architecturereview/language.go
+      - internal/app/architecture_server.go
+      - internal/app/marshal_architecture.go
+      - internal/app/architecture_build_tags.go
+      - internal/app/local_control.go
       - internal/architecturereview/workspace.go
       - internal/architecturecodec/roomy.go
       - internal/architectureworkspace/logic.go
+      - internal/architectureworkspace/projection.go
+      - internal/archtree/go_headers.go
+      - internal/cli/architecture.go
+      - internal/auth/local.go
     tests:
+      - internal/architecturereview.TestPageViewerContract
+      - internal/webboard.TestArchitecturePageInteractions
+      - internal/architectureworkspace.TestProjectionCarriesElementDetails
+      - internal/webboard.TestChatQuestionHidesStaleArchitectureCard
+      - internal/webboard.TestDecisionRendersAllAvailableActions
+      - internal/auth.TestLocalPrincipalOwnerAndContext
+      - internal/tui.TestArchitecturePlanningRestoresStateFolderMode
+      - internal/app.TestMarshalArchitectureProposalPreservesStableTargets
+      - internal/app.TestMarshalArchitectureProposalIncludesSourcedLifecycle
+      - internal/projectcontext.TestContractChangesMarksLifecycleOwnerForGuardEdit
+      - internal/architecturecodec.TestRoomyCountsCollapsedBlocksAndRoutesTheirConnections
+      - internal/architecturereview.TestReviewWorkspaceProjectsDeclaredLifecycle
+      - internal/architecturereview.TestHandlerRejectsHostileLayoutAndPath
+      - internal/cli.TestArchitectureServeFirstProposalWithoutProvider
       - internal/webboard.TestArchitectureReviewPage
       - internal/architecturereview.TestPageArchitectureLifecycle
       - internal/architecturereview.TestReviewWorkspaceReadOnlyProjection
@@ -3424,70 +3061,126 @@ features:
       - internal/tui.TestArchitectureCardEnterTwiceLeavesReviewPending
     docs:
       - docs/board-and-keys.md
+      - docs/how-it-works.md
+      - docs/troubleshooting.md
+      - docs/architecture-workspace.md
     web:
       - routeOrCommand: "#architecture"
         anchor: '<iframe id="ar-review-frame"'
         kind: control
-    tui:
-      - routeOrCommand: a
-        anchor: 'w.marshalArchitecture(ctx, "", "")'
-        kind: control
-      - routeOrCommand: Home a, then Enter
-        anchor: 'opens the summary · Enter accepts'
+      - routeOrCommand: "#architecture"
+        anchor: 'line.label === "After Accept"'
         kind: view
+      - routeOrCommand: "#architecture"
+        anchor: 'Show the review here'
+        kind: control
+      - routeOrCommand: "#architecture"
+        anchor: 'function awViewport(scroll, svg, key, width, height, label)'
+        kind: control
+      - routeOrCommand: "#architecture"
+        anchor: 'id="aw-all-edges"'
+        kind: control
+      - routeOrCommand: "#architecture"
+        anchor: 'id="aw-mode"'
+        kind: control
+      - routeOrCommand: "#architecture"
+        anchor: 'id="aw-access-legend"'
+        kind: view
+    tui:
+      - routeOrCommand: Home o (the waiting card; o or Enter opens Web Board Architecture)
+        anchor: 'w.homeDecideKey()'
+        kind: control
+      - routeOrCommand: Home a (open Web Board Architecture)
+        anchor: 'w.openArchitectureGate(d.gate)'
+        kind: control
+      - routeOrCommand: /marshal architecture
+        anchor: 'w.runCommandFunc(ctx, "/marshal architecture"'
+        kind: control
+
+  - id: marshal-setting-proposal-authority
+    status: partial
+    name: Bound Marshal settings proposals tighten automatically and raises require the owner
+    editions: [default, governed]
+    sources:
+      - internal/tui/boardv2_cards_decision.go
+      - internal/tui/boardv2_cards_keys.go
+      - internal/tui/webboard_decisions.go
+      - internal/webboard/page/app.js
+      - internal/app/setting_proposal.go
+      - internal/app/host_setting_proposal_extreme.go
+    tests:
+      - internal/app.TestSettingProposalRaiseRequiresOwner
+      - internal/app.TestSettingProposalTightensAutomatically
+    docs: []
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function fromYouCard(d)'
+        kind: control
+    tui:
+      - routeOrCommand: "Enter / y allow, n keep"
+        anchor: 'fromYouActions("Allow", "Keep")'
+        kind: control
 
   - id: permission-decision-authority
     status: unknown
-    name: Permission decision authority shown in /marshal status (default edition)
+    name: Default runtime routes owner-bound decisions to From you
     editions: [default]
     sources:
-      - internal/tui/commands_marshal.go
       - internal/tui/permissions.go
+      - internal/tui/commands_marshal.go
       - internal/tui/authority_extreme.go
       - internal/tui/authority_default.go
+      - internal/webboard/page/app.js
     tests:
       - internal/app.TestExtremeBoundProbeCredentialAppliesAutomatically
-    docs: []
-    web: []
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function fromYouCard(d)'
+        kind: control
     tui:
-      - routeOrCommand: /marshal status
-        anchor: 'return w.decorateMarshalStatus(ctx, status), err'
-        kind: view
+      - routeOrCommand: Home → From you
+        anchor: 'func (w *Workspace) runPermissionQueue('
+        kind: control
 
   - id: permission-operator-popup
     status: unknown
-    name: Operator permission popup decides (governed edition)
+    name: Governed owner permission decisions on the From you card
     editions: [governed]
     sources:
+      - internal/tui/boardv2_cards_keys.go
       - internal/tui/permissions.go
       - internal/tui/authority_default.go
+      - internal/webboard/page/app.js
     tests: []
-    docs: []
-    web: []
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function fromYouCard(d)'
+        kind: control
     tui:
-      - routeOrCommand: permission popup
-        anchor: 'func (w *Workspace) decidePermission(ctx context.Context, req permission.Request, allow bool, source string)'
+      - routeOrCommand: Home → From you
+        anchor: 'func (w *Workspace) decideFromYou('
         kind: control
 
   - id: session-import-continuation
     status: unknown
-    name: Automatic launch scan and consent for earlier-session import ("granted continuation")
+    name: Consent and import of earlier sessions on request only ("granted continuation"; nothing is scanned at launch)
     editions: [default, governed]
     sources:
-      - internal/tui/launch_scan.go
-      - internal/webboard/page/app.js
       - internal/tui/permissions.go
+      - internal/tui/launch_scan.go
       - internal/tui/settings_view.go
     tests:
       - internal/constitution.TestContinuationProtocolSafety
-    docs: []
-    web:
-      - routeOrCommand: "#team"
-        anchor: 'r.checks.forEach(function (c)'
-        kind: view
+    docs:
+      - docs/memory-and-mcp.md
+    web: []
     tui:
       - routeOrCommand: /continue
-        anchor: 'Load earlier '
+        anchor: 'Continue earlier '
         kind: control
 
   - id: design-review
@@ -3670,6 +3363,8 @@ features:
     sources:
       - internal/app/project_context_marshal_extreme.go
       - internal/app/project_context_marshal_default.go
+      - internal/app/limit_recovery_extreme.go
+      - internal/app/limit_recovery_default.go
     tests: []
     docs: []
     web: []
@@ -3683,6 +3378,7 @@ features:
       - internal/tui/commands_marshal.go
       - internal/app/marshal_dispatch_extreme.go
       - internal/app/marshal_dispatch_default.go
+      - internal/app/limit_recovery_default.go
     tests: []
     docs: []
     web: []
@@ -3733,14 +3429,27 @@ features:
     sources:
       - internal/app/unrestricted_extreme.go
       - internal/app/unrestricted_default.go
-    tests: []
-    docs: []
-    web: []
-    tui: []
+      - internal/app/outside_reads.go
+      - internal/tui/boardv2_cards_decision.go
+      - internal/tui/boardv2_cards_keys.go
+      - internal/permission/popup.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/app.TestCredentialReadRequiresCurrentOwnerAuthority
+    docs:
+      - docs/configuration.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function renderCard(f)'
+        kind: control
+    tui:
+      - routeOrCommand: Board decision card
+        anchor: 'Allow credential read?'
+        kind: control
 
   - id: verification-timeout
     status: unknown
-    name: Repository final verification wall-clock timeout policy
+    name: Repository verification timeout (30 minutes in the default edition)
     editions: [default, governed]
     sources:
       - internal/webboard/page/app.js
@@ -3751,7 +3460,7 @@ features:
       - internal/tui/commands_marshal.go
       - internal/tui/settings_view.go
     tests:
-      - internal/app.TestExtremeVerificationHasNoWallClockLimit
+      - internal/app.TestExtremeVerificationTimeoutDefaultsTo30Minutes
       - internal/app.TestRuntimeLimitsDistinguishAbsentAndZero
       - internal/app.TestGovernedVerificationTimeoutRemainsFixedAt15Minutes
     docs: []
@@ -3762,6 +3471,32 @@ features:
     tui:
       - routeOrCommand: /marshal settings verification-timeout-seconds
         anchor: 'settingscatalog.Apply('
+        kind: control
+
+  - id: goal-and-fresh-session-safety
+    status: unknown
+    name: Owner decisions for the goal wall-time and automatic retry limits
+    editions: [default]
+    sources:
+      - internal/tui/commands_marshal.go
+      - internal/tui/boardv2_cards_paused.go
+      - internal/webboard/page/app.js
+      - internal/app/marshal_safety.go
+      - internal/settingscatalog/catalog_extreme.go
+    tests:
+      - internal/app.TestSafetyPausesBeforeThirdAutomaticRetry
+      - internal/app.TestSafetyWallTimePausesWithoutStoppingWorker
+    docs: []
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'setText("card-title", p.title);'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal settings goal-wall-time-seconds
+        anchor: '"goal-wall-time-seconds"'
+        kind: control
+      - routeOrCommand: /marshal settings fresh-session-retry-limit
+        anchor: '"fresh-session-retry-limit"'
         kind: control
 
   - id: infra-retry-bounds
@@ -3882,18 +3617,20 @@ features:
 
   - id: marshal-model
     status: unknown
-    name: Marshal chat provider and model selection (/marshal model, m picker)
+    name: Marshal chat provider and model selection (/marshal model, m picker; chosen automatically at first start, claude opus then codex gpt-6.2-sol, and not shown on the first-run screen)
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
       - internal/webboard/page/app.js
       - internal/tui/board_marshal_picker.go
       - internal/tui/board_picker.go
+      - internal/tui/marshal_own_model.go
     tests:
       - internal/tui.TestMarshalModelSwitchPersistsAndRestarts
       - internal/tui.TestMarshalModelSettlesLaunchPicker
     docs:
       - docs/board-and-keys.md
+      - docs/providers.md#choosing-the-marshal
     web:
       - routeOrCommand: "#team"
         anchor: 'var card = teamCard({ name: m.provider, role: "Marshal",'
@@ -3905,7 +3642,7 @@ features:
 
   - id: notify
     status: unknown
-    name: Project attention notification preference (.marshal/notify, /notify)
+    name: Project attention notification preference (.marshal/notify), set in Settings, /marshal settings notifications or the /notify alias
     editions: [default, governed]
     sources:
       - internal/webboard/page/app.js
@@ -3913,7 +3650,8 @@ features:
       - internal/tui/commands.go
       - internal/tui/settings_view.go
     tests: []
-    docs: []
+    docs:
+      - docs/configuration.md
     web:
       - routeOrCommand: "#settings"
         anchor: 'var settings = f.settings'
@@ -4011,7 +3749,7 @@ features:
 
   - id: update-check
     status: unknown
-    name: Background release update check and install (MARSHAL_NO_UPDATE_CHECK, /update, F10)
+    name: Background release update check, one quiet "update available" line on Home, and typed install (MARSHAL_NO_UPDATE_CHECK, /update, marshal update install)
     editions: [default, governed]
     sources:
       - internal/tui/commands_update.go
@@ -4023,6 +3761,9 @@ features:
     web:
       - routeOrCommand: "#settings"
         anchor: 's.updateAvailable'
+        kind: view
+      - routeOrCommand: "#home"
+        anchor: 'setText("home-update"'
         kind: view
     tui:
       - routeOrCommand: /update
@@ -4107,6 +3848,7 @@ features:
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
+      - internal/webboard/page/app.js
       - docs/configuration.md
       - docs/troubleshooting.md
     tests: []
@@ -4114,7 +3856,10 @@ features:
       - docs/configuration.md
       - docs/troubleshooting.md
       - docs/board-and-keys.md
-    web: []
+    web:
+      - routeOrCommand: "#settings"
+        anchor: 'function previewSetting('
+        kind: control
     tui:
       - routeOrCommand: /marshal settings
         anchor: 'usage: /marshal settings <key> <value>'
@@ -4595,72 +4340,6 @@ features:
     web: []
     tui: []
 
-  - id: L10
-    status: unknown
-    name: Browser-native provider terminal operations (quit, pane attach, provider CLI trust/TTY prompts)
-    editions: [default, governed]
-    sources:
-      - internal/tui/quit_ask.go
-      - internal/tui/board_home.go
-      - internal/tui/webboard_act.go
-      - internal/tui/tmux_native.go
-    tests: []
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: q
-        anchor: 'Quit Marshal? ⏎ quits (ready in a moment)'
-        kind: control
-
-  - id: L11
-    status: unknown
-    name: Browser equivalents for shell-level diagnostics and maintenance (checkpoint, rollback, store, export, update install)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/tui/commands_expanded.go
-    tests: []
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /doctor
-        anchor: 'case "/doctor":'
-        kind: control
-
-  - id: L12
-    status: unknown
-    name: Expand low-level runtime and verification reports (/blind, /sandbox, /context)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_expanded.go
-      - internal/tui/commands_missing.go
-    tests: []
-    docs: []
-    web: []
-    tui: []
-
-  - id: L13
-    status: unknown
-    name: Optional per-project supervision behavior for manual and auto modes beyond session label (SET-G16)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-    tests: []
-    docs: []
-    web: []
-    tui: []
-
-  - id: L14
-    status: unknown
-    name: True no-read execution-rights none mode with required evidence compatibility (SET-G10)
-    editions: [default, governed]
-    sources:
-      - internal/tui/marshal_confine.go
-    tests: []
-    docs: []
-    web: []
-    tui: []
-
   - id: settings-catalogue-and-history
     status: unknown
     name: Scoped settings, effective sources, edition policies and committed actor history
@@ -4673,16 +4352,22 @@ features:
       - internal/store/settings_audit.go
       - internal/store/ultra_preference.go
       - internal/webboard/page/app.js
+      - internal/tui/settings_extreme.go
+      - internal/tui/failover_extreme.go
     tests:
       - internal/settingscatalog.TestEditionDefaultsAndApplyBoundaries
       - internal/tui.TestSettingsViewShowsLocksAndActor
       - internal/tui.TestSettingsScopePrecedenceAndFailedWrites
       - internal/tui.TestSettingsMissingValueDoesNotWrite
       - internal/tui.TestCatalogueEveryKeyResolvesStoreOverrideAndFailedWrite
-      - internal/tui.TestMarshalSettingAuditReachesHomeAndChat
+      - internal/tui.TestMarshalSettingAuditReachesHomeQuietly
       - internal/store.TestSettingsCASAuditsOnce
+      - internal/tui.TestExtremeSettingsApplyAndFormat
+      - internal/tui.TestSettingsWithoutProjectGivesRecoveryHint
+      - internal/tui.TestSettingsReadbackShowsCanonicalValueAndUnits
     docs:
       - docs/configuration.md
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#settings"
         anchor: 'var settings = f.settings'
@@ -4738,7 +4423,7 @@ features:
       - internal/webboard.TestHomeAndWorkPage
     docs: []
     web:
-      - routeOrCommand: "#home"
+      - routeOrCommand: "#settings"
         anchor: 'function setupTheme()'
         kind: control
     tui:
@@ -4748,28 +4433,26 @@ features:
 
   - id: bound-browser-run-controls
     status: unknown
-    name: Browser run pause, stop, resume, worker stop and amendment denial with plan bindings and durable receipts
+    name: Stop and Continue through the Board session, with authenticated requests and durable receipts
     editions: [default, governed]
     sources:
-      - internal/tui/webboard_run_actions.go
-      - internal/tui/webboard_act.go
+      - internal/tui/webboard_commands.go
+      - internal/tui/commands_runcontrol.go
       - internal/webboard/commands.go
       - internal/webboard/page/app.js
     tests:
-      - internal/tui.TestWebRunControlsRespectApprovalAndHold
-      - internal/tui.TestLegacyStopAndTypedStopUseBoundWriter
-      - internal/tui.TestWebRunOpReceiptMatrix
-      - internal/webboard.TestRunCommandTargetBindsSelectedRun
       - internal/webboard.TestRunControlTokenIsBoundAndSingleUse
-      - internal/webboard.TestWorkControlsPreserveTypedBindings
-    docs: []
+      - internal/tui.TestWebContinueRequiresSafetyDecision
+      - internal/tui.TestWebRunOpReceiptMatrix
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#home"
         anchor: 'function renderRunControls('
         kind: control
     tui:
-      - routeOrCommand: /marshal stop
-        anchor: 'func (w *Workspace) webRunCommand('
+      - routeOrCommand: /stop
+        anchor: 'const boardWorkControlBinding = "board-work-control"'
         kind: control
 
   - id: bound-browser-work-actions
@@ -4802,7 +4485,7 @@ features:
 
   - id: typed-web-decisions
     status: unknown
-    name: Browser decision cards with typed choices bound to the card revision, plan digest approval and requirement line edits
+    name: Typed decisions bound to the displayed card revision on Web and terminal
     editions: [default, governed]
     sources:
       - internal/tui/webboard_decisions.go
@@ -4817,21 +4500,19 @@ features:
       - internal/tui.TestDecisionAuthorityAndRevisionMatrix
       - internal/tui.TestLegacyKeysAreRefused
       - internal/webboard.TestDecisionRendersAllAvailableActions
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#home"
         anchor: 'function decide('
         kind: control
     tui:
-      - routeOrCommand: decision card keys
+      - routeOrCommand: Home → From you
         anchor: 'func (w *Workspace) webDecide('
         kind: control
 
 pending:
   # Web Board features with incomplete surface coverage
-  - id: F01
-    missing: web
-    source: internal/tui/commands.go
   - id: F03
     missing: web
     source: internal/webboard/page/index.html
@@ -4842,29 +4523,15 @@ pending:
   - id: F06
     missing: both
     source: internal/app/architecture_conformance_extreme.go
-  - id: F07
-    missing: web
-    source: internal/tui/commands_marshal.go
-  - id: F09
-    missing: web
-    source: internal/tui/commands_marshal.go
-  - id: F10
-    missing: web
-    source: internal/tui/commands_marshal.go
-  - id: F20
-    missing: web
-    source: internal/webboard/page/index.html
-    existingStub: true
-  - id: F21
-    missing: web
-    source: internal/webboard/page/index.html
-    existingStub: true
   - id: F23
     missing: web
     source: internal/webboard/page/app.js
   - id: F24
     missing: web
     source: internal/tui/launch_scan.go
+  - id: session-import-continuation
+    missing: web
+    source: internal/tui/permissions.go
   - id: F27
     missing: both
     source: internal/marshal/domain.go
@@ -4873,9 +4540,6 @@ pending:
     source: internal/tui/board_attention.go
 
   # Slash commands without Web paths yet
-  - id: TUI-CMD-marshal-architecture
-    missing: web
-    source: internal/tui/commands_marshal.go
   - id: TUI-CMD-marshal-draft-discard
     missing: web
     source: internal/tui/commands_marshal.go
@@ -4883,9 +4547,6 @@ pending:
     missing: web
     source: internal/tui/commands_marshal.go
   - id: TUI-CMD-marshal-use-plan
-    missing: web
-    source: internal/tui/commands_marshal.go
-  - id: TUI-CMD-marshal-approve-task
     missing: web
     source: internal/tui/commands_marshal.go
   - id: TUI-CMD-marshal-import
@@ -4906,28 +4567,10 @@ pending:
   - id: TUI-CMD-marshal-close
     missing: web
     source: internal/tui/commands_marshal.go
-  - id: TUI-CMD-marshal-stop
-    missing: web
-    source: internal/tui/commands_marshal.go
-  - id: TUI-CMD-marshal-resume
-    missing: web
-    source: internal/tui/commands_marshal.go
   - id: TUI-CMD-marshal-amend
     missing: web
     source: internal/tui/commands_marshal.go
-  - id: TUI-CMD-marshal-settings
-    missing: web
-    source: internal/tui/commands_marshal.go
-  - id: TUI-CMD-ultra
-    missing: web
-    source: internal/tui/commands.go
   - id: TUI-CMD-task-model
-    missing: web
-    source: internal/tui/commands.go
-  - id: TUI-CMD-pause
-    missing: web
-    source: internal/tui/commands.go
-  - id: TUI-CMD-resume
     missing: web
     source: internal/tui/commands.go
   - id: TUI-CMD-cancel
@@ -4942,9 +4585,6 @@ pending:
   - id: TUI-CMD-effort
     missing: web
     source: internal/tui/commands.go
-  - id: TUI-CMD-notify
-    missing: web
-    source: internal/tui/commands.go
   - id: TUI-CMD-view
     missing: web
     source: internal/tui/commands.go
@@ -4956,13 +4596,7 @@ pending:
   - id: TUI-CMD-verification-review
     missing: web
     source: internal/tui/commands.go
-  - id: TUI-CMD-learning-reports
-    missing: web
-    source: internal/tui/commands.go
   - id: TUI-CMD-inspect
-    missing: web
-    source: internal/tui/commands.go
-  - id: TUI-CMD-approvals
     missing: web
     source: internal/tui/commands.go
   - id: TUI-CMD-claims-evidence
@@ -4978,13 +4612,6 @@ pending:
   - id: TUI-CMD-tasks
     missing: web
     source: internal/tui/commands.go
-  - id: TUI-CMD-low-level-reports
-    missing: web
-    source: internal/tui/commands.go
-    pendingScopeDecision: true
-  - id: TUI-CMD-memory
-    missing: web
-    source: internal/tui/commands.go
   - id: TUI-CMD-providers-harness
     missing: web
     source: internal/tui/commands.go
@@ -4995,9 +4622,6 @@ pending:
     missing: web
     source: internal/tui/commands.go
     pendingScopeDecision: true
-  - id: TUI-CMD-diff
-    missing: web
-    source: internal/tui/commands.go
   - id: TUI-CMD-update
     missing: web
     source: internal/tui/commands.go
@@ -5011,29 +4635,17 @@ pending:
     source: internal/tui/commands.go
 
   # TUI keys, home projections, cards, popups and notices
-  - id: TUI-KEY-first-run-prompts
-    missing: web
-    source: internal/tui/board_home.go
   - id: TUI-KEY-body-views
     missing: web
     source: internal/tui/board_keymap.go
-  - id: TUI-KEY-task-diff-D
-    missing: both
-    source: internal/tui/board_task_diff.go
   - id: TUI-CARD-unreachable-inspector
     missing: tui
     source: internal/tui/board_live.go
   - id: TUI-POPUP-composer-and-views
     missing: web
     source: internal/tui/mcp_fault.go
-  - id: TUI-NOTICE-pause-and-offline-replay
-    missing: both
-    source: internal/tui/commands_marshal.go
 
   # Settings and policy items with incomplete surface coverage
-  - id: permission-decision-authority
-    missing: web
-    source: internal/tui/permissions.go
   - id: memory-candidate-review
     missing: web
     source: internal/tui/memory_review_extreme.go
@@ -5049,9 +4661,6 @@ pending:
   - id: marshal-knowledge-via-recall
     missing: both
     source: internal/app/project_context_marshal_extreme.go
-  - id: automatic-outside-reads
-    missing: both
-    source: internal/app/unrestricted_extreme.go
   - id: worker-candidate-writes
     missing: both
     source: internal/mcp/worker_candidates_extreme.go
@@ -5070,9 +4679,6 @@ pending:
   - id: protocol-and-inventory-dependencies
     missing: both
     source: internal/constitution/marshal_protocol.go
-  - id: docs-configuration-disagreements
-    missing: web
-    source: docs/configuration.md
 
   # Size caps and MCP tools
   - id: CAP-required-context-packet
@@ -5154,35 +4760,12 @@ pending:
     missing: both
     source: internal/tui/commands_budget.go
     pendingScopeDecision: true
-  - id: L10
-    missing: web
-    source: internal/tui/webboard_act.go
-    pendingScopeDecision: true
-  - id: L11
-    missing: web
-    source: internal/tui/commands_expanded.go
-    pendingScopeDecision: true
-  - id: L12
-    missing: both
-    source: internal/tui/commands_expanded.go
-    pendingScopeDecision: true
-  - id: L13
-    missing: both
-    source: internal/tui/commands.go
-    pendingScopeDecision: true
-  - id: L14
-    missing: both
-    source: internal/tui/marshal_confine.go
-    pendingScopeDecision: true
   - id: owner-plan-gate
     missing: web
     source: internal/tui/board_gates.go
   - id: marshal-self-approves-plan
     missing: web
     source: internal/tui/board_gates.go
-  - id: permission-operator-popup
-    missing: web
-    source: internal/tui/permissions.go
   - id: egress-enforcement-refusal
     missing: web
     source: internal/tui/commands_egress.go
@@ -5197,4 +4780,60 @@ later:
   - id: ultra-delegation
     decision: "Lease-based approval delegation retired with ULTRA execution."
   - id: setting-ultra-concurrency
-    decision: "Retired. Worker capacity uses the global and per-provider caps."
+    decision: "Retired. Worker capacity uses the global and per-provider caps. Removed (S5): the stored value is ignored on load."
+  - id: F01
+    decision: "Removed (S5): the /mode session label granted no authority; the work mode is the work-mode setting."
+  - id: TUI-CMD-mode
+    decision: "Removed (S5): /mode is gone from the commands, help and completion."
+  - id: session-mode
+    decision: "Removed (S5): the session label has no command and no status-line field. The work mode is the work-mode setting."
+  - id: L13
+    decision: "Removed (S5): per-project behaviour for the session label is moot once /mode is gone."
+  - id: TUI-CMD-ultra
+    decision: "Removed (S5): /ultra, /mode ultra and the Web ultra operations are gone."
+  - id: F09
+    decision: "Removed (S5): execution-rights is not a setting. The Auto chat is read-only; Manual is free. A stored value is ignored."
+  - id: setting-execution-rights
+    decision: "Removed (S5): execution-rights is not a setting. A stored value is ignored on load."
+  - id: L14
+    decision: "Removed (S5): a no-read none mode was never built, and execution-rights is no longer a setting."
+  - id: TUI-CMD-learning-reports
+    decision: "Removed (H9a): /optimization is gone from the commands, help and completion. It was a developer-only report. The store's optimization cycles stay for the MCP tools."
+  - id: TUI-CMD-low-level-reports
+    decision: "Removed (H9a): /sandbox, /fingerprint, /runtime, /blind, /reinjection, /termination and /context are gone from the commands, help and completion. /codex sandbox still opens native Codex with a sandbox mode."
+  - id: L10
+    decision: "Closed (H9a): the browser carries no terminal operations (quit, pane attach, provider CLI prompts); they stay in the terminal."
+  - id: L11
+    decision: "Closed (H9a): checkpoint, rollback, store, export and update install stay in the terminal; no separate browser equivalents are planned."
+  - id: L12
+    decision: "Closed (H9a): the low-level runtime and verification reports (/blind, /sandbox, /context) were removed instead of expanded."
+  - id: F07
+    decision: "Merged (H5a): the control setting is the one row setting-control; its sources and test moved there."
+  - id: F10
+    decision: "Merged (H5a): the rework limit is the one row setting-rework-limit; its sources and test moved there."
+  - id: F12
+    decision: "Merged (H5a): the global worker cap is the one row setting-global-cap; its sources and tests moved there."
+  - id: F13
+    decision: "Merged (H5a): the failover order is the one row setting-failover-order; its sources and tests moved there."
+  - id: TUI-CMD-marshal-settings
+    decision: "Merged (H5a): /marshal settings is the one settings command, held by settings-catalogue-and-history; its sources, tests and docs moved there."
+  - id: TUI-CARD-decision-architecture
+    decision: "Merged (H8) into architecture-owner-accept: the terminal card keeps only the o (or Enter) link, bound to the revision it shows; accepting is in the Web Board. Its sources, tests and docs moved there."
+  - id: TUI-CMD-marshal-architecture
+    decision: "Merged (H8) into architecture-owner-accept: /marshal architecture opens the review that Accept comes from. Its sources, tests and docs moved there."
+  - id: architecture-diagram-pointer-controls
+    decision: "Merged (H8) into architecture-owner-accept: the diagram pointer controls are part of reading the architecture before Accept. Its sources, tests, docs and Web anchors moved there."
+  - id: TUI-CMD-pause
+    decision: "Merged (H1) into TUI-CMD-stop-all. The old command is an alias for Stop."
+  - id: TUI-CMD-marshal-stop
+    decision: "Merged (H1) into TUI-CMD-stop-all. The old command is an alias for Stop."
+  - id: TUI-CMD-marshal-resume
+    decision: "Merged (H1) into TUI-CMD-resume. The old command is an alias for Continue."
+  - id: TUI-KEY-task-diff-D
+    decision: "Merged (H9b) into TUI-CMD-diff: one diff view, one key (d on the Board) and one command (/diff). The F3 key is gone; the old task-diff overlay has no key. The Web task drawer shows the reviewed diff."
+  - id: F20
+    decision: "Merged (H9b) into web-memory-tab: the Memory view in the terminal (key 3, /memory) and the Web Memory tab are the one Memory tab. Its sources, tests and keys moved there. Confirming memory stays an owner action (memory-owner-confirm)."
+  - id: TUI-CMD-memory
+    decision: "Merged (H9b) into web-memory-tab: bare /memory opens the Memory view; the list, search, provenance, peers and inject subcommands stay. Its sources and tests moved there."
+  - id: TUI-CMD-notify
+    decision: "Merged (H9b) into notify: /notify is an alias that writes the notifications setting through the same path as /marshal settings notifications. It is no longer listed in help or completion."

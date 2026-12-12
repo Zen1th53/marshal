@@ -140,11 +140,6 @@ func (r *CapabilityRegistry) AuditParity() ParityAuditReport {
 
 func registerAllCapabilities(r *CapabilityRegistry) {
 	r.Register(Capability{ID: "verification.status", Category: "VERIFICATION", Name: "Inspect Process 06 verification", Description: "Read canonical evidence-driven verification state", Access: AccessRead, CLISurface: "", TUISurface: "/review <verification_id>", PalettePath: "verification status"})
-	// Reports on historical Process 08 optimization cycles.
-	r.Register(Capability{ID: "optimization.cycle.status", Category: "OPTIMIZATION", Name: "Inspect Process 08 optimization cycle", Description: "Read a canonical optimization cycle with its vetoes and blocked paths", Access: AccessRead, CLISurface: "", TUISurface: "/optimization <optimization_id>", PalettePath: "optimization cycle"})
-	r.Register(Capability{ID: "optimization.candidates", Category: "OPTIMIZATION", Name: "Inspect optimization candidates", Description: "List candidates with their declared effects and cluster identity", Access: AccessRead, CLISurface: "", TUISurface: "/optimization <optimization_id>", PalettePath: "optimization candidates"})
-	r.Register(Capability{ID: "optimization.counterfactuals", Category: "OPTIMIZATION", Name: "Inspect counterfactual evaluations", Description: "Read alternate-route comparisons with their stated limitations", Access: AccessRead, CLISurface: "", TUISurface: "/optimization <optimization_id>", PalettePath: "optimization counterfactuals"})
-	r.Register(Capability{ID: "optimization.manifests", Category: "OPTIMIZATION", Name: "Inspect benchmark manifests", Description: "Read pinned benchmark provenance, including which runs were official", Access: AccessRead, CLISurface: "", TUISurface: "/optimization <optimization_id>", PalettePath: "optimization manifests"})
 	// Goal controls
 	// Each lifecycle verb is registered separately: TUISurface names exactly one
 	// command so the palette, completion, and conformance harness can all parse
@@ -240,12 +235,6 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Description: "Unavailable until Runtime provides an authenticated execution-profile service",
 		Access:      AccessWrite, CLISurface: "marshal effort",
 		TUISurface: "/effort", PalettePath: "reasoning effort set",
-	})
-	r.Register(Capability{
-		ID: "context.strategy", Category: "HARNESS", Name: "Context Strategy",
-		Description: "Inspect the advisory strategy for sliding window, compaction, or full context",
-		Access:      AccessRead, CLISurface: "marshal context strategy",
-		TUISurface: "/context strategy", PalettePath: "context strategy configure",
 	})
 	r.Register(Capability{
 		ID: "routing.inspect", Category: "ROUTING", Name: "Inspect Routing",
@@ -360,12 +349,6 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Access:      AccessRead,
 		TUISurface:  "/budget", PalettePath: "budget inspect",
 	})
-	r.Register(Capability{
-		ID: "budget.termination", Category: "BUDGET", Name: "Termination Status",
-		Description: "Inspect contract termination state and reason",
-		Access:      AccessRead, CLISurface: "marshal termination",
-		TUISurface: "/termination", PalettePath: "termination status reason",
-	})
 
 	// 9. Approvals Domain (6)
 	r.Register(Capability{
@@ -468,12 +451,6 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 
 	// 11. Security, Policy & Sandbox Domain (8)
 	r.Register(Capability{
-		ID: "policy.sandbox", Category: "POLICY", Name: "Open Codex with a sandbox mode",
-		Description: "Open native Codex with its read-only or workspace-write sandbox",
-		Access:      AccessExecute,
-		TUISurface:  "/sandbox read-only", PalettePath: "codex sandbox",
-	})
-	r.Register(Capability{
 		ID: "provider.status", Category: "PROVIDER", Name: "Provider Status",
 		Description: "Inspect provider endpoints, auth tokens, and egress availability",
 		Access:      AccessRead, CLISurface: "marshal provider status",
@@ -505,17 +482,11 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Access:      AccessRead, CLISurface: "marshal memory provenance",
 		TUISurface: "/memory provenance", PalettePath: "memory provenance",
 	})
-	r.Register(Capability{
-		ID: "constraints.reinjection", Category: "EPISTEMIC", Name: "Reinjection Digests",
-		Description: "Inspect cryptographic constraint digests re-injected on handoff",
-		Access:      AccessRead, CLISurface: "marshal reinjection",
-		TUISurface: "/reinjection", PalettePath: "reinjection constraint digests",
-	})
 
 	// 13. Operations & Diagnostics Domain (6)
 	r.Register(Capability{
 		ID: "update.check", Category: "SYSTEM", Name: "Update MARSHAL",
-		Description: "Check for a newer published release and install it after verifying its checksum",
+		Description: "Check for a newer published release (F10 only checks); /update install installs it after you confirm and its checksum verifies",
 		Access:      AccessRead, CLISurface: "marshal update",
 		TUISurface: "/update", KeyboardPath: "F10", PalettePath: "update release install version",
 	})
@@ -530,12 +501,6 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Description: "Run full doctor suite checking database, harnesses, sandbox, and git",
 		Access:      AccessRead, CLISurface: "marshal doctor",
 		TUISurface: "/doctor", PalettePath: "doctor diagnostics system",
-	})
-	r.Register(Capability{
-		ID: "runtime.status", Category: "SYSTEM", Name: "Runtime Status",
-		Description: "Inspect runtime event loop, subscribers, and goroutine health",
-		Access:      AccessRead, CLISurface: "marshal runtime",
-		TUISurface: "/runtime", PalettePath: "runtime status",
 	})
 	r.Register(Capability{
 		ID: "store.status", Category: "SYSTEM", Name: "Store Status",
@@ -555,11 +520,5 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Access:      AccessExecute, CLISurface: "marshal backup restore <id>",
 		TUISurface: "/backup restore <id>", PalettePath: "backup restore",
 		IsDestructive: true,
-	})
-	r.Register(Capability{
-		ID: "fingerprint.inspect", Category: "SYSTEM", Name: "Failure Fingerprint",
-		Description: "Inspect failure fingerprints and recurring error patterns",
-		Access:      AccessRead, CLISurface: "marshal fingerprint",
-		TUISurface: "/fingerprint", PalettePath: "failure fingerprint recurring errors",
 	})
 }

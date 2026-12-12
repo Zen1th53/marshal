@@ -54,19 +54,20 @@ func TestLiveBoundProbeCredentialAppliesWithoutDecision(t *testing.T) {
 }
 
 func TestExtremeCredentialRequestRequiresOwnerConfirmation(t *testing.T) {
-	w, rt := realControlWorkspace(t, "SESSION-credential-owner", false)
+	w, rt := realControlWorkspace(t, "SESSION-credential-request")
+	h := CommandHandler{ws: w}
 	ctx := t.Context()
-	if _, err := NewCommandHandler(w).Handle(ctx, "/permission credential request claude"); err != nil {
+	if _, err := h.handlePermission(ctx, []string{"credential", "request", "claude"}); err != nil {
 		t.Fatal(err)
 	}
-	requests := w.permissions.queue.Take(false)
-	if len(requests) != 1 || requests[0].Kind != "credential" || requests[0].Object != "claude" || !requests[0].OwnerConfirmation {
-		t.Fatalf("expected a Claude credential request pending owner confirmation, got %+v", requests)
+	batch := w.permissions.queue.Take(false)
+	if len(batch) != 1 || batch[0].Kind != "credential" || batch[0].Object != "claude" || !batch[0].OwnerConfirmation {
+		t.Fatalf("expected an owner confirmation for the credential request, got %+v", batch)
 	}
-	if w.routeBuildPermission(ctx, requests[0]) {
-		t.Fatal("credential request routed for a build decision")
+	if w.routeBuildPermission(ctx, batch[0]) {
+		t.Fatal("the build handled a credential request reserved for the owner")
 	}
 	if rt.HasCredentialGrant(ctx, "claude") {
-		t.Fatal("credential granted before owner confirmation")
+		t.Fatal("the runtime granted the credential before owner confirmation")
 	}
 }

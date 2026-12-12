@@ -184,13 +184,8 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 	if !ok {
 		return true
 	}
-	// The launch picker is modal: only a click on one of its candidates acts.
+	// The launch screen is modal and has nothing to click.
 	if w.pickerOpen() {
-		if h.kind == hitPicker {
-			if i, err := strconv.Atoi(h.id); err == nil {
-				w.confirmPicker(i)
-			}
-		}
 		return true
 	}
 	w.mu.RLock()

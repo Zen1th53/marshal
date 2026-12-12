@@ -604,7 +604,7 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 			TaskID: task.PlanTaskID, ApprovedRef: binding.TargetRef, ApprovedCommit: binding.BaseCommit,
 			CurrentRef: binding.TargetRef, CurrentCommit: deliveryHead, IntegrationRef: integrationRef, IntegrationHead: integrationHead,
 			Route: "retry the build from the current merged work", Reason: "stale_base: dependent task base moved since launch was prepared",
-			NextCommands: []string{"/marshal status", "/marshal resume"},
+			NextCommands: []string{"/marshal status", "continue"},
 		})
 	}
 

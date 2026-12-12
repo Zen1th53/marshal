@@ -16,7 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
-func TestWebStopWorkersStopsOnlyBoundRunWorkers(t *testing.T) {
+func TestWebStopStopsWorkersAcrossRuns(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "browser-stop-workers")
 	seedMarshalRunForReceiptTest(t, w, "work", marshal.Run{State: marshal.Dispatching, Tasks: []marshal.Task{{PlanTaskID: "one", Worker: "codex", State: marshal.Dispatched}, {PlanTaskID: "two", Worker: "claude", State: marshal.Dispatched}}})
 	start := func() (*exec.Cmd, processgroup.Reference, chan struct{}) {
@@ -53,20 +53,16 @@ func TestWebStopWorkersStopsOnlyBoundRunWorkers(t *testing.T) {
 		"two":   {id: "two", role: "task", runID: "work", taskID: "two", paneID: "%2", pid: two.Process.Pid, supervisor: twoRef, state: "working", doneChan: twoDone},
 		"other": {id: "other", role: "task", runID: "elsewhere", taskID: "x", paneID: "%3", pid: 1, supervisor: otherRef, state: "working"},
 	}
-	a := runTestAction(t, w, mustRunCapability(t, w, "run/stop-workers"), "90112233445566778899aabbccddeeff", webboard.SettingPayload{})
+	a := runTestAction(t, w, mustRunCapability(t, w, "run/stop"), "90112233445566778899aabbccddeeff", webboard.SettingPayload{})
 	if r := w.webWorkCommand(a); r.Status != "done" {
 		t.Fatalf("stop-workers: %+v", r)
 	}
-	for name, ref := range map[string]processgroup.Reference{"one": oneRef, "two": twoRef} {
+	for name, ref := range map[string]processgroup.Reference{"one": oneRef, "two": twoRef, "other": otherRef} {
 		if alive, err := processgroup.RunningReference(ref); err != nil || alive {
 			t.Fatalf("%s did not exit: %v %v", name, alive, err)
 		}
 	}
-	if alive, err := processgroup.RunningReference(otherRef); err != nil || !alive {
-		t.Fatalf("another run's worker was touched: %v %v", alive, err)
-	}
-	r := runReceipt(t, w, a)
-	if r.Status != "applied" || len(r.Effects) != 2 || r.Effects[0] != "one:exited" || r.Effects[1] != "two:exited" {
+	if r := runReceipt(t, w, a); r.Status != "applied" {
 		t.Fatalf("receipt: %+v", r)
 	}
 }

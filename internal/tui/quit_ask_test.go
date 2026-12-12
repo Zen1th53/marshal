@@ -55,16 +55,16 @@ func readLog(t *testing.T, path string) string {
 	return string(data)
 }
 
-// With nothing running and no other terminal, q quits at once, as before.
-func TestQuitAtOnceWhenNothingRuns(t *testing.T) {
+// With nothing running, q still asks before leaving.
+func TestQuitConfirmsWhenNothingRuns(t *testing.T) {
 	w := quitTestWorkspace(t)
-	if !w.handleTerminalKey(context.Background(), runeKey('q')) {
-		t.Fatal("q with nothing running did not quit")
+	if w.handleTerminalKey(t.Context(), runeKey('q')) || !w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEnter}) {
+		t.Fatal("q did not ask before leaving the idle Board")
 	}
 }
 
 // Outside tmux nothing keeps running once Marshal ends, so q while work
-// runs asks to stop everything; Esc stays, s stops.
+// runs offers to leave after work finishes.
 func TestQuitAsksWhileWorkRunsOutsideTmux(t *testing.T) {
 	w := quitTestWorkspace(t)
 	addQuitTestWorker(w)
@@ -76,7 +76,7 @@ func TestQuitAsksWhileWorkRunsOutsideTmux(t *testing.T) {
 	if kind != quitAskStop || !hold.working {
 		t.Fatalf("quit question %v %+v, want stop with work running", kind, hold)
 	}
-	if s := quitAskStatus(kind, hold); !strings.Contains(s, "s: stop everything") || strings.Contains(s, "detach") {
+	if s := quitAskStatus(kind, hold); !strings.Contains(s, leaveAfterWork) || strings.Contains(s, "detach") {
 		t.Fatalf("outside tmux the question offers %q", s)
 	}
 	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc}) {
@@ -92,8 +92,8 @@ func TestQuitAsksWhileWorkRunsOutsideTmux(t *testing.T) {
 	if w.handleTerminalKey(ctx, runeKey('s')) {
 		t.Fatal("s alone stopped everything; it only asks again")
 	}
-	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) {
-		t.Fatal("s then Enter on the quit question did not stop everything")
+	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) || !w.workRunning() {
+		t.Fatal("the former quit shortcut interrupted work")
 	}
 }
 
@@ -112,7 +112,7 @@ func TestQuitDetachIsTheDefaultInTmux(t *testing.T) {
 		if kind != quitAskDetach {
 			t.Fatalf("quit question %v, want detach", kind)
 		}
-		if s := quitAskStatus(kind, hold); !strings.Contains(s, "⏎ or d: detach (planner, workers and MCP keep running) · s: stop everything") {
+		if s := quitAskStatus(kind, hold); !strings.Contains(s, "⏎ or d detaches") {
 			t.Fatalf("question %q", s)
 		}
 		if w.handleTerminalKey(ctx, key) {
@@ -294,8 +294,8 @@ func TestQuitAsksWhenTheRunOnlyWaits(t *testing.T) {
 	w.mu.Lock()
 	w.state.Marshal.State = marshal.Closed
 	w.mu.Unlock()
-	if !w.handleTerminalKey(context.Background(), runeKey('q')) {
-		t.Fatal("q with the run closed and nothing running did not quit")
+	if w.handleTerminalKey(t.Context(), runeKey('q')) || !w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEnter}) {
+		t.Fatal("q did not ask before leaving the closed run")
 	}
 	w.mu.Lock()
 	w.state.Marshal.State = marshal.Approved
@@ -315,10 +315,6 @@ func TestReleaseQuitDialogOwnsNativeChatKeys(t *testing.T) {
 	w.chat.view.SetFocused(true)
 	ctx := t.Context()
 	w.requestQuit(ctx)
-	w.handleTerminalKey(ctx, runeKey('s'))
-	if kind, _ := w.quitAsking(); kind != quitAskStopSure {
-		t.Errorf("s was delivered to chat, quit question = %v", kind)
-	}
 	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) {
 		t.Error("Enter did not quit")
 	}
@@ -335,16 +331,12 @@ func TestReleaseQuitDialogCapturesTmuxKeys(t *testing.T) {
 	w.requestQuit(t.Context())
 	argv := readLog(t, log)
 	for _, want := range []string{
-		"s send-keys -t %3 s", "Enter send-keys -t %3 Enter",
+		"d send-keys -t %3 d", "Enter send-keys -t %3 Enter",
 		"Any send-keys -t %3 Escape", "@marshal_modal_key_table",
 	} {
 		if !strings.Contains(argv, want) {
 			t.Errorf("quit dialog routed no %q to the Board:\n%s", want, argv)
 		}
-	}
-	w.handleTerminalKey(t.Context(), runeKey('s'))
-	if kind, _ := w.quitAsking(); kind != quitAskStopSure {
-		t.Fatalf("quit confirmation = %v", kind)
 	}
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEsc})
 	if got := readLog(t, log); !strings.Contains(got, "set-option -u -t $1 @marshal_modal_key_table") {

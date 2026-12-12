@@ -38,6 +38,7 @@ type ExecutionHost struct {
 	latest                 string
 	recovery               *hostRecovery
 	recoveryCancel         context.CancelFunc
+	limitRecoveryCancel    context.CancelFunc
 	nativeTransport        *NativeTransport
 	shutdownErr            error
 
@@ -113,7 +114,11 @@ func NewExecutionHost(r *Runtime) (*ExecutionHost, error) {
 	}
 	r.executionHostActive = true
 	r.ownerMu.Unlock()
-	return &ExecutionHost{permissionDecisionSlot: make(chan struct{}, 1), ownerQuestionSlot: make(chan struct{}, 1), nativeTransport: newHostNativeTransport(r), ControlAdapter: NewControlAdapter(r), services: map[string]*MarshalService{}, executions: map[string]*hostExecution{}, nativeCancels: map[string][]context.CancelFunc{}, commands: map[string]control.Command{}, receipts: map[string]control.Receipt{}, done: make(chan struct{})}, nil
+	h := &ExecutionHost{permissionDecisionSlot: make(chan struct{}, 1), ownerQuestionSlot: make(chan struct{}, 1), nativeTransport: newHostNativeTransport(r), ControlAdapter: NewControlAdapter(r), services: map[string]*MarshalService{}, executions: map[string]*hostExecution{}, nativeCancels: map[string][]context.CancelFunc{}, commands: map[string]control.Command{}, receipts: map[string]control.Receipt{}, done: make(chan struct{})}
+	// The host, not a terminal, takes a run on again after an out-of-limit
+	// pause, so a headless host recovers too (limit_recovery_extreme.go).
+	h.startLimitRecovery()
+	return h, nil
 }
 
 // BindMarshal installs composition for future admissions, never replacing the
@@ -665,6 +670,9 @@ func (h *ExecutionHost) Shutdown(ctx context.Context) error {
 		}
 		if h.recoveryCancel != nil {
 			h.recoveryCancel()
+		}
+		if h.limitRecoveryCancel != nil {
+			h.limitRecoveryCancel()
 		}
 		for _, cancels := range h.nativeCancels {
 			for _, cancel := range cancels {

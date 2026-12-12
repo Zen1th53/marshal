@@ -135,3 +135,63 @@ func TestExtremeTaskCredentialLeaseOutlivesFiveMinutes(t *testing.T) {
 		t.Fatal("invocation deadline did not shorten the lease")
 	}
 }
+
+func TestExtremeOperatorCredentialDenySurvivesAutomaticGrant(t *testing.T) {
+	ctx := t.Context()
+	r := openNetpolRuntime(t)
+	local, err := r.OpenLocalControl(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const provider = "codex"
+	scope := boundCredentialScope{Project: r.ProjectIdentity(), StorageProject: r.ProjectID(),
+		Provider: provider, Model: "test-model", Purpose: "probe", Probe: "PROBE-denied"}
+	lease, _, err := r.boundCredentialLease(ctx, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.CommandPermission(local.Context(ctx), lease.request, false, "operator deny"); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, decided, source, err := r.standingCredentialDecision(ctx, provider); err != nil || allowed || !decided || source != "operator deny" {
+		t.Fatalf("bound credential Deny did not become standing: allowed=%v decided=%v source=%q err=%v", allowed, decided, source, err)
+	}
+	if granted, err := r.waitCredentialGrant(ctx, provider, time.Second); err != nil || granted {
+		t.Fatalf("request after operator Deny: granted=%v err=%v", granted, err)
+	}
+	// Replay a later automatic allow as well as testing the normal grant path.
+	event := model.Event{ID: "EVENT-test-later-auto-grant", Type: "PERMISSION_DECIDED", ProjectID: r.ProjectID(),
+		Timestamp: time.Now().Add(time.Second), Data: map[string]any{
+			"kind": "credential", "object": provider, "allow": true, "source": credentialRuntimeDecider,
+		}}
+	if err := r.Store().AppendEvent(ctx, nil, event); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, decided, source, err := r.standingCredentialDecision(ctx, provider); err != nil || allowed || !decided || source != "operator deny" {
+		t.Fatalf("later automatic allow superseded Deny: allowed=%v decided=%v source=%q err=%v", allowed, decided, source, err)
+	}
+}
+
+func TestExtremeCredentialPopupTimeoutStaysNonBinding(t *testing.T) {
+	ctx := t.Context()
+	r := openNetpolRuntime(t)
+	local, err := r.OpenLocalControl(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const provider = "codex"
+	// A timed-out popup is recorded with the dismissal source, "operator popup".
+	req := permission.Request{Kind: "credential", Object: provider, Scope: "this project", Who: "MARSHAL"}
+	if err := r.CommandPermission(local.Context(ctx), req, false, "operator popup"); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, decided, source, err := r.standingCredentialDecision(ctx, provider); err != nil || allowed || !decided || source != "operator popup" {
+		t.Fatalf("timeout was not recorded as a denial: allowed=%v decided=%v source=%q err=%v", allowed, decided, source, err)
+	}
+	if granted, err := r.waitCredentialGrant(ctx, provider, time.Second); err != nil || !granted {
+		t.Fatalf("timeout blocked a later automatic grant: granted=%v err=%v", granted, err)
+	}
+	if grants := runtimeCredentialDecisions(t, r, "credential", provider); len(grants) != 1 {
+		t.Fatalf("automatic grants after a timeout = %d, want 1", len(grants))
+	}
+}

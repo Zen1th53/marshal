@@ -458,6 +458,10 @@ func loadNativeChatHistory(root, sessionID string, limit int) []chat.Entry {
 			}
 			role := chat.Marshal
 			if m.Role == "user" {
+				if strings.HasPrefix(strings.TrimSpace(m.Content), strings.TrimSpace(marshalNotePrefix)) {
+					// A runtime notice: Activity carried it as one line.
+					continue
+				}
 				role = chat.You
 			} else if m.Role != "assistant" {
 				continue
@@ -811,13 +815,13 @@ func (w *Workspace) deliverNativeChatTurn(ctx context.Context, text string) erro
 	w.chat.mu.Lock()
 	tr := w.chat.tr
 	if tr != nil {
-		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: "Marshal is reviewing a request."})
 		w.chat.view.SetThinking(true)
 	}
 	w.chat.mu.Unlock()
 	if tr == nil {
 		return errors.New("the native Marshal chat is not running")
 	}
+	w.RecordActivity("Marshal is reviewing a request.")
 	w.requestRepaint()
 	err := w.sendNativeTurn(ctx, tr, chattransport.NewTurn(text))
 	if err != nil {
@@ -898,30 +902,31 @@ func (w *Workspace) routeChatAsk(ask chattransport.PermissionAsk) {
 		// Manual: the owner's earlier "always allow" for a call like this
 		// one decides it, as the provider's own CLI would. What the grant
 		// does not cover (session_grant.go) asks again.
-		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: req.Object + " allowed for this chat session."})
 		w.chat.mu.Unlock()
+		w.RecordActivity(req.Object + " allowed for this chat session.")
 		source := fmt.Sprintf("%s; tool=%s", sessionGrantSource, chattransport.OneLine(ask.ToolName, 40))
 		w.startBackground(context.Background(), func(ctx context.Context) {
 			if err := w.decidePermission(ctx, req, true, source); err != nil {
-				w.chatNote(chat.Error, "Session grant not applied: "+err.Error())
+				w.RecordActivity("Session grant not applied: " + err.Error())
 			}
 		})
 		w.requestRepaint()
 		return
 	}
 	if !manualFree && req.RunID != "" && w.chat.runGrants[runGrantKey(req.RunID, ask.ToolName)] {
-		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: req.Object + " allowed for this run."})
 		w.chat.mu.Unlock()
+		w.RecordActivity(req.Object + " allowed for this run.")
 		source := fmt.Sprintf("%s; run=%s; tool=%s", runGrantSource, req.RunID, chattransport.OneLine(ask.ToolName, 40))
 		w.startBackground(context.Background(), func(ctx context.Context) {
 			if err := w.decidePermission(ctx, req, true, source); err != nil {
-				w.chatNote(chat.Error, "Run grant not applied: "+err.Error())
+				w.RecordActivity("Run grant not applied: " + err.Error())
 			}
 		})
 		w.requestRepaint()
 		return
 	}
-	w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: "Permission for " + req.Object + " is waiting in the inbox."})
+	// The ask itself is in the inbox and in Activity (below); it is not also a
+	// chat message.
 	w.chat.mu.Unlock()
 	w.permissions.mu.Lock()
 	if w.permissions.outstanding == nil {
@@ -973,10 +978,14 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 			verb = "allowed once (no run is open to scope it to)"
 		}
 	}
+	outcome := ""
 	if ok && !strings.HasPrefix(source, runGrantSource) && !strings.HasPrefix(source, sessionGrantSource) {
-		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: chattransport.OneLine(ask.ToolName, 40) + " " + verb + " in the inbox."})
+		outcome = chattransport.OneLine(ask.ToolName, 40) + " " + verb + " in the inbox."
 	}
 	w.chat.mu.Unlock()
+	if outcome != "" {
+		w.RecordActivity(outcome)
+	}
 	w.requestRepaint()
 	if !ok || tr == nil {
 		return errors.New("the Marshal no longer waits for this permission")
@@ -1417,6 +1426,14 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 			if err != nil {
 				w.chatNote(chat.Error, err.Error())
 			} else {
+				w.chatNote(chat.Note, reply)
+			}
+			return true
+		}
+		// A Manual step said in words: the typed command its button stands for.
+		if reply, handled := w.terminalSentence(ctx, send); handled {
+			w.nativeChatSendFailed(tr)
+			if reply != "" {
 				w.chatNote(chat.Note, reply)
 			}
 			return true

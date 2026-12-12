@@ -98,7 +98,7 @@ func (p *buildPendingDecision) markDelivered(now time.Time) {
 // for a model response. The request ID is fresh for each admitted occurrence.
 func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Request) bool {
 	// Reduced guarantees require the owner, even when the Marshal normally approves plans.
-	if req.OwnerConfirmation {
+	if req.OwnerConfirmation || (req.Kind == "read" && app.CredentialReadPath(req.Object)) {
 		return false
 	}
 	// The project contract is the architecture only the owner accepts. It is
@@ -114,7 +114,7 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 			return true
 		}
 	}
-	// Network and reads never wait for anyone in this edition.
+	// Ordinary network and read grants apply under runtime authority.
 	if w.routeAutomaticWork(ctx, req) {
 		return true
 	}

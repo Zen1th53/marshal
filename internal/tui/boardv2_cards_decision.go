@@ -1,14 +1,19 @@
 package tui
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/permission"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -26,9 +31,16 @@ const (
 	decisionPlan         = "plan"
 	decisionInbox        = "inbox"
 	decisionDelivery     = "delivery"
+	settingRaiseChoice   = "setting-raise.decide"
+	fromYouChoice        = "from-you.decide"
+	showDeliveryChoice   = "delivery.show"
+	decisionTaskApproval = "task-approval"
 )
 
 const reducedPlanTitle = "Approve the plan with reduced review?"
+
+// planChangeTitle is the owner card for a major amendment of an approved plan.
+const planChangeTitle = "Approve a change to the plan?"
 
 // v2Decision is the decision card and what its keys act on.
 type v2Decision struct {
@@ -37,8 +49,13 @@ type v2Decision struct {
 	card vm.Decision
 	gate ownerGate
 	// link is the card's one-use Board link, "" when unavailable.
-	link     string
-	feedback architecturereview.RequestControl
+	link             string
+	feedback         architecturereview.RequestControl
+	settingRaise     bool
+	readOnce         bool
+	request          permission.Request
+	taskApproval     *taskApprovalCard
+	deliveryDeferred bool
 }
 
 // v2Getenv is the environment the display check reads; tests replace it.
@@ -78,6 +95,10 @@ func (w *Workspace) browserOpenFailed() bool {
 		}
 	}
 	return false
+}
+
+func (w *Workspace) architectureNoDisplay() bool {
+	return headlessDisplay() || browserKeptClosed() || v2Getenv("SSH_CONNECTION") != "" || w.browserOpenFailed()
 }
 
 // selfApprovalLine says when the Marshal tried to accept gate g for the
@@ -136,12 +157,42 @@ func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 		}
 	}
 	s := w.v2CardState()
-	if items := planApprovalFirst(w.boardInbox(), gates); len(items) > 0 {
-		found = append(found, inboxDecision(items[0]))
-		// The request the owner chose on its Inbox row is a card too.
-		for _, it := range items[1:] {
-			if d := inboxDecision(it); d.key == preferred {
-				found = append(found, d)
+	inboxApprovals := make(map[string]bool)
+	for _, item := range planApprovalFirst(w.boardInbox(), gates) {
+		d := inboxDecision(item)
+		if id, ok := strings.CutPrefix(item.Request.Object, "/marshal approve-task "); p != nil && item.Request.RunID == p.RunID && item.Request.Kind == "marshal-command" && ok {
+			// Prefer the existing request when both sources describe the
+			// same approval, so its proposal source checks still run.
+			inboxApprovals[id] = true
+			for _, approval := range p.approvals {
+				if approval.ApprovalID == id {
+					d.card.Title = "Approve task · " + cleanBoard(approval.TaskID)
+					for _, task := range p.run.Tasks {
+						if task.PlanTaskID == approval.TaskID {
+							d.card.Title = joinDot(d.card.Title, app.RedactApprovalText(task.Title))
+							break
+						}
+					}
+					break
+				}
+			}
+		}
+		if preferred == "inbox:"+item.Canonical {
+			preferred = d.key
+		}
+		found = append(found, d)
+	}
+	if p != nil {
+		for _, approval := range p.approvals {
+			if inboxApprovals[approval.ApprovalID] || approval.Authority != "owner" || approval.Status != execution.ApprovalRequested ||
+				approval.DecisionDigest == "" || (approval.ExpiresAt != nil && !now.Before(*approval.ExpiresAt)) {
+				continue
+			}
+			for _, task := range p.run.Tasks {
+				if task.PlanTaskID == approval.TaskID {
+					found = append(found, taskApprovalDecision(p.RunID, approval, task.Title, app.TaskCommandDigest(task)))
+					break
+				}
 			}
 		}
 	}
@@ -159,15 +210,24 @@ func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 		}
 	}
 	// The decision the owner chose (o on its row) is the card while it waits.
-	if s.preferred != "" {
+	if preferred != "" {
 		for _, d := range found {
-			if d.key == s.preferred && !s.dismissed[d.key] {
+			if d.key == preferred && !s.dismissed[d.key] {
 				return d, true
 			}
 		}
 	}
 	for _, d := range found {
 		if !s.dismissed[d.key] {
+			return d, true
+		}
+	}
+	// A deferred delivery waits behind every active card. Home can restore
+	// its actions without deciding the pending runtime request.
+	for _, d := range found {
+		if d.kind == decisionDelivery {
+			d.deliveryDeferred = true
+			d.card.Actions = []vm.Key{{Key: "⏎/y", Label: "Show delivery actions"}}
 			return d, true
 		}
 	}
@@ -186,13 +246,13 @@ func (w *Workspace) dismissV2Card(key string) {
 	w.requestRepaint()
 }
 
-const autoArchitectureReviewLine = "Follow the Board link to Architecture, review the revision, and select Accept to allow delivery."
+const autoArchitectureReviewLine = "Follow the Board link to Architecture to review and accept the revision."
 
-const architectureAcceptAuto = "Accept the architecture for delivery. Planning and integration can continue while it waits for your review."
+const architectureAcceptAuto = architecturereview.AcceptNextAuto
 
-// architectureAcceptManual is the same line in Manual mode, where accepting
-// starts nothing: the Marshal plans or builds only on the owner's order.
-const architectureAcceptManual = "Accepting records the architecture. Nothing starts by itself: give the next order (tasks, build) when you want it."
+const architectureAcceptManual = architecturereview.AcceptNextManual
+
+const architectureAcceptNextLabel = "After Accept"
 
 // architectureDecision is the "Accept architecture" card for gate g.
 func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision {
@@ -220,32 +280,28 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	if c.Summary == "" {
 		c.Summary = g.summary
 	}
-	if g.autoReview {
-		d.link = w.architectureCardLink(g)
-		c.Title, c.Link = g.title, d.link
-		c.SelfApproval = w.selfApprovalLine(g, now)
-		c.Lines = []vm.CardLine{{Text: autoArchitectureReviewLine, Tone: vm.ToneMuted}}
-		c.Actions = []vm.Key{{Key: "a", Label: "open Architecture in the Web Board"}, {Key: "c", Label: "copy Board link"}}
-		d.card = c
-		return d
-	}
-	// Offer a Board link only when this card's own review is live.
+	c.NoDisplay = w.architectureNoDisplay()
 	d.link = w.architectureCardLink(g)
-	c.NoDisplay = headlessDisplay() || w.browserOpenFailed()
 	// The link is always on the card, as text the owner can copy by hand
 	// (over SSH, in tmux, with no browser here): the clipboard is not
 	// reliable there. The card is the owner's screen only; the link never
 	// goes to Activity, a file or the Marshal.
 	c.Link = d.link
 	c.SelfApproval = w.selfApprovalLine(g, now)
+	if g.autoReview {
+		c.Title = g.title
+		c.Lines = []vm.CardLine{{Text: autoArchitectureReviewLine, Tone: vm.ToneMuted}}
+	}
 	if editionExtreme {
-		line := architectureAcceptAuto
+		w.mu.RLock()
+		branch := w.boardSettings.deliveryBranch
+		w.mu.RUnlock()
+		line := fmt.Sprintf(architectureAcceptAuto, firstSet(cleanBoard(branch), "your branch"))
 		if w.manualModeSeen.Load() {
 			line = architectureAcceptManual
 		}
-		c.Lines = append(c.Lines, vm.CardLine{Text: line, Tone: vm.ToneMuted})
+		c.Lines = append(c.Lines, vm.CardLine{Label: architectureAcceptNextLabel, Text: line, Tone: vm.ToneMuted})
 	}
-	c.Actions = nil
 	session := w.liveArchitectureReview(g)
 	d.feedback = session.RequestControl()
 	if req := d.feedback; req.ID != "" {
@@ -262,18 +318,15 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 			status = words["withdrawn"]
 		}
 		c.Lines = append(c.Lines, vm.CardLine{Text: status, Note: cleanBoard(firstLine(req.Text))})
-		if req.Withdraw {
-			c.Actions = append(c.Actions, vm.Key{Key: "x", Label: words["withdraw"]})
-		}
-		if req.Retry {
-			c.Actions = append(c.Actions, vm.Key{Key: "r", Label: words["request_retry"]})
-		}
 	}
-	c.Actions = append(c.Actions, vm.Key{Key: "a", Label: "open in browser"})
-	if session != nil {
-		c.Actions = append(c.Actions, vm.Key{Key: "c", Label: "copy link"})
+	// The one terminal action is the o link. Accepting, commenting, retrying
+	// and withdrawing a request are on the Web Board's Architecture page; the
+	// card stays bound to the revision it shows (decisionRevision).
+	if g.autoReview {
+		c.Actions = append(c.Actions, vm.Key{Key: "o", Label: "open Architecture in the Web Board"})
+	} else {
+		c.Actions = append(c.Actions, vm.Key{Key: "o", Label: "open in browser"})
 	}
-	c.Actions = append(c.Actions, vm.Key{Key: "k", Label: "comment"})
 	d.card = c
 	return d
 }
@@ -317,41 +370,114 @@ func (w *Workspace) v2PlanArmed() string {
 	return s.planArmed
 }
 
-// inboxDecision is the inbox's first pending decision as a card; its keys
-// are the inbox's own (handleBoardInboxKey).
+type taskApprovalCard struct {
+	id, run, task, attempt, digest string
+}
+
+func taskApprovalDecision(run string, approval app.ApprovalNoticeView, title, attempt string) v2Decision {
+	binding := &taskApprovalCard{approval.ApprovalID, run, approval.TaskID, attempt, approval.DecisionDigest}
+	c := vm.Decision{
+		Kind: decisionTaskApproval, Title: "Approve task · " + approval.TaskID + " " + cleanBoard(title),
+		Summary: cleanBoard(strings.TrimSpace(approval.OperationType + " " + approval.TargetResource)),
+	}
+	if c.Summary == "" {
+		c.Summary = "This task is waiting for your approval."
+	}
+	c.Actions = fromYouActions("Approve", "Decline")
+	return v2Decision{
+		kind: c.Kind, key: fmt.Sprintf("task-approval:%x", sha256.Sum256([]byte(fmt.Sprintf("%q", *binding)))),
+		card: c, taskApproval: binding,
+	}
+}
+
+func fromYouActions(yes, no string) []vm.Key {
+	return []vm.Key{{Key: "⏎/y", Label: yes}, {Key: "n", Label: no}}
+}
+
+func isFromYouChoice(id string) bool {
+	return id == fromYouChoice || id == settingRaiseChoice || id == showDeliveryChoice
+}
+
+func fromYouCard(d *vm.Decision) bool {
+	return d != nil && len(d.Choices) > 0 && isFromYouChoice(d.Choices[0].ID)
+}
+
+func (d v2Decision) fromYou() bool {
+	return len(d.card.Actions) == 2 && d.card.Actions[0].Key == "⏎/y" &&
+		(d.kind == decisionInbox || d.kind == decisionDelivery || d.kind == decisionTaskApproval)
+}
+
+// Hash the complete displayed request. A canonical inbox label can be shared
+// by different revisions of the same task gate.
+func permissionCardKey(r permission.Request) string {
+	raw, _ := json.Marshal(r)
+	return fmt.Sprintf("inbox:request:%x", sha256.Sum256(raw))
+}
+
 func inboxDecision(it boardmodel.InboxItem) v2Decision {
 	r := it.Request
-	if it.OwnerDelivery() {
-		c := vm.Decision{
-			Kind: decisionDelivery, Title: "Deliver to " + cleanBoard(r.Object),
-			Summary: cleanBoard(r.Scope), ChangedNote: cleanBoard(r.Reason) + "  •  Current branch tip " + r.Detail,
-			Actions: []vm.Key{{Key: "⏎", Label: "deliver"}, {Key: "y", Label: "deliver"}},
+	d := v2Decision{kind: decisionInbox, key: permissionCardKey(r), request: r}
+	c := vm.Decision{Kind: decisionInbox}
+	switch {
+	case r.ReadOncePath != "":
+		d.readOnce = true
+		c.Title = "Allow credential read?"
+		c.Summary = cleanBoard(r.Object)
+		if r.ReadOncePath != r.Object {
+			c.Summary += " → " + cleanBoard(r.ReadOncePath)
 		}
-		return v2Decision{kind: decisionDelivery, key: "inbox:" + it.Canonical, card: c}
-	}
-	what := strings.TrimSpace(r.Kind + " " + r.Object)
-	c := vm.Decision{Kind: decisionInbox, Title: "Decide · " + firstLine(what)}
-	var summary []string
-	if r.Reason != "" {
-		summary = append(summary, firstLine(r.Reason))
-	}
-	if r.Scope != "" {
-		summary = append(summary, "scope "+firstLine(r.Scope))
-	}
-	if id := it.ReassignTaskID(); id != "" {
-		summary = append(summary, "task "+cleanBoard(id))
-	} else if r.TaskID != "" {
-		summary = append(summary, "task "+cleanBoard(r.TaskID))
-	}
-	c.Summary = strings.Join(summary, " · ")
-	if r.RunID != "" {
-		c.ChangedNote = "The run waits for this decision."
-	}
-	c.Actions = []vm.Key{{Key: "a", Label: "allow"}, {Key: "d", Label: "deny"}, {Key: "⏎", Label: "details"}}
-	if it.PlanReviewChoice() {
+		c.ChangedNote = "Timeout denies this read."
+		c.Actions = fromYouActions("Allow once", "Deny")
+	case r.IsSettingRaise():
+		c.Title, c.Summary = cleanBoard(r.Reason), cleanBoard(r.Scope)
+		c.Actions = fromYouActions("Allow", "Keep")
+		d.settingRaise = true
+	case it.OwnerDelivery():
+		d.kind, c.Kind = decisionDelivery, decisionDelivery
+		c.Title = "Deliver to " + cleanBoard(r.Object)
+		c.Summary = cleanBoard(r.Scope)
+		c.ChangedNote = cleanBoard(r.Reason) + "  •  Current branch tip " + cleanBoard(r.Detail)
+		c.Actions = fromYouActions("Deliver", "Not now")
+	case it.PlanReviewChoice():
 		c.Title = reducedPlanTitle
-		c.Summary = strings.TrimSpace(r.Scope + " " + r.Reason)
-		c.Actions = []vm.Key{{Key: "y", Label: "approve"}, {Key: "n", Label: "decline"}}
+		if r.PlanChange {
+			c.Title = planChangeTitle
+		}
+		c.Summary = cleanBoard(strings.TrimSpace(r.Scope + " " + r.Reason))
+		c.Actions = fromYouActions("Approve", "Decline")
+	default:
+		c.Title = "Allow " + strings.TrimSpace(cleanBoard(r.Kind+" "+r.Object)) + "?"
+		if id, ok := strings.CutPrefix(r.Object, "/marshal approve-task "); r.Kind == "marshal-command" && ok && id != "" {
+			c.Title = "Approve task"
+			c.Actions = fromYouActions("Approve", "Decline")
+		} else {
+			c.Actions = fromYouActions("Allow", "Deny")
+		}
+		if r.Kind == "credential" || r.Kind == "credential-bound" {
+			c.Title = "Allow use of your " + cleanBoard(r.Object) + " sign-in?"
+			if r.Kind == "credential" {
+				r.Scope = "This project, until revoked."
+			}
+		}
+		c.Summary = cleanBoard(joinDot(r.Scope, r.Reason))
+		if c.Summary == "" {
+			c.Summary = "Permission requested by " + cleanBoard(r.Who) + "."
+		}
+		if r.Kind == "network" {
+			c.ChangedNote = "Network access for this worker run only."
+		}
+		if r.Kind != "marshal-command" && r.TaskID != "" {
+			c.ChangedNote = joinDot(c.ChangedNote, "Task "+cleanBoard(r.TaskID))
+		}
+		// Keep the existing typed confirmation for unidentified gates and
+		// project contract decisions, which have their own review surface.
+		if it.Gate == boardmodel.GateTyped && r.Kind != "marshal-command" {
+			c.Actions = []vm.Key{{Key: "a", Label: "allow"}, {Key: "d", Label: "deny"}, {Key: "⏎", Label: "details"}}
+		}
 	}
-	return v2Decision{kind: decisionInbox, key: "inbox:" + it.Canonical, card: c}
+	c.Title = app.RedactApprovalText(c.Title)
+	c.Summary = app.RedactApprovalText(c.Summary)
+	c.ChangedNote = app.RedactApprovalText(c.ChangedNote)
+	d.card = c
+	return d
 }

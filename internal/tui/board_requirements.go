@@ -20,7 +20,7 @@ import (
 // Requirements cards: the a–h project requirements the Marshal fills from the
 // code and memory, shown on one card with the source of each line. The Marshal
 // writes a "requirements" proposal; the Board shows it as the first inbox
-// entry; the owner presses Enter to confirm every line or e to edit one. A
+// entry; the owner presses Enter (or y) to confirm all or s to type a correction. A
 // card never records the requirements of record (the Marshal writes those to
 // REQUIREMENTS.md in the plan pack); its only effect is the owner's words in
 // the chat, sent through the same say path as a typed line (board_say.go).
@@ -34,12 +34,10 @@ type reqLine struct {
 	Line, Text, Source string
 }
 
-// reqCard is the open requirements card. editing is set while the owner has
-// pressed e and the card waits for the line letter to edit.
+// reqCard is the open requirements card.
 type reqCard struct {
-	Lines   [8]reqLine
-	editing bool
-	At      time.Time
+	Lines [8]reqLine
+	At    time.Time
 	// ProposedAt is the source time when a watcher delivers the card late.
 	ProposedAt time.Time
 	// edits counts the owner's line edits sent from this card: each one
@@ -279,35 +277,16 @@ func (w *Workspace) restoreReqCard() {
 	w.req.mu.Unlock()
 }
 
-// setReqEditing turns the card's "which line?" prompt on or off.
-func (w *Workspace) setReqEditing(on bool) {
-	w.req.mu.Lock()
-	if w.req.card != nil {
-		w.req.card.editing = on
-	}
-	w.req.mu.Unlock()
-	w.requestRepaint()
-}
-
 // handleRequirementsKey is the card's keys on the Board, taken after the ask
 // card's keys and before the gate keys while a card is open and no body view
-// or inspector covers the Board. With a card waiting for a line letter (after
-// e), a..h opens the composer to edit that line; Esc or any other key cancels
-// back. Otherwise Enter or y confirms (or refuses while blanks remain) and e starts
-// an edit. Every other key falls through to keep its meaning.
+// or inspector covers the Board. Enter or y confirms all (or refuses while
+// blanks remain) in one press; s opens the line to the Marshal to type a
+// correction. There are no key chords. Every other key falls through to keep
+// its meaning.
 func (w *Workspace) handleRequirementsKey(event KeyEvent) bool {
 	card := w.currentReq()
 	if card == nil || w.anyBodyView() {
 		return false
-	}
-	if card.editing {
-		if event.Type == KeyRune && event.Rune >= 'a' && event.Rune <= 'h' {
-			w.beginRequirementsEdit(byte(event.Rune))
-			return true
-		}
-		// Esc or anything else cancels back to the normal keys.
-		w.setReqEditing(false)
-		return true
 	}
 	switch event.Type {
 	case KeyEnter:
@@ -319,8 +298,8 @@ func (w *Workspace) handleRequirementsKey(event KeyEvent) bool {
 		return true
 	case KeyRune:
 		switch event.Rune {
-		case 'e':
-			w.setReqEditing(true)
+		case 's':
+			w.openSay()
 			return true
 		case 'y':
 			// y confirms on the card as it does on the home screen, so
@@ -418,20 +397,20 @@ func (w *Workspace) beginRequirementsEdit(letter byte) {
 	if card == nil || letter < 'a' || letter > 'h' {
 		return
 	}
-	w.setReqEditing(false)
 	text := card.Lines[letter-'a'].Text
 	w.composer.SetText(fmt.Sprintf("edit %c: %s", letter, text))
 	w.openSay()
 }
 
-// clickRequirements is a click on a card region: the Enter button confirms,
-// the e button starts an edit, and a line row does what e then that letter do.
+// clickRequirements is a click on a card region: the Enter button confirms
+// all, the correction button opens the line to the Marshal, and a line row
+// puts that line's text in the composer to correct it.
 func (w *Workspace) clickRequirements(id string) {
 	switch id {
 	case "enter":
 		w.confirmRequirements()
 	case "edit":
-		w.setReqEditing(true)
+		w.openSay()
 	default:
 		if len(id) == 1 && id[0] >= 'a' && id[0] <= 'h' {
 			w.beginRequirementsEdit(id[0])

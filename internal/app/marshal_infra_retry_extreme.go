@@ -154,10 +154,10 @@ func (s *MarshalService) returnInfraFailure(ctx context.Context, runID string, r
 		machine := fmt.Sprintf("%s: %d attempts ended without a hand-in; last on %s (%s): %s", infraRetryEscalation, t.InfraRetries, t.Worker, kind, reason)
 		t.EscalationReason = machine
 		t.EscalationCode = escalationCode(marshal.CodeInfraRetry, t.EscalationReason)
-		provider := ProviderDisplayName(t.Worker)
-		plain := fmt.Sprintf("%s failed %d times in a row (%s).", provider, t.InfraRetries, plainInfraKind(kind)) + " " + reason
-		pauseMarshal(&run, marshal.Pause{Reason: plain, Resolutions: []string{fmt.Sprintf("Check %s on the Providers view (press 4), then press Enter to retry.", provider)}, Detail: machine, Code: marshal.CodeInfraRetry, Action: marshal.PauseRetryTask, TaskID: t.PlanTaskID})
-		data["reason"], data["summary"] = machine, plain
+		pause := safetyPause(marshal.CodeRetriesUsed, t.PlanTaskID, machine, marshal.Dispatching)
+		pause.Action = marshal.PauseRetryTask
+		pauseMarshal(&run, pause)
+		data["reason"], data["summary"] = machine, pause.Reason
 		kindEvent = events.EventTypeMarshalEscalated
 	} else {
 		if err := marshal.SetTaskState(t, marshal.Returned); err != nil {

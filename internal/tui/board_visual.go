@@ -19,7 +19,12 @@ import (
 // presentation only; decisions and events remain with their existing owners.
 type boardVisual struct {
 	manualReviews map[string]string
-	board         model.Board
+	// runtimeOwns is set while the run's pause is one the runtime recovers by
+	// itself (an out-of-limit pause: it moves the task or waits for a provider
+	// with limit left). The stop, its card and its inbox entry are then not
+	// shown.
+	runtimeOwns bool
+	board       model.Board
 	// readinessWaits is the readiness blocker the Inbox queues first; the
 	// header counts it as the Inbox does.
 	readinessWaits bool
@@ -64,6 +69,9 @@ type boardVisual struct {
 	// each a button for its action.
 	hints          []string
 	chooseWorkMode bool
+	// first is the first-run screen's provider rows and whether the usage
+	// counts question is open; set only while the launch screen is painted.
+	first firstRunView
 	// inboxPrompt replaces the selected inbox item's action line while a
 	// confirmation is in progress or the item is inspected.
 	inboxPrompt string
@@ -137,7 +145,7 @@ type boardVisual struct {
 	// for none; it renders before the gates, one key or click per answer.
 	ask *askCard
 	// req is the requirements card the Marshal filled (board_requirements.go),
-	// nil for none; it renders after the ask card, Enter confirms, e edits.
+	// nil for none; it renders after the ask card, Enter confirms all, s types a correction.
 	req *reqCard
 	// change is the owner's open mid-run change (board_change.go), nil for
 	// none; it renders after the ask and requirements cards, one key or

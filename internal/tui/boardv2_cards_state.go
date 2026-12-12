@@ -45,8 +45,7 @@ type v2CardState struct {
 	planArmed string
 	// planArm is when the terminal's first Enter asked (board_typing.go);
 	// zero for an arm the Web Board made, which the terminal never confirms.
-	planArm          keyArm
-	archRequestArmed *armedArchitectureRequest
+	planArm keyArm
 	// preferred is the decision the owner chose to focus (o on its Inbox
 	// row): the card shows it while it waits, not the first in line.
 	preferred string

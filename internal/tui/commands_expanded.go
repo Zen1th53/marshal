@@ -24,7 +24,7 @@ import (
 )
 
 // handleDoctor runs the canonical system diagnostics and renders a structured report.
-func (h *CommandHandler) handleDoctor(ctx context.Context) (string, error) {
+func (h *CommandHandler) handleDoctor(ctx context.Context, verbose bool) (string, error) {
 	root := h.ws.workDir
 	if root == "" || root == "." {
 		cwd, err := os.Getwd()
@@ -47,7 +47,12 @@ func (h *CommandHandler) handleDoctor(ctx context.Context) (string, error) {
 	))
 	b.WriteString(fmt.Sprintf("%s%s\n", th.BoxTRight, strings.Repeat(th.BoxHoriz, 50)))
 
+	hidden := 0
 	for _, res := range report.Results {
+		if !verbose && !doctor.NeedsAttention(res.Verdict) {
+			hidden++
+			continue
+		}
 		badge := th.RenderBadge(string(res.Verdict))
 		b.WriteString(fmt.Sprintf("%s %-12s %-20s %s\n",
 			th.BoxVert,
@@ -55,6 +60,9 @@ func (h *CommandHandler) handleDoctor(ctx context.Context) (string, error) {
 			res.Name,
 			th.Colorize(th.Muted, res.Detail),
 		))
+	}
+	if hidden > 0 {
+		b.WriteString(fmt.Sprintf("%s %s\n", th.BoxVert, th.Colorize(th.Muted, fmt.Sprintf("%d more checks are fine or optional; /doctor --verbose lists them.", hidden))))
 	}
 	b.WriteString(fmt.Sprintf("%s%s\n", th.BoxBottomLeft, strings.Repeat(th.BoxHoriz, 50)))
 
@@ -267,7 +275,15 @@ func (h *CommandHandler) handleMemory(ctx context.Context, args []string, line s
 		return text, err
 	}
 	if len(args) == 0 {
+		// One Memory tab: bare /memory opens the Board's Memory view (key 3);
+		// the Web Board's Memory tab is the same queue. Confirming stays an
+		// owner action inside that view.
+		if h.ws != nil && h.ws.boardVisible() && h.ws.memorySrc() != nil {
+			h.ws.openMemoryView()
+			return "Memory view opened (Esc closes it). The same queue is the Web Board Memory tab.", nil
+		}
 		return "SHARED EPISTEMIC MEMORY:\n" +
+			"  The Memory view is key 3 on the Board and the Memory tab on the Web Board.\n" +
 			"  Shared memory stores verified records and agent-authority candidates; candidates are not verified facts.\n" +
 			"  Use /memory list, /memory search <query>, or /memory provenance <id> to inspect records.\n" +
 			"  Use /memory peers to show or change cross-agent visibility.\n" +
@@ -1046,14 +1062,6 @@ func (h *CommandHandler) handleBackup(ctx context.Context, args []string) (strin
 	}
 }
 
-// handleFingerprint shows failure fingerprints.
-// handleFingerprint reports failure-fingerprint availability honestly. The
-// registry in internal/epistemic is per-run and in-memory: it is not persisted
-// to the store, so a TUI session cannot read fingerprints recorded by an
-// execution it did not host. Reporting "none detected" would assert a clean
-// result this command cannot establish.
-
-// handleRuntime shows runtime status.
 // sessionRuns reads this session's execution runs from the canonical engine.
 func (h *CommandHandler) sessionRuns(ctx context.Context) (*runtimeControlAuthority, []execution.ExecutionRun, error) {
 	a, ok := h.ws.controlSource().Authority.(*runtimeControlAuthority)
@@ -1075,36 +1083,6 @@ func (h *CommandHandler) sessionRuns(ctx context.Context) (*runtimeControlAuthor
 		}
 	}
 	return a, mine, nil
-}
-
-func (h *CommandHandler) handleRuntime(ctx context.Context) (string, error) {
-	a, runs, err := h.sessionRuns(ctx)
-	if err != nil {
-		return "", fmt.Errorf("read runs: %w; reopen the TUI and check /store", err)
-	}
-	if a == nil {
-		return fmt.Sprintf("RUNTIME STATUS:\n  Execution state: NOT VERIFIED\n  Session label:   %s\n  TUI is not connected to a runtime.\n", h.ws.sessionID), nil
-	}
-	status, err := a.RuntimeStatus(ctx)
-	if err != nil {
-		return "", fmt.Errorf("read runtime status: %w; reopen the TUI and check /store", err)
-	}
-	var b strings.Builder
-	b.WriteString("RUNTIME STATUS (canonical store read-back; process liveness is not probed):\n")
-	fmt.Fprintf(&b, "  Schema:    v%d\n", status.SchemaVersion)
-	fmt.Fprintf(&b, "  Records:   %d agents, %d sessions, %d tasks, %d leases\n", status.AgentCount, status.SessionCount, status.TaskCount, status.LeaseCount)
-	fmt.Fprintf(&b, "  Session:   %s\n", h.ws.sessionID)
-	if len(runs) == 0 {
-		b.WriteString("  Runs:      none in this session\n")
-	}
-	for _, run := range runs {
-		policy := run.PolicySnapshot
-		if policy == "" {
-			policy = "none recorded"
-		}
-		fmt.Fprintf(&b, "  Run %s: %s (goal %s rev %d, %d tasks, policy snapshot %s)\n", run.RunID, run.State, orNone(run.GoalID), run.GoalRevision, len(run.Tasks), policy)
-	}
-	return strings.TrimRight(b.String(), "\n"), nil
 }
 
 // handleStore renders bounded, read-only canonical store diagnostics.
@@ -1209,61 +1187,6 @@ func (h *CommandHandler) handleExport(ctx context.Context, args []string) (strin
 	return fmt.Sprintf("Evidence bundle written:\n  Path:       %s\n  Goal:       %s [rev %d]\n  Critical:   %d claim(s)\n  Evidence:   %d ref(s)\n  Unresolved: %d\n  Digest:     %s",
 		path, b.GoalID, b.GoalRevision, len(b.CriticalClaims), len(b.EvidenceRefs),
 		len(b.UnresolvedItems), b.BundleDigest), nil
-}
-
-// handleBlind handles blind interpretation.
-// handleBlind answers plainly: no blind interpretations are collected in
-// this build, so there is nothing to read back or resolve.
-func (h *CommandHandler) handleBlind(ctx context.Context, args []string) (string, error) {
-	if len(args) > 0 && strings.EqualFold(args[0], "resolve") {
-		return "Blind-interpretation resolution was NOT recorded: blind interpretation is not available in this build.", nil
-	}
-	return "BLIND INTERPRETATION: not available in this build. No interpretations are collected, so state is NOT VERIFIED and there is nothing to resolve.", nil
-}
-
-// handleReinjection handles constraint reinjection digests.
-// handleReinjection reads back, per run of this session, the goal revision
-// and hard constraints the run is bound to and the constraint package digest
-// each native turn actually received.
-func (h *CommandHandler) handleReinjection(ctx context.Context) (string, error) {
-	a, runs, err := h.sessionRuns(ctx)
-	if err != nil {
-		return "", fmt.Errorf("read runs: %w; reopen the TUI and check /store", err)
-	}
-	if a == nil {
-		return "CONSTRAINT RE-INJECTION:\n  State: NOT VERIFIED (TUI is not connected to a runtime).", nil
-	}
-	if len(runs) == 0 {
-		return "CONSTRAINT RE-INJECTION:\n  No runs in this session, so no constraint package has been injected.", nil
-	}
-	h.ws.mu.RLock()
-	goal := h.ws.state.Goal
-	h.ws.mu.RUnlock()
-	var b strings.Builder
-	b.WriteString("CONSTRAINT RE-INJECTION (execution-bound read-back):\n")
-	for _, run := range runs {
-		binding := "CURRENT"
-		if run.GoalID != goal.ID || run.GoalRevision != goal.Revision {
-			binding = fmt.Sprintf("STALE (current goal %s rev %d)", orNone(goal.ID), goal.Revision)
-		}
-		fmt.Fprintf(&b, "  Run %s: goal %s rev %d, %s; %d hard constraints bound\n", run.RunID, orNone(run.GoalID), run.GoalRevision, binding, len(run.HardConstraints))
-		injected := 0
-		for id, task := range run.Tasks {
-			if task.NativeTurn == nil {
-				continue
-			}
-			injected++
-			digest := task.NativeTurn.ConstraintDigest
-			if len(digest) > 19 {
-				digest = digest[:19]
-			}
-			fmt.Fprintf(&b, "    task %s: %s turn %s received constraint package %s\n", id, task.NativeTurn.Provider, orNone(task.NativeTurn.TurnID), orNone(digest))
-		}
-		if injected == 0 {
-			b.WriteString("    No native turn has started, so nothing has been injected yet.\n")
-		}
-	}
-	return strings.TrimRight(b.String(), "\n"), nil
 }
 
 // handleAlignment handles alignment guard state.

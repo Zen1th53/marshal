@@ -59,6 +59,9 @@ type Result struct {
 	// Link is the architecture review's private link after "open the
 	// review": it goes only into this answer, never into a frame.
 	Link string `json:"link,omitempty"`
+	// Request is the journal id of the Manual step a chat sentence started;
+	// the page follows its receipt (the architecture's opens the review).
+	Request string `json:"request,omitempty"`
 	// Confirm is set when the key armed a second step (the plan's reply,
 	// the inbox's allow or deny): the page shows a Confirm button.
 	Confirm *Confirm `json:"confirm,omitempty"`

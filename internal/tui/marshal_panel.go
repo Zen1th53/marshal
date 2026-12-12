@@ -12,13 +12,14 @@ import (
 // MarshalPanel is the live view of the active Marshal run. It is a snapshot
 // taken from the run after each step, so painting never reads the store.
 type MarshalPanel struct {
-	RunID    string
-	Provider string
-	State    marshal.RunState
-	Budget   marshal.Budget
-	Usage    marshal.Charge
-	Report   *app.MarshalCompletionReport
-	Tasks    []MarshalTaskRow
+	RunID                string
+	Provider             string
+	State                marshal.RunState
+	Budget               marshal.Budget
+	Usage                marshal.Charge
+	UnknownCostProviders []string
+	Report               *app.MarshalCompletionReport
+	Tasks                []MarshalTaskRow
 	// Note is the latest thing the operator should know: what is happening,
 	// or what the run is waiting for.
 	Note    string
@@ -123,17 +124,21 @@ func marshalBudgetText(p *MarshalPanel) string {
 		}
 		return fmt.Sprint(a.Value)
 	}
-	return fmt.Sprintf("budget tokens %s (task %d / plan %d) · money %s (task %d / plan %d) · wall %ds (task %d / plan %d)", amount(p.Usage.Tokens), p.Budget.Tokens.Task, p.Budget.Tokens.Plan, amount(p.Usage.Money), p.Budget.Money.Task, p.Budget.Money.Plan, int64(p.Usage.WallTime.Seconds()), p.Budget.WallTime.Task, p.Budget.WallTime.Plan)
+	money := "money " + amount(p.Usage.Money)
+	if len(p.UnknownCostProviders) > 0 {
+		money = "cost unknown for " + strings.Join(p.UnknownCostProviders, ", ")
+	}
+	return fmt.Sprintf("budget tokens %s (task %d / plan %d) · %s (task %d / plan %d) · wall %ds (task %d / plan %d)", amount(p.Usage.Tokens), p.Budget.Tokens.Task, p.Budget.Tokens.Plan, money, p.Budget.Money.Task, p.Budget.Money.Plan, int64(p.Usage.WallTime.Seconds()), p.Budget.WallTime.Task, p.Budget.WallTime.Plan)
 }
 
-// marshalStatusText is the plain-text form of the panel for /marshal status.
+// marshalStatusText is the plain-text form of the panel, the run part of /status.
 func marshalStatusText(p *MarshalPanel) string {
 	return marshalStatusTextWithDelivery(p, "")
 }
 
 func marshalStatusTextWithDelivery(p *MarshalPanel, notice string) string {
 	if p == nil {
-		return "No Marshal run. Start one with /marshal <goal>."
+		return "No Marshal run. Start one with /goal <sentence>."
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Marshal run %s — %s\n", p.RunID, p.State)

@@ -9,14 +9,17 @@ import (
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 )
 
-func TestHistoryProposalOnlyForFoundFolders(t *testing.T) {
+// Nothing is scanned at launch, so the folder gate rests on the exact provider
+// folder of this project, not on anything the launch found.
+func TestHistoryProposalOnlyForProjectFolders(t *testing.T) {
 	w, runtime := realControlWorkspace(t, "SESSION-earlier-work-gate")
-	folder := runtime.EarlierWorkFolder("claude")
-	w.launch.mu.Lock()
-	w.launch.scan = projectScan{Sessions: []scanSessions{{Provider: "claude", Found: 2}}}
-	w.launch.mu.Unlock()
-	if !w.earlierWorkFolderFound(folder) || w.earlierWorkFolderFound(t.TempDir()) {
-		t.Fatal("earlier-work folder gate did not restrict access to the found project folder")
+	for _, provider := range []string{"claude", "codex"} {
+		if folder := runtime.EarlierWorkFolder(provider); folder != "" && !w.earlierWorkFolderFound(folder) {
+			t.Fatalf("this project's %s history folder is not accepted for a continue request", provider)
+		}
+	}
+	if w.earlierWorkFolderFound(t.TempDir()) {
+		t.Fatal("earlier-work folder gate accepted a folder outside this project's history")
 	}
 	w.observeMarshalProposals(importer.SessionTranscript{Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"continue","provider":"claude","path":"/outside/history"}`}}})
 	w.mu.Lock()

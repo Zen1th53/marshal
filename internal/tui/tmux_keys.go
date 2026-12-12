@@ -114,7 +114,7 @@ func (w *Workspace) bindBoardDockKeys(ctx context.Context, board, chat, root str
 }
 
 // forwardedStopKeys are the keys earlier builds forwarded from every agent
-// and chat pane to the Board as stop all workers.
+// and chat pane to the Board as Stop.
 var forwardedStopKeys = []string{"C-x", "M-x"}
 
 // bindKeyTable binds the control-centre keys of pane in table: the provider

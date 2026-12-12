@@ -19,6 +19,11 @@ func (w *Workspace) collectV2Cards(b *vm.Board) {
 	if now.IsZero() {
 		now = time.Now()
 	}
+	paused, hasPause := w.v2PauseNow(now)
+	if hasPause && paused.cause == pauseSafety {
+		b.Paused = &paused.card
+		return
+	}
 	if d, ok := w.v2DecisionNow(now); ok && !(b.NowLine.ChatAsked && d.kind == decisionArchitecture && d.key != w.preferredDecision()) {
 		card := d.card
 		if isPlanApprovalCard(d) {
@@ -32,9 +37,8 @@ func (w *Workspace) collectV2Cards(b *vm.Board) {
 		card.Revision, card.Choices = w.decisionRevision(d), decisionChoices(d)
 		b.Decision = &card
 	}
-	if z, ok := w.v2PauseNow(now); ok {
-		card := z.card
-		b.Paused = &card
+	if hasPause {
+		b.Paused = &paused.card
 	}
 }
 

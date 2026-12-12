@@ -206,7 +206,7 @@ func TestTypedSentencesNeverActInAnyBoardState(t *testing.T) {
 					if !w.boardUI.homeYesAt.IsZero() {
 						t.Fatalf("typing %q ran the From-you line's action", text)
 					}
-					if kind, _ := w.quitAsking(); kind == quitAskStopSure {
+					if w.commandExitRequested() {
 						t.Fatalf("typing %q left stop everything armed", text)
 					}
 					if why := extra(); why != "" {

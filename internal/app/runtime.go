@@ -100,6 +100,7 @@ type Runtime struct {
 	boundCredentials           boundCredentialState
 	readGrants                 map[string]bool
 	automaticReads             sync.Map
+	ownerReadsOnce             sync.Map // resolved path to an owner-approved, single-use read
 	continuationCandidates     map[string]model.MemoryRecordV2
 	permissionSink             func(permission.Request)
 	ownerDeliveries            sync.Map
@@ -1285,6 +1286,9 @@ func (r *Runtime) Verify(ctx context.Context, request VerifyRequest) (VerifyResu
 		Stderr: string(result.Stderr), Commit: r.layout.HEAD}
 	if sandbox.HostExecutionPreferred() {
 		verification.Isolation = &result.Isolation
+	}
+	if isExtremeBuild && result.TimedOut {
+		return verification, errRepositoryVerificationTimeout
 	}
 	if result.ExitCode != 0 || result.TimedOut || result.Cancelled || result.OutputTruncated {
 		return verification, fmt.Errorf("verification failed with exit status %d", result.ExitCode)

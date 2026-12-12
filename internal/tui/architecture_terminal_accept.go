@@ -2,35 +2,12 @@ package tui
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/model"
 )
-
-// The terminal Accept runs the review's approval action with its validation
-// and persisted owner instruction, bound to the summary shown on the Board.
-const architectureAccepting = "Accepting the architecture…"
-const acceptArchitectureAsk = "accept this architecture"
-const architecturePreparing = "The review is being prepared."
-
-const architectureNotShown = "Review the architecture summary on the Board before pressing Enter to accept."
-
-var errArchitectureNotShown = errors.New("the architecture summary was not shown")
-
-// architectureSessionAccept runs the review's own Accept, bound to shown
-// when the owner armed it on an open review; tests replace it.
-var architectureSessionAccept = func(ctx context.Context, s *app.ArchitectureReviewSession, shown *app.ArchitectureView) (json.RawMessage, error) {
-	return s.AcceptShown(ctx, shown)
-}
-
-// architectureSessionShown is what review s shows now; tests replace it.
-var architectureSessionShown = func(s *app.ArchitectureReviewSession) (app.ArchitectureView, bool) {
-	return s.Shown()
-}
 
 // architectureSessionIsCurrent reports whether review s still shows the
 // project contract in force; tests replace it.
@@ -52,16 +29,8 @@ func (w *Workspace) startContractReview(ctx context.Context, rt *app.Runtime, di
 	return w.startManualContractReview(ctx, rt, digest)
 }
 
-// armedArchitecture is the open review an Accept was armed on and what it
-// showed then.
-type armedArchitecture struct {
-	session *app.ArchitectureReviewSession
-	shown   app.ArchitectureView
-}
-
 // liveArchitectureReview is the live review for gate g, nil when none is
-// open: only then can the summary offer Enter to accept. It is read, never
-// made, and cheap enough for every paint of the card.
+// open. It is read, never made, and cheap enough for every paint of the card.
 func (w *Workspace) liveArchitectureReview(g ownerGate) *app.ArchitectureReviewSession {
 	w.mu.RLock()
 	m := w.marshal
@@ -78,20 +47,6 @@ func (w *Workspace) liveArchitectureReview(g ownerGate) *app.ArchitectureReviewS
 	return s
 }
 
-// armArchitecture captures the open review for the terminal summary. Enter
-// accepts that view, and a subsequent revision or builder change is refused.
-func (w *Workspace) armArchitecture(g ownerGate) *armedArchitecture {
-	s := w.liveArchitectureReview(g)
-	if s == nil {
-		return nil
-	}
-	shown, ok := architectureSessionShown(s)
-	if !ok {
-		return nil
-	}
-	return &armedArchitecture{session: s, shown: shown}
-}
-
 // noBrowserCtxKey marks a context whose architecture review is prepared
 // without opening any browser.
 type noBrowserCtxKey struct{}
@@ -103,71 +58,13 @@ func withoutBrowser(ctx context.Context) context.Context {
 // architectureBrowserWanted reports whether a review prepared under ctx for
 // occurrence may open the browser: only for the owner's own key or command.
 // The Marshal's request (an occurrence, or a proposal it made) only prepares
-// the review; the owner opens it in the browser or accepts its summary.
+// the review; the owner opens it in the Web Board.
 func architectureBrowserWanted(ctx context.Context, occurrence string) bool {
 	if occurrence != "" || isAutomaticProposalContext(ctx) {
 		return false
 	}
 	off, _ := ctx.Value(noBrowserCtxKey{}).(bool)
 	return !off
-}
-
-// acceptArchitectureHere runs the owner's Accept for gate g off the input
-// loop and says how it went.
-func (w *Workspace) acceptArchitectureHere(g ownerGate, armed *armedArchitecture) {
-	w.memoryAnswer(architectureAccepting, false)
-	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
-		err := w.acceptArchitectureSession(ctx, g, armed)
-		if err != nil {
-			w.logTUIError("accept the architecture on the Board", err)
-			w.memoryAnswer("The architecture was not accepted: "+architectureAcceptError(err), true)
-			return
-		}
-		w.clearAnswer(architectureAccepting)
-		w.memoryAnswer("Architecture accepted.", false)
-	}) {
-		w.memoryAnswer("The architecture was not accepted: Marshal is closing.", true)
-	}
-}
-
-// architectureAcceptError is a refused Accept in plain words: the page's
-// own refusals are already sentences for the owner.
-func architectureAcceptError(err error) string {
-	return plainArchitectureError(err)
-}
-
-// acceptArchitectureSession accepts the review of gate g the owner armed
-// the Accept on, bound to what it showed then. It never prepares a review:
-// with no displayed summary it refuses, and a
-// review that closed, was replaced or no longer shows the current project
-// contract is refused as changed.
-func (w *Workspace) acceptArchitectureSession(ctx context.Context, g ownerGate, armed *armedArchitecture) error {
-	if armed == nil || armed.session == nil {
-		return errArchitectureNotShown
-	}
-	session := w.marshalSession()
-	session.mu.Lock()
-	live := session.architecture
-	session.mu.Unlock()
-	if live != armed.session || g.contractDigest != "" && live.SourceContractDigest != g.contractDigest {
-		// Another review replaced the one the owner armed on.
-		return architecturereview.ErrChangedSinceShown
-	}
-	select {
-	case <-live.Done:
-		return architecturereview.ErrChangedSinceShown
-	default:
-	}
-	if w.store != nil && w.runtime != nil {
-		// The review may show a project contract a newer one replaced.
-		if current, err := architectureSessionIsCurrent(w, ctx, live); err != nil {
-			return err
-		} else if !current {
-			return architecturereview.ErrChangedSinceShown
-		}
-	}
-	_, err := architectureSessionAccept(ctx, live, &armed.shown)
-	return err
 }
 
 // The review behind an architecture card. A card for a submitted project

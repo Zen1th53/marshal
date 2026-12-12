@@ -101,7 +101,11 @@ func (w *Workspace) attentionPoll(ctx context.Context) {
 		return
 	}
 	for _, e := range events {
-		w.attentionFailure("bell", n.Bell()) // Poll runs on the input loop.
+		// The bell is for the owner being needed (a From-you card) or a run being
+		// done; a stop that asks nothing is a desktop notification only.
+		if e.kind == "attention" || e.kind == "closed" {
+			w.attentionFailure("bell", n.Bell()) // Poll runs on the input loop.
+		}
 		go func(e attnEvent) { w.attentionFailure("desktop", n.Notify(ctx, e.title, e.body)) }(e)
 	}
 }
@@ -199,22 +203,28 @@ func saveAttention(root, value string) error {
 	return err
 }
 
-// notifyCommand turns attention alerts on or off and returns the reply the
-// command line shows; the Board also records it as a note.
+// notifyCommand is the old /notify spelling of the notifications setting. It
+// writes through the same applyFileSetting path as /marshal settings
+// notifications and the Settings view, so there is one setting and one
+// history; the command stays as an alias but is no longer listed.
 func (w *Workspace) notifyCommand(args []string) string {
 	root := w.providerRoot()
 	if len(args) > 1 || (len(args) == 1 && args[0] != "status" && args[0] != "on" && args[0] != "off") {
-		msg := "Usage: /notify on|off|status"
+		msg := "Usage: /marshal settings notifications on|off (alias: /notify on|off|status)"
 		w.addNote(msg, true)
 		return msg
 	}
 	if len(args) == 1 && args[0] != "status" {
-		if err := saveAttention(root, args[0]); err != nil {
+		if root == "" {
+			msg := "Notifications: no project is open"
+			w.addNote(msg, true)
+			return msg
+		}
+		if _, err := w.applyFileSetting("notifications", args[0], "owner"); err != nil {
 			msg := "Notifications: " + err.Error()
 			w.addNote(msg, true)
 			return msg
 		}
-		w.publishFileSetting(attentionPath(root), "notifications")
 	}
 	status := "on"
 	if !attentionEnabled(root) {
@@ -222,7 +232,7 @@ func (w *Workspace) notifyCommand(args []string) string {
 	}
 	msg := fmt.Sprintf("Notifications %s for this project (%s)", status, attentionPath(root))
 	if len(args) == 0 {
-		msg += "\nUsage: /notify on|off|status (bare /notify changes nothing)"
+		msg += "\nChange it with /marshal settings notifications on|off (bare /notify changes nothing)"
 	}
 	w.addNote(msg, false)
 	return msg

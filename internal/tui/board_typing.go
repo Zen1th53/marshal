@@ -9,7 +9,7 @@ import (
 
 // Typed text on the Board. The Board's keys are single letters, so a
 // sentence typed while the line to the Marshal is closed would otherwise run
-// letter by letter as keys: q quits, s then stops everything, x stops a run.
+// letter by letter as Board shortcuts.
 // Only a deliberate single key press acts on the Board:
 //
 //   - A letter that came in one read with another letter or Enter (Burst),
@@ -402,9 +402,6 @@ func (w *Workspace) holdBoardKey(ctx context.Context, event KeyEvent) bool {
 		w.inboxView.Confirming() || w.diffViewer.IsOpen() || w.nativeChatFocused() || w.boardUI.decisionFocus != "" {
 		return false
 	}
-	if c := w.currentReq(); c != nil && c.editing {
-		return false
-	}
 	back := event
 	back.settled = true
 	w.settleKey(event, func() {
@@ -431,7 +428,7 @@ func (w *Workspace) droppedOnBoard() {
 }
 
 // cancelKeyQuestions cancels what a key armed and still waits for its
-// answer: the quit question, Ctrl+X's stop all workers, the run's stop, a
+// answer: the quit question, the Stop confirmation, a
 // plan reply or Accept, and a permission decision that reads no text.
 func (w *Workspace) cancelKeyQuestions() {
 	if kind, _ := w.quitAsking(); kind != quitAskNone {
@@ -489,8 +486,7 @@ type paletteStop struct {
 // as their keys do (q, s, Enter), so a filter typed into the palette and an
 // Enter never stop anything. Ctrl+X asks too: a second Ctrl+X stops.
 var paletteStops = map[string]string{
-	"/quit":     stopEverythingAsk,
-	"/stop all": "Stop all workers? Wait a moment, then ⏎ stops them · any other key keeps them. The Marshal, its chat and the run stay.",
+	"/stop": stopRunAsk,
 }
 
 // askPaletteStop asks before a stop chosen in the palette with event (its
@@ -521,10 +517,6 @@ func (w *Workspace) handlePaletteStopKey(ctx context.Context, event KeyEvent) (t
 		}
 		w.setOutput("Nothing was stopped.", false)
 		return true, false
-	}
-	if p.command == "/quit" {
-		w.requestExit()
-		return true, true
 	}
 	w.runCommand(ctx, p.command)
 	return true, w.commandExitRequested()

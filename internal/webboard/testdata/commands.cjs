@@ -15,8 +15,8 @@ context.frame = {settingsActions:{projectId:'project', capabilities:[
   {op:'task/skip', target:{kind:'task',id:'selected'}, revision:3, runId:'run', attemptId:'attempt', token:'skip-token'},
   {op:'lane/restart', target:{kind:'lane',id:'pane'}, taskId:'selected', revision:3, runId:'run', attemptId:'pane-attempt', token:'lane-token'},
   {op:'task/retry', target:{kind:'task',id:'sibling'}, revision:3, runId:'run', attemptId:'sibling-attempt', token:'sibling-token'},
-  {op:'run/stop-workers', target:{kind:'run',id:'run'}, revision:0, runId:'run', attemptId:'workers', token:'workers-token'},
-  {op:'run/pause', target:{kind:'run',id:'run'}, revision:0, runId:'run', attemptId:'plan', token:'pause-token'}
+  {op:'run/stop', target:{kind:'run',id:'session'}, revision:0, runId:'session', attemptId:'board-work-control', token:'stop-token'},
+  {op:'run/resume', target:{kind:'run',id:'session'}, revision:0, runId:'session', attemptId:'board-work-control', token:'continue-token'}
 ]}};
 (async () => {
   assert.equal(vm.runInContext('workCapabilities(frame,"selected").length',context),3);
@@ -29,14 +29,14 @@ context.frame = {settingsActions:{projectId:'project', capabilities:[
   request.attemptId='replacement';
   await assert.rejects(vm.runInContext('settingPost(body)',context));
   assert.equal(requests.length,1);
-  // Run-wide controls keep their own run binding and token.
+  // Board-wide controls keep the same session binding and each has its own token.
   assert.equal(vm.runInContext('runCapabilities(frame).length',context),2);
   assert.equal(vm.runInContext('workCapabilities(frame,"run").length',context),0);
-  context.body=vm.runInContext('newWorkRequest(runCapabilities(frame)[1], {reason:"inspect"})',context);
-  assert.equal(context.body.target.kind,'run'); assert.equal(context.body.attemptId,'plan');
+  context.body=vm.runInContext('newWorkRequest(runCapabilities(frame)[1], {})',context);
+  assert.equal(context.body.target.kind,'run'); assert.equal(context.body.attemptId,'board-work-control');
   await vm.runInContext('settingPost(body)',context);
-  assert.equal(requests[1].token,'pause-token'); assert.equal(requests[1].op,'run/pause'); assert.equal(requests[1].payload.reason,'inspect');
-  context.body.attemptId='changed-plan';
+  assert.equal(requests[1].token,'continue-token'); assert.equal(requests[1].op,'run/resume');
+  context.body.attemptId='changed-session';
   await assert.rejects(vm.runInContext('settingPost(body)',context));
   assert.equal(requests.length,2);
 
@@ -47,24 +47,17 @@ context.frame = {settingsActions:{projectId:'project', capabilities:[
   context.feedback = (kind, message) => { throw new Error(kind + ': ' + message); };
   context.box = context.el('div');
   vm.runInContext('renderWorkControls(frame,"selected",box)', context);
-  const button = context.box.children[0].children[0];
-  assert.equal(button.text, 'Stop');
-  context.frame.settingsActions.capabilities = [];
-  button.onclick();
-  assert.equal(requests[2].token, 'stop-token');
-  assert.equal(requests[2].attemptId, 'manual-build');
-  assert.equal(requests[2].preview, undefined);
-  assert.equal(requests[2].confirmation, undefined);
+  assert.equal(context.box.children.length, 0, 'task details must not render a second Stop');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 // Screen shortcuts require their exact typed capability, including on old frames.
-vm.runInContext(script.slice(script.indexOf('  function screenKey('), script.indexOf('  var armedStop')), context);
+vm.runInContext(script.slice(script.indexOf('  function screenKey('), script.indexOf('  var armedSafetyStop')), context);
 context.frame.keys = [{key:'r',label:'retry selected'},{key:'ctrl+x',label:'stop all workers'}];
 context.frame.act = {tokens:{r:'old', 'ctrl+x':'old'}};
 assert.equal(vm.runInContext('retryTask(frame)',context),'selected');
-assert.ok(vm.runInContext('screenKey(frame,"ctrl+x")',context));
+assert.equal(vm.runInContext('screenKey(frame,"ctrl+x")',context), null);
 const caps = context.frame.settingsActions.capabilities;
-context.frame.settingsActions.capabilities = caps.filter(c => c.op !== 'task/retry' && c.op !== 'run/stop-workers');
+context.frame.settingsActions.capabilities = caps.filter(c => c.op !== 'task/retry');
 assert.equal(vm.runInContext('retryTask(frame)',context),'');
 assert.equal(vm.runInContext('screenKey(frame,"ctrl+x")',context),null);
 context.frame.settingsActions.capabilities = caps.filter(c => c.target.id === 'sibling');

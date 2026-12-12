@@ -85,7 +85,7 @@ func (a *ControlAdapter) Submit(ctx context.Context, c control.Command) (control
 		return control.Receipt{}, model.ErrInvalid
 	}
 	switch c.Operation.(type) {
-	case control.RunPause, control.RunResume, control.RunStop, control.TaskRetry:
+	case control.RunPause, control.RunInterrupt, control.RunResume, control.RunStop, control.TaskRetry:
 	default:
 		return control.Receipt{}, model.ErrInvalid
 	}
@@ -108,12 +108,14 @@ func (a *ControlAdapter) Submit(ctx context.Context, c control.Command) (control
 	var runState string
 	var runExecuting bool
 	switch c.Operation.(type) {
-	case control.RunPause, control.RunResume, control.RunStop:
+	case control.RunPause, control.RunInterrupt, control.RunResume, control.RunStop:
 		op := "pause"
-		if _, ok := c.Operation.(control.RunResume); ok {
+		switch c.Operation.(type) {
+		case control.RunInterrupt:
+			op = "interrupt"
+		case control.RunResume:
 			op = "resume"
-		}
-		if _, ok := c.Operation.(control.RunStop); ok {
+		case control.RunStop:
 			op = "cancel"
 		}
 		result, err := a.runtime.CommandRunControl(ctx, e, op)

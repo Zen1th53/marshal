@@ -410,7 +410,7 @@ func TestDeveloperAgentCockpit_Rendering(t *testing.T) {
 	for _, want := range []string{
 		"Activity",
 		"Talk to the Marshal", "/marshal chat", "Native sessions",
-		"[F1]", "[F2]", "[F3]", "[F4]", "[F5]",
+		"[F1]", "[F2]", "[F4]", "[F5]",
 		"/marshal status", "/help", "/diff", "F7",
 	} {
 		if !strings.Contains(rendered, want) {

@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/update"
@@ -27,13 +29,18 @@ type CommandHandler struct {
 	// report confirmation without accessing the ordinary lane's report.
 	commandSequence atomic.Uint64
 	report          *tuiReport
+	cancelPreview   atomic.Pointer[runCancelPreview]
+	workControlMu   sync.Mutex
+	stoppedMarshal  string
+	stoppedDispatch string
+	stoppedPlanning *manualStageMark
+	stoppedManual   []marshal.ManualAttempt
+	workControlRev  atomic.Int64
 }
 
 func NewCommandHandler(ws *Workspace) *CommandHandler {
 	return &CommandHandler{ws: ws}
 }
-
-const retiredUltraNote = "ULTRA was removed. Workers run in parallel within their limits."
 
 // Handle processes an interactive slash command line.
 func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error) {
@@ -73,14 +80,14 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	if usage := configCommandUsage(parts); usage != "" {
 		return usage, nil
 	}
-	if usage := workCommandUsage(parts); usage != "" {
+	if usage := workCommandUsage(parts); cmd != "/cancel" && usage != "" {
 		return usage, nil
 	}
 
 	// Read commands must render the current canonical revision, rather than
 	// the cache from before a runtime update.
 	switch cmd {
-	case "/budget", "/goal", "/roster", "/agents", "/claims", "/evidence", "/why", "/inspect", "/export", "/route", "/policy", "/context":
+	case "/budget", "/goal", "/roster", "/agents", "/claims", "/evidence", "/why", "/inspect", "/export", "/route", "/policy":
 		if err := h.ws.RefreshState(ctx); err != nil {
 			return "", fmt.Errorf("refresh command state: %w", err)
 		}
@@ -95,7 +102,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 			return helpOverview, nil
 		}
 		if len(parts) == 2 && parts[1] == "all" {
-			return h.qualifiedHelp(ctx, h.helpText()), nil
+			return h.helpAll(ctx), nil
 		}
 		return "Usage: /help [all]", nil
 
@@ -103,10 +110,8 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		if len(parts) != 1 {
 			return "Usage: /quit or /exit", nil
 		}
-		h.ws.mu.Lock()
-		h.ws.exitRequested = true
-		h.ws.mu.Unlock()
-		return "Exiting MARSHAL terminal workspace. Any durable session data is preserved.", nil
+		h.ws.requestQuit(ctx)
+		return stopEverythingAsk, nil
 
 	case "/goal":
 		if len(parts) >= 2 {
@@ -128,34 +133,12 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		}
 		state := h.ws.GetUIState()
 		if state.Goal.ID == "" || state.Goal.Confirmation == model.ConfirmationCancelled {
-			return "No active goal set. Use /goal create <request>.", nil
+			return "No active goal set. Use /goal <sentence>.", nil
 		}
 		return fmt.Sprintf("Active Goal [v%d]: %s (ID: %s)", state.Goal.Revision, RedactContent(state.Goal.DesiredOutcome, state.KnownSecrets), state.Goal.ID), nil
 
 	case "/budget":
 		return h.handleGoalLimits(ctx, parts[1:])
-
-	case "/mode":
-		modeMeaning := "The mode is a supervision preference: it grants no authority, hard approvals always stay with you."
-		if len(parts) < 2 {
-			h.ws.mu.RLock()
-			mode := h.ws.state.SessionMode
-			h.ws.mu.RUnlock()
-			return fmt.Sprintf("Current mode: %s (options: manual, auto)\n%s", mode, modeMeaning), nil
-		}
-		mode := strings.ToLower(parts[1])
-		switch mode {
-		case "manual", "auto":
-			h.ws.mu.Lock()
-			h.ws.mode = mode
-			h.ws.state.SessionMode = strings.ToUpper(mode)
-			h.ws.mu.Unlock()
-			return fmt.Sprintf("Operating mode switched to %s. %s", strings.ToUpper(mode), modeMeaning), nil
-		case "ultra":
-			return retiredUltraNote, nil
-		default:
-			return "Invalid mode. Supported modes: manual, auto", nil
-		}
 
 	case "/update":
 		return h.handleUpdate(ctx, parts[1:])
@@ -176,12 +159,6 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 			return h.handleVerification(ctx, parts[1])
 		}
 		return h.handleNeutral(ctx, "review", parts[1:], line)
-
-	case "/optimization":
-		if len(parts) != 2 {
-			return "Usage: /optimization <cycle_id>", nil
-		}
-		return h.handleOptimizationCycle(ctx, parts[1])
 
 	case "/inspect":
 		if len(parts) < 2 {
@@ -238,33 +215,23 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.handleRollback(ctx, parts[1:])
 
 	case "/pause":
-		if len(parts) == 2 && strings.EqualFold(parts[1], "all") {
-			return h.handleRunControlAll(ctx, "pause")
-		}
-		return h.handleRunControl(ctx, "pause", parts[1:])
+		return h.controlWork(ctx, false, nil)
 
 	case "/resume":
-		if len(parts) == 2 && strings.EqualFold(parts[1], "all") {
-			return h.handleRunControlAll(ctx, "resume")
-		}
-		// "run:<id>" or no argument controls a MARSHAL run; anything else is
-		// native resume syntax such as --last for the default provider.
-		if len(parts) > 1 && !strings.HasPrefix(parts[1], "run:") {
+		if len(parts) > 1 && !strings.EqualFold(parts[1], "all") && !strings.HasPrefix(parts[1], "run:") {
 			return h.handleNeutral(ctx, "resume", parts[1:], line)
 		}
-		if len(parts) > 2 {
-			return "Usage: /resume [run:<id>|all]  (native session: /resume --last)", nil
-		}
-		return h.handleRunControl(ctx, "resume", parts[1:])
+		return h.controlWork(ctx, true, nil)
 
 	case "/cancel":
-		return h.handleRunControl(ctx, "cancel", parts[1:])
+		return h.confirmRunCancel(ctx, parts[1:], sequence)
 
 	case "/doctor":
 		if len(parts) > 1 && (strings.EqualFold(parts[1], "codex") || strings.EqualFold(parts[1], "provider")) {
 			return h.handleCodex(ctx, []string{"doctor"}, line)
 		}
-		return h.handleDoctor(ctx)
+		// Quiet by default: failures and warnings only; every check with --verbose.
+		return h.handleDoctor(ctx, len(parts) > 1 && (parts[1] == "--verbose" || parts[1] == "-v"))
 
 	case "/tasks", "/task":
 		if len(parts) > 1 && !strings.EqualFold(parts[1], "list") && !strings.EqualFold(parts[1], "inspect") && !strings.EqualFold(parts[1], "ownership") && !strings.EqualFold(parts[1], "--scope") {
@@ -274,12 +241,6 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 
 	case "/policy":
 		return h.handlePolicy(ctx, parts[1:])
-
-	case "/sandbox":
-		if len(parts) == 1 {
-			return sandboxStatusText + "\nUsage: /sandbox <read-only|workspace-write>", nil
-		}
-		return h.handleCodex(ctx, append([]string{"sandbox"}, parts[1:]...), line)
 
 	case "/memory":
 		return h.handleMemory(ctx, parts[1:], line)
@@ -302,13 +263,16 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	case "/effort":
 		return h.handleEffort(ctx, parts[1:])
 
-	case "/ultra":
-		return retiredUltraNote, nil
-
 	case "/permission":
 		return h.handlePermission(ctx, parts[1:])
-	case "/continue":
-		return h.handleContinue(ctx, parts[1:])
+	case "continue", "/continue":
+		if cmd == "/continue" && len(parts) > 1 {
+			return h.handleContinue(ctx, parts[1:])
+		}
+		if len(parts) == 1 {
+			return h.controlWork(ctx, true, nil)
+		}
+		return "Usage: continue", nil
 	case "/marshal":
 		if len(parts) > 1 && strings.EqualFold(parts[1], "import") {
 			return h.ws.marshalImport(ctx, marshalImportArgs(rawLine))
@@ -322,28 +286,24 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 			}
 			parts = append(parts[:3], value)
 		}
+		// /marshal amend <sentence> is the typed alias of /goal <sentence>: the
+		// same router decides between a new goal, a goal edit and a plan
+		// amendment. The Marshal's own amend proposal does not come through
+		// here (it calls handleMarshal), so it still amends the plan.
+		if len(parts) >= 3 && strings.EqualFold(parts[1], "amend") &&
+			!(len(parts) == 3 && (strings.EqualFold(parts[2], "approve") || strings.EqualFold(parts[2], "deny"))) {
+			return h.handleGoalShortForm(ctx, goalCommandText(rawLine))
+		}
 		return h.handleMarshal(ctx, parts[1:])
 
 	case "/backup":
 		return h.handleBackup(ctx, parts[1:])
-
-	case "/fingerprint":
-		return h.handleFingerprint(ctx)
-
-	case "/runtime":
-		return h.handleRuntime(ctx)
 
 	case "/store":
 		return h.handleStore(ctx, parts[1:])
 
 	case "/export":
 		return h.handleExport(ctx, parts[1:])
-
-	case "/blind":
-		return h.handleBlind(ctx, parts[1:])
-
-	case "/reinjection":
-		return h.handleReinjection(ctx)
 
 	case "/alignment":
 		return h.handleAlignment(ctx, parts[1:])
@@ -366,12 +326,6 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 
 	case "/approval":
 		return h.handleApproval(ctx, parts[1:])
-
-	case "/termination":
-		return h.handleTermination(ctx)
-
-	case "/context":
-		return h.handleContext(ctx, parts[1:])
 
 	case "/codex":
 		return h.handleCodex(ctx, parts[1:], line)
@@ -403,10 +357,10 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.ws.handleTakeoverCommand(ctx, parts[1:]...)
 
 	case "/stop":
-		if len(parts) > 1 && (parts[1] == "all" || parts[1] == "workers") {
-			return h.ws.StopAllWorkers(ctx), nil
+		if len(parts) > 2 || len(parts) == 2 && !oneOf(strings.ToLower(parts[1]), "all", "workers") {
+			return "Usage: /stop", nil
 		}
-		return "Usage: /stop all (stops all background worker sessions while keeping MARSHAL active)", nil
+		return h.controlWork(ctx, false, nil)
 
 	case "/mcp":
 		return h.handleNeutral(ctx, "mcp", parts[1:], line)
@@ -542,57 +496,51 @@ func (h *CommandHandler) handleWhy(ctx context.Context) (string, error) {
 const f11Help = "Switch focus between chat and Board"
 
 const helpOverview = `Talk to the Marshal: /marshal chat — plan and coordinate work
-  /marshal status   View the plan and task progress
+  /goal <sentence>  Set a new goal, or change the current one
   /marshal approve  Approve the drafted plan and start work
   /marshal close    Deliver the verified result
-  /status           Workspace status · /models: provider details
-  /diff             Review changes · F2: Review · F3: Diff
+  /status           The run, its tasks and what waits for you · /models: provider details
+  /diff             Review changes (key d on the Board) · F2: Review
   Native sessions: /codex · /claude · /opencode · /agy
   F7: Codex · F8: Claude · F9: OpenCode · F12: Antigravity
-  F11: ` + f11Help + ` · Ctrl+X: Stop workers · /exit: Exit
+  F11: ` + f11Help + ` · Ctrl+X twice: Stop · type continue to Continue · q: Leave
   /help all         Full reference (PgUp/PgDn to page) · F1: This overview`
 
 func (h *CommandHandler) helpText() string {
 	help := `MARSHAL Terminal Workspace Commands:
-  /status                  Show current run status and readiness
+  /status                  Show the run, its tasks, what it waits for, and readiness
   /goal                    Show the active goal
-  /goal create|edit|add-constraint|rm-constraint|cancel  Change the goal
+  /goal <sentence>         Set a new goal, or change the current one (or amend the running plan)
+  /goal add-constraint|rm-constraint|cancel  Change the goal's constraints, or cancel it
   /goal version|diff|criteria|constraints|donotdo|progress  Read goal reports
   /budget [set <key=value>...|clear]  View usage or change goal limits
-  /marshal <goal>          Plan with a Marshal model, then marshal the work to agents (/marshal help)
-  /mode [manual|auto]       Switch session supervision mode label
   /roster, /agents         List registered participants, fixed roles, and harnesses
   /claims                  List active claims
   /evidence <id>|list      Inspect claim evidence or list stored artifacts
   /policy                  Read configured policy and observed gate decisions
-  /context                 Show the advisory context strategy
-  /optimization <id>       Inspect a Process 08 governed optimization cycle and refusals
+  /memory                  Open the Memory view (key 3 on the Board; the Web Memory tab too)
   /memory [list|search <query>|provenance <id>]  Read project memory records
   /memory peers [agent authors…]  Show or set cross-agent visibility
   /memory inject [chan]    Govern how a native session receives the other agents' work
   /inspect [kind] <id>     Inspect a claim, evidence, checkpoint, task, handoff, approval, or agent
   /permission read <allow|deny> <path>  Record a session-only read decision
   /permission credential <request|revoke> <provider>  Control project credential use
-  /continue <claude|codex> <path>  Continue project-scoped earlier work after a read grant
   /egress [status|allow|revoke]  Inspect per-run endpoints; operator-only allow/revoke <run-id> <host[:port]>
   /approve [approval_id]    Approve a pending authenticated decision
   /reject [approval_id]     Reject a pending authenticated decision
   /route [key=value ...]   Compute an advisory route; it is not applied to Runtime
   /why                     Explain advisory routing
-  /msg, /say <agent|all> <text>  Message the team session as the local owner
-  /handoff <role> <summary> Hand the session turn to the active participant of a role
+  /msg, /say <agent|all> <text>  Message the team session as the local owner (also typed in the Web chat box)
+  /handoff <role> <summary> Hand the session turn to the active participant of a role (also in the Web chat box)
   /checkpoint create <reason>  Snapshot the project files
   /task create|assign|pause|resume|cancel|retry  Change a task
   /export                  Export an evidence bundle
   /rollback <id> [confirm <digest>]  Preview, then restore a snapshot (recovery point kept)
-  /pause [run:<id>|all]    Pause a run of this session, or all (stops new dispatch)
-  /resume [run:<id>|all]   Resume a paused run, or all; /resume --last: native resume (default provider)
-  /cancel [run:<id>]       Cancel a run of this session and its provider turns
+  /stop                    Stop running work and keep it
+  continue                 Continue work stopped here
   /review [instructions]   Native review (Codex only); governed commit review takes no instructions
   /approval [inspect|diff] <id>  Inspect an approval; /codex approval for native policy
-  /termination             Inspect termination state
-  /notify on|off|status    bell and desktop notifications
-  /diff [staged|unstaged|untracked]  Bounded diff inventory (default: combined)
+  /diff [staged|unstaged|untracked]  The one diff view (key d on the Board); default: combined
   /models [provider]       List models of the default provider, or of each installed provider
   /model [show]            Show execution model preferences and saved harness defaults
   /model <slug>            Select a model of the default provider (Codex, Claude)
@@ -602,12 +550,8 @@ func (h *CommandHandler) helpText() string {
   /harness [probe|status|select <role> <harness>]  Probe availability; selection unavailable
   /effort [<level>|default]  Show or set the reasoning effort future Codex runs request
   /provider [status|use <name>|config <name>]  Probe availability, choose the default provider (/providers alias)
-  /sandbox <read-only|workspace-write>  Open native Codex
   /backup [create|restore <backup_path> [confirm <digest>]]  Create a verified snapshot; preview, then restore one
-  /fingerprint             Report per-run fingerprint history unavailable
-  /runtime                 Report runtime execution health NOT VERIFIED
   /store [check quick|check full|counts]  Schema, quick check and inventory; full can take long (5s timeout)
-  /reinjection             Report execution-bound constraint digest NOT VERIFIED
   /alignment [scope|violations|blast|deletions|status]  Advisory alignment results for this session's tasks
   /alignment resolve run:<run>/<task>#<n> <acknowledged|goal-amendment-needed> <reason>  Record a decision
   /features [list|enable <feature>|disable <feature>]  Native feature flags (Codex only)
@@ -619,7 +563,7 @@ func (h *CommandHandler) helpText() string {
   /skills                  List local Codex skills (Codex only)
   /skill install <name>    Install a project-local Codex skill (Codex only)
   /fork [id|--last]        Fork a native session of the default provider
-  /doctor [codex|provider] Run system diagnostics, or native Codex doctor
+  /doctor [--verbose|codex|provider] Failures and warnings only (--verbose: every check), or native Codex doctor
   /search [on|off]         Open a native session with that search setting (Codex only)
   /codex [subcommand]      Full Codex control plane (status, models, review, exec, run, cli)
   /claude [subcommand]     Full Claude control plane (status, models, doctor, exec, run)
@@ -628,20 +572,19 @@ func (h *CommandHandler) helpText() string {
   /view [board|classic|chat native|tmux|focus|side-by-side|worker|show <agent>|hide|follow|readonly|takeover] Manage worker layouts and views (/focus alias)
   /takeover, /take-over    Enable interactive typing in the active worker pane
   /task-model <task>       Choose the model a task runs on
-  /stop all                Stop all worker sessions while keeping MARSHAL active
   <prompt...>              Plain text runs nothing; use provider exec/run/prompt or a quoted prompt
   Unknown provider subcommands run nothing; /<provider> cli passes native arguments
   /update [install]        Check for a newer MARSHAL release, or install it
   /report [--security]     Build a scrubbed problem report, preview it, then g issue · c copy · f keep · e re-check
   /verification <id>       Inspect a canonical verification run
-  /help, /?                Short overview; /help all for this full reference
+  /help                    Short overview; /help all for this full reference
   /quit, /exit             Exit TUI workspace (session remains durable in SQLite)
 
 Function Keys & Shortcuts:
-  F1: Help       F2: Review     F3: Diff viewer
-  F4: Status     F5: Models     F6: MCP failure
+  F1: Help       F2: Review     F4: Status
+  F5: Models     F6: MCP failure
   F7: Codex      F8: Claude     F9: OpenCode     F12: Antigravity
-  F10: Update    F11: ` + f11Help + `    Ctrl+X: Stop all workers
+  F10: Update    F11: ` + f11Help + `    Ctrl+X twice: Stop
 
 Composer:
   /  or  @                 Opens the command menu as you type
@@ -652,14 +595,29 @@ Composer:
   Paste                    Long or multi-line pastes collapse to a placeholder
                            and are restored in full when you submit
   Select & copy            Works with the terminal's own selection` + operatorMemoryReviewHelp()
-	return help + `
-More /marshal commands (/marshal help lists all):
-  /marshal retry <task>    Retry a returned or escalated task
-  /marshal reassign <task> <provider> [model] [effort]  Reassign an escalated task
-  /marshal cancel <task>   Cancel an escalated task
-  /marshal draft discard   Discard an unimported draft
-  Guidance only: /marshal pause, models, deliver and plan-* name the real command paths and run nothing.
+	return help + "\n\n" + marshalUsage + `
+  Guidance only: /marshal models, deliver and plan-* name the real command paths and run nothing.
 `
+}
+
+// helpAll is /help all (and its alias /marshal help): the full reference, which
+// ends with the /marshal reference, plus the Manual commands in Manual mode.
+func (h *CommandHandler) helpAll(ctx context.Context) string {
+	help := h.helpText()
+	if manual, err := h.ws.manualMode(ctx); err == nil && manual {
+		help += manualUsageExtras()
+	}
+	return h.qualifiedHelp(ctx, help)
+}
+
+// manualUsageExtras is what the /marshal reference adds in Manual mode.
+func manualUsageExtras() string {
+	extras := "\n" + manualUsage()
+	if marshal.ManualSafeguardsOptional {
+		extras += "  /marshal build <task> --skip-tests   Build without running the task checks\n" +
+			"  /marshal accept-unreviewed <task>    Accept the hand-in without review\n" + manualEditUsage
+	}
+	return extras
 }
 
 // plainTextRunsNothing explains why a bare line did nothing, and names the ways

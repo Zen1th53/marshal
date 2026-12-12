@@ -18,8 +18,6 @@ func workCommandUsage(parts []string) string {
 			usage = "/pause [run:<id>|all]"
 			valid = valid || len(args) == 1 && strings.EqualFold(args[0], "all")
 		}
-	case "/mode":
-		usage, valid = "/mode [manual|auto]", len(args) <= 1
 	case "/approve":
 		usage, valid = cmd+" <typed-id|id>", len(args) <= 1
 	case "/reject":

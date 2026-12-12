@@ -126,7 +126,7 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 	if cause.Error() == "verification refused" {
 		return cause
 	}
-	pause := marshal.Pause{Reason: cause.Error(), Resolutions: []string{"inspect the verification error, repair the check output/source or re-review the current goal and plan after a runtime upgrade, then /marshal resume to rerun verification"}, ResumeState: marshal.Verifying, Code: marshal.CodeVerificationStopped, Action: marshal.PauseResume}
+	pause := marshal.Pause{Reason: cause.Error(), Resolutions: []string{"inspect the verification error, repair the check output/source or re-review the current goal and plan after a runtime upgrade, then continue to rerun verification"}, ResumeState: marshal.Verifying, Code: marshal.CodeVerificationStopped, Action: marshal.PauseResume}
 	data := map[string]any{"reason": cause.Error(), "role": "independent-verifier"}
 	var exhausted *checkerExhaustedError
 	if failed := s.checkFailuresFor(run); !errors.As(cause, &exhausted) && len(failed) > 0 && (errors.Is(cause, errIndependentVerifierUnavailable) || cause.Error() == "independent verifier is unavailable") {
@@ -229,10 +229,10 @@ func crossReviewResolutions(run marshal.Run, cause error) []string {
 			off = append(off, p)
 		}
 	}
-	wait := "Wait for the AI tool that could not review to be usable again (its limit frees or it is signed in again), then press y (/marshal resume) to retry the review."
+	wait := "Wait for the AI tool that could not review to be usable again (its limit frees or it is signed in again), then press y to retry the review."
 	if cause != nil {
 		if reason := providerLimitReason([]byte(cause.Error())); reason != "" {
-			wait = "Wait until the provider's limit frees (" + reason + "), then press y (/marshal resume) to retry the review."
+			wait = "Wait until the provider's limit frees (" + reason + "), then press y to retry the review."
 		}
 	}
 	enable := "Or sign in to or enable another AI tool for reviews (for example /marshal settings codex-enabled on), then press y."
