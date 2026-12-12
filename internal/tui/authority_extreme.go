@@ -97,16 +97,24 @@ func (p *buildPendingDecision) markDelivered(now time.Time) {
 // Queue processing remains asynchronous: stop and proposal polling never wait
 // for a model response. The request ID is fresh for each admitted occurrence.
 func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Request) bool {
-	// Reduced guarantees require the owner, even when the Marshal normally approves plans.
-	if req.OwnerConfirmation || (req.Kind == "read" && app.CredentialReadPath(req.Object)) {
-		return false
-	}
 	// The project contract is the architecture only the owner accepts. It is
 	// never put to the Marshal (who could only refuse or decline it): it
 	// waits for the owner's Accept, which applies it directly.
 	if req.Kind == "project-contract" {
 		w.holdProjectContractForOwner(ctx, req)
 		return true
+	}
+	if marshalDecisionNeedsOwner(req) {
+		w.permissions.mu.Lock()
+		delete(w.permissions.build.awaiting, req.Key())
+		delete(w.permissions.build.redeliver, req.Key())
+		for id, pending := range w.permissions.build.pending {
+			if pending.request.Key() == req.Key() {
+				delete(w.permissions.build.pending, id)
+			}
+		}
+		w.permissions.mu.Unlock()
+		return false
 	}
 	if req.Kind == "network" && req.ProposalID == "" && req.SourceLaunch == "" {
 		if provider, automatic := w.runtime.AutomaticProviderEgressRequest(ctx, req.RunID, req.Object); automatic {
@@ -375,6 +383,10 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		w.permissions.queue.Add(req)
 	}
 	return true
+}
+
+func marshalDecisionNeedsOwner(req permission.Request) bool {
+	return req.RequiresOwnerDecision() || (req.Kind == "read" && app.CredentialReadPath(req.Object))
 }
 
 // decisionAnswered reports whether the Marshal already answered req before

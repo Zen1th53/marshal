@@ -20,6 +20,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
@@ -88,18 +89,18 @@ func proofCurrent(ctx context.Context, dir, head, tree string) error {
 		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(got) != q.want {
-			return errors.New("runtime verifier checkout changed or is dirty")
+		if current := strings.TrimSpace(got); current != q.want {
+			if q.args[1] == "HEAD" {
+				return integrationHeadChanged(q.want, current)
+			}
+			return projectcontext.ChangedBecause("integration Git tree", "the integration worktree's committed tree changed")
 		}
 	}
 	status, err := runtimeProofGit(ctx, dir, "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
 		return err
 	}
-	if len(hostgit.SourceStatusChanges(status)) != 0 {
-		return errors.New("runtime verifier checkout changed or is dirty")
-	}
-	return nil
+	return integrationFilesChanged(status)
 }
 func (s *MarshalService) beginMarshalRuntimeProof(ctx context.Context, dir string, run marshal.Run, head, tree string, governed bool) (*verification.RuntimeProof, error) {
 	if !governed {

@@ -101,10 +101,14 @@ func (w *requiredProjectContextWatch) check(ctx context.Context) error {
 			return err
 		}
 		// Keep model prompts, record bodies and backend error text out of this
-		// cancellation cause. All failures require new authenticated admission.
+		// cancellation cause. A curated change reason can pass through.
+		// All failures require new authenticated admission.
 		// Only a read that ran out of its own time budget (a slow store under
 		// load) is retried; every other failure, including an unavailable
 		// store or a revoked grant, stops the worker at once.
+		if projectcontext.ChangeReason(err) != "" {
+			return err
+		}
 		if requiredWatchReadTimedOut(readCtx, err) {
 			return fmt.Errorf("%w: %w (timeout)", projectcontext.Changed("project_context_watch_extreme.go:96"), errRequiredWatchReadTransient)
 		}

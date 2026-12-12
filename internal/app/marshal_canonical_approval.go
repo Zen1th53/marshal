@@ -139,7 +139,15 @@ func (s *MarshalService) canonicalBoundRun(ctx context.Context, runID string, p 
 			task.Checks = append(task.Checks, marshal.Check{Command: command, Criteria: append([]string(nil), pt.Criteria...)})
 		}
 		if i := taskIndex(old, pt.ID); i >= 0 {
-			task.WorkerSelection = old.Tasks[i].WorkerSelection
+			prior := old.Tasks[i]
+			// The canonical route carries the model but has no effort field.
+			// Keep the reviewed choice for that exact provider and model.
+			if choice := prior.WorkerChoiceFor(worker); choice != nil &&
+				(choice.ModelArg == "" || choice.ModelArg == p.Routes[pt.ID].Model) {
+				task.WorkerChoice = choice
+				task.OwnerWorker = prior.OwnerWorker
+			}
+			task.WorkerSelection = prior.WorkerSelection
 			task.AutomaticFreshRetries = old.Tasks[i].AutomaticFreshRetries
 			task.LimitRecoveries = old.Tasks[i].LimitRecoveries
 		}

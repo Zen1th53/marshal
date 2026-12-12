@@ -112,7 +112,7 @@ hand-in evidence remain available after replacement.
 
 ### How to Resume
 
-For work you stopped on the Board, type `continue` or click **Continue** on the Web Board. After a restart, reopen the project to recover its saved run:
+For work you stopped on the Board, choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. After a restart, reopen the project to recover its saved run:
 
 1. Return to the project root and start Marshal:
    ```bash
@@ -342,7 +342,7 @@ soon", start again: the key, a short wait, then `Enter`.
 | You want to | Press |
 |---|---|
 | Stop | Type `/stop`, press `Ctrl+X` twice a moment apart, or click **Stop** in the Web Board toolbar |
-| Continue | Type `continue` or click **Continue** in the Web Board toolbar |
+| Continue | Choose **Ctrl+K**, then **Continue**, or click **Continue** in the Web Board toolbar |
 | Leave the terminal | `q`, then `Enter` a moment later |
 | Do the step *From you* names | `y`, then `Enter` a moment later |
 | Review and accept the architecture | Type `/marshal architecture` to open the Web Board's **Architecture** page. Select **Accept architecture** there. |

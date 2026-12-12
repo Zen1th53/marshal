@@ -243,7 +243,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		// The named model is not one this Codex offers: run on the owner's
 		// default instead. An effort chosen for the named model may not
 		// exist on the default, so the default's own effort applies.
-		request.Effort = ""
+		request.Effort, request.ModelEffort = "", ""
 	}
 	request.Model = effectiveModel
 	if listed {
@@ -299,6 +299,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		Adapter:          "codex",
 		AdapterVersion:   c.version,
 		Model:            effectiveModel,
+		StartEffort:      request.LaunchEffort(effectiveModel),
 		ExitCode:         process.ExitCode,
 		Interruption:     process.Interruption,
 		Stdout:           process.Stdout,

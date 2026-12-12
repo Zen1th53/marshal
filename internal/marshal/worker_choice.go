@@ -30,6 +30,15 @@ type WorkerChoice struct {
 	ByDefault bool `json:",omitempty"`
 }
 
+// ModelStartEffort returns the effort encoded by a verified model variant
+// when that exact selector was passed to the provider.
+func (c WorkerChoice) ModelStartEffort(model string) string {
+	if model != "" && model == c.ModelArg && c.EffortArg == "" {
+		return c.Effort
+	}
+	return ""
+}
+
 // WorkerProviderID is the provider a worker name stands for.
 func WorkerProviderID(worker string) string {
 	id := CanonicalProviderID(worker)

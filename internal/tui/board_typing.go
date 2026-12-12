@@ -129,10 +129,12 @@ type keyAsk struct {
 	// yCancels: a second y cancels this question instead of being ignored,
 	// when its own words say any other key cancels.
 	yCancels bool
-	pause    time.Duration
-	label    string
-	act      func()
-	prompt   string
+	// A paused-card question checks its own revision when answered.
+	pauseBound bool
+	pause      time.Duration
+	label      string
+	act        func()
+	prompt     string
 }
 
 // settledKey is a key that acts once keySettle passed with no letter: the
@@ -633,7 +635,7 @@ func (w *Workspace) noteFromYou(line string) bool {
 	g := &w.typing
 	changed := g.fromYou != "" && line != g.fromYou
 	g.fromYou = line
-	if !changed || g.ask == nil {
+	if !changed || g.ask == nil || g.ask.pauseBound {
 		return false
 	}
 	prompt := g.ask.prompt

@@ -281,20 +281,18 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 		}
 		return true
 	}
-	key := ""
-	switch {
-	case event.Type == KeyEnter:
-		key = "⏎"
-	case event.Type == KeyRune:
-		key = string(event.Rune)
+	if event.Type != KeyRune {
+		return false
 	}
-	if webboard.PauseOp(key) == "pause/stop" {
+	key := string(event.Rune)
+	op := webboard.PauseOp(key)
+	if op == "pause/stop" {
 		// x only asks; a deliberate Enter stops (handleDecisionFocusKey),
 		// as the Web Board asks before its own stop.
 		w.armRunStop(event, z)
 		return true
 	}
-	if webboard.PauseOp(key) == "pause/accept-na" && slices.ContainsFunc(z.card.Actions, func(k vm.Key) bool { return k.Key == key }) {
+	if op == "pause/accept-na" && slices.ContainsFunc(z.card.Actions, func(k vm.Key) bool { return k.Key == key }) {
 		w.askKeyStep(event, "accept the N/A assessments (delivery stays paused)", func() {
 			if err := w.acceptArchitectureNA(w.workers.context(), z, "terminal"); err != nil {
 				w.setOutput(err.Error(), true)
@@ -304,27 +302,26 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 		})
 		return true
 	}
-	if op := webboard.PauseOp(key); op == "pause/wait" && !event.At.IsZero() {
+	if op == "pause/wait" && !event.At.IsZero() {
 		// w read from the terminal asks before it sets the run to resume:
 		// "wait for me" typed on the card used to arm it.
 		w.askKeyStep(event, "resume the run by itself when the limit resets", func() { w.runPauseAction(op, z) })
 		return true
 	}
-	if op := webboard.PauseOp(key); op == "pause/continue" && !event.At.IsZero() && !z.enter.retryDelivery {
-		// Enter read from the terminal asks before it moves tasks to
-		// another provider or resumes the run: a sentence typed on the
-		// card and ended with Enter a moment later used to do it.
-		w.askKeyStep(event, enterLabel(z), func() {
+	if op == "pause/continue" && !event.At.IsZero() && !z.enter.retryDelivery {
+		// Home and the focused card share the same revision-bound recovery.
+		w.askKeyStep(event, pauseLabel(z), func() {
 			now, ok := w.v2PauseNow(time.Now())
 			if !ok || pausedRevision(now) != pausedRevision(z) {
-				w.setOutput("That card changed; look at it again before deciding (o).", false)
+				w.setOutput("That card changed; look at it again before deciding.", false)
 				return
 			}
 			w.runPauseAction(op, now)
 		})
+		w.typing.ask.pauseBound = true
 		return true
 	}
-	return w.runPauseAction(webboard.PauseOp(key), z)
+	return w.runPauseAction(op, z)
 }
 
 const architectureNAAccepted = "Your acceptance of the N/A assessments was recorded. Delivery still requires a passing review."
@@ -369,7 +366,7 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 		w.actOnPause(ctx, z)
 	case "pause/wait":
 		if z.until.IsZero() {
-			w.memoryAnswer("This stop has no reset time to wait for; Enter does what the card says.", false)
+			w.memoryAnswer("This stop has no reset time to wait for. Press y for the card’s main action.", false)
 			return true
 		}
 		w.armQuotaResume(context.Background(), z.until)
@@ -392,7 +389,7 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	return true
 }
 
-// actOnPause is Enter on the paused card, one handler for every cause:
+// actOnPause runs the paused card’s main action:
 // v2PauseNow chose what the cause needs (move the tasks to a provider with
 // room, retry them in fresh sessions, the run's own resume), and this runs
 // it, or waits for the reset when no provider has room.
@@ -404,6 +401,9 @@ func (w *Workspace) actOnPause(ctx context.Context, z v2Pause) {
 	}
 	if z.cause == pauseSafety {
 		ctx = context.WithValue(ctx, safetyContinueKey{}, z.card.Binding)
+	}
+	if z.cause == pauseFinalCheck && z.enter.action == marshal.PauseResume {
+		ctx = context.WithValue(ctx, finalCheckContinueKey{}, finalCheckTarget{z.runID, z.card.Binding})
 	}
 	w.actOnStop(ctx, z.enter)
 }
@@ -432,7 +432,7 @@ func (w *Workspace) stopSafetyDecision(ctx context.Context, z v2Pause) {
 func isRune(event KeyEvent, r rune) bool { return event.Type == KeyRune && event.Rune == r }
 
 // stopRunAsk names the key before the detail, so a narrow pane shows what to press.
-const stopRunAsk = "Stop running work? Press Enter in a moment. Worktrees, branches and hand-ins stay. Type continue when ready."
+const stopRunAsk = "Stop running work? Press Enter in a moment. Worktrees, branches and hand-ins stay. Choose Ctrl+K Continue or use the Web Continue button when ready."
 
 // sendReplyAsk is the question before a card sends reply to the Marshal.
 func sendReplyAsk(reply string) string {

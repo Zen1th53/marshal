@@ -249,7 +249,7 @@ func (w *Workspace) pendingInboxRequests() []permission.Request {
 		for _, req := range w.executionHost.PendingPermissions() {
 			// The default edition first routes ordinary requests through
 			// runtime authority. An owner-bound request can appear immediately.
-			if !editionExtreme || req.OwnerConfirmation {
+			if !editionExtreme || req.OwnerConfirmation || req.IsRunResume() {
 				requests = append(requests, req)
 			}
 		}
@@ -325,7 +325,7 @@ func (w *Workspace) refreshInboxApprovals(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if w.approvalRequestExpiredOrSettled(ctx, req) {
+		if w.resumeDecisionStale(ctx, req) || w.approvalRequestExpiredOrSettled(ctx, req) {
 			inactive[req.Key()] = true
 		}
 	}
@@ -592,6 +592,16 @@ func (w *Workspace) decidePermission(ctx context.Context, req permission.Request
 		}
 	}
 	return nil
+}
+
+func (w *Workspace) resumeDecisionStale(ctx context.Context, req permission.Request) bool {
+	if !req.IsRunResume() || req.Who != "MARSHAL runtime" {
+		return false
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	err := w.validatePrivateProcess05Resume(checkCtx, req, marshalProposal{action: "resume", who: req.Who})
+	return err != nil && checkCtx.Err() == nil
 }
 
 func (w *Workspace) approvalRequestExpiredOrSettled(ctx context.Context, req permission.Request) bool {

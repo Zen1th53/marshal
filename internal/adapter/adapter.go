@@ -31,7 +31,9 @@ type Request struct {
 	Model    string
 	// Effort is a reasoning effort the model's catalog advertises, or empty
 	// for the model's own default.
-	Effort            string
+	Effort string
+	// ModelEffort is the effort encoded in the exact requested model selector.
+	ModelEffort       string
 	BaseCommit        string
 	HeadCommit        string
 	AllowedOperations []string
@@ -135,10 +137,24 @@ type Usage struct {
 	DurationMs       int64    `json:"duration_ms,omitempty"`
 }
 
+// LaunchEffort returns the configured effort for the model actually selected.
+func (r Request) LaunchEffort(model string) string {
+	if r.Effort != "" {
+		return r.Effort
+	}
+	if model != "" && model == r.Model {
+		return r.ModelEffort
+	}
+	return ""
+}
+
 type Result struct {
 	// NativeEnvelope is private governed parser metadata, never native text.
 	// Empty leaves legacy/default result serialization unchanged.
 	NativeEnvelope string `json:"-"`
+
+	// StartEffort is the explicit effort passed to the provider at launch.
+	StartEffort string `json:"-"`
 
 	Adapter         string
 	AdapterVersion  string

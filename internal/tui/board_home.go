@@ -117,12 +117,12 @@ type homeIn struct {
 	leading string
 }
 
-// homePrimaryOf is b's safe action: the paused card's Enter (retry, move
+// homePrimaryOf is b's safe action: the paused card's y (retry, move
 // and continue, resume), the requirements card's Enter (confirm them), or,
 // with no card, the retry of the stuck task the Web Board would offer.
 // A decision with authority has none.
 func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
-	if b.Paused != nil && cardEnterLabel(b.Paused.Actions) == retryDeliveryLabel {
+	if b.Paused != nil && pausePrimaryLabel(b.Paused.Actions) == retryDeliveryLabel {
 		return homePrimary{label: retryDeliveryLabel, kind: "delivery"}
 	}
 	switch {
@@ -138,7 +138,7 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 			// resume and then the build).
 			return homePrimary{label: in.manual.label(), kind: "manual", task: in.manual.task, manual: in.manual}
 		}
-		if l := cardEnterLabel(b.Paused.Actions); l != "" {
+		if l := pausePrimaryLabel(b.Paused.Actions); l != "" {
 			return homePrimary{label: l, kind: "paused"}
 		}
 		return homePrimary{}
@@ -161,6 +161,16 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 // window (openAgySignIn), as the readiness checklist's button did.
 func homeSignIn(b vm.Board) bool {
 	return slices.ContainsFunc(b.Ready.Actions, func(k vm.Key) bool { return k.Key == "g" })
+}
+
+// pausePrimaryLabel is the paused card's y action.
+func pausePrimaryLabel(keys []vm.Key) string {
+	for _, k := range keys {
+		if k.Key == "y" {
+			return strings.TrimSpace(k.Label)
+		}
+	}
+	return ""
 }
 
 // cardEnterLabel is the label of a card's Enter action, "" for none.
@@ -265,6 +275,8 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 		return what + " — ⏎ open chat", true
 	case n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && b.Decision != nil && b.Decision.Kind != decisionArchitecture:
 		return what + " — " + key("^K architecture") + " opens the browser review", true
+	case p.kind == "paused":
+		return what + " — " + key("y") + " " + p.label + ", then Enter after a moment", true
 	case p.kind == decisionRequirements:
 		return "Confirm requirements — " + key("y") + " confirms all · " + key("s") + " types a correction", true
 	case p.kind == "manual" && p.manual.broken != "":
@@ -642,6 +654,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		ui.decisionRev = ""
 		return renderHomePage(v, b, ui.homePage, &ui.homePageState, cols, rows)
 	}
+	v.pauseConfirm = w.typing.ask != nil && w.typing.ask.pauseBound
 	// With no decision pane focused, bind Home's keys to the rendered card.
 	var revision string
 	lines := renderHome(v, b, homePrimaryOf(b, w.homeIn()), cols, rows, &revision)
@@ -824,9 +837,12 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	}
 	if bottom > under {
 		var keyLine string
-		if v.chatKeys {
+		switch {
+		case v.pauseConfirm:
+			keyLine = v.strong(" Enter confirms · Esc cancels")
+		case v.chatKeys:
 			keyLine = v.strong(" " + Truncate(keys, cols-1))
-		} else {
+		default:
 			// While a From-you card is drawn and its keys are bound, Enter
 			// and n answer it; ^X stops only while workers build or review.
 			answers := 0
@@ -1043,6 +1059,12 @@ func mergeAsk(p homePrimary) string {
 // answered, not a step to arm.
 func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 	p := homePrimaryOf(w.boardV2(), w.homeIn())
+	if p.kind == "paused" {
+		if z, ok := w.v2PauseNow(time.Now()); ok {
+			w.handleV2PauseKey(event, z)
+		}
+		return
+	}
 	if p.kind == "" || p.kind == "delivery" || p.kind == decisionRequirements || event.At.IsZero() {
 		w.homeYes(ctx)
 		return

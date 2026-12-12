@@ -20,14 +20,16 @@ import (
 
 // taskDetailHeadings are the section headings of a task card; the overlay
 // shows them dimmed.
-var taskDetailHeadings = []string{"Instructions", "Acceptance criteria", "Check", "Rework asked for", "Where the work is", "Last step", "Last review"}
+var taskDetailHeadings = []string{"Instructions", "Acceptance criteria", "Check", "Hand-in claims", "Rework asked for", "Where the work is", "Last step", "Last review"}
 
 // taskDetail is what the card shows beyond the Board row.
 type taskDetail struct {
-	task     marshal.Task
-	attempt  *marshal.ManualAttempt
-	review   *marshal.Review
-	worktree string
+	task        marshal.Task
+	attempt     *marshal.ManualAttempt
+	review      *marshal.Review
+	worktree    string
+	startEffort string
+	claims      string
 }
 
 // lines are the card's extra lines, section by section.
@@ -52,6 +54,9 @@ func (d taskDetail) lines(now time.Time) []string {
 		if model != "" {
 			out = append(out, "model: "+model)
 		}
+	}
+	if d.startEffort != "" {
+		out = append(out, "Worker start effort: "+d.startEffort)
 	}
 	if marshal.ManualSafeguardsOptional {
 		// Marshal's own compile gate, as its own line: read from the gate's
@@ -81,6 +86,7 @@ func (d taskDetail) lines(now time.Time) []string {
 		checks = append(checks, h)
 	}
 	section("Check", checks...)
+	section("Hand-in claims", d.claims)
 	section("Rework asked for", bulletLines(t.OwnerReworkRequirements)...)
 	var where []string
 	if t.Branch != "" {
@@ -208,7 +214,14 @@ func (w *Workspace) taskDetailFor(id string, rowAttempts []marshal.ManualAttempt
 	m.mu.Unlock()
 	if service != nil && service.Store != nil && d.task.ResultCommit != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		if r, err := service.Store.GetMarshalReview(ctx, p.RunID, id, app.MarshalReviewAttempt(d.task)); err == nil {
+		attempt := app.MarshalReviewAttempt(d.task)
+		if handIn, err := service.Store.GetMarshalHandIn(ctx, p.RunID, id, attempt); err == nil {
+			d.startEffort = app.MarshalHandInStartEffort(handIn.Value, p.RunID, id)
+		}
+		if h, _, ok := latestAttempt(ctx, service, p.RunID, d.task); ok && h.ResultCommit == d.task.ResultCommit {
+			d.claims = w.webSecret(handInClaimsRefusal(h))
+		}
+		if r, err := service.Store.GetMarshalReview(ctx, p.RunID, id, attempt); err == nil {
 			review := r.Value
 			d.review = &review
 		}
@@ -218,6 +231,15 @@ func (w *Workspace) taskDetailFor(id string, rowAttempts []marshal.ManualAttempt
 		d.worktree = worktreeOfBranch(w.workDir, d.task.Branch)
 	}
 	return d, true
+}
+
+func handInClaimsRefusal(h marshal.HandIn) string {
+	for _, limit := range h.Limits {
+		if limit.Kind == marshal.HandInClaimsLimitKind && limit.Limited {
+			return limit.Action
+		}
+	}
+	return ""
 }
 
 // worktreeOfBranch is the checkout that has branch checked out, "" for none.

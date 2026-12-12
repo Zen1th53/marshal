@@ -14,6 +14,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 // Detached snapshot validation is DATA ONLY. Only WithRequiredContextFence
@@ -35,11 +36,15 @@ func (e *Engine) ValidateRequiredContextFenceCompletion(ctx context.Context, sna
 	if err != nil || projectRoot != root.Provenance.RepoRoot {
 		return zero, nil, ErrIsolationCompromised
 	}
-	if err = e.ValidateRunGoal(ctx, root); err != nil {
+	// Completion checks the approved work against its pinned plan and goal.
+	if err = e.validateRunGoal(ctx, root, false); err != nil {
 		return zero, nil, err
 	}
 	p, err := e.planReader.GetActivePlan(ctx, root.ProjectID)
-	if err != nil || p.ID != root.PlanID || p.Version != root.PlanVersion || p.ProjectID != root.ProjectID || p.State != plan.StateApproved || p.Goal.GoalID != root.GoalID || p.Goal.Revision != root.GoalRevision || len(p.Tasks) != len(root.Tasks) || !requiredCompletionObject(root.BaseCommit) {
+	if err != nil || p.ID != root.PlanID || p.Version != root.PlanVersion || p.ProjectID != root.ProjectID || p.State != plan.StateApproved || p.Goal.GoalID != root.GoalID || p.Goal.Revision != root.GoalRevision {
+		return zero, nil, fmt.Errorf("%w: %w", ErrRunConflict, projectcontext.ChangedBecause("completion plan", "the active approved plan changed or could not be read"))
+	}
+	if len(p.Tasks) != len(root.Tasks) || !requiredCompletionObject(root.BaseCommit) {
 		return zero, nil, fmt.Errorf("%w: required completion canonical Plan", ErrRunConflict)
 	}
 	expectedSnapshots := 1

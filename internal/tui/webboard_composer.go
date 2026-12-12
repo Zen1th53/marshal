@@ -227,7 +227,7 @@ func (w *Workspace) webOwnerMessageFollowing(i store.WebIntent, run marshal.Run,
 	if followed != nil {
 		step = *followed
 	}
-	if res.Status != "refused" && !credentialRevoke && step == "" {
+	if res.Status != "refused" && res.Code != ownerDecisionGuidanceCode && !credentialRevoke && step == "" {
 		w.RecordActivity("From the web: a message to the Marshal (" + res.Status + ").")
 	}
 	effects := []string{"owner-message"}
@@ -239,6 +239,9 @@ func (w *Workspace) webOwnerMessageFollowing(i store.WebIntent, run marshal.Run,
 	}
 	if credentialRevoke {
 		effects = []string{"credential-revoked"}
+	}
+	if res.Code == ownerDecisionGuidanceCode {
+		code, effects = res.Code, []string{}
 	}
 	if status == "refused" {
 		effects = []string{}

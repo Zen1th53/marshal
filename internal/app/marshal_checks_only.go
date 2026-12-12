@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
@@ -105,6 +106,10 @@ func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string,
 			receiptOut, retErr = verification.ChecksOnlyReceipt{}, errRepositoryVerificationTimeout
 		}
 	}()
+	named, _ := goalWorkerChoice(run.GoalBinding)
+	if _, err := s.verifyGoalWorkerEffort(ctx, runID, run, named); err != nil {
+		return verification.ChecksOnlyReceipt{}, err
+	}
 	archEvidence, err := s.validateChecksOnlyMandatoryReviews(ctx, runID, run)
 	if err != nil {
 		return verification.ChecksOnlyReceipt{}, err
@@ -148,6 +153,9 @@ func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string,
 				}
 			}
 			record, checkErr := runIntegrationCheckObserved(ctx, dir, head, c.Command, runner)
+			if errors.Is(checkErr, projectcontext.ErrChanged) {
+				return verification.ChecksOnlyReceipt{}, checkErr
+			}
 			observation.ExitCode = record.ExitCode
 			sum := sha256.Sum256([]byte(record.Output))
 			observation.OutputDigest = "sha256:" + hex.EncodeToString(sum[:])

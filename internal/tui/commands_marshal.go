@@ -615,7 +615,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		if marshal.ManualSafeguardsOptional {
 			manual += "\n" + manualChatCommandsNote
 		}
-		return manual + "\n" + marshalOwnerTreeLine, nil
+		return manual + "\n" + ownerContinueGuidance + "\n" + marshalOwnerTreeLine, nil
 	}
 	workerList := noWorkerLine
 	if len(workers) != 0 {
@@ -631,7 +631,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		runAuthority.egress+
 		runAuthority.workerModes+
 		workerList+
-		"- The Ctrl+K / Space palette offers Continue and the Ctrl+X Stop row. In the default edition it also lists close the paused run without delivering, Open the Board in the browser, and check the setup again. Name only actions present in the owner’s edition. A run that stopped on its own is ended without delivery by /marshal close (or that palette entry); its merged work stays on its integration branch.\n"+
+		"- "+ownerContinueGuidance+" The Ctrl+K palette also offers the Ctrl+X Stop row. In the default edition it also lists close the paused run without delivering, Open the Board in the browser, and check the setup again. Name only actions present in the owner’s edition. A run that stopped on its own is ended without delivery by /marshal close (or that palette entry); its merged work stays on its integration branch.\n"+
 		"- Governed work also needs a matching canonical Process 04 route and assignment. The runtime checks the worker and route when it imports the draft. Wait for canonical plan acceptance before saying a task can run.\n"+
 		"- Give each task exactly one success criterion and executable checks that prove that criterion. Process 05 binds checks to that exact criterion.\n"+
 		runAuthority.settings+
@@ -1314,7 +1314,7 @@ var errMarshalBusy = errors.New("a Marshal operation is already running")
 
 // errMarshalPausedByYou answers continue while the running step is
 // the run waiting for the person's own pause (/pause); /resume lifts it.
-var errMarshalPausedByYou = errors.New("the run is stopped: type continue to continue it")
+var errMarshalPausedByYou = errors.New("the run is stopped. Choose Ctrl+K Continue or use the Web Continue button")
 
 // resumeRefusal is why continue could not reserve the session. While
 // the person's pause holds runID, the running step is the run waiting for
@@ -1981,7 +1981,7 @@ func (w *Workspace) decideProcess05Task(ctx context.Context, approvalID, request
 						return "Task approval declined.", nil
 					}
 				}
-				return "Task approved. Type continue or click Continue on the Web Board.", nil
+				return "Task approved. Choose Ctrl+K Continue or use the Web Continue button.", nil
 			}
 		}
 	}
@@ -1992,7 +1992,7 @@ func (w *Workspace) decideProcess05Task(ctx context.Context, approvalID, request
 		return "", err
 	}
 	w.deliverApprovalNotices(context.WithoutCancel(ctx), runID)
-	return "Task approved. Use Continue on the Board.", nil
+	return "Task approved. Choose Ctrl+K Continue or use the Web Continue button.", nil
 }
 
 func marshalProcess05ApprovalBound(run marshal.Run, p05 execution.ExecutionRun, projectID, approvalID string) bool {
@@ -2395,9 +2395,11 @@ func (w *Workspace) recordAdapterLimitError(ctx context.Context, runID, source s
 // reportResumeFailure shows a resume that did not go through on the Board
 // and hands its recorded notice to the Marshal.
 func (w *Workspace) reportResumeFailure(ctx context.Context, m *marshalSession, runID, provider string, run marshal.Run, err error) {
-	w.marshalPublish(m, runID, w.marshalFailurePanel(runID, provider, run, "resume failed: "+app.RedactApprovalText(err.Error())))
+	w.marshalPublish(m, runID, w.marshalFailurePanel(runID, provider, run, resumeFailedPrefix+app.RedactApprovalText(err.Error())))
 	w.deliverApprovalNotices(context.WithoutCancel(ctx), runID)
 }
+
+const resumeFailedPrefix = "Continue stopped: "
 
 // Why a running Marshal step was cancelled: the person stopped it, or the
 // workspace shut down under it. Neither is a failure of the run.
@@ -2464,13 +2466,13 @@ func marshalCancelSource(ctx context.Context) string {
 func marshalCancelNote(cause string) string {
 	switch cause {
 	case marshalStopByOwner:
-		return knownStopPrefix + "You stopped the run. Its state is kept." + knownStopGap + "Type continue or use Continue on the Web Board."
+		return knownStopPrefix + "You stopped the run. Its state is kept." + knownStopGap + "Choose Ctrl+K Continue or use the Web Continue button."
 	case marshalStopShutdown:
-		return knownStopPrefix + "MARSHAL was interrupted by its own shutdown while the run was working. Its state is kept." + knownStopGap + "Type continue or use Continue on the Web Board."
+		return knownStopPrefix + "MARSHAL was interrupted by its own shutdown while the run was working. Its state is kept." + knownStopGap + "Choose Ctrl+K Continue or use the Web Continue button."
 	case marshalStopForClose:
 		return "Closing the run without delivering."
 	}
-	return knownStopPrefix + "MARSHAL was interrupted while the run was working and the source of the cancellation is unknown. Its state is kept." + knownStopGap + "Type continue or use Continue on the Web Board."
+	return knownStopPrefix + "MARSHAL was interrupted while the run was working and the source of the cancellation is unknown. Its state is kept." + knownStopGap + "Choose Ctrl+K Continue or use the Web Continue button."
 }
 
 // marshalExecuteOutcome is the panel note after Execute returns, and whether
@@ -2719,6 +2721,22 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var revision int64
+	if target, bound := ctx.Value(finalCheckContinueKey{}).(finalCheckTarget); bound {
+		if target.runID != runID {
+			return "", errors.New("the selected run changed before the final check could restart")
+		}
+		record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, runID)
+		if err != nil {
+			return "", err
+		}
+		run := record.Value
+		if run.State != marshal.AwaitingUser || pauseCause(run.Pause) != pauseFinalCheck ||
+			target.pauseBinding != finalCheckPauseBinding(runID, run.Pause) {
+			return "", errors.New("the final-check pause changed before it could restart")
+		}
+		revision = record.Revision
+	}
 	var safety *marshal.Pause
 	if marshal.ManualSafeguardsOptional {
 		if run, readErr := service.Snapshot(ctx, runID); readErr == nil && run.Pause.SafetyDecision() {
@@ -2761,7 +2779,7 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 			}
 		}
 		id := uuid.NewString()
-		_, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, Operation: control.MarshalResume{}})
+		_, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: revision, Operation: control.MarshalResume{}})
 		if err != nil {
 			return "", err
 		}
@@ -2795,7 +2813,7 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 			if run.State == marshal.AwaitingUser {
 				note = "run remains paused"
 				if run.Pause != nil {
-					note = run.Pause.Reason + "; " + strings.Join(run.Pause.Resolutions, "; ")
+					note = run.Pause.DisplayReason() + "; " + strings.Join(run.Pause.DisplayResolutions(), "; ")
 				}
 			}
 			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
@@ -3001,7 +3019,7 @@ func (w *Workspace) marshalAccept(ctx context.Context, args []string) (string, e
 	if err != nil {
 		return "", err
 	}
-	return "Approved result " + purpose + " once. Open the run’s recovery card to continue.", nil
+	return "Approved result " + purpose + " once. Open the run’s recovery card, press y, then Enter after a moment.", nil
 }
 
 // taskFilesOf is the file list of a task as stored, nil when unreadable.
@@ -3048,7 +3066,15 @@ func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, e
 	if !isAutomaticProposalContext(ctx) {
 		w.resetAutomaticRefusalSuppression(runID, task)
 	}
-	if service.ActiveExecution(runID) == "" {
+	// Manual chat send-backs are serialized by the target run's writer.
+	// A session-wide busy refusal would bypass the saved-order path.
+	manualChatReturn := false
+	if marshal.ManualSafeguardsOptional && app.IsMarshalChatOrder(ctx) {
+		if run, err := service.Snapshot(ctx, runID); err == nil {
+			manualChatReturn = run.StandaloneManual()
+		}
+	}
+	if !manualChatReturn && service.ActiveExecution(runID) == "" {
 		if err := m.busyErrorIfBusy("return"); err != nil {
 			return "", err
 		}
@@ -3081,7 +3107,7 @@ func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, e
 	if run, loadErr := service.Snapshot(ctx, runID); loadErr == nil {
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "task "+task+" returned by you"))
 	}
-	return fmt.Sprintf("Task %s returned (%s). Open the run’s recovery card to continue.", task, verdict), nil
+	return fmt.Sprintf("Task %s returned (%s). Open the run’s recovery card, press y, then Enter after a moment.", task, verdict), nil
 }
 
 func (w *Workspace) marshalRetry(ctx context.Context, args []string) (string, error) {
@@ -3121,7 +3147,7 @@ func (w *Workspace) marshalRetry(ctx context.Context, args []string) (string, er
 	if run, loadErr := service.Snapshot(ctx, runID); loadErr == nil {
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "task "+task+" retried"))
 	}
-	return fmt.Sprintf("Task %s starts again; the run continues when you resume it.", task), nil
+	return fmt.Sprintf("Task %s starts again; choose Ctrl+K Continue or use the Web Continue button.", task), nil
 }
 
 func (w *Workspace) marshalReassign(ctx context.Context, args []string) (string, error) {
@@ -3163,7 +3189,7 @@ func (w *Workspace) marshalReassign(ctx context.Context, args []string) (string,
 	if run, loadErr := service.Snapshot(ctx, runID); loadErr == nil {
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "task "+task+" reassigned to "+worker))
 	}
-	return fmt.Sprintf("Task %s will run on %s; the run continues when you resume it.", task, worker), nil
+	return fmt.Sprintf("Task %s will run on %s; choose Ctrl+K Continue or use the Web Continue button.", task, worker), nil
 }
 
 func (w *Workspace) marshalCancel(ctx context.Context, args []string) (string, error) {
@@ -3195,7 +3221,7 @@ func (w *Workspace) marshalCancel(ctx context.Context, args []string) (string, e
 	if run, loadErr := service.Snapshot(ctx, runID); loadErr == nil {
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "task "+task+" cancelled"))
 	}
-	return fmt.Sprintf("Task %s cancelled. Open the run’s recovery card to continue.", task), nil
+	return fmt.Sprintf("Task %s cancelled. Open the run’s recovery card, press y, then Enter after a moment.", task), nil
 }
 
 // marshalSettings shows or changes the project's Marshal settings.
@@ -3524,7 +3550,7 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 			if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 				message := fmt.Sprintf("Task %s was returned in run %s.", input.TaskID, runID)
 				if run, err := service.Snapshot(ctx, runID); err == nil && run.Pause != nil {
-					message += " " + strings.Join(run.Pause.Resolutions, " ")
+					message += " " + strings.Join(run.Pause.DisplayResolutions(), " ")
 				} else {
 					message += " Use /marshal build " + runID + "/" + input.TaskID + " when ready."
 				}
@@ -3540,11 +3566,11 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 					}
 				}
 			}
-			return fmt.Sprintf("Task %s starts again; the run continues when you resume it.", input.TaskID), nil
+			return fmt.Sprintf("Task %s starts again; choose Ctrl+K Continue or use the Web Continue button.", input.TaskID), nil
 		case "reassign":
-			return fmt.Sprintf("Task %s will run on %s; the run continues when you resume it.", input.TaskID, input.Worker), nil
+			return fmt.Sprintf("Task %s will run on %s; choose Ctrl+K Continue or use the Web Continue button.", input.TaskID, input.Worker), nil
 		case "cancel":
-			return fmt.Sprintf("Task %s cancelled. Open the run’s recovery card to continue.", input.TaskID), nil
+			return fmt.Sprintf("Task %s cancelled. Open the run’s recovery card, press y, then Enter after a moment.", input.TaskID), nil
 		}
 	}
 	return fmt.Sprintf("Your command was %s (%s).", receipt.State, receipt.ID), nil

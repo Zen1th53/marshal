@@ -46,14 +46,15 @@ var (
 // codexLimitsRecord holds the last app-server read of a home and the digest
 // identifying it across Marshal processes. The plan is kept as the raw enum.
 type codexLimitsRecord struct {
-	Home       string               `json:"home"`
-	AttemptAt  time.Time            `json:"attemptAt"`
-	Err        string               `json:"err,omitempty"`
-	AsOf       time.Time            `json:"asOf"`
-	Windows    []Window             `json:"windows,omitempty"`
-	BucketAsOf map[string]time.Time `json:"bucketAsOf,omitempty"`
-	Plan       string               `json:"plan,omitempty"`
-	PlanAsOf   time.Time            `json:"planAsOf,omitzero"`
+	Home       string                          `json:"home"`
+	AttemptAt  time.Time                       `json:"attemptAt"`
+	Err        string                          `json:"err,omitempty"`
+	AsOf       time.Time                       `json:"asOf"`
+	Windows    []Window                        `json:"windows,omitempty"`
+	BucketAsOf map[string]time.Time            `json:"bucketAsOf,omitempty"`
+	WindowAsOf map[string]map[string]time.Time `json:"windowAsOf,omitempty"`
+	Plan       string                          `json:"plan,omitempty"`
+	PlanAsOf   time.Time                       `json:"planAsOf,omitzero"`
 }
 
 // ReadCodexLimits reads the session logs and cached app-server reports for
@@ -110,20 +111,7 @@ func readCodexLimitsRecord(home string) codexLimitsRecord {
 func mergeCodexLimits(q Quota, logs map[string]Quota, rec codexLimitsRecord, now time.Time) Quota {
 	cached := rec.buckets()
 	for id, report := range logs {
-		previous, present := cached[id]
-		if !present || report.AsOf.After(previous.AsOf) {
-			// Older session-log schemas leave out the model that an
-			// app-server report can associate with the same bucket.
-			if id != "" && len(previous.Windows) != 0 {
-				for i := range report.Windows {
-					if report.Windows[i].LimitModel == "" {
-						report.Windows[i].LimitModel = previous.Windows[0].LimitModel
-					}
-				}
-			}
-			report.From = "codex session log"
-			cached[id] = report
-		}
+		cached[id] = mergeCodexReports(cached[id], report)
 	}
 	if len(cached) > 0 {
 		q.Windows, q.Known, q.Stale = nil, false, false
@@ -136,14 +124,11 @@ func mergeCodexLimits(q Quota, logs map[string]Quota, rec codexLimitsRecord, now
 				q.AsOf, q.From = report.AsOf, report.From
 			}
 			for _, w := range report.Windows {
-				w.ObservedAt, w.From = report.AsOf, report.From
 				q.Windows = append(q.Windows, w.At(now))
-				if w.Known() {
-					q.Known = true
-					q.Stale = q.Stale || report.AsOf.IsZero() || now.Sub(report.AsOf) >= FreshFor
-				}
+				q.Known = q.Known || w.Known()
 			}
 		}
+		q.Stale = codexWindowsStale(q.Windows, now)
 		if q.Known {
 			q.Reason = ""
 		} else if q.Reason == "" || q.Reason == ReasonNoFile {
@@ -166,6 +151,11 @@ func (r codexLimitsRecord) buckets() map[string]Quota {
 		if q.AsOf.IsZero() {
 			q.AsOf = r.AsOf
 		}
+		w.ObservedAt = r.WindowAsOf[w.LimitID][codexWindowKey(w)]
+		if w.ObservedAt.IsZero() {
+			w.ObservedAt = q.AsOf // Records written before per-window dates.
+		}
+		w.From = q.From
 		q.Windows = append(q.Windows, w)
 		buckets[w.LimitID] = q
 	}
@@ -174,19 +164,27 @@ func (r codexLimitsRecord) buckets() map[string]Quota {
 
 func (r *codexLimitsRecord) update(windows []Window, now time.Time) {
 	buckets := r.buckets()
+	incoming := make(map[string]Quota)
 	for _, w := range windows {
-		bucket := buckets[w.LimitID]
-		if !bucket.AsOf.Equal(now) {
-			bucket = Quota{AsOf: now}
-		}
+		bucket := incoming[w.LimitID]
+		w.ObservedAt, w.From = now, "codex app-server"
+		bucket.AsOf = now
 		bucket.Windows = append(bucket.Windows, w)
-		buckets[w.LimitID] = bucket
+		incoming[w.LimitID] = bucket
+	}
+	for id, bucket := range incoming {
+		buckets[id] = mergeCodexReports(buckets[id], bucket)
 	}
 	r.AsOf, r.Windows, r.BucketAsOf = now, nil, make(map[string]time.Time)
+	r.WindowAsOf = make(map[string]map[string]time.Time)
 	for _, id := range slices.Sorted(maps.Keys(buckets)) {
 		bucket := buckets[id]
 		r.Windows = append(r.Windows, bucket.Windows...)
 		r.BucketAsOf[id] = bucket.AsOf
+		r.WindowAsOf[id] = make(map[string]time.Time)
+		for _, w := range bucket.Windows {
+			r.WindowAsOf[id][codexWindowKey(w)] = w.ObservedAt
+		}
 	}
 }
 

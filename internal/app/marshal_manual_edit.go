@@ -59,13 +59,8 @@ func (r *Runtime) ManualEditTask(ctx context.Context, s *MarshalService, runID, 
 		return "", errors.New("say what to change: files to add or remove, criteria, instructions, a note, the check or the tasks it waits for")
 	}
 	writer := s.runWriter(runID)
-	if DeferredOwnerApply(ctx) {
-		// A saved order applies once the step it waited for has finished.
-		if err := waitManualPlanWriter(ctx, &writer.mu); err != nil {
-			return "", err
-		}
-	} else if !lockManualRun(ctx, writer) {
-		return "", ErrManualRunBusy
+	if err := lockManualOwnerOrder(ctx, writer); err != nil {
+		return "", err
 	}
 	defer writer.mu.Unlock()
 	noteDeferredOwnerStarted(ctx)

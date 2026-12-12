@@ -171,17 +171,30 @@ func (s *VerificationService) authoritativeBinding(ctx context.Context, runID st
 	if err != nil {
 		return verification.Binding{}, fmt.Errorf("read canonical execution run: %w", err)
 	}
-	goalRevisions, err := s.runtime.store.ListGoalRevisions(ctx, run.GoalID)
-	if err != nil || len(goalRevisions) == 0 {
-		return verification.Binding{}, fmt.Errorf("read canonical goal: %w", err)
+	goal, err := s.runtime.store.GetGoalContract(ctx, run.GoalID, run.GoalRevision)
+	if err != nil {
+		return verification.Binding{}, fmt.Errorf("read approved goal revision: %w", err)
 	}
-	goal := goalRevisions[len(goalRevisions)-1]
 	plan, err := s.runtime.store.GetPlan(ctx, run.PlanID, run.PlanVersion)
 	if err != nil {
 		return verification.Binding{}, fmt.Errorf("read canonical plan: %w", err)
 	}
 	if goal.Revision != run.GoalRevision || plan.Goal.GoalID != run.GoalID || plan.Goal.Revision != run.GoalRevision || string(run.ProjectID) != goal.ProjectID || plan.ProjectID != run.ProjectID {
 		return verification.Binding{}, verification.ErrBindingMismatch
+	}
+	// The default edition checks the active plan and goal identity inside its
+	// completion fence. The governed edition uses the project checkout directly.
+	if !isExtremeBuild {
+		activeGoal, err := s.runtime.store.GetActiveGoalContract(ctx, goal.SessionID)
+		if err != nil || activeGoal.ID != goal.ID || activeGoal.Confirmation == model.ConfirmationCancelled {
+			return verification.Binding{}, verification.ErrBindingMismatch
+		}
+		if activeGoal.Revision != goal.Revision {
+			activePlan, err := s.runtime.store.GetActivePlan(ctx, run.ProjectID)
+			if err != nil || activePlan.ID != plan.ID || activePlan.Version != plan.Version || !activePlan.State.Executable() {
+				return verification.Binding{}, verification.ErrBindingMismatch
+			}
+		}
 	}
 	_, _, tree, err := s.runtime.resolveRequiredCompletionSource(ctx, run)
 	if err != nil {

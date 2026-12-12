@@ -540,11 +540,10 @@ func (w *Workspace) clearAsk() {
 	w.requestRepaint()
 }
 
-// handleAskKey is the ask card's keys on the Board, taken before the gate
-// keys while a card is open and no body view or inspector covers the Board:
-// Enter picks the first (recommended) choice, each letter picks its choice.
-// Every other key, the digits and q, ?, Space and Ctrl+X among them, falls
-// through to keep its meaning.
+func askChoiceDigit(i int) rune { return '1' + rune(i) }
+
+// handleAskKey picks a numbered answer on the focused question.
+// Enter also picks the first answer when a stopped run does not claim it.
 func (w *Workspace) handleAskKey(event KeyEvent) bool {
 	card := w.currentAsk()
 	if card == nil || w.anyBodyView() {
@@ -556,23 +555,17 @@ func (w *Workspace) handleAskKey(event KeyEvent) bool {
 			// card's below it.
 			return false
 		}
-		w.answerAsk(0)
+		w.answerAskChoice(card, 0)
 		return true
 	}
 	if event.Type != KeyRune {
 		return false
 	}
-	for i, c := range card.Choices {
-		if i == 0 {
-			continue
-		}
-		if len(c.Key) == 1 && rune(c.Key[0]) == event.Rune {
-			// A letter answers only when no letter follows it at once
-			// (board_typing.go), and only the card it was pressed on.
+	for i := range card.Choices {
+		if event.Rune == askChoiceDigit(i) {
+			// Wait for a single deliberate key and keep the question it was pressed on.
 			w.settleKey(event, func() {
-				if now := w.currentAsk(); now != nil && now.ID == card.ID && now.Revision == card.Revision {
-					w.answerAsk(i)
-				}
+				w.answerAskChoice(card, i)
 			})
 			return true
 		}
@@ -1066,6 +1059,10 @@ func (w *Workspace) settleUnsentAsk(id, label string) {
 // and nothing is sent.
 func (w *Workspace) answerAsk(i int) {
 	card := w.currentAsk()
+	w.answerAskChoice(card, i)
+}
+
+func (w *Workspace) answerAskChoice(card *askCard, i int) {
 	if card == nil || i < 0 || i >= len(card.Choices) {
 		return
 	}

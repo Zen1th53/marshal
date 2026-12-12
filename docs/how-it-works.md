@@ -219,11 +219,12 @@ Edits to instruction, CI, policy or agent-settings files (`CLAUDE.md`,
 `AGENTS.md`, `.github/`, `.claude/` and the like), committed or not, never stop
 an order's build, merge or close in Manual. Review and `/marshal close` are optional. A review, merge or check asked
 for while another such step runs on the run answers at once that the step is
-still running instead of waiting. A note, a rebuild or send-back and a new
-task you give in the chat meanwhile are never refused: they are saved at once
-(the reply says "saved; applies when the review finishes"), kept through a
-restart, and applied by MARSHAL itself, in the order you gave them, as soon as
-that command reaches its safe point. A note for a task under review applies to
+still running instead of waiting. During a running step, including a worker's
+hand-in check, a review, a merge or the final check, Marshal immediately saves
+notes, rebuilds, send-backs and new tasks from the terminal and Web chats. The
+reply names the step, for example "saved; applies when the hand-in check
+finishes." Marshal keeps waiting orders through a restart and applies them in
+the order you gave them when the step reaches its safe point. A note for a task under review applies to
 its next build. A saved order never merges, delivers or accepts anything: you
 still say when. The Marshal does not have to ask again. While a run waits for you, the Board shows YOUR TURN and
 names the next step; `y` on Home, then `Enter` a moment later, does it (build, merge).
@@ -368,6 +369,7 @@ Once approved, eligible tasks run in parallel within the global and per-provider
 - **Git Worktree Isolation**: Each task executes in its own dedicated Git worktree on a unique task branch. This ensures agents never conflict or overwrite each other's work while running in parallel.
 - **Scope Enforcement**: Workers are assigned specific files or directories and tasked with fulfilling the acceptance criteria.
 - **Hand-in**: When the worker completes its code edits, it submits a hand-in containing commit digests, modified files, and initial check results.
+- **Final hand-in claims**: The worker's final claims fit within **16 KiB (16,384 bytes) as JSON**, including pasted evidence such as terminal render rows. The worker brief asks for a trimmed report within this limit. Marshal returns an oversized submission for rework with the measured size and trim instruction. The terminal task card and Web Board evidence show the reason.
 - **Task checks**: A task's check is one runnable shell command line, for example `python3 -B app.py | grep -qx 5`; when you describe a check in plain words, the Marshal writes the command form and keeps your words as the task's goal. Marshal itself runs the check when the task is handed in and again when you merge it, and says how it ended on the task card, in the built line and in the chat: **your check passed**; **check failed: `<first line>`**, which is never offered for merge (fix it with `/marshal build`, change the check with `/marshal edit <task> check ...`, or drop the task; a merge you still type runs the check again and is refused while it fails); or **check not run: `<reason>`**, such as no check set, checks skipped (`--skip-tests`), a check that timed out or printed too much, or a command in it that was not found. A check that did not run is not a pass, and the merge runs it again.
 
 ---
@@ -377,8 +379,9 @@ Once approved, eligible tasks run in parallel within the global and per-provider
 In Auto, by default, every hand-in is reviewed by **another agent with a fresh context**. In Manual (default edition) a review runs only when you ask for one.
 
 - **No Self-Grading**: The reviewer runs in a session of its own, started clean: it shares no conversation with the worker and never resumes the worker's session. A provider other than the worker's is preferred (if Codex implemented a task, Claude Code or Antigravity reviews it). When no other provider is available, the worker's own provider reviews in a new session, and the review records that fallback and its session. What Marshal enforces is the independent, fresh session; a different provider is a preference, not a rule.
-- **When the reviewer cannot run**: If the reviewer is out of credits, over its limit or refused by its CLI, Marshal moves the review to another enabled provider that is not the worker's and has not failed yet, and records the move in Activity. If none is left, the run pauses and the paused card says what you can do: wait for the limit to free and press `y`, enable an installed provider (`/marshal settings <provider>-enabled on`), or lower the guarantee for this run only with `/marshal settings cross-review off` and approve the change when asked (the task then merges without an independent review). See [Handling provider limits](providers.md#handling-provider-limits-and-failover).
+- **When the reviewer cannot run**: If the reviewer is out of credits, over its limit or refused by its CLI, Marshal moves the review to another enabled provider that is not the worker's and has not failed yet, and records the move in Activity. If none is left, the run pauses and the paused card says what you can do: wait for the limit to free, then press `y` and confirm with `Enter` after a moment, enable an installed provider (`/marshal settings <provider>-enabled on`), or lower the guarantee for this run only with `/marshal settings cross-review off` and approve the change when asked (the task then merges without an independent review). See [Handling provider limits](providers.md#handling-provider-limits-and-failover).
 - **Criteria Verification**: The reviewer inspects the Git diff against the plan's acceptance criteria, checking code quality, missing edge cases, and adherence to project invariants.
+- **Worker evidence**: The reviewer gets the final hand-in text and any pasted rows inline when they fit. A large hand-in has numbered, read-only pages attached to the review brief for the same attempt, which the reviewer can open with local file reads. The pages also make older hand-ins available and carry worker-reported command records that exceed the inline budget. Task and artifact MCP permissions are independent of these pages.
 - **Rework Loop**: If the reviewer finds defects or unmet criteria, the task is marked `returned` (`r`) and sent back to the worker with specific review comments. If criteria are met, the task is marked `accepted`.
 
 ---
@@ -389,8 +392,10 @@ After the tasks are integrated, Marshal checks the integrated commit:
 
 - **Final check**. By default, a fresh model session evaluates the integrated result and reruns its checks. An approved checks-only plan in the default edition reruns the approved checks on the integrated commit.
 - **A fresh session, not necessarily another provider**: The checker runs in a new agent session with no shared conversation and no worker's session resumed. Marshal prefers a provider that did none of the run's tasks; when none can take the role, a provider that did tasks checks them in a fresh session, and the evidence records that session and the fallback. A checker that reuses a worker's session is refused.
+- **Worker effort**. When you name one effort for the run's workers, the final check compares it with the startup settings recorded in integrated tasks' hand-ins. The model verifier can cite these settings for both native and governed workers. A recorded mismatch blocks the final check. Missing settings, such as a provider's implicit default or an older hand-in, remain unknown. Open task details in either Board to see **Worker start effort** when it was recorded.
 - **Which provider checks**: Any provider can check when it is switched on, installed, can reach its tools and has room in its limit. Marshal prefers a provider other than the one that built the work. To choose the provider yourself for upcoming runs, use `/marshal settings final-provider <any|codex|claude|opencode|agy>`. When the final check uses a model, it runs in a fresh session.
 - **When the checker cannot run**: If the final checker is out of credits, over its limit or refused by its CLI, Marshal moves the check to another qualified provider and records the move in Activity. If none is left, the run pauses with your merged work on the integration branch. Sign in to or enable another provider, or name one with `/marshal settings final-provider`, then press `y`; or end the run without delivering with `/marshal close`.
+- **Continuing a paused final check**. The check uses the Goal revision in the approved plan. Later edits to the Marshal's Goal text and Git identity settings in `.git/config` do not count as source changes. If the integrated checkout changes, the paused card on Web Home and the terminal Board names the changed files or the Git HEAD that moved.
 - **What is recorded**: For a model check, Marshal records the provider and model that checked the commit. It takes the model's name from the provider's own records of the session, never from what was asked for or from what the model says about itself. If those records are missing or disagree, the check is not recorded.
 - **Objective Proof**: Completion is based on real execution status, process exit codes, and test outputs, not on model self-assertions.
 

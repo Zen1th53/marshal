@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -14,7 +15,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/execution"
-	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -70,7 +70,7 @@ func (r *Runtime) observeRequiredMarshalIntegrationSource(ctx context.Context, s
 	}
 	p, err := r.store.GetActivePlan(ctx, projectid.ID(r.ProjectIdentity()))
 	if err != nil || p.ID != expected.PlanID || p.Version != expected.PlanVersion || p.State != plan.StateApproved {
-		return projectcontext.Changed("project_context_integration_source_extreme.go:70")
+		return projectcontext.ChangedBecause("integration plan", "the approved plan changed or could not be read")
 	}
 	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
 	if err != nil {
@@ -83,9 +83,10 @@ func (r *Runtime) observeRequiredMarshalIntegrationSource(ctx context.Context, s
 	if err := validateDeliveryContract(p, ref); err != nil {
 		return projectcontext.Changed("project_context_integration_source_extreme.go:78")
 	}
-	goal, err := r.store.GetActiveGoalContract(ctx, pGoalSession(ctx, r, p))
-	if err != nil || goal.ID != p.Goal.GoalID || goal.Revision != p.Goal.Revision {
-		return projectcontext.Changed("project_context_integration_source_extreme.go:82")
+	// Verification follows the goal revision that authorized the work.
+	goal, err := r.store.GetGoalContract(ctx, p.Goal.GoalID, p.Goal.Revision)
+	if err != nil {
+		return projectcontext.ChangedBecause("integration goal", "the approved goal revision could not be read")
 	}
 	engine := r.Execution().Engine()
 	runs, err := engine.ListRuns(ctx)
@@ -138,15 +139,6 @@ func (r *Runtime) observeRequiredMarshalIntegrationSource(ctx context.Context, s
 		r.requiredIntegrationSources.byRun[current.RunID] = source
 		return nil
 	})
-}
-
-// The current goal session comes only from its canonical Goal row.
-func pGoalSession(ctx context.Context, r *Runtime, p plan.ExecutionPlan) string {
-	goal, err := r.store.GetGoalContract(ctx, p.Goal.GoalID, p.Goal.Revision)
-	if err != nil {
-		return ""
-	}
-	return goal.SessionID
 }
 
 func requiredCompletionVersions(ctx context.Context, engine *execution.Engine, root execution.ExecutionRun) (map[string]int64, error) {
@@ -214,7 +206,7 @@ func (r *Runtime) requiredCompletionSourceFenced(ctx context.Context, snapshots 
 		return nil, err
 	}
 	if copy.head != observed.head || copy.tree != observed.tree || copy.commonDir != observed.commonDir {
-		return nil, projectcontext.Changed("project_context_integration_source_extreme.go:211")
+		return nil, projectcontext.ChangedBecause("integration source", "the integrated source tree or its checkout changed")
 	}
 	return &copy, nil
 }
@@ -226,23 +218,26 @@ func (r *Runtime) validateRequiredIntegrationSource(ctx context.Context, source 
 	}
 	p, err := r.store.GetActivePlan(ctx, root.ProjectID)
 	if err != nil || p.ID != root.PlanID || p.Version != root.PlanVersion || p.State != plan.StateApproved {
-		return projectcontext.Changed("project_context_integration_source_extreme.go:223")
+		return projectcontext.ChangedBecause("integration plan", "the approved plan changed or could not be read")
 	}
 	if err := validateDeliveryContract(p, source.contract); err != nil {
-		return projectcontext.Changed("project_context_integration_source_extreme.go:226")
+		return projectcontext.ChangedBecause("integration architecture", "the accepted architecture no longer matches the approved plan")
 	}
 	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
 	if err != nil || source.contract != (projectcontext.ContractRef{ID: accepted.Contract.ID, Revision: accepted.Contract.Revision, Digest: accepted.Digest}) {
-		return projectcontext.Changed("project_context_integration_source_extreme.go:230")
+		return projectcontext.ChangedBecause("integration architecture", "the accepted architecture changed or could not be read")
 	}
 	expectedPath := filepath.Join(r.layout.Worktrees, integrationTaskID(source.marshalRunID, source.marshalRun))
 	resolved, err := filepath.EvalSymlinks(source.workspace)
 	if err != nil || resolved != source.workspace || source.workspace != expectedPath {
-		return projectcontext.Changed("project_context_integration_source_extreme.go:235")
+		return projectcontext.ChangedBecause("integration checkout", "the integration worktree moved or could not be read")
 	}
 	head, err := runtimeProofGit(ctx, source.workspace, "rev-parse", "HEAD")
-	if err != nil || strings.TrimSpace(head) != source.head {
-		return projectcontext.Changed("project_context_integration_source_extreme.go:239")
+	if err != nil {
+		return projectcontext.ChangedBecause("integration HEAD", "the integration worktree's Git HEAD could not be read")
+	}
+	if current := strings.TrimSpace(head); current != source.head {
+		return integrationHeadChanged(source.head, current)
 	}
 	// Ignored files are left out: an approved check that imports Python (or
 	// builds anything) writes ignored artifacts such as __pycache__ while this
@@ -251,8 +246,11 @@ func (r *Runtime) validateRequiredIntegrationSource(ctx context.Context, source 
 	// workspace digest skips them too). Tracked changes and other untracked
 	// files still refuse the source.
 	status, err := runtimeProofGit(ctx, source.workspace, "status", "--porcelain", "--untracked-files=all")
-	if err != nil || len(hostgit.SourceStatusChanges(status)) != 0 {
-		return projectcontext.Changed("project_context_integration_source_extreme.go:247")
+	if err != nil {
+		return projectcontext.ChangedBecause("integration status", "the integration worktree's Git status could not be read")
+	}
+	if err := integrationFilesChanged(status); err != nil {
+		return err
 	}
 	common, err := gitMarshal(ctx, source.workspace, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
@@ -260,7 +258,7 @@ func (r *Runtime) validateRequiredIntegrationSource(ctx context.Context, source 
 	}
 	rootCommon, err := gitMarshal(ctx, r.ProjectRoot(), "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil || strings.TrimSpace(common) != strings.TrimSpace(rootCommon) {
-		return projectcontext.Changed("project_context_integration_source_extreme.go:255")
+		return projectcontext.ChangedBecause("integration repository", "the integration worktree no longer belongs to this repository")
 	}
 	seen := map[string]bool{}
 	for _, task := range source.marshalRun.Tasks {
@@ -298,6 +296,10 @@ func (r *Runtime) validateRequiredIntegrationSource(ctx context.Context, source 
 	}
 	tree, err := execution.WorkspaceTreeDigestContext(ctx, source.workspace)
 	if err != nil {
+		var file *execution.WorkspaceFileChanged
+		if errors.As(err, &file) {
+			return projectcontext.ChangedBecause("integration source read", file.Error())
+		}
 		return err
 	}
 	source.tree, source.commonDir = tree, strings.TrimSpace(common)

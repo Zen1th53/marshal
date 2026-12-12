@@ -19,7 +19,7 @@ import (
 // DeliveryStopError is a close that cannot move the target branch for a
 // reason the person can fix: Reason says what is in the way and Next what to
 // do, both in plain words. The run is left exactly as it was (verified, not
-// closed), so pressing Enter tries the delivery again.
+// closed), so the owner can retry delivery from the paused card.
 type DeliveryStopError struct {
 	Reason string
 	Next   string
@@ -27,7 +27,8 @@ type DeliveryStopError struct {
 }
 
 func (e *DeliveryStopError) Error() string {
-	text := strings.TrimSpace(e.Reason + " " + e.Next)
+	reason, next := e.StopReason()
+	text := strings.TrimSpace(reason + " " + next)
 	if e.Cause != nil {
 		text += " (" + e.Cause.Error() + ")"
 	}
@@ -37,7 +38,9 @@ func (e *DeliveryStopError) Error() string {
 func (e *DeliveryStopError) Unwrap() error { return e.Cause }
 
 // StopReason is the stop as the Board shows it.
-func (e *DeliveryStopError) StopReason() (string, string) { return e.Reason, e.Next }
+func (e *DeliveryStopError) StopReason() (string, string) {
+	return e.Reason, marshal.PauseRecoveryText(e.Next)
+}
 
 // RetryUntrackedDelivery is the next step for an untracked-file delivery stop.
 const RetryUntrackedDelivery = "Move or remove the untracked files."

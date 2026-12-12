@@ -188,6 +188,9 @@ func ActionKeys(f Frame) []string {
 				out = append(out, ChoiceToken(c.ID, c.Value))
 			}
 		}
+		if f.Paused != nil && f.Paused.Kind == "final_check" {
+			out = append(out, ChoiceToken("pause/continue", ""))
+		}
 		return out
 	case f.Paused != nil:
 		out := actionKeys(f.Paused.Actions)
@@ -344,6 +347,18 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
 		return
 	}
+	if a.Kind == "decide" && a.Choice == "pause/continue" {
+		if config := s.settings.Load(); config != nil && config.AuditContinue != nil {
+			// Record the click even when the card or its token has gone stale.
+			ctx, cancel := context.WithTimeout(s.ctx, actWait)
+			err := config.AuditContinue(ctx)
+			cancel()
+			if err != nil {
+				refuse(w, http.StatusServiceUnavailable, "Could not record Continue in the audit log. Try again.")
+				return
+			}
+		}
+	}
 	f, epoch, err := s.currentFrame()
 	if err != nil {
 		refuse(w, http.StatusServiceUnavailable, "The Board frame could not be built.")
@@ -392,7 +407,7 @@ func (s *Server) spend() {
 // PauseOp names the action offered by a paused card control.
 func PauseOp(key string) string {
 	switch key {
-	case "⏎":
+	case "y", "⏎":
 		return "pause/continue"
 	case "w":
 		return "pause/wait"

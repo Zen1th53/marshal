@@ -299,7 +299,7 @@ If an AI provider encounters rate limits, billing caps, or network errors during
 1. Marshal records the failure reason in `.marshal/state.db`.
 2. The affected provider lane is marked as limited.
 3. If an alternate verified provider is available, Marshal reassigns pending tasks according to the approved plan.
-4. If no eligible provider remains, the run pauses and the Board shows the **paused** card. Open it with **Ctrl+K**, **Decide the waiting card**: `Enter` moves the tasks to a provider with room or waits for one, `w` and then `Enter` waits for the reset, `d` shows the raw error, and `x` and then `Enter` a moment later stops the run.
+4. If no eligible provider remains, the run pauses and the Board shows the **paused** card. Open it with **Ctrl+K**, **Decide the waiting card**: `y`, then `Enter` a moment later, moves the tasks to a provider with room or waits for one, `w` and then `Enter` waits for the reset, `d` shows the raw error, and `x` and then `Enter` a moment later stops the run.
 
 ### A reviewer or final checker that cannot run
 
@@ -310,9 +310,9 @@ review move never goes back to the task's own worker provider or to one that
 already failed this check. If no provider is left, the run pauses and the paused card lists what you can do:
 
 - wait until the provider's limit frees or it is signed in again, then press
-  `y` or **Continue**;
+  `y` and confirm with `Enter` after a moment, or take the recovery action on the Web Board’s paused card. For work you stopped yourself, choose **Ctrl+K**, then **Continue**, or use the Web Board’s **Continue** button;
 - enable an installed provider that is turned off, for example
-  `/marshal settings codex-enabled on`, then press `y`;
+  `/marshal settings codex-enabled on`, then press `y` and confirm with `Enter` after a moment;
 - lower the guarantee for this run only with `/marshal settings cross-review off`
   and approve the change when asked. The task then merges without an
   independent review.
@@ -349,7 +349,12 @@ why.
 The top row shows what each provider reports, never a guess:
 
 - **Codex** — % left and reset time, marked with the time they were read.
-  Marshal shows the session log and cached readings. For a home that may be
+  For each home and window, Marshal combines the session log and cached
+  app-server readings. A newer report can update the 5-hour window while
+  the weekly figure stays in effect until its own reset. Marshal keeps the
+  reported usage for a period still in progress when the app-server gives
+  a full window that has yet to start. Older readings are marked stale in the
+  Web header and terminal Readiness. For a home that may be
   refreshed, it asks the local `codex app-server` (`account/rateLimits/read`)
   automatically and when you press **Refresh limits**. Codex handles the
   sign-in and the request to its servers.
@@ -399,11 +404,10 @@ part of one character shows none of it (`…@example.com`).
   sign-in names no user, which is read from its session log only.
 - **Before the first read.** Until the home workers use has been read, its
   limits are unknown; another home's figures never stand in for it.
-- **Display only.** Only the dispatch account pauses, reroutes or warns. The
-  header, the vitals row and the Readiness page show its figure and plan, and
-  the Team page's "Limits readable" speaks for it alone. The header's
-  tooltip, the Team page, the `l` Providers view and the Readiness page's
-  `limits` lines list every account.
+- **Account limits.** The Web header, Team page, `l` Providers view and
+  Readiness page list every account. The terminal vitals row and Team's
+  "Limits readable" describe the dispatch account. Automatic account
+  selection checks the tightest applicable window of each eligible home.
 - **Codex plan.** The newest of three local sources: the plan
   `codex app-server` named on the last refresh, the `plan_type` in the newest
   session log, and the `chatgpt_plan_type` in the home's sign-in (dated by its

@@ -202,7 +202,12 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 	var revision int64
 	if runID != "" {
 		writer := s.runWriter(runID)
-		if err := waitManualPlanWriter(ctx, &writer.mu); err != nil {
+		if marshal.ManualSafeguardsOptional && IsMarshalChatOrder(ctx) {
+			err = lockManualOwnerOrder(ctx, writer)
+		} else {
+			err = waitManualPlanWriter(ctx, &writer.mu)
+		}
+		if err != nil {
 			return ManualOrderResult{}, err
 		}
 		defer writer.mu.Unlock()

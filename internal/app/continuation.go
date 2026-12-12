@@ -39,6 +39,9 @@ func (r *Runtime) CommandPermission(ctx context.Context, req permission.Request,
 	if r == nil || r.store == nil || !ok || ctx.Value(localControlKey{}) != r || p.ProjectID() != r.ProjectIdentity() {
 		return authz.ErrDenied
 	}
+	if source == "marshal" && req.RequiresOwnerDecision() {
+		return authz.ErrDenied
+	}
 	if _, err := permission.Render([]permission.Request{req}); err != nil {
 		return err
 	}
@@ -54,12 +57,15 @@ func (r *Runtime) CommandPermission(ctx context.Context, req permission.Request,
 			readTarget = filepath.Clean(req.Object)
 		}
 		protected := credentialReadPath(req.Object, resolved)
+		if protected && source == "marshal" {
+			return authz.ErrDenied
+		}
 		ownerTyped := source == OwnerTypedReadSource && req.ReadOncePath == "" &&
 			req.ProposalID == "" && req.SourceLaunch == "" && req.Who == "operator"
 		if protected && ownerTyped {
 			ownerCredentialGrant = allow
 		} else if req.ReadOncePath != "" || protected {
-			if allow && (source == "marshal" || req.ReadOncePath == "" ||
+			if allow && (req.ReadOncePath == "" ||
 				req.ReadOnceExpired(time.Now()) || resolveErr != nil || req.ReadOncePath != resolved) {
 				return authz.ErrDenied
 			}

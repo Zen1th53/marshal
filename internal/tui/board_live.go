@@ -691,6 +691,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	v.empty, v.docked, v.notes = empty, w.dock.docked.Load(), w.noteList()
 	v.chatKeys = v.docked && w.dock.chatKeys.Load() || w.nativeChatShown() && w.nativeChatFocused()
 	v.chatSlash = v.chatKeys && w.dock.chatSlash.Load()
+	v.manualChatSaves = !empty && p.run.StandaloneManual()
 	v.planning = w.planningNow(empty, state.Goal)
 	if goal, ok := w.activeGoalNow(empty, state.Goal); ok {
 		v.goalGiven = true
@@ -1119,7 +1120,7 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 	if len(commands) == 0 {
 		commands = []string{"continue"}
 	}
-	if w.queueStopWhileBusy(stop, commands) {
+	if ctx.Value(finalCheckContinueKey{}) == nil && w.queueStopWhileBusy(stop, commands) {
 		return
 	}
 	run := func(ctx context.Context) {

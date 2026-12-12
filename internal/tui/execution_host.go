@@ -224,6 +224,9 @@ func hostMarshalPanel(state control.MarshalExecutionState, provider string) *Mar
 			cause = errors.New(state.Error)
 		}
 		note, _ = marshalExecuteOutcome(state.Run, cause, state.StopCause != "", state.StopCause)
+		if cause != nil && pauseCause(state.Run.Pause) == pauseFinalCheck {
+			note = resumeFailedPrefix + app.RedactApprovalText(state.Error)
+		}
 		if stop := state.DeliveryStop; stop != nil {
 			delivery := &app.DeliveryStopError{Reason: stop.Reason, Next: stop.Next}
 			if stop.RetryClose {

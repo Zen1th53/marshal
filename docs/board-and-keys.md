@@ -40,6 +40,7 @@ The home shows only the header, a faint rule, **Now**, **From you** and one key 
   - anonymous usage counts on first use: `y`, then `Enter`, keeps them on; `t` turns them off (docs/telemetry.md lists every field);
   - agy not signed in: `g` opens its sign-in window.
 - Decisions belong to their run or goal. When a run closes and the next goal's run starts, or you give a new goal, the old run's "what next?" card, the earlier goal's question and its requirements card leave the Board, the Inbox and the Web Home, so **Ctrl+K**, then `decide`, opens the decision that waits now. A question the Marshal asks after the new run started stays.
+- On a **Marshal asks** card, press the number beside your answer. The terminal decision pane and Web Home number answers in order, starting with `1`. On Web Home you can also click the numbered answer. Both cards show the question and answers without the internal question ID.
 - **Not on the terminal home**: the Next, Web, Host, Update, Work, Lanes, Tasks, Marshal and Activity rows. The Web Board (and the Run page: **Ctrl+K**, then `run`) shows them: the Web link status (the Web Board's private link is never on the home screen; `w` opens it, and with no display the answer shows the link), a newer release (`MARSHAL <tag> is available · /update install`: nothing is downloaded or installed until you type `/update install`, or run `marshal update install`, and confirm), the host and MCP notices, the active work against the cap, each lane's task and time (`STALE` when its worker went quiet), the tasks not merged yet with why they wait, the Marshal's provider, model, effort, context and quota left, and the latest Activity line. The Marshal's `5h` and `weekly` limits are in the header. The thermal cap needs no answer from you: when the machine runs hot, Marshal starts fewer workers by itself (half, never fewer than 2), writes one Activity line (`machine hot · starting at most N workers until it cools`) and lifts the cap with one more line when the machine cools. It holds in both editions, is kept in memory only, changes no setting, never stops a running worker and raises no inbox request. While the Marshal reviews, checks or merges a task whose worker has finished, the header and **Now** name it (`REVIEWING · top-words in review`, where `0 workers` would stand): that step is work, not a stall. After a Manual run closes, the home shows it as done and **From you** says `nothing`: the "what next?" card belongs to Auto (and to the governed edition).
 
 The home screen draws at any size down to about 40 × 10: the blank rows go first, then the lower lines. The key line stays on the second-last row; a status that wraps takes the one last row, cut to fit.
@@ -88,7 +89,17 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 
 ### Stop and Continue
 
-Use **Stop** from Board Home with `Ctrl+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. Use **Continue** from the action palette, type `continue` in the Board composer, or click **Continue** on the Web Board. Continue resumes work stopped here. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board.
+Use **Stop** from Board Home with `Ctrl+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board.
+
+When a final check pauses the run, click **Continue** in the Web Board's Home or Work controls, or **Rerun the final check** on the paused card. One click requests the same recovery as **Continue** in the terminal's `Ctrl+K` palette. The page shows the reason if the request cannot start. Each authenticated click on either control during this pause is recorded in the project audit log, including a click from a stale page.
+
+When an owner decision is pending, typing `decide` or `approve it` in the
+Marshal chat gives you the controls for the current card. In the terminal Board,
+use **Ctrl+K** and select **decide the waiting card** to see the available
+choices. On Web Board Home, the reply names the button as it appears on the
+card. A separate run resume confirmation offers **Continue the run** and
+**Not now**. A safety pause uses its own card and the button shown there.
+Chat guidance leaves the decision pending until you answer.
 
 Closing a tmux terminal detaches it. Run `marshal` in the project to return to the same Board.
 
@@ -189,8 +200,8 @@ The typed approval commands remain available for advanced workflows.
 
 | On the page | The same as in the terminal |
 |---|---|
-| The paused card's big button | `Enter` on the card: it takes the recovery action named on the card. An out-of-limit pause that the Marshal recovers by itself (see *Out-of-limit pauses recover by themselves*, below) shows no card at all |
-| **Stop** or **Continue** | `/stop` or `continue` in the Board composer. |
+| The paused card's big button | `y`, then `Enter` after a moment, takes the recovery action named on the card. For **Retry delivery**, `y` selects that action directly. An out-of-limit pause that the Marshal recovers by itself (see *Out-of-limit pauses recover by themselves*, below) shows no card at all |
+| **Stop** or **Continue** | `Ctrl+X` twice for Stop, or **Ctrl+K**, then **Continue**. |
 | **Wait until …** | `w` on the paused card, then `Enter` a moment later |
 | **Raw error** (omitted when the card has more than three actions) | `d`: the answer shows on the page |
 | A decision card's buttons | `Enter` or `y` for the first choice under **From you**, or `n` for the second. The plan review keeps its own confirmation. |
@@ -454,11 +465,12 @@ The terminal chat takes the same sentences. See
 (edit, run commands and tests, commit, push when asked), like the provider's
 own CLI. When you ask for a worker, a worker starts on a new task in its own
 run, even while other orders build. A named function, such as architecture,
-review or merge, runs on its own. While a review, merge or check runs on the
-run, a note, a rebuild or send-back and a new task you give in the chat (the
-terminal chat or **Tell the Marshal** on the Web Board) are not refused: the
-reply says "saved; applies when the review finishes", and MARSHAL applies them
-by itself, in order, when that command finishes, also after a restart. A note
+review or merge, runs on its own. During a running step, such as a worker's
+hand-in check, a review, a merge or the final check, Marshal saves notes,
+rebuilds, send-backs and new tasks from the terminal chat and **Tell the
+Marshal** on the Web Board. The reply says which step the order waits for,
+for example "saved; applies when the hand-in check finishes." Marshal keeps
+the orders through a restart and applies them in order at the safe point. A note
 for a task under review applies to its next build. A saved order never merges,
 delivers or accepts anything.
 

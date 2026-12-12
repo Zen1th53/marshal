@@ -8,11 +8,30 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-// RunLongStep names the Manual step (review, merge, check, close or drop)
-// that holds the run's writer for as long as it runs, or "" when none does. A
-// build never counts: it holds the writer only for its short saves.
+const manualHandInStep = "hand-in check"
+
+// RunLongStep names the Manual step holding the run's writer, or "" when
+// none does. A worker runs outside the writer until its hand-in is collected.
 func (s *MarshalService) RunLongStep(runID string) string {
 	return s.runWriter(runID).longStepNow()
+}
+
+// WaitManualSafePoint waits for the end of the running Manual step. Applying
+// an order still takes the writer, so a new step can safely take it first.
+func (s *MarshalService) WaitManualSafePoint(ctx context.Context, runID string) error {
+	w := s.runWriter(runID)
+	w.stateMu.Lock()
+	done := w.longStepDone
+	w.stateMu.Unlock()
+	if done == nil {
+		return ctx.Err()
+	}
+	select {
+	case <-done:
+		return ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // ManualLongStepWords is the step as the owner reads it in "saved; applies
@@ -24,7 +43,7 @@ func ManualLongStepWords(step string) string {
 	case "merge":
 		return "the merge"
 	case "check":
-		return "the check"
+		return "the final check"
 	case "close":
 		return "the close"
 	case "drop":
@@ -38,8 +57,7 @@ func ManualLongStepWords(step string) string {
 type deferredOwnerApplyKey struct{}
 
 // WithDeferredOwnerApply marks the application of an owner's chat order that
-// was saved while a review, merge or check ran and is applied now that it has
-// finished. Such an application waits for the run's writer, as an order does,
+// was saved during a running step and is applied at its safe point. Such an application waits for the run's writer, as an order does,
 // and is never refused as busy. It grants no authority of its own: the order
 // carries the owner's chat origin (WithMarshalChatOrder) as it did when saved.
 func WithDeferredOwnerApply(ctx context.Context) context.Context {
@@ -68,8 +86,7 @@ func DeferredOwnerRun(ctx context.Context) string {
 }
 
 // ManualGoalRunID is the open run of the project's Manual goal: the run a new
-// order's task joins, so the run a review, merge or check of it holds. It is
-// "" when there is no goal or the goal has no run yet.
+// order's task joins. It is "" when there is no goal or no open run.
 func (r *Runtime) ManualGoalRunID(ctx context.Context, s *MarshalService) (string, error) {
 	goal, err := r.ManualGoal(ctx)
 	if errors.Is(err, model.ErrGoalNotFound) {

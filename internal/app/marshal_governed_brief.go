@@ -134,14 +134,22 @@ type process05WorkerChoice struct {
 	choice          marshal.WorkerChoice
 }
 
-func process05WorkerEffort(ctx context.Context, task execution.TaskExecution) string {
+func process05BoundWorkerChoice(ctx context.Context, task execution.TaskExecution) marshal.WorkerChoice {
 	bound, ok := ctx.Value(process05WorkerChoiceKey{}).(process05WorkerChoice)
 	if !ok || bound.canonicalTaskID == "" || bound.canonicalTaskID != task.CanonicalTaskID ||
 		bound.choice.Provider != marshal.WorkerProviderID(task.AssignedHarness) ||
 		bound.choice.ModelArg != "" && bound.choice.ModelArg != task.AssignedModel {
-		return ""
+		return marshal.WorkerChoice{}
 	}
-	return bound.choice.EffortArg
+	return bound.choice
+}
+
+func process05WorkerEffort(ctx context.Context, task execution.TaskExecution) string {
+	return process05BoundWorkerChoice(ctx, task).EffortArg
+}
+
+func process05WorkerModelEffort(ctx context.Context, task execution.TaskExecution, model string) string {
+	return process05BoundWorkerChoice(ctx, task).ModelStartEffort(model)
 }
 
 type process05BriefKey struct{}

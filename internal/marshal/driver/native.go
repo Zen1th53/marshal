@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/centreproc"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
@@ -250,6 +251,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		// Registered after launch configuration, which may rebuild env.
 		env = append(env, LaunchKeyEnv+"="+heldKey)
 	}
+	startEffort := nativeStartEffort(n.Provider, req, argv)
 	started := false
 	defer func() {
 		if !started {
@@ -398,6 +400,13 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				return n.Parse(stream)
 			}
 		}
+		if startEffort != "" {
+			observation := execution.ProviderObservation{Provider: n.Provider, StartEffort: startEffort, RunID: req.RunID, TaskID: req.Task.PlanTaskID, TimingBasis: "unknown"}
+			if err := execution.ValidateProviderObservation(&observation); err == nil {
+				raw, _ := json.Marshal(observation)
+				h.runtimeObserved = append(h.runtimeObserved, marshal.CommandRecord{Command: execution.NativeWorkerObservationCommand, Output: string(raw) + execution.ProviderObservationRecordSuffix})
+			}
+		}
 		h.reported, h.limits = stdout.result(parse)
 		switch n.Provider {
 		case "claude":
@@ -419,7 +428,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				if manual {
 					reply = redaction.Private(reply)
 				}
-				h.claims = []string{bound(redaction.RedactAll(reply))}
+				h.claims = []string{redaction.RedactAll(reply)}
 			}
 		}
 		output := bound(observedStdout) + stderrText
@@ -504,6 +513,29 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	return h, start, nil
 }
 
+// nativeStartEffort checks the final configured argv at the positions where
+// Marshal inserts the effort flag, before any provider prompt arguments.
+func nativeStartEffort(provider string, req Request, args []string) string {
+	choice := req.Task.WorkerChoiceFor(provider)
+	if choice == nil || choice.Effort == "" || req.Task.PlanTaskID == "" {
+		return ""
+	}
+	if choice.EffortArg == "" {
+		return choice.ModelStartEffort(req.Model)
+	}
+	switch provider {
+	case "claude":
+		if len(args) >= 2 && args[0] == "--effort" && args[1] == choice.EffortArg {
+			return choice.EffortArg
+		}
+	case "codex":
+		if len(args) >= 3 && args[0] == "exec" && args[1] == "-c" && args[2] == `model_reasoning_effort="`+choice.EffortArg+`"` {
+			return choice.EffortArg
+		}
+	}
+	return ""
+}
+
 // Wait assembles the hand-in once the CLI exits. An OpenCode stream failure
 // returns both the assembled hand-in and the stream error.
 func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
@@ -518,7 +550,7 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	// checks are Marshal's own work and are not cut by the attempt deadline.
 	ctx = DetachDeadline(ctx)
 	id := identity{worker: h.req.Task.Worker, provider: n.Provider, model: h.req.Model, mode: marshal.Native}
-	out, err := assemble(ctx, h.req, id, []marshal.CommandRecord{h.observed}, h.reported, n.CheckTimeout)
+	out, err := assemble(ctx, h.req, id, append([]marshal.CommandRecord{h.observed}, h.runtimeObserved...), h.reported, n.CheckTimeout)
 	if err == nil {
 		out.Claims = h.claims
 		out.PermissionDenials = h.denials

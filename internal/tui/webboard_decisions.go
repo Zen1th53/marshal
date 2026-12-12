@@ -244,7 +244,7 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 			return refused("The change is being applied; wait for it to settle.")
 		}
 		w.clickChange(strings.TrimPrefix(c.ID, "change."))
-		done.Text = cap1(c.Label) + "."
+		done.Text = c.Label + "."
 		return answered()
 	case "requirements.confirm":
 		card := w.currentReq()
@@ -314,13 +314,6 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		return webboard.Result{Status: "started", Text: "Preparing the review; it shows in the Architecture section."}
 	}
 	return refused("That choice works only in the terminal Board.")
-}
-
-func cap1(s string) string {
-	if s == "" {
-		return s
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // webEditRequirement sends the owner's new text for one line as the owner's
@@ -434,5 +427,5 @@ func (w *Workspace) webInboxChoice(d *webboard.Decision, c webboard.Choice, a we
 		return refused("Permission decision failed: " + err.Error())
 	}
 	w.requestRepaint()
-	return webboard.Result{Status: "done", Text: cap1(c.Label) + ": decided."}
+	return webboard.Result{Status: "done", Text: c.Label + ": decided."}
 }

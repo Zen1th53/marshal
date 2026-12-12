@@ -1,14 +1,38 @@
 package marshal
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
+// PauseRecoveryText updates the recovery shortcut in saved pause guidance.
+func PauseRecoveryText(text string) string {
+	return pauseRecoveryKeys.Replace(text)
+}
+
+var pauseRecoveryKeys = strings.NewReplacer(
+	"Press Enter", "Press y and confirm with Enter",
+	"press Enter", "press y and confirm with Enter",
+	"Type continue or use Continue on the Web Board.", "Choose Ctrl+K Continue or use the Web Continue button.",
+)
+
+// DisplayResolutions returns the pause's recovery guidance with current keys.
+func (p Pause) DisplayResolutions() []string {
+	out := slices.Clone(p.Resolutions)
+	for i, text := range out {
+		out[i] = PauseRecoveryText(text)
+	}
+	return out
+}
+
 // VerificationRetry is what the person does about a verification stop that
-// only a rerun can clear: Enter resumes the run and reruns the final check.
-const VerificationRetry = "Press Enter to let the Marshal retry."
+// only a rerun can clear: y and its confirmation resume the run and reruns the final check.
+const VerificationRetry = "Press y and confirm with Enter to let the Marshal retry."
+
+// VerificationChangePrefix identifies a pause with a specific change to report.
+const VerificationChangePrefix = "The final check stopped because "
 
 // RequiredVerifierOutputInvalid is the code of a verifier answer that does not
 // fit the required assessment shape (app.errRequiredVerifierOutput).
@@ -20,14 +44,14 @@ const VerificationNotAccepted = "The final check did not accept the result."
 
 // VerificationNotAcceptedNext is what the person does about it: the result
 // itself has to change, so a plain retry checks the same result again.
-const VerificationNotAcceptedNext = "Fix the project or amend the plan for these points; press Enter only to check the same result again."
+const VerificationNotAcceptedNext = "Fix the project or amend the plan for these points; press y and confirm with Enter only to check the same result again."
 
 // PlainVerificationFailed returns the plain reason for a failed-check pause an
 // older build recorded as the bare code ("verification failed: <DECISION>"),
 // or false for any other reason. Display text only.
 func PlainVerificationFailed(raw string) (string, bool) {
 	if strings.HasPrefix(strings.TrimSpace(raw), "verification failed: ") {
-		return VerificationNotAccepted + " Its reasons were not kept by the build that ran it; press Enter to check again and see them.", true
+		return VerificationNotAccepted + " Its reasons were not kept by the build that ran it; press y and confirm with Enter to check again and see them.", true
 	}
 	return "", false
 }

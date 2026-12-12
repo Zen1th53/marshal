@@ -117,7 +117,7 @@ func (w *Workspace) webRunDetails(ctx context.Context) webboard.RunDetails {
 	}
 	d.Run, d.Scope = runID, runID
 	if p := run.Pause; p != nil && run.State == marshal.AwaitingUser {
-		d.Paused = &webboard.PausedDetail{Kind: p.Kind, Code: p.Code, Reason: w.webSecret(p.DisplayReason()), Raw: w.webSecret(p.Detail), Resolutions: w.webSecrets(p.Resolutions)}
+		d.Paused = &webboard.PausedDetail{Kind: p.Kind, Code: p.Code, Reason: w.webSecret(p.DisplayReason()), Raw: w.webSecret(p.Detail), Resolutions: w.webSecrets(p.DisplayResolutions())}
 		if p.Limit != nil {
 			d.Paused.Raw = strings.TrimSpace(d.Paused.Raw + "\n" + w.webSecret(strings.Join(limitLines([]model.Limit{*p.Limit}), "\n")))
 		}
@@ -142,8 +142,14 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 			e.Checks = append(e.Checks, w.webSecret(c.Command))
 		}
 		if h, attempt, ok := latestAttempt(ctx, service, runID, t); ok {
+			e.StartEffort = w.webSecret(app.MarshalHandInStartEffort(h, runID, t.PlanTaskID))
 			e.Changed, e.Base, e.Result = w.webSecrets(h.FilesTouched), h.BaseCommit, h.ResultCommit
-			e.Limits = w.webSecrets(limitLines(h.Limits))
+			e.ClaimsRefusal = w.webSecret(handInClaimsRefusal(h))
+			for _, limit := range h.Limits {
+				if limit.Kind != marshal.HandInClaimsLimitKind {
+					e.Limits = append(e.Limits, w.webSecrets(limitLines([]model.Limit{limit}))...)
+				}
+			}
 			e.Checks = e.Checks[:0]
 			for _, c := range h.CheckResults {
 				verdict := "failed"

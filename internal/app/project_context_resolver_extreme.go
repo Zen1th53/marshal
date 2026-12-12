@@ -88,7 +88,11 @@ func (r *Runtime) prepareRequiredProjectContext(ctx context.Context, principal a
 		if err != nil {
 			return zero, err
 		}
-		planning, readErr := r.store.ReadProjectPlanningContext(ctx, store.ProjectPlanningContextRequest{Binding: b, Audience: audience, Prefix: prefix, ByteCap: maxBytes, Now: now})
+		readContext := r.store.ReadProjectPlanningContext
+		if proof.ArchitectureReview.matches(r, b) {
+			readContext = r.store.ReadProjectCompletionContext
+		}
+		planning, readErr := readContext(ctx, store.ProjectPlanningContextRequest{Binding: b, Audience: audience, Prefix: prefix, ByteCap: maxBytes, Now: now})
 		if readErr != nil {
 			return zero, readErr
 		}
@@ -202,7 +206,15 @@ func requiredProjectWorkspaceCurrent(ctx context.Context, b projectcontext.Bindi
 
 func (r *Runtime) requiredProjectCanonicalInputs(ctx context.Context, b projectcontext.Binding) (model.GoalContract, model.Task, string, error) {
 	var task model.Task
-	goal, err := r.store.GetActiveGoalContract(ctx, b.Session)
+	proof, _ := ctx.Value(requiredProjectWorkspaceKey{}).(requiredProjectWorkspaceProof)
+	completion := proof.ArchitectureReview.matches(r, b)
+	var goal model.GoalContract
+	var err error
+	if completion {
+		goal, err = r.store.GetGoalContract(ctx, b.GoalID, b.GoalRevision)
+	} else {
+		goal, err = r.store.GetActiveGoalContract(ctx, b.Session)
+	}
 	if err != nil {
 		return goal, task, "", err
 	}
@@ -211,8 +223,7 @@ func (r *Runtime) requiredProjectCanonicalInputs(ctx context.Context, b projectc
 	}
 	if b.TaskID == "" {
 		if b.CanonicalTaskID != "" || b.PlanID != "" || b.PlanVersion != 0 {
-			proof, ok := ctx.Value(requiredProjectWorkspaceKey{}).(requiredProjectWorkspaceProof)
-			if !ok || proof.Runtime != r || !proof.OwnerPlanning || proof.SQLAuthority == nil || !proof.ArchitectureReview.matches(r, b) {
+			if !completion || proof.Runtime != r || !proof.OwnerPlanning || proof.SQLAuthority == nil {
 				return goal, task, "", projectcontext.Changed("project_context_resolver_extreme.go:216")
 			}
 			p, err := r.store.GetActivePlan(ctx, projectid.ID(b.Project.CanonicalID))

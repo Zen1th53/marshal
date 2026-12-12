@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 	"github.com/Zen1th53/marshal/internal/verification"
@@ -318,10 +319,21 @@ func (s *MarshalService) verifyMarshalIntegration(ctx context.Context, id string
 	if s.requiredCanonicalVerification != nil && !standaloneManualRun(run) {
 		return s.requiredCanonicalVerification(ctx, id, run, head)
 	}
-	return s.Verify(ctx, run, head)
+	named, _ := goalWorkerChoice(run.GoalBinding)
+	efforts, err := s.verifyGoalWorkerEffort(ctx, id, run, named)
+	if err != nil {
+		return verification.Session{}, verification.Binding{}, err
+	}
+	session, binding, err := s.Verify(ctx, run, head)
+	session.WorkerStartEfforts = efforts
+	return session, binding, err
 }
 
 func (s *MarshalService) verifyByChecks(ctx context.Context, run marshal.Run, head string) (verification.Session, verification.Binding, error) {
+	return s.verifyByChecksWithProof(ctx, run, head, false, nil)
+}
+
+func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marshal.Run, head string, proofRequired bool, efforts map[string]string) (verification.Session, verification.Binding, error) {
 	runID := marshalRunID(run)
 	dir := filepath.Join(s.Worktrees, integrationTaskID(runID, run))
 	tree, err := gitMarshal(ctx, dir, "rev-parse", head+"^{tree}")
@@ -335,9 +347,12 @@ func (s *MarshalService) verifyByChecks(ctx context.Context, run marshal.Run, he
 			governed = true
 		}
 	}
-	proof, err := s.beginMarshalRuntimeProof(ctx, dir, run, head, tree, governed)
+	proof, err := s.beginMarshalRuntimeProof(ctx, dir, run, head, tree, governed || proofRequired)
 	if err != nil {
 		return verification.Session{}, binding, err
+	}
+	if proof != nil {
+		proof.WorkerStartEfforts = efforts
 	}
 	checks := map[string]verification.Status{}
 	for _, t := range run.Tasks {
@@ -356,7 +371,12 @@ func (s *MarshalService) verifyByChecks(ctx context.Context, run marshal.Run, he
 					observed = &record
 				}
 			} else {
-				checkErr = runIntegrationCheck(ctx, dir, head, c.Command)
+				var record marshal.CommandRecord
+				record, checkErr = runIntegrationCheckObserved(ctx, dir, head, c.Command, nil)
+				observed = &record
+			}
+			if errors.Is(checkErr, projectcontext.ErrChanged) {
+				return verification.Session{}, binding, checkErr
 			}
 			if checkErr != nil {
 				status = verification.StatusFail
@@ -375,7 +395,7 @@ func (s *MarshalService) verifyByChecks(ctx context.Context, run marshal.Run, he
 		return verification.Session{}, binding, err
 	}
 	now := s.clock()
-	return verification.Session{RuntimeProof: proof, ID: "marshal-" + head, Version: 1, Binding: binding, RequiredChecks: checks, CreatedAt: now, UpdatedAt: now}, binding, nil
+	return verification.Session{RuntimeProof: proof, WorkerStartEfforts: efforts, ID: "marshal-" + head, Version: 1, Binding: binding, RequiredChecks: checks, CreatedAt: now, UpdatedAt: now}, binding, nil
 }
 
 // marshalRunID recovers the run ID from the task branch naming the service
@@ -410,25 +430,36 @@ func runIntegrationCheckObserved(ctx context.Context, dir, head, command string,
 	if result.CheckCouldNotRun() {
 		return result, fmt.Errorf("check could not run: %s", manualBuildText(command, 200))
 	}
-	if result.ExitCode != 0 {
-		return result, fmt.Errorf("integration check failed: %s", result.Output)
-	}
 
-	status, err := gitMarshal(ctx, dir, "status", "--porcelain", "--untracked-files=all")
+	status, err := gitMarshalStdout(ctx, dir, "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
 		return result, err
 	}
-	if len(hostgit.SourceStatusChanges(status)) != 0 {
-		return result, fmt.Errorf("check %q changed the integrated tree", command)
+	if err := integrationFilesChanged(status); err != nil {
+		return result, err
 	}
 	current, err := gitMarshal(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
 		return result, err
 	}
 	if current != head {
-		return result, fmt.Errorf("check %q moved HEAD from %s to %s", command, head, current)
+		return result, integrationHeadChanged(head, current)
+	}
+	if result.ExitCode != 0 {
+		return result, fmt.Errorf("integration check failed: %s", result.Output)
 	}
 	return result, nil
+}
+
+func integrationFilesChanged(status string) error {
+	if changes := hostgit.SourceStatusChanges(status); len(changes) > 0 {
+		return projectcontext.ChangedBecause("integration status", "files changed in the integration worktree ("+dirtyNames(changes)+")")
+	}
+	return nil
+}
+
+func integrationHeadChanged(before, after string) error {
+	return projectcontext.ChangedBecause("integration HEAD", fmt.Sprintf("the integration worktree's Git HEAD moved from %s to %s", before, after))
 }
 
 func (s *MarshalService) knowledgeRoleCLI(provider, root string) *MarshalCLI {

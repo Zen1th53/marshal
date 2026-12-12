@@ -49,20 +49,22 @@ type PausedDetail struct {
 // TaskEvidence is one task's review and evidence summary. DiffSubject names
 // the diff the source can page; it never reaches the page, which gets DiffID.
 type TaskEvidence struct {
-	Task        string   `json:"task"`
-	Title       string   `json:"title"`
-	State       string   `json:"state"`
-	Verdict     string   `json:"verdict,omitempty"`
-	Reviewer    string   `json:"reviewer,omitempty"`
-	Reasons     []string `json:"reasons,omitempty"`
-	Checks      []string `json:"checks,omitempty"`
-	Scope       []string `json:"scope,omitempty"`
-	Changed     []string `json:"changed,omitempty"`
-	Limits      []string `json:"limits,omitempty"`
-	Base        string   `json:"base,omitempty"`
-	Result      string   `json:"result,omitempty"`
-	DiffSubject string   `json:"-"`
-	DiffID      string   `json:"diffId,omitempty"`
+	Task          string   `json:"task"`
+	Title         string   `json:"title"`
+	State         string   `json:"state"`
+	StartEffort   string   `json:"startEffort,omitempty"`
+	Verdict       string   `json:"verdict,omitempty"`
+	Reviewer      string   `json:"reviewer,omitempty"`
+	Reasons       []string `json:"reasons,omitempty"`
+	Checks        []string `json:"checks,omitempty"`
+	Scope         []string `json:"scope,omitempty"`
+	Changed       []string `json:"changed,omitempty"`
+	Limits        []string `json:"limits,omitempty"`
+	ClaimsRefusal string   `json:"claimsRefusal,omitempty"`
+	Base          string   `json:"base,omitempty"`
+	Result        string   `json:"result,omitempty"`
+	DiffSubject   string   `json:"-"`
+	DiffID        string   `json:"diffId,omitempty"`
 }
 
 // RunDetails is what the source knows of the run now. Scope names the run
@@ -305,9 +307,11 @@ func (s *Server) serveDetails(w http.ResponseWriter, q *http.Request) {
 	reply.Tasks = make([]TaskEvidence, 0, len(d.Tasks))
 	for _, t := range d.Tasks {
 		t.Title, t.Task, t.State = plain(t.Title, 300), plain(t.Task, 80), plain(t.State, 80)
+		t.StartEffort = plain(t.StartEffort, 80)
 		t.Verdict, t.Reviewer = plain(t.Verdict, 80), plain(t.Reviewer, 120)
 		t.Reasons, t.Checks, t.Scope = plainAll(t.Reasons), plainAll(t.Checks), plainAll(t.Scope)
 		t.Changed, t.Limits = plainAll(t.Changed), plainAll(t.Limits)
+		t.ClaimsRefusal = plain(t.ClaimsRefusal, DetailChars)
 		t.Base, t.Result = plain(t.Base, 80), plain(t.Result, 80)
 		if t.DiffSubject != "" && scope != "" {
 			t.DiffID = s.signPage(pageClaims{Scope: scope, Kind: "diff", Subject: t.DiffSubject})

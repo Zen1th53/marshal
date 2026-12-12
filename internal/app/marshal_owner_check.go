@@ -222,7 +222,7 @@ func (s *MarshalService) finishOwnerCheck(ctx context.Context, runID, taskID, co
 	// A long step may hold the writer: wait for it, a bounded while.
 	var locked bool
 	for deadline := time.Now().Add(ownerCheckWriterWait); !locked && time.Now().Before(deadline); {
-		locked = lockManualRun(ctx, writer)
+		locked = lockManualRun(ctx, writer, false) == nil
 	}
 	if !locked {
 		return

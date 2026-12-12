@@ -38,21 +38,21 @@ func (s *Store) ReadProjectContextWatchSnapshot(ctx context.Context, a ProjectCo
 	}
 	r := result.Receipt
 	if r.Outcome != "QUALIFIED" || r.Stage != a.Stage || r.ParentReceiptID != a.ParentReceiptID || r.Binding != a.Binding || r.PacketDigest != a.ExpectedPacketDigest || (r.ValidUntil != nil && !now.Before(*r.ValidUntil)) || now.Before(r.CheckedAt) {
-		return result, projectcontext.Changed("project_context_watch_extreme.go:41")
+		return result, projectcontext.ChangedBecause("project context watch", "the check’s context receipt changed or expired")
 	}
 	result.Authority, err = readProjectContextAuthorityTx(ctx, tx, a.ExpectedAuthority.Request, now)
 	if err != nil {
 		return result, err
 	}
 	if result.Authority.Digest != a.ExpectedAuthority.Digest {
-		return result, projectcontext.Changed("project_context_watch_extreme.go:48")
+		return result, projectcontext.ChangedBecause("project context watch", "the runtime permissions for the check changed")
 	}
 	result.Snapshot, err = readProjectContextSnapshotBound(ctx, tx, a.Binding.Project, a.Audience, a.Selection, now, a.Binding.Contract)
 	if err != nil {
 		return result, err
 	}
 	if result.Snapshot.StateDigest != a.ExpectedStateDigest {
-		return result, projectcontext.Changed("project_context_watch_extreme.go:55")
+		return result, projectcontext.ChangedBecause("project context watch", "the required project memory changed")
 	}
 	return result, tx.Commit()
 }

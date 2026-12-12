@@ -18,7 +18,8 @@ import (
 // boardVisual paints the approved Board prototype from the read model. It owns
 // presentation only; decisions and events remain with their existing owners.
 type boardVisual struct {
-	manualReviews map[string]string
+	manualReviews   map[string]string
+	manualChatSaves bool
 	// runtimeOwns is set while the run's pause is one the runtime recovers by
 	// itself (an out-of-limit pause: it moves the task or waits for a provider
 	// with limit left). The stop, its card and its inbox entry are then not
@@ -54,6 +55,8 @@ type boardVisual struct {
 	// typing, an armed retry, or the last command's answer until the next
 	// key.
 	status string
+	// pauseConfirm gives the paused card the footer’s Enter hint.
+	pauseConfirm bool
 	// statusInput marks the status as the line being typed (its cursor is
 	// on it, so it stays one row); statusTone is the colour a wrapped
 	// status is drawn in ("failed" for an error), "" for none.
@@ -763,7 +766,11 @@ func (v boardVisual) chatKeysNote(dash string) string {
 		// A /marshal line typed in the chat: this replaces the generic hint.
 		return "Enter runs the /marshal line on the Board"
 	}
-	return "keys go to the chat " + dash + " F11 for the Board"
+	keys := "keys go to the chat " + dash + " F11 for the Board"
+	if v.manualChatSaves {
+		return keys + " " + dash + " Notes, rebuilds and new tasks are saved while a run step finishes"
+	}
+	return keys
 }
 
 // footerSpans is footer with the cells each hint takes. The hints are

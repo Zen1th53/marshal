@@ -224,14 +224,9 @@ func readProjectArchitectureReviewTx(ctx context.Context, tx *sql.Tx, a ProjectC
 	if err != nil || (!p.DefersArchitecture() && (p.RequiredProjectContract == nil || *p.RequiredProjectContract != ref)) {
 		return zero, projectcontext.Changed("project_context_architecture_extreme.go:214")
 	}
-	var goalID string
-	var goalRevision int64
-	if err = tx.QueryRowContext(ctx, `SELECT active_goal_id,active_revision FROM goal_active WHERE session_id=?`, b.Session).Scan(&goalID, &goalRevision); err != nil || goalID != b.GoalID || goalRevision != b.GoalRevision {
-		return zero, projectcontext.Changed("project_context_architecture_extreme.go:219")
-	}
-	goal, err := readGoalContract(ctx, tx, goalID, goalRevision)
-	if err != nil || goal.SessionID != b.Session || goal.ProjectID != b.Project.CanonicalID && goal.ProjectID != b.Project.StorageID {
-		return zero, projectcontext.Changed("project_context_architecture_extreme.go:223")
+	goal, err := readProjectContextGoal(ctx, tx, b, true)
+	if err != nil {
+		return zero, err
 	}
 	selection, err := projectcontext.PlanningSelection(contract)
 	if err != nil || !reflect.DeepEqual(selection, a.Selection) {

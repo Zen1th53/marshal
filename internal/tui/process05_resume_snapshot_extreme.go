@@ -226,7 +226,7 @@ func (w *Workspace) describePrivateProcess05Resume(req *permission.Request, p ma
 	if snapshot, ok := w.privateProcess05ResumeSnapshot(context.Background()); ok {
 		req.ApprovalBinding = snapshot
 		req.Scope += "; current bound continuation snapshot " + snapshot
-		req.Reason = "Review resuming the already approved bound lanes after their applied transport decisions. Task states and result commits below are current observations; pending/empty results are pre-execution, not verified completion. Future task/tool gates, acceptance and delivery remain separate. Decide this resume independently."
+		req.Reason = "Your confirmation resumes the approved lanes."
 		return true
 	}
 	return false

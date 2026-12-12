@@ -1195,6 +1195,14 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
+	// A pending Board confirmation owns Enter even when the chat is docked.
+	// Run the typing guard first so a burst still cancels the confirmation.
+	if event.Type == KeyEnter && w.boardVisible() && w.typing.ask != nil && w.typing.ask.pauseBound {
+		if w.boardTypingKey(event) || w.handleKeyAsk(event) {
+			w.renderFullView()
+			return false
+		}
+	}
 	// The native Marshal chat owns typing while its composer is focused.
 	if w.handleNativeChatKey(ctx, event) {
 		w.renderFullView()

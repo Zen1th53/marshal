@@ -57,12 +57,22 @@ func (s *Store) ReadNativePlanningIntake(ctx context.Context, session string, pr
 // before its body and rendered in full or refused. No receipt, event, acceptance,
 // promotion, Recall ranking, network/model effect or authority is produced.
 func (s *Store) ReadProjectPlanningContext(ctx context.Context, request ProjectPlanningContextRequest) (ProjectPlanningContextSnapshot, error) {
+	return s.readProjectGoalContext(ctx, request, false)
+}
+
+// ReadProjectCompletionContext renders the same full context against the
+// active approved plan's immutable Goal revision.
+func (s *Store) ReadProjectCompletionContext(ctx context.Context, request ProjectPlanningContextRequest) (ProjectPlanningContextSnapshot, error) {
+	return s.readProjectGoalContext(ctx, request, true)
+}
+
+func (s *Store) readProjectGoalContext(ctx context.Context, request ProjectPlanningContextRequest, completion bool) (ProjectPlanningContextSnapshot, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return ProjectPlanningContextSnapshot{}, err
 	}
 	defer tx.Rollback()
-	view, err := readProjectPlanningContext(ctx, tx, request)
+	view, err := readProjectGoalContext(ctx, tx, request, completion)
 	if err != nil {
 		return ProjectPlanningContextSnapshot{}, err
 	}
@@ -73,6 +83,10 @@ func (s *Store) ReadProjectPlanningContext(ctx context.Context, request ProjectP
 }
 
 func readProjectPlanningContext(ctx context.Context, tx *sql.Tx, request ProjectPlanningContextRequest) (ProjectPlanningContextSnapshot, error) {
+	return readProjectGoalContext(ctx, tx, request, false)
+}
+
+func readProjectGoalContext(ctx context.Context, tx *sql.Tx, request ProjectPlanningContextRequest, completion bool) (ProjectPlanningContextSnapshot, error) {
 	var zero ProjectPlanningContextSnapshot
 	b := request.Binding
 	if request.ByteCap < 1 || request.ByteCap > projectcontext.MaximumPacketBytes {
@@ -92,17 +106,14 @@ func readProjectPlanningContext(ctx context.Context, tx *sql.Tx, request Project
 	if b.Contract != (projectcontext.ContractRef{}) && b.Contract != current {
 		return zero, projectcontext.ChangedBecause("project_context_planning_extreme.go:57", "the accepted architecture revision changed")
 	}
-	var goalID string
-	var goalRevision int64
-	if err = tx.QueryRowContext(ctx, `SELECT active_goal_id,active_revision FROM goal_active WHERE session_id=?`, b.Session).Scan(&goalID, &goalRevision); err != nil || goalID != b.GoalID || goalRevision != b.GoalRevision {
-		return zero, projectcontext.ChangedBecause("project_context_planning_extreme.go:62", "the active goal changed or could not be read")
+	if completion {
+		if err := validateProjectContextPlan(ctx, tx, b); err != nil {
+			return zero, err
+		}
 	}
-	goal, err := readGoalContract(ctx, tx, goalID, goalRevision)
+	goal, err := readProjectContextGoal(ctx, tx, b, completion)
 	if err != nil {
 		return zero, err
-	}
-	if goal.SessionID != b.Session || goal.ProjectID != b.Project.CanonicalID && goal.ProjectID != b.Project.StorageID {
-		return zero, projectcontext.ChangedBecause("project_context_planning_extreme.go:69", "the active goal belongs to a different project or session")
 	}
 	selection, err := projectcontext.PlanningSelection(c)
 	if err != nil {

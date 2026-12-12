@@ -76,7 +76,7 @@ func (w *Workspace) v2OwnerCards() []v2Decision {
 		case decisionNext:
 			out = append(out, nextDecision(*next))
 		case decisionAsk:
-			out = append(out, askDecision(*ask, enter))
+			out = append(out, askDecision(*ask))
 		case decisionRequirements:
 			out = append(out, requirementsDecision(*req, enter))
 		case decisionChange:
@@ -152,9 +152,8 @@ func nextDecision(c nextCard) v2Decision {
 	return d
 }
 
-// askDecision is the Marshal's question with one chip per answer; enter is
-// what the first answer's key reads as.
-func askDecision(c askCard, enter string) v2Decision {
+// askDecision numbers the Marshal's answers in the order they were offered.
+func askDecision(c askCard) v2Decision {
 	q := cleanBoard(strings.Join(strings.Fields(c.Question), " "))
 	d := v2Decision{kind: decisionAsk, key: "ask:" + c.ID + ":" + c.Launch + ":" + strconv.FormatInt(c.Revision, 10), card: vm.Decision{
 		Binding: c.ID + ":" + c.Launch + ":" + strconv.FormatInt(c.Revision, 10),
@@ -167,11 +166,7 @@ func askDecision(c askCard, enter string) v2Decision {
 	}
 	var as []ownerAction
 	for i, ch := range c.Choices {
-		key := ch.Key
-		if key == "enter" {
-			key = enter
-		}
-		as = append(as, ownerAction{key, ch.Label, "ask:" + strconv.Itoa(i)})
+		as = append(as, ownerAction{string(askChoiceDigit(i)), ch.Label, "ask:" + strconv.Itoa(i)})
 	}
 	d.setActions(as...)
 	return d

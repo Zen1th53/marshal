@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -84,6 +85,8 @@ var (
 // sentenceMax bounds a sentence: longer text is a message, not a step.
 const sentenceMax = 120
 
+const ownerDecisionGuidanceCode = "owner_decision_guidance"
+
 // parseManualSentence reads text as one Manual step. ok is false for anything
 // that is not exactly such a sentence.
 func parseManualSentence(text string) (manualSentence, bool) {
@@ -100,16 +103,7 @@ func parseManualSentence(text string) (manualSentence, bool) {
 	if utf8.RuneCountInString(text) > sentenceMax || strings.ContainsAny(text, "\n\r") {
 		return manualSentence{}, false
 	}
-	s := strings.Join(strings.Fields(text), " ")
-	for {
-		before := s
-		s = strings.TrimRight(s, ".!? ")
-		s = sentenceLead.ReplaceAllString(s, "")
-		s = sentenceTrail.ReplaceAllString(s, "")
-		if s == before {
-			break
-		}
-	}
+	s := normalizeChatSentence(text)
 	for _, rule := range sentenceRules {
 		m := rule.re.FindStringSubmatch(s)
 		if m == nil {
@@ -264,10 +258,60 @@ func sentenceCommandLine(c webboard.SettingCapability, s manualSentence) string 
 	return ""
 }
 
-// terminalSentence runs a Manual sentence typed in the terminal chat. handled
-// is false when text is not one, and then goes on as a message. The reply is
-// the refusal to show when nothing was started.
+// ownerDecisionReply points a chat request at the choices the Boards expose
+// now. Asking for a decision never enters the provider chat or a card writer.
+func (w *Workspace) ownerDecisionReply(text string) (string, bool) {
+	if len(text) > sentenceMax || strings.ContainsAny(text, "\n\r") {
+		return "", false
+	}
+	words := strings.TrimPrefix(strings.ToLower(normalizeChatSentence(text)), "you ")
+	switch words {
+	case "decide", "decide it", "decide this", "decide for me", "decide yourself", "make the decision", "make the call", "your call",
+		"approve", "approve it", "approve this", "approve the restart", "confirm", "confirm it", "confirm this", "confirm the restart",
+		"restart", "restart the run", "resume", "resume the run", "continue the run", "decide whether to restart":
+	default:
+		return "", false
+	}
+
+	var b vm.Board
+	b.NowLine.ChatAsked = w.boardChatAsked()
+	w.collectV2Cards(&b)
+	var label string
+	if d := b.Decision; d != nil {
+		for _, c := range d.Choices {
+			if !c.Local {
+				label = webboard.CardButtonLabel(c.Label)
+				break
+			}
+		}
+	} else if p := b.Paused; p != nil && len(p.Actions) > 0 {
+		label = webboard.CardButtonLabel(p.Actions[0].Label)
+	}
+	if label == "" {
+		return "No decision card is open on the Board.", true
+	}
+	return "This is your decision. On the terminal Board, press Ctrl+K and choose “decide the waiting card”. On Web Board Home, click “" + label + "”.", true
+}
+
+func normalizeChatSentence(text string) string {
+	s := strings.Join(strings.Fields(text), " ")
+	for {
+		before := s
+		s = strings.TrimRight(s, ".!? ")
+		s = sentenceLead.ReplaceAllString(s, "")
+		s = sentenceTrail.ReplaceAllString(s, "")
+		if s == before {
+			return s
+		}
+	}
+}
+
+// terminalSentence handles local guidance and Manual steps typed in chat.
+// Other text goes to the Marshal as a message.
 func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply string, handled bool) {
+	if reply, handled := w.ownerDecisionReply(text); handled {
+		return reply, true
+	}
 	s, ok := parseManualSentence(text)
 	if !ok {
 		return "", false
@@ -296,6 +340,9 @@ func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply st
 // manual-architecture-ready one that opens the review). handled is false when
 // text is not a Manual sentence.
 func (w *Workspace) webSentence(text string) (res webboard.Result, request string, handled bool) {
+	if reply, handled := w.ownerDecisionReply(text); handled {
+		return webboard.Result{Status: "done", Text: reply, Code: ownerDecisionGuidanceCode}, "", true
+	}
 	s, ok := parseManualSentence(text)
 	if !ok {
 		return res, "", false

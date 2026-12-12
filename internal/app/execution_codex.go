@@ -126,6 +126,7 @@ func (r *Runtime) executeProcess05Codex(ctx context.Context, task execution.Task
 		Worktree:          worktree,
 		Model:             modelName,
 		Effort:            effort,
+		ModelEffort:       process05WorkerModelEffort(ctx, task, modelName),
 		AllowedOperations: []string{"filesystem.read", "filesystem.write", "shell.execute"},
 		EvidenceRequired:  append([]string(nil), pkg.VerificationObligations...),
 		TrustedContext:    trustedHeader,

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -44,6 +45,24 @@ type webActed struct {
 	// later on the loop (Ctrl+X's /stop all runs on the priority lane).
 	output bool
 	seq    uint64 // the output sequence after the key
+}
+
+func (w *Workspace) auditWebContinue(ctx context.Context) error {
+	w.mu.RLock()
+	st, project, session := w.store, w.settingsProjectLocked(), w.sessionID
+	w.mu.RUnlock()
+	if st == nil || project == "" {
+		return model.ErrUnavailable
+	}
+	id, err := model.NewID("board-continue-")
+	if err != nil {
+		return err
+	}
+	return st.AppendEvent(ctx, nil, model.Event{
+		ID: id, Type: "BOARD_CONTINUE_REQUESTED", ProjectID: project,
+		SessionID: session, Timestamp: time.Now().UTC(),
+		Data: map[string]any{"actor": "owner", "source": "web"},
+	})
 }
 
 // webBoardAct is the server's Sink: it runs a on the input loop and waits
@@ -168,7 +187,7 @@ func (w *Workspace) webAct(a webboard.Action) webActed {
 		return webActed{res: w.webSetting(a)}
 	}
 	res, started, seq := w.webActNow(a)
-	return webActed{res: res, started: started, seq: seq}
+	return webActed{res: res, started: started, output: started && a.Choice == "pause/continue", seq: seq}
 }
 
 // webActNow runs a on the loop; started is set when the key started a
@@ -281,7 +300,12 @@ func (w *Workspace) webRetryShown() string {
 
 // webCardAction admits a named action against the exact card shown.
 func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard.Result, bool, uint64) {
-	if a.Revision != webboard.CardID(f) {
+	finalContinue := a.Choice == "pause/continue" && f.Paused != nil && f.Paused.Kind == pauseFinalCheck
+	revision := webboard.CardID(f)
+	if finalContinue {
+		revision = f.Paused.Binding
+	}
+	if a.Revision != revision {
 		return staleCard("The card changed. Refresh the page and try again."), false, 0
 	}
 	if a.Value != "" || a.Text != "" || a.Reason != "" {
@@ -340,6 +364,12 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if z.cause == pauseSafety && (f.Paused.Binding == "" || f.Paused.Binding != z.card.Binding) {
 		return staleCard("The safety decision changed. Refresh the page."), false, 0
 	}
+	if finalContinue && (z.cause != pauseFinalCheck || f.Paused.Binding != z.card.Binding) {
+		return staleCard("The final-check pause changed. Refresh the page."), false, 0
+	}
+	if finalContinue && z.enter.action != marshal.PauseResume {
+		return refused(firstSet(z.enter.next, z.card.Cause)), false, 0
+	}
 	if a.Choice == "pause/continue" && z.cause != pauseSafety && !z.wait && z.enter.action != marshal.PauseUsePlan {
 		if err := w.marshalSession().busyErrorIfBusy("paused_enter"); err != nil {
 			return refusedErr(err), false, 0
@@ -361,8 +391,12 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 			}
 		}
 	}
+	started := w.commandBusy.Load()
+	if finalContinue && !started && res.Text == "" {
+		return refused("The Board could not start Continue. Refresh the page and try again."), false, seq
+	}
 	if res.Status == "done" {
 		w.RecordActivity("From the web: " + f.Paused.Actions[index].Label + " (" + f.Paused.Title + ").")
 	}
-	return res, w.commandBusy.Load(), seq
+	return res, started, seq
 }

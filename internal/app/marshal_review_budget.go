@@ -24,6 +24,11 @@ const reviewObservedOutputHead = 256
 const marshalReviewStance = "Look for defects; do not confirm the worker. Check every criterion against the diff, files and check results yourself; accept only when each one has evidence. Each return reason names the file:line or check command, what is wrong, and the criterion it breaks; list every finding at once. "
 
 func (m *MarshalCLI) marshalReviewPrompt(task marshal.Task, handin marshal.HandIn, control marshal.Control) string {
+	prompt, _ := m.marshalReviewPacket(task, handin, control, "")
+	return prompt
+}
+
+func (m *MarshalCLI) marshalReviewPacket(task marshal.Task, handin marshal.HandIn, control marshal.Control, pageNote string) (string, bool) {
 	rule := "Judge it by the task's acceptance criteria, checks and files. The worker chose its own approach; that choice is not a reason to return it. "
 	if control == marshal.ControlStrict {
 		rule = "Control is strict: the worker had to follow the task's instructions exactly. Judge it by the acceptance criteria, checks and files, and return it for any departure from the instructions, naming the departure. "
@@ -52,6 +57,7 @@ func (m *MarshalCLI) marshalReviewPrompt(task marshal.Task, handin marshal.HandI
 		size, err := marshalEnvelopeSize(provider, structured, marshalReviewSchema)
 		return err == nil && size+reserve <= marshalModelEnvelopeBytes
 	}
+	paged := false
 	render := func(h marshal.HandIn, omissions []string) string {
 		input, _ := json.Marshal(struct {
 			Task   marshal.Task
@@ -60,13 +66,17 @@ func (m *MarshalCLI) marshalReviewPrompt(task marshal.Task, handin marshal.HandI
 		if len(omissions) == 0 {
 			return prefix + string(input)
 		}
-		return prefix + "OMITTED OPTIONAL HAND-IN SECTIONS (required criteria, checks, commits and touched files remain inline): " + strings.Join(omissions, " ") + " " + string(input)
+		pages := ""
+		if paged {
+			pages = pageNote + " "
+		}
+		return prefix + pages + "OMITTED OPTIONAL HAND-IN SECTIONS (required criteria, checks, commits and touched files remain inline): " + strings.Join(omissions, " ") + " " + string(input)
 	}
 
 	candidate := handin
 	prompt := render(candidate, nil)
 	if fits(prompt) {
-		return prompt
+		return prompt, false
 	}
 
 	candidate.Limits = slices.Clone(handin.Limits)
@@ -75,29 +85,26 @@ func (m *MarshalCLI) marshalReviewPrompt(task marshal.Task, handin marshal.HandI
 		resultRef = "result:" + handin.ResultCommit
 	}
 	var omissions []string
-
-	// 1. Advisory worker-reported records and claims are optional, never acceptance evidence.
-	if len(candidate.WorkerReported) > 0 || len(candidate.Claims) > 0 {
-		raw, _ := json.Marshal(struct {
-			WorkerReported []marshal.CommandRecord
-			Claims         []string
-		}{candidate.WorkerReported, candidate.Claims})
-		count := len(candidate.WorkerReported) + len(candidate.Claims)
-		candidate.WorkerReported = nil
-		candidate.Claims = nil
-		action := fmt.Sprintf("Inspect the stored hand-in artifact for task %s (%s) to read full worker claims.", task.PlanTaskID, resultRef)
+	page := func(subject string, count, size int) {
+		action := "Read the attached hand-in pages."
+		if pageNote == "" {
+			action = fmt.Sprintf("Inspect the stored hand-in artifact for task %s (%s).", task.PlanTaskID, resultRef)
+		}
 		candidate.Limits = append(candidate.Limits, model.Limit{
-			Kind:        "review_brief",
-			Subject:     "advisory WorkerReported and Claims",
-			ActualBytes: int64(len(raw)),
-			CapBytes:    marshalModelEnvelopeBytes,
-			Limited:     true,
-			EvidenceRef: resultRef,
-			Action:      action,
+			Kind: "review_brief", Subject: subject, ActualBytes: int64(size),
+			CapBytes: marshalModelEnvelopeBytes, Limited: true, EvidenceRef: resultRef, Action: action,
 		})
-		omissions = append(omissions, fmt.Sprintf("Omitted %d advisory WorkerReported/Claims entries (%d bytes); %s", count, len(raw), action))
+		omissions = append(omissions, fmt.Sprintf("Moved %d %s entries (%d bytes) out of the inline brief. %s", count, subject, size, action))
+		paged = true
+	}
+
+	// Move command records first and give the final hand-in text priority.
+	if len(candidate.WorkerReported) > 0 {
+		raw, _ := json.Marshal(candidate.WorkerReported)
+		page("WorkerReported", len(candidate.WorkerReported), len(raw))
+		candidate.WorkerReported = nil
 		if prompt = render(candidate, omissions); fits(prompt) {
-			return prompt
+			return prompt, paged
 		}
 	}
 
@@ -120,7 +127,7 @@ func (m *MarshalCLI) marshalReviewPrompt(task marshal.Task, handin marshal.HandI
 			})
 			omissions = append(omissions, action)
 			if prompt = render(candidate, omissions); fits(prompt) {
-				return prompt
+				return prompt, paged
 			}
 			// If bounded heads still do not fit, drop the output bodies while keeping commands and exit codes.
 			cleared, totalOmitted := compactObservedOutputs(handin.RuntimeObserved, 0)
@@ -131,7 +138,7 @@ func (m *MarshalCLI) marshalReviewPrompt(task marshal.Task, handin marshal.HandI
 				candidate.Limits[limitIdx].Action = action
 				omissions[noteIdx] = action
 				if prompt = render(candidate, omissions); fits(prompt) {
-					return prompt
+					return prompt, paged
 				}
 			}
 		}
@@ -156,11 +163,16 @@ func (m *MarshalCLI) marshalReviewPrompt(task marshal.Task, handin marshal.HandI
 		})
 		omissions = append(omissions, fmt.Sprintf("Omitted inline Diff (%d bytes; never partially truncated); %s.", diffBytes, fetch))
 		if prompt = render(candidate, omissions); fits(prompt) {
-			return prompt
+			return prompt, paged
 		}
 	}
 
-	return render(candidate, omissions)
+	if len(candidate.Claims) > 0 {
+		raw, _ := json.Marshal(candidate.Claims)
+		page("Claims", len(candidate.Claims), len(raw))
+		candidate.Claims = nil
+	}
+	return render(candidate, omissions), paged
 }
 
 func compactObservedOutputs(records []marshal.CommandRecord, headBytes int) ([]marshal.CommandRecord, int) {

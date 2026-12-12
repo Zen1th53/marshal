@@ -98,6 +98,7 @@ type Waiver struct {
 // checkout and runtime check runner, not worker claims or model authority.
 type RuntimeProof struct {
 	ProviderObservations               []RuntimeProviderObservationProof `json:"provider_observations,omitempty"`
+	WorkerStartEfforts                 map[string]string                 `json:"worker_start_efforts,omitempty"`
 	Head, Base, Tree, Diff, Provenance string
 	Checks                             []RuntimeCheckProof
 	Honeypot                           []RuntimeHoneypotProof
@@ -136,6 +137,7 @@ type RuntimeCheckProof struct {
 }
 
 type Session struct {
+	WorkerStartEfforts   map[string]string `json:"worker_start_efforts,omitempty"`
 	RuntimeProof         *RuntimeProof     `json:"runtime_proof,omitempty"`
 	ID                   string            `json:"verification_id"`
 	Version              int64             `json:"version"`

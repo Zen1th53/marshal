@@ -489,6 +489,10 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 			// Stopped by the owner while it was still starting.
 			reply, err = "Manual build of "+task+" stopped.", nil
 		}
+		if _, step := app.ManualRunBusyStep(err); step != "" {
+			done <- err
+			return
+		}
 		if err != nil && abandoned.Load() {
 			// Withdrawn before it started: the caller puts the order back.
 			done <- err
@@ -626,7 +630,7 @@ func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start 
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		if err != nil && withdrawn.Load() {
+		if _, step := app.ManualRunBusyStep(err); step != "" || err != nil && withdrawn.Load() {
 			out <- result{reply, err}
 			return
 		}

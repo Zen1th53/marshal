@@ -18,7 +18,7 @@ import (
 const OwnerDeliveryKind = "owner-delivery"
 
 type Request struct {
-	// OwnerConfirmation keeps an effective-guarantee decision with the owner.
+	// OwnerConfirmation reserves the request for the owner.
 	OwnerConfirmation bool `json:",omitempty"`
 	// PlanChange marks an owner card for a major amendment of an approved plan:
 	// the owner decides it, and the card says it is a change to the plan, not a
@@ -48,6 +48,17 @@ func (r Request) IsSettingProposal() bool {
 
 func (r Request) IsSettingRaise() bool {
 	return r.IsSettingProposal() && r.OwnerConfirmation
+}
+
+func (r Request) IsRunResume() bool {
+	return r.Kind == "marshal-command" && r.Object == "continue"
+}
+
+// RequiresOwnerDecision also recognizes requests saved before they carried an
+// explicit owner confirmation flag.
+func (r Request) RequiresOwnerDecision() bool {
+	return r.OwnerConfirmation || r.ReadOncePath != "" || r.Kind == OwnerDeliveryKind ||
+		r.Kind == "project-contract" || r.IsRunResume()
 }
 
 func (r Request) ReadOnceExpired(now time.Time) bool {
