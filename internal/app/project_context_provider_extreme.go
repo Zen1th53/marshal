@@ -25,7 +25,11 @@ const requiredProviderEnvelopeBytes = projectcontext.MaximumPacketBytes
 // Preflight coverage does not permit a later provider call: final dispatch
 // performs fresh admission and consumes its own live one-shot token.
 func (r *Runtime) preflightRequiredProcess05Context(ctx context.Context, task execution.TaskExecution, agent, provider, modelName string, pkg execution.ConstraintPackage) error {
-	text, _, err := r.requiredExecutionContext(ctx, task, agent, provider, modelName, pkg.FormatPromptHeader()+process05BriefFor(ctx, task), requiredProviderEnvelopeBytes, "admission")
+	brief, err := process05WorkspaceBrief(ctx, task)
+	if err != nil {
+		return err
+	}
+	text, _, err := r.requiredExecutionContext(ctx, task, agent, provider, modelName, pkg.FormatPromptHeader()+brief, requiredProviderEnvelopeBytes, "admission")
 	if err != nil {
 		return err
 	}
@@ -72,7 +76,11 @@ func (r *Runtime) prepareRequiredProcess05Admission(ctx context.Context, task ex
 	}
 	// The governed Marshal brief (approved plan note, return reasons) is part
 	// of the admitted prefix, so it is measured and bound like the header.
-	text, receipt, err := r.requiredExecutionContextWithAdmission(ctx, task, agent, provider, modelName, request.TrustedContext+process05BriefFor(ctx, task), requiredProviderEnvelopeBytes, "dispatch", &admission)
+	brief, err := process05WorkspaceBrief(ctx, task)
+	if err != nil {
+		return receipt, admission, err
+	}
+	text, receipt, err := r.requiredExecutionContextWithAdmission(ctx, task, agent, provider, modelName, request.TrustedContext+brief, requiredProviderEnvelopeBytes, "dispatch", &admission)
 	if err != nil {
 		return receipt, admission, err
 	}

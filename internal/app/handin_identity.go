@@ -171,7 +171,11 @@ func (s *MarshalService) retryManualHandIn(ctx context.Context, runID string, ru
 		return marshal.HandIn{}, errors.New("Marshal could not verify the kept task checkout on its original branch")
 	}
 	if _, err := gitMarshal(ctx, kept.Path, "merge-base", "--is-ancestor", t.BaseCommit, kept.HEAD); err != nil {
-		return marshal.HandIn{}, errors.New("the kept task checkout no longer descends from the worker's original base")
+		// A retained carry can still be merging the admitted base. Recording
+		// its resolution is the commit that makes the base an ancestor.
+		if worktree.PendingMergeHead(ctx, kept.Path) != t.BaseCommit {
+			return marshal.HandIn{}, errors.New("the kept task checkout no longer descends from the worker's original base")
+		}
 	}
 	modelName, _ := t.WorkerModelEffort()
 	req := driver.Request{RunID: runID, Task: t, Worktree: kept.Path, Model: modelName, SkipChecks: t.HandInChecksOmitted}

@@ -691,6 +691,13 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		nowMost = 2
 	}
 	content = append(content, v.homeLines("Now", homeNow(b), cols, "", nowMost)...)
+	for i, line := range b.CommandWaits {
+		label := ""
+		if i == 0 {
+			label = "Queued"
+		}
+		content = append(content, v.homeLines(label, line, cols, "", 0)...)
+	}
 	content = append(content, "")
 	fromMost := 3
 	fromLabel := "From you"

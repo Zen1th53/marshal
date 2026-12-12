@@ -97,6 +97,8 @@ type Settings struct {
 	// ReviewPolicy is empty in legacy settings; empty fields read as the
 	// shipped defaults.
 	ReviewPolicy ReviewPolicy `json:",omitempty"`
+	// ReviewProvider selects the provider for the next hand-in review.
+	ReviewProvider string `json:"review_provider,omitempty"`
 	// DisabledProviders is a comma-separated list of canonical provider IDs
 	// excluded from worker admission. Empty leaves every provider enabled.
 	DisabledProviders string `json:"disabled_providers,omitempty"`
@@ -199,7 +201,17 @@ func (s *Settings) SetProviderEnabled(provider string, enabled bool) error {
 
 // DefaultSettings returns the Marshal role's agreed defaults.
 func DefaultSettings() Settings {
-	return buildDefaultSettings()
+	s := buildDefaultSettings()
+	s.ReviewProvider = "any"
+	return s
+}
+
+// EffectiveReviewProvider resolves settings saved before review routing.
+func (s Settings) EffectiveReviewProvider() string {
+	if s.ReviewProvider == "" {
+		return "any"
+	}
+	return s.ReviewProvider
 }
 
 // EffectiveControl is the control level in force, reading an unset one as free.
@@ -220,6 +232,11 @@ func (s Settings) EffectiveWorkMode() WorkMode {
 
 // Validate rejects invalid settings.
 func (s Settings) Validate() error {
+	switch s.EffectiveReviewProvider() {
+	case "any", "codex", "claude", "opencode", "agy":
+	default:
+		return fmt.Errorf("invalid review provider %q", s.ReviewProvider)
+	}
 	if mode := s.EffectiveWorkMode(); mode != WorkModeAuto && mode != WorkModeManual {
 		return errors.New("invalid work mode")
 	}

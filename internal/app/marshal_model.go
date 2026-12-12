@@ -57,7 +57,8 @@ type MarshalCLI struct {
 	ConfigureKnowledgeMCP      func(context.Context, string, string, []string, []string) ([]string, []string, func(), error)
 	// TurnModel is the surface's model choice for a turn (see
 	// MarshalService.TurnModel).
-	TurnModel func(ctx context.Context, provider string) string
+	TurnModel          func(ctx context.Context, provider string) string
+	beforeReviewLaunch func(context.Context) error
 }
 
 func (m *MarshalCLI) MarshalConversationID() string {
@@ -316,6 +317,11 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		return err
 	}
 	defer releaseParent()
+	if m.beforeReviewLaunch != nil {
+		if err := m.beforeReviewLaunch(ctx); err != nil {
+			return err
+		}
+	}
 	data, err := cmd.Output()
 	timedOut := err != nil && errors.Is(context.Cause(cmdCtx), errMarshalTurnDeadline)
 	if !timedOut && errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
@@ -606,6 +612,16 @@ func preferPython3ForDraft(proposal *marshalTaskProposal, ownerText string, look
 				check.Command = "python3" + strings.TrimPrefix(cmd, "python")
 			}
 		}
+	}
+}
+
+// Each overlapping Manual review owns its provider conversation and turn
+// preparation. Copy only the CLI's wiring, which is fixed for the service.
+func (m *MarshalCLI) manualReviewSession() *MarshalCLI {
+	return &MarshalCLI{
+		Provider: m.Provider, Binary: m.Binary, Dir: m.Dir, ProjectID: m.ProjectID,
+		runtime: m.runtime, service: m.service, requiredGoalSession: m.requiredGoalSession,
+		ProjectContext: m.ProjectContext, ConfigureKnowledgeMCP: m.ConfigureKnowledgeMCP, TurnModel: m.TurnModel,
 	}
 }
 

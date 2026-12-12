@@ -4,14 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
 const manualHandInStep = "hand-in check"
 
-// RunLongStep names the Manual step holding the run's writer, or "" when
-// none does. A worker runs outside the writer until its hand-in is collected.
+// RunLongStep names the Manual step holding the run's writer, or an active
+// task review when the writer is free. A worker runs outside the writer until
+// its hand-in is collected.
 func (s *MarshalService) RunLongStep(runID string) string {
 	return s.runWriter(runID).longStepNow()
 }
@@ -20,18 +22,73 @@ func (s *MarshalService) RunLongStep(runID string) string {
 // an order still takes the writer, so a new step can safely take it first.
 func (s *MarshalService) WaitManualSafePoint(ctx context.Context, runID string) error {
 	w := s.runWriter(runID)
+	for {
+		w.stateMu.Lock()
+		done := w.longStepDone
+		w.stateMu.Unlock()
+		if done == nil {
+			return ctx.Err()
+		}
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// ManualReviewWait identifies a task review that must finish before another
+// operation can change that task.
+type ManualReviewWait struct{ Task string }
+
+func (e *ManualReviewWait) Error() string { return fmt.Sprintf("waits for the review of %s", e.Task) }
+
+func (w *runWriter) reviewBlocker(task string) error {
 	w.stateMu.Lock()
-	done := w.longStepDone
+	defer w.stateMu.Unlock()
+	if w.reviews[task] != nil {
+		return &ManualReviewWait{Task: task}
+	}
+	return nil
+}
+
+func (w *runWriter) beginReview(task string) func() {
+	w.stateMu.Lock()
+	if w.reviews == nil {
+		w.reviews = make(map[string]chan struct{})
+	}
+	done := make(chan struct{})
+	w.reviews[task] = done
+	w.updateLongStepDone()
 	w.stateMu.Unlock()
-	if done == nil {
-		return ctx.Err()
+	return func() {
+		w.stateMu.Lock()
+		delete(w.reviews, task)
+		close(done)
+		w.updateLongStepDone()
+		w.stateMu.Unlock()
 	}
-	select {
-	case <-done:
-		return ctx.Err()
-	case <-ctx.Done():
-		return ctx.Err()
+}
+
+// ReviewingManualTask reports whether this exact run and task have an active
+// Manual review in the runtime.
+func (s *MarshalService) ReviewingManualTask(runID, task string) bool {
+	return s.runWriter(runID).reviewBlocker(task) != nil
+}
+
+// WaitManualTaskReview waits for the current review of a saved order's task.
+func (s *MarshalService) WaitManualTaskReview(ctx context.Context, runID, task string) error {
+	w := s.runWriter(runID)
+	w.stateMu.Lock()
+	done := w.reviews[task]
+	w.stateMu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
 	}
+	return ctx.Err()
 }
 
 // ManualLongStepWords is the step as the owner reads it in "saved; applies
@@ -118,4 +175,19 @@ func noteDeferredOwnerStarted(ctx context.Context) {
 	if started, _ := ctx.Value(deferredOwnerStartedKey{}).(func()); started != nil {
 		started()
 	}
+}
+
+type deferredBoardStartKey struct{}
+
+// WithDeferredBoardStart makes the durable running record a prerequisite for
+// applying a saved Board command.
+func WithDeferredBoardStart(ctx context.Context, start func() error) context.Context {
+	return context.WithValue(ctx, deferredBoardStartKey{}, start)
+}
+
+func startDeferredBoardCommand(ctx context.Context) error {
+	if start, _ := ctx.Value(deferredBoardStartKey{}).(func() error); start != nil {
+		return start()
+	}
+	return nil
 }

@@ -4,15 +4,15 @@ package tui
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
-// The governed edition keeps its own gates: a chat order is not saved for
-// later while a step runs, so there is nothing to apply after one.
-func (w *Workspace) kickDeferredOwnerOrders(string) {}
-
-func (w *Workspace) resumeDeferredOwnerOrders() {}
+func (w *Workspace) deferredChatApply(store.DeferredOwnerOrder) (func(context.Context) (string, error), error) {
+	return nil, errors.New("saved Marshal chat orders are unavailable in this edition")
+}
 
 func (w *Workspace) saveTypedOwnerEdit(context.Context, string, app.ManualTaskEdit, string) (string, bool) {
 	return "", false

@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/execution"
 )
@@ -12,7 +13,11 @@ func (*Runtime) preflightRequiredProcess05Context(context.Context, execution.Tas
 	return nil
 }
 func (*Runtime) prepareRequiredProcess05Request(ctx context.Context, task execution.TaskExecution, _, _, _ string, request *adapter.Request, optional string) error {
-	request.TrustedContext += process05BriefFor(ctx, task) + optional
+	brief, err := process05WorkspaceBrief(ctx, task)
+	if err != nil {
+		return err
+	}
+	request.TrustedContext += brief + optional
 	return nil
 }
 

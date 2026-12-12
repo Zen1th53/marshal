@@ -345,9 +345,26 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 			return result, err
 		}
 		result.RunID, result.Text = c.TargetID, manualChatBuildReply(task, started)
-	case "build", "build.skip-tests", "build.from-scratch", "review", "accept-unreviewed", "merge", "check", "close", "drop":
-		result.Text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, c.RequestID), c.TargetID, c.ExpectedRevision, op.Stage, op.Text)
+	case "retry", "retry.fresh-session":
+		args := []string{c.TargetID + "/" + op.Text}
+		if op.Stage == "retry.fresh-session" {
+			args = append(args, "fresh-session")
+		}
+		result.Text, err = w.marshalRetry(ctx, args)
 		result.RunID = c.TargetID
+	case "build", "build.skip-tests", "build.from-scratch", "review", "accept-unreviewed", "merge", "check", "close", "drop":
+		result.RunID = c.TargetID
+		if op.Stage == "review" {
+			ctx = app.WithManualReviewTarget(ctx, op.TaskDigest)
+		}
+		result.Text, err = w.saveBoardCommand(ctx, c.TargetID, op.Text, op.Stage, false, nil)
+		if result.Text == "" && err == nil {
+			result.Text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, c.RequestID), c.TargetID, c.ExpectedRevision, op.Stage, op.Text)
+			var review *app.ManualReviewWait
+			if errors.As(err, &review) {
+				result.Text, err = w.saveBoardCommand(ctx, c.TargetID, op.Text, op.Stage, false, err)
+			}
+		}
 	case "cancel":
 		result.Text, err = w.executeManualCancellation(ctx, expected, c.IdempotencyKey, op.Text)
 	default:
@@ -435,11 +452,7 @@ func (w *Workspace) useManualPlan(ctx context.Context, p plan.ExecutionPlan) (st
 	return "Approved plan bound to the goal.", nil
 }
 
-func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []string) (string, error) {
-	if isAutomaticProposalContext(ctx) {
-		return "", app.ErrManualStageRequiresOwner
-	}
-	var task string
+func manualStageArguments(stage string, args []string) (verb, task string, err error) {
 	runWide := stage == "check" || stage == "close"
 	switch {
 	case runWide && len(args) == 0:
@@ -450,10 +463,14 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	case stage == "build" && len(args) == 2 && args[1] == "--from-scratch":
 		stage, task = "build.from-scratch", args[0]
 	case runWide:
-		return "", fmt.Errorf("usage: /marshal %s", stage)
+		return "", "", fmt.Errorf("usage: /marshal %s", stage)
 	default:
-		return "", fmt.Errorf("usage: /marshal %s <task>", stage)
+		return "", "", fmt.Errorf("usage: /marshal %s <task>", stage)
 	}
+	return stage, task, nil
+}
+
+func (w *Workspace) manualCommandTarget(ctx context.Context, task string) (string, string, error) {
 	m := w.marshalSession()
 	m.mu.Lock()
 	id := m.runID
@@ -462,11 +479,29 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 		var err error
 		id, _, err = w.latestAdmittedMarshalRun(ctx)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	if task != "" {
 		id, task = w.manualTaskTarget(ctx, id, task)
+	}
+	return id, task, nil
+}
+
+func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []string) (string, error) {
+	if isAutomaticProposalContext(ctx) {
+		return "", app.ErrManualStageRequiresOwner
+	}
+	stage, task, err := manualStageArguments(stage, args)
+	if err != nil {
+		return "", err
+	}
+	id, task, err := w.manualCommandTarget(ctx, task)
+	if err != nil {
+		return "", err
+	}
+	if saved, err := w.saveBoardCommand(ctx, id, task, stage, false, nil); saved != "" || err != nil {
+		return saved, err
 	}
 	if marshal.ManualSafeguardsOptional && task != "" && manualBuildStage(stage) && !app.IsMarshalChatOrder(ctx) {
 		if saved, ok := w.saveTypedOwnerBuild(ctx, id+"/"+task, stage, ""); ok {
@@ -477,14 +512,40 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	if err != nil {
 		return "", fmt.Errorf("cannot read run %s: %w", id, err)
 	}
+	digest := ""
+	if stage == "review" {
+		i := manualTaskIndex(record.Value, task)
+		if i < 0 {
+			return "", fmt.Errorf("there is no task %q in this run", task)
+		}
+		digest = app.TaskCommandDigest(record.Value.Tasks[i])
+	}
+	if stage == "review" && !app.IsMarshalChatOrder(ctx) {
+		if !w.startBackground(context.WithoutCancel(ctx), func(bg context.Context) {
+			reply, err := w.runTargetedManualCommand(bg, id, stage, task, record.Revision, digest)
+			if err != nil {
+				w.recordActivityFrom(bg, "Review of "+task+" stopped. "+manualPlainError(err).Error())
+				w.logTUIError("Manual review", err)
+				return
+			}
+			w.recordActivityFrom(bg, reply)
+		}) {
+			return "", errors.New("the workspace is closing")
+		}
+		return "Review requested for " + task + ". Its result appears in Activity and on the Board.", nil
+	}
 	chatBuild := marshal.ManualSafeguardsOptional && manualBuildStage(stage) && app.IsMarshalChatOrder(ctx)
 	if marshal.ManualSafeguardsOptional && task != "" && app.IsMarshalChatOrder(ctx) {
 		w.markChatOrdered(id, task)
 	}
-	digest := ""
 	if i := manualTaskIndex(record.Value, task); chatBuild && i >= 0 {
 		digest = app.TaskCommandDigest(record.Value.Tasks[i])
 	}
+	return w.runTargetedManualCommand(ctx, id, stage, task, record.Revision, digest)
+}
+
+func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, task string, revision int64, digest string) (string, error) {
+	chatBuild := marshal.ManualSafeguardsOptional && manualBuildStage(stage) && app.IsMarshalChatOrder(ctx)
 	if w.executionClient != nil && w.executionHost == nil {
 		if chatBuild {
 			stage = manualChatStagePrefix + stage
@@ -492,26 +553,29 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 		key := uuid.NewString()
 		result, err := w.submitManualPlanning(ctx, app.CommandEnvelope{
 			ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: id,
-			ExpectedVersion: record.Revision, IdempotencyKey: key,
+			ExpectedVersion: revision, IdempotencyKey: key,
 		}, stage, task, digest)
 		if err != nil && manualBuildStage(stage) {
 			w.noteManualRefusal(id, task, false, err)
 		}
 		return result.Text, manualPlainError(err)
 	}
-	ctx, err = w.manualOwner(ctx)
+	ctx, err := w.manualOwner(ctx)
 	if err != nil {
 		return "", err
 	}
+	if stage == "review" {
+		ctx = app.WithManualReviewTarget(ctx, digest)
+	}
 	if chatBuild {
-		return w.runManualRunStage(app.WithManualBuildQueue(ctx, digest, nil), id, record.Revision, stage, task)
+		return w.runManualRunStage(app.WithManualBuildQueue(ctx, digest, nil), id, revision, stage, task)
 	}
 	if marshal.ManualSafeguardsOptional && manualBuildStage(stage) && task != "" {
 		// A build runs as background work with its own tracking: it does
 		// not hold the command lane while its worker works, so a merge,
 		// drop, reassign or edit of another task runs at once meanwhile.
 		started, err := w.startManualBuild(ctx, id, task, func(bg context.Context) (string, error) {
-			return w.runManualStageRetrying(bg, id, record.Revision, stage, task)
+			return w.runManualStageRetrying(bg, id, revision, stage, task)
 		}, manualBuildStartWait)
 		if _, step := app.ManualRunBusyStep(err); step != "" {
 			if saved, ok := w.saveTypedOwnerBuild(context.WithoutCancel(ctx), id+"/"+task, stage, step); ok {
@@ -519,14 +583,19 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 			}
 		}
 		if err != nil {
-			return "", err
+			return w.saveBoardCommand(ctx, id, task, stage, false, err)
 		}
 		if !started {
 			return fmt.Sprintf("The build of %s is still starting; its result appears in the Activity and on the Board.", task), nil
 		}
 		return fmt.Sprintf("A worker is building %s now; its result appears in the Activity and on the Board. Commands for other tasks run meanwhile; %s.", task, manualStopKeyHint), nil
 	}
-	return w.runManualStageRetrying(ctx, id, record.Revision, stage, task)
+	reply, err := w.runManualStageRetrying(ctx, id, revision, stage, task)
+	var review *app.ManualReviewWait
+	if errors.As(err, &review) {
+		return w.saveBoardCommand(ctx, id, task, stage, false, err)
+	}
+	return reply, err
 }
 
 // runManualStageRetrying runs a Manual stage and, in the default edition,
@@ -565,12 +634,9 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	var runCtx context.Context
 	var cancel context.CancelFunc
 	keepNativeTurn := false
-	if marshal.ManualSafeguardsOptional {
-		// Default edition: a Manual function holds no session-wide
-		// reservation, so the owner's next order or function never waits for
-		// a build or a review of another order. Functions on the same run
-		// take turns on that run's own lock. Stop and shutdown still
-		// reach it.
+	if marshal.ManualSafeguardsOptional || stage == "review" {
+		// A task review and default-edition Manual functions take no
+		// session-wide reservation. Stop and shutdown still reach them.
 		if runCtx, cancel, err = w.manualOrderContext(ctx); err != nil {
 			return "", err
 		}
@@ -659,7 +725,8 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	}
 	if manualBuildStage(stage) {
 		reply = w.redactedLabel(reply)
-		if err != nil && !errors.Is(err, app.ErrManualRunBusy) {
+		var review *app.ManualReviewWait
+		if err != nil && !errors.Is(err, app.ErrManualRunBusy) && !errors.As(err, &review) {
 			if text := w.redactedLabel(err.Error()); text != err.Error() {
 				err = plainSentence(text, err)
 			}

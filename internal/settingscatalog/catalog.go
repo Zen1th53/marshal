@@ -65,7 +65,7 @@ func providerEnabledField(provider string) Descriptor {
 		Editions: []string{"default", "governed"},
 		Scope:    "project",
 		Applies:  "next admission",
-		Help:     "Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission.",
+		Help:     "Controls worker and hand-in review eligibility for this provider. Changes apply when new work starts.",
 	}
 	d.get = func(s marshal.Settings) string {
 		if s.ProviderEnabled(provider) {
@@ -186,6 +186,7 @@ func Catalogue() []Descriptor {
 	workMode.Help = "Auto follows the pipeline. Manual waits for an owner command at each stage."
 	rows := []Descriptor{
 		workMode,
+		field("review-provider", "enum", "", []string{"any", "codex", "claude", "opencode", "agy"}, func(s *marshal.Settings) *string { return &s.ReviewProvider }),
 		field("final-provider", "enum", "", []string{"any", "codex", "claude", "opencode", "agy"}, func(s *marshal.Settings) *string { return &s.ReviewPolicy.FinalProvider }),
 		field("acceptance-mode", "enum", "", []string{"marshal", "marshal-then-user", "user"}, func(s *marshal.Settings) *marshal.AcceptanceMode { return &s.AcceptanceMode }),
 		field("control", "enum", "", []string{"free", "strict"}, func(s *marshal.Settings) *marshal.Control { return &s.Control }),
@@ -204,6 +205,10 @@ func Catalogue() []Descriptor {
 	rows = append(rows, editionRows()...)
 	rows = append(rows, workerDefaultRows()...)
 	for i := range rows {
+		if rows[i].Key == "review-provider" {
+			rows[i].Applies = "next hand-in review"
+			rows[i].Help = "Provider for hand-in reviews. Any picks an enabled provider with room. OpenCode uses free Zen models. Antigravity can use its Gemini or Claude models."
+		}
 		if rows[i].Key == "final-provider" {
 			rows[i].Default = "any"
 			rows[i].Help = "Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding."
@@ -332,8 +337,8 @@ func Apply(s marshal.Settings, key, value string) (marshal.Settings, error) {
 		}
 		return s, fmt.Errorf("%s=%s: %s", key, value, reason)
 	}
-	if key == "work-mode" && value == "" {
-		return s, fmt.Errorf("work-mode needs auto or manual")
+	if value == "" && (key == "work-mode" || key == "review-provider") {
+		return s, fmt.Errorf("%s needs %s", key, strings.Join(d.Values, " or "))
 	}
 	next := s
 	if err = d.set(&next, value); err != nil {
@@ -365,6 +370,8 @@ func Effective(s marshal.Settings, key string) string {
 		return string(s.ReviewPolicy.Effective().Design)
 	case "architecture-conformance":
 		return string(s.ReviewPolicy.Effective().Conformance)
+	case "review-provider":
+		return s.EffectiveReviewProvider()
 	case "final-provider":
 		return s.ReviewPolicy.Effective().FinalProvider
 	case "manual-build-minutes":
@@ -418,7 +425,7 @@ func Rows(s marshal.Settings, revision int64) []Row {
 		effective := Effective(s, d.Key)
 		if raw != effective {
 			source = "runtime default"
-			if d.Key == "work-mode" {
+			if d.Key == "work-mode" || d.Key == "review-provider" {
 				raw = effective
 			}
 		}

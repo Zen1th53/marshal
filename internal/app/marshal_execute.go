@@ -534,84 +534,112 @@ func (s *MarshalService) rollingRefill(runID string, brief MarshalBrief) rolling
 	}
 }
 
-// refillWaitingOnWorker reports whether a worker's next hand-in could let
-// another independent task start. Review uses the run writer too, so defer
-// review in this case until collection has refilled the available slots.
-func (s *MarshalService) refillWaitingOnWorker(ctx context.Context, runID string) (bool, error) {
-	run, _, err := s.load(ctx, runID)
-	if err != nil {
-		return false, err
-	}
-	if run.State == marshal.AwaitingUser || run.CommandFence != "" || s.pauseHolds(runID, run) {
-		return false, nil
-	}
-	for i, t := range run.Tasks {
-		if t.State != marshal.Queued && t.State != marshal.Returned && t.State != marshal.Reassigned {
-			continue
-		}
-		if t.Process05WaitApprovalID != "" {
-			continue
-		}
-		if adm := EvaluateDispatchAdmission(run, t, i); adm.Code == AdmissionCapacity {
-			return true, nil
-		}
-		if adm, ok := s.admissionHold(runID); ok && adm.TaskID == t.PlanTaskID && adm.Code == AdmissionCapacity {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 // rollingRefillKey marks a dispatch round started during collection: it
 // never waits for a provider's recovery pace, since that would delay
 // collecting the workers still running.
 type rollingRefillKey struct{}
 
-// Only driver completion waits happen outside the writer. Collection, review
-// and queued task effects all execute here in one ordered stream.
+// The writer serializes collection, command effects and review verdicts.
+// Model turns and worker completion waits run outside it.
 func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string, launched []MarshalDispatch, observe MarshalObserver, current func() (marshal.Run, error), review bool, refill rollingRefill) error {
 	var errs []error
 	var reviewQueue []string
 	pending := append([]MarshalDispatch(nil), launched...)
-	for len(pending) > 0 {
+	w, _ := ctx.Value(runWriterContextKey{}).(*runWriter)
+	var wake <-chan struct{}
+	var finished chan error
+	if w != nil {
+		wake = w.wake
+		finished = make(chan error)
+	}
+	active := 0
+	reviewTask := func(ctx context.Context, taskID string) error {
+		err := s.reviewCollectedDispatch(ctx, runID, taskID, observe)
+		if observe != nil {
+			_, _ = current()
+		}
+		if err != nil {
+			return fmt.Errorf("review %s: %w", taskID, err)
+		}
+		return nil
+	}
+	for len(pending) > 0 || len(reviewQueue) > 0 || active > 0 {
 		if err := s.runCommandSafePoint(ctx, runID); err != nil {
 			errs = append(errs, err)
 		}
-		cases := []reflect.SelectCase{{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(ctx.Done())}}
-		w, _ := ctx.Value(runWriterContextKey{}).(*runWriter)
-		var wake <-chan struct{}
-		if w != nil {
-			wake = w.wake
+		if len(reviewQueue) > 0 {
+			run, _, err := s.load(ctx, runID)
+			switch {
+			case err != nil:
+				errs = append(errs, err)
+				reviewQueue = nil
+			case ctx.Err() != nil || run.State == marshal.AwaitingUser || run.CommandFence != "":
+				reviewQueue = nil
+			case w == nil:
+				for _, id := range reviewQueue {
+					errs = append(errs, reviewTask(ctx, id))
+				}
+				reviewQueue = nil
+			default:
+				for slots := s.reviewCap(ctx, run) - active; slots > 0 && len(reviewQueue) > 0; slots-- {
+					taskID := reviewQueue[0]
+					reviewQueue = reviewQueue[1:]
+					active++
+					go func() {
+						w.mu.Lock()
+						err := reviewTask(context.WithValue(ctx, reviewWriterContextKey{}, w), taskID)
+						w.mu.Unlock()
+						finished <- err
+					}()
+				}
+			}
 		}
-		cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(wake)})
+		if len(pending) == 0 && active == 0 {
+			break
+		}
+		var cancelled <-chan struct{}
+		if len(pending) > 0 {
+			cancelled = ctx.Done()
+		}
+		const workerCase = 3
+		cases := []reflect.SelectCase{
+			{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(cancelled)},
+			{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(wake)},
+			{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(finished)},
+		}
 		count := len(pending)
 		if !review {
-			count = 1
+			count = min(count, 1)
 		}
-		immediate := -1
+		index := -1
 		for i := 0; i < count; i++ {
 			if pending[i].Handle == nil || pending[i].Handle.Done() == nil {
-				immediate = i
+				index = i
 				break
 			}
 			cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(pending[i].Handle.Done())})
 		}
-		index := immediate
 		if index < 0 {
 			if w != nil {
 				w.mu.Unlock()
 			}
-			chosen, _, _ := reflect.Select(cases)
+			chosen, result, _ := reflect.Select(cases)
 			if w != nil {
 				w.mu.Lock()
 			}
-			if chosen == 1 {
-				continue
-			}
-			if chosen == 0 {
+			switch chosen {
+			case 0:
 				index = 0
-			} else {
-				index = chosen - 2
+			case 1:
+				continue
+			case 2:
+				active--
+				if !result.IsNil() {
+					errs = append(errs, result.Interface().(error))
+				}
+				continue
+			default:
+				index = chosen - workerCase
 			}
 		}
 		// A queued decision gets a safe point before the next collection write.
@@ -637,26 +665,6 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 		if observe != nil {
 			_, _ = current()
 		}
-		if refill != nil && len(reviewQueue) > 0 && len(pending) > 0 && len(errs) == 0 {
-			waiting, err := s.refillWaitingOnWorker(ctx, runID)
-			if err != nil {
-				errs = append(errs, err)
-			}
-			if waiting {
-				continue
-			}
-		}
-		// One hand-in review at a time. Reviewers use their own sessions and
-		// never occupy worker slots, even when using a worker's provider.
-		for _, taskID := range reviewQueue {
-			if err := s.reviewCollectedDispatch(ctx, runID, taskID, observe); err != nil {
-				errs = append(errs, fmt.Errorf("review %s: %w", taskID, err))
-			}
-			if observe != nil {
-				_, _ = current()
-			}
-		}
-		reviewQueue = reviewQueue[:0]
 	}
 	if err := s.drainRunCommands(context.WithoutCancel(ctx), runID); err != nil {
 		errs = append(errs, err)
@@ -690,17 +698,25 @@ func (s *MarshalService) mergeAccepted(ctx context.Context, runID string, run ma
 // reviewHandedIn reviews every hand-in. The Marshal model's usage on a
 // review is not measured, so it is charged as unknown, never as zero.
 func (s *MarshalService) reviewHandedIn(ctx context.Context, runID string, run marshal.Run, observe MarshalObserver) (bool, error) {
-	progressed := false
-	for _, t := range run.Tasks {
-		if t.State != marshal.HandedIn {
-			continue
-		}
-		if err := s.reviewAutomatically(ctx, runID, t.PlanTaskID, unknownMarshalCharge(), observe); err != nil {
-			return progressed, err
-		}
-		progressed = true
+	if run.CommandFence != "" {
+		return false, nil
 	}
-	return progressed, nil
+	var tasks []string
+	for _, t := range run.Tasks {
+		if t.State == marshal.HandedIn {
+			tasks = append(tasks, t.PlanTaskID)
+		}
+	}
+	if len(tasks) == 0 {
+		return false, nil
+	}
+	return true, s.reviewBatch(ctx, run, tasks, func(ctx context.Context, taskID string) error {
+		current, _, err := s.load(ctx, runID)
+		if err != nil || current.State == marshal.AwaitingUser || current.CommandFence != "" {
+			return err
+		}
+		return s.reviewAutomatically(ctx, runID, taskID, unknownMarshalCharge(), observe)
+	})
 }
 
 // dispatchReady launches every task whose dependencies are merged, up to the

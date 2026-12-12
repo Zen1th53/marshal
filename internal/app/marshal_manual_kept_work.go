@@ -12,8 +12,7 @@ import (
 // keptWorkMerging reports whether the kept worktree dir holds a merge of the
 // run's work that stopped on a conflict (left for the worker to resolve).
 func keptWorkMerging(ctx context.Context, dir string) bool {
-	_, err := gitMarshal(ctx, dir, "rev-parse", "-q", "--verify", "MERGE_HEAD")
-	return err == nil
+	return worktree.PendingMergeHead(ctx, dir) != ""
 }
 
 // carryManualKeptWork prepares a default-edition Manual task whose earlier
@@ -117,4 +116,4 @@ func commitKeptWork(ctx context.Context, dir, taskID string, declared []string) 
 
 // manualKeptConflictBrief follows manualKeptWorkBrief when carrying the kept
 // work onto the run's merged work stopped on a conflict.
-const manualKeptConflictBrief = "MERGE CONFLICT TO RESOLVE FIRST: while this task was stopped, another task changed the same files and was merged. Marshal committed the unfinished work and started merging the merged work into it; the merge stopped on conflicts (git status shows them). Resolve every conflict keeping both changes' intent, then continue the task.\n\n"
+const manualKeptConflictBrief = "Marshal saved the unfinished work and started merging the run's current work into it. Keep both changes' intent when resolving conflicts.\n\n"

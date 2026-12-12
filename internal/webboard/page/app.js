@@ -746,7 +746,15 @@
     if (n.work) parts.push("Work: " + n.work);
     return parts.length ? parts.map(sentence).join(" ") : "Connected to the Board.";
   }
+  function renderCommandWaits(id, f) {
+    var lines = f.commandWaits || [];
+    if (!changed(id, lines)) return;
+    var list = clear($(id));
+    lines.forEach(function (line) { list.appendChild(el("li", "", line)); });
+    show(id, lines.length > 0);
+  }
   function renderHome(f) {
+    renderCommandWaits("home-command-waits", f);
     setText("now", heroSentence(f));
     setText("earlier-runs", f.nowLine.earlierRuns);
     show("earlier-runs", !!f.nowLine.earlierRuns);
@@ -1051,6 +1059,7 @@
   var filter = "all";
   var filters = [["all", "All"], ["building", "Building"], ["review", "In review"], ["sentback", "Sent back"], ["waiting", "Waiting"], ["merged", "Merged"], ["cancelled", "Cancelled"], ["dropped", "Dropped"], ["other", "Other"]];
   function renderWork(f) {
+    renderCommandWaits("work-command-waits", f);
     var p = f.plan, ph = phase(f);
     setText("work-sum", f.lastRun ? f.nowLine.work + " · read-only" : p.total ? p.done + " of " + p.total + " " + completionWord(f) + (p.title ? " · " + p.title : "") : p.title);
     if (changed("stages", p.stages)) {
@@ -3044,6 +3053,8 @@
     return { g: "providers", label: name + " workers at once", help: "The most simultaneous " + name + " workers." };
   }
   var SETTING_META = {
+    "review-provider": { g: "review", label: "Review provider", help: "Which provider reviews task hand-ins. Changes apply to the next review.",
+      opts: { any: ["Any provider", "Use an enabled provider with room."], codex: ["Codex"], claude: ["Claude"], opencode: ["OpenCode", "Use free Zen models."], agy: ["Antigravity (agy)", "Use Gemini models."] } },
     "work-mode": { g: "mode", label: "Work mode", help: "Who moves a goal from stage to stage. It changes only between goals.",
       opts: { auto: ["Auto", "Marshal follows the pipeline by itself."], manual: ["Manual", "Each stage waits for your command."] } },
     "control": { g: "mode", label: "Control", help: "How Marshal controls the work of a run.", opts: { free: ["Free"], strict: ["Strict"] } },
@@ -4110,7 +4121,7 @@
       var rebuild = ((frame.settingsActions || {}).capabilities || []).some(function (c) {
         return c.op === "manual/build.from-scratch" && c.runId === body.runId && capability && c.taskId === capability.taskId;
       });
-      if (rebuild) return questions[body.op] + "? Marshal carries forward the prior work.";
+      if (rebuild) return questions[body.op] + "? Marshal carries forward the prior work. The worker brief lists any conflicted files, and hand-in stages resolved files.";
     }
     var question = (body.target.kind === "memory" ? memSummary(body) : questions[body.op] || "Apply this change") + "?";
     if ((body.op === "team/crash-reports.choose" || (body.op === "settings/set" && id === "crash-reports")) && p.value === "always") {
@@ -4387,7 +4398,8 @@
     if (text.length > max) { feedback("bad", "Too long: at most " + max + " characters."); return; }
     var sel = $("say-scope"), cap = sel && !sel.hidden && composerCapabilities(frame).find(function (c) { return c.op === sel.value; });
     var clearDraft = function () { if (box.value === draft) box.value = ""; };
-    if (cap && (cap.op !== "run/chat.send" || !/^\/(goal|msg|say|handoff)(\s|$)/i.test(text))) return previewSetting(newWorkRequest(cap, {text: text}), $("say-send"), clearDraft);
+    var typedCommand = /^\/(goal|msg|say|handoff|marshal\s+(retry|build))(\s|$)/i.test(text);
+    if (cap && (cap.op !== "run/chat.send" || !typedCommand)) return previewSetting(newWorkRequest(cap, {text: text}), $("say-send"), clearDraft);
     return act({ action: "say", text: text }, "Send").then(function (ok) { if (ok) clearDraft(); });
   }
 
@@ -4529,7 +4541,7 @@
       if (request !== drawerEvidenceRequest) return;
       if (!x.ok) { setText("dr-evidence-status", "Review details are unavailable."); return; }
       var evidence = (x.d.tasks || []).find(function (t) { return t.task === id; });
-      if (!evidence || !(evidence.startEffort || evidence.verdict || evidence.reasons || evidence.checks || evidence.changed || evidence.diffId)) {
+      if (!evidence || !(evidence.startEffort || evidence.verdict || evidence.reasons || evidence.checks || evidence.changed || evidence.diffId || evidence.retainedPath)) {
         setText("dr-evidence-status", "No review details yet.");
         return;
       }
@@ -4554,10 +4566,16 @@
         files.className += " files";
         out.appendChild(files);
       }
+      if (evidence.retainedPath) evRetainedEvidence(evidence.retainedPath, out);
       if (evidence.diffId) drawerDiff(evidence.diffId, out, request);
     }).catch(function () {
       if (request === drawerEvidenceRequest) setText("dr-evidence-status", "Review details are unavailable.");
     });
+  }
+  function evRetainedEvidence(path, into) {
+    var box = into.appendChild(el("div", "ev-list"));
+    box.appendChild(el("h4", null, "Retained worker evidence"));
+    box.appendChild(evPre(path));
   }
   function drawerDiff(id, into, request) {
     var section = into.appendChild(el("div", "dr-diff"));
@@ -4681,6 +4699,7 @@
         if ((x[1] || []).length) b.appendChild(evList(x[0], x[1]));
       });
       if (t.base || t.result) b.appendChild(el("p", "muted", "Reviewed " + (t.base || "?") + " to " + (t.result || "?")));
+      if (t.retainedPath) evRetainedEvidence(t.retainedPath, b);
       if (t.diffId) {
         var holder = el("div", "ev-diff");
         b.appendChild(holder);

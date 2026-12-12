@@ -210,6 +210,9 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 					command = "/marshal build " + taskID + " --from-scratch"
 				}
 				w.recordWebTaskStart(command)
+				if text, err = w.saveBoardCommand(ctx, i.RunID, taskID, stage, false, nil); text != "" || err != nil {
+					break
+				}
 				if marshal.ManualSafeguardsOptional && manualBuildStage(stage) {
 					if saved, ok := w.saveTypedOwnerBuild(ctx, i.RunID+"/"+taskID, stage, ""); ok {
 						text = saved
@@ -217,6 +220,10 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 					}
 				}
 				text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, i.RequestID), i.RunID, i.Revision, stage, taskID)
+				var review *app.ManualReviewWait
+				if errors.As(err, &review) {
+					text, err = w.saveBoardCommand(ctx, i.RunID, taskID, stage, false, err)
+				}
 				if _, step := app.ManualRunBusyStep(err); step != "" && manualBuildStage(stage) {
 					if saved, ok := w.saveTypedOwnerBuild(context.WithoutCancel(ctx), i.RunID+"/"+taskID, stage, step); ok {
 						text, err = saved, nil

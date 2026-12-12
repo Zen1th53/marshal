@@ -1008,6 +1008,7 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 		w.startBackground(ctx, w.autoStartWebBoard)
 	}
 	w.startFollowers(ctx)
+	w.resumeDeferredOwnerOrders()
 	// The host watcher runs for as long as this screen does.
 	w.startHostWatch(ctx)
 	// The Marshal chat is docked beside the Board while this screen runs and
@@ -1807,11 +1808,30 @@ func (w *Workspace) runCommandFunc(ctx context.Context, label string, do func(co
 		commandSeen(label)
 	}
 	ctx = w.stampCommandSource(ctx)
+	if boardManualCommand(label) {
+		if manual, err := w.manualMode(ctx); err == nil && manual {
+			// Task-scoped Manual commands have their own admission and
+			// cancellation in the runtime. The normal lane cannot hold them
+			// behind an unrelated review or discard an owner's second command.
+			w.startBoardManualCommand(ctx, label, do)
+			return
+		}
+	}
 	if !w.commandBusy.CompareAndSwap(false, true) {
 		w.queueCommand(ctx, label, do)
 		return
 	}
 	w.startCommand(ctx, label, do)
+}
+
+func (w *Workspace) startBoardManualCommand(ctx context.Context, label string, run func(context.Context) (string, error)) bool {
+	src := commandSourceOf(ctx)
+	return w.workers.start(ctx, &w.commandWG, func(ctx context.Context) {
+		w.recordChatEvents(boardCommandStartEventFrom(src, w.redactedLabel(label)))
+		resp, err := run(ctx)
+		_ = w.RefreshState(ctx)
+		w.postUI(ctx, func() { w.recordCommandResultFrom(src, label, resp, err) })
+	})
 }
 
 // transientAnswerFor is how long a confirmation such as "Work mode set to

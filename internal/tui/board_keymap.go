@@ -130,7 +130,7 @@ var boardKeymap = []boardKey{
 	{Group: "HOME", Keys: "Esc", What: "close a view, help", Class: KeyOpen, ID: "board.close", Hint: "esc", When: func(w *Workspace) bool { return w.anyBodyView() || w.boardHelp.Load() }, Why: reason("Nothing is open to close.")},
 	{Group: "HOME", Keys: "a/A  m/M", What: "when asked: Auto / Manual", HelpOnly: true, Class: KeyConfirm, ID: "home.workmode"},
 	{Group: "MANUAL", Keys: "/marshal <step>", What: "Manual: build review return merge close", Listed: true, HelpOnly: true, Command: "/marshal", Class: KeyOpen, ID: "manual.stages"},
-	{Group: "MANUAL", Keys: "/marshal build <task>", What: "Rebuild carries the last hand-in onto merged work", Listed: true, HelpOnly: true},
+	{Group: "MANUAL", Keys: "/marshal build <task>", What: "Rebuild carries the last hand-in. Hand-in stages resolved conflicts.", Listed: true, HelpOnly: true},
 	{Group: "MANUAL", Keys: "--from-scratch", What: "Add to build to start fresh", Listed: true, HelpOnly: true},
 	{Group: "BOARD", What: "Open the working-tree diff", Command: "/diff", Class: KeyOpen, ID: "task.diff", Hint: "diff"},
 	{Group: "BOARD", What: "open the architecture summary or browser review", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},

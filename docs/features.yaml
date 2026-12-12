@@ -696,8 +696,14 @@ features:
     name: Review evidence and task return
     editions: [default, governed]
     sources:
+      - internal/tui/board_task_detail.go
       - internal/tui/commands_marshal.go
       - internal/tui/verify_view_live.go
+      - internal/tui/tmux_native.go
+      - internal/tui/redact.go
+      - internal/tui/webboard_details.go
+      - internal/webboard/details.go
+      - internal/webboard/page/app.js
     tests: []
     docs:
       - docs/board-and-keys.md
@@ -705,10 +711,13 @@ features:
       - routeOrCommand: "#work"
         anchor: 'function renderDrawerEvidence('
         kind: view
+      - routeOrCommand: "#work"
+        anchor: 'function evRetainedEvidence('
+        kind: view
     tui:
-      - routeOrCommand: /marshal return
-        anchor: 'case "return":'
-        kind: control
+      - routeOrCommand: Ctrl+K then Inspect task <id>
+        anchor: 'section("Retained worker evidence", d.evidence)'
+        kind: view
 
   - id: F23
     status: unknown
@@ -1089,11 +1098,14 @@ features:
 
   - id: TUI-CMD-marshal-retry
     status: unknown
-    name: Bound owner retry and automatic fresh-session retry for coded interruption
+    name: Bound owner retry, build guidance for returned Manual tasks, and automatic fresh-session retry for coded interruption
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
+      - internal/tui/chat_sentence.go
+      - internal/tui/webboard_composer.go
       - internal/tui/board_retry.go
+      - internal/webboard/page/app.js
       - internal/app/marshal_run_commands.go
       - internal/app/marshal_lifecycle.go
       - internal/app/marshal_execute.go
@@ -1111,6 +1123,9 @@ features:
     web:
       - routeOrCommand: "#work"
         anchor: 'function renderWorkControls('
+        kind: control
+      - routeOrCommand: "#home"
+        anchor: 'id="say-text"'
         kind: control
     tui:
       - routeOrCommand: /marshal retry
@@ -2283,6 +2298,32 @@ features:
         anchor: 'func formatSettingsView('
         kind: view
 
+  - id: hand-in-review-provider
+    status: works
+    name: Choose a hand-in review provider and review tasks concurrently
+    editions: [default, governed]
+    sources:
+      - internal/settingscatalog/catalog.go
+      - internal/app/marshal_review_provider.go
+      - internal/app/marshal_review_concurrency.go
+      - internal/app/marshal_execute.go
+      - internal/app/marshal_manual_run.go
+      - internal/tui/commands_marshal.go
+      - internal/tui/settings_view.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/configuration.md#hand-in-review-provider
+      - docs/how-it-works.md#3-independent-review-reviewing-phase
+    web:
+      - routeOrCommand: "#settings"
+        anchor: '"review-provider": { g: "review"'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal settings review-provider
+        anchor: 'case "review-provider":'
+        kind: control
+
   - id: cross-review-required
     status: unknown
     name: Independent cross-review requirement policy
@@ -2454,7 +2495,8 @@ features:
       - internal/tui/chat_sentence.go
       - internal/app/marshal_long_step.go
       - internal/app/marshal_run_commands.go
-      - internal/store/deferred_owner_orders_extreme.go
+      - internal/store/deferred_owner_orders.go
+      - internal/tui/deferred_owner.go
       - internal/tui/deferred_owner_extreme.go
       - internal/tui/board_visual.go
       - internal/tui/webboard_manual.go
@@ -2480,6 +2522,34 @@ features:
     tui:
       - routeOrCommand: F11
         anchor: 'const manualOrderStage = "order"'
+        kind: control
+
+  - id: manual-board-commands-during-review
+    status: partial
+    name: Manual Board commands show which task review they wait for and survive a restart
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_long_step.go
+      - internal/app/marshal_manual_run.go
+      - internal/app/marshal_lifecycle.go
+      - internal/store/deferred_owner_orders.go
+      - internal/tui/board_manual_commands.go
+      - internal/tui/deferred_owner.go
+      - internal/tui/board_home.go
+      - internal/tui/chat_sentence.go
+      - internal/webboard/page/index.html
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/board-and-keys.md#manual-planning-controls
+      - docs/how-it-works.md#manual-planning
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'id="home-command-waits"'
+        kind: view
+    tui:
+      - routeOrCommand: /marshal merge
+        anchor: ' waits for the review of '
         kind: control
 
   - id: manual-chat-freedom
@@ -2672,7 +2742,7 @@ features:
 
   - id: manual-rebuild
     status: works
-    name: Rebuild a task with its prior hand-in and explicitly start from scratch
+    name: Rebuild with prior work, stage resolved conflicts at hand-in, or start from scratch
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
@@ -2680,16 +2750,27 @@ features:
       - internal/tui/webboard_manual.go
       - internal/webboard/page/app.js
       - internal/app/marshal_manual_rebuild.go
+      - internal/app/marshal_manual_kept_work.go
       - internal/app/marshal_lifecycle.go
+      - internal/app/handin_identity.go
+      - internal/marshal/driver/driver.go
+      - internal/execution/worktree.go
+      - internal/worktree/conflicts.go
       - internal/worktree/replay.go
     tests: []
     docs:
       - docs/how-it-works.md#rebuilding-a-task
     web:
       - routeOrCommand: "#work"
+        anchor: 'The worker brief lists any conflicted files, and hand-in stages resolved files.'
+        kind: control
+      - routeOrCommand: "#work"
         anchor: '"Build " + c.taskId + " from scratch"'
         kind: control
     tui:
+      - routeOrCommand: /marshal build <task>
+        anchor: 'Hand-in stages resolved conflicts.'
+        kind: view
       - routeOrCommand: /marshal build <task> --from-scratch
         anchor: 'Add to build to start fresh'
         kind: control

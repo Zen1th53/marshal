@@ -117,7 +117,7 @@ func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, tas
 	if i < 0 {
 		return errors.New("collected task is missing")
 	}
-	if run.Tasks[i].State != marshal.HandedIn || run.State == marshal.AwaitingUser {
+	if run.Tasks[i].State != marshal.HandedIn || run.State == marshal.AwaitingUser || run.CommandFence != "" {
 		return nil
 	}
 	return s.reviewAutomatically(ctx, runID, taskID, zeroMarshalCharge(), observe)

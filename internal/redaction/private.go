@@ -49,7 +49,7 @@ func private(text string, depth int) string {
 func privateJSON(line string, depth int) string {
 	var b strings.Builder
 	var stack []byte // open containers; the value after a flag is masked only in '['
-	pending := false // the previous array element was a sensitive flag
+	pending := false // the next value belongs to a sensitive key or flag
 	for i := 0; i < len(line); {
 		if line[i] != '"' {
 			switch c := line[i]; c {
@@ -60,7 +60,7 @@ func privateJSON(line string, depth int) string {
 					stack = stack[:len(stack)-1]
 				}
 			}
-			if !isSpace(line[i]) && line[i] != ',' {
+			if !isSpace(line[i]) && line[i] != ',' && line[i] != ':' {
 				pending = false
 			}
 			b.WriteByte(line[i])
@@ -83,13 +83,14 @@ func privateJSON(line string, depth int) string {
 			continue
 		}
 		inArray := len(stack) > 0 && stack[len(stack)-1] == '['
+		isKey := strings.HasPrefix(strings.TrimLeft(line[j:], " \t\r\n"), ":")
 		var m string
-		if inArray && pending && dec != "" && !strings.HasPrefix(dec, "--") {
+		if pending && !isKey && (!inArray || !strings.HasPrefix(dec, "--")) {
 			m = maskedValue(dec)
 		} else {
 			m = private(dec, depth+1)
 		}
-		pending = inArray && isSensitiveFlag(dec)
+		pending = inArray && isSensitiveFlag(dec) || isKey && keyNamePattern.MatchString(dec)
 		if m == dec {
 			b.WriteString(lit)
 			continue
@@ -111,6 +112,9 @@ func isSensitiveFlag(s string) bool {
 }
 
 func maskBlock(block string) string {
+	// Scrub URL credentials before the email matcher can mask their host
+	// and leave the credential prefix behind.
+	block = RedactAll(block)
 	if home, _ := os.UserHomeDir(); strings.TrimRight(home, "/") != "" {
 		home = strings.TrimRight(home, "/")
 		block = maskExactHome(block, home)
@@ -128,7 +132,7 @@ func maskBlock(block string) string {
 	block = privateHomeEsc.ReplaceAllStringFunc(block, homeRepl)
 	block = privateHome.ReplaceAllStringFunc(block, homeRepl)
 	block = privateEmail.ReplaceAllString(block, "<email>")
-	return RedactAll(block)
+	return block
 }
 
 func maskExactHome(s, home string) string {

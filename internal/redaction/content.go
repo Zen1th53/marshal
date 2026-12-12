@@ -8,6 +8,12 @@ import (
 	"github.com/Zen1th53/marshal/internal/auth"
 )
 
+const secretAssignmentNames = `api[_-]?key|secret|token|password|passwd|access[_-]?token|refresh[_-]?token|client[_-]?secret|authorization|auth[_-]?token|private[_-]?key|aws_secret_access_key|aws_access_key_id|oauth_token|github_token|openai_api_key|secret_key|secret_access_key|api_token|credential|credentials|app_secret|master_key|private_token|deploy_token`
+
+// Prefer a complete quoted value. Keep the unquoted form for logs that cut off
+// a value or leave off its closing quote.
+const secretAssignmentValue = `("(?:[^"\\\r\n]|\\[^\r\n])+"|'[^'\r\n]+'|["']?[^"'\s]+)`
+
 var (
 	boardLinkPattern   = regexp.MustCompile(`\?t=[A-Za-z0-9_-]{43,}`)
 	bearerPattern      = regexp.MustCompile(`(?i)\bBearer\s+[a-zA-Z0-9_\-\.=]{10,}`)
@@ -20,11 +26,11 @@ var (
 	// redactPrivateKeyBlocks.
 	privateKeyEndPattern  = regexp.MustCompile(`(?i)-----END(?: [A-Z0-9_-]+)? PRIVATE KEY-----`)
 	privateKeyTailPattern = regexp.MustCompile(`\A(?:(?:\s|\\[nr])*[A-Za-z0-9+/=]{16,})*`)
-	passwordPattern       = regexp.MustCompile(`(?i)(?:^|[^a-zA-Z0-9_-])(?:password|passwd)\s*[:=]\s*["']?([^"'\s]+)["']?`)
+	passwordPattern       = regexp.MustCompile(`(?i)(?:^|[^a-zA-Z0-9_-])(?:password|passwd)\s*[:=]\s*` + secretAssignmentValue)
 	netrcPattern          = regexp.MustCompile(`(?i)\b(?:machine\s+\S+|default)[\s\S]{0,100}?\bpassword\s+\S+`)
 	credentialFilePattern = regexp.MustCompile(`(?i)(\[(?:default|[a-zA-Z0-9_.-]+)\][\s\S]{0,200}?(?:aws_access_key_id|aws_secret_access_key)\s*=|\baws_secret_access_key\s*=\s*\S+|\boauth_token:\s*["']?[a-zA-Z0-9_]{16,}|\bhttps?:\/\/[^:\s]+:[^@\s]+@)`)
 	googleApiKeyPattern   = regexp.MustCompile(`(?i)\bAIza[0-9A-Za-z\-_]{35}\b`)
-	dbConnStringPattern   = regexp.MustCompile(`(?i)(?:postgres|postgresql|mysql|mongodb|redis|amqp|couchdb):\/\/[^:]+:[^@]+@`)
+	dbConnStringPattern   = regexp.MustCompile(`(?i)(?:postgres|postgresql|mysql|mongodb|redis|amqp|couchdb):\/\/[^:/@\s]+:[^/@\s]+@`)
 	jwtPattern            = regexp.MustCompile(`\beyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\b`)
 	authorizationPattern  = regexp.MustCompile(`(?i)\bauthorization\s*:\s*(?:bearer|basic)\s+[^\s,;]{8,}`)
 	sessionCookiePattern  = regexp.MustCompile(`(?i)\b(?:cookie|set-cookie)\s*:\s*[^\r\n]{8,}`)
@@ -34,7 +40,8 @@ var (
 	// observed "password=hunter2" reaching the store unredacted. One character
 	// is enough to match, while an empty value is left alone so ordinary prose
 	// such as "token: " is not mangled.
-	keyPattern        = regexp.MustCompile(`(?i)(?:^|[^a-zA-Z0-9_-])(api[_-]?key|secret|token|password|passwd|access[_-]?token|refresh[_-]?token|client[_-]?secret|authorization|auth[_-]?token|private[_-]?key|aws_secret_access_key|aws_access_key_id|oauth_token|github_token|openai_api_key|secret_key|secret_access_key|api_token|credential|credentials|app_secret|master_key|private_token|deploy_token)\s*[:=]\s*["']?([^"'\s]+)["']?`)
+	keyPattern        = regexp.MustCompile(`(?i)(?:^|[^a-zA-Z0-9_-])(` + secretAssignmentNames + `)\s*[:=]\s*` + secretAssignmentValue)
+	keyNamePattern    = regexp.MustCompile(`(?i)^(?:` + secretAssignmentNames + `)$`)
 	genericKeyPattern = regexp.MustCompile(`(?i)\b((?:[a-zA-Z0-9]+[_-])*(?:secret|token|key|credential|passwd|password|auth)(?:[_-][a-zA-Z0-9]+)*)\s*[:=]\s*["']?([a-zA-Z0-9_\-\.\/+=]{16,})["']?`)
 )
 
@@ -282,7 +289,7 @@ func RedactAll(input string) string {
 			idx := p.FindStringSubmatchIndex(m)
 			// A value that starts like Marker is a marker already placed: matching
 			// it again would append to it on every pass.
-			if len(idx) <= 2*value+1 || idx[2*value] < 0 || strings.HasPrefix(m[idx[2*value]:], "[REDACTED") || (keep != nil && keep(p.FindStringSubmatch(m))) {
+			if len(idx) <= 2*value+1 || idx[2*value] < 0 || strings.HasPrefix(strings.TrimLeft(m[idx[2*value]:], `"'`), "[REDACTED") || (keep != nil && keep(p.FindStringSubmatch(m))) {
 				return m
 			}
 			// Drop the separator too: "key: <Marker>" would read as a new

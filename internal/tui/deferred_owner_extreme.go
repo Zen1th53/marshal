@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -186,6 +184,9 @@ func (w *Workspace) saveDeferredOwnerOrder(ctx context.Context, p manualChatProp
 	step := busyStep
 	if step == "" {
 		step = bare.RunLongStep(runID)
+		if step == "review" && p.Action == "stage" && deferrableBoardStage(p.Stage) && !app.IsMarshalChatOrder(ctx) {
+			return "", false
+		}
 	}
 	waits := ""
 	if step != "" {
@@ -289,178 +290,11 @@ func (w *Workspace) savedReplyFor(ctx context.Context, p manualChatProposal, raw
 	return reply, true
 }
 
-var deferredOwnerRunLocks sync.Map
-
-// kickDeferredOwnerOrders applies, in the background and in order, what was
-// saved for the run once its running step reaches a safe point.
-func (w *Workspace) kickDeferredOwnerOrders(runID string) {
-	if w.store == nil || w.projectID == "" || w.runtime == nil || runID == "" {
-		return
-	}
-	w.startBackground(context.Background(), func(ctx context.Context) { w.drainDeferredOwnerOrders(ctx, runID) })
-}
-
-func (w *Workspace) drainDeferredOwnerOrders(ctx context.Context, runID string) {
-	// Before anything is claimed in this process, what an earlier process left
-	// claimed or running is settled, so a claim made here is never mistaken
-	// for a leftover.
-	w.recoverDeferredOwnerOrdersOnce(ctx)
-	v, _ := deferredOwnerRunLocks.LoadOrStore(w.projectID+"\x00"+runID, &sync.Mutex{})
-	mu := v.(*sync.Mutex)
-	mu.Lock()
-	defer mu.Unlock()
-	bare := w.runtime.Marshal()
-	for bare != nil && ctx.Err() == nil {
-		if err := bare.WaitManualSafePoint(ctx, runID); err != nil {
-			return
-		}
-		o, found, err := w.store.ClaimDeferredOwnerOrder(ctx, w.projectID, runID)
-		if err != nil {
-			w.logTUIError("apply a saved Manual chat order", err)
-			return
-		}
-		if !found {
-			return
-		}
-		if _, _, _, _, err := w.marshalActive(ctx); err != nil && !strings.HasPrefix(err.Error(), "No Marshal run yet") {
-			// The Marshal's session cannot be read just now (start-up, a busy
-			// store): the order changed nothing, so it waits in its place for
-			// the next drain instead of being refused.
-			w.logTUIError("apply a saved Manual chat order", err)
-			if rerr := w.store.RequeueDeferredOwnerOrder(context.WithoutCancel(ctx), w.projectID, o.Seq); rerr != nil {
-				w.logTUIError("keep a saved Manual chat order", rerr)
-			}
-			return
-		}
-		if w.applyDeferredOwnerOrder(ctx, o) {
-			// Back in the queue: the next drain or start-up applies it.
-			return
-		}
-	}
-}
-
-// applyDeferredOwnerOrder applies one claimed order. It reports false when the
-// order is finished, true when it went back to the queue (or MARSHAL is
-// stopping), so the drain does not claim it again at once.
-func (w *Workspace) applyDeferredOwnerOrder(ctx context.Context, o store.DeferredOwnerOrder) (requeued bool) {
+func (w *Workspace) deferredChatApply(o store.DeferredOwnerOrder) (func(context.Context) (string, error), error) {
 	var payload manualChatProposal
-	var apply func(context.Context) (string, error)
-	err := proposalmcp.DecodeStrict([]byte(o.Payload), &payload)
-	if err == nil {
-		// The order is applied to the run it was saved for, whatever run is
-		// active now.
-		bindDeferredOrderRun(&payload, o.RunID)
-		apply, err = w.manualChatApply(payload)
+	if err := proposalmcp.DecodeStrict([]byte(o.Payload), &payload); err != nil {
+		return nil, err
 	}
-	var text string
-	// started is savedWaiting until the application really starts (savedStarted)
-	// or its wait to start is withdrawn (savedWithdrawn): one winner, so work
-	// that has started is never withdrawn and a withdrawn order never starts.
-	var started atomic.Int32
-	if err == nil {
-		// The order keeps the chat origin it was given with; the wait for the
-		// run's writer replaces the refusal a busy run would answer. Once the
-		// application holds the writer it is recorded as started: a stop or a
-		// crash before that changed nothing, so the order is simply applied
-		// again.
-		actx := app.WithDeferredOwnerApply(app.WithMarshalChatOrder(context.WithValue(ctx, commandSourceKey{}, commandSourceChat)))
-		actx = app.WithDeferredOwnerRun(actx, o.RunID)
-		actx = context.WithValue(actx, savedOrderStartedKey{}, &started)
-		actx = app.WithDeferredOwnerStarted(actx, func() {
-			if started.CompareAndSwap(savedWaiting, savedStarted) {
-				if serr := w.store.StartDeferredOwnerOrder(context.WithoutCancel(ctx), w.projectID, o.Seq); serr != nil {
-					w.logTUIError("record a saved Manual chat order", serr)
-				}
-			}
-		})
-		text, err = apply(actx)
-	}
-	if ctx.Err() != nil {
-		// MARSHAL is stopping. An order still waiting for the run's writer
-		// changed nothing: it goes back to the queue, in its place, and
-		// applies by itself at the next start. One whose application had
-		// started stays marked running: how far it got is not known, so the
-		// next start tells the owner instead of applying it again.
-		if started.Load() != savedStarted {
-			if rerr := w.store.RequeueDeferredOwnerOrder(context.WithoutCancel(ctx), w.projectID, o.Seq); rerr != nil {
-				w.logTUIError("keep a saved Manual chat order", rerr)
-			}
-		}
-		return true
-	}
-	if errors.Is(err, errSavedOrderNotStarted) && started.Load() == savedWithdrawn {
-		// The wait for its start ran out. The order was never applied and never
-		// refused: it goes back to the queue, in its place, and the next drain
-		// or start-up applies it. What it started waiting for was withdrawn, so
-		// it cannot start a second time behind this one.
-		if rerr := w.store.RequeueDeferredOwnerOrder(context.WithoutCancel(ctx), w.projectID, o.Seq); rerr != nil {
-			w.logTUIError("keep a saved Manual chat order", rerr)
-		}
-		return true
-	}
-	state := "applied"
-	if err != nil {
-		state, text = "refused", manualPlainError(err).Error()
-	} else if started.Load() != savedStarted {
-		// The stage answered without ever starting (an owner's stop, a hand-in
-		// that is already built): nothing was applied, so it is not marked so.
-		state, text = "refused", "it ended before it started: "+strings.TrimSpace(manualOwnerWords(text))
-	}
-	text = RedactContent(strings.TrimSpace(manualOwnerWords(text)), nil)
-	if ferr := w.store.FinishDeferredOwnerOrder(context.WithoutCancel(ctx), w.projectID, o.Seq, state, text); ferr != nil {
-		w.logTUIError("record a saved Manual chat order", ferr)
-	}
-	what := "Your saved " + map[string]string{"edit": "change to " + o.TaskID, "return": "send-back of " + o.TaskID, "build": "build of " + o.TaskID, "order": "order"}[o.Kind]
-	if state == "applied" {
-		w.RecordActivity(what + " was applied after " + app.ManualLongStepWords(o.Command) + " finished: " + text)
-		w.tellMarshal(marshalNotePrefix + what + " was applied: " + text + " Tell the owner; start nothing else unless the owner orders it.")
-		return false
-	}
-	w.RecordActivity(what + " was not applied: " + text)
-	w.tellMarshal(marshalNotePrefix + what + " was not applied: " + text + " Tell the owner this reason; nothing from it was saved.")
-	return false
-}
-
-// resumeDeferredOwnerOrders runs at start: an order that was only claimed when
-// MARSHAL stopped goes back to the queue, an order whose application had
-// started is told to the owner, and what waits is applied now that nothing
-// runs.
-func (w *Workspace) resumeDeferredOwnerOrders() {
-	if w.store == nil || w.projectID == "" || w.runtime == nil {
-		return
-	}
-	w.deferredResume.Do(func() { w.startBackground(context.Background(), w.drainAllDeferredOwnerOrders) })
-}
-
-func (w *Workspace) drainAllDeferredOwnerOrders(ctx context.Context) {
-	w.recoverDeferredOwnerOrdersOnce(ctx)
-	runs, err := w.store.DeferredOwnerOrderRuns(ctx, w.projectID)
-	if err != nil {
-		w.logTUIError("recover saved Manual chat orders", err)
-		return
-	}
-	for _, runID := range runs {
-		w.drainDeferredOwnerOrders(ctx, runID)
-	}
-}
-
-// recoverDeferredOwnerOrdersOnce settles, once per process and before any
-// order is claimed, what a stopped process left behind. An order that was only
-// claimed changed nothing: it is queued again and applied by itself. Only an
-// order whose application had visibly started, and cannot be repeated safely,
-// is told to the owner.
-func (w *Workspace) recoverDeferredOwnerOrdersOnce(ctx context.Context) {
-	w.deferredRecover.Do(func() {
-		_, interrupted, err := w.store.RecoverDeferredOwnerOrders(context.WithoutCancel(ctx), w.projectID)
-		if err != nil {
-			w.logTUIError("recover saved Manual chat orders", err)
-		}
-		for _, o := range interrupted {
-			what := "A saved " + o.Kind
-			if o.TaskID != "" {
-				what += " for " + o.TaskID
-			}
-			w.RecordActivity(what + " was being applied when MARSHAL stopped. Check the run, then give it again if it did not apply.")
-		}
-	})
+	bindDeferredOrderRun(&payload, o.RunID)
+	return w.manualChatApply(payload)
 }

@@ -3,7 +3,6 @@ package execution
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -111,10 +110,8 @@ func handInCommitMessage(taskID, title string) string {
 }
 
 func commitTaskWorktree(ctx context.Context, path, taskID, title string) (string, error) {
-	if unmerged, err := branchworktree.UnmergedPaths(ctx, path); err != nil {
+	if err := branchworktree.CheckHandInConflicts(ctx, path); err != nil {
 		return "", err
-	} else if unmerged {
-		return "", errors.New("resolve and stage unmerged paths before handing in")
 	}
 	git := func(args ...string) (string, error) {
 		cmd, err := hostgit.Command(ctx, path, args...)
@@ -133,7 +130,7 @@ func commitTaskWorktree(ctx context.Context, path, taskID, title string) (string
 	if err != nil {
 		return "", err
 	}
-	if status != "" {
+	if status != "" || branchworktree.PendingMergeHead(ctx, path) != "" {
 		if _, err := git("add", "-A"); err != nil {
 			return "", err
 		}

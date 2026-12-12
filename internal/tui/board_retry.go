@@ -91,7 +91,7 @@ var boardRetry = func(w *Workspace, ctx context.Context, id string) (string, err
 	if err != nil {
 		return "", err
 	}
-	if strings.Contains(answer, "queued (") {
+	if strings.Contains(answer, "queued (") || strings.Contains(answer, " waits for the review of ") {
 		return answer, nil
 	}
 	return retryContinuation(w, id, func() error { _, err := w.marshalResume(ctx); return err })
@@ -101,7 +101,7 @@ var boardRetry = func(w *Workspace, ctx context.Context, id string) (string, err
 // single-in-flight and cancellation rules a typed command gets, and shows a
 // plain answer.
 func (w *Workspace) retryAndContinue(ctx context.Context, id string) {
-	w.runCommandFunc(ctx, "retry "+id, func(ctx context.Context) (string, error) {
+	w.runCommandFunc(ctx, "/marshal retry "+id, func(ctx context.Context) (string, error) {
 		answer, err := boardRetry(w, ctx, id)
 		if err != nil {
 			if _, ok := marshal.RefusalOf(err); ok {

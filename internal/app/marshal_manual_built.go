@@ -23,7 +23,7 @@ func (s *MarshalService) ManualBuiltUnreviewed(ctx context.Context, runID, taskI
 	}
 	attempt := slotAttempt(run.Tasks[i])
 	if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil {
-		if row.Value.Reviewer == s.Reviewer {
+		if s.isPrimaryReview(row.Value) {
 			return "", false
 		}
 	} else if !errors.Is(err, model.ErrNotFound) {

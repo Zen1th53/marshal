@@ -13,7 +13,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/sessionmcp"
 )
 
 // workerFallbackOrder is the provider order a task falls back to when its
@@ -117,32 +116,6 @@ func (r *Runtime) providerLimited(provider string) (string, bool) {
 		return "", false
 	}
 	return providerHealth.Cooling(provider, time.Now())
-}
-
-// roleProviders lists the installed providers a review or verification role
-// may use; in the private edition a recently limited provider is left out
-// while another remains.
-func (r *Runtime) roleProviders() []string {
-	var installed []string
-	for _, provider := range installedMarshalProviders() {
-		// A review or verify turn needs the Marshal MCP server on its CLI.
-		if sessionmcp.MarshalProvider(provider) {
-			installed = append(installed, provider)
-		}
-	}
-	if !providerLimitFallback {
-		return installed
-	}
-	var available []string
-	for _, provider := range installed {
-		if _, limited := r.providerLimited(provider); !limited {
-			available = append(available, provider)
-		}
-	}
-	if len(available) == 0 {
-		return installed
-	}
-	return available
 }
 
 func (r *Runtime) clearProviderLimit(provider string) {
@@ -249,28 +222,46 @@ func (r *Runtime) independentVerifierChoiceExcluding(run marshal.Run, unusable f
 	return available[0], true, nil
 }
 
-// enabledRoleProviders is roleProviders without any provider the owner has
-// disabled in the project's current settings. It reads the settings at each
-// call, so a change takes effect for the next review of the same run.
-func (r *Runtime) enabledRoleProviders(ctx context.Context, s *MarshalService) []string {
-	policy := s.projectSettingsSnapshot(ctx, marshal.DefaultSettings())
-	var out []string
-	var refused []string
-	for _, provider := range r.roleProviders() {
-		if policy.ProviderEnabled(provider) {
-			if _, bad := machineCheckFailure(provider); bad {
-				refused = append(refused, provider)
-				continue
+// reviewSettings fails closed when project settings cannot be read.
+func (s *MarshalService) reviewSettings(ctx context.Context) (marshal.Settings, error) {
+	if s == nil || s.Store == nil || s.ProjectID == "" {
+		return marshal.DefaultSettings(), nil
+	}
+	rec, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
+	return rec.Value, err
+}
+
+func (r *Runtime) reviewProviderHasRoom(provider, modelID string) bool {
+	if _, limited := r.providerLimited(provider); limited {
+		return false
+	}
+	if _, failed := machineCheckFailure(provider); failed {
+		return false
+	}
+	if r == nil {
+		return true
+	}
+	if r.ProviderCheckSnapshot(provider).Auth.Status == AuthStatusNotSignedIn {
+		return false
+	}
+	// Antigravity has separate model-family quotas. Defer the quota
+	// decision until the review has an exact model ID.
+	if provider == "agy" && modelID == "" {
+		return true
+	}
+	if modelID != "" {
+		if quota := r.modelQuotaLeft.Load(); quota != nil {
+			left, known, scoped := (*quota)(provider, modelID)
+			if known || scoped {
+				return !known || left > 0
 			}
-			out = append(out, provider)
 		}
 	}
-	if len(out) == 0 {
-		// Nothing else is left: a refused provider is tried again rather than
-		// leaving the review with no reviewer at all.
-		return refused
+	if quota := r.quotaLeft.Load(); quota != nil {
+		left, known := (*quota)(provider)
+		return !known || left > 0
 	}
-	return out
+	return true
 }
 
 var reviewModelRejection = regexp.MustCompile(`(?i)\b(?:unsupported model|(?:invalid|unsupported)_model|model_(?:not_found|not_supported)|model(?: [^\r\n]{1,100})? (?:not supported|not available|not found|does not exist))\b`)
@@ -317,47 +308,65 @@ func (r *Runtime) reviewProviderFault(provider string, err error) (string, bool)
 	return "", false
 }
 
-// crossReviewFailover runs an independent cross-review turn on the best
-// reviewer provider. When that turn fails for a provider-side reason, in the
-// private edition, the review moves to another provider that is enabled, is
-// not the task's worker's and has not failed yet, and the move is recorded.
-// A turn that returns a review, whatever its verdict, is returned as is; with
-// no eligible alternative the original failure is returned.
-func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, marshalProvider string, task marshal.Task, handin marshal.HandIn, turn func(provider string) (marshal.Review, error)) (marshal.Review, string, error) {
-	tried := []string{handin.Provider}
+// crossReviewFailover routes either hand-in review role. A specific provider
+// is a pin. Automatic selection can move to another eligible provider after
+// a provider-side error, and each attempt gets a fresh session.
+func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, preferredOther string, task marshal.Task, handin marshal.HandIn, turn func(provider string) (marshal.Review, error)) (marshal.Review, string, error) {
+	var tried []string
 	var lastErr error
 	var failedProvider, failureReason string
+	worker := normalizeProvider(handin.Provider)
 	for {
-		provider, err := crossReviewProvider(r.enabledRoleProviders(ctx, s), tried, marshalProvider, task.PlanTaskID)
+		settings, err := s.reviewSettings(ctx)
 		if err != nil {
-			return marshal.Review{}, provider, err
+			return marshal.Review{}, "", err
 		}
-		if lastErr != nil {
-			if slices.Contains(tried, provider) {
-				return marshal.Review{}, provider, fmt.Errorf("%w; no other reviewer provider is eligible for task %s", lastErr, task.PlanTaskID)
+		pin := settings.EffectiveReviewProvider()
+		var eligible []string
+		for _, provider := range []string{"codex", "claude", "agy", "opencode"} {
+			if !settings.ProviderEnabled(provider) || pin != "any" && pin != provider || slices.Contains(tried, provider) ||
+				lastErr != nil && provider == worker || !r.reviewProviderHasRoom(provider, "") {
+				continue
 			}
-			if s != nil {
-				s.noteReviewMoved(task.PlanTaskID, providerHealthKey(failedProvider), ProviderDisplayName(provider), failureReason)
+			if _, err := exec.LookPath(provider); err == nil {
+				eligible = append(eligible, provider)
 			}
-			if r.store != nil {
+		}
+		if len(eligible) == 0 {
+			if lastErr != nil {
+				return marshal.Review{}, failedProvider, fmt.Errorf("%w; no other reviewer provider is eligible for task %s", lastErr, task.PlanTaskID)
+			}
+			return marshal.Review{}, "", fmt.Errorf("review-provider %s: no enabled and available provider with room to review task %s", pin, task.PlanTaskID)
+		}
+		provider, _ := crossReviewProvider(eligible, []string{worker}, preferredOther, task.PlanTaskID)
+		if lastErr != nil && s != nil {
+			s.noteReviewMoved(task.PlanTaskID, providerHealthKey(failedProvider), ProviderDisplayName(provider), failureReason)
+			if s.Store != nil {
 				if id, idErr := model.NewID("EVENT-"); idErr == nil {
-					_, _ = r.store.Append(ctx, events.Event{ID: id, Type: events.EventTypePolicyAllowed, Subject: "marshal-runtime", At: time.Now().UTC(), Data: map[string]any{
-						"decision": "cross-review moved off an unavailable provider", "role": "cross-review", "task": task.PlanTaskID, "from": failedProvider, "reason": failureReason,
+					_, _ = s.Store.Append(ctx, events.Event{ID: id, Type: events.EventTypePolicyAllowed, Subject: "marshal-runtime", At: time.Now().UTC(), Data: map[string]any{
+						"decision": "review moved off an unavailable provider", "role": "review", "task": task.PlanTaskID, "from": failedProvider, "to": provider, "reason": failureReason,
 						"decided_by": "marshal-runtime", "source": "marshal",
 					}})
 				}
 			}
 		}
 		review, err := turn(provider)
-		if err == nil && r != nil {
-			r.noteProviderSessionSucceeded(provider)
-		}
-		if err == nil || !providerLimitFallback || r == nil || ctx.Err() != nil || slices.Contains(tried, provider) {
-			return review, provider, err
+		if err == nil {
+			if r != nil {
+				r.noteProviderSessionSucceeded(provider)
+			}
+			return review, provider, nil
 		}
 		reason, machine, fault := r.checkerFault(provider, err)
-		if fault && machine {
+		if machine {
 			noteMachineCheckFailure(provider, reason)
+		}
+		unavailable := errors.Is(err, model.ErrUnavailable)
+		if pin != "any" || ctx.Err() != nil || !providerLimitFallback && !unavailable {
+			return review, provider, err
+		}
+		if unavailable {
+			reason, fault = err.Error(), true
 		}
 		if !fault {
 			return review, provider, err

@@ -561,3 +561,19 @@ func HideMarshalProtocol(input string) string {
 	}
 	return input
 }
+
+// RedactMarshalProtocolExcerpts hides the protocol wording recognized by
+// ContainsMarshalProtocol while keeping the surrounding retained evidence.
+func RedactMarshalProtocolExcerpts(input string) string {
+	if !ContainsMarshalProtocol(input) {
+		return input
+	}
+	const marker = "[REDACTED protocol]"
+	if protocol, err := MarshalProtocol(); err == nil {
+		input = strings.ReplaceAll(input, strings.TrimSuffix(protocol, "\n"), marker)
+	}
+	for _, line := range marshalProtocolLines {
+		input = strings.ReplaceAll(input, line, marker)
+	}
+	return strings.ReplaceAll(input, "MARSHAL PROTOCOL", marker)
+}

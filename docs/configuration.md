@@ -68,6 +68,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | Setting | Choices or units | Default | Applies | Notes |
 |---|---|---|---|---|
 | `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
+| `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks an enabled provider with room. OpenCode uses free Zen models. Antigravity can use its Gemini or Claude models. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal` | next run | Approved and running settings keep their snapshot. |
 | `control` | free, strict | `free` | next run | Approved and running settings keep their snapshot. |
@@ -77,10 +78,10 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `rework-limit` | attempts | `2` | next run | Approved and running settings keep their snapshot. Zero allows no rework attempts. |
 | `worker-stall-minutes` | minutes | `15` | next run | Approved and running settings keep their snapshot. Zero or off disables the stall watchdog while keeping observation signals; blank restores 15 minutes. |
 | `manual-build-minutes` | minutes | `60` | next build | Time one Manual build may take before its worker is stopped (1 to 1440 minutes). The unfinished work stays in the task's worktree and the next build continues from it. Reviews, merges and checks keep their own limit (MARSHAL_ROLE_TURN_TIMEOUT). |
-| `codex-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
-| `claude-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
-| `agy-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
-| `opencode-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
+| `codex-enabled` | on, off | `on` | next admission | Controls worker and hand-in review eligibility for this provider. Changes apply when new work starts. |
+| `claude-enabled` | on, off | `on` | next admission | Controls worker and hand-in review eligibility for this provider. Changes apply when new work starts. |
+| `agy-enabled` | on, off | `on` | next admission | Controls worker and hand-in review eligibility for this provider. Changes apply when new work starts. |
+| `opencode-enabled` | on, off | `on` | next admission | Controls worker and hand-in review eligibility for this provider. Changes apply when new work starts. |
 | `marshal-model` | text | `provider default` | next Marshal chat start | The model the Marshal chat (the planner) is started with, for the provider that is the Marshal; not the workers' model. Set it on the Board (/marshal settings marshal-model <value>, or m), where it is checked against what that provider offers; default returns to the provider's own. A running chat keeps what it started with. |
 | `marshal-effort` | text | `provider default` | next Marshal chat start | The effort the Marshal chat (the planner) is started with, for the provider that is the Marshal; not the workers' effort. Set it on the Board (/marshal settings marshal-effort <value>, or m), where it is checked against what that provider offers; default returns to the provider's own. A running chat keeps what it started with. |
 | `codex-limit` | workers | `4` | next run | Approved and running settings keep their snapshot. |
@@ -114,6 +115,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | Setting | Choices or units | Default | Applies | Notes |
 |---|---|---|---|---|
 | `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
+| `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks an enabled provider with room. OpenCode uses free Zen models. Antigravity can use its Gemini or Claude models. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal-then-user` | next run | Approved and running settings keep their snapshot. |
 | `control` | free, strict | `free` | next run | Approved and running settings keep their snapshot. |
@@ -123,10 +125,10 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `rework-limit` | attempts | `2` | next run | Approved and running settings keep their snapshot. Zero allows no rework attempts. |
 | `worker-stall-minutes` | minutes | `none` | this build | Locked: not used in this edition. Approved and running settings keep their snapshot. |
 | `manual-build-minutes` | minutes | `60` | next build | Time one Manual build may take before its worker is stopped (1 to 1440 minutes). The unfinished work stays in the task's worktree for you to look at; the next build starts afresh in a new worktree. Reviews, merges and checks keep their own limit (MARSHAL_ROLE_TURN_TIMEOUT). |
-| `codex-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
-| `claude-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
-| `agy-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
-| `opencode-enabled` | on, off | `not available` | this build | Locked: not available in this edition. Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
+| `codex-enabled` | on, off | `on` | next admission | Controls worker and hand-in review eligibility for this provider. Changes apply when new work starts. |
+| `claude-enabled` | on, off | `on` | next admission | Controls worker and hand-in review eligibility for this provider. Changes apply when new work starts. |
+| `agy-enabled` | on, off | `on` | next admission | Controls worker and hand-in review eligibility for this provider. Changes apply when new work starts. |
+| `opencode-enabled` | on, off | `on` | next hand-in review | Allow OpenCode hand-in reviews on free Zen models in this edition. |
 | `marshal-model` | text | `provider default` | next Marshal chat start | The model the Marshal chat (the planner) is started with, for the provider that is the Marshal; not the workers' model. Set it on the Board (/marshal settings marshal-model <value>, or m), where it is checked against what that provider offers; default returns to the provider's own. A running chat keeps what it started with. |
 | `marshal-effort` | text | `provider default` | next Marshal chat start | The effort the Marshal chat (the planner) is started with, for the provider that is the Marshal; not the workers' effort. Set it on the Board (/marshal settings marshal-effort <value>, or m), where it is checked against what that provider offers; default returns to the provider's own. A running chat keeps what it started with. |
 | `codex-limit` | workers | `4` | this build | Locked: not configurable in this edition. Fixed worker limit. |
@@ -255,6 +257,18 @@ marshal --json memory list
 | `MARSHAL_OPENCODE_MODEL` | The model Marshal uses for OpenCode, including its harness verification, the Marshal chat and OpenCode sessions opened from the Board, when no model was chosen with `/model select opencode`. It reaches the Board started by `marshal`. |
 | `MARSHAL_CODEX_TRUST_PROFILE` | Default edition: `off` stops Marshal from adding its trust profile to Codex launches. |
 | `BOARD_TRUECOLOR` | `1` draws the Board in 24-bit colour, as `COLORTERM=truecolor` or `24bit` does, for a terminal that takes 24-bit colour but does not set `COLORTERM`. |
+
+### Hand-in review provider
+
+In Web Board **Settings → Review and checks → Review provider**, choose
+`any`, `codex`, `claude`, `opencode`, or `agy`. In the terminal, use
+`/marshal settings review-provider <any|codex|claude|opencode|agy>`.
+The default, `any`, chooses an enabled, available provider with room. A pinned
+provider is required for both review turns when cross-review is enabled, with
+a fresh session for each turn. If that provider is unavailable, the review
+needs it to recover or an owner setting change. Provider switches apply to
+new turns in an open run. OpenCode reviews use free Zen models and
+Antigravity reviews can use its Gemini or Claude models.
 
 ### Final-check provider
 
