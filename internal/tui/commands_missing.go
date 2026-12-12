@@ -115,4 +115,3 @@ func (h *CommandHandler) handleApproval(ctx context.Context, args []string) (str
 		return "Usage: /approval [inspect|diff] <approval_id>", nil
 	}
 }
-

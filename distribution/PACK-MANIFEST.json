@@ -16546,8 +16546,8 @@
     },
     {
       "path": "internal/tui/commands_missing.go",
-      "sha256": "018eb504fe0132255689576068faf9afd16bab46d0279244e5a7e4a930c7b48f",
-      "bytes": 3933
+      "sha256": "46f1dac256a90190a1812879509a97d94d908354dbd7d4c66a63ab8e1454a81b",
+      "bytes": 3932
     },
     {
       "path": "internal/tui/commands_opencode.go",
