@@ -1268,6 +1268,9 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			who += " " + account
 		}
 		heading := []string{"", strings.Trim(who+" "+l.Model, " "), string(l.State), l.Reason}
+		if l.Provider == "codex" && l.Stale {
+			heading = append(heading, v.fg("dim", "stale"))
+		}
 		if l.Provider == "agy" && len(rows) > 1 {
 			// Several families and dates won't fit side by side on a terminal row.
 			out = append(out, v.labelItems("limits", heading[1:]))

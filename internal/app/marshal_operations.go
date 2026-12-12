@@ -355,7 +355,7 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 		// operation, current proof and current authority. The checkpoint and
 		// receipt stay as audit evidence.
 		run.Pause.ResumeState = marshal.Verifying
-		run.Pause.Resolutions = []string{"press Enter to verify and deliver again"}
+		run.Pause.Resolutions = []string{"press y and confirm with Enter to verify and deliver again"}
 		op.Event.Data["close_outcome"] = "unapplied"
 		op.Event.Data["unapplied_operation_id"] = op.ID
 		op.Event.Data["cause"] = "interrupted before the target moved"

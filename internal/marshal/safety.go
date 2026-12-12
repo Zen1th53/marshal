@@ -11,7 +11,7 @@ func SafetyPauseReason(code string) string {
 	case CodeVerificationTimeout:
 		return "Repository verification reached its time limit."
 	case CodeBudget:
-		return "This run was paused by an older version. Continue it or stop it."
+		return "This run was paused by an older version and needs your decision."
 	case CodeSafetyProviderLimit:
 		return "No eligible provider has capacity to continue this task."
 	case CodeEscalated:
@@ -35,5 +35,5 @@ func (p *Pause) DisplayReason() string {
 	if p.SafetyDecision() {
 		return SafetyPauseReason(p.Code)
 	}
-	return p.Reason
+	return PauseRecoveryText(p.Reason)
 }

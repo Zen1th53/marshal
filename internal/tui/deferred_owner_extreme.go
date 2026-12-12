@@ -100,7 +100,7 @@ func (w *Workspace) manualChatApply(payload manualChatProposal) (func(context.Co
 }
 
 // deferrableChatOrder says whether the request is one MARSHAL saves while a
-// review, merge or check runs, and for what. Only a note, a rebuild or
+// Manual step runs, and for what. Only a note, a rebuild or
 // send-back and a new task are: they change what the next build is told or add
 // work. A merge, delivery, acceptance, drop, reassignment, stop or close never
 // waits in this queue; a saved order never does any of them.
@@ -154,11 +154,10 @@ func (w *Workspace) ownerOrderRun(ctx context.Context, task string) string {
 }
 
 // saveDeferredOwnerOrder saves the request, durably and behind the ones
-// already saved, when a review, merge or check runs on its run (or earlier
-// saved ones still wait to be applied, so the order given is the order kept).
-// busy says the command was seen running by the apply itself. It reports the
-// reply and true when the request was saved; the caller then applies nothing.
-func (w *Workspace) saveDeferredOwnerOrder(ctx context.Context, p manualChatProposal, raw []byte, busy bool) (string, bool) {
+// already saved, when a step runs on its run or earlier saved orders wait.
+// runID and busyStep carry a step seen during admission if it raced the
+// initial read. In that case use the run admission already selected.
+func (w *Workspace) saveDeferredOwnerOrder(ctx context.Context, p manualChatProposal, raw []byte, runID, busyStep string) (string, bool) {
 	if app.DeferredOwnerApply(ctx) || w.store == nil || w.projectID == "" || w.runtime == nil || (w.executionClient != nil && w.executionHost == nil) {
 		return "", false
 	}
@@ -170,30 +169,29 @@ func (w *Workspace) saveDeferredOwnerOrder(ctx context.Context, p manualChatProp
 	if bare == nil {
 		return "", false
 	}
-	var runID string
-	if kind == "order" {
-		// A new task joins the open run of the goal, so that is the run whose
-		// running command it waits for and the run it is bound to.
-		var err error
-		if runID, err = w.runtime.ManualGoalRunID(ctx, bare); err != nil {
-			return "", false
+	if runID == "" {
+		if kind == "order" {
+			// A new task waits on the open run of the goal it joins.
+			var err error
+			if runID, err = w.runtime.ManualGoalRunID(ctx, bare); err != nil {
+				return "", false
+			}
+		} else {
+			runID = w.ownerOrderRun(ctx, task)
 		}
-	} else {
-		runID = w.ownerOrderRun(ctx, task)
 	}
 	if runID == "" {
 		return "", false
 	}
-	step := bare.RunLongStep(runID)
-	waits := app.ManualLongStepWords(step)
+	step := busyStep
 	if step == "" {
-		if !busy {
-			pending, err := w.store.PendingDeferredOwnerOrders(ctx, w.projectID, runID)
-			if err != nil || pending == 0 {
-				return "", false
-			}
-			waits = ""
-		}
+		step = bare.RunLongStep(runID)
+	}
+	waits := ""
+	if step != "" {
+		waits = app.ManualLongStepWords(step)
+	} else if pending, err := w.store.PendingDeferredOwnerOrders(ctx, w.projectID, runID); err != nil || pending == 0 {
+		return "", false
 	}
 	if _, err := w.store.QueueDeferredOwnerOrder(ctx, w.projectID, store.DeferredOwnerOrder{RunID: runID, Kind: kind, TaskID: task, Payload: string(raw), Command: step}); err != nil {
 		w.logTUIError("save a Manual chat order for later", err)
@@ -233,7 +231,7 @@ func deferredSavedText(kind, task, waits string) string {
 // saveTypedOwnerEdit is saveDeferredOwnerOrder for a note, file, criteria or
 // check change given as a typed command or sentence (in the chat or on the
 // Board) rather than as the Marshal's request: the same saved order.
-func (w *Workspace) saveTypedOwnerEdit(ctx context.Context, task string, edit app.ManualTaskEdit, busy bool) (string, bool) {
+func (w *Workspace) saveTypedOwnerEdit(ctx context.Context, task string, edit app.ManualTaskEdit, busyStep string) (string, bool) {
 	p := manualChatProposal{Action: "stage", Stage: "edit", TaskID: task, Value: edit.Note}
 	p.Instructions, p.Check, p.Title = edit.Instructions, edit.Check, edit.Title
 	p.Files = append(p.Files, edit.AddFiles...)
@@ -256,27 +254,31 @@ func (w *Workspace) saveTypedOwnerEdit(ctx context.Context, task string, edit ap
 	if err != nil {
 		return "", false
 	}
-	return w.savedReplyFor(ctx, p, raw, busy)
+	return w.savedReplyFor(ctx, p, raw, busyStep)
 }
 
-// saveTypedOwnerBuild is the same for a build or rebuild typed or said in the
-// chat while a review, merge or check runs. A typed or Web build is always the
-// owner's own order to build now, so the saved order keeps value "again": the
-// replay then rebuilds a task whose hand-in already exists, as the typed
-// command does, instead of answering "already built" and ending as applied.
-func (w *Workspace) saveTypedOwnerBuild(ctx context.Context, task, stage string, busy bool) (string, bool) {
-	p := manualChatProposal{Action: "stage", Stage: stage, TaskID: task, Value: "again"}
+// saveTypedOwnerBuild preserves the typed or Web rebuild's options on replay.
+func (w *Workspace) saveTypedOwnerBuild(ctx context.Context, task, stage string, busyStep string) (string, bool) {
+	value := "again"
+	if stage == "build.from-scratch" {
+		stage, value = "build", "from scratch"
+	}
+	p := manualChatProposal{Action: "stage", Stage: stage, TaskID: task, Value: value}
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return "", false
 	}
-	return w.savedReplyFor(ctx, p, raw, busy)
+	return w.savedReplyFor(ctx, p, raw, busyStep)
 }
 
 // savedReplyFor saves the request and words the reply for who asked: the note
 // for the Marshal alone stays only when the Marshal's own order was saved.
-func (w *Workspace) savedReplyFor(ctx context.Context, p manualChatProposal, raw []byte, busy bool) (string, bool) {
-	reply, ok := w.saveDeferredOwnerOrder(ctx, p, raw, busy)
+func (w *Workspace) savedReplyFor(ctx context.Context, p manualChatProposal, raw []byte, busyStep string) (string, bool) {
+	runID, _, qualified := strings.Cut(p.TaskID, "/")
+	if !qualified {
+		runID = ""
+	}
+	reply, ok := w.saveDeferredOwnerOrder(ctx, p, raw, runID, busyStep)
 	if !ok {
 		return "", false
 	}
@@ -290,9 +292,7 @@ func (w *Workspace) savedReplyFor(ctx context.Context, p manualChatProposal, raw
 var deferredOwnerRunLocks sync.Map
 
 // kickDeferredOwnerOrders applies, in the background and in order, what was
-// saved for the run, as soon as no review, merge or check runs on it. Every
-// finishing command kicks it, so an order saved behind one is never waiting
-// for a retry.
+// saved for the run once its running step reaches a safe point.
 func (w *Workspace) kickDeferredOwnerOrders(runID string) {
 	if w.store == nil || w.projectID == "" || w.runtime == nil || runID == "" {
 		return
@@ -311,8 +311,7 @@ func (w *Workspace) drainDeferredOwnerOrders(ctx context.Context, runID string) 
 	defer mu.Unlock()
 	bare := w.runtime.Marshal()
 	for bare != nil && ctx.Err() == nil {
-		if bare.RunLongStep(runID) != "" {
-			// The command that holds the run kicks this again when it ends.
+		if err := bare.WaitManualSafePoint(ctx, runID); err != nil {
 			return
 		}
 		o, found, err := w.store.ClaimDeferredOwnerOrder(ctx, w.projectID, runID)

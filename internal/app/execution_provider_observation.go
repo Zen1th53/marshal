@@ -1,19 +1,54 @@
-//go:build !governed
-
 package app
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
+const providerObservationRecordPrefix = "process05 provider-observation "
+const providerObservationRecordSuffix = execution.ProviderObservationRecordSuffix
+
+func decodeProviderObservationRecord(record marshal.CommandRecord) (*execution.ProviderObservation, []byte, error) {
+	if record.ExitCode != 0 || len(record.Output) > 4096+len(providerObservationRecordSuffix) || !strings.HasSuffix(record.Output, providerObservationRecordSuffix) {
+		return nil, nil, errors.New("runtime provider observation record malformed or oversized")
+	}
+	raw := []byte(strings.TrimSuffix(record.Output, providerObservationRecordSuffix))
+	var observed execution.ProviderObservation
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&observed); err != nil {
+		return nil, nil, err
+	}
+	if err := execution.ValidateProviderObservation(&observed); err != nil {
+		return nil, nil, err
+	}
+	canonical, err := json.Marshal(&observed)
+	// The runtime encoder emits this exact canonical form. Strict equality also
+	// refuses duplicate fields, trailing JSON, noncanonical aliases and unknowns.
+	if err != nil || !bytes.Equal(canonical, raw) {
+		return nil, nil, errors.New("runtime provider observation is not canonical typed JSON")
+	}
+	return &observed, canonical, nil
+}
+
 func process05ProviderObservation(task execution.TaskExecution, result adapter.Result, native *execution.NativeTurnBinding, basis string) *execution.ProviderObservation {
-	o := &execution.ProviderObservation{Provider: result.Adapter, Model: result.Model, RunID: task.RunID, TaskID: task.TaskID, CanonicalTaskID: task.CanonicalTaskID, Attempt: task.Attempts, AttemptBasis: "execution_engine_admission", SessionID: result.SessionID, TimingBasis: basis, CLIEvents: process05CLIEventCounts(result),
-		Usage: execution.ProviderUsage{Reported: result.Usage.Reported, PromptTokens: copyProviderValue(result.Usage.PromptTokens), CompletionTokens: copyProviderValue(result.Usage.CompletionTokens), TotalTokens: copyProviderValue(result.Usage.TotalTokens), CostUSD: copyProviderValue(result.Usage.CostUSD), ModelCalls: result.Usage.ModelCalls, DurationMs: result.Usage.DurationMs}}
+	if !isExtremeBuild && result.StartEffort == "" {
+		return nil
+	}
+	o := &execution.ProviderObservation{Provider: result.Adapter, StartEffort: result.StartEffort, RunID: task.RunID, TaskID: task.TaskID, CanonicalTaskID: task.CanonicalTaskID, Attempt: task.Attempts, AttemptBasis: "execution_engine_admission", TimingBasis: "unknown"}
+	if !isExtremeBuild {
+		return o
+	}
+	o.Model, o.SessionID, o.TimingBasis = result.Model, result.SessionID, basis
+	o.CLIEvents = process05CLIEventCounts(result)
+	o.Usage = execution.ProviderUsage{Reported: result.Usage.Reported, PromptTokens: copyProviderValue(result.Usage.PromptTokens), CompletionTokens: copyProviderValue(result.Usage.CompletionTokens), TotalTokens: copyProviderValue(result.Usage.TotalTokens), CostUSD: copyProviderValue(result.Usage.CostUSD), ModelCalls: result.Usage.ModelCalls, DurationMs: result.Usage.DurationMs}
 	if result.Adapter == "agy" && native == nil && result.NativeEnvelope != "" {
 		o.ProcessOutcome = &execution.ProviderProcessOutcome{Status: string(result.Status), ExitCode: result.ExitCode, TimedOut: result.TimedOut, Cancelled: result.Cancelled, OutputTruncated: result.OutputTruncated, NativeEnvelope: result.NativeEnvelope}
 	}

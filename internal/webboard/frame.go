@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -584,6 +586,15 @@ func keys(in []vm.Key) []Key {
 	return out
 }
 
+// CardButtonLabel formats the label used by the browser and by chat guidance.
+func CardButtonLabel(label string) string {
+	if label == "" {
+		return ""
+	}
+	first, size := utf8.DecodeRuneInString(label)
+	return string(unicode.ToUpper(first)) + label[size:]
+}
+
 func limits(in []vm.ProviderLimits) []ProviderLimits {
 	out := make([]ProviderLimits, 0, len(in))
 	for _, p := range in {
@@ -691,7 +702,7 @@ func FromBoard(b vm.Board) Frame {
 			Nodes: []Node{}, Lines: []CardLine{}, HasLink: d.Link != "", NoDisplay: d.NoDisplay, SelfApproval: d.SelfApproval,
 			Actions: keys(d.Actions), Links: []Link{}, Revision: d.Revision, Choices: []Choice{}, Plan: planPreview(d.Plan)}
 		for _, x := range d.Choices {
-			c.Choices = append(c.Choices, Choice{ID: x.ID, Value: x.Value, Key: x.Key, Label: x.Label, Local: x.Local})
+			c.Choices = append(c.Choices, Choice{ID: x.ID, Value: x.Value, Key: x.Key, Label: CardButtonLabel(x.Label), Local: x.Local})
 		}
 		for _, n := range d.Nodes {
 			c.Nodes = append(c.Nodes, Node{Name: n.Name, Sub: n.Sub, Changed: n.Changed})

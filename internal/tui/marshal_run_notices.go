@@ -53,6 +53,8 @@ func countQueued(total int) string {
 	return fmt.Sprintf("%d tasks are queued", total)
 }
 
+const ownerContinueGuidance = "Continue is the owner's action. Tell the owner to choose Ctrl+K Continue or the Web Continue button for work stopped by Stop. For a paused card with its own recovery action, tell the owner to press y and confirm with Enter after a moment."
+
 // runPausedNotice tells the Marshal that the run paused, why, and what moves
 // it on, in the notice itself: a bare "read your inbox" would leave the
 // reason one tool call away. A stop the person asked for is said as that.
@@ -62,15 +64,15 @@ func countQueued(total int) string {
 // and resumes.
 func runPausedNotice(p marshal.Pause, times int) string {
 	if ownerStopped(p) {
-		return marshalNotePrefix + "The person stopped the run. Do not resume it on your own; tell them in one line that it is stopped and wait for what they say next."
+		return marshalNotePrefix + "The person stopped the run. Do not resume it on your own; tell them in one line that it is stopped and wait for what they say next. " + ownerContinueGuidance
 	}
 	text := marshalNotePrefix + "The run paused"
 	if times > 1 {
 		text = fmt.Sprintf(marshalNotePrefix+"The run paused again for the same reason (%d times in a row)", times)
 	}
-	reason := runNoticePart(p.Reason)
+	reason := runNoticePart(p.DisplayReason())
 	if p.Code == marshal.CodeVerificationFailed {
-		reason = strings.TrimRight(strings.Join(strings.Fields(app.RedactApprovalText(p.Reason)), " "), ". ")
+		reason = strings.TrimRight(strings.Join(strings.Fields(app.RedactApprovalText(p.DisplayReason())), " "), ". ")
 	}
 	if reason != "" {
 		text += ": " + reason
@@ -79,13 +81,13 @@ func runPausedNotice(p marshal.Pause, times int) string {
 	if p.TaskID != "" {
 		text += " Task: " + runNoticePart(p.TaskID) + "."
 	}
-	if next := runNoticePart(strings.Join(p.Resolutions, "; ")); next != "" {
+	if next := runNoticePart(strings.Join(p.DisplayResolutions(), "; ")); next != "" {
 		text += " What moves it on: " + next + "."
 	}
 	if times > 1 {
-		return text + " Do not resume it again on your own: resuming did not help. Tell the person now what failed and what they can do; the full note is in " + marshalInboxFile + "."
+		return text + " Do not resume it again on your own: resuming did not help. Tell the person now what failed and what they can do; the full note is in " + marshalInboxFile + ". " + ownerContinueGuidance
 	}
-	return text + " Tell the person now why the run paused and what happens next; the full note is in " + marshalInboxFile + "."
+	return text + " Tell the person now why the run paused and what happens next; the full note is in " + marshalInboxFile + ". " + ownerContinueGuidance
 }
 
 // ownerStopped reports a pause the person asked for with the stop command.

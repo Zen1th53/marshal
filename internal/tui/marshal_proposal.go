@@ -460,6 +460,9 @@ func (w *Workspace) queueMarshalPlanApproval() bool {
 
 // Bind run actions to the exact stored plan and result state being displayed.
 func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
+	if p.action == "resume" && p.who != "MARSHAL runtime" {
+		return proposalAuthRefusal(errors.New("the owner decides whether to continue the run on the Board"))
+	}
 	m := w.marshalSession()
 	m.mu.Lock()
 	service, runID, pending, busy := m.service, m.runID, m.pending, m.busy
@@ -482,6 +485,9 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 		return err
 	}
 	run := record.Value
+	if p.action == "resume" && run.Pause.SafetyDecision() {
+		return proposalAuthRefusal(errors.New("the owner must answer the safety card on the Board"))
+	}
 	if app.OwnerDeliveryRequired(run) && (p.action == "deliver" || p.action == "close") {
 		return proposalAuthRefusal(app.ErrOwnerDeliveryRequired)
 	}
@@ -579,7 +585,7 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	// Scope and Reason are plain sentences for the operator; every technical
 	// value (IDs, revisions, digests) goes to Detail, which is never rendered.
 	scope, reason := marshalRunProposalPopupText(p, run)
-	ownerConfirmation := p.needsOwnerWorkerApproval(run)
+	ownerConfirmation := p.action == "resume" || p.needsOwnerWorkerApproval(run)
 	planChange := false
 	if p.action == "approve" || p.action == "amend-approve" {
 		var verdict marshal.Readiness
@@ -705,7 +711,7 @@ func marshalRunProposalPopupText(p marshalProposal, run marshal.Run) (scope, rea
 	case "close":
 		return "Finishing the current run.", "Please check the result before the run is closed."
 	case "resume":
-		return "Continuing the current run.", "Please confirm the run should continue."
+		return "The current run is paused.", "Your confirmation resumes the approved work."
 	case "deliver":
 		return "Delivering the finished work to " + run.TargetRef + ".", "After the checks pass, deliver the work automatically."
 	case "amend-approve", "amend-deny":
@@ -2432,6 +2438,9 @@ func (w *Workspace) resumeAfterMarshalApproval(ctx context.Context, service *app
 	record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, runID)
 	if err != nil || record.Value.Pause == nil || record.Value.Pause.Code != marshal.CodeApprovalWait {
 		return
+	}
+	if record.Value.Process05Bound && record.Value.Process05Parallel {
+		return // The separate continuation card requires the owner's decision.
 	}
 	resume := w.marshalResume
 	if approvalResume != nil {

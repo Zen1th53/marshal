@@ -75,19 +75,20 @@ func (w *Workspace) manualEditTask(ctx context.Context, task string, edit app.Ma
 		return "", err
 	}
 	runID, taskID := w.manualTaskTarget(ctx, current, task)
-	// While a review, merge or check runs on the run the change is saved at
-	// once and applied when it finishes, never refused.
-	if saved, ok := w.saveTypedOwnerEdit(ctx, runID+"/"+taskID, edit, false); ok {
-		return saved, nil
+	// A chat proposal owns its own saved receipt. Handle typed commands here.
+	typed := !app.IsMarshalChatOrder(ctx)
+	if typed {
+		if saved, ok := w.saveTypedOwnerEdit(ctx, runID+"/"+taskID, edit, ""); ok {
+			return saved, nil
+		}
 	}
 	ctx, err = w.manualOwner(ctx)
 	if err != nil {
 		return "", err
 	}
 	reply, err := w.runtime.ManualEditTask(ctx, service, runID, taskID, edit)
-	if errors.Is(err, app.ErrManualRunBusy) {
-		// The command started between the look and the change.
-		if saved, ok := w.saveTypedOwnerEdit(ctx, runID+"/"+taskID, edit, true); ok {
+	if _, step := app.ManualRunBusyStep(err); typed && step != "" {
+		if saved, ok := w.saveTypedOwnerEdit(context.WithoutCancel(ctx), runID+"/"+taskID, edit, step); ok {
 			return saved, nil
 		}
 	}

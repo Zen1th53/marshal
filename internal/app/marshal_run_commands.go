@@ -29,19 +29,27 @@ type RunCommandInput struct {
 type runCommandCommitKey struct{}
 
 type runWriter struct {
+	runID       string
 	mu          sync.Mutex
 	stateMu     sync.Mutex
 	active      bool
 	executionID string
 	wake        chan struct{}
-	// longStep names the Manual step (a review, merge, check or close) that
-	// holds mu for as long as it runs. A build never does: it holds mu only
-	// for its short saves, not while its worker works.
-	longStep string
+	// longStep names the Manual step holding mu, including hand-in collection.
+	// It is empty while a worker runs outside mu.
+	longStep     string
+	longStepDone chan struct{}
 }
 
 func (w *runWriter) setLongStep(step string) {
 	w.stateMu.Lock()
+	switch {
+	case step == "" && w.longStepDone != nil:
+		close(w.longStepDone)
+		w.longStepDone = nil
+	case step != "" && w.longStepDone == nil:
+		w.longStepDone = make(chan struct{})
+	}
 	w.longStep = step
 	w.stateMu.Unlock()
 }
@@ -89,7 +97,7 @@ var runWriters sync.Map
 
 func (s *MarshalService) runWriter(runID string) *runWriter {
 	key := s.Repository + "\x00" + s.ProjectID + "\x00" + runID
-	v, _ := runWriters.LoadOrStore(key, &runWriter{wake: make(chan struct{}, 1)})
+	v, _ := runWriters.LoadOrStore(key, &runWriter{runID: runID, wake: make(chan struct{}, 1)})
 	return v.(*runWriter)
 }
 
@@ -173,7 +181,13 @@ func (s *MarshalService) checkRunCommandAuthority(ctx context.Context, c marshal
 
 func (s *MarshalService) enqueueRunCommand(ctx context.Context, runID string, c marshal.RunCommand) (marshal.RunCommand, error) {
 	w := s.runWriter(runID)
-	w.mu.Lock()
+	if marshal.ManualSafeguardsOptional && c.Operation == "return" && IsMarshalChatOrder(ctx) {
+		if err := lockManualOwnerOrder(ctx, w); err != nil {
+			return c, err
+		}
+	} else {
+		w.mu.Lock()
+	}
 	defer w.mu.Unlock()
 	noteDeferredOwnerStarted(ctx)
 	run, rev, err := s.load(ctx, runID)

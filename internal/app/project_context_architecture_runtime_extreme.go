@@ -150,7 +150,7 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	if err != nil {
 		return zero, err
 	}
-	planning, err := r.store.ReadProjectPlanningContext(ctx, store.ProjectPlanningContextRequest{Binding: b, Audience: audience, ByteCap: requiredProviderEnvelopeBytes, Now: time.Now().UTC()})
+	planning, err := r.store.ReadProjectCompletionContext(ctx, store.ProjectPlanningContextRequest{Binding: b, Audience: audience, ByteCap: requiredProviderEnvelopeBytes, Now: time.Now().UTC()})
 	if err != nil {
 		return zero, err
 	}

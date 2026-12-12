@@ -820,17 +820,10 @@ func (s *Store) commitProjectContextAdmissionTx(ctx context.Context, tx *sql.Tx,
 	if snapshot.StateDigest != a.ExpectedStateDigest {
 		return projectcontext.Receipt{}, projectcontext.Changed("project_context_extreme.go:736")
 	}
-	var goalID string
-	var revision int64
-	if err = tx.QueryRowContext(ctx, `SELECT active_goal_id,active_revision FROM goal_active WHERE session_id=?`, a.Binding.Session).Scan(&goalID, &revision); err != nil || goalID != a.Binding.GoalID || revision != a.Binding.GoalRevision {
-		return projectcontext.Receipt{}, projectcontext.Changed("project_context_extreme.go:741")
-	}
-	goal, err := readGoalContract(ctx, tx, goalID, revision)
+	completion := a.ExpectedAuthority != nil && a.ExpectedAuthority.Request.Purpose == ProjectContextAuthorityCompletion
+	goal, err := readProjectContextGoal(ctx, tx, a.Binding, completion)
 	if err != nil {
 		return projectcontext.Receipt{}, err
-	}
-	if goal.ProjectID != a.Binding.Project.CanonicalID && goal.ProjectID != a.Binding.Project.StorageID {
-		return projectcontext.Receipt{}, projectcontext.Changed("project_context_extreme.go:748")
 	}
 	if a.Stage != "planning" {
 		if err = validateProjectContextPlan(ctx, tx, a.Binding); err != nil {
@@ -909,21 +902,44 @@ func (s *Store) commitProjectContextAdmissionTx(ctx context.Context, tx *sql.Tx,
 	}
 	return receipt, nil
 }
+
+// Completion keeps the approved revision while requiring the same live goal
+// and rejecting cancellation. Planning and worker admission use the live revision.
+func readProjectContextGoal(ctx context.Context, tx *sql.Tx, b projectcontext.Binding, completion bool) (model.GoalContract, error) {
+	goal, err := readActiveGoalContract(ctx, tx, b.Session)
+	if err != nil || goal.ID != b.GoalID || !completion && goal.Revision != b.GoalRevision {
+		return model.GoalContract{}, projectcontext.ChangedBecause("project context goal", "the active goal changed or could not be read")
+	}
+	if completion && goal.Confirmation == model.ConfirmationCancelled {
+		return model.GoalContract{}, projectcontext.ChangedBecause("project context goal", "the active goal was cancelled")
+	}
+	if goal.Revision != b.GoalRevision {
+		goal, err = readGoalContract(ctx, tx, b.GoalID, b.GoalRevision)
+		if err != nil {
+			return model.GoalContract{}, projectcontext.ChangedBecause("project context goal", "the approved goal revision could not be read")
+		}
+	}
+	if goal.SessionID != b.Session || goal.ProjectID != b.Project.CanonicalID && goal.ProjectID != b.Project.StorageID {
+		return model.GoalContract{}, projectcontext.ChangedBecause("project context goal", "the goal belongs to a different project or session")
+	}
+	return goal, nil
+}
+
 func validateProjectContextPlan(ctx context.Context, tx *sql.Tx, b projectcontext.Binding) error {
 	if b.PlanID == "" || b.PlanVersion < 1 || b.ApprovalScopeDigest == "" {
-		return projectcontext.Changed("project_context_extreme.go:829")
+		return projectcontext.ChangedBecause("project context plan", "the approved plan binding is missing")
 	}
 	var id, raw string
 	var version int64
 	if err := tx.QueryRowContext(ctx, `SELECT plan_id,version FROM execution_plan_active WHERE project_id=?`, b.Project.CanonicalID).Scan(&id, &version); err != nil || id != b.PlanID || version != b.PlanVersion {
-		return projectcontext.Changed("project_context_extreme.go:834")
+		return projectcontext.ChangedBecause("project context plan", "the active approved plan changed or could not be read")
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT plan_json FROM execution_plans WHERE plan_id=? AND version=?`, id, version).Scan(&raw); err != nil {
 		return err
 	}
 	p, err := decodePlan(raw)
 	if err != nil || p.State != plan.StateApproved || p.Goal.GoalID != b.GoalID || p.Goal.Revision != b.GoalRevision || p.ApprovalScopeDigest != b.ApprovalScopeDigest || p.ApprovedScope == nil || p.ApprovedScope.Digest() != b.ApprovalScopeDigest {
-		return projectcontext.Changed("project_context_extreme.go:841")
+		return projectcontext.ChangedBecause("project context plan", "the approved plan no longer matches the run")
 	}
 	// Future plan binding fields must also match this contract/manifest. Legacy
 	// plan history decodes here, but this foundational primitive grants no turn.
@@ -1078,7 +1094,7 @@ func readProjectContextSnapshotBound(ctx context.Context, tx *sql.Tx, project pr
 	}
 	after, err := projectcontext.ApplicableContractDigest(current.Contract, selection)
 	if err != nil || before != after {
-		return ProjectContextSnapshot{}, projectcontext.Changed("project_context_extreme.go:996")
+		return ProjectContextSnapshot{}, projectcontext.ChangedBecause("project context architecture", "the accepted architecture changed for this scope")
 	}
 	current.TranslationDigest = projectcontext.Digest("marshal.project.accepted-translation.v1", struct {
 		Reviewed, Current projectcontext.ContractRef

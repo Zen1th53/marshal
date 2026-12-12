@@ -36,7 +36,7 @@ func retryTarget(w *Workspace) (string, string) {
 			continue
 		}
 		if canonicalTaskState(p, id) == marshal.Reassigned {
-			why = cid + " already moved to another model. Use Continue to start it."
+			why = cid + " already moved to another model. Choose Ctrl+K Continue or use the Web Continue button to start it."
 			continue
 		}
 		return id, ""
@@ -76,7 +76,7 @@ func retryContinuation(w *Workspace, id string, resume func() error) (string, er
 			// The retry happened; only the resume failed. Say so rather
 			// than reporting the retry as failed.
 			w.RecordActivity("resume after retrying " + cleanBoard(id) + " failed: " + err.Error())
-			return answer + " The run is still paused: resume it from the stop notice.", nil
+			return answer + " The run is still paused. Choose Ctrl+K Continue or use the Web Continue button.", nil
 		}
 		return answer + " The run continues.", nil
 	}
@@ -131,7 +131,7 @@ func (w *Workspace) plainRetryError(id string, err error) string {
 		_, reason, _ := strings.Cut(msg, "cannot retry task with escalation reason:")
 		return id + " cannot be retried: " + cleanBoard(strings.TrimSpace(reason)) + "."
 	case strings.Contains(msg, "/marshal retry applies to returned or escalated tasks"):
-		return id + " is not waiting for a retry. Use Continue to pick up the work."
+		return id + " is not waiting for a retry. Choose Ctrl+K Continue or use the Web Continue button to pick up the work."
 	case strings.Contains(msg, "unfinished lifecycle operation"):
 		return "The run is finishing an earlier step; try again in a moment."
 	default:

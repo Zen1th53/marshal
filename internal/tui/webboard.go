@@ -386,7 +386,11 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	}
 	srv.ConfigureReport(w.webReportSource())
 	if st != nil {
-		if err := srv.ConfigureSettings(webboard.SettingsConfig{SourceContext: w.webSettingsStateContext, Store: st, CurrentStore: func() *store.Store { w.mu.RLock(); defer w.mu.RUnlock(); return w.store }, Reconcile: w.reconcileWebRequests}); err != nil {
+		if err := srv.ConfigureSettings(webboard.SettingsConfig{
+			SourceContext: w.webSettingsStateContext, Store: st,
+			CurrentStore: func() *store.Store { w.mu.RLock(); defer w.mu.RUnlock(); return w.store },
+			Reconcile:    w.reconcileWebRequests, AuditContinue: w.auditWebContinue,
+		}); err != nil {
 			srv.Close()
 			return nil, err
 		}

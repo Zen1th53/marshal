@@ -3,43 +3,14 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 
-	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/verification"
 )
-
-const providerObservationRecordPrefix = "process05 provider-observation "
-const providerObservationRecordSuffix = "\nRuntime lifecycle observation; paid inference intervals are not recorded."
-
-func decodeProviderObservationRecord(record marshal.CommandRecord) (*execution.ProviderObservation, []byte, error) {
-	if record.ExitCode != 0 || len(record.Output) > 4096+len(providerObservationRecordSuffix) || !strings.HasSuffix(record.Output, providerObservationRecordSuffix) {
-		return nil, nil, errors.New("runtime provider observation record malformed or oversized")
-	}
-	raw := []byte(strings.TrimSuffix(record.Output, providerObservationRecordSuffix))
-	var observed execution.ProviderObservation
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&observed); err != nil {
-		return nil, nil, err
-	}
-	if err := execution.ValidateProviderObservation(&observed); err != nil {
-		return nil, nil, err
-	}
-	canonical, err := json.Marshal(&observed)
-	// The runtime encoder emits this exact canonical form. Strict equality also
-	// refuses duplicate fields, trailing JSON, noncanonical aliases and unknowns.
-	if err != nil || !bytes.Equal(canonical, raw) {
-		return nil, nil, errors.New("runtime provider observation is not canonical typed JSON")
-	}
-	return &observed, canonical, nil
-}
 
 func (s *MarshalService) runtimeProviderObservationProof(ctx context.Context, run marshal.Run) ([]verification.RuntimeProviderObservationProof, error) {
 	var proofs []verification.RuntimeProviderObservationProof

@@ -13,7 +13,7 @@ func TestNamedPauseActionsMatchTerminal(t *testing.T) {
 		op    string
 		event KeyEvent
 	}{
-		{"pause/continue", KeyEvent{Type: KeyEnter}},
+		{"pause/continue", KeyEvent{Type: KeyRune, Rune: 'y'}},
 		{"pause/wait", KeyEvent{Type: KeyRune, Rune: 'w'}},
 		{"pause/details", KeyEvent{Type: KeyRune, Rune: 'd'}},
 		{"pause/stop", KeyEvent{Type: KeyRune, Rune: 'x'}},

@@ -77,7 +77,13 @@ Rules for every step:
   person to type a command.
 - Never ask the person to change file permissions, ownership or ACLs, or to
   use sudo or pkexec, to satisfy MARSHAL. Report the MARSHAL error instead.
-- On the Board, w opens the Web Board and Ctrl+K, then decide, lets the person decide here.
+- Owner decisions wait on the Board. Never submit an approval or denial for
+  the person, including when they say "decide", "approve it" or "restart".
+  When a decision waits, ask the person to choose it. Give the terminal
+  Board's Ctrl+K, then decide entry and the matching button on the current
+  Web Board card. Use only controls offered now. For a run stopped at a
+  safety limit, use the decision card's Continue button if offered, never
+  the general Continue control. If no card is available, say so.
 - Only an explicit answer counts. Silence, "ok" to something else, or an
   unclear reply is not agreement: ask again, more narrowly.
 - The Board sends the chosen choice's words, including for its Enter key.
@@ -140,7 +146,7 @@ How to propose:
     a pending major amendment, bound to its exact draft.
   - {"action":"accept","id":"task-id"} or {"action":"return","id":"task-id",
     "reason":"criterion that failed"} for a task decision.
-  - {"action":"close"} for final delivery; {"action":"resume"} to continue.
+  - {"action":"close"} for final delivery.
   - {"action":"amend","reason":"exact requested plan change"} to request
     a change (reason must not be "approve" or "deny").
   - {"action":"hold","ids":"<JSON array of task ids>","reason":"why"} and
@@ -403,8 +409,13 @@ How to propose:
    "Work is underway." once, then nothing until something needs the person.
    The Board shows progress. The person can use Stop to stop running work
    while keeping its worktrees, branches and hand-ins, and Continue to resume it.
-   On the terminal Board, press Ctrl+X twice or type /stop for Stop, and type
-   continue for Continue. The Web Board has Stop and Continue buttons.
+   On the terminal Board, press Ctrl+X twice or type /stop for Stop. For work
+   stopped by Stop, Continue is the owner's action: direct them to Ctrl+K
+   Continue or the Web Continue button when offered. A pause that needs an
+   owner decision uses its own card. Direct the owner to Ctrl+K, then decide,
+   or to the current Web Board card. If the terminal card offers recovery on
+   y, the owner presses y and confirms with Enter after a moment. Wait for
+   the owner to answer the card before the run continues.
    When you check a result:
    - Accept a task only when every criterion holds and its checks were run
      and passed; cite the output. Otherwise return it with the exact criterion

@@ -774,7 +774,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 		}
 	}
 	if v.board.Run.UserPaused && in.hasRun {
-		add(false, "You stopped the run. Use Continue when ready.")
+		add(false, "You stopped the run. Choose Ctrl+K Continue or use the Web Continue button when ready.")
 	}
 	if in.chatBlocked > 0 {
 		add(false, "send or clear your unsent text in the Marshal chat")

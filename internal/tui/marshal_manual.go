@@ -468,10 +468,8 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	if task != "" {
 		id, task = w.manualTaskTarget(ctx, id, task)
 	}
-	if marshal.ManualSafeguardsOptional && task != "" && manualBuildStage(stage) {
-		// A build or rebuild given while a review, merge or check runs on the
-		// run is saved at once and starts when that command finishes.
-		if saved, ok := w.saveTypedOwnerBuild(ctx, id+"/"+task, stage, false); ok {
+	if marshal.ManualSafeguardsOptional && task != "" && manualBuildStage(stage) && !app.IsMarshalChatOrder(ctx) {
+		if saved, ok := w.saveTypedOwnerBuild(ctx, id+"/"+task, stage, ""); ok {
 			return saved, nil
 		}
 	}
@@ -515,6 +513,11 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 		started, err := w.startManualBuild(ctx, id, task, func(bg context.Context) (string, error) {
 			return w.runManualStageRetrying(bg, id, record.Revision, stage, task)
 		}, manualBuildStartWait)
+		if _, step := app.ManualRunBusyStep(err); step != "" {
+			if saved, ok := w.saveTypedOwnerBuild(context.WithoutCancel(ctx), id+"/"+task, stage, step); ok {
+				return saved, nil
+			}
+		}
 		if err != nil {
 			return "", err
 		}
@@ -648,8 +651,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		})
 	}
 	reply, err := w.runtime.ManualRunStage(app.WithManualAttemptObserver(runCtx, w.requestRepaint), service, id, revision, stage, task)
-	// The run's writer is free again: what the owner's chat saved while this
-	// review, merge or check ran applies now, in order.
+	// Resume any saved order still waiting to start (for example for a slot).
 	w.kickDeferredOwnerOrders(id)
 	stopProgress()
 	if app.IsManualAttemptStopped(err) {
@@ -657,7 +659,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	}
 	if manualBuildStage(stage) {
 		reply = w.redactedLabel(reply)
-		if err != nil {
+		if err != nil && !errors.Is(err, app.ErrManualRunBusy) {
 			if text := w.redactedLabel(err.Error()); text != err.Error() {
 				err = plainSentence(text, err)
 			}

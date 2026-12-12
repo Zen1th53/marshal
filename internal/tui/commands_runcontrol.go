@@ -341,6 +341,13 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 // Only the safety decision card can supply consent bound to a limit notice.
 type safetyContinueKey struct{}
 
+// A paused final-check card can only continue the run it showed.
+type finalCheckContinueKey struct{}
+
+type finalCheckTarget struct {
+	runID, pauseBinding string
+}
+
 func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 	w := h.ws
 	m := w.marshalSession()
@@ -370,6 +377,26 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 	}
 	if run.Pause != nil && run.Pause.Action == marshal.PauseUsePlan {
 		return "Review and approve a plan before continuing.", nil
+	}
+	target, bound := ctx.Value(finalCheckContinueKey{}).(finalCheckTarget)
+	finalCheck := run.State == marshal.AwaitingUser && pauseCause(run.Pause) == pauseFinalCheck
+	if bound && (!finalCheck || target.runID != runID || target.pauseBinding != finalCheckPauseBinding(runID, run.Pause)) {
+		return "", errors.New("the final-check pause changed; look at the current run and try again")
+	}
+	if finalCheck {
+		if run.Pause.ResumeState != marshal.Verifying {
+			reason := cleanBoard(app.RedactApprovalText(strings.Join(run.Pause.Resolutions, " ")))
+			return "", errors.New(firstSet(reason, "the run has no final check available to restart"))
+		}
+		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+			return "", errors.New("use Final check or /marshal check for this Manual run")
+		}
+		for _, task := range run.Tasks {
+			if task.State == marshal.Escalated {
+				return "", errors.New("resolve the escalated task " + task.PlanTaskID + " before rerunning the final check")
+			}
+		}
+		return w.marshalResume(context.WithValue(ctx, finalCheckContinueKey{}, finalCheckTarget{runID, finalCheckPauseBinding(runID, run.Pause)}))
 	}
 	// The writer's Stop fence also lets an owner recover a stopped run
 	// after reopening the Board.

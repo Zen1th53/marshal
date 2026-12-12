@@ -6,13 +6,18 @@ import (
 	"time"
 )
 
+const NativeWorkerObservationCommand = "native worker provider-observation"
+const ProviderObservationRecordSuffix = "\nRuntime lifecycle observation; paid inference intervals are not recorded."
+
 // ProviderObservation retains runtime observations, not billing or inference
 // intervals. A process interval includes setup, tools and provider waits. A
 // native turn lifecycle also includes any approval pauses. Unknown clocks and
 // usage remain absent; they must never be derived from dispatch timestamps.
 type ProviderObservation struct {
-	Provider        string `json:"provider"`
-	Model           string `json:"model,omitempty"`
+	Provider string `json:"provider"`
+	Model    string `json:"model,omitempty"`
+	// StartEffort records the CLI launch setting. Empty means no known setting.
+	StartEffort     string `json:"start_effort,omitempty"`
 	RunID           string `json:"run_id"`
 	TaskID          string `json:"task_id"`
 	CanonicalTaskID string `json:"canonical_task_id,omitempty"`
@@ -109,7 +114,7 @@ func ValidateProviderObservation(o *ProviderObservation) error {
 	if o == nil {
 		return nil
 	}
-	for _, id := range []string{o.Provider, o.Model, o.RunID, o.TaskID, o.CanonicalTaskID, o.SessionID, o.ThreadID, o.TurnID} {
+	for _, id := range []string{o.Provider, o.Model, o.StartEffort, o.RunID, o.TaskID, o.CanonicalTaskID, o.SessionID, o.ThreadID, o.TurnID} {
 		if len(id) > 256 {
 			return fmt.Errorf("%w: provider observation identifier too long", ErrRunInvalid)
 		}

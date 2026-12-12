@@ -83,7 +83,7 @@ func (s *Server) runDigest(ctx context.Context) (runDigest, error) {
 	}
 	out.RunID, out.State, out.PlanID, out.PlanVersion = id, run.State, run.PlanID, run.PlanVersion
 	if run.Pause != nil {
-		out.Paused, out.Resolutions = run.Pause.Reason, run.Pause.Resolutions
+		out.Paused, out.Resolutions = run.Pause.DisplayReason(), run.Pause.DisplayResolutions()
 		out.PauseCode, out.PauseAction, out.PauseTask = run.Pause.Code, string(run.Pause.Action), run.Pause.TaskID
 	}
 	out.CloseAuthorized = run.ValidCloseAuthorization()

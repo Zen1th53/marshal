@@ -122,16 +122,13 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 			// The owner gave this in the Marshal chat: every line it leaves in
 			// Activity names the chat, never the Board.
 			applyCtx = context.WithValue(applyCtx, commandSourceKey{}, commandSourceChat)
-			// A note, a rebuild or send-back or a new task given while a review,
-			// merge or check runs is saved at once and applied by MARSHAL when
-			// that command finishes: never refused, never sent again.
-			text, queued := w.saveDeferredOwnerOrder(applyCtx, payload, args.Proposal, false)
+			text, queued := w.saveDeferredOwnerOrder(applyCtx, payload, args.Proposal, "", "")
 			var err error
 			if !queued {
 				text, err = apply(applyCtx)
-				if err != nil && errors.Is(err, app.ErrManualRunBusy) {
-					// The command started between the look and the apply.
-					text, queued = w.saveDeferredOwnerOrder(applyCtx, payload, args.Proposal, true)
+				if runID, step := app.ManualRunBusyStep(err); step != "" {
+					// The step started between the initial read and admission.
+					text, queued = w.saveDeferredOwnerOrder(context.WithoutCancel(applyCtx), payload, args.Proposal, runID, step)
 					if queued {
 						err = nil
 					}
@@ -290,7 +287,7 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 				label = targetRun + "/" + targetTask
 			}
 			started, err := w.startManualBuild(app.WithMarshalChatOrder(ctx), targetRun, targetTask, func(bg context.Context) (string, error) {
-				return start(app.WithMarshalChatOrder(bg))
+				return start(app.WithManualBuildOrder(app.WithMarshalChatOrder(bg)))
 			}, startWait)
 			if errors.Is(err, errSavedOrderNotStarted) {
 				return "", err

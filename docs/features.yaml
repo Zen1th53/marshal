@@ -87,11 +87,12 @@ features:
 
   - id: attributable-question-answers
     status: unknown
-    name: Question answers bound to the current question and durable delivery receipt
+    name: Numbered Marshal question answers on terminal and Web, bound to the current question and durable delivery receipt
     editions: [default, governed]
     sources:
       - internal/tui/board_ask.go
       - internal/tui/boardv2_cards_owner.go
+      - internal/tui/board_decisions_view.go
       - internal/tui/webboard_act.go
       - internal/webboard/page/app.js
     tests:
@@ -100,14 +101,15 @@ features:
       - internal/tui.TestAskBrowserBindingChangesForIdenticalQuestions
       - internal/tui.TestAskConcurrentReplayDeliversOnce
       - internal/webboard.TestChatQuestionHidesStaleArchitectureCard
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
-      - routeOrCommand: "#work"
-        anchor: 'function cardButtons('
+      - routeOrCommand: "#home"
+        anchor: 'function renderButtons('
         kind: control
     tui:
-      - routeOrCommand: ask choice
-        anchor: 'func (w *Workspace) answerAsk(i int)'
+      - routeOrCommand: Ctrl+K → decide
+        anchor: 'func (w *Workspace) handleAskKey('
         kind: control
 
   - id: authenticated-settings-actions
@@ -308,13 +310,15 @@ features:
 
   - id: F11
     status: unknown
-    name: Provider quota windows and dispatch eligibility
+    name: Provider quota windows and dispatch eligibility, with separate 5h and weekly readings per Codex home
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_collect_limits.go
+      - internal/tui/board_run_view.go
       - internal/app/quota_polling.go
+      - internal/usage/codex.go
       - internal/usage/codex_limits.go
       - internal/usage/codex_homes.go
       - internal/usage/codex_account.go
@@ -491,7 +495,7 @@ features:
       - docs/configuration.md
     web:
       - routeOrCommand: "#home"
-        anchor: 'setText("card-summary", [p.cause, p.resets].filter(Boolean).join(" · "));'
+        anchor: 'setText("card-summary", [pauseText(p.cause), p.resets].filter(Boolean).join(" · "));'
         kind: control
       - routeOrCommand: "#activity"
         anchor: 'function renderActivity(f)'
@@ -763,7 +767,7 @@ features:
         anchor: '$("card-lines").appendChild(el("dt", "", l.label || l.key || ""));'
         kind: control
       - routeOrCommand: "#home"
-        anchor: 'return d.choices.map(function (c) { return { key: c.key, label: cap(c.label), local: !!c.local, choice: c }; });'
+        anchor: 'return d.choices.map(function (c) { return { key: c.key, label: c.label, local: !!c.local, choice: c }; });'
         kind: control
     tui:
       - routeOrCommand: y
@@ -1203,12 +1207,15 @@ features:
 
   - id: TUI-CMD-resume
     status: unknown
-    name: Continue the work stopped through Board work control
+    name: Continue stopped work or rerun the final check from either Board
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
       - internal/tui/commands_runcontrol.go
       - internal/tui/webboard_commands.go
+      - internal/tui/boardv2_cards_paused.go
+      - internal/tui/webboard_act.go
+      - internal/webboard/act.go
       - internal/webboard/page/app.js
     tests: []
     docs:
@@ -1218,9 +1225,15 @@ features:
       - routeOrCommand: "#home"
         anchor: '"run/resume": "Continue"'
         kind: control
+      - routeOrCommand: "#home"
+        anchor: 'function continueFinalCheck('
+        kind: control
     tui:
       - routeOrCommand: continue
         anchor: 'case "continue", "/continue":'
+        kind: control
+      - routeOrCommand: Ctrl+K Continue (rerun the final check)
+        anchor: 'return h.controlWork(ctx, true, nil)'
         kind: control
 
   - id: TUI-CMD-cancel
@@ -1870,6 +1883,9 @@ features:
       - routeOrCommand: Ctrl+X
         anchor: 'ID: "workers.stop"'
         kind: control
+      - routeOrCommand: Ctrl+K then Continue
+        anchor: 'ID: "run.resume"'
+        kind: control
 
   # ---- TUI home screen rendering ---------------------------------------------
   - id: TUI-HOME-minimal-screen
@@ -1977,19 +1993,19 @@ features:
         anchor: 'setText("card-title", p.title);'
         kind: control
     tui:
-      - routeOrCommand: y
+      - routeOrCommand: y then Enter after a moment (recover the paused run)
         anchor: 'func (w *Workspace) v2PauseNow('
         kind: control
       - routeOrCommand: o (open the paused card, then ↑ and ↓ to scroll)
-        anchor: 'c.Cause = cleanBoard(app.RedactApprovalText(run.Pause.Reason))'
+        anchor: 'c.Cause = cleanBoard(app.RedactApprovalText(run.Pause.DisplayReason()))'
         kind: view
       - routeOrCommand: n then Enter (record acceptance of the N/A assessments)
         anchor: 'Key: "n", Label: "accept the N/A assessments (delivery stays paused)"'
         kind: control
-      - routeOrCommand: Enter (retry delivery)
+      - routeOrCommand: y (retry delivery)
         anchor: 'if stop.retryDelivery {'
         kind: control
-      - routeOrCommand: Enter or x (continue or stop at a safety limit)
+      - routeOrCommand: y or x then Enter after a moment (continue or stop at a safety limit)
         anchor: 'pauseSafety'
         kind: control
 
@@ -2294,6 +2310,29 @@ features:
         anchor: 'settingscatalog.Apply('
         kind: control
 
+  - id: worker-start-effort
+    status: partial
+    name: Record worker launch effort in hand-ins and verify the goal's named effort
+    editions: [default, governed]
+    sources:
+      - internal/execution/provider_observation.go
+      - internal/app/final_checker.go
+      - internal/app/project_context_verification_producer_extreme.go
+      - internal/app/verifier_proof_files_extreme.go
+      - internal/tui/board_task_detail.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/how-it-works.md
+    web:
+      - routeOrCommand: "#work"
+        anchor: '"Worker start effort: " + evidence.startEffort'
+        kind: view
+    tui:
+      - routeOrCommand: r
+        anchor: '"Worker start effort: "+d.startEffort'
+        kind: view
+
   - id: verifier-required
     status: unknown
     name: Required independent final verifier and checks-only proof selection
@@ -2414,8 +2453,11 @@ features:
       - internal/constitution/protocol_extreme.go
       - internal/tui/chat_sentence.go
       - internal/app/marshal_long_step.go
+      - internal/app/marshal_run_commands.go
       - internal/store/deferred_owner_orders_extreme.go
       - internal/tui/deferred_owner_extreme.go
+      - internal/tui/board_visual.go
+      - internal/tui/webboard_manual.go
     tests:
       - internal/app.TestManualOrderStartsBuildAndFollowUpJoinsRun
       - internal/app.TestManualOrderSaveWaitsForHandInAndDeliversTogether
@@ -2573,6 +2615,29 @@ features:
       - routeOrCommand: Enter or y to deliver, n for Not now
         anchor: 'c.Title = "Deliver to "'
         kind: control
+
+  - id: paused-final-check
+    status: partial
+    name: Resume the final check against the approved Goal and show source changes
+    editions: [default, governed]
+    sources:
+      - internal/app/project_context_integration_source_extreme.go
+      - internal/store/project_context_planning_extreme.go
+      - internal/app/marshal_wiring.go
+      - internal/app/marshal_pause.go
+      - internal/tui/boardv2_cards_paused.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/how-it-works.md#4-final-independent-check
+    web:
+      - routeOrCommand: "#home"
+        anchor: '"Continue will "'
+        kind: view
+    tui:
+      - routeOrCommand: Enter on the paused final check card
+        anchor: 'c.Will = "rerun the final check on the approved plan."'
+        kind: view
 
   - id: manual-run-stages
     status: partial
@@ -3093,6 +3158,30 @@ features:
     tui:
       - routeOrCommand: Home → From you
         anchor: 'func (w *Workspace) decideFromYou('
+        kind: control
+
+  - id: owner-decision-chat-guidance
+    status: unknown
+    name: Marshal chat directs the owner to the current decision card and its live controls
+    editions: [default, governed]
+    sources:
+      - internal/constitution/marshal_protocol.go
+      - internal/constitution/protocol_extreme.go
+      - internal/permission/popup.go
+      - internal/tui/chat_sentence.go
+      - internal/tui/boardv2_cards_decision.go
+      - internal/webboard/frame.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function renderButtons(f)'
+        kind: control
+    tui:
+      - routeOrCommand: Ctrl+K → decide
+        anchor: 'func (w *Workspace) ownerDecisionReply('
         kind: control
 
   - id: session-import-continuation
@@ -3912,6 +4001,30 @@ features:
     web: []
     tui: []
 
+  - id: CAP-hand-in-claims
+    status: unknown
+    name: Final hand-in claims cap (16 KiB) and read-only review pages
+    editions: [default, governed]
+    sources:
+      - internal/marshal/handin_claims.go
+      - internal/app/marshal_brief.go
+      - internal/app/marshal_lifecycle.go
+      - internal/app/marshal_review_budget.go
+      - internal/app/marshal_review_pages.go
+      - internal/tui/board_task_detail.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/how-it-works.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'if (t.claimsRefusal)'
+        kind: view
+    tui:
+      - routeOrCommand: Enter
+        anchor: 'section("Hand-in claims", d.claims)'
+        kind: view
+
   - id: CAP-plan-pack-file
     status: unknown
     name: Plan pack file size limit (64 KiB marshalPackFileLimit)
@@ -4363,11 +4476,13 @@ features:
 
   - id: bound-browser-run-controls
     status: unknown
-    name: Stop and Continue through the Board session, with authenticated requests and durable receipts
+    name: Authenticated Stop and Continue with durable receipts and audited final-check Continue clicks
     editions: [default, governed]
     sources:
       - internal/tui/webboard_commands.go
+      - internal/tui/webboard_act.go
       - internal/tui/commands_runcontrol.go
+      - internal/webboard/act.go
       - internal/webboard/commands.go
       - internal/webboard/page/app.js
     tests:

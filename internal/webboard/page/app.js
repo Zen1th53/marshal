@@ -363,7 +363,7 @@
     if (d && d.choices && d.choices.length) {
       // Every typed choice the card offers, each by its own id: a key
       // means only what its choice says.
-      return d.choices.map(function (c) { return { key: c.key, label: cap(c.label), local: !!c.local, choice: c }; });
+      return d.choices.map(function (c) { return { key: c.key, label: c.label, local: !!c.local, choice: c }; });
     }
     var out = [], choices = d && (d.kind === "ask" || d.kind === "guard");
     keys.forEach(function (k) {
@@ -384,18 +384,24 @@
     if (!d) return Promise.resolve();
     var body = Object.assign({ action: "decide", choice: c.id, value: c.value || "" }, cardBinding(shown));
     Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
-    return act(body, label || cap(c.label));
+    return act(body, label || c.label);
   }
   document.addEventListener("keydown", function (event) {
     if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
         (event.target && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(event.target.tagName)))) return;
     if (location.hash && location.hash !== "#home") return;
     var d = frame && frame.decision;
-    if (!fromYouCard(d) || confirmStep || pending || $("card").hidden || !$("card").getClientRects().length) return;
-    var index = event.key === "Enter" || event.key === "y" ? 0 : event.key === "n" ? 1 : -1;
-    if (index < 0 || !d.choices[index]) return;
+    if (!d || confirmStep || pending || $("card").hidden || !$("card").getClientRects().length) return;
+    var choice;
+    if (d.kind === "ask") {
+      choice = d.choices.find(function (c) { return c.key === event.key; });
+    } else if (fromYouCard(d)) {
+      var index = event.key === "Enter" || event.key === "y" ? 0 : event.key === "n" ? 1 : -1;
+      choice = d.choices[index];
+    }
+    if (!choice) return;
     event.preventDefault();
-    decide(d.choices[index]);
+    decide(choice);
   });
   var editing = null;
   function screenKey(f, key) {
@@ -431,6 +437,13 @@
     b.disabled = pending;
     b.addEventListener("click", onClick);
     return b;
+  }
+
+  function pauseText(text) {
+    return String(text || "").replace(/\bpress y and confirm with Enter\b/gi, function (hint) {
+      var action = "use the paused card’s main button";
+      return hint.charAt(0) === "P" ? cap(action) : action;
+    });
   }
 
   function renderCard(f) {
@@ -475,8 +488,10 @@
     } else {
       setText("card-title", p.title);
       $("card-self").hidden = true;
-      setText("card-summary", [p.cause, p.resets].filter(Boolean).join(" · "));
-      setText("card-will", p.will ? "The main button will " + p.will.split("\n")[0] : "");
+      setText("card-summary", [pauseText(p.cause), p.resets].filter(Boolean).join(" · "));
+      var recovery = pauseText(p.will).split("\n")[0];
+      var willPrefix = p.kind === "final_check" ? "Continue will " : "The main button will ";
+      setText("card-will", /^[a-z]/.test(recovery) ? willPrefix + recovery : recovery);
       setText("card-changed", "");
       p.tasks.forEach(function (t) {
         var li = el("li");
@@ -484,7 +499,7 @@
         li.appendChild(el("span", "muted", " · " + [t.progress, t.kept].filter(Boolean).join(" · ")));
         $("card-tasks").appendChild(li);
       });
-      setText("card-extra", [p.will && p.will.split("\n").slice(1).join(" "), p.room, p.run].filter(Boolean).join(" · "));
+      setText("card-extra", [pauseText(p.will).split("\n").slice(1).join(" "), p.room, p.run].filter(Boolean).join(" · "));
       more = !!(p.tasks.length || p.room || p.run);
     }
     $("d-card").hidden = !more;
@@ -556,8 +571,9 @@
           return;
         }
         armedSafetyStop = null;
-        var op = safetyStop ? "pause/stop" : {"⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na"}[b.key];
+        var op = safetyStop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na"}[b.key];
         if (!f.paused || !op) { feedback("bad", "Refresh the page and choose a named action."); return; }
+        if (op === "pause/continue" && f.paused.kind === "final_check") return continueFinalCheck(f);
         act({ action: "decide", choice: op, value: "", cardRevision: f.act.card, confirmed: !!confirmStop }, label);
       };
       if (i === 0) {
@@ -567,6 +583,10 @@
         sec.appendChild(button("linkbtn", label, go));
       }
     });
+  }
+
+  function continueFinalCheck(f) {
+    return act({action: "decide", choice: "pause/continue", value: "", cardRevision: f.paused.binding}, "Continuing the final check");
   }
 
   // renderEdit is the requirements card's line edit: the line and its new
@@ -2383,7 +2403,11 @@
         summary.push(entry);
         headerLimitClocks.push(function (now) {
           var windows = (quota.rows || []).filter(function (row) { return limitPercent(row, now) >= 0; }).map(function (row) {
-            return limitLabel(row) + " · " + percentLeftText(limitPercent(row, now)) + (row.notStarted || limitExpired(row, now) ? " · not started" : "");
+            var reading = [limitLabel(row), percentLeftText(limitPercent(row, now))];
+            if (row.notStarted || limitExpired(row, now)) reading.push("not started");
+            else if (provider === "codex" && row.resetsAt) reading.push("resets " + when(row.resetsAt));
+            if (provider === "codex" && row.observedAt) reading.push("reported " + when(row.observedAt));
+            return reading.join(" · ");
           });
           cell.title = [accountText(quota), spentGroups(quota)].concat(windows, quota.err).filter(Boolean).join(" · ");
           var st = limitStanding(quota, now), best = st.best, stale = st.stale;
@@ -3693,18 +3717,23 @@
     $("say-text").focus();
   }
   // Board controls sit above Home and Work, so they stay reachable with a
-  // card or a drawer open; each one previews and confirms its bound request.
+  // card or a drawer open. A final-check Continue acts on the paused card.
   function renderRunControls(f) {
     var labels = {"run/stop": "Stop", "run/resume": "Continue", "run/close": "Approve delivery", "run/amend.deny": "Deny the amendment"};
     renderComposerScopes(f);
-    var caps = runCapabilities(f).filter(function (c) { return labels[c.op]; }), box = $("run-controls");
+    var safetyCard = f.paused && f.paused.kind === "safety";
+    var caps = runCapabilities(f).filter(function (c) {
+      return labels[c.op] && !(safetyCard && c.op === "run/resume");
+    }), box = $("run-controls");
     box.hidden = !caps.length || route.name !== "home" && route.name !== "work";
     // Home: inside the progress panel. Work has no such panel, so the same
     // controls sit under its heading there.
     var host = $(route.name === "work" ? "work-run-slot" : "prog-head");
     if (host && box.parentNode !== host) host.appendChild(box);
     if (route.name === "home" && !box.hidden) $("home-progress").hidden = false;
-    if (!changed("run-controls", caps.map(function (c) { return [c.op, c.revision, c.attemptId]; }))) return;
+    var finalCheck = f.paused && f.paused.kind === "final_check";
+    if (!changed("run-controls", [caps.map(function (c) { return [c.op, c.revision, c.attemptId]; }),
+      finalCheck && [f.paused.binding, pending, f.act && f.act.card]])) return;
     clear(box);
     popClosers = [];
     if (!caps.length) return;
@@ -3712,9 +3741,13 @@
       if (c.op === "run/stop" || c.op === "run/close" || c.op === "run/resume") {
         var style = c.op === "run/close" ? "primary" : "ghost";
         var b = el("button", style, labels[c.op]); b.type = "button";
-        b.onclick = function () {
-          previewSetting(newWorkRequest(c, {}), b);
-        };
+        if (c.op === "run/resume" && finalCheck) {
+          b.disabled = pending || !f.act;
+          b.title = "Rerun the final check";
+          b.onclick = function () { return continueFinalCheck(f); };
+        } else {
+          b.onclick = function () { previewSetting(newWorkRequest(c, {}), b); };
+        }
         box.appendChild(b);
         return;
       }
@@ -4496,11 +4529,12 @@
       if (request !== drawerEvidenceRequest) return;
       if (!x.ok) { setText("dr-evidence-status", "Review details are unavailable."); return; }
       var evidence = (x.d.tasks || []).find(function (t) { return t.task === id; });
-      if (!evidence || !(evidence.verdict || evidence.reasons || evidence.checks || evidence.changed || evidence.diffId)) {
+      if (!evidence || !(evidence.startEffort || evidence.verdict || evidence.reasons || evidence.checks || evidence.changed || evidence.diffId)) {
         setText("dr-evidence-status", "No review details yet.");
         return;
       }
       setText("dr-evidence-status", "");
+      if (evidence.startEffort) out.appendChild(el("p", "", "Worker start effort: " + evidence.startEffort));
       // The reviewer's words are one block: the verdict, who gave it and why.
       var hasReasons = !!(evidence.reasons && evidence.reasons.length);
       var review = el("div", "note review");
@@ -4623,10 +4657,10 @@
     if (d.paused) {
       var p = el("div", "ev-block");
       p.appendChild(el("h3", null, "Why the run is paused"));
-      p.appendChild(el("p", null, d.paused.reason));
+      p.appendChild(el("p", null, pauseText(d.paused.reason)));
       if (d.paused.code) p.appendChild(el("p", "muted", "Code: " + d.paused.code));
       if (d.paused.raw) p.appendChild(evPre(d.paused.raw));
-      if ((d.paused.resolutions || []).length) p.appendChild(evList("Ways forward", d.paused.resolutions));
+      if ((d.paused.resolutions || []).length) p.appendChild(evList("Ways forward", d.paused.resolutions.map(pauseText)));
       out.appendChild(p);
     }
     if (d.mcp) {
@@ -4639,6 +4673,10 @@
       var b = el("div", "ev-block");
       b.appendChild(el("h3", null, t.task + " · " + t.title + " · " + t.state));
       if (t.verdict) b.appendChild(el("p", null, "Review: " + t.verdict + (t.reviewer ? " by " + t.reviewer : "")));
+      if (t.claimsRefusal) {
+        b.appendChild(el("h4", null, "Hand-in claims"));
+        b.appendChild(el("p", null, t.claimsRefusal));
+      }
       [["Reasons", t.reasons], ["Checks", t.checks], ["Task scope", t.scope], ["Changed paths", t.changed], ["Limits", t.limits]].forEach(function (x) {
         if ((x[1] || []).length) b.appendChild(evList(x[0], x[1]));
       });

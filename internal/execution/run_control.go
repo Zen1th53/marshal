@@ -48,12 +48,14 @@ func (e *Engine) controlRunLocked(ctx context.Context, runID, operation string, 
 		run.StoppedByOperator = true
 	case "resume":
 		stopped := run.StoppedByOperator
-		if run.StoppedByOperator {
-			if _, active := e.activeRuns[runID]; active || e.taskLanesExecuting(runID) {
-				return RunControlResult{}, fmt.Errorf("%w: workers are still stopping", ErrRunConflict)
-			}
+		_, executing := e.activeRuns[runID]
+		executing = executing || e.taskLanesExecuting(runID)
+		if stopped && executing {
+			return RunControlResult{}, fmt.Errorf("%w: workers are still stopping", ErrRunConflict)
 		}
-		if err = e.ValidateRunGoal(ctx, run); err == nil {
+		// A completed run with no executor resumes only to settle for
+		// verification. Dispatch still requires the active Goal revision.
+		if err = e.validateRunGoal(ctx, run, executing || !workComplete(run)); err == nil {
 			err = run.Resume(now)
 		}
 		if err == nil && stopped {

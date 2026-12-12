@@ -1,13 +1,16 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
@@ -85,4 +88,65 @@ func checkCrossReviewFreshSession(review marshal.Review, provider string, h mars
 		}
 	}
 	return nil
+}
+
+// MarshalHandInStartEffort reads launch evidence written by the runtime.
+// Conflicting, missing or legacy start settings are reported as unknown.
+func MarshalHandInStartEffort(h marshal.HandIn, runID, taskID string) string {
+	effort, lane := "", ""
+	// The approved check results are appended last. Only launch records
+	// preceding those checks can supply the worker's startup setting.
+	records := h.RuntimeObserved[:max(0, len(h.RuntimeObserved)-len(h.CheckResults))]
+	for _, record := range records {
+		isProcess05 := strings.HasPrefix(record.Command, providerObservationRecordPrefix)
+		switch {
+		case isProcess05 && h.Mode == marshal.Governed && lane != "":
+		case record.Command == execution.NativeWorkerObservationCommand && h.Mode == marshal.Native:
+			lane = runID
+		default:
+			if id, ok := strings.CutPrefix(record.Command, "process05 "); ok &&
+				record.ExitCode == 0 && strings.HasPrefix(record.Output, "imported ") {
+				lane = id
+			}
+			continue
+		}
+		o, _, err := decodeProviderObservationRecord(record)
+		if err != nil || lane == "" || o.RunID != lane || o.TaskID != taskID ||
+			marshal.WorkerProviderID(o.Provider) != marshal.WorkerProviderID(h.Provider) ||
+			o.StartEffort == "" || (effort != "" && effort != o.StartEffort) {
+			return ""
+		}
+		effort = o.StartEffort
+	}
+	return effort
+}
+
+// verifyGoalWorkerEffort compares the named effort with recorded launch
+// settings for integrated tasks. Missing evidence remains unknown.
+func (s *MarshalService) verifyGoalWorkerEffort(ctx context.Context, runID string, run marshal.Run, named marshal.WorkerChoice) (map[string]string, error) {
+	if named.Effort == "" {
+		return nil, nil
+	}
+	observed := make(map[string]string)
+	for _, task := range run.Tasks {
+		if task.State != marshal.Merged {
+			continue
+		}
+		handIn, err := s.Store.GetMarshalHandIn(ctx, runID, task.PlanTaskID, MarshalReviewAttempt(task))
+		if errors.Is(err, model.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		effort := MarshalHandInStartEffort(handIn.Value, runID, task.PlanTaskID)
+		if effort == "" {
+			continue
+		}
+		if !strings.EqualFold(effort, named.Effort) {
+			return nil, fmt.Errorf("final check: task %s started with %s effort, but the goal names %s", task.PlanTaskID, effort, named.Effort)
+		}
+		observed[task.PlanTaskID] = effort
+	}
+	return observed, nil
 }

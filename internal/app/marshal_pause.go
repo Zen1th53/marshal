@@ -42,7 +42,7 @@ func (s *MarshalService) pauseVerificationFailure(ctx context.Context, runID str
 		// the split that lets the check run, never a plain retry.
 		pause = limitPause(limit, machine)
 		data["summary"], data["code"], data["limit"] = pause.Reason, pause.Code, limit
-	} else if internalVerificationStop(cause) {
+	} else if internalVerificationStop(cause) && projectcontext.ChangeReason(cause) == "" {
 		// The runtime's own run bookkeeping stopped the check; nothing in
 		// it is the person's to fix. They read a plain sentence; the raw
 		// error stays in the pause detail and the recorded event.
@@ -113,6 +113,9 @@ func (s *MarshalService) verificationVerdictStop(ctx context.Context, cause erro
 // whose raw error is only a code. The code itself stays in the pause detail
 // and the recorded event.
 func plainContextVerificationStop(cause error) (reason, next string, ok bool) {
+	if why := RedactApprovalText(projectcontext.ChangeReason(cause)); why != "" {
+		return marshal.VerificationChangePrefix + strings.TrimSuffix(why, ".") + ".", marshal.VerificationRetry, true
+	}
 	for _, code := range []error{projectcontext.ErrReviewPending, projectcontext.ErrChanged, projectcontext.ErrMissing, projectcontext.ErrBudget, projectcontext.ErrInvalid, errRequiredVerifierOutput} {
 		if errors.Is(cause, code) {
 			return marshal.PlainVerificationStop(code.Error())
@@ -126,6 +129,7 @@ func pauseMarshal(run *marshal.Run, p marshal.Pause) {
 		return
 	}
 	run.State = marshal.AwaitingUser
+	p.Resolutions = p.DisplayResolutions()
 	run.Pause = &p
 }
 
@@ -151,7 +155,7 @@ func marshalPauseError(run marshal.Run) error {
 	if run.Pause == nil {
 		return fmt.Errorf("run is awaiting operator intervention; resolve the escalation or amend the plan")
 	}
-	return fmt.Errorf("run paused: %s; next step: %s", run.Pause.Reason, strings.Join(run.Pause.Resolutions, "; "))
+	return fmt.Errorf("run paused: %s; next step: %s", run.Pause.DisplayReason(), strings.Join(run.Pause.DisplayResolutions(), "; "))
 }
 
 func integrationTaskID(runID string, run marshal.Run) string {
@@ -420,12 +424,12 @@ func pauseNotice(runID string, p marshal.Pause, at time.Time) RunNotice {
 	if strings.HasPrefix(p.Reason, "operator requested stop") {
 		state = RunNoticeStopped
 	}
-	summary := boundedRedacted(p.Reason, 500)
+	summary := boundedRedacted(p.DisplayReason(), 500)
 	if p.Code == marshal.CodeVerificationFailed {
-		summary = RedactApprovalText(p.Reason)
+		summary = RedactApprovalText(p.DisplayReason())
 	}
 	return RunNotice{EventID: p.NoticeID, RunID: runID, TaskID: p.TaskID, State: state, Code: p.Code,
-		Summary: summary, Next: boundedRedacted(strings.Join(p.Resolutions, "; "), 500), Limit: p.Limit, At: at}
+		Summary: summary, Next: boundedRedacted(strings.Join(p.DisplayResolutions(), "; "), 500), Limit: p.Limit, At: at}
 }
 
 // noticeProjectID is the project the notice outbox is read under.
@@ -503,12 +507,12 @@ func (s *MarshalService) noteResumeFailure(ctx context.Context, runID string, ca
 	if err != nil {
 		return
 	}
-	n := RunNotice{RunID: runID, State: RunNoticeResumeFailed, Code: "resume_failed", Summary: boundedRedacted("Resume did not go through: "+cause.Error(), 500), Next: "Resolve the reported cause, then type continue."}
+	n := RunNotice{RunID: runID, State: RunNoticeResumeFailed, Code: "resume_failed", Summary: boundedRedacted("Resume did not go through: "+cause.Error(), 500), Next: "Resolve the reported cause, then choose Ctrl+K Continue or use the Web Continue button."}
 	anchor := string(run.State)
 	if run.Pause != nil {
 		n.TaskID, n.Code = run.Pause.TaskID, run.Pause.Code
 		anchor = run.Pause.NoticeID
-		if next := strings.Join(run.Pause.Resolutions, "; "); next != "" {
+		if next := strings.Join(run.Pause.DisplayResolutions(), "; "); next != "" {
 			n.Next = boundedRedacted(next, 500)
 		}
 	}

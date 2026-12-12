@@ -14,10 +14,10 @@ func (w *Workspace) kickDeferredOwnerOrders(string) {}
 
 func (w *Workspace) resumeDeferredOwnerOrders() {}
 
-func (w *Workspace) saveTypedOwnerEdit(context.Context, string, app.ManualTaskEdit, bool) (string, bool) {
+func (w *Workspace) saveTypedOwnerEdit(context.Context, string, app.ManualTaskEdit, string) (string, bool) {
 	return "", false
 }
 
-func (w *Workspace) saveTypedOwnerBuild(context.Context, string, string, bool) (string, bool) {
+func (w *Workspace) saveTypedOwnerBuild(context.Context, string, string, string) (string, bool) {
 	return "", false
 }

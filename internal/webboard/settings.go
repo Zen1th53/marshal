@@ -86,6 +86,7 @@ type SettingsConfig struct {
 	Session                string
 	Reconcile              func(context.Context)
 	ManualArchitectureLink func(store.WebReceipt) string
+	AuditContinue          func(context.Context) error
 }
 type settingsPointer struct{ atomic.Pointer[SettingsConfig] }
 type settingsJournal struct {

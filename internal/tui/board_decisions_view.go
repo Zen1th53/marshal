@@ -15,7 +15,7 @@ import (
 // The decision pane: the waiting decision or paused card drawn in full on
 // the terminal Home and acted on from explicit decision focus (o). It reads
 // the same decision state the Web Board reads (decisionChoices,
-// decisionRevision), shows every choice, what Enter does, when a limit
+// decisionRevision), shows every choice, what it does, when a limit
 // resets and which tasks and evidence stay, and binds each key to the card
 // it showed: when the card changes, the pane closes instead of acting on
 // the new one. Enter opens the chat on the Home and acts only here. Keys
@@ -31,7 +31,7 @@ const (
 const architectureWebBoardLine = "Accept it in the Web Board · o opens Architecture"
 
 // pausedRevision is the identity of paused card z a key is bound to: its
-// cause, the tasks it names, what Enter does (wait or move, where, the
+// cause, the tasks it names, what y does (wait or move, where, the
 // commands) and its reset, not the text that fills in later.
 func pausedRevision(z v2Pause) string {
 	var ids []string
@@ -39,7 +39,7 @@ func pausedRevision(z v2Pause) string {
 		ids = append(ids, t.PlanTaskID)
 	}
 	slices.Sort(ids)
-	act := sha256.Sum256([]byte(fmt.Sprintf("%t|%s|%d|%s|%s", z.wait, z.target, z.until.Unix(), strings.Join(z.enter.commands, ";"), z.card.Binding)))
+	act := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%t|%s|%d|%s|%s", z.runID, z.noticeID, z.wait, z.target, z.until.Unix(), strings.Join(z.enter.commands, ";"), z.card.Binding)))
 	return "paused:" + z.cause + ":" + strings.Join(ids, ",") + "#" + hex.EncodeToString(act[:4])
 }
 
@@ -54,7 +54,7 @@ func (w *Workspace) decisionFocusTarget(want string) (kind, rev string, ok bool)
 		dok = false
 	}
 	z, zok := w.v2PauseNow(now)
-	if want == focusPaused && zok || !dok && zok {
+	if zok && (z.cause == pauseSafety || want == focusPaused || !dok) {
 		return focusPaused, pausedRevision(z), true
 	}
 	if dok {
@@ -348,8 +348,8 @@ func keyLine(k vm.Key, note string) string {
 	return s
 }
 
-// decisionPaneLinesFor formats the decision card, including the review state,
-// its choices, and the revision those choices are bound to.
+// decisionPaneLinesFor formats the decision card, including its review state
+// and choices.
 func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState) []string {
 	out := []string{"DECISION · " + d.Title}
 	for _, s := range []string{d.Summary, d.ChangedNote, d.SelfApproval} {
@@ -391,7 +391,9 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	}
 	for _, k := range d.Actions {
 		note := typed[k.Key].ID
-		if c := typed[k.Key]; c.Value != "" {
+		if d.Kind == decisionAsk {
+			note = ""
+		} else if c := typed[k.Key]; c.Value != "" {
 			note += " " + c.Value
 		}
 		out = append(out, keyLine(k, note))
@@ -412,10 +414,9 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	}
 	if confirming {
 		out = append(out, "", "A confirmation is open: Enter confirms, Esc cancels.")
-	} else if d.Kind != decisionArchitecture {
+	} else if d.Kind != decisionArchitecture && d.Kind != decisionAsk {
 		out = append(out, "", "Enter: "+enter)
 	}
-	out = append(out, "Bound to "+d.Revision)
 	for _, l := range d.Lines {
 		if d.Kind == decisionArchitecture && (l.Text == autoArchitectureReviewLine || l.Label == architectureAcceptNextLabel) {
 			continue // The terminal card puts its review instruction above the link.
@@ -452,7 +453,10 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 	if p.Resets != "" {
 		out = append(out, "Resets at "+p.Resets)
 	}
-	out = append(out, "", "ENTER DOES", strings.ReplaceAll(p.Will, "\n", " "), "", "CHOICES")
+	out = append(out, "", "WHAT Y DOES", strings.ReplaceAll(p.Will, "\n", " "), "", "CHOICES")
+	if pausePrimaryLabel(p.Actions) != retryDeliveryLabel {
+		out = append(out, "Press y, then Enter after a moment to confirm.")
+	}
 	for _, k := range p.Actions {
 		label := k.Label
 		if k.Key == "x" {

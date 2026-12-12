@@ -137,7 +137,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 	if resolved, err := c.resolveModel(ctx, request.Model); err != nil {
 		return adapter.Result{}, err
 	} else if resolved != request.Model {
-		request.Model = resolved
+		request.Model, request.ModelEffort = resolved, ""
 		if args, err = commandArguments(request, prompt, ""); err != nil {
 			return adapter.Result{}, err
 		}
@@ -162,11 +162,13 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		Heartbeat:         request.Heartbeat,
 		HeartbeatInterval: request.HeartbeatInterval,
 	})
+	result := c.processResult(process)
+	result.StartEffort = request.LaunchEffort(request.Model)
 	if err != nil {
-		return c.processResult(process), fmt.Errorf("run Antigravity process: %w", err)
+		return result, fmt.Errorf("run Antigravity process: %w", err)
 	}
 
-	return c.processResult(process), nil
+	return result, nil
 }
 
 func (c *Client) Resume(ctx context.Context, sessionID string, request adapter.Request) (adapter.Result, error) {

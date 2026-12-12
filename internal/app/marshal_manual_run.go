@@ -168,6 +168,13 @@ func IsMarshalChatOrder(ctx context.Context) bool {
 }
 
 type manualBuildQueueKey struct{}
+type manualBuildOrderKey struct{}
+
+// WithManualBuildOrder marks a build ordered directly, so its caller can
+// save it if a running step takes the writer before it does.
+func WithManualBuildOrder(ctx context.Context) context.Context {
+	return context.WithValue(ctx, manualBuildOrderKey{}, true)
+}
 
 type manualBuildQueue struct {
 	digest  string
@@ -303,7 +310,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if i := taskIndex(current, taskID); seen == "" && readErr == nil && currentRev == revision && i >= 0 {
 			seen = TaskCommandDigest(current.Tasks[i])
 		}
-		if queue {
+		directBuild, _ := ctx.Value(manualBuildOrderKey{}).(bool)
+		if queue && directBuild && pending == nil {
+			if err := lockManualOwnerOrder(ctx, writer); err != nil {
+				return "", err
+			}
+		} else if queue {
 			if !writer.mu.TryLock() {
 				if writer.longStepNow() != "" {
 					binding.notify("another step on this run is finishing")
@@ -316,13 +328,19 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			if err := waitManualPlanWriter(ctx, &writer.mu); err != nil {
 				return "", err
 			}
-		} else if !lockManualRun(ctx, writer) {
-			return "", ErrManualRunBusy
+		} else if err := lockManualRun(ctx, writer, manualBuildStageName(stage)); err != nil {
+			return "", err
 		}
 	} else {
 		writer.mu.Lock()
 	}
 	defer writer.mu.Unlock()
+	if marshal.ManualSafeguardsOptional {
+		defer writer.setLongStep("")
+		if !manualBuildStageName(stage) {
+			writer.setLongStep(stage)
+		}
+	}
 	if !manualBuildStageName(stage) {
 		// A review, merge, check or the like has begun once it holds the
 		// writer. A build has not: it waits for worker admission and capacity
@@ -342,10 +360,6 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if seen == "" || !standaloneManualRun(run) || i < 0 || TaskCommandDigest(run.Tasks[i]) != seen {
 			return "", model.ErrConflict
 		}
-	}
-	if marshal.ManualSafeguardsOptional && !manualBuildStageName(stage) {
-		writer.setLongStep(stage)
-		defer writer.setLongStep("")
 	}
 	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		return "", ErrManualStageRequiresOwner
@@ -451,6 +465,11 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if err := manualStageReady(run, stage, taskID); err != nil {
 		return "", err
 	}
+	if DeferredOwnerApply(ctx) && manualBuildStageName(stage) {
+		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.Escalated {
+			return "", fmt.Errorf("task %s is escalated and needs a fresh owner decision before retrying", taskID)
+		}
+	}
 	if standaloneManualRun(run) && manualBuildStageName(stage) &&
 		(run.State == marshal.Drafting || run.State == marshal.Approved || run.State == marshal.Dispatching || run.State == marshal.Reviewing || run.State == marshal.Merging ||
 			run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Code == marshal.CodeGitIdentity) {
@@ -497,6 +516,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			// Recording a kept hand-in again launches no worker.
 			noteDeferredOwnerStarted(ctx)
+			writer.setLongStep(manualHandInStep)
 			h, err = s.retryManualHandIn(ctx, runID, run, taskID)
 		} else {
 			for {
@@ -852,6 +872,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 // buildManualHandIn dispatches a worker and collects its result. The caller holds
 // writer before entering and again when this function returns.
 func (s *MarshalService) buildManualHandIn(ctx context.Context, writer *runWriter, run *marshal.Run, runID, taskID, rebuildBy string, attempt marshal.ManualAttempt) (marshal.HandIn, error) {
+	if marshal.ManualSafeguardsOptional {
+		writer.setLongStep("build setup")
+	}
 	d, err := s.dispatchWithBrief(ctx, runID, taskID, "", MarshalTaskBrief, rebuildBy)
 	if err != nil {
 		if rebuildBy != "" {
@@ -894,15 +917,21 @@ func (s *MarshalService) buildManualHandIn(ctx context.Context, writer *runWrite
 		// writer: meanwhile another task of the run builds, merges, is
 		// edited, reassigned or dropped. The hand-in is collected under
 		// the writer again, against the run as it is then.
+		writer.setLongStep("")
 		writer.mu.Unlock()
 		select {
 		case <-d.Handle.Done():
 		case <-ctx.Done():
 		}
 		writer.mu.Lock()
+		if marshal.ManualSafeguardsOptional {
+			writer.setLongStep(manualHandInStep)
+		}
 		if current, _, err := s.load(context.WithoutCancel(ctx), runID); err == nil {
 			*run = current
 		}
+	} else if marshal.ManualSafeguardsOptional {
+		writer.setLongStep(manualHandInStep)
 	}
 	return s.CollectHandIn(ctx, runID, d)
 }
@@ -940,28 +969,53 @@ func ManualReviewPauseTask(run marshal.Run) string {
 	return ""
 }
 
-// ErrManualRunBusy answers a Manual function asked for while a review, merge,
-// check or close of the same run still runs. A build of another task never
-// causes it.
-var ErrManualRunBusy = errors.New("another step on this order's run is still running (a review, merge or check); its result appears in the Activity. Ask again when it has finished")
+// ErrManualRunBusy reports contention for the run's writer.
+var ErrManualRunBusy = errors.New("another step on this order's run is still running; its result appears in Activity")
 
-// manualRunLockWait bounds the wait for a run whose writer is held by short
-// saves only (a build starting or handing in).
+type manualRunBusyError struct{ runID, step string }
+
+func (e *manualRunBusyError) Error() string {
+	return ManualLongStepWords(e.step) + " is still running on this run"
+}
+func (e *manualRunBusyError) Unwrap() error { return ErrManualRunBusy }
+
+// ManualRunBusyStep returns the run and step seen during admission even if
+// the step has already ended by the time the caller saves the order.
+func ManualRunBusyStep(err error) (runID, step string) {
+	var busy *manualRunBusyError
+	if errors.As(err, &busy) {
+		return busy.runID, busy.step
+	}
+	return "", ""
+}
+
+// manualRunLockWait bounds contention for short saves.
 var manualRunLockWait = 2 * time.Minute
 
-// lockManualRun takes the run's writer lock. A build holds it only while it
-// starts its worker and while it saves the hand-in, so the caller waits for
-// those. A review, merge, check or close holds it for as long as it runs:
-// behind one of those the caller waits only briefly and is then refused.
-func lockManualRun(ctx context.Context, w *runWriter) bool {
+func lockManualOwnerOrder(ctx context.Context, w *runWriter) error {
+	if DeferredOwnerApply(ctx) {
+		return waitManualPlanWriter(ctx, &w.mu)
+	}
+	return lockManualRun(ctx, w, true)
+}
+
+// lockManualRun waits for short writes. An order that can be saved returns
+// the running step immediately so the caller can journal it.
+func lockManualRun(ctx context.Context, w *runWriter, saveIfBusy bool) error {
 	started := time.Now()
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if w.mu.TryLock() {
-			return true
+			return nil
 		}
 		waited := time.Since(started)
-		if ctx.Err() != nil || waited > manualRunLockWait || waited > 2*time.Second && w.longStepNow() != "" {
-			return false
+		if step := w.longStepNow(); step != "" && (saveIfBusy || waited > 2*time.Second) {
+			return &manualRunBusyError{runID: w.runID, step: step}
+		}
+		if waited > manualRunLockWait {
+			return ErrManualRunBusy
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

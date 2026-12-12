@@ -117,6 +117,7 @@ func (r *Runtime) executeProcess05Claude(ctx context.Context, task execution.Tas
 		Worktree:          worktree,
 		Model:             modelName,
 		Effort:            process05WorkerEffort(ctx, task),
+		ModelEffort:       process05WorkerModelEffort(ctx, task, modelName),
 		AllowedOperations: []string{"filesystem.read", "filesystem.write", "shell.execute"},
 		EvidenceRequired:  append([]string(nil), pkg.VerificationObligations...),
 		TrustedContext:    trustedHeader,

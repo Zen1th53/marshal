@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
@@ -102,6 +103,9 @@ func (s *MCPService) AdmitProposal(ctx context.Context, launch MCPLaunch, submis
 // AcceptProposalDecision preserves the exact reviewed permission and its key.
 // The caller serializes the pending question and lease against replacement.
 func (s *MCPService) AcceptProposalDecision(ctx context.Context, launch MCPLaunch, occurrence string, req permission.Request) error {
+	if req.RequiresOwnerDecision() || (req.Kind == "read" && CredentialReadPath(req.Object)) {
+		return authz.ErrDenied
+	}
 	p, err := s.store.MCPProposal(ctx, s.runtime.ProjectID(), occurrence)
 	if err != nil {
 		return err

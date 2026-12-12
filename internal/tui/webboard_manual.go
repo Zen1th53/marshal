@@ -210,13 +210,18 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 					command = "/marshal build " + taskID + " --from-scratch"
 				}
 				w.recordWebTaskStart(command)
-				if saved, ok := w.saveWebBuildOrder(ctx, i.RunID, stage, taskID); ok {
-					// A build or rebuild asked for while a review, merge or check
-					// runs is saved at once and starts when that command ends.
-					text = saved
-					break
+				if marshal.ManualSafeguardsOptional && manualBuildStage(stage) {
+					if saved, ok := w.saveTypedOwnerBuild(ctx, i.RunID+"/"+taskID, stage, ""); ok {
+						text = saved
+						break
+					}
 				}
 				text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, i.RequestID), i.RunID, i.Revision, stage, taskID)
+				if _, step := app.ManualRunBusyStep(err); step != "" && manualBuildStage(stage) {
+					if saved, ok := w.saveTypedOwnerBuild(context.WithoutCancel(ctx), i.RunID+"/"+taskID, stage, step); ok {
+						text, err = saved, nil
+					}
+				}
 			default:
 				stage, input := strings.TrimPrefix(i.Op, "manual/"), payload.Text
 				if stage == "tasks.import" {
@@ -280,13 +285,4 @@ func webManualResult(op, text string) string {
 		}
 	}
 	return manualTerminalHint.ReplaceAllString(text, "")
-}
-
-// saveWebBuildOrder saves a build or rebuild the owner asked for on the Web
-// Board while a review, merge or check runs on the run (default edition).
-func (w *Workspace) saveWebBuildOrder(ctx context.Context, runID, stage, taskID string) (string, bool) {
-	if !marshal.ManualSafeguardsOptional || !manualBuildStage(stage) || taskID == "" {
-		return "", false
-	}
-	return w.saveTypedOwnerBuild(ctx, runID+"/"+taskID, stage, false)
 }

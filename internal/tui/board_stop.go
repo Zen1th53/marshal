@@ -56,21 +56,21 @@ func (v boardVisual) stopNotice() (runStop, bool) {
 		s.verb = stopVerb(s.action)
 		s.commands = pauseCommands(s.action, task)
 		if s.next == "" {
-			s.next = "Press Enter to " + s.verb + "."
+			s.next = "Press y and confirm with Enter to " + s.verb + "."
 		}
 		return s, true
 	}
 	if v.stopped && run.State != marshal.Closed {
-		s := runStop{reason: "The run stopped unexpectedly.", next: "Press Enter to try again.", commands: []string{"continue"}, verb: "try again"}
+		s := runStop{reason: "The run stopped unexpectedly.", next: "Press y and confirm with Enter to try again.", commands: []string{"continue"}, verb: "try again"}
 		if cause, ok := strings.CutPrefix(strings.TrimSpace(v.note), "stopped: "); ok {
 			if at := approvalRequiredRE.FindStringIndex(cause); at != nil {
 				s.reason = firstLine(cause[at[0]:])
 			}
 		}
 		if reason, next, command, ok := parseKnownStopNote(v.note); ok {
-			s.reason = reason
+			s.reason = marshal.PauseRecoveryText(reason)
 			if next != "" {
-				s.next = next
+				s.next = marshal.PauseRecoveryText(next)
 			}
 			s.commands = []string{command}
 			if strings.HasSuffix(s.next, app.RetryUntrackedDelivery) {
@@ -164,10 +164,10 @@ func (w *Workspace) runStall(p *MarshalPanel) (runStop, bool) {
 		if canonicalTaskState(p, stuck) == marshal.Escalated {
 			reason = cid + " is stuck and nothing is working on it."
 		}
-		return runStop{reason: reason, next: "Press Enter to retry " + cid + " in a fresh session and resume the run.", commands: []string{"/marshal retry " + stuck + " fresh-session", "continue"}, verb: "retry " + cid}, true
+		return runStop{reason: reason, next: "Press y and confirm with Enter to retry " + cid + " in a fresh session and resume the run.", commands: []string{"/marshal retry " + stuck + " fresh-session", "continue"}, verb: "retry " + cid}, true
 	case moved != "":
 		cid := cleanBoard(moved)
-		return runStop{reason: cid + " moved to another model and nothing is working on it.", next: "Type continue or use Continue on the Web Board.", commands: []string{"continue"}, verb: "Continue"}, true
+		return runStop{reason: cid + " moved to another model and nothing is working on it.", next: "Choose Ctrl+K Continue or use the Web Continue button.", commands: []string{"continue"}, verb: "Continue"}, true
 	}
 	return runStop{}, false
 }
@@ -252,7 +252,7 @@ func legacyPauseAction(next string) (marshal.PauseAction, string) {
 	return marshal.PauseResume, ""
 }
 
-// pauseCommands is what Enter runs for a pause, from its action.
+// pauseCommands is what the paused card’s main action runs for a pause, from its action.
 func pauseCommands(a marshal.PauseAction, task string) []string {
 	switch a {
 	case marshal.PauseRetryTask:
@@ -390,7 +390,7 @@ func (v boardVisual) onlyNextWaits() bool {
 	return v.next != nil && !rest.ownerWaits()
 }
 
-// stopLine is the footer's one-line notice and its Enter action. The key
+// stopLine is the footer's one-line notice and the route to the paused card. The key
 // comes before the reason, which can be long: a footer cut at the edge still
 // shows what to press.
 func (v boardVisual) stopLine(s runStop) string {
@@ -401,5 +401,5 @@ func (v boardVisual) stopLine(s runStop) string {
 	if v.stopArmed {
 		return v.fg("waiting", "Press Enter again to "+s.verb+". Any other key cancels.")
 	}
-	return v.fg(color, "▮ "+word) + v.fg("dim", " · Enter: ") + v.bold(s.verb) + v.fg("dim", " · ") + s.reason
+	return v.fg(color, "▮ "+word) + v.fg("dim", " · Ctrl+K decide, then y: ") + v.bold(s.verb) + v.fg("dim", " · ") + s.reason
 }

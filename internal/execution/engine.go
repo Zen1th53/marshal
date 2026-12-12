@@ -1534,6 +1534,10 @@ func IsNativeProviderApproval(operationType string) bool {
 // revision change itself durably invalidates bindings; historical runs and
 // approvals remain readable without granting permission to continue.
 func (e *Engine) ValidateRunGoal(ctx context.Context, run ExecutionRun) error {
+	return e.validateRunGoal(ctx, run, true)
+}
+
+func (e *Engine) validateRunGoal(ctx context.Context, run ExecutionRun, requireActiveRevision bool) error {
 	// Native sessions without a goal binding do not depend on a goal revision.
 	if run.GoalID == "" {
 		return nil
@@ -1549,7 +1553,7 @@ func (e *Engine) ValidateRunGoal(ctx context.Context, run ExecutionRun) error {
 	if goal.Confirmation == model.ConfirmationCancelled {
 		return fmt.Errorf("%w: goal is cancelled", ErrRunBlocked)
 	}
-	if goal.ID != run.GoalID || goal.Revision != run.GoalRevision || goal.ProjectID != string(run.ProjectID) {
+	if goal.ID != run.GoalID || goal.ProjectID != string(run.ProjectID) || requireActiveRevision && goal.Revision != run.GoalRevision {
 		return fmt.Errorf("%w: run goal binding is stale (goal %s revision %d, run revision %d)", ErrRunBlocked, goal.ID, goal.Revision, run.GoalRevision)
 	}
 	return nil

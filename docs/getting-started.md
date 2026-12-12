@@ -195,7 +195,7 @@ What happens on its own:
 3. **Review**: for every plan, another agent with a fresh context (a different provider when one is available) checks the diff against the task's criteria. If it finds problems, the task goes back for rework.
 4. **Final check**. The checks run again on the integrated commit. By default, a fresh model session evaluates the result. Any provider that is switched on, installed, can reach its tools and has room in its limit can do it, and Marshal records which model checked which commit. To choose the provider yourself, use `/marshal settings final-provider <any|codex|claude|opencode|agy>`. If no provider can do the check, the run pauses and says why until one becomes available.
 
-To look closer, choose **Run** from **Ctrl+K** or open the Web Board (`w`). If a task gets stuck, *From you* names it: `y`, then `Enter` a moment later, retries it in a fresh session (the Web Board's **Retry** does the same). `/task-model T03` changes the model a task runs on. **Stop** pauses running work and keeps worktrees, branches and hand-ins. Use **Continue** when you are ready to resume.
+To look closer, choose **Run** from **Ctrl+K** or open the Web Board (`w`). If a task gets stuck, *From you* names it: `y`, then `Enter` a moment later, retries it in a fresh session (the Web Board's **Retry** does the same). `/task-model T03` changes the model a task runs on. **Stop** pauses running work and keeps worktrees, branches and hand-ins. When you are ready to resume, choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board.
 
 In Auto, the architecture check can return a task to its worker. The reason names the file, the use and the link the architecture does not have.
 
@@ -211,7 +211,7 @@ If workers stop (a provider hits its limit, is not signed in, a lane was interru
 
 - `y`, then `Enter` a moment later, does what the paused card's main button says (move the tasks to a provider with room, retry them in fresh sessions, or resume), once.
 - On the Web Board's paused card: **Wait until …** waits for the limit reset, and **Raw error** shows it. The toolbar offers **Stop** and **Continue**.
-- In the terminal, choose **Decide the waiting card** from **Ctrl+K** to open the paused card: `Enter`, then `Enter` again a moment later, does what it says; `w`, then `Enter` a moment later, waits for the reset; `d` shows the raw error; and `x`, then `Enter` a moment later, confirms **Stop**.
+- In the terminal, choose **Decide the waiting card** from **Ctrl+K** to open the paused card: `y`, then `Enter` a moment later, takes the recovery action on that card; `w`, then `Enter` a moment later, waits for the reset; `d` shows the raw error; and `x`, then `Enter` a moment later, confirms **Stop**.
 
 ---
 

@@ -114,6 +114,7 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 		Title:             pkg.TaskDescription,
 		Worktree:          worktree,
 		Model:             modelName,
+		ModelEffort:       process05WorkerModelEffort(ctx, task, modelName),
 		AllowedOperations: []string{"filesystem.read", "filesystem.write", "shell.execute"},
 		EvidenceRequired:  append([]string(nil), pkg.VerificationObligations...),
 		TrustedContext:    trustedHeader,

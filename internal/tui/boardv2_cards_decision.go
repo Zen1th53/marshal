@@ -56,11 +56,11 @@ type v2Decision struct {
 	card vm.Decision
 	gate ownerGate
 	// link is the card's one-use Board link, "" when unavailable.
-	link             string
-	feedback         architecturereview.RequestControl
-	settingRaise     bool
-	readOnce         bool
-	request          permission.Request
+	link         string
+	feedback     architecturereview.RequestControl
+	settingRaise bool
+	readOnce     bool
+	request      permission.Request
 	taskApproval *taskApprovalCard
 	// deliveryDeferred marks a set-aside delivery or plan approval card that
 	// waits behind every active card; its one action brings it back.
@@ -474,6 +474,9 @@ func inboxDecision(it boardmodel.InboxItem) v2Decision {
 		c.Summary = cleanBoard(r.Scope)
 		c.ChangedNote = cleanBoard(r.Reason) + "  •  Current branch tip " + cleanBoard(r.Detail)
 		c.Actions = fromYouActions("Deliver", "Not now")
+	case r.IsRunResume():
+		c.Title, c.Summary = "Continue the run?", cleanBoard(joinDot(r.Scope, r.Reason))
+		c.Actions = fromYouActions("Continue the run", "Not now")
 	case it.PlanReviewChoice():
 		c.Title = reducedPlanTitle
 		if r.PlanChange {

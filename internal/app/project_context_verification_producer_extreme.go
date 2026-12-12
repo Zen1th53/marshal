@@ -69,7 +69,7 @@ func requiredVerifierSkeleton(goal model.GoalContract, run marshal.Run, observed
 	if len(ordered) == 0 || len(ordered) > 256 {
 		return zero, nil, projectcontext.ErrBudget
 	}
-	session := verification.Session{ID: id, Version: 1, Binding: binding, State: verification.Blocked, RuntimeProof: observed.RuntimeProof, RequiredChecks: map[string]verification.Status{}, CreatedAt: now, UpdatedAt: now}
+	session := verification.Session{ID: id, Version: 1, Binding: binding, State: verification.Blocked, RuntimeProof: observed.RuntimeProof, WorkerStartEfforts: observed.WorkerStartEfforts, RequiredChecks: map[string]verification.Status{}, CreatedAt: now, UpdatedAt: now}
 	checks := map[string]verification.RuntimeCheckProof{}
 	for _, check := range observed.RuntimeProof.Checks {
 		if _, duplicate := checks[check.ID]; duplicate {
@@ -186,6 +186,11 @@ func (r *Runtime) verifyRequiredMarshalIntegrationWithCLI(ctx context.Context, s
 	if err != nil {
 		return zero, binding, err
 	}
+	namedWorker, _ := workerNamedInGoal(goal)
+	efforts, err := s.verifyGoalWorkerEffort(ctx, id, run, namedWorker)
+	if err != nil {
+		return zero, binding, err
+	}
 	approved, err := r.store.GetPlan(ctx, binding.PlanID, binding.PlanVersion)
 	if err != nil {
 		return zero, binding, err
@@ -251,7 +256,7 @@ func (r *Runtime) verifyRequiredMarshalIntegrationWithCLI(ctx context.Context, s
 	// integrated source changes. The full-memory reader above independently
 	// watches accepted memory, Goal and Plan; neither watcher grants authority.
 	checkCtx, finishSource := r.watchRequiredVerifierCheckSource(checkCtx, source)
-	observed, _, checkErr := s.verifyByChecks(checkCtx, run, head)
+	observed, _, checkErr := s.verifyByChecksWithProof(checkCtx, run, head, true, efforts)
 	sourceErr := finishSource()
 	finishErr := finishChecks()
 	if err := checkFiles.verify(); err != nil {

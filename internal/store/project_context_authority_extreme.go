@@ -170,17 +170,14 @@ func readProjectContextAuthority(ctx context.Context, tx *sql.Tx, req ProjectCon
 	} else if contractErr != nil {
 		return o, contractErr
 	}
-	var goalID string
-	var revision int64
-	if err := tx.QueryRowContext(ctx, `SELECT active_goal_id,active_revision FROM goal_active WHERE session_id=?`, b.Session).Scan(&goalID, &revision); err != nil || goalID != b.GoalID || revision != b.GoalRevision {
-		return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:163", "the active goal changed or could not be read while checking planning permissions")
-	}
-	goal, err := readGoalContract(ctx, tx, goalID, revision)
-	if err != nil {
+	completion := req.Purpose == ProjectContextAuthorityCompletion
+	if _, err := readProjectContextGoal(ctx, tx, b, completion); err != nil {
 		return o, err
 	}
-	if goal.ProjectID != b.Project.CanonicalID && goal.ProjectID != b.Project.StorageID {
-		return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:170", "the active goal belongs to a different project")
+	if completion || b.CanonicalTaskID != "" {
+		if err := validateProjectContextPlan(ctx, tx, b); err != nil {
+			return o, err
+		}
 	}
 
 	state := map[string]any{"request": req}
@@ -206,9 +203,6 @@ func readProjectContextAuthority(ctx context.Context, tx *sql.Tx, req ProjectCon
 	state["agent"] = agents
 	scopes := []string{b.Project.CanonicalID, b.Project.StorageID, "project:" + b.Project.CanonicalID, "project:" + b.Project.StorageID}
 	if b.CanonicalTaskID != "" {
-		if err = validateProjectContextPlan(ctx, tx, b); err != nil {
-			return o, err
-		}
 		tasks, e := projectAuthorityRows(ctx, tx, `SELECT t.task_id,t.project_id,t.title,t.status,t.risk,COALESCE(t.owner_agent_id,'') AS owner,COALESCE(t.branch,'') AS branch,COALESCE(t.worktree,'') AS worktree,COALESCE(t.base_commit,'') AS base_commit,COALESCE(t.head_commit,'') AS head_commit,t.revision,c.state AS control_state,c.attempt,c.session_id,c.goal_id,c.goal_revision,c.plan_id,c.plan_version FROM tasks t JOIN task_controls c ON c.task_id=t.task_id WHERE t.task_id=? AND t.project_id=? LIMIT 2`, b.CanonicalTaskID, b.Project.StorageID)
 		if e != nil {
 			return o, e

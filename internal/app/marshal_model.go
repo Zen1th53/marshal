@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -105,6 +106,10 @@ const marshalRoleTurnMarker = "[MARSHAL noninteractive role turn: runtime-owned,
 const marshalRoleTurnAgyPreamble = "This is a noninteractive Marshal role turn. "
 
 func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) error {
+	return m.turnWithReviewPages(ctx, prompt, schema, out, "")
+}
+
+func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema string, out any, reviewDir string) error {
 	if m == nil {
 		return errors.New("Marshal CLI is unavailable")
 	}
@@ -141,7 +146,11 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	// evidence write must not happen inside the required-context window.
 	var outsideArgs []string
 	if m.Provider == "claude" || m.Provider == "agy" {
-		outsideArgs = m.outsideReadDirArgs(ctx, base)
+		outsidePrompt := base
+		if reviewDir != "" {
+			outsidePrompt = strings.ReplaceAll(outsidePrompt, reviewDir, "")
+		}
+		outsideArgs = m.outsideReadDirArgs(ctx, outsidePrompt)
 	}
 	binary := m.Binary
 	if binary == "" {
@@ -183,6 +192,10 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	switch m.Provider {
 	case "claude":
 		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--restricted"}
+		if reviewDir != "" {
+			readPages := "Read(/" + filepath.ToSlash(reviewDir) + "/*.txt)"
+			args = append(args, "--add-dir="+reviewDir, "--allowedTools", readPages)
+		}
 		if id := m.turnModel(ctx); id != "" {
 			args = append(args, "--model", id)
 		}
@@ -198,6 +211,9 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		if verifierSchemaReadsFiles(schema) {
 			role = "Use read-only tools to independently inspect the assigned repository and exact commit. Do not invoke MCP mutation tools."
 		}
+		if reviewDir != "" {
+			role = "Use the local read_file tool for the attached hand-in pages. Do not invoke MCP tools."
+		}
 		prompt = marshalRoleTurnAgyPreamble + role + " Do not run project-startup routines or write files. Return exactly one JSON object directly in your final response, matching this schema: " + schema + "\n\n" + prompt
 		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--mode", "plan"}
 		if id := m.turnModel(ctx); id != "" {
@@ -212,6 +228,9 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		// permission denied"; the folders the prompt names are added to
 		// its workspace, as for Claude.
 		args = append(args, agyAddDirArgs(outsideArgs)...)
+		if reviewDir != "" {
+			args = append(args, "--add-dir", reviewDir)
+		}
 	case "codex":
 		file, err := os.CreateTemp("", "marshal-model-schema-*.json")
 		if err != nil {
@@ -254,6 +273,13 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 			return err
 		}
 		defer cleanup()
+	}
+	if m.Provider == "opencode" && reviewDir != "" {
+		permission, err := openCodeReviewPagePermission(os.Getenv("OPENCODE_PERMISSION"), reviewDir)
+		if err != nil {
+			return err
+		}
+		launchEnv = append(launchEnv, permission)
 	}
 	// A provider that stalls (a dropped network, a hung login refresh) must
 	// not hold the run in REVIEWING forever: the turn is bounded, and on
@@ -585,7 +611,26 @@ func preferPython3ForDraft(proposal *marshalTaskProposal, ownerText string, look
 
 func (m *MarshalCLI) Review(ctx context.Context, task marshal.Task, handin marshal.HandIn, control marshal.Control) (marshal.Review, error) {
 	var out marshal.Review
-	err := m.turn(ctx, m.marshalReviewPrompt(task, handin, control), marshalReviewSchema, &out)
+	prompt, paged := m.marshalReviewPacket(task, handin, control, "")
+	dir := ""
+	if paged {
+		var err error
+		dir, err = os.MkdirTemp("", "hand-in-review-")
+		if err != nil {
+			return out, fmt.Errorf("create hand-in brief pages: %w", err)
+		}
+		defer os.RemoveAll(dir)
+		dir, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			return out, fmt.Errorf("resolve hand-in brief page directory: %w", err)
+		}
+		pageNote, err := writeReviewPages(dir, handin)
+		if err != nil {
+			return out, err
+		}
+		prompt, _ = m.marshalReviewPacket(task, handin, control, pageNote)
+	}
+	err := m.turnWithReviewPages(ctx, prompt, marshalReviewSchema, &out, dir)
 	return out, err
 }
 func (m *MarshalCLI) Amend(ctx context.Context, run marshal.Run, reason string) (MarshalDraft, error) {
@@ -984,7 +1029,7 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 	}
 	sum := sha256.Sum256(input)
 	record.InputDigest = "sha256:" + hex.EncodeToString(sum[:])
-	if err := m.turn(ctx, marshalRuntimeProofInstruction(session)+"Perform independent pre-delivery verification of the current integration tree. The target branch intentionally remains unchanged until this verification passes and the runtime applies close authorization. Verify the committed task artifacts and all goal constraints on those artifacts; do not require the subsequent delivery or closed state to have happened already. Compare HEAD with the supplied commit, review task changes against their criteria, and return JSON with head, verdict (pass or fail), and findings. Fail if evidence is insufficient: "+string(input), marshalVerifySchema, &verdict); err != nil {
+	if err := m.turn(ctx, marshalRuntimeProofInstruction(session)+"Perform independent pre-delivery verification of the current integration tree. The target branch intentionally remains unchanged until this verification passes and the runtime applies close authorization. Verify the committed task artifacts and all goal constraints on those artifacts; do not require the subsequent delivery or closed state to have happened already. For a goal that names worker effort, use the runtime-verified Session.worker_start_efforts for recorded settings on integrated tasks. Treat absent settings as unknown and do not fail solely because a setting is absent. Compare HEAD with the supplied commit, review task changes against their criteria, and return JSON with head, verdict (pass or fail), and findings. Fail if evidence is insufficient: "+string(input), marshalVerifySchema, &verdict); err != nil {
 		return record, err
 	}
 	record.SessionID = m.ConversationID

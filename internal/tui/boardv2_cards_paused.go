@@ -14,7 +14,7 @@ import (
 // It reads the run's own pause (the
 // code, action and task the runtime recorded) or the Board's stall check
 // (runStall), names the cause in plain words, lists the paused tasks and
-// what of their work is kept, and says exactly what Enter does. Enter runs
+// what of their work is kept, and says exactly what y does. The main action runs
 // the same commands the inbox's stop entry and the owner's own /marshal
 // commands run (boardv2_cards_keys.go).
 
@@ -37,11 +37,12 @@ const (
 
 // v2Pause is the paused card and what its keys act on.
 type v2Pause struct {
-	runID string
-	cause string
-	card  vm.Paused
-	// enter is what Enter runs, through actOnStop; wait is set instead
-	// when Enter waits for the reset (no provider has room to move to).
+	runID    string
+	noticeID string
+	cause    string
+	card     vm.Paused
+	// enter is the action y runs, through actOnStop; wait is set instead
+	// when y waits for the reset (no provider has room to move to).
 	enter runStop
 	wait  bool
 	until time.Time
@@ -50,6 +51,10 @@ type v2Pause struct {
 	// target is the provider paused tasks move to, "" for none.
 	target string
 	tasks  []marshal.Task
+}
+
+func finalCheckPauseBinding(runID string, pause *marshal.Pause) string {
+	return firstSet(pause.ArchitectureNAReview, pause.NoticeID, runID)
 }
 
 // pauseCause names what stopped the run from its pause code and its raw
@@ -63,7 +68,8 @@ func pauseCause(pause *marshal.Pause) string {
 	}
 	text := strings.ToLower(pause.Detail + " " + pause.Reason)
 	switch {
-	case pause.Code == marshal.CodeVerificationFailed:
+	case pause.Code == marshal.CodeVerificationFailed,
+		pause.Code == marshal.CodeVerificationStopped && strings.HasPrefix(pause.Reason, marshal.VerificationChangePrefix):
 		return pauseFinalCheck
 	case pause.Kind == "quota" || pause.Code == marshal.CodeProviderQuota || pause.Code == marshal.CodeProviderLimit:
 		return pauseQuota
@@ -107,7 +113,7 @@ var pauseTitles = map[string]string{
 }
 
 // v2PauseNow is the stop waiting for the owner's one choice now, or false.
-// A pause that needs a new plan (use_plan) offers that choice: Enter opens
+// A pause that needs a new plan (use_plan) offers that choice: y opens
 // the composer to tell the Marshal what to change, as the inbox's stop
 // entry does (actOnStop), and the card says what the run asks for.
 func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
@@ -126,6 +132,7 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 	case p.Board.Run.State == marshal.AwaitingUser:
 		z.cause = pauseCause(run.Pause)
 		if run.Pause != nil {
+			z.noticeID = run.Pause.NoticeID
 			// Only a recorded technical cause is a raw error: the reason is
 			// the card's own cause line, and d repeating it showed nothing.
 			z.detail = strings.TrimSpace(run.Pause.Detail)
@@ -199,20 +206,30 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 			c.Will = "retry once a provider has capacity."
 		}
 	case pauseFinalCheck:
-		c.Cause = cleanBoard(app.RedactApprovalText(run.Pause.Reason))
+		c.Binding = finalCheckPauseBinding(p.RunID, run.Pause)
+		c.Cause = cleanBoard(app.RedactApprovalText(run.Pause.DisplayReason()))
+		if strings.HasPrefix(run.Pause.Reason, marshal.VerificationChangePrefix) {
+			c.Will = "rerun the final check on the approved plan."
+		}
+		if z.enter.action == marshal.PauseResume {
+			z.enter.verb = "rerun the final check"
+		}
+		if strings.HasPrefix(p.Note, resumeFailedPrefix) {
+			c.Cause += " " + firstLine(p.Note)
+		}
 	case pauseQuota:
 		w.quotaPause(&z, &c, qs, now)
 	case pauseAuth:
 		provider := pausedProvider(z.tasks)
 		if provider != "" {
 			c.Title = "Paused · " + provider + " not signed in"
-			c.Cause = provider + " is not signed in for workers. To sign in, " + app.WorkerSigninInstruction(provider) + ", then press Enter."
+			c.Cause = provider + " is not signed in for workers. To sign in, " + app.WorkerSigninInstruction(provider) + "."
 		}
 		z.enter = w.retryFresh(z, "retry "+taskList(z.tasks)+" in a fresh session, keeping its branch and commits, and resume the run")
 	case pauseCheck:
-		// Only the tasks that need the provider wait; Enter retries them
+		// Only the tasks that need the provider wait; y retries them
 		// and the provider is checked again first. The cause stops before the
-		// error's own "then retry the task": the card says what Enter does.
+		// error's own "then retry the task": the card says what y does.
 		if i := strings.Index(c.Cause, ", then retry the task."); i > 0 {
 			c.Cause = c.Cause[:i] + "."
 		}
@@ -223,7 +240,7 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 		}
 	case pauseNewPlan:
 		c.Will = "open the composer to tell the Marshal what to change."
-		if next := strings.TrimSpace(stop.next); next != "" && !strings.HasPrefix(next, "Press Enter") {
+		if next := strings.TrimSpace(stop.next); next != "" && !strings.HasPrefix(next, "Press y and confirm with Enter") {
 			// The run's own words, wrapped to the card's left column.
 			c.Will += "\n" + strings.Join(wrapWords("The run asks: "+cleanBoard(next), 68), "\n")
 		}
@@ -236,7 +253,7 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 	for _, t := range z.tasks {
 		c.Tasks = append(c.Tasks, w.pausedTask(p, t))
 	}
-	c.Actions = []vm.Key{{Key: "⏎", Label: enterLabel(z)}}
+	c.Actions = []vm.Key{{Key: "y", Label: pauseLabel(z)}}
 	if z.cause != pauseSafety && !z.until.IsZero() {
 		c.Actions = append(c.Actions, vm.Key{Key: "w", Label: "wait until " + resetClock(z.until, now)})
 	}
@@ -244,7 +261,6 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 		c.Actions = append(c.Actions, vm.Key{Key: "d", Label: "raw error"})
 	}
 	if z.cause == pauseFinalCheck && run.Pause.ArchitectureNAReview != "" {
-		c.Binding = run.Pause.ArchitectureNAReview
 		if run.Pause.ArchitectureNAAccepted {
 			c.Will += "\n" + architectureNAAccepted
 		} else {
@@ -258,8 +274,8 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 
 // quotaPause fills a limit pause: which provider and window ran out, when it
 // resets, and where the paused tasks can go now. With a provider that has
-// room, Enter moves them there (/marshal reassign, then continue): a
-// new provider starts a fresh session on the kept branch. With none, Enter
+// room, y moves them there (/marshal reassign, then continue): a
+// new provider starts a fresh session on the kept branch. With none, y
 // waits for the reset and resumes, as the quota card's r does.
 func (w *Workspace) quotaPause(z *v2Pause, c *vm.Paused, qs []usage.Quota, now time.Time) {
 	limited := map[string]bool{}
@@ -336,7 +352,7 @@ func (w *Workspace) leftOf(qs []usage.Quota, provider string, now time.Time) int
 	return 0
 }
 
-// retryFresh is Enter for a stop whose tasks lost their session: each task
+// retryFresh is the action for a stop whose tasks lost their session: each task
 // starts again in a fresh session (/marshal retry <task> fresh-session) on
 // its kept branch, then the run resumes.
 func (w *Workspace) retryFresh(z v2Pause, will string) runStop {
@@ -351,9 +367,9 @@ func (w *Workspace) retryFresh(z v2Pause, will string) runStop {
 	return runStop{reason: z.enter.reason, next: will, commands: commands, verb: "retry " + taskList(z.tasks), action: marshal.PauseRetryTask}
 }
 
-// willText is what Enter does, in words, from the commands it runs.
+// willText is what the recovery action does, in words, from the commands it runs.
 func willText(s runStop) string {
-	if s.next != "" && !strings.HasPrefix(s.next, "Press Enter") {
+	if s.next != "" && !strings.HasPrefix(s.next, "Press y and confirm with Enter") {
 		return strings.TrimSuffix(s.next, ".") + "."
 	}
 	var parts []string
@@ -368,7 +384,7 @@ func willText(s runStop) string {
 			parts = append(parts, what)
 		case len(f) >= 4 && f[1] == "reassign":
 			parts = append(parts, "move "+cleanBoard(f[2])+" to "+f[3])
-		case len(f) >= 2 && f[1] == "resume":
+		case c == "continue" || len(f) >= 2 && f[1] == "resume":
 			parts = append(parts, "resume the run")
 		case len(f) >= 2 && f[1] == "close":
 			parts = append(parts, "close the run again")
@@ -382,8 +398,8 @@ func willText(s runStop) string {
 	return strings.Join(parts, ", then ") + "."
 }
 
-// enterLabel is the Enter key's short label.
-func enterLabel(z v2Pause) string {
+// pauseLabel is the paused card's main action label.
+func pauseLabel(z v2Pause) string {
 	switch {
 	case z.wait:
 		return "wait and resume"

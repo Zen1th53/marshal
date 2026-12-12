@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,6 +40,9 @@ const (
 // rollouts under dir (dir/YYYY/MM/DD/rollout-*.jsonl).
 func readCodex(now time.Time, dir string) Quota {
 	q, _ := readCodexReports(now, dir)
+	for i, w := range q.Windows {
+		q.Windows[i] = w.At(now)
+	}
 	return q
 }
 
@@ -52,19 +56,19 @@ func readCodexReports(now time.Time, dir string) (Quota, map[string]Quota) {
 			continue
 		}
 		for id, report := range fileReports {
-			if best, found := reports[id]; !found || report.AsOf.After(best.AsOf) {
-				reports[id] = report
-				if id == "" {
-					mainPath = f.path
-				}
+			current, found := reports[id]
+			if id == "" && (!found || report.AsOf.After(current.AsOf)) {
+				mainPath = f.path
 			}
+			reports[id] = mergeCodexReports(current, report)
 		}
 		if q.Reason == ReasonNoFile || q.Reason == ReasonNotReported {
 			q.Reason, q.Windows = diagnostic.Reason, diagnostic.Windows
 		}
 	}
 	if best, found := reports[""]; found {
-		q.Windows, q.Known, q.Reason, q.AsOf, q.Stale = best.Windows, best.Known, best.Reason, best.AsOf, best.Stale
+		q.Windows, q.Known, q.Reason, q.AsOf = best.Windows, best.Known, best.Reason, best.AsOf
+		q.Stale = codexWindowsStale(q.Windows, now)
 		q.Plan, q.PlanAsOf = best.Plan, best.PlanAsOf
 		if q.Known {
 			q.Model = lastModel(mainPath)
@@ -77,7 +81,7 @@ func readCodexRollout(now time.Time, file rolloutFile) (map[string]Quota, Quota,
 	diagnostic := Quota{Reason: ReasonNotReported}
 	reports := make(map[string]Quota)
 	_, err := lastLineWith(file.path, `"rate_limits"`, func(line []byte) bool {
-		id, report, valid := codexLogReport(now, line)
+		id, report, valid := codexLogReport(line)
 		switch {
 		case !valid:
 			if id == "" && diagnostic.Reason == ReasonNotReported {
@@ -88,9 +92,7 @@ func readCodexRollout(now time.Time, file rolloutFile) (map[string]Quota, Quota,
 				diagnostic = Quota{Reason: ReasonStale}
 			}
 		default:
-			if best, found := reports[id]; !found || report.AsOf.After(best.AsOf) {
-				reports[id] = report
-			}
+			reports[id] = mergeCodexReports(reports[id], report)
 		}
 		return false // A prior line may carry the newest timestamp.
 	})
@@ -98,9 +100,9 @@ func readCodexRollout(now time.Time, file rolloutFile) (map[string]Quota, Quota,
 }
 
 // A structurally valid report can supersede older figures even after it resets.
-func codexLogReport(now time.Time, line []byte) (string, Quota, bool) {
+func codexLogReport(line []byte) (string, Quota, bool) {
 	limits, asOf, reason := decodeRateLimits(line)
-	q := Quota{AsOf: asOf, Reason: reason}
+	q := Quota{AsOf: asOf, Reason: reason, From: "codex session log"}
 	if reason != "" {
 		return "", q, false
 	}
@@ -120,7 +122,8 @@ func codexLogReport(now time.Time, line []byte) (string, Quota, bool) {
 		if !present || raw == nil {
 			continue
 		}
-		win, why := codexWindow(now, key, raw)
+		win, why := codexWindow(key, raw)
+		win.ObservedAt, win.From = asOf, q.From
 		if id != "" {
 			win = codexNamedWindow(win, id, model)
 		}
@@ -138,11 +141,82 @@ func codexLogReport(now time.Time, line []byte) (string, Quota, bool) {
 	case !q.Known:
 		q.Reason = firstReason
 	}
-	q.Stale = q.Known && (asOf.IsZero() || now.Sub(asOf) >= FreshFor)
 	if id != "" && len(q.Windows) > 0 {
 		id = q.Windows[0].LimitID
 	}
 	return id, q, valid
+}
+
+// mergeCodexReports combines two reports of the same bucket. Compare each
+// window with its own counterpart and keep its original source and date.
+func mergeCodexReports(current, incoming Quota) Quota {
+	if len(current.Windows) == 0 {
+		return incoming
+	}
+	windows := slices.Clone(current.Windows)
+	for _, w := range incoming.Windows {
+		key := codexWindowKey(w)
+		i := slices.IndexFunc(windows, func(existing Window) bool { return codexWindowKey(existing) == key })
+		if i < 0 {
+			windows = append(windows, w)
+		} else {
+			windows[i] = newerCodexWindow(windows[i], w)
+		}
+	}
+	// Older session schemas omit the model associated with a named bucket.
+	for _, report := range []Quota{incoming, current} {
+		if i := slices.IndexFunc(report.Windows, func(w Window) bool { return w.LimitModel != "" }); i >= 0 {
+			for j := range windows {
+				if windows[j].LimitModel == "" {
+					windows[j].LimitModel = report.Windows[i].LimitModel
+				}
+			}
+			break
+		}
+	}
+	if incoming.AsOf.After(current.AsOf) {
+		current = incoming
+	}
+	current.Windows = windows
+	return current
+}
+
+func codexWindowKey(w Window) string {
+	if w.Duration > 0 {
+		return KindName(windowLabel(int64(w.Duration / time.Minute)))
+	}
+	_, kind := SplitLabel(w.Label)
+	return KindName(kind)
+}
+
+func newerCodexWindow(current, incoming Window) Window {
+	if !current.Known() {
+		return incoming
+	}
+	if !incoming.Known() {
+		return current
+	}
+	older, newer := current, incoming
+	if !incoming.ObservedAt.After(current.ObservedAt) {
+		older, newer = incoming, current
+	}
+	// A reset from an earlier period, or a default full window with no use
+	// yet, does not end an already reported period that still had time left
+	// when the newer reading was taken.
+	if !newer.ObservedAt.IsZero() && older.LeftPercent < 100 && older.ResetsAt.After(newer.ObservedAt) &&
+		(Quota{}).WindowNotStarted(newer, newer.ObservedAt) {
+		return older
+	}
+	return newer
+}
+
+func codexWindowsStale(windows []Window, now time.Time) bool {
+	// A stale, expired 5h observation cannot make a live weekly figure old.
+	hasLive := slices.ContainsFunc(windows, func(w Window) bool { return w.Known() && !w.ResetPassed(now) })
+	return slices.ContainsFunc(windows, func(w Window) bool {
+		return w.Known() && (!hasLive || !w.ResetPassed(now)) &&
+			(w.ObservedAt.IsZero() || now.Sub(w.ObservedAt) >= FreshFor)
+	})
 }
 
 // lastModel is the model of the newest turn_context in the tail of the
@@ -171,7 +245,7 @@ func lastModel(path string) string {
 
 // codexWindow turns one rate_limits entry into a Window, unknown with a
 // reason unless every field is present and in range.
-func codexWindow(now time.Time, key string, raw any) (Window, string) {
+func codexWindow(key string, raw any) (Window, string) {
 	win := Window{Label: key}
 	obj, ok := raw.(map[string]any)
 	if !ok {
@@ -211,7 +285,7 @@ func codexWindow(now time.Time, key string, raw any) (Window, string) {
 		return win, ReasonMalformed
 	}
 	win.LeftPercent, win.ResetsAt = 100-used, time.Unix(secs, 0)
-	return win.At(now), ""
+	return win, ""
 }
 
 func number(obj map[string]any, key string) (float64, bool, string) {

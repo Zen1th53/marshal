@@ -545,8 +545,12 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 		}
 		w.permissions.mu.Lock()
 		pending = w.permissions.build.pending[decision.ID]
+		ownerDecision := pending != nil && marshalDecisionNeedsOwner(pending.request)
 		valid := pending != nil && pending.launchID == l.id && pending.answer == nil && time.Now().Before(pending.deadline)
 		w.permissions.mu.Unlock()
+		if ownerDecision {
+			return nil, proposalAuthRefusal(errors.New("this decision belongs to the owner; use the current Board card"))
+		}
 		if !valid {
 			return nil, proposalStaleBindingRefusal(errors.New("that question is no longer open: it was already answered, it expired, or it belongs to an earlier chat; read the inbox for the current question"))
 		}
@@ -914,8 +918,12 @@ func (w *Workspace) prepareHostMCPProposal(ctx context.Context, l *proposalMCPLe
 	if decision := input.Decision; decision != nil {
 		w.permissions.mu.Lock()
 		pending := w.permissions.build.pending[decision.ID]
+		ownerDecision := pending != nil && marshalDecisionNeedsOwner(pending.request)
 		valid := pending != nil && pending.launchID == l.id && pending.answer == nil && time.Now().Before(pending.deadline)
 		w.permissions.mu.Unlock()
+		if ownerDecision {
+			return nil, proposalAuthRefusal(errors.New("this decision belongs to the owner; use the current Board card"))
+		}
 		if !valid {
 			return nil, proposalStaleBindingRefusal(errors.New("that question is no longer open: it was already answered, it expired, or it belongs to an earlier chat; read the inbox for the current question"))
 		}

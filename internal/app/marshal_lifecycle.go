@@ -1068,6 +1068,12 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		unchangedReason = unchangedBuildFailureReason(handin)
 		validationErr = errors.New(unchangedReason)
 	}
+	if claimErr := handin.RefuseOversizedClaims(); claimErr != nil {
+		validationErr = errors.Join(claimErr, validationErr)
+		if partialFailure != nil {
+			partialFailure = errors.Join(claimErr, partialFailure)
+		}
+	}
 	if err := validateManualWorkerCompletion(dispatch.Handle.Request().Manual, handin); err != nil {
 		validationErr = errors.Join(validationErr, err)
 	}
@@ -2241,7 +2247,7 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 		if t.State == marshal.HandedIn {
 			return fmt.Errorf("task is %s; use /marshal return %s <reason> to request rework", t.State, taskID)
 		}
-		return fmt.Errorf("task is %s; /marshal retry applies to returned or escalated tasks; use continue to continue", t.State)
+		return fmt.Errorf("task is %s; /marshal retry applies to returned or escalated tasks. Choose Ctrl+K Continue or use the Web Continue button", t.State)
 	}
 	// Check retained work before changing counters or the retry state.
 	if t.ResultCommit != "" && t.FailedAttemptCommit == "" && !reworkInTaskLane(run, *t) {
@@ -3926,6 +3932,6 @@ func (s *MarshalService) parkPausedTask(ctx context.Context, runID string, dispa
 // Stop left part of the run's execution waiting for Continue.
 func executionPausedPause(taskID string, cause error) marshal.Pause {
 	return marshal.Pause{Reason: "You stopped part of the run, so " + taskID + " could not start. Nothing ran.",
-		Resolutions: []string{"Type continue or use Continue on the Web Board."},
+		Resolutions: []string{"Choose Ctrl+K Continue or use the Web Continue button."},
 		Detail:      cause.Error(), ResumeState: marshal.Reviewing, Code: marshal.CodeExecutionPaused, Action: marshal.PauseResume}
 }

@@ -727,7 +727,7 @@ func runClosedDetail(data map[string]any) string {
 func Project(s Snapshot, evs []events.Event) Board {
 	b := Board{Run: RunHead{ID: s.RunID, State: s.Run.State, Total: len(s.Run.Tasks), LaneCap: laneCap(s.Run.Settings), Driving: s.Driving, UserPaused: s.UserPaused, WorkerSeen: s.WorkerSeen, Checking: slices.Clone(s.Checking)}, PlanID: s.Run.PlanID}
 	if s.Run.State == marshal.AwaitingUser && s.Run.Pause != nil {
-		b.Run.Paused, b.Run.Next = s.Run.Pause.DisplayReason(), slices.Clone(s.Run.Pause.Resolutions)
+		b.Run.Paused, b.Run.Next = s.Run.Pause.DisplayReason(), s.Run.Pause.DisplayResolutions()
 		if s.Run.Pause.Code == marshal.CodeVerificationStopped {
 			if reason, ok := plainVerificationStop(s.Run.Pause.Reason); ok {
 				b.Run.Paused, b.Run.Next = reason, []string{plainVerificationRetry}
