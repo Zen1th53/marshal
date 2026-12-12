@@ -326,10 +326,8 @@ func recordResultSkipping(ctx context.Context, wt, taskID, title string, declare
 	if err := waitForIndexLock(ctx, lockPath, &lockDeadline); err != nil {
 		return "", nil, err
 	}
-	if unmerged, err := worktree.UnmergedPaths(ctx, wt); err != nil {
+	if err := worktree.CheckHandInConflicts(ctx, wt); err != nil {
 		return "", nil, err
-	} else if unmerged {
-		return "", nil, errors.New("resolve and stage unmerged paths before handing in")
 	}
 	var skipped []string
 	if untracked, err := git(ctx, wt, "ls-files", "--others", "--exclude-standard", "-z"); err == nil {
@@ -340,7 +338,7 @@ func recordResultSkipping(ctx context.Context, wt, taskID, title string, declare
 	if err != nil {
 		return "", nil, err
 	}
-	if strings.TrimSpace(status) != "" {
+	if strings.TrimSpace(status) != "" || worktree.PendingMergeHead(ctx, wt) != "" {
 		for _, key := range []string{"user.name", "user.email"} {
 			if value, err := git(ctx, wt, "config", "--get", key); err != nil || strings.TrimSpace(value) == "" {
 				return "", nil, fmt.Errorf("recording the hand-in needs git %s; configure it in the repository or git configuration", key)

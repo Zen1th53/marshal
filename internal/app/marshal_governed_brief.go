@@ -169,15 +169,23 @@ func withProcess05Brief(ctx context.Context, taskID, text string) context.Contex
 }
 
 func process05BriefFor(ctx context.Context, task execution.TaskExecution) string {
-	replay := ""
-	if task.RebuildReplay != nil {
-		replay = "\n" + worktree.ReplayBrief
-	}
 	brief, ok := ctx.Value(process05BriefKey{}).(process05Brief)
 	if !ok || brief.taskID == "" || brief.taskID != task.TaskID {
-		return replay
+		return ""
 	}
-	return replay + brief.text
+	return brief.text
+}
+
+func process05WorkspaceBrief(ctx context.Context, task execution.TaskExecution) (string, error) {
+	brief := process05BriefFor(ctx, task)
+	if task.RebuildReplay == nil {
+		return brief, nil
+	}
+	conflicts, err := worktree.ConflictBrief(ctx, task.WorktreePath)
+	if err != nil {
+		return "", err
+	}
+	return "\n" + worktree.ReplayBrief + conflicts + brief, nil
 }
 
 // process05Brief renders the governed brief for a Process 05 dispatch from

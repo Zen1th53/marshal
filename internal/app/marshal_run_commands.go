@@ -35,26 +35,42 @@ type runWriter struct {
 	active      bool
 	executionID string
 	wake        chan struct{}
-	// longStep names the Manual step holding mu, including hand-in collection.
-	// It is empty while a worker runs outside mu.
+	// Slow Manual stages own mu. Reviews hold a task reservation and
+	// release mu during model turns. Both delay saved Manual owner orders.
 	longStep     string
 	longStepDone chan struct{}
+	reviews      map[string]chan struct{}
 }
 
 func (w *runWriter) setLongStep(step string) {
 	w.stateMu.Lock()
-	switch {
-	case step == "" && w.longStepDone != nil:
+	defer w.stateMu.Unlock()
+	w.longStep = step
+	w.updateLongStepDone()
+}
+
+// updateLongStepDone requires stateMu.
+func (w *runWriter) updateLongStepDone() {
+	if w.longStep != "" || len(w.reviews) > 0 {
+		if w.longStepDone == nil {
+			w.longStepDone = make(chan struct{})
+		}
+	} else if w.longStepDone != nil {
 		close(w.longStepDone)
 		w.longStepDone = nil
-	case step != "" && w.longStepDone == nil:
-		w.longStepDone = make(chan struct{})
 	}
-	w.longStep = step
-	w.stateMu.Unlock()
 }
 
 func (w *runWriter) longStepNow() string {
+	w.stateMu.Lock()
+	defer w.stateMu.Unlock()
+	if w.longStep == "" && len(w.reviews) != 0 {
+		return "review"
+	}
+	return w.longStep
+}
+
+func (w *runWriter) writerStep() string {
 	w.stateMu.Lock()
 	defer w.stateMu.Unlock()
 	return w.longStep
@@ -181,6 +197,9 @@ func (s *MarshalService) checkRunCommandAuthority(ctx context.Context, c marshal
 
 func (s *MarshalService) enqueueRunCommand(ctx context.Context, runID string, c marshal.RunCommand) (marshal.RunCommand, error) {
 	w := s.runWriter(runID)
+	if err := w.reviewBlocker(c.TaskID); err != nil {
+		return c, err
+	}
 	if marshal.ManualSafeguardsOptional && c.Operation == "return" && IsMarshalChatOrder(ctx) {
 		if err := lockManualOwnerOrder(ctx, w); err != nil {
 			return c, err
@@ -189,6 +208,9 @@ func (s *MarshalService) enqueueRunCommand(ctx context.Context, runID string, c 
 		w.mu.Lock()
 	}
 	defer w.mu.Unlock()
+	if err := w.reviewBlocker(c.TaskID); err != nil {
+		return c, err
+	}
 	noteDeferredOwnerStarted(ctx)
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
@@ -229,6 +251,9 @@ func (s *MarshalService) enqueueRunCommand(ctx context.Context, runID string, c 
 		if i < 0 {
 			return c, model.ErrNotFound
 		}
+		if c.Operation == "retry" && DeferredOwnerApply(ctx) && run.Tasks[i].State == marshal.Escalated {
+			return c, fmt.Errorf("task %s is escalated and needs a fresh owner decision before retrying", c.TaskID)
+		}
 		digest := TaskCommandDigest(run.Tasks[i])
 		if c.TaskDigest != "" && c.TaskDigest != digest {
 			return c, model.ErrConflict
@@ -247,6 +272,9 @@ func (s *MarshalService) enqueueRunCommand(ctx context.Context, runID string, c 
 		run.CommandFence = c.Operation
 	default:
 		return c, model.ErrInvalid
+	}
+	if err := startDeferredBoardCommand(ctx); err != nil {
+		return c, err
 	}
 	c.PlanID, c.PlanVersion, c.ScopeDigest = run.PlanID, run.PlanVersion, run.ApprovalScopeDigest
 	c.State = "queued"
@@ -332,8 +360,9 @@ func (s *MarshalService) drainRunCommands(ctx context.Context, runID string) err
 			}
 		}
 		if index < 0 {
+			writer := s.runWriter(runID)
 			for i, c := range run.Commands {
-				if c.State == "queued" {
+				if c.State == "queued" && writer.reviewBlocker(c.TaskID) == nil && (c.Operation != "accept" || writer.longStepNow() != "review") {
 					index = i
 					break
 				}

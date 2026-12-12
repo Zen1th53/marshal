@@ -217,16 +217,23 @@ starts from the order’s saved commit and the merge applies the order’s chang
 to the current branch.
 Edits to instruction, CI, policy or agent-settings files (`CLAUDE.md`,
 `AGENTS.md`, `.github/`, `.claude/` and the like), committed or not, never stop
-an order's build, merge or close in Manual. Review and `/marshal close` are optional. A review, merge or check asked
-for while another such step runs on the run answers at once that the step is
-still running instead of waiting. During a running step, including a worker's
+an order's build, merge or close in Manual. Review and `/marshal close` are optional.
+A Manual task review lets you merge, retry, build or review other tasks on either
+Board. A typed command for the task under review is saved against that run and
+task. Both Boards show “waits for the review of order-N”. The saved command
+survives a restart and applies with the usual checks after the review. Only the
+owner's explicit command can authorize a saved merge. If Marshal stopped after
+starting a saved command, Activity reports the interruption so you can verify
+its effects before giving it again.
+
+During a running step, including a worker's
 hand-in check, a review, a merge or the final check, Marshal immediately saves
 notes, rebuilds, send-backs and new tasks from the terminal and Web chats. The
 reply names the step, for example "saved; applies when the hand-in check
 finishes." Marshal keeps waiting orders through a restart and applies them in
 the order you gave them when the step reaches its safe point. A note for a task under review applies to
-its next build. A saved order never merges, delivers or accepts anything: you
-still say when. The Marshal does not have to ask again. While a run waits for you, the Board shows YOUR TURN and
+its next build. These chat orders save changes to the work you ask for. The
+Marshal does not have to ask again. While a run waits for you, the Board shows YOUR TURN and
 names the next step; `y` on Home, then `Enter` a moment later, does it (build, merge).
 
 In default Manual, a review that advises changes leaves the hand-in ready
@@ -238,8 +245,12 @@ previous hand-in ready to merge if admission refused the order.
 When you build a task again after a note, review, or merge conflict, Marshal
 creates a new worktree at the run's current integration head and rebases the
 changes from the last hand-in onto it. The earlier commit and evidence stay
-available. If Git finds a conflict, the worker starts with the conflicted
-files and resolves them in the worktree. Marshal handles the Git replay.
+available. If Git finds conflicts, the brief lists the files and tells the
+worker to resolve them and run `git add` on each resolution. At hand-in,
+Marshal checks unmerged files for conflict markers and stages the resolutions
+when the files are clear. If markers remain, the hand-in message names the
+files. In a Manual build with a retained checkout, finish resolving the listed
+files there and retry the hand-in. Marshal stages the resolutions on retry.
 When you send a task back with a note in Auto mode, the scheduler uses the same
 replay when it next dispatches the task.
 Select **Build <task> from scratch** on the Web Board's Work page or use
@@ -378,8 +389,10 @@ Once approved, eligible tasks run in parallel within the global and per-provider
 
 In Auto, by default, every hand-in is reviewed by **another agent with a fresh context**. In Manual (default edition) a review runs only when you ask for one.
 
-- **No Self-Grading**: The reviewer runs in a session of its own, started clean: it shares no conversation with the worker and never resumes the worker's session. A provider other than the worker's is preferred (if Codex implemented a task, Claude Code or Antigravity reviews it). When no other provider is available, the worker's own provider reviews in a new session, and the review records that fallback and its session. What Marshal enforces is the independent, fresh session; a different provider is a preference, not a rule.
-- **When the reviewer cannot run**: If the reviewer is out of credits, over its limit or refused by its CLI, Marshal moves the review to another enabled provider that is not the worker's and has not failed yet, and records the move in Activity. If none is left, the run pauses and the paused card says what you can do: wait for the limit to free, then press `y` and confirm with `Enter` after a moment, enable an installed provider (`/marshal settings <provider>-enabled on`), or lower the guarantee for this run only with `/marshal settings cross-review off` and approve the change when asked (the task then merges without an independent review). See [Handling provider limits](providers.md#handling-provider-limits-and-failover).
+- **Review sessions**. Each review starts in a fresh session and never resumes the worker's session. With `review-provider any`, Marshal prefers a provider other than the one that built the task. The worker's provider can review in its own fresh session when every other eligible provider is unavailable, and Marshal records that fallback and its session.
+- **Provider choice**. Set **Review provider** in Web Settings or run `/marshal settings review-provider <any|codex|claude|opencode|agy>`. A pin applies to the primary review and any required cross-review. Both use enabled providers with room. OpenCode uses free Zen models. Antigravity can use its Gemini or Claude models.
+- **When the reviewer cannot run**. With `any`, Marshal skips providers with known availability problems. The default edition can also move a failed turn to another eligible provider and records the move in Activity. If a required cross-review cannot run, the pause explains how to continue. Wait for the limit to free, then press `y` and confirm with `Enter` after a moment, or enable an installed provider with `/marshal settings <provider>-enabled on`. You can also lower the guarantee for this run only with `/marshal settings cross-review off` and approve the change when asked. See [Handling provider limits](providers.md#handling-provider-limits-and-failover).
+- **Concurrency**. Hand-ins for different tasks can be reviewed at the same time, up to the run's worker cap. Marshal saves each verdict against its original hand-in and serializes merges. In Manual, request a review for each task you want reviewed. Owner notes, rebuild requests and new orders can still be saved while reviews run and applied at a safe point.
 - **Criteria Verification**: The reviewer inspects the Git diff against the plan's acceptance criteria, checking code quality, missing edge cases, and adherence to project invariants.
 - **Worker evidence**: The reviewer gets the final hand-in text and any pasted rows inline when they fit. A large hand-in has numbered, read-only pages attached to the review brief for the same attempt, which the reviewer can open with local file reads. The pages also make older hand-ins available and carry worker-reported command records that exceed the inline budget. Task and artifact MCP permissions are independent of these pages.
 - **Rework Loop**: If the reviewer finds defects or unmet criteria, the task is marked `returned` (`r`) and sent back to the worker with specific review comments. If criteria are met, the task is marked `accepted`.

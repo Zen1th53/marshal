@@ -42,5 +42,6 @@ func (w *Workspace) boardV2() vm.Board {
 		b.NowLine.FromYouOK = false
 	}
 	b.Web = w.webState()
+	b.CommandWaits = w.boardCommandWaits()
 	return b
 }

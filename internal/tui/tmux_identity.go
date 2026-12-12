@@ -79,7 +79,7 @@ func (w *Workspace) retainAndCloseAgent(ctx context.Context, a *activeTmuxAgent,
 	if strings.TrimSpace(pane) == "" {
 		return fmt.Errorf("agent %s has no pane target", id)
 	}
-	evidence, err := tmux.CapturePane(ctx, pane)
+	evidence, err := tmux.CapturePaneJoined(ctx, pane)
 	missing := false
 	if err != nil {
 		// A failed capture alone is not proof of death. Only a successful

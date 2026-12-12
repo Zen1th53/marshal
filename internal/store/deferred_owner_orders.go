@@ -1,5 +1,3 @@
-//go:build !governed
-
 package store
 
 import (
@@ -8,18 +6,17 @@ import (
 	"time"
 )
 
-// DeferredOwnerOrder is an owner's chat order (a note, a rebuild or send-back,
-// a new task) saved while a review, merge or check ran on its run. It waits
+// DeferredOwnerOrder is an owner command saved while a step ran on its run. It waits
 // here, durably and in the order given, until that command reaches its safe
 // point; the Marshal does not have to send it again.
 type DeferredOwnerOrder struct {
 	Seq   int64
 	RunID string
-	// Kind is the order's action: "order", "edit", "return" or "build".
+	// Kind is the order's action. The board/ prefix identifies typed commands.
 	Kind string
 	// TaskID is the task the order names ("" for a new task).
 	TaskID string
-	// Payload is the order exactly as the owner's chat gave it.
+	// Payload contains the saved command and its arguments.
 	Payload string
 	// Command is the step the order waited for ("review", "merge", ...).
 	Command string
@@ -57,6 +54,22 @@ func (s *Store) QueueDeferredOwnerOrder(ctx context.Context, project string, o D
 // order of it is in an apply, and marks it applying so that no second drainer
 // applies it twice.
 func (s *Store) ClaimDeferredOwnerOrder(ctx context.Context, project, run string) (DeferredOwnerOrder, bool, error) {
+	return s.claimDeferredOwnerOrder(ctx, project, run, "")
+}
+
+// ClaimDeferredBoardOrder takes the first waiting command for this task.
+// A review or saved command on another task cannot block the claim.
+func (s *Store) ClaimDeferredBoardOrder(ctx context.Context, project, run, task string) (DeferredOwnerOrder, bool, error) {
+	return s.claimDeferredOwnerOrder(ctx, project, run, task)
+}
+
+func (s *Store) claimDeferredOwnerOrder(ctx context.Context, project, run, task string) (DeferredOwnerOrder, bool, error) {
+	scope := " WHERE project_id=? AND run_id=? AND kind NOT LIKE 'board/%'"
+	args := []any{project, run}
+	if task != "" {
+		scope = " WHERE project_id=? AND run_id=? AND kind LIKE 'board/%' AND task_id=?"
+		args = append(args, task)
+	}
 	if err := s.initDeferredOwnerOrders(ctx); err != nil {
 		return DeferredOwnerOrder{}, false, err
 	}
@@ -66,11 +79,11 @@ func (s *Store) ClaimDeferredOwnerOrder(ctx context.Context, project, run string
 	}
 	defer tx.Rollback()
 	var busy bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM extreme_deferred_owner_orders WHERE project_id=? AND run_id=? AND state IN ('applying','running'))`, project, run).Scan(&busy); err != nil || busy {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM extreme_deferred_owner_orders"+scope+" AND state IN ('applying','running'))", args...).Scan(&busy); err != nil || busy {
 		return DeferredOwnerOrder{}, false, err
 	}
 	var o DeferredOwnerOrder
-	err = tx.QueryRowContext(ctx, `SELECT seq,run_id,kind,task_id,payload,command FROM extreme_deferred_owner_orders WHERE project_id=? AND run_id=? AND state='queued' ORDER BY seq LIMIT 1`, project, run).
+	err = tx.QueryRowContext(ctx, "SELECT seq,run_id,kind,task_id,payload,command FROM extreme_deferred_owner_orders"+scope+" AND state='queued' ORDER BY seq LIMIT 1", args...).
 		Scan(&o.Seq, &o.RunID, &o.Kind, &o.TaskID, &o.Payload, &o.Command)
 	if err == sql.ErrNoRows {
 		return DeferredOwnerOrder{}, false, nil
@@ -89,7 +102,14 @@ func (s *Store) ClaimDeferredOwnerOrder(ctx context.Context, project, run string
 // begun to change the run (it holds the run's writer). From here a restart
 // cannot tell how far it got, so it is not applied again blindly.
 func (s *Store) StartDeferredOwnerOrder(ctx context.Context, project string, seq int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE extreme_deferred_owner_orders SET state='running' WHERE project_id=? AND seq=? AND state='applying'`, project, seq)
+	res, err := s.db.ExecContext(ctx, `UPDATE extreme_deferred_owner_orders SET state='running' WHERE project_id=? AND seq=? AND state='applying'`, project, seq)
+	if err != nil {
+		return err
+	}
+	changed, err := res.RowsAffected()
+	if err == nil && changed != 1 {
+		return sql.ErrNoRows
+	}
 	return err
 }
 
@@ -100,7 +120,7 @@ func (s *Store) PendingDeferredOwnerOrders(ctx context.Context, project, run str
 		return 0, err
 	}
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM extreme_deferred_owner_orders WHERE project_id=? AND run_id=? AND state IN ('queued','applying','running')`, project, run).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM extreme_deferred_owner_orders WHERE project_id=? AND run_id=? AND kind NOT LIKE 'board/%' AND state IN ('queued','applying','running')`, project, run).Scan(&n)
 	return n, err
 }
 
@@ -122,7 +142,7 @@ func (s *Store) DeferredOwnerOrderRuns(ctx context.Context, project string) ([]s
 	if err := s.initDeferredOwnerOrders(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT run_id FROM extreme_deferred_owner_orders WHERE project_id=? AND state='queued' ORDER BY run_id`, project)
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT run_id FROM extreme_deferred_owner_orders WHERE project_id=? AND kind NOT LIKE 'board/%' AND state='queued' ORDER BY run_id`, project)
 	if err != nil {
 		return nil, err
 	}
@@ -181,4 +201,34 @@ func (s *Store) RecoverDeferredOwnerOrders(ctx context.Context, project string) 
 		interrupted = append(interrupted, o)
 	}
 	return requeued, interrupted, nil
+}
+
+// WaitingBoardOrders returns queued Board commands across the project's runs.
+// The same query supplies the Boards and checks for an earlier command on a
+// given task during admission.
+func (s *Store) WaitingBoardOrders(ctx context.Context, project, run, task string) ([]DeferredOwnerOrder, error) {
+	if err := s.initDeferredOwnerOrders(ctx); err != nil {
+		return nil, err
+	}
+	query := `SELECT run_id,kind,task_id,command FROM extreme_deferred_owner_orders
+		WHERE project_id=? AND kind LIKE 'board/%' AND state IN ('queued','applying')`
+	args := []any{project}
+	if run != "" {
+		query += " AND run_id=? AND task_id=?"
+		args = append(args, run, task)
+	}
+	rows, err := s.db.QueryContext(ctx, query+" ORDER BY seq", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var orders []DeferredOwnerOrder
+	for rows.Next() {
+		var o DeferredOwnerOrder
+		if err := rows.Scan(&o.RunID, &o.Kind, &o.TaskID, &o.Command); err != nil {
+			return nil, err
+		}
+		orders = append(orders, o)
+	}
+	return orders, rows.Err()
 }

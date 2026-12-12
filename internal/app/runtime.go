@@ -29,6 +29,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/dag"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/evidence"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/gate"
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -1618,10 +1619,16 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 	if _, err := r.validateTaskGoalDispatch(ctx, task.ID); err != nil {
 		return RunResult{}, err
 	}
+	var replayBrief string
 	if replay := worktree.TaskReplay(ctx, task.ID); replay != nil {
 		if err := worktreeManager.ApplyReplay(ctx, worktreeState.Path, *replay); err != nil {
 			return RunResult{}, err
 		}
+		conflicts, err := worktree.ConflictBrief(ctx, worktreeState.Path)
+		if err != nil {
+			return RunResult{}, err
+		}
+		replayBrief = "\n" + worktree.ReplayBrief + conflicts
 	}
 	if err := r.store.BeginExecution(ctx, task.ID, claim.Session.ID, request.AgentID,
 		branch, worktreeState.Path, baseCommit, claimedRevision); err != nil {
@@ -1658,7 +1665,7 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 		_ = r.store.FinalizeExecution(context.Background(), task.ID, claim.Session.ID, false, executionRevision)
 		return RunResult{}, fmt.Errorf("automatic memory recall: %w", err)
 	}
-	trustedContext += "\n" + recall.Context
+	trustedContext += replayBrief + "\n" + recall.Context
 	agentAdapter, shellExecGrant, err := r.resolveAdapter(withOutsideReadHints(ctx, task.Title), request.Adapter, task, worktreeState.Path, request.AgentID, proxySocket != "", request.Model, proxySocket)
 	if err != nil {
 		_ = r.store.FinalizeExecution(context.Background(), task.ID, claim.Session.ID, false, executionRevision)
@@ -1805,7 +1812,7 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 		result.Status, result.ExitCode = adapter.StatusSuccess, 0
 	}
 	if runErr == nil && inspectErr == nil && result.Status == adapter.StatusSuccess && result.ExitCode == 0 {
-		if state.Dirty {
+		if state.Dirty || worktree.PendingMergeHead(ctx, worktreeState.Path) != "" {
 			commitInput := input
 			commitInput.Operation = model.GitCommit
 			commitInput.Target = worktreeState.Path
@@ -1984,10 +1991,8 @@ func (r *Runtime) renderTaskContext(ctx context.Context, task model.Task) (strin
 }
 
 func commitTaskChanges(ctx context.Context, worktreePath, taskID string) error {
-	if unmerged, err := worktree.UnmergedPaths(ctx, worktreePath); err != nil {
-		return err
-	} else if unmerged {
-		return errors.New("resolve and stage unmerged paths before handing in")
+	if err := worktree.CheckHandInConflicts(ctx, worktreePath); err != nil {
+		return execution.HandInNotRecorded(err)
 	}
 	for _, args := range [][]string{
 		{"add", "--all"},

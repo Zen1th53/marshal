@@ -14,6 +14,10 @@ func RedactContent(input string, knownSecrets []string) string {
 	return redaction.RedactContent(hideMarshalProtocol(input), knownSecrets)
 }
 
+func redactRetainedEvidence(input string) string {
+	return redaction.Private(constitution.RedactMarshalProtocolExcerpts(input))
+}
+
 // redactChatText is what persisted chat text keeps: the shared content
 // scrub, then every value a secret detector recognizes replaced by
 // redaction.Marker. A key typed in the chat is never written verbatim to the

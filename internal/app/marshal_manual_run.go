@@ -167,6 +167,13 @@ func IsMarshalChatOrder(ctx context.Context) bool {
 	return on
 }
 
+type manualReviewTargetKey struct{}
+
+// WithManualReviewTarget binds a queued review to the displayed hand-in.
+func WithManualReviewTarget(ctx context.Context, digest string) context.Context {
+	return context.WithValue(ctx, manualReviewTargetKey{}, digest)
+}
+
 type manualBuildQueueKey struct{}
 type manualBuildOrderKey struct{}
 
@@ -296,12 +303,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		return "", model.ErrUnauthorized
 	}
 	writer := s.runWriter(runID)
+	if err := writer.reviewBlocker(taskID); err != nil {
+		return "", err
+	}
 	seen := ""
-	if marshal.ManualSafeguardsOptional {
-		// Default edition: functions take no session reservation, so a step
-		// on a run whose review or merge still runs answers at once instead
-		// of waiting behind it. A build of another task is no such step: it
-		// leaves the run free while its worker works.
+	if stage == "review" {
+		seen, _ = ctx.Value(manualReviewTargetKey{}).(string)
+	}
+	if marshal.ManualSafeguardsOptional || stage == "review" {
 		current, currentRev, readErr := s.readRun(ctx, runID)
 		queue = queue && readErr == nil && standaloneManualRun(current)
 		if queue {
@@ -310,8 +319,16 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if i := taskIndex(current, taskID); seen == "" && readErr == nil && currentRev == revision && i >= 0 {
 			seen = TaskCommandDigest(current.Tasks[i])
 		}
+	}
+	if marshal.ManualSafeguardsOptional {
+		// The owner can save orders while a review or merge is in progress.
+		// A build leaves the run free while its worker works.
 		directBuild, _ := ctx.Value(manualBuildOrderKey{}).(bool)
-		if queue && directBuild && pending == nil {
+		if DeferredOwnerApply(ctx) {
+			if err := lockManualOwnerOrder(ctx, writer); err != nil {
+				return "", err
+			}
+		} else if queue && directBuild && pending == nil {
 			if err := lockManualOwnerOrder(ctx, writer); err != nil {
 				return "", err
 			}
@@ -324,20 +341,24 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 					return "", err
 				}
 			}
-		} else if DeferredOwnerApply(ctx) {
-			if err := waitManualPlanWriter(ctx, &writer.mu); err != nil {
-				return "", err
-			}
 		} else if err := lockManualRun(ctx, writer, manualBuildStageName(stage)); err != nil {
 			return "", err
 		}
 	} else {
-		writer.mu.Lock()
+		if err := waitManualPlanWriter(ctx, &writer.mu); err != nil {
+			return "", err
+		}
 	}
 	defer writer.mu.Unlock()
+	if err := writer.reviewBlocker(taskID); err != nil {
+		return "", err
+	}
+	if stage == "merge" && writer.longStepNow() == "review" {
+		return "", &manualRunBusyError{runID: runID, step: "review"}
+	}
 	if marshal.ManualSafeguardsOptional {
 		defer writer.setLongStep("")
-		if !manualBuildStageName(stage) {
+		if !manualBuildStageName(stage) && stage != "review" {
 			writer.setLongStep(stage)
 		}
 	}
@@ -351,13 +372,13 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if err != nil {
 		return "", err
 	}
-	if rev != revision || queue && seen != "" && standaloneManualRun(run) {
+	if rev != revision || seen != "" && (stage == "review" || queue && standaloneManualRun(run)) {
 		// Tasks of one run move at the same time, so the run's revision
 		// changes while the owner orders a step on another task. The order
 		// is then bound to its own task: it stands when that task is still
 		// exactly as the owner saw it. Every save stays compare-and-swap.
 		i := taskIndex(run, taskID)
-		if seen == "" || !standaloneManualRun(run) || i < 0 || TaskCommandDigest(run.Tasks[i]) != seen {
+		if seen == "" || stage != "review" && !standaloneManualRun(run) || i < 0 || TaskCommandDigest(run.Tasks[i]) != seen {
 			return "", model.ErrConflict
 		}
 	}
@@ -382,6 +403,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if run.State == marshal.Closed && standaloneManualRun(run) && (stage == "close" || stage == "merge") {
 		// A merge already delivered this run; asking again changes nothing.
 		return s.manualDeliveryReply(ctx, runID, run, "This run is already delivered. "), nil
+	}
+	if err := startDeferredBoardCommand(ctx); err != nil {
+		return "", err
 	}
 	var attempt marshal.ManualAttempt
 	var attemptOutcome string
@@ -651,7 +675,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				attemptOutcome = "skipped"
 				return fmt.Sprintf("Review of %s was skipped because a check could not run: %s. Make the command available, then run the check again.", taskID, strings.Join(unavailable, ", ")), nil
 			}
-			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && row.Value.Reviewer == s.Reviewer {
+			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && s.isPrimaryReview(row.Value) {
 				attemptOutcome = "already reviewed"
 				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, marshal.HandedIn, manualAdviceReasons(row.Value)), nil
 			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
@@ -659,17 +683,21 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 		}
 		var advice marshal.Review
-		reviewCtx := ctx
+		reviewCtx := context.WithValue(ctx, reviewWriterContextKey{}, writer)
 		if advisory {
-			reviewCtx = withAdvisoryReview(ctx, &advice)
+			reviewCtx = withAdvisoryReview(reviewCtx, &advice)
 		}
 		verdict, err := s.Review(reviewCtx, runID, taskID, unknownMarshalCharge())
 		if err != nil {
 			if marshal.ManualSafeguardsOptional && run.Pause == nil && run.State != marshal.AwaitingUser && run.CommandFence == "" &&
 				ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, model.ErrConflict) {
-				// A turn that failed before changing the run leaves its hand-in
-				// available. Keep errors from a concurrent or partial write visible.
-				if _, currentRev, readErr := s.load(ctx, runID); readErr == nil && currentRev == rev {
+				// Other tasks may have changed while the model was running.
+				// Skip only if this hand-in is still current and the run can proceed.
+				current, _, readErr := s.load(ctx, runID)
+				i, before := taskIndex(current, taskID), taskIndex(run, taskID)
+				if readErr == nil && i >= 0 && before >= 0 && current.Pause == nil && current.State != marshal.AwaitingUser &&
+					current.CommandFence == "" && current.Operation == nil && TaskCommandDigest(current.Tasks[i]) == TaskCommandDigest(run.Tasks[before]) &&
+					!errors.Is(err, errReviewCapacity) {
 					reason := manualBuildText(err.Error(), 2000)
 					attemptOutcome = "skipped because " + reason
 					if errors.Is(err, ErrMarshalTurnTimeout) || errors.Is(err, context.DeadlineExceeded) {
@@ -736,7 +764,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				return "", err
 			}
 			data := map[string]any{"actor": actor, "review_omitted": true, "result_commit": task.ResultCommit, "accepted_by": ManualMergeAcceptance}
-			if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, 1+task.EvidenceAttemptBase+taskReturns(*task)); err == nil && stored.Value.Reviewer == s.Reviewer {
+			if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, 1+task.EvidenceAttemptBase+taskReturns(*task)); err == nil && s.isPrimaryReview(stored.Value) {
 				data["review_omitted"], data["review_advised"] = false, true
 			}
 			s.acceptedHandInChecks(ctx, runID, run, *task, data)
@@ -994,7 +1022,23 @@ var manualRunLockWait = 2 * time.Minute
 
 func lockManualOwnerOrder(ctx context.Context, w *runWriter) error {
 	if DeferredOwnerApply(ctx) {
-		return waitManualPlanWriter(ctx, &w.mu)
+		for {
+			if err := waitManualPlanWriter(ctx, &w.mu); err != nil {
+				return err
+			}
+			w.stateMu.Lock()
+			done := w.longStepDone
+			w.stateMu.Unlock()
+			if done == nil {
+				return nil
+			}
+			w.mu.Unlock()
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 	}
 	return lockManualRun(ctx, w, true)
 }
@@ -1008,10 +1052,14 @@ func lockManualRun(ctx context.Context, w *runWriter, saveIfBusy bool) error {
 			return err
 		}
 		if w.mu.TryLock() {
+			if step := w.longStepNow(); saveIfBusy && step != "" {
+				w.mu.Unlock()
+				return &manualRunBusyError{runID: w.runID, step: step}
+			}
 			return nil
 		}
 		waited := time.Since(started)
-		if step := w.longStepNow(); step != "" && (saveIfBusy || waited > 2*time.Second) {
+		if step := w.writerStep(); step != "" && (saveIfBusy || waited > 2*time.Second) {
 			return &manualRunBusyError{runID: w.runID, step: step}
 		}
 		if waited > manualRunLockWait {

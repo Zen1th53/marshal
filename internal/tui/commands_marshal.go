@@ -47,7 +47,7 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal amend approve|deny      Approve or deny a major amended plan (/goal <sentence> asks for one)
   /marshal accept <task>           Approve one task for user acceptance mode
   /marshal return <task> <reason>  Send a task awaiting your decision back to its worker
-  /marshal retry <task> [fresh-session]  Retry a returned or escalated task (fresh session required for one provider)
+  /marshal retry <task> [fresh-session]  Retry a returned Auto task or an escalated task (one provider requires fresh-session)
   /marshal reassign <task> <provider> [model] [effort]  Reassign an escalated task to another worker, model or effort
   /marshal cancel <task>                 Cancel an escalated task
   /marshal model [` + marshalProviderUsage + `]  Show model settings or switch the Marshal provider
@@ -3110,25 +3110,54 @@ func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, e
 	return fmt.Sprintf("Task %s returned (%s). Open the run’s recovery card, press y, then Enter after a moment.", task, verdict), nil
 }
 
-func (w *Workspace) marshalRetry(ctx context.Context, args []string) (string, error) {
+func marshalRetryArguments(args []string) (string, bool, error) {
 	if len(args) < 1 || len(args) > 2 {
-		return "", errors.New("usage: /marshal retry <task> [fresh-session]")
-	}
-	m, service, runID, provider, err := w.marshalActive(ctx)
-	if err != nil {
-		return "", err
+		return "", false, errors.New("usage: /marshal retry <task> [fresh-session]")
 	}
 	task := args[0]
-	if !isAutomaticProposalContext(ctx) {
-		w.resetAutomaticRefusalSuppression(runID, task)
-	}
 	freshSession := false
 	if len(args) == 2 {
 		if strings.EqualFold(args[1], "fresh-session") || strings.EqualFold(args[1], "fresh") || strings.EqualFold(args[1], "true") {
 			freshSession = true
 		} else {
-			return "", errors.New("usage: /marshal retry <task> [fresh-session]")
+			return "", false, errors.New("usage: /marshal retry <task> [fresh-session]")
 		}
+	}
+	return task, freshSession, nil
+}
+
+func (w *Workspace) marshalRetry(ctx context.Context, args []string) (string, error) {
+	task, freshSession, err := marshalRetryArguments(args)
+	if err != nil {
+		return "", err
+	}
+	m, service, runID, provider, err := w.marshalActive(ctx)
+	if err != nil {
+		return "", err
+	}
+	manualBoard := false
+	if w.runtime != nil && !isAutomaticProposalContext(ctx) && !app.IsMarshalChatOrder(ctx) {
+		if manual, modeErr := w.manualMode(ctx); modeErr == nil && manual {
+			manualBoard = true
+			runID, task = w.manualTaskTarget(ctx, runID, task)
+			if w.executionClient != nil && w.executionHost == nil {
+				stage := "retry"
+				if freshSession {
+					stage = "retry.fresh-session"
+				}
+				result, err := w.submitManualPlanning(ctx, app.CommandEnvelope{
+					ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID,
+					IdempotencyKey: uuid.NewString(),
+				}, stage, task)
+				return result.Text, err
+			}
+			if saved, err := w.saveBoardCommand(ctx, runID, task, "retry", freshSession, nil); saved != "" || err != nil {
+				return saved, err
+			}
+		}
+	}
+	if !isAutomaticProposalContext(ctx) {
+		w.resetAutomaticRefusalSuppression(runID, task)
 	}
 	if service.ActiveExecution(runID) == "" {
 		if err := m.busyErrorIfBusy("retry"); err != nil {
@@ -3136,7 +3165,12 @@ func (w *Workspace) marshalRetry(ctx context.Context, args []string) (string, er
 		}
 	}
 	if w.runtime != nil {
-		return w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "retry", TaskID: task, FreshSession: freshSession})
+		reply, err := w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "retry", TaskID: task, FreshSession: freshSession})
+		var review *app.ManualReviewWait
+		if manualBoard && errors.As(err, &review) {
+			return w.saveBoardCommand(ctx, runID, task, "retry", freshSession, err)
+		}
+		return reply, err
 	}
 	if err := m.busyErrorIfBusy("retry"); err != nil {
 		return "", err
@@ -3360,6 +3394,8 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return fmt.Sprintf("%s set to %s. It applies to the next Manual build.", key, marshal.DisplayWorkerTestCommand(next.WorkerTestCommand)), nil
 	}
 	switch key {
+	case "review-provider":
+		return fmt.Sprintf("review-provider set to %s. It applies to the next hand-in review.", next.EffectiveReviewProvider()), nil
 	case "fresh-session-retry-limit", "verification-timeout-seconds":
 		return fmt.Sprintf("%s set to %s. It applies at the next safety check.", key, settingscatalog.Effective(next, key)), nil
 	}
@@ -3526,7 +3562,11 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 		return "", err
 	}
 	if receipt.State == "refused" || receipt.State == "held" {
-		return "", fmt.Errorf("command %s %s: %s", receipt.ID, receipt.State, receipt.Detail)
+		err := fmt.Errorf("command %s %s: %s", receipt.ID, receipt.State, receipt.Detail)
+		if receipt.Operation == "retry" && receipt.State == "refused" && isPlainSentence(receipt.Detail) {
+			return "", plainSentence(receipt.Detail, err)
+		}
+		return "", err
 	}
 	if receipt.State == "applied" {
 		m := w.marshalSession()

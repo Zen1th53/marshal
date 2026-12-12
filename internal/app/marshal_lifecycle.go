@@ -278,7 +278,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		old := handedIn.Tasks[i]
 		attempt := 1 + old.EvidenceAttemptBase + taskReturns(old)
 		review := marshal.Review{Reviewer: rebuildBy, Verdict: marshal.VerdictReturn, Reasons: []string{"the owner ordered another build"}}
-		if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && stored.Value.Reviewer == s.Reviewer {
+		if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && s.isPrimaryReview(stored.Value) {
 			review = stored.Value
 		} else if err != nil && !errors.Is(err, model.ErrNotFound) {
 			return MarshalDispatch{}, err
@@ -339,21 +339,23 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		displayInstruction = workerTestInstruction(marshal.DisplayWorkerTestCommand(testCommand))
 	}
 	var keptBrief string
+	var keptMerge bool
+	var briefContext BriefContext
+	taskForBrief := *t
 	if replay != nil {
 		keptBrief = worktree.ReplayBrief
 	}
 	if builder != nil {
 		// Admission can reassign a cooling provider. Recall only for the final
 		// admitted actor and the frozen execution base, never an earlier brief.
-		bc, err := s.briefContextFromTask(ctx, runID, run, *t, true)
+		briefContext, err = s.briefContextFromTask(ctx, runID, run, *t, true)
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
-		taskForBrief := *t
 		if skipChecks {
 			taskForBrief.Checks = nil
 		}
-		brief, err = fitWorkerBrief(taskForBrief, bc, builder, marshalWorkerBriefBytes-len(keptBrief)-len(testInstruction))
+		brief, err = fitWorkerBrief(taskForBrief, briefContext, builder, marshalWorkerBriefBytes-len(keptBrief)-len(testInstruction))
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -370,6 +372,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return MarshalDispatch{}, fmt.Errorf("task %s: the run's work changed while its build was starting; build it again and it continues from its kept work in %s", taskID, t.KeptWork)
 		}
 		if keptWorkMerging(ctx, t.KeptWork) {
+			keptMerge = true
 			keptBrief = manualKeptConflictBrief
 		}
 		keptBrief = manualKeptWorkBrief + keptBrief
@@ -502,11 +505,12 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	wt := worktree.New(s.Repository, s.Worktrees)
 	request := model.WorktreeRequest{TaskID: taskArtifactID(runID, next.Tasks[i]), Branch: next.Tasks[i].Branch, BaseCommit: t.BaseCommit}
 	var tree model.Worktree
+	_, governedDriver := d.(driver.Governed)
 	if rebuildWorkspace {
 		tree, err = wt.Prepare(ctx, request)
 		if err == nil && replay != nil {
 			// The actual governed runtime owns a separate sandbox worktree.
-			if _, governed := d.(driver.Governed); !governed {
+			if !governedDriver {
 				err = wt.ApplyReplay(ctx, tree.Path, *replay)
 			}
 		}
@@ -556,6 +560,25 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		return MarshalDispatch{}, err
 	}
+	conflictBrief := ""
+	if keptMerge || replay != nil && !governedDriver {
+		conflictBrief, err = worktree.ConflictBrief(ctx, tree.Path)
+		if err != nil {
+			return MarshalDispatch{}, err
+		}
+		keptBrief += conflictBrief
+	}
+	briefBudget := marshalWorkerBriefBytes - len(keptBrief) - len(testInstruction)
+	if conflictBrief != "" && len(brief) > briefBudget {
+		fit := builder
+		if fit == nil {
+			fit = func(marshal.Task, BriefContext) string { return brief }
+		}
+		brief, err = fitWorkerBrief(taskForBrief, briefContext, fit, briefBudget)
+		if err != nil {
+			return MarshalDispatch{}, err
+		}
+	}
 	if s.ProjectContext != nil {
 		knowledge, err := s.ProjectContext(ctx, tree.Path, run.GoalBinding+"\n"+t.Title+"\n"+strings.Join(t.Files, " "))
 		if errors.Is(err, projectknowledge.ErrContextBudget) {
@@ -567,7 +590,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
-		brief = appendOptionalWorkerKnowledge(brief, knowledge, marshalWorkerBriefBytes-len(keptBrief)-len(testInstruction))
+		brief = appendOptionalWorkerKnowledge(brief, knowledge, briefBudget)
+	}
+	if s.ProjectContext != nil || conflictBrief != "" {
 		fullEvent, err := s.marshalEventWithBrief(op.Event, keptBrief+displayInstruction+brief)
 		if err != nil {
 			return MarshalDispatch{}, err
@@ -946,6 +971,15 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 	if isGovernedHarnessMismatch(err) {
 		return marshal.HandIn{}, errors.Join(s.escalateGovernedHarnessMismatch(context.WithoutCancel(ctx), runID, dispatch.TaskID))
 	}
+	if errors.Is(err, execution.ErrHandInNotRecorded) && !errors.Is(err, context.Canceled) {
+		// This diagnostic describes local recording, even when a file name
+		// in it resembles a provider sign-in or limit error.
+		pauseErr := s.pauseHandInNotRecorded(context.WithoutCancel(ctx), runID, dispatch.TaskID, err.Error(), dispatch.Handle.Request().SkipChecks)
+		if standaloneManualRun(initial) {
+			return marshal.HandIn{}, errors.Join(execution.ErrHandInNotRecorded, pauseErr)
+		}
+		return marshal.HandIn{}, pauseErr
+	}
 	failureText, failed := workerFailureText(err, handin, dispatch.Handle)
 	if standaloneManualRun(initial) && err == nil && !failed && partialFailure == nil && handin.Provider != "" {
 		// A launch that ended with a hand-in proves the provider answers.
@@ -970,15 +1004,6 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 	}
 	if partialFailure == nil && failed && !errors.Is(err, context.Canceled) && isProviderAuthFailure(authText) {
 		return marshal.HandIn{}, s.pauseWorkerAuth(context.WithoutCancel(ctx), runID, dispatch.TaskID, cause, markProvider)
-	}
-	if errors.Is(err, execution.ErrHandInNotRecorded) && !errors.Is(err, context.Canceled) {
-		// The worker finished; another attempt would re-run the model and
-		// fail the same way, so this is never an infrastructure retry.
-		pauseErr := s.pauseHandInNotRecorded(context.WithoutCancel(ctx), runID, dispatch.TaskID, err.Error(), dispatch.Handle.Request().SkipChecks)
-		if standaloneManualRun(initial) {
-			return marshal.HandIn{}, errors.Join(execution.ErrHandInNotRecorded, pauseErr)
-		}
-		return marshal.HandIn{}, pauseErr
 	}
 	if partialFailure == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (dispatch.Deadline.IsZero() || time.Now().Before(dispatch.Deadline)) {
 		if isLimit, reason, cooldown := classifyProviderLimitAt(err, handin, dispatch.Handle, s.clock()); isLimit {
@@ -1363,14 +1388,91 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	architecture, architectureRequired := s.reviewArchitecture(ctx, run, *t)
 	reviewTask.ArchitectureContext = architecture
 	ctx = s.architectureReviewContext(ctx, run)
-	proposal, err := s.Model.Review(ctx, reviewTask, h, run.TaskControl(*t))
+	reviewer := s.Reviewer
+	reviewPolicy := run.EffectiveReviewPolicy()
+	crossReviewRequired := reviewPolicy.CrossReview != marshal.CrossReviewOff
+	var proposal, crossReview marshal.Review
+	var crossReviewerProvider string
+	var crossErr error
+	expectedTask := TaskCommandDigest(*t)
+	err = s.runReviewTurns(ctx, run, taskID, func() error {
+		primaryProvider := ""
+		control := run.TaskControl(*t)
+		var err error
+		if _, wired := s.Model.(*MarshalCLI); wired && s.runtime != nil {
+			proposal, primaryProvider, err = s.reviewWithProvider(ctx, "", "marshal", reviewTask, h, control)
+			reviewer = proposal.Reviewer
+		} else {
+			reviewModel := s.Model
+			if cli, ok := reviewModel.(*MarshalCLI); ok && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+				if !s.projectSettingsSnapshot(ctx, run.Settings).ProviderEnabled(cli.Provider) {
+					return fmt.Errorf("the review provider %s is turned off", cli.Provider)
+				}
+				reviewModel = cli.manualReviewSession()
+			}
+			proposal, err = reviewModel.Review(ctx, reviewTask, h, control)
+		}
+		if err != nil {
+			return err
+		}
+		proposal.Reviewer = reviewer
+		if err := checkArchitectureReview(&proposal, architectureRequired); err != nil {
+			return err
+		}
+		if proposal.Verdict != marshal.VerdictAccept && proposal.Verdict != marshal.VerdictReturn && proposal.Verdict != marshal.VerdictReassign && proposal.Verdict != marshal.VerdictEscalate {
+			return errors.New("invalid model review verdict")
+		}
+		if reviewer == "" || reviewer == h.Worker {
+			return errors.New("reviewer must differ from executor")
+		}
+		if crossReviewRequired {
+			if s.CrossReview == nil {
+				crossErr = errors.New("independent cross-review is unavailable")
+			} else {
+				crossCtx := context.WithValue(ctx, primaryReviewProviderKey{}, primaryProvider)
+				crossReview, crossReviewerProvider, crossErr = s.CrossReview(crossCtx, reviewTask, h, control)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return "", err
 	}
-	marshalReasons := append([]string(nil), proposal.Reasons...)
-	if err := checkArchitectureReview(&proposal, architectureRequired); err != nil {
-		return "", err
+	if writer, _ := ctx.Value(reviewWriterContextKey{}).(*runWriter); writer != nil {
+		current, revision, err := s.load(ctx, runID)
+		if err != nil {
+			return "", err
+		}
+		manual := run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
+		i = taskIndex(current, taskID)
+		if i < 0 || current.PlanID != run.PlanID || current.PlanVersion != run.PlanVersion || current.ApprovalScopeDigest != run.ApprovalScopeDigest ||
+			current.Tasks[i].State != marshal.HandedIn || TaskCommandDigest(current.Tasks[i]) != expectedTask {
+			if !manual {
+				return "", nil
+			}
+			return "", model.ErrConflict
+		}
+		if current.CommandFence != run.CommandFence || current.State == marshal.Closed ||
+			(current.Pause != nil || current.State == marshal.AwaitingUser) && (!manual || revision != rev) {
+			if !manual {
+				return "", nil
+			}
+			return "", model.ErrConflict
+		}
+		if err := unfinishedMarshalOperation(current); err != nil {
+			return "", err
+		}
+		if err := current.ValidateReviewPolicy(); err != nil {
+			return "", err
+		}
+		if current.EffectiveReviewPolicy() != reviewPolicy || current.Settings.AcceptanceMode != run.Settings.AcceptanceMode ||
+			current.TaskControl(current.Tasks[i]) != run.TaskControl(*t) {
+			return "", model.ErrConflict
+		}
+		run, rev = current, revision
+		t = &run.Tasks[i]
 	}
+	marshalReasons := append([]string(nil), proposal.Reasons...)
 	if err := s.observeArchitectureReview(ctx, run, *t, h, proposal); err != nil {
 		return "", err
 	}
@@ -1379,17 +1481,12 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if note := s.codeEvidenceReviewNote(ctx, runID, taskID); note != "" {
 		proposal.Reasons = append(proposal.Reasons, note)
 	}
-	if proposal.Verdict != marshal.VerdictAccept && proposal.Verdict != marshal.VerdictReturn && proposal.Verdict != marshal.VerdictReassign && proposal.Verdict != marshal.VerdictEscalate {
-		return "", errors.New("invalid model review verdict")
+	pauseCrossReview := func(cause error) error {
+		return s.pauseUnavailableCrossReviewer(ctx, runID, run, rev, cause)
 	}
-	if s.Reviewer == "" || s.Reviewer == h.Worker {
-		return "", errors.New("reviewer must differ from executor")
-	}
-	reviewPolicy := run.EffectiveReviewPolicy()
-	crossReviewRequired := reviewPolicy.CrossReview != marshal.CrossReviewOff
-	crossReviewerProvider := ""
 	crossReviewAccepted := false
 	crossReviewData := map[string]any{
+		"review_provider":      strings.TrimPrefix(reviewer, "marshal:"),
 		"cross_review_policy":  string(reviewPolicy.CrossReview),
 		"cross_review_omitted": !crossReviewRequired,
 	}
@@ -1408,12 +1505,8 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		crossReviewData["conformance_omitted"] = true
 	}
 	if crossReviewRequired {
-		if s.CrossReview == nil {
-			return "", s.pauseUnavailableCrossReviewer(ctx, runID, run, rev, errors.New("independent cross-review is unavailable"))
-		}
-		crossReview, provider, reviewErr := s.CrossReview(ctx, reviewTask, h, run.TaskControl(*t))
-		if reviewErr != nil {
-			return "", s.pauseUnavailableCrossReviewer(ctx, runID, run, rev, reviewErr)
+		if crossErr != nil {
+			return "", pauseCrossReview(crossErr)
 		}
 		if err := checkArchitectureReview(&crossReview, architectureRequired); err != nil {
 			return "", err
@@ -1421,7 +1514,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		if err := s.observeArchitectureReview(ctx, run, *t, h, crossReview); err != nil {
 			return "", err
 		}
-		if (crossReview.Verdict != marshal.VerdictAccept && crossReview.Verdict != marshal.VerdictReturn && crossReview.Verdict != marshal.VerdictReassign && crossReview.Verdict != marshal.VerdictEscalate) || crossReview.Reviewer == "" || crossReview.Reviewer == h.Worker || crossReview.Reviewer == s.Reviewer || len(crossReview.EvidenceRefs) == 0 {
+		if (crossReview.Verdict != marshal.VerdictAccept && crossReview.Verdict != marshal.VerdictReturn && crossReview.Verdict != marshal.VerdictReassign && crossReview.Verdict != marshal.VerdictEscalate) || crossReview.Reviewer == "" || crossReview.Reviewer == h.Worker || crossReview.Reviewer == reviewer || len(crossReview.EvidenceRefs) == 0 {
 			return "", errors.New("independent cross-review is incomplete")
 		}
 		refs, notes, err := resolveReviewReferencesWithNotes(crossReview, h)
@@ -1433,9 +1526,8 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		if len(notes) > 0 {
 			crossReviewData["cross_review_reference_notes"] = notes
 		}
-		crossReviewerProvider = provider
 		if err = marshal.CheckCrossReviewProvider(crossReviewRequired, crossReviewerProvider); err != nil {
-			return "", s.pauseUnavailableCrossReviewer(ctx, runID, run, rev, err)
+			return "", pauseCrossReview(err)
 		}
 		crossReviewAccepted = crossReview.Verdict == marshal.VerdictAccept
 		crossReviewData["cross_review_verdict"] = string(crossReview.Verdict)
@@ -1447,7 +1539,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		}
 		proposal.Independent = &marshal.IndependentReview{ArchitectureVerdict: crossReview.ArchitectureVerdict, ArchitectureMismatches: crossReview.ArchitectureMismatches, Verdict: crossReview.Verdict, Reviewer: crossReview.Reviewer, Provider: crossReviewerProvider, Reasons: crossReview.Reasons, EvidenceRefs: crossReview.EvidenceRefs, SessionID: crossReview.SessionID, FreshSession: crossReview.FreshSession}
 	}
-	proposal.Reviewer = s.Reviewer
+	ctx = context.WithValue(ctx, reviewChargeProviderKey{}, reviewer)
 	result := proposal.Verdict
 	eventData := crossReviewData
 	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
@@ -1489,7 +1581,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 				return "", awaitingApproval{err}
 			}
 		}
-		verdict := constitution.EvaluateTaskAcceptance(constitution.Default(), envelope, state, constitution.TaskAcceptance{Mode: run.Settings.AcceptanceMode, MarshalVerdictAccept: proposal.Verdict == marshal.VerdictAccept, UserApprovalActor: userApproval, Executor: h.Worker, Reviewer: s.Reviewer, ResultCommit: h.ResultCommit, EvidenceCommit: h.ResultCommit, CriteriaMet: met, CriteriaTotal: total, IndependentReviewDone: !crossReviewRequired || crossReviewAccepted})
+		verdict := constitution.EvaluateTaskAcceptance(constitution.Default(), envelope, state, constitution.TaskAcceptance{Mode: run.Settings.AcceptanceMode, MarshalVerdictAccept: proposal.Verdict == marshal.VerdictAccept, UserApprovalActor: userApproval, Executor: h.Worker, Reviewer: reviewer, ResultCommit: h.ResultCommit, EvidenceCommit: h.ResultCommit, CriteriaMet: met, CriteriaTotal: total, IndependentReviewDone: !crossReviewRequired || crossReviewAccepted})
 		if err := s.recordConstitutionalVerdict(ctx, envelope, verdict); err != nil {
 			return "", err
 		}
@@ -1917,6 +2009,9 @@ func (s *MarshalService) recordMarshalCharge(ctx context.Context, runID, taskID,
 				data["cost_provider"] = s.checkProviderOf(ctx, run)
 			case "review":
 				data["cost_provider"] = s.Reviewer
+				if reviewer, _ := ctx.Value(reviewChargeProviderKey{}).(string); reviewer != "" {
+					data["cost_provider"] = reviewer
+				}
 			default:
 				if i := taskIndex(run, taskID); i >= 0 {
 					data["cost_provider"] = run.Tasks[i].Worker
@@ -2226,6 +2321,9 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 	}
 	t := &run.Tasks[i]
 	command, _ := ctx.Value(runCommandCommitKey{}).(marshal.RunCommand)
+	if !command.SelfApproved && t.State == marshal.Returned && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return fmt.Errorf("Task %s was returned. Run /marshal build %s to build it again.", taskID, taskID)
+	}
 	if isExtremeBuild && run.Pause.SafetyDecision() &&
 		(command.SelfApproved || run.Pause.Action != marshal.PauseRetryTask || run.Pause.TaskID != taskID) {
 		return marshalPauseError(run)

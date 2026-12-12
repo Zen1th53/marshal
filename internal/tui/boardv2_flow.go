@@ -1523,8 +1523,8 @@ func filesCell(files []string) string {
 	return cell
 }
 
-// taskReviewers is each task's reviewer from its latest review: the
-// cross-review provider the acceptance or return recorded.
+// taskReviewers reads the primary review provider from the latest decision.
+// Older decisions recorded only the cross-review provider.
 func taskReviewers(evs []events.Event) map[string]string {
 	out := map[string]string{}
 	for _, e := range evs {
@@ -1533,7 +1533,11 @@ func taskReviewers(evs []events.Event) map[string]string {
 		}
 		switch e.Type {
 		case events.EventTypeMarshalTaskAccepted, events.EventTypeMarshalTaskReturned:
-			if p, _ := e.Data["cross_review_provider"].(string); strings.TrimSpace(p) != "" {
+			p, _ := e.Data["review_provider"].(string)
+			if p == "" {
+				p, _ = e.Data["cross_review_provider"].(string)
+			}
+			if strings.TrimSpace(p) != "" {
 				out[e.TaskID] = providerName(p)
 			}
 		}

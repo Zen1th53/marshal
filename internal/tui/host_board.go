@@ -42,6 +42,7 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 	}
 	_ = w.RefreshState(ctx)
 	w.refreshHostBoardRun(ctx)
+	w.resumeDeferredOwnerOrders()
 	// Web actions still pass through one serialized controller loop. It owns
 	// no terminal, input reader, browser opener, or tmux control-center pane.
 	w.startBackground(ctx, func(ctx context.Context) {

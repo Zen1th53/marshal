@@ -138,6 +138,7 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 	tasks := make([]webboard.TaskEvidence, 0, len(run.Tasks))
 	for _, t := range run.Tasks {
 		e := webboard.TaskEvidence{Task: prefix + t.PlanTaskID, Title: w.webSecret(t.Title), State: string(t.State), Scope: w.webSecrets(t.Files)}
+		e.RetainedPath = retainedTaskEvidencePath(w.workDir, runID, t.PlanTaskID)
 		for _, c := range t.Checks {
 			e.Checks = append(e.Checks, w.webSecret(c.Command))
 		}

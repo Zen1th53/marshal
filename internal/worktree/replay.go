@@ -12,7 +12,7 @@ type Replay struct {
 	Base, Result, Onto string
 }
 
-const ReplayBrief = "Marshal carried the prior work into this build. Inspect the changes with git status and git diff HEAD. If Git lists unmerged paths, resolve and stage them before handing in. Continue with the task instructions below.\n\n"
+const ReplayBrief = "Marshal carried the prior work into this build. Inspect the changes with git status and git diff HEAD before continuing the task.\n\n"
 
 // ApplyReplay stages the hand-in's net change on the new base. Git leaves
 // genuine conflicts in the index and working files for the worker to resolve.
@@ -67,4 +67,13 @@ func TaskReplay(ctx context.Context, taskID string) *Replay {
 func UnmergedPaths(ctx context.Context, path string) (bool, error) {
 	out, err := new(Manager).git(ctx, path, "ls-files", "--unmerged")
 	return out != "", err
+}
+
+// PendingMergeHead returns the pending merge parent when there is one.
+func PendingMergeHead(ctx context.Context, path string) string {
+	head, err := new(Manager).git(ctx, path, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+	if err != nil {
+		return ""
+	}
+	return head
 }

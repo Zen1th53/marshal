@@ -146,6 +146,8 @@ From Home, choose views by name in **Ctrl+K**. The views keep their own keys. Pr
 
 Use `w` to open the Web Board for task evidence. On the completion card, `d` opens the Web Board from the terminal and **View work** opens the Work tab in the browser. Answer approvals under **From you** on either Board. The terminal still accepts `/approve` for a pending authenticated decision.
 
+When Marshal has saved a worker capture, the task drawer under **Work** and **Inspect task** in the terminal's **Ctrl+K** palette show **Retained worker evidence**. Open the displayed path from the project root to read the latest capture. Marshal masks credential values and private protocol excerpts in the saved text and keeps the surrounding output. A capture saved as a single redaction marker before this change cannot be recovered from that file.
+
 ### Memory view
 
 Choose **Memory** from **Ctrl+K** or type `/memory` while the Board is shown. It is the terminal side of the Web Board **Memory** tab: one Memory tab, in two places. `/memory list`, `/memory search`, `/memory provenance`, `/memory peers` and `/memory inject` stay for reading and settings. It has two lists you act on, and `j` / `k` move across both in order:
@@ -210,6 +212,11 @@ The typed approval commands remain available for advanced workflows.
 | **Retry in a fresh session** in the task’s **Details** | `/marshal retry <task> fresh-session`. Other task actions, including reassign and return for rework, also appear in the selected task’s **Details** when available. |
 | **Tell the Marshal…** + **Send** (at most 2000 characters) | `s` on the Board opens or retries the chat as needed and sends the message as yours. On the Web, `/goal`, `/say`, `/msg` and `/handoff` run as typed commands. In Manual, you can give a step as a sentence (“Plan it.” or “Build order-12.”). |
 | Every other card button (allow, deny, gates, the plan's reply, changed files, a change of goal, the question card, "what next?") | the card's own key after **Ctrl+K**, then `decide`, opens the card; the terminal home says `^K decide opens it here · w opens the web` |
+
+In Manual, `/marshal retry order-12` on a returned task tells you it was returned
+and directs you to `/marshal build order-12`. Both commands work in the terminal
+and in **Tell the Marshal…** on the Web Board. You can also use **Build** for the
+task on the Web Board's **Work** page when it is available.
 
 The **Memory** tab lists project memory by category and state, with the search box on top and a view of the records awaiting your confirmation. On a wide screen the first record is open beside the list; on a phone the list comes first and a record opens in its place. States read **Proposed**, **Awaiting your confirmation** and **Confirmed by you**. A record opens with its full text and where it came from. Its **Confirm as owner memory**, **Edit**, **Reject** and **Tombstone** buttons work as the settings do: a preview first, then **Confirm**. Each one is bound to the record's revision, so a record that changed since you opened it is refused with "reload it and try again". An edit saves a new owner-confirmed record that supersedes the old one. A change to confirmed memory makes the accepted project contract out of date, and the page warns you before the preview.
 
@@ -460,6 +467,15 @@ The terminal chat takes the same sentences. See
 [Say it in the chat](how-it-works.md#manual-planning) for more examples.
 `/say`, `/msg` and `/handoff` work in the Web chat box as in the terminal.
 
+**Commands during a task review.** Type `/marshal merge order-N`,
+`/marshal retry order-N`, `/marshal build order-N` or `/marshal review order-N`
+on the terminal Board or in the Web Board's **Tell the Marshal** box. Commands
+for other tasks start right away, subject to their normal checks. If you
+name the task under review, both Boards show a line such as
+`merge order-12 waits for the review of order-12`. Marshal saves that command
+for the named task, keeps it through a restart, and applies it after the
+review with the usual checks. Activity reports the result.
+
 **Orders in the chat (default edition).** Open the Marshal chat (`F11` or
 `Enter` on the Board) and say what you want. The chat does plain orders itself
 (edit, run commands and tests, commit, push when asked), like the provider's
@@ -471,8 +487,8 @@ rebuilds, send-backs and new tasks from the terminal chat and **Tell the
 Marshal** on the Web Board. The reply says which step the order waits for,
 for example "saved; applies when the hand-in check finishes." Marshal keeps
 the orders through a restart and applies them in order at the safe point. A note
-for a task under review applies to its next build. A saved order never merges,
-delivers or accepts anything.
+for a task under review applies to its next build. A merge requires your
+explicit command.
 
 **Merge.** Worker orders for one goal share one run. A merge puts the order's
 work on your branch when it is the run's last open task; otherwise it lands on

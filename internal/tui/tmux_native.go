@@ -2182,14 +2182,14 @@ func writeRuntimeEvidence(root, identifier, evidence string, meta runtimeEvidenc
 		return runtimeEvidenceReceipt{}, err
 	}
 	defer fs.Close()
-	redacted := redaction.Private(RedactContent(evidence, nil))
+	redacted := redactRetainedEvidence(evidence)
 	sum := sha256.Sum256([]byte(redacted))
 	digest := "sha256:" + hex.EncodeToString(sum[:])
 
 	now := time.Now().UTC()
 	timestamp := now.Format("20060102-150405.000000000")
 	timestampedName := fmt.Sprintf("%s-%s.txt", identifier, timestamp)
-	latestName := fmt.Sprintf("%s-latest.txt", identifier)
+	latestName := latestEvidenceName(identifier)
 	path := filepath.Join(dir, timestampedName)
 	latest := filepath.Join(dir, latestName)
 	if err := statepath.CheckPath(root, path); err != nil {
@@ -3150,10 +3150,14 @@ func (w *Workspace) chatHistoryWatch(root, provider, binary, home string) *nativ
 }
 
 func taskAgentID(req driver.Request) string {
-	if req.RunID != "" {
-		return "task-" + req.RunID + "-" + req.Task.PlanTaskID
+	return taskEvidenceIdentifier(req.RunID, req.Task.PlanTaskID)
+}
+
+func taskEvidenceIdentifier(runID, taskID string) string {
+	if runID != "" {
+		return "task-" + runID + "-" + taskID
 	}
-	return "task-" + req.Task.PlanTaskID
+	return "task-" + taskID
 }
 
 // joinedWorkers lists the panes joined into the Board window that /view

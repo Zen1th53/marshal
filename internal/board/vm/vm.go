@@ -78,6 +78,8 @@ type Board struct {
 	System    System
 	Web       Web
 
+	// CommandWaits lists saved owner commands waiting on a task review.
+	CommandWaits         []string
 	ManualAttemptRunning bool
 
 	// MarshalSays is the Marshal chat's last turn to the owner.

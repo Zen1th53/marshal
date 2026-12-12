@@ -384,7 +384,15 @@ func (v boardVisual) stageItem(s vm.Stage) string {
 // runWorkLines is the Run view's work: stages, progress, lanes and tasks.
 func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	pl := b.Plan
-	out := []pageLine{v.section("STAGES")}
+	var out []pageLine
+	if len(b.CommandWaits) > 0 {
+		out = append(out, v.section("QUEUED COMMANDS"))
+		for _, line := range b.CommandWaits {
+			out = append(out, v.dimLine(line))
+		}
+		out = append(out, pageLine{})
+	}
+	out = append(out, v.section("STAGES"))
 	if len(pl.Stages) == 0 {
 		out = append(out, v.dimLine("no plan stages yet"))
 	} else {

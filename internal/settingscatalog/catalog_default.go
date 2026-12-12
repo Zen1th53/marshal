@@ -48,11 +48,8 @@ func configureEditionDescriptor(d *Descriptor) {
 		d.Help = "Controls pre-approval independent design critique in a fresh session bound to the draft digest. Disabling design review (off) is locked in this edition."
 	}
 	if d.Key == "opencode-enabled" {
-		d.LockReason = "not available in this edition"
-		d.Applies = "this build"
-		d.Scope = "build"
-		d.Default = "not available"
-		d.get = func(marshal.Settings) string { return "not available" }
+		d.Applies = "next hand-in review"
+		d.Help = "Allow OpenCode hand-in reviews on free Zen models in this edition."
 	}
 }
 

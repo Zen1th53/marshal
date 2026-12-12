@@ -80,14 +80,8 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 	// none of the work is preferred, and otherwise the worker's own provider
 	// reviews or verifies in a new session, recorded as such.
 	s.CrossReview = func(ctx context.Context, task marshal.Task, handin marshal.HandIn, control marshal.Control) (marshal.Review, string, error) {
-		return r.crossReviewFailover(ctx, s, w.Provider, task, handin, func(provider string) (marshal.Review, error) {
-			cli := s.knowledgeRoleCLI(provider, s.Repository)
-			fresh := cli.ConversationID == ""
-			review, err := cli.Review(ctx, task, handin, control)
-			review.Reviewer = "cross-review:" + provider
-			review.SessionID, review.FreshSession = cli.ConversationID, fresh
-			return review, err
-		})
+		primary, _ := ctx.Value(primaryReviewProviderKey{}).(string)
+		return s.reviewWithProvider(ctx, primary, "cross-review", task, handin, control)
 	}
 	// Runtime checks and an independent model must both accept the integrated
 	// commit. A new model session is used for each verification decision.
@@ -479,9 +473,12 @@ func (s *MarshalService) knowledgeRoleCLI(provider, root string) *MarshalCLI {
 // Another provider is preferred; when none is left the worker's own
 // provider reviews in a fresh session of its own, which the review records.
 func crossReviewProvider(installed, tried []string, marshalProvider, taskID string) (string, error) {
-	provider, _ := pickIndependentProvider(installed, tried, marshalProvider)
-	if provider == "" {
+	if len(installed) == 0 {
 		return "", fmt.Errorf("cross-review: no provider is available to review task %s", taskID)
+	}
+	provider, _ := pickIndependentProvider(installed, tried, marshalProvider)
+	if !slices.Contains(installed, provider) {
+		provider = installed[0]
 	}
 	return provider, nil
 }

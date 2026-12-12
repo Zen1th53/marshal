@@ -53,6 +53,7 @@ type TaskEvidence struct {
 	Title         string   `json:"title"`
 	State         string   `json:"state"`
 	StartEffort   string   `json:"startEffort,omitempty"`
+	RetainedPath  string   `json:"retainedPath,omitempty"`
 	Verdict       string   `json:"verdict,omitempty"`
 	Reviewer      string   `json:"reviewer,omitempty"`
 	Reasons       []string `json:"reasons,omitempty"`
@@ -308,6 +309,7 @@ func (s *Server) serveDetails(w http.ResponseWriter, q *http.Request) {
 	for _, t := range d.Tasks {
 		t.Title, t.Task, t.State = plain(t.Title, 300), plain(t.Task, 80), plain(t.State, 80)
 		t.StartEffort = plain(t.StartEffort, 80)
+		t.RetainedPath = plain(t.RetainedPath, DetailChars)
 		t.Verdict, t.Reviewer = plain(t.Verdict, 80), plain(t.Reviewer, 120)
 		t.Reasons, t.Checks, t.Scope = plainAll(t.Reasons), plainAll(t.Checks), plainAll(t.Scope)
 		t.Changed, t.Limits = plainAll(t.Changed), plainAll(t.Limits)

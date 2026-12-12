@@ -302,7 +302,7 @@ func (n *NativeTransport) finishTask(task *nativeTask, outcome string) error {
 		task.cleaned = true
 		return nil
 	}
-	evidence, captureErr := tmux.CapturePane(context.Background(), record.Pane)
+	evidence, captureErr := tmux.CapturePaneJoined(context.Background(), record.Pane)
 	missing := false
 	if captureErr != nil {
 		panes, listErr := tmux.ListPanes(context.Background(), record.Session)

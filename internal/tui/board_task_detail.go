@@ -2,13 +2,16 @@ package tui
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // The task card (Enter on a task row of the Run page) used to show only the
@@ -20,7 +23,7 @@ import (
 
 // taskDetailHeadings are the section headings of a task card; the overlay
 // shows them dimmed.
-var taskDetailHeadings = []string{"Instructions", "Acceptance criteria", "Check", "Hand-in claims", "Rework asked for", "Where the work is", "Last step", "Last review"}
+var taskDetailHeadings = []string{"Instructions", "Acceptance criteria", "Check", "Hand-in claims", "Rework asked for", "Where the work is", "Last step", "Last review", "Retained worker evidence"}
 
 // taskDetail is what the card shows beyond the Board row.
 type taskDetail struct {
@@ -30,6 +33,7 @@ type taskDetail struct {
 	worktree    string
 	startEffort string
 	claims      string
+	evidence    string
 }
 
 // lines are the card's extra lines, section by section.
@@ -136,7 +140,31 @@ func (d taskDetail) lines(now time.Time) []string {
 		}
 		section("Last review", body...)
 	}
+	section("Retained worker evidence", d.evidence)
 	return out
+}
+
+func latestEvidenceName(identifier string) string { return identifier + "-latest.txt" }
+
+// retainedTaskEvidencePath names the saved capture relative to the project
+// root. Both task views use the identity the native worker uses to save it.
+func retainedTaskEvidencePath(root, runID, taskID string) string {
+	if root == "" || taskID == "" {
+		return ""
+	}
+	id := taskEvidenceIdentifier(runID, taskID)
+	if !validEvidenceIdentifier(id) {
+		return ""
+	}
+	rel := filepath.Join(statepath.DirName, "evidence", latestEvidenceName(id))
+	path := filepath.Join(root, rel)
+	if statepath.CheckPath(root, path) != nil {
+		return ""
+	}
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return ""
+	}
+	return filepath.ToSlash(rel)
 }
 
 // branchWords is a branch as the card shows it: the run id inside it in its
@@ -198,7 +226,7 @@ func (w *Workspace) taskDetailFor(id string, rowAttempts []marshal.ManualAttempt
 	if i < 0 {
 		return taskDetail{}, false
 	}
-	d := taskDetail{task: p.run.Tasks[i]}
+	d := taskDetail{task: p.run.Tasks[i], evidence: retainedTaskEvidencePath(w.workDir, p.RunID, id)}
 	if n := len(rowAttempts); n > 0 {
 		a := rowAttempts[n-1]
 		// Manual attempts arrive newest first. Keep the merge timing in

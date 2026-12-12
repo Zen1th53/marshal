@@ -40,17 +40,18 @@ type Frame struct {
 	Review       *ReviewInfo            `json:"review,omitempty"`
 	Architecture *vm.ArchitectureStatus `json:"architecture,omitempty"`
 
-	LastRun bool     `json:"lastRun"`
-	V       int      `json:"v"`
-	Screen  string   `json:"screen"`
-	Now     string   `json:"now"`
-	Top     TopBar   `json:"top"`
-	NowLine NowLine  `json:"nowLine"`
-	Marshal Marshal  `json:"marshal"`
-	Plan    Plan     `json:"plan"`
-	Lanes   Lanes    `json:"lanes"`
-	Tasks   []Task   `json:"tasks"`
-	Workers []Worker `json:"workers"`
+	CommandWaits []string `json:"commandWaits,omitempty"`
+	LastRun      bool     `json:"lastRun"`
+	V            int      `json:"v"`
+	Screen       string   `json:"screen"`
+	Now          string   `json:"now"`
+	Top          TopBar   `json:"top"`
+	NowLine      NowLine  `json:"nowLine"`
+	Marshal      Marshal  `json:"marshal"`
+	Plan         Plan     `json:"plan"`
+	Lanes        Lanes    `json:"lanes"`
+	Tasks        []Task   `json:"tasks"`
+	Workers      []Worker `json:"workers"`
 	// Waiting is why the run does not move, null while it moves; Approvals
 	// is every approval awaiting an answer or just expired. Both added in
 	// version 1 without a version change.
@@ -623,6 +624,7 @@ func FromBoard(b vm.Board) Frame {
 	f := Frame{
 		Settings:     b.Settings,
 		Architecture: b.Architecture,
+		CommandWaits: b.CommandWaits,
 		LastRun:      b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
 			Workers: b.Top.Workers, Reviewing: b.Top.Reviewing, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock)},

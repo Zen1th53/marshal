@@ -264,8 +264,7 @@ func (w *Workspace) webSay(text string) webboard.Result {
 		return refused("The message is too long: at most " + fmt.Sprint(webboard.SayMax) + " characters.")
 	}
 	if webSlashChat(text) {
-		// /goal and the team's /say, /msg and /handoff are the typed
-		// commands, folded into the chat box.
+		// Typed retry and chat commands run locally and return their own reply.
 		return w.webChatCommand(text)
 	}
 	if revoke := credentialRevokeCommand(text); revoke != "" {

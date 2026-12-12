@@ -489,7 +489,8 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 			// Stopped by the owner while it was still starting.
 			reply, err = "Manual build of "+task+" stopped.", nil
 		}
-		if _, step := app.ManualRunBusyStep(err); step != "" {
+		var review *app.ManualReviewWait
+		if _, step := app.ManualRunBusyStep(err); step != "" || errors.As(err, &review) {
 			done <- err
 			return
 		}

@@ -66,6 +66,7 @@ var sentenceRules = []struct {
 	{"manual/build.skip-tests", sentenceRule(`build\s+` + sentenceTarget + `\s+without\s+(?:the\s+)?tests?`)},
 	{"manual/build", sentenceRule(`(?:re)?build\s+` + sentenceTarget + `(?:\s+again)?`)},
 	{"manual/review", sentenceRule(`review\s+` + sentenceTarget)},
+	{"manual/retry", sentenceRule(`retry\s+` + sentenceTarget)},
 	{"manual/accept-unreviewed", sentenceRule(`accept\s+` + sentenceTarget + `\s+without\s+(?:a\s+)?review`)},
 	{"manual/merge", sentenceRule(`(?:merge|integrate)\s+` + sentenceTarget)},
 	{"manual/drop", sentenceRule(`drop\s+` + sentenceTarget)},
@@ -137,7 +138,7 @@ func parseManualSentence(text string) (manualSentence, bool) {
 // sentencePronounOnly is the steps that need their task named.
 func sentencePronounOnly(op string) bool {
 	switch op {
-	case "manual/merge", "manual/drop", "manual/accept-unreviewed":
+	case "manual/merge", "manual/drop", "manual/accept-unreviewed", "manual/retry":
 		return true
 	}
 	return false
@@ -316,6 +317,13 @@ func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply st
 	if !ok {
 		return "", false
 	}
+	if line := w.namedTaskSentenceCommand(ctx, s); line != "" {
+		w.runCommand(ctx, line)
+		return "", true
+	}
+	if s.op == "manual/retry" {
+		return "", false
+	}
 	c, refusal, handled := w.resolveManualSentence(ctx, s)
 	if !handled {
 		return "", false
@@ -331,25 +339,45 @@ func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply st
 	return "", true
 }
 
-// webSentence runs a Manual sentence typed in the Web chat box through the
-// same request wrapper the buttons use (webManualCommand): the capability's
+// webSentence runs a Manual sentence or build command from the Web chat box
+// through the same request wrapper the buttons use (webManualCommand): the capability's
 // full binding and goal key and revision, the request journal and its
 // receipt, the double-submit guard and the eligibility re-check inside the
 // background job. request is the journal id of the started step, which the
 // page follows to its receipt (for the architecture, the
 // manual-architecture-ready one that opens the review). handled is false when
-// text is not a Manual sentence.
+// text is neither a Manual sentence nor a build command.
 func (w *Workspace) webSentence(text string) (res webboard.Result, request string, handled bool) {
 	if reply, handled := w.ownerDecisionReply(text); handled {
 		return webboard.Result{Status: "done", Text: reply, Code: ownerDecisionGuidanceCode}, "", true
 	}
-	s, ok := parseManualSentence(text)
-	if !ok {
-		return res, "", false
+	fields := strings.Fields(text)
+	typedBuild := len(fields) >= 2 && strings.EqualFold(fields[0], "/marshal") && strings.EqualFold(fields[1], "build")
+	var s manualSentence
+	if typedBuild {
+		if len(fields) != 3 {
+			return refused("Usage: /marshal build <task>"), "", true
+		}
+		s = manualSentence{op: "manual/build", task: fields[2]}
+	} else {
+		var ok bool
+		s, ok = parseManualSentence(text)
+		if !ok {
+			return res, "", false
+		}
 	}
 	ctx := w.workers.context()
+	if line := w.namedTaskSentenceCommand(ctx, s); line != "" {
+		return w.webChatCommand(line), "", true
+	}
+	if s.op == "manual/retry" {
+		return res, "", false
+	}
 	c, refusal, handled := w.resolveManualSentence(ctx, s)
 	if !handled {
+		if typedBuild {
+			return refused("The Work page shows which tasks you can build."), "", true
+		}
 		return res, "", false
 	}
 	if refusal != "" {
@@ -388,6 +416,34 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 	return webboard.Result{Status: "done", Text: "Started: " + what + ". Its answer appears in the Activity and on the Board.", Request: i.RequestID}, i.RequestID, true
 }
 
+// Retry has its own recovery admission. A named task currently under review
+// also goes to that task's command admission, even if its button is offered
+// only after the review (merge in the governed edition, for example).
+func (w *Workspace) namedTaskSentenceCommand(ctx context.Context, s manualSentence) string {
+	stage := strings.TrimPrefix(s.op, "manual/")
+	if s.task == "" || !deferrableBoardStage(stage) {
+		return ""
+	}
+	if manual, err := w.manualMode(ctx); err != nil || !manual {
+		return ""
+	}
+	run, task, err := w.manualCommandTarget(ctx, s.task)
+	if err != nil {
+		return ""
+	}
+	if stage == "retry" {
+		if _, found := w.manualTaskRun(ctx, run, task); found {
+			return "/marshal retry " + run + "/" + task
+		}
+		return ""
+	}
+	if bare := w.runtime.Marshal(); bare != nil && bare.ReviewingManualTask(run, task) {
+		c := webboard.SettingCapability{Op: s.op, TaskID: run + "/" + task}
+		return sentenceCommandLine(c, s)
+	}
+	return ""
+}
+
 // sentenceWhat is the step in the owner's words, with its task.
 func sentenceWhat(c webboard.SettingCapability) string {
 	what := sentenceLabel[c.Op]
@@ -397,10 +453,12 @@ func sentenceWhat(c webboard.SettingCapability) string {
 	return what
 }
 
-// webSlashChat is whether the first word of a chat line is a command the Web
-// chat box folds in as an alias of the typed one: the goal commands
-// and the team's /say, /msg and /handoff.
+// webSlashChat reports whether the Web chat box runs the line as a typed
+// command. It recognizes /goal, /say, /msg, /handoff, and /marshal retry.
 func webSlashChat(text string) bool {
+	if boardManualCommand(text) {
+		return true
+	}
 	fields := strings.Fields(text)
 	if len(fields) == 0 {
 		return false
@@ -408,13 +466,36 @@ func webSlashChat(text string) bool {
 	switch strings.ToLower(fields[0]) {
 	case "/goal", "/msg", "/say", "/handoff":
 		return true
+	case "/marshal":
+		return len(fields) > 1 && strings.EqualFold(fields[1], "retry")
 	}
 	return false
 }
 
 // webChatCommand runs such a line as the typed command, under the local owner.
 func (w *Workspace) webChatCommand(text string) webboard.Result {
-	out, err := w.cmd.Handle(w.workers.context(), text)
+	ctx := context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb)
+	if boardManualCommand(text) {
+		if manual, err := w.manualMode(ctx); err != nil {
+			return refusedErr(err)
+		} else if !manual {
+			return refused("This Board command needs Manual work mode.")
+		}
+		if saved, err := w.saveWaitingWebCommand(ctx, text); err != nil {
+			return refusedErr(err)
+		} else if saved != "" {
+			w.takeGoalCancel()
+			w.cmd.commandSequence.Add(1)
+			return webboard.Result{Status: "done", Text: saved}
+		}
+		if !w.startBoardManualCommand(ctx, text, func(ctx context.Context) (string, error) {
+			return w.handleCommand(ctx, text)
+		}) {
+			return refused("The Board is closing.")
+		}
+		return webboard.Result{Status: "done", Text: "Command submitted. Its answer appears on the Board and in Activity."}
+	}
+	out, err := w.cmd.Handle(ctx, text)
 	if err != nil {
 		return refusedErr(err)
 	}
