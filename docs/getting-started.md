@@ -69,7 +69,7 @@ There is no "Who plans?" question. Marshal chooses the planner by itself from th
 
 **Changing the Marshal later.** Any of Claude Code, Codex, Antigravity and OpenCode can be the Marshal, each in its own interface. The first-run screen does not show this; it is always available afterwards.
 
-- Provider: press `m` on the Board, move to a row, and press `Enter` a moment later (`Esc` keeps the current one). `/marshal model <provider>` does the same. When you switch back to a provider, its chat continues its earlier conversation.
+- Provider: choose **Change the Marshal** from **Ctrl+K**, move to a row, and press `Enter` a moment later (`Esc` keeps the current one). `/marshal model <provider>` does the same. When you switch back to a provider, its chat continues its earlier conversation.
 - Model: `/model select claude <model>`, `/model select codex <model>` or `/model select opencode <provider/model>`. `/model show` shows the choices and `/opencode models` lists what your OpenCode offers. The Marshal chat runs the chosen model from its next start. Antigravity's Marshal runs Gemini 4 Neon when agy offers it; otherwise agy's own default model, and the Activity says so. Details: [Providers](providers.md#model-selection-and-configuration).
 
 The Board shows `CHECKING` until the first probe finishes. It shows `READY` only
@@ -167,7 +167,7 @@ Only you can accept. **In default Auto, delivery requires your architecture acce
 
 After the final check passes, the run waits on one `Deliver to <branch>` card. Select **Deliver** on Web Home, including when using `marshal serve` without a terminal Board, or press `Enter` or `y` on the terminal card.
 
-**No browser here (SSH, tmux on a server without a display):** Press `o` to see the architecture card and open its one-use Web Board link. The card shows the link as text; copy it by hand. Over SSH, forward the Web Board port before opening the link, as described in [Troubleshooting](troubleshooting.md).
+**No browser here (SSH, tmux on a server without a display):** Choose **Decide the waiting card** from **Ctrl+K**, then press Enter on the architecture card to open its one-use Web Board link. The card shows the link as text; copy it by hand. Over SSH, forward the Web Board port before opening the link, as described in [Troubleshooting](troubleshooting.md).
 
 In default Auto, architecture findings appear on the Web Board as work is integrated. If delivery stops on a missing owner or dependency, open **Architecture**, review the generated revision for the integrated code, and accept it. Then retry delivery from Home. [Reviewing a generated revision](architecture-workspace.md#marshal-writes-the-next-revision-from-the-code)
 
@@ -180,7 +180,7 @@ Next, the Marshal decomposes the architecture into discrete, small tasks. Each t
 - Scope of files to create or modify.
 - Concrete check criteria (e.g. `go test -v ./...` or `npm test`).
 
-In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, it asks you once before approving. In the governed edition, you approve the plan. Press `7` to read the plan once the run exists. Use **Stop** from the Board with `Ctrl+X` twice or from the Web Board toolbar.
+In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, it asks you once before approving. In the governed edition, you approve the plan. Choose **Plan** from **Ctrl+K** to read the plan once the run exists. Use **Stop** from the Board with `Ctrl+X` twice or from the Web Board toolbar.
 
 ---
 
@@ -195,7 +195,7 @@ What happens on its own:
 3. **Review**: for every plan, another agent with a fresh context (a different provider when one is available) checks the diff against the task's criteria. If it finds problems, the task goes back for rework.
 4. **Final check**. The checks run again on the integrated commit. By default, a fresh model session evaluates the result. Any provider that is switched on, installed, can reach its tools and has room in its limit can do it, and Marshal records which model checked which commit. To choose the provider yourself, use `/marshal settings final-provider <any|codex|claude|opencode|agy>`. If no provider can do the check, the run pauses and says why until one becomes available.
 
-To look closer, press `r` for the Run page or open the Web Board (`w`). If a task gets stuck, *From you* names it: `y`, then `Enter` a moment later, retries it in a fresh session (the Web Board's **Retry** does the same). `/task-model T03` changes the model a task runs on. **Stop** pauses running work and keeps worktrees, branches and hand-ins. Use **Continue** when you are ready to resume.
+To look closer, choose **Run** from **Ctrl+K** or open the Web Board (`w`). If a task gets stuck, *From you* names it: `y`, then `Enter` a moment later, retries it in a fresh session (the Web Board's **Retry** does the same). `/task-model T03` changes the model a task runs on. **Stop** pauses running work and keeps worktrees, branches and hand-ins. Use **Continue** when you are ready to resume.
 
 In Auto, the architecture check can return a task to its worker. The reason names the file, the use and the link the architecture does not have.
 
@@ -211,7 +211,7 @@ If workers stop (a provider hits its limit, is not signed in, a lane was interru
 
 - `y`, then `Enter` a moment later, does what the paused card's main button says (move the tasks to a provider with room, retry them in fresh sessions, or resume), once.
 - On the Web Board's paused card: **Wait until …** waits for the limit reset, and **Raw error** shows it. The toolbar offers **Stop** and **Continue**.
-- In the terminal, `o` opens the paused card: `Enter`, then `Enter` again a moment later, does what it says; `w`, then `Enter` a moment later, waits for the reset; `d` shows the raw error; and `x`, then `Enter` a moment later, confirms **Stop**.
+- In the terminal, choose **Decide the waiting card** from **Ctrl+K** to open the paused card: `Enter`, then `Enter` again a moment later, does what it says; `w`, then `Enter` a moment later, waits for the reset; `d` shows the raw error; and `x`, then `Enter` a moment later, confirms **Stop**.
 
 ---
 
@@ -280,13 +280,13 @@ builds side by side: orders do not wait for each other.
 
 An order may be long: up to 24,000 bytes of your text, with line breaks and
 file:line details, reaches the task whole. A longer one is refused with the
-limit named, and nothing is sent. On the Board, `r` and then `Enter` on the
-task's row shows its card: the instructions and acceptance criteria the
-worker got, where its work is and the last review.
+limit named, and nothing is sent. On the Board, open **Ctrl+K** and search for
+**Inspect task** and its ID. The card shows the instructions and acceptance
+criteria the worker got, where its work is and the last review.
 
-Press `F11` to go to the Board and watch: `r` opens the Run page with one row
-per worker. No provider check runs before the build. If a build cannot start,
-the chat's answer and the Board's *From you* line say why and what fixes it.
+Press `F11` to go to the Board, then choose **Run** from **Ctrl+K** to see one
+row per worker. No provider check runs before the build. If a build cannot
+start, the chat's answer and the Board's *From you* line say why and what fixes it.
 
 ### 4. Merge the order
 
@@ -431,7 +431,7 @@ Board buttons and one-use Board links under `marshal serve` need a local secret.
 
 `marshal update check` checks without installing. `marshal update install` shows
 the current and target versions and asks for confirmation; unattended installation
-requires `--yes`. In the Board, `F10` or `/update` only checks and says in one
+requires `--yes`. On the Board, **Check for updates** in **Ctrl+K** or `/update` says in one
 line whether a release is available; `/update install` gives the exact
 confirmation command to type. A failed installation leaves the existing binary
 in place. Restart to use the installed version.

@@ -28,14 +28,14 @@ governed edition keep their checks.
 ## Which agent can be the Marshal?
 
 Any of Claude Code, Codex, Antigravity and OpenCode, each in its own interface.
-Choose at first start, or press `m` on the Board later. Choose the model with
+Marshal picks the planner at first start. To change it later, choose **Change the Marshal** from **Ctrl+K**. Choose the model with
 `/model select <provider> <model>`. See [Providers](providers.md#choosing-the-marshal).
 
 ## Do I need a browser?
 
 Use the terminal Board to follow the run. Architecture review, comments
-and acceptance use the Web Board. Press `w` for the Web Board or `a` to go
-straight to **Architecture**. If the terminal has no display, open the
+and acceptance use the Web Board. Press `w` for the Web Board or choose **Architecture** from **Ctrl+K** to go
+straight to the review. If the terminal has no display, open the
 one-use link in a browser. [Opening a review over SSH](troubleshooting.md#the-architecture-opened-but-no-browser-appeared)
 
 ## I typed on the Board and nothing happened. Why?

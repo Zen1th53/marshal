@@ -261,6 +261,7 @@ type RunResult struct {
 	StderrArtifact model.Artifact            `json:"stderr_artifact"`
 
 	providerFailure string
+	interruption    model.WorkerInterruption
 }
 
 type VerifyRequest struct {
@@ -1617,6 +1618,11 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 	if _, err := r.validateTaskGoalDispatch(ctx, task.ID); err != nil {
 		return RunResult{}, err
 	}
+	if replay := worktree.TaskReplay(ctx, task.ID); replay != nil {
+		if err := worktreeManager.ApplyReplay(ctx, worktreeState.Path, *replay); err != nil {
+			return RunResult{}, err
+		}
+	}
 	if err := r.store.BeginExecution(ctx, task.ID, claim.Session.ID, request.AgentID,
 		branch, worktreeState.Path, baseCommit, claimedRevision); err != nil {
 		return RunResult{}, err
@@ -1948,6 +1954,7 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 		StderrArtifact: stderrArtifact,
 
 		providerFailure: providerFailure,
+		interruption:    result.Interruption,
 	}, nil
 }
 
@@ -1977,6 +1984,11 @@ func (r *Runtime) renderTaskContext(ctx context.Context, task model.Task) (strin
 }
 
 func commitTaskChanges(ctx context.Context, worktreePath, taskID string) error {
+	if unmerged, err := worktree.UnmergedPaths(ctx, worktreePath); err != nil {
+		return err
+	} else if unmerged {
+		return errors.New("resolve and stage unmerged paths before handing in")
+	}
 	for _, args := range [][]string{
 		{"add", "--all"},
 		{"commit", "-m", "chore(task): complete " + taskID},

@@ -254,6 +254,8 @@ func proposalReceiptSummary(state string) string {
 		return "Proposal applied."
 	case "rejected":
 		return "Proposal not applied."
+	case "saved":
+		return "Proposal saved; MARSHAL applies it by itself when the running command finishes. Do not send it again."
 	case "answer_accepted":
 		return "The person's answer was recorded."
 	case "":

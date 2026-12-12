@@ -44,7 +44,7 @@ func (r *Runtime) PlannerCodexAccount() *CodexAccountStatus {
 	if q.Label == "" {
 		return nil
 	}
-	expireWindows(&q, now)
+	updateQuotaWindows(&q, now)
 	return &CodexAccountStatus{Label: q.Label, Plan: q.Plan, Windows: q.Windows, AsOf: q.AsOf, Stale: q.Stale, Reason: q.Reason}
 }
 

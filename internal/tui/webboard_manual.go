@@ -101,12 +101,17 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 							switch task.State {
 							case marshal.Queued, marshal.Returned, marshal.Reassigned:
 								addBuild("build", task)
+								if task.ResultCommit != "" || task.FailedAttemptCommit != "" || task.KeptWork != "" || task.RebuildSeed != nil {
+									addBuild("build.from-scratch", task)
+								}
 								if marshal.ManualSafeguardsOptional {
 									addBuild("build.skip-tests", task)
 								}
 							case marshal.HandedIn:
 								addRun("review", task.PlanTaskID)
 								if marshal.ManualSafeguardsOptional {
+									addBuild("build", task)
+									addBuild("build.from-scratch", task)
 									addRun("accept-unreviewed", task.PlanTaskID)
 									// The merge accepts and delivers it; a check that cannot run
 									// is refused at merge, so it is not offered.
@@ -198,10 +203,19 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 				stage := strings.TrimPrefix(i.Op, "manual/")
 				ctx = context.WithValue(ctx, commandSourceKey{}, commandSourceWeb)
 				command := "/marshal " + stage + " " + taskID
-				if stage == "build.skip-tests" {
+				switch stage {
+				case "build.skip-tests":
 					command = "/marshal build " + taskID + " --skip-tests"
+				case "build.from-scratch":
+					command = "/marshal build " + taskID + " --from-scratch"
 				}
 				w.recordWebTaskStart(command)
+				if saved, ok := w.saveWebBuildOrder(ctx, i.RunID, stage, taskID); ok {
+					// A build or rebuild asked for while a review, merge or check
+					// runs is saved at once and starts when that command ends.
+					text = saved
+					break
+				}
 				text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, i.RequestID), i.RunID, i.Revision, stage, taskID)
 			default:
 				stage, input := strings.TrimPrefix(i.Op, "manual/"), payload.Text
@@ -266,4 +280,13 @@ func webManualResult(op, text string) string {
 		}
 	}
 	return manualTerminalHint.ReplaceAllString(text, "")
+}
+
+// saveWebBuildOrder saves a build or rebuild the owner asked for on the Web
+// Board while a review, merge or check runs on the run (default edition).
+func (w *Workspace) saveWebBuildOrder(ctx context.Context, runID, stage, taskID string) (string, bool) {
+	if !marshal.ManualSafeguardsOptional || !manualBuildStage(stage) || taskID == "" {
+		return "", false
+	}
+	return w.saveTypedOwnerBuild(ctx, runID+"/"+taskID, stage, false)
 }

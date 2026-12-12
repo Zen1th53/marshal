@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.9.4
+
+Nothing to do. Your projects, settings and memory are kept.
+
 ## Upgrading to 0.9.3
 
 Nothing to do. Your projects, settings and memory are kept. Marshal has no budget any more: `/budget` is gone and a stored budget limit is ignored.
@@ -256,7 +260,7 @@ What changes when you come from 0.4.11:
   the governed edition keep their checks. See
   [Working in Manual](getting-started.md#working-in-manual).
 - **No browser tab opens by itself**, at start or when the architecture is
-  ready. `w` opens the Web Board and `a` the architecture.
+  ready. `w` opens the Web Board. Type `/marshal architecture` to open the review.
   `/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1` brings back the
   tab at start.
 - **Every provider can be the Marshal.** OpenCode and Antigravity chats open in

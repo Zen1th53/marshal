@@ -61,8 +61,9 @@ var sentenceRules = []struct {
 	{"manual/architecture", sentenceRule(`(?:draw|draft|make|create|sketch|open|show|start|prepare|review)(?:\s+(?:me|up))?\s+(?:the|an?|our)\s+architecture(?:\s+(?:review|draft|proposal|diagram))?(?:\s+for\s+(?:it|this|the\s+goal))?`)},
 	{"manual/approve", sentenceRule(`approve\s+(?:the|this|that|my)\s+plan`)},
 	{"manual/use-plan", sentenceRule(`(?:use|bind)\s+(?:the\s+)?(?:approved\s+)?plan`)},
+	{"manual/build.from-scratch", sentenceRule(`(?:re)?build\s+` + sentenceTarget + `\s+from\s+scratch`)},
 	{"manual/build.skip-tests", sentenceRule(`build\s+` + sentenceTarget + `\s+without\s+(?:the\s+)?tests?`)},
-	{"manual/build", sentenceRule(`build\s+` + sentenceTarget)},
+	{"manual/build", sentenceRule(`(?:re)?build\s+` + sentenceTarget + `(?:\s+again)?`)},
 	{"manual/review", sentenceRule(`review\s+` + sentenceTarget)},
 	{"manual/accept-unreviewed", sentenceRule(`accept\s+` + sentenceTarget + `\s+without\s+(?:a\s+)?review`)},
 	{"manual/merge", sentenceRule(`(?:merge|integrate)\s+` + sentenceTarget)},
@@ -152,14 +153,14 @@ func sentencePronounOnly(op string) bool {
 var sentenceLabel = map[string]string{
 	"manual/goal": "save the goal", "manual/plan": "draft the requirements and design", "manual/architecture": "open the architecture review",
 	"manual/tasks": "prepare the tasks", "manual/tasks.import": "import the published tasks", "manual/approve": "approve the plan",
-	"manual/use-plan": "bind the approved plan", "manual/build": "build", "manual/build.skip-tests": "build without tests",
+	"manual/use-plan": "bind the approved plan", "manual/build": "build", "manual/build.skip-tests": "build without tests", "manual/build.from-scratch": "build from scratch",
 	"manual/review": "review", "manual/accept-unreviewed": "accept without review", "manual/merge": "integrate", "manual/drop": "drop",
 	"manual/check": "run the final check", "manual/close": "deliver the run",
 }
 
 func sentenceTaskOp(op string) bool {
 	switch op {
-	case "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/drop":
+	case "manual/build", "manual/build.skip-tests", "manual/build.from-scratch", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/drop":
 		return true
 	}
 	return false
@@ -251,6 +252,8 @@ func sentenceCommandLine(c webboard.SettingCapability, s manualSentence) string 
 		return "/marshal approve"
 	case "manual/use-plan":
 		return "/marshal use-plan"
+	case "manual/build.from-scratch":
+		return "/marshal build " + c.TaskID + " --from-scratch"
 	case "manual/build.skip-tests":
 		return "/marshal build " + c.TaskID + " --skip-tests"
 	case "manual/build", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/drop":

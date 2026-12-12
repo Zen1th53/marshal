@@ -1,0 +1,104 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/Zen1th53/marshal/internal/model"
+)
+
+// RunLongStep names the Manual step (review, merge, check, close or drop)
+// that holds the run's writer for as long as it runs, or "" when none does. A
+// build never counts: it holds the writer only for its short saves.
+func (s *MarshalService) RunLongStep(runID string) string {
+	return s.runWriter(runID).longStepNow()
+}
+
+// ManualLongStepWords is the step as the owner reads it in "saved; applies
+// when <command> finishes".
+func ManualLongStepWords(step string) string {
+	switch step {
+	case "review", "accept-unreviewed":
+		return "the review"
+	case "merge":
+		return "the merge"
+	case "check":
+		return "the check"
+	case "close":
+		return "the close"
+	case "drop":
+		return "the drop"
+	case "":
+		return "the running command"
+	}
+	return "the " + step
+}
+
+type deferredOwnerApplyKey struct{}
+
+// WithDeferredOwnerApply marks the application of an owner's chat order that
+// was saved while a review, merge or check ran and is applied now that it has
+// finished. Such an application waits for the run's writer, as an order does,
+// and is never refused as busy. It grants no authority of its own: the order
+// carries the owner's chat origin (WithMarshalChatOrder) as it did when saved.
+func WithDeferredOwnerApply(ctx context.Context) context.Context {
+	return context.WithValue(ctx, deferredOwnerApplyKey{}, true)
+}
+
+// DeferredOwnerApply reports whether ctx is the application of a saved order.
+func DeferredOwnerApply(ctx context.Context) bool {
+	on, _ := ctx.Value(deferredOwnerApplyKey{}).(bool)
+	return on
+}
+
+type deferredOwnerRunKey struct{}
+
+// WithDeferredOwnerRun binds the application of a saved new-task order to the
+// run it was saved for: the task joins that run or the order is refused, and
+// it is never added to whichever run is open when it is applied.
+func WithDeferredOwnerRun(ctx context.Context, runID string) context.Context {
+	return context.WithValue(ctx, deferredOwnerRunKey{}, runID)
+}
+
+// DeferredOwnerRun is the run a saved order is bound to, or "".
+func DeferredOwnerRun(ctx context.Context) string {
+	runID, _ := ctx.Value(deferredOwnerRunKey{}).(string)
+	return runID
+}
+
+// ManualGoalRunID is the open run of the project's Manual goal: the run a new
+// order's task joins, so the run a review, merge or check of it holds. It is
+// "" when there is no goal or the goal has no run yet.
+func (r *Runtime) ManualGoalRunID(ctx context.Context, s *MarshalService) (string, error) {
+	goal, err := r.ManualGoal(ctx)
+	if errors.Is(err, model.ErrGoalNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	runID, err := s.Store.ManualGoalRun(ctx, s.ProjectID, manualGoalBinding(goal))
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return runID, err
+}
+
+type deferredOwnerStartedKey struct{}
+
+// WithDeferredOwnerStarted lets the caller of a saved order's application
+// learn the moment that application holds the run's writer and begins to
+// change the run. Until then a stop or crash changed nothing, so the order
+// can simply be applied again; from then on it cannot be repeated blindly.
+func WithDeferredOwnerStarted(ctx context.Context, started func()) context.Context {
+	return context.WithValue(ctx, deferredOwnerStartedKey{}, started)
+}
+
+// noteDeferredOwnerStarted tells the application's caller, if it asked, that
+// the application now holds the run's writer.
+func noteDeferredOwnerStarted(ctx context.Context) {
+	if started, _ := ctx.Value(deferredOwnerStartedKey{}).(func()); started != nil {
+		started()
+	}
+}

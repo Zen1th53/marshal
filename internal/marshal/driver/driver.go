@@ -52,6 +52,8 @@ type Request struct {
 	Task  marshal.Task
 	// Worktree is the task's git worktree; the worker runs there and nowhere else.
 	Worktree string
+	// Replay seeds the separate worktree allocated by a governed runner.
+	Replay *worktree.Replay
 	// Brief is the instruction the worker receives.
 	Brief string
 	// WorkerTestCommand is the project's approved test command prefix for this worker.
@@ -323,6 +325,11 @@ func recordResultSkipping(ctx context.Context, wt, taskID, title string, declare
 	var lockDeadline time.Time
 	if err := waitForIndexLock(ctx, lockPath, &lockDeadline); err != nil {
 		return "", nil, err
+	}
+	if unmerged, err := worktree.UnmergedPaths(ctx, wt); err != nil {
+		return "", nil, err
+	} else if unmerged {
+		return "", nil, errors.New("resolve and stage unmerged paths before handing in")
 	}
 	var skipped []string
 	if untracked, err := git(ctx, wt, "ls-files", "--others", "--exclude-standard", "-z"); err == nil {

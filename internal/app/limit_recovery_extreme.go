@@ -194,8 +194,8 @@ func (h *ExecutionHost) recoverLimitPauses(ctx context.Context) {
 // owns that pause and a provider has known room: the task's own, or another
 // the owner left enabled. It reports whether the run is ready to resume
 // (false while it waits) and an undo that puts the pause back if the resume is
-// then refused. It resumes nothing on the strength of a reset time alone: with
-// no provider known to have room it keeps waiting.
+// then refused. With no provider known to have room in the applicable
+// windows it keeps waiting.
 func (s *MarshalService) RecoverLimitPause(ctx context.Context, runID string) (bool, func(context.Context) error, error) {
 	w := s.runWriter(runID)
 	w.mu.Lock()
@@ -217,7 +217,8 @@ func (s *MarshalService) RecoverLimitPause(ctx context.Context, runID string) (b
 	taskID, from := t.PlanTaskID, t.Worker
 	now := s.clock()
 	key := limitAnnounceKey(runID, &pause)
-	to, stay := "", s.limitRoom(ctx, run, *t, from, policy, now)
+	_, stay := s.limitRoom(ctx, run, *t, from, policy, now)
+	to := ""
 	if !stay && t.Mode == marshal.Native && !t.HasOwnerWorker() {
 		to = s.limitTarget(ctx, run, *t, from, policy, now)
 	}
@@ -309,34 +310,24 @@ func limitWaitActivity(from, taskID string, until, now time.Time) string {
 // none, so the runtime never moves work onto one, nor resumes a run on one,
 // and the dispatch that follows keeps the task on a provider that is not
 // cooling instead of choosing among unread ones.
-func (s *MarshalService) limitRoom(ctx context.Context, run marshal.Run, t marshal.Task, provider string, policy marshal.Settings, now time.Time) bool {
+func (s *MarshalService) limitRoom(ctx context.Context, run marshal.Run, t marshal.Task, provider string, policy marshal.Settings, now time.Time) (int, bool) {
 	if !policy.ProviderEnabled(provider) {
-		return false
+		return 0, false
 	}
 	if s.InstalledVersion != nil && s.InstalledVersion(ctx, provider) == "" {
-		return false
+		return 0, false
 	}
 	if _, ok := s.limitDriver(t, provider); !ok {
-		return false
+		return 0, false
 	}
 	candidate := t
 	candidate.Worker = provider
 	modelName := usedModel(provider, s.dispatchModel(ctx, run, candidate, policy, now).model)
 	if s.markKnownEmptyFor(provider, modelName, now) || s.providerCoolingFor(provider, modelName, now) || modelName != "" && modelLimited(provider, modelName, now) {
-		return false
+		return 0, false
 	}
-	if modelName != "" && s.ModelQuotaLeft != nil {
-		if left, known, scoped := s.ModelQuotaLeft(provider, modelName); known {
-			return left > 0
-		} else if scoped {
-			return false
-		}
-	}
-	if s.QuotaLeft == nil {
-		return false
-	}
-	left, known := s.QuotaLeft(provider)
-	return known && left > 0
+	left, known := s.routingQuota(provider, modelName)
+	return left, known && HasDispatchRoom(provider, left)
 }
 
 // limitDriver is the name provider's driver goes by and whether it can run
@@ -362,12 +353,12 @@ func (s *MarshalService) limitDriver(t marshal.Task, provider string) (string, b
 func (s *MarshalService) limitTarget(ctx context.Context, run marshal.Run, t marshal.Task, from string, policy marshal.Settings, now time.Time) string {
 	best, bestLeft := "", -1
 	for _, name := range GetEffectiveFailoverOrder(policy) {
-		if marshalHarnessName(name) == marshalHarnessName(from) || !s.limitRoom(ctx, run, t, name, policy, now) {
+		if marshalHarnessName(name) == marshalHarnessName(from) {
 			continue
 		}
-		left := 0
-		if s.QuotaLeft != nil {
-			left, _ = s.QuotaLeft(name)
+		left, room := s.limitRoom(ctx, run, t, name, policy, now)
+		if !room {
+			continue
 		}
 		if driverName, _ := s.limitDriver(t, name); left > bestLeft {
 			best, bestLeft = driverName, left

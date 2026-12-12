@@ -50,8 +50,8 @@ func FamilyRoomAfter(q Quota, modelID string, limitAt, now time.Time) bool {
 	if MarshalFamilyModel(q.Provider) == "" || modelID == "" || limitAt.IsZero() || !q.Known || q.Stale || q.AsOf.IsZero() || now.Sub(q.AsOf) >= FreshFor || !q.AsOf.After(limitAt) {
 		return false
 	}
-	win, ok := q.ModelBinding(modelID)
-	if !ok || !win.ResetsAt.After(now) {
+	win, ok := q.ModelBindingAt(modelID, now)
+	if !ok || win.ResetPassed(now) {
 		return false
 	}
 	if family, _ := SplitLabel(win.Label); family == "" {
@@ -93,11 +93,11 @@ func UsedModel(provider, model string) string {
 
 // UsedLeft is the percent left (0-100) of the model group Marshal would use
 // on q's provider (UsedModel), and whether it is known: the tightest window
-// of that group that has not reset by now. A provider is out of limit only
+// of that group at now. A provider is out of limit only
 // when this figure is known and 0: agy with its "Claude and GPT" group spent
 // and "Gemini" at 36% reports 36 for a Gemini model and 0 for a Claude one.
-// A group whose windows have all reset or are unknown is not known (never
-// spent). So is a group a per-family reading does not report at all: when
+// A group whose windows are all unknown is not known (never spent).
+// So is a group a per-family reading does not report at all: when
 // agy reports only its spent "Claude and GPT" group, the Gemini group is
 // unknown, never 0%. Only a provider whose limits are not per family falls
 // back to its tightest window (BindingAt).

@@ -140,7 +140,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		HeartbeatInterval: request.HeartbeatInterval,
 	})
 	result := adapter.Result{
-		Adapter: "opencode", AdapterVersion: version, ExitCode: process.ExitCode,
+		Adapter: "opencode", AdapterVersion: version, ExitCode: process.ExitCode, Interruption: process.Interruption,
 		Stdout: process.Stdout, Stderr: process.Stderr, StartedAt: process.StartedAt,
 		EndedAt: process.EndedAt, TimedOut: process.TimedOut,
 		Cancelled: process.Cancelled, OutputTruncated: process.OutputTruncated,

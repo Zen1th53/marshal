@@ -8,6 +8,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 // Common execution errors.
@@ -244,6 +245,7 @@ type TaskExecution struct {
 	WorktreePath      string             `json:"worktree_path,omitempty"`
 	BaseCommit        string             `json:"base_commit,omitempty"`
 	ResultCommit      string             `json:"result_commit,omitempty"`
+	RebuildReplay     *worktree.Replay   `json:"rebuild_replay,omitempty"`
 	NativeTurn        *NativeTurnBinding `json:"native_turn,omitempty"`
 	Alignment         *AlignmentRecord   `json:"alignment,omitempty"`
 	RequiredEvidence  []string           `json:"required_evidence,omitempty"`
@@ -453,13 +455,14 @@ type ProviderCallMeta struct {
 
 // RunFailure captures structured failure information.
 type RunFailure struct {
-	TaskID        string                `json:"task_id,omitempty"`
-	Stage         string                `json:"stage"`
-	Reason        string                `json:"reason"`
-	Fingerprint   string                `json:"fingerprint,omitempty"`
-	Recoverable   bool                  `json:"recoverable"`
-	Timestamp     time.Time             `json:"timestamp"`
-	ProviderLimit *ProviderLimitFailure `json:"provider_limit,omitempty"`
+	TaskID        string                   `json:"task_id,omitempty"`
+	Stage         string                   `json:"stage"`
+	Reason        string                   `json:"reason"`
+	Fingerprint   string                   `json:"fingerprint,omitempty"`
+	Recoverable   bool                     `json:"recoverable"`
+	Timestamp     time.Time                `json:"timestamp"`
+	ProviderLimit *ProviderLimitFailure    `json:"provider_limit,omitempty"`
+	Interruption  model.WorkerInterruption `json:"interruption,omitempty"`
 }
 
 // ProviderLimitFailure records a provider-reported limit and its reset, if known.

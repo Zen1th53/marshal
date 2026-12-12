@@ -158,6 +158,11 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 			failureMessage = openCodeUnstructuredFailure(stderr, stdout, observedAt)
 		}
 	}
+	if runErr == nil {
+		if cause := result.Interruption; cause != 0 {
+			return execution.TaskResult{TaskID: task.TaskID}, cause
+		}
+	}
 	if runErr != nil {
 		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failureMessage, ProviderLimit: providerLimit}, fmt.Errorf("%w: %s", runErr, failureMessage)
 	}

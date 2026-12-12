@@ -167,8 +167,7 @@ func (q Quota) ModelBinding(model string) (Window, bool) {
 	return q.ModelBindingAt(model, time.Time{})
 }
 
-// ModelBindingAt is ModelBinding among the windows that have not reset by
-// now; a zero now skips no window.
+// ModelBindingAt is ModelBinding using each window's reading at now.
 func (q Quota) ModelBindingAt(model string, now time.Time) (Window, bool) {
 	if !q.Known {
 		return Window{}, false

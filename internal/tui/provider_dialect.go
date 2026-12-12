@@ -180,7 +180,7 @@ func (h *CommandHandler) qualifiedHelp(ctx context.Context, original string) str
 	}
 	// Keep the keyboard reference at the tail so the default transcript view
 	// still shows it after /help, without requiring a scroll past dialects.
-	if i := strings.Index(text, "Function Keys & Shortcuts:"); i >= 0 {
+	if i := strings.Index(text, "Board Home:"); i >= 0 {
 		text = text[:i] + details + text[i:]
 	} else {
 		text += details

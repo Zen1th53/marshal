@@ -191,7 +191,7 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 			pct := usageLeft(win)
 			text := limitPercent(win.LeftPercent) + " left"
 			colour := limitColour(pct)
-			if quotaStale(q, v.now) || !win.ResetsAt.After(v.now) {
+			if quotaStale(q, v.now) {
 				text += " · Stale"
 				colour = "dim"
 			}
@@ -272,15 +272,19 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		note += " Not used for checks: " + reason + "."
 	}
 	if win, ok := tightestLimit(q, v.now); ok && (win.LeftPercent > 0 || !quotaStale(q, v.now) && win.ResetsAt.After(v.now)) {
-		details := []string{cleanBoard(windowName(win.Label)) + " " + limitPercent(win.LeftPercent) + " left"}
-		for _, other := range additionalLimitWindows(q, win, v.now) {
-			details = append(details, cleanBoard(windowName(other.Label))+" "+limitPercent(other.LeftPercent)+" left")
+		var details []string
+		for _, window := range append([]usage.Window{win}, additionalLimitWindows(q, win, v.now)...) {
+			text := cleanBoard(windowName(window.Label)) + " " + limitPercent(window.LeftPercent) + " left"
+			if q.WindowNotStarted(window, v.now) {
+				text += " · not started"
+			}
+			details = append(details, text)
 		}
 		details = append(details, q.Source())
 		if age := limitAge(q, v.now); age != "" {
 			details = append(details, age)
 		}
-		if quotaStale(q, v.now) || !win.ResetsAt.After(v.now) {
+		if quotaStale(q, v.now) {
 			details = append(details, "Stale")
 		}
 		if account != "" {
@@ -378,7 +382,10 @@ func (v boardVisual) codexHomeLines(accounts []usage.Quota, dispatch usage.Quota
 		}
 		if win, ok := tightestLimit(a, v.now); ok {
 			limitText = cleanBoard(windowName(win.Label)) + " " + limitPercent(win.LeftPercent) + " left"
-			if quotaStale(a, v.now) || !win.ResetsAt.After(v.now) {
+			if a.WindowNotStarted(win, v.now) {
+				limitText += " · not started"
+			}
+			if quotaStale(a, v.now) {
 				noteText += " · Stale"
 			}
 		}

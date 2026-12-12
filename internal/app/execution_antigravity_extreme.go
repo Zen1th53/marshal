@@ -164,6 +164,11 @@ func (r *Runtime) executeProcess05Antigravity(ctx context.Context, task executio
 		failure := workerFailureMessage(agySigninExpiryNotice, stderr, stdout)
 		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failure}, errors.Join(errAgySigninExpired, errors.New(failure), runErr, signinErr)
 	}
+	if runErr == nil {
+		if cause := result.Interruption; cause != 0 {
+			return execution.TaskResult{TaskID: task.TaskID}, cause
+		}
+	}
 	if runErr != nil {
 		failure := workerFailureMessage(runErr.Error(), stderr, stdout)
 		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failure}, fmt.Errorf("%w: %s", runErr, failure)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -187,7 +188,17 @@ func (w *Workspace) flowInputs() flowIn {
 		}
 	}
 	stallKey, stallReason := stallCondition(in)
+	var retry control.MarshalResume
+	if strings.HasPrefix(stallKey, "dispatch:") && w.executionClient != nil && in.hold() == nil {
+		retry = app.StalledTaskRetry(in.run)
+		if retry.StalledTask != "" {
+			stallKey = retry.StallRetryKey(in.panel.RunID)
+		}
+	}
 	in.stall = w.stallSince(stallKey, stallReason, in.now)
+	if in.stall != nil {
+		in.stall.retry = retry
+	}
 	ui := &w.boardUI
 	_, stopped := v.stopNotice()
 	if ui.pane(len(v.board.Inbox) > 0 || stopped) == layout.Lanes {

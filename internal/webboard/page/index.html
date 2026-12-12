@@ -180,10 +180,10 @@
     <div class="sect-head"><h1 id="h-work">Work</h1><p class="muted sect-sub">Every task in the run: who builds it and where it stands. <span id="work-sum"></span></p></div>
     <div id="work-run-slot"></div>
     <ol id="stages" class="stages" aria-label="Stages"></ol>
-    <div id="controls" class="acts controls" hidden></div>
     <p id="work-merged-note" class="muted" hidden></p>
     <div id="work-empty" class="empty" hidden></div>
     <div id="work-body">
+      <p id="work-task-inspection" class="muted">Select a task to see its details and review evidence. In the terminal, press <kbd>Ctrl+K</kbd> and search for <strong>Inspect task</strong> and its ID.</p>
       <div id="filters" class="filters" role="group" aria-label="Show tasks"></div>
       <div class="workgrid">
         <div class="tablewrap">
@@ -197,10 +197,13 @@
         <aside id="drawer" class="drawer" aria-labelledby="dr-title" hidden>
           <div class="drawer-head"><p class="dr-top"><span id="dr-id" class="dr-id"></span><span id="dr-state" class="drstate"></span></p><a class="close" href="#work" aria-label="Close the task">Close</a></div>
           <h2 id="dr-title"></h2>
-          <dl id="dr-facts" class="kv"></dl>
-          <div id="dr-acts" class="acts"></div>
-          <div id="work-confirm" role="status"></div>
-          <p id="dr-note" class="muted"></p>
+          <section aria-labelledby="dr-details-title">
+            <h3 id="dr-details-title" class="lbl">Details</h3>
+            <dl id="dr-facts" class="kv"></dl>
+            <div id="dr-acts" class="acts"></div>
+            <div id="work-confirm" role="status"></div>
+            <p id="dr-note" class="muted"></p>
+          </section>
           <section id="dr-evidence" aria-labelledby="dr-evidence-title" hidden>
             <h3 id="dr-evidence-title" class="lbl">Review evidence</h3>
             <p id="dr-evidence-status" class="muted" role="status"></p>
@@ -447,11 +450,18 @@
       </details>
     </section>
     <p><a id="docs-link" href="#settings" target="_blank" rel="noopener noreferrer">Marshal documentation</a> <span class="faint">(opens in another tab)</span></p>
+    <section class="panel" id="terminal-board-help" data-search="terminal board palette help keys views classic transcript worker pane diff MCP" aria-labelledby="h-terminal-board">
+      <h2 id="h-terminal-board" class="lbl">Terminal Board help</h2>
+      <p>Press <kbd>Ctrl+K</kbd> in the terminal to find views and actions by name, or type <code>/help</code> for the list. <kbd>F11</kbd> switches between chat and the Board.</p>
+      <p id="terminal-worker-views">Use <strong>Open the classic transcript</strong> or search for a worker pane in the terminal palette. Here, open <a href="#work">Work</a> and select a task to read its details, diff and transcript when available.</p>
+      <p id="terminal-view-links">For browser views, use <a href="#work">Work</a> for Plan and workers, <a href="#team">Team</a> for providers, <a href="#memory">Memory</a>, <a href="#architecture">Architecture</a>, and <a href="#settings">Settings</a> for host facts.</p>
+      <p id="terminal-popup-help">In the terminal, search the palette for the working-tree diff or MCP failure details. Type <code>/</code> for command completion. Multi-line command results open in a scrollable answer.</p>
+    </section>
     <section class="panel" id="set-notyet-panel" data-search="terminal board machine user preferences security verify" aria-labelledby="h-notyet">
       <h2 id="h-notyet" class="lbl">In the terminal Board only, for now</h2>
       <ul id="set-notyet" class="plain muted">
         <li>Changing machine and user preferences</li>
-        <li>The security and verify views</li>
+        <li>The Security and Verify views (open from <kbd>Ctrl+K</kbd>)</li>
       </ul>
     </section>
       </div>

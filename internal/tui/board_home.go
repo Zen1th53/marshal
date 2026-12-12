@@ -175,6 +175,9 @@ func cardEnterLabel(keys []vm.Key) string {
 
 // homeNow is the Now line: one sentence of what is happening.
 func homeNow(b vm.Board) string {
+	if b.NowLine.StallWaiting != "" {
+		return b.NowLine.StallWaiting
+	}
 	if b.NowLine.ManualDelivered {
 		return b.NowLine.Work
 	}
@@ -844,8 +847,8 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 
 // homeStrayRune is a key that no longer acts bare on Home: r, i and c (the
 // Run, Inbox and Readiness pages), o (decide a card), a (the architecture),
-// the digits that open a view and b and h. The Ctrl+K palette still sends
-// them (boardUI.paletteKey), and the commands they stand for still type.
+// the shortcuts for body views. The palette can still dispatch an
+// action using its existing Board handler.
 func homeStrayRune(r rune) bool {
 	switch r {
 	case 'r', 'i', 'c', 'o', 'a', '2', '3', '4', '7', '8', 'b', 'h':

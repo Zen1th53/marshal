@@ -150,7 +150,7 @@ func (w *Workspace) disarmQuotaResume() {
 // provider with known limit left.
 func (w *Workspace) anyProviderFree() bool {
 	for _, p := range providerLeftOrder {
-		if left, known := w.providerLeft(p); known && left > 0 {
+		if left, known := w.providerLeft(p); known && app.HasDispatchRoom(p, left) {
 			return true
 		}
 	}

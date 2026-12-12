@@ -15,7 +15,7 @@ import (
 func (w *Workspace) boardHints(v boardVisual) []string {
 	if w.launchBlocked() {
 		// The Blocked screen takes only r, q and help.
-		return w.availableHints([]string{"launch.retry", "help"})
+		return w.availableHints([]string{"launch.retry", "launch.help"})
 	}
 	var lead []string
 	// Rules 1-3 hold the keyboard: any other key cancels the confirmation,
@@ -39,13 +39,9 @@ func (w *Workspace) boardHints(v boardVisual) []string {
 	out := lead
 	if tail {
 		out = append(slices.Clone(lead), "palette")
-		if !slices.Contains(lead, "marshal.pick") {
-			out = append(out, "marshal.pick")
-		}
 		if v.docked || w.nativeChatShown() {
 			out = append(out, "marshal.chat")
 		}
-		out = append(out, "help")
 	}
 	return w.availableHints(out)
 }
@@ -201,12 +197,17 @@ func init() {
 		row("plan.open", "Enter", "inspect", func(w *Workspace) bool { return w.planView.Load() }, reason("Open the Plan view first."), pressing(KeyEvent{Type: KeyEnter})),
 		// The Blocked screen's r and its [r] button.
 		row("launch.retry", "r", "retry", (*Workspace).launchBlocked, reason("Nothing is blocked."), pressing(KeyEvent{Type: KeyRune, Rune: 'r'})),
+		row("launch.help", "?", "help", (*Workspace).launchBlocked, reason("Nothing is blocked."), pressing(KeyEvent{Type: KeyRune, Rune: '?'})),
 	}
-	// Two key rows whose click must take the key's own path, which the
-	// palette's does not: F11's chat switch and the palette's Ctrl+K; and
-	// F6, which opens the MCP failure's detail (mcp_fault.go).
+	// These actions dispatch directly from both the palette and clickable help.
 	for i := range boardKeymap {
 		switch boardKeymap[i].ID {
+		case "command.line":
+			boardKeymap[i].Run = pressing(KeyEvent{Type: KeyRune, Rune: '/'})
+		case "view.verify":
+			boardKeymap[i].Run = func(w *Workspace, _ context.Context) { w.openVerifyView() }
+		case "view.security":
+			boardKeymap[i].Run = func(w *Workspace, _ context.Context) { w.openSecurityView() }
 		case "fkey.mcp":
 			boardKeymap[i].Run = (*Workspace).showMCPFailure
 		case "marshal.chat":

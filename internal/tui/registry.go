@@ -476,9 +476,9 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 	// 13. Operations & Diagnostics Domain (6)
 	r.Register(Capability{
 		ID: "update.check", Category: "SYSTEM", Name: "Update MARSHAL",
-		Description: "Check for a newer published release (F10 only checks); /update install installs it after you confirm and its checksum verifies",
+		Description: "Check for a newer published release. /update install installs it after you confirm and its checksum verifies",
 		Access:      AccessRead, CLISurface: "marshal update",
-		TUISurface: "/update", KeyboardPath: "F10", PalettePath: "update release install version",
+		TUISurface: "/update", PalettePath: "update release install version",
 	})
 	r.Register(Capability{
 		ID: "report.problem", Category: "SYSTEM", Name: "Report a problem",

@@ -17,7 +17,7 @@ import (
 const (
 	// tailBytes is how much of the end of a rollout file is read.
 	tailBytes = 256 << 10
-	// staleAfter is how old a report may be before it is no longer trusted.
+	// staleAfter bounds legacy undated Codex reports and Claude cache reads.
 	staleAfter = 24 * time.Hour
 	// dayFolders is how many newest non-empty day folders are searched for
 	// the newest rollout, so a session begun the day before still counts.
@@ -94,24 +94,10 @@ func readCodexRollout(now time.Time, file rolloutFile) (map[string]Quota, Quota,
 		}
 		return false // A prior line may carry the newest timestamp.
 	})
-	for id, report := range reports {
-		if !report.AsOf.IsZero() && now.Sub(report.AsOf) >= staleAfter {
-			report.Reason, report.Known, report.Stale = ReasonStale, false, false
-			if id == "" {
-				report.Windows = nil
-			} else {
-				for i := range report.Windows {
-					report.Windows[i].LeftPercent, report.Windows[i].ResetsAt = 0, time.Time{}
-				}
-			}
-			reports[id] = report
-		}
-	}
 	return reports, diagnostic, err
 }
 
 // A structurally valid report can supersede older figures even after it resets.
-// Null or malformed data cannot.
 func codexLogReport(now time.Time, line []byte) (string, Quota, bool) {
 	limits, asOf, reason := decodeRateLimits(line)
 	q := Quota{AsOf: asOf, Reason: reason}
@@ -139,7 +125,7 @@ func codexLogReport(now time.Time, line []byte) (string, Quota, bool) {
 			win = codexNamedWindow(win, id, model)
 		}
 		q.Windows = append(q.Windows, win)
-		valid = valid || why == "" || why == ReasonReset
+		valid = valid || win.Known()
 		if win.Known() {
 			q.Known = true
 		} else if firstReason == "" {
@@ -149,8 +135,6 @@ func codexLogReport(now time.Time, line []byte) (string, Quota, bool) {
 	switch {
 	case len(q.Windows) == 0:
 		q.Reason = ReasonNotReported
-	case !q.Known && valid:
-		q.Reason = ReasonReset
 	case !q.Known:
 		q.Reason = firstReason
 	}
@@ -226,12 +210,8 @@ func codexWindow(now time.Time, key string, raw any) (Window, string) {
 	if err != nil || secs <= 0 {
 		return win, ReasonMalformed
 	}
-	resets := time.Unix(secs, 0)
-	if !resets.After(now) {
-		return win, ReasonReset
-	}
-	win.LeftPercent, win.ResetsAt = 100-used, resets
-	return win, ""
+	win.LeftPercent, win.ResetsAt = 100-used, time.Unix(secs, 0)
+	return win.At(now), ""
 }
 
 func number(obj map[string]any, key string) (float64, bool, string) {

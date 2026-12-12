@@ -132,7 +132,7 @@ func readClaude(now time.Time, path string) Quota {
 	case !q.Known:
 		q.Reason = firstReason
 	}
-	if firstReason != "" && firstReason != ReasonReset {
+	if firstReason != "" {
 		q.Err = "Invalid Claude config usage window (" + firstReason + ")."
 	}
 	if q.Known {
@@ -170,11 +170,8 @@ func claudeWindow(now time.Time, label string, raw any) (Window, string) {
 	if err != nil {
 		return win, ReasonMalformed
 	}
-	if !resets.After(now) {
-		return win, ReasonReset
-	}
 	win.LeftPercent, win.ResetsAt = 100-used, resets
-	return win, ""
+	return win.At(now), ""
 }
 
 // claudeAccountFile is the part of .claude.json readClaudeAccount reads:

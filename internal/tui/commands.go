@@ -99,7 +99,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 
 	case "/help", "/?":
 		if len(parts) == 1 {
-			return helpOverview, nil
+			return paletteHelp() + "\nF11: " + f11Help + "\n/help all lists the full command reference.", nil
 		}
 		if len(parts) == 2 && parts[1] == "all" {
 			return h.helpAll(ctx), nil
@@ -499,17 +499,6 @@ func (h *CommandHandler) handleWhy(ctx context.Context) (string, error) {
 
 const f11Help = "Switch focus between chat and Board"
 
-const helpOverview = `Talk to the Marshal: /marshal chat — plan and coordinate work
-  /goal <sentence>  Set a new goal, or change the current one
-  /marshal approve  Approve the drafted plan and start work
-  /marshal close    Deliver the verified result
-  /status           The run, its tasks and what waits for you · /models: provider details
-  /diff             Review changes (key d on the Board) · F2: Review
-  Native sessions: /codex · /claude · /opencode · /agy
-  F7: Codex · F8: Claude · F9: OpenCode · F12: Antigravity
-  F11: ` + f11Help + ` · Ctrl+X twice: Stop · type continue to Continue · q: Leave
-  /help all         Full reference (PgUp/PgDn to page) · F1: This overview`
-
 func (h *CommandHandler) helpText() string {
 	help := `MARSHAL Terminal Workspace Commands:
   /status                  Show the run, its tasks, what it waits for, and readiness
@@ -521,7 +510,7 @@ func (h *CommandHandler) helpText() string {
   /claims                  List active claims
   /evidence <id>|list      Inspect claim evidence or list stored artifacts
   /policy                  Read configured policy and observed gate decisions
-  /memory                  Open the Memory view (key 3 on the Board; the Web Memory tab too)
+  /memory                  Open the Memory view (also in Ctrl+K and on the Web Board)
   /memory [list|search <query>|provenance <id>]  Read project memory records
   /memory peers [agent authors…]  Show or set cross-agent visibility
   /memory inject [chan]    Govern how a native session receives the other agents' work
@@ -543,7 +532,7 @@ func (h *CommandHandler) helpText() string {
   continue                 Continue work stopped here
   /review [instructions]   Native review (Codex only); governed commit review takes no instructions
   /approval [inspect|diff] <id>  Inspect an approval; /codex approval for native policy
-  /diff [staged|unstaged|untracked]  The one diff view (key d on the Board); default: combined
+  /diff [staged|unstaged|untracked]  Open the working-tree diff (also in Ctrl+K); default: combined
   /models [provider]       List models of the default provider, or of each installed provider
   /model [show]            Show execution model preferences and saved harness defaults
   /model <slug>            Select a model of the default provider (Codex, Claude)
@@ -583,11 +572,8 @@ func (h *CommandHandler) helpText() string {
   /help                    Short overview; /help all for this full reference
   /quit, /exit             Exit TUI workspace (session remains durable in SQLite)
 
-Function Keys & Shortcuts:
-  F1: Help       F2: Review     F4: Status
-  F5: Models     F6: MCP failure
-  F7: Codex      F8: Claude     F9: OpenCode     F12: Antigravity
-  F10: Update    F11: ` + f11Help + `    Ctrl+X twice: Stop
+Board Home:
+  Ctrl+K: Action palette · F11: ` + f11Help + ` · Ctrl+X twice: Stop
 
 Composer:
   /  or  @                 Opens the command menu as you type
@@ -606,7 +592,7 @@ Composer:
 // helpAll is /help all (and its alias /marshal help): the full reference, which
 // ends with the /marshal reference, plus the Manual commands in Manual mode.
 func (h *CommandHandler) helpAll(ctx context.Context) string {
-	help := h.helpText()
+	help := paletteHelp() + "\n" + h.helpText()
 	if manual, err := h.ws.manualMode(ctx); err == nil && manual {
 		help += manualUsageExtras()
 	}
@@ -641,7 +627,7 @@ func plainTextRunsNothing(line string, known func(string) bool) string {
 		"  /claude exec <prompt>  Send this to Claude\n" +
 		"  /opencode run <prompt> Open a native OpenCode session\n" +
 		"  /agy prompt <prompt>     Open a native Antigravity session\n" +
-		"  F7 / F8 / F9 / F12  Open Codex, Claude, OpenCode, or Antigravity\n" +
+		"  Ctrl+K           Find native provider sessions by name\n" +
 		"  /help all         List every command"
 }
 

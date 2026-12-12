@@ -15,6 +15,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 // EngineConfig configures the Governed Execution Engine.
@@ -397,8 +398,15 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			}
 			return &run, nil
 		}
-		if task.BaseCommit == "" || run.SelectedTask != selectedTask {
+		replay := worktree.TaskReplay(ctx, selectedTask)
+		if replay != nil && (replay.Onto != taskBase || task.RebuildReplay != nil && *task.RebuildReplay != *replay) {
+			return &run, fmt.Errorf("%w: selected task rebuild source differs", ErrRunInvalid)
+		}
+		if task.BaseCommit == "" || run.SelectedTask != selectedTask || replay != nil && task.RebuildReplay == nil {
 			task.BaseCommit = taskBase
+			if replay != nil {
+				task.RebuildReplay = replay
+			}
 			run.Tasks[selectedTask] = task
 			run.SelectedTask = selectedTask
 			if err := e.persistRun(ctx, &run); err != nil {
@@ -928,6 +936,10 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 					// batch; neither raw output nor validation details are events.
 					t.LastFailureReason += "; failed diagnostic capture refused"
 				}
+				var interruption model.WorkerInterruption
+				if ctx.Err() == nil {
+					errors.As(execErr, &interruption)
+				}
 				run.Failures = append(run.Failures, RunFailure{
 					TaskID:        t.TaskID,
 					Stage:         "EXECUTE",
@@ -935,6 +947,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 					Timestamp:     time.Now().UTC(),
 					Recoverable:   manualInterrupted,
 					ProviderLimit: result.ProviderLimit,
+					Interruption:  interruption,
 				})
 			} else {
 				// Alignment check of the task's changes against its goal,

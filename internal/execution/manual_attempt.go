@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -72,22 +71,5 @@ func (e *Engine) SettleInterruptedManualTask(ctx context.Context, runID, taskID,
 			return err
 		}
 	}
-	now := time.Now().UTC()
-	if task.ApprovalID != "" {
-		if _, _, err := e.approvals.CloseApproval(task.ApprovalID, "Manual worker interrupted", now); err != nil {
-			return err
-		}
-	}
-	task.State = TaskPending
-	task.ApprovalRequired = true
-	task.ApprovalID, task.LeaseID, task.WorktreePath = "", "", ""
-	task.StartedAt, task.CompletedAt = nil, nil
-	task.CollectedEvidence = nil
-	task.LastFailureReason, task.ManualAttemptID = "", ""
-	task.InterruptedAttempt = task.Attempts
-	task.UpdatedAt = now
-	run.Tasks[taskID] = task
-	run.State, run.CurrentPhase, run.SelectedTask = RunPaused, PhasePaused, ""
-	run.EndedAt = nil
-	return e.persistRun(ctx, &run)
+	return e.requeueInterruptedTask(ctx, run, task, "Manual worker interrupted")
 }

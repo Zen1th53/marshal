@@ -105,7 +105,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		return MarshalDispatch{}, model.ErrNotFound
 	}
 	ownerRebuild := rebuildBy != ""
-	automaticRetry := isExtremeBuild && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual &&
+	interruptedRetry := run.Tasks[i].InterruptedRetry != 0
+	automaticRetry := interruptedRetry || isExtremeBuild && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual &&
 		(run.Tasks[i].State == marshal.Returned || run.Tasks[i].State == marshal.Reassigned)
 	if automaticRetry {
 		if err := s.checkFreshRetry(ctx, runID, run, rev, i); err != nil {
@@ -155,7 +156,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if t.State != marshal.Queued && t.State != marshal.Returned && t.State != marshal.Reassigned {
 		return MarshalDispatch{}, errors.New("task is not ready")
 	}
-	if t.KeptWork != "" {
+	if err := s.restoreOwnerRebuild(ctx, runID, t); err != nil {
+		return MarshalDispatch{}, err
+	}
+	if t.KeptWork != "" && !ownerRebuildWorkspace(ctx, *t) {
 		// Unfinished work of a timed-out build is carried onto the run's
 		// current work (or saved aside) before admission checks the base.
 		if run, rev, err = s.carryManualKeptWork(ctx, runID, run, rev, i); err != nil {
@@ -300,8 +304,6 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			modelName = route.Model
 		}
 	}
-	// A reassigned worker starts from the task's base, not from the work the
-	// previous worker had returned twice; so does a task lane rework (Extreme).
 	brief = providerFailoverBrief(*t, brief)
 	prevTaskBase := t.BaseCommit
 	pin, err := s.admitLaunchBase(ctx, runID, run, *t, nil)
@@ -312,7 +314,15 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if len(pin.MergedDependencyHeads) > 0 {
 		buildHead = pin.AdmittedBaseCommit
 	}
-	fresh := (t.ResultCommit != "" || t.FailedAttemptCommit != "") &&
+	rebuildWorkspace := pin.RebuildWorkspace
+	var replay *worktree.Replay
+	if rebuildWorkspace {
+		replay, err = s.manualRebuildReplay(ctx, runID, *t, pin.AdmittedBaseCommit)
+		if err != nil {
+			return MarshalDispatch{}, err
+		}
+	}
+	fresh := !rebuildWorkspace && (t.ResultCommit != "" || t.FailedAttemptCommit != "") &&
 		(t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || s.rebuildTaskOnHead(ctx, run, *t, buildHead))
 	t.BaseCommit = pin.AdmittedBaseCommit
 	testSettings := run.Settings
@@ -328,6 +338,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if testCommand != "" {
 		displayInstruction = workerTestInstruction(marshal.DisplayWorkerTestCommand(testCommand))
 	}
+	var keptBrief string
+	if replay != nil {
+		keptBrief = worktree.ReplayBrief
+	}
 	if builder != nil {
 		// Admission can reassign a cooling provider. Recall only for the final
 		// admitted actor and the frozen execution base, never an earlier brief.
@@ -339,15 +353,18 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		if skipChecks {
 			taskForBrief.Checks = nil
 		}
-		brief, err = fitWorkerBrief(taskForBrief, bc, builder, marshalWorkerBriefBytes-len(testInstruction))
+		brief, err = fitWorkerBrief(taskForBrief, bc, builder, marshalWorkerBriefBytes-len(keptBrief)-len(testInstruction))
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
 	}
-	var keptBrief string
 	// A default-edition Manual build that ran out of time left its work in
 	// the task's worktree: this build continues there, on the same base.
-	continueKept := standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
+	continueInterrupted := interruptedRetry && !fresh && !rebuildWorkspace
+	continueKept := !rebuildWorkspace && standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
+	if continueInterrupted && t.BaseCommit != prevTaskBase {
+		return MarshalDispatch{}, fmt.Errorf("task %s: the approved base changed before its retained work could be resumed", taskID)
+	}
 	if continueKept {
 		if t.BaseCommit != prevTaskBase {
 			return MarshalDispatch{}, fmt.Errorf("task %s: the run's work changed while its build was starting; build it again and it continues from its kept work in %s", taskID, t.KeptWork)
@@ -357,12 +374,16 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		keptBrief = manualKeptWorkBrief + keptBrief
 	}
+	if continueInterrupted {
+		keptBrief = "Inspect Git status and the existing changes in this worktree before continuing the interrupted work. Preserve the earlier attempt's work.\n\n" + keptBrief
+	}
 	next := run
 	next.Tasks = append([]marshal.Task(nil), run.Tasks...)
 	if automaticRetry {
 		recordFreshRetry(&next.Tasks[i])
 	}
 	next.Tasks[i].KeptWork = ""
+	next.Tasks[i].InterruptedRetry = 0
 	next.Tasks[i].HoneypotRequired = t.Mode == marshal.Governed && s.HandInGuard != nil
 	if err := marshal.SetTaskState(&next.Tasks[i], marshal.Dispatched); err != nil {
 		return dispatch, err
@@ -383,7 +404,15 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		next.Tasks[i].LaunchKey = t.LaunchKey
 	}
 	finishProviderFailoverDispatch(&next.Tasks[i])
-	if fresh {
+	next.Tasks[i].OwnerRebuildPending = false
+	if rebuildWorkspace {
+		next.Tasks[i].Branch = marshalTaskBranch(runID, taskID, rev+1)
+		next.Tasks[i].RebuildSeed = nil
+		if replay != nil {
+			next.Tasks[i].RebuildSeed = &marshal.RebuildSeed{BaseCommit: replay.Base, ResultCommit: replay.Result}
+		}
+	}
+	if fresh || rebuildWorkspace {
 		next.Tasks[i].ResultCommit = ""
 		next.Tasks[i].FailedAttemptCommit = ""
 	}
@@ -392,7 +421,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	briefSum := sha256.Sum256([]byte(dispatchBrief))
 	launchPin := cloneLaunchBasePin(&pin)
 	launchPin.ProcessStarted = false
-	opDir := filepath.Join(s.Worktrees, taskArtifactID(runID, *t))
+	opDir := filepath.Join(s.Worktrees, taskArtifactID(runID, next.Tasks[i]))
 	eventData := map[string]any{
 		"worker":               t.Worker,
 		"brief":                dispatchBrief,
@@ -427,7 +456,12 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	eventData["attempt"] = 1 + t.EvidenceAttemptBase + taskReturns(*t)
 	eventData["attempt_base"] = t.BaseCommit
 	eventData["plan_digest"] = run.ApprovalScopeDigest
-	if !fresh && t.State == marshal.Returned && t.ResultCommit != "" && t.FailedAttemptCommit == "" {
+	if replay != nil {
+		eventData["prior_result"] = replay.Result
+		eventData["prior_result_ref"] = priorResultRef(runID, taskID, replay.Result)
+	} else if rebuildWorkspace {
+		eventData["from_scratch"] = true
+	} else if !fresh && t.State == marshal.Returned && t.ResultCommit != "" && t.FailedAttemptCommit == "" {
 		eventData["prior_result"] = t.ResultCommit
 		eventData["prior_result_ref"] = priorResultRef(runID, t.PlanTaskID, t.ResultCommit)
 	}
@@ -466,9 +500,21 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 
 	wt := worktree.New(s.Repository, s.Worktrees)
-	request := model.WorktreeRequest{TaskID: taskArtifactID(runID, *t), Branch: t.Branch, BaseCommit: t.BaseCommit}
+	request := model.WorktreeRequest{TaskID: taskArtifactID(runID, next.Tasks[i]), Branch: next.Tasks[i].Branch, BaseCommit: t.BaseCommit}
 	var tree model.Worktree
-	if t.ResultCommit != "" || t.FailedAttemptCommit != "" {
+	if rebuildWorkspace {
+		tree, err = wt.Prepare(ctx, request)
+		if err == nil && replay != nil {
+			// The actual governed runtime owns a separate sandbox worktree.
+			if _, governed := d.(driver.Governed); !governed {
+				err = wt.ApplyReplay(ctx, tree.Path, *replay)
+			}
+		}
+	} else if continueInterrupted {
+		request.Continue = true
+		request.BaseCommit = firstNonEmpty(t.FailedAttemptCommit, firstNonEmpty(t.ResultCommit, t.BaseCommit))
+		tree, err = wt.Prepare(ctx, request)
+	} else if t.ResultCommit != "" || t.FailedAttemptCommit != "" {
 		prior := firstNonEmpty(t.FailedAttemptCommit, t.ResultCommit)
 		request.BaseCommit = prior
 		tree, err = wt.Resume(ctx, request)
@@ -564,8 +610,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		return MarshalDispatch{}, err
 	}
 	launchTask := *t
+	launchTask.Branch = next.Tasks[i].Branch
 	launchTask.WorkerChoice = providerAdmission.choice
-	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Brief: keptBrief + testInstruction + brief, Model: modelName, SkipChecks: skipChecks,
+	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Replay: replay, Brief: keptBrief + testInstruction + brief, Model: modelName, SkipChecks: skipChecks,
 		Manual: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual, WorkerTestCommand: testCommand}
 	var codexHomeID string
 	if marshal.WorkerProviderID(t.Worker) == "codex" {
@@ -624,7 +671,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return MarshalDispatch{}, err
 		}
 	}
-	if err = s.Charge(ctx, runID, taskID, "dispatch",marshal.Charge{Tokens: marshal.Amount{}, Money: marshal.Amount{}}); err != nil {
+	if err = s.Charge(ctx, runID, taskID, "dispatch", marshal.Charge{Tokens: marshal.Amount{}, Money: marshal.Amount{}}); err != nil {
 		_ = d.Cancel(handle)
 		return MarshalDispatch{}, err
 	}
@@ -938,12 +985,31 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 			return s.handleWorkerLimit(ctx, runID, dispatch, handin, reason, cooldown)
 		}
 	}
+	var interruption model.WorkerInterruption
+	if errors.As(err, &interruption) {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+			(!dispatch.Deadline.IsZero() && !time.Now().Before(dispatch.Deadline)) {
+			return handin, err
+		}
+		run, rev, loadErr := s.load(ctx, runID)
+		if loadErr != nil {
+			return handin, errors.Join(err, loadErr)
+		}
+		if i := taskIndex(run, dispatch.TaskID); i >= 0 {
+			if _, _, done := dispatch.Handle.Outcome(); done {
+				if retried, retryErr := s.retryInterruptedTask(ctx, runID, run, rev, i, exitAttempt, interruption); retried || retryErr != nil {
+					return handin, retryErr
+				}
+			}
+		}
+		return handin, err
+	}
 	if err != nil {
 		// In an Extreme parallel plan one failed worker returns its task for
 		// rework in a fresh lane (bounded by the rework limit) instead of
 		// stopping every other lane of the run.
 		if run, rev, loadErr := s.load(ctx, runID); loadErr == nil {
-			if i := taskIndex(run, dispatch.TaskID); i >= 0 && run.Tasks[i].State == marshal.Dispatched && reworkFailedLaneWorker(run, run.Tasks[i]) {
+			if i := taskIndex(run, dispatch.TaskID); i >= 0 && run.Tasks[i].State == marshal.Dispatched && infraRetryApplies(run, run.Tasks[i]) {
 				if isTaskLaneAdmissionRefusal(err) {
 					return marshal.HandIn{}, s.escalateTaskLaneAdmission(context.WithoutCancel(ctx), runID, run, rev, i, err)
 				}
@@ -1048,6 +1114,9 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		run.Slots[j] = released
 	}
 	t.ResultCommit = handin.ResultCommit
+	if validationErr == nil && handin.ResultCommit != "" {
+		t.RebuildSeed = nil
+	}
 	t.LaunchKey = ""
 	// Marshal's own compile gate, recorded with the hand-in in the same
 	// write: no check wording reaches it, and a hand-in that does not
@@ -1595,6 +1664,10 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 		err    error
 	)
 	ownerRebuild := data["owner_rebuild"] == true
+	returnedBy, _ := data["returned_by"].(string)
+	if returnedBy != "" {
+		t.OwnerRebuildPending = true
+	}
 	if ownerRebuild {
 		if err := applyOwnerRebuildReturn(t); err != nil {
 			return "", err
@@ -2075,6 +2148,7 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	t.OwnerWorker = ""
 	if byOwner {
 		t.OwnerWorker = worker
+		t.OwnerRebuildPending = !queued
 	}
 	// nil when neither a named choice nor the owner's default applies: the
 	// provider's own model runs.
@@ -2124,7 +2198,7 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	if err = s.record(ctx, runID, taskID, events.EventTypeMarshalTaskReassigned, data); err != nil {
 		return err
 	}
-	err = s.Charge(ctx, runID, taskID, "reassign",marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}})
+	err = s.Charge(ctx, runID, taskID, "reassign", marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}})
 	return err
 }
 
@@ -2211,6 +2285,9 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 	}
 	if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
 		return err
+	}
+	if !command.SelfApproved {
+		t.OwnerRebuildPending = true
 	}
 	t.EscalationReason = ""
 	t.EscalationCode = ""
@@ -3170,6 +3247,8 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 				}
 				kept.Branch, kept.BaseCommit, kept.ResultCommit = previous[old].Branch, previous[old].BaseCommit, previous[old].ResultCommit
 				kept.CarryBuildGate(previous[old])
+				kept.KeptWork, kept.RebuildSeed = previous[old].KeptWork, previous[old].RebuildSeed
+				kept.OwnerRebuildPending = previous[old].OwnerRebuildPending
 				kept.FailedAttemptCommit, kept.ReturnsByAgent = previous[old].FailedAttemptCommit, previous[old].ReturnsByAgent
 				kept.EvidenceAttemptBase, kept.OwnerReworkRequirements = previous[old].EvidenceAttemptBase, previous[old].OwnerReworkRequirements
 				run.Tasks[i] = kept
@@ -3264,6 +3343,8 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 					run.Tasks[i].ResultCommit = old.ResultCommit
 					run.Tasks[i].CarryBuildGate(old)
 					run.Tasks[i].FailedAttemptCommit = old.FailedAttemptCommit
+					run.Tasks[i].RebuildSeed = old.RebuildSeed
+					run.Tasks[i].OwnerRebuildPending = old.OwnerRebuildPending
 					run.Tasks[i].ReturnsByAgent = old.ReturnsByAgent
 					run.Tasks[i].EvidenceAttemptBase = old.EvidenceAttemptBase
 					break
@@ -3558,6 +3639,7 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 		after, _, loadErr := s.load(context.WithoutCancel(ctx), runID)
 		return after, errors.Join(retryErr, loadErr)
 	}
+	recoverLostSession := run.State != marshal.AwaitingUser && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual
 	if run.State == marshal.AwaitingUser {
 		if run.Pause != nil && run.Pause.Code == marshal.CodeStaleBase {
 			for i := range run.Tasks {
@@ -3638,7 +3720,7 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 		if standaloneManualRun(run) && t.State == marshal.Cancelled {
 			continue
 		}
-		if t.ResultCommit != "" && t.State != marshal.Merged {
+		if t.ResultCommit != "" && t.State != marshal.Merged && t.State != marshal.Dispatched && t.InterruptedRetry == 0 {
 			_, err = wm.Resume(ctx, model.WorktreeRequest{TaskID: taskArtifactID(runID, *t), Branch: t.Branch, BaseCommit: t.ResultCommit})
 			if err != nil {
 				return run, err
@@ -3671,6 +3753,26 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 				}
 				if err = s.save(ctx, runID, run, rev); err != nil {
 					return run, err
+				}
+				run, rev, err = s.load(ctx, runID)
+				if err != nil {
+					return run, err
+				}
+				continue
+			}
+			if j := run.SlotIndex(t.LaunchKey); j >= 0 && run.Slots[j].Active() {
+				return run, errWorkerExitHeld
+			}
+			if recoverLostSession {
+				retried, retryErr := s.retryInterruptedTask(ctx, runID, run, rev, i, slotAttempt(*t), model.LostSession)
+				if retryErr != nil {
+					return run, retryErr
+				}
+				if !retried {
+					if err := s.checkFreshRetry(ctx, runID, run, rev, i); err != nil {
+						return run, err
+					}
+					return run, model.ErrConflict
 				}
 				run, rev, err = s.load(ctx, runID)
 				if err != nil {

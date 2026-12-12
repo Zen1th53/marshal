@@ -105,9 +105,7 @@ func waitingText(qs []usage.Quota, provider string, n int, now time.Time) string
 			continue
 		}
 		if q, ok := usage.DispatchQuota(qs, name); ok {
-			live := q
-			live.Windows = slices.DeleteFunc(slices.Clone(q.Windows), func(win usage.Window) bool { return !win.ResetsAt.After(now) })
-			if win, ok := live.Binding(); ok && QuotaLeft(win) > bestLeft {
+			if win, ok := q.BindingAt(now); ok && QuotaLeft(win) > bestLeft && HasDispatchRoom(name, QuotaLeft(win)) {
 				best, bestLeft = name, QuotaLeft(win)
 			}
 		}
@@ -130,8 +128,8 @@ func PlanQuotaText(qs []usage.Quota, providers []string, tasks int, now time.Tim
 		var windows []usage.Window
 		if quota.Known {
 			for _, win := range quota.Windows {
-				if win.ResetsAt.After(now) {
-					windows = append(windows, win)
+				if win.Known() {
+					windows = append(windows, win.At(now))
 				}
 			}
 		}

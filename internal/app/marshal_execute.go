@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -275,6 +276,10 @@ func (s *MarshalService) loadOwnerReworkRequirements(ctx context.Context, runID 
 // Execute drives the run until it stops, closes or ctx ends. Default Auto
 // waits at the verified delivery card with the same execution reservation.
 func (s *MarshalService) Execute(ctx context.Context, runID string, brief MarshalBrief, observe MarshalObserver) (marshal.Run, error) {
+	return s.execute(ctx, runID, brief, observe, control.MarshalResume{})
+}
+
+func (s *MarshalService) execute(ctx context.Context, runID string, brief MarshalBrief, observe MarshalObserver, recovery control.MarshalResume) (marshal.Run, error) {
 	if brief == nil {
 		return marshal.Run{}, fmt.Errorf("marshal execute: no brief for workers")
 	}
@@ -294,6 +299,14 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 	// and tasks route work to it.
 	ctx = withFirstUseMemo(ctx)
 	if run, rev, err := s.load(ctx, runID); err == nil {
+		if recovery.StalledTask != "" {
+			if recovery != StalledTaskRetry(run) {
+				return run, model.ErrConflict
+			}
+			if err := s.executionAdmission(ctx, runID, "", run); err != nil {
+				return run, err
+			}
+		}
 		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 			return run, ErrManualStageRequiresOwner
 		}
@@ -453,6 +466,34 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 			return after, err
 		}
 	}
+}
+
+// StalledTaskRetry finds a ready rework task in a run with no work in flight
+// or owner decision. The Board times the stall and the writer checks the
+// same attempt again before restarting dispatch.
+func StalledTaskRetry(run marshal.Run) control.MarshalResume {
+	switch run.State {
+	case marshal.Approved, marshal.Dispatching, marshal.Reviewing:
+	default:
+		return control.MarshalResume{}
+	}
+	if run.Pause != nil || run.Operation != nil || run.CommandFence != "" || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual ||
+		slices.ContainsFunc(run.Slots, func(slot marshal.WorkerSlot) bool { return slot.Active() }) {
+		return control.MarshalResume{}
+	}
+	var retry control.MarshalResume
+	for _, t := range run.Tasks {
+		switch t.State {
+		case marshal.Returned, marshal.Reassigned:
+			if retry.StalledTask == "" && marshalDepsMerged(run, t) {
+				retry = control.MarshalResume{StalledTask: t.PlanTaskID, StalledAttempt: TaskAttempt(t)}
+			}
+		case marshal.Queued, marshal.Merged, marshal.Cancelled:
+		default:
+			return control.MarshalResume{}
+		}
+	}
+	return retry
 }
 
 // collectAndReview collects completed workers and reviews their results.

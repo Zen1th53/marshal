@@ -102,6 +102,7 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 			return adapter.ProcessResult{}, err
 		}
 	}
+	sleepAtStart := HostSleepTime()
 	if err := cmd.Start(); err != nil {
 		if observe != nil {
 			stopObserver()
@@ -231,6 +232,9 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 	result.Stderr = stderr.Bytes()
 	result.OutputTruncated = stdout.Truncated() || stderr.Truncated()
 	result.ExitCode = exitCode(cmd, waitErr)
+	if runCtx.Err() == nil && !result.Stalled && !result.StoppedAfterDone && !result.IdleTimedOut && cmd.ProcessState != nil {
+		result.Interruption = ProcessInterruption(cmd.ProcessState, sleepAtStart)
+	}
 	if waitErr != nil {
 		var exitError *exec.ExitError
 		if !errors.As(waitErr, &exitError) {

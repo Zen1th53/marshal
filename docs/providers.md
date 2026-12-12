@@ -60,7 +60,7 @@ OpenCode can each be the Marshal, and each opens in its own interface.
   first-run screen shows each provider's sign-in state and how to sign in, and
   does not show this choice. Claude Code plans on `opus` and Codex on
   `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
-- **Later**, press `m` on the Board. Move to a row and press `Enter` a moment
+- **Later**, choose **Change the Marshal** from **Ctrl+K**. Move to a row and press `Enter` a moment
   later; `Esc` keeps the current Marshal. `/marshal model <provider>` does the
   same. If a step is running, the switch waits until it ends.
 - **A provider that is out of limit** cannot be chosen: the picker stays open
@@ -163,7 +163,7 @@ You can verify providers through several interfaces:
 ### 1. On the Board (TUI)
 
 - **Automatically**: MARSHAL checks a provider by itself, with one model call, the first time a plan routes work to it. Home and the Web Board show no "not checked" prompt and no check button. The result is one line in Activity. A provider you switched off is never called, and a provider that dispatch would refuse for a limit (no quota left, or its model or the provider in a cooldown) is not called until the limit lifts. A failed check stops only the task that needed the provider: it is escalated with the code `provider_check` and a **From you** card names the cause. The check switches no provider on or off and moves no work to another provider; sign in, then retry the task and it is checked again.
-- **Providers View**: Press **`4`** to switch to the Providers view, select a provider with `j` / `k`, and press **`v`** then **`Enter`** to verify it now (advanced).
+- **Providers View**: Choose **Providers** from **Ctrl+K**, select a provider with `j` / `k`, and press **`v`** then **`Enter`** to verify it now (advanced).
 
 ### 2. From the TUI Command Line
 
@@ -180,7 +180,7 @@ Type `/` on the Board to open the command prompt. `/provider check <name> [model
 
 ### 3. From the Terminal (CLI)
 
-These diagnostics check CLI availability, versions and required help flags. They do not call a model or record a verified harness profile. For live `MARSHAL_PROBE_OK` verification, use the Providers view (`4`, `v`, `Enter`) or `/harness verify`:
+These diagnostics check CLI availability, versions and required help flags. They do not call a model or record a verified harness profile. For live `MARSHAL_PROBE_OK` verification, choose **Providers** from **Ctrl+K**, then press `v` and `Enter` or `/harness verify`:
 
 ```bash
 # Check the project and installed provider CLIs
@@ -231,7 +231,7 @@ Gemini 4 Neon, the family its limit is judged on, when agy offers such a
 model. When agy lists none (or cannot list its models), the chat runs agy's
 own default model and the Activity says so.
 
-When you switch the Marshal to another provider (`m`) and later back, the
+When you switch the Marshal to another provider with **Ctrl+K**, **Change the Marshal**, and later switch back, the
 chat resumes that provider's own earlier conversation. A provider that takes
 over gets the last few messages of the conversation in its hidden
 instructions, marked as information: it is never typed into the chat as your
@@ -299,7 +299,7 @@ If an AI provider encounters rate limits, billing caps, or network errors during
 1. Marshal records the failure reason in `.marshal/state.db`.
 2. The affected provider lane is marked as limited.
 3. If an alternate verified provider is available, Marshal reassigns pending tasks according to the approved plan.
-4. If no eligible provider remains, the run pauses and the Board shows the **paused** card (`o` opens it): `Enter` moves the tasks to a provider with room or waits for one, `w` and then `Enter` waits for the reset, `d` shows the raw error, and `x` and then `Enter` a moment later stops the run.
+4. If no eligible provider remains, the run pauses and the Board shows the **paused** card. Open it with **Ctrl+K**, **Decide the waiting card**: `Enter` moves the tasks to a provider with room or waits for one, `w` and then `Enter` waits for the reset, `d` shows the raw error, and `x` and then `Enter` a moment later stops the run.
 
 ### A reviewer or final checker that cannot run
 

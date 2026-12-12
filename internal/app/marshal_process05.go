@@ -11,8 +11,10 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 // ErrProcess05Admission identifies a deterministic dispatch mismatch before
@@ -37,6 +39,7 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 		if err != nil {
 			return nil, err
 		}
+		run = rebuildLaunchRun(run, req)
 		if len(run.Tasks) == 0 {
 			return nil, fmt.Errorf("%w: task does not match the approved Marshal run", ErrProcess05Admission)
 		}
@@ -142,12 +145,20 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 		if !ok || task.AssignedHarness != req.Task.Worker {
 			return nil, errGovernedHarnessDiffers
 		}
+		if task.State == execution.TaskCompletedPendingVerify && ownerRebuildWorkspace(ctx, req.Task) {
+			return nil, fmt.Errorf("%w: rebuilding %s needs fresh execution authorization for the completed Process 05 task", ErrProcess05Admission, req.Task.PlanTaskID)
+		}
 		if err := workerterminal.ReportIdentity(ctx, workerterminal.Identity{ExecutionRunID: p05.RunID, CanonicalTaskID: task.CanonicalTaskID}); err != nil {
 			return nil, err
 		}
 		executionBase := run.BaseCommit
 		if p05.ParentRunID != "" {
 			executionBase = req.Task.BaseCommit
+		}
+		if req.Task.InterruptedRetry != 0 && p05.ParentRunID == "" {
+			if err := service.Engine().RequeueInterruptedTask(ctx, p05.RunID, req.Task.PlanTaskID, req.Task.BaseCommit, req.Task.InterruptedRetry); err != nil {
+				return nil, err
+			}
 		}
 		if p05.State == execution.RunReady {
 			if err := service.SetPreserveBranch(ctx, p05.RunID, executionBase); err != nil {
@@ -163,6 +174,9 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 			}
 		}
 		executionCtx := withWorkerStall(r.privateApprovedPlanExecution(ctx, run, p05, req.Task.PlanTaskID), run.Settings)
+		if req.Replay != nil {
+			executionCtx = worktree.WithTaskReplay(executionCtx, req.Task.PlanTaskID, req.Replay)
+		}
 		executionCtx = withProcess05Brief(executionCtx, req.Task.PlanTaskID, brief)
 		if choice := stored.WorkerChoiceFor(task.AssignedHarness); choice != nil {
 			executionCtx = context.WithValue(executionCtx, process05WorkerChoiceKey{}, process05WorkerChoice{task.CanonicalTaskID, *choice})
@@ -203,8 +217,15 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 				return nil, ErrProcess05Paused
 			}
 		}
-		if err = r.process05ProviderFailure(ctx, req, completed, err); err != nil {
-			return nil, err
+		err = r.process05ProviderFailure(ctx, req, completed, err)
+		var interruption model.WorkerInterruption
+		if err != nil {
+			if completed != nil {
+				interruption = completed.TaskInterruption(req.Task.PlanTaskID)
+			}
+			if interruption.Code() == "" {
+				return nil, err
+			}
 		}
 		result := completed.Tasks[req.Task.PlanTaskID]
 		r.honeypotMu.Lock()
@@ -217,6 +238,9 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 			if err := r.checkHoneypot(ctx, req.Task.PlanTaskID, trap, nil, nil, EgressAlert{RunID: p05.RunID, TaskID: result.CanonicalTaskID, Worker: req.Task.Worker}); err != nil {
 				return nil, err
 			}
+		}
+		if err != nil {
+			return nil, errors.Join(interruption, err)
 		}
 		if completed.State == execution.RunNeedsApproval && result.ApprovalID != "" {
 			if approval, getErr := service.Engine().ApprovalManager().GetApproval(result.ApprovalID); getErr == nil && approval != nil {

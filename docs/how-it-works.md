@@ -39,7 +39,7 @@ A run begins when you provide a goal—either by pressing `s` on the Board or ty
    - Assigned worker provider.
    - Objective acceptance criteria.
    - Executable verification checks (e.g., unit test commands, linter runs).
-4. **Plan Approval**: In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, Marshal asks you once before approving. In the governed edition, you approve the plan. You can read the plan on view `7` after a run starts and use **Stop** with `Ctrl+X` twice on the Board.
+4. **Plan Approval**: In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, Marshal asks you once before approving. In the governed edition, you approve the plan. You can choose **Plan** from **Ctrl+K** after a run starts and use **Stop** with `Ctrl+X` twice on the Board.
 
 Marshal reserves the task IDs `integration` and `r<number>-integration` (for
 example `r2-integration`) for its integration worktrees, regardless of
@@ -64,6 +64,8 @@ the first goal.
 | Import a published task graph | `/marshal tasks import` | **Import published tasks** |
 | Record plan approval or bind an existing approved plan | `/marshal approve` or `/marshal use-plan` | **Approve plan** or **Bind approved plan** |
 | Build and collect a hand-in | `/marshal build <task>` | **Build** |
+| Build again with the prior hand-in | `/marshal build <task>` | **Rebuild** |
+| Explicitly start fresh | `/marshal build <task> --from-scratch` | **Build <task> from scratch** |
 | Review a hand-in | `/marshal review <task>` | **Review** |
 | Integrate an accepted task | `/marshal merge <task>` | **Integrate** |
 | Check the integrated result | `/marshal check` | **Final check** |
@@ -82,6 +84,7 @@ and “Build order-12.” as examples.
 | `make the tasks` · `import the published tasks` | `/marshal tasks` · `/marshal tasks import` | **Prepare tasks** · **Import published tasks** |
 | `approve the plan` · `use the approved plan` | `/marshal approve` · `/marshal use-plan` | **Approve plan** · **Bind approved plan** |
 | `build order-12` · `build it` · `build order-12 without tests` | `/marshal build <task> [--skip-tests]` | **Build** · **Build without tests** |
+| `rebuild order-12` · `build order-12 from scratch` | `/marshal build <task> [--from-scratch]` | **Rebuild** · **Build <task> from scratch** |
 | `review order-12` · `review it` | `/marshal review <task>` | **Review** |
 | `accept order-12 without review` · `merge order-12` · `drop order-12` | `/marshal accept-unreviewed` · `merge` · `drop` `<task>` | **Accept without review** · **Integrate** · **Drop** |
 | `run the final check` · `deliver the run` | `/marshal check` · `/marshal close` | **Final check** · **Deliver run** |
@@ -125,9 +128,8 @@ paused run without delivering**.
   own plan); where you approve the plan, the line adds "When the plan is
   ready, approve it with y on the Board."
 - The run waits for you, for example for your Accept of the architecture:
-  the first `/marshal close` says what it waits for and the key ("Waiting for
-  you to Accept the architecture (revision 3): press o on the Board. To close
-  without delivering, type /marshal close again."). Typing `/marshal close`
+  the first `/marshal close` says what it waits for. Choose **Decide the
+  waiting card** from **Ctrl+K** to open the terminal card. Typing `/marshal close`
   again within ten minutes closes the run without delivering, as above.
   The architecture revision the run waited for is withdrawn (it stays in
   the proposal history, not accepted), so its Accept leaves the Board, the
@@ -162,10 +164,10 @@ again continues in that same worktree, and the worker is told to continue that
 work rather than start over; if another task merged changes meanwhile, Marshal
 first brings them into that work (a conflict is left for the worker to
 resolve). In the governed edition the work stays in that folder for you to look
-at, and the next build starts afresh. After a stop, you can give the stage command
-again: a stopped build's commits and partial edits stay in its worktree, and
-the next build uses a fresh worktree for that task. If a hand-in or merge
-already landed, Marshal keeps it.
+at, and partial edits stay there for inspection. After a stop, you can give the stage
+command again. A stopped build's partial edits stay in its worktree, and a
+new build carries forward any previously recorded hand-in. If a hand-in or
+merge already landed, Marshal keeps it.
 
 Requirements, design and architecture are optional in Manual. To order work
 directly, save the goal, then run `/marshal tasks`,
@@ -215,16 +217,37 @@ starts from the order’s saved commit and the merge applies the order’s chang
 to the current branch.
 Edits to instruction, CI, policy or agent-settings files (`CLAUDE.md`,
 `AGENTS.md`, `.github/`, `.claude/` and the like), committed or not, never stop
-an order's build, merge or close in Manual. Review and `/marshal close` are optional. A function asked for on an
-order whose build, review or merge still runs answers at once that the step is
-still running instead of waiting. While a run waits for you, the Board shows YOUR TURN and
+an order's build, merge or close in Manual. Review and `/marshal close` are optional. A review, merge or check asked
+for while another such step runs on the run answers at once that the step is
+still running instead of waiting. A note, a rebuild or send-back and a new
+task you give in the chat meanwhile are never refused: they are saved at once
+(the reply says "saved; applies when the review finishes"), kept through a
+restart, and applied by MARSHAL itself, in the order you gave them, as soon as
+that command reaches its safe point. A note for a task under review applies to
+its next build. A saved order never merges, delivers or accepts anything: you
+still say when. The Marshal does not have to ask again. While a run waits for you, the Board shows YOUR TURN and
 names the next step; `y` on Home, then `Enter` a moment later, does it (build, merge).
 
 In default Manual, a review that advises changes leaves the hand-in ready
 to merge. You can rebuild to apply the advice. A refused rebuild leaves the
-previous hand-in ready to merge. A rebuild uses the work already integrated
-in its run. A merge that sends a task back
-says why in plain words. Asking for tasks only plans them: nothing is built
+previous hand-in ready to merge if admission refused the order.
+
+#### Rebuilding a task
+
+When you build a task again after a note, review, or merge conflict, Marshal
+creates a new worktree at the run's current integration head and rebases the
+changes from the last hand-in onto it. The earlier commit and evidence stay
+available. If Git finds a conflict, the worker starts with the conflicted
+files and resolves them in the worktree. Marshal handles the Git replay.
+When you send a task back with a note in Auto mode, the scheduler uses the same
+replay when it next dispatches the task.
+Select **Build <task> from scratch** on the Web Board's Work page or use
+`/marshal build <task> --from-scratch` to start at the integration head without
+the prior work. In the governed
+edition, send the task back first. A completed serial Process 05 task still
+requires fresh authorization before a worker can build it again.
+
+A merge that sends a task back says why in plain words. Asking for tasks only plans them: nothing is built
 until you ask for a build. Accepting an architecture in Manual mode starts
 nothing by itself. If a build waits because Git has no `user.name` or
 `user.email`, set both; the next build order (in the chat, `/marshal build`, or
@@ -405,7 +428,7 @@ Drafts opened from the Web Board's **Architecture** page also show nested parts,
 
 In the default edition, the Marshal reads the accepted architecture with its own tool (`marshal_project_contract_read`) before it drafts the next revision. It reads a large architecture in several pieces. You do nothing for this.
 
-Press **`a`** on the terminal Board, or use **`/marshal architecture`**, to open the review on the Web Board's **Architecture** page. **`o`** shows a waiting card on Home or opens the review from the terminal Architecture view. If a goal is finished, `/marshal architecture` opens the accepted map. The review header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
+From the terminal Board, search **Ctrl+K** for **open the architecture summary or browser review**, or type `/marshal architecture` to open the Web Board's **Architecture** page. Choose **Decide the waiting card** from **Ctrl+K** to show a waiting card. Inside the terminal Architecture view, `o` opens the review. If a goal is finished, `/marshal architecture` opens the accepted map. The review header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 
 Thin grey borders and edges show current parts. Bold blue solid borders and edges show additions, with a “new” tag on parts. Changed parts have a solid amber outline and a “changed” tag; changed connections have an amber highlight. Open a part or connection to see its before and after fields. Removed parts are faded and struck through. Use **Only this goal’s changes** to focus on the proposal while keeping connected existing parts as context.
 

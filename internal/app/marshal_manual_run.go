@@ -249,6 +249,13 @@ func (s *MarshalService) waitManualBuildCapacity(ctx context.Context, runID, tas
 // ManualRunStage runs one owner-selected operation against the advertised run
 // revision. Build includes collecting the worker's output as its result.
 func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID string, revision int64, stage, taskID string) (string, error) {
+	fromScratch := stage == "build.from-scratch"
+	if fromScratch {
+		stage = "build"
+	}
+	if manualBuildStageName(stage) {
+		ctx = context.WithValue(ctx, manualRebuildKey{}, manualRebuildOrder{fromScratch: fromScratch})
+	}
 	queue := marshal.ManualSafeguardsOptional && manualBuildStageName(stage) && IsMarshalChatOrder(ctx)
 	binding, _ := ctx.Value(manualBuildQueueKey{}).(manualBuildQueue)
 	if queue {
@@ -305,6 +312,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 					return "", err
 				}
 			}
+		} else if DeferredOwnerApply(ctx) {
+			if err := waitManualPlanWriter(ctx, &writer.mu); err != nil {
+				return "", err
+			}
 		} else if !lockManualRun(ctx, writer) {
 			return "", ErrManualRunBusy
 		}
@@ -312,6 +323,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		writer.mu.Lock()
 	}
 	defer writer.mu.Unlock()
+	if !manualBuildStageName(stage) {
+		// A review, merge, check or the like has begun once it holds the
+		// writer. A build has not: it waits for worker admission and capacity
+		// first and signals when its worker is launched (buildManualHandIn).
+		noteDeferredOwnerStarted(ctx)
+	}
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return "", err
@@ -475,9 +492,30 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		ctx = onceManualBuildNotes(ctx)
 		var h marshal.HandIn
 		if recordingRetry {
+			if order, _ := ctx.Value(manualRebuildKey{}).(manualRebuildOrder); order.fromScratch {
+				return "", errors.New("finish recording the retained hand-in before building from scratch")
+			}
+			// Recording a kept hand-in again launches no worker.
+			noteDeferredOwnerStarted(ctx)
 			h, err = s.retryManualHandIn(ctx, runID, run, taskID)
 		} else {
-			h, err = s.buildManualHandIn(ctx, writer, &run, runID, taskID, rebuildBy, attempt)
+			for {
+				h, err = s.buildManualHandIn(ctx, writer, &run, runID, taskID, rebuildBy, attempt)
+				if err != nil || h.ResultCommit != "" {
+					break
+				}
+				current, _, readErr := s.load(ctx, runID)
+				if readErr != nil {
+					err = readErr
+					break
+				}
+				i := taskIndex(current, taskID)
+				if i < 0 || current.Tasks[i].InterruptedRetry == 0 || current.Pause != nil {
+					break
+				}
+				ctx = context.WithValue(ctx, manualRebuildKey{}, manualRebuildOrder{})
+				run, rebuildBy = current, ""
+			}
 		}
 		if err != nil {
 			var admission *DispatchAdmissionError
@@ -842,6 +880,10 @@ func (s *MarshalService) buildManualHandIn(ctx context.Context, writer *runWrite
 			_ = d.Driver.Cancel(d.Handle)
 		}
 	}()
+	// The worker is launched: only now does a saved order's build count as
+	// started. A build that still waits for capacity is not started, so a stop
+	// or a restart meanwhile leaves the saved order queued.
+	noteDeferredOwnerStarted(ctx)
 	if started := manualBuildHooksOf(ctx).started; started != nil {
 		started()
 	}

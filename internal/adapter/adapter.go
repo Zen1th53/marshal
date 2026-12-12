@@ -113,6 +113,7 @@ type ProcessResult struct {
 	Stdout           []byte
 	Stderr           []byte
 	ExitCode         int
+	Interruption     model.WorkerInterruption
 	StartedAt        time.Time
 	EndedAt          time.Time
 	TimedOut         bool
@@ -147,6 +148,7 @@ type Result struct {
 	FinalText       string
 	Events          []map[string]any
 	ExitCode        int
+	Interruption    model.WorkerInterruption `json:"-"`
 	Stdout          []byte
 	Stderr          []byte
 	StartedAt       time.Time

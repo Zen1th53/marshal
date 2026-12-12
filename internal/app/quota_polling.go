@@ -340,7 +340,7 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 		next = previous
 		next.ReadAt, next.Err, next.Stale = at, err, true
 	}
-	expireWindows(&next, readAt)
+	updateQuotaWindows(&next, readAt)
 	if next.Known && next.Err != "" {
 		next.Stale = true
 	}
@@ -372,30 +372,14 @@ func quotaState(reason string) bool {
 	return false
 }
 
-// expireWindows blanks every window whose reset time is not after now, as
-// the readers do, so a retained snapshot never reports a window that has
-// already reset. A quota left with no known window is no longer known.
-func expireWindows(q *usage.Quota, now time.Time) {
-	if !q.Known || now.IsZero() {
+// updateQuotaWindows brings a retained quota's window readings up to now.
+func updateQuotaWindows(q *usage.Quota, now time.Time) {
+	if !q.Known {
 		return
 	}
-	known := false
 	q.Windows = slices.Clone(q.Windows)
 	for i, w := range q.Windows {
-		if w.Known() && !w.ResetsAt.After(now) {
-			q.Windows[i].LeftPercent, q.Windows[i].ResetsAt = 0, time.Time{}
-			continue
-		}
-		known = known || w.Known()
-	}
-	if !known {
-		q.Known, q.Stale = false, false
-		if q.Reason == "" {
-			q.Reason = usage.ReasonReset
-			if slices.ContainsFunc(q.Windows, func(w usage.Window) bool { return w.Disabled }) {
-				q.Reason = usage.ReasonDisabled
-			}
-		}
+		q.Windows[i] = w.At(now)
 	}
 }
 

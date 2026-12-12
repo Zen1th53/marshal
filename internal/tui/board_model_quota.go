@@ -11,7 +11,7 @@ import (
 // model of a provider, from the last local reading, and whether it is known.
 // For a provider with one limit per model family (agy) it is the family's
 // most-constrained known window; for any other provider the same figure as
-// providerLeft. When a matching bucket has reset, scoped distinguishes it
+// providerLeft. When a matching bucket is unreported, scoped distinguishes it
 // from a model whose provider-level quota still applies.
 func (w *Workspace) providerModelLeft(provider, model string) (left int, known, scoped bool) {
 	qs, _ := w.usageQuotas()
@@ -49,8 +49,7 @@ func (w *Workspace) providerSignedOut(provider string) bool {
 	return out
 }
 
-// modelLeftIn is providerModelLeft on a reading at now: a window that has
-// reset by now no longer counts.
+// modelLeftIn is providerModelLeft on a reading at now.
 func modelLeftIn(qs []usage.Quota, provider, model string, now time.Time) (int, bool) {
 	q, found := usage.DispatchQuota(qs, quotaProviderKey(provider))
 	if !found {

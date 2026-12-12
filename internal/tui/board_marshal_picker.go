@@ -370,7 +370,7 @@ func (w *Workspace) clickMarshalPicker(ctx context.Context, provider string) {
 func (w *Workspace) pickMarshal(ctx context.Context, provider string) {
 	name := marshalDisplayName(provider)
 	if _, err := project.FindBinary(provider); err != nil {
-		w.setOutput(name+" is not installed. Install it, then press m again.", false)
+		w.setOutput(name+" is not installed. Install it, then choose Change the Marshal from Ctrl+K.", false)
 		return
 	}
 	m := w.marshalSession()

@@ -4,6 +4,7 @@ package control
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/Zen1th53/marshal/internal/adapter/claude"
 	"github.com/Zen1th53/marshal/internal/adapter/codex"
@@ -167,10 +168,18 @@ type MarshalExecute struct{}
 func (MarshalExecute) operation()   {}
 func (MarshalExecute) Name() string { return "marshal/execute" }
 
-type MarshalResume struct{}
+type MarshalResume struct {
+	StalledTask    string `json:",omitempty"`
+	StalledAttempt int    `json:",omitempty"`
+}
 
 func (MarshalResume) operation()   {}
 func (MarshalResume) Name() string { return "marshal/resume" }
+
+// StallRetryKey identifies the single automatic retry of a task attempt.
+func (op MarshalResume) StallRetryKey(runID string) string {
+	return fmt.Sprintf("stall-retry:%s:%s:%d", runID, op.StalledTask, op.StalledAttempt)
+}
 
 type MarshalStop struct{ AttemptID string }
 

@@ -86,12 +86,8 @@ func appendUsageWindow(q *Quota, now time.Time, label string, used *float64, res
 		q.Err = "Usage window is missing a percentage or reset time."
 	case *used < 0 || *used > 100:
 		q.Err = "Usage percentage is out of range."
-	case !reset.After(now):
-		if q.Reason == "" {
-			q.Reason = ReasonReset
-		}
 	default:
-		q.Windows = append(q.Windows, Window{Label: label, LeftPercent: 100 - *used, ResetsAt: reset})
+		q.Windows = append(q.Windows, (Window{Label: label, LeftPercent: 100 - *used, ResetsAt: reset}).At(now))
 	}
 }
 

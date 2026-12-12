@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 // marshalGovernedRun keeps Process 05 bound plans on their own execution path.
@@ -20,6 +21,7 @@ func (r *Runtime) marshalGovernedRun(s *MarshalService) driver.GovernedRunner {
 		if err != nil {
 			return nil, err
 		}
+		run = rebuildLaunchRun(run, req)
 		i := taskIndex(run, req.Task.PlanTaskID)
 		if i < 0 || req.Task.Mode != marshal.Governed || run.Tasks[i].Mode != marshal.Governed || req.Task.Worker != run.Tasks[i].Worker || req.Task.Branch != run.Tasks[i].Branch {
 			return nil, errors.New("governed request differs from approved task")
@@ -74,11 +76,14 @@ func (r *Runtime) marshalGovernedRun(s *MarshalService) driver.GovernedRunner {
 			if _, err := r.ImportTasks(ctx, []model.Task{{ID: id, Title: req.Brief, Status: model.TaskReady, Risk: model.R1, BaseCommit: &base}}); err != nil {
 				return nil, err
 			}
-			result, err := r.Run(ctx, RunRequest{TaskID: id, AgentID: agentID, Adapter: req.Task.Worker, NetworkRequired: true})
+			result, err := r.Run(worktree.WithTaskReplay(ctx, id, req.Replay), RunRequest{TaskID: id, AgentID: agentID, Adapter: req.Task.Worker, NetworkRequired: true})
 			if err != nil {
 				return nil, err
 			}
 			if result.Status != "success" || result.ExitStatus != 0 || result.Isolation.Level != model.IsolationBwrap {
+				if cause := result.interruption; cause != 0 {
+					return nil, cause
+				}
 				if result.providerFailure != "" {
 					return nil, errors.New(result.providerFailure)
 				}

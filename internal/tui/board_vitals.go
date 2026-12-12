@@ -184,7 +184,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 				details = append(details, age)
 			}
 			badge := ""
-			if quotaStale(q, v.now) || !win.ResetsAt.After(v.now) {
+			if quotaStale(q, v.now) {
 				figColor, barColor = "dim", "dim"
 				badge = v.fg("dim", " · Stale")
 			}
@@ -207,7 +207,11 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			label := cleanBoard(windowName(win.Label))
 			full := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, label+" "+fig)
 			for _, other := range additionalLimitWindows(q, win, v.now) {
-				full += v.fg("dim", " / "+cleanBoard(windowName(other.Label))+" "+limitPercent(other.LeftPercent)+" left")
+				text := cleanBoard(windowName(other.Label)) + " " + limitPercent(other.LeftPercent) + " left"
+				if q.WindowNotStarted(other, v.now) {
+					text += " · not started"
+				}
+				full += v.fg("dim", " / "+text)
 			}
 			full += suffix
 			// The narrower forms keep the "left" label: the reset goes

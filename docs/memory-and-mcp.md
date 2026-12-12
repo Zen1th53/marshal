@@ -4,8 +4,8 @@ Marshal includes a persistent project memory system and an integrated Model Cont
 
 ---
 
-Use the Web Board’s **Memory** page, the terminal Memory view (key `3`, or a bare
-`/memory` while the Board is shown: the same Memory tab in two places), or MCP
+Use the Web Board’s **Memory** page, the terminal **Memory** view (from **Ctrl+K** or
+`/memory` while the Board is shown), or MCP
 `memory_recall` to find project memory. Confirming memory as yours stays an owner action in
 either place. `/memory list`, `search`, `provenance`, `peers` and `inject` stay for reading and settings. Ordinary Marshal chat stays out of
 memory suggestions. Internal memory requests stay out of the conversation.
@@ -74,7 +74,7 @@ binding just because it exists. What a record can do depends on its state and on
 
 | State | Lifecycle and authority | What it can do |
 |---|---|---|
-| **Candidate** | `candidate`, agent authority | Nothing yet. Workers and imports propose candidates. You keep them (they become durable) or reject them: `3` on the Board, then `a` or `r`, or `marshal memory promote` (at your terminal) and `marshal memory reject`. In the default edition the Marshal may also answer the keep or decline request for an imported session itself. A record kept that way stays agent authority: it binds nothing, and only your confirm makes memory binding. |
+| **Candidate** | `candidate`, agent authority | Nothing yet. Workers and imports propose candidates. You keep them (they become durable) or reject them: open **Memory** from **Ctrl+K**, then press `a` or `r`, or `marshal memory promote` (at your terminal) and `marshal memory reject`. In the default edition the Marshal may also answer the keep or decline request for an imported session itself. A record kept that way stays agent authority: it binds nothing, and only your confirm makes memory binding. |
 | **Durable, awaiting your confirmation** | `durable` or `verified`, agent authority | Workers can recall it. It cannot be listed in the project contract's `required`. |
 | **Confirmed** | `durable` or `verified`, operator or policy authority | Everything a durable record can do. It also enters the contract inventory, so the Marshal can make it required. |
 | Rejected, superseded or tombstoned | `rejected`, `superseded`, `tombstoned` | Kept for history only; never recalled. |
@@ -97,7 +97,7 @@ three places:
 - **Web Board**: the **Memory** tab. Choose **Awaiting confirmation**, open a record, then
   **Confirm as owner memory**, **Preview** and **Confirm**.
   Search on the tab matches title and body text and ignores case for ASCII letters only.
-- **Terminal Board**: press `3`. In **AWAITING YOUR CONFIRMATION**, select the record, then press
+- **Terminal Board**: choose **Memory** from **Ctrl+K**. In **AWAITING YOUR CONFIRMATION**, select the record, then press
   `a`. The Board shows the whole record and warns about the contract; `Enter` confirms it. A
   record taller than your screen scrolls with `j`, `k`, `PgDn` and `PgUp`, and `Enter` confirms
   it only after you have read it to the end.
@@ -311,7 +311,7 @@ the mandatory budget that confirmed memory uses:
 status=healthy records=N saved_candidates=N awaiting=N confirmed=N mandatory_estimate=N% schema=vN
 ```
 
-On the Board's Memory view (`3`) the header leaves out earlier provider sessions Marshal imported
+In the terminal **Memory** view the header leaves out earlier provider sessions Marshal imported
 and set aside itself: they are not records you rejected, and are named as "earlier sessions kept
 as history". Each record says "saved by the Marshal" or "confirmed by you".
 

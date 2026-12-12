@@ -449,11 +449,18 @@ type Task struct {
 	// the owner's builder choice for those parts selects its worker.
 	Components          []string `json:",omitempty"`
 	EvidenceAttemptBase int      `json:",omitempty"`
+	// InterruptedRetry is cleared when the replacement worker is dispatched.
+	InterruptedRetry model.WorkerInterruption `json:",omitempty"`
 	// KeptWork is the worktree of a default-edition Manual build that ran
 	// out of time with unfinished work in it. The next build of the task
 	// continues there, on the same branch and base, instead of starting a
 	// fresh worktree.
 	KeptWork string `json:",omitempty"`
+	// RebuildSeed keeps the last hand-in available if a rebuild stops before
+	// handing in a replacement.
+	RebuildSeed *RebuildSeed `json:",omitempty"`
+	// OwnerRebuildPending carries an owner order until its launch is recorded.
+	OwnerRebuildPending bool `json:",omitempty"`
 	// Instructions and ExpectedOutput are copied from the approved plan task;
 	// the worker's brief carries them.
 	Instructions string `json:",omitempty"`
@@ -557,7 +564,7 @@ const (
 
 // Pause and escalation codes name the cause for machines. Text may change; codes may not.
 const (
-	CodeLaneAdmission         = "lane_admission"
+	CodeLaneAdmission = "lane_admission"
 	// CodeBudget and CodeWallTime are never produced now: Marshal has no budget
 	// and no per-goal wall-time pause. The codes stay so a run saved while paused
 	// on one of them still opens and can be continued.
@@ -622,6 +629,10 @@ const (
 	CodeLimitExceeded = "limit_exceeded"
 )
 
+type RebuildSeed struct {
+	BaseCommit, ResultCommit string
+}
+
 // LaunchBasePin records the observed delivery ref, private integration head,
 // admitted attempt base, and exact merged dependency heads at launch admission.
 type LaunchBasePin struct {
@@ -634,6 +645,7 @@ type LaunchBasePin struct {
 	AdmittedBaseCommit      string            `json:",omitempty"`
 	MergedDependencyHeads   map[string]string `json:",omitempty"`
 	DisjointAdvanceAdmitted bool              `json:",omitempty"`
+	RebuildWorkspace        bool              `json:",omitempty"`
 	ProcessStarted          bool              `json:",omitempty"`
 }
 
@@ -747,7 +759,7 @@ type Run struct {
 	Settings              Settings
 	GoalBinding           string
 	Budget                Budget // legacy stored value, ignored (see Ceiling)
-	Tasks                []Task
+	Tasks                 []Task
 	State                 RunState
 	CloseAuthorization    *CloseAuthorization
 	// Pack is the plan as the person read it before approving; runs drafted

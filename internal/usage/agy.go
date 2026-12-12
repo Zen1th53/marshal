@@ -304,9 +304,7 @@ func CachedAgy(now time.Time, seenFile string) (Quota, bool) {
 
 func liveAgyWindows(windows []Window, now time.Time) []Window {
 	for i, w := range windows {
-		if !w.ResetsAt.After(now) {
-			windows[i].LeftPercent, windows[i].ResetsAt = 0, time.Time{}
-		}
+		windows[i] = w.At(now)
 	}
 	return windows
 }

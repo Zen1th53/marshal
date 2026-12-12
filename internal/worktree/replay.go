@@ -1,0 +1,70 @@
+package worktree
+
+import (
+	"context"
+	"errors"
+	"fmt"
+)
+
+// Replay describes the net change of a recorded attempt, independently of
+// how many commits the worker made. Onto is the new worktree's admitted base.
+type Replay struct {
+	Base, Result, Onto string
+}
+
+const ReplayBrief = "Marshal carried the prior work into this build. Inspect the changes with git status and git diff HEAD. If Git lists unmerged paths, resolve and stage them before handing in. Continue with the task instructions below.\n\n"
+
+// ApplyReplay stages the hand-in's net change on the new base. Git leaves
+// genuine conflicts in the index and working files for the worker to resolve.
+func (m *Manager) ApplyReplay(ctx context.Context, path string, replay Replay) error {
+	head, err := m.git(ctx, path, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	if head != replay.Onto {
+		return errors.New("rebuild worktree moved before replay")
+	}
+	tree, err := m.git(ctx, path, "rev-parse", "--verify", replay.Result+"^{tree}")
+	if err != nil {
+		return err
+	}
+	// A synthetic commit gives Git the exact original attempt base even if
+	// the hand-in itself is a merge or contains several worker commits.
+	change, err := m.git(ctx, path, "commit-tree", tree, "-p", replay.Base, "-m", "Marshal: replay prior work")
+	if err != nil {
+		return err
+	}
+	if _, err := m.git(ctx, path, "cherry-pick", "--no-commit", "--strategy=ort", change); err != nil {
+		conflicts, inspectErr := UnmergedPaths(ctx, path)
+		if inspectErr != nil || !conflicts || ctx.Err() != nil {
+			return errors.Join(fmt.Errorf("replay prior work: %w", err), inspectErr, ctx.Err())
+		}
+	}
+	return nil
+}
+
+type replayKey struct{}
+
+type taskReplay struct {
+	taskID string
+	replay *Replay
+}
+
+// WithTaskReplay passes a seed to the governed worktree owner for one task.
+func WithTaskReplay(ctx context.Context, taskID string, replay *Replay) context.Context {
+	return context.WithValue(ctx, replayKey{}, taskReplay{taskID, replay})
+}
+
+func TaskReplay(ctx context.Context, taskID string) *Replay {
+	binding, _ := ctx.Value(replayKey{}).(taskReplay)
+	if binding.taskID != taskID {
+		return nil
+	}
+	return binding.replay
+}
+
+// UnmergedPaths reports whether Git still needs a resolution staged.
+func UnmergedPaths(ctx context.Context, path string) (bool, error) {
+	out, err := new(Manager).git(ctx, path, "ls-files", "--unmerged")
+	return out != "", err
+}
