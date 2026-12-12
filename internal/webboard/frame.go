@@ -316,6 +316,7 @@ type Worker struct {
 	SignedIn  bool           `json:"signedIn"`
 	Installed bool           `json:"installed"`
 	Reason    string         `json:"reason"`
+	FirstRun  string         `json:"firstRun,omitempty"`
 	Facts     *ProviderFacts `json:"facts,omitempty"`
 }
 
@@ -662,7 +663,7 @@ func FromBoard(b vm.Board) Frame {
 	}
 	for _, w := range b.Workers {
 		row := Worker{Provider: w.Provider, Glyph: w.Glyph, LeftPct: w.LeftPct, Tag: w.Tag, TagTone: string(w.TagTone),
-			Detail: w.Detail, SignedIn: w.SignedIn, Installed: w.Installed, Reason: w.Reason}
+			Detail: w.Detail, SignedIn: w.SignedIn, Installed: w.Installed, Reason: w.Reason, FirstRun: w.FirstRun}
 		if facts := w.Facts; facts != nil {
 			row.Facts = &ProviderFacts{Installation: facts.Installation, Version: plain(facts.Version, DetailChars),
 				SignIn: facts.SignIn, AuthSource: plain(facts.AuthSource, DetailChars), VerifiedAt: stamp(facts.VerifiedAt), VerifiedTill: stamp(facts.VerifiedTill)}

@@ -12,7 +12,7 @@ import (
 )
 
 func process05ApprovalRequired(_ string, _ string, id string) error {
-	return fmt.Errorf("process 05: approval %s required; use /approve execution:%s, then /marshal resume", id, id)
+	return fmt.Errorf("process 05: approval %s required; use /approve execution:%s, then continue", id, id)
 }
 
 // Community retains its historical approval error without a private wait binding.

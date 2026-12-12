@@ -83,7 +83,6 @@ type v2MarshalIn struct {
 	RunIdle   bool
 	Lanes     map[string]int
 	Milestone string
-	Sessions  []scanSessions
 }
 
 func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
@@ -155,9 +154,6 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 	if m := w.milestone.Load(); m != nil && !m.OwnerTurn {
 		in.Milestone = m.Now
 	}
-	w.launch.mu.Lock()
-	in.Sessions = append([]scanSessions(nil), w.launch.scan.Sessions...)
-	w.launch.mu.Unlock()
 	return in
 }
 
@@ -527,6 +523,7 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 	for _, name := range v2ProviderOrder {
 		p := in.providerRow(name)
 		row := vm.Worker{Provider: name, Glyph: providerGlyph(name, true), LeftPct: p.Left, Installed: p.Installed, SignedIn: p.SignedIn, Reason: p.Reason, Detail: p.Model}
+		row.FirstRun = firstRunState(p, in.Now)
 		row.Facts = in.providerFacts(name)
 		switch {
 		case p.Lanes > 0 && p.Installed:
@@ -565,6 +562,29 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 		out = append(out, row)
 	}
 	return out
+}
+
+// firstRunState is one provider's row of the first-run screen, the one text
+// both the terminal and the Web print: its sign-in state, and for a provider
+// that is not signed in or not installed, how to fix that.
+func firstRunState(p v2Provider, now time.Time) string {
+	switch p.State {
+	case "not installed":
+		return "not installed · " + installHint(p.Name)
+	case "not signed in":
+		return "not signed in · " + signInHint(p.Name)
+	case "limit":
+		s := "signed in · at its limit"
+		if !p.Until.IsZero() {
+			s += " until " + resetClock(p.Until, now)
+		}
+		return s
+	case "in use", "ready":
+		return "signed in"
+	case "unchecked":
+		return "installed · sign-in not checked yet"
+	}
+	return "checking"
 }
 
 func (in v2MarshalIn) providerFacts(name string) *vm.ProviderFacts {
@@ -849,9 +869,6 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		if repo.Head != "" {
 			text += " @ " + repo.Head
 		}
-		if s := v2EarlierSessions(in.Sessions); s != "" {
-			text += " · " + s
-		}
 		add(vm.Check{Mark: mark, Label: "Repo", Text: text, Tag: tag, Hint: hint})
 		if len(repo.NoIdentity) > 0 {
 			add(vm.Check{Mark: "bad", Label: "Git identity", Text: "Git has no " + strings.Join(repo.NoIdentity, " and ") + " here: builds are refused until it is set", Tag: "action",
@@ -896,23 +913,6 @@ func v2Count(r vm.Readiness, in v2MarshalIn, limits map[string]int, globalCap in
 	r.TelemetryAsk = in.Probed && in.Probe.TelemetryOn && !in.Probe.Told
 	r.Defaults = v2Defaults(in, limits, globalCap)
 	return r
-}
-
-// v2EarlierSessions is how many earlier provider sessions the launch scan
-// found for this project: "2 earlier Codex sessions".
-func v2EarlierSessions(ss []scanSessions) string {
-	var parts []string
-	for _, s := range ss {
-		if s.Found <= 0 {
-			continue
-		}
-		word := "sessions"
-		if s.Found == 1 {
-			word = "session"
-		}
-		parts = append(parts, fmt.Sprintf("%d earlier %s %s", s.Found, app.ProviderDisplayName(s.Provider), word))
-	}
-	return strings.Join(parts, " · ")
 }
 
 // v2Defaults is the project's defaults as the checklist lists them.

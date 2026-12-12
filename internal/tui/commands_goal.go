@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/google/uuid"
 )
@@ -22,7 +23,7 @@ func (h *CommandHandler) handleGoalConstraints(ctx context.Context) (string, err
 	h.ws.mu.RUnlock()
 
 	if goal.ID == "" {
-		return "No active goal. Use /goal create <request>.", nil
+		return "No active goal. Use /goal <sentence>.", nil
 	}
 	if len(goal.Constraints) == 0 {
 		return fmt.Sprintf("Goal %s [rev %d] has no constraints.",
@@ -41,7 +42,7 @@ func (h *CommandHandler) handleGoalConstraints(ctx context.Context) (string, err
 	return b.String(), nil
 }
 
-const goalUsage = "Usage: /goal create <request> | edit <outcome> | add-constraint <text> | rm-constraint <id|text> | cancel <reason|confirm> | constraints | version [revision] | diff [from to] | criteria | donotdo | progress"
+const goalUsage = "Usage: /goal <sentence> (a new goal, or a change to the current one) | create <request> | edit <outcome> | add-constraint <text> | rm-constraint <id|text> | cancel <reason|confirm> | constraints | version [revision] | diff [from to] | criteria | donotdo | progress"
 
 func (h *CommandHandler) activeCommandGoal(ctx context.Context, authority *runtimeControlAuthority, manual bool) (model.GoalContract, error) {
 	if manual {
@@ -98,33 +99,68 @@ func (h *CommandHandler) handleGoalMutation(ctx context.Context, verb, text stri
 	return fmt.Sprintf("Goal %s [rev %d] %s: %s", stored.ID, stored.Revision, stored.Confirmation, RedactContent(stored.DesiredOutcome, secrets)), nil
 }
 
-// handleGoalShortForm implements "/goal <desired outcome>": it creates the
-// Goal when there is no active one (or it was cancelled), through the same
-// canonical mutation as /goal create. Free text never silently rewrites an
-// active Goal; revising one stays the explicit /goal edit.
+// handleGoalShortForm implements "/goal <sentence>", the one command for a new
+// goal or a change to the current one (/marshal amend <sentence> is its alias):
+//
+//   - no goal, or a cancelled one: the sentence creates the goal;
+//   - a Marshal run past its draft (and not closed): the sentence is a plan
+//     amendment, which the Marshal proposes and a major one waits for the owner;
+//   - otherwise: the sentence edits the current goal, in Auto and Manual alike.
+//
+// Every branch uses the canonical mutation of its own verb (/goal create,
+// /goal edit, the amendment); the adapter adds no rule of its own.
 func (h *CommandHandler) handleGoalShortForm(ctx context.Context, text string) (string, error) {
-	if strings.TrimSpace(text) == "" {
+	text = strings.TrimSpace(text)
+	if text == "" {
 		return goalUsage, nil
 	}
-	if manual, err := h.ws.manualMode(ctx); err != nil {
+	manual, err := h.ws.manualMode(ctx)
+	if err != nil {
 		return "", err
-	} else if manual {
-		return h.handleGoalMutation(ctx, "create", text)
 	}
-	if source := h.ws.controlSource(); source != nil {
-		if authority, ok := source.Authority.(*runtimeControlAuthority); ok && authority != nil && authority.runtime != nil && authority.localControlErr == nil {
-			goal, err := authority.CurrentGoal(ctx)
-			switch {
-			case errors.Is(err, model.ErrGoalNotFound) || (err == nil && goal.Confirmation == model.ConfirmationCancelled):
-				return h.handleGoalMutation(ctx, "create", text)
-			case err != nil:
-				return "", err
-			default:
-				return fmt.Sprintf("Goal mutation is unavailable in TUI for free text while Goal %s is active; revise it with /goal edit <outcome>.\n%s", goal.ID, goalUsage), nil
-			}
+	var goal model.GoalContract
+	if manual {
+		goal, err = h.ws.manualGoal(ctx)
+	} else {
+		source := h.ws.controlSource()
+		authority, ok := (*runtimeControlAuthority)(nil), false
+		if source != nil {
+			authority, ok = source.Authority.(*runtimeControlAuthority)
 		}
+		if !ok || authority == nil || authority.runtime == nil || authority.localControlErr != nil {
+			// No runtime authority: the canonical mutation says so itself.
+			return h.handleGoalMutation(ctx, "create", text)
+		}
+		goal, err = authority.CurrentGoal(ctx)
 	}
-	return h.handleGoalMutation(ctx, "create", text)
+	switch {
+	case errors.Is(err, model.ErrGoalNotFound) || (err == nil && (goal.ID == "" || goal.Confirmation == model.ConfirmationCancelled)):
+		return h.handleGoalMutation(ctx, "create", text)
+	case err != nil:
+		return "", err
+	}
+	if !manual && h.ws.marshalRunPastDraft() {
+		return h.ws.marshalAmend(ctx, text)
+	}
+	return h.handleGoalMutation(ctx, "edit", text)
+}
+
+// marshalRunPastDraft reports whether the Marshal has a run whose plan is out
+// of its draft and not yet closed: the only time a change to the goal is an
+// amendment of that plan rather than an edit of the goal.
+func (w *Workspace) marshalRunPastDraft() bool {
+	m := w.marshalSession()
+	m.mu.Lock()
+	runID, pending := m.runID, m.pending
+	m.mu.Unlock()
+	panel := w.marshalPanel()
+	if runID == "" || panel == nil || panel.RunID != runID || panel.run.PlanID == "" {
+		return false
+	}
+	if pending != nil {
+		return true
+	}
+	return panel.run.State != marshal.Drafting && panel.run.State != marshal.Closed && panel.run.State != ""
 }
 
 // handleGoalCancel prepares the exact revision and submits the canonical
@@ -285,7 +321,7 @@ func (h *CommandHandler) handleGoalReport(ctx context.Context, verb string, args
 	}
 	goal, err := h.activeCommandGoal(ctx, authority, manual)
 	if errors.Is(err, model.ErrGoalNotFound) {
-		return "No active goal. Use /goal create <request>.", nil
+		return "No active goal. Use /goal <sentence>.", nil
 	}
 	if err != nil {
 		return "", err

@@ -40,6 +40,9 @@ import (
 // decisionRevision is the bound revision of d: its key, and for the
 // requirements card the count of edits sent from it.
 func (w *Workspace) decisionRevision(d v2Decision) string {
+	if d.deliveryDeferred {
+		return d.key + ":deferred"
+	}
 	if d.kind == decisionRequirements {
 		if c := w.currentReq(); c != nil {
 			return d.key + ":" + strconv.Itoa(c.edits)
@@ -57,6 +60,22 @@ func (w *Workspace) decisionRevision(d v2Decision) string {
 // decisionChoices is every action of d by typed id. A key with no Web
 // meaning (copy a link, quit) is left out.
 func decisionChoices(d v2Decision) []vm.Choice {
+	if d.deliveryDeferred {
+		return []vm.Choice{{ID: showDeliveryChoice, Key: d.card.Actions[0].Key, Label: d.card.Actions[0].Label}}
+	}
+	if d.fromYou() {
+		id := fromYouChoice
+		deny := "deny"
+		if d.settingRaise {
+			id, deny = settingRaiseChoice, "keep"
+		} else if d.kind == decisionDelivery {
+			deny = "defer"
+		}
+		return []vm.Choice{
+			{ID: id, Value: "allow", Key: d.card.Actions[0].Key, Label: d.card.Actions[0].Label},
+			{ID: id, Value: deny, Key: d.card.Actions[1].Key, Label: d.card.Actions[1].Label},
+		}
+	}
 	out := []vm.Choice{}
 	for i, k := range d.card.Actions {
 		ref := ""
@@ -90,15 +109,8 @@ func decisionChoices(d v2Decision) []vm.Choice {
 				c.ID, c.Local = "plan.comment", true
 			}
 		case decisionArchitecture:
-			switch k.Key {
-			case "a":
+			if k.Key == "o" {
 				c.ID = "architecture.open"
-			case "k":
-				c.ID, c.Local = "architecture.comment", true
-			}
-		case decisionDelivery:
-			if k.Key == "y" {
-				c.ID = "delivery.confirm"
 			}
 		case decisionInbox:
 			switch k.Key {
@@ -114,7 +126,7 @@ func decisionChoices(d v2Decision) []vm.Choice {
 			out = append(out, c)
 		}
 	}
-	if d.kind == decisionInbox {
+	if d.kind == decisionInbox && !d.settingRaise {
 		out = append(out, vm.Choice{ID: "inbox.return", Key: "r", Label: "return with a reason"})
 	}
 	return out
@@ -257,11 +269,15 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		return w.webEditRequirement(cur, a)
 	case "plan.read", "plan.approve":
 		return w.webPlanChoice(cur, d, c, a)
-	case "delivery.confirm":
-		if err := w.confirmDeliveryCard(w.workers.context(), cur.key, "operator Web Board delivery card"); err != nil {
+	case fromYouChoice, settingRaiseChoice, showDeliveryChoice:
+		if a.Text != "" || a.Reason != "" {
+			return refused("This choice does not take text.")
+		}
+		text, err := w.decideFromYou(w.workers.context(), cur, c.Value == "allow", "operator Web Board delivery card")
+		if err != nil {
 			return refused(err.Error())
 		}
-		done.Text = "Delivery confirmed."
+		done.Text = text
 		return done
 	case "inbox.inspect":
 		if !w.boardInboxAvailable() || (!w.inboxView.Confirming() && w.composing()) {
@@ -344,7 +360,6 @@ func (w *Workspace) webEditRequirement(cur v2Decision, a webboard.Action) webboa
 		return staleCard("The requirements card changed; look again.")
 	}
 	w.req.card.edits++
-	w.req.card.editing = false
 	w.req.mu.Unlock()
 	w.sayToMarshal(w.workers.context(), fmt.Sprintf("edit %c: %s", a.Line[0], text))
 	w.requestRepaint()
@@ -405,7 +420,7 @@ func (w *Workspace) inboxItemFor(revision string) (boardmodel.InboxItem, bool) {
 		return boardmodel.InboxItem{}, false
 	}
 	for _, it := range w.boardInbox() {
-		if it.Canonical == canonical {
+		if permissionCardKey(it.Request) == revision || it.Canonical == canonical {
 			return it, true
 		}
 	}

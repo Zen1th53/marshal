@@ -107,7 +107,7 @@ func (h *hostWatcher) run(ctx context.Context) {
 	defer close(h.done)
 	defer h.wg.Wait()
 	if h.guard != nil {
-		// A temporary cap never outlives the watcher that asked for it.
+		// A thermal cap never outlives the watcher that applied it.
 		defer h.guard.stop()
 	}
 	h.addLog("info", fmt.Sprintf("watching every %s · GPU every %s · policy below", shortDur(h.every), shortDur(hostGPUEvery)))
@@ -150,6 +150,7 @@ func (h *hostWatcher) step(ctx context.Context) {
 	for _, a := range actions {
 		h.act(a, window)
 	}
+	h.guard.flush()
 	key := h.snapshot().vitalsKey()
 	h.mu.Lock()
 	changed := key != h.key
@@ -195,6 +196,7 @@ func (h *hostWatcher) observe(ctx context.Context, observation hostwatch.Sample,
 			h.act(hostwatch.Action{Rule: ruleThermal, Kind: kind}, window)
 		}
 	}
+	h.guard.flush()
 	key := h.snapshot().vitalsKey()
 	h.mu.Lock()
 	changed := key != h.key

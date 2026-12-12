@@ -178,8 +178,8 @@ func askDecision(c askCard, enter string) v2Decision {
 }
 
 // requirementsDecision is the a–h requirements the Marshal filled, each with
-// its source: Enter confirms all, e then a letter (or a click on the line)
-// edits one.
+// its source: Enter confirms all, s types a correction (or a click on the
+// line corrects that one).
 func requirementsDecision(c reqCard, enter string) v2Decision {
 	filled := c.filled()
 	d := v2Decision{kind: decisionRequirements, key: "requirements:" + strconv.FormatInt(c.At.UnixNano(), 10), card: vm.Decision{
@@ -196,13 +196,7 @@ func requirementsDecision(c reqCard, enter string) v2Decision {
 		}
 		d.card.Lines = append(d.card.Lines, line)
 	}
-	if c.editing {
-		d.card.ChangedNote = "Which line? Press a–h or click it."
-		d.card.Corner = "esc cancel"
-		d.setActions(ownerAction{"esc", "cancel", ""})
-		return d
-	}
-	d.setActions(ownerAction{enter, "confirm all", "requirements:enter"}, ownerAction{"e", "edit a line", "requirements:edit"})
+	d.setActions(ownerAction{enter, "confirm all", "requirements:enter"}, ownerAction{"s", "type a correction", "requirements:edit"})
 	return d
 }
 

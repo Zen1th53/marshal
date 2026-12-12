@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.2
+
+Built by Marshal itself from the feature audit: fewer controls for you, and the rest done by Marshal in the background. Each of your decisions is one step.
+
+- **One question at a time.** Everything that waits for you is one From-you card, the same on the terminal and the Web Board: Enter or `y` answers yes, `n` answers no, and the next card follows. Delivery to your branch is a button on the Web too, and Accept says what happens next.
+- **One Stop, one Continue.** `Ctrl+X` twice on the terminal Board, or **Stop** on the Web Board, stops the work and keeps the worktrees, branches and hand-ins. Type `continue` or press **Continue** to pick it up. `q` only leaves.
+- **The architecture is accepted on the Web.** The terminal card opens **Architecture** in the Web Board with `o` or Enter; over SSH, forward the port in the link shown on the card.
+- **A first run without a quiz.** One screen shows each provider's sign-in state, the telemetry question and Auto or Manual. Marshal picks the planner itself from the signed-in providers (Claude Opus first, then Codex), and it no longer scans earlier sessions at launch.
+- **Say it in the chat.** In Manual, sentences such as "plan it", "make the tasks" or "build order-12" do what the Manual buttons did, in the Web chat and in the terminal. `/goal`, `/help` and `/status` are one command each, and requirements are confirmed with "confirm all".
+- **Limits that only tighten.** The Marshal may tighten a limit but never loosen one; a loosening becomes your card. A stuck check stops after 30 minutes, and a goal pauses and asks after 8 hours instead of running on.
+- **Out of limit, back to work.** When a provider runs out of limit, Marshal moves the task to another provider you left on that has known room, or waits for the reset, and writes one Activity line. It never goes past a limit and never uses a provider you switched off.
+- **Credentials stay closed.** Marshal never reads `~/.ssh`, `~/.aws`, `~/.gnupg`, cloud and container credentials or provider sign-in files by itself; a read becomes your card, and no answer means no.
+- **Quiet by default.** A bell when something needs you or is done, "update available" as one line, `marshal doctor` shows only what fails, and the thermal cap applies itself.
+- **Fewer commands.** `/mode`, `/ultra`, `/optimization` and the low-level reports are gone. The diff is one key, `d`. Memory lives in the Memory tab, notifications in Settings, and Settings is one page on the Web and one command, `/marshal settings`; the theme moved to **Settings → Advanced**.
+
 ## 0.9.1
 
 Built by Marshal itself: the first safety fixes from the feature audit, which keeps the owner's few decisions in the owner's hands and makes each of them one step.
@@ -922,15 +937,12 @@ Built by Marshal itself: five tasks ordered, built in parallel by Codex workers,
   architecture check returned task … 2 times: …") instead of only
   "reached its rework limit", and its first next step is to tell the
   Marshal.
-- **An architecture revision can be accepted from the terminal.** The card
-  of revision 2 kept the review of revision 1, so `o`, Enter, Enter never
-  accepted it. Each revision's card now gets its own review and shows only
-  that review's link.
-- **The architecture card no longer says both "press Enter" and "Enter:
-  nothing here".** The card prepares its review whenever it is open, also
-  when it took the place of the requirements card. While that takes a
-  moment it says "the review is being prepared", then offers Enter by
-  itself; if the review cannot be prepared it says why and tries again.
+- **Each architecture revision gets its own review link.** The revision 2 card
+  had kept the revision 1 review, which prevented acceptance in that release.
+  Each revision now has its own review and link.
+- **The architecture card shows review preparation progress.** The card
+  prepares its review whenever it opens, including after requirements. It shows
+  progress, explains preparation failures and tries again.
 - **The Marshal chat opens empty.** Marshal used to send "Hello." into a new
   chat as if you had typed it, with Claude Code, Codex and OpenCode
   (Antigravity opened without it). It now sends nothing: the chat waits for your first
@@ -1251,18 +1263,13 @@ Built by Marshal itself: five tasks ordered, built in parallel by Codex workers,
 - **The Marshal reviews on the model it chats on.** The model you chose for an
   OpenCode Marshal, and Gemini 4 Neon for an agy Marshal, now also run its
   review, planning and draft turns, not the CLI's own default.
-- **An architecture ordered in the chat can be accepted on the Board.** It now
-  has an Accept architecture card: `o`, then `Enter`, and `Enter` again a
+- **An architecture ordered in the chat gained a decision card.** That release
+  offered terminal acceptance with `o`, then `Enter`, and `Enter` again a
   moment later.
-- **The terminal Accept accepts what you saw.** If the architecture changed
-  between the two presses of `Enter` (a new revision, a builder chosen in the
-  page, a changed design review), the Accept is refused and you press `Enter`
-  again. The design digest recorded is the one shown at the first `Enter`.
-  With no review open at the first `Enter` (a card from the Marshal's own
-  request to open the architecture), nothing is armed and nothing is
-  accepted: the Accept no longer prepares a review itself and approves it
-  unseen, and the card offers no `Enter` until a review is open. Press `a`
-  to open it, then `Enter`, and `Enter` again a moment later.
+- **The former terminal Accept was bound to the displayed review.** A revision,
+  builder or design change between the two Enter presses caused a refusal.
+  The accepted design digest came from the first Enter. The card offered
+  acceptance once a review was open.
 - **The Blocked screen no longer suggests a recursive `chmod`.** For the
   `.marshal` permissions it now prints `chmod 700 .marshal`. A recursive
   `chmod` changed the saved checkpoints and made every rollback fail.
@@ -1299,11 +1306,8 @@ Built by Marshal itself: five tasks ordered, built in parallel by Codex workers,
   From you, with `y` doing the fix. While a Manual run
   waits for you, the Board says YOUR TURN and names the next step (build,
   review, merge or close) instead of "nothing" or "unknown".
-- **Accept the architecture from the terminal.** The architecture card (`o` on
-  the Board) now accepts with `Enter` pressed twice. It is the browser's own
-  Accept, with the same checks and the same record, so an owner over SSH, in
-  tmux or without a browser is no longer stuck. The card always shows the
-  review link as text.
+- **The architecture card shows the review link as text.** This release also
+  introduced terminal acceptance, superseded by Web Board-only acceptance.
 - **The Marshal is no longer asked to decide the architecture.** Only you
   accept it, so the request is no longer typed into the Marshal chat as a raw
   "Decision request", is not sent again and again, and is never recorded as

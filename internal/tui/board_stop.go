@@ -24,7 +24,7 @@ type runStop struct {
 	// reason is one line: why the run stopped.
 	reason string
 	// next is what resolves it, in the run's words; commands are the
-	// exact commands it names, in order, "/marshal resume" when it names
+	// exact commands it names, in order, "continue" when it names
 	// none.
 	next          string
 	commands      []string
@@ -37,6 +37,12 @@ type runStop struct {
 // stopNotice is the run's stop, if it stopped.
 func (v boardVisual) stopNotice() (runStop, bool) {
 	run := v.board.Run
+	if run.State == marshal.AwaitingUser && run.PauseKind == marshal.SafetyStoppedKind {
+		return runStop{}, false
+	}
+	if v.runtimeOwns {
+		return runStop{}, false
+	}
 	if run.State == marshal.AwaitingUser {
 		s := runStop{waiting: true, reason: firstLine(run.Paused), next: firstLine(strings.Join(run.Next, "; ")), code: run.PauseCode, action: run.PauseAction}
 		if s.reason == "" {
@@ -55,7 +61,7 @@ func (v boardVisual) stopNotice() (runStop, bool) {
 		return s, true
 	}
 	if v.stopped && run.State != marshal.Closed {
-		s := runStop{reason: "The run stopped unexpectedly.", next: "Press Enter to try again.", commands: []string{"/marshal resume"}, verb: "try again"}
+		s := runStop{reason: "The run stopped unexpectedly.", next: "Press Enter to try again.", commands: []string{"continue"}, verb: "try again"}
 		if cause, ok := strings.CutPrefix(strings.TrimSpace(v.note), "stopped: "); ok {
 			if at := approvalRequiredRE.FindStringIndex(cause); at != nil {
 				s.reason = firstLine(cause[at[0]:])
@@ -89,6 +95,9 @@ func (w *Workspace) stopVisual(p *MarshalPanel) boardVisual {
 	}
 	v.board, v.note, v.stopped = p.Board, p.Note, p.Stopped
 	v.manualReviews = p.manualReviews
+	// An out-of-limit pause the host recovers by itself is not a stop the
+	// owner decides: it leaves the Board's stop, card and inbox.
+	v.runtimeOwns = w.executionHost != nil && w.executionHost.RecoversLimitPause(p.RunID, p.run)
 	if s, ok := w.runStall(p); ok {
 		v.stall = &s
 	}
@@ -100,7 +109,7 @@ func (w *Workspace) stopVisual(p *MarshalPanel) boardVisual {
 // is being worked on (a run another window drives has a dispatched task). A restart
 // leaves a run like that ("reviewing · 0/1" with the inbox empty): Enter
 // then retries the task in a fresh session and resumes the run, through the
-// same /marshal retry and /marshal resume an owner would type.
+// same /marshal retry and continue an owner would type.
 func (w *Workspace) runStall(p *MarshalPanel) (runStop, bool) {
 	if p == nil || p.Stopped {
 		return runStop{}, false
@@ -155,10 +164,10 @@ func (w *Workspace) runStall(p *MarshalPanel) (runStop, bool) {
 		if canonicalTaskState(p, stuck) == marshal.Escalated {
 			reason = cid + " is stuck and nothing is working on it."
 		}
-		return runStop{reason: reason, next: "Press Enter to retry " + cid + " in a fresh session and resume the run.", commands: []string{"/marshal retry " + stuck + " fresh-session", "/marshal resume"}, verb: "retry " + cid}, true
+		return runStop{reason: reason, next: "Press Enter to retry " + cid + " in a fresh session and resume the run.", commands: []string{"/marshal retry " + stuck + " fresh-session", "continue"}, verb: "retry " + cid}, true
 	case moved != "":
 		cid := cleanBoard(moved)
-		return runStop{reason: cid + " moved to another model and nothing is working on it.", next: "Press Enter to resume the run.", commands: []string{"/marshal resume"}, verb: "resume the run"}, true
+		return runStop{reason: cid + " moved to another model and nothing is working on it.", next: "Type continue or use Continue on the Web Board.", commands: []string{"continue"}, verb: "Continue"}, true
 	}
 	return runStop{}, false
 }
@@ -205,7 +214,7 @@ func knownStopNoteWith(prefix string, err error) string {
 // and the command Enter runs.
 func parseKnownStopNote(note string) (string, string, string, bool) {
 	note = strings.TrimSpace(note)
-	command := "/marshal resume"
+	command := "continue"
 	rest, ok := strings.CutPrefix(note, knownStopPrefix)
 	if !ok {
 		if rest, ok = strings.CutPrefix(note, knownCloseStopPrefix); !ok {
@@ -228,7 +237,7 @@ func parseKnownStopNote(note string) (string, string, string, bool) {
 var approvalRequiredRE = regexp.MustCompile(`process 05: approval [A-Za-z0-9-]+ required`)
 
 // legacyRetryRE finds the task an older build's resolution told the
-// operator to retry ("… then /marshal retry T-3 and /marshal resume").
+// operator to retry ("… then /marshal retry T-3 and continue").
 var legacyRetryRE = regexp.MustCompile(`/marshal retry ([A-Za-z0-9][A-Za-z0-9._-]*)`)
 
 // legacyPauseAction is the action a pause without one (written before
@@ -247,11 +256,11 @@ func legacyPauseAction(next string) (marshal.PauseAction, string) {
 func pauseCommands(a marshal.PauseAction, task string) []string {
 	switch a {
 	case marshal.PauseRetryTask:
-		return []string{"/marshal retry " + task, "/marshal resume"}
+		return []string{"/marshal retry " + task, "continue"}
 	case marshal.PauseUsePlan:
 		return []string{"/marshal use-plan"}
 	}
-	return []string{"/marshal resume"}
+	return []string{"continue"}
 }
 
 func firstLine(s string) string {

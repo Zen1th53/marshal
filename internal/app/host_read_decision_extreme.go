@@ -16,7 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/redaction"
-	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
 // DecideReadProposal applies a reviewed read request through the host.
@@ -98,6 +97,9 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 			if p.Launch != req.SourceLaunch || p.Owner != transport.owner || p.Provider != transport.provider {
 				return model.ErrConflict
 			}
+			if req.IsSettingRaise() && !strings.HasPrefix(source, "operator inbox;") {
+				return authz.ErrDenied
+			}
 			launch := MCPLaunch{ID: p.Launch, Owner: p.Owner, Provider: p.Provider, Session: transport.transport.SessionID()}
 			service := h.runtime.MCPService(nil)
 			p, err = service.BeginProposalApplication(ctx, launch, req)
@@ -166,15 +168,10 @@ func (h *ExecutionHost) applySettingProposal(ctx context.Context, req permission
 	if _, handled, err := h.preparePermissionProposal(ctx, json.RawMessage(payload)); !handled || err != nil {
 		return errors.Join(model.ErrInvalid, err)
 	}
-	record, err := h.runtime.store.GetMarshalSettings(ctx, h.runtime.ProjectID())
-	if err != nil {
-		return err
+	review, _, err := h.runtime.ApplyProposedSetting(ctx, req, true, false, nil)
+	if review.IsSettingRaise() {
+		return authz.ErrDenied
 	}
-	next, err := settingscatalog.Apply(record.Value, p.Key, p.Value)
-	if err != nil {
-		return err
-	}
-	_, _, err = h.runtime.store.CommitMarshalSettings(ctx, h.runtime.ProjectID(), next, record.Revision, req.Who)
 	return err
 }
 

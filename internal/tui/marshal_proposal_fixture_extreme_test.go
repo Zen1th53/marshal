@@ -8,11 +8,56 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/permission"
 )
+
+func TestAutoPlanApprovalDoesNotQueueDelivery(t *testing.T) {
+	setupFakeTmux(t)
+	fixture := newMarshalPopupFixture(t, true, true)
+	w, service := fixture.w, fixture.service
+	if fixture.run.Settings.EffectiveWorkMode() != marshal.WorkModeAuto || fixture.run.Settings.AcceptanceMode != marshal.AcceptMarshal {
+		t.Fatal("fixture must exercise the Auto path with standing delivery settings")
+	}
+	proposeApprovalPopup(t, w)
+	requests := w.permissions.queue.Take(false)
+	if len(requests) != 1 || requests[0].Object != "/marshal approve" {
+		t.Fatalf("plan approval requests = %+v", requests)
+	}
+	if err := w.applyMarshalProposal(t.Context(), requests[0]); err != nil {
+		t.Fatal(err)
+	}
+	m := w.marshalSession()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		m.mu.Lock()
+		busy := m.busy
+		m.mu.Unlock()
+		if !busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("plan approval did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	run, err := service.Snapshot(t.Context(), "RUN-plan-proposal")
+	if err != nil || run.ApprovalScopeDigest == "" || run.State == marshal.Drafting {
+		t.Fatalf("plan was not approved: state=%s, err=%v", run.State, err)
+	}
+	if run.CloseAuthorization != nil {
+		t.Fatal("plan approval created standing delivery authorization")
+	}
+	for _, req := range w.permissions.queue.Take(false) {
+		if req.Object == "/marshal deliver" || req.Kind == permission.OwnerDeliveryKind {
+			t.Fatalf("plan approval queued delivery: %+v", req)
+		}
+	}
+}
 
 func newMarshalPopupFixture(t *testing.T, standingDelivery, withPack bool) marshalPopupFixture {
 	t.Helper()

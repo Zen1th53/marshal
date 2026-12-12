@@ -22,7 +22,10 @@ const (
 	Ultra    Tier = "ultra"
 )
 
-// ExecutionRights bounds work the Marshal may perform itself.
+// ExecutionRights bounds work the Marshal chat may perform itself. It is a
+// fixed rule, not a setting: the chat is read-only (RightsReadOnly) except in
+// the default edition's Manual work mode, which is free. The other values
+// remain only for the confinement code and for tests.
 type ExecutionRights string
 
 const (
@@ -81,11 +84,12 @@ type Settings struct {
 	// ManualBuildMinutes bounds one Manual build attempt (the worker's time
 	// on one task). Zero is the default; see EffectiveManualBuildMinutes.
 	ManualBuildMinutes int `json:"manual_build_minutes,omitempty"`
-	ExecutionRights    ExecutionRights
-	AcceptanceMode     AcceptanceMode
-	ReworkLimit        int
-	UltraConcurrency   int    `json:",omitempty"` // legacy setting
-	Budget             Budget `json:",omitempty"`
+	// Older projects stored ExecutionRights, UltraConcurrency and a review
+	// policy finalModel. They are not settings any more: those keys are ignored
+	// when settings load (the decoder skips unknown keys).
+	AcceptanceMode AcceptanceMode
+	ReworkLimit    int
+	Budget         Budget `json:",omitempty"`
 	// Control is empty in settings stored before it existed; that reads as
 	// ControlFree.
 	Control Control `json:",omitempty"`
@@ -217,9 +221,6 @@ func (s Settings) EffectiveWorkMode() WorkMode {
 func (s Settings) Validate() error {
 	if mode := s.EffectiveWorkMode(); mode != WorkModeAuto && mode != WorkModeManual {
 		return errors.New("invalid work mode")
-	}
-	if s.ExecutionRights != RightsNone && s.ExecutionRights != RightsReadOnly && s.ExecutionRights != RightsSmallTasks {
-		return errors.New("invalid execution rights")
 	}
 	if s.AcceptanceMode != AcceptMarshal && s.AcceptanceMode != AcceptMarshalThenUser && s.AcceptanceMode != AcceptUser {
 		return errors.New("invalid acceptance mode")
@@ -460,11 +461,18 @@ type Task struct {
 	Instructions string `json:",omitempty"`
 	// Control is the per-task control level from the approved plan. Empty reads
 	// as free; a strict run makes every task strict (see Run.TaskControl).
-	Control             Control `json:",omitempty"`
-	ExpectedOutput      string  `json:",omitempty"`
-	EscalationReason    string  `json:",omitempty"`
-	EscalationCode      string  `json:",omitempty"`
-	FreshSessionRetries int     `json:",omitempty"`
+	Control               Control `json:",omitempty"`
+	ExpectedOutput        string  `json:",omitempty"`
+	EscalationReason      string  `json:",omitempty"`
+	EscalationCode        string  `json:",omitempty"`
+	AutomaticFreshRetries int     `json:",omitempty"`
+	OwnerRetryCredit      bool    `json:",omitempty"`
+	FreshSessionRetries   int     `json:",omitempty"`
+	// LimitRecoveries counts the times the runtime itself took this task on
+	// again after an out-of-limit pause (moved it to a provider with room or
+	// waited for the reset). It is held to the same bound as automatic fresh
+	// retries; past it the pause is the owner's.
+	LimitRecoveries int `json:",omitempty"`
 	// HandInChecksOmitted carries the Manual build's check choice while its
 	// hand-in is waiting to be recorded.
 	HandInChecksOmitted bool `json:",omitempty"`
@@ -553,6 +561,10 @@ const (
 const (
 	CodeLaneAdmission         = "lane_admission"
 	CodeBudget                = "budget"
+	CodeWallTime              = "wall-time"
+	CodeRetriesUsed           = "retries-used"
+	CodeVerificationTimeout   = "verification-timeout"
+	CodeSafetyProviderLimit   = "provider-limit"
 	CodeFailedAttemptRecovery = "failed_attempt_recovery"
 	CodeSecurity              = "security"
 	CodeReworkLimit           = "rework_limit"
@@ -704,6 +716,11 @@ type RunCommand struct {
 const ArchitectureContinuing = "Architecture accepted · continuing"
 
 type Run struct {
+	GoalWallID           string    `json:",omitempty"`
+	GoalWallStarted      time.Time `json:",omitzero"`
+	GoalWallContinued    bool      `json:",omitempty"`
+	DeferredSafetyPauses []Pause   `json:",omitempty"`
+	BudgetContinued      bool      `json:",omitempty"`
 	// ArchitectureProgress is published by an active Auto execution while
 	// delivery waits for the architecture. It is not written to the run store.
 	ArchitectureProgress  string                `json:",omitempty"`
@@ -765,7 +782,7 @@ const TaskWallCeilingReached = "task wall time ceiling reached"
 func (r Run) ManualTaskWallPaused() bool {
 	return r.StandaloneManual() && r.State == AwaitingUser && r.Pause != nil &&
 		r.Pause.Code == CodeBudget && r.Pause.Action == PauseResume &&
-		r.Pause.Reason == "budget boundary: "+TaskWallCeilingReached
+		(r.Pause.Reason == "budget boundary: "+TaskWallCeilingReached || r.Pause.SafetyDecision() && r.Pause.Detail == TaskWallCeilingReached)
 }
 
 // PlanPack is what the Marshal gathered from the person, written as

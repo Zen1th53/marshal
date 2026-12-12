@@ -313,6 +313,11 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 			run, _, _ := s.readRun(context.WithoutCancel(ctx), runID)
 			return run, err
 		}
+		if paused, err := s.checkGoalWallTime(ctx, runID); err != nil {
+			return marshal.Run{}, err
+		} else if paused {
+			return current()
+		}
 		run, err := current()
 		if err != nil {
 			return run, err
@@ -520,6 +525,11 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 		if err := s.runCommandSafePoint(ctx, runID); err != nil {
 			errs = append(errs, err)
 		}
+		if paused, err := s.checkGoalWallTime(ctx, runID); err != nil {
+			errs = append(errs, err)
+		} else if paused && observe != nil {
+			_, _ = current()
+		}
 		cases := []reflect.SelectCase{{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(ctx.Done())}}
 		w, _ := ctx.Value(runWriterContextKey{}).(*runWriter)
 		var wake <-chan struct{}
@@ -541,6 +551,9 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 		}
 		index := immediate
 		if index < 0 {
+			timer, wall := s.goalWallTimer(ctx, runID)
+			wallCase := len(cases)
+			cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(wall)})
 			if w != nil {
 				w.mu.Unlock()
 			}
@@ -548,7 +561,10 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 			if w != nil {
 				w.mu.Lock()
 			}
-			if chosen == 1 {
+			if timer != nil {
+				timer.Stop()
+			}
+			if chosen == 1 || chosen == wallCase {
 				continue
 			}
 			if chosen == 0 {
@@ -973,7 +989,7 @@ func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run m
 		after, _ := current()
 		return after, err
 	}
-	if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+	if marshalBudgetStopped(run, budget) {
 		return current()
 	}
 	head, err := gitMarshal(ctx, filepath.Join(s.Worktrees, integrationTaskID(runID, run)), "rev-parse", "HEAD")

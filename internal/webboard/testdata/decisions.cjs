@@ -36,9 +36,9 @@ assert.equal(buttons[2].local, true);
 vm.runInContext('decide(cardButtons(frame)[0].choice)', context);
 assert.equal(sent[1].planDigest, 'D1', 'the approval does not carry the plan digest');
 
-// A paused card keeps all its buttons, the raw error too.
+// Recovery stays on the paused card. Stop lives in the toolbar.
 context.frame = { paused: { actions: [{ key: '⏎', label: 'retry' }, { key: 'w', label: 'wait' }, { key: 'd', label: 'raw error' }, { key: 'x', label: 'stop the run' }] } };
-assert.equal(vm.runInContext('cardButtons(frame)', context).length, 4, 'a paused button was dropped');
+assert.equal(vm.runInContext('cardButtons(frame)', context).length, 3, 'the paused card still carries a second Stop');
 
 async function architectureChoice() {
   // Use the real action handler and a legacy linked response to make sure
@@ -50,7 +50,7 @@ async function architectureChoice() {
     auth: () => ({}), feedback() {}, render() {}, refresh: async () => {},
     $: id => assert.fail('the action touched a page element: ' + id),
   });
-  vm.runInContext(script.slice(script.indexOf('  var armedStop'), script.indexOf('  function twoStep(')), context);
+  vm.runInContext(script.slice(script.indexOf('  var armedSafetyStop'), script.indexOf('  function twoStep(')), context);
   vm.runInContext(script.slice(script.indexOf('  function act(body'), script.indexOf('  function send()')), context);
   for (const status of [409, 200]) {
     context.boardFetch = async (path, options) => {

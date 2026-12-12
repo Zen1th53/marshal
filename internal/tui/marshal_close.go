@@ -85,10 +85,10 @@ func (w *Workspace) marshalCloseTriage(ctx context.Context, m *marshalSession, s
 		}
 		m.disarmClose()
 		if m.pausedFor(runID) {
-			return "The run is paused by you. To close it without delivering: /marshal stop, then /marshal close.", true, nil
+			return "The run is paused by you. To close it without delivering: /stop, then /marshal close.", true, nil
 		}
 		if what := buildingTask(run, blocker); what != "" {
-			return "A worker is building " + what + ". To close the run now: /marshal stop, then /marshal close; it closes without delivering.", true, nil
+			return "A worker is building " + what + ". To close the run now: /stop, then /marshal close; it closes without delivering.", true, nil
 		}
 		what := strings.TrimSpace(blocker.Title)
 		if what == "" {

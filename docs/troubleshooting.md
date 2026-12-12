@@ -90,7 +90,7 @@ Marshal requires an initialized, valid Git project before launching the runtime 
 
 ### What Happens When a Run Stops
 
-Closing the terminal window does not stop a run: Marshal keeps running in its tmux session, and `marshal` returns to it. If Marshal really is interrupted (for example the machine rebooted, you stopped everything, or you stopped the workers with `Ctrl+X` twice on the Board), work is not lost:
+Closing the terminal window does not stop a run: Marshal keeps running in its tmux session, and `marshal` returns to it. If Marshal really is interrupted (for example the machine rebooted, you used **Stop** on the Board), work is not lost:
 - Tasks that already merged remain in their respective Git commits.
 - Task outputs, events, and candidate memories are preserved in `.marshal/state.db`.
 - Unfinished task branches remain in their temporary worktrees.
@@ -112,7 +112,7 @@ hand-in evidence remain available after replacement.
 
 ### How to Resume
 
-To resume where you left off:
+For work you stopped on the Board, type `continue` or click **Continue** on the Web Board. After a restart, reopen the project to recover its saved run:
 
 1. Return to the project root and start Marshal:
    ```bash
@@ -120,7 +120,7 @@ To resume where you left off:
    marshal
    ```
 2. Marshal automatically detects the latest unfinished run in `.marshal/state.db` and reloads the Board.
-3. If the run was waiting for you, its card waits again (`YOUR TURN` on the Board's top line, and *From you* names it). Press `o` to see the card. For an architecture review, press `a` to open the Web Board's **Architecture** page and select **Accept architecture** there.
+3. If the run was waiting for you, its card waits again (`YOUR TURN` on the Board's top line, and *From you* names it). Press `o` to see the card. From the architecture card, press `o` or Enter to open the Web Board's **Architecture** page and select **Accept architecture** there.
 4. If workers were stopped while dispatching, Marshal releases stale leases, reschedules incomplete tasks, and resumes execution.
 
 ---
@@ -143,11 +143,18 @@ marshal logs <TASK-ID>
 marshal status
 ```
 
-`marshal doctor` is for a project that is already set up (before the first `marshal` in a project it says `NOT SET UP` with "Marshal isn't set up in this project yet", which is expected). It prints one verdict for the project and one row per check:
+`marshal doctor` is for a project that is already set up (before the first `marshal` in a project it says `NOT SET UP` with "Marshal isn't set up in this project yet", which is expected). It prints one verdict for the project and, by default, only the rows that need you: failures (`FAIL`, `DEGRADED`) and warnings (`WARN`). A last line counts the rows it left out. `marshal doctor --verbose` (in the Board, `/doctor --verbose`) lists every check:
 
 ```text
 MARSHAL Doctor Verdict: DEGRADED
 ========================================
+[DEGRADED] execution.readiness Choose your planner: run `/provider use <name>`.
+3 more checks are fine or optional; run with --verbose to list them.
+```
+
+With `--verbose` the same run also shows the rows that passed:
+
+```text
 [PASS]     git              Git is available
 [DEGRADED] execution.readiness Choose your planner: run `/provider use <name>`.
 [PASS]     permissions      runtime directory mode is 0700 and every entry in it is private to you
@@ -160,8 +167,8 @@ MARSHAL Doctor Verdict: DEGRADED
 - `NOT_INSTALLED`: an optional program is not on this machine; it changes nothing.
 - `FAIL`: something is wrong. The row names the cause and what fixes it.
 - `NOT_RUN`: a provider probe that only runs with `--probe-providers`.
-- `OPTIONAL` and `WARN`: an add-on you do not need (the EGM rows show only with `marshal doctor --verbose`), or advice (for example low
-  memory). They never block.
+- `OPTIONAL`: an add-on you do not need; it shows only with `marshal doctor --verbose`.
+- `WARN`: advice (for example low memory). It is listed by default and never blocks.
 
 The doctor reports what it saw and nothing more: a provider whose Marshal chat
 has answered is not called "not checked", and the `permissions` row names every
@@ -334,17 +341,13 @@ soon", start again: the key, a short wait, then `Enter`.
 
 | You want to | Press |
 |---|---|
-| Stop everything | `q`, `s`, then `Enter` a moment later |
-| Stop a paused run | `x` on the paused card (`o` opens it), then `Enter` a moment later |
-| Stop the running Manual attempt | `Shift+X` on the terminal Board, or **Stop** in the Web Board task details or **Stop Manual attempt** on Home or Work |
-| Stop all workers | `Ctrl+X`, then `Ctrl+X` again a moment later (within ten seconds) |
+| Stop | Type `/stop`, press `Ctrl+X` twice a moment apart, or click **Stop** in the Web Board toolbar |
+| Continue | Type `continue` or click **Continue** in the Web Board toolbar |
+| Leave the terminal | `q`, then `Enter` a moment later |
 | Do the step *From you* names | `y`, then `Enter` a moment later |
 | Review and accept the architecture | `a` opens the Web Board's **Architecture** page. Select **Accept architecture** there. |
 
-`Ctrl+X` typed in the Marshal chat or a worker window stays in that window (it
-is OpenCode's own key); it stops workers only on the Board. Everything each
-stop ends is listed in
-[Stop, pause, detach](board-and-keys.md#stop-pause-detach-what-each-one-ends).
+The Board's [Stop and Continue controls](board-and-keys.md#stop-and-continue) preserve the run's worktrees, branches and hand-ins.
 
 ## No Browser Tab Opened
 
@@ -358,7 +361,7 @@ From 0.4.11 the Marshal chat opens in the provider's own interface (Claude Code,
 
 ## Codex Fails as the Marshal on macOS with `sandbox_apply: Operation not permitted`
 
-macOS refuses a sandbox inside a sandbox. Before 0.4.10, the default edition wrapped Codex in Marshal's own sandbox, so Codex failed at start. Update Marshal (`F10`, `marshal update install`, or the installer): the default edition now leaves sandboxing to Codex itself.
+macOS refuses a sandbox inside a sandbox. Before 0.4.10, the default edition wrapped Codex in Marshal's own sandbox, so Codex failed at start. Update Marshal (`/update install`, `marshal update install`, or the installer): the default edition now leaves sandboxing to Codex itself.
 
 ## The Architecture Was Refused When the Marshal Sent It
 
@@ -377,7 +380,7 @@ Claude Code draws its prompt with a no-break space, so earlier Boards did not re
 ### How to Fix It
 
 - **0.3.5 or newer**: nothing to do. If *From you* on the Board says `send or clear your unsent text in the Marshal chat`, the input holds text you typed: send it or clear it, and the Board delivers its next request.
-- **Older versions**: press `F11` to go to the chat and press `Enter` to submit the pasted text. If the request already expired, clear the input and press `s` on the Board to ask the Marshal to read its inbox again. Then update Marshal (`F10`, or the installer) to get the fix.
+- **Older versions**: press `F11` to go to the chat and press `Enter` to submit the pasted text. If the request already expired, clear the input and press `s` on the Board to ask the Marshal to read its inbox again. Then update Marshal (`/update install`, or the installer) to get the fix.
 
 ## The Marshal Chat Restarted and Its Answers Are Refused
 
@@ -455,16 +458,16 @@ the owner can run before opening the review again.
 
 ### Symptom
 
-You pressed `a` on the Accept architecture card and nothing opened, for example over SSH or on a server without a display. The readiness list says `Browser · no display: links are shown on the Board`.
+You pressed `o` or Enter on the Accept architecture card and nothing opened, for example over SSH or on a server without a display. The readiness list says `Browser · no display: links are shown on the Board`.
 
 ### How to Fix It
 
 The card shows a one-use Web Board link that opens **Architecture**.
-Press `o` for the card, then `c` to copy the link when available. If you
+Press `o` for the card; it shows the link as text, so copy it by hand. If you
 connect over SSH, forward the port from the link and open it in your browser.
 Review the drawing there and select **Accept architecture**.
 
-If the Web Board says the link was already used, press `a` again for a
+If the Web Board says the link was already used, press `o` or Enter on the card again for a
 fresh architecture link. Use `w` for a fresh link to the Web Board home.
 If a Board link that was already used is refused and the page's actions pause,
 press `w` in the terminal and open the fresh link to restore access; a link

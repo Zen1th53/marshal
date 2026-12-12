@@ -955,6 +955,11 @@ func (w *Workspace) prepareHostMCPProposal(ctx context.Context, l *proposalMCPLe
 // Both callers admit the occurrence under l and hold proposalMCP.mu after
 // validating l as the active launch, the same check used by proposalLaunchID.
 func (w *Workspace) enqueueLiveMCPProposal(ctx context.Context, l *proposalMCPLease, p marshalProposal) error {
+	if p.action == "setting" {
+		return w.submitSettingProposal(ctx, p, func() error {
+			return w.store.SetMCPProposalState(ctx, w.projectID, p.occurrence, "applying", "setting application admitted")
+		})
+	}
 	if !l.native || p.action != "architecture" {
 		w.enqueueValidatedMarshalProposal(p)
 		return nil

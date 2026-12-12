@@ -29,12 +29,13 @@ func stalledWorkspace(t *testing.T, state marshal.TaskState) *Workspace {
 	return w
 }
 
-// A reassigned task only needs the run resumed: RetryTask refuses it.
-func TestStalledRunWithAMovedTaskOffersResume(t *testing.T) {
+// A reassigned task can proceed through Continue.
+func TestStalledRunWithAMovedTaskOffersContinue(t *testing.T) {
 	w := stalledWorkspace(t, marshal.Reassigned)
 	stop, ok := w.stopVisual(w.marshalPanel()).stopNotice()
-	if !ok || !slices.Equal(stop.commands, []string{"/marshal resume"}) {
-		t.Fatalf("stop = %+v, %v; want a resume", stop, ok)
+	if !ok || !slices.Equal(stop.commands, []string{"continue"}) ||
+		stop.verb != "Continue" || stop.next != "Type continue or use Continue on the Web Board." {
+		t.Fatalf("stop = %+v, %v; want Continue", stop, ok)
 	}
 }
 

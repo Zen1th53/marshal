@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
@@ -56,7 +57,26 @@ const MaxOrderTextBytes = 24000
 var LiveProposalActions = []string{"decide", "intake", "ask", "requirements", "hold", "release", "setting", "continue", "read", "memory", "accept", "return", "approve", "amend-approve", "amend-deny", "close", "resume", "deliver", "amend", "architecture", "retry", "reassign", "harness-verify", "goal", "approve-task", "order", "stage"}
 
 // SettingKeys are the setting proposal keys.
-var SettingKeys = []string{"acceptance-mode", "execution-rights", "control", "rework-limit", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds"}
+var SettingKeys = []string{"acceptance-mode", "control", "rework-limit", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds"}
+
+// ValidSettingProposal checks the value syntax for the proposal-only keys.
+func ValidSettingProposal(key, value string) bool {
+	if !slices.Contains(SettingKeys, key) {
+		return false
+	}
+	switch key {
+	case "acceptance-mode":
+		return value == "marshal" || value == "marshal-then-user" || value == "user"
+	case "control":
+		return value == "free" || value == "strict"
+	case "rework-limit":
+		n, err := strconv.Atoi(value)
+		return err == nil && n >= 0 && strconv.Itoa(n) == value
+	default:
+		n, err := strconv.ParseInt(value, 10, 64)
+		return err == nil && n >= 0 && strconv.FormatInt(n, 10) == value
+	}
+}
 
 // proposalFields types every proposal key. Apart from allow and
 // fresh_session, every value is a JSON string.

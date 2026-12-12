@@ -23,7 +23,19 @@ func (h *CommandHandler) handleStatus(ctx context.Context) (string, error) {
 	if err := h.ws.RefreshState(ctx); err != nil {
 		return "", fmt.Errorf("refresh status: %w", err)
 	}
-	return h.ws.plainStatus(), nil
+	out := h.ws.plainStatus()
+	// The Marshal run's own facts (tasks, criteria, budget, what it waits for)
+	// follow the workspace lines: /status is the one status, and
+	// /marshal status is its alias.
+	run, err := h.ws.marshalStatus(ctx)
+	if err != nil {
+		// The workspace lines still stand; say what could not be read.
+		return out + "\n\nThe run's tasks could not be read just now (" + firstLine(err.Error()) + "); try /status again.", nil
+	}
+	if strings.TrimSpace(run) != "" && !strings.HasPrefix(run, "No Marshal run") {
+		out += "\n\n" + h.ws.decorateMarshalStatus(ctx, run)
+	}
+	return out, nil
 }
 
 func (w *Workspace) plainStatus() string {
@@ -42,7 +54,7 @@ func (w *Workspace) plainStatus() string {
 
 	b := w.boardWithLiveReviews(p)
 	b.Inbox = w.boardInbox()
-	v := boardVisual{board: b, now: time.Now(), note: p.Note}
+	v := boardVisual{board: b, now: time.Now(), note: p.Note, runtimeOwns: w.stopVisual(p).runtimeOwns}
 	v.manualWaits = len(manualInboxAsks(p.run, w.manualTurnNow(p.RunID, p.run, v)))
 	v.gates = w.ownerGates(p)
 	v.guard, _, _, _ = w.guardPaint()

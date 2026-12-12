@@ -230,7 +230,7 @@ func TestFlowFromYouDerivation(t *testing.T) {
 	t.Run("user paused", func(t *testing.T) {
 		in := flowWith(flowRun(marshal.Dispatching, 3, 1, 1), nil, nil)
 		in.v.board.Run.UserPaused = true
-		if got, ok := fromYou(in); got != "you paused the run: resume when ready" || ok {
+		if got, ok := fromYou(in); got != "You stopped the run. Use Continue when ready." || ok {
 			t.Fatalf("from you = %q %v", got, ok)
 		}
 	})

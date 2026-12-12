@@ -82,7 +82,7 @@ func (w *Workspace) trackManualBuild(m *marshalSession, service *app.MarshalServ
 		if len(tasks) > 1 {
 			// Several builds of the run share the note: each has its lane
 			// and its time there.
-			note = "building " + strings.Join(tasks, ", ") + " · /marshal stop <task> stops one"
+			note = "building " + strings.Join(tasks, ", ") + " · /stop"
 		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
 	}
@@ -211,6 +211,8 @@ type manualStageMark struct {
 	stage  string
 	since  time.Time
 	cancel context.CancelFunc
+	done   chan struct{}
+	resume func(context.Context) (string, error)
 }
 
 // manualStageWork is what a Manual planning stage does, as the NOW line
@@ -236,19 +238,19 @@ func manualStageWork(stage string) string {
 // conflict); the answer says how to cancel the running one. The returned
 // context ends when the owner stops the stage (stopManualStage). release
 // ends the mark.
-func (w *Workspace) beginManualStage(ctx context.Context, stage string) (context.Context, func(), string) {
+func (w *Workspace) beginManualStage(ctx context.Context, stage string, resume func(context.Context) (string, error)) (context.Context, func(), string) {
 	ctx, cancel := context.WithCancel(ctx)
-	mark := &manualStageMark{stage: stage, since: time.Now(), cancel: cancel}
+	mark := &manualStageMark{stage: stage, since: time.Now(), cancel: cancel, done: make(chan struct{}), resume: resume}
 	if !w.manualStage.CompareAndSwap(nil, mark) {
 		cancel()
 		busy := "a Manual step"
 		if cur := w.manualStage.Load(); cur != nil {
 			busy = manualStageWork(cur.stage)
 		}
-		next := "Type /marshal stop on the Board to cancel it, or wait for it to finish."
+		next := "Use Stop on the Board or wait for it to finish."
 		switch sourceOfContext(ctx) {
 		case commandSourceWeb:
-			next = "Wait for it to finish before starting another planning request."
+			next = "Use Stop on the Web Board or wait for it to finish."
 		case commandSourceChat:
 			next = "Say \"stop planning\" here to cancel it, or wait for it to finish."
 		}
@@ -258,6 +260,7 @@ func (w *Workspace) beginManualStage(ctx context.Context, stage string) (context
 	return ctx, func() {
 		cancel()
 		w.manualStage.CompareAndSwap(mark, nil)
+		close(mark.done)
 		w.requestRepaint()
 	}, ""
 }

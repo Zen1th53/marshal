@@ -96,7 +96,7 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 	}
 	// Commands deliberately hidden from help and completion because their
 	// subsystem is not available in this build; dispatch still answers them.
-	hidden := map[string]bool{"/blind": true, "/ultra": true}
+	hidden := map[string]bool{"/blind": true}
 	for c := range dispatch {
 		switch c {
 		case "/tasks", "/approvals", "/sessions":
@@ -104,9 +104,6 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 			continue
 		}
 		if hidden[c] {
-			if c == "/ultra" {
-				continue // Covered by TestRetiredUltraCommandsReturnOneLine.
-			}
 			if out, _ := w.cmd.Handle(context.Background(), c); !strings.Contains(out, "not available") {
 				t.Errorf("hidden command does not say it is unavailable: %s: %q", c, out)
 			}
@@ -258,7 +255,7 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 	useCodexByDefault(t, project)
 	t.Setenv("HTTPS_PROXY", "http://[invalid")
 	s := startFrozenTUIInProject(t, 50, 140, bin, project, "tui")
-	for _, c := range []struct{ line, want string }{{"/help all", "MARSHAL Terminal Workspace Commands:"}, {"/memory peers", "SHARED CHANNEL"}, {"/ultra status", retiredUltraNote}, {"/marshal status", "No Marshal"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
+	for _, c := range []struct{ line, want string }{{"/help all", "MARSHAL Terminal Workspace Commands:"}, {"/memory peers", "SHARED CHANNEL"}, {"/ultra status", `Unknown command "/ultra"`}, {"/marshal status", "No Marshal"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
 		s.sendLine(c.line)
 		s.mustSee(c.want)
 		if c.line == "/help all" {

@@ -1,0 +1,373 @@
+package tui
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/store"
+	"github.com/Zen1th53/marshal/internal/webboard"
+)
+
+// Manual steps said in the chat. Every action of the Web's Manual button row
+// (webManualCapabilities) can be asked for in a short plain sentence in the
+// Web chat box and in the terminal chat. A sentence names no new power: it is
+// matched to the very capability the button would be offered with now, so a
+// step the buttons do not offer is not done by words either.
+//
+//	Web       the capability becomes the button's own request (webManualCommand):
+//	          full binding, goal key and revision, the request journal, the
+//	          double-submit guard, the eligibility re-check in the background
+//	          job and the manual-architecture-ready receipt.
+//	Terminal  the capability is checked now, then the typed command the buttons
+//	          stand for runs on the command lane.
+//
+// Only whole, short sentences match, and only in Manual mode. Anything else
+// is the owner talking to the Marshal and goes there unchanged. merge, drop,
+// accept-unreviewed and the delivery need their task or the run named: a
+// pronoun alone never starts them. "Tell X: …" and "hand off to …" are not
+// sentences: the typed /msg, /say and /handoff are the aliases the Web chat
+// box folds in (webSlashChat).
+type manualSentence struct {
+	op      string // the button's op, e.g. "manual/build"
+	task    string // the task named
+	pronoun bool   // "it", "that", "the next one": the one task the buttons offer
+	text    string // the goal's words (manual/goal only)
+}
+
+const sentenceTarget = `(?P<target>it|that|this|the\s+task|the\s+next\s+(?:one|task)|(?:task\s+)?[A-Za-z0-9][A-Za-z0-9._-]*)`
+
+func sentenceRule(pattern string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)^(?:` + pattern + `)$`)
+}
+
+// sentenceRules are tried in order; the first whole match wins.
+var sentenceRules = []struct {
+	op string
+	re *regexp.Regexp
+}{
+	{"manual/tasks.import", sentenceRule(`import\s+(?:the\s+)?(?:published\s+|drafted\s+|bound\s+)?tasks(?:\s+draft)?`)},
+	{"manual/tasks", sentenceRule(`(?:make|prepare|generate|write|draft|create)\s+(?:the\s+)?tasks(?:\s+for\s+(?:it|this|the\s+goal))?`)},
+	{"manual/tasks", sentenceRule(`(?:break|split)\s+(?:it|this|the\s+goal|the\s+plan)\s+(?:in)?to\s+tasks`)},
+	{"manual/plan", sentenceRule(`plan(?:\s+(?:it|this|that)(?:\s+out)?|\s+the\s+goal)?`)},
+	{"manual/plan", sentenceRule(`(?:make|draft|write|prepare)\s+the\s+plan`)},
+	{"manual/plan", sentenceRule(`(?:draft|write|prepare|save)\s+(?:the\s+)?requirements(?:\s+and\s+design)?`)},
+	{"manual/architecture", sentenceRule(`(?:draw|draft|make|create|sketch|open|show|start|prepare|review)(?:\s+(?:me|up))?\s+(?:the|an?|our)\s+architecture(?:\s+(?:review|draft|proposal|diagram))?(?:\s+for\s+(?:it|this|the\s+goal))?`)},
+	{"manual/approve", sentenceRule(`approve\s+(?:the|this|that|my)\s+plan`)},
+	{"manual/use-plan", sentenceRule(`(?:use|bind)\s+(?:the\s+)?(?:approved\s+)?plan`)},
+	{"manual/build.skip-tests", sentenceRule(`build\s+` + sentenceTarget + `\s+without\s+(?:the\s+)?tests?`)},
+	{"manual/build", sentenceRule(`build\s+` + sentenceTarget)},
+	{"manual/review", sentenceRule(`review\s+` + sentenceTarget)},
+	{"manual/accept-unreviewed", sentenceRule(`accept\s+` + sentenceTarget + `\s+without\s+(?:a\s+)?review`)},
+	{"manual/merge", sentenceRule(`(?:merge|integrate)\s+` + sentenceTarget)},
+	{"manual/drop", sentenceRule(`drop\s+` + sentenceTarget)},
+	{"manual/check", sentenceRule(`(?:run|do|start)\s+the\s+final\s+check|final\s+check|(?:check|verify)\s+the\s+run`)},
+	{"manual/close", sentenceRule(`(?:deliver|close)\s+the\s+run|deliver\s+the\s+work`)},
+}
+
+var (
+	sentenceGoal    = regexp.MustCompile(`(?is)^(?:save|set|record)\s+(?:the|my|a)\s+goal\s*:\s*(.+)$`)
+	sentenceLead    = regexp.MustCompile(`(?i)^(?:please|ok|okay|now|so|then|and|just|go ahead and|can you|could you|would you|will you|let'?s|you can|i want you to)[, ]+`)
+	sentenceTrail   = regexp.MustCompile(`(?i)[, ]+(?:please|now|thanks|thank you)$`)
+	sentenceNotTask = map[string]bool{"plan": true, "goal": true, "run": true, "tasks": true, "architecture": true, "requirements": true,
+		"design": true, "code": true, "everything": true, "all": true, "again": true, "work": true, "now": true, "later": true,
+		"next": true, "first": true, "those": true, "these": true, "a": true, "an": true, "the": true, "my": true, "our": true}
+)
+
+// sentenceMax bounds a sentence: longer text is a message, not a step.
+const sentenceMax = 120
+
+// parseManualSentence reads text as one Manual step. ok is false for anything
+// that is not exactly such a sentence.
+func parseManualSentence(text string) (manualSentence, bool) {
+	text = strings.TrimSpace(text)
+	if text == "" || strings.HasPrefix(text, "/") {
+		return manualSentence{}, false
+	}
+	if m := sentenceGoal.FindStringSubmatch(text); m != nil {
+		if goal := strings.TrimSpace(m[1]); goal != "" && utf8.RuneCountInString(goal) <= webboard.SayMax {
+			return manualSentence{op: "manual/goal", text: goal}, true
+		}
+		return manualSentence{}, false
+	}
+	if utf8.RuneCountInString(text) > sentenceMax || strings.ContainsAny(text, "\n\r") {
+		return manualSentence{}, false
+	}
+	s := strings.Join(strings.Fields(text), " ")
+	for {
+		before := s
+		s = strings.TrimRight(s, ".!? ")
+		s = sentenceLead.ReplaceAllString(s, "")
+		s = sentenceTrail.ReplaceAllString(s, "")
+		if s == before {
+			break
+		}
+	}
+	for _, rule := range sentenceRules {
+		m := rule.re.FindStringSubmatch(s)
+		if m == nil {
+			continue
+		}
+		out := manualSentence{op: rule.op}
+		if i := rule.re.SubexpIndex("target"); i > 0 {
+			name := strings.Join(strings.Fields(m[i]), " ")
+			switch strings.ToLower(name) {
+			case "it", "that", "this", "the task", "the next one", "the next task":
+				out.pronoun = true
+			default:
+				if len(name) > 5 && strings.EqualFold(name[:5], "task ") {
+					name = strings.TrimSpace(name[5:])
+				}
+				if sentenceNotTask[strings.ToLower(name)] {
+					continue
+				}
+				out.task = name
+			}
+			if sentencePronounOnly(rule.op) && out.pronoun {
+				// A pronoun alone never integrates, drops or accepts work.
+				return manualSentence{}, false
+			}
+		}
+		return out, true
+	}
+	return manualSentence{}, false
+}
+
+// sentencePronounOnly is the steps that need their task named.
+func sentencePronounOnly(op string) bool {
+	switch op {
+	case "manual/merge", "manual/drop", "manual/accept-unreviewed":
+		return true
+	}
+	return false
+}
+
+// sentenceLabel says each step the way the button row does.
+var sentenceLabel = map[string]string{
+	"manual/goal": "save the goal", "manual/plan": "draft the requirements and design", "manual/architecture": "open the architecture review",
+	"manual/tasks": "prepare the tasks", "manual/tasks.import": "import the published tasks", "manual/approve": "approve the plan",
+	"manual/use-plan": "bind the approved plan", "manual/build": "build", "manual/build.skip-tests": "build without tests",
+	"manual/review": "review", "manual/accept-unreviewed": "accept without review", "manual/merge": "integrate", "manual/drop": "drop",
+	"manual/check": "run the final check", "manual/close": "deliver the run",
+}
+
+func sentenceTaskOp(op string) bool {
+	switch op {
+	case "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/drop":
+		return true
+	}
+	return false
+}
+
+// manualSentenceKnownTask is whether the current Manual run has a task so named.
+func (w *Workspace) manualSentenceKnownTask(ctx context.Context, task string) bool {
+	if w.runtime == nil || w.store == nil {
+		return false
+	}
+	m := w.marshalSession()
+	m.mu.Lock()
+	runID := m.runID
+	m.mu.Unlock()
+	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), runID)
+	if err != nil {
+		return false
+	}
+	for _, t := range record.Value.Tasks {
+		if strings.EqualFold(t.PlanTaskID, task) {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveManualSentence matches s to the capability the buttons offer now.
+// handled is false when the words do not name a step the run has (an unknown
+// task name), so they go on to the Marshal as a message. A refusal names why
+// nothing was started, in the button row's own terms.
+func (w *Workspace) resolveManualSentence(ctx context.Context, s manualSentence) (c webboard.SettingCapability, refusal string, handled bool) {
+	if w.runtime == nil || w.store == nil {
+		return c, "", false
+	}
+	if manual, err := w.manualMode(ctx); err != nil || !manual {
+		return c, "", false
+	}
+	var candidates []webboard.SettingCapability
+	for _, have := range w.webManualCapabilities(ctx) {
+		if have.Op == s.op {
+			candidates = append(candidates, have)
+		}
+	}
+	label := sentenceLabel[s.op]
+	if !sentenceTaskOp(s.op) {
+		if len(candidates) == 0 {
+			return c, "Not now: the Board offers “" + label + "” only when the goal, plan and run allow it.", true
+		}
+		return candidates[0], "", true
+	}
+	if s.pronoun {
+		switch len(candidates) {
+		case 0:
+			return c, "Not now: no task is ready to " + label + ".", true
+		case 1:
+			return candidates[0], "", true
+		}
+		var ids []string
+		for _, have := range candidates {
+			ids = append(ids, have.TaskID)
+		}
+		return c, "More than one task is ready to " + label + ": " + strings.Join(ids, ", ") + ". Say which one, for example “" + label + " " + ids[0] + "”.", true
+	}
+	for _, have := range candidates {
+		if strings.EqualFold(have.TaskID, s.task) {
+			return have, "", true
+		}
+	}
+	if !w.manualSentenceKnownTask(ctx, s.task) {
+		return c, "", false
+	}
+	return c, "Not now: " + s.task + " cannot " + label + " at this point of the run. The Work page shows what each task allows.", true
+}
+
+// sentenceCommandLine is the typed command the capability's button stands for.
+func sentenceCommandLine(c webboard.SettingCapability, s manualSentence) string {
+	switch c.Op {
+	case "manual/goal":
+		return "/goal " + s.text
+	case "manual/plan":
+		return "/marshal plan"
+	case "manual/architecture":
+		return "/marshal architecture"
+	case "manual/tasks":
+		return "/marshal tasks"
+	case "manual/tasks.import":
+		return "/marshal tasks import"
+	case "manual/approve":
+		return "/marshal approve"
+	case "manual/use-plan":
+		return "/marshal use-plan"
+	case "manual/build.skip-tests":
+		return "/marshal build " + c.TaskID + " --skip-tests"
+	case "manual/build", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/drop":
+		return "/marshal " + strings.TrimPrefix(c.Op, "manual/") + " " + c.TaskID
+	case "manual/check", "manual/close":
+		return "/marshal " + strings.TrimPrefix(c.Op, "manual/")
+	}
+	return ""
+}
+
+// terminalSentence runs a Manual sentence typed in the terminal chat. handled
+// is false when text is not one, and then goes on as a message. The reply is
+// the refusal to show when nothing was started.
+func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply string, handled bool) {
+	s, ok := parseManualSentence(text)
+	if !ok {
+		return "", false
+	}
+	c, refusal, handled := w.resolveManualSentence(ctx, s)
+	if !handled {
+		return "", false
+	}
+	if refusal != "" {
+		return refusal, true
+	}
+	line := sentenceCommandLine(c, s)
+	if line == "" {
+		return "Not now: that step has no command.", true
+	}
+	w.runCommand(context.WithValue(ctx, chatTypedKey{}, true), line)
+	return "", true
+}
+
+// webSentence runs a Manual sentence typed in the Web chat box through the
+// same request wrapper the buttons use (webManualCommand): the capability's
+// full binding and goal key and revision, the request journal and its
+// receipt, the double-submit guard and the eligibility re-check inside the
+// background job. request is the journal id of the started step, which the
+// page follows to its receipt (for the architecture, the
+// manual-architecture-ready one that opens the review). handled is false when
+// text is not a Manual sentence.
+func (w *Workspace) webSentence(text string) (res webboard.Result, request string, handled bool) {
+	s, ok := parseManualSentence(text)
+	if !ok {
+		return res, "", false
+	}
+	ctx := w.workers.context()
+	c, refusal, handled := w.resolveManualSentence(ctx, s)
+	if !handled {
+		return res, "", false
+	}
+	if refusal != "" {
+		return refused(refusal), "", true
+	}
+	payload := webboard.SettingPayload{}
+	if c.Op == "manual/goal" {
+		payload.Text = s.text
+	}
+	raw, _ := json.Marshal(payload)
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return refused("The Manual request could not be recorded, so nothing was started."), "", true
+	}
+	w.mu.RLock()
+	project, epoch := w.settingsProjectLocked(), webboard.SettingsEpoch(w.webSettingsFenceLocked())
+	w.mu.RUnlock()
+	i := store.WebIntent{ProjectID: project, ProjectEpoch: epoch, Owner: "owner", Session: "browser", RequestID: hex.EncodeToString(id[:]),
+		Digest: webBindingHash(c.AttemptID, string(raw)), TargetKind: c.Target.Kind, Op: c.Op, Key: c.Target.ID, Value: string(raw),
+		Revision: c.Revision, RunID: c.RunID, AttemptID: c.AttemptID}
+	if _, err := w.store.AdmitWebSetting(ctx, i); err != nil {
+		if errors.Is(err, model.ErrConflict) {
+			return refused("That step is already waiting for its answer. Wait for it before asking again."), "", true
+		}
+		return refused("The Manual request could not be recorded, so nothing was started."), "", true
+	}
+	execute, result := w.webManualCommand(i, payload)
+	if execute == nil {
+		_, _ = w.store.RefuseWebSetting(context.WithoutCancel(ctx), i, "writer_refused")
+		return result, "", true
+	}
+	if started := execute(); started.Status == "refused" {
+		return started, "", true
+	}
+	what := sentenceWhat(c)
+	return webboard.Result{Status: "done", Text: "Started: " + what + ". Its answer appears in the Activity and on the Board.", Request: i.RequestID}, i.RequestID, true
+}
+
+// sentenceWhat is the step in the owner's words, with its task.
+func sentenceWhat(c webboard.SettingCapability) string {
+	what := sentenceLabel[c.Op]
+	if c.TaskID != "" {
+		what += " " + c.TaskID
+	}
+	return what
+}
+
+// webSlashChat is whether the first word of a chat line is a command the Web
+// chat box folds in as an alias of the typed one: the goal and budget commands
+// and the team's /say, /msg and /handoff.
+func webSlashChat(text string) bool {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return false
+	}
+	switch strings.ToLower(fields[0]) {
+	case "/goal", "/budget", "/msg", "/say", "/handoff":
+		return true
+	}
+	return false
+}
+
+// webChatCommand runs such a line as the typed command, under the local owner.
+func (w *Workspace) webChatCommand(text string) webboard.Result {
+	out, err := w.cmd.Handle(w.workers.context(), text)
+	if err != nil {
+		return refusedErr(err)
+	}
+	w.requestRepaint()
+	return webboard.Result{Status: "done", Text: out}
+}

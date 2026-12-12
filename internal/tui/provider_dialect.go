@@ -125,7 +125,7 @@ func qualifyProviderCompletions(ctx context.Context, c *CompletionContext, termi
 			}
 		}
 		if provider == "codex" {
-			for alias, op := range map[string]string{"/mcp": "mcp", "/plugin": "plugin", "/plugins": "plugin", "/fork": "fork", "/review": "review", "/apply": "apply", "/search": "search", "/sandbox": "sandbox"} {
+			for alias, op := range map[string]string{"/mcp": "mcp", "/plugin": "plugin", "/plugins": "plugin", "/fork": "fork", "/review": "review", "/apply": "apply", "/search": "search"} {
 				cap := d.WrapperOperation(op, terminal)
 				c.Descriptions[alias] = cap.Label()
 				if op == "mcp" || op == "plugin" {
@@ -158,7 +158,7 @@ func (h *CommandHandler) qualifiedHelp(ctx context.Context, original string) str
 	}
 	terminal := h.ws.terminal != nil && h.ws.terminal.IsTerminal()
 	lines := strings.Split(original, "\n")
-	aliases := map[string]string{"/mcp": "mcp", "/plugin": "plugin", "/plugins": "plugin", "/fork": "fork", "/review": "review", "/apply": "apply", "/search": "search", "/sandbox": "sandbox"}
+	aliases := map[string]string{"/mcp": "mcp", "/plugin": "plugin", "/plugins": "plugin", "/fork": "fork", "/review": "review", "/apply": "apply", "/search": "search"}
 	for i, line := range lines {
 		words := strings.Fields(line)
 		if len(words) == 0 {

@@ -23,14 +23,17 @@ import (
 	"time"
 )
 
-// CommandPermission accepts decisions only from the authenticated local control
-// surface. Evidence must commit before a grant becomes usable.
 // MarshalToolPermissionKind is a tool call the Marshal model asked to run in
 // the Board's native chat (TUI3-0013). Deciding it records only the
 // PERMISSION_DECIDED audit; the answer goes back to the provider through the
 // chat transport.
 const MarshalToolPermissionKind = "marshal-tool"
 
+// OwnerTypedReadSource identifies a direct read decision from the local slash command.
+const OwnerTypedReadSource = "operator command"
+
+// CommandPermission accepts decisions only from the authenticated local control
+// surface. Evidence must commit before a grant becomes usable.
 func (r *Runtime) CommandPermission(ctx context.Context, req permission.Request, allow bool, source string) error {
 	p, ok := auth.LocalFromContext(ctx)
 	if r == nil || r.store == nil || !ok || ctx.Value(localControlKey{}) != r || p.ProjectID() != r.ProjectIdentity() {
@@ -41,6 +44,28 @@ func (r *Runtime) CommandPermission(ctx context.Context, req permission.Request,
 	}
 	if req.Kind == "read" && !filepath.IsAbs(req.Object) {
 		return model.ErrInvalid
+	}
+	var readTarget string
+	var readOnce, ownerCredentialGrant bool
+	if req.Kind == "read" {
+		resolved, resolveErr := filepath.EvalSymlinks(req.Object)
+		readTarget = resolved
+		if readTarget == "" {
+			readTarget = filepath.Clean(req.Object)
+		}
+		protected := credentialReadPath(req.Object, resolved)
+		ownerTyped := source == OwnerTypedReadSource && req.ReadOncePath == "" &&
+			req.ProposalID == "" && req.SourceLaunch == "" && req.Who == "operator"
+		if protected && ownerTyped {
+			ownerCredentialGrant = allow
+		} else if req.ReadOncePath != "" || protected {
+			if allow && (source == "marshal" || req.ReadOncePath == "" ||
+				req.ReadOnceExpired(time.Now()) || resolveErr != nil || req.ReadOncePath != resolved) {
+				return authz.ErrDenied
+			}
+			req.Scope = "one read, read-only"
+			readOnce = true
+		}
 	}
 	if req.Kind != "read" && req.Kind != "memory" && req.Kind != "network" && req.Kind != "credential" && req.Kind != "credential-bound" && req.Kind != "marshal-command" && req.Kind != MarshalToolPermissionKind && req.Kind != permission.OwnerDeliveryKind && !privateProjectContractKind(req) {
 		return model.ErrInvalid
@@ -128,16 +153,22 @@ func (r *Runtime) CommandPermission(ctx context.Context, req permission.Request,
 		}
 		r.egressMu.Unlock()
 	}
-	if req.Kind == "read" {
-		if !filepath.IsAbs(req.Object) {
-			return model.ErrInvalid
+	if readOnce {
+		if allow {
+			r.ownerReadsOnce.Store(readTarget, true)
+		} else {
+			r.ownerReadsOnce.Delete(readTarget)
 		}
-		grant := filepath.Clean(req.Object)
-		if resolved, err := filepath.EvalSymlinks(grant); err == nil {
-			grant = resolved
-		}
-		if err := r.store.SetOperatorReadGrant(ctx, r.ProjectIdentity(), grant, allow); err != nil {
+	} else if ownerCredentialGrant {
+		if err := r.store.SetOwnerCredentialReadGrant(ctx, r.ProjectIdentity(), readTarget); err != nil {
 			return err
+		}
+	} else if req.Kind == "read" {
+		if err := r.store.SetOperatorReadGrant(ctx, r.ProjectIdentity(), readTarget, allow); err != nil {
+			return err
+		}
+		if !allow {
+			r.ownerReadsOnce.Delete(readTarget)
 		}
 	}
 	if req.Kind == "memory" && allow {
@@ -199,7 +230,7 @@ func (r *Runtime) CommandPermission(ctx context.Context, req permission.Request,
 	return nil
 }
 func (r *Runtime) HasReadGrant(path string) bool {
-	if r == nil || r.store == nil {
+	if r == nil {
 		return false
 	}
 	// Resolve the requested object at each read, rejecting symlink escapes.
@@ -207,6 +238,14 @@ func (r *Runtime) HasReadGrant(path string) bool {
 	if err != nil {
 		return false
 	}
+	return r.hasResolvedReadGrant(path, resolved)
+}
+
+func (r *Runtime) hasResolvedReadGrant(path, resolved string) bool {
+	if r.store == nil {
+		return false
+	}
+	protected := credentialReadPath(path, resolved)
 	grants, err := r.store.ListOperatorReadGrants(context.Background(), r.ProjectIdentity())
 	if err != nil {
 		return false
@@ -214,8 +253,11 @@ func (r *Runtime) HasReadGrant(path string) bool {
 	// The most specific decision wins, including a denial below an allowed root.
 	allowed, specificity := false, -1
 	for _, grant := range grants {
-		rel, err := filepath.Rel(grant.Folder, resolved)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		// Older grants and Marshal decisions carry no explicit credential authority.
+		if protected && grant.Allowed && !grant.OwnerCredential {
+			continue
+		}
+		if !readPathWithin(grant.Folder, resolved) {
 			continue
 		}
 		if len(grant.Folder) > specificity {
@@ -225,7 +267,7 @@ func (r *Runtime) HasReadGrant(path string) bool {
 	if specificity < 0 {
 		// No recorded decision covers the path. Community denies; the private
 		// edition reads it and records the automatic decision once.
-		return r.buildUndecidedRead(resolved)
+		return !protected && r.buildUndecidedRead(resolved)
 	}
 	return allowed
 }
@@ -251,7 +293,11 @@ func (r *Runtime) CommandRevokeReadGrant(ctx context.Context, folder string) err
 	if err := r.store.AppendEvent(ctx, nil, model.Event{ID: id, Type: "PERMISSION_DECIDED", ProjectID: r.ProjectID(), Timestamp: time.Now().UTC(), Data: map[string]any{"kind": "read", "object": canonical, "allow": false, "action": "revoke", "actor": p.ID(), "source": "operator revoke", "runtime_instance": r.runtimeInstanceID}}); err != nil {
 		return err
 	}
-	return r.store.RevokeOperatorReadGrant(ctx, r.ProjectIdentity(), canonical)
+	if err := r.store.RevokeOperatorReadGrant(ctx, r.ProjectIdentity(), canonical); err != nil {
+		return err
+	}
+	r.ownerReadsOnce.Delete(canonical)
+	return nil
 }
 
 func (r *Runtime) OperatorReadGrants(ctx context.Context) ([]store.OperatorReadGrant, error) {
@@ -261,23 +307,55 @@ func (r *Runtime) OperatorReadGrants(ctx context.Context) ([]store.OperatorReadG
 	return r.store.ListOperatorReadGrants(ctx, r.ProjectIdentity())
 }
 func (r *Runtime) ReadGranted(ctx context.Context, path string) ([]byte, error) {
+	return r.readGranted(ctx, path, "")
+}
+
+func (r *Runtime) readGranted(ctx context.Context, path, approvedFolder string) ([]byte, error) {
+	if r == nil {
+		return nil, authz.ErrDenied
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !r.HasReadGrant(path) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
 		return nil, authz.ErrDenied
 	}
-	f, err := os.Open(path)
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return nil, authz.ErrDenied
+	}
+	approved := approvedFolder != "" && readPathWithin(approvedFolder, resolved)
+	if !approved && !r.hasResolvedReadGrant(path, resolved) {
+		if credentialReadPath(path, resolved) {
+			_, approved = r.ownerReadsOnce.LoadAndDelete(resolved)
+		}
+		if !approved {
+			return nil, authz.ErrDenied
+		}
+	}
+	// Open the resolved name and validate the opened object before reading it.
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(resolved)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	// On Linux check the opened object, not just a path that can be swapped.
-	openedPath := path
+	openedPath := resolved
 	if runtime.GOOS == "linux" {
 		openedPath = fmt.Sprintf("/proc/self/fd/%d", f.Fd())
 	}
-	if !r.HasReadGrant(openedPath) {
+	if current, err := f.Stat(); err != nil || !os.SameFile(info, current) {
+		return nil, authz.ErrDenied
+	}
+	if target, err := filepath.EvalSymlinks(openedPath); err != nil || target != resolved {
+		return nil, authz.ErrDenied
+	}
+	if !approved && !r.hasResolvedReadGrant(path, resolved) {
 		return nil, authz.ErrDenied
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 32<<20+1))
@@ -654,7 +732,7 @@ var errHistoryTooLarge = errors.New("history exceeds 32 MiB")
 // written) is skipped: it cannot be shown to belong to this project, so
 // nothing of it is proposed, and it no longer stops the whole read.
 func (r *Runtime) ReadContinuation(ctx context.Context, provider, folder string) ([]model.MemoryRecordV2, bool, error) {
-	if !r.HasReadGrant(folder) {
+	if r == nil {
 		return nil, false, authz.ErrDenied
 	}
 	records := []model.MemoryRecordV2{}
@@ -668,6 +746,18 @@ func (r *Runtime) ReadContinuation(ctx context.Context, provider, folder string)
 	default:
 		return nil, false, model.ErrInvalid
 	}
+	var approvedFolder string
+	if !r.HasReadGrant(folder) {
+		resolved, err := filepath.EvalSymlinks(folder)
+		if err != nil || !credentialReadPath(folder, resolved) {
+			return nil, false, authz.ErrDenied
+		}
+		if _, approved := r.ownerReadsOnce.LoadAndDelete(resolved); !approved {
+			return nil, false, authz.ErrDenied
+		}
+		approvedFolder = resolved
+		folder = resolved
+	}
 	err := filepath.WalkDir(folder, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -679,7 +769,7 @@ func (r *Runtime) ReadContinuation(ctx context.Context, provider, folder string)
 			return nil
 		}
 		if entry.IsDir() {
-			if !r.HasReadGrant(path) {
+			if !r.HasReadGrant(path) && (approvedFolder == "" || !readPathWithin(approvedFolder, path)) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -689,7 +779,7 @@ func (r *Runtime) ReadContinuation(ctx context.Context, provider, folder string)
 			if !strings.HasPrefix(rel, "memory"+string(os.PathSeparator)) {
 				return nil
 			}
-			raw, e := r.ReadGranted(ctx, path)
+			raw, e := r.readGranted(ctx, path, approvedFolder)
 			if e != nil {
 				return e
 			}
@@ -720,8 +810,8 @@ func (r *Runtime) ReadContinuation(ctx context.Context, provider, folder string)
 		if !strings.HasSuffix(path, ".jsonl") {
 			return nil
 		}
-		raw, err := r.ReadGranted(ctx, path)
-		if errors.Is(err, errHistoryTooLarge) {
+		raw, err := r.readGranted(ctx, path, approvedFolder)
+		if errors.Is(err, errHistoryTooLarge) || errors.Is(err, authz.ErrDenied) {
 			return nil
 		}
 		if err != nil {

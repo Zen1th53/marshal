@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/adapter"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -17,8 +15,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -27,6 +27,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/google/uuid"
@@ -40,21 +41,15 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal web copy                Copy a new one-use Web Board link to the clipboard (pbcopy on macOS)
   /marshal draft discard           Discard an unimported draft and reopen chat
   /marshal draft discard stored    Discard the current stored draft
-  /marshal <goal>                  In Auto, draft a plan for the goal; governed tasks need current Process 04 evidence
   /marshal use-plan                Run the current approved Process 04 plan through Process 05
-  /marshal approve-task <approval-id>  Approve a Process 05 task paused for your decision
   /marshal approve                 Review the exact plan scope, then approve eligible work
-  /marshal status                  Show the run, its tasks and what it is waiting for
   /marshal close                   Deliver the integrated result (moves the target branch)
-  /marshal amend <reason>          Ask the Marshal to amend the plan; major changes need re-approval
-  /marshal amend approve|deny      Approve or deny a major amended plan
+  /marshal amend approve|deny      Approve or deny a major amended plan (/goal <sentence> asks for one)
   /marshal accept <task>           Approve one task for user acceptance mode
   /marshal return <task> <reason>  Send a task awaiting your decision back to its worker
   /marshal retry <task> [fresh-session]  Retry a returned or escalated task (fresh session required for one provider)
   /marshal reassign <task> <provider> [model] [effort]  Reassign an escalated task to another worker, model or effort
   /marshal cancel <task>                 Cancel an escalated task
-  /marshal resume                  Continue a run that stopped or was interrupted
-  /marshal stop                    Stop the running run; its state is kept
   /marshal model [` + marshalProviderUsage + `]  Show model settings or switch the Marshal provider
   /marshal import <TASK-id> <check>  Review a finished CLI task through normal approval and merge
     Check is the raw text after TASK-id, with its quotes and spacing preserved.
@@ -85,7 +80,7 @@ type marshalSession struct {
 	nativeCancels []context.CancelFunc
 	// detached holds the cancels of default-edition Manual functions, which
 	// take no reservation (trackDetached): other orders and functions run
-	// beside them, and /marshal stop and shutdown still reach them.
+	// beside them, and Stop and shutdown still reach them.
 	detached map[string]context.CancelFunc
 	// marshalTurns counts the detached functions running on the Marshal's
 	// own model (marshalStepLocked).
@@ -296,7 +291,7 @@ func registeredMarshalCommands() []string {
 			names = append(names, fields[1])
 		}
 	}
-	for _, name := range []string{"help", "pause", "models", "deliver", "plan-show", "plan-approve", "plan-amend"} {
+	for _, name := range []string{"help", "models", "deliver", "plan-show", "plan-approve", "plan-amend"} {
 		names = append(names, name)
 	}
 	return names
@@ -304,15 +299,13 @@ func registeredMarshalCommands() []string {
 
 func marshalGuidance(sub string) string {
 	switch sub {
-	case "pause":
-		return "Use /pause all to pause new dispatch; /resume all to continue. Nothing was run."
 	case "models":
 		return "Use /models for available models; /marshal model <provider> changes the Marshal. Nothing was run."
 	case "deliver":
-		return "Use /marshal status to inspect delivery readiness, then /marshal close for the applicable delivery approval. Nothing was run."
+		return "Use /status to inspect delivery readiness, then /marshal close for the applicable delivery approval. Nothing was run."
 	}
 	if strings.HasPrefix(sub, "plan-") {
-		return "Use /marshal status to inspect the plan, /marshal approve to review approval, or /marshal amend <reason> to propose changes. Nothing was run."
+		return "Use /status to inspect the plan, /marshal approve to review approval, or /goal <sentence> to propose changes. Nothing was run."
 	}
 	return ""
 }
@@ -398,17 +391,21 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 			return guidance, nil
 		}
 	}
+	if len(args) > 0 {
+		switch strings.ToLower(args[0]) {
+		case "stop", "pause":
+			return h.controlWork(ctx, false, nil)
+		case "resume":
+			return h.controlWork(ctx, true, nil)
+		}
+	}
 	manual, err := w.manualMode(ctx)
 	if err != nil {
 		return "", err
 	}
 	usage := marshalUsage
 	if manual {
-		usage += "\n" + manualUsage()
-		if marshal.ManualSafeguardsOptional {
-			usage += "  /marshal build <task> --skip-tests   Build without running the task checks\n" +
-				"  /marshal accept-unreviewed <task>    Accept the hand-in without review\n" + manualEditUsage
-		}
+		usage += manualUsageExtras()
 	}
 	if len(args) == 0 {
 		status, err := w.marshalStatus(ctx)
@@ -441,7 +438,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		}
 	}
 	switch sub {
-	case "help", "status", "approve", "close", "stop", "resume":
+	case "help", "status", "approve", "close", "resume":
 		if len(args) != 1 {
 			return "", fmt.Errorf("usage: /marshal %s", sub)
 		}
@@ -484,10 +481,11 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		}
 		return w.marshalDiscardDraft()
 	case "help":
-		return usage, nil
+		// Alias of /help all.
+		return h.helpAll(ctx), nil
 	case "status":
-		status, err := w.marshalStatus(ctx)
-		return w.decorateMarshalStatus(ctx, status), err
+		// Alias of /status, which now carries the run's tasks and waits.
+		return h.handleStatus(ctx)
 	case "model":
 		if len(args) == 1 {
 			return h.renderModelSelections(ctx)
@@ -516,26 +514,6 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		return w.marshalCancel(ctx, args[1:])
 	case "close":
 		return w.marshalClose(ctx)
-	case "stop":
-		if reply, ok := w.stopManualStage(); ok {
-			return reply, nil
-		}
-		m := w.marshalSession()
-		m.mu.Lock()
-		runID := m.runID
-		m.mu.Unlock()
-		if runID != "" {
-			w.resetAutomaticRefusalSuppression(runID, "")
-		}
-		m.mu.Lock()
-		service := m.service
-		m.mu.Unlock()
-		if w.runtime != nil && service != nil && service.ActiveExecution(runID) != "" {
-			return w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "stop"})
-		}
-		return w.marshalStop(), nil
-	case "resume":
-		return w.marshalResume(ctx)
 	case "amend":
 		if len(args) == 2 && strings.EqualFold(args[1], "approve") {
 			return w.marshalAmendApprove(ctx)
@@ -549,7 +527,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 	default:
 		if len(args) == 1 {
 			if suggestion := marshalTypoSuggestion(sub); suggestion != "" {
-				return "Nothing was run. Did you mean /marshal " + suggestion + "?\n  Type a goal of more than one word to start planning, or /marshal help.", nil
+				return "Nothing was run. Did you mean /marshal " + suggestion + "?\n  Type /goal <sentence> to set a goal, or /help all.", nil
 			}
 		}
 		return w.marshalStart(ctx, strings.Join(args, " "))
@@ -653,7 +631,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		runAuthority.egress+
 		runAuthority.workerModes+
 		workerList+
-		"- The Ctrl+K / Space palette lists only: pause the run, resume the run, close the paused run without delivering, open the Board in the browser, check the setup again, quit. Name no other palette action to the owner. A run that stopped on its own is ended without delivery by /marshal close (or that palette entry); its merged work stays on its integration branch.\n"+
+		"- The Ctrl+K / Space palette offers Continue and the Ctrl+X Stop row. In the default edition it also lists close the paused run without delivering, Open the Board in the browser, and check the setup again. Name only actions present in the owner’s edition. A run that stopped on its own is ended without delivery by /marshal close (or that palette entry); its merged work stays on its integration branch.\n"+
 		"- Governed work also needs a matching canonical Process 04 route and assignment. The runtime checks the worker and route when it imports the draft. Wait for canonical plan acceptance before saying a task can run.\n"+
 		"- Give each task exactly one success criterion and executable checks that prove that criterion. Process 05 binds checks to that exact criterion.\n"+
 		runAuthority.settings+
@@ -1241,20 +1219,21 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 }
 
 // marshalRecommend chooses the Marshal provider when the project has no
-// default provider: the first installed CLI in the documented order of
-// app.MarshalProviders() (codex, claude, agy, then opencode where the edition
-// offers it), or codex when none is found. The choice is deterministic for a
-// given host; it never depends on usage history and never probes a provider
-// (probing Claude opens a billed session). The notes never name the chosen
-// provider: the person works with the Marshal, not with the model behind it.
+// default provider: the first installed CLI in plannerRank (claude, codex,
+// then the rest of app.MarshalProviders()), or claude when none is found. The
+// choice is deterministic for a given host; it never depends on usage history
+// and never probes a provider (probing Claude opens a billed session). The
+// notes never name the chosen provider: the person works with the Marshal, not
+// with the model behind it.
 func marshalRecommend(ctx context.Context) (string, string) {
 	installed := installedNeutralProviders(ctx)
-	for _, p := range app.MarshalProviders() {
+	order := plannerRank(app.MarshalProviders())
+	for _, p := range order {
 		if slices.Contains(installed, p) {
-			return p, "Marshal model selected automatically (first installed in the order " + strings.Join(app.MarshalProviders(), ", ") + ")."
+			return p, "Marshal model selected automatically (first installed in the order " + strings.Join(order, ", ") + ")."
 		}
 	}
-	return "codex", "Marshal model selected automatically (no supported CLI was found; the documented first choice is used)."
+	return "claude", "Marshal model selected automatically (no supported CLI was found; the documented first choice is used)."
 }
 
 // chooseMarshalProvider returns the project's default provider when it names
@@ -1333,11 +1312,11 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 // errMarshalBusy refuses a Marshal operation while another one runs.
 var errMarshalBusy = errors.New("a Marshal operation is already running")
 
-// errMarshalPausedByYou answers /marshal resume while the running step is
+// errMarshalPausedByYou answers continue while the running step is
 // the run waiting for the person's own pause (/pause); /resume lifts it.
-var errMarshalPausedByYou = errors.New("the run is paused by you: /resume lifts the pause and the run continues")
+var errMarshalPausedByYou = errors.New("the run is stopped: type continue to continue it")
 
-// resumeRefusal is why /marshal resume could not reserve the session. While
+// resumeRefusal is why continue could not reserve the session. While
 // the person's pause holds runID, the running step is the run waiting for
 // that pause, so the answer names /resume instead of a busy operation; the
 // reservation itself is unchanged.
@@ -1347,7 +1326,7 @@ func (m *marshalSession) resumeRefusal(runID string, err error) error {
 			Code:         marshal.RefusalCodePausedByOwner,
 			Blocker:      m.currentBlocker(),
 			Effects:      marshal.EffectsNone,
-			NextCommands: []string{"/resume"},
+			NextCommands: []string{"/continue"},
 			Message:      errMarshalPausedByYou.Error(),
 		}, errMarshalPausedByYou)
 	}
@@ -1392,9 +1371,8 @@ func (m *marshalSession) busyErrorLocked(_ string) error {
 		Code:    marshal.RefusalCodeBusy,
 		Blocker: m.currentBlockerLocked(),
 		Effects: marshal.EffectsNone,
-		// Wait, never stop: this refusal reaches the Marshal model too, and
-		// "/marshal stop" read as the next step stopped running work.
-		NextCommands: []string{"/marshal status"},
+		// The Marshal also reads this refusal. A Stop order would end the running step.
+		NextCommands: []string{"/status"},
 		Message:      errMarshalBusy.Error(),
 	}, errMarshalBusy)
 }
@@ -1516,7 +1494,7 @@ func (m *marshalSession) finishWithNativeTurn(cancel context.CancelFunc, nativeT
 }
 
 // trackDetached keeps a default-edition Manual function's cancel, which
-// holds no reservation, reachable by /marshal stop and shutdown until the
+// holds no reservation, reachable by Stop and shutdown until the
 // returned done is called. A function that runs on the Marshal's own model
 // (usesMarshal: a review or planning stage, not a build or merge) still counts
 // as a Marshal step, so a Marshal switch or chat restart waits for it and
@@ -1602,6 +1580,7 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 		// from its cache, so a publish per run step stays one indexed query.
 		if events, _, _, err := w.boardFeed.read(context.Background(), service.Store, runID); err == nil {
 			p.Board = w.projectBoard(p, events)
+			var unknownCost []string
 			p.Usage.Tokens.Known = true
 			p.Usage.Money.Known = true
 			for _, event := range events {
@@ -1618,9 +1597,25 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 					p.Usage.Money.Value += marshalNumber(d["money"])
 				} else {
 					p.Usage.Money.Known = false
+					if marshal.ManualSafeguardsOptional {
+						provider, _ := d["cost_provider"].(string)
+						if provider == "" {
+							for _, task := range p.Tasks {
+								if task.ID == event.TaskID {
+									provider = task.Worker
+									break
+								}
+							}
+						}
+						if provider != "" {
+							unknownCost = append(unknownCost, app.ProviderDisplayName(provider))
+						}
+					}
 				}
 				p.Usage.WallTime += time.Duration(marshalNumber(d["wall_ns"]))
 			}
+			slices.Sort(unknownCost)
+			p.UnknownCostProviders = slices.Compact(unknownCost)
 			if len(events) == 0 {
 				p.Usage.Tokens.Known = false
 				p.Usage.Money.Known = false
@@ -1770,7 +1765,7 @@ func (w *Workspace) marshalStart(ctx context.Context, goal string) (string, erro
 
 // marshalPlanNeedsGoal answers /marshal plan <text> (and /marshal <goal
 // text>) when there is no goal: planning works from a confirmed goal.
-const marshalPlanNeedsGoal = "There is no goal yet, so there is nothing to plan. Tell the Marshal in the chat what you want built (it writes the goal with you), or use /goal create <request>; planning starts once the goal is confirmed."
+const marshalPlanNeedsGoal = "There is no goal yet, so there is nothing to plan. Tell the Marshal in the chat what you want built (it writes the goal with you), or use /goal <sentence>; planning starts once the goal is confirmed."
 
 // marshalPlanningFailed publishes a planning failure on the run's panel. A
 // run started before any goal existed is not a failure to keep on Home: it
@@ -1956,6 +1951,10 @@ func (w *Workspace) marshalApproveProcess05Task(ctx context.Context, args []stri
 }
 
 func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, requestID string, requireDecisionWriter bool) (string, error) {
+	return w.decideProcess05Task(ctx, approvalID, requestID, requireDecisionWriter, true, nil)
+}
+
+func (w *Workspace) decideProcess05Task(ctx context.Context, approvalID, requestID string, requireDecisionWriter, allow bool, card *taskApprovalCard) (string, error) {
 	_, service, runID, _, err := w.marshalActive(ctx)
 	if err != nil {
 		return "", err
@@ -1963,6 +1962,13 @@ func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, reques
 	run, err := service.Snapshot(ctx, runID)
 	if err != nil {
 		return "", err
+	}
+	if card != nil {
+		if card.run != runID || !slices.ContainsFunc(run.Tasks, func(task marshal.Task) bool {
+			return task.PlanTaskID == card.task && app.TaskCommandDigest(task) == card.attempt
+		}) {
+			return "", errors.New("the task attempt changed")
+		}
 	}
 	if w.runtime == nil {
 		return "", errors.New("Process 05 runtime is unavailable")
@@ -1986,6 +1992,13 @@ func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, reques
 				if resolveErr != nil {
 					return "", resolveErr
 				}
+				if card != nil && (!record.Pending || record.Digest != card.digest) {
+					return "", errors.New("the selected approval changed")
+				}
+				reason := "approved in Marshal TUI"
+				if card != nil {
+					reason = "owner decision from the From you card"
+				}
 				if _, decErr := authority.submitApprovalDecision(authority.localControl.Context(ctx), app.ApprovalDecision{
 					Envelope: app.CommandEnvelope{
 						ProjectID:       authority.runtime.ProjectIdentity(),
@@ -1995,13 +2008,21 @@ func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, reques
 						IdempotencyKey:  requestID,
 					},
 					Digest:  record.Digest,
-					Approve: true,
-					Reason:  "approved in Marshal TUI",
+					Approve: allow,
+					Reason:  reason,
 				}); decErr != nil {
 					return "", decErr
 				}
 				w.deliverApprovalNotices(context.WithoutCancel(ctx), runID)
-				return "Task approved. The run continues when you run /marshal resume.", nil
+				if card != nil {
+					if panel := w.marshalPanel(); panel != nil && panel.RunID == runID {
+						w.refreshBoardWaits(service, panel)
+					}
+					if !allow {
+						return "Task approval declined.", nil
+					}
+				}
+				return "Task approved. Type continue or click Continue on the Web Board.", nil
 			}
 		}
 	}
@@ -2012,7 +2033,7 @@ func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, reques
 		return "", err
 	}
 	w.deliverApprovalNotices(context.WithoutCancel(ctx), runID)
-	return "Task approved. The run continues when you press Enter on the Board's inbox.", nil
+	return "Task approved. Use Continue on the Board.", nil
 }
 
 func marshalProcess05ApprovalBound(run marshal.Run, p05 execution.ExecutionRun, projectID, approvalID string) bool {
@@ -2213,7 +2234,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 		}
 		if !app.OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
 			_ = w.queueMarshalRunProposal(marshalProposal{action: "deliver"})
-			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "approved · confirm automatic delivery, or /marshal resume for manual close"))
+			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "approved · confirm automatic delivery, or continue for manual close"))
 			return
 		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "approved · running"))
@@ -2221,7 +2242,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 	})
 	if already {
 		if !app.OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
-			return "Plan already approved; confirm automatic delivery, or /marshal resume for manual close.", nil
+			return "Plan already approved; confirm automatic delivery, or continue for manual close.", nil
 		}
 		return "Plan already approved; starting queued tasks. The panel will show the result.", nil
 	}
@@ -2298,13 +2319,33 @@ func (w *Workspace) deliverApprovalNotices(ctx context.Context, runID string) {
 	if root == "" {
 		return
 	}
+	// Each notice is one Activity line, written only once the Marshal's inbox
+	// holds its full text. A replay (no run id: the chat was closed when they
+	// were recorded) folds the lines it wrote into one.
+	replay := runID == ""
+	var replayed []string
+	activity := func(entry store.NoticeOutboxEntry, rendered string) {
+		line := noticeActivityLine(entry, rendered)
+		if line == "" {
+			return
+		}
+		if replay {
+			replayed = append(replayed, line)
+			return
+		}
+		w.RecordActivity(line)
+	}
 	_, deliveryErr := w.runtime.DeliverPendingNotices(ctx, "marshal-chat", runID, func(entry store.NoticeOutboxEntry, rendered string) error {
 		view, err := openMarshalInbox(root)
 		if err != nil {
 			return err
 		}
 		if entry.Category == app.RunNoticeCategory || entry.Category == app.TaskNoticeCategory {
-			return view.writeNotice(entry.EventID, runNoticeText(entry, rendered))
+			if err := view.writeNotice(entry.EventID, runNoticeText(entry, rendered)); err != nil {
+				return err
+			}
+			activity(entry, rendered)
+			return nil
 		}
 		if entry.Category == app.LimitNoticeCategory {
 			if err := view.writeNotice(entry.EventID, limitNoticeText(entry, rendered)); err != nil {
@@ -2317,8 +2358,17 @@ func (w *Workspace) deliverApprovalNotices(ctx context.Context, runID string) {
 		if entry.Command != "" {
 			header += fmt.Sprintf("Command: `%s` (authority: %s, destination: %s)\n", entry.Command, entry.Authority, entry.Destination)
 		}
-		return view.writeNotice(entry.EventID, header+"\n")
+		if err := view.writeNotice(entry.EventID, header+"\n"); err != nil {
+			return err
+		}
+		activity(entry, rendered)
+		return nil
 	})
+	if len(replayed) == 1 {
+		w.RecordActivity(replayed[0])
+	} else if len(replayed) > 1 {
+		w.RecordActivity(fmt.Sprintf("%d notices were waiting for the Marshal and are in its inbox; latest: %s", len(replayed), replayed[len(replayed)-1]))
+	}
 	if deliveryErr != nil {
 		w.logTUIError("approval notice delivery", deliveryErr)
 	}
@@ -2337,6 +2387,20 @@ func runNoticeText(entry store.NoticeOutboxEntry, rendered string) string {
 }
 func limitNoticeText(entry store.NoticeOutboxEntry, rendered string) string {
 	return app.MarshalNoticeText(entry, rendered)
+}
+
+// noticeActivityLine is the one Activity line a run or approval outbox notice
+// becomes: what happened, in the notice's own first words. "" when it has none.
+func noticeActivityLine(entry store.NoticeOutboxEntry, rendered string) string {
+	what := "Approval " + entry.Transition
+	if entry.Category == app.RunNoticeCategory || entry.Category == app.TaskNoticeCategory {
+		what = "Run " + entry.Transition
+	}
+	body := chattransport.OneLine(strings.TrimSpace(rendered), 160)
+	if body == "" {
+		return ""
+	}
+	return strings.TrimSpace(what) + ": " + body
 }
 
 // limitNoticeActivityLine is the single Activity line shown on the Boards for
@@ -2441,13 +2505,13 @@ func marshalCancelSource(ctx context.Context) string {
 func marshalCancelNote(cause string) string {
 	switch cause {
 	case marshalStopByOwner:
-		return knownStopPrefix + "You stopped the run; its state is kept." + knownStopGap + "Press Enter to resume."
+		return knownStopPrefix + "You stopped the run. Its state is kept." + knownStopGap + "Type continue or use Continue on the Web Board."
 	case marshalStopShutdown:
-		return knownStopPrefix + "MARSHAL was interrupted by its own shutdown while the run was working; its state is kept." + knownStopGap + "Press Enter to resume."
+		return knownStopPrefix + "MARSHAL was interrupted by its own shutdown while the run was working. Its state is kept." + knownStopGap + "Type continue or use Continue on the Web Board."
 	case marshalStopForClose:
 		return "Closing the run without delivering."
 	}
-	return knownStopPrefix + "MARSHAL was interrupted while the run was working and the source of the cancellation is unknown; its state is kept." + knownStopGap + "Press Enter to resume."
+	return knownStopPrefix + "MARSHAL was interrupted while the run was working and the source of the cancellation is unknown. Its state is kept." + knownStopGap + "Type continue or use Continue on the Web Board."
 }
 
 // marshalExecuteOutcome is the panel note after Execute returns, and whether
@@ -2659,7 +2723,7 @@ func (w *Workspace) marshalStopFor(cause string) string {
 		}
 		_, err := w.executionClient.Submit(context.Background(), control.Command{RequestID: uuid.NewString(), IdempotencyKey: uuid.NewString(), TargetID: id, Operation: control.MarshalStop{}})
 		if err != nil {
-			return "Marshal stop was NOT performed: " + err.Error()
+			return "Could not stop: " + err.Error()
 		}
 		return "Stopping the Marshal operation. Its state is kept."
 	}
@@ -2696,7 +2760,30 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var safety *marshal.Pause
+	if marshal.ManualSafeguardsOptional {
+		if run, readErr := service.Snapshot(ctx, runID); readErr == nil && run.Pause.SafetyDecision() {
+			safety = run.Pause
+			if isAutomaticProposalContext(ctx) {
+				return "", errors.New("The run is waiting for the owner's safety decision.")
+			}
+			if w.runtime != nil {
+				ctx, err = w.manualOwner(ctx)
+				if err != nil {
+					return "", err
+				}
+			}
+		}
+	}
 	if id := service.ActiveExecution(runID); id != "" {
+		if safety != nil && safety.Code == marshal.CodeWallTime {
+			run, err := service.Resume(ctx, runID)
+			if err != nil {
+				return "", err
+			}
+			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "continuing"))
+			return "Continuing the goal.", nil
+		}
 		return "Run execution " + id + " is already active.", nil
 	}
 	m.mu.Lock()
@@ -2765,7 +2852,7 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 
 func (w *Workspace) marshalAmend(ctx context.Context, reason string) (string, error) {
 	if strings.TrimSpace(reason) == "" {
-		return "", errors.New("usage: /marshal amend <reason>")
+		return "", errors.New("usage: /goal <sentence>")
 	}
 	if w.executionClient != nil {
 		m := w.marshalSession()
@@ -2955,7 +3042,7 @@ func (w *Workspace) marshalAccept(ctx context.Context, args []string) (string, e
 	if err != nil {
 		return "", err
 	}
-	return "Approved result " + purpose + " once; /marshal resume to continue.", nil
+	return "Approved result " + purpose + " once. Open the run’s recovery card to continue.", nil
 }
 
 // taskFilesOf is the file list of a task as stored, nil when unreadable.
@@ -3035,7 +3122,7 @@ func (w *Workspace) marshalReturn(ctx context.Context, args []string) (string, e
 	if run, loadErr := service.Snapshot(ctx, runID); loadErr == nil {
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "task "+task+" returned by you"))
 	}
-	return fmt.Sprintf("Task %s returned (%s); /marshal resume to continue.", task, verdict), nil
+	return fmt.Sprintf("Task %s returned (%s). Open the run’s recovery card to continue.", task, verdict), nil
 }
 
 func (w *Workspace) marshalRetry(ctx context.Context, args []string) (string, error) {
@@ -3149,7 +3236,7 @@ func (w *Workspace) marshalCancel(ctx context.Context, args []string) (string, e
 	if run, loadErr := service.Snapshot(ctx, runID); loadErr == nil {
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "task "+task+" cancelled"))
 	}
-	return fmt.Sprintf("Task %s cancelled; /marshal resume to continue.", task), nil
+	return fmt.Sprintf("Task %s cancelled. Open the run’s recovery card to continue.", task), nil
 }
 
 // marshalSettings shows or changes the project's Marshal settings.
@@ -3161,12 +3248,6 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 	// A failover order is a list and may be written as several words
 	// ("claude -> codex" or "claude codex").
 	args = joinFailoverArgs(args)
-	if len(args) > 0 {
-		switch settingscatalog.Canonical(args[0]) {
-		case "ultra-concurrency", "ultra-execution":
-			return retiredUltraNote, nil
-		}
-	}
 	if len(args) > 2 {
 		return "", errors.New("usage: /marshal settings <key> <value>")
 	}
@@ -3222,6 +3303,13 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return formatSettingsView(view.Rows, view.Changes), nil
 	}
 	key := settingscatalog.Canonical(args[0])
+	if marshal.ManualSafeguardsOptional && isAutomaticProposalContext(ctx) {
+		switch key {
+		case "goal-wall-time-seconds", "fresh-session-retry-limit", "verification-timeout-seconds",
+			"task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds", "infra-retry-limit":
+			return "", errors.New("Only the owner can change safety limits.")
+		}
+	}
 	if firstChoice && record.Revision != 0 {
 		return "", errors.New("work mode is already set")
 	}
@@ -3260,6 +3348,10 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 	}
 	if key == settingscatalog.WorkerTestCommandKey {
 		return fmt.Sprintf("%s set to %s. It applies to the next Manual build.", key, marshal.DisplayWorkerTestCommand(next.WorkerTestCommand)), nil
+	}
+	switch key {
+	case "goal-wall-time-seconds", "fresh-session-retry-limit", "verification-timeout-seconds":
+		return fmt.Sprintf("%s set to %s. It applies at the next safety check.", key, settingscatalog.Effective(next, key)), nil
 	}
 	if !proposed && w.settingAppliesToCurrentManualBuild(ctx, key) {
 		return fmt.Sprintf("%s set to %s. It applies to the next build of the current Manual run.", key, settingscatalog.Effective(next, key)), nil
@@ -3390,7 +3482,7 @@ func (w *Workspace) marshalImport(ctx context.Context, args []string) (string, e
 	m.approvals = nil
 	m.mu.Unlock()
 	w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "imported result drafted · /marshal approve to check and review"))
-	return "Imported " + args[0] + " for review. Inspect /marshal status; /marshal approve runs its check and review. Follow /marshal status for the next approval; /marshal close delivers the verified result.", nil
+	return "Imported " + args[0] + " for review. Inspect /status; /marshal approve runs its check and review. Follow /status for the next approval; /marshal close delivers the verified result.", nil
 }
 
 // joinFailoverArgs folds a multi-word failover order into one value.
@@ -3478,7 +3570,7 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 		case "reassign":
 			return fmt.Sprintf("Task %s will run on %s; the run continues when you resume it.", input.TaskID, input.Worker), nil
 		case "cancel":
-			return fmt.Sprintf("Task %s cancelled; /marshal resume to continue.", input.TaskID), nil
+			return fmt.Sprintf("Task %s cancelled. Open the run’s recovery card to continue.", input.TaskID), nil
 		}
 	}
 	return fmt.Sprintf("Your command was %s (%s).", receipt.State, receipt.ID), nil
@@ -3545,14 +3637,14 @@ func recoveredRunContinues(run marshal.Run) bool {
 }
 
 // continueRecoveredRun takes such a run on again by itself, exactly as the
-// owner's /marshal resume would, and says so in Activity. A resume that
+// owner's continue would, and says so in Activity. A resume that
 // cannot go through reports its reason on the Board through the usual
 // resume-failure path, where y continues.
 func (w *Workspace) continueRecoveredRun(ctx context.Context, runID string, run marshal.Run) bool {
 	return w.continueRecovered(ctx, runID, run)
 }
 
-// marshalNothingToStop answers /marshal stop when nothing runs. It says what
+// marshalNothingToStop answers Stop when nothing runs. It says what
 // the owner can do instead: a stop with nothing running used to answer only
 // "No Marshal operation is running." to an owner trying to free a stuck
 // task (dogfood D26).

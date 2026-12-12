@@ -773,7 +773,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 		}
 	}
 	if v.board.Run.UserPaused && in.hasRun {
-		add(false, "you paused the run: resume when ready")
+		add(false, "You stopped the run. Use Continue when ready.")
 	}
 	if in.chatBlocked > 0 {
 		add(false, "send or clear your unsent text in the Marshal chat")
@@ -806,8 +806,12 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 	object := firstSet(firstLine(r.Object), it.Canonical)
 	var line string
 	switch {
+	case r.IsSettingRaise():
+		line = firstLine(r.Reason)
 	case it.OwnerDelivery():
 		line = "Deliver to " + object
+	case it.PlanReviewChoice() && r.PlanChange:
+		line = "approve a change to the plan?"
 	case it.PlanReviewChoice():
 		line = "approve the plan with reduced review?"
 	case it.Kind == boardmodel.InboxEgress:
@@ -1841,7 +1845,7 @@ func runStopWaiting(in flowIn) *vm.Waiting {
 		return nil
 	}
 	if s, ok := in.v.stopNotice(); ok {
-		w := &vm.Waiting{Code: vm.WaitPause, Label: s.reason, Source: "run", Inspect: firstSet(strings.Join(s.commands, ", then "), "/marshal resume")}
+		w := &vm.Waiting{Code: vm.WaitPause, Label: s.reason, Source: "run", Inspect: firstSet(strings.Join(s.commands, ", then "), "continue")}
 		switch {
 		case s.code == marshal.CodeLaneAdmission:
 			w.Code = vm.WaitAdmission
@@ -1861,7 +1865,7 @@ func runStopWaiting(in flowIn) *vm.Waiting {
 		return w
 	}
 	if in.v.board.Run.UserPaused {
-		return &vm.Waiting{Code: vm.WaitPause, Label: "you paused the run", Source: "run", Inspect: "/marshal resume"}
+		return &vm.Waiting{Code: vm.WaitPause, Label: "You stopped the run", Source: "run", Inspect: "continue"}
 	}
 	if s := in.stall; s.overdue(in.now) {
 		return &vm.Waiting{Code: vm.WaitUnknown, Label: stallAsk(s, in.now), Source: "run", Inspect: inspectStatus}

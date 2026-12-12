@@ -175,12 +175,11 @@ func boardQuestions() []struct{ name, text, key string } {
 		{"quit, three sessions and another terminal: stop", quitAskStatus(quitAskDetach, hold(quitHold{sessions: sessions, others: 1})), "s: stop everything"},
 		{"quit outside tmux", quitAskStatus(quitAskStop, hold(quitHold{sessions: sessions})), "s: stop everything"},
 		{"quit, nothing open", quitAskStatus(quitAskQuit, quitHold{}), "⏎ quits"},
-		{"stop everything", quitAskStatus(quitAskStopSure, hold(quitHold{working: true})), "⏎ stops everything"},
+		{"leave terminal", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "⏎ or d detaches"},
 		{"palette /quit", paletteStops["/quit"], "⏎ stops everything"},
-		{"palette /stop all", paletteStops["/stop all"], "⏎ stops them"},
+		{"palette Stop", paletteStops["/stop"], "Press Enter in a moment"},
 		{"Ctrl+X", stopAskNote, "Ctrl+X again stops them"},
-		{"stop the run (paused card)", stopRunAsk, "Press Enter a moment later to stop it"},
-		{"accept the architecture", acceptArchitectureAsk, "Press Enter again a moment later to accept"},
+		{"stop the run (paused card)", stopRunAsk, "Press Enter in a moment"},
 		{"send a reply", sendReplyAsk("yes, go on with the smaller change"), "Press Enter again a moment later to send"},
 		{"Ctrl+C", "Press Ctrl+C again to exit, or /quit. Durable session data is preserved.", "Ctrl+C again"},
 	}
@@ -241,11 +240,9 @@ func TestBoardAnswersAfterAQuestionAreReadWholeAt80Columns(t *testing.T) {
 	for _, text := range []string{
 		boardTypedNote,
 		stillHereAfterStop,
-		"Still here: that Enter came right after s, so nothing was stopped. To stop everything press q, s, wait a moment, then Enter.",
+		leaveAfterWork,
 		tooSoonNote("nothing was stopped", "Choose it in the palette again, then press Enter a moment later."),
 		tooSoonNote("Marshal did not quit", "Press q, then Enter a moment later."),
-		architectureNotShown,
-		architecturePreparing,
 	} {
 		for _, cols := range []int{80, 90} {
 			frame := renderHome(boardVisual{status: text, now: trialNow}, vm.Board{Top: vm.TopBar{Project: "smoke"}}, homePrimary{}, cols, 24)
@@ -254,10 +251,6 @@ func TestBoardAnswersAfterAQuestionAreReadWholeAt80Columns(t *testing.T) {
 			}
 		}
 	}
-	// The trial's second s on the stop question: the reply says what stops.
-	if !strings.Contains(stillHereAfterStop, "q, s, wait a moment, then Enter") {
-		t.Fatalf("the reply to a wrong key names no keys: %q", stillHereAfterStop)
-	}
 	// The line being typed stays one row: its cursor is on it.
 	typing := boardVisual{status: strings.Repeat("a long line typed to the Marshal ", 6), statusInput: true, now: trialNow}
 	if rows := typing.statusRows(80, 24); len(rows) != 1 {
@@ -265,8 +258,8 @@ func TestBoardAnswersAfterAQuestionAreReadWholeAt80Columns(t *testing.T) {
 	}
 	// A short screen keeps its header, a body row and the key bar.
 	short := boardVisual{status: stopEverythingAsk, now: trialNow}
-	if rows := short.statusRows(40, 4); len(rows) != 1 {
-		t.Fatalf("a 4-row screen gives the status %d rows, want 1", len(rows))
+	if rows := short.statusRows(40, 4); len(rows) > 2 {
+		t.Fatalf("a 4-row screen gives the status %d rows, want at most 2", len(rows))
 	}
 }
 

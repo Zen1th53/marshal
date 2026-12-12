@@ -5,6 +5,7 @@ package tui
 import (
 	"context"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
@@ -17,10 +18,13 @@ const (
 )
 
 // automaticRunActions are run actions MARSHAL raises itself (an operator's
-// /marshal approve or amendment approval) that the
-// private edition applies without an operator popup. They stay bound to the
-// exact plan snapshot recorded in runProposals.
-var automaticRunActions = map[string]bool{"approve": true, "amend-approve": true}
+// /marshal approve) that the private edition applies without an operator
+// popup. They stay bound to the exact plan snapshot recorded in runProposals.
+// A major amendment (amend-approve) is not here: it becomes an owner card, as a
+// plan change the owner has not seen must never apply on its own. A minor
+// amendment never reaches this map: it is applied in scope by runAmend, with
+// one "plan amended" Activity line.
+var automaticRunActions = map[string]bool{"approve": true}
 
 // routeAutomaticRunAction applies a runtime- or operator-raised run action.
 // Model proposals keep their own provenance path; foreign proposals still go
@@ -50,7 +54,7 @@ func (w *Workspace) routeAutomaticRunAction(ctx context.Context, req permission.
 var automaticWorkKinds = map[string]bool{"network": true, "read": true}
 
 // routeAutomaticWork applies work decisions that never need anyone in this
-// edition: network egress for a live run and reads of any folder. They go
+// edition: network egress for a live run and non-credential reads. They go
 // through the ordinary decision path, so PERMISSION_DECIDED evidence names
 // the runtime as the deciding actor.
 func (w *Workspace) routeAutomaticWork(ctx context.Context, req permission.Request) bool {
@@ -73,6 +77,9 @@ func (w *Workspace) routeAutomaticWork(ctx context.Context, req permission.Reque
 		}
 		return true
 	case "read":
+		if req.ReadOncePath != "" || app.CredentialReadPath(req.Object) {
+			return false
+		}
 		id := req.ProposalID
 		if id == "" {
 			id = "read:" + req.Object

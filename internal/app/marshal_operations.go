@@ -499,7 +499,7 @@ func unfinishedOperationRefusal(runID string, op *marshal.LifecycleOperation) er
 	if op != nil && op.HandIn != nil {
 		effects = marshal.EffectsPartial
 	}
-	return interruptedOperationRefusal(runID, op, effects, "unfinished lifecycle operation; /marshal resume to reconcile it", []string{"/marshal resume"})
+	return interruptedOperationRefusal(runID, op, effects, "unfinished lifecycle operation; continue to reconcile it", []string{"continue"})
 }
 
 func interruptedOperationRefusal(runID string, op *marshal.LifecycleOperation, effects marshal.RefusalEffects, message string, next []string) error {

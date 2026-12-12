@@ -52,7 +52,7 @@ func (r *Runtime) outsideReadMounts(ctx context.Context, taskID, subject, worktr
 	folders := map[string]bool{}
 	for _, candidate := range candidates {
 		resolved, err := filepath.EvalSymlinks(candidate)
-		if err != nil {
+		if err != nil || credentialReadPath(candidate, resolved) {
 			continue
 		}
 		info, err := os.Stat(resolved)

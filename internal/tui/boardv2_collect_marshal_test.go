@@ -46,7 +46,6 @@ func v2Fixture(t *testing.T, now time.Time) *Workspace {
 		{Provider: "codex", Known: true, AsOf: now, Windows: []usage.Window{{Label: "5h", LeftPercent: 90, ResetsAt: now.Add(time.Hour)}, {Label: "wk", LeftPercent: 11, ResetsAt: reset}}},
 	}
 	w.usage.read = true
-	w.launch.scan.Sessions = []scanSessions{{Provider: "codex", Found: 2}}
 	return w
 }
 
@@ -160,7 +159,7 @@ func TestV2WorkersCodexLowOpencodeMissingNoDisplay(t *testing.T) {
 	if chk, ok := v2Check(b.Ready, "Browser", "no display: links are shown on the Board"); !ok || chk.Mark != "ok" {
 		t.Fatalf("browser check %+v", chk)
 	}
-	if chk, ok := v2Check(b.Ready, "Repo", "clean · main @ abb617e · 2 earlier Codex sessions"); !ok || chk.Mark != "ok" {
+	if chk, ok := v2Check(b.Ready, "Repo", "clean · main @ abb617e"); !ok || chk.Mark != "ok" {
 		t.Fatalf("repo check %+v in %+v", chk, b.Ready.Checks)
 	}
 	if _, ok := v2Check(b.Ready, "Platform", "Linux amd64 · workers can run here"); !ok {

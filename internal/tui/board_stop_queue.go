@@ -13,7 +13,7 @@ import (
 // Marshal is still collecting another task. Every command the stop runs
 // (/marshal retry, reassign, resume, close) is refused while a step runs, so
 // Enter used to fail each time with "a Marshal operation is already running;
-// /marshal stop first" — one refused retry and one error-log line per press,
+// /stop first" — one refused retry and one error-log line per press,
 // and a message that told the owner to stop the step in flight. Instead the
 // first press queues the action once and says so; later presses change
 // nothing; the step is never stopped; and the action runs when the step ends,
@@ -32,6 +32,9 @@ func (w *Workspace) queueStopWhileBusy(stop runStop, commands []string) bool {
 	if w.runtime != nil && service != nil && runID != "" && service.ActiveExecution(runID) != "" {
 		handled := len(commands) > 0
 		for _, command := range commands {
+			if command == "continue" {
+				continue
+			}
 			fields := strings.Fields(command)
 			if len(fields) < 2 || fields[0] != "/marshal" || (fields[1] != "return" && fields[1] != "reassign" && fields[1] != "cancel" && fields[1] != "accept" && fields[1] != "resume") {
 				handled = false
@@ -50,7 +53,7 @@ func (w *Workspace) queueStopWhileBusy(stop runStop, commands []string) bool {
 		Code:         marshal.RefusalCodeBusy,
 		Blocker:      holder,
 		Effects:      marshal.EffectsNone,
-		NextCommands: []string{"/marshal status", "/marshal stop"},
+		NextCommands: []string{"/marshal status", "/stop"},
 		Message:      errMarshalBusy.Error(),
 	}
 	w.setOutputWithRefusal(stopQueuedAnswer(stop, commands, holder), false, receipt)
@@ -106,7 +109,7 @@ func (w *Workspace) currentStopFor(commands []string) (runStop, bool) {
 	same := func(s runStop) bool {
 		c := s.commands
 		if len(c) == 0 {
-			c = []string{"/marshal resume"}
+			c = []string{"continue"}
 		}
 		return slices.Equal(c, commands)
 	}

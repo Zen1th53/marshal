@@ -139,8 +139,7 @@ const (
 
 func assertBrowserOnlyArchitecture(t *testing.T, pane string) {
 	t.Helper()
-	if strings.Contains(pane, "Enter:") || !(strings.Contains(pane, "Open the review in your browser to accept the architecture.") ||
-		strings.Contains(pane, autoArchitectureReviewLine)) {
+	if strings.Contains(pane, "Enter:") || !strings.Contains(pane, architectureWebBoardLine) {
 		t.Fatalf("architecture card must direct acceptance to the browser:\n%s", pane)
 	}
 }
@@ -164,7 +163,7 @@ func TestArchitectureCardPreparesItsReviewWithoutReopening(t *testing.T) {
 			if !strings.Contains(pane, panePreparing) || !strings.Contains(pane, link) {
 				t.Fatalf("the card does not say its review is being prepared:\n%s", pane)
 			}
-			// Enter while it is being prepared accepts nothing and says why.
+			// Enter requests the browser while the review is being prepared.
 			ev := KeyEvent{Type: KeyEnter, At: time.Now()}
 			w.countKey(ev)
 			w.handleBoardKey(ev)

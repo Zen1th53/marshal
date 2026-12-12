@@ -16,6 +16,12 @@ import (
 // principal, and the session must already exist: nothing is created or named
 // on the operator's behalf.
 func (h *CommandHandler) handleCollaboration(ctx context.Context, operation string, args []string) (string, error) {
+	if len(args) == 0 {
+		if operation == "handoff" {
+			return "Usage: /handoff <role> <summary>", nil
+		}
+		return "Usage: /msg <agent|all> <text>", nil
+	}
 	a, ok := h.ws.controlSource().Authority.(*runtimeControlAuthority)
 	if !ok || a == nil || a.runtime == nil || a.localControl == nil {
 		return msgNothingChanged, nil

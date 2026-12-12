@@ -17,6 +17,8 @@ func (a *runtimeControlAuthority) submitRunControl(ctx context.Context, e app.Co
 	switch operation {
 	case "pause":
 		op = control.RunPause{}
+	case "interrupt":
+		op = control.RunInterrupt{}
 	case "resume":
 		op = control.RunResume{}
 	case "cancel":

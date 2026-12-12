@@ -43,6 +43,7 @@ type Engine struct {
 	// and a restore racing the worker that is changing the same workspace.
 	operationMu      sync.Mutex
 	turnCancels      map[string]context.CancelFunc
+	stoppingTurns    map[string]bool
 	laneCommitMu     sync.Mutex
 	activeRuns       map[string]struct{}
 	cfg              EngineConfig
@@ -318,12 +319,16 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 	defer func() {
 		e.operationMu.Lock()
 		delete(e.activeRuns, runID)
+		delete(e.stoppingTurns, runID)
 		e.operationMu.Unlock()
 	}()
 
 	run, err := e.store.GetRun(ctx, runID)
 	if err != nil {
 		return nil, err
+	}
+	if run.StoppedByOperator && run.State == RunPaused {
+		return &run, fmt.Errorf("%w: run is stopped by the operator", ErrRunBlocked)
 	}
 	if err := e.validateTaskLaneExecution(run); err != nil {
 		return &run, err
@@ -728,7 +733,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			pkg, err := BuildConstraintPackage(g, t, p)
 			if err != nil {
 				if run.Delivery != DeliveryPreserveBranch {
-					_ = e.worktrees.CleanWorktree(ctx, wtPath)
+					e.cleanWorktreeUnlessPaused(ctx, run.RunID, wtPath)
 				}
 				if t.Mutates && lease != nil {
 					_ = e.leases.ReleaseLease(lease.LeaseID, lease.AgentID, nowUTC())
@@ -851,6 +856,11 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 				execErr = errors.Join(cancelErr, execErr)
 			}
 
+			e.operationMu.Lock()
+			stoppedTurn := e.stoppingTurns[runID]
+			delete(e.stoppingTurns, runID)
+			e.operationMu.Unlock()
+
 			// A governed provider may discover a native approval requirement only
 			// after the task has begun (for example, an app-server tool request).
 			// It is still a Process 05 pause, not a worker failure and never an
@@ -858,7 +868,16 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			// release this execution attempt, and let DecideApproval re-admit the
 			// task through the normal scheduler.
 			providerApprovalPaused := false
-			if result.NeedsApproval && !manualInterrupted {
+			if stoppedTurn && !result.NeedsApproval && (execErr != nil || !result.Success || run.Delivery != DeliveryPreserveBranch) {
+				t.State = TaskPending
+				t.StartedAt = nil
+				t.LeaseID = ""
+				if run.Delivery == DeliveryPreserveBranch && t.CanonicalTaskID != "" {
+					// A fresh admission keeps the interrupted attempt's
+					// branch and dirty worktree available for inspection.
+					t.InterruptedAttempt = t.Attempts
+				}
+			} else if result.NeedsApproval && !manualInterrupted {
 				if execErr != nil || result.ApprovalReq == nil {
 					t.State = TaskFailed
 					t.LastFailureReason = "worker reported an invalid native approval pause"
@@ -1041,8 +1060,8 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			// their lease before re-admission.
 			retainLiveNativeTurn := providerApprovalPaused && t.NativeTurn != nil
 			if !retainLiveNativeTurn {
-				if run.Delivery != DeliveryPreserveBranch && !strings.HasPrefix(t.LastFailureReason, "incomplete evidence:") {
-					_ = e.worktrees.CleanWorktree(ctx, wtPath)
+				if !stoppedTurn && run.State != RunPaused && run.Delivery != DeliveryPreserveBranch && !strings.HasPrefix(t.LastFailureReason, "incomplete evidence:") {
+					e.cleanWorktreeUnlessPaused(ctx, run.RunID, wtPath)
 				}
 				if t.Mutates && lease != nil {
 					_ = e.leases.ReleaseLease(lease.LeaseID, lease.AgentID, nowUTC())
@@ -1086,6 +1105,30 @@ func validateNativeTurnBinding(binding NativeTurnBinding, run ExecutionRun, task
 		return fmt.Errorf("%w: native provider turn is stale for Process 05 run (binding revision %d, task revision %d)", ErrRunInvalid, binding.RunRevision, task.RunRevision)
 	}
 	return nil
+}
+
+// interruptTurnLocked ends an active turn after dispatch has been fenced.
+// The executor keeps the worktree and leaves the task resumable.
+func (e *Engine) interruptTurnLocked(runID string) {
+	if _, active := e.activeRuns[runID]; active {
+		if e.stoppingTurns == nil {
+			e.stoppingTurns = make(map[string]bool)
+		}
+		e.stoppingTurns[runID] = true
+		if cancel := e.turnCancels[runID]; cancel != nil {
+			cancel()
+		}
+	}
+}
+
+// Serialize cleanup with Stop so a turn settling at the same time cannot
+// remove a stopped run's worktree after the pause takes effect.
+func (e *Engine) cleanWorktreeUnlessPaused(ctx context.Context, runID, path string) {
+	e.operationMu.Lock()
+	defer e.operationMu.Unlock()
+	if run, err := e.store.GetRun(ctx, runID); err == nil && run.State == RunRunning {
+		_ = e.worktrees.CleanWorktree(ctx, path)
+	}
 }
 
 // persistRun keeps the caller's in-memory CAS revision aligned with the

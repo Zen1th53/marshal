@@ -120,12 +120,12 @@ func TestCurrentCardsAreCopies(t *testing.T) {
 	w.req.card = &reqCard{}
 	w.change.card = &changeCard{runID: "R1", held: []string{"T-1"}}
 	r := w.currentReq()
-	r.editing = true
+	r.edits++
 	r.Lines[0].Text = "changed"
 	c := w.currentChange()
 	c.applying = true
 	c.held[0] = "T-9"
-	if w.req.card.editing || w.req.card.Lines[0].Text != "" {
+	if w.req.card.edits != 0 || w.req.card.Lines[0].Text != "" {
 		t.Fatalf("currentReq shared the card: %+v", *w.req.card)
 	}
 	if w.change.card.applying || w.change.card.held[0] != "T-1" {

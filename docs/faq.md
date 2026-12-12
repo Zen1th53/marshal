@@ -43,7 +43,7 @@ one-use link in a browser. [Opening a review over SSH](troubleshooting.md#the-ar
 Every letter on the Board is a key, so typed text is dropped: a sentence never
 stops, quits or switches anything. Press `s` first to write to the Marshal, or
 open the chat with `Enter`. For the stop and confirmation keys, see
-[Stop, pause, detach](board-and-keys.md#stop-pause-detach-what-each-one-ends).
+[Stop and Continue](board-and-keys.md#stop-and-continue).
 
 ## Does Marshal send my code anywhere?
 

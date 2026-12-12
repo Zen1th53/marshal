@@ -32,6 +32,16 @@ func (h *ExecutionHost) QueuePermission(req permission.Request) error {
 	if h.permissions == nil {
 		h.permissions = make(map[string]permission.Request)
 	}
+	if bound.IsSettingRaise() && bound.ProposalID != "" {
+		for key, pending := range h.permissions {
+			if pending.IsSettingProposal() && pending.ProposalID == bound.ProposalID && key != bound.Key() {
+				delete(h.permissions, key)
+			}
+		}
+	}
+	if _, pending := h.permissions[bound.Key()]; pending && bound.ReadOncePath != "" {
+		return nil
+	}
 	h.permissions[bound.Key()] = bound
 	h.hub.Publish("permissions", 0)
 	return nil

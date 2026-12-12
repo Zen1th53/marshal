@@ -18,7 +18,7 @@ import (
 type process05ApprovalWait struct{ run, task, approval string }
 
 func (p *process05ApprovalWait) Error() string {
-	return fmt.Sprintf("process 05: approval %s required; use /marshal approve-task %s, then /marshal resume", p.approval, p.approval)
+	return fmt.Sprintf("process 05: approval %s required; use /marshal approve-task %s, then continue", p.approval, p.approval)
 }
 func process05ApprovalRequired(run, task, id string) error {
 	return &process05ApprovalWait{run, task, id}

@@ -246,7 +246,7 @@ func TestHomeRunProjectionFieldsAndHiddenKeys(t *testing.T) {
 			t.Errorf("help lacks %q:\n%s", k, plain)
 		}
 	}
-	for _, what := range []string{"run: stages, lanes, tasks, Activity", "inbox: everything waiting for you", "readiness: checks, providers, limits", "stop all workers"} {
+	for _, what := range []string{"run: stages, lanes, tasks, Activity", "inbox: everything waiting for you", "readiness: checks, providers, limits", "Stop running work (press twice)"} {
 		if !strings.Contains(plain, what) {
 			t.Errorf("help lacks %q", what)
 		}
@@ -268,7 +268,7 @@ func TestHostNoticeSurvivesOtherStatus(t *testing.T) {
 		text := strings.Join(frame, "\n")
 		pageMustShow(t, text, "Host  ", "▲ thermal guard", "Nothing waits for you.")
 		if size[0] >= 132 {
-			pageMustShow(t, text, "lanes capped at 2", "update v1.4.0 (F10)", "MCP failed (F6)", "2 host view")
+			pageMustShow(t, text, "lanes capped at 2", "Update  ", "MARSHAL v1.4.0 is available · /update install", "MCP failed (F6)", "2 host view")
 		}
 		if !strings.Contains(frame[len(frame)-1], "Nothing waits for you.") {
 			t.Fatalf("the status row lost the answer:\n%s", text)

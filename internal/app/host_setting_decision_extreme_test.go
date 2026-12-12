@@ -51,7 +51,7 @@ func TestHostSettingProposalBoardDecisionWithoutTUI(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer closeListener()
-			raw := json.RawMessage(`{"submission_id":"setting","proposal":{"action":"setting","key":"control","value":"strict"}}`)
+			raw := json.RawMessage(`{"submission_id":"setting","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 			if _, err := proposalmcp.Call(t.Context(), cfg, "submit", raw); err != nil {
 				t.Fatal(err)
 			}
@@ -74,14 +74,6 @@ func TestHostSettingProposalBoardDecisionWithoutTUI(t *testing.T) {
 			if !board.Begin(action) {
 				t.Fatal("Board refused to begin confirmation")
 			}
-			if _, ok := board.Confirm(); ok {
-				t.Fatal("setting decision bypassed the Board's typed confirmation")
-			}
-			item, ok := board.Current()
-			if !ok {
-				t.Fatal("missing Board item")
-			}
-			board.Input(item.Canonical)
 			decision, ok := board.Confirm()
 			if !ok || decision.Allow != allow || decision.RequestKey != req.Key() {
 				t.Fatalf("Board confirmation: %+v %v", decision, ok)
@@ -123,7 +115,7 @@ func TestHostSettingProposalBoardDecisionWithoutTUI(t *testing.T) {
 				t.Fatal(err)
 			}
 			if allow {
-				if string(after.Value.Control) != "strict" || after.Revision != before.Revision+1 {
+				if after.Value.ReworkLimit != 3 || after.Revision != before.Revision+1 {
 					t.Fatalf("setting not applied once: %+v", after)
 				}
 			} else if after.Revision != before.Revision || after.Value != before.Value {
@@ -156,7 +148,7 @@ func TestHostSettingProposalBoardDecisionWithoutTUI(t *testing.T) {
 			if count != 1 {
 				t.Fatalf("decision applied %d times", count)
 			}
-			raw = json.RawMessage(`{"submission_id":"revoked","proposal":{"action":"setting","key":"control","value":"free"}}`)
+			raw = json.RawMessage(`{"submission_id":"revoked","proposal":{"action":"setting","key":"rework-limit","value":"4"}}`)
 			if _, err := proposalmcp.Call(t.Context(), cfg, "submit", raw); err != nil {
 				t.Fatal(err)
 			}

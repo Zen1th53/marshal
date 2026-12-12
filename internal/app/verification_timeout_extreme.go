@@ -9,16 +9,10 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
-// verificationTimeout is zero in Extreme: repository verification has no
-// wall-clock limit by default. Explicit project settings may bound it, while
-// absence or explicit zero remains unlimited.
-const verificationTimeout time.Duration = 0
+const verificationTimeout = time.Duration(marshal.DefaultVerificationTimeoutSeconds) * time.Second
 
 func effectiveVerificationTimeout(s marshal.Settings) time.Duration {
-	if s.VerificationTimeoutSeconds != nil {
-		return time.Duration(*s.VerificationTimeoutSeconds) * time.Second
-	}
-	return verificationTimeout
+	return time.Duration(s.EffectiveVerificationTimeoutSeconds()) * time.Second
 }
 
 func (r *Runtime) effectiveVerificationTimeout(ctx context.Context) time.Duration {

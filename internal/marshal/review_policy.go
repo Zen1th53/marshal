@@ -76,9 +76,9 @@ func (p ReviewPolicy) Effective() ReviewPolicy {
 	if eff.FinalProvider == "" {
 		eff.FinalProvider = "any"
 	}
-	if eff.FinalModel == "" {
-		eff.FinalModel = FinalModelRequired
-	}
+	// The final independent check is not a setting: a finalModel stored by an
+	// older project is ignored and always reads as required.
+	eff.FinalModel = FinalModelRequired
 	if eff.CrossReview == "" {
 		eff.CrossReview = CrossReviewRequired
 	}
@@ -111,9 +111,6 @@ func (p ReviewPolicy) Validate() error {
 	case "", "any", "codex", "claude", "opencode", "agy":
 	default:
 		return fmt.Errorf("invalid final provider %q", p.FinalProvider)
-	}
-	if p.FinalModel != "" && p.FinalModel != FinalModelRequired && p.FinalModel != FinalModelOff {
-		return fmt.Errorf("invalid final model policy %q", p.FinalModel)
 	}
 	if p.CrossReview != "" && p.CrossReview != CrossReviewRequired && p.CrossReview != CrossReviewOff {
 		return fmt.Errorf("invalid cross-review policy %q", p.CrossReview)
@@ -172,7 +169,7 @@ func (s ReviewPolicySnapshot) Validate() error {
 	if s.PolicyVersion != ReviewPolicyVersion {
 		return fmt.Errorf("unsupported review policy snapshot version %d", s.PolicyVersion)
 	}
-	if s.FinalModel == "" || s.CrossReview == "" || s.Design == "" || s.Conformance == "" {
+	if s.CrossReview == "" || s.Design == "" || s.Conformance == "" {
 		return errors.New("incomplete review policy snapshot")
 	}
 	return ReviewPolicy{

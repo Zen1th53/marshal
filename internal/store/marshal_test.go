@@ -113,7 +113,7 @@ func TestMarshalSettingsDefaultsAndInvalidEnum(t *testing.T) {
 		t.Fatalf("defaults: %+v %v", got, err)
 	}
 	invalid := marshal.DefaultSettings()
-	invalid.ExecutionRights = "invalid"
+	invalid.AcceptanceMode = "invalid"
 	if _, err := s.SetMarshalSettings(ctx, "p", invalid, 0); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("invalid enum: %v", err)
 	}

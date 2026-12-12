@@ -497,7 +497,8 @@ func (e *Engine) controlTaskLanes(ctx context.Context, parent ExecutionRun, oper
 		if run.State.IsTerminal() || run.State == RunDonePendingVerification {
 			continue
 		}
-		if operation == "pause" && run.State != RunRunning && run.State != RunNeedsApproval {
+		if operation == "interrupt" && run.State != RunRunning ||
+			operation == "pause" && run.State != RunRunning && run.State != RunNeedsApproval {
 			continue
 		}
 		_, err = e.controlRunLocked(ctx, id, operation, run.Version)

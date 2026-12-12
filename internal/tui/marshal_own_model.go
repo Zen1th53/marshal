@@ -144,7 +144,7 @@ func (w *Workspace) marshalOwnFor(ctx context.Context, provider string, settings
 		}
 	}
 	o.prefModel = strings.TrimSpace(pref.Model)
-	o.modelDefault = o.name + "'s own default"
+	o.modelDefault = marshalDefaultModels[id] + " (MARSHAL's default for the Marshal chat; " + o.name + "'s own when its CLI does not offer it)"
 	if o.prefModel != "" {
 		o.modelDefault = o.prefModel + " (chosen with /model select " + id + ")"
 	}
@@ -286,6 +286,27 @@ func askMarshalOffer(ctx context.Context, provider string) (marshalOffer, error)
 		return marshalOffer{}, errors.New(name + " listed no models")
 	}
 	return offer, nil
+}
+
+// marshalDefaultModels are the models the Marshal chat runs when the owner
+// chose none (neither marshal-model nor /model select): claude plans on opus
+// and codex on gpt-6.2-sol. They are launch arguments only; nothing is saved,
+// so no project setting is created by them.
+var marshalDefaultModels = map[string]string{"claude": "opus", "codex": "gpt-6.2-sol"}
+
+// marshalDefaultModel is the default model of provider's Marshal chat when its
+// installed CLI offers it, "" otherwise (the CLI then runs its own default).
+func marshalDefaultModel(ctx context.Context, provider string) string {
+	id := marshalOwnProvider(provider)
+	want := marshalDefaultModels[id]
+	if want == "" {
+		return ""
+	}
+	offer, err := askMarshalOffer(ctx, id)
+	if err != nil || !offer.offersModel(want) {
+		return ""
+	}
+	return want
 }
 
 // marshalOwnApplies is the sentence every change ends with.

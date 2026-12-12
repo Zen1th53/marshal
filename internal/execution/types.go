@@ -196,6 +196,7 @@ type ExecutionRun struct {
 	PlanID              string                      `json:"plan_id"`
 	PlanVersion         int64                       `json:"plan_version"`
 	State               RunState                    `json:"state"`
+	StoppedByOperator   bool                        `json:"stopped_by_operator,omitempty"`
 	Mode                plan.Mode                   `json:"mode"`
 	CurrentPhase        RunPhase                    `json:"current_phase"`
 	ConstitutionVersion constitution.Version        `json:"constitution_version"`

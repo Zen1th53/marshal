@@ -16,7 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -664,21 +663,10 @@ func (w *Workspace) runLaunchScan(ctx context.Context, root string) projectScan 
 		scan.Knowledge, scan.KnowledgeErr = "", err
 	})
 
-	// Earlier provider history is loaded within one shared launch budget. In
-	// governed builds, inspect only whether the project folder exists until a
-	// stored read grant authorizes inventory and transcript reads.
-	type sessionsResult struct{ sessions []scanSessions }
-	sessionsDone := make(chan sessionsResult, 1)
-	go func() {
-		sessionsDone <- sessionsResult{sessions: w.scanEarlierSessions(ctx, root)}
-	}()
-
+	// Earlier Claude and Codex sessions are not looked at here: nothing about
+	// them is scanned, listed or imported at launch. The advanced typed
+	// commands /sessions and /continue are the only way in.
 	wg.Wait()
-	select {
-	case result := <-sessionsDone:
-		scan.Sessions = result.sessions
-	case <-ctx.Done():
-	}
 	// The run part reports an active run only as a real non-closed run; its
 	// failure sentinel carries State "unknown" and must not open with Continue.
 	setLaunchActiveRun(root, scan.ActiveRun != nil && scan.ActiveRun.State != "unknown")
@@ -688,110 +676,6 @@ func (w *Workspace) runLaunchScan(ctx context.Context, root string) projectScan 
 		w.launch.mu.Unlock()
 	}
 	return scan
-}
-
-func (w *Workspace) scanEarlierSessions(ctx context.Context, root string) []scanSessions {
-	prefs, err := settingscatalog.ReadScopedPreference(filepath.Join(root, ".marshal", "session-import"), "session-import")
-	if err == nil && settingscatalog.Preference(prefs, "session-import") == "off" {
-		return nil
-	}
-
-	if w == nil || w.runtime == nil {
-		return nil
-	}
-	budget, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	providers := []string{"claude", "codex"}
-	out := make([]scanSessions, 0, len(providers))
-	for i, provider := range providers {
-		if budget.Err() != nil {
-			break
-		}
-		// Report progress as each provider's earlier-session check finishes,
-		// since scanning history is often the slowest part of startup.
-		deferStep := func(done int) { w.noteLaunchCount("history", done, len(providers)) }
-		folder := w.runtime.EarlierWorkFolder(provider)
-		if folder == "" {
-			deferStep(i + 1)
-			continue
-		}
-		if !w.runtime.HasReadGrant(folder) {
-			if launchEarlierWorkThroughQueue {
-				// Shipped passes undecided reads, so a refusal here is an
-				// explicit operator denial, which wins: never queue past it.
-				deferStep(i + 1)
-				continue
-			}
-			if _, err := os.Stat(folder); err != nil {
-				deferStep(i + 1)
-				continue
-			}
-			sess := scanSessions{Provider: provider, NeedsGrant: true}
-			out = append(out, sess)
-			w.permissions.mu.Lock()
-			if w.permissions.continuations == nil {
-				w.permissions.continuations = make(map[string]string)
-			}
-			w.permissions.continuations[filepath.Clean(folder)] = provider
-			w.permissions.mu.Unlock()
-			w.queuePermission(permission.Request{Kind: "read", Object: folder, Scope: "this project, until revoked, read-only", Who: "Marshal", Reason: "Load earlier " + provider + " work for this project", ContinuationProvider: provider})
-			deferStep(i + 1)
-			continue
-		}
-		listCtx, listCancel := context.WithTimeout(budget, 10*time.Second)
-		inventory, err := w.runtime.Sessions(listCtx, provider)
-		listCancel()
-		if err != nil {
-			w.RecordActivity(fmt.Sprintf("Couldn't list earlier %s sessions: %s.", provider, shortLaunchError(err)))
-			deferStep(i + 1)
-			continue
-		}
-		found := 0
-		for _, session := range inventory.Native {
-			if session.Provider == provider {
-				found++
-			}
-		}
-		if found == 0 {
-			deferStep(i + 1)
-			continue
-		}
-		sess := scanSessions{Provider: provider, Found: found}
-		out = append(out, sess)
-		if !launchEarlierWorkThroughQueue {
-			// Governed: a stored operator grant already decided this read, as
-			// for /continue; queueing it again would re-ask the operator.
-			if _, err := w.continueEarlierWork(budget, provider, folder); err == nil {
-				out[len(out)-1].Loaded = found
-				w.RecordActivity(loadedEarlierSessionsLine(provider, found))
-			}
-			deferStep(i + 1)
-			continue
-		}
-		wait := make(chan error, 1)
-		w.permissions.mu.Lock()
-		if w.permissions.continuationDone == nil {
-			w.permissions.continuationDone = make(map[string]chan error)
-		}
-		w.permissions.continuationDone[filepath.Clean(folder)] = wait
-		w.permissions.mu.Unlock()
-		w.queuePermission(permission.Request{Kind: "read", Object: folder, Scope: "this project, until revoked, read-only", Who: "Marshal", Reason: "Load earlier " + provider + " work for this project", ContinuationProvider: provider})
-		select {
-		case err := <-wait:
-			if err == nil {
-				for i := range out {
-					if out[i].Provider == provider {
-						out[i].Loaded = found
-					}
-				}
-				w.RecordActivity(loadedEarlierSessionsLine(provider, found))
-			}
-			deferStep(i + 1)
-		case <-budget.Done():
-			return out
-		}
-	}
-	return out
 }
 
 func shortLaunchError(err error) string {
@@ -806,18 +690,6 @@ func shortLaunchError(err error) string {
 		message = message[:120]
 	}
 	return message
-}
-
-func loadedEarlierSessionsLine(provider string, count int) string {
-	name := "Claude"
-	if provider == "codex" {
-		name = "Codex"
-	}
-	noun := "sessions"
-	if count == 1 {
-		noun = "session"
-	}
-	return fmt.Sprintf("Loaded %d earlier %s %s for this project.", count, name, noun)
 }
 
 // earlierWorkFailedLine is the Activity line for earlier provider work that
@@ -845,11 +717,15 @@ func (w *Workspace) earlierWorkFolderFound(path string) bool {
 	if w == nil || w.runtime == nil {
 		return false
 	}
+	// Nothing is scanned at launch, so the folder is not looked up anywhere:
+	// it is one of this project's own provider history folders, named exactly.
+	// A person who turned session import off gets none of them.
+	if prefs, err := settingscatalog.ReadScopedPreference(filepath.Join(w.runtime.ProjectRoot(), ".marshal", "session-import"), "session-import"); err == nil && settingscatalog.Preference(prefs, "session-import") == "off" {
+		return false
+	}
 	clean := filepath.Clean(path)
-	w.launch.mu.Lock()
-	defer w.launch.mu.Unlock()
-	for _, session := range w.launch.scan.Sessions {
-		if (session.Found > 0 || session.NeedsGrant) && clean == filepath.Clean(w.runtime.EarlierWorkFolder(session.Provider)) {
+	for _, provider := range []string{"claude", "codex"} {
+		if folder := w.runtime.EarlierWorkFolder(provider); folder != "" && clean == filepath.Clean(folder) {
 			return true
 		}
 	}

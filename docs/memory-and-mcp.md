@@ -4,8 +4,10 @@ Marshal includes a persistent project memory system and an integrated Model Cont
 
 ---
 
-Use the Web Board’s **Memory** page, terminal `/memory`, or MCP
-`memory_recall` to find project memory. Ordinary Marshal chat stays out of
+Use the Web Board’s **Memory** page, the terminal Memory view (key `3`, or a bare
+`/memory` while the Board is shown: the same Memory tab in two places), or MCP
+`memory_recall` to find project memory. Confirming memory as yours stays an owner action in
+either place. `/memory list`, `search`, `provenance`, `peers` and `inject` stay for reading and settings. Ordinary Marshal chat stays out of
 memory suggestions. Internal memory requests stay out of the conversation.
 Upgrades retain historical learning records in the project database.
 
@@ -320,6 +322,25 @@ encoded contract, which is larger, so a project near the cap can be refused befo
 
 From 80% the report carries a warning. At 100%, or when a read fails, it is not healthy and says
 why.
+
+### Earlier sessions (advanced)
+
+Marshal opens in any folder and reads nothing from your earlier Claude or Codex sessions at
+launch: no scan, no import, no count on the Board. The Home screen and the first run do not
+mention them either. When you want that history, you ask for it:
+
+- `/sessions` lists the native conversations recorded for this project (and the governed runs).
+- `/continue <claude|codex> <exact provider folder>` loads that project's earlier work into the
+  Marshal's inbox as labelled, read-only data. In the governed edition you decide the read first,
+  unless a read grant for the folder is already stored. In the default edition the runtime applies
+  an ordinary read itself and records it; a credential location always comes to you.
+- You can also ask the Marshal in chat to continue earlier work and name the provider folder. It
+  does so only when you ask, and the read is decided the same way as for `/continue`.
+- What a load suggests to remember arrives as memory candidates, handled as described under
+  "Memory states" above.
+
+The project preference `session-import off` (`/marshal settings session-import off`) stops the
+Marshal's own requests to continue earlier work.
 
 ---
 

@@ -61,7 +61,7 @@ func TestCancellationRecordsSourceOrUnknown(t *testing.T) {
 		}
 		note, alert := marshalExecuteOutcome(marshal.Run{State: marshal.Reviewing}, context.Canceled, true, source)
 		reason, _, command, ok := parseKnownStopNote(note)
-		if alert || !ok || command != "/marshal resume" || reason == "" {
+		if alert || !ok || command != "continue" || reason == "" {
 			t.Fatalf("note %q -> %q %q %v alert=%v", note, reason, command, ok, alert)
 		}
 		if c.want == marshalStopUnknown && !strings.Contains(reason, "unknown") {

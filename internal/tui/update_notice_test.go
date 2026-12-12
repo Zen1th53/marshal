@@ -17,7 +17,7 @@ func TestActivitySectionShowsAnAvailableUpdate(t *testing.T) {
 	}
 
 	noticed := strings.Join(activitySection(UIState{UpdateAvailable: "v9.9.9"}, th, 120), "\n")
-	for _, want := range []string{"MARSHAL v9.9.9 is available", "[F10] Download and install", "/update"} {
+	for _, want := range []string{"MARSHAL v9.9.9 is available", "/update install"} {
 		if !strings.Contains(noticed, want) {
 			t.Fatalf("the update notice does not say %q:\n%s", want, noticed)
 		}
@@ -62,16 +62,15 @@ func TestUpdateIsAdvertisedWithItsKey(t *testing.T) {
 	t.Fatal("the registry does not advertise /update")
 }
 
-// F10 installs the release the notice is showing, and checks when there is no
-// notice. It must never install something the user was not shown first.
-func TestUpdateKeyInstallsOnlyWhatWasOffered(t *testing.T) {
+// F10 only checks, with or without a notice on screen: installing stays typed.
+func TestUpdateKeyOnlyChecks(t *testing.T) {
 	w := &Workspace{}
 	if got := w.updateKeyCommand(); got != "/update" {
 		t.Fatalf("with no update found F10 ran %q, want /update", got)
 	}
 	w.setUpdateAvailable("v9.9.9")
-	if got := w.updateKeyCommand(); got != "/update install" {
-		t.Fatalf("with an update on screen F10 ran %q, want /update install", got)
+	if got := w.updateKeyCommand(); got != "/update" {
+		t.Fatalf("with an update on screen F10 ran %q, want /update (never install)", got)
 	}
 	w.setUpdateAvailable("")
 	if got := w.updateKeyCommand(); got != "/update" {

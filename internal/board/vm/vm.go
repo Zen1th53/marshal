@@ -385,7 +385,11 @@ type Worker struct {
 	SignedIn  bool
 	Installed bool
 	Reason    string // plain cause when not usable: "not signed in: run agy once"
-	Facts     *ProviderFacts
+	// FirstRun is the provider's row of the first-run screen: its sign-in
+	// state and, when it is not signed in or not installed, how to fix that.
+	// Both surfaces print it as it is.
+	FirstRun string
+	Facts    *ProviderFacts
 }
 
 type ProviderFacts struct {

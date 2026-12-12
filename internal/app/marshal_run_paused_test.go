@@ -45,4 +45,10 @@ func TestParkPausedTask(t *testing.T) {
 	if after.State != marshal.AwaitingUser || after.Pause == nil || after.Pause.Code != marshal.CodeExecutionPaused || after.Pause.ResumeState == "" {
 		t.Fatalf("a parked task without a hold did not wait for the person: %s %+v", after.State, after.Pause)
 	}
+	if got := after.Pause.Reason; got != "You stopped part of the run, so "+id+" could not start. Nothing ran." {
+		t.Fatalf("stop reason = %q", got)
+	}
+	if got := after.Pause.Resolutions; len(got) != 1 || got[0] != "Type continue or use Continue on the Web Board." {
+		t.Fatalf("Continue instructions = %v", got)
+	}
 }

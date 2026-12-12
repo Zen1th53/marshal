@@ -25,6 +25,12 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 		return nil
 	}
 	manualCaps := w.webManualCapabilities(ctx)
+	for _, op := range []string{"run/stop", "run/resume"} {
+		manualCaps = append(manualCaps, webboard.SettingCapability{
+			Op: op, Target: webboard.Target{Kind: "run", ID: w.sessionID},
+			RunID: w.sessionID, AttemptID: boardWorkControlBinding, Revision: w.cmd.workControlRev.Load(),
+		})
+	}
 	m := w.marshalSession()
 	m.mu.Lock()
 	runID, service := m.runID, m.service
@@ -39,20 +45,9 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 	if err != nil {
 		return manualCaps
 	}
-	// Run-wide controls stay reachable while the run is fenced or paused.
+	// Keep the independent delivery and amendment decisions on their
+	// existing, revision-bound paths.
 	caps := append(manualCaps, w.webRunCapabilities(service, record.Value, runID, record.Revision)...)
-	if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
-		for _, attempt := range w.manualAttempts(ctx, runID) {
-			if attempt.Finished.IsZero() {
-				target := webboard.Target{Kind: "task", ID: attempt.TaskID}
-				if attempt.TaskID == "" {
-					target = webboard.Target{Kind: "run", ID: runID}
-				}
-				caps = append(caps, webboard.SettingCapability{Op: "task/stop", Target: target,
-					RunID: runID, AttemptID: attempt.RequestID})
-			}
-		}
-	}
 	caps = append(caps, w.webComposerCapabilities(record.Value, runID, record.Revision)...)
 	if record.Value.CommandFence != "" || record.Value.Operation != nil {
 		return caps
@@ -101,6 +96,8 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 	return caps
 }
 
+const boardWorkControlBinding = "board-work-control"
+
 // webWorkCommand enters the existing writer under current local authority. The
 // admitted digest survives the input queue and is checked again by that writer.
 func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
@@ -123,13 +120,39 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 		if !current {
 			return refused("The project or session changed.")
 		}
+		if i.AttemptID == boardWorkControlBinding {
+			if i.TargetKind != "run" || i.RunID != w.sessionID || i.Key != w.sessionID || (i.Op != "run/stop" && i.Op != "run/resume") {
+				return refused("The Stop or Continue request does not match this Board.")
+			}
+			if err := w.store.StartWebRequest(context.Background(), i, boardWorkControlBinding); err != nil {
+				return refused("The work journal could not be recorded.")
+			}
+			execute = func() webboard.Result {
+				ctx, cancel := context.WithTimeout(w.workers.context(), commandTimeout)
+				defer cancel()
+				resume := i.Op == "run/resume"
+				w.cmd.commandSequence.Add(1)
+				line, err := w.cmd.controlWork(ctx, resume, &i.Revision)
+				result, status := webboard.Result{Status: "done", Text: line}, "applied"
+				if err != nil {
+					result, status = refusedErr(err), "refused"
+				}
+				_ = w.store.FinishWebRequest(context.WithoutCancel(ctx), i, store.WebReceipt{
+					RequestID: i.RequestID, Status: status, Revision: i.Revision, Result: result.Text,
+				})
+				command := "/stop"
+				if resume {
+					command = "/continue"
+				}
+				w.RecordActivity(boardCommandEventFrom(commandSourceWeb, command, line, err))
+				return result
+			}
+			return webboard.Result{Status: "started"}
+		}
 		if webboard.IsManualOp(i.Op) {
 			var result webboard.Result
 			execute, result = w.webManualCommand(i, payload)
 			return result
-		}
-		if i.Op == "task/stop" {
-			return w.webStopManualAttempt(i)
 		}
 		m := w.marshalSession()
 		m.mu.Lock()

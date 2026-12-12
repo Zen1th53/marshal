@@ -55,6 +55,12 @@ type RunPause struct{}
 func (RunPause) operation()   {}
 func (RunPause) Name() string { return "run/pause" }
 
+// RunInterrupt stops an active turn and leaves the execution resumable.
+type RunInterrupt struct{}
+
+func (RunInterrupt) operation()   {}
+func (RunInterrupt) Name() string { return "run/interrupt" }
+
 type RunResume struct{}
 
 func (RunResume) operation()   {}

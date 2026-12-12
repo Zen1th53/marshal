@@ -20,6 +20,7 @@ import (
 
 // Pause causes, the card's Kind.
 const (
+	pauseSafety      = "safety"
 	pauseQuota       = "quota"
 	pauseAuth        = "auth"
 	pauseOrphan      = "orphan"
@@ -56,6 +57,9 @@ func pauseCause(pause *marshal.Pause) string {
 	if pause == nil {
 		return pauseOther
 	}
+	if pause.SafetyDecision() {
+		return pauseSafety
+	}
 	text := strings.ToLower(pause.Detail + " " + pause.Reason)
 	switch {
 	case pause.Code == marshal.CodeVerificationFailed:
@@ -83,6 +87,7 @@ func pauseCause(pause *marshal.Pause) string {
 // pauseTitles is each cause's title after "Paused · "; a quota title names
 // the provider and its window instead.
 var pauseTitles = map[string]string{
+	pauseSafety:      "safety limit",
 	pauseAuth:        "not signed in",
 	pauseOrphan:      "interrupted lane",
 	pauseTimeout:     "operation timed out",
@@ -121,7 +126,7 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 			z.until = run.Pause.Until
 		}
 		for _, t := range run.Tasks {
-			if t.State == marshal.Escalated {
+			if t.State == marshal.Escalated || run.Pause != nil && run.Pause.Code == marshal.CodeWallTime && t.State == marshal.Dispatched {
 				z.tasks = append(z.tasks, t)
 			}
 		}
@@ -169,6 +174,29 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 	c := vm.Paused{Kind: z.cause, Title: "Paused · " + pauseTitles[z.cause], Cause: stop.reason}
 	qs, _ := w.usageQuotas()
 	switch z.cause {
+	case pauseSafety:
+		c.Binding = run.Pause.NoticeID
+		c.Cause = run.Pause.DisplayReason()
+		z.enter.verb = "continue"
+		if run.Pause.Action == marshal.PauseRetryTask {
+			z.enter.commands = []string{"/marshal retry " + run.Pause.TaskID + " fresh-session", "continue"}
+		}
+		switch run.Pause.Code {
+		case marshal.CodeWallTime:
+			c.Will = "continue this goal past its wall-time limit."
+		case marshal.CodeRetriesUsed, marshal.CodeEscalated:
+			c.Will = "allow one fresh attempt for " + cleanBoard(run.Pause.TaskID) + "."
+		case marshal.CodeVerificationTimeout:
+			c.Will = "rerun verification with the current timeout in Settings."
+		case marshal.CodeBudget:
+			if run.ManualTaskWallPaused() {
+				c.Will = "continue with a fresh task wall-time allowance for the next build."
+			} else {
+				c.Will = "continue with this run's configured budget limits waived."
+			}
+		case marshal.CodeSafetyProviderLimit:
+			c.Will = "retry once a provider has capacity."
+		}
 	case pauseFinalCheck:
 		c.Cause = cleanBoard(app.RedactApprovalText(run.Pause.Reason))
 	case pauseQuota:
@@ -200,10 +228,10 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 		c.Tasks = append(c.Tasks, w.pausedTask(p, t))
 	}
 	c.Actions = []vm.Key{{Key: "⏎", Label: enterLabel(z)}}
-	if !z.until.IsZero() {
+	if z.cause != pauseSafety && !z.until.IsZero() {
 		c.Actions = append(c.Actions, vm.Key{Key: "w", Label: "wait until " + resetClock(z.until, now)})
 	}
-	if z.detail != "" {
+	if z.cause != pauseSafety && z.detail != "" {
 		c.Actions = append(c.Actions, vm.Key{Key: "d", Label: "raw error"})
 	}
 	if z.cause == pauseFinalCheck && run.Pause.ArchitectureNAReview != "" {
@@ -214,14 +242,14 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 			c.Actions = append(c.Actions, vm.Key{Key: "n", Label: "accept the N/A assessments (delivery stays paused)"})
 		}
 	}
-	c.Actions = append(c.Actions, vm.Key{Key: "x", Label: "stop the run"})
+	c.Actions = append(c.Actions, vm.Key{Key: "x", Label: "Stop"})
 	z.card = c
 	return z, true
 }
 
 // quotaPause fills a limit pause: which provider and window ran out, when it
 // resets, and where the paused tasks can go now. With a provider that has
-// room, Enter moves them there (/marshal reassign, then /marshal resume): a
+// room, Enter moves them there (/marshal reassign, then continue): a
 // new provider starts a fresh session on the kept branch. With none, Enter
 // waits for the reset and resumes, as the quota card's r does.
 func (w *Workspace) quotaPause(z *v2Pause, c *vm.Paused, qs []usage.Quota, now time.Time) {
@@ -277,7 +305,7 @@ func (w *Workspace) quotaPause(z *v2Pause, c *vm.Paused, qs []usage.Quota, now t
 		for _, t := range z.tasks {
 			commands = append(commands, "/marshal reassign "+t.PlanTaskID+" "+z.target)
 		}
-		commands = append(commands, "/marshal resume")
+		commands = append(commands, "continue")
 		z.enter = runStop{reason: z.enter.reason, commands: commands, verb: "move to " + z.target, action: marshal.PauseResume}
 		c.Will = "move " + taskList(z.tasks) + " to " + z.target + " in fresh sessions, keep commits, and resume the run."
 		return
@@ -314,7 +342,7 @@ func (w *Workspace) retryFresh(z v2Pause, will string) runStop {
 	for _, t := range z.tasks {
 		commands = append(commands, "/marshal retry "+t.PlanTaskID+" fresh-session")
 	}
-	commands = append(commands, "/marshal resume")
+	commands = append(commands, "continue")
 	return runStop{reason: z.enter.reason, next: will, commands: commands, verb: "retry " + taskList(z.tasks), action: marshal.PauseRetryTask}
 }
 
@@ -368,6 +396,9 @@ func (w *Workspace) pausedTask(p *MarshalPanel, t marshal.Task) vm.PausedTask {
 		title += " " + firstLine(t.Title)
 	}
 	row := vm.PausedTask{Title: title, Progress: taskProgress(p, t)}
+	if p.run.Pause != nil && p.run.Pause.Code == marshal.CodeWallTime && t.State == marshal.Dispatched {
+		row.Progress = "hand-in pending"
+	}
 	tip := t.FailedAttemptCommit
 	if tip == "" {
 		tip = t.ResultCommit

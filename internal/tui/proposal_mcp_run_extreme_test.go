@@ -4,13 +4,44 @@ package tui
 
 import (
 	"encoding/json"
-	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/tmux"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/tmux"
 )
+
+func TestLiveMCPRefusesAutoDeliveryAndClose(t *testing.T) {
+	setupFakeTmux(t)
+	w, _, cfg := liveMCPFixture(t)
+	const runID = "RUN-auto-owner-delivery"
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeAuto
+	settings.AcceptanceMode = marshal.AcceptMarshal
+	service, revision := seedMarshalRunForReceiptTest(t, w, runID, marshal.Run{
+		State: marshal.Verifying, Settings: settings, ApprovalScopeDigest: "approved-plan",
+	})
+
+	for _, action := range []string{"deliver", "close"} {
+		raw := fmt.Sprintf(`{"submission_id":"auto-%s","proposal":{"action":"%s"}}`, action, action)
+		receipt := submitMCP(t, cfg, raw)
+		if receipt.State != "rejected" || receipt.Code != marshal.RefusalCodeUnauthorized ||
+			receipt.Effects != marshal.EffectsNone || !strings.Contains(receipt.Reason, app.ErrOwnerDeliveryRequired.Error()) {
+			t.Errorf("%s receipt = %+v, want an owner-card refusal with no effects", action, receipt)
+		}
+	}
+	if requests := w.permissions.queue.Take(false); len(requests) != 0 {
+		t.Fatalf("refused proposals queued permission requests: %+v", requests)
+	}
+	record, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, runID)
+	if err != nil || record.Revision != revision || record.Value.State != marshal.Verifying {
+		t.Fatalf("refused proposals changed the run: %+v, %v", record, err)
+	}
+}
 
 func TestCurrentMarshalChatRunBindingPreservesAuthenticatedGeneration(t *testing.T) {
 	w, lease, cfg := liveMCPFixture(t)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 )
@@ -14,8 +15,8 @@ import (
 // A Marshal decision that gets no answer never denies work in this edition.
 // Low-risk kinds apply automatically under runtime authority; every other kind
 // is re-delivered to the Marshal with exponential backoff a bounded number of
-// times, and then waits for the Marshal without a deadline. Nothing reaches an
-// operator popup.
+// times, and then waits for the Marshal without a deadline. Protected reads
+// require a separate owner decision and never apply here.
 const (
 	extremeDecisionRedeliveries = 5
 	extremeRedeliveryBackoff    = 15 * time.Second
@@ -84,6 +85,10 @@ func (w *Workspace) settleUnansweredDecision(ctx context.Context, req permission
 	provider := ""
 	if p != nil {
 		provider = p.provider
+	}
+	if req.Kind == "read" && (req.ReadOncePath != "" || app.CredentialReadPath(req.Object)) {
+		w.finishBuildDecisionAs(ctx, req, id, false, "Credential read requires the owner", provider, marshalRuntimeDecider)
+		return
 	}
 	if req.Kind == "memory" && strings.HasPrefix(req.Object, importedHistoryPrefix) {
 		w.keepUnansweredImportCandidate(ctx, req, id, provider, cause)

@@ -77,7 +77,7 @@ func TestPausedCardEnterWhileStepRunsQueuesOneRetry(t *testing.T) {
 	}
 	m := w.marshalSession()
 	m.finish(nil)
-	if want := []string{"/marshal retry rv02", "/marshal resume"}; !slices.Equal(*ran, want) {
+	if want := []string{"/marshal retry rv02", "continue"}; !slices.Equal(*ran, want) {
 		t.Fatalf("after the step the queue ran %q, want %q", *ran, want)
 	}
 	if *cancelled {
@@ -107,7 +107,7 @@ func TestStopEntryEnterWhileStepRunsQueuesOneRetry(t *testing.T) {
 		t.Fatalf("ran %q cancelled %v", *ran, *cancelled)
 	}
 	w.marshalSession().finish(nil)
-	if want := []string{"/marshal retry rv02", "/marshal resume"}; !slices.Equal(*ran, want) {
+	if want := []string{"/marshal retry rv02", "continue"}; !slices.Equal(*ran, want) {
 		t.Fatalf("after the step the queue ran %q, want %q", *ran, want)
 	}
 }

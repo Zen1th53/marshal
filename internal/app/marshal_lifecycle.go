@@ -55,6 +55,18 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
+	if paused, err := s.checkGoalWallTime(ctx, runID); err != nil || paused {
+		if err != nil {
+			return MarshalDispatch{}, err
+		}
+		return MarshalDispatch{}, errors.New(marshal.SafetyPauseReason(marshal.CodeWallTime))
+	}
+	if isExtremeBuild && run.GoalWallStarted.IsZero() && goalWallActive(run.State) {
+		run, rev, err = s.load(ctx, runID)
+		if err != nil {
+			return MarshalDispatch{}, err
+		}
+	}
 	manualWall := manualBuildWallOf(ctx)
 	if manualWall != nil && manualWall.exhausted != "" {
 		switch run.State {
@@ -113,6 +125,18 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		return MarshalDispatch{}, errors.New("dispatch is paused")
 	}
+	i := taskIndex(run, taskID)
+	if i < 0 {
+		return MarshalDispatch{}, model.ErrNotFound
+	}
+	ownerRebuild := rebuildBy != ""
+	automaticRetry := isExtremeBuild && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual &&
+		(run.Tasks[i].State == marshal.Returned || run.Tasks[i].State == marshal.Reassigned)
+	if automaticRetry {
+		if err := s.checkFreshRetry(ctx, runID, run, rev, i); err != nil {
+			return MarshalDispatch{}, err
+		}
+	}
 	// This first pass refuses what it must, but tells the owner nothing
 	// yet: the provider that builds is known only after the provider
 	// admission below (limits, sign-in, a move of an unpinned task). The
@@ -120,12 +144,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err := s.executionAdmission(holdManualBuildNotes(ctx), runID, taskID, run); err != nil {
 		return MarshalDispatch{}, err
 	}
-	i := taskIndex(run, taskID)
-	if i < 0 {
-		return MarshalDispatch{}, model.ErrNotFound
-	}
 	handedIn := run
-	ownerRebuild := rebuildBy != ""
 	if ownerRebuild {
 		if run.Tasks[i].State != marshal.HandedIn {
 			return MarshalDispatch{}, errors.New("task no longer has a hand-in to rebuild")
@@ -194,6 +213,23 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	} else {
 		rev, providerAdmission, err = s.admitProviderDispatch(ctx, runID, &run, rev, i, brief)
 	}
+	if errors.Is(err, errSafetyProviderLimit) {
+		current, revision, loadErr := s.load(ctx, runID)
+		if loadErr != nil {
+			return MarshalDispatch{}, errors.Join(err, loadErr)
+		}
+		if current.State != marshal.AwaitingUser {
+			limitPause := safetyPause(marshal.CodeSafetyProviderLimit, taskID, boundedRedacted(err.Error(), runNoticeDetailLimit), current.State)
+			// When the limit should lift: the runtime recovers this pause by
+			// itself at that time (limit_recovery_extreme.go).
+			limitPause.Until = limitPauseUntil(err, s.clock())
+			pauseMarshal(&current, limitPause)
+			if saveErr := s.save(ctx, runID, current, revision); saveErr != nil {
+				return MarshalDispatch{}, errors.Join(err, saveErr)
+			}
+		}
+		return MarshalDispatch{}, marshalPauseError(current)
+	}
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
@@ -213,7 +249,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			budget.WallTime.Task = manualWall.taskLimit
 		}
 	}
-	if blocked, reason := budgetBlocksDispatch(budget, taskUsage, planUsage); blocked {
+	if blocked, reason := budgetBlocksDispatch(budget, taskUsage, planUsage); blocked && !run.BudgetContinued {
 		return MarshalDispatch{}, s.refuseDispatchBudget(ctx, runID, run, rev, ownerRebuild, reason)
 	}
 	if err := checkDispatchAdmission(run, *t, i); err != nil {
@@ -343,6 +379,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	next := run
 	next.Tasks = append([]marshal.Task(nil), run.Tasks...)
+	if automaticRetry {
+		recordFreshRetry(&next.Tasks[i])
+	}
 	next.Tasks[i].KeptWork = ""
 	next.Tasks[i].HoneypotRequired = t.Mode == marshal.Governed && s.HandInGuard != nil
 	if err := marshal.SetTaskState(&next.Tasks[i], marshal.Dispatched); err != nil {
@@ -484,7 +523,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			if loadErr == nil {
 				retained.Operation = nil // no worker has been launched
 				pauseMarshal(&retained, marshal.Pause{Reason: "failed attempt recovery: " + err.Error(),
-					Resolutions: []string{"inspect and preserve the retained worktree; restore its recorded branch and commit and resolve dirty changes, then /marshal resume"}, ResumeState: run.State, Code: marshal.CodeFailedAttemptRecovery, Action: marshal.PauseResume})
+					Resolutions: []string{"inspect and preserve the retained worktree; restore its recorded branch and commit and resolve dirty changes, then continue"}, ResumeState: run.State, Code: marshal.CodeFailedAttemptRecovery, Action: marshal.PauseResume})
 				loadErr = s.save(context.WithoutCancel(ctx), runID, retained, retainedRev)
 			}
 			err = errors.Join(err, loadErr)
@@ -1199,7 +1238,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 	if err != nil {
 		return handin, err
 	}
-	if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+	if marshalBudgetStopped(run, budget) {
 		run, rev, err = s.load(ctx, runID)
 		if err != nil {
 			return handin, err
@@ -1226,7 +1265,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 				reviewUnlessPaused(&run)
 			}
 		}
-		if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+		if marshalBudgetStopped(run, budget) {
 			run.State = marshal.AwaitingUser
 		}
 		var reasons []string
@@ -1472,7 +1511,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		if err != nil {
 			return "", err
 		}
-		if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+		if marshalBudgetStopped(run, budget) {
 			paused, pausedRev, loadErr := s.load(ctx, runID)
 			if loadErr != nil {
 				return "", loadErr
@@ -1610,7 +1649,7 @@ func reviewDisagreementData(t marshal.Task, d marshal.ReviewDisagreement) map[st
 }
 
 func reviewDisagreementResolution(t marshal.Task) string {
-	return "Read both verdicts, then decide: give " + t.PlanTaskID + " a targeted attempt (/marshal retry " + t.PlanTaskID + ", then /marshal resume), amend the plan (/marshal amend), or cancel the task (/marshal cancel " + t.PlanTaskID + "). Neither verdict replaces a failing one; the Marshal does not retry it on its own."
+	return "Read both verdicts, then decide: give " + t.PlanTaskID + " a targeted attempt (/marshal retry " + t.PlanTaskID + ", then continue), amend the plan (/marshal amend), or cancel the task (/marshal cancel " + t.PlanTaskID + "). Neither verdict replaces a failing one; the Marshal does not retry it on its own."
 }
 
 // reviewDisagreementPause is the one durable escalation for a repeated
@@ -1894,8 +1933,11 @@ func (s *MarshalService) chargeMarshal(ctx context.Context, runID, taskID, phase
 			budget.WallTime.Task = wall.taskLimit
 		}
 	}
+	if run.BudgetContinued {
+		return marshal.BudgetResult{}, nil
+	}
 	result := marshal.CheckBudget(budget, task, planTotal)
-	if len(result.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, result) {
+	if marshalBudgetStopped(run, result) && (!isExtremeBuild || run.State != marshal.AwaitingUser) {
 		pauseMarshalBudget(&run, result)
 		if err := s.save(ctx, runID, run, rev); err != nil {
 			return marshal.BudgetResult{}, err
@@ -1905,7 +1947,22 @@ func (s *MarshalService) chargeMarshal(ctx context.Context, runID, taskID, phase
 }
 
 func (s *MarshalService) recordMarshalCharge(ctx context.Context, runID, taskID, phase string, charge marshal.Charge) error {
-	return s.record(ctx, runID, taskID, events.EventTypeMarshalUsageCharged, map[string]any{"charge_phase": phase, "usage_units": charge.Tokens.Value, "usage_known": charge.Tokens.Known, "wall_ns": charge.WallTime.Nanoseconds(), "money": charge.Money.Value, "money_known": charge.Money.Known})
+	data := map[string]any{"charge_phase": phase, "usage_units": charge.Tokens.Value, "usage_known": charge.Tokens.Known, "wall_ns": charge.WallTime.Nanoseconds(), "money": charge.Money.Value, "money_known": charge.Money.Known}
+	if isExtremeBuild && !charge.Money.Known {
+		if run, _, err := s.readRun(ctx, runID); err == nil {
+			switch phase {
+			case "verification":
+				data["cost_provider"] = s.checkProviderOf(ctx, run)
+			case "review":
+				data["cost_provider"] = s.Reviewer
+			default:
+				if i := taskIndex(run, taskID); i >= 0 {
+					data["cost_provider"] = run.Tasks[i].Worker
+				}
+			}
+		}
+	}
+	return s.record(ctx, runID, taskID, events.EventTypeMarshalUsageCharged, data)
 }
 
 func (s *MarshalService) marshalUsage(ctx context.Context, runID, taskID string) (marshal.Charge, marshal.Charge, error) {
@@ -1940,6 +1997,11 @@ func (s *MarshalService) marshalUsage(ctx context.Context, runID, taskID string)
 	return task, planTotal, nil
 }
 
+func marshalBudgetStopped(run marshal.Run, result marshal.BudgetResult) bool {
+	return len(result.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, result) ||
+		isExtremeBuild && len(result.TaskExceeded) > 0
+}
+
 func budgetNeedsOperator(b marshal.Budget, result marshal.BudgetResult) bool {
 	for _, name := range result.Unknown {
 		switch name {
@@ -1960,7 +2022,11 @@ func (s *MarshalService) refuseDispatchBudget(ctx context.Context, runID string,
 	if rebuild {
 		return fmt.Errorf("the rebuild would exceed the budget: %s", reason)
 	}
-	pauseMarshal(&run, marshal.Pause{Reason: "budget boundary: " + reason, Resolutions: []string{"start a new run with updated budget settings; settings do not change this run"}, Code: marshal.CodeBudget, Action: marshal.PauseResume})
+	if isExtremeBuild {
+		pauseMarshal(&run, safetyPause(marshal.CodeBudget, "", reason, run.State))
+	} else {
+		pauseMarshal(&run, marshal.Pause{Reason: "budget boundary: " + reason, Resolutions: []string{"start a new run with updated budget settings; settings do not change this run"}, Code: marshal.CodeBudget, Action: marshal.PauseResume})
+	}
 	if err := s.save(ctx, runID, run, rev); err != nil {
 		return err
 	}
@@ -2094,6 +2160,9 @@ func isPermanentEscalation(t marshal.Task) bool {
 }
 
 func unpauseIfNoEscalated(run *marshal.Run) {
+	if run.Pause.SafetyDecision() {
+		return
+	}
 	for _, t := range run.Tasks {
 		if t.State == marshal.Escalated || t.State == marshal.Cancelled {
 			return
@@ -2142,6 +2211,12 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		return errors.New("task not found")
 	}
 	t := &run.Tasks[i]
+	if isExtremeBuild && run.Pause.SafetyDecision() {
+		return marshalPauseError(run)
+	}
+	if isExtremeBuild && !byOwner && t.State == marshal.Escalated {
+		return errors.New(marshal.SafetyPauseReason(marshal.CodeEscalated))
+	}
 	sameWorker := marshalHarnessName(worker) == marshalHarnessName(t.Worker)
 	if !byOwner && !sameWorker && t.HasOwnerWorker() {
 		return errors.New("only the owner can change a task's pinned provider")
@@ -2270,6 +2345,21 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 		return errors.New("task not found")
 	}
 	t := &run.Tasks[i]
+	command, _ := ctx.Value(runCommandCommitKey{}).(marshal.RunCommand)
+	if isExtremeBuild && run.Pause.SafetyDecision() &&
+		(command.SelfApproved || run.Pause.Action != marshal.PauseRetryTask || run.Pause.TaskID != taskID) {
+		return marshalPauseError(run)
+	}
+	if isExtremeBuild && command.SelfApproved {
+		if t.State == marshal.Escalated {
+			return errors.New(marshal.SafetyPauseReason(marshal.CodeEscalated))
+		}
+		if t.State == marshal.Returned {
+			if err := s.checkFreshRetry(ctx, runID, run, rev, i); err != nil {
+				return err
+			}
+		}
+	}
 	if handled, retryErr := s.retryExpiredApprovalWait(ctx, runID, run, rev, i); handled {
 		return retryErr
 	}
@@ -2277,7 +2367,7 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 		if t.State == marshal.HandedIn {
 			return fmt.Errorf("task is %s; use /marshal return %s <reason> to request rework", t.State, taskID)
 		}
-		return fmt.Errorf("task is %s; /marshal retry applies to returned or escalated tasks; use /marshal resume to continue", t.State)
+		return fmt.Errorf("task is %s; /marshal retry applies to returned or escalated tasks; use continue to continue", t.State)
 	}
 	// Check retained work before changing counters or the retry state.
 	if t.ResultCommit != "" && t.FailedAttemptCommit == "" && !reworkInTaskLane(run, *t) {
@@ -2324,7 +2414,13 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 	}
 	t.EscalationReason = ""
 	t.EscalationCode = ""
-	command, _ := ctx.Value(runCommandCommitKey{}).(marshal.RunCommand)
+	if isExtremeBuild && !command.SelfApproved && !run.Pause.SafetyDecision() {
+		t.OwnerRetryCredit = true
+	}
+	if isExtremeBuild && !command.SelfApproved && run.Pause.SafetyDecision() && run.Pause.TaskID == taskID && run.Pause.Action == marshal.PauseRetryTask {
+		t.OwnerRetryCredit = true
+		continueSafetyRun(&run)
+	}
 	if !command.SelfApproved && t.ReturnsByAgent != nil && (wasEscalated || isExtremeBuild) {
 		retireWorkerReturns(t, t.Worker)
 	}
@@ -2613,6 +2709,9 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 		return verification.Blocked, err
 	}
 	if run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.ResumeState == marshal.Verifying {
+		if run.Pause.SafetyDecision() {
+			return verification.Blocked, marshalPauseError(run)
+		}
 		run.State = marshal.Verifying
 		run.Pause = nil
 	}
@@ -2652,6 +2751,9 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 		}
 	}
 	session, binding, captureStage, err := s.verifyWithCheckerFailover(ctx, runID, run, head, s.requiredCanonicalVerification == nil || standaloneManualRun(run))
+	if errors.Is(err, errRepositoryVerificationTimeout) {
+		return verification.Blocked, s.pauseVerificationFailure(ctx, runID, err)
+	}
 	var exhausted *checkerExhaustedError
 	if err != nil && (!captureStage || errors.As(err, &exhausted)) {
 		return verification.Blocked, s.pauseUnavailableVerifier(ctx, runID, run, rev, err)
@@ -2664,7 +2766,7 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 	if err != nil {
 		return result, err
 	}
-	if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+	if marshalBudgetStopped(run, budget) {
 		paused, pausedRev, loadErr := s.load(ctx, runID)
 		if loadErr != nil {
 			return result, loadErr
@@ -2819,6 +2921,9 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 		}
 		observed, err := s.runChecksOnlyReceipt(ctx, runID, run, head, authority)
 		if err != nil {
+			if errors.Is(err, errRepositoryVerificationTimeout) {
+				return closeVerificationStage(s.pauseVerificationFailure(ctx, runID, err))
+			}
 			return closeVerificationStage(fmt.Errorf("integrated result is not verified: %w", err))
 		}
 		if !observed.Passed() {
@@ -2830,6 +2935,9 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 		// is set aside for this run and the check moves to the next one.
 		session, binding, _, err := s.verifyWithCheckerFailover(ctx, runID, run, head, s.requiredCanonicalVerification == nil)
 		if err != nil {
+			if errors.Is(err, errRepositoryVerificationTimeout) {
+				return closeVerificationStage(s.pauseVerificationFailure(ctx, runID, err))
+			}
 			// Say why: a bare "not verified" hid a context or budget refusal
 			// behind a session that had in fact verified.
 			return closeVerificationStage(fmt.Errorf("integrated result is not verified: %w", s.pauseUnavailableVerifier(ctx, runID, run, rev, err)))
@@ -3499,9 +3607,14 @@ func (s *MarshalService) escalateWithDetail(ctx context.Context, runID, taskID, 
 	}
 	resolution := "resolve the escalation or amend the plan"
 	if code == marshal.CodeRunStalled && !hasEscalatedTask(run) {
-		resolution = "Press Enter to try again (/marshal resume), or amend the plan."
+		resolution = "Press Enter to try again, or amend the plan."
 	}
-	pauseMarshal(&run, marshal.Pause{Reason: reason, Resolutions: []string{resolution}, Detail: detail, Code: code, Action: marshal.PauseResume})
+	pause := marshal.Pause{Reason: reason, Resolutions: []string{resolution}, Detail: detail, Code: code, Action: marshal.PauseResume}
+	if i := taskIndex(run, taskID); isExtremeBuild && i >= 0 && !isPermanentEscalation(run.Tasks[i]) {
+		pause = safetyPause(marshal.CodeEscalated, taskID, firstNonEmpty(detail, reason), marshal.Reviewing)
+		pause.Action = marshal.PauseRetryTask
+	}
+	pauseMarshal(&run, pause)
 	if err = s.save(ctx, runID, run, rev); err != nil {
 		return err
 	}
@@ -3546,22 +3659,40 @@ func (s *MarshalService) Resume(ctx context.Context, runID string) (marshal.Run,
 }
 
 func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run, error) {
-	if id := s.ActiveExecution(runID); id != "" {
-		run, err := s.Snapshot(ctx, runID)
-		if err == nil {
-			run.ExecutionID = id
+	if !isExtremeBuild {
+		if id := s.ActiveExecution(runID); id != "" {
+			run, err := s.Snapshot(ctx, runID)
+			if err == nil {
+				run.ExecutionID = id
+			}
+			return run, err
 		}
-		return run, err
 	}
 	w := s.runWriter(runID)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if id := w.activeID(); id != "" {
-		run, err := s.Snapshot(ctx, runID)
-		if err == nil {
-			run.ExecutionID = id
+		run, rev, err := s.load(ctx, runID)
+		if err == nil && isExtremeBuild && run.Pause.SafetyDecision() && run.Pause.Code == marshal.CodeWallTime && run.CommandFence == "" {
+			if err := s.requireSafetyOwner(ctx); err != nil {
+				return run, err
+			}
+			continueSafetyRun(&run)
+			err = s.save(ctx, runID, run, rev)
 		}
+		run.ExecutionID = id
 		return run, err
+	}
+	if isExtremeBuild {
+		run, _, err := s.load(ctx, runID)
+		if err != nil {
+			return run, err
+		}
+		if run.Pause.SafetyDecision() {
+			if err := s.requireSafetyOwner(ctx); err != nil {
+				return run, err
+			}
+		}
 	}
 	// The person's resume may apply a result staged while the run was paused.
 	ctx = withAuthorizedResume(ctx)
@@ -3667,7 +3798,7 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 			// Older dispatches saved this pause without its prior state.
 			run.Pause.ResumeState = marshal.Approved
 		}
-		if run.Pause == nil || run.Pause.ResumeState == "" {
+		if run.Pause == nil || run.Pause.ResumeState == "" || run.Pause.SafetyDecision() && run.Pause.Action == marshal.PauseRetryTask {
 			return run, marshalPauseError(run)
 		}
 		if run.Pause.Code == marshal.CodeExecutionPaused && s.process05ResumePaused != nil {
@@ -3677,13 +3808,22 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 				return run, err
 			}
 		}
-		run.State = run.Pause.ResumeState
+		if run.Pause.SafetyDecision() {
+			if err := s.requireSafetyOwner(ctx); err != nil {
+				return run, err
+			}
+			continueSafetyRun(&run)
+		} else {
+			run.State, run.Pause = run.Pause.ResumeState, nil
+		}
 		run.CommandFence = ""
-		run.Pause = nil
 		if err = s.save(ctx, runID, run, rev); err != nil {
 			return run, err
 		}
 		rev++
+		if run.State == marshal.AwaitingUser {
+			return run, nil
+		}
 	}
 	wm := worktree.New(s.Repository, s.Worktrees)
 	for i := range run.Tasks {
@@ -3874,10 +4014,9 @@ func (s *MarshalService) parkPausedTask(ctx context.Context, runID string, dispa
 }
 
 // executionPausedPause is the run's stop when a task could not start because
-// the person left part of the run's execution paused and nothing holds the
-// run for their resume.
+// Stop left part of the run's execution waiting for Continue.
 func executionPausedPause(taskID string, cause error) marshal.Pause {
-	return marshal.Pause{Reason: "Part of the run is still paused (you paused it earlier), so " + taskID + " could not start. Nothing ran.",
-		Resolutions: []string{"Press Enter to resume the paused part and continue the run (/marshal resume)."},
+	return marshal.Pause{Reason: "You stopped part of the run, so " + taskID + " could not start. Nothing ran.",
+		Resolutions: []string{"Type continue or use Continue on the Web Board."},
 		Detail:      cause.Error(), ResumeState: marshal.Reviewing, Code: marshal.CodeExecutionPaused, Action: marshal.PauseResume}
 }

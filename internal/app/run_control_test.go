@@ -15,7 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
-func TestCommandRunControlPausesResumesAndCancels(t *testing.T) {
+func TestCommandRunControlStopsResumesAndCancels(t *testing.T) {
 	ctx := context.Background()
 	repo := runtimeRepo(t)
 	if _, err := Bootstrap(ctx, repo.Path()); err != nil {
@@ -60,21 +60,21 @@ func TestCommandRunControlPausesResumesAndCancels(t *testing.T) {
 		return CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "S", TargetID: "run:RUN-ctl", ExpectedVersion: version, IdempotencyKey: key}
 	}
 
-	if _, err := r.CommandRunControl(ctx, env("p0", run.Version), "pause"); !errors.Is(err, authz.ErrDenied) {
+	if _, err := r.CommandRunControl(ctx, env("p0", run.Version), "interrupt"); !errors.Is(err, authz.ErrDenied) {
 		t.Fatalf("anonymous: %v", err)
 	}
-	paused, err := r.CommandRunControl(owner, env("p1", run.Version), "pause")
-	if err != nil || paused.Run.State != execution.RunPaused || paused.Executing {
+	paused, err := r.CommandRunControl(owner, env("p1", run.Version), "interrupt")
+	if err != nil || paused.Run.State != execution.RunPaused || !paused.Run.StoppedByOperator || paused.Executing {
 		t.Fatalf("pause: %+v %v", paused, err)
 	}
-	if replay, err := r.CommandRunControl(owner, env("p1", run.Version), "pause"); err != nil || replay.Run.State != execution.RunPaused {
+	if replay, err := r.CommandRunControl(owner, env("p1", run.Version), "interrupt"); err != nil || replay.Run.State != execution.RunPaused {
 		t.Fatalf("replay: %+v %v", replay, err)
 	}
 	if _, err := r.CommandRunControl(owner, env("p2", run.Version), "resume"); !errors.Is(err, execution.ErrRunConflict) {
 		t.Fatalf("stale version: %v", err)
 	}
 	resumed, err := r.CommandRunControl(owner, env("r1", paused.Run.Version), "resume")
-	if err != nil || resumed.Run.State != execution.RunRunning {
+	if err != nil || resumed.Run.State != execution.RunRunning || resumed.Run.StoppedByOperator {
 		t.Fatalf("resume: %+v %v", resumed, err)
 	}
 	if id := <-restarted; id != "RUN-ctl" {

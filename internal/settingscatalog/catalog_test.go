@@ -34,16 +34,10 @@ func TestEditionDefaultsAndApplyBoundaries(t *testing.T) {
 	if next, err := Apply(s, "rework-limit", "-1"); err == nil || !reflect.DeepEqual(next, s) {
 		t.Fatal("invalid edit changed settings")
 	}
-	if _, err := Apply(s, "ultra-concurrency", "0"); err == nil {
-		t.Fatal("zero workers accepted")
-	}
-	next, err := Apply(s, "execution-rights", "none")
-	if err != nil || next.ExecutionRights != marshal.RightsReadOnly {
-		t.Fatal(next, err)
-	}
-	s.ExecutionRights = marshal.RightsNone
-	if Effective(s, "execution-rights") != "read-only" {
-		t.Fatal("legacy rights were not mapped")
+	for _, key := range []string{"ultra-concurrency", "execution-rights", "final-model"} {
+		if _, err := Apply(s, key, "0"); err == nil {
+			t.Fatalf("%s is not a setting any more", key)
+		}
 	}
 }
 

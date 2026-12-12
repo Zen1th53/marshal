@@ -132,7 +132,7 @@ A dash marks a measurement with no result reported here.
 
 #### v0.7.4
 
-- **Kubernetes.** The scan limit can still stop a final check under load in a repository with 32,000 files. In goal 1 the check stopped twice with “This folder is too large to scan. The scan reached its 10-second time limit” and passed only after the owner quit Marshal and resumed the run with `/marshal resume`. The first build asked for approval twice in Auto.
+- **Kubernetes.** The scan limit can still stop a final check under load in a repository with 32,000 files. In goal 1 the check stopped twice with “This folder is too large to scan. The scan reached its 10-second time limit” and passed only after the owner quit Marshal and resumed the run with **Continue**. The first build asked for approval twice in Auto.
 - **Django.** The owner quit Marshal on purpose while the Board was waiting for them to accept goal 2's architecture revision. After restart, the pending revision and confirmed requirements were lost. The owner discarded the draft by hand and gave the goal again. Marshal delivered it without offering the revision again.
 - **Disk and map.** Disk use grows with each worker checkout. Connection lines still bundle together on the Kubernetes map and are hard to follow.
 

@@ -414,6 +414,10 @@ func (s *MarshalService) runCommandSafePoint(ctx context.Context, runID string) 
 
 func (s *MarshalService) waitRunChange(ctx context.Context, runID string, changed <-chan struct{}) (bool, error) {
 	w, _ := ctx.Value(runWriterContextKey{}).(*runWriter)
+	timer, wall := s.goalWallTimer(ctx, runID)
+	if timer != nil {
+		defer timer.Stop()
+	}
 	var wake <-chan struct{}
 	if w != nil {
 		wake = w.wake
@@ -426,6 +430,8 @@ func (s *MarshalService) waitRunChange(ctx context.Context, runID string, change
 	case <-changed:
 		return true, nil
 	case <-wake:
+		return true, nil
+	case <-wall:
 		return true, nil
 	}
 }

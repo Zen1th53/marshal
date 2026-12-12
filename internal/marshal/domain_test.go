@@ -49,7 +49,10 @@ func TestFailedCheckIsValidHandIn(t *testing.T) {
 	}
 }
 func fixture() Run {
-	return Run{GoalBinding: "g", ApprovalScopeDigest: "d", Tasks: []Task{{PlanTaskID: "a", Mode: Native, Files: []string{"a.go", "b.go"}, Criteria: []string{"one", "two"}, Checks: []Check{{Command: "go test", Criteria: []string{"one", "two"}}}}, {PlanTaskID: "b", Mode: Native, Files: []string{"c.go"}, Criteria: []string{"three"}, DependsOn: []string{"a"}, Checks: []Check{{Command: "go vet", Criteria: []string{"three"}}}}}}
+	return Run{GoalBinding: "g", ApprovalScopeDigest: "d", Tasks: []Task{
+		{PlanTaskID: "a", Mode: Native, Files: []string{"a.go", "b.go"}, Criteria: []string{"one", "two"}, Checks: []Check{{Command: "go test", Criteria: []string{"one", "two"}}}},
+		{PlanTaskID: "b", Mode: Native, Files: []string{"c.go"}, Criteria: []string{"three"}, DependsOn: []string{"a"}, Checks: []Check{{Command: "go vet", Criteria: []string{"three"}}}},
+	}}
 }
 func TestHandInScopeAndEvidence(t *testing.T) {
 	task := fixture().Tasks[0]
@@ -77,11 +80,6 @@ func TestSettingsDefaultsAndEnums(t *testing.T) {
 	if d.ReworkLimit != 2 || d.Validate() != nil {
 		t.Fatal(d)
 	}
-	d.ExecutionRights = "unknown"
-	if d.Validate() == nil {
-		t.Fatal("rights")
-	}
-	d = DefaultSettings()
 	d.AcceptanceMode = "unknown"
 	if d.Validate() == nil {
 		t.Fatal("mode")
@@ -202,8 +200,8 @@ func TestSettingsWorkModeLegacyAndValidation(t *testing.T) {
 	if settings.WorkMode != WorkModeUnset || settings.EffectiveWorkMode() != WorkModeAuto || settings.Validate() != nil {
 		t.Fatalf("legacy settings did not resolve to auto: %+v", settings)
 	}
-	if _, cap := EffectiveWorkerLimits(settings); settings.UltraConcurrency != 1 || cap != defaultGlobalWorkerCap {
-		t.Fatalf("legacy concurrency = %d, effective cap = %d", settings.UltraConcurrency, cap)
+	if _, cap := EffectiveWorkerLimits(settings); cap != defaultGlobalWorkerCap {
+		t.Fatalf("legacy concurrency: effective cap = %d", cap)
 	}
 	settings.WorkMode = WorkModeManual
 	if err := settings.Validate(); err != nil {

@@ -22,19 +22,6 @@ func setWorkModeQuietly(t *testing.T, w *Workspace, mode marshal.WorkMode) {
 	}
 }
 
-func setRightsQuietly(t *testing.T, w *Workspace, rights marshal.ExecutionRights) {
-	t.Helper()
-	st, pid := w.runtime.Store(), w.runtime.ProjectID()
-	rec, err := st.GetMarshalSettings(t.Context(), pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec.Value.ExecutionRights = rights
-	if _, err := st.SetMarshalSettings(t.Context(), pid, rec.Value, rec.Revision); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // mfPair reports flag followed by value on argv.
 func mfPair(args []string, flag, value string) bool {
 	for i := 0; i+1 < len(args); i++ {

@@ -8,8 +8,7 @@ follow the run and review the architecture on the Board.
 > In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement.
 > A worker has its own copy of the code (a Git worktree), but it runs as you and
 > can read and change other files on this computer. Review the architecture before
-> accepting it, watch the run on the Board, and stop workers with `Ctrl+X` on
-> the Board if needed (it asks first; press it again to stop them).
+> accepting it, watch the run on the Board, and use **Stop** by pressing `Ctrl+X` twice on the Board if needed.
 
 ## Quick start
 
@@ -25,10 +24,10 @@ On first setup, Marshal explains what it will add and commit, where workers will
 start, and its host execution and telemetry settings. Declining leaves the
 repository unchanged; setup without a terminal needs explicit consent.
 
-1. Choose who plans and check provider readiness. The Board says **CHECKING**
-   until checks finish and shows a reason when something is not ready. Claude
-   Code, Codex, Antigravity and OpenCode can each be the Marshal; `m` changes it
-   later.
+1. Check provider readiness. The Board says **CHECKING** until checks finish and
+   shows a reason when something is not ready. Marshal chooses who plans by
+   itself from the signed-in providers with room; Claude Code, Codex,
+   Antigravity and OpenCode can each be the Marshal, and `m` changes it later.
 2. Choose the work mode once for the project: `a` or `A` for Auto or `m` or `M`
    for Manual on the Board, or the Auto and Manual buttons on the Web Board's
    Home. Auto runs the stages and checks in the approved plan. In Manual,
@@ -55,7 +54,8 @@ repository unchanged; setup without a terminal needs explicit consent.
    results are available. Scroll, zoom and pan every diagram with the mouse,
    keyboard or touch ([controls](board-and-keys.md#moving-around-a-diagram)).
 6. In Auto, delivery requires a passing final check. In the default edition,
-   it also requires your architecture acceptance. By default, a fresh model
+   it also requires your architecture acceptance and your **Deliver** on the
+   run's final card. By default, a fresh model
    session checks the integrated result. Marshal prefers a provider that did
    not build the work. To choose one, use
    `/marshal settings final-provider <any|codex|claude|opencode|agy>`.
@@ -67,12 +67,10 @@ The terminal Board is one short screen; the browser Web Board shows the
 plan, tasks, workers, activity, requests and readiness. Both Boards have a
 light theme. Eligible workers run in parallel up to the global and provider
 caps. Manual builds, reviews, merges, final checks and delivery attempts show
-their status and deadline. Press `Shift+X` or use the Web Board’s **Stop**
-control to stop the active attempt.
+their status and deadline. Both Boards offer **Stop** and **Continue**.
 
 Press `q` for the quit prompt.
-`Enter` detaches and leaves work running, and `s`, then `Enter`, stops
-everything. Task state changes follow enforced transitions; invalid
+`Enter` detaches and leaves work running. Task state changes follow enforced transitions; invalid
 moves are refused.
 
 Updates show the installed and target versions and ask before installation.

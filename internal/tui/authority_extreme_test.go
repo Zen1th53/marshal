@@ -236,6 +236,14 @@ func TestExtremeStartupAndFinalBriefing(t *testing.T) {
 	if err != nil || !strings.HasSuffix(text, buildRoleAuthority) {
 		t.Fatalf("authority must follow run-specific operator instructions: %v", err)
 	}
+	for _, label := range []string{"Continue", "Ctrl+X Stop", "close the paused run without delivering", "Open the Board in the browser", "check the setup again"} {
+		if !strings.Contains(text, label) {
+			t.Errorf("briefing is missing palette action %q", label)
+		}
+	}
+	if strings.Contains(text, "palette lists only: pause the run") {
+		t.Error("briefing still names the old pause and resume palette rows")
+	}
 }
 
 func TestExtremeQueueAndOperatorStop(t *testing.T) {

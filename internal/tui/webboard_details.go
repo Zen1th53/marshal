@@ -117,7 +117,7 @@ func (w *Workspace) webRunDetails(ctx context.Context) webboard.RunDetails {
 	}
 	d.Run, d.Scope = runID, runID
 	if p := run.Pause; p != nil && run.State == marshal.AwaitingUser {
-		d.Paused = &webboard.PausedDetail{Kind: p.Kind, Code: p.Code, Reason: w.webSecret(p.Reason), Raw: w.webSecret(p.Detail), Resolutions: w.webSecrets(p.Resolutions)}
+		d.Paused = &webboard.PausedDetail{Kind: p.Kind, Code: p.Code, Reason: w.webSecret(p.DisplayReason()), Raw: w.webSecret(p.Detail), Resolutions: w.webSecrets(p.Resolutions)}
 		if p.Limit != nil {
 			d.Paused.Raw = strings.TrimSpace(d.Paused.Raw + "\n" + w.webSecret(strings.Join(limitLines([]model.Limit{*p.Limit}), "\n")))
 		}

@@ -93,7 +93,7 @@ func TestWebStopsManualReviewAndStaleStopDoesNotCancelRetry(t *testing.T) {
 	stop := func(cap webboard.SettingCapability, n int, want string) {
 		t.Helper()
 		action := runTestAction(t, w, cap, fmt.Sprintf("%032x", n), webboard.SettingPayload{})
-		if got := w.webWorkCommand(action); got.Status != "done" {
+		if got := w.webWorkCommand(action); (got.Status == "done") != (want == "applied") {
 			t.Fatalf("Stop command: %+v", got)
 		}
 		if r := runReceipt(t, w, action); r.Status != want {
@@ -102,9 +102,9 @@ func TestWebStopsManualReviewAndStaleStopDoesNotCancelRetry(t *testing.T) {
 	}
 	const first, second = "00112233445566778899aabbccddeeff", "10112233445566778899aabbccddeeff"
 	start(first)
-	cap := mustRunCapability(t, w, "task/stop")
-	if cap.AttemptID != first {
-		t.Fatalf("Stop was bound to %s, want %s", cap.AttemptID, first)
+	cap := mustRunCapability(t, w, "run/stop")
+	if cap.AttemptID != boardWorkControlBinding || cap.Target.ID != w.sessionID {
+		t.Fatalf("Stop is not bound to the Board session: %+v", cap)
 	}
 	a := waitManualAttempt(t, w, runID, first, "")
 	if a.Phase != "reviewing hand-in" || !a.Deadline.After(a.Started) {
@@ -115,7 +115,7 @@ func TestWebStopsManualReviewAndStaleStopDoesNotCancelRetry(t *testing.T) {
 		t.Fatalf("Web task attempts: %+v", frame.Tasks)
 	}
 	terminal := strings.Join(renderHomePage(boardVisual{}, frame, homePageRun, &pageState{}, 120, 40), "\n")
-	if !strings.Contains(terminal, "Stop Manual attempt") || !strings.Contains(terminal, "deadline") ||
+	if !strings.Contains(terminal, "Stop") || !strings.Contains(terminal, "deadline") ||
 		!strings.Contains(terminal, a.Deadline.Local().Format("15:04:05")) {
 		t.Fatalf("terminal Activity did not show the deadline and Stop:\n%s", terminal)
 	}
@@ -139,8 +139,8 @@ func TestWebStopsManualReviewAndStaleStopDoesNotCancelRetry(t *testing.T) {
 	}
 	start(second)
 	stop(cap, 2, "refused")
-	if replacement := mustRunCapability(t, w, "task/stop"); replacement.AttemptID != second {
-		t.Fatalf("stale Stop changed the new attempt: %+v", replacement)
+	if a := waitManualAttempt(t, w, runID, second, ""); !a.Finished.IsZero() {
+		t.Fatalf("stale Stop changed the new attempt: %+v", a)
 	}
 	if !w.stopManualAttemptKey(KeyEvent{Type: KeyRune, Rune: 'X'}) {
 		t.Fatal("terminal did not offer Stop")
@@ -185,7 +185,7 @@ func TestManualAttemptRestartMarksOrphanInterrupted(t *testing.T) {
 	}
 }
 
-func TestWebManualCheckAndCloseOfferAttemptStop(t *testing.T) {
+func TestWebStopInterruptsManualCheckAndClose(t *testing.T) {
 	for _, stage := range []string{"check", "close"} {
 		t.Run(stage, func(t *testing.T) {
 			w, rt := receiptTestWorkspace(t, "manual-stop-"+stage)
@@ -237,8 +237,8 @@ func TestWebManualCheckAndCloseOfferAttemptStop(t *testing.T) {
 			if a.Stage != stage || a.TaskID != "" || a.Phase == "" || !a.Deadline.After(a.Started) || a.Deadline.After(deadline) {
 				t.Fatalf("running %s: %+v", stage, a)
 			}
-			cap := mustRunCapability(t, w, "task/stop")
-			if cap.Target.Kind != "run" || cap.Target.ID != runID || cap.AttemptID != request {
+			cap := mustRunCapability(t, w, "run/stop")
+			if cap.Target.Kind != "run" || cap.Target.ID != w.sessionID || cap.AttemptID != boardWorkControlBinding {
 				t.Fatalf("run Stop capability: %+v", cap)
 			}
 			stop := runTestAction(t, w, cap, "20112233445566778899aabbccddeeff", webboard.SettingPayload{})

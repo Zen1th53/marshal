@@ -185,7 +185,7 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 					if why := stopped(all); why != "" {
 						t.Fatalf("typing %q stopped work: %s", text, why)
 					}
-					if kind, _ := w.quitAsking(); kind == quitAskStopSure {
+					if w.commandExitRequested() {
 						t.Fatalf("typing %q left stop everything armed", text)
 					}
 					if gap < typingSpaceGap && w.palette.IsOpen() {
@@ -197,48 +197,17 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 	}
 }
 
-// The structural questions: s on the quit question only asks again, and
-// only an Enter pressed a moment later stops everything. An Enter right
-// after s, or any other key, stays.
-func TestQuitStopEverythingNeedsADeliberateEnter(t *testing.T) {
-	ctx := context.Background()
-	for _, tc := range []struct {
-		name  string
-		after time.Duration
-		key   KeyEvent
-		stops bool
-	}{
-		{"Enter at once", 100 * time.Millisecond, KeyEvent{Type: KeyEnter}, false},
-		{"a letter", 2 * time.Second, runeKey('a'), false},
-		{"s again", 2 * time.Second, runeKey('s'), false},
-		{"Enter 900 ms later", 900 * time.Millisecond, KeyEvent{Type: KeyEnter}, true},
-		{"Enter a moment later", 2 * time.Second, KeyEvent{Type: KeyEnter}, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := quitTestWorkspace(t)
-			addQuitTestWorker(w)
-			c := newTypingClock(t)
-			at := c.now
-			if w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'q', At: at}) {
-				t.Fatal("q quit")
-			}
-			c.advance(at.Add(time.Second))
-			at = at.Add(3 * time.Second)
-			if w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 's', At: at}) {
-				t.Fatal("s alone stopped everything")
-			}
-			if kind, hold := w.quitAsking(); kind != quitAskStopSure || !strings.Contains(quitAskStatus(kind, hold), "⏎ stops everything") {
-				t.Fatalf("after s the question is %v", kind)
-			}
-			ev := tc.key
-			ev.At = at.Add(tc.after)
-			if got := w.handleTerminalKey(ctx, ev); got != tc.stops {
-				t.Fatalf("%s: stopped=%v, want %v", tc.name, got, tc.stops)
-			}
-			if !tc.stops && !strings.Contains(quitOutput(w), "Still here") {
-				t.Fatalf("%s: answer %q", tc.name, quitOutput(w))
-			}
-		})
+func TestStandaloneQuitDoesNotStopWork(t *testing.T) {
+	w := quitTestWorkspace(t)
+	addQuitTestWorker(w)
+	ctx := t.Context()
+	w.requestQuit(ctx)
+	if w.handleTerminalKey(ctx, runeKey('s')) || w.commandExitRequested() {
+		t.Fatal("the old stop key quit the Board")
+	}
+	w.requestQuit(ctx)
+	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) || !w.workRunning() {
+		t.Fatal("quit ended work in the standalone Board")
 	}
 }
 

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -554,39 +553,6 @@ func TestManualBoardShowsEmptyTaskDraftReason(t *testing.T) {
 	w.recordCommandResult(cmd, reply, err)
 	if got := orderLastOutput(w); !strings.Contains(got, "at least one task is required") {
 		t.Fatalf("Board output = %q", got)
-	}
-}
-
-// An Accept armed on one review is refused when another replaced it before
-// the second Enter: the owner accepts only what the card showed.
-func TestArmedArchitectureAcceptRefusesAReplacedReview(t *testing.T) {
-	w, l := manualChatLease(t)
-	enableManualPlanningForTest(t, w)
-	saveManualTestGoal(t, w, "Document the interface")
-	manualTestModel(t, w)
-	w.noteMarshalTurn("owner-turn", true)
-	r := mustSubmitChat(t, w, l, `{"submission_id":"arch-r","proposal":{"action":"stage","stage":"architecture"}}`)
-	if r.State != "applied" || !strings.Contains(r.Reason, "Architecture review is ready") {
-		t.Fatalf("architecture stage receipt = %+v", r)
-	}
-	var gate ownerGate
-	orderWaitFor(t, "the architecture card", func() bool {
-		for _, g := range w.ownerGates(nil) {
-			if g.kind == decisionArchitecture {
-				gate = g
-				return true
-			}
-		}
-		return false
-	})
-	armed := w.armArchitecture(gate)
-	if armed == nil {
-		t.Fatal("nothing armed on the open review")
-	}
-	other := *armed
-	other.session = &app.ArchitectureReviewSession{}
-	if err := w.acceptArchitectureSession(t.Context(), gate, &other); !errors.Is(err, architecturereview.ErrChangedSinceShown) {
-		t.Fatalf("accept on a replaced review: %v", err)
 	}
 }
 

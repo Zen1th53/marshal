@@ -113,12 +113,11 @@ var boardKeymap = []boardKey{
 	{Group: "HOME", Keys: "r", What: "run: stages, lanes, tasks, Activity", Press: pressRune('r'), Class: KeyOpen, ID: "home.run", Hint: "run", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", Keys: "i", What: "inbox: everything waiting for you", Press: pressRune('i'), Class: KeyOpen, ID: "home.inbox", Hint: "inbox", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", Keys: "c", What: "readiness: checks, providers, limits", Press: pressRune('c'), Class: KeyOpen, ID: "home.ready", Hint: "readiness", When: homeShown, Why: reason("Leave the view first: Esc.")},
-	{Group: "HOME", Keys: "e", What: "requirements: edit a line", Press: pressRune('e'), Class: KeyOpen, ID: "home.reqedit", When: func(w *Workspace) bool { return w.currentReq() != nil }, Why: reason("No requirements wait for you.")},
-	{Group: "HOME", Keys: "q", What: "quit: q asks, then ⏎ quits; d detaches while work runs", Press: pressRune('q'), Class: KeyConfirm, ID: "home.quit", Hint: "quit"},
+	{Group: "HOME", Keys: "q", What: "leave: q asks, then ⏎ leaves this terminal", Press: pressRune('q'), Class: KeyConfirm, ID: "home.quit", Hint: "quit"},
 	{Group: "HOME", Keys: "Esc", What: "close a view, help", Class: KeyOpen, ID: "board.close", Hint: "esc", When: func(w *Workspace) bool { return w.anyBodyView() || w.boardHelp.Load() }, Why: reason("Nothing is open to close.")},
 	{Group: "HOME", Keys: "a/A  m/M", What: "when asked: Auto / Manual", HelpOnly: true, Class: KeyConfirm, ID: "home.workmode"},
 	{Group: "MANUAL", Keys: "/marshal <step>", What: "Manual: build review return merge close", Listed: true, HelpOnly: true, Command: "/marshal", Class: KeyOpen, ID: "manual.stages"},
-	{Group: "BOARD", Keys: "d", What: "project diff", Command: "/diff", Class: KeyOpen, ID: "task.diff", Hint: "diff"},
+	{Group: "BOARD", Keys: "d", What: "the diff view (also /diff)", Command: "/diff", Class: KeyOpen, ID: "task.diff", Hint: "diff"},
 	{Group: "BOARD", Keys: "a", What: "open the architecture summary or browser review", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", Core: true, CoreOrder: 2, CoreKey: "a", CoreLabel: "open the architecture", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
 
 	{Group: "IN A VIEW", Keys: "a  r  i", What: "memory: a keep/confirm, r reject candidates only, i evidence", Class: KeyConfirm, Except: map[string]KeyClass{"i": KeyOpen}, ID: "memory.decide", When: func(w *Workspace) bool { return w.memView.Load() }, Why: reason("Open the Memory view first.")},
@@ -130,22 +129,21 @@ var boardKeymap = []boardKey{
 	{Group: "MARSHAL", Keys: "m", What: "change the Marshal", Hint: "Marshal", Press: pressRune('m'), Class: KeyOpen, ID: "marshal.pick", Core: true, CoreOrder: 4, CoreKey: "m", CoreLabel: "change model or provider", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
 	{Group: "MARSHAL", Keys: "F11", What: f11Help, Hint: "chat", Press: &KeyEvent{Type: KeyF11}, Class: KeyOpen, ID: "marshal.chat"},
 	{Group: "MARSHAL", Keys: "s", What: "say it to the Marshal, Enter", Press: pressRune('s'), Class: KeyOpen, ID: "marshal.say", Hint: "say", Core: true, CoreOrder: 1, CoreKey: "s", CoreLabel: "say to the Marshal", When: func(w *Workspace) bool { return w.boardVisible() }, Why: reason("Open the Board first.")},
-	{Group: "MARSHAL", Keys: "/", What: "command; /notify on|off alerts", Class: KeyOpen, ID: "command.line", Hint: "command"},
+	{Group: "MARSHAL", Keys: "/", What: "command; alerts: /marshal settings notifications", Class: KeyOpen, ID: "command.line", Hint: "command"},
 	{ID: "palette", Group: "MARSHAL", Keys: "space  Ctrl+K", What: "all actions; type to filter", Hint: "actions", Class: KeyOpen},
 	{Group: "MARSHAL", Keys: "?", What: "this help", Press: pressRune('?'), Class: KeyOpen, ID: "help", Hint: "help", Core: true, CoreOrder: 8, CoreKey: "?", CoreLabel: "help"},
-	{Group: "MARSHAL", Keys: "Ctrl+X", What: "stop all workers (2×); Marshal stays", Command: "/stop all", Class: KeyConfirm, Direct: "spec: ^X on the Board asks once, a second ^X stops all workers; panes keep their own ^X", ID: "workers.stop", Core: true, CoreOrder: 6, CoreKey: "Ctrl+X", CoreLabel: "stop all workers"},
+	{Group: "HOME", Keys: "Ctrl+X", What: "Stop running work (press twice)", Press: &KeyEvent{Type: KeyCtrlX}, Hint: "Stop", Class: KeyConfirm, Direct: "spec: Ctrl+X on the Board confirms Stop on the second press", ID: "workers.stop", Core: true, CoreOrder: 6, CoreKey: "Ctrl+X", CoreLabel: "Stop"},
 	{Group: "MARSHAL", Keys: "Ctrl+C", What: "interrupt; twice to exit", Class: KeyConfirm, Direct: "spec: ^C unchanged, it interrupts; a second press exits", ID: "interrupt"},
 
 	{Group: "FUNCTION KEYS", Keys: "F1", What: "help overview", Command: "/help", Class: KeyOpen, ID: "fkey.help"},
 	{Group: "FUNCTION KEYS", Keys: "F2", What: "review", Command: "/review", Class: KeyOpen, ID: "fkey.review"},
-	{Group: "FUNCTION KEYS", Keys: "F3", What: "diff", Command: "/diff", Class: KeyOpen, ID: "fkey.diff"},
 	{Group: "FUNCTION KEYS", Keys: "F4", What: "status", Command: "/status", Class: KeyOpen, ID: "fkey.status"},
 	{Group: "FUNCTION KEYS", Keys: "F5", What: "models", Command: "/models", Class: KeyOpen, ID: "fkey.models"},
 	{Group: "FUNCTION KEYS", Keys: "F6", What: "MCP: what failed", Class: KeyOpen, ID: "fkey.mcp", When: (*Workspace).mcpFailed, Why: reason(mcpNoFailure)},
 	{Group: "FUNCTION KEYS", Keys: "F7", What: "native Codex", Command: "/codex", Class: KeyOpen, ID: "fkey.codex"},
 	{Group: "FUNCTION KEYS", Keys: "F8", What: "native Claude", Command: "/claude", Class: KeyOpen, ID: "fkey.claude"},
 	{Group: "FUNCTION KEYS", Keys: "F9", What: "native OpenCode", Command: "/opencode", Class: KeyOpen, ID: "fkey.opencode"},
-	{Group: "FUNCTION KEYS", Keys: "F10", What: "update: check or install", Press: &KeyEvent{Type: KeyF10}, Class: KeyConfirm, Direct: "spec: F-keys unchanged; it installs only the update its notice offered", ID: "fkey.update"},
+	{Group: "FUNCTION KEYS", Keys: "F10", What: "update: check only", Press: &KeyEvent{Type: KeyF10}, Class: KeyOpen, ID: "fkey.update"},
 	{Group: "FUNCTION KEYS", Keys: "F12", What: "native Antigravity", Command: "/agy", Class: KeyOpen, ID: "fkey.agy"},
 }
 
@@ -279,15 +277,13 @@ type paletteCommand struct {
 // their commands still type and complete. Stopping every worker is the
 // Board's Ctrl+X row (workers.stop).
 var shippedPaletteCommands = []paletteCommand{
-	{PaletteAction: PaletteAction{ID: "run.pause", Category: "MARSHAL", Title: "pause the run", Description: "Pause every running task; no new one starts until /resume all, and the Marshal and its chat stay open", Command: "/pause all", Core: true, CoreOrder: 5, CoreKey: "p", CoreLabel: "pause everything"}, When: func(w *Workspace) bool { return w.runPausable.Load() > 0 }, Why: reason("No run is running to pause.")},
-	{PaletteAction: PaletteAction{ID: "run.resume", Category: "MARSHAL", Title: "resume the run", Description: "Resume every paused task and let the Marshal go on", Command: "/resume all"}, When: func(w *Workspace) bool { return w.runResumable.Load() > 0 }, Why: reason("No run is paused.")},
+	{PaletteAction: PaletteAction{ID: "run.resume", Category: "MARSHAL", Title: "Continue", Description: "Continue work stopped here", Command: "/continue", Core: true, CoreOrder: 5, CoreLabel: "Continue"}},
 	{PaletteAction: PaletteAction{ID: "run.close", Category: "MARSHAL", Title: "close the paused run without delivering", Description: "End the paused run; the finished work stays on the integration branch and nothing is delivered", Command: "/marshal close"}, When: func(w *Workspace) bool {
 		p := w.marshalPanel()
 		return p != nil && p.State == marshal.AwaitingUser && p.run.Pause != nil
 	}, Why: reason("No run is paused.")},
 	{PaletteAction: PaletteAction{ID: "web.open", Category: "MARSHAL", Title: "Open the Board in the browser", Description: "This Board on this computer only: see it and answer its card from the browser; /marshal web shows its private link", Command: "/marshal web"}},
 	{PaletteAction: PaletteAction{ID: "app.doctor", Category: "MARSHAL", Title: "check the setup again", Description: "Run the health check the opening runs", Command: "/doctor"}},
-	{PaletteAction: PaletteAction{ID: "app.quit", Category: "MARSHAL", Title: "quit Marshal and stop everything", Description: "Stop the Marshal, its chat and every worker. On the Board, q asks and Enter quits. Press d on the quit question to detach while work runs", Command: "/quit"}},
 }
 
 // row is the command as a palette row; with a workspace it is marked off,
@@ -319,13 +315,16 @@ func paletteRegistryRows(w *Workspace) []PaletteAction {
 	all := GlobalRegistry.ToPaletteActions()
 	out := make([]PaletteAction, 0, len(all)+1)
 	for _, a := range all {
+		if oneOf(a.ID, "goal.pause", "goal.resume", "goal.cancel", "team.pause_resume") {
+			continue
+		}
 		if _, board := boardAction(a.ID); board || a.Shortcut != "" && boardBindsKey(a.Shortcut) {
 			continue
 		}
 		out = append(out, a)
 	}
 	for _, c := range shippedPaletteCommands {
-		if c.ID == "web.open" || c.ID == "app.quit" {
+		if c.ID == "web.open" || c.ID == "run.resume" {
 			out = append(out, c.row(w))
 		}
 	}
@@ -472,6 +471,10 @@ func (w *Workspace) openViewFromPalette(a PaletteAction) {
 // pressBoardKey sends a key from the palette through the Board's own
 // handlers, in the order the input loop tries them.
 func (w *Workspace) pressBoardKey(ctx context.Context, event KeyEvent) {
+	if event.Type == KeyCtrlX {
+		w.handleTerminalKey(ctx, event)
+		return
+	}
 	if event.Type == KeyF10 {
 		w.runCommand(ctx, w.updateKeyCommand())
 		return

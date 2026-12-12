@@ -306,7 +306,7 @@ func TestAllThreeDefaultsConsumersAgree(t *testing.T) {
 	}
 }
 
-func TestMarshalSettingAuditReachesHomeAndChat(t *testing.T) {
+func TestMarshalSettingAuditReachesHomeQuietly(t *testing.T) {
 	st, w := settingsWorkspace(t)
 	var delivered []string
 	w.draftTell = func(text string) { delivered = append(delivered, text) }
@@ -317,19 +317,10 @@ func TestMarshalSettingAuditReachesHomeAndChat(t *testing.T) {
 	if err != nil || len(changes) != 1 || changes[0].Actor != "Marshal" {
 		t.Fatal(changes, err)
 	}
-	if len(delivered) != 1 || !strings.Contains(delivered[0], changes[0].ID) {
-		t.Fatal(delivered)
+	if len(delivered) != 0 {
+		t.Fatalf("quiet setting change generated a chat turn: %v", delivered)
 	}
-	inbox, err := openMarshalInbox(w.providerRoot())
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(inbox.path)
-	if err != nil || !strings.Contains(string(data), changes[0].ID) {
-		t.Fatal(string(data), err)
-	}
-	// Activity shows the owner the sentence; the audit id stays with the
-	// Marshal's copy and the inbox.
+	// Activity shows the owner the sentence and keeps the audit ID hidden.
 	b := w.boardV2()
 	found := false
 	for _, e := range b.Activity {

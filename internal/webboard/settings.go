@@ -308,10 +308,6 @@ func validRequestID(id string) bool {
 // serveCommand runs only after the shared bounded JSON and browser-origin checks.
 func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actRequest) {
 	c := req.Command
-	if c.Op == "settings/ultra.set" || c.Op == "settings/ultra.request" {
-		refuse(w, http.StatusGone, "ULTRA was removed. Workers run in parallel within their limits.")
-		return
-	}
 	if !validRequestID(c.RequestID) || !validCommandTarget(c) || c.Revision < 0 {
 		refuse(w, 400, "Invalid settings request.")
 		return

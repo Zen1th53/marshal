@@ -2,12 +2,9 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/Zen1th53/marshal/internal/model"
 )
 
 // handleApprovals serves the approval queue and its decision history.
@@ -117,97 +114,4 @@ func (h *CommandHandler) handleApproval(ctx context.Context, args []string) (str
 	default:
 		return "Usage: /approval [inspect|diff] <approval_id>", nil
 	}
-}
-
-// handleTermination reports the canonical termination state of the active goal.
-func (h *CommandHandler) handleTermination(ctx context.Context) (string, error) {
-	if h.ws.store == nil {
-		return msgNoProjectData, nil
-	}
-
-	h.ws.mu.RLock()
-	goal := h.ws.state.Goal
-	sessionID := h.ws.sessionID
-	h.ws.mu.RUnlock()
-
-	if goal.ID == "" {
-		return "No active goal: nothing can have terminated yet.", nil
-	}
-
-	// A goal that has not terminated has no termination row. That is the normal
-	// running state, not a failure, so ErrNotFound is reported as RUNNING rather
-	// than surfaced to the operator as an error.
-	term, err := h.ws.store.GetGoalTermination(ctx, sessionID, goal.ID, goal.Revision)
-	if err != nil && !errors.Is(err, model.ErrNotFound) {
-		return "", fmt.Errorf("read termination: %w", err)
-	}
-	if err != nil || term == nil {
-		return fmt.Sprintf("TERMINATION STATUS — %s [rev %d]\n  State:  RUNNING\n  No terminal state has been recorded for this goal revision.",
-			goal.ID, goal.Revision), nil
-	}
-
-	var b strings.Builder
-	b.WriteString(fmt.Sprintf("TERMINATION STATUS — %s [rev %d]\n", goal.ID, goal.Revision))
-	b.WriteString(fmt.Sprintf("  State:   %s\n", term.State))
-	b.WriteString(fmt.Sprintf("  Reason:  %s\n", term.ReasonCode))
-	if term.ReasonDetail != "" {
-		b.WriteString(fmt.Sprintf("  Detail:  %s\n", RedactContent(term.ReasonDetail, nil)))
-	}
-	if !term.CompletedAt.IsZero() {
-		b.WriteString(fmt.Sprintf("  At:      %s\n", term.CompletedAt.Format(time.RFC3339)))
-	}
-	return b.String(), nil
-}
-
-// handleContext shows an advisory context strategy that Runtime does not apply.
-//
-// The strategy is not stored as free text: it is whatever the router computes
-// for the current role and risk, so a set request is validated against the
-// strategies the routing layer can actually produce.
-func (h *CommandHandler) handleContext(ctx context.Context, args []string) (string, error) {
-	if h.ws.router == nil {
-		return "Advisory router unavailable", nil
-	}
-
-	h.ws.mu.RLock()
-	goal := h.ws.state.Goal
-	claims := h.ws.state.Claims
-	h.ws.mu.RUnlock()
-
-	req := model.ULTRARouteRequest{
-		GoalID:       goal.ID,
-		GoalRevision: goal.Revision,
-		FixedRole:    model.RoleDeveloper,
-		Risk:         model.R1,
-	}
-	if goal.Risk != "" {
-		req.Risk = goal.Risk
-	}
-	for _, c := range claims {
-		if c.Criticality.IsCritical() {
-			req.HasCriticalClaims = true
-			break
-		}
-	}
-
-	plan, err := h.ws.router.Route(ctx, req)
-	if err != nil {
-		return "", fmt.Errorf("advisory route: %w", err)
-	}
-
-	if len(args) == 0 || strings.ToLower(args[0]) == "show" {
-		return fmt.Sprintf("ADVISORY CONTEXT STRATEGY (NOT APPLIED):\n  Current:  %s\n  Derived from role %s at risk %s (critical claims: %t).",
-			orNone(plan.ContextStrategy), plan.Role, req.Risk, req.HasCriticalClaims), nil
-	}
-
-	if strings.ToLower(args[0]) == "strategy" {
-		if len(args) < 2 {
-			return fmt.Sprintf("Advisory context strategy: %s (NOT APPLIED TO RUNTIME).",
-				orNone(plan.ContextStrategy)), nil
-		}
-		return fmt.Sprintf("Context strategy was NOT applied.\n  Advisory value: %s\n  Runtime execution-profile integration is unavailable.",
-			orNone(plan.ContextStrategy)), nil
-	}
-
-	return "Usage: /context [show|strategy]", nil
 }

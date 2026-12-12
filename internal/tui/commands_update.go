@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/store"
@@ -13,7 +12,7 @@ import (
 // Updates are two separate things, and the split is the point. Checking reads
 // a public feed and changes nothing, so the workspace may do it on its own.
 // Installing replaces the binary the user is running, so it happens when they
-// press the key or type the command, and never because a check found something.
+// type the command, and never because a check found something or a key was pressed.
 
 // updateCheckTimeout bounds the check the workspace runs for itself. A release
 // feed that is slow is not worth waiting on: the workspace has already opened.
@@ -71,13 +70,10 @@ func (h *CommandHandler) handleUpdate(ctx context.Context, args []string) (strin
 	h.ws.setUpdateAvailable(release.Tag)
 
 	if !install {
-		var b strings.Builder
-		fmt.Fprintf(&b, "MARSHAL %s is available. You are running %s.\n", release.Tag, current)
-		if release.URL != "" {
-			fmt.Fprintf(&b, "  %s\n", release.URL)
-		}
-		b.WriteString("  [F10] or /update install asks for confirmation, checks it against the release's published checksums, and replaces this binary.")
-		return b.String(), nil
+		// One quiet line: the check never installs. /update install asks for
+		// confirmation, checks the release's published checksums, then replaces
+		// this binary.
+		return fmt.Sprintf("MARSHAL %s is available (you are running %s) · /update install", release.Tag, current), nil
 	}
 
 	h.pendingUpdate.Store(&release)
@@ -128,17 +124,11 @@ func (w *Workspace) checkForUpdateInBackground(ctx context.Context) {
 // time.
 func (w *Workspace) buildVersion() string { return BuildVersion }
 
-// updateKeyCommand is what F10 runs. With a release already found it is the
-// install the notice offers; with none found it is the check, so the key means
-// the same thing either way and never installs something the user has not been
-// shown.
+// updateKeyCommand is what F10 runs: always the check, which says in one line
+// whether a release is available and never installs. Installing stays typed
+// (/update install, then its confirm), so a key pressed by habit cannot open
+// the install confirmation.
 func (w *Workspace) updateKeyCommand() string {
-	w.mu.RLock()
-	available := w.state.UpdateAvailable
-	w.mu.RUnlock()
-	if available != "" {
-		return "/update install"
-	}
 	return "/update"
 }
 

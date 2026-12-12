@@ -59,7 +59,7 @@ func TestInterruptedOperationReceiptNamesJournal(t *testing.T) {
 		if receipt.Effects != marshal.EffectsUnknown {
 			t.Fatalf("effects = %q, want %q (must never claim none)", receipt.Effects, marshal.EffectsUnknown)
 		}
-		if want := []string{"/marshal resume"}; !slices.Equal(receipt.NextCommands, want) {
+		if want := []string{"continue"}; !slices.Equal(receipt.NextCommands, want) {
 			t.Fatalf("nextCommands = %q, want %q", receipt.NextCommands, want)
 		}
 
@@ -112,7 +112,7 @@ func TestInterruptedOperationReceiptNamesJournal(t *testing.T) {
 		if !ok || receipt.Blocker == nil || receipt.Blocker.ID != op.ID || receipt.Effects != marshal.EffectsPartial {
 			t.Fatalf("hand-in refusal = %+v (ok=%v, err=%v)", receipt, ok, err)
 		}
-		if want := []string{"/marshal resume"}; !slices.Equal(receipt.NextCommands, want) {
+		if want := []string{"continue"}; !slices.Equal(receipt.NextCommands, want) {
 			t.Fatalf("nextCommands = %q, want %q", receipt.NextCommands, want)
 		}
 	})

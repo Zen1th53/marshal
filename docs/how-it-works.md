@@ -14,13 +14,13 @@ does plain orders itself (see [Manual planning](#manual-planning); a
 step-by-step start is in [Working in Manual](getting-started.md#working-in-manual)).
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Press `Ctrl+X` twice on the Board to stop the workers at any time.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Use **Stop** on the Board (`Ctrl+X` twice in the terminal) to stop running work.
 
 ---
 
 ## Host mode
 
-By default, plain `marshal` runs everything inside the Board's own process, and the Board always runs in a tmux session. Closing the terminal window does not stop the run: it is a detach. The Marshal, its chat and the workers keep running, and `marshal` returns to them. Only stopping everything (`q`, `s`, then `Enter`, or `/quit`) ends the work in progress; what was done so far is kept.
+Plain `marshal` runs the Board in tmux. Closing the terminal window detaches and the Marshal, its chat and the workers keep running. Running `marshal` again returns to them. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
 `marshal serve` starts a host that runs the project by itself, with no Board open. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host, the runs and the Web Board running, and Board decisions continue.
 
@@ -30,16 +30,16 @@ Board buttons and one-use Board links under `marshal serve` need a local secret.
 
 ## 1. Plan (Drafting Phase)
 
-A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; confirm all on the Web Board, or press `y` on the Board and then `Enter` a moment later (`y` asks first). Press `e` and a line's letter to edit an answer.
+A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; press **Confirm all** on the Web Board, or `y` on the Board (one press confirms them all; on the open card, `Enter` does the same). To change an answer, type a correction: **Type a correction** on the Web Board, or `s` on the Board.
 
 1. **Clarification**: The model acting as the **Marshal** analyzes your repository structure, asks clarifying questions if requirements are ambiguous, and aligns on technical constraints.
-2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`). Press `a` to open the Web Board's **Architecture** page, where you can review, comment and accept. The terminal card shows the review link when available. In default Auto, planning and integration can proceed during review. Delivery requires your acceptance. When you accept, Activity says "Architecture accepted · continuing" and the run goes on by itself.
+2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`). Press `o` for the card, then `o` or Enter to open the Web Board's **Architecture** page, where you can review, comment and accept. The terminal card has no other key; it shows the review link as text when available. In default Auto, planning and integration can proceed during review. Delivery requires your acceptance. When you accept, Activity says "Architecture accepted · continuing" and the run goes on by itself.
 3. **Task Decomposition**: The Marshal breaks the architecture down into small, discrete tasks. Each task specifies:
    - Target files or directories.
    - Assigned worker provider.
    - Objective acceptance criteria.
    - Executable verification checks (e.g., unit test commands, linter runs).
-4. **Plan Approval**: In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, Marshal asks you once before approving. In the governed edition, you approve the plan. You can read the plan on view `7` after a run starts and stop workers at any time with `Ctrl+X` on the Board (it asks; a second `Ctrl+X` stops them).
+4. **Plan Approval**: In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, Marshal asks you once before approving. In the governed edition, you approve the plan. You can read the plan on view `7` after a run starts and use **Stop** with `Ctrl+X` twice on the Board.
 
 Marshal reserves the task IDs `integration` and `r<number>-integration` (for
 example `r2-integration`) for its integration worktrees, regardless of
@@ -53,7 +53,7 @@ Choose Manual on Home (on a new project, `m` or `M` on the terminal Board; **Man
 
 | Owner action | Terminal Board | Web Board |
 | --- | --- | --- |
-| Save the goal | `/goal create <outcome>` | **Save goal** |
+| Save the goal, or change the saved one | `/goal <sentence>` | **Save goal** for the first goal; to change a saved one, type `/goal <sentence>` in **Tell the Marshal** |
 | Save requirements and design | `/marshal plan [<goal>]` | **Draft requirements and design** |
 | Open a review in the Web Board's Architecture section | `/marshal architecture [<goal>]` | **Open architecture review** |
 | Create the task graph | `/marshal tasks` | **Generate tasks** |
@@ -65,6 +65,43 @@ Choose Manual on Home (on a new project, `m` or `M` on the terminal Board; **Man
 | Check the integrated result | `/marshal check` | **Final check** |
 | Send a hand-in back with a reason | `/marshal return <task> <reason>` | **Return <task> for rework** in the terminal action palette |
 | Deliver the integrated result | `/marshal close` | **Deliver run** |
+
+**Say it in the chat.** In Manual, every button above (the Web Board's whole
+Manual button row) also works as a short plain sentence in **Tell the Marshal**
+on the Web Board and in the terminal chat:
+
+| Say | Does | Button |
+| --- | --- | --- |
+| `save the goal: <words>` | `/goal <words>` | **Save goal** |
+| `plan it` · `make the plan` | `/marshal plan` | **Draft requirements and design** |
+| `draw the architecture` · `review the architecture` | `/marshal architecture` | **Open architecture review** |
+| `make the tasks` · `import the published tasks` | `/marshal tasks` · `/marshal tasks import` | **Prepare tasks** · **Import published tasks** |
+| `approve the plan` · `use the approved plan` | `/marshal approve` · `/marshal use-plan` | **Approve plan** · **Bind approved plan** |
+| `build order-12` · `build it` · `build order-12 without tests` | `/marshal build <task> [--skip-tests]` | **Build** · **Build without tests** |
+| `review order-12` · `review it` | `/marshal review <task>` | **Review** |
+| `accept order-12 without review` · `merge order-12` · `drop order-12` | `/marshal accept-unreviewed` · `merge` · `drop` `<task>` | **Accept without review** · **Integrate** · **Drop** |
+| `run the final check` · `deliver the run` | `/marshal check` · `/marshal close` | **Final check** · **Deliver run** |
+
+`build … without tests`, `accept … without review`, `drop …` and `merge` on a
+hand-in exist only in the edition whose Manual lets you skip review and
+checks (the rows its buttons are offered in); elsewhere they are refused like
+the missing button. A sentence does what its button would do now and nothing
+more. On the Web Board it is the button's own request: the same goal and run
+binding, the same request record and receipt, the same check that the step is
+still offered when it starts, and one at a time (a second `build order-12`
+while the first waits is refused). The architecture sentence opens the review
+in the Architecture section when the draft is ready, as the button does. In the
+terminal the step is checked against what the buttons offer now, then runs as
+the typed command. A step the buttons do not offer (nothing to build, the plan
+not approved, a task in the wrong state) is refused in words and nothing
+starts. `it` means the one task the buttons offer for that step; if there are
+several, the reply lists them. Integrating, dropping, accepting without review
+and delivering are never done for `it`: name the task or the run. Whole short
+sentences only, and only in Manual: anything else, such as “tell claude: why
+did this fail?”, goes to the Marshal as before. In the default edition's Manual
+chat, `build` and the other steps are also still ordered by the Marshal itself,
+as before. `/say`, `/msg` and `/handoff` are typed the same way in the Web chat
+box as in the terminal.
 
 The reason you give with a return stays visible on the task and carries into the
 rework. A task that was accepted must be returned before it can be built again.
@@ -93,9 +130,8 @@ paused run without delivering**.
   Inbox and the Web Board; the next goal drafts its own revision. A run
   closed this way opens no "what next?" card: nothing was delivered.
 - A worker is building: "A worker is building task T1. To close the run now:
-  /marshal stop, then /marshal close; it closes without delivering." Nothing
-  is stopped until you stop it.
-- The run was stopped (`/marshal stop`) before delivery: it closes without
+  use Stop, then /marshal close. The run closes without delivering."
+- You used **Stop** before delivery: it closes without
   delivering.
 
 A wait for you is never reported as "a Marshal operation is already running".
@@ -104,9 +140,8 @@ After the close a new goal starts as usual.
 For each Manual build, review, integration, final check or delivery attempt,
 the Boards show its phase, start time, deadline and outcome. In the terminal,
 look in **Activity** on the Run page. In the Web Board, open the task details
-for a task attempt or **Activity** for a run attempt. To cancel a running
-attempt, press `Shift+X` on the terminal Board. In the Web Board, choose
-**Stop** in the task details or **Stop Manual attempt** on Home or Work.
+for a task attempt or **Activity** for a run attempt. Use **Stop** on the
+terminal Board or on the Web Board toolbar to stop running work.
 A stop is recorded as **stopped by owner**. An attempt that hits its deadline is recorded as
 **timed out**, and work left running when Marshal restarts is marked
 **interrupted**. The chat can reply before the attempt ends.
@@ -231,8 +266,8 @@ The review in the Web Board's **Architecture** section shows replies and
 clarification questions. The provider's own terminal in Manual gets one turn
 per submission. In the docked chat and in Auto, Marshal sends one reminder if
 the first turn ends without a
-reply. The owner can retry or withdraw an open request from the review or the terminal
-architecture card. In Manual, you can accept the current revision while a
+reply. The owner can retry or withdraw an open request from the review in the Web
+Board; the terminal architecture card has no key for it. In Manual, you can accept the current revision while a
 request is still open, including after a restart. The review keeps the request
 history and a late reply cannot change the accepted revision.
 
@@ -302,7 +337,7 @@ Board’s Manual approval control.
 ## 2. Workers (Dispatching Phase)
 
 Once approved, eligible tasks run in parallel within the global and per-provider worker
-[limits](configuration.md#concurrency). Dependencies and overlapping file scopes can make tasks wait. Tasks that edit the same file run one after another: Marshal holds the second task until the first has merged, then builds it on top of that work. In Manual you choose the order: the tasks of one run build at the same time, each in its own worktree and lane, up to your worker limits, even when their file lists overlap; no other task holds a merge back, not even one that is building. While a task builds, merging, dropping, reassigning or editing another task runs at once; a command that needs the building task itself says so and names `Shift+X` and `/marshal stop <task>`. A task merged later is checked against the work merged before it, and a conflict sends it back for rework. In Auto, a worker slot is freed at hand-in, so an eligible queued task can start while the previous hand-in is being reviewed; worker caps still apply.
+[limits](configuration.md#concurrency). Dependencies and overlapping file scopes can make tasks wait. Tasks that edit the same file run one after another: Marshal holds the second task until the first has merged, then builds it on top of that work. In Manual you choose the order: the tasks of one run build at the same time, each in its own worktree and lane, up to your worker limits, even when their file lists overlap; no other task holds a merge back, not even one that is building. While a task builds, merging, dropping, reassigning or editing another task runs at once; a command that needs the building task itself says so and can be retried after the build finishes. A task merged later is checked against the work merged before it, and a conflict sends it back for rework. In Auto, a worker slot is freed at hand-in, so an eligible queued task can start while the previous hand-in is being reviewed; worker caps still apply.
 
 - **Git Worktree Isolation**: Each task executes in its own dedicated Git worktree on a unique task branch. This ensures agents never conflict or overwrite each other's work while running in parallel.
 - **Scope Enforcement**: Workers are assigned specific files or directories and tasked with fulfilling the acceptance criteria.
@@ -337,7 +372,13 @@ After the tasks are integrated, Marshal checks the integrated commit:
 
 ## 5. Delivery to Your Branch
 
-When the final check confirms that all tests and criteria pass:
+When the final check confirms that all tests and criteria pass, default Auto
+waits on a `Deliver to <branch>` card under **From you** on Home. Select
+**Deliver** on the Web or press `Enter` or `y` in the terminal. To set the
+card aside while the verified work waits, choose **Not now** or press `n`.
+Once the other cards are cleared, **Show delivery actions** brings it back.
+
+On delivery:
 
 1. **Delivery**: Marshal moves the project's target branch to the checked integration commit. The setup screen names the target branch.
 2. **Records**: The run's figures, the record of the final check and the task history are saved in `.marshal/state.db`.
@@ -347,8 +388,8 @@ Task changes follow an enforced transition table: invalid moves are refused,
 including attempts to skip review or reopen terminal work without an authorized
 plan amendment. Interrupted merges and closes recover from durable evidence;
 a changed target or incomplete checkout is checked before recovery continues.
-In default Auto, delivery requires your architecture acceptance and a passing
-final check. The Web Board shows architecture findings from staged merges,
+In default Auto, delivery requires your architecture acceptance, a passing
+final check and your Deliver. The Web Board shows architecture findings from staged merges,
 and delivery checks conformance on the integrated change.
 
 ## Architecture lifecycle

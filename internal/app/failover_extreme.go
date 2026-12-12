@@ -73,9 +73,6 @@ func orderReassignCandidates(policy marshal.Settings, names []string) []string {
 	return ordered
 }
 
-// maxQuotaWait is the longest provider cooldown failover waits out in place.
-const maxQuotaWait = 5 * time.Minute
-
 // errWaitingOnQuota marks a task paused until a provider quota resets.
 var errWaitingOnQuota = errors.New("waiting_on_quota")
 
@@ -145,8 +142,7 @@ func formatLocalUntil(t time.Time, now time.Time) string {
 }
 
 // selectFailoverWorker picks the next available provider from the failover order.
-// If all matching providers are in cooldown it waits out a short cooldown and
-// reports errWaitingOnQuota for a long one.
+// If all matching providers are in cooldown it returns their earliest reset.
 func (s *MarshalService) selectFailoverWorker(ctx context.Context, currentWorker string, mode marshal.WorkerMode, drivers map[string]driver.Driver, order []string) (string, error) {
 	return s.selectFailoverWorkerFor(ctx, currentWorker, mode, drivers, order, s.candidateModel)
 }
@@ -164,92 +160,77 @@ func (s *MarshalService) selectFailoverWorkerFor(ctx context.Context, currentWor
 			break
 		}
 	}
-	for {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		now := s.clock()
-		var earliest time.Time
-		var earliestReason string
-		// Collect every eligible candidate in failover order, then return the
-		// one with the most limit left: the highest known percent first,
-		// unknown candidates after, ties by failover order.
-		var cands []failoverCandidate
-		for offset := 1; offset <= len(order); offset++ {
-			cand := order[(currIdx+offset)%len(order)]
-			d := drivers[cand]
-			if d == nil {
-				for name, candidate := range drivers {
-					if marshalHarnessName(name) == marshalHarnessName(cand) {
-						cand = name
-						d = candidate
-						break
-					}
-				}
-			}
-			if d == nil || d.Mode() != mode {
-				continue
-			}
-			if s.InstalledVersion != nil && s.InstalledVersion(ctx, cand) == "" {
-				continue
-			}
-			// A provider the limits reader reports known-empty is cooling;
-			// with per-model limits, only the model it would run counts.
-			candModel := usedModel(cand, modelFor(ctx, cand, now))
-			if s.markKnownEmptyFor(cand, candModel, now) {
-				if until := modelOutUntil(cand, candModel); now.Before(until) && (earliest.IsZero() || until.Before(earliest)) {
-					earliest, earliestReason = until, "no limit left for "+candModel
-				}
-				continue
-			}
-			until, limited := getProviderCooldownUntil(cand)
-			// A cooldown of the whole provider does not keep out a candidate
-			// whose own model group was read with limit left after it.
-			if limited && now.Before(until) && s.providerCoolingFor(cand, candModel, now) {
-				if earliest.IsZero() || until.Before(earliest) {
-					earliest = until
-					earliestReason, _ = providerHealth.Cooling(cand, now)
-				}
-				continue
-			}
-			if mode == marshal.Governed && s.InstalledVersion != nil && !s.workerGovernance(ctx, cand).Governed() {
-				if s.ProbeWorker == nil || s.ProbeWorker(ctx, cand) != nil || !s.workerGovernance(ctx, cand).Governed() {
-					continue
-				}
-			}
-			c := failoverCandidate{name: cand}
-			if s.QuotaLeft != nil {
-				c.left, c.known = s.QuotaLeft(cand)
-			}
-			cands = append(cands, c)
-		}
-		if len(cands) > 0 {
-			best := 0
-			for i := 1; i < len(cands); i++ {
-				if cands[i].betterThan(cands[best]) {
-					best = i
-				}
-			}
-			return cands[best].name, nil
-		}
-		if earliest.IsZero() {
-			return "", fmt.Errorf("no provider supports %s mode for failover", mode)
-		}
-		// A short cooldown is waited out; a long one (a daily or multi-day
-		// quota) pauses the task as waiting_on_quota with its reset time
-		// instead of holding the run silently for hours.
-		if wait := earliest.Sub(now); wait > maxQuotaWait {
-			return "", &quotaWaitError{mode: mode, until: earliest, reason: earliestReason}
-		}
-		timer := time.NewTimer(earliest.Sub(now))
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			timer.Stop()
-			return "", ctx.Err()
-		}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
-
+	now := s.clock()
+	var earliest time.Time
+	var earliestReason string
+	// Collect every eligible candidate in failover order, then return the
+	// one with the most limit left: the highest known percent first,
+	// unknown candidates after, ties by failover order.
+	var cands []failoverCandidate
+	for offset := 1; offset <= len(order); offset++ {
+		cand := order[(currIdx+offset)%len(order)]
+		d := drivers[cand]
+		if d == nil {
+			for name, candidate := range drivers {
+				if marshalHarnessName(name) == marshalHarnessName(cand) {
+					cand = name
+					d = candidate
+					break
+				}
+			}
+		}
+		if d == nil || d.Mode() != mode {
+			continue
+		}
+		if s.InstalledVersion != nil && s.InstalledVersion(ctx, cand) == "" {
+			continue
+		}
+		// A provider the limits reader reports known-empty is cooling;
+		// with per-model limits, only the model it would run counts.
+		candModel := usedModel(cand, modelFor(ctx, cand, now))
+		if s.markKnownEmptyFor(cand, candModel, now) {
+			if until := modelOutUntil(cand, candModel); now.Before(until) && (earliest.IsZero() || until.Before(earliest)) {
+				earliest, earliestReason = until, "no limit left for "+candModel
+			}
+			continue
+		}
+		until, limited := getProviderCooldownUntil(cand)
+		// A cooldown of the whole provider does not keep out a candidate
+		// whose own model group was read with limit left after it.
+		if limited && now.Before(until) && s.providerCoolingFor(cand, candModel, now) {
+			if earliest.IsZero() || until.Before(earliest) {
+				earliest = until
+				earliestReason, _ = providerHealth.Cooling(cand, now)
+			}
+			continue
+		}
+		if mode == marshal.Governed && s.InstalledVersion != nil && !s.workerGovernance(ctx, cand).Governed() {
+			if s.ProbeWorker == nil || s.ProbeWorker(ctx, cand) != nil || !s.workerGovernance(ctx, cand).Governed() {
+				continue
+			}
+		}
+		c := failoverCandidate{name: cand}
+		if s.QuotaLeft != nil {
+			c.left, c.known = s.QuotaLeft(cand)
+		}
+		cands = append(cands, c)
+	}
+	if len(cands) > 0 {
+		best := 0
+		for i := 1; i < len(cands); i++ {
+			if cands[i].betterThan(cands[best]) {
+				best = i
+			}
+		}
+		return cands[best].name, nil
+	}
+	if earliest.IsZero() {
+		return "", fmt.Errorf("no provider supports %s mode for failover", mode)
+	}
+	return "", &quotaWaitError{mode: mode, until: earliest, reason: earliestReason}
 }
 
 // failoverCandidate is one eligible failover provider and how much of its
@@ -370,30 +351,17 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 		}
 		t.EscalationCode = escalationCode(baseCode, t.EscalationReason)
 		run.Operation = nil
-		reason := "No other AI provider can take this task."
-		pause := marshal.Pause{Resolutions: []string{"Add or check a provider on the Providers view (press 4), then press Enter to retry."}, Detail: machine, Code: baseCode, Action: marshal.PauseResume}
-		if errors.Is(err, errWaitingOnQuota) {
-			pause.Resolutions = []string{"Press Enter after that time to continue."}
-			pause.Kind = "quota"
-			var qerr *quotaWaitError
-			if errors.As(err, &qerr) {
-				pause.Until = qerr.until
-				reason = "All AI providers are at their usage limit until " + formatLocalUntil(qerr.until, s.clock()) + "."
-			}
-		}
-		var owner *OwnerWorkerError
-		if errors.As(err, &owner) {
-			var next string
-			reason, next = owner.StopReason()
-			pause.Resolutions = []string{next}
-		}
 		if diagnostic != "" {
 			machine += "; " + diagnostic
 			t.EscalationReason = machine
-			pause.Detail = machine
-			reason += " " + diagnostic
 		}
-		pause.Reason = reason
+		pause := safetyPause(marshal.CodeSafetyProviderLimit, t.PlanTaskID, machine, marshal.Dispatching)
+		pause.Action = marshal.PauseRetryTask
+		var quota *quotaWaitError
+		if errors.As(err, &quota) {
+			pause.Until = quota.until
+		}
+		reason := pause.Reason
 		pauseMarshal(&run, pause)
 		return handin, errors.Join(err, s.saveFailoverDecision(context.WithoutCancel(ctx), runID, run, rev, dispatch.TaskID, events.EventTypeMarshalEscalated, map[string]any{"reason": machine, "summary": reason}))
 	}
@@ -560,7 +528,11 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 	// task, or the build is refused with the reason and the choices and the
 	// run is left as it is.
 	if ownerChoseWorker(*t) {
-		return models[t.Worker], s.ownerWorkerRefusal(ctx, *t, taskModel, policy, now)
+		err := s.ownerWorkerRefusal(ctx, *t, taskModel, policy, now)
+		if err != nil && (s.markKnownEmptyFor(t.Worker, taskModel, now) || s.providerCoolingFor(t.Worker, taskModel, now)) {
+			err = errors.Join(errSafetyProviderLimit, err)
+		}
+		return models[t.Worker], err
 	}
 	disabled := !policy.ProviderEnabled(t.Worker)
 	// A worker the limits reader reports known-empty is cooling too; with
@@ -578,9 +550,12 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 		if disabled {
 			err = &ProviderDisabledError{Provider: t.Worker, Cause: err}
 		} else if modelOut {
-			err = fmt.Errorf("%w; %s has no limit left for %s", err, t.Worker, taskModel)
+			err = fmt.Errorf("%w: %w; %s has no limit left for %s", errSafetyProviderLimit, err, t.Worker, taskModel)
 		} else if reason, _ := providerHealth.Cooling(t.Worker, now); reason != "" {
-			err = fmt.Errorf("%w; %s", err, reason)
+			err = fmt.Errorf("%w: %w; %s", errSafetyProviderLimit, err, reason)
+		}
+		if errors.Is(err, errWaitingOnQuota) && !errors.Is(err, errSafetyProviderLimit) {
+			err = errors.Join(errSafetyProviderLimit, err)
 		}
 		return providerDispatch{}, err
 	}

@@ -18,6 +18,7 @@ import (
 // ApprovalNoticeView is the read-only projection of a bound approval ticket
 // for MCP pull, Inbox and Board surfaces.
 type ApprovalNoticeView struct {
+	DecisionDigest string                   `json:"-"`
 	ApprovalID     string                   `json:"approval_id"`
 	RunID          string                   `json:"run"`
 	MarshalRunID   string                   `json:"marshal_run_id,omitempty"`
@@ -70,15 +71,15 @@ func ApprovalDestinationInfo(a execution.RuntimeApproval) (authority, destinatio
 	}
 	if !isExtremeBuild || a.Authority == "owner" || a.HardViolation {
 		authority = "owner"
-		destination = "Owner (/approve)"
+		destination = "From you on the Board"
 		command = RedactApprovalText("/approve execution:" + id)
 		ownerNotice = RedactApprovalText(fmt.Sprintf(
-			"Approval execution:%s for task %s awaits the owner's decision: /approve execution:%s or /reject execution:%s [reason].",
-			id, task, id, id,
+			"Task %s awaits your decision under From you on the Board.",
+			task,
 		))
 		marshalNotice = RedactApprovalText(fmt.Sprintf(
-			"Approval execution:%s for task %s requires the owner's decision (/approve execution:%s or /reject execution:%s). Only the owner can answer.",
-			id, task, id, id,
+			"Task %s requires the owner's decision under From you on the Board.",
+			task,
 		))
 		return
 	}
@@ -539,6 +540,7 @@ func (r *Runtime) ApprovalProjection(ctx context.Context, marshalRunID string, r
 			authority, destination, command, ownerNotice, marshalNotice := ApprovalDestinationInfo(a)
 			views = append(views, ApprovalNoticeView{
 				ApprovalID:     ident.ApprovalID,
+				DecisionDigest: executionDecision(a).Digest,
 				RunID:          ident.RunID,
 				MarshalRunID:   marshalRunID,
 				TaskID:         ident.TaskID,

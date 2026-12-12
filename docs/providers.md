@@ -53,14 +53,18 @@ if no provider qualifies, the run pauses with the reason.
 The Marshal is the provider you talk to. Claude Code, Codex, Antigravity and
 OpenCode can each be the Marshal, and each opens in its own interface.
 
-- **At first start**, the Board asks "Who plans?". Press `Enter` to keep the
-  suggestion, or move to another row with the arrows or its number and then
-  press `Enter`.
+- **At first start**, nobody is asked. Marshal chooses the Marshal by itself
+  from the providers that are installed, switched on in the project's settings,
+  signed in and not out of limit: Claude Code first, then Codex, then the
+  others. It keeps the one you chose earlier while that one can plan. The
+  first-run screen shows each provider's sign-in state and how to sign in, and
+  does not show this choice. Claude Code plans on `opus` and Codex on
+  `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
 - **Later**, press `m` on the Board. Move to a row and press `Enter` a moment
   later; `Esc` keeps the current Marshal. `/marshal model <provider>` does the
   same. If a step is running, the switch waits until it ends.
 - **A provider that is out of limit** cannot be chosen: the picker stays open
-  and says why and until when.
+  and says why and until when. At first start such a provider is skipped.
 - **The model** is chosen with `/model select <provider> <model>`; see
   [Model selection](#model-selection-and-configuration).
 
@@ -292,7 +296,7 @@ review move never goes back to the task's own worker provider or to one that
 already failed this check. If no provider is left, the run pauses and the paused card lists what you can do:
 
 - wait until the provider's limit frees or it is signed in again, then press
-  `y` (`/marshal resume`);
+  `y` or **Continue**;
 - enable an installed provider that is turned off, for example
   `/marshal settings codex-enabled on`, then press `y`;
 - lower the guarantee for this run only with `/marshal settings cross-review off`

@@ -10,8 +10,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
-// Quitting ends the owned session. q asks before ending it, even if there
-// is no work running. While work runs in tmux, d can detach this terminal.
 // quitAskKind is what the open quit question offers.
 type quitAskKind int32
 
@@ -21,9 +19,6 @@ const (
 	quitAskDetach
 	// quitAskStop offers quit while work runs outside tmux.
 	quitAskStop
-	// quitAskStopSure is s pressed on the question: Enter stops
-	// everything, any other key stays.
-	quitAskStopSure
 	// quitAskQuit offers quit when no work is running.
 	quitAskQuit
 )
@@ -43,32 +38,25 @@ type quitHold struct {
 	chat bool
 }
 
-// stillHereAfterStop answers any key but Enter on the stop-everything
-// question: nothing was stopped, and which keys stop.
-const stillHereAfterStop = "Still here. Nothing was stopped. To stop everything: q, s, wait a moment, then Enter."
-
-// stopEverythingAsk is the question s (on the quit question) and /quit ask.
-// Like every question here its keys come before the detail, so a narrow pane
-// that cuts the line still shows the key that answers it.
-const stopEverythingAsk = "Stop everything? Wait a moment, then ⏎ stops everything · any other key stays. The Marshal, its chat, every worker and the Web Board end."
+const stillHereAfterStop = "Still here."
+const leaveAfterWork = "This terminal owns running work. Use Stop or let it finish, then leave with q."
+const stopEverythingAsk = "Leave this terminal? Press Enter a moment later, or Esc to stay."
 
 // quitAskStatus is the footer line of the open quit question. It says work
 // is running only when some is: an open provider session the owner started
 // is named as that, not as work. The keys come first: the line is cut at the
 // pane's edge wherever it does not wrap.
 func quitAskStatus(kind quitAskKind, h quitHold) string {
-	if kind == quitAskStopSure {
-		return stopEverythingAsk
-	}
-	keys := "Quit Marshal? ⏎ quits (ready in a moment) · Esc stays"
+	keys := "Leave this terminal? ⏎ leaves (ready in a moment) · Esc stays."
 	if kind == quitAskDetach {
-		keys += " · d detaches"
+		keys = "Leave this terminal? ⏎ or d detaches · Esc stays."
+	} else if kind == quitAskStop {
+		return "Esc stays. " + leaveAfterWork
 	}
-	keys += "."
 	var note string
 	switch {
 	case h.working:
-		note = "Work is still running. Quitting stops it."
+		note = "Work keeps running."
 	case h.openRun:
 		note = "The run is open and waits for your next step."
 	case len(h.sessions) > 0:
@@ -117,11 +105,10 @@ func (w *Workspace) requestQuitKey(ctx context.Context, event KeyEvent) {
 func (w *Workspace) askQuit(ctx context.Context, arm keyArm) {
 	h := quitHold{working: w.workRunning(), openRun: w.runOpen(), sessions: w.openProviderSessions(), others: w.otherClients(ctx), chat: w.v2LiveChat().Live}
 	kind := quitAskQuit
-	if h.working {
+	if w.isTmuxActive() {
+		kind = quitAskDetach
+	} else if w.quitWouldStopWork() {
 		kind = quitAskStop
-		if w.isTmuxActive() {
-			kind = quitAskDetach
-		}
 	}
 	w.openQuitAsk(ctx, kind, h, arm)
 }
@@ -139,7 +126,7 @@ func (w *Workspace) openQuitAsk(ctx context.Context, kind quitAskKind, hold quit
 			session = strings.TrimSpace(string(id))
 			if err == nil && strings.HasPrefix(session, "$") {
 				table = workspaceKeyTable(w.providerRoot()) + "-quit"
-				err = tmux.CapturePaneKeys(bound, session, pane, table, "s", "d", "Enter", "Escape", "C-c")
+				err = tmux.CapturePaneKeys(bound, session, pane, table, "d", "Enter", "Escape", "C-c")
 				if err != nil {
 					_ = tmux.ReleasePaneKeys(bound, session, table)
 					table = ""
@@ -179,10 +166,8 @@ func (w *Workspace) closeQuitAsk() {
 	}
 }
 
-// handleQuitAskKey answers the open quit question with event: Enter quits,
-// d detaches where offered, and s asks again before stopping everything. It
-// reports whether the question took the key and whether the workspace
-// exits.
+// handleQuitAskKey handles the leave confirmation and reports whether the
+// terminal loop should exit.
 func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took, exit bool) {
 	kind, hold := w.quitAsking()
 	if kind == quitAskNone {
@@ -193,36 +178,17 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 		// an answer; the question stays.
 		return true, false
 	}
-	if (kind == quitAskDetach || kind == quitAskStop) && isRune(event, 's') {
-		w.mu.Lock()
-		w.quitAsk, w.quitArm = quitAskStopSure, w.armKey(event)
-		w.mu.Unlock()
-		return true, false
-	}
 	w.closeQuitAsk()
 	if event.Type == KeyCtrlC {
-		w.setOutput("Still here. Nothing was stopped.", false)
-		return true, false
-	}
-	switch {
-	case kind == quitAskStopSure:
-		// Only a deliberate Enter, the next key a moment after s, stops.
-		w.mu.RLock()
-		arm := w.quitArm
-		w.mu.RUnlock()
-		if w.deliberateConfirm(arm, event) {
-			w.requestExit()
-			return true, true
-		}
-		if event.Type == KeyEnter {
-			w.setOutput("Still here: that Enter came right after s, so nothing was stopped. To stop everything press q, s, wait a moment, then Enter.", false)
-			return true, false
-		}
-		// Another key (a second s, say) keeps everything: say which keys
-		// would have stopped, for an owner who could not read them.
 		w.setOutput(stillHereAfterStop, false)
 		return true, false
-	case kind == quitAskDetach && isRune(event, 'd'):
+	}
+	w.mu.RLock()
+	arm := w.quitArm
+	w.mu.RUnlock()
+	confirmed := w.deliberateConfirm(arm, event)
+	switch {
+	case kind == quitAskDetach && (confirmed || isRune(event, 'd')):
 		if err := w.detachThisClient(ctx); err != nil {
 			w.setOutput("Could not detach: "+err.Error()+". Nothing was stopped; tmux's own detach key (Ctrl+B then d) also works.", true)
 			return true, false
@@ -230,18 +196,16 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 		w.RecordActivity(quitDetachedNote)
 		w.keysBackToChat(ctx, hold)
 		return true, false
-	default:
-		w.mu.RLock()
-		arm := w.quitArm
-		w.mu.RUnlock()
-		if w.deliberateConfirm(arm, event) {
-			w.requestExit()
-			return true, true
-		}
-		if w.tooSoonEnter(arm, event) {
-			w.setOutput(tooSoonNote("Marshal did not quit", "Press q, then Enter a moment later."), false)
+	case confirmed:
+		if w.quitWouldStopWork() {
+			w.setOutput(leaveAfterWork, false)
 			return true, false
 		}
+		w.requestExit()
+		return true, true
+	case w.tooSoonEnter(arm, event):
+		w.setOutput(tooSoonNote("Marshal stayed open", "Press q, then Enter a moment later."), false)
+		return true, false
 	}
 	w.setOutput("Still here. Nothing was stopped.", false)
 	return true, false
@@ -263,6 +227,13 @@ func (w *Workspace) keysBackToChat(ctx context.Context, hold quitHold) {
 	if pane := w.dockedChat(); pane != "" {
 		_ = tmux.SelectPane(ctx, pane)
 	}
+}
+
+func (w *Workspace) quitWouldStopWork() bool {
+	w.mu.RLock()
+	dispatching := len(w.governedDispatches) > 0
+	w.mu.RUnlock()
+	return dispatching || w.runPausable.Load() > 0 || w.workRunning() || w.manualStage.Load() != nil || len(w.startingManualBuilds(nil)) > 0
 }
 
 // workRunning reports whether quitting would stop work in progress: a

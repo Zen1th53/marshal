@@ -19,9 +19,17 @@ const OwnerDeliveryKind = "owner-delivery"
 
 type Request struct {
 	// OwnerConfirmation keeps an effective-guarantee decision with the owner.
-	OwnerConfirmation bool   `json:",omitempty"`
-	SourceLaunch      string `json:",omitempty"`
-	SourceOccurrence  string `json:",omitempty"`
+	OwnerConfirmation bool `json:",omitempty"`
+	// PlanChange marks an owner card for a major amendment of an approved plan:
+	// the owner decides it, and the card says it is a change to the plan, not a
+	// reduced-review approval.
+	PlanChange bool `json:",omitempty"`
+	// ReadOncePath is the resolved credential target. ReadOnceUntil is its
+	// decision deadline in Unix nanoseconds.
+	ReadOncePath     string `json:",omitempty"`
+	ReadOnceUntil    int64  `json:",omitempty"`
+	SourceLaunch     string `json:",omitempty"`
+	SourceOccurrence string `json:",omitempty"`
 	// ApprovalBinding retains an opaque reviewed snapshot across popup recovery.
 	ApprovalBinding                                 string `json:",omitempty"`
 	ProposalID                                      string `json:",omitempty"`
@@ -34,10 +42,28 @@ type Request struct {
 	ContinuationProvider string
 }
 
+func (r Request) IsSettingProposal() bool {
+	return r.Kind == "marshal-command" && strings.HasPrefix(r.Object, "/marshal settings ")
+}
+
+func (r Request) IsSettingRaise() bool {
+	return r.IsSettingProposal() && r.OwnerConfirmation
+}
+
+func (r Request) ReadOnceExpired(now time.Time) bool {
+	return r.ReadOncePath != "" && now.UnixNano() >= r.ReadOnceUntil
+}
+
 func (r Request) Key() string {
 	key := r.Kind + "\x00" + r.Object + "\x00" + r.Scope + "\x00" + r.Who + "\x00" + r.RunID + "\x00" + r.TaskID + "\x00" + r.ContinuationProvider + "\x00" + r.ApprovalBinding + "\x00" + r.Detail
 	if r.OwnerConfirmation {
 		key += "\x00owner-confirmation"
+	}
+	if r.PlanChange {
+		key += "\x00plan-change"
+	}
+	if r.ReadOncePath != "" {
+		key += "\x00" + r.ReadOncePath
 	}
 	if r.SourceLaunch != "" {
 		key += "\x00" + r.SourceLaunch + "\x00" + r.SourceOccurrence
@@ -62,7 +88,7 @@ func Render(requests []Request) (string, error) {
 			return "", fmt.Errorf("unknown continuation provider")
 		}
 
-		for _, s := range []string{r.Object, r.Scope, r.Who, r.RunID, r.TaskID, r.Detail} {
+		for _, s := range []string{r.Object, r.Scope, r.Who, r.RunID, r.TaskID, r.Detail, r.ReadOncePath} {
 			if strings.ContainsFunc(s, func(c rune) bool { return unicode.IsControl(c) || unicode.Is(unicode.Cf, c) }) {
 				return "", fmt.Errorf("unsafe permission metadata")
 			}
@@ -118,15 +144,22 @@ func Render(requests []Request) (string, error) {
 		if r.Who == "Local request (unverified)" {
 			speaker = "The local request"
 		}
-		fmt.Fprintf(&b, "%d. %s\nScope and duration: %s\nWho asks: %s · %s says: \"%s\"\n", i+1, r.Object, r.Scope, r.Who, speaker, reason)
+		object := r.Object
+		if r.ReadOncePath != "" && r.ReadOncePath != r.Object {
+			object += " → " + r.ReadOncePath
+		}
+		fmt.Fprintf(&b, "%d. %s\nScope and duration: %s\nWho asks: %s · %s says: \"%s\"\n", i+1, object, r.Scope, r.Who, speaker, reason)
 	}
 	if len(requests) > MaxPopupItems {
 		fmt.Fprintf(&b, "and %d more (require separate decisions)\n\n", len(requests)-MaxPopupItems)
 	}
-	b.WriteString("A = Allow   D = Deny\n")
 	if ownerCredential {
+		b.WriteString("A = Allow   D = Deny\n")
 		b.WriteString("D blocks credential use until you allow it. Esc or timeout dismisses this request.\n")
+	} else if len(requests) == 1 && requests[0].ReadOncePath != "" {
+		b.WriteString("Enter/y = Allow once   n = Deny   Timeout = Deny\n")
 	} else {
+		b.WriteString("A = Allow   D = Deny\n")
 		b.WriteString("Esc, D, n, Enter, other non-navigation keys or timeout = Deny\n")
 	}
 	b.WriteString("F7/F8/F9/F11/F12 navigate; request stays pending · Time remaining: -- s\n")
@@ -252,6 +285,13 @@ func ReadPopupDecision(ctx context.Context, target string, requests []Request, t
 	if err = os.WriteFile(prompt, []byte(text), 0600); err != nil {
 		return PopupDismissed, err
 	}
+	allowKeys := "A"
+	denyKeys := "D|d"
+	if len(requests) == 1 && requests[0].ReadOncePath != "" {
+		// Bash read -n 1 returns a successful empty input for Enter.
+		allowKeys = "y|enter"
+		denyKeys = "n"
+	}
 	// Read the full terminal sequence before treating Escape as a decision.
 	body := fmt.Sprintf(`#!/bin/bash
 cat %s
@@ -279,6 +319,7 @@ while :; do
  status=$?
  now=${EPOCHREALTIME/./}
  if (( status == 0 )); then
+  [[ -z $key ]] && key=enter
   if (( now >= deadline )); then
    expired=true
    # A late key can win a scheduling race with read's timeout. Show the
@@ -304,7 +345,7 @@ if [[ -n $key ]]; then
 fi
 [[ $expired == true ]] && key=expired
 case "$key" in
- A)
+ %s)
   # Recheck wrapping in the actual popup, including a resize while it was open.
   read -r actualRows actualCols < <(stty size 2>/dev/null) || { actualRows=%d; actualCols=%d; }
   needed=1
@@ -312,11 +353,11 @@ case "$key" in
    for cells in %s; do (( needed += cells / (actualCols - 1) + 1 )); done
   fi
   if (( actualCols > 1 && needed <= actualRows )); then printf allow > %s; else printf dismiss > %s; fi;;
- D|d) printf deny > %s;;
+ %s) printf deny > %s;;
  F7|F8|F9|F11|F12) printf 'navigate:%%s' "$key" > %s;;
  *) printf dismiss > %s;;
 esac
-`, quote(prompt), timeout.Microseconds(), height-2, width-2, lineWidths.String(), quote(result), quote(result), quote(result), quote(result), quote(result))
+`, quote(prompt), timeout.Microseconds(), allowKeys, height-2, width-2, lineWidths.String(), quote(result), quote(result), denyKeys, quote(result), quote(result), quote(result))
 	if err = os.WriteFile(script, []byte(body), 0700); err != nil {
 		return PopupDismissed, err
 	}

@@ -66,12 +66,14 @@ const (
 	marshalWritesBlocked
 	// marshalWritesUnblocked: only the protocol stops it.
 	marshalWritesUnblocked
-	// marshalWritesAllowed: the owner gave it small-tasks rights.
+	// marshalWritesAllowed: the chat is free to write (the default edition's
+	// Manual work mode).
 	marshalWritesAllowed
 )
 
 // marshalChatConfined reports whether execution rights keep the Marshal from
-// changing project files: every setting except small-tasks.
+// changing project files. Only small-tasks rights lift it, and nothing in this
+// build grants them: the rights are always read-only.
 func marshalChatConfined(rights marshal.ExecutionRights) bool {
 	return rights != marshal.RightsSmallTasks
 }
@@ -382,22 +384,12 @@ func ensureMarshalWritableDirs(root string) error {
 	return nil
 }
 
-// marshalExecutionRights are the project's execution rights for the Marshal;
-// the edition default when no project store is attached, and read-only when
-// the setting cannot be read.
-func (w *Workspace) marshalExecutionRights(ctx context.Context) marshal.ExecutionRights {
-	if w.runtime == nil {
-		return marshal.DefaultSettings().ExecutionRights
-	}
-	service := w.runtime.Marshal()
-	if service == nil || service.Store == nil {
-		return marshal.DefaultSettings().ExecutionRights
-	}
-	record, err := service.Store.GetMarshalSettings(ctx, service.ProjectID)
-	if err != nil {
-		return marshal.RightsReadOnly
-	}
-	return record.Value.ExecutionRights
+// marshalExecutionRights are the Marshal chat's execution rights. They are a
+// fixed rule, not a setting: the Auto chat is read-only (Manual's freedom is
+// decided by manualChatFree), so any rights stored by an older project are
+// ignored.
+func (w *Workspace) marshalExecutionRights(context.Context) marshal.ExecutionRights {
+	return marshal.RightsReadOnly
 }
 
 // confineWorkspaceMarshalChat confines one Marshal chat launch by the

@@ -184,7 +184,8 @@ func (w *Workspace) webActNow(a webboard.Action) (_ webboard.Result, started boo
 		return w.webSay(a.Text), false, 0
 	case "decide":
 		openReview := editionExtreme && a.Choice == "architecture.open" && f.Decision != nil && f.Decision.Kind == decisionArchitecture
-		if (f.Paused != nil && !openReview) || a.Choice == "card/dismiss" {
+		fromYou := isFromYouChoice(a.Choice) && f.Decision != nil
+		if (f.Paused != nil && !openReview && !fromYou) || a.Choice == "card/dismiss" {
 			return w.webCardAction(f, a)
 		}
 		return w.webDecide(f, a), false, 0
@@ -235,25 +236,16 @@ func (w *Workspace) clickOwnerRef(ref string) bool {
 	return true
 }
 
-// Screen shortcuts name typed controls; the page also requires the matching
-// capability before offering either button.
 const (
 	webKeyRetry   = "r"
-	webKeyStopAll = "ctrl+x"
+	webKeyStopAll = "ctrl+x" // Legacy key requests are refused.
 )
 
-// webScreenKeys are the screen's own buttons for the page, when no card is
-// shown: Retry <task> while r has a stuck task to retry (as the key bar
-// offers r), and Stop all workers while a run is on the Board.
+// webScreenKeys offers the bound retry shortcut when appropriate.
 func (w *Workspace) webScreenKeys() []vm.Key {
 	var keys []vm.Key
 	if id := w.webRetryShown(); id != "" && w.runtime != nil {
 		keys = append(keys, vm.Key{Key: webKeyRetry, Label: "retry " + cleanBoard(id)})
-	}
-	if p := w.marshalPanel(); p != nil && w.runtime != nil && len(w.webRunLanes(p.RunID)) > 0 {
-		// With a runtime the page sends the bound stop-workers request, so
-		// the key is offered only while the run has workers to bind.
-		keys = append(keys, vm.Key{Key: webKeyStopAll, Label: "stop all workers"})
 	}
 	return keys
 }
@@ -321,8 +313,13 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if index < 0 {
 		return refused("That action is not on the card. Refresh the page."), false, 0
 	}
-	if a.Choice == "pause/stop" && !a.Confirmed {
-		return refused("Click Stop the run again to confirm."), false, 0
+	if a.Choice == "pause/stop" {
+		if f.Paused.Kind != "safety" {
+			return refused("Use Stop in the toolbar."), false, 0
+		}
+		if !a.Confirmed {
+			return refused("Confirm the safety decision to stop at this limit."), false, 0
+		}
 	}
 	if w.commandBusy.Load() {
 		return w.webBusyResult("A command is running. Wait for it to finish."), false, 0
@@ -340,7 +337,10 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 		}
 		return webboard.Result{Status: "done", Text: architectureNAAccepted}, false, 0
 	}
-	if a.Choice == "pause/continue" && !z.wait && z.enter.action != marshal.PauseUsePlan {
+	if z.cause == pauseSafety && (f.Paused.Binding == "" || f.Paused.Binding != z.card.Binding) {
+		return staleCard("The safety decision changed. Refresh the page."), false, 0
+	}
+	if a.Choice == "pause/continue" && z.cause != pauseSafety && !z.wait && z.enter.action != marshal.PauseUsePlan {
 		if err := w.marshalSession().busyErrorIfBusy("paused_enter"); err != nil {
 			return refusedErr(err), false, 0
 		}

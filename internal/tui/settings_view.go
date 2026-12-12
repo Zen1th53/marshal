@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -61,17 +63,69 @@ func settingChangeNotice(c store.SettingChange) string {
 	return fmt.Sprintf("Settings r%d: %s changed %s → %s by %s%s. [%s]", c.Revision, c.Key, c.Old, c.New, c.Actor, timing, c.ID)
 }
 
-func (w *Workspace) publishSettingChange(c store.SettingChange) {
+func (w *Workspace) submitSettingProposal(ctx context.Context, p marshalProposal, begin func() error) error {
+	if w.runtime == nil {
+		return errNoRuntime
+	}
+	req := permission.Request{ProposalID: p.occurrence, Kind: "marshal-command", Object: p.command(), Scope: "This project, from the next run.", Who: p.requester(), Reason: "Change this setting as proposed."}
+	if pending, err := w.runtime.PendingSettingRaise(ctx, req); err != nil {
+		return err
+	} else if pending.IsSettingRaise() {
+		w.queuePermission(pending)
+		return nil
+	}
+	// An unverified file may be reviewed, but cannot change a setting itself.
+	inspect := req.Who != "Marshal"
+	review, changes, err := w.runtime.ApplyProposedSetting(ctx, req, false, inspect, begin)
+	if err == nil && (review.IsSettingRaise() || inspect) {
+		if review.IsSettingRaise() {
+			req = review
+		}
+		w.queuePermission(req)
+		return nil
+	}
+	for _, change := range changes {
+		w.noteProposedSetting(change)
+	}
+	outcome := "applied"
+	if err != nil {
+		outcome = "rejected"
+		w.saveProposalRefusalReceipt(ctx, req.ProposalID, err)
+	}
+	if saveErr := w.store.ResolveMarshalProposal(context.WithoutCancel(ctx), w.projectID, req.ProposalID, outcome); saveErr != nil {
+		return errors.Join(err, saveErr)
+	}
+	// Live MCP reconciles the durable result even when application was refused.
+	if begin != nil {
+		return nil
+	}
+	return err
+}
+
+func (w *Workspace) noteProposedSetting(c store.SettingChange) {
+	if w.firstSettingNotice(c.ID) {
+		w.RecordActivity(hideSettingChangeID(settingChangeNotice(c)))
+	}
+}
+
+func (w *Workspace) firstSettingNotice(id string) bool {
 	w.mu.Lock()
 	if w.settingNotices == nil {
 		w.settingNotices = map[string]bool{}
 	}
-	if w.settingNotices[c.ID] {
+	if w.settingNotices[id] {
 		w.mu.Unlock()
+		return false
+	}
+	w.settingNotices[id] = true
+	w.mu.Unlock()
+	return true
+}
+
+func (w *Workspace) publishSettingChange(c store.SettingChange) {
+	if !w.firstSettingNotice(c.ID) {
 		return
 	}
-	w.settingNotices[c.ID] = true
-	w.mu.Unlock()
 	text := settingChangeNotice(c)
 	w.RecordActivity(hideSettingChangeID(text))
 	if w.runtime != nil {
@@ -325,9 +379,6 @@ func configureSettingsCompletion(ctx *CompletionContext) {
 			continue
 		}
 		ctx.Subcommands[path] = append([]string(nil), d.Values...)
-		if d.Key == "execution-rights" {
-			ctx.Subcommands[path] = append(ctx.Subcommands[path], "none")
-		}
 	}
 	for _, r := range settingscatalog.UserRows(settingscatalog.Preferences{}, os.Getenv) {
 		ctx.Subcommands["/marshal settings"] = append(ctx.Subcommands["/marshal settings"], r.Key)

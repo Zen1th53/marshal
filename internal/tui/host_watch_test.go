@@ -136,15 +136,12 @@ func logHas(h *hostWatcher, kind, part string) bool {
 // demoHost is the watcher the Host view goldens paint: a hot spell that
 // tripped the thermal guard and released it, with / at 116 GB free.
 func demoHost(t *testing.T) hostSnapshot {
-	sink := &fakeCapSink{cap: 12, accept: true}
+	sink := &fakeCapSink{cap: 12}
 	h, f, c := testWatcher(t, sink)
 	h.addLog("info", "watching every 1 s · GPU every 5 s · policy below")
 	steps(h, c, 110)
 	f.set(func(f *fakeHost) { f.pkg = 95 })
 	steps(h, c, 40)
-	if err := h.guard.approve("req-1"); err != nil {
-		t.Fatal(err)
-	}
 	f.set(func(f *fakeHost) { f.pkg = 66 })
 	steps(h, c, 30)
 	if c.now() != hostEpoch {
@@ -255,9 +252,9 @@ func TestHostViewContent(t *testing.T) {
 		"available < 8 GiB",
 		"what Marshal noticed and did",
 		"GUARD · package 30 s avg",
-		"asked owner: temporary lane cap 12 → 6 (inbox)",
+		"starting at most 6 workers until it cools",
 		"RELEASE · package 30 s avg",
-		"temporary lane cap 6 cleared",
+		"worker limit lifted",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Host view lacks %q", want)
@@ -338,66 +335,52 @@ func TestHostLaneGuardLowersAndRestores(t *testing.T) {
 		f.set(func(f *fakeHost) { f.pkg = 60 })
 		steps(h, c, 35)
 	}
-	t.Run("approved then cleared", func(t *testing.T) {
-		sink := &fakeCapSink{cap: 12, project: 0}
+	t.Run("applies itself then lifts", func(t *testing.T) {
+		sink := &fakeCapSink{cap: 12}
 		h, f, c := heat(t, sink)
-		if len(sink.requests) != 1 || sink.requests[0].To != 6 || sink.requests[0].From != 12 || sink.requests[0].RunID != "R-7f3a" {
-			t.Fatalf("requests %+v", sink.requests)
-		}
-		if err := h.guard.approve("req-1"); err != nil {
-			t.Fatal(err)
+		if len(sink.lines) != 1 || sink.lines[0] != "machine hot · starting at most 6 workers until it cools" {
+			t.Fatalf("lines %q", sink.lines)
 		}
 		if g := h.snapshot().Guard; !g.Active || g.Cap != 12 || g.Lowered != 6 || g.Temporary != 6 || h.guard.effectiveCap(12) != 6 {
 			t.Fatalf("guard view %+v", g)
 		}
 		cool(h, f, c)
-		if len(sink.requests) != 1 || sink.project != 0 || h.guard.effectiveCap(12) != 12 {
-			t.Fatalf("requests %+v project %d", sink.requests, sink.project)
+		if len(sink.lines) != 2 || h.guard.effectiveCap(12) != 12 {
+			t.Fatalf("lines %q", sink.lines)
 		}
-		if !logHas(h, "thermal", "temporary lane cap 6 cleared") {
+		if !logHas(h, "thermal", "worker limit lifted") {
 			t.Fatalf("log %+v", h.snapshot().Log)
-		}
-	})
-	t.Run("released before a decision", func(t *testing.T) {
-		sink := &fakeCapSink{cap: 8, project: 8}
-		h, f, c := heat(t, sink)
-		if len(sink.requests) != 1 || sink.requests[0].To != 4 || sink.requests[0].From != 8 {
-			t.Fatalf("requests %+v", sink.requests)
-		}
-		cool(h, f, c)
-		if len(sink.withdrawn) != 1 || len(sink.requests) != 1 {
-			t.Fatalf("withdrawn %v requests %+v", sink.withdrawn, sink.requests)
-		}
-		if !logHas(h, "thermal", "temporary cap 4 withdrawn before a decision") {
-			t.Fatalf("log %+v", h.snapshot().Log)
-		}
-	})
-	t.Run("declined", func(t *testing.T) {
-		sink := &fakeCapSink{cap: 12, project: 0}
-		h, f, c := heat(t, sink)
-		delete(sink.pending, "req-1") // the owner said no
-		cool(h, f, c)
-		if len(sink.requests) != 1 || !logHas(h, "thermal", "temporary cap was not approved; nothing to clear") {
-			t.Fatalf("requests %+v log %+v", sink.requests, h.snapshot().Log)
 		}
 	})
 	t.Run("minimum two", func(t *testing.T) {
-		sink := &fakeCapSink{cap: 3, accept: true}
+		sink := &fakeCapSink{cap: 3}
 		heat(t, sink)
-		if len(sink.requests) != 1 || sink.requests[0].To != 2 {
-			t.Fatalf("requests %+v", sink.requests)
+		if len(sink.lines) != 1 || !strings.Contains(sink.lines[0], "at most 2 workers") {
+			t.Fatalf("lines %q", sink.lines)
 		}
-		sink = &fakeCapSink{cap: 2, accept: true}
+		sink = &fakeCapSink{cap: 2}
 		h, _, _ := heat(t, sink)
-		if len(sink.requests) != 0 || !logHas(h, "thermal", "lane cap already 2; nothing to lower") {
-			t.Fatalf("requests %+v", sink.requests)
+		if len(sink.lines) != 0 || !logHas(h, "thermal", "worker limit already 2; nothing to lower") {
+			t.Fatalf("lines %q", sink.lines)
 		}
 	})
 	t.Run("no run dispatching", func(t *testing.T) {
 		sink := &fakeCapSink{why: "no Marshal run is dispatching"}
-		h, _, _ := heat(t, sink)
-		if len(sink.requests) != 0 || !logHas(h, "thermal", "no Marshal run is dispatching; lane cap unchanged") {
-			t.Fatalf("requests %+v log %+v", sink.requests, h.snapshot().Log)
+		h, f, c := heat(t, sink)
+		if len(sink.lines) != 0 {
+			t.Fatalf("lines %q", sink.lines)
+		}
+		// A run that starts while hot is capped, with one line.
+		if h.guard.effectiveCap(12) != 6 {
+			t.Fatal("cap not applied to a run that starts hot")
+		}
+		steps(h, c, 1)
+		if len(sink.lines) != 1 {
+			t.Fatalf("lines %q", sink.lines)
+		}
+		cool(h, f, c)
+		if len(sink.lines) != 2 {
+			t.Fatalf("lines %q", sink.lines)
 		}
 	})
 }
@@ -461,7 +444,7 @@ func TestHostViewKeys(t *testing.T) {
 
 func TestHostNoticeNeverDisplacesRunNote(t *testing.T) {
 	snap := demoHost(t)
-	snap.Notice = "host: thermal guard · asked owner: lane cap 12 → 6 (inbox)"
+	snap.Notice = "host: thermal guard · starting at most 6 workers until it cools"
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, true), host: &snap, note: "Approve with /marshal approve-task app-d71a119c-7b4b-4696-8ef3-2dfbf194f0aa"}
 	narrow := v.footer(100)
 	if !strings.Contains(narrow, "app-d71a119c-7b4b-4696-8ef3-2dfbf194f0aa") || strings.Contains(narrow, "thermal guard") {

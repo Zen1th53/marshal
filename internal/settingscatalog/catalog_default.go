@@ -37,7 +37,7 @@ func configureEditionDescriptor(d *Descriptor) {
 		d.LockReason = "not used in this edition"
 		d.Applies = "this build"
 		d.Scope = "build"
-	case "cross-review", "architecture-conformance", "final-model":
+	case "cross-review", "architecture-conformance":
 		d.LockReason = "review policy is locked in this edition"
 		d.Applies = "this build"
 	case "design-review":

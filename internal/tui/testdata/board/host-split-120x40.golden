@@ -23,7 +23,7 @@
                                                                                                                         
  [1mWATCH POLICY[0m  [38;5;245mMarshal checks these every second and acts on them[0m                                                       
  [38;5;245m   rule                            state   action                                                                   now[0m
- [38;5;114m●[0m  CPU package > 90 °C (30 s avg)  [38;5;114mOK[0m      [38;5;245mask owner: lanes −50% · restore < 85 °C[0m                              66.9 °C
+ [38;5;114m●[0m  CPU package > 90 °C (30 s avg)  [38;5;114mOK[0m      [38;5;245mautomatic: lanes −50% · restore < 85 °C[0m                              66.9 °C
  [38;5;114m●[0m  root free < 10 GB or 5%         [38;5;114mOK[0m      [38;5;245mnotice in footer and log · warn below twice that[0m                      116 GB
  [38;5;114m●[0m  available < 8 GiB               [38;5;114mOK[0m      [38;5;245mnotice in footer and log[0m                                            41.9 GiB
  [38;5;114m●[0m  throttling > 100 / min          [38;5;114mOK[0m      [38;5;245mlog for the owner[0m                                                     30/min
@@ -31,8 +31,8 @@
  [38;5;114m●[0m  NVMe > 75 °C                    [38;5;114mOK[0m      [38;5;245mlog for the owner[0m                                                      51 °C
                                                                                                                         
  [1mHOST LOG[0m  [38;5;245mwhat Marshal noticed and did[0m                                                                                 
- [38;5;245m  19s ago[0m [38;5;179mthermal[0m [38;5;245m· RELEASE · package 30 s avg 84.7 °C < 85 → temporary lane cap 6 cleared[0m                             
- [38;5;245m  44s ago[0m [38;5;179mthermal[0m [38;5;245m· GUARD · package 30 s avg 90.3 °C > 90 → asked owner: temporary lane cap 12 → 6 (inbox)[0m             
+ [38;5;245m  19s ago[0m [38;5;179mthermal[0m [38;5;245m· RELEASE · package 30 s avg 84.7 °C < 85 → worker limit lifted[0m                                      
+ [38;5;245m  44s ago[0m [38;5;179mthermal[0m [38;5;245m· GUARD · package 30 s avg 90.3 °C > 90 → starting at most 6 workers until it cools[0m                  
  [38;5;245m   3m ago[0m [38;5;111minfo[0m [38;5;245m· watching every 1 s · GPU every 5 s · policy below[0m                                                     
                                                                                                                         
                                                                                                                         

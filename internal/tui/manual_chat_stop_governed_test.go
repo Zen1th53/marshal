@@ -38,8 +38,7 @@ func TestManualChatStopPlanning(t *testing.T) {
 func TestManualChatStopTaskWithoutBuild(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "governed-stop-idle")
 	enableManualPlanningForTest(t, w)
-	if !w.stopCommandStopsManualAttempt("/marshal stop order-5") ||
-		w.GetUIState().LastOutput != "No Manual step of order-5 is running, so nothing was stopped." {
-		t.Fatalf("governed Board answer for an idle task = %q", w.GetUIState().LastOutput)
+	if out, err := w.ExecuteCommand(t.Context(), "/marshal stop order-5"); err != nil || !strings.Contains(out, "Worktrees, branches and hand-ins are kept.") {
+		t.Fatalf("governed Board answer for Stop = %q, %v", out, err)
 	}
 }

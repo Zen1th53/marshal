@@ -74,124 +74,43 @@ func runStates(t *testing.T, w *Workspace, ctx context.Context) map[string]execu
 	return out
 }
 
-// The palette's "pause the run" pauses every running run of the session, and
-// holds the Marshal's dispatch; "resume the run" resumes them all and
-// releases it.
-func TestPauseAllPausesEveryRun(t *testing.T) {
+func TestStopAndContinueLeaveOtherPausesAlone(t *testing.T) {
 	w, ctx := runControlAllWorkspace(t, []execution.ExecutionRun{
-		{RunID: "RUN-a", State: execution.RunRunning},
-		{RunID: "RUN-b", State: execution.RunNeedsApproval},
-		{RunID: "RUN-c", State: execution.RunRunning},
+		{RunID: "running", State: execution.RunRunning},
+		{RunID: "approval", State: execution.RunNeedsApproval},
+		{RunID: "paused", State: execution.RunPaused},
 	})
-	checkPauseResumeAll(t, w, ctx, 3, nil)
-}
-
-// checkPauseResumeAll pauses every run of the session from the palette's
-// command, checks the Marshal's dispatch is held, resumes them all and
-// checks it is released. n is the number of tasks the line counts; the runs
-// in marshal stay paused on resume, left for the Marshal to continue.
-func checkPauseResumeAll(t *testing.T, w *Workspace, ctx context.Context, n int, marshal map[string]bool) {
-	t.Helper()
-	w.noteRunControl(ctx)
-	if w.runPausable.Load() == 0 {
-		t.Fatal("no run is pausable before the pause")
+	if _, err := w.ExecuteCommand(ctx, "/pause all"); err != nil {
+		t.Fatal(err)
 	}
-	out, err := w.ExecuteCommand(ctx, "/pause all")
-	if want := fmt.Sprintf("Paused %d running tasks.", n); err != nil || out != want {
-		t.Fatalf("/pause all: %q %v", out, err)
+	if got := runStates(t, w, ctx); got["running"] != execution.RunPaused ||
+		got["approval"] != execution.RunNeedsApproval || got["paused"] != execution.RunPaused {
+		t.Fatalf("Stop changed unrelated waits: %v", got)
 	}
-	for id, state := range runStates(t, w, ctx) {
-		if state != execution.RunPaused {
-			t.Errorf("%s is %s after pause all", id, state)
-		}
+	if _, err := w.ExecuteCommand(ctx, "continue"); err != nil {
+		t.Fatal(err)
 	}
-	m := w.marshalSession()
-	if !m.isHeldFor("RUN-marshal", "T-04") {
-		t.Fatal("the Marshal may still dispatch a new task while its lanes are paused")
-	}
-	if _, ok := m.claimDispatch("RUN-marshal", "T-04"); ok {
-		t.Fatal("a dispatch claim passed the pause hold")
-	}
-	if w.runPausable.Load() != 0 || w.runResumable.Load() == 0 {
-		t.Fatalf("after pause: pausable %d resumable %d", w.runPausable.Load(), w.runResumable.Load())
-	}
-	woken := m.holdChanged()
-	out, err = w.ExecuteCommand(ctx, "/resume all")
-	if want := fmt.Sprintf("Resumed %d tasks.", n); err != nil || out != want {
-		t.Fatalf("/resume all: %q %v", out, err)
-	}
-	for id, state := range runStates(t, w, ctx) {
-		if want := map[bool]execution.RunState{false: execution.RunRunning, true: execution.RunPaused}[marshal[id]]; state != want {
-			t.Errorf("%s is %s after resume all, want %s", id, state, want)
-		}
-	}
-	if w.runResumable.Load() != 0 {
-		t.Fatalf("after resume the palette still offers resume for %d runs", w.runResumable.Load())
-	}
-	select {
-	case <-woken:
-	default:
-		t.Fatal("resume did not wake the Marshal waiting on its hold")
-	}
-	if m.isHeldFor("RUN-marshal", "T-04") {
-		t.Fatal("resume left the Marshal's dispatch held")
-	}
-	if out, _ := w.ExecuteCommand(ctx, "/resume all"); out != "Nothing is paused to resume." {
-		t.Fatalf("second resume: %q", out)
+	if got := runStates(t, w, ctx); got["running"] != execution.RunRunning ||
+		got["approval"] != execution.RunNeedsApproval || got["paused"] != execution.RunPaused {
+		t.Fatalf("Continue changed unrelated waits: %v", got)
 	}
 }
 
-// A run that cannot be paused is named in plain words; the others stay
-// paused. One run is still controlled by its id.
-func TestPauseAllNamesWhatFailed(t *testing.T) {
+func TestStopReturnsFailureAndKeepsOtherWorkStopped(t *testing.T) {
 	w, ctx := runControlAllWorkspace(t, []execution.ExecutionRun{
-		{RunID: "RUN-x", State: execution.RunRunning},
-		{RunID: "RUN-y", State: execution.RunRunning},
-		{RunID: "RUN-z", State: execution.RunRunning},
-	}, "RUN-y")
-	out, err := w.ExecuteCommand(ctx, "/pause all")
-	want := "Paused 2 running tasks; one part of the run could not be paused (it changed meanwhile; try again)."
-	if err != nil || out != want {
-		t.Fatalf("/pause all: %q %v, want %q", out, err, want)
+		{RunID: "stoppable", State: execution.RunRunning},
+		{RunID: "failed", State: execution.RunRunning},
+	}, "failed")
+	if _, err := w.ExecuteCommand(ctx, "/stop all"); !strings.Contains(fmt.Sprint(err), "moved") {
+		t.Fatalf("Stop failure: %v", err)
 	}
-	states := runStates(t, w, ctx)
-	if states["RUN-x"] != execution.RunPaused || states["RUN-z"] != execution.RunPaused || states["RUN-y"] != execution.RunRunning {
-		t.Fatalf("states after a partial pause: %v", states)
+	if got := runStates(t, w, ctx); got["stoppable"] != execution.RunPaused || got["failed"] != execution.RunRunning {
+		t.Fatalf("after partial Stop: %v", got)
 	}
-	if !w.marshalSession().isHeldFor("RUN-marshal", "T-01") {
-		t.Fatal("a partial pause did not hold the Marshal's dispatch")
+	if _, err := w.ExecuteCommand(ctx, "/marshal resume"); err != nil {
+		t.Fatal(err)
 	}
-	// Resuming the paused ones one by one releases the hold once none is
-	// paused.
-	for _, id := range []string{"RUN-x", "RUN-z"} {
-		if out, err := w.ExecuteCommand(ctx, "/resume run:"+id); err != nil || !strings.Contains(out, "resumed") {
-			t.Fatalf("/resume run:%s: %q %v", id, out, err)
-		}
-	}
-	if w.marshalSession().isHeldFor("RUN-marshal", "T-01") {
-		t.Fatal("resuming every paused run left the Marshal held")
-	}
-}
-
-// With nothing running, pause says so and holds nothing.
-func TestPauseAllWithNothingRunning(t *testing.T) {
-	w, ctx := runControlAllWorkspace(t, []execution.ExecutionRun{{RunID: "RUN-p", State: execution.RunPaused}})
-	if out, _ := w.ExecuteCommand(ctx, "/pause all"); out != "Nothing is running to pause." {
-		t.Fatalf("/pause all: %q", out)
-	}
-	if w.marshalSession().isHeldFor("RUN-marshal", "T-01") {
-		t.Fatal("pausing nothing held the Marshal")
-	}
-}
-
-// Pausing one run by its id holds the Marshal's dispatch too, so the Marshal
-// does not start the paused work again behind the person's back.
-func TestPauseOneRunHoldsDispatch(t *testing.T) {
-	w, ctx := runControlAllWorkspace(t, []execution.ExecutionRun{{RunID: "RUN-s", State: execution.RunRunning}, {RunID: "RUN-t", State: execution.RunRunning}})
-	if out, err := w.ExecuteCommand(ctx, "/pause run:RUN-s"); err != nil || !strings.Contains(out, "PAUSED") {
-		t.Fatalf("/pause run:RUN-s: %q %v", out, err)
-	}
-	if !w.marshalSession().isHeldFor("RUN-marshal", "T-01") {
-		t.Fatal("a single pause left the Marshal free to dispatch")
+	if got := runStates(t, w, ctx)["stoppable"]; got != execution.RunRunning {
+		t.Fatalf("after Continue: %s", got)
 	}
 }

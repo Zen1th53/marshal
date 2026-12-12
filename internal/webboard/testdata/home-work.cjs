@@ -111,39 +111,34 @@ function firstRunFrame() {
     tasks: [], lanes: { items: [] }, activity: [], workers: [] };
 }
 
-test('Theme follows system changes, and the header can persist or clear an override', () => {
+test('Theme follows system changes, and the Settings row can persist or clear an override', () => {
   const storage = new Map();
   const p = page('#home', { light: true, storage });
-  const theme = p.get('theme');
-  assert.match(html, /<header\b[^>]*>[\s\S]*?<label class="theme-picker">Theme\s*<select id="theme">[\s\S]*?<\/header>/);
-  assert.match(css, /\.theme-picker\s*\{\s*display:\s*none\s*;?\s*\}/);
+  const pick = choice => p.get('theme-set-' + choice).dispatch('click');
+  assert.doesNotMatch(html, /<select id="theme">|class="theme-picker"|id="theme-(system|light|dark)"/, 'the header has no theme control');
+  assert.match(html, /id="theme-row"/);
   for (const choice of ['system', 'dark', 'light']) {
-    assert.match(html, new RegExp('<button id="theme-' + choice + '" type="button" data-theme-choice="' + choice + '" aria-pressed="false"'));
-    assert.match(html, new RegExp('<button id="theme-set-' + choice + '" type="button" data-theme-choice="' + choice + '"'), 'Settings has the same choice');
+    assert.match(html, new RegExp('<button id="theme-set-' + choice + '" type="button" data-theme-choice="' + choice + '"'), 'Settings has the choice');
   }
   const applied = p => p.document.documentElement.dataset.theme;
-  assert.equal(theme.value, 'system');
   assert.equal(applied(p), 'light');
   p.system.matches = false;
   p.system.dispatch('change');
   assert.equal(applied(p), 'dark');
 
-  theme.value = 'light';
-  theme.dispatch('change');
+  pick('light');
   assert.equal(applied(p), 'light');
   p.system.dispatch('change');
   assert.equal(applied(p), 'light');
   assert.equal(applied(page('#settings', { storage })), 'light', 'override survives reload');
 
-  theme.value = 'dark';
-  theme.dispatch('change');
+  pick('dark');
   p.system.matches = true;
   p.system.dispatch('change');
   assert.equal(applied(p), 'dark');
   assert.equal(applied(page('#home', { light: true, storage })), 'dark');
 
-  theme.value = 'system';
-  theme.dispatch('change');
+  pick('system');
   assert.equal(applied(p), 'light');
   assert.equal(applied(page('#home', { storage })), 'dark');
 });
@@ -413,15 +408,13 @@ function capabilities(kind, id, ...ops) {
 
 test('Run controls stay on Home and Work and make delivery a primary action', () => {
   const p = page();
-  const frame = capabilities('run', 'run', 'run/close', 'run/stop');
+  const frame = capabilities('run', 'run', 'run/close', 'run/stop', 'run/resume');
   const controls = p.get('run-controls');
   p.renderRunControls(frame);
   assert.equal(controls.hidden, false);
   assert.equal(controls.children.find(b => b.text === 'Approve delivery').className, 'primary');
-  const stop = controls.children.find(c => /pop-wrap/.test(c.className));
-  assert.match(stop.children[0].className, /\bdanger\b/);
-  assert.equal(stop.children[0].text, 'Stop the run…');
-  assert.equal(stop.children[1].hidden, true, 'the reason and confirm open only on request');
+  assert.ok(controls.children.find(b => b.text === 'Stop'));
+  assert.ok(controls.children.find(b => b.text === 'Continue'));
   for (const [hash, hidden] of [['#settings', true], ['#work', false], ['#activity', true], ['#home', false]]) {
     p.location.hash = hash;
     p.window.dispatch('hashchange');
@@ -1020,36 +1013,32 @@ test('A team card leads with one plain health line', () => {
   assert.match(out.text, /^Limit reached · resets at /);
 });
 
-test('Stop workers asks first: a button opens a popover with the optional reason and a confirm', () => {
+test('Stop and Continue preview the same Board-session target', () => {
   const p = page('#work');
-  const frame = capabilities('run', 'run', 'run/stop-workers');
-  frame.settingsActions.capabilities[0].token = 'tok';
+  const frame = capabilities('run', 'session', 'run/stop', 'run/resume');
+  frame.settingsActions.capabilities.forEach(c => {
+    c.runId = 'session';
+    c.attemptId = 'board-work-control';
+  });
   p.setFrame(frame);
   p.renderRunControls(frame);
-  const wrap = p.get('run-controls').children.find(c => /pop-wrap/.test(c.className));
-  const [open, pop] = wrap.children;
-  assert.equal(open.text, 'Stop workers…');
-  assert.equal(open.attrs.get('aria-expanded'), 'false');
-  assert.equal(pop.hidden, true);
-  open.onclick();
-  assert.equal(pop.hidden, false);
-  assert.equal(open.attrs.get('aria-expanded'), 'true');
-  assert.match(pop.textContent, /Reason \(optional\)/);
-  const confirm = pop.children[1].children[0], cancel = pop.children[1].children[1];
-  assert.equal(confirm.text, "Stop the run's workers");
-  cancel.onclick();
-  assert.equal(pop.hidden, true);
-  open.onclick();
-  pop.children[0].children[0].value = ' too slow ';
-  confirm.onclick();
-  assert.equal(p.previews.length, 1);
-  assert.equal(p.previews[0][0].payload.reason, 'too slow');
+  const [stop, resume] = p.get('run-controls').children;
+  assert.equal(stop.text, 'Stop');
+  assert.equal(resume.text, 'Continue');
+  stop.onclick();
+  resume.onclick();
+  assert.deepEqual(p.previews.map(([req]) => req.op), ['run/stop', 'run/resume']);
+  for (const [req] of p.previews) {
+    assert.equal(req.runId, 'session');
+    assert.equal(req.attemptId, 'board-work-control');
+    assert.equal(req.target.id, 'session');
+  }
 });
 
-test('The header folds to a phone summary and the theme choice also lives in Settings', () => {
+test('The header folds to a phone summary and the theme choice lives in Settings only', () => {
   assert.match(html, /id="limits-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="t-limits"/);
-  assert.match(css, /\.top \.seg[^{]*\{[^}]*display:\s*none/);
-  assert.match(html, /id="setsec-appearance"/);
+  assert.match(html, /id="theme-row"/);
+  assert.doesNotMatch(html, /id="setsec-appearance"/);
   assert.match(html, /id="aw-help-btn"[^>]*aria-label="How to use the diagram"/);
   assert.match(html, /id="ar-review-full" class="ghost strong"/);
 });

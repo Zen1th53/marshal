@@ -227,8 +227,8 @@ func TestRuntimeLimitsDistinguishAbsentAndZero(t *testing.T) {
 		t.Fatalf("legacy absent infra defaults changed: limit=%d streak=%d cooldown=%d",
 			legacy.EffectiveInfraRetryLimit(), legacy.EffectiveInfraFailoverStreak(), legacy.EffectiveInfraCooldownSeconds())
 	}
-	if got := effectiveVerificationTimeout(legacy); got != 0 {
-		t.Fatalf("legacy absent verification timeout = %v, want 0", got)
+	if got := effectiveVerificationTimeout(legacy); got != 30*time.Minute {
+		t.Fatalf("legacy absent verification timeout = %v, want 30m", got)
 	}
 
 	// 2. Explicit zero survives JSON serialization and means unlimited/disabled.
@@ -322,7 +322,7 @@ func TestRuntimeLimitsDistinguishAbsentAndZero(t *testing.T) {
 		t.Fatalf("rework-limit 0 next verdict = %s, want %s", next, marshal.VerdictReassign)
 	}
 
-	// 5. Default verification timeout: absent=0, explicit 0=unlimited, positive bounds Runtime.Verify.
+	// 5. Default verification timeout: absent=30m, explicit 0=unlimited, positive bounds Runtime.Verify.
 	repo := testgit.New(t)
 	if _, err := Bootstrap(ctx, repo.Path()); err != nil {
 		t.Fatal(err)
@@ -340,8 +340,8 @@ func TestRuntimeLimitsDistinguishAbsentAndZero(t *testing.T) {
 	}
 	rt.policyConfigured = true
 	rt.runtimePolicy = RuntimePolicyConfig{PolicyID: p.ID, PolicyVersion: p.Version}
-	if got := rt.effectiveVerificationTimeout(ctx); got != 0 {
-		t.Fatalf("default Runtime verification timeout = %v, want 0", got)
+	if got := rt.effectiveVerificationTimeout(ctx); got != 30*time.Minute {
+		t.Fatalf("default Runtime verification timeout = %v, want 30m", got)
 	}
 	rec, err := rt.Store().GetMarshalSettings(ctx, rt.ProjectID())
 	if err != nil {

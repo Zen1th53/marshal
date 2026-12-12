@@ -128,7 +128,6 @@ a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visib
 .top-limit .num { order: 2; }
 .top-limit:hover { text-decoration: underline; }
 .gear { display: none; }
-.theme-picker { display: none; }
 
 .offline { margin: var(--space-3) var(--space-5) 0; padding: var(--space-2) var(--space-4); border: 1px solid var(--red); border-radius: var(--radius); background: var(--red-bg); color: var(--red); font-weight: 600; }
 
@@ -170,7 +169,6 @@ button:disabled { cursor: progress; opacity: 1; color: var(--dim); border-color:
 .ghost.danger { border-color: var(--red-line); background: none; color: var(--red); }
 .ghost.danger:hover:not(:disabled) { background: var(--red-bg); border-color: var(--red); }
 input, select, textarea { min-height: var(--ctl); max-width: 100%; padding: var(--space-1) var(--space-3); border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); }
-#theme { padding: var(--space-1) var(--space-2); background: var(--panel); }
 input::placeholder, textarea::placeholder { color: var(--dim); opacity: 1; }
 input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: var(--accent); }
 .confirm-text { min-height: var(--ctl); padding: var(--space-1) var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font: 14px var(--mono); min-width: 0; width: 16em; max-width: 100%; }
@@ -536,7 +534,7 @@ body.ar-full .side { display: none; }
 }
 
 /* ---- WP5: components --------------------------------------------------- */
-/* Top bar: the live dot and the segmented theme control. */
+/* Top bar: the live dot. The segmented control (.seg) is used by Settings rows. */
 .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
 .live.tone-ok::before { background: var(--ok); } .live.tone-warn::before { background: var(--amber); } .live.tone-bad::before { background: var(--red); }
@@ -662,7 +660,7 @@ body.ar-full .side { display: none; }
 @media (max-width: 719px) {
   .top { position: static; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; padding: var(--space-2) var(--space-4); gap: var(--space-1) var(--space-2); }
   .top .proj { grid-column: 1; grid-row: 1; min-width: 0; font-size: 15px; }
-  .top #t-run, .top .live.tone-ok, .top .seg, .top .clock { display: none; }
+  .top #t-run, .top .live.tone-ok, .top .clock { display: none; }
   .top #t-state { grid-column: 2; grid-row: 1; }
   .top .gear { grid-column: 3; grid-row: 1; width: 36px; height: 36px; }
   .top .pill { grid-column: 1 / -1; min-height: 32px; flex: none; }

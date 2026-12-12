@@ -280,7 +280,7 @@ func ParseRefusalSummary(msg string) (RefusalReceipt, bool) {
 	case strings.Contains(clean, "the run is paused by you"):
 		r.Code = RefusalCodePausedByOwner
 		r.Effects = EffectsNone
-		r.NextCommands = []string{"/resume"}
+		r.NextCommands = []string{"continue"}
 	case strings.Contains(clean, "a Marshal operation is already running"):
 		r.Code = RefusalCodeBusy
 		r.Effects = EffectsNone
@@ -293,7 +293,7 @@ func ParseRefusalSummary(msg string) (RefusalReceipt, bool) {
 		strings.Contains(clean, "unfinished close"):
 		r.Code = RefusalCodeInterruptedOp
 		r.Effects = EffectsUnknown
-		r.NextCommands = []string{"/marshal resume"}
+		r.NextCommands = []string{"continue"}
 	case strings.Contains(clean, "invalid or non-allow-listed Marshal proposal"),
 		strings.Contains(clean, "invalid proposal submission"),
 		strings.Contains(clean, "invalid decision:"),

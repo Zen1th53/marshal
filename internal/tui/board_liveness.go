@@ -63,7 +63,7 @@ func (v boardVisual) quietNote(note string) string {
 		}
 		return note
 	}
-	return "not running: no worker for " + quietFor(quiet) + " · /marshal stop, then /marshal resume"
+	return "not running: no worker for " + quietFor(quiet) + " · /stop, then continue"
 }
 
 // unverifiedWorker is the first lane whose worker Marshal cannot verify or

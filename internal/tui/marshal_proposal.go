@@ -161,23 +161,7 @@ func parseMarshalProposalRaw(line string) (marshalProposal, error) {
 		}
 	case "setting":
 		keys = []string{"action", "key", "value"}
-		valid := false
-		switch p.key {
-		case "acceptance-mode":
-			valid = p.value == "marshal" || p.value == "marshal-then-user" || p.value == "user"
-		case "execution-rights":
-			valid = p.value == "none" || p.value == "read-only" || p.value == "small-tasks"
-		case "control":
-			valid = p.value == "free" || p.value == "strict"
-		case "rework-limit", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds":
-			n, e := strconv.ParseInt(p.value, 10, 64)
-			valid = e == nil && n >= 0 && strconv.FormatInt(n, 10) == p.value
-			if p.key == "rework-limit" {
-				_, e = strconv.Atoi(p.value)
-				valid = valid && e == nil
-			}
-		}
-		if !valid {
+		if !proposalmcp.ValidSettingProposal(p.key, p.value) {
 			return p, invalid
 		}
 	case "continue", "read":
@@ -304,7 +288,9 @@ func (p marshalProposal) command() string {
 		return "/permission read allow " + p.path
 	case "memory":
 		return "/memory allow " + p.id
-	case "approve", "close", "resume", "deliver":
+	case "resume":
+		return "continue"
+	case "approve", "close", "deliver":
 		return "/marshal " + p.action
 	case "amend-approve":
 		return "/marshal amend approve"
@@ -594,6 +580,7 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	// value (IDs, revisions, digests) goes to Detail, which is never rendered.
 	scope, reason := marshalRunProposalPopupText(p, run)
 	ownerConfirmation := p.needsOwnerWorkerApproval(run)
+	planChange := false
 	if p.action == "approve" || p.action == "amend-approve" {
 		var verdict marshal.Readiness
 		if p.imported != nil {
@@ -602,6 +589,12 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 			verdict = w.runReadiness(run)
 		}
 		ownerConfirmation = verdict.NeedsConfirmation
+		if p.action == "amend-approve" && editionExtreme && !ownerConfirmation {
+			// A major amendment the Marshal raised in Auto waits on the owner's
+			// card; only the owner's answer approves or drops it. (With reduced
+			// review the card is already the owner's.)
+			ownerConfirmation, planChange = true, true
+		}
 		scope, reason = approvalGuaranteeText(scope, reason, verdict)
 		if p.imported != nil && run.Settings.AcceptanceMode == marshal.AcceptMarshal {
 			if app.OwnerDeliveryRequired(run) {
@@ -614,7 +607,7 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	if p.reviewed != nil {
 		scope += " Tasks and checks are on the Plan view (press 7)."
 	}
-	req := permission.Request{OwnerConfirmation: ownerConfirmation, ProposalID: p.occurrence, Kind: "marshal-command", Object: p.command(), Scope: scope, Who: p.requester(), Reason: reason, RunID: runID, TaskID: binding, Detail: fmt.Sprintf("run %s, plan %s version %d, state revision %d", runID, run.PlanID, run.PlanVersion, record.Revision)}
+	req := permission.Request{OwnerConfirmation: ownerConfirmation, PlanChange: planChange, ProposalID: p.occurrence, Kind: "marshal-command", Object: p.command(), Scope: scope, Who: p.requester(), Reason: reason, RunID: runID, TaskID: binding, Detail: fmt.Sprintf("run %s, plan %s version %d, state revision %d", runID, run.PlanID, run.PlanVersion, record.Revision)}
 	if p.action == "approve-task" {
 		var transport permission.Request
 		w.describePrivateTransportApproval(&transport, p.id)
@@ -937,9 +930,9 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 		return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, err)
 	}
 	if req.Who == hostWatchActor {
-		// A host-watch temporary cap is applied only once, only while the
-		// guard that posted it still stands behind it, and in memory only.
-		return w.takeHostCapRequest(req)
+		// The thermal guard applies its cap itself and no longer asks; a
+		// request an earlier release queued is expired and changes nothing.
+		return errHostWatchExpired
 	}
 	parts := strings.Fields(req.Object)
 	if len(parts) >= 3 && parts[0] == "/harness" && parts[1] == "verify" {
@@ -954,14 +947,16 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 		_, err := w.cmd.Handle(ctx, req.Object)
 		return err
 	}
-	if len(parts) != 4 || parts[0] != "/marshal" || parts[1] != "settings" {
+	if !req.IsSettingProposal() {
 		return proposalParseRefusal(errors.New("invalid Marshal command proposal"))
 	}
-	data, _ := json.Marshal(map[string]string{"action": "setting", "key": parts[2], "value": parts[3]})
-	if _, err := parseMarshalProposal(marshalProposalPrefix + string(data)); err != nil {
-		return err
+	review, changes, err := w.runtime.ApplyProposedSetting(ctx, req, !automatic && isOwnerActionContext(ctx), false, nil)
+	if review.IsSettingRaise() {
+		return proposalStaleBindingRefusal(errors.New("the proposed raise requires a current owner card"))
 	}
-	_, err := w.cmd.Handle(context.WithValue(ctx, settingsActorKey{}, req.Who), req.Object)
+	for _, change := range changes {
+		w.noteProposedSetting(change)
+	}
 	return err
 }
 
@@ -1454,8 +1449,17 @@ func (w *Workspace) recoverMarshalProposals() {
 		if json.Unmarshal([]byte(record.RequestJSON), &req) != nil {
 			continue
 		}
-		if !strings.HasPrefix(record.ID, "runtime:") {
+		if !strings.HasPrefix(record.ID, "runtime:") && !req.IsSettingRaise() {
 			req.Who = "Local request (unverified)"
+		}
+		if req.IsSettingProposal() && !req.IsSettingRaise() && w.runtime != nil {
+			review, _, err := w.runtime.ApplyProposedSetting(context.Background(), req, false, true, nil)
+			if err != nil {
+				continue
+			}
+			if review.IsSettingRaise() {
+				req = review
+			}
 		}
 		if req.RunID != "" {
 			p, err := parseMarshalProposal(record.Line)
@@ -1593,7 +1597,10 @@ func (w *Workspace) enqueueValidatedMarshalProposal(p marshalProposal) {
 	case "harness-verify":
 		w.queuePermission(permission.Request{ProposalID: p.occurrence, Kind: "marshal-command", Object: p.command(), Scope: "This project.", Who: p.requester(), Reason: "Check this provider's setup."})
 	case "setting":
-		w.queuePermission(permission.Request{ProposalID: p.occurrence, Kind: "marshal-command", Object: p.command(), Scope: "This project, from the next run.", Who: p.requester(), Reason: "Change this setting as proposed."})
+		if err := w.submitSettingProposal(context.Background(), p, nil); err != nil {
+			w.saveProposalRefusalReceipt(context.Background(), p.occurrence, err)
+			w.RecordActivity("Setting proposal failed: " + err.Error())
+		}
 	case "approve":
 		m := w.marshalSession()
 		m.mu.Lock()
@@ -1662,7 +1669,7 @@ func proposalParseRefusal(err error) error {
 	return marshal.NewRefusalError(marshal.RefusalReceipt{
 		Code:         marshal.RefusalCodeParseInvalid,
 		Effects:      marshal.EffectsNone,
-		NextCommands: []string{"/marshal help"},
+		NextCommands: []string{"/help"},
 		Message:      err.Error(),
 	}, err)
 }
@@ -1675,7 +1682,7 @@ func proposalAuthRefusal(err error, next ...string) error {
 		return err
 	}
 	if len(next) == 0 {
-		next = []string{"/marshal status"}
+		next = []string{"/status"}
 	}
 	return marshal.NewRefusalError(marshal.RefusalReceipt{
 		Code:         marshal.RefusalCodeUnauthorized,

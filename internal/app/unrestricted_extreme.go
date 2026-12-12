@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -51,8 +52,7 @@ func (r *Runtime) buildUndecidedRead(resolved string) bool {
 // run's egress evidence instead.
 func buildHighRiskNetworkAllowed() bool { return true }
 
-// buildMaxFreshSessionRetries: zero, no bound. Retrying an escalated task in a
-// fresh session never stops at a count in the private edition.
+// Explicit owner retries are separately authorized; automatic starts use freshRetryLimit.
 func buildMaxFreshSessionRetries() int { return 0 }
 
 // buildTaskLaunchTimeout: zero, no wall-clock cut of one governed task launch
@@ -66,3 +66,11 @@ func buildTaskLaunchTimeout() time.Duration { return 0 }
 // turn at 30 minutes (REQUIRED_CONTEXT_CHANGED) and discarded its edits. The
 // grant stays bound to one binary and task and is revoked when the launch ends.
 func buildShellExecGrantTTL() time.Duration { return 12 * time.Hour }
+
+func goalWallTime(settings marshal.Settings) time.Duration {
+	return time.Duration(settings.EffectiveGoalWallTimeSeconds()) * time.Second
+}
+
+func freshRetryLimit(settings marshal.Settings) int {
+	return settings.EffectiveFreshSessionRetryLimit()
+}

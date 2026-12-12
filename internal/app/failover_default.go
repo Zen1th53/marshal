@@ -76,15 +76,41 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, _ string, 
 
 func providerFailoverPending(marshal.Task) bool { return false }
 
-// recoveryAdmission admits every launch the batch dispatcher allows: this
-// edition keeps its quota pause and does not pace a recovery.
-func (s *MarshalService) recoveryAdmission(_ context.Context, _ marshal.Run, t marshal.Task, _ []MarshalDispatch, _ time.Time) (DispatchAdmission, []string, int) {
-	return DispatchAdmission{Allowed: true, TaskID: safeAdmissionTaskID(t.PlanTaskID)}, nil, 0
+// hostLaneCapAdmission holds a start back while the host has lowered the
+// number of workers Marshal starts (the thermal guard, in memory only). It
+// reads the hook only and never touches a running worker: a task waits
+// until a worker hands in. It admits when the hook is unset or does not
+// lower the configured global cap.
+func (s *MarshalService) hostLaneCapAdmission(run marshal.Run, t marshal.Task, launched []MarshalDispatch) DispatchAdmission {
+	adm := DispatchAdmission{Allowed: true, TaskID: safeAdmissionTaskID(t.PlanTaskID)}
+	if s.LaneCap == nil {
+		return adm
+	}
+	_, globalCap := marshal.EffectiveWorkerLimits(run.Settings)
+	hostCap := s.LaneCap(globalCap)
+	if hostCap <= 0 || hostCap >= globalCap {
+		return adm
+	}
+	ids := activeDispatchTaskIDs(run, t, launched)
+	if len(ids) < hostCap {
+		return adm
+	}
+	return DispatchAdmission{Code: AdmissionCapacity, Reason: fmt.Sprintf("global worker cap of %d reached (%d slots held)", hostCap, len(ids)), EffectiveCap: hostCap, TaskID: adm.TaskID, BlockingTaskIDs: safeAdmissionTaskIDs(ids)}
+}
+
+// recoveryAdmission admits every launch the batch dispatcher allows, within
+// the host's lowered worker cap: this edition keeps its quota pause and does
+// not pace a recovery.
+func (s *MarshalService) recoveryAdmission(_ context.Context, run marshal.Run, t marshal.Task, launched []MarshalDispatch, _ time.Time) (DispatchAdmission, []string, int) {
+	return s.hostLaneCapAdmission(run, t, launched), nil, 0
 }
 
 func (s *MarshalService) takeRecoveryStarts([]string, time.Time, int) func() { return func() {} }
 
-func (s *MarshalService) reserveRecoveryStart(context.Context, marshal.Run, marshal.Task, string) (func(), error) {
+func (s *MarshalService) reserveRecoveryStart(_ context.Context, run marshal.Run, t marshal.Task, _ string) (func(), error) {
+	if adm := s.hostLaneCapAdmission(run, t, nil); !adm.Allowed {
+		return nil, &DispatchAdmissionError{Admission: adm}
+	}
 	return func() {}, nil
 }
 

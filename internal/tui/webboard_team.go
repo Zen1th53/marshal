@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -81,26 +80,10 @@ func init() {
 		return append(slices.Clone(rows), installedRows(rows, w.installedProviders())...)
 	}
 	webTeamParts.candidates = func(ctx context.Context, w *Workspace) []webImportCandidate {
-		if w.runtime == nil {
-			return nil
-		}
-		root := w.runtime.ProjectRoot()
-		if prefs, err := settingscatalog.ReadScopedPreference(filepath.Join(root, ".marshal", "session-import"), "session-import"); err == nil && settingscatalog.Preference(prefs, "session-import") == "off" {
-			return nil
-		}
-		var out []webImportCandidate
-		for _, provider := range []string{"claude", "codex"} {
-			folder := w.runtime.EarlierWorkFolder(provider)
-			if folder == "" {
-				continue
-			}
-			granted := w.runtime.HasReadGrant(folder)
-			if _, err := os.Stat(folder); err != nil && !granted {
-				continue
-			}
-			out = append(out, webImportCandidate{provider, folder, granted})
-		}
-		return out
+		// Importing earlier sessions is an advanced typed command (/sessions,
+		// /continue), not a Web action: the Board never looks at the provider
+		// folders to offer one, so no earlier-session source is listed.
+		return nil
 	}
 	webTeamParts.load = func(ctx context.Context, w *Workspace, provider, folder string) error {
 		_, err := w.continueEarlierWork(ctx, provider, folder)
@@ -414,7 +397,7 @@ func (w *Workspace) webTeamEffect(ctx context.Context, i store.WebIntent, p webb
 		if len(failed) > 0 {
 			return refused("Route around " + i.Key + " failed for " + RedactContent(strings.Join(failed, "; "), nil)), ""
 		}
-		return webboard.Result{Status: "done", Text: fmt.Sprintf("Routed %s from %s to %s; /marshal resume to continue.", strings.Join(moved, ", "), i.Key, to)}, "provider-route"
+		return webboard.Result{Status: "done", Text: fmt.Sprintf("Routed %s from %s to %s; continue to continue.", strings.Join(moved, ", "), i.Key, to)}, "provider-route"
 	case "team/provider.signin.start":
 		answer, started, _ := w.startAgySignIn(ctx)
 		if !started {

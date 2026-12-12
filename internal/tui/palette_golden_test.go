@@ -79,8 +79,8 @@ func TestPaletteGoldens(t *testing.T) {
 					"open the architecture",
 					"retry or continue",
 					"change model or provider",
-					"pause everything",
-					"stop all workers",
+					"Continue",
+					"Stop",
 					"limits and workers",
 					"help",
 				} {
@@ -104,11 +104,6 @@ func TestPaletteSearchRanksCoreFirstOnTies(t *testing.T) {
 	actions := append(boardPaletteActions(nil), paletteRegistryActions()...)
 	th := NewTheme(ThemeNoColor, true, false)
 
-	pauseID := "run.pause"
-	if !editionExtreme {
-		pauseID = "goal.pause"
-	}
-
 	for _, tc := range []struct {
 		query  string
 		wantID string
@@ -117,7 +112,7 @@ func TestPaletteSearchRanksCoreFirstOnTies(t *testing.T) {
 		{"architecture", "architecture.browse"},
 		{"help", "help"},
 		{"model", "marshal.pick"},
-		{"pause", pauseID},
+		{"continue", "run.resume"},
 		{"l", "view.providers"},
 	} {
 		cp := NewCommandPalette(th, actions)

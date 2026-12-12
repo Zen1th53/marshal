@@ -36,7 +36,7 @@ func TestPollingObserverResubscribesAndReconcilesThermalGuard(t *testing.T) {
 	w := &Workspace{}
 	w.SetPollingService(app.NewPollingServiceWithOptions(app.PollingOptions{Hub: hub}))
 	h := newHostWatcher(nil)
-	h.guard = &hostLaneGuard{sink: &fakeCapSink{cap: 8}, active: true, approved: 4}
+	h.guard = &hostLaneGuard{sink: &fakeCapSink{cap: 8}, active: true, applied: 4, announced: true}
 	w.hostWatch.Store(h)
 	entered, release := make(chan struct{}), make(chan struct{})
 	h.facts = func() hostFacts {

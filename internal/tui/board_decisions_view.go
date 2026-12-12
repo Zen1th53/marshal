@@ -20,8 +20,7 @@ import (
 // it showed: when the card changes, the pane closes instead of acting on
 // the new one. Enter opens the chat on the Home and acts only here. Keys
 // are routed in this order: the editor, an inbox confirmation, an armed
-// reply or stop, the card's own keys, then the global keys. Enter on the
-// architecture summary is the owner's Accept.
+// reply or stop, the card's own keys, then the global keys.
 
 // The cards decision focus rests on.
 const (
@@ -29,7 +28,7 @@ const (
 	focusPaused   = "paused"
 )
 
-const architectureEnterLine = "⏎ " + acceptArchitectureAsk
+const architectureWebBoardLine = "Accept it in the Web Board · o opens Architecture"
 
 // pausedRevision is the identity of paused card z a key is bound to: its
 // cause, the tasks it names, what Enter does (wait or move, where, the
@@ -83,7 +82,7 @@ func (w *Workspace) openDecisionFocusOn(want, key string) bool {
 	ui.homePage = ""
 	ui.decisionFocus, ui.decisionRev, ui.decisionStop = kind, rev, false
 	ui.decisionScroll = 0
-	ui.decisionKey, ui.architectureShown = "", nil
+	ui.decisionKey = ""
 	if d, ok := w.v2DecisionNow(time.Now()); ok && kind == focusDecision {
 		ui.decisionKey = d.key
 		w.prepareArchitectureLink(d)
@@ -107,7 +106,6 @@ func (w *Workspace) prepareArchitectureLink(d v2Decision) {
 func (w *Workspace) dropDecisionFocus() {
 	ui := &w.boardUI
 	ui.decisionFocus, ui.decisionRev, ui.decisionStop = "", "", false
-	ui.architectureShown = nil
 	w.setPreferredDecision("")
 }
 
@@ -139,7 +137,6 @@ const cardGoneNote = "That card is settled; back on Home."
 func (w *Workspace) closeDecisionFocus() {
 	ui := &w.boardUI
 	ui.decisionFocus, ui.decisionRev, ui.decisionStop = "", "", false
-	ui.architectureShown = nil
 	w.setPreferredDecision("")
 	if w.inboxView.Confirming() {
 		w.inboxView.Cancel()
@@ -149,7 +146,6 @@ func (w *Workspace) closeDecisionFocus() {
 	w.v2CardState().mu.Unlock()
 	// Keys armed on a card die with the focus.
 	w.guardDisarm()
-	w.setReqEditing(false)
 	w.requestRepaint()
 }
 
@@ -207,11 +203,10 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 		case event.Type == KeyTab:
 			if _, ok := w.v2PauseNow(now); ok {
 				w.guardDisarm()
-				w.setReqEditing(false)
 				w.openDecisionFocus(focusPaused)
 			}
 			return true
-		case d.kind == decisionInbox && isRune(event, 'r'):
+		case d.kind == decisionInbox && !d.settingRaise && !d.readOnce && isRune(event, 'r'):
 			w.inboxView.Begin('r')
 			return true
 		}
@@ -236,7 +231,6 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 	case event.Type == KeyTab:
 		if _, ok := w.v2DecisionNow(now); ok {
 			w.guardDisarm()
-			w.setReqEditing(false)
 			w.openDecisionFocus(focusDecision)
 		}
 		return true
@@ -253,7 +247,6 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 	// card changing under the owner's eyes keeps its old binding, and a key
 	// meant for it is refused (handleDecisionFocusKey).
 	var review archReviewState
-	ui.architectureShown = nil
 	if ui.decisionFocus == focusDecision && b.Decision != nil {
 		d, ok := w.v2DecisionNow(time.Now())
 		if ok && d.key != ui.decisionKey && w.decisionRevision(d) == b.Decision.Revision {
@@ -268,16 +261,8 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 			review = w.architectureReviewState(d.gate)
 			if w.decisionRevision(d) == b.Decision.Revision {
 				card := *b.Decision
-				if d.gate.autoReview {
-					card.Lines = nil
-				}
 				if d.gate.summary != "" && d.gate.summary != card.Summary {
 					card.Summary, card.ChangedNote = d.gate.summary, joinDot(card.Summary, card.ChangedNote)
-				}
-				shown := w.armArchitecture(d.gate)
-				if shown != nil && !shown.session.ReadOnly && !shown.session.RequestControl().BlocksAccept && card.Summary != "" {
-					ui.architectureShown = shown
-					card.Actions = append([]vm.Key{{Key: "⏎", Label: acceptArchitectureAsk}}, card.Actions...)
 				}
 				b.Decision = &card
 			}
@@ -338,9 +323,6 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 		content = content[ui.decisionScroll:]
 	}
 	content = content[:min(len(content), room)]
-	if ui.architectureShown != nil && !slices.Contains(content, " "+architectureEnterLine) {
-		ui.architectureShown = nil
-	}
 	lines := make([]string, rows)
 	for i := range lines {
 		lines[i] = strings.Repeat(" ", cols)
@@ -375,8 +357,14 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 			out = append(out, s)
 		}
 	}
-	if d.Kind == decisionArchitecture && cardEnterLabel(d.Actions) == acceptArchitectureAsk {
-		out = append(out, architectureEnterLine)
+	if d.Kind == decisionArchitecture {
+		out = append(out, architectureWebBoardLine)
+		for _, line := range d.Lines {
+			if line.Label == architectureAcceptNextLabel {
+				out = append(out, line.Text)
+				break
+			}
+		}
 	}
 	switch {
 	case d.Link != "":
@@ -390,15 +378,18 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 		out = append(out, "Review link: none yet; it shows here once the review is open.")
 	}
 	out = append(out, "", "CHOICES")
+	if len(d.Choices) > 0 && d.Choices[0].ID == settingRaiseChoice {
+		for _, k := range d.Actions {
+			out = append(out, keyLine(k, ""))
+		}
+		return out
+	}
 	enter := "nothing here; use a key below"
 	typed := map[string]vm.Choice{}
 	for _, c := range d.Choices {
 		typed[c.Key] = c
 	}
 	for _, k := range d.Actions {
-		if d.Kind == decisionArchitecture && k.Key == "⏎" {
-			continue
-		}
 		note := typed[k.Key].ID
 		if c := typed[k.Key]; c.Value != "" {
 			note += " " + c.Value
@@ -416,7 +407,7 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 		case review.contract && review.failed != "":
 			out = append(out, "The review could not be prepared: "+strings.TrimRight(review.failed, ". ")+". Marshal tries again while this card is open.")
 		case review.contract && !review.ready:
-			out = append(out, architecturePreparing)
+			out = append(out, "The review is being prepared.")
 		}
 	}
 	if confirming {
@@ -426,6 +417,9 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	}
 	out = append(out, "Bound to "+d.Revision)
 	for _, l := range d.Lines {
+		if d.Kind == decisionArchitecture && (l.Text == autoArchitectureReviewLine || l.Label == architectureAcceptNextLabel) {
+			continue // The terminal card puts its review instruction above the link.
+		}
 		out = append(out, strings.TrimSpace(strings.Join([]string{l.Key, l.Label, l.Text, l.Note}, " ")))
 	}
 	if p := d.Plan; p != nil {
@@ -467,7 +461,7 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 		out = append(out, keyLine(vm.Key{Key: k.Key, Label: label}, ""))
 	}
 	if stopArmed {
-		out = append(out, "", "Press Enter a moment later to stop the run. Any other key cancels.")
+		out = append(out, "", "Press Enter in a moment to confirm. Any other key cancels.")
 	}
 	out = append(out, "", "Bound to "+rev)
 	if len(p.Tasks) > 0 {

@@ -80,48 +80,28 @@ func TestThermalOverlayClearsWithoutPersistingCap(t *testing.T) {
 			t.Fatalf("settings changes %+v", changes)
 		}
 	}
-	configured, hasCap := effectiveGlobalCap(before.Value)
+	_, configured := marshal.EffectiveWorkerLimits(before.Value)
 
 	h, s := newWatcher(hostwatch.DefaultPolicy())
 	heatSteps(h, s, 96, 35)
-	batch := w.permissions.queue.Take(false)
-	if !hasCap {
-		// This edition has no global lane cap: nothing is asked or applied.
-		guard, sys, _ := thermalStates(w)
-		if len(batch) != 0 || !guard.Active || sys.ThermalCap != 0 || !sys.ThermalGuard || w.thermalLaneCap(12) != 12 {
-			t.Fatalf("batch %+v guard %+v system %+v", batch, guard, sys)
-		}
-		heatSteps(h, s, 60, 35)
-		if guard, sys, _ := thermalStates(w); guard.Active || sys.ThermalGuard || sys.ThermalCap != 0 {
-			t.Fatalf("cooled guard %+v system %+v", guard, sys)
-		}
-		unchanged()
-		return
+	if batch := w.permissions.queue.Take(false); len(batch) != 0 {
+		t.Fatalf("the guard queued %+v; it must not ask the owner", batch)
 	}
 	want := max(2, configured/2)
-	if len(batch) != 1 || batch[0].Who != hostWatchActor {
-		t.Fatalf("batch %+v", batch)
-	}
-	// Undecided: both surfaces report the configured cap.
-	if guard, sys, _ := thermalStates(w); !guard.Pending || guard.Temporary != 0 || sys.ThermalCap != 0 || !sys.ThermalGuard || w.thermalLaneCap(configured) != configured {
-		t.Fatalf("pending guard %+v system %+v", guard, sys)
-	}
-	if err := w.decidePermission(t.Context(), batch[0], true, "operator popup"); err != nil {
-		t.Fatal(err)
-	}
+	// Both surfaces report the cap the guard applied by itself.
 	guard, sys, top := thermalStates(w)
 	if guard.Temporary != want || sys.ThermalCap != want || w.thermalLaneCap(configured) != want || w.thermalLaneCap(1) != 1 {
-		t.Fatalf("approved guard %+v system %+v", guard, sys)
+		t.Fatalf("guard %+v system %+v", guard, sys)
 	}
-	if !strings.Contains(top, "temporary lane cap") {
-		t.Fatalf("host view does not show the temporary cap:\n%s", top)
+	if !strings.Contains(top, "starting at most") {
+		t.Fatalf("host view does not show the cap:\n%s", top)
 	}
 	unchanged()
 
-	// Cooling clears the overlay and asks for nothing.
+	// Cooling lifts the cap and asks for nothing.
 	heatSteps(h, s, 60, 35)
 	guard, sys, top = thermalStates(w)
-	if guard.Active || guard.Temporary != 0 || sys.ThermalCap != 0 || sys.ThermalGuard || w.thermalLaneCap(configured) != configured || strings.Contains(top, "temporary lane cap") {
+	if guard.Active || guard.Temporary != 0 || sys.ThermalCap != 0 || sys.ThermalGuard || w.thermalLaneCap(configured) != configured || strings.Contains(top, "starting at most") {
 		t.Fatalf("cooled guard %+v system %+v", guard, sys)
 	}
 	if batch := w.permissions.queue.Take(false); len(batch) != 0 {
@@ -129,27 +109,16 @@ func TestThermalOverlayClearsWithoutPersistingCap(t *testing.T) {
 	}
 	unchanged()
 
-	// The watcher's exit clears an approved overlay too.
+	// The watcher's exit clears the cap too.
 	heatSteps(h, s, 96, 35)
-	batch = w.permissions.queue.Take(false)
-	if len(batch) != 1 {
-		t.Fatalf("second heat batch %+v", batch)
-	}
-	if err := w.decidePermission(t.Context(), batch[0], true, "operator popup"); err != nil {
-		t.Fatal(err)
-	}
 	if w.thermalLaneCap(configured) != want {
-		t.Fatal("second approval not applied")
+		t.Fatal("second heat not applied")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	h.run(ctx)
 	if guard, sys, _ := thermalStates(w); guard.Temporary != 0 || sys.ThermalCap != 0 || w.thermalLaneCap(configured) != configured {
 		t.Fatalf("exit left guard %+v system %+v", guard, sys)
-	}
-	// A late decision after the exit is refused.
-	if err := w.takeHostCapRequest(batch[0]); err == nil {
-		t.Fatal("request admitted after the watcher stopped")
 	}
 	unchanged()
 
@@ -215,9 +184,10 @@ func TestSessionImportOffPreservesReadGrantAuthority(t *testing.T) {
 		return n
 	}
 	decided := decisions()
-	// Off: the launch scan neither loads, asks nor decides anything.
-	if sessions := w.scanEarlierSessions(t.Context(), root); len(sessions) != 0 {
-		t.Fatalf("import off scanned %+v", sessions)
+	// Off: no earlier folder is accepted for a continue request, and nothing
+	// loads, asks or decides anything.
+	if w.earlierWorkFolderFound(folder) {
+		t.Fatal("import off accepted an earlier-work folder")
 	}
 	if !w.permissions.queue.Empty() {
 		t.Fatalf("import off queued %+v", w.permissions.queue.Take(false))

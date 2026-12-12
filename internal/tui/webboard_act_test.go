@@ -85,7 +85,7 @@ func TestWebActPausedEnterIsTheKey(t *testing.T) {
 	if res.Status != "done" {
 		t.Fatalf("result %+v", res)
 	}
-	want := []string{"/marshal retry T03 fresh-session", "/marshal resume"}
+	want := []string{"/marshal retry T03 fresh-session", "continue"}
 	if !slices.Equal(*ran, want) {
 		t.Fatalf("web ran %q, want %q", *ran, want)
 	}
@@ -100,20 +100,21 @@ func TestWebActPausedEnterIsTheKey(t *testing.T) {
 	}
 }
 
-// Stop from the web needs the page's second click; then it is the
-// terminal's x (/marshal stop), with its own Activity line.
-func TestWebActStopNeedsConfirmation(t *testing.T) {
+// Normal recovery cards expose recovery actions. Stop lives in the toolbar.
+func TestWebActDoesNotOfferStopOnRecoveryCard(t *testing.T) {
 	w, ran := webPausedWorkspace(t, leasePause)
-	card := webboard.CardID(webCard(t, w))
-	if res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: card, Key: "x"})); res.Status != "refused" || len(*ran) != 0 {
-		t.Fatalf("unconfirmed stop: %+v ran %q", res, *ran)
+	frame := webCard(t, w)
+	if frame.Paused == nil {
+		t.Fatal("no recovery card")
 	}
-	res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: card, Key: "x", Confirmed: true}))
-	if res.Status != "done" || !slices.Equal(*ran, []string{"/marshal stop"}) || !strings.HasPrefix(res.Text, "Stopped.") {
-		t.Fatalf("stop: %+v ran %q", res, *ran)
+	if slices.ContainsFunc(frame.Paused.Actions, func(key webboard.Key) bool { return key.Key == "x" }) {
+		t.Fatal("a recovery card offered a separate Stop")
 	}
-	if !webNoteHas(w, "Stopped here.") || !webNoteHas(w, "From the web: stop the run") {
-		t.Fatalf("activity %+v", w.noteList())
+	result := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{
+		Kind: "key", Card: webboard.CardID(frame), Key: "x", Confirmed: true,
+	}))
+	if result.Status != "refused" || len(*ran) != 0 {
+		t.Fatalf("stop from recovery card: %+v ran %q", result, *ran)
 	}
 }
 
@@ -189,7 +190,7 @@ func TestWebActRunsOnTheInputLoop(t *testing.T) {
 	if res.Status != "done" || res.Text != "ok" || w.commandBusy.Load() {
 		t.Fatalf("loop: %+v busy=%v", res, w.commandBusy.Load())
 	}
-	if want := []string{"/marshal retry T03 fresh-session", "/marshal resume"}; !slices.Equal(*ran, want) {
+	if want := []string{"/marshal retry T03 fresh-session", "continue"}; !slices.Equal(*ran, want) {
 		t.Fatalf("ran %q, want %q", *ran, want)
 	}
 	close(stop)

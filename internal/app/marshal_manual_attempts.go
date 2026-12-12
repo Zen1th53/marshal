@@ -274,11 +274,15 @@ func (s *MarshalService) pauseManualTaskWall(ctx context.Context, a marshal.Manu
 	}
 	switch run.State {
 	case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
-		pauseMarshal(&run, marshal.Pause{
-			Reason: "budget boundary: " + marshal.TaskWallCeilingReached, Code: marshal.CodeBudget,
-			Action: marshal.PauseResume, ResumeState: run.State, TaskID: a.TaskID,
-			Resolutions: []string{`Press y on the Board or say "continue" in the Marshal chat. The next build gets a fresh task wall-time allowance.`},
-		})
+		if isExtremeBuild {
+			pauseMarshal(&run, safetyPause(marshal.CodeBudget, a.TaskID, marshal.TaskWallCeilingReached, run.State))
+		} else {
+			pauseMarshal(&run, marshal.Pause{
+				Reason: "budget boundary: " + marshal.TaskWallCeilingReached, Code: marshal.CodeBudget,
+				Action: marshal.PauseResume, ResumeState: run.State, TaskID: a.TaskID,
+				Resolutions: []string{`Press y on the Board or say "continue" in the Marshal chat. The next build gets a fresh task wall-time allowance.`},
+			})
+		}
 		return s.save(ctx, a.RunID, run, rev)
 	}
 	return nil

@@ -545,10 +545,8 @@ type boardUI struct {
 	decisionFocus, decisionRev string
 	decisionScroll             int
 	// decisionKey is the key of the decision card the focus is bound to.
-	decisionKey string
-	// architectureShown binds Enter to the review displayed in the terminal.
-	architectureShown *armedArchitecture
-	decisionStop      bool
+	decisionKey  string
+	decisionStop bool
 	// stopArm is when the armed stop was asked, and inboxArm when a
 	// permission decision was (board_typing.go).
 	stopArm, inboxArm keyArm
@@ -677,7 +675,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		frame = a.Frame()
 	}
 	var hits []boardHit
-	v := boardVisual{board: b, now: boardNow(), theme: th, frame: frame, focus: focus, edition: boardEdition(), note: p.Note, stopped: p.Stopped, stall: sv.stall, stopArmed: ui.stopArmed, hits: &hits}
+	v := boardVisual{board: b, now: boardNow(), theme: th, frame: frame, focus: focus, edition: boardEdition(), note: p.Note, stopped: p.Stopped, stall: sv.stall, runtimeOwns: sv.runtimeOwns, stopArmed: ui.stopArmed, hits: &hits}
 	// The shipped header shows "Marshal leads" when the Marshal leads
 	// acceptance. A fresh project has no run yet, so it reads the default.
 	accMode := p.run.Settings.AcceptanceMode
@@ -799,6 +797,8 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	pickerOpen := w.pickerOpen()
 	if pickerOpen {
 		v.pick = w.pickerPaint()
+		b := w.boardV2()
+		v.first = firstRunView{rows: firstRunRowsOf(b.Workers), ask: firstRunAsking(b)}
 	}
 	l := layout.Compute(cols, rows, w.boardLayoutMode())
 	if outside {
@@ -952,8 +952,8 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 	// answered before the chat starts, and it owns the keys even over a
 	// draft left in the composer or its completion menu. Function keys and
 	// Ctrl chords go on to the global keys. Only a new project's work-mode
-	// keys (a/A and m/M) act past it.
-	if w.pickerOpen() && w.handleWorkModeKey(event) {
+	// keys (a/A and m/M) and the usage counts keys (y and t) act past it.
+	if w.pickerOpen() && (w.handleWorkModeKey(event) || w.handleFirstRunKey(event)) {
 		return true
 	}
 	if w.pickerOpen() {
@@ -1112,7 +1112,7 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 	}
 	commands := append([]string(nil), stop.commands...)
 	if len(commands) == 0 {
-		commands = []string{"/marshal resume"}
+		commands = []string{"continue"}
 	}
 	if w.queueStopWhileBusy(stop, commands) {
 		return

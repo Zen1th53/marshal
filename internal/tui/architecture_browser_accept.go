@@ -211,11 +211,11 @@ const architectureOpening = "Opening the architecture in your browser…"
 var architectureOpened = "The architecture is open in your browser. No page? Press o: its card shows the link."
 
 // architectureNoBrowser is the footer answer when no browser could be opened.
-var architectureNoBrowser = "Your browser could not be opened. The architecture card shows the link: press c on it to copy it."
+var architectureNoBrowser = "Your browser could not be opened. The architecture card shows the link as text: copy it by hand."
 
 // architectureKeptClosed is the footer answer when MARSHAL_WEB_OPEN=0 kept
 // the browser closed.
-var architectureKeptClosed = "The architecture is ready. MARSHAL_WEB_OPEN=0 keeps the browser closed: its card shows the link, press c on it to copy it."
+var architectureKeptClosed = "The architecture is ready. MARSHAL_WEB_OPEN=0 keeps the browser closed: its card shows the link as text; copy it by hand."
 
 // architectureShownURL is the Board's address without its key or fragment.
 func architectureShownURL(raw string) string {
@@ -235,7 +235,7 @@ func architectureOpenedNote(raw string) string {
 
 func architectureFailedNote(raw string, err error) string {
 	if errors.Is(err, errBrowserKeptClosed) {
-		return "Architecture view is ready; MARSHAL_WEB_OPEN=0 keeps the browser closed. The architecture card shows the link (" + architectureShownURL(raw) + "): press c on it to copy it."
+		return "Architecture view is ready; MARSHAL_WEB_OPEN=0 keeps the browser closed. The architecture card shows the link (" + architectureShownURL(raw) + "): copy it by hand."
 	}
 	return "Architecture view: your browser could not be opened. The architecture card shows the link (" + architectureShownURL(raw) + ")."
 }

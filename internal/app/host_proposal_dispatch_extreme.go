@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -69,23 +68,7 @@ func (h *ExecutionHost) preparePermissionProposal(ctx context.Context, payload j
 			return invalid()
 		}
 	case "setting":
-		valid := false
-		switch p.Key {
-		case "acceptance-mode":
-			valid = p.Value == "marshal" || p.Value == "marshal-then-user" || p.Value == "user"
-		case "execution-rights":
-			valid = p.Value == "none" || p.Value == "read-only" || p.Value == "small-tasks"
-		case "control":
-			valid = p.Value == "free" || p.Value == "strict"
-		case "rework-limit", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds":
-			n, err := strconv.ParseInt(p.Value, 10, 64)
-			valid = err == nil && n >= 0 && strconv.FormatInt(n, 10) == p.Value
-			if p.Key == "rework-limit" {
-				_, err = strconv.Atoi(p.Value)
-				valid = valid && err == nil
-			}
-		}
-		if !valid {
+		if !proposalmcp.ValidSettingProposal(p.Key, p.Value) {
 			return invalid()
 		}
 	case "harness-verify":
@@ -141,6 +124,9 @@ func (h *ExecutionHost) preparePermissionProposal(ctx context.Context, payload j
 	}
 	return func(id string) error {
 		req.ProposalID = id
+		if req.IsSettingProposal() {
+			return h.submitSettingProposal(ctx, req)
+		}
 		return h.QueuePermission(req)
 	}, true, nil
 }

@@ -173,6 +173,8 @@ func (s *MarshalService) checkProviderOf(ctx context.Context, run marshal.Run) s
 // the loop; only when no qualified checker is left does it return a
 // checkerExhaustedError.
 func (s *MarshalService) verifyWithCheckerFailover(ctx context.Context, runID string, run marshal.Run, head string, capture bool) (session verification.Session, binding verification.Binding, captureStage bool, err error) {
+	ctx, cancel := s.verificationScope(ctx, run)
+	defer cancel()
 	rt := s.runtime
 	for tries := 0; ; tries++ {
 		chosen := s.checkProviderOf(ctx, run)
@@ -181,6 +183,9 @@ func (s *MarshalService) verifyWithCheckerFailover(ctx context.Context, runID st
 		if err == nil && capture && verification.Evaluate(session, binding, s.clock()) == verification.VerifiedComplete {
 			captureStage = true
 			err = s.captureIndependentVerification(ctx, runID, run, head, session)
+		}
+		if errors.Is(context.Cause(ctx), errRepositoryVerificationTimeout) {
+			return session, binding, captureStage, errRepositoryVerificationTimeout
 		}
 		if err == nil && chosen != "" && rt != nil {
 			rt.noteProviderSessionSucceeded(chosen)

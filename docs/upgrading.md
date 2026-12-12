@@ -1,5 +1,13 @@
 # Upgrading
 
+## Upgrading to 0.9.2
+
+Nothing to do. Your projects, settings and memory are kept.
+
+- **Stop and Continue.** Press `Ctrl+X` twice on the terminal Board for **Stop**, or choose **Stop** in the Web Board toolbar. Type `continue` or choose **Continue** to pick up stopped work. Press `q` and confirm to leave the terminal. See [Stop and Continue](board-and-keys.md#stop-and-continue).
+- **Accept the architecture in the Web Board.** The terminal card opens it with `o` or Enter.
+- **Removed commands.** `/mode`, `/ultra` and `/optimization` are gone; old stored values of the removed settings still load.
+
 ## Upgrading to 0.9.1
 
 Nothing to do. Your projects, settings and memory are kept. Telemetry is now opt-in: setup asks once, and nothing is sent before you answer Yes.
@@ -199,8 +207,8 @@ Nothing to do.
   per-provider [worker caps](configuration.md#concurrency) in the default
   edition.
 - Manual build, review, merge, final check and delivery attempts show their
-  status and deadline. Press `Shift+X` on the terminal Board or choose
-  **Stop** in the Web Board to stop the active attempt.
+  status and deadline. Use **Stop** on either Board to stop running work
+  while keeping its artifacts.
 - Choose **Light** in the Web Board or set
   `/marshal settings display-theme light` for the terminal.
 - Use [Memory and MCP](memory-and-mcp.md) to find current project memory.
@@ -243,12 +251,6 @@ What changes when you come from 0.4.11:
   an order on your branch, and nothing is pushed unless you ask. Auto mode and
   the governed edition keep their checks. See
   [Working in Manual](getting-started.md#working-in-manual).
-- **Board keys ask before they stop anything.** Typing a sentence on the Board
-  never stops, quits or switches anything. Stop everything is `q`, `s`, then
-  `Enter`; stop a paused run is `x`, then `Enter`; `Ctrl+X` asks, and a second
-  `Ctrl+X` stops all workers. `y` asks too: `Enter` a moment later does the
-  step. A second `x` no longer stops a run. See
-  [The Board and keys](board-and-keys.md#keys).
 - **No browser tab opens by itself**, at start or when the architecture is
   ready. `w` opens the Web Board and `a` the architecture.
   `/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1` brings back the
