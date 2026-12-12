@@ -27,12 +27,12 @@ const inbox = { kind: 'inbox', revision: 'inbox:A-1', actions: [], choices: [
 context.frame = { decision: inbox };
 assert.deepEqual(Array.from(vm.runInContext('cardButtons(frame)', context), b => b.label), ['allow', 'deny', 'inspect the request', 'return with a reason']);
 
-const plan = { kind: 'plan', revision: 'plan:r:p', plan: { digest: 'D1', tasks: [] }, actions: [], choices: [
-  { id: 'plan.approve', value: '', key: '⏎', label: 'approve' }, { id: 'plan.read', value: '', key: '7', label: 'open the plan' }, { id: 'plan.comment', value: '', key: 'k', label: 'comment', local: true }] };
+const plan = { kind: 'plan', revision: 'plan:r:p:D1', plan: { digest: 'D1', tasks: [] }, actions: [], choices: [
+  { id: 'from-you.decide', value: 'allow', key: '⏎/y', label: 'Approve the plan' }, { id: 'from-you.decide', value: 'deny', key: 'n', label: 'Not now' }] };
 context.frame = { decision: plan };
 buttons = vm.runInContext('cardButtons(frame)', context);
-assert.equal(buttons.length, 3, 'the plan cannot be opened');
-assert.equal(buttons[2].local, true);
+assert.equal(buttons.length, 2, 'the plan card lost a button');
+assert.ok(buttons.every(b => !b.local), 'a plan choice became local');
 vm.runInContext('decide(cardButtons(frame)[0].choice)', context);
 assert.equal(sent[1].planDigest, 'D1', 'the approval does not carry the plan digest');
 

@@ -36,7 +36,7 @@ repository unchanged; setup without a terminal needs explicit consent.
    interface; `/view chat native` picks Marshal's own chat instead (`native`
    here means Marshal's own chat, not the provider's interface).
 4. In Auto, describe your goal and confirm the requirements (`y`, then `Enter`).
-   Press `a` to open the Web Board's **Architecture** page and review and accept
+   Press **Ctrl+K**, then `architecture`, to open the Web Board's **Architecture** page and review and accept
    the proposal there. Default Auto approves the imported plan and can start
    work while you review the architecture. If the plan reduces guarantees,
    Marshal asks you once before approving. In Manual (default edition), the chat is as

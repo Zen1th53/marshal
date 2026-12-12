@@ -14,7 +14,4 @@ func TestGuaranteeConfirmationAlwaysGoesToOwner(t *testing.T) {
 	if w.routeBuildPermission(t.Context(), req) {
 		t.Fatal("guarantee card was routed to the Marshal")
 	}
-	if marshalSelfApprovedPlan(req, true, nil) {
-		t.Fatal("owner confirmation was labelled automatic")
-	}
 }

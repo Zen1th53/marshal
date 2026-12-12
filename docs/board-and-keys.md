@@ -1,6 +1,6 @@
 # The Board and Keyboard Shortcuts
 
-The Board is Marshal's control centre. In the terminal it is one short **home screen**: what is happening, the one thing needed from you, and where the **Web Board** is. The Web Board, in your browser, is the full interface: the plan, lanes, tasks, workers, activity, the Marshal's steps and requests, the readiness checklist, and every card with its buttons.
+The Board is Marshal's control centre. In the terminal it is one short **home screen**: what is happening, the one thing needed from you, and five keys. The Web Board, in your browser, is the full interface: the plan, lanes, tasks, workers, activity, the Marshal's steps and requests, the readiness checklist, and every card with its buttons.
 
 `marshal` opens it in a tmux workspace. The Marshal chat docks on the left when you open it; the Board stays on the right. The chat opens in the provider's own interface by default, and its header shows which form is active. `/view chat native` selects Marshal's own chat for the project, where Marshal shows the messages and replies itself; `/view chat tmux` selects the provider's own interface again. In these commands `native` means Marshal's own chat, not the provider's interface. The Web Board starts with the Board, but no browser tab opens by itself: press `w` to open it.
 
@@ -12,45 +12,45 @@ the terminal, set `/marshal settings display-theme light` and reopen the Board.
 ## The home screen
 
 ```text
- MARSHAL · demo · PAUSED · 3 workers · 14:05
+ MARSHAL · demo · Auto                     ● RUNNING · 3 building · 1 reviewing · inbox 0 · 5h 80% · weekly 60% · 14:05
+ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
- Now:       paused · 3 running · 9 queued (4/12 done)
- From you:  run paused: rv06 stuck — y move rv06 to codex and continue
- Web:       opened in your browser (w opens it again)
- Work:      2 active / cap 4 · 1 waiting
- Lanes:     claude-1 T03 4m · agy-1 review T02 9m STALE
- Tasks:     T02 review · T03 building · T04 waiting (dependency) · +2 more
- Marshal:   claude Opus 5.5 high · context 42% · 5h 61% · weekly 83%
- Activity:  14:04 · review · T02 sent for review ×2
- ⏎ chat   w web   s say   r run   i inbox   c checks   ? keys   q quit
+ Now        3 building · 1 reviewing · 9 queued (4/12 done)
+
+ From you   nothing
+
+                         ⏎ chat   w web   s say   ^X stop   q quit                                      ^K more
+ <status or composer>
 ```
 
-- **Top line**: the project, the state (`READY`, `PLANNING`, `YOUR TURN`, `RUNNING`, `PAUSED` …), the running workers and the clock.
-- **Now**: one sentence. During a run: the tasks running, queued and done; before one: what the Marshal is doing.
+The home shows only the header, a faint rule, **Now**, **From you** and one key line on the second-last row; the status or composer row is last. Home has five keys: `Enter`, `w`, `s`, `Ctrl+X` and `q`; `^K more` opens the palette, which has everything else. Only `MARSHAL` and the **From you** text have a colour.
+
+- **Top line**: `MARSHAL · <project> · Auto` (or `Manual`; `choose mode` before a mode is chosen) on the left. On the right: the state with its mark (`○ READY`, `● RUNNING`, `◆ YOUR TURN`, `PAUSED` …), the building and reviewing counts while a run is on, the inbox, the Marshal's `5h` and `weekly` limits (percent left, left out while unknown) and the clock. When it does not fit, parts drop from the right: the clock first, then `weekly`, then `5h`.
+- **Now**: one line. During a run: the tasks building, reviewing and queued, with `(done/total done)`; before one: `waiting for a goal`, or what the Marshal is doing.
 - **From you**: `nothing` (with the next thing you will be asked), or the one thing that needs you:
   - a safe step, named with its key `y`: retry a stuck task, move it and continue, resume, wait, confirm all the requirements (`y` does it in one press, and so does `Enter` on the open card; `s` types a correction). For every other step `y` asks first, and `Enter`, pressed a moment later, does what the card's main button does, once;
-  - one owner decision card at a time. Permission requests, setting raises, credential reads, delivery confirmations and task approvals show the same title and details on Web and terminal. Press `Enter` or `y` for the first choice, or `n` for the second. On Web Home, click either button. After you answer, the next waiting card appears here.
-  - for a plan review or paused run, `o` opens its details. For architecture acceptance, `a` opens the review in the Web Board.
+  - one owner decision card at a time, as one line plus its keys line (`⏎ or y merge n not now`); the key line then reads `⏎ yes   n no   s say   q quit` (with `^X stop` while workers build or review). Permission requests, setting raises, credential reads, delivery confirmations and task approvals show the same title on Web and terminal; the Web Board shows every detail. Press `Enter` or `y` for the first choice, or `n` for the second. On Web Home, click either button. After you answer, the next waiting card appears here.
+  - the Auto/Manual question of a new project, the usage-counts question and the first-run sign-in rows show here too, not as extra rows.
+  - in the governed edition, a drafted plan is one `Approve plan` card (`⏎ or y Approve the plan n Not now`; on Web Home, **Approve the plan** or **Not now**). It approves exactly the plan revision it shows, and the Web card lists the plan's tasks. If the plan changed first, nothing is approved and the card says so. `n` sets it aside until **Show plan approval** brings it back. `/marshal approve` stays as the typed alias. The default edition approves the plan by itself and shows nothing; only a plan that reduces guarantees asks you once.
+  - the one-time crash-report question, asked at the first crash: `Send crash reports?` (`⏎ or y Always send n Never send`; on Web Home, **Always send** or **Never send**). Nothing is sent until you answer. The answer is kept, so it is not asked again; `/marshal settings crash-reports always|never|ask` changes it later.
+  - for a plan review or paused run, **Ctrl+K**, then `decide` opens its details. For architecture acceptance, **Ctrl+K**, then `architecture` opens the review in the Web Board.
   - in Auto, while an architecture revision waits for your Accept: `Approve the plan first; the architecture Accept comes after it` when the plan still waits, or `Accept the architecture (rev N) · building continues; delivery waits for your Accept` while tasks build. Building does not wait for the Accept; only delivery does.
   - after the final check in default Auto, one `Deliver to <branch>` card. Press `Enter` or `y` on the terminal card, or **Deliver** on Web Home. Press `n` or click **Not now** to set the card aside while the verified work waits for you. When the other cards are cleared, **Show delivery actions** brings back the choices on Home. In the terminal, press `Enter` or `y` when that action appears.
   - the Marshal asked you something in its chat and waits: `⏎ open chat`;
   - anonymous usage counts on first use: `y`, then `Enter`, keeps them on; `t` turns them off (docs/telemetry.md lists every field);
   - agy not signed in: `g` opens its sign-in window.
-- Decisions belong to their run or goal. When a run closes and the next goal's run starts, or you give a new goal, the old run's "what next?" card, the earlier goal's question and its requirements card leave the Board, the Inbox and the Web Home, so `o` opens the decision that waits now. A question the Marshal asks after the new run started stays.
-- **Web**: `open with w` until you open it, then `opened in your browser (w opens it again)`, or, on a computer with no display, `no display here: /marshal web shows the link to open`. The Web Board's private link is never on the home screen.
-- **Update**: only when a newer release exists, one dim line: `MARSHAL <tag> is available · /update install`. Nothing is downloaded or installed until you type `/update install` (or run `marshal update install`) and confirm. The Web Home shows the same line, and the Activity notice is one muted line with no key to press.
-- **Host**: only when the host or MCP needs attention: the host notice, the thermal guard and its worker cap, low disk and `MCP failed (F6)`, with `2` for the Host view. It has its own row, so a command answer on the last row does not hide it. The thermal cap needs no answer from you: when the machine runs hot, Marshal starts fewer workers by itself (half, never fewer than 2), writes one Activity line (`machine hot · starting at most N workers until it cools`) and lifts the cap with one more line when the machine cools. It holds in both editions, is kept in memory only, changes no setting, never stops a running worker and raises no inbox request.
-- **Work**, **Lanes**, **Tasks**, **Marshal**, **Activity**: active work against the cap, each lane's task and time (`STALE` when its worker went quiet), the tasks not merged yet with why they wait, the Marshal's provider, model, effort, context and quota left, and the latest Activity line. A line that does not fit ends with `+N more`. While the Marshal reviews, checks or merges a task whose worker has finished, the header and **Now** name it (`REVIEWING · top-words in review`, where `0 workers` would stand): that step is work, not a stall. After a Manual run closes, the home shows it as done and **From you** says `nothing`: the "what next?" card belongs to Auto (and to the governed edition).
+- Decisions belong to their run or goal. When a run closes and the next goal's run starts, or you give a new goal, the old run's "what next?" card, the earlier goal's question and its requirements card leave the Board, the Inbox and the Web Home, so **Ctrl+K**, then `decide`, opens the decision that waits now. A question the Marshal asks after the new run started stays.
+- **Not on the terminal home**: the Next, Web, Host, Update, Work, Lanes, Tasks, Marshal and Activity rows. The Web Board (and the Run page: **Ctrl+K**, then `run`) shows them: the Web link status (the Web Board's private link is never on the home screen; `w` opens it, and with no display the answer shows the link), a newer release (`MARSHAL <tag> is available · /update install`: nothing is downloaded or installed until you type `/update install`, or run `marshal update install`, and confirm), the host and MCP notices, the active work against the cap, each lane's task and time (`STALE` when its worker went quiet), the tasks not merged yet with why they wait, the Marshal's provider, model, effort, context and quota left, and the latest Activity line. The Marshal's `5h` and `weekly` limits are in the header. The thermal cap needs no answer from you: when the machine runs hot, Marshal starts fewer workers by itself (half, never fewer than 2), writes one Activity line (`machine hot · starting at most N workers until it cools`) and lifts the cap with one more line when the machine cools. It holds in both editions, is kept in memory only, changes no setting, never stops a running worker and raises no inbox request. While the Marshal reviews, checks or merges a task whose worker has finished, the header and **Now** name it (`REVIEWING · top-words in review`, where `0 workers` would stand): that step is work, not a stall. After a Manual run closes, the home shows it as done and **From you** says `nothing`: the "what next?" card belongs to Auto (and to the governed edition).
 
-The home screen draws at any size down to about 40 × 10: the blank row goes first, then the lower lines.
+The home screen draws at any size down to about 40 × 10: the blank rows go first, then the lower lines. The key line stays on the second-last row; a status that wraps takes the one last row, cut to fit.
 
 ### Run, Inbox and Readiness
 
-Three pages show the rest of what the Web Board shows, in the terminal; `Esc` or `1` returns to the home and every home key still works on them. `j`/`k` or the arrows move the selection, which stays on the same lane or task while the list changes or the window is resized; `PgUp`/`PgDn` move a page.
+Three pages show the rest of what the Web Board shows, in the terminal. Open them from the **Ctrl+K** palette (`run`, `inbox`, `readiness`); bare `r`, `i` and `c` do nothing on the home. `Esc` or `1` returns to the home. `j`/`k` or the arrows move the selection, which stays on the same lane or task while the list changes or the window is resized; `PgUp`/`PgDn` move a page.
 
-- `r` **Run**: the stages, progress, ETA, merges per hour, rework, token total and throughput; every lane with its provider, model, task, step, elapsed time, last signal and why it waits; every task with its writer, reviewer and why it waits (code, blocker, until when); Activity; the Marshal, its steps and requests with their answers; and the chat's health (bound, answers, restarts, rebinds, resends). At 120 columns or more Activity and the Marshal sit beside the work.
-- `i` **Inbox**: the From-you line, the decision and paused cards, every queued item, each approval with its age and expiry, and what each waiting task waits for. Answer owner requests directly under **From you** on Home.
-- `c` **Readiness**: the readiness checks with their hints, the defaults, the provider caps and limits (percent left, window, reset; the readiness check reads the account workers run with, and every other account, such as each Codex home, is listed with its label, plan and masked email) and the host.
+- **Run** (palette, `r`): the stages, progress, ETA, merges per hour, rework, token total and throughput; every lane with its provider, model, task, step, elapsed time, last signal and why it waits; every task with its writer, reviewer and why it waits (code, blocker, until when); Activity; the Marshal, its steps and requests with their answers; and the chat's health (bound, answers, restarts, rebinds, resends). At 120 columns or more Activity and the Marshal sit beside the work.
+- **Inbox** (palette, `i`): the From-you line, the decision and paused cards, every queued item, each approval with its age and expiry, and what each waiting task waits for. Answer owner requests directly under **From you** on Home.
+- **Readiness** (palette, `c`): the readiness checks with their hints, the defaults, the provider caps and limits (percent left, window, reset; the readiness check reads the account workers run with, and every other account, such as each Codex home, is listed with its label, plan and masked email) and the host.
 
 The terminal Run page and the Web Board's Workers table show one row per worker invocation. Three workers on the same OpenCode model have separate rows such as `opencode-1`, `opencode-2` and `opencode-3` (the Web Board says "opencode · worker 1" and keeps the lane name in the task details), each with its task and assigned model. See [Concurrency](configuration.md#concurrency) to set the number of lanes.
 
@@ -62,26 +62,27 @@ Home shows the number of live workers on the TUI and the Web Board. The Work vie
 
 | Key | Action |
 |---|---|
+| `Enter`, `w`, `s`, `Ctrl+X`, `q` | The five keys of the home (its key line: `⏎ chat   w web   s say   ^X stop   q quit`, with `^X stop` only while workers build or review). |
 | `Enter` | With no **From you** decision showing, open the Marshal chat, start it if closed, or retry it after a failure. |
 | `a` or `A` / `m` or `M` | While the Board asks you to choose a work mode, press `a` or `A` for Auto, or `m` or `M` for Manual. This also works while the first-run sign-in screen is open. Activity confirms the choice, and the Marshal chat starts with the selected mode’s briefing. A chat you opened earlier restarts with that briefing. |
 | `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
 | `Enter` / `y`, `n` | On Home, answer the **From you** decision card. The keys beside the choices show what each answer does. |
-| `y` | With no decision card, open a confirmation for the step named in **From you**. Press `Enter` a moment later to run it. Pressing `y` again keeps the confirmation open. On the requirements card `y` confirms all at once (so does `Enter` on the open card), and `s` opens the line to type a correction. In Manual, the step can be a build, review, merge, final check, delivery or provider check. After fixing a missing Git identity, confirm the build again to retry. |
+| `y` | With no decision card, open a confirmation for the step named in **From you**. Press `Enter` a moment later to run it. Pressing `y` again keeps the confirmation open. On the requirements card `y` confirms all at once (so does `Enter` on the open card), and `s` opens the line to type a correction. In Manual, the step can be a build, review, merge, final check or delivery. After fixing a missing Git identity, confirm the build again to retry. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
-| `a` | After choosing a work mode, open the Web Board at **Architecture** (also `/marshal architecture`). It never accepts one. |
-| `o` | Open the card that waits for you (a decision, the paused card, or the selected Inbox row); with no card it says so. On the **Accept architecture** card, `o` or Enter opens **Architecture** in the Web Board; that is the card's only key. You accept there, not in the terminal. |
+| `a` | Not a key on the home: from **Ctrl+K** (`architecture`) or typed as `/marshal architecture`, after choosing a work mode, it opens the Web Board at **Architecture**. It never accepts one. |
+| `o` | Not a key on the home: from **Ctrl+K** (`decide`), it opens the card that waits for you (a decision, the paused card, or the selected Inbox row); with no card it says so. On the **Accept architecture** card, Enter opens **Architecture** in the Web Board; that is the card's only key. You accept there, not in the terminal. |
 | `m` | After choosing a work mode, choose the Marshal's provider (`/model select <provider> <model>` chooses its model; see [Providers](providers.md#model-selection-and-configuration)). In the picker `↑`/`↓` (or `j`/`k`) and a digit move to a row and `Enter`, a moment later, chooses it; typing there chooses nothing and closes the picker. `/marshal model <provider>` does the same by name. Marshal chooses the planner by itself at first start; neither is shown on the first-run screen. |
-| `r`, `i`, `c` | Open the Run, Inbox or Readiness page. |
+| `r`, `i`, `c` | Not keys on the home (the footer says the key does nothing here). **Ctrl+K**, then `run`, `inbox` or `readiness`, opens the Run, Inbox or Readiness page. Bare `2`, `3`, `4`, `7`, `8`, `b` and `h` are the same: the views open from the palette. |
 | `d` | The one diff view, the same as `/diff [staged\|unstaged\|untracked]`. There is no function key for it. |
-| `Space` or `Ctrl+K` | Open the action palette. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |
+| `Ctrl+K` (`^K more` on the home) or `Space` | Open the action palette, where everything but the five home keys lives. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |
 | `/` | Type a command, such as `/marshal settings` or `/task-model T03` (the model a task runs on). Alerts are the `notifications` setting: `/marshal settings notifications on\|off` (the old `/notify` still works as an alias). Every setting, its default in each edition and when it applies is in the [settings reference](configuration.md#settings-reference). |
 | `?` | Every key. |
 | `q` | Leave this terminal. Press `Enter` a moment later to confirm, or `Esc` to stay. Inside tmux, `Enter` or `d` detaches this terminal and work keeps running. A standalone terminal that owns running work stays open until it finishes or you use **Stop**. |
 | `Ctrl+X` twice | **Stop**. Press again a moment after the question, within ten seconds. |
 | `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
 
-**Typing a sentence on the Board.** Every letter and digit on the Board is a key, so each waits a moment before it acts. When more typing follows at once, no key acts: the text is dropped and the footer says how to write to the Marshal (`s`, then type). A sentence typed straight after `s` keeps its `s` in the line to the Marshal. A single key acts a moment later, as before; `Esc` or `Backspace` in that moment takes it back. `j` and `k` (moving through a list), `o` and `s` act at once.
+**Typing a sentence on the Board.** Every letter and digit on the Board is a key, so each waits a moment before it acts. When more typing follows at once, no key acts: the text is dropped and the footer says how to write to the Marshal (`s`, then type). A sentence typed straight after `s` keeps its `s` in the line to the Marshal. A single key acts a moment later, as before; `Esc` or `Backspace` in that moment takes it back. `j` and `k` (moving through a list) and `s` act at once.
 
 ### Stop and Continue
 
@@ -102,19 +103,19 @@ Board keys act on the Board and are never typed into the line to the Marshal. Th
 - In a picker, typed text closes the picker and chooses nothing. `Enter` chooses a row only a moment after the last letter, digit, `j` or `k`; the arrows move at once.
 - `/` still opens the command line when you type a command in one go (`/view classic`, `Enter`). A command typed there, such as `/quit`, runs as typed.
 
-On the Run, Inbox and Readiness pages, `Enter` shows the selected row in full and `Esc` closes it. On a task row this is the task card: state, title, writer and reviewer, model, files and why it waits, then the instructions the worker was given, the acceptance criteria, the check command, rework you asked for, where the work is (branch, worktree, hand-in commit), the last step with its time and outcome, and the last review in the reviewer's own words. `j`/`k` and `PgUp`/`PgDn` scroll a long card. `Enter` on a row never moves the keys to the chat. Press `Esc` to go home, where `Enter` opens the chat. On the Readiness page, `v` checks the provider on the selected row that says "v checks it" (one model call).
+On the Run, Inbox and Readiness pages, `Enter` shows the selected row in full and `Esc` closes it. On a task row this is the task card: state, title, writer and reviewer, model, files and why it waits, then the instructions the worker was given, the acceptance criteria, the check command, rework you asked for, where the work is (branch, worktree, hand-in commit), the last step with its time and outcome, and the last review in the reviewer's own words. `j`/`k` and `PgUp`/`PgDn` scroll a long card. `Enter` on a row never moves the keys to the chat. Press `Esc` to go home, where `Enter` opens the chat. The Readiness page offers no check by key: providers are checked when a plan first uses them, and `/provider check <name>` checks one now.
 
 When no provider can plan, the first-run **sign-in screen** owns the keyboard until you leave it, even when text was left in the composer. It takes only `r` (check again), `Enter` (go on to the Board without a Marshal chat), `q` (quit), `y` and `t` (the usage-counts question) and `a`/`m` (Auto or Manual). It has nothing to choose, and it does not show `/marshal model`.
 
 ### The action palette
 
-`Space` opens the palette with the eight core actions first: say to the Marshal (`s`), open the architecture (`a`), retry or continue (`y`), change model or provider (`m`), **Continue**, **Stop** (`Ctrl+X`), limits and workers (`l`, the Providers view, which names each account by label, plan and masked email) and help (`?`). Type a word to search the rest. An action that cannot run now shows why. Owner decisions appear under **From you** on Home.
+`Ctrl+K` (or `Space`) opens the palette with the five home keys first: open the Marshal chat (`Enter`), open the Web Board (`w`), say to the Marshal (`s`), **Stop** (`Ctrl+X`) and quit (`q`). Type a word to search the rest: the Run, Inbox and Readiness pages, the views (the Providers view names each account by label, plan and masked email), the architecture, deciding a waiting card, **Continue**, change the Marshal and help. An action that cannot run now shows why. Owner decisions appear under **From you** on Home.
 
-The **change the Marshal** action opens the same picker as `m` and changes the Marshal’s provider for this project. `/model select` sets a provider’s model preference, and `/task-model` picks the model for one task.
+The **change the Marshal** action opens the same picker as `m` and changes the Marshal’s provider for this project. `/model` is the one model-and-effort choice: it lists the models with their efforts and sets both (`/model <provider> <model> <effort>`); `/models` and `/effort` are aliases of `/model list` and `/model effort`. `/model select` sets a provider’s model preference, and `/task-model` (typed, an advanced command) picks the model for one task.
 
 ### Views
 
-The views open over the home screen and keep their own keys; `Esc` or `1` returns.
+The views open over the home screen and keep their own keys; `Esc` or `1` returns. Open them from **Ctrl+K** (`Open <name> view`); the digits and letters below are the palette's keys for them, and are not keys on the home itself.
 
 | Key | View |
 |---|---|
@@ -187,11 +188,11 @@ The typed approval commands remain available for advanced workflows.
 | **Wait until …** | `w` on the paused card, then `Enter` a moment later |
 | **Raw error** (omitted when the card has more than three actions) | `d`: the answer shows on the page |
 | A decision card's buttons | `Enter` or `y` for the first choice under **From you**, or `n` for the second. The plan review keeps its own confirmation. |
-| **Open Architecture** from the terminal card | `o` or Enter opens the Web Board at **Architecture**, where you can review and accept the proposal. The card shows a one-use link as text; copy it by hand. Over SSH, forward the port in the link and open it in your browser. |
+| **Open Architecture** from the terminal card | Enter opens the Web Board at **Architecture**, where you can review and accept the proposal. The card shows a one-use link as text; copy it by hand. Over SSH, forward the port in the link and open it in your browser. |
 | **Comment** (plan and other cards; the architecture card has no Comment choice, so comment on the **Architecture** page) | moves you to the **Tell the Marshal…** box |
 | **Retry T03** with no card shown (two clicks), offered only while a task is stuck | `y`, then `Enter` a moment later, on the home screen: the task starts again in a fresh session and the run continues |
-| **Tell the Marshal…** + **Send** (at most 2000 characters) | `s` on the Board: opens or retries the chat as needed and sends the message as yours, even when it starts with `/`; on the Web, `/goal`, `/budget`, `/say`, `/msg` and `/handoff` run as the typed commands, and in Manual a step said as a sentence (“plan it”, “build order-12”) runs as its button |
-| Every other card button (allow, deny, gates, the plan's reply, changed files, a change of goal, the question card, "what next?") | the card's own key after `o` opens the card; the terminal home says `o decides here · w opens the web` |
+| **Tell the Marshal…** + **Send** (at most 2000 characters) | `s` on the Board opens or retries the chat as needed and sends the message as yours. On the Web, `/goal`, `/say`, `/msg` and `/handoff` run as typed commands. In Manual, you can give a step as a sentence (“Plan it.” or “Build order-12.”). |
+| Every other card button (allow, deny, gates, the plan's reply, changed files, a change of goal, the question card, "what next?") | the card's own key after **Ctrl+K**, then `decide`, opens the card; the terminal home says `^K decide opens it here · w opens the web` |
 
 The **Memory** tab lists project memory by category and state, with the search box on top and a view of the records awaiting your confirmation. On a wide screen the first record is open beside the list; on a phone the list comes first and a record opens in its place. States read **Proposed**, **Awaiting your confirmation** and **Confirmed by you**. A record opens with its full text and where it came from. Its **Confirm as owner memory**, **Edit**, **Reject** and **Tombstone** buttons work as the settings do: a preview first, then **Confirm**. Each one is bound to the record's revision, so a record that changed since you opened it is refused with "reload it and try again". An edit saves a new owner-confirmed record that supersedes the old one. A change to confirmed memory makes the accepted project contract out of date, and the page warns you before the preview.
 
@@ -237,20 +238,23 @@ governed edition nothing is automatic: the card stays, and `/marshal reassign`
 - **ASCII**: a locale that is not UTF-8 (for example `LC_ALL=C`), or `--no-color`, draws the home screen in ASCII:
 
 ```text
- MARSHAL . demo . RUNNING . 3 workers . 14:05
+ MARSHAL . demo . Auto                     * RUNNING . 3 building . 1 reviewing . inbox 0 . 5h 80% . weekly 60% . 14:05
+ -----------------------------------------------------------------------------------------------------------
 
- Now:       3 running . 9 queued (4/12 done)
- From you:  nothing
- Web:       opened in your browser (w opens it again)
- Enter chat   w web   s say   r run   i inbox   c checks   ? keys   q quit
+ Now        3 building . 1 reviewing . 9 queued (4/12 done)
+
+ From you   nothing
+
+                        Enter chat   w web   s say   ^X stop   q quit                                  ^K more
+ <status or composer>
 ```
 
 ---
 
 ## Architecture view and findings
 
-On the terminal Board, press `a` to open the Web Board at **Architecture**.
-On Home, `o` shows the waiting card; on the architecture card, `o` or Enter
+On the terminal Board, press **Ctrl+K**, then `architecture`, to open the Web Board at **Architecture**.
+On Home, **Ctrl+K**, then `decide`, shows the waiting card; on the architecture card, Enter
 opens the review, and the card shows its link as text. In the terminal
 Architecture view, `o` opens the review directly. In Marshal's own chat (`/view chat native`), questions
 the Marshal writes to `.marshal/proposals/` appear as Board cards at the end
@@ -370,7 +374,7 @@ scrolls as usual outside the drawing.
 
 The project has one living architecture. For its baseline, the Marshal describes the whole project, with all parts marked new. Each later goal proposes the next revision: the Marshal keeps existing parts, describes what each connection carries, and ties the requirements to components.
 
-Press **`a`** on the terminal Board, or use **`/marshal architecture`**, to open the Web Board at **Architecture**. On the Web Board, use the Accept architecture card or **Show the review here** in **Architecture** to prepare a pending review. On the terminal Board, `o` opens the waiting card. From that card, press `o` or Enter to open **Architecture**. The review header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
+Press **Ctrl+K**, then `architecture`, on the terminal Board, or use **`/marshal architecture`**, to open the Web Board at **Architecture**. On the Web Board, use the Accept architecture card or **Show the review here** in **Architecture** to prepare a pending review. On the terminal Board, **Ctrl+K**, then `decide`, opens the waiting card. From that card, press Enter to open **Architecture**. The review header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 
 In default Auto, Marshal approves the imported plan and starts work. If the
 plan reduces guarantees, Marshal asks you once before approving. If delivery
@@ -417,13 +421,12 @@ names are in [Manual planning](how-it-works.md#manual-planning); a
 step-by-step start is in
 [Working in Manual](getting-started.md#working-in-manual).
 
-Every Manual button can also be said as a short sentence in **Tell the Marshal**
-on the Web Board (its box then reads “Write a message, or say a step: “plan it”,
-“make the tasks”, “build order-12”…”) and in the terminal chat: `plan it`,
-`make the tasks`, `draw the architecture`, `build order-12`, `review it`,
-`merge order-12`, `deliver the run`. The sentence is held to the same rules as
-its button; see [Say it in the chat](how-it-works.md#manual-planning). `/say`,
-`/msg` and `/handoff` work in the Web chat box as in the terminal.
+On Web Home, give Manual steps in **Tell the Marshal**. The Manual button row
+is available on other pages, and **Save goal** is available on Home for the first
+goal. Web and terminal Home show the examples “Plan it.” and “Build order-12.”
+The terminal chat takes the same sentences. See
+[Say it in the chat](how-it-works.md#manual-planning) for more examples.
+`/say`, `/msg` and `/handoff` work in the Web chat box as in the terminal.
 
 **Orders in the chat (default edition).** Open the Marshal chat (`F11` or
 `Enter` on the Board) and say what you want. The chat does plain orders itself
@@ -470,7 +473,7 @@ Activity. An order whose build could not start still keeps its task: the
 Marshal is told why and to build that task, not to order it again.
 
 **Architecture.** An architecture you order in the chat gets an Accept
-architecture card on the Board. From the card, press `o` or Enter to open the Web Board at
+architecture card on the Board. From the card, press Enter to open the Web Board at
 **Architecture**, where you can review and accept the
 proposal. The Web Board lets you save a goal before a run exists and open
 its review with **Open architecture review**. On the terminal Board's home
@@ -489,6 +492,4 @@ change the goal's constraints. Use `/goal cancel <reason>` and then
 `/goal cancel confirm` to cancel it. `/help` shows the short overview and
 `/help all` the full reference (`/marshal help` is the same), and `/status`
 shows the run, its tasks and what waits for you (`/marshal status` is the
-same). Use `/budget` to see the goal's model-call and wall-time limits,
-`/budget set calls=10 duration=30m` to set them, or `/budget clear` to clear
-them.
+same).

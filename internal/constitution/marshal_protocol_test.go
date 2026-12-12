@@ -141,7 +141,6 @@ func TestMarshalProtocolPlanAndFinalReport(t *testing.T) {
 				"do not re-do the integration or re-run those checks yourself",
 				"Report each task and its result",
 				"the status of each criterion (verified or not tested)",
-				"budget spent",
 				"remaining risks",
 				"what was not done",
 				"Offer accept or close proposals with operator popups",

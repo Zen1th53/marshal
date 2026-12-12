@@ -18,13 +18,13 @@ func TestOwnerGateShowsDraftedPlanAwaitingApproval(t *testing.T) {
 	defer w.Close()
 	w.planSource = fakePlanSource{}
 	w.setMarshalPanel(draftingPanel("awaiting plan approval; /marshal approve"))
-	// The Web Board's plan card holds it; the home sends the owner there.
-	if d := w.boardV2().Decision; d == nil || d.Kind != decisionPlan {
+	// The plan is the one From-you card, on Home and on the Web Board.
+	if d := w.boardV2().Decision; d == nil || d.Kind != decisionPlan || !fromYouCard(d) {
 		t.Fatalf("no plan card: %+v", d)
 	}
 	text := frameText(w, 170, 40)
-	if !strings.Contains(lines0(text), "YOUR TURN") || !strings.Contains(text, "o decides here · w opens the web") {
-		t.Fatalf("the home does not send the owner to the plan:\n%s", text)
+	if !strings.Contains(text, "From you") || !strings.Contains(text, "Approve plan") || !strings.Contains(text, "Approve the plan") || !strings.Contains(text, "Not now") {
+		t.Fatalf("the home does not ask the plan approval:\n%s", text)
 	}
 
 	for _, note := range []string{"drafting a plan… codex", "approving plan…", "major amendment proposed · /marshal amend approve or deny"} {

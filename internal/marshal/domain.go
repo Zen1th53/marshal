@@ -89,7 +89,8 @@ type Settings struct {
 	// when settings load (the decoder skips unknown keys).
 	AcceptanceMode AcceptanceMode
 	ReworkLimit    int
-	Budget         Budget `json:",omitempty"`
+	// Budget is a legacy stored value, ignored (see Ceiling).
+	Budget Budget `json:",omitempty"`
 	// Control is empty in settings stored before it existed; that reads as
 	// ControlFree.
 	Control Control `json:",omitempty"`
@@ -247,9 +248,6 @@ func (s Settings) Validate() error {
 		return err
 	}
 	if err := s.validateRuntimeLimitSettings(); err != nil {
-		return err
-	}
-	if err := s.Budget.Validate(); err != nil {
 		return err
 	}
 	if err := s.ReviewPolicy.Validate(); err != nil {
@@ -560,6 +558,9 @@ const (
 // Pause and escalation codes name the cause for machines. Text may change; codes may not.
 const (
 	CodeLaneAdmission         = "lane_admission"
+	// CodeBudget and CodeWallTime are never produced now: Marshal has no budget
+	// and no per-goal wall-time pause. The codes stay so a run saved while paused
+	// on one of them still opens and can be continued.
 	CodeBudget                = "budget"
 	CodeWallTime              = "wall-time"
 	CodeRetriesUsed           = "retries-used"
@@ -582,6 +583,7 @@ const (
 	CodeInterruptedWorktree   = "interrupted_worktree"
 	CodeInfraRetry            = "infra_retry"
 	CodeWorkerAuth            = "worker_auth"
+	CodeProviderCheck         = "provider_check" // a task stopped by the failed first-use check of its provider
 	CodeProviderLimit         = "provider_limit"
 	CodeProviderFailover      = "provider_failover"
 	CodeProviderQuota         = "provider_quota"
@@ -679,6 +681,12 @@ type MergeIntent struct {
 	// Revalidated is set when the head advanced past the attempt's base and
 	// the approved checks and review ran again on the candidate.
 	Revalidated bool `json:",omitempty"`
+	// ThreeWay is set when the task was merged three-way onto an integration
+	// head that had moved past its base, with no Git conflict. ThreeWayBuilt
+	// is set when the merged result then passed both edition builds (a project
+	// without a go.mod has none to run).
+	ThreeWay      bool `json:",omitempty"`
+	ThreeWayBuilt bool `json:",omitempty"`
 	// ArchitectureContract is the digest of the accepted architecture the
 	// candidate was checked against, and ArchitectureReceipt the digest of
 	// that check (contract, run base, candidate tree and its result). Empty
@@ -716,11 +724,7 @@ type RunCommand struct {
 const ArchitectureContinuing = "Architecture accepted · continuing"
 
 type Run struct {
-	GoalWallID           string    `json:",omitempty"`
-	GoalWallStarted      time.Time `json:",omitzero"`
-	GoalWallContinued    bool      `json:",omitempty"`
-	DeferredSafetyPauses []Pause   `json:",omitempty"`
-	BudgetContinued      bool      `json:",omitempty"`
+	DeferredSafetyPauses []Pause `json:",omitempty"`
 	// ArchitectureProgress is published by an active Auto execution while
 	// delivery waits for the architecture. It is not written to the run store.
 	ArchitectureProgress  string                `json:",omitempty"`
@@ -742,8 +746,8 @@ type Run struct {
 	Tier                  Tier `json:",omitempty"` // legacy run record
 	Settings              Settings
 	GoalBinding           string
-	Budget                Budget
-	Tasks                 []Task
+	Budget                Budget // legacy stored value, ignored (see Ceiling)
+	Tasks                []Task
 	State                 RunState
 	CloseAuthorization    *CloseAuthorization
 	// Pack is the plan as the person read it before approving; runs drafted
@@ -773,16 +777,6 @@ type Run struct {
 // default edition and has no approved Process 05 plan binding.
 func (r Run) StandaloneManual() bool {
 	return ManualSafeguardsOptional && r.Settings.EffectiveWorkMode() == WorkModeManual && !r.Process05Bound
-}
-
-const TaskWallCeilingReached = "task wall time ceiling reached"
-
-// ManualTaskWallPaused also recognizes pauses saved before they had a
-// resume state. Other budget pauses still require their original resolution.
-func (r Run) ManualTaskWallPaused() bool {
-	return r.StandaloneManual() && r.State == AwaitingUser && r.Pause != nil &&
-		r.Pause.Code == CodeBudget && r.Pause.Action == PauseResume &&
-		(r.Pause.Reason == "budget boundary: "+TaskWallCeilingReached || r.Pause.SafetyDecision() && r.Pause.Detail == TaskWallCeilingReached)
 }
 
 // PlanPack is what the Marshal gathered from the person, written as

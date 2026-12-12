@@ -2,14 +2,18 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/crashsend"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -17,8 +21,9 @@ import (
 // The keys of the Board v2 cards. The decision card takes keys first, as it
 // sits over the Board; the paused card takes them when no decision is shown.
 // Every key runs an operation the Board already has: opening the review in
-// the browser (openArchitectureReview), the plan gate's armed reply
-// (sendGate), the inbox's own decision keys (handleBoardInboxKey), the stop
+// the browser (openArchitectureReview), the plan approval bound to the plan
+// revision shown (decidePlanFromYou), the crash report question
+// (decideCrashFromYou), the inbox's own decision keys (handleBoardInboxKey), the stop
 // commands the inbox's stop entry runs (actOnStop), the quota card's
 // auto-resume (armQuotaResume) and the classic owner cards' own key
 // handlers (handleV2OwnerKey). On the architecture card, Enter and o open
@@ -41,7 +46,14 @@ func (w *Workspace) handleV2CardKey(event KeyEvent) bool {
 func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	if (d.fromYou() || d.deliveryDeferred) && (event.Type == KeyEnter || isRune(event, 'y') || isRune(event, 'n')) {
 		if !event.Burst {
-			w.settleKey(event, func() { w.answerFromYouKey(event, w.decisionRevision(d)) })
+			// The key answers the card last painted, not whatever the
+			// Board would build now: a card that changed since refuses it.
+			painted := w.boardUI.decisionRev
+			if painted == "" || painted != w.decisionRevision(d) {
+				w.memoryAnswer("That card changed. Look at the next card before deciding.", false)
+				return true
+			}
+			w.settleKey(event, func() { w.answerFromYouKey(event, painted) })
 		}
 		return true
 	}
@@ -49,24 +61,6 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 		return w.handleV2OwnerKey(event, d)
 	}
 	ctx := w.workers.context()
-	s := w.v2CardState()
-	if d.kind == decisionPlan {
-		if armed := w.v2PlanArmed(); armed != "" {
-			s.mu.Lock()
-			arm := s.planArm
-			s.planArmed, s.planArm = "", keyArm{}
-			s.mu.Unlock()
-			switch {
-			case armed == d.key && w.deliberateConfirm(arm, event):
-				w.sendGate(ctx, d.gate)
-			case armed == d.key && w.tooSoonEnter(arm, event):
-				w.memoryAnswer(tooSoonNote("the reply was not sent", "Press Enter, then Enter again a moment later."), false)
-			default:
-				w.memoryAnswer("Reply not sent.", false)
-			}
-			return true
-		}
-	}
 	if d.kind == decisionInbox && w.inboxView.Confirming() {
 		return w.handleBoardInboxKey(ctx, event)
 	}
@@ -81,27 +75,6 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 		// The card's one key: o or Enter opens the revision this card shows.
 		if event.Type == KeyEnter || isRune(event, 'o') {
 			w.openArchitectureGate(d.gate)
-			return true
-		}
-	case decisionPlan:
-		switch {
-		case event.Type == KeyEnter:
-			if d.gate.sent {
-				w.armGate(d.gate) // says it was sent already
-				return true
-			}
-			s.mu.Lock()
-			s.planArmed, s.planArm = d.key, w.armKey(event)
-			s.mu.Unlock()
-			w.memoryAnswer(sendReplyAsk(d.gate.reply), false)
-			return true
-		case isRune(event, '7'):
-			if !w.switchBodyView(event) {
-				w.setOutput("That view has nothing to read in this session.", false)
-			}
-			return true
-		case isRune(event, 'k'):
-			w.openSay()
 			return true
 		}
 	case decisionInbox:
@@ -141,6 +114,12 @@ func (w *Workspace) decideFromYou(ctx context.Context, d v2Decision, allow bool,
 	defer w.requestRepaint()
 	if d.taskApproval != nil {
 		return w.decideProcess05Task(ctx, d.taskApproval.id, uuid.NewString(), true, allow, d.taskApproval)
+	}
+	switch d.kind {
+	case decisionPlan:
+		return w.decidePlanFromYou(ctx, d, allow)
+	case decisionCrash:
+		return w.decideCrashFromYou(ctx, d, allow)
 	}
 	item, ok := w.inboxItemFor(d.key)
 	if !ok || item.Request != d.request {
@@ -187,6 +166,100 @@ func (w *Workspace) decideFromYou(ctx context.Context, d v2Decision, allow bool,
 		label = d.card.Actions[0].Label
 	}
 	return label + ": decided.", nil
+}
+
+// errPlanCardChanged refuses a plan approval whose plan is no longer the one
+// the card showed.
+var errPlanCardChanged = errors.New("the plan changed since this card showed it; look at the card again before approving")
+
+// decidePlanFromYou answers the plan card. Not now sets it aside (the card
+// "Show plan approval" brings it back); Approve approves the exact plan
+// revision the card showed, never the one stored now. The Marshal's own
+// pending /marshal approve request is decided when it carries the same
+// snapshot; otherwise the approval runs as the typed /marshal approve does,
+// but with the shown snapshot carried in.
+func (w *Workspace) decidePlanFromYou(ctx context.Context, d v2Decision, allow bool) (string, error) {
+	if d.deliveryDeferred {
+		s := w.v2CardState()
+		s.mu.Lock()
+		delete(s.dismissed, d.key)
+		s.mu.Unlock()
+		return "Plan approval is open.", nil
+	}
+	if !allow {
+		w.dismissV2Card(d.key)
+		return "Plan set aside. It is still waiting for you.", nil
+	}
+	reviewed, runID, err := w.shownPlanSnapshot(ctx, d)
+	if err != nil {
+		return "", err
+	}
+	for _, item := range w.boardInbox() {
+		r := item.Request
+		if r.Kind != "marshal-command" || r.Object != "/marshal approve" || r.RunID != runID || r.OwnerConfirmation {
+			continue
+		}
+		var bound app.PlanApprovalSnapshot
+		if json.Unmarshal([]byte(r.ApprovalBinding), &bound) != nil || bound != reviewed {
+			continue
+		}
+		decision := inbox.Decision{RequestKey: r.Key(), Canonical: item.Canonical, Blast: inbox.Blast(item), Action: 'a', Allow: true}
+		if err := w.decideBoundInbox(ctx, decision, &r); err != nil {
+			return "", err
+		}
+		return "Approve the plan: decided.", nil
+	}
+	return w.marshalApproveReviewed(ctx, &reviewed)
+}
+
+// shownPlanSnapshot is the approval snapshot of the plan revision card d
+// showed, and its run. It refuses with errPlanCardChanged when the run is
+// not the card's, is no longer drafting, or its plan digest or approval
+// snapshot differs from the one shown (or moves while it is read).
+func (w *Workspace) shownPlanSnapshot(ctx context.Context, d v2Decision) (app.PlanApprovalSnapshot, string, error) {
+	var zero app.PlanApprovalSnapshot
+	p := w.marshalPanel()
+	if p == nil || d.card.Plan == nil || planPreviewOf(p.run).Digest != d.card.Plan.Digest {
+		return zero, "", errPlanCardChanged
+	}
+	_, service, runID, _, err := w.marshalActive(ctx)
+	if err != nil {
+		return zero, "", err
+	}
+	if runID != p.RunID {
+		return zero, "", errPlanCardChanged
+	}
+	first, err := service.PlanApprovalSnapshot(ctx, runID)
+	if err != nil {
+		return zero, "", err
+	}
+	run, err := service.Snapshot(ctx, runID)
+	if err != nil {
+		return zero, "", err
+	}
+	second, err := service.PlanApprovalSnapshot(ctx, runID)
+	if err != nil {
+		return zero, "", err
+	}
+	if first != second || run.State != marshal.Drafting || planPreviewOf(run).Digest != d.card.Plan.Digest {
+		return zero, "", errPlanCardChanged
+	}
+	return first, runID, nil
+}
+
+// decideCrashFromYou answers the one-time crash report question: Always
+// send or Never send, both kept for good (chooseCrashReports). Nothing is
+// sent before this answer.
+func (w *Workspace) decideCrashFromYou(ctx context.Context, d v2Decision, allow bool) (string, error) {
+	if w.crashAskNow() != strings.TrimPrefix(d.key, crashCardPrefix) {
+		return "", errors.New("the crash report question is no longer open")
+	}
+	choice := crashsend.ChoiceNever
+	if allow {
+		choice = crashsend.ChoiceAlways
+	}
+	w.chooseCrashReports(ctx, choice)
+	return crashsend.Outcome(choice), nil
 }
 
 // handleV2PauseKey handles recovery, details and the Stop confirmation.

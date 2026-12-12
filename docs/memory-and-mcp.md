@@ -213,7 +213,7 @@ surfaces say so before you act and in their answer. A confirmed record enters th
 only after the Marshal classifies it in a submitted contract and you accept that contract.
 
 A final check that the out-of-date contract stops says so in plain words: "The project contract
-changed after you confirmed a memory record: accept the updated architecture (press a)." The final
+changed after you confirmed a memory record: accept the updated architecture on the Web Board." The final
 check always reads the contract accepted at that moment. When the Marshal has submitted the
 updated contract, the run waits for your Accept and then continues by itself.
 
@@ -223,7 +223,7 @@ context record that went away), Marshal carries the revision onto the current co
 itself: the newly confirmed record is added as project context, and your Accept applies at once.
 When the change alters a rule the revision requires (a required record was retired or its text
 changed), the Accept is not applied; you read one line, "A memory record you confirmed changed the
-project rules: review the updated architecture (press a)", and the updated revision is already
+project rules: review the updated architecture on the Web Board", and the updated revision is already
 waiting for review. "Architecture accepted · continuing" appears only after an Accept applied;
 while it is being applied the run reads "Applying your Accept".
 

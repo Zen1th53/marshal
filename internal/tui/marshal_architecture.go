@@ -369,7 +369,7 @@ func withdrawnReplyNote(status app.ArchitectureStatus) string {
 
 // architectureReadyNote says where a review prepared without a browser is:
 // the owner accepts it on the Board or opens it in the browser.
-const architectureAcceptHint = "Press a on the Board to open Architecture, then select Accept in the Web Board."
+const architectureAcceptHint = "Press w on the Board to open the Web Board, then select Accept under Architecture."
 
 func architectureReadyNote() string {
 	return "The architecture is ready. " + archOpenHint()

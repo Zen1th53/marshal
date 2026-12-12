@@ -615,7 +615,7 @@ func (cp *CommandPalette) Render(width, height int) []string {
 			if !cp.theme.Unicode {
 				dot = "."
 			}
-			moreText := Truncate(fmt.Sprintf("%d more %s type a word, e.g. \"retry\", \"budget\", \"telemetry\"", more, dot), max(1, boxWidth-5))
+			moreText := Truncate(fmt.Sprintf("%d more %s type a word, e.g. \"retry\", \"approve\", \"telemetry\"", more, dot), max(1, boxWidth-5))
 			moreLine := "  " + cp.theme.Colorize(cp.theme.Muted, cp.padCell(moreText, max(1, boxWidth-5)))
 			lines = append(lines, fmt.Sprintf("%s %s%s",
 				cp.theme.BoxVert,

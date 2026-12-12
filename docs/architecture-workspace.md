@@ -2,7 +2,7 @@
 
 Open **Architecture** on the Web Board to see the accepted map, findings by
 area, and owner notes. Review a pending proposal there, leave comments and
-select **Accept architecture**. In the terminal, press `a` to open this section.
+select **Accept architecture**. In the terminal, press **Ctrl+K**, then `architecture`, to open this section.
 After a goal finishes, `/marshal architecture` opens the accepted map.
 
 In the default edition, submit checks every project contract revision against
@@ -359,7 +359,7 @@ their earlier change check.
 
 ### Marshal drafts the structure itself
 
-In the default edition, open **Architecture** on the Web Board or press `a`
+In the default edition, open **Architecture** on the Web Board or choose `architecture` from **Ctrl+K**
 on the terminal Board. The Marshal chat must be running, the project must
 have source, and there must be no accepted or pending architecture.
 Marshal drafts the structure from the working tree without a model.

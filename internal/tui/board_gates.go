@@ -22,10 +22,12 @@ import (
 // browser (store.ReadPendingProjectContract, Extreme), and a run whose
 // drafted plan waits for approval (run state drafting with planned tasks).
 // The architecture gate's only button opens the browser; it never types
-// into the chat. The plan gate's reply button sends the owner's exact words
-// to the docked chat through the Board's say path (board_say.go); sending is
-// never one key: y or a click arms the reply, Enter or a second click sends
-// it, any other key cancels. Nothing here accepts or approves on its own.
+// into the chat. The plan gate (governed edition only) is a From-you card
+// (planDecision) that approves the exact plan revision it shows; a click on
+// the classic Board's gate button still sends the owner's exact words to the
+// docked chat through the Board's say path (board_say.go): y or a click arms
+// the reply, Enter or a second click sends it, any other key cancels. Nothing
+// here accepts or approves on its own.
 
 // gateContract is a submitted project contract waiting for the owner.
 type gateContract struct {
@@ -88,9 +90,6 @@ type gateState struct {
 	// refusedArch is the contract (id and revision) the Marshal tried to
 	// accept for the owner and policy refused, "" for none.
 	refusedArch string
-	// selfApproved is the plans the Marshal approved itself and the Board
-	// already said so about, so it says so once.
-	selfApproved map[string]bool
 	// prepare is the review being prepared for the architecture card the
 	// owner has open (architecture_terminal_accept.go).
 	prepare archPrepare
@@ -99,10 +98,6 @@ type gateState struct {
 // selfAcceptRefusedNote is what the owner reads when the Marshal tried to
 // record an owner-only architecture acceptance and policy refused it.
 const selfAcceptRefusedNote = "The Marshal tried to accept the architecture for you; Marshal refused it. Only you can accept it."
-
-// selfApprovedPlanNote is what the owner reads, once per plan, when the
-// Marshal approved a plan without the owner.
-const selfApprovedPlanNote = "The Marshal approved the plan itself. Press 7 to see it."
 
 // noteRefusedArchitecture records that the Marshal's own acceptance of
 // contract id at revision was refused: one Activity line, and the
@@ -127,21 +122,6 @@ func refusedArchKey(id string, revision int64) string {
 		return id
 	}
 	return fmt.Sprintf("%s:%d", id, revision)
-}
-
-// noteSelfApprovedPlan says once per plan that the Marshal approved it
-// without the owner.
-func (w *Workspace) noteSelfApprovedPlan(plan string) {
-	w.gates.mu.Lock()
-	if w.gates.selfApproved == nil {
-		w.gates.selfApproved = map[string]bool{}
-	}
-	seen := w.gates.selfApproved[plan]
-	w.gates.selfApproved[plan] = true
-	w.gates.mu.Unlock()
-	if !seen {
-		w.RecordActivity(selfApprovedPlanNote)
-	}
 }
 
 // holdArchitectureRequest keeps a bound Marshal "open architecture" request
@@ -187,7 +167,7 @@ func (w *Workspace) holdArchitectureRequest(occurrences []string, reason string)
 	w.gates.mu.Unlock()
 
 	if newlyHeld && offered {
-		w.RecordActivity("Marshal proposed an architecture review. Press a on the Board to open it.")
+		w.RecordActivity("Marshal proposed an architecture review. Press w on the Board to open it.")
 	}
 	w.requestRepaint()
 }
@@ -203,7 +183,7 @@ func (w *Workspace) offerDeferredArchitecture() {
 	}
 	w.gates.deferredArch.offered = true
 	w.gates.mu.Unlock()
-	w.RecordActivity("Requirements confirmed. Press a on the Board to open the architecture in your browser.")
+	w.RecordActivity("Requirements confirmed. Press w on the Board to open the architecture in your browser.")
 	w.requestRepaint()
 }
 

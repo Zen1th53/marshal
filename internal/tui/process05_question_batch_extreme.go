@@ -50,53 +50,18 @@ func (w *Workspace) privateProcess05ReviewDeadline(ctx context.Context, req perm
 		return closed()
 	}
 	parent, err := executionService.GetRun(ctx, child.ParentRunID)
-	budget := record.Value.Budget
-	if err != nil || budget != record.Value.Settings.Budget || budget.Validate() != nil || child.BudgetConsumed.WallClockMs < 0 || parent.BudgetConsumed.WallClockMs < 0 {
+	if err != nil || child.BudgetConsumed.WallClockMs < 0 || parent.BudgetConsumed.WallClockMs < 0 {
 		return closed()
 	}
 	if parent.StartedAt.After(now) {
 		return closed()
 	}
+	// The ordinary window, still capped by the approval's canonical expiry.
 	deadline := ordinary
 	capAt := func(at time.Time) {
 		if at.Before(deadline) {
 			deadline = at
 		}
-	}
-	// Only a known, bounded approved snapshot can expand the ordinary window.
-	// Legacy unknown ceilings retain 120s, still capped by canonical expiry.
-	if budget.WallTime.Task > 0 && budget.WallTime.Plan > 0 && !parent.StartedAt.IsZero() && !parent.StartedAt.After(now) {
-		// Round known usage up and cap before converting approved integers to
-		// Duration: neither overflow nor subsecond rounding can enlarge scope.
-		chargedSeconds := func(ms int64) int64 {
-			n := ms / 1000
-			if ms%1000 != 0 {
-				n++
-			}
-			return n
-		}
-		taskRemaining := budget.WallTime.Task - chargedSeconds(child.BudgetConsumed.WallClockMs)
-		elapsed := now.Sub(parent.StartedAt)
-		elapsedSeconds := int64(elapsed / time.Second)
-		if elapsed%time.Second != 0 {
-			elapsedSeconds++
-		}
-		planCharged := chargedSeconds(parent.BudgetConsumed.WallClockMs)
-		if planCharged < elapsedSeconds {
-			planCharged = elapsedSeconds
-		}
-		planRemaining := budget.WallTime.Plan - planCharged
-		if taskRemaining <= 0 || planRemaining <= 0 {
-			return closed()
-		}
-		reviewSeconds := int64(300)
-		if taskRemaining < reviewSeconds {
-			reviewSeconds = taskRemaining
-		}
-		if planRemaining < reviewSeconds {
-			reviewSeconds = planRemaining
-		}
-		deadline = now.Add(time.Duration(reviewSeconds) * time.Second)
 	}
 	capAt(*a.ExpiresAt)
 	goal, err := w.runtime.Store().GetGoalContract(ctx, parent.GoalID, parent.GoalRevision)

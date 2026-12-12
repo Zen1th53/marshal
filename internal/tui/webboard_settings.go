@@ -30,19 +30,29 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 	active, activityErr := st.HasActiveGoalOrRun(ctx, project)
 	ownProvider := marshalOwnProvider(w.currentMarshalProvider())
 	ownEditable := w.webMarshalOwnEditable(ctx, ownProvider)
+	workerEditable := w.runtime != nil && w.runtime.Marshal() != nil
 	for _, d := range settingscatalog.Catalogue() {
 		if d.LockReason != "" || (d.Key == "work-mode" && (active || activityErr != nil)) {
 			continue
 		}
-		if marshalOwnKey(d.Key) && !ownEditable {
-			// The row says why (describeMarshalOwnRows).
+		if marshalOwnKey(d.Key) {
+			// The Marshal's own model and effort are one choice: the Web
+			// changes them only together, through the marshal-choice key.
+			if ownEditable && d.Key == settingscatalog.MarshalModelKey {
+				state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: settingscatalog.MarshalChoiceKey}, Revision: rec.Revision, MarshalProvider: ownProvider})
+			}
+			// When it cannot be edited the row says why (describeMarshalOwnRows).
 			continue
 		}
-		cap := webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: d.Key}, Revision: rec.Revision, Values: d.Values}
-		if marshalOwnKey(d.Key) {
-			cap.MarshalProvider = ownProvider
+		if settingscatalog.IsWorkerDefaultKey(d.Key) {
+			// A worker's model and effort are one choice: the Web changes
+			// them only together, through the worker-choice key.
+			if provider, isModel := strings.CutSuffix(d.Key, "-worker-model"); isModel && workerEditable {
+				state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: settingscatalog.WorkerChoiceKey(provider)}, Revision: rec.Revision})
+			}
+			continue
 		}
-		state.Capabilities = append(state.Capabilities, cap)
+		state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: d.Key}, Revision: rec.Revision, Values: d.Values})
 	}
 	state.Capabilities = append(state.Capabilities, w.webWorkCapabilities(ctx)...)
 	state.Capabilities = append(state.Capabilities, w.webTeamCapabilities(ctx)...)
@@ -67,8 +77,11 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 		return refused("Settings authority is unavailable.")
 	}
 	i := *a.Command
-	if i.Op == "settings/set" && marshalOwnKey(i.Key) {
+	if i.Op == "settings/set" && (marshalOwnKey(i.Key) || i.Key == settingscatalog.MarshalChoiceKey) {
 		return w.webMarshalOwnSetting(a, i)
+	}
+	if i.Op == "settings/set" && settingscatalog.WorkerChoiceProvider(i.Key) != "" {
+		return w.webWorkerChoice(a, i)
 	}
 	res := a.Commit(func() webboard.Result {
 		ctx := context.Background()
@@ -141,23 +154,91 @@ func (w *Workspace) webMarshalOwnSetting(a webboard.Action, i store.WebIntent) w
 			return refused("The settings journal could not be recorded.")
 		}
 		execute = func() webboard.Result {
-			value := strings.TrimSpace(i.Value)
-			if strings.EqualFold(value, "default") {
-				value = ""
-			}
 			change := marshalOwnChange{revision: &i.Revision, bindProvider: true}
-			if settingscatalog.Canonical(i.Key) == settingscatalog.MarshalModelKey {
-				change.model = &value
+			var parseErr error
+			if i.Key == settingscatalog.MarshalChoiceKey {
+				// One choice: the model and the effort are saved together.
+				var modelName, effort string
+				modelName, effort, parseErr = settingscatalog.ParseMarshalChoice(i.Value)
+				change.model, change.effort = &modelName, &effort
 			} else {
-				value = strings.ToLower(value)
-				change.effort = &value
+				value := strings.TrimSpace(i.Value)
+				if strings.EqualFold(value, "default") {
+					value = ""
+				}
+				if settingscatalog.Canonical(i.Key) == settingscatalog.MarshalModelKey {
+					change.model = &value
+				} else {
+					value = strings.ToLower(value)
+					change.effort = &value
+				}
 			}
-			answer, revision, err := w.commitMarshalOwn(w.workers.context(), i.MarshalProvider, change)
+			var answer string
+			revision := i.Revision
+			err := parseErr
+			if err == nil {
+				answer, revision, err = w.commitMarshalOwn(w.workers.context(), i.MarshalProvider, change)
+			}
 			receipt := store.WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: revision, Effects: []string{i.Key}, Result: answer}
 			res := webboard.Result{Status: "done", Text: answer}
 			if err != nil {
 				// commitMarshalOwn's errors are plain words; the scrub
 				// is a second guard.
+				text := "Not saved: " + RedactContent(err.Error(), nil) + "."
+				receipt = store.WebReceipt{RequestID: i.RequestID, Status: "refused", Code: "refused", Revision: i.Revision, Effects: []string{}, Result: text}
+				res = refused(text)
+			}
+			_ = st.FinishWebRequest(context.Background(), i, receipt)
+			w.requestRepaint()
+			return res
+		}
+		return webboard.Result{Status: "started"}
+	})
+	if execute != nil {
+		return execute()
+	}
+	return result
+}
+
+// webChoiceKey reports whether key is a Web model-and-effort choice: the
+// Marshal's own (marshal-choice) or a provider's workers (<provider>-worker-choice).
+func webChoiceKey(key string) bool {
+	return key == settingscatalog.MarshalChoiceKey || settingscatalog.WorkerChoiceProvider(key) != ""
+}
+
+// webWorkerChoice applies a provider's worker model and effort from the Web
+// Board as ONE choice: the value is "<model> <effort>", checked against what
+// the provider offers like /model <provider> <model> <effort>, and saved in a
+// single settings revision bound to the one the page showed. Either both are
+// saved or neither. The store's generic writer sets one key at a time, so
+// this key never reaches it; the request is journaled like the Marshal's own
+// model. The effort default is kept as the built-in default (as /model); only
+// none clears it.
+func (w *Workspace) webWorkerChoice(a webboard.Action, i store.WebIntent) webboard.Result {
+	provider := settingscatalog.WorkerChoiceProvider(i.Key)
+	var execute func() webboard.Result
+	result := a.Commit(func() webboard.Result {
+		w.mu.RLock()
+		st := w.store
+		current := st != nil && w.settingsProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
+		w.mu.RUnlock()
+		if !current {
+			return refused("The project changed before the setting was applied.")
+		}
+		if err := st.StartWebRequest(context.Background(), i, i.Key); err != nil {
+			return refused("The settings journal could not be recorded.")
+		}
+		execute = func() webboard.Result {
+			var answer string
+			revision := i.Revision
+			modelName, effort, err := settingscatalog.ParseWorkerChoice(i.Value)
+			if err == nil {
+				bind := i.Revision
+				answer, revision, err = w.commitWorkerChoice(w.workers.context(), provider, modelName, effort, &bind)
+			}
+			receipt := store.WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: revision, Effects: []string{i.Key}, Result: answer}
+			res := webboard.Result{Status: "done", Text: answer}
+			if err != nil {
 				text := "Not saved: " + RedactContent(err.Error(), nil) + "."
 				receipt = store.WebReceipt{RequestID: i.RequestID, Status: "refused", Code: "refused", Revision: i.Revision, Effects: []string{}, Result: text}
 				res = refused(text)

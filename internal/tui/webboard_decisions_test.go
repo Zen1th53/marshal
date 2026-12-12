@@ -3,11 +3,13 @@
 package tui
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -123,9 +125,10 @@ func TestRequirementsEditVersioned(t *testing.T) {
 	}
 }
 
-// A plan is approved only after the owner opened it from the page and only
-// for the digest opened, which must still be the current plan's.
-func TestPlanApproveRequiresViewedCurrentDigest(t *testing.T) {
+// The plan approval is the From-you card's allow choice, bound to the exact
+// plan revision the page showed: a page that showed an older plan is stale,
+// and a card built for an older plan is refused before anything is approved.
+func TestPlanApproveBindsShownRevision(t *testing.T) {
 	if !ownerPlanGate {
 		t.Skip("the shipped build has no owner plan gate")
 	}
@@ -137,42 +140,45 @@ func TestPlanApproveRequiresViewedCurrentDigest(t *testing.T) {
 	if f.Decision.Kind != decisionPlan || f.Decision.Plan == nil || len(f.Decision.Plan.Tasks) != 1 || f.Decision.Plan.Tasks[0].ID != "hello-cli" {
 		t.Fatalf("plan card %+v", f.Decision)
 	}
-	if res := webDecideNow(t, w, f, "plan.approve", "", nil); res.Status != "refused" || !strings.Contains(res.Text, "Read the plan") {
-		t.Fatalf("unread approve: %+v", res)
+	approve := webChoice(t, f, fromYouChoice, "allow")
+	if approve.Label != "Approve the plan" || webChoice(t, f, fromYouChoice, "deny").Label != "Not now" {
+		t.Fatalf("choices %+v", f.Decision.Choices)
 	}
-	if res := webDecideNow(t, w, webCard(t, w), "plan.read", "", nil); res.Status != "done" {
-		t.Fatalf("read: %+v", res)
+	if !strings.HasSuffix(f.Decision.Revision, ":"+f.Decision.Plan.Digest) {
+		t.Fatalf("revision %q does not carry the plan digest %q", f.Decision.Revision, f.Decision.Plan.Digest)
 	}
-	read := webCard(t, w)
-	// The plan changes after it was read: the digest read no longer binds.
+	// The plan changes after the page drew it: the revision moves, so the
+	// page's choice is stale, and so is the card it was built from.
 	p := draftingPanel("awaiting plan approval; /marshal approve")
 	p.run.Tasks[0].Checks = []marshal.Check{{Command: "go test ./..."}}
 	w.setMarshalPanel(p)
 	now := webCard(t, w)
-	if now.Decision.Plan.Digest == read.Decision.Plan.Digest {
+	if now.Decision.Plan.Digest == f.Decision.Plan.Digest || now.Decision.Revision == f.Decision.Revision {
 		t.Fatal("a changed plan kept its digest")
-	}
-	if res := webDecideNow(t, w, now, "plan.approve", "", func(a *webboard.Action) { a.Digest = read.Decision.Plan.Digest }); res.Status != "stale" {
-		t.Fatalf("old digest: %+v", res)
-	}
-	if res := webDecideNow(t, w, now, "plan.approve", "", nil); res.Status != "refused" {
-		t.Fatalf("current digest never read: %+v", res)
 	}
 	if got := now.Decision.Plan.Tasks[0].Checks; !slices.Equal(got, []string{"go test ./..."}) {
 		t.Fatalf("exact checks %q", got)
 	}
-	webDecideNow(t, w, now, "plan.read", "", nil)
-	res := webDecideNow(t, w, webCard(t, w), "plan.approve", "", nil)
-	if res.Status != "done" || res.Confirm == nil || len(tr.sentTurns()) != 0 {
-		t.Fatalf("approve arms: %+v sent %q", res, tr.sentTurns())
+	if res := webDecideNow(t, w, now, fromYouChoice, "allow", func(a *webboard.Action) { a.Revision = f.Decision.Revision }); res.Status != "stale" {
+		t.Fatalf("old revision: %+v", res)
 	}
-	if res := webDecideNow(t, w, webCard(t, w), "plan.approve", "", func(a *webboard.Action) { a.Confirmed = true }); res.Status != "done" {
-		t.Fatalf("confirm: %+v", res)
+	old, ok := w.v2DecisionNow(boardNow())
+	if !ok {
+		t.Fatal("no plan card")
 	}
-	chatWaitFor(t, "the reply", func() bool { return len(tr.sentTurns()) == 1 })
-	if got := tr.sentTurns()[0]; got != gateReplyPlan {
-		t.Fatalf("sent %q", got)
+	old.card.Plan = &vm.PlanPreview{Digest: f.Decision.Plan.Digest}
+	if _, err := w.decidePlanFromYou(t.Context(), old, true); !errors.Is(err, errPlanCardChanged) {
+		t.Fatalf("a card of an older plan: %v", err)
 	}
+	if len(tr.sentTurns()) != 0 {
+		t.Fatalf("nothing is said to the chat: %q", tr.sentTurns())
+	}
+	// Not now sets the card aside; its one action brings it back.
+	if res := webDecideNow(t, w, now, fromYouChoice, "deny", nil); res.Status != "done" {
+		t.Fatalf("not now: %+v", res)
+	}
+	aside := webCard(t, w)
+	webChoice(t, aside, showDeliveryChoice, "")
 }
 
 // For each card kind, a stale revision, a stale card, a choice the card does

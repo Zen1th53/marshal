@@ -53,10 +53,6 @@ func (r queryReader) GoalRevision(ctx context.Context, q control.GoalRevision) (
 	s, e := r.client.Snapshot(ctx, q)
 	return s.GoalRevision, e
 }
-func (r queryReader) Budget(ctx context.Context, q control.Budget) (*model.ConsumedBudget, error) {
-	s, e := r.client.Snapshot(ctx, q)
-	return s.Budget, e
-}
 func (r queryReader) GoalTermination(ctx context.Context, q control.GoalTermination) (*model.GoalTermination, error) {
 	s, e := r.client.Snapshot(ctx, q)
 	return s.GoalTermination, e

@@ -49,13 +49,6 @@ type GoalRevision struct {
 
 func (GoalRevision) query() {}
 
-type Budget struct {
-	SessionID, GoalID string
-	Revision          int64
-}
-
-func (Budget) query() {}
-
 type GoalTermination struct {
 	SessionID, GoalID string
 	Revision          int64

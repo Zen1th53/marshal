@@ -152,6 +152,8 @@ The harness probe tests the provider binary to verify:
 
 If a probe times out, exits with a non-zero status, or produces invalid output, the provider is marked `unverified` or `limited` and will not be assigned tasks until re-verified.
 
+The probe runs by itself the first time a plan routes work to a provider that has no current check. Once a provider has a current check, the default edition may run a task on any other model that check proved for the same installed CLI, and moves to another proven model when one is limited, without a new check. A new CLI version needs a new check, which is made by itself the next time a plan uses the provider.
+
 ---
 
 ## How to Verify Providers
@@ -160,14 +162,15 @@ You can verify providers through several interfaces:
 
 ### 1. On the Board (TUI)
 
-- **Home Screen**: When **From you** names an unchecked provider, press **`y`**, then **`Enter`** a moment later, to run its probe (one model call).
-- **Providers View**: Press **`4`** to switch to the Providers view, select a provider with `j` / `k`, and press **`v`** then **`Enter`** to verify it.
+- **Automatically**: MARSHAL checks a provider by itself, with one model call, the first time a plan routes work to it. Home and the Web Board show no "not checked" prompt and no check button. The result is one line in Activity. A provider you switched off is never called, and a provider that dispatch would refuse for a limit (no quota left, or its model or the provider in a cooldown) is not called until the limit lifts. A failed check stops only the task that needed the provider: it is escalated with the code `provider_check` and a **From you** card names the cause. The check switches no provider on or off and moves no work to another provider; sign in, then retry the task and it is checked again.
+- **Providers View**: Press **`4`** to switch to the Providers view, select a provider with `j` / `k`, and press **`v`** then **`Enter`** to verify it now (advanced).
 
 ### 2. From the TUI Command Line
 
-Type `/` on the Board to open the command prompt:
+Type `/` on the Board to open the command prompt. `/provider check <name> [model]` (also `/providers check`) runs the same check on request; it is typed and advanced:
 
 ```text
+/provider check codex
 /harness verify codex
 /harness verify claude claude-3-7-sonnet
 /harness verify-native agy        # auto: the best model agy offers
@@ -197,17 +200,28 @@ marshal adapter probe opencode
 Marshal allows you to configure which models each provider uses:
 
 ```text
-# Show current model selection
-/model show
+# Show the current choice, and the models each provider offers with their efforts
+/model
+
+# List one provider's models with their efforts
+/model list claude
+
+# Set the worker model and its effort together for new tasks
+/model codex <model> <effort>
 
 # Select a model for a specific harness
 /model select claude claude-3-7-sonnet
 /model select codex o3-mini
 /model select agy best
-
-# List available models
-/models
 ```
+
+The model and its effort are one choice, made with `/model`. `/models` is an
+alias of `/model list`, and `/effort <level>` an alias of
+`/model effort <level>`; they stay for older habits. For an effort, `default`
+restores the built-in one and `none` leaves it to the provider. `/task-model
+<task>`, the model of one task, stays a typed (advanced) command for the cases
+that need it. On the Web Board each provider's workers have one row with a
+model field and an effort field that are saved together or not at all.
 
 The Marshal chat, however it starts, and the Marshal's own review, planning
 and draft turns run the model you selected for the Marshal's provider (Claude

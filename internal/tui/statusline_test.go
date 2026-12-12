@@ -62,7 +62,6 @@ func TestProjectLabelSkipsMeaninglessLeaf(t *testing.T) {
 // composer off screen.
 func TestStatuslineIsExactlyOneRow(t *testing.T) {
 	th := NewTheme(ThemeDefault, true, true)
-	cost := 1.25
 	state := UIState{
 		ProjectID:   "PROJECT-local",
 		SessionMode: "AUTO",
@@ -77,7 +76,6 @@ func TestStatuslineIsExactlyOneRow(t *testing.T) {
 			{ID: "C-1", State: model.ClaimStateContested},
 			{ID: "C-2", State: model.ClaimStateVerified},
 		},
-		BudgetConsumed: model.ConsumedBudget{CostUSD: &cost},
 	}
 
 	for _, width := range []int{40, 60, 80, 100, 120, 200} {
@@ -96,7 +94,6 @@ func TestStatuslineIsExactlyOneRow(t *testing.T) {
 // into uselessness.
 func TestStatuslineDropsByPriority(t *testing.T) {
 	th := NewTheme(ThemeNoColor, false, false)
-	cost := 9.99
 	state := UIState{
 		ProjectID:   "PROJECT-local",
 		SessionMode: "AUTO",
@@ -104,7 +101,6 @@ func TestStatuslineDropsByPriority(t *testing.T) {
 		UnderstandingState: model.GoalReady,
 		GitStatus:          GitStatusResult{Branch: "main", Clean: true},
 		Participants:       []model.Participant{{AgentID: "codex", IsActive: true}},
-		BudgetConsumed:     model.ConsumedBudget{CostUSD: &cost},
 	}
 
 	wide := StripANSI(RenderStatusline(state, th, "/home/u/proj", 120))
@@ -118,9 +114,6 @@ func TestStatuslineDropsByPriority(t *testing.T) {
 	narrow := StripANSI(RenderStatusline(state, th, "/home/u/proj", narrowWidth))
 	if !strings.Contains(narrow, "proj") {
 		t.Errorf("narrow statusline dropped the project identity: %q", narrow)
-	}
-	if strings.Contains(narrow, "9.99") {
-		t.Errorf("narrow statusline kept the lowest-priority budget field: %q", narrow)
 	}
 }
 

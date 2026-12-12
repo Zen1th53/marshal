@@ -77,22 +77,25 @@ when readiness checks pass; otherwise it names the blocker. A ready home screen 
 (after you chose Auto):
 
 ```text
- MARSHAL · my-project · Auto · READY · 0 workers · 18:22
+ MARSHAL · my-project · Auto                                    ○ READY · inbox 0 · 5h 80% · weekly 60% · 18:22
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
- Now:       the Marshal is waiting for a goal
- From you:  nothing
- Web:       open with w
- ⏎ chat   w web   s say   r run   i inbox   c checks   ? keys   q quit
+ Now        waiting for a goal
+
+ From you   nothing
+
+                         ⏎ chat   w web   s say   q quit                                              ^K more
 ```
 
-After you press `w`, the Web line says `opened in your browser (w opens it again)`. Once you
+Press `w` to open the Web Board in your browser. Once you
 give a goal, *From you* also names what you will be asked next, for example
-`nothing · next ask: architecture review`.
+`nothing · next ask: architecture review`. `Ctrl+K` opens the palette with everything
+else (the Run, Inbox and Readiness pages, the views, the architecture).
 
-The readiness checklist (the Marshal's provider, the workers, the platform, the repository, the browser) is on the Readiness page (`c`) and on the Web Board. If something needs you there:
+The readiness checklist (the Marshal's provider, the workers, the platform, the repository, the browser) is on the Readiness page (**Ctrl+K**, then `readiness`) and on the Web Board. If something needs you there:
 
 - **A provider that is not signed in**: for agy, *From you* says so and `g` opens agy in a new tmux window to sign in (or run `agy` in any terminal). For Claude Code run `claude` and sign in; for Codex run `codex login`; for OpenCode run `opencode auth login`.
-- **A provider that is not checked yet**: when *From you* names it, press `y`, then `Enter` a moment later. Or open the Providers view (`4`), press `v`, then `Enter`. The check costs one model call.
+- **A provider that is not checked yet**: nothing to do. MARSHAL checks a provider by itself, with one model call, the first time a plan routes work to it, and writes one line in Activity with the result. If the check fails, only the task that needed that provider stops, with a *From you* card that names the cause; sign in to the provider and retry the task, and it is checked again. To check one now, type `/provider check <name>`.
 - **Repo** with changes: workers start from the last commit, so commit what they should see.
 
 On a first open, *From you* says that anonymous usage counts are on (install and version counts to marshal.blackhat.uz, never code, prompts or file names). Press `y`, then `Enter` a moment later, to keep them on, or `t` to turn them off; `marshal telemetry disable` turns them off later. [Exactly what is sent →](telemetry.md)
@@ -152,12 +155,12 @@ The Marshal reads your repository, asks questions only where the answer changes 
 
 Then it drafts the architecture. The Board shows **Accept architecture** when the proposal is ready. You choose when to open the Web Board.
 
-In the default edition, you can also press `a` with the Marshal chat
+In the default edition, you can also choose `architecture` from **Ctrl+K** with the Marshal chat
 running to draft the structure of a project that already has source,
 when no architecture is accepted or waiting. You can accept the
 structure as shown or have the Marshal name and describe the parts.
 
-1. Press `a` on the terminal Board or choose **Open in browser** on the Web Board's architecture card. Both take you to **Architecture** in the Web Board.
+1. Choose `architecture` from **Ctrl+K** on the terminal Board or choose **Open in browser** on the Web Board's architecture card. Both take you to **Architecture** in the Web Board.
 2. Review the drawing, leave any comments and select **Accept architecture** there.
 
 Only you can accept. **In default Auto, delivery requires your architecture acceptance and your Deliver.** The Marshal can draft the plan and start workers while you review the architecture. To ask for changes, comment in the browser, or tell the Marshal (`s`) what to change.
@@ -380,7 +383,7 @@ says so on the row.
 
 Asking for tasks only plans them: nothing is built until you ask for a build.
 An architecture you order in the chat gets an **Accept architecture** card on
-the Board. Press `a` to open the Web Board at **Architecture** and accept the
+the Board. Press **Ctrl+K**, then `architecture`, to open the Web Board at **Architecture** and accept the
 proposal there. In Manual, accepting records the architecture for your next
 order.
 

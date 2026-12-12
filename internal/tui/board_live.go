@@ -535,6 +535,10 @@ type boardUI struct {
 	stopArmed bool
 	// homeYesAt is when y last ran the home screen's safe action (homeYes).
 	homeYesAt time.Time
+	// paletteKey is set while the Ctrl+K palette sends a key through the
+	// Board's handlers (pressBoardKey): r, i, c, o, a, the digits, b and h
+	// act then and nowhere else on Home, where they are stray keys.
+	paletteKey bool
 	// homePage is the page drawn in the home's place ("" the home itself:
 	// board_run_view.go) and homePageState its selection and scroll.
 	homePage      string

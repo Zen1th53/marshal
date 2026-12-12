@@ -12,8 +12,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
-// Only the Marshal's own refused architecture acceptance and its own plan
-// approval are told to the owner this way; nothing else is.
+// Only the Marshal's own refused architecture acceptance is told to the
+// owner this way; a plan the Marshal approves itself shows nothing.
 func TestMarshalSelfDecisionKinds(t *testing.T) {
 	contract := permission.Request{Kind: "project-contract", Object: "ARCH-self"}
 	refused := errors.Join(store.ErrProjectContractInstructionMissing, errors.New("journal settled"))
@@ -28,21 +28,6 @@ func TestMarshalSelfDecisionKinds(t *testing.T) {
 	} {
 		if ok {
 			t.Errorf("%s read as a refused self-acceptance", name)
-		}
-	}
-	plan := permission.Request{Kind: "marshal-command", Object: "/marshal approve", RunID: "RUN-1"}
-	if !marshalSelfApprovedPlan(plan, true, nil) {
-		t.Fatal("the Marshal's plan approval was not recognised")
-	}
-	for name, ok := range map[string]bool{
-		"failed":  marshalSelfApprovedPlan(plan, true, errors.New("expired")),
-		"denied":  marshalSelfApprovedPlan(plan, false, nil),
-		"task":    marshalSelfApprovedPlan(permission.Request{Kind: "marshal-command", Object: "/marshal approve-task t1"}, true, nil),
-		"amend":   marshalSelfApprovedPlan(permission.Request{Kind: "marshal-command", Object: "/marshal amend approve"}, true, nil),
-		"command": marshalSelfApprovedPlan(permission.Request{Kind: "read", Object: "/marshal approve"}, true, nil),
-	} {
-		if ok {
-			t.Errorf("%s read as a self-approved plan", name)
 		}
 	}
 }
@@ -77,30 +62,5 @@ func TestRefusedSelfAcceptanceShowsInTheInbox(t *testing.T) {
 		if g.warning != "" {
 			t.Fatalf("a new revision still carries the old warning: %+v", g)
 		}
-	}
-}
-
-// A plan the Marshal approved without the owner is said once per plan.
-func TestSelfApprovedPlanSaidOnce(t *testing.T) {
-	w := emptyBoardWorkspace(t)
-	defer w.Close()
-	w.noteSelfApprovedPlan("RUN-1/plan:1")
-	w.noteSelfApprovedPlan("RUN-1/plan:1")
-	count := func() int {
-		n := 0
-		for _, note := range w.noteList() {
-			if note.Text == selfApprovedPlanNote {
-				n++
-			}
-		}
-		return n
-	}
-	if count() != 1 {
-		t.Fatalf("the self-approved plan was said %d times: %+v", count(), w.noteList())
-	}
-	w.RecordActivity("Run RUN-1 finished.")
-	w.noteSelfApprovedPlan("RUN-2/plan:1")
-	if count() != 2 {
-		t.Fatalf("a second plan was not said: %+v", w.noteList())
 	}
 }

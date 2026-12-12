@@ -123,7 +123,7 @@ func uncheckedManualWorkerNote(run marshal.Run, taskID string, state constitutio
 	if state.HarnessGovernance == constitution.GovernanceDegraded {
 		what = "was checked for another version or its check expired"
 	}
-	return fmt.Sprintf("%s builds with %s%s, which %s: it runs as its own CLI would (reduced mode). To check %s, open Providers (4), pick %s and press v.%s", taskID, provider, chosen, what, provider, provider, other)
+	return fmt.Sprintf("%s builds with %s%s, which %s: it runs as its own CLI would (reduced mode). MARSHAL checks a provider by itself when a plan first uses it; to check %s now, type /provider check %s.%s", taskID, provider, chosen, what, provider, provider, other)
 }
 
 type manualBuildNotesHeldKey struct{}

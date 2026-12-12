@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/budget"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 )
@@ -514,20 +513,6 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 		if run.State != RunRunning {
 			return &run, nil
 		}
-		if reason := e.budgetExhausted(ctx, run, time.Now().UTC()); reason != "" {
-			if err := run.Block(reason, time.Now().UTC()); err != nil {
-				return &run, err
-			}
-			if err := e.persistRun(ctx, &run); err != nil {
-				return &run, err
-			}
-			if run.ParentRunID != "" && run.Tasks[run.LaneTaskID].Attempts == 0 {
-				// A task lane refused before any provider attempt reports it; the
-				// parent run owns the budget and must not see a silent success.
-				return &run, fmt.Errorf("%w: %s", ErrRunBlocked, reason)
-			}
-			return &run, nil
-		}
 		if selectedTask != "" && run.Tasks[selectedTask].State == TaskCompletedPendingVerify {
 			allComplete := true
 			for _, task := range run.Tasks {
@@ -785,7 +770,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			result := TaskResult{TaskID: t.TaskID}
 			execErr := harnessErr
 			if harnessErr == nil {
-				result, execErr = e.dispatchBudgetedTask(ctx, run, t, pkg, wtPath, harness)
+				result, execErr = e.dispatchTask(ctx, run, t, pkg, wtPath, harness)
 			}
 			// Cancellation is a durable canonical transition. A worker can return
 			// concurrently after its typed provider interrupt has been accepted;
@@ -800,9 +785,6 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 				}
 				if captureErr != nil {
 					return &latest, captureErr
-				}
-				if errors.Is(execErr, ErrBudgetSettlement) {
-					return &latest, execErr
 				}
 				e.settleCancelledTaskLane(latest, t, lease)
 				return &latest, nil
@@ -1558,56 +1540,6 @@ func (e *Engine) ValidateRunGoal(ctx context.Context, run ExecutionRun) error {
 		return fmt.Errorf("%w: run goal binding is stale (goal %s revision %d, run revision %d)", ErrRunBlocked, goal.ID, goal.Revision, run.GoalRevision)
 	}
 	return nil
-}
-
-// budgetExhausted refuses unknown token/cost evidence and protects the Process
-// 06 reserve before build work. Durable admission also runs immediately before
-// each provider launch, including when a scheduler returns several tasks.
-func (e *Engine) budgetExhausted(ctx context.Context, run ExecutionRun, now time.Time) string {
-	if run.GoalID == "" {
-		return ""
-	}
-	target := run.SessionID
-	if target == "" {
-		target = run.GoalID
-	}
-	goal, err := e.goalReader.GetActiveGoalContract(ctx, target)
-	if err != nil {
-		return fmt.Sprintf("goal budget UNKNOWN: %v", err)
-	}
-	if goal.ID != run.GoalID || goal.Revision != run.GoalRevision {
-		return "goal budget binding is stale"
-	}
-	if goal.BudgetLimits == nil {
-		return ""
-	}
-	c := model.ConsumedBudget{ModelCalls: run.BudgetConsumed.ModelCalls, Retries: run.BudgetConsumed.Retries, Handoffs: run.BudgetConsumed.Handoffs}
-	if !run.StartedAt.IsZero() {
-		c.Duration = now.Sub(run.StartedAt)
-	}
-	if reader, ok := e.goalReader.(interface {
-		GoalBudgetConsumed(context.Context, string, string, int64) (model.ConsumedBudget, error)
-	}); ok {
-		durable, err := reader.GoalBudgetConsumed(ctx, run.SessionID, run.GoalID, run.GoalRevision)
-		if err != nil {
-			return fmt.Sprintf("goal budget UNKNOWN: %v", err)
-		}
-		if durable.ModelCalls > c.ModelCalls {
-			c.ModelCalls = durable.ModelCalls
-		}
-		if durable.Duration > c.Duration {
-			c.Duration = durable.Duration
-		}
-		c.VerificationCalls = durable.VerificationCalls
-		c.TotalTokens = durable.TotalTokens
-		c.CostUSD = durable.CostUSD
-		c.UnreportedTokens = durable.UnreportedTokens
-		c.UnreportedCost = durable.UnreportedCost
-	}
-	if err := budget.CheckDispatch(*goal.BudgetLimits, c, budget.CallRequest{Key: "preflight", Process: budget.ProcessBuild}); err != nil {
-		return err.Error()
-	}
-	return ""
 }
 
 // cancellationReason is the failure text of a task error. A cancellation

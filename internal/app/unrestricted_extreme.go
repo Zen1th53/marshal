@@ -56,8 +56,7 @@ func buildHighRiskNetworkAllowed() bool { return true }
 func buildMaxFreshSessionRetries() int { return 0 }
 
 // buildTaskLaunchTimeout: zero, no wall-clock cut of one governed task launch
-// (one model turn). An owner-set run budget (wall time, tokens, money) is
-// still charged and enforced after the turn, and the operator can cancel.
+// (one model turn); the operator can cancel.
 func buildTaskLaunchTimeout() time.Duration { return 0 }
 
 // buildShellExecGrantTTL bounds the provider shell-exec grant of one launch.
@@ -66,10 +65,6 @@ func buildTaskLaunchTimeout() time.Duration { return 0 }
 // turn at 30 minutes (REQUIRED_CONTEXT_CHANGED) and discarded its edits. The
 // grant stays bound to one binary and task and is revoked when the launch ends.
 func buildShellExecGrantTTL() time.Duration { return 12 * time.Hour }
-
-func goalWallTime(settings marshal.Settings) time.Duration {
-	return time.Duration(settings.EffectiveGoalWallTimeSeconds()) * time.Second
-}
 
 func freshRetryLimit(settings marshal.Settings) int {
 	return settings.EffectiveFreshSessionRetryLimit()

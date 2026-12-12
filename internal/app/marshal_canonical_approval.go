@@ -114,10 +114,6 @@ func (s *MarshalService) canonicalBoundRun(ctx context.Context, runID string, p 
 	run := marshal.Run{Compatibility: old.Compatibility, ArtifactRevision: old.ArtifactRevision, PlanID: p.ID, Process05Bound: true, PlanVersion: old.PlanVersion + 1,
 		BaseCommit: old.BaseCommit, GoalBinding: goal.OriginalRequest,
 		State: marshal.Approved, Settings: old.Settings, Budget: old.Budget, Pack: old.Pack, ReviewPolicy: old.ReviewPolicy, DesignReview: old.DesignReview}
-	if old.GoalWallID == goal.ID || old.GoalWallID == "" {
-		run.GoalWallID, run.GoalWallStarted, run.GoalWallContinued = old.GoalWallID, old.GoalWallStarted, old.GoalWallContinued
-	}
-	run.BudgetContinued = old.BudgetContinued
 	bindPrivateProcess05Parallel(&run, p)
 	for _, pt := range ordered {
 		if !marshal.Control(pt.Control).ValidTaskControl() {

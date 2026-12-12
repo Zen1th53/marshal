@@ -1151,7 +1151,7 @@ func (v boardVisual) readyMark(mark string) (string, string) {
 // limits and caps, and the host.
 func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	r := b.Ready
-	checked := "not checked yet"
+	checked := "providers are checked when a plan first uses them"
 	if !r.Checked.IsZero() {
 		checked = "checked " + clock(r.Checked)
 	}
@@ -1588,8 +1588,8 @@ func checkRowID(i int, c vm.Check) string {
 // handleHomePageKey is a key while a page is open: Esc and 1 go back to the
 // home, j k and the arrows move the selection, PgUp PgDn a page, and r i c
 // switch pages. Enter shows the selected row in full and never opens the
-// chat from a page; v on a readiness row that says "v checks it" checks that
-// provider. Any other key goes on to the home's keys.
+// chat from a page; v on the Readiness page says providers are checked when
+// a plan first uses them. Any other key goes on to the home's keys.
 func (w *Workspace) handleHomePageKey(event KeyEvent) bool {
 	ui := &w.boardUI
 	if ui.homePage == "" {
@@ -1743,8 +1743,9 @@ func readinessCheck(b vm.Board, sel string) (vm.Check, bool) {
 	return vm.Check{}, false
 }
 
-// readinessProvider is the provider the selected readiness row offers to
-// check ("v checks it"), "" when the row offers none.
+// readinessProvider is the provider the selected readiness row names to
+// check, "" when the row names none. No readiness row offers a check any
+// more: MARSHAL checks a provider the first time a plan uses it.
 func readinessProvider(b vm.Board, sel string) string {
 	c, ok := readinessCheck(b, sel)
 	if !ok || c.Tag != "check" {
@@ -1757,19 +1758,11 @@ func readinessProvider(b vm.Board, sel string) string {
 	return provider
 }
 
-// checkReadinessRow is v on the Readiness page: it checks the provider the
-// selected row says is not checked yet, as y does on Home.
+// checkReadinessRow is v on the Readiness page. The page offers no check by
+// key: a provider is checked when a plan first uses it, and the typed
+// /provider check <name> checks one now (it runs the same check).
 func (w *Workspace) checkReadinessRow(sel string) {
-	provider := readinessProvider(w.boardV2(), sel)
-	if provider == "" {
-		w.setOutput("v checks a provider: select a row that says \"v checks it\" (j k).", false)
-		return
-	}
-	w.firstUse.mu.Lock()
-	w.firstUse.armed = provider
-	w.firstUse.mu.Unlock()
-	w.runFirstUseVerify()
-	w.setOutput("Checking "+provider+": one model call; Activity says how it went.", false)
+	w.setOutput("Providers are checked when a plan first uses them. To check one now, type /provider check <name>.", false)
 }
 
 // openHomePage opens page over the home, or the home again when it is

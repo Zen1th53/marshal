@@ -30,7 +30,8 @@ type firstUseState struct {
 	installed   map[string]bool
 	armed, busy string
 	// needCheck is the provider whose unchecked harness last refused work
-	// (app.ProviderNotCheckedError); Home offers its check until it passes.
+	// (app.ProviderNotCheckedError). Nothing sets it any more: Home offers no
+	// check; MARSHAL checks a provider when a plan first uses it.
 	needCheck string
 }
 
@@ -155,7 +156,7 @@ func (w *Workspace) armFirstUseVerify(provider string) {
 		}
 		switch c.state {
 		case "not installed":
-			w.memoryAnswer(provider+" is not installed: put its CLI on PATH, then press v.", false)
+			w.memoryAnswer(provider+" is not installed: put its CLI on PATH.", false)
 			return
 		case "limited":
 			w.memoryAnswer(fmt.Sprintf("%s is in a limit window until %s; verify would fail.", provider, providerUntil(c.until, time.Now())), false)
@@ -432,10 +433,8 @@ func (w *Workspace) providerChecked(provider string) {
 }
 
 // v2MarshalUnchecked is the Marshal's own provider when the v2 readiness
-// checklist shows it as "not checked yet", "" otherwise. Home offers a check
-// only for the provider the owner chose: another installed provider is the
-// owner's business on the Providers view until a worker order needs it, and
-// then that order names it (homeIn.mustCheck).
+// checklist has not seen it checked yet, "" otherwise. Nothing offers a
+// check for it any more: MARSHAL checks a provider when a plan first uses it.
 func v2MarshalUnchecked(in v2MarshalIn) string {
 	if prov := in.marshalProvider(); prov != "" && in.marshalSide(prov).State == "unchecked" {
 		return prov

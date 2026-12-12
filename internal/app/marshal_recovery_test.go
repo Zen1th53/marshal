@@ -12,7 +12,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -64,22 +63,6 @@ func TestResumeVerificationPauseAndBudgetRefusal(t *testing.T) {
 	s.Verify = verify
 	if _, err = s.VerifyMerged(t.Context(), "run", knownCharge()); err != nil {
 		t.Fatal(err)
-	}
-	run, rev, err := s.load(t.Context(), "run")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	run.Budget.WallTime.Plan = 1
-	if err = s.save(t.Context(), "run", run, rev); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.Charge(t.Context(), "run", "", "verification", marshal.Charge{WallTime: 2 * time.Second}); err != nil {
-		t.Fatal(err)
-	}
-	run, err = s.Resume(t.Context(), "run")
-	if err == nil || !strings.Contains(err.Error(), "plan budget exceeded: wall_time") || run.State != marshal.AwaitingUser {
-		t.Fatalf("wall-time budget resume: %s %v", run.State, err)
 	}
 }
 

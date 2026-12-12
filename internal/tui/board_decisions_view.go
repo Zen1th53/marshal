@@ -395,7 +395,7 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 			note += " " + c.Value
 		}
 		out = append(out, keyLine(k, note))
-		if k.Key == "⏎" {
+		if k.Key == "⏎" || k.Key == "⏎/y" {
 			enter = k.Label
 		}
 	}

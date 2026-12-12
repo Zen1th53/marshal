@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -10,64 +11,103 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
-	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
-// The terminal home is one simple screen: what is happening, the one thing
-// needed from the owner and where the Web Board is, then one compact line
-// each for the host when it needs attention, the work against its cap, the
-// lanes, the tasks, the Marshal and the latest Activity. Its pages (r Run,
-// i Inbox, c Readiness: board_run_view.go) show the rest of the same view
-// model; the cards and their decisions are the Web Board's
-// (internal/webboard).
+// The terminal home is one quiet screen: a header line, a faint rule, Now
+// (what is happening), From you (the one thing needed from the owner) and one
+// key line on the second-last row; the status or composer row is last. The
+// host, update, work, lanes, tasks, Marshal and Activity rows are not drawn
+// here: the Run, Inbox and Readiness pages (board_run_view.go, opened from
+// the Ctrl+K palette) and the Web Board show them; the cards and their
+// decisions are the Web Board's (internal/webboard).
 //
-//	 MARSHAL · demo · RUNNING · 2 building · 1 reviewing · inbox 0 · 14:05
+//	 MARSHAL · demo · Auto         ● RUNNING · 3 building · 1 reviewing · inbox 0 · 5h 80% · weekly 60% · 14:05
+//	 ──────────────────────────────────────────────────────────────────────────────────────────────────────
 //
-//	 Now:       2 building · 1 reviewing · 9 queued (4/12 done)
-//	 From you:  nothing
-//	 Web:       opened in your browser (w opens it again)
-//	 ⏎ chat   w web   s say   r run   i inbox   c checks   ? keys   q quit
+//	 Now        3 building · 1 reviewing · 9 queued (4/12 done)
+//
+//	 From you   nothing
+//
+//	            ⏎ chat   w web   s say   ^X stop   q quit                                          ^K more
 //	 <status or composer>
 //
-// Enter always opens the Marshal chat. Only a safe continue-type action
-// (retry, continue, move and continue, resume, confirm the requirements)
-// gets a key, y, named on the From-you line. Architecture has its own
-// summary and Enter action in decision focus.
+// Enter opens the Marshal chat, or answers the From-you card (⏎ or y yes,
+// n no). Only a safe continue-type action (retry, continue, move and
+// continue, resume, confirm the requirements) gets a key, y, named on the
+// From-you line. Everything else (Run, Inbox, Readiness, the views, the
+// architecture, deciding a card) is in the Ctrl+K palette.
 
 // homeYesQuiet is how long a second y does nothing after the first: one
 // action per press, no queue of repeats.
 const homeYesQuiet = 2 * time.Second
 
-// homeKeys is the key bar, longest first; the first that fits is drawn.
-// The help lists other keys, including m and a once a mode has been chosen.
-var homeKeyBars = []string{
-	"⏎ chat   w web   s say   r run   i inbox   c readiness   ? keys   q quit   Ctrl+X Stop   s then continue",
-	"⏎ chat   w web   s say   r run   i inbox   c readiness   ? keys   q quit",
-	"⏎ chat  w web  s say  r run  i inbox  c ready  ? keys",
-	"⏎ chat  w web  s say  r i c  ? keys",
+// homeKeyRow is the key line: the keys centred, the dim "^K more"
+// right-aligned. "^X stop" shows only while workers build or review (the
+// rest re-centres). answers is the number of choices of a From-you card
+// that waits (0 for none): then Enter and n answer it. The spacing narrows
+// and then "^K more" goes before the keys are cut.
+func (v boardVisual) homeKeyRow(cols int, stopping bool, answers int) string {
+	enter := "⏎"
+	if !v.unicode() {
+		enter = "Enter"
+	}
+	type item struct{ key, label string }
+	items := []item{{enter, "chat"}, {"w", "web"}, {"s", "say"}}
+	switch answers {
+	case 1:
+		items = []item{{enter, "yes"}, {"s", "say"}}
+	case 2:
+		items = []item{{enter, "yes"}, {"n", "no"}, {"s", "say"}}
+	}
+	if stopping {
+		items = append(items, item{"^X", "stop"})
+	}
+	items = append(items, item{"q", "quit"})
+	more := "^K more"
+	for _, gap := range []int{3, 2, 1} {
+		sep := strings.Repeat(" ", gap)
+		var plain, shown []string
+		for _, it := range items {
+			plain = append(plain, it.key+" "+it.label)
+			shown = append(shown, it.key+" "+v.fg("dim", it.label))
+		}
+		width := VisibleLen(strings.Join(plain, sep))
+		start := max(1, (cols-width)/2)
+		// The right-aligned note needs its own cells and a cell before it.
+		if end := start + width; end+2+VisibleLen(more) <= cols {
+			rest := cols - end - VisibleLen(more) - 1
+			return strings.Repeat(" ", start) + strings.Join(shown, sep) + strings.Repeat(" ", rest) + v.fg("dim", more) + " "
+		}
+		if gap == 1 {
+			if 1+width <= cols {
+				return strings.Repeat(" ", start) + strings.Join(shown, sep)
+			}
+			return " " + Truncate(strings.Join(plain, sep), cols-1)
+		}
+	}
+	return ""
 }
 
 // homePrimary is the safe action y runs now, "" for none: its words for
 // the From-you line and what it does.
 type homePrimary struct {
 	label string
-	kind  string // paused, requirements, retry, verify, telemetry, manual
-	task  string // the task a retry retries, the provider a verify checks
+	kind  string // paused, requirements, retry, telemetry, manual
+	task  string // the task a retry retries
 	// manual is the Manual run's next command y runs (kind manual).
 	manual *manualTurn
-	// leads is set on a verify of the provider the live Marshal chat runs
-	// on: it is working, so it is never called "not checked yet"; only its
-	// workers need the check.
+	// leads is unused since Home stopped offering a provider check.
 	leads bool
 }
 
 // homeIn is what the home screen's From you reads besides the view model:
-// the stuck task a retry would retry and the provider a verify would check.
+// the stuck task a retry would retry. verify and mustCheck are never set:
+// Home no longer offers to check a provider (MARSHAL checks it when a plan
+// first uses it).
 type homeIn struct {
 	retry, verify string
-	// mustCheck is the provider whose missing check refused work.
-	mustCheck string
+	mustCheck     string
 	// manual is the owner's next command in a Manual run with nothing
 	// running, nil for none (marshal_manual_turn.go).
 	manual *manualTurn
@@ -75,9 +115,6 @@ type homeIn struct {
 	// chat is live: working as the Marshal, it is never offered as "not
 	// checked yet".
 	leading string
-	// crashAsk is the failure the automatic crash report question is
-	// about, "" when there is no question (crash_reports.go).
-	crashAsk string
 }
 
 // homePrimaryOf is b's safe action: the paused card's Enter (retry, move
@@ -108,22 +145,14 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 	case in.retry != "":
 		return homePrimary{label: "retry " + in.retry, kind: "retry", task: in.retry}
 	case in.manual != nil && !b.NowLine.ChatAsked && (b.NowLine.FromYou == homeAskLine(in.manual.ask()) || in.manual.broken != "" && b.NowLine.FromYou == homeAskLine(brokenAsk(in.manual.broken))):
-		// The From-you line is the Manual run's next command: y runs it,
-		// or the check that lets a refused build start.
-		if in.manual.check != "" {
-			return homePrimary{label: "check " + in.manual.check + " (one model call)", kind: "verify", task: in.manual.check}
-		}
+		// The From-you line is the Manual run's next command: y runs it.
+		// (A provider is never a step of its own here: MARSHAL checks it by
+		// itself when the build first uses it.)
 		return homePrimary{label: in.manual.label(), kind: "manual", task: in.manual.task, manual: in.manual}
 	case !b.NowLine.FromYouOK || b.NowLine.ChatAsked:
 		return homePrimary{}
-	case in.mustCheck != "" && !firstRunOpen(b):
-		return homePrimary{label: "check " + in.mustCheck + " (one model call)", kind: "verify", task: in.mustCheck, leads: in.mustCheck == in.leading}
-	case in.crashAsk != "":
-		return homePrimary{label: "always send them · t this time · n never", kind: "crash", task: in.crashAsk}
 	case b.Ready.TelemetryAsk:
 		return homePrimary{label: "keep them on · t turns them off", kind: "telemetry"}
-	case in.verify != "" && in.verify != in.leading && b.Top.Run == "" && !firstRunOpen(b):
-		return homePrimary{label: "check " + in.verify + " (one model call)", kind: "verify", task: in.verify}
 	}
 	return homePrimary{}
 }
@@ -175,6 +204,9 @@ func homeNow(b vm.Board) string {
 	} else {
 		doing = "waiting for a goal"
 	}
+	if doing == "waiting for a goal" {
+		return doing
+	}
 	// Some states already read as a whole sentence ("the architecture is
 	// ready for you to accept"); do not prefix those.
 	if strings.HasPrefix(doing, "the ") || strings.Contains(doing, " is ") || strings.Contains(doing, " are ") {
@@ -205,24 +237,17 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 	if what == architectureReviewNext {
 		what = "The project architecture needs your acceptance."
 		if b.Decision != nil && b.Decision.Kind == decisionArchitecture {
-			return what + " " + key("a") + " opens Architecture in the Web Board", true
+			return what + " " + key("^K architecture") + " opens Architecture in the Web Board", true
 		}
-		return what + " " + key("a") + " opens the review.", true
+		return what + " " + key("^K architecture") + " opens the review.", true
 	}
 	if n.FromYouOK {
 		// Nothing on a card: the line says what the key is for.
 		switch p.kind {
 		case "telemetry":
 			return "anonymous usage counts are on (docs/telemetry.md) — " + key("y") + " " + p.label, true
-		case "crash":
-			return crashAskLine(p.task) + " — " + key("y") + " " + p.label, true
 		case "retry":
 			return p.task + " is stuck — " + key("y") + " " + p.label, true
-		case "verify":
-			if p.leads {
-				return p.task + " runs the Marshal; its workers need one check — " + key("y") + " " + p.label, true
-			}
-			return p.task + " is not checked yet — " + key("y") + " " + p.label, true
 		case "":
 			if homeSignIn(b) {
 				return "agy is not signed in — " + key("g") + " opens its sign-in window", true
@@ -236,7 +261,7 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 		}
 		return what + " — ⏎ open chat", true
 	case n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && b.Decision != nil && b.Decision.Kind != decisionArchitecture:
-		return what + " — " + key("a") + " opens the browser review", true
+		return what + " — " + key("^K architecture") + " opens the browser review", true
 	case p.kind == decisionRequirements:
 		return "Confirm requirements — " + key("y") + " confirms all · " + key("s") + " types a correction", true
 	case p.kind == "manual" && p.manual.broken != "":
@@ -248,13 +273,13 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 	case p.label != "":
 		return what + " — " + key("y") + " " + p.label, true
 	case !n.FromYouOK && b.Decision != nil && (b.Decision.Title == reducedPlanTitle || b.Decision.Title == planChangeTitle):
-		return b.Decision.Title + " — " + key("o") + " then y to approve, n to decline", true
+		return b.Decision.Title + " — " + key("^K decide") + ", then y to approve, n to decline", true
 	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture:
-		return what + " — " + key("a") + " opens Architecture in the Web Board", true
+		return what + " — " + key("^K architecture") + " opens Architecture in the Web Board", true
 	case !n.FromYouOK && n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && (b.Decision == nil || b.Decision.Kind == decisionArchitecture):
-		return what + " — " + key("a") + " opens the review", true
+		return what + " — " + key("^K architecture") + " opens the review", true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
-		return what + " — " + key("o") + " decides here · w opens the web", true
+		return what + " — " + key("^K decide") + " opens it here · w opens the web", true
 	case !n.FromYouOK:
 		// Nothing on a card to decide: o has nothing to open, so the line
 		// does not promise it.
@@ -508,10 +533,78 @@ func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	return Truncate(line, cols)
 }
 
-// paintHome draws the home screen in cols x rows: the header, Now, From
-// you, Web, the key bar and, on the last row, the status or composer line.
-// It draws down to any size, dropping the blank row and then the lower
-// rows first; nothing is ever half drawn.
+// homeLimit is one of the Marshal's limits for the header: "5h 80%", the
+// label dim. ok is false while the percent left is unknown.
+func (v boardVisual) homeLimit(label string, pct int) (string, bool) {
+	if pct < 0 {
+		return "", false
+	}
+	return v.fg("dim", label+" ") + fmt.Sprintf("%d%%", pct), true
+}
+
+// homeScreenHeader is the home screen's row 0. Left: MARSHAL (the one
+// accent), the project and the mode. Right, in order: the state's glyph and
+// word (bold, not coloured), the building and reviewing counts while a run
+// is on, the inbox, the Marshal's 5h and weekly limits and the clock. When
+// the halves do not fit side by side the right half gives up its last part
+// first: the clock, then weekly, then 5h.
+func (v boardVisual) homeScreenHeader(b vm.Board, cols int) string {
+	t := b.Top
+	sep := v.fg("dim", " · ")
+	left := []string{v.bold(v.fg("accent", "MARSHAL"))}
+	if t.Project != "" {
+		left = append(left, t.Project)
+	}
+	switch {
+	case t.ChooseWorkMode:
+		// A new project has no mode until the owner picks one.
+		left = append(left, "choose mode")
+	case t.WorkMode == "auto":
+		left = append(left, "Auto")
+	case t.WorkMode == "manual":
+		left = append(left, "Manual")
+	}
+	var right []string
+	if t.State != "" {
+		mark, _ := v.stateGlyph(t)
+		right = append(right, v.bold(mark+" "+t.State))
+	}
+	if t.Run != "" || t.Workers > 0 || t.Reviewing > 0 {
+		right = append(right, t.WorkCounts())
+	}
+	right = append(right, v.fg("dim", "inbox ")+fmt.Sprint(t.Inbox))
+	if m := b.Marshal; m.Provider != "" {
+		if s, ok := v.homeLimit("5h", m.Limit5hPct); ok {
+			right = append(right, s)
+		}
+		if s, ok := v.homeLimit("weekly", m.WeeklyPct); ok {
+			right = append(right, s)
+		}
+	}
+	if !t.Clock.IsZero() {
+		right = append(right, v.fg("dim", t.Clock.Local().Format("15:04")))
+	}
+	l := " " + strings.Join(left, sep)
+	for n := len(right); n >= 1; n-- {
+		r := strings.Join(right[:n], sep)
+		if gap := cols - VisibleLen(l) - VisibleLen(r) - 1; gap >= 2 {
+			return l + strings.Repeat(" ", gap) + r + " "
+		}
+	}
+	// Not even the first part fits beside the left half: one row, flowing.
+	parts := append(left, right[0])
+	line := " " + strings.Join(parts, sep)
+	for len(parts) > 2 && VisibleLen(line) > cols {
+		parts = parts[:len(parts)-1]
+		line = " " + strings.Join(parts, sep)
+	}
+	return Truncate(line, cols)
+}
+
+// paintHome draws the home screen in cols x rows: the header, the rule, Now,
+// From you, the key line on the second-last row and, on the last row, the
+// status or composer line. It draws down to any size, dropping the blank
+// rows and then the lower rows first; nothing is ever half drawn.
 //
 // It is called without w.mu held: the collectors read the workspace state
 // through its own locked accessors (GetUIState, marshalPanel).
@@ -565,33 +658,24 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	from, needs := homeFromYou(b, p, v.chatKeys)
 	fromTone := ""
 	if needs {
-		// Only the owner can act: the colour kept for that.
-		fromTone = "needs"
+		// Only the owner can act: the one accent besides MARSHAL.
+		fromTone = "accent"
 	}
 	// content holds the rows under the header. An empty row is a blank one;
 	// a short screen gives the blanks up first, then the rule.
-	content := []string{v.homeHeader(b.Top, cols)}
+	content := []string{v.homeScreenHeader(b, cols)}
 	hasRule := cols >= 4
 	if hasRule {
 		content = append(content, " "+v.rule(cols-2), "")
 	}
+	// Now is one line; the branch of a closed run that was not delivered is
+	// read on two.
+	nowMost := 1
 	if b.NowLine.NotDeliveredBranch != "" {
-		// The branch with the closed run's work is read whole here.
-		content = append(content, v.homeLines("Now", homeNow(b), cols, "", 2)...)
-	} else {
-		content = append(content, v.homeLines("Now", homeNow(b), cols, "", 2)...)
+		nowMost = 2
 	}
-	if b.NowLine.EarlierRuns != "" {
-		content = append(content, v.homeLines("", b.NowLine.EarlierRuns, cols, "dim", 2)...)
-	}
-	if b.Top.ChooseWorkMode {
-		content = append(content, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
-	}
-	if firstRunOpen(b) {
-		// The first-run screen: each provider's sign-in state and how to fix
-		// it, then the usage counts question on the From-you line below.
-		content = append(content, v.firstRunLines(firstRunRowsOf(b.Workers), cols)...)
-	}
+	content = append(content, v.homeLines("Now", homeNow(b), cols, "", nowMost)...)
+	content = append(content, "")
 	fromMost := 3
 	fromLabel := "From you"
 	if b.NowLine.VerificationNext != "" && !b.NowLine.ArchitecturePending {
@@ -604,22 +688,29 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	if p.kind == "delivery" {
 		fromMost = 0
 	}
-	cardEnd := ""
+	cardEnd, cardAnswers := "", 0
 	if d := b.Decision; fromYouCard(d) {
-		content = append(content, v.homeLines("From you", d.Title, cols, "needs", 0)...)
-		for _, detail := range []string{d.Summary, d.ChangedNote} {
-			if detail != "" {
-				content = append(content, v.homeLines("", detail, cols, "", 0)...)
-			}
+		// The card is one line (its title, then its summary while it fits)
+		// and its keys line: "⏎ or y <yes> n <no>".
+		line := d.Title
+		if d.Summary != "" {
+			line += " — " + d.Summary
 		}
-		actions := "Enter/y " + d.Actions[0].Label
+		content = append(content, v.homeLines("From you", line, cols, "accent", 1)...)
+		enter := "⏎"
+		if !v.unicode() {
+			enter = "Enter"
+		}
+		actions := enter + " or y " + d.Actions[0].Label
+		cardAnswers = 1
 		if len(d.Actions) == 2 {
-			actions += " · n " + d.Actions[1].Label
+			actions += " n " + d.Actions[1].Label
+			cardAnswers = 2
 		}
 		if v.chatKeys {
 			actions = "F11 to the Board, then " + actions
 		}
-		actionRows := v.homeLines("", actions, cols, "needs", 0)
+		actionRows := v.homeLines("", actions, cols, "accent", 1)
 		cardEnd = actionRows[len(actionRows)-1]
 		content = append(content, actionRows...)
 	} else if p.kind == "manual" && p.manual.failed && from == b.NowLine.FromYou {
@@ -630,49 +721,28 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		} else {
 			content = append(content, v.homeLines("", "y builds again · tell the Marshal to drop it", cols, fromTone, 2)...)
 		}
+	} else if b.Top.ChooseWorkMode {
+		// The work-mode question is the From-you line; a usage-counts or
+		// crash-report ask waits beneath it.
+		content = append(content, v.homeLines("From you", workModePrompt, cols, "accent", 3)...)
+		if needs {
+			content = append(content, v.homeLines("", from, cols, "accent", 2)...)
+		}
 	} else {
 		content = append(content, v.homeLines(fromLabel, from, cols, fromTone, fromMost)...)
 	}
-	if b.NowLine.ArchitecturePending && strings.HasPrefix(b.Inbox.Next, "Review and Accept revision ") {
-		content = append(content, v.homeLine("Next", b.Inbox.Next, cols, "dim"))
+	if firstRunOpen(b) {
+		// The first-run screen: each provider's sign-in state and how to fix
+		// it, beneath the usage counts question on the From-you line above.
+		content = append(content, v.firstRunLines(firstRunRowsOf(b.Workers), cols)...)
 	}
-	content = append(content, "", v.homeLine("Web", homeWeb(b.Web), cols, ""))
-	room := max(0, cols-12)
-	if h := hostAbnormal(b.System); h != "" {
-		content = append(content, v.homeLine("Host", "▲ "+h, cols, "waiting"))
+	if b.Top.WorkMode == "manual" && !b.Top.ChooseWorkMode && !b.NowLine.ChatAsked {
+		content = append(content, v.homeLines("Chat", "Say “Plan it.” or “Build order-12.”", cols, "dim", 1)...)
 	}
-	if b.System.UpdateAvailable != "" {
-		// One quiet line; installing stays typed.
-		content = append(content, v.homeLine("Update", "MARSHAL "+b.System.UpdateAvailable+" is available · /update install", cols, "dim"))
-	}
-	if len(b.Lanes.Items) > 0 || b.Top.Run != "" {
-		content = append(content, v.homeLine("Work", homeWork(b), cols, ""))
-	}
-	if l := homeLanes(b); len(l) > 0 {
-		content = append(content, v.homeLine("Lanes", homeCompact(l, room, v.fg("dim", " · ")), cols, ""))
-	}
-	if t := v.homeTasks(b); len(t) > 0 {
-		content = append(content, v.homeRow("Tasks", homeCompact(t, room, v.fg("dim", " · ")), cols))
-	}
-	if b.Marshal.Provider != "" {
-		content = append(content, v.homeRow("Marshal", v.homeMarshal(b.Marshal), cols))
-	}
-	if len(b.Activity) > 0 {
-		// The latest event: Activity is newest first (flowActivity).
-		content = append(content, v.homeActivity(b.Activity[0], cols)...)
-	}
+	// The Next, Web, Host, Update, Work, Lanes, Tasks, Marshal and Activity
+	// rows are not drawn on Home (homeWork, homeLanes, homeTasks, homeMarshal
+	// and homeActivity stay for the Run page); the Web Board shows them.
 	var keys string
-	for _, keys = range homeKeyBars {
-		if cardEnd != "" {
-			keys = strings.Replace(keys, "⏎ chat", "⏎ decide", 1)
-		}
-		if !v.unicode() {
-			keys = strings.ReplaceAll(keys, "⏎", "Enter")
-		}
-		if VisibleLen(" "+keys) <= cols {
-			break
-		}
-	}
 	if v.chatKeys {
 		// Keys typed now reach the docked chat, not these.
 		dash := "—"
@@ -681,7 +751,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		}
 		keys = v.chatKeysNote(dash)
 		if b.Top.Run != "" && !v.chatSlash {
-			keys = "F11 to the Board, then r for Run"
+			keys = "F11 to the Board, then ^K for more"
 		}
 	}
 	// The status rows: a question or an answer, wrapped so its keys stay in
@@ -704,10 +774,19 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 			}
 		}
 	}
-	under := max(1, len(status)) // the status rows
+	if len(status) > 1 {
+		// The key line stays on the second-last row, so a status that wraps
+		// takes the one last row, cut to fit.
+		parts := make([]string, len(status))
+		for i, s := range status {
+			parts[i] = strings.TrimSpace(s)
+		}
+		status = []string{PadCell(" "+Truncate(strings.Join(parts, " "), cols-1), cols)}
+	}
+	under := max(1, len(status)) // the status row
 	bottom := under
 	if rows >= 4 {
-		bottom++ // and the key bar
+		bottom++ // and the key line, the second-last row
 	}
 	if v.quit != "" && rows >= 2 {
 		// The quit question is the key bar's own line, the last row,
@@ -741,11 +820,18 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		lines[i] = PadCell(s, cols)
 	}
 	if bottom > under {
-		keyLine := " " + Truncate(keys, cols-1)
+		var keyLine string
 		if v.chatKeys {
-			keyLine = v.strong(keyLine)
+			keyLine = v.strong(" " + Truncate(keys, cols-1))
 		} else {
-			keyLine = v.fg("dim", keyLine)
+			// While a From-you card is drawn and its keys are bound, Enter
+			// and n answer it; ^X stops only while workers build or review.
+			answers := 0
+			if cardEnd != "" && slices.Contains(content, cardEnd) {
+				answers = cardAnswers
+			}
+			stopping := b.Top.Workers > 0 || b.Top.Reviewing > 0
+			keyLine = v.homeKeyRow(cols, stopping, answers)
 		}
 		lines[rows-bottom] = PadCell(keyLine, cols)
 	}
@@ -756,14 +842,26 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	return lines
 }
 
+// homeStrayRune is a key that no longer acts bare on Home: r, i and c (the
+// Run, Inbox and Readiness pages), o (decide a card), a (the architecture),
+// the digits that open a view and b and h. The Ctrl+K palette still sends
+// them (boardUI.paletteKey), and the commands they stand for still type.
+func homeStrayRune(r rune) bool {
+	switch r {
+	case 'r', 'i', 'c', 'o', 'a', '2', '3', '4', '7', '8', 'b', 'h':
+		return true
+	}
+	return false
+}
+
 // handleHomeKey is a key on the home screen; it reports whether it took it.
 // Enter opens the Marshal chat from the home itself (a page shows its
-// selected row instead); y runs the one safe action named on the From-you
-// line; w opens the Web Board; s writes to the Marshal; q quits; r, i and c
-// open the Run, Inbox and Readiness pages; the digits and b and h open the
-// views. Any other key goes on to the palette and the shortcuts; a letter
-// nothing takes is never typed into the line to the Marshal
-// (strayBoardKey): no key acts on a card the screen does not draw.
+// selected row instead) or answers the From-you card; y runs the one safe
+// action named on the From-you line; w opens the Web Board; s writes to the
+// Marshal; q quits. Run, Inbox, Readiness, the views, the architecture and
+// deciding a card are the Ctrl+K palette's (homeStrayRune). A letter nothing
+// takes is never typed into the line to the Marshal (strayBoardKey): no key
+// acts on a card the screen does not draw.
 func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	ctx := context.Background()
 	if w.handleHomePageKey(event) {
@@ -795,12 +893,18 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	if w.handleWorkModeKey(event) {
 		return true
 	}
+	if !w.boardUI.paletteKey && homeStrayRune(event.Rune) {
+		// Home has five keys. These live in the Ctrl+K palette and as typed
+		// commands; bare on Home each is a stray key (never typed into the
+		// line to the Marshal).
+		return w.strayBoardKey(event)
+	}
 	switch event.Rune {
 	case 'y':
 		// y waits out keySettle: in a typed word it does nothing.
 		w.settleKey(event, func() { w.homeYesKey(ctx, event) })
 		return true
-	case 't', 'g', 'n':
+	case 't', 'g':
 		// Each acts only while its prompt is on the From-you line.
 		b := w.boardV2()
 		p := homePrimaryOf(b, w.homeIn())
@@ -809,13 +913,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		}
 		switch event.Rune {
 		case 't':
-			if p.kind == "crash" {
-				w.settleKey(event, func() { w.chooseCrashReports(ctx, crashsend.ChoiceOnce) })
-				break
-			}
 			w.settleKey(event, func() { w.chooseTelemetry(ctx, false) })
-		case 'n':
-			w.settleKey(event, func() { w.chooseCrashReports(ctx, crashsend.ChoiceNever) })
 		case 'g':
 			w.settleKey(event, func() { w.openAgySignIn(ctx) })
 		}
@@ -865,30 +963,20 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	return w.openViewKey(event)
 }
 
-// homeIn is the stuck task y would retry (retryTarget) and, with no run,
-// the provider y would check: the one whose check the agy sign-in armed,
-// or the Marshal's own while the readiness checklist shows it as "not
-// checked yet". A provider the owner did not choose is never offered here.
+// homeIn is the stuck task y would retry (retryTarget). Home never offers to
+// check a provider: MARSHAL checks it by itself the first time a plan routes
+// work to it, and a failed check is a From-you card on that task.
 func (w *Workspace) homeIn() homeIn {
 	var in homeIn
 	if id, why := retryTarget(w); why == "" {
 		in.retry = id
 	}
-	if w.marshalPanel() == nil {
-		in.verify = firstSet(w.firstUseArmed(), v2MarshalUnchecked(w.v2MarshalInput(time.Now())))
-	}
-	// A provider that refused work for want of a check is the one to check,
-	// with or without a run: Home names it, never another unchecked one.
-	w.firstUse.mu.Lock()
-	in.mustCheck = w.firstUse.needCheck
-	w.firstUse.mu.Unlock()
 	if p := w.GetUIState().Marshal; p != nil {
 		in.manual = w.manualTurnNow(p.RunID, p.run, w.stopVisual(p))
 	}
 	if chat := w.v2LiveChat(); chat.Live {
 		in.leading = providerWorker(chat.Provider)
 	}
-	in.crashAsk = w.crashAskNow()
 	return in
 }
 
@@ -919,9 +1007,7 @@ const askCells = 600
 func homeKeyShown(b vm.Board, p homePrimary, r rune) bool {
 	switch r {
 	case 't':
-		return p.kind == "telemetry" || p.kind == "crash"
-	case 'n':
-		return p.kind == "crash"
+		return p.kind == "telemetry"
 	case 'g':
 		return p.kind == "" && b.NowLine.FromYouOK && homeSignIn(b)
 	}
@@ -984,7 +1070,7 @@ func (w *Workspace) homeYes(ctx context.Context) {
 		case b.NowLine.ChatAsked:
 			w.setOutput("The Marshal asked you something in its chat: Enter opens it.", false)
 		case !b.NowLine.FromYouOK && (b.Decision != nil || b.Paused != nil):
-			w.setOutput("Decide this here (o) or on the Web Board (w).", false)
+			w.setOutput("Decide this here (^K, then decide) or on the Web Board (w).", false)
 		case !b.NowLine.FromYouOK:
 			w.setOutput(noCardNote(b), false)
 		default:
@@ -1002,19 +1088,9 @@ func (w *Workspace) homeYes(ctx context.Context) {
 	case "telemetry":
 		ui.homeYesAt = now
 		w.chooseTelemetry(ctx, true)
-	case "crash":
-		ui.homeYesAt = now
-		w.chooseCrashReports(ctx, crashsend.ChoiceAlways)
 	case "manual":
 		ui.homeYesAt = now
 		w.runManualTurn(ctx, p.manual)
-	case "verify":
-		ui.homeYesAt = now
-		w.firstUse.mu.Lock()
-		w.firstUse.armed = p.task
-		w.firstUse.mu.Unlock()
-		w.runFirstUseVerify()
-		w.setOutput("Checking "+p.task+": one model call; Activity says how it went.", false)
 	default:
 		ui.homeYesAt = now
 		if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) {

@@ -13,102 +13,10 @@ import (
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
-
-func taskWallPauseWorkspace(t *testing.T) (*Workspace, *app.MarshalService) {
-	t.Helper()
-	w, _ := receiptTestWorkspace(t, "task-wall-pause")
-	setWorkModeQuietly(t, w, marshal.WorkModeManual)
-	run := marshal.Run{State: marshal.AwaitingUser, Settings: marshal.DefaultSettings(),
-		Pause: &marshal.Pause{Reason: "budget boundary: " + marshal.TaskWallCeilingReached, Code: marshal.CodeBudget, Action: marshal.PauseResume}}
-	run.Settings.WorkMode = marshal.WorkModeManual
-	service, _ := seedMarshalRunForReceiptTest(t, w, "task-wall-pause", run)
-	service.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
-		return constitution.RuntimeState{AuthorizedActor: true, HarnessGovernance: constitution.GovernanceVerified}, nil
-	}
-	w.screen = NewScreen(nil)
-	return w, service
-}
-
-func assertTaskWallPauseAfterContinue(t *testing.T, w *Workspace, s *app.MarshalService) {
-	t.Helper()
-	m := w.marshalSession()
-	for deadline := time.Now().Add(5 * time.Second); m.running.Load() && time.Now().Before(deadline); {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if m.running.Load() {
-		t.Fatal("resume did not finish")
-	}
-	run, err := s.Snapshot(t.Context(), "task-wall-pause")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if marshal.ManualSafeguardsOptional {
-		if run.State != marshal.Approved || run.Pause != nil {
-			t.Fatalf("run still paused: %s, %+v, panel: %+v", run.State, run.Pause, w.marshalPanel())
-		}
-	} else if run.State != marshal.AwaitingUser || run.Pause == nil {
-		t.Fatalf("governed pause changed: %s, %+v", run.State, run.Pause)
-	}
-}
-
-func TestBoardYContinuesManualTaskWallPause(t *testing.T) {
-	w, s := taskWallPauseWorkspace(t)
-	lines, _, _ := w.frameLinesFull(120, 40)
-	if text := StripANSI(strings.Join(lines, "\n")); !strings.Contains(text, "task wall time ceiling reached — y continue") {
-		t.Fatalf("Board did not offer y continue:\n%s", text)
-	}
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'y'})
-	assertTaskWallPauseAfterContinue(t, w, s)
-}
-
-func TestChatContinueLiftsManualTaskWallPause(t *testing.T) {
-	w, s := taskWallPauseWorkspace(t)
-	err := proposalmcp.ValidateProposal([]byte(`{"action":"stage","stage":"resume"}`))
-	if marshal.ManualSafeguardsOptional {
-		if err != nil {
-			t.Fatalf("Manual chat resume is missing from the proposal schema: %v", err)
-		}
-		if result := w.webSay("continue"); result.Status != "done" {
-			t.Fatalf("chat continue = %+v", result)
-		}
-	} else {
-		if err == nil {
-			t.Fatal("governed accepted a Manual chat resume stage")
-		}
-		if reply, handled, err := w.continueManualChat(t.Context(), "continue"); handled || reply != "" || err != nil {
-			t.Fatalf("governed chat intercepted continue: %q, %t, %v", reply, handled, err)
-		}
-	}
-	assertTaskWallPauseAfterContinue(t, w, s)
-}
-
-func TestBrowserComposerContinueLiftsManualTaskWallPause(t *testing.T) {
-	w, s := taskWallPauseWorkspace(t)
-	chat := &fakeChat{sent: make(chan string, 1)}
-	w.chat.mu.Lock()
-	w.chat.tr, w.chat.launch = chat, "task-wall-chat"
-	w.chat.mu.Unlock()
-	t.Cleanup(func() { w.chat.mu.Lock(); w.chat.tr = nil; w.chat.mu.Unlock() })
-	action := runTestAction(t, w, mustRunCapability(t, w, "run/chat.send"), "cc112233445566778899aabbccddeeff", webboard.SettingPayload{Text: " Continue "})
-	result := w.webWorkCommand(action)
-	if result.Status != "done" {
-		t.Fatalf("chat continue = %+v", result)
-	}
-	if marshal.ManualSafeguardsOptional {
-		composerNothingSent(t, chat)
-		if receipt := runReceipt(t, w, action); receipt.Status != "applied" || !strings.Contains(receipt.Result, "Checking recovery") {
-			t.Fatalf("resume receipt = %+v", receipt)
-		}
-	} else if got := composerSent(t, chat); got != "Continue" {
-		t.Fatalf("governed chat received %q", got)
-	}
-	assertTaskWallPauseAfterContinue(t, w, s)
-}
 
 func TestBoardDoesNotCountChatBuildWaitingForAdmission(t *testing.T) {
 	if !marshal.ManualSafeguardsOptional {
@@ -182,14 +90,19 @@ func TestBoardDoesNotCountChatBuildWaitingForAdmission(t *testing.T) {
 }
 
 func TestBrowserSettingsReceiptConfirmsNextManualBuild(t *testing.T) {
-	w, s := taskWallPauseWorkspace(t)
+	w, _ := receiptTestWorkspace(t, "manual-build-receipt")
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	run := marshal.Run{State: marshal.AwaitingUser, Settings: marshal.DefaultSettings()}
+	run.Settings.WorkMode = marshal.WorkModeManual
+	s, _ := seedMarshalRunForReceiptTest(t, w, "manual-build-receipt", run)
+	w.screen = NewScreen(nil)
 	settings, err := w.store.GetMarshalSettings(t.Context(), s.ProjectID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	i := store.WebIntent{ProjectID: s.ProjectID, ProjectEpoch: webboard.SettingsEpoch(w.webSettingsStateContext(t.Context()).Fence),
-		Owner: "owner", Session: "browser", RequestID: "cc112233445566778899aabbccddeeff", Digest: "task-wall-seconds-30",
-		Op: "settings/set", Key: "task-wall-seconds", Value: "30", Revision: settings.Revision}
+		Owner: "owner", Session: "browser", RequestID: "cc112233445566778899aabbccddeeff", Digest: "manual-build-minutes-30",
+		Op: "settings/set", Key: "manual-build-minutes", Value: "30", Revision: settings.Revision}
 	if _, err := w.store.AdmitWebSetting(t.Context(), i); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +127,6 @@ func TestManualSettingAppliesAtNextBuild(t *testing.T) {
 		{key: "codex-limit", value: "13"},
 		{key: "agy-limit", value: "13"},
 		{key: "global-cap", value: "13"},
-		{key: "task-wall-seconds", value: "30", deadline: 30 * time.Second},
 		{key: "manual-build-minutes", value: "13", deadline: 13 * time.Minute},
 	} {
 		t.Run(setting.key, func(t *testing.T) {

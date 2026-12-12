@@ -170,7 +170,7 @@ func (w *Workspace) browserAcceptedFrom(state json.RawMessage, source architectu
 // ArchitectureMemoryChangedLine is the one line the owner reads when an Accept
 // could not apply because a memory record they confirmed changed the
 // revision's rules; the updated revision is offered at once.
-const ArchitectureMemoryChangedLine = "A memory record you confirmed changed the project rules: review the updated architecture (press a)"
+const ArchitectureMemoryChangedLine = "A memory record you confirmed changed the project rules: review the updated architecture on the Web Board"
 
 // openArchitectureReview opens the architecture in the browser. Opening a page
 // is not a decision, so it neither arms nor confirms.

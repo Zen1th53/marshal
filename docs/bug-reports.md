@@ -118,8 +118,9 @@ do not get an id.
 ## Automatic crash reports
 
 When Marshal fails, the next start asks you once whether to send anonymous
-crash reports: on the Board's home (`y` always · `t` this time · `n` never),
-or in the terminal:
+crash reports: as one "From you" card on the Board and the Web Board's home
+(**Always send** with `y` or `⏎` · **Never send** with `n`; nothing is sent
+until you answer, and the answer is kept), or in the terminal:
 
 ```
 Marshal hit a problem last time (MR-ABCD2345). Send anonymous crash reports to the Marshal Community Cloud?
@@ -127,8 +128,8 @@ Marshal hit a problem last time (MR-ABCD2345). Send anonymous crash reports to t
 ```
 
 - **Always** sends this report and every later one without asking.
-- **This time** sends only the reports it asked about and asks again at the
-  next crash.
+- **This time** (this terminal prompt only; the Board card has no such choice)
+  sends only the reports it asked about and asks again at the next crash.
 - **Never** sends nothing and does not ask again.
 - **Enter** sends nothing now.
 

@@ -80,8 +80,6 @@ func (s *MarshalService) PlanApprovalSnapshot(ctx context.Context, runID string)
 func describePlanApproval(snapshot PlanApprovalSnapshot, run marshal.Run, p plan.ExecutionPlan, now time.Time) (PlanApprovalSnapshot, error) {
 	snapshot.PlanID, snapshot.GoalID, snapshot.GoalRevision = p.ID, p.Goal.GoalID, p.Goal.Revision
 	snapshot.PlanningMode = string(p.Mode)
-	marshalBudget, _ := json.Marshal(run.Budget)
-	snapshot.MarshalBudgetSummary = string(marshalBudget)
 	reviewPolicy, _ := json.Marshal(run.EffectiveReviewPolicy())
 	snapshot.ReviewPolicySummary = string(reviewPolicy)
 	if p.RequiredProjectContract != nil {

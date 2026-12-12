@@ -146,7 +146,7 @@ func firstRunText(wk vm.Worker) string {
 	case wk.SignedIn:
 		return "signed in"
 	}
-	return "installed · sign-in not checked yet"
+	return "installed · checked when a plan first uses it"
 }
 
 // firstRunView is what the launch screen reads of the Board for its first-run

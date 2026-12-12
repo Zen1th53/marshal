@@ -473,7 +473,7 @@ func (in v2MarshalIn) providerWithLimit(name, modelID string, q usage.Quota, has
 		p.State = "checking"
 		return p
 	case !p.Installed:
-		p.State, p.Reason = "not installed", name+" is not installed: put its CLI on PATH, then press v"
+		p.State, p.Reason = "not installed", name+" is not installed: put its CLI on PATH"
 		return p
 	}
 	signIn, _ := in.providerAuth(name)
@@ -501,7 +501,7 @@ func (in v2MarshalIn) providerWithLimit(name, modelID string, q usage.Quota, has
 	case p.SignedIn:
 		p.State = "ready"
 	default:
-		p.State, p.Reason = "unchecked", name+" has not been checked yet: v checks it (one model call)"
+		p.State, p.Reason = "unchecked", "one model call, made by MARSHAL itself"
 	}
 	return p
 }
@@ -547,7 +547,7 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 				row.Detail = "until " + resetClock(p.Until, in.Now)
 			}
 		case p.State == "unchecked":
-			row.Tag, row.TagTone = "not checked", vm.ToneWarn
+			row.Tag, row.TagTone = "checked on first use", vm.ToneMuted
 		default:
 			row.Tag, row.TagTone = "checking", vm.ToneMuted
 		}
@@ -582,7 +582,7 @@ func firstRunState(p v2Provider, now time.Time) string {
 	case "in use", "ready":
 		return "signed in"
 	case "unchecked":
-		return "installed · sign-in not checked yet"
+		return "installed · checked when a plan first uses it"
 	}
 	return "checking"
 }
@@ -780,7 +780,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		case "checking":
 			add(vm.Check{Mark: "warn", Label: "Marshal", Text: name + " · checking", Tag: "checking"})
 		default:
-			add(vm.Check{Mark: "warn", Label: "Marshal", Text: name + " · not checked yet", Tag: "check", Hint: "v checks it (one model call)"})
+			add(vm.Check{Mark: "ok", Label: "Marshal", Text: name + " · checked when a plan first uses it", Tag: "ready"})
 		}
 	}
 
@@ -831,7 +831,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 			}
 			add(vm.Check{Mark: "warn", Label: "Workers", Text: text + limitNote, Tag: "limit"})
 		case p.State == "unchecked":
-			add(vm.Check{Mark: "warn", Label: "Workers", Text: who + " is installed, not checked yet" + alternate + limitNote, Tag: "check", Hint: "v checks it (one model call)"})
+			add(vm.Check{Mark: "ok", Label: "Workers", Text: who + " is installed · checked when a plan first uses it" + alternate + limitNote, Tag: "ready"})
 		case wk >= 0 && wk <= 30:
 			text := fmt.Sprintf("%s signed in · weekly %d%% left", who, wk)
 			if !wkWin.ResetsAt.IsZero() {
@@ -872,7 +872,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		add(vm.Check{Mark: mark, Label: "Repo", Text: text, Tag: tag, Hint: hint})
 		if len(repo.NoIdentity) > 0 {
 			add(vm.Check{Mark: "bad", Label: "Git identity", Text: "Git has no " + strings.Join(repo.NoIdentity, " and ") + " here: builds are refused until it is set", Tag: "action",
-				Hint: "set them, then press v: " + strings.ReplaceAll(doctor.GitIdentityFix, "\n", " ; ")})
+				Hint: "set them; this page checks again by itself: " + strings.ReplaceAll(doctor.GitIdentityFix, "\n", " ; ")})
 		}
 	}
 

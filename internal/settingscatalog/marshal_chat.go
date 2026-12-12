@@ -23,6 +23,32 @@ const (
 	settingEffortNames = "minimal, low, medium, high, xhigh, max, ultra"
 )
 
+// MarshalChoiceKey is the Web Board's one row for the Marshal's own model and
+// effort. It is not a catalogue row: its value is "<model> <effort>", each
+// half a name or default, and one change saves both or neither.
+const MarshalChoiceKey = "marshal-choice"
+
+// ParseMarshalChoice splits a MarshalChoiceKey value. A half that is
+// default returns "" (back to the provider's own).
+func ParseMarshalChoice(value string) (model, effort string, err error) {
+	parts := strings.Fields(value)
+	if len(parts) != 2 {
+		return "", "", fmt.Errorf("the Marshal's choice is one model and one effort, each a name or default")
+	}
+	model, effort = parts[0], strings.ToLower(parts[1])
+	if strings.EqualFold(model, "default") {
+		model = ""
+	} else if !validSettingModel(model) {
+		return "", "", fmt.Errorf("the model needs a model name (%s), or default", modelNameRule)
+	}
+	if effort == "default" {
+		effort = ""
+	} else if !validSettingEffort(effort) {
+		return "", "", fmt.Errorf("the effort needs one of %s, or default", settingEffortNames)
+	}
+	return model, effort, nil
+}
+
 var settingEfforts = strings.Split(settingEffortNames, ", ")
 var settingModelPattern = regexp.MustCompile(modelNamePattern)
 

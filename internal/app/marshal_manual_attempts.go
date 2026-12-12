@@ -37,9 +37,6 @@ type manualBuildWallKey struct{}
 // manualBuildWall tracks preparation and worker time under the run writer's lock.
 type manualBuildWall struct {
 	started, ended time.Time
-	taskDeadline   time.Time
-	taskLimit      int64
-	exhausted      string
 	recorded       bool
 }
 
@@ -214,15 +211,9 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 		chargeErr = s.recordMarshalCharge(ctx, a.RunID, a.TaskID, phase, charge)
 	}
 	keptWork := ""
-	taskWallTimeout := false
 	if interrupted {
 		if a.Stage == "build" && outcome == "timed out" {
 			keptWork, recoveryErr = s.settleTimedOutManualBuild(ctx, a)
-			wall := manualBuildWallOf(ctx)
-			taskWallTimeout = wall != nil && a.Deadline.Equal(wall.taskDeadline) && errors.Is(cause, context.DeadlineExceeded)
-			if recoveryErr == nil && taskWallTimeout {
-				recoveryErr = s.pauseManualTaskWall(ctx, a)
-			}
 		} else {
 			recoveryErr = s.recoverManualAttempt(ctx, a)
 		}
@@ -242,9 +233,6 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 			keptWork = s.manualWorktreeLocation(keptWork, a.TaskID)
 		}
 		stageErr = &ManualBuildTimeoutError{TaskID: a.TaskID, Limit: a.Deadline.Sub(a.Started).Round(time.Minute), KeptWork: keptWork, Continues: marshal.ManualSafeguardsOptional}
-		if taskWallTimeout {
-			stageErr = &ManualBuildTimeoutError{TaskID: a.TaskID, Limit: time.Duration(manualBuildWallOf(ctx).taskLimit) * time.Second, KeptWork: keptWork, Continues: true, TaskWallCeiling: true}
-		}
 	case cause != nil:
 		stageErr = fmt.Errorf("Manual %s %s: %w", a.Stage, outcome, errors.Join(cause, stageErr))
 	}
@@ -262,30 +250,6 @@ func (s *MarshalService) manualWorktreeLocation(worktree, taskID string) string 
 		return "the worktree for " + taskID
 	}
 	return rel
-}
-
-func (s *MarshalService) pauseManualTaskWall(ctx context.Context, a marshal.ManualAttempt) error {
-	run, rev, err := s.load(ctx, a.RunID)
-	if err != nil {
-		return err
-	}
-	if run.Operation != nil || run.Pause != nil {
-		return nil
-	}
-	switch run.State {
-	case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
-		if isExtremeBuild {
-			pauseMarshal(&run, safetyPause(marshal.CodeBudget, a.TaskID, marshal.TaskWallCeilingReached, run.State))
-		} else {
-			pauseMarshal(&run, marshal.Pause{
-				Reason: "budget boundary: " + marshal.TaskWallCeilingReached, Code: marshal.CodeBudget,
-				Action: marshal.PauseResume, ResumeState: run.State, TaskID: a.TaskID,
-				Resolutions: []string{`Press y on the Board or say "continue" in the Marshal chat. The next build gets a fresh task wall-time allowance.`},
-			})
-		}
-		return s.save(ctx, a.RunID, run, rev)
-	}
-	return nil
 }
 
 func onlyManualCancellation(err error) bool {
@@ -318,18 +282,10 @@ type ManualBuildTimeoutError struct {
 	// Continues is true when the next build continues from KeptWork
 	// (default edition); otherwise it starts afresh in a new worktree and
 	// KeptWork is only left for the owner to look at.
-	Continues       bool
-	TaskWallCeiling bool
+	Continues bool
 }
 
 func (e *ManualBuildTimeoutError) Error() string {
-	if e.TaskWallCeiling {
-		kept := ""
-		if e.KeptWork != "" {
-			kept = " The next build will continue from the unfinished work."
-		}
-		return fmt.Sprintf("Task %s reached its wall-time ceiling of %s.%s Press y on the Board or say \"continue\" in the Marshal chat before building again.", e.TaskID, e.Limit, kept)
-	}
 	limit := strings.TrimSuffix(strings.TrimSuffix(e.Limit.String(), "0s"), "0m")
 	raise := "raise the limit with /marshal settings manual-build-minutes <minutes>"
 	if e.KeptWork == "" {

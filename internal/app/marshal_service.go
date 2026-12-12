@@ -551,9 +551,6 @@ func (s *MarshalService) startPlanningFromDraft(ctx context.Context, runID, goal
 			return marshal.Run{}, errors.New("invalid task ID")
 		}
 	}
-	if err := budget.Validate(); err != nil {
-		return marshal.Run{}, err
-	}
 	settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
 	if err != nil {
 		return marshal.Run{}, err

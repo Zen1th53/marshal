@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/crashsend"
@@ -70,30 +69,24 @@ func waitForCrashReport(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-func TestHomeAsksAboutCrashReports(t *testing.T) {
-	ready := vm.Board{NowLine: vm.NowLine{FromYou: "nothing", FromYouOK: true}, Ready: vm.Readiness{TelemetryAsk: true}}
-	p := homePrimaryOf(ready, homeIn{crashAsk: "MR-ABCDEFGH"})
-	if p.kind != "crash" {
-		t.Fatalf("primary = %+v", p)
+// The question is one From-you card: always or never, with nothing sent
+// before the answer and no "this time" that would ask again.
+func TestCrashQuestionIsAFromYouCard(t *testing.T) {
+	d := crashDecision("MR-ABCDEFGH")
+	if !d.fromYou() || d.card.Actions[0].Label != "Always send" || d.card.Actions[1].Label != "Never send" {
+		t.Fatalf("card = %+v", d.card)
 	}
-	line, needs := homeFromYou(ready, p)
-	if !needs || !strings.Contains(line, "MR-ABCDEFGH") || !strings.Contains(line, "y always send them · t this time · n never") || !strings.Contains(line, "Details in /marshal settings") {
-		t.Fatalf("From you = %q", line)
+	if !strings.Contains(d.card.Summary, "MR-ABCDEFGH") || !strings.Contains(d.card.ChangedNote, "Nothing is sent until you answer") || !strings.Contains(d.card.ChangedNote, "/marshal settings") {
+		t.Fatalf("card text = %+v", d.card)
 	}
-	for _, r := range "tn" {
-		if !homeKeyShown(ready, p, r) {
-			t.Errorf("%c does not act on the crash question", r)
-		}
+	choices := decisionChoices(d)
+	if len(choices) != 2 || choices[0].ID != fromYouChoice || choices[0].Value != "allow" || choices[1].ID != fromYouChoice || choices[1].Value != "deny" {
+		t.Fatalf("choices = %+v", choices)
 	}
-	// Without the question, n is nobody's and t is the usage counts'.
-	p = homePrimaryOf(ready, homeIn{})
-	if p.kind != "telemetry" || homeKeyShown(ready, p, 'n') || !homeKeyShown(ready, p, 't') {
-		t.Fatalf("without the question: %+v", p)
-	}
-	// A paused card holds From you: the question waits.
-	paused := homePausedBoard()
-	if p := homePrimaryOf(paused, homeIn{crashAsk: "MR-ABCDEFGH"}); p.kind == "crash" || homeKeyShown(paused, p, 'n') {
-		t.Fatalf("asked over a paused card: %+v", p)
+	card := d.card
+	card.Choices = choices
+	if !fromYouCard(&card) {
+		t.Fatal("the Web page would not draw the question as a From-you card")
 	}
 }
 
@@ -190,30 +183,20 @@ func TestCrashReportsSettingAndWebChoice(t *testing.T) {
 	}
 }
 
-// The home's keys reach the question: n answers never (y and t share the
-// same path through homeYes and chooseCrashReports).
-func TestCrashAskHomeKeys(t *testing.T) {
+// The card's n answers never, kept for good: the question is not asked again.
+func TestCrashCardAnswerNever(t *testing.T) {
 	_, sender, rec := crashTUIFixture(t)
 	w := emptyBoardWorkspace(t)
 	w.workDir = rec.ProjectRoot
 	defer w.Close()
-	w.endOpening()
-	w.frameLines(80, 24)
 	waitForCrashReport(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
-	if p := homePrimaryOf(w.boardV2(), w.homeIn()); p.kind != "crash" {
-		t.Skipf("the home holds another prompt here: %+v", p)
+	d, ok := w.v2DecisionNow(time.Now())
+	if !ok || d.kind != decisionCrash {
+		t.Skipf("the Board holds another card here: %+v", d)
 	}
-	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'n'}) {
-		t.Fatal("n was not taken while the question is shown")
-	}
+	w.answerFromYouKey(KeyEvent{Type: KeyRune, Rune: 'n'}, w.decisionRevision(d))
 	waitForCrashReport(t, "never", func() bool { return sender.Consent() == settingscatalog.CrashReportsNever })
-	if w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'n'}) {
-		t.Fatal("n was taken with no question shown")
-	}
-}
-
-func TestCrashAskLinePointsToPayloadDisclosure(t *testing.T) {
-	if line := crashAskLine("MR-ABCDEFGH"); !strings.Contains(line, "/marshal settings") {
-		t.Fatalf("question omits the payload details location: %s", line)
+	if d, ok := w.v2DecisionNow(time.Now()); ok && d.kind == decisionCrash {
+		t.Fatalf("asked again: %+v", d)
 	}
 }

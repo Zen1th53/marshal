@@ -8,7 +8,7 @@ import (
 // states, task b selected, as a run paused while b's turn ran is left.
 func pausedRunFixture(t *testing.T, states map[string]TaskExecutionState) (*Engine, ExecutionRun) {
 	t.Helper()
-	e, _, run := budgetDispatchEngine(t, nil)
+	e, _, run := dispatchTestEngine(t)
 	stored, err := e.GetRun(t.Context(), run.RunID)
 	if err != nil {
 		t.Fatal(err)

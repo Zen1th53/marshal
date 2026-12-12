@@ -342,7 +342,7 @@ func manualPlainError(err error) error {
 		// The owner's provider cannot run: the reason and the choices, whole.
 		return plainSentence(ownerWorkerText(chosen), err)
 	case errors.As(err, &unchecked):
-		// Already a sentence naming the provider and the key that checks it.
+		// Already a sentence naming the provider and what to do next.
 		return plainSentence(unchecked.Error(), err)
 	case errors.Is(err, model.ErrNotFound) && strings.Contains(err.Error(), "marshal_runs"):
 		return plainSentence("There is no open run yet. Give an order first: MARSHAL adds it to a new run as a task.", err)

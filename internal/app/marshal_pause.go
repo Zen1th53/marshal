@@ -87,10 +87,10 @@ var errRequiredVerifierOutput = errors.New(marshal.RequiredVerifierOutputInvalid
 
 // memoryContractStaleStop is the plain stop of a final check refused because a
 // memory change made the accepted project contract out of date.
-const memoryContractStaleStop = "The project contract changed after you confirmed a memory record: accept the updated architecture (press a)."
+const memoryContractStaleStop = "The project contract changed after you confirmed a memory record: accept the updated architecture on the Web Board."
 
 // memoryContractStaleNext is the one action that clears it.
-const memoryContractStaleNext = "Accept the updated architecture (press a); then press Enter to run the final check on it."
+const memoryContractStaleNext = "Accept the updated architecture on the Web Board; then press Enter to run the final check on it."
 
 // verificationVerdictStop names a final-check stop the owner can act on
 // beyond a retry: an architecture review that ran and did not accept the
@@ -212,32 +212,6 @@ func taskArtifactID(runID string, t marshal.Task) string {
 		return worktreeTaskID(runID, parts[2]+"-"+t.PlanTaskID)
 	}
 	return worktreeTaskID(runID, t.PlanTaskID)
-}
-
-func pauseMarshalBudget(run *marshal.Run, result marshal.BudgetResult) {
-	var reasons []string
-	if len(result.PlanExceeded) > 0 {
-		reasons = append(reasons, "plan budget exceeded: "+strings.Join(result.PlanExceeded, ", "))
-	}
-	if len(result.TaskExceeded) > 0 && isExtremeBuild {
-		reasons = append(reasons, "task budget exceeded: "+strings.Join(result.TaskExceeded, ", "))
-	}
-	var unknown []string
-	for _, name := range result.Unknown {
-		if (name == "tokens" && (run.Budget.Tokens.Task > 0 || run.Budget.Tokens.Plan > 0)) || (name == "money" && (run.Budget.Money.Task > 0 || run.Budget.Money.Plan > 0)) {
-			unknown = append(unknown, name)
-		}
-	}
-	if len(unknown) > 0 {
-		reasons = append(reasons, "configured budget cannot be evaluated; usage unknown: "+strings.Join(unknown, ", "))
-	}
-	if isExtremeBuild {
-		if run.State != marshal.AwaitingUser {
-			pauseMarshal(run, safetyPause(marshal.CodeBudget, "", strings.Join(reasons, "; "), run.State))
-		}
-		return
-	}
-	pauseMarshal(run, marshal.Pause{Reason: strings.Join(reasons, "; "), Resolutions: []string{"start a new run with updated budget settings; settings do not change this run"}, Code: marshal.CodeBudget, Action: marshal.PauseResume})
 }
 
 // RunNoticeCategory is the outbox category of run notices.

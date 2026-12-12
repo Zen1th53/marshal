@@ -37,7 +37,7 @@ func TestNoOwnerPlanGateInShippedBuild(t *testing.T) {
 		t.Fatalf("shipped build shows a plan gate: %+v", g)
 	}
 	text := frameText(w, 170, 40)
-	for _, absent := range []string{"drafted plan waits for your approval", "[y] approve the plan", "[7] open the plan"} {
+	for _, absent := range []string{"drafted plan waits for your approval", "[y] approve the plan", "[7] open the plan", "The Marshal approved the plan itself"} {
 		if strings.Contains(text, absent) {
 			t.Errorf("shipped Board shows removed plan gate %q:\n%s", absent, text)
 		}

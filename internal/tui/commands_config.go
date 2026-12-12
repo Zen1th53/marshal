@@ -19,8 +19,8 @@ func configCommandUsage(parts []string) string {
 		usage = "/doctor [--verbose|codex|provider]"
 		valid = len(args) == 0 || len(args) == 1 && oneOf(sub, "codex", "provider", "--verbose", "-v")
 	case "/provider", "/providers":
-		usage = "/provider [status|use <name>|config <name>] (credentials must stay in the provider's own login flow)"
-		valid = len(args) == 0 || sub == "status" && len(args) == 1 || sub == "use" && len(args) <= 2 || sub == "config" && len(args) >= 2 // The handler explicitly refuses inline credentials.
+		usage = "/provider [status|use <name>|check <name> [model]|config <name>] (credentials must stay in the provider's own login flow)"
+		valid = len(args) == 0 || sub == "status" && len(args) == 1 || sub == "use" && len(args) <= 2 || sub == "check" && (len(args) == 2 || len(args) == 3) || sub == "config" && len(args) >= 2 // The handler explicitly refuses inline credentials.
 	case "/harness":
 		usage = "/harness [probe|status|verify <provider> [model]|verify-native agy [model]|select <role> <harness>]"
 		valid = len(args) == 0 || oneOf(sub, "probe", "status") && len(args) == 1 || sub == "select" && len(args) == 3 || oneOf(sub, "verify", "verify-native") && (len(args) == 2 || len(args) == 3)
@@ -29,6 +29,8 @@ func configCommandUsage(parts []string) string {
 		switch sub {
 		case "", "show":
 			valid = len(args) <= 1
+		case "list":
+			valid = len(args) == 1 || len(args) == 2 && canonicalNeutralProvider(args[1]) != ""
 		case "select":
 			valid = len(args) == 3
 		case "effort":
@@ -37,8 +39,8 @@ func configCommandUsage(parts []string) string {
 			valid = len(args) == 1 || canonicalNeutralProvider(sub) != "" && len(args) == 3
 		}
 	case "/effort":
-		usage = "/effort [minimal|low|medium|high|xhigh|default]"
-		valid = len(args) == 0 || len(args) == 1 && oneOf(sub, "minimal", "low", "medium", "high", "xhigh", "default")
+		usage = "/effort [minimal|low|medium|high|xhigh|max|ultra|default] (an alias of /model effort <level>)"
+		valid = len(args) == 0 || len(args) == 1 && oneOf(sub, "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "default")
 	case "/backup":
 		usage = "/backup [create|restore <backup_path> [confirm <digest>]]"
 		valid = len(args) == 0 || sub == "create" && len(args) == 1 || sub == "restore" && (len(args) == 2 || len(args) == 4 && strings.EqualFold(args[2], "confirm")) && args[1] != ""
@@ -56,6 +58,9 @@ func configCommandUsage(parts []string) string {
 		valid = len(args) == 0 || len(args) == 1 && sub == "counts" || len(args) == 2 && sub == "check" && oneOf(strings.ToLower(args[1]), "quick", "full")
 	case "/models", "/login", "/logout":
 		usage, valid = cmd+" [codex|claude|opencode|agy]", len(args) <= 1
+		if cmd == "/models" {
+			usage += " (an alias of /model list)"
+		}
 	case "/export":
 		usage, valid = cmd, len(args) == 0
 	}
@@ -76,4 +81,4 @@ func oneOf(value string, options ...string) bool {
 
 const configStoreUnavailable = msgNoProjectData
 
-const modelUsage = "/model [show|<provider> <model> <effort>|effort <level>|select <provider> <model>|<model_slug>]"
+const modelUsage = "/model [show|list [provider]|<provider> <model> <effort>|effort <level>|select <provider> <model>|<model_slug>] (/models and /effort are aliases)"

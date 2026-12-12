@@ -81,6 +81,15 @@ func (s *Store) commitMarshalSettingsTx(ctx context.Context, tx *sql.Tx, project
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return 0, nil, err
 	}
+	// A switch that weakens a check is the owner's alone, whoever asks: the
+	// Marshal and workers never change it, in either direction. The system
+	// itself (migrations) may carry it as it is.
+	if actor != "owner" && actor != "system" {
+		before, after := old.ReviewPolicy.Effective(), settings.ReviewPolicy.Effective()
+		if before.CrossReview != after.CrossReview || before.Design != after.Design || before.Conformance != after.Conformance {
+			return 0, nil, fmt.Errorf("%w: %w", model.ErrInvalid, settingscatalog.ErrOwnerOnly)
+		}
+	}
 	if settings.WorkMode != old.WorkMode {
 		if err := checkWorkModeUnlocked(ctx, tx, projectID); err != nil {
 			return 0, nil, err

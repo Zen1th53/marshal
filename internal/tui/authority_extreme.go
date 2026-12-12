@@ -544,11 +544,6 @@ func (w *Workspace) finishBuildDecisionAs(ctx context.Context, req permission.Re
 	if err == nil && allow && req.Kind == "marshal-command" && strings.HasPrefix(req.Object, "/marshal approve-task ") {
 		w.queuePrivateProcess05Resume()
 	}
-	if marshalSelfApprovedPlan(req, allow, err) {
-		// This edition's Marshal approves its own plans: the
-		// owner is told once, plainly, that the plan ran without them.
-		w.noteSelfApprovedPlan(req.RunID + "/" + req.TaskID)
-	}
 	// If handleHarness already wrote the detailed verification Activity note,
 	// avoid writing a second summary line for the same verification.
 	_, isVerify := cutHarnessVerifyProvider(strings.TrimSpace(req.Object))
@@ -591,12 +586,6 @@ func (w *Workspace) finishBuildDecisionAs(ctx context.Context, req permission.Re
 // the owner never accepted it (only the owner accepts, in the browser).
 func marshalSelfAcceptRefused(req permission.Request, allow bool, err error) bool {
 	return allow && req.Kind == "project-contract" && errors.Is(err, store.ErrProjectContractInstructionMissing)
-}
-
-// marshalSelfApprovedPlan reports whether a decision the Marshal made
-// approved a drafted plan, with no owner in the loop.
-func marshalSelfApprovedPlan(req permission.Request, allow bool, err error) bool {
-	return err == nil && allow && !req.OwnerConfirmation && req.Kind == "marshal-command" && req.Object == "/marshal approve"
 }
 
 // marshalDecisionActivity is the Activity line for a decision the Marshal

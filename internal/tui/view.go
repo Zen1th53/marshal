@@ -30,7 +30,6 @@ type UIState struct {
 	ActiveTurn         string
 	Claims             []model.Claim
 	RecentMessages     []model.AgentMessage
-	BudgetConsumed     model.ConsumedBudget
 	ActiveQuestion     string
 	ActiveBlocker      string
 	GitStatus          GitStatusResult

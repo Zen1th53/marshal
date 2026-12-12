@@ -15,10 +15,7 @@ type MarshalPanel struct {
 	RunID                string
 	Provider             string
 	State                marshal.RunState
-	Budget               marshal.Budget
-	Usage                marshal.Charge
-	UnknownCostProviders []string
-	Report               *app.MarshalCompletionReport
+	Report              *app.MarshalCompletionReport
 	Tasks                []MarshalTaskRow
 	// Note is the latest thing the operator should know: what is happening,
 	// or what the run is waiting for.
@@ -57,7 +54,7 @@ type MarshalTaskRow struct {
 
 // newMarshalPanel snapshots a run for the panel.
 func newMarshalPanel(runID, provider string, run marshal.Run, note string) *MarshalPanel {
-	p := &MarshalPanel{RunID: runID, Provider: provider, State: run.State, Budget: run.Budget, Note: note, Board: boardmodel.Project(boardmodel.Snapshot{RunID: runID, Run: run}, nil), run: run}
+	p := &MarshalPanel{RunID: runID, Provider: provider, State: run.State, Note: note, Board: boardmodel.Project(boardmodel.Snapshot{RunID: runID, Run: run}, nil), run: run}
 	for _, t := range run.Tasks {
 		returns := 0
 		for _, n := range t.ReturnsByAgent {
@@ -82,7 +79,6 @@ func marshalSection(s UIState, th *Theme, cols int) []string {
 	out := []string{PadCell(fmt.Sprintf(" %s  %s",
 		th.Colorize(th.Bold, "Marshal"),
 		th.Colorize(th.Muted, fmt.Sprintf("%s · %s", shortRunID(p.RunID), p.State))), cols)}
-	out = append(out, PadCell("   "+marshalBudgetText(p), cols))
 	for _, t := range p.Tasks {
 		glyph, color := marshalTaskGlyph(th, t.State)
 		line := fmt.Sprintf("   %s %-12s %-10s %s %s", th.Colorize(color, glyph), t.ID, t.Worker, t.Mode, t.State)
@@ -115,20 +111,6 @@ func marshalTaskGlyph(th *Theme, state marshal.TaskState) (string, string) {
 	default:
 		return th.GlyphDotEmpty, th.Muted
 	}
-}
-
-func marshalBudgetText(p *MarshalPanel) string {
-	amount := func(a marshal.Amount) string {
-		if !a.Known {
-			return "unknown"
-		}
-		return fmt.Sprint(a.Value)
-	}
-	money := "money " + amount(p.Usage.Money)
-	if len(p.UnknownCostProviders) > 0 {
-		money = "cost unknown for " + strings.Join(p.UnknownCostProviders, ", ")
-	}
-	return fmt.Sprintf("budget tokens %s (task %d / plan %d) · %s (task %d / plan %d) · wall %ds (task %d / plan %d)", amount(p.Usage.Tokens), p.Budget.Tokens.Task, p.Budget.Tokens.Plan, money, p.Budget.Money.Task, p.Budget.Money.Plan, int64(p.Usage.WallTime.Seconds()), p.Budget.WallTime.Task, p.Budget.WallTime.Plan)
 }
 
 // marshalStatusText is the plain-text form of the panel, the run part of /status.
@@ -171,7 +153,6 @@ func marshalStatusTextWithDelivery(p *MarshalPanel, notice string) string {
 			fmt.Fprintf(&b, "    checks: %s\n", strings.Join(t.Checks, "; "))
 		}
 	}
-	b.WriteString(marshalBudgetText(p) + "\n")
 	if p.Note != "" {
 		b.WriteString(p.Note)
 	}

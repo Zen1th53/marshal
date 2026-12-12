@@ -317,7 +317,9 @@ type Goal struct {
 	Scope                  []string           `json:"scope,omitempty"`
 	RequiredCriticalClaims []string           `json:"required_critical_claims,omitempty"`
 	OriginalRequest        string             `json:"original_request,omitempty"`
-	BudgetLimits           *model.BudgetLimit `json:"budget_limits,omitempty"`
+	// BudgetLimits is a legacy stored value, carried only so an old project's
+	// saved goal keeps its digest. Marshal has no budget; nothing reads it.
+	BudgetLimits *model.BudgetLimit `json:"budget_limits,omitempty"`
 	// Canonical Goal metadata only: these stored values neither attest a
 	// human identity nor grant execution, account access or contract acceptance.
 	Confirmation    model.ConfirmationState `json:"confirmation,omitempty"`

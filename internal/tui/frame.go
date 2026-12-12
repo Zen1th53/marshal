@@ -18,7 +18,7 @@ const maxActivityEvents = 200
 //
 // The layout is deliberately unequal. Live work is the primary surface and gets
 // whatever room is left; team and claims are secondary and collapse to a line
-// each when they have little to say; git, budget and risk are tertiary and live
+// each when they have little to say; git and risk are tertiary and live
 // only in the statusline. An empty section takes one line, not a bordered pane,
 // so nothing static crowds out real activity.
 func BuildFrame(s UIState, th *Theme, workDir string, composer *Composer, popup []string, cols, rows int) Frame {

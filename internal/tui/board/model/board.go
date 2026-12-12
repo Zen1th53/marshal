@@ -88,7 +88,6 @@ type Board struct {
 	Run      RunHead
 	Tasks    []TaskRow      // snapshot; ordered by state class, then ID
 	PlanID   string         // snapshot; inspector breadcrumb
-	Budget   marshal.Budget // snapshot; inspector authority
 	Events   []events.Event // events of this run; inspector's complete timeline
 	Lanes    []Lane         // snapshot workers, event usage
 	Inbox    []InboxItem    // snapshot; typed gates first, then arrival
@@ -120,7 +119,6 @@ type RunHead struct {
 	ActiveLanes int              // optional run summary when lane rows are windowed
 	LaneCap     int              // snapshot: most lanes the run dispatches at once; 0 when unknown
 	Total       int              // snapshot
-	TokenLimit  int64            // snapshot: plan token ceiling when configured
 	Tokens      marshal.Amount   // events: sum of usage charges
 	Charges     int              // events: usage charges seen
 	Started     time.Time        // events: first plan approval
@@ -725,7 +723,7 @@ func runClosedDetail(data map[string]any) string {
 // Project builds the Board from a snapshot and the run's events in sequence
 // order. Project(s, a+b) equals Project(s, a).Tail(b) for any split.
 func Project(s Snapshot, evs []events.Event) Board {
-	b := Board{Run: RunHead{ID: s.RunID, State: s.Run.State, Total: len(s.Run.Tasks), TokenLimit: s.Run.Budget.Tokens.Plan, LaneCap: laneCap(s.Run.Settings), Driving: s.Driving, UserPaused: s.UserPaused, WorkerSeen: s.WorkerSeen, Checking: slices.Clone(s.Checking)}, PlanID: s.Run.PlanID, Budget: s.Run.Budget}
+	b := Board{Run: RunHead{ID: s.RunID, State: s.Run.State, Total: len(s.Run.Tasks), LaneCap: laneCap(s.Run.Settings), Driving: s.Driving, UserPaused: s.UserPaused, WorkerSeen: s.WorkerSeen, Checking: slices.Clone(s.Checking)}, PlanID: s.Run.PlanID}
 	if s.Run.State == marshal.AwaitingUser && s.Run.Pause != nil {
 		b.Run.Paused, b.Run.Next = s.Run.Pause.DisplayReason(), slices.Clone(s.Run.Pause.Resolutions)
 		if s.Run.Pause.Code == marshal.CodeVerificationStopped {

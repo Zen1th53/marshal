@@ -182,7 +182,7 @@ func (s *MarshalService) returnInfraFailure(ctx context.Context, runID string, r
 	if err := s.save(ctx, runID, run, rev); err != nil {
 		return err
 	}
-	_, err := s.Charge(ctx, runID, t.PlanTaskID, "infra_retry", zeroMarshalCharge())
+	err := s.Charge(ctx, runID, t.PlanTaskID, "infra_retry", zeroMarshalCharge())
 	return err
 }
 

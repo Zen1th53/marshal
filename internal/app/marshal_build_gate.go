@@ -77,13 +77,23 @@ type buildOutcome struct {
 
 // runGoBuild runs `go build -o /dev/null ./...` in dir with Go's defaults.
 func runGoBuild(ctx context.Context, dir string) buildOutcome {
+	return runGoBuildTags(ctx, dir, "")
+}
+
+// runGoBuildTags is runGoBuild with a build tag ("governed" builds the other
+// edition); "" builds with Go's defaults.
+func runGoBuildTags(ctx context.Context, dir, tags string) buildOutcome {
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		return buildOutcome{unclear: "the go tool was not found"}
 	}
 	runCtx, cancel := context.WithTimeout(ctx, buildGateTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, goBin, "build", "-o", "/dev/null", "./...")
+	args := []string{"build", "-o", "/dev/null"}
+	if tags != "" {
+		args = append(args, "-tags", tags)
+	}
+	cmd := exec.CommandContext(runCtx, goBin, append(args, "./...")...)
 	cmd.Dir = dir
 	cmd.WaitDelay = 10 * time.Second
 	var out bytes.Buffer

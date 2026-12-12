@@ -17,7 +17,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/bundle"
 	"github.com/Zen1th53/marshal/internal/doctor"
-	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/reinjection"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -630,6 +629,15 @@ func (h *CommandHandler) handleProvider(ctx context.Context, args []string) (str
 	if len(args) > 0 && strings.EqualFold(args[0], "use") {
 		return h.handleProviderUse(ctx, args[1:])
 	}
+	if len(args) > 0 && strings.EqualFold(args[0], "check") {
+		// A typed check on request (advanced): the same one-model-call check
+		// MARSHAL makes by itself the first time a plan routes work to the
+		// provider. It switches nothing on or off and moves no work.
+		if len(args) < 2 || len(args) > 3 {
+			return "Usage: /provider check <name> [model] (one model call; MARSHAL also checks a provider by itself the first time a plan uses it)", nil
+		}
+		return h.handleHarness(ctx, append([]string{"verify"}, args[1:]...))
+	}
 	if len(args) == 0 || strings.EqualFold(args[0], "status") {
 		// Report only what the host probe establishes. MARSHAL cannot read a
 		// harness's credentials, so presence of the binary is never reported as
@@ -716,7 +724,7 @@ func (h *CommandHandler) handleProvider(ctx context.Context, args []string) (str
 		return fmt.Sprintf("Unknown harness or provider %q. Known harnesses: claude, codex, opencode, antigravity (providers anthropic, openai, google map to them). Run /provider status to see what this host provides.", requested), nil
 	}
 
-	return "Usage: /provider [status|use <name>|config <name>]", nil
+	return "Usage: /provider [status|use <name>|check <name> [model]|config <name>]", nil
 }
 
 // harnessBinary is the executable a harness runs as.
@@ -806,17 +814,60 @@ func (h *CommandHandler) handleHarness(ctx context.Context, args []string) (stri
 	return "Usage: /harness [probe|status|select <role> <harness>]", nil
 }
 
-// handleModel shows execution preferences and sets defaults for future workers.
+// modelChoiceHint says how the one model-and-effort choice is made.
+const modelChoiceHint = "Set both: /model <provider> <model> <effort> · only the effort: /effort <level> (alias of /model effort <level>) · list one provider: /models <provider> (alias of /model list <provider>)."
+
+// handleModel shows execution preferences, lists the models with their efforts
+// and sets defaults for future workers. /models and /effort are its aliases.
 func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string, error) {
 	if len(args) == 0 || strings.EqualFold(args[0], "show") {
-		return h.renderModelSelections(ctx)
+		current, err := h.renderModelSelections(ctx)
+		if err != nil || h.ws.runtime == nil || h.ws.runtime.Marshal() == nil {
+			return current, err
+		}
+		// The model and its effort are one choice: the choices come with the
+		// current selection.
+		models, err := h.handleNeutral(ctx, "models", nil, "/models")
+		if err != nil {
+			return current, nil
+		}
+		return current + "\nMODELS AND THEIR EFFORTS:\n" + models + "\n" + modelChoiceHint, nil
+	}
+	if strings.EqualFold(args[0], "list") {
+		// /models is an alias of /model list.
+		rest := args[1:]
+		return h.handleNeutral(ctx, "models", rest, strings.TrimSpace("/models "+strings.Join(rest, " ")))
+	}
+	if canonicalNeutralProvider(args[0]) != "" && len(args) == 1 {
+		// /model <provider> lists that provider's models with their efforts.
+		return h.handleNeutral(ctx, "models", args, "/models "+args[0])
 	}
 	if strings.EqualFold(args[0], "effort") {
-		provider, note := h.defaultProvider(ctx)
-		if provider == "" {
-			return note, nil
+		if len(args) < 2 {
+			return "Usage: /effort <minimal|low|medium|high|xhigh|max|ultra|default>", nil
 		}
-		return h.setWorkerModelDefaults(ctx, provider, "", args[1])
+		// One choice sets both stores: the default effort of the default
+		// provider's workers, and the effort governed Codex runs request
+		// (what /effort alone used to set). default is the built-in effort.
+		provider, note := h.defaultProvider(ctx)
+		reply := ""
+		if provider != "" {
+			var err error
+			if reply, err = h.setWorkerModelDefaults(ctx, provider, "", args[1]); err != nil {
+				return "", err
+			}
+		}
+		codex, err := h.setCodexEffort(ctx, args[1])
+		if err != nil {
+			return reply, err
+		}
+		if provider == "" {
+			return strings.TrimSpace(codex + "\n" + note), nil
+		}
+		return strings.TrimSpace(reply + "\n" + codex), nil
+	}
+	if len(args) != 3 && !strings.EqualFold(args[0], "select") {
+		return "Usage: " + modelUsage, nil
 	}
 	if !strings.EqualFold(args[0], "select") {
 		return h.setWorkerModelDefaults(ctx, canonicalNeutralProvider(args[0]), args[1], args[2])
@@ -845,7 +896,7 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 	if adapter == "opencode" {
 		// The checked model is the one workers run; a check made on another
 		// model is out of date now.
-		return fmt.Sprintf("OpenCode will use %s (preference revision %d): the Marshal chat and OpenCode sessions from its next start, workers once it is checked (y on Home or v in Providers, one model call). Runs already started keep their model.", preference.Model, preference.Revision), nil
+		return fmt.Sprintf("OpenCode will use %s (preference revision %d): the Marshal chat and OpenCode sessions from its next start, workers once it is checked (MARSHAL checks it by itself when a plan first uses it, or type /provider check opencode). Runs already started keep their model.", preference.Model, preference.Revision), nil
 	}
 	return fmt.Sprintf("Future governed %s runs will use %s (preference revision %d). Runs already started keep their model.", adapter, preference.Model, preference.Revision), nil
 }
@@ -853,41 +904,55 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 // setWorkerModelDefaults validates the model and effort together, then
 // commits both to the project settings in one revision.
 func (h *CommandHandler) setWorkerModelDefaults(ctx context.Context, provider, modelName, effort string) (string, error) {
-	service := h.ws.runtime.Marshal()
-	if service == nil {
+	if h.ws.runtime == nil || h.ws.runtime.Marshal() == nil {
 		return configStoreUnavailable, nil
 	}
+	reply, _, err := h.ws.commitWorkerChoice(ctx, provider, modelName, effort, nil)
+	return reply, err
+}
+
+// commitWorkerChoice is the one writer of a worker's model-and-effort choice,
+// shared by /model and the Web Board: it checks the model and effort together
+// against what the provider offers, then saves both in one settings revision
+// or neither. An empty model keeps the current one. For both halves none
+// names the provider's own and default restores the built-in choice. bind,
+// when set, is the settings revision the caller was looking at; a newer one
+// refuses the choice.
+func (w *Workspace) commitWorkerChoice(ctx context.Context, provider, modelName, effort string, bind *int64) (string, int64, error) {
+	if w.runtime == nil || w.runtime.Marshal() == nil {
+		return "", 0, errors.New("no project is open; reopen MARSHAL in an initialized project")
+	}
+	service := w.runtime.Marshal()
 	record, err := service.Store.GetMarshalSettings(ctx, service.ProjectID)
 	if err != nil {
-		return "", err
+		return "", 0, err
+	}
+	if bind != nil && record.Revision != *bind {
+		return "", record.Revision, errors.New("the settings changed since this page was drawn; refresh the page and choose again")
 	}
 	next := record.Value
 	if modelName != "" {
 		if err := next.SetWorkerDefaultModel(provider, modelName); err != nil {
-			return "", err
+			return "", record.Revision, err
 		}
 	}
-	effort = strings.ToLower(strings.TrimSpace(effort))
-	if effort == "default" {
-		effort = marshal.WorkerDefaultNone
-	}
-	if err := next.SetWorkerDefaultEffort(provider, effort); err != nil {
-		return "", err
+	if err := next.SetWorkerDefaultEffort(provider, strings.ToLower(strings.TrimSpace(effort))); err != nil {
+		return "", record.Revision, err
 	}
 	selectedModel, selectedEffort := next.WorkerDefault(provider)
 	if _, err := service.ResolveWorkerChoice(ctx, provider, selectedModel, selectedEffort); err != nil {
-		return "", err
+		return "", record.Revision, err
 	}
 	revision, changes, err := service.Store.CommitMarshalSettings(ctx, service.ProjectID, next, record.Revision, "owner")
 	if err != nil {
-		return "", err
+		return "", record.Revision, err
 	}
 	for _, change := range changes {
 		if change.Revision == revision {
-			h.ws.publishSettingChange(change)
+			w.publishSettingChange(change)
 		}
 	}
-	return fmt.Sprintf("New %s tasks will use %s · effort %s.", provider, workerDefaultText(selectedModel), workerDefaultText(selectedEffort)), nil
+	return fmt.Sprintf("New %s tasks will use %s · effort %s.", provider, workerDefaultText(selectedModel), workerDefaultText(selectedEffort)), revision, nil
 }
 
 func workerDefaultText(value string) string {

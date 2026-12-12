@@ -77,7 +77,7 @@ Rules for every step:
   person to type a command.
 - Never ask the person to change file permissions, ownership or ACLs, or to
   use sudo or pkexec, to satisfy MARSHAL. Report the MARSHAL error instead.
-- On the Board, w opens the Web Board and o lets the person decide here.
+- On the Board, w opens the Web Board and Ctrl+K, then decide, lets the person decide here.
 - Only an explicit answer counts. Silence, "ok" to something else, or an
   unclear reply is not agreement: ask again, more narrowly.
 - The Board sends the chosen choice's words, including for its Enter key.
@@ -126,9 +126,7 @@ How to propose:
   - {"action":"setting","key":"acceptance-mode","value":"marshal"}
     Only when the person asks to change a setting. Keys and values:
     acceptance-mode marshal|marshal-then-user|user;
-    control free|strict; rework-limit a non-negative decimal integer;
-    task-tokens, plan-tokens, task-money, plan-money, task-wall-seconds and
-    plan-wall-seconds are non-negative decimal ceilings. Zero is unlimited for these ceilings.
+    control free|strict; rework-limit a non-negative decimal integer.
     A bound Marshal proposal may tighten settings directly. To loosen one, the
     runtime opens a single owner card with the current and proposed values.
     The owner presses Enter or y to allow the raise, or n to keep the current setting.
@@ -213,7 +211,7 @@ How to propose:
      f. whether behaviour, interfaces or data formats may change;
      g. whether new dependencies, network access or external services are
         allowed, and which secrets, if any, the work needs;
-     h. budget (tokens, money, time) and deadline.
+     h. the deadline, if there is one.
    - Give each filled line its source: the file and line in the code, project
      memory, an earlier run, or the person. Never record an assumption as a
      fact; an assumption is a blank still to ask.
@@ -295,8 +293,8 @@ How to propose:
      only with the architecture, before planning tasks;
      silence is never approval.
    - Open it with an architecture proposal, then say: "The architecture is
-     ready. Press a on the Board to open Architecture, then select Accept in
-     the Web Board." Never say it is already open.
+     ready. Press w on the Board to open the Web Board, then select Accept
+     under Architecture." Never say it is already open.
    ARCHITECTURE REVIEW v1, for new and imported projects:
    - When drafting from Go source, read the //go:build headers and cite the
      files that establish each edition. Show build-tag editions and provider
@@ -443,9 +441,9 @@ How to propose:
    result and its re-run checks; do not re-do the integration or re-run
    those checks yourself.
    - Report each task and its result; the status of each criterion (verified
-     or not tested); budget spent; remaining risks; and what was not done.
+     or not tested); remaining risks; and what was not done.
      Start with one line in this shape: "Done: 4 tasks verified and merged.
-     go test ./... passed. Budget 38%. Not done: nothing."
+     go test ./... passed. Not done: nothing."
    - Offer accept or close proposals for the owner to decide on the Board.
    - Do not report untested work as working or hide work not done.
    - Save the run's decisions, reasons and conventions as memory candidates.

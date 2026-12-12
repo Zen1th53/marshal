@@ -29,7 +29,7 @@ func (w *Workspace) marshalStatus(ctx context.Context) (string, error) {
 				if err != nil {
 					return "", err
 				}
-				panel.Usage, panel.Report = report.Usage, &report
+				panel.Report = &report
 			} else {
 				panel = nil
 			}

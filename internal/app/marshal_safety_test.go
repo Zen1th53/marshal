@@ -3,10 +3,8 @@
 package app
 
 import (
-	"context"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
@@ -78,56 +76,4 @@ type safetyTestDriver struct {
 func (d *safetyTestDriver) Cancel(*driver.Handle) error {
 	d.cancelled.Add(1)
 	return nil
-}
-
-func TestSafetyWallTimePausesWithoutStoppingWorker(t *testing.T) {
-	s := safetyTestService(t, marshal.Run{
-		State: marshal.Dispatching, GoalWallStarted: time.Now().Add(-8*time.Hour + 150*time.Millisecond),
-		Tasks: []marshal.Task{{PlanTaskID: "T01", State: marshal.Dispatched}},
-	})
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	d := &safetyTestDriver{}
-	handle := driver.NewHandle(driver.Request{})
-	published := make(chan marshal.Run, 1)
-	collectDone := make(chan error, 1)
-	go func() {
-		collectDone <- s.collectBatchCommands(ctx, "run", []MarshalDispatch{{TaskID: "T01", Driver: d, Handle: handle}},
-			func(marshal.Run) {}, func() (marshal.Run, error) {
-				run, err := s.Snapshot(ctx, "run")
-				select {
-				case published <- run:
-				default:
-				}
-				return run, err
-			}, false, nil)
-	}()
-	var run marshal.Run
-	select {
-	case run = <-published:
-	case <-time.After(5 * time.Second):
-		t.Fatal("wall-time pause was not published while waiting on the worker")
-	}
-	if run.State != marshal.AwaitingUser || run.Pause == nil || run.Pause.Code != marshal.CodeWallTime || run.Pause.NoticeID == "" {
-		t.Fatalf("want a wall-time pause, got %+v", run.Pause)
-	}
-	if run.Tasks[0].State != marshal.Dispatched || ctx.Err() != nil || d.cancelled.Load() != 0 {
-		t.Fatal("wall-time pause stopped a worker")
-	}
-	select {
-	case <-handle.Done():
-		t.Fatal("wall-time pause completed the worker")
-	case <-collectDone:
-		t.Fatal("wall-time pause ended collection")
-	default:
-	}
-	if paused, err := s.checkGoalWallTime(ctx, "run"); paused || err != nil {
-		t.Fatalf("wall-time pause was repeated: %v, %v", paused, err)
-	}
-	notices, err := s.Store.PendingNotices(ctx, s.ProjectID, "run", 10)
-	if err != nil || len(notices) != 1 || notices[0].EventID != run.Pause.NoticeID {
-		t.Fatalf("want one owner notice, got %+v, %v", notices, err)
-	}
-	cancel()
-	<-collectDone
 }

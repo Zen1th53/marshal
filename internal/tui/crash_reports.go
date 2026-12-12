@@ -22,16 +22,17 @@ var crashAskParts = struct {
 	},
 }
 
-// crashAskState is the one-time question about automatic crash reports:
-// the failures since the last start nobody has been asked about, read once
-// off the input loop when the home first draws.
+// crashAskState is the one-time question about automatic crash reports,
+// asked as a From-you card (crashDecision, always or never): the failures
+// since the last start nobody has been asked about, read once off the input
+// loop when the Board first draws. Nothing is sent before the answer.
 type crashAskState struct {
 	once    sync.Once
 	mu      sync.Mutex
 	records []bugreport.FailureRecord
 }
 
-// crashAskNow is the newest failure id the home asks about, "" for none.
+// crashAskNow is the newest failure id the card asks about, "" for none.
 // The first call starts the read in the background.
 func (w *Workspace) crashAskNow() string {
 	s := &w.crashAsk
@@ -118,9 +119,4 @@ func (w *Workspace) crashReportsChosen(value string) {
 		_ = w.startBackground(context.Background(), run)
 	}
 	w.requestRepaint()
-}
-
-// crashAskLine is the From-you line while the question is open.
-func crashAskLine(id string) string {
-	return "Crash " + id + ". Send reports? Details in /marshal settings"
 }

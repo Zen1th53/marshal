@@ -49,9 +49,6 @@ type v2CardState struct {
 	// preferred is the decision the owner chose to focus (o on its Inbox
 	// row): the card shows it while it waits, not the first in line.
 	preferred string
-	// planViewed is the plan digest the owner opened from the Web Board;
-	// a Web approval binds it (webboard_decisions.go).
-	planViewed string
 	// shown is the v2 screen the last Board paint drew; "" when the
 	// classic Board or a view drew it (boardv2_paint.go).
 	shown vm.Screen

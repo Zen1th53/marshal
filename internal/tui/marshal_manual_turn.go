@@ -46,10 +46,10 @@ func (w *Workspace) noteManualRefusal(runID, task string, started bool, err erro
 	} else if marshal.ManualSafeguardsOptional {
 		failureReason, failed = strings.CutPrefix(message, task+" build failed: ")
 	}
+	// A provider that was not checked is no step for the owner: MARSHAL
+	// checks it itself when the build first uses it, and says so in the
+	// refusal's own words when it could not.
 	check := ""
-	if !failed {
-		check = uncheckedProvider(err)
-	}
 	// Execution-host receipts can carry a build outcome as plain text.
 	started = started || failed || strings.HasPrefix(lower, "the worker stopped without changes") ||
 		strings.HasPrefix(lower, "the hand-in of ") && strings.Contains(lower, " was not kept")

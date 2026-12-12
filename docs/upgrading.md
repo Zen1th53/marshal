@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.9.3
+
+Nothing to do. Your projects, settings and memory are kept. Marshal has no budget any more: `/budget` is gone and a stored budget limit is ignored.
+
 ## Upgrading to 0.9.2
 
 Nothing to do. Your projects, settings and memory are kept.
@@ -201,8 +205,8 @@ Nothing to do.
 ## Upgrading to 0.7.0
 
 - Review, comment and accept on the Web Board's **Architecture** page. Press
-  `a` on the terminal Board to open it. Press `o` for the waiting card and
-  `c` there to copy the review link when available.
+  **Ctrl+K**, then `architecture`, on the terminal Board to open it. **Ctrl+K**, then `decide`, shows the waiting card and
+  `c` there copies the review link when available.
 - Eligible workers run in parallel after upgrading. Use the global and
   per-provider [worker caps](configuration.md#concurrency) in the default
   edition.

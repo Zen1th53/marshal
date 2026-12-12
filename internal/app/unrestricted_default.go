@@ -23,5 +23,4 @@ func buildTaskLaunchTimeout() time.Duration { return 30 * time.Minute }
 // Community's provider shell-exec grant lasts as long as its bounded launch.
 func buildShellExecGrantTTL() time.Duration { return buildTaskLaunchTimeout() }
 
-func goalWallTime(marshal.Settings) time.Duration { return 0 }
-func freshRetryLimit(marshal.Settings) int        { return buildMaxFreshSessionRetries() }
+func freshRetryLimit(marshal.Settings) int { return buildMaxFreshSessionRetries() }

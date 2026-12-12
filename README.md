@@ -98,7 +98,7 @@ The installer verifies the release checksum. If it prints a PATH command, run it
 2. Pick the planning agent and check readiness on the terminal Board. A new project asks
    for a work mode. Press `a` or `A` for Auto, `m` or `M` for Manual.
 3. Press `Enter` on the Board's home screen to open the Marshal chat and describe what you
-   want done. Press `w` to open the Web Board or `a` to go to **Architecture**.
+   want done. Press `w` to open the Web Board or **Ctrl+K**, then `architecture`, to go to **Architecture**.
 
 Opening Marshal does not read or index your project. The project index and file digests are
 built only when a function needs them (the architecture, the planner's context read for a goal,
@@ -124,8 +124,7 @@ Press `q` to ask to leave the terminal Board or detach in tmux. Work keeps runni
 | `s`, then type and press `Enter` | Send a goal or message to the Marshal. The Board drops typed sentences and pasted text outside input fields. |
 | `F11` | Switch between chat and the Board. |
 | `y`, then `Enter` after a short pause | Confirm requirements when prompted. |
-| `a` | Open the Web Board's **Architecture** page to review, comment and accept. |
-| `o` | Open the waiting card; on the architecture card, `o` or Enter opens **Architecture** in the Web Board. Or open the review from the terminal Architecture view. |
+| `Ctrl+K` | Open the palette: the Run, Inbox and Readiness pages, the views, `architecture` (the Web Board's **Architecture** page, to review, comment and accept) and `decide` (the waiting card; on the architecture card, Enter opens **Architecture** in the Web Board). |
 | `m` / `?` | Choose the Marshal's provider / show all keys. |
 
 </details>
@@ -304,7 +303,7 @@ Marshal resolves dependencies for Go, Python and JavaScript/TypeScript. In other
 
 Press `w` from the terminal Board to open the local Web Board with a one-use link. For a
 terminal-only workflow, use the shortcuts in the [keyboard guide](docs/board-and-keys.md).
-Press `o` or Enter on the terminal architecture card to open the Web Board's **Architecture** section,
+Press Enter on the terminal architecture card to open the Web Board's **Architecture** section,
 where you can inspect, comment on, and accept the proposal.
 
 <table>
@@ -346,8 +345,8 @@ isolation test passes. Work continues while the host runs, even with both Boards
 Marshal is free and uses your own provider accounts where required. It keeps project state
 in `.marshal/`, which setup adds to `.git/info/exclude`.
 
-Run `marshal doctor` in your project, after the first `marshal` there, to check local setup. To verify a provider with a model
-call, press `4` on the Board, select the provider, then press `v` and `Enter`.
+Run `marshal doctor` in your project, after the first `marshal` there, to check local setup. Marshal checks a provider with
+one model call by itself the first time a plan uses it; to check one now, type `/provider check <name>`.
 
 From the source checkout, run `go build -o marshal ./cmd/marshal` for the default edition
 or `go build -tags governed -o marshal ./cmd/marshal` for the governed edition. The governed
