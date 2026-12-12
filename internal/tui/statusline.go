@@ -38,7 +38,6 @@ func RenderStatusline(s UIState, th *Theme, workDir string, width int) string {
 		{Text: runtimeStateSegment(s, th), Priority: 4},
 		{Text: agentSegment(s, th), Priority: 5},
 		{Text: claimSegment(s, th), Priority: 6},
-		{Text: budgetSegment(s, th), Priority: 7},
 	}
 
 	// Drop the lowest-priority field until the row fits.
@@ -192,13 +191,6 @@ func claimSegment(s UIState, th *Theme) string {
 		out += th.Colorize(th.Danger, "!")
 	}
 	return out
-}
-
-func budgetSegment(s UIState, th *Theme) string {
-	if s.BudgetConsumed.CostUSD == nil {
-		return th.Colorize(th.Muted, "$—")
-	}
-	return fmt.Sprintf("$%.2f", *s.BudgetConsumed.CostUSD)
 }
 
 func orDefault(v, fallback string) string {

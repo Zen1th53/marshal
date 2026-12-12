@@ -525,7 +525,7 @@ type headerPart struct {
 // The "Marshal leads" mode part gives way first; the state's reason (the
 // final check's "re-running the checks on the merged result") goes before
 // any part is left out.
-var headerSteps = []string{"mode", "-run", "clock", "-budget", "-done", "-brand", "-state", "budget", "done", "-arch", "inbox", "run", "state", "arch", "brand"}
+var headerSteps = []string{"mode", "-run", "clock", "-done", "-brand", "-state", "done", "-arch", "inbox", "run", "state", "arch", "brand"}
 
 // headerSpan is where one header part landed on the line, in cells.
 type headerSpan struct {
@@ -553,7 +553,7 @@ func spansOf(parts []headerPart, sep string, start int) []headerSpan {
 // stand at the left.
 func headerRight(name string) bool {
 	switch name {
-	case "state", "done", "budget", "inbox", "clock":
+	case "state", "done", "inbox", "clock":
 		return true
 	}
 	return false
@@ -663,9 +663,6 @@ func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 			parts = append(parts, headerPart{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d done", b.Run.Total)), v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total))})
 		}
 	}
-	if budget, ok := v.budgetHeaderPart(); ok {
-		parts = append(parts, budget)
-	}
 	parts = append(parts, v.inboxHeaderPart(v.inboxCount()))
 	parts = append(parts, headerPart{"clock", v.fg("dim", v.now.Format("15:04:05")), ""})
 	if w <= 100 {
@@ -690,7 +687,7 @@ func (v boardVisual) inboxHeaderPart(count int) headerPart {
 // mockups 05 and 06 draw it: the edition, the inbox label and the state's
 // reason go first, then a warm host chip, the lanes and the done count; the run
 // and its state stay longest.
-var narrowHeaderSteps = []string{"-brand", "-inbox", "-state", "budget", "done", "inbox", "state", "run", "brand"}
+var narrowHeaderSteps = []string{"-brand", "-inbox", "-state", "done", "inbox", "state", "run", "brand"}
 
 // narrowHeader is the header at 100 columns or fewer (owner decision
 // 2026-11-06, mockups 05 and 06). It keeps the run, its state and the done
@@ -711,30 +708,12 @@ func (v boardVisual) narrowHeader(w int, brand, full, run, shortRun string) (str
 			parts = append(parts, headerPart{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total)), ""})
 		}
 	}
-	if budget, ok := v.budgetHeaderPart(); ok {
-		budget.text = budget.short
-		parts = append(parts, budget)
-	}
 	if w <= 80 {
 		inbox.text = inbox.short
 	}
 	parts = append(parts, inbox)
 	kept := fitHeaderPartsBy(parts, w-1, v.fg("dim", " · "), narrowHeaderSteps)
 	return v.placeHeader(kept, w)
-}
-
-func (v boardVisual) budgetHeaderPart() (headerPart, bool) {
-	run := v.board.Run
-	if run.TokenLimit <= 0 {
-		return headerPart{}, false
-	}
-	if !run.Tokens.Known {
-		return headerPart{"budget", v.fg("dim", "budget unknown"), v.fg("dim", "budget —")}, true
-	}
-	pct := int(min(100, max(0, 100*float64(run.Tokens.Value)/float64(run.TokenLimit))))
-	filled := (pct + 6) / 13
-	bar := v.fg("waiting", strings.Repeat("▰", filled)) + v.fg("dim", strings.Repeat("▱", 8-filled))
-	return headerPart{"budget", v.fg("dim", "budget ") + bar + fmt.Sprintf(" %d%%", pct), bar}, true
 }
 
 func joinHeader(parts []headerPart, sep string) string {

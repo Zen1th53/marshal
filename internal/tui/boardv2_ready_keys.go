@@ -272,9 +272,6 @@ func (w *Workspace) agySignInClosed() {
 	w.v2m.at = time.Time{}
 	w.v2m.mu.Unlock()
 	w.RecordActivity("agy's sign-in window closed.")
-	if w.firstUseBoard() && w.firstUseArmed() == "" && !w.composing() {
-		w.armFirstUseVerify("agy")
-	}
 	w.requestRepaint()
 }
 

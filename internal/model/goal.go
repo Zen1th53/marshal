@@ -125,8 +125,9 @@ type GoalContract struct {
 	CreatedAt              time.Time            `json:"created_at"`
 	UpdatedAt              time.Time            `json:"updated_at"`
 
-	// BudgetLimits are this revision's ceilings on cumulative Goal execution.
-	// Unknown measurements fail closed when a corresponding limit is configured.
+	// BudgetLimits is a legacy stored value. Marshal has no budget: it is read
+	// so an old project still opens (and its recovery digests still match), but
+	// it is never enforced, shown or changed.
 	BudgetLimits *BudgetLimit `json:"budget_limits,omitempty"`
 }
 
@@ -197,9 +198,6 @@ func ValidateGoal(g GoalContract) error {
 	// code would never have written.
 	if g.Confirmation != "" && !ValidConfirmationState(g.Confirmation) {
 		return fmt.Errorf("%w: unknown confirmation state %q", ErrGoalInvalid, g.Confirmation)
-	}
-	if g.BudgetLimits != nil {
-		return g.BudgetLimits.Validate()
 	}
 	return nil
 }

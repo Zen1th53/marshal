@@ -10,8 +10,8 @@ import (
 )
 
 // Where the edition asks the owner to approve each plan, the drafted plan
-// is the decision card. Enter arms the reply, a second Enter sends it
-// through the plan gate's own path (sendGate), any other key cancels.
+// is a From-you card: Enter or y approves the plan revision painted, n sets
+// it aside, and a key with nothing painted decides nothing.
 func TestDecisionCardPlanApproval(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
@@ -23,22 +23,30 @@ func TestDecisionCardPlanApproval(t *testing.T) {
 	if d == nil || d.Kind != "plan" || d.Title != "Approve plan" || !strings.Contains(d.Summary, "2 tasks") {
 		t.Fatalf("plan card %+v", d)
 	}
-	if d.Actions[0].Key != "⏎" || d.Actions[0].Label != gateReplyPlan {
+	if len(d.Actions) != 2 || d.Actions[0].Key != "⏎/y" || d.Actions[0].Label != "Approve the plan" || d.Actions[1].Key != "n" || d.Actions[1].Label != "Not now" {
 		t.Fatalf("actions %+v", d.Actions)
 	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || w.v2PlanArmed() == "" {
-		t.Fatal("Enter did not arm the reply")
+	if !fromYouCard(d) || d.Plan == nil || !strings.HasSuffix(d.Revision, ":"+d.Plan.Digest) {
+		t.Fatalf("not a From-you card bound to the plan digest: %+v", d)
 	}
-	if d := cardsFrame(w).Decision; !strings.HasPrefix(d.Actions[0].Label, "send ") {
-		t.Fatalf("armed label %q", d.Actions[0].Label)
+	// No card was painted: Enter decides nothing.
+	w.boardUI.decisionRev = ""
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "That card changed") {
+		t.Fatalf("a key with no painted card was not refused: %q", lastOutput(w))
 	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'q'}) || w.v2PlanArmed() != "" || lastOutput(w) != "Reply not sent." {
-		t.Fatalf("another key did not cancel: %q", lastOutput(w))
+	// A card painted for another revision is refused too.
+	w.boardUI.decisionRev = d.Revision + "x"
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "That card changed") {
+		t.Fatalf("a changed card was not refused: %q", lastOutput(w))
 	}
-	w.handleV2CardKey(KeyEvent{Type: KeyEnter})
-	w.handleV2CardKey(KeyEvent{Type: KeyEnter})
-	// No chat is open in this test: sendGate says so instead of sending.
-	if !strings.Contains(lastOutput(w), "was not sent; /marshal chat starts one") {
-		t.Fatalf("the second Enter did not go through sendGate: %q", lastOutput(w))
+	// Not now sets it aside; its one action brings it back.
+	w.answerFromYouKey(KeyEvent{Type: KeyRune, Rune: 'n'}, d.Revision)
+	aside := cardsFrame(w).Decision
+	if aside == nil || len(aside.Actions) != 1 || aside.Actions[0].Label != "Show plan approval" {
+		t.Fatalf("set-aside card %+v", aside)
+	}
+	w.answerFromYouKey(KeyEvent{Type: KeyEnter}, aside.Revision)
+	if back := cardsFrame(w).Decision; back == nil || back.Actions[0].Label != "Approve the plan" {
+		t.Fatalf("the card did not come back: %+v", back)
 	}
 }

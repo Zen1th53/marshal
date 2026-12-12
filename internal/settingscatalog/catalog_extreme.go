@@ -97,9 +97,6 @@ func editionRows() []Descriptor {
 		optIntField("verification-timeout-seconds", "seconds", strconv.Itoa(marshal.DefaultVerificationTimeoutSeconds), "next verification",
 			"Zero disables the timeout; blank restores 30 minutes.",
 			func(s *marshal.Settings) **int { return &s.VerificationTimeoutSeconds }),
-		optIntField("goal-wall-time-seconds", "seconds", strconv.Itoa(marshal.DefaultGoalWallTimeSeconds), "current and future goals",
-			"Pauses new work and asks once, while active workers finish. Zero disables the net; blank restores eight hours.",
-			func(s *marshal.Settings) **int { return &s.GoalWallTimeSeconds }),
 		optIntField("fresh-session-retry-limit", "retries", strconv.Itoa(marshal.DefaultFreshSessionRetryLimit), "next retry",
 			"Caps automatic retries per task, and the times the Marshal itself recovers a task from an out-of-limit pause (it moves the task to a provider with limit left, or waits until one has limit left). Zero requires your choice for every fresh retry and every limit pause; blank restores two.",
 			func(s *marshal.Settings) **int { return &s.FreshSessionRetryLimit }),
@@ -154,9 +151,6 @@ func editionEffective(s marshal.Settings, key string) (string, bool) {
 	}
 	if key == "infra-cooldown-seconds" {
 		return strconv.Itoa(s.EffectiveInfraCooldownSeconds()), true
-	}
-	if key == "goal-wall-time-seconds" {
-		return strconv.Itoa(s.EffectiveGoalWallTimeSeconds()), true
 	}
 	if key == "fresh-session-retry-limit" {
 		return strconv.Itoa(s.EffectiveFreshSessionRetryLimit()), true

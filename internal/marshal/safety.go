@@ -5,13 +5,13 @@ package marshal
 func SafetyPauseReason(code string) string {
 	switch code {
 	case CodeWallTime:
-		return "This goal reached its wall-time limit. Active workers can finish and hand in their work."
+		return "This run was paused by an older version. Active workers can finish and hand in their work."
 	case CodeRetriesUsed:
 		return "This task reached its automatic fresh-session retry limit."
 	case CodeVerificationTimeout:
 		return "Repository verification reached its time limit."
 	case CodeBudget:
-		return "The run reached a configured budget boundary."
+		return "This run was paused by an older version. Continue it or stop it."
 	case CodeSafetyProviderLimit:
 		return "No eligible provider has capacity to continue this task."
 	case CodeEscalated:

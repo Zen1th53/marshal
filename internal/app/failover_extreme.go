@@ -466,7 +466,7 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 	if elapsed < 0 {
 		elapsed = 0
 	}
-	_, chargeErr := s.Charge(context.WithoutCancel(ctx), runID, dispatch.TaskID, "failover_reassign", marshal.Charge{Tokens: marshal.Amount{Known: false}, Money: marshal.Amount{Known: false}, WallTime: elapsed})
+	chargeErr := s.Charge(context.WithoutCancel(ctx), runID, dispatch.TaskID, "failover_reassign", marshal.Charge{Tokens: marshal.Amount{Known: false}, Money: marshal.Amount{Known: false}, WallTime: elapsed})
 
 	return marshal.HandIn{}, chargeErr
 }

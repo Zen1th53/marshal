@@ -134,11 +134,17 @@ func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, 
 	}
 	// A result already in the integration history merges as the head itself.
 	candidate := before
+	threeWay := false
 	if _, ancErr := gitMarshal(ctx, s.Repository, "merge-base", "--is-ancestor", t.ResultCommit, before); ancErr != nil {
 		out, err := gitMarshal(ctx, s.Repository, "merge-tree", "--write-tree", before, t.ResultCommit)
 		if err != nil {
+			if files, _ := s.mergeConflicts(ctx, before, t.ResultCommit); len(files) > 0 {
+				return nil, "merge refused: Git could not merge the task onto the integration head; conflicting files: " + strings.Join(files, ", "), nil
+			}
 			return nil, "merge refused: " + err.Error(), nil
 		}
+		// A task built on an older head is merged three-way onto the newer one.
+		threeWay = before != base
 		tree := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
 		if candidate, err = gitMarshal(ctx, s.Repository, "commit-tree", tree, "-p", before, "-p", t.ResultCommit, "-m", "marshal: merge "+t.PlanTaskID); err != nil {
 			return nil, "", err
@@ -184,6 +190,15 @@ func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, 
 			return nil, reason, err
 		}
 	}
+	if threeWay {
+		// Only a merged result that passes both edition builds is merged; a
+		// build that could not run is a refusal of its own, never a pass.
+		built, reason, err := s.checkMergeBuild(ctx, in)
+		if err != nil || reason != "" {
+			return nil, reason, err
+		}
+		in.ThreeWay, in.ThreeWayBuilt = true, built
+	}
 	if revalidate {
 		if reason, err := s.revalidateMergeCandidate(ctx, runID, run, i, in); err != nil || reason != "" {
 			return nil, reason, err
@@ -194,9 +209,10 @@ func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, 
 }
 
 // mergeBaseStale proves that the integration head advanced past the
-// attempt's base only by disjoint work: the base is in the integration
-// history, every dependency is the one the attempt was built on, and no
-// path the attempt changed was changed on the integration branch since.
+// attempt's base without work that conflicts with the task: the base is in
+// the integration history, every dependency is the one the attempt was built
+// on, and every path both sides changed merges cleanly in Git (a file both
+// changed is refused only on a real conflict, naming the files).
 func (s *MarshalService) mergeBaseStale(ctx context.Context, run marshal.Run, i int, base, before string) (string, error) {
 	t := run.Tasks[i]
 	stale := ErrStaleBase.Error() + ": "
@@ -227,44 +243,52 @@ func (s *MarshalService) mergeBaseStale(ctx context.Context, run marshal.Run, i 
 		}
 	}
 	var conflicted []string
-	manualChecked := false
+	mergeChecked := false
 	for _, name := range strings.Split(ours, "\x00") {
 		if changed[name] {
-			if standaloneManualRun(run) {
-				// The owner orders the merges and tasks with the same files
-				// build together: a file both changed is no refusal while
-				// Git merges the two changes without a conflict. The task's
-				// check then runs on the merged result
-				// (revalidateMergeCandidate).
-				if !manualChecked {
-					manualChecked = true
-					var clean bool
-					if conflicted, clean = s.mergeConflicts(ctx, before, t.ResultCommit); clean {
-						return "", nil
-					}
+			// A file both sides changed is no refusal while Git merges the
+			// two changes without a conflict: a real conflict is the only
+			// refusal. The merged result then gets the task's check and both
+			// edition builds (stageMergeCandidate).
+			if !mergeChecked {
+				mergeChecked = true
+				var clean bool
+				if conflicted, clean = s.mergeConflicts(ctx, before, t.ResultCommit); clean {
+					return "", nil
 				}
-				if len(conflicted) > 0 && !slices.Contains(conflicted, name) {
-					// Name a file that really conflicts.
-					continue
-				}
+			}
+			if len(conflicted) > 0 && !slices.Contains(conflicted, name) {
+				// Name a file that really conflicts.
+				continue
+			}
+			// Every file Git could not merge is named.
+			shown := []string{name}
+			if len(conflicted) > 0 {
+				shown = conflicted
 			}
 			// Name the merged sibling, so the rework brief says what to
 			// rebuild on.
 			var merged []string
 			for j, other := range run.Tasks {
-				if j != i && other.State == marshal.Merged && slices.Contains(other.Files, name) {
-					merged = append(merged, other.PlanTaskID)
+				if j == i || other.State != marshal.Merged {
+					continue
+				}
+				for _, file := range shown {
+					if slices.Contains(other.Files, file) {
+						merged = append(merged, other.PlanTaskID)
+						break
+					}
 				}
 			}
 			if len(merged) > 0 {
-				return stale + "the integration head also changed " + name + ": " + strings.Join(merged, ", ") + " was merged meanwhile; rebuild this change on top of it", nil
+				return stale + "the integration head also changed " + strings.Join(shown, ", ") + ": " + strings.Join(merged, ", ") + " was merged meanwhile; rebuild this change on top of it", nil
 			}
-			return stale + "the integration head also changed " + name, nil
+			return stale + "the integration head also changed " + strings.Join(shown, ", "), nil
 		}
 	}
 	if len(conflicted) > 0 {
 		// The conflict is in a file the two name lists do not pair up.
-		return stale + "the integration head also changed " + conflicted[0], nil
+		return stale + "the integration head also changed " + strings.Join(conflicted, ", "), nil
 	}
 	return "", nil
 }
@@ -292,6 +316,66 @@ func (s *MarshalService) mergeConflicts(ctx context.Context, head, result string
 		}
 	}
 	return files, false
+}
+
+// The two refusals of checkMergeBuild: the merged result failed a build (the
+// code), or a build could not run (unreadable files, a failed checkout, no go
+// tool, a module that could not be fetched, a timeout).
+const (
+	mergeBuildFailed  = "merge refused: the merged result does not build: "
+	mergeBuildNotRun  = "merge refused: the merged result could not be built: "
+	mergeBuildCommand = "go build ./..."
+)
+
+// checkMergeBuild builds the merged candidate itself in both editions
+// (go build ./... and go build -tags governed ./...) in a scratch checkout.
+// Only two passing builds let the merge go on (built is true). A build that
+// fails refuses with mergeBuildFailed whatever the integration head does; a
+// build that could not run refuses with mergeBuildNotRun, in words of its own.
+// A project without a root go.mod has no edition to build: built is false and
+// nothing is refused. Cancellation is the caller's error, not a refusal.
+func (s *MarshalService) checkMergeBuild(ctx context.Context, in *marshal.MergeIntent) (built bool, refusal string, err error) {
+	isGo, goErr := s.commitGoMod(ctx, in.Candidate)
+	if ctx.Err() != nil {
+		return false, "", ctx.Err()
+	}
+	if goErr != nil {
+		return false, mergeBuildNotRun + "the project's files could not be read", nil
+	}
+	if !isGo {
+		return false, "", nil
+	}
+	editions := []struct{ tags, command string }{
+		{"", mergeBuildCommand},
+		{"governed", "go build -tags governed ./..."},
+	}
+	var failed string
+	var unclear []string
+	checkoutErr := s.withCommitCheckout(ctx, in.Candidate, func(dir string) {
+		for _, e := range editions {
+			res := runGoBuildTags(ctx, dir, e.tags)
+			switch {
+			case res.ok:
+			case res.unclear != "":
+				unclear = append(unclear, e.command+": "+res.unclear)
+			default:
+				failed = mergeBuildFailed + e.command + " failed: " + res.line
+				return
+			}
+		}
+	})
+	if ctx.Err() != nil {
+		return false, "", ctx.Err()
+	}
+	switch {
+	case failed != "":
+		return false, failed, nil
+	case checkoutErr != nil:
+		return false, mergeBuildNotRun + "the project could not be checked out to build it", nil
+	case len(unclear) > 0:
+		return false, mergeBuildNotRun + strings.Join(unclear, "; "), nil
+	}
+	return true, "", nil
 }
 
 // mergeCheckRefused starts the refusal of a merge whose task check failed on

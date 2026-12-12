@@ -23,6 +23,7 @@ const (
 	pauseSafety      = "safety"
 	pauseQuota       = "quota"
 	pauseAuth        = "auth"
+	pauseCheck       = "provider_check"
 	pauseOrphan      = "orphan"
 	pauseTimeout     = "timeout"
 	pauseLease       = "lease"
@@ -66,6 +67,10 @@ func pauseCause(pause *marshal.Pause) string {
 		return pauseFinalCheck
 	case pause.Kind == "quota" || pause.Code == marshal.CodeProviderQuota || pause.Code == marshal.CodeProviderLimit:
 		return pauseQuota
+	case pause.Code == marshal.CodeProviderCheck:
+		// The automatic first-use check of a provider failed: only the task
+		// that needs it waits (a failed check can also read "not signed in").
+		return pauseCheck
 	case pause.Code == marshal.CodeWorkerAuth || strings.Contains(text, "not signed in"):
 		return pauseAuth
 	case pause.Code == marshal.CodeGovernedRework || pause.Code == marshal.CodeReworkLimit:
@@ -89,6 +94,7 @@ func pauseCause(pause *marshal.Pause) string {
 var pauseTitles = map[string]string{
 	pauseSafety:      "safety limit",
 	pauseAuth:        "not signed in",
+	pauseCheck:       "provider could not be checked",
 	pauseOrphan:      "interrupted lane",
 	pauseTimeout:     "operation timed out",
 	pauseLease:       "task lease lost",
@@ -182,18 +188,13 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 			z.enter.commands = []string{"/marshal retry " + run.Pause.TaskID + " fresh-session", "continue"}
 		}
 		switch run.Pause.Code {
-		case marshal.CodeWallTime:
-			c.Will = "continue this goal past its wall-time limit."
+		case marshal.CodeWallTime, marshal.CodeBudget:
+			// Saved by an older version; those limits no longer exist.
+			c.Will = "continue this run."
 		case marshal.CodeRetriesUsed, marshal.CodeEscalated:
 			c.Will = "allow one fresh attempt for " + cleanBoard(run.Pause.TaskID) + "."
 		case marshal.CodeVerificationTimeout:
 			c.Will = "rerun verification with the current timeout in Settings."
-		case marshal.CodeBudget:
-			if run.ManualTaskWallPaused() {
-				c.Will = "continue with a fresh task wall-time allowance for the next build."
-			} else {
-				c.Will = "continue with this run's configured budget limits waived."
-			}
 		case marshal.CodeSafetyProviderLimit:
 			c.Will = "retry once a provider has capacity."
 		}
@@ -208,6 +209,14 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 			c.Cause = provider + " is not signed in for workers. To sign in, " + app.WorkerSigninInstruction(provider) + ", then press Enter."
 		}
 		z.enter = w.retryFresh(z, "retry "+taskList(z.tasks)+" in a fresh session, keeping its branch and commits, and resume the run")
+	case pauseCheck:
+		// Only the tasks that need the provider wait; Enter retries them
+		// and the provider is checked again first. The cause stops before the
+		// error's own "then retry the task": the card says what Enter does.
+		if i := strings.Index(c.Cause, ", then retry the task."); i > 0 {
+			c.Cause = c.Cause[:i] + "."
+		}
+		z.enter = w.retryFresh(z, "retry "+taskList(z.tasks)+" (its provider is checked again first) and resume the run")
 	case pauseOrphan, pauseTimeout, pauseLease:
 		if len(z.tasks) > 0 {
 			z.enter = w.retryFresh(z, "start "+taskList(z.tasks)+" again in a fresh session, keeping its branch and commits, and resume the run")

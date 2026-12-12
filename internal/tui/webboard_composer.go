@@ -146,14 +146,6 @@ func (w *Workspace) webComposerCommand(i store.WebIntent, p webboard.SettingPayl
 					return w.webChatCommand(text)
 				}
 			}
-			if i.Op == "run/chat.send" && record.Value.ManualTaskWallPaused() {
-				if reply, handled, err := w.continueManualChat(w.workers.context(), text); handled {
-					if err != nil {
-						return refusedErr(err)
-					}
-					return webboard.Result{Status: "done", Text: reply}
-				}
-			}
 			if i.Op == "run/chat.send" {
 				// A Manual step said in words runs as its button would.
 				if sentence, request, handled := w.webSentence(text); handled {
@@ -269,7 +261,7 @@ func (w *Workspace) webSay(text string) webboard.Result {
 		return refused("The message is too long: at most " + fmt.Sprint(webboard.SayMax) + " characters.")
 	}
 	if webSlashChat(text) {
-		// /goal, /budget and the team's /say, /msg and /handoff are the typed
+		// /goal and the team's /say, /msg and /handoff are the typed
 		// commands, folded into the chat box.
 		return w.webChatCommand(text)
 	}
@@ -278,12 +270,6 @@ func (w *Workspace) webSay(text string) webboard.Result {
 	}
 	// Only the immediately following owner submission can confirm a cancellation.
 	w.takeGoalCancel()
-	if reply, handled, err := w.continueManualChat(w.workers.context(), text); handled {
-		if err != nil {
-			return refusedErr(err)
-		}
-		return webboard.Result{Status: "done", Text: reply}
-	}
 	// A Manual step said in words runs as its button would; it needs no open chat.
 	if res, request, handled := w.webSentence(text); handled {
 		res.Request = request

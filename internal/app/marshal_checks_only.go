@@ -238,17 +238,8 @@ func (s *MarshalService) verifyChecksOnly(ctx context.Context, runID string, run
 	if !receipt.Passed() {
 		result = verification.VerificationFailed
 	}
-	budget, err := s.Charge(ctx, runID, "", "verification", charge)
-	if err != nil {
+	if err := s.Charge(ctx, runID, "", "verification", charge); err != nil {
 		return result, err
-	}
-	if marshalBudgetStopped(run, budget) {
-		paused, pausedRev, loadErr := s.load(ctx, runID)
-		if loadErr != nil {
-			return result, loadErr
-		}
-		pauseMarshalBudget(&paused, budget)
-		return result, s.save(ctx, runID, paused, pausedRev)
 	}
 	if result == verification.ChecksOnlyPassed {
 		run.ChecksOnly = &receipt

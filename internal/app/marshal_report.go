@@ -28,10 +28,9 @@ type MarshalCompletionReport struct {
 	Criteria    []MarshalCriterionReport
 	Untested    []string
 	Risks       []string
-	Usage       marshal.Charge
 }
 
-// CompletionReport reports only evidence and usage already stored for a run.
+// CompletionReport reports only evidence already stored for a run.
 func (s *MarshalService) CompletionReport(ctx context.Context, runID string) (MarshalCompletionReport, error) {
 	run, _, err := s.readRun(ctx, runID)
 	if err != nil {
@@ -40,10 +39,6 @@ func (s *MarshalService) CompletionReport(ctx context.Context, runID string) (Ma
 	report := MarshalCompletionReport{
 		ReviewLabel: "Review uses the run’s review policy",
 		ChecksLabel: "not tested",
-	}
-	_, report.Usage, err = s.marshalUsage(ctx, runID, "")
-	if err != nil {
-		return report, err
 	}
 	decisions, err := s.marshalDecisionsResolved(ctx, runID)
 	if err != nil {
@@ -67,14 +62,6 @@ func (s *MarshalService) CompletionReport(ctx context.Context, runID string) (Ma
 			}
 			report.Verifiers = append(report.Verifiers, record)
 		}
-	}
-	hasUsage := false
-	for _, decision := range decisions {
-		hasUsage = hasUsage || decision.Data["charge_phase"] != nil
-	}
-	if !hasUsage {
-		report.Usage.Tokens.Known = false
-		report.Usage.Money.Known = false
 	}
 	passedCount := 0
 	failedCount := 0

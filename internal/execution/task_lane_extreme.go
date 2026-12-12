@@ -299,9 +299,8 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 	return &lane, nil
 }
 
-// Reserve a model call on the durable parent before invoking the provider. An
-// abrupt interruption retains the conservative reservation instead of hiding
-// spent calls. Sibling lanes cannot each receive the entire remaining budget.
+// Count a model call on the durable parent before invoking the provider. An
+// abrupt interruption retains the count instead of hiding spent calls.
 func (e *Engine) reserveTaskLaneAttempt(ctx context.Context, run ExecutionRun, task TaskExecution) error {
 	if run.ParentRunID == "" {
 		return nil
@@ -323,30 +322,6 @@ func (e *Engine) reserveTaskLaneAttempt(ctx context.Context, run ExecutionRun, t
 	}
 	if err = e.ValidateRunGoal(ctx, parent); err != nil {
 		return err
-	}
-	target := parent.SessionID
-	if target == "" {
-		target = parent.GoalID
-	}
-	goal, err := e.goalReader.GetActiveGoalContract(ctx, target)
-	if err != nil {
-		return err
-	}
-	if limits := goal.BudgetLimits; limits != nil {
-		if limits.MaxTotalTokens != nil || limits.MaxCostUSD != nil || limits.MaxHandoffs > 0 {
-			// Native adapters do not supply an enforceable upper bound for these
-			// dimensions. Unknown usage cannot safely reserve the remaining budget.
-			return fmt.Errorf("%w: task lanes cannot enforce token, cost or handoff ceilings", ErrRunBlocked)
-		}
-		if limits.MaxDuration > 0 && !parent.StartedAt.IsZero() && time.Since(parent.StartedAt) >= limits.MaxDuration {
-			return fmt.Errorf("%w: parent wall-clock budget exhausted", ErrRunBlocked)
-		}
-		if limits.MaxModelCalls > 0 && parent.ParallelCallsReserved >= limits.MaxModelCalls {
-			return fmt.Errorf("%w: parent model-call budget exhausted", ErrRunBlocked)
-		}
-		if limits.MaxRetries > 0 && run.BudgetConsumed.ModelCalls >= 1 && parent.ParallelRetriesReserved >= limits.MaxRetries {
-			return fmt.Errorf("%w: parent retry budget exhausted", ErrRunBlocked)
-		}
 	}
 	parent.ParallelCallsReserved++
 	if run.BudgetConsumed.ModelCalls >= 1 {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/redaction"
@@ -289,6 +290,9 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 	w.mu.Lock()
 	defer func() { w.endExecution(); w.mu.Unlock() }()
 	ctx = context.WithValue(ctx, runWriterContextKey{}, w)
+	// A provider is checked once in this Execute call, however many rounds
+	// and tasks route work to it.
+	ctx = withFirstUseMemo(ctx)
 	if run, rev, err := s.load(ctx, runID); err == nil {
 		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 			return run, ErrManualStageRequiresOwner
@@ -312,11 +316,6 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 			err = s.pauseStageFailure(ctx, runID, "commands", err)
 			run, _, _ := s.readRun(context.WithoutCancel(ctx), runID)
 			return run, err
-		}
-		if paused, err := s.checkGoalWallTime(ctx, runID); err != nil {
-			return marshal.Run{}, err
-		} else if paused {
-			return current()
 		}
 		run, err := current()
 		if err != nil {
@@ -405,7 +404,10 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 		if len(launched) == 0 {
 			// An escalation or reassignment during dispatch changes the run;
 			// the next round reports it. Otherwise nothing can move.
-			if after, _, err := s.load(ctx, runID); err == nil && after.State != run.State {
+			if after, _, err := s.load(ctx, runID); err == nil && (after.State != run.State || providerCheckStops(after) > providerCheckStops(run)) {
+				// A task a failed provider check stopped is no longer ready:
+				// the next round selects the batch again, so a ready task on
+				// another provider still launches.
 				continue
 			}
 			// Tasks waiting for their own approvals were passed by; once
@@ -428,6 +430,15 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 			}
 			if adm, ok := s.admissionHold(runID); ok {
 				return run, &AdmissionHoldError{RunID: runID, Admission: adm}
+			}
+			// Nothing else can move: the run waits on the retry card of the
+			// task a failed provider check stopped.
+			if paused, err := s.pauseRunOnProviderCheck(ctx, runID); err != nil {
+				after, _ := current()
+				return after, err
+			} else if paused {
+				after, _ := current()
+				return after, nil
 			}
 			return run, fmt.Errorf("marshal run %s cannot progress: no task is ready, handed in or accepted", runID)
 		}
@@ -525,11 +536,6 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 		if err := s.runCommandSafePoint(ctx, runID); err != nil {
 			errs = append(errs, err)
 		}
-		if paused, err := s.checkGoalWallTime(ctx, runID); err != nil {
-			errs = append(errs, err)
-		} else if paused && observe != nil {
-			_, _ = current()
-		}
 		cases := []reflect.SelectCase{{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(ctx.Done())}}
 		w, _ := ctx.Value(runWriterContextKey{}).(*runWriter)
 		var wake <-chan struct{}
@@ -551,9 +557,6 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 		}
 		index := immediate
 		if index < 0 {
-			timer, wall := s.goalWallTimer(ctx, runID)
-			wallCase := len(cases)
-			cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(wall)})
 			if w != nil {
 				w.mu.Unlock()
 			}
@@ -561,10 +564,7 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 			if w != nil {
 				w.mu.Lock()
 			}
-			if timer != nil {
-				timer.Stop()
-			}
-			if chosen == 1 || chosen == wallCase {
+			if chosen == 1 {
 				continue
 			}
 			if chosen == 0 {
@@ -796,12 +796,31 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 		}
 		admissionPolicy := s.projectSettingsSnapshot(ctx, run.Settings)
 		if s.InstalledVersion != nil && admissionPolicy.ProviderEnabled(t.Worker) {
-			if (t.Mode == marshal.Governed || t.Worker == "agy") && s.ProbeWorker != nil && !s.workerTaskGovernance(ctx, t).Governed() {
-				if err := s.ProbeWorker(ctx, t.Worker); err != nil {
-					return launched, fmt.Errorf("governed worker verification failed: %w", err)
+			// The provider is checked by itself the first time a plan routes
+			// work to it (one model call, one Activity line), before the
+			// governance verdict below could stop an unchecked one. A failed
+			// check stops this task only; the round goes on with the others.
+			// The check keeps to the limits dispatch admission keeps to, and
+			// to the owner's switch: a provider that admission would refuse
+			// for a limit, or that is switched off, is not called.
+			if err := s.checkProviderFirstUse(ctx, runID, run, t, true); err != nil {
+				if taskStoppedByProviderCheck(err) {
+					continue
 				}
+				return launched, err
 			}
 			if g := s.workerTaskGovernance(ctx, t); !g.Governed() {
+				if reason := s.providerLimitReason(ctx, run, t, s.clock()); reason != "" && s.ProbeWorker != nil && (g.State == constitution.GovernanceUnverified || g.State == constitution.GovernanceDegraded) {
+					// The provider has no current check and admission would
+					// refuse it for a limit, so it was not called: this task
+					// waits for the limit to lift and is checked then. Only
+					// it stops.
+					waiting := &ProviderNotCheckedError{Provider: providerHealthKey(t.Worker), AtLimit: reason}
+					if pauseErr := s.pauseTaskProviderCheck(ctx, runID, t.PlanTaskID, waiting); pauseErr != nil {
+						return launched, errors.Join(waiting, pauseErr)
+					}
+					continue
+				}
 				return launched, s.Escalate(ctx, runID, t.PlanTaskID, marshal.CodeWorkerNotGoverned, fmt.Sprintf("worker %s is not governed (%s): %s", t.Worker, g.State, strings.Join(g.Reasons, " ")))
 			}
 		}
@@ -820,6 +839,18 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 		d, err := s.dispatchWithBrief(ctx, runID, t.PlanTaskID, "", brief)
 		end()
 		if err != nil {
+			var unchecked *ProviderNotCheckedError
+			if errors.As(err, &unchecked) {
+				// A provider that is not checked (a check that failed here,
+				// one that could not run, or the provider a reassignment
+				// moved the task to) stops this task only.
+				if !unchecked.TaskPaused {
+					if pauseErr := s.pauseTaskProviderCheck(ctx, runID, t.PlanTaskID, unchecked); pauseErr != nil {
+						return launched, errors.Join(err, pauseErr)
+					}
+				}
+				continue
+			}
 			var blocked *DispatchAdmissionError
 			if !errors.As(err, &blocked) {
 				return launched, err
@@ -977,20 +1008,13 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 	return run, nil
 }
 
-// verifyAndClose charges for the final check and pauses if the budget needs
-// the owner before verification. A failed or unavailable check leaves a
-// resumable pause.
+// verifyAndClose records the usage of the final check and closes the run. A
+// failed or unavailable check leaves a resumable pause.
 func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run marshal.Run, current func() (marshal.Run, error), observe MarshalObserver) (marshal.Run, error) {
-	// The charge is unmeasured usage, so whether it stops the run does not
-	// depend on the verification's outcome.
-	budget, err := s.Charge(ctx, runID, "", "verification", unknownMarshalCharge())
-	if err != nil {
+	if err := s.Charge(ctx, runID, "", "verification", unknownMarshalCharge()); err != nil {
 		err = s.pauseVerificationFailure(ctx, runID, err)
 		after, _ := current()
 		return after, err
-	}
-	if marshalBudgetStopped(run, budget) {
-		return current()
 	}
 	head, err := gitMarshal(ctx, filepath.Join(s.Worktrees, integrationTaskID(runID, run)), "rev-parse", "HEAD")
 	if err != nil {

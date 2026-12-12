@@ -26,7 +26,7 @@ import (
 // the chat, sent through the same say path as a typed line (board_say.go).
 
 // reqLabels is the fixed English caption of each line a–h, in order.
-var reqLabels = [8]string{"scope", "don't touch", "branches", "done when", "must still pass", "may change", "deps · network", "budget"}
+var reqLabels = [8]string{"scope", "don't touch", "branches", "done when", "must still pass", "may change", "deps · network", "deadline"}
 
 // reqLine is one line of the card: its letter a–h, the filled text (empty for
 // a blank), and where the text came from (empty for a blank).

@@ -559,7 +559,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 
 	compCtx := CompletionContext{
 		Commands: []string{
-			"/status", "/goal", "/agents", "/claims", "/evidence", "/budget", "/inspect", "/approve", "/reject",
+			"/status", "/goal", "/agents", "/claims", "/evidence", "/inspect", "/approve", "/reject",
 			"/route", "/why", "/msg", "/handoff",
 			"/checkpoint", "/task", "/export", "/rollback", "/doctor",
 			"/policy", "/memory", "/provider", "/providers", "/harness", "/model", "/models",
@@ -581,7 +581,6 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/store check"] = []string{"quick", "full"}
 	compCtx.Subcommands["/goal"] = []string{"create", "edit", "add-constraint", "rm-constraint", "cancel", "constraints", "version", "diff", "criteria", "donotdo", "progress"}
 	compCtx.Subcommands["/goal cancel"] = []string{"confirm"}
-	compCtx.Subcommands["/budget"] = []string{"set", "clear"}
 	compCtx.Subcommands["/checkpoint"] = []string{"create"}
 	compCtx.Subcommands["/task"] = []string{"create", "assign", "pause", "resume", "cancel", "retry"}
 
@@ -594,7 +593,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/memory inject"] = []string{"auto", "system-prompt", "project-doc", "prompt", "off", "preview", "clear"}
 	compCtx.Subcommands["/memory inject preview"] = []string{"claude", "codex", "opencode", "agy", "antigravity"}
 	compCtx.Subcommands["/harness"] = []string{"probe", "status", "select"}
-	compCtx.Subcommands["/provider"] = []string{"status", "use", "config"}
+	compCtx.Subcommands["/provider"] = []string{"status", "use", "check", "config"}
 	compCtx.Subcommands["/providers"] = compCtx.Subcommands["/provider"]
 	compCtx.Subcommands["/alignment"] = []string{"scope", "violations", "blast", "deletions", "resolve", "status"}
 	compCtx.Subcommands["/codex"] = providerSubcommands["codex"]
@@ -624,10 +623,10 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/codex skill"] = compCtx.Subcommands["/skill"]
 	compCtx.Subcommands["/codex features"] = []string{"list", "enable", "disable"}
 	compCtx.Subcommands["/backup"] = []string{"create", "restore"}
-	compCtx.Subcommands["/model"] = []string{"show", "select"}
+	compCtx.Subcommands["/model"] = []string{"show", "list", "select", "effort"}
 	compCtx.Subcommands["/provider use"] = []string{"codex", "claude", "opencode", "agy"}
 	compCtx.Subcommands["/models"] = compCtx.Subcommands["/provider use"]
-	compCtx.Subcommands["/effort"] = []string{"minimal", "low", "medium", "high", "xhigh", "default"}
+	compCtx.Subcommands["/effort"] = []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "default"}
 	compCtx.Subcommands["/features"] = []string{"list", "enable", "disable"}
 	compCtx.Subcommands["/doctor"] = []string{"--verbose", "codex", "provider"}
 	compCtx.Subcommands["/search"] = []string{"on", "off", "enable", "disable", "true", "false"}
@@ -748,7 +747,6 @@ func (w *Workspace) RefreshState(ctx context.Context) error {
 		w.state.Goal = state.Goal
 		w.state.Claims = state.Claims
 		w.state.UnderstandingState = state.UnderstandingState
-		w.state.BudgetConsumed = state.BudgetConsumed
 		w.state.TerminationState = state.TerminationState
 		w.state.ActiveTurn = state.ActiveTurn
 		w.state.RecentMessages = state.RecentMessages
@@ -781,14 +779,6 @@ func (w *Workspace) RefreshState(ctx context.Context) error {
 		claims, err := st.ListClaimsByGoal(ctx, goal.ID, goal.Revision)
 		if err == nil {
 			state.Claims = claims
-		}
-
-		// 5. Recover Budget for this goal
-		budget, err := st.GetBudgetTracker(ctx, w.sessionID, goal.ID, goal.Revision)
-		if err == nil && budget != nil {
-			state.BudgetConsumed = *budget
-		} else if errors.Is(err, model.ErrNotFound) {
-			state.BudgetConsumed = model.ConsumedBudget{}
 		}
 
 		// 6. Recover Termination status if any
@@ -1645,9 +1635,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		// Marshal: it goes to the chat as the operator's message.
 		w.say.open.Store(false)
 		if w.boardVisible() && !strings.HasPrefix(strings.TrimSpace(cmd), "/") && !strings.EqualFold(strings.TrimSpace(cmd), "continue") {
-			if reply, handled, err := w.continueManualChat(ctx, cmd); handled {
-				w.recordCommandResult("continue", reply, err)
-			} else if reply, handled := w.terminalSentence(ctx, cmd); handled {
+			if reply, handled := w.terminalSentence(ctx, cmd); handled {
 				// A Manual step said in words: the typed command its button stands for.
 				if reply != "" {
 					w.recordCommandResult(strings.TrimSpace(cmd), reply, nil)
@@ -2027,11 +2015,6 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 		w.lastRefusal = &cp
 	} else {
 		w.lastRefusal = nil
-	}
-	if provider := uncheckedProvider(err); provider != "" {
-		w.firstUse.mu.Lock()
-		w.firstUse.needCheck = provider
-		w.firstUse.mu.Unlock()
 	}
 	w.state.LastCommand = RedactContent(cmd, w.state.KnownSecrets)
 	chatEvent := textForSource(from, RedactContent(boardCommandEventFrom(from, cmd, resp, err), w.state.KnownSecrets))

@@ -71,7 +71,7 @@ type RunStop struct{}
 func (RunStop) operation()   {}
 func (RunStop) Name() string { return "run/stop" }
 
-// MarshalPlan starts planning under host lifetime using the current saved budget.
+// MarshalPlan starts planning under host lifetime.
 type MarshalPlan struct{ Goal string }
 
 func (MarshalPlan) operation()   {}
@@ -130,7 +130,7 @@ type PlanApprovalSnapshot struct {
 	GoalRevision                                                     int64
 	RouteSummary, TeamSummary, VerificationSummary, TaskCheckSummary string
 	AssignmentSummary                                                string
-	MarshalBudgetSummary, PlanningMode                               string
+	PlanningMode                                                     string
 	ReviewPolicySummary                                              string
 }
 
@@ -317,7 +317,6 @@ type Snapshot struct {
 	SecurityOverview      viewdata.SecurityOverview
 	ActiveGoal            model.GoalContract
 	GoalRevision          model.GoalContract
-	Budget                *model.ConsumedBudget
 	GoalTermination       *model.GoalTermination
 	ActiveLease           model.ActiveLease
 	Grant                 authz.RoleBinding

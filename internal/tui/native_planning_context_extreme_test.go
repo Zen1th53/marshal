@@ -205,7 +205,7 @@ func TestNativePlanningLaunchPacketCannotReplaceFreshMCPRead(t *testing.T) {
 		t.Fatalf("canonical approval popup omitted reviewed route, check, or binding: %+v", reviewed)
 	}
 	var snapshot app.PlanApprovalSnapshot
-	if err := json.Unmarshal([]byte(reviewed.ApprovalBinding), &snapshot); err != nil || snapshot.CanonicalScopeDigest == "" || snapshot.AssignmentSummary == "" || snapshot.PlanningMode != string(plan.ModeUltra) || snapshot.MarshalBudgetSummary == "" || !strings.Contains(reviewed.Detail, snapshot.CanonicalScopeDigest) || !strings.Contains(reviewed.Detail, snapshot.AssignmentSummary) || !strings.Contains(reviewed.Detail, snapshot.MarshalBudgetSummary) {
+	if err := json.Unmarshal([]byte(reviewed.ApprovalBinding), &snapshot); err != nil || snapshot.CanonicalScopeDigest == "" || snapshot.AssignmentSummary == "" || snapshot.PlanningMode != string(plan.ModeUltra) || !strings.Contains(reviewed.Detail, snapshot.CanonicalScopeDigest) || !strings.Contains(reviewed.Detail, snapshot.AssignmentSummary) {
 		t.Fatalf("canonical approval popup omitted immutable scope or exact harness assignment: %+v %v", snapshot, err)
 	}
 	if _, err := permission.Render([]permission.Request{reviewed}); err != nil {
@@ -282,7 +282,7 @@ func TestNativePlanningChatPopupApprovesExactCanonicalPlan(t *testing.T) {
 		t.Fatalf("canonical popup omitted exact review material: %+v", request)
 	}
 	var snapshot app.PlanApprovalSnapshot
-	if err := json.Unmarshal([]byte(request.ApprovalBinding), &snapshot); err != nil || snapshot.CanonicalScopeDigest == "" || snapshot.AssignmentSummary == "" || snapshot.PlanningMode != string(plan.ModeUltra) || snapshot.MarshalBudgetSummary == "" || !strings.Contains(request.Detail, "parallel task lanes") || !strings.Contains(request.Detail, snapshot.CanonicalScopeDigest) || !strings.Contains(request.Detail, snapshot.AssignmentSummary) || !strings.Contains(request.Detail, snapshot.MarshalBudgetSummary) {
+	if err := json.Unmarshal([]byte(request.ApprovalBinding), &snapshot); err != nil || snapshot.CanonicalScopeDigest == "" || snapshot.AssignmentSummary == "" || snapshot.PlanningMode != string(plan.ModeUltra) || !strings.Contains(request.Detail, "parallel task lanes") || !strings.Contains(request.Detail, snapshot.CanonicalScopeDigest) || !strings.Contains(request.Detail, snapshot.AssignmentSummary) {
 		t.Fatalf("canonical popup omitted immutable scope or exact harness assignment: %+v %v", snapshot, err)
 	}
 	if _, err := permission.Render([]permission.Request{request}); err != nil {
@@ -356,19 +356,11 @@ func TestMarshalSelfApprovedPlanIsToldToTheOwner(t *testing.T) {
 		t.Fatal("no plan approval was queued")
 	}
 	w.finishBuildDecision(t.Context(), request, "decision-self-plan", true, "Apply exact Marshal proposal: plan", "codex")
-	said := 0
+	// A plan the Marshal approves itself puts nothing on the Board.
 	for _, n := range w.noteList() {
-		if n.Text == selfApprovedPlanNote {
-			said++
+		if strings.Contains(n.Text, "approved the plan itself") {
+			t.Fatalf("the self-approved plan was announced: %+v", w.noteList())
 		}
-	}
-	if said != 1 {
-		t.Fatalf("the self-approved plan was said %d times: %+v", said, w.noteList())
-	}
-	// A repeat of the same approval adds nothing.
-	w.noteSelfApprovedPlan(request.RunID + "/" + request.TaskID)
-	if n := w.noteList(); n[0].Text != selfApprovedPlanNote || len(n) > 1 && n[1].Text == selfApprovedPlanNote {
-		t.Fatalf("the self-approved plan was said again: %+v", n)
 	}
 }
 

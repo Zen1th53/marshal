@@ -24,10 +24,6 @@ type GoalEdit struct {
 	DoNotDo         []string
 	Constraints     []model.Constraint
 	Reason          string
-	// BudgetLimits, when set, replaces the revision's limits; an all-zero
-	// value removes them.
-	BudgetLimits *model.BudgetLimit
-	BudgetPatch  *model.BudgetPatch
 }
 
 func (r *Runtime) CommandCreateGoal(ctx context.Context, e CommandEnvelope, request string) (model.GoalContract, error) {
@@ -98,26 +94,6 @@ func (r *Runtime) editGoal(ctx context.Context, e CommandEnvelope, edit GoalEdit
 			}
 		}
 	}
-	if edit.BudgetLimits != nil {
-		limits := *edit.BudgetLimits
-		if err := limits.Validate(); err != nil {
-			return model.GoalContract{}, err
-		}
-		if limits.Empty() {
-			g.BudgetLimits = nil
-		} else {
-			g.BudgetLimits = &limits
-		}
-	}
-	if edit.BudgetPatch != nil {
-		if edit.BudgetLimits != nil {
-			return model.GoalContract{}, model.ErrGoalInvalid
-		}
-		g.BudgetLimits, err = edit.BudgetPatch.Apply(g.BudgetLimits)
-		if err != nil {
-			return model.GoalContract{}, err
-		}
-	}
 	g.Confirmation = model.ConfirmationPending
 	g.Revision++
 	g.RevisionReason = edit.Reason
@@ -168,14 +144,5 @@ func (r *Runtime) CommandRemoveGoalConstraint(ctx context.Context, e CommandEnve
 			return model.GoalContract{}, fmt.Errorf("%w: constraint not found", model.ErrNotFound)
 		}
 		return r.editGoal(ctx, e, GoalEdit{Constraints: kept, Reason: "owner explicitly removed constraint"})
-	})
-}
-
-// CommandSetGoalBudget revises the goal with new budget limits. Like every
-// contract edit it is a new revision that returns to PENDING; consumption is
-// recorded per run and is not reset by the revision.
-func (r *Runtime) CommandSetGoalBudget(ctx context.Context, e CommandEnvelope, limits model.BudgetLimit) (model.GoalContract, error) {
-	return r.commandGoal(ctx, e, "goal.edit", limits, func(ctx context.Context, actor string) (model.GoalContract, error) {
-		return r.editGoal(ctx, e, GoalEdit{BudgetLimits: &limits, Reason: "owner changed budget limits"})
 	})
 }

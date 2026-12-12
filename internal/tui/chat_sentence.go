@@ -348,7 +348,7 @@ func sentenceWhat(c webboard.SettingCapability) string {
 }
 
 // webSlashChat is whether the first word of a chat line is a command the Web
-// chat box folds in as an alias of the typed one: the goal and budget commands
+// chat box folds in as an alias of the typed one: the goal commands
 // and the team's /say, /msg and /handoff.
 func webSlashChat(text string) bool {
 	fields := strings.Fields(text)
@@ -356,7 +356,7 @@ func webSlashChat(text string) bool {
 		return false
 	}
 	switch strings.ToLower(fields[0]) {
-	case "/goal", "/budget", "/msg", "/say", "/handoff":
+	case "/goal", "/msg", "/say", "/handoff":
 		return true
 	}
 	return false

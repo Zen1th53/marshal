@@ -22,6 +22,60 @@ func workerDefaultRows() []Descriptor {
 	return rows
 }
 
+// WorkerChoiceKey is the Web Board's one row for a provider's worker model and
+// effort, "<provider>-worker-choice". It is not a catalogue row: its value is
+// "<model> <effort>" and one change saves both or neither, as /model does.
+func WorkerChoiceKey(provider string) string { return provider + "-worker-choice" }
+
+// WorkerChoiceProvider returns the provider of a worker-choice key, or "".
+func WorkerChoiceProvider(key string) string {
+	for _, provider := range providerspec.WorkerIDs() {
+		if key == WorkerChoiceKey(provider) {
+			return provider
+		}
+	}
+	return ""
+}
+
+// IsWorkerDefaultKey reports whether key is one half of a worker's model and
+// effort. The Web Board changes the two only together (WorkerChoiceKey).
+func IsWorkerDefaultKey(key string) bool {
+	for _, provider := range providerspec.WorkerIDs() {
+		if key == provider+"-worker-model" || key == provider+"-worker-effort" {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseWorkerChoice splits a "<model> <effort>" value. Each half is a name,
+// none (the provider's own) or default (the built-in choice); the halves are
+// returned as written, in lower case for none and default. Neither may be
+// empty or contain a space.
+func ParseWorkerChoice(value string) (model, effort string, err error) {
+	parts := strings.Fields(value)
+	if len(parts) != 2 {
+		return "", "", fmt.Errorf("a worker choice is one model and one effort, such as \"<model> <effort>\"")
+	}
+	model, effort = parts[0], strings.ToLower(parts[1])
+	switch strings.ToLower(model) {
+	case "default", marshal.WorkerDefaultNone:
+		model = strings.ToLower(model)
+	default:
+		if !validSettingModel(model) {
+			return "", "", fmt.Errorf("the model needs a model name (%s), none, or default", modelNameRule)
+		}
+	}
+	switch effort {
+	case "default", marshal.WorkerDefaultNone:
+	default:
+		if !validSettingEffort(effort) {
+			return "", "", fmt.Errorf("the effort needs one of %s, none, or default", settingEffortNames)
+		}
+	}
+	return model, effort, nil
+}
+
 func workerDefaultField(provider, what string, get func(marshal.Settings) string, set func(*marshal.Settings, string, string) error) Descriptor {
 	key := provider + "-worker-" + what
 	d := Descriptor{

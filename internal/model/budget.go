@@ -41,15 +41,11 @@ const (
 	ReasonConstraintViolated       ReasonCode = "CONSTRAINT_VIOLATED"
 	ReasonHighRiskDecisionPending  ReasonCode = "HIGH_RISK_DECISION_PENDING"
 	ReasonUserCancelled            ReasonCode = "USER_CANCELLED"
-	ReasonBudgetExhaustedTokens    ReasonCode = "BUDGET_EXHAUSTED_TOKENS"
-	ReasonBudgetExhaustedCost      ReasonCode = "BUDGET_EXHAUSTED_COST"
-	ReasonBudgetExhaustedWallClock ReasonCode = "BUDGET_EXHAUSTED_WALLCLOCK"
-	ReasonBudgetExhaustedCalls     ReasonCode = "BUDGET_EXHAUSTED_CALLS"
-	ReasonBudgetExhaustedHandoffs  ReasonCode = "BUDGET_EXHAUSTED_HANDOFFS"
-	ReasonBudgetExhaustedRetries   ReasonCode = "BUDGET_EXHAUSTED_RETRIES"
 )
 
-// BudgetLimit defines operational ceilings across supported dimensions.
+// BudgetLimit is the legacy shape of the goal ceilings older projects stored.
+// Marshal has no budget: the value is decoded so an old project opens, and
+// nothing enforces, shows or changes it.
 type BudgetLimit struct {
 	MaxTotalTokens *int64        `json:"max_total_tokens,omitempty"`
 	MaxCostUSD     *float64      `json:"max_cost_usd,omitempty"`

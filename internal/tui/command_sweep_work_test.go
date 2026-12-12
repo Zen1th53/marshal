@@ -326,10 +326,6 @@ func TestCommandSweepWorkRevisionRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokens := int64(321)
-	if err := st.SaveBudgetTracker(ctx, ws.sessionID, saved.ID, saved.Revision, model.ConsumedBudget{TotalTokens: &tokens}); err != nil {
-		t.Fatal(err)
-	}
 	ws.state.TerminationState = model.TerminationState("SUCCESS")
 	saved.DesiredOutcome = "Second outcome"
 	saved.Revision++
@@ -339,8 +335,8 @@ func TestCommandSweepWorkRevisionRefresh(t *testing.T) {
 	if err := ws.RefreshState(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if ws.state.Goal.DesiredOutcome != "Second outcome" || ws.state.BudgetConsumed.TotalTokens == nil || *ws.state.BudgetConsumed.TotalTokens != 321 {
-		t.Fatalf("old goal or usage readback after refresh: %+v", ws.state)
+	if ws.state.Goal.DesiredOutcome != "Second outcome" {
+		t.Fatalf("old goal readback after refresh: %+v", ws.state)
 	}
 	if ws.state.TerminationState != "" {
 		t.Fatalf("old termination leaked into new revision: %s", ws.state.TerminationState)

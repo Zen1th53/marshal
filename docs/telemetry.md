@@ -201,12 +201,14 @@ Crash reports are a separate choice from telemetry. Turning telemetry off does
 not answer it, and answering it does not change telemetry.
 
 The first time Marshal fails after this version is installed, it asks once, at
-the next start: on the Board's home ("From you": `y` always · `t` this time ·
-`n` never), or in the terminal for `marshal init`, `marshal setup` and
-`marshal run` (`[a] always [t] this time [n] never`, Enter for not now). When
-the Board itself fails to start or ends abnormally, the terminal that started
-it asks right away.
-`always` and `never` are remembered; `this time` sends the reports it was asked
+the next start: as one "From you" card on the Board and on the Web Board's home
+(`Send crash reports?`: `y` or `⏎` always send · `n` never send), or in the
+terminal for `marshal init`, `marshal setup` and `marshal run`
+(`[a] always [t] this time [n] never`, Enter for not now). When the Board
+itself fails to start or ends abnormally, the terminal that started it asks
+right away.
+`always` and `never` are remembered, so the Board card never asks again; `this
+time`, offered only by that terminal prompt, sends the reports it was asked
 about and asks again at the next crash. Nothing is asked, and nothing is sent,
 without a terminal, on `--json` or MCP paths, or while the choice is unanswered.
 
@@ -227,7 +229,7 @@ no cookies), at most 16 KiB:
   "sig": "1dfdee75003cd87a",
   "kind": "panic",
   "error_class": "runtime.nil_deref",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "commit": "c3de2829",
   "build_date": "2026-12-07T00:00:00Z",
   "edition": "default",

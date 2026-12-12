@@ -635,7 +635,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		"- Governed work also needs a matching canonical Process 04 route and assignment. The runtime checks the worker and route when it imports the draft. Wait for canonical plan acceptance before saying a task can run.\n"+
 		"- Give each task exactly one success criterion and executable checks that prove that criterion. Process 05 binds checks to that exact criterion.\n"+
 		runAuthority.settings+
-		fmt.Sprintf("- Current limits: rework-limit %d; %stask-tokens %d; plan-tokens %d; task-money %d; plan-money %d; task-wall-seconds %d; plan-wall-seconds %d.\n", settings.ReworkLimit, runAuthority.concurrency, settings.Budget.Tokens.Task, settings.Budget.Tokens.Plan, settings.Budget.Money.Task, settings.Budget.Money.Plan, settings.Budget.WallTime.Task, settings.Budget.WallTime.Plan)+
+		fmt.Sprintf("- Current limits: rework-limit %d; %s.\n", settings.ReworkLimit, strings.TrimSuffix(strings.TrimSpace(runAuthority.concurrency), ";"))+
 		runAuthority.control+
 		runAuthority.goal+
 		"- "+app.MarshalTaskDecomposition+"\n"+
@@ -1580,48 +1580,7 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 		// from its cache, so a publish per run step stays one indexed query.
 		if events, _, _, err := w.boardFeed.read(context.Background(), service.Store, runID); err == nil {
 			p.Board = w.projectBoard(p, events)
-			var unknownCost []string
-			p.Usage.Tokens.Known = true
-			p.Usage.Money.Known = true
-			for _, event := range events {
-				d := event.Data
-				if d["charge_phase"] == nil {
-					continue
-				}
-				if known, _ := d["usage_known"].(bool); known {
-					p.Usage.Tokens.Value += marshalNumber(d["usage_units"])
-				} else {
-					p.Usage.Tokens.Known = false
-				}
-				if known, _ := d["money_known"].(bool); known {
-					p.Usage.Money.Value += marshalNumber(d["money"])
-				} else {
-					p.Usage.Money.Known = false
-					if marshal.ManualSafeguardsOptional {
-						provider, _ := d["cost_provider"].(string)
-						if provider == "" {
-							for _, task := range p.Tasks {
-								if task.ID == event.TaskID {
-									provider = task.Worker
-									break
-								}
-							}
-						}
-						if provider != "" {
-							unknownCost = append(unknownCost, app.ProviderDisplayName(provider))
-						}
-					}
-				}
-				p.Usage.WallTime += time.Duration(marshalNumber(d["wall_ns"]))
-			}
-			slices.Sort(unknownCost)
-			p.UnknownCostProviders = slices.Compact(unknownCost)
-			if len(events) == 0 {
-				p.Usage.Tokens.Known = false
-				p.Usage.Money.Known = false
-			}
 			if report, reportErr := service.CompletionReport(context.Background(), runID); reportErr == nil {
-				p.Usage = report.Usage
 				p.Report = &report
 			}
 		} else {
@@ -3267,11 +3226,32 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		if err != nil {
 			return "", err
 		}
+		if d.LockReason != "" {
+			// A locked row is shown with its value, never as editable.
+			value := d.Default
+			if w.runtime != nil && w.runtime.Marshal() != nil {
+				m := w.runtime.Marshal()
+				if rec, rerr := m.Store.GetMarshalSettings(ctx, m.ProjectID); rerr == nil {
+					value = settingscatalog.Effective(rec.Value, d.Key)
+				}
+			}
+			if value == "" {
+				value = "none"
+			}
+			return "", fmt.Errorf("%s %s · locked: %s · it cannot be changed here", d.Key, value, d.LockReason)
+		}
 		values := strings.Join(d.Values, "|")
 		if values == "" {
 			values = d.Kind + " " + d.Units
 		}
-		return "", fmt.Errorf("usage: /marshal settings %s <%s> · %s · %s", d.Key, values, d.Applies, d.Help)
+		tags := ""
+		if d.OwnerOnly {
+			tags += " · owner only"
+		}
+		if d.Advanced {
+			tags += " · advanced"
+		}
+		return "", fmt.Errorf("usage: /marshal settings %s <%s> · %s%s · %s", d.Key, values, d.Applies, tags, d.Help)
 	}
 	actor, proposed := ctx.Value(settingsActorKey{}).(string)
 	if !proposed {
@@ -3303,10 +3283,14 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return formatSettingsView(view.Rows, view.Changes), nil
 	}
 	key := settingscatalog.Canonical(args[0])
+	if settingscatalog.OwnerOnlyKey(key) && (proposed || isAutomaticProposalContext(ctx)) {
+		// A switch that weakens a check is the owner's alone; the store
+		// refuses any other actor as well.
+		return "", fmt.Errorf("%s: %w", key, settingscatalog.ErrOwnerOnly)
+	}
 	if marshal.ManualSafeguardsOptional && isAutomaticProposalContext(ctx) {
 		switch key {
-		case "goal-wall-time-seconds", "fresh-session-retry-limit", "verification-timeout-seconds",
-			"task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds", "infra-retry-limit":
+		case "fresh-session-retry-limit", "verification-timeout-seconds", "infra-retry-limit":
 			return "", errors.New("Only the owner can change safety limits.")
 		}
 	}
@@ -3350,7 +3334,7 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return fmt.Sprintf("%s set to %s. It applies to the next Manual build.", key, marshal.DisplayWorkerTestCommand(next.WorkerTestCommand)), nil
 	}
 	switch key {
-	case "goal-wall-time-seconds", "fresh-session-retry-limit", "verification-timeout-seconds":
+	case "fresh-session-retry-limit", "verification-timeout-seconds":
 		return fmt.Sprintf("%s set to %s. It applies at the next safety check.", key, settingscatalog.Effective(next, key)), nil
 	}
 	if !proposed && w.settingAppliesToCurrentManualBuild(ctx, key) {
@@ -3367,7 +3351,7 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 
 func (w *Workspace) settingAppliesToCurrentManualBuild(ctx context.Context, key string) bool {
 	switch settingscatalog.Canonical(key) {
-	case "claude-limit", "codex-limit", "agy-limit", "global-cap", "task-wall-seconds", "manual-build-minutes":
+	case "claude-limit", "codex-limit", "agy-limit", "global-cap", "manual-build-minutes":
 		run := w.currentRunForManualBuild(ctx)
 		return run.StandaloneManual() && run.State != marshal.Closed
 	}
@@ -3388,16 +3372,6 @@ func (w *Workspace) currentRunForManualBuild(ctx context.Context) marshal.Run {
 	}
 	_, run, _ := w.latestAdmittedMarshalRun(ctx)
 	return run
-}
-
-// continueManualChat handles the owner's direct chat request for this pause.
-// Other chat messages still go through the normal provider conversation.
-func (w *Workspace) continueManualChat(ctx context.Context, text string) (string, bool, error) {
-	if !strings.EqualFold(strings.TrimSpace(text), "continue") || !w.currentRunForManualBuild(ctx).ManualTaskWallPaused() {
-		return "", false, nil
-	}
-	reply, err := w.marshalResume(ctx)
-	return reply, true, err
 }
 
 // checkerSettingKey names the settings that only decide who checks the work.

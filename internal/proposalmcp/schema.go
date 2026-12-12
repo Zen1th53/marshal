@@ -57,7 +57,7 @@ const MaxOrderTextBytes = 24000
 var LiveProposalActions = []string{"decide", "intake", "ask", "requirements", "hold", "release", "setting", "continue", "read", "memory", "accept", "return", "approve", "amend-approve", "amend-deny", "close", "resume", "deliver", "amend", "architecture", "retry", "reassign", "harness-verify", "goal", "approve-task", "order", "stage"}
 
 // SettingKeys are the setting proposal keys.
-var SettingKeys = []string{"acceptance-mode", "control", "rework-limit", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds"}
+var SettingKeys = []string{"acceptance-mode", "control", "rework-limit"}
 
 // ValidSettingProposal checks the value syntax for the proposal-only keys.
 func ValidSettingProposal(key, value string) bool {

@@ -217,9 +217,6 @@ func (s *MarshalService) waitManualBuildCapacity(ctx context.Context, runID, tas
 		if i < 0 || TaskCommandDigest(run.Tasks[i]) != wait.digest {
 			return 0, model.ErrConflict
 		}
-		if run.ManualTaskWallPaused() {
-			continue
-		}
 		if !standaloneManualRun(run) || run.Pause != nil || run.CommandFence != "" {
 			return rev, nil
 		}
@@ -329,29 +326,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", model.ErrConflict
 		}
 	}
-	// A worker can hit its deadline after the capacity check but before
-	// this retry takes the writer. Keep the accepted build waiting then too.
-	if pending != nil && run.ManualTaskWallPaused() {
-		return "", pending
-	}
 	if marshal.ManualSafeguardsOptional && !manualBuildStageName(stage) {
 		writer.setLongStep(stage)
 		defer writer.setLongStep("")
 	}
 	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		return "", ErrManualStageRequiresOwner
-	}
-	if paused, err := s.checkGoalWallTime(ctx, runID); err != nil || paused {
-		if err != nil {
-			return "", err
-		}
-		return "", errors.New(marshal.SafetyPauseReason(marshal.CodeWallTime))
-	}
-	if isExtremeBuild && run.GoalWallStarted.IsZero() && goalWallActive(run.State) {
-		run, rev, err = s.load(ctx, runID)
-		if err != nil {
-			return "", err
-		}
 	}
 	p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
 	if err != nil {
@@ -391,34 +371,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				deadline = started.Add(s.manualBuildLimit(ctx))
 			}
 			wall := &manualBuildWall{}
-			if !run.BudgetContinued && taskIndex(run, taskID) >= 0 && (stage == "build" || marshal.ManualSafeguardsOptional) {
+			if taskIndex(run, taskID) >= 0 && (stage == "build" || marshal.ManualSafeguardsOptional) {
 				wall.started = started
-				budget := marshal.Budget{WallTime: run.Budget.WallTime}
-				if standaloneManualRun(run) {
-					// The live task ceiling bounds this attempt from zero.
-					// The approved run budget stays bound to the delivery.
-					budget.WallTime.Task = 0
-					wall.taskLimit = run.Settings.Budget.WallTime.Task
-					if wall.taskLimit > 0 && wall.taskLimit <= int64(deadline.Sub(started)/time.Second) {
-						wall.taskDeadline = started.Add(time.Duration(wall.taskLimit) * time.Second)
-						deadline = wall.taskDeadline
-					}
-				}
-				if budget.WallTime.Task > 0 || budget.WallTime.Plan > 0 {
-					task, total, err := s.marshalUsage(ctx, runID, taskID)
-					if err != nil {
-						return nil, err
-					}
-					if remaining := wallBudgetRemaining(budget, task, total); remaining > 0 {
-						if boundary := started.Add(remaining); !boundary.After(deadline) {
-							deadline = boundary
-							wall.taskDeadline = time.Time{}
-						}
-					} else {
-						_, wall.exhausted = budgetBlocksDispatch(budget, task, total)
-						wall.started = time.Time{}
-					}
-				}
 			}
 			ctx = context.WithValue(ctx, manualBuildWallKey{}, wall)
 		}
@@ -504,7 +458,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if skip && !marshal.ManualSafeguardsOptional {
 			return "", errors.New("task checks are required in this edition")
 		}
-		if standaloneManualRun(run) && run.State == marshal.Drafting && p.RequiredProjectContract == nil && manualBuildWallOf(ctx).exhausted == "" {
+		if standaloneManualRun(run) && run.State == marshal.Drafting && p.RequiredProjectContract == nil {
 			if taskIndex(run, taskID) < 0 {
 				return "", fmt.Errorf("there is no task %q in this run", taskID)
 			}
@@ -898,34 +852,12 @@ func (s *MarshalService) buildManualHandIn(ctx context.Context, writer *runWrite
 		// writer: meanwhile another task of the run builds, merges, is
 		// edited, reassigned or dropped. The hand-in is collected under
 		// the writer again, against the run as it is then.
-		for {
-			timer, wall := s.goalWallTimer(ctx, runID)
-			writer.mu.Unlock()
-			select {
-			case <-d.Handle.Done():
-			case <-ctx.Done():
-			case <-wall:
-				writer.mu.Lock()
-				_, pauseErr := s.checkGoalWallTime(ctx, runID)
-				if pauseErr == nil {
-					continue
-				}
-				// Preserve collection even if writing the pause failed.
-				if s.RecordActivity != nil {
-					s.RecordActivity("Could not save goal wall-time pause: " + RedactApprovalText(pauseErr.Error()))
-				}
-				writer.mu.Unlock()
-				select {
-				case <-d.Handle.Done():
-				case <-ctx.Done():
-				}
-			}
-			if timer != nil {
-				timer.Stop()
-			}
-			writer.mu.Lock()
-			break
+		writer.mu.Unlock()
+		select {
+		case <-d.Handle.Done():
+		case <-ctx.Done():
 		}
+		writer.mu.Lock()
 		if current, _, err := s.load(context.WithoutCancel(ctx), runID); err == nil {
 			*run = current
 		}
@@ -1721,6 +1653,10 @@ func MergeRefusalWords(reason string) string {
 		return "built on work no longer in the run"
 	case strings.Contains(plain, ".gitattributes"):
 		return "it declares a merge driver"
+	case strings.HasPrefix(plain, strings.TrimPrefix(mergeBuildFailed, "merge refused: ")):
+		return "the merged result does not build"
+	case strings.HasPrefix(plain, strings.TrimPrefix(mergeBuildNotRun, "merge refused: ")):
+		return "the merged result could not be built"
 	}
 	return "the changes conflict"
 }

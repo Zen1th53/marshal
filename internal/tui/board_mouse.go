@@ -346,7 +346,7 @@ func (w *Workspace) openChip(name string) {
 }
 
 // boardClickableChips are the header chips a click acts on; the rest
-// (budget, clock) are read-only and record no region.
+// (clock) is read-only and record no region.
 func boardChipClickable(name string) bool {
 	switch name {
 	case "inbox", "lanes", "run", "state", "done", "brand":

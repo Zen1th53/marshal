@@ -9,7 +9,9 @@ import (
 )
 
 // ProviderReadiness contains observed facts, not assumptions from installation.
-// Unknown authentication never qualifies a provider as runnable.
+// A provider whose sign-in is not known yet is not a failure: MARSHAL checks
+// it by itself the first time a plan routes work to it, so an installed one
+// the owner has not switched off counts as runnable.
 type ProviderReadiness struct {
 	Disabled    bool
 	Installed   bool
@@ -19,7 +21,13 @@ type ProviderReadiness struct {
 }
 
 func (p ProviderReadiness) Runnable() bool {
-	return p.Installed && p.SignedIn && !p.AuthUnknown && p.Unavailable == ""
+	if !p.Installed || p.Unavailable != "" {
+		return false
+	}
+	if p.AuthUnknown {
+		return !p.Disabled
+	}
+	return p.SignedIn
 }
 
 // FinalCheckerGaps is the shared readiness and runtime eligibility predicate.
@@ -56,8 +64,7 @@ type Readiness struct {
 	Guarantee          string
 	NeedsConfirmation  bool
 	// SetupPending marks a blocker that is a setup step not taken yet (no
-	// planner chosen, its sign-in not checked yet, or a final checker that
-	// would qualify not checked yet) rather than an observed failure.
+	// planner chosen) rather than an observed failure.
 	SetupPending bool
 }
 
@@ -80,8 +87,10 @@ func SignInCommand(provider string) string {
 func ComputeReadiness(planner string, providers map[string]ProviderReadiness, policy ReviewPolicy) Readiness {
 	r := Readiness{ReviewPolicy: policy.Effective()}
 	p := providers[planner]
+	// The worker switch does not apply to the planner.
+	p.Disabled = false
 	r.PlannerRunnable = planner != "" && p.Runnable()
-	r.SetupPending = planner == "" || (p.Installed && p.AuthUnknown)
+	r.SetupPending = planner == ""
 	noneInstalled := len(providers) > 0
 	for _, f := range providers {
 		if f.Installed {
@@ -98,9 +107,9 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 		r.Blocker = "Choose your planner: run `/provider use <name>`."
 	case !p.Installed:
 		r.Blocker = fmt.Sprintf("Your planner %s can't run: install `%s` on PATH.", planner, planner)
-	case p.AuthUnknown:
-		r.Blocker = fmt.Sprintf("Check %s: run `%s`, then press v.", planner, SignInCommand(planner))
-	case !p.SignedIn:
+	case !p.SignedIn && !p.AuthUnknown:
+		// (An unknown sign-in is no blocker: the planner is checked the first
+		// time a plan uses it.)
 		r.Blocker = fmt.Sprintf("Your planner %s can't run: run `%s` and sign in.", planner, SignInCommand(planner))
 	case p.Unavailable != "":
 		r.Blocker = fmt.Sprintf("Your planner %s can't run: %s. Choose another planner with `/provider use <name>`.", planner, p.Unavailable)
@@ -131,15 +140,6 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 		r.Blocker = "Final check needs a qualified provider allowed by final-provider: sign in to one."
 		if len(exclusions) > 0 {
 			r.Blocker += " " + strings.Join(exclusions, "; ")
-		}
-		// An installed provider not checked yet that would qualify makes
-		// this a setup step not taken, not an observed failure.
-		for _, name := range providerspec.WorkerIDs() {
-			p := providers[name]
-			if p.Installed && p.AuthUnknown && len(FinalCheckerGaps(name, p.Installed, p.Disabled, p.Unavailable, r.ReviewPolicy)) == 0 {
-				r.SetupPending = true
-				break
-			}
 		}
 	}
 	r.Guarantee = "Independent hand-in review is required."

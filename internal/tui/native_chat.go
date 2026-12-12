@@ -1421,15 +1421,6 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 	}
 	w.chat.mu.Unlock()
 	if send != "" {
-		if reply, handled, err := w.continueManualChat(ctx, send); handled {
-			w.nativeChatSendFailed(tr)
-			if err != nil {
-				w.chatNote(chat.Error, err.Error())
-			} else {
-				w.chatNote(chat.Note, reply)
-			}
-			return true
-		}
 		// A Manual step said in words: the typed command its button stands for.
 		if reply, handled := w.terminalSentence(ctx, send); handled {
 			w.nativeChatSendFailed(tr)

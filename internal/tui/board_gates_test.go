@@ -44,9 +44,8 @@ func (fakePlanSource) PlanOverview(context.Context, string) (store.PlanOverview,
 	return store.PlanOverview{}, nil
 }
 
-// The plan's reply button sends the owner's exact words into the docked chat
-// through the Board's say path, only after the arm and the confirm (a click
-// then a second click); the architecture gate never sends anything.
+// The architecture gate never types into the docked chat, and neither does
+// the plan card: it approves the exact plan revision shown, not by words.
 func TestOwnerGateRepliesReachTheChatExactly(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
@@ -84,18 +83,15 @@ func TestOwnerGateRepliesReachTheChatExactly(t *testing.T) {
 		return
 	}
 	w.setMarshalPanel(draftingPanel("awaiting plan approval; /marshal approve"))
-	// The Web Board's plan card: its button arms the reply, the second
-	// press sends it.
+	// The plan is a From-you card that approves the plan revision it shows:
+	// no key on it types words into the chat.
+	w.boardUI.decisionRev = ""
 	w.handleV2CardKey(KeyEvent{Type: KeyEnter})
-	if w.v2PlanArmed() == "" {
-		t.Fatal("the button did not arm the plan reply")
-	}
+	time.Sleep(4 * saySettle)
 	if out, _ := tmux.CapturePane(ctx, pane); strings.Contains(out, "approve the plan") {
-		t.Fatalf("one press sent the reply:\n%s", out)
+		t.Fatalf("the plan card typed into the chat:\n%s", out)
 	}
-	w.handleV2CardKey(KeyEvent{Type: KeyEnter})
-	waitForTmuxOutput(t, pane, "got:approve the plan")
-	if n := len(w.sayEchoList()); n != 1 {
-		t.Fatalf("echoes %+v", w.sayEchoList())
+	if w.v2PlanArmed() != "" || w.gateArmed() != "" || len(w.sayEchoList()) != 0 {
+		t.Fatalf("the plan card armed or sent: armed %q echoes %+v", w.v2PlanArmed(), w.sayEchoList())
 	}
 }

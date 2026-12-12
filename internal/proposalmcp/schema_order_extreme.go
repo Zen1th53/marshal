@@ -2,7 +2,7 @@
 
 package proposalmcp
 
-var editionManualChatStages = []string{"resume"}
+var editionManualChatStages []string
 
 // orderActionKeys: in the default edition an order may be plain language:
 // only the instructions are required, and MARSHAL fills a missing title,

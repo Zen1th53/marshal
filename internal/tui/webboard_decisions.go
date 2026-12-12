@@ -28,9 +28,10 @@ import (
 //	requirements.confirm        confirm all lines (refused while blanks remain)
 //	requirements.edit           the owner's edit of one line, as the owner's
 //	                            chat words; it moves the card's revision
-//	plan.read, plan.approve     approval binds the exact plan digest the owner
-//	                            opened, and the reply waits for a confirmation
-//	inbox.inspect               the exact request, read-only
+//	from-you.decide             the plan approval, the crash report question and
+//	                            the other From-you cards; the plan approval is
+//	                            bound to the exact plan revision shown
+//	inbox.inspect              the exact request, read-only
 //	inbox.decide, inbox.return  the inbox's own confirmation, on the request
 //	                            the card names, with the typed id of a hard
 //	                            gate and a return's reason
@@ -98,15 +99,6 @@ func decisionChoices(d v2Decision) []vm.Choice {
 				c.ID, c.Label, c.Local = "next.details", "view work", true
 			} else if ref != "" && ref != "next:q" {
 				c.ID, c.Value = "card.choose", ref
-			}
-		case decisionPlan:
-			switch k.Key {
-			case "⏎":
-				c.ID = "plan.approve"
-			case "7":
-				c.ID = "plan.read"
-			case "k":
-				c.ID, c.Local = "plan.comment", true
 			}
 		case decisionArchitecture:
 			if k.Key == "o" {
@@ -267,8 +259,6 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		return answered()
 	case "requirements.edit":
 		return w.webEditRequirement(cur, a)
-	case "plan.read", "plan.approve":
-		return w.webPlanChoice(cur, d, c, a)
 	case fromYouChoice, settingRaiseChoice, showDeliveryChoice:
 		if a.Text != "" || a.Reason != "" {
 			return refused("This choice does not take text.")
@@ -364,53 +354,6 @@ func (w *Workspace) webEditRequirement(cur v2Decision, a webboard.Action) webboa
 	w.sayToMarshal(w.workers.context(), fmt.Sprintf("edit %c: %s", a.Line[0], text))
 	w.requestRepaint()
 	return webboard.Result{Status: "done", Text: fmt.Sprintf("Sent your edit of line %c to the Marshal; the card updates when it answers.", a.Line[0])}
-}
-
-// webPlanChoice is plan.read, which records the digest the owner opened,
-// and plan.approve, which needs that same digest to be the current plan's,
-// then arms the reply and sends it on the confirmation.
-func (w *Workspace) webPlanChoice(cur v2Decision, d *webboard.Decision, c webboard.Choice, a webboard.Action) webboard.Result {
-	if d.Plan == nil || cur.card.Plan == nil || cur.card.Plan.Digest != d.Plan.Digest {
-		return staleCard("The plan changed; read it again.")
-	}
-	s := w.v2CardState()
-	if c.ID == "plan.read" {
-		s.mu.Lock()
-		s.planViewed = d.Plan.Digest
-		s.mu.Unlock()
-		return webboard.Result{Status: "done", Text: "The plan is open on the page; approving sends your reply for this exact plan."}
-	}
-	if a.Digest != d.Plan.Digest {
-		return staleCard("The plan changed since you read it; read it again.")
-	}
-	s.mu.Lock()
-	viewed, armed := s.planViewed, s.planArmed
-	s.mu.Unlock()
-	if viewed != d.Plan.Digest {
-		return refused("Read the plan before approving it.")
-	}
-	if cur.gate.sent {
-		w.armGate(cur.gate)
-		return webboard.Result{Status: "done"}
-	}
-	if armed != cur.key {
-		s.mu.Lock()
-		s.planArmed = cur.key
-		s.mu.Unlock()
-		w.requestRepaint()
-		prompt := "Send “" + cur.gate.reply + "” to the Marshal as your reply for this plan."
-		return webboard.Result{Status: "done", Text: prompt, Confirm: &webboard.Confirm{Label: "Send the reply", Prompt: prompt}}
-	}
-	s.mu.Lock()
-	s.planArmed = ""
-	s.mu.Unlock()
-	before := w.outputSeq.Load()
-	w.sendGate(w.workers.context(), cur.gate)
-	text, bad := w.webAnswer(before)
-	if bad != nil {
-		return *bad
-	}
-	return webboard.Result{Status: "done", Text: text}
 }
 
 // inboxItemFor is the pending request the inbox card with revision names.

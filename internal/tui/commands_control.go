@@ -24,7 +24,7 @@ func (h *CommandHandler) handleStatus(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("refresh status: %w", err)
 	}
 	out := h.ws.plainStatus()
-	// The Marshal run's own facts (tasks, criteria, budget, what it waits for)
+	// The Marshal run's own facts (tasks, criteria, what it waits for)
 	// follow the workspace lines: /status is the one status, and
 	// /marshal status is its alias.
 	run, err := h.ws.marshalStatus(ctx)

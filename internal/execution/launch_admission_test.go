@@ -23,10 +23,10 @@ func (r *lockOrderGoalReader) BeginGoalDispatch(ctx context.Context, session, go
 	return r.Store.BeginGoalDispatch(ctx, session, goal, revision)
 }
 func TestDispatchAcquiresOperationLockBeforeSQLite(t *testing.T) {
-	e, s, run := budgetDispatchEngine(t, nil)
+	e, s, run := dispatchTestEngine(t)
 	reader := &lockOrderGoalReader{Store: s, engine: e}
 	e.goalReader = reader
-	if _, err := e.dispatchBudgetedTask(t.Context(), run, TaskExecution{TaskID: "ordered", Attempts: 1}, ConstraintPackage{}, "", NewMockHarness("ordered", nil)); err != nil {
+	if _, err := e.dispatchTask(t.Context(), run, TaskExecution{TaskID: "ordered", Attempts: 1}, ConstraintPackage{}, "", NewMockHarness("ordered", nil)); err != nil {
 		t.Fatal(err)
 	}
 	if reader.sawUnlocked.Load() {
@@ -35,7 +35,7 @@ func TestDispatchAcquiresOperationLockBeforeSQLite(t *testing.T) {
 }
 
 func TestDispatchAdmissionRemainsHeldUntilBackendAcknowledgement(t *testing.T) {
-	e, s, run := budgetDispatchEngine(t, nil)
+	e, s, run := dispatchTestEngine(t)
 	preparing := make(chan struct{})
 	continueLaunch := make(chan struct{})
 	admitted := make(chan struct{})
@@ -61,7 +61,7 @@ func TestDispatchAdmissionRemainsHeldUntilBackendAcknowledgement(t *testing.T) {
 		return TaskResult{TaskID: task.TaskID, Success: true}, nil
 	})
 	go func() {
-		_, err := e.dispatchBudgetedTask(t.Context(), run, TaskExecution{TaskID: "ack", Attempts: 1}, ConstraintPackage{}, "", h)
+		_, err := e.dispatchTask(t.Context(), run, TaskExecution{TaskID: "ack", Attempts: 1}, ConstraintPackage{}, "", h)
 		done <- err
 	}()
 	select {

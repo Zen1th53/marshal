@@ -152,21 +152,17 @@ func TestWorkModeCatalogueOperatorValues(t *testing.T) {
 	}
 }
 
-func TestResourceCeilingsRemainConfigurable(t *testing.T) {
+// Marshal has no budget: the six ceiling keys are not settings any more, and a
+// stored value is ignored.
+func TestBudgetCeilingsAreNotSettings(t *testing.T) {
 	settings := marshal.DefaultSettings()
-	settings.Budget.Tokens.Plan = 1000
-	settings.Budget.Money.Plan = 200
-	for _, key := range []string{"task-tokens", "plan-tokens", "task-money", "plan-money"} {
-		if _, err := Apply(settings, key, "1"); err != nil {
-			t.Errorf("%s could not be written", key)
+	for _, key := range []string{"task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds", "goal-wall-time-seconds"} {
+		if _, err := Apply(settings, key, "1"); err == nil {
+			t.Errorf("%s could still be written", key)
 		}
-		if _, err := Get(settings, key); err != nil {
-			t.Errorf("%s is missing", key)
+		if _, err := Get(settings, key); err == nil {
+			t.Errorf("%s is still a setting", key)
 		}
-	}
-	next, err := Apply(settings, "plan-wall-seconds", "60")
-	if err != nil || next.Budget.WallTime.Plan != 60 || next.Budget.Tokens.Plan != 1000 || next.Budget.Money.Plan != 200 {
-		t.Fatalf("wall-time setting or other configured values changed unexpectedly: %+v, %v", next.Budget, err)
 	}
 }
 

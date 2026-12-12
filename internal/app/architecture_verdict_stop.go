@@ -33,7 +33,7 @@ type architectureNotAcceptedError struct {
 }
 
 // architectureNotAcceptedNext is what the owner does about it.
-const architectureNotAcceptedNext = "Fix the code for these points, or, if a rule is wrong, change it in the architecture (press a) and accept it; press Enter only to check the same result again."
+const architectureNotAcceptedNext = "Fix the code for these points, or, if a rule is wrong, change it in the architecture on the Web Board and accept it; press Enter only to check the same result again."
 
 func (e *architectureNotAcceptedError) Error() string {
 	return fmt.Sprintf("%s: architecture compatibility review outcome %q; every contract obligation must be assessed PASS", projectcontext.ErrReviewPending.Error(), e.Outcome)

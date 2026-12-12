@@ -10,6 +10,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
+// legacyReasonTokens is a reason code an older version stored; it must still load.
+const legacyReasonTokens model.ReasonCode = "BUDGET_EXHAUSTED_TOKENS"
+
 func TestBudgetPersistenceAndRestart(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "marshal_budget_test.db")
@@ -60,7 +63,7 @@ func TestBudgetPersistenceAndRestart(t *testing.T) {
 		GoalID:         goalID,
 		GoalRevision:   revision,
 		State:          model.StatePartial,
-		ReasonCode:     model.ReasonBudgetExhaustedTokens,
+		ReasonCode:     legacyReasonTokens,
 		ReasonDetail:   "Token limit 10000 reached",
 		ConsumedBudget: consumed,
 		CheckpointID:   "ckpt-bgt-001",
@@ -90,8 +93,8 @@ func TestBudgetPersistenceAndRestart(t *testing.T) {
 	if termRetrieved.State != model.StatePartial {
 		t.Errorf("expected state PARTIAL, got %v", termRetrieved.State)
 	}
-	if termRetrieved.ReasonCode != model.ReasonBudgetExhaustedTokens {
-		t.Errorf("expected reason %v, got %v", model.ReasonBudgetExhaustedTokens, termRetrieved.ReasonCode)
+	if termRetrieved.ReasonCode != legacyReasonTokens {
+		t.Errorf("expected reason %v, got %v", legacyReasonTokens, termRetrieved.ReasonCode)
 	}
 	if termRetrieved.CheckpointID != "ckpt-bgt-001" {
 		t.Errorf("expected checkpoint ckpt-bgt-001, got %v", termRetrieved.CheckpointID)

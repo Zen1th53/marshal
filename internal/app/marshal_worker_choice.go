@@ -427,7 +427,7 @@ matches:
 	return choice, choice.Provider != ""
 }
 
-// checkGoalWorker reuses the same capability probe as Providers (v). The
+// checkGoalWorker reuses the same capability probe as /provider check. The
 // chosen model is verified before routing, and the project profile lets
 // subsequent admission reuse that evidence.
 func (r *Runtime) checkGoalWorker(ctx context.Context, s *MarshalService, named marshal.WorkerChoice, mode marshal.WorkerMode) (*marshal.WorkerChoice, error) {
@@ -459,9 +459,9 @@ func (r *Runtime) checkGoalWorker(ctx context.Context, s *MarshalService, named 
 	}
 	if _, _, err = r.currentHarnessProfileForModel(ctx, provider, choice.ModelArg, mode == marshal.Native && provider == "agy" && !privateAGYEnabled()); err != nil {
 		if IsSignInFailure(err.Error()) || r.ProviderCheckSnapshot(provider).Auth.Status == AuthStatusNotSignedIn {
-			return nil, fmt.Errorf("worker %s is signed out: %s, then open Providers (4) and press v or run %s", provider, goalWorkerSignin(provider), retry)
+			return nil, fmt.Errorf("worker %s is signed out: %s, then send the goal again, or run %s", provider, goalWorkerSignin(provider), retry)
 		}
-		return nil, fmt.Errorf("worker %s could not be checked: %w. After fixing the reported cause, press v in Providers (4) or run %s", provider, err, retry)
+		return nil, fmt.Errorf("worker %s could not be checked: %w. After fixing the reported cause, send the goal again, or run %s", provider, err, retry)
 	}
 	return choice, nil
 }

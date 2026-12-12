@@ -234,10 +234,7 @@
   function webHint(text) {
     return String(text || "")
       .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "Marshal chooses the planner once a provider is signed in.")
-      .replace(/run `[^`]+`, then press v/gi, "sign in, then choose Recheck in Team")
-      .replace(/\bthen press v\b|\bv checks it/gi, "choose Recheck in Team")
-      .replace(/Press y on Home to check it, or open Providers \(4\), pick \S+ and press v\./gi, "Choose Recheck for that provider in Team.")
-      .replace(/To check (\S+), open Providers \(4\), pick \S+ and press v\./gi, "In Team, choose Recheck for $1.");
+      .replace(/\bMARSHAL cannot check it from here: type \/provider check (\S+?)[,.]? then retry the task\./gi, "MARSHAL could not check it. Retry the task and it is checked again.");
   }
 
   var taskTone = { merged: "ok", review: "vio", building: "info", waiting: "", cancelled: "muted", dropped: "muted" };
@@ -400,7 +397,7 @@
     event.preventDefault();
     decide(d.choices[index]);
   });
-  var planOpen = "", editing = null;
+  var editing = null;
   function screenKey(f, key) {
     if (key !== "r" || f.decision || f.paused || !f.act || !f.act.tokens[key]) return null;
     if (!workCapabilities(f, retryTaskID(f)).some(function (c) { return c.op === "task/retry"; })) return null;
@@ -452,7 +449,7 @@
       confirmStep = null;
       feedback("bad", cardChanged);
     }
-    if (!changed("card", [cardID, !!f.act, d, p, pending, confirmStep, armedSafetyStop, planOpen, !!editing])) return;
+    if (!changed("card", [cardID, !!f.act, d, p, pending, confirmStep, armedSafetyStop, !!editing])) return;
     if ((!d && !p) || (asksOwner(f) && d && d.kind === "architecture")) { card.hidden = true; confirmStep = null; return; }
     card.hidden = false;
     card.querySelector(".lbl").textContent = fromYouCard(d) ? "From you" : "Waiting for you";
@@ -603,10 +600,11 @@
     });
     sec.appendChild(button("linkbtn", "Cancel", function () { editing = null; sigs.card = ""; render(frame); }));
   }
-  // renderPlan draws the drafted plan the card approves, once the owner
-  // opened it: each task with its exact checks.
+  // renderPlan draws the drafted plan the card approves: each task with its
+  // exact checks. The plan approval is a From-you card, so the plan it binds
+  // is always listed above its Approve button.
   function renderPlanPreview(d) {
-    if (!d.plan || planOpen !== d.plan.digest) return;
+    if (!d.plan || !fromYouCard(d)) return;
     var box = $("card-lines");
     box.appendChild(el("dt", "", "plan"));
     box.appendChild(el("dd", "muted", d.plan.id + " · version " + d.plan.version + " · " + d.plan.tasks.length + " tasks"));
@@ -717,7 +715,7 @@
   }
   function planningBlocked(f, id) {
     if (!f.chat || f.chat.stage !== "provider error") return false;
-    emptyBox(id, "Planning blocked", webHint(f.chat.error) + " Check the planner under Provider actions in Team.");
+    emptyBox(id, "Planning blocked", webHint(f.chat.error) + " MARSHAL checks a provider by itself when a plan first uses it; sign in to the planner if needed, then send the goal again.");
     return true;
   }
 
@@ -904,9 +902,9 @@
       paras.forEach(function (p, i) { if (/\?\s*$/.test(p.trim())) q = i; });
       if (q >= 0) { title = paras[q].trim(); titleCls = "q"; paras.splice(q, 1); text = paras.join("\n\n").trim(); }
     }
-    // In Manual the box also takes a step in words, as the buttons do.
+    var say = $("say-text");
     var manualSay = String((f.top || {}).workMode || "").toLowerCase() === "manual";
-    $("say-text").placeholder = asks ? "Reply to the Marshal…" : manualSay ? "Write a message, or say a step: “plan it”, “make the tasks”, “build order-12”…" : "Write a message…";
+    say.placeholder = asks ? "Reply to the Marshal…" : manualSay ? say.dataset.manualHint : "Write a message…";
     var heading = clear($("says-title"));
     appendSaysInline(heading, title);
     heading.className = titleCls;
@@ -945,7 +943,7 @@
       rows.forEach(function (w) {
         var li = el("li");
         li.appendChild(el("b", "", w.provider + ": "));
-        li.appendChild(document.createTextNode(webHint(w.firstRun || (w.installed ? (w.signedIn ? "signed in" : "sign-in not checked yet") : "not installed"))));
+        li.appendChild(document.createTextNode(webHint(w.firstRun || (w.installed ? (w.signedIn ? "signed in" : "checked when a plan first uses it") : "not installed"))));
         ul.appendChild(li);
       });
       box.appendChild(ul);
@@ -2562,7 +2560,7 @@
     var tag = worker && worker.tag || "";
     if (worker && (worker.installed === false || /not installed/.test(tag))) return { text: "Not installed", tone: "bad" };
     if (worker && (/not signed in/.test(tag) || (!tag && worker.installed && worker.signedIn === false))) return { text: "Needs sign-in", tone: "bad" };
-    if (/not checked/.test(tag)) return { text: "Not checked yet", tone: "" };
+    if (/checked on first use/.test(tag)) return { text: "Checked when a plan first uses it", tone: "" };
     var mine = accounts.length ? [dispatchAccount(accounts)] : [];
     var st = mine.length ? limitStanding(mine[0], now) : { best: null };
     if (st.limited) return { text: limitReachedText(st.best), tone: "bad" };
@@ -2625,7 +2623,7 @@
     var same = !!(disp && disp.reason && w.reason && disp.reason.indexOf(w.reason) === 0);
     if (w.reason && !same) problems.push("⚠ " + webHint(w.reason));
     if (disp && disp.reason && disp.state !== "out" && (same || !w.reason || disp.state === "usable")) problems.push(webHint(disp.reason));
-    var tag = w.tag && !/^(not installed|not signed in|not checked)$/.test(w.tag) ? w.tag.replace(/^(\d+) lanes?$/, function (all, n) { return plural(+n, "worker") + " running"; }) : "";
+    var tag = w.tag && !/^(not installed|not signed in|checked on first use)$/.test(w.tag) ? w.tag.replace(/^(\d+) lanes?$/, function (all, n) { return plural(+n, "worker") + " running"; }) : "";
     return teamCard({ name: w.provider, glyph: w.glyph, role: "Worker", model: disp && disp.model, tag: tag, accounts: accounts,
       worker: w, problems: problems, facts: teamProviderFacts(w, accounts) });
   }
@@ -2679,7 +2677,7 @@
       if (c.hint) li.appendChild(el("span", "hint", webHint(c.hint)));
       cl2.appendChild(li);
     });
-    setText("r-checked", r.checked ? "Checked " + when(r.checked) + ". Recheck a provider under Provider actions." : "");
+    setText("r-checked", r.checked ? "Checked " + when(r.checked) + ". A provider is checked by itself when a plan first uses it." : "");
   }
 
   // ---- Activity ------------------------------------------------------------------
@@ -3025,11 +3023,11 @@
   // its raw name, so a new catalogue key never disappears.
   var SETTING_GROUPS = [
     { id: "mode", title: "Work mode and control", blurb: "How much Marshal does by itself and what waits for you." },
-    { id: "providers", title: "Providers and workers", blurb: "Which providers may take work, and how many workers run at once." },
+    { id: "providers", title: "Providers and workers", blurb: "The model and effort the Marshal and each provider's workers start with, chosen together." },
     { id: "review", title: "Review and checks", blurb: "Who checks the work before it counts as done." },
     { id: "architecture", title: "Architecture", blurb: "How the accepted architecture is held to at delivery." },
-    { id: "limits", title: "Budgets and limits", blurb: "Ceilings for one task or one plan. Zero means unlimited." },
-    { id: "advanced", title: "Advanced", blurb: "Timing and recovery. The defaults suit most projects." },
+    { id: "limits", title: "Limits", blurb: "How often a task may go back to its worker." },
+    { id: "advanced", title: "Advanced", blurb: "Which providers may take work and how many run at once, the failover order, timing and recovery. The defaults suit most projects." },
     { id: "build", title: "Fixed in this build", blurb: "Set by the edition you run. They cannot be changed here." }
   ];
   var PROVIDER_NAMES = { codex: "Codex", claude: "Claude", agy: "Antigravity (agy)", opencode: "OpenCode" };
@@ -3053,14 +3051,8 @@
     "architecture-conformance": { g: "architecture", label: "Architecture check at delivery", help: "Compares each hand-in and merge with the accepted architecture.",
       opts: { enforce: ["Enforce", "Findings can block delivery."], warn: ["Warn", "Findings are recorded; delivery goes on."], off: ["Off", "Skip the check when the plan allows it."] } },
     "rework-limit": { g: "limits", label: "Rework attempts per task", help: "How often a task goes back to its worker after review.", zero: "No rework" },
-    "task-tokens": { g: "limits", label: "Tokens per task", help: "Most tokens one task may use.", zero: "Unlimited" },
-    "plan-tokens": { g: "limits", label: "Tokens per plan", help: "Most tokens one plan may use.", zero: "Unlimited" },
-    "task-money": { g: "limits", label: "Cost per task", help: "Most one task may cost, in minor currency units (cents).", zero: "Unlimited" },
-    "plan-money": { g: "limits", label: "Cost per plan", help: "Most one plan may cost, in minor currency units (cents).", zero: "Unlimited" },
-    "task-wall-seconds": { g: "limits", label: "Time per task", help: "Most wall-clock seconds one task may take.", zero: "Unlimited" },
-    "plan-wall-seconds": { g: "limits", label: "Time per plan", help: "Most wall-clock seconds one plan may take.", zero: "Unlimited" },
-    "marshal-model": { g: "providers", label: "The Marshal's own model", help: "The model the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' model. Leave empty for the default. It is checked against what that provider offers when you apply it." },
-    "marshal-effort": { g: "providers", label: "The Marshal's own effort", help: "The reasoning effort the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' effort. Leave empty for the default. It is checked against what that provider offers when you apply it." },
+    // The model and its effort are one choice: one row, two fields, saved together or not at all.
+    "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "The model and reasoning effort the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
     "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers." },
     "failover-order": { g: "advanced", label: "Provider failover order", help: "The order Marshal tries providers for new work and quota failovers." },
     "worker-stall-minutes": { g: "advanced", label: "Stalled-worker watchdog", help: "Minutes of silence before a worker counts as stalled. 0 or off turns it off; blank restores 15.", zero: "Off" },
@@ -3074,9 +3066,53 @@
   ["codex", "claude", "agy", "opencode"].forEach(function (p) {
     SETTING_META[p + "-enabled"] = providerSetting(p, "enabled");
     SETTING_META[p + "-limit"] = providerSetting(p, "limit");
+    // The model and its effort are one choice: one row, two fields, saved together or not at all
+    // (terminal: /model <provider> <model> <effort>).
+    var pn = PROVIDER_NAMES[p];
+    SETTING_META[p + "-worker-choice"] = { g: "providers", pair: true, label: pn + " workers: model and effort", help: "The model and reasoning effort new " + pn + " tasks start with. Both are checked together against what the installed CLI offers when you apply them. Type none for the provider's own, or default for the built-in choice." };
   });
+  // One half of a pair in words: none is the provider's own, empty or default the usual one.
+  function pairWord(v) { return v === "none" ? "the provider's own" : (!v || v === "default") ? "default" : v; }
+  // "<model> <effort>" in words.
+  function pairWords(value) {
+    var h = String(value).split(/\s+/);
+    return pairWord(h[0]) + " · effort " + pairWord(h[1]);
+  }
+  // A worker's model and effort (and the Marshal's own) arrive as two rows. The page shows each pair as one
+  // row whose value is "<model> <effort>", so one change saves both or neither. The configured value, the
+  // effective value and the next value are each joined from their own halves: a Marshal row keeps the text
+  // of what really applies ("provider default"), and a locked row keeps the value it shows.
+  function mergeChoiceRows(rows) {
+    var pairs = {}, out = [];
+    rows.forEach(function (row) {
+      var w = /^(codex|claude|agy|opencode)-worker-(model|effort)$/.exec(row.key);
+      var id = w ? w[1] + "-worker-choice" : (row.key === "marshal-model" || row.key === "marshal-effort") ? "marshal-choice" : "";
+      if (!id) { out.push(row); return; }
+      var p = pairs[id];
+      if (!p) { p = pairs[id] = { id: id }; out.push({ pairOf: p }); }
+      p[/model$/.test(row.key) ? "model" : "effort"] = row;
+    });
+    return out.reduce(function (acc, r) {
+      if (!r.pairOf) { acc.push(r); return acc; }
+      var p = r.pairOf, m = p.model, e = p.effort;
+      if (!m || !e) { [m, e].forEach(function (x) { if (x) acc.push(x); }); return acc; }
+      // The editable text: "default" stands for an empty half, so it always splits in two.
+      var half = function (v) { return v === "" || v === undefined || v === null ? "default" : String(v); };
+      // The shown text: what applies, from each half's own effective and next value.
+      var shown = function (a, b) { return pairWord(half(a)) + " · effort " + pairWord(half(b)); };
+      var pick = function (row, key) { return row[key] !== undefined && row[key] !== "" ? row[key] : row.effective !== undefined ? row.effective : row.value; };
+      acc.push({ key: p.id, value: half(m.value) + " " + half(e.value), effective: shown(pick(m, "effective"), pick(e, "effective")), next: shown(pick(m, "next"), pick(e, "next")),
+        effectiveWords: true, applies: m.applies, lockedReason: m.lockedReason || e.lockedReason || "", source: m.source, help: "", units: "", scope: m.scope,
+        advanced: !!(m.advanced || e.advanced), ownerOnly: false });
+      return acc;
+    }, []);
+  }
   function settingMeta(row) {
     var m = SETTING_META[row.key] || { g: "advanced", label: cap(String(row.key).replace(/[-_]+/g, " ")), help: row.help || "" };
+    // The catalogue marks the quiet rows (stall window, provider limits, global
+    // cap, failover order, provider enablement) Advanced; an edition-fixed row
+    // stays under "Fixed in this build".
+    if (row.advanced) m = Object.assign({}, m, { g: "advanced" });
     if (row.scope === "build") m = Object.assign({}, m, { g: "build" });
     return m;
   }
@@ -3087,11 +3123,14 @@
   // The current value in words: the option's name, or the number with its unit.
   function settingWords(row, meta, value) {
     if (value === "" || value === undefined) return "Default";
+    // A pair's effective and next values are already words (mergeChoiceRows); its configured and staged values are "<model> <effort>".
+    if (meta.pair) return row.effectiveWords && (value === row.effective || value === row.next) ? value : pairWords(value);
     if (meta.opts) return settingOption(meta, value).label;
     if (meta.zero && String(value) === "0") return meta.zero;
     return value + (row.units ? " " + row.units : "");
   }
   function settingKind(row, capability) {
+    if (/-choice$/.test(row.key)) return "pair";
     var vals = capability && capability.values || [];
     if (vals.length === 2 && vals.indexOf("on") >= 0 && vals.indexOf("off") >= 0) return "switch";
     if (vals.length >= 2 && vals.length <= 4) return "seg";
@@ -3100,10 +3139,11 @@
   }
   var settingStaged = {};   // key -> value the owner chose and has not applied
   var invalidMarshalModel = null;   // keep the unsaved input across settings refreshes
+  var invalidPairs = {};   // key -> {m, e}: a model-and-effort entry that was refused, kept across refreshes
   var settingUi = { filter: "", applying: false, reviewing: false, status: "", tone: "", active: "mode", flash: "" };
   function settingDirty() { return Object.keys(settingStaged); }
   // The Marshal's own model and effort are names, not numbers.
-  function settingIsName(row) { return row.key === "marshal-model" || row.key === "marshal-effort"; }
+  function settingIsName(row) { return row.key === "marshal-model" || row.key === "marshal-effort" || /-choice$/.test(row.key); }
   function validSettingText(row, value) {
     if (row.key === "failover-order" || row.key === "worker-stall-minutes") return true;
     if (settingIsName(row)) return /^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,127}$/.test(value);
@@ -3144,6 +3184,42 @@
       sel.value = current;
       sel.onchange = function () { set(sel.value); };
       host.appendChild(sel);
+    } else if (kind === "pair") {
+      // One choice, two fields: the model and its effort are staged as ONE value
+      // ("<model> <effort>"), so Apply sends one request that saves both or neither.
+      var halves = String(current).split(/\s+/), kept = invalidPairs[row.key];
+      var pwrap = el("div", "numfield pairfield");
+      var mIn = el("input"); mIn.type = "text"; mIn.setAttribute("aria-label", label + ": model"); mIn.placeholder = "model"; mIn.value = kept ? kept.m : (halves[0] || "");
+      var eIn = el("input"); eIn.type = "text"; eIn.setAttribute("aria-label", label + ": effort"); eIn.placeholder = "effort"; eIn.value = kept ? kept.e : (halves[1] || "");
+      var efforts = el("datalist"); efforts.id = "efforts-" + row.key;
+      // The Marshal's own choice has no "none": default returns it to the usual one.
+      ["minimal", "low", "medium", "high", "xhigh", "max", "ultra", "default"].concat(row.key === "marshal-choice" ? [] : ["none"]).forEach(function (v) { var o = el("option"); o.value = v; efforts.appendChild(o); });
+      eIn.setAttribute("list", efforts.id);
+      var perr = el("span", "serr"); perr.setAttribute("role", "alert");
+      var prule = entry.modelRule, ppattern = prule ? new RegExp(prule.pattern) : null;
+      var pname = /^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,127}$/;
+      var pairInput = function () {
+        var m = mIn.value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, ""), e = eIn.value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "").toLowerCase();
+        if (prule && m === prule.defaultAlias) m = "default";
+        var bad = "";
+        if (!m || !e) bad = "Choose a model and an effort together; type default for the usual one.";
+        else if (!pname.test(m) || !pname.test(e)) bad = "Each is one name without spaces.";
+        else if (row.key === "marshal-choice" && (m.toLowerCase() === "none" || e === "none")) bad = "Type default, not none, to return to the usual choice.";
+        else if (ppattern && m.toLowerCase() !== "default" && !ppattern.test(m)) bad = prule.message;
+        if (bad) {
+          invalidPairs[row.key] = { m: mIn.value, e: eIn.value };
+          perr.textContent = bad; mIn.setAttribute("aria-invalid", "true"); eIn.setAttribute("aria-invalid", "true");
+          set(row.value);   // nothing staged: half a choice is never sent
+          return;
+        }
+        delete invalidPairs[row.key];
+        perr.textContent = ""; mIn.removeAttribute("aria-invalid"); eIn.removeAttribute("aria-invalid");
+        set(m + " " + e);
+      };
+      mIn.oninput = pairInput; eIn.oninput = pairInput;
+      pwrap.appendChild(mIn); pwrap.appendChild(eIn); pwrap.appendChild(efforts);
+      host.appendChild(pwrap); host.appendChild(perr);
+      if (kept) { perr.textContent = "Choose a model and an effort together, each one name; nothing was staged."; mIn.setAttribute("aria-invalid", "true"); }
     } else {
       var wrap = el("div", "numfield");
       var inp = el("input"); inp.type = "text"; inp.setAttribute("aria-label", label); inp.value = current; inp.placeholder = "default";
@@ -3331,11 +3407,14 @@
     small.appendChild(el("code", "skey", row.key));
     var bits = row.applies ? "· applies " + row.applies : "";
     if (bits) small.appendChild(el("span", "", " " + bits));
+    // A switch that weakens a check is the owner's alone: this page is the owner's,
+    // the Marshal and workers cannot change it.
+    if (row.ownerOnly) { var oo = el("span", "chip tone-muted", "Owner only"); oo.title = "Only you can change this; the Marshal and workers cannot."; small.appendChild(document.createTextNode(" ")); small.appendChild(oo); }
     text.appendChild(small);
     var ctl = el("div", "srow-ctl");
     var kind = settingKind(row, capability);
     var entry = { row: row, meta: meta, node: node, capability: capability, kind: kind, state: state, opt: opt, ctl: ctl, locked: locked || reason };
-    if (row.key === "marshal-model") entry.modelRule = f.marshalModelRule;
+    if (row.key === "marshal-choice") entry.modelRule = f.marshalModelRule;
     if (!entry.locked && capability) renderSettingControl(entry, ctl); else entry.kind = "none";
     node.appendChild(text); node.appendChild(ctl);
     settingRows[row.key] = entry;
@@ -3350,7 +3429,9 @@
       var a = applied[row.key];
       if (!a) return row;
       if (row.value === a.value || nowMs - a.at > 30000) { delete applied[row.key]; return row; }
-      return Object.assign({}, row, { value: a.value, effective: a.value, next: a.value });
+      // A pair's effective and next values are words (mergeChoiceRows), its configured value "<model> <effort>".
+      var shown = row.effectiveWords ? pairWords(a.value) : a.value;
+      return Object.assign({}, row, { value: a.value, effective: shown, next: shown });
     });
   }
   function renderSettings(f) {
@@ -3359,7 +3440,7 @@
     if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.plan.tokensKnown, f.v, s, f.settings, f.marshalModelRule, Object.keys(settingApplied).join(), ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
     var settings = f.settings || { rows: [], changes: [] };
     if (!f.marshalModelRule) invalidMarshalModel = null;
-    var rows = settingRowsWithApplied(settings.rows || [], settingApplied, Date.now());
+    var rows = settingRowsWithApplied(mergeChoiceRows(settings.rows || []), settingApplied, Date.now());
     // A choice the server already holds is no longer a change.
     var prevFocus = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute("aria-label") : "";
     rows.forEach(function (row) { if (settingStaged[row.key] === row.value) delete settingStaged[row.key]; });
@@ -3429,7 +3510,6 @@
     kv(dl, "Run", runLabel(f.top.run) || "no run");
     if (f.plan.tokensKnown || f.plan.tokens) kv(dl, "Tokens this run", compact(f.plan.tokens));
     kv(dl, "Session label", r.sessionLabel || "unknown");
-    kv(dl, "Budget usage", "Run ceilings use tokens, minor currency units and seconds. Zero is unlimited. Configured token and money ceilings require reported usage.");
     var changes = settings.changes || [];
     dl = group("Recent setting changes · revision " + (settings.revision || 0));
     if (!changes.length) kv(dl, "History", "No changes recorded yet.");
@@ -3497,7 +3577,7 @@
     });
   }
   $("set-bar-review").onclick = function () { settingUi.reviewing = !settingUi.reviewing; syncSettingBar(); };
-  $("set-bar-discard").onclick = function () { settingStaged = {}; invalidMarshalModel = null; settingUi.reviewing = false; settingUi.status = ""; sigs.settings = null; renderSettings(frame); };
+  $("set-bar-discard").onclick = function () { settingStaged = {}; invalidMarshalModel = null; invalidPairs = {}; settingUi.reviewing = false; settingUi.status = ""; sigs.settings = null; renderSettings(frame); };
   $("set-bar-apply").onclick = applySettings;
   $("set-filter").oninput = function () { settingUi.filter = this.value.trim(); filterSettings(); };
 
@@ -3696,9 +3776,9 @@
   function renderManualPlanning(f) {
     var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Prepare tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/drop": "Drop", "manual/check": "Final check", "manual/close": "Deliver run"};
     var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) {
-      // The goal box and its Save are for Home; the other next-step buttons
-      // stay on every page, because the run's next step is needed wherever the owner is.
-      return labels[c.op] && !(route.name === "architecture" && c.op === "manual/architecture") && !(c.op === "manual/goal" && route.name !== "home");
+      // Home uses the chat for Manual steps and has a separate first-goal form.
+      if (route.name === "home") return c.op === "manual/goal";
+      return labels[c.op] && c.op !== "manual/goal" && !(route.name === "architecture" && c.op === "manual/architecture");
     });
     if (!changed("manual-planning-controls", [route.name].concat(caps.map(function (c) { return [c.op, c.target, c.runId, c.revision, c.attemptId, c.approvalId]; })))) return;
     var box = clear($("manual-planning-controls")), goalBox = $("home-goal");
@@ -4000,7 +4080,8 @@
         p.value === "never" ? "Never send crash reports" : "Ask at the next crash before sending a crash report",
       "architecture/note.add": "Save this note on " + id,
       "architecture/finding.status": "Mark this finding " + p.value,
-      "settings/set": "Set " + id.replace(/-/g, " ") + " to " + (p.value === "" && (id === "marshal-model" || id === "marshal-effort") ? "the default" : p.value),
+      "settings/set": SETTING_META[id] && SETTING_META[id].pair ? "Set " + SETTING_META[id].label + " to " + pairWords(p.value) :
+        "Set " + id.replace(/-/g, " ") + " to " + (p.value === "" && (id === "marshal-model" || id === "marshal-effort") ? "the default" : p.value),
     };
     if (body.op === "settings/set" && body.confirmation && body.confirmation.provider) {
       return questions[body.op] + " for the Marshal on " + body.confirmation.provider + "?";
@@ -4255,7 +4336,6 @@
           if (!sameCardBinding(frame, binding)) { feedback("bad", cardChanged); return false; }
           confirmStep = {prompt: res.confirm.prompt || text, text: !!res.confirm.text, textOptional: !!res.confirm.textOptional, binding: binding, choice: body.choice, value: body.value};
         }
-        if (body.action === "decide" && body.choice === "plan.read") planOpen = binding.planDigest;
         if (body.action === "decide" && body.choice === "requirements.edit") editing = null;
         var word = res.status === "sent" ? "Sent" : res.status === "queued" ? "Queued" : res.status === "started" ? "Started" : "Done";
         feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
@@ -4281,7 +4361,7 @@
     if (text.length > max) { feedback("bad", "Too long: at most " + max + " characters."); return; }
     var sel = $("say-scope"), cap = sel && !sel.hidden && composerCapabilities(frame).find(function (c) { return c.op === sel.value; });
     var clearDraft = function () { if (box.value === draft) box.value = ""; };
-    if (cap && (cap.op !== "run/chat.send" || !/^\/(goal|budget|msg|say|handoff)(\s|$)/i.test(text))) return previewSetting(newWorkRequest(cap, {text: text}), $("say-send"), clearDraft);
+    if (cap && (cap.op !== "run/chat.send" || !/^\/(goal|msg|say|handoff)(\s|$)/i.test(text))) return previewSetting(newWorkRequest(cap, {text: text}), $("say-send"), clearDraft);
     return act({ action: "say", text: text }, "Send").then(function (ok) { if (ok) clearDraft(); });
   }
 

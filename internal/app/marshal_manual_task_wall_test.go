@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,12 +12,12 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
-func manualTaskWallOrder(t *testing.T, seconds int64) (context.Context, *Runtime, *MarshalService, ManualOrderResult) {
+func manualTaskWallOrder(t *testing.T, minutes int) (context.Context, *Runtime, *MarshalService, ManualOrderResult) {
 	t.Helper()
 	ctx, r, s := manualOrderRuntime(t)
 	settings := marshal.DefaultSettings()
 	settings.WorkMode = marshal.WorkModeManual
-	settings.Budget.WallTime.Task = seconds
+	settings.ManualBuildMinutes = minutes
 	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -42,45 +40,6 @@ func buildManualTaskWallOrder(t *testing.T, ctx context.Context, r *Runtime, s *
 	return err
 }
 
-func TestManualTaskWallCeilingCountsOneBuild(t *testing.T) {
-	ctx, r, s, order := manualTaskWallOrder(t, 2)
-	build := func() error {
-		return buildManualTaskWallOrder(t, ctx, r, s, order)
-	}
-	s.ProjectContext = func(ctx context.Context, _, _ string) (string, error) {
-		<-ctx.Done()
-		return "", ctx.Err()
-	}
-	if err := build(); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("first build = %v", err)
-	}
-	if !marshal.ManualSafeguardsOptional {
-		if err := build(); err == nil || !strings.Contains(err.Error(), marshal.TaskWallCeilingReached) {
-			t.Fatalf("governed retry after spending the task ceiling = %v", err)
-		}
-		return
-	}
-
-	paused, err := s.Snapshot(ctx, order.RunID)
-	if err != nil || !paused.ManualTaskWallPaused() || paused.Pause.ResumeState == "" {
-		t.Fatalf("task ceiling pause = %+v, %v", paused.Pause, err)
-	}
-	if err := build(); err == nil || !strings.Contains(err.Error(), marshal.TaskWallCeilingReached) {
-		t.Fatalf("build while paused = %v", err)
-	}
-	if resumed, err := s.Resume(ctx, order.RunID); err != nil || resumed.Pause != nil || resumed.State != paused.Pause.ResumeState {
-		t.Fatalf("resume = %s, %+v, %v", resumed.State, resumed.Pause, err)
-	}
-	s.ProjectContext = nil
-	if err := build(); err != nil {
-		t.Fatalf("second build after the first used its full allowance = %v", err)
-	}
-	run, err := s.Snapshot(ctx, order.RunID)
-	if err != nil || run.Tasks[0].State != marshal.HandedIn {
-		t.Fatalf("second build did not hand in: %+v, %v", run, err)
-	}
-}
-
 func TestManualBuildRetryAfterGitIdentityRefreshesLimits(t *testing.T) {
 	ctx, r, s, order := manualTaskWallOrder(t, 0)
 	clearGitIdentity(t, r.ProjectRoot())
@@ -95,7 +54,7 @@ func TestManualBuildRetryAfterGitIdentityRefreshesLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.Value.Budget.WallTime.Task = 30
+	settings.Value.ManualBuildMinutes = 30
 	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings.Value, settings.Revision, "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -105,12 +64,12 @@ func TestManualBuildRetryAfterGitIdentityRefreshesLimits(t *testing.T) {
 		t.Fatalf("build after fixing Git identity = %v", err)
 	}
 	run, err := s.Snapshot(ctx, order.RunID)
-	want := int64(0)
+	want := 0
 	if marshal.ManualSafeguardsOptional {
 		want = 30
 	}
-	if err != nil || run.Pause != nil || run.Tasks[0].State != marshal.HandedIn || run.Settings.Budget.WallTime.Task != want {
-		t.Fatalf("build after Git identity pause = %s, pause %+v, ceiling %d, error %v", run.State, run.Pause, run.Settings.Budget.WallTime.Task, err)
+	if err != nil || run.Pause != nil || run.Tasks[0].State != marshal.HandedIn || run.Settings.ManualBuildMinutes != want {
+		t.Fatalf("build after Git identity pause = %s, pause %+v, limit %d, error %v", run.State, run.Pause, run.Settings.ManualBuildMinutes, err)
 	}
 	if marshal.ManualSafeguardsOptional {
 		attempts, err := s.Store.ManualAttempts(ctx, s.ProjectID, order.RunID)
@@ -119,7 +78,7 @@ func TestManualBuildRetryAfterGitIdentityRefreshesLimits(t *testing.T) {
 		}
 		for _, a := range attempts {
 			if a.Outcome == "completed" {
-				if allowance := a.Deadline.Sub(a.Started); allowance < 29*time.Second || allowance > 30*time.Second {
+				if allowance := a.Deadline.Sub(a.Started); allowance < 29*time.Minute || allowance > 30*time.Minute {
 					t.Fatalf("retry deadline = %s after start", allowance)
 				}
 				return
@@ -237,43 +196,5 @@ func TestManualBuildAppliesLiveGlobalCapUnderContention(t *testing.T) {
 	}
 	if run.Tasks[1].State != marshal.HandedIn {
 		t.Fatalf("second task state after building = %s, want handed in", run.Tasks[1].State)
-	}
-}
-
-func TestManualTaskWallTimeoutHidesWorktree(t *testing.T) {
-	ctx, r, s, order := manualTaskWallOrder(t, 2)
-	worktrees := make(chan string, 1)
-	for provider, d := range s.Drivers {
-		worker := d.(manualTestWorker)
-		worker.Run = func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
-			if err := os.WriteFile(filepath.Join(req.Worktree, order.TaskID+".txt"), []byte("unfinished\n"), 0600); err != nil {
-				return nil, err
-			}
-			worktrees <- req.Worktree
-			<-ctx.Done()
-			return nil, ctx.Err()
-		}
-		s.Drivers[provider] = worker
-	}
-	err := buildManualTaskWallOrder(t, ctx, r, s, order)
-	var timeout *ManualBuildTimeoutError
-	if !errors.As(err, &timeout) {
-		t.Fatalf("build timeout = %v", err)
-	}
-	select {
-	case path := <-worktrees:
-		if marshal.ManualSafeguardsOptional {
-			if !timeout.TaskWallCeiling || strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "continue from the unfinished work") {
-				t.Fatalf("task wall timeout message = %q", err)
-			}
-			run, err := s.Snapshot(ctx, order.RunID)
-			if err != nil || run.Tasks[0].KeptWork != path {
-				t.Fatalf("unfinished work was not kept: %+v, %v", run.Tasks, err)
-			}
-		} else if timeout.TaskWallCeiling {
-			t.Fatalf("governed timeout used standalone Manual wording: %v", err)
-		}
-	default:
-		t.Fatal("worker did not edit its worktree before timing out")
 	}
 }

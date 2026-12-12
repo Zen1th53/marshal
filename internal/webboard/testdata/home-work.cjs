@@ -597,26 +597,20 @@ test('The architecture proposal offers to show the review above the empty NOW di
   assert.ok(html.indexOf('id="ar-acts"') < html.indexOf('id="aw-toolbar"'));
 });
 
-test('Settings show resource ceilings, recorded tokens and the session label', () => {
+test('Settings show recorded tokens and the session label, and no budget', () => {
   const p = page('#settings');
   p.renderSettings({
     v: 1, top: { workMode: 'auto' }, ready: { checks: [], defaults: [], sessionLabel: 'AUTO' },
     plan: { tokens: 42 }, settings: { revision: 1, rows: [
-      { key: 'plan-tokens', effective: '1000', value: '1000', units: 'tokens',
-        scope: 'project', source: 'project', applies: 'next run' },
-      { key: 'plan-money', effective: '200', value: '200', units: 'minor currency units',
-        scope: 'project', source: 'project', applies: 'next run' },
-      { key: 'plan-wall-seconds', effective: '60', value: '60', units: 'seconds',
+      { key: 'rework-limit', effective: '2', value: '2', units: 'attempts',
         scope: 'project', source: 'project', applies: 'next run' },
     ] },
   });
   const facts = p.get('set-facts').textContent;
-  assert.match(facts, /Budget usage/);
+  assert.doesNotMatch(facts, /Budget/);
   const rows = p.get('settings-controls').textContent;
-  assert.match(rows, /Tokens per planMost tokens one plan may use\.1000 tokens/);
-  assert.match(rows, /plan-tokens/);
-  assert.match(rows, /Cost per plan[\s\S]*200 minor currency units/);
-  assert.match(rows, /Time per plan[\s\S]*60 seconds/);
+  assert.match(rows, /Rework attempts per task/);
+  assert.doesNotMatch(rows, /Tokens per plan|Cost per plan|Time per plan/);
   assert.match(facts, /Tokens this run42/);
   assert.match(facts, /Session labelAUTO/);
 });
@@ -750,7 +744,7 @@ test('Settings group the keys, name them in words, stage a choice and apply it f
   p.setFrame(f);
   p.renderSettings(f);
   const text = p.get('settings-controls').textContent;
-  for (const heading of ['Work mode and control', 'Providers and workers', 'Review and checks', 'Budgets and limits', 'Advanced'])
+  for (const heading of ['Work mode and control', 'Providers and workers', 'Review and checks', 'Limits', 'Advanced'])
     assert.match(text, new RegExp(heading));
   assert.match(text, /Work modeWho moves a goal/, 'a human label, then its meaning');
   assert.match(text, /work-mode/, 'the raw key stays, small');

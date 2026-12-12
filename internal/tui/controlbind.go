@@ -85,16 +85,12 @@ type ControlAuthority interface {
 	// CurrentPlan reads the plan and its version.
 	CurrentPlan(ctx context.Context) (PlanState, error)
 
-	// --- goal and budget ---
+	// --- goal ---
 
 	// CurrentGoal reads the active goal contract and its revision. It is a
 	// read only: goal lifecycle transitions belong to Process 03, and the
 	// frozen pack records cancellation as a gap for exactly that reason.
 	CurrentGoal(ctx context.Context) (model.GoalContract, error)
-	// BudgetConsumed reads what the governed runtime has recorded against the
-	// current goal revision. Consumption is recorded by the runtime; nothing
-	// here writes it.
-	BudgetConsumed(ctx context.Context, goalID string, revision int64) (model.ConsumedBudget, error)
 	GoalTermination(ctx context.Context, goalID string, revision int64) (model.GoalTermination, error)
 
 	// --- checkpoints ---

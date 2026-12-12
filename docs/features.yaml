@@ -158,8 +158,8 @@ features:
         anchor: '" reviewing"'
         kind: view
     tui:
-      - routeOrCommand: home
-        anchor: 'homeWork(b)'
+      - routeOrCommand: home header
+        anchor: 't.WorkCounts()'
         kind: view
 
   - id: F02
@@ -370,29 +370,6 @@ features:
         anchor: 'What: "providers: harness health"'
         kind: view
 
-  - id: F14
-    status: unknown
-    name: Task and plan wall-time ceilings
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_marshal.go
-      - internal/webboard/page/app.js
-      - internal/marshal/budget.go
-    tests:
-      - internal/marshal.TestBudgetUnknownAndCeilings
-      - internal/marshal.TestBudgetWallTimeBoundary
-      - internal/app.TestHistoricalMarshalBudgetJournalEnforcesTokenAndMoneyLimits
-    docs:
-      - docs/configuration.md
-    web:
-      - routeOrCommand: "#settings"
-        anchor: 'kv(dl, "Budget usage"'
-        kind: view
-    tui:
-      - routeOrCommand: /marshal settings
-        anchor: 'settingscatalog.Apply('
-        kind: control
-
   - id: F15
     status: unknown
     name: Host thermal guard that lowers the workers Marshal starts by itself
@@ -480,7 +457,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: Home → From you
-        anchor: 'v.homeLines("From you", d.Title'
+        anchor: 'v.homeLines("From you", line, cols, "accent", 1)'
         kind: control
 
   - id: F19
@@ -780,27 +757,6 @@ features:
         anchor: 'key("s") + " types a correction"'
         kind: control
 
-  - id: F26
-    status: unknown
-    name: Plan summary inspection and plan approval gate
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_marshal.go
-      - internal/webboard/page/app.js
-      - internal/tui/boardv2_cards_decision.go
-    tests:
-      - internal/webboard.TestActRunsNamedPauseAction
-    docs:
-      - docs/board-and-keys.md
-    web:
-      - routeOrCommand: "#home"
-        anchor: 'plan: "the plan"'
-        kind: control
-    tui:
-      - routeOrCommand: /marshal approve
-        anchor: 'case "approve":'
-        kind: control
-
   - id: F27
     status: unknown
     name: Settings presets (Fast, Balanced, Strict) with diff preview
@@ -987,7 +943,7 @@ features:
 
   - id: TUI-CMD-marshal-status
     status: unknown
-    name: "Alias of /status, which prints Marshal run state, tasks, criteria, budget (including unreported provider cost) and completion report (/marshal status)"
+    name: "Alias of /status, which prints Marshal run state, tasks, criteria and completion report (/marshal status)"
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -1022,26 +978,6 @@ features:
     tui:
       - routeOrCommand: /marshal model
         anchor: 'case "model":'
-        kind: control
-
-  - id: TUI-CMD-marshal-approve
-    status: unknown
-    name: Review exact plan scope and approve eligible work
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_marshal.go
-      - internal/webboard/page/app.js
-    tests:
-      - internal/webboard.TestActRunsNamedPauseAction
-    docs:
-      - docs/board-and-keys.md
-    web:
-      - routeOrCommand: "#home"
-        anchor: 'plan: "the plan"'
-        kind: control
-    tui:
-      - routeOrCommand: /marshal approve
-        anchor: 'case "approve":'
         kind: control
 
   - id: TUI-CMD-marshal-use-plan
@@ -1307,72 +1243,29 @@ features:
         anchor: 'case "/stop":'
         kind: control
 
-  - id: TUI-CMD-models
-    status: unknown
-    name: List available models for the active or specified provider (/models)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/tui/provider_neutral.go
-    tests: []
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /models
-        anchor: 'case "/models":'
-        kind: view
-
   - id: TUI-CMD-model
     status: unknown
-    name: View or select execution model preferences per provider (/model)
+    name: The one model-and-effort choice - lists the models with their efforts and sets both (/model; /models and /effort are aliases; Web rows save both together)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
       - internal/tui/commands_expanded.go
+      - internal/tui/commands_config.go
+      - internal/tui/provider_neutral.go
+      - internal/tui/webboard_settings.go
+      - internal/webboard/page/app.js
     tests: []
     docs:
       - docs/providers.md
-    web: []
+      - docs/board-and-keys.md
+      - docs/configuration.md
+    web:
+      - routeOrCommand: "#settings"
+        anchor: 'function mergeChoiceRows('
+        kind: control
     tui:
       - routeOrCommand: /model
         anchor: 'case "/model":'
-        kind: control
-
-  - id: TUI-CMD-effort
-    status: unknown
-    name: Configure reasoning effort for future runs (/effort)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/tui/commands_expanded.go
-    tests: []
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /effort
-        anchor: 'case "/effort":'
-        kind: control
-
-  - id: TUI-CMD-budget
-    status: unknown
-    name: View or change goal model-call and wall-time limits
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/tui/commands_budget.go
-      - internal/tui/webboard_composer.go
-      - internal/webboard/page/index.html
-    tests:
-      - internal/tui.TestGoalLimitsPreserveOtherDimensionsWhenEdited
-    docs:
-      - docs/board-and-keys.md
-    web:
-      - routeOrCommand: "#home"
-        anchor: 'id="say-text"'
-        kind: control
-    tui:
-      - routeOrCommand: /budget
-        anchor: 'case "/budget":'
         kind: control
 
   - id: TUI-CMD-view
@@ -1527,7 +1420,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: Home → From you
-        anchor: 'v.homeLines("From you", d.Title'
+        anchor: 'v.homeLines("From you", line, cols, "accent", 1)'
         kind: control
 
   - id: TUI-CMD-claims-evidence
@@ -1640,7 +1533,7 @@ features:
 
   - id: TUI-CMD-providers-harness
     status: unknown
-    name: Probe and select provider harnesses (/provider, /providers, /harness)
+    name: Probe and select provider harnesses; a provider check on request is typed and advanced (/provider check, /providers check, /harness), since MARSHAL checks a provider by itself the first time a plan uses it
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
@@ -1649,10 +1542,15 @@ features:
     tests: []
     docs:
       - docs/providers.md
+      - docs/getting-started.md
+      - docs/troubleshooting.md
     web: []
     tui:
       - routeOrCommand: /providers
         anchor: 'case "/provider", "/providers":'
+        kind: control
+      - routeOrCommand: /providers check
+        anchor: '/provider [status|use <name>|check <name> [model]|config <name>]'
         kind: control
       - routeOrCommand: /harness
         anchor: 'case "/harness":'
@@ -1791,7 +1689,7 @@ features:
   # ---- TUI key bindings and action palette -----------------------------------
   - id: TUI-KEY-home-core
     status: unknown
-    name: Board home primary keys (Enter chat, y safe action, w Web Board, s say, q quit, a architecture)
+    name: Board home keys (Enter chat or From-you yes, w Web Board, s say, Ctrl+X stop, q quit; y safe action named under From you; everything else from Ctrl+K)
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
@@ -1805,6 +1703,9 @@ features:
       - routeOrCommand: "#home"
         anchor: 'id="you-pill"'
         kind: control
+      - routeOrCommand: "#home"
+        anchor: 'data-manual-hint="Write a message or give a step.'
+        kind: view
     tui:
       - routeOrCommand: Enter
         anchor: 'w.openChatFromBoard(ctx)'
@@ -1820,6 +1721,15 @@ features:
         kind: control
       - routeOrCommand: q
         anchor: 'w.requestQuitKey(ctx, event)'
+        kind: control
+      - routeOrCommand: key line (Enter w s Ctrl+X q, ^K more)
+        anchor: 'func (v boardVisual) homeKeyRow('
+        kind: view
+      - routeOrCommand: Home in Manual
+        anchor: 'Say “Plan it.” or “Build order-12.”'
+        kind: view
+      - routeOrCommand: r i c o a 2 3 4 7 8 b h (stray on Home, reached from Ctrl+K)
+        anchor: 'func homeStrayRune('
         kind: control
 
   - id: TUI-KEY-first-run-prompts
@@ -1920,7 +1830,7 @@ features:
   # ---- TUI home screen rendering ---------------------------------------------
   - id: TUI-HOME-minimal-screen
     status: unknown
-    name: Terminal Board home header, Now, From you, Web status, key bar, footer and dock strip
+    name: Terminal Board home (header with the Marshal's limits, rule, Now, From you, one key line on the second-last row, status row and dock strip)
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
@@ -1937,14 +1847,17 @@ features:
         anchor: 'function renderHome(f)'
         kind: view
     tui:
-      - routeOrCommand: a (open Web Board Architecture)
+      - routeOrCommand: Ctrl+K architecture (open Web Board Architecture)
         anchor: 'w.openArchitectureGate(d.gate)'
         kind: control
       - routeOrCommand: F11 then y
         anchor: 'F11 to the Board, then '
         kind: view
-      - routeOrCommand: F11 then r
-        anchor: 'F11 to the Board, then r for Run'
+      - routeOrCommand: F11 then Ctrl+K
+        anchor: 'F11 to the Board, then ^K for more'
+        kind: view
+      - routeOrCommand: header
+        anchor: 'func (v boardVisual) homeScreenHeader('
         kind: view
       - routeOrCommand: y (retry delivery)
         anchor: 'w.actOnPause(ctx, z)'
@@ -1958,7 +1871,7 @@ features:
 
   - id: TUI-HOME-operational-projection
     status: unknown
-    name: Terminal Home and Run view projection of tasks, lanes, quota, Activity, steps, chat health and readiness
+    name: Terminal Run, Inbox and Readiness pages (from Ctrl+K) and the Home header's limits; tasks, lanes, quota, Activity, steps, chat health and readiness are not rows of Home
     editions: [default, governed]
     sources:
       - internal/tui/board_run_view.go
@@ -2056,7 +1969,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: Home → From you
-        anchor: 'v.homeLines("From you", d.Title'
+        anchor: 'v.homeLines("From you", line, cols, "accent", 1)'
         kind: control
 
   - id: TUI-CARD-unreachable-inspector
@@ -2289,10 +2202,12 @@ features:
       - internal/marshal/review_policy.go
       - internal/settingscatalog/catalog.go
       - internal/app/marshal_lifecycle.go
+      - internal/store/settings_audit.go
     tests:
       - internal/app.TestHandInRequiresIndependentCrossReview
       - internal/marshal.TestCrossReviewNeedsAReviewerNotAnotherProvider
-    docs: []
+    docs:
+      - docs/configuration.md#settings-reference
     web:
       - routeOrCommand: "#team"
         anchor: 'f.ready.defaults.forEach(function (d) { kv(dl, cap(d.name), d.value); });'
@@ -2397,6 +2312,9 @@ features:
       - docs/board-and-keys.md#manual-planning-controls
     web:
       - routeOrCommand: "#home"
+        anchor: 'id="say-text"'
+        kind: control
+      - routeOrCommand: "#work"
         anchor: 'Draft requirements and design'
         kind: control
     tui:
@@ -2507,6 +2425,9 @@ features:
       - docs/board-and-keys.md#manual-planning-controls
     web:
       - routeOrCommand: "#home"
+        anchor: 'id="say-text"'
+        kind: control
+      - routeOrCommand: "#work"
         anchor: '"manual/architecture": "Open architecture review"'
         kind: control
     tui:
@@ -2538,6 +2459,9 @@ features:
       - docs/board-and-keys.md#manual-planning-controls
     web:
       - routeOrCommand: "#home"
+        anchor: 'id="say-text"'
+        kind: control
+      - routeOrCommand: "#work"
         anchor: 'Prepare tasks'
         kind: control
     tui:
@@ -2588,9 +2512,12 @@ features:
       - docs/how-it-works.md#manual-planning
     web:
       - routeOrCommand: "#home"
+        anchor: 'id="say-text"'
+        kind: control
+      - routeOrCommand: "#work"
         anchor: '"manual/close": "Deliver run"'
         kind: control
-      - routeOrCommand: "#home"
+      - routeOrCommand: "#work"
         anchor: '"manual/build": "Build " + task + buildWorker'
         kind: control
     tui:
@@ -2779,7 +2706,8 @@ features:
       - internal/settingscatalog.TestProviderAndRuntimeLimitRowsExposeEffectiveValues
       - internal/app.TestProviderDisableAppliesToNextAdmission
       - internal/app.TestGovernedProviderDisableRefusesWithoutFailover
-    docs: []
+    docs:
+      - docs/configuration.md#settings-reference
     web:
       - routeOrCommand: "#settings"
         anchor: 'var settings = f.settings'
@@ -2804,7 +2732,8 @@ features:
     tests:
       - internal/app.TestExtremeWorkerStallClassifiesAsProviderFailure
       - internal/app.TestStallOffRetainsSignals
-    docs: []
+    docs:
+      - docs/configuration.md#settings-reference
     web:
       - routeOrCommand: "#settings"
         anchor: 'var settings = f.settings'
@@ -2812,107 +2741,6 @@ features:
     tui:
       - routeOrCommand: /marshal settings worker-stall-minutes
         anchor: 'func (w *Workspace) marshalSettings('
-        kind: control
-
-  - id: setting-budget-tokens
-    status: unknown
-    name: Project settings task-tokens and plan-tokens
-    editions: [default, governed]
-    sources:
-      - internal/settingscatalog/catalog.go
-      - internal/settingscatalog/catalog_extreme.go
-      - internal/tui/commands_marshal.go
-      - internal/webboard/page/app.js
-      - internal/marshal/budget.go
-      - internal/tui/settings_view.go
-    tests:
-      - internal/marshal.TestBudgetUnknownAndCeilings
-    docs: []
-    web:
-      - routeOrCommand: "#settings"
-        anchor: 'kv(dl, "Tokens this run"'
-        kind: view
-    tui:
-      - routeOrCommand: /marshal settings task-tokens
-        anchor: 'settingscatalog.Apply('
-        kind: control
-      - routeOrCommand: /marshal settings plan-tokens
-        anchor: 'settingscatalog.Apply('
-        kind: control
-
-  - id: setting-budget-money
-    status: unknown
-    name: Project settings task-money and plan-money
-    editions: [default, governed]
-    sources:
-      - internal/webboard/page/app.js
-      - internal/settingscatalog/catalog.go
-      - internal/settingscatalog/catalog_extreme.go
-      - internal/tui/commands_marshal.go
-      - internal/marshal/budget.go
-      - internal/tui/settings_view.go
-    tests:
-      - internal/marshal.TestBudgetUnknownAndCeilings
-    docs: []
-    web:
-      - routeOrCommand: "#settings"
-        anchor: 'var settings = f.settings'
-        kind: view
-    tui:
-      - routeOrCommand: /marshal settings task-money
-        anchor: 'settingscatalog.Apply('
-        kind: control
-      - routeOrCommand: /marshal settings plan-money
-        anchor: 'settingscatalog.Apply('
-        kind: control
-
-  - id: setting-budget-wall-time
-    status: unknown
-    name: Project settings task-wall-seconds and plan-wall-seconds
-    editions: [default, governed]
-    sources:
-      - internal/webboard/page/app.js
-      - internal/settingscatalog/catalog.go
-      - internal/settingscatalog/catalog_extreme.go
-      - internal/tui/commands_marshal.go
-      - internal/marshal/budget.go
-      - internal/tui/settings_view.go
-    tests:
-      - internal/marshal.TestBudgetWallTimeBoundary
-    docs: []
-    web:
-      - routeOrCommand: "#settings"
-        anchor: 'var settings = f.settings'
-        kind: view
-    tui:
-      - routeOrCommand: /marshal settings task-wall-seconds
-        anchor: 'settingscatalog.Apply('
-        kind: control
-      - routeOrCommand: /marshal settings plan-wall-seconds
-        anchor: 'settingscatalog.Apply('
-        kind: control
-
-  - id: goal-budget-limits
-    status: unknown
-    name: Revision-bound goal model-call and wall-time limits
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_budget.go
-      - internal/tui/webboard_composer.go
-      - internal/webboard/page/index.html
-      - internal/budget/dispatch.go
-    tests:
-      - internal/tui.TestGoalLimitsPreserveOtherDimensionsWhenEdited
-      - internal/budget.TestVerificationReserveProtectsProcess06Calls
-    docs:
-      - docs/board-and-keys.md
-    web:
-      - routeOrCommand: "#home"
-        anchor: 'id="say-text"'
-        kind: control
-    tui:
-      - routeOrCommand: /budget set
-        anchor: 'func (h *CommandHandler) handleGoalLimits('
         kind: control
 
   - id: thermal-guard
@@ -2965,35 +2793,33 @@ features:
 
   - id: owner-plan-gate
     status: unknown
-    name: Owner plan approval gate (governed edition)
-    editions: [governed]
+    name: Plan approval on the one From-you card, bound to the exact plan revision shown, on Web and terminal, with /marshal approve as the typed alias (governed edition); the default edition approves the plan itself and shows nothing
+    editions: [default, governed]
     sources:
+      - internal/tui/boardv2_cards_decision.go
+      - internal/tui/boardv2_cards_keys.go
+      - internal/tui/webboard_decisions.go
       - internal/tui/board_gates.go
       - internal/tui/board_gates_default.go
-    tests:
-      - internal/tui.TestOwnerGateRepliesReachTheChatExactly
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /marshal approve
-        anchor: 'const gateReplyPlan = "approve the plan"'
-        kind: control
-
-  - id: marshal-self-approves-plan
-    status: unknown
-    name: The Marshal approves the plan itself (default edition)
-    editions: [default]
-    sources:
-      - internal/tui/board_gates.go
       - internal/tui/board_gates_extreme.go
+      - internal/tui/commands_marshal.go
+      - internal/webboard/page/app.js
     tests:
+      - internal/tui.TestDecisionCardPlanApproval
+      - internal/tui.TestPlanApproveBindsShownRevision
+      - internal/tui.TestOwnerGateShowsDraftedPlanAwaitingApproval
+      - internal/tui.TestOwnerGateRepliesReachTheChatExactly
       - internal/tui.TestNoOwnerPlanGateInShippedBuild
-    docs: []
-    web: []
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function fromYouCard(d)'
+        kind: control
     tui:
-      - routeOrCommand: activity note
-        anchor: 'The Marshal approved the plan itself. Press 7 to see it.'
-        kind: view
+      - routeOrCommand: Home → From you; /marshal approve
+        anchor: 'func (w *Workspace) planDecision('
+        kind: control
 
   - id: architecture-owner-accept
     status: unknown
@@ -3087,10 +2913,10 @@ features:
         anchor: 'id="aw-access-legend"'
         kind: view
     tui:
-      - routeOrCommand: Home o (the waiting card; o or Enter opens Web Board Architecture)
+      - routeOrCommand: Ctrl+K decide (the waiting card; Enter opens Web Board Architecture)
         anchor: 'w.homeDecideKey()'
         kind: control
-      - routeOrCommand: Home a (open Web Board Architecture)
+      - routeOrCommand: Ctrl+K architecture (open Web Board Architecture)
         anchor: 'w.openArchitectureGate(d.gate)'
         kind: control
       - routeOrCommand: /marshal architecture
@@ -3199,10 +3025,12 @@ features:
       - internal/app/design_review.go
       - internal/marshal/review_policy.go
       - internal/settingscatalog/catalog.go
+      - internal/store/settings_audit.go
     tests:
       - internal/app.TestRuntimeDesignReviewerFreshHostLaunch
       - internal/app.TestDesignReviewReceiptBoundToDraft
-    docs: []
+    docs:
+      - docs/configuration.md#settings-reference
     web:
       - routeOrCommand: "#settings"
         anchor: 'var settings = f.settings'
@@ -3224,11 +3052,13 @@ features:
       - internal/tui/settings_view.go
       - internal/marshal/review_policy.go
       - internal/settingscatalog/catalog.go
+      - internal/store/settings_audit.go
     tests:
       - internal/app.TestHandInThatUsesAnUndeclaredPartIsReturned
       - internal/app.TestConformanceWarnKeepsFindings
       - internal/app.TestArchitectureObligationSurvivesOptionalReviewOff
-    docs: []
+    docs:
+      - docs/configuration.md#settings-reference
     web:
       - routeOrCommand: "#settings"
         anchor: 'var settings = f.settings'
@@ -3356,7 +3186,8 @@ features:
       - internal/app/model_flex_default.go
     tests:
       - internal/app.TestFlexibleModelsChoosesAnotherVerifiedModel
-    docs: []
+    docs:
+      - docs/providers.md
     web: []
     tui: []
 
@@ -3479,7 +3310,7 @@ features:
 
   - id: goal-and-fresh-session-safety
     status: unknown
-    name: Owner decisions for the goal wall-time and automatic retry limits
+    name: Owner decisions for the automatic retry limit
     editions: [default]
     sources:
       - internal/tui/commands_marshal.go
@@ -3489,16 +3320,12 @@ features:
       - internal/settingscatalog/catalog_extreme.go
     tests:
       - internal/app.TestSafetyPausesBeforeThirdAutomaticRetry
-      - internal/app.TestSafetyWallTimePausesWithoutStoppingWorker
     docs: []
     web:
       - routeOrCommand: "#home"
         anchor: 'setText("card-title", p.title);'
         kind: control
     tui:
-      - routeOrCommand: /marshal settings goal-wall-time-seconds
-        anchor: '"goal-wall-time-seconds"'
-        kind: control
       - routeOrCommand: /marshal settings fresh-session-retry-limit
         anchor: '"fresh-session-retry-limit"'
         kind: control
@@ -3726,7 +3553,8 @@ features:
     editions: [default, governed]
     sources:
       - internal/tui/crash_reports.go
-      - internal/tui/board_home.go
+      - internal/tui/boardv2_cards_decision.go
+      - internal/tui/boardv2_cards_keys.go
       - internal/tui/webboard_team.go
       - internal/webboard/page/app.js
       - internal/cli/crash_reports.go
@@ -3740,14 +3568,20 @@ features:
       - internal/cli.TestCrashReportQuestionAlwaysIsSavedAndSent
       - internal/tui.TestCrashAskAnswers
       - internal/tui.TestCrashReportsSettingAndWebChoice
+      - internal/tui.TestCrashQuestionIsAFromYouCard
+      - internal/tui.TestCrashCardAnswerNever
     docs:
       - docs/telemetry.md#automatic-crash-reports
+      - docs/bug-reports.md#automatic-crash-reports
     web:
       - routeOrCommand: "#team"
         anchor: 'c.op === "team/crash-reports.choose"'
         kind: control
+      - routeOrCommand: "#home"
+        anchor: 'function fromYouCard(d)'
+        kind: control
     tui:
-      - routeOrCommand: y / t / n on the crash report question; /marshal settings crash-reports
+      - routeOrCommand: Home → From you (Always send / Never send); /marshal settings crash-reports
         anchor: 'func (w *Workspace) chooseCrashReports('
         kind: control
 
@@ -4332,18 +4166,6 @@ features:
     web: []
     tui: []
 
-  - id: L09
-    status: unknown
-    name: Unify goal revision budget and run settings budget units and authorities (SET-G9)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_budget.go
-      - internal/marshal/budget.go
-    tests: []
-    docs: []
-    web: []
-    tui: []
-
   - id: settings-catalogue-and-history
     status: unknown
     name: Scoped settings, effective sources, edition policies and committed actor history
@@ -4500,7 +4322,7 @@ features:
     tests:
       - internal/tui.TestChangeKeepActionUsesDecisionID
       - internal/tui.TestRequirementsEditVersioned
-      - internal/tui.TestPlanApproveRequiresViewedCurrentDigest
+      - internal/tui.TestPlanApproveBindsShownRevision
       - internal/tui.TestDecisionAuthorityAndRevisionMatrix
       - internal/tui.TestLegacyKeysAreRefused
       - internal/webboard.TestDecisionRendersAllAvailableActions
@@ -4575,15 +4397,6 @@ pending:
     missing: web
     source: internal/tui/commands.go
   - id: TUI-CMD-cancel
-    missing: web
-    source: internal/tui/commands.go
-  - id: TUI-CMD-models
-    missing: web
-    source: internal/tui/commands.go
-  - id: TUI-CMD-model
-    missing: web
-    source: internal/tui/commands.go
-  - id: TUI-CMD-effort
     missing: web
     source: internal/tui/commands.go
   - id: TUI-CMD-view
@@ -4757,16 +4570,6 @@ pending:
     missing: both
     source: internal/marshal/domain.go
     pendingScopeDecision: true
-  - id: L09
-    missing: both
-    source: internal/tui/commands_budget.go
-    pendingScopeDecision: true
-  - id: owner-plan-gate
-    missing: web
-    source: internal/tui/board_gates.go
-  - id: marshal-self-approves-plan
-    missing: web
-    source: internal/tui/board_gates.go
   - id: egress-enforcement-refusal
     missing: web
     source: internal/tui/commands_egress.go
@@ -4816,6 +4619,10 @@ later:
     decision: "Merged (H5a): the global worker cap is the one row setting-global-cap; its sources and tests moved there."
   - id: F13
     decision: "Merged (H5a): the failover order is the one row setting-failover-order; its sources and tests moved there."
+  - id: TUI-CMD-models
+    decision: "Merged (H5b): /models is an alias of /model list; the model and its effort are one choice, held by TUI-CMD-model; its source and docs moved there."
+  - id: TUI-CMD-effort
+    decision: "Merged (H5b): /effort is an alias of /model effort; the model and its effort are one choice, held by TUI-CMD-model; its sources moved there."
   - id: TUI-CMD-marshal-settings
     decision: "Merged (H5a): /marshal settings is the one settings command, held by settings-catalogue-and-history; its sources, tests and docs moved there."
   - id: TUI-CARD-decision-architecture
@@ -4826,6 +4633,20 @@ later:
     decision: "Merged (H8) into architecture-owner-accept: the diagram pointer controls are part of reading the architecture before Accept. Its sources, tests, docs and Web anchors moved there."
   - id: TUI-CMD-pause
     decision: "Merged (H1) into TUI-CMD-stop-all. The old command is an alias for Stop."
+  - id: goal-budget-limits
+    decision: "Removed (T6): Marshal has no budget. Goal limits on tokens, money and wall time, the 8-hour per-goal wall-time pause and the /budget command are gone. A stored limit is ignored on load."
+  - id: TUI-CMD-budget
+    decision: "Removed (T6): /budget is gone from the commands, help and completion, and from the Web composer."
+  - id: setting-budget-tokens
+    decision: "Removed (T6): task-tokens and plan-tokens are not settings. A stored value is ignored on load."
+  - id: setting-budget-money
+    decision: "Removed (T6): task-money and plan-money are not settings. A stored value is ignored on load."
+  - id: setting-budget-wall-time
+    decision: "Removed (T6): task-wall-seconds and plan-wall-seconds are not settings. A stored value is ignored on load."
+  - id: F14
+    decision: "Removed (T6): the task and plan wall-time ceilings and the Web Budget usage line are gone. Marshal has no budget."
+  - id: L09
+    decision: "Removed (T6): there is no goal or run budget to unify. Marshal has no budget."
   - id: TUI-CMD-marshal-stop
     decision: "Merged (H1) into TUI-CMD-stop-all. The old command is an alias for Stop."
   - id: TUI-CMD-marshal-resume
@@ -4838,3 +4659,9 @@ later:
     decision: "Merged (H9b) into web-memory-tab: bare /memory opens the Memory view; the list, search, provenance, peers and inject subcommands stay. Its sources and tests moved there."
   - id: TUI-CMD-notify
     decision: "Merged (H9b) into notify: /notify is an alias that writes the notifications setting through the same path as /marshal settings notifications. It is no longer listed in help or completion."
+  - id: F26
+    decision: "Merged (H3b) into owner-plan-gate: the plan approval is one From-you card on Web and terminal, bound to the exact plan revision shown. Its sources and tests moved there."
+  - id: TUI-CMD-marshal-approve
+    decision: "Merged (H3b) into owner-plan-gate: /marshal approve stays as the typed alias of the plan card's Approve; the card carries the shown plan snapshot into the approval."
+  - id: marshal-self-approves-plan
+    decision: "Merged (H3b) into owner-plan-gate: the default edition approves the plan by itself and shows nothing; the Activity line about it is gone."

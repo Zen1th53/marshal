@@ -317,20 +317,6 @@ func (a *runtimeControlAuthority) CurrentGoal(ctx context.Context) (model.GoalCo
 	return a.queryReads().ActiveGoal(ctx, control.ActiveGoal{SessionID: a.sessionID})
 }
 
-func (a *runtimeControlAuthority) BudgetConsumed(ctx context.Context, goalID string, revision int64) (model.ConsumedBudget, error) {
-	if a.store == nil {
-		return model.ConsumedBudget{}, errors.New("no store is attached")
-	}
-	consumed, err := a.queryReads().Budget(ctx, control.Budget{SessionID: a.sessionID, GoalID: goalID, Revision: revision})
-	if err != nil {
-		return model.ConsumedBudget{}, err
-	}
-	if consumed == nil {
-		return model.ConsumedBudget{}, errors.New("no budget consumption is recorded yet")
-	}
-	return *consumed, nil
-}
-
 func (a *runtimeControlAuthority) GoalTermination(ctx context.Context, goalID string, revision int64) (model.GoalTermination, error) {
 	if a.store == nil {
 		return model.GoalTermination{}, errors.New("no store is attached")

@@ -33,7 +33,7 @@ Board buttons and one-use Board links under `marshal serve` need a local secret.
 A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; press **Confirm all** on the Web Board, or `y` on the Board (one press confirms them all; on the open card, `Enter` does the same). To change an answer, type a correction: **Type a correction** on the Web Board, or `s` on the Board.
 
 1. **Clarification**: The model acting as the **Marshal** analyzes your repository structure, asks clarifying questions if requirements are ambiguous, and aligns on technical constraints.
-2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`). Press `o` for the card, then `o` or Enter to open the Web Board's **Architecture** page, where you can review, comment and accept. The terminal card has no other key; it shows the review link as text when available. In default Auto, planning and integration can proceed during review. Delivery requires your acceptance. When you accept, Activity says "Architecture accepted · continuing" and the run goes on by itself.
+2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`). Press **Ctrl+K**, then `decide`, for the card, then Enter to open the Web Board's **Architecture** page, where you can review, comment and accept. The terminal card has no other key; it shows the review link as text when available. In default Auto, planning and integration can proceed during review. Delivery requires your acceptance. When you accept, Activity says "Architecture accepted · continuing" and the run goes on by itself.
 3. **Task Decomposition**: The Marshal breaks the architecture down into small, discrete tasks. Each task specifies:
    - Target files or directories.
    - Assigned worker provider.
@@ -51,12 +51,16 @@ that refer to it.
 
 Choose Manual on Home (on a new project, `m` or `M` on the terminal Board; **Manual** on the Web Board) or set `/marshal settings work-mode manual` before beginning a goal. Marshal stops after each action and waits for your next command.
 
-| Owner action | Terminal Board | Web Board |
+Use **Tell the Marshal** on Web Home to give Manual steps. The Manual button
+row is available on other Web pages. Home has a separate **Save goal** form for
+the first goal.
+
+| Owner action | Terminal Board | Web Board buttons |
 | --- | --- | --- |
 | Save the goal, or change the saved one | `/goal <sentence>` | **Save goal** for the first goal; to change a saved one, type `/goal <sentence>` in **Tell the Marshal** |
 | Save requirements and design | `/marshal plan [<goal>]` | **Draft requirements and design** |
 | Open a review in the Web Board's Architecture section | `/marshal architecture [<goal>]` | **Open architecture review** |
-| Create the task graph | `/marshal tasks` | **Generate tasks** |
+| Create the task graph | `/marshal tasks` | **Prepare tasks** |
 | Import a published task graph | `/marshal tasks import` | **Import published tasks** |
 | Record plan approval or bind an existing approved plan | `/marshal approve` or `/marshal use-plan` | **Approve plan** or **Bind approved plan** |
 | Build and collect a hand-in | `/marshal build <task>` | **Build** |
@@ -66,9 +70,9 @@ Choose Manual on Home (on a new project, `m` or `M` on the terminal Board; **Man
 | Send a hand-in back with a reason | `/marshal return <task> <reason>` | **Return <task> for rework** in the terminal action palette |
 | Deliver the integrated result | `/marshal close` | **Deliver run** |
 
-**Say it in the chat.** In Manual, every button above (the Web Board's whole
-Manual button row) also works as a short plain sentence in **Tell the Marshal**
-on the Web Board and in the terminal chat:
+**Say it in the chat.** In Manual, **Tell the Marshal** on Web Home and the
+terminal chat both take short sentences for these steps. Home shows “Plan it.”
+and “Build order-12.” as examples.
 
 | Say | Does | Button |
 | --- | --- | --- |
@@ -151,8 +155,7 @@ A build may take 60 minutes; change it with
 `MARSHAL_ROLE_TURN_TIMEOUT` applies when it is set). While a build runs, its
 line shows the time so far and the limit, for example `12m of 1h00m`. Reviews,
 merges and checks keep the role-turn limit (15 minutes,
-`MARSHAL_ROLE_TURN_TIMEOUT`). A shorter remaining build wall-time budget takes
-precedence, and stopped or timed-out builds count toward that budget. When a
+`MARSHAL_ROLE_TURN_TIMEOUT`). When a
 build reaches its limit, Marshal says so in one sentence that names the task,
 the limit and the folder where its unfinished work is kept; building the task
 again continues in that same worktree, and the worker is told to continue that
@@ -337,7 +340,7 @@ Board’s Manual approval control.
 ## 2. Workers (Dispatching Phase)
 
 Once approved, eligible tasks run in parallel within the global and per-provider worker
-[limits](configuration.md#concurrency). Dependencies and overlapping file scopes can make tasks wait. Tasks that edit the same file run one after another: Marshal holds the second task until the first has merged, then builds it on top of that work. In Manual you choose the order: the tasks of one run build at the same time, each in its own worktree and lane, up to your worker limits, even when their file lists overlap; no other task holds a merge back, not even one that is building. While a task builds, merging, dropping, reassigning or editing another task runs at once; a command that needs the building task itself says so and can be retried after the build finishes. A task merged later is checked against the work merged before it, and a conflict sends it back for rework. In Auto, a worker slot is freed at hand-in, so an eligible queued task can start while the previous hand-in is being reviewed; worker caps still apply.
+[limits](configuration.md#concurrency). Dependencies and overlapping file scopes can make tasks wait. Tasks that edit the same file run one after another: Marshal holds the second task until the first has merged, then builds it on top of that work. In Manual you choose the order: the tasks of one run build at the same time, each in its own worktree and lane, up to your worker limits, even when their file lists overlap; no other task holds a merge back, not even one that is building. While a task builds, merging, dropping, reassigning or editing another task runs at once; a command that needs the building task itself says so and can be retried after the build finishes. A task merged later is merged three-way onto the current integration head: a file both changed is no reason to refuse while Git merges the two changes cleanly, and the merged result must then build in both editions (`go build ./...` and `go build -tags governed ./...`) before it merges, with one Activity line saying so. Only a real Git conflict, which names the conflicting files, or a merged result that fails a build sends it back for rework; a build that could not run (no Go tool, a module that could not be fetched, a timeout) also stops the merge, in its own words, and a head that does not build never lets a failing result through. A project without a `go.mod` has no edition build to run. In Auto, a worker slot is freed at hand-in, so an eligible queued task can start while the previous hand-in is being reviewed; worker caps still apply.
 
 - **Git Worktree Isolation**: Each task executes in its own dedicated Git worktree on a unique task branch. This ensures agents never conflict or overwrite each other's work while running in parallel.
 - **Scope Enforcement**: Workers are assigned specific files or directories and tasked with fulfilling the acceptance criteria.

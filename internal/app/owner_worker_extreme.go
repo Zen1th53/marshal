@@ -36,6 +36,15 @@ func (s *MarshalService) workerCannotRun(ctx context.Context, worker, model stri
 	if signedOut {
 		return "is not signed in (" + workerSigninInstruction(worker) + ")"
 	}
+	return s.workerLimitReason(worker, model, now)
+}
+
+// workerLimitReason is the limit part of workerCannotRun: why worker is out
+// of limit for a task that runs on model now ("" when it has limit left). It
+// is the one predicate dispatch admission and the first-use provider check
+// both ask, so a check never calls a provider the admission would refuse.
+func (s *MarshalService) workerLimitReason(worker, model string, now time.Time) string {
+	s.runtime.switchCodexHomeForDispatch(worker, model, now)
 	placed := false
 	if model != "" && s.ModelQuotaLeft != nil {
 		left, known, scoped := s.ModelQuotaLeft(worker, model)

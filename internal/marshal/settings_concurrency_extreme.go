@@ -25,15 +25,13 @@ func (r *Run) RefreshManualBuildSettings(current Settings) bool {
 	}
 	limits := r.Settings.ProviderLimits
 	limits.Claude, limits.Codex, limits.Agy = current.ProviderLimits.Claude, current.ProviderLimits.Codex, current.ProviderLimits.Agy
-	wall := current.Budget.WallTime.Task
 	if limits == r.Settings.ProviderLimits && current.GlobalCap == r.Settings.GlobalCap &&
-		current.ManualBuildMinutes == r.Settings.ManualBuildMinutes && wall == r.Settings.Budget.WallTime.Task {
+		current.ManualBuildMinutes == r.Settings.ManualBuildMinutes {
 		return false
 	}
 	r.Settings.ProviderLimits = limits
 	r.Settings.GlobalCap = current.GlobalCap
 	r.Settings.ManualBuildMinutes = current.ManualBuildMinutes
-	r.Settings.Budget.WallTime.Task = wall
 	return true
 }
 

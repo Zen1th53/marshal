@@ -2,6 +2,7 @@
 package settingscatalog
 
 import (
+	"errors"
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"reflect"
@@ -22,9 +23,15 @@ type Descriptor struct {
 	LockReason   string            `json:"lockReason"`
 	LockedValues map[string]string `json:"lockedValues,omitempty"`
 	Confirm      bool              `json:"confirm"`
-	Help         string            `json:"help"`
-	get          func(marshal.Settings) string
-	set          func(*marshal.Settings, string) error
+	// Advanced rows are quiet: the defaults suit most projects, so they are
+	// listed apart from the everyday choices.
+	Advanced bool `json:"advanced,omitempty"`
+	// OwnerOnly rows weaken a check when changed; only the owner may change
+	// them, never the Marshal or a worker.
+	OwnerOnly bool   `json:"ownerOnly,omitempty"`
+	Help      string `json:"help"`
+	get       func(marshal.Settings) string
+	set       func(*marshal.Settings, string) error
 }
 
 func field[T ~string | ~int | ~int64](key, kind, units string, values []string, ptr func(*marshal.Settings) *T) Descriptor {
@@ -192,12 +199,6 @@ func Catalogue() []Descriptor {
 		providerEnabledField("claude"),
 		providerEnabledField("agy"),
 		providerEnabledField("opencode"),
-		field("task-tokens", "integer", "tokens", nil, func(s *marshal.Settings) *int64 { return &s.Budget.Tokens.Task }),
-		field("plan-tokens", "integer", "tokens", nil, func(s *marshal.Settings) *int64 { return &s.Budget.Tokens.Plan }),
-		field("task-money", "integer", "minor currency units", nil, func(s *marshal.Settings) *int64 { return &s.Budget.Money.Task }),
-		field("plan-money", "integer", "minor currency units", nil, func(s *marshal.Settings) *int64 { return &s.Budget.Money.Plan }),
-		field("task-wall-seconds", "integer", "seconds", nil, func(s *marshal.Settings) *int64 { return &s.Budget.WallTime.Task }),
-		field("plan-wall-seconds", "integer", "seconds", nil, func(s *marshal.Settings) *int64 { return &s.Budget.WallTime.Plan }),
 	}
 	rows = append(rows, marshalChatFields()...)
 	rows = append(rows, editionRows()...)
@@ -210,15 +211,48 @@ func Catalogue() []Descriptor {
 		if rows[i].Key == "control" {
 			rows[i].Default = string(marshal.DefaultSettings().EffectiveControl())
 		}
-		if strings.HasPrefix(rows[i].Key, "task-") || strings.HasPrefix(rows[i].Key, "plan-") {
-			rows[i].Help += " Zero leaves this ceiling unlimited."
-		}
 		if rows[i].Key == "rework-limit" {
 			rows[i].Help += " Zero allows no rework attempts."
 		}
 		configureEditionDescriptor(&rows[i])
+		rows[i].OwnerOnly = OwnerOnlyKey(rows[i].Key)
+		rows[i].Advanced = AdvancedKey(rows[i].Key)
 	}
 	return rows
+}
+
+// ErrOwnerOnly is returned when anything but the owner changes a setting that
+// weakens a check.
+var ErrOwnerOnly = errors.New("only the owner can change a setting that weakens a check")
+
+// OwnerOnlyKey reports whether key is a switch that weakens a check
+// (design-review, architecture-conformance, cross-review). The defaults stay
+// on, enforce and required.
+func OwnerOnlyKey(key string) bool {
+	switch Canonical(key) {
+	case "design-review", "architecture-conformance", "cross-review":
+		return true
+	}
+	return false
+}
+
+// AdvancedKey reports whether key is an Advanced row: the stall window, the
+// provider limits, the global cap, the failover order and provider enablement
+// (default on), with the timing and recovery rows the Web Board already kept
+// under Advanced. The providers are named: a suffix match would sweep in
+// rework-limit and the retry limits.
+func AdvancedKey(key string) bool {
+	switch Canonical(key) {
+	case "worker-stall-minutes", "global-cap", "failover-order":
+		return true
+	case "manual-build-minutes", WorkerTestCommandKey, "infra-retry-limit", "infra-failover-streak",
+		"infra-cooldown-seconds", "verification-timeout-seconds", "fresh-session-retry-limit":
+		return true
+	case "codex-limit", "claude-limit", "agy-limit", "opencode-limit",
+		"codex-enabled", "claude-enabled", "agy-enabled", "opencode-enabled":
+		return true
+	}
+	return false
 }
 
 func Canonical(key string) string {
@@ -360,6 +394,8 @@ type Row struct {
 	Help         string `json:"help"`
 	Units        string `json:"units"`
 	Scope        string `json:"scope"`
+	Advanced     bool   `json:"advanced,omitempty"`
+	OwnerOnly    bool   `json:"ownerOnly,omitempty"`
 }
 
 func isReviewPolicyKey(key string) bool {
@@ -393,7 +429,7 @@ func Rows(s marshal.Settings, revision int64) []Row {
 			raw = marshal.DisplayWorkerTestCommand(raw)
 			effective = marshal.DisplayWorkerTestCommand(effective)
 		}
-		out = append(out, Row{Key: d.Key, Value: raw, Effective: effective, Next: effective, Applies: d.Applies, LockedReason: d.LockReason, Source: source, Help: d.Help, Units: d.Units, Scope: d.Scope})
+		out = append(out, Row{Key: d.Key, Value: raw, Effective: effective, Next: effective, Applies: d.Applies, LockedReason: d.LockReason, Source: source, Help: d.Help, Units: d.Units, Scope: d.Scope, Advanced: d.Advanced, OwnerOnly: d.OwnerOnly})
 	}
 	return out
 }

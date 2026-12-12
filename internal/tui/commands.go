@@ -87,7 +87,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	// Read commands must render the current canonical revision, rather than
 	// the cache from before a runtime update.
 	switch cmd {
-	case "/budget", "/goal", "/roster", "/agents", "/claims", "/evidence", "/why", "/inspect", "/export", "/route", "/policy":
+	case "/goal", "/roster", "/agents", "/claims", "/evidence", "/why", "/inspect", "/export", "/route", "/policy":
 		if err := h.ws.RefreshState(ctx); err != nil {
 			return "", fmt.Errorf("refresh command state: %w", err)
 		}
@@ -136,9 +136,6 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 			return "No active goal set. Use /goal <sentence>.", nil
 		}
 		return fmt.Sprintf("Active Goal [v%d]: %s (ID: %s)", state.Goal.Revision, RedactContent(state.Goal.DesiredOutcome, state.KnownSecrets), state.Goal.ID), nil
-
-	case "/budget":
-		return h.handleGoalLimits(ctx, parts[1:])
 
 	case "/update":
 		return h.handleUpdate(ctx, parts[1:])
@@ -252,16 +249,23 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.handleHarness(ctx, parts[1:])
 
 	case "/models":
-		return h.handleNeutral(ctx, "models", parts[1:], line)
+		// An alias of /model list: the model and its effort are one choice.
+		return h.handleModel(ctx, append([]string{"list"}, parts[1:]...))
 
 	case "/model":
-		if len(parts) == 2 && !oneOf(strings.ToLower(parts[1]), "show", "select", "effort") {
+		// The one model-and-effort choice: it lists the models with their
+		// efforts and sets both (/model <provider> <model> <effort>).
+		if len(parts) == 2 && !oneOf(strings.ToLower(parts[1]), "show", "list", "select", "effort") && canonicalNeutralProvider(parts[1]) == "" {
 			return h.handleNeutral(ctx, "model", parts[1:], line)
 		}
 		return h.handleModel(ctx, parts[1:])
 
 	case "/effort":
-		return h.handleEffort(ctx, parts[1:])
+		// An alias of /model effort <level>; bare /effort shows the choice.
+		if len(parts) == 1 {
+			return h.handleModel(ctx, nil)
+		}
+		return h.handleModel(ctx, append([]string{"effort"}, parts[1:]...))
 
 	case "/permission":
 		return h.handlePermission(ctx, parts[1:])
@@ -513,7 +517,6 @@ func (h *CommandHandler) helpText() string {
   /goal <sentence>         Set a new goal, or change the current one (or amend the running plan)
   /goal add-constraint|rm-constraint|cancel  Change the goal's constraints, or cancel it
   /goal version|diff|criteria|constraints|donotdo|progress  Read goal reports
-  /budget [set <key=value>...|clear]  View usage or change goal limits
   /roster, /agents         List registered participants, fixed roles, and harnesses
   /claims                  List active claims
   /evidence <id>|list      Inspect claim evidence or list stored artifacts
@@ -549,7 +552,7 @@ func (h *CommandHandler) helpText() string {
   /model select <provider> <model>    Set the model future governed runs use
   /harness [probe|status|select <role> <harness>]  Probe availability; selection unavailable
   /effort [<level>|default]  Show or set the reasoning effort future Codex runs request
-  /provider [status|use <name>|config <name>]  Probe availability, choose the default provider (/providers alias)
+  /provider [status|use <name>|check <name> [model]|config <name>]  Probe availability, choose the default provider, check one now (/providers alias)
   /backup [create|restore <backup_path> [confirm <digest>]]  Create a verified snapshot; preview, then restore one
   /store [check quick|check full|counts]  Schema, quick check and inventory; full can take long (5s timeout)
   /alignment [scope|violations|blast|deletions|status]  Advisory alignment results for this session's tasks

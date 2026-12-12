@@ -39,10 +39,4 @@ func TestPauseCarriesActionForEveryCaller(t *testing.T) {
 	if err != nil || run.Pause == nil || run.Pause.Action != marshal.PauseUsePlan {
 		t.Fatalf("cancelled scope pause: %+v, %v", run.Pause, err)
 	}
-
-	budgetRun := marshal.Run{}
-	pauseMarshalBudget(&budgetRun, marshal.BudgetResult{PlanExceeded: []string{"tokens"}})
-	if budgetRun.Pause == nil || budgetRun.Pause.Code != marshal.CodeBudget || budgetRun.Pause.Action != marshal.PauseResume {
-		t.Fatalf("budget pause: %+v", budgetRun.Pause)
-	}
 }

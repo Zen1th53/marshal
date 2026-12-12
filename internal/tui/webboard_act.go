@@ -72,11 +72,11 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) webboard
 			go func() { done <- webActed{res: w.webTeamCommand(a)} }()
 			return
 		}
-		if a.Kind == "cmd" && a.Command != nil && a.Command.Op == "settings/set" && marshalOwnKey(a.Command.Key) {
-			// The Marshal's own model and effort are checked against
-			// what its provider's CLI offers, which asks that CLI: off
-			// the input loop, like the team actions.
-			go func() { done <- webActed{res: w.webMarshalOwnSetting(a, *a.Command)} }()
+		if a.Kind == "cmd" && a.Command != nil && a.Command.Op == "settings/set" && webChoiceKey(a.Command.Key) {
+			// A model-and-effort choice is checked against what the
+			// provider's CLI offers, which asks that CLI: off the input
+			// loop, like the team actions.
+			go func() { done <- webActed{res: w.webSetting(a)} }()
 			return
 		}
 		w.webActing.Store(true)

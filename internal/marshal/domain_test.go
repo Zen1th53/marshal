@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
-	"time"
 )
 
 func TestStateTransitions(t *testing.T) {
@@ -83,28 +82,6 @@ func TestSettingsDefaultsAndEnums(t *testing.T) {
 	d.AcceptanceMode = "unknown"
 	if d.Validate() == nil {
 		t.Fatal("mode")
-	}
-}
-func TestBudgetUnknownAndCeilings(t *testing.T) {
-	b := Budget{Tokens: Ceiling{10, 20}, WallTime: Ceiling{10, 20}, Money: Ceiling{10, 20}}
-	task := Charge{Tokens: Amount{Known: false}, WallTime: 11 * time.Second, Money: Amount{11, true}}
-	plan := Charge{Tokens: Amount{21, true}, WallTime: 21 * time.Second, Money: Amount{21, true}}
-	r := CheckBudget(b, task, plan)
-	if !slices.Contains(r.Unknown, "tokens") || slices.Contains(r.TaskExceeded, "tokens") || !slices.Contains(r.PlanExceeded, "tokens") || len(r.TaskExceeded) != 2 || len(r.PlanExceeded) != 3 {
-		t.Fatal(r)
-	}
-}
-func TestBudgetWallTimeBoundary(t *testing.T) {
-	b := Budget{WallTime: Ceiling{Task: 10, Plan: 20}}
-	task := Charge{WallTime: 10 * time.Second}
-	plan := Charge{WallTime: 20 * time.Second}
-	if r := CheckBudget(b, task, plan); len(r.TaskExceeded) != 0 || len(r.PlanExceeded) != 0 {
-		t.Fatal(r)
-	}
-	task.WallTime = 11 * time.Second
-	plan.WallTime = 21 * time.Second
-	if r := CheckBudget(b, task, plan); !slices.Contains(r.TaskExceeded, "wall_time") || !slices.Contains(r.PlanExceeded, "wall_time") {
-		t.Fatal(r)
 	}
 }
 func TestCloseAuthorizationDigest(t *testing.T) {

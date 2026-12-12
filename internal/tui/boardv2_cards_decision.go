@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,7 +36,13 @@ const (
 	fromYouChoice        = "from-you.decide"
 	showDeliveryChoice   = "delivery.show"
 	decisionTaskApproval = "task-approval"
+	// decisionCrash is the one-time question about automatic crash reports.
+	decisionCrash = "crash"
 )
+
+// crashCardPrefix starts the key of the crash report question's card; the
+// rest is the failure id the question is about.
+const crashCardPrefix = "crash:"
 
 const reducedPlanTitle = "Approve the plan with reduced review?"
 
@@ -54,7 +61,9 @@ type v2Decision struct {
 	settingRaise     bool
 	readOnce         bool
 	request          permission.Request
-	taskApproval     *taskApprovalCard
+	taskApproval *taskApprovalCard
+	// deliveryDeferred marks a set-aside delivery or plan approval card that
+	// waits behind every active card; its one action brings it back.
 	deliveryDeferred bool
 }
 
@@ -157,8 +166,15 @@ func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 		}
 	}
 	s := w.v2CardState()
+	planCard := slices.ContainsFunc(found, func(d v2Decision) bool { return d.kind == decisionPlan })
 	inboxApprovals := make(map[string]bool)
 	for _, item := range planApprovalFirst(w.boardInbox(), gates) {
+		if planCard && item.Request.Kind == "marshal-command" && item.Request.Object == "/marshal approve" && !item.Request.OwnerConfirmation {
+			// The plan card is this approval: its answer decides the
+			// Marshal's request when one waits, so no second row asks it.
+			// An owner confirmation of reduced guarantees stays its own card.
+			continue
+		}
 		d := inboxDecision(item)
 		if id, ok := strings.CutPrefix(item.Request.Object, "/marshal approve-task "); p != nil && item.Request.RunID == p.RunID && item.Request.Kind == "marshal-command" && ok {
 			// Prefer the existing request when both sources describe the
@@ -196,6 +212,13 @@ func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 			}
 		}
 	}
+	if id := w.crashAskNow(); id != "" && !chatAsked {
+		// The one-time crash report question comes last, and never over a
+		// chat question or a paused run.
+		if _, paused := w.v2PauseNow(now); !paused {
+			found = append(found, crashDecision(id))
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A put-off decision that no longer waits is forgotten, so the same
@@ -222,12 +245,17 @@ func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 			return d, true
 		}
 	}
-	// A deferred delivery waits behind every active card. Home can restore
-	// its actions without deciding the pending runtime request.
+	// A deferred delivery or plan approval waits behind every active card.
+	// Home can restore its actions without deciding anything.
 	for _, d := range found {
-		if d.kind == decisionDelivery {
+		switch d.kind {
+		case decisionDelivery:
 			d.deliveryDeferred = true
 			d.card.Actions = []vm.Key{{Key: "⏎/y", Label: "Show delivery actions"}}
+			return d, true
+		case decisionPlan:
+			d.deliveryDeferred = true
+			d.card.Actions = []vm.Key{{Key: "⏎/y", Label: "Show plan approval"}}
 			return d, true
 		}
 	}
@@ -331,26 +359,34 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	return d
 }
 
-// planDecision is the "Approve plan" card for the plan gate g: Enter arms
-// the owner's reply and a second Enter sends it, as the inbox does.
+// planNote is the line every plan card carries: the approval is for the plan
+// as shown.
+const planNote = "Approving binds this exact plan revision; if the plan changes first, nothing is approved."
+
+// planDecision is the plan approval card for the plan gate g (governed
+// edition only). It is one of the From-you cards: Enter or y approves the
+// exact plan revision it shows (decidePlanFromYou), n sets it aside. The
+// typed alias is /marshal approve.
 func (w *Workspace) planDecision(g ownerGate) v2Decision {
-	c := vm.Decision{Kind: decisionPlan, Title: "Approve plan", Summary: g.summary, ChangedNote: g.limits}
-	enter := vm.Key{Key: "⏎", Label: g.reply}
-	switch {
-	case g.sent:
-		enter = vm.Key{}
-		c.ChangedNote = "Sent “" + g.reply + "” to the Marshal; waiting for it to act."
-	case w.v2PlanArmed() == g.key:
-		enter.Label = "send “" + g.reply + "” to the Marshal"
-	}
-	if enter.Key != "" {
-		c.Actions = append(c.Actions, enter)
-	}
-	c.Actions = append(c.Actions, vm.Key{Key: "7", Label: "open the plan"}, vm.Key{Key: "k", Label: "comment"})
+	c := vm.Decision{Kind: decisionPlan, Title: "Approve plan", Summary: g.summary, ChangedNote: joinDot(g.limits, planNote)}
+	c.Actions = fromYouActions("Approve the plan", "Not now")
 	if p := w.marshalPanel(); p != nil {
 		c.Plan = planPreviewOf(p.run)
 	}
 	return v2Decision{kind: decisionPlan, key: g.key, gate: g, card: c}
+}
+
+// crashDecision is the one-time crash report question as a From-you card.
+// Nothing is sent until the owner answers; either answer is kept for good.
+func crashDecision(id string) v2Decision {
+	c := vm.Decision{
+		Kind:        decisionCrash,
+		Title:       "Send crash reports?",
+		Summary:     "Crash " + cleanBoard(id) + " was recorded on this machine.",
+		ChangedNote: "Nothing is sent until you answer. Your answer is kept; change it in /marshal settings.",
+	}
+	c.Actions = fromYouActions("Always send", "Never send")
+	return v2Decision{kind: decisionCrash, key: crashCardPrefix + id, card: c}
 }
 
 // preferredDecision is the decision the owner chose on its Inbox row ("" when
@@ -404,7 +440,7 @@ func fromYouCard(d *vm.Decision) bool {
 
 func (d v2Decision) fromYou() bool {
 	return len(d.card.Actions) == 2 && d.card.Actions[0].Key == "⏎/y" &&
-		(d.kind == decisionInbox || d.kind == decisionDelivery || d.kind == decisionTaskApproval)
+		(d.kind == decisionInbox || d.kind == decisionDelivery || d.kind == decisionTaskApproval || d.kind == decisionPlan || d.kind == decisionCrash)
 }
 
 // Hash the complete displayed request. A canonical inbox label can be shared

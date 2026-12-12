@@ -120,7 +120,7 @@ For work you stopped on the Board, type `continue` or click **Continue** on the 
    marshal
    ```
 2. Marshal automatically detects the latest unfinished run in `.marshal/state.db` and reloads the Board.
-3. If the run was waiting for you, its card waits again (`YOUR TURN` on the Board's top line, and *From you* names it). Press `o` to see the card. From the architecture card, press `o` or Enter to open the Web Board's **Architecture** page and select **Accept architecture** there.
+3. If the run was waiting for you, its card waits again (`YOUR TURN` on the Board's top line, and *From you* names it). Press **Ctrl+K**, then `decide`, to see the card. From the architecture card, press Enter to open the Web Board's **Architecture** page and select **Accept architecture** there.
 4. If workers were stopped while dispatching, Marshal releases stale leases, reschedules incomplete tasks, and resumes execution.
 
 ---
@@ -458,16 +458,16 @@ the owner can run before opening the review again.
 
 ### Symptom
 
-You pressed `o` or Enter on the Accept architecture card and nothing opened, for example over SSH or on a server without a display. The readiness list says `Browser · no display: links are shown on the Board`.
+You pressed Enter on the Accept architecture card and nothing opened, for example over SSH or on a server without a display. The readiness list says `Browser · no display: links are shown on the Board`.
 
 ### How to Fix It
 
 The card shows a one-use Web Board link that opens **Architecture**.
-Press `o` for the card; it shows the link as text, so copy it by hand. If you
+Press **Ctrl+K**, then `decide`, for the card; it shows the link as text, so copy it by hand. If you
 connect over SSH, forward the port from the link and open it in your browser.
 Review the drawing there and select **Accept architecture**.
 
-If the Web Board says the link was already used, press `o` or Enter on the card again for a
+If the Web Board says the link was already used, press Enter on the card again for a
 fresh architecture link. Use `w` for a fresh link to the Web Board home.
 If a Board link that was already used is refused and the page's actions pause,
 press `w` in the terminal and open the fresh link to restore access; a link
@@ -482,7 +482,7 @@ The readiness list shows `Workers · agy is installed but not signed in` with th
 ### How to Fix It
 
 1. When *From you* says agy is not signed in, press `g`: agy opens in a new tmux window in the project; sign in there and close it. (Or run `agy` once in any terminal.)
-2. Back on the Board, *From you* says `agy is not checked yet`: press `y`, then `Enter` a moment later, to check it again (one model call), or use the Providers view (`4`, `v`, `Enter`). The readiness row turns to `ready`.
+2. Nothing else to check by hand: MARSHAL checks agy by itself (one model call, one Activity line) the next time a plan routes work to it. If that check fails, only the task that needed agy stops, with a *From you* card that says why; sign in again and retry that task. To check now, type `/provider check agy`.
 3. If a run paused for it, press `y`, then `Enter` a moment later, to do what the paused card says (retry, or move the tasks to another provider), or use the Web Board's card.
 
 The same applies to the other providers: run `claude` and sign in, run `codex login`, or run `opencode auth login`.

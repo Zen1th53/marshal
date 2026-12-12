@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -107,50 +106,5 @@ func TestCancelGoalRestartReplayAndRevocation(t *testing.T) {
 	}
 	if _, err := r.CommandCancelGoal(ctx, e, "stop"); !errors.Is(err, authz.ErrDenied) {
 		t.Fatalf("revoked replay %v", err)
-	}
-}
-
-func TestBudgetPatchPreservesOtherLimitsAndConsumption(t *testing.T) {
-	r, ctx, e, _ := goalCancelFixture(t, model.ConfirmationApproved)
-	tokens := int64(100)
-	cost := 2.5
-	limits := model.BudgetLimit{MaxTotalTokens: &tokens, MaxCostUSD: &cost, MaxModelCalls: 10, VerificationReserveCalls: 2, MaxHandoffs: 4}
-	g, err := r.CommandSetGoalBudget(ctx, e, limits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.store.SaveBudgetTracker(ctx, e.SessionID, e.TargetID, g.Revision, model.ConsumedBudget{ModelCalls: 3, VerificationCalls: 1}); err != nil {
-		t.Fatal(err)
-	}
-	e.ExpectedVersion = g.Revision
-	e.IdempotencyKey = "patch-calls"
-	revised, err := r.CommandPatchGoalBudget(ctx, e, model.BudgetPatch{Dimension: model.BudgetCalls, Count: 12}, "raise calls")
-	if err != nil || revised.BudgetLimits.MaxHandoffs != 4 || revised.BudgetLimits.VerificationReserveCalls != 2 || *revised.BudgetLimits.MaxTotalTokens != 100 || revised.Confirmation != model.ConfirmationPending {
-		t.Fatalf("patch %+v %v", revised, err)
-	}
-	used, err := r.store.GetBudgetTracker(ctx, e.SessionID, e.TargetID, revised.Revision)
-	if err != nil || used.ModelCalls != 3 || used.VerificationCalls != 1 {
-		t.Fatalf("consumption %+v %v", used, err)
-	}
-}
-
-func TestBudgetEditConflictsWithCancellation(t *testing.T) {
-	r, ctx, e, _ := goalCancelFixture(t, model.ConfirmationApproved)
-	done := make(chan error, 2)
-	go func() { _, err := r.CommandCancelGoal(ctx, e, "stop"); done <- err }()
-	e2 := e
-	e2.IdempotencyKey = "racing-edit"
-	go func() {
-		_, err := r.CommandPatchGoalBudget(ctx, e2, model.BudgetPatch{Dimension: model.BudgetCalls, Count: 4}, "edit")
-		done <- err
-	}()
-	successes := 0
-	for i := 0; i < 2; i++ {
-		if err := <-done; err == nil {
-			successes++
-		}
-	}
-	if successes != 1 {
-		t.Fatal(fmt.Sprintf("successful mutations=%d, expected one", successes))
 	}
 }

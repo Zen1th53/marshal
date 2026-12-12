@@ -128,7 +128,6 @@ var frozenPending = []Pending{
 	{ID: "MCP-tool-error-diagnostics", Missing: "both", Source: "internal/mcp/tool_error.go", ExistingStub: false, PendingScopeDecision: false},
 	{ID: "L07", Missing: "web", Source: "internal/tui/webboard.go", ExistingStub: false, PendingScopeDecision: true},
 	{ID: "L08", Missing: "both", Source: "internal/marshal/domain.go", ExistingStub: false, PendingScopeDecision: true},
-	{ID: "L09", Missing: "both", Source: "internal/tui/commands_budget.go", ExistingStub: false, PendingScopeDecision: true},
 	{ID: "L10", Missing: "web", Source: "internal/tui/webboard_act.go", ExistingStub: false, PendingScopeDecision: true},
 	{ID: "L11", Missing: "web", Source: "internal/tui/commands_expanded.go", ExistingStub: false, PendingScopeDecision: true},
 	{ID: "L12", Missing: "both", Source: "internal/tui/commands_expanded.go", ExistingStub: false, PendingScopeDecision: true},

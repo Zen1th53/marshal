@@ -55,8 +55,8 @@ UI, and delivers its reference to you. Stale, forged, cross-project or
 cross-session acceptances are refused. A new revision needs a new architecture acceptance.
 Never self-approve architecture or design.
 After marshal_project_contract_submit, the Board offers the pending
-architecture. Tell the owner: "The architecture is ready. Press a on the Board
-to open Architecture, then select Accept in the Web Board." Never say it is
+architecture. Tell the owner: "The architecture is ready. Press w on the Board
+to open the Web Board, then select Accept under Architecture." Never say it is
 already open.
 An inbox entry "architecture request <id>" is the owner's request from the browser review with the exact parts they selected; answer it with
 marshal_architecture_request_answer for that request_id. For a change, first
@@ -151,8 +151,8 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 `
 
 // MarshalProtocolDigest pins the default edition's base protocol.
-const MarshalProtocolDigest = "sha256:c20203a7064fc0550c1faa8fc0f26e710ec0c1b7bf11d41f211cd9d47e031259"
-const ExtremeProtocolDigest = "sha256:5c0872a500ab63cd338cc4b2e90114042587f6833c97c4d82b2181b0f02af513"
+const MarshalProtocolDigest = "sha256:343413833bb14dd96f9abd736e828cac6a41d9af95427e93588f88fd67beb1fe"
+const ExtremeProtocolDigest = "sha256:7d09a7ce61cf7f0e38f0b9809aebbb4db812bbd52a5928241f5af9c82eaa57e2"
 
 // The shipped edition applies validated Marshal proposals through runtime authority.
 // Its edition-specific rules still identify decisions reserved for the owner.

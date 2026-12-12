@@ -21,14 +21,13 @@ type settingsActorKey struct{}
 
 func formatSettingsView(rows []settingscatalog.Row, changes []store.SettingChange) string {
 	var out strings.Builder
-	about := false
-	for _, r := range rows {
-		if r.Scope == "build" && !about {
-			out.WriteString("About this build:\n")
-			about = true
+	writeRow := func(r settingscatalog.Row) {
+		shown := r.Effective
+		if shown == "" && r.LockedReason != "" {
+			shown = "none"
 		}
-		fmt.Fprintf(&out, "%s %s", r.Key, r.Effective)
-		if r.Units != "" {
+		fmt.Fprintf(&out, "%s %s", r.Key, shown)
+		if r.Units != "" && r.Effective != "" {
 			fmt.Fprintf(&out, " %s", r.Units)
 		}
 		fmt.Fprintf(&out, " · %s · %s", r.Scope, r.Source)
@@ -36,11 +35,41 @@ func formatSettingsView(rows []settingscatalog.Row, changes []store.SettingChang
 			fmt.Fprintf(&out, " · configured %q", r.Value)
 		}
 		if r.LockedReason != "" {
+			// A locked row shows its value and the reason, never an edit hint.
 			fmt.Fprintf(&out, " · locked: %s", r.LockedReason)
+		} else if r.OwnerOnly {
+			out.WriteString(" · owner only")
 		}
 		fmt.Fprintf(&out, " · %s\n", r.Applies)
 	}
-	out.WriteString("Run wall-time ceilings: zero is unlimited.\n")
+	// Everyday rows first, then Advanced (quiet, the defaults suit most
+	// projects), then what the build fixes.
+	var everyday, advanced, build []settingscatalog.Row
+	for _, r := range foldChoiceRows(rows) {
+		switch {
+		case r.Scope == "build":
+			build = append(build, r)
+		case r.Advanced:
+			advanced = append(advanced, r)
+		default:
+			everyday = append(everyday, r)
+		}
+	}
+	for _, r := range everyday {
+		writeRow(r)
+	}
+	if len(advanced) > 0 {
+		out.WriteString("Advanced (the defaults suit most projects):\n")
+		for _, r := range advanced {
+			writeRow(r)
+		}
+	}
+	if len(build) > 0 {
+		out.WriteString("About this build:\n")
+		for _, r := range build {
+			writeRow(r)
+		}
+	}
 	if len(changes) > 0 {
 		out.WriteString("Recent changes:\n")
 	}
@@ -48,6 +77,57 @@ func formatSettingsView(rows []settingscatalog.Row, changes []store.SettingChang
 		fmt.Fprintf(&out, "r%d %s: %s → %s · %s · %s\n", c.Revision, c.Key, c.Old, c.New, c.Actor, c.At.Format("2006-01-02 15:04:05Z07:00"))
 	}
 	return strings.TrimSpace(out.String())
+}
+
+// foldChoiceRows shows a model and its effort as ONE row, the way the Web
+// Board does: <provider>-worker-model with <provider>-worker-effort, and the
+// Marshal's own model with its effort. The row says how to set both. The keys
+// themselves still work in /marshal settings. The configured, effective and
+// next values are each joined from their own halves, so a locked or Marshal
+// row keeps the value it really shows.
+func foldChoiceRows(rows []settingscatalog.Row) []settingscatalog.Row {
+	byKey := make(map[string]settingscatalog.Row, len(rows))
+	for _, r := range rows {
+		byKey[r.Key] = r
+	}
+	half := func(v string) string {
+		if v == "" {
+			return "provider default"
+		}
+		return v
+	}
+	pair := func(m, e string) string { return "model " + half(m) + " · effort " + half(e) }
+	out := make([]settingscatalog.Row, 0, len(rows))
+	for _, r := range rows {
+		if model, ok := strings.CutSuffix(r.Key, "-effort"); ok {
+			if _, paired := byKey[model+"-model"]; paired && (r.Key == settingscatalog.MarshalEffortKey || settingscatalog.IsWorkerDefaultKey(r.Key)) {
+				continue // shown with its model
+			}
+		}
+		prefix, ok := strings.CutSuffix(r.Key, "-model")
+		effort, paired := byKey[prefix+"-effort"]
+		if !ok || !paired || !(r.Key == settingscatalog.MarshalModelKey || settingscatalog.IsWorkerDefaultKey(r.Key)) {
+			out = append(out, r)
+			continue
+		}
+		joined := r
+		joined.Units = ""
+		joined.Value = pair(r.Value, effort.Value)
+		joined.Effective = pair(r.Effective, effort.Effective)
+		joined.Next = pair(firstNonEmpty(r.Next, r.Effective), firstNonEmpty(effort.Next, effort.Effective))
+		if r.Key == settingscatalog.MarshalModelKey {
+			joined.Key = "marshal model and effort"
+			joined.Applies = "next chat start · m picker"
+		} else {
+			joined.Key = strings.TrimSuffix(prefix, "-worker") + " workers: model and effort"
+			joined.Applies = "next choice · /model " + strings.TrimSuffix(prefix, "-worker") + " <model> <effort>"
+		}
+		if joined.LockedReason == "" {
+			joined.LockedReason = effort.LockedReason
+		}
+		out = append(out, joined)
+	}
+	return out
 }
 
 func settingChangeNotice(c store.SettingChange) string {
@@ -275,7 +355,6 @@ func (w *Workspace) applyFileSetting(key, value, actor string) (string, error) {
 // alongside the approved snapshot and current launch state.
 func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 	w.mu.RLock()
-	goal := w.state.Goal
 	panel := w.state.Marshal
 	theme := w.theme
 	conformance := w.boardSettings.conformance
@@ -331,27 +410,6 @@ func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 		}
 		add(key, value, "", "launch", "environment", "this launch", "Security and transport configuration is read-only here.")
 		view.Rows[len(view.Rows)-1].LockedReason = "launch configuration"
-	}
-	if goal.ID != "" {
-		source := fmt.Sprintf("goal revision %d", goal.Revision)
-		if goal.BudgetLimits == nil {
-			add("goal-ceilings", "unlimited", "", "goal", source, "approved goal revision", "Separate from project run ceilings.")
-		} else {
-			limits := goal.BudgetLimits
-			tokens, cost := "unlimited", "unlimited"
-			if limits.MaxTotalTokens != nil {
-				tokens = fmt.Sprint(*limits.MaxTotalTokens)
-			}
-			if limits.MaxCostUSD != nil {
-				cost = fmt.Sprint(*limits.MaxCostUSD)
-			}
-			add("goal-tokens", tokens, "tokens", "goal", source, "approved goal revision", "")
-			add("goal-money", cost, "USD", "goal", source, "approved goal revision", "")
-			add("goal-wall-time", limits.MaxDuration.String(), "duration", "goal", source, "approved goal revision", "")
-			add("goal-model-calls", fmt.Sprint(limits.MaxModelCalls), "calls", "goal", source, "approved goal revision", "")
-			add("goal-handoffs", fmt.Sprint(limits.MaxHandoffs), "handoffs", "goal", source, "approved goal revision", "")
-			add("goal-retries", fmt.Sprint(limits.MaxRetries), "retries", "goal", source, "approved goal revision", "")
-		}
 	}
 }
 

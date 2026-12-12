@@ -95,11 +95,6 @@ func (a *ControlAdapter) querySnapshot(ctx context.Context, q control.Query, out
 			return out, errControlNoStore
 		}
 		out.GoalRevision, err = st.GetGoalContract(ctx, q.ID, q.Revision)
-	case control.Budget:
-		if st == nil {
-			return out, errControlNoStore
-		}
-		out.Budget, err = st.GetBudgetTracker(ctx, q.SessionID, q.GoalID, q.Revision)
 	case control.GoalTermination:
 		if st == nil {
 			return out, errControlNoStore

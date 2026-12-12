@@ -149,7 +149,6 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Description: "Pause the active collaborative session",
 		Access:      AccessWrite, CLISurface: "marshal pause",
 		TUISurface: "/pause", PalettePath: "goal pause",
-		Core: true, CoreOrder: 5, CoreKey: "p", CoreLabel: "pause everything",
 	})
 	r.Register(Capability{
 		ID: "goal.resume", Category: "GOAL", Name: "Resume Goal",
@@ -232,7 +231,7 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 	})
 	r.Register(Capability{
 		ID: "native.effort", Category: "HARNESS", Name: "Set Reasoning Effort",
-		Description: "Unavailable until Runtime provides an authenticated execution-profile service",
+		Description: "An alias of /model effort: the model and its effort are one choice (/model)",
 		Access:      AccessWrite, CLISurface: "marshal effort",
 		TUISurface: "/effort", PalettePath: "reasoning effort set",
 	})
@@ -342,14 +341,6 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		TUISurface: "/rollback history", PalettePath: "rollback history",
 	})
 
-	// 8. Budget & Termination Domain (6)
-	r.Register(Capability{
-		ID: "budget.view", Category: "BUDGET", Name: "Inspect Budget",
-		Description: "View consumption and the current goal's limits",
-		Access:      AccessRead,
-		TUISurface:  "/budget", PalettePath: "budget inspect",
-	})
-
 	// 9. Approvals Domain (6)
 	r.Register(Capability{
 		ID: "approval.list", Category: "APPROVALS", Name: "List Approvals",
@@ -440,7 +431,6 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Description: "Retry a failed or blocked task with fresh context",
 		Access:      AccessWrite, CLISurface: "marshal task retry",
 		TUISurface: "/task retry T-<id>",
-		Core:       true, CoreOrder: 3, CoreKey: "r", CoreLabel: "restart a task",
 	})
 	r.Register(Capability{
 		ID: "task.ownership", Category: "TASKS", Name: "Task Ownership",

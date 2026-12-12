@@ -10,7 +10,6 @@ import (
 const (
 	DefaultInfraRetryLimit            = 6
 	DefaultVerificationTimeoutSeconds = 1800
-	DefaultGoalWallTimeSeconds        = 8 * 60 * 60
 	DefaultFreshSessionRetryLimit     = 2
 	DefaultInfraFailoverStreak        = 2
 	DefaultInfraCooldownSeconds       = 600
@@ -22,19 +21,18 @@ type runtimeLimitSettings struct {
 	InfraRetryLimit            *int `json:"infra_retry_limit,omitempty"`
 	InfraFailoverStreak        *int `json:"infra_failover_streak,omitempty"`
 	InfraCooldownSeconds       *int `json:"infra_cooldown_seconds,omitempty"`
-	GoalWallTimeSeconds        *int `json:"goal_wall_time_seconds,omitempty"`
 	FreshSessionRetryLimit     *int `json:"fresh_session_retry_limit,omitempty"`
 	VerificationTimeoutSeconds *int `json:"verification_timeout_seconds,omitempty"`
 }
 
 func (s Settings) validateRuntimeLimitSettings() error {
-	for _, p := range []*int{s.InfraRetryLimit, s.InfraFailoverStreak, s.InfraCooldownSeconds, s.VerificationTimeoutSeconds, s.GoalWallTimeSeconds, s.FreshSessionRetryLimit} {
+	for _, p := range []*int{s.InfraRetryLimit, s.InfraFailoverStreak, s.InfraCooldownSeconds, s.VerificationTimeoutSeconds, s.FreshSessionRetryLimit} {
 		if p != nil && *p < 0 {
 			return errors.New("invalid runtime limit setting")
 		}
 	}
 	const maxDurationSeconds = int64(1<<63-1) / int64(time.Second)
-	for _, seconds := range []*int{s.GoalWallTimeSeconds, s.VerificationTimeoutSeconds} {
+	for _, seconds := range []*int{s.VerificationTimeoutSeconds} {
 		if seconds != nil && int64(*seconds) > maxDurationSeconds {
 			return errors.New("runtime time limit exceeds the maximum duration")
 		}
@@ -76,13 +74,6 @@ func (s Settings) EffectiveVerificationTimeoutSeconds() int {
 		return *s.VerificationTimeoutSeconds
 	}
 	return DefaultVerificationTimeoutSeconds
-}
-
-func (s Settings) EffectiveGoalWallTimeSeconds() int {
-	if s.GoalWallTimeSeconds != nil {
-		return *s.GoalWallTimeSeconds
-	}
-	return DefaultGoalWallTimeSeconds
 }
 
 func (s Settings) EffectiveFreshSessionRetryLimit() int {

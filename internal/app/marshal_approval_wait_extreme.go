@@ -371,7 +371,7 @@ func (s *MarshalService) reworkExpiredProcess05Approval(ctx context.Context, run
 	if err := s.save(ctx, runID, currentRun, rev); err != nil {
 		return err
 	}
-	_, err = s.Charge(ctx, runID, t.PlanTaskID, "return", zeroMarshalCharge())
+	err = s.Charge(ctx, runID, t.PlanTaskID, "return", zeroMarshalCharge())
 	return err
 }
 
