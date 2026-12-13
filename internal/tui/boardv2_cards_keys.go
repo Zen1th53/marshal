@@ -308,15 +308,15 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 		w.askKeyStep(event, "resume the run by itself when the limit resets", func() { w.runPauseAction(op, z) })
 		return true
 	}
-	if op == "pause/continue" && !event.At.IsZero() && !z.enter.retryDelivery {
+	if op == "pause/continue" && !event.At.IsZero() {
 		// Home and the focused card share the same revision-bound recovery.
 		w.askKeyStep(event, pauseLabel(z), func() {
-			now, ok := w.v2PauseNow(time.Now())
-			if !ok || pausedRevision(now) != pausedRevision(z) {
+			current, ok := w.v2PauseNow(time.Now())
+			if !ok || current.enter.binding != z.enter.binding {
 				w.setOutput("That card changed; look at it again before deciding.", false)
 				return
 			}
-			w.runPauseAction(op, now)
+			w.runPauseAction(op, current)
 		})
 		w.typing.ask.pauseBound = true
 		return true

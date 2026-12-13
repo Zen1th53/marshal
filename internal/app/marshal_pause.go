@@ -257,6 +257,7 @@ const (
 	TaskNoticeHandedIn       = "handed_in"
 	TaskNoticeReviewReturned = "review_returned"
 	TaskNoticeReviewAccepted = "review_accepted"
+	TaskNoticeMergeRefused   = "merge_refused"
 	TaskNoticeMerged         = "merged"
 )
 

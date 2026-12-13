@@ -374,6 +374,31 @@ features:
         anchor: 'What: "providers: harness health"'
         kind: view
 
+  - id: agy-model-group-limits
+    status: unknown
+    name: Antigravity model-group limits in dispatch, reviews, final checks and the Board
+    editions: [default, governed]
+    sources:
+      - internal/usage/agy.go
+      - internal/app/agy_quota.go
+      - internal/app/marshal_model.go
+      - internal/tui/board_run_view.go
+      - internal/tui/boardv2_collect_limits.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/usage.TestAgyWorkstationGroups
+    docs:
+      - docs/providers.md
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'id="t-limits"'
+        kind: view
+    tui:
+      - routeOrCommand: "c → Readiness"
+        anchor: 'if l.Provider == "agy" && len(rows) > 1'
+        kind: view
+
   - id: F15
     status: unknown
     name: Host thermal guard that lowers the workers Marshal starts by itself
@@ -1934,8 +1959,8 @@ features:
       - routeOrCommand: header
         anchor: 'func (v boardVisual) homeScreenHeader('
         kind: view
-      - routeOrCommand: y (retry delivery)
-        anchor: 'w.actOnPause(ctx, z)'
+      - routeOrCommand: y then Enter after a moment (retry delivery)
+        anchor: 'w.handleV2PauseKey(event, z)'
         kind: control
       - routeOrCommand: Now
         anchor: 'func homeNow('
@@ -1986,12 +2011,17 @@ features:
   # ---- TUI cards and overlays ------------------------------------------------
   - id: TUI-CARD-paused
     status: unknown
-    name: Paused run cards and scrollable final-check reasons
+    name: Confirm the recovery action named on a paused run card
     editions: [default, governed]
     sources:
       - internal/tui/boardv2_cards_paused.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_cards_keys.go
+      - internal/tui/board_decisions_view.go
+      - internal/tui/commands_runcontrol.go
+      - internal/tui/webboard_act.go
+      - internal/app/handin_identity.go
+      - internal/tui/marshal_manual.go
       - internal/app/runtime.go
       - internal/app/worker_diagnostic.go
       - internal/tui/board_stop.go
@@ -2002,14 +2032,18 @@ features:
       - internal/app.TestRuntimeOpenCodeExitZeroProviderFailure
     docs:
       - docs/board-and-keys.md
+      - docs/getting-started.md
       - docs/configuration.md
     web:
       - routeOrCommand: "#home"
         anchor: 'setText("card-title", p.title);'
         kind: control
+      - routeOrCommand: "#home"
+        anchor: 'function runPausedCard('
+        kind: control
     tui:
-      - routeOrCommand: y then Enter after a moment (recover the paused run)
-        anchor: 'func (w *Workspace) v2PauseNow('
+      - routeOrCommand: y then Enter after a moment (confirm the named recovery)
+        anchor: 'z.enter.binding = pausedRevision(z)'
         kind: control
       - routeOrCommand: o (open the paused card, then ↑ and ↓ to scroll)
         anchor: 'c.Cause = cleanBoard(app.RedactApprovalText(run.Pause.DisplayReason()))'
@@ -2017,7 +2051,7 @@ features:
       - routeOrCommand: n then Enter (record acceptance of the N/A assessments)
         anchor: 'Key: "n", Label: "accept the N/A assessments (delivery stays paused)"'
         kind: control
-      - routeOrCommand: y (retry delivery)
+      - routeOrCommand: y then Enter after a moment (retry delivery)
         anchor: 'if stop.retryDelivery {'
         kind: control
       - routeOrCommand: y or x then Enter after a moment (continue or stop at a safety limit)
@@ -2524,6 +2558,33 @@ features:
         anchor: 'const manualOrderStage = "order"'
         kind: control
 
+  - id: merge-refusal-notice
+    status: partial
+    name: Merge refusal reason and rebuild guidance in Activity and Marshal chat
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_integration_order.go
+      - internal/app/marshal_lifecycle.go
+      - internal/app/marshal_manual_run.go
+      - internal/app/marshal_pause.go
+      - internal/app/marshal_service.go
+      - internal/tui/board_run_view.go
+      - internal/tui/boardv2_flow.go
+      - internal/tui/chat_result_line.go
+      - internal/tui/commands_marshal.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/board-and-keys.md#when-a-merge-is-refused
+    web:
+      - routeOrCommand: "#activity"
+        anchor: 'refused: ["Refused merge"'
+        kind: view
+    tui:
+      - routeOrCommand: Ctrl+K r
+        anchor: 'e.Kind == "refused"'
+        kind: view
+
   - id: manual-board-commands-during-review
     status: partial
     name: Manual Board commands show which task review they wait for and survive a restart
@@ -2702,7 +2763,7 @@ features:
       - docs/how-it-works.md#4-final-independent-check
     web:
       - routeOrCommand: "#home"
-        anchor: '"Continue will "'
+        anchor: 'var recovery = pauseText(p.will).split("\n")[0];'
         kind: view
     tui:
       - routeOrCommand: Enter on the paused final check card
@@ -2711,11 +2772,14 @@ features:
 
   - id: manual-run-stages
     status: partial
-    name: Owner-directed build, review, integration, final check and delivery with edition-specific review and check requirements
+    name: Owner-directed build, review, integration, final check and delivery with explicit merge of a checked hand-in and a review return warning
     editions: [default, governed]
     sources:
       - internal/app/marshal_manual_run.go
       - internal/app/marshal_lifecycle.go
+      - internal/app/marshal_manual_merge.go
+      - internal/tui/marshal_manual_turn.go
+      - internal/tui/board_home.go
       - internal/tui/marshal_manual.go
       - internal/tui/webboard_manual.go
       - internal/webboard/page/app.js
@@ -2725,6 +2789,8 @@ features:
       - internal/tui.TestManualWebTaskActionsFollowActivePlan
     docs:
       - docs/how-it-works.md#manual-planning
+      - docs/how-it-works.md#merging-a-checked-hand-in
+      - docs/board-and-keys.md#manual-planning-controls
     web:
       - routeOrCommand: "#home"
         anchor: 'id="say-text"'
@@ -2735,9 +2801,18 @@ features:
       - routeOrCommand: "#work"
         anchor: '"manual/build": "Build " + task + buildWorker'
         kind: control
+      - routeOrCommand: "#work"
+        anchor: 'if (c.op === "manual/merge" && c.warning)'
+        kind: control
     tui:
+      - routeOrCommand: y on Home
+        anchor: 'return t.task + " waits for your merge · " + t.mergeWarning'
+        kind: view
+      - routeOrCommand: /marshal merge
+        anchor: 'Inspect: "/marshal merge " + t.ID'
+        kind: control
       - routeOrCommand: /marshal build
-        anchor: '/marshal build <task>'
+        anchor: 'Inspect: "/marshal build " + t.ID'
         kind: control
 
   - id: manual-rebuild
@@ -3073,7 +3148,7 @@ features:
 
   - id: architecture-owner-accept
     status: unknown
-    name: Owner-only architecture acceptance in the Web Board (the terminal card only opens it with o or Enter, bound to the revision it shows), reading the architecture first with the diagram pointer controls, Logic and Hybrid inspection, the /marshal architecture command and its drafts
+    name: Owner-only architecture acceptance in the Web Board (the terminal card only opens it with o or Enter, bound to the revision it shows), reading the architecture first with the diagram pointer controls and a visible full-screen exit, Logic and Hybrid inspection, the /marshal architecture command and its drafts
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
@@ -3143,6 +3218,9 @@ features:
     web:
       - routeOrCommand: "#architecture"
         anchor: '<iframe id="ar-review-frame"'
+        kind: control
+      - routeOrCommand: "#architecture"
+        anchor: 'id="ar-review-exit-full"'
         kind: control
       - routeOrCommand: "#architecture"
         anchor: 'line.label === "After Accept"'

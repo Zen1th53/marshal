@@ -302,6 +302,11 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if s.runtime != r {
 		return "", model.ErrUnauthorized
 	}
+	// The chat-order marker belongs to Marshal tool orders, including saved
+	// ones. Direct and saved commands typed by the owner use the Board path.
+	if stage == "merge" && IsMarshalChatOrder(ctx) {
+		return "", errors.New("Merge needs your own command. Type merge <task> in chat, use /marshal merge <task> in the terminal, or confirm the merge on Web Work.")
+	}
 	writer := s.runWriter(runID)
 	if err := writer.reviewBlocker(taskID); err != nil {
 		return "", err
@@ -486,8 +491,17 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if err := s.requireUncancelledScope(ctx, runID, run, rev); err != nil {
 		return "", err
 	}
-	if err := manualStageReady(run, stage, taskID); err != nil {
-		return "", err
+	var checkedMerge ManualCheckedMerge
+	if i := taskIndex(run, taskID); stage == "merge" && i >= 0 {
+		checkedMerge, err = ReadManualCheckedMerge(ctx, s.Store, runID, run.Tasks[i])
+		if err != nil {
+			return "", err
+		}
+	}
+	if checkedMerge.Attempt == 0 {
+		if err := manualStageReady(run, stage, taskID); err != nil {
+			return "", err
+		}
 	}
 	if DeferredOwnerApply(ctx) && manualBuildStageName(stage) {
 		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.Escalated {
@@ -716,12 +730,21 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			reasons = manualAdviceReasons(review.Value)
 		}
 		state := marshal.TaskState("")
+		mergeWarning := ""
 		if after, err := s.Snapshot(ctx, runID); err == nil {
 			if i := taskIndex(after, taskID); i >= 0 {
 				state = after.Tasks[i].State
+				option, err := ReadManualCheckedMerge(ctx, s.Store, runID, after.Tasks[i])
+				if err != nil {
+					return "", err
+				}
+				mergeWarning = option.Warning
 			}
 		}
 		attemptOutcome = ManualReviewOutcome(verdict, state)
+		if mergeWarning != "" && (state == marshal.Returned || state == marshal.Reassigned || state == marshal.Escalated) {
+			return mergeWarning + "\nYour check passed. You can merge this hand-in with /marshal merge " + taskID + ".", nil
+		}
 		return manualReviewReply(taskID, verdict, state, reasons), nil
 	case "accept-unreviewed":
 		if !marshal.ManualSafeguardsOptional {
@@ -756,6 +779,15 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		return fmt.Sprintf("%s is accepted without review. Next: %s (%s).", taskID, merge, manualNext("merge", taskID)), nil
 	case "merge":
+		if warning := checkedMerge.Warning; warning != "" {
+			defer func() {
+				if retErr != nil {
+					retErr = fmt.Errorf("%s\n%w", warning, retErr)
+				} else {
+					reply = warning + "\n" + reply
+				}
+			}()
+		}
 		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.HandedIn && marshal.ManualSafeguardsOptional {
 			// The owner's merge order is the acceptance: it is recorded as an
 			// acceptance without review, as accept-unreviewed records it.
@@ -779,7 +811,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				return "", err
 			}
 		}
-		if err := s.Merge(ctx, runID, taskID); err != nil {
+		if err := s.merge(ctx, runID, taskID, checkedMerge, actor); err != nil {
 			var refused *MergeRefusedError
 			if errors.As(err, &refused) {
 				// Nothing changed: the hand-in is still a finished hand-in.
@@ -807,23 +839,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", fmt.Errorf("could not confirm integration of %s: the task is missing from the run", taskID)
 		}
 		if after.Tasks[i].State != marshal.Merged {
-			why := manualOneLine(s.manualReturnReason(ctx, runID, taskID))
-			if why == "" {
-				why = "the task is now " + string(after.Tasks[i].State)
+			decision := s.manualReturnDecision(ctx, runID, taskID)
+			if line := MergeRefusalNotice(decision); line != "" {
+				attemptOutcome = line
+				return line, nil
 			}
-			// The Activity line of this merge says why, not only "failed".
-			attemptOutcome = "not merged: " + why
-			if fn, _ := ctx.Value(mergeRefusalHookKey{}).(func(string, bool)); fn != nil {
-				// The task changed state (sent back, for one): the line is plain.
-				fn(taskID+" not merged: "+why, false)
-			}
-			next := ""
-			if st := after.Tasks[i].State; st == marshal.Returned || st == marshal.Reassigned {
-				// On its own line: an answer of several lines opens whole on
-				// the Board instead of being cut to the footer's one row.
-				next = fmt.Sprintf("\nBuild it again (%s): the new build starts from the work already merged.", manualNext("build", taskID))
-			}
-			return fmt.Sprintf("%s was not merged: %s.%s", taskID, why, next), nil
+			return "", fmt.Errorf("could not confirm the merge of %s: the task is now %s", taskID, after.Tasks[i].State)
 		}
 		alreadyPresent, err := s.manualIntegrationReusedHead(ctx, runID, taskID)
 		if err != nil {

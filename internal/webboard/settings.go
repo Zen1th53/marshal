@@ -60,6 +60,7 @@ type Command struct {
 	Preview      bool           `json:"preview,omitempty"`
 }
 type SettingCapability struct {
+	Warning         string   `json:"warning,omitempty"`
 	TaskID          string   `json:"taskId,omitempty"`
 	Worker          string   `json:"worker,omitempty"`
 	Op              string   `json:"op"`

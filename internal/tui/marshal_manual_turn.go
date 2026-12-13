@@ -3,11 +3,13 @@ package tui
 import (
 	"context"
 	"errors"
-	"github.com/google/uuid"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -133,13 +135,11 @@ type manualTurn struct {
 	// built marks a merge step on a hand-in nobody reviewed (default
 	// edition): the merge accepts and delivers it.
 	built        bool
-	reviewAdvice bool
+	mergeWarning string
 	// otherOpen marks a run with another task still unmerged: merging this
 	// one lands on the run's integration branch, not yet the owner's.
 	otherOpen bool
-	// afterPause marks the build of the task whose build stopped because
-	// Git had no identity: y builds it again, and that build clears the
-	// pause, so it is y's action over the pause card's resume.
+	// afterPause marks an owner command that can resolve the task pause.
 	afterPause bool
 }
 
@@ -161,7 +161,7 @@ func (t *manualTurn) ask() string {
 // the check outcome goes right after "is built".
 func (t *manualTurn) saysBuilt() bool {
 	return t.refused == "" && !t.failed && t.broken == "" && t.checkFailed == "" &&
-		(t.step == "review" || t.step == "merge" && !t.reviewAdvice && t.built)
+		(t.step == "review" || t.step == "merge" && t.mergeWarning == "" && t.built)
 }
 
 func (t *manualTurn) askBase() string {
@@ -180,10 +180,14 @@ func (t *manualTurn) askBase() string {
 		return t.task + " is ready to build"
 	case t.step == "review":
 		return t.task + " is built" + t.checkSuffix() + ": review it"
-	case t.step == "merge" && t.reviewAdvice:
-		return t.task + " review advises changes: " + t.mergeAction() + ", or build it again"
+	case t.step == "merge" && t.mergeWarning != "":
+		return t.task + " waits for your merge · " + t.mergeWarning
 	case t.step == "merge" && t.built:
-		return t.task + " is built" + t.checkSuffix() + ": " + t.mergeAction() + " (a review first is optional)"
+		merge := "merge it"
+		if marshal.ManualSafeguardsOptional {
+			merge = t.mergeAction()
+		}
+		return t.task + " is built" + t.checkSuffix() + ": " + merge + " (a review first is optional)"
 	case t.step == "merge":
 		if marshal.ManualSafeguardsOptional {
 			return t.task + " is accepted: " + t.mergeAction()
@@ -236,6 +240,9 @@ func (t *manualTurn) waiting() string {
 	if t.refused != "" {
 		return "build did not start: " + t.refused
 	}
+	if t.step == "merge" && t.mergeWarning != "" {
+		return t.ask()
+	}
 	if t.step == "merge" && marshal.ManualSafeguardsOptional {
 		return "waits for you: merge it" + t.checkSuffix()
 	}
@@ -261,6 +268,10 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	// A build that stopped because Git had no identity paused the run; the
 	// owner's next build clears that pause once the identity is set (the
 	// dispatch does it), so y builds the task again in one press.
+	pausedMerge := false
+	if run.Pause != nil && run.Pause.ResolvesWithOwnerMerge(run.Pause.TaskID) {
+		_, pausedMerge = v.manualMerges[run.Pause.TaskID]
+	}
 	identityPause := run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Code == marshal.CodeGitIdentity && run.Pause.TaskID != ""
 	switch run.State {
 	case marshal.Drafting:
@@ -272,11 +283,11 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	// tasks waiting for the owner's merge.
 	case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging, marshal.Verifying:
 	default:
-		if !identityPause {
+		if !identityPause && !pausedMerge {
 			return nil
 		}
 	}
-	if run.Pause != nil && !identityPause || v.board.Run.UserPaused || v.liveLanes() > 0 {
+	if run.Pause != nil && !identityPause && !pausedMerge || v.board.Run.UserPaused || v.liveLanes() > 0 {
 		return nil
 	}
 	if w.manualBuildRunning(runID) || w.manualStage.Load() != nil || w.manualMergeRunning(runID) {
@@ -312,6 +323,7 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		step   string
 		states []marshal.TaskState
 	}{
+		{"merge", nil}, // Checked hand-ins are offered before review or rebuild.
 		{"review", []marshal.TaskState{marshal.HandedIn}},
 		{"merge", []marshal.TaskState{marshal.Accepted}},
 		{"build", []marshal.TaskState{marshal.Queued, marshal.Returned, marshal.Reassigned}},
@@ -319,7 +331,7 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	if marshal.ManualSafeguardsOptional {
 		// Review is optional in the default edition: a hand-in's next step
 		// is its merge, which delivers it.
-		steps[0].step = "merge"
+		steps[1].step = "merge"
 	}
 	// A task with a step still running (a review of its hand-in) has no
 	// next step yet: "merge it" while its review ran offered to merge a
@@ -333,21 +345,21 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 			if busy[t.PlanTaskID] {
 				continue
 			}
-			for _, s := range want.states {
-				if t.State == s && (want.step != "build" || ready(t)) {
-					built := s == marshal.HandedIn && want.step == "merge"
-					open := false
-					for _, o := range run.Tasks {
-						open = open || o.PlanTaskID != t.PlanTaskID && o.State != marshal.Merged && o.State != marshal.Cancelled
-					}
-					turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step, built: built, otherOpen: open,
-						reviewAdvice: built && v.manualReviews[t.PlanTaskID] == "review advises changes"}
-					break
+			option := v.manualMerges[t.PlanTaskID]
+			if want.states == nil {
+				if option.Attempt == 0 || pausedMerge && t.PlanTaskID != run.Pause.TaskID {
+					continue
 				}
+			} else if pausedMerge || !slices.Contains(want.states, t.State) || want.step == "build" && !ready(t) {
+				continue
 			}
-			if turn != nil {
-				break
+			open := false
+			for _, o := range run.Tasks {
+				open = open || o.PlanTaskID != t.PlanTaskID && o.State != marshal.Merged && o.State != marshal.Cancelled
 			}
+			turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step, afterPause: pausedMerge,
+				built: t.State == marshal.HandedIn && want.step == "merge", otherOpen: open, mergeWarning: option.Warning}
+			break
 		}
 		if turn != nil {
 			break
@@ -368,6 +380,10 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	if turn.task != "" && (turn.step == "merge" || turn.step == "review") {
 		for _, t := range run.Tasks {
 			if t.PlanTaskID == turn.task {
+				if v.manualMerges[t.PlanTaskID].Attempt != 0 {
+					turn.checkLine = "your check passed"
+					break
+				}
 				turn.broken, turn.buildNote = t.DoesNotCompile(), t.BuildNoteLine()
 				if turn.broken == "" {
 					turn.checkFailed = firstSet(t.CheckFailedLine(), t.CheckNotRunLine())
@@ -601,8 +617,8 @@ func withUntilStarted(ctx context.Context) context.Context {
 const savedOrderWait = 24 * time.Hour
 
 // runManualChatStage runs a non-build stage the owner asked for in chat and
-// waits up to wait for its result, so "review and merge" can be done in one
-// turn. done is false when the stage still runs; its result then reaches
+// waits up to wait for its result. done is false when the stage still runs;
+// its result then reaches
 // Activity and the Board.
 func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start func(context.Context) (string, error), wait time.Duration) (reply string, done bool, err error) {
 	type result struct {
@@ -704,6 +720,10 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 	}
 	if in.v.board.ManualReviewing[t.ID] {
 		return nil
+	}
+	if option := in.v.manualMerges[t.ID]; option.Attempt != 0 {
+		turn := manualTurn{task: t.ID, step: "merge", mergeWarning: option.Warning, checkLine: "your check passed"}
+		return &vm.Waiting{Code: vm.WaitOwner, Label: turn.waiting(), Source: "run", Inspect: "/marshal merge " + t.ID}
 	}
 	if t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted {
 		for _, rt := range in.run.Tasks {

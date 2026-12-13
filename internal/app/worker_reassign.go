@@ -196,7 +196,11 @@ func (r *Runtime) independentVerifierChoiceExcluding(run marshal.Run, unusable f
 	}
 	for _, candidate := range MarshalProviders() {
 		unavailable := ""
-		if reason, limited := r.providerLimited(candidate); limited {
+		if candidate == "agy" {
+			if run.Settings.ProviderEnabled(candidate) && !r.agyRoleHasRoom() {
+				unavailable = errAgyGroupLimit.Error()
+			}
+		} else if reason, limited := r.providerLimited(candidate); limited {
 			unavailable = "limited: " + reason
 		}
 		if unusable != nil && unavailable == "" && run.EffectiveReviewPolicy().Effective().FinalProvider != candidate {
@@ -232,7 +236,7 @@ func (s *MarshalService) reviewSettings(ctx context.Context) (marshal.Settings, 
 }
 
 func (r *Runtime) reviewProviderHasRoom(provider, modelID string) bool {
-	if _, limited := r.providerLimited(provider); limited {
+	if _, limited := r.providerLimited(provider); provider != "agy" && limited {
 		return false
 	}
 	if _, failed := machineCheckFailure(provider); failed {
@@ -244,10 +248,13 @@ func (r *Runtime) reviewProviderHasRoom(provider, modelID string) bool {
 	if r.ProviderCheckSnapshot(provider).Auth.Status == AuthStatusNotSignedIn {
 		return false
 	}
-	// Antigravity has separate model-family quotas. Defer the quota
-	// decision until the review has an exact model ID.
-	if provider == "agy" && modelID == "" {
-		return true
+	if provider == "agy" {
+		if modelID == "" {
+			// The offered catalog supplies the exact model after provider admission.
+			return r.agyRoleHasRoom()
+		}
+		_, ok := r.agyQuotaModel(modelID, []string{}, time.Now())
+		return ok
 	}
 	if modelID != "" {
 		if quota := r.modelQuotaLeft.Load(); quota != nil {
@@ -296,6 +303,8 @@ func (r *Runtime) reviewProviderFault(provider string, err error) (string, bool)
 		return "authentication required", true
 	case reviewModelRejection.MatchString(text):
 		return "model not supported by this account", true
+	case errors.Is(err, errAgyGroupLimit):
+		return "quota or rate limit", true
 	case r.noteProviderLimit(provider, text):
 		return "quota or rate limit", true
 	case errors.Is(err, exec.ErrNotFound) || strings.Contains(lower, "executable file not found") || strings.Contains(lower, "not installed") || strings.Contains(lower, "command not found"):

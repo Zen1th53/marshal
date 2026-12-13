@@ -226,22 +226,13 @@ func (r *Runtime) process05AntigravityAgent(ctx context.Context, task execution.
 	return r.resolveProcess05Worker(ctx, task, "agy", "Antigravity", func(p string) bool { return normalizeProvider(p) == "agy" }, true)
 }
 
-// noteAgyLimit keeps a limited agy model out of use until its reset. agy's
-// quota is per model, so the provider itself cools down only when it has no
-// other verified model left.
-func (r *Runtime) noteAgyLimit(ctx context.Context, modelName, text string) {
+// noteAgyLimit keeps the model's quota group out of use until its reset.
+func (r *Runtime) noteAgyLimit(_ context.Context, modelName, text string) {
 	reason := providerLimitReason([]byte(text))
 	if reason == "" {
 		return
 	}
-	now := time.Now()
-	window, parsed := parseCooldownFound(text, now)
-	if !parsed {
-		window = providerLimitWindow
+	if !r.rememberAgyLimit(modelName, reason, providerLimitText(text)) {
+		r.noteProviderLimit("agy", text)
 	}
-	markModelLimited("agy", modelName, reason, now.Add(window))
-	if other, usable := flexibleWorkerModel(ctx, r.store, "agy", "", now); usable && other != modelName {
-		return
-	}
-	r.noteProviderLimit("agy", text)
 }

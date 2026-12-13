@@ -70,6 +70,14 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 					caps = append(caps, webboard.SettingCapability{Op: "manual/" + stage, Target: webboard.Target{Kind: "run", ID: runID},
 						TaskID: task, Revision: record.Revision, RunID: runID, AttemptID: webBindingHash(binding, p.ID, fmt.Sprint(p.Version), task)})
 				}
+				addMerge := func(task marshal.Task, legacy bool) {
+					option, err := app.ReadManualCheckedMerge(ctx, w.store, runID, task)
+					if err != nil || option.Attempt == 0 && !legacy {
+						return
+					}
+					addRun("merge", task.PlanTaskID)
+					caps[len(caps)-1].Warning = option.Warning
+				}
 				addBuild := func(stage string, task marshal.Task) {
 					addRun(stage, task.PlanTaskID)
 					modelName, effort := task.WorkerModelEffort()
@@ -98,6 +106,9 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 				case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
 					if run.Operation == nil && !w.manualBuildRunning(runID) {
 						for _, task := range run.Tasks {
+							legacyMerge := (task.State == marshal.Accepted || marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) &&
+								task.CheckMergeRefusedLine() == "" && task.DoesNotCompile() == ""
+							addMerge(task, legacyMerge)
 							switch task.State {
 							case marshal.Queued, marshal.Returned, marshal.Reassigned:
 								addBuild("build", task)
@@ -113,20 +124,18 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 									addBuild("build", task)
 									addBuild("build.from-scratch", task)
 									addRun("accept-unreviewed", task.PlanTaskID)
-									// The merge accepts and delivers it; a check that cannot run
-									// is refused at merge, so it is not offered.
-									if task.CheckMergeRefusedLine() == "" {
-										addRun("merge", task.PlanTaskID)
-									}
-								}
-							case marshal.Accepted:
-								if task.CheckMergeRefusedLine() == "" {
-									addRun("merge", task.PlanTaskID)
 								}
 							}
 						}
 					}
 				case marshal.AwaitingUser:
+					if run.Operation == nil && run.Pause != nil {
+						for _, task := range run.Tasks {
+							if run.Pause.ResolvesWithOwnerMerge(task.PlanTaskID) {
+								addMerge(task, false)
+							}
+						}
+					}
 					if task := app.ManualReviewPauseTask(run); task != "" {
 						addRun("accept-unreviewed", task)
 					}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -32,6 +33,50 @@ func (s *MarshalService) candidateModel(ctx context.Context, worker string, now 
 // dispatchModel resolves the model and the effort together so the same model
 // can be used for the quota decision and the launch request.
 func (s *MarshalService) dispatchModel(ctx context.Context, run marshal.Run, t marshal.Task, policy marshal.Settings, now time.Time) providerDispatch {
+	if !policy.ProviderEnabled(t.Worker) {
+		return providerDispatch{}
+	}
+	admission := s.preferredDispatchModel(ctx, run, t, policy, now)
+	if providerHealthKey(t.Worker) != "agy" {
+		return admission
+	}
+	candidates := s.agyWorkerCandidates(ctx, t, now)
+	admission, _ = s.runtime.agyWorkerDispatch(t, admission, candidates, now)
+	return admission
+}
+
+func (s *MarshalService) agyWorkerCandidates(ctx context.Context, t marshal.Task, now time.Time) []string {
+	if t.Mode == marshal.Native {
+		return nil
+	}
+	if s.Store == nil {
+		return []string{}
+	}
+	return verifiedAgyModels(ctx, s.Store, now)
+}
+
+func verifiedAgyModels(ctx context.Context, store harnessProfileReader, now time.Time) []string {
+	candidates := []string{}
+	if store == nil {
+		return candidates
+	}
+	profile, _ := store.GetHarnessProfile(ctx, "antigravity")
+	if !verifiedModelProfile(profile, now) {
+		return candidates
+	}
+	for _, id := range profile.SupportedModels {
+		if !modelLimited("agy", id, now) && validatePrivateAGYModel("agy", id) == nil {
+			candidates = append(candidates, id)
+		}
+	}
+	return candidates
+}
+
+func verifiedModelProfile(profile *model.HarnessProfile, now time.Time) bool {
+	return profile != nil && profile.ProbeEvidenceID != "" && !profile.ExpiresAt.IsZero() && profile.IsFresh(now) && profile.Validate() == nil
+}
+
+func (s *MarshalService) preferredDispatchModel(ctx context.Context, run marshal.Run, t marshal.Task, policy marshal.Settings, now time.Time) providerDispatch {
 	choice := s.dispatchWorkerChoice(ctx, policy, t)
 	if choice != nil && (choice.ModelArg != "" || t.Mode == marshal.Native && choice.EffortArg != "") {
 		return providerDispatch{model: choice.ModelArg, choice: choice}
@@ -59,6 +104,10 @@ func (s *MarshalService) routingQuota(provider, model string) (int, bool) {
 			return left, known
 		}
 	}
+	if providerHealthKey(provider) == "agy" {
+		now := s.clock()
+		return s.runtime.agyQuota(now).UsedLeft(model, now)
+	}
 	if s.QuotaLeft == nil {
 		return 0, false
 	}
@@ -72,6 +121,26 @@ func (s *MarshalService) routingQuota(provider, model string) (int, bool) {
 // nothing. Otherwise the provider-level rule applies and out is false.
 func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time) (out bool) {
 	s.runtime.switchCodexHomeForDispatch(provider, model, now)
+	if providerHealthKey(provider) == "agy" {
+		q := s.runtime.agyQuota(now)
+		if !agyModelAvailable(q, model, now) {
+			if !modelLimited(provider, model, now) {
+				until := now.Add(defaultCooldown)
+				if win, known := q.ModelBindingAt(model, now); known && win.LeftPercent == 0 {
+					until = win.ResetsAt
+					// Both a short and a weekly window can be spent.
+					windows, _ := q.ModelWindows(model)
+					for _, w := range windows {
+						if w.Known() && w.LeftPercent == 0 && w.ResetsAt.After(until) {
+							until = w.ResetsAt
+						}
+					}
+				}
+				markModelLimited(provider, model, "no limit left for "+model, until)
+			}
+			return true
+		}
+	}
 	if model != "" && s.ModelQuotaLeft != nil {
 		left, known, scoped := s.ModelQuotaLeft(provider, model)
 		if known {
@@ -125,5 +194,9 @@ func (s *MarshalService) providerCoolingFor(provider, model string, now time.Tim
 	if !isProviderUnavailable(provider, now) {
 		return false
 	}
-	return !(model != "" && s.ModelRoomSince != nil && s.ModelRoomSince(provider, model, providerHealth.MarkedAt(provider)))
+	at := providerHealth.MarkedAt(provider)
+	if providerHealthKey(provider) == "agy" && usage.FamilyRoomAfter(s.runtime.agyQuota(now), model, at, now) {
+		return false
+	}
+	return !(model != "" && s.ModelRoomSince != nil && s.ModelRoomSince(provider, model, at))
 }

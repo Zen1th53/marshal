@@ -769,7 +769,7 @@ func eventKindColor(kind string) string {
 	switch kind {
 	case "error", "failed", "failure":
 		return "failed"
-	case "signal":
+	case "signal", "refused":
 		return "waiting"
 	}
 	return "dim"
@@ -797,7 +797,7 @@ func eventText(e vm.Event) string {
 // cut: a Manual attempt's rows, the Marshal's start notes, a draft refusal and
 // a drop's answer, whose last words say what happened to the owner's branch.
 func eventWraps(e vm.Event) bool {
-	return e.Kind == "manual" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix) ||
+	return e.Kind == "manual" || e.Kind == "refused" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix) ||
 		strings.Contains(e.Text, " is dropped") || strings.Contains(e.Text, "your branch")
 }
 
@@ -1247,7 +1247,7 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	for _, l := range b.Limits {
 		var rows []string
 		for _, row := range l.Rows {
-			if row.OtherModel {
+			if row.OtherModel && l.Provider != "agy" {
 				continue
 			}
 			label := strings.TrimSpace(row.Family + " " + row.Window)
@@ -1275,7 +1275,11 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		if account := cleanBoard(accountLine(l.Provider, firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {
 			who += " " + account
 		}
-		heading := []string{"", strings.Trim(who+" "+l.Model, " "), string(l.State), l.Reason}
+		model := l.Model
+		if l.Provider == "agy" {
+			model = "" // The rows cover every group on the account.
+		}
+		heading := []string{"", strings.Trim(who+" "+model, " "), string(l.State), l.Reason}
 		if l.Provider == "codex" && l.Stale {
 			heading = append(heading, v.fg("dim", "stale"))
 		}

@@ -317,26 +317,29 @@ func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply st
 	if !ok {
 		return "", false
 	}
+	line, refusal, handled := w.terminalSentenceCommand(ctx, s)
+	if line != "" {
+		w.runCommand(context.WithValue(ctx, chatTypedKey{}, true), line)
+	}
+	return refusal, handled
+}
+
+func (w *Workspace) terminalSentenceCommand(ctx context.Context, s manualSentence) (line, refusal string, handled bool) {
 	if line := w.namedTaskSentenceCommand(ctx, s); line != "" {
-		w.runCommand(ctx, line)
-		return "", true
+		return line, "", true
 	}
 	if s.op == "manual/retry" {
-		return "", false
+		return "", "", false
 	}
 	c, refusal, handled := w.resolveManualSentence(ctx, s)
-	if !handled {
-		return "", false
+	if !handled || refusal != "" {
+		return "", refusal, handled
 	}
-	if refusal != "" {
-		return refusal, true
-	}
-	line := sentenceCommandLine(c, s)
+	line = sentenceCommandLine(c, s)
 	if line == "" {
-		return "Not now: that step has no command.", true
+		return "", "Not now: that step has no command.", true
 	}
-	w.runCommand(context.WithValue(ctx, chatTypedKey{}, true), line)
-	return "", true
+	return line, "", true
 }
 
 // webSentence runs a Manual sentence or build command from the Web chat box

@@ -24,8 +24,13 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 			// The model groups Marshal would use on this provider: its
 			// planner's model there and its workers' model.
 			applicable := q.MarshalWindows(p.ModelID, in.workerModelID(name))
-			for i, win := range q.Windows {
-				l.Rows[i].OtherModel = !slices.Contains(applicable, win)
+			for i := range l.Rows {
+				if name == "agy" {
+					family, _ := usage.SplitLabel(p.Window.Label)
+					l.Rows[i].OtherModel = p.Left < 0 || l.Rows[i].Family != family
+				} else if i < len(q.Windows) {
+					l.Rows[i].OtherModel = !slices.Contains(applicable, q.Windows[i])
+				}
 			}
 		}
 		l.Model, l.Reason = p.ModelID, p.Reason
@@ -98,7 +103,7 @@ func limitRows(q usage.Quota, read bool, now time.Time) []vm.LimitRow {
 	if !read {
 		return []vm.LimitRow{{PercentLeft: -1, Source: usage.CheckingLimits}}
 	}
-	if !q.Known && (q.Reason == usage.ReasonNotSignedIn || len(q.Offer) == 0 && q.Reason != usage.ReasonDisabled) {
+	if !q.Known && (q.Reason == usage.ReasonNotSignedIn || len(q.Offer) == 0 && len(q.Windows) == 0 && q.Reason != usage.ReasonDisabled) {
 		return []vm.LimitRow{{PercentLeft: -1, Source: q.UnknownLabel()}}
 	}
 	var rows []vm.LimitRow
@@ -170,7 +175,7 @@ func markDrivingRows(l *vm.ProviderLimits, p v2Provider, q usage.Quota) {
 	case p.State == "limit" && p.Left == 0:
 		family, kind := usage.SplitLabel(p.Window.Label)
 		for i, row := range l.Rows {
-			if row.PercentLeft == 0 && (applies(row) || row.Family == family && row.Window == usage.KindName(kind)) {
+			if row.PercentLeft == 0 && !row.OtherModel && (applies(row) || row.Family == family && row.Window == usage.KindName(kind)) {
 				l.Rows[i].Drives = true
 			}
 		}

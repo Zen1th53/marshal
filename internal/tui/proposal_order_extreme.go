@@ -193,8 +193,8 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 // to be complete. A function runs in the background and the call waits a
 // bounded time for it: a build until its worker starts or is refused, any
 // other function until its result, so the Marshal's tool result carries the
-// outcome (and "review and merge" fits one turn). Whatever outlasts the wait
-// reports to the Activity and the Board. The owner authority comes from
+// outcome. Whatever outlasts the wait reports to the Activity and the Board.
+// The owner authority comes from
 // manualPlanningCommand and manualRunCommand, exactly as for the typed
 // commands.
 func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.Context) (string, error), error) {
@@ -212,7 +212,9 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 		start = func(ctx context.Context) (string, error) {
 			return w.manualPlanningCommand(ctx, manualChatStagePrefix+stage, value, nil)
 		}
-	case "build", "build.skip-tests", "review", "accept-unreviewed", "merge":
+	case "merge":
+		return nil, errors.New("Merge needs your own command. Type merge <task> in chat, use /marshal merge <task> in the terminal, or confirm the merge on Web Work.")
+	case "build", "build.skip-tests", "review", "accept-unreviewed":
 		if taskID == "" {
 			return nil, errors.New("stage " + stage + " needs task_id")
 		}

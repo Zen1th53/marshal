@@ -158,7 +158,26 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		binary = m.Provider
 	}
 	// Read the Codex account's catalog before admitting the review turn.
-	var reviewModel string
+	var reviewModel, agyModel string
+	if m.Provider == "agy" {
+		role := schema == marshalReviewSchema || verifierSchemaReadsFiles(schema)
+		if role && !m.service.projectSettingsSnapshot(ctx, marshal.DefaultSettings()).ProviderEnabled("agy") {
+			return &ProviderDisabledError{Provider: "agy"}
+		}
+		agyModel = m.turnModel(ctx)
+		if role && m.runtime != nil {
+			var alternatives []string
+			if m.ConversationID != "" || m.beforeReviewLaunch != nil {
+				// Preserve a resumed conversation or the review model checked at launch.
+				alternatives = []string{}
+			}
+			chosen, ok := m.runtime.agyQuotaModel(agyModel, alternatives, time.Now())
+			if !ok {
+				return errAgyGroupLimit
+			}
+			agyModel = chosen
+		}
+	}
 	if m.Provider == "codex" && schema == marshalReviewSchema {
 		reviewModel = m.codexReviewModel(ctx, binary)
 	}
@@ -217,8 +236,8 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		}
 		prompt = marshalRoleTurnAgyPreamble + role + " Do not run project-startup routines or write files. Return exactly one JSON object directly in your final response, matching this schema: " + schema + "\n\n" + prompt
 		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--mode", "plan"}
-		if id := m.turnModel(ctx); id != "" {
-			args = append(args, "--model", id)
+		if agyModel != "" {
+			args = append(args, "--model", agyModel)
 		}
 		if m.ConversationID != "" {
 			args = append(args, "--conversation", m.ConversationID)
@@ -339,6 +358,16 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		return marshalTurnTimeoutError(timeout, err)
 	}
 	if err != nil {
+		if m.Provider == "agy" && m.runtime != nil {
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				if reason := providerLimitReason(data, exit.Stderr); reason != "" {
+					if m.runtime.rememberAgyLimit(agyModel, reason, providerLimitText(string(data)+"\n"+string(exit.Stderr))) {
+						return fmt.Errorf("%w: %w", errAgyGroupLimit, marshalTurnError(err, data))
+					}
+				}
+			}
+		}
 		return marshalTurnError(err, data)
 	}
 	if err := m.validateRequiredMarshalBinary(); err != nil {
@@ -626,6 +655,13 @@ func (m *MarshalCLI) manualReviewSession() *MarshalCLI {
 }
 
 func (m *MarshalCLI) Review(ctx context.Context, task marshal.Task, handin marshal.HandIn, control marshal.Control) (marshal.Review, error) {
+	if m.Provider == "agy" && m.ConversationID != "" {
+		// A review can move to another quota group without changing the
+		// conversation used for planning.
+		reviewer := *m
+		reviewer.ConversationID = ""
+		m = &reviewer
+	}
 	var out marshal.Review
 	prompt, paged := m.marshalReviewPacket(task, handin, control, "")
 	dir := ""

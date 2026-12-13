@@ -764,6 +764,11 @@ func ownerAsks(in flowIn) []ownerAsk {
 			add(true, "confirm the plan change")
 		}
 	}
+	turn := in.manualTurn
+	pausedMerge := turn != nil && turn.step == "merge" && turn.afterPause
+	if pausedMerge {
+		add(true, turn.ask())
+	}
 	if v.quotaCardActive() {
 		add(false, "limits reached: choose how to continue")
 	} else if s, ok := v.stopNotice(); ok {
@@ -790,8 +795,10 @@ func ownerAsks(in flowIn) []ownerAsk {
 	if t := in.manualTurn; t != nil && t.broken == "" && t.step != "merge" {
 		add(false, t.ask())
 	}
-	for _, line := range manualInboxAsks(in.run, in.manualTurn) {
-		add(true, line)
+	for _, line := range manualInboxAsks(in.run, turn) {
+		if !pausedMerge || line != turn.ask() {
+			add(true, line)
+		}
 	}
 	if s := in.stall; s.ownerTurn(in.now) && len(out) == 0 {
 		// Nothing else waits for the owner and the run has not moved:
@@ -1552,6 +1559,7 @@ func flowActivity(in flowIn) []vm.Event {
 	unchanged := map[events.Sequence]bool{}
 	accepted := map[events.Sequence]string{}
 	buildFailures := map[events.Sequence]string{}
+	mergeRefusals := map[events.Sequence]string{}
 	rejectedHandIns := map[events.Sequence]bool{}
 	for _, e := range in.v.board.Events {
 		if marshal.IntegrationReusedHead(e) {
@@ -1562,6 +1570,9 @@ func flowActivity(in flowIn) []vm.Event {
 		}
 		if reason, _ := e.Data[app.ManualBuildFailureKey].(string); reason != "" {
 			buildFailures[e.Sequence] = reason
+		}
+		if line := app.MergeRefusalNotice(e); line != "" {
+			mergeRefusals[e.Sequence] = line
 		}
 		if e.Data[app.ManualRejectedHandInKey] == true {
 			rejectedHandIns[e.Sequence] = true
@@ -1581,6 +1592,10 @@ func flowActivity(in flowIn) []vm.Event {
 		}
 	}
 	for _, l := range in.v.board.Activity {
+		if line := mergeRefusals[l.Seq]; line != "" {
+			evs = append(evs, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "refused", Tone: vm.ToneWarn, Text: line})
+			continue
+		}
 		if rejectedHandIns[l.Seq] {
 			continue
 		}

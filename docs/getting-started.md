@@ -209,8 +209,9 @@ If workers stop (a provider hits its limit, is not signed in, a lane was interru
  From you:  run paused: agy Gemini 5h limit — y move T06 and T09 to claude
 ```
 
-- `y`, then `Enter` a moment later, does what the paused card's main button says (move the tasks to a provider with room, retry them in fresh sessions, or resume), once.
-- On the Web Board's paused card: **Wait until …** waits for the limit reset, and **Raw error** shows it. The toolbar offers **Stop** and **Continue**.
+- Press `y` and then `Enter` a moment later to take the recovery action shown on the paused card. The same keys work on Web Home, where you can also click the named button.
+- When a Manual worker finished but MARSHAL could not record its work, fix the reported cause and choose **Retry the task** on the card. The retry tries to record the kept work for review.
+- On the Web Board's paused card, **Wait until …** waits for the limit reset and **Raw error** shows the recorded error. The toolbar offers **Stop** and **Continue**.
 - In the terminal, choose **Decide the waiting card** from **Ctrl+K** to open the paused card: `y`, then `Enter` a moment later, takes the recovery action on that card; `w`, then `Enter` a moment later, waits for the reset; `d` shows the raw error; and `x`, then `Enter` a moment later, confirms **Stop**.
 
 ---

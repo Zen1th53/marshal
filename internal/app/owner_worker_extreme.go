@@ -53,6 +53,9 @@ func (s *MarshalService) workerLimitReason(worker, model string, now time.Time) 
 		}
 		placed = known || scoped
 	}
+	if providerHealthKey(worker) == "agy" && !agyModelAvailable(s.runtime.agyQuota(now), model, now) {
+		return "has no quota left for " + model
+	}
 	if model != "" && modelLimited(worker, model, now) {
 		return "reached its limit for " + model + " (usable again at " + formatLocalUntil(modelOutUntil(worker, model), now) + ")"
 	}

@@ -251,10 +251,10 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 	case "merge":
 		if op.Merge != nil && op.Merge.Candidate != "" {
 			var holdErr error
-			if completed, holdErr = s.recoverMergeIntent(ctx, runID, run, op, !manualAttempt); holdErr != nil {
+			if completed, holdErr = s.recoverMergeIntent(ctx, runID, run, op, !manualAttempt && !op.Merge.OwnerChecked); holdErr != nil {
 				return run, rev, holdErr
 			}
-			unapplied = manualAttempt && !completed
+			unapplied = (manualAttempt || op.Merge.OwnerChecked) && !completed
 			break
 		}
 		ref := op.Target

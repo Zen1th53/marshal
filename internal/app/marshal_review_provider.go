@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -53,6 +55,7 @@ func (s *MarshalService) offeredReviewModel(ctx context.Context, cli *MarshalCLI
 	}
 	preferred := cli.turnModel(ctx)
 	var first string
+	var agyCandidates []string
 	for _, entry := range catalog.Models {
 		if cli.Provider == "opencode" {
 			if !strings.HasPrefix(entry.ID, "opencode/") || !strings.HasSuffix(entry.ID, "-free") {
@@ -67,12 +70,24 @@ func (s *MarshalService) offeredReviewModel(ctx context.Context, cli *MarshalCLI
 		if entry.ID == preferred {
 			return entry.ID, nil
 		}
+		if cli.Provider == "agy" {
+			agyCandidates = append(agyCandidates, entry.ID)
+		}
 		if first == "" {
 			first = entry.ID
 		}
 	}
 	if first == "" {
 		return "", fmt.Errorf("%w: %s offers no eligible review model with room", model.ErrUnavailable, cli.Provider)
+	}
+	if cli.Provider == "agy" && s.runtime != nil {
+		selected, ok := s.runtime.agyQuotaModel(preferred, agyCandidates, time.Now())
+		if !ok {
+			return "", fmt.Errorf("%w: %w", model.ErrUnavailable, errAgyGroupLimit)
+		}
+		if slices.Contains(agyCandidates, selected) {
+			return selected, nil
+		}
 	}
 	return first, nil
 }

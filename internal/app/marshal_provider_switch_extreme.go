@@ -46,6 +46,9 @@ func (r *Runtime) prepareProcess05ProviderSwitch(ctx context.Context, s *Marshal
 		// is not verified or is limited, the task moves to another verified
 		// model of the same provider before its lane opens.
 		modelName, usable := flexibleWorkerModel(ctx, r.store, req.Task.Worker, task.AssignedModel, now)
+		if providerHealthKey(req.Task.Worker) == "agy" && req.Model != "" {
+			modelName, usable = req.Model, !modelLimited(req.Task.Worker, req.Model, now)
+		}
 		if !usable || modelName == task.AssignedModel || p05.ParentRunID != "" || !run.Process05Parallel || task.State != execution.TaskPending || task.Attempts != 0 {
 			return p05, nil
 		}
@@ -75,6 +78,9 @@ func (r *Runtime) prepareProcess05ProviderSwitch(ctx context.Context, s *Marshal
 	modelName := profile.DefaultModel
 	if chosen, usable := flexibleWorkerModel(ctx, r.store, req.Task.Worker, profile.DefaultModel, now); usable {
 		modelName = chosen
+	}
+	if providerHealthKey(req.Task.Worker) == "agy" && req.Model != "" {
+		modelName = req.Model
 	}
 	if err := validatePrivateAGYModel(req.Task.Worker, modelName); err != nil {
 		return nil, err

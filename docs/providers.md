@@ -333,8 +333,9 @@ agy's limits are per model family. The Marshal chat on agy runs Gemini 4 Neon
 at high effort (medium when your plan does not offer high), so the pickers judge
 agy by its Gemini quota: agy can lead while the "Claude and GPT" family is
 spent, and its row is labelled with the family (`Gemini 62% left`). When the
-Gemini family is spent too, the row says so (`Gemini out of limit until 14:00`).
-The Marshal's own review, planning and draft turns run the same Neon model.
+Gemini family is spent, the planner picker shows its reset time.
+Planning and draft turns use Neon. Hand-in reviews, independent reviews and final
+checks can use another agy model group with quota left.
 A provider-wide cooldown from a run on another family does not stop agy as the
 Marshal while a Gemini reading taken after it shows room; the pickers, the
 Board's readiness and the launch check (`marshal doctor`) all apply that rule,
@@ -377,11 +378,16 @@ The top row shows what each provider reports, never a guess:
   `auth.json` in the same folder. `OPENCODE_AUTH_CONTENT` replaces the file
   lookup, and the keys `OPENCODE_GO_API_KEY`, then `OPENCODE_API_KEY`, are the
   last fallback.
-- **agy** — % left and reset time of each quota group (Gemini, Claude and GPT,
-  Gemini 4 Argon; 5-hour and weekly), from `agy -p /usage`. When agy cannot
-  answer, the row falls back to which model families it offers and which ones
-  your account had are spent (`ok: Flash, Claude · out: Gemini 4`). The
-  planner pickers judge agy by the family its Marshal runs (Gemini).
+- **agy** — `agy -p /usage` supplies the 5-hour and weekly allowance for
+  Gemini and for Claude and GPT. Marshal also displays separate groups such as
+  Gemini 4 Argon when agy reports them. Terminal Readiness lists each window
+  with its reset time. The Web Board header shows the windows together, with
+  reset times in the tooltip. A spent group leaves the other groups available.
+  When a preferred group is spent, new worker launches, reviews and final
+  checks can use a model agy offers in a group with room, such as Claude Opus
+  5.5 or Claude Sonnet 5.5. Governed workers still require a verified model, and
+  a task-specific worker model choice is binding. When agy cannot report quota,
+  Marshal can still show which model families the CLI offers.
 
 ### Accounts, plans and every Codex home
 

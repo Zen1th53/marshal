@@ -5,11 +5,9 @@ import (
 	"time"
 )
 
-// The Marshal on agy runs one model family (Gemini 4 Neon) whatever agy's
-// other families have left. One rule decides whether such a provider can
-// lead while a provider-wide cooldown runs: the Marshal picker, the Board's
-// readiness and startup readiness (doctor, the launch check) all use it, so
-// a provider the picker offers is never called limited elsewhere.
+// The interactive Marshal on agy uses Gemini 4 Neon. The picker and
+// startup readiness apply its family's quota to chat. Worker and check
+// launches may select a model from a different group.
 
 // MarshalFamilyModel is the model whose family's limits decide whether
 // provider can take the Marshal role, "" for a provider whose limits are not

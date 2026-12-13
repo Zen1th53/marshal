@@ -47,6 +47,9 @@ func (r *Runtime) prepareProcess05ProviderFailover(ctx context.Context, s *Marsh
 		if chosen, usable := flexibleWorkerModel(ctx, s.Store, req.Task.Worker, modelName, s.clock()); usable {
 			modelName = chosen
 		}
+		if providerHealthKey(req.Task.Worker) == "agy" && req.Model != "" {
+			modelName = req.Model
+		}
 		ctx = execution.WithVerifiedFallbackModel(ctx, req.Task.Worker, modelName)
 	}
 	authorize := func(canonical execution.ExecutionRun, current execution.TaskExecution) error {
@@ -79,6 +82,9 @@ func (r *Runtime) prepareProcess05ProviderFailover(ctx context.Context, s *Marsh
 		// A model failover within the same provider moves the task to another
 		// verified model of that provider; no provider change is involved.
 		modelName, usable := flexibleWorkerModel(ctx, r.store, req.Task.Worker, "", s.clock())
+		if providerHealthKey(req.Task.Worker) == "agy" && req.Model != "" {
+			modelName, usable = req.Model, true
+		}
 		if !usable {
 			return nil, fmt.Errorf("process 05: %s has no other verified model to fail over to", req.Task.Worker)
 		}

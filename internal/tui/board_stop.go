@@ -32,6 +32,8 @@ type runStop struct {
 	verb          string
 	action        marshal.PauseAction
 	retryDelivery bool
+	runID         string
+	binding       string
 }
 
 // stopNotice is the run's stop, if it stopped.
@@ -52,6 +54,9 @@ func (v boardVisual) stopNotice() (runStop, bool) {
 		if s.action == "" {
 			// Paused by an older build: its resolution named the commands.
 			s.action, task = legacyPauseAction(strings.Join(run.Next, "; "))
+			if run.PauseCode == marshal.CodeHandInNotRecorded && run.PauseTask != "" {
+				s.action, task = marshal.PauseRetryTask, run.PauseTask
+			}
 		}
 		s.verb = stopVerb(s.action)
 		s.commands = pauseCommands(s.action, task)
@@ -94,7 +99,7 @@ func (w *Workspace) stopVisual(p *MarshalPanel) boardVisual {
 		return v
 	}
 	v.board, v.note, v.stopped = p.Board, p.Note, p.Stopped
-	v.manualReviews = p.manualReviews
+	v.manualMerges = p.manualMerges
 	// An out-of-limit pause the host recovers by itself is not a stop the
 	// owner decides: it leaves the Board's stop, card and inbox.
 	v.runtimeOwns = w.executionHost != nil && w.executionHost.RecoversLimitPause(p.RunID, p.run)
@@ -167,7 +172,7 @@ func (w *Workspace) runStall(p *MarshalPanel) (runStop, bool) {
 		return runStop{reason: reason, next: "Press y and confirm with Enter to retry " + cid + " in a fresh session and resume the run.", commands: []string{"/marshal retry " + stuck + " fresh-session", "continue"}, verb: "retry " + cid}, true
 	case moved != "":
 		cid := cleanBoard(moved)
-		return runStop{reason: cid + " moved to another model and nothing is working on it.", next: "Choose Ctrl+K Continue or use the Web Continue button.", commands: []string{"continue"}, verb: "Continue"}, true
+		return runStop{reason: cid + " moved to another model and nothing is working on it.", next: "Press y and confirm with Enter to continue the run.", commands: []string{"continue"}, verb: "continue"}, true
 	}
 	return runStop{}, false
 }

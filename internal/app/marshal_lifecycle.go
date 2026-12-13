@@ -1589,7 +1589,9 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		if !verdict.Outcome.Permits() {
 			result = marshal.VerdictReturn
 			if proposal.Verdict == marshal.VerdictAccept {
-				proposal.Reasons = append(proposal.Reasons, acceptanceRefusal(verdict, proposal.Independent))
+				reason := acceptanceRefusal(verdict, proposal.Independent)
+				eventData["review_return_reason"] = reason
+				proposal.Reasons = append(proposal.Reasons, reason)
 			}
 			if len(failing) > 0 {
 				proposal.Reasons = append(proposal.Reasons, "criteria without passing evidence: "+strings.Join(failing, "; "))
@@ -1818,7 +1820,13 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 		reasons = append(reasons, review.Independent.Reasons...)
 	}
 	data["return_reasons"] = reasons
-	if ownerRebuild || data["returned_by"] != nil && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+	refusal, _ := data["merge_refused"].(string)
+	if refusal != "" {
+		next := mergeRebuildRoute(run, *t)
+		data[mergeRefusalNoticeKey] = mergeRefusalNotice(t.PlanTaskID, refusal, next)
+		data[mergeRefusalRouteKey] = next
+	}
+	if refusal != "" || ownerRebuild || data["returned_by"] != nil && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		event, err := s.decisionEvent(runID, t.PlanTaskID, kind, data)
 		if err != nil {
 			return "", err
@@ -1834,11 +1842,13 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 			return "", err
 		}
 	}
-	notice := "Task " + t.PlanTaskID + " was returned: " + strings.Join(review.Reasons, "; ")
-	if d := t.ReviewDisagreement; d != nil && d.Attempt == attempt {
-		notice = "Task " + t.PlanTaskID + " was returned: " + reviewDisagreementSummary(*d)
+	if refusal == "" {
+		reason := strings.Join(review.Reasons, "; ")
+		if d := t.ReviewDisagreement; d != nil && d.Attempt == attempt {
+			reason = reviewDisagreementSummary(*d)
+		}
+		s.announceTask(ctx, runID, t.PlanTaskID, attempt, TaskNoticeReviewReturned, fmt.Sprint(revision), "Task "+t.PlanTaskID+" was returned: "+reason, "")
 	}
-	s.announceTask(ctx, runID, t.PlanTaskID, attempt, TaskNoticeReviewReturned, fmt.Sprint(revision), notice, "")
 	if ownerRebuild {
 		return result, s.recordMarshalCharge(ctx, runID, t.PlanTaskID, "return", zeroMarshalCharge())
 	}
@@ -2458,7 +2468,11 @@ func (s *MarshalService) CancelTask(ctx context.Context, runID, taskID string) e
 	return s.record(ctx, runID, taskID, events.EventTypeMarshalTaskCancelled, map[string]any{"reason": "cancelled by operator"})
 }
 
-func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retErr error) {
+func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) error {
+	return s.merge(ctx, runID, taskID, ManualCheckedMerge{}, "")
+}
+
+func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checked ManualCheckedMerge, actor string) (retErr error) {
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return err
@@ -2466,8 +2480,12 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	if err := s.requireUncancelledScope(ctx, runID, run, rev); err != nil {
 		return err
 	}
+	ownerChecked := checked.Attempt != 0 && actor != "" && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
+	mergeable := func(t marshal.Task) bool {
+		return t.State == marshal.Accepted || ownerChecked && t.OwnerCheckedMergeEligible()
+	}
 	i := taskIndex(run, taskID)
-	if i < 0 || run.Tasks[i].State != marshal.Accepted {
+	if i < 0 || !mergeable(run.Tasks[i]) {
 		return errors.New("task is not accepted")
 	}
 	if line := run.Tasks[i].DoesNotCompile(); line != "" {
@@ -2477,6 +2495,7 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 		return errors.New(reason)
 	}
 	accepted := run.Tasks[i].ResultCommit
+	sourceState := run.Tasks[i].State
 	if err := s.checkHoneypotAdmission(ctx, run.Tasks[i], accepted); err != nil {
 		return err
 	}
@@ -2502,7 +2521,7 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 			return err
 		}
 		i = taskIndex(run, taskID)
-		if i < 0 || run.Tasks[i].State != marshal.Accepted || run.Tasks[i].ResultCommit != accepted {
+		if i < 0 || run.Tasks[i].State != sourceState || !mergeable(run.Tasks[i]) || run.Tasks[i].ResultCommit != accepted {
 			return errors.New("the task changed while its build was checked; check it again")
 		}
 		if reason := mergeBlocked(run, i); reason != "" {
@@ -2517,7 +2536,7 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 			if err != nil {
 				return err
 			}
-			if i = taskIndex(run, taskID); i < 0 || run.Tasks[i].State != marshal.Accepted || run.Tasks[i].ResultCommit != accepted {
+			if i = taskIndex(run, taskID); i < 0 || run.Tasks[i].State != sourceState || !mergeable(run.Tasks[i]) || run.Tasks[i].ResultCommit != accepted {
 				return errors.New("the task changed while its build was checked; check it again")
 			}
 		}
@@ -2561,14 +2580,22 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	if sets, derr := marshalSetsMergeDriverFrom(ctx, s.Repository, before, accepted); derr != nil {
 		return derr
 	} else if sets {
-		return s.returnUnmergeable(ctx, runID, run, rev, i, before, "merge refused: the hand-in declares a merge driver in .gitattributes", nil)
+		const reason = "merge refused: the hand-in declares a merge driver in .gitattributes"
+		if ownerChecked && sourceState != marshal.Accepted {
+			return &MergeRefusedError{TaskID: taskID, Reason: reason, Kind: MergeRefusedOther}
+		}
+		return s.returnUnmergeable(ctx, runID, run, rev, i, before, reason, nil)
+	}
+	if ownerChecked {
+		ctx = context.WithValue(ctx, ownerCheckedMergeKey{}, checked)
 	}
 	intent, refusal, err := s.stageMergeCandidate(ctx, runID, run, rev, i, before, dir)
 	if err != nil {
 		return err
 	}
 	if refusal != "" {
-		if standaloneManualRun(run) && strings.HasPrefix(refusal, mergeCheckRefused) {
+		if ownerChecked && (sourceState != marshal.Accepted || strings.HasPrefix(refusal, mergeCheckRefused)) ||
+			standaloneManualRun(run) && strings.HasPrefix(refusal, mergeCheckRefused) {
 			// A check that failed at the merge does not send a finished
 			// hand-in back for rework by itself: nothing changes, and the
 			// owner is told the whole reason.
@@ -2588,7 +2615,11 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	}
 	next := run
 	next.Tasks = append([]marshal.Task(nil), run.Tasks...)
-	if err := marshal.SetTaskState(&next.Tasks[i], marshal.Merged); err != nil {
+	if intent.MatchesOwnerCheckedResult(run, run.Tasks[i]) {
+		// The journal records the direct transition. Until publication the
+		// hand-in keeps its original state and review.
+		next.Tasks[i].State = marshal.Merged
+	} else if err := marshal.SetTaskState(&next.Tasks[i], marshal.Merged); err != nil {
 		return err
 	}
 	next.State = marshal.Merging
@@ -2602,7 +2633,23 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	if all {
 		next.State = marshal.Verifying
 	}
+	if ownerChecked && run.Pause != nil {
+		if run.Pause.ResolvesWithOwnerMerge(taskID) {
+			next.Pause = nil
+		} else {
+			pause := *run.Pause
+			pause.ResumeState = next.State
+			next.State, next.Pause = run.State, &pause
+		}
+	}
 	op := &marshal.LifecycleOperation{Kind: "merge", TaskID: taskID, Dir: dir, Target: "refs/heads/" + branch, Before: before, After: accepted, Next: &next, Event: events.Event{Type: events.EventTypeMarshalTaskMerged, Data: map[string]any{"candidate": intent.Candidate, "candidate_tree": intent.CandidateTree, "expected_head": intent.ExpectedHead, "revalidated": intent.Revalidated}}, Merge: intent}
+	if ownerChecked {
+		op.Event.Data["actor"] = actor
+		op.Event.Data["accepted_by"] = ManualMergeAcceptance
+		if checked.Warning != "" {
+			op.Event.Data["merge_warning"] = checked.Warning
+		}
+	}
 	if intent.ArchitectureReceipt != "" {
 		// Journaled with the intent, so a merge finished by recovery keeps it.
 		op.Event.Data["architecture_contract"] = intent.ArchitectureContract

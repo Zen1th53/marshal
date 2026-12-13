@@ -272,28 +272,45 @@ func (s *MarshalService) saveMarshalState(ctx context.Context, runID string, run
 	}
 	announce := s.assignPauseNotice(ctx, runID, &run)
 	var notices []store.NoticeWrite
-	if event != nil && event.Type == events.EventTypeMarshalTaskMerged {
-		i := taskIndex(run, event.TaskID)
-		if i < 0 || run.Tasks[i].State != marshal.Merged {
-			return errors.New("merge completion task is missing")
+	if event != nil {
+		state, summary := "", ""
+		if event.Type == events.EventTypeMarshalTaskMerged {
+			state, summary = TaskNoticeMerged, "Task "+event.TaskID+" completed: it passed review and was merged."
+			if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+				summary = "Task " + event.TaskID + " was merged on the owner's command."
+			}
+		} else if line, _ := event.Data[mergeRefusalNoticeKey].(string); line != "" {
+			state, summary = TaskNoticeMergeRefused, line
+			if next, _ := event.Data[mergeRefusalRouteKey].(string); next != "" {
+				// Keep the recovery route even when a long reason fills the notice.
+				suffix := "; " + next
+				summary = boundedRedacted(strings.TrimSuffix(line, suffix), 500-len(suffix)-len("…")) + suffix
+			}
 		}
-		summary := "Task " + event.TaskID + " completed: it passed review and was merged."
-		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
-			summary = "Task " + event.TaskID + " was merged on the owner's command."
+		if state != "" {
+			i := taskIndex(run, event.TaskID)
+			if i < 0 || state == TaskNoticeMerged && run.Tasks[i].State != marshal.Merged {
+				return errors.New("merge notice task is missing or in the wrong state")
+			}
+			attempt := slotAttempt(run.Tasks[i])
+			if state == TaskNoticeMergeRefused {
+				// The return has already moved the task to its next attempt.
+				attempt--
+			}
+			n := RunNotice{EventID: fmt.Sprintf("run:%s:task:%s:attempt:%d:%s:%s", runID, event.TaskID, attempt, state, event.ID),
+				RunID: runID, TaskID: event.TaskID, State: state, Code: state,
+				Summary: boundedRedacted(summary, 500), At: event.At}
+			payload, err := json.Marshal(n)
+			if err != nil {
+				return err
+			}
+			notices = append(notices, store.NoticeWrite{
+				Entry: store.NoticeOutboxEntry{EventID: n.EventID, ProjectID: s.noticeProjectID(), RunID: runID, TaskID: n.TaskID, Category: TaskNoticeCategory,
+					Transition: n.State, PhaseOrder: 1, Status: n.Code, Summary: n.Summary, PayloadJSON: string(payload), CreatedAt: n.At},
+				Event: model.Event{ID: n.EventID, Type: "marshal.run_notice", ProjectID: s.ProjectID, Timestamp: n.At,
+					Data: map[string]any{"run_id": runID, "task_id": n.TaskID, "state": n.State, "code": n.Code, "summary": n.Summary, "next": ""}},
+			})
 		}
-		n := RunNotice{EventID: fmt.Sprintf("run:%s:task:%s:attempt:%d:%s:%s", runID, event.TaskID, slotAttempt(run.Tasks[i]), TaskNoticeMerged, event.ID),
-			RunID: runID, TaskID: event.TaskID, State: TaskNoticeMerged, Code: TaskNoticeMerged,
-			Summary: boundedRedacted(summary, 500), At: event.At}
-		payload, err := json.Marshal(n)
-		if err != nil {
-			return err
-		}
-		notices = append(notices, store.NoticeWrite{
-			Entry: store.NoticeOutboxEntry{EventID: n.EventID, ProjectID: s.noticeProjectID(), RunID: runID, TaskID: n.TaskID, Category: TaskNoticeCategory,
-				Transition: n.State, PhaseOrder: 1, Status: n.Code, Summary: n.Summary, PayloadJSON: string(payload), CreatedAt: n.At},
-			Event: model.Event{ID: n.EventID, Type: "marshal.run_notice", ProjectID: s.ProjectID, Timestamp: n.At,
-				Data: map[string]any{"run_id": runID, "task_id": n.TaskID, "state": n.State, "code": n.Code, "summary": n.Summary, "next": ""}},
-		})
 	}
 	if err := s.Store.SaveMarshalState(ctx, s.ProjectID, runID, run, revision, event, handIn, attempt, notices...); err != nil {
 		return err

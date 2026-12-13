@@ -117,7 +117,8 @@ type marshalSession struct {
 	// card or the inbox's stop entry) while a step was running: they queue
 	// once and drain when the step finishes (onIdle → drainQueuedStop), so
 	// repeated presses never fire a retry the busy step would refuse.
-	nextStop []string
+	nextStop        []string
+	nextStopBinding string
 	// onIdle runs after a reserved step finishes when a switch or a task move
 	// is queued.
 	onIdle                 func()
@@ -1575,6 +1576,7 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 	}
 	if service != nil {
 		p.manualReviews = readManualReviewOutcomes(context.Background(), service.Store, p)
+		p.manualMerges = readManualMergeOptions(context.Background(), service.Store, p)
 		w.noteRunWaits(service, runID, p)
 		// The feed reads only decisions it has not seen; the rest come
 		// from its cache, so a publish per run step stays one indexed query.
@@ -1754,7 +1756,11 @@ func (w *Workspace) marshalActive(ctx context.Context) (*marshalSession, *app.Ma
 	m.mu.Lock()
 	service, runID, provider := m.service, m.runID, m.provider
 	m.mu.Unlock()
+	target, _ := ctx.Value(pausedRunKey{}).(string)
 	if service != nil && runID != "" {
+		if target != "" && target != runID {
+			return m, nil, "", "", errPausedRunChanged
+		}
 		if _, err := service.Snapshot(ctx, runID); err == nil {
 			return m, service, runID, provider, nil
 		} else if !errors.Is(err, model.ErrNotFound) {
@@ -1771,6 +1777,9 @@ func (w *Workspace) marshalActive(ctx context.Context) (*marshalSession, *app.Ma
 			return m, nil, "", "", errors.New("No Marshal run yet; start one with /marshal chat")
 		}
 		return m, nil, "", "", err
+	}
+	if target != "" && target != recoveredID {
+		return m, nil, "", "", errPausedRunChanged
 	}
 	service, provider, _, err = w.marshalService(ctx, recoveredID)
 	if err != nil {
@@ -2303,6 +2312,13 @@ func (w *Workspace) deliverApprovalNotices(ctx context.Context, runID string) {
 			if err := view.writeNotice(entry.EventID, runNoticeText(entry, rendered)); err != nil {
 				return err
 			}
+			if entry.Category == app.TaskNoticeCategory && entry.Transition == app.TaskNoticeMergeRefused {
+				if !replay {
+					w.queueChatResult(chatResultLine{run: entry.RunID, task: entry.TaskID, text: w.redactedLabel(rendered), at: time.Now(), mergeRework: true})
+				}
+				// The merge decision already supplies the Activity row.
+				return nil
+			}
 			activity(entry, rendered)
 			return nil
 		}
@@ -2703,6 +2719,7 @@ func (w *Workspace) marshalStopFor(cause string) string {
 	m.detached = nil
 	// A stop's action queued behind the step is dropped with it.
 	m.nextStop = nil
+	m.nextStopBinding = ""
 	m.mu.Unlock()
 	if cancel == nil && len(waiting) == 0 {
 		return marshalNothingToStop
@@ -3139,7 +3156,9 @@ func (w *Workspace) marshalRetry(ctx context.Context, args []string) (string, er
 	if w.runtime != nil && !isAutomaticProposalContext(ctx) && !app.IsMarshalChatOrder(ctx) {
 		if manual, modeErr := w.manualMode(ctx); modeErr == nil && manual {
 			manualBoard = true
-			runID, task = w.manualTaskTarget(ctx, runID, task)
+			if ctx.Value(pausedRunKey{}) == nil {
+				runID, task = w.manualTaskTarget(ctx, runID, task)
+			}
 			if w.executionClient != nil && w.executionHost == nil {
 				stage := "retry"
 				if freshSession {
@@ -3195,7 +3214,7 @@ func (w *Workspace) marshalReassign(ctx context.Context, args []string) (string,
 	// worker is "provider [model] [effort]", the one string a reassignment
 	// carries; the service checks the model and effort against the provider.
 	task, worker := args[0], strings.Join(strings.Fields(strings.Join(args[1:], " ")), " ")
-	if w.runtime != nil && !isAutomaticProposalContext(ctx) {
+	if w.runtime != nil && !isAutomaticProposalContext(ctx) && ctx.Value(pausedRunKey{}) == nil {
 		// A Manual task may sit in another run of the goal than the open one.
 		if manual, err := w.manualMode(ctx); err == nil && manual {
 			if id, found := w.manualTaskRun(ctx, runID, task); found {

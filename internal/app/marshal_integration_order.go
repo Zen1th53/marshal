@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
@@ -113,6 +114,40 @@ func (s *MarshalService) returnUnmergeable(ctx context.Context, runID string, ru
 	return err
 }
 
+const (
+	mergeRefusalNoticeKey = "merge_refusal_notice"
+	mergeRefusalRouteKey  = "merge_refusal_route"
+)
+
+func mergeRefusalNotice(taskID, reason, next string) string {
+	return "The merge of " + taskID + " was refused: " + RedactApprovalText(manualOneLine(plainMergeRefusal(reason))) + "; " + next
+}
+
+// MergeRefusalNotice reads the owner-facing notice from a return decision.
+// Older decisions recorded the reason without recording the recovery route.
+func MergeRefusalNotice(e events.Event) string {
+	if line, _ := e.Data[mergeRefusalNoticeKey].(string); line != "" {
+		return line
+	}
+	if reason, _ := e.Data["merge_refused"].(string); reason != "" {
+		return mergeRefusalNotice(e.TaskID, reason, "rebuild on the current base")
+	}
+	return ""
+}
+
+func mergeRebuildRoute(run marshal.Run, t marshal.Task) string {
+	if run.State == marshal.AwaitingUser {
+		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && t.State != marshal.Escalated {
+			return "resolve the pause before rebuilding with /marshal build " + t.PlanTaskID
+		}
+		return "rebuilding waits for the owner to resolve the pause"
+	}
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return "rebuild on the current base with /marshal build " + t.PlanTaskID
+	}
+	return "it is rebuilt on the current base"
+}
+
 func mergeStagingRef(runID, taskID string) string {
 	return "refs/" + statepath.RefName + "/staging/" + runID + "/" + taskID
 }
@@ -122,10 +157,8 @@ func mergeStagingRef(runID, taskID string) string {
 // the inputs it came from. A refusal names why the task returns instead.
 func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, run marshal.Run, rev int64, i int, before, dir string) (*marshal.MergeIntent, string, error) {
 	t := run.Tasks[i]
-	base := t.BaseCommit
-	if base == "" {
-		base = run.BaseCommit
-	}
+	checked, _ := ctx.Value(ownerCheckedMergeKey{}).(ManualCheckedMerge)
+	base := firstNonEmpty(checked.base, firstNonEmpty(t.BaseCommit, run.BaseCommit))
 	revalidate := before != base && !mergeInPlanOrder(run)
 	if revalidate {
 		if reason, err := s.mergeBaseStale(ctx, run, i, base, before); err != nil || reason != "" {
@@ -162,7 +195,10 @@ func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, 
 	if err != nil {
 		return nil, "", err
 	}
-	attempt := 1 + t.EvidenceAttemptBase + taskReturns(t)
+	attempt := MarshalReviewAttempt(t)
+	if checked.Attempt != 0 {
+		attempt = checked.Attempt
+	}
 	deps := map[string]string{}
 	for _, dep := range t.DependsOn {
 		if j := taskIndex(run, dep); j >= 0 {
@@ -178,6 +214,7 @@ func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, 
 		ExpectedHead: before, AttemptBase: base, Result: t.ResultCommit, DependencyHeads: deps,
 		ApprovedChecksDigest: checksOnlyDigest(t.Checks), AcceptedEvidenceDigest: evidence,
 		Candidate: candidate, CandidateTree: tree, StagingRef: staging, Worktree: dir, CommonDir: common,
+		OwnerChecked: checked.Attempt != 0,
 	}
 	// Every staged candidate, not only a restaged one, is checked against
 	// the accepted architecture over the whole run, so two lanes that only
@@ -185,7 +222,7 @@ func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, 
 	if reason, err := s.architectureMergeGate(ctx, run, t, in); err != nil || reason != "" {
 		return nil, reason, err
 	}
-	if revalidate || standaloneManualRun(run) {
+	if revalidate || standaloneManualRun(run) || in.OwnerChecked {
 		if reason, err := s.checkMergeCandidate(ctx, runID, t, in); err != nil || reason != "" {
 			return nil, reason, err
 		}
@@ -493,7 +530,7 @@ func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, 
 // head advanced and the approved policy requires it.
 func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID string, run marshal.Run, i int, in *marshal.MergeIntent) (string, error) {
 	t := run.Tasks[i]
-	if run.EffectiveReviewPolicy().CrossReview == marshal.CrossReviewOff {
+	if in.OwnerChecked || run.EffectiveReviewPolicy().CrossReview == marshal.CrossReviewOff {
 		return "", nil
 	}
 	if standaloneManualRun(run) {
@@ -605,7 +642,7 @@ func (s *MarshalService) mergeIntentCurrent(ctx context.Context, runID string, r
 	switch {
 	case i < 0 || in.Task != op.TaskID || in.Run != runID:
 		return "the intent names another task"
-	case run.Tasks[i].State != marshal.Accepted || run.Tasks[i].ResultCommit != in.Result:
+	case run.Tasks[i].ResultCommit != in.Result || run.Tasks[i].State != marshal.Accepted && !in.MatchesOwnerCheckedResult(run, run.Tasks[i]):
 		return "the accepted result changed"
 	case run.ApprovalScopeDigest != in.PlanDigest || checksOnlyDigest(run.Tasks[i].Checks) != in.ApprovedChecksDigest:
 		return "the approved plan or checks changed"

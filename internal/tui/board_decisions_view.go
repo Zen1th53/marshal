@@ -453,10 +453,8 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 	if p.Resets != "" {
 		out = append(out, "Resets at "+p.Resets)
 	}
-	out = append(out, "", "WHAT Y DOES", strings.ReplaceAll(p.Will, "\n", " "), "", "CHOICES")
-	if pausePrimaryLabel(p.Actions) != retryDeliveryLabel {
-		out = append(out, "Press y, then Enter after a moment to confirm.")
-	}
+	out = append(out, "", "WHAT Y THEN ENTER DOES", strings.ReplaceAll(p.Will, "\n", " "), "", "CHOICES",
+		"Press y, then Enter after a moment to confirm.")
 	for _, k := range p.Actions {
 		label := k.Label
 		if k.Key == "x" {

@@ -461,6 +461,7 @@ func (s *MarshalService) knowledgeRoleCLI(provider, root string) *MarshalCLI {
 	cli.ProjectContext = s.ProjectContext
 	cli.ConfigureKnowledgeMCP = s.ConfigureKnowledgeMCP
 	cli.TurnModel = s.TurnModel
+	cli.service = s
 	cli.runtime = s.runtime
 	if s.runtime != nil {
 		cli.ProjectID = s.runtime.ProjectIdentity()
@@ -478,6 +479,11 @@ func crossReviewProvider(installed, tried []string, marshalProvider, taskID stri
 	}
 	provider, _ := pickIndependentProvider(installed, tried, marshalProvider)
 	if !slices.Contains(installed, provider) {
+		for _, eligible := range installed {
+			if sameProviderAsWorker(eligible, tried...) {
+				return eligible, nil
+			}
+		}
 		provider = installed[0]
 	}
 	return provider, nil

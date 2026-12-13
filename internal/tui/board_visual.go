@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/tui/board/anim"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
@@ -18,7 +19,7 @@ import (
 // boardVisual paints the approved Board prototype from the read model. It owns
 // presentation only; decisions and events remain with their existing owners.
 type boardVisual struct {
-	manualReviews   map[string]string
+	manualMerges    map[string]app.ManualCheckedMerge
 	manualChatSaves bool
 	// runtimeOwns is set while the run's pause is one the runtime recovers by
 	// itself (an out-of-limit pause: it moves the task or waits for a provider

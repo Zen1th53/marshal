@@ -707,8 +707,11 @@ type MergeIntent struct {
 	// Worktree and CommonDir name the authoritative integration checkout.
 	Candidate, CandidateTree, StagingRef string
 	Worktree, CommonDir                  string
+	// OwnerChecked is set only by an explicit Manual merge of a hand-in
+	// whose own check passed. It binds recovery to that authority.
+	OwnerChecked bool `json:",omitempty"`
 	// Revalidated is set when the head advanced past the attempt's base and
-	// the approved checks and review ran again on the candidate.
+	// the approved checks and any required review ran again on the candidate.
 	Revalidated bool `json:",omitempty"`
 	// ThreeWay is set when the task was merged three-way onto an integration
 	// head that had moved past its base, with no Git conflict. ThreeWayBuilt

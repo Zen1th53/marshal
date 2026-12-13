@@ -25,10 +25,14 @@ type ModelGroup struct {
 // AgyQuotaEvery is the minimum interval between agy CLI quota reads.
 const AgyQuotaEvery = 2 * time.Minute
 
+// Serialize catalog refreshes without locking out readers of the last offer.
+var agyOfferRead sync.Mutex
+
 var agyOffer struct {
 	sync.Mutex
 	at     time.Time
 	groups []string
+	models []string
 	err    bool
 }
 
@@ -56,6 +60,12 @@ func parseAgyUsage(out []byte, now time.Time) []Window {
 		}
 		group := strings.TrimSuffix(strings.TrimSpace(f[0]), " Models")
 		group = strings.TrimSuffix(group, " models")
+		switch {
+		case strings.EqualFold(group, "Gemini"):
+			group = "Gemini"
+		case strings.EqualFold(group, "Claude and GPT"):
+			group = "Claude and GPT"
+		}
 		label := agyWindowLabel(group, strings.TrimSpace(f[1]))
 		value := strings.TrimSpace(f[2])
 		if strings.EqualFold(value, "disabled") {
@@ -124,31 +134,50 @@ func agyGroup(id string) string {
 
 // agyOfferedGroups lists the families `agy models` offers now.
 func agyOfferedGroups(ctx context.Context, now time.Time) ([]string, bool) {
+	agyOfferRead.Lock()
+	defer agyOfferRead.Unlock()
 	agyOffer.Lock()
-	defer agyOffer.Unlock()
-	if !agyOffer.at.IsZero() && now.Sub(agyOffer.at) < AgyQuotaEvery {
-		return slices.Clone(agyOffer.groups), !agyOffer.err
+	at, groups, failed := agyOffer.at, slices.Clone(agyOffer.groups), agyOffer.err
+	agyOffer.Unlock()
+	if !at.IsZero() && now.Sub(at) < AgyQuotaEvery {
+		return groups, !failed
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	out, err := agyModelsLister(ctx)
+	agyOffer.Lock()
+	defer agyOffer.Unlock()
 	agyOffer.at = now
 	if err != nil {
-		agyOffer.groups, agyOffer.err = nil, true
+		agyOffer.groups, agyOffer.models, agyOffer.err = nil, nil, true
 		return nil, false
 	}
-	var groups []string
+	groups = nil
+	var models []string
 	for _, line := range strings.Split(string(out), "\n") {
 		id, _, _ := strings.Cut(strings.TrimSpace(line), "\t")
 		if id == "" || strings.HasPrefix(id, "Fetching") {
 			continue
 		}
-		if g := agyGroup(id); g != "" && !slices.Contains(groups, g) {
-			groups = append(groups, g)
+		if g := agyGroup(id); g != "" {
+			models = append(models, id)
+			if !slices.Contains(groups, g) {
+				groups = append(groups, g)
+			}
 		}
 	}
-	agyOffer.groups, agyOffer.err = groups, false
+	agyOffer.groups, agyOffer.models, agyOffer.err = groups, models, false
 	return slices.Clone(groups), true
+}
+
+// AgyOfferedModels returns the model IDs from the last current agy catalog.
+func AgyOfferedModels(now time.Time) []string {
+	agyOffer.Lock()
+	defer agyOffer.Unlock()
+	if agyOffer.at.IsZero() || now.Sub(agyOffer.at) >= FreshFor {
+		return nil
+	}
+	return slices.Clone(agyOffer.models)
 }
 
 // AgySeenGroupsFile keeps every family this account was ever offered, so a
@@ -175,13 +204,8 @@ func ReadAgyContext(ctx context.Context, now time.Time, seenFile string) Quota {
 		return q
 	}
 	offered, ok := agyOfferedGroups(ctx, now)
-	if !ok {
-		q.Reason = ReasonQuotaFailed
-		q.Err = "Could not read the agy model list."
-		return q
-	}
 	var seen []string
-	if seenFile != "" {
+	if ok && seenFile != "" {
 		if data, err := os.ReadFile(seenFile); err == nil {
 			_ = json.Unmarshal(data, &seen)
 		}
@@ -220,6 +244,9 @@ func ReadAgyContext(ctx context.Context, now time.Time, seenFile string) Quota {
 			saveAgyReading(agyReadingFile(seenFile), at, windows)
 		}
 		setAgyWindows(&q, windows)
+	} else if !ok {
+		q.Reason = ReasonQuotaFailed
+		q.Err = "Could not read the agy model list."
 	}
 	return q
 }
@@ -336,9 +363,62 @@ func (q Quota) OfferedNone() bool {
 // resetAgyOffer forgets the cached offer; tests use it.
 func resetAgyOffer() {
 	agyOffer.Lock()
-	agyOffer.at, agyOffer.groups, agyOffer.err = time.Time{}, nil, false
+	agyOffer.at, agyOffer.groups, agyOffer.models, agyOffer.err = time.Time{}, nil, nil, false
 	agyOffer.Unlock()
 	agyUsage.Lock()
 	agyUsage.at, agyUsage.windows, agyUsage.signedOut = time.Time{}, nil, false
 	agyUsage.Unlock()
+}
+
+// AgyFamily is the quota group of a model, including the separate Argon
+// group when agy reports it.
+func (q Quota) AgyFamily(model string) string {
+	if windows, _ := q.ModelWindows(model); len(windows) > 0 {
+		if family, _ := SplitLabel(windows[0].Label); family != "" {
+			return family
+		}
+	}
+	switch id := modelSlug(model); {
+	case familyMatch("Gemini", id) > 0:
+		return "Gemini"
+	case familyMatch("Claude and GPT", id) > 0:
+		return "Claude and GPT"
+	}
+	return ""
+}
+
+// AgyBindingAt is the tightest window of a group that can still take work.
+// Prefer the requested group's reading when it has room. The provider is
+// spent only when both standard groups are known spent and no other
+// reported group has room.
+func (q Quota) AgyBindingAt(preferred string, now time.Time) (Window, bool) {
+	if !q.Known {
+		return Window{}, false
+	}
+	groups := map[string][]Window{}
+	var order []string
+	for _, w := range q.Windows {
+		family, _ := SplitLabel(w.Label)
+		if family == "" {
+			continue
+		}
+		if len(groups[family]) == 0 {
+			order = append(order, family)
+		}
+		groups[family] = append(groups[family], w)
+	}
+	if w, ok := tightest(groups[q.AgyFamily(preferred)], now, true); ok && w.LeftPercent > 0 {
+		return w, true
+	}
+	var best Window
+	found, allSpent := false, len(groups["Gemini"]) > 0 && len(groups["Claude and GPT"]) > 0
+	for _, family := range order {
+		w, ok := tightest(groups[family], now, true)
+		allSpent = allSpent && ok && w.LeftPercent == 0
+		if ok && (!found || w.LeftPercent > best.LeftPercent ||
+			w.LeftPercent == best.LeftPercent && w.ResetsAt.Before(best.ResetsAt)) {
+			best, found = w, true
+		}
+	}
+	return best, found && (best.LeftPercent > 0 || allSpent)
 }

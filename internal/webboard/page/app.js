@@ -390,8 +390,28 @@
     if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
         (event.target && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(event.target.tagName)))) return;
     if (location.hash && location.hash !== "#home") return;
-    var d = frame && frame.decision;
-    if (!d || confirmStep || pending || $("card").hidden || !$("card").getClientRects().length) return;
+    if (!frame || pending || $("card").hidden || !$("card").getClientRects().length) return;
+    var d = frame.decision;
+    if (confirmStep && confirmStep.pauseLabel) {
+      event.preventDefault();
+      if (event.key === "y") return;
+      if (event.key === "Enter") { confirmPausedCard(confirmStep); return; }
+      confirmStep = null;
+      render(frame);
+      return;
+    }
+    if (confirmStep) return;
+    if (!d && frame.paused && frame.act && event.key === "y") {
+      var action = frame.paused.actions.find(function (k) { return k.key === "y"; });
+      if (!action || !frame.act.tokens["choice:pause/continue/"]) return;
+      event.preventDefault();
+      // The terminal allows 400 ms for typing to settle and 250 ms for confirmation.
+      confirmStep = {binding: cardBinding(frame), pauseLabel: cap(action.label),
+        prompt: "Wait a moment, then press Enter to " + action.label + ". Esc cancels.", readyAt: performance.now() + 650};
+      render(frame);
+      return;
+    }
+    if (!d) return;
     var choice;
     if (d.kind === "ask") {
       choice = d.choices.find(function (c) { return c.key === event.key; });
@@ -490,8 +510,7 @@
       $("card-self").hidden = true;
       setText("card-summary", [pauseText(p.cause), p.resets].filter(Boolean).join(" · "));
       var recovery = pauseText(p.will).split("\n")[0];
-      var willPrefix = p.kind === "final_check" ? "Continue will " : "The main button will ";
-      setText("card-will", /^[a-z]/.test(recovery) ? willPrefix + recovery : recovery);
+      setText("card-will", /^[a-z]/.test(recovery) ? recovery.charAt(0).toUpperCase() + recovery.slice(1) : recovery);
       setText("card-changed", "");
       p.tasks.forEach(function (t) {
         var li = el("li");
@@ -524,6 +543,7 @@
       typed.hidden = !step.text;
       prim.addEventListener("click", function () {
         if (confirmStep !== step) return;
+        if (step.pauseLabel) return confirmPausedCard(step);
         var text = step.text ? typed.value.trim() : "";
         if (step.text && !step.textOptional && !text) { feedback("bad", "Type what the Board asks for first."); typed.focus(); return; }
         return act(Object.assign({action: "decide", choice: step.choice, value: step.value, confirmed: true, text: text}, step.binding), "Confirm");
@@ -573,7 +593,7 @@
         armedSafetyStop = null;
         var op = safetyStop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na"}[b.key];
         if (!f.paused || !op) { feedback("bad", "Refresh the page and choose a named action."); return; }
-        if (op === "pause/continue" && f.paused.kind === "final_check") return continueFinalCheck(f);
+        if (op === "pause/continue") return runPausedCard(f, label);
         act({ action: "decide", choice: op, value: "", cardRevision: f.act.card, confirmed: !!confirmStop }, label);
       };
       if (i === 0) {
@@ -586,7 +606,34 @@
   }
 
   function continueFinalCheck(f) {
-    return act({action: "decide", choice: "pause/continue", value: "", cardRevision: f.paused.binding}, "Continuing the final check");
+    return runPausedCard(f, "Rerun the final check");
+  }
+
+  function runPausedCard(f, label) {
+    if (!sameCardBinding(frame, cardBinding(f))) {
+      feedback("bad", cardChanged);
+      return;
+    }
+    var revision = f.paused.kind === "final_check" ? f.paused.binding : f.act.card;
+    return act({action: "decide", choice: "pause/continue", value: "", cardRevision: revision}, label).then(function (ok) {
+      if (ok && f.paused.kind === "new_plan") {
+        openComposer();
+        feedback("wait", "Write what to change in “Tell the Marshal” and press Send.");
+      }
+      return ok;
+    });
+  }
+
+  function confirmPausedCard(step) {
+    confirmStep = null;
+    if (!sameCardBinding(frame, step.binding)) {
+      feedback("bad", cardChanged);
+    } else if (performance.now() >= step.readyAt) {
+      return runPausedCard(frame, step.pauseLabel);
+    } else {
+      feedback("bad", "Press y, then Enter a moment later.");
+    }
+    render(frame);
   }
 
   // renderEdit is the requirements card's line edit: the line and its new
@@ -1000,7 +1047,7 @@
     }
     var ids = function (ts) { return ts.slice(0, 3).map(function (t) { return t.id; }).join(", ") + (ts.length > 3 ? " and " + (ts.length - 3) + " more" : ""); };
     card("#work", "Building now", String(building.length), building.length ? ids(building) + " · " + plural(f.lanes.items.length, "worker") + " busy" : "nothing is being built");
-    card(back.length ? "#work/" + back[0].id : "#work", "Sent back", String(back.length), back.length ? ids(back) + ": reviewers asked for changes" : "no task was sent back", back.length ? "warn" : "");
+    card(back.length ? "#work/" + back[0].id : "#work", "Sent back", String(back.length), back.length ? ids(back) + " need rework" : "no task was sent back", back.length ? "warn" : "");
     card("#team", "Team warning", warn.length ? String(warn.length) : "none",
       warn.length ? warn[0].provider + ": " + webHint(warn[0].reason || warn[0].tag) : "every provider is fine", warn.length ? "warn" : "");
   }
@@ -1009,6 +1056,7 @@
   // keeps its own word.
   var eventKinds = {
     merge: ["Merged", "M5 12l4 4 10-10"],
+    refused: ["Refused merge", "M12 3l10 18H2zM12 9v5M12 17v1"],
     review: ["Review", "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
     plan: ["Plan", "M4 6h16M4 12h16M4 18h10"],
     arch: ["Architecture", "M3 3h7v6H3zM14 3h7v6h-7zM8.5 15h7v6h-7zM6.5 9v3h11V9M12 12v3"],
@@ -1033,7 +1081,7 @@
     var li = el("li");
     li.appendChild(el("time", "", hm(e.at)));
     li.appendChild(kindChip(e.kind, e.tone));
-    var text = e.kind === "error" && (e.text || "").startsWith("Why the Marshal didn't start: ") ? e.text : plainText(e.text);
+    var text = e.kind === "refused" || (e.kind === "error" && (e.text || "").startsWith("Why the Marshal didn't start: ")) ? e.text : plainText(e.text);
     li.appendChild(el("span", "text", text));
     li.appendChild(el("span", "count", e.count > 1 ? "×" + e.count + (e.last ? " · last " + hm(e.last) : "") : ""));
     return li;
@@ -1993,12 +2041,6 @@
   // Full screen: the review frame is never moved or reloaded; a class widens its
   // viewport over the sidebar and header, so zoom, selection and typed text stay.
   var arvFullOn = false, fullApiUsed = false;
-  function arvFullPaint() {
-    var button = $("ar-review-full");
-    button.textContent = arvFullOn ? "Exit full screen" : "Full screen";
-    button.setAttribute("aria-pressed", String(arvFullOn));
-    button.title = button.textContent + " (f)";
-  }
   function arvFullTell(frameEl) {
     if (frameEl && frameEl.contentWindow) frameEl.contentWindow.postMessage({ type: "marshal-board-review-fullscreen-state", on: arvFullOn }, frameEl.reviewOrigin);
   }
@@ -2007,17 +2049,20 @@
     on = !!on && !!frameEl;
     if (on === arvFullOn) return;
     arvFullOn = on;
-    arvFullPaint();
     // The frame is told first, so it can note its zoom and centre at the old size;
     // the window then widens a moment later and the map follows.
     arvFullTell(frameEl);
     setTimeout(function () {
       var now = arvFullOn;
+      var launcher = $("ar-review-full"), exit = $("ar-review-exit-full");
+      var active = document.activeElement;
       viewport.classList.toggle("full", now);
       document.body.classList.toggle("ar-full", now);
       if (now && viewport.requestFullscreen && !document.fullscreenElement) viewport.requestFullscreen().catch(function () { /* The fixed layout already fills the window. */ });
       if (!now && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () { /* Already out. */ });
-      if (frameEl && frameEl.contentWindow) frameEl.contentWindow.focus();
+      if (now && active === launcher) exit.focus({ preventScroll: true });
+      else if (!now && active === exit) launcher.focus({ preventScroll: true });
+      else if (now && frameEl && frameEl.contentWindow) frameEl.contentWindow.focus();
     }, 50);
   }
   document.addEventListener("fullscreenchange", function () {
@@ -2026,7 +2071,11 @@
   });
 
   window.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && arvFullOn) { arvFull(false); return; }
+    if (e.key === "Escape" && arvFullOn && !e.defaultPrevented) {
+      e.preventDefault();
+      arvFull(false);
+      return;
+    }
     var tag = (e.target && e.target.tagName) || "";
     if (e.key.toLowerCase() !== "f" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (e.target && e.target.isContentEditable)) return;
     if ($("ar-review").hidden || !$("ar-review-frame")) return;
@@ -2287,6 +2336,28 @@
     var text = names.map(function (w) { return w + " " + percentLeftText(limitPercent(byWindow[w], now)).replace(" left", ""); }).join(" · ") + " left";
     return (family ? family + " · " : "") + text;
   }
+  function agyHeaderWords(quota, now) {
+    var groups = new Map();
+    (quota.rows || []).forEach(function (row) {
+      if (!row.family || !row.window) return;
+      var name = humaneWindow(row.window), windows = groups.get(row.family) || new Map();
+      var pct = limitPercent(row, now), previous = windows.get(name);
+      if (!previous || pct >= 0 && (previous.pct < 0 || pct < previous.pct)) {
+        windows.set(name, { pct: pct, source: row.source });
+      }
+      groups.set(row.family, windows);
+    });
+    return Array.from(groups, function (entry) {
+      var names = Array.from(entry[1].keys()).sort(function (a, b) {
+        return (windowRank[a] || 9) - (windowRank[b] || 9) || a.localeCompare(b);
+      });
+      return entry[0] + " · " + names.map(function (name) {
+        var reading = entry[1].get(name);
+        return name + " " + (reading.pct >= 0 ? percentLeftText(reading.pct) :
+          reading.source === "disabled" ? "disabled" : "unknown");
+      }).join(" · ");
+    }).join(" | ");
+  }
   var teamLimitClocks = [], headerLimitClocks = [];
   function unknownLimit(quota) {
     var row = (quota.rows || []).find(function (r) { return r.source && limitPercent(r) < 0; });
@@ -2414,20 +2485,22 @@
           var windows = (quota.rows || []).filter(function (row) { return limitPercent(row, now) >= 0; }).map(function (row) {
             var reading = [limitLabel(row), percentLeftText(limitPercent(row, now))];
             if (row.notStarted || limitExpired(row, now)) reading.push("not started");
-            else if (provider === "codex" && row.resetsAt) reading.push("resets " + when(row.resetsAt));
+            else if ((provider === "codex" || provider === "agy") && row.resetsAt) reading.push("resets " + when(row.resetsAt));
             if (provider === "codex" && row.observedAt) reading.push("reported " + when(row.observedAt));
             return reading.join(" · ");
           });
           cell.title = [accountText(quota), spentGroups(quota)].concat(windows, quota.err).filter(Boolean).join(" · ");
           var st = limitStanding(quota, now), best = st.best, stale = st.stale;
           var words = st.limited ? limitReachedText(best) : !best ? unknownLimit(quota) : headerWords(quota, best, now);
+          var agyWords = provider === "agy" && agyHeaderWords(quota, now);
+          if (agyWords) words = (st.limited ? words + " · " : "") + agyWords;
           var asOf = Date.parse(quota.asOf);
           var age = provider === "agy" && best && Number.isFinite(asOf) ? " · updated " + ageSince(asOf, now) : "";
           figure.textContent = words + (stale ? " · Stale" : "") + age;
           entry.tone = st.limited ? "bad" : stale ? "warn" : best ? leftTone(best.pct) : "";
           figure.className = "num " + (entry.tone ? toneClass(entry.tone) : best ? "" : "muted");
           entry.text = provider + (label ? " " + label : "") + " " +
-            (st.limited ? limitReached : best ? Math.floor(best.pct) + "%" : provider === "opencode" ? words : "?") + age;
+            (agyWords ? words : st.limited ? limitReached : best ? Math.floor(best.pct) + "%" : provider === "opencode" ? words : "?") + age;
           meter.hidden = !best;
           if (best) setBar(meter, Math.max(0, Math.min(100, best.pct)), entry.tone);
         });
@@ -3807,7 +3880,7 @@
       if (route.name === "home") return c.op === "manual/goal";
       return labels[c.op] && c.op !== "manual/goal" && !(route.name === "architecture" && c.op === "manual/architecture");
     });
-    if (!changed("manual-planning-controls", [route.name].concat(caps.map(function (c) { return [c.op, c.target, c.runId, c.revision, c.attemptId, c.approvalId]; })))) return;
+    if (!changed("manual-planning-controls", [route.name].concat(caps.map(function (c) { return [c.op, c.target, c.runId, c.revision, c.attemptId, c.approvalId, c.warning]; })))) return;
     var box = clear($("manual-planning-controls")), goalBox = $("home-goal");
     var goalCap = caps.find(function (c) { return c.op === "manual/goal"; });
     var drawGoal = changed("home-goal", goalCap && [goalCap.target, goalCap.revision, goalCap.attemptId]);
@@ -3835,6 +3908,7 @@
       if (c.op === "manual/build.from-scratch") label = "Build " + c.taskId + " from scratch";
       if (c.op === "manual/build.skip-tests" && c.taskId) label = "Build " + c.taskId + " without tests";
       if (c.op === "manual/merge" && f.manualMergeAction) label = c.taskId + " · " + f.manualMergeAction;
+      if (c.op === "manual/merge" && c.warning) label += " · " + c.warning;
       var button = el("button", "ghost", label); button.type = "button";
       button.onclick = function () {
         var payload = {};
@@ -4114,6 +4188,9 @@
       "settings/set": SETTING_META[id] && SETTING_META[id].pair ? "Set " + SETTING_META[id].label + " to " + pairWords(p.value) :
         "Set " + id.replace(/-/g, " ") + " to " + (p.value === "" && (id === "marshal-model" || id === "marshal-effort") ? "the default" : p.value),
     };
+    if (body.op === "manual/merge" && capability && capability.warning) {
+      return sentence(capability.warning) + " " + questions[body.op] + "?";
+    }
     if (body.op === "settings/set" && body.confirmation && body.confirmation.provider) {
       return questions[body.op] + " for the Marshal on " + body.confirmation.provider + "?";
     }
@@ -4751,7 +4828,8 @@
     setInterval(tick, 1000);
     $("say-send").addEventListener("click", send);
     $("ev-load").addEventListener("click", evLoad);
-    $("ar-review-full").onclick = function () { arvFull(!arvFullOn); };
+    $("ar-review-full").onclick = function () { arvFull(true); };
+    $("ar-review-exit-full").onclick = function () { arvFull(false); };
     (function () {
       var btn = $("aw-help-btn"), pop = $("aw-help");
       function close(back) { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); if (back) btn.focus(); }

@@ -114,10 +114,22 @@ func (r *Runtime) verifyMarshalWorker(ctx context.Context, provider, modelName s
 	if provider != "opencode" && provider != "codex" && provider != "claude" && !(provider == "agy" && privateAGYEnabled()) {
 		return profile, errors.New("sandboxed harness verification supports codex, claude and opencode")
 	}
+	preferred := modelName
 	var modelErr error
 	modelName, modelErr = r.harnessProbeModel(ctx, provider, modelName)
 	if modelErr != nil {
 		return profile, modelErr
+	}
+	if provider == "agy" {
+		var candidates []string
+		if preferred != "" {
+			candidates = []string{}
+		}
+		var ok bool
+		modelName, ok = r.agyQuotaModel(modelName, candidates, time.Now())
+		if !ok {
+			return profile, errAgyGroupLimit
+		}
 	}
 	if r.adapters[provider] != nil {
 		return profile, errors.New("injected adapters cannot establish harness governance")
@@ -186,7 +198,9 @@ func (r *Runtime) verifyMarshalWorker(ctx context.Context, provider, modelName s
 		// failed run can be a limit: wrong isolation evidence never is.
 		if errors.Is(err, errHarnessProbeReply) {
 			if limit := providerLimitReason(result.Stdout, result.Stderr); limit != "" {
-				r.noteProviderLimit(provider, limit)
+				if provider != "agy" || !r.rememberAgyLimit(modelName, limit, providerLimitText(string(result.Stdout)+"\n"+string(result.Stderr))) {
+					r.noteProviderLimit(provider, limit)
+				}
 				return profile, fmt.Errorf("%w: provider limit: %s", err, limit)
 			}
 		}
