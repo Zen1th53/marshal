@@ -15,6 +15,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/constitution"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/redaction"
@@ -212,7 +213,7 @@ func (s *MarshalService) taskReturnReasons(ctx context.Context, runID string, t 
 	}
 	returns := map[string][]string{}
 	for _, event := range history {
-		if event.TaskID != t.PlanTaskID || event.Data["return_attempt"] == nil {
+		if event.TaskID != t.PlanTaskID || event.Data["return_attempt"] == nil || event.Type == events.EventTypeMarshalReviewAdvisedChanges {
 			continue
 		}
 		data, err := json.Marshal(event.Data["return_reasons"])

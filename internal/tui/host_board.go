@@ -136,6 +136,10 @@ func (b *HostBoard) Link() (string, error) {
 
 func (b *HostBoard) LinkReused() bool { return b.server.LinkReused() }
 
+func (b *HostBoard) CommandFailure(update *app.CommandFailureUpdate) app.CommandFailureState {
+	return b.workspace.OperatorBoardFailure(update)
+}
+
 func (b *HostBoard) Done() <-chan struct{} { return b.server.Done() }
 
 func (b *HostBoard) Close() {

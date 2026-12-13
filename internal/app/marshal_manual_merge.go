@@ -60,7 +60,7 @@ func ReadManualCheckedMerge(ctx context.Context, st *store.Store, runID string, 
 	}
 	prefix := "The review returned this hand-in"
 	reasons := manualAdviceReasons(review.Value)
-	if returned {
+	if returned || reviewReturned {
 		history, err := st.MarshalDecisions(ctx, runID)
 		if err != nil {
 			return ManualCheckedMerge{}, err
@@ -71,6 +71,10 @@ func ReadManualCheckedMerge(ctx context.Context, st *store.Store, runID string, 
 			e := history[i]
 			if e.TaskID != task.PlanTaskID || e.Data["return_attempt"] != strconv.Itoa(attempt) {
 				continue
+			}
+			if decision := reviewReturnFromEvent(e); decision != nil {
+				option.Warning = decision.Summary
+				return option, nil
 			}
 			switch e.Type {
 			case events.EventTypeMarshalTaskReturned, events.EventTypeMarshalTaskReassigned, events.EventTypeMarshalEscalated:

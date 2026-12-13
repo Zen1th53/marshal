@@ -108,7 +108,7 @@ func (w *Workspace) marshalGoalHandoff(root string) (app.MarshalGoalHandoff, boo
 	} else if openReq != nil {
 		h.RequirementsCardOpen = true
 		h.OpenDecisions = append(h.OpenDecisions,
-			fmt.Sprintf("requirements card open (%d of 8 filled), awaiting owner confirmation", openReq.filled()))
+			fmt.Sprintf("requirements card open (%d of %d filled), awaiting owner confirmation", openReq.filled(), openReq.total()))
 	}
 
 	if ask := w.currentAsk(); ask != nil && strings.TrimSpace(ask.Question) != "" {

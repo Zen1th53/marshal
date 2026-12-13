@@ -167,6 +167,25 @@ func IsMarshalChatOrder(ctx context.Context) bool {
 	return on
 }
 
+type marshalChatMergeOrderKey struct{}
+
+var ErrMarshalChatMergeOrder = errors.New("Merge needs your own command. Type merge <task> in chat, use /marshal merge <task> in the terminal, or confirm the merge on Web Work.")
+
+// WithMarshalChatMergeOrder carries the run and task bound to an explicit
+// merge in the owner's live chat turn. A saved proposal carries no such binding.
+func WithMarshalChatMergeOrder(ctx context.Context, runID, taskID string) context.Context {
+	return context.WithValue(WithMarshalChatOrder(ctx), marshalChatMergeOrderKey{}, [2]string{runID, taskID})
+}
+
+// CheckMarshalChatMergeOrder checks the owner binding at both command entry points.
+func CheckMarshalChatMergeOrder(ctx context.Context, runID, taskID string) error {
+	if target, ok := ctx.Value(marshalChatMergeOrderKey{}).([2]string); IsMarshalChatOrder(ctx) &&
+		(!ok || target != [2]string{runID, taskID} || runID == "" || taskID == "") {
+		return ErrMarshalChatMergeOrder
+	}
+	return nil
+}
+
 type manualReviewTargetKey struct{}
 
 // WithManualReviewTarget binds a queued review to the displayed hand-in.
@@ -306,10 +325,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if s.runtime != r {
 		return "", model.ErrUnauthorized
 	}
-	// The chat-order marker belongs to Marshal tool orders, including saved
-	// ones. Direct and saved commands typed by the owner use the Board path.
-	if stage == "merge" && IsMarshalChatOrder(ctx) {
-		return "", errors.New("Merge needs your own command. Type merge <task> in chat, use /marshal merge <task> in the terminal, or confirm the merge on Web Work.")
+	if stage == "merge" {
+		if err := CheckMarshalChatMergeOrder(ctx, runID, taskID); err != nil {
+			return "", err
+		}
 	}
 	writer := s.runWriter(runID)
 	if stage != "drop" {
@@ -716,7 +735,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 						return "", err
 					}
 				}
-				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, marshal.HandedIn, manualAdviceReasons(row.Value)), nil
+				reasons := s.manualReviewReplyReasons(ctx, runID, taskID, attempt, row.Value)
+				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, marshal.HandedIn, reasons), nil
 			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
 				return "", err
 			}
@@ -764,9 +784,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		var reasons []string
 		if advice.Reviewer != "" {
-			reasons = manualAdviceReasons(advice)
+			reasons = s.manualReviewReplyReasons(ctx, runID, taskID, attempt, advice)
 		} else if review, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil {
-			reasons = manualAdviceReasons(review.Value)
+			reasons = s.manualReviewReplyReasons(ctx, runID, taskID, attempt, review.Value)
 		}
 		state := marshal.TaskState("")
 		mergeWarning := ""
@@ -1433,6 +1453,14 @@ func manualAdviceReasons(r marshal.Review) []string {
 		out = append(out, r.Independent.Reasons...)
 	}
 	return out
+}
+
+func (s *MarshalService) manualReviewReplyReasons(ctx context.Context, runID, taskID string, attempt int, review marshal.Review) []string {
+	returns, err := readMarshalReviewReturns(ctx, s.Store, runID)
+	if returned := returns[taskID]; err == nil && returned != nil && returned.Attempt == attempt {
+		return []string{returned.Reviewer + ": " + returned.Reason}
+	}
+	return manualAdviceReasons(review)
 }
 
 // MarshalReviewAttempt identifies the review for the task's current hand-in.

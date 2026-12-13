@@ -49,18 +49,43 @@ func (s *Server) serveLimitsRefresh(w http.ResponseWriter, q *http.Request, req 
 	s.actMu.Unlock()
 	ctx, cancel := context.WithTimeout(q.Context(), actWait)
 	defer cancel()
-	writeJSON(w, http.StatusOK, Result{Status: "done", Text: limitsRefreshText(ctx, requests)})
+	text, failed, pending := limitsRefreshText(ctx, requests)
+	if failed {
+		s.refuseAction(w, q, http.StatusBadGateway, text)
+	} else {
+		status := "done"
+		if len(pending) > 0 {
+			status = "started"
+		}
+		writeJSON(w, http.StatusOK, Result{Status: status, Text: plain(text, DetailChars)})
+	}
+	if len(pending) > 0 {
+		// A busy poller can outlive the HTTP wait. Follow the admitted requests
+		// so a later failure still reaches the persistent Board status.
+		request := q.Clone(s.ctx)
+		go func() {
+			follow, cancel := context.WithTimeout(s.ctx, 2*actWait)
+			defer cancel()
+			if reason, failed, _ := limitsRefreshText(follow, pending); failed && s.ctx.Err() == nil {
+				s.publishActionFailure(request, reason)
+			}
+		}()
+	}
 }
 
-func limitsRefreshText(ctx context.Context, requests []app.LimitRefresh) string {
+func limitsRefreshText(ctx context.Context, requests []app.LimitRefresh) (string, bool, []app.LimitRefresh) {
 	if len(requests) == 0 {
-		return "There are no accounts that can refresh limits on demand."
+		return "There are no accounts that can refresh limits on demand.", false, nil
 	}
 	lines := make([]string, 0, len(requests))
+	var failures []string
+	var pending []app.LimitRefresh
 	for _, request := range requests {
+		result, ready := limitRefreshResult(ctx, request)
 		status := "limits refresh is queued or still running."
-		select {
-		case result := <-request.Result:
+		if !ready {
+			pending = append(pending, request)
+		} else {
 			cooldown, throttled := errors.AsType[*usage.CodexLimitsCooldown](result.Err)
 			switch {
 			case throttled:
@@ -68,7 +93,8 @@ func limitsRefreshText(ctx context.Context, requests []app.LimitRefresh) string 
 			case errors.Is(result.Err, usage.ErrCodexLimitsBusy):
 				status = "a limits read is already in progress."
 			case result.Err != nil:
-				status = "limits read failed."
+				failures = append(failures, request.Label+": limits read failed. "+result.Err.Error())
+				continue
 			case result.Queued:
 				status = "a limits read is already queued."
 			case result.Changed:
@@ -76,11 +102,25 @@ func limitsRefreshText(ctx context.Context, requests []app.LimitRefresh) string 
 			default:
 				status = "no limits read started."
 			}
-		case <-ctx.Done():
 		}
 		lines = append(lines, request.Label+": "+status)
 	}
-	return strings.Join(lines, " ")
+	return strings.Join(append(failures, lines...), " "), len(failures) > 0, pending
+}
+
+func limitRefreshResult(ctx context.Context, request app.LimitRefresh) (app.LimitRefreshResult, bool) {
+	// Prefer a ready account result even after an earlier account used the wait.
+	select {
+	case result := <-request.Result:
+		return result, true
+	default:
+	}
+	select {
+	case result := <-request.Result:
+		return result, true
+	case <-ctx.Done():
+		return app.LimitRefreshResult{}, false
+	}
 }
 
 // LimitLabels projects the same limits as the Web Board header for the

@@ -276,11 +276,15 @@ func (s *MarshalService) announceTask(ctx context.Context, runID, taskID string,
 	if eventID == "" {
 		return
 	}
-	n := RunNotice{EventID: fmt.Sprintf("run:%s:task:%s:attempt:%d:%s:%s", runID, taskID, attempt, state, eventID), RunID: runID, TaskID: taskID, State: state, Code: state,
+	n := RunNotice{EventID: taskNoticeID(runID, taskID, attempt, state, eventID), RunID: runID, TaskID: taskID, State: state, Code: state,
 		Summary: boundedRedacted(summary, 500), Next: boundedRedacted(next, 500)}
 	if err := s.recordNotice(ctx, TaskNoticeCategory, n); err != nil && s.RecordActivity != nil {
 		s.RecordActivity("task notice for " + runID + " not recorded: " + RedactApprovalText(err.Error()))
 	}
+}
+
+func taskNoticeID(runID, taskID string, attempt int, state, eventID string) string {
+	return fmt.Sprintf("run:%s:task:%s:attempt:%d:%s:%s", runID, taskID, attempt, state, eventID)
 }
 
 // runNoticeDetailLimit bounds the raw cause a pause keeps for the inspector.

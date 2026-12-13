@@ -264,7 +264,9 @@ terminal, or use the merge action on the Web Board if the hand-in passed its
 task check. If a review returns the hand-in for changes, both Boards still
 offer your merge and show the review's first reason as a warning. You can
 rebuild to address the reason. Only your merge command starts the merge.
-Marshal checks the staged result before integrating it.
+In a conversation, Marshal can run the merge stage only when your current
+message explicitly orders the merge and names the same task. Marshal checks
+the staged result before integrating it.
 
 #### Rebuilding a task
 
@@ -425,6 +427,7 @@ In Auto, by default, every hand-in is reviewed by **another agent with a fresh c
 - **Criteria Verification**: The reviewer inspects the Git diff against the plan's acceptance criteria, checking code quality, missing edge cases, and adherence to project invariants.
 - **Worker evidence**: The reviewer gets the final hand-in text and any pasted rows inline when they fit. A large hand-in has numbered, read-only pages attached to the review brief for the same attempt, which the reviewer can open with local file reads. The pages also make older hand-ins available and carry worker-reported command records that exceed the inline budget. Task and artifact MCP permissions are independent of these pages.
 - **Rework Loop**: If the reviewer finds defects or unmet criteria, the task is marked `returned` (`r`) and sent back to the worker with specific review comments. If criteria are met, the task is marked `accepted`.
+- **Return notice**. The return decision records one `review_returned` notice with the reviewer who called for changes and their reasons. Owner returns carry the owner's reason. Default-edition Manual advice also posts the notice and leaves the hand-in awaiting the owner's decision.
 
 ---
 

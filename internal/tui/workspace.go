@@ -368,10 +368,13 @@ type Workspace struct {
 	// answer is the last answer to the operator's command, key or click.
 	// Background messages leave it alone. Guarded by mu and numbered by
 	// outputSeq.
-	answer         string
-	answerIsError  bool
-	lastRefusal    *marshal.RefusalReceipt
-	commandFailure commandFailure // guarded by mu
+	answer              string
+	answerIsError       bool
+	lastRefusal         *marshal.RefusalReceipt
+	commandFailure      commandFailure                       // guarded by mu
+	commandFailureAck   uint64                               // output sequence dismissed with the failure, guarded by mu
+	hostFailure         *hostBoardFailure                    // configured before startup, guarded by mu
+	hostFailureReceipts map[string]app.CommandFailureReceipt // guarded by mu
 	// chatTypeMu is held while anything types into the tmux chat pane, so
 	// two writers never interleave in its composer.
 	chatTypeMu sync.Mutex
@@ -1208,6 +1211,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	}
 	// The native Marshal chat owns typing while its composer is focused.
 	if w.handleNativeChatKey(ctx, event) {
+		switch event.Type {
+		case KeyRune, KeyPaste, KeyBackspace, KeyEsc:
+			w.clearCommandFailure()
+		}
 		w.renderFullView()
 		return w.commandExitRequested()
 	}

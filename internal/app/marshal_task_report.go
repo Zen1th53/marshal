@@ -19,6 +19,7 @@ type MarshalTaskReport struct {
 	WorkerSaid    string                   `json:"worker_said,omitempty"`
 	Checks        []string                 `json:"checks,omitempty"` // "cmd (exit N)"
 	Review        *MarshalTaskReviewReport `json:"review,omitempty"`
+	ReviewReturn  *MarshalReviewReturn     `json:"review_return,omitempty"`
 	Report        string                   `json:"report"` // the same, as plain sentences
 }
 
@@ -43,6 +44,12 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 	rep := MarshalTaskReport{RunID: runID, Attempt: slotAttempt(t)}
 	var problems []string
 	st := r.Store()
+	returns, err := r.MarshalReviewReturns(ctx, runID)
+	if err != nil {
+		problems = append(problems, "The return history could not be read: "+manualBuildText(err.Error(), 300)+".")
+	} else {
+		rep.ReviewReturn = returns[t.PlanTaskID]
+	}
 	var hand marshal.HandIn
 	for a := rep.Attempt; a >= 1; a-- {
 		rec, err := st.GetMarshalHandIn(ctx, runID, t.PlanTaskID, a)
@@ -78,17 +85,27 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 	for a := rep.Attempt; a >= 1; a-- {
 		rec, err := st.GetMarshalReview(ctx, runID, t.PlanTaskID, a)
 		if err == nil {
+			if returned := rep.ReviewReturn; returned != nil && returned.Attempt == a && !returned.ownerRebuild {
+				rep.Review = &MarshalTaskReviewReport{Attempt: a, Verdict: string(marshal.VerdictReturn),
+					Reviewer: returned.Reviewer, Reasons: []string{returned.Reason}, AdviceOnly: returned.AdviceOnly, Current: a == rep.HandInAttempt}
+				break
+			}
 			if len(rec.Value.Reasons) == 1 && rec.Value.Reasons[0] == ownerRebuildReason && rec.Value.Independent == nil {
 				continue
 			}
-			reasons := []string{}
-			for _, reason := range manualAdviceReasons(rec.Value) {
+			reviewer, rawReasons := decidingReviewReasons(rec.Value)
+			verdict := rec.Value.Verdict
+			if rec.Value.Independent != nil && verdict == marshal.VerdictAccept && rec.Value.Independent.Verdict != marshal.VerdictAccept {
+				verdict = marshal.VerdictReturn
+			}
+			var reasons []string
+			for _, reason := range rawReasons {
 				reasons = append(reasons, manualBuildText(reason, 4000))
 			}
 			rep.Review = &MarshalTaskReviewReport{
 				Attempt:    a,
-				Verdict:    string(rec.Value.Verdict),
-				Reviewer:   manualBuildText(rec.Value.Reviewer, 200),
+				Verdict:    string(verdict),
+				Reviewer:   manualBuildText(reviewer, 200),
 				Reasons:    reasons,
 				AdviceOnly: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual,
 				Current:    a == rep.HandInAttempt,
@@ -129,6 +146,9 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		if len(rep.Checks) > 0 {
 			b.WriteString(" Checks: " + strings.Join(rep.Checks, ", ") + ".")
 		}
+	}
+	if returned := rep.ReviewReturn; returned != nil && (rep.Review == nil || rep.Review.Attempt != returned.Attempt) {
+		b.WriteString(" Latest return: " + returned.Summary)
 	}
 	if rv := rep.Review; rv == nil {
 		b.WriteString(" No review is recorded for this task.")

@@ -16,6 +16,16 @@ import (
 // SaveMarshalState commits the run, its task projections, optional hand-in and
 // completion decision together. A failed write leaves every record unchanged.
 func (s *Store) SaveMarshalState(ctx context.Context, projectID, runID string, run marshal.Run, expected int64, event *events.Event, handin *marshal.HandIn, attempt int, notices ...NoticeWrite) error {
+	return s.saveMarshalState(ctx, projectID, runID, run, expected, event, handin, nil, attempt, notices)
+}
+
+// SaveMarshalReviewState commits a return decision and its notices, with the
+// review when this is the first decision recorded for the attempt.
+func (s *Store) SaveMarshalReviewState(ctx context.Context, projectID, runID string, run marshal.Run, expected int64, event *events.Event, review *marshal.Review, attempt int, notices ...NoticeWrite) error {
+	return s.saveMarshalState(ctx, projectID, runID, run, expected, event, nil, review, attempt, notices)
+}
+
+func (s *Store) saveMarshalState(ctx context.Context, projectID, runID string, run marshal.Run, expected int64, event *events.Event, handin *marshal.HandIn, review *marshal.Review, attempt int, notices []NoticeWrite) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -23,6 +33,14 @@ func (s *Store) SaveMarshalState(ctx context.Context, projectID, runID string, r
 	defer tx.Rollback()
 	if err = saveMarshalStateTx(ctx, tx, projectID, runID, run, expected, event, handin, attempt); err != nil {
 		return err
+	}
+	if review != nil {
+		if event == nil || event.TaskID == "" || attempt < 1 {
+			return fmt.Errorf("%w: invalid review identity", model.ErrInvalid)
+		}
+		if _, err = marshalInsert(ctx, tx, "marshal_reviews", []string{"run_id", "task_id", "attempt"}, []any{runID, event.TaskID, attempt}, *review); err != nil {
+			return err
+		}
 	}
 	for _, notice := range notices {
 		if _, err = s.recordNoticeWithEventTx(ctx, tx, notice.Entry, notice.Event); err != nil {

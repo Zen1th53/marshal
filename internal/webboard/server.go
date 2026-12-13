@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 )
 
@@ -65,7 +66,7 @@ type Server struct {
 	demo          bool
 	source        Source
 	sink          Sink
-	actionFailure atomic.Pointer[func(string) uint64]
+	actionFailure atomic.Pointer[func(*app.CommandFailureUpdate) app.CommandFailureState]
 	// actKey signs the action tokens; epoch counts the actions taken, so a
 	// token works once.
 	actKey             []byte

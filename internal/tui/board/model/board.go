@@ -576,9 +576,10 @@ const maxActivity = 32
 // activityTypes are the state changes; charges, recommendations and
 // verifier records are evidence, not state.
 var activityTypes = map[events.EventType]bool{
-	events.EventTypeMarshalPlanApproved: true,
-	events.EventTypeMarshalPlanAmended:  true,
-	events.EventTypeMarshalRunClosed:    true,
+	events.EventTypeMarshalReviewAdvisedChanges: true,
+	events.EventTypeMarshalPlanApproved:         true,
+	events.EventTypeMarshalPlanAmended:          true,
+	events.EventTypeMarshalRunClosed:            true,
 }
 
 func init() {

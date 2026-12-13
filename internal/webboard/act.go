@@ -11,10 +11,12 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"reflect"
 	"strconv"
 	"time"
 	"unicode/utf8"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -242,12 +244,13 @@ func (s *Server) originAllowed(origin string) bool {
 type actRequest struct {
 	Command
 
-	Action    string `json:"action"` // "key" or "say"
-	Card      string `json:"card"`
-	Key       string `json:"key"`
-	Text      string `json:"text"`
-	Token     string `json:"token"`
-	Confirmed bool   `json:"confirmed"`
+	Action          string `json:"action"` // "key" or "say"
+	Card            string `json:"card"`
+	Key             string `json:"key"`
+	Text            string `json:"text"`
+	Token           string `json:"token"`
+	Confirmed       bool   `json:"confirmed"`
+	FailureSequence uint64 `json:"commandFailureSequence"`
 	// A decision card's typed choice ("decide").
 	Choice       string `json:"choice"`
 	Value        string `json:"value"`
@@ -268,19 +271,57 @@ func refuse(w http.ResponseWriter, status int, text string) {
 }
 
 // ConfigureActionFailure publishes refusals that never reach the action sink.
-func (s *Server) ConfigureActionFailure(report func(string) uint64) {
-	s.actionFailure.Store(&report)
+func (s *Server) ConfigureActionFailure(update func(*app.CommandFailureUpdate) app.CommandFailureState) {
+	s.actionFailure.Store(&update)
 }
 
 // refuseAction is for requests from the authenticated Board page. Report only
 // server-provided reasons, without forwarding the rejected action to the sink.
 func (s *Server) refuseAction(w http.ResponseWriter, q *http.Request, status int, reason string) {
-	result := Result{Status: "refused", Text: reason}
-	if report := s.actionFailure.Load(); report != nil && s.authorized(q) {
-		result.FailureSequence = (*report)(reason)
+	writeJSON(w, status, s.publishActionFailure(q, reason))
+}
+
+func (s *Server) publishActionFailure(q *http.Request, reason string) Result {
+	result := Result{Status: "refused", Text: plain(reason, DetailChars)}
+	if update := s.actionFailure.Load(); update != nil && s.authorized(q) {
+		failure := (*update)(&app.CommandFailureUpdate{Text: reason})
+		result.Text = plain(failure.Text, DetailChars)
+		result.FailureSequence = failure.Sequence
 		s.invalidateFrame()
 	}
-	writeJSON(w, status, result)
+	return result
+}
+
+// serveCommandFailure accepts status only. Refusal messages are selected
+// server-side, and neither action uses or spends a card token.
+func (s *Server) serveCommandFailure(w http.ResponseWriter, q *http.Request, req actRequest) {
+	if req.Action == "dismiss-command-failure" {
+		if req.FailureSequence == 0 || !reflect.DeepEqual(req, actRequest{Action: req.Action, FailureSequence: req.FailureSequence}) {
+			refuse(w, http.StatusBadRequest, "The dismissal could not be read.")
+			return
+		}
+		if update := s.actionFailure.Load(); update != nil && s.authorized(q) {
+			(*update)(&app.CommandFailureUpdate{DismissSequence: req.FailureSequence})
+			s.invalidateFrame()
+		}
+		writeJSON(w, http.StatusOK, Result{Status: "done"})
+		return
+	}
+
+	if reflect.DeepEqual(req, actRequest{Action: req.Action, Choice: req.Choice}) {
+		switch req.Choice {
+		case "stale-card":
+			s.refuseAction(w, q, http.StatusConflict, "The card changed. Look it over and choose the action again.")
+			return
+		case "confirmation-too-soon":
+			s.refuseAction(w, q, http.StatusConflict, "Press y, then Enter a moment later.")
+			return
+		case "missing-button":
+			s.refuseAction(w, q, http.StatusConflict, "Refused: that button is not on the Board now.")
+			return
+		}
+	}
+	refuse(w, http.StatusBadRequest, "The refusal could not be read.")
 }
 
 // serveAct is POST /api/act, after the Host and bearer checks.
@@ -317,6 +358,10 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	}
 	if req.Action == refreshLimitsAction {
 		s.serveLimitsRefresh(w, q, req)
+		return
+	}
+	if req.Action == "report-card-refusal" || req.Action == "dismiss-command-failure" {
+		s.serveCommandFailure(w, q, req)
 		return
 	}
 	if s.sink == nil {

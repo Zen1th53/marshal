@@ -28,6 +28,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/nativehistory"
@@ -79,9 +80,10 @@ type nativeChatState struct {
 	// current turn and whether the owner wrote it. A chat order or stage
 	// (manualOrderMCP) acts only in a turn the owner started; a decision
 	// request, notice or wake the runtime sent never authorizes one.
-	turnID         string
-	turnOwner      bool
-	turnDropTarget string
+	turnID          string
+	turnOwner       bool
+	turnDropTarget  string
+	turnMergeTarget string
 	// turnRunning: a turn was sent to the provider and has not ended (no
 	// result or exit event yet). held contains Manual notices and review
 	// requests waiting for that turn to end.
@@ -390,7 +392,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.launchGeneration++
 	w.chat.launch = fmt.Sprintf("%s:%d", instance, w.chat.launchGeneration)
 	w.chat.tr, w.chat.provider, w.chat.root, w.chat.dir = tr, provider, root, dir
-	w.chat.turnID, w.chat.turnOwner = "", false
+	w.chat.turnID, w.chat.turnOwner, w.chat.turnMergeTarget = "", false, ""
 	w.chat.turnRunning, w.chat.held = false, nil
 	w.chat.hostSend = nil
 	w.chat.hostDecide = nil
@@ -571,6 +573,9 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		turnEnded = true
 		w.chat.turnRunning = false
 	}
+	if turnEnded {
+		w.chat.turnMergeTarget = ""
+	}
 	var release *heldNativeNotice
 	for turnEnded && len(w.chat.held) > 0 {
 		next := w.chat.held[0]
@@ -740,17 +745,28 @@ func (w *Workspace) noteNativeTurn(id string, owner bool, text string) (revert f
 }
 
 func (w *Workspace) noteChatTurn(id string, owner, native bool, text []string) (revert func()) {
-	dropTarget := ""
+	dropTarget, mergeTarget := "", ""
 	if owner && len(text) > 0 {
-		if sentence, ok := parseManualSentence(text[0]); ok && sentence.op == "manual/drop" {
-			if panel := w.marshalPanel(); panel != nil {
-				dropTarget = panel.RunID + "/" + sentence.task
+		if sentence, ok := parseManualSentence(text[0]); ok {
+			switch sentence.op {
+			case "manual/drop":
+				if panel := w.marshalPanel(); panel != nil {
+					dropTarget = panel.RunID + "/" + sentence.task
+				}
+			case "manual/merge":
+				if marshal.ManualSafeguardsOptional && w.runtime != nil && w.store != nil {
+					if run, task, err := w.manualCommandTarget(w.workers.context(), sentence.task); err == nil && run != "" {
+						mergeTarget = run + "/" + task
+					}
+				}
 			}
 		}
 	}
 	w.chat.mu.Lock()
 	prevID, prevOwner, prevDrop, prevRunning := w.chat.turnID, w.chat.turnOwner, w.chat.turnDropTarget, w.chat.turnRunning
+	prevMerge := w.chat.turnMergeTarget
 	w.chat.turnID, w.chat.turnOwner, w.chat.turnDropTarget = id, owner, dropTarget
+	w.chat.turnMergeTarget = mergeTarget
 	if native {
 		w.chat.turnRunning = true
 	}
@@ -759,6 +775,7 @@ func (w *Workspace) noteChatTurn(id string, owner, native bool, text []string) (
 		w.chat.mu.Lock()
 		if w.chat.turnID == id {
 			w.chat.turnID, w.chat.turnOwner, w.chat.turnDropTarget = prevID, prevOwner, prevDrop
+			w.chat.turnMergeTarget = prevMerge
 			if native {
 				w.chat.turnRunning = prevRunning
 			}
@@ -812,6 +829,15 @@ func (w *Workspace) marshalTurnFromOwner() bool {
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
 	return w.chat.turnID != "" && w.chat.turnOwner
+}
+
+// endMarshalMergeTurn clears the merge binding when a pasted chat turn ends.
+func (w *Workspace) endMarshalMergeTurn(id string) {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	if w.chat.turnID == id {
+		w.chat.turnMergeTarget = ""
+	}
 }
 
 func (w *Workspace) nativeChatLiveLocked() bool {

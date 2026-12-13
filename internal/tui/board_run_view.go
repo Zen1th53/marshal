@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -811,10 +812,17 @@ func eventKindColor(kind string) string {
 	switch kind {
 	case "error", "failed", "failure":
 		return "failed"
-	case "signal", "refused":
+	case "signal", "refused", app.TaskNoticeReviewReturned:
 		return "waiting"
 	}
 	return "dim"
+}
+
+func eventKindWords(kind string) string {
+	if kind == app.TaskNoticeReviewReturned {
+		return "returned"
+	}
+	return kind
 }
 
 // eventClock is the time an Activity line shows: a repeated note shows when it
@@ -828,7 +836,7 @@ func eventClock(e vm.Event) string {
 
 // eventText is one Activity line as plain words.
 func eventText(e vm.Event) string {
-	s := joinDot(eventClock(e), e.Kind, strings.ReplaceAll(e.Text, "\n", " "))
+	s := joinDot(eventClock(e), eventKindWords(e.Kind), strings.ReplaceAll(e.Text, "\n", " "))
 	if e.Count > 1 {
 		s += fmt.Sprintf(" ×%d", e.Count)
 	}
@@ -839,7 +847,7 @@ func eventText(e vm.Event) string {
 // cut: a Manual attempt's rows, the Marshal's start notes, a draft refusal and
 // a drop's answer, whose last words say what happened to the owner's branch.
 func eventWraps(e vm.Event) bool {
-	return e.Kind == "manual" || e.Kind == "refused" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix) ||
+	return e.Kind == "manual" || e.Kind == "refused" || e.Kind == app.TaskNoticeReviewReturned || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix) ||
 		strings.Contains(e.Text, " is dropped") || strings.Contains(e.Text, "your branch")
 }
 
@@ -851,7 +859,7 @@ func (v boardVisual) eventLine(e vm.Event) pageLine {
 		text += fmt.Sprintf(" ×%d", e.Count)
 	}
 	wrap := eventWraps(e)
-	l := v.columnLine(eventClock(e), e.Kind, eventKindColor(e.Kind), text, wrap)
+	l := v.columnLine(eventClock(e), eventKindWords(e.Kind), eventKindColor(e.Kind), text, wrap)
 	l.text = eventText(e)
 	return l
 }
@@ -864,7 +872,7 @@ func (v boardVisual) eventRows(e vm.Event, w int, chain bool) []string {
 		text += fmt.Sprintf(" ×%d", e.Count)
 	}
 	wrap := eventWraps(e)
-	return v.columnRows(eventClock(e), e.Kind, eventKindColor(e.Kind), text, wrap, w, chain)
+	return v.columnRows(eventClock(e), eventKindWords(e.Kind), eventKindColor(e.Kind), text, wrap, w, chain)
 }
 
 // columnLine is time, kind and text as columns: "14:52  note    text". The
@@ -1547,7 +1555,7 @@ func (v boardVisual) homeActivity(e vm.Event, cols int) []string {
 		if e.Count > 1 {
 			text += fmt.Sprintf(" ×%d", e.Count)
 		}
-		if wrapped := v.columnRows(eventClock(e), e.Kind, eventKindColor(e.Kind), text, true, max(1, cols-12), false); len(wrapped) > 1 {
+		if wrapped := v.columnRows(eventClock(e), eventKindWords(e.Kind), eventKindColor(e.Kind), text, true, max(1, cols-12), false); len(wrapped) > 1 {
 			if boardDetailStart(text) < 0 {
 				wrapped = cutBoardRows(wrapped, max(1, cols-12), homeActivityRows)
 			}

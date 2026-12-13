@@ -17,8 +17,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
-// Requirements cards: the a–h project requirements the Marshal fills from the
-// code and memory, shown on one card with the source of each line. The Marshal
+// Requirements cards show the a–g requirements and optional deadline (h)
+// that the Marshal fills from code and memory, with each line's source. The Marshal
 // writes a "requirements" proposal; the Board shows it as the first inbox
 // entry; the owner presses Enter (or y) to confirm all or s to type a correction. A
 // card never records the requirements of record (the Marshal writes those to
@@ -27,6 +27,8 @@ import (
 
 // reqLabels is the fixed English caption of each line a–h, in order.
 var reqLabels = [8]string{"scope", "don't touch", "branches", "done when", "must still pass", "may change", "deps · network", "deadline"}
+
+const requiredReqLines = 7
 
 // reqLine is one line of the card: its letter a–h, the filled text (empty for
 // a blank), and where the text came from (empty for a blank).
@@ -57,10 +59,10 @@ func reqCardError(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format+"; fix it and send the whole card again", append([]any{errReqCard}, args...)...)
 }
 
-// parseRequirementsCard reads the proposal's card array: exactly 8 objects
-// with exactly the string keys line, text and source. The line values are
-// a..h in that order. text is at most 200 bytes and source at most 80, with
-// no control characters. A blank line has an empty text and then an empty
+// parseRequirementsCard reads eight ordered objects with string keys line, text
+// and source. The deadline object can instead have line "h" and omit true.
+// Text is at most 200 bytes and source at most 80, with no control characters.
+// A blank line has an empty text and then an empty
 // source; a filled line has a non-empty source.
 func parseRequirementsCard(s string) ([8]reqLine, error) {
 	var out [8]reqLine
@@ -70,20 +72,27 @@ func parseRequirementsCard(s string) ([8]reqLine, error) {
 		Line   string `json:"line"`
 		Text   string `json:"text"`
 		Source string `json:"source"`
+		Omit   bool   `json:"omit"`
 	}
 	if err := dec.Decode(&raw); err != nil {
-		return out, reqCardError("card must be a JSON array, sent as a string, of objects with only line, text and source")
+		return out, reqCardError("card must be a JSON array, sent as a string, of objects with line, text and source, or line h with omit true")
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return out, reqCardError("card has data after its array")
 	}
-	if len(raw) != 8 {
+	if len(raw) != len(out) {
 		return out, reqCardError("card has %d lines, it needs all 8 (a to h)", len(raw))
 	}
 	for i, c := range raw {
 		want := string(rune('a' + i))
 		if c.Line != want {
 			return out, reqCardError("line %d is %q, want %q (lines a to h in order)", i+1, c.Line, want)
+		}
+		if c.Omit {
+			if i != requiredReqLines || c.Text != "" || c.Source != "" {
+				return out, reqCardError("only line h can be omitted, with empty text and source")
+			}
+			continue
 		}
 		if len(c.Text) > 200 {
 			return out, reqCardError("line %s text is %d bytes, at most 200", want, len(c.Text))
@@ -106,15 +115,28 @@ func parseRequirementsCard(s string) ([8]reqLine, error) {
 	return out, nil
 }
 
-// reqFilled is how many of the eight lines are filled.
+// total counts the included lines. An omitted deadline has a zero-value slot
+// in the fixed-size array used in saved cards and confirmations.
+func (c reqCard) total() int {
+	if c.Lines[requiredReqLines].Line == "" {
+		return requiredReqLines
+	}
+	return len(c.Lines)
+}
+
+// filled counts the included lines with answers.
 func (c reqCard) filled() int {
 	n := 0
-	for _, l := range c.Lines {
+	for _, l := range c.Lines[:c.total()] {
 		if l.Text != "" {
 			n++
 		}
 	}
 	return n
+}
+
+func (c reqCard) complete() bool {
+	return c.filled() == c.total()
 }
 
 // openRequirements shows the card, replacing any card still open and closing
@@ -125,11 +147,12 @@ func (w *Workspace) openRequirements(p marshalProposal) {
 	if err != nil {
 		return
 	}
-	texts := reqTexts(lines)
-	confirmedBefore := w.requirementsConfirmedInStore(texts)
 	card := &reqCard{Lines: lines, At: time.Now(), ProposedAt: p.proposedAt}
+	texts := reqTexts(lines)
+	complete := card.complete()
+	confirmedBefore := complete && w.requirementsConfirmedInStore(texts)
 	w.req.mu.Lock()
-	again := (w.req.confirmed != nil && *w.req.confirmed == texts) || confirmedBefore
+	again := complete && ((w.req.confirmed != nil && *w.req.confirmed == texts) || confirmedBefore)
 	if again && w.req.confirmed == nil {
 		c := texts
 		w.req.confirmed = &c
@@ -154,7 +177,7 @@ func (w *Workspace) openRequirements(p marshalProposal) {
 	// on that run is history, not a decision.
 	w.noteNextGoal(card.At)
 	w.clearAsk()
-	w.RecordActivity(fmt.Sprintf("Marshal: requirements card updated (%d of 8 filled).", card.filled()))
+	w.RecordActivity(fmt.Sprintf("Marshal: requirements card updated (%d of %d filled).", card.filled(), card.total()))
 	if w.store != nil {
 		_ = w.store.ResolveMarshalProposal(context.Background(), w.projectID, p.occurrence, "applied")
 	}
@@ -266,13 +289,18 @@ func (w *Workspace) restoreReqCard() {
 		return
 	}
 	var saved reqCardSaved
-	if json.Unmarshal(data, &saved) != nil || w.requirementsConfirmedInStore(reqTexts(saved.Lines)) {
+	if json.Unmarshal(data, &saved) != nil {
+		w.forgetReqCard()
+		return
+	}
+	card := &reqCard{Lines: saved.Lines, At: saved.At, ProposedAt: saved.ProposedAt}
+	if card.complete() && w.requirementsConfirmedInStore(reqTexts(card.Lines)) {
 		w.forgetReqCard()
 		return
 	}
 	w.req.mu.Lock()
 	if w.req.card == nil {
-		w.req.card = &reqCard{Lines: saved.Lines, At: saved.At, ProposedAt: saved.ProposedAt}
+		w.req.card = card
 	}
 	w.req.mu.Unlock()
 }
@@ -319,7 +347,7 @@ func (w *Workspace) confirmRequirements() {
 	if card == nil {
 		return
 	}
-	if card.filled() < 8 {
+	if !card.complete() {
 		w.setOutput("Answer the blank lines first; the Marshal asks them one at a time.", true)
 		return
 	}
@@ -367,7 +395,7 @@ func (w *Workspace) confirmRequirementsFromChat(text string, at time.Time) bool 
 		return false
 	}
 	card := w.currentReq()
-	if card == nil || card.filled() < 8 {
+	if card == nil || !card.complete() {
 		return false
 	}
 	proposedAt := card.ProposedAt
@@ -394,7 +422,7 @@ func saysConfirmAll(text string) bool {
 // owner's edit on Enter.
 func (w *Workspace) beginRequirementsEdit(letter byte) {
 	card := w.currentReq()
-	if card == nil || letter < 'a' || letter > 'h' {
+	if card == nil || letter < 'a' || int(letter-'a') >= card.total() {
 		return
 	}
 	text := card.Lines[letter-'a'].Text

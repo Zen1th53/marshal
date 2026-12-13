@@ -2363,6 +2363,10 @@ func (w *Workspace) deliverApprovalNotices(ctx context.Context, runID string) {
 				// The merge decision already supplies the Activity row.
 				return nil
 			}
+			if entry.Category == app.TaskNoticeCategory && entry.Transition == app.TaskNoticeReviewReturned {
+				// Both Boards read this notice from the durable return decision.
+				return nil
+			}
 			activity(entry, rendered)
 			return nil
 		}

@@ -530,6 +530,11 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	if err != nil {
 		return "", err
 	}
+	if stage == "merge" {
+		if err := app.CheckMarshalChatMergeOrder(ctx, id, task); err != nil {
+			return "", err
+		}
+	}
 	finalCheck, bound := ctx.Value(finalCheckContinueKey{}).(finalCheckTarget)
 	if bound && finalCheck.runID != id {
 		return "", errPausedRunChanged

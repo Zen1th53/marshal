@@ -252,7 +252,7 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		if card == nil {
 			return staleCard("The requirements card is closed.")
 		}
-		if card.filled() < 8 {
+		if !card.complete() {
 			return refused("Answer the blank lines first; the Marshal asks them one at a time.")
 		}
 		w.confirmRequirements()
@@ -323,7 +323,7 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 // refused.
 func (w *Workspace) webEditRequirement(cur v2Decision, a webboard.Action) webboard.Result {
 	if len(a.Line) != 1 || a.Line[0] < 'a' || a.Line[0] > 'h' {
-		return refused("Name the line to edit, a to h.")
+		return refused("Choose a line shown on the requirements card.")
 	}
 	text := strings.Join(strings.Fields(a.Text), " ")
 	switch {
@@ -342,6 +342,10 @@ func (w *Workspace) webEditRequirement(cur v2Decision, a webboard.Action) webboa
 	if w.req.card == nil || cur.key+":"+strconv.Itoa(w.req.card.edits) != rev {
 		w.req.mu.Unlock()
 		return staleCard("The requirements card changed; look again.")
+	}
+	if int(a.Line[0]-'a') >= w.req.card.total() {
+		w.req.mu.Unlock()
+		return refused("Choose a line shown on the requirements card.")
 	}
 	w.req.card.edits++
 	w.req.mu.Unlock()

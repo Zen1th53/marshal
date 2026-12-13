@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
+const operatorBoardFailurePath = "/v1/operator/board/command-failure"
 const operatorBoardStatusPath = "/v1/operator/board/status"
 const operatorCodexAccountPath = "/v1/operator/codex-account"
 
@@ -20,6 +21,12 @@ const operatorCodexAccountPath = "/v1/operator/codex-account"
 func (s *Server) WithBoardLinks(link func() (string, error), reused func() bool) *Server {
 	s.boardLink = link
 	s.boardLinkReused = reused
+	return s
+}
+
+// WithBoardFailure shares transient Board status over the owner transport.
+func (s *Server) WithBoardFailure(failure func(*app.CommandFailureUpdate) app.CommandFailureState) *Server {
+	s.boardFailure = failure
 	return s
 }
 
@@ -46,6 +53,30 @@ func (s *Server) operatorBoardRoutes(mux *http.ServeMux, credential *workerlaunc
 		}
 		return struct{ LinkReused bool }{s.boardLinkReused()}, nil
 	}))
+	failure := s.handle(func(_ context.Context, r *http.Request) (any, error) {
+		if !credential.Authorizes(r.Header.Get("Authorization")) {
+			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
+		}
+		if s.boardFailure == nil {
+			return nil, model.ErrUnavailable
+		}
+		if r.Method == http.MethodGet {
+			return s.boardFailure(nil), nil
+		}
+		var update app.CommandFailureUpdate
+		if err := decode(r, &update); err != nil {
+			return nil, err
+		}
+		if (update.Text == "") == (update.DismissSequence == 0) {
+			return nil, model.ErrInvalid
+		}
+		if update.TerminalID == "" || update.UpdateNumber == 0 {
+			return nil, model.ErrInvalid
+		}
+		return s.boardFailure(&update), nil
+	})
+	mux.HandleFunc("GET "+operatorBoardFailurePath, failure)
+	mux.HandleFunc("POST "+operatorBoardFailurePath, failure)
 	mux.HandleFunc("GET /v1/operator/version", s.handle(func(ctx context.Context, _ *http.Request) (any, error) {
 		return struct{ Version, ProjectID string }{version, s.runtime.ProjectIdentity()}, nil
 	}))

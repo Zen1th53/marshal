@@ -90,7 +90,9 @@ func marshalWriteTx[T any](ctx context.Context, tx *sql.Tx, table string, keys [
 	return next, nil
 }
 
-func marshalInsert[T any](ctx context.Context, s *Store, table string, keys []string, values []any, value T) (int64, error) {
+func marshalInsert[T any](ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, table string, keys []string, values []any, value T) (int64, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return 0, fmt.Errorf("marshal record: %w", err)
@@ -101,7 +103,7 @@ func marshalInsert[T any](ctx context.Context, s *Store, table string, keys []st
 	for i := range marks {
 		marks[i] = "?"
 	}
-	result, err := s.db.ExecContext(ctx, "INSERT INTO "+table+" ("+strings.Join(cols, ",")+") VALUES ("+strings.Join(marks, ",")+") ON CONFLICT DO NOTHING", args...)
+	result, err := db.ExecContext(ctx, "INSERT INTO "+table+" ("+strings.Join(cols, ",")+") VALUES ("+strings.Join(marks, ",")+") ON CONFLICT DO NOTHING", args...)
 	if err != nil {
 		return 0, fmt.Errorf("insert %s: %w", table, err)
 	}
@@ -238,7 +240,7 @@ func (s *Store) SetMarshalHandIn(ctx context.Context, runID, taskID string, atte
 	if runID == "" || taskID == "" || attempt < 1 {
 		return 0, fmt.Errorf("%w: invalid hand-in identity", model.ErrInvalid)
 	}
-	return marshalInsert(ctx, s, "marshal_handins", []string{"run_id", "task_id", "attempt"}, []any{runID, taskID, attempt}, handin)
+	return marshalInsert(ctx, s.db, "marshal_handins", []string{"run_id", "task_id", "attempt"}, []any{runID, taskID, attempt}, handin)
 }
 
 // GetMarshalHandIn retrieves the evidence recorded for an attempt.
@@ -251,7 +253,7 @@ func (s *Store) SetMarshalReview(ctx context.Context, runID, taskID string, atte
 	if runID == "" || taskID == "" || attempt < 1 {
 		return 0, fmt.Errorf("%w: invalid review identity", model.ErrInvalid)
 	}
-	return marshalInsert(ctx, s, "marshal_reviews", []string{"run_id", "task_id", "attempt"}, []any{runID, taskID, attempt}, review)
+	return marshalInsert(ctx, s.db, "marshal_reviews", []string{"run_id", "task_id", "attempt"}, []any{runID, taskID, attempt}, review)
 }
 
 // GetMarshalReview retrieves the decision recorded for an attempt.

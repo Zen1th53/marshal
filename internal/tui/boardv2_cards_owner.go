@@ -172,19 +172,19 @@ func askDecision(c askCard) v2Decision {
 	return d
 }
 
-// requirementsDecision is the a–h requirements the Marshal filled, each with
+// requirementsDecision shows the included requirements, each with
 // its source: Enter confirms all, s types a correction (or a click on the
 // line corrects that one).
 func requirementsDecision(c reqCard, enter string) v2Decision {
-	filled := c.filled()
+	filled, total := c.filled(), c.total()
 	d := v2Decision{kind: decisionRequirements, key: "requirements:" + strconv.FormatInt(c.At.UnixNano(), 10), card: vm.Decision{
-		Kind: decisionRequirements, Title: fmt.Sprintf("Confirm requirements · %d of 8", filled),
+		Kind: decisionRequirements, Title: fmt.Sprintf("Confirm requirements · %d of %d", filled, total),
 		Summary: "the Marshal filled these from the code and memory",
 	}}
-	if blank := 8 - filled; blank > 0 {
+	if blank := total - filled; blank > 0 {
 		d.card.ChangedNote = fmt.Sprintf("%d blank: it asks them one at a time", blank)
 	}
-	for i, l := range c.Lines {
+	for i, l := range c.Lines[:total] {
 		line := vm.CardLine{Key: l.Line, Label: reqLabels[i], Text: cleanBoard(l.Text), Note: "· " + cleanBoard(l.Source), Ref: "requirements:" + l.Line}
 		if l.Text == "" {
 			line.Text, line.Note, line.Tone = "—", "· (to ask)", vm.ToneMuted

@@ -41,7 +41,32 @@ type storedTaskView struct {
 // is refused with the candidates; nothing matching keeps the not-found error.
 func (s *Server) taskByReference(ctx context.Context, ref string) (any, error) {
 	task, err := s.runtime.Task(ctx, ref)
-	if err == nil || !errors.Is(err, model.ErrNotFound) {
+	if err == nil {
+		if s.role != "worker" && strings.HasPrefix(ref, "TASK-P05-") {
+			runID, run, readErr := s.runtime.CurrentMarshalRun(ctx)
+			if readErr == nil {
+				if report := s.reportForStoredTask(ctx, runID, run, ref); report != nil {
+					return storedTaskView{Task: task, MarshalRun: report}, nil
+				}
+			}
+			if runs, readErr := s.runtime.Store().MarshalRuns(ctx, s.runtime.ProjectID()); readErr == nil {
+				ids := make([]string, 0, len(runs))
+				for id := range runs {
+					if id != runID {
+						ids = append(ids, id)
+					}
+				}
+				sort.Sort(sort.Reverse(sort.StringSlice(ids)))
+				for _, id := range ids {
+					if report := s.reportForStoredTask(ctx, id, runs[id].Value, ref); report != nil {
+						return storedTaskView{Task: task, MarshalRun: report}, nil
+					}
+				}
+			}
+		}
+		return task, nil
+	}
+	if !errors.Is(err, model.ErrNotFound) {
 		return task, err
 	}
 	runID, run, rerr := s.runtime.CurrentMarshalRun(ctx)
@@ -106,6 +131,16 @@ func (s *Server) taskByReference(ctx context.Context, ref string) (any, error) {
 	view := projectRunTask(runID, t)
 	view.MarshalRun = &report
 	return view, nil
+}
+
+func (s *Server) reportForStoredTask(ctx context.Context, runID string, run marshal.Run, ref string) *app.MarshalTaskReport {
+	for _, task := range run.Tasks {
+		if app.PlanTaskStoreID(run.PlanID, run.PlanVersion, task.PlanTaskID) == ref {
+			report := s.runtime.MarshalTaskReport(ctx, runID, run, task)
+			return &report
+		}
+	}
+	return nil
 }
 
 func projectRunTask(runID string, task marshal.Task) runTaskView {
