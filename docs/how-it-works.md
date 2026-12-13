@@ -343,10 +343,12 @@ integration commit and your delivery command.
 
 Codex task review uses your selected model when the active account offers it.
 If the catalog no longer offers that model, Marshal selects one the account
-lists. In the default edition, Marshal tries another eligible provider when
-an independent reviewer rejects a model or is otherwise unavailable. In
-Manual, a review that cannot finish reports that it was skipped and leaves
-the hand-in available to merge. For an older run paused on a failed review,
+lists. In the default edition's Auto mode, Marshal can try another eligible
+provider when an independent reviewer rejects a model or is otherwise
+unavailable. A Manual review request that cannot start leaves the hand-in
+and its reason on both Boards. The task card offers a switch to an enabled
+review provider with room and, when eligible, a merge on your own checks.
+The chat receipt reports the blocker once known. For an older run paused on a failed review,
 use **Accept without review** for the named task on the Web Board or type
 `/marshal accept-unreviewed <task>` on the Terminal Board. This clears that
 review pause and leaves the task ready to merge.
@@ -399,7 +401,7 @@ In Auto, by default, every hand-in is reviewed by **another agent with a fresh c
 
 - **Review sessions**. Each review starts in a fresh session and never resumes the worker's session. With `review-provider any`, Marshal prefers a provider other than the one that built the task. The worker's provider can review in its own fresh session when every other eligible provider is unavailable, and Marshal records that fallback and its session.
 - **Provider choice**. Set **Review provider** in Web Settings or run `/marshal settings review-provider <any|codex|claude|opencode|agy>`. A pin applies to the primary review and any required cross-review. Both use enabled providers with room. OpenCode uses free Zen models. Antigravity can use its Gemini or Claude models.
-- **When the reviewer cannot run**. With `any`, Marshal skips providers with known availability problems. The default edition can also move a failed turn to another eligible provider and records the move in Activity. If a required cross-review cannot run, the pause explains how to continue. Wait for the limit to free, then press `y` and confirm with `Enter` after a moment, or enable an installed provider with `/marshal settings <provider>-enabled on`. You can also lower the guarantee for this run only with `/marshal settings cross-review off` and approve the change when asked. See [Handling provider limits](providers.md#handling-provider-limits-and-failover).
+- **When the reviewer cannot run**. With `any`, Marshal skips providers with known availability problems when choosing the first reviewer. In default Auto mode, Marshal can move a failed turn to another eligible provider and records the move in Activity. If a required Auto cross-review cannot run, the pause explains how to continue. A requested Manual review records its wait on both Boards and leaves the provider switch to you. See [Hand-in review provider](configuration.md#hand-in-review-provider) and [Handling provider limits](providers.md#handling-provider-limits-and-failover).
 - **Concurrency**. Hand-ins for different tasks can be reviewed at the same time, up to the run's worker cap. Marshal saves each verdict against its original hand-in and serializes merges. In Manual, request a review for each task you want reviewed. Owner notes, rebuild requests and new orders can still be saved while reviews run and applied at a safe point.
 - **Criteria Verification**: The reviewer inspects the Git diff against the plan's acceptance criteria, checking code quality, missing edge cases, and adherence to project invariants.
 - **Worker evidence**: The reviewer gets the final hand-in text and any pasted rows inline when they fit. A large hand-in has numbered, read-only pages attached to the review brief for the same attempt, which the reviewer can open with local file reads. The pages also make older hand-ins available and carry worker-reported command records that exceed the inline budget. Task and artifact MCP permissions are independent of these pages.
@@ -424,8 +426,10 @@ After the tasks are integrated, Marshal checks the integrated commit:
 
 ## 5. Delivery to Your Branch
 
-When the final check confirms that all tests and criteria pass, default Auto
-waits on a `Deliver to <branch>` card under **From you** on Home. Select
+While the final check runs, both Boards show **FINAL CHECK** and keep the
+Deliver card hidden. When the final check confirms that all tests and criteria
+pass, default Auto shows **READY TO DELIVER** and waits on a
+`Deliver to <branch>` card under **From you** on Home. Select
 **Deliver** on the Web or press `Enter` or `y` in the terminal. To set the
 card aside while the verified work waits, choose **Not now** or press `n`.
 Once the other cards are cleared, **Show delivery actions** brings it back.

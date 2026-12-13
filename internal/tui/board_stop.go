@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -303,6 +304,8 @@ const (
 	phaseDone
 	phaseMerging
 	phaseFinalCheck
+	phaseDeliveryReady
+	phaseDelivering
 	phasePlanning
 	phaseStarting
 	phaseNotRunning // running, but no worker for a while
@@ -346,6 +349,12 @@ func (v boardVisual) runWord() (runPhase, string, string) {
 	case marshal.Merging:
 		return phaseMerging, "merging", "accent"
 	case marshal.Verifying:
+		switch v.finalization {
+		case vm.DeliveryReady:
+			return phaseDeliveryReady, "ready to deliver", "needs"
+		case vm.Delivering:
+			return phaseDelivering, "delivering", "accent"
+		}
 		// The runtime's final check of the merged work runs here before the
 		// run closes. An independent verifier re-runs the checks, which can
 		// take minutes, so the header says so, and why, instead of

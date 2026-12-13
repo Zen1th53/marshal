@@ -660,10 +660,31 @@ func (v boardVisual) taskRows(t vm.Task, now time.Time, idW, stW, w int) []strin
 			rows = append(rows, indent+r)
 		}
 	}
+	if t.ReviewWait != nil {
+		for _, action := range reviewWaitOptions(t) {
+			for _, line := range wrapWords(action, room) {
+				rows = append(rows, indent+line)
+			}
+		}
+	}
 	for i, r := range rows {
 		rows[i] = Truncate(r, w)
 	}
 	return rows
+}
+
+func reviewWaitOptions(t vm.Task) []string {
+	var actions []string
+	for _, provider := range t.ReviewWait.Providers {
+		actions = append(actions, "Switch to "+provider+": /marshal settings review-provider "+provider)
+	}
+	if len(actions) == 0 {
+		actions = append(actions, "No other enabled review provider has room.")
+	}
+	if t.ReviewWait.Merge {
+		actions = append(actions, "Merge on your own checks: /marshal merge "+t.ID)
+	}
+	return actions
 }
 
 // uniOr is u in a Unicode theme, a in an ASCII one.
@@ -676,6 +697,9 @@ func (v boardVisual) uniOr(u, a string) string {
 
 // taskWaitText keeps the task's waiting reason in the owner's words.
 func taskWaitText(w vm.Waiting, now time.Time) string {
+	if w.Code == vm.WaitReviewProvider {
+		return w.Label
+	}
 	if w.Code == vm.WaitOwner && w.Label != "" {
 		if strings.Contains(w.Label, "waits for you: ") {
 			return w.Label
@@ -1683,6 +1707,11 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 		lines = append(lines, ownerWords("Earlier run "+run.ID))
 		for _, task := range run.Tasks {
 			lines = append(lines, joinDot(task.ID, task.State, task.Title))
+			if task.ReviewWait != nil {
+				lines = append(lines, task.ReviewWait.Description)
+				task.ID = run.ID + "/" + task.ID
+				lines = append(lines, reviewWaitOptions(task)...)
+			}
 		}
 	case "task":
 		i := slices.IndexFunc(b.Tasks, func(t vm.Task) bool { return t.ID == id })
@@ -1719,6 +1748,9 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 		}
 		if t.Provider != "" {
 			lines = append(lines, t.Provider)
+		}
+		if t.ReviewWait != nil {
+			lines = append(lines, reviewWaitOptions(t)...)
 		}
 	case "lane":
 		i := slices.IndexFunc(b.Lanes.Items, func(l vm.Lane) bool { return l.Name == id })

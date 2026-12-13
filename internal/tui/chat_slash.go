@@ -77,8 +77,13 @@ func bindChatEnter(ctx context.Context, chat, table, board string) error {
 		}
 	}
 	toBoard := "send-keys -t " + board + " -H " + strings.Join(marshalSlashSeq, " ")
+	// Check input synchronously before running a shell that could delay an
+	// early Enter until after the pane opens for the trust answer.
+	inputOn := "#{!=:#{pane_input_off},1}"
+	check := "'#{&&:#{" + chatPaneOption + "}," + inputOn + "}'"
 	run := "if-shell \"#{E:" + chatCheckOption + "}\" \"" + toBoard + "\" \"send-keys Enter\""
-	if err := tmux.BindWindowKey(ctx, chat, table, "Enter", "if-shell", "-F", "'#{"+chatPaneOption+"}'", "'"+run+"'", "'send-keys Enter'"); err != nil {
+	forward := "'if-shell -F \"" + inputOn + "\" \"send-keys Enter\"'"
+	if err := tmux.BindWindowKey(ctx, chat, table, "Enter", "if-shell", "-F", check, "'"+run+"'", forward); err != nil {
 		return err
 	}
 	chatEnterPanes.mu.Lock()

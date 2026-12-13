@@ -375,6 +375,8 @@ type Workspace struct {
 	// chatTypeMu is held while anything types into the tmux chat pane, so
 	// two writers never interleave in its composer.
 	chatTypeMu sync.Mutex
+	// chatStartupMu serializes startup screen observation with pane respawns.
+	chatStartupMu sync.Mutex
 	// chatRun runs tmux for chat delivery; nil means tmux.RunCommand (a seam
 	// for tests).
 	chatRun chatRunner

@@ -459,7 +459,10 @@ func (w *Workspace) deliverQueuedChatDecision(ctx context.Context, id string, p 
 	}
 	run := func(ctx context.Context, args ...string) ([]byte, error) { return tmux.RunCommand(ctx, args...) }
 	revert := w.noteMarshalTurn("decision:"+id, false)
-	err := deliverChatTurnAs(ctx, run, composerDialectFor(p.provider), p.paneID, p.text, deliverEnterTries, deliverEnterWait)
+	err := errChatNotReady
+	if !w.chatStartupBlocksDelivery(p.paneID) {
+		err = deliverChatTurnAs(ctx, run, composerDialectFor(p.provider), p.paneID, p.text, deliverEnterTries, deliverEnterWait)
+	}
 	if err != nil {
 		revert()
 	}

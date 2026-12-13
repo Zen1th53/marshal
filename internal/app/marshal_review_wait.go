@@ -1,0 +1,159 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/usage"
+)
+
+type requestedReviewKey struct{}
+
+func requestedReview(ctx context.Context) bool {
+	requested, _ := ctx.Value(requestedReviewKey{}).(bool)
+	return requested
+}
+
+type reviewStartError struct {
+	wait  marshal.ReviewWait
+	cause error
+}
+
+func (e *reviewStartError) Error() string { return e.wait.Provider + ": " + e.wait.Detail() }
+func (e *reviewStartError) Unwrap() error { return e.cause }
+
+func reviewUnavailable(provider, reason string, reset time.Time, cause error) *reviewStartError {
+	return &reviewStartError{
+		wait:  marshal.ReviewWait{Provider: provider, Reason: reason, ResetAt: reset},
+		cause: cause,
+	}
+}
+
+var handInReviewProviders = []string{"codex", "claude", "agy", "opencode"}
+
+// reviewAdmission uses the same launch eligibility for routing and for the
+// choices on the Boards. A selected model is checked again at launch.
+func (r *Runtime) reviewAdmission(settings marshal.Settings, provider, modelID string) *reviewStartError {
+	switch {
+	case !settings.ProviderEnabled(provider):
+		return reviewUnavailable(provider, "switched off in project settings", time.Time{}, model.ErrUnavailable)
+	case !r.reviewProviderHasRoom(provider, modelID):
+		return r.reviewRoomError(provider, modelID)
+	}
+	if _, err := exec.LookPath(provider); err != nil {
+		return reviewUnavailable(provider, "cannot start: "+reviewErrorText(err), time.Time{}, err)
+	}
+	return nil
+}
+
+func reviewErrorText(err error) string {
+	return strings.Join(strings.Fields(manualBuildText(redactWorkerDiagnostic(err.Error()), 360)), " ")
+}
+
+func (r *Runtime) reviewRoomError(provider, modelID string) *reviewStartError {
+	reason, reset := "at its limit", time.Time{}
+	if failure, failed := machineCheckFailure(provider); failed {
+		return reviewUnavailable(provider, "cannot start: "+failure, reset, model.ErrUnavailable)
+	}
+	if r != nil && r.ProviderCheckSnapshot(provider).Auth.Status == AuthStatusNotSignedIn {
+		return reviewUnavailable(provider, "cannot start: sign-in required", reset, model.ErrUnavailable)
+	}
+	now := time.Now()
+	healthKey := provider
+	if r != nil {
+		var q usage.Quota
+		if provider == "agy" {
+			q = r.agyQuota(now)
+			if q.Reason == usage.ReasonNotSignedIn {
+				return reviewUnavailable(provider, "cannot start: sign-in required", reset, model.ErrUnavailable)
+			}
+			if family := q.AgyFamily(modelID); modelID != "" && family != "" {
+				healthKey = agyGroupHealthKey(family)
+			}
+		} else if polling := r.pollingService.Load(); polling != nil {
+			q, _ = usage.DispatchQuota(polling.Quotas(), provider)
+		}
+		w, known := q.BindingAt(now)
+		if modelID != "" {
+			w, known = q.ModelBindingAt(modelID, now)
+		} else if provider == "agy" {
+			w, known = q.AgyBindingAt("", now)
+			if !known {
+				w, known = q.ModelBindingAt(usage.UsedModel("agy", ""), now)
+			}
+		}
+		if known && w.LeftPercent <= 0 && w.ResetsAt.After(now) {
+			reset = w.ResetsAt
+		}
+	}
+	if until, detail, _ := providerHealth.CooldownUntil(healthKey); until.After(now) {
+		// The health cache also stores fallback cooldowns. Only report a
+		// reset time if the provider supplied one.
+		if marked := providerHealth.MarkedAt(healthKey); !marked.IsZero() {
+			if wait, parsed := parseCooldownFound(detail, marked); parsed {
+				reset = marked.Add(wait)
+			}
+		}
+		if providerLimitReason([]byte(detail)) == "" {
+			reason = "cannot start: " + manualBuildText(detail, 240)
+		}
+	}
+	return reviewUnavailable(provider, reason, reset, model.ErrUnavailable)
+}
+
+// ReviewProviderOptions reads current settings and admission facts, without
+// launching providers. Every review rechecks them when the owner requests it.
+func (r *Runtime) ReviewProviderOptions(ctx context.Context) []string {
+	record, err := r.store.GetMarshalSettings(ctx, r.ProjectID())
+	if err != nil {
+		return nil
+	}
+	var options []string
+	for _, provider := range handInReviewProviders {
+		if r.reviewAdmission(record.Value, provider, "") == nil {
+			options = append(options, provider)
+		}
+	}
+	return options
+}
+
+// saveReviewWait runs under the run writer, after the review has released
+// and reacquired it. Do not attach a late failure to a replacement hand-in.
+func (s *MarshalService) saveReviewWait(ctx context.Context, runID string, before marshal.Run, task marshal.Task, wait *marshal.ReviewWait) error {
+	current, revision, err := s.load(ctx, runID)
+	if err != nil {
+		return err
+	}
+	i := taskIndex(current, task.PlanTaskID)
+	if i < 0 || current.PlanID != before.PlanID || current.PlanVersion != before.PlanVersion ||
+		current.ApprovalScopeDigest != before.ApprovalScopeDigest || current.CommandFence != before.CommandFence ||
+		current.State == marshal.Closed || current.Tasks[i].State != marshal.HandedIn ||
+		TaskCommandDigest(current.Tasks[i]) != TaskCommandDigest(task) {
+		return model.ErrConflict
+	}
+	if wait != nil {
+		wait.Commit, wait.Attempt = task.ResultCommit, MarshalReviewAttempt(task)
+	}
+	if old := current.Tasks[i].ReviewWait; old == nil && wait == nil || old != nil && wait != nil && *old == *wait {
+		return nil
+	}
+	current.Tasks[i].ReviewWait = wait
+	return s.save(ctx, runID, current, revision)
+}
+
+func (s *MarshalService) manualReviewWaitReply(ctx context.Context, runID string, run marshal.Run, task marshal.Task, blocked *reviewStartError) (string, error) {
+	if err := s.saveReviewWait(ctx, runID, run, task, &blocked.wait); err != nil {
+		return "", errors.Join(blocked, fmt.Errorf("could not record the review wait: %w", err))
+	}
+	reply := task.PlanTaskID + " " + blocked.wait.Description() + "."
+	if marshal.ManualSafeguardsOptional && task.CheckMergeRefusedLine() == "" && task.CheckFailedLine() == "" {
+		reply += " If your own checks are sufficient, " + manualMergeEffect(run, task.PlanTaskID) + " (" + manualNext("merge", task.PlanTaskID) + ")."
+	}
+	return reply, nil
+}

@@ -9,11 +9,10 @@ import (
 )
 
 // A provider CLI asks, on its first start in a folder, whether to trust it.
-// Claude Code highlights "No, exit", so an owner who presses Enter at the
-// Marshal chat's first screen ends the chat. In the default edition MARSHAL
-// moves the highlight to the "Yes" choice of the windows it launched; the
-// owner still confirms it. The governed edition leaves every trust prompt
-// exactly as the provider draws it (chatTrustDefaultsToYes).
+// For provider windows outside Marshal chat, the default edition can move
+// a highlight from "No, exit" to "Yes". The owner still confirms it.
+// Marshal chat leaves the highlight where the provider put it in both
+// editions, and holds startup input until its screen is visible.
 
 // trustWindow is how long after a launch the trust prompt is looked for: it
 // is the provider's first screen.

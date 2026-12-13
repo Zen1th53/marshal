@@ -410,10 +410,16 @@ func (w *Workspace) terminalChatPromptKind() (string, bool) {
 	case "opencode":
 		name = "OpenCode"
 	}
-	if a.chatPrompt == chatWaitHooks {
-		return name + " asks you to review hooks (its own question). Marshal does not need those hooks; decide it in the chat.", setup
+	switch a.chatPrompt {
+	case chatWaitTrust:
+		return chatTrustWords(name), setup
+	case chatWaitHooks:
+		return name + " asks you to review hooks. In terminal chat (F11 from the Board), read the choices and decide there.", setup
+	case chatWaitPermission:
+		return name + " asks permission to continue. In terminal chat (F11 from the Board), read the choices and decide there.", setup
+	default:
+		return name + " is asking a question in the terminal chat. Press F11 from the terminal Board and use the keys shown to answer.", setup
 	}
-	return name + " is asking a question in the terminal chat. Answer it there.", setup
 }
 
 // sayWait pauses one poll interval before looking at the chat again; it
@@ -504,7 +510,11 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 		// once, and mark the queued message as waiting on them.
 		wait := chatWaitNone
 		if !idle {
-			wait = chatWaitingFor(frame)
+			surface, _ := chatComposerSurface(w.chatComposerDialect(), frame)
+			wait = chatWaitingFor(surface)
+			if providerDialogOpen(surface) {
+				wait = chatWaitTrust
+			}
 		}
 		// The Marshal's own draft review is said in plain words; the raw
 		// command line is kept in Activity for an owner who wants to check it.
@@ -512,7 +522,7 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 		if wait == chatWaitPermission {
 			review, _ = chatReviewAskIn(frame)
 		}
-		if wait != chatWaitNone {
+		if wait != chatWaitNone || pane != "" && w.chatStartupBlocksDelivery(pane) {
 			held = time.Now()
 		}
 		if wait == chatWaitTrust {
@@ -711,6 +721,9 @@ func (w *Workspace) typeIntoChat(ctx context.Context, pane, text string) (string
 func (w *Workspace) typeIntoChatStrict(ctx context.Context, pane, text string) (string, error) {
 	w.chatTypeMu.Lock()
 	defer w.chatTypeMu.Unlock()
+	if w.chatStartupBlocksDelivery(pane) {
+		return "", errChatBusy
+	}
 	run := w.runChat()
 	d := w.chatComposerDialect()
 	if own, ok := ownPasteFor(pane); ok && own.text == text {
@@ -737,10 +750,13 @@ func (w *Workspace) typeIntoChatStrict(ctx context.Context, pane, text string) (
 	// between the idle look above and the paste: keys typed into it would
 	// move its selection. Look again right before pasting and hold the
 	// text while any such dialog is up.
-	if last, err := run(ctx, "capture-pane", "-p", "-t", pane); err != nil {
+	if last, err := run(ctx, "capture-pane", "-p", "-e", "-t", pane); err != nil {
 		return "", err
-	} else if providerDialogOpen(string(last)) {
-		return "", errChatBusy
+	} else {
+		surface, _ := chatComposerSurface(d, string(last))
+		if providerDialogOpen(surface) || chatWaitingFor(surface) != chatWaitNone {
+			return "", errChatBusy
+		}
 	}
 	buffer := "marshal-say"
 	if _, err := run(ctx, "set-buffer", "-b", buffer, "--", text); err != nil {
@@ -824,6 +840,9 @@ func (w *Workspace) submitOwnLeftover(ctx context.Context, pane string, open boo
 	}
 	w.chatTypeMu.Lock()
 	defer w.chatTypeMu.Unlock()
+	if w.chatStartupBlocksDelivery(pane) {
+		return
+	}
 	styled, err := w.runChat()(ctx, "capture-pane", "-p", "-e", "-t", pane)
 	if err != nil {
 		return
@@ -875,6 +894,10 @@ func (w *Workspace) submitOwnLeftover(ctx context.Context, pane string, open boo
 // deliverer can tell a provider prompt or network error from busy work
 // without an extra capture-pane call.
 func (w *Workspace) chatIdleFrame(ctx context.Context, pane string) (string, bool) {
+	if w.chatStartupBlocksDelivery(pane) {
+		frame, _ := w.runChat()(ctx, "capture-pane", "-p", "-e", "-t", pane)
+		return string(frame), false
+	}
 	status, err := w.runChat()(ctx, "display-message", "-p", "-t", pane, "#{pane_id} #{pane_in_mode} #{pane_dead}")
 	if err != nil || strings.TrimSpace(string(status)) != pane+" 0 0" {
 		return "", false
@@ -895,7 +918,7 @@ func (w *Workspace) chatIdleFrame(ctx context.Context, pane string) (string, boo
 	clear := composerClear(w.chatComposerDialect(), string(second))
 	noteChatInput(pane, clear)
 	if string(first) != string(second) || !clear {
-		return StripANSI(string(second)), false
+		return string(second), false
 	}
 	plain, err := w.runChat()(ctx, "capture-pane", "-p", "-t", pane)
 	if err != nil {
@@ -926,7 +949,7 @@ func chatWaitWords(who string, wait chatWait, queued, runtime bool, review chatR
 	var msg string
 	switch {
 	case wait == chatWaitTrust:
-		msg = "Waiting for you: " + who + " asks whether you trust this folder (its own setup question): answer it in the chat."
+		msg = chatTrustWords(who)
 	case wait == chatWaitPermission && review.plain != "":
 		msg = "Waiting for you: " + review.plain + " — open the chat (F11) and choose Yes or No. Activity has the exact command."
 	case wait == chatWaitPermission:
@@ -1034,13 +1057,14 @@ var (
 	chatTrustPhrases = []string{
 		"do you trust the contents of",
 		"do you trust the files in",
-		"do you trust this folder",
-		"do you trust this project",
-		"do you trust this directory",
-		"do you trust this workspace",
 		"trust this folder",
+		"trust this project",
+		"trust this directory",
+		"trust this workspace",
 		"trust the files in this folder",
 		"is this a project you created or one you trust",
+		"do you trust the authors of the files in this folder",
+		"trust the files in this workspace",
 	}
 	chatPermissionPhrases = []string{
 		"allow once",
@@ -1083,9 +1107,8 @@ var (
 	}
 )
 
-// providerDialogOpen reports whether a plain frame of the chat shows a
-// provider's trust prompt: its question in the last lines and a highlighted
-// Yes or No choice. Nothing is typed while it is up. It is deliberately
+// providerDialogOpen reports whether the chat shows a trust question with
+// a visible choice or footer for answering it. It is deliberately
 // narrower than chatWaitingFor, which reads the same frame only to say what
 // the chat waits for: an idle chat whose scrollback merely mentions a dialog
 // still takes messages.
@@ -1095,10 +1118,22 @@ func providerDialogOpen(frame string) bool {
 	if !linesContainAny(tail, chatTrustPhrases) {
 		return false
 	}
-	for _, line := range tail {
+	for i := len(tail) - 1; i >= 0; i-- {
+		line := tail[i]
+		low := strings.ToLower(line)
+		if strings.HasSuffix(low, "[y/n]") || strings.HasSuffix(low, "(y/n)") ||
+			strings.Contains(low, "enter to confirm") || strings.Contains(low, "enter submit") ||
+			strings.Contains(low, "enter to continue") {
+			return true
+		}
 		for _, m := range []string{"❯", "›", ">"} {
 			if after, ok := strings.CutPrefix(line, m); ok {
 				low := strings.ToLower(strings.TrimSpace(after))
+				if low == "" {
+					// A fresh composer below the old question has no menu
+					// selection. Ignore the menu left above it.
+					return false
+				}
 				if menuChoice.MatchString(low) {
 					low = strings.TrimSpace(low[strings.IndexAny(low, ".)")+1:])
 				}

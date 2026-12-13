@@ -23,8 +23,7 @@ import (
 // panel, the inbox queue, the cards, the notes, the Marshal's steps (the
 // step log is read once, then on the chat monitor's tick), the
 // milestone and architecture snapshots the followers keep). It must be called without w.mu held.
-func (w *Workspace) collectV2Flow(b *vm.Board) string {
-	in := w.flowInputs()
+func (w *Workspace) collectV2Flow(b *vm.Board, in flowIn) string {
 	b.Now = in.now
 	b.LastRun = in.lastRun
 	b.Top = flowTop(in)
@@ -37,8 +36,25 @@ func (w *Workspace) collectV2Flow(b *vm.Board) string {
 	}
 	b.Plan = flowPlan(in)
 	b.Lanes = flowLanes(in)
-	b.Tasks = flowTasks(in)
 	earlier := in.otherManualRuns()
+	hasReviewWait := func(run marshal.Run) bool {
+		for _, task := range run.Tasks {
+			if task.PendingReviewWait(app.MarshalReviewAttempt(task)) != nil {
+				return true
+			}
+		}
+		return false
+	}
+	if w.runtime != nil {
+		hasWait := hasReviewWait(in.run)
+		for _, saved := range earlier {
+			hasWait = hasWait || hasReviewWait(saved.panel.run)
+		}
+		if hasWait {
+			in.reviewProviders = w.runtime.ReviewProviderOptions(w.workers.context())
+		}
+	}
+	b.Tasks = flowTasks(in)
 	ids := make([]string, 0, len(earlier))
 	for _, saved := range earlier {
 		ids = append(ids, saved.panel.RunID)
@@ -46,8 +62,9 @@ func (w *Workspace) collectV2Flow(b *vm.Board) string {
 	shortIDs := shortRunIDs(ids)
 	for i, saved := range earlier {
 		p := saved.panel
-		other := flowIn{now: in.now, hasRun: true, run: p.run, manual: marshal.ManualSafeguardsOptional}
+		other := flowIn{now: in.now, hasRun: true, run: p.run, panel: p, manual: marshal.ManualSafeguardsOptional, reviewProviders: in.reviewProviders}
 		other.v.board = p.Board
+		other.v.manualMerges = p.manualMerges
 		tasks := flowTasks(other)
 		if in.scopesManualRuns() {
 			b.EarlierRuns = append(b.EarlierRuns, vm.RunTasks{ID: p.RunID, Tasks: tasks})
@@ -105,7 +122,7 @@ func (w *Workspace) flowInputs() flowIn {
 	v := w.stopVisual(p)
 	v.board = w.boardWithLiveReviews(p)
 	v.now = in.now
-	v.board.Inbox = w.boardInbox()
+	v.board.Inbox, v.finalization = w.runBoardInbox(p, in.now)
 	v.gates = w.ownerGates(p)
 	v.ask, v.req, v.change, v.next = w.currentAsk(), w.currentReq(), w.currentChange(), w.currentNext()
 	v.guard, _, _, _ = w.guardPaint()
@@ -178,6 +195,7 @@ func (w *Workspace) flowInputs() flowIn {
 	in.chatAsked = w.boardChatAsked()
 	in.ownerGoalSent = w.ownerGoalSent(in)
 	in.chatPrompt, in.chatSetup = w.terminalChatPromptKind()
+	in.chatStartup = w.chatStartupStatus()
 	in.milestone = w.timedMilestone(in)
 	w.applyManualFlow(&in)
 	in.limits, in.globalCap = marshal.EffectiveWorkerLimits(in.run.Settings)

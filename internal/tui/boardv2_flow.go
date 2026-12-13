@@ -48,9 +48,10 @@ type flowIn struct {
 	manual bool
 	// manualTurn is the owner's next command in a Manual run with nothing
 	// running (marshal_manual_turn.go), nil otherwise.
-	manualTurn *manualTurn
-	manualStop *manualRefusal
-	archRev    int64
+	manualTurn      *manualTurn
+	manualStop      *manualRefusal
+	reviewProviders []string
+	archRev         int64
 	// memoryAwaiting is how many saved records wait for the owner's
 	// confirmation; From you names them calmly when nothing else waits.
 	memoryAwaiting  int
@@ -71,7 +72,8 @@ type flowIn struct {
 	chatWaiting     int
 	// chatAsked is set when the Marshal's last chat turn asked the owner
 	// something and the chat's input sits idle (chatAskedIn).
-	chatPrompt string
+	chatPrompt  string
+	chatStartup string
 	// chatSetup: chatPrompt is the CLI's own setup dialog (folder trust,
 	// hooks), not a permission or question dialog.
 	chatSetup    bool
@@ -207,6 +209,7 @@ func flowTop(in flowIn) vm.TopBar {
 		t.Workers, t.Reviewing, t.Built, t.Failed = counts.Workers, counts.Reviewing, counts.Built, counts.Failed
 	}
 	t.State, t.StateTone = flowState(in)
+	t.Finalization = in.v.finalization
 	t.Inbox = in.inboxCount()
 	// The CLI's own setup prompt (folder trust, hooks) is not an inbox entry;
 	// the one-line hint says where to answer it.
@@ -297,6 +300,10 @@ func flowState(in flowIn) (string, vm.Tone) {
 		return "MERGING", vm.ToneInfo
 	case phaseFinalCheck:
 		return "FINAL CHECK", vm.ToneInfo
+	case phaseDeliveryReady:
+		return "READY TO DELIVER", vm.ToneWarn
+	case phaseDelivering:
+		return "DELIVERING", vm.ToneInfo
 	case phasePlanning:
 		return "PLANNING", vm.ToneInfo
 	case phaseStarting:
@@ -333,6 +340,7 @@ func flowNowLine(in flowIn) vm.NowLine {
 	n.FromYou, n.FromYouOK = fromYou(in)
 	n.ChatAsked = n.FromYou == vm.ChatAskedLine
 	n.ChatPrompt = in.chatPrompt
+	n.ChatStartup = in.chatStartup
 	return n
 }
 
@@ -412,11 +420,18 @@ func flowDoing(in flowIn) string {
 	case marshal.Merging:
 		doing = "merging"
 	case marshal.Verifying:
-		doing = "final check"
-		for _, g := range in.v.gates {
-			if g.autoReview {
-				doing = "waiting for architecture review"
-				break
+		switch in.v.finalization {
+		case vm.DeliveryReady:
+			doing = "waiting for you to deliver"
+		case vm.Delivering:
+			doing = "delivering"
+		default:
+			doing = "final check"
+			for _, g := range in.v.gates {
+				if g.autoReview {
+					doing = "waiting for architecture review"
+					break
+				}
 			}
 		}
 	case marshal.AwaitingUser:
@@ -983,7 +998,14 @@ func nextAsk(in flowIn) string {
 		return "task acceptance"
 	}
 	if app.OwnerDeliveryRequired(in.run) {
-		return "delivery after the final check"
+		switch in.v.finalization {
+		case vm.DeliveryReady:
+			return "delivery confirmation"
+		case vm.Delivering:
+			return ""
+		default:
+			return "delivery after the final check"
+		}
 	}
 	if !in.run.ValidCloseAuthorization() {
 		return "final review before merge"
@@ -1137,6 +1159,12 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 			cur = stageMerge
 		case marshal.Verifying:
 			cur, note = stageMerge, "final check"
+			switch in.v.finalization {
+			case vm.DeliveryReady:
+				note = "ready to deliver"
+			case vm.Delivering:
+				note = "delivering"
+			}
 		case marshal.Closed:
 			allDone = true
 		default:
@@ -1482,12 +1510,39 @@ func flowTasks(in flowIn) []vm.Task {
 		if row.State == "building" {
 			row.Provider = laneWait(b, t.ID)
 		}
+		if t.State == boardmodel.TaskReview && !b.ManualReviewing[t.ID] {
+			if i := manualTaskIndex(in.run, t.ID); i >= 0 {
+				projectReviewWait(in, in.run.Tasks[i], &row)
+			}
+		}
 		if (row.State == "review" || row.State == "merged") && row.Reviewer == "" && (!in.manual || reviewed[t.ID]) {
 			row.Reviewer = "marshal"
 		}
 		out = append(out, row)
 	}
 	return out
+}
+
+func projectReviewWait(in flowIn, task marshal.Task, row *vm.Task) {
+	wait := task.PendingReviewWait(app.MarshalReviewAttempt(task))
+	if wait == nil {
+		return
+	}
+	review := &vm.ReviewWait{Description: cleanBoard(wait.Description())}
+	if in.panel != nil {
+		review.RunID = in.panel.RunID
+	}
+	for _, provider := range in.reviewProviders {
+		if provider != wait.Provider {
+			review.Providers = append(review.Providers, provider)
+		}
+	}
+	canMerge := marshal.ManualSafeguardsOptional && task.CheckFailedLine() == "" && task.CheckMergeRefusedLine() == "" && task.DoesNotCompile() == ""
+	review.Merge = in.v.manualMerges[task.PlanTaskID].Attempt != 0 ||
+		canMerge && in.run.Pause == nil && in.run.Operation == nil && in.run.CommandFence == ""
+	row.ReviewWait = review
+	row.State, row.Note = "waiting", "review waiting"
+	row.Waiting = &vm.Waiting{Code: vm.WaitReviewProvider, Label: review.Description, Source: "run"}
 }
 
 // laneWait is the provider notice of the live lane on task id, "" for none.

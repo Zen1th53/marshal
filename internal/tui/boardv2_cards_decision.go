@@ -141,14 +141,19 @@ func (w *Workspace) selfApprovalLine(g ownerGate, now time.Time) string {
 	return "The Marshal tried to accept this for you at " + at.In(now.Location()).Format("15:04") + ". Refused: only you can accept."
 }
 
-// v2DecisionNow shows owner cards and the current gates and inbox decisions.
-// Esc dismisses a decision while that revision waits.
+// v2DecisionNow rechecks the current decision before handling an action.
 func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
-	p := w.marshalPanel()
+	p := w.workFlowPanel(w.GetUIState())
+	inbox, _ := w.runBoardInbox(p, now)
+	return w.v2DecisionFrom(now, p, inbox, w.ownerGates(p))
+}
+
+// v2DecisionFrom selects a card using the frame's captured gates and inbox.
+// Esc dismisses a decision while that revision waits.
+func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate) (v2Decision, bool) {
 	found := w.v2OwnerCards()
 	chatAsked := w.boardChatAsked()
 	preferred := w.preferredDecision()
-	gates := w.ownerGates(p)
 	for _, g := range gates {
 		switch g.kind {
 		case decisionArchitecture:
@@ -168,7 +173,7 @@ func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 	s := w.v2CardState()
 	planCard := slices.ContainsFunc(found, func(d v2Decision) bool { return d.kind == decisionPlan })
 	inboxApprovals := make(map[string]bool)
-	for _, item := range planApprovalFirst(w.boardInbox(), gates) {
+	for _, item := range planApprovalFirst(inbox, gates) {
 		if planCard && item.Request.Kind == "marshal-command" && item.Request.Object == "/marshal approve" && !item.Request.OwnerConfirmation {
 			// The plan card is this approval: its answer decides the
 			// Marshal's request when one waits, so no second row asks it.

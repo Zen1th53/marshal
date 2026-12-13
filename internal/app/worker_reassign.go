@@ -318,8 +318,8 @@ func (r *Runtime) reviewProviderFault(provider string, err error) (string, bool)
 }
 
 // crossReviewFailover routes either hand-in review role. A specific provider
-// is a pin. Automatic selection can move to another eligible provider after
-// a provider-side error, and each attempt gets a fresh session.
+// is a pin. Automatic runs can move to another eligible provider after a
+// provider-side error. A requested review leaves that choice to the owner.
 func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, preferredOther string, task marshal.Task, handin marshal.HandIn, turn func(provider string) (marshal.Review, error)) (marshal.Review, string, error) {
 	var tried []string
 	var lastErr error
@@ -332,18 +332,33 @@ func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, pr
 		}
 		pin := settings.EffectiveReviewProvider()
 		var eligible []string
-		for _, provider := range []string{"codex", "claude", "agy", "opencode"} {
-			if !settings.ProviderEnabled(provider) || pin != "any" && pin != provider || slices.Contains(tried, provider) ||
-				lastErr != nil && provider == worker || !r.reviewProviderHasRoom(provider, "") {
+		var blocked *reviewStartError
+		var reasons []string
+		for _, provider := range handInReviewProviders {
+			if pin != "any" && pin != provider || slices.Contains(tried, provider) || lastErr != nil && provider == worker {
 				continue
 			}
-			if _, err := exec.LookPath(provider); err == nil {
+			if refusal := r.reviewAdmission(settings, provider, ""); refusal == nil {
 				eligible = append(eligible, provider)
+			} else if pin == provider {
+				blocked = refusal
+			} else if requestedReview(ctx) && settings.ProviderEnabled(provider) {
+				blocked = refusal
+				reasons = append(reasons, refusal.Error())
 			}
 		}
 		if len(eligible) == 0 {
 			if lastErr != nil {
 				return marshal.Review{}, failedProvider, fmt.Errorf("%w; no other reviewer provider is eligible for task %s", lastErr, task.PlanTaskID)
+			}
+			if requestedReview(ctx) {
+				switch {
+				case len(reasons) > 1:
+					blocked = reviewUnavailable(pin, strings.Join(reasons, " · "), time.Time{}, model.ErrUnavailable)
+				case blocked == nil:
+					blocked = reviewUnavailable(pin, "all review providers are switched off in project settings", time.Time{}, model.ErrUnavailable)
+				}
+				return marshal.Review{}, blocked.wait.Provider, blocked
 			}
 			return marshal.Review{}, "", fmt.Errorf("review-provider %s: no enabled and available provider with room to review task %s", pin, task.PlanTaskID)
 		}
@@ -371,6 +386,18 @@ func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, pr
 			noteMachineCheckFailure(provider, reason)
 		}
 		unavailable := errors.Is(err, model.ErrUnavailable)
+		if requestedReview(ctx) && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+			var refusal *reviewStartError
+			if errors.As(err, &refusal) {
+				return review, provider, refusal
+			}
+			if reason == "quota or rate limit" || errors.Is(err, errAgyGroupLimit) {
+				refusal = r.reviewRoomError(provider, "")
+				refusal.cause = err
+				return review, provider, refusal
+			}
+			return review, provider, reviewUnavailable(provider, "could not run: "+reviewErrorText(err), time.Time{}, err)
+		}
 		if pin != "any" || ctx.Err() != nil || !providerLimitFallback && !unavailable {
 			return review, provider, err
 		}

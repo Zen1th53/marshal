@@ -19,6 +19,7 @@ import (
 // boardVisual paints the approved Board prototype from the read model. It owns
 // presentation only; decisions and events remain with their existing owners.
 type boardVisual struct {
+	finalization    vm.Finalization
 	manualMerges    map[string]app.ManualCheckedMerge
 	manualChatSaves bool
 	// runtimeOwns is set while the run's pause is one the runtime recovers by

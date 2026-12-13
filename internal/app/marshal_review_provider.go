@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -23,8 +24,11 @@ func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, ro
 				return err
 			}
 			pin := settings.EffectiveReviewProvider()
-			if !settings.ProviderEnabled(provider) || pin != "any" && pin != provider || !s.runtime.reviewProviderHasRoom(provider, modelID) {
+			if pin != "any" && pin != provider {
 				return fmt.Errorf("%w: %s is no longer available for this review", model.ErrUnavailable, provider)
+			}
+			if blocked := s.runtime.reviewAdmission(settings, provider, modelID); blocked != nil {
+				return blocked
 			}
 			return nil
 		}
@@ -42,6 +46,22 @@ func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, ro
 		review, err := cli.Review(ctx, task, handin, control)
 		review.Reviewer = role + ":" + provider
 		review.SessionID, review.FreshSession = cli.ConversationID, true
+		if requestedReview(ctx) {
+			var disabled *ProviderDisabledError
+			switch {
+			case errors.As(err, &disabled):
+				err = reviewUnavailable(provider, "switched off in project settings", time.Time{}, err)
+			case errors.Is(err, errAgyGroupLimit):
+				blocked := s.runtime.reviewRoomError(provider, modelID)
+				if blocked.wait.ResetAt.IsZero() {
+					now := time.Now()
+					if delay, known := parseCooldownFound(providerLimitText(err.Error()), now); known {
+						blocked.wait.ResetAt = now.Add(delay)
+					}
+				}
+				blocked.cause, err = err, blocked
+			}
+		}
 		return review, err
 	})
 }
@@ -56,6 +76,7 @@ func (s *MarshalService) offeredReviewModel(ctx context.Context, cli *MarshalCLI
 	preferred := cli.turnModel(ctx)
 	var first string
 	var agyCandidates []string
+	var blocked *reviewStartError
 	for _, entry := range catalog.Models {
 		if cli.Provider == "opencode" {
 			if !strings.HasPrefix(entry.ID, "opencode/") || !strings.HasSuffix(entry.ID, "-free") {
@@ -65,6 +86,11 @@ func (s *MarshalService) offeredReviewModel(ctx context.Context, cli *MarshalCLI
 			continue
 		}
 		if !s.runtime.reviewProviderHasRoom(cli.Provider, entry.ID) {
+			refusal := s.runtime.reviewRoomError(cli.Provider, entry.ID)
+			if blocked == nil || !refusal.wait.ResetAt.IsZero() &&
+				(blocked.wait.ResetAt.IsZero() || refusal.wait.ResetAt.Before(blocked.wait.ResetAt)) {
+				blocked = refusal
+			}
 			continue
 		}
 		if entry.ID == preferred {
@@ -78,6 +104,9 @@ func (s *MarshalService) offeredReviewModel(ctx context.Context, cli *MarshalCLI
 		}
 	}
 	if first == "" {
+		if blocked != nil {
+			return "", blocked
+		}
 		return "", fmt.Errorf("%w: %s offers no eligible review model with room", model.ErrUnavailable, cli.Provider)
 	}
 	if cli.Provider == "agy" && s.runtime != nil {

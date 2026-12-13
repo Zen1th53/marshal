@@ -1406,7 +1406,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 			reviewModel := s.Model
 			if cli, ok := reviewModel.(*MarshalCLI); ok && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 				if !s.projectSettingsSnapshot(ctx, run.Settings).ProviderEnabled(cli.Provider) {
-					return fmt.Errorf("the review provider %s is turned off", cli.Provider)
+					return reviewUnavailable(cli.Provider, "switched off in project settings", time.Time{}, model.ErrUnavailable)
 				}
 				reviewModel = cli.manualReviewSession()
 			}
@@ -1506,6 +1506,10 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	}
 	if crossReviewRequired {
 		if crossErr != nil {
+			var blocked *reviewStartError
+			if requestedReview(ctx) && errors.As(crossErr, &blocked) {
+				return "", blocked
+			}
 			return "", pauseCrossReview(crossErr)
 		}
 		if err := checkArchitectureReview(&crossReview, architectureRequired); err != nil {
@@ -3000,7 +3004,15 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 	}
 	userApproval := ""
 	if ownerDelivery {
-		userApproval, err = s.waitOwnerDelivery(ctx, runID, run, rev, branch, old, head, observe)
+		pending, err := s.beginOwnerDelivery(ctx, runID, run, rev, branch, old, head)
+		if err != nil {
+			return err
+		}
+		defer s.runtime.ownerDeliveries.CompareAndDelete(runID, pending)
+		if observe != nil {
+			observe(run)
+		}
+		userApproval, err = s.waitOwnerDelivery(ctx, pending, rev)
 		if err != nil {
 			return err
 		}
@@ -3193,6 +3205,9 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 	}
 	if err = s.completeOperation(ctx, runID, rev, op); err != nil {
 		return err
+	}
+	if ownerDelivery && observe != nil {
+		observe(next)
 	}
 	// The run's own merged worktrees and branches are done with; a failure
 	// keeps them and never undoes the close.

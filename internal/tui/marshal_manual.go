@@ -546,7 +546,7 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 		}) {
 			return "", errors.New("the workspace is closing")
 		}
-		return "Review requested for " + task + ". Its result appears in Activity and on the Board.", nil
+		return "Checking whether the review of " + task + " can run. The Board and Activity will show the outcome.", nil
 	}
 	chatBuild := marshal.ManualSafeguardsOptional && manualBuildStage(stage) && app.IsMarshalChatOrder(ctx)
 	if marshal.ManualSafeguardsOptional && task != "" && app.IsMarshalChatOrder(ctx) {

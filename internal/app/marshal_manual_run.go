@@ -675,10 +675,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		return fmt.Sprintf("Build finished: %s changed %s%s. %s", taskID, manualBuildText(strings.Join(h.FilesTouched, ", "), 600), details, next), nil
 	case "review":
-		attempt := 1
-		if i := taskIndex(run, taskID); i >= 0 {
-			attempt = MarshalReviewAttempt(run.Tasks[i])
-		}
+		task := run.Tasks[taskIndex(run, taskID)]
+		attempt := MarshalReviewAttempt(task)
 		advisory := marshal.ManualSafeguardsOptional
 		if advisory {
 			handIn, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, attempt)
@@ -691,6 +689,11 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && s.isPrimaryReview(row.Value) {
 				attemptOutcome = "already reviewed"
+				if task.ReviewWait != nil {
+					if err := s.saveReviewWait(ctx, runID, run, task, nil); err != nil {
+						return "", err
+					}
+				}
 				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, marshal.HandedIn, manualAdviceReasons(row.Value)), nil
 			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
 				return "", err
@@ -698,11 +701,26 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		var advice marshal.Review
 		reviewCtx := context.WithValue(ctx, reviewWriterContextKey{}, writer)
+		reviewCtx = context.WithValue(reviewCtx, requestedReviewKey{}, true)
 		if advisory {
 			reviewCtx = withAdvisoryReview(reviewCtx, &advice)
 		}
 		verdict, err := s.Review(reviewCtx, runID, taskID, unknownMarshalCharge())
 		if err != nil {
+			var blocked *reviewStartError
+			if ctx.Err() == nil && errors.As(err, &blocked) {
+				attemptOutcome = "waiting: " + blocked.Error()
+				return s.manualReviewWaitReply(ctx, runID, run, task, blocked)
+			}
+			if ctx.Err() == nil && errors.Is(err, errReviewCapacity) {
+				settings, settingsErr := s.reviewSettings(ctx)
+				if settingsErr != nil {
+					return "", errors.Join(err, settingsErr)
+				}
+				blocked = reviewUnavailable(settings.EffectiveReviewProvider(), err.Error(), time.Time{}, err)
+				attemptOutcome = "waiting: " + blocked.Error()
+				return s.manualReviewWaitReply(ctx, runID, run, task, blocked)
+			}
 			if marshal.ManualSafeguardsOptional && run.Pause == nil && run.State != marshal.AwaitingUser && run.CommandFence == "" &&
 				ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, model.ErrConflict) {
 				// Other tasks may have changed while the model was running.
@@ -710,15 +728,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				current, _, readErr := s.load(ctx, runID)
 				i, before := taskIndex(current, taskID), taskIndex(run, taskID)
 				if readErr == nil && i >= 0 && before >= 0 && current.Pause == nil && current.State != marshal.AwaitingUser &&
-					current.CommandFence == "" && current.Operation == nil && TaskCommandDigest(current.Tasks[i]) == TaskCommandDigest(run.Tasks[before]) &&
-					!errors.Is(err, errReviewCapacity) {
-					reason := manualBuildText(err.Error(), 2000)
-					attemptOutcome = "skipped because " + reason
-					if errors.Is(err, ErrMarshalTurnTimeout) || errors.Is(err, context.DeadlineExceeded) {
-						reason = "the reviewer timed out"
-						attemptOutcome = "timed out"
+					current.CommandFence == "" && current.Operation == nil && TaskCommandDigest(current.Tasks[i]) == TaskCommandDigest(run.Tasks[before]) {
+					settings, settingsErr := s.reviewSettings(ctx)
+					if settingsErr != nil {
+						return "", errors.Join(err, settingsErr)
 					}
-					return fmt.Sprintf("Review of %s was skipped (%s). Next: %s (%s).", taskID, reason, manualMergeEffect(run, taskID), manualNext("merge", taskID)), nil
+					blocked = reviewUnavailable(settings.EffectiveReviewProvider(), "could not complete: "+reviewErrorText(err), time.Time{}, err)
+					attemptOutcome = "waiting: " + blocked.Error()
+					return s.manualReviewWaitReply(ctx, runID, run, task, blocked)
 				}
 			}
 			return "", err
@@ -734,6 +751,11 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if after, err := s.Snapshot(ctx, runID); err == nil {
 			if i := taskIndex(after, taskID); i >= 0 {
 				state = after.Tasks[i].State
+				if state == marshal.HandedIn && task.ReviewWait != nil {
+					if err := s.saveReviewWait(ctx, runID, run, task, nil); err != nil {
+						return "", err
+					}
+				}
 				option, err := ReadManualCheckedMerge(ctx, s.Store, runID, after.Tasks[i])
 				if err != nil {
 					return "", err

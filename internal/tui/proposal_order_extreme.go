@@ -307,6 +307,9 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			return "", manualPlainError(err)
 		}
 		if !done {
+			if stage == "review" {
+				return "No start or result confirmed yet for the review of " + taskID + ". The Board and Activity will show the outcome.", nil
+			}
 			note := manualChatNoLineNote
 			if manualBuildStage(stage) {
 				note = manualChatOnlyNote
