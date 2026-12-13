@@ -63,6 +63,16 @@ func (r *Runtime) selectProcess05TaskLane(ctx context.Context, s *MarshalService
 		return nil, process05PausedSince(ctx, r, parent.RunID, req.Task.PlanTaskID, err)
 	}
 	rework := taskLaneRework(req.Task)
+	if rework > 0 && rework == req.Task.PriorRunLaneAttempts {
+		// This is the new run's first attempt. Its base was admitted against
+		// this run's integration head above. The old run's task base can
+		// belong to a different integration history.
+		lane, err := r.Execution().Engine().OpenReplannedTaskLane(ctx, parent.RunID, req.Task.PlanTaskID, req.Task.BaseCommit, rework)
+		if err != nil {
+			return nil, process05PausedSince(ctx, r, parent.RunID, req.Task.PlanTaskID, err)
+		}
+		return lane, nil
+	}
 	if rework > 0 {
 		// A rework is built on the run's current merged work (admitLaunchBase
 		// pinned it above). When siblings merged since the previous attempt,
@@ -155,7 +165,7 @@ func continuePriorTaskLanes(ctx context.Context, s *MarshalService, run *marshal
 			if !ok {
 				return fmt.Errorf("%w: task %s has a lane outside its approved attempts", execution.ErrRunConflict, id)
 			}
-			run.Tasks[i].LaneReworkBase = max(run.Tasks[i].LaneReworkBase, attempt+1)
+			run.Tasks[i].PriorRunLaneAttempts = attempt + 1
 		}
 	}
 	return nil

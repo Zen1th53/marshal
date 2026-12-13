@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -20,20 +21,21 @@ import (
 
 // Pause causes, the card's Kind.
 const (
-	pauseSafety      = "safety"
-	pauseQuota       = "quota"
-	pauseAuth        = "auth"
-	pauseCheck       = "provider_check"
-	pauseOrphan      = "orphan"
-	pauseTimeout     = "timeout"
-	pauseLease       = "lease"
-	pauseInterrupted = "interrupted"
-	pauseStalled     = "stalled"
-	pauseStopped     = "stopped"
-	pauseNewPlan     = "new_plan"
-	pauseFinalCheck  = "final_check"
-	pauseHandIn      = "hand_in_not_recorded"
-	pauseOther       = "other"
+	pauseSafety        = "safety"
+	pauseQuota         = "quota"
+	pauseAuth          = "auth"
+	pauseCheck         = "provider_check"
+	pauseOrphan        = "orphan"
+	pauseTimeout       = "timeout"
+	pauseLease         = "lease"
+	pauseInterrupted   = "interrupted"
+	pauseStalled       = "stalled"
+	pauseStopped       = "stopped"
+	pauseNewPlan       = "new_plan"
+	pauseFinalCheck    = "final_check"
+	pauseHandIn        = "hand_in_not_recorded"
+	pauseLaneAdmission = "lane_admission"
+	pauseOther         = "other"
 )
 
 // v2Pause is the paused card and what its keys act on.
@@ -50,8 +52,9 @@ type v2Pause struct {
 	// detail is the raw error d shows.
 	detail string
 	// target is the provider paused tasks move to, "" for none.
-	target string
-	tasks  []marshal.Task
+	target   string
+	dropTask string
+	tasks    []marshal.Task
 }
 
 func finalCheckPauseBinding(runID string, pause *marshal.Pause) string {
@@ -71,6 +74,11 @@ func pauseCause(pause *marshal.Pause) string {
 	switch {
 	case pause.Code == marshal.CodeHandInNotRecorded:
 		return pauseHandIn
+	case pause.Code == marshal.CodeLaneAdmission:
+		if strings.Contains(text, "orphan task lane") || strings.Contains(text, "earlier attempt was interrupted") {
+			return pauseOrphan
+		}
+		return pauseLaneAdmission
 	case pause.Code == marshal.CodeVerificationFailed,
 		pause.Code == marshal.CodeVerificationStopped && (pause.ResumeState == marshal.Verifying || strings.HasPrefix(pause.Reason, marshal.VerificationChangePrefix)):
 		return pauseFinalCheck
@@ -101,25 +109,23 @@ func pauseCause(pause *marshal.Pause) string {
 // pauseTitles is each cause's title after "Paused · "; a quota title names
 // the provider and its window instead.
 var pauseTitles = map[string]string{
-	pauseSafety:      "safety limit",
-	pauseAuth:        "not signed in",
-	pauseCheck:       "provider could not be checked",
-	pauseOrphan:      "interrupted lane",
-	pauseTimeout:     "operation timed out",
-	pauseLease:       "task lease lost",
-	pauseInterrupted: "operation interrupted",
-	pauseStalled:     "run stalled",
-	pauseStopped:     "run stopped",
-	pauseNewPlan:     "needs a new plan",
-	pauseFinalCheck:  "final check needs attention",
-	pauseHandIn:      "work could not be recorded",
-	pauseOther:       "needs your choice",
+	pauseSafety:        "safety limit",
+	pauseAuth:          "not signed in",
+	pauseCheck:         "provider could not be checked",
+	pauseOrphan:        "interrupted lane",
+	pauseTimeout:       "operation timed out",
+	pauseLease:         "task lease lost",
+	pauseInterrupted:   "operation interrupted",
+	pauseStalled:       "run stalled",
+	pauseStopped:       "run stopped",
+	pauseNewPlan:       "needs a new plan",
+	pauseFinalCheck:    "final check needs attention",
+	pauseHandIn:        "work could not be recorded",
+	pauseLaneAdmission: "task could not start",
+	pauseOther:         "needs your choice",
 }
 
 // v2PauseNow is the stop waiting for the owner's one choice now, or false.
-// A pause that needs a new plan (use_plan) offers that choice: y opens
-// the composer to tell the Marshal what to change, as the inbox's stop
-// entry does (actOnStop), and the card says what the run asks for.
 func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 	p := w.marshalPanel()
 	if p == nil {
@@ -130,7 +136,7 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 		return v2Pause{}, false
 	}
 	run := p.run
-	z := v2Pause{runID: p.RunID}
+	z := v2Pause{runID: p.RunID, dropTask: run.ReworkDropTask()}
 	z.enter = stop
 	switch {
 	case p.Board.Run.State == marshal.AwaitingUser:
@@ -185,7 +191,13 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 		// The cause line is already on the card: no separate raw error.
 		z.detail = ""
 	}
-	if stop.action == marshal.PauseUsePlan {
+	if p.amendedPlan.PlanID != "" {
+		z.enter.amendment = p.amendedPlan
+		z.enter.action = marshal.PauseUsePlan
+		z.enter.commands = pauseCommands(marshal.PauseUsePlan, "")
+		z.enter.verb = "Resume with amended plan"
+	}
+	if stop.action == marshal.PauseUsePlan || z.enter.amendment.PlanID != "" {
 		z.cause = pauseNewPlan
 	}
 	c := vm.Paused{Kind: z.cause, Title: "Paused · " + pauseTitles[z.cause], Cause: stop.reason, Binding: p.RunID + "/" + z.noticeID}
@@ -224,6 +236,10 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 		if strings.HasPrefix(p.Note, resumeFailedPrefix) {
 			c.Cause += " " + firstLine(p.Note)
 		}
+	case pauseLaneAdmission:
+		if z.detail != "" {
+			c.Cause += "\n" + z.detail
+		}
 	case pauseHandIn:
 		if stop.action == marshal.PauseRetryTask && run.Pause.TaskID != "" && run.StandaloneManual() {
 			// Retrying the kept checkout moves it to review and clears this
@@ -254,11 +270,21 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 			z.enter = w.retryFresh(z, "start "+taskList(z.tasks)+" again in a fresh session, keeping its branch and commits, and resume the run")
 		}
 	case pauseNewPlan:
-		c.Will = "open the composer to tell the Marshal what to change."
+		if amendment := z.enter.amendment; amendment.PlanID != "" {
+			c.Title = "Paused · amended plan ready"
+			c.Will = "Resume this run with the approved amendment. Merged work stays on the integration branch."
+			c.AmendedPlanReady = true
+			c.Binding += fmt.Sprintf("/%s/%d", amendment.PlanID, amendment.PlanVersion)
+			break
+		}
+		c.Will = "No approved amended plan is ready. You can tell the Marshal what to change."
 		if next := strings.TrimSpace(stop.next); next != "" && !strings.HasPrefix(next, "Press y and confirm with Enter") {
 			// The run's own words, wrapped to the card's left column.
 			c.Will += "\n" + strings.Join(wrapWords("The run asks: "+cleanBoard(next), 68), "\n")
 		}
+	}
+	if app.CanUseAmendedPlan(run) && z.cause != pauseNewPlan {
+		c.Will = "No approved amended plan is ready. " + willText(z.enter)
 	}
 	if stop.retryDelivery {
 		c.Will = stop.next
@@ -281,6 +307,12 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 		} else {
 			c.Actions = append(c.Actions, vm.Key{Key: "n", Label: "accept the N/A assessments (delivery stays paused)"})
 		}
+	}
+	if z.dropTask != "" {
+		if !c.AmendedPlanReady {
+			c.Title = "Paused · rework limit"
+		}
+		c.Actions = append(c.Actions, vm.Key{Key: "k", Label: "Drop task " + cleanBoard(z.dropTask) + " and revise the plan"})
 	}
 	c.Actions = append(c.Actions, vm.Key{Key: "x", Label: "Stop"})
 	z.card = c

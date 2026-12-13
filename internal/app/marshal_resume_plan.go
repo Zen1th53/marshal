@@ -1,0 +1,221 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/plan"
+)
+
+var errNoApprovedAmendment = errors.New("no approved amended plan is ready for this paused run")
+
+// CanEditPausedPlan reports whether drafting can continue on the paused run.
+func CanEditPausedPlan(run marshal.Run) bool {
+	return CanUseAmendedPlan(run) || run.State == marshal.Drafting && run.AmendmentPendingResume
+}
+
+// CanUseAmendedPlan identifies pauses that an approved amendment can resolve.
+func CanUseAmendedPlan(run marshal.Run) bool {
+	p := run.Pause
+	if run.State != marshal.AwaitingUser || p == nil || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return false
+	}
+	if p.SafetyDecision() {
+		return p.Code == marshal.CodeEscalated && p.Kind == marshal.SafetyDecisionKind &&
+			(run.AmendmentPendingResume || run.ReworkDropTask() != "")
+	}
+	return p.Action == marshal.PauseUsePlan || p.Code == marshal.CodeReworkLimit
+}
+
+// ApprovedAmendment reads the exact active plan the pause card may offer.
+func (s *MarshalService) ApprovedAmendment(ctx context.Context, run marshal.Run) (plan.ExecutionPlan, error) {
+	if !CanUseAmendedPlan(run) {
+		return plan.ExecutionPlan{}, errNoApprovedAmendment
+	}
+	p, err := s.Store.GetActivePlan(ctx, s.CanonicalPlanProjectID())
+	if err != nil {
+		return plan.ExecutionPlan{}, err
+	}
+	return s.approvedAmendment(ctx, run, p)
+}
+
+func (s *MarshalService) approvedAmendment(ctx context.Context, run marshal.Run, p plan.ExecutionPlan) (plan.ExecutionPlan, error) {
+	if !CanUseAmendedPlan(run) || p.State != plan.StateApproved || p.ID == run.PlanID && (p.Version < run.PlanVersion || p.Version == run.PlanVersion && !run.AmendmentPendingResume) {
+		return plan.ExecutionPlan{}, errNoApprovedAmendment
+	}
+	previous, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+	if err != nil {
+		return plan.ExecutionPlan{}, err
+	}
+	if p.Goal.GoalID == "" || p.Goal.GoalID != previous.Goal.GoalID || p.ProjectID != previous.ProjectID || p.Goal.Revision < previous.Goal.Revision {
+		return plan.ExecutionPlan{}, errNoApprovedAmendment
+	}
+	return p, nil
+}
+
+func (s *MarshalService) finishApprovedAmendment(ctx context.Context, runID string, run marshal.Run, rev int64, p plan.ExecutionPlan) (marshal.Run, error) {
+	run.Pause, run.CloseAuthorization = nil, nil
+	run.AmendmentPendingResume = false
+	run.State = marshal.Approved
+	event, err := s.decisionEvent(runID, "", events.EventTypeMarshalPlanAmended, map[string]any{"plan_version": p.Version, "resumed": true})
+	if err != nil {
+		return run, err
+	}
+	return run, s.Store.SaveMarshalPlanRebind(ctx, s.ProjectID, runID, p, run, rev, event)
+}
+
+func (s *MarshalService) savePausedPlanDraft(ctx context.Context, runID string, run marshal.Run, rev int64, d MarshalDraft) (marshal.Run, error) {
+	previous, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+	if err != nil {
+		return run, err
+	}
+	p := d.Plan
+	if !run.Process05Bound && p.Goal.RequestDigest == "" {
+		p.Goal = previous.Goal
+	}
+	if p.Goal.GoalID != previous.Goal.GoalID || p.Goal.Revision < previous.Goal.Revision {
+		return run, errors.New("the draft is for a different goal")
+	}
+	sourceVersion := run.PlanVersion
+	if run.PendingAmendment != nil {
+		sourceVersion = run.PendingAmendment.SourcePlanVersion
+	}
+	source := run
+	source.PlanVersion = sourceVersion
+	next, _, err := s.mapPausedPlanTasks(ctx, runID, source, d.Tasks, rev)
+	if err != nil {
+		return run, err
+	}
+	p.ID, p.Version, p.Supersedes = previous.ID, previous.Version+1, previous.Version
+	run.PlanVersion, run.Pack = p.Version, d.Pack
+	run.PendingAmendment = &marshal.PausedPlanDraft{SourcePlanVersion: sourceVersion, Tasks: next}
+	run.State, run.AmendmentPendingResume = marshal.Drafting, true
+	run.ApprovalScopeDigest = ""
+	run.CloseAuthorization, run.ChecksOnly, run.DesignReview = nil, nil, nil
+	run.ManualVerificationCommit = ""
+	event, err := s.decisionEvent(runID, "", events.EventTypeMarshalPlanAmended, map[string]any{"plan_version": p.Version, "draft": true})
+	if err != nil {
+		return run, err
+	}
+	return run, s.Store.SaveMarshalPlanState(ctx, s.ProjectID, runID, p, previous.Version, run, rev, &event)
+}
+
+func (s *MarshalService) resumeApprovedAmendment(ctx context.Context, runID string, run marshal.Run, rev int64, p plan.ExecutionPlan, goal model.GoalContract, ordered []plan.Task) (marshal.Run, error) {
+	tasks, err := s.approvedPlanTasks(p, ordered, runID, run.BaseCommit)
+	if err != nil {
+		return run, err
+	}
+	before := runDesignDraftDigest(run)
+	source := run
+	if run.PendingAmendment != nil {
+		source.PlanVersion = run.PendingAmendment.SourcePlanVersion
+	}
+	tasks, removed, err := s.mapPausedPlanTasks(ctx, runID, source, tasks, rev)
+	if err != nil {
+		return run, err
+	}
+	run.Tasks = tasks
+	run.PendingAmendment = nil
+	run.AmendmentPendingResume = false
+	run.TaskArtifactRevision = nextTaskArtifactRevision(run, rev)
+	run.PlanID, run.PlanVersion = p.ID, p.Version
+	run.GoalBinding = goal.OriginalRequest
+	run.Process05Bound = true
+	bindPrivateProcess05Parallel(&run, p)
+	if err := instructionsPresent(run, run.Tasks); err != nil {
+		return run, err
+	}
+	if runDesignDraftDigest(run) != before {
+		run.DesignReview = nil
+	}
+	if err := validateRunDesignReview(run); err != nil {
+		return run, err
+	}
+	if err := s.checkGoverningIntegrity(ctx, runID, run); err != nil {
+		return run, err
+	}
+	run.ReviewPolicy = marshal.NewReviewPolicySnapshot(run.EffectiveReviewPolicy(), p.ApprovalScopeDigest, "process04", s.clock())
+	run.ApprovalScopeDigest = marshalApprovalDigest(p.ApprovalScopeDigest, run)
+	run.Pause, run.CloseAuthorization, run.ChecksOnly = nil, nil, nil
+	run.ManualVerificationCommit = ""
+	run.State = marshal.Approved
+	event, err := s.decisionEvent(runID, "", events.EventTypeMarshalPlanAmended, map[string]any{"plan_id": p.ID, "plan_version": p.Version, "removed_tasks": removed})
+	if err != nil {
+		return run, err
+	}
+	return run, s.Store.SaveMarshalPlanRebind(ctx, s.ProjectID, runID, p, run, rev, event)
+}
+
+func nextTaskArtifactRevision(run marshal.Run, rev int64) int64 {
+	return max(run.TaskArtifactRevision, run.ArtifactRevision, run.PlanVersion, rev) + 1
+}
+
+// mapPausedPlanTasks keeps runtime state for the same work and allocates a
+// distinct branch for new work. Removed tasks retain their stored artifacts.
+func (s *MarshalService) mapPausedPlanTasks(ctx context.Context, runID string, run marshal.Run, tasks []marshal.Task, rev int64) ([]marshal.Task, []string, error) {
+	if err := unfinishedMarshalOperation(run); err != nil {
+		return nil, nil, err
+	}
+	if run.CommandFence != "" || len(run.DeferredSafetyPauses) != 0 {
+		return nil, nil, model.ErrConflict
+	}
+	for _, slot := range run.Slots {
+		if slot.Active() {
+			return nil, nil, errors.New("wait for active workers to finish before using the amended plan")
+		}
+	}
+	var removed []string
+	for _, old := range run.Tasks {
+		if old.State == marshal.Dispatched || old.StaleProcessExitUnverified {
+			return nil, nil, errors.New("settle the active task before using the amended plan")
+		}
+		if taskIndex(marshal.Run{Tasks: tasks}, old.PlanTaskID) >= 0 {
+			continue
+		}
+		if old.State == marshal.Merged {
+			return nil, nil, fmt.Errorf("the amended plan must keep merged task %s", old.PlanTaskID)
+		}
+		removed = append(removed, old.PlanTaskID)
+	}
+	artifactRev := nextTaskArtifactRevision(run, rev)
+	tasks = slices.Clone(tasks)
+	for i, task := range tasks {
+		j := taskIndex(run, task.PlanTaskID)
+		if j >= 0 {
+			old := run.Tasks[j]
+			if marshal.TaskDefinitionUnchanged(old, task) {
+				if pause := run.Pause; pause != nil && pause.TaskID == task.PlanTaskID &&
+					(pause.Code == marshal.CodeReworkLimit || pause.Code == marshal.CodeGovernedRework || pause.Code == marshal.CodeEscalated) &&
+					(old.State == marshal.Returned || old.State == marshal.Reassigned || old.State == marshal.Escalated) {
+					return nil, nil, fmt.Errorf("change the definition of %s to resolve its rework stop", task.PlanTaskID)
+				}
+				old.Title = task.Title
+				if old.State == marshal.Merged && !old.CarriedResult {
+					old.CarriedResult = true
+					old.CarriedCanonicalTaskID = canonicalPlanTaskID(run.PlanID, run.PlanVersion, old.PlanTaskID)
+				}
+				tasks[i] = old
+				continue
+			}
+			task.PriorMergedResults = append([]string(nil), old.PriorMergedResults...)
+			if old.State == marshal.Merged {
+				task.PriorMergedResults = append(task.PriorMergedResults, old.ResultCommit)
+			}
+		}
+		attempt, err := s.Store.MarshalLastAttempt(ctx, runID, task.PlanTaskID)
+		if err != nil {
+			return nil, nil, err
+		}
+		task.EvidenceAttemptBase = attempt
+		task.Branch = marshalTaskBranch(runID, task.PlanTaskID, artifactRev)
+		task.BaseCommit = run.BaseCommit
+		task.State = marshal.Queued
+		tasks[i] = task
+	}
+	return tasks, removed, nil
+}

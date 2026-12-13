@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -120,7 +121,7 @@ func (s *ExecutionService) StartRunBound(ctx context.Context, sessionID string, 
 	return s.startRun(ctx, sessionID, projectID, planID, planVersion, planDigest)
 }
 
-func (s *ExecutionService) startRun(ctx context.Context, sessionID string, projectID projectid.ID, expectedPlanID string, expectedPlanVersion int64, expectedPlanDigest string) (*execution.ExecutionRun, error) {
+func (s *ExecutionService) startRun(ctx context.Context, sessionID string, projectID projectid.ID, expectedPlanID string, expectedPlanVersion int64, expectedPlanDigest string, retained ...execution.RetainedPlanWork) (*execution.ExecutionRun, error) {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
 	if err := s.available(); err != nil {
@@ -170,12 +171,15 @@ func (s *ExecutionService) startRun(ctx context.Context, sessionID string, proje
 		if run.ParentRunID == "" && run.SessionID == sessionID && run.ProjectID == projectID &&
 			run.GoalID == goal.ID && run.GoalRevision == goal.Revision &&
 			run.PlanID == p.ID && run.PlanVersion == p.Version {
+			if len(retained) != 0 && !maps.Equal(run.RetainedMerges, retained[0].Merges) {
+				return nil, fmt.Errorf("%w: the approved plan already has a different execution binding", model.ErrConflict)
+			}
 			return &run, nil
 		}
 	}
 
 	// Initialize run in Process 05 (enforces entry gate, snapshots, initializes DAG).
-	run, err := s.engine.InitializeRun(ctx, handoff, goal, p)
+	run, err := s.engine.InitializeRun(ctx, handoff, goal, p, retained...)
 	if err != nil {
 		return nil, fmt.Errorf("initialize run: %w", err)
 	}

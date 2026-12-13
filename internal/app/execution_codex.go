@@ -187,6 +187,7 @@ func (r *Runtime) executeProcess05Codex(ctx context.Context, task execution.Task
 		Success: success,
 		EvidenceList: []execution.ExecutionEvidence{{
 			ProviderObservation: process05ProviderObservation(task, result, nil, "adapter_process"),
+			WorkerReply:         r.process05WorkerReply(ctx, result),
 			EvidenceID:          evidenceID, TaskID: task.TaskID, ToolName: "codex", Cwd: worktree,
 			ExitCode: result.ExitCode, StdoutSummary: string(stdout), StderrSummary: string(stderr),
 			OutputDigest: "sha256:" + hex.EncodeToString(digest[:]), BinaryVersion: probe.Version,

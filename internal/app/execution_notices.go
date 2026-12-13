@@ -1,12 +1,31 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
+// LaneAdmissionNoticeDetail returns the complete redacted diagnostic from a
+// new lane-admission outbox entry. Older entries only have a summary.
+func LaneAdmissionNoticeDetail(entry store.NoticeOutboxEntry) string {
+	if entry.Category != RunNoticeCategory || entry.Status != marshal.CodeLaneAdmission {
+		return ""
+	}
+	var notice RunNotice
+	if json.Unmarshal([]byte(entry.PayloadJSON), &notice) != nil {
+		return ""
+	}
+	return redactLaneAdmissionDetail(notice.Detail)
+}
+
 func runNoticeText(entry store.NoticeOutboxEntry, rendered string) string {
 	text := fmt.Sprintf("## MARSHAL run %s · %s\n\n%s\n", RedactApprovalText(entry.Transition), RedactApprovalText(entry.RunID), rendered)
+	if detail := LaneAdmissionNoticeDetail(entry); detail != "" {
+		text += "\n" + detail + "\n"
+	}
 	if entry.TaskID != "" {
 		text += "Task: " + RedactApprovalText(entry.TaskID) + "\n"
 	}

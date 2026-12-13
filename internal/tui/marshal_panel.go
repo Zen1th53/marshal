@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -35,6 +36,7 @@ type MarshalPanel struct {
 	// the launch the dispatcher holds, nil for none.
 	approvals     []app.ApprovalNoticeView
 	hold          *app.DispatchAdmission
+	amendedPlan   control.MarshalUsePlan
 	manualReviews map[string]string
 	manualMerges  map[string]app.ManualCheckedMerge
 }

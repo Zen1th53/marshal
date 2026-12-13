@@ -27,7 +27,8 @@ import (
 // build. The caller already validated the live lease, so only the bound
 // Marshal of this workspace reaches here. In the default edition the
 // owner's chat message is the authorization, so the current Marshal turn
-// must be one the owner's own message started; Auto mode refuses the order.
+// must be one the owner's own message started. In Auto only an explicit
+// drop order naming the task is admitted here.
 // handled is false for every other action.
 func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw json.RawMessage) (json.RawMessage, bool, error) {
 	var args proposalMCPSubmission
@@ -77,14 +78,37 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 	if err := proposalmcp.DecodeStrict(args.Proposal, &payload); err != nil {
 		return nil, true, proposalParseRefusal(err)
 	}
+	manual, err := w.manualMode(ctx)
+	if err != nil {
+		return nil, true, err
+	}
+	drop := payload.Action == "stage" && payload.Stage == "drop"
+	if !manual && !drop {
+		return nil, true, proposalAuthRefusal(marshal.ErrManualWorkModeUnavailable, "/marshal")
+	}
+	if drop && payload.TaskID != "" {
+		runID, taskID, err := w.dropCommandTarget(ctx, payload.TaskID)
+		if err != nil {
+			return nil, true, err
+		}
+		record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), runID)
+		if err != nil {
+			return nil, true, err
+		}
+		target := runID + "/" + taskID
+		if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+			w.chat.mu.Lock()
+			explicitDrop := w.chat.turnOwner && strings.EqualFold(w.chat.turnDropTarget, target)
+			w.chat.mu.Unlock()
+			if !explicitDrop {
+				return nil, true, proposalAuthRefusal(errors.New("Drop needs the owner's explicit order. Ask them to type drop <task> in Board chat or use Drop task on the task card."), "/marshal")
+			}
+		}
+		payload.TaskID = target
+	}
 	apply, err := w.manualChatApply(payload)
 	if err != nil {
 		return nil, true, proposalParseRefusal(err)
-	}
-	if manual, err := w.manualMode(ctx); err != nil {
-		return nil, true, err
-	} else if !manual {
-		return nil, true, proposalAuthRefusal(marshal.ErrManualWorkModeUnavailable, "/marshal")
 	}
 	// Only a turn the owner's own message started carries their order: a
 	// decision request, task notice or wake the runtime delivered is not the
@@ -94,7 +118,7 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 	// into the pane, where the runtime cannot see each message; there the
 	// live bound chat is the owner's own session and its orders stand, as
 	// the default edition's Manual mode promises no forced safeguards.
-	if !w.marshalTurnFromOwner() && !w.ownerDrivesTmuxChat() {
+	if !w.marshalTurnFromOwner() && !(w.manualChatFree(ctx) && w.ownerDrivesTmuxChat()) {
 		return nil, true, proposalAuthRefusal(app.ErrManualStageRequiresOwner, "/marshal")
 	}
 	id := w.liveOccurrenceMCP(ctx, l, args.SubmissionID)

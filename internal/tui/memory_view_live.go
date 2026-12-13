@@ -461,16 +461,9 @@ func (w *Workspace) confirmMemory(it viewdata.MemoryReviewQueueItem) {
 	}
 }
 
-// memoryAnswer shows a decision's answer in the footer until the next key.
+// memoryAnswer publishes a decision's answer from the input loop or a worker.
 func (w *Workspace) memoryAnswer(text string, isError bool) {
-	w.mu.Lock()
-	w.state.LastOutput = text
-	w.state.LastOutputIsError = isError
-	w.answer, w.answerIsError = text, isError
-	w.mu.Unlock()
-	// A new answer even when its text repeats the last one, so the Board
-	// shows it again rather than treating it as already read.
-	w.outputSeq.Add(1)
+	w.publishBoardAnswer(text, isError, nil)
 	w.requestRepaint()
 }
 

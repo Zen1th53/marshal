@@ -22,7 +22,7 @@ func (s *MarshalService) marshalLiveKey(runID, taskID string) string {
 
 func (s *MarshalService) markDispatchLive(runID string, launched []MarshalDispatch) {
 	for _, d := range launched {
-		s.liveDispatches().Store(s.marshalLiveKey(runID, d.TaskID), true)
+		s.liveDispatches().Store(s.marshalLiveKey(runID, d.TaskID), d)
 	}
 }
 

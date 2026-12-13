@@ -68,7 +68,22 @@ func (w *Workspace) auditWebContinue(ctx context.Context) error {
 // webBoardAct is the server's Sink: it runs a on the input loop and waits
 // for the answer. An action the loop did not reach in time never runs
 // later: whichever side claims it first decides.
-func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) webboard.Result {
+func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) (result webboard.Result) {
+	before := w.boardCommandFailure().sequence
+	defer func() {
+		if result.Status != "refused" && result.Status != "stale" {
+			return
+		}
+		if result.Text == "" {
+			result.Text = "The Board refused this action."
+		}
+		// A terminal handler may already have published the same result.
+		if failure := w.boardCommandFailure(); failure.sequence != before && failure.text == result.Text {
+			result.FailureSequence = failure.sequence
+		} else {
+			result.FailureSequence = w.recordBoardCommandFailure(result.Text)
+		}
+	}()
 	var claimed atomic.Bool
 	done := make(chan webActed, 1)
 	run := func() {
@@ -147,7 +162,7 @@ func (w *Workspace) webCommandResult(ctx context.Context, r webActed) webboard.R
 	for w.commandBusy.Load() || (r.output && w.outputSeq.Load() == r.seq) {
 		select {
 		case <-wait.Done():
-			return webboard.Result{Status: "started", Text: "Started: the Board is running it now; Activity shows how it went."}
+			return webboard.Result{Status: "started", Text: "Started: the Board is running it now. The Board will show any failure."}
 		case <-tick.C:
 		}
 	}
@@ -352,6 +367,21 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if !ok {
 		return staleCard("The paused card closed. Refresh the page."), false, 0
 	}
+	if a.Choice == "pause/drop-task" {
+		shown := f.Paused.Actions[index]
+		current := slices.Contains(z.card.Actions, vm.Key{Key: shown.Key, Label: shown.Label})
+		if z.dropTask == "" || f.Paused.Binding != z.card.Binding || !current {
+			return staleCard("The rework pause changed. Refresh the page."), false, 0
+		}
+		if !a.Confirmed {
+			return refused("Confirm that you want to drop the task and revise the plan."), false, 0
+		}
+		text, err := w.dropPausedTask(w.workers.context(), z)
+		if err != nil {
+			return refusedErr(err), false, 0
+		}
+		return webboard.Result{Status: "done", Text: text}, false, 0
+	}
 	if a.Choice == "pause/accept-na" {
 		if f.Paused.Binding == "" || f.Paused.Binding != z.card.Binding {
 			return staleCard("The architecture review changed. Refresh the page."), false, 0
@@ -370,13 +400,13 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if a.Choice == "pause/continue" && f.Paused.Binding != z.card.Binding {
 		return staleCard("The paused card changed. Refresh the page."), false, 0
 	}
-	if a.Choice == "pause/continue" && z.enter.action == marshal.PauseUsePlan {
+	if a.Choice == "pause/continue" && z.enter.action == marshal.PauseUsePlan && !z.card.AmendedPlanReady {
 		return webboard.Result{Status: "done", Text: "Tell the Marshal what to change."}, false, 0
 	}
 	if finalContinue && z.enter.action != marshal.PauseResume {
 		return refused(firstSet(z.enter.next, z.card.Cause)), false, 0
 	}
-	if a.Choice == "pause/continue" && z.cause != pauseSafety && !z.wait && z.enter.action != marshal.PauseUsePlan {
+	if a.Choice == "pause/continue" && z.cause != pauseSafety && !z.wait && (z.enter.action != marshal.PauseUsePlan || z.card.AmendedPlanReady) {
 		if err := w.marshalSession().busyErrorIfBusy("paused_enter"); err != nil {
 			return refusedErr(err), false, 0
 		}

@@ -189,6 +189,7 @@ func (r *Runtime) executeProcess05Antigravity(ctx context.Context, task executio
 		Success: success,
 		EvidenceList: []execution.ExecutionEvidence{{
 			ProviderObservation: process05ProviderObservation(task, result, nil, "adapter_process"),
+			WorkerReply:         r.process05WorkerReply(ctx, result),
 			EvidenceID:          evidenceID, TaskID: task.TaskID, ToolName: "agy", Cwd: worktree,
 			ExitCode: result.ExitCode, StdoutSummary: string(stdout), StderrSummary: string(stderr),
 			OutputDigest: "sha256:" + hex.EncodeToString(digest[:]), BinaryVersion: probe.Version,

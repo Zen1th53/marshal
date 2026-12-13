@@ -280,6 +280,11 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 	case n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && b.Decision != nil && b.Decision.Kind != decisionArchitecture:
 		return what + " — " + key("^K architecture") + " opens the browser review", true
 	case p.kind == "paused":
+		if b.Paused.AmendedPlanReady {
+			what = "Amended plan ready. Merged work stays on this run."
+		} else if strings.HasPrefix(b.Paused.Will, "No approved amended plan is ready.") {
+			what += " · No approved amended plan is ready."
+		}
 		return what + " — " + key("y") + " " + p.label + ", then Enter after a moment", true
 	case p.kind == decisionRequirements:
 		return "Confirm requirements — " + key("y") + " confirms all · " + key("s") + " types a correction", true
@@ -1099,7 +1104,7 @@ func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 	}
 	w.askKeyStepAs(event, p.label, mergeAsk(p), func() {
 		if now := homePrimaryOf(w.boardV2(), w.homeIn()); now.kind != p.kind || now.label != p.label {
-			w.setOutput("That changed on the Board, so nothing was done; look again.", false)
+			w.setOutput("That changed on the Board, so nothing was done; look again.", true)
 			return
 		}
 		w.homeYes(ctx)
@@ -1121,13 +1126,13 @@ func (w *Workspace) homeYes(ctx context.Context) {
 	case "":
 		switch {
 		case b.NowLine.ChatAsked:
-			w.setOutput("The Marshal asked you something in its chat: Enter opens it.", false)
+			w.setOutput("The Marshal asked you something in its chat: Enter opens it.", true)
 		case !b.NowLine.FromYouOK && (b.Decision != nil || b.Paused != nil):
-			w.setOutput("Decide this here (^K, then decide) or on the Web Board (w).", false)
+			w.setOutput("Decide this here (^K, then decide) or on the Web Board (w).", true)
 		case !b.NowLine.FromYouOK:
-			w.setOutput(noCardNote(b), false)
+			w.setOutput(noCardNote(b), true)
 		default:
-			w.setOutput("Nothing waits for you.", false)
+			w.setOutput("Nothing waits for you.", true)
 		}
 		return
 	case "retry":
@@ -1142,7 +1147,7 @@ func (w *Workspace) homeYes(ctx context.Context) {
 	default:
 		ui.homeYesAt = now
 		if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) {
-			w.setOutput("That changed on the Board; look again.", false)
+			w.setOutput("That changed on the Board; look again.", true)
 		}
 	}
 }

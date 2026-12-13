@@ -28,10 +28,10 @@ func (s *MarshalService) reviewCap(ctx context.Context, run marshal.Run) int {
 
 // runReviewTurns is entered with the writer held by the caller. It releases
 // it only for model work and reclaims it before any verdict can be saved.
-func (s *MarshalService) runReviewTurns(ctx context.Context, run marshal.Run, taskID string, turns func() error) error {
+func (s *MarshalService) runReviewTurns(ctx context.Context, run marshal.Run, taskID string, turns func(context.Context) error) error {
 	w, _ := ctx.Value(reviewWriterContextKey{}).(*runWriter)
 	if w == nil {
-		return turns()
+		return turns(ctx)
 	}
 	cap := s.reviewCap(ctx, run)
 	w.stateMu.Lock()
@@ -44,13 +44,15 @@ func (s *MarshalService) runReviewTurns(ctx context.Context, run marshal.Run, ta
 		return fmt.Errorf("%w (worker cap %d)", errReviewCapacity, cap)
 	}
 	w.stateMu.Unlock()
-	finish := w.beginReview(taskID)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	finish := w.beginReview(taskID, cancel)
 	w.mu.Unlock()
 	defer func() {
 		w.mu.Lock()
 		finish()
 	}()
-	if err := turns(); err != nil {
+	if err := turns(ctx); err != nil {
 		return err
 	}
 	return ctx.Err()

@@ -84,7 +84,7 @@ func MarshalTaskBrief(t marshal.Task, bc BriefContext) string {
 	if bc.Control == marshal.ControlStrict {
 		b.WriteString("Follow the instructions exactly. If they cannot be followed, stop and explain why instead of choosing another approach; a departure from them gets your work returned.\n")
 	} else {
-		b.WriteString("Choose how to do the task yourself, within the files above. The acceptance criteria and checks are binding. If the task cannot be done within them, or something it needs is missing, stop and report exactly what blocks you instead of guessing.\n")
+		b.WriteString("If the existing code already meets the criteria, leave it in place and explain why in your final hand-in. Name the files and evidence that show each criterion is met. Choose how to do the task yourself, within the files above. The acceptance criteria and checks are binding. If the task cannot be done within them, or something it needs is missing, stop and report exactly what blocks you instead of guessing.\n")
 	}
 	if len(bc.Returned) > 0 {
 		b.WriteString("Earlier attempts at this task were returned for these reasons. Address each one:\n")

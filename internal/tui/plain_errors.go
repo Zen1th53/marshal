@@ -134,6 +134,8 @@ func plainCommandError(line string, err error) string {
 		return subject + " didn't work: your project data isn't loaded. Restart Marshal from your project folder."
 	case errors.Is(err, context.DeadlineExceeded):
 		return subject + " took too long and was stopped. Try again."
+	case errors.Is(err, context.Canceled):
+		return subject + " was canceled."
 	case errors.Is(err, model.ErrInvalid):
 		if reason := invalidInputReason(err); reason != "" {
 			return subject + " didn't work: " + reason

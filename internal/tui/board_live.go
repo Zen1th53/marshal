@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/permission"
 
 	"github.com/Zen1th53/marshal/internal/events"
@@ -371,11 +372,14 @@ func (w *Workspace) wakeBoard() {
 // still change without a publish: workers charge usage and record decisions
 // only while the run is out of the operator's hands.
 func (w *Workspace) boardMoving() bool {
-	if !w.boardVisible() {
-		return false
-	}
 	p := w.marshalPanel()
 	if p == nil {
+		return false
+	}
+	if app.CanUseAmendedPlan(p.run) {
+		return true // An approved plan can appear while the run itself is idle.
+	}
+	if !w.boardVisible() {
 		return false
 	}
 	switch p.State {
@@ -453,7 +457,13 @@ func (w *Workspace) refreshBoard(ctx context.Context) bool {
 	service, runID := m.service, m.runID
 	m.mu.Unlock()
 	p := w.marshalPanel()
-	if service == nil || service.Store == nil || p == nil || p.RunID != runID {
+	if p == nil || p.RunID != runID {
+		return false
+	}
+	if service == nil && w.runtime != nil && app.CanUseAmendedPlan(p.run) {
+		service = w.runtime.Marshal()
+	}
+	if service == nil || service.Store == nil {
 		return false
 	}
 	next, waits := w.refreshBoardWaits(service, p)
@@ -465,6 +475,7 @@ func (w *Workspace) refreshBoard(ctx context.Context) bool {
 // dispatcher holds.
 func (w *Workspace) noteRunWaits(service *app.MarshalService, runID string, p *MarshalPanel) {
 	p.approvals, p.hold = nil, nil
+	w.noteApprovedAmendment(service, p)
 	if rt := w.runtime; rt != nil && runID != "" {
 		if views, _, err := rt.ApprovalProjection(context.Background(), runID, p.run, false); err == nil && len(views) > 0 {
 			p.approvals = views
@@ -475,12 +486,24 @@ func (w *Workspace) noteRunWaits(service *app.MarshalService, runID string, p *M
 	}
 }
 
+func (w *Workspace) noteApprovedAmendment(service *app.MarshalService, p *MarshalPanel) {
+	p.amendedPlan = control.MarshalUsePlan{}
+	if !app.CanUseAmendedPlan(p.run) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if plan, err := service.ApprovedAmendment(ctx, p.run); err == nil {
+		p.amendedPlan = control.MarshalUsePlan{PlanID: plan.ID, PlanVersion: plan.Version}
+	}
+}
+
 // refreshBoardWaits publishes p again when its approvals or admission hold
 // changed since it was published, and returns the panel now published.
 func (w *Workspace) refreshBoardWaits(service *app.MarshalService, p *MarshalPanel) (*MarshalPanel, bool) {
 	next := *p
 	w.noteRunWaits(service, p.RunID, &next)
-	if reflect.DeepEqual(next.approvals, p.approvals) && reflect.DeepEqual(next.hold, p.hold) {
+	if next.amendedPlan == p.amendedPlan && reflect.DeepEqual(next.approvals, p.approvals) && reflect.DeepEqual(next.hold, p.hold) {
 		return p, false
 	}
 	w.mu.Lock()
@@ -570,7 +593,8 @@ type boardUI struct {
 	helpScroll, helpMax int
 	// answerScroll and answerMax are the same for a command answer of
 	// several lines (board_answer.go).
-	answerScroll, answerMax int
+	answerScroll, answerMax      int
+	taskDropCard, taskDropTarget string
 	// outSeq is the workspace's output sequence at the last paint, so a
 	// run note and a command answer arriving together keep the answer.
 	outSeq uint64
@@ -721,7 +745,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	w.fillVitals(&v, state)
 	if v.host != nil {
 		v.hostView = w.hostView.Load()
-		v.hostRunCancelled = v.hostView && cancelledManualRun(p.run)
+		v.hostRunCancelled = v.hostView && cancelledTaskRun(p.run)
 		v.hostRunDropped = v.hostRunCancelled && droppedLastTask(p.run, p.Board.Events)
 	}
 	v.memory = w.memorySrc() != nil
@@ -742,12 +766,13 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if w.inboxView.Confirming() || w.inboxView.Inspecting() {
 		v.inboxPrompt = w.inboxView.Prompt()
 	}
-	// The footer shows the newer of the last command's answer and the run's
-	// note: a note that changes after the answer supersedes it.
+	// Run notes can supersede ordinary answers. Command failures retain
+	// their own status until the owner acknowledges them.
 	w.mu.RLock()
 	answer, answerIsError := w.answer, w.answerIsError
-	w.mu.RUnlock()
+	failure := w.commandFailure.text
 	seq := w.outputSeq.Load()
+	w.mu.RUnlock()
 	overlayAnswer := boardAnswerOverlayText(answer, answerIsError)
 	if overlayAnswer != "" && seq != ui.ackSeq && answerTaskDropped(overlayAnswer, b) {
 		// The popup describes a task the owner has since dropped: it closes
@@ -759,7 +784,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		ui.note = p.Note
 		// A command that also republished the run (/view chat native
 		// starting the chat) leaves both at once: the answer wins then.
-		if seq == ui.outSeq {
+		if seq == ui.outSeq && !answerIsError {
 			ui.ack, ui.ackSeq = state.LastOutput, seq
 		}
 	}
@@ -922,6 +947,16 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// The palette rows and help's clickable key lines are the overlay's own
 	// regions: they survive the body sweep above so a click reaches them.
 	hits = append(hits, overlayHits...)
+	if failure != "" && len(lines) > 0 {
+		row := len(lines) - 1
+		if row > 0 && (quitKind != quitAskNone || v.statusInput || w.interruptArmed ||
+			w.stopAsk.Load() || w.typing.ask != nil || w.inboxView.Confirming()) {
+			// Give a draft or a confirmation its own row.
+			row--
+			hits = slices.DeleteFunc(hits, func(h boardHit) bool { return h.row == row })
+		}
+		lines[row] = PadCell(v.fg("failed", " "+Truncate(cleanBoard(strings.Join(strings.Fields(failure), " ")), cols-1)), cols)
+	}
 	w.boardHits.set(hits)
 	return lines, cursorRow, cursorCol
 }
@@ -1046,7 +1081,7 @@ func (w *Workspace) handleBoardWideKey(event KeyEvent) bool {
 		return true
 	case 'o':
 		if _, _, ok := w.decisionFocusTarget(""); !ok {
-			w.setOutput("Nothing waits for you in a card.", false)
+			w.setOutput("Nothing waits for you in a card.", true)
 			return true
 		}
 		w.closeBodyViews()
@@ -1112,7 +1147,7 @@ func (w *Workspace) openViewKey(event KeyEvent) bool {
 }
 
 func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
-	if stop.action == marshal.PauseUsePlan {
+	if stop.action == marshal.PauseUsePlan && stop.amendment.PlanID == "" {
 		w.openSay()
 		return
 	}
@@ -1122,6 +1157,9 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 	}
 	if stop.runID != "" {
 		ctx = context.WithValue(ctx, pausedRunKey{}, stop.runID)
+	}
+	if stop.amendment.PlanID != "" {
+		ctx = context.WithValue(ctx, amendedPlanKey{}, stop.amendment)
 	}
 	ctx = w.stampCommandSource(ctx)
 	if ctx.Value(finalCheckContinueKey{}) == nil && ctx.Value(safetyContinueKey{}) == nil && w.queueStopWhileBusy(stop, commands) {
@@ -1137,7 +1175,7 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 			}
 		}
 		_ = w.RefreshState(ctx)
-		w.recordCommandResult(cmd, resp, err)
+		w.recordCommandResultFrom(commandSourceOf(ctx), cmd, resp, err)
 	}
 	if w.uiEvents == nil {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -1146,7 +1184,7 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 		return
 	}
 	if !w.commandBusy.CompareAndSwap(false, true) {
-		w.RecordActivity("A command is still running; Ctrl+C cancels it.")
+		w.recordBoardCommandFailure("A command is still running; Ctrl+C cancels it.")
 		return
 	}
 	commandCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -1164,7 +1202,7 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 			}
 		}
 		_ = w.RefreshState(workerCtx)
-		if !w.postUI(workerCtx, func() { w.recordCommandResult(cmd, resp, err); w.releaseCommandLane() }) {
+		if !w.postUI(ctx, func() { w.recordCommandResultFrom(commandSourceOf(ctx), cmd, resp, err); w.releaseCommandLane() }) {
 			w.releaseCommandLane()
 		}
 	})
@@ -1369,7 +1407,7 @@ func (w *Workspace) inspectorDecision(taskID string, key rune) {
 		return
 	}
 	if want < 0 {
-		w.setOutput("No decision is waiting for "+cleanBoard(taskID)+"; the inbox has nothing to allow, deny or return for it.", false)
+		w.setOutput("No decision is waiting for "+cleanBoard(taskID)+"; the inbox has nothing to allow, deny or return for it.", true)
 		return
 	}
 	cur := slices.IndexFunc(items, func(it boardmodel.InboxItem) bool { return it.Request.Key() == w.inboxView.Selected() })
@@ -1392,7 +1430,7 @@ func (w *Workspace) openWorkerPaneFromPalette(worker string) {
 		w.enterLane(panel.Board)
 		return
 	}
-	w.setOutput(cleanBoard(worker)+" has no worker pane open.", false)
+	w.setOutput(cleanBoard(worker)+" has no worker pane open.", true)
 }
 
 // inspectorWorkerPane is o in the inspector: the task's worker pane, as
@@ -1400,7 +1438,7 @@ func (w *Workspace) openWorkerPaneFromPalette(worker string) {
 func (w *Workspace) inspectorWorkerPane(b boardmodel.Board, taskID string) {
 	i := slices.IndexFunc(b.Lanes, func(l boardmodel.Lane) bool { return l.TaskID == taskID && l.Pane != "" })
 	if i < 0 {
-		w.setOutput(cleanBoard(taskID)+" has no worker pane open.", false)
+		w.setOutput(cleanBoard(taskID)+" has no worker pane open.", true)
 		return
 	}
 	w.boardUI.lane = b.Lanes[i].Worker

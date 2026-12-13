@@ -257,6 +257,9 @@ func (s *MarshalService) validateVerifierRuntimeProof(ctx context.Context, run m
 		}
 	}
 	for _, task := range run.Tasks {
+		if task.OwnerDropped {
+			continue
+		}
 		if task.HoneypotRequired || task.Mode == marshal.Governed && s.HandInGuard != nil {
 			if err := s.checkHoneypotAdmission(ctx, task, task.ResultCommit); err != nil {
 				return err
@@ -268,6 +271,9 @@ func (s *MarshalService) validateVerifierRuntimeProof(ctx context.Context, run m
 
 func (s *MarshalService) addRuntimeHoneypotProof(ctx context.Context, run marshal.Run, proof *verification.RuntimeProof) error {
 	for _, task := range run.Tasks {
+		if task.OwnerDropped {
+			continue
+		}
 		if !task.HoneypotRequired && !(task.Mode == marshal.Governed && s.HandInGuard != nil) {
 			continue
 		}
@@ -290,7 +296,7 @@ func (s *MarshalService) addRuntimeHoneypotProof(ctx context.Context, run marsha
 			if scan.Outcome != "clean" {
 				continue
 			}
-			if scan.EventID == "" || (scan.TaskID != task.PlanTaskID && scan.TaskID != canonicalPlanTaskID(run.PlanID, run.PlanVersion, task.PlanTaskID)) || scan.ProjectID != project.ID || scan.ScanID != task.HoneypotScanID || scan.ResultCommit != task.ResultCommit {
+			if scan.EventID == "" || (scan.TaskID != task.PlanTaskID && scan.TaskID != task.CarriedCanonicalTaskID && scan.TaskID != canonicalPlanTaskID(run.PlanID, run.PlanVersion, task.PlanTaskID)) || scan.ProjectID != project.ID || scan.ScanID != task.HoneypotScanID || scan.ResultCommit != task.ResultCommit {
 				return errors.New("durable honeypot proof mismatch")
 			}
 			proof.Honeypot = append(proof.Honeypot, verification.RuntimeHoneypotProof{Task: task.PlanTaskID, EventID: scan.EventID, ProjectID: scan.ProjectID, SourceTaskID: scan.TaskID, ScanID: scan.ScanID, ResultCommit: scan.ResultCommit, Outcome: scan.Outcome, Timestamp: scan.Timestamp})

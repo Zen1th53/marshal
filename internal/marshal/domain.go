@@ -330,7 +330,7 @@ var taskMoves = map[TaskState][]TaskState{
 	HandedIn:   {Accepted, Returned, Reassigned, Escalated},         // Review decides the hand-in's next step.
 	Accepted:   {Merged, Returned, Reassigned, Escalated},           // Merge succeeds or conflict follows the rework policy.
 	Returned:   {Dispatched, Reassigned, Escalated, Queued},         // Retry, park, change worker, or escalate.
-	Reassigned: {Dispatched, Escalated},                             // The new worker starts or reassignment cannot proceed.
+	Reassigned: {Dispatched, Escalated, Cancelled},                  // The new worker starts, or the owner drops the task at its rework pause.
 	Escalated:  {Returned, Reassigned, Cancelled},                   // Operator can retry, reassign or cancel.
 	Merged:     {},                                                  // Integrated work is final for this task.
 	Cancelled:  {},                                                  // Cancelled task ends work.
@@ -388,8 +388,15 @@ type WorkerSelection struct {
 }
 
 type Task struct {
-	ExecutionTier       Tier   `json:",omitempty"`
-	ArchitectureContext string `json:",omitempty"`
+	// OwnerDropped records an explicit scope withdrawal, distinct from a cancellation awaiting amendment.
+	OwnerDropped bool `json:",omitempty"`
+
+	// CarriedResult identifies a merge retained from an earlier plan revision.
+	CarriedResult          bool     `json:",omitempty"`
+	CarriedCanonicalTaskID string   `json:",omitempty"`
+	PriorMergedResults     []string `json:",omitempty"`
+	ExecutionTier          Tier     `json:",omitempty"`
+	ArchitectureContext    string   `json:",omitempty"`
 	// OwnerReworkRequirements are owner-requested corrections within the approved task scope.
 	OwnerReworkRequirements []string `json:",omitempty"`
 	failoverTask
@@ -504,6 +511,9 @@ type Task struct {
 	// canonical approval receipt before returning this task to dispatch.
 	Process05WaitRunID      string `json:",omitempty"`
 	Process05WaitApprovalID string `json:",omitempty"`
+	// PriorRunLaneAttempts is the first lane number reserved for this run
+	// when it binds an approved plan that already has execution lanes.
+	PriorRunLaneAttempts int `json:",omitempty"`
 	// QuarantinedRef records the preserved ref holding output from an
 	// already-started attempt whose base became stale before acceptance.
 	QuarantinedRef string `json:",omitempty"`
@@ -761,29 +771,32 @@ type Run struct {
 	DeferredSafetyPauses []Pause `json:",omitempty"`
 	// ArchitectureProgress is published by an active Auto execution while
 	// delivery waits for the architecture. It is not written to the run store.
-	ArchitectureProgress  string                `json:",omitempty"`
-	Commands              []RunCommand          `json:",omitempty"`
-	CommandFence          string                `json:",omitempty"`
-	ExecutionID           string                `json:",omitempty"`
-	Compatibility         *RuntimeCompatibility `json:",omitempty"`
-	GoverningDigest       string                `json:",omitempty"`
-	Repository, TargetRef string
-	Operation             *LifecycleOperation `json:",omitempty"`
-	Pause                 *Pause              `json:",omitempty"`
-	ArtifactRevision      int64               `json:",omitempty"`
-	PlanID                string
-	Process05Bound        bool
-	Process05Parallel     bool `json:"process05_parallel,omitempty"`
-	PlanVersion           int64
-	ApprovalScopeDigest   string
-	BaseCommit            string
-	Tier                  Tier `json:",omitempty"` // legacy run record
-	Settings              Settings
-	GoalBinding           string
-	Budget                Budget // legacy stored value, ignored (see Ceiling)
-	Tasks                 []Task
-	State                 RunState
-	CloseAuthorization    *CloseAuthorization
+	ArchitectureProgress   string                `json:",omitempty"`
+	Commands               []RunCommand          `json:",omitempty"`
+	CommandFence           string                `json:",omitempty"`
+	ExecutionID            string                `json:",omitempty"`
+	Compatibility          *RuntimeCompatibility `json:",omitempty"`
+	GoverningDigest        string                `json:",omitempty"`
+	Repository, TargetRef  string
+	Operation              *LifecycleOperation `json:",omitempty"`
+	Pause                  *Pause              `json:",omitempty"`
+	AmendmentPendingResume bool                `json:",omitempty"`
+	PendingAmendment       *PausedPlanDraft    `json:",omitempty"`
+	TaskArtifactRevision   int64               `json:",omitempty"`
+	ArtifactRevision       int64               `json:",omitempty"`
+	PlanID                 string
+	Process05Bound         bool
+	Process05Parallel      bool `json:"process05_parallel,omitempty"`
+	PlanVersion            int64
+	ApprovalScopeDigest    string
+	BaseCommit             string
+	Tier                   Tier `json:",omitempty"` // legacy run record
+	Settings               Settings
+	GoalBinding            string
+	Budget                 Budget // legacy stored value, ignored (see Ceiling)
+	Tasks                  []Task
+	State                  RunState
+	CloseAuthorization     *CloseAuthorization
 	// Pack is the plan as the person read it before approving; runs drafted
 	// without one, such as headless drafts, leave it nil.
 	Pack *PlanPack `json:",omitempty"`
@@ -805,6 +818,21 @@ type Run struct {
 	DeliveryKind string `json:",omitempty"`
 	// ManualVerificationCommit records a successful check ordered by the owner.
 	ManualVerificationCommit string `json:",omitempty"`
+}
+
+// PausedPlanDraft keeps the proposed scope and the source of existing tasks
+// while approval is pending.
+type PausedPlanDraft struct {
+	SourcePlanVersion int64
+	Tasks             []Task
+}
+
+// PlanReviewTasks returns the proposal shown in plan and design review.
+func (run Run) PlanReviewTasks() []Task {
+	if run.PendingAmendment != nil {
+		return run.PendingAmendment.Tasks
+	}
+	return run.Tasks
 }
 
 // StandaloneManual reports whether the run came from a Manual order in the
@@ -973,8 +1001,14 @@ func ValidateHandInWithoutChecks(task Task, h HandIn) error {
 	return validateHandIn(task, h, !ManualSafeguardsOptional)
 }
 
-// ErrUnchangedChangeTask identifies a change task that produced no changed result.
-var ErrUnchangedChangeTask = errors.New("change task requires a changed result")
+// ErrUnchangedChangeTask identifies an unchanged hand-in with no worker explanation.
+var ErrUnchangedChangeTask = errors.New("unchanged hand-in requires a worker explanation")
+
+// Unchanged reports whether the recorded result has no file changes from its base.
+func (h HandIn) Unchanged() bool {
+	return h.ResultCommit != "" && h.BaseCommit != "" &&
+		(h.ResultCommit == h.BaseCommit || len(h.FilesTouched) == 0 && strings.TrimSpace(h.Diff) == "")
+}
 
 func validateHandIn(task Task, h HandIn, requireChecks bool) error {
 	if task.BaseCommit != "" && h.TreeDigest == "" {
@@ -984,19 +1018,12 @@ func validateHandIn(task Task, h HandIn, requireChecks bool) error {
 		return errors.New("missing result commit")
 	}
 	switch task.EffectiveType() {
-	case TaskChange:
-		if task.BaseCommit != "" && (h.ResultCommit == task.BaseCommit || len(h.FilesTouched) == 0) {
-			return ErrUnchangedChangeTask
-		}
-	case TaskInspection, TaskVerification:
-		if requireChecks && h.ResultCommit == task.BaseCommit {
-			met, total, _ := CriteriaMet(task, h)
-			if total == 0 || met != total {
-				return errors.New("unchanged result requires complete passing evidence")
-			}
-		}
+	case TaskChange, TaskInspection, TaskVerification:
 	default:
 		return errors.New("invalid task type")
+	}
+	if h.Unchanged() && !slices.ContainsFunc(h.Claims, func(claim string) bool { return strings.TrimSpace(claim) != "" }) {
+		return ErrUnchangedChangeTask
 	}
 	allowed := make([]string, 0, len(task.Files))
 	for _, f := range task.Files {

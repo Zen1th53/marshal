@@ -656,8 +656,13 @@ func (w *Workspace) cycleMarshalOwn(ctx context.Context, effort bool) {
 		offer, err = askMarshalOffer(ctx, provider)
 	}
 	w.marshalPicker.mu.Lock()
-	if w.marshalPicker.cfg.own != p || p.own.blocked() != "" {
+	if w.marshalPicker.cfg.own != p {
 		w.marshalPicker.mu.Unlock()
+		return
+	}
+	if why := p.own.blocked(); why != "" {
+		w.marshalPicker.mu.Unlock()
+		w.recordBoardCommandFailure("The Marshal's model and effort are unavailable: " + why)
 		return
 	}
 	if ask && !p.asked {
@@ -669,8 +674,9 @@ func (w *Workspace) cycleMarshalOwn(ctx context.Context, effort bool) {
 		}
 	}
 	if p.note != "" {
+		note := p.note
 		w.marshalPicker.mu.Unlock()
-		w.requestRepaint()
+		w.recordBoardCommandFailure(note)
 		return
 	}
 	if effort {
@@ -717,7 +723,7 @@ func (w *Workspace) applyMarshalChoiceOwn(ctx context.Context, choice string, p 
 	if err != nil {
 		// saveMarshalOwn's errors are plain words; the scrub is a second
 		// guard, not the reason they are safe.
-		w.setOutput(stays+"Its model and effort were not changed: "+RedactContent(err.Error(), nil), false)
+		w.setOutput(stays+"Its model and effort were not changed: "+RedactContent(err.Error(), nil), true)
 		return
 	}
 	w.setOutput(stays+answer, false)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/events"
@@ -500,7 +501,7 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 		// A fresh dependent build must incorporate the verified integration
 		// history, including when admission reassigned it before launch.
 		neverBuilt := s.unusedLaunchBase(ctx, runID, run, task, expected) || manualUnbuiltTask(run, task, expected)
-		canRefresh := rebuild || (fresh && len(mergedDepHeads) > 0) || neverBuilt
+		canRefresh := rebuild || (fresh && len(mergedDepHeads) > 0) || neverBuilt || task.State == marshal.Queued && len(task.PriorMergedResults) != 0
 		hasNonDepAdvance, err := s.verifyPrivateIntegrationAdvance(ctx, binding.BaseCommit, integrationHead, run, task, depTasks, mergedDepHeads, mergeConflictResume, canRefresh, neverBuilt)
 		if err != nil && standalone && task.KeptWork != "" {
 			// Work already done on the old base cannot simply start again
@@ -700,6 +701,9 @@ func (s *MarshalService) verifyMergedDependencies(ctx context.Context, run marsh
 			return nil, nil, fmt.Errorf("dependency %s is missing from run", depID)
 		}
 		dep := run.Tasks[idx]
+		if marshal.TaskDropped(run, dep) {
+			continue
+		}
 		if dep.State != marshal.Merged {
 			return nil, nil, fmt.Errorf("dependency %s is %s, not merged", depID, dep.State)
 		}
@@ -768,7 +772,13 @@ func (s *MarshalService) verifyPrivateIntegrationAdvance(ctx context.Context, ba
 		id := strings.TrimPrefix(fields[2], "marshal: merge ")
 		i := taskIndex(run, id)
 		parents := strings.Fields(fields[1])
-		if i < 0 || id == task.PlanTaskID || run.Tasks[i].State != marshal.Merged || len(parents) != 2 || parents[1] != run.Tasks[i].ResultCommit {
+		if i < 0 || len(parents) != 2 {
+			provenRunAdvance = false
+			break
+		}
+		known := run.Tasks[i]
+		if !(known.State == marshal.Merged && id != task.PlanTaskID && parents[1] == known.ResultCommit) &&
+			!slices.Contains(known.PriorMergedResults, parents[1]) {
 			provenRunAdvance = false
 			break
 		}
@@ -819,6 +829,9 @@ func (s *MarshalService) verifyPrivateIntegrationAdvance(ctx context.Context, ba
 					return false, fmt.Errorf("dependency %s merge commit %s lacks expected parents", mergedID, sha)
 				}
 				if parents[1] != mergedDepHeads[mergedID] {
+					if slices.Contains(depByID[mergedID].PriorMergedResults, parents[1]) {
+						continue
+					}
 					return false, fmt.Errorf("dependency %s merged commit %s differs from recorded result %s", mergedID, parents[1], mergedDepHeads[mergedID])
 				}
 				if seenDepMerge[mergedID] {

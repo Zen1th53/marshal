@@ -17,7 +17,7 @@ func (s *MarshalService) runtimeProviderObservationProof(ctx context.Context, ru
 	seen := map[string]bool{}
 	total := 0
 	for _, task := range run.Tasks {
-		if task.Mode != marshal.Governed || s.Store == nil {
+		if task.OwnerDropped || task.Mode != marshal.Governed || s.Store == nil {
 			continue
 		}
 		attempt := 1 + task.EvidenceAttemptBase

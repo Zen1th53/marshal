@@ -454,7 +454,7 @@ func (w *Workspace) clickGate(key string, action rune) {
 		default:
 			w.disarmGate()
 			if !w.switchBodyView(KeyEvent{Type: KeyRune, Rune: g.details}) {
-				w.setOutput("That view has nothing to read in this session.", false)
+				w.setOutput("That view has nothing to read in this session.", true)
 			}
 		}
 		return

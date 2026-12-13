@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -10,9 +11,35 @@ import (
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 const laneAdmissionEscalation = "task lane admission refused"
+
+func admissionMismatch(field string, expected, found any) error {
+	format := func(value any) string {
+		switch value.(type) {
+		case string, []string:
+			return fmt.Sprintf("%q", value)
+		default:
+			return fmt.Sprint(value)
+		}
+	}
+	return fmt.Errorf("%w: %s: expected %s, found %s", ErrProcess05Admission, field, format(expected), format(found))
+}
+
+func redactLaneAdmissionDetail(detail string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			return ' '
+		case r < 0x20 || r == 0x7f:
+			return -1
+		default:
+			return r
+		}
+	}, redaction.RedactAll(detail)))
+}
 
 func firstNonEmpty(first, fallback string) string {
 	if first != "" {
@@ -28,15 +55,13 @@ func isTaskLaneAdmissionRefusal(err error) bool {
 	if err == nil {
 		return false
 	}
+	if errors.Is(err, ErrProcess05Admission) {
+		return true
+	}
 	text := err.Error()
 	for _, refusal := range []string{
 		"process 05: invalid Marshal task branch",
-		"process 05: task does not match the approved Marshal run",
-		"process 05: dispatch differs from the stored Marshal task",
-		"process 05: dispatch checks differ from the stored Marshal task",
-		"process 05: task worktree differs from the reserved Marshal worktree",
-		"process 05: Marshal task differs from the approved Process 04 plan",
-		"process 05: checks differ from the approved Process 04 plan",
+		ErrProcess05Admission.Error(),
 	} {
 		if strings.Contains(text, refusal) {
 			return true
@@ -45,8 +70,12 @@ func isTaskLaneAdmissionRefusal(err error) bool {
 	if !strings.Contains(text, "task lane") {
 		return false
 	}
-	return errors.Is(err, execution.ErrRunBlocked) || errors.Is(err, execution.ErrRunConflict) ||
-		strings.Contains(text, execution.ErrRunBlocked.Error()) || strings.Contains(text, execution.ErrRunConflict.Error())
+	for _, kind := range []error{execution.ErrRunBlocked, execution.ErrRunConflict, execution.ErrRunInvalid, execution.ErrLeaseConflict} {
+		if errors.Is(err, kind) || strings.Contains(text, kind.Error()) {
+			return true
+		}
+	}
+	return false
 }
 
 // laneRefusalRetrySafe reports whether a lane refusal may go away by
@@ -92,11 +121,12 @@ func (s *MarshalService) forgetLaneAdmissionRetry(runID, taskID string) {
 // refusal cannot go away by itself, the task is escalated once and the run
 // pauses until the operator retries it.
 func (s *MarshalService) escalateTaskLaneAdmission(ctx context.Context, runID string, run marshal.Run, rev int64, i int, cause error) error {
-	machine := cause.Error()
-	if len(machine) > 300 {
-		machine = machine[:300]
+	detail := cause.Error()
+	for _, prefix := range []error{ErrProcess05Admission, execution.ErrRunConflict, execution.ErrRunInvalid, execution.ErrRunBlocked, execution.ErrLeaseConflict} {
+		detail = strings.TrimPrefix(detail, prefix.Error()+": ")
 	}
-	machine = laneAdmissionEscalation + ": " + machine
+	detail = redactLaneAdmissionDetail(detail)
+	machine := boundedRedacted(laneAdmissionEscalation+": "+detail, runNoticeDetailLimit)
 	t := run.Tasks[i]
 	taskID := t.PlanTaskID
 	orphan := isOrphanLaneRefusal(cause)
@@ -108,7 +138,7 @@ func (s *MarshalService) escalateTaskLaneAdmission(ctx context.Context, runID st
 		if closeErr == nil {
 			return s.restartInterruptedLaneTask(ctx, runID, run, rev, i, machine)
 		}
-		machine += "; closing the interrupted attempt: " + closeErr.Error()
+		detail += ". Closing the interrupted attempt failed: " + redactLaneAdmissionDetail(closeErr.Error())
 	}
 	if laneRefusalRetrySafe(cause) && !orphan {
 		if _, retried := laneAdmissionRetried.LoadOrStore(s.laneAdmissionKey(runID, taskID), true); !retried {
@@ -122,7 +152,8 @@ func (s *MarshalService) escalateTaskLaneAdmission(ctx context.Context, runID st
 	run.Tasks[i].EscalationReason = machine
 	run.Tasks[i].EscalationCode = escalationCode(marshal.CodeLaneAdmission, machine)
 	capacity := errors.Is(cause, execution.ErrRunBlocked) && strings.Contains(cause.Error(), "capacity exhausted")
-	reason, summary := "A task couldn't start: its workspace didn't match the approved plan. Nothing ran.", firstNonEmpty(strings.TrimSpace(t.Title), taskID)+" couldn't start: its workspace didn't match the plan."
+	reason := taskID + " couldn't start because lane admission found a mismatch."
+	summary := reason
 	if capacity {
 		reason = "A task couldn't start because too many tasks were running. Nothing ran."
 		summary = firstNonEmpty(strings.TrimSpace(t.Title), taskID) + " couldn't start yet: too many tasks were running."
@@ -130,11 +161,14 @@ func (s *MarshalService) escalateTaskLaneAdmission(ctx context.Context, runID st
 		reason = "A task's earlier attempt was interrupted, and Marshal couldn't close it. Nothing new ran."
 		summary = firstNonEmpty(strings.TrimSpace(t.Title), taskID) + " couldn't start: its earlier attempt was interrupted and is still recorded as running."
 	}
-	pauseMarshal(&run, marshal.Pause{Reason: reason, Resolutions: []string{"Press Enter to try it again."}, Detail: machine, Code: marshal.CodeLaneAdmission, Action: marshal.PauseRetryTask, TaskID: taskID})
-	if err := s.save(ctx, runID, run, rev); err != nil {
+	pauseMarshal(&run, marshal.Pause{Reason: reason, Resolutions: []string{"Press Enter to try it again."}, Detail: detail, Code: marshal.CodeLaneAdmission, Action: marshal.PauseRetryTask, TaskID: taskID})
+	event, err := s.decisionEvent(runID, taskID, events.EventTypeMarshalEscalated, map[string]any{
+		"reason": machine, "summary": summary, "counted": false,
+	})
+	if err != nil {
 		return err
 	}
-	return s.record(ctx, runID, taskID, events.EventTypeMarshalEscalated, map[string]any{"reason": machine, "summary": summary, "counted": false})
+	return s.saveWithDecision(ctx, runID, run, rev, &event)
 }
 
 // restartInterruptedLaneTask sends a task whose interrupted attempt Marshal

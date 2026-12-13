@@ -272,6 +272,20 @@ func (s *MarshalService) saveMarshalState(ctx context.Context, runID string, run
 	}
 	announce := s.assignPauseNotice(ctx, runID, &run)
 	var notices []store.NoticeWrite
+	if event != nil && run.Pause != nil && run.Pause.Code == marshal.CodeLaneAdmission && run.Pause.NoticeID != "" &&
+		event.Type == events.EventTypeMarshalEscalated && event.TaskID == run.Pause.TaskID {
+		// The decision links to the complete audit detail without putting it
+		// through the structured event size cap.
+		event.Data["lane_admission_notice_id"] = run.Pause.NoticeID
+		if announce {
+			write, err := s.noticeWrite(RunNoticeCategory, pauseNotice(runID, *run.Pause, event.At))
+			if err != nil {
+				return err
+			}
+			notices = append(notices, write)
+			announce = false
+		}
+	}
 	if event != nil {
 		state, summary := "", ""
 		if event.Type == events.EventTypeMarshalTaskMerged {
@@ -581,6 +595,13 @@ func (s *MarshalService) startPlanningFromDraft(ctx context.Context, runID, goal
 	if err := instructionsPresent(marshal.Run{Settings: settings.Value}, d.Tasks); err != nil {
 		return marshal.Run{}, err
 	}
+	if manual == nil {
+		if prior, rev, err := s.load(ctx, runID); err == nil && CanEditPausedPlan(prior) {
+			return s.savePausedPlanDraft(ctx, runID, prior, rev, d)
+		} else if err != nil && !errors.Is(err, model.ErrNotFound) {
+			return prior, err
+		}
+	}
 	base, err := gitMarshal(ctx, s.Repository, "rev-parse", "HEAD")
 	if err != nil {
 		return marshal.Run{}, err
@@ -629,6 +650,9 @@ func (s *MarshalService) DiscardDraft(ctx context.Context, runID string) error {
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return err
+	}
+	if run.AmendmentPendingResume {
+		return errors.New("revise the amendment to keep working on this paused run")
 	}
 	if run.State != marshal.Drafting {
 		return errors.New("run is not awaiting plan approval")
@@ -679,7 +703,7 @@ func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...
 	}
 	canonicalGoverned := false
 	if s.requireOwner != nil && s.requiresCanonicalGovernedApproval() && !run.Process05Bound {
-		for _, task := range run.Tasks {
+		for _, task := range run.PlanReviewTasks() {
 			canonicalGoverned = canonicalGoverned || task.Mode == marshal.Governed
 		}
 	}
@@ -727,6 +751,9 @@ func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...
 	if err != nil {
 		return run, err
 	}
+	if run.PendingAmendment != nil && run.Process05Bound && snapshot.CanonicalScopeDigest == "" {
+		return run, fmt.Errorf("Process 04 amendment is not executable: %s", strings.Join(planExecutionBlockers(p), "; "))
+	}
 	approved, err := p.Approve(s.clock())
 	if err != nil {
 		return run, err
@@ -745,6 +772,19 @@ func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...
 			return run, errors.New("Process 04 approval scope changed; review again")
 		}
 	}
+	var removed []string
+	if draft := run.PendingAmendment; draft != nil {
+		source := run
+		source.PlanVersion = draft.SourcePlanVersion
+		var tasks []marshal.Task
+		tasks, removed, err = s.mapPausedPlanTasks(ctx, runID, source, draft.Tasks, rev)
+		if err != nil {
+			return run, err
+		}
+		run.Tasks = tasks
+		run.TaskArtifactRevision = nextTaskArtifactRevision(source, rev)
+		run.PendingAmendment = nil
+	}
 	run.PlanVersion = p.Version + 1
 	planDigest := approved.ApprovalScopeDigest
 	if planDigest == "" {
@@ -760,6 +800,9 @@ func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...
 		return run, err
 	}
 	run.State = marshal.Approved
+	if run.AmendmentPendingResume {
+		run.State = marshal.AwaitingUser
+	}
 	if !OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal {
 		// Standing delivery is a separate approval question from plan approval.
 		if actor, e := s.ApprovalActor(ctx, runID, "standing-close:"+run.ApprovalScopeDigest); e == nil && actor != "" {
@@ -771,7 +814,11 @@ func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...
 		// the new scope for dispatch and verification.
 		return run, s.Store.SaveMarshalPlanState(ctx, s.ProjectID, runID, approved, p.Version, run, rev, nil)
 	}
-	event, err := s.decisionEvent(runID, "", events.EventTypeMarshalPlanApproved, map[string]any{"plan_version": run.PlanVersion})
+	eventData := map[string]any{"plan_version": run.PlanVersion}
+	if len(removed) != 0 {
+		eventData["removed_tasks"] = removed
+	}
+	event, err := s.decisionEvent(runID, "", events.EventTypeMarshalPlanApproved, eventData)
 	if err != nil {
 		return run, err
 	}
@@ -856,8 +903,9 @@ func runDesignDraftDigest(run marshal.Run) string {
 		Instructions   string
 		ExpectedOutput string
 	}
-	tasks := make([]taskSummary, 0, len(run.Tasks))
-	for _, t := range run.Tasks {
+	reviewTasks := run.PlanReviewTasks()
+	tasks := make([]taskSummary, 0, len(reviewTasks))
+	for _, t := range reviewTasks {
 		tasks = append(tasks, taskSummary{
 			ID: t.PlanTaskID, Title: t.Title, Type: t.EffectiveType(),
 			Worker: t.Worker, Mode: t.Mode, Control: t.Control,

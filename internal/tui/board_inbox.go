@@ -46,13 +46,13 @@ func (w *Workspace) handleBoardInboxKey(ctx context.Context, event KeyEvent) boo
 					break
 				}
 				w.inboxView.Cancel()
-				w.setOutput("Not decided: that Enter came right after the key. Press the decision's key, then Enter a moment later.", false)
+				w.setOutput("Not decided: that Enter came right after the key. Press the decision's key, then Enter a moment later.", true)
 				break
 			}
 			item, _ := w.inboxView.Current()
 			if d, ok := w.inboxView.Confirm(); ok {
 				if err := w.decideInbox(ctx, d); err != nil {
-					w.setOutput("Permission decision failed: "+err.Error(), false)
+					w.setOutput("Permission decision failed: "+err.Error(), true)
 				} else if item.ReassignTaskID() != "" && w.boardUI.decisionFocus == focusDecision {
 					w.closeDecisionFocus()
 				}

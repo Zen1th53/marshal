@@ -69,7 +69,7 @@ var sentenceRules = []struct {
 	{"manual/retry", sentenceRule(`retry\s+` + sentenceTarget)},
 	{"manual/accept-unreviewed", sentenceRule(`accept\s+` + sentenceTarget + `\s+without\s+(?:a\s+)?review`)},
 	{"manual/merge", sentenceRule(`(?:merge|integrate)\s+` + sentenceTarget)},
-	{"manual/drop", sentenceRule(`drop\s+` + sentenceTarget)},
+	{"manual/drop", sentenceRule(`(?:drop|cancel|withdraw|remove)\s+` + sentenceTarget + `(?:\s+from\s+(?:this|the)\s+run)?`)},
 	{"manual/check", sentenceRule(`(?:run|do|start)\s+the\s+final\s+check|final\s+check|(?:check|verify)\s+the\s+run`)},
 	{"manual/close", sentenceRule(`(?:deliver|close)\s+the\s+run|deliver\s+the\s+work`)},
 }
@@ -190,8 +190,10 @@ func (w *Workspace) resolveManualSentence(ctx context.Context, s manualSentence)
 	if w.runtime == nil || w.store == nil {
 		return c, "", false
 	}
-	if manual, err := w.manualMode(ctx); err != nil || !manual {
-		return c, "", false
+	if s.op != "manual/drop" {
+		if manual, err := w.manualMode(ctx); err != nil || !manual {
+			return c, "", false
+		}
 	}
 	var candidates []webboard.SettingCapability
 	for _, have := range w.webManualCapabilities(ctx) {
@@ -307,21 +309,24 @@ func normalizeChatSentence(text string) string {
 	}
 }
 
-// terminalSentence handles local guidance and Manual steps typed in chat.
+// terminalSentence handles local guidance and Manual steps typed at the terminal.
 // Other text goes to the Marshal as a message.
-func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply string, handled bool) {
+func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply string, err error, handled bool) {
 	if reply, handled := w.ownerDecisionReply(text); handled {
-		return reply, true
+		return reply, nil, true
 	}
 	s, ok := parseManualSentence(text)
 	if !ok {
-		return "", false
+		return "", nil, false
 	}
 	line, refusal, handled := w.terminalSentenceCommand(ctx, s)
 	if line != "" {
-		w.runCommand(context.WithValue(ctx, chatTypedKey{}, true), line)
+		w.runCommand(ctx, line)
 	}
-	return refusal, handled
+	if refusal != "" {
+		return "", plainSentence(refusal, nil), handled
+	}
+	return "", nil, handled
 }
 
 func (w *Workspace) terminalSentenceCommand(ctx context.Context, s manualSentence) (line, refusal string, handled bool) {
@@ -470,7 +475,7 @@ func webSlashChat(text string) bool {
 	case "/goal", "/msg", "/say", "/handoff":
 		return true
 	case "/marshal":
-		return len(fields) > 1 && strings.EqualFold(fields[1], "retry")
+		return len(fields) > 1 && oneOf(strings.ToLower(fields[1]), "retry", "drop", "cancel")
 	}
 	return false
 }

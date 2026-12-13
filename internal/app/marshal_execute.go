@@ -415,9 +415,10 @@ func (s *MarshalService) execute(ctx context.Context, runID string, brief Marsha
 			return after, err
 		}
 		if len(launched) == 0 {
-			// An escalation or reassignment during dispatch changes the run;
-			// the next round reports it. Otherwise nothing can move.
-			if after, _, err := s.load(ctx, runID); err == nil && (after.State != run.State || providerCheckStops(after) > providerCheckStops(run)) {
+			// A change during dispatch can open work for the next round.
+			if after, _, err := s.load(ctx, runID); err == nil && (after.State != run.State ||
+				providerCheckStops(after) > providerCheckStops(run) ||
+				!slices.EqualFunc(after.Tasks, run.Tasks, func(a, b marshal.Task) bool { return a.OwnerDropped == b.OwnerDropped })) {
 				// A task a failed provider check stopped is no longer ready:
 				// the next round selects the batch again, so a ready task on
 				// another provider still launches.
@@ -648,7 +649,18 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 		}
 		d := pending[index]
 		pending = append(pending[:index], pending[index+1:]...)
-		_, err := s.CollectHandIn(ctx, runID, d)
+		run, _, err := s.readRun(context.WithoutCancel(ctx), runID)
+		if i := taskIndex(run, d.TaskID); err == nil && i >= 0 && run.Tasks[i].OwnerDropped && marshal.TaskDropped(run, run.Tasks[i]) {
+			s.clearDispatchLive(runID, d.TaskID)
+			if d.Driver.Mode() == marshal.Native {
+				s.runtime.workerQuotaFinished(d.Handle.Request().Task.Worker)
+			}
+			if observe != nil {
+				_, _ = current()
+			}
+			continue
+		}
+		_, err = s.CollectHandIn(ctx, runID, d)
 		s.clearDispatchLive(runID, d.TaskID)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("collect %s: %w", d.TaskID, err))
@@ -787,12 +799,13 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 		}
 		if fresh, _, err := s.load(ctx, runID); err != nil {
 			return launched, err
-		} else if !slices.Equal(run.Commands, fresh.Commands) {
+		} else if !slices.Equal(run.Commands, fresh.Commands) || fresh.State == marshal.Closed ||
+			slices.ContainsFunc(fresh.Tasks, func(task marshal.Task) bool { return task.OwnerDropped }) {
 			// Keep the reserved round's admission snapshot unless an operator
 			// command changed it. Dispatch itself updates persisted task states.
 			run = fresh
 		}
-		if run.CommandFence != "" || run.State == marshal.AwaitingUser {
+		if run.CommandFence != "" || run.State == marshal.AwaitingUser || run.State == marshal.Closed {
 			break
 		}
 		if i := taskIndex(run, t.PlanTaskID); i >= 0 {
@@ -944,7 +957,7 @@ func (s *MarshalService) pauseHolds(runID string, run marshal.Run) bool {
 		return false
 	}
 	for _, t := range run.Tasks {
-		if s.HeldTask(runID, t.PlanTaskID) {
+		if !t.OwnerDropped && s.HeldTask(runID, t.PlanTaskID) {
 			return true
 		}
 	}
@@ -1108,7 +1121,7 @@ func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run m
 func marshalDepsMerged(run marshal.Run, t marshal.Task) bool {
 	for _, dep := range t.DependsOn {
 		j := taskIndex(run, dep)
-		if j < 0 || run.Tasks[j].State != marshal.Merged {
+		if j < 0 || run.Tasks[j].State != marshal.Merged && !marshal.TaskDropped(run, run.Tasks[j]) {
 			return false
 		}
 	}

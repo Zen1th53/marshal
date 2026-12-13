@@ -82,6 +82,9 @@ func setTaskState(task *Task, next TaskState, previous *Task, amendmentReset, ow
 		}
 	}
 	task.State = next
+	if next != Cancelled {
+		task.OwnerDropped = false
+	}
 	if next != HandedIn {
 		task.ReviewWait = nil
 	}
@@ -117,7 +120,7 @@ func TaskAmendmentReplacesArtifact(old, next Task) bool {
 
 func taskArtifact(task Task) (string, int64, bool) {
 	parts := strings.Split(task.Branch, "/")
-	if (len(parts) != 3 && len(parts) != 4) || parts[0] != statepath.RefName || parts[1] == "" || parts[len(parts)-1] != task.PlanTaskID {
+	if (len(parts) != 3 && len(parts) != 4) || (parts[0] != statepath.RefName && (statepath.LegacyRefName == "" || parts[0] != statepath.LegacyRefName)) || parts[1] == "" || parts[len(parts)-1] != task.PlanTaskID {
 		return "", 0, false
 	}
 	if len(parts) == 3 {
@@ -132,7 +135,7 @@ func taskArtifact(task Task) (string, int64, bool) {
 
 // TaskDefinitionUnchanged compares the work requested by two task definitions.
 func TaskDefinitionUnchanged(old, next Task) bool {
-	if old.PlanTaskID != next.PlanTaskID || old.EffectiveType() != next.EffectiveType() || old.Instructions != next.Instructions || old.ExpectedOutput != next.ExpectedOutput ||
+	if old.PlanTaskID != next.PlanTaskID || old.EffectiveType() != next.EffectiveType() || (old.Control == ControlStrict) != (next.Control == ControlStrict) || old.Instructions != next.Instructions || old.ExpectedOutput != next.ExpectedOutput ||
 		!slices.Equal(old.Files, next.Files) || !slices.Equal(old.Criteria, next.Criteria) || !slices.Equal(old.DependsOn, next.DependsOn) || len(old.Checks) != len(next.Checks) {
 		return false
 	}
@@ -144,6 +147,25 @@ func TaskDefinitionUnchanged(old, next Task) bool {
 	return true
 }
 
+// ReworkDropTask names the unfinished task the owner can drop from this pause.
+func (run Run) ReworkDropTask() string {
+	p := run.Pause
+	if run.State != AwaitingUser || p == nil || p.TaskID == "" || p.Kind == SafetyStoppedKind {
+		return ""
+	}
+	for _, task := range run.Tasks {
+		if task.PlanTaskID != p.TaskID {
+			continue
+		}
+		if (p.Code == CodeReworkLimit || p.Code == CodeEscalated && task.EscalationCode == CodeReworkLimit) && task.State == Escalated ||
+			p.Code == CodeGovernedRework && task.State == Reassigned {
+			return task.PlanTaskID
+		}
+		break
+	}
+	return ""
+}
+
 // ManualDropAllowed reports whether the owner of a default-edition Manual run
 // may end a task in state from by his own order. Any unfinished task can be
 // dropped there; elsewhere only the lifecycle table's moves apply.
@@ -152,10 +174,26 @@ func ManualDropAllowed(run Run, from, to TaskState) bool {
 		run.Settings.EffectiveWorkMode() == WorkModeManual && !run.Process05Bound
 }
 
-// DropTask ends task on the owner's order in a default-edition Manual run.
+// OwnerDropAllowed is the owner-drop policy in the default edition.
+func OwnerDropAllowed(run Run, task Task) bool {
+	_, known := taskMoves[task.State]
+	return ManualSafeguardsOptional && known && task.State != Merged && !TaskDropped(run, task) &&
+		(run.StandaloneManual() || run.Settings.EffectiveWorkMode() == WorkModeAuto)
+}
+
+// TaskDropped includes cancellations written by the original Manual drop path.
+func TaskDropped(run Run, task Task) bool {
+	return task.State == Cancelled && (task.OwnerDropped || run.StandaloneManual())
+}
+
+// DropTask ends a task on the owner's order.
 func DropTask(run Run, task *Task) error {
-	if task == nil || !ManualDropAllowed(run, task.State, Cancelled) {
+	if task == nil || !OwnerDropAllowed(run, *task) {
 		return fmt.Errorf("task cannot be dropped here")
 	}
-	return setTaskState(task, Cancelled, nil, false, true)
+	if err := setTaskState(task, Cancelled, nil, false, true); err != nil {
+		return err
+	}
+	task.OwnerDropped = run.Settings.EffectiveWorkMode() == WorkModeAuto
+	return nil
 }

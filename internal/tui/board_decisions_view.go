@@ -75,7 +75,7 @@ func (w *Workspace) openDecisionFocusOn(want, key string) bool {
 	w.setPreferredDecision(key)
 	kind, rev, ok := w.decisionFocusTarget(want)
 	if !ok {
-		w.setOutput("Nothing waits for you in a card.", false)
+		w.setOutput("Nothing waits for you in a card.", true)
 		return false
 	}
 	ui := &w.boardUI
@@ -175,7 +175,7 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 	kind, rev, ok := w.decisionFocusTarget(ui.decisionFocus)
 	if !ok || kind != ui.decisionFocus || rev != ui.decisionRev {
 		w.closeDecisionFocus()
-		w.setOutput("That card changed; look at it again before deciding (o).", false)
+		w.setOutput("That card changed; look at it again before deciding (o).", true)
 		return true
 	}
 	now := time.Now()
@@ -183,7 +183,7 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 		d, _ := w.v2DecisionNow(now)
 		if d.kind == decisionInbox && !w.bindInboxCard(d) {
 			w.closeDecisionFocus()
-			w.setOutput("That request is no longer pending.", false)
+			w.setOutput("That request is no longer pending.", true)
 			return true
 		}
 		if w.inboxView.Confirming() {
@@ -219,10 +219,10 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 		return true
 	}
 	switch {
-	case z.cause == pauseFinalCheck && event.Type == KeyUp:
+	case scrollablePause(z.cause) && event.Type == KeyUp:
 		ui.decisionScroll = max(0, ui.decisionScroll-1)
 		return true
-	case z.cause == pauseFinalCheck && event.Type == KeyDown:
+	case scrollablePause(z.cause) && event.Type == KeyDown:
 		ui.decisionScroll++
 		return true
 	case event.Type == KeyEsc:
@@ -288,7 +288,7 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 	if both {
 		keys = "Tab other card   Esc back"
 	}
-	scroll := ui.decisionFocus == focusPaused && b.Paused != nil && b.Paused.Kind == pauseFinalCheck
+	scroll := ui.decisionFocus == focusPaused && b.Paused != nil && scrollablePause(b.Paused.Kind)
 	if scroll {
 		keys = "↑↓ scroll   " + keys
 	}
@@ -338,6 +338,10 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 		return v.ascii(lines, cols)
 	}
 	return lines
+}
+
+func scrollablePause(kind string) bool {
+	return kind == pauseFinalCheck || kind == pauseLaneAdmission
 }
 
 func keyLine(k vm.Key, note string) string {
@@ -487,7 +491,7 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 func (w *Workspace) homeDecideKey() {
 	ui := &w.boardUI
 	if !w.boardVisible() || w.anyBodyView() {
-		w.setOutput("o decides a card on the Board; this view has none.", false)
+		w.setOutput("o decides a card on the Board; this view has none.", true)
 		return
 	}
 	key := ""
@@ -506,7 +510,7 @@ func (w *Workspace) homeDecideKey() {
 			w.openArchitectureGate(d.gate)
 			return
 		}
-		w.setOutput(noCardNote(w.boardV2()), false)
+		w.setOutput(noCardNote(w.boardV2()), true)
 		return
 	}
 	w.openDecisionFocusOn("", key)

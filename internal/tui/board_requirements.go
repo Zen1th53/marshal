@@ -320,7 +320,7 @@ func (w *Workspace) confirmRequirements() {
 		return
 	}
 	if card.filled() < 8 {
-		w.setOutput("Answer the blank lines first; the Marshal asks them one at a time.", false)
+		w.setOutput("Answer the blank lines first; the Marshal asks them one at a time.", true)
 		return
 	}
 	if !w.settleRequirements(card) {

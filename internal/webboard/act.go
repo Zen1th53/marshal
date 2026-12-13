@@ -56,6 +56,8 @@ type Result struct {
 	Status string `json:"status"`
 	// Text is the Board's own answer in plain words.
 	Text string `json:"text"`
+	// FailureSequence matches the refusal to its streamed Board status.
+	FailureSequence uint64 `json:"commandFailureSequence,omitempty"`
 	// Link is the architecture review's private link after "open the
 	// review": it goes only into this answer, never into a frame.
 	Link string `json:"link,omitempty"`
@@ -265,6 +267,22 @@ func refuse(w http.ResponseWriter, status int, text string) {
 	writeJSON(w, status, Result{Status: "refused", Text: text})
 }
 
+// ConfigureActionFailure publishes refusals that never reach the action sink.
+func (s *Server) ConfigureActionFailure(report func(string) uint64) {
+	s.actionFailure.Store(&report)
+}
+
+// refuseAction is for requests from the authenticated Board page. Report only
+// server-provided reasons, without forwarding the rejected action to the sink.
+func (s *Server) refuseAction(w http.ResponseWriter, q *http.Request, status int, reason string) {
+	result := Result{Status: "refused", Text: reason}
+	if report := s.actionFailure.Load(); report != nil && s.authorized(q) {
+		result.FailureSequence = (*report)(reason)
+		s.invalidateFrame()
+	}
+	writeJSON(w, status, result)
+}
+
 // serveAct is POST /api/act, after the Host and bearer checks.
 func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	// The page's own origin only; a POST without Origin is refused (every
@@ -278,7 +296,7 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	if mt, _, err := mime.ParseMediaType(q.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-		refuse(w, http.StatusUnsupportedMediaType, "Send the action as application/json.")
+		s.refuseAction(w, q, http.StatusUnsupportedMediaType, "Send the action as application/json.")
 		return
 	}
 	var req actRequest
@@ -287,14 +305,14 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	if err := dec.Decode(&req); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			refuse(w, http.StatusRequestEntityTooLarge, "The action is too large.")
+			s.refuseAction(w, q, http.StatusRequestEntityTooLarge, "The action is too large.")
 			return
 		}
-		refuse(w, http.StatusBadRequest, "The action could not be read.")
+		s.refuseAction(w, q, http.StatusBadRequest, "The action could not be read.")
 		return
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		refuse(w, http.StatusBadRequest, "The action could not be read.")
+		s.refuseAction(w, q, http.StatusBadRequest, "The action could not be read.")
 		return
 	}
 	if req.Action == refreshLimitsAction {
@@ -302,7 +320,7 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	if s.sink == nil {
-		refuse(w, http.StatusForbidden, "This Board is read-only.")
+		s.refuseAction(w, q, http.StatusForbidden, "This Board is read-only.")
 		return
 	}
 	if req.Action == "cmd" {
@@ -313,23 +331,23 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	name := req.Key
 	switch req.Action {
 	case "key":
-		refuse(w, http.StatusBadRequest, "Key actions are no longer supported. Refresh the page and use a named action.")
+		s.refuseAction(w, q, http.StatusBadRequest, "Key actions are no longer supported. Refresh the page and use a named action.")
 		return
 	case "decide":
 		a.Kind, a.Choice, a.Value, a.Revision, a.Digest, a.Line, a.Reason = "decide", req.Choice, req.Value, req.CardRevision, req.PlanDigest, req.Line, req.Reason
 		name = ChoiceToken(req.Choice, req.Value)
 		if utf8.RuneCountInString(req.Text) > 200 || utf8.RuneCountInString(req.Reason) > 2000 || len(req.Choice) > 64 || len(req.Value) > 64 || len(req.Line) > 1 {
-			refuse(w, http.StatusRequestEntityTooLarge, "The choice is too large.")
+			s.refuseAction(w, q, http.StatusRequestEntityTooLarge, "The choice is too large.")
 			return
 		}
 	case "say":
 		a.Kind, name = "say", sayKey
 		if utf8.RuneCountInString(req.Text) > SayMax {
-			refuse(w, http.StatusRequestEntityTooLarge, "The message is too long: at most "+strconv.Itoa(SayMax)+" characters.")
+			s.refuseAction(w, q, http.StatusRequestEntityTooLarge, "The message is too long: at most "+strconv.Itoa(SayMax)+" characters.")
 			return
 		}
 	default:
-		refuse(w, http.StatusBadRequest, "Unknown action.")
+		s.refuseAction(w, q, http.StatusBadRequest, "Unknown action.")
 		return
 	}
 
@@ -354,27 +372,27 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 			err := config.AuditContinue(ctx)
 			cancel()
 			if err != nil {
-				refuse(w, http.StatusServiceUnavailable, "Could not record Continue in the audit log. Try again.")
+				s.refuseAction(w, q, http.StatusServiceUnavailable, "Could not record Continue in the audit log. Try again.")
 				return
 			}
 		}
 	}
 	f, epoch, err := s.currentFrame()
 	if err != nil {
-		refuse(w, http.StatusServiceUnavailable, "The Board frame could not be built.")
+		s.refuseAction(w, q, http.StatusServiceUnavailable, "The Board frame could not be built.")
 		return
 	}
 	act := s.mint(f, epoch)
 	want, listed := act.Tokens[name]
 	switch {
 	case req.Card != act.Card:
-		refuse(w, http.StatusConflict, "The Board changed since this page showed it; look again.")
+		s.refuseAction(w, q, http.StatusConflict, "The Board changed since this page showed it; look again.")
 		return
 	case !listed:
-		refuse(w, http.StatusConflict, "That button is not on the Board now; look again.")
+		s.refuseAction(w, q, http.StatusConflict, "That button is not on the Board now; look again.")
 		return
 	case len(req.Token) != len(want) || !hmac.Equal([]byte(req.Token), []byte(want)):
-		refuse(w, http.StatusConflict, "This action was already sent or the page is out of date; look again.")
+		s.refuseAction(w, q, http.StatusConflict, "This action was already sent or the page is out of date; look again.")
 		return
 	}
 	s.spend()
@@ -415,6 +433,8 @@ func PauseOp(key string) string {
 		return "pause/details"
 	case "n":
 		return "pause/accept-na"
+	case "k":
+		return "pause/drop-task"
 	case "x":
 		return "pause/stop"
 	}

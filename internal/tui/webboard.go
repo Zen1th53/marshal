@@ -290,6 +290,8 @@ func (w *Workspace) webBoard() *webBoardState {
 // the server's goroutines, never with w.mu held.
 func (w *Workspace) webBoardFrame() vm.Board {
 	b := w.boardV2()
+	failure := w.boardCommandFailure()
+	b.CommandFailure, b.CommandFailureSequence = failure.text, failure.sequence
 	if snap := w.archSnapshotNow(); snap.Loaded && snap.Status.Exists {
 		// The revision the header, the inbox and the review page name.
 		rev := snap.Status.ProposedRevision()
@@ -347,6 +349,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	srv.ConfigureActionFailure(w.recordBoardCommandFailure)
 	srv.ConfigureDetails(w.webDetailsSource())
 	// The Team page asks for an explicit limits read when it opens and on
 	// Refresh limits; the polling service runs it off this request.

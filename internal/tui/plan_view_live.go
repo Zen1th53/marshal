@@ -110,7 +110,7 @@ func (w *Workspace) closeBodyViews() {
 // other view, and asks the follower for a fresh read.
 func (w *Workspace) openPlanView() {
 	if w.planRunID() == "" {
-		w.setOutput(runViewWhy("Plan"), false)
+		w.setOutput(runViewWhy("Plan"), true)
 		return
 	}
 	w.closeBodyViews()
@@ -249,7 +249,7 @@ func (w *Workspace) refuseRunView(name string) bool {
 	if w.hasRun() {
 		return false
 	}
-	w.setOutput(runViewWhy(name), false)
+	w.setOutput(runViewWhy(name), true)
 	return true
 }
 

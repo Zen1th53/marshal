@@ -146,6 +146,7 @@ main { padding: var(--space-5) var(--space-5) var(--space-7); max-width: 1120px;
 .card .lbl { margin-bottom: var(--space-2); }
 .card h2 { font: 600 20px/1.3 var(--sans); letter-spacing: -.01em; margin: 0 0 var(--space-2); }
 #card-summary { overflow-wrap: anywhere; }
+#card-summary, .events .admission-detail { white-space: pre-wrap; }
 .self { color: var(--red); font-weight: 600; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
 .acts:empty { display: none; }
@@ -178,6 +179,8 @@ input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: va
 .feedback.ok { border-color: var(--ok-line); color: var(--ok); }
 .feedback.bad { border-color: var(--red); color: var(--red); cursor: pointer; }
 .feedback.bad::after { content: "  (click to dismiss)"; font-size: 12px; color: var(--muted); }
+#command-failure { flex: 1 0 100%; grid-column: 1 / -1; margin: 0; max-height: 25vh; overflow: auto; }
+.top:has(#command-failure:not([hidden])) { position: sticky; }
 .feedback.wait { color: var(--muted); }
 .setting-control { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .setting-control label { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; color: var(--muted); font-size: 12px; }

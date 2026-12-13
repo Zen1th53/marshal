@@ -128,7 +128,8 @@ func decisionChoices(d v2Decision) []vm.Choice {
 // digest an approval must carry.
 func planPreviewOf(run marshal.Run) *vm.PlanPreview {
 	p := &vm.PlanPreview{ID: run.PlanID, Version: run.PlanVersion, Tasks: []vm.PlanTask{}}
-	for _, t := range run.Tasks {
+	tasks := run.PlanReviewTasks()
+	for _, t := range tasks {
 		pt := vm.PlanTask{ID: t.PlanTaskID, Title: t.Title, DependsOn: slices.Clone(t.DependsOn), Files: slices.Clone(t.Files), Criteria: slices.Clone(t.Criteria)}
 		for _, c := range t.Checks {
 			pt.Checks = append(pt.Checks, c.Command)
@@ -142,8 +143,8 @@ func planPreviewOf(run marshal.Run) *vm.PlanPreview {
 		Checks                       []marshal.Check
 		Components                   []string
 	}
-	extra := make([]bound, 0, len(run.Tasks))
-	for _, t := range run.Tasks {
+	extra := make([]bound, 0, len(tasks))
+	for _, t := range tasks {
 		extra = append(extra, bound{t.Instructions, t.ExpectedOutput, t.Checks, t.Components})
 	}
 	raw, _ := json.Marshal(struct {

@@ -373,7 +373,7 @@
       if (d && d.kind === "inbox" && k.key === "⏎") return; // details: the terminal's inspector
       out.push({ key: k.key, label: cap(k.label), local: k.key === "k" && !choices && !!d && (d.kind === "architecture" || d.kind === "plan") });
     });
-    if (p && /accept(ed)? architecture|match the accepted architecture/i.test(p.cause || "")) {
+    if (p && !p.amendedPlanReady && /accept(ed)? architecture|match the accepted architecture/i.test(p.cause || "")) {
       out.unshift({ label: "Open Architecture", section: "architecture" });
     }
     return out;
@@ -510,7 +510,8 @@
     } else {
       setText("card-title", p.title);
       $("card-self").hidden = true;
-      setText("card-summary", [pauseText(p.cause), p.resets].filter(Boolean).join(" · "));
+      var cause = p.kind === "lane_admission" ? p.cause : pauseText(p.cause);
+      setText("card-summary", [cause, p.resets].filter(Boolean).join(" · "));
       var recovery = pauseText(p.will).split("\n")[0];
       setText("card-will", /^[a-z]/.test(recovery) ? recovery.charAt(0).toUpperCase() + recovery.slice(1) : recovery);
       setText("card-changed", "");
@@ -546,6 +547,10 @@
       prim.addEventListener("click", function () {
         if (confirmStep !== step) return;
         if (step.pauseLabel) return confirmPausedCard(step);
+        if (step.choice === "pause/drop-task") {
+          if (!sameCardBinding(frame, step.binding)) { feedback("bad", cardChanged); return; }
+          return act({ action: "decide", choice: step.choice, value: "", cardRevision: step.binding.card, confirmed: true }, "Drop task");
+        }
         var text = step.text ? typed.value.trim() : "";
         if (step.text && !step.textOptional && !text) { feedback("bad", "Type what the Board asks for first."); typed.focus(); return; }
         return act(Object.assign({action: "decide", choice: step.choice, value: step.value, confirmed: true, text: text}, step.binding), "Confirm");
@@ -593,8 +598,13 @@
           return;
         }
         armedSafetyStop = null;
-        var op = safetyStop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na"}[b.key];
+        var op = safetyStop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na", k: "pause/drop-task"}[b.key];
         if (!f.paused || !op) { feedback("bad", "Refresh the page and choose a named action."); return; }
+        if (op === "pause/drop-task") {
+          confirmStep = { choice: op, value: "", binding: cardBinding(f), prompt: label + "?" };
+          render(frame);
+          return;
+        }
         if (op === "pause/continue") return runPausedCard(f, label);
         act({ action: "decide", choice: op, value: "", cardRevision: f.act.card, confirmed: !!confirmStop }, label);
       };
@@ -618,7 +628,7 @@
     }
     var revision = f.paused.kind === "final_check" ? f.paused.binding : f.act.card;
     return act({action: "decide", choice: "pause/continue", value: "", cardRevision: revision}, label).then(function (ok) {
-      if (ok && f.paused.kind === "new_plan") {
+      if (ok && f.paused.kind === "new_plan" && !f.paused.amendedPlanReady) {
         openComposer();
         feedback("wait", "Write what to change in “Tell the Marshal” and press Send.");
       }
@@ -1108,6 +1118,7 @@
   var eventKinds = {
     merge: ["Merged", "M5 12l4 4 10-10"],
     refused: ["Refused merge", "M12 3l10 18H2zM12 9v5M12 17v1"],
+    lane_admission: ["Lane admission", "M12 3l10 18H2zM12 9v5M12 17v1"],
     review: ["Review", "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
     plan: ["Plan", "M4 6h16M4 12h16M4 18h10"],
     arch: ["Architecture", "M3 3h7v6H3zM14 3h7v6h-7zM8.5 15h7v6h-7zM6.5 9v3h11V9M12 12v3"],
@@ -1132,8 +1143,18 @@
     var li = el("li");
     li.appendChild(el("time", "", hm(e.at)));
     li.appendChild(kindChip(e.kind, e.tone));
-    var text = e.kind === "refused" || (e.kind === "error" && (e.text || "").startsWith("Why the Marshal didn't start: ")) ? e.text : plainText(e.text);
-    li.appendChild(el("span", "text", text));
+    var raw = e.text || "";
+    var exact = e.kind === "refused" ||
+      (e.kind === "error" && raw.startsWith("Why the Marshal didn't start: "));
+    var text = exact ? raw : plainText(raw);
+    if (e.kind === "lane_admission" && e.detail) {
+      var detail = el("details", "text");
+      detail.appendChild(el("summary", "", text));
+      detail.appendChild(el("div", "admission-detail", e.detail));
+      li.appendChild(detail);
+    } else {
+      li.appendChild(el("span", "text", text));
+    }
     li.appendChild(el("span", "count", e.count > 1 ? "×" + e.count + (e.last ? " · last " + hm(e.last) : "") : ""));
     return li;
   }
@@ -2061,8 +2082,17 @@
   $("aw-only").onclick = function () { awOnly = !awOnly; this.setAttribute("aria-pressed", String(awOnly)); awDraw(); };
   window.addEventListener("resize", awClose);
   // An error in the message line stays until it is dismissed.
-  $("feedback").addEventListener("click", function () { if (this.className === "feedback bad") feedback("", ""); });
-  $("feedback").addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && this.className === "feedback bad") { e.preventDefault(); feedback("", ""); } });
+  $("command-failure").addEventListener("click", dismissCommandFailure);
+  $("command-failure").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " " || e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      dismissCommandFailure();
+    }
+  });
+  document.addEventListener("input", function (e) {
+    if (e.target.matches("input, textarea") || e.target.isContentEditable) dismissCommandFailure();
+  }, true);
   $("aw-views").addEventListener("scroll", function (event) {
     if (!awPopup || !awPopup.contains(event.target)) awClose();
   }, true);
@@ -3792,7 +3822,7 @@
   var commandPreview = null, submittedComposer = null, interrupted = null;
   function workCapabilities(f, id) {
     return ((f.settingsActions || {}).capabilities || []).filter(function (c) {
-      return c.target.kind === "task" && c.target.id === id || c.target.kind === "lane" && c.taskId === id;
+      return c.target.kind === "task" && c.target.id === id || (c.target.kind === "lane" || c.op === "manual/drop") && c.taskId === id;
     });
   }
   function newWorkRequest(capability, payload) {
@@ -3801,7 +3831,7 @@
     return body;
   }
   function renderWorkControls(f, id, box) {
-    var labels = {"task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Reassign worker", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
+    var labels = {"manual/drop": "Drop task", "task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Reassign worker", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
     var caps = workCapabilities(f, id);
     var hasRetry = caps.some(function (c) { return c.op === "task/retry"; });
     var hasReassign = caps.some(function (c) { return c.op === "task/reassign"; });
@@ -3930,7 +3960,7 @@
     return wrap;
   }
   function renderManualPlanning(f) {
-    var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Prepare tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/build.from-scratch": "Build from scratch", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/drop": "Drop", "manual/check": "Final check", "manual/close": "Deliver run"};
+    var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Prepare tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/build.from-scratch": "Build from scratch", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/check": "Final check", "manual/close": "Deliver run"};
     var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) {
       // Home uses the chat for Manual steps and has a separate first-goal form.
       if (route.name === "home") return c.op === "manual/goal";
@@ -4042,7 +4072,7 @@
     });
     show("tm-acts-box", !!box.firstChild);
   }
-  function commandPanel(body) { return $(body && body.target.kind === "memory" ? "memory-confirm" : body && body.target.kind === "architecture-element" ? "architecture-confirm" : body && body.target.kind === "team" ? "team-confirm" : body && (body.target.kind === "run" || body.op.indexOf("manual/") === 0) ? "run-confirm" : body && (body.target.kind === "task" || body.target.kind === "lane") ? "work-confirm" : "settings-confirm"); }
+  function commandPanel(body) { return $(body && body.op === "manual/drop" ? "work-confirm" : body && body.target.kind === "memory" ? "memory-confirm" : body && body.target.kind === "architecture-element" ? "architecture-confirm" : body && body.target.kind === "team" ? "team-confirm" : body && (body.target.kind === "run" || body.op.indexOf("manual/") === 0) ? "run-confirm" : body && (body.target.kind === "task" || body.target.kind === "lane") ? "work-confirm" : "settings-confirm"); }
   function settingCapability(f, key) {
     return ((f.settingsActions || {}).capabilities || []).find(function (c) { return c.target.id === key && c.target.kind !== "task" && c.target.kind !== "lane" && c.target.kind !== "run" && c.target.kind !== "team" && c.target.kind !== "memory"; });
   }
@@ -4071,7 +4101,15 @@
     var headers = auth(); headers["Content-Type"] = "application/json";
     return boardFetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
       body: JSON.stringify(Object.assign({}, body, {token: cap.token}))}).then(function (r) {
-      return r.json().then(function (result) { if (!r.ok) throw new Error(result.text || "The change was refused."); return result; });
+      return r.json().then(function (result) {
+        if (!r.ok) {
+          var error = new Error(result.text || "The change was refused.");
+          error.commandFailureSequence = result.commandFailureSequence;
+          if (error.commandFailureSequence) feedback("bad", error.message, error.commandFailureSequence);
+          throw error;
+        }
+        return result;
+      });
     });
   }
   function commandCapability(body) {
@@ -4229,7 +4267,7 @@
       "manual/build.from-scratch": "Build " + task + buildWorker + " from scratch",
       "manual/review": "Review " + task, "manual/accept-unreviewed": "Accept " + task + " without review",
       "manual/merge": frame.manualMergeAction ? "For " + task + ", " + frame.manualMergeAction : "Integrate " + task,
-      "manual/drop": "Drop " + task + " from this run", "manual/check": "Run the final check", "manual/close": "Deliver the run",
+      "manual/drop": "Drop " + task + " from this run and keep its branch", "manual/check": "Run the final check", "manual/close": "Deliver the run",
       "team/provider.verify": "Recheck " + id, "team/provider.route-around": "Move pending tasks away from " + id,
       "team/provider.signin.start": "Open the sign-in window for " + id,
       "team/session.import.request": "Request access to this earlier session",
@@ -4352,7 +4390,7 @@
     }).catch(function (e) {
       if (commandPreview !== preview) return;
       closeCommandPreview();
-      feedback("bad", e.message);
+      feedback("bad", e.message, e.commandFailureSequence);
     });
   }
   function scheduleSettingReceipt(admitted) {
@@ -4408,12 +4446,14 @@
       body: JSON.stringify({action: "refresh-limits"})}).then(function (r) {
       return r.json().then(function (res) {
         if (byHand) setText("team-refresh-note", res.text || (r.ok ? "Limits refresh requested." : "The refresh was refused."));
+        if (!r.ok && res.commandFailureSequence) feedback("bad", res.text, res.commandFailureSequence);
       });
     }).catch(function () { if (byHand) setText("team-refresh-note", "The Board is not answering."); });
   }
 
   function render(f) {
     if (!f) return;
+    renderCommandFailure(f);
     if (route.name === "team" && !teamLimitsAsked) { teamLimitsAsked = true; refreshLimits(false); }
     if (!settingsRecovered) { settingsRecovered = true; recoverSetting(); }
     renderReview(f);
@@ -4439,17 +4479,48 @@
     queuedChatFeedback = true;
   }
 
-  // A confirmation fades after four seconds; an error stays until the owner
-  // dismisses it (click or Enter on it) or a newer message replaces it.
-  function feedback(kind, text) {
+  // Both streamed command outcomes and direct request failures use this
+  // status. Progress messages and frame refreshes leave it in place.
+  var boardFailureSequence = 0, boardFailureText = "", requestFailureText = "";
+  function renderCommandFailure(f) {
+    if (f && f.commandFailureSequence > boardFailureSequence) {
+      boardFailureSequence = f.commandFailureSequence;
+      boardFailureText = f.commandFailure || "";
+      requestFailureText = "";
+    } else if (f && f.commandFailureSequence === boardFailureSequence && !f.commandFailure) {
+      boardFailureText = "";
+    }
+    var text = requestFailureText || boardFailureText;
+    var line = $("command-failure");
+    if (line.textContent !== text) line.textContent = text;
+    line.hidden = !text;
+  }
+
+  function dismissCommandFailure() {
+    boardFailureText = requestFailureText = "";
+    renderCommandFailure(frame);
+  }
+
+  // A confirmation fades after four seconds. Failures stay until typing,
+  // dismissal or another failure.
+  function feedback(kind, text, failureSequence) {
     queuedChatFeedback = false;
     var fb = $("feedback");
     if (fb.fadeTimer) { clearTimeout(fb.fadeTimer); fb.fadeTimer = null; }
+    if (kind === "bad") {
+      // An HTTP response and a live frame can report the same failure in
+      // either order. Treat them as one so a dismissal applies to both.
+      if (failureSequence) {
+        renderCommandFailure({commandFailureSequence: failureSequence, commandFailure: text});
+      } else {
+        if (!frame || text !== frame.commandFailure) requestFailureText = text;
+        renderCommandFailure(frame);
+      }
+      kind = text = "";
+    }
     fb.hidden = !text;
     fb.className = "feedback " + kind;
     fb.textContent = text || "";
-    fb.tabIndex = text && kind === "bad" ? 0 : -1;
-    fb.title = text && kind === "bad" ? "Click to dismiss" : "";
     if (text && kind === "ok") {
       fb.fadeTimer = setTimeout(function () {
         fb.fadeTimer = null;
@@ -4496,14 +4567,17 @@
       .then(function (x) {
         var res = x.res, text = res.text || "";
         if (x.code === 401) { feedback("bad", "Refused: this link has expired. Run /marshal web in the Board for a new one."); return false; }
-        if (x.code === 409) { confirmStep = null; feedback("bad", "Refused: " + (text || "the Board changed.")); return false; }
+        if (x.code === 409) {
+          confirmStep = null;
+          feedback("bad", text || "Refused: the Board changed.", res.commandFailureSequence);
+          return false;
+        }
         if (x.code !== 200 || res.status === "refused") {
           if (text && body.confirmed && confirmStep && confirmStep.textOptional && sameCardBinding(frame, binding)) {
             confirmStep.prompt = text;
             setText("card-confirm-prompt", text);
-          } else {
-            feedback("bad", "Refused: " + (text || "the Board answered " + x.code + "."));
           }
+          feedback("bad", text || "The Board answered " + x.code + ".", res.commandFailureSequence);
           return false;
         }
         confirmStep = null;

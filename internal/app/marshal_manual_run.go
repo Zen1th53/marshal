@@ -295,7 +295,11 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 }
 
 func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID string, revision int64, stage, taskID string, queue bool, binding manualBuildQueue, pending *manualBuildCapacityWait) (reply string, retErr error) {
-	actor, err := r.requireManualPlanningOwner(ctx)
+	requireOwner := r.requireManualPlanningOwner
+	if stage == "drop" && marshal.ManualSafeguardsOptional {
+		requireOwner = r.requireLocalLifecycleOwner
+	}
+	actor, err := requireOwner(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -308,8 +312,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		return "", errors.New("Merge needs your own command. Type merge <task> in chat, use /marshal merge <task> in the terminal, or confirm the merge on Web Work.")
 	}
 	writer := s.runWriter(runID)
-	if err := writer.reviewBlocker(taskID); err != nil {
-		return "", err
+	if stage != "drop" {
+		if err := writer.reviewBlocker(taskID); err != nil {
+			return "", err
+		}
 	}
 	seen := ""
 	if stage == "review" {
@@ -355,8 +361,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 	}
 	defer writer.mu.Unlock()
-	if err := writer.reviewBlocker(taskID); err != nil {
-		return "", err
+	if stage != "drop" {
+		if err := writer.reviewBlocker(taskID); err != nil {
+			return "", err
+		}
 	}
 	if stage == "merge" && writer.longStepNow() == "review" {
 		return "", &manualRunBusyError{runID: runID, step: "review"}
@@ -386,6 +394,18 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if seen == "" || stage != "review" && !standaloneManualRun(run) || i < 0 || TaskCommandDigest(run.Tasks[i]) != seen {
 			return "", model.ErrConflict
 		}
+	}
+	if stage == "drop" && marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+		if err := unfinishedMarshalOperation(run); err != nil {
+			return "", err
+		}
+		if run.State == marshal.Closed {
+			return "", errors.New("the run is closed")
+		}
+		if err := startDeferredBoardCommand(ctx); err != nil {
+			return "", err
+		}
+		return s.dropOwnerTask(ctx, runID, run, rev, taskID, actor, IsMarshalChatOrder(ctx))
 	}
 	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		return "", ErrManualStageRequiresOwner
@@ -483,7 +503,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if !standaloneManualRun(run) {
 			return "", errors.New("dropping a task needs an amended plan in this edition: /marshal amend <reason>")
 		}
-		return s.dropManualTask(ctx, runID, run, rev, taskID, actor, IsMarshalChatOrder(ctx))
+		if err := writer.reviewBlocker(taskID); err != nil {
+			return "", err
+		}
+		return s.dropOwnerTask(ctx, runID, run, rev, taskID, actor, IsMarshalChatOrder(ctx))
 	}
 	if stage == "close" && marshal.ManualSafeguardsOptional && standaloneManualRun(run) && manualNothingBuilt(run) {
 		return s.closeUnbuiltManualRun(ctx, runID, run, rev, actor)
@@ -592,22 +615,18 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		// own follow-up does not discard it or call the build timed out.
 		ctx = driver.DetachDeadline(ctx)
 		markManualHandInKept(ctx)
-		changeTask := true
-		if i := taskIndex(run, taskID); i >= 0 {
-			changeTask = run.Tasks[i].EffectiveType() == marshal.TaskChange
-		}
-		noChanges := h.ResultCommit == "" || changeTask && (h.ResultCommit == h.BaseCommit || len(h.FilesTouched) == 0 && strings.TrimSpace(h.Diff) == "")
+		after, snapshotErr := s.Snapshot(ctx, runID)
+		i := taskIndex(after, taskID)
+		returned := snapshotErr == nil && i >= 0 && after.Tasks[i].State != marshal.HandedIn
+		noChanges := h.ResultCommit == "" || h.Unchanged()
 		standalone := standaloneManualRun(run)
-		if noChanges && !standalone {
+		if noChanges && (h.ResultCommit == "" || returned) && !standalone {
 			if reason := failedBuildCheck(h); reason != "" {
 				return "", &ManualBuildFailure{TaskID: taskID, Reason: reason}
 			}
 			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, manualNoChangeBuildDetails(h))
 		}
-		after, snapshotErr := s.Snapshot(ctx, runID)
-		i := taskIndex(after, taskID)
-		returned := snapshotErr == nil && i >= 0 && after.Tasks[i].State != marshal.HandedIn
-		if standalone && (noChanges || returned) {
+		if standalone && (h.ResultCommit == "" || returned) {
 			var decision events.Event
 			if returned {
 				decision = s.manualReturnDecision(ctx, runID, taskID)
@@ -670,7 +689,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if line := after.Tasks[i].CheckLine(); line != "" {
 			details += " · " + line
 		}
-		if !changeTask {
+		if h.Unchanged() {
+			return fmt.Sprintf("Build finished: %s handed in without changes%s. %s", taskID, details, next), nil
+		}
+		if after.Tasks[i].EffectiveType() != marshal.TaskChange {
 			return fmt.Sprintf("Build finished: %s handed in%s. %s", taskID, details, next), nil
 		}
 		return fmt.Sprintf("Build finished: %s changed %s%s. %s", taskID, manualBuildText(strings.Join(h.FilesTouched, ", "), 600), details, next), nil

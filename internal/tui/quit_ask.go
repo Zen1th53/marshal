@@ -204,7 +204,7 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 		w.requestExit()
 		return true, true
 	case w.tooSoonEnter(arm, event):
-		w.setOutput(tooSoonNote("Marshal stayed open", "Press q, then Enter a moment later."), false)
+		w.setOutput(tooSoonNote("Marshal stayed open", "Press q, then Enter a moment later."), true)
 		return true, false
 	}
 	w.setOutput("Still here. Nothing was stopped.", false)

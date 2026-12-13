@@ -169,6 +169,9 @@ const (
 
 // ExecutionRun represents the durable canonical run entity in Process 05.
 type ExecutionRun struct {
+	// RetainedMerges binds results already integrated by the owning Marshal run.
+	// They can satisfy dependencies without claiming new execution evidence.
+	RetainedMerges map[string]string `json:"retained_merges,omitempty"`
 	// Task lanes isolate execution CAS/native authority without changing the approved parent plan.
 	ParentRunID    string                        `json:"parent_run_id,omitempty"`
 	LaneTaskID     string                        `json:"lane_task_id,omitempty"`
@@ -502,6 +505,7 @@ type ExecutionEvidence struct {
 	Cwd                 string               `json:"cwd"`
 	CommandDigest       string               `json:"command_digest"`
 	ExitCode            int                  `json:"exit_code"`
+	WorkerReply         string               `json:"worker_reply,omitempty"`
 	StdoutSummary       string               `json:"stdout_summary"`
 	StderrSummary       string               `json:"stderr_summary"`
 	OutputDigest        string               `json:"output_digest"`

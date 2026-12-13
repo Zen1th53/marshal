@@ -145,7 +145,10 @@ func (MarshalApprove) operation()   {}
 func (MarshalApprove) Name() string { return "marshal/approve" }
 
 // MarshalUsePlan binds the current approved canonical plan and starts it.
-type MarshalUsePlan struct{}
+type MarshalUsePlan struct {
+	PlanID      string
+	PlanVersion int64
+}
 
 func (MarshalUsePlan) operation()   {}
 func (MarshalUsePlan) Name() string { return "marshal/use-plan" }

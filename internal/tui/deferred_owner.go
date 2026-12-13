@@ -223,8 +223,10 @@ func (w *Workspace) applyDeferredOwnerOrder(ctx context.Context, o store.Deferre
 		line := boardOrderLabel(o) + " ran after the review of " + o.TaskID + "."
 		if state != "applied" {
 			line = boardOrderLabel(o) + " could not run after the review of " + o.TaskID + "."
+			w.recordBoardCommandFailure(line + " " + text)
+		} else {
+			w.RecordActivity(line + " " + text)
 		}
-		w.RecordActivity(line + " " + text)
 		w.recordChatEvents(line + " " + text)
 		w.requestRepaint()
 		return false

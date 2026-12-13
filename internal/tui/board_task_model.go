@@ -32,33 +32,36 @@ func (w *Workspace) taskModelCandidates(ctx context.Context) []pickerCand {
 func (w *Workspace) openTaskModelPicker(ctx context.Context, id string) {
 	p := w.marshalPanel()
 	if p == nil {
+		w.setOutput("There is no run with a task to move.", true)
 		return
 	}
 	row, ok := taskRow(p.Board, id)
 	if !ok {
+		w.setOutput(cleanBoard(id)+" is no longer on the Board.", true)
 		return
 	}
 	cid := cleanBoard(id)
 	switch row.State {
 	case boardmodel.TaskWorking:
-		w.setOutput(cid+" is running on "+marshalDisplayName(row.Worker)+" now. Its model can change once it hands in, is sent back or gets stuck.", false)
+		w.setOutput(cid+" is running on "+marshalDisplayName(row.Worker)+" now. Its model can change once it hands in, is sent back or gets stuck.", true)
 		return
 	case boardmodel.TaskReview, boardmodel.TaskAccepted, boardmodel.TaskMerged, boardmodel.TaskCancelled:
-		w.setOutput(cid+" is finished; its model cannot change.", false)
+		w.setOutput(cid+" is finished; its model cannot change.", true)
 		return
 	case boardmodel.TaskQueued:
 		if !app.OperatorCanMoveQueuedTask() {
-			w.setOutput(cid+" has not started yet; in this edition its model can change only after it gets stuck.", false)
+			w.setOutput(cid+" has not started yet; in this edition its model can change only after it gets stuck.", true)
 			return
 		}
 	case boardmodel.TaskParked, boardmodel.TaskRework:
 		// The picker opens.
 	default:
+		w.setOutput(cid+" cannot change models in its current state.", true)
 		return
 	}
 	cands := boardTaskCandidates(w, ctx)
 	if len(cands) == 0 {
-		w.setOutput("No coding agent is installed.", false)
+		w.setOutput("No coding agent is installed.", true)
 		return
 	}
 	worker := row.Worker
@@ -101,7 +104,10 @@ func (w *Workspace) moveTask(ctx context.Context, id, worker string) {
 	w.runCommandFunc(ctx, "model "+id, func(ctx context.Context) (string, error) {
 		answer, err := boardMove(w, ctx, id, worker)
 		if err != nil {
-			return w.plainMoveError(id, worker, err), nil
+			if _, ok := marshal.RefusalOf(err); ok {
+				return "", err
+			}
+			return "", plainSentence(w.plainMoveError(id, worker, err), err)
 		}
 		return answer, nil
 	})
@@ -143,17 +149,13 @@ func moveContinuation(w *Workspace, id, worker string, parked bool, resume func(
 	answer := cleanBoard(id) + " will run on " + marshalDisplayName(worker) + "."
 	if parked && w.marshalPanel().State != marshal.AwaitingUser {
 		if err := resume(); err != nil {
-			// The move happened; only the resume failed. Keep the move's
-			// answer and record the detail.
-			w.RecordActivity("resume after moving " + cleanBoard(id) + " failed: " + err.Error())
+			w.recordBoardCommandFailure(answer + " The run could not resume: " + err.Error())
 		}
 	}
 	return answer
 }
 
-// plainMoveError turns a reassignment service error into one plain sentence;
-// the raw error is logged to Activity only for the ones with nothing to tell
-// the operator.
+// plainMoveError explains why the reassignment was refused.
 func (w *Workspace) plainMoveError(id, worker string, err error) string {
 	msg := err.Error()
 	cid := cleanBoard(id)
@@ -171,8 +173,7 @@ func (w *Workspace) plainMoveError(id, worker string, err error) string {
 		_, reason, _ := strings.Cut(msg, "cannot reassign task with escalation reason:")
 		return cid + " cannot move: " + cleanBoard(strings.TrimSpace(reason)) + "."
 	default:
-		w.RecordActivity("move " + cid + " to " + worker + " failed: " + msg)
-		return cid + " could not move right now."
+		return cid + " could not move: " + msg
 	}
 }
 
@@ -205,8 +206,12 @@ func (w *Workspace) drainTaskMoves(ctx context.Context) {
 		if p := w.marshalPanel(); p != nil {
 			row, ok = taskRow(p.Board, id)
 		}
-		if !ok || !taskModelMovable(row.State) {
-			w.setOutput(cleanBoard(id)+" already started on "+marshalDisplayName(row.Worker)+"; its model was not changed.", false)
+		if !ok {
+			w.recordBoardCommandFailure(cleanBoard(id) + " is no longer on the Board; its model was not changed.")
+			continue
+		}
+		if !taskModelMovable(row.State) {
+			w.recordBoardCommandFailure(cleanBoard(id) + " can no longer move to " + marshalDisplayName(worker) + "; its model was not changed.")
 			continue
 		}
 		w.moveTask(ctx, id, worker)

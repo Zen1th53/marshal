@@ -622,7 +622,7 @@ const (
 	CheckMovedWord = "check moved"
 )
 
-// OwnerDroppedTask distinguishes a Manual drop from other task cancellations.
+// OwnerDroppedTask distinguishes an owner drop from other task cancellations.
 func OwnerDroppedTask(e events.Event) bool {
 	reason, _ := e.Data["reason"].(string)
 	return e.Type == events.EventTypeMarshalTaskCancelled && reason == "dropped by the owner"

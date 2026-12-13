@@ -44,15 +44,23 @@ func ManualProposalAllowed(action string) bool {
 }
 
 func (r *Runtime) requireManualPlanningOwner(ctx context.Context) (string, error) {
-	owner, ok := auth.LocalFromContext(ctx)
-	if !ok || ctx.Value(localControlKey{}) != r || owner.ProjectID() != r.ProjectIdentity() || !r.IsLifecycleOwner() {
-		return "", model.ErrUnauthorized
+	actor, err := r.requireLocalLifecycleOwner(ctx)
+	if err != nil {
+		return "", err
 	}
 	manual, err := r.ManualWorkMode(ctx)
 	if err == nil && !manual {
 		err = marshal.ErrManualWorkModeUnavailable
 	}
-	return owner.ID(), err
+	return actor, err
+}
+
+func (r *Runtime) requireLocalLifecycleOwner(ctx context.Context) (string, error) {
+	owner, ok := auth.LocalFromContext(ctx)
+	if !ok || ctx.Value(localControlKey{}) != r || owner.ProjectID() != r.ProjectIdentity() || !r.IsLifecycleOwner() {
+		return "", model.ErrUnauthorized
+	}
+	return owner.ID(), nil
 }
 
 // ManualGoal is shared by both Boards, including before any run exists.

@@ -176,6 +176,11 @@ const assessingPlanApproval = "assessing plan approval"
 // publishImportedPlan keeps the architecture queued until the imported plan
 // has been assessed, even if a Board refresh falls between the two steps.
 func (w *Workspace) publishImportedPlan(ctx context.Context, m *marshalSession, service *app.MarshalService, runID, provider string, run marshal.Run) string {
+	if run.AmendmentPendingResume {
+		note := "Amended plan ready for your review. Approve it, then resume from the paused card."
+		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
+		return note
+	}
 	ready := "plan ready: " + count(len(run.Tasks), "task", "tasks")
 	auto := editionExtreme && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto
 	note := ready

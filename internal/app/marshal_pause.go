@@ -142,13 +142,17 @@ func (s *MarshalService) requireUncancelledScope(ctx context.Context, runID stri
 		return nil
 	}
 	for _, task := range run.Tasks {
-		if task.State == marshal.Cancelled {
+		if task.State == marshal.Cancelled && !marshal.TaskDropped(run, task) {
 			reason := "task " + task.PlanTaskID + " cancelled; approved plan scope requires review"
-			pauseMarshal(&run, marshal.Pause{Reason: reason, Resolutions: []string{"create and approve an amended plan that removes or replaces the cancelled task and updates its dependencies, then /marshal use-plan"}, Code: marshal.CodeTaskCancelled, Action: marshal.PauseUsePlan})
+			pauseMarshal(&run, marshal.Pause{Reason: reason, Resolutions: []string{"create and approve an amended plan that removes or replaces the cancelled task and updates its dependencies, then /marshal use-plan"}, TaskID: task.PlanTaskID, Code: marshal.CodeTaskCancelled, Action: marshal.PauseUsePlan})
 			return errors.Join(errors.New(reason), s.save(context.WithoutCancel(ctx), runID, run, rev))
 		}
 	}
 	return nil
+}
+
+func reworkDropResolution(taskID string) string {
+	return "Drop " + taskID + " with /marshal cancel " + taskID + ", then review and approve the revised plan."
 }
 
 func marshalPauseError(run marshal.Run) error {
@@ -207,7 +211,9 @@ func validateMarshalTaskIdentity(runID string, t marshal.Task) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("process 05: invalid Marshal task branch for run %s task %s", runID, t.PlanTaskID)
+	revised := statepath.RefName + "/" + runID + "/r<positive revision>/" + t.PlanTaskID
+	return fmt.Errorf("process 05: invalid Marshal task branch: expected %q or %q, found %q",
+		marshalTaskBranch(runID, t.PlanTaskID, 0), revised, t.Branch)
 }
 
 func taskArtifactID(runID string, t marshal.Task) string {
@@ -239,6 +245,7 @@ type RunNotice struct {
 	State   string `json:"state"`
 	Code    string `json:"code"`
 	Summary string `json:"summary"`
+	Detail  string `json:"detail,omitempty"`
 	Next    string `json:"next,omitempty"`
 	// Limit is the byte cap behind a limit pause, the same one the pause
 	// and the Marshal's tool errors carry.
@@ -407,7 +414,8 @@ func (s *MarshalService) assignPauseNotice(ctx context.Context, runID string, ru
 	}
 	if stored, _, err := s.readRun(ctx, runID); err == nil && stored.Pause != nil && stored.Pause.NoticeID != "" &&
 		stored.Pause.Code == run.Pause.Code && stored.Pause.Reason == run.Pause.Reason && stored.Pause.TaskID == run.Pause.TaskID &&
-		stored.Pause.ArchitectureNAReview == run.Pause.ArchitectureNAReview {
+		stored.Pause.ArchitectureNAReview == run.Pause.ArchitectureNAReview &&
+		(run.Pause.Code != marshal.CodeLaneAdmission || stored.Pause.Detail == run.Pause.Detail) {
 		run.Pause.NoticeID = stored.Pause.NoticeID
 		return false
 	}
@@ -429,8 +437,12 @@ func pauseNotice(runID string, p marshal.Pause, at time.Time) RunNotice {
 	if p.Code == marshal.CodeVerificationFailed {
 		summary = RedactApprovalText(p.DisplayReason())
 	}
-	return RunNotice{EventID: p.NoticeID, RunID: runID, TaskID: p.TaskID, State: state, Code: p.Code,
+	n := RunNotice{EventID: p.NoticeID, RunID: runID, TaskID: p.TaskID, State: state, Code: p.Code,
 		Summary: summary, Next: boundedRedacted(strings.Join(p.DisplayResolutions(), "; "), 500), Limit: p.Limit, At: at}
+	if p.Code == marshal.CodeLaneAdmission {
+		n.Detail = p.Detail
+	}
+	return n
 }
 
 // noticeProjectID is the project the notice outbox is read under.
@@ -454,15 +466,26 @@ func (s *MarshalService) recordNotice(ctx context.Context, category string, n Ru
 	if n.At.IsZero() {
 		n.At = s.clock()
 	}
-	payload, err := json.Marshal(n)
+	write, err := s.noticeWrite(category, n)
 	if err != nil {
 		return err
 	}
+	_, err = s.Store.RecordNoticeWithEvent(context.WithoutCancel(ctx), write.Entry, write.Event)
+	return err
+}
+
+func (s *MarshalService) noticeWrite(category string, n RunNotice) (store.NoticeWrite, error) {
+	payload, err := json.Marshal(n)
+	if err != nil {
+		return store.NoticeWrite{}, err
+	}
 	data := map[string]any{"run_id": n.RunID, "task_id": n.TaskID, "state": n.State, "code": n.Code, "summary": n.Summary, "next": n.Next}
+	if n.Detail != "" {
+		data["detail"] = n.Detail
+	}
 	entry := store.NoticeOutboxEntry{EventID: n.EventID, ProjectID: s.noticeProjectID(), RunID: n.RunID, TaskID: n.TaskID, Category: category,
 		Transition: n.State, PhaseOrder: 1, Status: n.Code, Command: n.Next, Summary: n.Summary, PayloadJSON: string(payload), CreatedAt: n.At}
-	_, err = s.Store.RecordNoticeWithEvent(context.WithoutCancel(ctx), entry, model.Event{ID: n.EventID, Type: "marshal.run_notice", ProjectID: s.ProjectID, Timestamp: n.At, Data: data})
-	return err
+	return store.NoticeWrite{Entry: entry, Event: model.Event{ID: n.EventID, Type: "marshal.run_notice", ProjectID: s.ProjectID, Timestamp: n.At, Data: data}}, nil
 }
 
 // announcePause records the notice of a pause just saved. The pause is

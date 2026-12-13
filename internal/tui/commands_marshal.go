@@ -41,7 +41,7 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal web copy                Copy a new one-use Web Board link to the clipboard (pbcopy on macOS)
   /marshal draft discard           Discard an unimported draft and reopen chat
   /marshal draft discard stored    Discard the current stored draft
-  /marshal use-plan                Run the current approved Process 04 plan through Process 05
+  /marshal use-plan                Start an approved plan or resume with an approved amendment
   /marshal approve                 Review the exact plan scope, then approve eligible work
   /marshal close                   Deliver the integrated result (moves the target branch)
   /marshal amend approve|deny      Approve or deny a major amended plan (/goal <sentence> asks for one)
@@ -49,7 +49,7 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal return <task> <reason>  Send a task awaiting your decision back to its worker
   /marshal retry <task> [fresh-session]  Retry a returned Auto task or an escalated task (one provider requires fresh-session)
   /marshal reassign <task> <provider> [model] [effort]  Reassign an escalated task to another worker, model or effort
-  /marshal cancel <task>                 Cancel an escalated task
+  /marshal cancel <task>                 Drop a task at its rework pause or cancel an escalated task
   /marshal model [` + marshalProviderUsage + `]  Show model settings or switch the Marshal provider
   /marshal import <TASK-id> <check>  Review a finished CLI task through normal approval and merge
     Check is the raw text after TASK-id, with its quotes and spacing preserved.
@@ -413,6 +413,12 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		return status + "\n\n" + usage, err
 	}
 	sub := strings.ToLower(args[0])
+	if marshal.ManualSafeguardsOptional && (sub == "drop" || sub == "cancel") {
+		if len(args) < 2 {
+			return "", errors.New("usage: /marshal drop <task>")
+		}
+		return w.manualRunCommand(ctx, "drop", args[1:2])
+	}
 	if manual {
 		switch sub {
 		case "build", "review", "accept-unreviewed", "merge", "check", "close":
@@ -420,14 +426,6 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		case "files", "criteria", "note", "after", "edit":
 			if marshal.ManualSafeguardsOptional {
 				return w.manualEditCommand(ctx, sub, args[1:])
-			}
-		case "drop", "cancel":
-			if marshal.ManualSafeguardsOptional {
-				// Manual: the owner drops any task, in any state but merged.
-				if len(args) < 2 {
-					return "", errors.New("usage: /marshal drop <task>")
-				}
-				return w.manualRunCommand(ctx, "drop", args[1:2])
 			}
 		case "plan":
 			return w.manualPlanningCommand(ctx, sub, strings.Join(args[1:], " "), nil)
@@ -647,7 +645,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		"- Architecture submissions revise the one project contract. Keep every existing component or mark it removed:true, describe every connection's carries, and map each requirement to a component; the first submission covers the whole project.\n"+
 		"- Write the plan pack to "+app.MarshalPackRelativePath+"/: REQUIREMENTS.md, 00_INDEX.md and tasks/<id>.md for every task id, each a non-empty Markdown file of at most 64 KiB. The runtime refuses a draft whose pack is missing a note or has a note for no task. A governed worker's worktree has no copy of the pack: the runtime delivers its own tasks/<id>.md text inside a brief of at most 4 KiB and refuses a draft whose governed task note does not fit, so keep each such note under 3.5 KiB and name in it every path the worker must write.\n"+
 		"- Write the task list to "+marshalDraftRelativePath+" as JSON of the form "+
-		`{"tasks":[{"id":"short-unique-id","title":"...","criteria":["..."],"paths":["files to change"],"depends_on":["task ids"],"worker":"...","mode":"governed","control":"free","checks":[{"command":"executable command","criteria":["criterion this command proves"]}]}]}`+
+		`{"tasks":[{"id":"short-unique-id","title":"...","type":"change","criteria":["..."],"paths":["files to change"],"depends_on":["task ids"],"worker":"...","mode":"governed","control":"free","checks":[{"command":"executable command","criteria":["criterion this command proves"]}]}]}`+
 		" and nothing else. Confirm each write succeeded and each file exists on disk: write the pack first, then plan-draft.json, then read back and validate both. Only after successful read-back and validation, publish the completion marker "+marshalDraftRelativePath+".ready containing ready. Do not touch the draft or pack after publishing the marker; the watcher may move them. Do not read a planned path before its write succeeds; repair failed writes before read-back. An edit preview is not a completed write. Every field shown is required; use an empty list for no dependencies. Map each check only to the criteria it proves; a criterion without passing evidence cannot be accepted. After the runtime accepts the canonical plan, approval follows the protocol above. "+instructions+"\n"+buildRoleAuthority, ".marshal/", statepath.DirName+"/"), nil
 }
 
@@ -1589,6 +1587,11 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 			p.Board.Stale = true
 		}
 	}
+	if service == nil && w.runtime != nil && app.CanUseAmendedPlan(p.run) {
+		if bare := w.runtime.Marshal(); bare != nil {
+			w.noteApprovedAmendment(bare, p)
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.runID == runID {
@@ -1812,9 +1815,47 @@ func (w *Workspace) latestAdmittedMarshalRun(ctx context.Context) (string, marsh
 }
 
 func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
-	if manual, err := w.manualMode(ctx); err != nil {
+	manual, err := w.manualMode(ctx)
+	if err != nil {
 		return "", err
-	} else if manual && (w.executionClient == nil || w.executionHost != nil) {
+	}
+	op, _ := ctx.Value(amendedPlanKey{}).(control.MarshalUsePlan)
+	target, _ := ctx.Value(pausedRunKey{}).(string)
+	if target == "" && !manual {
+		if panel := w.marshalPanel(); panel != nil && (panel.run.State == marshal.AwaitingUser || panel.run.AmendmentPendingResume) {
+			target = panel.RunID
+		} else if panel == nil && w.runtime != nil {
+			id, run, err := w.latestAdmittedMarshalRun(ctx)
+			if err == nil && (run.State == marshal.AwaitingUser || run.AmendmentPendingResume) {
+				target = id
+			}
+		}
+	}
+	var expected int64
+	if target != "" {
+		if w.runtime == nil {
+			return "", model.ErrUnavailable
+		}
+		service := w.runtime.Marshal()
+		if service == nil {
+			return "", model.ErrUnavailable
+		}
+		record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, target)
+		if err != nil {
+			return "", err
+		}
+		p, err := service.ApprovedAmendment(ctx, record.Value)
+		if err != nil {
+			return "", err
+		}
+		current := control.MarshalUsePlan{PlanID: p.ID, PlanVersion: p.Version}
+		if op.PlanID != "" && op != current {
+			return "", errors.New("the amended plan changed; look at the paused card again")
+		}
+		op, expected = current, record.Revision
+	}
+
+	if target == "" && manual && (w.executionClient == nil || w.executionHost != nil) {
 		p, err := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
 		if err != nil {
 			return "", err
@@ -1835,11 +1876,14 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 			m.finishHolder(holderID, cancel, false)
 		}
 	}()
-	runID := fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
+	runID := target
+	if runID == "" {
+		runID = fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
+	}
 	m.updateHolder(holderID, runID, "", "", "")
 	if w.executionClient != nil && w.executionHost == nil {
 		id := uuid.NewString()
-		if _, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, Operation: control.MarshalUsePlan{}}); err != nil {
+		if _, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, ExpectedRevision: expected, Operation: op}); err != nil {
 			return "", err
 		}
 		m.mu.Lock()
@@ -1859,7 +1903,7 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 			}
 		}
 		id := uuid.NewString()
-		if _, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, Operation: control.MarshalUsePlan{}}); err != nil {
+		if _, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: expected, Operation: op}); err != nil {
 			return "", err
 		}
 		m.mu.Lock()
@@ -1868,7 +1912,7 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 		m.mu.Unlock()
 		return "Approved plan submitted to the host; the panel will show the result.", nil
 	}
-	run, err := service.BindApprovedPlan(ctx, runID)
+	run, err := service.UseApprovedPlan(ctx, runID, op, expected)
 	if errors.Is(err, plan.ErrPlanNotFound) {
 		return "", plainSentence("There is no approved plan to run yet.", err)
 	}
@@ -2196,7 +2240,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 		m.mu.Lock()
 		m.amended = false
 		m.mu.Unlock()
-		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		if run.AmendmentPendingResume || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "plan approved"))
 			return
 		}
@@ -2367,6 +2411,11 @@ func limitNoticeText(entry store.NoticeOutboxEntry, rendered string) string {
 // noticeActivityLine is the one Activity line a run or approval outbox notice
 // becomes: what happened, in the notice's own first words. "" when it has none.
 func noticeActivityLine(entry store.NoticeOutboxEntry, rendered string) string {
+	if app.LaneAdmissionNoticeDetail(entry) != "" {
+		// The durable decision projects the notice and its diagnostic to both
+		// Boards even when there is no Marshal inbox to deliver to.
+		return ""
+	}
 	what := "Approval " + entry.Transition
 	if entry.Category == app.RunNoticeCategory || entry.Category == app.TaskNoticeCategory {
 		what = "Run " + entry.Transition
@@ -2915,7 +2964,7 @@ func (w *Workspace) runAmend(runCtx context.Context, m *marshalSession, service 
 	}
 	note := "amended in scope"
 	if major {
-		run, err := service.Resume(runCtx, runID)
+		run, err := service.Snapshot(runCtx, runID)
 		if err != nil {
 			w.marshalPublish(m, runID, w.marshalPanelWithNote(runID, provider, "amendment failed: "+err.Error()))
 			return true, err
@@ -3560,6 +3609,9 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 	if err != nil {
 		return "", err
 	}
+	if input.Source == "rework-card" && record.Value.ReworkDropTask() != input.TaskID {
+		return "", errors.New("the rework pause changed")
+	}
 	request, bound := ctx.Value(marshalRunRequestKey{}).(marshalRunRequest)
 	id := request.ID
 	if !bound {
@@ -3629,7 +3681,7 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 		case "reassign":
 			return fmt.Sprintf("Task %s will run on %s; choose Ctrl+K Continue or use the Web Continue button.", input.TaskID, input.Worker), nil
 		case "cancel":
-			return fmt.Sprintf("Task %s cancelled. Open the run’s recovery card, press y, then Enter after a moment.", input.TaskID), nil
+			return fmt.Sprintf("Task %s dropped. Review and approve a plan that removes or replaces it before continuing.", input.TaskID), nil
 		}
 	}
 	return fmt.Sprintf("Your command was %s (%s).", receipt.State, receipt.ID), nil

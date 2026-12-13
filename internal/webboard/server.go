@@ -62,9 +62,10 @@ type Server struct {
 	links        map[string]time.Time
 	spent        map[string]bool // true if the link issued the current bearer
 	// demo keeps one fixed link that is never spent (the demo only).
-	demo   bool
-	source Source
-	sink   Sink
+	demo          bool
+	source        Source
+	sink          Sink
+	actionFailure atomic.Pointer[func(string) uint64]
 	// actKey signs the action tokens; epoch counts the actions taken, so a
 	// token works once.
 	actKey             []byte

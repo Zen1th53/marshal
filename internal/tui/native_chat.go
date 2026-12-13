@@ -79,8 +79,9 @@ type nativeChatState struct {
 	// current turn and whether the owner wrote it. A chat order or stage
 	// (manualOrderMCP) acts only in a turn the owner started; a decision
 	// request, notice or wake the runtime sent never authorizes one.
-	turnID    string
-	turnOwner bool
+	turnID         string
+	turnOwner      bool
+	turnDropTarget string
 	// turnRunning: a turn was sent to the provider and has not ended (no
 	// result or exit event yet). held contains Manual notices and review
 	// requests waiting for that turn to end.
@@ -728,31 +729,39 @@ func (w *Workspace) nativeChatDecisionTarget() (string, bool) {
 // noteMarshalTurn records that message id, written by the owner or not,
 // starts the Marshal's next turn. The returned revert restores the earlier
 // turn when the message was not delivered and no later one replaced it.
-func (w *Workspace) noteMarshalTurn(id string, owner bool) (revert func()) {
-	w.chat.mu.Lock()
-	prevID, prevOwner := w.chat.turnID, w.chat.turnOwner
-	w.chat.turnID, w.chat.turnOwner = id, owner
-	w.chat.mu.Unlock()
-	return func() {
-		w.chat.mu.Lock()
-		if w.chat.turnID == id {
-			w.chat.turnID, w.chat.turnOwner = prevID, prevOwner
-		}
-		w.chat.mu.Unlock()
-	}
+func (w *Workspace) noteMarshalTurn(id string, owner bool, text ...string) (revert func()) {
+	return w.noteChatTurn(id, owner, false, text)
 }
 
 // noteNativeTurn records the turn before Send, since a fast result can
 // arrive before Send returns.
-func (w *Workspace) noteNativeTurn(id string, owner bool) (revert func()) {
+func (w *Workspace) noteNativeTurn(id string, owner bool, text string) (revert func()) {
+	return w.noteChatTurn(id, owner, true, []string{text})
+}
+
+func (w *Workspace) noteChatTurn(id string, owner, native bool, text []string) (revert func()) {
+	dropTarget := ""
+	if owner && len(text) > 0 {
+		if sentence, ok := parseManualSentence(text[0]); ok && sentence.op == "manual/drop" {
+			if panel := w.marshalPanel(); panel != nil {
+				dropTarget = panel.RunID + "/" + sentence.task
+			}
+		}
+	}
 	w.chat.mu.Lock()
-	prevID, prevOwner, prevRunning := w.chat.turnID, w.chat.turnOwner, w.chat.turnRunning
-	w.chat.turnID, w.chat.turnOwner, w.chat.turnRunning = id, owner, true
+	prevID, prevOwner, prevDrop, prevRunning := w.chat.turnID, w.chat.turnOwner, w.chat.turnDropTarget, w.chat.turnRunning
+	w.chat.turnID, w.chat.turnOwner, w.chat.turnDropTarget = id, owner, dropTarget
+	if native {
+		w.chat.turnRunning = true
+	}
 	w.chat.mu.Unlock()
 	return func() {
 		w.chat.mu.Lock()
 		if w.chat.turnID == id {
-			w.chat.turnID, w.chat.turnOwner, w.chat.turnRunning = prevID, prevOwner, prevRunning
+			w.chat.turnID, w.chat.turnOwner, w.chat.turnDropTarget = prevID, prevOwner, prevDrop
+			if native {
+				w.chat.turnRunning = prevRunning
+			}
 		}
 		w.chat.mu.Unlock()
 	}
@@ -1422,9 +1431,11 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 	w.chat.mu.Unlock()
 	if send != "" {
 		// A Manual step said in words: the typed command its button stands for.
-		if reply, handled := w.terminalSentence(ctx, send); handled {
+		if reply, err, handled := w.terminalSentence(context.WithValue(ctx, chatTypedKey{}, true), send); handled {
 			w.nativeChatSendFailed(tr)
-			if reply != "" {
+			if err != nil {
+				w.chatNote(chat.Note, err.Error())
+			} else if reply != "" {
 				w.chatNote(chat.Note, reply)
 			}
 			return true

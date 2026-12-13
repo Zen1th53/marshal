@@ -1,5 +1,28 @@
 version: 1
 features:
+  - id: owner-task-drop
+    name: Owner task drop in Auto and Manual
+    status: partial
+    editions: [default]
+    sources:
+      - internal/app/marshal_manual_drop.go
+      - internal/tui/board_task_detail.go
+      - internal/tui/proposal_order_extreme.go
+      - internal/tui/webboard_manual.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/getting-started.md
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#work"
+        anchor: '"manual/drop": "Drop task"'
+        kind: control
+    tui:
+      - routeOrCommand: Run → task card → D
+        anchor: D drop task · keeps its branch
+        kind: control
+
   - id: architecture-finding-producers
     name: Durable architecture producer findings and anchor freshness
     status: partial
@@ -140,6 +163,43 @@ features:
         kind: control
 
   # ---- Web Board features ---------------------------------------------------
+  - id: board-command-failures
+    status: unknown
+    name: Persistent Board command failure reasons
+    editions: [default, governed]
+    sources:
+      - internal/tui/board_answer.go
+      - internal/tui/board_change.go
+      - internal/tui/board_live.go
+      - internal/tui/board_marshal_picker.go
+      - internal/tui/board_retry.go
+      - internal/tui/board_task_model.go
+      - internal/tui/marshal_own_model.go
+      - internal/tui/memory_view_live.go
+      - internal/tui/webboard.go
+      - internal/tui/webboard_act.go
+      - internal/tui/workspace.go
+      - internal/webboard/act.go
+      - internal/webboard/frame.go
+      - internal/webboard/limits.go
+      - internal/webboard/page/app.js
+      - internal/webboard/server.go
+      - internal/webboard/settings.go
+    tests:
+      - internal/tui.TestBoardCommandEventSaysWhoDidWhatAndTheAnswer
+      - internal/tui.TestManualStageRefusalShownPlainly
+      - internal/webboard.TestFrameMapsEveryField
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function renderCommandFailure(f)'
+        kind: view
+    tui:
+      - routeOrCommand: Board command/status line
+        anchor: 'func (w *Workspace) setCommandFailureLocked('
+        kind: view
+
   - id: execution-mode-display
     status: unknown
     name: Building and reviewing counts on both Boards
@@ -520,7 +580,7 @@ features:
       - docs/configuration.md
     web:
       - routeOrCommand: "#home"
-        anchor: 'setText("card-summary", [pauseText(p.cause), p.resets].filter(Boolean).join(" · "));'
+        anchor: 'setText("card-summary", [cause, p.resets].filter(Boolean).join(" · "));'
         kind: control
       - routeOrCommand: "#activity"
         anchor: 'function renderActivity(f)'
@@ -1065,22 +1125,60 @@ features:
 
   - id: TUI-CMD-marshal-use-plan
     status: unknown
-    name: Run the current approved Process 04 plan through Process 05
+    name: Run the approved plan or resume a paused run with an approved amendment
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
       - internal/app/marshal_bind_plan.go
+      - internal/app/marshal_task_lane_extreme.go
+      - internal/execution/task_lane_extreme.go
+      - internal/app/marshal_resume_plan.go
+      - internal/tui/boardv2_cards_paused.go
+      - internal/webboard/page/app.js
       - internal/plan/dag.go
     tests:
       - internal/app.TestBindApprovedPlanRefusesIntegrationWorktreeName
       - internal/plan.TestTaskIdentifiersReserveIntegrationWorktreeNames
     docs:
       - docs/how-it-works.md
-    web: []
+      - docs/how-it-works.md#resuming-with-an-amended-plan
+      - docs/board-and-keys.md#stop-and-continue
+    web:
+      - routeOrCommand: "#home"
+        anchor: '"manual/use-plan": "Bind approved plan"'
+        kind: control
+      - routeOrCommand: "#home"
+        anchor: 'function runPausedCard(f, label)'
+        kind: control
     tui:
       - routeOrCommand: /marshal use-plan
         anchor: 'case "use-plan":'
         kind: control
+
+  - id: BOARD-LANE-ADMISSION
+    status: unknown
+    name: Pause and Activity notice with the task lane admission mismatch
+    editions: [default, governed]
+    sources:
+      - internal/tui/board_run_view.go
+      - internal/tui/boardv2_cards_paused.go
+      - internal/tui/commands_marshal.go
+      - internal/app/marshal_lane_admission.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/how-it-works.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'p.kind === "lane_admission"'
+        kind: view
+      - routeOrCommand: "#activity"
+        anchor: 'e.kind === "lane_admission" && e.detail'
+        kind: view
+    tui:
+      - routeOrCommand: Run
+        anchor: 'v.section("LANE ADMISSION NOTICES")'
+        kind: view
 
   - id: TUI-CMD-marshal-approve-task
     status: unknown
@@ -2074,6 +2172,9 @@ features:
       - routeOrCommand: y then Enter after a moment (confirm the named recovery)
         anchor: 'z.enter.binding = pausedRevision(z)'
         kind: control
+      - routeOrCommand: y then Enter on the paused card
+        anchor: '"Resume with amended plan"'
+        kind: control
       - routeOrCommand: o (open the paused card, then ↑ and ↓ to scroll)
         anchor: 'c.Cause = cleanBoard(app.RedactApprovalText(run.Pause.DisplayReason()))'
         kind: view
@@ -2964,6 +3065,30 @@ features:
     tui:
       - routeOrCommand: /marshal settings acceptance-mode
         anchor: 'settingscatalog.Apply('
+        kind: control
+
+  - id: drop-task-at-rework-limit
+    name: Owner drop from a rework limit pause
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_dispatch_default.go
+      - internal/app/marshal_dispatch_extreme.go
+      - internal/app/marshal_lifecycle.go
+      - internal/tui/boardv2_cards_paused.go
+      - internal/tui/boardv2_cards_keys.go
+      - internal/tui/webboard_act.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/how-it-works.md#when-a-task-reaches-its-rework-limit
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'if (op === "pause/drop-task")'
+        kind: control
+    tui:
+      - routeOrCommand: Board paused card k
+        anchor: 'Label: "Drop task "'
         kind: control
 
   - id: setting-rework-limit
@@ -4812,9 +4937,6 @@ pending:
     missing: web
     source: internal/tui/commands_marshal.go
   - id: TUI-CMD-marshal-model
-    missing: web
-    source: internal/tui/commands_marshal.go
-  - id: TUI-CMD-marshal-use-plan
     missing: web
     source: internal/tui/commands_marshal.go
   - id: TUI-CMD-marshal-import

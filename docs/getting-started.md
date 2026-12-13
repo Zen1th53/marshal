@@ -352,12 +352,13 @@ drops a task by itself: tasks that were never built and are not in the new list
 stay queued, and Marshal names them so you can remove one with
 `/marshal drop <task>`.
 
-`/marshal drop <task>` (or "drop order-1" in the chat; `/marshal cancel <task>`
-does the same in Manual) ends a task you no longer want, in any state but
-merged: queued, handed in, sent back or stuck. Its work stays on its branch and
-worktree, which the reply names. A dropped task no longer holds back another
-task's merge or the delivery; when every other task is merged, `/marshal close`
-delivers them.
+In the default edition, you can drop a task in Auto or Manual. Type
+"drop order-1" in chat, run `/marshal drop <task>` (or `/marshal cancel <task>`),
+or use **Drop task** on the task card. Only your order drops a task, and an
+unmerged task's work stays on its branch. Dropped tasks no longer hold up
+dependent work, integration or delivery. Auto still waits for you to confirm
+**Deliver** after the final check. In Manual, use `/marshal close` to deliver
+after the remaining tasks are merged.
 
 You can change a task's contract at any time before it is merged:
 `/marshal files <task> <file>...` lets it change more files (`-file` removes

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -101,6 +102,17 @@ func (r *Runtime) observeRequiredMarshalIntegrationSource(ctx context.Context, s
 			}
 			root = candidate
 		}
+	}
+	if root.RunID == "" && len(retainedMarshalMerges(expected)) == len(expected.Tasks) && len(expected.Tasks) > 0 {
+		if _, err := r.Plans().Handoff(ctx, goal.SessionID, p.ProjectID); err != nil {
+			return err
+		}
+		digest := fmt.Sprintf("%s/%s", p.Goal.RequestDigest, p.Goal.ConstraintDigest)
+		created, err := r.Execution().startMarshalPlanExecution(ctx, goal.SessionID, p, expected, digest)
+		if err != nil {
+			return err
+		}
+		root = *created
 	}
 	if root.RunID == "" {
 		return fmt.Errorf("%w: no completed canonical Process05 root matches this goal/plan; re-review the current goal and plan and re-execute before continue", projectcontext.ErrReviewPending)
@@ -213,7 +225,7 @@ func (r *Runtime) requiredCompletionSourceFenced(ctx context.Context, snapshots 
 
 func (r *Runtime) validateRequiredIntegrationSource(ctx context.Context, source *requiredIntegrationSource, root execution.ExecutionRun, tasks map[string]execution.TaskExecution) error {
 	stored, err := r.store.GetMarshalRun(ctx, r.ProjectID(), source.marshalRunID)
-	if err != nil || stored.Revision != source.marshalRevision || !reflect.DeepEqual(stored.Value, source.marshalRun) || len(stored.Value.Tasks) != len(tasks) || !stored.Value.Process05Bound || stored.Value.State != marshal.Verifying || stored.Value.PlanID != root.PlanID || stored.Value.PlanVersion != root.PlanVersion {
+	if err != nil || stored.Revision != source.marshalRevision || !reflect.DeepEqual(stored.Value, source.marshalRun) || len(stored.Value.Tasks) != len(tasks)+len(root.RetainedMerges) || !maps.Equal(root.RetainedMerges, retainedMarshalMerges(stored.Value)) || !stored.Value.Process05Bound || stored.Value.State != marshal.Verifying || stored.Value.PlanID != root.PlanID || stored.Value.PlanVersion != root.PlanVersion {
 		return projectcontext.Changed("project_context_integration_source_extreme.go:219")
 	}
 	p, err := r.store.GetActivePlan(ctx, root.ProjectID)
@@ -262,6 +274,16 @@ func (r *Runtime) validateRequiredIntegrationSource(ctx context.Context, source 
 	}
 	seen := map[string]bool{}
 	for _, task := range source.marshalRun.Tasks {
+		if commit := root.RetainedMerges[task.PlanTaskID]; commit != "" {
+			if seen[task.PlanTaskID] {
+				return projectcontext.Changed("duplicate retained merge")
+			}
+			seen[task.PlanTaskID] = true
+			if err := r.validateRetainedMarshalMerge(ctx, source, task, commit); err != nil {
+				return err
+			}
+			continue
+		}
 		actual, exists := tasks[task.PlanTaskID]
 		if !exists || seen[task.PlanTaskID] || task.State != marshal.Merged || task.Mode != marshal.Governed || task.Worker != actual.AssignedHarness || !fullProofObject(task.ResultCommit) || !fullProofObject(actual.ResultCommit) {
 			return projectcontext.Changed("project_context_integration_source_extreme.go:261")
@@ -306,4 +328,21 @@ func (r *Runtime) validateRequiredIntegrationSource(ctx context.Context, source 
 	// Existing verifier provenance validation checks typed provider observations.
 	// This source bridge conveys no model PASS or completion grant.
 	return ctx.Err()
+}
+
+func (r *Runtime) validateRetainedMarshalMerge(ctx context.Context, source *requiredIntegrationSource, task marshal.Task, commit string) error {
+	if !task.CarriedResult || task.State != marshal.Merged || commit != task.ResultCommit || !fullProofObject(commit) {
+		return projectcontext.Changed("retained merge binding")
+	}
+	attempt := 1 + task.EvidenceAttemptBase + taskReturns(task)
+	handin, err := r.store.GetMarshalHandIn(ctx, source.marshalRunID, task.PlanTaskID, attempt)
+	if err != nil || handin.Value.Provider != task.Worker || handin.Value.Mode != task.Mode || !fullProofObject(handin.Value.ResultCommit) {
+		return projectcontext.Changed("retained merge hand-in")
+	}
+	for _, pair := range [][2]string{{handin.Value.ResultCommit, commit}, {commit, source.head}} {
+		if _, err := runtimeProofGit(ctx, source.workspace, "merge-base", "--is-ancestor", pair[0], pair[1]); err != nil {
+			return projectcontext.Changed("retained merge ancestry")
+		}
+	}
+	return nil
 }
