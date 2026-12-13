@@ -99,7 +99,7 @@ func (w *Workspace) drainQueuedStop(ctx context.Context) {
 		w.actOnStop(ctx, stop)
 		return
 	}
-	w.setOutput("The run moved on while the Marshal finished its step, so the action you chose did not run. The Board shows what it needs now.", false)
+	w.recordBoardCommandFailure("The run moved on while the Marshal finished its step, so the action you chose did not run. The Board shows what it needs now.")
 }
 
 // currentStopFor is the stop the Board shows now whose Enter runs commands:

@@ -4,17 +4,64 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 )
+
+type commandFailure struct {
+	sequence uint64
+	text     string
+}
+
+func (w *Workspace) boardCommandFailure() commandFailure {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.commandFailure
+}
+
+// setCommandFailureLocked keeps a command's reason through run refreshes
+// and other answers. The caller holds w.mu.
+func (w *Workspace) setCommandFailureLocked(text string) {
+	text = redaction.Private(RedactContent(text, w.state.KnownSecrets))
+	text = strings.TrimSpace(ownerWords(text))
+	w.commandFailure.sequence++
+	w.commandFailure.text = firstNonEmpty(text, "The Board could not complete the command.")
+}
+
+func (w *Workspace) recordBoardCommandFailure(reason string) uint64 {
+	w.mu.Lock()
+	w.setCommandFailureLocked(reason)
+	failure := w.commandFailure
+	w.state.LastOutput = activityTail(strings.TrimSpace(w.state.LastOutput + "\n" + failure.text))
+	w.mu.Unlock()
+	w.addNote(failure.text, true)
+	w.requestRepaint()
+	return failure.sequence
+}
+
+// clearCommandFailure acknowledges the status and its associated answer.
+// Only the input loop calls this.
+func (w *Workspace) clearCommandFailure() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.commandFailure.text == "" {
+		return false
+	}
+	w.commandFailure.text = ""
+	if w.answerIsError || w.lastRefusal != nil {
+		w.boardUI.ack, w.boardUI.ackSeq, w.boardUI.answerScroll = w.answer, w.outputSeq.Load(), 0
+	}
+	return true
+}
 
 // The Board's footer has room for one line, so a command answer of several
 // lines (/status, /goal, /tasks, a usage text) opens in an overlay over the
 // Board instead of showing only its last line. Like the help it scrolls
 // with j/k and the page keys, and Esc or Enter closes it. Any other key
 // closes it and goes on to do what it does, so a Board key acts and a
-// command started with / is typed whole; a click or a newer run note closes it too, the way they replace
-// the footer's one-line answer. Background messages never open it: they
-// are Activity lines (board_notes.go).
+// command started with / is typed whole. A click or a newer run note
+// closes ordinary answers. Background messages never open it: they are
+// Activity lines (board_notes.go).
 
 // boardAnswerText is an unread multiline answer or refusal.
 // Only an answer to the operator's own command counts: a background
@@ -68,6 +115,7 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 			note := "Clipboard: link copied."
 			if err != nil {
 				note = "Clipboard: unavailable. Select the link in your terminal to copy it."
+				w.recordBoardCommandFailure(note)
 			} else if !sure {
 				note = "Clipboard: link sent to the terminal. Check that it pastes."
 			}
@@ -78,6 +126,12 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 	}
 	ui := &w.boardUI
 	switch {
+	case isRune(event, 'D') && ui.taskDropTarget != "" && out == ui.taskDropCard:
+		target := ui.taskDropTarget
+		_, task, _ := strings.Cut(target, "/")
+		w.askKeyStep(event, "drop "+task+" and keep its branch", func() {
+			w.runCommand(w.workers.context(), "/marshal drop "+target)
+		})
 	case event.Type == KeyDown || event.Type == KeyRune && event.Rune == 'j':
 		ui.answerScroll = min(ui.answerMax, ui.answerScroll+1)
 	case event.Type == KeyUp || event.Type == KeyRune && event.Rune == 'k':
@@ -87,6 +141,7 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 	case event.Type == KeyPgUp:
 		ui.answerScroll = max(0, ui.answerScroll-10)
 	case event.Type == KeyEsc || event.Type == KeyEnter:
+		w.clearCommandFailure()
 		ui.ack, ui.ackSeq, ui.answerScroll = out, w.outputSeq.Load(), 0
 	default:
 		// Any other key closes the answer and still does what it does:

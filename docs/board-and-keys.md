@@ -45,6 +45,8 @@ The home shows only the header, a faint rule, **Now**, **From you** and one key 
 
 The home screen draws at any size down to about 40 × 10: the blank rows go first, then the lower lines. The key line stays on the second-last row; a status that wraps takes the one last row, cut to fit.
 
+When a Board command is refused or fails, its reason appears on the terminal command/status line and in the Web Board’s status message. If the terminal command line holds a draft or a confirmation, the reason appears just above it. The same status applies to a Web button or keyboard shortcut, including actions refused because the card changed, the button disappeared, or the action had already been submitted. Failures that arrive after the initial response also appear in this status. If a retry, model move, or applied change succeeds but the run cannot resume, the status shows the resume failure. The latest failure stays through Board refreshes. Start typing again or press `Esc` on the terminal Board to clear it. On the Web Board, type in any input, including search, or click the status message to dismiss it. Activity keeps the result for later reference.
+
 ### Stall recovery
 
 When dispatch stalls in Auto, **Now** on terminal Home and **Work** on Web Home name the task and how long it has waited for a worker. Marshal retries eligible Returned and Reassigned tasks once per attempt without asking you. The retry follows the run's existing limits and provider settings. If the retry fails or the same attempt is still stalled after the retry, the Board asks you to open the Marshal chat. An Escalated task waits for your decision.
@@ -93,6 +95,12 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 
 Use **Stop** from Board Home with `Ctrl+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board.
 
+When a pause calls for a plan change, review and approve the amendment. Press
+`y` and then `Enter` on the terminal paused card, or click **Resume with amended
+plan** on the Web Board. Both continue the same run with its merged work. Until
+an approved amendment is ready, the card says so and shows the available
+recovery choices.
+
 When a final check pauses the run, use **Rerun the final check** on the paused card or **Continue** in the Web Board's Home or Work controls. In the terminal, use the paused card or choose **Continue** in the `Ctrl+K` palette for an Auto run. A Manual run uses its final-check command. The page shows the reason if the request cannot start. Each authenticated Web request during this pause is recorded in the project audit log, including one from a stale page.
 
 When an owner decision is pending, typing `decide` or `approve it` in the
@@ -118,6 +126,10 @@ Board keys act on the Board and are never typed into the line to the Marshal. Th
 - `/` still opens the command line when you type a command in one go (`/view classic`, `Enter`). A command typed there, such as `/quit`, runs as typed.
 
 On the Run, Inbox and Readiness pages, `Enter` shows the selected row in full and `Esc` closes it. On a task row this is the task card: state, title, writer and reviewer, model, files and why it waits, then the instructions the worker was given, the acceptance criteria, the check command, rework you asked for, where the work is (branch, worktree, hand-in commit), the last step with its time and outcome, and the last review in the reviewer's own words. `j`/`k` and `PgUp`/`PgDn` scroll a long card. `Enter` on a row never moves the keys to the chat. Press `Esc` to go home, where `Enter` opens the chat. The Readiness page offers no check by key: providers are checked when a plan first uses them, and `/provider check <name>` checks one now.
+
+In the default edition's Auto and Manual modes, open an unmerged task card
+and press **D**, then confirm with **Enter**. On the Web Board, open the task
+in Work and choose **Drop task**. The task ends and its branch is kept.
 
 When no provider can plan, the first-run **sign-in screen** owns the keyboard until you leave it, even when text was left in the composer. It takes only `r` (check again), `Enter` (go on to the Board without a Marshal chat), `q` (quit), `y` and `t` (the usage-counts question) and `a`/`m` (Auto or Manual). It has nothing to choose, and it does not show `/marshal model`.
 

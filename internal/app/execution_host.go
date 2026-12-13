@@ -55,19 +55,20 @@ type ExecutionHost struct {
 	noticeSink    func(string, string) error
 }
 type hostExecution struct {
-	approval      *control.MarshalApprove
-	approvalActor string
-	delivery      *control.MarshalAuthorizeDelivery
-	closeRun      bool
-	usePlan       bool
-	planGoal      string
-	amendDecision *control.MarshalAmendDecide
-	amendReason   string
-	amendRevision int64
-	resume        bool
-	stallRetry    control.MarshalResume
-	state         control.MarshalExecutionState
-	cancel        context.CancelFunc
+	approval        *control.MarshalApprove
+	approvalActor   string
+	delivery        *control.MarshalAuthorizeDelivery
+	closeRun        bool
+	usePlan         *control.MarshalUsePlan
+	usePlanRevision int64
+	planGoal        string
+	amendDecision   *control.MarshalAmendDecide
+	amendReason     string
+	amendRevision   int64
+	resume          bool
+	stallRetry      control.MarshalResume
+	state           control.MarshalExecutionState
+	cancel          context.CancelFunc
 }
 
 type hostProposalSubmission struct {
@@ -317,6 +318,15 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 	if op, ok := c.Operation.(control.MarshalAuthorizeDelivery); ok {
 		deliveryPayload = &op
 	}
+	var usePlanPayload *control.MarshalUsePlan
+	if op, ok := c.Operation.(control.MarshalUsePlan); ok {
+		if (op.PlanID == "") != (op.PlanVersion == 0) || op.PlanVersion < 0 {
+			return control.Receipt{}, model.ErrInvalid
+		}
+		if op != (control.MarshalUsePlan{}) {
+			usePlanPayload = &op
+		}
+	}
 	var stallPayload *control.MarshalResume
 	if stallRetry.StalledTask != "" {
 		stallPayload = &stallRetry
@@ -331,7 +341,8 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		Delivery                        *control.MarshalAuthorizeDelivery `json:",omitempty"`
 		ManualStop                      *control.MarshalStop              `json:",omitempty"`
 		StallRetry                      *control.MarshalResume            `json:",omitempty"`
-	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, amendDecisionPayload, amendPayload, planPayload, approvalPayload, deliveryPayload, manualStop, stallPayload})
+		UsePlan                         *control.MarshalUsePlan           `json:",omitempty"`
+	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, amendDecisionPayload, amendPayload, planPayload, approvalPayload, deliveryPayload, manualStop, stallPayload, usePlanPayload})
 	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
 	saved, readErr := h.runtime.Store().HostCommandReceipt(ctx, h.runtime.ProjectID(), c.RequestID, c.IdempotencyKey)
 	if readErr == nil {
@@ -390,7 +401,7 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 			if _, closeRun := c.Operation.(control.MarshalClose); closeRun && OwnerDeliveryRequired(e.state.Run) {
 				return control.Receipt{}, ErrOwnerDeliveryRequired
 			}
-			if deliveryPayload != nil || amendPayload != nil || amendDecisionPayload != nil {
+			if deliveryPayload != nil || amendPayload != nil || amendDecisionPayload != nil || usePlanPayload != nil {
 				return control.Receipt{}, model.ErrConflict
 			}
 			return h.receipts[e.state.RequestID], nil
@@ -465,7 +476,9 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		if e.closeRun {
 			e.approvalActor = actor
 		}
-		_, e.usePlan = c.Operation.(control.MarshalUsePlan)
+		if op, ok := c.Operation.(control.MarshalUsePlan); ok {
+			e.usePlan, e.usePlanRevision = &op, c.ExpectedRevision
+		}
 		h.executions[c.TargetID] = e
 		h.latest = c.TargetID
 		receipt.State = control.Accepted
@@ -548,8 +561,8 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 			run, err = authorized.Approve(ctx, id, e.approval.Reviewed)
 		}
 	}
-	if e.usePlan {
-		run, err = s.BindApprovedPlan(ctx, id)
+	if e.usePlan != nil {
+		run, err = s.UseApprovedPlan(ctx, id, *e.usePlan, e.usePlanRevision)
 	}
 	if e.planGoal != "" {
 		run, err = func() (marshal.Run, error) {

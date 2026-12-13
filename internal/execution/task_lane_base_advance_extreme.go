@@ -40,8 +40,8 @@ func (e *Engine) AdvanceTaskLaneBase(ctx context.Context, parentID, taskID, base
 		return fmt.Errorf("%w: whole parent is already executing", ErrInvalidStateTransition)
 	}
 	task, ok := parent.Tasks[taskID]
-	if !ok || task.RunID != parentID || task.Attempts != 0 || task.State != TaskPending || task.BaseCommit != "" && task.BaseCommit != base {
-		return fmt.Errorf("%w: original task binding changed", ErrRunInvalid)
+	if err := validateTaskLaneOrigin(task, ok, parentID, taskID, base); err != nil {
+		return err
 	}
 	current := parent.TaskLanes[taskID]
 	if current == "" {
@@ -55,15 +55,18 @@ func (e *Engine) AdvanceTaskLaneBase(ctx context.Context, parentID, taskID, base
 		return nil
 	}
 	if _, active := e.activeRuns[current]; active || lane.State == RunRunning || lane.State == RunNeedsApproval || lane.State == RunCancelling {
-		return fmt.Errorf("%w: the task's current attempt is %s", ErrRunBlocked, lane.State)
+		return fmt.Errorf("%w: task lane %s is still %s", ErrRunBlocked, current, lane.State)
 	}
-	if lane.ParentRunID != parentID || lane.LaneTaskID != taskID || lane.BaseCommit == "" || lane.ParentBinding != taskLaneBinding(parent, task, lane.BaseCommit) {
-		return fmt.Errorf("%w: durable task lane binding differs", ErrRunConflict)
+	if lane.BaseCommit == "" {
+		return fmt.Errorf("%w: previous task lane base_commit: expected a commit, found an empty value", ErrRunConflict)
+	}
+	if lane.ParentRunID != parentID || lane.LaneTaskID != taskID || lane.ParentBinding != taskLaneBinding(parent, task, lane.BaseCommit) {
+		return taskLaneIdentityMismatch(lane, parentID, taskID, lane.BaseCommit, taskLaneBinding(parent, task, lane.BaseCommit))
 	}
 	root := parent.Provenance.RepoRoot
 	for _, from := range []string{parent.BaseCommit, lane.BaseCommit} {
 		if err := requiredCompletionAncestry(ctx, root, from, base); err != nil {
-			return fmt.Errorf("%w: task lane base %s does not descend from %s", ErrRunConflict, base, from)
+			return fmt.Errorf("%w: task lane base_commit: expected a descendant of %s, found %s", ErrRunConflict, from, base)
 		}
 	}
 	record := parent.TaskLaneBaseAdvances[taskID]

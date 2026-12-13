@@ -75,7 +75,7 @@ func retryContinuation(w *Workspace, id string, resume func() error) (string, er
 		if err := resume(); err != nil {
 			// The retry happened; only the resume failed. Say so rather
 			// than reporting the retry as failed.
-			w.RecordActivity("resume after retrying " + cleanBoard(id) + " failed: " + err.Error())
+			w.recordBoardCommandFailure(answer + " The run could not resume: " + err.Error())
 			return answer + " The run is still paused. Choose Ctrl+K Continue or use the Web Continue button.", nil
 		}
 		return answer + " The run continues.", nil
@@ -107,15 +107,13 @@ func (w *Workspace) retryAndContinue(ctx context.Context, id string) {
 			if _, ok := marshal.RefusalOf(err); ok {
 				return "", err
 			}
-			return w.plainRetryError(id, err), nil
+			return "", plainSentence(w.plainRetryError(id, err), err)
 		}
 		return answer, nil
 	})
 }
 
-// plainRetryError turns a RetryTask service error into one plain sentence; the
-// raw error is logged to Activity only for the ones with nothing to tell the
-// operator.
+// plainRetryError explains why the retry was refused.
 func (w *Workspace) plainRetryError(id string, err error) string {
 	if receipt, ok := marshal.RefusalOf(err); ok {
 		return RedactContent(receipt.Summary(), nil)
@@ -135,7 +133,6 @@ func (w *Workspace) plainRetryError(id string, err error) string {
 	case strings.Contains(msg, "unfinished lifecycle operation"):
 		return "The run is finishing an earlier step; try again in a moment."
 	default:
-		w.RecordActivity("retry " + id + " failed: " + msg)
-		return id + " could not be retried right now."
+		return id + " could not be retried: " + msg
 	}
 }

@@ -17,22 +17,22 @@ import (
 )
 
 func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.SettingCapability {
-	if manual, err := w.manualMode(ctx); err != nil || !manual {
-		return nil
-	}
 	if _, err := w.manualOwner(ctx); err != nil {
 		return nil
 	}
+	caps := w.webDropCapabilities(ctx)
+	if manual, err := w.manualMode(ctx); err != nil || !manual {
+		return caps
+	}
 	goal, err := w.manualGoal(ctx)
 	if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
-		return nil
+		return caps
 	}
 	target := webboard.Target{Kind: "goal", ID: goal.ID}
 	if goal.ID == "" {
 		target = webboard.Target{Kind: "project", ID: w.runtime.ProjectID()}
 	}
 	binding := webBindingHash(w.sessionID, goal.ID, fmt.Sprint(goal.Revision))
-	var caps []webboard.SettingCapability
 	add := func(op string) {
 		caps = append(caps, webboard.SettingCapability{Op: "manual/" + op, Target: target, Revision: goal.Revision, AttemptID: binding})
 	}
@@ -85,13 +85,6 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 						modelName = route.Model
 					}
 					caps[len(caps)-1].Worker = marshal.WorkerWords(task.Worker, modelName, effort)
-				}
-				if run.StandaloneManual() && run.State != marshal.Closed && run.Operation == nil {
-					for _, task := range run.Tasks {
-						if task.State != marshal.Dispatched && marshal.ManualDropAllowed(run, task.State, marshal.Cancelled) {
-							addRun("drop", task.PlanTaskID)
-						}
-					}
 				}
 				switch run.State {
 				case marshal.Drafting:
@@ -153,6 +146,28 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 	return caps
 }
 
+func (w *Workspace) webDropCapabilities(ctx context.Context) []webboard.SettingCapability {
+	m := w.marshalSession()
+	m.mu.Lock()
+	runID := m.runID
+	m.mu.Unlock()
+	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), runID)
+	if err != nil || record.Value.State == marshal.Closed || record.Value.Operation != nil {
+		return nil
+	}
+	run := record.Value
+	var caps []webboard.SettingCapability
+	for _, task := range run.Tasks {
+		if !marshal.OwnerDropAllowed(run, task) || run.StandaloneManual() && task.State == marshal.Dispatched {
+			continue
+		}
+		caps = append(caps, webboard.SettingCapability{Op: "manual/drop", Target: webboard.Target{Kind: "run", ID: runID},
+			TaskID: task.PlanTaskID, Revision: record.Revision, RunID: runID,
+			AttemptID: webBindingHash(w.sessionID, runID, app.TaskCommandDigest(task))})
+	}
+	return caps
+}
+
 func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.SettingPayload) (func() webboard.Result, webboard.Result) {
 	ctx := w.workers.context()
 	var taskID string
@@ -169,13 +184,17 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 	if !eligible() {
 		return nil, refused("The goal, plan or selected run changed.")
 	}
-	goal, err := w.manualGoal(ctx)
-	if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
-		return nil, refusedErr(err)
-	}
-	if goal.ID != "" && i.TargetKind != "run" && (goal.ID != i.Key || goal.Revision != i.Revision) ||
-		goal.ID == "" && i.TargetKind != "project" {
-		return nil, refused("The selected goal changed.")
+	var goal model.GoalContract
+	if i.Op != "manual/drop" {
+		var err error
+		goal, err = w.manualGoal(ctx)
+		if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
+			return nil, refusedErr(err)
+		}
+		if goal.ID != "" && i.TargetKind != "run" && (goal.ID != i.Key || goal.Revision != i.Revision) ||
+			goal.ID == "" && i.TargetKind != "project" {
+			return nil, refused("The selected goal changed.")
+		}
 	}
 
 	st := w.store
@@ -255,7 +274,9 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			}
 			text = webManualResult(i.Op, text)
 			text = RedactContent(text, w.GetUIState().KnownSecrets)
-			if i.TargetKind != "run" && text != "" {
+			if err != nil {
+				w.recordBoardCommandFailure(text)
+			} else if i.TargetKind != "run" && text != "" {
 				w.RecordActivity(firstLine(text))
 			}
 			_ = st.FinishWebRequest(context.WithoutCancel(ctx), i, store.WebReceipt{RequestID: i.RequestID, Status: status,
@@ -284,6 +305,9 @@ func (w *Workspace) webStopManualAttempt(i store.WebIntent) webboard.Result {
 		return refusedErr(err)
 	}
 	w.requestRepaint()
+	if err != nil {
+		return refused(text)
+	}
 	return webboard.Result{Status: "done", Text: text}
 }
 

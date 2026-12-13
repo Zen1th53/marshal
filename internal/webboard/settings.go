@@ -311,18 +311,18 @@ func validRequestID(id string) bool {
 func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actRequest) {
 	c := req.Command
 	if !validRequestID(c.RequestID) || !validCommandTarget(c) || c.Revision < 0 {
-		refuse(w, 400, "Invalid settings request.")
+		s.refuseAction(w, q, 400, "Invalid settings request.")
 		return
 	}
 	key, value := c.Payload.Key, c.Payload.Value
 	if !IsMemoryOp(c.Op) && !memoryFieldsEmpty(c.Payload) {
-		refuse(w, 400, "Memory fields belong to memory operations only.")
+		s.refuseAction(w, q, 400, "Memory fields belong to memory operations only.")
 		return
 	}
 	switch c.Op {
 	case "memory/confirm", "memory/edit", "memory/reject", "memory/tombstone":
 		if !validMemoryPayload(c) {
-			refuse(w, 400, "Invalid memory payload.")
+			s.refuseAction(w, q, 400, "Invalid memory payload.")
 			return
 		}
 		// The journal keeps a digest of the owner's text, not the text.
@@ -330,7 +330,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		value = MemoryJournalValue(c.Payload)
 	case "architecture/finding.status":
 		if !validFindingStatusPayload(c.Payload) {
-			refuse(w, 400, "Invalid finding status payload.")
+			s.refuseAction(w, q, 400, "Invalid finding status payload.")
 			return
 		}
 		key = c.Target.ID
@@ -338,7 +338,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		value = string(raw)
 	case "architecture/note.add":
 		if !memoryFieldsEmpty(c.Payload) || strings.TrimSpace(c.Payload.Text) == "" || len(c.Payload.Text) > 8000 || c.Payload.Key != "" || c.Payload.Value != "" || c.Payload.Enabled != nil || c.Payload.Reason != "" || c.Payload.Provider != "" || c.Payload.Model != "" || c.Payload.ApprovalID != "" {
-			refuse(w, 400, "Invalid note payload.")
+			s.refuseAction(w, q, 400, "Invalid note payload.")
 			return
 		}
 		key = c.Target.ID
@@ -346,7 +346,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		value = string(raw)
 	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/build.from-scratch", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/drop", "manual/check", "manual/close", "task/retry", "task/retry.debug", "task/stop", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose":
 		if !validWorkPayload(c) {
-			refuse(w, 400, "Invalid work payload.")
+			s.refuseAction(w, q, 400, "Invalid work payload.")
 			return
 		}
 		key = c.Target.ID
@@ -354,7 +354,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		value = string(raw)
 	case "team/provider.verify", "team/provider.route-around", "team/provider.signin.start", "team/session.import.request", "team/architecture.open", "team/architecture.sync", "team/telemetry.choose", "team/crash-reports.choose":
 		if !validTeamPayload(c) {
-			refuse(w, 400, "Invalid team payload.")
+			s.refuseAction(w, q, 400, "Invalid team payload.")
 			return
 		}
 		key = c.Target.ID
@@ -362,20 +362,20 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		value = string(raw)
 	case "settings/set":
 		if c.Target.Kind != "setting" {
-			refuse(w, 400, "Invalid setting target.")
+			s.refuseAction(w, q, 400, "Invalid setting target.")
 			return
 		}
 		if key != c.Target.ID || key == "" || c.Payload.Enabled != nil {
-			refuse(w, 400, "Invalid setting payload.")
+			s.refuseAction(w, q, 400, "Invalid setting payload.")
 			return
 		}
 	default:
-		refuse(w, 400, "This operation is not available.")
+		s.refuseAction(w, q, 400, "This operation is not available.")
 		return
 	}
 	config := s.settings.Load()
 	if config == nil {
-		refuse(w, 403, "Settings are read-only.")
+		s.refuseAction(w, q, 403, "Settings are read-only.")
 		return
 	}
 	digest := commandDigest(c)
@@ -393,12 +393,12 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		return
 	}
 	if !s.settingsAuthorityCurrent(config, generation) || state.ProjectID != c.ProjectID {
-		refuse(w, 409, "The project changed.")
+		s.refuseAction(w, q, 409, "The project changed.")
 		return
 	}
 	journal, err := config.journal(q.Context(), c.ProjectID)
 	if err != nil {
-		refuse(w, 503, "Settings store unavailable; check again before retrying.")
+		s.refuseAction(w, q, 503, "Settings store unavailable; check again before retrying.")
 		return
 	}
 	if !c.Preview {
@@ -408,13 +408,13 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 			return
 		}
 		if !errors.Is(err, model.ErrNotFound) {
-			refuse(w, 409, "Request identity conflicts with an earlier request.")
+			s.refuseAction(w, q, 409, "Request identity conflicts with an earlier request.")
 			return
 		}
 	}
 	claims, ok := s.readClaims(req.Token)
 	if !ok || !s.commandEligible(state, c, claims) {
-		refuse(w, 409, "The settings or session changed; refresh the page.")
+		s.refuseAction(w, q, 409, "The settings or session changed; refresh the page.")
 		return
 	}
 	now := time.Now().Unix()
@@ -435,17 +435,17 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		}
 	}
 	if _, spent := s.commandSpent[claims.Nonce]; spent {
-		refuse(w, 409, "This action token was already used.")
+		s.refuseAction(w, q, 409, "This action token was already used.")
 		return
 	}
 	if c.Preview {
 		if len(s.previews) >= 128 {
-			refuse(w, 503, "Too many pending confirmations.")
+			s.refuseAction(w, q, 503, "Too many pending confirmations.")
 			return
 		}
 		nonce, err := randomToken(16)
 		if err != nil {
-			refuse(w, 503, "Could not prepare confirmation.")
+			s.refuseAction(w, q, 503, "Could not prepare confirmation.")
 			return
 		}
 		preview := Confirmation{Digest: digest, Nonce: nonce, Revision: c.Revision, Expires: time.Now().Add(time.Minute).Unix(), Provider: claims.MarshalProvider}
@@ -459,23 +459,23 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	var preview Confirmation
 	if c.Op != "task/stop" {
 		if c.Confirmation == nil {
-			refuse(w, 409, "Preview this exact change before confirming.")
+			s.refuseAction(w, q, 409, "Preview this exact change before confirming.")
 			return
 		}
 		preview, ok = s.previews[c.Confirmation.Nonce]
 		if ok && preview.Provider != claims.MarshalProvider {
-			refuse(w, 409, "The Marshal provider changed. Preview the setting again.")
+			s.refuseAction(w, q, 409, "The Marshal provider changed. Preview the setting again.")
 			return
 		}
 		if !ok || preview != *c.Confirmation || preview.Digest != digest || preview.Revision != c.Revision || preview.Expires <= now {
-			refuse(w, 409, "The confirmation expired or the change differs from its preview.")
+			s.refuseAction(w, q, 409, "The confirmation expired or the change differs from its preview.")
 			return
 		}
 	}
 	i := store.WebIntent{AuthGeneration: claims.Auth, ProjectEpoch: claims.Fence, TargetKind: c.Target.Kind, MarshalProvider: claims.MarshalProvider, RequestID: c.RequestID, ProjectID: c.ProjectID, Owner: "owner", Session: config.Session, Digest: digest, Op: c.Op, Key: key, Value: value, Revision: c.Revision, RunID: c.RunID, AttemptID: c.AttemptID}
 	receipt, err := journal.AdmitWebSetting(q.Context(), i)
 	if err != nil {
-		refuse(w, 409, "The settings queue could not accept this change; refresh and try the same request again.")
+		s.refuseAction(w, q, 409, "The settings queue could not accept this change; refresh and try the same request again.")
 		return
 	}
 	s.commandSpent[claims.Nonce] = claims.Expires
@@ -517,7 +517,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	}
 	receipt, err = journal.WebReceipt(context.Background(), c.ProjectID, "owner", c.RequestID, digest)
 	if err != nil {
-		refuse(w, 503, "Receipt unavailable; query this request before retrying.")
+		s.refuseAction(w, q, 503, "Receipt unavailable; query this request before retrying.")
 		return
 	}
 	config.writeReceipt(w, receipt)

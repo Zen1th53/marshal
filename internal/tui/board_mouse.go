@@ -326,7 +326,7 @@ func (w *Workspace) openChip(name string) {
 	ui := &w.boardUI
 	if r, ok := boardChipViews[name]; ok {
 		if !w.switchBodyView(KeyEvent{Type: KeyRune, Rune: r}) {
-			w.setOutput("That view has nothing to read in this session.", false)
+			w.setOutput("That view has nothing to read in this session.", true)
 		}
 		return
 	}

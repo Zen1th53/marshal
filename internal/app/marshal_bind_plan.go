@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
@@ -26,7 +28,12 @@ func (s *MarshalService) CanonicalPlanProjectID() projectid.ID {
 // Process 04 plan. Each task remains separate so Marshal reviews and merges
 // the result before admitting the next Process 05 task.
 func (s *MarshalService) BindApprovedPlan(ctx context.Context, runID string) (marshal.Run, error) {
-	return s.bindApprovedPlan(ctx, runID, "", 0)
+	return s.UseApprovedPlan(ctx, runID, control.MarshalUsePlan{}, 0)
+}
+
+// UseApprovedPlan binds the selected approval, including a revision shown on a paused card.
+func (s *MarshalService) UseApprovedPlan(ctx context.Context, runID string, op control.MarshalUsePlan, expectedRun int64) (marshal.Run, error) {
+	return s.bindApprovedPlan(ctx, runID, op.PlanID, op.PlanVersion, expectedRun)
 }
 
 // BindManualApprovedPlan binds the exact Process 04 revision selected by the owner.
@@ -37,10 +44,10 @@ func (s *MarshalService) BindManualApprovedPlan(ctx context.Context, runID, plan
 	if _, err := s.runtime.requireManualPlanningOwner(ctx); err != nil {
 		return marshal.Run{}, err
 	}
-	return s.bindApprovedPlan(ctx, runID, planID, version)
+	return s.bindApprovedPlan(ctx, runID, planID, version, 0)
 }
 
-func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID string, version int64) (marshal.Run, error) {
+func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID string, version, expectedRun int64) (marshal.Run, error) {
 	if err := s.requireLifecycleOwner(); err != nil {
 		return marshal.Run{}, err
 	}
@@ -58,6 +65,27 @@ func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID str
 	if planID != "" && (p.ID != planID || p.Version != version) {
 		return marshal.Run{}, plan.ErrPlanConflict
 	}
+	writer := s.runWriter(runID)
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+	if writer.activeID() != "" {
+		return marshal.Run{}, model.ErrConflict
+	}
+	prior, rev, err := s.load(ctx, runID)
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
+		return prior, err
+	}
+	if expectedRun != 0 && rev != expectedRun {
+		return prior, model.ErrConflict
+	}
+	if rev != 0 {
+		if _, err := s.approvedAmendment(ctx, prior, p); err != nil {
+			return prior, err
+		}
+		if prior.AmendmentPendingResume && prior.PlanID == p.ID && prior.PlanVersion == p.Version {
+			return s.finishApprovedAmendment(ctx, runID, prior, rev, p)
+		}
+	}
 	if p.State != plan.StateApproved || len(p.Tasks) == 0 {
 		return marshal.Run{}, errors.New("Process 05 binding requires a current approved plan with tasks")
 	}
@@ -69,7 +97,7 @@ func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID str
 		return marshal.Run{}, err
 	}
 	active, err := s.Store.GetActiveGoalContract(ctx, goal.SessionID)
-	if err != nil || active.ID != goal.ID || active.Revision != goal.Revision || !active.Confirmation.Settled() {
+	if err != nil || !p.Goal.Matches(active) || !active.Confirmation.Settled() {
 		return marshal.Run{}, errors.New("Process 05 binding requires the current confirmed goal")
 	}
 	handoff, err := plan.PrepareHandoff(p, goal, planProjectID, s.clock())
@@ -82,6 +110,9 @@ func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID str
 	ordered, err := marshalOrderedPlanTasks(p.Tasks)
 	if err != nil {
 		return marshal.Run{}, err
+	}
+	if rev != 0 {
+		return s.resumeApprovedAmendment(ctx, runID, prior, rev, p, goal, ordered)
 	}
 	settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
 	if err != nil {
@@ -99,44 +130,9 @@ func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID str
 	if err != nil {
 		return marshal.Run{}, err
 	}
-	tasks := make([]marshal.Task, 0, len(ordered))
-	for _, pt := range ordered {
-		if !marshalIdentifier(pt.ID) || len(pt.Criteria) == 0 || len(pt.Paths) == 0 || len(p.Checks[pt.ID]) == 0 {
-			return marshal.Run{}, fmt.Errorf("approved task %s lacks Marshal scope or executable checks", pt.ID)
-		}
-		if len(pt.Criteria) != 1 {
-			return marshal.Run{}, fmt.Errorf("approved task %s needs explicit check criterion mapping; draft it with /marshal chat", pt.ID)
-		}
-		if !marshal.Control(pt.Control).ValidTaskControl() {
-			return marshal.Run{}, fmt.Errorf("approved task %s: control must be strict or free", pt.ID)
-		}
-		worker, err := marshalPlanTaskWorker(p, pt)
-		if err != nil {
-			return marshal.Run{}, err
-		}
-		if s.GovernedDrivers[worker] == nil {
-			return marshal.Run{}, fmt.Errorf("Process 05 harness %q is not wired into Marshal", worker)
-		}
-		// Provider equality is allowed: the governed worker runs in its own
-		// fresh session, separate from the Marshal conversation.
-		kind := marshal.TaskType(pt.Type)
-		if kind == "" {
-			kind = marshal.TaskChange
-			if !pt.Mutating {
-				kind = marshal.TaskInspection
-			}
-		}
-		task := marshal.Task{Type: kind, PlanTaskID: pt.ID, Title: pt.Title, Worker: worker, Mode: marshal.Governed, BaseCommit: base, Branch: marshalTaskBranch(runID, pt.ID, 0), Files: append([]string(nil), pt.Paths...), Criteria: append([]string(nil), pt.Criteria...), DependsOn: append([]string(nil), pt.DependsOn...), Instructions: pt.Instructions, Control: marshal.Control(pt.Control), ExpectedOutput: pt.ExpectedOutput}
-		if err := marshal.SetTaskState(&task, marshal.Queued); err != nil {
-			return marshal.Run{}, err
-		}
-		for _, command := range p.Checks[pt.ID] {
-			if strings.TrimSpace(command) == "" {
-				return marshal.Run{}, errors.New("approved plan contains an empty check")
-			}
-			task.Checks = append(task.Checks, marshal.Check{Command: command, Criteria: append([]string(nil), pt.Criteria...)})
-		}
-		tasks = append(tasks, task)
+	tasks, err := s.approvedPlanTasks(p, ordered, runID, base)
+	if err != nil {
+		return marshal.Run{}, err
 	}
 	if err := instructionsPresent(marshal.Run{Settings: settings.Value}, tasks); err != nil {
 		return marshal.Run{}, err
@@ -172,6 +168,49 @@ func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID str
 		return marshal.Run{}, err
 	}
 	return run, s.record(ctx, runID, "", events.EventTypeMarshalPlanApproved, map[string]any{"plan_version": p.Version, "source": "process04"})
+}
+
+func (s *MarshalService) approvedPlanTasks(p plan.ExecutionPlan, ordered []plan.Task, runID, base string) ([]marshal.Task, error) {
+	tasks := make([]marshal.Task, 0, len(ordered))
+	for _, pt := range ordered {
+		if !marshalIdentifier(pt.ID) || len(pt.Criteria) == 0 || len(pt.Paths) == 0 || len(p.Checks[pt.ID]) == 0 {
+			return nil, fmt.Errorf("approved task %s lacks Marshal scope or executable checks", pt.ID)
+		}
+		if len(pt.Criteria) != 1 {
+			return nil, fmt.Errorf("approved task %s needs explicit check criterion mapping; draft it with /marshal chat", pt.ID)
+		}
+		if !marshal.Control(pt.Control).ValidTaskControl() {
+			return nil, fmt.Errorf("approved task %s: control must be strict or free", pt.ID)
+		}
+		worker, err := marshalPlanTaskWorker(p, pt)
+		if err != nil {
+			return nil, err
+		}
+		if s.GovernedDrivers[worker] == nil {
+			return nil, fmt.Errorf("Process 05 harness %q is not wired into Marshal", worker)
+		}
+		// Provider equality is allowed: the governed worker runs in its own
+		// fresh session, separate from the Marshal conversation.
+		kind := marshal.TaskType(pt.Type)
+		if kind == "" {
+			kind = marshal.TaskChange
+			if !pt.Mutating {
+				kind = marshal.TaskInspection
+			}
+		}
+		task := marshal.Task{Type: kind, PlanTaskID: pt.ID, Title: pt.Title, Worker: worker, Mode: marshal.Governed, BaseCommit: base, Branch: marshalTaskBranch(runID, pt.ID, 0), Files: append([]string(nil), pt.Paths...), Criteria: append([]string(nil), pt.Criteria...), DependsOn: append([]string(nil), pt.DependsOn...), Instructions: pt.Instructions, Control: marshal.Control(pt.Control), ExpectedOutput: pt.ExpectedOutput}
+		if err := marshal.SetTaskState(&task, marshal.Queued); err != nil {
+			return nil, err
+		}
+		for _, command := range p.Checks[pt.ID] {
+			if strings.TrimSpace(command) == "" {
+				return nil, errors.New("approved plan contains an empty check")
+			}
+			task.Checks = append(task.Checks, marshal.Check{Command: command, Criteria: append([]string(nil), pt.Criteria...)})
+		}
+		tasks = append(tasks, task)
+	}
+	return tasks, nil
 }
 
 func marshalPlanTaskWorker(p plan.ExecutionPlan, task plan.Task) (string, error) {

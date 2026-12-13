@@ -32,7 +32,8 @@ type OperatorCommand struct {
 	ManualPlanning   *control.ManualPlanning `json:",omitempty"`
 	AttemptID        string                  `json:",omitempty"`
 	Delivery         control.MarshalAuthorizeDelivery
-	Resume           *control.MarshalResume `json:",omitempty"`
+	UsePlan          *control.MarshalUsePlan `json:",omitempty"`
+	Resume           *control.MarshalResume  `json:",omitempty"`
 }
 
 func (w OperatorCommand) Command() (control.Command, error) {
@@ -63,6 +64,9 @@ func (w OperatorCommand) Command() (control.Command, error) {
 		op = *w.ManualPlanning
 	case "marshal/use-plan":
 		op = control.MarshalUsePlan{}
+		if w.UsePlan != nil {
+			op = *w.UsePlan
+		}
 	case "marshal/close":
 		op = control.MarshalClose{}
 	case "marshal/authorize-delivery":

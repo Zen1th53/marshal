@@ -350,6 +350,9 @@ func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marsha
 	}
 	checks := map[string]verification.Status{}
 	for _, t := range run.Tasks {
+		if t.OwnerDropped && marshal.TaskDropped(run, t) {
+			continue
+		}
 		for i, c := range t.Checks {
 			status := verification.StatusPass
 			var checkErr error

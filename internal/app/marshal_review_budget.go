@@ -41,6 +41,9 @@ func (m *MarshalCLI) marshalReviewPacket(task marshal.Task, handin marshal.HandI
 	if strings.HasPrefix(task.ArchitectureContext, advisoryArchitecturePrefix) {
 		evidence = strings.Replace(evidence, "Missing architecture verdict is incomplete; any mismatch requires return.", "Record architecture findings as warnings. Judge the task verdict by its approved criteria and checks.", 1)
 	}
+	if handin.Unchanged() {
+		evidence += "This hand-in has no file changes. Inspect the existing files at HandIn.ResultCommit (for example, git show <ResultCommit>:<path>) and decide whether they already satisfy each acceptance criterion. Judge the worker's explanation against that source and any required checks. An empty diff alone is no reason to return it. Cite result:<ResultCommit> and name the relevant file locations in Reasons. "
+	}
 	evidence += privateMarshalReviewEvidence()
 	prefix := "Review this hand-in and return a JSON verdict. EvidenceRefs must resolve to runtime artifacts: result:<ResultCommit>, diff, file:<FilesTouched path>, or check:<exact CheckResult command>. " + rule + marshalReviewStance + evidence
 

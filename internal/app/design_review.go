@@ -173,8 +173,9 @@ func formatRunDesignDraftForReview(run marshal.Run) (string, string) {
 		Instructions   string             `json:"instructions,omitempty"`
 		ExpectedOutput string             `json:"expected_output,omitempty"`
 	}
-	tasks := make([]taskSummary, 0, len(run.Tasks))
-	for _, t := range run.Tasks {
+	reviewTasks := run.PlanReviewTasks()
+	tasks := make([]taskSummary, 0, len(reviewTasks))
+	for _, t := range reviewTasks {
 		tasks = append(tasks, taskSummary{
 			ID: t.PlanTaskID, Title: t.Title, Type: t.EffectiveType(),
 			Worker: t.Worker, Mode: t.Mode, Control: t.Control,

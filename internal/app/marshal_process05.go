@@ -40,37 +40,61 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 			return nil, err
 		}
 		run = rebuildLaunchRun(run, req)
-		if len(run.Tasks) == 0 {
-			return nil, fmt.Errorf("%w: task does not match the approved Marshal run", ErrProcess05Admission)
-		}
 		storedIndex := taskIndex(run, req.Task.PlanTaskID)
-		if storedIndex < 0 || run.Tasks[storedIndex].Mode != marshal.Governed {
-			return nil, fmt.Errorf("%w: task does not match the approved Marshal run", ErrProcess05Admission)
+		if storedIndex < 0 {
+			return nil, admissionMismatch("stored plan task ID", req.Task.PlanTaskID, "missing from Marshal run "+req.RunID)
 		}
 		stored := run.Tasks[storedIndex]
-		if stored.EffectiveType() != req.Task.EffectiveType() || stored.Title != req.Task.Title || stored.Worker != req.Task.Worker || stored.Branch != req.Task.Branch || !sameStrings(stored.Files, req.Task.Files) || !sameStrings(stored.Criteria, req.Task.Criteria) || len(stored.Checks) != len(req.Task.Checks) {
-			return nil, fmt.Errorf("%w: dispatch differs from the stored Marshal task", ErrProcess05Admission)
+		switch {
+		case stored.Mode != marshal.Governed:
+			return nil, admissionMismatch("stored task mode", marshal.Governed, stored.Mode)
+		case stored.EffectiveType() != req.Task.EffectiveType():
+			return nil, admissionMismatch("dispatch task type", stored.EffectiveType(), req.Task.EffectiveType())
+		case stored.Title != req.Task.Title:
+			return nil, admissionMismatch("dispatch title", stored.Title, req.Task.Title)
+		case stored.Worker != req.Task.Worker:
+			return nil, admissionMismatch("dispatch worker", stored.Worker, req.Task.Worker)
+		case stored.Branch != req.Task.Branch:
+			return nil, admissionMismatch("dispatch branch", stored.Branch, req.Task.Branch)
+		case stored.PriorRunLaneAttempts != req.Task.PriorRunLaneAttempts:
+			return nil, admissionMismatch("dispatch first lane attempt", stored.PriorRunLaneAttempts, req.Task.PriorRunLaneAttempts)
+		case !sameStrings(stored.Files, req.Task.Files):
+			return nil, admissionMismatch("dispatch files", stored.Files, req.Task.Files)
+		case !sameStrings(stored.Criteria, req.Task.Criteria):
+			return nil, admissionMismatch("dispatch criteria", stored.Criteria, req.Task.Criteria)
+		case len(stored.Checks) != len(req.Task.Checks):
+			return nil, admissionMismatch("dispatch check count", len(stored.Checks), len(req.Task.Checks))
 		}
 		for i, check := range stored.Checks {
-			if check.Command != req.Task.Checks[i].Command || !sameStrings(check.Criteria, req.Task.Checks[i].Criteria) {
-				return nil, fmt.Errorf("%w: dispatch checks differ from the stored Marshal task", ErrProcess05Admission)
+			got := req.Task.Checks[i]
+			if check.Command != got.Command {
+				return nil, admissionMismatch(fmt.Sprintf("dispatch check %d command", i+1), check.Command, got.Command)
+			}
+			if !sameStrings(check.Criteria, got.Criteria) {
+				return nil, admissionMismatch(fmt.Sprintf("dispatch check %d criteria", i+1), check.Criteria, got.Criteria)
 			}
 		}
 		expectedWorktree := filepath.Join(s.Worktrees, taskArtifactID(req.RunID, stored))
 		actual, err := filepath.EvalSymlinks(req.Worktree)
 		if err != nil {
-			return nil, err
+			return nil, admissionMismatch("dispatch worktree", expectedWorktree, fmt.Sprintf("%s (%v)", req.Worktree, err))
 		}
 		expected, err := filepath.EvalSymlinks(expectedWorktree)
-		if err != nil || actual != expected {
-			return nil, fmt.Errorf("%w: task worktree differs from the reserved Marshal worktree", ErrProcess05Admission)
+		if err != nil {
+			return nil, admissionMismatch("reserved worktree", expectedWorktree, err.Error())
+		}
+		if actual != expected {
+			return nil, admissionMismatch("dispatch worktree", expected, actual)
 		}
 		p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
 		if err != nil {
 			return nil, err
 		}
-		if p.State != plan.StateApproved || len(p.Tasks) != len(run.Tasks) {
-			return nil, errors.New("process 05: Marshal task differs from the approved Process 04 plan")
+		if p.State != plan.StateApproved {
+			return nil, admissionMismatch("Process 04 plan state", plan.StateApproved, p.State)
+		}
+		if len(p.Tasks) != len(run.Tasks) {
+			return nil, admissionMismatch("Marshal task count", len(p.Tasks), len(run.Tasks))
 		}
 		var approvedTask *plan.Task
 		for i := range p.Tasks {
@@ -78,28 +102,48 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 				approvedTask = &p.Tasks[i]
 			}
 		}
-		if approvedTask == nil || approvedTask.Title != req.Task.Title || !sameStrings(approvedTask.Paths, req.Task.Files) || !sameStrings(approvedTask.Criteria, req.Task.Criteria) || !sameStrings(approvedTask.DependsOn, req.Task.DependsOn) {
-			return nil, errors.New("process 05: Marshal task differs from the approved Process 04 plan")
+		switch {
+		case approvedTask == nil:
+			return nil, admissionMismatch("approved plan task ID", req.Task.PlanTaskID, "missing from Process 04 plan")
+		case approvedTask.Title != req.Task.Title:
+			return nil, admissionMismatch("approved task title", approvedTask.Title, req.Task.Title)
+		case !sameStrings(approvedTask.Paths, req.Task.Files):
+			return nil, admissionMismatch("approved task paths", approvedTask.Paths, req.Task.Files)
+		case !sameStrings(approvedTask.Criteria, req.Task.Criteria):
+			return nil, admissionMismatch("approved task criteria", approvedTask.Criteria, req.Task.Criteria)
+		case !sameStrings(approvedTask.DependsOn, req.Task.DependsOn):
+			return nil, admissionMismatch("approved task dependencies", approvedTask.DependsOn, req.Task.DependsOn)
 		}
 		commands := make([]string, 0, len(req.Task.Checks))
 		for _, check := range req.Task.Checks {
 			commands = append(commands, check.Command)
 		}
 		if !sameStrings(p.Checks[req.Task.PlanTaskID], commands) {
-			return nil, errors.New("process 05: checks differ from the approved Process 04 plan")
+			return nil, admissionMismatch("approved task check commands", p.Checks[req.Task.PlanTaskID], commands)
 		}
 		planProjectID := s.CanonicalPlanProjectID()
 		active, err := s.Store.GetActivePlan(ctx, planProjectID)
-		if err != nil || active.ID != p.ID || active.Version != p.Version {
-			return nil, errors.New("process 05: approved plan is no longer active")
+		expectedPlan := fmt.Sprintf("%s v%d", p.ID, p.Version)
+		if err != nil {
+			return nil, admissionMismatch("active plan", expectedPlan, err.Error())
+		}
+		if active.ID != p.ID || active.Version != p.Version {
+			return nil, admissionMismatch("active plan", expectedPlan, fmt.Sprintf("%s v%d", active.ID, active.Version))
 		}
 		goal, err := s.Store.GetGoalContract(ctx, p.Goal.GoalID, p.Goal.Revision)
 		if err != nil {
 			return nil, err
 		}
 		activeGoal, err := s.Store.GetActiveGoalContract(ctx, goal.SessionID)
-		if err != nil || activeGoal.ID != goal.ID || activeGoal.Revision != goal.Revision || !goal.Confirmation.Settled() {
-			return nil, errors.New("process 05: approved goal is no longer active")
+		expectedGoal := fmt.Sprintf("%s r%d", goal.ID, goal.Revision)
+		if err != nil {
+			return nil, admissionMismatch("active goal", expectedGoal, err.Error())
+		}
+		if activeGoal.ID != goal.ID || activeGoal.Revision != goal.Revision {
+			return nil, admissionMismatch("active goal", expectedGoal, fmt.Sprintf("%s r%d", activeGoal.ID, activeGoal.Revision))
+		}
+		if !goal.Confirmation.Settled() {
+			return nil, admissionMismatch("goal confirmation", "settled", goal.Confirmation)
 		}
 		// The approved plan note and earlier return reasons travel inside the
 		// provider context; the private plan pack is never in the worktree.
@@ -118,7 +162,7 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 			return nil, fmt.Errorf("process 05: plan handoff: %w", err)
 		}
 		digest := fmt.Sprintf("%s/%s", p.Goal.RequestDigest, p.Goal.ConstraintDigest)
-		p05, err := service.StartRunBound(ctx, goal.SessionID, planProjectID, p.ID, p.Version, digest)
+		p05, err := service.startMarshalPlanExecution(ctx, goal.SessionID, p, run, digest)
 		if err != nil {
 			return nil, err
 		}
@@ -287,6 +331,7 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 		r.honeypotMu.Lock()
 		r.honeypots[req.Worktree] = trap
 		r.honeypotMu.Unlock()
+		driver.ReportWorkerReply(ctx, marshalProcess05WorkerReply(completed, result))
 		return marshalProcess05ReviewRecords(ctx, p05.RunID, result.ResultCommit, observations, provenance)
 	}
 }
@@ -308,6 +353,24 @@ func marshalProcess05ReviewRecords(ctx context.Context, lane, result string, obs
 // approved plan, with its task lanes after it. It is empty when the run is
 // not Process05-bound or no single root matches: required completion
 // validation reports that case itself.
+func (s *ExecutionService) startMarshalPlanExecution(ctx context.Context, sessionID string, p plan.ExecutionPlan, run marshal.Run, digest string) (*execution.ExecutionRun, error) {
+	retained := retainedMarshalMerges(run)
+	if len(retained) == 0 {
+		return s.StartRunBound(ctx, sessionID, p.ProjectID, p.ID, p.Version, digest)
+	}
+	return s.startRun(ctx, sessionID, p.ProjectID, p.ID, p.Version, digest, execution.RetainedPlanWork{BaseCommit: run.BaseCommit, Merges: retained})
+}
+
+func retainedMarshalMerges(run marshal.Run) map[string]string {
+	merges := make(map[string]string)
+	for _, task := range run.Tasks {
+		if task.State == marshal.Merged && task.CarriedResult {
+			merges[task.PlanTaskID] = task.ResultCommit
+		}
+	}
+	return merges
+}
+
 func (r *Runtime) process05Runs(ctx context.Context, run marshal.Run) ([]execution.ExecutionRun, error) {
 	service := r.Execution()
 	if !run.Process05Bound || service == nil {

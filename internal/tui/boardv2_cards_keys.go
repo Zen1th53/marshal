@@ -275,7 +275,7 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 				w.closeDecisionFocus()
 			}
 		case w.tooSoonEnter(ui.stopArm, event):
-			w.setOutput(tooSoonNote("the run was not stopped", "Press x, then Enter a moment later."), false)
+			w.setOutput(tooSoonNote("the run was not stopped", "Press x, then Enter a moment later."), true)
 		default:
 			w.setOutput("Run not stopped.", false)
 		}
@@ -302,6 +302,28 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 		})
 		return true
 	}
+	if op == "pause/drop-task" {
+		if z.dropTask == "" {
+			return false
+		}
+		w.askKeyStep(event, "drop "+z.dropTask+" and require a revised plan", func() {
+			current, ok := w.v2PauseNow(time.Now())
+			if !ok || current.enter.binding != z.enter.binding || current.dropTask != z.dropTask {
+				w.setOutput("That card changed. Look at it again before deciding.", true)
+				return
+			}
+			text, err := w.dropPausedTask(w.workers.context(), current)
+			if err != nil {
+				w.setOutput(err.Error(), true)
+			} else {
+				w.setOutput(text, false)
+			}
+		})
+		if w.typing.ask != nil {
+			w.typing.ask.pauseBound = true
+		}
+		return true
+	}
 	if op == "pause/wait" && !event.At.IsZero() {
 		// w read from the terminal asks before it sets the run to resume:
 		// "wait for me" typed on the card used to arm it.
@@ -313,7 +335,7 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 		w.askKeyStep(event, pauseLabel(z), func() {
 			current, ok := w.v2PauseNow(time.Now())
 			if !ok || current.enter.binding != z.enter.binding {
-				w.setOutput("That card changed; look at it again before deciding.", false)
+				w.setOutput("That card changed; look at it again before deciding.", true)
 				return
 			}
 			w.runPauseAction(op, current)
@@ -387,6 +409,17 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 		return false
 	}
 	return true
+}
+
+func (w *Workspace) dropPausedTask(ctx context.Context, z v2Pause) (string, error) {
+	_, service, runID, _, err := w.marshalActive(ctx)
+	if err != nil {
+		return "", err
+	}
+	if runID != z.runID || z.dropTask == "" {
+		return "", errors.New("the rework pause changed")
+	}
+	return w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "cancel", TaskID: z.dropTask, Source: "rework-card"})
 }
 
 // actOnPause runs the paused card’s main action:

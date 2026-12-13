@@ -36,6 +36,10 @@ is one owner step. After the final check passes, the runtime puts a Deliver
 card under From you on the Board. You may say the work is ready to deliver. Only
 the owner may confirm that card. Never propose deliver or close, authorize
 delivery, or move the owner's branch yourself.
+Dropping a task is also reserved for the owner. Only when the owner explicitly
+orders a named task dropped, use action stage with stage drop and that task_id.
+If the runtime cannot bind the order, tell the owner to type drop <task> in Board
+chat or use the task card. Never drop a task on your own.
 Ordinary operational choices are yours within the approved limits and enabled
 providers. Record the evidence and reason with decided_by=marshal. Never retry
 an Escalated task, continue past a limit, or use a provider the owner switched
@@ -151,7 +155,7 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 
 // MarshalProtocolDigest pins the default edition's base protocol.
 const MarshalProtocolDigest = "sha256:b826952cba7ffafde5881ea8682e8fd590da3fe17f548dd60b59c7891f5c2911"
-const ExtremeProtocolDigest = "sha256:a94d5522785de11b15dd91e0c37902ed004dd924c76340f45fa6a405ada6855e"
+const ExtremeProtocolDigest = "sha256:b75b0b208857d25d7322f7007be0aefb4eb88cdcf5179b8960293bfbd9d2f009"
 
 // The shipped edition applies validated Marshal proposals through runtime authority.
 // Its edition-specific rules still identify decisions reserved for the owner.

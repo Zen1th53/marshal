@@ -180,7 +180,7 @@ func (e *Engine) GetHarness(name string) (WorkerHarness, error) {
 }
 
 // InitializeRun validates entrance gating, creates the ExecutionRun, and records the initial event.
-func (e *Engine) InitializeRun(ctx context.Context, h plan.Handoff, g model.GoalContract, p plan.ExecutionPlan) (*ExecutionRun, error) {
+func (e *Engine) InitializeRun(ctx context.Context, h plan.Handoff, g model.GoalContract, p plan.ExecutionPlan, retained ...RetainedPlanWork) (*ExecutionRun, error) {
 	now := time.Now().UTC()
 
 	// Seed readers for gating verification if using memory implementations
@@ -210,6 +210,21 @@ func (e *Engine) InitializeRun(ctx context.Context, h plan.Handoff, g model.Goal
 	run, err := NewRunFromHandoff(h, now, prov)
 	if err != nil {
 		return nil, err
+	}
+	if len(retained) > 0 {
+		if len(retained) != 1 || !fullMergeResult(retained[0].BaseCommit) {
+			return nil, ErrRunInvalid
+		}
+		for taskID, commit := range retained[0].Merges {
+			if _, exists := run.Tasks[taskID]; !exists || !fullMergeResult(commit) {
+				return nil, fmt.Errorf("%w: invalid retained merge for task %s", ErrRunInvalid, taskID)
+			}
+		}
+		run.RetainedMerges = retained[0].Merges
+		if len(run.RetainedMerges) == len(run.Tasks) {
+			run.BaseCommit, run.Delivery = retained[0].BaseCommit, DeliveryPreserveBranch
+			run.State, run.CurrentPhase, run.EndedAt = RunDonePendingVerification, PhaseCompletedPending, &now
+		}
 	}
 	if g.SessionID != "" {
 		run.SessionID = g.SessionID
@@ -343,6 +358,9 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 	if run.State.IsTerminal() {
 		return &run, fmt.Errorf("%w: cannot execute terminal run in state %s", ErrInvalidStateTransition, run.State)
 	}
+	if len(run.RetainedMerges) != 0 && (selectedTask == "" || run.RetainedMerges[selectedTask] != "") {
+		return &run, fmt.Errorf("%w: amended execution requires selecting a task without a retained merge", ErrRunInvalid)
+	}
 	if selectedTask != "" {
 		if run.Delivery != DeliveryPreserveBranch || run.BaseCommit == "" {
 			return &run, fmt.Errorf("%w: selected task requires preserve-branch delivery", ErrRunInvalid)
@@ -350,6 +368,9 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 		task, ok := run.Tasks[selectedTask]
 		if !ok || (task.BaseCommit != "" && task.BaseCommit != taskBase) {
 			return &run, fmt.Errorf("%w: selected task or base commit differs", ErrRunInvalid)
+		}
+		if err := e.verifyRetainedDependencies(ctx, run, task, taskBase); err != nil {
+			return &run, err
 		}
 		if task.State == TaskCompletedPendingVerify {
 			return &run, nil
@@ -523,8 +544,8 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 		}
 		if selectedTask != "" && run.Tasks[selectedTask].State == TaskCompletedPendingVerify {
 			allComplete := true
-			for _, task := range run.Tasks {
-				if task.State != TaskCompletedPendingVerify {
+			for id, task := range run.Tasks {
+				if task.State != TaskCompletedPendingVerify && run.RetainedMerges[id] == "" {
 					allComplete = false
 					break
 				}
@@ -563,7 +584,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 					hasFailure = true
 					break
 				}
-				if t.State != TaskCompletedPendingVerify {
+				if t.State != TaskCompletedPendingVerify && run.RetainedMerges[t.TaskID] == "" {
 					allComplete = false
 				}
 			}

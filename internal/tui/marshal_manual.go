@@ -488,6 +488,32 @@ func (w *Workspace) manualCommandTarget(ctx context.Context, task string) (strin
 	return id, task, nil
 }
 
+// Auto drop names a task of the selected run. Searching past it could select
+// the same task ID in an earlier Manual run.
+func (w *Workspace) dropCommandTarget(ctx context.Context, task string) (string, string, error) {
+	if run, id, qualified := strings.Cut(task, "/"); qualified {
+		return run, id, nil
+	}
+	run, _, err := w.manualCommandTarget(ctx, "")
+	if err != nil {
+		return "", "", err
+	}
+	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), run)
+	if err != nil {
+		return "", "", err
+	}
+	if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+		for _, t := range record.Value.Tasks {
+			if strings.EqualFold(t.PlanTaskID, task) {
+				return run, t.PlanTaskID, nil
+			}
+		}
+		return run, task, nil
+	}
+	run, task = w.manualTaskTarget(ctx, run, task)
+	return run, task, nil
+}
+
 func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []string) (string, error) {
 	if isAutomaticProposalContext(ctx) {
 		return "", app.ErrManualStageRequiresOwner
@@ -496,7 +522,11 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	if err != nil {
 		return "", err
 	}
-	id, task, err := w.manualCommandTarget(ctx, task)
+	target := w.manualCommandTarget
+	if stage == "drop" {
+		target = w.dropCommandTarget
+	}
+	id, task, err := target(ctx, task)
 	if err != nil {
 		return "", err
 	}
@@ -760,7 +790,17 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	}
 	if run, readErr := service.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
 		keepNativeTurn = w.marshalNativeApprovalWaiting(service, run)
-		w.marshalPublish(m, id, newMarshalPanel(id, provider, run, "waiting for a Manual command"))
+		note := "waiting for a Manual command"
+		if stage == "drop" && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+			note = reply
+		}
+		w.marshalPublish(m, id, newMarshalPanel(id, provider, run, note))
+		if err == nil && stage == "drop" && runID == id && recoveredRunContinues(run) &&
+			!w.marshalDriving(id) && run.CommandFence == "" {
+			if _, resumeErr := w.marshalResume(ctx); resumeErr != nil {
+				w.recordActivityFrom(ctx, "The run could not continue after the drop. "+resumeErr.Error())
+			}
+		}
 		w.deliverApprovalNotices(context.WithoutCancel(ctx), id)
 	}
 	if runID != id {

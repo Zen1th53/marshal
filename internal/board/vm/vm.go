@@ -81,6 +81,9 @@ type Board struct {
 	// CommandWaits lists saved owner commands waiting on a task review.
 	CommandWaits         []string
 	ManualAttemptRunning bool
+	CommandFailure       string
+	// The sequence distinguishes repeated commands with the same failure.
+	CommandFailureSequence uint64
 
 	// MarshalSays is the Marshal chat's last turn to the owner.
 	MarshalSays MarshalSays
@@ -718,12 +721,13 @@ type Inbox struct {
 
 // Event is one Activity row. Equal events within a window fold into one with Count.
 type Event struct {
-	At    time.Time
-	Kind  string // merge, review, signal, plan, arch, memory, note, error
-	Text  string
-	Tone  Tone
-	Count int // >1 shows ×N
-	Last  time.Time
+	At     time.Time
+	Kind   string // merge, review, signal, plan, arch, memory, note, error
+	Text   string
+	Detail string
+	Tone   Tone
+	Count  int // >1 shows ×N
+	Last   time.Time
 }
 
 // Step is one Marshal step taken from its tool calls.
@@ -865,16 +869,17 @@ type PausedTask struct{ Title, Progress, Kept string }
 
 // Paused is the one-choice recovery card.
 type Paused struct {
-	Binding string // exact review shown when the card offers N/A acceptance
-	Kind    string // quota, auth, orphan, timeout, lease, interrupted, stalled, stopped, other
-	Title   string // "Paused · agy Gemini 5h limit"
-	Resets  string
-	Cause   string
-	Tasks   []PausedTask
-	Will    string // what Enter does; a second line after "\n" is drawn dim
-	Actions []Key
-	Room    string // under Providers: whether the fallback has room for the moved work
-	Run     string // under the Run bar: "6 lanes running · no other stops"
+	AmendedPlanReady bool
+	Binding          string // exact review shown when the card offers N/A acceptance
+	Kind             string // quota, auth, orphan, timeout, lease, interrupted, stalled, stopped, other
+	Title            string // "Paused · agy Gemini 5h limit"
+	Resets           string
+	Cause            string
+	Tasks            []PausedTask
+	Will             string // what Enter does; a second line after "\n" is drawn dim
+	Actions          []Key
+	Room             string // under Providers: whether the fallback has room for the moved work
+	Run              string // under the Run bar: "6 lanes running · no other stops"
 }
 
 // Key is one key hint.

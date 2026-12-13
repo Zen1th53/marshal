@@ -182,7 +182,7 @@ func (w *Workspace) openMarshalPicker(ctx context.Context) {
 	cands := boardMarshalCandidates(w, ctx)
 	switch len(cands) {
 	case 0:
-		w.setOutput("No coding agent is installed.", false)
+		w.setOutput("No coding agent is installed.", true)
 		return
 	case 1:
 		candidate := cands[0]
@@ -191,7 +191,7 @@ func (w *Workspace) openMarshalPicker(ctx context.Context) {
 			// effort are chosen here.
 			break
 		}
-		w.setOutput(marshalDisplayName(candidate.provider)+" is the only coding agent installed, so it stays the Marshal."+plannerModelSelectionNote(candidate.provider, candidate.model), false)
+		w.setOutput(marshalDisplayName(candidate.provider)+" is the only coding agent installed, so it stays the Marshal."+plannerModelSelectionNote(candidate.provider, candidate.model), true)
 		return
 	}
 	w.openPickerFor(w.marshalPickerConfig(ctx, cands))
@@ -330,7 +330,7 @@ func (w *Workspace) applyPickerChoice(ctx context.Context, i int) {
 		w.marshalPicker.cursor = i
 		w.marshalPicker.note = strings.TrimSpace(pickerRefusal(cand, time.Now()))
 		w.marshalPicker.mu.Unlock()
-		w.setOutput(w.marshalPickerNote(), false)
+		w.setOutput(w.marshalPickerNote(), true)
 		w.requestRepaint()
 		return
 	}
@@ -370,7 +370,7 @@ func (w *Workspace) clickMarshalPicker(ctx context.Context, provider string) {
 func (w *Workspace) pickMarshal(ctx context.Context, provider string) {
 	name := marshalDisplayName(provider)
 	if _, err := project.FindBinary(provider); err != nil {
-		w.setOutput(name+" is not installed. Install it, then choose Change the Marshal from Ctrl+K.", false)
+		w.setOutput(name+" is not installed. Install it, then choose Change the Marshal from Ctrl+K.", true)
 		return
 	}
 	m := w.marshalSession()

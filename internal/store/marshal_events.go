@@ -35,9 +35,11 @@ func (s *Store) MarshalDecisionsAfter(ctx context.Context, runID string, after e
 	if runID == "" {
 		return nil, events.ErrEventDataInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT event_id, sequence, event_type, subject, task_id, run_id,
-		resource_id, evidence_id, at, data_json, idempotency_key FROM structured_events
-		WHERE run_id = ? AND sequence > ? AND event_type LIKE 'marshal.%' ORDER BY sequence ASC`, runID, int64(after))
+	rows, err := s.db.QueryContext(ctx, `SELECT e.event_id, e.sequence, e.event_type, e.subject, e.task_id, e.run_id,
+		e.resource_id, e.evidence_id, e.at, e.data_json, e.idempotency_key, json_extract(n.data_json, '$.detail')
+		FROM structured_events e LEFT JOIN audit_events n
+		ON n.event_id = json_extract(e.data_json, '$.lane_admission_notice_id') AND n.event_type = 'marshal.run_notice'
+		WHERE e.run_id = ? AND e.sequence > ? AND e.event_type LIKE 'marshal.%' ORDER BY e.sequence ASC`, runID, int64(after))
 	if err != nil {
 		return nil, events.NewError(events.CodeEventStoreFailed, err)
 	}
@@ -47,9 +49,9 @@ func (s *Store) MarshalDecisionsAfter(ctx context.Context, runID string, after e
 		var event events.Event
 		var sequence int64
 		var at, data string
-		var key sql.NullString
+		var key, laneAdmissionDetail sql.NullString
 		if err := rows.Scan(&event.ID, &sequence, &event.Type, &event.Subject, &event.TaskID, &event.RunID,
-			&event.ResourceID, &event.EvidenceID, &at, &data, &key); err != nil {
+			&event.ResourceID, &event.EvidenceID, &at, &data, &key, &laneAdmissionDetail); err != nil {
 			return nil, events.NewError(events.CodeEventStoreFailed, err)
 		}
 		event.Sequence = events.Sequence(sequence)
@@ -60,6 +62,9 @@ func (s *Store) MarshalDecisionsAfter(ctx context.Context, runID string, after e
 		if err := json.Unmarshal([]byte(data), &event.Data); err != nil {
 			return nil, fmt.Errorf("decode marshal event data: %w", err)
 		}
+		if laneAdmissionDetail.String != "" {
+			event.Data[LaneAdmissionNoticeDetailKey] = laneAdmissionDetail.String
+		}
 		result = append(result, event)
 	}
 	if err := rows.Err(); err != nil {
@@ -67,3 +72,7 @@ func (s *Store) MarshalDecisionsAfter(ctx context.Context, runID string, after e
 	}
 	return result, nil
 }
+
+// LaneAdmissionNoticeDetailKey holds the full audit detail projected into a
+// lane-admission decision when reading it for the Board.
+const LaneAdmissionNoticeDetailKey = "lane_admission_detail"

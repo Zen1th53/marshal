@@ -24,7 +24,7 @@ import (
 func mergeBlocked(run marshal.Run, i int) string {
 	if mergeInPlanOrder(run) {
 		for j := 0; j < i; j++ {
-			if run.Tasks[j].State != marshal.Merged {
+			if run.Tasks[j].State != marshal.Merged && !marshal.TaskDropped(run, run.Tasks[j]) {
 				return "merge order violation"
 			}
 		}
@@ -258,6 +258,9 @@ func (s *MarshalService) mergeBaseStale(ctx context.Context, run marshal.Run, i 
 	}
 	for _, dep := range t.DependsOn {
 		j := taskIndex(run, dep)
+		if j >= 0 && marshal.TaskDropped(run, run.Tasks[j]) {
+			continue
+		}
 		if j < 0 || run.Tasks[j].State != marshal.Merged || run.Tasks[j].ResultCommit == "" {
 			return stale + "dependency " + dep + " is not merged", nil
 		}
@@ -628,8 +631,10 @@ func (s *MarshalService) checkIntegrationCheckout(ctx context.Context, in *marsh
 // the staged candidate, updating branch, index and files together, then
 // requires the checkout to be exactly the candidate.
 func (s *MarshalService) publishMergeCandidate(ctx context.Context, in *marshal.MergeIntent, ref string) error {
-	if _, err := gitMarshal(ctx, in.Worktree, "merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", in.Candidate); err != nil {
-		return fmt.Errorf("publish merge of %s: %w", in.Task, err)
+	if in.Candidate != in.ExpectedHead {
+		if _, err := gitMarshal(ctx, in.Worktree, "merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", in.Candidate); err != nil {
+			return fmt.Errorf("publish merge of %s: %w", in.Task, err)
+		}
 	}
 	return s.checkIntegrationCheckout(ctx, in, ref, in.Candidate, in.CandidateTree)
 }
@@ -679,6 +684,9 @@ func (s *MarshalService) recoverMergeIntent(ctx context.Context, runID string, r
 		}
 		return false, nil
 	case ref == in.Candidate:
+		if in.Candidate == in.ExpectedHead && (s.architectureIntentCurrentEdition(ctx, run, in) != "" || s.architectureReceiptCurrentEdition(ctx, run, in) != "") {
+			return false, nil
+		}
 		if err := s.checkIntegrationCheckout(ctx, in, op.Target, in.Candidate, in.CandidateTree); err != nil {
 			return false, hold(err.Error())
 		}

@@ -706,6 +706,9 @@ func (g Governed) Launch(ctx context.Context, req Request) (*Handle, error) {
 		h.reported, h.runErr = g.Run(context.WithValue(runCtx, runtimeObservationKey{}, sink), req)
 		var observationErr error
 		h.runtimeObserved, observationErr = sink.read()
+		if sink.workerReply != "" {
+			h.claims = []string{sink.workerReply}
+		}
 		h.runErr = errors.Join(h.runErr, observationErr)
 		h.observed = marshal.CommandRecord{Command: "process05 " + req.Task.PlanTaskID}
 		if h.runErr != nil {
@@ -738,7 +741,11 @@ func (g Governed) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	} else if present {
 		id.model = model
 	}
-	return assemble(WithCheckRunner(ctx, checks), h.req, id, observed, h.reported, g.CheckTimeout)
+	out, err := assemble(WithCheckRunner(ctx, checks), h.req, id, observed, h.reported, g.CheckTimeout)
+	if err == nil && out.Unchanged() {
+		out.Claims = h.claims
+	}
+	return out, err
 }
 
 // Cancel stops the governed run; the worktree is left as it is.

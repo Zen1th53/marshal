@@ -209,7 +209,7 @@ func unmergedDependencyAdmission(run marshal.Run, t marshal.Task) (DispatchAdmis
 	unmerged := false
 	for _, dep := range t.DependsOn {
 		j := taskIndex(run, dep)
-		if j < 0 || run.Tasks[j].State != marshal.Merged {
+		if j < 0 || run.Tasks[j].State != marshal.Merged && !marshal.TaskDropped(run, run.Tasks[j]) {
 			unmerged = true
 			if safe := safeAdmissionTaskID(dep); safe != "" && !slices.Contains(blocking, safe) {
 				blocking = append(blocking, safe)

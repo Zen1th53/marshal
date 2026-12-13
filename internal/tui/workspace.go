@@ -365,13 +365,13 @@ type Workspace struct {
 	// stall times a run on the Board that does not move
 	// (marshal_plan_stall.go).
 	stall stallWatch
-	// answer is the last answer to something the operator did (a command,
-	// a key, a click), the only text the Board's ANSWER overlay and footer
-	// show; background messages never change it. Guarded by mu, numbered
-	// by outputSeq.
-	answer        string
-	answerIsError bool
-	lastRefusal   *marshal.RefusalReceipt
+	// answer is the last answer to the operator's command, key or click.
+	// Background messages leave it alone. Guarded by mu and numbered by
+	// outputSeq.
+	answer         string
+	answerIsError  bool
+	lastRefusal    *marshal.RefusalReceipt
+	commandFailure commandFailure // guarded by mu
 	// chatTypeMu is held while anything types into the tmux chat pane, so
 	// two writers never interleave in its composer.
 	chatTypeMu sync.Mutex
@@ -1211,6 +1211,21 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return w.commandExitRequested()
 	}
+	if w.boardVisible() {
+		switch event.Type {
+		case KeyRune, KeyPaste, KeyBackspace:
+			if event.Type != KeyRune || (event.Rune != 'j' && event.Rune != 'k') || w.boardAnswerText() == "" {
+				w.clearCommandFailure()
+			}
+		case KeyEsc:
+			if !w.palette.IsOpen() && !w.diffViewer.IsOpen() && !w.boardHelp.Load() &&
+				!w.composing() && !w.completionOpen && !w.inboxView.Confirming() && w.typing.ask == nil &&
+				w.clearCommandFailure() {
+				w.renderFullView()
+				return false
+			}
+		}
+	}
 	if event.Type == KeyF11 {
 		// Routing to the planner is independent of Board prompts and
 		// provider input. Dismiss the overlays without answering them.
@@ -1382,7 +1397,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			w.runCommand(ctx, "/stop")
 		case ctrlXTooSoon:
 			w.stopAsk.Store(false)
-			w.setOutput("That Ctrl+X came too soon, so nothing was stopped. Press Ctrl+X, then Ctrl+X again a moment later.", false)
+			w.setOutput("That Ctrl+X came too soon, so nothing was stopped. Press Ctrl+X, then Ctrl+X again a moment later.", true)
 			w.renderFullView()
 		default:
 			w.stopAsk.Store(true)
@@ -1649,10 +1664,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		// Marshal: it goes to the chat as the operator's message.
 		w.say.open.Store(false)
 		if w.boardVisible() && !strings.HasPrefix(strings.TrimSpace(cmd), "/") && !strings.EqualFold(strings.TrimSpace(cmd), "continue") {
-			if reply, handled := w.terminalSentence(ctx, cmd); handled {
+			if reply, err, handled := w.terminalSentence(ctx, cmd); handled {
 				// A Manual step said in words: the typed command its button stands for.
-				if reply != "" {
-					w.recordCommandResult(strings.TrimSpace(cmd), reply, nil)
+				if reply != "" || err != nil {
+					w.recordCommandResult(strings.TrimSpace(cmd), reply, err)
 				}
 			} else {
 				w.sayToMarshal(ctx, cmd)
@@ -1713,7 +1728,7 @@ func (w *Workspace) handleShortcut(ctx context.Context, event KeyEvent) bool {
 				return false
 			}
 			if !w.boardWorkModeChosen() {
-				w.setOutput("Choose a work mode on Home: a/A for Auto or m/M for Manual.", false)
+				w.setOutput("Choose a work mode on Home: a/A for Auto or m/M for Manual.", true)
 				return true
 			}
 			// In a typed word it does nothing (board_typing.go): the
@@ -1826,13 +1841,15 @@ func (w *Workspace) runCommandFunc(ctx context.Context, label string, do func(co
 	w.startCommand(ctx, label, do)
 }
 
-func (w *Workspace) startBoardManualCommand(ctx context.Context, label string, run func(context.Context) (string, error)) bool {
-	src := commandSourceOf(ctx)
-	return w.workers.start(ctx, &w.commandWG, func(ctx context.Context) {
+func (w *Workspace) startBoardManualCommand(parent context.Context, label string, run func(context.Context) (string, error)) bool {
+	src := commandSourceOf(parent)
+	return w.workers.start(parent, &w.commandWG, func(ctx context.Context) {
 		w.recordChatEvents(boardCommandStartEventFrom(src, w.redactedLabel(label)))
 		resp, err := run(ctx)
 		_ = w.RefreshState(ctx)
-		w.postUI(ctx, func() { w.recordCommandResultFrom(src, label, resp, err) })
+		deliver, cancel := context.WithCancel(parent)
+		defer cancel()
+		w.postUI(w.workers.bind(deliver), func() { w.recordCommandResultFrom(src, label, resp, err) })
 	})
 }
 
@@ -1865,11 +1882,11 @@ func (w *Workspace) startCommand(parent context.Context, label string, do func(c
 	started := w.workers.start(commandCtx, &w.commandWG, func(ctx context.Context) {
 		defer cancel()
 		resp, err := do(ctx)
-		// A Manual stage outlives the lane's deadline (ownerStop) and returns
-		// a real result after it: deliver that on parent, still ended by
-		// shutdown, so the reply is not dropped at random.
+		// A Manual stage can outlive the lane's deadline (ownerStop). A
+		// canceled command can also return an error after its context ends.
+		// Deliver those results while the workspace is still open.
 		deliver := ctx
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) && parent.Err() == nil {
+		if (errors.Is(ctx.Err(), context.DeadlineExceeded) || (err != nil && ctx.Err() != nil)) && parent.Err() == nil {
 			late, stopLate := context.WithCancel(parent)
 			defer stopLate()
 			deliver = w.workers.bind(late)
@@ -1929,19 +1946,19 @@ func (w *Workspace) queueCommand(ctx context.Context, label string, do func(cont
 		// A Marshal stage pressed again while it runs (two /marshal tasks)
 		// would only race its own result; the first one's answer comes.
 		w.commandQueueMu.Unlock()
-		w.RecordActivity(fmt.Sprintf("%s is already running; its result will show here.", w.redactedLabel(label)))
+		w.recordBoardCommandFailure(fmt.Sprintf("%s is already running; its result will show here.", w.redactedLabel(label)))
 		return
 	}
 	if n := len(w.commandQueue); n > 0 && w.commandQueue[n-1].label == label {
 		// A repeated key or line (Enter pressed again on a retry) is
 		// already waiting; running it twice would only repeat it.
 		w.commandQueueMu.Unlock()
-		w.RecordActivity(fmt.Sprintf("%s is already queued.", w.redactedLabel(label)))
+		w.recordBoardCommandFailure(fmt.Sprintf("%s is already queued.", w.redactedLabel(label)))
 		return
 	}
 	if len(w.commandQueue) >= commandQueueLimit {
 		w.commandQueueMu.Unlock()
-		w.RecordActivity(fmt.Sprintf("%s was not run: %d commands are already waiting. Wait for them, or press Ctrl+C to cancel the running command and clear the queue.", w.redactedLabel(label), commandQueueLimit))
+		w.recordBoardCommandFailure(fmt.Sprintf("%s was not run: %d commands are already waiting. Wait for them, or press Ctrl+C to cancel the running command and clear the queue.", w.redactedLabel(label), commandQueueLimit))
 		return
 	}
 	w.commandQueue = append(w.commandQueue, queuedCommand{ctx: ctx, label: label, do: do})
@@ -2017,19 +2034,22 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 	}
 	resp = textForSource(from, resp)
 	privateLink := webLinkInAnswer(resp) != ""
-	stop := w.manualRefused.Load()
-	taskStop := stop != nil && stop.started && errors.Is(err, stop.cause)
-
 	w.mu.Lock()
 	w.outputSeq.Add(1)
 	w.state.LastOutput = resp
 	w.state.LastOutputIsError = err != nil
-	if err != nil && !privateLink {
-		w.state.LastOutput = RedactContent(plainCommandError(cmd, err), w.state.KnownSecrets)
-		if strings.TrimSpace(resp) != "" {
-			w.state.LastOutput = resp + "\n" + w.state.LastOutput
+	if err != nil {
+		reason := plainCommandError(cmd, err)
+		if from != commandSourceChat {
+			w.setCommandFailureLocked(textForSource(from, reason))
 		}
-	} else if err == nil && strings.TrimSpace(resp) == "" {
+		if !privateLink {
+			w.state.LastOutput = RedactContent(reason, w.state.KnownSecrets)
+			if strings.TrimSpace(resp) != "" {
+				w.state.LastOutput = resp + "\n" + w.state.LastOutput
+			}
+		}
+	} else if strings.TrimSpace(resp) == "" {
 		w.state.LastOutput = w.emptyCommandAnswer(cmd)
 	}
 	if !privateLink {
@@ -2039,10 +2059,6 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
 	}
 	w.answer, w.answerIsError = w.state.LastOutput, w.state.LastOutputIsError
-	if taskStop {
-		// The task already carries the worker's stop reason.
-		w.answer, w.answerIsError = "", false
-	}
 	if receipt, ok := marshal.RefusalOf(err); ok {
 		cp := receipt.Clone()
 		w.lastRefusal = &cp
@@ -2075,6 +2091,9 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 	}
 	w.recordChatFeed(feedLine{Text: chatEvent, Reported: err != nil || strings.TrimSpace(resp) != ""})
 	if err != nil {
+		if from != commandSourceChat {
+			w.addNote(redaction.Private(chatEvent), true)
+		}
 		w.logTUIError(cmd, err)
 		w.noteMarshalStartCause(err)
 	}
@@ -2382,26 +2401,32 @@ func (w *Workspace) closeCompletion() {
 // command result is recorded, so it cannot scroll the screen or leave chrome
 // behind in scrollback.
 func (w *Workspace) setOutput(text string, isError bool) {
-	w.mu.Lock()
-	w.outputSeq.Add(1)
-	w.state.LastOutput = text
-	w.state.LastOutputIsError = isError
-	w.answer, w.answerIsError = text, isError
-	w.lastRefusal = nil
-	w.mu.Unlock()
+	w.publishBoardAnswer(text, isError, nil)
 	w.renderFullView()
 }
 
 func (w *Workspace) setOutputWithRefusal(text string, isError bool, receipt marshal.RefusalReceipt) {
 	cp := receipt.Sanitized()
+	w.publishBoardAnswer(text, isError, &cp)
+	w.renderFullView()
+}
+
+func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marshal.RefusalReceipt) {
 	w.mu.Lock()
 	w.outputSeq.Add(1)
 	w.state.LastOutput = text
 	w.state.LastOutputIsError = isError
 	w.answer, w.answerIsError = text, isError
-	w.lastRefusal = &cp
+	w.lastRefusal = refusal
+	failure := ""
+	if isError || refusal != nil {
+		w.setCommandFailureLocked(text)
+		failure = w.commandFailure.text
+	}
 	w.mu.Unlock()
-	w.renderFullView()
+	if failure != "" {
+		w.addNote(failure, true)
+	}
 }
 
 func (w *Workspace) lastOperationRefusal() (marshal.RefusalReceipt, bool) {

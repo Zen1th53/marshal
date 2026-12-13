@@ -2,14 +2,17 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 const providerObservationRecordPrefix = "process05 provider-observation "
@@ -75,6 +78,29 @@ func copyProviderValue[T any](value *T) *T {
 	}
 	copied := *value
 	return &copied
+}
+
+// process05WorkerReply captures the provider's final answer as worker testimony.
+func (r *Runtime) process05WorkerReply(ctx context.Context, result adapter.Result) string {
+	reply, err := r.sanitizeProviderOutput(ctx, []byte(redaction.RedactAll(result.FinalText)))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(reply))
+}
+
+func marshalProcess05WorkerReply(run *execution.ExecutionRun, task execution.TaskExecution) string {
+	if task.StartedAt == nil {
+		return ""
+	}
+	for _, ev := range run.EvidenceRecords {
+		if ev.RunID == run.RunID && ev.TaskID == task.TaskID && ev.Status == execution.EvidenceValid &&
+			ev.ToolName == task.AssignedHarness && slices.Contains(task.CollectedEvidence, ev.EvidenceID) &&
+			!ev.CreatedAt.Before(*task.StartedAt) && ev.WorkerReply != "" {
+			return ev.WorkerReply
+		}
+	}
+	return ""
 }
 
 // marshalProcess05Observations projects only bounded typed retained metadata,

@@ -28,6 +28,7 @@ var taskDetailHeadings = []string{"Instructions", "Acceptance criteria", "Check"
 // taskDetail is what the card shows beyond the Board row.
 type taskDetail struct {
 	task        marshal.Task
+	dropTarget  string
 	attempt     *marshal.ManualAttempt
 	review      *marshal.Review
 	worktree    string
@@ -40,6 +41,9 @@ type taskDetail struct {
 func (d taskDetail) lines(now time.Time) []string {
 	t := d.task
 	var out []string
+	if d.dropTarget != "" {
+		out = append(out, "D drop task · keeps its branch")
+	}
 	section := func(head string, body ...string) {
 		var keep []string
 		for _, b := range body {
@@ -227,6 +231,10 @@ func (w *Workspace) taskDetailFor(id string, rowAttempts []marshal.ManualAttempt
 		return taskDetail{}, false
 	}
 	d := taskDetail{task: p.run.Tasks[i], evidence: retainedTaskEvidencePath(w.workDir, p.RunID, id)}
+	if p.run.State != marshal.Closed && p.run.Operation == nil && marshal.OwnerDropAllowed(p.run, d.task) &&
+		(!p.run.StandaloneManual() || d.task.State != marshal.Dispatched) {
+		d.dropTarget = p.RunID + "/" + id
+	}
 	if n := len(rowAttempts); n > 0 {
 		a := rowAttempts[n-1]
 		// Manual attempts arrive newest first. Keep the merge timing in

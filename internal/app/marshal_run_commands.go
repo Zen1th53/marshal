@@ -39,7 +39,7 @@ type runWriter struct {
 	// release mu during model turns. Both delay saved Manual owner orders.
 	longStep     string
 	longStepDone chan struct{}
-	reviews      map[string]chan struct{}
+	reviews      map[string]runTaskReview
 }
 
 func (w *runWriter) setLongStep(step string) {
@@ -392,6 +392,8 @@ func (s *MarshalService) drainRunCommands(ctx context.Context, runID string) err
 			c.State, c.Detail = "reconciling", "new starts fenced; admitted workers are being reconciled"
 		} else if run.CommandFence != "" {
 			c.State, c.Detail = "refused", "run paused before command started"
+		} else if c.Operation == "cancel" && c.Source == "rework-card" && run.ReworkDropTask() != c.TaskID {
+			c.State, c.Detail = "refused", "the rework pause changed"
 		} else if i := taskIndex(run, c.TaskID); i < 0 || TaskCommandDigest(run.Tasks[i]) != c.TaskDigest {
 			c.State, c.Detail = "refused", "task state or attempt changed"
 		} else {

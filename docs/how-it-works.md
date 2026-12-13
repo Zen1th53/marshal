@@ -34,7 +34,7 @@ A run begins when you provide a goal—either by pressing `s` on the Board or ty
 
 1. **Clarification**: The model acting as the **Marshal** analyzes your repository structure, asks clarifying questions if requirements are ambiguous, and aligns on technical constraints.
 2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`). Press **Ctrl+K**, then `decide`, for the card, then Enter to open the Web Board's **Architecture** page, where you can review, comment and accept. The terminal card has no other key; it shows the review link as text when available. In default Auto, planning and integration can proceed during review. Delivery requires your acceptance. When you accept, Activity says "Architecture accepted · continuing" and the run goes on by itself.
-3. **Task Decomposition**: The Marshal breaks the architecture down into small, discrete tasks. Each task specifies:
+3. **Task Decomposition**: Each task names a concrete code change. Checks of behavior that already exists belong in the plan acceptance criteria or the final check. Each task specifies:
    - Target files or directories.
    - Assigned worker provider.
    - Objective acceptance criteria.
@@ -71,6 +71,14 @@ the first goal.
 | Check the integrated result | `/marshal check` | **Final check** |
 | Send a hand-in back with a reason | `/marshal return <task> <reason>` | **Return <task> for rework** in the terminal action palette |
 | Deliver the integrated result | `/marshal close` | **Deliver run** |
+
+When `/marshal use-plan` starts a new parallel run of the same approved plan,
+each task opens its next execution lane from the new run’s admitted integration
+base. Earlier branches, worktrees and lane evidence stay available. If lane
+admission finds a mismatch, the paused card shows the field or path and the
+expected and found values. The complete diagnostic stays with the Activity
+notice. On the terminal Board, open **Run**, select the lane admission notice
+and press Enter. On the Web Board, expand the notice in **Activity**.
 
 **Say it in the chat.** In Manual, **Tell the Marshal** on Web Home and the
 terminal chat both take short sentences for these steps. Home shows “Plan it.”
@@ -111,6 +119,17 @@ did this fail?”, goes to the Marshal as before. In the default edition's Manua
 chat, the Marshal can still invoke steps such as `build` and `review`.
 Merge requires your own command. `/say`, `/msg` and `/handoff` are typed the
 same way in the Web chat box as in the terminal.
+
+### Resuming with an amended plan
+
+When an Auto run pauses for a plan change, approve the amendment for the
+same goal and choose **Resume with amended plan** on the Board or type
+`/marshal use-plan`. The run keeps its ID and integration branch. Unchanged
+merged tasks stay merged. Changed and new tasks get fresh task branches.
+Removing an unmerged task from the approved plan takes it out of the run
+and leaves its branch and recorded work available. Draft amendments leave
+the run's task list intact while the owner reviews the proposed scope. New
+governed tasks need a route and an eligible worker assignment in the plan.
 
 The reason you give with a return stays visible on the task and carries into the
 rework. A task that was accepted must be returned before it can be built again.
@@ -408,6 +427,24 @@ In Auto, by default, every hand-in is reviewed by **another agent with a fresh c
 - **Rework Loop**: If the reviewer finds defects or unmet criteria, the task is marked `returned` (`r`) and sent back to the worker with specific review comments. If criteria are met, the task is marked `accepted`.
 
 ---
+
+### When a task needs no changes
+
+If the worker finds that the existing code meets the task's criteria, it hands
+in the current result and explains why. Review checks that explanation against
+the source at the recorded commit, each criterion, and any required checks.
+If review accepts it, the task counts as integrated with an unchanged tree.
+Auto can then proceed to the final check and ask for the owner's delivery decision.
+An unchanged hand-in with no worker explanation is sent back automatically.
+
+### When a task reaches its rework limit
+
+The paused card offers **Drop task** on the Web Board. In the terminal Board,
+open the paused card and press `k`, then confirm with Enter. You can also use
+`/marshal cancel <task>`. Dropping keeps the task's branch and holds the run
+for review. Approve a revised plan that removes or replaces the task and
+updates its dependencies before continuing. The card still offers the
+existing recovery choices for that pause.
 
 ## 4. Final Independent Check
 

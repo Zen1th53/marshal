@@ -36,6 +36,41 @@ func (s *Store) SaveMarshalState(ctx context.Context, projectID, runID string, r
 	return nil
 }
 
+type marshalPlanRebindKey struct{}
+
+// SaveMarshalPlanRebind changes the paused run's plan binding only while the
+// approved revision is still active. The previous plan stays immutable.
+func (s *Store) SaveMarshalPlanRebind(ctx context.Context, projectID, runID string, p plan.ExecutionPlan, run marshal.Run, expected int64, event events.Event) error {
+	if expected < 1 || p.State != plan.StateApproved || p.ID != run.PlanID || p.Version != run.PlanVersion {
+		return model.ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var currentID string
+	var currentVersion int64
+	if err := tx.QueryRowContext(ctx, `SELECT plan_id, version FROM execution_plan_active WHERE project_id=?`, string(p.ProjectID)).Scan(&currentID, &currentVersion); err != nil {
+		return err
+	}
+	if currentID != p.ID || currentVersion != p.Version {
+		return plan.ErrPlanConflict
+	}
+	if err := s.validateMarshalApprovalAuthorityTx(ctx, tx, projectID, p, run, p.Version); err != nil {
+		return err
+	}
+	ctx = context.WithValue(ctx, marshalPlanRebindKey{}, true)
+	if err := saveMarshalStateTx(ctx, tx, projectID, runID, run, expected, &event, nil, 0); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.notifyMarshalChanged(ctx, projectID, runID)
+	return nil
+}
+
 func saveMarshalStateTx(ctx context.Context, tx *sql.Tx, projectID, runID string, run marshal.Run, expected int64, event *events.Event, handin *marshal.HandIn, attempt int) error {
 	if projectID == "" || runID == "" || run.PlanID == "" || run.PlanVersion < 1 || run.Settings.Validate() != nil {
 		return fmt.Errorf("%w: invalid marshal run", model.ErrInvalid)

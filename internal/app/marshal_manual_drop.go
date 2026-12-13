@@ -16,33 +16,40 @@ import (
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
-// dropManualTask ends one task of a default-edition Manual run on the
+// dropOwnerTask ends one task of a default-edition run on the
 // owner's order, from any state but merged. The run is not paused: a
 // dropped task neither blocks another task's merge nor the delivery. Its
 // branch is kept so committed work stays recoverable. Tasks that depended
 // on it no longer wait for it.
-func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run marshal.Run, rev int64, taskID, actor string, chat bool) (string, error) {
+func (s *MarshalService) dropOwnerTask(ctx context.Context, runID string, run marshal.Run, rev int64, taskID, actor string, chat bool) (string, error) {
 	i := taskIndex(run, taskID)
 	if i < 0 {
 		return "", fmt.Errorf("there is no task %q in this run", taskID)
 	}
 	t := &run.Tasks[i]
+	auto := run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto
 	switch t.State {
 	case marshal.Merged:
 		return "", fmt.Errorf("task %s is already merged into the run, so it cannot be dropped", taskID)
 	case marshal.Cancelled:
-		if err := s.removeDroppedTaskWorktree(context.WithoutCancel(ctx), runID, *t); err != nil {
-			return "", err
+		if !marshal.TaskDropped(run, *t) {
+			break
+		}
+		if !auto {
+			if err := s.removeDroppedTaskWorktree(context.WithoutCancel(ctx), runID, *t); err != nil {
+				return "", err
+			}
 		}
 		return taskID + " was already dropped.", nil
 	}
-	if s.dispatchLive(runID, taskID) {
-		return "", manualTaskBuilding(taskID, "drop it")
+	var live MarshalDispatch
+	if dispatch, ok := s.liveDispatches().Load(s.marshalLiveKey(runID, taskID)); ok {
+		if !auto {
+			return "", manualTaskBuilding(taskID, "drop it")
+		}
+		live = dispatch.(MarshalDispatch)
 	}
 	was := t.State
-	// The owner's order ends the task from any state; the lifecycle table
-	// only lets escalated tasks be cancelled because Auto needs a reviewed
-	// plan amendment, which Manual does not.
 	if err := marshal.DropTask(run, t); err != nil {
 		return "", err
 	}
@@ -56,7 +63,12 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 	if run.CloseAuthorization != nil {
 		run.CloseAuthorization.Voided = true
 	}
-	if run.Pause != nil && (run.Pause.TaskID == taskID || run.Pause.Code == marshal.CodeTaskCancelled) {
+	hasCancelledScope := auto && slices.ContainsFunc(run.Tasks, func(other marshal.Task) bool {
+		return other.State == marshal.Cancelled && !marshal.TaskDropped(run, other)
+	})
+	if run.Pause != nil && (run.Pause.TaskID == taskID ||
+		run.Pause.Code == marshal.CodeTaskCancelled && !hasCancelledScope ||
+		auto && run.Pause.Code == marshal.CodeApprovalWait && t.Process05WaitApprovalID != "") {
 		resume := run.Pause.ResumeState
 		if resume == "" || resume == marshal.AwaitingUser {
 			resume = marshal.Merging
@@ -65,10 +77,10 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 	}
 	open, merged := 0, 0
 	for _, other := range run.Tasks {
-		switch other.State {
-		case marshal.Merged:
+		switch {
+		case other.State == marshal.Merged:
 			merged++
-		case marshal.Cancelled:
+		case marshal.TaskDropped(run, other):
 		default:
 			open++
 		}
@@ -77,7 +89,9 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 	switch {
 	case open == 0 && merged > 0 && run.State != marshal.AwaitingUser:
 		run.State = marshal.Verifying
-		next = " Every other task is merged: deliver the run to your branch with /marshal close (or ask the Marshal to close it)."
+		if !auto {
+			next = " Every other task is merged: deliver the run to your branch with /marshal close (or ask the Marshal to close it)."
+		}
 	case open == 0 && merged == 0:
 		run.State, run.Pause = marshal.Closed, nil
 		run.DeliveryKind = DeliveryNotDelivered
@@ -99,17 +113,53 @@ func (s *MarshalService) dropManualTask(ctx context.Context, runID string, run m
 	if err != nil {
 		return "", err
 	}
+	// Stop the exact live attempt and release its slot only on verified exit.
+	// An orphaned or unverified worker retains its reservation and worktree.
+	var stopErr error
+	if live.Handle != nil {
+		stopErr = live.Driver.Cancel(live.Handle)
+		if j := run.SlotIndex(t.LaunchKey); j >= 0 && s.LaunchSupervisor != nil {
+			_, released, err := s.stageWorkerResult(run, run.Slots[j], *t, live.Handle, nil, false, event.ID)
+			if err == nil {
+				run.Slots[j] = released
+			} else {
+				run.Slots[j].State, run.Slots[j].Reason = marshal.SlotHeld, err.Error()
+				stopErr = errors.Join(stopErr, err)
+			}
+		}
+		ctx = context.WithoutCancel(ctx)
+	}
 	if err := s.saveMarshalState(ctx, runID, run, rev, &event, nil, 0); err != nil {
 		return "", err
 	}
 	s.forgetLaneAdmissionRetry(runID, taskID)
 	cleanupCtx := context.WithoutCancel(ctx)
-	cleanupErr := s.removeDroppedTaskWorktree(cleanupCtx, runID, *t)
+	var cleanupErr error
+	if auto {
+		// Keep the checkout too so uncommitted work from an interrupted worker survives.
+		writer := s.runWriter(runID)
+		writer.cancelTaskReview(taskID)
+		select {
+		case writer.wake <- struct{}{}:
+		default:
+		}
+		if live.Handle != nil && t.LaunchKey != "" && s.LaunchSupervisor != nil {
+			cleanupErr = s.ackWorkerSlot(cleanupCtx, runID, t.LaunchKey)
+		}
+		if err := errors.Join(stopErr, cleanupErr); err != nil {
+			return "", fmt.Errorf("%s is dropped, but worker cleanup needs attention: %w", taskID, err)
+		}
+	} else {
+		cleanupErr = s.removeDroppedTaskWorktree(cleanupCtx, runID, *t)
+	}
+
 	// Tasks that waited for it no longer do: their contract changes with the
 	// plan, as an owner's edit, so their launch still matches the plan.
-	for _, id := range freed {
-		if _, err := s.applyOwnerTaskEdit(ctx, runID, id, ManualTaskEdit{RemoveDependsOn: []string{taskID}}, actor); err != nil {
-			return "", errors.Join(fmt.Errorf("%s is dropped, but %s still waits for it: %w", taskID, id, err), cleanupErr)
+	if !auto {
+		for _, id := range freed {
+			if _, err := s.applyOwnerTaskEdit(ctx, runID, id, ManualTaskEdit{RemoveDependsOn: []string{taskID}}, actor); err != nil {
+				return "", errors.Join(fmt.Errorf("%s is dropped, but %s still waits for it: %w", taskID, id, err), cleanupErr)
+			}
 		}
 	}
 	if cleanupErr != nil {
@@ -204,7 +254,7 @@ func (s *MarshalService) closeUnbuiltManualRun(ctx context.Context, runID string
 		if next == "" {
 			break
 		}
-		if _, err := s.dropManualTask(ctx, runID, run, rev, next, actor, IsMarshalChatOrder(ctx)); err != nil {
+		if _, err := s.dropOwnerTask(ctx, runID, run, rev, next, actor, IsMarshalChatOrder(ctx)); err != nil {
 			return "", err
 		}
 		dropped = append(dropped, next)

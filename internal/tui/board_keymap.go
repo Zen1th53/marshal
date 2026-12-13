@@ -322,7 +322,7 @@ func (w *Workspace) paletteRunCurrent(runID string) bool {
 	if p := w.marshalPanel(); p != nil && p.RunID == runID {
 		return true
 	}
-	w.setOutput(paletteRunChanged, false)
+	w.setOutput(paletteRunChanged, true)
 	return false
 }
 
@@ -415,7 +415,7 @@ func (w *Workspace) runBoardAction(ctx context.Context, id string) {
 		return
 	}
 	if run, why := k.available(w); !run {
-		w.setOutput(why, false)
+		w.setOutput(why, true)
 		return
 	}
 	w.runPaletteAction(ctx, k.action())
@@ -481,7 +481,7 @@ func (w *Workspace) beginInboxFromPalette(a PaletteAction) {
 	items := w.boardInbox()
 	want := slices.IndexFunc(items, func(it boardmodel.InboxItem) bool { return it.Request.Key() == a.Inbox })
 	if !w.boardVisible() || want < 0 || a.Key == nil {
-		w.setOutput("That request is no longer waiting in the inbox.", false)
+		w.setOutput("That request is no longer waiting in the inbox.", true)
 		return
 	}
 	w.closeBodyViews()
@@ -519,7 +519,7 @@ func (w *Workspace) runPaletteAction(ctx context.Context, a PaletteAction) {
 func (w *Workspace) openViewFromPalette(a PaletteAction) {
 	name := strings.TrimSuffix(strings.TrimPrefix(a.Title, "Open "), " view")
 	if !w.boardVisible() {
-		w.setOutput("The "+name+" view opens on the Board; there is no run on screen.", false)
+		w.setOutput("The "+name+" view opens on the Board; there is no run on screen.", true)
 		return
 	}
 	w.closeBodyViews()
@@ -528,7 +528,7 @@ func (w *Workspace) openViewFromPalette(a PaletteAction) {
 		return
 	}
 	if !w.switchBodyView(*a.Key) {
-		w.setOutput("The "+name+" view has nothing to read in this session.", false)
+		w.setOutput("The "+name+" view has nothing to read in this session.", true)
 	}
 }
 

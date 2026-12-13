@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/store"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -274,7 +275,7 @@ func flowState(in flowIn) (string, vm.Tone) {
 	if droppedLastTask(in.run, b.Events) {
 		return "CLOSED · NOTHING DELIVERED", vm.ToneWarn
 	}
-	if cancelledManualRun(in.run) {
+	if cancelledTaskRun(in.run) {
 		return "CANCELLED", vm.ToneWarn
 	}
 	if ownerClosedUndelivered(in.run) {
@@ -585,20 +586,20 @@ func flowWork(in flowIn) string {
 	return fmt.Sprintf("%s · %d of %d merged in other runs (%d)", work, merged, total, len(other))
 }
 
-// cancelledManualRun covers Manual runs closed by dropping every task.
-func cancelledManualRun(run marshal.Run) bool {
-	return run.State == marshal.Closed && run.StandaloneManual() && ownerClosedUndelivered(run) &&
+// cancelledTaskRun covers runs closed with every task dropped.
+func cancelledTaskRun(run marshal.Run) bool {
+	return run.State == marshal.Closed && ownerClosedUndelivered(run) &&
 		len(run.Tasks) > 0 && !slices.ContainsFunc(run.Tasks, func(t marshal.Task) bool {
-		return t.State != marshal.Cancelled
+		return !marshal.TaskDropped(run, t)
 	})
 }
 
 // droppedLastTask reports a run closed because its last task was dropped, not
 // because the owner closed or cancelled the run (/marshal close drops every
-// unbuilt task and marks those drops: app dropManualTask, run_close). A run
+// unbuilt task and marks those drops: run_close). A run
 // recorded before that mark reads as dropped.
 func droppedLastTask(run marshal.Run, evs []events.Event) bool {
-	return cancelledManualRun(run) && slices.ContainsFunc(evs, boardmodel.OwnerDroppedTask) && !slices.ContainsFunc(evs, func(e events.Event) bool {
+	return cancelledTaskRun(run) && slices.ContainsFunc(evs, boardmodel.OwnerDroppedTask) && !slices.ContainsFunc(evs, func(e events.Event) bool {
 		closing, _ := e.Data["run_close"].(bool)
 		return closing && boardmodel.OwnerDroppedTask(e)
 	})
@@ -624,7 +625,7 @@ func droppedRunStage(run marshal.Run) string {
 // notDeliveredBranch is the branch holding the merged work of the run
 // shown when the owner closed it without delivering, "" otherwise.
 func notDeliveredBranch(in flowIn) string {
-	if !in.hasRun || in.panel == nil || !ownerClosedUndelivered(in.run) || cancelledManualRun(in.run) {
+	if !in.hasRun || in.panel == nil || !ownerClosedUndelivered(in.run) || cancelledTaskRun(in.run) {
 		return ""
 	}
 	return cleanBoard(app.IntegrationBranch(in.panel.RunID, in.run))
@@ -1111,7 +1112,7 @@ func flowPlan(in flowIn) vm.Plan {
 // flowStages maps the run (or the planning milestone before one exists)
 // onto goal → reqs → design → arch → tasks → build → review → merge.
 func flowStages(in flowIn, c taskCounts) []vm.Stage {
-	if in.hasRun && cancelledManualRun(in.run) {
+	if in.hasRun && cancelledTaskRun(in.run) {
 		if droppedLastTask(in.run, in.v.board.Events) {
 			return []vm.Stage{{Name: droppedRunStage(in.run), State: "cancelled"}}
 		}
@@ -1615,6 +1616,7 @@ func flowActivity(in flowIn) []vm.Event {
 	accepted := map[events.Sequence]string{}
 	buildFailures := map[events.Sequence]string{}
 	mergeRefusals := map[events.Sequence]string{}
+	laneAdmissionDetails := map[events.Sequence]string{}
 	rejectedHandIns := map[events.Sequence]bool{}
 	for _, e := range in.v.board.Events {
 		if marshal.IntegrationReusedHead(e) {
@@ -1628,6 +1630,9 @@ func flowActivity(in flowIn) []vm.Event {
 		}
 		if line := app.MergeRefusalNotice(e); line != "" {
 			mergeRefusals[e.Sequence] = line
+		}
+		if detail, _ := e.Data[store.LaneAdmissionNoticeDetailKey].(string); e.Type == events.EventTypeMarshalEscalated && detail != "" {
+			laneAdmissionDetails[e.Sequence] = detail
 		}
 		if e.Data[app.ManualRejectedHandInKey] == true {
 			rejectedHandIns[e.Sequence] = true
@@ -1647,6 +1652,10 @@ func flowActivity(in flowIn) []vm.Event {
 		}
 	}
 	for _, l := range in.v.board.Activity {
+		if detail := laneAdmissionDetails[l.Seq]; detail != "" {
+			evs = append(evs, vm.Event{At: l.At, Kind: marshal.CodeLaneAdmission, Tone: vm.ToneWarn, Text: l.Detail, Detail: detail})
+			continue
+		}
 		if line := mergeRefusals[l.Seq]; line != "" {
 			evs = append(evs, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "refused", Tone: vm.ToneWarn, Text: line})
 			continue
@@ -1812,7 +1821,7 @@ func foldEvents(evs []vm.Event, window time.Duration, limit int) []vm.Event {
 			out = append(out, e)
 			continue
 		}
-		key := e.Kind + "\x00" + e.Text
+		key := e.Kind + "\x00" + e.Text + "\x00" + e.Detail
 		if i, ok := open[key]; ok && e.At.Sub(out[i].Last) <= window {
 			out[i].Count += e.Count
 			if e.Last.After(out[i].Last) {

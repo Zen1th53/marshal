@@ -2376,8 +2376,8 @@ func (w *Workspace) importWatchedMarshalDraft(ctx context.Context, m *marshalSes
 	// Rejections are reported on the watched run: the panel and chat follow
 	// that run, and a superseding run ID exists only once the draft is in.
 	watchedRunID := runID
-	_, snapErr := service.Snapshot(ctx, runID)
-	superseding := draftSupersedesRun(snapErr)
+	previous, snapErr := service.Snapshot(ctx, runID)
+	superseding := draftSupersedesRun(snapErr) && !app.CanEditPausedPlan(previous)
 	if superseding {
 		runID = fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
 	}
@@ -3293,12 +3293,8 @@ func (w *Workspace) marshalDraftRejected(m *marshalSession, runID, provider, sta
 }
 
 // draftSupersedesRun reports whether a published draft must become a fresh
-// run instead of the watched one. A draft only ever creates a run (it is
-// stored at revision 0), so any stored run is superseded: one that left
-// drafting (a returned governed task paused it for a new Process 04 plan),
-// and also one still drafting whose plan can no longer be approved, for
-// example after its Goal was revised. Reusing a stored run's ID failed with
-// "marshal_runs revision 1, expected 0" and left the new draft unimported.
+// run instead of the watched one. The import caller can keep a run that
+// is paused for an amendment.
 func draftSupersedesRun(snapshotErr error) bool {
 	return snapshotErr == nil
 }

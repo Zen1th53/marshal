@@ -33,12 +33,15 @@ func (s *Scheduler) RefreshTaskReadiness(run *ExecutionRun, now time.Time) ([]st
 	var newlyReady []string
 
 	for id, task := range run.Tasks {
-		if task.State != TaskPending {
+		if task.State != TaskPending || run.RetainedMerges[id] != "" {
 			continue
 		}
 
 		depsMet := true
 		for _, depID := range task.Dependencies {
+			if run.RetainedMerges[depID] != "" {
+				continue
+			}
 			depTask, exists := run.Tasks[depID]
 			if !exists {
 				// Dependent task not in plan

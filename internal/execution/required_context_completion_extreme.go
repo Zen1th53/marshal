@@ -49,7 +49,7 @@ func (e *Engine) ValidateRequiredContextFenceCompletion(ctx context.Context, sna
 	}
 	expectedSnapshots := 1
 	if len(root.TaskLanes) > 0 {
-		if root.Mode != plan.ModeUltra || root.Delivery != DeliveryPreserveBranch || len(root.TaskLanes) != len(root.Tasks) || len(root.TaskLaneStates) != len(root.Tasks) {
+		if root.Mode != plan.ModeUltra || root.Delivery != DeliveryPreserveBranch || len(root.TaskLanes)+len(root.RetainedMerges) != len(root.Tasks) || len(root.TaskLaneStates) != len(root.TaskLanes) {
 			return zero, nil, ErrRunConflict
 		}
 		expectedSnapshots += len(root.TaskLanes)
@@ -63,6 +63,15 @@ func (e *Engine) ValidateRequiredContextFenceCompletion(ctx context.Context, sna
 		original, exists := root.Tasks[planned.ID]
 		if !exists || original.TaskID != planned.ID || original.RunID != root.RunID || original.CanonicalTaskID != requiredCompletionCanonicalTaskID(p.ID, p.Version, planned.ID) || original.Description != planned.Title || original.Mutates != planned.Mutating || !reflect.DeepEqual(original.TargetFiles, planned.Paths) || !reflect.DeepEqual(original.Dependencies, planned.DependsOn) {
 			return zero, nil, fmt.Errorf("%w: required completion approved task", ErrRunConflict)
+		}
+		if result, retained := root.RetainedMerges[planned.ID]; retained {
+			if root.Delivery != DeliveryPreserveBranch || root.TaskLanes[planned.ID] != "" || !requiredCompletionObject(result) {
+				return zero, nil, ErrRunConflict
+			}
+			if err = requiredCompletionAncestry(ctx, projectRoot, root.BaseCommit, result); err != nil {
+				return zero, nil, err
+			}
+			continue
 		}
 		owner, task := root, original
 		if len(root.TaskLanes) > 0 {
@@ -91,7 +100,7 @@ func (e *Engine) ValidateRequiredContextFenceCompletion(ctx context.Context, sna
 			// UNKNOWN; path prefixes alone do not prove runtime ownership.
 			return zero, nil, ErrIsolationCompromised
 		}
-		if !requiredCompletionObject(task.BaseCommit) || owner.ParentRunID != "" && task.BaseCommit != owner.BaseCommit || !requiredCompletionObject(task.ResultCommit) || task.Mutates && task.ResultCommit == task.BaseCommit {
+		if !requiredCompletionObject(task.BaseCommit) || owner.ParentRunID != "" && task.BaseCommit != owner.BaseCommit || !requiredCompletionObject(task.ResultCommit) {
 			return zero, nil, fmt.Errorf("%w: required completion branch result/base", ErrRunConflict)
 		}
 		if err = e.requiredSnapshotWorkspace(projectRoot, owner, task); err != nil {
@@ -111,7 +120,10 @@ func (e *Engine) ValidateRequiredContextFenceCompletion(ctx context.Context, sna
 	// Every task and dependency below came from the current approved Plan and
 	// the owned snapshots above; no caller-supplied dependency map is accepted.
 	for _, planned := range p.Tasks {
-		task := completed[planned.ID]
+		task, executed := completed[planned.ID]
+		if !executed {
+			continue
+		}
 		if err = requiredCompletionAncestry(ctx, projectRoot, root.BaseCommit, task.BaseCommit); err != nil {
 			return zero, nil, err
 		}
@@ -119,14 +131,20 @@ func (e *Engine) ValidateRequiredContextFenceCompletion(ctx context.Context, sna
 			return zero, nil, err
 		}
 		for _, dependencyID := range planned.DependsOn {
-			dependency, exists := completed[dependencyID]
-			if !exists || dependencyID == planned.ID {
+			result := root.RetainedMerges[dependencyID]
+			if result == "" {
+				result = completed[dependencyID].ResultCommit
+			}
+			if result == "" || dependencyID == planned.ID {
 				return zero, nil, ErrRunConflict
 			}
-			if err = requiredCompletionAncestry(ctx, projectRoot, dependency.ResultCommit, task.BaseCommit); err != nil {
+			if err = requiredCompletionAncestry(ctx, projectRoot, result, task.BaseCommit); err != nil {
 				return zero, nil, err
 			}
 		}
+	}
+	if len(completed)+len(root.RetainedMerges) != len(p.Tasks) {
+		return zero, nil, ErrRunConflict
 	}
 	if err = ctx.Err(); err != nil {
 		return zero, nil, err

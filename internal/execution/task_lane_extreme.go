@@ -36,18 +36,29 @@ func taskLaneBinding(run ExecutionRun, task TaskExecution, base string) string {
 	return hex.EncodeToString(h[:])
 }
 
-func laneScopesOverlap(a, b []string) bool {
-	for _, group := range [][]string{a, b} {
-		if len(group) == 0 {
-			return true
+func laneScopeConflict(task, other TaskExecution) error {
+	conflict := func(detail string) error {
+		return fmt.Errorf("%w: task lane scope for %q: expected scope %q to be disjoint from active task %q, found scope %q (%s)",
+			ErrLeaseConflict, task.TaskID, task.TargetFiles, other.TaskID, other.TargetFiles, detail)
+	}
+	for _, scoped := range []TaskExecution{task, other} {
+		if len(scoped.TargetFiles) == 0 {
+			return conflict(fmt.Sprintf("task %q has no bounded paths", scoped.TaskID))
 		}
-		for _, path := range group {
+		for _, path := range scoped.TargetFiles {
 			if path == "" || path == "." || filepath.IsAbs(path) || !filepath.IsLocal(path) || strings.ContainsAny(path, "*?[") {
-				return true
+				return conflict(fmt.Sprintf("path %q in task %q cannot be proven disjoint", path, scoped.TaskID))
 			}
 		}
 	}
-	return ResourcesOverlap(a, b)
+	for _, path := range task.TargetFiles {
+		for _, activePath := range other.TargetFiles {
+			if ResourcesOverlap([]string{path}, []string{activePath}) {
+				return conflict(fmt.Sprintf("conflicting paths %q and %q", path, activePath))
+			}
+		}
+	}
+	return nil
 }
 
 // OpenTaskLane reserves one durable execution domain from the original parent.
@@ -91,6 +102,17 @@ func TaskLaneAttempt(parentID, taskID, lane string) (int, bool) {
 // The previous lane and its evidence are retained; the parent points at the
 // newest attempt, so a stale lane cannot reserve calls or transport again.
 func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base string, rework int) (*ExecutionRun, error) {
+	return e.openTaskLane(ctx, parentID, taskID, base, rework, false)
+}
+
+// OpenReplannedTaskLane opens a newly bound Marshal run's first attempt.
+// The admitted base must descend from the approved parent base. The immediately
+// preceding lane belongs to the earlier run and keeps its own base and work.
+func (e *Engine) OpenReplannedTaskLane(ctx context.Context, parentID, taskID, base string, attempt int) (*ExecutionRun, error) {
+	return e.openTaskLane(ctx, parentID, taskID, base, attempt, true)
+}
+
+func (e *Engine) openTaskLane(ctx context.Context, parentID, taskID, base string, rework int, replanned bool) (*ExecutionRun, error) {
 	if rework < 0 || rework > maxTaskLaneAttempts {
 		return nil, fmt.Errorf("%w: task lane attempt %d out of range (0..%d)", ErrRunInvalid, rework, maxTaskLaneAttempts)
 	}
@@ -105,8 +127,17 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 	// A rework may follow the last lane's completion: the parent summary is then
 	// done pending verification and reopens for the returned task's attempt.
 	reopen := rework > 0 && parent.State == RunDonePendingVerification
-	if parent.ParentRunID != "" || parent.Mode != plan.ModeUltra || parent.Delivery != DeliveryPreserveBranch || base == "" || (parent.State.IsTerminal() && !reopen) || parent.State == RunPaused {
-		return nil, fmt.Errorf("%w: invalid task lane parent", ErrRunInvalid)
+	switch {
+	case parent.ParentRunID != "":
+		return nil, fmt.Errorf("%w: task lane parent_run_id: expected a root, found child of %q", ErrRunInvalid, parent.ParentRunID)
+	case parent.Mode != plan.ModeUltra:
+		return nil, fmt.Errorf("%w: task lane parent mode: expected %q, found %q", ErrRunInvalid, plan.ModeUltra, parent.Mode)
+	case parent.Delivery != DeliveryPreserveBranch:
+		return nil, fmt.Errorf("%w: task lane parent delivery: expected %q, found %q", ErrRunInvalid, DeliveryPreserveBranch, parent.Delivery)
+	case base == "":
+		return nil, fmt.Errorf("%w: task lane base_commit: expected an admitted commit, found an empty value", ErrRunInvalid)
+	case (parent.State.IsTerminal() && !reopen) || parent.State == RunPaused:
+		return nil, fmt.Errorf("%w: task lane parent state: expected an open run, found %q", ErrRunInvalid, parent.State)
 	}
 	canonicalRoot, rootErr := filepath.EvalSymlinks(e.cfg.ProjectRoot)
 	boundRoot, boundErr := filepath.EvalSymlinks(parent.Provenance.RepoRoot)
@@ -117,8 +148,11 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 		return nil, err
 	}
 	task, ok := parent.Tasks[taskID]
-	if !ok || task.RunID != parentID || task.Attempts != 0 || task.State != TaskPending || (task.BaseCommit != "" && task.BaseCommit != base) {
-		return nil, fmt.Errorf("%w: original task binding changed", ErrRunInvalid)
+	if parent.RetainedMerges[taskID] != "" {
+		return nil, fmt.Errorf("%w: task %q already has a retained merge", ErrRunInvalid, taskID)
+	}
+	if err := validateTaskLaneOrigin(task, ok, parentID, taskID, base); err != nil {
+		return nil, err
 	}
 	if _, active := e.activeRuns[parentID]; active {
 		return nil, fmt.Errorf("%w: whole parent is already executing", ErrInvalidStateTransition)
@@ -128,7 +162,7 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 	var orphan *ExecutionRun
 	if existing, readErr := e.store.GetRun(ctx, id); readErr == nil {
 		if existing.ParentRunID != parentID || existing.ParentBinding != binding || existing.LaneTaskID != taskID || existing.BaseCommit != base {
-			return nil, fmt.Errorf("%w: orphan lane identity differs", ErrRunConflict)
+			return nil, taskLaneIdentityMismatch(existing, parentID, taskID, base, binding)
 		}
 		if _, live := e.activeRuns[id]; !live && (existing.State == RunRunning || existing.State == RunCancelling) {
 			return nil, fmt.Errorf("%w: orphan task lane requires explicit reconciliation", ErrRunBlocked)
@@ -148,12 +182,25 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 		// attempt may start from a newer base: a reassigned task with
 		// dependencies starts from the current integration head. Without a
 		// switch every attempt keeps the original binding and base.
-		switched := current != id && slices.Contains(parent.TaskProviderSwitches[taskID].PriorBindings, lane.ParentBinding)
+		baseRebound := current != id && slices.Contains(parent.TaskProviderSwitches[taskID].PriorBindings, lane.ParentBinding)
 		// A returned task rebuilt on the integration head that its merged
 		// siblings moved (AdvanceTaskLaneBase) opens from exactly that base.
-		switched = switched || current != id && laneBaseAdvanced(parent, taskID, lane, base)
-		if lane.ParentRunID != parentID || lane.ParentBinding != binding && !switched || lane.LaneTaskID != taskID || lane.BaseCommit != base && !switched {
-			return nil, fmt.Errorf("%w: durable task lane binding differs", ErrRunConflict)
+		baseRebound = baseRebound || current != id && laneBaseAdvanced(parent, taskID, lane, base)
+		if replanned && current != id {
+			previous := taskLaneID(parentID, taskID, rework-1)
+			if rework == 0 || current != previous {
+				return nil, fmt.Errorf("%w: task lane predecessor: expected %q, found %q", ErrRunConflict, previous, current)
+			}
+			if lane.ParentRunID != parentID || lane.LaneTaskID != taskID || lane.ParentBinding != taskLaneBinding(parent, task, lane.BaseCommit) {
+				return nil, taskLaneIdentityMismatch(lane, parentID, taskID, lane.BaseCommit, taskLaneBinding(parent, task, lane.BaseCommit))
+			}
+			if err := requiredCompletionAncestry(ctx, parent.Provenance.RepoRoot, parent.BaseCommit, base); err != nil {
+				return nil, fmt.Errorf("%w: task lane base: expected a descendant of approved parent base %s, found %s", ErrRunConflict, parent.BaseCommit, base)
+			}
+			baseRebound = true
+		}
+		if lane.ParentRunID != parentID || lane.LaneTaskID != taskID || !baseRebound && (lane.ParentBinding != binding || lane.BaseCommit != base) {
+			return nil, taskLaneIdentityMismatch(lane, parentID, taskID, base, binding)
 		}
 		_, active := e.activeRuns[current]
 		if current == id {
@@ -166,7 +213,7 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 		// numbers between it and this one may be missing: a dispatch refused
 		// before its lane opened leaves no lane, so nothing ran under them.
 		if !earlierTaskLaneAttempt(parentID, taskID, current, rework) {
-			return nil, fmt.Errorf("%w: task lane rework is out of order", ErrRunConflict)
+			return nil, fmt.Errorf("%w: task lane predecessor: expected an attempt before %d for task %q, found %q", ErrRunConflict, rework, taskID, current)
 		}
 		if !active && unstartedTaskLane(lane, taskID) {
 			// A lane opened for an attempt that never started (its dispatch
@@ -185,7 +232,7 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 			return nil, fmt.Errorf("%w: previous task lane attempt is %s", ErrRunBlocked, lane.State)
 		}
 	} else if rework > 0 {
-		return nil, fmt.Errorf("%w: task lane rework has no previous attempt", ErrRunConflict)
+		return nil, fmt.Errorf("%w: task lane predecessor: expected a previous attempt for task %q, found no lane", ErrRunConflict, taskID)
 	}
 	runs, err := e.store.ListRuns(ctx)
 	if err != nil {
@@ -203,8 +250,10 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 				continue
 			}
 			for _, other := range run.Tasks {
-				if !other.State.IsTerminal() && other.State != TaskCompletedPendingVerify && laneScopesOverlap(task.TargetFiles, other.TargetFiles) {
-					return nil, fmt.Errorf("%w: active conventional run scope conflicts", ErrLeaseConflict)
+				if !other.State.IsTerminal() && other.State != TaskCompletedPendingVerify {
+					if err := laneScopeConflict(task, other); err != nil {
+						return nil, err
+					}
 				}
 			}
 			active++
@@ -215,8 +264,8 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 			continue
 		}
 		active++
-		if laneScopesOverlap(task.TargetFiles, other.TargetFiles) {
-			return nil, fmt.Errorf("%w: task lane scope conflicts with %s", ErrLeaseConflict, other.TaskID)
+		if err := laneScopeConflict(task, other); err != nil {
+			return nil, err
 		}
 	}
 	if active >= e.cfg.MaxWorkers {
@@ -226,7 +275,7 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 	deps := make(map[string]TaskExecution)
 	var collect func(string) error
 	collect = func(id string) error {
-		if _, ok := deps[id]; ok {
+		if _, ok := deps[id]; ok || parent.RetainedMerges[id] != "" {
 			return nil
 		}
 		dep, err := e.store.GetRun(ctx, parent.TaskLanes[id])
@@ -297,6 +346,36 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 		return nil, err
 	}
 	return &lane, nil
+}
+
+func validateTaskLaneOrigin(task TaskExecution, exists bool, parentID, taskID, base string) error {
+	switch {
+	case !exists:
+		return fmt.Errorf("%w: task lane parent task: expected %q, found no task", ErrRunInvalid, taskID)
+	case task.RunID != parentID:
+		return fmt.Errorf("%w: task lane parent task run_id: expected %q, found %q", ErrRunInvalid, parentID, task.RunID)
+	case task.Attempts != 0:
+		return fmt.Errorf("%w: task lane parent task attempts: expected 0, found %d", ErrRunInvalid, task.Attempts)
+	case task.State != TaskPending:
+		return fmt.Errorf("%w: task lane parent task state: expected %q, found %q", ErrRunInvalid, TaskPending, task.State)
+	case task.BaseCommit != "" && task.BaseCommit != base:
+		return fmt.Errorf("%w: task lane base_commit: expected %q, found %q", ErrRunInvalid, task.BaseCommit, base)
+	}
+	return nil
+}
+
+func taskLaneIdentityMismatch(lane ExecutionRun, parentID, taskID, base, binding string) error {
+	const mismatch = "durable task lane binding differs"
+	switch {
+	case lane.ParentRunID != parentID:
+		return fmt.Errorf("%w: %s (parent_run_id): expected %q, found %q", ErrRunConflict, mismatch, parentID, lane.ParentRunID)
+	case lane.LaneTaskID != taskID:
+		return fmt.Errorf("%w: %s (lane_task_id): expected %q, found %q", ErrRunConflict, mismatch, taskID, lane.LaneTaskID)
+	case lane.BaseCommit != base:
+		return fmt.Errorf("%w: %s (base_commit): expected %q, found %q", ErrRunConflict, mismatch, base, lane.BaseCommit)
+	default:
+		return fmt.Errorf("%w: %s (parent_binding): expected %q, found %q", ErrRunConflict, mismatch, binding, lane.ParentBinding)
+	}
 }
 
 // Count a model call on the durable parent before invoking the provider. An
@@ -551,7 +630,7 @@ func (e *Engine) persistTaskLaneRun(ctx context.Context, run *ExecutionRun) (boo
 		parent.TaskLaneStates = make(map[string]TaskExecutionState)
 	}
 	parent.BudgetConsumed = BudgetUsage{}
-	all := len(parent.TaskLanes) == len(parent.Tasks)
+	all := len(parent.TaskLanes)+len(parent.RetainedMerges) == len(parent.Tasks)
 	for taskID, id := range parent.TaskLanes {
 		child, err := e.store.GetRun(ctx, id)
 		if err != nil {

@@ -77,7 +77,8 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 	var left, right []pageLine
 	switch page {
 	case homePageRun:
-		left, right = runWorkLines(v, b, now), runSideLines(v, b, now)
+		left = append(laneAdmissionLines(v, b.Activity), runWorkLines(v, b, now)...)
+		right = runSideLines(v, b, now)
 	case homePageInbox:
 		left = inboxPageLines(v, b, now)
 	default:
@@ -776,6 +777,23 @@ func runSideLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	}
 	out = append(out, v.chatLine(b.Chat, now))
 	return out
+}
+
+func laneAdmissionRowID(e vm.Event) string {
+	return fmt.Sprintf("lane-admission:%d:%s", e.At.UnixNano(), e.Text)
+}
+
+func laneAdmissionLines(v boardVisual, activity []vm.Event) []pageLine {
+	var lines []pageLine
+	for _, e := range activity {
+		if e.Kind == marshal.CodeLaneAdmission && e.Detail != "" {
+			if len(lines) == 0 {
+				lines = append(lines, v.section("LANE ADMISSION NOTICES"))
+			}
+			lines = append(lines, pageLine{id: laneAdmissionRowID(e), text: e.Text})
+		}
+	}
+	return lines
 }
 
 // Activity columns: the time (5 cells), two spaces, the kind (8 cells) and
@@ -1672,6 +1690,7 @@ func (w *Workspace) handleHomePageKey(event KeyEvent) bool {
 func (w *Workspace) enterPageRow(page, sel string) {
 	b := w.boardV2()
 	if text := pageRowDetails(b, sel, time.Now()); text != "" {
+		w.boardUI.taskDropCard, w.boardUI.taskDropTarget = "", ""
 		if kind, id, _ := strings.Cut(sel, ":"); kind == "task" {
 			var attempts []marshal.ManualAttempt
 			if i := slices.IndexFunc(b.Tasks, func(t vm.Task) bool { return t.ID == id }); i >= 0 {
@@ -1679,6 +1698,8 @@ func (w *Workspace) enterPageRow(page, sel string) {
 			}
 			if d, ok := w.taskDetailFor(id, attempts); ok {
 				text += "\n" + strings.Join(d.lines(time.Now()), "\n")
+				w.boardUI.taskDropTarget = d.dropTarget
+				w.boardUI.taskDropCard = cardWithoutBackticks(text)
 			}
 			text = cardWithoutBackticks(text)
 		}
@@ -1686,10 +1707,10 @@ func (w *Workspace) enterPageRow(page, sel string) {
 		return
 	}
 	if page == homePageRun || page == homePageInbox {
-		w.setOutput("Enter: no row is selected here; j k select one. Esc goes home, where Enter opens the Marshal chat.", false)
+		w.setOutput("Enter: no row is selected here; j k select one. Esc goes home, where Enter opens the Marshal chat.", true)
 		return
 	}
-	w.setOutput("Enter: nothing to open here. Esc goes home, where Enter opens the Marshal chat.", false)
+	w.setOutput("Enter: nothing to open here. Esc goes home, where Enter opens the Marshal chat.", true)
 }
 
 // pageRowDetails is the selected row of a page in full, "" when sel names
@@ -1698,6 +1719,13 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 	kind, id, _ := strings.Cut(sel, ":")
 	var lines []string
 	switch kind {
+	case "lane-admission":
+		for _, e := range b.Activity {
+			if e.Kind == marshal.CodeLaneAdmission && laneAdmissionRowID(e) == sel {
+				return e.Text + "\n\n" + e.Detail
+			}
+		}
+		return ""
 	case "earlier-run":
 		i := slices.IndexFunc(b.EarlierRuns, func(run vm.RunTasks) bool { return run.ID == id })
 		if i < 0 {

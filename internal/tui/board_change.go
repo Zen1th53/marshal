@@ -803,8 +803,12 @@ func (w *Workspace) applyChangeSequence(ctx context.Context, reason string) {
 		return
 	}
 	major, err := amendFn(ctx, reason)
-	if err == nil && !major {
-		_, _ = resumeFn(ctx)
+	if err != nil {
+		w.recordBoardCommandFailure("The change could not be applied: " + plainCommandError("/marshal amend", err))
+	} else if !major {
+		if _, err := resumeFn(ctx); err != nil {
+			w.recordBoardCommandFailure("The change was applied. The run could not resume: " + plainCommandError("/marshal resume", err))
+		}
 	}
 	// Only the owner's "apply this change" ends the hold with the
 	// amendment (on failure too, so the run is not left held; the panel

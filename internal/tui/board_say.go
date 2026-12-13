@@ -312,9 +312,6 @@ func (w *Workspace) sayTurn(ctx context.Context, turn chattransport.Turn, delive
 			why = *p
 		}
 		notSent := "Not sent: the Marshal chat is not running (" + why + ")"
-		// The line below is open with the text in it, which hides the footer's
-		// answer; Activity carries the refusal where the owner can see it.
-		w.RecordActivity(notSent + ". Your text is kept in the line for a retry.")
 		w.setOutput(notSent+". Your text is back in the line below for a retry.", true)
 		return id
 	}
@@ -620,7 +617,7 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 				pop()
 				continue
 			}
-			revert := w.noteMarshalTurn(item.messageID, !item.runtime)
+			revert := w.noteMarshalTurn(item.messageID, !item.runtime, item.text)
 			before, err = w.typeIntoChat(ctx, pane, item.text)
 			if err != nil {
 				revert()

@@ -40,18 +40,20 @@ type Frame struct {
 	Review       *ReviewInfo            `json:"review,omitempty"`
 	Architecture *vm.ArchitectureStatus `json:"architecture,omitempty"`
 
-	CommandWaits []string `json:"commandWaits,omitempty"`
-	LastRun      bool     `json:"lastRun"`
-	V            int      `json:"v"`
-	Screen       string   `json:"screen"`
-	Now          string   `json:"now"`
-	Top          TopBar   `json:"top"`
-	NowLine      NowLine  `json:"nowLine"`
-	Marshal      Marshal  `json:"marshal"`
-	Plan         Plan     `json:"plan"`
-	Lanes        Lanes    `json:"lanes"`
-	Tasks        []Task   `json:"tasks"`
-	Workers      []Worker `json:"workers"`
+	CommandWaits           []string `json:"commandWaits,omitempty"`
+	CommandFailure         string   `json:"commandFailure,omitempty"`
+	CommandFailureSequence uint64   `json:"commandFailureSequence,omitempty"`
+	LastRun                bool     `json:"lastRun"`
+	V                      int      `json:"v"`
+	Screen                 string   `json:"screen"`
+	Now                    string   `json:"now"`
+	Top                    TopBar   `json:"top"`
+	NowLine                NowLine  `json:"nowLine"`
+	Marshal                Marshal  `json:"marshal"`
+	Plan                   Plan     `json:"plan"`
+	Lanes                  Lanes    `json:"lanes"`
+	Tasks                  []Task   `json:"tasks"`
+	Workers                []Worker `json:"workers"`
 	// Waiting is why the run does not move, null while it moves; Approvals
 	// is every approval awaiting an answer or just expired. Both added in
 	// version 1 without a version change.
@@ -383,12 +385,13 @@ type Inbox struct {
 }
 
 type Event struct {
-	At    string `json:"at"`
-	Kind  string `json:"kind"`
-	Text  string `json:"text"`
-	Tone  string `json:"tone"`
-	Count int    `json:"count"`
-	Last  string `json:"last"`
+	At     string `json:"at"`
+	Kind   string `json:"kind"`
+	Text   string `json:"text"`
+	Detail string `json:"detail,omitempty"`
+	Tone   string `json:"tone"`
+	Count  int    `json:"count"`
+	Last   string `json:"last"`
 }
 
 type Step struct {
@@ -551,16 +554,17 @@ type PausedTask struct {
 }
 
 type Paused struct {
-	Binding string       `json:"binding,omitempty"`
-	Kind    string       `json:"kind"`
-	Title   string       `json:"title"`
-	Resets  string       `json:"resets"`
-	Cause   string       `json:"cause"`
-	Tasks   []PausedTask `json:"tasks"`
-	Will    string       `json:"will"`
-	Actions []Key        `json:"actions"`
-	Room    string       `json:"room"`
-	Run     string       `json:"run"`
+	AmendedPlanReady bool         `json:"amendedPlanReady,omitempty"`
+	Binding          string       `json:"binding,omitempty"`
+	Kind             string       `json:"kind"`
+	Title            string       `json:"title"`
+	Resets           string       `json:"resets"`
+	Cause            string       `json:"cause"`
+	Tasks            []PausedTask `json:"tasks"`
+	Will             string       `json:"will"`
+	Actions          []Key        `json:"actions"`
+	Room             string       `json:"room"`
+	Run              string       `json:"run"`
 }
 
 type Key struct {
@@ -659,6 +663,8 @@ func FromBoard(b vm.Board) Frame {
 			UpdateAvailable: b.System.UpdateAvailable, MCPFailed: b.System.MCPFailed, MCPFailure: plain(b.System.MCPFailure, DetailChars)},
 		MarshalSays: marshalSays(b.MarshalSays),
 	}
+	f.CommandFailure = plain(b.CommandFailure, DetailChars)
+	f.CommandFailureSequence = b.CommandFailureSequence
 	if settingscatalog.EditionLabel == "default" && f.Top.WorkMode == string(marshal.WorkModeManual) {
 		rule := settingscatalog.MarshalModelInputRule()
 		f.MarshalModelRule = &rule
@@ -694,7 +700,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Workers = append(f.Workers, row)
 	}
 	for _, e := range b.Activity {
-		f.Activity = append(f.Activity, Event{At: stamp(e.At), Kind: e.Kind, Text: redaction.Private(e.Text), Tone: string(e.Tone), Count: e.Count, Last: stamp(e.Last)})
+		f.Activity = append(f.Activity, Event{At: stamp(e.At), Kind: e.Kind, Text: redaction.Private(e.Text), Detail: redaction.Private(e.Detail), Tone: string(e.Tone), Count: e.Count, Last: stamp(e.Last)})
 	}
 	for _, s := range b.Steps.Items {
 		f.Steps.Items = append(f.Steps.Items, Step{At: stamp(s.At), Kind: s.Kind, Text: s.Text})
@@ -727,7 +733,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Decision = c
 	}
 	if p := b.Paused; p != nil {
-		c := &Paused{Binding: p.Binding, Kind: p.Kind, Title: p.Title, Resets: p.Resets, Cause: p.Cause, Tasks: []PausedTask{}, Will: p.Will,
+		c := &Paused{AmendedPlanReady: p.AmendedPlanReady, Binding: p.Binding, Kind: p.Kind, Title: p.Title, Resets: p.Resets, Cause: p.Cause, Tasks: []PausedTask{}, Will: p.Will,
 			Actions: keys(p.Actions), Room: p.Room, Run: p.Run}
 		for _, t := range p.Tasks {
 			c.Tasks = append(c.Tasks, PausedTask{Title: t.Title, Progress: t.Progress, Kept: t.Kept})

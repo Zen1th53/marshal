@@ -31,12 +31,12 @@ const refreshLimitsAction = "refresh-limits"
 
 func (s *Server) serveLimitsRefresh(w http.ResponseWriter, q *http.Request, req actRequest) {
 	if !reflect.DeepEqual(req, actRequest{Action: refreshLimitsAction}) {
-		refuse(w, http.StatusBadRequest, "The action could not be read.")
+		s.refuseAction(w, q, http.StatusBadRequest, "The action could not be read.")
 		return
 	}
 	fn := s.limitsRefresh.Load()
 	if fn == nil || *fn == nil {
-		refuse(w, http.StatusNotFound, "This Board cannot refresh provider limits.")
+		s.refuseAction(w, q, http.StatusNotFound, "This Board cannot refresh provider limits.")
 		return
 	}
 	s.actMu.Lock()

@@ -46,19 +46,24 @@ func (e *ManualReviewWait) Error() string { return fmt.Sprintf("waits for the re
 func (w *runWriter) reviewBlocker(task string) error {
 	w.stateMu.Lock()
 	defer w.stateMu.Unlock()
-	if w.reviews[task] != nil {
+	if w.reviews[task].done != nil {
 		return &ManualReviewWait{Task: task}
 	}
 	return nil
 }
 
-func (w *runWriter) beginReview(task string) func() {
+type runTaskReview struct {
+	done   chan struct{}
+	cancel context.CancelFunc
+}
+
+func (w *runWriter) beginReview(task string, cancel context.CancelFunc) func() {
 	w.stateMu.Lock()
 	if w.reviews == nil {
-		w.reviews = make(map[string]chan struct{})
+		w.reviews = make(map[string]runTaskReview)
 	}
 	done := make(chan struct{})
-	w.reviews[task] = done
+	w.reviews[task] = runTaskReview{done: done, cancel: cancel}
 	w.updateLongStepDone()
 	w.stateMu.Unlock()
 	return func() {
@@ -67,6 +72,15 @@ func (w *runWriter) beginReview(task string) func() {
 		close(done)
 		w.updateLongStepDone()
 		w.stateMu.Unlock()
+	}
+}
+
+func (w *runWriter) cancelTaskReview(task string) {
+	w.stateMu.Lock()
+	cancel := w.reviews[task].cancel
+	w.stateMu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
 }
 
@@ -80,7 +94,7 @@ func (s *MarshalService) ReviewingManualTask(runID, task string) bool {
 func (s *MarshalService) WaitManualTaskReview(ctx context.Context, runID, task string) error {
 	w := s.runWriter(runID)
 	w.stateMu.Lock()
-	done := w.reviews[task]
+	done := w.reviews[task].done
 	w.stateMu.Unlock()
 	if done != nil {
 		select {

@@ -514,7 +514,7 @@ func (w *Workspace) handlePaletteStopKey(ctx context.Context, event KeyEvent) (t
 	w.paletteStop = paletteStop{}
 	if !w.deliberateConfirm(p.arm, event) {
 		if w.tooSoonEnter(p.arm, event) {
-			w.setOutput(tooSoonNote("nothing was stopped", "Choose it in the palette again, then press Enter a moment later."), false)
+			w.setOutput(tooSoonNote("nothing was stopped", "Choose it in the palette again, then press Enter a moment later."), true)
 			return true, false
 		}
 		w.setOutput("Nothing was stopped.", false)
@@ -607,7 +607,7 @@ func (w *Workspace) handleKeyAsk(event KeyEvent) bool {
 		w.retireFooterPrompt(a.prompt)
 		a.act()
 	case event.Type == KeyEnter && !event.Burst && !event.At.IsZero() && event.At.Sub(a.arm.at) < a.pause:
-		w.setOutput(tooSoonNote("nothing was done", "Press y, then Enter a moment later."), false)
+		w.setOutput(tooSoonNote("nothing was done", "Press y, then Enter a moment later."), true)
 	default:
 		w.setOutput(boardTakenBackNote, false)
 	}

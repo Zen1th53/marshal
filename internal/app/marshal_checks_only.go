@@ -57,6 +57,9 @@ func (s *MarshalService) validateChecksOnlyMandatoryReviews(ctx context.Context,
 	defersArch := s.defersArchitecture(ctx, run)
 	var archEvidence []string
 	for _, t := range run.Tasks {
+		if t.OwnerDropped && marshal.TaskDropped(run, t) {
+			continue
+		}
 		if t.State != marshal.Merged {
 			return nil, fmt.Errorf("marshal: task %s is not merged", t.PlanTaskID)
 		}
@@ -137,6 +140,9 @@ func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string,
 	var approved []approvedCheck
 	var observations []verification.ChecksOnlyObservation
 	for _, t := range run.Tasks {
+		if t.OwnerDropped && marshal.TaskDropped(run, t) {
+			continue
+		}
 		for i, c := range t.Checks {
 			id := fmt.Sprintf("%s#%d", t.PlanTaskID, i)
 			approved = append(approved, approvedCheck{ID: id, Task: t.PlanTaskID, Command: c.Command, Criteria: c.Criteria})

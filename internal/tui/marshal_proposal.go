@@ -594,7 +594,10 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 		} else {
 			verdict = w.runReadiness(run)
 		}
-		ownerConfirmation = verdict.NeedsConfirmation
+		ownerConfirmation = verdict.NeedsConfirmation || run.AmendmentPendingResume
+		if run.AmendmentPendingResume {
+			planChange = true
+		}
 		if p.action == "amend-approve" && editionExtreme && !ownerConfirmation {
 			// A major amendment the Marshal raised in Auto waits on the owner's
 			// card; only the owner's answer approves or drops it. (With reduced
@@ -922,7 +925,7 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 				record.Value.State == marshal.AwaitingUser && record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
 				if after, loadErr := service.Snapshot(ctx, runID); loadErr == nil && after.State == marshal.Dispatching && after.Pause == nil {
 					if _, resumeErr := w.marshalResume(ctx); resumeErr != nil {
-						w.RecordActivity("The task was reassigned. Resume failed: " + resumeErr.Error())
+						w.recordBoardCommandFailure("The task was reassigned. The run could not resume: " + resumeErr.Error())
 					}
 				}
 			}

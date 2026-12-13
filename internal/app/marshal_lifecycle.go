@@ -956,7 +956,8 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		return handin, parkErr
 	}
 	exitAttempt := slotAttempt(dispatch.Handle.Request().Task)
-	if !recordingRetry {
+	laneRefused := isTaskLaneAdmissionRefusal(err)
+	if !recordingRetry && !laneRefused {
 		if partialFailure != nil {
 			s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited with a partial hand-in: "+partialFailure.Error(), "")
 		} else if err == nil {
@@ -1035,7 +1036,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		// stopping every other lane of the run.
 		if run, rev, loadErr := s.load(ctx, runID); loadErr == nil {
 			if i := taskIndex(run, dispatch.TaskID); i >= 0 && run.Tasks[i].State == marshal.Dispatched && infraRetryApplies(run, run.Tasks[i]) {
-				if isTaskLaneAdmissionRefusal(err) {
+				if laneRefused {
 					return marshal.HandIn{}, s.escalateTaskLaneAdmission(context.WithoutCancel(ctx), runID, run, rev, i, err)
 				}
 				// The worker delivered no hand-in: a provider, quota,
@@ -1395,7 +1396,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	var crossReviewerProvider string
 	var crossErr error
 	expectedTask := TaskCommandDigest(*t)
-	err = s.runReviewTurns(ctx, run, taskID, func() error {
+	err = s.runReviewTurns(ctx, run, taskID, func(ctx context.Context) error {
 		primaryProvider := ""
 		control := run.TaskControl(*t)
 		var err error
@@ -1436,6 +1437,10 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		return nil
 	})
 	if err != nil {
+		current, _, readErr := s.readRun(context.WithoutCancel(ctx), runID)
+		if i := taskIndex(current, taskID); readErr == nil && i >= 0 && current.Tasks[i].OwnerDropped {
+			return "", nil
+		}
 		return "", err
 	}
 	if writer, _ := ctx.Value(reviewWriterContextKey{}).(*runWriter); writer != nil {
@@ -1571,6 +1576,12 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		}
 	} else {
 		met, total, failing := marshal.CriteriaMet(*t, h)
+		if h.Unchanged() && len(t.Checks) == 0 && proposal.Verdict == marshal.VerdictAccept &&
+			slices.Contains(proposal.EvidenceRefs, "result:"+h.ResultCommit) {
+			// For an older task without an executable check, the reviewer
+			// can prove its criteria by inspecting the exact existing result.
+			met, failing = total, nil
+		}
 		envelope, state, err := s.gateInputs(ctx, runID, taskID, run, constitution.DomainCompletion)
 		if err != nil {
 			return "", err
@@ -2447,14 +2458,14 @@ func (s *MarshalService) CancelTask(ctx context.Context, runID, taskID string) e
 		return errors.New("task not found")
 	}
 	t := &run.Tasks[i]
-	if t.State != marshal.Escalated {
-		return errors.New("only escalated tasks can be cancelled")
+	if t.State != marshal.Escalated && run.ReworkDropTask() != taskID {
+		return errors.New("only escalated tasks and tasks paused at their rework limit can be cancelled")
 	}
 	if isPermanentEscalation(*t) {
 		return fmt.Errorf("cannot cancel task with escalation reason: %s", t.EscalationReason)
 	}
-	if err := marshal.TransitionTask(t.State, marshal.Cancelled); err != nil {
-		return err
+	if s.dispatchLive(runID, taskID) {
+		return errors.New("the task still has a live worker")
 	}
 	if err := marshal.SetTaskState(t, marshal.Cancelled); err != nil {
 		return err
@@ -2462,10 +2473,13 @@ func (s *MarshalService) CancelTask(ctx context.Context, runID, taskID string) e
 	if run.CloseAuthorization != nil {
 		run.CloseAuthorization.Voided = true
 	}
+	if run.Pause != nil && run.Pause.TaskID == taskID && run.Pause.SafetyDecision() {
+		run.Pause = nil
+	}
 	// Cancellation does not satisfy the approved task's criteria or remove
 	// its dependency obligations. Only a reviewed scope amendment can do so.
 	pauseMarshal(&run, marshal.Pause{Reason: "task " + taskID + " cancelled; approved plan scope requires review",
-		Resolutions: []string{"create and approve an amended plan that removes or replaces the cancelled task and updates its dependencies, then /marshal use-plan"}, Code: marshal.CodeTaskCancelled, Action: marshal.PauseUsePlan})
+		Resolutions: []string{"create and approve an amended plan that removes or replaces the cancelled task and updates its dependencies, then /marshal use-plan"}, Code: marshal.CodeTaskCancelled, Action: marshal.PauseUsePlan, TaskID: taskID})
 	if err = s.save(ctx, runID, run, rev); err != nil {
 		return err
 	}
@@ -2629,8 +2643,8 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 	next.State = marshal.Merging
 	all := true
 	for _, t := range next.Tasks {
-		// A task the owner dropped from a Manual run is done with.
-		if t.State != marshal.Merged && !(t.State == marshal.Cancelled && standaloneManualRun(next)) {
+		// A task the owner dropped is outside the remaining integration scope.
+		if t.State != marshal.Merged && !marshal.TaskDropped(next, t) {
 			all = false
 		}
 	}
@@ -3248,7 +3262,9 @@ func (s *MarshalService) ProposeAmend(ctx context.Context, runID, reason string)
 	if s.Model == nil || strings.TrimSpace(reason) == "" {
 		return MarshalDraft{}, false, errors.New("missing amendment input")
 	}
-	d, err := s.Model.Amend(ctx, run, reason)
+	draftRun := run
+	draftRun.Tasks = run.PlanReviewTasks()
+	d, err := s.Model.Amend(ctx, draftRun, reason)
 	if err != nil {
 		return MarshalDraft{}, false, err
 	}
@@ -3275,7 +3291,7 @@ func (s *MarshalService) ProposeAmend(ctx context.Context, runID, reason string)
 			return MarshalDraft{}, false, policyErr
 		}
 	}
-	return d, err != nil || policyChanged, nil
+	return d, err != nil || policyChanged || CanEditPausedPlan(run), nil
 }
 
 func (s *MarshalService) ApplyAmendDraft(ctx context.Context, runID, reason string, d MarshalDraft) (marshal.Run, error) {
@@ -3349,7 +3365,8 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 	if currentHead, headErr := gitMarshal(ctx, s.Repository, "rev-parse", "HEAD"); headErr == nil && run.BaseCommit != "" && strings.TrimSpace(currentHead) != run.BaseCommit {
 		headChanged = true
 	}
-	major := err != nil || policyChanged
+	pausedAmendment := CanEditPausedPlan(run) && !manualSave
+	major := err != nil || policyChanged || pausedAmendment
 	ownerEdit := ownerTaskEditEvent(ctx, run)
 	if policyChanged {
 		run.Settings.ReviewPolicy = d.ReviewPolicy.Effective()
@@ -3367,6 +3384,23 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 			run.CloseAuthorization.Voided = true
 		}
 	}
+	if pausedAmendment {
+		next, reviseErr := p.Revise(p.Version, reason, s.clock())
+		if reviseErr != nil {
+			return run, reviseErr
+		}
+		next.Tasks, next.Graph, next.Checks = d.Plan.Tasks, d.Plan.Graph, d.Plan.Checks
+		if run.Process05Bound {
+			next = withAmendedRoutes(next, d.Plan)
+			next.Budget = amendedPlanBudget(p.Budget, d.Plan.Budget, len(d.Plan.Tasks))
+		}
+		next.State, next.ApprovedScope, next.ApprovalScopeDigest = plan.StateReady, nil, ""
+		d.Plan = next
+		if d.Pack == nil {
+			d.Pack = run.Pack
+		}
+		return s.savePausedPlanDraft(ctx, runID, run, rev, d)
+	}
 	if major {
 		amended, err = p.Revise(p.Version, reason, s.clock())
 		if err != nil {
@@ -3375,6 +3409,9 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 		amended.Tasks = d.Plan.Tasks
 		amended.Graph = d.Plan.Graph
 		amended.Checks = d.Plan.Checks
+		if run.Process05Bound {
+			amended = withAmendedRoutes(amended, d.Plan)
+		}
 		amended.Budget = amendedPlanBudget(p.Budget, d.Plan.Budget, len(d.Plan.Tasks))
 		amended.State = plan.StateReady
 		amended.ApprovedScope = nil
@@ -3577,20 +3614,41 @@ func marshalTaskDefinitionUnchanged(old, next marshal.Task) bool {
 	return marshal.TaskDefinitionUnchanged(old, next)
 }
 
-// validateAmendRoutes refuses, before owner approval, an amendment that adds a
-// task to a Process 05 run. Routes and governed assignments come only from the
-// approved Process 04 plan, so the entry gate would refuse every worker of the
-// amended plan for the unrouted task.
+// validateAmendRoutes checks that a Process 05 amendment has a route for
+// every task, using newly supplied routes and retained routes.
 func validateAmendRoutes(run marshal.Run, current plan.ExecutionPlan, next MarshalDraft) error {
 	if !run.Process05Bound {
 		return nil
 	}
 	for _, task := range next.Plan.Tasks {
-		if route, ok := current.Routes[task.ID]; !ok || strings.TrimSpace(route.Provider) == "" {
-			return fmt.Errorf("amendment adds task %q, which has no approved route in this run; extend an existing task instead: /marshal amend <task-id> <change>, with the task the work belongs with as the first word", task.ID)
+		route, supplied := next.Plan.Routes[task.ID]
+		if !supplied {
+			route = current.Routes[task.ID]
+		}
+		if strings.TrimSpace(route.Provider) == "" || route.Governance == constitution.GovernanceUnavailable {
+			return fmt.Errorf("amended task %q needs a governed route before the plan can be approved", task.ID)
 		}
 	}
 	return nil
+}
+
+func withAmendedRoutes(revised, proposed plan.ExecutionPlan) plan.ExecutionPlan {
+	routes := make(map[string]plan.Route, len(revised.Tasks))
+	for _, task := range revised.Tasks {
+		if route, ok := proposed.Routes[task.ID]; ok {
+			routes[task.ID] = route
+		} else if route, ok := revised.Routes[task.ID]; ok {
+			routes[task.ID] = route
+		}
+	}
+	revised.Routes = routes
+	if proposed.Assignments.Assignments != nil {
+		revised.Assignments = proposed.Assignments
+	}
+	if proposed.Verification.Obligations != nil {
+		revised.Verification = proposed.Verification
+	}
+	return revised
 }
 
 // A replacement worker or split child must keep the approved execution mode.
@@ -3807,6 +3865,9 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 	}
 	recoverLostSession := run.State != marshal.AwaitingUser && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual
 	if run.State == marshal.AwaitingUser {
+		if run.AmendmentPendingResume {
+			return run, errors.New("use the approved amended plan to continue this run")
+		}
 		if run.Pause != nil && run.Pause.Code == marshal.CodeStaleBase {
 			for i := range run.Tasks {
 				if run.Tasks[i].StaleProcessExitUnverified || run.Tasks[i].State == marshal.Dispatched {
@@ -3883,7 +3944,7 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 	wm := worktree.New(s.Repository, s.Worktrees)
 	for i := range run.Tasks {
 		t := &run.Tasks[i]
-		if standaloneManualRun(run) && t.State == marshal.Cancelled {
+		if marshal.TaskDropped(run, *t) {
 			continue
 		}
 		if t.ResultCommit != "" && t.State != marshal.Merged && t.State != marshal.Dispatched && t.InterruptedRetry == 0 {

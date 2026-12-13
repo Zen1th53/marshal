@@ -177,7 +177,7 @@ func (s *MarshalService) cleanupDeliveredRun(ctx context.Context, runID string, 
 	tasks := map[string]bool{}
 	droppedBranches := map[string]bool{}
 	for _, t := range run.Tasks {
-		if standaloneManualRun(run) && t.State == marshal.Cancelled {
+		if marshal.TaskDropped(run, t) {
 			droppedBranches["refs/heads/"+t.Branch] = true
 		}
 		tasks[t.PlanTaskID] = true

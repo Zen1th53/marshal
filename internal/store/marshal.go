@@ -57,7 +57,7 @@ func marshalWriteTx[T any](ctx context.Context, tx *sql.Tx, table string, keys [
 		if err := tx.QueryRowContext(ctx, "SELECT data_json FROM "+table+" WHERE "+strings.Join(where, " AND "), values...).Scan(&previous); err != nil {
 			return 0, err
 		}
-		if err := checkTaskSnapshotWrite([]byte(previous), value); err != nil {
+		if err := checkTaskSnapshotWriteForPlan([]byte(previous), value, ctx.Value(marshalPlanRebindKey{}) == true); err != nil {
 			return 0, err
 		}
 	}

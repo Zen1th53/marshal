@@ -76,7 +76,7 @@ func evaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, wai
 		if taskIdx > 0 {
 			var earlier []string
 			for j := 0; j < taskIdx && j < len(run.Tasks); j++ {
-				if run.Tasks[j].State != marshal.Merged {
+				if run.Tasks[j].State != marshal.Merged && !marshal.TaskDropped(run, run.Tasks[j]) {
 					earlier = append(earlier, run.Tasks[j].PlanTaskID)
 				}
 			}
@@ -206,7 +206,7 @@ func canLaunchCandidate(run marshal.Run, t marshal.Task, launched []MarshalDispa
 		}
 		if idx := taskIndex(run, t.PlanTaskID); idx > 0 {
 			for j := 0; j < idx; j++ {
-				if run.Tasks[j].State != marshal.Merged {
+				if run.Tasks[j].State != marshal.Merged && !marshal.TaskDropped(run, run.Tasks[j]) {
 					return false, true
 				}
 			}
@@ -311,8 +311,8 @@ func pauseReturnedProcess05Task(run *marshal.Run, task marshal.Task) {
 		return
 	}
 	if run.Process05Parallel {
-		pauseMarshal(run, marshal.Pause{Reason: "governed task " + task.PlanTaskID + " reached its rework limit",
-			Resolutions: []string{reworkLimitResolution(task.PlanTaskID)}, Code: marshal.CodeGovernedRework, Action: marshal.PauseUsePlan, TaskID: task.PlanTaskID})
+		pauseMarshal(run, marshal.Pause{Reason: "Task " + task.PlanTaskID + " reached its rework limit.",
+			Resolutions: []string{reworkLimitResolution(task.PlanTaskID), reworkDropResolution(task.PlanTaskID)}, Code: marshal.CodeGovernedRework, Action: marshal.PauseUsePlan, TaskID: task.PlanTaskID})
 		return
 	}
 	// The bound lane cannot rerun under its spent authority. The retained
@@ -322,16 +322,22 @@ func pauseReturnedProcess05Task(run *marshal.Run, task marshal.Task) {
 	if task.ResultCommit != "" {
 		detail = "retained result " + task.ResultCommit + " on attempt base " + task.BaseCommit + " (approved base " + run.BaseCommit + ")"
 	}
-	pauseMarshal(run, marshal.Pause{Reason: "returned governed task " + task.PlanTaskID + " requires a new approved Process 04 plan",
-		Resolutions: []string{"review the retained failed checks and return reasons; create and approve a new plan, then use /marshal use-plan for fresh task authorization"}, Code: marshal.CodeGovernedRework, Action: marshal.PauseUsePlan, TaskID: task.PlanTaskID, Detail: detail})
+	reason := "Returned task " + task.PlanTaskID + " requires a new approved plan."
+	resolutions := []string{"review the retained failed checks and return reasons; create and approve a new plan, then use /marshal use-plan for fresh task authorization"}
+	if task.State == marshal.Reassigned {
+		reason = "Task " + task.PlanTaskID + " reached its rework limit."
+		resolutions = append(resolutions, reworkDropResolution(task.PlanTaskID))
+	}
+	pauseMarshal(run, marshal.Pause{Reason: reason,
+		Resolutions: resolutions, Code: marshal.CodeGovernedRework, Action: marshal.PauseUsePlan, TaskID: task.PlanTaskID, Detail: detail})
 }
 
 // reworkLimitResolution is the working way on from a rework-limit stop: the
 // task moves to another worker inside this run, so its returns stay counted
-// and the run keeps its merged and accepted work. /marshal use-plan would
-// start every task of the plan again instead.
+// and the run keeps its merged and accepted work. An approved amendment
+// can also resume this run.
 func reworkLimitResolution(taskID string) string {
-	return "Move " + taskID + " to another worker: /marshal reassign " + taskID + " <worker>, then continue (the Marshal proposes {\"action\":\"reassign\",\"task_id\":\"" + taskID + "\",\"target_worker\":\"<worker>\"}). Its returns stay counted and the run keeps its merged and accepted work; /marshal use-plan would start every task again."
+	return "Move " + taskID + " to another worker with /marshal reassign " + taskID + " <worker>, then continue, or approve an amended plan and resume this run"
 }
 
 // reworkLimitEscalationPause stops a task returned again after its
@@ -342,7 +348,9 @@ func reworkLimitResolution(taskID string) string {
 // return stops again. A plain resume would leave the task escalated.
 func reworkLimitEscalationPause(t marshal.Task) marshal.Pause {
 	pause := safetyPause(marshal.CodeEscalated, t.PlanTaskID, t.EscalationReason, marshal.Reviewing)
+	pause.Reason = "Task " + t.PlanTaskID + " reached its rework limit."
 	pause.Action = marshal.PauseRetryTask
+	pause.Resolutions = append(pause.Resolutions, reworkDropResolution(t.PlanTaskID))
 	return pause
 }
 
@@ -353,10 +361,9 @@ func reworkInTaskLane(run marshal.Run, t marshal.Task) bool {
 	return run.Process05Bound && run.Process05Parallel && t.Mode == marshal.Governed && t.State == marshal.Returned
 }
 
-// taskLaneRework is the attempt number of a task's next lane: the returns it
-// has had in this run. It never decreases, so a later attempt never reuses an
-// earlier lane.
-func taskLaneRework(t marshal.Task) int { return taskReturns(t) }
+// taskLaneRework numbers a task's lanes across runs of the same approved plan
+// without counting prior runs' attempts as returns in this run.
+func taskLaneRework(t marshal.Task) int { return t.PriorRunLaneAttempts + taskReturns(t) }
 
 func prepareReturnedTaskRetry(run marshal.Run, t *marshal.Task) {
 	if reworkInTaskLane(run, *t) && taskReturns(*t) == 0 {

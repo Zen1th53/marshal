@@ -7,10 +7,13 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 )
+
+type amendedPlanKey struct{}
 
 const retryDeliveryLabel = "retry delivery"
 
@@ -35,6 +38,7 @@ type runStop struct {
 	retryDelivery bool
 	runID         string
 	binding       string
+	amendment     control.MarshalUsePlan
 }
 
 // stopNotice is the run's stop, if it stopped.

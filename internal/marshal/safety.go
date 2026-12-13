@@ -1,5 +1,7 @@
 package marshal
 
+import "strings"
+
 // SafetyPauseReason is the owner-facing sentence for a safety stop.
 // The diagnostic stays in Pause.Detail.
 func SafetyPauseReason(code string) string {
@@ -32,8 +34,13 @@ func (p *Pause) SafetyDecision() bool {
 }
 
 func (p *Pause) DisplayReason() string {
-	if p.SafetyDecision() {
+	if p.SafetyDecision() && (p.Code != CodeEscalated || p.Reason == "") {
 		return SafetyPauseReason(p.Code)
 	}
-	return PauseRecoveryText(p.Reason)
+	reason := p.Reason
+	if ManualSafeguardsOptional && p.Code == CodeGovernedRework {
+		// Earlier default-edition versions used the execution mode in the label.
+		reason = strings.Replace(reason, "governed task ", "task ", 1)
+	}
+	return PauseRecoveryText(reason)
 }

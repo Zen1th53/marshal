@@ -45,6 +45,7 @@ func (s *MarshalService) validateCanonicalGovernedDraft(ctx context.Context, run
 	if err != nil || !reflect.DeepEqual(settings.Value, run.Settings) || run.Budget != run.Settings.Budget {
 		return errors.New("Marshal settings or budget changed since plan review")
 	}
+	run.Tasks = run.PlanReviewTasks()
 	if len(p.Tasks) != len(run.Tasks) {
 		return errors.New("Process 04 task count differs from Marshal draft")
 	}
@@ -114,6 +115,12 @@ func (s *MarshalService) canonicalBoundRun(ctx context.Context, runID string, p 
 	run := marshal.Run{Compatibility: old.Compatibility, ArtifactRevision: old.ArtifactRevision, PlanID: p.ID, Process05Bound: true, PlanVersion: old.PlanVersion + 1,
 		BaseCommit: old.BaseCommit, GoalBinding: goal.OriginalRequest,
 		State: marshal.Approved, Settings: old.Settings, Budget: old.Budget, Pack: old.Pack, ReviewPolicy: old.ReviewPolicy, DesignReview: old.DesignReview}
+	if old.AmendmentPendingResume {
+		run = old
+		run.Process05Bound = true
+		bindPrivateProcess05Parallel(&run, p)
+		return run, nil
+	}
 	bindPrivateProcess05Parallel(&run, p)
 	for _, pt := range ordered {
 		if !marshal.Control(pt.Control).ValidTaskControl() {
