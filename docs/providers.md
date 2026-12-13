@@ -408,8 +408,16 @@ part of one character shows none of it (`…@example.com`).
   shows after a restart. Each home's app-server read keeps its own 5-minute
   limit; **Refresh limits** asks every home, except an extra home whose
   sign-in names no user, which is read from its session log only.
-- **Before the first read.** Until the home workers use has been read, its
-  limits are unknown; another home's figures never stand in for it.
+- **Provider directories at launch.** On Linux and macOS, Marshal passes its
+  own `HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and provider directory overrides
+  to new provider panes, even in a tmux server started earlier. This applies to
+  the control centre and docked chat, including chat restarts. Workers and
+  review and final-check processes start from Marshal's process environment.
+  Existing provider sessions keep the environment they were started with.
+- **Before the first read.** Both Board headers show the selected Codex home
+  beside the provider. Its limits say they are being checked until the first
+  read finishes. The headers also show the homes for other configured
+  providers when Marshal can identify them.
 - **Account limits.** The Web header, Team page, `l` Providers view and
   Readiness page list every account. The terminal vitals row and Team's
   "Limits readable" describe the dispatch account. Automatic account

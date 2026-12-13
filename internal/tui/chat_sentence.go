@@ -315,6 +315,13 @@ func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply st
 	if reply, handled := w.ownerDecisionReply(text); handled {
 		return reply, nil, true
 	}
+	ctx = w.stampCommandSource(ctx)
+	if handled, err := w.startChatOrder(ctx, text); handled {
+		if err != nil {
+			return "", err, true
+		}
+		return chatOrderStarted, nil, true
+	}
 	s, ok := parseManualSentence(text)
 	if !ok {
 		return "", nil, false
@@ -359,6 +366,13 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 	if reply, handled := w.ownerDecisionReply(text); handled {
 		return webboard.Result{Status: "done", Text: reply, Code: ownerDecisionGuidanceCode}, "", true
 	}
+	ctx := context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb)
+	if handled, err := w.startChatOrder(ctx, text); handled {
+		if err != nil {
+			return refusedErr(err), "", true
+		}
+		return webboard.Result{Status: "done", Text: chatOrderStarted}, "", true
+	}
 	fields := strings.Fields(text)
 	typedBuild := len(fields) >= 2 && strings.EqualFold(fields[0], "/marshal") && strings.EqualFold(fields[1], "build")
 	var s manualSentence
@@ -374,7 +388,6 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 			return res, "", false
 		}
 	}
-	ctx := w.workers.context()
 	if line := w.namedTaskSentenceCommand(ctx, s); line != "" {
 		return w.webChatCommand(line), "", true
 	}

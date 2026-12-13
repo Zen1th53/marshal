@@ -417,7 +417,7 @@ features:
 
   - id: F11
     status: unknown
-    name: Provider quota windows and dispatch eligibility, with separate 5h and weekly readings per Codex home
+    name: Provider home propagation and dispatch limits, with separate 5h and weekly readings per Codex home
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
@@ -425,6 +425,8 @@ features:
       - internal/tui/boardv2_collect_limits.go
       - internal/tui/board_run_view.go
       - internal/app/quota_polling.go
+      - internal/tmux/tmux.go
+      - internal/workerenv/workerenv.go
       - internal/usage/codex.go
       - internal/usage/codex_limits.go
       - internal/usage/codex_homes.go
@@ -475,6 +477,9 @@ features:
     web:
       - routeOrCommand: "#team"
         anchor: 'function limitRows(quota, who)'
+        kind: view
+      - routeOrCommand: "#home"
+        anchor: 'function renderHeaderLimits(f)'
         kind: view
     tui:
       - routeOrCommand: "4"
@@ -1964,7 +1969,7 @@ features:
         anchor: 'id="you-pill"'
         kind: control
       - routeOrCommand: "#home"
-        anchor: 'data-manual-hint="Write a message or give a step.'
+        anchor: 'data-manual-hint="Give steps in order.'
         kind: view
     tui:
       - routeOrCommand: Enter
@@ -1986,7 +1991,7 @@ features:
         anchor: 'func (v boardVisual) homeKeyRow('
         kind: view
       - routeOrCommand: Home in Manual
-        anchor: 'Say “Plan it.” or “Build order-12.”'
+        anchor: 'Say “Merge order-12 and order-13, then build order-14.”'
         kind: view
       - routeOrCommand: r i c o a 2 3 4 7 8 b h (stray on Home, reached from Ctrl+K)
         anchor: 'func homeStrayRune('
@@ -2965,6 +2970,31 @@ features:
         anchor: 'case "tasks":'
         kind: control
 
+  - id: manual-task-worker-models
+    status: partial
+    name: Manual task worker selection, provider catalog validation and model correction
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_manual.go
+      - internal/app/marshal_manual_task_workers.go
+      - internal/app/marshal_model.go
+      - internal/app/marshal_worker_choice.go
+      - internal/tui/board_run_view.go
+      - internal/tui/marshal_manual.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/how-it-works.md#manual-planning
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#work"
+        anchor: 'Task workers · '
+        kind: view
+    tui:
+      - routeOrCommand: Run
+        anchor: 'v.itemsLine("Task workers"'
+        kind: view
+
   - id: auto-owner-delivery
     status: partial
     name: Confirm Auto delivery on the Web or terminal Board after the final check
@@ -3025,7 +3055,7 @@ features:
 
   - id: manual-run-stages
     status: partial
-    name: Owner-directed build, review, integration, final check and delivery with a named chat merge of a checked hand-in and a review return warning
+    name: Owner-directed build, review, integration, final check and delivery with ordered named chat stages and checked hand-in merge warnings
     editions: [default, governed]
     sources:
       - internal/app/marshal_manual_run.go
@@ -3038,6 +3068,8 @@ features:
       - internal/webboard/page/app.js
       - internal/webboard/page/index.html
       - internal/tui/chat_sentence.go
+      - internal/tui/chat_order.go
+      - internal/tui/chat_slash.go
       - internal/tui/native_chat.go
       - internal/tui/proposal_order_extreme.go
     tests:
@@ -3049,7 +3081,7 @@ features:
       - docs/board-and-keys.md#manual-planning-controls
     web:
       - routeOrCommand: "#home"
-        anchor: 'data-manual-hint="Write a message or give a step. “Build order-12.” “Merge order-12.”"'
+        anchor: 'data-manual-hint="Give steps in order. “Merge order-12 and order-13, then build order-14.”"'
         kind: control
       - routeOrCommand: "#work"
         anchor: '"manual/close": "Deliver run"'

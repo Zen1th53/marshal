@@ -505,10 +505,16 @@ step-by-step start is in
 
 On Web Home, give Manual steps in **Tell the Marshal**. The Manual button row
 is available on other pages, and **Save goal** is available on Home for the first
-goal. Web and terminal Home show the examples “Plan it.” and “Build order-12.”
-The terminal chat takes the same sentences. See
-[Say it in the chat](how-it-works.md#manual-planning) for more examples.
+goal. Web and terminal Home show how to give several named steps in order,
+for example “Merge order-12 and order-13, then build order-14.” Use **Activity**
+to see the outcome for each task. The terminal chat takes the same sentences.
+See [Say it in the chat](how-it-works.md#manual-planning) for more examples.
 `/say`, `/msg` and `/handoff` work in the Web chat box as in the terminal.
+
+After preparing tasks, the terminal **Run** view and Web **Work** page show
+**Task workers**. The receipt names the drafting provider and the assigned
+workers. Look in **Activity** for any worker model Marshal corrected while
+saving the draft.
 
 **Commands during a task review.** Type `/marshal merge order-N`,
 `/marshal retry order-N`, `/marshal build order-N` or `/marshal review order-N`

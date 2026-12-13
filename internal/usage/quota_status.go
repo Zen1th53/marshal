@@ -10,6 +10,8 @@ const LimitsNotReported = "limits not reported"
 // It uses reason codes and never displays a raw provider response.
 func (q Quota) UnknownLabel() string {
 	switch q.Reason {
+	case CheckingLimits:
+		return CheckingLimits
 	case ReasonNotSignedIn:
 		switch q.Provider {
 		case "claude":

@@ -230,6 +230,14 @@ func resolvedDir(dir string) string {
 	return filepath.Clean(dir)
 }
 
+// ProviderHomeLabel names a limit reader's home without exposing an absolute path.
+func ProviderHomeLabel(userHome, dir string) string {
+	if dir == "" {
+		return ""
+	}
+	return codexHomeLabel(userHome, dir, dir)
+}
+
 // codexHomeLabel names a home for a person: "~/" and its path under
 // userHome, as given (literal) or resolved; otherwise its base name. It is
 // never an absolute path. A path component containing an email is redacted.

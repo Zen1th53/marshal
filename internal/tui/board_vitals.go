@@ -140,17 +140,15 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		}
 		mk := v.mark(p, glyphColor)
 		account := ""
-		if p == "codex" {
-			if label := codexAccountName(q.Label); label != "" {
-				account = " " + label
-			}
+		if label := codexAccountName(q.Label); label != "" {
+			account = " " + label
 		}
 		compact := mk + v.fg("dim", strings.TrimSpace(account))
 		if account != "" {
 			compact += " "
 		}
 		switch {
-		case !found:
+		case !found || q.Reason == usage.CheckingLimits:
 			short := "checking" + ellip
 			full := mk + v.fg("dim", p+account+" "+short)
 			left = append(left, vitalsLeft{"limit:" + p, full, full, compact + v.fg("dim", short), true, 0})
@@ -159,8 +157,8 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			if colour == "" {
 				colour = "dim"
 			}
-			full := mk + v.fg("dim", p) + " " + v.fg(colour, text)
-			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg(colour, short), false, 0})
+			full := mk + v.fg("dim", p+account) + " " + v.fg(colour, text)
+			left = append(left, vitalsLeft{"limit:" + p, full, full, compact + v.fg(colour, short), false, 0})
 		case !known:
 			label := q.UnknownLabel()
 			short := compactLimitReason.Replace(label)
@@ -196,14 +194,10 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			if len(details) > 0 {
 				suffix += v.fg("dim", " · "+strings.Join(details, " · "))
 			}
-			// The full and mid forms name the dispatch account's plan, as
-			// the Web Board header does ("codex Plus 42% left").
 			name := p
 			if plan := cleanBoard(q.Plan); plan != "" {
 				name += " " + plan
 			}
-			// Both forms also name the Codex account in use by its home's
-			// label ("codex Team ~/.codex-5"), after the plan.
 			name += account
 			label := cleanBoard(windowName(win.Label))
 			full := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, label+" "+fig)

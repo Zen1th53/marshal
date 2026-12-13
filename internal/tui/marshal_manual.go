@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -13,6 +14,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/google/uuid"
 )
@@ -221,18 +224,25 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 	stop := context.AfterFunc(ctx, ownerStop(ctx, cancel))
 	defer stop()
 	runID := fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
-	service, provider, _, err := w.marshalService(runCtx, runID)
-	if err != nil {
-		return "", err
-	}
 	switch stage {
 	case "plan":
-		notes, err := w.runtime.ManualPlan(runCtx, service, goal)
+		var notes store.ManualPlanNotes
+		_, provider, err := w.withManualPlanner(runCtx, true, func(service *app.MarshalService) error {
+			var err error
+			notes, err = w.runtime.ManualPlan(runCtx, service, goal)
+			return err
+		})
 		if err != nil {
 			return "", err
 		}
-		return "Requirements and design saved.\n\nRequirements\n" + notes.Requirements + "\n\nDesign\n" + notes.Design, nil
+		receipt := "Drafted using " + marshalDisplayName(provider) + "."
+		w.RecordActivity(receipt)
+		return "Requirements and design saved. " + receipt + "\n\nRequirements\n" + notes.Requirements + "\n\nDesign\n" + notes.Design, nil
 	case "architecture":
+		service, _, _, err := w.marshalService(runCtx, runID)
+		if err != nil {
+			return "", err
+		}
 		session, err := w.openManualArchitecture(runCtx, m, service, goal)
 		if err != nil {
 			return "", err
@@ -244,19 +254,25 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		}
 		return "Architecture review is ready in the Web Board, Architecture section.", nil
 	case "tasks":
-		var data []byte
-		if importTasks {
-			var found bool
-			data, found, err = consumeMarshalDraft(service.Repository)
-			if err != nil {
-				return "", err
+		var run marshal.Run
+		service, provider, err := w.withManualPlanner(runCtx, !importTasks, func(service *app.MarshalService) error {
+			var data []byte
+			if importTasks {
+				raw, found, err := consumeMarshalDraft(service.Repository)
+				if err != nil {
+					return err
+				}
+				if !found {
+					return errors.New("there is no published task draft to import")
+				}
+				data, text = raw, ""
 			}
-			if !found {
-				return "", errors.New("there is no published task draft to import")
+			savedID, savedRun, err := w.runtime.ManualTasks(runCtx, service, runID, goal, text, data)
+			if err == nil {
+				runID, run = savedID, savedRun
 			}
-			text = ""
-		}
-		runID, run, err := w.runtime.ManualTasks(runCtx, service, runID, goal, text, data)
+			return err
+		})
 		if err != nil {
 			if marshal.ManualSafeguardsOptional {
 				return "", w.manualTasksError(err)
@@ -273,14 +289,99 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		m.runID, m.service, m.provider, m.amended, m.pending = runID, service, provider, false, nil
 		m.approvals = nil
 		m.mu.Unlock()
+		var workers []string
+		for _, task := range run.Tasks {
+			name := marshalDisplayName(task.Worker)
+			if task.Worker != "" && !slices.Contains(workers, name) {
+				workers = append(workers, name)
+			}
+		}
+		receipt := "Drafted using " + marshalDisplayName(provider) + "."
+		if importTasks {
+			receipt = "Published tasks imported."
+		}
+		if len(workers) > 0 {
+			receipt += " Assigned task workers are " + strings.Join(workers, ", ") + "."
+		}
+		w.RecordActivity(receipt)
 		if marshal.ManualSafeguardsOptional {
 			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "tasks saved"))
-			return "Tasks saved. Build a task when you want it to start.", nil
+			return "Tasks saved. " + receipt + " Build a task when you want it to start.", nil
 		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "tasks saved · /marshal approve"))
-		return "Tasks saved for the active goal. Use /marshal approve to record approval.", nil
+		return "Tasks saved for the active goal. " + receipt + " Use /marshal approve to record approval.", nil
 	}
 	return "", model.ErrInvalid
+}
+
+// withManualPlanner keeps the selected planner while it is usable. Without
+// one, prefer observed sign-ins. A provider without a read-only sign-in check
+// can establish its sign-in by completing the requested turn.
+func (w *Workspace) withManualPlanner(ctx context.Context, turn bool, run func(*app.MarshalService) error) (*app.MarshalService, string, error) {
+	preferred := w.currentMarshalProvider()
+	candidates := w.marshalCandidates(ctx)
+	var names []string
+	ranks := make(map[string]int, len(candidates))
+	for _, c := range candidates {
+		if !c.canPlan() {
+			continue
+		}
+		names = append(names, c.provider)
+		switch {
+		case c.provider == preferred:
+			ranks[c.provider] = 0
+		case w.runtime.ProviderCheckSnapshot(c.provider).Auth.Status == app.AuthStatusSignedIn:
+			ranks[c.provider] = 1
+		default:
+			ranks[c.provider] = 2
+		}
+	}
+	names = plannerRank(names)
+	slices.SortStableFunc(names, func(a, b string) int { return ranks[a] - ranks[b] })
+	for _, provider := range names {
+		settings, err := w.marshalOwnRecord(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		if !settings.Value.ProviderEnabled(provider) {
+			continue
+		}
+		if turn {
+			binary, err := project.FindBinary(provider)
+			if err != nil {
+				continue
+			}
+			if err := w.preflightProviderAuth(ctx, marshalChatProvider(provider), binary, nil); err != nil {
+				if ctx.Err() != nil {
+					return nil, "", ctx.Err()
+				}
+				continue
+			}
+		}
+		service, err := w.marshalServiceForProvider(provider)
+		if err != nil {
+			return nil, "", err
+		}
+		if err := run(service); err != nil {
+			var disabled *app.ProviderDisabledError
+			if turn && ((errors.As(err, &disabled) && disabled.Provider == provider) ||
+				app.IsMarshalTurnSignInFailure(err)) {
+				continue
+			}
+			return nil, "", err
+		}
+		if turn {
+			w.runtime.NoteProviderSignedIn(provider, "Manual planning turn")
+			w.picker.selectionMu.Lock()
+			root := w.providerRoot()
+			if root != "" && provider != loadDefaultProvider(root) {
+				_ = w.savePlannerProvider(root, provider)
+			}
+			w.picker.selectionMu.Unlock()
+		}
+		return service, provider, nil
+	}
+	return nil, "", errors.New("No enabled provider is ready for Manual planning. Check provider sign-in and limits on the Board.")
 }
 
 func (w *Workspace) manualTasksError(err error) error {

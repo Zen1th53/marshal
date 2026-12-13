@@ -43,6 +43,7 @@ type MarshalDraft struct {
 	Pack *marshal.PlanPack `json:"pack,omitempty"`
 	// ReviewPolicy optionally proposes an updated review policy during amendment.
 	ReviewPolicy *marshal.ReviewPolicy `json:"review_policy,omitempty"`
+	workerNotes  []string              // Manual draft corrections, announced after saving.
 }
 
 type MarshalService struct {

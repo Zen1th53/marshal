@@ -1195,7 +1195,15 @@
   function renderWork(f) {
     renderCommandWaits("work-command-waits", f);
     var p = f.plan, ph = phase(f);
-    setText("work-sum", f.lastRun ? f.nowLine.work + " · read-only" : p.total ? p.done + " of " + p.total + " " + completionWord(f) + (p.title ? " · " + p.title : "") : p.title);
+    var summary = f.lastRun ? f.nowLine.work + " · read-only" : p.total ? p.done + " of " + p.total + " " + completionWord(f) + (p.title ? " · " + p.title : "") : p.title;
+    if (String((f.top || {}).workMode || "").toLowerCase() === "manual") {
+      var names = {claude: "Claude Code", codex: "Codex", opencode: "OpenCode", agy: "Antigravity"};
+      var workers = new Set(f.tasks.filter(function (t) {
+        return t.writer && t.state !== "dropped" && t.state !== "cancelled";
+      }).map(function (t) { return names[t.writer] || t.writer; }));
+      if (workers.size) summary = [summary, "Task workers · " + Array.from(workers).join(", ")].filter(Boolean).join(" · ");
+    }
+    setText("work-sum", summary);
     if (changed("stages", p.stages)) {
       var ol = clear($("stages"));
       p.stages.forEach(function (s) {
@@ -2576,9 +2584,9 @@
       visible.forEach(function (quota) {
         var cell = link("#team", "", provider === "codex" ? "top-limit codex-limit" : "top-limit");
         cell.appendChild(el("b", "", provider));
-        if (quota.plan) cell.appendChild(el("span", "plan muted", quota.plan));
-        var label = codexHomeText(quota);
+        var label = provider === "codex" ? codexHomeText(quota) : quota.label;
         if (label) cell.appendChild(el("span", "account muted", label));
+        if (quota.plan) cell.appendChild(el("span", "plan muted", quota.plan));
         var figure = el("span", "num");
         cell.appendChild(figure);
         // CSS places the meter before its figure.

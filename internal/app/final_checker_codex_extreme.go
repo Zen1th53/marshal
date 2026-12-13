@@ -18,11 +18,14 @@ import (
 // Codex exec exposes its thread on stdout and its actual turn model in the
 // native rollout. Bind the rollout to that thread, workspace and launch time;
 // never infer an identity from configuration or the requested model selector.
-func requiredCodexRolloutModel(session, workspace string, started, finished time.Time) (string, []byte, bool) {
+func requiredCodexRolloutModel(session, workspace string, started, finished time.Time, launchHome ...string) (string, []byte, bool) {
 	if session == "" {
 		return "", nil, false
 	}
 	home := os.Getenv("CODEX_HOME")
+	if len(launchHome) > 0 {
+		home = launchHome[0]
+	}
 	if home == "" {
 		userHome, err := os.UserHomeDir()
 		if err != nil {

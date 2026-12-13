@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/centreproc"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -674,7 +675,7 @@ func envArgs(env []string) []string {
 	var args []string
 	for _, e := range env {
 		if e != "" {
-			args = append(args, "-e", e)
+			args = append(args, "-e", EscapeTmuxArg(e))
 		}
 	}
 	return args
@@ -690,7 +691,7 @@ func NewOperatorSession(ctx context.Context, session, workDir, windowName string
 		return err
 	}
 	args := []string{"new-session", "-d", "-s", session, "-c", workDir, "-n", windowName}
-	args = append(args, envArgs(env)...)
+	args = append(args, envArgs(workerenv.ProviderPaneEnv(env))...)
 	for _, a := range InDir(workDir, command) {
 		args = append(args, EscapeTmuxArg(a))
 	}
@@ -826,16 +827,17 @@ func respawnPaneIn(ctx context.Context, target, workDir string, env, command []s
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
+	env = workerenv.ProviderPaneEnv(env)
 	return runWindowCommand(ctx, append(args, envArgs(env)...), workDir, command, env)
 }
 
 // RespawnChatPaneIn closes input before replacing the PTY. tmux retains the
 // pane's input flag and discards the old PTY, including its pending input.
-func RespawnChatPaneIn(ctx context.Context, target, workDir string, command []string) error {
+func RespawnChatPaneIn(ctx context.Context, target, workDir string, env, command []string) error {
 	if err := SetPaneReadOnly(ctx, target, true); err != nil {
 		return err
 	}
-	return RespawnPaneIn(ctx, target, workDir, command)
+	return respawnPaneIn(ctx, target, workDir, env, command)
 }
 
 // RespawnOperatorWindowIn restarts the trusted terminal client with env
@@ -848,7 +850,7 @@ func RespawnOperatorWindowIn(ctx context.Context, target, workDir string, env, c
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
-	args = append(args, envArgs(env)...)
+	args = append(args, envArgs(workerenv.ProviderPaneEnv(env))...)
 	return runPreparedWindowCommand(ctx, args, workDir, InDir(workDir, command))
 }
 
@@ -969,6 +971,7 @@ func newWindow(ctx context.Context, targetSession, windowName, workDir string, e
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
+	env = workerenv.ProviderPaneEnv(env)
 	args = append(args, envArgs(env)...)
 	if operator {
 		return runPreparedWindowCommand(ctx, args, workDir, InDir(workDir, command), paneID...)

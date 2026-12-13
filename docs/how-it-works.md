@@ -72,6 +72,15 @@ the first goal.
 | Send a hand-in back with a reason | `/marshal return <task> <reason>` | **Return <task> for rework** in the terminal action palette |
 | Deliver the integrated result | `/marshal close` | **Deliver run** |
 
+Manual planning selects an enabled, signed-in provider when no planner has
+been chosen. The planning receipt and Board Activity name the provider used.
+When preparing tasks, Marshal gives the planner the worker model names reported
+by the installed provider CLIs and the configured defaults it can resolve.
+Leaving the model blank lets Marshal apply the worker default. If the draft
+names an unsupported model, Marshal uses a matching name (for example, Claude
+Code's `sonnet` alias) or the worker's default before saving. Activity records
+the correction.
+
 When `/marshal use-plan` starts a new parallel run of the same approved plan,
 each task opens its next execution lane from the new run’s admitted integration
 base. Earlier branches, worktrees and lane evidence stay available. If lane
@@ -81,8 +90,13 @@ notice. On the terminal Board, open **Run**, select the lane admission notice
 and press Enter. On the Web Board, expand the notice in **Activity**.
 
 **Say it in the chat.** In Manual, **Tell the Marshal** on Web Home and the
-terminal chat both take short sentences for these steps. Home shows “Plan it.”
-and “Build order-12.” as examples.
+terminal chat both take short sentences for these steps. You can also give
+several named steps in one order, such as “Merge order-12 and order-13, then
+build order-14.” Marshal runs the named steps in order and applies the usual
+merge checks, owner-checked warnings and build admission. Activity shows the
+outcome of each step. A refusal names the task and reason. Independent steps
+continue, and a step that needs a refused merge is skipped with the dependency
+named.
 
 | Say | Does | Button |
 | --- | --- | --- |

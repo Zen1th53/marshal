@@ -1279,9 +1279,15 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 		}
 		provider, note = w.chooseMarshalProvider(ctx)
 	}
+	service, err := w.marshalServiceForProvider(provider)
+	return service, provider, note, err
+}
+
+func (w *Workspace) marshalServiceForProvider(provider string) (*app.MarshalService, error) {
+	m := w.marshalSession()
 	service, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: provider, Approver: m.approver, SessionID: w.sessionID, TurnModel: w.marshalTurnModel})
 	if err != nil {
-		return nil, "", "", err
+		return nil, err
 	}
 	service.ReservedMergeRequest = w.queueReservedMergeApproval
 	if w.isTmuxActive() {
@@ -1305,7 +1311,7 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 	service.HeldTask = m.isHeldFor
 	service.ClaimDispatch = m.claimDispatch
 	service.HoldChanged = m.holdChanged
-	return service, provider, note, nil
+	return service, nil
 }
 
 // errMarshalBusy refuses a Marshal operation while another one runs.

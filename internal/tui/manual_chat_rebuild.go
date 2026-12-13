@@ -1,5 +1,3 @@
-//go:build !governed
-
 package tui
 
 import "context"

@@ -120,9 +120,8 @@ func (w *Workspace) displayUsageQuotas(now time.Time) ([]usage.Quota, bool) {
 	defer w.usage.mu.Unlock()
 	var quotas []usage.Quota
 	if w.polling != nil {
-		// A quota whose first read has not finished says nothing yet: not even
-		// "Stale", which a placeholder or a cached figure would otherwise show.
-		quotas = slices.DeleteFunc(w.polling.Quotas(), func(q usage.Quota) bool { return q.ReadAt.IsZero() })
+		// Keep the reader's home label while its first reading is pending.
+		quotas = w.polling.Quotas()
 		if len(quotas) == 0 {
 			quotas = nil
 		}
@@ -137,6 +136,9 @@ func (w *Workspace) displayUsageQuotas(now time.Time) ([]usage.Quota, bool) {
 	w.usage.display = make(map[[2]string][]usage.Window, len(quotas))
 	for i := range quotas {
 		q := &quotas[i]
+		if q.Reason == usage.CheckingLimits {
+			continue
+		}
 		account := q.Account
 		if q.Provider == "codex" {
 			account = q.Label

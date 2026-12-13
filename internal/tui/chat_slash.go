@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -19,8 +20,8 @@ var marshalSlashSeq = []string{"1b", "5b", "39", "30", "30", "32", "7e"} // ESC 
 // not pass through the Board. On every Enter in the chat pane a check reads
 // the pane's own input line right then (waiting a moment for characters typed
 // an instant before to be drawn), so speed of typing cannot matter, and a
-// pasted line is checked the same way. Local commands and owner merge
-// sentences go to the Board. A check that fails or cannot run sends plain Enter.
+// pasted line is checked the same way. Local commands and owner task orders
+// go to the Board. A check that fails or cannot run sends plain Enter.
 // The owner's text never reaches a command string: the check reads it from
 // the pane inside a script that is fixed text.
 const (
@@ -56,11 +57,11 @@ func chatEnterCheck() string {
 		revokeCheck = `if printf %s "$l" | LC_ALL=C grep -Eiq "` + prompt + space + credentialRevokePattern + space + `$"; then sleep 0.05; exit 0; fi; `
 	}
 	// The Board parses the full sentence after this preliminary match.
-	mergeCheck := `if printf %s "$l" | LC_ALL=C grep -Eiq "` + prompt + space + `(.*[ ,])?(merge|integrate)[[:blank:]]"; then sleep 0.05; exit 0; fi; `
+	orderCheck := `if printf %s "$l" | LC_ALL=C grep -Eiq "` + prompt + space + `(.*[ ,])?(` + chatOrderVerbs + `)[[:blank:]]"; then sleep 0.05; exit 0; fi; `
 	script := `n=0; while [ "$n" -lt 4 ]; do ` +
 		`l=$(LC_ALL=C ` + bin + ` capture-pane -p -t "$1" 2>/dev/null | LC_ALL=C grep -Ev "^[[:space:]]*$" | tail -n 8 | LC_ALL=C grep -E "` + prompt + `" | tail -n 1); ` +
 		`if printf %s "$l" | LC_ALL=C grep -Eq "` + prompt + space + `/marshal( |` + nbsp + `|$)"; then sleep 0.05; exit 0; fi; ` +
-		revokeCheck + mergeCheck +
+		revokeCheck + orderCheck +
 		// An empty or partially drawn command merits another short look.
 		`if printf %s "$l" | LC_ALL=C grep -Eiq "` + prompt + space + `(/|/m|/ma|/mar|/mars|/marsh|/marsha|/marshal|m|me|mer|merg|merge|i|in|int|inte|integ|integr|integra|integrat|integrate)?$"; then n=$((n+1)); sleep 0.05; continue; fi; ` +
 		`exit 1; done; exit 1`
@@ -172,14 +173,17 @@ func (w *Workspace) submitChatSlash(ctx context.Context) {
 	submitted := strings.TrimSpace(content)
 	line := submitted
 	var refusal string
-	merge := false
+	merge, order := false, false
 	if revoke := credentialRevokeCommand(content); revoke != "" {
 		line = revoke
 	} else if !ok || !typedMarshalCommand(content) {
-		if sentence, parsed := parseManualSentence(content); ok && parsed && sentence.op == "manual/merge" {
+		if ok && len(parseChatOrder(content)) > 0 {
+			manual, modeErr := w.manualMode(ctx)
+			order = manual || modeErr != nil
+		} else if sentence, parsed := parseManualSentence(content); ok && parsed && sentence.op == "manual/merge" {
 			line, refusal, merge = w.terminalSentenceCommand(ctx, sentence)
 		}
-		if !merge {
+		if !merge && !order {
 			_, _ = tmux.RunCommand(tctx, "send-keys", "-t", pane, "Enter")
 			return
 		}
@@ -209,6 +213,10 @@ func (w *Workspace) submitChatSlash(ctx context.Context) {
 	}
 	w.armChatSlash(pane, false)
 	if !cleared {
+		if order {
+			w.RecordActivity("The order is still in the chat input. Clear it and enter your order again.")
+			return
+		}
 		if merge {
 			w.RecordActivity("The merge sentence is still in the chat input. Clear it and enter your merge again.")
 			return
@@ -218,6 +226,15 @@ func (w *Workspace) submitChatSlash(ctx context.Context) {
 		} else {
 			w.RecordActivity("The /marshal line is still in the chat input: clear it before you write the Marshal.")
 		}
+	}
+	if order {
+		chatCtx := context.WithValue(ctx, commandSourceKey{}, commandSourceChat)
+		if handled, err := w.startChatOrder(chatCtx, submitted); err != nil {
+			w.recordCommandResultFrom(commandSourceChat, submitted, "", err)
+		} else if !handled {
+			w.recordCommandResultFrom(commandSourceChat, submitted, "", errors.New("This order needs Manual work mode."))
+		}
+		return
 	}
 	if refusal != "" {
 		w.recordCommandResult(submitted, refusal, nil)

@@ -17,7 +17,7 @@ func (*MarshalCLI) validateRequiredMarshalBinary() error      { return nil }
 func (*MarshalCLI) decodeRequiredMarshalResult(payload []byte, out any) error {
 	return json.Unmarshal(payload, out)
 }
-func (*MarshalCLI) captureRequiredMarshalTurn(string, string, []byte, []byte, string, string, time.Time, time.Time) {
+func (*MarshalCLI) captureRequiredMarshalTurn(string, string, []byte, []byte, string, string, time.Time, time.Time, string) {
 }
 
 func (*MarshalCLI) prepareRequiredMarshalModelTurn(ctx context.Context, prompt string) (context.Context, string, func() error, error) {

@@ -214,6 +214,11 @@ func (s *MarshalService) defaultWorkerChoice(ctx context.Context, settings marsh
 	if err != nil {
 		return nil
 	}
+	return listedDefaultWorkerChoice(settings, id, catalog)
+}
+
+func listedDefaultWorkerChoice(settings marshal.Settings, id string, catalog providers.Catalog) *marshal.WorkerChoice {
+	modelName, effort := settings.WorkerDefault(id)
 	for _, try := range [][2]string{{modelName, effort}, {modelName, ""}, {"", effort}} {
 		if try[0] == "" && try[1] == "" {
 			continue

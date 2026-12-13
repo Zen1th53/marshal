@@ -100,10 +100,14 @@ func tighterLimit(win, best usage.Window, now time.Time) bool {
 // (the vitals and the Providers view show it); the other accounts are
 // listed in the Providers view and the PROVIDERS limit lines.
 func quotaForDisplay(quotas []usage.Quota, provider string, now time.Time) (usage.Quota, bool) {
+	q, found := usage.DispatchQuota(quotas, provider)
 	if provider == "opencode" {
-		return usage.Unexposed(provider), true
+		label := q.Label
+		q = usage.Unexposed(provider)
+		q.Label = label
+		return q, true
 	}
-	return usage.DispatchQuota(quotas, provider)
+	return q, found
 }
 
 // accountLine shows the account label and plan. Other providers may include
