@@ -401,7 +401,31 @@ type v2Provider struct {
 }
 
 func (in v2MarshalIn) provider(name string) v2Provider {
+	if name == "agy" {
+		return in.agyProviderRow(in.workerModelID(name))
+	}
 	return in.providerRunning(name, in.workerModelID(name))
+}
+
+func (in v2MarshalIn) agyProviderRow(preferred string) v2Provider {
+	q, read := in.quota("agy")
+	win, known := q.AgyBindingAt(preferred, in.Now)
+	// A provider-wide cooldown can be overridden by a reading of the
+	// group that can take work, even if it isn't the configured default.
+	model := preferred
+	if known && win.LeftPercent > 0 {
+		switch family, _ := usage.SplitLabel(win.Label); family {
+		case "Gemini":
+			model = usage.MarshalFamilyModel("agy")
+		case "Claude and GPT":
+			model = "claude"
+		default:
+			model = strings.ReplaceAll(strings.ToLower(family), " ", "-")
+		}
+	}
+	p := in.providerWithLimit("agy", model, q, read, win, known)
+	p.ModelID = preferred
+	return p
 }
 
 // marshalSide is provider for the Marshal's own role: its limit is judged on
@@ -433,6 +457,9 @@ func (in v2MarshalIn) providerRunning(name, modelID string) v2Provider {
 
 func (in v2MarshalIn) providerRow(name string) v2Provider {
 	modelID := in.providerRowModel(name)
+	if name == "agy" {
+		return in.agyProviderRow(modelID)
+	}
 	q, read := in.quota(name)
 	win, known := q.ModelBindingAt(modelID, in.Now)
 	return in.providerWithLimit(name, modelID, q, read, win, known)
@@ -803,7 +830,17 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		if n := limits[name]; n > 0 {
 			head += fmt.Sprintf(" · up to %d at once", n)
 		}
-		wk, wkWin := windowLeft(modelQuota(q, p.ModelID), "wk", in.Now)
+		workerQuota := modelQuota(q, p.ModelID)
+		if name == "agy" {
+			family, _ := usage.SplitLabel(p.Window.Label)
+			workerQuota.Windows = nil
+			for _, window := range q.Windows {
+				if group, _ := usage.SplitLabel(window.Label); group == family {
+					workerQuota.Windows = append(workerQuota.Windows, window)
+				}
+			}
+		}
+		wk, wkWin := windowLeft(workerQuota, "wk", in.Now)
 		alternate := ""
 		if name == "codex" && (p.State == "limit" || wk >= 0 && wk <= 30) {
 			alternate = in.codexHomeWithRoom(p.ModelID)

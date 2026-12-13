@@ -48,6 +48,7 @@ func (w *Workspace) queueStopWhileBusy(stop runStop, commands []string) bool {
 	}
 	holder := m.currentBlockerLocked()
 	m.nextStop = append([]string(nil), commands...)
+	m.nextStopBinding = stop.binding
 	m.mu.Unlock()
 	receipt := marshal.RefusalReceipt{
 		Code:         marshal.RefusalCodeBusy,
@@ -90,9 +91,11 @@ func (w *Workspace) drainQueuedStop(ctx context.Context) {
 		return
 	}
 	queued := m.nextStop
+	binding := m.nextStopBinding
 	m.nextStop = nil
+	m.nextStopBinding = ""
 	m.mu.Unlock()
-	if stop, ok := w.currentStopFor(queued); ok {
+	if stop, ok := w.currentStopFor(queued, binding); ok {
 		w.actOnStop(ctx, stop)
 		return
 	}
@@ -101,7 +104,7 @@ func (w *Workspace) drainQueuedStop(ctx context.Context) {
 
 // currentStopFor is the stop the Board shows now whose Enter runs commands:
 // the paused card's choice or the inbox's stop entry.
-func (w *Workspace) currentStopFor(commands []string) (runStop, bool) {
+func (w *Workspace) currentStopFor(commands []string, binding string) (runStop, bool) {
 	p := w.marshalPanel()
 	if p == nil {
 		return runStop{}, false
@@ -113,10 +116,10 @@ func (w *Workspace) currentStopFor(commands []string) (runStop, bool) {
 		}
 		return slices.Equal(c, commands)
 	}
-	if z, ok := w.v2PauseNow(boardNow()); ok && !z.wait && same(z.enter) {
+	if z, ok := w.v2PauseNow(boardNow()); ok && !z.wait && binding == z.enter.binding && same(z.enter) {
 		return z.enter, true
 	}
-	if s, ok := w.stopVisual(p).stopNotice(); ok && same(s) {
+	if s, ok := w.stopVisual(p).stopNotice(); ok && binding == "" && same(s) {
 		return s, true
 	}
 	return runStop{}, false

@@ -500,6 +500,10 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	if err != nil {
 		return "", err
 	}
+	finalCheck, bound := ctx.Value(finalCheckContinueKey{}).(finalCheckTarget)
+	if bound && finalCheck.runID != id {
+		return "", errPausedRunChanged
+	}
 	if saved, err := w.saveBoardCommand(ctx, id, task, stage, false, nil); saved != "" || err != nil {
 		return saved, err
 	}
@@ -511,6 +515,16 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), id)
 	if err != nil {
 		return "", fmt.Errorf("cannot read run %s: %w", id, err)
+	}
+	if bound {
+		run := record.Value
+		if run.State != marshal.AwaitingUser || pauseCause(run.Pause) != pauseFinalCheck ||
+			finalCheck.pauseBinding != finalCheckPauseBinding(id, run.Pause) {
+			return "", errPausedRunChanged
+		}
+		if err := checkFinalCheckPause(run); err != nil {
+			return "", err
+		}
 	}
 	digest := ""
 	if stage == "review" {
@@ -569,6 +583,9 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 	}
 	if chatBuild {
 		return w.runManualRunStage(app.WithManualBuildQueue(ctx, digest, nil), id, revision, stage, task)
+	}
+	if _, bound := ctx.Value(finalCheckContinueKey{}).(finalCheckTarget); bound {
+		return w.runManualRunStage(ctx, id, revision, stage, task)
 	}
 	if marshal.ManualSafeguardsOptional && manualBuildStage(stage) && task != "" {
 		// A build runs as background work with its own tracking: it does

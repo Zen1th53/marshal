@@ -62,6 +62,19 @@ func readManualReviewOutcomes(ctx context.Context, st *store.Store, p *MarshalPa
 	return outcomes
 }
 
+func readManualMergeOptions(ctx context.Context, st *store.Store, p *MarshalPanel) map[string]app.ManualCheckedMerge {
+	if st == nil || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return nil
+	}
+	options := make(map[string]app.ManualCheckedMerge)
+	for _, task := range p.run.Tasks {
+		if option, err := app.ReadManualCheckedMerge(ctx, st, p.RunID, task); err == nil && option.Attempt != 0 {
+			options[task.PlanTaskID] = option
+		}
+	}
+	return options
+}
+
 // runningManualReviews is the tasks of a Manual run whose review attempt is
 // open now, as a non-nil set (empty when none), and nil outside Manual.
 func (w *Workspace) runningManualReviews(p *MarshalPanel) map[string]bool {

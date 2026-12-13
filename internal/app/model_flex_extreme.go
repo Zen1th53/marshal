@@ -46,7 +46,7 @@ func flexibleWorkerModel(ctx context.Context, store harnessProfileReader, provid
 		return "", false
 	}
 	profile, err := store.GetHarnessProfile(ctx, marshalHarnessName(normalizeProvider(provider)))
-	if err != nil || profile == nil || profile.ProbeEvidenceID == "" || profile.ExpiresAt.IsZero() || !profile.IsFresh(now) || profile.Validate() != nil {
+	if err != nil || !verifiedModelProfile(profile, now) {
 		return "", false
 	}
 	candidates := []string{}

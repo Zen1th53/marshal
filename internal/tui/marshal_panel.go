@@ -12,11 +12,11 @@ import (
 // MarshalPanel is the live view of the active Marshal run. It is a snapshot
 // taken from the run after each step, so painting never reads the store.
 type MarshalPanel struct {
-	RunID                string
-	Provider             string
-	State                marshal.RunState
-	Report              *app.MarshalCompletionReport
-	Tasks                []MarshalTaskRow
+	RunID    string
+	Provider string
+	State    marshal.RunState
+	Report   *app.MarshalCompletionReport
+	Tasks    []MarshalTaskRow
 	// Note is the latest thing the operator should know: what is happening,
 	// or what the run is waiting for.
 	Note    string
@@ -36,6 +36,7 @@ type MarshalPanel struct {
 	approvals     []app.ApprovalNoticeView
 	hold          *app.DispatchAdmission
 	manualReviews map[string]string
+	manualMerges  map[string]app.ManualCheckedMerge
 }
 
 // MarshalTaskRow is one task as the panel shows it.

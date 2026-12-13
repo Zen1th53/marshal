@@ -367,6 +367,12 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if finalContinue && (z.cause != pauseFinalCheck || f.Paused.Binding != z.card.Binding) {
 		return staleCard("The final-check pause changed. Refresh the page."), false, 0
 	}
+	if a.Choice == "pause/continue" && f.Paused.Binding != z.card.Binding {
+		return staleCard("The paused card changed. Refresh the page."), false, 0
+	}
+	if a.Choice == "pause/continue" && z.enter.action == marshal.PauseUsePlan {
+		return webboard.Result{Status: "done", Text: "Tell the Marshal what to change."}, false, 0
+	}
 	if finalContinue && z.enter.action != marshal.PauseResume {
 		return refused(firstSet(z.enter.next, z.card.Cause)), false, 0
 	}

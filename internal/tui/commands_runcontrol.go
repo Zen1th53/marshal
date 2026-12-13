@@ -341,11 +341,29 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 // Only the safety decision card can supply consent bound to a limit notice.
 type safetyContinueKey struct{}
 
+// A paused card's recovery acts on the run the owner confirmed.
+type pausedRunKey struct{}
+
+var errPausedRunChanged = errors.New("the paused run changed; look at the current card and try again")
+
 // A paused final-check card can only continue the run it showed.
 type finalCheckContinueKey struct{}
 
 type finalCheckTarget struct {
 	runID, pauseBinding string
+}
+
+func checkFinalCheckPause(run marshal.Run) error {
+	if run.Pause.ResumeState != marshal.Verifying {
+		reason := cleanBoard(app.RedactApprovalText(strings.Join(run.Pause.Resolutions, " ")))
+		return errors.New(firstSet(reason, "the run has no final check available to restart"))
+	}
+	for _, task := range run.Tasks {
+		if task.State == marshal.Escalated {
+			return errors.New("resolve the escalated task " + task.PlanTaskID + " before rerunning the final check")
+		}
+	}
+	return nil
 }
 
 func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
@@ -369,6 +387,10 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
+	cardRun, _ := ctx.Value(pausedRunKey{}).(string)
+	if cardRun != "" && (cardRun != runID || run.State == "") {
+		return "", errPausedRunChanged
+	}
 	if run.Pause.SafetyDecision() {
 		binding, _ := ctx.Value(safetyContinueKey{}).(string)
 		if binding == "" || binding != run.Pause.NoticeID {
@@ -384,19 +406,23 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 		return "", errors.New("the final-check pause changed; look at the current run and try again")
 	}
 	if finalCheck {
-		if run.Pause.ResumeState != marshal.Verifying {
-			reason := cleanBoard(app.RedactApprovalText(strings.Join(run.Pause.Resolutions, " ")))
-			return "", errors.New(firstSet(reason, "the run has no final check available to restart"))
+		if err := checkFinalCheckPause(run); err != nil {
+			return "", err
 		}
 		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 			return "", errors.New("use Final check or /marshal check for this Manual run")
 		}
-		for _, task := range run.Tasks {
-			if task.State == marshal.Escalated {
-				return "", errors.New("resolve the escalated task " + task.PlanTaskID + " before rerunning the final check")
-			}
-		}
 		return w.marshalResume(context.WithValue(ctx, finalCheckContinueKey{}, finalCheckTarget{runID, finalCheckPauseBinding(runID, run.Pause)}))
+	}
+	pausedByStop := run.Pause != nil && (run.Pause.Code == marshal.CodeExecutionPaused ||
+		run.Pause.Code == marshal.CodeOperatorIntervention && run.Pause.Reason == "operator requested stop")
+	if cardRun != "" && !pausedByStop {
+		// A card can resume an idle run after retrying or moving a task,
+		// even after that action clears the pause.
+		if run.State == marshal.Closed || run.State == marshal.Drafting {
+			return "", errPausedRunChanged
+		}
+		return w.marshalResume(ctx)
 	}
 	// The writer's Stop fence also lets an owner recover a stopped run
 	// after reopening the Board.
@@ -410,8 +436,6 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 	if h.stoppedMarshal != "" && (w.marshalStepRunning() || service != nil && service.ActiveExecution(runID) != "") {
 		return "", errors.New("the run is still stopping; Continue is available after it settles")
 	}
-	pausedByStop := run.Pause != nil && (run.Pause.Code == marshal.CodeExecutionPaused ||
-		run.Pause.Code == marshal.CodeOperatorIntervention && run.Pause.Reason == "operator requested stop")
 	if h.stoppedMarshal != "" && run.State == marshal.AwaitingUser && !pausedByStop {
 		return "", errors.New("the run now waits for a separate decision on the Board")
 	}

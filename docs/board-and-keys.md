@@ -57,6 +57,8 @@ Three pages show the rest of what the Web Board shows, in the terminal. Open the
 - **Inbox** (search `inbox`): the From-you line, the decision and paused cards, every queued item, each approval with its age and expiry, and what each waiting task waits for. Answer owner requests directly under **From you** on Home.
 - **Readiness** (search `readiness`): the readiness checks with their hints, the defaults, the provider caps and limits (percent left, window, reset; the readiness check reads the account workers run with, and every other account, such as each Codex home, is listed with its label, plan and masked email) and the host.
 
+For agy, Readiness and the Web header show the 5-hour and weekly windows for each model group. A spent window only gates work using its group.
+
 The terminal Run page and the Web Board's Workers table show one row per worker invocation. Three workers on the same OpenCode model have separate rows such as `opencode-1`, `opencode-2` and `opencode-3` (the Web Board says "opencode · worker 1" and keeps the lane name in the task details), each with its task and assigned model. See [Concurrency](configuration.md#concurrency) to set the number of lanes.
 
 Home shows the number of live workers on the TUI and the Web Board. The Work view shows which tasks are waiting and which workers are running.
@@ -91,7 +93,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 
 Use **Stop** from Board Home with `Ctrl+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board.
 
-When a final check pauses the run, click **Continue** in the Web Board's Home or Work controls, or **Rerun the final check** on the paused card. One click requests the same recovery as **Continue** in the terminal's `Ctrl+K` palette. The page shows the reason if the request cannot start. Each authenticated click on either control during this pause is recorded in the project audit log, including a click from a stale page.
+When a final check pauses the run, use **Rerun the final check** on the paused card or **Continue** in the Web Board's Home or Work controls. In the terminal, use the paused card or choose **Continue** in the `Ctrl+K` palette for an Auto run. A Manual run uses its final-check command. The page shows the reason if the request cannot start. Each authenticated Web request during this pause is recorded in the project audit log, including one from a stale page.
 
 When an owner decision is pending, typing `decide` or `approve it` in the
 Marshal chat gives you the controls for the current card. In the terminal Board,
@@ -202,7 +204,7 @@ The typed approval commands remain available for advanced workflows.
 
 | On the page | The same as in the terminal |
 |---|---|
-| The paused card's big button | `y`, then `Enter` after a moment, takes the recovery action named on the card. For **Retry delivery**, `y` selects that action directly. An out-of-limit pause that the Marshal recovers by itself (see *Out-of-limit pauses recover by themselves*, below) shows no card at all |
+| The paused card's named button, or `y` then `Enter` after a moment on Web Home | Press `y` and then `Enter` after a moment to take the action shown, such as **Retry the task**, **Continue**, or **Rerun the final check**. After a Manual worker finishes but MARSHAL cannot record its work, **Retry the task** tries to record the kept work again. |
 | **Stop** or **Continue** | `Ctrl+X` twice for Stop, or **Ctrl+K**, then **Continue**. |
 | **Wait until …** | `w` on the paused card, then `Enter` a moment later |
 | **Raw error** (omitted when the card has more than three actions) | `d`: the answer shows on the page |
@@ -225,6 +227,17 @@ Not offered on the page: quitting or detaching, copying a link to the terminal's
 After each click the page says what happened: **Done** (with the Board's own answer; when the button runs commands, such as a retry and a resume, the page waits for them, up to 15 seconds, and says **Started** if they are still running), **Sent** or **Queued**, or **Refused** with the plain reason (a command that failed is refused with its error) (for example "The Board changed since this page showed it; look again", or "No Marshal chat is open"). Every action writes the Activity line the terminal key writes, plus "From the web: …".
 
 A button works once and only for the card the page shows: if the card changed, or the same click arrives twice, it is refused and the page shows the Board as it is now. Nothing is loaded from the internet, and the page never shows prompts, the chat transcript, file contents or secrets.
+
+### When a merge is refused
+
+If a conflict or a stale base prevents an accepted task from merging, Activity
+on the terminal and Web Board and the Marshal chat result name the refusal and
+any conflicting files. In Manual, the message names the build command, for
+example, “The merge of order-12 was refused: order-11 merged before it and also
+changed shared.txt, so the two changes conflict; rebuild on the current base
+with /marshal build order-12”. In Auto, the message says the task is rebuilt
+on the current base when the run can continue on its own. If the run pauses,
+the owner must resolve the pause before rebuilding can proceed.
 
 ### Interrupted work retries once
 
@@ -424,7 +437,7 @@ run waits on one `Deliver to <branch>` card.
 
 Thin grey borders and edges show current parts. Bold blue solid borders and edges show additions, with a “new” tag on parts. Changed parts have a solid amber outline and a “changed” tag; changed connections have an amber highlight. Open a part or connection to see its before and after fields. Removed parts are faded and struck through. Use **Only this goal’s changes** to focus on the proposal while keeping connected existing parts as context.
 
-Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. In Manual, accepting records the architecture for your next order. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision. Return to the latest architecture to comment or accept. A revision waiting for your Accept is listed as "rev N · proposed, waiting for your Accept"; "No revisions recorded yet." appears only when nothing is proposed or accepted. **Full screen** (or the `f` key) makes the map, its toolbar, the part panel and **Accept architecture** fill the whole browser window, over the Web Board's sidebar and header (and its bottom bar on a phone); a small drawing is scaled up to a readable size and centred. Your zoom, selection, open panel and unsent comment are kept, and the button then reads **Exit full screen**; `Esc` or the same key leaves. It works inside the Web Board and when the review is opened on its own.
+Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. In Manual, accepting records the architecture for your next order. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision. Return to the latest architecture to comment or accept. A revision waiting for your Accept is listed as "rev N · proposed, waiting for your Accept"; "No revisions recorded yet." appears only when nothing is proposed or accepted. **Full screen** (or the `f` key) makes the map, its toolbar, the part panel and **Accept architecture** fill the whole browser window, over the Web Board's sidebar and header (and its bottom bar on a phone); a small drawing is scaled up to a readable size and centred. Your zoom, selection, open panel and unsent comment are kept. In the Web Board, **Exit full screen** stays above the review toolbar even when it wraps. Press `f` again or press `Esc` with no part focused to leave full screen. **Full screen** also works when the review is opened on its own.
 
 After a run, components whose paths were changed can show **built**. A failed conformance check marks them **differs from the architecture**, so you can see where the implementation needs attention. These marks appear when the run supplies conformance results.
 
@@ -476,12 +489,19 @@ name the task under review, both Boards show a line such as
 for the named task, keeps it through a restart, and applies it after the
 review with the usual checks. Activity reports the result.
 
+When a hand-in passed its task check, **From you** can offer your merge even
+after a review returns it. The terminal and Web Board show the review warning
+and its first reason. Type `merge order-12` in either chat. In the terminal,
+you can also confirm the merge with `y` then `Enter`, or type
+`/marshal merge <task>`. On Web Work, choose the task's merge action and
+confirm it.
+
 **Orders in the chat (default edition).** Open the Marshal chat (`F11` or
 `Enter` on the Board) and say what you want. The chat does plain orders itself
 (edit, run commands and tests, commit, push when asked), like the provider's
 own CLI. When you ask for a worker, a worker starts on a new task in its own
-run, even while other orders build. A named function, such as architecture,
-review or merge, runs on its own. During a running step, such as a worker's
+run, even while other orders build. A named function, such as architecture
+or review, runs on its own. During a running step, such as a worker's
 hand-in check, a review, a merge or the final check, Marshal saves notes,
 rebuilds, send-backs and new tasks from the terminal chat and **Tell the
 Marshal** on the Web Board. The reply says which step the order waits for,

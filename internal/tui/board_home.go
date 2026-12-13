@@ -133,9 +133,7 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 		return homePrimary{}
 	case b.Paused != nil:
 		if in.manual != nil && in.manual.afterPause {
-			// A Manual build that stopped for a missing Git identity: y
-			// builds it again, which clears the pause (one press, not a
-			// resume and then the build).
+			// The task's explicit build or merge can resolve this pause.
 			return homePrimary{label: in.manual.label(), kind: "manual", task: in.manual.task, manual: in.manual}
 		}
 		if l := pausePrimaryLabel(b.Paused.Actions); l != "" {
@@ -240,7 +238,7 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 		return k
 	}
 	if p.kind == "delivery" {
-		return b.Paused.Cause + " " + b.Paused.Will + " " + key("y") + " retries.", true
+		return b.Paused.Cause + " " + b.Paused.Will + " Press " + key("y") + ", then Enter after a moment, to retry delivery.", true
 	}
 	n := b.NowLine
 	if n.VerificationNext != "" && !n.ArchitecturePending {
@@ -1055,7 +1053,11 @@ func mergeAsk(p homePrimary) string {
 	if p.kind != "manual" || m == nil || m.broken != "" || m.checkFailed != "" || m.task == "" || m.step != "merge" || p.label != "merge "+m.task {
 		return ""
 	}
-	return "Merge " + m.task + "? Wait a moment, then ⏎ merges · any other key cancels"
+	question := "Merge " + m.task + "? Wait a moment, then ⏎ merges · any other key cancels"
+	if m.mergeWarning != "" {
+		question += " · " + m.mergeWarning
+	}
+	return question
 }
 
 // homeYesKey is y read from the terminal: it asks before the step the
@@ -1066,13 +1068,13 @@ func mergeAsk(p homePrimary) string {
 // answered, not a step to arm.
 func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 	p := homePrimaryOf(w.boardV2(), w.homeIn())
-	if p.kind == "paused" {
+	if p.kind == "paused" || p.kind == "delivery" {
 		if z, ok := w.v2PauseNow(time.Now()); ok {
 			w.handleV2PauseKey(event, z)
 		}
 		return
 	}
-	if p.kind == "" || p.kind == "delivery" || p.kind == decisionRequirements || event.At.IsZero() {
+	if p.kind == "" || p.kind == decisionRequirements || event.At.IsZero() {
 		w.homeYes(ctx)
 		return
 	}
@@ -1109,11 +1111,6 @@ func (w *Workspace) homeYes(ctx context.Context) {
 			w.setOutput("Nothing waits for you.", false)
 		}
 		return
-	case "delivery":
-		if z, ok := w.v2PauseNow(now); ok && z.enter.retryDelivery {
-			ui.homeYesAt = now
-			w.actOnPause(ctx, z)
-		}
 	case "retry":
 		ui.homeYesAt = now
 		w.retryAndContinue(ctx, p.task)

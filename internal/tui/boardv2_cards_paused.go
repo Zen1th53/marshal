@@ -32,6 +32,7 @@ const (
 	pauseStopped     = "stopped"
 	pauseNewPlan     = "new_plan"
 	pauseFinalCheck  = "final_check"
+	pauseHandIn      = "hand_in_not_recorded"
 	pauseOther       = "other"
 )
 
@@ -68,8 +69,10 @@ func pauseCause(pause *marshal.Pause) string {
 	}
 	text := strings.ToLower(pause.Detail + " " + pause.Reason)
 	switch {
+	case pause.Code == marshal.CodeHandInNotRecorded:
+		return pauseHandIn
 	case pause.Code == marshal.CodeVerificationFailed,
-		pause.Code == marshal.CodeVerificationStopped && strings.HasPrefix(pause.Reason, marshal.VerificationChangePrefix):
+		pause.Code == marshal.CodeVerificationStopped && (pause.ResumeState == marshal.Verifying || strings.HasPrefix(pause.Reason, marshal.VerificationChangePrefix)):
 		return pauseFinalCheck
 	case pause.Kind == "quota" || pause.Code == marshal.CodeProviderQuota || pause.Code == marshal.CodeProviderLimit:
 		return pauseQuota
@@ -109,6 +112,7 @@ var pauseTitles = map[string]string{
 	pauseStopped:     "run stopped",
 	pauseNewPlan:     "needs a new plan",
 	pauseFinalCheck:  "final check needs attention",
+	pauseHandIn:      "work could not be recorded",
 	pauseOther:       "needs your choice",
 }
 
@@ -184,7 +188,7 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 	if stop.action == marshal.PauseUsePlan {
 		z.cause = pauseNewPlan
 	}
-	c := vm.Paused{Kind: z.cause, Title: "Paused · " + pauseTitles[z.cause], Cause: stop.reason}
+	c := vm.Paused{Kind: z.cause, Title: "Paused · " + pauseTitles[z.cause], Cause: stop.reason, Binding: p.RunID + "/" + z.noticeID}
 	qs, _ := w.usageQuotas()
 	switch z.cause {
 	case pauseSafety:
@@ -213,9 +217,20 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 		}
 		if z.enter.action == marshal.PauseResume {
 			z.enter.verb = "rerun the final check"
+			if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+				z.enter.commands = []string{"/marshal check"}
+			}
 		}
 		if strings.HasPrefix(p.Note, resumeFailedPrefix) {
 			c.Cause += " " + firstLine(p.Note)
+		}
+	case pauseHandIn:
+		if stop.action == marshal.PauseRetryTask && run.Pause.TaskID != "" && run.StandaloneManual() {
+			// Retrying the kept checkout moves it to review and clears this
+			// pause. Keep the retry result as the answer to the card.
+			z.enter.commands = []string{"/marshal retry " + run.Pause.TaskID}
+			c.Will = "retry recording the kept work for " + cleanBoard(run.Pause.TaskID) + "."
+			z.enter.next = c.Will
 		}
 	case pauseQuota:
 		w.quotaPause(&z, &c, qs, now)
@@ -269,6 +284,8 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 	}
 	c.Actions = append(c.Actions, vm.Key{Key: "x", Label: "Stop"})
 	z.card = c
+	z.enter.runID = z.runID
+	z.enter.binding = pausedRevision(z)
 	return z, true
 }
 

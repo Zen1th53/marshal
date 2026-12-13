@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 var defaultFailoverOrder = providerFallbackOrder
@@ -310,13 +311,17 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 	sameProvider := false
 	if limitedModel != "" {
 		providerHealth.markForHome(modelHealthKey(currentWorker, limitedModel), dispatch.codexHomeID, reason, until)
+	}
+	groupHit := providerHealthKey(currentWorker) == "agy" && s.runtime.markAgyGroupLimit(limitedModel, reason, now, until)
+	if limitedModel != "" {
 		if policy.ProviderEnabled(currentWorker) {
-			if other := s.dispatchModel(ctx, run, *t, policy, now).model; other != "" && other != limitedModel && !modelLimited(currentWorker, other, now) {
+			if other := s.dispatchModel(ctx, run, *t, policy, now).model; other != "" && other != limitedModel &&
+				!s.markKnownEmptyFor(currentWorker, other, now) && !s.providerCoolingFor(currentWorker, other, now) {
 				sameProvider = true
 			}
 		}
 	}
-	if !sameProvider {
+	if !sameProvider && !groupHit {
 		// Mark limited provider unavailable until cooldown
 		providerHealth.markForHome(currentWorker, dispatch.codexHomeID, "provider limit", until)
 	}
@@ -642,11 +647,22 @@ func (r *Runtime) workerOutOfLimitFor(provider, model string, now time.Time) boo
 	if used == "" && r != nil && r.store != nil {
 		used, _ = flexibleWorkerModel(context.Background(), r.store, provider, "", now)
 	}
+	if r != nil && providerHealthKey(provider) == "agy" {
+		candidates := []string{}
+		if r.store != nil {
+			candidates = verifiedAgyModels(context.Background(), r.store, now)
+		}
+		chosen, ok := r.agyQuotaModel(used, candidates, now)
+		if !ok {
+			return true
+		}
+		used = chosen
+	}
 	used = usedModel(provider, used)
 	r.switchCodexHomeForDispatch(provider, used, now)
 	if isProviderUnavailable(provider, now) {
-		room := false
-		if r != nil && used != "" {
+		room := providerHealthKey(provider) == "agy" && usage.FamilyRoomAfter(r.agyQuota(now), used, providerHealth.MarkedAt(provider), now)
+		if !room && r != nil && used != "" {
 			if read := r.modelRoomSince.Load(); read != nil {
 				room = (*read)(provider, used, providerHealth.MarkedAt(provider))
 			}

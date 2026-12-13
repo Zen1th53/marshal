@@ -399,12 +399,15 @@ body.is-down main { opacity: 1; }
 .ar-review-rules li { overflow-wrap: anywhere; }
 .ar-review-rules li > small { display: block; }
 .ar-review-viewport > * { grid-area: 1 / 1; }
+#ar-review-exit-full { display: none; }
 #ar-review-loading { place-self: center; color: var(--dim); }
 .ar-review-viewport iframe { width: 100%; height: 100%; border: 0; }
 .ar-review-viewport iframe[data-loading] { visibility: hidden; }
 @media (max-width: 719px) { .ar-review-viewport { height: var(--review-height, max(420px, 82dvh)); } }
 /* Full screen: the frame covers the sidebar, header and phone bar; it is never reloaded. */
-.ar-review-viewport.full { position: fixed; inset: 0; z-index: 1000; width: 100vw; height: 100dvh !important; margin: 0; border: 0; border-radius: 0; }
+.ar-review-viewport.full { position: fixed; inset: 0; z-index: 1000; width: 100vw; height: 100dvh !important; margin: 0; border: 0; border-radius: 0; grid-template-rows: auto minmax(0, 1fr); }
+.ar-review-viewport.full > :not(#ar-review-exit-full) { grid-row: 2; }
+.ar-review-viewport.full > #ar-review-exit-full { display: block; justify-self: start; max-width: calc(100% - 2 * var(--space-2)); margin: var(--space-2); background: var(--panel); }
 body.ar-full { overflow: hidden; }
 body.ar-full .side { display: none; }
 .aw-toolbar .filters {display:flex; flex-wrap:wrap; gap:var(--space-1); margin:0;}

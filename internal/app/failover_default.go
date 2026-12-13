@@ -71,6 +71,17 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, _ string, 
 	if admission.choice != nil {
 		admission.model = admission.choice.ModelArg
 	}
+	if providerHealthKey(t.Worker) == "agy" && admission.model == "" && s.Store != nil {
+		if plan, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion); err == nil {
+			if route := plan.Routes[t.PlanTaskID]; providerHealthKey(route.Provider) == "agy" {
+				admission.model = route.Model
+			}
+		}
+	}
+	admission, ok := s.runtime.agyWorkerDispatch(t, admission, nil, s.clock())
+	if !ok {
+		return admission, errAgyGroupLimit
+	}
 	return admission, nil
 }
 

@@ -88,6 +88,19 @@ func setTaskState(task *Task, next TaskState, previous *Task, amendmentReset, ow
 	return nil
 }
 
+// MatchesOwnerCheckedResult binds a journaled owner merge to its current hand-in.
+func (in *MergeIntent) MatchesOwnerCheckedResult(run Run, task Task) bool {
+	return in != nil && in.OwnerChecked && run.Settings.EffectiveWorkMode() == WorkModeManual &&
+		in.Task == task.PlanTaskID && in.Result == task.ResultCommit && task.OwnerCheckedMergeEligible()
+}
+
+// ResolvesWithOwnerMerge reports whether merging the checked result would
+// settle the rework decision that paused this task.
+func (p *Pause) ResolvesWithOwnerMerge(taskID string) bool {
+	return p != nil && taskID != "" && p.TaskID == taskID &&
+		(p.Code == CodeReviewDisagreement || p.Code == CodeGovernedRework || p.Code == CodeReworkLimit)
+}
+
 // TaskAmendmentReplacesArtifact binds a changed definition to the same task on
 // a strictly newer artifact branch. Run persistence also checks the plan version.
 func TaskAmendmentReplacesArtifact(old, next Task) bool {

@@ -168,7 +168,15 @@ func (w *Workspace) providerLeft(provider string) (int, bool) {
 		return 0, false
 	}
 	q, _ := usage.DispatchQuota(qs, quotaProviderKey(provider))
-	return w.quotaAfterAuth(q).UsedLeft("", time.Now())
+	now := time.Now()
+	if q.Provider == "agy" {
+		win, known := q.AgyBindingAt("", now)
+		if known {
+			return usageLeft(win), true
+		}
+		return 0, false
+	}
+	return w.quotaAfterAuth(q).UsedLeft("", now)
 }
 
 // handleQuotaKey is the quota card's keys: r arms auto-resume, s stops here.

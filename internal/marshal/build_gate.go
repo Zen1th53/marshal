@@ -168,6 +168,18 @@ func (t Task) CheckPassed() bool {
 	return state == OwnerCheckPassed
 }
 
+// OwnerCheckedMergeEligible identifies a saved result whose own check passed.
+// The runtime still verifies that it is an actual hand-in for this attempt.
+func (t Task) OwnerCheckedMergeEligible() bool {
+	switch t.State {
+	case HandedIn, Accepted, Returned, Reassigned, Escalated:
+		t.State = HandedIn // Read the verdict bound to the result, even after review.
+		return t.CheckPassed() && t.DoesNotCompile() == ""
+	default:
+		return false
+	}
+}
+
 // CheckNotPassed reports that the task has a hand-in whose check did not pass:
 // it failed, did not run (or there is none), or is still running.
 func (t Task) CheckNotPassed() bool {

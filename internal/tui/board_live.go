@@ -1120,7 +1120,11 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 	if len(commands) == 0 {
 		commands = []string{"continue"}
 	}
-	if ctx.Value(finalCheckContinueKey{}) == nil && w.queueStopWhileBusy(stop, commands) {
+	if stop.runID != "" {
+		ctx = context.WithValue(ctx, pausedRunKey{}, stop.runID)
+	}
+	ctx = w.stampCommandSource(ctx)
+	if ctx.Value(finalCheckContinueKey{}) == nil && ctx.Value(safetyContinueKey{}) == nil && w.queueStopWhileBusy(stop, commands) {
 		return
 	}
 	run := func(ctx context.Context) {

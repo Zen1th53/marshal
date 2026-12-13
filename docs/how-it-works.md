@@ -67,7 +67,7 @@ the first goal.
 | Build again with the prior hand-in | `/marshal build <task>` | **Rebuild** |
 | Explicitly start fresh | `/marshal build <task> --from-scratch` | **Build <task> from scratch** |
 | Review a hand-in | `/marshal review <task>` | **Review** |
-| Integrate an accepted task | `/marshal merge <task>` | **Integrate** |
+| Merge a checked hand-in | `/marshal merge <task>` | **Integrate** |
 | Check the integrated result | `/marshal check` | **Final check** |
 | Send a hand-in back with a reason | `/marshal return <task> <reason>` | **Return <task> for rework** in the terminal action palette |
 | Deliver the integrated result | `/marshal close` | **Deliver run** |
@@ -89,15 +89,17 @@ and “Build order-12.” as examples.
 | `accept order-12 without review` · `merge order-12` · `drop order-12` | `/marshal accept-unreviewed` · `merge` · `drop` `<task>` | **Accept without review** · **Integrate** · **Drop** |
 | `run the final check` · `deliver the run` | `/marshal check` · `/marshal close` | **Final check** · **Deliver run** |
 
-`build … without tests`, `accept … without review`, `drop …` and `merge` on a
-hand-in exist only in the edition whose Manual lets you skip review and
-checks (the rows its buttons are offered in); elsewhere they are refused like
-the missing button. A sentence does what its button would do now and nothing
-more. On the Web Board it is the button's own request: the same goal and run
-binding, the same request record and receipt, the same check that the step is
-still offered when it starts, and one at a time (a second `build order-12`
-while the first waits is refused). The architecture sentence opens the review
-in the Architecture section when the draft is ready, as the button does. In the
+`build … without tests`, `accept … without review` and `drop …` are available
+in default Manual. Both editions offer the owner's merge for a hand-in whose
+task check passed. An owner typing `merge order-12` in chat gives the merge
+command directly. A sentence runs the same action the button offers. On the Web
+Board it uses the button's goal and run binding, request record and receipt,
+and checks that the step is still offered when it starts. Requests run one at
+a time (a second `build order-12` while the first waits is refused). An owner
+command naming the task under review can wait for that review as described in
+[Manual planning controls](board-and-keys.md#manual-planning-controls).
+The architecture sentence opens the review in the Architecture section when
+the draft is ready, as the button does. In the
 terminal the step is checked against what the buttons offer now, then runs as
 the typed command. A step the buttons do not offer (nothing to build, the plan
 not approved, a task in the wrong state) is refused in words and nothing
@@ -106,9 +108,9 @@ several, the reply lists them. Integrating, dropping, accepting without review
 and delivering are never done for `it`: name the task or the run. Whole short
 sentences only, and only in Manual: anything else, such as “tell claude: why
 did this fail?”, goes to the Marshal as before. In the default edition's Manual
-chat, `build` and the other steps are also still ordered by the Marshal itself,
-as before. `/say`, `/msg` and `/handoff` are typed the same way in the Web chat
-box as in the terminal.
+chat, the Marshal can still invoke steps such as `build` and `review`.
+Merge requires your own command. `/say`, `/msg` and `/handoff` are typed the
+same way in the Web chat box as in the terminal.
 
 The reason you give with a return stays visible on the task and carries into the
 rework. A task that was accepted must be returned before it can be built again.
@@ -236,9 +238,14 @@ its next build. These chat orders save changes to the work you ask for. The
 Marshal does not have to ask again. While a run waits for you, the Board shows YOUR TURN and
 names the next step; `y` on Home, then `Enter` a moment later, does it (build, merge).
 
-In default Manual, a review that advises changes leaves the hand-in ready
-to merge. You can rebuild to apply the advice. A refused rebuild leaves the
-previous hand-in ready to merge if admission refused the order.
+#### Merging a checked hand-in
+
+In Manual, type `merge order-12` in chat, use `/marshal merge <task>` in the
+terminal, or use the merge action on the Web Board if the hand-in passed its
+task check. If a review returns the hand-in for changes, both Boards still
+offer your merge and show the review's first reason as a warning. You can
+rebuild to address the reason. Only your merge command starts the merge.
+Marshal checks the staged result before integrating it.
 
 #### Rebuilding a task
 
@@ -330,8 +337,9 @@ checks, `/marshal accept-unreviewed <task>` to accept a hand-in without merging
 it, or `/marshal merge <task>` to accept and deliver it in one step. Merging the
 last task of a run delivers the run; no final check or close is required. The
 governed edition keeps each order in the goal's open run until earlier tasks
-are reviewed or merged, and requires task review and a passing final check on
-the integration commit before delivery.
+are reviewed or merged. You can merge a checked hand-in before review or after a
+review returns it. Delivery still requires a passing final check on the
+integration commit and your delivery command.
 
 Codex task review uses your selected model when the active account offers it.
 If the catalog no longer offers that model, Marshal selects one the account
@@ -454,7 +462,7 @@ The wheel scrolls the drawing, Shift+wheel scrolls it sideways, and Ctrl or ⌘+
 
 To ask the Marshal about something, use the pencil, Shift-click (or Alt-click) a part or connection, or **Select area**. This works on every level, including the levels derived from code in Advanced view: packages, files, and the connections between them. For one file you can also name a declaration (`Runtime.Open`). The request then carries the exact place, by breadcrumb, kind and repository path, and is marked "derived from code, not reviewed". The server checks that every path is one drawn on that level, inside the project and not a symbolic link. A request about derived code never changes the architecture and never affects **Accept**: the Marshal only answers it. Open requests show as a dot on the element, and **History** lists every request with its path.
 
-Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. In default Auto, retry delivery after accepting an architecture revision that resolves a delivery stop. In Manual, accepting records the architecture for your next order. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision; return to the latest architecture to comment or accept. A revision waiting for your Accept is listed as "rev N · proposed, waiting for your Accept"; "No revisions recorded yet." appears only when nothing is proposed or accepted. **Full screen** (or the `f` key) makes the map, its toolbar, the part panel and **Accept architecture** fill the whole browser window, over the Web Board's sidebar and header (and its bottom bar on a phone); a small drawing is scaled up to a readable size and centred. Your zoom, selection, open panel and unsent comment are kept, and the button then reads **Exit full screen**; `Esc` or the same key leaves. It works inside the Web Board and when the review is opened on its own.
+Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. In default Auto, retry delivery after accepting an architecture revision that resolves a delivery stop. In Manual, accepting records the architecture for your next order. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision; return to the latest architecture to comment or accept. A revision waiting for your Accept is listed as "rev N · proposed, waiting for your Accept"; "No revisions recorded yet." appears only when nothing is proposed or accepted. **Full screen** (or the `f` key) makes the map, its toolbar, the part panel and **Accept architecture** fill the whole browser window, over the Web Board's sidebar and header (and its bottom bar on a phone); a small drawing is scaled up to a readable size and centred. Your zoom, selection, open panel and unsent comment are kept. In the Web Board, **Exit full screen** stays above the review toolbar even when it wraps. Press `f` again or press `Esc` with no part focused to leave full screen. **Full screen** also works when the review is opened on its own.
 
 After a run, components whose paths were changed can show **built**. A failed conformance check marks them **differs from the architecture**, so you can see where the implementation needs attention. These marks appear when the run supplies conformance results.
 

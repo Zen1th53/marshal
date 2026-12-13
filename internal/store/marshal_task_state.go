@@ -43,7 +43,7 @@ func checkTaskSnapshotWrite[T any](previous []byte, value T) error {
 				if err := marshal.ResetTaskForAmendment(&reset, prior); err != nil {
 					return err
 				}
-			} else if marshal.ManualDropAllowed(next, prior.State, task.State) || recordingRetryCompleted(old, prior, task) {
+			} else if marshal.ManualDropAllowed(next, prior.State, task.State) || recordingRetryCompleted(old, prior, task) || ownerCheckedMergeCompleted(old, prior, task) {
 				continue
 			} else if err := marshal.SetTaskState(&prior, task.State); err != nil {
 				return err
@@ -67,4 +67,12 @@ func recordingRetryCompleted(old marshal.Run, prior, next marshal.Task) bool {
 		op.Next != nil && op.HandIn != nil && op.HandIn.ResultCommit != "" && op.HandIn.ResultCommit == next.ResultCommit &&
 		op.HandIn.BaseCommit == prior.BaseCommit && op.HandIn.Worker == prior.Worker && op.HandIn.Mode == prior.Mode &&
 		next.BaseCommit == prior.BaseCommit && next.Branch == prior.Branch && next.Worker == prior.Worker && next.Mode == prior.Mode
+}
+
+// The owner's merge intent is persisted before publishing. Only completion of
+// that exact intent can move a checked hand-in directly to Merged.
+func ownerCheckedMergeCompleted(old marshal.Run, prior, next marshal.Task) bool {
+	op := old.Operation
+	return op != nil && op.Kind == "merge" && op.TaskID == prior.PlanTaskID && op.Next != nil &&
+		op.Merge.MatchesOwnerCheckedResult(old, prior) && next.State == marshal.Merged && next.ResultCommit == prior.ResultCommit
 }

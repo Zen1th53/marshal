@@ -115,10 +115,10 @@ func handInRecordingDiagnostic(cause string) string {
 func handInRecordingPause(t marshal.Task) marshal.Pause {
 	reason := t.EscalationReason
 	plain := fmt.Sprintf("%s finished, but MARSHAL could not record its work: %s. Fix the cause, then retry the task.", t.Worker, reason)
-	resolution := "Fix the cause in the detail, then press Enter to retry the task."
+	resolution := "Fix the reported cause, then press y and confirm with Enter to retry the task."
 	if lower := strings.ToLower(reason); strings.Contains(lower, "user.name") || strings.Contains(lower, "user.email") {
 		plain = fmt.Sprintf("%s finished, but Git has no identity here, so MARSHAL could not commit its work. Set your name and email, then retry the task:\n%s", t.Worker, gitIdentityInstruction)
-		resolution = "Set a Git user.name and user.email, then press Enter to retry the task."
+		resolution = "Set a Git user.name and user.email, then press y and confirm with Enter to retry the task."
 	}
 	return marshal.Pause{Reason: plain, Detail: reason, Code: marshal.CodeHandInNotRecorded, Action: marshal.PauseRetryTask, TaskID: t.PlanTaskID, Resolutions: []string{resolution}}
 }
