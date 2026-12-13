@@ -207,7 +207,7 @@ func Catalogue() []Descriptor {
 	for i := range rows {
 		if rows[i].Key == "review-provider" {
 			rows[i].Applies = "next hand-in review"
-			rows[i].Help = "Provider for hand-in reviews. Any picks an enabled provider with room. OpenCode uses free Zen models. Antigravity can use its Gemini or Claude models."
+			rows[i].Help = "Provider for hand-in reviews. Any picks a strong model on an enabled, signed-in provider with room."
 		}
 		if rows[i].Key == "final-provider" {
 			rows[i].Default = "any"

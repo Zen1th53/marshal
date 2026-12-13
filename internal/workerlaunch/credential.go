@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
 // CredentialPath is deliberately independent of project and provider settings:
@@ -79,7 +80,7 @@ func prepare(cmd *exec.Cmd, path string) (func(), error) {
 		// a mutable PATH alias must not replace the trusted bootstrap later.
 		cmd.Path, cmd.Args[0] = binary, binary
 	}
-	argv, rules, temp, err := codexOuterSandbox(runtime.GOOS, append([]string{cmd.Path}, cmd.Args[1:]...), cmd.Environ(), cmd.Dir)
+	argv, rules, temp, err := codexOuterSandbox(runtime.GOOS, append([]string{cmd.Path}, cmd.Args[1:]...), workerenv.ChildEnv(cmd.Environ()).Set, cmd.Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +107,7 @@ func prepareLaunch(cmd *exec.Cmd, path string, requireDirectory bool) (string, e
 	if env == nil {
 		env = os.Environ()
 	}
-	cmd.Env = scrub(env, path)
+	cmd.Env = scrub(workerenv.ChildEnv(env).Set, path)
 	directory := filepath.Dir(path)
 	dirInfo, err := os.Lstat(directory)
 	if err != nil && (requireDirectory || !os.IsNotExist(err)) {
@@ -349,7 +350,7 @@ func scrub(env []string, path string) []string {
 
 // CommandInDir prepares an argv whose working directory is set by tmux.
 // Call cleanup if tmux fails to start the command. The pane cleans up on exit.
-func CommandInDir(command []string, dir string, env []string, wrapDir func(string, []string) []string) ([]string, func(), error) {
+func CommandInDir(command []string, dir string, env []string, wrapDir func(string, []string) []string, unset ...string) ([]string, func(), error) {
 	path, err := CredentialPath()
 	if err != nil {
 		return nil, nil, err
@@ -379,7 +380,11 @@ func CommandInDir(command []string, dir string, env []string, wrapDir func(strin
 		// that was recognized above, even if its PATH alias is later replaced.
 		command = append([]string{binary}, command[1:]...)
 	}
-	command, rules, temp, err := codexOuterSandbox(runtime.GOOS, command, append(os.Environ(), env...), dir)
+	effectiveEnv := append(os.Environ(), env...)
+	for _, key := range unset {
+		effectiveEnv = append(effectiveEnv, key+"=")
+	}
+	command, rules, temp, err := codexOuterSandbox(runtime.GOOS, command, workerenv.ChildEnv(effectiveEnv).Set, dir)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -42,7 +42,7 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 	}
 	flags := flag.NewFlagSet("architecture "+action, flag.ContinueOnError)
 	flags.SetOutput(c.stderr)
-	provider := flags.String("provider", "codex", "Marshal provider")
+	provider := flags.String("provider", "", "Marshal provider (automatic when omitted)")
 	proposalFile := flags.String("proposal", "", "existing architecture JSON")
 	layoutFile := flags.String("layout", "", "explicit diagram geometry JSON")
 	request := flags.String("request", "", "owner architecture request")
@@ -77,17 +77,23 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 		return err
 	}
 	ctx = control.Context(ctx)
-	service, err := rt.MarshalWired(app.MarshalWiring{Provider: *provider, Approver: func(context.Context, string, string) (string, error) {
-		return "", errors.New("architecture review does not approve execution")
-	}})
-	if err != nil {
-		return err
+	setupModel := func(ctx context.Context) (*app.MarshalCLI, error) {
+		if *provider == "" {
+			return rt.ArchitectureDrafter(ctx)
+		}
+		service, err := rt.MarshalWired(app.MarshalWiring{Provider: *provider, Approver: func(context.Context, string, string) (string, error) {
+			return "", errors.New("architecture review does not approve execution")
+		}})
+		if err != nil {
+			return nil, err
+		}
+		selected, ok := service.Model.(*app.MarshalCLI)
+		if !ok {
+			return nil, model.ErrUnavailable
+		}
+		selected.ProjectContext = rt.MarshalArchitectureDiscoveryContext
+		return selected, nil
 	}
-	marshalModel, ok := service.Model.(*app.MarshalCLI)
-	if !ok {
-		return model.ErrUnavailable
-	}
-	marshalModel.ProjectContext = rt.MarshalArchitectureDiscoveryContext
 	language, err := rt.ApprovedMarshalLanguage()
 	if err != nil {
 		return err
@@ -104,6 +110,10 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 		if err != nil {
 			return nil, err
 		}
+		marshalModel, err := setupModel(turn)
+		if err != nil {
+			return nil, err
+		}
 		result, err := marshalModel.ArchitectureFeedback(turn, encoded)
 		if err != nil {
 			return nil, err
@@ -112,7 +122,7 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 		if err := json.Unmarshal(result, &receipt); err != nil {
 			return nil, err
 		}
-		receipt["provider"], receipt["session_id"] = *provider, marshalModel.MarshalConversationID()
+		receipt["provider"], receipt["session_id"] = marshalModel.Provider, marshalModel.MarshalConversationID()
 		receipt["role"] = "marshal_architecture_feedback"
 		return json.Marshal(receipt)
 	}
@@ -147,6 +157,10 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 		if goal == "" {
 			goal = "Derive the project's current architecture from the current source, project purpose and saved memory for browser review. Distinguish observed code from proposals. Unknown facts must remain explicit unanswered questions; do not invent topology or accepted decisions."
 		}
+		marshalModel, setupErr := setupModel(ctx)
+		if setupErr != nil {
+			return setupErr
+		}
 		proposal, err = marshalModel.DraftArchitecture(ctx, goal+"\nOwner-approved interface and response language: "+language)
 		if err != nil {
 			return err
@@ -172,6 +186,10 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 	localize := func(parent context.Context, approved string, architecture json.RawMessage) (json.RawMessage, error) {
 		turn, cancel := context.WithTimeout(parent, 600*time.Second)
 		defer cancel()
+		marshalModel, err := setupModel(turn)
+		if err != nil {
+			return nil, err
+		}
 		return marshalModel.GenerateArchitectureUI(turn, approved, architecture)
 	}
 	project, _ := rt.Store().Project(ctx)

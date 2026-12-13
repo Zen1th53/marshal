@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -69,8 +70,13 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 	if err != nil {
 		return MarshalDraft{}, err
 	}
+	service := r.Marshal()
+	settings, err := service.reviewSettings(ctx)
+	if err != nil {
+		return MarshalDraft{}, err
+	}
 	seen := make(map[string]bool, len(draft.Tasks))
-	for _, task := range draft.Tasks {
+	for i, task := range draft.Tasks {
 		if task.Mode != "governed" {
 			return MarshalDraft{}, fmt.Errorf("%w: native Marshal plan requires governed workers for every task", model.ErrInvalid)
 		}
@@ -78,18 +84,29 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 		if provider == "" || len(task.Criteria) != 1 {
 			return MarshalDraft{}, fmt.Errorf("%w: task %s requires an exact provider and one criterion for checks", model.ErrInvalid, task.PlanTaskID)
 		}
-		request.TaskProviders[task.PlanTaskID] = provider
-		if choice := task.WorkerChoiceFor(provider); choice != nil {
-			request.taskModels[task.PlanTaskID] = choice.ModelArg
+		id, selected, err := service.selectDraftBuilder(ctx, settings, task)
+		if err != nil {
+			return MarshalDraft{}, err
 		}
+		if selected != provider {
+			reassignments = append(reassignments, WorkerReassignment{
+				Task: task.PlanTaskID, RequestedProvider: provider, RequestedModel: draft.Plan.Routes[task.PlanTaskID].Model,
+				SelectedProvider: selected, SelectedModel: id, Reason: "the proposed provider has no eligible builder model",
+			})
+			provider = selected
+			draft.Tasks[i].Worker = selected
+		}
+		request.TaskProviders[task.PlanTaskID] = provider
+		request.taskModels[task.PlanTaskID] = id
 		if seen[provider] {
 			continue
 		}
 		seen[provider] = true
-		profile, installed, e := r.currentHarnessProfile(ctx, provider)
+		profile, installed, e := r.currentHarnessProfileForModel(ctx, provider, id, false)
 		if e != nil {
 			return MarshalDraft{}, fmt.Errorf("%w: %v", model.ErrInvalid, e)
 		}
+		profile.DefaultModel = id
 		capacity := goalintake.UnknownCapacity(provider, true)
 		request.Candidates = append(request.Candidates, goalintake.Candidate{Provider: provider, Model: profile.DefaultModel, Capacity: capacity, Governance: constitution.GovernanceVerified})
 		request.HarnessCandidates = append(request.HarnessCandidates, plan.HarnessCandidate{Profile: *profile, InstalledVersion: installed, Provider: provider, Capacity: capacity})
@@ -179,6 +196,42 @@ func (r *Runtime) prepareWorkerReassignments(ctx context.Context, draft *Marshal
 		return nil
 	})
 	return decisions, err
+}
+
+func (s *MarshalService) selectDraftBuilder(ctx context.Context, settings marshal.Settings, task marshal.Task) (string, string, error) {
+	first := normalizeProvider(task.Worker)
+	order := []string{first}
+	if !task.HasOwnerWorker() {
+		for _, candidate := range GetEffectiveFailoverOrder(settings) {
+			if candidate != first && (candidate != "agy" || privateAGYEnabled()) {
+				order = append(order, candidate)
+			}
+		}
+	}
+	var rejected []string
+	for _, provider := range order {
+		task.Worker = provider
+		choice := s.dispatchWorkerChoice(ctx, settings, task)
+		explicit := explicitWorkerModel(task, settings, choice)
+		preferred := ""
+		if choice != nil {
+			preferred = choice.ModelArg
+		}
+		id, err := s.selectRoleModel(ctx, settings, "builder", provider, explicit, preferred, nil)
+		if err == nil {
+			return id, provider, nil
+		}
+		if explicit != "" {
+			return "", "", err
+		}
+		var refusal *roleModelError
+		if errors.As(err, &refusal) {
+			rejected = append(rejected, refusal.detail)
+		} else {
+			rejected = append(rejected, reviewErrorText(err))
+		}
+	}
+	return "", "", &roleModelError{role: "builder", detail: strings.Join(rejected, "; ")}
 }
 
 func assessmentFromGoal(saved map[string]string) (goalintake.Assessment, error) {

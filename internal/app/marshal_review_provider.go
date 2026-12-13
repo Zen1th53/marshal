@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -15,9 +14,18 @@ import (
 type primaryReviewProviderKey struct{}
 
 func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, role string, task marshal.Task, handin marshal.HandIn, control marshal.Control) (marshal.Review, string, error) {
-	return s.runtime.crossReviewFailover(ctx, s, preferOther, task, handin, func(provider string) (marshal.Review, error) {
+	label := "primary reviewer"
+	if role == "cross-review" {
+		label = "independent reviewer"
+	}
+	selectModel := func(ctx context.Context, settings marshal.Settings, provider string) (string, error) {
 		cli := s.knowledgeRoleCLI(provider, s.Repository)
-		var modelID string
+		return s.selectRoleModel(ctx, settings, label, provider, cli.ownerTurnModel(ctx), "", nil)
+	}
+	return s.runtime.routeHandInReview(ctx, s, preferOther, label, task, handin, selectModel, func(provider, modelID string) (marshal.Review, error) {
+		cli := s.knowledgeRoleCLI(provider, s.Repository)
+		cli.roleModel = modelID
+		s.warnRoleModel(label, provider, cli.ownerTurnModel(ctx))
 		cli.beforeReviewLaunch = func(ctx context.Context) error {
 			settings, err := s.reviewSettings(ctx)
 			if err != nil {
@@ -34,14 +42,6 @@ func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, ro
 		}
 		if err := cli.beforeReviewLaunch(ctx); err != nil {
 			return marshal.Review{}, err
-		}
-		if provider == "opencode" || provider == "agy" {
-			id, err := s.offeredReviewModel(ctx, cli)
-			if err != nil {
-				return marshal.Review{}, err
-			}
-			modelID = id
-			cli.TurnModel = func(context.Context, string) string { return id }
 		}
 		review, err := cli.Review(ctx, task, handin, control)
 		review.Reviewer = role + ":" + provider
@@ -64,61 +64,6 @@ func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, ro
 		}
 		return review, err
 	})
-}
-
-// offeredReviewModel pins an offered model so the same ID governs quota
-// admission and launch. OpenCode reviews are limited to free Zen models.
-func (s *MarshalService) offeredReviewModel(ctx context.Context, cli *MarshalCLI) (string, error) {
-	catalog, err := s.workerCatalog(ctx, cli.Provider)
-	if err != nil {
-		return "", fmt.Errorf("%w: cannot list review models for %s: %v", model.ErrUnavailable, cli.Provider, err)
-	}
-	preferred := cli.turnModel(ctx)
-	var first string
-	var agyCandidates []string
-	var blocked *reviewStartError
-	for _, entry := range catalog.Models {
-		if cli.Provider == "opencode" {
-			if !strings.HasPrefix(entry.ID, "opencode/") || !strings.HasSuffix(entry.ID, "-free") {
-				continue
-			}
-		} else if !strings.HasPrefix(entry.ID, "gemini-") && !strings.HasPrefix(entry.ID, "claude-") {
-			continue
-		}
-		if !s.runtime.reviewProviderHasRoom(cli.Provider, entry.ID) {
-			refusal := s.runtime.reviewRoomError(cli.Provider, entry.ID)
-			if blocked == nil || !refusal.wait.ResetAt.IsZero() &&
-				(blocked.wait.ResetAt.IsZero() || refusal.wait.ResetAt.Before(blocked.wait.ResetAt)) {
-				blocked = refusal
-			}
-			continue
-		}
-		if entry.ID == preferred {
-			return entry.ID, nil
-		}
-		if cli.Provider == "agy" {
-			agyCandidates = append(agyCandidates, entry.ID)
-		}
-		if first == "" {
-			first = entry.ID
-		}
-	}
-	if first == "" {
-		if blocked != nil {
-			return "", blocked
-		}
-		return "", fmt.Errorf("%w: %s offers no eligible review model with room", model.ErrUnavailable, cli.Provider)
-	}
-	if cli.Provider == "agy" && s.runtime != nil {
-		selected, ok := s.runtime.agyQuotaModel(preferred, agyCandidates, time.Now())
-		if !ok {
-			return "", fmt.Errorf("%w: %w", model.ErrUnavailable, errAgyGroupLimit)
-		}
-		if slices.Contains(agyCandidates, selected) {
-			return selected, nil
-		}
-	}
-	return first, nil
 }
 
 func (s *MarshalService) isPrimaryReview(review marshal.Review) bool {

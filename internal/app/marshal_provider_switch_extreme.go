@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/constitution"
@@ -45,10 +46,8 @@ func (r *Runtime) prepareProcess05ProviderSwitch(ctx context.Context, s *Marshal
 		// Flexible worker models: the plan's model is a preference. When it
 		// is not verified or is limited, the task moves to another verified
 		// model of the same provider before its lane opens.
-		modelName, usable := flexibleWorkerModel(ctx, r.store, req.Task.Worker, task.AssignedModel, now)
-		if providerHealthKey(req.Task.Worker) == "agy" && req.Model != "" {
-			modelName, usable = req.Model, !modelLimited(req.Task.Worker, req.Model, now)
-		}
+		modelName := req.Model
+		usable := modelName != "" && !modelLimited(req.Task.Worker, modelName, now)
 		if !usable || modelName == task.AssignedModel || p05.ParentRunID != "" || !run.Process05Parallel || task.State != execution.TaskPending || task.Attempts != 0 {
 			return p05, nil
 		}
@@ -75,12 +74,9 @@ func (r *Runtime) prepareProcess05ProviderSwitch(ctx context.Context, s *Marshal
 	if err != nil || profile == nil || profile.ProbeEvidenceID == "" || profile.DefaultModel == "" || !profile.IsFresh(now) {
 		return nil, fmt.Errorf("process 05: provider switch to %s requires a current verified harness profile", req.Task.Worker)
 	}
-	modelName := profile.DefaultModel
-	if chosen, usable := flexibleWorkerModel(ctx, r.store, req.Task.Worker, profile.DefaultModel, now); usable {
-		modelName = chosen
-	}
-	if providerHealthKey(req.Task.Worker) == "agy" && req.Model != "" {
-		modelName = req.Model
+	modelName := req.Model
+	if !slices.Contains(profile.SupportedModels, modelName) {
+		return nil, &roleModelError{role: "builder", detail: req.Task.Worker + " " + modelName + ": outside the verified model binding"}
 	}
 	if err := validatePrivateAGYModel(req.Task.Worker, modelName); err != nil {
 		return nil, err

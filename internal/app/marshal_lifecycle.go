@@ -223,6 +223,16 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		return MarshalDispatch{}, marshalPauseError(current)
 	}
 	if err != nil {
+		pause := marshal.Pause{TaskID: taskID, ResumeState: run.State, Code: marshal.CodeDispatchFailed, Action: marshal.PauseResume}
+		if modelChoicePause(&pause, err) {
+			current, revision, readErr := s.load(ctx, runID)
+			if readErr != nil {
+				return MarshalDispatch{}, errors.Join(err, readErr)
+			}
+			pause.ResumeState = current.State
+			pauseMarshal(&current, pause)
+			err = errors.Join(err, s.save(ctx, runID, current, revision))
+		}
 		return MarshalDispatch{}, err
 	}
 	if !ownerRebuild && run.Tasks[i].Worker != checkedWorker {
@@ -300,6 +310,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 	}
 	modelName := providerAdmission.model
+	if c := providerAdmission.choice; c != nil && c.ModelArg != modelName && modelName != "" {
+		// A different model may have a different effort interface.
+		providerAdmission.choice = nil
+	}
 	if modelName == "" && (t.Mode == marshal.Governed || providerAdmission.choice == nil || providerAdmission.choice.EffortArg == "") {
 		if route, ok := approvedPlan.Routes[t.PlanTaskID]; ok && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
 			modelName = route.Model
@@ -440,6 +454,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	if modelName != "" {
 		eventData["model"] = modelName
+		policy := s.projectSettingsSnapshot(ctx, run.Settings)
+		s.warnRoleModel("builder", marshal.WorkerProviderID(t.Worker), explicitWorkerModel(*t, policy, providerAdmission.choice))
 	}
 	if c := providerAdmission.choice; c != nil {
 		if c.Model != "" {

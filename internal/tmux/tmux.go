@@ -657,28 +657,37 @@ const RoleTurnTimeoutEnv = "MARSHAL_ROLE_TURN_TIMEOUT"
 // closed, 1 opens the Web Board at launch.
 const WebOpenEnv = "MARSHAL_WEB_OPEN"
 
-// LauncherEnv returns NAME=value for each LauncherEnvKeys variable this
-// process has, for the control centre's -e. An unset variable is left out:
-// tmux has no -e form that removes one.
+// LauncherEnv returns the launcher's non-empty control centre settings.
 func LauncherEnv() []string {
-	var env []string
-	for _, key := range LauncherEnvKeys {
-		if value, ok := os.LookupEnv(key); ok {
-			env = append(env, key+"="+value)
-		}
-	}
-	return env
+	return workerenv.FromProcess(os.Getenv, LauncherEnvKeys, nil).Set
 }
 
 // envArgs is tmux's -e NAME=value pair for each entry.
 func envArgs(env []string) []string {
 	var args []string
-	for _, e := range env {
-		if e != "" {
-			args = append(args, "-e", EscapeTmuxArg(e))
-		}
+	for _, e := range workerenv.ChildEnv(env).Set {
+		args = append(args, "-e", EscapeTmuxArg(e))
 	}
 	return args
+}
+
+// paneCommand clears settings that tmux could otherwise inherit from its
+// server or session. The wrapper also travels with argv in large launches.
+func paneCommand(command, unset []string) []string {
+	if len(unset) == 0 {
+		return command
+	}
+	switch len(command) {
+	case 0:
+		command = []string{"/bin/sh", "-c", `exec "${SHELL:-/bin/sh}" -l`}
+	case 1:
+		command = []string{"/bin/sh", "-c", command[0]}
+	}
+	args := []string{"/usr/bin/env"}
+	for _, key := range unset {
+		args = append(args, "-u", key)
+	}
+	return append(args, command...)
 }
 
 // NewOperatorSession starts the trusted terminal client with env (NAME=value)
@@ -691,8 +700,9 @@ func NewOperatorSession(ctx context.Context, session, workDir, windowName string
 		return err
 	}
 	args := []string{"new-session", "-d", "-s", session, "-c", workDir, "-n", windowName}
-	args = append(args, envArgs(workerenv.ProviderPaneEnv(env))...)
-	for _, a := range InDir(workDir, command) {
+	launchEnv := workerenv.ProviderPaneEnv(os.Getenv, env, LauncherEnvKeys...)
+	args = append(args, envArgs(launchEnv.Set)...)
+	for _, a := range paneCommand(InDir(workDir, command), launchEnv.Unset) {
 		args = append(args, EscapeTmuxArg(a))
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -704,11 +714,13 @@ func NewOperatorSession(ctx context.Context, session, workDir, windowName string
 	// opened with the shell's "error retrieving current directory" lines.
 	// The root directory is never removed.
 	cmd.Dir = "/"
+	cmd.Env = os.Environ()
 	if os.Getenv("TMUX_TMPDIR") == "" {
 		tmpDir := filepath.Join(os.TempDir(), fmt.Sprintf(statepath.Name+"-tmux-%d", os.Getuid()))
 		_ = os.MkdirAll(tmpDir, 0o700)
-		cmd.Env = append(os.Environ(), "TMUX_TMPDIR="+tmpDir)
+		cmd.Env = append(cmd.Env, "TMUX_TMPDIR="+tmpDir)
 	}
+	cmd.Env = workerenv.ChildEnv(cmd.Env).Set
 	// A server that already answers was not started here: it is left
 	// unmarked, so it is never taken for MARSHAL's own (OwnServerProven).
 	probe := exec.CommandContext(ctx, bin, "list-sessions", "-F", "#{session_id}")
@@ -827,8 +839,7 @@ func respawnPaneIn(ctx context.Context, target, workDir string, env, command []s
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
-	env = workerenv.ProviderPaneEnv(env)
-	return runWindowCommand(ctx, append(args, envArgs(env)...), workDir, command, env)
+	return runWindowCommand(ctx, args, workDir, command, workerenv.ProviderPaneEnv(os.Getenv, env))
 }
 
 // RespawnChatPaneIn closes input before replacing the PTY. tmux retains the
@@ -850,8 +861,9 @@ func RespawnOperatorWindowIn(ctx context.Context, target, workDir string, env, c
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
-	args = append(args, envArgs(workerenv.ProviderPaneEnv(env))...)
-	return runPreparedWindowCommand(ctx, args, workDir, InDir(workDir, command))
+	launchEnv := workerenv.ProviderPaneEnv(os.Getenv, env, LauncherEnvKeys...)
+	args = append(args, envArgs(launchEnv.Set)...)
+	return runPreparedWindowCommand(ctx, args, workDir, paneCommand(InDir(workDir, command), launchEnv.Unset))
 }
 
 // ListWindows lists window names in the given session (or current session if empty).
@@ -971,22 +983,23 @@ func newWindow(ctx context.Context, targetSession, windowName, workDir string, e
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
-	env = workerenv.ProviderPaneEnv(env)
-	args = append(args, envArgs(env)...)
+	launchEnv := workerenv.ProviderPaneEnv(os.Getenv, env)
 	if operator {
-		return runPreparedWindowCommand(ctx, args, workDir, InDir(workDir, command), paneID...)
+		args = append(args, envArgs(launchEnv.Set)...)
+		return runPreparedWindowCommand(ctx, args, workDir, paneCommand(InDir(workDir, command), launchEnv.Unset), paneID...)
 	}
-	return runWindowCommand(ctx, args, workDir, command, env, paneID...)
+	return runWindowCommand(ctx, args, workDir, command, launchEnv, paneID...)
 }
 
 // tmux 3.2a bounds command messages at 16 KiB. Keep large prompts out of
 // that transport without changing the provider's argv or interpreting it.
-func runWindowCommand(ctx context.Context, args []string, workDir string, command, env []string, paneID ...*string) error {
-	guarded, cleanup, err := workerlaunch.CommandInDir(command, workDir, env, InDir)
+func runWindowCommand(ctx context.Context, args []string, workDir string, command []string, env workerenv.Environment, paneID ...*string) error {
+	guarded, cleanup, err := workerlaunch.CommandInDir(command, workDir, env.Set, InDir, env.Unset...)
 	if err != nil {
 		return err
 	}
-	if err := runPreparedWindowCommand(ctx, args, workDir, guarded, paneID...); err != nil {
+	args = append(args, envArgs(env.Set)...)
+	if err := runPreparedWindowCommand(ctx, args, workDir, paneCommand(guarded, env.Unset), paneID...); err != nil {
 		cleanup()
 		return err
 	}

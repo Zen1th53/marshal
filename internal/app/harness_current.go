@@ -44,8 +44,15 @@ func (r *Runtime) currentHarnessProfileForModel(ctx context.Context, provider, m
 			(!nativeAGY && harness.AssessGovernance(*profile, installed, time.Now().UTC()).State == constitution.GovernanceVerified)) {
 		return profile, installed, nil
 	}
-	if modelName == "" && profile != nil && profile.InstalledVersion == installed {
-		modelName = strings.TrimSpace(profile.DefaultModel) // expired only: keep the same model
+	if modelName == "" {
+		preferred := ""
+		if profile != nil && profile.InstalledVersion == installed {
+			preferred = strings.TrimSpace(profile.DefaultModel)
+		}
+		modelName, err = r.SelectMarshalRoleModel(ctx, "builder", provider, "", preferred)
+		if err != nil {
+			return nil, installed, err
+		}
 	}
 	verify := r.VerifyMarshalWorker
 	if nativeAGY {

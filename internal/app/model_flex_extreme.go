@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -19,10 +20,6 @@ type harnessProfileReader interface {
 	GetHarnessProfile(ctx context.Context, harness string) (*model.HarnessProfile, error)
 }
 
-func modelHealthKey(provider, modelName string) string {
-	return "model:" + marshalHarnessName(normalizeProvider(provider)) + "/" + modelName
-}
-
 // markModelLimited keeps one model of a provider out of use until its reset;
 // the provider's other verified models stay available.
 func markModelLimited(provider, modelName, reason string, until time.Time) {
@@ -30,11 +27,6 @@ func markModelLimited(provider, modelName, reason string, until time.Time) {
 		return
 	}
 	providerHealth.Mark(modelHealthKey(provider, modelName), reason, until)
-}
-
-func modelLimited(provider, modelName string, now time.Time) bool {
-	_, cooling := providerHealth.Cooling(modelHealthKey(provider, modelName), now)
-	return cooling
 }
 
 // flexibleWorkerModel chooses the model a task of provider runs on: the
@@ -58,7 +50,7 @@ func flexibleWorkerModel(ctx context.Context, store harnessProfileReader, provid
 	}
 	candidates = append(candidates, profile.SupportedModels...)
 	for _, candidate := range candidates {
-		if candidate == "" || modelLimited(provider, candidate, now) {
+		if providers.StrongModelRejection(providers.Model{ID: candidate}) != "" || modelLimited(provider, candidate, now) {
 			continue
 		}
 		if validatePrivateAGYModel(normalizeProvider(provider), candidate) != nil {

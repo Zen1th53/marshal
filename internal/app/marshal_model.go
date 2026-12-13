@@ -17,8 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/adapter"
-	"github.com/Zen1th53/marshal/internal/adapter/codex"
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -31,7 +29,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/verification"
-	"github.com/Zen1th53/marshal/internal/worker"
 	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -60,6 +57,7 @@ type MarshalCLI struct {
 	// MarshalService.TurnModel).
 	TurnModel          func(ctx context.Context, provider string) string
 	beforeReviewLaunch func(context.Context) error
+	roleModel          string
 }
 
 func (m *MarshalCLI) MarshalConversationID() string {
@@ -167,29 +165,39 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	if binary == "" {
 		binary = m.Provider
 	}
-	// Read the Codex account's catalog before admitting the review turn.
-	var reviewModel, agyModel string
-	if m.Provider == "agy" {
-		role := schema == marshalReviewSchema || verifierSchemaReadsFiles(schema)
-		if role && !m.service.projectSettingsSnapshot(ctx, marshal.DefaultSettings()).ProviderEnabled("agy") {
-			return &ProviderDisabledError{Provider: "agy"}
+	modelID := m.roleModel
+	if modelID == "" {
+		modelID = m.ownerTurnModel(ctx)
+		service := m.service
+		if service == nil && m.runtime != nil {
+			service = m.runtime.Marshal()
 		}
-		agyModel = m.turnModel(ctx)
-		if role && m.runtime != nil {
-			var alternatives []string
-			if m.ConversationID != "" || m.beforeReviewLaunch != nil {
-				// Preserve a resumed conversation or the review model checked at launch.
-				alternatives = []string{}
+		if schema != marshalPermissionSchema && service != nil {
+			role := "architecture"
+			switch {
+			case schema == marshalDraftSchema || schema == manualPlanSchema:
+				role = "planner"
+			case schema == marshalArchitectureSchema:
+				role = "architecture drafter"
+			case schema == marshalReviewSchema:
+				role = "primary reviewer"
+			case verifierSchemaReadsFiles(schema):
+				role = "final checker"
 			}
-			chosen, ok := m.runtime.agyQuotaModel(agyModel, alternatives, time.Now())
-			if !ok {
-				return errAgyGroupLimit
+			settings, err := service.reviewSettings(ctx)
+			if err != nil {
+				return err
 			}
-			agyModel = chosen
+			chosen, err := service.selectRoleModel(ctx, settings, role, m.Provider, modelID, "", nil)
+			if err != nil {
+				return err
+			}
+			service.warnRoleModel(role, m.Provider, modelID)
+			modelID = chosen
 		}
 	}
-	if m.Provider == "codex" && schema == marshalReviewSchema {
-		reviewModel = m.codexReviewModel(ctx, binary)
+	if m.Provider == "agy" && m.runtime != nil && !m.runtime.reviewProviderHasRoom(m.Provider, modelID) {
+		return errAgyGroupLimit
 	}
 	var finishContext func() error
 	for {
@@ -226,8 +234,8 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 			readPages := "Read(/" + filepath.ToSlash(reviewDir) + "/*.txt)"
 			args = append(args, "--add-dir="+reviewDir, "--allowedTools", readPages)
 		}
-		if id := m.turnModel(ctx); id != "" {
-			args = append(args, "--model", id)
+		if modelID != "" {
+			args = append(args, "--model", modelID)
 		}
 		if m.ConversationID != "" {
 			args = append(args, "--resume", m.ConversationID)
@@ -246,8 +254,8 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		}
 		prompt = marshalRoleTurnAgyPreamble + role + " Do not run project-startup routines or write files. Return exactly one JSON object directly in your final response, matching this schema: " + schema + "\n\n" + prompt
 		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--mode", "plan"}
-		if agyModel != "" {
-			args = append(args, "--model", agyModel)
+		if modelID != "" {
+			args = append(args, "--model", modelID)
 		}
 		if m.ConversationID != "" {
 			args = append(args, "--conversation", m.ConversationID)
@@ -275,12 +283,8 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 			return err
 		}
 		var modelFlag []string
-		id := reviewModel
-		if schema != marshalReviewSchema {
-			id = m.turnModel(ctx)
-		}
-		if id != "" {
-			modelFlag = []string{"-m", id}
+		if modelID != "" {
+			modelFlag = []string{"-m", modelID}
 		}
 		if m.ConversationID == "" {
 			args = append(append([]string{"exec"}, modelFlag...), "--json", "-s", "read-only", "--output-schema", file.Name(), "-")
@@ -289,7 +293,7 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		}
 	default:
 		var ok bool
-		args, ok = buildMarshalTurn(m.Provider, binary, m.turnModel(ctx), prompt, schema, m.ConversationID)
+		args, ok = buildMarshalTurn(m.Provider, binary, modelID, prompt, schema, m.ConversationID)
 		if !ok {
 			return fmt.Errorf("unsupported Marshal provider %q", m.Provider)
 		}
@@ -360,6 +364,15 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 			return err
 		}
 	}
+	if m.service != nil && schema != marshalPermissionSchema {
+		settings, err := m.service.reviewSettings(ctx)
+		if err != nil {
+			return err
+		}
+		if !settings.ProviderEnabled(m.Provider) {
+			return &ProviderDisabledError{Provider: m.Provider}
+		}
+	}
 	data, err := cmd.Output()
 	timedOut := err != nil && errors.Is(context.Cause(cmdCtx), errMarshalTurnDeadline)
 	if !timedOut && errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
@@ -381,7 +394,7 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 			var exit *exec.ExitError
 			if errors.As(err, &exit) {
 				if reason := providerLimitReason(data, exit.Stderr); reason != "" {
-					if m.runtime.rememberAgyLimit(agyModel, reason, providerLimitText(string(data)+"\n"+string(exit.Stderr))) {
+					if m.runtime.rememberAgyLimit(modelID, reason, providerLimitText(string(data)+"\n"+string(exit.Stderr))) {
 						return fmt.Errorf("%w: %w", errAgyGroupLimit, marshalTurnError(err, data))
 					}
 				}
@@ -1273,21 +1286,21 @@ func IsMarshalTurnSignInFailure(err error) bool {
 	return errors.As(err, &failure) && isProviderAuthFailure(failure.text)
 }
 
-// turnModel is the model this turn runs: the surface's choice (TurnModel,
-// the model its Marshal chat runs), else for OpenCode the owner's saved
-// model; "" leaves the CLI's own default.
-func (m *MarshalCLI) turnModel(ctx context.Context) string {
+// ownerTurnModel reads a model explicitly chosen by the owner. A harness
+// probe, provider default, or model suggested by the planner is not a choice.
+func (m *MarshalCLI) ownerTurnModel(ctx context.Context) string {
 	if m.TurnModel != nil {
 		if id := strings.TrimSpace(m.TurnModel(ctx, m.Provider)); id != "" {
 			return id
 		}
 	}
+	if m.runtime == nil {
+		return ""
+	}
 	switch m.Provider {
 	case "opencode":
-		return m.runtime.OpenCodeModel(ctx)
+		return m.runtime.ExplicitOpenCodeModel(ctx)
 	case "claude":
-		// The owner's chosen model, as the chat runs it, for a surface that
-		// names none.
 		if pref, err := m.runtime.ClaudeModelPreference(ctx); err == nil {
 			return strings.TrimSpace(pref.Model)
 		}
@@ -1297,35 +1310,4 @@ func (m *MarshalCLI) turnModel(ctx context.Context) string {
 		}
 	}
 	return ""
-}
-
-// codexReviewModel keeps the choice if the review account offers it. If the
-// catalog cannot be read, let Codex try the choice and report any rejection.
-func (m *MarshalCLI) codexReviewModel(ctx context.Context, binary string) string {
-	chosen := m.turnModel(ctx)
-	if chosen == "" {
-		return ""
-	}
-	runner := reviewCatalogRunner{Manager: worker.New(nativeModelListTimeout, 2*time.Second, 8<<20), dir: m.Dir}
-	models, defaultModel, err := codex.DiscoverModels(ctx, binary, runner)
-	if err != nil || len(models) == 0 {
-		return chosen
-	}
-	for _, id := range []string{chosen, defaultModel} {
-		if slices.ContainsFunc(models, func(m codex.ModelInfo) bool { return m.Slug == id }) {
-			return id
-		}
-	}
-	return models[0].Slug
-}
-
-type reviewCatalogRunner struct {
-	*worker.Manager
-	dir string
-}
-
-func (r reviewCatalogRunner) Run(ctx context.Context, cmd adapter.Command) (adapter.ProcessResult, error) {
-	// Relative CODEX_HOME and project CLI configuration resolve as in review.
-	cmd.Dir = r.dir
-	return r.Manager.Run(ctx, cmd)
 }

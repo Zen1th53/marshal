@@ -68,7 +68,7 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 	s.Model = &MarshalCLI{Provider: w.Provider, Dir: s.Repository, ProjectID: string(s.CanonicalPlanProjectID()), runtime: r, service: s, requiredGoalSession: w.SessionID, ProjectContext: s.ProjectContext, ConfigureKnowledgeMCP: s.ConfigureKnowledgeMCP, TurnModel: s.TurnModel}
 	s.ApprovalActor = w.Approver
 	s.ProbeWorker = func(ctx context.Context, worker string) error {
-		_, err := r.VerifyMarshalWorker(ctx, worker, "")
+		_, _, err := r.currentHarnessProfile(ctx, worker)
 		return err
 	}
 	s.InstalledVersion = installedCLIVersion
@@ -86,15 +86,18 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 	// Runtime checks and an independent model must both accept the integrated
 	// commit. A new model session is used for each verification decision.
 	s.VerifierProvider = func(ctx context.Context, run marshal.Run) (string, error) {
-		provider, _, err := r.independentVerifierChoiceExcluding(s.checkerRun(ctx, run), func(p string) (string, bool) { return s.checkUnusable(run, p) })
+		provider, _, _, err := s.independentVerifierModel(ctx, s.checkerRun(ctx, run), func(p string) (string, bool) { return s.checkUnusable(run, p) })
 		return provider, err
 	}
 	s.IndependentVerify = func(ctx context.Context, run marshal.Run, head string, session verification.Session) (marshal.VerifierEvidence, error) {
-		provider, err := s.VerifierProvider(ctx, run)
+		provider, id, _, err := s.independentVerifierModel(ctx, s.checkerRun(ctx, run), func(p string) (string, bool) { return s.checkUnusable(run, p) })
 		if err != nil {
 			return marshal.VerifierEvidence{}, err
 		}
-		return s.knowledgeRoleCLI(provider, filepath.Join(s.Worktrees, integrationTaskID(marshalRunID(run), run))).VerifyEvidence(ctx, run, head, session)
+		cli := s.knowledgeRoleCLI(provider, filepath.Join(s.Worktrees, integrationTaskID(marshalRunID(run), run)))
+		cli.roleModel = id
+		s.warnRoleModel("final checker", provider, cli.ownerTurnModel(ctx))
+		return cli.VerifyEvidence(ctx, run, head, session)
 	}
 	binary := func(name string) string {
 		path, _ := project.FindBinary(name)

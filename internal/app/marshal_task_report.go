@@ -21,6 +21,7 @@ type MarshalTaskReport struct {
 	Checks         []string                     `json:"checks,omitempty"` // "cmd (exit N)"
 	Review         *MarshalTaskReviewReport     `json:"review,omitempty"`
 	ReviewRequests []MarshalReviewRequestReport `json:"review_requests,omitempty"`
+	ModelWait      string                       `json:"model_wait,omitempty"`
 	ReviewWait     *marshal.ReviewWait          `json:"review_wait,omitempty"`
 	ReviewReturn   *MarshalReviewReturn         `json:"review_return,omitempty"`
 	Report         string                       `json:"report"` // the same, as plain sentences
@@ -51,6 +52,12 @@ const ownerRebuildReason = "the owner ordered another build"
 // error is reported in Report; it never fails the caller.
 func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marshal.Run, t marshal.Task) MarshalTaskReport {
 	rep := MarshalTaskReport{RunID: runID, Attempt: slotAttempt(t), ReviewWait: t.RequestedReviewWait(MarshalReviewAttempt(t))}
+	if p := run.Pause; p != nil && (p.TaskID == "" || p.TaskID == t.PlanTaskID) && strings.HasPrefix(p.Reason, NoStrongModel) {
+		rep.ModelWait = firstNonEmpty(p.Detail, p.Reason)
+	}
+	if w := rep.ReviewWait; w != nil && strings.HasPrefix(w.Reason, NoStrongModel) {
+		rep.ModelWait = w.Reason
+	}
 	var problems []string
 	st := r.Store()
 	returns, err := r.MarshalReviewReturns(ctx, runID)
@@ -202,6 +209,9 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		if !rv.Current {
 			b.WriteString(" That review judged an earlier build than the current hand-in.")
 		}
+	}
+	if rep.ModelWait != "" && rep.ReviewWait == nil {
+		b.WriteString(" " + rep.ModelWait)
 	}
 	if rep.ReviewWait != nil {
 		b.WriteString(" " + rep.ReviewWait.Description() + ".")

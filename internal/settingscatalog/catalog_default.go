@@ -49,7 +49,7 @@ func configureEditionDescriptor(d *Descriptor) {
 	}
 	if d.Key == "opencode-enabled" {
 		d.Applies = "next hand-in review"
-		d.Help = "Allow OpenCode hand-in reviews on free Zen models in this edition."
+		d.Help = "Allow OpenCode hand-in reviews in this edition."
 	}
 }
 

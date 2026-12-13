@@ -15,9 +15,10 @@ import (
 )
 
 type providerDispatch struct {
-	model  string
-	choice *marshal.WorkerChoice
-	commit func(int64) (int64, error)
+	model    string
+	modelErr error
+	choice   *marshal.WorkerChoice
+	commit   func(int64) (int64, error)
 }
 
 // admitProviderDispatch records a provider change immediately for ordinary dispatch.
@@ -29,6 +30,15 @@ func (s *MarshalService) admitProviderDispatch(ctx context.Context, runID string
 	rev, err = admission.commit(rev)
 	admission.commit = nil
 	return rev, admission, err
+}
+
+func modelHealthKey(provider, modelName string) string {
+	return "model:" + marshalHarnessName(normalizeProvider(provider)) + "/" + modelName
+}
+
+func modelLimited(provider, modelName string, now time.Time) bool {
+	_, cooling := providerHealth.Cooling(modelHealthKey(provider, modelName), now)
+	return cooling
 }
 
 var (

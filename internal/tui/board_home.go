@@ -704,6 +704,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		nowMost = 0
 	}
 	content = append(content, v.homeLines("Now", homeNow(b), cols, nowTone, nowMost)...)
+	if b.Paused != nil && strings.HasPrefix(b.Paused.Cause, app.NoStrongModel) {
+		content = append(content, v.homeLines("Model choice", b.Paused.Cause, cols, "accent", 0)...)
+	}
 	for _, task := range b.Tasks {
 		if task.ReviewQueued {
 			content = append(content, v.homeLines("Review", task.ID+" · "+marshal.ManualReviewQueued, cols, "", 0)...)
@@ -711,7 +714,11 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		if task.ReviewWait == nil {
 			continue
 		}
-		content = append(content, v.homeLines("Review", task.ID+" "+task.ReviewWait.Description, cols, "accent", 0)...)
+		label := "Review"
+		if strings.Contains(task.ReviewWait.Description, app.NoStrongModel) {
+			label = "Model choice"
+		}
+		content = append(content, v.homeLines(label, task.ID+" "+task.ReviewWait.Description, cols, "accent", 0)...)
 		for _, action := range reviewWaitOptions(task) {
 			content = append(content, v.homeLines("", action, cols, "", 0)...)
 		}

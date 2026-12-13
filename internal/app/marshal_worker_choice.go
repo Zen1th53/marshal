@@ -265,7 +265,7 @@ func (s *MarshalService) dispatchWorkerChoice(ctx context.Context, policy marsha
 	if choice := t.WorkerChoiceFor(t.Worker); choice != nil {
 		return choice
 	}
-	if t.Mode == marshal.Native {
+	if t.Mode == marshal.Native || policy.HasWorkerModelDefault(t.Worker) {
 		return s.defaultWorkerChoice(ctx, policy, t.Worker)
 	}
 	return nil
@@ -462,12 +462,37 @@ func (r *Runtime) checkGoalWorker(ctx context.Context, s *MarshalService, named 
 	if choice == nil {
 		choice = &marshal.WorkerChoice{Provider: provider}
 	}
-	if _, _, err = r.currentHarnessProfileForModel(ctx, provider, choice.ModelArg, mode == marshal.Native && provider == "agy" && !privateAGYEnabled()); err != nil {
+	explicit := ""
+	if named.Model != "" || settings.HasWorkerModelDefault(provider) && choice.Model != "" {
+		explicit = choice.ModelArg
+	}
+	id, err := s.selectRoleModel(ctx, settings, "builder", provider, explicit, choice.ModelArg, nil)
+	if err != nil {
+		return nil, err
+	}
+	if id != choice.ModelArg && choice.Effort != "" {
+		resolved, err := s.ResolveWorkerChoice(ctx, provider, id, choice.Effort)
+		if err != nil {
+			return nil, fmt.Errorf("%w. Use /goal edit to choose an effort the strong model offers", err)
+		}
+		if resolved.ModelArg != id {
+			id, err = s.selectRoleModel(ctx, settings, "builder", provider, "", resolved.ModelArg, []string{resolved.ModelArg})
+			if err != nil {
+				return nil, err
+			}
+		}
+		choice.EffortArg = resolved.EffortArg
+	}
+	if _, _, err = r.currentHarnessProfileForModel(ctx, provider, id, mode == marshal.Native && provider == "agy" && !privateAGYEnabled()); err != nil {
 		if IsSignInFailure(err.Error()) || r.ProviderCheckSnapshot(provider).Auth.Status == AuthStatusNotSignedIn {
 			return nil, fmt.Errorf("worker %s is signed out: %s, then send the goal again, or run %s", provider, goalWorkerSignin(provider), retry)
 		}
 		return nil, fmt.Errorf("worker %s could not be checked: %w. After fixing the reported cause, send the goal again, or run %s", provider, err, retry)
 	}
+	if explicit == "" {
+		choice.Model = ""
+	}
+	choice.ModelArg = id
 	return choice, nil
 }
 

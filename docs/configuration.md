@@ -68,7 +68,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | Setting | Choices or units | Default | Applies | Notes |
 |---|---|---|---|---|
 | `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
-| `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks an enabled provider with room. OpenCode uses free Zen models. Antigravity can use its Gemini or Claude models. |
+| `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks a strong model on an enabled, signed-in provider with room. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal` | next run | Approved and running settings keep their snapshot. |
 | `control` | free, strict | `free` | next run | Approved and running settings keep their snapshot. |
@@ -115,7 +115,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | Setting | Choices or units | Default | Applies | Notes |
 |---|---|---|---|---|
 | `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
-| `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks an enabled provider with room. OpenCode uses free Zen models. Antigravity can use its Gemini or Claude models. |
+| `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks a strong model on an enabled, signed-in provider with room. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal-then-user` | next run | Approved and running settings keep their snapshot. |
 | `control` | free, strict | `free` | next run | Approved and running settings keep their snapshot. |
@@ -128,7 +128,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `codex-enabled` | on, off | `on` | next admission | Controls worker and hand-in review eligibility for this provider. Changes apply when new work starts. |
 | `claude-enabled` | on, off | `on` | next admission | Controls worker and hand-in review eligibility for this provider. Changes apply when new work starts. |
 | `agy-enabled` | on, off | `on` | next admission | Controls worker and hand-in review eligibility for this provider. Changes apply when new work starts. |
-| `opencode-enabled` | on, off | `on` | next hand-in review | Allow OpenCode hand-in reviews on free Zen models in this edition. |
+| `opencode-enabled` | on, off | `on` | next hand-in review | Allow OpenCode hand-in reviews in this edition. |
 | `marshal-model` | text | `provider default` | next Marshal chat start | The model the Marshal chat (the planner) is started with, for the provider that is the Marshal; not the workers' model. Set it on the Board (/marshal settings marshal-model <value>, or m), where it is checked against what that provider offers; default returns to the provider's own. A running chat keeps what it started with. |
 | `marshal-effort` | text | `provider default` | next Marshal chat start | The effort the Marshal chat (the planner) is started with, for the provider that is the Marshal; not the workers' effort. Set it on the Board (/marshal settings marshal-effort <value>, or m), where it is checked against what that provider offers; default returns to the provider's own. A running chat keeps what it started with. |
 | `codex-limit` | workers | `4` | this build | Locked: not configurable in this edition. Fixed worker limit. |
@@ -263,12 +263,20 @@ marshal --json memory list
 In Web Board **Settings → Review and checks → Review provider**, choose
 `any`, `codex`, `claude`, `opencode`, or `agy`. In the terminal, use
 `/marshal settings review-provider <any|codex|claude|opencode|agy>`.
-The default, `any`, chooses an enabled, available provider with room. A pinned
+The default, `any`, chooses a strong model on an enabled, signed-in provider with room. A pinned
 provider is required for both review turns when cross-review is enabled, with
 a fresh session for each turn. If that provider is unavailable, the review
 needs it to recover or an owner setting change. Provider switches apply to
-new turns in an open run. OpenCode reviews use free Zen models and
-Antigravity reviews can use its Gemini or Claude models.
+new turns in an open run.
+
+Marshal requires a strong model whenever it automatically chooses a primary
+reviewer, independent reviewer, final checker, builder, planner or architecture
+model. Free, Flash, Mini, Lite, Nano and similar tiers are available for advice.
+If Marshal finds no eligible model, it waits for the owner. Both Boards show
+the role and rejection reasons, which also appear in `task_get` when the wait
+belongs to a task or its run. An explicit owner choice of a specific model is
+kept with a warning if the model is weak. A provider pin by itself still
+requires an eligible model.
 
 You can request reviews of several Manual tasks on the same run. Marshal
 starts them up to the run's effective concurrency limit and queues the rest.

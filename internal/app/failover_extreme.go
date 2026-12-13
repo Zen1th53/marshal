@@ -150,7 +150,7 @@ func (s *MarshalService) selectFailoverWorker(ctx context.Context, currentWorker
 
 // selectFailoverWorkerFor judges each candidate on the limits of the model
 // it would run.
-func (s *MarshalService) selectFailoverWorkerFor(ctx context.Context, currentWorker string, mode marshal.WorkerMode, drivers map[string]driver.Driver, order []string, modelFor func(context.Context, string, time.Time) string) (string, error) {
+func (s *MarshalService) selectFailoverWorkerFor(ctx context.Context, currentWorker string, mode marshal.WorkerMode, drivers map[string]driver.Driver, order []string, modelFor func(context.Context, string, time.Time) string, modelAdmitted ...func(string) bool) (string, error) {
 	if len(order) == 0 {
 		return "", fmt.Errorf("empty failover order")
 	}
@@ -192,6 +192,9 @@ func (s *MarshalService) selectFailoverWorkerFor(ctx context.Context, currentWor
 		// A provider the limits reader reports known-empty is cooling;
 		// with per-model limits, only the model it would run counts.
 		candModel := usedModel(cand, modelFor(ctx, cand, now))
+		if len(modelAdmitted) > 0 && !modelAdmitted[0](cand) {
+			continue
+		}
 		if s.markKnownEmptyFor(cand, candModel, now) {
 			if until := modelOutUntil(cand, candModel); now.Before(until) && (earliest.IsZero() || until.Before(earliest)) {
 				earliest, earliestReason = until, "no limit left for "+candModel
@@ -524,7 +527,9 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 		candidate := *t
 		candidate.Worker = worker
 		admission := s.dispatchModel(ctx, *run, candidate, policy, now)
-		admission.model = usedModel(worker, admission.model)
+		if s.runtime != nil && candidate.ImportedResult == nil && policy.ProviderEnabled(worker) {
+			admission.model, admission.modelErr = s.workerRoleModel(ctx, *run, candidate, policy, admission)
+		}
 		models[worker] = admission
 		return admission.model
 	}
@@ -533,6 +538,9 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 	// task, or the build is refused with the reason and the choices and the
 	// run is left as it is.
 	if ownerChoseWorker(*t) {
+		if refusal := models[t.Worker].modelErr; refusal != nil {
+			return providerDispatch{}, refusal
+		}
 		err := s.ownerWorkerRefusal(ctx, *t, taskModel, policy, now)
 		if err != nil && (s.markKnownEmptyFor(t.Worker, taskModel, now) || s.providerCoolingFor(t.Worker, taskModel, now)) {
 			err = errors.Join(errSafetyProviderLimit, err)
@@ -545,15 +553,31 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 	modelOut := !disabled && s.markKnownEmptyFor(t.Worker, taskModel, now)
 	left, known := s.routingQuota(t.Worker, taskModel)
 	low := known && left > 0 && !HasDispatchRoom(t.Worker, left)
-	if !disabled && !modelOut && !low && !s.providerCoolingFor(t.Worker, taskModel, now) {
+	if !disabled && models[t.Worker].modelErr == nil && !modelOut && !low && !s.providerCoolingFor(t.Worker, taskModel, now) {
 		return models[t.Worker], nil
 	}
 	drivers := s.Drivers
 	if t.Mode == marshal.Governed && s.GovernedDrivers != nil {
 		drivers = s.GovernedDrivers
 	}
-	next, err := s.selectFailoverWorkerFor(ctx, t.Worker, t.Mode, drivers, GetEffectiveFailoverOrder(policy), modelFor)
+	next, err := s.selectFailoverWorkerFor(ctx, t.Worker, t.Mode, drivers, GetEffectiveFailoverOrder(policy), modelFor, func(worker string) bool {
+		return models[worker].modelErr == nil
+	})
 	if err != nil {
+		var rejected []string
+		for _, worker := range GetEffectiveFailoverOrder(policy) {
+			if refusal := models[worker].modelErr; refusal != nil {
+				var noModel *roleModelError
+				if errors.As(refusal, &noModel) {
+					rejected = append(rejected, noModel.detail)
+				} else {
+					rejected = append(rejected, reviewErrorText(refusal))
+				}
+			}
+		}
+		if len(rejected) > 0 && !disabled && !modelOut && !low && !s.providerCoolingFor(t.Worker, taskModel, now) {
+			return providerDispatch{}, &roleModelError{role: "builder", detail: strings.Join(rejected, "; ")}
+		}
 		if disabled {
 			err = &ProviderDisabledError{Provider: t.Worker, Cause: err}
 		} else if modelOut {

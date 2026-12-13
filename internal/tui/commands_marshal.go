@@ -1285,7 +1285,7 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 
 func (w *Workspace) marshalServiceForProvider(provider string) (*app.MarshalService, error) {
 	m := w.marshalSession()
-	service, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: provider, Approver: m.approver, SessionID: w.sessionID, TurnModel: w.marshalTurnModel})
+	service, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: provider, Approver: m.approver, SessionID: w.sessionID, TurnModel: w.ownerMarshalModel})
 	if err != nil {
 		return nil, err
 	}

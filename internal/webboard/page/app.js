@@ -512,7 +512,7 @@
       setText("card-title", p.title);
       $("card-self").hidden = true;
       var cause = p.kind === "lane_admission" ? p.cause : pauseText(p.cause);
-      setText("card-summary", [cause, p.resets].filter(Boolean).join(" · "));
+      setText("card-summary", [modelChoiceNotice(cause), p.resets].filter(Boolean).join(" · "));
       var recovery = pauseText(p.will).split("\n")[0];
       setText("card-will", /^[a-z]/.test(recovery) ? recovery.charAt(0).toUpperCase() + recovery.slice(1) : recovery);
       setText("card-changed", "");
@@ -927,6 +927,9 @@
       }
     }
   }
+  function modelChoiceNotice(reason) {
+    return reason.indexOf("No strong model for ") >= 0 ? "Model choice · " + reason : reason;
+  }
   function renderReviewWaits(f) {
     var tasks = f.tasks.filter(function (t) { return t.reviewWait || t.reviewQueued; });
     var setting = settingCapability(f, "review-provider");
@@ -940,7 +943,7 @@
     tasks.forEach(function (t) {
       if (t.reviewQueued) box.appendChild(el("p", "", t.id + " · queued for a review slot"));
       if (!t.reviewWait) return;
-      box.appendChild(el("p", "", t.id + " " + t.reviewWait.description));
+      box.appendChild(el("p", "", t.id + " " + modelChoiceNotice(t.reviewWait.description)));
       if (t.reviewWait.historical) return;
       var actions = el("div", "acts");
       renderReviewWaitActions(f, t, actions);
@@ -3241,7 +3244,7 @@
   }
   var SETTING_META = {
     "review-provider": { g: "review", label: "Review provider", help: "Which provider reviews task hand-ins. Changes apply to the next review.",
-      opts: { any: ["Any provider", "Use an enabled provider with room."], codex: ["Codex"], claude: ["Claude"], opencode: ["OpenCode", "Use free Zen models."], agy: ["Antigravity (agy)", "Use Gemini models."] } },
+      opts: { any: ["Any provider", "Use a strong model on an enabled, signed-in provider with room."], codex: ["Codex"], claude: ["Claude"], opencode: ["OpenCode", "Use a strong model offered by the connected provider."], agy: ["Antigravity (agy)", "Use a strong Gemini or Claude model."] } },
     "work-mode": { g: "mode", label: "Work mode", help: "Who moves a goal from stage to stage. It changes only between goals.",
       opts: { auto: ["Auto", "Marshal follows the pipeline by itself."], manual: ["Manual", "Each stage waits for your command."] } },
     "control": { g: "mode", label: "Control", help: "How Marshal controls the work of a run.", opts: { free: ["Free"], strict: ["Strict"] } },

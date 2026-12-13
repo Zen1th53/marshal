@@ -189,8 +189,19 @@ func (r *Runtime) independentVerifierChoice(run marshal.Run) (provider string, w
 // unless final-provider names one of them: the owner's explicit choice is
 // honoured and tried again.
 func (r *Runtime) independentVerifierChoiceExcluding(run marshal.Run, unusable func(string) (string, bool)) (provider string, workerProvider bool, err error) {
+	s := r.Marshal()
+	if s == nil {
+		return "", false, errIndependentVerifierUnavailable
+	}
+	provider, _, workerProvider, err = s.independentVerifierModel(context.Background(), run, unusable)
+	return
+}
+
+func (s *MarshalService) independentVerifierModel(ctx context.Context, run marshal.Run, unusable func(string) (string, bool)) (string, string, bool, error) {
+	r := s.runtime
 	installed := installedMarshalProviders()
 	var workers, available, excluded []string
+	models := map[string]string{}
 	for _, task := range run.Tasks {
 		workers = append(workers, task.Worker)
 	}
@@ -209,6 +220,19 @@ func (r *Runtime) independentVerifierChoiceExcluding(run marshal.Run, unusable f
 			}
 		}
 		reasons := marshal.FinalCheckerGaps(candidate, slices.Contains(installed, candidate), !run.Settings.ProviderEnabled(candidate), unavailable, run.EffectiveReviewPolicy())
+		if len(reasons) == 0 {
+			explicit := s.knowledgeRoleCLI(candidate, s.Repository).ownerTurnModel(ctx)
+			id, err := s.selectRoleModel(ctx, run.Settings, "final checker", candidate, explicit, "", nil)
+			var noModel *roleModelError
+			switch {
+			case errors.As(err, &noModel):
+				reasons = append(reasons, noModel.detail)
+			case err != nil:
+				reasons = append(reasons, reviewErrorText(err))
+			default:
+				models[candidate] = id
+			}
+		}
 		if len(reasons) != 0 {
 			excluded = append(excluded, candidate+": "+strings.Join(reasons, ", "))
 		} else {
@@ -216,14 +240,14 @@ func (r *Runtime) independentVerifierChoiceExcluding(run marshal.Run, unusable f
 		}
 	}
 	if len(available) == 0 {
-		return "", false, fmt.Errorf("%w; no configured provider is installed, MCP-capable, not limited and supports native model identity; excluded providers: %s", errIndependentVerifierUnavailable, strings.Join(excluded, "; "))
+		return "", "", false, errors.Join(errIndependentVerifierUnavailable, &roleModelError{role: "final checker", detail: strings.Join(excluded, "; ")})
 	}
 	for _, candidate := range available {
 		if !sameProviderAsWorker(candidate, workers...) {
-			return candidate, false, nil
+			return candidate, models[candidate], false, nil
 		}
 	}
-	return available[0], true, nil
+	return available[0], models[available[0]], true, nil
 }
 
 // reviewSettings fails closed when project settings cannot be read.
@@ -321,10 +345,16 @@ func (r *Runtime) reviewProviderFault(provider string, err error) (string, bool)
 // is a pin. Automatic runs can move to another eligible provider after a
 // provider-side error. A requested review leaves that choice to the owner.
 func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, preferredOther string, task marshal.Task, handin marshal.HandIn, turn func(provider string) (marshal.Review, error)) (marshal.Review, string, error) {
+	return r.routeHandInReview(ctx, s, preferredOther, "reviewer", task, handin, nil, func(provider, _ string) (marshal.Review, error) {
+		return turn(provider)
+	})
+}
+
+func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, preferredOther, role string, task marshal.Task, handin marshal.HandIn, selectModel func(context.Context, marshal.Settings, string) (string, error), turn func(string, string) (marshal.Review, error)) (marshal.Review, string, error) {
 	var tried []string
 	var lastErr error
 	var failedProvider, failureReason string
-	worker := normalizeProvider(handin.Provider)
+	worker := marshal.WorkerProviderID(firstNonEmpty(handin.Provider, firstNonEmpty(handin.Worker, task.Worker)))
 	for {
 		settings, err := s.reviewSettings(ctx)
 		if err != nil {
@@ -332,22 +362,47 @@ func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, pr
 		}
 		pin := settings.EffectiveReviewProvider()
 		var eligible []string
+		models := map[string]string{}
 		var blocked *reviewStartError
 		var reasons []string
+		if selectModel != nil && lastErr != nil {
+			reasons = append(reasons, failedProvider+": "+reviewErrorText(lastErr))
+		}
 		for _, provider := range handInReviewProviders {
-			if pin != "any" && pin != provider || slices.Contains(tried, provider) || lastErr != nil && provider == worker {
+			if pin != "any" && pin != provider || slices.Contains(tried, provider) {
 				continue
 			}
 			if refusal := r.reviewAdmission(settings, provider, ""); refusal == nil {
+				if selectModel != nil {
+					id, err := selectModel(ctx, settings, provider)
+					if err != nil {
+						var noModel *roleModelError
+						if errors.As(err, &noModel) {
+							reasons = append(reasons, noModel.detail)
+						} else {
+							reasons = append(reasons, provider+": "+reviewErrorText(err))
+						}
+						continue
+					}
+					models[provider] = id
+				}
 				eligible = append(eligible, provider)
 			} else if pin == provider {
 				blocked = refusal
-			} else if requestedReview(ctx) && settings.ProviderEnabled(provider) {
+				reasons = append(reasons, refusal.Error())
+			} else if selectModel != nil || requestedReview(ctx) && settings.ProviderEnabled(provider) {
 				blocked = refusal
 				reasons = append(reasons, refusal.Error())
 			}
 		}
 		if len(eligible) == 0 {
+			if selectModel != nil && len(reasons) > 0 {
+				cause := &roleModelError{role: role, detail: strings.Join(reasons, "; "), taskID: task.PlanTaskID}
+				if requestedReview(ctx) {
+					return marshal.Review{}, pin, reviewUnavailable(pin, cause.Error(), time.Time{}, cause)
+				}
+				return marshal.Review{}, pin, cause
+			}
 			if lastErr != nil {
 				return marshal.Review{}, failedProvider, fmt.Errorf("%w; no other reviewer provider is eligible for task %s", lastErr, task.PlanTaskID)
 			}
@@ -374,7 +429,7 @@ func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, pr
 				}
 			}
 		}
-		review, err := turn(provider)
+		review, err := turn(provider, models[provider])
 		if err == nil {
 			if r != nil {
 				r.noteProviderSessionSucceeded(provider)

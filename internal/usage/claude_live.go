@@ -15,6 +15,7 @@ import (
 	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
 const claudeUsageURL = "https://api.anthropic.com/api/oauth/usage"
@@ -40,7 +41,7 @@ func ReadClaudeLive(ctx context.Context, now time.Time, file, events string) Quo
 		var err error
 		token, err = claudeAccessToken(now, dir, runtime.GOOS, func(service string) ([]byte, error) {
 			cmd := exec.CommandContext(ctx, "/usr/bin/security", "find-generic-password", "-s", service, "-w")
-			cmd.Env = os.Environ()
+			cmd.Env = workerenv.ChildEnv(os.Environ()).Set
 			cmd.WaitDelay = time.Second
 			return cmd.Output()
 		})
