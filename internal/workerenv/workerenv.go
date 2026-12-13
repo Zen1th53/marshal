@@ -150,7 +150,7 @@ func ChildEnv(entries []string) Environment {
 
 // FromProcess snapshots named variables before applying launch overrides.
 func FromProcess(getenv func(string) string, keys, overrides []string) Environment {
-	entries := make([]string, 0, len(keys)+len(overrides))
+	entries := make([]string, 0, len(keys))
 	for _, key := range keys {
 		entries = append(entries, key+"="+getenv(key))
 	}

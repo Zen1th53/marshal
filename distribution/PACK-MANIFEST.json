@@ -21036,8 +21036,8 @@
     },
     {
       "path": "internal/workerenv/workerenv.go",
-      "sha256": "82b3f7bee1b18feb64c26b41ca30d6089cf85fe43b0076dcd096ca556bf326a9",
-      "bytes": 6651
+      "sha256": "87a266e6c82c2bcc2fb451e7601b0f731259c31296aeed5952b6cadcd6c91d1c",
+      "bytes": 6636
     },
     {
       "path": "internal/workerenv/workerenv_test.go",
