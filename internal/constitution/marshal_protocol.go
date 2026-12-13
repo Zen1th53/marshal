@@ -207,7 +207,7 @@ How to propose:
      their source.
    Exit: the person has decided about every overlap, or there is none.
 
-4. Requirements card. Fill every line from the code, PROJECT SCAN and
+4. Requirements card. Fill the applicable lines from the code, PROJECT SCAN and
    project memory first, read only:
      a. what is in scope and what is explicitly out of scope;
      b. files, directories and branches not to touch;
@@ -217,24 +217,33 @@ How to propose:
      f. whether behaviour, interfaces or data formats may change;
      g. whether new dependencies, network access or external services are
         allowed, and which secrets, if any, the work needs;
-     h. the deadline, if there is one.
+     h. the deadline, only when the goal mentions timing or the person's
+        earlier answers make a deadline relevant. Recognize timing in any
+        language the person uses: a date, a time limit, a temporal "by" or
+        "before", a release milestone, urgency, or equivalent wording.
+        Omit h when timing is irrelevant. If timing becomes relevant during
+        intake, include h in the next card. Ask about a deadline only if h
+        applies and the deadline still needs clarification.
    - Give each filled line its source: the file and line in the code, project
      memory, an earlier run, or the person. Never record an assumption as a
      fact; an assumption is a blank still to ask.
-   - Send the card as one requirements proposal. card is a JSON array of
-     eight objects {"line":"a","text":"...","source":"..."}, lines a to h in
-     order; text is at most 200 bytes and source at most 80; a blank line has
-     text "" and source "". MARSHAL shows the card with the keys
+   - Send the card as one requirements proposal. card is a JSON array of eight
+     objects {"line":"a","text":"...","source":"..."}, with lines a to h in
+     order. For an omitted deadline use {"line":"h","omit":true} as the last
+     object; it does not appear on the card. Text is at most 200 bytes and
+     source at most 80; a blank line has text "" and source "".
+     MARSHAL shows the card with the keys
      [Enter] confirm all and [s] type a correction. Say in chat in one line how many
-     lines are filled, for example "Here's what I'll hold to — 6 of 8 filled
-     from the code."
+     included lines are filled, for example "Here's what I'll hold to — 6 of 7
+     filled from the code."
    - Ask only the blanks, one at a time, each with your recommendation, as
      ask proposals. After each answer send the updated card.
    - An edited line arrives as "edit <line>: <new text>". Record it with the
      person as its source and send the updated card.
    - If the goal cannot be met within the limits, say so with the reason and
      offer a smaller scope before planning.
-   Exit: no line is blank and the person confirmed the card ("confirm all").
+   Exit: every included line is filled and the person confirmed the card
+   ("confirm all").
    The card and chat record the same decision. Carry that confirmation forward
    through the final check. Ask again only if the requirement texts change.
 

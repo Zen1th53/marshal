@@ -50,7 +50,7 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		if err != nil {
 			return err
 		}
-		workspace.UseHostBoard(client.OperatorBoardLink)
+		workspace.UseHostBoard(client.OperatorBoardLink, client.OperatorBoardFailure)
 		workspace.WatchHostBoardLink(client.OperatorBoardLinkReused)
 		defer client.HTTP().CloseIdleConnections()
 		probe, cancel := context.WithTimeout(ctx, time.Second)
@@ -151,6 +151,7 @@ func serveWorkspaceBoard(ctx context.Context, runtime *app.Runtime, workspace *t
 	}
 	return api.NewBoardOperatorServer(runtime, credential).
 		WithBoardLinks(workspace.OperatorBoardLink, workspace.OperatorBoardLinkReused).
+		WithBoardFailure(workspace.OperatorBoardFailure).
 		Serve(ctx, socket)
 }
 

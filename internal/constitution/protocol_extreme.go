@@ -154,8 +154,8 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 `
 
 // MarshalProtocolDigest pins the default edition's base protocol.
-const MarshalProtocolDigest = "sha256:b826952cba7ffafde5881ea8682e8fd590da3fe17f548dd60b59c7891f5c2911"
-const ExtremeProtocolDigest = "sha256:b75b0b208857d25d7322f7007be0aefb4eb88cdcf5179b8960293bfbd9d2f009"
+const MarshalProtocolDigest = "sha256:9e5770008eaed519d18916fbe1ea0b012acc038ad57f79e21fad5f6a63d14851"
+const ExtremeProtocolDigest = "sha256:6a39ab2a7ddfca6d5ac4cba6346627bc5ec93dfa6475695ceb4640a76d0b119d"
 
 // The shipped edition applies validated Marshal proposals through runtime authority.
 // Its edition-specific rules still identify decisions reserved for the owner.
@@ -243,6 +243,8 @@ Use marshal_proposal_submit for these owner requests:
   Earlier hand-ins stay available.
 - A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|drop|edit|stop|check|close","task_id":"...","value":"..."}.
   task_id names the task for build, review, return, accept-unreviewed, merge and drop.
+  Use stage merge only when the owner's current message explicitly orders a merge and names that task, as in
+  "merge order-12". If the owner needs to give the order, name the command in chat. Report any merge warning and result.
   When he asks to drop, cancel, withdraw or remove a task, use stage drop with its task_id: it ends the task in any
   state but merged, keeps its work on its branch, and the task no longer blocks merges or delivery.
   When he asks to stop a task's running build, use stage stop with its task_id to record the owner's chat order.
@@ -284,4 +286,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:3e0424ad6ae1bd69f1ef86579233dfad87aa883243326f04b6982672616147c9"
+const manualPlanningProtocolDigest = "sha256:bf241a7f8d1c8695165b2ae4e71046f0bd454c901c82d7987251be3a971e6bb5"

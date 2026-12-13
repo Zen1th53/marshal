@@ -772,6 +772,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	answer, answerIsError := w.answer, w.answerIsError
 	failure := w.commandFailure.text
 	seq := w.outputSeq.Load()
+	if seq == w.commandFailureAck {
+		answer = ""
+	}
 	w.mu.RUnlock()
 	overlayAnswer := boardAnswerOverlayText(answer, answerIsError)
 	if overlayAnswer != "" && seq != ui.ackSeq && answerTaskDropped(overlayAnswer, b) {

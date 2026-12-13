@@ -13,8 +13,32 @@ import (
 type HostBoard interface {
 	Link() (string, error)
 	LinkReused() bool
+	CommandFailure(*CommandFailureUpdate) CommandFailureState
 	Done() <-chan struct{}
 	Close()
+}
+
+// CommandFailureState is the host's current Board status. A cleared status
+// retains its sequence so clients can recognize delayed reports.
+type CommandFailureState struct {
+	Sequence uint64
+	Text     string
+	Receipt  CommandFailureReceipt
+}
+
+// CommandFailureReceipt identifies the acknowledged terminal update and, for
+// a report, the sequence originally assigned to it by the host.
+type CommandFailureReceipt struct {
+	UpdateNumber   uint64
+	ReportSequence uint64
+}
+
+// CommandFailureUpdate reports a reason or dismisses one observed sequence.
+type CommandFailureUpdate struct {
+	Text            string
+	DismissSequence uint64
+	TerminalID      string
+	UpdateNumber    uint64
 }
 
 // HostAdapters supply presentation and socket adapters without giving them

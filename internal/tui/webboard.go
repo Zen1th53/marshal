@@ -50,16 +50,19 @@ type webBoardState struct {
 	opened bool
 }
 
-// UseHostBoard selects link retrieval from the lifecycle owner before the terminal
-// starts. Closing this workspace leaves the owner’s Board running.
-func (w *Workspace) UseHostBoard(link func(context.Context) (string, error)) {
+// UseHostBoard selects the lifecycle owner's Board before the terminal starts.
+// The optional status exchange follows that Board's refusals without using a link.
+func (w *Workspace) UseHostBoard(link func(context.Context) (string, error), failure ...hostFailureExchange) {
 	s := w.webBoard()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if link == nil || s.server != nil || s.remote != nil || s.closed {
+	if link == nil || len(failure) > 1 || s.server != nil || s.remote != nil || s.closed {
 		panic("host Board must be selected once before startup")
 	}
 	s.remote = link
+	if len(failure) == 1 && failure[0] != nil {
+		w.watchHostBoardFailure(failure[0])
+	}
 }
 
 // WatchHostBoardLink follows the host's replay notice off the paint loop.
@@ -349,7 +352,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	srv.ConfigureActionFailure(w.recordBoardCommandFailure)
+	srv.ConfigureActionFailure(w.OperatorBoardFailure)
 	srv.ConfigureDetails(w.webDetailsSource())
 	// The Team page asks for an explicit limits read when it opens and on
 	// Refresh limits; the polling service runs it off this request.

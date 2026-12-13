@@ -146,6 +146,17 @@ func (c *Client) OperatorBoardLinkReused(ctx context.Context) (bool, error) {
 	return value.LinkReused, err
 }
 
+// OperatorBoardFailure reads or updates the host's transient Board status.
+func (c *Client) OperatorBoardFailure(ctx context.Context, update *app.CommandFailureUpdate) (app.CommandFailureState, error) {
+	var state app.CommandFailureState
+	if update == nil {
+		_, err := c.do(ctx, http.MethodGet, operatorBoardFailurePath, nil, &state)
+		return state, err
+	}
+	_, err := c.do(ctx, http.MethodPost, operatorBoardFailurePath, update, &state)
+	return state, err
+}
+
 // OperatorVersion probes readiness without issuing a browser token or mutating state.
 func (c *Client) OperatorVersion(ctx context.Context) (struct{ Version, ProjectID string }, error) {
 	var value struct{ Version, ProjectID string }

@@ -277,7 +277,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		// the return history that the worker brief will quote.
 		old := handedIn.Tasks[i]
 		attempt := 1 + old.EvidenceAttemptBase + taskReturns(old)
-		review := marshal.Review{Reviewer: rebuildBy, Verdict: marshal.VerdictReturn, Reasons: []string{"the owner ordered another build"}}
+		review := marshal.Review{Reviewer: rebuildBy, Verdict: marshal.VerdictReturn, Reasons: []string{ownerRebuildReason}}
 		if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && s.isPrimaryReview(stored.Value) {
 			review = stored.Value
 		} else if err != nil && !errors.Is(err, model.ErrNotFound) {
@@ -1207,9 +1207,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		t.EvidenceAttemptBase++
 		reviewUnlessPaused(&run)
 		op.Event.Type = events.EventTypeMarshalTaskReturned
-		op.Event.Data["reason"] = partialFailure.Error()
-		op.Event.Data["return_attempt"] = fmt.Sprint(attempt)
-		op.Event.Data["return_reasons"] = []string{partialFailure.Error()}
+		setReviewReturn(op.Event.Data, dispatch.TaskID, attempt, "Marshal", []string{partialFailure.Error()}, false)
 		op.Event.Data["counted"] = false
 		if standaloneManualRun(run) {
 			op.Event.Data[ManualBuildFailureKey] = manualBuildFailureReason(handin, partialFailure.Error())
@@ -1557,6 +1555,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		if result == marshal.VerdictAccept && crossReviewRequired && !crossReviewAccepted {
 			result = marshal.VerdictReturn
 		}
+		decider, reasons := decidingReviewReasons(proposal)
 		proposal.Verdict = result
 		if out := advisoryReview(ctx); out != nil {
 			*out = proposal
@@ -1565,14 +1564,8 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 			return "", err
 		}
 		if result != marshal.VerdictAccept {
-			if _, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); errors.Is(err, model.ErrNotFound) {
-				if _, err = s.Store.SetMarshalReview(ctx, runID, taskID, attempt, proposal); err != nil {
-					return "", err
-				}
-			} else if err != nil {
-				return "", err
-			}
-			return result, nil
+			setReviewReturn(eventData, taskID, attempt, decider, reviewReturnReasons(reasons), true)
+			return result, s.saveManualReviewReturn(ctx, runID, run, rev, taskID, attempt, proposal, eventData)
 		}
 	} else {
 		met, total, failing := marshal.CriteriaMet(*t, h)
@@ -1761,9 +1754,6 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 	t := &run.Tasks[index]
 	attempt := 1 + t.EvidenceAttemptBase
 	attempt += taskReturns(*t)
-	if len(review.Reasons) == 0 {
-		review.Reasons = []string{"the review did not accept the hand-in"}
-	}
 	if t.ResultCommit != "" {
 		// The returned result stays pinned for the attempt that carries it
 		// forward, and for recovery if that attempt is refused.
@@ -1780,6 +1770,26 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 	)
 	ownerRebuild := data["owner_rebuild"] == true
 	returnedBy, _ := data["returned_by"].(string)
+	refusal, _ := data["merge_refused"].(string)
+	reviewer, reasons := decidingReviewReasons(review)
+	switch {
+	case ownerRebuild:
+		reviewer, reasons = returnedBy, []string{ownerRebuildReason}
+	case returnedBy != "":
+		reviewer, reasons = returnedBy, review.Reasons
+	case refusal != "":
+		reviewer, reasons = "Marshal", []string{plainMergeRefusal(refusal)}
+	case review.Verdict == marshal.VerdictAccept && reviewer == review.Reviewer:
+		if reason, _ := data["review_return_reason"].(string); reason != "" {
+			reviewer, reasons = "the completion gate", []string{reason}
+		}
+	}
+	reasons = reviewReturnReasons(reasons)
+	setReviewReturn(data, t.PlanTaskID, attempt, reviewer, reasons, false)
+	if ownerRebuild && review.Reviewer != returnedBy && (review.Verdict != marshal.VerdictAccept || review.Independent != nil && review.Independent.Verdict != marshal.VerdictAccept) {
+		// The next worker still gets any review advice from the prior hand-in.
+		data["return_reasons"] = append(slices.Clone(reasons), manualAdviceReasons(review)...)
+	}
 	if returnedBy != "" {
 		t.OwnerRebuildPending = true
 	}
@@ -1810,16 +1820,16 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 	if !ownerRebuild {
 		pauseReturnedProcess05Task(&run, *t)
 		// A stop after returns by the architecture check names that cause.
-		explainArchitectureReturnPause(&run, *t, review.Reasons)
+		explainArchitectureReturnPause(&run, *t, reasons)
 	}
 	if review.Verdict == "" {
 		review.Verdict = marshal.VerdictReturn
 	}
-	if _, err := s.Store.GetMarshalReview(ctx, runID, t.PlanTaskID, attempt); errors.Is(err, model.ErrNotFound) {
-		if _, err = s.Store.SetMarshalReview(ctx, runID, t.PlanTaskID, attempt, review); err != nil {
-			return "", err
-		}
-	} else if err != nil {
+	if len(review.Reasons) == 0 {
+		review.Reasons = reasons
+	}
+	firstReview, err := s.unrecordedReview(ctx, runID, t.PlanTaskID, attempt, review)
+	if err != nil {
 		return "", err
 	}
 	kind := events.EventTypeMarshalTaskReturned
@@ -1828,41 +1838,17 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 	} else if result == marshal.VerdictEscalate {
 		kind = events.EventTypeMarshalEscalated
 	}
-	data["reason"] = strings.Join(review.Reasons, "; ")
-	data["return_attempt"] = fmt.Sprint(attempt)
-	reasons := append([]string(nil), review.Reasons...)
-	if review.Independent != nil {
-		reasons = append(reasons, review.Independent.Reasons...)
-	}
-	data["return_reasons"] = reasons
-	refusal, _ := data["merge_refused"].(string)
 	if refusal != "" {
 		next := mergeRebuildRoute(run, *t)
 		data[mergeRefusalNoticeKey] = mergeRefusalNotice(t.PlanTaskID, refusal, next)
 		data[mergeRefusalRouteKey] = next
 	}
-	if refusal != "" || ownerRebuild || data["returned_by"] != nil && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
-		event, err := s.decisionEvent(runID, t.PlanTaskID, kind, data)
-		if err != nil {
-			return "", err
-		}
-		if err := s.saveWithDecision(ctx, runID, run, revision, &event); err != nil {
-			return "", err
-		}
-	} else {
-		if err := s.record(ctx, runID, t.PlanTaskID, kind, data); err != nil {
-			return result, err
-		}
-		if err := s.save(ctx, runID, run, revision); err != nil {
-			return "", err
-		}
+	event, err := s.decisionEvent(runID, t.PlanTaskID, kind, data)
+	if err != nil {
+		return "", err
 	}
-	if refusal == "" {
-		reason := strings.Join(review.Reasons, "; ")
-		if d := t.ReviewDisagreement; d != nil && d.Attempt == attempt {
-			reason = reviewDisagreementSummary(*d)
-		}
-		s.announceTask(ctx, runID, t.PlanTaskID, attempt, TaskNoticeReviewReturned, fmt.Sprint(revision), "Task "+t.PlanTaskID+" was returned: "+reason, "")
+	if err := s.saveCommandResult(ctx, runID, run, revision, &event, nil, attempt, firstReview); err != nil {
+		return "", err
 	}
 	if ownerRebuild {
 		return result, s.recordMarshalCharge(ctx, runID, t.PlanTaskID, "return", zeroMarshalCharge())

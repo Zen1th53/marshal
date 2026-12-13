@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -26,32 +27,81 @@ func (w *Workspace) setCommandFailureLocked(text string) {
 	text = strings.TrimSpace(ownerWords(text))
 	w.commandFailure.sequence++
 	w.commandFailure.text = firstNonEmpty(text, "The Board could not complete the command.")
+	if w.hostFailure != nil {
+		w.hostFailure.enqueue(app.CommandFailureUpdate{Text: w.commandFailure.text})
+	}
 }
 
 func (w *Workspace) recordBoardCommandFailure(reason string) uint64 {
-	w.mu.Lock()
-	w.setCommandFailureLocked(reason)
-	failure := w.commandFailure
-	w.state.LastOutput = activityTail(strings.TrimSpace(w.state.LastOutput + "\n" + failure.text))
-	w.mu.Unlock()
-	w.addNote(failure.text, true)
-	w.requestRepaint()
-	return failure.sequence
+	return w.OperatorBoardFailure(&app.CommandFailureUpdate{Text: firstNonEmpty(reason, "The Board could not complete the command.")}).Sequence
 }
 
-// clearCommandFailure acknowledges the status and its associated answer.
-// Only the input loop calls this.
+// clearCommandFailure acknowledges the status from the terminal input loop.
 func (w *Workspace) clearCommandFailure() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.commandFailure.text == "" {
 		return false
 	}
+	if host := w.hostFailure; host != nil {
+		seq := w.commandFailure.sequence
+		if len(host.pending) > 0 {
+			// A preceding local report is still waiting for its host sequence.
+			seq = 0
+		}
+		host.enqueue(app.CommandFailureUpdate{DismissSequence: seq})
+	}
+	w.ackCommandFailureLocked()
+	return true
+}
+
+func (w *Workspace) ackCommandFailureLocked() {
 	w.commandFailure.text = ""
 	if w.answerIsError || w.lastRefusal != nil {
-		w.boardUI.ack, w.boardUI.ackSeq, w.boardUI.answerScroll = w.answer, w.outputSeq.Load(), 0
+		w.commandFailureAck = w.outputSeq.Load()
 	}
-	return true
+}
+
+// OperatorBoardFailure is used by the local owner transport and browser
+// dismissal. Both compare against the status the owner saw.
+func (w *Workspace) OperatorBoardFailure(update *app.CommandFailureUpdate) app.CommandFailureState {
+	w.mu.Lock()
+	var receipt app.CommandFailureReceipt
+	var report string
+	var changed bool
+	if update != nil {
+		receipt = w.hostFailureReceipts[update.TerminalID]
+		// Apply and remember the update under the same lock. A timed-out
+		// request can arrive again after a dismissal or a newer report.
+		if update.TerminalID == "" || update.UpdateNumber > receipt.UpdateNumber {
+			receipt = app.CommandFailureReceipt{UpdateNumber: update.UpdateNumber}
+			if update.Text != "" {
+				w.setCommandFailureLocked(update.Text)
+				report = w.commandFailure.text
+				w.state.LastOutput = activityTail(strings.TrimSpace(w.state.LastOutput + "\n" + report))
+				receipt.ReportSequence = w.commandFailure.sequence
+				changed = true
+			} else if w.commandFailure.text != "" && w.commandFailure.sequence == update.DismissSequence {
+				w.ackCommandFailureLocked()
+				changed = true
+			}
+			if update.TerminalID != "" {
+				if w.hostFailureReceipts == nil {
+					w.hostFailureReceipts = make(map[string]app.CommandFailureReceipt)
+				}
+				w.hostFailureReceipts[update.TerminalID] = receipt
+			}
+		}
+	}
+	f := w.commandFailure
+	w.mu.Unlock()
+	if report != "" {
+		w.addNote(report, true)
+	}
+	if changed {
+		w.requestRepaint()
+	}
+	return app.CommandFailureState{Sequence: f.sequence, Text: f.text, Receipt: receipt}
 }
 
 // The Board's footer has room for one line, so a command answer of several
@@ -69,9 +119,9 @@ func (w *Workspace) clearCommandFailure() bool {
 func (w *Workspace) boardAnswerText() string {
 	w.mu.RLock()
 	out, isError := w.answer, w.answerIsError
+	seq, dismissed := w.outputSeq.Load(), w.commandFailureAck
 	w.mu.RUnlock()
-	seq := w.outputSeq.Load()
-	if seq == w.boardUI.ackSeq {
+	if seq == w.boardUI.ackSeq || seq == dismissed {
 		return ""
 	}
 	return boardAnswerOverlayText(out, isError)

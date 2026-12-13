@@ -149,10 +149,14 @@ func (t *manualTurn) ask() string {
 	if t.buildNote != "" && t.broken == "" {
 		line += "; " + t.buildNote
 	}
-	if t.checkLine != "" && t.broken == "" && t.checkFailed == "" && t.refused == "" && !t.failed && !t.saysBuilt() {
+	ready := t.broken == "" && t.checkFailed == "" && t.refused == "" && !t.failed
+	if ready && t.checkLine != "" && !t.saysBuilt() {
 		// Said right after "is built" when the line says it; after the line
 		// otherwise (accepted, review advice).
 		line += t.checkSuffix()
+	}
+	if ready && t.step == "merge" && t.task != "" {
+		line += " · say “merge " + t.task + "” in chat"
 	}
 	return line
 }

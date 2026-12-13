@@ -86,6 +86,17 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 	if !manual && !drop {
 		return nil, true, proposalAuthRefusal(marshal.ErrManualWorkModeUnavailable, "/marshal")
 	}
+	if payload.Action == "stage" && payload.Stage == "merge" {
+		w.chat.mu.Lock()
+		target, owner := w.chat.turnMergeTarget, w.chat.turnID != "" && w.chat.turnOwner
+		w.chat.mu.Unlock()
+		runID, taskID, bound := strings.Cut(target, "/")
+		if !owner || !bound || (payload.TaskID != taskID && payload.TaskID != target) {
+			return nil, true, proposalAuthRefusal(app.ErrMarshalChatMergeOrder, "/marshal")
+		}
+		payload.TaskID = target
+		ctx = app.WithMarshalChatMergeOrder(ctx, runID, taskID)
+	}
 	if drop && payload.TaskID != "" {
 		runID, taskID, err := w.dropCommandTarget(ctx, payload.TaskID)
 		if err != nil {
@@ -236,9 +247,7 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 		start = func(ctx context.Context) (string, error) {
 			return w.manualPlanningCommand(ctx, manualChatStagePrefix+stage, value, nil)
 		}
-	case "merge":
-		return nil, errors.New("Merge needs your own command. Type merge <task> in chat, use /marshal merge <task> in the terminal, or confirm the merge on Web Work.")
-	case "build", "build.skip-tests", "review", "accept-unreviewed":
+	case "build", "build.skip-tests", "review", "accept-unreviewed", "merge":
 		if taskID == "" {
 			return nil, errors.New("stage " + stage + " needs task_id")
 		}

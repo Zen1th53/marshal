@@ -1198,7 +1198,7 @@ func (w *Workspace) proposalCardAlreadyHandled(p marshalProposal, line string, m
 			return true
 		}
 	case "requirements":
-		if lines, err := parseRequirementsCard(p.card); err == nil {
+		if lines, err := parseRequirementsCard(p.card); err == nil && (reqCard{Lines: lines}).complete() {
 			if w.requirementsConfirmedInStore(reqTexts(lines)) {
 				return true
 			}

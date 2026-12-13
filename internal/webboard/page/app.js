@@ -473,7 +473,7 @@
     var cardID = f.act ? f.act.card : "";
     if (confirmStep && !sameCardBinding(f, confirmStep.binding)) {
       confirmStep = null;
-      feedback("bad", cardChanged);
+      reportCardRefusal("stale-card", cardChanged);
     }
     if (!changed("card", [cardID, !!f.act, d, p, pending, confirmStep, armedSafetyStop, !!editing])) return;
     if ((!d && !p) || (asksOwner(f) && d && d.kind === "architecture")) { card.hidden = true; confirmStep = null; return; }
@@ -548,7 +548,7 @@
         if (confirmStep !== step) return;
         if (step.pauseLabel) return confirmPausedCard(step);
         if (step.choice === "pause/drop-task") {
-          if (!sameCardBinding(frame, step.binding)) { feedback("bad", cardChanged); return; }
+          if (!sameCardBinding(frame, step.binding)) { reportCardRefusal("stale-card", cardChanged); return; }
           return act({ action: "decide", choice: step.choice, value: "", cardRevision: step.binding.card, confirmed: true }, "Drop task");
         }
         var text = step.text ? typed.value.trim() : "";
@@ -623,7 +623,7 @@
 
   function runPausedCard(f, label) {
     if (!sameCardBinding(frame, cardBinding(f))) {
-      feedback("bad", cardChanged);
+      reportCardRefusal("stale-card", cardChanged);
       return;
     }
     var revision = f.paused.kind === "final_check" ? f.paused.binding : f.act.card;
@@ -639,11 +639,11 @@
   function confirmPausedCard(step) {
     confirmStep = null;
     if (!sameCardBinding(frame, step.binding)) {
-      feedback("bad", cardChanged);
+      reportCardRefusal("stale-card", cardChanged);
     } else if (performance.now() >= step.readyAt) {
       return runPausedCard(frame, step.pauseLabel);
     } else {
-      feedback("bad", "Press y, then Enter a moment later.");
+      reportCardRefusal("confirmation-too-soon", "Press y, then Enter a moment later.");
     }
     render(frame);
   }
@@ -657,8 +657,16 @@
     pick.setAttribute("aria-label", "Line to edit");
     text.setAttribute("aria-label", "New text");
     text.maxLength = 200;
-    d.lines.forEach(function (l) { if (!l.key) return; var o = el("option", "", l.key + " · " + (l.label || "")); o.value = l.key; pick.appendChild(o); });
-    pick.onchange = function () { d.lines.forEach(function (l) { if (l.key === pick.value) text.value = l.text === "—" ? "" : l.text; }); };
+    var editableLines = d.lines.filter(function (l) { return !!l.key; });
+    editableLines.forEach(function (l) {
+      var option = el("option", "", l.key + " · " + (l.label || ""));
+      option.value = l.key;
+      pick.appendChild(option);
+    });
+    pick.onchange = function () {
+      var line = editableLines[pick.selectedIndex];
+      text.value = line && line.text !== "—" ? line.text : "";
+    };
     pick.onchange();
     sec.appendChild(pick); sec.appendChild(text);
     prim.hidden = false;
@@ -1118,6 +1126,7 @@
   var eventKinds = {
     merge: ["Merged", "M5 12l4 4 10-10"],
     refused: ["Refused merge", "M12 3l10 18H2zM12 9v5M12 17v1"],
+    review_returned: ["Returned review", "M9 5l-5 5 5 5M4 10h11a5 5 0 0 1 0 10h-2"],
     lane_admission: ["Lane admission", "M12 3l10 18H2zM12 9v5M12 17v1"],
     review: ["Review", "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
     plan: ["Plan", "M4 6h16M4 12h16M4 18h10"],
@@ -1144,7 +1153,7 @@
     li.appendChild(el("time", "", hm(e.at)));
     li.appendChild(kindChip(e.kind, e.tone));
     var raw = e.text || "";
-    var exact = e.kind === "refused" ||
+    var exact = e.kind === "refused" || e.kind === "review_returned" ||
       (e.kind === "error" && raw.startsWith("Why the Marshal didn't start: "));
     var text = exact ? raw : plainText(raw);
     if (e.kind === "lane_admission" && e.detail) {
@@ -4439,14 +4448,27 @@
   // app-server, which runs at most every five minutes per Codex home however
   // often this is pressed. The new figures arrive with a later frame.
   var teamLimitsAsked = false;
-  function refreshLimits(byHand) {
+  function postBoardStatus(body) {
     var headers = auth(); headers["Content-Type"] = "application/json";
-    if (byHand) setText("team-refresh-note", "Asking…");
     return boardFetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
-      body: JSON.stringify({action: "refresh-limits"})}).then(function (r) {
+      body: JSON.stringify(body)});
+  }
+
+  function reportCardRefusal(choice, reason) {
+    return postBoardStatus({action: "report-card-refusal", choice: choice}).then(function (r) {
+      return r.json();
+    }).then(function (res) {
+      feedback("bad", res.commandFailureSequence ? res.text : reason, res.commandFailureSequence);
+    }).catch(function () { feedback("bad", reason); });
+  }
+
+  function refreshLimits(byHand) {
+    if (byHand) setText("team-refresh-note", "Asking…");
+    return postBoardStatus({action: "refresh-limits"}).then(function (r) {
       return r.json().then(function (res) {
-        if (byHand) setText("team-refresh-note", res.text || (r.ok ? "Limits refresh requested." : "The refresh was refused."));
-        if (!r.ok && res.commandFailureSequence) feedback("bad", res.text, res.commandFailureSequence);
+        var text = res.text || (r.ok ? "Limits refresh requested." : "The refresh was refused.");
+        if (byHand) setText("team-refresh-note", text);
+        if (!r.ok) feedback("bad", text, res.commandFailureSequence);
       });
     }).catch(function () { if (byHand) setText("team-refresh-note", "The Board is not answering."); });
   }
@@ -4496,9 +4518,18 @@
     line.hidden = !text;
   }
 
+  var dismissingFailure = 0;
   function dismissCommandFailure() {
-    boardFailureText = requestFailureText = "";
+    requestFailureText = "";
     renderCommandFailure(frame);
+    if (!boardFailureText || dismissingFailure === boardFailureSequence) return;
+    var sequence = boardFailureSequence;
+    dismissingFailure = sequence;
+    postBoardStatus({action: "dismiss-command-failure", commandFailureSequence: sequence}).then(function (r) {
+      if (r.ok) return refresh();
+    }).catch(function () {}).finally(function () {
+      if (dismissingFailure === sequence) dismissingFailure = 0;
+    });
   }
 
   // A confirmation fades after four seconds. Failures stay until typing,
@@ -4544,13 +4575,13 @@
     var binding = cardBinding(frame);
     if (body.card && !sameCardBinding(frame, body)) {
       confirmStep = null;
-      feedback("bad", cardChanged);
+      reportCardRefusal("stale-card", cardChanged);
       render(frame);
       return Promise.resolve(false);
     }
     var name = body.action === "say" ? "say" : body.action === "decide" ? "choice:" + body.choice + "/" + body.value : body.key;
     var tok = frame.act.tokens[name];
-    if (!tok) { feedback("bad", "Refused: that button is not on the Board now."); return Promise.resolve(); }
+    if (!tok) { reportCardRefusal("missing-button", "Refused: that button is not on the Board now."); return Promise.resolve(); }
     body.card = binding.card;
     body.token = tok;
     pending = true;
@@ -4582,7 +4613,7 @@
         }
         confirmStep = null;
         if (res.confirm && body.action === "decide") {
-          if (!sameCardBinding(frame, binding)) { feedback("bad", cardChanged); return false; }
+          if (!sameCardBinding(frame, binding)) { reportCardRefusal("stale-card", cardChanged); return false; }
           confirmStep = {prompt: res.confirm.prompt || text, text: !!res.confirm.text, textOptional: !!res.confirm.textOptional, binding: binding, choice: body.choice, value: body.value};
         }
         if (body.action === "decide" && body.choice === "requirements.edit") editing = null;

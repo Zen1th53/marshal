@@ -486,6 +486,9 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 			frame, idle = w.chatIdleFrame(ctx, pane)
 		} else {
 			// No chat, no turn to watch.
+			if watch != nil {
+				w.endMarshalMergeTurn(watch.item.messageID)
+			}
 			watch = nil
 			pausedFrame = ""
 		}
@@ -562,6 +565,7 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 				who := w.sayProvider()
 				switch {
 				case watch != nil:
+					w.endMarshalMergeTurn(watch.item.messageID)
 					watch = nil
 					errTold = line
 					msg := "Network error in the Marshal chat: " + who + " said “" + line + "”. Delivery is uncertain; no message was resent. Open the chat (F11) and check provider history. /view chat pending shows saved owner text."
@@ -585,6 +589,7 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 					}
 				}
 			} else if watch != nil && (idle && (watch.started || time.Since(watch.at) > sayTurnSettle) || time.Since(watch.at) > sayGiveUp) {
+				w.endMarshalMergeTurn(watch.item.messageID)
 				// Correlate this observed turn to the paste's local message ID.
 				// A timeout alone does not prove completion; retain the intent.
 				if idle && (watch.started || time.Since(watch.at) > sayTurnSettle) {

@@ -28,6 +28,7 @@ type Server struct {
 	operator               http.Handler
 	boardLink              func() (string, error)
 	boardLinkReused        func() bool
+	boardFailure           func(*app.CommandFailureUpdate) app.CommandFailureState
 	onListening            func()
 	operatorStreamLifetime time.Duration
 	// peerUID is an internal test seam, never configurable by a request.

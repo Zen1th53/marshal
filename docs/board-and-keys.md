@@ -40,12 +40,15 @@ The home shows only the header, a faint rule, **Now**, **From you** and one key 
   - anonymous usage counts on first use: `y`, then `Enter`, keeps them on; `t` turns them off (docs/telemetry.md lists every field);
   - agy not signed in: `g` opens its sign-in window.
 - Decisions belong to their run or goal. When a run closes and the next goal's run starts, or you give a new goal, the old run's "what next?" card, the earlier goal's question and its requirements card leave the Board, the Inbox and the Web Home, so **Ctrl+K**, then `decide`, opens the decision that waits now. A question the Marshal asks after the new run started stays.
+- The Marshal asks about a deadline only when the goal or your earlier answers make timing relevant and a deadline still needs clarification. For example, a one-flag change with no timing constraint has seven requirements lines. Both Boards show a deadline line only when it applies, and **Confirm all** covers the lines shown.
 - On a **Marshal asks** card, press the number beside your answer. The terminal decision pane and Web Home number answers in order, starting with `1`. On Web Home you can also click the numbered answer. Both cards show the question and answers without the internal question ID.
 - **Not on the terminal home**: the Next, Web, Host, Update, Work, Lanes, Tasks, Marshal and Activity rows. The Web Board (and the Run page: **Ctrl+K**, then `run`) shows them: the Web link status (the Web Board's private link is never on the home screen; `w` opens it, and with no display the answer shows the link), a newer release (`MARSHAL <tag> is available · /update install`: nothing is downloaded or installed until you type `/update install`, or run `marshal update install`, and confirm), the host and MCP notices, the active work against the cap, each lane's task and time (`STALE` when its worker went quiet), the tasks not merged yet with why they wait, the Marshal's provider, model, effort, context and quota left, and the latest Activity line. The Marshal's `5h` and `weekly` limits are in the header. The thermal cap needs no answer from you: when the machine runs hot, Marshal starts fewer workers by itself (half, never fewer than 2), writes one Activity line (`machine hot · starting at most N workers until it cools`) and lifts the cap with one more line when the machine cools. It holds in both editions, is kept in memory only, changes no setting, never stops a running worker and raises no inbox request. While the Marshal reviews, checks or merges a task whose worker has finished, the header and **Now** name it (`REVIEWING · top-words in review`, where `0 workers` would stand): that step is work, not a stall. After a Manual run closes, the home shows it as done and **From you** says `nothing`: the "what next?" card belongs to Auto (and to the governed edition).
 
 The home screen draws at any size down to about 40 × 10: the blank rows go first, then the lower lines. The key line stays on the second-last row; a status that wraps takes the one last row, cut to fit.
 
-When a Board command is refused or fails, its reason appears on the terminal command/status line and in the Web Board’s status message. If the terminal command line holds a draft or a confirmation, the reason appears just above it. The same status applies to a Web button or keyboard shortcut, including actions refused because the card changed, the button disappeared, or the action had already been submitted. Failures that arrive after the initial response also appear in this status. If a retry, model move, or applied change succeeds but the run cannot resume, the status shows the resume failure. The latest failure stays through Board refreshes. Start typing again or press `Esc` on the terminal Board to clear it. On the Web Board, type in any input, including search, or click the status message to dismiss it. Activity keeps the result for later reference.
+When a Board command is refused or fails, its reason appears on the terminal command/status line and in the Web Board’s status message. If the terminal command line holds a draft or a confirmation, the reason appears just above it. Both Boards show stale-card and premature-confirmation refusals from Web buttons and shortcuts. A failed **Refresh limits** request on Team reports the provider’s reason on both Boards. Failures that arrive after the initial response also appear in this status. If a retry, model move, or applied change succeeds but the run cannot resume, the status shows the resume failure.
+
+The latest failure stays visible through Board refreshes, including when the terminal is attached to a Web Board owned by `marshal serve`. To clear the shared status, start typing or press `Esc` on the terminal Board, or type in an input or click the status message on the Web Board. The attached terminal retries reports and dismissals after a temporary connection failure. Activity keeps the result for later reference.
 
 ### Stall recovery
 
@@ -241,6 +244,18 @@ Not offered on the page: quitting or detaching, copying a link to the terminal's
 After each click the page says what happened: **Done** (with the Board's own answer; when the button runs commands, such as a retry and a resume, the page waits for them, up to 15 seconds, and says **Started** if they are still running), **Sent** or **Queued**, or **Refused** with the plain reason (a command that failed is refused with its error) (for example "The Board changed since this page showed it; look again", or "No Marshal chat is open"). Every action writes the Activity line the terminal key writes, plus "From the web: …".
 
 A button works once and only for the card the page shows: if the card changed, or the same click arrives twice, it is refused and the page shows the Board as it is now. Nothing is loaded from the internet, and the page never shows prompts, the chat transcript, file contents or secrets.
+
+### When a review returns a hand-in
+
+Activity on the terminal and Web Boards names who returned the hand-in and
+gives their reasons. When the primary reviewer accepts and the independent
+reviewer sends the hand-in back, look for the independent reviewer's name and
+findings. An owner return gives the owner's reason. In default-edition
+Manual, a review that advises changes gets an Activity entry and the owner
+still decides whether to merge or rebuild.
+
+`task_get` includes the task's latest return, and `marshal_status` includes
+the latest return for each task in the current or last run.
 
 ### When a merge is refused
 

@@ -236,7 +236,7 @@ func (s *MarshalService) saveWithDecision(ctx context.Context, runID string, run
 	return s.saveCommandResult(ctx, runID, run, revision, event, nil, 0)
 }
 
-func (s *MarshalService) saveCommandResult(ctx context.Context, runID string, run marshal.Run, revision int64, event *events.Event, handIn *marshal.HandIn, attempt int) error {
+func (s *MarshalService) saveCommandResult(ctx context.Context, runID string, run marshal.Run, revision int64, event *events.Event, handIn *marshal.HandIn, attempt int, review ...*marshal.Review) error {
 	if run.State == marshal.AwaitingUser && run.Pause == nil {
 		pauseMarshal(&run, marshal.Pause{Reason: "operator intervention required", Resolutions: []string{"resolve the escalation, suspension or security issue, or amend the plan"}, Code: marshal.CodeOperatorIntervention, Action: marshal.PauseResume})
 	}
@@ -261,12 +261,12 @@ func (s *MarshalService) saveCommandResult(ctx context.Context, runID string, ru
 			}
 		}
 	}
-	return s.saveMarshalState(ctx, runID, run, revision, event, handIn, attempt)
+	return s.saveMarshalState(ctx, runID, run, revision, event, handIn, attempt, review...)
 }
 
 // saveMarshalState saves the run and, when it newly pauses, records the
 // pause's run notice after the pause is durable.
-func (s *MarshalService) saveMarshalState(ctx context.Context, runID string, run marshal.Run, revision int64, event *events.Event, handIn *marshal.HandIn, attempt int) error {
+func (s *MarshalService) saveMarshalState(ctx context.Context, runID string, run marshal.Run, revision int64, event *events.Event, handIn *marshal.HandIn, attempt int, review ...*marshal.Review) error {
 	if event != nil {
 		defer s.reassignmentRecorded(runID, event.Type)
 	}
@@ -287,6 +287,16 @@ func (s *MarshalService) saveMarshalState(ctx context.Context, runID string, run
 		}
 	}
 	if event != nil {
+		if returned := reviewReturnFromEvent(*event); returned != nil {
+			n := RunNotice{EventID: taskNoticeID(runID, event.TaskID, returned.Attempt, TaskNoticeReviewReturned, event.ID),
+				RunID: runID, TaskID: event.TaskID, State: TaskNoticeReviewReturned, Code: TaskNoticeReviewReturned,
+				Summary: returned.Summary, Detail: returned.Reason, At: event.At}
+			write, err := s.noticeWrite(TaskNoticeCategory, n)
+			if err != nil {
+				return err
+			}
+			notices = append(notices, write)
+		}
 		state, summary := "", ""
 		if event.Type == events.EventTypeMarshalTaskMerged {
 			state, summary = TaskNoticeMerged, "Task "+event.TaskID+" completed: it passed review and was merged."
@@ -326,7 +336,13 @@ func (s *MarshalService) saveMarshalState(ctx context.Context, runID string, run
 			})
 		}
 	}
-	if err := s.Store.SaveMarshalState(ctx, s.ProjectID, runID, run, revision, event, handIn, attempt, notices...); err != nil {
+	var err error
+	if len(review) > 0 {
+		err = s.Store.SaveMarshalReviewState(ctx, s.ProjectID, runID, run, revision, event, review[0], attempt, notices...)
+	} else {
+		err = s.Store.SaveMarshalState(ctx, s.ProjectID, runID, run, revision, event, handIn, attempt, notices...)
+	}
+	if err != nil {
 		return err
 	}
 	if announce {

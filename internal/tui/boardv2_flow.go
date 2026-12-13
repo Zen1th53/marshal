@@ -1616,6 +1616,7 @@ func flowActivity(in flowIn) []vm.Event {
 	accepted := map[events.Sequence]string{}
 	buildFailures := map[events.Sequence]string{}
 	mergeRefusals := map[events.Sequence]string{}
+	reviewReturns := map[events.Sequence]string{}
 	laneAdmissionDetails := map[events.Sequence]string{}
 	rejectedHandIns := map[events.Sequence]bool{}
 	for _, e := range in.v.board.Events {
@@ -1630,6 +1631,9 @@ func flowActivity(in flowIn) []vm.Event {
 		}
 		if line := app.MergeRefusalNotice(e); line != "" {
 			mergeRefusals[e.Sequence] = line
+		}
+		if line := app.ReviewReturnNotice(e); line != "" {
+			reviewReturns[e.Sequence] = line
 		}
 		if detail, _ := e.Data[store.LaneAdmissionNoticeDetailKey].(string); e.Type == events.EventTypeMarshalEscalated && detail != "" {
 			laneAdmissionDetails[e.Sequence] = detail
@@ -1658,6 +1662,10 @@ func flowActivity(in flowIn) []vm.Event {
 		}
 		if line := mergeRefusals[l.Seq]; line != "" {
 			evs = append(evs, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "refused", Tone: vm.ToneWarn, Text: line})
+			continue
+		}
+		if line := reviewReturns[l.Seq]; line != "" {
+			evs = append(evs, vm.Event{At: l.At, Kind: app.TaskNoticeReviewReturned, Tone: vm.ToneWarn, Text: line})
 			continue
 		}
 		if rejectedHandIns[l.Seq] {
