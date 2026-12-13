@@ -144,7 +144,7 @@ func (w *Workspace) marshalOwnFor(ctx context.Context, provider string, settings
 		}
 	}
 	o.prefModel = strings.TrimSpace(pref.Model)
-	o.modelDefault = marshalDefaultModels[id] + " (MARSHAL's default for the Marshal chat; " + o.name + "'s own when its CLI does not offer it)"
+	o.modelDefault = marshalDefaultModels[id] + " (preferred when offered; otherwise another strong model)"
 	if o.prefModel != "" {
 		o.modelDefault = o.prefModel + " (chosen with /model select " + id + ")"
 	}

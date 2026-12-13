@@ -409,11 +409,14 @@ part of one character shows none of it (`…@example.com`).
   limit; **Refresh limits** asks every home, except an extra home whose
   sign-in names no user, which is read from its session log only.
 - **Provider directories at launch.** On Linux and macOS, Marshal passes its
-  own `HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and provider directory overrides
-  to new provider panes, even in a tmux server started earlier. This applies to
-  the control centre and docked chat, including chat restarts. Workers and
-  review and final-check processes start from Marshal's process environment.
-  Existing provider sessions keep the environment they were started with.
+  non-empty `HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, XDG and other provider
+  directory overrides to new panes, including control centre and docked chat
+  restarts. If a directory variable is empty or unset in Marshal, the pane
+  launch clears any value inherited from tmux. Workers, reviewers, final
+  checkers and provider limit readers omit empty values from their process
+  environments. Explicit launch choices, such as a selected Codex account or
+  a sandbox home, take precedence. Existing provider sessions keep the
+  environment they started with.
 - **Before the first read.** Both Board headers show the selected Codex home
   beside the provider. Its limits say they are being checked until the first
   read finishes. The headers also show the homes for other configured

@@ -3,7 +3,6 @@ package sandbox
 import (
 	"context"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +11,8 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/workerenv"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 type Bwrap struct {
@@ -204,40 +205,21 @@ func (b *Bwrap) Wrap(request model.SandboxRequest, command []string) (model.Comm
 	}
 
 	args = append(args, socketMounts...)
+	extraEnv := workerenv.ChildEnv(request.ExtraEnv)
+	for _, key := range extraEnv.Unset {
+		args = append(args, "--unsetenv", key)
+	}
+	for _, entry := range extraEnv.Set {
+		key, value, _ := strings.Cut(entry, "=")
+		args = append(args, "--setenv", key, value)
+	}
 	args = append(args, "--chdir", worktree, "--")
 	args = append(args, command...)
-	baseEnv := []string{"HOME=/home/marshal", "PATH=/usr/bin:/bin"}
-	for _, kv := range request.ExtraEnv {
-		parts := strings.SplitN(kv, "=", 2)
-		if len(parts) == 2 {
-			args = append([]string{}, args...)
-			// insert --setenv before --
-			// rebuild args with setenv entries before --chdir
-		}
-		baseEnv = append(baseEnv, kv)
-	}
-	// rebuild so --setenv comes before command separator
-	var finalArgs []string
-	for i, a := range args {
-		if a == "--chdir" {
-			for _, kv := range request.ExtraEnv {
-				parts := strings.SplitN(kv, "=", 2)
-				if len(parts) == 2 {
-					finalArgs = append(finalArgs, "--setenv", parts[0], parts[1])
-				}
-			}
-			finalArgs = append(finalArgs, args[i:]...)
-			break
-		}
-		finalArgs = append(finalArgs, a)
-	}
-	if finalArgs == nil {
-		finalArgs = args
-	}
+	baseEnv := workerenv.ChildEnv(append([]string{"HOME=/home/marshal", "PATH=/usr/bin:/bin"}, request.ExtraEnv...))
 	return model.CommandSpec{
 		Path: b.binary,
-		Args: finalArgs,
-		Env:  baseEnv,
+		Args: args,
+		Env:  baseEnv.Set,
 		Dir:  worktree,
 		Isolation: model.IsolationCapability{
 			Level: model.IsolationBwrap, Available: true, Filesystem: true, Process: true,

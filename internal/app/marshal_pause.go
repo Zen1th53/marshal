@@ -344,7 +344,7 @@ func (s *MarshalService) pauseStageFailure(ctx context.Context, runID, stage str
 		pause.Code = marshal.CodeDispatchFailed
 		pause.Reason = "Marshal could not start a worker or record its hand-in."
 	}
-	if pause.TaskID != "" {
+	if !modelChoicePause(&pause, cause) && pause.TaskID != "" {
 		pause.Reason = strings.TrimSuffix(pause.Reason, ".") + " (task " + pause.TaskID + ")."
 	}
 	pauseMarshal(&run, pause)

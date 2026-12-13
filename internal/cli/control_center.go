@@ -16,7 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/centreproc"
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/startup"
@@ -274,15 +273,6 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 	// go to the child explicitly: a tmux server already running would start
 	// it with the server's environment and drop them.
 	env := tmux.LauncherEnv()
-	if _, set := os.LookupEnv(cloud.EnvEndpoint); !set {
-		// Clear any value inherited from an earlier tmux launcher.
-		env = append(env, cloud.EnvEndpoint+"=")
-	}
-	if _, set := os.LookupEnv(tmux.WebOpenEnv); !set {
-		// An earlier launcher's MARSHAL_WEB_OPEN=0 must not keep this
-		// launch's browser closed: empty is the default.
-		env = append(env, tmux.WebOpenEnv+"=")
-	}
 
 	return c.superviseControlCentre(ctx, root, sessionName, exe, env, cmd)
 }

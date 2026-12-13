@@ -871,69 +871,42 @@ func (w *Workspace) marshalChatEffortArgs(ctx context.Context, provider, root st
 	return w.marshalChatLaunchArgs(ctx, provider, root, args, "")
 }
 
-// marshalChatLaunchArgs adds the Marshal chat's model and effort to a launch.
-// The order is one rule, here only: what the launch names itself, then the
-// Marshal's own model and effort (marshal-model, marshal-effort), then the
-// model chosen with /model select (preferred, when the caller already read
-// it for this launch) and the effort chosen with /effort, then the
-// provider's default. The own model and effort come from one read of the
-// settings; when that read fails the chat is not started, because starting
-// it on a default the owner did not choose would be a silent change.
+// marshalChatLaunchArgs pins the planner's model and applies its effort.
 func (w *Workspace) marshalChatLaunchArgs(ctx context.Context, provider, root string, args []string, preferred string) ([]string, error) {
 	id := canonicalNeutralProvider(provider)
+	if id == "opencode" {
+		w.recordRoleModelWarning("planner", id, nativeModelArg(args))
+	}
 	var ownEffort string
-	// The chat runs the model the owner chose for this provider, the one the
-	// Board names: before this, a chosen Claude or Codex model reached the
-	// label only and the chat ran the CLI's own default. OpenCode takes its
-	// model through its launch config (openCodeSessionEnv). A launch that
-	// names a model or a Codex profile keeps it.
-	switch id {
-	case "claude", "codex":
+	if id == "claude" || id == "codex" || id == "agy" {
 		ownModel, effort, err := w.marshalOwnChoice(ctx, provider)
 		if err != nil {
 			return nil, err
 		}
 		ownEffort = effort
-		switch {
-		case argsNameModel(args) || (id == "codex" && codexArgsHave(args, "-p", "--profile")):
-		case ownModel != "":
-			args = insertBeforeKickoff(provider, root, args, []string{"--model", ownModel})
-		case preferred != "":
-			args = append([]string{"--model", preferred}, args...)
-		default:
-			chosen := w.preferredMarshalModel(ctx, provider)
-			if chosen == "" {
-				// Nobody chose a model: claude plans on opus and codex on
-				// gpt-6.2-sol when the installed CLI offers them.
-				chosen = marshalDefaultModel(ctx, provider)
+		explicit := nativeModelArg(args)
+		if explicit != "" {
+			w.recordRoleModelWarning("planner", id, explicit)
+		} else {
+			explicit = firstSet(ownModel, preferred, w.preferredMarshalModel(ctx, provider))
+			preferred := marshalDefaultModels[id]
+			if id == "agy" {
+				preferred = agyMarshalModel(ctx)
 			}
-			if chosen != "" {
-				args = insertBeforeKickoff(provider, root, args, []string{"--model", chosen})
+			model, err := w.runtime.SelectMarshalRoleModel(ctx, "planner", id, explicit, preferred)
+			if err != nil {
+				w.RecordActivity(err.Error())
+				return nil, err
 			}
+			w.recordRoleModelWarning("planner", id, explicit)
+			args = insertBeforeKickoff(provider, root, args, []string{"--model", model})
 		}
 	}
+
 	if id == "claude" && ownEffort != "" && chatEffortArg(args) == "" {
 		// The Marshal's own effort (marshal-effort), unless the launch
 		// names one itself.
 		args = insertBeforeKickoff(provider, root, args, []string{"--effort", ownEffort})
-	}
-	if id == "agy" {
-		// The agy Marshal runs Gemini 4 Neon (marshal_chat_model.go).
-		out, defaulted := withAgyMarshalModel(ctx, root, args)
-		if defaulted {
-			// Which family agy's own default runs is unknown, but a current
-			// reading with every family spent covers it too: refuse rather
-			// than start a chat that fails at its first turn.
-			if qs, ok := w.usageQuotas(); ok {
-				for _, q := range qs {
-					if q.Provider == "agy" && agyEveryFamilySpent(q, time.Now()) {
-						return nil, errors.New(agyDefaultModelSpent)
-					}
-				}
-			}
-			w.RecordActivity(agyDefaultModelNote)
-		}
-		return out, nil
 	}
 	if id != "codex" || codexConfigOverrides(args, "model_reasoning_effort") || codexArgsHave(args, "-p", "--profile") {
 		return args, nil

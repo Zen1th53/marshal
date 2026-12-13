@@ -37,7 +37,7 @@ func (s *MarshalService) dispatchModel(ctx context.Context, run marshal.Run, t m
 		return providerDispatch{}
 	}
 	admission := s.preferredDispatchModel(ctx, run, t, policy, now)
-	if providerHealthKey(t.Worker) != "agy" {
+	if s.runtime != nil || providerHealthKey(t.Worker) != "agy" {
 		return admission
 	}
 	candidates := s.agyWorkerCandidates(ctx, t, now)
@@ -93,7 +93,14 @@ func (s *MarshalService) preferredDispatchModel(ctx context.Context, run marshal
 }
 
 func (s *MarshalService) taskModel(ctx context.Context, run marshal.Run, t marshal.Task, now time.Time) string {
-	return s.dispatchModel(ctx, run, t, s.projectSettingsSnapshot(ctx, run.Settings), now).model
+	settings := s.projectSettingsSnapshot(ctx, run.Settings)
+	admission := s.dispatchModel(ctx, run, t, settings, now)
+	if s.runtime != nil && t.ImportedResult == nil && settings.ProviderEnabled(t.Worker) {
+		if id, err := s.workerRoleModel(ctx, run, t, settings, admission); err == nil {
+			return id
+		}
+	}
+	return admission.model
 }
 
 // routingQuota is the reading for the model dispatch would actually run.

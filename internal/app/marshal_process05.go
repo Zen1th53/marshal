@@ -189,6 +189,9 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 		if !ok || task.AssignedHarness != req.Task.Worker {
 			return nil, errGovernedHarnessDiffers
 		}
+		if req.Model != "" && task.AssignedModel != req.Model {
+			return nil, admissionMismatch("bound builder model", req.Model, task.AssignedModel)
+		}
 		if task.State == execution.TaskCompletedPendingVerify && ownerRebuildWorkspace(ctx, req.Task) {
 			return nil, fmt.Errorf("%w: rebuilding %s needs fresh execution authorization for the completed Process 05 task", ErrProcess05Admission, req.Task.PlanTaskID)
 		}

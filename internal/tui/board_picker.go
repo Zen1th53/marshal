@@ -309,7 +309,11 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 			}
 		}
 		if p == "opencode" {
-			cands[i].model = w.openCodeModel(ctx)
+			if forMarshal && w.runtime != nil {
+				cands[i].model = w.runtime.ExplicitOpenCodeModel(ctx)
+			} else {
+				cands[i].model = w.openCodeModel(ctx)
+			}
 		}
 		if st, ok := overview[p]; ok {
 			cands[i].busy = st.ActiveLanes > 0
@@ -430,6 +434,24 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	for i := range cands {
 		cands[i].disabled = !settings.ProviderEnabled(cands[i].provider)
 	}
+	var modelWaits []string
+	if w.runtime != nil {
+		for i := range cands {
+			candidate := &cands[i]
+			if candidate.disabled || candidate.out || candidate.readiness != "" {
+				continue
+			}
+			provider := candidate.provider
+			explicit := w.ownerMarshalModel(ctx, provider)
+			id, err := w.runtime.SelectMarshalRoleModel(ctx, "planner", provider, explicit, marshalDefaultModels[provider])
+			if err != nil {
+				candidate.readiness = err.Error()
+				modelWaits = append(modelWaits, err.Error())
+			} else {
+				candidate.model = id
+			}
+		}
+	}
 	// An explicit provider choice can arrive while startup probes candidates.
 	w.picker.selectionMu.Lock()
 	defer w.picker.selectionMu.Unlock()
@@ -449,7 +471,10 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	}
 	// Nobody can plan: no provider is named, whatever the saved or startup
 	// one was; the screen says what each one needs.
-	w.openPicker(nil, 0, "")
+	for _, reason := range modelWaits {
+		w.RecordActivity(reason)
+	}
+	w.openPicker(nil, 0, strings.Join(modelWaits, " "))
 	return true
 }
 
@@ -659,12 +684,12 @@ func openCodeModelNote(c pickerCand) string {
 	if c.model != "" {
 		return " · " + c.model
 	}
-	return " · uses OpenCode’s default (/model select opencode <model>)"
+	return " · automatic strong model (/model select opencode <model>)"
 }
 
 func plannerModelSelectionNote(provider, model string) string {
 	if providerWorker(provider) == "opencode" && model == "" {
-		return " No OpenCode model is selected. OpenCode will use its own default. Choose a model with /model select opencode <model>."
+		return " Marshal will look for a strong OpenCode model. Choose a specific model with /model select opencode <model>."
 	}
 	return ""
 }

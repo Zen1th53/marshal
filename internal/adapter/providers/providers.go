@@ -25,6 +25,7 @@ import (
 type Model struct {
 	ID   string
 	Name string
+	Tier ModelTier
 	// Efforts are the reasoning efforts the CLI advertises for the model;
 	// empty when it advertises none.
 	Efforts []string
@@ -131,7 +132,7 @@ func (p codexProvider) Models(ctx context.Context, binary string, runner adapter
 	}
 	c := Catalog{Default: def}
 	for _, m := range infos {
-		c.Models = append(c.Models, Model{ID: m.Slug, Name: m.DisplayName, Efforts: append([]string(nil), m.ReasoningEfforts...), Default: m.IsDefault || (def != "" && m.Slug == def)})
+		c.Models = append(c.Models, Model{ID: m.Slug, Name: m.DisplayName, Tier: describedModelTier(m.Description), Efforts: append([]string(nil), m.ReasoningEfforts...), Default: m.IsDefault || (def != "" && m.Slug == def)})
 	}
 	return c, nil
 }

@@ -14,7 +14,6 @@ package workerenv
 import (
 	"context"
 	"os"
-	"slices"
 	"strings"
 )
 
@@ -108,23 +107,64 @@ func Allowed(key string, extra []string) bool {
 	return false
 }
 
-// ProviderPaneEnv supplies Marshal's provider directories to a tmux launch.
-// Explicit launch settings (such as a pinned Codex home) take precedence.
-// Empty assignments clear settings left by an earlier tmux server or session.
-func ProviderPaneEnv(env []string) []string {
-	keys := []string{
-		"HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR",
-		"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
-		"OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG", "OPENCODE_DB",
-		"GEMINI_CLI_HOME", "GEMINI_HOME",
+var providerHomeKeys = []string{
+	"HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+	"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+	"OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG", "OPENCODE_DB",
+	"GEMINI_CLI_HOME", "GEMINI_HOME",
+}
+
+// Environment contains the assignments for a child and the names to clear
+// when an intermediary (such as tmux) provides its own inherited environment.
+type Environment struct {
+	Set   []string
+	Unset []string
+}
+
+// ChildEnv resolves assignments in order. The last assignment wins, and an
+// empty value removes the name. Set is always safe to assign to exec.Cmd.Env,
+// even when empty, since a nil Cmd.Env would re-inherit the parent's values.
+func ChildEnv(entries []string) Environment {
+	env := Environment{Set: make([]string, 0, len(entries))}
+	keys := make([]string, 0, len(entries))
+	values := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok || key == "" {
+			continue
+		}
+		if _, seen := values[key]; !seen {
+			keys = append(keys, key)
+		}
+		values[key] = value
 	}
-	missing := make([]string, 0, len(keys))
 	for _, key := range keys {
-		if !slices.ContainsFunc(env, func(entry string) bool { return strings.HasPrefix(entry, key+"=") }) {
-			missing = append(missing, key+"="+os.Getenv(key))
+		if value := values[key]; value != "" {
+			env.Set = append(env.Set, key+"="+value)
+		} else {
+			env.Unset = append(env.Unset, key)
 		}
 	}
-	return append(missing, env...)
+	return env
+}
+
+// FromProcess snapshots named variables before applying launch overrides.
+func FromProcess(getenv func(string) string, keys, overrides []string) Environment {
+	entries := make([]string, 0, len(keys)+len(overrides))
+	for _, key := range keys {
+		entries = append(entries, key+"="+getenv(key))
+	}
+	return ChildEnv(append(entries, overrides...))
+}
+
+// ProviderPaneEnv supplies Marshal's provider directories and any extra
+// launcher settings to a pane. Explicit launch settings take precedence.
+func ProviderPaneEnv(getenv func(string) string, overrides []string, extraKeys ...string) Environment {
+	keys := providerHomeKeys
+	if len(extraKeys) > 0 {
+		keys = append(append([]string(nil), keys...), extraKeys...)
+	}
+	return FromProcess(getenv, keys, overrides)
 }
 
 type codexHomeKey struct{}

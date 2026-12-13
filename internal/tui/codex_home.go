@@ -12,22 +12,13 @@ import (
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
-// providerHomeEnv is the provider homes a launched Marshal chat (the
-// planner) is given explicitly, as NAME=value: the control centre's own
-// CODEX_HOME, CLAUDE_CONFIG_DIR and HOME. The chat's shell therefore sees
-// the Codex home in use (the one MARSHAL was started with, the owner's
-// codex-home choice, or the home MARSHAL moved to), not the tmux server's.
-// Explicitly clear an inherited Codex home when the default is in use.
+// providerHomeEnv supplies the control centre's provider homes to chat
+// preflight and launch setup. The pane launcher handles inherited values.
 func providerHomeEnv(getenv func(string) string) []string {
-	var env []string
-	for _, key := range []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "HOME"} {
-		if value := getenv(key); value != "" || key == "CODEX_HOME" {
-			env = append(env, key+"="+value)
-		}
-	}
-	return env
+	return workerenv.FromProcess(getenv, []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "HOME"}, nil).Set
 }
 
 // codexAccountName is the Codex account in use as the Board names it: the

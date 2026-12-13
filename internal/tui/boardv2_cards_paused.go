@@ -291,6 +291,9 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 	} else if c.Will == "" {
 		c.Will = willText(z.enter)
 	}
+	if run.Pause != nil && strings.HasPrefix(run.Pause.Reason, app.NoStrongModel) {
+		c.Cause = firstNonEmpty(z.detail, run.Pause.Reason)
+	}
 	for _, t := range z.tasks {
 		c.Tasks = append(c.Tasks, w.pausedTask(p, t))
 	}

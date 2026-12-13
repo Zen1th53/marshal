@@ -284,22 +284,10 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 // output currently reports an observed model; other absent model metadata is
 // UNKNOWN. Native JSON cannot choose this private CLI or executable.
 func (r *Runtime) runRequiredArchitectureReview(ctx context.Context, verificationID string, envelope verification.BundleEnvelope) (projectcontext.Receipt, error) {
-	installed := installedMarshalProviders()
-	provider := ""
-	for _, candidate := range installed {
-		if candidate == "claude" {
-			provider = candidate
-			break
-		}
+	cli, err := r.architectureReviewCLI(ctx, envelope.Bundle.Binding.RunID)
+	if err != nil {
+		return projectcontext.Receipt{}, err
 	}
-	if provider == "" && len(installed) > 0 {
-		provider = installed[0]
-	}
-	if provider == "" {
-		return projectcontext.Receipt{}, projectcontext.ErrReviewPending
-	}
-	cli := freshRoleCLI(provider, "")
-	cli.runtime, cli.ProjectID = r, r.ProjectIdentity()
 	return r.runRequiredArchitectureReviewWithCLI(ctx, cli, verificationID, envelope)
 }
 

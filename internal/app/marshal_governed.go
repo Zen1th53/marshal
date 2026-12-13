@@ -76,7 +76,7 @@ func (r *Runtime) marshalGovernedRun(s *MarshalService) driver.GovernedRunner {
 			if _, err := r.ImportTasks(ctx, []model.Task{{ID: id, Title: req.Brief, Status: model.TaskReady, Risk: model.R1, BaseCommit: &base}}); err != nil {
 				return nil, err
 			}
-			result, err := r.Run(worktree.WithTaskReplay(ctx, id, req.Replay), RunRequest{TaskID: id, AgentID: agentID, Adapter: req.Task.Worker, NetworkRequired: true})
+			result, err := r.Run(worktree.WithTaskReplay(ctx, id, req.Replay), RunRequest{TaskID: id, AgentID: agentID, Adapter: req.Task.Worker, Model: req.Model, NetworkRequired: true})
 			if err != nil {
 				return nil, err
 			}

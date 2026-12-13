@@ -48,6 +48,11 @@ func (m *MarshalCLI) manualWorkers(ctx context.Context, installed []string, boun
 		}
 		catalog, err := m.service.workerCatalog(ctx, provider)
 		if err == nil {
+			configured := listedDefaultWorkerChoice(settings, provider, catalog)
+			catalog.Models = slices.DeleteFunc(catalog.Models, func(entry providers.Model) bool {
+				ownerModel := configured != nil && settings.HasWorkerModelDefault(provider) && configured.ModelArg == entry.ID
+				return !ownerModel && providers.StrongModelRejection(entry) != ""
+			})
 			w.catalogs[provider] = catalog
 			w.defaults[provider] = listedDefaultWorkerChoice(settings, provider, catalog)
 		}

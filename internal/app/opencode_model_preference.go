@@ -58,10 +58,9 @@ func (r *Runtime) SetOpenCodeModelPreference(ctx context.Context, modelName stri
 	}, expectedRevision)
 }
 
-// OpenCodeModel is the model an OpenCode launch should run: the owner's saved
-// choice, else MARSHAL_OPENCODE_MODEL, else the model its last harness check
-// ran; "" when none is known (OpenCode's own configuration then decides).
-func (r *Runtime) OpenCodeModel(ctx context.Context) string {
+// ExplicitOpenCodeModel returns the model named in a saved preference or
+// in the launch environment.
+func (r *Runtime) ExplicitOpenCodeModel(ctx context.Context) string {
 	if r != nil && r.store != nil {
 		if preference, err := r.store.GetExecutionModelPreference(ctx, localProjectID, "opencode"); err == nil && strings.TrimSpace(preference.Model) != "" {
 			return strings.TrimSpace(preference.Model)
@@ -69,6 +68,14 @@ func (r *Runtime) OpenCodeModel(ctx context.Context) string {
 	}
 	if m := strings.TrimSpace(os.Getenv("MARSHAL_OPENCODE_MODEL")); m != "" {
 		return m
+	}
+	return ""
+}
+
+// OpenCodeModel falls back to the last harness probe for ordinary sessions.
+func (r *Runtime) OpenCodeModel(ctx context.Context) string {
+	if id := r.ExplicitOpenCodeModel(ctx); id != "" {
+		return id
 	}
 	if r != nil && r.store != nil {
 		if profile, err := r.store.GetHarnessProfile(ctx, "opencode"); err == nil && profile != nil {

@@ -137,18 +137,16 @@ func requiredVerifierSkeleton(goal model.GoalContract, run marshal.Run, observed
 }
 
 func (r *Runtime) verifyRequiredMarshalIntegration(ctx context.Context, s *MarshalService, id string, run marshal.Run, head string) (verification.Session, verification.Binding, error) {
-	var provider string
-	var err error
-	if s != nil && s.VerifierProvider != nil {
-		provider, err = s.VerifierProvider(ctx, run)
-	} else {
-		provider, err = r.independentVerifierProvider(run)
+	if s == nil {
+		return verification.Session{}, verification.Binding{}, errIndependentVerifierUnavailable
 	}
+	provider, idModel, _, err := s.independentVerifierModel(ctx, s.checkerRun(ctx, run), func(p string) (string, bool) { return s.checkUnusable(run, p) })
 	if err != nil {
 		return verification.Session{}, verification.Binding{}, err
 	}
-	cli := freshRoleCLI(provider, "")
-	cli.runtime, cli.ProjectID = r, r.ProjectIdentity()
+	cli := s.knowledgeRoleCLI(provider, "")
+	cli.roleModel = idModel
+	s.warnRoleModel("final checker", provider, cli.ownerTurnModel(ctx))
 	return r.verifyRequiredMarshalIntegrationWithCLI(ctx, s, id, run, head, cli)
 }
 

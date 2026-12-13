@@ -29,22 +29,10 @@ func (s *VerificationService) completeRequiredContextAttestation(ctx context.Con
 	if s == nil || s.runtime == nil {
 		return verification.CompletionAttestation{}, projectcontext.ErrMissing
 	}
-	provider := ""
-	installed := installedMarshalProviders()
-	for _, candidate := range installed {
-		if candidate == "claude" {
-			provider = candidate
-			break
-		}
+	cli, err := s.runtime.architectureReviewCLI(ctx, session.Binding.RunID)
+	if err != nil {
+		return verification.CompletionAttestation{}, err
 	}
-	if provider == "" && len(installed) > 0 {
-		provider = installed[0]
-	}
-	if provider == "" {
-		return verification.CompletionAttestation{}, fmt.Errorf("%w: completion review found no installed provider CLI on PATH", projectcontext.ErrReviewPending)
-	}
-	cli := freshRoleCLI(provider, "")
-	cli.runtime, cli.ProjectID = s.runtime, s.runtime.ProjectIdentity()
 	return s.completeRequiredContextAttestationWithCLI(ctx, session, envelope, provenance, cli)
 }
 

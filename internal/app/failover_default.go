@@ -78,6 +78,14 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, _ string, 
 			}
 		}
 	}
+	if s.runtime != nil && t.ImportedResult == nil {
+		id, err := s.workerRoleModel(ctx, *run, t, policy, admission)
+		if err != nil {
+			return providerDispatch{}, err
+		}
+		admission.model = id
+		return admission, nil
+	}
 	admission, ok := s.runtime.agyWorkerDispatch(t, admission, nil, s.clock())
 	if !ok {
 		return admission, errAgyGroupLimit

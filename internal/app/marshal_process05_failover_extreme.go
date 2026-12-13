@@ -41,16 +41,8 @@ func (r *Runtime) prepareProcess05ProviderFailover(ctx context.Context, s *Marsh
 	from, _ := receipt.Data["previous_worker"].(string)
 	// A plan without a sealed fallback for this provider continues with the
 	// next provider's current verified harness profile (Extreme never stops).
-	if modelName, profileErr := r.verifiedFallbackProfileModel(ctx, s, req.Task.Worker); profileErr == nil {
-		// A limited default model gives way to another verified model of
-		// the same provider (flexible worker models).
-		if chosen, usable := flexibleWorkerModel(ctx, s.Store, req.Task.Worker, modelName, s.clock()); usable {
-			modelName = chosen
-		}
-		if providerHealthKey(req.Task.Worker) == "agy" && req.Model != "" {
-			modelName = req.Model
-		}
-		ctx = execution.WithVerifiedFallbackModel(ctx, req.Task.Worker, modelName)
+	if req.Model != "" {
+		ctx = execution.WithVerifiedFallbackModel(ctx, req.Task.Worker, req.Model)
 	}
 	authorize := func(canonical execution.ExecutionRun, current execution.TaskExecution) error {
 		if err := r.validateApprovedFallbackProfile(ctx, s, canonical, current, req.Task.Worker); err != nil {
@@ -81,11 +73,8 @@ func (r *Runtime) prepareProcess05ProviderFailover(ctx context.Context, s *Marsh
 	if p05.ParentRunID == "" && run.Process05Parallel && marshalHarnessName(from) == marshalHarnessName(req.Task.Worker) {
 		// A model failover within the same provider moves the task to another
 		// verified model of that provider; no provider change is involved.
-		modelName, usable := flexibleWorkerModel(ctx, r.store, req.Task.Worker, "", s.clock())
-		if providerHealthKey(req.Task.Worker) == "agy" && req.Model != "" {
-			modelName, usable = req.Model, true
-		}
-		if !usable {
+		modelName := req.Model
+		if modelName == "" {
 			return nil, fmt.Errorf("process 05: %s has no other verified model to fail over to", req.Task.Worker)
 		}
 		if task.AssignedHarness == req.Task.Worker && task.AssignedModel == modelName {

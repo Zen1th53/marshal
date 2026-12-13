@@ -150,6 +150,9 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 		pause.Reason, pause.Resolutions, pause.Detail = reason, []string{next}, cause.Error()
 		data["summary"] = pause.Reason
 	}
+	if modelChoicePause(&pause, cause) {
+		data["summary"] = pause.Reason
+	}
 	data["resolutions"] = pause.Resolutions
 	ctx = context.WithoutCancel(ctx)
 	pauseMarshal(&run, pause)
@@ -206,7 +209,11 @@ func (s *MarshalService) pauseUnavailableCrossReviewer(ctx context.Context, runI
 	if task != "" {
 		reason = "No reviewer could start the independent cross-review of task " + task + ". " + crossReviewRule
 	}
-	pauseMarshal(&run, marshal.Pause{Reason: reason, Detail: boundedRedacted("review: "+cause.Error(), runNoticeDetailLimit), TaskID: task, Resolutions: crossReviewResolutions(run, cause), ResumeState: run.State, Code: marshal.CodeReviewFailed, Action: marshal.PauseResume})
+	pause := marshal.Pause{Reason: reason, Detail: boundedRedacted("review: "+cause.Error(), runNoticeDetailLimit), TaskID: task, Resolutions: crossReviewResolutions(run, cause), ResumeState: run.State, Code: marshal.CodeReviewFailed, Action: marshal.PauseResume}
+	if modelChoicePause(&pause, cause) {
+		reason = pause.Reason
+	}
+	pauseMarshal(&run, pause)
 	if err := s.save(ctx, runID, run, revision); err != nil {
 		return errors.Join(cause, err)
 	}

@@ -1,5 +1,27 @@
 version: 1
 features:
+  - id: strong-role-models
+    name: Strong automatic models for Marshal roles
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/adapter/providers/strength.go
+      - internal/app/marshal_role_model.go
+      - internal/app/marshal_task_report.go
+      - internal/tui/board_home.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/configuration.md#hand-in-review-provider
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function modelChoiceNotice(reason)'
+        kind: view
+    tui:
+      - routeOrCommand: Home
+        anchor: 'v.homeLines("Model choice"'
+        kind: view
+
   - id: owner-task-drop
     name: Owner task drop in Auto and Manual
     status: partial
@@ -417,7 +439,7 @@ features:
 
   - id: F11
     status: unknown
-    name: Provider home propagation and dispatch limits, with separate 5h and weekly readings per Codex home
+    name: Non-empty provider home propagation and dispatch limits, with separate 5h and weekly readings per Codex home
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
@@ -427,6 +449,9 @@ features:
       - internal/app/quota_polling.go
       - internal/tmux/tmux.go
       - internal/workerenv/workerenv.go
+      - internal/workerlaunch/credential.go
+      - internal/workerlaunch/environment_unix.go
+      - internal/sandbox/bwrap.go
       - internal/usage/codex.go
       - internal/usage/codex_limits.go
       - internal/usage/codex_homes.go
@@ -632,7 +657,7 @@ features:
       - docs/configuration.md
     web:
       - routeOrCommand: "#home"
-        anchor: 'setText("card-summary", [cause, p.resets].filter(Boolean).join(" · "));'
+        anchor: 'setText("card-summary", [modelChoiceNotice(cause), p.resets].filter(Boolean).join(" · "));'
         kind: control
       - routeOrCommand: "#activity"
         anchor: 'function renderActivity(f)'

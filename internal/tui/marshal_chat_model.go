@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter/antigravity"
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -136,16 +137,15 @@ func (w *Workspace) marshalTurnModel(ctx context.Context, provider string) strin
 	case "agy":
 		return agyMarshalModel(ctx)
 	case "opencode":
-		return w.openCodeModel(ctx)
+		return w.runtime.ExplicitOpenCodeModel(ctx)
 	}
 	return ""
 }
 
 // ownerMarshalModel is the model the owner chose for provider with /model
 // select (or /claude model, /codex model): the Marshal chat and the
-// Marshal's own turns on provider run it. "" when the owner chose none, and
-// the provider's own default applies. agy is not read here: its Marshal runs
-// Gemini 4 Neon, the family the pickers and readiness judge it on.
+// Marshal's own turns on provider run it. An empty result leaves model
+// selection to the role picker. The agy model is selected automatically.
 func (w *Workspace) ownerMarshalModel(ctx context.Context, provider string) string {
 	// The Marshal's own model (marshal-model) comes first: it is the
 	// owner's choice for the planner, not for the workers.
@@ -163,7 +163,7 @@ func (w *Workspace) ownerMarshalModel(ctx context.Context, provider string) stri
 func (w *Workspace) preferredMarshalModel(ctx context.Context, provider string) string {
 	if w == nil || w.runtime == nil {
 		if providerWorker(provider) == "opencode" {
-			return w.openCodeModel(ctx)
+			return strings.TrimSpace(os.Getenv("MARSHAL_OPENCODE_MODEL"))
 		}
 		return ""
 	}
@@ -177,7 +177,7 @@ func (w *Workspace) preferredMarshalModel(ctx context.Context, provider string) 
 			return strings.TrimSpace(pref.Model)
 		}
 	case "opencode":
-		return w.openCodeModel(ctx)
+		return w.runtime.ExplicitOpenCodeModel(ctx)
 	}
 	return ""
 }
@@ -305,7 +305,47 @@ func (w *Workspace) openCodeSessionEnv(ctx context.Context, env []string, named,
 	if !named {
 		modelName = w.openCodeModel(ctx)
 	}
+	if marshalChat && !named {
+		explicit := w.runtime.ExplicitOpenCodeModel(ctx)
+		for _, entry := range env {
+			if raw, ok := strings.CutPrefix(entry, "OPENCODE_CONFIG_CONTENT="); ok {
+				var config struct{ Model string }
+				if err := json.Unmarshal([]byte(raw), &config); err != nil {
+					return nil, fmt.Errorf("OPENCODE_CONFIG_CONTENT is not a JSON object")
+				}
+				explicit = firstSet(config.Model, explicit)
+			}
+		}
+		var err error
+		modelName, err = w.runtime.SelectMarshalRoleModel(ctx, "planner", "opencode", explicit, modelName)
+		if err != nil {
+			w.RecordActivity(err.Error())
+			return nil, err
+		}
+		w.recordRoleModelWarning("planner", "opencode", explicit)
+	}
 	return openCodeLaunchEnv(env, modelName, marshalChat)
+}
+
+func (w *Workspace) recordRoleModelWarning(role, provider, id string) {
+	if warning := app.RoleModelWarning(role, provider, id); warning != "" {
+		w.RecordActivity(warning)
+	}
+}
+
+func nativeModelArg(args []string) string {
+	for i, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if (arg == "--model" || arg == "-m") && i+1 < len(args) {
+			return args[i+1]
+		}
+		if id, ok := strings.CutPrefix(arg, "--model="); ok {
+			return id
+		}
+	}
+	return ""
 }
 
 // plainSessionBriefingNote tells an OpenCode session opened from the Board
