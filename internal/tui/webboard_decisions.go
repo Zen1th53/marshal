@@ -204,7 +204,7 @@ func (w *Workspace) webDecide(f webboard.Frame, a webboard.Action) webboard.Resu
 	if !ok || cur.kind != d.Kind || w.decisionRevision(cur) != d.Revision {
 		return staleCard("The card changed since this page showed it; look again.")
 	}
-	if w.commandBusy.Load() {
+	if cur.kind != decisionAsk && w.commandBusy.Load() {
 		return w.webBusyResult("A command is still running on the Board; try again when it finishes.")
 	}
 	before := w.outputSeq.Load()
@@ -294,10 +294,13 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		if cur.kind == decisionAsk {
 			card := w.currentAsk()
 			n, err := strconv.Atoi(strings.TrimPrefix(c.Value, "ask:"))
-			if card == nil || err != nil || n < 0 || n >= len(card.Choices) {
+			if card == nil || askDecision(*card).key != cur.key || err != nil || n < 0 || n >= len(card.Choices) {
 				return staleCard("The question is no longer open.")
 			}
 			r := w.answerAskBound(w.workers.context(), askAnswerBinding{Project: card.Project, ID: card.ID, Launch: card.Launch, Revision: card.Revision, Actor: "owner:web", Key: card.Choices[n].Key})
+			if r.Status == "queued" || (r.Err == nil && askCardFromRecord(r.Record, nil).answerPending()) {
+				return webboard.Result{Status: "queued", Text: askAnswerWaiting}
+			}
 			if r.Err != nil {
 				return webboard.Result{Status: r.Status, Text: r.Err.Error()}
 			}

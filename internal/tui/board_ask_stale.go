@@ -31,8 +31,10 @@ func mergedTaskCount(run marshal.Run) int {
 
 // clearMootAsk closes an open ask card the run has moved past.
 func (w *Workspace) clearMootAsk(prev, cur *MarshalPanel) {
-	if askMoot(prev, cur) && w.currentAsk() != nil {
-		w.clearAsk()
+	if askMoot(prev, cur) {
+		if card := w.currentAsk(); card != nil && !card.answerPending() {
+			w.clearAsk()
+		}
 	}
 }
 

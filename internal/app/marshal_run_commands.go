@@ -37,9 +37,11 @@ type runWriter struct {
 	wake        chan struct{}
 	// Slow Manual stages own mu. Reviews hold a task reservation and
 	// release mu during model turns. Both delay saved Manual owner orders.
-	longStep     string
-	longStepDone chan struct{}
-	reviews      map[string]runTaskReview
+	longStep      string
+	longStepDone  chan struct{}
+	reviews       map[string]runTaskReview
+	reviewChanged chan struct{} // guarded by stateMu
+	reviewQueue   []string      // guarded by mu, in request order
 }
 
 func (w *runWriter) setLongStep(step string) {

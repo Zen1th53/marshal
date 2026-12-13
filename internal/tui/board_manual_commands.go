@@ -46,6 +46,7 @@ func (w *Workspace) saveWaitingWebCommand(ctx context.Context, line string) (str
 type savedBoardCommand struct {
 	Source       string
 	FreshSession bool
+	TaskDigest   string `json:",omitempty"`
 }
 
 func isBoardOrder(o store.DeferredOwnerOrder) bool {
@@ -104,7 +105,19 @@ func (w *Workspace) saveBoardCommand(ctx context.Context, run, task, stage strin
 		}
 		return "", app.ErrManualStageRequiresOwner
 	}
-	payload, err := json.Marshal(savedBoardCommand{Source: sourceOfContext(ctx), FreshSession: fresh})
+	digest := app.ManualReviewTarget(ctx)
+	if stage == "review" && digest == "" {
+		record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), run)
+		if err != nil {
+			return "", err
+		}
+		i := manualTaskIndex(record.Value, task)
+		if i < 0 {
+			return "", errors.New("the review task is no longer in the run")
+		}
+		digest = app.TaskCommandDigest(record.Value.Tasks[i])
+	}
+	payload, err := json.Marshal(savedBoardCommand{Source: sourceOfContext(ctx), FreshSession: fresh, TaskDigest: digest})
 	if err != nil {
 		return "", err
 	}
@@ -139,6 +152,9 @@ func (w *Workspace) deferredBoardApply(o store.DeferredOwnerOrder) (func(context
 		record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), o.RunID)
 		if err != nil {
 			return "", err
+		}
+		if stage == "review" {
+			ctx = app.WithManualReviewTarget(ctx, p.TaskDigest)
 		}
 		return w.runManualStageRetrying(ctx, o.RunID, record.Revision, stage, o.TaskID)
 	}, p.Source, nil

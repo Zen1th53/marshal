@@ -773,7 +773,9 @@ func ownerAsks(in flowIn) []ownerAsk {
 		case decisionNext:
 			add(true, "the run is done: choose what is next")
 		case decisionAsk:
-			add(true, "the Marshal asks: "+firstLine(v.ask.Question))
+			if !v.ask.answerPending() {
+				add(true, "the Marshal asks: "+firstLine(v.ask.Question))
+			}
 		case decisionRequirements:
 			add(true, "check the requirements")
 		case decisionChange:
@@ -1511,7 +1513,7 @@ func flowTasks(in flowIn) []vm.Task {
 		if row.State == "building" {
 			row.Provider = laneWait(b, t.ID)
 		}
-		if t.State == boardmodel.TaskReview && !b.ManualReviewing[t.ID] {
+		if !b.ManualReviewing[t.ID] {
 			if i := manualTaskIndex(in.run, t.ID); i >= 0 {
 				projectReviewWait(in, in.run.Tasks[i], &row)
 			}
@@ -1525,11 +1527,15 @@ func flowTasks(in flowIn) []vm.Task {
 }
 
 func projectReviewWait(in flowIn, task marshal.Task, row *vm.Task) {
-	wait := task.PendingReviewWait(app.MarshalReviewAttempt(task))
+	wait := task.RequestedReviewWait(app.MarshalReviewAttempt(task))
 	if wait == nil {
 		return
 	}
-	review := &vm.ReviewWait{Description: cleanBoard(wait.Description())}
+	review := &vm.ReviewWait{Description: cleanBoard(wait.Description()), Historical: wait.Superseded || task.State != marshal.HandedIn || task.ResultCommit == ""}
+	row.ReviewWait = review
+	if review.Historical {
+		return
+	}
 	if in.panel != nil {
 		review.RunID = in.panel.RunID
 	}
@@ -1540,8 +1546,7 @@ func projectReviewWait(in flowIn, task marshal.Task, row *vm.Task) {
 	}
 	canMerge := marshal.ManualSafeguardsOptional && task.CheckFailedLine() == "" && task.CheckMergeRefusedLine() == "" && task.DoesNotCompile() == ""
 	review.Merge = in.v.manualMerges[task.PlanTaskID].Attempt != 0 ||
-		canMerge && in.run.Pause == nil && in.run.Operation == nil && in.run.CommandFence == ""
-	row.ReviewWait = review
+		canMerge && in.run.State != marshal.Closed && in.run.Pause == nil && in.run.Operation == nil && in.run.CommandFence == ""
 	row.State, row.Note = "waiting", "review waiting"
 	row.Waiting = &vm.Waiting{Code: vm.WaitReviewProvider, Label: review.Description, Source: "run"}
 }

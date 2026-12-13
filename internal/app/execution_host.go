@@ -42,6 +42,8 @@ type ExecutionHost struct {
 	nativeTransport        *NativeTransport
 	shutdownErr            error
 
+	queuedOwnerAnswerCancels map[string]context.CancelFunc
+
 	*ControlAdapter
 	mu            sync.Mutex
 	closed        bool
@@ -693,6 +695,9 @@ func (h *ExecutionHost) Shutdown(ctx context.Context) error {
 		h.closed = true
 		if h.ownerQuestionCancel != nil {
 			h.ownerQuestionCancel()
+		}
+		for _, cancel := range h.queuedOwnerAnswerCancels {
+			cancel()
 		}
 		if h.proposalDecisionCancel != nil {
 			h.proposalDecisionCancel()

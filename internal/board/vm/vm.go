@@ -152,7 +152,7 @@ type TopBar struct {
 	StateTone      Tone
 	Finalization   Finalization
 	Workers        int // building worker lanes
-	Reviewing      int // hand-ins in review
+	Reviewing      int // active or queued reviews
 	Built          int // hand-ins built and waiting for the owner (Manual, no review running)
 	Failed         int // hand-ins whose check failed: the owner's call, not "built"
 	Inbox          int
@@ -381,7 +381,8 @@ type Task struct {
 	// Waiting is why the task does not move; nil while it builds or is done.
 	Waiting *Waiting
 	// ReviewWait gives the owner the choices for a requested hand-in review.
-	ReviewWait *ReviewWait
+	ReviewWait   *ReviewWait
+	ReviewQueued bool
 	// Model and Effort are what the task's worker (Writer) runs with: the
 	// owner's choice for the task, or the provider default its build used.
 	// Empty when none is chosen: the provider's own applies.
@@ -393,6 +394,7 @@ type ReviewWait struct {
 	Providers   []string `json:"providers,omitempty"`
 	RunID       string   `json:"runId,omitempty"`
 	Merge       bool     `json:"merge,omitempty"`
+	Historical  bool     `json:"historical,omitempty"`
 }
 
 // WriterWords is the task's worker as a card shows it: provider, model and
@@ -817,6 +819,8 @@ type Decision struct {
 	Choices []Choice
 	// Plan is the drafted plan the card approves, nil for other cards.
 	Plan *PlanPreview
+
+	AnswerPending bool // a saved answer is awaiting delivery
 }
 
 // Choice is one action of a decision card: ID is the typed action

@@ -214,8 +214,12 @@ func (s *Store) WaitingBoardOrders(ctx context.Context, project, run, task strin
 		WHERE project_id=? AND kind LIKE 'board/%' AND state IN ('queued','applying')`
 	args := []any{project}
 	if run != "" {
-		query += " AND run_id=? AND task_id=?"
-		args = append(args, run, task)
+		query += " AND run_id=?"
+		args = append(args, run)
+	}
+	if task != "" {
+		query += " AND task_id=?"
+		args = append(args, task)
 	}
 	rows, err := s.db.QueryContext(ctx, query+" ORDER BY seq", args...)
 	if err != nil {

@@ -581,7 +581,7 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 		}) {
 			return "", errors.New("the workspace is closing")
 		}
-		return "Checking whether the review of " + task + " can run. The Board and Activity will show the outcome.", nil
+		return "Review requested for " + task + ". The Board shows queued reviews and their outcomes.", nil
 	}
 	chatBuild := marshal.ManualSafeguardsOptional && manualBuildStage(stage) && app.IsMarshalChatOrder(ctx)
 	if marshal.ManualSafeguardsOptional && task != "" && app.IsMarshalChatOrder(ctx) {
@@ -657,7 +657,7 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 // stage itself still checks the task it names.
 func (w *Workspace) runManualStageRetrying(ctx context.Context, id string, revision int64, stage, task string) (string, error) {
 	reply, err := w.runManualRunStage(ctx, id, revision, stage, task)
-	for try := 0; try < 3 && marshal.ManualSafeguardsOptional && errors.Is(err, model.ErrConflict) && ctx.Err() == nil; try++ {
+	for try := 0; try < 3 && stage != "review" && marshal.ManualSafeguardsOptional && errors.Is(err, model.ErrConflict) && ctx.Err() == nil; try++ {
 		record, readErr := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), id)
 		if readErr != nil || record.Revision == revision {
 			break

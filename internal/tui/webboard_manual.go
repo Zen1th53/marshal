@@ -113,6 +113,7 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 								}
 							case marshal.HandedIn:
 								addRun("review", task.PlanTaskID)
+								caps[len(caps)-1].AttemptID = app.TaskCommandDigest(task)
 								if marshal.ManualSafeguardsOptional {
 									addBuild("build", task)
 									addBuild("build.from-scratch", task)
@@ -174,7 +175,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 	eligible := func() bool {
 		for _, c := range w.webManualCapabilities(ctx) {
 			if c.Op == i.Op && c.Target.Kind == i.TargetKind && c.Target.ID == i.Key &&
-				c.RunID == i.RunID && c.Revision == i.Revision && c.AttemptID == i.AttemptID {
+				c.RunID == i.RunID && (i.Op == "manual/review" || c.Revision == i.Revision) && c.AttemptID == i.AttemptID {
 				taskID = c.TaskID
 				return true
 			}
@@ -210,7 +211,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			var text string
 			var err error
 			switch {
-			case !eligible():
+			case i.Op != "manual/review" && !eligible():
 				err = model.ErrGoalConflict
 			case i.Op == "manual/use-plan":
 				p, readErr := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
@@ -230,6 +231,9 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			case i.TargetKind == "run":
 				stage := strings.TrimPrefix(i.Op, "manual/")
 				ctx = context.WithValue(ctx, commandSourceKey{}, commandSourceWeb)
+				if stage == "review" {
+					ctx = app.WithManualReviewTarget(ctx, i.AttemptID)
+				}
 				command := "/marshal " + stage + " " + taskID
 				switch stage {
 				case "build.skip-tests":

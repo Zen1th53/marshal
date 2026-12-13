@@ -93,10 +93,11 @@ type Board struct {
 	Inbox    []InboxItem    // snapshot; typed gates first, then arrival
 	Activity []ActivityLine // events; newest first, at most maxActivity
 	// ManualReviewing is set in Manual mode, read fresh for each paint: the
-	// tasks whose review is running right now. A handed-in task that only
+	// tasks with a running or queued review. A handed-in task that only
 	// awaits the owner's merge is not in it. Nil outside Manual, where every
 	// task in review counts.
-	ManualReviewing map[string]bool
+	ManualReviewing   map[string]bool
+	ManualReviewCount int // number of open review requests
 	// CheckFailed is set in Manual mode, with ManualReviewing: the tasks whose
 	// check failed on their result. They wait for the owner's call and are not
 	// counted as built.

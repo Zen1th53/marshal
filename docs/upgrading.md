@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.9.11
+
+Nothing to do. Your projects, settings and memory are kept.
+
 ## Upgrading to 0.9.10
 
 Nothing to do. Your projects, settings and memory are kept.

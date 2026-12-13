@@ -84,6 +84,17 @@ type askCard struct {
 	guard *guardAlert
 }
 
+const askAnswerPasted = "pasted"
+const askAnswerWaiting = "Answer saved. Waiting for delivery to the Marshal chat."
+
+func (c *askCard) answerPending() bool {
+	return c != nil && askReceiptPending(c.RequestReceipt)
+}
+
+func askReceiptPending(r *askRequestReceipt) bool {
+	return r.IsQueued() || (r != nil && r.DeliveryState == askAnswerPasted)
+}
+
 func (w *Workspace) askLedger() *askLedgerState {
 	w.permissions.mu.Lock()
 	defer w.permissions.mu.Unlock()
@@ -278,12 +289,19 @@ func (w *Workspace) recoverOpenAsk() *askCard {
 	}
 	card := askCardFromRecord(*rec, nil)
 	w.ask.mu.Lock()
-	if w.ask.card == nil {
+	restored := w.ask.card == nil
+	if restored {
 		w.ask.card = card
 	} else {
 		card = w.ask.card
 	}
 	w.ask.mu.Unlock()
+	if restored && rec.Source.Launch == "" && card.RequestReceipt != nil && card.RequestReceipt.DeliveryState == app.OwnerAnswerQueued {
+		w.startQueuedLocalAsk(askAnswerBinding{
+			Project: card.Project, ID: card.ID, Launch: card.Launch, Revision: card.Revision,
+			Actor: card.RequestReceipt.Actor, Choice: card.RequestReceipt.ChoiceIndex,
+		}, app.OwnerAnswerQueued)
+	}
 	return card
 }
 
@@ -371,8 +389,8 @@ func parseAskChoices(s string) ([]askChoice, error) {
 	return choices, nil
 }
 
-// openAsk shows the ask card, superseding any earlier open card: one open
-// question at a time. It persists the ask record with project, ID, launch,
+// openAsk shows the latest question, superseding any earlier unanswered card.
+// It persists the ask record with project, ID, launch,
 // revision and status before showing the card, records the question in
 // Activity and resolves the stored proposal as applied. No popup.
 func (w *Workspace) openAsk(p marshalProposal) {
@@ -415,7 +433,7 @@ func (w *Workspace) openAsk(p marshalProposal) {
 	}
 
 	if existing := ledger.records[id]; existing != nil {
-		if existing.Launch != launch || existing.Digest != digest {
+		if existing.Launch != launch || existing.Digest != digest || ledger.currentID != id {
 			ledger.mu.Unlock()
 			return
 		}
@@ -429,7 +447,7 @@ func (w *Workspace) openAsk(p marshalProposal) {
 	}
 
 	if ledger.currentID != "" && ledger.currentID != id {
-		if prev, ok := ledger.records[ledger.currentID]; ok && prev.Status == askStatusOpen {
+		if prev, ok := ledger.records[ledger.currentID]; ok && prev.Status == askStatusOpen && !askReceiptPending(prev.RequestReceipt) {
 			prev.Status = askStatusSuperseded
 			if err := w.persistAskRecordLocked(prev); err != nil {
 				ledger.mu.Unlock()
@@ -505,8 +523,8 @@ func (w *Workspace) currentAsk() *askCard {
 	return w.ask.card
 }
 
-// clearAsk closes the open card and marks its persisted record superseded if
-// it was still open.
+// clearAsk retires an unanswered card. A saved answer keeps its card until
+// delivery or until a newer question takes its place.
 func (w *Workspace) clearAsk() {
 	if w.executionHost != nil {
 		if rec, err := w.executionHost.CurrentOwnerQuestion(context.Background()); err == nil {
@@ -518,16 +536,22 @@ func (w *Workspace) clearAsk() {
 		}
 	}
 
-	serial := w.askLedger()
-	serial.answerMu.Lock()
-	defer serial.answerMu.Unlock()
+	ledger := w.askLedger()
+	ledger.answerMu.Lock()
+	defer ledger.answerMu.Unlock()
+	ledger.mu.Lock()
 	w.ask.mu.Lock()
 	prev := w.ask.card
+	if prev != nil {
+		if rec := ledger.records[prev.ID]; rec != nil && askReceiptPending(rec.RequestReceipt) {
+			w.ask.mu.Unlock()
+			ledger.mu.Unlock()
+			return
+		}
+	}
 	w.ask.card = nil
 	w.ask.mu.Unlock()
 	if prev != nil && prev.ID != "" {
-		ledger := w.askLedger()
-		ledger.mu.Lock()
 		if rec, ok := ledger.records[prev.ID]; ok && rec.Status == askStatusOpen {
 			rec.Status = askStatusSuperseded
 			_ = w.persistAskRecordLocked(rec)
@@ -535,8 +559,8 @@ func (w *Workspace) clearAsk() {
 				ledger.currentID = ""
 			}
 		}
-		ledger.mu.Unlock()
 	}
+	ledger.mu.Unlock()
 	w.requestRepaint()
 }
 
@@ -546,7 +570,7 @@ func askChoiceDigit(i int) rune { return '1' + rune(i) }
 // Enter also picks the first answer when a stopped run does not claim it.
 func (w *Workspace) handleAskKey(event KeyEvent) bool {
 	card := w.currentAsk()
-	if card == nil || w.anyBodyView() {
+	if card == nil || card.answerPending() || w.anyBodyView() {
 		return false
 	}
 	if event.Type == KeyEnter {
@@ -668,26 +692,28 @@ func (w *Workspace) deliverAskAnswer(ctx context.Context, rec askRecord, label s
 	w.chat.mu.Lock()
 	tr := w.chat.tr
 	now := time.Now()
-	if tr != nil {
-		w.chat.view.ScrollEnd()
-		w.chat.view.Append(chat.Entry{Role: chat.You, At: now, Text: label})
-		w.chat.view.SetThinking(true)
-	}
 	w.chat.mu.Unlock()
 	if tr != nil {
+		turn := chattransport.Turn{ID: rec.RequestReceipt.ReceiptID, Text: label}
+		if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
+			if errors.Is(err, chattransport.ErrTurnBusy) {
+				return err
+			}
+			w.memoryAnswer("The Marshal chat did not take your message: "+err.Error(), true)
+			return fmt.Errorf("%w: %v", errAskAdmissionUncertain, err)
+		}
+		w.chat.mu.Lock()
+		w.chat.view.ScrollEnd()
+		w.chat.view.Append(chat.Entry{Role: chat.You, At: now, Text: label})
+		w.chat.mu.Unlock()
 		w.markMarshalAnswered()
+		if err := w.persistAskAdmission(rec); err != nil {
+			return fmt.Errorf("%w: %v", errAskAdmissionUncertain, err)
+		}
 		w.say.mu.Lock()
 		w.say.next++
 		echoID := w.say.next
 		w.say.mu.Unlock()
-		if err := w.sendNativeTurn(ctx, tr, chattransport.NewTurn(label)); err != nil {
-			w.sayNote(sayEcho{id: echoID, At: now, Text: label, State: sayFailed, Why: err.Error()})
-			w.memoryAnswer("The Marshal chat did not take your message: "+err.Error(), true)
-			return fmt.Errorf("%w: %v", errAskAdmissionUncertain, err)
-		}
-		if err := w.persistAskAdmission(rec); err != nil {
-			return fmt.Errorf("%w: %v", errAskAdmissionUncertain, err)
-		}
 		w.sayNote(sayEcho{id: echoID, At: now, Text: label, State: saySent})
 		return nil
 	}
@@ -699,10 +725,13 @@ func (w *Workspace) deliverAskAnswer(ctx context.Context, rec askRecord, label s
 				return err
 			}
 			if errors.Is(err, errChatUnsubmitted) {
-				// Pasted, recorded as ours, not taken yet: the card stays
-				// and the next press submits it instead of pasting again.
-				w.noteUnsentPaste(pane, label, "", func() { w.settleUnsentAsk(rec.ID, label) })
-				return fmt.Errorf("the answer is pasted in the Marshal chat but not submitted yet; press the choice again (%w)", errChatUnsubmitted)
+				// From here only the paste observer can settle the receipt.
+				w.noteUnsentPaste(pane, label, "", func() {
+					w.startBackground(w.workers.context(), func(context.Context) {
+						w.settleUnsentAsk(rec.ID, rec.RequestReceipt.ReceiptID, label)
+					})
+				})
+				return err
 			}
 			return fmt.Errorf("%w: %v", errAskAdmissionUncertain, err)
 		}
@@ -732,29 +761,65 @@ func (w *Workspace) answerAskBound(ctx context.Context, req askAnswerBinding) as
 				return askAnswerResult{Status: "refused", Err: errNoRuntime}
 			}
 			result := w.executionHost.AnswerOwnerQuestion(a.localControl.Context(ctx), req)
-			if result.Err == nil {
-				if result.Status == "answered" && result.Receipt != nil {
-					label := result.Receipt.Label
-					w.chat.mu.Lock()
-					w.chat.view.Append(chat.Entry{Role: chat.You, At: time.Now(), Text: label})
-					w.chat.view.SetThinking(true)
-					w.chat.mu.Unlock()
-					w.markMarshalAnswered()
-					w.RecordActivity("You answered: " + label)
-					if a := w.guardAlertNow(); a != nil && askAboutGuard(rec.Question, rec.Choices) {
-						if askChoiceKeeps(label) {
-							w.guardKeepAlert(a)
-						} else if askChoiceUndoes(label) {
-							w.guardAnswered(a, label)
-						}
-					}
-				}
-				w.requestRepaint()
+			switch result.Status {
+			case "answered":
+				w.noteHostedAskAnswer(rec, result.Receipt.Label, true)
+			case app.OwnerAnswerQueued:
+				w.watchHostedAskAnswer(result.Record)
 			}
+			w.requestRepaint()
 			return result
 		}
 	}
 
+	return w.answerLocalAsk(ctx, req, false)
+}
+
+func (w *Workspace) noteHostedAskAnswer(rec askRecord, label string, thinking bool) {
+	w.chat.mu.Lock()
+	w.chat.view.Append(chat.Entry{Role: chat.You, At: time.Now(), Text: label})
+	if thinking {
+		w.chat.view.SetThinking(true)
+	}
+	w.chat.mu.Unlock()
+	w.markMarshalAnswered()
+	w.RecordActivity("You answered: " + label)
+	if a := w.guardAlertNow(); a != nil && askAboutGuard(rec.Question, rec.Choices) {
+		if askChoiceKeeps(label) {
+			w.guardKeepAlert(a)
+		} else if askChoiceUndoes(label) {
+			w.guardAnswered(a, label)
+		}
+	}
+}
+
+func (w *Workspace) watchHostedAskAnswer(saved askRecord) {
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		tick := time.NewTicker(sayPoll)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			rec, err := w.executionHost.OwnerQuestion(ctx, saved.ID)
+			if err != nil {
+				continue
+			}
+			if rec.Status == askStatusAnswered {
+				w.noteHostedAskAnswer(rec, saved.RequestReceipt.Label, false)
+			} else if rec.Status == askStatusOpen && rec.RequestReceipt != nil &&
+				(rec.RequestReceipt.DeliveryState == app.OwnerAnswerQueued || rec.RequestReceipt.DeliveryState == "journaled") {
+				continue
+			}
+			w.requestRepaint()
+			return
+		}
+	})
+}
+
+func (w *Workspace) answerLocalAsk(ctx context.Context, req askAnswerBinding, retry bool) askAnswerResult {
 	serial := w.askLedger()
 	serial.answerMu.Lock()
 	defer serial.answerMu.Unlock()
@@ -860,19 +925,7 @@ func (w *Workspace) answerAskBound(ctx context.Context, req askAnswerBinding) as
 		}
 	}
 
-	// Open ask: verify it is still the exact current open question on this workspace.
-	card := w.currentAsk()
-	if ledger.currentID != rec.ID || (card != nil && (card.ID != rec.ID || card.Launch != rec.Launch || card.Revision != rec.Revision)) {
-		cp := cloneAskRecord(rec)
-		ledger.mu.Unlock()
-		return askAnswerResult{
-			Status: "stale",
-			Record: cp,
-			Err:    errors.New("ask is no longer the current open question"),
-		}
-	}
-
-	// If already journaled in flight, refuse a conflicting action.
+	// A receipt belongs to this question even when another card is current.
 	if rec.RequestReceipt != nil {
 		if rec.RequestReceipt.ChoiceIndex != choiceIdx || rec.RequestReceipt.Actor != req.Actor {
 			cp := cloneAskRecord(rec)
@@ -883,7 +936,13 @@ func (w *Workspace) answerAskBound(ctx context.Context, req askAnswerBinding) as
 				Err:    errors.New("ask answer already journaled with a different action"),
 			}
 		}
-		if rec.RequestReceipt.DeliveryState == "journaled" {
+		state := rec.RequestReceipt.DeliveryState
+		if !retry && (state == app.OwnerAnswerQueued || state == askAnswerPasted) {
+			cp := cloneAskRecord(rec)
+			ledger.mu.Unlock()
+			return askAnswerResult{Status: app.OwnerAnswerQueued, Record: cp, Receipt: cp.RequestReceipt}
+		}
+		if state == "journaled" {
 			if w.store != nil && w.projectID != "" {
 				raw, found, err := w.store.MarshalProposalMarker(context.Background(), w.projectID, markerAskAdmissionPrefix+rec.RequestReceipt.ReceiptID)
 				var admitted askRequestReceipt
@@ -893,7 +952,9 @@ func (w *Workspace) answerAskBound(ctx context.Context, req askAnswerBinding) as
 					rec.AnsweredAt = admitted.AdmittedAt
 					err = w.persistAskRecordLocked(rec)
 					cp := cloneAskRecord(rec)
-					ledger.currentID = ""
+					if ledger.currentID == cp.ID {
+						ledger.currentID = ""
+					}
 					ledger.mu.Unlock()
 					w.ask.mu.Lock()
 					if w.ask.card != nil && w.ask.card.ID == cp.ID {
@@ -911,9 +972,27 @@ func (w *Workspace) answerAskBound(ctx context.Context, req askAnswerBinding) as
 			return askAnswerResult{Status: "refused", Record: cp, Err: errors.New("answer delivery awaits acknowledgement; it will not be sent twice")}
 		}
 	}
+	if retry && !rec.RequestReceipt.IsQueued() {
+		ledger.mu.Unlock()
+		return askAnswerResult{Status: "stale", Err: errors.New("the answer is no longer queued")}
+	}
+	if !retry {
+		w.ask.mu.Lock()
+		card := w.ask.card
+		w.ask.mu.Unlock()
+		if ledger.currentID != rec.ID || (card != nil && (card.ID != rec.ID || card.Launch != rec.Launch || card.Revision != rec.Revision)) {
+			cp := cloneAskRecord(rec)
+			ledger.mu.Unlock()
+			return askAnswerResult{Status: "stale", Record: cp, Err: errors.New("ask is no longer the current open question")}
+		}
+	}
 	ledger.mu.Unlock()
 
 	receiver, ok := w.assignedAskReceiver(rec.Launch)
+	if retry && (!ok || receiver != rec.RequestReceipt.Receiver) {
+		cp := cloneAskRecord(rec)
+		return askAnswerResult{Status: app.OwnerAnswerQueued, Record: cp, Receipt: cp.RequestReceipt}
+	}
 	if !ok {
 		w.setOutput("No Marshal chat is open; the answer was not sent.", true)
 		return askAnswerResult{
@@ -928,15 +1007,6 @@ func (w *Workspace) answerAskBound(ctx context.Context, req askAnswerBinding) as
 
 	// Journal receipt durably BEFORE delivering to the assigned receiver.
 	ledger.mu.Lock()
-	if rec.Status != askStatusOpen || ledger.currentID != rec.ID {
-		cp := cloneAskRecord(rec)
-		ledger.mu.Unlock()
-		return askAnswerResult{
-			Status: "stale",
-			Record: cp,
-			Err:    errors.New("ask changed before delivery"),
-		}
-	}
 	receipt := &askRequestReceipt{
 		ReceiptID:     askReceiptID(rec.ID, rec.Launch, rec.Revision, choiceIdx, req.Actor),
 		Action:        choice.Key,
@@ -947,8 +1017,14 @@ func (w *Workspace) answerAskBound(ctx context.Context, req askAnswerBinding) as
 		JournaledAt:   now,
 		DeliveryState: "journaled",
 	}
+	previous := rec.RequestReceipt
+	if retry {
+		*receipt = *previous
+		receipt.DeliveryState = "journaled"
+	}
 	rec.RequestReceipt = receipt
 	if err := w.persistAskRecordLocked(rec); err != nil {
+		rec.RequestReceipt = previous
 		cp := cloneAskRecord(rec)
 		ledger.mu.Unlock()
 		return askAnswerResult{
@@ -963,14 +1039,40 @@ func (w *Workspace) answerAskBound(ctx context.Context, req askAnswerBinding) as
 	// Deliver to the assigned receiver and wait for durable admission.
 	if err := w.deliverAskAnswer(ctx, recForDelivery, label); err != nil {
 		ledger.mu.Lock()
-		if cur, exists := ledger.records[rec.ID]; exists && cur.Status == askStatusOpen && cur.RequestReceipt != nil {
-			if !errors.Is(err, errAskAdmissionUncertain) {
-				cur.RequestReceipt.DeliveryState = "failed"
-			}
-			_ = w.persistAskRecordLocked(cur)
+		state := "failed"
+		switch {
+		case errors.Is(err, errChatBusy), errors.Is(err, errChatNotReady), errors.Is(err, chattransport.ErrTurnBusy):
+			state = app.OwnerAnswerQueued
+		case errors.Is(err, errChatUnsubmitted):
+			state = askAnswerPasted
+		case errors.Is(err, errAskAdmissionUncertain):
+			state = "journaled"
+		}
+		rec.RequestReceipt.DeliveryState = state
+		saveErr := w.persistAskRecordLocked(rec)
+		if saveErr != nil {
+			rec.RequestReceipt.DeliveryState = "journaled"
 		}
 		cp := cloneAskRecord(rec)
 		ledger.mu.Unlock()
+		w.ask.mu.Lock()
+		if w.ask.card != nil && w.ask.card.ID == cp.ID && w.ask.card.Revision == cp.Revision {
+			w.ask.card = askCardFromRecord(cp, w.ask.card.guard)
+		}
+		w.ask.mu.Unlock()
+		w.requestRepaint()
+		if saveErr != nil {
+			return askAnswerResult{Status: "refused", Record: cp, Err: saveErr}
+		}
+		if state == app.OwnerAnswerQueued || state == askAnswerPasted {
+			if !retry {
+				req.Choice, req.Key = choiceIdx, ""
+				w.startQueuedLocalAsk(req, state)
+			}
+			// The receipt was accepted. The error describes the delivery
+			// attempt, so callers that require admission can distinguish it.
+			return askAnswerResult{Status: app.OwnerAnswerQueued, Record: cp, Receipt: cp.RequestReceipt, Err: err}
+		}
 		return askAnswerResult{
 			Status:  "refused",
 			Record:  cp,
@@ -980,6 +1082,42 @@ func (w *Workspace) answerAskBound(ctx context.Context, req askAnswerBinding) as
 	}
 
 	return w.admitAskAnswered(ledger, rec, label)
+}
+
+// startQueuedLocalAsk keeps the receipt bound to the original chat. If a
+// paste is already in the pane, only submit that paste, without typing again.
+func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding, state string) {
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		tick := time.NewTicker(sayPoll)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			if state == askAnswerPasted {
+				rec, found := w.askRecordByID(req.ID)
+				if !found || rec.Status != askStatusOpen || rec.Launch != req.Launch || rec.Revision != req.Revision ||
+					rec.RequestReceipt == nil || rec.RequestReceipt.DeliveryState != askAnswerPasted ||
+					rec.RequestReceipt.Actor != req.Actor || rec.RequestReceipt.ChoiceIndex != req.Choice {
+					return
+				}
+				if receiver, live := w.assignedAskReceiver(req.Launch); !live || receiver != rec.RequestReceipt.Receiver {
+					continue
+				}
+				if pane, ok := strings.CutPrefix(rec.RequestReceipt.Receiver, "tmux-chat:"); ok && pane != "" {
+					w.submitOwnLeftover(ctx, pane, false)
+				}
+				continue
+			}
+			result := w.answerLocalAsk(ctx, req, true)
+			if result.Status != app.OwnerAnswerQueued {
+				return
+			}
+			state = result.Receipt.DeliveryState
+		}
+	})
 }
 
 // admitAskAnswered marks rec answered once the receiver durably admitted
@@ -1034,15 +1172,15 @@ func (w *Workspace) admitAskAnswered(ledger *askLedgerState, rec *askRecord, lab
 }
 
 // settleUnsentAsk completes an ask answer whose paste the chat took after
-// delivery had reported it unsubmitted: the receipt that was left failed
+// delivery had reported it unsubmitted: the pending receipt
 // is admitted and the card closes, exactly as a delivery that succeeded.
-func (w *Workspace) settleUnsentAsk(id, label string) {
+func (w *Workspace) settleUnsentAsk(id, receiptID, label string) {
 	ledger := w.askLedger()
 	ledger.answerMu.Lock()
 	defer ledger.answerMu.Unlock()
 	ledger.mu.Lock()
 	rec, ok := ledger.records[id]
-	if !ok || rec.Status != askStatusOpen || rec.RequestReceipt == nil || rec.RequestReceipt.Label != label {
+	if !ok || rec.Status != askStatusOpen || rec.RequestReceipt == nil || rec.RequestReceipt.ReceiptID != receiptID || rec.RequestReceipt.DeliveryState != askAnswerPasted {
 		ledger.mu.Unlock()
 		return
 	}
@@ -1079,7 +1217,7 @@ func (w *Workspace) answerAskChoice(card *askCard, i int) {
 		Actor:    "owner:tui",
 		Choice:   i,
 	})
-	if r.Err != nil && w.outputSeq.Load() == seq {
+	if r.Status != app.OwnerAnswerQueued && r.Err != nil && w.outputSeq.Load() == seq {
 		// Never leave the owner at a card that did nothing.
 		w.setOutput("The answer was not sent: "+r.Err.Error(), true)
 		if errors.Is(r.Err, errChatUnsubmitted) {

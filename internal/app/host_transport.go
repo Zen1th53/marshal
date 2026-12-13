@@ -86,6 +86,16 @@ func (b *HostBrokers) ReleaseBrokerTransport(launch string) {
 	b.mu.Unlock()
 }
 
+// brokerTurnInFlight is a readiness hint. DeliverBrokerTurn still checks
+// the binding and the transport arbitrates any concurrent sends.
+func (b *HostBrokers) brokerTurnInFlight(launch string) bool {
+	b.mu.Lock()
+	t := b.transports[launch]
+	b.mu.Unlock()
+	inFlight, ok := t.transport.(interface{ InFlight() bool })
+	return ok && inFlight.InFlight()
+}
+
 // DeliverBrokerTurn sends to the retained launch, including when no terminal
 // observes it. Admission is serialized with revocation. Transport I/O runs
 // outside the lifecycle lock so shutdown can close a backpressured receiver.

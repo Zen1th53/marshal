@@ -237,6 +237,11 @@ func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []board
 			delete(s.dismissed, k)
 		}
 	}
+	// Keep delivery visible when the run reaches it. Earlier questions and
+	// requirements are still selectable from the Inbox.
+	deliveryReady := slices.ContainsFunc(found, func(d v2Decision) bool {
+		return d.kind == decisionDelivery && !s.dismissed[d.key]
+	})
 	// The decision the owner chose (o on its row) is the card while it waits.
 	if preferred != "" {
 		for _, d := range found {
@@ -246,6 +251,9 @@ func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []board
 		}
 	}
 	for _, d := range found {
+		if deliveryReady && (d.kind == decisionAsk || d.kind == decisionRequirements) {
+			continue
+		}
 		if !s.dismissed[d.key] {
 			return d, true
 		}

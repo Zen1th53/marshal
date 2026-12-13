@@ -110,10 +110,13 @@ features:
 
   - id: attributable-question-answers
     status: unknown
-    name: Numbered Marshal question answers on terminal and Web, bound to the current question and durable delivery receipt
+    name: Numbered Marshal question answers on terminal and Web, with a durable receipt and delivery to the original chat even after a newer question
     editions: [default, governed]
     sources:
+      - internal/app/host_owner_answers.go
+      - internal/chattransport/durable.go
       - internal/tui/board_ask.go
+      - internal/tui/board_next_goal.go
       - internal/tui/boardv2_cards_owner.go
       - internal/tui/board_decisions_view.go
       - internal/tui/webboard_act.go
@@ -130,10 +133,34 @@ features:
       - routeOrCommand: "#home"
         anchor: 'function renderButtons('
         kind: control
+      - routeOrCommand: "#home"
+        anchor: 'var answerPending = d && d.answerPending;'
+        kind: view
     tui:
       - routeOrCommand: Ctrl+K → decide
         anchor: 'func (w *Workspace) handleAskKey('
         kind: control
+      - routeOrCommand: Home
+        anchor: 'Answer saved. Waiting for delivery to the Marshal chat.'
+        kind: view
+
+  - id: home-delivery-priority
+    status: unknown
+    name: Home shows an available Deliver card ahead of questions and requirements
+    editions: [default, governed]
+    sources:
+      - internal/tui/boardv2_cards_decision.go
+    tests: []
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function fromYouCard(d)'
+        kind: view
+    tui:
+      - routeOrCommand: Home
+        anchor: 'deliveryReady && (d.kind == decisionAsk || d.kind == decisionRequirements)'
+        kind: view
 
   - id: authenticated-settings-actions
     status: unknown
@@ -2516,10 +2543,13 @@ features:
 
   - id: waiting-hand-in-review
     status: works
-    name: See why a requested review waits and choose how to proceed
+    name: Run several hand-in reviews and see each outcome
     editions: [default, governed]
     sources:
+      - internal/app/marshal_review_concurrency.go
       - internal/app/marshal_review_wait.go
+      - internal/app/marshal_task_report.go
+      - internal/store/marshal_manual_attempts.go
       - internal/app/marshal_manual_run.go
       - internal/app/worker_reassign.go
       - internal/marshal/review_wait.go
@@ -2529,6 +2559,7 @@ features:
     tests: []
     docs:
       - docs/configuration.md#hand-in-review-provider
+      - docs/how-it-works.md#3-independent-review-reviewing-phase
     web:
       - routeOrCommand: "#home"
         anchor: 'function renderReviewWaits(f)'
@@ -2539,6 +2570,9 @@ features:
     tui:
       - routeOrCommand: Home
         anchor: 'task.ID+" "+task.ReviewWait.Description'
+        kind: view
+      - routeOrCommand: Home
+        anchor: 'task.ID+" · "+marshal.ManualReviewQueued'
         kind: view
 
   - id: cross-review-required

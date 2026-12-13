@@ -87,14 +87,22 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 		"check": "checking integration", "close": "delivering run",
 	}[stage]
 	a := marshal.ManualAttempt{RequestID: id, RunID: runID, TaskID: task, Stage: stage, Phase: phase, Started: now, Deadline: deadline.UTC()}
-	if deadline, ok := ctx.Deadline(); ok && deadline.Before(a.Deadline) {
-		a.Deadline = deadline.UTC()
+	if !a.Deadline.IsZero() {
+		if deadline, ok := ctx.Deadline(); ok && deadline.Before(a.Deadline) {
+			a.Deadline = deadline.UTC()
+		}
+	} else if stage == "review" {
+		a.Phase = marshal.ManualReviewQueued
 	}
 	// The owner's stop cancels stopCtx, which has no deadline of its own:
 	// it still reaches follow-up work detached from the attempt's deadline
 	// (driver.DetachDeadline) after that deadline has passed.
 	stopCtx, cancel := context.WithCancelCause(ctx)
-	attemptCtx, release := context.WithDeadline(driver.WithStopAnchor(stopCtx), a.Deadline)
+	attemptCtx := driver.WithStopAnchor(stopCtx)
+	release := func() {}
+	if !a.Deadline.IsZero() {
+		attemptCtx, release = context.WithDeadline(attemptCtx, a.Deadline)
+	}
 	reg := &r.manualAttempts
 	reg.mu.Lock()
 	err := r.store.StartManualAttempt(ctx, r.ProjectID(), a)
@@ -194,7 +202,7 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 		outcome = "timed out"
 	case cause != nil:
 		outcome = "interrupted"
-	case stageErr != nil:
+	case stageErr != nil && (a.Stage != "review" || outcome == ""):
 		outcome = "failed"
 	case outcome == "":
 		outcome = "completed"
@@ -211,7 +219,7 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 		chargeErr = s.recordMarshalCharge(ctx, a.RunID, a.TaskID, phase, charge)
 	}
 	keptWork := ""
-	if interrupted {
+	if interrupted && (a.Stage != "review" || !a.Deadline.IsZero()) {
 		if a.Stage == "build" && outcome == "timed out" {
 			keptWork, recoveryErr = s.settleTimedOutManualBuild(ctx, a)
 		} else {

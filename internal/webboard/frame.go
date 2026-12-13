@@ -311,8 +311,9 @@ type Task struct {
 	// Provider is its worker's retry or capacity notice, "" for none.
 	Provider string `json:"wait"`
 	// Waiting is why the task does not move, null while it builds or is done.
-	Waiting    *Waiting       `json:"waiting"`
-	ReviewWait *vm.ReviewWait `json:"reviewWait,omitempty"`
+	Waiting      *Waiting       `json:"waiting"`
+	ReviewWait   *vm.ReviewWait `json:"reviewWait,omitempty"`
+	ReviewQueued bool           `json:"reviewQueued,omitempty"`
 }
 
 type Worker struct {
@@ -494,6 +495,8 @@ type Decision struct {
 	Revision string       `json:"revision"`
 	Choices  []Choice     `json:"choices"`
 	Plan     *PlanPreview `json:"plan,omitempty"`
+
+	AnswerPending bool `json:"answerPending,omitempty"`
 }
 
 // Choice is one typed action of a decision card.
@@ -682,7 +685,7 @@ func FromBoard(b vm.Board) Frame {
 			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
 	}
 	for _, t := range b.Tasks {
-		row := Task{ManualAttempts: t.ManualAttempts, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
+		row := Task{ManualAttempts: t.ManualAttempts, ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
 		if t.ReviewWait != nil {
 			review := *t.ReviewWait
 			review.Description = plain(review.Description, DetailChars)
@@ -715,7 +718,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Ready.Defaults = append(f.Ready.Defaults, Setting{Name: d[0], Value: d[1]})
 	}
 	if d := b.Decision; d != nil {
-		c := &Decision{Binding: d.Binding, Kind: d.Kind, Title: d.Title, Corner: d.Corner, Summary: d.Summary, ChangedNote: d.ChangedNote,
+		c := &Decision{AnswerPending: d.AnswerPending, Binding: d.Binding, Kind: d.Kind, Title: d.Title, Corner: d.Corner, Summary: d.Summary, ChangedNote: d.ChangedNote,
 			Nodes: []Node{}, Lines: []CardLine{}, HasLink: d.Link != "", NoDisplay: d.NoDisplay, SelfApproval: d.SelfApproval,
 			Actions: keys(d.Actions), Links: []Link{}, Revision: d.Revision, Choices: []Choice{}, Plan: planPreview(d.Plan)}
 		for _, x := range d.Choices {

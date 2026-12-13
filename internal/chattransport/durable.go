@@ -12,6 +12,10 @@ import (
 	"sync"
 )
 
+// ErrTurnBusy means another live turn owns the outbox. The new turn has
+// not been prepared or sent and can safely be tried again.
+var ErrTurnBusy = errors.New("another chat turn is still running")
+
 // Durable records intent before sending. An interrupted send is uncertain and
 // must be reconciled by the owner, never automatically replayed into a provider
 // that offers no idempotency contract.
@@ -148,7 +152,10 @@ func (d *Durable) prepare(t Turn) error {
 			}
 			return nil
 		}
-		if d.state.Pending.ID == t.ID || d.active != "" || d.prepared != "" {
+		if d.state.Pending.ID != t.ID && (d.active != "" || d.prepared != "") {
+			return fmt.Errorf("%w: message %s is still active", ErrTurnBusy, d.state.Pending.ID)
+		}
+		if d.state.Pending.ID == t.ID {
 			return fmt.Errorf("message %s has uncertain or pending delivery; /view chat pending shows its saved text; check provider history before /view chat resolve %s", d.state.Pending.ID, d.state.Pending.ID)
 		}
 		old := d.state

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -1453,14 +1454,15 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 			if !manual {
 				return "", nil
 			}
-			return "", model.ErrConflict
+			return "", fmt.Errorf("%w: the plan or hand-in changed during review", model.ErrConflict)
 		}
 		if current.CommandFence != run.CommandFence || current.State == marshal.Closed ||
-			(current.Pause != nil || current.State == marshal.AwaitingUser) && (!manual || revision != rev) {
+			(current.Pause != nil || current.State == marshal.AwaitingUser) &&
+				(!manual || current.State != run.State || !reflect.DeepEqual(current.Pause, run.Pause)) {
 			if !manual {
 				return "", nil
 			}
-			return "", model.ErrConflict
+			return "", fmt.Errorf("%w: the run was stopped or paused during review", model.ErrConflict)
 		}
 		if err := unfinishedMarshalOperation(current); err != nil {
 			return "", err
@@ -1470,7 +1472,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		}
 		if current.EffectiveReviewPolicy() != reviewPolicy || current.Settings.AcceptanceMode != run.Settings.AcceptanceMode ||
 			current.TaskControl(current.Tasks[i]) != run.TaskControl(*t) {
-			return "", model.ErrConflict
+			return "", fmt.Errorf("%w: the review policy or task control changed during review", model.ErrConflict)
 		}
 		run, rev = current, revision
 		t = &run.Tasks[i]
@@ -1484,7 +1486,10 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if note := s.codeEvidenceReviewNote(ctx, runID, taskID); note != "" {
 		proposal.Reasons = append(proposal.Reasons, note)
 	}
-	pauseCrossReview := func(cause error) error {
+	crossReviewFailure := func(cause error) error {
+		if requestedReview(ctx) {
+			return cause
+		}
 		return s.pauseUnavailableCrossReviewer(ctx, runID, run, rev, cause)
 	}
 	crossReviewAccepted := false
@@ -1509,11 +1514,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	}
 	if crossReviewRequired {
 		if crossErr != nil {
-			var blocked *reviewStartError
-			if requestedReview(ctx) && errors.As(crossErr, &blocked) {
-				return "", blocked
-			}
-			return "", pauseCrossReview(crossErr)
+			return "", crossReviewFailure(crossErr)
 		}
 		if err := checkArchitectureReview(&crossReview, architectureRequired); err != nil {
 			return "", err
@@ -1534,7 +1535,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 			crossReviewData["cross_review_reference_notes"] = notes
 		}
 		if err = marshal.CheckCrossReviewProvider(crossReviewRequired, crossReviewerProvider); err != nil {
-			return "", pauseCrossReview(err)
+			return "", crossReviewFailure(err)
 		}
 		crossReviewAccepted = crossReview.Verdict == marshal.VerdictAccept
 		crossReviewData["cross_review_verdict"] = string(crossReview.Verdict)
@@ -1616,18 +1617,16 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		}
 	}
 
-	if _, err = s.Store.SetMarshalReview(ctx, runID, taskID, attempt, proposal); err != nil {
-		return "", err
-	}
 	if err := marshal.SetTaskState(t, marshal.Accepted); err != nil {
 		return "", err
 	}
-	if err = s.save(ctx, runID, run, rev); err != nil {
+	recordAcceptedChecks(eventData, run, *t, h)
+	event, err := s.decisionEvent(runID, taskID, events.EventTypeMarshalTaskAccepted, eventData)
+	if err != nil {
 		return "", err
 	}
-	recordAcceptedChecks(eventData, run, *t, h)
-	if err = s.record(ctx, runID, taskID, events.EventTypeMarshalTaskAccepted, eventData); err != nil {
-		return result, err
+	if err := s.saveCommandResult(ctx, runID, run, rev, &event, nil, attempt, &proposal); err != nil {
+		return "", err
 	}
 	s.announceTask(ctx, runID, taskID, attempt, TaskNoticeReviewAccepted, fmt.Sprint(rev), "Task "+taskID+" passed review and waits for merge; it is not complete yet.", "")
 	return result, nil

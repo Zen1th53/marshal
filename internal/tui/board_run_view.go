@@ -662,7 +662,15 @@ func (v boardVisual) taskRows(t vm.Task, now time.Time, idW, stW, w int) []strin
 			rows = append(rows, indent+r)
 		}
 	}
+	if t.ReviewQueued {
+		rows = append(rows, indent+marshal.ManualReviewQueued)
+	}
 	if t.ReviewWait != nil {
+		if t.ReviewWait.Historical {
+			for _, line := range wrapWords(t.ReviewWait.Description, room) {
+				rows = append(rows, indent+line)
+			}
+		}
 		for _, action := range reviewWaitOptions(t) {
 			for _, line := range wrapWords(action, room) {
 				rows = append(rows, indent+line)
@@ -676,6 +684,9 @@ func (v boardVisual) taskRows(t vm.Task, now time.Time, idW, stW, w int) []strin
 }
 
 func reviewWaitOptions(t vm.Task) []string {
+	if t.ReviewWait.Historical {
+		return nil
+	}
 	var actions []string
 	for _, provider := range t.ReviewWait.Providers {
 		actions = append(actions, "Switch to "+provider+": /marshal settings review-provider "+provider)
@@ -1785,7 +1796,13 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 		if t.Provider != "" {
 			lines = append(lines, t.Provider)
 		}
+		if t.ReviewQueued {
+			lines = append(lines, marshal.ManualReviewQueued)
+		}
 		if t.ReviewWait != nil {
+			if t.ReviewWait.Historical {
+				lines = append(lines, t.ReviewWait.Description)
+			}
 			lines = append(lines, reviewWaitOptions(t)...)
 		}
 	case "lane":
