@@ -140,7 +140,7 @@ func (c reqCard) complete() bool {
 }
 
 // openRequirements shows the card, replacing any card still open and closing
-// any open ask card. It records the update in Activity and resolves the stored
+// an unanswered ask card. It records the update in Activity and resolves the stored
 // proposal as applied, like intake. No popup.
 func (w *Workspace) openRequirements(p marshalProposal) {
 	lines, err := parseRequirementsCard(p.card)
@@ -174,9 +174,11 @@ func (w *Workspace) openRequirements(p marshalProposal) {
 		return
 	}
 	// A requirements card after a closed run is the next goal's: from now
-	// on that run is history, not a decision.
+	// on that run is history. A saved answer can still be waiting on its chat.
 	w.noteNextGoal(card.At)
-	w.clearAsk()
+	if !w.currentAsk().answerPending() {
+		w.clearAsk()
+	}
 	w.RecordActivity(fmt.Sprintf("Marshal: requirements card updated (%d of %d filled).", card.filled(), card.total()))
 	if w.store != nil {
 		_ = w.store.ResolveMarshalProposal(context.Background(), w.projectID, p.occurrence, "applied")

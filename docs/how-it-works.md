@@ -366,7 +366,10 @@ Codex task review uses your selected model when the active account offers it.
 If the catalog no longer offers that model, Marshal selects one the account
 lists. In the default edition's Auto mode, Marshal can try another eligible
 provider when an independent reviewer rejects a model or is otherwise
-unavailable. A Manual review request that cannot start leaves the hand-in
+unavailable. Manual reviews on one run share its configured concurrency.
+Additional requests queue and start when a slot opens. Both Boards include
+queued requests in the reviewing count. A Manual review request that cannot
+start leaves the hand-in
 and its reason on both Boards. The task card offers a switch to an enabled
 review provider with room and, when eligible, a merge on your own checks.
 The chat receipt reports the blocker once known. For an older run paused on a failed review,

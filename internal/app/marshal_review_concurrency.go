@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -26,6 +27,53 @@ func (s *MarshalService) reviewCap(ctx context.Context, run marshal.Run) int {
 	return cap
 }
 
+// signalReviewChange requires stateMu.
+func (w *runWriter) signalReviewChange() {
+	if w.reviewChanged != nil {
+		close(w.reviewChanged)
+		w.reviewChanged = nil
+	}
+}
+
+// waitReviewSlot holds the writer on entry and return. Only the next request
+// can take a slot, and it keeps the writer until runReviewTurns registers it.
+func (s *MarshalService) waitReviewSlot(ctx context.Context, w *runWriter, runID string, attempt marshal.ManualAttempt) error {
+	w.reviewQueue = append(w.reviewQueue, attempt.RequestID)
+	defer func() {
+		i := slices.Index(w.reviewQueue, attempt.RequestID)
+		w.reviewQueue = slices.Delete(w.reviewQueue, i, i+1)
+		w.stateMu.Lock()
+		w.signalReviewChange()
+		w.stateMu.Unlock()
+	}()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		run, _, err := s.load(ctx, runID)
+		if err != nil {
+			return err
+		}
+		cap := s.reviewCap(ctx, run)
+		w.stateMu.Lock()
+		if w.reviewQueue[0] == attempt.RequestID && w.reviews[attempt.TaskID].done == nil && len(w.reviews) < cap {
+			w.stateMu.Unlock()
+			return nil
+		}
+		if w.reviewChanged == nil {
+			w.reviewChanged = make(chan struct{})
+		}
+		changed := w.reviewChanged
+		w.stateMu.Unlock()
+		w.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+		}
+		w.mu.Lock()
+	}
+}
+
 // runReviewTurns is entered with the writer held by the caller. It releases
 // it only for model work and reclaims it before any verdict can be saved.
 func (s *MarshalService) runReviewTurns(ctx context.Context, run marshal.Run, taskID string, turns func(context.Context) error) error {
@@ -33,17 +81,20 @@ func (s *MarshalService) runReviewTurns(ctx context.Context, run marshal.Run, ta
 	if w == nil {
 		return turns(ctx)
 	}
-	cap := s.reviewCap(ctx, run)
-	w.stateMu.Lock()
-	if _, busy := w.reviews[taskID]; busy {
+	// Requested reviews already took a slot under this same writer.
+	if !requestedReview(ctx) {
+		cap := s.reviewCap(ctx, run)
+		w.stateMu.Lock()
+		_, busy := w.reviews[taskID]
+		full := len(w.reviews) >= cap
 		w.stateMu.Unlock()
-		return &ManualReviewWait{Task: taskID}
+		if busy {
+			return &ManualReviewWait{Task: taskID}
+		}
+		if full {
+			return fmt.Errorf("%w (worker cap %d)", errReviewCapacity, cap)
+		}
 	}
-	if len(w.reviews) >= cap {
-		w.stateMu.Unlock()
-		return fmt.Errorf("%w (worker cap %d)", errReviewCapacity, cap)
-	}
-	w.stateMu.Unlock()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	finish := w.beginReview(taskID, cancel)

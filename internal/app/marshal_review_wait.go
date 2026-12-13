@@ -2,8 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"os/exec"
 	"strings"
 	"time"
@@ -123,9 +121,12 @@ func (r *Runtime) ReviewProviderOptions(ctx context.Context) []string {
 	return options
 }
 
-// saveReviewWait runs under the run writer, after the review has released
-// and reacquired it. Do not attach a late failure to a replacement hand-in.
-func (s *MarshalService) saveReviewWait(ctx context.Context, runID string, before marshal.Run, task marshal.Task, wait *marshal.ReviewWait) error {
+// clearReviewWait runs under the run writer and clears the reviewed hand-in’s notice.
+func (s *MarshalService) clearReviewWait(ctx context.Context, runID string, before marshal.Run, task marshal.Task) error {
+	wait := task.PendingReviewWait(MarshalReviewAttempt(task))
+	if wait == nil {
+		return nil
+	}
 	current, revision, err := s.load(ctx, runID)
 	if err != nil {
 		return err
@@ -133,27 +134,37 @@ func (s *MarshalService) saveReviewWait(ctx context.Context, runID string, befor
 	i := taskIndex(current, task.PlanTaskID)
 	if i < 0 || current.PlanID != before.PlanID || current.PlanVersion != before.PlanVersion ||
 		current.ApprovalScopeDigest != before.ApprovalScopeDigest || current.CommandFence != before.CommandFence ||
-		current.State == marshal.Closed || current.Tasks[i].State != marshal.HandedIn ||
-		TaskCommandDigest(current.Tasks[i]) != TaskCommandDigest(task) {
+		current.State == marshal.Closed {
 		return model.ErrConflict
 	}
-	if wait != nil {
-		wait.Commit, wait.Attempt = task.ResultCommit, MarshalReviewAttempt(task)
-	}
-	if old := current.Tasks[i].ReviewWait; old == nil && wait == nil || old != nil && wait != nil && *old == *wait {
+	// The verdict can change the task state and advance its attempt.
+	if saved := current.Tasks[i].ReviewWait; saved == nil || *saved != *wait {
 		return nil
 	}
-	current.Tasks[i].ReviewWait = wait
+	current.Tasks[i].ReviewWait = nil
 	return s.save(ctx, runID, current, revision)
 }
 
-func (s *MarshalService) manualReviewWaitReply(ctx context.Context, runID string, run marshal.Run, task marshal.Task, blocked *reviewStartError) (string, error) {
-	if err := s.saveReviewWait(ctx, runID, run, task, &blocked.wait); err != nil {
-		return "", errors.Join(blocked, fmt.Errorf("could not record the review wait: %w", err))
+// recordRequestedReviewWait runs with the run writer held. A superseded
+// request leaves a notice on its task without offering actions for the old hand-in.
+func (s *MarshalService) recordRequestedReviewWait(ctx context.Context, runID, taskID, digest string, wait marshal.ReviewWait) (marshal.ReviewWait, error) {
+	current, revision, err := s.load(ctx, runID)
+	if err != nil {
+		return wait, err
 	}
-	reply := task.PlanTaskID + " " + blocked.wait.Description() + "."
-	if marshal.ManualSafeguardsOptional && task.CheckMergeRefusedLine() == "" && task.CheckFailedLine() == "" {
-		reply += " If your own checks are sufficient, " + manualMergeEffect(run, task.PlanTaskID) + " (" + manualNext("merge", task.PlanTaskID) + ")."
+	i := taskIndex(current, taskID)
+	if i < 0 {
+		return wait, model.ErrNotFound
 	}
-	return reply, nil
+	task := &current.Tasks[i]
+	if digest == "" || TaskCommandDigest(*task) != digest {
+		wait = marshal.ReviewWait{Superseded: true, Reason: "the requested hand-in was superseded"}
+	} else {
+		wait.Commit, wait.Attempt = task.ResultCommit, MarshalReviewAttempt(*task)
+	}
+	if old := task.ReviewWait; old != nil && *old == wait {
+		return wait, nil
+	}
+	task.ReviewWait = &wait
+	return wait, s.save(ctx, runID, current, revision)
 }

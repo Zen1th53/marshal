@@ -16,7 +16,7 @@ import (
 // not only once it starts building. The first sign of it is the Marshal's
 // requirements card for it (or the confirmed goal itself, when it is written
 // without a card). From then on the run that closed before it is history:
-// its "what next?" card, its open question, its finished counts on Now and
+// its "what next?" card, its unanswered question, its finished counts on Now and
 // the DONE header go away everywhere (the terminal Board, o, the Inbox, the
 // Web Home), and the Board shows the new goal's stage. The closed run stays
 // in Activity and in the run history.
@@ -47,8 +47,8 @@ func (w *Workspace) closedRunNow() string {
 
 // noteNextGoal records that the owner gave a new goal after the closed run
 // on the Board, and retires that run's decisions: its "what next?" card and
-// a question the Marshal asked before the new goal. It does nothing while a
-// run is open (that run's own cards stay) or when no run closed yet.
+// an unanswered question the Marshal asked before the new goal. It does
+// nothing while a run is open or when no run has closed yet.
 func (w *Workspace) noteNextGoal(now time.Time) {
 	run := w.closedRunNow()
 	if run == "" {
@@ -62,7 +62,7 @@ func (w *Workspace) noteNextGoal(now time.Time) {
 	if w.currentNext() != nil {
 		w.clearNext()
 	}
-	if a := w.currentAsk(); a != nil && a.At.Before(now) {
+	if a := w.currentAsk(); a != nil && a.At.Before(now) && !a.answerPending() {
 		w.clearAsk()
 	}
 	w.requestRepaint()

@@ -19,7 +19,7 @@ func (s *Store) SaveMarshalState(ctx context.Context, projectID, runID string, r
 	return s.saveMarshalState(ctx, projectID, runID, run, expected, event, handin, nil, attempt, notices)
 }
 
-// SaveMarshalReviewState commits a return decision and its notices, with the
+// SaveMarshalReviewState commits a review decision and its notices, with the
 // review when this is the first decision recorded for the attempt.
 func (s *Store) SaveMarshalReviewState(ctx context.Context, projectID, runID string, run marshal.Run, expected int64, event *events.Event, review *marshal.Review, attempt int, notices ...NoticeWrite) error {
 	return s.saveMarshalState(ctx, projectID, runID, run, expected, event, nil, review, attempt, notices)

@@ -164,6 +164,12 @@ func askDecision(c askCard) v2Decision {
 	if c.guard != nil {
 		d.card.ChangedNote = "it decides the changed files"
 	}
+	if c.answerPending() {
+		d.card.AnswerPending = true
+		d.card.Summary = askAnswerWaiting
+		d.card.Lines = append(d.card.Lines, vm.CardLine{Label: "Saved answer", Text: c.RequestReceipt.Label})
+		return d
+	}
 	var as []ownerAction
 	for i, ch := range c.Choices {
 		as = append(as, ownerAction{string(askChoiceDigit(i)), ch.Label, "ask:" + strconv.Itoa(i)})

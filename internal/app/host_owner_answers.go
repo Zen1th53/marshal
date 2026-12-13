@@ -21,6 +21,14 @@ import (
 // OwnerQuestionSource binds a question to the host's authenticated receiver.
 type OwnerQuestionSource struct{ Launch, Owner, Provider, Session string }
 
+// OwnerAnswerQueued is a saved answer that has not crossed the provider boundary.
+const OwnerAnswerQueued = "queued"
+
+// IsQueued reports whether the receipt still awaits a delivery attempt.
+func (r *OwnerAnswerReceipt) IsQueued() bool {
+	return r != nil && r.DeliveryState == OwnerAnswerQueued
+}
+
 type OwnerQuestionStatus string
 
 const (
@@ -54,7 +62,7 @@ type OwnerAnswerReceipt struct {
 	Receiver      string     `json:"receiver"`
 	JournaledAt   time.Time  `json:"journaledAt"`
 	AdmittedAt    *time.Time `json:"admittedAt,omitempty"`
-	DeliveryState string     `json:"deliveryState"` // "journaled", "admitted", "failed"
+	DeliveryState string     `json:"deliveryState"` // "queued", "journaled", "admitted", "failed"
 }
 
 // OwnerQuestion is the durable representation of one ask question and its answer
@@ -95,7 +103,7 @@ type OwnerAnswerBinding struct {
 
 // OwnerAnswerResult describes the bound owner action and its durable receipt.
 type OwnerAnswerResult struct {
-	Status  string // "answered", "replayed", "refused", "stale"
+	Status  string // "queued", "answered", "replayed", "refused", "stale"
 	Record  OwnerQuestion
 	Receipt *OwnerAnswerReceipt
 	Err     error
@@ -212,7 +220,7 @@ func (h *ExecutionHost) openOwnerQuestion(ctx context.Context, source OwnerQuest
 		if err != nil {
 			return err
 		}
-		if previous.Status == OwnerQuestionStatusOpen {
+		if previous.Status == OwnerQuestionStatusOpen && !previous.RequestReceipt.IsQueued() {
 			previous.Status = OwnerQuestionStatusSuperseded
 			if err := h.saveOwnerQuestion(ctx, previous); err != nil {
 				return err
@@ -265,7 +273,8 @@ func (h *ExecutionHost) AnswerOwnerQuestion(ctx context.Context, req OwnerAnswer
 		h.mu.Unlock()
 		return fail("refused", OwnerQuestion{}, os.ErrClosed)
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	// The admitted action belongs to the host once it has the question slot.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	h.ownerQuestionCancel = cancel
 	h.wg.Add(1)
 	h.mu.Unlock()
@@ -306,6 +315,9 @@ func (h *ExecutionHost) AnswerOwnerQuestion(ctx context.Context, req OwnerAnswer
 			}
 			return OwnerAnswerResult{Status: "replayed", Record: rec, Receipt: receipt}
 		}
+		if receipt.DeliveryState == OwnerAnswerQueued {
+			return fail("replayed", rec, nil)
+		}
 		if receipt.DeliveryState == "journaled" {
 			raw, found, err := h.runtime.store.MarshalProposalMarker(ctx, rec.Project, markerOwnerQuestionAdmissionPrefix+receipt.ReceiptID)
 			if err != nil {
@@ -337,32 +349,120 @@ func (h *ExecutionHost) AnswerOwnerQuestion(ctx context.Context, req OwnerAnswer
 	}
 	c := rec.Choices[choice]
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d\x00%d\x00%s", rec.ID, rec.Launch, rec.Revision, choice, req.Actor)))
-	receipt := &OwnerAnswerReceipt{ReceiptID: "ask-rcpt-" + hex.EncodeToString(sum[:12]), Action: c.Key, ChoiceIndex: choice, Label: c.Label, Actor: req.Actor, Receiver: "native-chat:" + source.Provider, JournaledAt: time.Now().UTC(), DeliveryState: "journaled"}
+	receipt := &OwnerAnswerReceipt{ReceiptID: "ask-rcpt-" + hex.EncodeToString(sum[:12]), Action: c.Key, ChoiceIndex: choice, Label: c.Label, Actor: req.Actor, Receiver: "native-chat:" + source.Provider, JournaledAt: time.Now().UTC(), DeliveryState: OwnerAnswerQueued}
 	rec.RequestReceipt = receipt
 	if err := h.saveOwnerQuestion(ctx, rec); err != nil {
 		return fail("refused", rec, err)
 	}
-	if err := h.Brokers().DeliverBrokerTurn(ctx, source.Launch, source.Owner, source.Provider, source.Session, chattransport.Turn{ID: receipt.ReceiptID, Text: c.Label}); err != nil {
-		return fail("refused", rec, err)
+	result := h.deliverOwnerAnswer(ctx, rec)
+	if result.Status == OwnerAnswerQueued {
+		h.hub.Publish("owner-question", rec.Revision)
+		h.startQueuedOwnerAnswer(rec)
+	}
+	return result
+}
+
+// startQueuedOwnerAnswer waits independently of the submitting client and of
+// newer questions. Each receipt has its own worker, serialized with owner actions.
+func (h *ExecutionHost) startQueuedOwnerAnswer(saved OwnerQuestion) {
+	id := saved.RequestReceipt.ReceiptID
+	h.mu.Lock()
+	if h.closed || h.queuedOwnerAnswerCancels[id] != nil {
+		h.mu.Unlock()
+		return
+	}
+	if h.queuedOwnerAnswerCancels == nil {
+		h.queuedOwnerAnswerCancels = make(map[string]context.CancelFunc)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	h.queuedOwnerAnswerCancels[id] = cancel
+	h.wg.Add(1)
+	h.mu.Unlock()
+	go func() {
+		defer h.wg.Done()
+		defer func() {
+			cancel()
+			h.mu.Lock()
+			delete(h.queuedOwnerAnswerCancels, id)
+			h.mu.Unlock()
+		}()
+		tick := time.NewTicker(700 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			if err := h.lockOwnerQuestion(ctx); err != nil {
+				return
+			}
+			rec, err := h.OwnerQuestion(ctx, saved.ID)
+			if err != nil && !errors.Is(err, model.ErrNotFound) {
+				h.unlockOwnerQuestion()
+				continue
+			}
+			if err != nil || rec.Status != OwnerQuestionStatusOpen || rec.Revision != saved.Revision ||
+				rec.Source != saved.Source || !rec.RequestReceipt.IsQueued() || rec.RequestReceipt.ReceiptID != id {
+				h.unlockOwnerQuestion()
+				return
+			}
+			result := h.deliverOwnerAnswer(ctx, rec)
+			h.unlockOwnerQuestion()
+			if result.Status != OwnerAnswerQueued {
+				return
+			}
+		}
+	}()
+}
+
+func (h *ExecutionHost) deliverOwnerAnswer(ctx context.Context, rec OwnerQuestion) OwnerAnswerResult {
+	receipt := rec.RequestReceipt
+	fail := func(err error) OwnerAnswerResult {
+		return OwnerAnswerResult{Status: "refused", Record: rec, Receipt: receipt, Err: err}
+	}
+	source := rec.Source
+	if session, live := h.Brokers().BrokerTransportSession(source.Launch, source.Owner, source.Provider); !live || (source.Session != "" && session != source.Session) {
+		return fail(model.ErrNotFound)
+	}
+	queued := OwnerAnswerResult{Status: OwnerAnswerQueued, Record: rec, Receipt: receipt}
+	if h.Brokers().brokerTurnInFlight(source.Launch) {
+		return queued
+	}
+	receipt.DeliveryState = "journaled"
+	if err := h.saveOwnerQuestion(ctx, rec); err != nil {
+		return fail(err)
+	}
+	err := h.Brokers().DeliverBrokerTurn(ctx, source.Launch, source.Owner, source.Provider, source.Session, chattransport.Turn{ID: receipt.ReceiptID, Text: receipt.Label, Owner: true})
+	if errors.Is(err, chattransport.ErrTurnBusy) {
+		receipt.DeliveryState = OwnerAnswerQueued
+		if err := h.saveOwnerQuestion(context.WithoutCancel(ctx), rec); err != nil {
+			return fail(err)
+		}
+		return queued
+	}
+	if err != nil {
+		h.hub.Publish("owner-question", rec.Revision)
+		return fail(err)
 	}
 	now := time.Now().UTC()
 	receipt.AdmittedAt, receipt.DeliveryState = &now, "admitted"
 	raw, err := json.Marshal(receipt)
 	if err != nil {
-		return fail("refused", rec, err)
+		return fail(err)
 	}
 	// Retain acknowledgement separately so an interrupted final record write
 	// can be reconciled without sending the answer a second time.
 	durable := context.WithoutCancel(ctx)
 	if err := h.runtime.store.RecordMarshalProposalMarker(durable, rec.Project, markerOwnerQuestionAdmissionPrefix+receipt.ReceiptID, string(raw), "admitted"); err != nil {
-		return fail("refused", rec, err)
+		return fail(err)
 	}
 	rec.Status, rec.AnsweredAt = OwnerQuestionStatusAnswered, &now
 	if err := h.saveOwnerQuestion(durable, rec); err != nil {
-		return fail("refused", rec, err)
+		return fail(err)
 	}
 	if err := h.recordOwnerAnswerDigest(durable, rec); err != nil {
-		return fail("refused", rec, err)
+		return fail(err)
 	}
 	h.hub.Publish("owner-question", rec.Revision)
 	return OwnerAnswerResult{Status: "answered", Record: rec, Receipt: receipt}
@@ -443,7 +543,7 @@ func ParseOwnerQuestionChoices(s string) ([]OwnerQuestionChoice, error) {
 const OwnerQuestionLabelMax = 40
 
 // SupersedeOwnerQuestion closes only the exact current hosted card. Replacing a
-// card cannot retract an answer already admitted by its receiver.
+// card cannot retract a queued answer or one already admitted by its receiver.
 func (h *ExecutionHost) SupersedeOwnerQuestion(ctx context.Context, req OwnerAnswerBinding) error {
 	principal, ok := auth.LocalFromContext(ctx)
 	if !ok || ctx.Value(localControlKey{}) != h.runtime || principal.ProjectID() != h.runtime.ProjectIdentity() {
@@ -465,6 +565,9 @@ func (h *ExecutionHost) SupersedeOwnerQuestion(ctx context.Context, req OwnerAns
 	}
 	if req.Project != rec.Project || req.ID != rec.ID || req.Launch != rec.Launch || req.Revision != rec.Revision {
 		return model.ErrConflict
+	}
+	if rec.RequestReceipt.IsQueued() {
+		return nil
 	}
 	rec.Status = OwnerQuestionStatusSuperseded
 	if err := h.saveOwnerQuestion(ctx, rec); err != nil {

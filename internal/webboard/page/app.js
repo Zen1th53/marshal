@@ -478,12 +478,13 @@
     if (!changed("card", [cardID, !!f.act, d, p, pending, confirmStep, armedSafetyStop, !!editing])) return;
     if ((!d && !p) || (asksOwner(f) && d && d.kind === "architecture")) { card.hidden = true; confirmStep = null; return; }
     card.hidden = false;
-    card.querySelector(".lbl").textContent = fromYouCard(d) ? "From you" : "Waiting for you";
+    var answerPending = d && d.answerPending;
+    card.querySelector(".lbl").textContent = answerPending ? "Marshal chat" : fromYouCard(d) ? "From you" : "Waiting for you";
     card.className = "card" + (p && !d ? " paused" : "");
     clear($("card-nodes")); clear($("card-lines")); clear($("card-tasks"));
     var more = false;
     var kinds = { ask: "the Marshal’s question", architecture: "the architecture", inbox: "a permission request", plan: "the plan" };
-    setText("card-who", fromYouCard(d) ? "" : d && d.kind === "ask" ? "Needs you · Choose an answer below." : d ? "What is decided: " + (kinds[d.kind] || (d.kind ? d.kind.replace(/[-_]/g, " ") : "this card")) + " · decided by: you, never the Marshal" :
+    setText("card-who", answerPending || fromYouCard(d) ? "" : d && d.kind === "ask" ? "Needs you · Choose an answer below." : d ? "What is decided: " + (kinds[d.kind] || (d.kind ? d.kind.replace(/[-_]/g, " ") : "this card")) + " · decided by: you, never the Marshal" :
       "What is decided: how the run goes on · decided by: you");
     if (d) {
       setText("card-title", d.title);
@@ -902,6 +903,7 @@
   }
   function renderReviewWaitActions(f, t, box) {
     var wait = t.reviewWait;
+    if (wait.historical) return;
     var setting = settingCapability(f, "review-provider");
     if (!wait.providers || !wait.providers.length) {
       box.appendChild(el("span", "muted", "No other enabled review provider has room."));
@@ -926,17 +928,20 @@
     }
   }
   function renderReviewWaits(f) {
-    var tasks = f.tasks.filter(function (t) { return t.reviewWait; });
+    var tasks = f.tasks.filter(function (t) { return t.reviewWait || t.reviewQueued; });
     var setting = settingCapability(f, "review-provider");
     var signature = tasks.map(function (t) {
-      var merge = reviewMergeCapability(f, t);
-      return [t.id, t.reviewWait, merge && merge.revision];
+      var merge = t.reviewWait && reviewMergeCapability(f, t);
+      return [t.id, t.reviewQueued, t.reviewWait, merge && merge.revision];
     });
     if (!changed("home-review-waits", [signature, setting && setting.revision])) return;
     var box = clear($("home-review-waits"));
     box.hidden = !tasks.length;
     tasks.forEach(function (t) {
+      if (t.reviewQueued) box.appendChild(el("p", "", t.id + " · queued for a review slot"));
+      if (!t.reviewWait) return;
       box.appendChild(el("p", "", t.id + " " + t.reviewWait.description));
+      if (t.reviewWait.historical) return;
       var actions = el("div", "acts");
       renderReviewWaitActions(f, t, actions);
       box.appendChild(actions);
@@ -1328,8 +1333,11 @@
     }
     (t.manualAttempts || []).forEach(function (a) {
       var start = new Date(a.started).toLocaleString();
-      var deadline = new Date(a.deadline).toLocaleString();
-      kv(facts, "Manual " + a.stage, a.phase + " · " + (a.outcome || "running") + " · started " + start + " · deadline " + deadline);
+      var detail = a.phase + (a.outcome ? " · " + a.outcome : "");
+      if (a.stage !== "review" || (a.deadline && !a.deadline.startsWith("0001-"))) {
+        detail += " · started " + start + " · deadline " + new Date(a.deadline).toLocaleString();
+      }
+      kv(facts, "Manual " + a.stage, detail);
     });
     var n = rework(t);
     kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.state === "building" || t.state === "review" ? "first attempt" : "");
@@ -1342,7 +1350,10 @@
       var p = el("p"); p.appendChild(el("b", "", x[0] + ": ")); p.appendChild(document.createTextNode(x[1])); wnote.appendChild(p);
     });
     show("dr-worker", said.length > 0);
-    if (t.reviewWait) renderReviewWaitActions(f, t, acts);
+    if (t.reviewWait) {
+      kv(facts, "Review request", t.reviewWait.description);
+      renderReviewWaitActions(f, t, acts);
+    }
     else if (t.waiting) kv(facts, "Waits", (manualWait(t.waiting, t.id) || waitText(t.waiting)) + " (" + (t.waiting.code === "unknown" ? "cause unknown, from " : "from ") + t.waiting.source + ")");
     renderWorkControls(f, t.id, acts);
     tickLanes();

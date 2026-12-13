@@ -381,7 +381,9 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	default:
 		out = append(out, "Review link: none yet; it shows here once the review is open.")
 	}
-	out = append(out, "", "CHOICES")
+	if !d.AnswerPending {
+		out = append(out, "", "CHOICES")
+	}
 	if len(d.Choices) > 0 && d.Choices[0].ID == settingRaiseChoice {
 		for _, k := range d.Actions {
 			out = append(out, keyLine(k, ""))

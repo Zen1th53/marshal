@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -13,14 +14,22 @@ import (
 // MarshalTaskReport is what task_get tells the Marshal chat about a task of a
 // Marshal run: the worker's and the reviewer's own words and their attempts.
 type MarshalTaskReport struct {
-	RunID         string                   `json:"run_id"`
-	Attempt       int                      `json:"attempt"` // current attempt of the task
-	HandInAttempt int                      `json:"hand_in_attempt,omitempty"`
-	WorkerSaid    string                   `json:"worker_said,omitempty"`
-	Checks        []string                 `json:"checks,omitempty"` // "cmd (exit N)"
-	Review        *MarshalTaskReviewReport `json:"review,omitempty"`
-	ReviewReturn  *MarshalReviewReturn     `json:"review_return,omitempty"`
-	Report        string                   `json:"report"` // the same, as plain sentences
+	RunID          string                       `json:"run_id"`
+	Attempt        int                          `json:"attempt"` // current attempt of the task
+	HandInAttempt  int                          `json:"hand_in_attempt,omitempty"`
+	WorkerSaid     string                       `json:"worker_said,omitempty"`
+	Checks         []string                     `json:"checks,omitempty"` // "cmd (exit N)"
+	Review         *MarshalTaskReviewReport     `json:"review,omitempty"`
+	ReviewRequests []MarshalReviewRequestReport `json:"review_requests,omitempty"`
+	ReviewWait     *marshal.ReviewWait          `json:"review_wait,omitempty"`
+	ReviewReturn   *MarshalReviewReturn         `json:"review_return,omitempty"`
+	Report         string                       `json:"report"` // the same, as plain sentences
+}
+
+// MarshalReviewRequestReport records what happened to an owner-requested review.
+type MarshalReviewRequestReport struct {
+	Status  string `json:"status"`
+	Outcome string `json:"outcome,omitempty"`
 }
 
 // MarshalTaskReviewReport is the newest stored review of a task.
@@ -41,7 +50,7 @@ const ownerRebuildReason = "the owner ordered another build"
 // MarshalTaskReport reads the task's newest hand-in and review. A lookup
 // error is reported in Report; it never fails the caller.
 func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marshal.Run, t marshal.Task) MarshalTaskReport {
-	rep := MarshalTaskReport{RunID: runID, Attempt: slotAttempt(t)}
+	rep := MarshalTaskReport{RunID: runID, Attempt: slotAttempt(t), ReviewWait: t.RequestedReviewWait(MarshalReviewAttempt(t))}
 	var problems []string
 	st := r.Store()
 	returns, err := r.MarshalReviewReturns(ctx, runID)
@@ -49,6 +58,32 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		problems = append(problems, "The return history could not be read: "+manualBuildText(err.Error(), 300)+".")
 	} else {
 		rep.ReviewReturn = returns[t.PlanTaskID]
+	}
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		attempts, err := st.ManualAttempts(ctx, r.ProjectID(), runID)
+		if err != nil {
+			problems = append(problems, "The review requests could not be read: "+reviewErrorText(err)+".")
+		}
+		for _, a := range attempts {
+			if a.Stage != "review" || a.TaskID != t.PlanTaskID {
+				continue
+			}
+			request := MarshalReviewRequestReport{Status: "finished", Outcome: manualBuildText(a.Outcome, 500)}
+			if a.Finished.IsZero() {
+				switch {
+				case !a.Deadline.IsZero() && time.Now().After(a.Deadline):
+					request.Status = "deadline passed"
+				case a.Phase == marshal.ManualReviewQueued:
+					request.Status = "queued"
+				default:
+					request.Status = "running"
+				}
+			}
+			rep.ReviewRequests = append(rep.ReviewRequests, request)
+			if len(rep.ReviewRequests) == 8 {
+				break
+			}
+		}
 	}
 	var hand marshal.HandIn
 	for a := rep.Attempt; a >= 1; a-- {
@@ -167,6 +202,12 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		if !rv.Current {
 			b.WriteString(" That review judged an earlier build than the current hand-in.")
 		}
+	}
+	if rep.ReviewWait != nil {
+		b.WriteString(" " + rep.ReviewWait.Description() + ".")
+	} else if len(rep.ReviewRequests) > 0 {
+		request := rep.ReviewRequests[0]
+		b.WriteString(" Latest review request: " + firstNonEmpty(request.Outcome, request.Status) + ".")
 	}
 	for _, p := range problems {
 		b.WriteString(" " + p)

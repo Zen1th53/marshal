@@ -37,7 +37,7 @@ func (w *Workspace) manualAttemptRunning(a marshal.ManualAttempt, now time.Time)
 		// The detached host owns the attempt. An open row alone does not
 		// prove that the host is driving the run.
 		session := w.marshalLive.Load()
-		return session != nil && session.hostRunning.Load() && now.Before(a.Deadline)
+		return session != nil && session.hostRunning.Load() && (a.Deadline.IsZero() || now.Before(a.Deadline))
 	}
 	return w.runtime.ManualAttemptRunning(a.RunID, a.RequestID)
 }
@@ -75,20 +75,31 @@ func readManualMergeOptions(ctx context.Context, st *store.Store, p *MarshalPane
 	return options
 }
 
-// runningManualReviews is the tasks of a Manual run whose review attempt is
-// open now, as a non-nil set (empty when none), and nil outside Manual.
-func (w *Workspace) runningManualReviews(p *MarshalPanel) map[string]bool {
+// runningManualReviews reports the live requests and their tasks, including
+// requests waiting for a review slot. Outside Manual the task set is nil.
+func (w *Workspace) runningManualReviews(p *MarshalPanel) (map[string]bool, int) {
 	if p == nil || p.RunID == "" || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
-		return nil
+		return nil, 0
 	}
 	running := map[string]bool{}
+	count := 0
 	now := boardNow()
 	for _, a := range w.manualAttempts(context.Background(), p.RunID) {
 		if a.Stage == "review" && w.manualAttemptRunning(a, now) {
 			running[a.TaskID] = true
+			count++
 		}
 	}
-	return running
+	if w.store != nil && w.projectID != "" {
+		waiting, _ := w.store.WaitingBoardOrders(context.Background(), w.projectID, p.RunID, "")
+		for _, order := range waiting {
+			if order.Kind == "board/review" {
+				running[order.TaskID] = true
+				count++
+			}
+		}
+	}
+	return running, count
 }
 
 func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
@@ -129,6 +140,7 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 		for _, a := range attempts {
 			if a.TaskID == t.ID {
 				t.ManualAttempts = append(t.ManualAttempts, a)
+				t.ReviewQueued = t.ReviewQueued || a.Stage == "review" && a.Phase == marshal.ManualReviewQueued && a.Finished.IsZero()
 			}
 		}
 	}
@@ -164,6 +176,8 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 		} else if !a.Finished.IsZero() {
 			// A finished attempt keeps its task, step and outcome only.
 			text = joinDot(label, outcome)
+		} else if a.Deadline.IsZero() {
+			text = joinDot(label, a.Phase)
 		} else {
 			text = fmt.Sprintf("%s · %s · %s · started %s · deadline %s",
 				label, a.Phase, outcome,

@@ -270,12 +270,19 @@ needs it to recover or an owner setting change. Provider switches apply to
 new turns in an open run. OpenCode reviews use free Zen models and
 Antigravity reviews can use its Gemini or Claude models.
 
-When your review request cannot start, Home and the task card on both
-Boards show the task, its review provider and why it waits. A reported
-limit reset time appears when known. The wait is saved with the hand-in.
-Choose one of the enabled providers with room to switch the review setting,
-then request the review again. You can also choose **Merge on your own
-checks** when the task permits it. Each action requires your order.
+You can request reviews of several Manual tasks on the same run. Marshal
+starts them up to the run's effective concurrency limit and queues the rest.
+The Boards count running and queued requests in **reviewing**. The review
+deadline starts when the request gets a slot.
+
+Both Boards show a recorded verdict or the reason the request stopped, such
+as a provider limit, setup failure or a superseded hand-in. A reported limit
+reset time appears when known. The `task_get` report includes the saved
+review notice and recent requests. For a current hand-in, you can switch to
+an enabled provider with room and request the review again, or choose
+**Merge on your own checks** when the task permits it. A superseded request
+belongs to the earlier hand-in. Each action on the current hand-in requires
+your order.
 
 ### Final-check provider
 

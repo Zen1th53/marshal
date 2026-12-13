@@ -69,6 +69,7 @@ func (w *runWriter) beginReview(task string, cancel context.CancelFunc) func() {
 	return func() {
 		w.stateMu.Lock()
 		delete(w.reviews, task)
+		w.signalReviewChange()
 		close(done)
 		w.updateLongStepDone()
 		w.stateMu.Unlock()

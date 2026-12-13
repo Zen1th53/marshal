@@ -188,6 +188,12 @@ func CheckMarshalChatMergeOrder(ctx context.Context, runID, taskID string) error
 
 type manualReviewTargetKey struct{}
 
+// ManualReviewTarget returns the binding carried by a queued review command.
+func ManualReviewTarget(ctx context.Context) string {
+	digest, _ := ctx.Value(manualReviewTargetKey{}).(string)
+	return digest
+}
+
 // WithManualReviewTarget binds a queued review to the displayed hand-in.
 func WithManualReviewTarget(ctx context.Context, digest string) context.Context {
 	return context.WithValue(ctx, manualReviewTargetKey{}, digest)
@@ -331,14 +337,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 	}
 	writer := s.runWriter(runID)
-	if stage != "drop" {
+	if stage != "drop" && stage != "review" {
 		if err := writer.reviewBlocker(taskID); err != nil {
 			return "", err
 		}
 	}
 	seen := ""
 	if stage == "review" {
-		seen, _ = ctx.Value(manualReviewTargetKey{}).(string)
+		seen = ManualReviewTarget(ctx)
 	}
 	if marshal.ManualSafeguardsOptional || stage == "review" {
 		current, currentRev, readErr := s.readRun(ctx, runID)
@@ -350,7 +356,30 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			seen = TaskCommandDigest(current.Tasks[i])
 		}
 	}
-	if marshal.ManualSafeguardsOptional {
+	var attempt marshal.ManualAttempt
+	var attemptOutcome string
+	reviewLocked := false
+	if stage == "review" {
+		// A saved Board command hands off its queue entry to the review attempt.
+		if err := startDeferredBoardCommand(ctx); err != nil {
+			return "", err
+		}
+		var finish func() error
+		ctx, attempt, finish, err = r.startManualAttempt(ctx, runID, taskID, stage, time.Time{})
+		if err != nil {
+			return "", err
+		}
+		defer func() {
+			if reviewLocked {
+				defer writer.mu.Unlock()
+			}
+			retErr = r.finishManualAttempt(ctx, s, attempt, finish(), retErr, attemptOutcome)
+		}()
+		if err := waitManualPlanWriter(ctx, &writer.mu); err != nil {
+			return "", err
+		}
+		reviewLocked = true
+	} else if marshal.ManualSafeguardsOptional {
 		// The owner can save orders while a review or merge is in progress.
 		// A build leaves the run free while its worker works.
 		directBuild, _ := ctx.Value(manualBuildOrderKey{}).(bool)
@@ -379,8 +408,37 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", err
 		}
 	}
-	defer writer.mu.Unlock()
-	if stage != "drop" {
+	if stage != "review" {
+		defer writer.mu.Unlock()
+	} else {
+		defer func() {
+			if retErr == nil {
+				return
+			}
+			var blocked *reviewStartError
+			if !errors.As(retErr, &blocked) {
+				reason := "could not run: " + reviewErrorText(retErr)
+				if cause := context.Cause(ctx); cause != nil {
+					reason = reviewErrorText(cause)
+				}
+				blocked = reviewUnavailable("", reason, time.Time{}, retErr)
+			}
+			wait, saveErr := s.recordRequestedReviewWait(context.WithoutCancel(ctx), runID, taskID, seen, blocked.wait)
+			attemptOutcome = wait.Description()
+			if saveErr != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("could not record the review outcome: %w", saveErr))
+				return
+			}
+			if wait.Superseded || (blocked.wait.Provider != "" && ctx.Err() == nil) {
+				reply = taskID + " " + attemptOutcome + "."
+				retErr = nil
+			}
+		}()
+		if err := s.waitReviewSlot(ctx, writer, runID, attempt); err != nil {
+			return "", err
+		}
+	}
+	if stage != "drop" && stage != "review" {
 		if err := writer.reviewBlocker(taskID); err != nil {
 			return "", err
 		}
@@ -388,9 +446,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if stage == "merge" && writer.longStepNow() == "review" {
 		return "", &manualRunBusyError{runID: runID, step: "review"}
 	}
-	if marshal.ManualSafeguardsOptional {
+	if marshal.ManualSafeguardsOptional && stage != "review" {
 		defer writer.setLongStep("")
-		if !manualBuildStageName(stage) && stage != "review" {
+		if !manualBuildStageName(stage) {
 			writer.setLongStep(stage)
 		}
 	}
@@ -448,11 +506,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		// A merge already delivered this run; asking again changes nothing.
 		return s.manualDeliveryReply(ctx, runID, run, "This run is already delivered. "), nil
 	}
-	if err := startDeferredBoardCommand(ctx); err != nil {
-		return "", err
+	if stage != "review" {
+		if err := startDeferredBoardCommand(ctx); err != nil {
+			return "", err
+		}
 	}
-	var attempt marshal.ManualAttempt
-	var attemptOutcome string
+	if stage == "review" && run.State == marshal.Closed {
+		return "", errors.New("the run is closed")
+	}
 	if stage == "check" || stage == "close" {
 		taskID = ""
 	}
@@ -558,7 +619,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", err
 		}
 	}
-	if manualAttemptStage(stage) != "" {
+	if stage != "review" && manualAttemptStage(stage) != "" {
 		finish, err := startAttempt()
 		if err != nil {
 			return "", err
@@ -717,87 +778,64 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		return fmt.Sprintf("Build finished: %s changed %s%s. %s", taskID, manualBuildText(strings.Join(h.FilesTouched, ", "), 600), details, next), nil
 	case "review":
 		task := run.Tasks[taskIndex(run, taskID)]
-		attempt := MarshalReviewAttempt(task)
+		handInAttempt := MarshalReviewAttempt(task)
 		advisory := marshal.ManualSafeguardsOptional
 		if advisory {
-			handIn, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, attempt)
+			handIn, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, handInAttempt)
 			if err != nil {
 				return "", err
 			}
 			if unavailable := unavailableCheckCommands(handIn.Value); len(unavailable) > 0 {
-				attemptOutcome = "skipped"
-				return fmt.Sprintf("Review of %s was skipped because a check could not run: %s. Make the command available, then run the check again.", taskID, strings.Join(unavailable, ", ")), nil
+				return "", fmt.Errorf("a check could not run: %s. Make the command available, then run the check again", strings.Join(unavailable, ", "))
 			}
-			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && s.isPrimaryReview(row.Value) {
+			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, handInAttempt); err == nil && s.isPrimaryReview(row.Value) {
 				attemptOutcome = "already reviewed"
-				if task.ReviewWait != nil {
-					if err := s.saveReviewWait(ctx, runID, run, task, nil); err != nil {
-						return "", err
-					}
+				if err := s.clearReviewWait(ctx, runID, run, task); err != nil {
+					return "", err
 				}
-				reasons := s.manualReviewReplyReasons(ctx, runID, taskID, attempt, row.Value)
+				reasons := s.manualReviewReplyReasons(ctx, runID, taskID, handInAttempt, row.Value)
 				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, marshal.HandedIn, reasons), nil
 			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
 				return "", err
 			}
 		}
+		deadline := time.Now().Add(marshalRoleTurnTimeout())
+		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+			deadline = d
+		}
+		if err := s.Store.StartManualReviewTurn(ctx, s.ProjectID, attempt.RequestID, deadline); err != nil {
+			return "", err
+		}
+		attempt.Deadline = deadline
+		reviewCtx, cancel := context.WithDeadline(ctx, deadline)
+		defer cancel()
 		var advice marshal.Review
-		reviewCtx := context.WithValue(ctx, reviewWriterContextKey{}, writer)
+		reviewCtx = context.WithValue(reviewCtx, reviewWriterContextKey{}, writer)
 		reviewCtx = context.WithValue(reviewCtx, requestedReviewKey{}, true)
 		if advisory {
 			reviewCtx = withAdvisoryReview(reviewCtx, &advice)
 		}
 		verdict, err := s.Review(reviewCtx, runID, taskID, unknownMarshalCharge())
 		if err != nil {
-			var blocked *reviewStartError
-			if ctx.Err() == nil && errors.As(err, &blocked) {
-				attemptOutcome = "waiting: " + blocked.Error()
-				return s.manualReviewWaitReply(ctx, runID, run, task, blocked)
-			}
-			if ctx.Err() == nil && errors.Is(err, errReviewCapacity) {
-				settings, settingsErr := s.reviewSettings(ctx)
-				if settingsErr != nil {
-					return "", errors.Join(err, settingsErr)
-				}
-				blocked = reviewUnavailable(settings.EffectiveReviewProvider(), err.Error(), time.Time{}, err)
-				attemptOutcome = "waiting: " + blocked.Error()
-				return s.manualReviewWaitReply(ctx, runID, run, task, blocked)
-			}
-			if marshal.ManualSafeguardsOptional && run.Pause == nil && run.State != marshal.AwaitingUser && run.CommandFence == "" &&
-				ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, model.ErrConflict) {
-				// Other tasks may have changed while the model was running.
-				// Skip only if this hand-in is still current and the run can proceed.
-				current, _, readErr := s.load(ctx, runID)
-				i, before := taskIndex(current, taskID), taskIndex(run, taskID)
-				if readErr == nil && i >= 0 && before >= 0 && current.Pause == nil && current.State != marshal.AwaitingUser &&
-					current.CommandFence == "" && current.Operation == nil && TaskCommandDigest(current.Tasks[i]) == TaskCommandDigest(run.Tasks[before]) {
-					settings, settingsErr := s.reviewSettings(ctx)
-					if settingsErr != nil {
-						return "", errors.Join(err, settingsErr)
-					}
-					blocked = reviewUnavailable(settings.EffectiveReviewProvider(), "could not complete: "+reviewErrorText(err), time.Time{}, err)
-					attemptOutcome = "waiting: " + blocked.Error()
-					return s.manualReviewWaitReply(ctx, runID, run, task, blocked)
-				}
-			}
+			return "", errors.Join(err, reviewCtx.Err())
+		}
+		if verdict == "" {
+			return "", model.ErrConflict
+		}
+		if err := s.clearReviewWait(context.WithoutCancel(ctx), runID, run, task); err != nil {
 			return "", err
 		}
 		var reasons []string
 		if advice.Reviewer != "" {
-			reasons = s.manualReviewReplyReasons(ctx, runID, taskID, attempt, advice)
-		} else if review, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil {
-			reasons = s.manualReviewReplyReasons(ctx, runID, taskID, attempt, review.Value)
+			reasons = s.manualReviewReplyReasons(ctx, runID, taskID, handInAttempt, advice)
+		} else if review, err := s.Store.GetMarshalReview(ctx, runID, taskID, handInAttempt); err == nil {
+			reasons = s.manualReviewReplyReasons(ctx, runID, taskID, handInAttempt, review.Value)
 		}
 		state := marshal.TaskState("")
 		mergeWarning := ""
 		if after, err := s.Snapshot(ctx, runID); err == nil {
 			if i := taskIndex(after, taskID); i >= 0 {
 				state = after.Tasks[i].State
-				if state == marshal.HandedIn && task.ReviewWait != nil {
-					if err := s.saveReviewWait(ctx, runID, run, task, nil); err != nil {
-						return "", err
-					}
-				}
 				option, err := ReadManualCheckedMerge(ctx, s.Store, runID, after.Tasks[i])
 				if err != nil {
 					return "", err

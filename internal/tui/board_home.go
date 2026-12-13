@@ -705,6 +705,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	}
 	content = append(content, v.homeLines("Now", homeNow(b), cols, nowTone, nowMost)...)
 	for _, task := range b.Tasks {
+		if task.ReviewQueued {
+			content = append(content, v.homeLines("Review", task.ID+" · "+marshal.ManualReviewQueued, cols, "", 0)...)
+		}
 		if task.ReviewWait == nil {
 			continue
 		}
@@ -758,6 +761,14 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		actionRows := v.homeLines("", actions, cols, "accent", 1)
 		cardEnd = actionRows[len(actionRows)-1]
 		content = append(content, actionRows...)
+	} else if d != nil && d.AnswerPending {
+		content = append(content, v.homeLines("Marshal asks", strings.TrimPrefix(d.Title, "Marshal asks · "), cols, "", 2)...)
+		content = append(content, v.homeLines("", d.Summary, cols, "", 2)...)
+		for _, line := range d.Lines {
+			if line.Label != "" {
+				content = append(content, v.homeLines(line.Label, line.Text, cols, "", 2)...)
+			}
+		}
 	} else if p.kind == "manual" && p.manual.failed && from == b.NowLine.FromYou {
 		content = append(content, v.homeLines("From you", from, cols, fromTone, 3)...)
 		if file := scopeRefusedFile(p.manual.refused); file != "" && p.manual.task != "" {

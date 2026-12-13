@@ -2,6 +2,8 @@ package marshal
 
 import "time"
 
+const ManualReviewQueued = "queued for a review slot"
+
 type ManualAttempt struct {
 	RequestID string    `json:"requestId"`
 	RunID     string    `json:"runId"`

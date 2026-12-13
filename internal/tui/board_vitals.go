@@ -19,7 +19,7 @@ func (w *Workspace) boardWithLiveReviews(p *MarshalPanel) model.Board {
 		return model.Board{}
 	}
 	b := p.Board
-	b.ManualReviewing = w.runningManualReviews(p)
+	b.ManualReviewing, b.ManualReviewCount = w.runningManualReviews(p)
 	b.CheckFailed = nil
 	for _, t := range manualCheckFailedTasks(p.run) {
 		if b.CheckFailed == nil {
@@ -38,8 +38,9 @@ func boardWorkCounts(b model.Board) vm.TopBar {
 			counts.Workers++
 		}
 	}
+	counts.Reviewing = max(len(b.ManualReviewing), b.ManualReviewCount)
 	for _, task := range b.Tasks {
-		if task.State == model.TaskReview && (b.ManualReviewing == nil || b.ManualReviewing[task.ID]) {
+		if task.State == model.TaskReview && b.ManualReviewing == nil {
 			counts.Reviewing++
 		} else if (task.State == model.TaskReview || task.State == model.TaskAccepted) && b.ManualReviewing != nil && !b.ManualReviewing[task.ID] {
 			// Manual: built, no review running, waiting for the owner (the

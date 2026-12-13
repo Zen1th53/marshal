@@ -27,9 +27,13 @@ const manualAttemptSchema = `CREATE TABLE IF NOT EXISTS marshal_manual_attempts 
 	CREATE INDEX IF NOT EXISTS marshal_manual_attempts_run ON marshal_manual_attempts(project_id, run_id, started_ns DESC);`
 
 func (s *Store) StartManualAttempt(ctx context.Context, project string, a marshal.ManualAttempt) error {
+	var deadline int64
+	if !a.Deadline.IsZero() {
+		deadline = a.Deadline.UnixNano()
+	}
 	result, err := s.db.ExecContext(ctx, `INSERT INTO marshal_manual_attempts
 		(project_id, request_id, run_id, task_id, stage, phase, started_ns, deadline_ns)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id, request_id) DO NOTHING`, project, a.RequestID, a.RunID, a.TaskID, a.Stage, a.Phase, a.Started.UnixNano(), a.Deadline.UnixNano())
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id, request_id) DO NOTHING`, project, a.RequestID, a.RunID, a.TaskID, a.Stage, a.Phase, a.Started.UnixNano(), deadline)
 	if err != nil {
 		return err
 	}
@@ -39,6 +43,13 @@ func (s *Store) StartManualAttempt(ctx context.Context, project string, a marsha
 		return ErrManualAttemptExists
 	}
 	return nil
+}
+
+// StartManualReviewTurn starts the deadline after the request gets a review slot.
+func (s *Store) StartManualReviewTurn(ctx context.Context, project, request string, deadline time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE marshal_manual_attempts SET phase=?, deadline_ns=?
+		WHERE project_id=? AND request_id=? AND finished_ns=0`, "reviewing hand-in", deadline.UnixNano(), project, request)
+	return err
 }
 
 func (s *Store) SetManualAttemptPhase(ctx context.Context, project, request, phase string) error {
@@ -74,7 +85,10 @@ func (s *Store) ManualAttempts(ctx context.Context, project, run string) ([]mars
 		if err := rows.Scan(&a.RequestID, &a.RunID, &a.TaskID, &a.Stage, &a.Phase, &start, &deadline, &finish, &a.Outcome); err != nil {
 			return nil, err
 		}
-		a.Started, a.Deadline = time.Unix(0, start).UTC(), time.Unix(0, deadline).UTC()
+		a.Started = time.Unix(0, start).UTC()
+		if deadline != 0 {
+			a.Deadline = time.Unix(0, deadline).UTC()
+		}
 		if finish != 0 {
 			a.Finished = time.Unix(0, finish).UTC()
 		}
