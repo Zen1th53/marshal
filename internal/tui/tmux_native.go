@@ -444,7 +444,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (e
 	}
 	args, env, dir, err := prepareMarshalLaunchFor(provider, projectRoot, base, w.marshalContinuityBriefing(projectRoot, brief)+chatHandoffBlock(projectRoot, provider, !resume), resume, policy)
 	if err == nil {
-		env = plannerCodexEnv(append(env, providerHomeEnv(os.Getenv)...), home)
+		env = plannerCodexEnv(append(providerHomeEnv(os.Getenv), env...), home)
 		w.noteMarshalWritesFor(provider, policy)
 		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, projectRoot, policy)
 		env = append(env, marshalConfinementEnv(decision)...)
@@ -670,7 +670,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	}
 	resumeArgs, env, dir, err := prepareMarshalLaunchFor(provider, root, base, w.marshalContinuityBriefing(root, brief)+chatHandoffBlock(root, provider, sessionID == ""), sessionID != "", policy)
 	if err == nil {
-		env = plannerCodexEnv(env, home)
+		env = plannerCodexEnv(append(providerHomeEnv(os.Getenv), env...), home)
 		w.noteMarshalWritesFor(provider, policy)
 		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, root, policy)
 		env = append(env, marshalConfinementEnv(decision)...)
@@ -695,11 +695,6 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 			dir.remove()
 		}
 	}()
-	for _, prior := range agent.env {
-		if strings.HasPrefix(prior, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(prior, "HOME=") {
-			env = append(env, prior)
-		}
-	}
 	if err := w.preflightProviderAuth(ctx, provider, bin, env); err != nil {
 		dir.remove()
 		if !allowNewWindow {
@@ -712,12 +707,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		w.updateTmuxStatusLine(context.Background())
 		return err
 	}
-	// Respawn inherits the old pane environment, so supply the rebuilt hidden
-	// instruction configuration explicitly (especially OpenCode's file pointer).
-	cmd := append([]string{"env"}, marshalChatHiddenEnv...)
-	cmd = append(cmd, env...)
-	cmd = append(cmd, bin)
-	cmd = append(cmd, resumeArgs...)
+	cmd := marshalChatCommand(bin, resumeArgs)
 	cmd, err = confineMarshalCommandFor(ctx, provider, root, policy, cmd)
 	if err != nil {
 		return marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
@@ -747,13 +737,13 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	w.requestRepaint()
 	replacementPane := ""
 	if w.executionHost != nil {
-		err = w.executionHost.NativeTransport().RespawnNativeWindow(ctx, w.tmuxSession, agent.paneID, root, cmd)
+		err = w.executionHost.NativeTransport().RespawnNativeWindow(ctx, w.tmuxSession, agent.paneID, root, env, cmd)
 		if err != nil && allowNewWindow {
 			hosted, launchErr := w.executionHost.NativeTransport().LaunchNativeWindow(ctx, app.NativeWindowRequest{Root: root, Session: w.tmuxSession, ID: "marshal-chat", Name: agent.window, Provider: provider, Env: env, Command: cmd, Origin: nativeLaunchOperator})
 			replacementPane, err = hosted.Pane, launchErr
 		}
 	} else {
-		err = tmux.RespawnChatPaneIn(ctx, agent.paneID, root, cmd)
+		err = tmux.RespawnChatPaneIn(ctx, agent.paneID, root, env, cmd)
 		if err != nil && allowNewWindow {
 			replacementPane, err = tmux.NewChatWindow(ctx, w.tmuxSession, agent.window, root, env, cmd)
 		}

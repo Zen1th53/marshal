@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 )
 
 const claudeUsageURL = "https://api.anthropic.com/api/oauth/usage"
@@ -38,6 +40,7 @@ func ReadClaudeLive(ctx context.Context, now time.Time, file, events string) Quo
 		var err error
 		token, err = claudeAccessToken(now, dir, runtime.GOOS, func(service string) ([]byte, error) {
 			cmd := exec.CommandContext(ctx, "/usr/bin/security", "find-generic-password", "-s", service, "-w")
+			cmd.Env = os.Environ()
 			cmd.WaitDelay = time.Second
 			return cmd.Output()
 		})
@@ -64,6 +67,23 @@ func ReadClaudeLive(ctx context.Context, now time.Time, file, events string) Quo
 		q.Email, q.Plan, q.PlanAsOf = readClaudeAccount(file)
 	}
 	return q
+}
+
+// ClaudeLimitsHome is the Claude state directory used for limit reads.
+func ClaudeLimitsHome() string {
+	if os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
+		if dir := claudeCredentialOverride(); dir != "" {
+			if filepath.IsAbs(dir) {
+				return dir
+			}
+			return ""
+		}
+	}
+	dir, _, _ := providerspec.Must("claude").StateDir(nil)
+	if !filepath.IsAbs(dir) {
+		return ""
+	}
+	return dir
 }
 
 func claudeCredentialOverride() string {

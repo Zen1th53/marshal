@@ -151,7 +151,7 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 	}
 	var draft MarshalDraft
 	if data != nil {
-		draft, err = s.DraftFromProposal(data, s.ModelProvider, binding)
+		draft, err = s.draftFromProposal(ctx, data, s.ModelProvider, input.worker, binding)
 	} else if planner, ok := s.Model.(interface {
 		DraftManualTasks(context.Context, manualPlanningInput) (MarshalDraft, error)
 	}); ok {
@@ -169,7 +169,11 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 		bindGoalWorker(draft.Tasks, input.worker)
 	}
 	draft.Plan.Goal = plan.BindGoal(input.Goal)
-	moves, err := r.moveLimitedManualWorkers(&draft, s.projectSettingsSnapshot(ctx, marshal.DefaultSettings()).ProviderEnabled)
+	settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
+	if err != nil {
+		return "", marshal.Run{}, err
+	}
+	moves, err := r.moveLimitedManualWorkers(&draft, settings.Value.ProviderEnabled)
 	if err != nil {
 		return "", marshal.Run{}, err
 	}
@@ -177,6 +181,9 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 		s.RecordActivity("tasks moved off a provider that cannot take them: " + strings.Join(moves, "; "))
 	}
 	for i := range draft.Tasks {
+		if worker := draft.Tasks[i].Worker; !settings.Value.ProviderEnabled(worker) {
+			return "", marshal.Run{}, &ProviderDisabledError{Provider: worker}
+		}
 		if draft.Tasks[i].Mode != marshal.Governed || !s.requiresCanonicalGovernedApproval() {
 			continue
 		}
@@ -208,17 +215,25 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 		if left := manualTasksLeftOut(run, draft); len(left) > 0 && s.RecordActivity != nil {
 			s.RecordActivity("the new task list leaves out " + strings.Join(left, ", ") + "; they stay queued. To remove one: /marshal drop <task>")
 		}
+		s.recordManualWorkerNotes(draft)
 		return existing, run, err
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", marshal.Run{}, err
 	}
-	settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
-	if err != nil {
-		return "", marshal.Run{}, err
-	}
 	run, err := s.startPlanningFromDraft(ctx, runID, outcome, draft, settings.Value.Budget, &binding)
+	if err == nil {
+		s.recordManualWorkerNotes(draft)
+	}
 	return runID, run, err
+}
+
+func (s *MarshalService) recordManualWorkerNotes(draft MarshalDraft) {
+	if s.RecordActivity != nil {
+		for _, note := range draft.workerNotes {
+			s.RecordActivity(note)
+		}
+	}
 }
 
 // ManualArchitecture opens the goal revision's review, or a project review

@@ -79,6 +79,13 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 				return provider.Quota(now, input)
 			},
 		}
+		if job.Provider != "codex" {
+			home, _ := provider.Spec().StateDirIn(nil, root)
+			if job.Provider == "claude" {
+				home = usage.ClaudeLimitsHome()
+			}
+			job.Label = usage.ProviderHomeLabel(userHome, home)
+		}
 		switch job.Provider {
 		case "codex":
 			// Check local reports every 30 seconds. The app-server has
@@ -394,10 +401,14 @@ func (s *PollingService) Quotas() []usage.Quota {
 func (s *PollingService) quotaSnapshotLocked() []usage.Quota {
 	var out []usage.Quota
 	for i, q := range s.quotas {
-		if q.Provider == "" && s.quotaJobs[i].Provider == "codex" && s.quotaJobs[i].Label != "" {
-			q = usage.Quota{Provider: "codex", Label: s.quotaJobs[i].Label, Account: s.jobAccountLocked(i)}
+		job := s.quotaJobs[i]
+		if q.Provider == "" && job.Label != "" {
+			q = usage.Quota{Provider: job.Provider, Account: s.jobAccountLocked(i), Reason: usage.CheckingLimits}
 		}
 		if q.Provider != "" {
+			if q.Label == "" {
+				q.Label = job.Label
+			}
 			q.Windows, q.Offer = slices.Clone(q.Windows), slices.Clone(q.Offer)
 			out = append(out, q)
 		}

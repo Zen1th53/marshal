@@ -475,6 +475,19 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	out = append(out, pageLine{}, v.sectionN("TASKS", len(b.Tasks)))
 	if len(b.Tasks) == 0 {
 		out = append(out, v.dimLine("no tasks yet"))
+	} else if strings.EqualFold(b.Top.WorkMode, "manual") {
+		var workers []string
+		for _, task := range b.Tasks {
+			if task.Writer != "" && task.State != "dropped" && task.State != "cancelled" {
+				name := marshalDisplayName(task.Writer)
+				if !slices.Contains(workers, name) {
+					workers = append(workers, name)
+				}
+			}
+		}
+		if len(workers) > 0 {
+			out = append(out, v.itemsLine("Task workers", strings.Join(workers, ", ")))
+		}
 	}
 	idW, stW := taskColumns(b.Tasks)
 	for _, t := range b.Tasks {

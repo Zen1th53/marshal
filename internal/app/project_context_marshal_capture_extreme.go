@@ -131,7 +131,7 @@ func requiredMarshalExactResultKeys(wire any, kind reflect.Type) error {
 // for architecture review; missing provenance remains missing here. Input
 // hashes cover the entire prompt/schema. This does not assert an observed model
 // identity, hidden provider instructions, paid tokens or native approval.
-func (m *MarshalCLI) captureRequiredMarshalTurn(prompt, schema string, raw, payload []byte, priorSession, session string, startedAt, finishedAt time.Time) {
+func (m *MarshalCLI) captureRequiredMarshalTurn(prompt, schema string, raw, payload []byte, priorSession, session string, startedAt, finishedAt time.Time, codexHome string) {
 	p := m.requiredTurnPreparation
 	if p == nil || p.runtime != m.runtime || p.cli != m || p.receipt.Outcome != "QUALIFIED" || startedAt.IsZero() || finishedAt.Before(startedAt) {
 		return
@@ -139,7 +139,7 @@ func (m *MarshalCLI) captureRequiredMarshalTurn(prompt, schema string, raw, payl
 	observedModel := requiredMarshalObservedModel(m.Provider, raw)
 	identityEvidence := []byte(nil)
 	if m.Provider == "codex" {
-		rolloutModel, rollout, invalid := requiredCodexRolloutModel(session, p.workspace, startedAt, finishedAt)
+		rolloutModel, rollout, invalid := requiredCodexRolloutModel(session, p.workspace, startedAt, finishedAt, codexHome)
 		identityEvidence = rollout
 		nativeField := false
 		for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte("\n")) {

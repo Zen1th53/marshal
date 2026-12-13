@@ -171,16 +171,28 @@ type marshalChatMergeOrderKey struct{}
 
 var ErrMarshalChatMergeOrder = errors.New("Merge needs your own command. Type merge <task> in chat, use /marshal merge <task> in the terminal, or confirm the merge on Web Work.")
 
+// MarshalChatMergeTarget is one run and task the owner explicitly named.
+type MarshalChatMergeTarget struct {
+	RunID  string
+	TaskID string
+}
+
 // WithMarshalChatMergeOrder carries the run and task bound to an explicit
 // merge in the owner's live chat turn. A saved proposal carries no such binding.
 func WithMarshalChatMergeOrder(ctx context.Context, runID, taskID string) context.Context {
-	return context.WithValue(WithMarshalChatOrder(ctx), marshalChatMergeOrderKey{}, [2]string{runID, taskID})
+	return WithMarshalChatMergeOrders(ctx, MarshalChatMergeTarget{RunID: runID, TaskID: taskID})
+}
+
+// WithMarshalChatMergeOrders binds all explicit merge targets in one owner order.
+func WithMarshalChatMergeOrders(ctx context.Context, targets ...MarshalChatMergeTarget) context.Context {
+	return context.WithValue(WithMarshalChatOrder(ctx), marshalChatMergeOrderKey{}, slices.Clone(targets))
 }
 
 // CheckMarshalChatMergeOrder checks the owner binding at both command entry points.
 func CheckMarshalChatMergeOrder(ctx context.Context, runID, taskID string) error {
-	if target, ok := ctx.Value(marshalChatMergeOrderKey{}).([2]string); IsMarshalChatOrder(ctx) &&
-		(!ok || target != [2]string{runID, taskID} || runID == "" || taskID == "") {
+	targets, _ := ctx.Value(marshalChatMergeOrderKey{}).([]MarshalChatMergeTarget)
+	if IsMarshalChatOrder(ctx) && (runID == "" || taskID == "" ||
+		!slices.Contains(targets, MarshalChatMergeTarget{RunID: runID, TaskID: taskID})) {
 		return ErrMarshalChatMergeOrder
 	}
 	return nil

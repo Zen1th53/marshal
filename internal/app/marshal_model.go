@@ -39,6 +39,7 @@ import (
 // MarshalCLI runs one structured, noninteractive model turn at a time.
 type MarshalCLI struct {
 	manualPlanning             bool // owner-scoped read-only planning turn
+	taskWorkers                *manualTaskWorkers
 	designReview               bool // runtime-owned pre-approval read-only critique
 	ProjectContext             func(context.Context, string, string) (string, error)
 	runtime                    *Runtime
@@ -113,6 +114,15 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema string, out any, reviewDir string) error {
 	if m == nil {
 		return errors.New("Marshal CLI is unavailable")
+	}
+	if m.manualPlanning && m.service != nil && m.service.Store != nil {
+		settings, err := m.service.Store.GetMarshalSettings(ctx, m.service.ProjectID)
+		if err != nil {
+			return err
+		}
+		if !settings.Value.ProviderEnabled(m.Provider) {
+			return &ProviderDisabledError{Provider: m.Provider}
+		}
 	}
 	knowledge := ""
 	if m.ProjectContext != nil && schema != marshalPermissionSchema {
@@ -326,6 +336,15 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	}
 	startedAt := time.Now().UTC()
 	cmd.Env = append(append(os.Environ(), launchEnv...), workerenv.NoBytecode)
+	var codexHome string
+	if m.Provider == "codex" {
+		home, err := providerspec.Must("codex").StateDirIn(providerspec.EnvSlice(cmd.Env), m.Dir)
+		if err != nil {
+			return fmt.Errorf("resolve Codex home for Marshal turn: %w", err)
+		}
+		codexHome = home
+		cmd.Env = append(cmd.Env, "CODEX_HOME="+home)
+	}
 	cleanup, err := workerlaunch.Prepare(cmd)
 	if err != nil {
 		return err
@@ -381,7 +400,7 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	if err = m.decodeRequiredMarshalResult(payload, out); err != nil {
 		return fmt.Errorf("Marshal model JSON: %w", err)
 	}
-	m.captureRequiredMarshalTurn(prompt, schema, data, payload, priorConversation, id, startedAt, time.Now().UTC())
+	m.captureRequiredMarshalTurn(prompt, schema, data, payload, priorConversation, id, startedAt, time.Now().UTC(), codexHome)
 	if id != "" {
 		m.ConversationID = id
 	}
@@ -591,6 +610,19 @@ func (m *MarshalCLI) draftWithWorker(ctx context.Context, goal, planningContext 
 	if choice != nil {
 		offered = []string{choice.Provider}
 	}
+	modelContract := "Use model and effort for task worker choices. Use empty strings for unspecified values. "
+	if m.manualPlanning {
+		workerChoices, err := m.manualWorkers(ctx, offered, choice)
+		if err != nil {
+			return MarshalDraft{}, err
+		}
+		m.taskWorkers = workerChoices
+		workers, offered = m.taskWorkers.names, m.taskWorkers.names
+		modelContract = m.taskWorkers.modelContract()
+		if len(offered) == 0 {
+			return MarshalDraft{}, errors.New("no enabled worker CLI is available for tasks")
+		}
+	}
 	if len(offered) == 0 {
 		return MarshalDraft{}, errors.New("no worker CLI is available")
 	}
@@ -612,7 +644,7 @@ func (m *MarshalCLI) draftWithWorker(ctx context.Context, goal, planningContext 
 		planningContext = "\n" + planningContext
 	}
 	var proposal marshalTaskProposal
-	err := m.turn(ctx, "Return JSON tasks for this goal. Use only worker names from "+strings.Join(offered, ", ")+". Use model and effort for task worker choices. Use empty strings for unspecified values. "+MarshalTaskDecomposition+taskPolicy+" Each task needs a unique short id, precise acceptance criteria, exact files to change, dependencies, components (the ids of the accepted architecture parts the task builds, exactly as the architecture spells them; [] when there is no accepted architecture or no part fits), and executable checks with explicit command and criteria fields: copy each criterion string verbatim from the task criteria into the checks that prove it; cover every criterion without paraphrasing. "+MarshalCheckContract+"Instructions must refer to the runtime-assigned worktree, never hardcode this checkout path; file tools may use absolute paths inside that assigned worktree, and must carry instructions (purpose, approach, what to leave alone) and an expected output. A worker sees only its own task, never this goal or conversation: make each task self-contained, naming where the relevant code lives and the contract it must keep, and use the project's own build, test and lint commands as its checks. Each task sets control strict when the worker must follow its instructions exactly, otherwise free. Draft the tasks only; do not perform them. Keep tasks small. Goal: "+goal+planningContext, marshalDraftSchema, &proposal)
+	err := m.turn(ctx, "Return JSON tasks for this goal. Use only worker names from "+strings.Join(offered, ", ")+". "+modelContract+MarshalTaskDecomposition+taskPolicy+" Each task needs a unique short id, precise acceptance criteria, exact files to change, dependencies, components (the ids of the accepted architecture parts the task builds, exactly as the architecture spells them; [] when there is no accepted architecture or no part fits), and executable checks with explicit command and criteria fields: copy each criterion string verbatim from the task criteria into the checks that prove it; cover every criterion without paraphrasing. "+MarshalCheckContract+"Instructions must refer to the runtime-assigned worktree, never hardcode this checkout path; file tools may use absolute paths inside that assigned worktree, and must carry instructions (purpose, approach, what to leave alone) and an expected output. A worker sees only its own task, never this goal or conversation: make each task self-contained, naming where the relevant code lives and the contract it must keep, and use the project's own build, test and lint commands as its checks. Each task sets control strict when the worker must follow its instructions exactly, otherwise free. Draft the tasks only; do not perform them. Keep tasks small. Goal: "+goal+planningContext, marshalDraftSchema, &proposal)
 	if err != nil {
 		return MarshalDraft{}, err
 	}
@@ -847,6 +879,10 @@ func marshalDraftFence(data []byte) ([]byte, bool) {
 // identity, version, constitution binding and the graph digest are computed
 // here, because a model cannot be relied on to reproduce them.
 func (s *MarshalService) DraftFromProposal(data []byte, provider string, manual ...store.ManualGoalBinding) (MarshalDraft, error) {
+	return s.draftFromProposal(context.Background(), data, provider, nil, manual...)
+}
+
+func (s *MarshalService) draftFromProposal(ctx context.Context, data []byte, provider string, bound *marshal.WorkerChoice, manual ...store.ManualGoalBinding) (MarshalDraft, error) {
 	if len(manual) != 0 {
 		var envelope struct {
 			GoalID       string          `json:"goal_id"`
@@ -882,7 +918,19 @@ func (s *MarshalService) DraftFromProposal(data []byte, provider string, manual 
 		service:   s,
 	}
 	mode := draftPlanMode()
-	return m.materializeWithMode(context.Background(), proposal, "", 1, m.availableWorkers(), mode)
+	workers := m.availableWorkers()
+	if len(manual) != 0 {
+		workerChoices, err := m.manualWorkers(ctx, workers, bound)
+		if err != nil {
+			return MarshalDraft{}, err
+		}
+		m.taskWorkers = workerChoices
+		workers = m.taskWorkers.names
+		if len(workers) == 0 {
+			return MarshalDraft{}, errors.New("no enabled worker CLI is available for tasks")
+		}
+	}
+	return m.materializeWithMode(ctx, proposal, "", 1, workers, mode)
 }
 
 func (m *MarshalCLI) availableWorkers() []string {
@@ -974,6 +1022,15 @@ func (m *MarshalCLI) materializeWithMode(ctx context.Context, proposal marshalTa
 	draft := MarshalDraft{Plan: p}
 	for i, item := range proposal.Tasks {
 		at := func(field string) string { return fmt.Sprintf("tasks[%d].%s", i, field) }
+		if w := m.taskWorkers; w != nil {
+			switch {
+			case item.Worker == "" || w.bound != nil:
+				item.Worker = w.fallback
+			case !slices.Contains(w.names, item.Worker):
+				draft.workerNotes = append(draft.workerNotes, fmt.Sprintf("%s: Marshal assigned the draft to %s because %q is unavailable for tasks.", item.ID, w.fallback, item.Worker))
+				item.Worker, item.Model, item.Effort = w.fallback, "", ""
+			}
+		}
 		kind := item.Type
 		if kind == "" {
 			kind = marshal.TaskChange
@@ -1045,7 +1102,13 @@ func (m *MarshalCLI) materializeWithMode(ctx context.Context, proposal marshalTa
 		draft.Plan.Tasks = append(draft.Plan.Tasks, plan.Task{ID: item.ID, Title: item.Title, Criteria: item.Criteria, Paths: item.Paths, DependsOn: item.DependsOn, Type: string(kind), Mutating: true, Weight: 1, Instructions: item.Instructions, Control: item.Control, ExpectedOutput: item.ExpectedOutput})
 		task := marshal.Task{Type: kind, PlanTaskID: item.ID, Title: item.Title, Worker: item.Worker, Mode: mode, Criteria: item.Criteria, Files: item.Paths, DependsOn: item.DependsOn, Components: append([]string(nil), item.Components...), Instructions: item.Instructions, Control: control, ExpectedOutput: item.ExpectedOutput}
 		task.WorkerChoice = item.workerChoice
-		if task.WorkerChoice == nil && (item.Model != "" || item.Effort != "") {
+		if m.taskWorkers != nil {
+			choice, note := m.taskWorkers.resolve(item.Worker, item.Model, item.Effort)
+			task.WorkerChoice = choice
+			if note != "" {
+				draft.workerNotes = append(draft.workerNotes, item.ID+": "+note)
+			}
+		} else if task.WorkerChoice == nil && (item.Model != "" || item.Effort != "") {
 			choice, err := m.service.ResolveWorkerChoice(ctx, item.Worker, item.Model, item.Effort)
 			if err != nil {
 				return MarshalDraft{}, rejectDraft(err, at("worker"), "%v", err)
@@ -1201,6 +1264,13 @@ func marshalTurnError(err error, stdout []byte) error {
 		detail = strings.ToValidUTF8(detail[:4096], "") + " [truncated]"
 	}
 	return &cliLaunchFailure{cause: err, stderr: stderr, text: fmt.Sprintf("Marshal model turn: %v: %s", err, detail)}
+}
+
+// IsMarshalTurnSignInFailure distinguishes a planner launch failure from
+// worker validation errors and the planner's structured answer.
+func IsMarshalTurnSignInFailure(err error) bool {
+	var failure *cliLaunchFailure
+	return errors.As(err, &failure) && isProviderAuthFailure(failure.text)
 }
 
 // turnModel is the model this turn runs: the surface's choice (TurnModel,

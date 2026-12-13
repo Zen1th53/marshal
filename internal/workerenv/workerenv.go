@@ -14,6 +14,7 @@ package workerenv
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -105,6 +106,25 @@ func Allowed(key string, extra []string) bool {
 		}
 	}
 	return false
+}
+
+// ProviderPaneEnv supplies Marshal's provider directories to a tmux launch.
+// Explicit launch settings (such as a pinned Codex home) take precedence.
+// Empty assignments clear settings left by an earlier tmux server or session.
+func ProviderPaneEnv(env []string) []string {
+	keys := []string{
+		"HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+		"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+		"OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG", "OPENCODE_DB",
+		"GEMINI_CLI_HOME", "GEMINI_HOME",
+	}
+	missing := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if !slices.ContainsFunc(env, func(entry string) bool { return strings.HasPrefix(entry, key+"=") }) {
+			missing = append(missing, key+"="+os.Getenv(key))
+		}
+	}
+	return append(missing, env...)
 }
 
 type codexHomeKey struct{}

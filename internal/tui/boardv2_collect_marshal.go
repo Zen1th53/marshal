@@ -687,7 +687,9 @@ func (in v2MarshalIn) quota(name string) (usage.Quota, bool) {
 	if name == "opencode" {
 		// The Go subscription allowance does not describe the selected
 		// workspace's models. It is not a provider-wide Board limit.
-		return usage.Unexposed(name), true
+		q := usage.Unexposed(name)
+		q.Label = in.Quotas[name].Label
+		return q, true
 	}
 	q, ok := in.Quotas[name]
 	if name == "codex" {

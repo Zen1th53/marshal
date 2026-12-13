@@ -152,7 +152,7 @@ func (n *NativeTransport) OwnsNativeWindow(pane string, pid int) bool {
 }
 
 // RespawnNativeWindow replaces a conversation only on an explicit resume path.
-func (n *NativeTransport) RespawnNativeWindow(ctx context.Context, session, pane, root string, command []string) error {
+func (n *NativeTransport) RespawnNativeWindow(ctx context.Context, session, pane, root string, env, command []string) error {
 	n.mu.Lock()
 	if n.closed {
 		n.mu.Unlock()
@@ -161,7 +161,7 @@ func (n *NativeTransport) RespawnNativeWindow(ctx context.Context, session, pane
 	n.launches.Add(1)
 	n.mu.Unlock()
 	defer n.launches.Done()
-	if err := tmux.RespawnChatPaneIn(ctx, pane, root, command); err != nil {
+	if err := tmux.RespawnChatPaneIn(ctx, pane, root, env, command); err != nil {
 		return err
 	}
 	panes, err := tmux.ListPanes(ctx, session)
