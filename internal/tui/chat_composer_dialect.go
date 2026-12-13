@@ -258,6 +258,15 @@ func adoptMarkedPaste(d composerDialect, pane, frame, mark string) (ownPaste, bo
 // the owner typed: empty, the provider's dimmed placeholder, or plain hint
 // text. Busy and dialog words near the prompt still make it not clear.
 func composerClear(d composerDialect, frame string) bool {
+	// A finished dialog above the current composer is transcript. Keep
+	// interrupt hints and overlays in the readiness check.
+	surface, found := chatComposerSurface(d, frame)
+	if chatWaitingFor(surface) != chatWaitNone || providerDialogOpen(surface) {
+		return false
+	}
+	if found && !chatActiveWork(plainPaneLines(frame)) {
+		frame = surface
+	}
 	if chatPromptIdle(frame) {
 		return true
 	}
@@ -266,6 +275,41 @@ func composerClear(d composerDialect, frame string) bool {
 		return false
 	}
 	return true
+}
+
+// chatComposerSurface locates the provider's current empty input row,
+// including placeholders. Dialog text above that row is transcript unless
+// the rows below the composer show a dialog drawn over it.
+func chatComposerSurface(d composerDialect, frame string) (string, bool) {
+	raw := strings.Split(frame, "\n")
+	for i := len(raw) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(strings.Trim(StripANSI(raw[i]), " │┃║|"))
+		if isPromptLine(line) {
+			content := strings.TrimSpace(stripPromptPrefix(line))
+			if menuChoice.MatchString(content) || !(d.hint(content) || onlyDim(promptRest(raw[i]))) {
+				break
+			}
+		} else {
+			// OpenCode and Antigravity also show markerless input boxes.
+			if (d.provider != "opencode" && d.provider != "agy") || !d.hint(line) || line == "" {
+				continue
+			}
+		}
+		surface := strings.Join(raw[i:], "\n")
+		// A modal's title can sit above a background input row while
+		// its choices or keyboard instructions sit below it.
+		for _, line := range plainPaneLines(strings.Join(raw[i+1:], "\n")) {
+			low := strings.ToLower(line)
+			if menuChoice.MatchString(low) || linesContainAny([]string{low}, []string{
+				"enter to continue", "enter to submit", "enter to confirm", "enter submit", "enter toggle",
+				"enter confirm", "esc dismiss", "esc to cancel",
+			}) {
+				return frame, false
+			}
+		}
+		return surface, true
+	}
+	return frame, false
 }
 
 // chatBusyNearPrompt reports busy or dialog words on the last prompt line or
@@ -324,12 +368,12 @@ func noteChatInput(pane string, clear bool) {
 // monitor saw it in frame (styled), for the Board's "input clear".
 func (w *Workspace) observeChatInput(pane, provider, frame string) {
 	w.observePlannerPaneError(pane, provider, frame)
-	clear, known := chatInputIn(composerDialectFor(provider), frame)
-	wait := chatWaitingFor(frame)
-	if known && clear {
-		// The ordinary composer is back. Older prompt text may still be
-		// visible in the pane above it.
-		wait = chatWaitNone
+	dialect := composerDialectFor(provider)
+	clear, known := chatInputIn(dialect, frame)
+	surface, _ := chatComposerSurface(dialect, frame)
+	wait := chatWaitingFor(surface)
+	if providerDialogOpen(surface) {
+		wait = chatWaitTrust
 	}
 	changed := false
 	w.tmuxMu.Lock()

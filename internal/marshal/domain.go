@@ -407,6 +407,8 @@ type Task struct {
 	Branch           string
 	BaseCommit       string
 	ResultCommit     string
+	// ReviewWait records why a requested review of this hand-in could not start.
+	ReviewWait *ReviewWait `json:",omitempty"`
 	// OwnerWorker is the provider the owner gave this task with a
 	// reassignment; "" when the owner chose none. While it names Worker,
 	// MARSHAL never moves the task to another provider on its own: the task

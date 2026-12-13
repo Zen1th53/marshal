@@ -166,6 +166,7 @@ func TaskCommandDigest(t marshal.Task) string {
 	// Nor is the outcome of the owner's check: it arrives later, on its own,
 	// and must not make a command that read the task before it stale.
 	t.OwnerCheckCommand, t.OwnerCheckCommit, t.OwnerCheckState, t.OwnerCheckLine = "", "", "", ""
+	t.ReviewWait = nil // A review admission notice does not change the hand-in.
 	data, _ := json.Marshal(t)
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }

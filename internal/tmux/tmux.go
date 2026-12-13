@@ -815,6 +815,10 @@ func InDir(workDir string, command []string) []string {
 
 // RespawnPaneIn is RespawnPane starting in workDir.
 func RespawnPaneIn(ctx context.Context, target, workDir string, command []string) error {
+	return respawnPaneIn(ctx, target, workDir, nil, command)
+}
+
+func respawnPaneIn(ctx context.Context, target, workDir string, env, command []string) error {
 	if err := requireTarget(target); err != nil {
 		return err
 	}
@@ -822,7 +826,16 @@ func RespawnPaneIn(ctx context.Context, target, workDir string, command []string
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
-	return runWindowCommand(ctx, args, workDir, command, nil)
+	return runWindowCommand(ctx, append(args, envArgs(env)...), workDir, command, env)
+}
+
+// RespawnChatPaneIn closes input before replacing the PTY. tmux retains the
+// pane's input flag and discards the old PTY, including its pending input.
+func RespawnChatPaneIn(ctx context.Context, target, workDir string, command []string) error {
+	if err := SetPaneReadOnly(ctx, target, true); err != nil {
+		return err
+	}
+	return RespawnPaneIn(ctx, target, workDir, command)
 }
 
 // RespawnOperatorWindowIn restarts the trusted terminal client with env
@@ -909,6 +922,27 @@ func SelectPane(ctx context.Context, target string) error {
 // An optional paneID receives the immutable ID from the creation response.
 func NewWindow(ctx context.Context, targetSession, windowName, workDir string, env []string, command []string, paneID ...*string) error {
 	return newWindow(ctx, targetSession, windowName, workDir, env, command, false, paneID...)
+}
+
+// NewChatWindow creates a placeholder PTY so even a client selecting the
+// detached window immediately cannot send input to the startup provider.
+func NewChatWindow(ctx context.Context, session, name, root string, env, command []string) (string, error) {
+	var pane string
+	if err := NewOperatorWindow(ctx, session, name, root, []string{"/bin/sleep", "60"}, &pane); err != nil {
+		return "", err
+	}
+	err := SetWindowOption(ctx, pane, "remain-on-exit", "on")
+	if err == nil {
+		err = SetPaneReadOnly(ctx, pane, true)
+	}
+	if err == nil {
+		err = respawnPaneIn(ctx, pane, root, env, command)
+	}
+	if err != nil {
+		_ = KillPane(context.WithoutCancel(ctx), pane)
+		return "", err
+	}
+	return pane, nil
 }
 
 // NewOperatorWindow starts a trusted terminal client or presentation relay.
@@ -1521,6 +1555,7 @@ type PaneInfo struct {
 	Dead       bool
 	ExitCode   int
 	Title      string
+	InputOff   bool
 }
 
 // ListPanes lists all panes in the session with their details.
@@ -1531,7 +1566,7 @@ func ListPanes(ctx context.Context, session string) ([]PaneInfo, error) {
 	} else {
 		args = append(args, "-a")
 	}
-	args = append(args, "-F", "#{pane_id}\t#{window_id}\t#{window_name}\t#{pane_pid}\t#{pane_dead}\t#{pane_dead_status}\t#{pane_title}")
+	args = append(args, "-F", "#{pane_id}\t#{window_id}\t#{window_name}\t#{pane_pid}\t#{pane_dead}\t#{pane_dead_status}\t#{pane_input_off}\t#{pane_title}")
 	out, err := RunCommand(ctx, args...)
 	if err != nil {
 		return nil, err
@@ -1544,13 +1579,13 @@ func ListPanes(ctx context.Context, session string) ([]PaneInfo, error) {
 			continue
 		}
 		parts := strings.Split(line, "\t")
-		if len(parts) >= 6 {
+		if len(parts) >= 7 {
 			pid, _ := strconv.Atoi(parts[3])
 			dead := parts[4] == "1"
 			code, _ := strconv.Atoi(parts[5])
 			title := ""
-			if len(parts) >= 7 {
-				title = parts[6]
+			if len(parts) >= 8 {
+				title = parts[7]
 			}
 			res = append(res, PaneInfo{
 				PaneID:     parts[0],
@@ -1560,6 +1595,7 @@ func ListPanes(ctx context.Context, session string) ([]PaneInfo, error) {
 				Dead:       dead,
 				ExitCode:   code,
 				Title:      title,
+				InputOff:   parts[6] == "1",
 			})
 		}
 	}

@@ -270,6 +270,13 @@ needs it to recover or an owner setting change. Provider switches apply to
 new turns in an open run. OpenCode reviews use free Zen models and
 Antigravity reviews can use its Gemini or Claude models.
 
+When your review request cannot start, Home and the task card on both
+Boards show the task, its review provider and why it waits. A reported
+limit reset time appears when known. The wait is saved with the hand-in.
+Choose one of the enabled providers with room to switch the review setting,
+then request the review again. You can also choose **Merge on your own
+checks** when the task permits it. Each action requires your order.
+
 ### Final-check provider
 
 `final-provider` defaults to `any`: Marshal picks a provider that is switched

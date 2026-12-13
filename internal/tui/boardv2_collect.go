@@ -7,17 +7,18 @@ import (
 )
 
 // boardV2 builds one frame of the Board v2 view model from the workspace.
-// Each collector owns its own fields; none reads another's output.
+// The flow and decision collectors share the captured run and inbox.
 func (w *Workspace) boardV2() vm.Board {
 	var b vm.Board
 	w.mu.RLock()
 	settings, sessionLabel := w.boardSettings, w.state.SessionMode
 	w.mu.RUnlock()
-	plannerError := w.collectV2Flow(&b)
+	in := w.flowInputs()
+	plannerError := w.collectV2Flow(&b, in)
 	b.Top.WorkMode, b.Top.ChooseWorkMode = settings.workMode, settings.chooseWorkMode
 	w.collectV2Marshal(&b)
 	w.collectV2Chat(&b)
-	w.collectV2Cards(&b)
+	w.collectV2CardsFrom(&b, in.panel, in.v.board.Inbox, in.v.gates)
 	w.collectV2System(&b)
 	w.collectV2MarshalSays(&b)
 	b.Ready.SessionLabel = firstNonEmpty(strings.ToUpper(settings.workMode), sessionLabel)

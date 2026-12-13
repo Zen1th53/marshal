@@ -75,6 +75,7 @@ type activeTmuxAgent struct {
 	windowID        string
 	paneID          string
 	chatPrompt      chatWait
+	chatStartup     chatStartupPhase
 	pid             int
 	pgid            int
 	state           string // "working", "waiting", "done", "failed"
@@ -286,6 +287,9 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 		var chatRecoveryErr error
 		hostOwnedChat := record.Role == "marshal-chat" && w.executionHost != nil && w.executionHost.NativeTransport().OwnsNativeWindow(p.PaneID, p.PID)
 		if record.Role == "marshal-chat" {
+			if p.InputOff {
+				agent.chatStartup = chatStartupHolding
+			}
 			policy := w.marshalChatPolicy(agentCtx)
 			w.noteMarshalWritesFor(agent.provider, policy)
 			// A previous host has no current isolation proof. A launch owned by
@@ -496,10 +500,12 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (e
 		return marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
 
+	var paneID string
 	if w.executionHost != nil {
-		_, err = w.executionHost.NativeTransport().LaunchNativeWindow(ctx, app.NativeWindowRequest{Root: projectRoot, Session: w.tmuxSession, ID: "marshal-chat", Name: winName, Provider: provider, Env: env, Command: cmd, Origin: nativeLaunchOperator})
+		hosted, launchErr := w.executionHost.NativeTransport().LaunchNativeWindow(ctx, app.NativeWindowRequest{Root: projectRoot, Session: w.tmuxSession, ID: "marshal-chat", Name: winName, Provider: provider, Env: env, Command: cmd, Origin: nativeLaunchOperator})
+		paneID, err = hosted.Pane, launchErr
 	} else {
-		err = tmux.NewWindow(ctx, w.tmuxSession, winName, projectRoot, env, cmd)
+		paneID, err = tmux.NewChatWindow(ctx, w.tmuxSession, winName, projectRoot, env, cmd)
 	}
 	if err != nil {
 		return marshalNotStarted(provider, fmt.Errorf("tmux window not opened: %w", redactedCause{err}))
@@ -508,18 +514,13 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (e
 	// Notices that could not be delivered while the chat was closed are
 	// replayed now; each is admitted once by its event ID.
 	w.replayMarshalNotices(ctx)
-	_ = tmux.SetWindowOption(ctx, tmux.SessionWindow(w.tmuxSession, winName), "remain-on-exit", "on")
-	_ = tmux.SetPaneReadOnly(ctx, tmux.SessionWindow(w.tmuxSession, winName), false) // F3: normal operator input
-
-	paneID := winName
 	windowID := ""
 	pid := 0
 	pgid := 0
 
 	panes, _ := tmux.ListPanes(ctx, w.tmuxSession)
 	for _, p := range panes {
-		if p.WindowName == winName {
-			paneID = p.PaneID
+		if p.PaneID == paneID {
 			windowID = p.WindowID
 			pidVal, pgidVal, err := tmux.PanePIDAndPGID(ctx, paneID)
 			if err == nil && pidVal > 0 {
@@ -542,6 +543,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (e
 		window:          winName,
 		windowID:        windowID,
 		paneID:          paneID,
+		chatStartup:     chatStartupHolding,
 		pid:             pid,
 		pgid:            pgid,
 		state:           "working",
@@ -734,15 +736,26 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	// minted above takes over its open requests and submissions.
 	w.retireProposalMCPForResume(original)
 	w.chatRestarted()
+	w.chatStartupMu.Lock()
+	defer w.chatStartupMu.Unlock()
+	w.chatTypeMu.Lock()
+	w.tmuxMu.Lock()
+	original.chatStartup = chatStartupHolding
+	original.chatPrompt = chatWaitNone
+	w.tmuxMu.Unlock()
+	w.chatTypeMu.Unlock()
+	w.requestRepaint()
+	replacementPane := ""
 	if w.executionHost != nil {
 		err = w.executionHost.NativeTransport().RespawnNativeWindow(ctx, w.tmuxSession, agent.paneID, root, cmd)
 		if err != nil && allowNewWindow {
-			_, err = w.executionHost.NativeTransport().LaunchNativeWindow(ctx, app.NativeWindowRequest{Root: root, Session: w.tmuxSession, ID: "marshal-chat", Name: agent.window, Provider: provider, Env: env, Command: cmd, Origin: nativeLaunchOperator})
+			hosted, launchErr := w.executionHost.NativeTransport().LaunchNativeWindow(ctx, app.NativeWindowRequest{Root: root, Session: w.tmuxSession, ID: "marshal-chat", Name: agent.window, Provider: provider, Env: env, Command: cmd, Origin: nativeLaunchOperator})
+			replacementPane, err = hosted.Pane, launchErr
 		}
 	} else {
-		err = tmux.RespawnPaneIn(ctx, agent.paneID, root, cmd)
+		err = tmux.RespawnChatPaneIn(ctx, agent.paneID, root, cmd)
 		if err != nil && allowNewWindow {
-			err = tmux.NewWindow(ctx, w.tmuxSession, agent.window, root, env, cmd)
+			replacementPane, err = tmux.NewChatWindow(ctx, w.tmuxSession, agent.window, root, env, cmd)
 		}
 	}
 	if err != nil {
@@ -754,6 +767,9 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	agent.briefingDir = dir
 	agent.args = resumeArgs
 	agent.env = env
+	if replacementPane != "" {
+		agent.paneID = replacementPane
+	}
 
 	if w.dockedChat() == agent.paneID {
 		// Docked, the pane's window is the Board's: keep the option on the
@@ -762,12 +778,9 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	} else {
 		_ = tmux.SetWindowOption(ctx, agent.paneID, "remain-on-exit", "on")
 	}
-	_ = tmux.SetPaneReadOnly(ctx, agent.paneID, false) // F3: normal operator input
-
 	panes, _ := tmux.ListPanes(ctx, w.tmuxSession)
 	for _, p := range panes {
-		if p.PaneID == agent.paneID || allowNewWindow && p.WindowName == agent.window {
-			agent.paneID = p.PaneID
+		if p.PaneID == agent.paneID {
 			agent.windowID = p.WindowID
 			pidVal, pgidVal, err := tmux.PanePIDAndPGID(ctx, p.PaneID)
 			if err == nil && pidVal > 0 {
@@ -1128,7 +1141,8 @@ func (w *Workspace) runNativeAgentInTmux(
 		if err != nil {
 			return "", marshalNotStarted(provider, err)
 		}
-		if err := tmux.NewWindow(ctx, w.tmuxSession, winName, root, briefingEnv, command, &hostedPane); err != nil {
+		hostedPane, err = tmux.NewChatWindow(ctx, w.tmuxSession, winName, root, briefingEnv, command)
+		if err != nil {
 			return "", err
 		}
 	} else {
@@ -1157,8 +1171,10 @@ func (w *Workspace) runNativeAgentInTmux(
 	if err := tmux.SetWindowOption(ctx, hostedPane, "remain-on-exit", "on"); err != nil {
 		return failHost(err)
 	}
-	if err := tmux.SetPaneReadOnly(ctx, hostedPane, readOnly); err != nil {
-		return failHost(err)
+	if !isChat {
+		if err := tmux.SetPaneReadOnly(ctx, hostedPane, readOnly); err != nil {
+			return failHost(err)
+		}
 	}
 
 	// Discover immutable pane ID and PID
@@ -1233,6 +1249,7 @@ func (w *Workspace) runNativeAgentInTmux(
 		return "", err
 	}
 	if isChat {
+		agent.chatStartup = chatStartupHolding
 		agent.sessionID = binding.SessionID
 		agent.historyPath = binding.HistoryPath
 		agent.historyBaseline = binding.HistoryBaseline
@@ -1424,7 +1441,12 @@ func (w *Workspace) monitorAgent(
 					if snapshot.role == "marshal-chat" {
 						w.tmuxMu.Lock()
 						agent.state = "restarting"
+						startup := agent.chatStartup
+						agent.chatStartup = chatStartupDone
 						w.tmuxMu.Unlock()
+						if startup != chatStartupDone {
+							w.RecordActivity(chatStartupDropped)
+						}
 						w.requestRepaint()
 						_ = w.holdMarshalChatTitle(agentCtx, snapshot, w.dockStripNow())
 					}
@@ -1559,17 +1581,18 @@ func (w *Workspace) monitorAgent(
 				// exits (default edition). It is looked for in the frame
 				// this tick captures anyway, so the look adds no tmux
 				// command to a monitor that runs per agent window.
-				trustDue := trustMoves == 0 && time.Since(launchedAt) < trustWindow && snapshot.paneID != ""
-				if snapshot.paneID != "" && !shouldSkipAuthPreflight(nil, snapshot.args) {
+				trustDue := snapshot.role != "marshal-chat" && trustMoves == 0 && time.Since(launchedAt) < trustWindow && snapshot.paneID != ""
+				if snapshot.paneID != "" && (snapshot.role == "marshal-chat" || !shouldSkipAuthPreflight(nil, snapshot.args)) {
 					capture := tmux.CaptureVisiblePane
 					if snapshot.role == "marshal-chat" {
 						// The same one capture, styled: it also tells the Board
 						// whether the chat has a dialog or a clear input box.
-						capture = tmux.CaptureVisiblePaneStyled
+						capture = func(ctx context.Context, _ string) (string, error) {
+							return w.captureChatStartup(ctx, agent)
+						}
 					}
 					if visible, capErr := capture(agentCtx, snapshot.paneID); capErr == nil {
 						if snapshot.role == "marshal-chat" {
-							w.observeChatInput(snapshot.paneID, snapshot.provider, visible)
 							visible = StripANSI(visible)
 						}
 						if trustDue && moveTrustHighlightIn(agentCtx, snapshot.paneID, visible) {
@@ -1594,8 +1617,6 @@ func (w *Workspace) monitorAgent(
 							w.tmuxMu.Unlock()
 							w.clearProviderAuthUnavailable(snapshot.provider)
 						}
-					} else if snapshot.role == "marshal-chat" {
-						w.observeChatInput(snapshot.paneID, snapshot.provider, "")
 					}
 				} else if trustDue && moveTrustHighlight(agentCtx, snapshot.paneID) {
 					// A window whose screen is not captured above (a

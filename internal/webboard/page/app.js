@@ -297,7 +297,8 @@
         break;
       case "merged": add(t.note || "merged", "ok"); break;
       case "review": add(t.note === "merging" ? "accepted, merging" : "in review", "vio"); break;
-      case "waiting": if (t.note === "does not compile · your call") { add(t.note, "bad"); break; }
+      case "waiting": if (t.reviewWait) { add(t.reviewWait.description, "warn"); break; }
+        if (t.note === "does not compile · your call") { add(t.note, "bad"); break; }
         add(t.waiting ? manualWait(t.waiting, t.id) || pageTurn(t.waiting.label) : t.note ? t.note : "waiting", /stuck/.test(t.note || "") ? "bad" : ""); break;
       default: add(t.state || "–", /stuck/.test(t.note || "") ? "bad" : taskTone[t.state]);
     }
@@ -337,6 +338,7 @@
   function phase(f) {
     if (f.paused) return "paused";
     if (f.lastRun) return "finished";
+    if (f.top.finalization) return "run";
     if (f.screen === "ready" || (!f.top.run && f.screen !== "planning" && f.screen !== "decision" && !f.plan.stages.length)) return "norun";
     if (f.screen === "planning" || (f.screen === "decision" && !f.top.run)) return "planning";
     if (finished(f)) return "finished";
@@ -781,6 +783,7 @@
   function heroSentence(f) {
     var n = f.nowLine;
     if (n.chatPrompt) return n.chatPrompt;
+    if (n.chatStartup) return n.chatStartup;
     if (f.decision) return "The Marshal is waiting on you: " + sentence(f.decision.title);
     if (n.stallWaiting) return sentence(n.stallWaiting);
     if (f.paused) return "The run waits for your choice." + (n.work ? " Work: " + sentence(n.work) : "");
@@ -802,6 +805,7 @@
   }
   function renderHome(f) {
     renderCommandWaits("home-command-waits", f);
+    renderReviewWaits(f);
     setText("now", heroSentence(f));
     setText("earlier-runs", f.nowLine.earlierRuns);
     show("earlier-runs", !!f.nowLine.earlierRuns);
@@ -872,6 +876,53 @@
     renderSays(f);
     show("evidence", ph !== "norun" || (f.system && f.system.mcpFailed) || (f.marshalSays && f.marshalSays.text));
     renderLatest(f, ph);
+  }
+  function reviewMergeCapability(f, t) {
+    return ((f.settingsActions || {}).capabilities || []).find(function (c) {
+      return c.op === "manual/merge" && c.runId === t.reviewWait.runId && c.taskId === t.id;
+    });
+  }
+  function renderReviewWaitActions(f, t, box) {
+    var wait = t.reviewWait;
+    var setting = settingCapability(f, "review-provider");
+    if (!wait.providers || !wait.providers.length) {
+      box.appendChild(el("span", "muted", "No other enabled review provider has room."));
+    } else if (setting) {
+      wait.providers.forEach(function (provider) {
+        var button = el("button", "ghost", "Switch to " + provider);
+        button.type = "button";
+        button.onclick = function () { previewSetting(newSettingRequest(setting, provider), button); };
+        box.appendChild(button);
+      });
+    }
+    if (wait.merge) {
+      var merge = reviewMergeCapability(f, t);
+      if (merge) {
+        var button = el("button", "ghost", "Merge on your own checks");
+        button.type = "button";
+        button.onclick = function () { previewSetting(newWorkRequest(merge, {}), button); };
+        box.appendChild(button);
+      } else {
+        box.appendChild(el("span", "muted", "Merge on your own checks: /marshal merge " + t.id));
+      }
+    }
+  }
+  function renderReviewWaits(f) {
+    var tasks = f.tasks.filter(function (t) { return t.reviewWait; });
+    var setting = settingCapability(f, "review-provider");
+    var signature = tasks.map(function (t) {
+      var merge = reviewMergeCapability(f, t);
+      return [t.id, t.reviewWait, merge && merge.revision];
+    });
+    if (!changed("home-review-waits", [signature, setting && setting.revision])) return;
+    var box = clear($("home-review-waits"));
+    box.hidden = !tasks.length;
+    tasks.forEach(function (t) {
+      box.appendChild(el("p", "", t.id + " " + t.reviewWait.description));
+      var actions = el("div", "acts");
+      renderReviewWaitActions(f, t, actions);
+      box.appendChild(actions);
+    });
   }
   // renderFacts is the headline as two labelled facts: what the Marshal does
   // and what the work does. #now keeps the same words as one sentence for a
@@ -1148,6 +1199,8 @@
     var manual = String(f.top.workMode || "").toLowerCase() === "manual";
     var next = manual ? "It is delivered to " + target + " when the run's last task is merged." :
       "Delivery to " + target + " waits for the run's final check.";
+    if (f.top.finalization === "delivery_ready") next = "The final check passed. Confirm delivery to " + target + " on Home.";
+    if (f.top.finalization === "delivering") next = "Delivery to " + target + " is in progress.";
     return "Merged work sits on this run's integration branch. " + next;
   }
   function renderFilters(f) {
@@ -1205,7 +1258,9 @@
     renderDrawerEvidence(id, f.top.run, t || pt, runCap && runCap.runId);
     if (!id) { dr.hidden = true; sigs.drawer = ""; return; }
     var l = t ? laneFor(f, t.id) : null, rl = t ? reviewLaneFor(f, t.id) : null;
-    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.effort, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, pending, f.act && f.act.card, !!f.paused, caps])) return;
+    var reviewSetting = t && t.reviewWait && settingCapability(f, "review-provider");
+    var reviewMerge = t && t.reviewWait && reviewMergeCapability(f, t);
+    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.effort, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, pending, f.act && f.act.card, !!f.paused, caps, reviewSetting && reviewSetting.revision, reviewMerge && reviewMerge.revision])) return;
     dr.hidden = false;
     var facts = clear($("dr-facts")), acts = clear($("dr-acts"));
     setText("dr-note", "");
@@ -1257,7 +1312,8 @@
       var p = el("p"); p.appendChild(el("b", "", x[0] + ": ")); p.appendChild(document.createTextNode(x[1])); wnote.appendChild(p);
     });
     show("dr-worker", said.length > 0);
-    if (t.waiting) kv(facts, "Waits", (manualWait(t.waiting, t.id) || waitText(t.waiting)) + " (" + (t.waiting.code === "unknown" ? "cause unknown, from " : "from ") + t.waiting.source + ")");
+    if (t.reviewWait) renderReviewWaitActions(f, t, acts);
+    else if (t.waiting) kv(facts, "Waits", (manualWait(t.waiting, t.id) || waitText(t.waiting)) + " (" + (t.waiting.code === "unknown" ? "cause unknown, from " : "from ") + t.waiting.source + ")");
     renderWorkControls(f, t.id, acts);
     tickLanes();
   }
@@ -4201,6 +4257,9 @@
       if (rebuild) return questions[body.op] + "? Marshal carries forward the prior work. The worker brief lists any conflicted files, and hand-in stages resolved files.";
     }
     var question = (body.target.kind === "memory" ? memSummary(body) : questions[body.op] || "Apply this change") + "?";
+    if (body.op === "settings/set" && id === "review-provider") {
+      return "Set the provider for the next hand-in review to " + p.value + "?";
+    }
     if ((body.op === "team/crash-reports.choose" || (body.op === "settings/set" && id === "crash-reports")) && p.value === "always") {
       var row = ((frame.settings || {}).rows || []).find(function (r) { return r.key === "crash-reports"; });
       return question + " " + (row && row.help || "See crash-reports in Settings for what will be sent.");
@@ -4371,9 +4430,11 @@
       if (queuedChatFeedback) feedback("", "");
       return;
     }
-    var prompt = f && f.nowLine && f.nowLine.chatPrompt;
-    var label = prompt ? "Queued. " + prompt + " Your message will wait until you answer." :
+    var now = f && f.nowLine;
+    var prompt = now && now.chatPrompt;
+    var label = prompt ? "Queued until the chat is ready. " + prompt :
       "Message queued. Activity shows when the chat takes it.";
+    if (!prompt && now && now.chatStartup) label += " " + now.chatStartup;
     if ($("feedback").textContent !== label) feedback("wait", label);
     queuedChatFeedback = true;
   }

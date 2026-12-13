@@ -30,13 +30,13 @@ type pendingOwnerDelivery struct {
 	actor   string
 }
 
-func (s *MarshalService) waitOwnerDelivery(ctx context.Context, runID string, run marshal.Run, revision int64, branch, before, head string, observe MarshalObserver) (string, error) {
+func (s *MarshalService) beginOwnerDelivery(ctx context.Context, runID string, run marshal.Run, revision int64, branch, before, head string) (*pendingOwnerDelivery, error) {
 	if s.runtime == nil {
-		return "", ErrOwnerDeliveryRequired
+		return nil, ErrOwnerDeliveryRequired
 	}
 	stats, err := gitMarshal(ctx, s.Repository, "diff", "--shortstat", "--no-ext-diff", "--no-textconv", before, head, "--")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	stats = strings.TrimSpace(stats)
 	if stats == "" {
@@ -82,7 +82,7 @@ func (s *MarshalService) waitOwnerDelivery(ctx context.Context, runID string, ru
 	}
 	id, err := model.NewID("deliver-")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	req := permission.Request{
 		OwnerConfirmation: true,
@@ -93,12 +93,13 @@ func (s *MarshalService) waitOwnerDelivery(ctx context.Context, runID string, ru
 	}
 	pending := &pendingOwnerDelivery{request: req, ready: make(chan struct{})}
 	if _, exists := s.runtime.ownerDeliveries.LoadOrStore(runID, pending); exists {
-		return "", model.ErrConflict
+		return nil, model.ErrConflict
 	}
-	defer s.runtime.ownerDeliveries.CompareAndDelete(runID, pending)
-	if observe != nil {
-		observe(run)
-	}
+	return pending, nil
+}
+
+func (s *MarshalService) waitOwnerDelivery(ctx context.Context, pending *pendingOwnerDelivery, revision int64) (string, error) {
+	runID := pending.request.RunID
 	for {
 		if _, err := s.waitRunChange(ctx, runID, pending.ready); err != nil {
 			return "", err
@@ -124,11 +125,33 @@ func (s *MarshalService) waitOwnerDelivery(ctx context.Context, runID string, ru
 	}
 }
 
+func (p *pendingOwnerDelivery) confirmed() bool {
+	select {
+	case <-p.ready:
+		return true
+	default:
+		return false
+	}
+}
+
+// OwnerDeliveryStatus returns the verified request and whether the owner has
+// confirmed it. The request remains visible here while the close is in progress.
+func (r *Runtime) OwnerDeliveryStatus(runID string) (permission.Request, bool) {
+	if value, ok := r.ownerDeliveries.Load(runID); ok {
+		pending := value.(*pendingOwnerDelivery)
+		return pending.request, pending.confirmed()
+	}
+	return permission.Request{}, false
+}
+
 // PendingOwnerDeliveries projects the live verified requests into the owner inbox.
 func (r *Runtime) PendingOwnerDeliveries() []permission.Request {
 	var requests []permission.Request
 	r.ownerDeliveries.Range(func(_, value any) bool {
-		requests = append(requests, value.(*pendingOwnerDelivery).request)
+		pending := value.(*pendingOwnerDelivery)
+		if !pending.confirmed() {
+			requests = append(requests, pending.request)
+		}
 		return true
 	})
 	return requests
@@ -155,7 +178,6 @@ func (r *Runtime) ConfirmOwnerDelivery(ctx context.Context, req permission.Reque
 		return err
 	}
 	pending.actor = p.ID()
-	r.ownerDeliveries.CompareAndDelete(req.RunID, pending)
 	close(pending.ready)
 	return nil
 }

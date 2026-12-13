@@ -183,6 +183,12 @@ func cardEnterLabel(keys []vm.Key) string {
 
 // homeNow is the Now line: one sentence of what is happening.
 func homeNow(b vm.Board) string {
+	if b.NowLine.ChatPrompt != "" {
+		return b.NowLine.ChatPrompt
+	}
+	if b.NowLine.ChatStartup != "" {
+		return b.NowLine.ChatStartup
+	}
 	if b.NowLine.StallWaiting != "" {
 		return b.NowLine.StallWaiting
 	}
@@ -682,13 +688,26 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	if hasRule {
 		content = append(content, " "+v.rule(cols-2), "")
 	}
-	// Now is one line; the branch of a closed run that was not delivered is
-	// read on two.
+	// Allow room for startup guidance and the branch of a closed run.
 	nowMost := 1
-	if b.NowLine.NotDeliveredBranch != "" {
+	nowTone := ""
+	if b.NowLine.NotDeliveredBranch != "" || b.NowLine.ChatStartup != "" {
 		nowMost = 2
 	}
-	content = append(content, v.homeLines("Now", homeNow(b), cols, "", nowMost)...)
+	if b.NowLine.ChatPrompt != "" {
+		nowTone = "accent"
+		nowMost = 0
+	}
+	content = append(content, v.homeLines("Now", homeNow(b), cols, nowTone, nowMost)...)
+	for _, task := range b.Tasks {
+		if task.ReviewWait == nil {
+			continue
+		}
+		content = append(content, v.homeLines("Review", task.ID+" "+task.ReviewWait.Description, cols, "accent", 0)...)
+		for _, action := range reviewWaitOptions(task) {
+			content = append(content, v.homeLines("", action, cols, "", 0)...)
+		}
+	}
 	for i, line := range b.CommandWaits {
 		label := ""
 		if i == 0 {
@@ -749,7 +768,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		if needs {
 			content = append(content, v.homeLines("", from, cols, "accent", 2)...)
 		}
-	} else {
+	} else if b.NowLine.ChatPrompt == "" || from != b.NowLine.ChatPrompt {
 		content = append(content, v.homeLines(fromLabel, from, cols, fromTone, fromMost)...)
 	}
 	if firstRunOpen(b) {

@@ -6,15 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/execution"
-	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
-	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
-	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
-	"github.com/google/uuid"
 	"maps"
 	"os"
 	"path/filepath"
@@ -24,6 +15,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/tmux"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
+	"github.com/google/uuid"
 )
 
 type permissionState struct {
@@ -280,12 +283,40 @@ func (w *Workspace) pendingInboxRequests() []permission.Request {
 }
 
 func (w *Workspace) boardInbox() []boardmodel.InboxItem {
-	requests := w.pendingInboxRequests()
+	return w.boardInboxItems(w.pendingInboxRequests(), time.Now())
+}
+
+// runBoardInbox captures the run's finalization phase and its eligible inbox
+// rows together. The runtime's verified request is the proof the check passed.
+func (w *Workspace) runBoardInbox(p *MarshalPanel, now time.Time) ([]boardmodel.InboxItem, vm.Finalization) {
+	requests := slices.DeleteFunc(w.pendingInboxRequests(), func(req permission.Request) bool {
+		return req.Kind == permission.OwnerDeliveryKind
+	})
+	var phase vm.Finalization
+	if p != nil && runState(p.run, p.Board) == marshal.Verifying && !p.Stopped && !p.Board.Run.UserPaused {
+		phase = vm.FinalCheck
+		w.mu.RLock()
+		runtime := w.runtime
+		w.mu.RUnlock()
+		if runtime != nil {
+			request, confirmed := runtime.OwnerDeliveryStatus(p.RunID)
+			switch {
+			case confirmed:
+				phase = vm.Delivering
+			case request.RunID != "":
+				phase = vm.DeliveryReady
+				requests = append(requests, request)
+			}
+		}
+	}
+	return w.boardInboxItems(requests, now), phase
+}
+
+func (w *Workspace) boardInboxItems(requests []permission.Request, now time.Time) []boardmodel.InboxItem {
 	w.permissions.mu.Lock()
 	inactive := w.permissions.inactiveApprovals
 	w.permissions.mu.Unlock()
 	items := make([]boardmodel.InboxItem, 0, len(requests))
-	now := time.Now()
 	for _, req := range requests {
 		if inactive[req.Key()] || req.ReadOnceExpired(now) {
 			continue

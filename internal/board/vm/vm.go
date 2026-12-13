@@ -129,6 +129,15 @@ type System struct {
 	MCPFailure              string
 }
 
+// Finalization is the phase of a run between integration and closing.
+type Finalization string
+
+const (
+	FinalCheck    Finalization = "final_check"
+	DeliveryReady Finalization = "delivery_ready"
+	Delivering    Finalization = "delivering"
+)
+
 // TopBar is row 0 on every screen.
 type TopBar struct {
 	WorkMode       string
@@ -138,6 +147,7 @@ type TopBar struct {
 	Run            string // empty: no run
 	State          string // RUNNING, PLANNING, READY, YOUR TURN, 2 PAUSED ...
 	StateTone      Tone
+	Finalization   Finalization
 	Workers        int // building worker lanes
 	Reviewing      int // hand-ins in review
 	Built          int // hand-ins built and waiting for the owner (Manual, no review running)
@@ -197,6 +207,7 @@ type NowLine struct {
 	// sits idle, so the answer is typed in the chat, not on a card.
 	ChatAsked           bool
 	ChatPrompt          string // provider dialog that must be answered in the terminal chat
+	ChatStartup         string // terminal chat is holding input while its provider starts
 	ChatQueued          bool   // an owner message is waiting to reach the chat
 	ArchitecturePending bool   // the owner still needs to accept the architecture
 	// NotDeliveredBranch is set when the run shown was closed without
@@ -307,21 +318,22 @@ type Signal struct {
 // Wait codes: why a run, task, lane, review or approval waits. A wait with
 // no known cause is WaitUnknown and still names its Source and Inspect.
 const (
-	WaitPause        = "pause"
-	WaitLease        = "lease"
-	WaitAdmission    = "admission"
-	WaitDependency   = "dependency"
-	WaitOverlap      = "overlap"
-	WaitProvider     = "provider"
-	WaitCapacity     = "capacity"
-	WaitSignal       = "signal"
-	WaitReviewRole   = "review_role"
-	WaitReviewQueue  = "review_queue"
-	WaitVerification = "verification"
-	WaitOwner        = "owner"
-	WaitAuthority    = "approval_authority"
-	WaitExpiry       = "approval_expiry"
-	WaitUnknown      = "unknown"
+	WaitPause          = "pause"
+	WaitLease          = "lease"
+	WaitAdmission      = "admission"
+	WaitDependency     = "dependency"
+	WaitOverlap        = "overlap"
+	WaitProvider       = "provider"
+	WaitCapacity       = "capacity"
+	WaitSignal         = "signal"
+	WaitReviewRole     = "review_role"
+	WaitReviewQueue    = "review_queue"
+	WaitReviewProvider = "review_provider"
+	WaitVerification   = "verification"
+	WaitOwner          = "owner"
+	WaitAuthority      = "approval_authority"
+	WaitExpiry         = "approval_expiry"
+	WaitUnknown        = "unknown"
 )
 
 // Waiting is why something waits. BlockerID is what it waits on (a task,
@@ -365,10 +377,19 @@ type Task struct {
 	Provider string
 	// Waiting is why the task does not move; nil while it builds or is done.
 	Waiting *Waiting
+	// ReviewWait gives the owner the choices for a requested hand-in review.
+	ReviewWait *ReviewWait
 	// Model and Effort are what the task's worker (Writer) runs with: the
 	// owner's choice for the task, or the provider default its build used.
 	// Empty when none is chosen: the provider's own applies.
 	Model, Effort string
+}
+
+type ReviewWait struct {
+	Description string   `json:"description"`
+	Providers   []string `json:"providers,omitempty"`
+	RunID       string   `json:"runId,omitempty"`
+	Merge       bool     `json:"merge,omitempty"`
 }
 
 // WriterWords is the task's worker as a card shows it: provider, model and

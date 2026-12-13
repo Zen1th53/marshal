@@ -85,10 +85,11 @@ func (n *NativeTransport) LaunchNativeWindow(ctx context.Context, request Native
 	defer n.launches.Done()
 	var result NativeWindow
 	if request.Command != nil {
-		err := tmux.NewWindow(ctx, request.Session, request.Name, request.Root, request.Env, request.Command, &result.Pane)
+		pane, err := tmux.NewChatWindow(ctx, request.Session, request.Name, request.Root, request.Env, request.Command)
 		if err != nil {
 			return result, err
 		}
+		result.Pane = pane
 		panes, err := tmux.ListPanes(ctx, request.Session)
 		if err != nil {
 			_ = tmux.KillPane(context.Background(), result.Pane)
@@ -160,7 +161,7 @@ func (n *NativeTransport) RespawnNativeWindow(ctx context.Context, session, pane
 	n.launches.Add(1)
 	n.mu.Unlock()
 	defer n.launches.Done()
-	if err := tmux.RespawnPaneIn(ctx, pane, root, command); err != nil {
+	if err := tmux.RespawnChatPaneIn(ctx, pane, root, command); err != nil {
 		return err
 	}
 	panes, err := tmux.ListPanes(ctx, session)

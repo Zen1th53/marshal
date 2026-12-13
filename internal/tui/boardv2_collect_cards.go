@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
 // collectV2Cards fills the decision card and the paused card of the Board v2 view model. A field left at its zero
@@ -15,19 +16,25 @@ import (
 // store or Git read is read once in the background (boardv2_cards_state.go).
 // Their keys are handleV2CardKey (boardv2_cards_keys.go).
 func (w *Workspace) collectV2Cards(b *vm.Board) {
-	now := b.Now
-	if now.IsZero() {
-		now = time.Now()
+	if b.Now.IsZero() {
+		b.Now = time.Now()
 	}
+	p := w.workFlowPanel(w.GetUIState())
+	inbox, _ := w.runBoardInbox(p, b.Now)
+	w.collectV2CardsFrom(b, p, inbox, w.ownerGates(p))
+}
+
+func (w *Workspace) collectV2CardsFrom(b *vm.Board, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate) {
+	now := b.Now
 	paused, hasPause := w.v2PauseNow(now)
 	if hasPause && paused.cause == pauseSafety {
 		b.Paused = &paused.card
 		return
 	}
-	if d, ok := w.v2DecisionNow(now); ok && !(b.NowLine.ChatAsked && d.kind == decisionArchitecture && d.key != w.preferredDecision()) {
+	if d, ok := w.v2DecisionFrom(now, p, inbox, gates); ok && !(b.NowLine.ChatAsked && d.kind == decisionArchitecture && d.key != w.preferredDecision()) {
 		card := d.card
 		if isPlanApprovalCard(d) {
-			for _, gate := range w.ownerGates(w.marshalPanel()) {
+			for _, gate := range gates {
 				if gate.next {
 					card.Lines = append(card.Lines, vm.CardLine{Text: "Next · " + gate.title, Tone: vm.ToneMuted})
 					break

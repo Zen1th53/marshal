@@ -82,6 +82,9 @@ func setTaskState(task *Task, next TaskState, previous *Task, amendmentReset, ow
 		}
 	}
 	task.State = next
+	if next != HandedIn {
+		task.ReviewWait = nil
+	}
 	if next == Dispatched {
 		task.HandInNote = ""
 	}

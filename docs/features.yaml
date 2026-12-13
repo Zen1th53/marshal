@@ -924,6 +924,35 @@ features:
         anchor: 'Each task may add optional string fields'
         kind: view
 
+  - id: TUI-marshal-chat-startup-trust
+    status: unknown
+    name: Hold startup keystrokes and guide the owner through provider startup dialogs, including folder trust
+    editions: [default, governed]
+    sources:
+      - internal/tui/chat_startup.go
+      - internal/tui/board_say.go
+      - internal/tui/board_home.go
+      - internal/tmux/tmux.go
+      - internal/app/native_window_transport.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'if (n.chatStartup) return n.chatStartup;'
+        kind: view
+      - routeOrCommand: "#home"
+        anchor: 'if (n.chatPrompt) return n.chatPrompt;'
+        kind: view
+    tui:
+      - routeOrCommand: /marshal chat
+        anchor: 'Chat is starting. Keys typed in the chat pane now are discarded.'
+        kind: view
+      - routeOrCommand: /marshal chat
+        anchor: 'asks whether you trust this folder.'
+        kind: view
+
   - id: TUI-CMD-marshal-web
     status: unknown
     name: Open or copy a fresh one-use loopback Web Board link
@@ -2358,6 +2387,33 @@ features:
         anchor: 'case "review-provider":'
         kind: control
 
+  - id: waiting-hand-in-review
+    status: works
+    name: See why a requested review waits and choose how to proceed
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_review_wait.go
+      - internal/app/marshal_manual_run.go
+      - internal/app/worker_reassign.go
+      - internal/marshal/review_wait.go
+      - internal/tui/board_home.go
+      - internal/tui/board_run_view.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/configuration.md#hand-in-review-provider
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function renderReviewWaits(f)'
+        kind: view
+      - routeOrCommand: "#work"
+        anchor: 'function renderReviewWaitActions(f, t, box)'
+        kind: control
+    tui:
+      - routeOrCommand: Home
+        anchor: 'task.ID+" "+task.ReviewWait.Description'
+        kind: view
+
   - id: cross-review-required
     status: unknown
     name: Independent cross-review requirement policy
@@ -2728,11 +2784,15 @@ features:
     editions: [default]
     sources:
       - internal/tui/boardv2_cards_decision.go
+      - internal/board/vm/vm.go
+      - internal/tui/permissions.go
+      - internal/tui/boardv2_flow.go
       - internal/tui/boardv2_cards_keys.go
       - internal/tui/webboard_decisions.go
       - internal/app/marshal_owner_delivery.go
       - internal/app/marshal_lifecycle.go
       - internal/constitution/protocol_extreme.go
+      - internal/webboard/frame.go
       - internal/webboard/page/app.js
     tests: []
     docs:
@@ -2742,10 +2802,16 @@ features:
       - routeOrCommand: "#home"
         anchor: 'function fromYouCard(d)'
         kind: control
+      - routeOrCommand: "#home"
+        anchor: 'if (f.top.finalization) return "run";'
+        kind: view
     tui:
       - routeOrCommand: Enter or y to deliver, n for Not now
         anchor: 'c.Title = "Deliver to "'
         kind: control
+      - routeOrCommand: Home decision card
+        anchor: 'for _, item := range planApprovalFirst(inbox, gates) {'
+        kind: view
 
   - id: paused-final-check
     status: partial
