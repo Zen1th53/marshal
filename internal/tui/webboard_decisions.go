@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -17,6 +18,8 @@ import (
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
+
+const acceptWithoutDiagramChoice = "architecture.accept-without-diagram"
 
 // Typed decisions from the Web Board. Every decision card names its actions
 // by typed id (decisionChoices) and carries a bound revision
@@ -45,12 +48,12 @@ func (w *Workspace) decisionRevision(d v2Decision) string {
 		return d.key + ":deferred"
 	}
 	if d.kind == decisionRequirements {
-		if c := w.currentReq(); c != nil {
-			return d.key + ":" + strconv.Itoa(c.edits)
+		if c := d.requirements; c != nil {
+			return d.key + ":" + strconv.Itoa(c.edits) + ":" + d.card.Binding
 		}
 	}
 	if d.kind == decisionPlan && d.card.Plan != nil {
-		return d.key + ":" + d.card.Plan.Digest
+		return d.key + ":" + d.card.Plan.Digest + ":" + d.card.Binding
 	}
 	if d.kind == decisionArchitecture && d.feedback.ID != "" {
 		return d.key + ":" + d.feedback.ID
@@ -72,10 +75,11 @@ func decisionChoices(d v2Decision) []vm.Choice {
 		} else if d.kind == decisionDelivery {
 			deny = "defer"
 		}
-		return []vm.Choice{
-			{ID: id, Value: "allow", Key: d.card.Actions[0].Key, Label: d.card.Actions[0].Label},
-			{ID: id, Value: deny, Key: d.card.Actions[1].Key, Label: d.card.Actions[1].Label},
+		choices := []vm.Choice{{ID: id, Value: "allow", Key: d.card.Actions[0].Key, Label: d.card.Actions[0].Label}}
+		if len(d.card.Actions) > 1 {
+			choices = append(choices, vm.Choice{ID: id, Value: deny, Key: d.card.Actions[1].Key, Label: d.card.Actions[1].Label})
 		}
+		return choices
 	}
 	out := []vm.Choice{}
 	for i, k := range d.card.Actions {
@@ -117,6 +121,9 @@ func decisionChoices(d v2Decision) []vm.Choice {
 		if c.ID != "" {
 			out = append(out, c)
 		}
+	}
+	if d.kind == decisionArchitecture && d.reviewFailed && !d.gate.next && !d.gate.sent {
+		out = append(out, vm.Choice{ID: acceptWithoutDiagramChoice, Label: "Accept without the diagram"})
 	}
 	if d.kind == decisionInbox && !d.settingRaise {
 		out = append(out, vm.Choice{ID: "inbox.return", Key: "r", Label: "return with a reason"})
@@ -200,7 +207,7 @@ func (w *Workspace) webDecide(f webboard.Frame, a webboard.Action) webboard.Resu
 	if c.Local {
 		return refused("That choice only changes what the page shows.")
 	}
-	cur, ok := w.v2DecisionNow(time.Now())
+	cur, ok := w.v2WebDecisionNow(time.Now(), f.Inbox.Inspecting)
 	if !ok || cur.kind != d.Kind || w.decisionRevision(cur) != d.Revision {
 		return staleCard("The card changed since this page showed it; look again.")
 	}
@@ -248,14 +255,16 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		done.Text = c.Label + "."
 		return answered()
 	case "requirements.confirm":
-		card := w.currentReq()
+		card := cur.requirements
 		if card == nil {
 			return staleCard("The requirements card is closed.")
 		}
 		if !card.complete() {
 			return refused("Answer the blank lines first; the Marshal asks them one at a time.")
 		}
-		w.confirmRequirements()
+		if !w.confirmShownRequirements(card) {
+			return staleCard("Requirements changed. Review the updated card.")
+		}
 		done.Text = "You confirmed the requirements."
 		return answered()
 	case "requirements.edit":
@@ -265,6 +274,9 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 			return refused("This choice does not take text.")
 		}
 		text, err := w.decideFromYou(w.workers.context(), cur, c.Value == "allow", "operator Web Board delivery card")
+		if errors.Is(err, errPlanCardChanged) {
+			return staleCard("The plan changed. Review the current From you action.")
+		}
 		if err != nil {
 			return refused(err.Error())
 		}
@@ -311,7 +323,19 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 			return refused("The Board did not take that choice now. Nothing was done.")
 		}
 		return answered()
+	case acceptWithoutDiagramChoice:
+		if !cur.reviewFailed || cur.gate.next || cur.gate.sent || cur.gate.contractDigest == "" {
+			return staleCard("The architecture review changed. Check the current revision.")
+		}
+		if err := w.acceptWithoutDiagram(cur.gate); err != nil {
+			return refusedErr(err)
+		}
+		return webboard.Result{Status: "done", Text: "Architecture accepted without the diagram."}
 	case "architecture.open":
+		if cur.gate.contractDigest != "" {
+			w.ensureArchitectureReview(cur.gate, true)
+			return webboard.Result{Status: "started", Text: "Preparing the review in the Architecture section."}
+		}
 		if _, err := w.marshalArchitectureBound(withoutBrowser(w.workers.context()), "", "", cur.gate.contractDigest); err != nil {
 			return refused("The architecture review could not be prepared: " + plainArchitectureError(err))
 		}

@@ -128,11 +128,7 @@ func NewPollingService(runtime *Runtime) *PollingService {
 		Host:      sampler,
 	})
 	service.runtime = runtime
-	// "start" in the codex-home setting is the home MARSHAL was started
-	// with, which a saved choice may already have replaced as the one in use.
-	if start := startCodexHomeDir(root); start != "" {
-		service.codexStart = start
-	}
+	service.bindStartCodexHome(root)
 	return service
 }
 

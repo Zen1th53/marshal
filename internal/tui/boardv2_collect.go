@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -16,9 +17,10 @@ func (w *Workspace) boardV2() vm.Board {
 	in := w.flowInputs()
 	plannerError := w.collectV2Flow(&b, in)
 	b.Top.WorkMode, b.Top.ChooseWorkMode = settings.workMode, settings.chooseWorkMode
+	b.Top.ProviderHomeNotice = providerHomeNotice(w.providerHomeState())
 	w.collectV2Marshal(&b)
 	w.collectV2Chat(&b)
-	w.collectV2CardsFrom(&b, in.panel, in.v.board.Inbox, in.v.gates)
+	w.collectV2CardsFrom(&b, in)
 	w.collectV2System(&b)
 	w.collectV2MarshalSays(&b)
 	b.Ready.SessionLabel = firstNonEmpty(strings.ToUpper(settings.workMode), sessionLabel)
@@ -43,6 +45,13 @@ func (w *Workspace) boardV2() vm.Board {
 		b.NowLine.FromYouOK = false
 	}
 	b.Web = w.webState()
-	b.CommandWaits = w.boardCommandWaits()
+	orders, results := w.boardOwnerSequences()
+	b.CommandWaits = append(orders, w.boardCommandWaits()...)
+	if len(results) > 0 {
+		b.Activity = append(b.Activity, results...)
+		slices.SortStableFunc(b.Activity, func(a, b vm.Event) int {
+			return b.Last.Compare(a.Last)
+		})
+	}
 	return b
 }

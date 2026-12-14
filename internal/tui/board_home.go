@@ -59,6 +59,8 @@ func (v boardVisual) homeKeyRow(cols int, stopping bool, answers int) string {
 		items = []item{{enter, "yes"}, {"s", "say"}}
 	case 2:
 		items = []item{{enter, "yes"}, {"n", "no"}, {"s", "say"}}
+	case 3:
+		items = []item{{enter, "continue"}, {"w", "web"}, {"s", "say"}}
 	}
 	if stopping {
 		items = append(items, item{"^X", "stop"})
@@ -140,7 +142,7 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 			return homePrimary{label: l, kind: "paused"}
 		}
 		return homePrimary{}
-	case in.retry != "":
+	case in.retry != "" && b.NowLine.FromYouOK:
 		return homePrimary{label: "retry " + in.retry, kind: "retry", task: in.retry}
 	case in.manual != nil && !b.NowLine.ChatAsked && (b.NowLine.FromYou == homeAskLine(in.manual.ask()) || in.manual.broken != "" && b.NowLine.FromYou == homeAskLine(brokenAsk(in.manual.broken))):
 		// The From-you line is the Manual run's next command: y runs it.
@@ -183,9 +185,6 @@ func cardEnterLabel(keys []vm.Key) string {
 
 // homeNow is the Now line: one sentence of what is happening.
 func homeNow(b vm.Board) string {
-	if b.NowLine.ChatPrompt != "" {
-		return b.NowLine.ChatPrompt
-	}
 	if b.NowLine.ChatStartup != "" {
 		return b.NowLine.ChatStartup
 	}
@@ -244,11 +243,11 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 		return k
 	}
 	if p.kind == "delivery" {
-		return b.Paused.Cause + " " + b.Paused.Will + " Press " + key("y") + ", then Enter after a moment, to retry delivery.", true
+		return b.Paused.Cause + " " + b.Paused.Will + " Press " + key("y") + " to retry delivery.", true
 	}
 	n := b.NowLine
-	if n.VerificationNext != "" && !n.ArchitecturePending {
-		return n.VerificationNext, n.VerificationNext != app.ManualDeliveryNoFinalCheck
+	if n.VerificationNext != "" && n.FromYou == n.VerificationNext {
+		return n.VerificationNext, !n.FromYouOK
 	}
 	what := firstSet(n.FromYou, "nothing")
 	if what == architectureReviewNext {
@@ -277,17 +276,15 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 			return what, true
 		}
 		return what + " — ⏎ open chat", true
-	case n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && b.Decision != nil && b.Decision.Kind != decisionArchitecture:
-		return what + " — " + key("^K architecture") + " opens the browser review", true
 	case p.kind == "paused":
 		if b.Paused.AmendedPlanReady {
 			what = "Amended plan ready. Merged work stays on this run."
 		} else if strings.HasPrefix(b.Paused.Will, "No approved amended plan is ready.") {
 			what += " · No approved amended plan is ready."
 		}
-		return what + " — " + key("y") + " " + p.label + ", then Enter after a moment", true
+		return what + " — " + key("⏎ or y") + " " + p.label, true
 	case p.kind == decisionRequirements:
-		return "Confirm requirements — " + key("y") + " confirms all · " + key("s") + " types a correction", true
+		return what + " — " + key("⏎ or y") + " confirms all · " + key("s") + " types a correction", true
 	case p.kind == "manual" && p.manual.broken != "":
 		return what + " — tell the Marshal to send it back or drop it", true
 	case p.kind == "manual" && p.manual.checkFailed != "":
@@ -298,10 +295,8 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 		return what + " — " + key("y") + " " + p.label, true
 	case !n.FromYouOK && b.Decision != nil && (b.Decision.Title == reducedPlanTitle || b.Decision.Title == planChangeTitle):
 		return b.Decision.Title + " — " + key("^K decide") + ", then y to approve, n to decline", true
-	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture:
+	case n.FromYouArchitecture:
 		return what + " — " + key("^K architecture") + " opens Architecture in the Web Board", true
-	case !n.FromYouOK && n.ArchitecturePending && strings.HasPrefix(what, archAcceptFromYou) && (b.Decision == nil || b.Decision.Kind == decisionArchitecture):
-		return what + " — " + key("^K architecture") + " opens the review", true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
 		return what + " — " + key("^K decide") + " opens it here · w opens the web", true
 	case !n.FromYouOK:
@@ -531,6 +526,12 @@ func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	case t.WorkMode == "manual":
 		left = append(left, "Manual")
 	}
+	if t.ProviderHomeNotice != "" {
+		left = append(left, v.fg("needs", t.ProviderHomeNotice))
+		if VisibleLen(strings.Join(left, sep)) >= cols-2 {
+			return " " + Truncate(strings.Join(left, sep), cols-1)
+		}
+	}
 	var right []string
 	if t.State != "" {
 		mark, color := v.stateGlyph(t)
@@ -588,6 +589,9 @@ func (v boardVisual) homeScreenHeader(b vm.Board, cols int) string {
 	case t.WorkMode == "manual":
 		left = append(left, "Manual")
 	}
+	if t.ProviderHomeNotice != "" {
+		left = append(left, v.fg("needs", t.ProviderHomeNotice))
+	}
 	var right []string
 	if t.State != "" {
 		mark, _ := v.stateGlyph(t)
@@ -615,6 +619,9 @@ func (v boardVisual) homeScreenHeader(b vm.Board, cols int) string {
 			return l + strings.Repeat(" ", gap) + r + " "
 		}
 	}
+	if t.ProviderHomeNotice != "" {
+		return Truncate(l, cols)
+	}
 	// Not even the first part fits beside the left half: one row, flowing.
 	parts := append(left, right[0])
 	line := " " + strings.Join(parts, sep)
@@ -637,6 +644,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		return nil
 	}
 	b := w.boardV2()
+	w.boardUI.shownContinue = boardContinueTarget{}
 	// The docked chat's tmux title is the MARSHAL CHAT strip.
 	w.noteDockStrip(b)
 	// The Web Board offers r only while it would retry a task; it is noted
@@ -648,6 +656,12 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	if w.noteFromYou(b.NowLine.FromYou) && w.footerShowsAnswer() {
 		// The step changed: the footer said something about the old one.
 		v.status = ""
+	}
+	if w.boardUI.decisionFocus == focusDecision {
+		b.Decision = nil
+		if d, ok := w.focusedDecisionNow(time.Now()); ok {
+			b.Decision = w.boardDecisionCard(d, w.ownerGates(w.workFlowPanel(w.GetUIState())))
+		}
 	}
 	if ui := &w.boardUI; ui.decisionFocus != "" && focusedCardGone(ui.decisionFocus, b) {
 		// The focused card was settled or went away: the Board goes back
@@ -665,8 +679,23 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	}
 	v.pauseConfirm = w.typing.ask != nil && w.typing.ask.pauseBound
 	// With no decision pane focused, bind Home's keys to the rendered card.
-	var revision string
-	lines := renderHome(v, b, homePrimaryOf(b, w.homeIn()), cols, rows, &revision)
+	p := homePrimaryOf(b, w.homeIn())
+	w.typing.manualShown = manualTurn{}
+	if p.manual != nil {
+		w.typing.manualShown = *p.manual
+	}
+	var revision, pauseRevision string
+	lines := renderHome(v, b, p, cols, rows, &revision, &pauseRevision)
+	// Retry delivery advertises y alone. Enter still opens chat.
+	w.typing.deliveryRev = ""
+	if p.kind == "delivery" {
+		w.typing.deliveryRev, pauseRevision = pauseRevision, ""
+	}
+	w.boardUI.homePauseRev = pauseRevision
+	w.boardUI.shownContinue.pause = pauseRevision
+	if b.Decision != nil && (b.Decision.Resume || b.Decision.Kind == decisionRequirements) {
+		w.boardUI.shownContinue.decision = revision
+	}
 	if revision != w.boardUI.decisionRev {
 		w.boardUI.decisionRev = revision
 		w.boardUI.homeYesAt = time.Now()
@@ -695,15 +724,13 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	}
 	// Allow room for startup guidance and the branch of a closed run.
 	nowMost := 1
-	nowTone := ""
 	if b.NowLine.NotDeliveredBranch != "" || b.NowLine.ChatStartup != "" {
 		nowMost = 2
 	}
-	if b.NowLine.ChatPrompt != "" {
-		nowTone = "accent"
-		nowMost = 0
+	if b.Top.ProviderHomeNotice != "" && !strings.Contains(StripANSI(content[0]), b.Top.ProviderHomeNotice) {
+		content = append(content, v.homeLines("Provider homes", b.Top.ProviderHomeNotice, cols, "needs", 0)...)
 	}
-	content = append(content, v.homeLines("Now", homeNow(b), cols, nowTone, nowMost)...)
+	content = append(content, v.homeLines("Now", homeNow(b), cols, "", nowMost)...)
 	if b.Paused != nil && strings.HasPrefix(b.Paused.Cause, app.NoStrongModel) {
 		content = append(content, v.homeLines("Model choice", b.Paused.Cause, cols, "accent", 0)...)
 	}
@@ -726,21 +753,21 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	for i, line := range b.CommandWaits {
 		label := ""
 		if i == 0 {
-			label = "Queued"
+			label = "Saved commands"
 		}
 		content = append(content, v.homeLines(label, line, cols, "", 0)...)
 	}
 	content = append(content, "")
 	fromMost := 3
 	fromLabel := "From you"
-	if b.NowLine.VerificationNext != "" && !b.NowLine.ArchitecturePending {
+	if b.NowLine.VerificationNext != "" && b.NowLine.FromYou == b.NowLine.VerificationNext {
 		// The delivered-without-check notice wraps whole instead of clipping.
 		fromMost = 0
 		if from == app.ManualDeliveryNoFinalCheck {
 			fromLabel = "Delivery"
 		}
 	}
-	if p.kind == "delivery" {
+	if p.kind == "delivery" || p.kind == "paused" || p.kind == decisionRequirements {
 		fromMost = 0
 	}
 	cardEnd, cardAnswers := "", 0
@@ -751,7 +778,14 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		if d.Summary != "" {
 			line += " — " + d.Summary
 		}
-		content = append(content, v.homeLines("From you", line, cols, "accent", 1)...)
+		if d.Kind == decisionProviderHomes {
+			content = append(content, v.homeLines("From you", line, cols, "accent", 0)...)
+			for _, change := range d.Lines {
+				content = append(content, v.homeLines(change.Label, change.Text, cols, "", 0)...)
+			}
+		} else {
+			content = append(content, v.homeLines("From you", line, cols, "accent", 1)...)
+		}
 		enter := "⏎"
 		if !v.unicode() {
 			enter = "Enter"
@@ -791,8 +825,14 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		if needs {
 			content = append(content, v.homeLines("", from, cols, "accent", 2)...)
 		}
-	} else if b.NowLine.ChatPrompt == "" || from != b.NowLine.ChatPrompt {
+	} else {
 		content = append(content, v.homeLines(fromLabel, from, cols, fromTone, fromMost)...)
+		if p.kind == "paused" || p.kind == "delivery" || p.kind == decisionRequirements {
+			cardEnd = content[len(content)-1]
+		}
+	}
+	if prompt := b.NowLine.ChatPrompt; prompt != "" && prompt != from {
+		content = append(content, v.homeLines("From you", prompt, cols, "accent", 2)...)
 	}
 	if firstRunOpen(b) {
 		// The first-run screen: each provider's sign-in state and how to fix
@@ -800,7 +840,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		content = append(content, v.firstRunLines(firstRunRowsOf(b.Workers), cols)...)
 	}
 	if b.Top.WorkMode == "manual" && !b.Top.ChooseWorkMode && !b.NowLine.ChatAsked {
-		content = append(content, v.homeLines("Chat", "Say “Merge order-12 and order-13, then build order-14.”", cols, "dim", 1)...)
+		content = append(content, v.homeLines("Chat", "Say “Review order-12, then merge it, then build order-13.” The build step is optional. Follow each step in Activity.", cols, "dim", 2)...)
 	}
 	// The Next, Web, Host, Update, Work, Lanes, Tasks, Marshal and Activity
 	// rows are not drawn on Home (homeWork, homeLanes, homeTasks, homeMarshal
@@ -872,8 +912,14 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		}
 		content = content[:max(0, min(len(content), room))]
 	}
-	if len(shown) > 0 && cardEnd != "" && !v.chatKeys && slices.Contains(content, cardEnd) {
-		*shown[0] = b.Decision.Revision
+	cardVisible := cardEnd != "" && !v.chatKeys && slices.Contains(content, cardEnd)
+	if cardVisible {
+		if len(shown) > 0 && b.Decision != nil {
+			*shown[0] = b.Decision.Revision
+		}
+		if len(shown) > 1 && b.Paused != nil {
+			*shown[1] = b.Paused.Revision
+		}
 	}
 	lines := make([]string, rows)
 	for i := range lines {
@@ -893,8 +939,10 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 			// While a From-you card is drawn and its keys are bound, Enter
 			// and n answer it; ^X stops only while workers build or review.
 			answers := 0
-			if cardEnd != "" && slices.Contains(content, cardEnd) {
+			if cardVisible && cardAnswers != 0 {
 				answers = cardAnswers
+			} else if cardVisible {
+				answers = 3
 			}
 			stopping := b.Top.Workers > 0 || b.Top.Reviewing > 0
 			keyLine = v.homeKeyRow(cols, stopping, answers)
@@ -940,6 +988,18 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 			w.settleKey(event, func() {
 				if w.boardUI.decisionRev == rev {
 					w.answerFromYouKey(event, rev)
+				} else {
+					w.reofferOwnerCard()
+				}
+			})
+		}
+		return true
+	}
+	if rev := w.boardUI.homePauseRev; rev != "" && (event.Type == KeyEnter || isRune(event, 'y')) {
+		if !event.Burst {
+			w.settleKey(event, func() {
+				if z, ok := w.currentPause(rev); ok {
+					w.runPauseAction("pause/continue", z)
 				}
 			})
 		}
@@ -968,7 +1028,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	switch event.Rune {
 	case 'y':
 		// y waits out keySettle: in a typed word it does nothing.
-		w.settleKey(event, func() { w.homeYesKey(ctx, event) })
+		w.settleKey(event, func() {
+			w.homeYesKey(ctx, event)
+		})
 		return true
 	case 't', 'g':
 		// Each acts only while its prompt is on the From-you line.
@@ -1088,39 +1150,41 @@ func (w *Workspace) homeYesReady() bool {
 	return homePrimaryOf(w.boardV2(), w.homeIn()).kind != ""
 }
 
-// mergeAsk is the question before y merges a task, in plain words; "" when y
-// does anything else, which keeps the general question.
-func mergeAsk(p homePrimary) string {
-	m := p.manual
-	if p.kind != "manual" || m == nil || m.broken != "" || m.checkFailed != "" || m.task == "" || m.step != "merge" || p.label != "merge "+m.task {
-		return ""
-	}
-	question := "Merge " + m.task + "? Wait a moment, then ⏎ merges · any other key cancels"
-	if m.mergeWarning != "" {
-		question += " · " + m.mergeWarning
-	}
-	return question
-}
-
-// homeYesKey is y read from the terminal: it asks before the step the
-// From-you line names, and only a deliberate Enter does it, so a sentence
-// whose y came slowly ("y", a pause, "axshi") merges or resumes nothing.
-// With no step, y only says where the decision is made, at once. On the
-// requirements card y is "confirm all" in that one press: the card is
-// answered, not a step to arm.
+// homeYesKey runs a named Manual action on the settled owner key.
+// Other steps keep their own confirmation or decision card.
 func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 	p := homePrimaryOf(w.boardV2(), w.homeIn())
-	if p.kind == "paused" || p.kind == "delivery" {
-		if z, ok := w.v2PauseNow(time.Now()); ok {
-			w.handleV2PauseKey(event, z)
+	if p.kind == "paused" {
+		w.reofferOwnerCard()
+		return
+	}
+	if p.kind == "delivery" {
+		if !event.Burst && w.typing.deliveryRev != "" {
+			if z, ok := w.currentPause(w.typing.deliveryRev); ok {
+				w.runPauseAction("pause/continue", z)
+			}
 		}
 		return
 	}
-	if p.kind == "" || p.kind == decisionRequirements || event.At.IsZero() {
+	if p.kind == decisionRequirements {
+		w.reofferOwnerCard()
+		return
+	}
+	if p.kind == "manual" {
+		switch p.manual.step {
+		case "close", "merge", "build":
+			if event.Burst || (!event.At.IsZero() && w.typing.manualShown != *p.manual) {
+				return
+			}
+			w.homeYesPrimary(ctx, p)
+			return
+		}
+	}
+	if p.kind == "" || event.At.IsZero() {
 		w.homeYes(ctx)
 		return
 	}
-	w.askKeyStepAs(event, p.label, mergeAsk(p), func() {
+	w.askKeyStep(event, p.label, func() {
 		if now := homePrimaryOf(w.boardV2(), w.homeIn()); now.kind != p.kind || now.label != p.label {
 			w.setOutput("That changed on the Board, so nothing was done; look again.", true)
 			return
@@ -1133,15 +1197,18 @@ func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 // within homeYesQuiet does nothing more; with no safe action y says where
 // the decision is made.
 func (w *Workspace) homeYes(ctx context.Context) {
+	w.homeYesPrimary(ctx, homePrimaryOf(w.boardV2(), w.homeIn()))
+}
+
+func (w *Workspace) homeYesPrimary(ctx context.Context, p homePrimary) {
 	now := time.Now()
 	ui := &w.boardUI
 	if !ui.homeYesAt.IsZero() && now.Sub(ui.homeYesAt) < homeYesQuiet {
 		return
 	}
-	b := w.boardV2()
-	p := homePrimaryOf(b, w.homeIn())
 	switch p.kind {
 	case "":
+		b := w.boardV2()
 		switch {
 		case b.NowLine.ChatAsked:
 			w.setOutput("The Marshal asked you something in its chat: Enter opens it.", true)
@@ -1165,7 +1232,7 @@ func (w *Workspace) homeYes(ctx context.Context) {
 	default:
 		ui.homeYesAt = now
 		if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) {
-			w.setOutput("That changed on the Board; look again.", true)
+			w.reofferOwnerCard()
 		}
 	}
 }

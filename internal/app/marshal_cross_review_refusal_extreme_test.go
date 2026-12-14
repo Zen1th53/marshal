@@ -34,7 +34,7 @@ func TestCrossReviewReturnNamesTheReviewAsTheRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
-		return marshal.Review{Verdict: marshal.VerdictReturn, Reviewer: "second", Reasons: []string{"a password value leaks to the cloud"}, EvidenceRefs: []string{"check:test -f a.txt"}}, "other", nil
+		return marshal.Review{Verdict: marshal.VerdictReturn, Reviewer: "second", Blockers: []marshal.ReviewBlocker{{Kind: "safety", Subject: "security", Reason: "a password value leaks to the cloud", EvidenceRef: "diff"}}, EvidenceRefs: []string{"check:test -f a.txt"}}, "other", nil
 	}
 	v, err := s.Review(ctx, "run", "a", knownCharge())
 	if err != nil || v == marshal.VerdictAccept {

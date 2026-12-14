@@ -140,7 +140,12 @@ func (r *Runtime) prepareRequiredProjectContext(ctx context.Context, principal a
 			return zero, fmt.Errorf("%w: required memory freshness %s", projectcontext.Changed("project_context_resolver_extreme.go:136"), got.Classification)
 		}
 	}
-	packet, err := projectcontext.RenderWithPrefix(projectcontext.Manifest{Contract: snapshot.Contract, Goal: projectcontext.GoalFromCanonical(goal), Binding: b, Selection: selection, Records: snapshot.Records}, prefix, maxBytes)
+	manifest := projectcontext.Manifest{Contract: snapshot.Contract, Goal: projectcontext.GoalFromCanonical(goal), Binding: b, Selection: selection, Records: snapshot.Records}
+	if preview, ok := ctx.Value(finalPreviewKey{}).(*projectcontext.Manifest); ok {
+		*preview = manifest
+		return zero, errFinalPreview
+	}
+	packet, err := projectcontext.RenderWithPrefix(manifest, prefix, maxBytes)
 	if err != nil {
 		return zero, err
 	}

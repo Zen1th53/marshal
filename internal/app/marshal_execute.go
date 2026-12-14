@@ -361,6 +361,12 @@ func (s *MarshalService) execute(ctx context.Context, runID string, brief Marsha
 				continue
 			}
 			finished, err := s.finish(ctx, runID, current, observe)
+			if finished.CanFixFinalCheck() && ctx.Err() == nil {
+				if _, fixErr := s.addFinalFix(ctx, runID, finished.Pause.NoticeID); fixErr != nil {
+					return finished, fixErr
+				}
+				continue
+			}
 			if errors.Is(err, errOwnerDeliveryChanged) {
 				continue
 			}
@@ -693,7 +699,8 @@ func (s *MarshalService) mergeAccepted(ctx context.Context, runID string, run ma
 		return s.mergeReady(ctx, runID, run)
 	}
 	progressed := false
-	for _, t := range run.Tasks {
+	for _, i := range integrationTaskOrder(run) {
+		t := run.Tasks[i]
 		if t.State == marshal.Merged || t.State == marshal.Cancelled {
 			continue
 		}
@@ -742,8 +749,18 @@ func (s *MarshalService) reviewHandedIn(ctx context.Context, runID string, run m
 // with the governance reasons instead.
 func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run marshal.Run, brief MarshalBrief) ([]MarshalDispatch, error) {
 	var launched []MarshalDispatch
+	var order []int
+	if serialProcess05Base(run) {
+		order = integrationTaskOrder(run)
+	} else {
+		order = make([]int, len(run.Tasks))
+		for i := range order {
+			order[i] = i
+		}
+	}
 	var ready []marshal.Task
-	for _, t := range run.Tasks {
+	for _, i := range order {
+		t := run.Tasks[i]
 		if t.State != marshal.Queued && t.State != marshal.Returned && t.State != marshal.Reassigned {
 			continue
 		}
@@ -866,7 +883,9 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 			}
 		}
 		admissionPolicy := s.projectSettingsSnapshot(ctx, run.Settings)
-		if s.InstalledVersion != nil && admissionPolicy.ProviderEnabled(t.Worker) {
+		// Bound builders verify all candidates together in dispatch, before
+ // the final gate. A failed first choice must still allow failover.
+ if !s.roleDispatch(run,t) && s.InstalledVersion != nil && admissionPolicy.ProviderEnabled(t.Worker) {
 			// The provider is checked by itself the first time a plan routes
 			// work to it (one model call, one Activity line), before the
 			// governance verdict below could stop an unchecked one. A failed
@@ -1103,7 +1122,8 @@ func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run m
 				return paused, loadErr
 			}
 			if paused.State == marshal.Verifying {
-				pauseMarshal(&paused, verificationFailedPause(stage.session, stage.result))
+				pause := refusedIntegration(paused, head, stage.session, stage.result)
+				pauseMarshal(&paused, pause)
 				if loadErr = s.save(ctx, runID, paused, rev); loadErr != nil {
 					return paused, loadErr
 				}
@@ -1120,13 +1140,8 @@ func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run m
 }
 
 func marshalDepsMerged(run marshal.Run, t marshal.Task) bool {
-	for _, dep := range t.DependsOn {
-		j := taskIndex(run, dep)
-		if j < 0 || run.Tasks[j].State != marshal.Merged && !marshal.TaskDropped(run, run.Tasks[j]) {
-			return false
-		}
-	}
-	return true
+	_, blocked := unmergedDependencyAdmission(run, t)
+	return !blocked
 }
 
 // projectSettingsSnapshot reads the saved project settings snapshot for

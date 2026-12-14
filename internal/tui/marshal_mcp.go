@@ -96,7 +96,16 @@ func attachCodexMarshalRelay(provider, root string, args, env []string, dir *bri
 	if !nativeMarshalAuthority {
 		role = "session"
 	}
-	relayEnv := append(sessionmcp.CodexMCPRelayEnv(env), "CODEX_HOME="+os.Getenv("CODEX_HOME"))
+	// Use the same home as this chat, even if the active account changes
+	// between preparing the chat and starting its MCP service.
+	home := codexHomeFromEnv(root, env)
+	if home == "" {
+		home, err = codexHomeIn(root, os.Getenv("CODEX_HOME"))
+		if err != nil {
+			return nil, nil, dir, err
+		}
+	}
+	relayEnv := plannerCodexEnv(sessionmcp.CodexMCPRelayEnv(env), home)
 	path, cleanup, err := sessionmcp.StartCodexRelay(marshalMCPBinary(), marshalMCPServerArgs(root, role, ""), relayEnv)
 	if err != nil {
 		return nil, nil, dir, err

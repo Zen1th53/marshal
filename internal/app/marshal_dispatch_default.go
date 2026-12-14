@@ -50,14 +50,8 @@ func EvaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, lau
 				BlockingTaskIDs: safeAdmissionTaskIDs(activeIDs),
 			}
 		}
-		if taskIdx > 0 {
-			var earlier []string
-			for j := 0; j < taskIdx && j < len(run.Tasks); j++ {
-				if run.Tasks[j].State != marshal.Merged {
-					earlier = append(earlier, run.Tasks[j].PlanTaskID)
-				}
-			}
-			if len(earlier) > 0 {
+		if taskIdx >= 0 {
+			if earlier := earlierUnmergedTasks(run, taskIdx); len(earlier) > 0 {
 				return DispatchAdmission{
 					Allowed:         false,
 					Code:            AdmissionSerialPlan,
@@ -149,7 +143,7 @@ func retireWorkerReturns(t *marshal.Task, worker string) { t.ReturnsByAgent[work
 
 // taskReturns counts every return a task has had in this run.
 func taskReturns(t marshal.Task) int {
-	n := 0
+	n := t.DependencyReturns
 	for _, returns := range t.ReturnsByAgent {
 		n += returns
 	}

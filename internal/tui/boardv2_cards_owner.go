@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 )
@@ -36,11 +37,8 @@ func ownerCardKind(kind string) bool {
 	return false
 }
 
-// ownerCardOrder is the one order of the owner cards, the order the classic
-// Board takes their keys: the guard, the current goal's cards, then the
-// previous run's "what next?". The decision card (v2OwnerCards) and the NOW
-// line's "from you" and the Inbox pane (ownerAsks) both follow it, so they
-// name the same card first.
+// ownerCardOrder is the stable Inbox order for the classic owner cards.
+// The shared From-you selector separately ranks them by urgency.
 var ownerCardOrder = [...]string{decisionGuard, decisionAsk, decisionRequirements, decisionChange, decisionNext}
 
 // ownerCardsOpen is which owner cards are open, by kind.
@@ -86,6 +84,14 @@ func (w *Workspace) v2OwnerCards() []v2Decision {
 	return out
 }
 
+func ownerCardKey(kind, id string, at time.Time) string {
+	return kind + ":" + id + strconv.FormatInt(at.UnixNano(), 10)
+}
+
+func (c askCard) decisionKey() string {
+	return "ask:" + c.ID + ":" + c.Launch + ":" + strconv.FormatInt(c.Revision, 10)
+}
+
 // ownerAction is one chip of an owner card and what a click on it reaches.
 type ownerAction struct{ key, label, ref string }
 
@@ -119,7 +125,7 @@ func guardDecision(a *guardAlert, prefix string, armed bool, u guardUndo) v2Deci
 		}
 		c.Lines = append(c.Lines, vm.CardLine{Text: cleanBoard(p)})
 	}
-	d := v2Decision{kind: decisionGuard, key: "guard:" + strconv.FormatInt(a.at.UnixNano(), 10), card: c}
+	d := v2Decision{kind: decisionGuard, key: ownerCardKey(decisionGuard, "", a.at), card: c}
 	if armed {
 		var what []string
 		if n := len(u.remove); n > 0 {
@@ -155,7 +161,7 @@ func nextDecision(c nextCard) v2Decision {
 // askDecision numbers the Marshal's answers in the order they were offered.
 func askDecision(c askCard) v2Decision {
 	q := cleanBoard(strings.Join(strings.Fields(c.Question), " "))
-	d := v2Decision{kind: decisionAsk, key: "ask:" + c.ID + ":" + c.Launch + ":" + strconv.FormatInt(c.Revision, 10), card: vm.Decision{
+	d := v2Decision{kind: decisionAsk, key: c.decisionKey(), card: vm.Decision{
 		Binding: c.ID + ":" + c.Launch + ":" + strconv.FormatInt(c.Revision, 10),
 		Kind:    decisionAsk, Title: "Marshal asks · " + firstLine(c.Question),
 		Summary: "your answer goes to the Marshal chat as your own message",
@@ -183,7 +189,7 @@ func askDecision(c askCard) v2Decision {
 // line corrects that one).
 func requirementsDecision(c reqCard, enter string) v2Decision {
 	filled, total := c.filled(), c.total()
-	d := v2Decision{kind: decisionRequirements, key: "requirements:" + strconv.FormatInt(c.At.UnixNano(), 10), card: vm.Decision{
+	d := v2Decision{kind: decisionRequirements, key: ownerCardKey(decisionRequirements, "", c.At), requirements: &c, card: vm.Decision{
 		Kind: decisionRequirements, Title: fmt.Sprintf("Confirm requirements · %d of %d", filled, total),
 		Summary: "the Marshal filled these from the code and memory",
 	}}
@@ -204,7 +210,7 @@ func requirementsDecision(c reqCard, enter string) v2Decision {
 // changeDecision is the owner's mid-run change: what the hold paused, apply
 // it or keep the current goal; or the owner's own hold and its release.
 func changeDecision(c changeCard, enter string) v2Decision {
-	d := v2Decision{kind: decisionChange, key: "change:" + c.runID + ":" + strconv.FormatInt(c.at.UnixNano(), 10), card: vm.Decision{Kind: decisionChange}}
+	d := v2Decision{kind: decisionChange, key: ownerCardKey(decisionChange, c.runID+":", c.at), card: vm.Decision{Kind: decisionChange}}
 	switch {
 	case c.ownerHold():
 		d.card.Title = "Change · held by you"
@@ -240,6 +246,14 @@ func (w *Workspace) handleV2OwnerKey(event KeyEvent, d v2Decision) bool {
 	case decisionAsk:
 		took = w.handleAskKey(event)
 	case decisionRequirements:
+		if event.Type == KeyEnter || isRune(event, 'y') {
+			if !event.Burst {
+				if err := w.confirmRequirementsCard(d); err != nil {
+					w.memoryAnswer(err.Error(), true)
+				}
+			}
+			return true
+		}
 		took = w.handleRequirementsKey(event)
 	case decisionChange:
 		took = w.handleChangeKey(event)

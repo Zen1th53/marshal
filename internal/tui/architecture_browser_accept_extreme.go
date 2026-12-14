@@ -75,9 +75,18 @@ func (w *Workspace) startManualContractReview(ctx context.Context, rt *app.Runti
 	if err != nil {
 		return nil, err
 	}
-	pending, err := w.readPendingContract(ctx)
-	if err != nil {
-		return nil, err
+	// The gate already names a validated launch. Avoid queueing the
+	// renderer behind a planner tree scan holding proposalMCP.mu.
+	// StartArchitectureReviewFromContract reads that launch from the
+	// store again, and BeforeAccept still checks the live binding.
+	w.gates.mu.Lock()
+	pending := w.gates.contract
+	w.gates.mu.Unlock()
+	if pending == nil || pending.Launch == "" || pending.Digest != digest {
+		pending, err = w.readPendingContract(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if pending == nil || pending.Digest != digest {
 		return nil, model.ErrConflict
@@ -179,22 +188,10 @@ func (w *Workspace) beforeBrowserAccept() func(context.Context, json.RawMessage)
 				}
 				return browserContractChanged
 			}
-			session := w.sessionID
-			if c.Launch != app.SyncLaunch && c.Launch != app.StructureLaunch {
-				session, err = w.boundMarshalArchitectureBinding()
-				if err != nil {
-					return err
-				}
-			}
-			i, err := w.store.RecordProjectContractBrowserAcceptance(ctx, w.runtime.ProjectContractBinding(), session, c.Launch, ref, c.Digest, time.Now().UTC(), sel.Architecture.Constraints)
-			if errors.Is(err, projectcontext.ErrChanged) {
-				// The page's rules are not the revision's: never read as live.
-				return browserContractChanged
-			}
+			binding, err = w.recordBrowserContract(ctx, c, ref, sel.Architecture.Constraints)
 			if err != nil {
 				return err
 			}
-			binding = app.OperatorInstructionBinding{Kind: "project-contract", Ref: i.Ref, ID: i.ContractID, Revision: i.Revision, Digest: i.ContractDigest}
 		} else {
 			session, err := w.boundMarshalArchitectureBinding()
 			if err != nil {
@@ -229,6 +226,14 @@ func (w *Workspace) browserAcceptBlocked() func() string {
 		if !at.IsZero() && time.Since(at) < 5*time.Second {
 			return cached
 		}
+		// Rendering holds the review lock. A gate already on the Board is
+		// enough for this hint; BeforeAccept revalidates the live launch.
+		w.gates.mu.Lock()
+		pending := w.gates.contract != nil
+		w.gates.mu.Unlock()
+		if pending {
+			return ""
+		}
 		ctx, cancel := context.WithTimeout(w.workers.context(), 2*time.Second)
 		defer cancel()
 		reason := notReady
@@ -240,4 +245,54 @@ func (w *Workspace) browserAcceptBlocked() func() string {
 		cached, at = reason, time.Now()
 		return reason
 	}
+}
+
+// recordBrowserContract binds both browser actions to the live launch and
+// exact pending digest. With no diagram the store derives rule standing
+// from current memory instead of trusting any client-provided rules.
+func (w *Workspace) recordBrowserContract(ctx context.Context, c *gateContract, ref string, shown ...[]string) (app.OperatorInstructionBinding, error) {
+	session := w.sessionID
+	var err error
+	if c.Launch != app.SyncLaunch && c.Launch != app.StructureLaunch {
+		session, err = w.boundMarshalArchitectureBinding()
+		if err != nil {
+			return app.OperatorInstructionBinding{}, err
+		}
+	}
+	i, err := w.store.RecordProjectContractBrowserAcceptance(ctx, w.runtime.ProjectContractBinding(), session, c.Launch, ref, c.Digest, time.Now().UTC(), shown...)
+	if errors.Is(err, projectcontext.ErrChanged) {
+		return app.OperatorInstructionBinding{}, browserContractChanged
+	}
+	if err != nil {
+		return app.OperatorInstructionBinding{}, err
+	}
+	return app.OperatorInstructionBinding{Kind: "project-contract", Ref: i.Ref, ID: i.ContractID, Revision: i.Revision, Digest: i.ContractDigest}, nil
+}
+
+// Only the signed Web Board decision for a failed review reaches here.
+// Record an owner instruction, never an approval of a fabricated drawing.
+func (w *Workspace) acceptWithoutDiagram(g ownerGate) error {
+	ctx := w.workers.context()
+	manual, err := w.manualMode(ctx)
+	if err != nil {
+		return err
+	}
+	c, err := w.readPendingContract(ctx)
+	if err != nil {
+		return err
+	}
+	if c == nil || c.Digest != g.contractDigest || w.architectureReviewState(g).failed == "" {
+		return browserContractChanged
+	}
+	ref := fmt.Sprintf("browser:%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d", g.key, time.Now().UnixNano()))))
+	binding, err := w.recordBrowserContract(ctx, c, ref)
+	if err != nil {
+		return err
+	}
+	// As in the iframe, the instruction is durable before we acknowledge
+	// the click. Applying the contract and notifying chat can take seconds.
+	w.startBackground(ctx, func(context.Context) {
+		w.finishArchitectureAcceptance(manual, c.Revision, nil, &binding, "on the Web Board without the diagram")
+	})
+	return nil
 }

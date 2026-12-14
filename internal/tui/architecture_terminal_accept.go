@@ -119,6 +119,9 @@ func (w *Workspace) architectureReviewState(g ownerGate) archReviewState {
 	w.gates.mu.Lock()
 	if p := w.gates.prepare; p.digest == g.contractDigest {
 		st.failed = p.failed
+		if p.running && p.failed == "" && time.Since(p.at) >= 25*time.Second {
+			st.failed = "The review server has not started after 25 seconds."
+		}
 	}
 	w.gates.mu.Unlock()
 	return st
@@ -198,7 +201,7 @@ func (w *Workspace) architecturePrepared(digest string, session *app.Architectur
 			// being built; the card follows the one in force.
 			failed = "the architecture changed while its review was being prepared."
 		default:
-			failed = plainArchitectureError(err)
+			failed = architectureCause(err)
 		}
 		p.failed = failed
 	}

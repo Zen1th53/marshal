@@ -476,6 +476,9 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 	if method != "submit" {
 		return nil, proposalParseRefusal(errors.New("unknown proposal method"))
 	}
+	if out, handled, err := w.planCheckFixMCP(ctx, l, raw); handled {
+		return out, err
+	}
 	if out, handled, err := w.manualOrderMCP(ctx, l, raw); handled {
 		return out, err
 	}
@@ -646,6 +649,66 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 		return nil, err
 	}
 	return w.marshalProposalMCPReceipt(ctx, p)
+}
+
+// planCheckFixMCP is called with the live planner lease held. The proposal
+// stages an owner-reviewable plan revision and grants no execution authority.
+func (w *Workspace) planCheckFixMCP(ctx context.Context, l *proposalMCPLease, raw json.RawMessage) (json.RawMessage, bool, error) {
+	var args proposalMCPSubmission
+	if err := proposalmcp.DecodeStrict(raw, &args); err != nil {
+		return nil, false, nil
+	}
+	var payload struct {
+		Action   string   `json:"action"`
+		TaskID   string   `json:"task_id"`
+		NoticeID string   `json:"notice_id"`
+		Commands []string `json:"commands"`
+	}
+	if json.Unmarshal(args.Proposal, &payload) != nil || payload.Action != "amend-checks" {
+		return nil, false, nil
+	}
+	if !validProposalID(args.SubmissionID) {
+		return nil, true, proposalParseRefusal(errors.New("invalid submission id"))
+	}
+	if len(args.Proposal) > proposalmcp.ProposalCap(args.Proposal) {
+		return nil, true, innerLimit(proposalmcp.LimitKindProposal, len(args.Proposal), proposalParseRefusal(errors.New("the check amendment is too long")))
+	}
+	if err := proposalmcp.ValidateProposal(args.Proposal); err != nil {
+		return nil, true, proposalParseRefusal(err)
+	}
+	m, service, runID, provider, err := w.marshalActive(ctx)
+	if err != nil {
+		return nil, true, err
+	}
+	id := w.liveOccurrenceMCP(ctx, l, args.SubmissionID)
+	p, _, err := w.store.AdmitMCPProposal(ctx, w.projectID, store.MCPProposal{ID: id, Launch: l.id, Owner: l.owner, Provider: l.provider, Submission: args.SubmissionID, Payload: string(args.Proposal)})
+	if err != nil {
+		return nil, true, err
+	}
+	if p.State == "admitted" {
+		run, err := service.SubmitPlanCheckFix(ctx, runID, payload.NoticeID, payload.TaskID, payload.Commands)
+		if err != nil {
+			w.saveProposalRefusalReceipt(ctx, id, err)
+			if markErr := w.store.SetMCPProposalState(ctx, w.projectID, id, "rejected", app.RedactApprovalText(err.Error())); markErr != nil {
+				return nil, true, markErr
+			}
+			_ = w.store.ResolveMarshalProposal(ctx, w.projectID, id, "rejected")
+			return nil, true, err
+		}
+		note := "Check-only amendment ready for owner approval"
+		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
+		w.RecordActivity(note + " · " + payload.TaskID)
+		if err := w.store.SetMCPProposalState(context.WithoutCancel(ctx), w.projectID, id, "applied", note); err != nil {
+			return nil, true, err
+		}
+		_ = w.store.ResolveMarshalProposal(context.WithoutCancel(ctx), w.projectID, id, "applied")
+		p, err = w.store.MCPProposal(ctx, w.projectID, id)
+		if err != nil {
+			return nil, true, err
+		}
+	}
+	out, err := w.marshalProposalMCPReceipt(ctx, p)
+	return out, true, err
 }
 func (w *Workspace) bindProposalMCPRequest(req permission.Request) (permission.Request, error) {
 	if !strings.HasPrefix(req.ProposalID, "mcp:") {

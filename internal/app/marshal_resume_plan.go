@@ -16,14 +16,18 @@ var errNoApprovedAmendment = errors.New("no approved amended plan is ready for t
 
 // CanEditPausedPlan reports whether drafting can continue on the paused run.
 func CanEditPausedPlan(run marshal.Run) bool {
-	return CanUseAmendedPlan(run) || run.State == marshal.Drafting && run.AmendmentPendingResume
+	return CanUseAmendedPlan(run) || run.State == marshal.Drafting && run.AmendmentPendingResume ||
+		run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Code == marshal.CodePlanCheckFix
 }
 
 // CanUseAmendedPlan identifies pauses that an approved amendment can resolve.
 func CanUseAmendedPlan(run marshal.Run) bool {
 	p := run.Pause
-	if run.State != marshal.AwaitingUser || p == nil || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+	if p == nil || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return false
+	}
+	if run.State != marshal.AwaitingUser {
+		return run.State == marshal.Drafting && p.Code == marshal.CodePlanCheckFix && run.PendingAmendment != nil && run.AmendmentPendingResume
 	}
 	if p.SafetyDecision() {
 		return p.Code == marshal.CodeEscalated && p.Kind == marshal.SafetyDecisionKind &&
@@ -55,10 +59,58 @@ func (s *MarshalService) approvedAmendment(ctx context.Context, run marshal.Run,
 	if p.Goal.GoalID == "" || p.Goal.GoalID != previous.Goal.GoalID || p.ProjectID != previous.ProjectID || p.Goal.Revision < previous.Goal.Revision {
 		return plan.ExecutionPlan{}, errNoApprovedAmendment
 	}
+	if run.Pause.Code == marshal.CodePlanCheckFix {
+		if !run.AmendmentPendingResume || p.ID != run.PlanID {
+			return plan.ExecutionPlan{}, errNoApprovedAmendment
+		}
+		if p.Version != run.PlanVersion {
+			// Standalone Process 04 approval writes the next version without
+			// updating the paused run. Bind only the approval of its exact draft.
+			expected, err := previous.Approve(s.clock())
+			if run.PendingAmendment == nil || p.Version != run.PlanVersion+1 || err != nil || p.ApprovalScopeDigest != expected.ApprovalScopeDigest {
+				return plan.ExecutionPlan{}, errNoApprovedAmendment
+			}
+		}
+	}
 	return p, nil
 }
 
 func (s *MarshalService) finishApprovedAmendment(ctx context.Context, runID string, run marshal.Run, rev int64, p plan.ExecutionPlan) (marshal.Run, error) {
+	if pause := run.Pause; pause != nil && pause.Code == marshal.CodePlanCheckFix {
+		tasks := run.PlanReviewTasks()
+		i := taskIndex(marshal.Run{Tasks: tasks}, pause.TaskID)
+		if i < 0 || tasks[i].State != marshal.HandedIn {
+			return run, model.ErrConflict
+		}
+		for _, task := range tasks {
+			var commands []string
+			for _, check := range task.Checks {
+				commands = append(commands, check.Command)
+			}
+			if !slices.Equal(commands, p.Checks[task.PlanTaskID]) {
+				return run, model.ErrConflict
+			}
+		}
+		if run.PendingAmendment != nil {
+			j := taskIndex(run, pause.TaskID)
+			if j < 0 || run.Tasks[j].State != marshal.HandedIn || !samePlanCheckTask(pause, run.Tasks[j], tasks[i]) {
+				return run, model.ErrConflict
+			}
+			// Older persisted drafts may carry the corrected checks without
+			// the recheck marker. Set it when binding the approved revision.
+			task := run.Tasks[j]
+			task.Checks, task.PlanCheckRecheck = tasks[i].Checks, true
+			tasks = slices.Clone(tasks)
+			tasks[i] = task
+			run.Tasks = tasks
+			run.PendingAmendment = nil
+			run.PlanVersion = p.Version
+			run.ReviewPolicy = marshal.NewReviewPolicySnapshot(run.EffectiveReviewPolicy(), p.ApprovalScopeDigest, "process04", s.clock())
+			run.ApprovalScopeDigest = marshalApprovalDigest(p.ApprovalScopeDigest, run)
+		} else if !tasks[i].PlanCheckRecheck {
+			return run, model.ErrConflict
+		}
+	}
 	run.Pause, run.CloseAuthorization = nil, nil
 	run.AmendmentPendingResume = false
 	run.State = marshal.Approved
@@ -89,6 +141,10 @@ func (s *MarshalService) savePausedPlanDraft(ctx context.Context, runID string, 
 	source.PlanVersion = sourceVersion
 	next, _, err := s.mapPausedPlanTasks(ctx, runID, source, d.Tasks, rev)
 	if err != nil {
+		return run, err
+	}
+	d.Tasks = next
+	if err := s.preflightDraft(ctx, runID, run.BaseCommit, d); err != nil {
 		return run, err
 	}
 	p.ID, p.Version, p.Supersedes = previous.ID, previous.Version+1, previous.Version
@@ -188,6 +244,14 @@ func (s *MarshalService) mapPausedPlanTasks(ctx context.Context, runID string, r
 		j := taskIndex(run, task.PlanTaskID)
 		if j >= 0 {
 			old := run.Tasks[j]
+			if run.Pause != nil && run.Pause.Code == marshal.CodePlanCheckFix && run.Pause.TaskID == task.PlanTaskID {
+				if old.State != marshal.HandedIn || !samePlanCheckTask(run.Pause, old, task) {
+					return nil, nil, errors.New("the plan check fix must preserve the handed-in task and correct its checks")
+				}
+				old.Checks, old.PlanCheckRecheck = task.Checks, true
+				tasks[i] = old
+				continue
+			}
 			if marshal.TaskDefinitionUnchanged(old, task) {
 				if pause := run.Pause; pause != nil && pause.TaskID == task.PlanTaskID &&
 					(pause.Code == marshal.CodeReworkLimit || pause.Code == marshal.CodeGovernedRework || pause.Code == marshal.CodeEscalated) &&

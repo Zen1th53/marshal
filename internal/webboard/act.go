@@ -164,10 +164,10 @@ func CardID(f Frame) string {
 			titles = append(titles, t.Title)
 		}
 		return "paused:" + cardDigest(struct {
-			Binding, Kind, Title, Cause, Will string
-			Tasks                             []string
-			Actions                           []Key
-		}{p.Binding, p.Kind, p.Title, p.Cause, p.Will, titles, p.Actions})
+			Binding, Revision, Kind, Title, Cause, Will string
+			Tasks                                       []string
+			Actions                                     []Key
+		}{p.Binding, p.Revision, p.Kind, p.Title, p.Cause, p.Will, titles, p.Actions})
 	}
 	return "screen:" + f.Screen + ":" + cardDigest(f.Keys)
 }
@@ -184,6 +184,19 @@ func actionKeys(ks []Key) []string {
 // buttons, and esc ("later") on a decision; with no card, the screen's
 // buttons in f.Keys.
 func ActionKeys(f Frame) []string {
+	out := cardActionKeys(f)
+	for _, key := range f.Inbox.Open {
+		if key != "" {
+			out = append(out, ChoiceToken("card/open", key))
+		}
+	}
+	if f.Inbox.Inspecting {
+		out = append(out, ChoiceToken("card/primary", ""))
+	}
+	return out
+}
+
+func cardActionKeys(f Frame) []string {
 	switch {
 	case f.Decision != nil:
 		out := append(actionKeys(f.Decision.Actions), "esc", ChoiceToken("card/dismiss", ""))

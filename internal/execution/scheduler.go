@@ -70,6 +70,10 @@ func (s *Scheduler) RefreshTaskReadiness(run *ExecutionRun, now time.Time) ([]st
 // NextSchedulableTasks returns the next batch of tasks ready to execute, respecting
 // dependency satisfaction, concurrency bounds, and resource conflict freedom.
 func (s *Scheduler) NextSchedulableTasks(run *ExecutionRun, now time.Time) ([]TaskExecution, error) {
+	return s.nextSchedulableTasks(run, now, "")
+}
+
+func (s *Scheduler) nextSchedulableTasks(run *ExecutionRun, now time.Time, selectedTask string) ([]TaskExecution, error) {
 	if run == nil {
 		return nil, fmt.Errorf("%w: nil run", ErrRunInvalid)
 	}
@@ -99,7 +103,7 @@ func (s *Scheduler) NextSchedulableTasks(run *ExecutionRun, now time.Time) ([]Ta
 	// 2. Gather READY tasks
 	var candidates []TaskExecution
 	for _, task := range run.Tasks {
-		if task.State == TaskReady {
+		if task.State == TaskReady && (selectedTask == "" || task.TaskID == selectedTask) {
 			candidates = append(candidates, task)
 		}
 	}

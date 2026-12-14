@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -12,10 +13,34 @@ import (
 // and why, as the producers recorded it; the bare decision code goes to Detail.
 func verificationFailedPause(session verification.Session, result verification.Decision) marshal.Pause {
 	reason := marshal.VerificationNotAccepted
-	if lines := verificationShortfalls(session); len(lines) > 0 {
+	lines := verificationShortfalls(session)
+	if len(lines) > 0 {
 		reason += " " + strings.Join(lines, " ")
 	}
-	return marshal.Pause{Reason: reason, Resolutions: []string{marshal.VerificationNotAcceptedNext}, ResumeState: marshal.Verifying, Code: marshal.CodeVerificationFailed, Action: marshal.PauseResume, Detail: "verification failed: " + string(result)}
+	return marshal.Pause{RefusedPoints: lines, Reason: reason, Resolutions: []string{marshal.VerificationNotAcceptedNext}, ResumeState: marshal.Verifying, Code: marshal.CodeVerificationFailed, Action: marshal.PauseResume, Detail: "verification failed: " + string(result)}
+}
+
+// A check-only verifier may record failed command IDs without claims.
+// Resolve those IDs against the exact checks on the run.
+func refusedIntegration(run marshal.Run, head string, session verification.Session, result verification.Decision) marshal.Pause {
+	p := verificationFailedPause(session, result)
+	p.RefusedHead = head
+	if result != verification.VerificationFailed && result != verification.PartiallySatisfied {
+		p.RefusedPoints = nil
+		return p
+	}
+	if len(p.RefusedPoints) == 0 {
+		for _, task := range run.Tasks {
+			for i, check := range task.Checks {
+				if session.RequiredChecks[fmt.Sprintf("%s#%d", task.PlanTaskID, i)] == verification.StatusFail {
+					point := "Not accepted: " + strings.Join(check.Criteria, ", ") + " — the check `" + check.Command + "` did not pass."
+					p.RefusedPoints = append(p.RefusedPoints, point)
+					p.Reason += " " + point
+				}
+			}
+		}
+	}
+	return p
 }
 
 // verificationShortfalls lists each claim whose evidence did not pass, as

@@ -154,9 +154,7 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 // collector when no application polling service is attached.
 func NewQuotaPollingService(root string) *PollingService {
 	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: providerQuotaJobs(root)})
-	if start := startCodexHomeDir(root); start != "" {
-		service.codexStart = start
-	}
+	service.bindStartCodexHome(root)
 	return service
 }
 

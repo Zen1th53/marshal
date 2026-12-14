@@ -228,6 +228,7 @@ func (f *verifierProofFiles) compactVerifierInput(head string, criteria []requir
 		files = append(files, f.files[name])
 	}
 	smallest := 0
+	var last []byte
 	for _, budget := range []struct{ output, command int }{{160, 400}, {80, 240}, {40, 160}, {0, 120}} {
 		checks := make([]verifierCheckSummary, 0, len(proof.Checks))
 		for _, check := range proof.Checks {
@@ -259,9 +260,17 @@ func (f *verifierProofFiles) compactVerifierInput(head string, criteria []requir
 			return input, nil
 		}
 		smallest = len(input)
+		last = input
 	}
-	// Criterion and check IDs and the binding cannot be shortened; output
-	// is already only a reference. Only a smaller final check fits.
+	// Real turns have a private proof directory. Keep every mapping in a
+	// verified file when even the shortest inline list is too long.
+	if f.dir != "" && len(proof.Checks) > 0 {
+		file, err := f.write("criteria.json", last)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"head": head, "criteria_omitted": len(criteria), "checks_omitted": len(proof.Checks), "read_all_criteria_checks_and_proof_files_from": file, "proof_files": files[:2]})
+	}
 	return nil, model.NewLimitError(fmt.Errorf("%w: verifier summary of %d checks exceeds %d bytes", errVerifierProofFile, len(proof.Checks), verifierPromptBudget), model.Limit{
 		Kind: "verifier_prompt", Subject: fmt.Sprintf("final check summary of %d criteria and %d checks", len(criteria), len(proof.Checks)), ActualBytes: int64(smallest), CapBytes: verifierPromptBudget,
 		EvidenceRef: verifierProofFileName, Action: "Split the final check: amend the plan so its criteria and checks are spread over smaller tasks, approve it, then /marshal use-plan. Checking the same result again would not fit."})
@@ -302,7 +311,7 @@ const architectureInputFileInstruction = "The complete runtime input (the verifi
 // compactArchitectureInput writes the architecture review's complete input to
 // a read-only file and returns the prompt's compact view: identity, the file,
 // each task's id, title and paths, and the obligations and evidence refs to
-// assess (moved to the file only when they alone exceed the budget).
+// assess. The shared reducer measures the complete request before shortening it.
 func (f *verifierProofFiles) compactArchitectureInput(head, tree, contract string, tasks []plan.Task, obligations, evidenceRefs []string, full []byte) ([]byte, error) {
 	file, err := f.write(architectureInputFileName, append(full, '\n'))
 	if err != nil {
@@ -320,15 +329,6 @@ func (f *verifierProofFiles) compactArchitectureInput(head, tree, contract strin
 		Tasks          []architectureTaskSummary `json:"tasks"`
 		Obligations    []string                  `json:"Obligations,omitempty"`
 		EvidenceRefs   []string                  `json:"EvidenceRefs,omitempty"`
-		InFile         string                    `json:"obligations_and_evidence_refs,omitempty"`
 	}
-	data, err := json.Marshal(view{head, tree, contract, file, summaries, obligations, evidenceRefs, ""})
-	if err != nil || len(data) <= verifierPromptBudget {
-		return data, err
-	}
-	data, err = json.Marshal(view{head, tree, contract, file, summaries, nil, nil, fmt.Sprintf("%d obligations and %d evidence refs are listed in the input file's Obligations and EvidenceRefs; assess every one", len(obligations), len(evidenceRefs))})
-	if err != nil || len(data) <= verifierPromptBudget {
-		return data, err
-	}
-	return nil, fmt.Errorf("%w: architecture review summary of %d tasks exceeds %d bytes", errVerifierProofFile, len(tasks), verifierPromptBudget)
+	return json.Marshal(view{head, tree, contract, file, summaries, obligations, evidenceRefs})
 }

@@ -269,6 +269,11 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 			continue
 		}
 		agent := &activeTmuxAgent{id: record.ID, role: record.Role, taskID: record.TaskID, runID: record.RunID, executionRunID: record.ExecutionRunID, canonicalTaskID: record.CanonicalTaskID, provider: record.Provider, label: record.Label, window: record.Window, windowID: p.WindowID, paneID: p.PaneID, pid: p.PID, state: "working", launchOrigin: record.LaunchOrigin, readOnly: record.LaunchOrigin.ReadOnly(record.Role == "marshal-chat"), supervisor: record.Supervisor, isJoined: p.WindowID == w.tmuxMarshalWinID}
+		if record.Role == "marshal-chat" && record.PanePID > 1 {
+			// A PID-matched record identifies the private group tmux gave
+			// this chat, even if its pane leader is already gone.
+			agent.pgid = record.PanePID
+		}
 		agentCtx, cancel := context.WithCancel(context.Background())
 		agent.cancel = cancel
 		agent.doneChan = make(chan struct{})
@@ -757,6 +762,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	agent.briefingDir = dir
 	agent.args = resumeArgs
 	agent.env = env
+	agent.pid, agent.pgid = 0, 0
 	if replacementPane != "" {
 		agent.paneID = replacementPane
 	}
@@ -1469,6 +1475,20 @@ func (w *Workspace) monitorAgent(
 						if agentCtx.Err() != nil {
 							return
 						}
+						// Drain the old group before retirement or recovery can
+						// discard its identity. This includes a reaped leader.
+						if err := w.stopTmuxChatGroup(agentCtx, snapshot); err != nil {
+							if agentCtx.Err() != nil {
+								return
+							}
+							w.logTUIError("stop exited Marshal chat group", err)
+							continue
+						}
+						w.tmuxMu.Lock()
+						if agent.pid == snapshot.pid && agent.pgid == snapshot.pgid {
+							agent.pgid = 0
+						}
+						w.tmuxMu.Unlock()
 						w.returnFromExitedAgent(agentCtx, snapshot)
 						if closedByOperator {
 							if err := w.retainAndCloseAgent(agentCtx, agent, root, "closed by operator"); err != nil {

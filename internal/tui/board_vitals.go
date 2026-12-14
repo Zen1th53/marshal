@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -40,6 +41,9 @@ func boardWorkCounts(b model.Board) vm.TopBar {
 	}
 	counts.Reviewing = max(len(b.ManualReviewing), b.ManualReviewCount)
 	for _, task := range b.Tasks {
+		if b.Run.PauseCode == marshal.CodePlanCheckFix && b.Run.PauseTask == task.ID {
+			continue
+		}
 		if task.State == model.TaskReview && b.ManualReviewing == nil {
 			counts.Reviewing++
 		} else if (task.State == model.TaskReview || task.State == model.TaskAccepted) && b.ManualReviewing != nil && !b.ManualReviewing[task.ID] {

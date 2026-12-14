@@ -70,6 +70,9 @@ func (v boardVisual) stopNotice() (runStop, bool) {
 		}
 		return s, true
 	}
+	if run.UserPaused && run.State != marshal.Closed {
+		return runStop{reason: "You stopped the run.", verb: "continue", commands: []string{"continue"}}, true
+	}
 	if v.stopped && run.State != marshal.Closed {
 		s := runStop{reason: "The run stopped unexpectedly.", next: "Press y and confirm with Enter to try again.", commands: []string{"continue"}, verb: "try again"}
 		if cause, ok := strings.CutPrefix(strings.TrimSpace(v.note), "stopped: "); ok {

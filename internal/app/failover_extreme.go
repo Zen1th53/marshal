@@ -212,7 +212,7 @@ func (s *MarshalService) selectFailoverWorkerFor(ctx context.Context, currentWor
 			continue
 		}
 		if mode == marshal.Governed && s.InstalledVersion != nil && !s.workerGovernance(ctx, cand).Governed() {
-			if s.ProbeWorker == nil || s.ProbeWorker(ctx, cand) != nil || !s.workerGovernance(ctx, cand).Governed() {
+			if s.runtime != nil && len(modelAdmitted) > 0 || s.ProbeWorker == nil || s.ProbeWorker(ctx, cand) != nil || !s.workerGovernance(ctx, cand).Governed() {
 				continue
 			}
 		}
@@ -519,6 +519,8 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 	t := &run.Tasks[index]
 	now := s.clock()
 	policy := s.projectSettingsSnapshot(ctx, run.Settings)
+	selectBuilder := s.builderSelector(ctx, *run, policy)
+	var rejected []string
 	models := map[string]providerDispatch{}
 	modelFor := func(ctx context.Context, worker string, now time.Time) string {
 		if admission, ok := models[worker]; ok {
@@ -528,7 +530,15 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 		candidate.Worker = worker
 		admission := s.dispatchModel(ctx, *run, candidate, policy, now)
 		if s.runtime != nil && candidate.ImportedResult == nil && policy.ProviderEnabled(worker) {
-			admission.model, admission.modelErr = s.workerRoleModel(ctx, *run, candidate, policy, admission)
+			admission.model, admission.modelErr = selectBuilder(candidate, admission)
+			if refusal := admission.modelErr; refusal != nil {
+				var noModel *roleModelError
+				if errors.As(refusal, &noModel) {
+					rejected = append(rejected, noModel.detail)
+				} else {
+					rejected = append(rejected, worker+": "+reviewErrorText(refusal))
+				}
+			}
 		}
 		models[worker] = admission
 		return admission.model
@@ -564,18 +574,60 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 		return models[worker].modelErr == nil
 	})
 	if err != nil {
-		var rejected []string
-		for _, worker := range GetEffectiveFailoverOrder(policy) {
-			if refusal := models[worker].modelErr; refusal != nil {
-				var noModel *roleModelError
-				if errors.As(refusal, &noModel) {
-					rejected = append(rejected, noModel.detail)
-				} else {
-					rejected = append(rejected, reviewErrorText(refusal))
+		// A safety pause displays a fixed quota sentence. Mixed refusals
+		// need the model-choice pause so the owner sees each reason.
+		if len(rejected) > 0 && !disabled {
+			// Only inspect workers reached by this dispatch. A fallback can
+			// pass model selection but lack room for another task.
+			workers := []string{t.Worker}
+			for worker := range models {
+				if worker != t.Worker {
+					workers = append(workers, worker)
 				}
 			}
-		}
-		if len(rejected) > 0 && !disabled && !modelOut && !low && !s.providerCoolingFor(t.Worker, taskModel, now) {
+			slices.Sort(workers[1:])
+			for _, worker := range workers {
+				id := usedModel(worker, models[worker].model)
+				remaining, reported := left, known
+				if worker != t.Worker {
+					remaining, reported = s.routingQuota(worker, id)
+				}
+				until := modelOutUntil(worker, id)
+				if s.providerCoolingFor(worker, id, now) {
+					if end, _ := getProviderCooldownUntil(worker); end.After(until) {
+						until = end
+					}
+				}
+				cooling := until.After(now)
+				if !cooling && (!reported || HasDispatchRoom(worker, remaining)) {
+					continue
+				}
+				name := providerHealthKey(worker)
+				reason := name + " is cooling down"
+				if reported {
+					reason = fmt.Sprintf("%s has %d%% left", name, remaining)
+					var q usage.Quota
+					if name == "agy" {
+						q = s.runtime.agyQuota(now)
+					} else if polling := s.runtime.pollingService.Load(); polling != nil {
+						q, _ = usage.DispatchQuota(polling.Quotas(), name)
+					}
+					win, ok := q.ModelBindingAt(id, now)
+					if id == "" {
+						win, ok = q.BindingAt(now)
+					}
+					if ok && QuotaLeft(win) == remaining && win.ResetsAt.After(now) {
+						reason += " until " + formatLocalUntil(win.ResetsAt, now)
+					}
+					if cooling {
+						reason += " and is cooling down"
+					}
+				}
+				if cooling {
+					reason += " until " + formatLocalUntil(until, now)
+				}
+				rejected = append(rejected, reason)
+			}
 			return providerDispatch{}, &roleModelError{role: "builder", detail: strings.Join(rejected, "; ")}
 		}
 		if disabled {

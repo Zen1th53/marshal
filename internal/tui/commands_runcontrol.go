@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -366,8 +367,82 @@ func checkFinalCheckPause(run marshal.Run) error {
 	return nil
 }
 
+type boardContinueKey struct{}
+
+type boardContinueTarget struct {
+	decision, pause string
+}
+
+// continueBoardPause dispatches the same bound action as the From-you card.
+func (h *CommandHandler) continueBoardPause(ctx context.Context) (string, error, bool) {
+	w := h.ws
+	bound, hasBinding := ctx.Value(boardContinueKey{}).(boardContinueTarget)
+	if !hasBinding {
+		return "", nil, false
+	}
+	now := time.Now()
+	changed := func() (string, error, bool) {
+		w.refreshOwnerCardSoon()
+		return "", errors.New("the Board changed; review the current From you action"), true
+	}
+	if d, ok := w.v2HomeDecisionNow(now); ok && (d.card.Resume || d.kind == decisionRequirements) {
+		if bound.decision != w.decisionRevision(d) {
+			return changed()
+		}
+		switch d.kind {
+		case decisionPlan:
+			text, err := w.decidePlanFromYou(ctx, d, true)
+			if errors.Is(err, errPlanCardChanged) || errors.Is(err, model.ErrConflict) {
+				return changed()
+			}
+			return text, err, true
+		case decisionRequirements:
+			err := w.confirmRequirementsCard(d)
+			return "Requirements sent to the Marshal.", err, true
+		}
+	}
+	z, ok := w.v2PauseNow(now)
+	if bound.decision != "" || ok && bound.pause != z.enter.binding || !ok && bound.pause != "" {
+		return changed()
+	}
+	if !ok {
+		return "", nil, false
+	}
+	if z.wait {
+		w.armQuotaResume(context.Background(), z.until)
+		return "Waiting for provider capacity to resume.", nil, true
+	}
+	if z.enter.action == marshal.PauseUsePlan && !z.card.AmendedPlanReady {
+		w.postUI(ctx, w.openSay)
+		return z.card.Will, nil, true
+	}
+	ctx = context.WithValue(pauseContinueContext(ctx, z), pausedRunKey{}, z.runID)
+	if z.enter.amendment.PlanID != "" {
+		ctx = context.WithValue(ctx, amendedPlanKey{}, z.enter.amendment)
+	}
+	var text string
+	for _, command := range z.enter.commands {
+		var err error
+		if command == "continue" {
+			// Already inside the serialized work-control path.
+			text, err = h.continueWork(ctx)
+		} else {
+			text, err = boardStopHandle(w, ctx, command)
+		}
+		if err != nil {
+			return text, err, true
+		}
+	}
+	return text, nil, true
+}
+
 func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 	w := h.ws
+	if ctx.Value(pausedRunKey{}) == nil {
+		if text, err, handled := h.continueBoardPause(ctx); handled {
+			return text, err
+		}
+	}
 	m := w.marshalSession()
 	m.mu.Lock()
 	runID, service := m.runID, m.service
@@ -397,8 +472,9 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 			return "Choose an answer on the safety decision card.", nil
 		}
 	}
-	if run.Pause != nil && run.Pause.Action == marshal.PauseUsePlan {
-		return "Review and approve a plan before continuing.", nil
+	if run.Pause != nil && (run.Pause.Action == marshal.PauseUsePlan || run.State == marshal.Drafting && run.AmendmentPendingResume) {
+		w.refreshOwnerCardSoon()
+		return "", errors.New("the run now waits for its amended plan; review the current From you action")
 	}
 	target, bound := ctx.Value(finalCheckContinueKey{}).(finalCheckTarget)
 	finalCheck := run.State == marshal.AwaitingUser && pauseCause(run.Pause) == pauseFinalCheck
@@ -416,7 +492,7 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 	}
 	pausedByStop := run.Pause != nil && (run.Pause.Code == marshal.CodeExecutionPaused ||
 		run.Pause.Code == marshal.CodeOperatorIntervention && run.Pause.Reason == "operator requested stop")
-	if cardRun != "" && !pausedByStop {
+	if cardRun != "" && !pausedByStop && !m.pausedFor(cardRun) {
 		// A card can resume an idle run after retrying or moving a task,
 		// even after that action clears the pause.
 		if run.State == marshal.Closed || run.State == marshal.Drafting {

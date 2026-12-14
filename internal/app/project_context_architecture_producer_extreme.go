@@ -26,6 +26,7 @@ type requiredArchitectureTurnTarget struct {
 	envelope                        verification.BundleEnvelope
 	versions                        map[string]int64
 	provider, workspace, head, tree string
+	groupSessions                   map[string]bool
 	prepared, consumed              bool
 	verification                    bool
 	proof                           requiredProjectWorkspaceProof

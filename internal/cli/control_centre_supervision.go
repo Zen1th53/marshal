@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
 )
@@ -223,7 +225,17 @@ func (c *command) superviseControlCentre(ctx context.Context, root, name, exe st
 		if err != nil {
 			return fmt.Errorf("check Marshal process: %w", err)
 		}
-		if alive && controlCentreOutdated(root, exe) && c.isInteractiveTerminal() && c.confirmRestartUpdated() {
+		restart, outdated := false, false
+		if alive {
+			outdated = controlCentreOutdated(root, exe)
+			switch c.offerRunningControlCentreHomes(ctx, root, centre.instance != "") {
+			case homeHandshakeUnavailable:
+				restart = c.confirmRestartForUnknownHomes()
+			default:
+				restart = outdated && c.isInteractiveTerminal() && c.confirmRestartUpdated()
+			}
+		}
+		if restart {
 			// Stop the old version as "stop everything" does and wait until
 			// it has exited; the new one must never attach to it.
 			if err := centre.stopAndWait(ctx, run, name); err != nil {
@@ -238,7 +250,7 @@ func (c *command) superviseControlCentre(ctx context.Context, root, name, exe st
 				}
 			}
 			centre = controlCentreSession{}
-		} else if controlCentreOutdated(root, exe) {
+		} else if outdated {
 			fmt.Fprintln(c.stderr, controlCentreOutdatedNotice)
 		}
 	} else if socket := olderControlCentreFind(ctx, name, olderControlCentreSockets()); socket != "" {
@@ -275,6 +287,12 @@ func (c *command) startControlCentre(ctx context.Context, root, name, exe string
 		}
 		return fmt.Errorf("start tmux session: %w", err)
 	}
+	attached := false
+	defer func() {
+		if !attached {
+			c.stopCentreOnTerminalSignal(ctx, run, name, controlCentreSession{instance: id})
+		}
+	}()
 	if _, err := run(ctx, "set-option", "-q", "-t", tmux.ExactSession(name)+":", "@marshal_instance", id); err != nil {
 		if result, found := tuiChildInstanceResult(root, id, nil); found {
 			return c.controlCentreExit(root, id, result, true)
@@ -307,11 +325,30 @@ func (c *command) startControlCentre(ctx context.Context, root, name, exe string
 		time.Sleep(25 * time.Millisecond)
 	}
 	_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	attached = true
 	return c.attachControlCentre(ctx, root, name, run, centre, tmux.AttachSessionContext)
+}
+
+func (c *command) stopCentreOnTerminalSignal(ctx context.Context, run centreCommand, name string, centre controlCentreSession) {
+	if !errors.Is(context.Cause(ctx), errTerminalShutdown) || centre.instance == "" {
+		return
+	}
+	check, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	current, err := centreStatus(check, run, name)
+	if err != nil || current.instance != centre.instance || (centre.id != "" && !centre.same(current)) {
+		return
+	}
+	// The pane shell leads the private group containing the actual TUI.
+	// Leave the pane open while the TUI stops its chat and the shell writes status.
+	if err := processgroup.StopGroup(current.shell, 3*time.Second); err != nil {
+		fmt.Fprintln(c.stderr, "Stop Marshal terminal:", err)
+	}
 }
 
 func (c *command) attachControlCentre(ctx context.Context, root, name string, run centreCommand, centre controlCentreSession,
 	attach func(context.Context, string, io.Reader, io.Writer, io.Writer) error) error {
+	defer c.stopCentreOnTerminalSignal(ctx, run, name, centre)
 	if _, err := run(ctx, "select-window", "-t", tmux.SessionWindow(centre.id, statepath.Name)); err != nil {
 		if alive, _ := centreChildAlive(ctx, centre.shell); alive {
 			return err

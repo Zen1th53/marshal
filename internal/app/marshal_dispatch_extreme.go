@@ -73,14 +73,8 @@ func evaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, wai
 				BlockingTaskIDs: safeAdmissionTaskIDs(activeIDs),
 			}
 		}
-		if taskIdx > 0 {
-			var earlier []string
-			for j := 0; j < taskIdx && j < len(run.Tasks); j++ {
-				if run.Tasks[j].State != marshal.Merged && !marshal.TaskDropped(run, run.Tasks[j]) {
-					earlier = append(earlier, run.Tasks[j].PlanTaskID)
-				}
-			}
-			if len(earlier) > 0 {
+		if taskIdx >= 0 {
+			if earlier := earlierUnmergedTasks(run, taskIdx); len(earlier) > 0 {
 				return DispatchAdmission{
 					Allowed:         false,
 					Code:            AdmissionSerialPlan,
@@ -204,12 +198,8 @@ func canLaunchCandidate(run marshal.Run, t marshal.Task, launched []MarshalDispa
 				return false, true
 			}
 		}
-		if idx := taskIndex(run, t.PlanTaskID); idx > 0 {
-			for j := 0; j < idx; j++ {
-				if run.Tasks[j].State != marshal.Merged && !marshal.TaskDropped(run, run.Tasks[j]) {
-					return false, true
-				}
-			}
+		if idx := taskIndex(run, t.PlanTaskID); idx >= 0 && len(earlierUnmergedTasks(run, idx)) > 0 {
+			return false, true
 		}
 	}
 
@@ -355,8 +345,8 @@ func reworkLimitEscalationPause(t marshal.Task) marshal.Pause {
 }
 
 // reworkInTaskLane reports whether a returned task reruns in a fresh task lane
-// of its run. It restarts from the approved base: the returned attempt stays
-// reachable as evidence and its review reasons reach the next brief.
+// of its run. The returned attempt stays reachable as evidence and its review
+// reasons reach the next brief.
 func reworkInTaskLane(run marshal.Run, t marshal.Task) bool {
 	return run.Process05Bound && run.Process05Parallel && t.Mode == marshal.Governed && t.State == marshal.Returned
 }
@@ -375,7 +365,7 @@ func prepareReturnedTaskRetry(run marshal.Run, t *marshal.Task) {
 // taskReturns counts every return a task has had in this run, including
 // returns a reassignment or retry retired, so attempt numbers never repeat.
 func taskReturns(t marshal.Task) int {
-	n := t.LaneReworkBase
+	n := t.DependencyReturns + t.LaneReworkBase
 	for _, returns := range t.ReturnsByAgent {
 		n += returns
 	}

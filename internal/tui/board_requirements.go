@@ -341,6 +341,17 @@ func (w *Workspace) handleRequirementsKey(event KeyEvent) bool {
 	return false
 }
 
+func (w *Workspace) confirmRequirementsCard(d v2Decision) error {
+	if d.requirements == nil || !d.requirements.complete() {
+		return errors.New("Answer the blank lines first; the Marshal asks them one at a time.")
+	}
+	if !w.confirmShownRequirements(d.requirements) {
+		w.requestRepaint()
+		return errors.New("Requirements changed. Review the updated card.")
+	}
+	return nil
+}
+
 // confirmRequirements sends the owner's words "confirm all" when every line is
 // filled, and refuses with a one-line note while any blank remains. It never
 // confirms on the Marshal's behalf: it only sends the owner's own message.
@@ -353,12 +364,17 @@ func (w *Workspace) confirmRequirements() {
 		w.setOutput("Answer the blank lines first; the Marshal asks them one at a time.", true)
 		return
 	}
+	w.confirmShownRequirements(card)
+}
+
+func (w *Workspace) confirmShownRequirements(card *reqCard) bool {
 	if !w.settleRequirements(card) {
-		return
+		return false
 	}
 	w.sayToMarshal(w.workers.context(), "confirm all")
 	w.RecordActivity("You confirmed the requirements.")
 	w.offerDeferredArchitecture()
+	return true
 }
 
 // settleRequirements records the owner's confirmation and closes that exact
@@ -366,7 +382,7 @@ func (w *Workspace) confirmRequirements() {
 func (w *Workspace) settleRequirements(card *reqCard) bool {
 	w.req.mu.Lock()
 	current := w.req.card
-	if current == nil || !current.At.Equal(card.At) {
+	if current == nil || !current.At.Equal(card.At) || current.edits != card.edits {
 		w.req.mu.Unlock()
 		return false
 	}

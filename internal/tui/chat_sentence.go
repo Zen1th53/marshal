@@ -316,11 +316,11 @@ func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply st
 		return reply, nil, true
 	}
 	ctx = w.stampCommandSource(ctx)
-	if handled, err := w.startChatOrder(ctx, text); handled {
+	if reply, handled, err := w.startChatOrder(ctx, text); handled {
 		if err != nil {
 			return "", err, true
 		}
-		return chatOrderStarted, nil, true
+		return reply, nil, true
 	}
 	s, ok := parseManualSentence(text)
 	if !ok {
@@ -367,11 +367,11 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 		return webboard.Result{Status: "done", Text: reply, Code: ownerDecisionGuidanceCode}, "", true
 	}
 	ctx := context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb)
-	if handled, err := w.startChatOrder(ctx, text); handled {
+	if reply, handled, err := w.startChatOrder(ctx, text); handled {
 		if err != nil {
 			return refusedErr(err), "", true
 		}
-		return webboard.Result{Status: "done", Text: chatOrderStarted}, "", true
+		return webboard.Result{Status: "done", Text: reply}, "", true
 	}
 	fields := strings.Fields(text)
 	typedBuild := len(fields) >= 2 && strings.EqualFold(fields[0], "/marshal") && strings.EqualFold(fields[1], "build")
@@ -488,7 +488,8 @@ func webSlashChat(text string) bool {
 	case "/goal", "/msg", "/say", "/handoff":
 		return true
 	case "/marshal":
-		return len(fields) > 1 && oneOf(strings.ToLower(fields[1]), "retry", "drop", "cancel")
+		return len(fields) > 1 && (oneOf(strings.ToLower(fields[1]), "retry", "drop", "cancel") ||
+			len(fields) > 2 && strings.EqualFold(fields[1], "stop"))
 	}
 	return false
 }

@@ -84,6 +84,10 @@ type ManualPlanning struct {
 	Source                  string `json:",omitempty"`
 }
 
+// ManualCancelOwnerSequence stops a saved owner order even after switching
+// work modes.
+const ManualCancelOwnerSequence = "cancel-order"
+
 // Manual planning source labels affect only the wording of operator replies.
 const (
 	SourceBoard = "on the Board"
@@ -137,8 +141,9 @@ type PlanApprovalSnapshot struct {
 
 // MarshalApprove binds approval to the exact reviewed plan and destination.
 type MarshalApprove struct {
-	Reviewed PlanApprovalSnapshot
-	Imported bool `json:",omitempty"`
+	Reviewed        PlanApprovalSnapshot
+	Imported        bool `json:",omitempty"`
+	ResumeAmendment bool `json:",omitempty"`
 }
 
 func (MarshalApprove) operation()   {}

@@ -194,56 +194,87 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	if err != nil {
 		return zero, err
 	}
-	prompt := "Independently assess the exact integrated source against EVERY supplied architecture, Goal, task and mandatory memory obligation. Read current in-worktree files as needed. Return one assessment per canonical obligation with PASS/FAIL/UNKNOWN/N/A, a concrete reason, its obligation reference and a resolvable source/evidence reference. UNKNOWN when evidence is insufficient. Never assert COMPATIBLE or completion authority. " + requiredArchitectureProcessRule + architectureInputFileInstruction + "Exact runtime input: " + string(prefixData)
-	var verdict requiredArchitectureVerdict
-	if err = cli.turn(ctx, prompt, requiredArchitectureSchema, &verdict); err != nil {
+	instruction := "Independently assess the exact integrated source against EVERY supplied architecture, Goal, task and mandatory memory obligation. Read current in-worktree files as needed. Return one assessment per canonical obligation with PASS/FAIL/UNKNOWN/N/A, a concrete reason, its obligation reference and a resolvable source/evidence reference. UNKNOWN when evidence is insufficient. Never assert COMPATIBLE or completion authority. " + requiredArchitectureProcessRule + architectureInputFileInstruction + "Exact runtime input: "
+	parts, err := cli.finalMaterial(ctx, instruction, string(prefixData), requiredArchitectureSchema, head, root.BaseCommit, session.RuntimeProof)
+	if err != nil {
 		return zero, err
 	}
-	if err = inputFiles.verify(); err != nil {
-		return zero, err
-	}
-	// Only the canonical obligations are judged. A rule the contract states
-	// but the final check does not enforce (one restating a memory record
-	// the owner has not confirmed) may still be assessed by the checker from
-	// the contract text; that extra assessment is not part of the verdict.
-	verdict.Assessments = canonicalArchitectureAssessments(verdict.Assessments, input.Obligations)
-	// The final check judges the goal's change: a rule broken only in lines
-	// the run did not change is a pre-existing finding, reported and not
-	// blocking delivery.
-	var preexisting []requiredArchitectureAssessment
-	if root.BaseCommit != "" && head != "" {
-		if changed, diffErr := architectureRunChangedLines(ctx, workspace, root.BaseCommit, head); diffErr == nil {
-			preexisting = markPreexistingAssessments(verdict.Assessments, changed)
+	defer parts.close()
+	original := *target
+	var groups []store.ProjectArchitectureObservation
+	var selected store.ProjectArchitectureObservation
+	var selectedCapture *requiredMarshalTurnCapture
+	var selectedVerdict requiredArchitectureVerdict
+	var findings []requiredArchitectureAssessment
+	refused := false
+	for i := range parts.prompts {
+		group := original
+		cli.requiredArchitectureTarget = &group
+		var verdict requiredArchitectureVerdict
+		if err = parts.turn(ctx, cli, i, &verdict); err != nil {
+			return zero, err
+		}
+		if err = inputFiles.verify(); err != nil {
+			return zero, err
+		}
+		// Only the canonical obligations are judged. A rule the contract states
+		// but the final check does not enforce (one restating a memory record
+		// the owner has not confirmed) may still be assessed by the checker from
+		// the contract text; that extra assessment is not part of the verdict.
+		verdict.Assessments = canonicalArchitectureAssessments(verdict.Assessments, input.Obligations)
+		// The final check judges the goal's change: a rule broken only in lines
+		// the run did not change is a pre-existing finding, reported and not
+		// blocking delivery.
+		var preexisting []requiredArchitectureAssessment
+		if root.BaseCommit != "" && head != "" {
+			if changed, diffErr := architectureRunChangedLines(ctx, workspace, root.BaseCommit, head); diffErr == nil {
+				preexisting = markPreexistingAssessments(verdict.Assessments, changed)
+			}
+		}
+		cites := make([][]string, 0, len(verdict.Assessments))
+		for _, assessment := range verdict.Assessments {
+			cites = append(cites, assessment.EvidenceRefs)
+		}
+		resolvedCites, err := verifyArchitectureCites(ctx, workspace, head, cites)
+		if err != nil {
+			return zero, err
+		}
+		capture, err := cli.takeRequiredMarshalTurnCapture(r)
+		if err != nil {
+			return zero, err
+		}
+		if capture.preparation.cli != cli || capture.preparation.runtime != r || capture.preparation.receipt.ID != group.receipt.ID || capture.preparation.receipt.Binding != group.binding || capture.preparation.head != head || capture.preparation.tree != tree || capture.provider != cli.Provider || verdict.Head != head || verdict.Tree != tree || verdict.ContractDigest != b.Contract.Digest {
+			return zero, projectcontext.Changed("project_context_architecture_runtime_extreme.go:184")
+		}
+		id, err := model.NewID("CTX-ARCH-")
+		if err != nil {
+			return zero, err
+		}
+		invocationID, err := model.NewID("ARCH-INVOKE-")
+		if err != nil {
+			return zero, err
+		}
+		observation := store.ProjectArchitectureObservation{ID: id, VerificationID: session.ID, VerificationVersion: session.Version, InputDigest: group.input.Digest, Invocation: store.ProjectArchitectureInvocation{ID: invocationID, Provider: capture.provider, ObservedModel: capture.observedModel, SessionID: capture.session, PriorSessionID: capture.priorSession, BinaryDigest: capture.binaryDigest, InputDigest: capture.inputDigest, OutputDigest: capture.outputDigest, PayloadDigest: capture.payloadDigest, SourceHead: head, WorkspaceTree: tree, ContextReceiptID: group.receipt.ID, StartedAt: capture.startedAt, FinishedAt: capture.finishedAt}}
+		for _, assessment := range verdict.Assessments {
+			observation.Assessments = append(observation.Assessments, store.ProjectArchitectureAssessment{ObligationID: assessment.ObligationID, Status: assessment.Status, Reason: assessment.Reason, EvidenceRefs: assessment.EvidenceRefs})
+		}
+		observation.ResolvedCites = resolvedCites
+		outcome, err := store.ProjectArchitectureOutcome(group.input, observation)
+		if err != nil {
+			return zero, err
+		}
+		if len(parts.prompts) > 1 {
+			groups = append(groups, observation)
+		}
+		findings = append(findings, preexisting...)
+		if !refused {
+			target, selected, selectedCapture, selectedVerdict = &group, observation, capture, verdict
+			refused = outcome != "COMPATIBLE"
 		}
 	}
-	cites := make([][]string, 0, len(verdict.Assessments))
-	for _, assessment := range verdict.Assessments {
-		cites = append(cites, assessment.EvidenceRefs)
-	}
-	resolvedCites, err := verifyArchitectureCites(ctx, workspace, head, cites)
-	if err != nil {
-		return zero, err
-	}
-	capture, err := cli.takeRequiredMarshalTurnCapture(r)
-	if err != nil {
-		return zero, err
-	}
-	if capture.preparation.cli != cli || capture.preparation.runtime != r || capture.preparation.receipt.ID != target.receipt.ID || capture.preparation.receipt.Binding != target.binding || capture.preparation.head != head || capture.preparation.tree != tree || capture.provider != cli.Provider || verdict.Head != head || verdict.Tree != tree || verdict.ContractDigest != b.Contract.Digest {
-		return zero, projectcontext.Changed("project_context_architecture_runtime_extreme.go:184")
-	}
-	id, err := model.NewID("CTX-ARCH-")
-	if err != nil {
-		return zero, err
-	}
-	invocationID, err := model.NewID("ARCH-INVOKE-")
-	if err != nil {
-		return zero, err
-	}
-	observation := store.ProjectArchitectureObservation{ID: id, VerificationID: session.ID, VerificationVersion: session.Version, InputDigest: target.input.Digest, Invocation: store.ProjectArchitectureInvocation{ID: invocationID, Provider: capture.provider, ObservedModel: capture.observedModel, SessionID: capture.session, PriorSessionID: capture.priorSession, BinaryDigest: capture.binaryDigest, InputDigest: capture.inputDigest, OutputDigest: capture.outputDigest, PayloadDigest: capture.payloadDigest, SourceHead: head, WorkspaceTree: tree, ContextReceiptID: target.receipt.ID, StartedAt: capture.startedAt, FinishedAt: capture.finishedAt}}
-	for _, assessment := range verdict.Assessments {
-		observation.Assessments = append(observation.Assessments, store.ProjectArchitectureAssessment{ObligationID: assessment.ObligationID, Status: assessment.Status, Reason: assessment.Reason, EvidenceRefs: assessment.EvidenceRefs})
-	}
-	observation.ResolvedCites = resolvedCites
+	target.groupSessions = parts.sessions
+	cli.requiredArchitectureTarget = target
+	observation, capture, verdict, preexisting := selected, selectedCapture, selectedVerdict, findings
 	release, err := admitRunControlLifecycle(r)
 	if err != nil {
 		return zero, err
@@ -257,7 +288,7 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 		}
 		a := target.admission
 		a.Now = time.Now().UTC()
-		receipt, err = r.store.CommitProjectArchitectureCompatibility(ctx, a, observation, envelope)
+		receipt, err = r.store.CommitProjectArchitectureGroups(ctx, a, observation, envelope, groups)
 		return err
 	})
 	if err != nil {
@@ -275,7 +306,7 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	// minting a completion proof. UNKNOWN from missing identity metadata
 	// may have no shortfalls and follows the binding error path.
 	if shortfalls := architectureShortfalls(accepted.Contract, verdict.Assessments); len(shortfalls) > 0 {
-		return receipt, &architectureNotAcceptedError{Outcome: receipt.Outcome, ReceiptID: receipt.ID, Shortfalls: shortfalls}
+		return receipt, &architectureNotAcceptedError{Head: head, Outcome: receipt.Outcome, ReceiptID: receipt.ID, Shortfalls: shortfalls}
 	}
 	return receipt, nil
 }

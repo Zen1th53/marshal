@@ -20,6 +20,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/buildversion"
+	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/httpsrv"
@@ -128,6 +129,8 @@ type command struct {
 }
 
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	ctx, stop := withTerminalShutdown(ctx)
+	defer stop()
 	root, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -382,6 +385,18 @@ func (c command) doctor(ctx context.Context, args []string) int {
 }
 
 func (c command) daemon(ctx context.Context) error {
+	switch c.offerRunningControlCentreHomes(ctx, c.root, false) {
+	case homeOfferPending:
+		return nil
+	case homeHandshakeUnavailable:
+		if app.ProjectHeldElsewhere(c.root) {
+			fmt.Fprintln(c.stderr, legacyHostHomeChoice)
+			return nil
+		}
+	}
+	homes := centreproc.NewHomeRestart(c.canonicalRoot(ctx))
+	run, cancel := watchControlCentreRestart(ctx, homes)
+	defer cancel()
 	// The host is long-lived: its fatal errors also go to the crash file.
 	stopCrashCapture := c.captureCrashes("serve", c.root)
 	defer stopCrashCapture()
@@ -400,9 +415,13 @@ func (c command) daemon(ctx context.Context) error {
 		}
 		fmt.Fprintln(c.stderr, "Marshal host is running for this project. Open the Board with `marshal board`, attach with `marshal tui --serve-host`, stop with Ctrl-C.")
 	}
-	return app.ServeHost(ctx, c.root, app.HostAdapters{
+	err := app.ServeHost(run, c.root, app.HostAdapters{
 		StartBoard: func(ctx context.Context, runtime *app.Runtime, host *app.ExecutionHost) (app.HostBoard, error) {
-			return tui.StartHostBoard(ctx, runtime, host)
+			board, err := tui.StartHostBoard(ctx, runtime, host)
+			if err == nil {
+				board.UseLocalProviderHomes(homes)
+			}
+			return board, err
 		},
 		ServeRuntime: func(ctx context.Context, runtime *app.Runtime, socket string) error {
 			return api.NewServer(runtime).WithOnListening(announceIfReady).Serve(ctx, socket)
@@ -413,10 +432,25 @@ func (c command) daemon(ctx context.Context) error {
 				exclusionWarning = credential.ExclusionReason()
 				readyMu.Unlock()
 			}
-			return api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link, board.LinkReused).WithBoardFailure(board.CommandFailure).WithOnListening(announceIfReady).Serve(ctx, socket)
+			layout, err := project.Discover(runtime.ProjectRoot())
+			if err != nil {
+				return err
+			}
+			return api.NewConfinedOperatorServer(runtime, host, credential).
+				WithProviderHomes(layout.RuntimeDir, homes).
+				WithBoardLinks(board.Link, board.LinkReused).
+				WithBoardFailure(board.CommandFailure).
+				WithOnListening(announceIfReady).Serve(ctx, socket)
 		},
 	})
-
+	if target := homes.RequestedRestart(); target != nil && err == nil && ctx.Err() == nil {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		return c.restartWithProviderHomes(exe, []string{exe, "serve"}, target)
+	}
+	return err
 }
 
 func (c command) client() (*api.Client, error) {

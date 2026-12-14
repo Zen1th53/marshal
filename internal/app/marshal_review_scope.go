@@ -1,0 +1,224 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/store"
+)
+
+func (s *MarshalService) reviewRequirements(ctx context.Context, run marshal.Run, task marshal.Task) ([]string, error) {
+	requirements := slices.Clone(task.OwnerReworkRequirements)
+	if run.Pack != nil && run.State != marshal.Drafting {
+		pack, err := s.refreshPlanPack("", run)
+		if err != nil {
+			return nil, err
+		}
+		requirements = append(requirements, planPackReviewRequirements(pack.Requirements)...)
+	}
+	if s.ProjectID != "" {
+		records, err := s.Store.ListMemoryV2(ctx, store.MemoryQueryFilter{
+			ProjectID: s.ProjectID, Scope: model.ScopeProject, OwnerConfirmed: true,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("load binding project memory for review: %w", err)
+		}
+		for _, record := range workerMandatoryMemoryRecords(records, s.clock()) {
+			for _, text := range []string{record.DisplayTitle(), record.Body} {
+				if text = strings.TrimSpace(text); text != "" && !containsBriefProtocol(text) {
+					requirements = append(requirements, text)
+				}
+			}
+		}
+	}
+	if run.PlanID == "" || run.PlanVersion == 0 {
+		return requirements, nil
+	}
+	p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+	if errors.Is(err, plan.ErrPlanNotFound) && !run.Process05Bound {
+		return requirements, nil // Legacy runs may have no canonical plan.
+	}
+	if err != nil {
+		return nil, err
+	}
+	if p.Goal.GoalID == "" {
+		return requirements, nil
+	}
+	goal, err := s.Store.GetGoalContract(ctx, p.Goal.GoalID, p.Goal.Revision)
+	if errors.Is(err, model.ErrGoalNotFound) && !run.Process05Bound {
+		return requirements, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !goal.Confirmation.Settled() || !p.Goal.Matches(goal) {
+		return requirements, nil
+	}
+	requirements = append(requirements, goal.DesiredOutcome, goal.ExpectedArtifact)
+	requirements = append(requirements, goal.SuccessCriteria...)
+	requirements = append(requirements, goal.Scope...)
+	requirements = append(requirements, goal.DoNotDo...)
+	for _, constraint := range goal.Constraints {
+		requirements = append(requirements, constraint.Text)
+	}
+	return slices.DeleteFunc(requirements, func(requirement string) bool {
+		return strings.TrimSpace(requirement) == ""
+	}), nil
+}
+
+var planPackRequirementItem = regexp.MustCompile(`^(?:[-+*]|[0-9]+[.)])[ \t]+`)
+
+// Read the requirement text without the Markdown markers, preserving wrapped
+// entries as a single quote.
+func planPackReviewRequirements(markdown string) []string {
+	var requirements, entry []string
+	for _, line := range strings.Split(markdown+"\n", "\n") {
+		line = strings.TrimSpace(line)
+		item := planPackRequirementItem.FindStringIndex(line)
+		heading := strings.HasPrefix(line, "#")
+		if (line == "" || heading || item != nil) && len(entry) > 0 {
+			requirements = append(requirements, strings.Join(entry, "\n"))
+			entry = entry[:0]
+		}
+		if line == "" || heading {
+			continue
+		}
+		if item != nil {
+			line = line[item[1]:]
+		}
+		entry = append(entry, line)
+	}
+	return requirements
+}
+
+func reviewCheckFailed(task marshal.Task, handIn marshal.HandIn, command string, allowUnavailable bool) bool {
+	start := len(handIn.RuntimeObserved) - len(handIn.CheckResults)
+	for i, result := range handIn.CheckResults {
+		if result.Passed || result.Command != command ||
+			!slices.ContainsFunc(task.Checks, func(check marshal.Check) bool { return result.MatchesCheck(check, handIn) }) {
+			continue
+		}
+		if !allowUnavailable && start >= 0 {
+			record := handIn.RuntimeObserved[start+i]
+			if record.Command == command && (record.Cut != "" || record.CheckCouldNotRun()) {
+				continue
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func reviewBlockerAllowed(blocker marshal.ReviewBlocker, task marshal.Task, handIn marshal.HandIn, requirements []string, brokenCheck string) bool {
+	if strings.TrimSpace(blocker.Reason) == "" || strings.TrimSpace(blocker.Subject) == "" {
+		return false
+	}
+	if _, err := resolveReviewReferences(marshal.Review{EvidenceRefs: []string{blocker.EvidenceRef}}, handIn); err != nil {
+		return false
+	}
+	switch blocker.Kind {
+	case "criterion":
+		return slices.Contains(task.Criteria, blocker.Subject)
+	case "check":
+		return reviewCheckFailed(task, handIn, blocker.Subject, blocker.Subject == brokenCheck)
+	case "requirement":
+		return slices.Contains(requirements, blocker.Subject)
+	case "safety":
+		return blocker.Subject == "data loss" || blocker.Subject == "normal-path crash" || blocker.Subject == "security"
+	default:
+		return false
+	}
+}
+
+// scopeReview applies the same return rule to both review roles before any
+// verdict can reach dependency routing, the completion gate or rework.
+func scopeReview(review *marshal.Review, task marshal.Task, handIn marshal.HandIn, requirements []string) {
+	var blockers []marshal.ReviewBlocker
+	notes := append(slices.Clone(review.Notes), review.ArchitectureMismatches...)
+	brokenCheck := ""
+	for _, blocker := range review.Blockers {
+		if !reviewBlockerAllowed(blocker, task, handIn, requirements, review.BrokenCheck) {
+			notes = append(notes, blocker.Reason)
+			continue
+		}
+		blockers = append(blockers, blocker)
+		if blocker.Kind == "check" && blocker.Subject == review.BrokenCheck {
+			brokenCheck = review.BrokenCheck
+		}
+	}
+	if len(blockers) == 0 && review.Verdict != marshal.VerdictAccept {
+		notes = append(notes, review.Reasons...)
+		review.Reasons = nil
+		applyCheckEvidenceRule(review, task, handIn)
+	}
+	if len(blockers) == 0 {
+		review.MissingTask, review.MissingPath = "", ""
+		for _, check := range task.Checks {
+			if reviewCheckFailed(task, handIn, check.Command, false) {
+				blockers = append(blockers, marshal.ReviewBlocker{
+					Kind: "check", Subject: check.Command, Reason: "The runtime check failed on the hand-in.",
+					EvidenceRef: "check:" + check.Command,
+				})
+			}
+		}
+	}
+	if len(blockers) == 0 {
+		review.Verdict = marshal.VerdictAccept
+	} else {
+		review.Verdict = marshal.VerdictReturn
+		review.Reasons = nil
+		for _, blocker := range blockers {
+			reason := blocker.Reason
+			if (blocker.Kind == "requirement" || blocker.Kind == "check") && !strings.Contains(reason, fmt.Sprintf("%q", blocker.Subject)) {
+				reason = fmt.Sprintf("%s %q: %s", blocker.Kind, blocker.Subject, reason)
+			}
+			review.Reasons = append(review.Reasons, reason)
+		}
+	}
+	review.BrokenCheck, review.Blockers, review.Notes = brokenCheck, blockers, notes
+}
+
+const acceptedReviewNotesKey = "accepted_review_notes"
+
+func acceptedReviewNotes(review marshal.Review) []string {
+	notes := slices.Clone(review.Notes)
+	if review.Independent != nil {
+		notes = append(notes, review.Independent.Notes...)
+	}
+	var visible []string
+	for _, note := range notes {
+		note = boundedRedacted(strings.Join(strings.Fields(note), " "), 1200)
+		if note != "" && !slices.Contains(visible, note) {
+			visible = append(visible, note)
+		}
+	}
+	return visible
+}
+
+// AcceptedReviewNotes projects the decision's notes for the shared Board feed.
+func AcceptedReviewNotes(event events.Event) []string {
+	if event.Type != events.EventTypeMarshalTaskAccepted && event.Type != events.EventTypeMarshalTaskMerged {
+		return nil
+	}
+	switch notes := event.Data[acceptedReviewNotesKey].(type) {
+	case []string:
+		return notes
+	case []any:
+		var lines []string
+		for _, note := range notes {
+			if line, ok := note.(string); ok {
+				lines = append(lines, line)
+			}
+		}
+		return lines
+	}
+	return nil
+}

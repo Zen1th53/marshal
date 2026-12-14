@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/centreproc"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -157,7 +158,7 @@ func (p *execProcess) Kill() error {
 	if p.cmd.Process == nil {
 		return nil
 	}
-	return p.cmd.Process.Kill()
+	return p.cmd.Cancel()
 }
 
 // LastDiagnosticLine returns the last substantive line of provider stderr
@@ -197,6 +198,16 @@ func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []str
 	cleanup, err := workerlaunch.Prepare(cmd)
 	if err != nil {
 		return nil, err
+	}
+	releaseParent, err := processgroup.WrapParent(cmd, true)
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	cleanupLaunch := cleanup
+	cleanup = func() {
+		releaseParent()
+		cleanupLaunch()
 	}
 	started := false
 	defer func() {

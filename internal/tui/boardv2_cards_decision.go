@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -58,10 +59,12 @@ type v2Decision struct {
 	// link is the card's one-use Board link, "" when unavailable.
 	link         string
 	feedback     architecturereview.RequestControl
+	reviewFailed bool
 	settingRaise bool
 	readOnce     bool
 	request      permission.Request
 	taskApproval *taskApprovalCard
+	requirements *reqCard
 	// deliveryDeferred marks a set-aside delivery or plan approval card that
 	// waits behind every active card; its one action brings it back.
 	deliveryDeferred bool
@@ -145,29 +148,40 @@ func (w *Workspace) selfApprovalLine(g ownerGate, now time.Time) string {
 func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 	p := w.workFlowPanel(w.GetUIState())
 	inbox, _ := w.runBoardInbox(p, now)
-	return w.v2DecisionFrom(now, p, inbox, w.ownerGates(p))
+	return w.v2DecisionFrom(now, p, inbox, w.ownerGates(p), w.preferredDecision(), false)
+}
+
+// v2HomeDecisionNow rechecks the decision without the terminal Inbox selection.
+func (w *Workspace) v2HomeDecisionNow(now time.Time) (v2Decision, bool) {
+	in := w.flowInputs()
+	d, ok := w.v2DecisionFrom(now, in.panel, in.v.board.Inbox, in.v.gates, "", in.architectureBlocks())
+	if !ok {
+		return v2Decision{}, false
+	}
+	b := vm.Board{Decision: &d.card}
+	if paused, ok := w.v2PauseFrom(now, in.panel, in.v); ok {
+		b.Paused = &paused.card
+	}
+	return d, selectFromYou(in, &b).card
 }
 
 // v2DecisionFrom selects a card using the frame's captured gates and inbox.
 // Esc dismisses a decision while that revision waits.
-func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate) (v2Decision, bool) {
+func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string, architectureBlocks bool) (v2Decision, bool) {
 	found := w.v2OwnerCards()
+	if d, ok := providerHomeDecision(w.providerHomeState()); ok {
+		found = append([]v2Decision{d}, found...)
+	}
 	chatAsked := w.boardChatAsked()
-	preferred := w.preferredDecision()
 	for _, g := range gates {
 		switch g.kind {
 		case decisionArchitecture:
-			if g.next {
-				continue
-			}
-			// While the chat asks, the chat comes first; the architecture
-			// the owner chose on its Inbox row is still its card.
-			if chatAsked && g.key != preferred {
+			if (g.next || g.sent) && g.key != preferred {
 				continue
 			}
 			found = append(found, w.architectureDecision(g, now))
 		case decisionPlan:
-			found = append(found, w.planDecision(g))
+			found = append(found, w.planDecision(g, p))
 		}
 	}
 	s := w.v2CardState()
@@ -237,26 +251,38 @@ func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []board
 			delete(s.dismissed, k)
 		}
 	}
-	// Keep delivery visible when the run reaches it. Earlier questions and
-	// requirements are still selectable from the Inbox.
-	deliveryReady := slices.ContainsFunc(found, func(d v2Decision) bool {
-		return d.kind == decisionDelivery && !s.dismissed[d.key]
-	})
+	for i := range found {
+		d := &found[i]
+		if d.kind != decisionRequirements || p == nil || p.amendedPlan.PlanID != "" || !app.CanUseAmendedPlan(p.run) {
+			continue
+		}
+		if stop, ok := w.stopVisual(p).stopNotice(); ok && stop.action == marshal.PauseUsePlan {
+			d.card.Resume = true
+			d.card.Summary = cleanBoard(p.run.Pause.DisplayReason())
+			d.card.Binding = p.RunID + "/" + p.run.Pause.NoticeID + "/" + d.card.Summary
+		}
+	}
 	// The decision the owner chose (o on its row) is the card while it waits.
 	if preferred != "" {
 		for _, d := range found {
-			if d.key == preferred && !s.dismissed[d.key] {
+			if d.key == preferred {
 				return d, true
 			}
 		}
+		return v2Decision{}, false
 	}
+	best, bestRank := v2Decision{}, fromYouIdle
 	for _, d := range found {
-		if deliveryReady && (d.kind == decisionAsk || d.kind == decisionRequirements) {
-			continue
+		rank := decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)
+		if d.card.Resume {
+			rank = fromYouPause
 		}
-		if !s.dismissed[d.key] {
-			return d, true
+		if (!s.dismissed[d.key] || d.card.Resume) && rank < bestRank {
+			best, bestRank = d, rank
 		}
+	}
+	if bestRank < fromYouIdle {
+		return best, true
 	}
 	// A deferred delivery or plan approval waits behind every active card.
 	// Home can restore its actions without deciding anything.
@@ -343,6 +369,10 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 		}
 		c.Lines = append(c.Lines, vm.CardLine{Label: architectureAcceptNextLabel, Text: line, Tone: vm.ToneMuted})
 	}
+	if reason := w.architectureReviewState(g).failed; reason != "" {
+		d.reviewFailed = true
+		c.Lines = append(c.Lines, vm.CardLine{Label: "Review unavailable", Text: reason})
+	}
 	session := w.liveArchitectureReview(g)
 	d.feedback = session.RequestControl()
 	if req := d.feedback; req.ID != "" {
@@ -380,11 +410,25 @@ const planNote = "Approving binds this exact plan revision; if the plan changes 
 // edition only). It is one of the From-you cards: Enter or y approves the
 // exact plan revision it shows (decidePlanFromYou), n sets it aside. The
 // typed alias is /marshal approve.
-func (w *Workspace) planDecision(g ownerGate) v2Decision {
+func (w *Workspace) planDecision(g ownerGate, p *MarshalPanel) v2Decision {
 	c := vm.Decision{Kind: decisionPlan, Title: "Approve plan", Summary: g.summary, ChangedNote: joinDot(g.limits, planNote)}
 	c.Actions = fromYouActions("Approve the plan", "Not now")
-	if p := w.marshalPanel(); p != nil {
+	if p != nil {
 		c.Plan = planPreviewOf(p.run)
+		if amendmentAwaitsApproval(p) {
+			c.Resume = true
+			c.Title = fmt.Sprintf("Approve amended plan (rev %d)", p.run.PlanVersion)
+			if p.run.Pause.Code == marshal.CodePlanCheckFix {
+				c.Title = fmt.Sprintf("Approve plan check fix (rev %d)", p.run.PlanVersion)
+			}
+			c.Summary = cleanBoard(p.run.Pause.DisplayReason())
+			c.Binding = p.RunID + "/" + p.run.Pause.NoticeID + "/" + c.Summary
+			c.ChangedNote = "The run continues with the reviewed amendment. Merged work stays on this run."
+			c.Actions = []vm.Key{{Key: "⏎/y", Label: fmt.Sprintf("Approve revision %d and resume in one step", p.run.PlanVersion)}}
+		} else if pause := p.run.Pause; pause != nil && pause.Code == marshal.CodePlanCheckFix {
+			c.Title = "Approve plan check fix"
+			c.Summary = firstLine(pause.DisplayReason())
+		}
 	}
 	return v2Decision{kind: decisionPlan, key: g.key, gate: g, card: c}
 }
@@ -452,8 +496,8 @@ func fromYouCard(d *vm.Decision) bool {
 }
 
 func (d v2Decision) fromYou() bool {
-	return len(d.card.Actions) == 2 && d.card.Actions[0].Key == "⏎/y" &&
-		(d.kind == decisionInbox || d.kind == decisionDelivery || d.kind == decisionTaskApproval || d.kind == decisionPlan || d.kind == decisionCrash)
+	return len(d.card.Actions) > 0 && d.card.Actions[0].Key == "⏎/y" &&
+		(d.kind == decisionInbox || d.kind == decisionDelivery || d.kind == decisionTaskApproval || d.kind == decisionPlan || d.kind == decisionCrash || d.kind == decisionProviderHomes)
 }
 
 // Hash the complete displayed request. A canonical inbox label can be shared

@@ -94,7 +94,7 @@ func (c *Client) Subscribe(ctx context.Context, cursor control.Cursor) (control.
 		cancel()
 		return nil, err
 	}
-	response, err := c.http.Do(req)
+	response, err := c.HTTP().Do(req)
 	if err != nil {
 		cancel()
 		return nil, err

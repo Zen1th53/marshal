@@ -12,7 +12,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
-	"github.com/Zen1th53/marshal/internal/risk"
 )
 
 func (r *Runtime) selectProcess05TaskLane(ctx context.Context, s *MarshalService, run marshal.Run, req driver.Request, parent *execution.ExecutionRun) (*execution.ExecutionRun, error) {
@@ -63,10 +62,4 @@ func bindPrivateProcess05Parallel(*marshal.Run, plan.ExecutionPlan) {}
 // continuePriorTaskLanes has nothing to number: this edition runs no task lanes.
 func continuePriorTaskLanes(context.Context, *MarshalService, *marshal.Run, model.GoalContract, projectid.ID) error {
 	return nil
-}
-
-// process05RiskAssessmentID names a provider turn's risk assessment for its
-// canonical task.
-func process05RiskAssessmentID(provider, canonicalTaskID string, _ execution.TaskExecution) risk.AssessmentID {
-	return risk.AssessmentID("process05-" + provider + "-" + canonicalTaskID)
 }

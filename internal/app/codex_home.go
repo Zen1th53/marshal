@@ -349,6 +349,18 @@ func (s *PollingService) codexChoiceLocked(label string) int {
 	return -1
 }
 
+// bindStartCodexHome records the launch home before polling starts. An
+// explicit launch home is an owner choice, so polling and dispatch keep it
+// even when another account has room.
+func (s *PollingService) bindStartCodexHome(root string) {
+	if start := startCodexHomeDir(root); start != "" {
+		s.codexStart = start
+	}
+	if strings.TrimSpace(codexStartEnv) != "" {
+		s.codexAutoSwitch = false
+	}
+}
+
 // startCodexHomeDir is the resolved home MARSHAL was started with: the
 // start CODEX_HOME, else ~/.codex.
 func startCodexHomeDir(root string) string {

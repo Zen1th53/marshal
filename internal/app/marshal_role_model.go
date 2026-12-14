@@ -35,7 +35,7 @@ func modelChoicePause(pause *marshal.Pause, cause error) bool {
 	if refusal.taskID != "" {
 		pause.TaskID = refusal.taskID
 	}
-	pause.Reason = RedactApprovalText(NoStrongModel + refusal.role + ". Waiting for the owner.")
+	pause.Reason = RedactApprovalText(refusal.Error())
 	pause.Detail = RedactApprovalText(refusal.Error())
 	pause.Resolutions = []string{"Choose a specific model or make a strong model available, then continue."}
 	return true
@@ -43,14 +43,17 @@ func modelChoicePause(pause *marshal.Pause, cause error) bool {
 
 func (e *roleModelError) Unwrap() error { return model.ErrUnavailable }
 
-func (r *Runtime) roleSignInConfirmed(ctx context.Context, provider string) bool {
+func (r *Runtime) roleAuth(ctx context.Context, provider string) ProviderAuthStatus {
 	auth := r.ProviderCheckSnapshot(provider).Auth.Status
 	if auth == AuthStatusSignedIn || auth == AuthStatusNotSignedIn {
-		return auth == AuthStatusSignedIn
+		return auth
 	}
 	if provider == "codex" {
 		binary, err := project.FindBinary(provider)
-		return err == nil && probeCodexAuthReadOnly(ctx, binary, time.Now()).Status == AuthStatusSignedIn
+		if err == nil {
+			return probeCodexAuthReadOnly(ctx, binary, time.Now()).Status
+		}
+		return AuthStatusNotProbed
 	}
 	if r != nil {
 		if r.store != nil {
@@ -58,20 +61,32 @@ func (r *Runtime) roleSignInConfirmed(ctx context.Context, provider string) bool
 			if err == nil && profile != nil && profile.ProbeEvidenceID != "" &&
 				!profile.ExpiresAt.IsZero() && profile.IsFresh(time.Now()) &&
 				profile.InstalledVersion == installedCLIVersion(ctx, provider) {
-				return true
+				return AuthStatusSignedIn
 			}
 		}
 		if polling := r.pollingService.Load(); polling != nil {
 			q, _ := usage.DispatchQuota(polling.Quotas(), provider)
-			return q.Known && !q.Stale && q.Err == "" && (q.From == "Claude subscription" || q.From == "agy /usage")
+			if q.Known && !q.Stale && q.Err == "" && (q.From == "Claude subscription" || q.From == "agy /usage") {
+				return AuthStatusSignedIn
+			}
 		}
 	}
-	return false
+	return auth
 }
 
-// selectRoleModel is shared by role turns and worker admission. An explicit
-// model may be weak. Pins name providers and do not waive the strength rule.
+// Direct role turns have one candidate. Routers share a roleSelection
+// across their candidates. Builder admission has its own route bounds.
 func (s *MarshalService) selectRoleModel(ctx context.Context, settings marshal.Settings, role, provider, explicit, preferred string, allowed []string) (string, error) {
+	if role == "builder" {
+		return s.catalogRoleModel(ctx, settings, role, provider, explicit, preferred, allowed)
+	}
+	selection := roleSelection{service: s, role: role}
+	return selection.selectModel(ctx, settings, provider, explicit, preferred, allowed)
+}
+
+// catalogRoleModel never probes the harness. An explicit
+// model may be weak. Pins name providers and do not waive the strength rule.
+func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.Settings, role, provider, explicit, preferred string, allowed []string) (string, error) {
 	provider = marshal.WorkerProviderID(provider)
 	if !settings.ProviderEnabled(provider) {
 		return "", &ProviderDisabledError{Provider: provider}
@@ -83,8 +98,8 @@ func (s *MarshalService) selectRoleModel(ctx context.Context, settings marshal.S
 		if modelLimited(provider, explicit, time.Now()) {
 			return "", s.runtime.reviewRoomError(provider, explicit)
 		}
-		if allowed != nil && !slices.Contains(allowed, explicit) {
-			return "", &roleModelError{role: role, detail: provider + " " + explicit + ": outside the verified model binding"}
+		if allowed != nil && !providers.ContainsModel(provider, allowed, explicit) {
+			return "", &roleModelError{role: role, detail: provider + " " + explicit + " was not confirmed by the provider"}
 		}
 		if !s.runtime.reviewProviderHasRoom(provider, explicit) {
 			return "", s.runtime.reviewRoomError(provider, explicit)
@@ -95,14 +110,17 @@ func (s *MarshalService) selectRoleModel(ctx context.Context, settings marshal.S
 	if err != nil {
 		return "", &roleModelError{role: role, detail: provider + ": " + reviewErrorText(err)}
 	}
-	signedIn := s.runtime.roleSignInConfirmed(ctx, provider)
+	auth := s.runtime.roleAuth(ctx, provider)
+	if auth == AuthStatusNotSignedIn {
+		return "", &roleModelError{role: role, detail: provider + " is not signed in"}
+	}
 	candidates := slices.Clone(catalog.Models)
 	slices.SortStableFunc(candidates, func(a, b providers.Model) int {
 		rank := func(id string) int {
-			switch id {
-			case preferred:
+			switch {
+			case providers.SameModel(provider, id, preferred):
 				return 0
-			case catalog.Default:
+			case providers.SameModel(provider, id, catalog.Default):
 				return 1
 			}
 			return 2
@@ -114,10 +132,10 @@ func (s *MarshalService) selectRoleModel(ctx context.Context, settings marshal.S
 		reason := providers.StrongModelRejection(entry)
 		switch {
 		case reason != "":
-		case !signedIn:
+		case auth != AuthStatusSignedIn:
 			reason = "sign-in could not be confirmed"
-		case allowed != nil && !slices.Contains(allowed, entry.ID):
-			reason = "outside the verified model binding"
+		case allowed != nil && !providers.ContainsModel(provider, allowed, entry.ID):
+			reason = "not confirmed by the provider"
 		case modelLimited(provider, entry.ID, time.Now()):
 			reason = "at its limit"
 		case !s.runtime.reviewProviderHasRoom(provider, entry.ID):
@@ -168,8 +186,8 @@ func (s *MarshalService) workerRoleModel(ctx context.Context, run marshal.Run, t
 	var allowed []string
 	if run.Process05Bound && t.Mode == marshal.Governed {
 		profile, err := s.Store.GetHarnessProfile(ctx, marshalHarnessName(provider))
-		if err != nil || profile == nil {
-			return "", &roleModelError{role: "builder", detail: provider + ": no verified harness model binding"}
+		if err != nil || !s.currentRoleProfile(ctx, provider, profile) {
+			return "", &roleModelError{role: "builder", detail: provider + " has not passed its check"}
 		}
 		allowed = slices.Clone(profile.SupportedModels)
 		if allowed == nil {
@@ -182,12 +200,18 @@ func (s *MarshalService) workerRoleModel(ctx context.Context, run marshal.Run, t
 			}
 			route := p.Routes[t.PlanTaskID]
 			if marshal.WorkerProviderID(route.Provider) == provider {
+				if !providers.ContainsModel(provider, allowed, route.Model) {
+					return "", &roleModelError{role: "builder", detail: provider + " did not confirm " + route.Model}
+				}
 				allowed = []string{route.Model}
 				preferred = route.Model
 			}
 		}
 	}
 	id, err := s.selectRoleModel(ctx, settings, "builder", provider, explicit, preferred, allowed)
+	if err == nil && explicit == "" && providers.SameModel(provider, id, preferred) && (allowed == nil || providers.ContainsModel(provider, allowed, preferred)) {
+		id = preferred
+	}
 	return id, err
 }
 
@@ -252,10 +276,11 @@ func (r *Runtime) ArchitectureDrafter(ctx context.Context) (*MarshalCLI, error) 
 
 func (s *MarshalService) strongRoleCLI(ctx context.Context, settings marshal.Settings, role string, order []string) (*MarshalCLI, error) {
 	var reasons []string
+	selection := roleSelection{service: s, role: role}
 	for _, candidate := range order {
 		cli := s.knowledgeRoleCLI(candidate, "")
 		explicit := cli.ownerTurnModel(ctx)
-		id, err := s.selectRoleModel(ctx, settings, role, candidate, explicit, "", nil)
+		id, err := selection.selectModel(ctx, settings, candidate, explicit, "", nil)
 		if err == nil {
 			cli.roleModel = id
 			s.warnRoleModel(role, candidate, explicit)

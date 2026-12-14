@@ -59,3 +59,21 @@ func requiredApprovedPlanProjectContract(p plan.ExecutionPlan) (projectcontext.C
 	}
 	return *p.RequiredProjectContract, nil
 }
+
+func (r *Runtime) finalFixContract(ctx context.Context, p plan.ExecutionPlan) (projectcontext.Contract, error) {
+	if r == nil || r.store == nil {
+		return projectcontext.Contract{}, nil
+	}
+	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
+	if errors.Is(err, projectcontext.ErrReviewPending) && p.RequiredProjectContract == nil {
+		return projectcontext.Contract{}, nil
+	}
+	if err != nil {
+		return projectcontext.Contract{}, err
+	}
+	c := accepted.Contract
+	if ref := p.RequiredProjectContract; ref != nil && (ref.ID != c.ID || ref.Revision != c.Revision || ref.Digest != accepted.Digest) {
+		return projectcontext.Contract{}, projectcontext.Changed("final fix architecture")
+	}
+	return c, nil
+}

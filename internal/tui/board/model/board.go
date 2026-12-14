@@ -580,6 +580,8 @@ var activityTypes = map[events.EventType]bool{
 	events.EventTypeMarshalReviewAdvisedChanges: true,
 	events.EventTypeMarshalPlanApproved:         true,
 	events.EventTypeMarshalPlanAmended:          true,
+	events.EventTypeMarshalPlanCheckFix:         true,
+	events.EventTypeMarshalPlanCheckRechecked:   true,
 	events.EventTypeMarshalRunClosed:            true,
 }
 
@@ -687,6 +689,10 @@ func NewActivityLine(e events.Event) (ActivityLine, bool) {
 		if v := number(e.Data["plan_version"]); v > 0 {
 			line.Detail = fmt.Sprintf("version %d", v)
 		}
+	case events.EventTypeMarshalPlanCheckFix:
+		line.Subject, line.Word = e.TaskID, "needs a plan check fix"
+	case events.EventTypeMarshalPlanCheckRechecked:
+		line.Subject, line.Word = e.TaskID, "re-checked with the amended plan"
 	case events.EventTypeMarshalPlanAmended:
 		line.Subject, line.Word = "plan", "amended"
 		if e.TaskID != "" && e.Data["edited_by"] == "owner" {

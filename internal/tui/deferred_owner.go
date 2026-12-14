@@ -64,6 +64,23 @@ func (w *Workspace) drainDeferredOrders(ctx context.Context, runID, task string)
 		if !found {
 			return
 		}
+		if o.Kind == store.OwnerSequenceKind {
+			if err := w.applyOwnerSequence(ctx, o); err != nil {
+				if !errors.Is(err, context.Canceled) {
+					w.logTUIError("apply a saved chat order", err)
+				}
+				if err := w.store.RequeueDeferredOwnerOrder(context.WithoutCancel(ctx), w.projectID, o.Seq); err != nil {
+					w.logTUIError("keep a saved chat order", err)
+					return
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Second):
+				}
+			}
+			continue
+		}
 		if task == "" {
 			err = bare.WaitManualSafePoint(ctx, runID)
 		} else {

@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
-	"slices"
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"strings"
 	"time"
 
@@ -56,10 +56,10 @@ func (r *Runtime) ResolveMarshalWorkerModel(ctx context.Context, req driver.Requ
 	if workerModelProvider(route.Provider) != provider {
 		selected = profile.DefaultModel
 	}
-	if selected == "" || !slices.Contains(profile.SupportedModels, selected) {
+	if selected == "" || !providers.ContainsModel(provider,profile.SupportedModels, selected) {
 		return "", fmt.Errorf("%w: selected worker model is not verified", model.ErrInvalid)
 	}
-	if req.Model != "" && req.Model != selected {
+	if req.Model != "" && !providers.SameModel(provider,req.Model,selected) {
 		return "", fmt.Errorf("%w: requested worker model differs from approved selection", model.ErrInvalid)
 	}
 	if err := validatePrivateAGYModel(provider, selected); err != nil {

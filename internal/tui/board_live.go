@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -571,6 +572,8 @@ type boardUI struct {
 	// decisionRev the revision its keys are bound to; decisionStop is an
 	// armed stop of the paused run (board_decisions_view.go).
 	decisionFocus, decisionRev string
+	homePauseRev               string
+	shownContinue              boardContinueTarget
 	decisionScroll             int
 	// decisionKey is the key of the decision card the focus is bound to.
 	decisionKey  string
@@ -1151,6 +1154,10 @@ func (w *Workspace) openViewKey(event KeyEvent) bool {
 
 func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 	if stop.action == marshal.PauseUsePlan && stop.amendment.PlanID == "" {
+		if stop.code == marshal.CodePlanCheckFix {
+			w.tellPlannerAboutCheck(ctx, stop.runID)
+			return
+		}
 		w.openSay()
 		return
 	}
@@ -1211,8 +1218,47 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 	})
 }
 
-var boardStopHandle = func(w *Workspace, ctx context.Context, cmd string) (string, error) {
-	return w.cmd.Handle(ctx, cmd)
+func (w *Workspace) tellPlannerAboutCheck(ctx context.Context, runID string) {
+	p := w.marshalPanel()
+	if p == nil || p.RunID != runID || p.run.State != marshal.AwaitingUser || p.run.Pause == nil || p.run.Pause.Code != marshal.CodePlanCheckFix {
+		w.setOutput("The plan check fix changed. Open the current pause card.", true)
+		return
+	}
+	pause := p.run.Pause
+	task, ok := runTask(p.run, pause.TaskID)
+	if !ok {
+		w.setOutput("The task that needs a check fix is missing.", true)
+		return
+	}
+	prompt := "The owner chose Tell the planner. " + pause.DisplayReason() + " Replace only the flagged check commands."
+	if editionExtreme {
+		commands := make([]string, len(task.Checks))
+		for i, check := range task.Checks {
+			commands[i] = app.RedactApprovalText(check.Command)
+		}
+		flagged := make([]int, 0, len(pause.BrokenChecks))
+		for i, check := range task.Checks {
+			if slices.Contains(pause.BrokenChecks, check.Command) {
+				flagged = append(flagged, i+1)
+			}
+		}
+		_, noticeSuffix, _ := strings.Cut(pause.NoticeID, ":pause:")
+		example, _ := json.Marshal(map[string]any{"submission_id": "check-fix-" + noticeSuffix, "proposal": map[string]any{
+			"action": "amend-checks", "notice_id": pause.NoticeID, "task_id": task.PlanTaskID, "commands": commands,
+		}})
+		prompt += fmt.Sprintf(" Call marshal_proposal_submit in this turn with this exact argument shape: %s. Replace commands at positions %v (numbered from 1). Include every command in its current order. The runtime retains the criteria and offers the revision to the owner for approval. If correcting a refused submission, use a fresh submission_id.", example, flagged)
+	} else {
+		prompt += " Publish the revised task draft with the same task definitions, workers, check order and criteria. The runtime offers the revision to the owner for approval."
+	}
+	w.sayAs(ctx, marshalNotePrefix+prompt, true)
+}
+
+var boardStopHandle func(*Workspace, context.Context, string) (string, error)
+
+func init() {
+	boardStopHandle = func(w *Workspace, ctx context.Context, cmd string) (string, error) {
+		return w.cmd.Handle(ctx, cmd)
+	}
 }
 
 // boardInTmux and boardFocusPane are the lane Enter key's tmux seams; tests

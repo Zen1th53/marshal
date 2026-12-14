@@ -2,12 +2,28 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/signal"
 	"sync"
 	"syscall"
 	"time"
 )
+
+var errTerminalShutdown = errors.New("terminal shutdown signal")
+
+// Only HUP and TERM end a supervised session from its launcher. Interrupts
+// and ordinary caller cancellation retain their existing attach behavior.
+func withTerminalShutdown(parent context.Context) (context.Context, func()) {
+	signals, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGTERM)
+	ctx, cancel := context.WithCancelCause(parent)
+	unlink := context.AfterFunc(signals, func() { cancel(errTerminalShutdown) })
+	return ctx, func() {
+		unlink()
+		stop()
+		cancel(nil)
+	}
+}
 
 // The in-tmux control centre runs under a small shell wrapper in its pane
 // (prepareTUIChild). When the pane or its session goes away (tmux
@@ -56,7 +72,10 @@ func watchLifeline(parent context.Context, hup <-chan os.Signal, ppid func() int
 			case <-done:
 				return
 			case <-parent.Done():
-				return
+				if !errors.Is(context.Cause(parent), errTerminalShutdown) {
+					return
+				}
+				lost = true
 			case <-hup:
 				lost = true
 			case <-ticker.C:

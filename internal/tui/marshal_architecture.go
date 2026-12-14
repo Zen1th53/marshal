@@ -126,6 +126,9 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 			if err != nil {
 				return "", err
 			}
+			if browserKeptClosed() {
+				return webLinkReply(target, "Open this link to review the architecture."), nil
+			}
 			if !w.startBackground(w.workers.context(), func(workerCtx context.Context) {
 				err := openArchitectureBoardTarget(workerCtx, open, target)
 				w.resolveArchitectureProposal(occurrence, err)
@@ -236,7 +239,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		}
 		if err != nil {
 			if session == nil {
-				if quiet {
+				if quiet && !wanted {
 					// The card says why and tries again.
 					return
 				}
@@ -247,7 +250,9 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 				w.mu.Lock()
 				still := w.answer == architectureOpening
 				w.mu.Unlock()
-				if still {
+				if contractDigest != "" && wanted {
+					w.memoryAnswer("The architecture review could not be prepared: "+architectureCause(err), true)
+				} else if still {
 					w.memoryAnswer("The architecture could not be opened: "+plainArchitectureError(err), true)
 				}
 				return

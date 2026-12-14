@@ -54,6 +54,7 @@ func prepareTUIChild(root string, argv []string, reportsEnabled bool) ([]string,
 	return append([]string{"/bin/sh", "-c", `umask 077
 reason=$1; status=$2; reporting=$3; shift 3
 exec 2>/dev/null
+trap ':' HUP TERM
 "$@" 2>"$reason"
 code=$?
 printf '%s\n%s\n%s\n' "$code" "$reporting" "$MARSHAL_TUI_INSTANCE" >"$status.tmp"

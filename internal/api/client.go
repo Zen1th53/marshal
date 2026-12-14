@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -20,29 +21,63 @@ import (
 var ErrRuntimeNotRunning = errors.New("marshal runtime is not running")
 
 type Client struct {
-	http     *http.Client
-	operator bool
+	http       *http.Client
+	operator   bool
+	connection *operatorConnection
+}
+
+type operatorConnection struct {
+	mu         sync.Mutex
+	runtimeDir string
+	endpoint   workerlaunch.OperatorEndpoint
+	http       *http.Client
 }
 
 func NewClient(socket string) *Client {
+	return &Client{http: unixHTTP(socket)}
+}
+
+func unixHTTP(socket string) *http.Client {
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
 	}}
-	return &Client{http: &http.Client{Transport: transport, Timeout: 15 * time.Minute}}
+	return &http.Client{Transport: transport, Timeout: 15 * time.Minute}
 }
 
 // NewOperatorClient connects only through the account's private operator directory.
 func NewOperatorClient(runtimeDir string) (*Client, error) {
-	socket, err := workerlaunch.OperatorSocket(runtimeDir)
+	endpoint, err := workerlaunch.FindOperatorEndpoint(runtimeDir)
 	if err != nil {
-		return nil, err
+		endpoint.Socket, err = workerlaunch.OperatorSocket(runtimeDir)
+		if err != nil {
+			return nil, err
+		}
 	}
-	client := NewClient(socket)
-	client.operator = true
-	return client, nil
+	return &Client{operator: true, connection: &operatorConnection{
+		runtimeDir: runtimeDir, endpoint: endpoint, http: unixHTTP(endpoint.Socket),
+	}}, nil
 }
 
-func (c *Client) HTTP() *http.Client { return c.http }
+// operatorHTTP keeps the credential and the transport paired if the lifecycle
+// owner restarts and publishes a socket under a different HOME.
+func (c *Client) operatorHTTP() (*http.Client, string) {
+	conn := c.connection
+	if conn == nil {
+		return c.http, ""
+	}
+	conn.mu.Lock()
+	defer conn.mu.Unlock()
+	if endpoint, err := workerlaunch.FindOperatorEndpoint(conn.runtimeDir); err == nil && endpoint != conn.endpoint {
+		conn.http.CloseIdleConnections()
+		conn.endpoint, conn.http = endpoint, unixHTTP(endpoint.Socket)
+	}
+	return conn.http, conn.endpoint.Credential
+}
+
+func (c *Client) HTTP() *http.Client {
+	client, _ := c.operatorHTTP()
+	return client
+}
 
 func (c *Client) Version(ctx context.Context) (Version, string, error) {
 	var value Version
@@ -144,14 +179,19 @@ func (c *Client) do(ctx context.Context, method, path string, input, output any)
 	if input != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	if c.operator && (method == http.MethodPost || path == operatorBoardStatusPath || path == operatorBoardFailurePath || path == operatorCodexAccountPath) {
-		token, err := workerlaunch.ReadOperator()
+	client, credentialPath := c.operatorHTTP()
+	if c.operator && (method == http.MethodPost || path == operatorBoardStatusPath || path == operatorBoardFailurePath || path == operatorCodexAccountPath || path == operatorProviderHomesPath) {
+		readCredential := workerlaunch.ReadOperator
+		if credentialPath != "" {
+			readCredential = func() (string, error) { return workerlaunch.ReadOperatorAt(credentialPath) }
+		}
+		token, err := readCredential()
 		if err != nil {
 			return "", fmt.Errorf("%w: operator credential unavailable", model.ErrPolicyDenied)
 		}
 		request.Header.Set("Authorization", "Bearer "+token)
 	}
-	response, err := c.http.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w: connect to local runtime: %v", model.ErrUnavailable, ErrRuntimeNotRunning, err)
 	}

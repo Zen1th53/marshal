@@ -407,6 +407,9 @@ func (w *Workspace) terminalChatPromptKind() (string, bool) {
 	case "opencode":
 		name = "OpenCode"
 	}
+	if line := providerDialogWords(name, a.chatPrompt); line != "" {
+		return line, false
+	}
 	switch a.chatPrompt {
 	case chatWaitTrust:
 		return chatTrustWords(name), setup
@@ -941,7 +944,24 @@ const (
 	// chatWaitHooks is Codex's own "Hooks need review" question. Only the
 	// owner answers it; Marshal never does.
 	chatWaitHooks
+	chatWaitRate
+	chatWaitModel
+	chatWaitSignIn
 )
+
+const answerInChat = " in the chat — F11 to answer"
+
+func providerDialogWords(name string, wait chatWait) string {
+	switch wait {
+	case chatWaitRate:
+		return name + " asks about its rate limit" + answerInChat
+	case chatWaitModel:
+		return name + " asks about switching models" + answerInChat
+	case chatWaitSignIn:
+		return name + " asks for sign-in" + answerInChat
+	}
+	return ""
+}
 
 // chatWaitWords puts a provider prompt in plain words: who is waiting for
 // whom, and the key that takes the owner straight to it. review, when its
@@ -950,6 +970,8 @@ const (
 func chatWaitWords(who string, wait chatWait, queued, runtime bool, review chatReviewAsk) string {
 	var msg string
 	switch {
+	case wait == chatWaitRate || wait == chatWaitModel || wait == chatWaitSignIn:
+		msg = providerDialogWords(who, wait)
 	case wait == chatWaitTrust:
 		msg = chatTrustWords(who)
 	case wait == chatWaitPermission && review.plain != "":
@@ -1158,6 +1180,22 @@ func chatWaitingFor(frame string) chatWait {
 		return chatWaitNone
 	}
 	tail := lines[max(0, len(lines)-20):]
+	// Look for a provider choice, not ordinary quota status or a
+	// conversational mention of a model. The caller has already removed
+	// history above a fresh composer.
+	low := strings.ToLower(strings.Join(strings.Fields(strings.Join(tail, " ")), " "))
+	choice := strings.Contains(low, "1/2") || strings.Contains(low, "1. ") ||
+		strings.Contains(low, "enter to ") || strings.Contains(low, "esc to cancel")
+	switching := strings.Contains(low, "switch to ") && (choice || strings.Contains(low, "?"))
+	switch {
+	case strings.Contains(low, "approaching rate limit") && (choice || switching),
+		strings.Contains(low, "rate limit") && switching:
+		return chatWaitRate
+	case switching && (choice || strings.Contains(low, "switch to gpt-")):
+		return chatWaitModel
+	case choice && (strings.Contains(low, "sign in") || strings.Contains(low, "log in") || strings.Contains(low, "sign-in")):
+		return chatWaitSignIn
+	}
 	if linesContainAny(tail, []string{"hooks need review"}) {
 		return chatWaitHooks
 	}

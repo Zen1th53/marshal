@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -23,11 +24,66 @@ type DeferredOwnerOrder struct {
 	// State is "queued", "applying" (claimed by one drainer, nothing changed
 	// yet, so a restart gives it back to the queue), "running" (its
 	// application has started and cannot be repeated blindly), or the end:
-	// "applied", "refused", "interrupted".
+	// "applied", "refused", "interrupted", "cancelled". Owner sequences stay
+	// "applying" while running because their payload checkpoints each step.
 	State, Reason string
+	At            time.Time
 }
 
 const deferredOwnerOrdersTable = `CREATE TABLE IF NOT EXISTS extreme_deferred_owner_orders(seq INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT NOT NULL,run_id TEXT NOT NULL,kind TEXT NOT NULL,task_id TEXT NOT NULL,payload TEXT NOT NULL,command TEXT NOT NULL,state TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',at TEXT NOT NULL)`
+
+const OwnerSequenceKind = "review-merge-build"
+
+// CheckpointOwnerSequence saves the cursor and outcomes of a claimed sequence.
+// A cancellation wins over any subsequent checkpoint from its runner.
+func (s *Store) CheckpointOwnerSequence(ctx context.Context, project string, seq int64, payload, state string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE extreme_deferred_owner_orders SET payload=?, state=?
+		WHERE project_id=? AND seq=? AND kind=? AND state='applying'`, payload, state, project, seq, OwnerSequenceKind)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+func (s *Store) CancelOwnerSequence(ctx context.Context, project string, seq int64) (string, bool, error) {
+	if err := s.initDeferredOwnerOrders(ctx); err != nil {
+		return "", false, err
+	}
+	var payload string
+	err := s.db.QueryRowContext(ctx, `UPDATE extreme_deferred_owner_orders SET state='cancelled', at=?
+		WHERE project_id=? AND seq=? AND kind=? AND state IN ('queued','applying') RETURNING payload`,
+		time.Now().UTC().Format(time.RFC3339Nano), project, seq, OwnerSequenceKind).Scan(&payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return payload, err == nil, err
+}
+
+// OwnerSequences supplies active progress and the most recent settled results
+// to both Boards, including results written in an earlier process.
+func (s *Store) OwnerSequences(ctx context.Context, project string) ([]DeferredOwnerOrder, error) {
+	if err := s.initDeferredOwnerOrders(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT seq, payload, state, at FROM extreme_deferred_owner_orders
+		WHERE project_id=? AND kind=? ORDER BY state NOT IN ('queued','applying'), seq DESC LIMIT 20`, project, OwnerSequenceKind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var orders []DeferredOwnerOrder
+	for rows.Next() {
+		var o DeferredOwnerOrder
+		var at string
+		if err := rows.Scan(&o.Seq, &o.Payload, &o.State, &at); err != nil {
+			return nil, err
+		}
+		o.At, _ = time.Parse(time.RFC3339Nano, at)
+		orders = append(orders, o)
+	}
+	return orders, rows.Err()
+}
 
 // private additive storage, like the MCP proposal tables: created when first
 // needed and ignored by runtimes that do not know it.

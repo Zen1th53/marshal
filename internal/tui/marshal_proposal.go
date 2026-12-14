@@ -467,6 +467,14 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	m.mu.Lock()
 	service, runID, pending, busy := m.service, m.runID, m.pending, m.busy
 	m.mu.Unlock()
+	if p.action == "amend" && strings.EqualFold(p.reason, marshal.FinalFixOrder) && (service == nil || runID == "") {
+		if _, _, _, _, err := w.marshalActive(context.Background()); err != nil {
+			return proposalStaleBindingRefusal(err)
+		}
+		m.mu.Lock()
+		service, runID, pending, busy = m.service, m.runID, m.pending, m.busy
+		m.mu.Unlock()
+	}
 	// A change card is open and the owner pressed "apply this change": the
 	// Marshal answers with an amend proposal. If the run operation is busy,
 	// reserveContext would refuse the amend. Instead of failing, the TUI

@@ -147,7 +147,6 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 	}
 	s.GovernedDrivers["claude-code"] = s.GovernedDrivers["claude"]
 	s.GateState = s.observedGateState
-	s.GovernedCheck = r.runGovernedCheck
 	s.Verify = s.verifyByChecks
 	r.wirePrivateProcess05Wait(s)
 	r.wireCodeEvidence(s)

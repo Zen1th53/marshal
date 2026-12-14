@@ -304,18 +304,24 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	for _, t := range run.Tasks {
 		state[t.PlanTaskID] = t.State
 	}
-	ready := func(t marshal.Task) bool {
+	ready := func(i int, t marshal.Task) bool {
+		if t.WaitForTask != "" && state[t.WaitForTask] != marshal.Merged {
+			return false
+		}
 		for _, d := range t.DependsOn {
 			if state[d] != marshal.Merged {
 				return false
 			}
 		}
+		if run.Process05Bound && !run.Process05Parallel && t.Mode == marshal.Governed {
+			return app.EvaluateDispatchAdmission(run, t, i).Allowed
+		}
 		return true
 	}
 	var turn *manualTurn
 	if identityPause {
-		for _, t := range run.Tasks {
-			if t.PlanTaskID == run.Pause.TaskID && (t.State == marshal.Queued || t.State == marshal.Returned || t.State == marshal.Reassigned) && ready(t) {
+		for i, t := range run.Tasks {
+			if t.PlanTaskID == run.Pause.TaskID && (t.State == marshal.Queued || t.State == marshal.Returned || t.State == marshal.Reassigned) && ready(i, t) {
 				turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: "build", afterPause: true}
 			}
 		}
@@ -345,7 +351,7 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		if turn != nil {
 			break
 		}
-		for _, t := range run.Tasks {
+		for i, t := range run.Tasks {
 			if busy[t.PlanTaskID] {
 				continue
 			}
@@ -354,7 +360,7 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 				if option.Attempt == 0 || pausedMerge && t.PlanTaskID != run.Pause.TaskID {
 					continue
 				}
-			} else if pausedMerge || !slices.Contains(want.states, t.State) || want.step == "build" && !ready(t) {
+			} else if pausedMerge || !slices.Contains(want.states, t.State) || want.step == "build" && !ready(i, t) {
 				continue
 			}
 			open := false
@@ -845,8 +851,17 @@ func (w *Workspace) runManualTurn(ctx context.Context, t *manualTurn) {
 		args = []string{t.task}
 		cmd += " " + t.task
 	}
+	if t.step == "close" {
+		w.setOutput("closing the run…", false)
+	}
 	w.runCommandFunc(ctx, cmd, func(ctx context.Context) (string, error) {
-		return w.manualRunCommand(ctx, t.step, args)
+		reply, err := w.manualRunCommandFor(ctx, t.runID, t.step, args)
+		if err != nil && t.step == "close" {
+			// Generic command errors can hide the delivery refusal behind
+			// a log pointer. Keep the cause and show the owner's reason.
+			err = plainSentence(w.redactedLabel(redaction.Private(err.Error())), err)
+		}
+		return reply, err
 	})
 }
 

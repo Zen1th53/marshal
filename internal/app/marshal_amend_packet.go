@@ -18,6 +18,9 @@ func proposalFromRun(run marshal.Run) marshalTaskProposal {
 	var p marshalTaskProposal
 	for _, task := range run.Tasks {
 		item := marshalProposedTask{ID: task.PlanTaskID, Title: task.Title, Criteria: task.Criteria, Paths: task.Files, DependsOn: task.DependsOn, Worker: task.Worker, Mode: task.Mode, Type: task.EffectiveType(), Instructions: task.Instructions, ExpectedOutput: task.ExpectedOutput}
+		if run.Pause != nil && run.Pause.Code == marshal.CodePlanCheckFix {
+			item.Components, item.Control = task.Components, string(task.Control)
+		}
 		item.Model, item.Effort = task.WorkerModelEffort()
 		item.workerChoice = task.WorkerChoiceFor(task.Worker)
 		for _, check := range task.Checks {
@@ -55,7 +58,7 @@ func marshalAmendPacket(run marshal.Run, reason string) ([]byte, int, error) {
 		}
 		return nil, -1, fmt.Errorf("amendment needs a target task ID as the first word: write \"<task-id> <change>\", for example \"/marshal amend %s add tests/x to scope\"; to add work, extend the existing task it belongs with; task IDs: %s", ids[0], strings.Join(ids, ", "))
 	}
-	item := proposalFromRun(marshal.Run{Tasks: []marshal.Task{run.Tasks[target]}}).Tasks[0]
+	item := proposalFromRun(marshal.Run{Tasks: []marshal.Task{run.Tasks[target]}, Pause: run.Pause}).Tasks[0]
 	packet := struct {
 		PlanID      string              `json:"plan_id"`
 		PlanVersion int64               `json:"plan_version"`

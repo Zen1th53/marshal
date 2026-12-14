@@ -193,3 +193,46 @@ func PinWorkerEnv(ctx context.Context, provider string, env []string) []string {
 	}
 	return env
 }
+
+// ProviderHomes is the allowlisted directory environment shared by the
+// control centre handshake and pane launch.
+type ProviderHomes map[string]string
+
+func ReadProviderHomes(getenv func(string) string) ProviderHomes {
+	homes := make(ProviderHomes, len(providerHomeKeys))
+	for _, key := range providerHomeKeys {
+		homes[key] = getenv(key)
+	}
+	return homes
+}
+
+func (homes ProviderHomes) Valid() bool {
+	if len(homes) != len(providerHomeKeys) {
+		return false
+	}
+	for _, key := range providerHomeKeys {
+		value, ok := homes[key]
+		if !ok || strings.ContainsRune(value, 0) || len(value) > 4096 {
+			return false
+		}
+	}
+	return true
+}
+
+// Apply replaces provider settings only. ChildEnv removes inherited values
+// for settings the new launcher left empty.
+func (homes ProviderHomes) Apply(env []string) []string {
+	entries := make([]string, 0, len(env))
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		if _, isHome := homes[key]; !isHome {
+			entries = append(entries, entry)
+		}
+	}
+	for _, key := range providerHomeKeys {
+		if value := homes[key]; value != "" {
+			entries = append(entries, key+"="+value)
+		}
+	}
+	return entries
+}

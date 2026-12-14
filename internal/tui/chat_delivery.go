@@ -116,6 +116,10 @@ func chatComposer(frame string) (string, bool) {
 // box's top rule: the rows below that rule are then the input, and a prompt
 // row higher up is an earlier turn in the transcript, not the input.
 func chatComposerBox(frame string) (string, composerClip, bool) {
+	return chatComposerBoxWithSeparator(frame, "")
+}
+
+func chatComposerBoxWithSeparator(frame, separator string) (string, composerClip, bool) {
 	lines := strings.Split(StripANSI(frame), "\n")
 	// below is set once the scan has passed a "↓ N more" bottom rule.
 	var clip composerClip
@@ -132,7 +136,7 @@ func chatComposerBox(frame string) (string, composerClip, bool) {
 				if trimmed == "" || rule {
 					break
 				}
-				content += strings.Trim(line, " │┃║|")
+				content += separator + strings.Trim(line, " │┃║|")
 			}
 			return strings.TrimSpace(content), clip, true
 		}
@@ -160,7 +164,7 @@ func chatComposerBox(frame string) (string, composerClip, bool) {
 				if trimmed == "" || codexFooter || rule || strings.HasPrefix(trimmed, "╰") || strings.HasPrefix(trimmed, "└") {
 					break
 				}
-				content += strings.Trim(line, " │┃║|")
+				content += separator + strings.Trim(line, " │┃║|")
 			}
 			return strings.TrimSpace(content), clip, true
 		}

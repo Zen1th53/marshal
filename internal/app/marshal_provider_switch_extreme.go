@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/constitution"
@@ -75,7 +75,7 @@ func (r *Runtime) prepareProcess05ProviderSwitch(ctx context.Context, s *Marshal
 		return nil, fmt.Errorf("process 05: provider switch to %s requires a current verified harness profile", req.Task.Worker)
 	}
 	modelName := req.Model
-	if !slices.Contains(profile.SupportedModels, modelName) {
+	if !providers.ContainsModel(req.Task.Worker,profile.SupportedModels, modelName) {
 		return nil, &roleModelError{role: "builder", detail: req.Task.Worker + " " + modelName + ": outside the verified model binding"}
 	}
 	if err := validatePrivateAGYModel(req.Task.Worker, modelName); err != nil {

@@ -116,6 +116,9 @@ func (c *command) attachOrReplaceOlderCentre(ctx context.Context, root, name, so
 		}
 	}
 	fmt.Fprintln(c.stderr, olderControlCentreNotice)
+	if c.offerRunningControlCentreHomes(ctx, root, false) == homeHandshakeUnavailable {
+		fmt.Fprintln(c.stderr, legacyHomeNotice)
+	}
 	_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 	return c.attachControlCentre(ctx, root, name, run, centre,
 		func(ctx context.Context, id string, in io.Reader, out, stderr io.Writer) error {
@@ -126,11 +129,11 @@ func (c *command) attachOrReplaceOlderCentre(ctx context.Context, root, name, so
 // confirmReplaceOlder asks the owner, on the terminal, before stopping a
 // control centre on another tmux server; it may be supervising work.
 func (c *command) confirmReplaceOlder() bool {
-	fmt.Fprint(c.stderr, "An older control centre for this project is still running on another tmux server, so a new one cannot show the Board.\nReplace it now? Anything it is running stops. [Y/n] ")
+	fmt.Fprint(c.stderr, "An older control centre for this project is still running on another tmux server. It may be using different provider homes.\nReplace it now using this launch's provider homes? Anything it is running stops. [y/N] ")
 	line, err := bufio.NewReader(c.stdin).ReadString('\n')
 	if err != nil && line == "" {
 		return false
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
-	return answer == "" || answer == "y" || answer == "yes"
+	return answer == "y" || answer == "yes"
 }

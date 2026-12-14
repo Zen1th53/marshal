@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+"github.com/Zen1th53/marshal/internal/adapter/providers"
 
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -74,7 +75,7 @@ func (r *Runtime) validateApprovedFallbackProfile(ctx context.Context, s *Marsha
 		return refuse()
 	}
 	now := s.clock()
-	if profile.Harness != marshalHarnessName(next) || profile.Validate() != nil || profile.ProbedAt.After(now) || profile.ExpiresAt.IsZero() || !profile.IsFresh(now) || profile.InstalledVersion != fallback.HarnessVersion || profile.ProbeEvidenceID != fallback.ProbeEvidenceID || !profile.ProbedAt.Equal(*fallback.ProbedAt) || !profile.ExpiresAt.Equal(*fallback.ExpiresAt) || !slices.Contains(profile.SupportedModels, fallback.Model) {
+	if profile.Harness != marshalHarnessName(next) || profile.Validate() != nil || profile.ProbedAt.After(now) || profile.ExpiresAt.IsZero() || !profile.IsFresh(now) || profile.InstalledVersion != fallback.HarnessVersion || profile.ProbeEvidenceID != fallback.ProbeEvidenceID || !profile.ProbedAt.Equal(*fallback.ProbedAt) || !profile.ExpiresAt.Equal(*fallback.ExpiresAt) || !providers.ContainsModel(next,profile.SupportedModels,fallback.Model) {
 		return refuse()
 	}
 	if s.InstalledVersion == nil || s.InstalledVersion(ctx, next) != fallback.HarnessVersion {
@@ -93,7 +94,7 @@ func (r *Runtime) verifiedFallbackProfileModel(ctx context.Context, s *MarshalSe
 		return "", refuse
 	}
 	now := s.clock()
-	if profile.Harness != marshalHarnessName(provider) || profile.Validate() != nil || profile.ProbeEvidenceID == "" || profile.ProbedAt.After(now) || profile.ExpiresAt.IsZero() || !profile.IsFresh(now) || profile.DefaultModel == "" || !slices.Contains(profile.SupportedModels, profile.DefaultModel) {
+	if profile.Harness != marshalHarnessName(provider) || profile.Validate() != nil || profile.ProbeEvidenceID == "" || profile.ProbedAt.After(now) || profile.ExpiresAt.IsZero() || !profile.IsFresh(now) || profile.DefaultModel == "" || !providers.ContainsModel(provider,profile.SupportedModels,profile.DefaultModel) {
 		return "", refuse
 	}
 	if s.InstalledVersion != nil && s.InstalledVersion(ctx, provider) != profile.InstalledVersion {

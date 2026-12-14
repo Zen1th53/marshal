@@ -50,6 +50,7 @@
   <a class="gear" href="#settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></a>
   <button id="limits-toggle" class="limits-toggle" type="button" aria-expanded="false" aria-controls="t-limits" hidden><span class="lt-lbl">Limits</span> <span id="lt-text" class="lt-text"></span></button>
   <div id="t-limits" class="top-limits" role="group" aria-label="Provider limits"></div>
+  <p id="provider-home-notice" class="provider-home-notice tone-warn" role="status" hidden></p>
   <p id="command-failure" class="feedback bad" role="status" aria-live="polite" tabindex="0" title="Click to dismiss" hidden></p>
 </header>
 
@@ -120,7 +121,7 @@
       <p id="nums" class="nums"></p>
     </section>
 
-    <ul id="home-command-waits" aria-label="Queued commands" aria-live="polite" hidden></ul>
+    <ul id="home-command-waits" aria-label="Saved commands" aria-live="polite" hidden></ul>
     <section id="home-review-waits" aria-label="Waiting reviews" hidden></section>
     <p id="earlier-runs" class="muted" hidden></p>
     <p id="home-update" class="muted" hidden></p>
@@ -153,7 +154,7 @@
         <label for="say-text" class="lbl">Tell the Marshal</label>
         <select id="say-scope" aria-label="What the message is about" hidden></select>
         <div class="sayrow">
-          <textarea id="say-text" rows="2" placeholder="Write a message…" data-manual-hint="Give steps in order. “Merge order-12 and order-13, then build order-14.”" maxlength="2000"></textarea>
+          <textarea id="say-text" rows="2" placeholder="Write a message…" data-manual-hint="“Review order-12, then merge it, then build order-13.” The build step is optional. Follow each step in Activity." maxlength="2000"></textarea>
           <button id="say-send" type="button" class="send">Send</button>
         </div>
       </div>
@@ -181,7 +182,7 @@
   <!-- Work -->
   <section id="s-work" class="sect" aria-labelledby="h-work" hidden>
     <div class="sect-head"><h1 id="h-work">Work</h1><p class="muted sect-sub">Every task in the run: who builds it and where it stands. <span id="work-sum"></span></p></div>
-    <ul id="work-command-waits" aria-label="Queued commands" aria-live="polite" hidden></ul>
+    <ul id="work-command-waits" aria-label="Saved commands" aria-live="polite" hidden></ul>
     <div id="work-run-slot"></div>
     <ol id="stages" class="stages" aria-label="Stages"></ol>
     <p id="work-merged-note" class="muted" hidden></p>
@@ -251,6 +252,12 @@
     <section id="ar-review" class="panel ar-review" aria-labelledby="h-review" hidden>
       <h2 id="h-review">Architecture review</h2>
       <p id="ar-review-note" class="muted" role="status"></p>
+      <div class="acts">
+        <button id="ar-review-accept" class="primary" type="button" aria-describedby="ar-review-accept-status" hidden disabled></button>
+        <span id="ar-review-accept-status" role="status"></span>
+        <button id="ar-review-without" class="ghost" type="button" hidden disabled>Accept without the diagram</button>
+        <button id="ar-review-unblock" class="ghost" type="button" hidden></button>
+      </div>
       <div class="acts"><button id="ar-review-full" class="ghost strong" type="button" title="Full screen (f)">Full screen</button><button id="ar-review-skip" class="ghost" type="button">Go to the NOW diagram</button></div>
       <div id="ar-review-viewport" class="ar-review-viewport">
         <button id="ar-review-exit-full" class="ghost strong" type="button" title="Exit full screen (f)">Exit full screen</button>

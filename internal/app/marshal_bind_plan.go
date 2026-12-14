@@ -82,7 +82,8 @@ func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID str
 		if _, err := s.approvedAmendment(ctx, prior, p); err != nil {
 			return prior, err
 		}
-		if prior.AmendmentPendingResume && prior.PlanID == p.ID && prior.PlanVersion == p.Version {
+		if prior.AmendmentPendingResume && prior.PlanID == p.ID &&
+			(prior.PlanVersion == p.Version || prior.Pause.Code == marshal.CodePlanCheckFix) {
 			return s.finishApprovedAmendment(ctx, runID, prior, rev, p)
 		}
 	}

@@ -267,6 +267,8 @@ type TaskExecution struct {
 	// ManualAttemptID ties worker interruption to the exact owner request.
 	ManualAttemptID    string `json:"manual_attempt_id,omitempty"`
 	InterruptedAttempt int    `json:"interrupted_attempt,omitempty"`
+	// DependencyReturnCommit identifies the hand-in superseded by a rebuild.
+	DependencyReturnCommit string `json:"dependency_return_commit,omitempty"`
 }
 
 // NativeTurnBinding is the durable, redacted identity of an in-flight native

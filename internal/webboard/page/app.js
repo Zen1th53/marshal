@@ -298,6 +298,7 @@
       case "merged": add(t.note || "merged", "ok"); break;
       case "review": add(t.note === "merging" ? "accepted, merging" : "in review", "vio"); break;
       case "waiting": if (t.reviewWait) { add(t.reviewWait.description, "warn"); break; }
+        if (t.waiting && t.waiting.source === "hand-in review") { add(t.waiting.label, "warn"); break; }
         if (t.note === "does not compile · your call") { add(t.note, "bad"); break; }
         add(t.waiting ? manualWait(t.waiting, t.id) || pageTurn(t.waiting.label) : t.note ? t.note : "waiting", /stuck/.test(t.note || "") ? "bad" : ""); break;
       default: add(t.state || "–", /stuck/.test(t.note || "") ? "bad" : taskTone[t.state]);
@@ -365,7 +366,7 @@
     if (d && d.choices && d.choices.length) {
       // Every typed choice the card offers, each by its own id: a key
       // means only what its choice says.
-      return d.choices.map(function (c) { return { key: c.key, label: c.label, local: !!c.local, choice: c }; });
+      return d.choices.filter(function (c) { return c.id !== "architecture.accept-without-diagram"; }).map(function (c) { return { key: c.key, label: c.label, local: !!c.local, choice: c }; });
     }
     var out = [], choices = d && (d.kind === "ask" || d.kind === "guard");
     keys.forEach(function (k) {
@@ -475,11 +476,11 @@
       confirmStep = null;
       reportCardRefusal("stale-card", cardChanged);
     }
-    if (!changed("card", [cardID, !!f.act, d, p, pending, confirmStep, armedSafetyStop, !!editing])) return;
-    if ((!d && !p) || (asksOwner(f) && d && d.kind === "architecture")) { card.hidden = true; confirmStep = null; return; }
+    if (!changed("card", [cardID, !!f.act, d, p, pending, confirmStep, armedSafetyStop, !!editing, f.inbox.inspecting])) return;
+    if (!d && !p) { card.hidden = true; confirmStep = null; return; }
     card.hidden = false;
     var answerPending = d && d.answerPending;
-    card.querySelector(".lbl").textContent = answerPending ? "Marshal chat" : fromYouCard(d) ? "From you" : "Waiting for you";
+    card.querySelector(".lbl").textContent = answerPending ? "Marshal chat" : f.inbox.inspecting ? "Inbox decision" : "From you";
     card.className = "card" + (p && !d ? " paused" : "");
     clear($("card-nodes")); clear($("card-lines")); clear($("card-tasks"));
     var more = false;
@@ -586,6 +587,10 @@
       var label = safetyStop ? (confirmStop ? "Confirm stop at safety limit" : "Stop at safety limit") : b.label;
       var go = function () {
         if (b.section) { location.hash = "#" + b.section; return; }
+        if (b.choice && b.choice.id === "architecture.open" && ((f.review && !f.review.readOnly) || arvHanded)) {
+          location.hash = "#architecture";
+          return;
+        }
         if (b.choice && b.choice.id === "next.details") { location.hash = "#work"; return; }
         if (b.local) { location.hash = "#home"; openComposer(d && d.kind === "architecture" ? "run/architecture.comment" : d && d.kind === "plan" ? "run/plan.comment" : "run/chat.send"); feedback("wait", "Write what to change in \"Tell the Marshal\" and press Send."); return; }
         if (b.choice && b.choice.id === "requirements.edit") { editing = { line: "", text: "" }; sigs.card = ""; render(frame); return; }
@@ -618,20 +623,16 @@
     });
   }
 
-  function continueFinalCheck(f) {
-    return runPausedCard(f, "Rerun the final check");
-  }
-
   function runPausedCard(f, label) {
     if (!sameCardBinding(frame, cardBinding(f))) {
       reportCardRefusal("stale-card", cardChanged);
-      return;
+      return refresh();
     }
     var revision = f.paused.kind === "final_check" ? f.paused.binding : f.act.card;
-    return act({action: "decide", choice: "pause/continue", value: "", cardRevision: revision}, label).then(function (ok) {
-      if (ok && f.paused.kind === "new_plan" && !f.paused.amendedPlanReady) {
+    return act(Object.assign(cardBinding(f), {action: "decide", choice: "pause/continue", value: "", cardRevision: revision}), label).then(function (ok) {
+      if (ok && (f.paused.kind === "new_plan" || f.paused.kind === "plan_check_fix") && !f.paused.amendedPlanReady) {
         openComposer();
-        feedback("wait", "Write what to change in “Tell the Marshal” and press Send.");
+        feedback("wait", f.paused.kind === "plan_check_fix" ? "Describe the check correction in “Tell the Marshal” and press Send." : "Write what to change in “Tell the Marshal” and press Send.");
       }
       return ok;
     });
@@ -749,29 +750,26 @@
   function renderTop(f) {
     var t = f.top;
     setText("t-version", t.version);
+    setText("provider-home-notice", t.providerHomeNotice);
+    show("provider-home-notice", !!t.providerHomeNotice);
     var mode = t.chooseWorkMode ? "choose mode" : t.workMode ? cap(t.workMode) : "";
     setText("t-project", (t.project || "–") + (mode ? " · " + mode : ""));
     setText("t-run", t.run ? "· " + runLabel(t.run) : "");
     chip($("t-state"), t.state || "–", t.stateTone);
     document.title = titleRoute + " · " + (t.state ? t.state + " · " : "") + (t.project || "Marshal") + " · Marshal Board";
     var n = f.nowLine, pill = $("you-pill");
-    // A question the Marshal asked in chat is what the owner is asked for
-    // takes priority over an architecture card; the Board's From-you line says it.
     var asked = asksOwner(f);
-    var accept = !!n.architecturePending;
-    var architectureAction = accept || !!(f.decision && f.decision.kind === "architecture" && !asked);
-    var needs = !n.fromYouOK || !!f.decision || !!f.paused || accept;
-    var you = fromYouCard(f.decision) ? f.decision.title : n.fromYouOK && accept ? "Accept the architecture" :
-      pageTurn(n.fromYou === n.verificationNext ? "" : n.fromYou) || "nothing";
+    var needs = !n.fromYouOK;
+    var you = pageTurn(n.fromYou === n.verificationNext ? "" : n.fromYou) || "nothing";
     setText("you", you);
-    pill.className = "pill" + (needs || asked ? " act" : "");
+    pill.className = "pill" + (needs ? " act" : "");
     var rt = retryTask(f);
-    pill.setAttribute("href", fromYouCard(f.decision) ? "#home" : (n.fromYouOK || String(n.fromYou).indexOf("Accept the architecture") === 0) && accept ? "#architecture" : f.decision || f.paused || asked || n.chatPrompt ? "#home" : rt ? "#work/" + rt : "#home");
+    pill.setAttribute("href", n.fromYouArchitecture ? "#architecture" : needs || f.decision || f.paused ? "#home" : rt ? "#work/" + rt : "#home");
     pill.title = you;
     pill.setAttribute("aria-label", "From you: " + you + (needs || asked ? " (needs you)" : ""));
     // A dot (with words for a screen reader) where the owner must act.
     var dots = { home: !!(f.decision || f.paused || n.chatPrompt) || asked, work: !!rt,
-      architecture: architectureAction,
+      architecture: !!(n.architecturePending || n.fromYouArchitecture),
       team: f.ready.checks.some(function (c) { return c.mark !== "ok" && c.tag === "action"; }) };
     ["home", "work", "architecture", "team", "activity"].forEach(function (s) {
       $("n-" + s).querySelector(".dot").hidden = !dots[s];
@@ -785,9 +783,7 @@
   // the same facts the header's "From you" pill reads.
   function ownerWaitingWords(f) {
     var n = f.nowLine || {};
-    if (n.architecturePending) return "The run waits for your Accept of the architecture: open Architecture to review it.";
-    if (f.decision) return "The run waits for your choice: " + sentence(f.decision.title) + ".";
-    if (f.paused) return "The run waits for your choice on Home.";
+    if (f.decision && f.decision.kind === "provider-homes" && !f.inbox.inspecting) return "";
     if (asksOwner(f)) return "The Marshal asked you a question on Home.";
     if (n.fromYouOK === false && n.fromYou) return "The run waits for you: " + sentence(pageTurn(n.fromYou)).replace(/[.]+$/, "") + ".";
     return "";
@@ -803,6 +799,7 @@
     var n = f.nowLine;
     if (n.chatPrompt) return n.chatPrompt;
     if (n.chatStartup) return n.chatStartup;
+    if (f.decision && f.decision.kind === "provider-homes") return f.decision.title;
     if (f.decision) return "The Marshal is waiting on you: " + sentence(f.decision.title);
     if (n.stallWaiting) return sentence(n.stallWaiting);
     if (f.paused) return "The run waits for your choice." + (n.work ? " Work: " + sentence(n.work) : "");
@@ -1134,9 +1131,11 @@
   var eventKinds = {
     merge: ["Merged", "M5 12l4 4 10-10"],
     refused: ["Refused merge", "M12 3l10 18H2zM12 9v5M12 17v1"],
+    review_note: ["Review note", "M5 4h14v16H5zM8 9h8M8 13h8"],
     review_returned: ["Returned review", "M9 5l-5 5 5 5M4 10h11a5 5 0 0 1 0 10h-2"],
     lane_admission: ["Lane admission", "M12 3l10 18H2zM12 9v5M12 17v1"],
     review: ["Review", "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+    "chat-order": ["Chat order", "M4 6h16v10H9l-5 4zM8 10h8M8 13h4"],
     plan: ["Plan", "M4 6h16M4 12h16M4 18h10"],
     arch: ["Architecture", "M3 3h7v6H3zM14 3h7v6h-7zM8.5 15h7v6h-7zM6.5 9v3h11V9M12 12v3"],
     memory: ["Memory", "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"],
@@ -1161,7 +1160,7 @@
     li.appendChild(el("time", "", hm(e.at)));
     li.appendChild(kindChip(e.kind, e.tone));
     var raw = e.text || "";
-    var exact = e.kind === "refused" || e.kind === "review_returned" ||
+    var exact = e.kind === "refused" || e.kind === "review_returned" || e.kind === "review_note" || e.kind === "chat-order" ||
       (e.kind === "error" && raw.startsWith("Why the Marshal didn't start: "));
     var text = exact ? raw : plainText(raw);
     if (e.kind === "lane_admission" && e.detail) {
@@ -1169,6 +1168,10 @@
       detail.appendChild(el("summary", "", text));
       detail.appendChild(el("div", "admission-detail", e.detail));
       li.appendChild(detail);
+    } else if (e.kind === "chat-order" && text.indexOf("\n") !== -1) {
+      var report = el("div", "text");
+      text.split("\n").forEach(function (line) { report.appendChild(el("div", "", line)); });
+      li.appendChild(report);
     } else {
       li.appendChild(el("span", "text", text));
     }
@@ -1245,7 +1248,10 @@
     var manual = String(f.top.workMode || "").toLowerCase() === "manual";
     var next = manual ? "It is delivered to " + target + " when the run's last task is merged." :
       "Delivery to " + target + " waits for the run's final check.";
-    if (f.top.finalization === "delivery_ready") next = "The final check passed. Confirm delivery to " + target + " on Home.";
+    if (f.top.finalization === "delivery_ready") {
+      var refused = f.decision && String(f.decision.changedNote || "").startsWith("Deliver anyway");
+      next = (refused ? "The final check refused this result. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
+    }
     if (f.top.finalization === "delivering") next = "Delivery to " + target + " is in progress.";
     return "Merged work sits on this run's integration branch. " + next;
   }
@@ -1498,9 +1504,25 @@
     var rw = $("run-wait");
     rw.hidden = !f.waiting;
     rw.textContent = f.waiting ? "The run waits: " + waitText(f.waiting) : "";
-    if (changed("inbox", [ib.lines, ib.next])) {
+    if (changed("inbox", [ib.lines, ib.next, ib.open, ib.inspecting, cardBinding(f), pending])) {
       var ul = clear($("ib-lines"));
-      ib.lines.forEach(function (l) { ul.appendChild(el("li", "", l)); });
+      if (ib.inspecting) {
+        var back = el("li");
+        back.appendChild(button("linkbtn", "Back to From you", function () {
+          return act(Object.assign(cardBinding(f), {action: "decide", choice: "card/primary", value: ""}), "From you");
+        }));
+        ul.appendChild(back);
+      }
+      ib.lines.forEach(function (l, i) {
+        var li = el("li"), id = ib.open && ib.open[i];
+        if (id && f.act && f.act.tokens["choice:card/open/" + id]) {
+          li.appendChild(button("linkbtn", l, function () {
+            location.hash = "#home";
+            return act(Object.assign(cardBinding(f), {action: "decide", choice: "card/open", value: id}), l);
+          }));
+        } else li.textContent = l;
+        ul.appendChild(li);
+      });
       setText("ib-next", ib.next ? "Next ask: " + ib.next : "");
     }
     // Rows that left go first, so the rows that stay are not moved and
@@ -2134,6 +2156,43 @@
   // ---- Architecture review frame -----------------------------------------------
   var reviewAddress = /^http:\/\/127\.0\.0\.1:(\d{2,5})\/\?token=[0-9a-f]{64}$/;
   var arvKey = "", arvAsking = null, arvHanded = "", arvRetry = null;
+  var arvAccept = null, arvAcceptPending = false;
+
+  function arvRenderAccept() {
+    var button = $("ar-review-accept");
+    var status = $("ar-review-accept-status");
+    if (!button || !status) return;
+    var unblock = $("ar-review-unblock");
+    button.hidden = !arvAccept || arvAccept.accepted;
+    button.disabled = !arvAccept || arvAccept.blocked || arvAcceptPending;
+    button.textContent = arvAccept ? "Accept revision " + arvAccept.revision : "";
+    status.textContent = !arvAccept ? "" : arvAccept.accepted ? "Architecture accepted." :
+      arvAcceptPending ? "Accepting revision " + arvAccept.revision + "…" : arvAccept.reason;
+    unblock.hidden = button.hidden || !arvAccept.blocked || !arvAccept.fixLabel;
+    unblock.textContent = unblock.hidden ? "" : arvAccept.fixLabel;
+    unblock.onclick = function (event) {
+      var review = $("ar-review-frame");
+      if (!event.isTrusted || !review || unblock.hidden) return;
+      review.contentWindow.postMessage({
+        type: "marshal-board-review-unblock",
+        version: arvAccept.version,
+        digest: arvAccept.digest,
+        reason: arvAccept.reason
+      }, review.reviewOrigin);
+      review.focus();
+    };
+    button.onclick = function (event) {
+      var review = $("ar-review-frame");
+      if (!event.isTrusted || !review || button.disabled || button.hidden) return;
+      arvAcceptPending = true;
+      arvRenderAccept();
+      review.contentWindow.postMessage({
+        type: "marshal-board-review-accept",
+        version: arvAccept.version,
+        digest: arvAccept.digest
+      }, review.reviewOrigin);
+    };
+  }
 
   function validReviewAddress(url) {
     var match = typeof url === "string" && reviewAddress.exec(url);
@@ -2202,12 +2261,20 @@
 
   window.addEventListener("message", function (event) {
     var review = $("ar-review-frame"), data = event.data;
-    if (review && event.source === review.contentWindow && event.origin === review.reviewOrigin && data && data.type === "marshal-board-review-fullscreen") {
+    if (!review || event.source !== review.contentWindow || event.origin !== review.reviewOrigin || !data) return;
+    if (data.type === "marshal-board-review-accept-state") {
+      if (!Number.isSafeInteger(data.revision) || data.revision < 1 ||
+          !Number.isSafeInteger(data.version) || typeof data.digest !== "string" || typeof data.reason !== "string") return;
+      arvAccept = data.available ? data : null;
+      arvAcceptPending = data.pending === true;
+      arvRenderAccept();
+      return;
+    }
+    if (data.type === "marshal-board-review-fullscreen") {
       arvFull(data.on === true);
       return;
     }
-    if (!review || event.source !== review.contentWindow || event.origin !== review.reviewOrigin ||
-        !data || data.type !== "marshal-board-review-height" || !Number.isFinite(data.height)) return;
+    if (data.type !== "marshal-board-review-height" || !Number.isFinite(data.height)) return;
     var viewport = $("ar-review-viewport");
     if (data.height > 0) viewport.style.setProperty("--review-height", Math.max(300, Math.min(1100, data.height + 2)) + "px");
     else viewport.style.removeProperty("--review-height");
@@ -2265,11 +2332,18 @@
   function arvShow(url, note) {
     var viewport = $("ar-review-viewport");
     var old = $("ar-review-frame");
+    arvAccept = null;
+    arvAcceptPending = false;
+    arvRenderAccept();
     // The rules belong to the review that was shown: a new one lists its own.
     arvRules(null);
     if (!url) arvFull(false);
     if (old) old.remove();
     viewport.style?.removeProperty?.("--review-height");
+    show("ar-review-without", false);
+    show("ar-review-viewport", !!url);
+    show("ar-review-full", !!url);
+    show("ar-review-skip", !!url);
     show("ar-review-loading", !!url);
     if (url) {
       // A fresh frame gives each navigation its own load event.
@@ -2289,8 +2363,9 @@
     show("ar-review", !!url);
     awHelpSync();
     setText("ar-review-note", note || "");
-    // Give the review the whole window: bring its frame to the top of the page.
-    if (url && viewport.scrollIntoView) viewport.scrollIntoView({ block: "start" });
+    // Keep the Accept control and its status in view above the diagram.
+    var panel = $("ar-review");
+    if (url && panel.scrollIntoView) panel.scrollIntoView({ block: "start" });
   }
 
   function renderReview(f) {
@@ -2372,7 +2447,10 @@
       if (readyRevision) rev = readyRevision[1];
     }
     var showOpen = canOpen && !hasReview;
-    if (!changed("arch", [d, review, rev, progress, reviewReady, !!accepted, draft && [draft.target, draft.revision, draft.attemptId], pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
+    var failure = !hasReview && d && d.lines.find(function (line) { return line.label === "Review unavailable"; });
+    var fallback = failure && (d.choices || []).find(function (c) { return c.id === "architecture.accept-without-diagram"; });
+    var canFallback = !!(fallback && f.act && f.act.tokens["choice:" + fallback.id + "/"]);
+    if (!changed("arch", [d, review, rev, progress, reviewReady, !!accepted, draft && [draft.target, draft.revision, draft.attemptId], pendingReq, showOpen, canFallback, pending, f.screen, f.review, hasReview])) return;
     var dl = clear($("ar-facts"));
     kv(dl, "Revision", rev ? "revision " + rev : "—");
     var status = review && review.withdrawn && !d ? review.withdrawn :
@@ -2391,6 +2469,25 @@
     }
     kv(dl, "Open requests to the Marshal", String(pendingReq));
     var acts = clear($("ar-acts"));
+    if (!hasReview) {
+      show("ar-review", !!failure);
+      show("ar-review-loading", false);
+      show("ar-review-viewport", false);
+      show("ar-review-full", false);
+      show("ar-review-skip", false);
+      var accept = $("ar-review-accept");
+      accept.hidden = !failure;
+      accept.disabled = true;
+      accept.textContent = failure ? "Accept revision " + rev : "";
+      setText("ar-review-accept-status", failure ? failure.text : "");
+      var without = $("ar-review-without");
+      without.hidden = !fallback;
+      without.disabled = !canFallback || !!pending;
+      without.onclick = function (event) {
+        if (!event.isTrusted || without.disabled || without.hidden) return;
+        decide(fallback, null, fallback.label, f);
+      };
+    }
     if (showOpen) {
       acts.appendChild(button("primary", "Show the review here", function () { decide(openChoice, null, "Show the review here"); }));
     } else if (draft && !awHasAccepted && !hasReview) {
@@ -2399,7 +2496,7 @@
       });
       acts.appendChild(draftButton);
     }
-    setText("ar-note", hasReview || awHasAccepted || draft ? "" : reviewReady && !showOpen ? "Use Open architecture review to continue reviewing this revision." :
+    setText("ar-note", failure || hasReview || awHasAccepted || draft ? "" : reviewReady && !showOpen ? "Use Open architecture review to continue reviewing this revision." :
       d ? "The review opens in this section. Accept happens in it." :
       "When the Marshal proposes a revision, its review opens in this section.");
     if (changed("arch-open", showOpen)) awRevision();
@@ -3918,13 +4015,16 @@
     $("say-text").focus();
   }
   // Board controls sit above Home and Work, so they stay reachable with a
-  // card or a drawer open. A final-check Continue acts on the paused card.
+  // card or a drawer open. Continue uses the action on the current card.
   function renderRunControls(f) {
     var labels = {"run/stop": "Stop", "run/resume": "Continue", "run/close": "Approve delivery", "run/amend.deny": "Deny the amendment"};
     renderComposerScopes(f);
-    var safetyCard = f.paused && f.paused.kind === "safety";
+    var pauseAction = f.paused && f.paused.actions.find(function (k) { return k.key === "y" || k.key === "⏎"; });
+    var resumeChoice = f.decision && f.decision.choices.find(function (c) {
+      return c.id === "requirements.confirm" || (f.decision.resume && c.id === "from-you.decide" && c.value === "allow");
+    });
     var caps = runCapabilities(f).filter(function (c) {
-      return labels[c.op] && !(safetyCard && c.op === "run/resume");
+      return labels[c.op] && !(c.op === "run/resume" && (f.inbox.inspecting || f.paused && !pauseAction));
     }), box = $("run-controls");
     box.hidden = !caps.length || route.name !== "home" && route.name !== "work";
     // Home: inside the progress panel. Work has no such panel, so the same
@@ -3932,9 +4032,8 @@
     var host = $(route.name === "work" ? "work-run-slot" : "prog-head");
     if (host && box.parentNode !== host) host.appendChild(box);
     if (route.name === "home" && !box.hidden) $("home-progress").hidden = false;
-    var finalCheck = f.paused && f.paused.kind === "final_check";
     if (!changed("run-controls", [caps.map(function (c) { return [c.op, c.revision, c.attemptId]; }),
-      finalCheck && [f.paused.binding, pending, f.act && f.act.card]])) return;
+      pauseAction, resumeChoice, pending, f.act && f.act.card])) return;
     clear(box);
     popClosers = [];
     if (!caps.length) return;
@@ -3942,10 +4041,16 @@
       if (c.op === "run/stop" || c.op === "run/close" || c.op === "run/resume") {
         var style = c.op === "run/close" ? "primary" : "ghost";
         var b = el("button", style, labels[c.op]); b.type = "button";
-        if (c.op === "run/resume" && finalCheck) {
+        if (c.op === "run/resume" && (pauseAction || resumeChoice)) {
           b.disabled = pending || !f.act;
-          b.title = "Rerun the final check";
-          b.onclick = function () { return continueFinalCheck(f); };
+          b.title = cap((resumeChoice || pauseAction).label);
+          b.onclick = function () {
+            if (route.name !== "home") {
+              location.hash = "#home";
+              return;
+            }
+            return resumeChoice ? decide(resumeChoice, null, null, f) : runPausedCard(f, b.title);
+          };
         } else {
           b.onclick = function () { previewSetting(newWorkRequest(c, {}), b); };
         }
@@ -4595,11 +4700,10 @@
     if (pending) return Promise.resolve();
     if (!frame || !frame.act) { feedback("bad", "Not connected to the Board yet."); return Promise.resolve(); }
     var binding = cardBinding(frame);
-    if (body.card && !sameCardBinding(frame, body)) {
+    if (body.card && (body.choice === "pause/continue" ? binding.card !== body.card : !sameCardBinding(frame, body))) {
       confirmStep = null;
       reportCardRefusal("stale-card", cardChanged);
-      render(frame);
-      return Promise.resolve(false);
+      return refresh().then(function () { return false; });
     }
     var name = body.action === "say" ? "say" : body.action === "decide" ? "choice:" + body.choice + "/" + body.value : body.key;
     var tok = frame.act.tokens[name];
@@ -4663,7 +4767,7 @@
     if (text.length > max) { feedback("bad", "Too long: at most " + max + " characters."); return; }
     var sel = $("say-scope"), cap = sel && !sel.hidden && composerCapabilities(frame).find(function (c) { return c.op === sel.value; });
     var clearDraft = function () { if (box.value === draft) box.value = ""; };
-    var typedCommand = /^\/(goal|msg|say|handoff|marshal\s+(retry|build))(\s|$)/i.test(text);
+    var typedCommand = /^\/(goal|msg|say|handoff|marshal\s+(retry|build|stop\s+#?\d+))(\s|$)/i.test(text);
     if (cap && (cap.op !== "run/chat.send" || !typedCommand)) return previewSetting(newWorkRequest(cap, {text: text}), $("say-send"), clearDraft);
     return act({ action: "say", text: text }, "Send").then(function (ok) { if (ok) clearDraft(); });
   }
@@ -4997,7 +5101,17 @@
       $("main").focus();
     });
     // The pill leads to what waits: the card's main button on Home.
-    $("you-pill").addEventListener("click", function () {
+    $("you-pill").addEventListener("click", function (event) {
+      if ($("you-pill").getAttribute("href") === "#architecture") {
+        var decision = frame && frame.decision;
+        var choice = decision && decision.kind === "architecture" &&
+          (decision.choices || []).find(function (c) { return c.id === "architecture.open"; });
+        if (choice && (!frame.review || frame.review.readOnly) && !arvHanded) {
+          event.preventDefault();
+          decide(choice);
+        }
+        return;
+      }
       setTimeout(function () {
         var p = $("primary");
         if (!$("card").hidden && !p.hidden) p.focus();

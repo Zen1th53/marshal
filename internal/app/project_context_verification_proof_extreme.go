@@ -100,7 +100,7 @@ func (p *requiredCanonicalVerifierProof) bindArchitecture(r *Runtime, architectu
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.consumed || p.architecture != nil || p.capture.provider == architecture.capture.provider && p.capture.session == architecture.capture.session {
+	if !p.consumed || p.architecture != nil || p.reusedReviewSession(architecture) {
 		return projectcontext.Changed("project_context_verification_proof_extreme.go:104")
 	}
 	p.architecture = architecture
@@ -116,8 +116,31 @@ func (p *requiredCanonicalVerifierProof) recheckFenced(r *Runtime, source *requi
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.consumed || p.architecture != architecture || p.sourceObservation != source.observationID || !reflect.DeepEqual(session, p.session) || p.bundleDigest != envelope.Bundle.ManifestDigest || p.capture.preparation.head != source.head || p.capture.preparation.tree != source.tree || p.capture.preparation.runtime != r || !p.capture.consumed || p.capture.provider == architecture.capture.provider && p.capture.session == architecture.capture.session {
+	if !p.consumed || p.architecture != architecture || p.sourceObservation != source.observationID || !reflect.DeepEqual(session, p.session) || p.bundleDigest != envelope.Bundle.ManifestDigest || p.capture.preparation.head != source.head || p.capture.preparation.tree != source.tree || p.capture.preparation.runtime != r || !p.capture.consumed || p.reusedReviewSession(architecture) {
 		return projectcontext.Changed("project_context_verification_proof_extreme.go:120")
 	}
 	return nil
+}
+
+// No verification group may share a provider session with any independent
+// architecture group, even when another group supplied the durable verdict.
+func (p *requiredCanonicalVerifierProof) reusedReviewSession(a *requiredArchitectureCompletionProof) bool {
+	if p.capture.provider != a.capture.provider {
+		return false
+	}
+	if p.capture.session == a.capture.session {
+		return true
+	}
+	if p.target == nil || a.target == nil {
+		return false
+	}
+	if p.target.groupSessions[a.capture.session] || a.target.groupSessions[p.capture.session] {
+		return true
+	}
+	for session := range p.target.groupSessions {
+		if a.target.groupSessions[session] {
+			return true
+		}
+	}
+	return false
 }

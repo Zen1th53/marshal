@@ -51,8 +51,9 @@ func setMarshalReview(s *MarshalService, review marshal.Review) {
 }
 
 func setCrossReview(s *MarshalService, verdict marshal.Verdict, reasons ...string) {
-	s.CrossReview = func(_ context.Context, _ marshal.Task, h marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
-		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: verdict, Reasons: reasons, Reviewer: "cross-review:other", FreshSession: true, SessionID: "independent-review", EvidenceRefs: []string{"result:" + h.ResultCommit}}, "other", nil
+	s.CrossReview = func(_ context.Context, task marshal.Task, h marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
+		review := marshal.Review{ArchitectureVerdict: "conforms", Verdict: verdict, Reasons: reasons, Reviewer: "cross-review:other", FreshSession: true, SessionID: "independent-review", EvidenceRefs: []string{"result:" + h.ResultCommit}}
+		return reviewFixtureBlockers(review, task, h), "other", nil
 	}
 }
 

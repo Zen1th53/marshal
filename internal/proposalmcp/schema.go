@@ -54,7 +54,7 @@ const MaxOrderTextBytes = 24000
 // LiveProposalActions are the actions marshal_proposal_submit accepts. decide
 // answers an open chat question and exists only on the live channel; every
 // other action goes through the same parser as a proposal file.
-var LiveProposalActions = []string{"decide", "intake", "ask", "requirements", "hold", "release", "setting", "continue", "read", "memory", "accept", "return", "approve", "amend-approve", "amend-deny", "close", "resume", "deliver", "amend", "architecture", "retry", "reassign", "harness-verify", "goal", "approve-task", "order", "stage"}
+var LiveProposalActions = []string{"decide", "intake", "ask", "requirements", "hold", "release", "setting", "continue", "read", "memory", "accept", "return", "approve", "amend-approve", "amend-deny", "close", "resume", "deliver", "amend", "amend-checks", "architecture", "retry", "reassign", "harness-verify", "goal", "approve-task", "order", "stage"}
 
 // SettingKeys are the setting proposal keys.
 var SettingKeys = []string{"acceptance-mode", "control", "rework-limit"}
@@ -78,8 +78,7 @@ func ValidSettingProposal(key, value string) bool {
 	}
 }
 
-// proposalFields types every proposal key. Apart from allow and
-// fresh_session, every value is a JSON string.
+// proposalFields types every proposal key.
 var proposalFields = map[string]*node{
 	"action":        enum(LiveProposalActions...),
 	"id":            strMax(200),
@@ -98,6 +97,8 @@ var proposalFields = map[string]*node{
 	"model":         strMax(200),
 	"effort":        strMax(50),
 	"task_id":       strMax(200),
+	"notice_id":     strMax(300),
+	"commands":      strs(),
 	"target_worker": enum(providerspec.WorkerIDs()...),
 	"fresh_session": boolean(),
 	"criteria":      str(),
@@ -150,6 +151,7 @@ var actionKeys = map[string][]string{
 	"resume":         {},
 	"deliver":        {},
 	"amend":          {"reason"},
+	"amend-checks":   {"task_id", "notice_id", "commands"},
 	"architecture":   {"reason"},
 	"retry":          {"task_id", "fresh_session"},
 	"reassign":       {"task_id", "target_worker", "model?", "effort?"},

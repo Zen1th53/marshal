@@ -148,6 +148,13 @@ func (r *Runtime) observeRequiredMarshalIntegrationSource(ctx context.Context, s
 		if r.requiredIntegrationSources.byRun == nil {
 			r.requiredIntegrationSources.byRun = map[string]*requiredIntegrationSource{}
 		}
+		// A plan revision has a new execution root. Retire the old
+		// observation so this Marshal run still has exactly one live source.
+		for key, prior := range r.requiredIntegrationSources.byRun {
+			if prior.marshalRunID == marshalRunID && prior.rootRun.PlanVersion < current.PlanVersion {
+				delete(r.requiredIntegrationSources.byRun, key)
+			}
+		}
 		r.requiredIntegrationSources.byRun[current.RunID] = source
 		return nil
 	})

@@ -24,9 +24,8 @@ import (
 //
 // Authority: an action is the owner's because only the owner holds the
 // link, which goes to the footer only (never to Activity, the Marshal chat,
-// MCP or a file the Marshal reads). Nothing here accepts an architecture or
-// answers for the Marshal: the architecture's Accept stays in its own
-// review page, and a self-approval stays refused as in the terminal.
+// MCP or a file the Marshal reads). Only the owner can accept a revision,
+// including the signed choice on a failed architecture review.
 
 // webActWait is how long an action waits for the input loop, and
 // webCommandWait how long it then waits for a command the key started (the
@@ -76,6 +75,9 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) (result 
 		}
 		if result.Text == "" {
 			result.Text = "The Board refused this action."
+		}
+		if result.Status == "stale" {
+			w.refreshOwnerCardSoon()
 		}
 		// A terminal handler may already have published the same result.
 		if failure := w.boardCommandFailure(); failure.sequence != before && failure.text == result.Text {
@@ -217,7 +219,28 @@ func (w *Workspace) webActNow(a webboard.Action) (_ webboard.Result, started boo
 	case "say":
 		return w.webSay(a.Text), false, 0
 	case "decide":
-		openReview := editionExtreme && a.Choice == "architecture.open" && f.Decision != nil && f.Decision.Kind == decisionArchitecture
+		switch a.Choice {
+		case "card/primary":
+			w.setWebInboxDecision("")
+			return webboard.Result{Status: "done"}, false, 0
+		case "card/open":
+			for _, ref := range b.Inbox.Refs {
+				if ref == "" || webInboxID(ref) != a.Value {
+					continue
+				}
+				if key := w.inboxDecisionKey(ref); key != "" {
+					now := boardNow()
+					in := w.flowInputs()
+					if _, ok := w.v2DecisionFrom(now, in.panel, in.v.board.Inbox, in.v.gates, key, in.architectureBlocks()); ok {
+						w.setWebInboxDecision(key)
+						return webboard.Result{Status: "done"}, false, 0
+					}
+				}
+				break
+			}
+			return staleCard("This Inbox item changed. Review the current Board."), false, 0
+		}
+		openReview := editionExtreme && (a.Choice == "architecture.open" || a.Choice == acceptWithoutDiagramChoice) && f.Decision != nil && f.Decision.Kind == decisionArchitecture
 		fromYou := isFromYouChoice(a.Choice) && f.Decision != nil
 		if (f.Paused != nil && !openReview && !fromYou) || a.Choice == "card/dismiss" {
 			return w.webCardAction(f, a)
@@ -321,7 +344,7 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 		revision = f.Paused.Binding
 	}
 	if a.Revision != revision {
-		return staleCard("The card changed. Refresh the page and try again."), false, 0
+		return staleCard("The card changed. Review the current From you action."), false, 0
 	}
 	if a.Value != "" || a.Text != "" || a.Reason != "" {
 		return refused("This action does not take text."), false, 0
@@ -329,6 +352,9 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if a.Choice == "card/dismiss" {
 		if f.Decision == nil {
 			return refused("No decision is open."), false, 0
+		}
+		if f.Decision.Kind == decisionProviderHomes {
+			return w.keepProviderHomesFromWeb(f.Decision.Revision), false, 0
 		}
 		if w.inboxView.Confirming() {
 			w.inboxView.Cancel()
@@ -340,8 +366,9 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 			s.mu.Unlock()
 			w.memoryAnswer("Reply not sent.", false)
 			return webboard.Result{Status: "done", Text: "Reply not sent."}, false, 0
-		} else if d, ok := w.v2DecisionNow(boardNow()); ok {
+		} else if d, ok := w.v2WebDecisionNow(boardNow(), f.Inbox.Inspecting); ok {
 			w.dismissV2Card(d.key)
+			w.setWebInboxDecision("")
 		}
 		return webboard.Result{Status: "done", Text: "Decision set aside. It remains in the inbox."}, false, 0
 	}
@@ -397,7 +424,7 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if finalContinue && (z.cause != pauseFinalCheck || f.Paused.Binding != z.card.Binding) {
 		return staleCard("The final-check pause changed. Refresh the page."), false, 0
 	}
-	if a.Choice == "pause/continue" && f.Paused.Binding != z.card.Binding {
+	if a.Choice == "pause/continue" && (f.Paused.Binding != z.card.Binding || f.Paused.Revision != z.enter.binding) {
 		return staleCard("The paused card changed. Refresh the page."), false, 0
 	}
 	if a.Choice == "pause/continue" && z.enter.action == marshal.PauseUsePlan && !z.card.AmendedPlanReady {

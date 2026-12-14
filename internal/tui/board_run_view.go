@@ -388,7 +388,7 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	pl := b.Plan
 	var out []pageLine
 	if len(b.CommandWaits) > 0 {
-		out = append(out, v.section("QUEUED COMMANDS"))
+		out = append(out, v.section("SAVED COMMANDS"))
 		for _, line := range b.CommandWaits {
 			out = append(out, v.dimLine(line))
 		}
@@ -723,7 +723,7 @@ func (v boardVisual) uniOr(u, a string) string {
 
 // taskWaitText keeps the task's waiting reason in the owner's words.
 func taskWaitText(w vm.Waiting, now time.Time) string {
-	if w.Code == vm.WaitReviewProvider {
+	if w.Code == vm.WaitReviewProvider || w.Source == vm.SourceHandInReview {
 		return w.Label
 	}
 	if w.Code == vm.WaitOwner && w.Label != "" {
@@ -846,6 +846,12 @@ func eventKindWords(kind string) string {
 	if kind == app.TaskNoticeReviewReturned {
 		return "returned"
 	}
+	if kind == "review_note" {
+		return "review note"
+	}
+	if kind == "chat-order" {
+		return "order"
+	}
 	return kind
 }
 
@@ -871,7 +877,7 @@ func eventText(e vm.Event) string {
 // cut: a Manual attempt's rows, the Marshal's start notes, a draft refusal and
 // a drop's answer, whose last words say what happened to the owner's branch.
 func eventWraps(e vm.Event) bool {
-	return e.Kind == "manual" || e.Kind == "refused" || e.Kind == app.TaskNoticeReviewReturned || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix) ||
+	return e.Kind == "manual" || e.Kind == "chat-order" || e.Kind == "refused" || e.Kind == app.TaskNoticeReviewReturned || e.Kind == "review_note" || strings.Contains(e.Text, marshalStartActivityPrefix) || strings.HasPrefix(e.Text, draftRefusalPrefix) ||
 		strings.Contains(e.Text, " is dropped") || strings.Contains(e.Text, "your branch")
 }
 

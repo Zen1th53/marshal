@@ -74,6 +74,7 @@ func (r *Runtime) runGovernedCheck(ctx context.Context, parent, taskID, subject,
 		return record
 	}
 	record.ExitCode = result.ExitCode
+	record.Stderr = string(result.Stderr)
 	record.Output = string(result.Stdout) + string(result.Stderr)
 	return record
 }
@@ -90,7 +91,7 @@ func (r *Runtime) governedHandInCheck(ctx context.Context, req driver.Request, d
 func (r *Runtime) runCheckUnconfined(ctx context.Context, taskID, subject, dir, command string, cause error) marshal.CommandRecord {
 	result, runErr := worker.New(driver.DefaultCheckTimeout, time.Second, 64<<10).Run(ctx, adapter.Command{Path: "/bin/sh", Args: driver.ShellArgs(command), Dir: dir})
 	r.recordUnconfined(ctx, taskID, subject, cause)
-	record := marshal.CommandRecord{Command: command, ExitCode: result.ExitCode}
+	record := marshal.CommandRecord{Command: command, ExitCode: result.ExitCode, Stderr: string(result.Stderr)}
 	switch {
 	case result.TimedOut:
 		record.Cut = marshal.CheckCutTimedOut

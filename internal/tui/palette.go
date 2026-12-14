@@ -285,6 +285,9 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 	case KeyEnter:
 		if len(cp.filtered) > 0 && cp.selected >= 0 && cp.selected < len(cp.filtered) {
 			action := cp.filtered[cp.selected]
+			if action.ID == "run.resume" && k.Burst {
+				return nil, false
+			}
 			if !action.Disabled {
 				cp.Close()
 				return &action, true
@@ -421,6 +424,11 @@ func (cp *CommandPalette) filter() {
 func paletteMatch(a PaletteAction, raw, query string) int {
 	if query == "" {
 		return 0
+	}
+	// The Board's ^K architecture instruction names the browser review.
+	// Keep it ahead of the terminal Architecture view for this query.
+	if query == "architecture" && a.ID == "architecture.browse" && !a.Disabled {
+		return 3
 	}
 	if slices.Contains(strings.Fields(a.Shortcut), raw) || (a.CoreKey != "" && a.CoreKey == raw) {
 		return 3

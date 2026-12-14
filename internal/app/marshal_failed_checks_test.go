@@ -144,7 +144,7 @@ func TestFitWorkerBriefCompactsFailedCheckOutputLast(t *testing.T) {
 
 func TestReviewPromptIsAdversarialAndActionable(t *testing.T) {
 	prompt := (&MarshalCLI{}).marshalReviewPrompt(marshal.Task{PlanTaskID: "T1"}, marshal.HandIn{}, marshal.ControlFree)
-	for _, want := range []string{"Review this hand-in and return a JSON verdict.", "Look for defects", "file:line", "the criterion it breaks"} {
+	for _, want := range []string{"Review this hand-in and return a JSON verdict.", "Blockers are limited to a failed criterion", "file:line", "Report all other findings in Notes"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("review prompt lacks %q", want)
 		}

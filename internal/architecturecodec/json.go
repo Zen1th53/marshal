@@ -23,8 +23,10 @@ var identifier = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{24}$`)
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+const maxJSONBytes = 1_000_000
+
 func decodeJSON(raw []byte) (any, error) {
-	if len(raw) > 1_000_000 {
+	if len(raw) > maxJSONBytes {
 		return nil, errors.New("architecture JSON exceeds size limit")
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))

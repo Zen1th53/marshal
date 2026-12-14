@@ -32,6 +32,7 @@ const (
 	pauseStalled       = "stalled"
 	pauseStopped       = "stopped"
 	pauseNewPlan       = "new_plan"
+	pausePlanCheckFix  = "plan_check_fix"
 	pauseFinalCheck    = "final_check"
 	pauseHandIn        = "hand_in_not_recorded"
 	pauseLaneAdmission = "lane_admission"
@@ -52,9 +53,10 @@ type v2Pause struct {
 	// detail is the raw error d shows.
 	detail string
 	// target is the provider paused tasks move to, "" for none.
-	target   string
-	dropTask string
-	tasks    []marshal.Task
+	target        string
+	deliverAnyway bool
+	dropTask      string
+	tasks         []marshal.Task
 }
 
 func finalCheckPauseBinding(runID string, pause *marshal.Pause) string {
@@ -72,6 +74,8 @@ func pauseCause(pause *marshal.Pause) string {
 	}
 	text := strings.ToLower(pause.Detail + " " + pause.Reason)
 	switch {
+	case pause.Code == marshal.CodePlanCheckFix:
+		return pausePlanCheckFix
 	case pause.Code == marshal.CodeHandInNotRecorded:
 		return pauseHandIn
 	case pause.Code == marshal.CodeLaneAdmission:
@@ -119,6 +123,7 @@ var pauseTitles = map[string]string{
 	pauseStalled:       "run stalled",
 	pauseStopped:       "run stopped",
 	pauseNewPlan:       "needs a new plan",
+	pausePlanCheckFix:  "plan check fix",
 	pauseFinalCheck:    "final check needs attention",
 	pauseHandIn:        "work could not be recorded",
 	pauseLaneAdmission: "task could not start",
@@ -127,19 +132,27 @@ var pauseTitles = map[string]string{
 
 // v2PauseNow is the stop waiting for the owner's one choice now, or false.
 func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
-	p := w.marshalPanel()
+	p := w.workFlowPanel(w.GetUIState())
+	return w.v2PauseFrom(now, p, w.stopVisual(p))
+}
+
+func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (v2Pause, bool) {
 	if p == nil {
 		return v2Pause{}, false
 	}
-	stop, ok := w.stopVisual(p).stopNotice()
+	run := p.run
+	if run.State == marshal.Drafting && run.Pause != nil && run.Pause.Code == marshal.CodePlanCheckFix && p.amendedPlan.PlanID != "" {
+		// Process 04 can approve the draft before the paused run binds it.
+		v.board.Run.State = marshal.AwaitingUser
+	}
+	stop, ok := v.stopNotice()
 	if !ok {
 		return v2Pause{}, false
 	}
-	run := p.run
 	z := v2Pause{runID: p.RunID, dropTask: run.ReworkDropTask()}
 	z.enter = stop
 	switch {
-	case p.Board.Run.State == marshal.AwaitingUser:
+	case v.board.Run.State == marshal.AwaitingUser:
 		z.cause = pauseCause(run.Pause)
 		if run.Pause != nil {
 			z.noticeID = run.Pause.NoticeID
@@ -158,6 +171,8 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 				z.tasks = append(z.tasks, t)
 			}
 		}
+	case p.Board.Run.UserPaused:
+		z.cause = pauseStopped
 	case p.Stopped:
 		z.cause = pauseStopped
 		z.detail = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(p.Note), "stopped: "))
@@ -197,7 +212,7 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 		z.enter.commands = pauseCommands(marshal.PauseUsePlan, "")
 		z.enter.verb = "Resume with amended plan"
 	}
-	if stop.action == marshal.PauseUsePlan || z.enter.amendment.PlanID != "" {
+	if z.cause != pausePlanCheckFix && (stop.action == marshal.PauseUsePlan || z.enter.amendment.PlanID != "") {
 		z.cause = pauseNewPlan
 	}
 	c := vm.Paused{Kind: z.cause, Title: "Paused · " + pauseTitles[z.cause], Cause: stop.reason, Binding: p.RunID + "/" + z.noticeID}
@@ -232,6 +247,14 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 			if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 				z.enter.commands = []string{"/marshal check"}
 			}
+		}
+		if run.CanFixFinalCheck() {
+			c.Will = "In chat, say “" + marshal.FinalFixOrder + "” to add a Final check fix task. Press y to check the same result again."
+		}
+		if run.FinalCheckRefused() && !run.CanFixFinalCheck() && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+			z.deliverAnyway = true
+			z.enter.verb = "Deliver anyway"
+			c.Will = "Rerun integrated checks and ask you to confirm delivery despite the refusal."
 		}
 		if strings.HasPrefix(p.Note, resumeFailedPrefix) {
 			c.Cause += " " + firstLine(p.Note)
@@ -269,6 +292,16 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 		if len(z.tasks) > 0 {
 			z.enter = w.retryFresh(z, "start "+taskList(z.tasks)+" again in a fresh session, keeping its branch and commits, and resume the run")
 		}
+	case pausePlanCheckFix:
+		c.Cause = run.Pause.DisplayReason()
+		c.Will = "Send the review finding and the check-only amendment instructions to the planner."
+		if amendment := z.enter.amendment; amendment.PlanID != "" {
+			c.AmendedPlanReady = true
+			c.Binding += fmt.Sprintf("/%s/%d", amendment.PlanID, amendment.PlanVersion)
+			c.Will = "Resume with the approved check and re-check the kept hand-in."
+		} else {
+			z.enter.verb = "Tell the planner about this check"
+		}
 	case pauseNewPlan:
 		if amendment := z.enter.amendment; amendment.PlanID != "" {
 			c.Title = "Paused · amended plan ready"
@@ -283,7 +316,7 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 			c.Will += "\n" + strings.Join(wrapWords("The run asks: "+cleanBoard(next), 68), "\n")
 		}
 	}
-	if app.CanUseAmendedPlan(run) && z.cause != pauseNewPlan {
+	if app.CanUseAmendedPlan(run) && z.cause != pauseNewPlan && z.cause != pausePlanCheckFix {
 		c.Will = "No approved amended plan is ready. " + willText(z.enter)
 	}
 	if stop.retryDelivery {
@@ -321,6 +354,7 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 	z.card = c
 	z.enter.runID = z.runID
 	z.enter.binding = pausedRevision(z)
+	z.card.Revision = z.enter.binding
 	return z, true
 }
 
@@ -469,6 +503,10 @@ func (w *Workspace) pausedTask(p *MarshalPanel, t marshal.Task) vm.PausedTask {
 		title += " " + firstLine(t.Title)
 	}
 	row := vm.PausedTask{Title: title, Progress: taskProgress(p, t)}
+	if p.run.Pause != nil && p.run.Pause.Code == marshal.CodePlanCheckFix && t.State == marshal.HandedIn {
+		row.Progress, row.Kept = "handed in", "submitted commit"
+		return row
+	}
 	if p.run.Pause != nil && p.run.Pause.Code == marshal.CodeWallTime && t.State == marshal.Dispatched {
 		row.Progress = "hand-in pending"
 	}

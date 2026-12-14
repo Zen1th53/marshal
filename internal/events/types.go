@@ -99,6 +99,8 @@ const (
 	EventTypeMarshalTaskReturned            EventType = "marshal.task.returned"
 	EventTypeMarshalReviewAdvisedChanges    EventType = "marshal.review.advised_changes"
 	EventTypeMarshalTaskReassigned          EventType = "marshal.task.reassigned"
+	EventTypeMarshalPlanCheckFix            EventType = "marshal.plan.check_fix"
+	EventTypeMarshalPlanCheckRechecked      EventType = "marshal.plan.check_rechecked"
 	EventTypeMarshalPlanAmended             EventType = "marshal.plan.amended"
 	EventTypeMarshalEscalated               EventType = "marshal.escalated"
 	EventTypeMarshalTaskMerged              EventType = "marshal.task.merged"
@@ -149,7 +151,7 @@ var eventTypes = map[EventType]struct{}{
 	EventTypeMarshalTaskDispatched: {}, EventTypeMarshalUsageCharged: {}, EventTypeMarshalTaskHandedIn: {},
 	EventTypeMarshalTaskAccepted: {}, EventTypeMarshalTaskReturned: {},
 	EventTypeMarshalReviewAdvisedChanges: {},
-	EventTypeMarshalTaskReassigned:       {}, EventTypeMarshalPlanAmended: {},
+	EventTypeMarshalTaskReassigned:       {}, EventTypeMarshalPlanAmended: {}, EventTypeMarshalPlanCheckFix: {}, EventTypeMarshalPlanCheckRechecked: {},
 	EventTypeMarshalEscalated: {}, EventTypeMarshalTaskMerged: {}, EventTypeMarshalTaskCancelled: {}, EventTypeMarshalRunClosed: {}, EventTypeMarshalCloseFencePassed: {}, EventTypeMarshalVerifierRecorded: {},
 	EventTypeMarshalArchitectureNAAccepted: {},
 	EventTypeMarshalEvidenceReceipt:        {}, EventTypeMarshalEvidenceValidated: {},

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"sync"
+	"time"
 )
 
 // workerLifecycle serializes admission with shutdown so Add cannot race Wait.
@@ -106,7 +107,8 @@ func (w *Workspace) startMarshalBackground(ctx context.Context, fn func(context.
 }
 
 // Close cancels and joins workspace work before the caller closes its runtime
-// or store. Native tmux sessions remain open; only their local observers stop.
+// or store. It stops the local Marshal chat. Native worker sessions retain
+// their existing lifecycle.
 // Close is safe to call repeatedly. A closed workspace cannot start new work.
 func (w *Workspace) Close() {
 	w.closeQuitAsk()
@@ -125,7 +127,23 @@ func (w *Workspace) Close() {
 	w.cancelCommand()
 	w.cancelGovernedDispatches()
 	w.workers.wg.Wait()
+	if err := w.stopWorkspaceTmuxChat(); err != nil {
+		w.logTUIError("stop Marshal chat", err)
+	}
 	// Every Board-updating worker has stopped and joined, so this is the final
 	// snapshot; the caller closes the runtime and store only after Close.
 	w.saveBoardSeen()
+}
+
+// stopWorkspaceTmuxChat is shared by confirmed quit and terminal shutdown.
+func (w *Workspace) stopWorkspaceTmuxChat() error {
+	w.tmuxMu.Lock()
+	localPane := w.tmuxActiveWins["marshal-chat"] != nil
+	w.tmuxMu.Unlock()
+	if w.executionHost != nil || !localPane {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return w.stopTmuxChat(ctx)
 }

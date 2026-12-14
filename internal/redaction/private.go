@@ -17,6 +17,10 @@ var (
 	privateEmail   = regexp.MustCompile(`[\pL\pN._%+-]+@[\pL\pN-]+(?:\.[\pL\pN-]+)*\.\pL{2,}`)
 )
 
+// MaskEmails removes email addresses from owner-facing values whose other
+// text must stay visible.
+func MaskEmails(text string) string { return privateEmail.ReplaceAllString(text, "<email>") }
+
 const flagMarker = "[redacted]"
 
 // Private masks personal values in worker-originated text: values of
@@ -131,7 +135,7 @@ func maskBlock(block string) string {
 	}
 	block = privateHomeEsc.ReplaceAllStringFunc(block, homeRepl)
 	block = privateHome.ReplaceAllStringFunc(block, homeRepl)
-	block = privateEmail.ReplaceAllString(block, "<email>")
+	block = MaskEmails(block)
 	return block
 }
 
