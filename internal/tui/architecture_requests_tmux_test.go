@@ -30,6 +30,12 @@ func TestUnansweredArchitectureRequestAtTmuxPrompt(t *testing.T) {
 		if strings.Count(out, "got:") != 1 || !strings.Contains(out, "got:What does this do?") || !strings.Contains(out, "fixture-request with marshal_architecture_request_answer") {
 			t.Fatalf("expected the owner's request once in the chat:\n%s", out)
 		}
+		// Issue #559: the Manual pane shows which parts and connections are meant.
+		for _, want := range []string{"Comment from the architecture page about: Adapter contract, Rule catalog, adapter reads catalog"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("the Manual chat pane lacks the selection %q:\n%s", want, out)
+			}
+		}
 	})
 }
 
@@ -43,7 +49,8 @@ func unansweredArchitectureRequestAtTmuxPrompt(t *testing.T, mode marshal.WorkMo
 	pane := fakeChatPane(t, w)
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
-	_, err := w.forwardArchitectureRequest(ctx, app.ArchitectureRequest{ID: "fixture-request", Type: "comment", Revision: "1", Text: "What does this do?"})
+	_, err := w.forwardArchitectureRequest(ctx, app.ArchitectureRequest{ID: "fixture-request", Type: "comment", Revision: "1", Text: "What does this do?",
+		About: []string{"Adapter contract", "Rule catalog", "adapter reads catalog"}})
 	if !errors.Is(err, errArchitectureRequestUnanswered) || ctx.Err() != nil {
 		t.Fatalf("review request did not finish unanswered: %v", err)
 	}

@@ -56,6 +56,20 @@ func (w *Workspace) setChatFailure(reason string) {
 	w.RecordActivity(reason + " Press Enter on the Board or run /marshal chat to retry.")
 }
 
+// marshalChatEndedLine is the Board's one line for a Marshal chat whose
+// provider exited on its own (exit 0, "Pane is dead (status 0)"), with the
+// command that starts it again.
+const marshalChatEndedLine = "The Marshal chat ended: type /marshal chat on the Board to start it again."
+
+// setChatEnded marks the Marshal chat as ended, so the Board says so instead
+// of offering a chat that no longer exists. Activity already has its line.
+func (w *Workspace) setChatEnded() {
+	w.chatBinding.mu.Lock()
+	w.chatBinding.failure = marshalChatEndedLine
+	w.chatBinding.mu.Unlock()
+	w.requestRepaint()
+}
+
 func (w *Workspace) clearChatFailure() {
 	w.chatBinding.mu.Lock()
 	w.chatBinding.failure = ""

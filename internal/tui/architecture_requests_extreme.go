@@ -21,9 +21,24 @@ func (w *Workspace) answerArchitectureRequestMCP(l *proposalMCPLease, raw json.R
 		Status    string   `json:"status"`
 		Reply     string   `json:"reply"`
 		Questions []string `json:"questions,omitempty"`
+		// Components and Connections are the revised selected objects of a
+		// proposed change on a page not built from a project contract.
+		Components  []json.RawMessage `json:"components,omitempty"`
+		Connections []json.RawMessage `json:"connections,omitempty"`
 	}
 	if err := proposalmcp.DecodeStrict(raw, &args); err != nil {
 		return nil, err
+	}
+	if args.Status != "proposed_change" && len(args.Components)+len(args.Connections) > 0 {
+		return nil, errors.New("components and connections belong only to status proposed_change")
+	}
+	for _, list := range [][]json.RawMessage{args.Components, args.Connections} {
+		for _, item := range list {
+			var object map[string]json.RawMessage
+			if json.Unmarshal(item, &object) != nil || object == nil {
+				return nil, errors.New("each revised component or connection must be a JSON object with its id")
+			}
+		}
 	}
 	if !validProposalID(args.RequestID) {
 		return nil, errors.New("request_id must be the id from the inbox entry")
@@ -55,7 +70,8 @@ func (w *Workspace) answerArchitectureRequestMCP(l *proposalMCPLease, raw json.R
 	if session == "" {
 		session = l.id
 	}
-	answer := app.ArchitectureAnswer{Status: args.Status, Reply: args.Reply, Questions: args.Questions, Provider: l.provider, Session: session}
+	answer := app.ArchitectureAnswer{Status: args.Status, Reply: args.Reply, Questions: args.Questions, Provider: l.provider, Session: session,
+		Components: args.Components, Connections: args.Connections}
 	if !w.architectureRequests.deliver(args.RequestID, answer) {
 		return nil, errors.New("no architecture request with this id is waiting; it was answered, withdrawn or timed out")
 	}

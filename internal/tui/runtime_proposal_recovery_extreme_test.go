@@ -76,6 +76,8 @@ func TestMarshalWebCopyOpensArchitectureWhileAcceptPending(t *testing.T) {
 	w.gates.mu.Lock()
 	w.gates.contract = &gateContract{ID: "calc-project", Revision: 2, Digest: "sha256:draft"}
 	w.gates.mu.Unlock()
+	// The Accept is pending only while that revision's review is up (P70).
+	openReviewForTest(t, w, "sha256:draft")
 	if _, err := w.cmd.Handle(t.Context(), "/marshal web copy"); err != nil {
 		t.Fatal(err)
 	}

@@ -128,6 +128,13 @@ func (w *Workspace) flowInputs() flowIn {
 	v.guard, _, _, _ = w.guardPaint()
 	in.v = v
 	in.archPending = w.architectureAcceptPending()
+	if !in.archPending {
+		// The revision waits for the owner (the same rule the Accept keeps)
+		// but its review is not up: From you says why and which key opens it.
+		if pending, waits := w.pendingRevisionWaiting(); waits {
+			in.archReviewFailed = w.pendingReviewWait(pending, in.now)
+		}
+	}
 	in.memoryAwaiting = w.memoryAwaitingNow(in.now)
 	in.planning = w.planningNow(!in.hasRun, state.Goal)
 	if goal, ok := w.activeGoalNow(!in.hasRun, state.Goal); ok {
@@ -162,6 +169,10 @@ func (w *Workspace) flowInputs() flowIn {
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageTasks, Now: "planning the tasks"}}
 			case snap.Status.OwnerAccepted:
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "applying the architecture you accepted", Applying: true}}
+			case snap.Status.Exists && !snap.Status.Accepted && !snap.Status.Withdrawn && in.archReviewFailed != "":
+				// A saved review survives a restart; its review server does
+				// not. Nothing is "ready to accept" until it is up again.
+				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "the architecture review is not open; press a to open it", OwnerTurn: true}}
 			case snap.Status.Exists && !snap.Status.Accepted && !snap.Status.Withdrawn:
 				in.archReviewReady = true
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "the architecture is ready for you to accept", OwnerTurn: true}}

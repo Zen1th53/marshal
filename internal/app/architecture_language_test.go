@@ -17,7 +17,7 @@ func TestArchitectureModelErrorTellsOwnerHowToProceed(t *testing.T) {
 		projectcontext.ErrChanged:       "Review the current project architecture",
 		projectcontext.ErrMissing:       "Review the current project architecture",
 		projectcontext.ErrInvalid:       "Review the current project architecture",
-		projectcontext.ErrBudget:        "oversized entries",
+		projectcontext.ErrBudget:        "too large to send",
 		exec.ErrNotFound:                "choose an installed provider",
 	} {
 		err := architectureModelError(cause)

@@ -7,6 +7,10 @@ import (
 	"path/filepath"
 )
 
+// MaxRequestCharacters is the longest request text the page sends, counted in
+// characters (Unicode code points), as the page's live count shows it.
+const MaxRequestCharacters = 5000
+
 // ErrNotAnswered reports that the chat did not send an answer to the review.
 var ErrNotAnswered = errors.New("The Marshal did not answer this request.")
 
@@ -85,7 +89,7 @@ func (r *Review) RequestControl() RequestControl {
 	}
 	control.Withdraw = openFeedback(entry)
 	control.Retry = r.config.Feedback != nil && canRetry(entry)
-	control.Reopens = r.state["approved"] == true && entry["derived"] == nil
+	control.Reopens = r.state["approved"] == true && entry["derived"] == nil && entry["request_type"] != "comment"
 	return control
 }
 

@@ -22,7 +22,8 @@ import (
 func (w *Workspace) architectureReviewHooks() app.ArchitectureReviewHooks {
 	return app.ArchitectureReviewHooks{
 		BeforeAccept: w.beforeBrowserAccept(), AcceptBlocked: w.browserAcceptBlocked(), AcceptedFrom: w.browserAcceptedFrom,
-		Forward: w.forwardArchitectureRequest, KnownSecrets: func() []string { return w.GetUIState().KnownSecrets },
+		Forward: w.forwardArchitectureRequest, Exchanged: w.architectureExchanged, ChatAnswersDrafts: editionExtreme,
+		KnownSecrets:  func() []string { return w.GetUIState().KnownSecrets },
 		BuilderLimits: w.architectureBuilderLimits, Changed: w.architectureReviewChanged,
 		FrameAncestors: w.webBoardOrigins,
 	}

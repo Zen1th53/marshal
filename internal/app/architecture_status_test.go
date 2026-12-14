@@ -96,6 +96,31 @@ func TestArchitectureReviewStatusStates(t *testing.T) {
 		}
 	})
 
+	// Issue #559: a comment on the accepted architecture leaves it accepted,
+	// and the Board counts the comment until the Marshal answers it.
+	t.Run("accepted with a comment", func(t *testing.T) {
+		runtime := browserContextRuntime(t)
+		statePath := browserContextState(t, runtime, true)
+		data, err := os.ReadFile(statePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var state map[string]any
+		_ = json.Unmarshal(data, &state)
+		state["comments"] = []any{map[string]any{"id": "req-comment", "request_type": "comment", "status": "running", "resolved": false}}
+		out, _ := json.Marshal(state)
+		if err := os.WriteFile(statePath, out, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		status, err := runtime.ArchitectureReviewStatus(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !status.Accepted || !status.Answering || status.Requests != 1 {
+			t.Fatalf("accepted with a comment: %+v", status)
+		}
+	})
+
 	t.Run("open request", func(t *testing.T) {
 		runtime := browserContextRuntime(t)
 		statePath := browserContextState(t, runtime, false)
