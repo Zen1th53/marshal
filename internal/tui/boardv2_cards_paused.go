@@ -260,6 +260,10 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 			c.Cause += " " + firstLine(p.Note)
 		}
 	case pauseLaneAdmission:
+		if stop.action == marshal.PauseRetryTask && run.Pause.TaskID != "" {
+			z.enter.commands = []string{"/marshal retry " + run.Pause.TaskID + " fresh-session", "continue"}
+			z.enter.verb = "retry " + cleanBoard(run.Pause.TaskID) + " in a fresh session"
+		}
 		if z.detail != "" {
 			c.Cause += "\n" + z.detail
 		}
@@ -310,14 +314,11 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 			c.Binding += fmt.Sprintf("/%s/%d", amendment.PlanID, amendment.PlanVersion)
 			break
 		}
-		c.Will = "No approved amended plan is ready. You can tell the Marshal what to change."
+		c.Will = "Open chat to request a plan change. Approve the amended plan to resume."
 		if next := strings.TrimSpace(stop.next); next != "" && !strings.HasPrefix(next, "Press y and confirm with Enter") {
 			// The run's own words, wrapped to the card's left column.
 			c.Will += "\n" + strings.Join(wrapWords("The run asks: "+cleanBoard(next), 68), "\n")
 		}
-	}
-	if app.CanUseAmendedPlan(run) && z.cause != pauseNewPlan && z.cause != pausePlanCheckFix {
-		c.Will = "No approved amended plan is ready. " + willText(z.enter)
 	}
 	if stop.retryDelivery {
 		c.Will = stop.next

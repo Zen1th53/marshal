@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -31,9 +32,14 @@ import (
 // task again in its next lane. The run completes with no pause and no rework
 // counted.
 func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+
 	fixture, _ := marshalFixture(t, 1)
 	runtime := requiredProcess05TestRuntime(t, fixture)
+	if err := os.WriteFile(filepath.Join(fixture.Repository, ".git", "info", "exclude"), []byte("/"+statepath.DirName+"/\n/CAPABILITIES.yaml\n/PACK-VERSION.yaml\n/RUNTIME-VERSION.yaml\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	ctx = requiredTestOwnerContext(t, runtime, ctx)
 	projectRecord, err := runtime.Store().Project(ctx)
 	if err != nil {
@@ -84,14 +90,42 @@ func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Value.ReviewPolicy.FinalProvider = "claude"
+	if _, err = s.Store.SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
+		t.Fatal(err)
+	}
+	s.WorkerModels = fakeWorkerModels
 	s.GateState = fixture.GateState
 	s.ModelProvider = "review-test"
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
 	s.GovernedCheck = fixtureCheckRunner
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
+	s.InstalledVersion = installedCLIVersion
 	s.RecordActivity = func(line string) { activityMu.Lock(); activity = append(activity, line); activityMu.Unlock() }
-	if err = s.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: "codex", InstalledVersion: "1.0", ProbeEvidenceID: "fixture-probe", ProbedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
+	// Keep the builder and the independent host verifier on the fixture
+	// CLIs, with the same model and sign-in checks as a real restart.
+	runtime.providerChecks = &providerChecks{active: map[string]providerCheckKey{}, checks: map[providerCheckKey]*providerCheck{}}
+	for _, provider := range []string{"codex", "claude"} {
+		key := providerCheckKey{provider: provider}
+		runtime.providerChecks.active[provider] = key
+		auth := ProviderAuthObservation{Provider: provider, Status: AuthStatusSignedIn, ObservedAt: time.Now()}
+		runtime.providerChecks.checks[key] = &providerCheck{snapshot: ProviderCheck{Auth: auth}}
+		catalog, err := fakeWorkerModels(ctx, provider)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile := model.HarnessProfile{Harness: marshalHarnessName(provider), InstalledVersion: installedCLIVersion(ctx, provider),
+			MarshalVersion: buildversion.Version, ExpiresAt: time.Now().Add(time.Hour), DefaultModel: catalog.Models[0].ID,
+			ProbeEvidenceID: "fixture-probe", ProbedAt: time.Now().UTC()}
+		for _, m := range catalog.Models {
+			profile.SupportedModels = append(profile.SupportedModels, m.ID)
+		}
+		if err := s.Store.SaveHarnessProfile(ctx, profile); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s.GovernedDrivers = map[string]driver.Driver{"codex": driver.Governed{Provider: "codex", Run: runtime.marshalProcess05Run(s)}}
 	s.CrossReview = func(_ context.Context, task marshal.Task, _ marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
@@ -160,9 +194,17 @@ func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) 
 	}
 
 	brief := func(marshal.Task, BriefContext) string { return "do the approved task" }
+	observe := func(marshal.Run) {
+		if card, confirmed := runtime.OwnerDeliveryStatus(id); card.RunID == id && !confirmed {
+			if err := runtime.ConfirmOwnerDelivery(ctx, card, "test owner confirms delivery"); err != nil {
+				t.Error(err)
+				cancel()
+			}
+		}
+	}
 	var finished marshal.Run
 	for range 20 {
-		finished, err = s.Execute(ctx, id, brief, nil)
+		finished, err = s.Execute(ctx, id, brief, observe)
 		if err != nil || finished.State != marshal.AwaitingUser || finished.Pause == nil || finished.Pause.Code != marshal.CodeApprovalWait {
 			break
 		}
@@ -184,7 +226,7 @@ func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) 
 	if err != nil {
 		t.Fatalf("the run failed after the restart: %v (pause %+v)", err, finished.Pause)
 	}
-	if finished.State != marshal.Verifying || finished.Pause != nil {
+	if finished.State != marshal.Closed || finished.Pause != nil {
 		t.Fatalf("the run did not pass verification: %s %+v", finished.State, finished.Pause)
 	}
 	for _, task := range finished.Tasks {

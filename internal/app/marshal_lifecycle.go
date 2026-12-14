@@ -108,7 +108,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	ownerRebuild := rebuildBy != ""
 	interruptedRetry := run.Tasks[i].InterruptedRetry != 0
 	automaticRetry := interruptedRetry || isExtremeBuild && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual &&
-		(run.Tasks[i].State == marshal.Returned || run.Tasks[i].State == marshal.Reassigned)
+		(run.Tasks[i].State == marshal.Returned && run.Tasks[i].WaitForTask == "" || run.Tasks[i].State == marshal.Reassigned)
 	if automaticRetry {
 		if err := s.checkFreshRetry(ctx, runID, run, rev, i); err != nil {
 			return MarshalDispatch{}, err
@@ -205,14 +205,17 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			chosen.Fixed = marshal.HandedIn
 		}
 	} else if roleDispatch {
- // Stage a possible switch, then require the full gate on the checked
- // provider before persisting any reassignment or opening a lane.
- providerAdmission,err=s.prepareProviderDispatch(ctx,runID,&run,i,brief)
- if err==nil && providerAdmission.commit!=nil{
- if err=s.executionAdmission(ctx,runID,taskID,run);err==nil{rev,err=providerAdmission.commit(rev)}
- }
- } else {
- rev, providerAdmission, err = s.admitProviderDispatch(ctx, runID, &run, rev, i, brief)
+		// Stage a possible switch, then require the full gate on the checked
+		// provider before persisting any reassignment or opening a lane.
+		providerAdmission, err = s.prepareProviderDispatch(ctx, runID, &run, i, brief)
+		if err == nil && providerAdmission.commit != nil {
+			admissionCtx := context.WithValue(ctx, stagedBuilderKey{}, run.Tasks[i].Worker)
+			if err = s.executionAdmission(admissionCtx, runID, taskID, run); err == nil {
+				rev, err = providerAdmission.commit(rev)
+			}
+		}
+	} else {
+		rev, providerAdmission, err = s.admitProviderDispatch(ctx, runID, &run, rev, i, brief)
 	}
 	if errors.Is(err, errSafetyProviderLimit) {
 		current, revision, loadErr := s.load(ctx, runID)
@@ -338,9 +341,15 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if len(pin.MergedDependencyHeads) > 0 {
 		buildHead = pin.AdmittedBaseCommit
 	}
-	rebuildWorkspace := pin.RebuildWorkspace
+	// A sibling can merge while an interrupted lane waits to restart.
+	// Keep its unsubmitted worktree intact and open a new branch on the
+	// admitted head. Never continue the old checkout under a new base.
+	movedLane := interruptedRetry && reworkInTaskLane(run, *t) && t.BaseCommit != pin.AdmittedBaseCommit &&
+		t.ResultCommit == "" && t.FailedAttemptCommit == "" && t.RebuildSeed == nil && t.QuarantinedRef == ""
+	rebuildWorkspace := pin.RebuildWorkspace || movedLane
+	pin.RebuildWorkspace = rebuildWorkspace
 	var replay *worktree.Replay
-	if rebuildWorkspace {
+	if rebuildWorkspace && !movedLane {
 		replay, err = s.manualRebuildReplay(ctx, runID, *t, pin.AdmittedBaseCommit)
 		if err != nil {
 			return MarshalDispatch{}, err
@@ -532,7 +541,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	wt := worktree.New(s.Repository, s.Worktrees)
 	request := model.WorktreeRequest{TaskID: taskArtifactID(runID, next.Tasks[i]), Branch: next.Tasks[i].Branch, BaseCommit: t.BaseCommit}
 	var tree model.Worktree
-	_, governedDriver := d.(driver.Governed)
+	// Terminal and host transports wrap the governed driver. Its mode
+	// still identifies the separate checkout that owns the replay.
+	governedDriver := d.Mode() == marshal.Governed
 	if rebuildWorkspace {
 		tree, err = wt.Prepare(ctx, request)
 		if err == nil && replay != nil {
@@ -1559,12 +1570,12 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 		return "", errReviewHeadMoved
 	}
 	proposal.IntegrationHead, proposal.ReviewedCommit = source.Head, source.Commit
-	scopeReview(&proposal, reviewTask, h, source.Requirements)
+	scopeRunReview(run, &proposal, reviewTask, h, source)
 	if crossReviewRequired && crossErr == nil {
 		if crossReview.Verdict != marshal.VerdictAccept && crossReview.Verdict != marshal.VerdictReturn && crossReview.Verdict != marshal.VerdictReassign && crossReview.Verdict != marshal.VerdictEscalate {
 			return "", errors.New("invalid independent model review verdict")
 		}
-		scopeReview(&crossReview, reviewTask, h, source.Requirements)
+		scopeRunReview(run, &crossReview, reviewTask, h, source)
 	}
 	dependency, dependencyPath := s.reviewDependency(ctx, run, *t, h, source, proposal, crossReview, crossReviewRequired)
 	marshalReasons := append([]string(nil), proposal.Reasons...)
@@ -4075,6 +4086,9 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 			if err := s.requireSafetyOwner(ctx); err != nil {
 				return run, err
 			}
+			// A retry-limit stop can interrupt reconciliation itself. Resume
+			// that path with the owner's credit, preserving lane numbering.
+			recoverLostSession = run.Pause.Code == marshal.CodeRetriesUsed && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual
 			continueSafetyRun(&run)
 		} else {
 			run.State, run.Pause = run.Pause.ResumeState, nil
@@ -4144,7 +4158,12 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 				}
 				if !retried {
 					if err := s.checkFreshRetry(ctx, runID, run, rev, i); err != nil {
-						return run, err
+						// Publish the saved pause, not the pre-recovery dispatch.
+						after, _, loadErr := s.load(ctx, runID)
+						if loadErr != nil {
+							return run, errors.Join(err, loadErr)
+						}
+						return after, err
 					}
 					return run, model.ErrConflict
 				}

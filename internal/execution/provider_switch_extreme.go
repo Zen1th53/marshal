@@ -86,6 +86,12 @@ func (e *Engine) rebindTaskLaneProviderSwitch(ctx context.Context, parentID stri
 		if err != nil {
 			return nil, err
 		}
+		// A model change may be the first operation after restart. Report
+		// the same orphan refusal as opening this attempt would, so the
+		// lifecycle owner reconciles it before retrying the switch.
+		if _, active := e.activeRuns[current]; !active && orphanTaskLane(lane, taskID) {
+			return nil, fmt.Errorf("%w: orphan task lane requires explicit reconciliation", ErrRunBlocked)
+		}
 		if _, active := e.activeRuns[current]; active || lane.State == RunRunning || lane.State == RunNeedsApproval || lane.State == RunCancelling {
 			return nil, fmt.Errorf("%w: the task's current attempt is %s", ErrRunBlocked, lane.State)
 		}

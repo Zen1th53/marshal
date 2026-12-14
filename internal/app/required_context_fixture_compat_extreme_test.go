@@ -175,7 +175,10 @@ func installRequiredHostVerifierFixture(t *testing.T) {
 	script := "#!" + python + `
 import json,sys,uuid
 if '--version' in sys.argv: print('1.0.0');sys.exit(0)
-if '--help' in sys.argv: print('owned-host-fixture --output-format --json-schema --permission-mode --restricted --sandbox');sys.exit(0)
+if '--help' in sys.argv:
+ print('owned-host-fixture --output-format --json-schema --permission-mode --restricted --sandbox')
+ print("  --model <model>  Use an alias (e.g. 'opus' or 'sonnet')")
+ sys.exit(0)
 prompt=sys.argv[sys.argv.index('-p')+1]
 if 'Exact runtime input: ' in prompt:
  data,_=json.JSONDecoder().raw_decode(prompt.split('Exact runtime input: ',1)[1])

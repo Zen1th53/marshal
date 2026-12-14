@@ -77,3 +77,36 @@ func (d *safetyTestDriver) Cancel(*driver.Handle) error {
 	d.cancelled.Add(1)
 	return nil
 }
+
+func TestRecoveryPublishesFreshRetryPause(t *testing.T) {
+	ctx := t.Context()
+	s, _ := marshalFixture(t, 1)
+	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(ctx, "run"); err != nil {
+		t.Fatal(err)
+	}
+	run, rev, err := s.load(ctx, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Settings.WorkMode = marshal.WorkModeAuto
+	run.State = marshal.Dispatching
+	run.Tasks[0].State = marshal.Dispatched
+	run.Tasks[0].AutomaticFreshRetries = 2
+	if err = s.save(ctx, "run", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	run, err = s.Resume(ctx, "run")
+	if err == nil || run.State != marshal.AwaitingUser || run.Pause == nil || run.Pause.Code != marshal.CodeRetriesUsed || run.Pause.TaskID != "a" {
+		t.Fatalf("resume did not return the saved safety decision: %s %+v %v", run.State, run.Pause, err)
+	}
+	fixture := *s
+	s.runtime = requiredProcess05TestRuntime(t, &fixture)
+	ctx = requiredTestOwnerContext(t, s.runtime, ctx)
+	run, err = s.Resume(ctx, "run")
+	if err != nil || run.Pause != nil || run.Tasks[0].State != marshal.Returned || run.Tasks[0].InterruptedRetry != model.LostSession {
+		t.Fatalf("owner retry: %s %+v %v", run.State, run.Pause, err)
+	}
+}

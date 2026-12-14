@@ -161,6 +161,12 @@ func (w *Workspace) runStall(p *MarshalPanel) (runStop, bool) {
 		}
 		switch t.State {
 		case marshal.Returned, marshal.Escalated:
+			// A dependency return is waiting for a new base.
+			if task, ok := runTask(p.run, t.ID); ok && t.State == marshal.Returned && task.WaitForTask != "" {
+				if state := canonicalTaskState(p, task.WaitForTask); state != "" && state != marshal.Merged {
+					continue
+				}
+			}
 			if stuck == "" {
 				stuck = t.ID
 			}

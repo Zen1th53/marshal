@@ -391,6 +391,7 @@ func Effective(s marshal.Settings, key string) string {
 }
 
 type Row struct {
+	NotDelivered string `json:"notDelivered,omitempty"`
 	Key          string `json:"key"`
 	Value        string `json:"value"`
 	Effective    string `json:"effective"`

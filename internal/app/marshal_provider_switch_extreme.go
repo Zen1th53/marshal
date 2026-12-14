@@ -6,15 +6,41 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/adapter/providers"
+	"path/filepath"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
+
+// Model selection and base advancement precede OpenTaskLaneRework.
+// Retire only the interrupted predecessor before either can block on it.
+func (r *Runtime) reconcileInterruptedLane(ctx context.Context, parent *execution.ExecutionRun, task marshal.Task) error {
+	id := task.PlanTaskID
+	// A failed hand-in or a refused dispatch can advance the return
+	// counter before its replacement lane opens. Trust the durable pointer.
+	prior, ok := execution.TaskLaneAttempt(parent.RunID, id, parent.TaskLanes[id])
+	if !ok || prior >= taskLaneRework(task) {
+		return nil
+	}
+	engine := r.Execution().Engine()
+	lane, err := engine.GetRun(ctx, parent.TaskLanes[id])
+	if err != nil {
+		return err
+	}
+	if lane.State != execution.RunRunning && lane.State != execution.RunCancelling {
+		return nil
+	}
+	if err := r.requireLifecycleOwner(); err != nil {
+		return err
+	}
+	_, err = engine.ReconcileOrphanTaskLane(ctx, parent.RunID, id, prior)
+	return err
+}
 
 // prepareProcess05ProviderSwitch rebinds a governed task to the provider an
 // operator reassigned it to, before the task's next lane opens. Automatic
@@ -24,6 +50,25 @@ import (
 // from its current verified harness profile, and the task then needs a fresh
 // task approval bound to that provider.
 func (r *Runtime) prepareProcess05ProviderSwitch(ctx context.Context, s *MarshalService, run marshal.Run, req driver.Request, p05 *execution.ExecutionRun) (*execution.ExecutionRun, error) {
+	if run.Process05Bound && run.Process05Parallel && req.Task.Mode == marshal.Governed && taskLaneRework(req.Task) > 0 {
+		if p05.Provenance.RepoRoot != "" && p05.Provenance.RepoRoot != r.ProjectRoot() {
+			if err := r.requireLifecycleOwner(); err != nil {
+				return nil, err
+			}
+			if p05.PlanID != run.PlanID || p05.PlanVersion != run.PlanVersion || p05.ProjectID != s.CanonicalPlanProjectID() || p05.BaseCommit != run.BaseCommit ||
+				filepath.Join(p05.Provenance.RepoRoot, ".git") != run.Repository || !s.Store.DeliveryMoved(ctx, s.ProjectID, run.ApprovalScopeDigest, run.Repository, filepath.Join(r.ProjectRoot(), ".git")) {
+				return nil, execution.ErrIsolationCompromised
+			}
+			moved, err := r.Execution().Engine().RelocateTaskLanes(ctx, p05.RunID, p05.Version, p05.Provenance.RepoRoot)
+			if err != nil {
+				return nil, err
+			}
+			p05 = moved
+		}
+		if err := r.reconcileInterruptedLane(ctx, p05, req.Task); err != nil {
+			return nil, err
+		}
+	}
 	// Failover must change the parent before the replacement lane is opened.
 	if providerFailoverPending(req.Task) && p05.ParentRunID == "" && run.Process05Parallel {
 		return r.prepareProcess05ProviderFailover(ctx, s, run, req, p05)
@@ -75,7 +120,7 @@ func (r *Runtime) prepareProcess05ProviderSwitch(ctx context.Context, s *Marshal
 		return nil, fmt.Errorf("process 05: provider switch to %s requires a current verified harness profile", req.Task.Worker)
 	}
 	modelName := req.Model
-	if !providers.ContainsModel(req.Task.Worker,profile.SupportedModels, modelName) {
+	if !providers.ContainsModel(req.Task.Worker, profile.SupportedModels, modelName) {
 		return nil, &roleModelError{role: "builder", detail: req.Task.Worker + " " + modelName + ": outside the verified model binding"}
 	}
 	if err := validatePrivateAGYModel(req.Task.Worker, modelName); err != nil {

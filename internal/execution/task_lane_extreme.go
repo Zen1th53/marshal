@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 func taskWorktreeID(run ExecutionRun, task TaskExecution) string {
@@ -809,4 +810,77 @@ func (e *Engine) supersedeUnstartedTaskLane(ctx context.Context, lane ExecutionR
 	lane.CurrentPhase = PhaseTerminated
 	lane.EndedAt = &now
 	return e.store.UpdateRun(ctx, lane)
+}
+
+// RelocateTaskLanes follows an owner-confirmed move of the approved checkout.
+// Only the current parent and its exact children move. Write the parent last
+// so an interrupted move can verify and finish already relocated children.
+func (e *Engine) RelocateTaskLanes(ctx context.Context, id string, version int64, old string) (*ExecutionRun, error) {
+	e.operationMu.Lock()
+	defer e.operationMu.Unlock()
+	e.laneCommitMu.Lock()
+	defer e.laneCommitMu.Unlock()
+	parent, err := e.store.GetRun(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	root, err := filepath.EvalSymlinks(e.cfg.ProjectRoot)
+	if _, live := e.activeRuns[id]; err != nil || live || parent.Version != version || parent.ParentRunID != "" || parent.Provenance.RepoRoot != old || old == "" || root == old || parent.Mode != plan.ModeUltra || parent.Delivery != DeliveryPreserveBranch {
+		return nil, ErrIsolationCompromised
+	}
+	moved := parent
+	moved.Provenance.RepoRoot = root
+	var updates []ExecutionRun
+	for taskID, laneID := range parent.TaskLanes {
+		lane, err := e.store.GetRun(ctx, laneID)
+		if err != nil {
+			return nil, err
+		}
+		task, ok := parent.Tasks[taskID]
+		if _, live := e.activeRuns[laneID]; live || !ok || lane.ParentRunID != id || lane.LaneTaskID != taskID || lane.ProjectID != parent.ProjectID || lane.PlanID != parent.PlanID || lane.PlanVersion != parent.PlanVersion || lane.Tasks[taskID].NativeTurn != nil {
+			return nil, ErrRunConflict
+		}
+		next := taskLaneBinding(moved, task, lane.BaseCommit)
+		if lane.Provenance.RepoRoot == root && lane.ParentBinding == next {
+			continue
+		}
+		if lane.Provenance.RepoRoot != old || lane.ParentBinding != taskLaneBinding(parent, task, lane.BaseCommit) {
+			return nil, fmt.Errorf("%w: moved lane %s differs from its parent", ErrRunConflict, taskID)
+		}
+		// A completed sibling is evidence for both the next worker and
+		// final verification. Check the moved branch against its recorded
+		// result without opening any path under the former project root.
+		child, exists := lane.Tasks[taskID]
+		if !exists || child.RunID != laneID || child.TaskID != taskID {
+			return nil, ErrRunConflict
+		}
+		if child.WorktreePath != "" {
+			relative := filepath.Join(statepath.DirName, "branches", taskWorktreeID(lane, child))
+			if child.WorktreePath != filepath.Join(old, relative) {
+				return nil, ErrIsolationCompromised
+			}
+			child.WorktreePath = filepath.Join(root, relative)
+			if err = e.requiredSnapshotWorkspace(root, lane, child); err != nil {
+				return nil, err
+			}
+			if child.State == TaskCompletedPendingVerify {
+				if err = requiredCompletionRetainedWorkspace(ctx, root, child); err != nil {
+					return nil, err
+				}
+			}
+			lane.Tasks[taskID] = child
+		}
+		lane.Provenance.RepoRoot = root
+		lane.ParentBinding = next
+		updates = append(updates, lane)
+	}
+	for _, lane := range updates {
+		if err = e.persistLaneSnapshotLocked(ctx, &lane); err != nil {
+			return nil, err
+		}
+	}
+	if err = e.persistLaneSnapshotLocked(ctx, &moved); err != nil {
+		return nil, err
+	}
+	return &moved, nil
 }

@@ -28,7 +28,7 @@ func TestAutoPolishPlanBeforeArchitecture(t *testing.T) {
 	if b.Decision == nil || !strings.HasPrefix(b.Decision.Title, "Approve the plan") || b.Inbox.Next != "Review and Accept revision 3" {
 		t.Fatalf("plan and next architecture not shown together: decision=%+v next=%q", b.Decision, b.Inbox.Next)
 	}
-	if line, _ := homeFromYou(b, homePrimary{}); !strings.Contains(line, "o then y to approve") || !strings.Contains(line, "n to decline") {
+	if line, _ := homeFromYou(b, homePrimary{}); !strings.Contains(line, "^K decide, then y to approve") || !strings.Contains(line, "n to decline") {
 		t.Errorf("Board approval key missing: %q", line)
 	}
 	w.state.Marshal = newMarshalPanel("run", "", marshal.Run{State: marshal.Drafting, PlanID: "plan"}, assessingPlanApproval)
@@ -68,5 +68,33 @@ func TestAutoPolishArchitectureContinuationOnBoard(t *testing.T) {
 	w.state.Marshal = hostMarshalPanel(state, "claude")
 	if b := w.boardV2(); b.Paused == nil || b.NowLine.FromYouOK {
 		t.Fatal("a real review failure needs its stop card")
+	}
+}
+
+func TestAutoBoundArchitectureBeforePlanAfterRestart(t *testing.T) {
+	w := quitTestWorkspace(t)
+	w.state.Goal = model.GoalContract{ID: "goal", Confirmation: model.ConfirmationApproved}
+	w.gates.contract = &gateContract{ID: "arch", Revision: 1, Digest: "rev1", Launch: "rebound"}
+	if d, ok := w.v2DecisionNow(time.Now()); !ok || d.kind != decisionArchitecture || d.gate.contractDigest != "rev1" {
+		t.Fatalf("no review for the bound contract: %+v", d)
+	}
+	w.permissions.inbox = []permission.Request{{Kind: "marshal-command", Object: "/marshal approve", RunID: "run", OwnerConfirmation: true}}
+	if !w.planApprovalBeforeArchitecture(nil) {
+		t.Fatal("the actual plan decision lost priority")
+	}
+}
+
+func TestAutoDependencyReturnIsNotAStall(t *testing.T) {
+	w := quitTestWorkspace(t)
+	run := marshal.Run{State: marshal.Reviewing, Tasks: []marshal.Task{
+		{PlanTaskID: "bytes", State: marshal.HandedIn},
+		{PlanTaskID: "docs", State: marshal.Returned, WaitForTask: "bytes"},
+	}}
+	if stop, ok := w.runStall(newMarshalPanel("run", "codex", run, "")); ok {
+		t.Fatalf("offered a retry before the dependency merged: %+v", stop)
+	}
+	run.Tasks[1].WaitForTask = ""
+	if _, ok := w.runStall(newMarshalPanel("run", "codex", run, "")); !ok {
+		t.Fatal("unrelated stalled return went unnoticed")
 	}
 }

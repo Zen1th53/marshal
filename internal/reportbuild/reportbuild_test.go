@@ -238,3 +238,26 @@ func TestSettingsReadsCloudEndpointOff(t *testing.T) {
 		t.Fatalf("cloud endpoint %q with MARSHAL_CLOUD_ENDPOINT=off", got)
 	}
 }
+
+func TestDeliveryNoticeOnlyConsumedBySuccessfulSave(t *testing.T) {
+	dir, o := isolate(t)
+	id := bugreport.NewReportID()
+	if err := os.WriteFile(filepath.Join(dir, "crash-send.json"), []byte(`{"report_drops":["`+id+`","invalid text"]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	o.Save = true
+	o.Output = dir
+	if _, err := Build(t.Context(), o); err == nil {
+		t.Fatal("saved to directory")
+	}
+	o.Output = ""
+	for _, want := range []int{1, 0} {
+		b, err := Build(t.Context(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Count(b.Data, []byte(id+" was not delivered")) != want || bytes.Contains(b.Data, []byte("invalid text")) {
+			t.Fatalf("notices %v", b.Report.NotDelivered)
+		}
+	}
+}

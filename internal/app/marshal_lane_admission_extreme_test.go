@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +18,18 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
+func laneAdmissionFixture(t *testing.T) *MarshalService {
+	t.Helper()
+	s, _, _ := parallelWaitFixture(t, 2)
+	goal := planGoal()
+	goal.ID, goal.ProjectID = "GOAL-test", s.ProjectID
+	if err := s.Store.SaveGoalContract(t.Context(), goal, 0); err != nil {
+		t.Fatal(err)
+	}
+	setCrossReview(s, marshal.VerdictAccept)
+	return s
+}
+
 // A dispatch refused while opening its task lane (no worker ran) is not a
 // return: a retry-safe refusal is retried once by itself, then the task
 // escalates with the refusal, spends no rework and is not relaunched again
@@ -24,7 +37,7 @@ import (
 // RUNNING by a restart made every attempt refuse in seconds and burned the
 // whole rework limit.
 func TestExtremeLaneAdmissionRefusalEscalatesWithoutSpendingRework(t *testing.T) {
-	s, _, _ := parallelWaitFixture(t, 2)
+	s := laneAdmissionFixture(t)
 	var mu sync.Mutex
 	launches := map[string]int{}
 	refuse := true
@@ -56,7 +69,7 @@ func TestExtremeLaneAdmissionRefusalEscalatesWithoutSpendingRework(t *testing.T)
 		t.Fatalf("a lane refusal spent %d rework", n)
 	}
 	// The sibling lane may still be merging; the pause holds the run either way.
-	if run.Pause == nil || run.Pause.Reason != "A task couldn't start: its workspace didn't match the approved plan. Nothing ran." || !strings.HasPrefix(run.Pause.Detail, laneAdmissionEscalation+": ") {
+	if run.Pause == nil || run.Pause.Code != marshal.CodeLaneAdmission || run.Pause.Action != marshal.PauseRetryTask || run.Pause.TaskID != "b" || run.Pause.Reason != "b couldn't start because lane admission found a mismatch." || !strings.Contains(run.Pause.Detail, "previous task lane attempt is RUNNING") {
 		t.Fatalf("run was not paused for the refusal: %s %+v", run.State, run.Pause)
 	}
 	mu.Lock()
@@ -76,7 +89,7 @@ func TestExtremeLaneAdmissionRefusalEscalatesWithoutSpendingRework(t *testing.T)
 		}
 		run, err = s.Execute(t.Context(), "par", brief, nil)
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrOwnerDeliveryRequired) {
 		t.Fatal(err)
 	}
 	if task := run.Tasks[taskIndex(run, "b")]; task.State != marshal.Merged {
@@ -111,7 +124,7 @@ func TestExtremeOrphanLaneRefusalSaysTheAttemptWasInterrupted(t *testing.T) {
 	orphanErr := fmt.Errorf("worker failed: %w: orphan task lane requires explicit reconciliation", execution.ErrRunBlocked)
 	for _, closes := range []bool{true, false} {
 		t.Run(fmt.Sprint("closes=", closes), func(t *testing.T) {
-			s, _, _ := parallelWaitFixture(t, 2)
+			s := laneAdmissionFixture(t)
 			var mu sync.Mutex
 			launches := map[string]int{}
 			bases := []int{}
@@ -187,7 +200,7 @@ func TestExtremeOrphanLaneRefusalSaysTheAttemptWasInterrupted(t *testing.T) {
 // lifecycle operation is cleared and Execute returns paused for the person
 // instead of holding the Marshal busy. Retried by the operator, it runs.
 func TestExtremeLaneBindingConflictEscalatesAndReleasesTheRun(t *testing.T) {
-	s, _, _ := parallelWaitFixture(t, 2)
+	s := laneAdmissionFixture(t)
 	var mu sync.Mutex
 	launches := map[string]int{}
 	refuse := true
@@ -240,10 +253,41 @@ func TestExtremeLaneBindingConflictEscalatesAndReleasesTheRun(t *testing.T) {
 	for i := 0; err == nil && i < 4 && run.Tasks[taskIndex(run, "b")].State != marshal.Merged; i++ {
 		run, err = s.Execute(ctx, "par", brief, nil)
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrOwnerDeliveryRequired) {
 		t.Fatal(err)
 	}
 	if task := run.Tasks[taskIndex(run, "b")]; task.State != marshal.Merged {
 		t.Fatalf("retried task ended %s", task.State)
+	}
+}
+
+func TestDependencyReturnAtFreshRetryLimit(t *testing.T) {
+	ctx := t.Context()
+	s := laneAdmissionFixture(t)
+	run, rev, err := s.load(ctx, "par")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &run.Tasks[taskIndex(run, "b")]
+	b.State = marshal.Dispatched
+	run.State = marshal.Dispatching
+	if err := s.save(ctx, "par", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	b.State = marshal.Returned
+	b.WaitForTask = "a"
+	b.DependencyReturns = 1
+	b.AutomaticFreshRetries = freshRetryLimit(run.Settings)
+	run.State = marshal.Reviewing
+	if err := s.save(ctx, "par", run, rev+1); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.Execute(ctx, "par", func(marshal.Task, BriefContext) string { return "write files" }, nil)
+	if err != nil && !errors.Is(err, ErrOwnerDeliveryRequired) {
+		t.Fatal(err)
+	}
+	docs := result.Tasks[taskIndex(result, "b")]
+	if docs.State != marshal.Merged || docs.WaitForTask != "" || docs.AutomaticFreshRetries != b.AutomaticFreshRetries {
+		t.Fatalf("dependency retry: %s, waits for %q, retries %d, pause %+v", docs.State, docs.WaitForTask, docs.AutomaticFreshRetries, result.Pause)
 	}
 }

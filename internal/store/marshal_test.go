@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -170,5 +172,61 @@ func TestMarshalHandInAndReviewAppendOnly(t *testing.T) {
 	gotReview, err = s.GetMarshalReview(ctx, "r", "t", 2)
 	if err != nil || gotReview.Revision != 1 || !reflect.DeepEqual(gotReview.Value, secondReview) {
 		t.Fatalf("second review: %+v %v", gotReview, err)
+	}
+}
+
+func TestDeliveryMoveBoundToExistingApproval(t *testing.T) {
+	s := projectStore(t)
+	ctx := t.Context()
+	p, err := s.Project(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := marshal.Run{Settings: marshal.DefaultSettings(), State: marshal.Dispatching, Repository: "/repo/.git", ApprovalScopeDigest: "approved", PlanID: "p", PlanVersion: 1}
+	if _, err := s.SetMarshalRun(ctx, p.ID, "run", run, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RelocateProject(ctx, p, "/copy"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.DeliveryMoved(ctx, p.ID, "approved", run.Repository, "/copy/.git") || s.DeliveryMoved(ctx, p.ID, "another", run.Repository, "/copy/.git") || s.DeliveryMoved(ctx, p.ID, "approved", run.Repository, "/other/.git") {
+		t.Fatal("move did not bind the exact approval and destination")
+	}
+}
+
+// A run approved before an earlier move (its stored repository is neither
+// the project's last folder nor the new one) and a copy reached through a
+// symbolic link both follow the confirmed move.
+func TestDeliveryMoveFollowsEarlierPathAndSymlink(t *testing.T) {
+	s := projectStore(t)
+	ctx := t.Context()
+	p, err := s.Project(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := t.TempDir()
+	if err := os.Mkdir(filepath.Join(real, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	run := marshal.Run{Settings: marshal.DefaultSettings(), State: marshal.Dispatching, Repository: "/first/place/.git", ApprovalScopeDigest: "approved", PlanID: "p", PlanVersion: 1}
+	if _, err := s.SetMarshalRun(ctx, p.ID, "run", run, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RelocateProject(ctx, p, link); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(filepath.Join(real, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.DeliveryMoved(ctx, p.ID, "approved", run.Repository, resolved) || !s.DeliveryMoved(ctx, p.ID, "approved", run.Repository, filepath.Join(link, ".git")) {
+		t.Fatal("confirmed move did not carry the earlier approval to the resolved copy")
+	}
+	if s.DeliveryMoved(ctx, p.ID, "approved", run.Repository, "/other/.git") || s.DeliveryMoved(ctx, p.ID, "another", run.Repository, resolved) {
+		t.Fatal("move admitted another approval or destination")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -270,4 +271,54 @@ func (r *Runtime) acceptedContractReviewSeed(ctx context.Context, c projectconte
 	}
 	c.Invariants = labeled
 	return contractReviewSeedWithRules(c, rules, digest, language, base)
+}
+
+// RecoverInterruptedReview re-submits a draft for a new owner decision.
+// Never revive the expired launch, its permissions or any previous answer.
+func (r *Runtime) RecoverInterruptedReview(ctx context.Context, session string) error {
+	binding := r.ProjectContractBinding()
+	sub, ok, err := r.store.InterruptedContract(ctx, binding)
+	if err != nil || !ok {
+		return err
+	}
+	// The expired draft itself is the evidence that planning reached the
+	// architecture: a run started by an older Marshal may have been quit
+	// before its browser review was written, or wrote one this build cannot
+	// read. Either way nothing pending is shown and the Board fell through
+	// to "the plan is written" with no review to open.
+	h, active, err := r.MarshalGoalHandoff(ctx, session)
+	if err != nil || !active || h.HasActiveRun || h.ArchitectureAccepted || h.ArchitectureApplying {
+		return err
+	}
+	digest, err := sub.Contract.CanonicalDigest()
+	if err != nil || len(digest) < 39 {
+		return err
+	}
+	// A readable browser review that shows another proposal, or one the
+	// owner already decided, wins over the recovery.
+	if raw, readErr := readArchitecturePrivateFile(r.architectureStatusDirectory(), "state.json", architectureContextLimit); readErr == nil {
+		if packet, validErr := architecturereview.ValidateStoredState(raw, r.ProjectIdentity()); validErr == nil {
+			var review struct {
+				Status       string
+				Architecture struct {
+					Source *struct {
+						ID, Digest string
+						Revision   int64
+					} `json:"source_contract"`
+				}
+			}
+			if json.Unmarshal(packet, &review) == nil {
+				src := review.Architecture.Source
+				if review.Status != "draft" || src == nil || (src.ID != sub.Contract.ID || src.Revision != sub.Contract.Revision || src.Digest != digest) {
+					return nil
+				}
+			}
+		}
+	}
+	if err = r.ValidateProjectContractSubmission(ctx, sub.Contract); err != nil {
+		return err
+	}
+	submission := "recover-" + digest[7:39]
+	_, _, err = r.store.AdmitMCPProjectContract(ctx, store.MCPProposal{ID: occurrenceMCP(StructureLaunch, submission), Launch: StructureLaunch, Owner: StructureLaunch, Provider: StructureLaunch, Submission: submission}, sub)
+	return err
 }

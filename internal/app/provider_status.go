@@ -232,6 +232,9 @@ func (r *Runtime) ProviderStatusDetails(ctx context.Context) ([]ProviderStatusDe
 			}
 		} else {
 			detail.Auth = r.getOrProbeAuth(ctx, canonical, d.Found, d.Path, now, tracker)
+			if r != nil {
+				cacheReportProvider(r.ProjectRoot(), canonical, ProviderCheck{Auth: detail.Auth})
+			}
 		}
 
 		// Usage observation: check recorded usage for this provider/session.

@@ -246,7 +246,7 @@ func (r *Ring) normalise(f Failure) FailureRecord {
 		Source:            source,
 		Stack:             stack,
 		OccurredAt:        at.UTC().Truncate(time.Second),
-		Env:               CurrentEnvironment(),
+		Env:               environmentFor(root),
 		ProjectRoot:       root,
 		TUIInstance:       instance,
 		AutoReportBlocked: f.AutoReportBlocked,

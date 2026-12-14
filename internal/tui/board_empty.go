@@ -212,6 +212,10 @@ func (w *Workspace) openChatFromBoard(ctx context.Context) {
 			return
 		}
 	}
+	if _, live := w.nativeChatDecisionTarget(); live && w.nativeChatShown() {
+		w.focusNativeChat(true)
+		return
+	}
 	// With no coding CLI at all there is nothing to open: say what every
 	// other place says, not the missing binary of the documented first choice.
 	if ctx.Err() == nil && len(installedNeutralProviders(ctx)) == 0 {

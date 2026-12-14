@@ -214,7 +214,7 @@ func (s *MarshalService) resolveApprovedDeliveryBinding(ctx context.Context, run
 	if run.BaseCommit == "" {
 		return approvedDeliveryBinding{}, errors.New("approved delivery destination changed; review and approve again")
 	}
-	if run.Repository != "" && run.Repository != repo {
+	if run.Repository != "" && run.Repository != repo && !s.Store.DeliveryMoved(ctx, s.ProjectID, run.ApprovalScopeDigest, run.Repository, repo) {
 		return approvedDeliveryBinding{}, errors.New("approved delivery destination changed; review and approve again")
 	}
 	if run.TargetRef != "" && run.TargetRef != projectTargetRef {

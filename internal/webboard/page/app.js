@@ -3705,6 +3705,7 @@
     var text = el("div", "srow-text");
     var h = el("h3", "srow-label", meta.label);
     text.appendChild(h);
+    if (row.key === "crash-reports" && route.name === "settings") deliveryNotice(text, row.notDelivered || "");
     if (meta.help || row.help) text.appendChild(el("p", "srow-help", meta.help || row.help));
     var state = el("p", "srow-state"); text.appendChild(state);
     var opt = el("p", "srow-opt"); text.appendChild(opt);
@@ -3739,10 +3740,63 @@
       return Object.assign({}, row, { value: a.value, effective: shown, next: shown });
     });
   }
+  // A frame can lag behind acknowledgement. Keep the notice readable for
+  // this visit, but never redisplay a seen ID when Settings opens again.
+  var seenDrops = new Set();
+  var visitDrops = new Set();
+  // Older pages acknowledged only in browser storage. Drain those IDs
+  // through the same local action, including after an interrupted POST.
+  var unsavedDrops = new Set();
+  try {
+    (localStorage.getItem("marshal-crash-drops") || "").split(" ").forEach(function (id) {
+      if (id) { seenDrops.add(id); unsavedDrops.add(id); }
+    });
+  } catch (e) {}
+  function saveDropAcknowledgements() {
+    try { localStorage.setItem("marshal-crash-drops", Array.from(unsavedDrops).join(" ")); } catch (e) {}
+  }
+  function acknowledgeDrops(ids) {
+    if (!ids.length) return;
+    postBoardStatus({action: "ack-crash-drops", value: ids.join(" ")}).then(function (r) {
+      if (!r.ok) return;
+      ids.forEach(function (id) { unsavedDrops.delete(id); });
+      saveDropAcknowledgements();
+    }).catch(function () {});
+  }
+  var dropObserver;
+  function resetDeliveryNotice() {
+    if (dropObserver) dropObserver.disconnect();
+    dropObserver = null;
+    if (route.name !== "settings") visitDrops.clear();
+  }
+  function deliveryNotice(text, ids) {
+    var current = ids.split(" ").filter(Boolean);
+    acknowledgeDrops(current.filter(function (id) { return unsavedDrops.has(id) && !visitDrops.has(id); }));
+    var pending = current.filter(function (id) { return !seenDrops.has(id); });
+    var shown = Array.from(visitDrops).concat(pending);
+    if (!shown.length) return;
+    var note = el("p", "srow-help", "Automatic crash report not delivered (" + shown.join(", ") + ").");
+    text.appendChild(note);
+    if (!pending.length) return;
+    function acknowledge() {
+      pending.forEach(function (id) { seenDrops.add(id); visitDrops.add(id); unsavedDrops.add(id); });
+      saveDropAcknowledgements();
+      acknowledgeDrops(pending);
+    }
+    if (typeof IntersectionObserver === "undefined") { acknowledge(); return; }
+    dropObserver = new IntersectionObserver(function (entries, observer) {
+      if (observer !== dropObserver || !entries.some(function (entry) { return entry.isIntersecting; })) return;
+      observer.disconnect();
+      dropObserver = null;
+      acknowledge();
+    });
+    dropObserver.observe(note);
+  }
+
   function renderSettings(f) {
     var r = f.ready;
     var s = f.system || {};
-    if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.plan.tokensKnown, f.v, s, f.settings, f.marshalModelRule, Object.keys(settingApplied).join(), ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
+    if (!changed("settings", [route.name === "settings", f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.plan.tokensKnown, f.v, s, f.settings, f.marshalModelRule, Object.keys(settingApplied).join(), ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
     var settings = f.settings || { rows: [], changes: [] };
     if (!f.marshalModelRule) invalidMarshalModel = null;
     var rows = settingRowsWithApplied(mergeChoiceRows(settings.rows || []), settingApplied, Date.now());
@@ -3754,6 +3808,7 @@
     // The Theme row is static HTML bound once at load. Take it out before the controls are cleared, then put the same node back.
     var themeList = $("theme-row") && $("setsec-theme-holder") ? $("setsec-theme-holder").querySelector(".setlist") : null;
     if (themeList && $("theme-row").parentNode !== themeList) themeList.appendChild($("theme-row"));
+    resetDeliveryNotice();
     var host = clear($("settings-controls"));
     var byGroup = {};
     rows.forEach(function (row) { var g = settingMeta(row).g; (byGroup[g] = byGroup[g] || []).push(row); });

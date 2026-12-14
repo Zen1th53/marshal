@@ -16,6 +16,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/cloud"
+	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/update"
 )
 
@@ -121,6 +122,10 @@ func Build(ctx context.Context, o Options) (Built, error) {
 	if dirErr != nil {
 		report.Problems = append(report.Problems, "failure records: no state folder")
 	}
+	sender := crashsend.New(stateDir, "")
+	if dirErr == nil && o.Save {
+		report.NotDelivered = sender.Undelivered(false)
+	}
 	built := Built{Report: report, Data: bugreport.Render(report)}
 	if !o.Save {
 		return built, nil
@@ -138,6 +143,9 @@ func Build(ctx context.Context, o Options) (Built, error) {
 		return built, fmt.Errorf("save the report: %w", err)
 	}
 	built.Path = path
+	if err := sender.AcknowledgeReport(report.NotDelivered); err != nil {
+		return built, fmt.Errorf("report saved but could not clear delivery notices: %w", err)
+	}
 	return built, nil
 }
 

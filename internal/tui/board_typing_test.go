@@ -676,44 +676,25 @@ func TestTypedSentenceStartingWithODoesNotRunTheCard(t *testing.T) {
 	}
 }
 
-// o pressed on its own, then Enter on the paused card: the first Enter only
-// asks, and a second Enter a moment later does what the card says. Text
-// typed on the focused card and ended with Enter does nothing.
-func TestPausedCardEnterAsksFirst(t *testing.T) {
+// A deliberate retry on a focused card runs once. Neither typed text
+// nor the Enter ending a paste can answer it.
+func TestPausedCardEnterAfterTyping(t *testing.T) {
 	ran := dvStopRecorder(t)
 	w, _ := dvPausedWorkspace(t)
 	w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
 	dvWaitPaused(t, w)
-	ctx := context.Background()
-	at := time.Now()
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'o', At: at})
-	if w.boardUI.decisionFocus != focusPaused {
-		t.Fatalf("o did not focus the paused card: %q", w.boardUI.decisionFocus)
+	if !w.openDecisionFocus(focusPaused) {
+		t.Fatal("could not focus pause")
 	}
-	// Text typed on the focused card, then Enter after a pause.
-	at = at.Add(3 * time.Second)
-	for _, r := range "go on" {
-		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: r, At: at})
-		at = at.Add(120 * time.Millisecond)
-	}
-	at = at.Add(1300 * time.Millisecond)
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at})
+	clock := newTypingClock(t)
+	typeOnBoard(w, clock, "go on\n", 120*time.Millisecond)
+	typeOnBoard(w, clock, "y\n", 0)
 	if len(*ran) != 0 {
-		t.Fatalf("Enter after typed text ran %q", *ran)
+		t.Fatalf("text answered the card: %q", *ran)
 	}
-	if !strings.Contains(dvOutput(w), "Wait a moment, then ⏎ to") {
-		t.Fatalf("the first Enter did not ask: %q", dvOutput(w))
-	}
-	// A letter instead of the second Enter takes the question back.
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'z', At: at.Add(2 * time.Second)})
-	if len(*ran) != 0 || w.typing.ask != nil {
-		t.Fatalf("a letter answered the question: ran %q", *ran)
-	}
-	at = at.Add(6 * time.Second)
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at})
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at.Add(2 * time.Second)})
-	if !slices.Contains(*ran, "/marshal resume") {
-		t.Fatalf("Enter, then Enter a moment later, ran %q", *ran)
+	typeOnBoard(w, clock, "\n", 2*time.Second)
+	if !slices.Equal(*ran, []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "continue"}) {
+		t.Fatalf("deliberate Enter ran %q", *ran)
 	}
 }
 

@@ -176,17 +176,38 @@ func requiredCompletionVersions(ctx context.Context, engine *execution.Engine, r
 }
 
 func (r *Runtime) resolveRequiredCompletionSource(ctx context.Context, root execution.ExecutionRun) (string, string, string, error) {
-	if _, err := requiredArchitectureOwner(ctx, r); err != nil {
+	source, err := r.resolveRequiredIntegration(ctx, root)
+	if err != nil {
 		return "", "", "", err
+	}
+	return source.workspace, source.head, source.tree, nil
+}
+
+// Planning records are outside the integrated Git tree. Use only the
+// digest-checked requirements from the same fenced run as the source.
+func (source *requiredIntegrationSource) planningRecord() ([]string, error) {
+	pack := source.marshalRun.Pack
+	if pack == nil {
+		return nil, nil
+	}
+	if pack.Digest == "" || pack.Digest != planPackDigest(*pack) {
+		return nil, projectcontext.ChangedBecause("plan pack", "stored planning record changed")
+	}
+	return planPackReviewRequirements(pack.Requirements), nil
+}
+
+func (r *Runtime) resolveRequiredIntegration(ctx context.Context, root execution.ExecutionRun) (*requiredIntegrationSource, error) {
+	if _, err := requiredArchitectureOwner(ctx, r); err != nil {
+		return nil, err
 	}
 	engine := r.Execution().Engine()
 	versions, err := requiredCompletionVersions(ctx, engine, root)
 	if err != nil {
-		return "", "", "", err
+		return nil, err
 	}
 	release, err := admitRunControlLifecycle(r)
 	if err != nil {
-		return "", "", "", err
+		return nil, err
 	}
 	defer release()
 	var source *requiredIntegrationSource
@@ -196,9 +217,9 @@ func (r *Runtime) resolveRequiredCompletionSource(ctx context.Context, root exec
 		return err
 	})
 	if err != nil {
-		return "", "", "", err
+		return nil, err
 	}
-	return source.workspace, source.head, source.tree, nil
+	return source, nil
 }
 
 func (r *Runtime) requiredCompletionSourceFenced(ctx context.Context, snapshots map[string]execution.ExecutionRun, rootRunID string) (*requiredIntegrationSource, error) {

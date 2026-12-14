@@ -589,6 +589,13 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 				}
 				reviewQueue = nil
 			default:
+				// A refused or interrupted launch can return successfully from
+				// collection and be refilled immediately. Discard its queue entry
+				// before collecting the replacement, or both may review that hand-in.
+				reviewQueue = slices.DeleteFunc(reviewQueue, func(id string) bool {
+					i := taskIndex(run, id)
+					return i >= 0 && run.Tasks[i].State != marshal.HandedIn
+				})
 				for slots := s.reviewCap(ctx, run) - active; slots > 0 && len(reviewQueue) > 0; slots-- {
 					taskID := reviewQueue[0]
 					reviewQueue = reviewQueue[1:]

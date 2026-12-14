@@ -68,3 +68,37 @@ func TestArchitectureReviewerPromptIncludesSlice(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewDownstreamRequirement(t *testing.T) {
+	const subject = "Document the flag in README.md"
+	code := marshal.Task{PlanTaskID: "code", Files: []string{"wc.py"}, Criteria: []string{subject}}
+	docs := marshal.Task{PlanTaskID: "docs", State: marshal.Queued, Files: []string{"README.md"}, DependsOn: []string{"code"}}
+	h := marshal.HandIn{ResultCommit: strings.Repeat("a", 40)}
+	for _, tc := range []struct {
+		name, kind, path      string
+		dependent, wantAccept bool
+	}{
+		{"requirement", "requirement", "README.md", true, true},
+		{"criterion", "criterion", "README.md", true, true},
+		{"unowned", "criterion", "other", true, false},
+		{"own file", "criterion", "wc.py", true, false},
+		{"independent supplier", "criterion", "README.md", false, false},
+		{"safety", "safety", "README.md", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			other := docs
+			if !tc.dependent {
+				other.DependsOn = nil
+			}
+			b := marshal.ReviewBlocker{Kind: tc.kind, Subject: subject, Reason: "missing change", EvidenceRef: "result:" + h.ResultCommit}
+			if tc.kind == "safety" {
+				b.Subject = "data loss"
+			}
+			r := marshal.Review{Verdict: marshal.VerdictReturn, MissingTask: "docs", MissingPath: tc.path, Blockers: []marshal.ReviewBlocker{b}}
+			scopeRunReview(marshal.Run{Tasks: []marshal.Task{code, other}}, &r, code, h, reviewSource{Requirements: []string{subject}})
+			if (r.Verdict == marshal.VerdictAccept) != tc.wantAccept || tc.wantAccept && len(r.Notes) == 0 {
+				t.Fatalf("review: %+v", r)
+			}
+		})
+	}
+}

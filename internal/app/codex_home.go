@@ -10,6 +10,7 @@ import (
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -390,6 +391,7 @@ func (r *Runtime) codexHomeChanged(home string) {
 		check.mu.Lock()
 		check.home = home
 		check.generation++
+		bugreport.CacheProvider(r.ProjectRoot(), bugreport.Provider{Name: "codex", Login: "unknown"})
 		check.snapshot = ProviderCheck{Installed: check.snapshot.Installed, Version: check.snapshot.Version}
 		check.evidence, check.lastAuth = ProviderAuthObservation{}, ProviderAuthObservation{}
 		check.signedOutAt, check.retry, check.signInPending = time.Time{}, 0, true

@@ -51,3 +51,27 @@ func TestReadPendingProjectContractFollowsTheOwnerGate(t *testing.T) {
 		t.Fatalf("stale resubmission is pending: %+v", p)
 	}
 }
+
+func TestInterruptedContractOnlyAfterRevocation(t *testing.T) {
+	ctx := t.Context()
+	s := projectStore(t)
+	c, _, _ := contextStoreDraft(t, s, nil)
+	if err := s.InitMCPProposals(ctx); err != nil {
+		t.Fatal(err)
+	}
+	admitContextDecision(t, s, c, true, "interrupted")
+	if err := s.ExpireMCPLaunch(ctx, c.Project.StorageID, "launch"); err != nil {
+		t.Fatal(err)
+	}
+	sub, found, err := s.InterruptedContract(ctx, c.Project)
+	if err != nil || !found || sub.Contract.ID != c.ID {
+		t.Fatalf("lost interrupted contract %v %v", found, err)
+	}
+	req := admitContextDecision(t, s, c, true, "newer")
+	if err := s.SetMCPProposalState(ctx, c.Project.StorageID, req.ProposalID, "expired", "withdrawn by owner"); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err = s.InterruptedContract(ctx, c.Project); err != nil || found {
+		t.Fatalf("withdrawal offered again %v %v", found, err)
+	}
+}

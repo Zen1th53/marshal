@@ -77,3 +77,30 @@ func PendingMergeHead(ctx context.Context, path string) string {
 	}
 	return head
 }
+
+// VerifyReplay checks the staged result on re-entry after provider approval.
+// An unrelated dirty checkout must never be treated as a replay.
+func (m *Manager) VerifyReplay(ctx context.Context, path string, replay Replay) error {
+	tree, err := m.git(ctx, path, "merge-tree", "--write-tree", "--merge-base="+replay.Base, replay.Onto, replay.Result)
+	if err != nil {
+		return err
+	}
+	index, err := m.git(ctx, path, "write-tree")
+	if err != nil {
+		return err
+	}
+	if index != tree {
+		return errors.New("staged changes differ from the approved replay")
+	}
+	if _, err = m.git(ctx, path, "diff", "--quiet", "--"); err != nil {
+		return err
+	}
+	other, err := m.git(ctx, path, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return err
+	}
+	if other != "" {
+		return errors.New("untracked files in the replay worktree")
+	}
+	return nil
+}

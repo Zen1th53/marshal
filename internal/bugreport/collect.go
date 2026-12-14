@@ -60,19 +60,20 @@ type TUIChild struct {
 // Report is everything a local problem report holds. The Markdown and its
 // JSON block are both rendered from one Report.
 type Report struct {
-	Schema    int              `json:"schema"`
-	ID        string           `json:"report_id"`
-	Sig       string           `json:"sig"`
-	CreatedAt string           `json:"created_at"`
-	Security  bool             `json:"security"`
-	Env       Environment      `json:"environment"`
-	Settings  Settings         `json:"settings"`
-	Project   ProjectState     `json:"project_state"`
-	Failure   *FailureSummary  `json:"failure"`
-	Recent    []FailureSummary `json:"recent_failures"`
-	TUIChild  *TUIChild        `json:"tui_child"`
-	Problems  []string         `json:"collector_problems"`
-	Scrub     ScrubCounts      `json:"scrub"`
+	NotDelivered []string         `json:"not_delivered,omitempty"`
+	Schema       int              `json:"schema"`
+	ID           string           `json:"report_id"`
+	Sig          string           `json:"sig"`
+	CreatedAt    string           `json:"created_at"`
+	Security     bool             `json:"security"`
+	Env          Environment      `json:"environment"`
+	Settings     Settings         `json:"settings"`
+	Project      ProjectState     `json:"project_state"`
+	Failure      *FailureSummary  `json:"failure"`
+	Recent       []FailureSummary `json:"recent_failures"`
+	TUIChild     *TUIChild        `json:"tui_child"`
+	Problems     []string         `json:"collector_problems"`
+	Scrub        ScrubCounts      `json:"scrub"`
 }
 
 // Inputs are what Collect is given. Values that need packages this one must
@@ -148,7 +149,8 @@ func Collect(ctx context.Context, in Inputs) Report {
 	// The folder the command ran in is a project only if it holds Marshal
 	// state; ~ is not a project, and its name is the user's.
 	projectRoots := []string{}
-	if isProject(in.Root) {
+	fromProject := isProject(in.Root)
+	if fromProject {
 		projectRoots = append(projectRoots, in.Root)
 	}
 	for _, record := range records {
@@ -163,12 +165,24 @@ func Collect(ctx context.Context, in Inputs) Report {
 	}
 	scrub := NewScrubber(NewAnonymiser(anonInput), CredentialEnvValues(in.Environ))
 
-	report.Env = CurrentEnvironment()
+	projectRoot := in.Root
+	if selected != nil && selected.ProjectRoot != "" {
+		projectRoot = selected.ProjectRoot
+	}
+	// The ring is machine-wide. A default report from a project describes
+	// its providers even when the last failure was in another project.
+	// An explicit --id or a report outside a project follows the failure.
+	providerRoot := projectRoot
+	if in.FailureID == "" && fromProject {
+		providerRoot = in.Root
+	}
+	initialEnv := environmentFor(providerRoot)
+	report.Env = initialEnv
 	run("environment", func(context.Context) (func(), error) {
 		// FindBinary reads `tmux -V` once; a missing tmux is a fact, not a
 		// problem.
 		_, tmuxErr := tmux.FindBinary()
-		env := CurrentEnvironment()
+		env := initialEnv
 		if tmuxErr != nil {
 			env.TmuxVersion = ""
 		}
@@ -194,10 +208,6 @@ func Collect(ctx context.Context, in Inputs) Report {
 		report.Recent = report.Recent[len(report.Recent)-10:]
 	}
 
-	projectRoot := in.Root
-	if selected != nil && selected.ProjectRoot != "" {
-		projectRoot = selected.ProjectRoot
-	}
 	report.Project = ProjectState{Database: "not_checked"}
 	run("project state", func(ctx context.Context) (func(), error) {
 		state := readProjectState(ctx, projectRoot)
@@ -380,6 +390,10 @@ func readTUIChild(root string) *TUIChild {
 }
 
 func tuiChildSummary(generation TUIChildGeneration, code int) *TUIChild {
+	if code == TUIChildRefused {
+		// Older builds kept raw refusal text, which is never a panic trace.
+		return &TUIChild{Status: strconv.Itoa(code)}
+	}
 	stderr, _ := readCapped(generation.Stderr, tuiChildMaxBytes)
 	lines := ReduceTraceback(string(stderr))
 	if len(lines) > tuiChildLines {

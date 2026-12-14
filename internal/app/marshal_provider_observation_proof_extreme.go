@@ -30,6 +30,12 @@ func (s *MarshalService) runtimeProviderObservationProof(ctx context.Context, ru
 			return nil, err
 		}
 		handin := retained.Value
+		// An amended plan carries merged results without a new worker.
+		// The import and observation still belong to the original task.
+		canonical := canonicalPlanTaskID(run.PlanID, run.PlanVersion, task.PlanTaskID)
+		if task.CarriedResult && task.State == marshal.Merged && task.CarriedCanonicalTaskID != "" {
+			canonical = task.CarriedCanonicalTaskID
+		}
 		hasObservations := false
 		for _, record := range handin.RuntimeObserved {
 			if strings.HasPrefix(record.Command, providerObservationRecordPrefix) {
@@ -77,7 +83,7 @@ func (s *MarshalService) runtimeProviderObservationProof(ctx context.Context, ru
 			}
 			evidenceID := strings.TrimPrefix(record.Command, providerObservationRecordPrefix)
 			provider := strings.TrimSuffix(strings.TrimSuffix(observation.Provider, "-app-server"), "-stream")
-			if evidenceID == "" || len(evidenceID) > 256 || strings.ContainsAny(evidenceID, " \n\r\t") || seen[evidenceID] || handin.Mode != marshal.Governed || executionRunID == "" || observation.RunID != executionRunID || observation.TaskID != task.PlanTaskID || observation.CanonicalTaskID != canonicalPlanTaskID(run.PlanID, run.PlanVersion, task.PlanTaskID) || observation.Attempt < 1 || provider != handin.Provider {
+			if evidenceID == "" || len(evidenceID) > 256 || strings.ContainsAny(evidenceID, " \n\r\t") || seen[evidenceID] || handin.Mode != marshal.Governed || executionRunID == "" || observation.RunID != executionRunID || observation.TaskID != task.PlanTaskID || observation.CanonicalTaskID != canonical || observation.Attempt < 1 || provider != handin.Provider {
 				return nil, errors.New("runtime provider observation differs from exact accepted hand-in")
 			}
 			total += len(raw)

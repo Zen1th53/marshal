@@ -45,6 +45,19 @@ func (w *Workspace) collectV2Marshal(b *vm.Board) {
 		}
 	}
 	b.Workers = buildV2Workers(in)
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	for _, row := range b.Workers {
+		var status app.ProviderAuthStatus
+		switch {
+		case row.Tag == "not signed in" || row.Facts.SignIn == "No":
+			status = app.AuthStatusNotSignedIn
+		case row.SignedIn || row.Facts.SignIn == "Yes":
+			status = app.AuthStatusSignedIn
+		}
+		w.cacheBoardSignIn(rt, row.Provider, in.Checks[row.Provider], status)
+	}
 	b.Limits = buildV2Limits(in)
 	b.Ready = buildV2Ready(in)
 	b.Settings = in.Probe.SettingsView

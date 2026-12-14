@@ -253,7 +253,7 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 	if what == architectureReviewNext {
 		what = "The project architecture needs your acceptance."
 		if b.Decision != nil && b.Decision.Kind == decisionArchitecture {
-			return what + " " + key("^K architecture") + " opens Architecture in the Web Board", true
+			return what + " " + key("a") + " opens the review in the Web Board", true
 		}
 		return what + " " + key("^K architecture") + " opens the review.", true
 	}
@@ -279,8 +279,8 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 	case p.kind == "paused":
 		if b.Paused.AmendedPlanReady {
 			what = "Amended plan ready. Merged work stays on this run."
-		} else if strings.HasPrefix(b.Paused.Will, "No approved amended plan is ready.") {
-			what += " · No approved amended plan is ready."
+		} else if b.Paused.Kind == pauseNewPlan {
+			return what + " — " + key("y") + " opens chat to request a plan change", true
 		}
 		return what + " — " + key("⏎ or y") + " " + p.label, true
 	case p.kind == decisionRequirements:
@@ -296,6 +296,9 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 	case !n.FromYouOK && b.Decision != nil && (b.Decision.Title == reducedPlanTitle || b.Decision.Title == planChangeTitle):
 		return b.Decision.Title + " — " + key("^K decide") + ", then y to approve, n to decline", true
 	case n.FromYouArchitecture:
+		if b.Decision != nil && b.Decision.Kind == decisionArchitecture {
+			return what + " — " + key("a") + " opens the review in the Web Board", true
+		}
 		return what + " — " + key("^K architecture") + " opens Architecture in the Web Board", true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
 		return what + " — " + key("^K decide") + " opens it here · w opens the web", true
@@ -957,12 +960,12 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 }
 
 // homeStrayRune is a key that no longer acts bare on Home: r, i and c (the
-// Run, Inbox and Readiness pages), o (decide a card), a (the architecture),
+// Run, Inbox and Readiness pages), o (decide a card),
 // the shortcuts for body views. The palette can still dispatch an
 // action using its existing Board handler.
 func homeStrayRune(r rune) bool {
 	switch r {
-	case 'r', 'i', 'c', 'o', 'a', '2', '3', '4', '7', '8', 'b', 'h':
+	case 'r', 'i', 'c', 'o', '2', '3', '4', '7', '8', 'b', 'h':
 		return true
 	}
 	return false
@@ -998,7 +1001,8 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	if rev := w.boardUI.homePauseRev; rev != "" && (event.Type == KeyEnter || isRune(event, 'y')) {
 		if !event.Burst {
 			w.settleKey(event, func() {
-				if z, ok := w.currentPause(rev); ok {
+				if z, ok := w.currentPause(rev); ok && time.Since(w.boardUI.homeYesAt) >= homeYesQuiet {
+					w.boardUI.homeYesAt = time.Now()
 					w.runPauseAction("pause/continue", z)
 				}
 			})
@@ -1017,6 +1021,18 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		return false
 	}
 	if w.handleWorkModeKey(event) {
+		return true
+	}
+	if !w.boardUI.paletteKey && event.Rune == 'a' {
+		d, ok := w.v2DecisionNow(time.Now())
+		if !ok || d.kind != decisionArchitecture {
+			return w.strayBoardKey(event)
+		}
+		w.settleKey(event, func() {
+			if current, ok := w.v2DecisionNow(time.Now()); ok && current.key == d.key && current.kind == decisionArchitecture {
+				w.openArchitectureGate(current.gate)
+			}
+		})
 		return true
 	}
 	if !w.boardUI.paletteKey && homeStrayRune(event.Rune) {

@@ -197,7 +197,11 @@ type entry struct {
 
 // state is the whole queue file.
 type state struct {
-	Queue []entry `json:"queue"`
+	// The Web Board acknowledges IDs when the row becomes visible.
+	// Saved reports consume a separate list after a successful write.
+	WebDrops    []string `json:"web_drops,omitempty"`
+	ReportDrops []string `json:"report_drops,omitempty"`
+	Queue       []entry  `json:"queue"`
 	// Sent are report ids the Cloud accepted, newest last.
 	Sent []string `json:"sent"`
 	// Handled are failure ids already asked about, queued or declined, so
@@ -223,6 +227,40 @@ func (s *Sender) load() (state, error) {
 		return state{}, nil
 	}
 	return st, nil
+}
+
+// Undelivered reads only bounded, valid report IDs for display.
+func (s *Sender) Undelivered(web bool) []string {
+	st, err := s.load()
+	if err != nil {
+		return nil
+	}
+	ids := st.ReportDrops
+	if web {
+		ids = st.WebDrops
+	}
+	return slices.DeleteFunc(remember(ids), func(id string) bool { return !bugreport.ValidReportID(id) })
+}
+
+// AcknowledgeWeb removes only notices displayed by Settings. A concurrent
+// drop and the separate list for saved reports survive the acknowledgement.
+func (s *Sender) AcknowledgeWeb(ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.update(func(st *state) {
+		st.WebDrops = slices.DeleteFunc(st.WebDrops, func(id string) bool { return slices.Contains(ids, id) })
+	})
+}
+
+// AcknowledgeReport leaves any newer drops pending.
+func (s *Sender) AcknowledgeReport(ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.update(func(st *state) {
+		st.ReportDrops = slices.DeleteFunc(st.ReportDrops, func(id string) bool { return slices.Contains(ids, id) })
+	})
 }
 
 // update changes the queue file under its lock. The lock is never held
@@ -619,6 +657,8 @@ func (s *Sender) Flush(ctx context.Context) FlushResult {
 				e := &st.Queue[i]
 				e.Attempts++
 				if e.Attempts >= maxAttempts {
+					st.WebDrops = remember(append(st.WebDrops, o.id))
+					st.ReportDrops = remember(append(st.ReportDrops, o.id))
 					st.Queue = slices.Delete(st.Queue, i, i+1)
 					res.Dropped++
 					continue
