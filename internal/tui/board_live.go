@@ -393,6 +393,7 @@ func (w *Workspace) boardMoving() bool {
 // followBoard keeps the Board on a moving run current between publishes. It
 // sleeps on boardWake while nothing moves, so an idle Board costs no wakeups.
 func (w *Workspace) followBoard(ctx context.Context) {
+	var changes boardChanges
 	for {
 		if !w.boardMoving() {
 			select {
@@ -418,6 +419,9 @@ func (w *Workspace) followBoard(ctx context.Context) {
 			w.refreshLanes(ctx)
 			continue
 		case <-t.C:
+		}
+		if !w.workRunning() && !changes.changed(ctx, w.store) && !w.boardNeedsProgress() {
+			continue
 		}
 		w.signalModelWaits(ctx)
 		w.refreshBoard(ctx)
@@ -842,6 +846,18 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		l = layout.Compute(cols, rows+1, w.boardLayoutMode()).WithoutVitals()
 	}
 	var lines []string
+	if w.screen != nil {
+		w.screen.clock = newHeaderClock(v.now, time.Second, func(now time.Time) string {
+			header := v
+			header.now = now
+			if empty {
+				line, _ := header.firstUseHeaderLine(cols)
+				return line
+			}
+			line, _ := header.headerLine(cols)
+			return line
+		})
+	}
 	// The opening animation (P2-03) owns the body on the first paints of a
 	// fresh Board, before the first-use card or the Blocked screen.
 	// Only a v2 paint puts a v2 card on screen; every other paint takes it

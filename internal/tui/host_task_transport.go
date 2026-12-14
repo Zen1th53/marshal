@@ -109,7 +109,7 @@ func (w *Workspace) observeHostTasks() {
 	w.hostTaskObserver.Do(func() {
 		w.syncHostTasks()
 		w.startBackground(w.workers.context(), func(ctx context.Context) {
-			ticker := time.NewTicker(100 * time.Millisecond)
+			ticker := time.NewTicker(time.Second)
 			defer ticker.Stop()
 			for {
 				select {

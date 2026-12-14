@@ -69,6 +69,7 @@ func (w *Capture) listAntigravityConversations(ctx context.Context) ([]antigravi
 		if err != nil {
 			continue
 		}
+		w.live.remember(path, info)
 		stamp := fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
 		if wal, err := os.Stat(path + "-wal"); err == nil {
 			stamp += fmt.Sprintf(":%d:%d", wal.ModTime().UnixNano(), wal.Size())

@@ -724,12 +724,12 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 			// read-only and SQLite serves readers under WAL, so polling them costs
 			// the running child nothing.
 			if capturesLive(provider) {
-				if err := watch.sync(); err != nil {
+				if _, err := watch.syncLive(ctx, ""); err != nil {
 					syncErr = err
 				}
 			}
 			for _, pw := range peers {
-				if err := pw.sync(); err != nil {
+				if _, err := pw.syncLive(ctx, ""); err != nil {
 					syncErr = joinNativeSyncError(syncErr, err)
 				}
 			}
@@ -927,6 +927,7 @@ func (w *Workspace) marshalChatLaunchArgs(ctx context.Context, provider, root st
 }
 
 type nativeHistoryWatch struct {
+	live       nativehistory.LiveScan
 	authorized func(string) bool
 	chatFile   func(string) bool
 	claude     bool
@@ -967,6 +968,18 @@ func newNativeHistoryWatch(dir, root string) *nativeHistoryWatch {
 		root = resolved
 	}
 	return &nativeHistoryWatch{dir: dir, root: filepath.Clean(root), seen: make(map[string]string), resume: nativehistory.NewResume()}
+}
+
+func (w *nativeHistoryWatch) syncLive(ctx context.Context, bound string) (bool, error) {
+	capture, err := w.sharedCapture()
+	if err != nil {
+		return false, err
+	}
+	ran, err := capture.SyncLive(ctx, &w.live, bound)
+	if ran {
+		w.indexSaved, w.indexDirty = capture.IndexState()
+	}
+	return ran, err
 }
 
 func (w *nativeHistoryWatch) sync() error {

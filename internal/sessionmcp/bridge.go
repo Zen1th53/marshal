@@ -306,7 +306,7 @@ func Relay(ctx context.Context, requests, responses string, in io.Reader, out io
 			break
 		}
 		poll := []unix.PollFd{{Fd: int32(outputFD), Events: unix.POLLIN | unix.POLLHUP}}
-		_, err := unix.Poll(poll, 100)
+		_, err := unix.Poll(poll, 1000)
 		if err == unix.EINTR || err == unix.EAGAIN {
 			continue
 		}
@@ -373,7 +373,7 @@ func waitRead(ctx context.Context, fd int, buffer []byte, connected bool) (int, 
 		default:
 		}
 		poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN | unix.POLLHUP}}
-		_, err := unix.Poll(poll, 100)
+		_, err := unix.Poll(poll, 1000)
 		if err == unix.EINTR || err == unix.EAGAIN {
 			continue
 		}

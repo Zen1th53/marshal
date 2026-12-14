@@ -914,7 +914,7 @@ func (w *Workspace) permissionPopupTarget(ctx context.Context, batch []permissio
 	w.tmuxMu.Lock()
 	session, centre := w.tmuxSession, w.tmuxMarshalPaneID
 	w.tmuxMu.Unlock()
-	out, err := tmux.RunCommand(ctx, "list-clients", "-F", "#{client_name}|#{pane_id}|#{session_name}")
+	out, err := tmux.RunCommand(ctx, w.tmuxControl.Load().ClientsFilter([]string{"list-clients", "-F", "#{client_name}|#{pane_id}|#{session_name}"})...)
 	if err != nil {
 		return ""
 	}

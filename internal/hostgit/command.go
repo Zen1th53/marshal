@@ -249,3 +249,19 @@ func Root(dir string) (string, error) {
 	root, _, err := repositoryPaths(dir, true)
 	return root, err
 }
+
+// ObservationStamp is a cheap invalidation hint for display caches. It
+// follows the same worktree resolution as Command and never invokes git.
+// A commit or checkout usually updates logs/HEAD even when HEAD is symbolic.
+func ObservationStamp(dir string) (stamp [5]int64) {
+	root, metadata, err := repositoryPaths(dir, true)
+	if err != nil {
+		return
+	}
+	for i, path := range []string{root, filepath.Join(metadata, "index"), filepath.Join(metadata, "HEAD"), filepath.Join(metadata, "logs", "HEAD"), filepath.Join(metadata, "config")} {
+		if info, err := os.Lstat(path); err == nil {
+			stamp[i] = info.ModTime().UnixNano()
+		}
+	}
+	return
+}

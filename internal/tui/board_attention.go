@@ -97,7 +97,7 @@ func (w *Workspace) attentionPoll(ctx context.Context) {
 		a.notifier = n
 	}
 	a.mu.Unlock()
-	if !attentionEnabled(w.providerRoot()) {
+	if len(events) == 0 || !attentionEnabled(w.providerRoot()) {
 		return
 	}
 	for _, e := range events {

@@ -319,7 +319,7 @@ func (w *Workspace) tmuxClients(ctx context.Context) ([]string, error) {
 	if session == "" {
 		return nil, nil
 	}
-	out, err := tmux.RunCommand(ctx, "list-clients", "-t", "="+session, "-F", "#{client_activity}\t#{client_name}")
+	out, err := tmux.RunCommand(ctx, w.tmuxControl.Load().ClientsFilter([]string{"list-clients", "-t", "=" + session, "-F", "#{client_activity}\t#{client_name}"})...)
 	if err != nil {
 		return nil, err
 	}

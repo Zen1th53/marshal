@@ -3,7 +3,9 @@ package tui
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/permission"
 )
@@ -21,10 +23,13 @@ import (
 //     exist on screen, because they are rows in a frame rather than output
 //     events.
 type Screen struct {
-	term *Terminal
-	prev []string
-	rows int
-	cols int
+	clock                headerClock
+	vitals               string
+	term                 *Terminal
+	prev                 []string
+	cursorRow, cursorCol int
+	rows                 int
+	cols                 int
 }
 
 func NewScreen(term *Terminal) *Screen {
@@ -58,6 +63,11 @@ func (s *Screen) Render(lines []string, cols, rows int, cursorRow, cursorCol int
 	for len(lines) < rows {
 		lines = append(lines, "")
 	}
+
+	if s.prev != nil && cursorRow == s.cursorRow && cursorCol == s.cursorCol && slices.Equal(s.prev, lines) {
+		return
+	}
+	s.cursorRow, s.cursorCol = cursorRow, cursorCol
 
 	var output strings.Builder
 	paint := &Terminal{out: &output}
@@ -191,4 +201,39 @@ func (f Frame) Lines(cols, rows int) ([]string, int) {
 		cursorRow = len(out)
 	}
 	return out, cursorRow
+}
+
+// A header can sit beside a native chat or below the vitals row. Replace
+// only a complete, still visible header. An overlay, reset or resize always
+// takes precedence. Clock glyphs have fixed width and never move hit regions.
+type headerClock struct {
+	at     time.Time
+	every  time.Duration
+	line   string
+	render func(time.Time) string
+}
+
+func newHeaderClock(at time.Time, every time.Duration, render func(time.Time) string) headerClock {
+	return headerClock{at.Truncate(every), every, render(at), render}
+}
+
+func (s *Screen) tickClock(now time.Time) {
+	c := &s.clock
+	if c.render == nil || len(s.prev) == 0 || c.at.Equal(now.Truncate(c.every)) {
+		return
+	}
+	c.at = now.Truncate(c.every)
+	line := c.render(now)
+	if line == c.line || c.line == "" {
+		return
+	}
+	for i, row := range s.prev[:min(4, len(s.prev))] {
+		if j := strings.LastIndex(row, c.line); j >= 0 {
+			next := slices.Clone(s.prev)
+			next[i] = row[:j] + line + row[j+len(c.line):]
+			c.line = line
+			s.Render(next, s.cols, s.rows, s.cursorRow, s.cursorCol)
+			return
+		}
+	}
 }

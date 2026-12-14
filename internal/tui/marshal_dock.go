@@ -97,7 +97,7 @@ func (w *Workspace) startDock(ctx context.Context) {
 }
 
 // dockFocusEvery is how often the Board looks at which pane has the keyboard.
-const dockFocusEvery = 700 * time.Millisecond
+const dockFocusEvery = time.Second
 
 // pollBoardFocus reads whether the Board pane is the selected pane of its
 // window and repaints when that changed. An unreadable answer changes nothing.
@@ -116,7 +116,7 @@ func (w *Workspace) pollBoardFocus(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, dockWait)
 	defer cancel()
-	out, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", board, "#{pane_active}")
+	out, err := tmux.RunCommand(w.tmuxControl.Load().Context(ctx), "display-message", "-p", "-t", board, "#{pane_active}")
 	if err != nil {
 		return
 	}

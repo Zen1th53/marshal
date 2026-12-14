@@ -127,6 +127,9 @@ func (w *Workspace) Close() {
 	w.cancelCommand()
 	w.cancelGovernedDispatches()
 	w.workers.wg.Wait()
+	if c := w.tmuxControl.Swap(nil); c != nil {
+		c.Close()
+	}
 	if err := w.stopWorkspaceTmuxChat(); err != nil {
 		w.logTUIError("stop Marshal chat", err)
 	}

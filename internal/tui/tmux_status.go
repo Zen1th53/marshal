@@ -187,7 +187,7 @@ func (w *Workspace) reconcileStatus(ctx context.Context, measure bool) error {
 		w.tmuxMu.Unlock()
 		noGeometry := false
 		if isPaneID(board) {
-			if g, err := tmux.QueryPaneGeometry(ctx, board); err == nil && g.WindowWidth > 0 {
+			if g, err := tmux.QueryPaneGeometry(w.tmuxControl.Load().Context(ctx), board); err == nil && g.WindowWidth > 0 {
 				w.status.width = g.WindowWidth
 			} else {
 				noGeometry = true
@@ -225,7 +225,7 @@ func (w *Workspace) reconcileStatus(ctx context.Context, measure bool) error {
 		if row == "" || row == w.status.rows[i] {
 			continue
 		}
-		if _, err := tmux.RunCommand(ctx, "set-option", "-t", target, "status-format["+strconv.Itoa(i)+"]", row); err != nil {
+		if _, err := tmux.RunCommand(w.tmuxControl.Load().Context(ctx), "set-option", "-t", target, "status-format["+strconv.Itoa(i)+"]", row); err != nil {
 			return err
 		}
 		w.status.rows[i] = row

@@ -435,6 +435,11 @@ var retrySafe = map[string]bool{
 // A retry-safe command that runs out of its own deadline (not the caller's)
 // is tried once more, so one slow answer on a busy host is not a failure.
 func RunCommand(ctx context.Context, args ...string) ([]byte, error) {
+	if c, _ := ctx.Value(controlKey{}).(*Control); c != nil {
+		if line := controlLine(args); line != "" {
+			return c.run(ctx, line)
+		}
+	}
 	timeout := queryTimeout
 	if len(args) > 0 && (args[0] == "new-window" || args[0] == "respawn-window" || args[0] == "respawn-pane") {
 		// Creating a pane starts a real worker process. Busy hosts may need

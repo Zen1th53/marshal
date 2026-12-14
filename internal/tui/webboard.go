@@ -399,6 +399,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	srv.ConfigureDisplay(w.webDisplaySource())
 	srv.ConfigureActionFailure(w.OperatorBoardFailure)
 	srv.ConfigureDetails(w.webDetailsSource())
 	// The Team page asks for an explicit limits read when it opens and on
@@ -565,4 +566,35 @@ func webLinkInAnswer(answer string) string {
 		return ""
 	}
 	return link
+}
+
+// The server serializes display reads. The cached Board is immutable.
+// Refresh the inexpensive system and clock fields on a copy, leaving the
+// task history and cards alone until their inputs change.
+func (w *Workspace) webDisplaySource() func(uint64) vm.Board {
+	var changes boardChanges
+	var last vm.Board
+	var revision, epoch uint64
+	var collected time.Time
+	return func(frameRev uint64) vm.Board {
+		now := boardNow()
+		rev := w.boardRevision.Load()
+		w.mu.RLock()
+		st := w.store
+		w.mu.RUnlock()
+		changed := changes.changed(w.workers.context(), st)
+		if changed || rev != revision || epoch != frameRev || now.Sub(collected) >= 30*time.Second || w.workRunning() || w.boardNeedsProgress() {
+			last = w.webBoardFrame()
+			collected, revision, epoch = now, rev, frameRev
+			return last
+		}
+		b := last
+		if b.Steps.Quiet > 0 && now.After(b.Now) {
+			b.Steps.Quiet += now.Sub(b.Now)
+		}
+		b.Now, b.Top.Clock = now, now
+		w.collectV2System(&b)
+		b.Web = w.webState()
+		return b
+	}
 }

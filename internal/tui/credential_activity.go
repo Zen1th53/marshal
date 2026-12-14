@@ -25,10 +25,13 @@ func automaticCredentialActivity(provider string, at time.Time) vm.Event {
 
 // followCredentialActivity reads committed grants even when no run is selected.
 func (w *Workspace) followCredentialActivity(ctx context.Context) {
+	var changes boardChanges
 	ticker := time.NewTicker(boardFollowEvery)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		w.refreshCredentialActivity(ctx)
+		if rt := w.beatRuntime.Load(); rt != nil && changes.changed(ctx, rt.Store()) {
+			w.refreshCredentialActivity(ctx)
+		}
 		select {
 		case <-ctx.Done():
 			return

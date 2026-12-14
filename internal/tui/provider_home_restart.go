@@ -54,7 +54,7 @@ func (w *Workspace) refreshProviderHomes(ctx context.Context) {
 	read := w.providerHomes.read
 	w.mu.RUnlock()
 	before := w.providerHomeState()
-	tick := time.NewTicker(500 * time.Millisecond)
+	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for {
 		if read != nil {

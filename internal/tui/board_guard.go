@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/hostgit"
@@ -38,7 +39,7 @@ import (
 // edits, commits and the chat's are his to make (guardLook).
 
 // guardEvery is how often the guard looks at the main working tree.
-var guardEvery = 4 * time.Second
+var guardEvery = time.Minute
 
 // guardEntry is one changed path as git status reports it: its two-letter
 // porcelain status and a stamp of the file (size and modification time),
@@ -78,14 +79,15 @@ type guardAlert struct {
 
 // guardState is the guard's baseline and its pending alert.
 type guardState struct {
-	mu     sync.Mutex
-	base   guardSnapshot
-	baseOK bool
-	gen    int
-	last   guardSnapshot
-	alert  *guardAlert
-	armed  bool
-	busy   bool
+	mu       sync.Mutex
+	base     guardSnapshot
+	baseOK   bool
+	gen      int
+	last     guardSnapshot
+	alert    *guardAlert
+	armed    bool
+	busy     bool
+	activity atomic.Bool
 	// marshalWrites is what stops the open Marshal chat writing project
 	// files, set when it is launched.
 	marshalWrites marshalWriteMode
@@ -362,17 +364,42 @@ func (w *Workspace) guardWatching() bool {
 	return true
 }
 
-// followGuard looks at the main working tree every guardEvery.
+// Arm and disarm promptly. Look again on chat activity or repository
+// changes, with a slow reconciliation for edits deep in the working tree.
 func (w *Workspace) followGuard(ctx context.Context) {
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	var last time.Time
+	var watching bool
+	var previous [5]int64
 	for {
-		t := time.NewTimer(guardEvery)
 		select {
 		case <-ctx.Done():
-			t.Stop()
 			return
 		case <-t.C:
 		}
-		w.guardLook(ctx)
+		stamp := hostgit.ObservationStamp(w.providerRoot())
+		changed := stamp != previous
+		previous = stamp
+		if changed && !last.IsZero() {
+			s := &w.v2m
+			s.mu.Lock()
+			s.repoAt, s.at = time.Time{}, time.Time{}
+			s.mu.Unlock()
+			w.requestRepaint()
+		}
+		on := w.guardWatching()
+		if w.manualChatFree(ctx) {
+			w.guardStandDown()
+			on = false
+		}
+		active := w.guard.activity.Swap(false)
+		if on != watching || last.IsZero() || on && (changed || time.Since(last) >= guardEvery || active && time.Since(last) >= 5*time.Second) {
+			w.guardTick(ctx, on)
+			last, watching = time.Now(), on
+		} else if active && on {
+			w.guard.activity.Store(true)
+		}
 	}
 }
 

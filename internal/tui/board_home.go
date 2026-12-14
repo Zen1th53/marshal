@@ -674,6 +674,22 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		w.memoryAnswer(cardGoneNote, false)
 		v.status = cardGoneNote
 	}
+	if w.screen != nil {
+		// Cache only the header inputs. Neither an elapsed second nor a
+		// minute rollover should cause a second read of the run.
+		top := b.Top
+		header := boardVisual{theme: v.theme}
+		m := b.Marshal
+		page := w.boardUI.decisionFocus != "" || w.boardUI.homePage != ""
+		w.screen.clock = newHeaderClock(top.Clock, time.Minute, func(now time.Time) string {
+			t := top
+			t.Clock = now
+			if page {
+				return header.homeHeader(t, cols)
+			}
+			return header.homeScreenHeader(vm.Board{Top: t, Marshal: m}, cols)
+		})
+	}
 	if ui := &w.boardUI; ui.decisionFocus != "" {
 		return w.paintDecisionPane(v, b, cols, rows)
 	} else if ui.homePage != "" {
