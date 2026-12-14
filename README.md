@@ -13,7 +13,7 @@ separate Git worktrees, and you follow the run and review the architecture on th
 [![Go Version](https://img.shields.io/github/go-mod/go-version/Zen1th53/marshal)](https://go.dev)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20(WSL2)-informational)](#requirements)
-[![Status: early release](https://img.shields.io/badge/status-early%20release-orange.svg)](https://marshal.blackhat.uz)
+[![Status: stable](https://img.shields.io/badge/status-stable-brightgreen.svg)](https://marshal.blackhat.uz)
 
 **[Why Marshal](#why-marshal) · [Quick start](#quick-start) · [Architecture from code](#architecture-from-code) · [Scale and accuracy](#scale-and-accuracy) · [Documentation](https://marshal.blackhat.uz/docs/)**
 
