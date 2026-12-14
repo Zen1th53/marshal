@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "f73675ed76ef1d02385a69e444ad0cafafa5c68139a9cd3b5172e0e63fe0e480",
-      "bytes": 202503
+      "sha256": "52b0ff996911620f27154ca8b54c15083af7e8beea93ae2b464deca13563597e",
+      "bytes": 203350
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -581,8 +581,8 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "3f2fd13f02d6f5f38565a590addf1b73e73a5bc4015b73d59a540048b859769f",
-      "bytes": 7866
+      "sha256": "4320650b9c87ce22e874b2b81de9b590550431ab77d41e7827304af9f03e464c",
+      "bytes": 7864
     },
     {
       "path": "docs/legal/AI-CONTRIBUTION-POLICY.md",
@@ -651,8 +651,8 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "de3d10210c9ec1d0f824243c4f27b92b6a9660e1010790383f103097da41262d",
-      "bytes": 11984
+      "sha256": "c09fc761d9967f4de7a5345b127638e8f78060c3c5761fee8d598a44d6980405",
+      "bytes": 11983
     },
     {
       "path": "docs/troubleshooting.md",
@@ -661,8 +661,8 @@
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "bc754c69efc10d07c4ce619416d31a9a066a1ed1780b3cd0b295ec00bb32f83f",
-      "bytes": 13834
+      "sha256": "73877722166aaf0795fde23ab4c40877311cb83725992dda35fc747ae95b85ef",
+      "bytes": 13971
     },
     {
       "path": "examples/01-codex-task.json",
@@ -21491,8 +21491,8 @@
     },
     {
       "path": "release/INSTALL.md",
-      "sha256": "115661372c0b022f281b9de77040ea9cebe60019b3b822226b7554de4ea71868",
-      "bytes": 3631
+      "sha256": "a1c178b9c6c63b9749dcb2eb71b95cd5bef870cc03ab2da068615a22410da5e0",
+      "bytes": 3629
     },
     {
       "path": "release/RELEASE_NOTES_0.2.0.md",
@@ -22013,6 +22013,11 @@
       "path": "release/RELEASE_NOTES_0.9.9.md",
       "sha256": "863e11f41224c302ecafd65fd73271fd3d8bd546ac079fb4535a93c7edaa6c75",
       "bytes": 1350
+    },
+    {
+      "path": "release/RELEASE_NOTES_1.0.0.md",
+      "sha256": "d1734302ffc3fa44215c3af26c021659d92718b94c0d50f3a598971eaad8a58f",
+      "bytes": 846
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
