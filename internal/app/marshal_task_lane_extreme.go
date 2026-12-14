@@ -14,7 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
-func (r *Runtime) selectProcess05TaskLane(ctx context.Context, s *MarshalService, run marshal.Run, req driver.Request, parent *execution.ExecutionRun) (*execution.ExecutionRun, error) {
+func (r *Runtime) prepareProcess05TaskLaneParent(ctx context.Context, s *MarshalService, run marshal.Run, req driver.Request, parent *execution.ExecutionRun) (*execution.ExecutionRun, error) {
 	if s != nil {
 		pin, err := s.admitLaunchBase(ctx, req.RunID, run, req.Task, nil)
 		if err != nil {
@@ -59,6 +59,17 @@ func (r *Runtime) selectProcess05TaskLane(ctx context.Context, s *MarshalService
 	}
 	if err := r.Execution().Engine().SetTaskLaneParent(ctx, parent.RunID, run.BaseCommit); err != nil {
 		return nil, process05PausedSince(ctx, r, parent.RunID, req.Task.PlanTaskID, err)
+	}
+	current, err := r.Execution().Engine().GetRun(ctx, parent.RunID)
+	if err != nil {
+		return nil, err
+	}
+	return &current, nil
+}
+
+func (r *Runtime) openProcess05TaskLane(ctx context.Context, run marshal.Run, req driver.Request, parent *execution.ExecutionRun) (*execution.ExecutionRun, error) {
+	if !run.Process05Parallel {
+		return parent, nil
 	}
 	rework := taskLaneRework(req.Task)
 	if rework > 0 && rework == req.Task.PriorRunLaneAttempts {

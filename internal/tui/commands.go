@@ -567,7 +567,8 @@ func (h *CommandHandler) helpText() string {
   <prompt...>              Plain text runs nothing; use provider exec/run/prompt or a quoted prompt
   Unknown provider subcommands run nothing; /<provider> cli passes native arguments
   /update [install]        Check for a newer MARSHAL release, or install it
-  /report [--security]     Build a scrubbed problem report, preview it, then g issue · c copy · f keep · e re-check
+  /report [--id MR-…]      Report a problem: open the Web Board form (write, paste a log, preview, Submit); r on a pause or error card does the same
+  /report --terminal       Build the scrubbed report here and preview it, then g issue · c copy · f keep · e re-check
   /verification <id>       Inspect a canonical verification run
   /help                    Short overview; /help all for this full reference
   /quit, /exit             Exit TUI workspace (session remains durable in SQLite)

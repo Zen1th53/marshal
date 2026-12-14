@@ -501,11 +501,16 @@ func TestMarshalDraftBriefBindsExactCriteriaAndRuntimeWorktree(t *testing.T) {
 	root := t.TempDir()
 	binary := filepath.Join(root, "codex")
 	script := `#!/bin/sh
+if [ "$1" = login ] && [ "$2" = status ]; then echo 'Logged in using ChatGPT'; exit 0; fi
+if [ "$1" = debug ] && [ "$2" = models ]; then
+  echo '{"models":[{"slug":"gpt-6.2-sol","is_default":true}]}'
+  exit 0
+fi
 for prompt; do :; done
 if [ "$prompt" = "-" ]; then prompt=''; while IFS= read -r line || [ -n "$line" ]; do prompt="$prompt$line
 "; done; fi
-case "$prompt" in *"fresh checkout of the committed result"*"clean sandbox"*"no worker environment, network or temporary files"*"only repository content"*) ;; *) exit 98 ;; esac
-case "$prompt" in *"source is read-only"*"MARSHAL_BUILD_DIR"*) ;; *) exit 96 ;; esac
+case "$prompt" in *"fresh checkout of the committed result "*"` + marshalCheckEnvironment + `"*"only repository content"*) ;; *) exit 98 ;; esac
+case "$prompt" in *"Never include Marshal's runtime"*"MARSHAL_BUILD_DIR"*) ;; *) exit 96 ;; esac
 case "$prompt" in *"rerun after an integration merge"*"never commit history, HEAD diffs or commit structure"*"MARSHAL already records changed-file scope"*) ;; *) exit 97 ;; esac
 case "$prompt" in *"amended JSON"*) ;; *"copy each criterion string verbatim"*"runtime-assigned worktree"*) ;; *) exit 99 ;; esac
 printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\"tasks\":[{\"id\":\"a\",\"title\":\"write a\",\"criteria\":[\"a exists\"],\"paths\":[\"a.txt\"],\"depends_on\":[],\"worker\":\"codex\",\"checks\":[{\"command\":\"test -f a.txt\",\"criteria\":[\"a exists\"]}],\"instructions\":\"Use assigned worktree\",\"expected_output\":\"a.txt\"}]}"}}'

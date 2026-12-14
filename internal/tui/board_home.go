@@ -799,6 +799,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 			actions += " n " + d.Actions[1].Label
 			cardAnswers = 2
 		}
+		if _, report := homeReportRef(b, p); report {
+			actions += " · " + reportThisHint
+		}
 		if v.chatKeys {
 			actions = "F11 to the Board, then " + actions
 		}
@@ -817,9 +820,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		content = append(content, v.homeLines("From you", from, cols, fromTone, 3)...)
 		if file := scopeRefusedFile(p.manual.refused); file != "" && p.manual.task != "" {
 			// Building again fails the same way: the task must be widened.
-			content = append(content, v.homeLines("", "widen the task: /marshal files "+p.manual.task+" "+file+" · or y builds again · tell the Marshal to drop it", cols, fromTone, 3)...)
+			content = append(content, v.homeLines("", "widen the task: /marshal files "+p.manual.task+" "+file+" · or y builds again · tell the Marshal to drop it · "+reportThisHint, cols, fromTone, 3)...)
 		} else {
-			content = append(content, v.homeLines("", "y builds again · tell the Marshal to drop it", cols, fromTone, 2)...)
+			content = append(content, v.homeLines("", "y builds again · tell the Marshal to drop it · "+reportThisHint, cols, fromTone, 2)...)
 		}
 	} else if b.Top.ChooseWorkMode {
 		// The work-mode question is the From-you line; a usage-counts or
@@ -829,7 +832,11 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 			content = append(content, v.homeLines("", from, cols, "accent", 2)...)
 		}
 	} else {
-		content = append(content, v.homeLines(fromLabel, from, cols, fromTone, fromMost)...)
+		shown := from
+		if _, report := homeReportRef(b, p); report && b.Paused != nil && !v.chatKeys {
+			shown += " · " + reportThisHint
+		}
+		content = append(content, v.homeLines(fromLabel, shown, cols, fromTone, fromMost)...)
 		if p.kind == "paused" || p.kind == "delivery" || p.kind == decisionRequirements {
 			cardEnd = content[len(content)-1]
 		}
@@ -1034,6 +1041,13 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 			}
 		})
 		return true
+	}
+	if isRune(event, 'r') && !w.boardUI.paletteKey {
+		// r on a pause or error card opens Report a problem for it.
+		if ref, ok := w.homeReportTarget(); ok {
+			w.settleKey(event, func() { w.homeReportKey(ref) })
+			return true
+		}
 	}
 	if !w.boardUI.paletteKey && homeStrayRune(event.Rune) {
 		// Home has five keys. These live in the Ctrl+K palette and as typed

@@ -1,15 +1,125 @@
 # Problem reports and crash reports
 
-Marshal has two ways to tell its maintainers that something went wrong:
+Marshal has three ways to tell its maintainers that something went wrong:
 
-- **A problem report** that you build, read and share yourself. Marshal never
-  sends it. Use it for any bug.
+- **Report a problem**: you write what happened, paste a log if you have
+  one, see exactly what would leave your computer, and press **Submit**.
+  Nothing is sent without that click, and every report needs its own.
+- **Share it yourself**: build the same scrubbed report as a file, read it,
+  and attach it to a prefilled GitHub issue. Marshal never sends it.
 - **An automatic crash report** that Marshal sends after a crash, only if you
   said yes. It holds a few fixed fields and no text from your computer.
 
-The two are independent of each other and of [telemetry](telemetry.md).
+The three are independent of each other and of [telemetry](telemetry.md):
+answering one never answers another.
 
-## Build a problem report
+## Report a problem
+
+**On the Web Board:** Settings → **Report a problem**. In the terminal Board,
+`/report`, the palette's **Report a problem** (Ctrl+K) and `r` on a pause or
+error card open the same form in your browser; `r` fills in which failure it
+is about.
+
+| Field | What it is |
+|---|---|
+| Summary | Required. One line, up to 200 characters. |
+| Details | What you did, what you expected, and any log you paste. Up to 32 KiB. |
+| Contact | Optional, one line, up to 200 characters. Only secrets and paths are removed from it, so an e-mail address stays readable; leave it empty to stay anonymous. |
+| Attach the generated report | On by default: the same scrubbed report `marshal report` builds (version, platform, settings and the last failure). |
+| This is a security problem | Marks the report as a security problem. |
+
+**Preview** scrubs everything and shows the exact text that would be sent:
+each field, the attached report and how many secrets, paths and names were
+removed. **Show the request body** shows the one JSON object itself. Text
+over a limit is cut, and the cut is marked in the text (`[cut here: …]`) and
+listed under the counts. Changing anything after Preview hides **Submit**
+until you preview again. **Submit** scrubs once more and sends exactly what
+you saw, once.
+
+Only the secret value and the path are removed; the rest of the line stays.
+For example, the message
+`The Board froze after merge. log: OPENAI_API_KEY=sk-… path /Users/alice/x.go`
+is sent as
+`The Board froze after merge. log: OPENAI_API_KEY=[REDACTED] path ~/…/x.go`
+and the counts say `1 secret removed, 1 path removed, 0 names removed`. A
+path inside your home folder keeps only its file name (`~/…/x.go`), a path
+inside the project keeps its place in the project (`<project>/…`), and any
+other path becomes `<path>`. A line that is nothing but a secret, such as a
+private key block or a token on its own, is replaced as a whole.
+
+**From a terminal**, also when the terminal Board does not start:
+
+```sh
+marshal report --send --message "The Board does not open after the update"
+marshal report --send --message-file notes.txt   # first line is the summary
+some-command 2>&1 | marshal report --send -       # the message from stdin
+```
+
+`--contact TEXT` adds a contact, `--no-report` leaves the generated report
+out, `--id MR-ABCD2345` attaches the report for that failure and `--security`
+marks a security problem. It prints the same preview, asks
+`Send this report? [y/N]` in your terminal and prints the same result line.
+Without a terminal to answer on, it prints the preview and sends nothing.
+Like `marshal report`, it refuses to run inside a session Marshal started for
+a provider.
+
+### The result
+
+Every report you submit gets its own new id, `MR-` and 8 letters or digits,
+shown in the preview and kept when the report is saved and sent later. The
+attached generated report keeps the id `marshal report` shows inside its
+text. The form, the CLI and the list under the form
+(**Earlier reports**) show one of:
+
+| Result | What happened |
+|---|---|
+| `Sent — MR-AB2CD3EF` | The Marshal Community Cloud has it. |
+| `The server refused: 429 Too Many Requests: … (try again in 2m0s) — MR-…` | The server answered no (too large, too many, or not readable). Nothing is queued. |
+| `Saved on this computer, not sent (offline) — MR-… — <path>` | The server could not be reached, or answered 404 or an error. The report is saved and queued. |
+| `Saved on this computer, not sent (reports are switched off (MARSHAL_CLOUD_ENDPOINT=off)) — MR-… — <path>` | Saved only; never queued, never sent by itself. |
+| `Saved on this computer, not sent (governed edition) — MR-… — <path>` | The governed edition sends nothing; give the file to your administrator. |
+
+A development build that would talk to the production Community Cloud also
+saves only, and says so.
+
+### Queued reports
+
+A report saved offline is offered once, the next time you start Marshal in a
+terminal:
+
+```
+1 problem report was not sent — send now / keep / delete
+[s] send now  [k] keep  [d] delete  (Enter: keep)
+```
+
+**Send now** sends it as it was previewed. **Keep** moves it to `saved/`,
+where it is never sent by itself. **Delete** removes it. The question is not
+asked again for the same report.
+
+### Delete a saved report
+
+Saved problem reports are JSON files in `problem-reports/` in the folder
+under [Where reports and failure records are kept](#where-reports-and-failure-records-are-kept):
+`pending/` (queued), `saved/` (kept), and `results.json` (the last 20 results
+the list under the form shows). Delete any of them, or the whole
+`problem-reports/` folder, at any time.
+
+### What is sent
+
+One JSON POST to `<cloud endpoint>/v1/problem-reports`, at most 96 KiB:
+
+```json
+{"id":"MR-AB2CD3EF","signature":"…","kind":"manual","version":"…","os":"darwin","arch":"arm64","edition":"default",
+ "summary":"…","details":"…","report":"…","contact":"","security":false}
+```
+
+The summary, details and attached report are scrubbed as described under
+[What is never collected](#what-is-never-collected); the contact goes through
+the secret passes only. The request carries no installation id, no
+authorization and no cookies. A report sent this way does not change your
+telemetry or crash report choice.
+
+## Share it yourself
 
 Run this in a terminal:
 
@@ -36,13 +146,15 @@ class, the report id and its signature. The report text is not in the link.
 
 Other ways to build the same report:
 
-- **In the terminal Board:** `/report`, then `/report g`, `/report c`,
-  `/report f` or `/report e`. Opening the issue and copying each ask for
+- **In the terminal Board:** `/report --terminal` (or `/report` when the Web
+  Board cannot open), then `/report g`, `/report c`, `/report f` or
+  `/report e`. Opening the issue and copying each ask for
   `/report g confirm` or `/report c confirm` first.
-- **On the Web Board:** Settings → **Report a problem** → **Build report**.
-  The page shows a short summary. The full text appears only when you open
-  it, and **Download** saves the file. The Web Board does not save or send
-  anything itself.
+- **On the Web Board:** Settings → **Report a problem** → under **Or share
+  it yourself**, **Build report**. The page shows a short summary. The full
+  text appears only when you open it, **Download** saves the file, and
+  **Open a prefilled GitHub issue** opens the issue form. This part of the
+  page does not save or send anything itself.
 
 Options:
 
@@ -61,7 +173,7 @@ inside a session Marshal started for a provider.
 In the governed edition, `marshal report` only saves the file. Give it to
 your administrator.
 
-## What a problem report contains
+## What the generated report contains
 
 - The report id (`MR-` and 8 letters or digits) and the failure signature.
 - The Marshal version, commit, build date, edition and state schema.
@@ -81,16 +193,17 @@ your administrator.
 
 ## What is never collected
 
-A problem report never contains source code, diffs, prompts, transcripts,
-pane content, project memory, the state database, environment values,
-command arguments, Git remotes, branch names, your installation id or any
-key.
+The generated report never contains source code, diffs, prompts,
+transcripts, pane content, project memory, the state database, environment
+values, command arguments, Git remotes, branch names, your installation id
+or any key. A report you write holds only what you write and paste, after
+the same scrubbing.
 
-Before the report is written, Marshal removes:
+Before a report is written or previewed, Marshal removes:
 
 1. the values of credential environment variables it knows about;
 2. anything that looks like a secret (tokens, keys, passwords), and any line
-   that still looks like one;
+   that still looks like one apart from the markers already placed;
 3. absolute paths, your user, host and project names, tmux session names,
    email addresses and IP addresses.
 
@@ -108,8 +221,8 @@ folder per user, never in `~/.config`:
 | macOS | `~/Library/Logs/Marshal` |
 | Linux and WSL2 | `$XDG_STATE_HOME/marshal`, or `~/.local/state/marshal` |
 
-Saved reports go to `reports/` in that folder. The folder is readable only by
-you. Delete it at any time; Marshal creates it again when it needs it.
+Saved reports go to `reports/` in that folder, problem reports you wrote to
+`problem-reports/`. The folder is readable only by you. Delete it at any time; Marshal creates it again when it needs it.
 
 When a command fails for a real reason, Marshal prints one line such as
 `Error MR-ABCD2345. To report it: marshal report`. Usage errors and refusals
@@ -168,3 +281,6 @@ Any of these stops them:
 
 Crashes that occur with **Never** set or with the Cloud endpoint switched
 off stay local even if you enable reports later. `marshal report` still works.
+
+Automatic crash reports keep their fixed fields. Text you write goes only in
+a report you submit yourself under [Report a problem](#report-a-problem).

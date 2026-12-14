@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
@@ -57,7 +58,7 @@ func architectureRuntimeFixture(t *testing.T, scenario string) (*Runtime, contex
 	if err = os.WriteFile(binary, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	cli := &MarshalCLI{Provider: "claude", Binary: binary, Dir: filepath.Join(r.layout.Worktrees, integrationTaskID(id, run)), ProjectID: r.ProjectIdentity(), runtime: r}
+	cli := &MarshalCLI{Provider: "claude", Binary: binary, roleModel: "host-observed-model", Dir: filepath.Join(r.layout.Worktrees, integrationTaskID(id, run)), ProjectID: r.ProjectIdentity(), runtime: r}
 	return r, ctx, cli, verification.BundleEnvelope{Bundle: bundle, Payloads: map[string][]byte{}}, session.ID, capture
 }
 
@@ -70,6 +71,9 @@ func TestRequiredArchitectureRuntimeActualHostTurnAndCanonicalCompatibility(t *t
 	text, err := os.ReadFile(capture)
 	if err != nil || !strings.Contains(string(text), "Preserve original accepted history and evidence.") {
 		t.Fatal("host reviewer did not receive mandatory memory", err)
+	}
+	if !strings.Contains(string(text), "never withhold delivery") || !strings.Contains(string(text), "ScopedInvariants") {
+		t.Fatal("final review did not separate Marshal runtime descriptions from project requirements")
 	}
 	if _, err = cli.takeRequiredMarshalTurnCapture(r); err == nil {
 		t.Fatal("consumed actual turn reused")
@@ -178,5 +182,34 @@ func TestArchitectureReviewerReceivesAcceptedReviewPayloads(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(input.EvidenceRefs, " "), "bundle-entry:"+path+":"+hex.EncodeToString(sum[:])) {
 		t.Fatal("review payload has no canonical evidence reference")
+	}
+}
+
+func TestLegacyRuntimeInvariantKeepsProjectRequirements(t *testing.T) {
+	const project = "Tasks bytes then lines serialize shared changes to wc.py, test_wc.py and README.md; each has one canonical Goal criterion."
+	const runtime = "Runtime provides independent result review, clean-sandbox verification and integrated conformance."
+	const mixed = project + " " + runtime
+	const sandbox = "The application runtime must execute plugins in a clean sandbox."
+	for rule, want := range map[string]string{
+		mixed: project, runtime: "", sandbox: sandbox, project: project,
+		"Marshal runs the assigned checks in a clean sandbox. " + project: project,
+		"Marshal's runtime performs clean sandbox verification.":          "",
+		project + " " + runtime + " " + sandbox:                           project + " " + sandbox,
+	} {
+		if got := projectcontext.ProjectInvariant(rule); got != want {
+			t.Errorf("project portion of %q = %q, want %q", rule, got, want)
+		}
+		draft := architectureTestProposal()
+		draft["constraints"] = []string{rule}
+		if err := (&MarshalCLI{}).validateArchitectureDraft(architectureTestJSON(t, draft)); (err != nil) != (want != rule) {
+			t.Errorf("browser draft %q: %v", rule, err)
+		}
+		c := projectcontext.Contract{Invariants: []string{rule}}
+		if err := ValidateContractQuality(c, nil); (err != nil) != (want != rule) {
+			t.Errorf("new proposal %q: %v", rule, err)
+		}
+	}
+	if strings.Contains(MarshalCheckContract, "clean sandbox") || !strings.Contains(MarshalCheckContract, "as the user on the host") {
+		t.Fatal("planner misstates the check environment")
 	}
 }

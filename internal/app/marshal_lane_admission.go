@@ -161,7 +161,17 @@ func (s *MarshalService) escalateTaskLaneAdmission(ctx context.Context, runID st
 		reason = "A task's earlier attempt was interrupted, and Marshal couldn't close it. Nothing new ran."
 		summary = firstNonEmpty(strings.TrimSpace(t.Title), taskID) + " couldn't start: its earlier attempt was interrupted and is still recorded as running."
 	}
-	pauseMarshal(&run, marshal.Pause{Reason: reason, Resolutions: []string{"Press Enter to try it again."}, Detail: detail, Code: marshal.CodeLaneAdmission, Action: marshal.PauseRetryTask, TaskID: taskID})
+	action := marshal.PauseRetryTask
+	next := "Press Enter to try it again."
+	if taskID == run.FinalFixTask && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto && !laneRefusalRetrySafe(cause) {
+		// Retrying the same sealed plan cannot repair a binding mismatch.
+		// Use the Board's amendment flow, which keeps the merged results.
+		action = marshal.PauseUsePlan
+		reason = taskID + " could not start because its execution lane does not match the approved plan."
+		next = "Ask Marshal to amend the plan for " + taskID + " with a valid worker and task scope, then approve the amended plan."
+		summary = reason + " " + next
+	}
+	pauseMarshal(&run, marshal.Pause{Reason: reason, Resolutions: []string{next}, Detail: detail, Code: marshal.CodeLaneAdmission, Action: action, TaskID: taskID})
 	event, err := s.decisionEvent(runID, taskID, events.EventTypeMarshalEscalated, map[string]any{
 		"reason": machine, "summary": summary, "counted": false,
 	})

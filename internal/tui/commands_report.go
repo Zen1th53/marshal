@@ -12,11 +12,14 @@ import (
 	"github.com/Zen1th53/marshal/internal/reportbuild"
 )
 
-// /report is `marshal report` inside the workspace: it builds the same
+// /report opens the Web Board's Report a problem form (report_form.go),
+// for the failure --id names. With --terminal, or when the Web Board cannot
+// open, it is `marshal report` inside the workspace: it builds the same
 // scrubbed local report through reportbuild, shows its exact bytes, and the
 // person chooses what happens next with the same letters:
 //
-//	/report [--security] [--id MR-XXXXXXXX]  build, save and preview
+//	/report [--id MR-XXXXXXXX]                         open the Web form
+//	/report --terminal [--security] [--id MR-XXXXXXXX]  build, save and preview
 //	/report g   open a prefilled GitHub issue (asks /report g confirm first)
 //	/report c   copy the whole report (asks /report c confirm first)
 //	/report f   keep the file and stop
@@ -25,7 +28,7 @@ import (
 // Marshal sends nothing itself. Changes to the file are previewed before
 // confirmation.
 
-const reportTUIUsage = "Usage: /report [--security] [--id MR-XXXXXXXX] · then /report g|c|f|e"
+const reportTUIUsage = "Usage: /report [--id MR-XXXXXXXX] opens the Web form · /report --terminal [--security] [--id MR-XXXXXXXX] · then /report g|c|f|e"
 
 // The outbound steps are variables so tests never start a browser or touch
 // the clipboard; reportStateDir keeps saved reports out of a tester's home.
@@ -57,7 +60,29 @@ func (h *CommandHandler) handleReport(ctx context.Context, args []string, sequen
 		step = strings.ToLower(args[0])
 	}
 	if step == "" {
-		return h.reportBuild(ctx, args)
+		terminal, rest := false, make([]string, 0, len(args))
+		for _, arg := range args {
+			if arg == "--terminal" {
+				terminal = true
+				continue
+			}
+			rest = append(rest, arg)
+		}
+		if terminal || h.ws == nil {
+			return h.reportBuild(ctx, rest)
+		}
+		// Report a problem is the Web Board's form; the terminal-only report
+		// stays for when the Web Board cannot open.
+		id, ok := reportFormID(rest)
+		if !ok {
+			return reportTUIUsage, nil
+		}
+		answer, err, opened := h.ws.openReportForm(ctx, id)
+		if opened {
+			return answer, err
+		}
+		out, err := h.reportBuild(ctx, rest)
+		return reportNoWebBoard(nil) + "\n\n" + out, err
 	}
 	pending := h.report
 	if pending == nil {
@@ -158,7 +183,32 @@ func (h *CommandHandler) handleReport(ctx context.Context, args []string, sequen
 	return reportTUIUsage, nil
 }
 
-// reportBuild is bare /report: build, save, preview.
+// reportFormID reads /report's flags for the Web form: --id selects the
+// failure; --security is a checkbox on the form. ok is false for an unknown
+// argument.
+func reportFormID(args []string) (string, bool) {
+	id := ""
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--security":
+		case arg == "--id" && i+1 < len(args):
+			i++
+			id = args[i]
+		case strings.HasPrefix(arg, "--id="):
+			id = strings.TrimPrefix(arg, "--id=")
+		default:
+			return "", false
+		}
+	}
+	if id != "" && !bugreport.ValidReportID(id) {
+		return "", false
+	}
+	return id, true
+}
+
+// reportBuild is /report --terminal (and /report without a Web Board):
+// build, save, preview.
 func (h *CommandHandler) reportBuild(ctx context.Context, args []string) (string, error) {
 	security, id := false, ""
 	for i := 0; i < len(args); i++ {

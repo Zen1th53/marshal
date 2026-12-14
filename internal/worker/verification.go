@@ -85,7 +85,11 @@ func runUnconfined(ctx context.Context, cause error, dir string, command []strin
 		env = append(os.Environ(), "MARSHAL_BUILD_DIR="+build)
 	}
 	result, err := New(timeout, 3*time.Second, limit).Run(ctx, adapter.Command{Path: command[0], Args: command[1:], Dir: dir, Env: env})
-	result.Isolation = model.IsolationCapability{Level: model.IsolationProcessOnly, Reason: UnconfinedReasonPrefix + "ran on the host after confinement refused: " + cause.Error()}
+	reason := cause.Error()
+	if cause != errHostVerification {
+		reason = "ran on the host after confinement refused: " + reason
+	}
+	result.Isolation = model.IsolationCapability{Level: model.IsolationProcessOnly, Reason: UnconfinedReasonPrefix + reason}
 	if err == nil && (result.TimedOut || result.Cancelled || result.OutputTruncated) {
 		err = fmt.Errorf("%w: verification did not complete", model.ErrUnavailable)
 	}

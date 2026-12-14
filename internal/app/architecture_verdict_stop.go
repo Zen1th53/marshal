@@ -134,7 +134,7 @@ func architectureObligationText(c projectcontext.Contract, id string) string {
 	switch kind {
 	case "invariant":
 		if text, ok := index(c.Invariants); ok {
-			return "the architecture rule \"" + text + "\""
+			return "the architecture rule \"" + projectcontext.ProjectInvariant(text) + "\""
 		}
 	case "prohibited":
 		if text, ok := index(c.ProhibitedChanges); ok {

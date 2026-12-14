@@ -22,6 +22,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/verification"
 )
 
 // Marshal was stopped (SIGTERM) while a governed worker ran task convert's
@@ -32,6 +33,15 @@ import (
 // task again in its next lane. The run completes with no pause and no rework
 // counted.
 func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) {
+	runInterruptedLane(t, false)
+}
+
+func TestInterruptedRunFinalFixBindsFirstModelAndDelivers(t *testing.T) {
+	runInterruptedLane(t, true)
+}
+
+func runInterruptedLane(t *testing.T, finalFix bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 
@@ -79,7 +89,11 @@ func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) 
 			return execution.TaskResult{}, err
 		}
 		t.Cleanup(func() { _ = trap.Close() })
-		if err := os.WriteFile(filepath.Join(worktree, task.TaskID+".txt"), []byte("done\n"), 0600); err != nil {
+		file, content := task.TaskID+".txt", "done\n"
+		if task.TaskID == "final-fix-1" {
+			file, content = "convert.txt", "corrected\n"
+		}
+		if err := os.WriteFile(filepath.Join(worktree, file), []byte(content), 0600); err != nil {
 			return execution.TaskResult{}, err
 		}
 		return execution.TaskResult{TaskID: task.TaskID, Success: true}, nil
@@ -129,7 +143,18 @@ func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) 
 	}
 	s.GovernedDrivers = map[string]driver.Driver{"codex": driver.Governed{Provider: "codex", Run: runtime.marshalProcess05Run(s)}}
 	s.CrossReview = func(_ context.Context, task marshal.Task, _ marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
-		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:test -f " + task.PlanTaskID + ".txt"}}, "review-test", nil
+		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:" + task.Checks[0].Command}}, "review-test", nil
+	}
+	if finalFix {
+		verify := s.requiredCanonicalVerification
+		s.requiredCanonicalVerification = func(ctx context.Context, id string, run marshal.Run, head string) (verification.Session, verification.Binding, error) {
+			if run.FinalFixRound == 0 {
+				return verification.Session{}, verification.Binding{}, &architectureNotAcceptedError{
+					Head: head, Outcome: "INCOMPATIBLE", Shortfalls: []architectureShortfall{{What: "the converted text", Status: "FAIL", Reason: "convert.txt must contain corrected"}},
+				}
+			}
+			return verify(ctx, id, run, head)
+		}
 	}
 	s.Verify = fixture.Verify
 	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier-test")
@@ -232,6 +257,13 @@ func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) 
 	for _, task := range finished.Tasks {
 		if task.State != marshal.Merged || len(task.ReturnsByAgent) != 0 {
 			t.Fatalf("task %s ended %s (returns %v)", task.PlanTaskID, task.State, task.ReturnsByAgent)
+		}
+	}
+	if finalFix {
+		parts, err := runtime.process05Runs(ctx, finished)
+		if err != nil || finished.FinalFixTask != "final-fix-1" || len(parts) != 2 || len(parts[0].RetainedMerges) != 2 ||
+			parts[0].TaskProviderSwitches[finished.FinalFixTask].Receipt == "" || parts[1].LaneTaskID != finished.FinalFixTask {
+			t.Fatalf("expected one rebound fix lane with both merges retained, got %d runs, fix %q: %v", len(parts), finished.FinalFixTask, err)
 		}
 	}
 	closed, err := service.GetRun(ctx, lane.RunID)

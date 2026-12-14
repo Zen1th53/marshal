@@ -32,7 +32,7 @@ func TestLaneAdmissionPauseIsPlain(t *testing.T) {
 		t.Fatalf("launches=%d activity=%q, want one retry by itself", launches, activity)
 	}
 	pause := run.Pause
-	if pause == nil || pause.Reason != "A task couldn't start because too many tasks were running. Nothing ran." || len(pause.Resolutions) == 0 || pause.Resolutions[0] != "Press Enter to try it again." || !strings.HasPrefix(pause.Detail, "task lane admission refused: ") {
+	if pause == nil || pause.Reason != "A task couldn't start because too many tasks were running. Nothing ran." || len(pause.Resolutions) == 0 || pause.Resolutions[0] != "Press y and confirm with Enter to try it again." || pause.Action != marshal.PauseRetryTask || pause.Detail != "task lane capacity exhausted" {
 		t.Fatalf("capacity pause: %+v", pause)
 	}
 	decisions, err := s.Store.MarshalDecisions(t.Context(), "par")

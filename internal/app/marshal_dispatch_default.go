@@ -135,6 +135,8 @@ func prepareReturnedTaskRetry(_ marshal.Run, _ *marshal.Task) {}
 
 func reworkFailedLaneWorker(_ marshal.Run, _ marshal.Task) bool { return false }
 
+const marshalCheckEnvironment = "in a clean sandbox with no worker environment, network or temporary files from the worker. The source is read-only."
+
 const isExtremeBuild = false
 
 // retireWorkerReturns gives a worker a fresh return count on reassignment or

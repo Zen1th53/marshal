@@ -438,6 +438,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 		srv.ConfigureMemory(w.webMemorySource())
 	}
 	srv.ConfigureReport(w.webReportSource())
+	srv.ConfigureProblemReports(&webboard.ProblemConfig{Root: w.workDir, Dir: reportStateDir})
 	if st != nil {
 		if err := srv.ConfigureSettings(webboard.SettingsConfig{
 			SourceContext: w.webSettingsStateContext, Store: st,

@@ -147,6 +147,35 @@ func readCrashKey(ctx context.Context, in *os.File, timeout time.Duration, promp
 }
 
 func readCrashKeyFD(ctx context.Context, fd int, timeout time.Duration) string {
+	return readKeyFD(ctx, fd, timeout, "aAyYtToOnN")
+}
+
+// readOfferKey is readCrashKey for the queued problem report offer: s, k or
+// d, lower case.
+func readOfferKey(ctx context.Context, in *os.File, timeout time.Duration, prompt func()) (string, bool) {
+	fd := int(in.Fd())
+	flags, err := unix.FcntlInt(in.Fd(), unix.F_GETFL, 0)
+	if err != nil {
+		return "", false
+	}
+	if flags&unix.O_NONBLOCK == 0 {
+		if err := unix.SetNonblock(fd, true); err != nil {
+			return "", false
+		}
+		defer unix.FcntlInt(in.Fd(), unix.F_SETFL, flags)
+	}
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return "", false
+	}
+	defer term.Restore(fd, state)
+	prompt()
+	return strings.ToLower(readKeyFD(ctx, fd, timeout, "sSkKdD")), true
+}
+
+// readKeyFD waits at most timeout for one of the accepted keys; Enter,
+// Ctrl+C and Ctrl+D answer "".
+func readKeyFD(ctx context.Context, fd int, timeout time.Duration, accepted string) string {
 	deadline := time.Now().Add(timeout)
 	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 	var key [1]byte
@@ -166,10 +195,10 @@ func readCrashKeyFD(ctx context.Context, fd int, timeout time.Duration) string {
 		if err != nil || n == 0 {
 			break
 		}
-		switch key[0] {
-		case '\r', '\n', 3, 4:
+		switch {
+		case key[0] == '\r' || key[0] == '\n' || key[0] == 3 || key[0] == 4:
 			return ""
-		case 'a', 'A', 'y', 'Y', 't', 'T', 'o', 'O', 'n', 'N':
+		case strings.IndexByte(accepted, key[0]) >= 0:
 			return string(key[:])
 		}
 	}

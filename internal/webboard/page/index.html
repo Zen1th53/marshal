@@ -443,12 +443,45 @@
           <div class="setsec-head"><h2 id="h-machine">This computer and run</h2><p class="muted">Read-only facts about this machine, this run and the settings history.</p></div>
           <div id="set-facts" class="facts"></div>
         </section>
-    <section class="panel" id="report-panel" data-search="report a problem bug build report download" aria-labelledby="h-report">
+    <section class="panel" id="report-panel" data-search="report a problem bug build report download send submit paste log" aria-labelledby="h-report">
       <h2 id="h-report" class="lbl">Report a problem</h2>
-      <p class="muted">Builds the same local report as <code>marshal report</code>: Marshal version, platform, settings and the last failure, with secrets, paths and names removed. Nothing is sent; you read it, then download it and share it yourself.</p>
+      <p class="muted">Write what happened and paste a log if you have one. Preview shows the exact text that would leave this computer after secrets, paths and names are removed; nothing is sent until you press Submit. Every report needs its own Submit; this is separate from telemetry and from automatic crash reports.</p>
+      <form id="problem-form" class="problem-form" novalidate>
+        <p id="problem-about" class="muted" hidden></p>
+        <label class="problem-field">Summary <span class="faint">(required, up to 200 characters)</span>
+          <input id="problem-summary" type="text" autocomplete="off" spellcheck="true" required></label>
+        <label class="problem-field">Details <span class="faint">(what you did, what you expected, and any log you paste; up to 32 KiB)</span>
+          <textarea id="problem-details" rows="8" spellcheck="false"></textarea></label>
+        <label class="problem-field">Contact <span class="faint">(optional, one line, up to 200 characters; secrets and paths are removed, the rest is sent as you write it)</span>
+          <input id="problem-contact" type="text" autocomplete="off" spellcheck="false"></label>
+        <label><input id="problem-attach" type="checkbox" checked> Attach the generated report (version, platform, settings and the last failure, already scrubbed)</label>
+        <label><input id="problem-security" type="checkbox"> This is a security problem</label>
+        <div class="acts">
+          <button id="problem-preview" type="button">Preview</button>
+          <button id="problem-submit" type="button" hidden>Submit</button>
+        </div>
+      </form>
+      <p id="problem-notice" role="status"></p>
+      <div id="problem-preview-box" hidden>
+        <p class="lbl">This is exactly what Submit sends</p>
+        <p id="problem-counts"></p>
+        <pre id="problem-text" class="ev-pre"></pre>
+        <details id="problem-body-box">
+          <summary>Show the request body</summary>
+          <pre id="problem-body" class="ev-pre"></pre>
+        </details>
+      </div>
+      <p id="problem-result" role="status" hidden></p>
+      <div id="problem-results-box" hidden>
+        <p class="lbl">Earlier reports</p>
+        <ul id="problem-results" class="plain"></ul>
+      </div>
+      <h3 class="lbl">Or share it yourself</h3>
+      <p class="muted">Build the same local report as <code>marshal report</code>, read it, download it, and attach it to a prefilled GitHub issue.</p>
       <div class="acts">
         <button id="report-build" type="button">Build report</button>
         <button id="report-download" type="button" hidden>Download</button>
+        <a id="report-issue" href="#settings" target="_blank" rel="noopener noreferrer" hidden>Open a prefilled GitHub issue</a>
       </div>
       <p id="report-notice" role="status"></p>
       <dl id="report-summary" class="kv" hidden></dl>
@@ -465,6 +498,7 @@
     <section class="panel" id="terminal-board-help" data-search="terminal board palette help keys views classic transcript worker pane diff MCP" aria-labelledby="h-terminal-board">
       <h2 id="h-terminal-board" class="lbl">Terminal Board help</h2>
       <p>Press <kbd>Ctrl+K</kbd> in the terminal to find views and actions by name, or type <code>/help</code> for the list. <kbd>F11</kbd> switches between chat and the Board.</p>
+      <p id="terminal-report-key">On a pause or error card, <kbd>r</kbd> (<em>r report this</em>) opens <a href="#settings/report">Report a problem</a> here for that failure; <code>/report</code> and <kbd>Ctrl+K</kbd> → <em>Report a problem</em> open it too. When the terminal Board does not start, run <code>marshal report --send</code>.</p>
       <p id="terminal-worker-views">Use <strong>Open the classic transcript</strong> or search for a worker pane in the terminal palette. Here, open <a href="#work">Work</a> and select a task to read its details, diff and transcript when available.</p>
       <p id="terminal-view-links">For browser views, use <a href="#work">Work</a> for Plan and workers, <a href="#team">Team</a> for providers, <a href="#memory">Memory</a>, <a href="#architecture">Architecture</a>, and <a href="#settings">Settings</a> for host facts.</p>
       <p id="terminal-popup-help">In the terminal, search the palette for the working-tree diff or MCP failure details. Type <code>/</code> for command completion. Multi-line command results open in a scrollable answer.</p>

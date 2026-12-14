@@ -34,6 +34,14 @@ Use GitHub's private vulnerability reporting:
 `marshal report --security` builds a scrubbed report with the affected
 version and environment to attach there; it never offers a public issue.
 
+You can also send it from Marshal itself: on the Web Board, Settings →
+**Report a problem**, tick **This is a security problem**, preview and
+**Submit**; or run `marshal report --send --security`. The report goes only
+to the Marshal Community Cloud, marked as a security problem, after you have
+seen exactly what it holds; it is never posted publicly. Keep exploit details
+out of it if you prefer the advisory form, and never paste live secrets: the
+scrubber removes what it recognizes, not everything.
+
 If that form is unavailable, contact the project maintainer through an
 explicitly published private security contact. If neither private channel is
 available, open a

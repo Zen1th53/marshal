@@ -4340,16 +4340,22 @@ features:
 
   - id: problem-report
     status: works
-    name: Problem reports you read and share yourself (marshal report, /report, Web Board Report a problem)
+    name: Report a problem with a paste field, an exact preview and Submit (Web Board form, /report, r report this, marshal report --send), and problem reports you read and share yourself (marshal report, /report --terminal)
     editions: [default, governed]
     sources:
       - internal/reportbuild/reportbuild.go
+      - internal/reportbuild/problem.go
+      - internal/cloud/problem_report.go
       - internal/cli/report.go
+      - internal/cli/report_send.go
       - internal/tui/commands_report.go
+      - internal/tui/report_form.go
       - internal/tui/webboard_report.go
       - internal/webboard/report.go
+      - internal/webboard/problem.go
       - internal/webboard/page/app.js
       - internal/bugreport/render.go
+      - internal/bugreport/scrub.go
     tests:
       - internal/reportbuild.TestBuildWithoutSaveWritesNothing
       - internal/cli.TestReportRunsFromHomeWithoutTmuxDaemonOrNetwork
@@ -4360,13 +4366,23 @@ features:
       - internal/bugreport.TestIssueURLFieldsExistInTheIssueTemplate
     docs:
       - docs/bug-reports.md
+      - docs/troubleshooting.md
     web:
+      - routeOrCommand: "#settings"
+        anchor: '$("problem-preview").onclick'
+        kind: control
+      - routeOrCommand: "#settings"
+        anchor: '$("problem-submit").onclick'
+        kind: control
       - routeOrCommand: "#settings"
         anchor: '$("report-build").onclick'
         kind: control
     tui:
       - routeOrCommand: /report
         anchor: 'func (h *CommandHandler) handleReport('
+        kind: control
+      - routeOrCommand: /report opens the Web Board form (also Home → r report this)
+        anchor: 'h.ws.openReportForm(ctx, id)'
         kind: control
 
   - id: automatic-crash-reports

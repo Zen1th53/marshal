@@ -25,6 +25,9 @@ func (w *Workspace) webReportSource() webboard.ReportSource {
 			Public:   bugreport.PublicSharing,
 			Check:    bugreport.Leftovers(built.Data, built.Report),
 		}
+		if link, err := bugreport.IssueURL(built.Report); err == nil {
+			view.Issue = link
+		}
 		for _, f := range reportbuild.Summary(built.Report) {
 			view.Summary = append(view.Summary, webboard.ReportField{Name: f.Name, Value: f.Value})
 		}

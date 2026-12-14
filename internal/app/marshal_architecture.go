@@ -59,6 +59,8 @@ var marshalArchitectureSchema = `{
   "required":["title","purpose","summary","components","connections","constraints","assumptions","workers"]
 }`
 
+const projectRuleGuidance = "Describe only requirements on the delivered project as architecture rules. Never include Marshal's runtime, review process or check environment as a project rule. "
+
 // DraftArchitecture produces reviewable data. It does not approve a project,
 // change files, or grant execution authority. Stable component/edge IDs make
 // browser feedback address a specific object rather than a guessed location.
@@ -77,7 +79,7 @@ func (m *MarshalCLI) DraftArchitecture(ctx context.Context, goal string) (json.R
 		return nil, architectureDraftError(ctx, limit, fmt.Errorf("read Go build headers: %w", err))
 	}
 	var proposal json.RawMessage
-	prompt := "Prepare a precise architecture DRAFT for operator browser review, not implementation. Map the repository as a whole. Inspect the source tree and cover every source module and package, regardless of the current goal. Use the goal to describe proposed changes on top of that map. Treat discovery as a starting point, and inspect the source with read-only tools when available. Include component responsibilities, exact proposed file ownership, interfaces/data flows, accounting semantics, operational boundaries, executable checks, and explicit assumptions. Cite observed repository facts where available; do not invent existing code. Keep the grouping proportional to the code. A tiny package can be a single part, but list every real source module it covers in its files. Group auxiliary helpers and tests with the code they support and never invent planes, layers, or subsystems to fill the map. Add a child only for a distinct responsibility supported by the code or requested design. Exclude Marshal-generated project files and folders entirely from the map, including " + strings.Join(defaultProjectFiles, ", ") + " and .marshal/ (including the legacy .marshal-extreme/). Do not cite them as project evidence. Draw dependencies between separate parts; never connect a part to an ancestor or descendant. Give each connection a label naming what flows and a protocol naming the transport or call mechanism. Point the arrow from the dependent source to its target and set access to R (read), W (write), X (execute or call), RW, RX, WX or RWX. For an unverified protocol or access, record the question in assumptions and leave the protocol empty or omit the access. Use unique stable short IDs for every component and connection; every connection endpoint must name a declared component. For a known workflow or state machine, add logic to its owning component. Give each lifecycle a stable ID, its owning component ID and a source from observed code or confirmed design. Describe states or steps with IDs, labels, lanes and order within each lane. Give transitions stable IDs, from/to step IDs and known guards. Omit logic for behavior without a source. Match the requested provider roles. Do not run commands, write files, start workers, or claim approval. Return only the JSON architecture proposal. Owner request: " + goal
+	prompt := "Prepare a precise architecture DRAFT for operator browser review, not implementation. Map the repository as a whole. " + projectRuleGuidance + "Inspect the source tree and cover every source module and package, regardless of the current goal. Use the goal to describe proposed changes on top of that map. Treat discovery as a starting point, and inspect the source with read-only tools when available. Include component responsibilities, exact proposed file ownership, interfaces/data flows, accounting semantics, operational boundaries, executable checks, and explicit assumptions. Cite observed repository facts where available; do not invent existing code. Keep the grouping proportional to the code. A tiny package can be a single part, but list every real source module it covers in its files. Group auxiliary helpers and tests with the code they support and never invent planes, layers, or subsystems to fill the map. Add a child only for a distinct responsibility supported by the code or requested design. Exclude Marshal-generated project files and folders entirely from the map, including " + strings.Join(defaultProjectFiles, ", ") + " and .marshal/ (including the legacy .marshal-extreme/). Do not cite them as project evidence. Draw dependencies between separate parts; never connect a part to an ancestor or descendant. Give each connection a label naming what flows and a protocol naming the transport or call mechanism. Point the arrow from the dependent source to its target and set access to R (read), W (write), X (execute or call), RW, RX, WX or RWX. For an unverified protocol or access, record the question in assumptions and leave the protocol empty or omit the access. Use unique stable short IDs for every component and connection; every connection endpoint must name a declared component. For a known workflow or state machine, add logic to its owning component. Give each lifecycle a stable ID, its owning component ID and a source from observed code or confirmed design. Describe states or steps with IDs, labels, lanes and order within each lane. Give transitions stable IDs, from/to step IDs and known guards. Omit logic for behavior without a source. Match the requested provider roles. Do not run commands, write files, start workers, or claim approval. Return only the JSON architecture proposal. Owner request: " + goal
 	prompt += "\nDerive Go build editions from the observed header constraints and cite representative files. Filename suffixes are not edition evidence. When complementary constraints are !governed and governed, !governed is the default edition and governed is the tagged edition. Treat OS, architecture and toolchain constraints separately unless the repository defines them as editions. Show each build-tag edition and each provider adapter as its own part, or place the variants in visibly labelled groups whose names or responsibilities list every edition or provider and distinguish their files. Shared code can remain in a common part." + buildTags
 	if err := m.turn(ctx, prompt, marshalArchitectureSchema, &proposal); err != nil {
 		return nil, architectureDraftError(ctx, limit, architectureModelError(err))
@@ -133,11 +135,17 @@ func (m *MarshalCLI) validateArchitectureDraft(proposal json.RawMessage) error {
 		Files []string `json:"files"`
 	}
 	var draft struct {
-		Components []fileClaims `json:"components"`
-		Workers    []fileClaims `json:"workers"`
+		Components  []fileClaims `json:"components"`
+		Workers     []fileClaims `json:"workers"`
+		Constraints []string     `json:"constraints"`
 	}
 	if err := json.Unmarshal(proposal, &draft); err != nil {
 		return err
+	}
+	for i, rule := range draft.Constraints {
+		if projectcontext.ProjectInvariant(rule) != rule {
+			return fmt.Errorf("constraints[%d] describes Marshal's verification. %s", i, projectRuleGuidance)
+		}
 	}
 	for _, claim := range append(draft.Components, draft.Workers...) {
 		for _, path := range claim.Files {

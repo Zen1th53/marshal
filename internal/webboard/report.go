@@ -4,16 +4,19 @@ import (
 	"context"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync/atomic"
 	"unicode/utf8"
 )
 
-// The Settings view's "Report a problem" reads GET /api/report: a fresh
-// scrubbed problem report, the one `marshal report` builds, made in memory.
-// The page shows its summary, keeps the full text folded until the owner
-// opens it, and saves it with a Download button. The report is not saved on
-// the server and nothing is sent anywhere. (Building it records a crash the
-// runtime left since the last start, as every report build does.)
+// The Settings view's "Report a problem" is a form (problem.go) that
+// sends a report only on Submit. Its second option, "share it yourself",
+// reads GET /api/report: a fresh scrubbed problem report, the one
+// `marshal report` builds, made in memory. The page shows its summary, keeps
+// the full text folded until the owner opens it, saves it with a Download
+// button and links the prefilled GitHub issue. GET /api/report saves and
+// sends nothing. (Building it records a crash the runtime left since the
+// last start, as every report build does.)
 
 // ReportField is one line of the report's summary.
 type ReportField struct {
@@ -34,6 +37,9 @@ type ReportView struct {
 	// Public is false in a build that shares reports only through an
 	// administrator; the page then says so instead of naming GitHub.
 	Public bool `json:"public"`
+	// Issue is the prefilled GitHub issue, the second way to share the
+	// report ("" in a build without public sharing).
+	Issue string `json:"issue"`
 }
 
 // ReportSource builds a report; it must not save or send it.
@@ -99,5 +105,6 @@ func validReportView(v ReportView) bool {
 		reportFileNamePattern.MatchString(v.FileName) &&
 		v.FileName == "marshal-report-"+v.ID+".md" &&
 		len(v.Text) > 0 && len(v.Text) <= reportMaxText && utf8.ValidString(v.Text) &&
-		len(v.Summary) <= 32 && len(v.Check) <= 32
+		len(v.Summary) <= 32 && len(v.Check) <= 32 &&
+		(v.Issue == "" || strings.HasPrefix(v.Issue, "https://github.com/Zen1th53/marshal/issues/new?") && len(v.Issue) <= 4096)
 }

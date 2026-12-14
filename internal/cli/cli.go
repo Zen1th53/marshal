@@ -60,6 +60,7 @@ const usage = `Usage: marshal [--json] <command> [arguments]
 Commands:
   telemetry status | disable | enable | register
   report [--output PATH] [--id MR-XXXXXXXX] [--security]
+  report --send [--message TEXT | --message-file PATH | -] [--contact TEXT] [--no-report] [--id MR-XXXXXXXX] [--security]
   init
   doctor [--probe-providers] [--deep] [--verbose]
   board
@@ -193,6 +194,9 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 			c.crashNotices(ctx)
 		}
 		c.startCrashReports(ctx, crashReports, args)
+		if !c.tuiChild && crashPromptTerminal(&c) {
+			c.offerProblemReports(ctx)
+		}
 	}
 	if !startsControlCenter(args) {
 		var stopTelemetry context.CancelFunc
