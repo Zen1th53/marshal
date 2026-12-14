@@ -28,6 +28,11 @@ import (
 // components address the goal.
 func ValidateContractQuality(c projectcontext.Contract, requirements []string) error {
 	var problems []string
+	for i, rule := range c.Invariants {
+		if projectcontext.ProjectInvariant(rule) != rule {
+			problems = append(problems, fmt.Sprintf("contract.invariants[%d] describes Marshal's own verification. Keep only requirements on the delivered project", i))
+		}
+	}
 	known := map[string]bool{}
 	depEdges := map[string]bool{}
 	for _, v := range c.Components {

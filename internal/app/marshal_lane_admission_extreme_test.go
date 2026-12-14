@@ -291,3 +291,22 @@ func TestDependencyReturnAtFreshRetryLimit(t *testing.T) {
 		t.Fatalf("dependency retry: %s, waits for %q, retries %d, pause %+v", docs.State, docs.WaitForTask, docs.AutomaticFreshRetries, result.Pause)
 	}
 }
+
+func TestFinalFixLaneMismatchRequiresAmendment(t *testing.T) {
+	s, _, _ := parallelWaitFixture(t, 1)
+	run, rev, err := s.load(t.Context(), "par")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.FinalFixTask = run.Tasks[0].PlanTaskID
+	if err := s.save(t.Context(), "par", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(context.Context, driver.Request) ([]marshal.CommandRecord, error) {
+		return nil, fmt.Errorf("%w: provider switch requires the current task lane parent", execution.ErrRunConflict)
+	}}
+	run = executeUntil(t, s, "par", func(run marshal.Run) bool { return run.Pause != nil })
+	if !CanUseAmendedPlan(run) || run.Pause.Action != marshal.PauseUsePlan || !strings.Contains(strings.Join(run.Pause.Resolutions, " "), "amend") || !strings.Contains(run.Pause.Detail, "current task lane parent") {
+		t.Fatalf("same dispatch would repeat: %+v", run.Pause)
+	}
+}

@@ -129,6 +129,7 @@ var boardKeymap = []boardKey{
 	{Group: "HOME", What: "readiness: checks, providers, limits", Press: pressRune('c'), Class: KeyOpen, ID: "home.ready", Hint: "readiness", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", Keys: "Esc", What: "close a view, help", Class: KeyOpen, ID: "board.close", Hint: "esc", When: func(w *Workspace) bool { return w.anyBodyView() || w.boardHelp.Load() }, Why: reason("Nothing is open to close.")},
 	{Group: "HOME", Keys: "a/A  m/M", What: "when asked: Auto / Manual", HelpOnly: true, Class: KeyConfirm, ID: "home.workmode"},
+	{Group: "HOME", Keys: "r", What: "on a pause or error card: report this (Report a problem form)", HelpOnly: true, Class: KeyOpen, ID: "home.report"},
 	{Group: "MANUAL", Keys: "/marshal <step>", What: "Manual: build review return merge close", Listed: true, HelpOnly: true, Command: "/marshal", Class: KeyOpen, ID: "manual.stages"},
 	{Group: "MANUAL", Keys: "/marshal build <task>", What: "Rebuild carries the last hand-in. Hand-in stages resolved conflicts.", Listed: true, HelpOnly: true},
 	{Group: "MANUAL", Keys: "--from-scratch", What: "Add to build to start fresh", Listed: true, HelpOnly: true},
@@ -349,6 +350,7 @@ var shippedPaletteCommands = []paletteCommand{
 	}, Why: reason("No run is paused.")},
 	{PaletteAction: PaletteAction{ID: "web.open", Category: "MARSHAL", Title: "Open the Board in the browser", Description: "This Board on this computer only: see it and answer its card from the browser; /marshal web shows its private link", Command: "/marshal web"}},
 	{PaletteAction: PaletteAction{ID: "app.doctor", Category: "MARSHAL", Title: "check the setup again", Description: "Run the health check the opening runs", Command: "/doctor"}},
+	{PaletteAction: PaletteAction{ID: "report.problem", Category: "MARSHAL", Title: "Report a problem", Description: "Write what happened, paste a log, preview exactly what is sent, then Submit: opens the Web Board form", Command: "/report"}},
 }
 
 // row is the command as a palette row; with a workspace it is marked off,

@@ -27,7 +27,7 @@ func TestExtremeVerificationRunsOnHost(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(output, "out")); err != nil || string(data) != "built" {
 		t.Fatalf("build directory not provided: %q %v", data, err)
 	}
-	if !strings.HasPrefix(result.Isolation.Reason, UnconfinedReasonPrefix) || !strings.Contains(result.Isolation.Reason, "by design") {
+	if !strings.HasPrefix(result.Isolation.Reason, UnconfinedReasonPrefix) || !strings.Contains(result.Isolation.Reason, "by design") || strings.Contains(result.Isolation.Reason, "refused") {
 		t.Fatalf("evidence does not say it ran on the host: %q", result.Isolation.Reason)
 	}
 	if err := VerificationResultError(result); err != nil {

@@ -448,6 +448,12 @@ func (s *MarshalService) RecoverPendingOperations(ctx context.Context) error {
 		if err == nil {
 			err = s.drainRunCommands(ctx, id)
 		}
+		if err == nil && isExtremeBuild && (run.FinalFixTask != "" || run.FinalCheckRefused()) {
+			run, rev, err = s.load(ctx, id)
+			if err == nil {
+				err = s.recoverRuntimeRefusal(ctx, id, run, rev)
+			}
+		}
 		if err != nil {
 			if fresh, freshRev, loadErr := s.load(ctx, id); loadErr == nil {
 				run, rev = fresh, freshRev

@@ -87,6 +87,12 @@ type Server struct {
 	// one build run at a time.
 	report     reportPointer
 	reportBusy sync.Mutex
+	// problem is the Report a problem form (problem.go): its previews are
+	// kept here until one Submit sends one.
+	problem         problemPointer
+	problemMu       sync.Mutex
+	problemDrafts   map[string]problemDraft
+	problemSendBusy sync.Mutex
 
 	listener net.Listener
 	http     *http.Server
@@ -474,6 +480,19 @@ func (s *Server) Handler() http.Handler {
 			s.serveSession(w, q)
 			return
 		}
+		if q.URL.Path == problemPreviewPath || q.URL.Path == problemSendPath {
+			if q.Method != http.MethodPost {
+				h.Set("Allow", http.MethodPost)
+				deny(w, http.StatusMethodNotAllowed, "A problem report is previewed and sent with POST.")
+				return
+			}
+			if !s.authorized(q) {
+				refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
+				return
+			}
+			s.serveProblem(w, q)
+			return
+		}
 		if q.URL.Path == "/api/act" {
 			if q.Method != http.MethodPost {
 				h.Set("Allow", http.MethodPost)
@@ -524,7 +543,7 @@ func (s *Server) Handler() http.Handler {
 			s.serveFile(w, f.name, f.contentType)
 			return
 		}
-		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" {
+		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" && q.URL.Path != problemResultsPath {
 			deny(w, http.StatusNotFound, "Not found.")
 			return
 		}
@@ -555,6 +574,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		if q.URL.Path == "/api/report" {
 			s.serveReport(w, q)
+			return
+		}
+		if q.URL.Path == problemResultsPath {
+			s.serveProblemResults(w, q)
 			return
 		}
 		if q.URL.Path == "/api/events" {

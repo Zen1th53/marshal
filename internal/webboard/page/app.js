@@ -3941,7 +3941,132 @@
   $("set-bar-apply").onclick = applySettings;
   $("set-filter").oninput = function () { settingUi.filter = this.value.trim(); filterSettings(); };
 
-  // ---- Report a problem ------------------------------------------------------
+  // ---- Report a problem: the form -------------------------------------------
+  // Preview posts the form to /api/report/preview, which scrubs it and
+  // answers with the exact text Submit would send and a single-use token for
+  // those bytes. Submit posts only that token to /api/report/send; any edit
+  // after Preview hides Submit until the next Preview. Every value goes into
+  // the page as a text node.
+  var problemState = { token: "", seq: 0, failureId: "" };
+  var problemIdPattern = /^MR-[A-Z2-7]{8}$/;
+  var problemRefPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+  function problemPost(path, body) {
+    var h = auth();
+    h["Content-Type"] = "application/json";
+    return boardFetch(path, { method: "POST", headers: h, body: JSON.stringify(body), cache: "no-store", credentials: "omit" }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, code: r.status, d: d || {} }; });
+    });
+  }
+  function problemStale() {
+    problemState.token = "";
+    show("problem-submit", false);
+    show("problem-preview-box", false);
+  }
+  ["problem-summary", "problem-details", "problem-contact"].forEach(function (id) { $(id).addEventListener("input", problemStale); });
+  ["problem-attach", "problem-security"].forEach(function (id) { $(id).addEventListener("change", problemStale); });
+  function problemCountLine(r) {
+    function n(k, one) { return (k === 1 ? "1 " + one : (k || 0) + " " + one + "s") + " removed"; }
+    return n(r.secrets, "secret") + ", " + n(r.paths, "path") + ", " + n(r.names, "name");
+  }
+  function problemShowResult(res) {
+    var p = $("problem-result");
+    p.textContent = res.line || "";
+    p.className = res.state === "sent" ? "ok" : res.state === "refused" ? "bad" : "warn";
+    show("problem-result", !!res.line);
+  }
+  function problemLoadResults() {
+    evGet("/api/report/results").then(function (r) {
+      var list = (r.ok && r.d.results) || [];
+      var ul = clear($("problem-results"));
+      list.slice(0, 10).forEach(function (x) { ul.appendChild(el("li", "", (x.at ? x.at.replace("T", " ").replace("Z", " UTC") + " · " : "") + x.line)); });
+      show("problem-results-box", list.length > 0);
+    }).catch(function () { /* the list is a convenience */ });
+  }
+  $("problem-preview").onclick = function () {
+    var summary = $("problem-summary").value;
+    if (!summary.trim()) { setText("problem-notice", "Write a summary of the problem first."); $("problem-summary").focus(); return; }
+    var seq = ++problemState.seq, button = $("problem-preview");
+    problemStale();
+    show("problem-result", false);
+    button.disabled = true;
+    setText("problem-notice", "Scrubbing and preparing the preview…");
+    problemPost("/api/report/preview", {
+      summary: summary, details: $("problem-details").value, contact: $("problem-contact").value,
+      attach: $("problem-attach").checked, security: $("problem-security").checked, failureId: problemState.failureId
+    }).then(function (r) {
+      if (seq !== problemState.seq) return;
+      button.disabled = false;
+      if (!r.ok || !r.d.token) {
+        setText("problem-notice", r.code === 401 ? "This Board session has expired; open a new link." : (r.d.text || "The preview could not be made; run marshal report --send in a terminal."));
+        return;
+      }
+      problemState.token = r.d.token;
+      setText("problem-counts", "Report " + r.d.id + ": " + problemCountLine(r.d.removed || {}) + "." + ((r.d.notes || []).length ? " " + r.d.notes.join(" ") : ""));
+      $("problem-text").textContent = r.d.text;
+      $("problem-body").textContent = r.d.body;
+      $("problem-body-box").open = false;
+      show("problem-preview-box", true);
+      show("problem-submit", true);
+      var issue = $("report-issue");
+      if (r.d.issue) { issue.href = r.d.issue; show("report-issue", true); }
+      setText("problem-notice", "Read the preview. Submit sends exactly this, once." + (r.d.public ? "" : " This build keeps reports on this computer for your administrator."));
+    }).catch(function () {
+      if (seq !== problemState.seq) return;
+      button.disabled = false;
+      setText("problem-notice", "Marshal is not answering; run marshal report --send in a terminal.");
+    });
+  };
+  $("problem-submit").onclick = function () {
+    var token = problemState.token;
+    if (!token) return;
+    problemState.token = "";
+    var button = $("problem-submit");
+    button.disabled = true;
+    setText("problem-notice", "Sending…");
+    problemPost("/api/report/send", { token: token }).then(function (r) {
+      button.disabled = false;
+      show("problem-submit", false);
+      if (!r.ok || !r.d.line) {
+        setText("problem-notice", r.code === 401 ? "This Board session has expired; open a new link." : (r.d.text || "Nothing was sent; preview the report again."));
+        return;
+      }
+      setText("problem-notice", "");
+      problemShowResult(r.d);
+      problemLoadResults();
+    }).catch(function () {
+      button.disabled = false;
+      setText("problem-notice", "Marshal is not answering; nothing is known to be sent. Run marshal report --send in a terminal.");
+    });
+  };
+  // #settings/report/<ref> opens the form for one failure: an MR- id selects
+  // the stored failure the attached report describes; another reference (a
+  // paused or failed task) starts Details.
+  function problemRoute() {
+    var h;
+    try { h = decodeURIComponent((location.hash || "").replace(/^#/, "")); } catch (_) { return; }
+    var parts = h.split("/");
+    if (parts[0] !== "settings" || parts[1] !== "report") return;
+    var ref = parts.slice(2).join("/");
+    problemState.failureId = "";
+    show("problem-about", false);
+    if (ref && problemRefPattern.test(ref)) {
+      if (problemIdPattern.test(ref)) problemState.failureId = ref;
+      setText("problem-about", "About " + ref + (problemState.failureId ? ": the attached report describes this failure." : "."));
+      show("problem-about", true);
+      var details = $("problem-details");
+      if (!problemState.failureId && details.value.indexOf("About: " + ref) < 0) details.value = "About: " + ref + "\n" + details.value;
+    }
+    problemStale();
+    problemLoadResults();
+    setTimeout(function () {
+      $("report-panel").scrollIntoView({ block: "start" });
+      $("problem-summary").focus({ preventScroll: true });
+    }, 0);
+  }
+  window.addEventListener("hashchange", problemRoute);
+  document.addEventListener("DOMContentLoaded", function () { problemRoute(); problemLoadResults(); });
+
+  // ---- Report a problem: share it yourself -----------------------------------
   // GET /api/report builds the report in memory. Every value goes into the
   // page as a text node; the full text is put in only when the owner opens
   // it, and Download saves exactly those bytes.
@@ -3957,8 +4082,11 @@
     $("report-full").open = false;
     show("report-full", true);
     show("report-download", true);
+    var issue = $("report-issue");
+    if (view.issue) { issue.href = view.issue; }
+    show("report-issue", !!view.issue);
     setText("report-notice", view.public
-      ? "Read the full report before you share it. Then attach the downloaded file to an issue at github.com/Zen1th53/marshal/issues, or run marshal report in a terminal for a prefilled issue form."
+      ? "Read the full report before you share it. To send it from here, use the form above. To share it yourself, download it and attach it to the prefilled GitHub issue."
       : "Read the full report, then give the downloaded file to your administrator.");
   }
   $("report-full").addEventListener("toggle", function () {

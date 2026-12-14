@@ -1,0 +1,8 @@
+# v0.9.16
+
+Report a problem from inside Marshal, and a 0.9.2 run closed mid-build delivers after the upgrade.
+
+- **Report a problem from inside Marshal.** In the Web Board, Settings → Report a problem is now a form: a summary, a Details field you can paste a log into, an optional contact, "Attach the generated report" and "This is a security problem". Preview shows the exact text that would leave your computer and how many secrets, paths and names were removed; Submit sends exactly that, once, and shows the report id with `Sent`, `The server refused: …` or `Saved on this computer, not sent` and the file. A report saved while offline is offered once at the next start. Nothing is sent without your click, and this is separate from telemetry and from automatic crash reports.
+- **The same from the terminal.** `marshal report --send` shows the same preview, asks before sending and prints the same result; it works when the TUI cannot start. In the Board, `/report`, the action palette and `r` on a pause or error card open the form.
+- **Secrets are removed, your words stay.** A key, token or password in pasted text becomes `[REDACTED]` and the rest of the line is kept; home paths are shortened. Credentials in an `Authorization` header are removed whatever the scheme or length. Every report gets its own id.
+- **A run started in 0.9.2 and closed while a task was building delivers after the upgrade.** The final check no longer refuses delivery because an architecture drafted by the old version described Marshal's former sandbox, a fix task created by the final check can start, and a run already stopped by such a refusal recovers when you open it: the check runs again and the run goes on to Deliver.

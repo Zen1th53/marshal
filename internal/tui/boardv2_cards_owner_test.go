@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/permission"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -277,5 +279,42 @@ func TestPausedCardUsePlanOffersTheNewPlan(t *testing.T) {
 	}
 	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !w.say.open.Load() || len(*ran) != 0 {
 		t.Fatalf("Enter: composer open %v, ran %q", w.say.open.Load(), *ran)
+	}
+}
+
+func TestFinalFixLanePauseOpensChatWithoutRetry(t *testing.T) {
+	ran := recordStopCommands(t)
+	w := pausedWorkspace(t, "claude", marshal.Pause{
+		Code: marshal.CodeLaneAdmission, Action: marshal.PauseUsePlan, TaskID: "final-fix-1",
+		Reason: "final-fix-1 could not start because its execution lane does not match the approved plan.",
+	})
+	b := cardsFrame(w)
+	b.NowLine.FromYou = (flowIn{v: w.stopVisual(w.workFlowPanel(w.GetUIState()))}).pauseLine()
+	line, _ := homeFromYou(b, homePrimaryOf(b, homeIn{}))
+	if line != "run paused: final-fix-1 could not start because its execution lane does not match the approved plan. — y opens chat to request a plan change" {
+		t.Fatal(line)
+	}
+	if !w.handleV2CardKey(runeKey('y')) || !w.say.open.Load() || len(*ran) != 0 {
+		t.Fatalf("expected chat without another dispatch, ran %q", *ran)
+	}
+}
+
+func TestAutoDeliveryBoardRows(t *testing.T) {
+	item := boardmodel.InboxItem{Request: permission.Request{OwnerConfirmation: true, Kind: permission.OwnerDeliveryKind, Object: "main"}}
+	if inboxAskLine(item) != "Deliver to main" || inboxDecision(item).card.Title != "Deliver to main" {
+		t.Fatal("missing owner delivery choice")
+	}
+	run := marshal.Run{State: marshal.Closed, TargetRef: "refs/heads/main", Tasks: []marshal.Task{
+		{PlanTaskID: "bytes", State: marshal.Merged},
+		{PlanTaskID: "lines", State: marshal.Merged},
+	}}
+	p := newMarshalPanel("run", "codex", run, "")
+	in := flowIn{hasRun: true, lastRun: true, panel: p, run: run, v: boardVisual{board: p.Board}}
+	if strings.Contains(flowRunWork(in), "delivered to") {
+		t.Fatal("target alone is not proof of delivery")
+	}
+	in.v.board = p.Board.Tail([]events.Event{{RunID: p.RunID, Sequence: 1, Type: events.EventTypeMarshalRunClosed, Data: map[string]any{"owner_delivery": true, "target": "main", "commit": "abc"}}})
+	if row := flowRunWork(in); row != "2 of 2 tasks merged · delivered to main" {
+		t.Fatal(row)
 	}
 }

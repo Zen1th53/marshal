@@ -69,6 +69,29 @@ type ProjectArchitectureReviewInput struct {
 	Obligations                                     []string
 	EvidenceRefs                                    []string
 	Packet                                          projectcontext.Packet
+	// Derived from the digest-bound packet. Like Packet.Text, this view
+	// is only for the reviewer and is never persisted in audit records.
+	ScopedInvariants map[string]string `json:"-"`
+}
+
+func (input *ProjectArchitectureReviewInput) addInvariants(rules []string, suggested map[int]string) {
+	for i, rule := range rules {
+		if _, ok := suggested[i]; ok {
+			continue
+		}
+		project := projectcontext.ProjectInvariant(rule)
+		if project == "" {
+			continue
+		}
+		id := fmt.Sprintf("invariant:%d", i)
+		input.Obligations = append(input.Obligations, id)
+		if project != rule {
+			if input.ScopedInvariants == nil {
+				input.ScopedInvariants = make(map[string]string)
+			}
+			input.ScopedInvariants[id] = project
+		}
+	}
 }
 
 type projectArchitectureEvidenceRecord struct {
@@ -625,19 +648,14 @@ func readProjectArchitectureReviewTx(ctx context.Context, tx *sql.Tx, a ProjectC
 	for _, component := range contract.Components {
 		input.Obligations = append(input.Obligations, "component:"+component.ID)
 	}
-	// A rule keeps the standing it had when its revision was accepted: a rule
-	// suggested then is not enforced, any other is, whatever memory says now.
+	// A project rule keeps its standing at acceptance. Suggestions and
+	// descriptions of Marshal's checks do not bind the delivered project.
 	// There is no Auto/Manual branch: the standing is the same in both modes.
 	suggested, err := acceptedSuggestedInvariants(ctx, tx, contract)
 	if err != nil {
 		return zero, err
 	}
-	for i := range contract.Invariants {
-		if _, ok := suggested[i]; ok {
-			continue
-		}
-		input.Obligations = append(input.Obligations, fmt.Sprintf("invariant:%d", i))
-	}
+	input.addInvariants(contract.Invariants, suggested)
 	for i := range contract.ProhibitedChanges {
 		input.Obligations = append(input.Obligations, fmt.Sprintf("prohibited:%d", i))
 	}

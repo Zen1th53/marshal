@@ -25,7 +25,7 @@ func TestExtremeChecksRunOnHost(t *testing.T) {
 	defer r.Close()
 	marker := filepath.Join(t.TempDir(), "marker")
 	record := r.runGovernedCheck(t.Context(), "RUN-parent", "task", "codex", repo.Path(), "printf ran > '"+marker+"'; printf checked")
-	if record.ExitCode != 0 || !strings.HasPrefix(record.Output, "checked") || !strings.Contains(record.Output, "ran unconfined on the host") || !strings.Contains(record.Output, "by design") {
+	if record.ExitCode != 0 || !strings.HasPrefix(record.Output, "checked") || !strings.Contains(record.Output, "ran unconfined on the host") || !strings.Contains(record.Output, "by design") || strings.Contains(record.Output, "refused") {
 		t.Fatalf("governed check did not run on the host: %+v", record)
 	}
 	if data, err := os.ReadFile(marker); err != nil || string(data) != "ran" {

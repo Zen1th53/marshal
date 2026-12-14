@@ -14,7 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
-func (r *Runtime) selectProcess05TaskLane(ctx context.Context, s *MarshalService, run marshal.Run, req driver.Request, parent *execution.ExecutionRun) (*execution.ExecutionRun, error) {
+func (r *Runtime) prepareProcess05TaskLaneParent(ctx context.Context, s *MarshalService, run marshal.Run, req driver.Request, parent *execution.ExecutionRun) (*execution.ExecutionRun, error) {
 	if s != nil {
 		pin, err := s.admitLaunchBase(ctx, req.RunID, run, req.Task, nil)
 		if err != nil {
@@ -47,6 +47,10 @@ func (r *Runtime) selectProcess05TaskLane(ctx context.Context, s *MarshalService
 			})
 		}
 	}
+	return parent, nil
+}
+
+func (r *Runtime) openProcess05TaskLane(_ context.Context, _ marshal.Run, _ driver.Request, parent *execution.ExecutionRun) (*execution.ExecutionRun, error) {
 	return parent, nil
 }
 

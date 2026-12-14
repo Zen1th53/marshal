@@ -86,8 +86,7 @@ func (r *Runtime) governedHandInCheck(ctx context.Context, req driver.Request, d
 	return r.runGovernedCheck(ctx, parent, req.Task.PlanTaskID, req.Task.Worker, dir, command)
 }
 
-// runCheckUnconfined runs a check on the host after confinement refused it
-// (Marshal build only) and says so in the recorded output and the event log.
+// Host execution by design and fallback after a refusal have distinct evidence.
 func (r *Runtime) runCheckUnconfined(ctx context.Context, taskID, subject, dir, command string, cause error) marshal.CommandRecord {
 	result, runErr := worker.New(driver.DefaultCheckTimeout, time.Second, 64<<10).Run(ctx, adapter.Command{Path: "/bin/sh", Args: driver.ShellArgs(command), Dir: dir})
 	r.recordUnconfined(ctx, taskID, subject, cause)
@@ -98,7 +97,12 @@ func (r *Runtime) runCheckUnconfined(ctx context.Context, taskID, subject, dir, 
 	case result.OutputTruncated:
 		record.Cut = marshal.CheckCutOutputTooLarge
 	}
-	record.Output = string(result.Stdout) + string(result.Stderr) + fmt.Sprintf("\nmarshal-evidence: ran unconfined on the host (confinement refused: %v)", cause)
+	record.Output = string(result.Stdout) + string(result.Stderr) + "\nmarshal-evidence: ran unconfined on the host"
+	if cause == errHostExecution {
+		record.Output += " as the user by design"
+	} else {
+		record.Output += fmt.Sprintf(" (confinement refused: %v)", cause)
+	}
 	if runErr != nil {
 		record.ExitCode = -1
 		record.Output += fmt.Sprintf("; run error: %v", runErr)

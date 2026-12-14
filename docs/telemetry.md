@@ -177,7 +177,7 @@ With the variable set, `marshal telemetry status` prints:
 Anonymous telemetry: off (MARSHAL_CLOUD_ENDPOINT=off; nothing is sent).
 ```
 
-You can add the `export` line to your `~/.bashrc`, `~/.zshrc`, or CI environment. When set to `off`, `none`, `disabled`, `0`, or `false`, Marshal makes no connection to its server: nothing is registered or reported. Marshal passes the setting on to the Board it starts inside tmux, even when a tmux server was already running. A Board that is already running keeps the setting it started with; stop it (`/quit`) and run `marshal` again. The value also stays with that project's Marshal tmux session until the session ends, so removing the variable later does not turn the connection back on there. The variable only covers Marshal's server: the update check still asks GitHub for the latest release unless you also set `MARSHAL_NO_UPDATE_CHECK=1` (carried into tmux the same way), and your coding agents still connect to their own providers.
+You can add the `export` line to your `~/.bashrc`, `~/.zshrc`, or CI environment. When set to `off`, `none`, `disabled`, `0`, or `false`, Marshal makes no connection to its server: nothing is registered or reported, and a problem report you submit is only saved on your computer. Marshal passes the setting on to the Board it starts inside tmux, even when a tmux server was already running. A Board that is already running keeps the setting it started with; stop it (`/quit`) and run `marshal` again. The value also stays with that project's Marshal tmux session until the session ends, so removing the variable later does not turn the connection back on there. The variable only covers Marshal's server: the update check still asks GitHub for the latest release unless you also set `MARSHAL_NO_UPDATE_CHECK=1` (carried into tmux the same way), and your coding agents still connect to their own providers.
 
 The variable applies to the processes that see it. To keep telemetry off for every later start, run `marshal telemetry disable`, or install with `MARSHAL_CLOUD_ENDPOINT=off`, which saves that choice for you. `marshal telemetry disable` is also the way to turn telemetry off for a Marshal that is already running: its Board reads the saved choice before every report, while setting the variable when you attach to it again does not reach it.
 
@@ -229,7 +229,7 @@ no cookies), at most 16 KiB:
   "sig": "1dfdee75003cd87a",
   "kind": "panic",
   "error_class": "runtime.nil_deref",
-  "version": "0.9.15",
+  "version": "0.9.16",
   "commit": "c3de2829",
   "build_date": "2026-12-07T00:00:00Z",
   "edition": "default",
@@ -262,3 +262,22 @@ problem-report folder (at most 20, retried with growing pauses for up to 14
 days) and each report is sent at most once. The server groups reports of the
 same failure, so the Marshal team sees one entry per kind of crash with counts,
 versions and operating systems.
+
+---
+
+## Problem Reports You Submit
+
+A problem report is the third, separate channel: you write what happened on
+the Web Board (Settings → **Report a problem**) or with
+`marshal report --send`, see the exact scrubbed text, and press **Submit**
+(or answer `y`). Each report needs its own Submit; telemetry and the crash
+report choice never send one, and sending one changes neither.
+
+It is one `POST` to `<endpoint>/v1/problem-reports` with only a
+`Content-Type` header (no installation identity, no authorization, no
+cookies), at most 96 KiB, holding the report id, failure signature,
+`"kind": "manual"`, the Marshal version, OS, architecture and edition, and
+the summary, details, attached generated report and contact you saw in the
+preview. With `MARSHAL_CLOUD_ENDPOINT=off`, and in the governed edition, it
+is only saved on your computer and never queued. See
+[Problem reports and crash reports](bug-reports.md#report-a-problem).

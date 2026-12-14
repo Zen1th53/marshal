@@ -592,7 +592,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/view chat"] = []string{"native", "tmux"}
 	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "focus", "side-by-side", "worker", "show", "hide", "follow", "readonly", "takeover"}
 	compCtx.Subcommands["/view show"] = []string{"codex", "claude", "opencode", "agy", "marshal"}
-	compCtx.Subcommands["/report"] = []string{"g", "c", "f", "e", "--security"}
+	compCtx.Subcommands["/report"] = []string{"--terminal", "--id", "g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
 	compCtx.Subcommands["/store check"] = []string{"quick", "full"}
 	compCtx.Subcommands["/goal"] = []string{"create", "edit", "add-constraint", "rm-constraint", "cancel", "constraints", "version", "diff", "criteria", "donotdo", "progress"}

@@ -379,6 +379,8 @@ func reworkFailedLaneWorker(run marshal.Run, t marshal.Task) bool {
 	return run.Process05Bound && run.Process05Parallel && t.Mode == marshal.Governed
 }
 
+const marshalCheckEnvironment = "as the user on the host without a Marshal sandbox. Keep the checkout unchanged."
+
 const isExtremeBuild = true
 
 // retireWorkerReturns gives a worker a fresh return count on reassignment or

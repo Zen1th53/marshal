@@ -241,12 +241,28 @@ back, or Marshal prints an error ending in a line like
 3. If Marshal itself crashed, the next start asks once whether to send an
    anonymous crash report. See
    [Problem reports and crash reports](bug-reports.md#automatic-crash-reports).
-4. If none of this helps, build a problem report (below). It works even
-   when the TUI will not open.
+4. If none of this helps, report it from the terminal:
+   **the TUI does not start → `marshal report --send`**. It needs no tmux or
+   Board, shows exactly what would be sent and asks before sending (below).
 
 ## How to Report a Problem
 
-Run this in a terminal, in the project or any other folder:
+On the Web Board, open Settings → **Report a problem**: write what happened,
+paste a log, press **Preview** to see exactly what would leave your computer,
+then **Submit**. In the terminal Board, `/report`, Ctrl+K → **Report a
+problem**, or `r` on a pause or error card opens that form. From a shell,
+also when the TUI does not start:
+
+```sh
+marshal report --send --message "what happened"
+```
+
+It prints the same preview, asks `Send this report? [y/N]` and prints the
+result with the report id. Offline, the report is saved and offered again at
+the next start.
+
+To build a report you share yourself instead, run this in a terminal, in the
+project or any other folder:
 
 ```sh
 marshal report
@@ -261,8 +277,8 @@ sends nothing itself; you attach the file to the issue after reading it.
 - To report a particular failure, pass its id: `marshal report --id MR-ABCD2345`.
 - For a security problem, use `marshal report --security`. It never offers
   a public issue and points you to the private advisory form instead.
-- In the terminal Board, `/report` does the same. On the Web Board, open
-  Settings → **Report a problem**.
+- In the terminal Board, `/report --terminal` does the same. On the Web
+  Board, open Settings → **Report a problem** → **Or share it yourself**.
 
 What a report contains, what it never contains and where it is saved:
 [Problem reports and crash reports](bug-reports.md).

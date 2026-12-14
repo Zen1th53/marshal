@@ -655,6 +655,17 @@ func flowRunWork(in flowIn) string {
 		}
 		return text
 	}
+	// Only a completed delivery event confirms where an Auto run landed.
+	if in.run.State == marshal.Closed && !manualDeliveryShown(in) {
+		for _, e := range in.v.board.Events {
+			if e.Type == events.EventTypeMarshalRunClosed && e.Data["owner_delivery"] == true {
+				if branch, _ := e.Data["target"].(string); branch != "" {
+					c := countTasks(in.v.board.Tasks)
+					return fmt.Sprintf("%d of %d tasks %s · delivered to %s", c.merged, c.total, completion, cleanBoard(branch))
+				}
+			}
+		}
+	}
 	if manualDeliveryShown(in) {
 		c := countTasks(in.v.board.Tasks)
 		where := "delivered"

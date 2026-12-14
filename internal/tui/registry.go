@@ -482,7 +482,7 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 	})
 	r.Register(Capability{
 		ID: "report.problem", Category: "SYSTEM", Name: "Report a problem",
-		Description: "Build a scrubbed local problem report, preview it, then open a prefilled GitHub issue, copy it or keep the file",
+		Description: "Write what happened, paste a log, preview exactly what is sent, then Submit (Web Board form); /report --terminal builds the local report instead",
 		Access:      AccessWrite, CLISurface: "marshal report",
 		TUISurface: "/report", PalettePath: "report problem bug issue crash",
 	})

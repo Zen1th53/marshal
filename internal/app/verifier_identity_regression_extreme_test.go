@@ -32,7 +32,12 @@ func fakeVerifierCLIs(t *testing.T) (dir, codexLog, claudeLog string) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 	codexLog, claudeLog = filepath.Join(dir, "codex-ran"), filepath.Join(dir, "claude-ran")
 	verdict := "data,_=json.JSONDecoder().raw_decode(prompt.split('Native model identity comes from actual CLI metadata, never your answer.\\n',1)[1])\nverdict={'head':data['head'],'assessments':[{'id':x['id'],'status':'PASS','reason':'Fixture semantic assessment (runtime-proof.json:1)','check_ids':x['check_ids']} for x in data['criteria']]}\n"
-	codex := "#!" + python + "\nimport json,sys,uuid,os,datetime\nprompt=sys.stdin.read()\nopen(" + strconvQuote(codexLog) + ",'a').write('ran\\n')\n" + verdict
+	codex := "#!" + python + "\nimport json,sys,uuid,os,datetime\n" + `
+if sys.argv[1:3] == ['debug','models']:
+ print(json.dumps({'models':[{'slug':'gpt-6.2-sol','is_default':True}]}));sys.exit()
+if sys.argv[1:3] == ['login','status']:
+ print('Logged in using ChatGPT');sys.exit()
+` + "prompt=sys.stdin.read()\nopen(" + strconvQuote(codexLog) + ",'a').write('ran\\n')\n" + verdict
 	codex = strings.TrimSuffix(codex, verdict)
 	codex += "if 'Exact runtime input: ' in prompt:\n data,_=json.JSONDecoder().raw_decode(prompt.split('Exact runtime input: ',1)[1]);verdict={'head':data['Head'],'tree':data['Tree'],'contract_digest':data['ContractDigest'],'assessments':[{'obligation_id':x,'status':'PASS','reason':'Fixture architecture review','evidence_refs':['obligation:'+x,'workspace:'+data['Tree']]} for x in data['Obligations']]}\nelse:\n " + strings.ReplaceAll(strings.TrimSuffix(verdict, "\n"), "\n", "\n ") + "\n"
 	codex += "sid=os.environ.get('VERIFIER_FIXTURE_SESSION') or 'codex-'+str(uuid.uuid4());now=datetime.datetime.now(datetime.timezone.utc);stamp=now.isoformat()\nroot=os.path.join(os.environ['CODEX_HOME'],'sessions',now.strftime('%Y/%m/%d'));os.makedirs(root,exist_ok=True)\nwith open(os.path.join(root,'rollout-'+sid+'.jsonl'),'w') as f:\n f.write(json.dumps({'type':'session_meta','timestamp':stamp,'payload':{'id':sid,'cwd':os.getcwd()}})+'\\n')\n f.write(json.dumps({'type':'turn_context','payload':{'cwd':os.getcwd(),'model':'codex-fixture'}})+'\\n')\nif os.environ.get('VERIFIER_FIXTURE_HEAD'):verdict['head']=os.environ['VERIFIER_FIXTURE_HEAD']\nevent={'type':'thread.started','thread_id':sid}\nif os.environ.get('VERIFIER_FIXTURE_MODEL'):event['model']=os.environ['VERIFIER_FIXTURE_MODEL']\nprint(json.dumps(event))\nprint(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':json.dumps(verdict)}}))\n"
@@ -221,7 +226,19 @@ func ultraFinalCheck(t *testing.T, recovered bool) {
 	if _, err = gitMarshal(ctx, r.ProjectRoot(), "switch", "--detach", closing.BaseCommit); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Close(ctx, id); err != nil {
+	confirm := func(marshal.Run) {
+		card, confirmed := r.OwnerDeliveryStatus(id)
+		if confirmed {
+			return // The observer also sees the completed run.
+		}
+		if card.RunID != id || card.Object != "main" {
+			t.Fatalf("expected a fresh Deliver to main card, got %+v", card)
+		}
+		if err := r.ConfirmOwnerDelivery(ctx, card, "test owner confirms delivery"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = s.closeRun(ctx, id, confirm, true); err != nil {
 		t.Fatal("single-provider close refused", err)
 	}
 	closed, err := s.Snapshot(ctx, id)

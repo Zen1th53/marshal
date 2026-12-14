@@ -24,7 +24,7 @@ class Node {
   click() { this.clicked++; }
 }
 
-const ids = ['report-build', 'report-download', 'report-notice', 'report-summary', 'report-full', 'report-text', 'report-check-box', 'report-check'];
+const ids = ['report-build', 'report-download', 'report-notice', 'report-summary', 'report-full', 'report-text', 'report-check-box', 'report-check', 'report-issue'];
 const elements = {};
 for (const id of ids) {
   assert.ok(html.includes('id="' + id + '"'), 'index.html lacks #' + id);
@@ -50,7 +50,7 @@ const context = vm.createContext({
 });
 vm.runInContext(slice('  function el(', '  function toneClass('), context);
 vm.runInContext(slice('  function kv(', '  // Sections are rebuilt'), context);
-vm.runInContext(slice('  // ---- Report a problem', '  var settingStorage'), context);
+vm.runInContext(slice('  // ---- Report a problem: share it yourself', '  var settingStorage'), context);
 
 const hostile = '<img src=x onerror=alert(1)>';
 const text = '# Marshal problem report MR-ABCDEFGH\n\n' + hostile + '\n';
@@ -58,7 +58,8 @@ const flush = () => new Promise(r => setImmediate(r));
 
 (async () => {
   // A successful build shows the summary, keeps the text folded.
-  answer = { ok: true, code: 200, d: { id: 'MR-ABCDEFGH', fileName: 'marshal-report-MR-ABCDEFGH.md', public: true, text, check: ['line 12 may hold a name: ' + hostile],
+  const issue = 'https://github.com/Zen1th53/marshal/issues/new?template=bug_report.yml';
+  answer = { ok: true, code: 200, d: { id: 'MR-ABCDEFGH', fileName: 'marshal-report-MR-ABCDEFGH.md', public: true, issue, text, check: ['line 12 may hold a name: ' + hostile],
     summary: [{ name: 'Report id', value: 'MR-ABCDEFGH' }, { name: 'Failure', value: hostile }] } };
   elements['report-build'].onclick();
   assert.equal(elements['report-build'].disabled, true);
@@ -77,7 +78,9 @@ const flush = () => new Promise(r => setImmediate(r));
   assert.equal(elements['report-download'].hidden, false);
   assert.equal(elements['report-full'].hidden, false);
   assert.equal(elements['report-text'].firstChild, null, 'the full text is not in the page before it is opened');
-  assert.match(elements['report-notice'].textContent, /github\.com\/Zen1th53\/marshal\/issues/);
+  assert.match(elements['report-notice'].textContent, /prefilled GitHub issue/);
+  assert.equal(elements['report-issue'].hidden, false, 'the prefilled issue stays as the second option');
+  assert.equal(elements['report-issue'].href, issue);
 
   // Opening shows the exact text as one text node.
   elements['report-full'].open = true;
@@ -101,9 +104,10 @@ const flush = () => new Promise(r => setImmediate(r));
 
   // A governed build names the administrator, not GitHub; nothing to
   // check hides the list.
-  answer = { ok: true, code: 200, d: Object.assign({}, answer.d, { public: false, check: [] }) };
+  answer = { ok: true, code: 200, d: Object.assign({}, answer.d, { public: false, issue: '', check: [] }) };
   elements['report-build'].onclick();
   await flush();
+  assert.equal(elements['report-issue'].hidden, true);
   assert.match(elements['report-notice'].textContent, /administrator/);
   assert.doesNotMatch(elements['report-notice'].textContent, /github/);
   assert.equal(elements['report-full'].open, false, 'a new report starts folded');

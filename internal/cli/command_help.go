@@ -16,7 +16,7 @@ const baseCommandSynopsis = `telemetry status
 telemetry disable
 telemetry enable
 telemetry register
-report [--output PATH] [--id MR-XXXXXXXX] [--security]
+report [--output PATH] [--id MR-XXXXXXXX] [--security] [--send [--message TEXT | --message-file PATH | -] [--contact TEXT] [--no-report]]
 init
 doctor [--probe-providers] [--deep] [--verbose]
 board

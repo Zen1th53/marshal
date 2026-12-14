@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/auth"
@@ -27,12 +28,14 @@ const droppedLine = "[line removed: it may hold a secret]"
 // Scrubber runs the passes every free-text value goes through, in order:
 // exact known secrets (auth.RedactSecrets), pattern secrets
 // (redaction.RedactAll), dropping any line redaction.DetectSecret still
-// flags, then the anonymiser. Scrubbing is a fixed point: scrubbing scrubbed
-// text changes nothing.
+// flags once the markers already placed are set aside, then the anonymiser.
+// Scrubbing is a fixed point: scrubbing scrubbed text changes nothing.
 type Scrubber struct {
 	knownSecrets []string
 	anon         *Anonymiser
 	Counts       ScrubCounts
+	// paths and names split Counts.Anonymised for Removed.
+	paths, names int
 }
 
 // NewScrubber builds a scrubber that also removes the exact values of
@@ -61,6 +64,7 @@ func (s *Scrubber) Text(text string) string {
 			s.Counts.KnownSecrets += strings.Count(text, "[REDACTED]") - strings.Count(before, "[REDACTED]")
 		}
 	}
+	text, headers := s.shieldAuthHeaders(text)
 	before := text
 	text = redaction.RedactAll(text)
 	if text != before {
@@ -68,18 +72,191 @@ func (s *Scrubber) Text(text string) string {
 	}
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
-		if line != droppedLine && redaction.DetectSecret(line) != "" {
+		// A marker the passes above placed is not a secret: "API_KEY=[REDACTED]"
+		// keeps its line. Anything else on the line is still judged. A
+		// shielded header is judged as its placeholder: its token is gone.
+		if line != droppedLine && redaction.DetectSecret(withoutMarkers(line)) != "" {
 			lines[i] = droppedLine
 			s.Counts.LinesDropped++
 		}
 	}
 	text = strings.Join(lines, "\n")
+	if headers != nil {
+		text = headers.Replace(text)
+	}
 	if s.anon != nil {
-		var n int
-		text, n = s.anon.Apply(text)
-		s.Counts.Anonymised += n
+		var paths, names int
+		text, paths, names = s.anon.apply(text)
+		s.Counts.Anonymised += paths + names
+		s.paths += paths
+		s.names += names
 	}
 	return text
+}
+
+// Removed is what Text removed so far in the three groups a person is
+// shown before a problem report is sent: secrets (known values, secret
+// patterns and dropped lines), paths, and names.
+func (s *Scrubber) Removed() (secrets, paths, names int) {
+	return s.Counts.KnownSecrets + s.Counts.Redacted + s.Counts.LinesDropped, s.paths, s.names
+}
+
+// withoutMarkers sets aside the redaction markers already in line, for the
+// detector only. Each marker becomes an empty quoted value, which no
+// assignment pattern takes as a value: deleting it outright made
+// "API_KEY= path …" read as the key's value "path" and dropped a line whose
+// secret was already gone.
+func withoutMarkers(line string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(line, redaction.Marker, `""`), "[REDACTED]", `""`)
+}
+
+// authHeaderName starts an explicit credential header: "Authorization" or
+// "Proxy-Authorization" in any case, its colon and the spacing around it.
+// Group 1 is a quote just before the name ("-H 'Authorization: …'"), group 2
+// a quote closing the name and group 4 a quote opening the value (JSON
+// `"Authorization": "…"`); group 3 is the name, any closing quote, the colon
+// and the spacing, all of which stay as written.
+var authHeaderName = regexp.MustCompile("(?i)([\"'`]?)\\b((?:proxy-)?authorization([\"'`]?)[ \\t]*:[ \\t]*)([\"'`]?)")
+
+// bareAuth is a bare "Bearer <token>" or "Basic <token>" with no header name.
+// Group 1 is the scheme and its spacing, which stay; group 2 is the token, or
+// a marker an earlier pass or scrub already put in its place. The token is
+// on the scheme's line: a scheme at the end of a line takes nothing from the
+// next.
+var bareAuth = regexp.MustCompile(`(?i)\b((?:bearer|basic)[ \t]+)(\[REDACTED(?: secret)?\]|[^\s,;'"` + "`" + `]+)`)
+
+// bareTokenMin is the shortest token a bare "Bearer <token>" (no
+// "Authorization:" name) loses; an explicit Authorization header loses its
+// credential whatever its length.
+const bareTokenMin = 8
+
+// shieldAuthHeaders replaces the credential of each credential header in text
+// with redaction.Marker and sets the whole header aside behind a placeholder,
+// so redaction.RedactAll and the line check neither swallow the header name
+// and scheme ("[REDACTED secret]") nor take "Authorization: Token" for a key
+// and its value. A header whose credential is already a marker is set aside
+// unchanged and not counted again. The replacer puts the headers back.
+func (s *Scrubber) shieldAuthHeaders(text string) (string, *strings.Replacer) {
+	var pairs []string
+	guard := func(header string) string {
+		g := "\x00\x01" + strconv.Itoa(len(pairs)/2) + "\x01\x00"
+		pairs = append(pairs, g, header)
+		return g
+	}
+	text = s.shieldExplicitAuthHeaders(text, guard)
+	text = bareAuth.ReplaceAllStringFunc(text, func(m string) string {
+		sub := bareAuth.FindStringSubmatch(m)
+		head, token := sub[1], sub[2]
+		header := m
+		if !strings.HasPrefix(token, "[REDACTED") {
+			// A bare scheme word counts only when the credential detectors
+			// call it one: "Bearer authentication" and "basic configuration"
+			// stay prose.
+			if len(token) < bareTokenMin || redaction.DetectCredentialShape(m) == "" {
+				return m
+			}
+			header = head + redaction.Marker
+			s.Counts.Redacted++
+		}
+		return guard(header)
+	})
+	if pairs == nil {
+		return text, nil
+	}
+	return text, strings.NewReplacer(pairs...)
+}
+
+// shieldExplicitAuthHeaders handles every "Authorization:" and
+// "Proxy-Authorization:" header in text, whatever its scheme and the
+// credential's length. The header value runs to the quote that opened it
+// ("-H 'Authorization: Token abc123' failed") or else to the end of its
+// line; text on other lines is never touched. When the value has a second
+// word, its first word is the scheme and stays as written, and everything
+// after it (a multi-part credential too) becomes one marker; a single bare
+// value becomes the marker whole. Spacing stays as written.
+func (s *Scrubber) shieldExplicitAuthHeaders(text string, guard func(string) string) string {
+	var out strings.Builder
+	for {
+		loc := authHeaderName.FindStringSubmatchIndex(text)
+		if loc == nil {
+			out.WriteString(text)
+			return out.String()
+		}
+		lead := text[loc[2]:loc[3]]
+		closeName := text[loc[6]:loc[7]]
+		open := text[loc[8]:loc[9]]
+		headEnd := loc[1]
+		// The quote that ends the value: one opening it, else one opening
+		// the name that the name did not close itself.
+		term := open
+		if term == "" && closeName == "" {
+			term = lead
+		}
+		rest := text[headEnd:]
+		end := strings.IndexAny(rest, "\r\n")
+		if end < 0 {
+			end = len(rest)
+		}
+		if term != "" {
+			if q := closingQuote(rest[:end], term[0]); q >= 0 {
+				end = q
+			}
+		}
+		value := rest[:end]
+		trimmed := strings.TrimRight(value, " \t")
+		out.WriteString(text[:loc[4]])
+		head := text[loc[4]:headEnd]
+		if trimmed == "" || isMarker(trimmed) {
+			// "Authorization:" with no value, or one scrubbed before: nothing
+			// to remove. The header is still set aside, so the pattern pass
+			// does not take the next line for its value.
+			out.WriteString(guard(head + trimmed))
+			out.WriteString(value[len(trimmed):])
+			text = rest[end:]
+			continue
+		}
+		scheme, cred := "", trimmed
+		if i := strings.IndexAny(trimmed, " \t"); i >= 0 {
+			j := i
+			for j < len(trimmed) && (trimmed[j] == ' ' || trimmed[j] == '\t') {
+				j++
+			}
+			scheme, cred = trimmed[:j], trimmed[j:]
+		}
+		header := head + scheme + redaction.Marker
+		switch {
+		case isMarker(cred):
+			// Scrubbed before: unchanged and not counted again.
+			header = head + trimmed
+		case strings.Contains(cred, "[REDACTED"):
+			// A known-secret pass already removed and counted part of it.
+		default:
+			s.Counts.Redacted++
+		}
+		out.WriteString(guard(header))
+		out.WriteString(value[len(trimmed):])
+		text = rest[end:]
+	}
+}
+
+// closingQuote is the index of the first quote in s that a backslash does
+// not escape, or -1: a JSON or shell-quoted Digest value keeps its inner
+// `\"` inside the value.
+func closingQuote(s string, quote byte) int {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case quote:
+			return i
+		}
+	}
+	return -1
+}
+
+// isMarker reports whether cred is nothing but a redaction marker.
+func isMarker(cred string) bool {
+	return cred == "[REDACTED]" || cred == redaction.Marker
 }
 
 // Lines scrubs each line of a list.
@@ -118,6 +295,8 @@ type Anonymiser struct {
 	prefixes []prefix
 	words    []word
 	hashes   []string
+	// keepFileNames and pathsOnly: see AnonymiserInput.
+	keepFileNames, pathsOnly bool
 }
 
 type prefix struct{ path, replacement string }
@@ -155,6 +334,13 @@ type AnonymiserInput struct {
 	UserNames    []string
 	HostNames    []string
 	ProjectRoots []string
+	// KeepFileNames writes a path inside home as "~/…/<file name>" instead
+	// of "~/<path>", for text a person wrote (a problem report), where the
+	// file name is what makes the line useful.
+	KeepFileNames bool
+	// PathsOnly runs the path pass alone: user, host and project names,
+	// e-mail and IP addresses stay, for a contact the person chose to give.
+	PathsOnly bool
 }
 
 // SystemAnonymiserInput reads the home folder, user and host names of this
@@ -180,7 +366,7 @@ func SystemAnonymiserInput(projectRoots ...string) AnonymiserInput {
 
 // NewAnonymiser compiles the replacements for in.
 func NewAnonymiser(in AnonymiserInput) *Anonymiser {
-	a := &Anonymiser{}
+	a := &Anonymiser{keepFileNames: in.KeepFileNames, pathsOnly: in.PathsOnly}
 	for _, root := range in.ProjectRoots {
 		if !filepath.IsAbs(root) {
 			continue
@@ -245,7 +431,14 @@ const modulePath = "github.com/Zen1th53/marshal"
 
 // Apply anonymises text and returns how many replacements it made.
 func (a *Anonymiser) Apply(text string) (string, int) {
-	n := 0
+	out, paths, names := a.apply(text)
+	return out, paths + names
+}
+
+// apply anonymises text and counts the paths and the names (user, host,
+// project, e-mail, IP, tmux session and project hash) it replaced.
+func (a *Anonymiser) apply(text string) (string, int, int) {
+	n, paths := 0, 0
 	text = strings.ReplaceAll(text, modulePath, moduleGuard)
 	text = sessionName.ReplaceAllStringFunc(text, func(string) string { n++; return "<tmux-session>" })
 	text = absolutePath.ReplaceAllStringFunc(text, func(m string) string {
@@ -258,10 +451,13 @@ func (a *Anonymiser) Apply(text string) (string, int) {
 		bare := strings.TrimSuffix(path, ":")
 		replaced := a.path(bare) + strings.TrimPrefix(path, bare)
 		if replaced != path {
-			n++
+			paths++
 		}
 		return lead + replaced
 	})
+	if a.pathsOnly {
+		return strings.ReplaceAll(text, moduleGuard, modulePath), paths, n
+	}
 	text = emailAddress.ReplaceAllStringFunc(text, func(string) string { n++; return "<email>" })
 	text = ipv4Address.ReplaceAllStringFunc(text, func(m string) string {
 		if m == "127.0.0.1" || m == "0.0.0.0" {
@@ -285,7 +481,7 @@ func (a *Anonymiser) Apply(text string) (string, int) {
 			})
 		}
 	}
-	return strings.ReplaceAll(text, moduleGuard, modulePath), n
+	return strings.ReplaceAll(text, moduleGuard, modulePath), paths, n
 }
 
 // path rewrites one absolute path. Inside a known project it keeps the
@@ -297,6 +493,13 @@ func (a *Anonymiser) path(p string) string {
 		return p
 	}
 	if strings.HasPrefix(p, "~/") {
+		if a.keepFileNames {
+			if strings.HasPrefix(p, homeElided) {
+				// Already "~/…/<file name>": scrubbing again changes nothing.
+				return p
+			}
+			return homeFile(p)
+		}
 		return "~/<path>"
 	}
 	normal := strings.ReplaceAll(p, `\`, "/")
@@ -309,8 +512,24 @@ func (a *Anonymiser) path(p string) string {
 			if pre.replacement == "<project>" {
 				return "<project>/" + strings.TrimPrefix(normal, base+"/")
 			}
+			if a.keepFileNames && pre.replacement == "~" {
+				return homeFile(normal)
+			}
 			return pre.replacement + "/<path>"
 		}
 	}
 	return "<path>"
+}
+
+// homeElided starts a path inside home that keeps only its file name.
+const homeElided = "~/…/"
+
+// homeFile is a path inside home as "~/…/<file name>", or "~/<path>" when
+// it ends in a slash.
+func homeFile(p string) string {
+	name := p[strings.LastIndex(p, "/")+1:]
+	if name == "" || name == "." || name == ".." {
+		return "~/<path>"
+	}
+	return homeElided + name
 }

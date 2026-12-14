@@ -28,13 +28,21 @@ var (
 	reportIsTerminal  = func(c *command) bool { return c.isInteractiveTerminal() }
 )
 
-const reportUsage = "usage: marshal report [--output PATH] [--id MR-XXXXXXXX] [--security]"
+const reportUsage = "usage: marshal report [--output PATH] [--id MR-XXXXXXXX] [--security] | marshal report --send [--message TEXT | --message-file PATH | -] [--contact TEXT] [--no-report] [--id MR-XXXXXXXX] [--security]"
 
 // reportOptions are the flags of `marshal report`.
 type reportOptions struct {
 	output   string
 	id       string
 	security bool
+	// send writes and submits a problem report (report_send.go).
+	send        bool
+	message     string
+	messageFile string
+	messageSet  bool
+	stdinText   bool
+	contact     string
+	noReport    bool
 }
 
 func parseReportArgs(args []string) (reportOptions, error) {
@@ -60,12 +68,46 @@ func parseReportArgs(args []string) (reportOptions, error) {
 			o.id, err = next()
 		case strings.HasPrefix(arg, "--id="):
 			o.id = strings.TrimPrefix(arg, "--id=")
+		case arg == "--send":
+			o.send = true
+		case arg == "--message" || arg == "-m":
+			o.message, err = next()
+			o.messageSet = true
+		case strings.HasPrefix(arg, "--message="):
+			o.message, o.messageSet = strings.TrimPrefix(arg, "--message="), true
+		case arg == "--message-file":
+			o.messageFile, err = next()
+		case strings.HasPrefix(arg, "--message-file="):
+			o.messageFile = strings.TrimPrefix(arg, "--message-file=")
+		case arg == "-":
+			o.stdinText = true
+		case arg == "--contact":
+			o.contact, err = next()
+		case strings.HasPrefix(arg, "--contact="):
+			o.contact = strings.TrimPrefix(arg, "--contact=")
+		case arg == "--no-report":
+			o.noReport = true
 		default:
 			err = fmt.Errorf("%w: unknown argument %q; %s", model.ErrInvalid, arg, reportUsage)
 		}
 		if err != nil {
 			return o, err
 		}
+	}
+	sources := 0
+	for _, set := range []bool{o.messageSet, o.messageFile != "", o.stdinText} {
+		if set {
+			sources++
+		}
+	}
+	if sources > 1 {
+		return o, fmt.Errorf("%w: give the message once: --message, --message-file or -; %s", model.ErrInvalid, reportUsage)
+	}
+	if !o.send && (sources > 0 || o.contact != "" || o.noReport) {
+		return o, fmt.Errorf("%w: --message, --message-file, -, --contact and --no-report go with --send; %s", model.ErrInvalid, reportUsage)
+	}
+	if o.send && o.output != "" {
+		return o, fmt.Errorf("%w: --output does not go with --send; %s", model.ErrInvalid, reportUsage)
 	}
 	if o.id != "" && !bugreport.ValidReportID(o.id) {
 		return o, fmt.Errorf("%w: %q is not a report id (MR- and 8 letters or digits)", model.ErrInvalid, o.id)
@@ -84,7 +126,9 @@ func insideMarshalAgent() bool { return os.Getenv("MARSHAL_MCP_TOKEN") != "" }
 //
 //	marshal report [--output PATH] [--id MR-XXXXXXXX] [--security]
 //
-// With --json, or without a terminal, it only writes the file.
+// With --json, or without a terminal, it only writes the file. With --send
+// it writes a problem report from a message, previews exactly what would be
+// sent and sends it once the person answers y (report_send.go).
 func (c *command) report(ctx context.Context, args []string) error {
 	opts, err := parseReportArgs(args)
 	if err != nil {
@@ -92,6 +136,9 @@ func (c *command) report(ctx context.Context, args []string) error {
 	}
 	if insideMarshalAgent() {
 		return fmt.Errorf("%w: marshal report does not run inside a Marshal agent session; run it in your own terminal", model.ErrPolicyDenied)
+	}
+	if opts.send {
+		return c.reportSend(ctx, opts)
 	}
 	built, err := reportbuild.Build(ctx, reportbuild.Options{
 		Root: c.root, FailureID: opts.id, Security: opts.security,

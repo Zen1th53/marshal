@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -70,6 +71,28 @@ func recordMarshalRecoveryTx(ctx context.Context, tx *sql.Tx, project, runID str
 		return err
 	}
 	for _, before := range previous.Tasks {
+		// A withdrawn final repair is absent from the replacement plan. Close
+		// its separate task row in this same transaction, retaining the result,
+		// hand-ins and reviews for inspection.
+		if run.PlanVersion > previous.PlanVersion && run.FinalFixRound < previous.FinalFixRound &&
+			before.PlanTaskID == previous.FinalFixTask && !slices.ContainsFunc(run.Tasks, func(t marshal.Task) bool { return t.PlanTaskID == before.PlanTaskID }) {
+			if before.State == marshal.Queued || before.State == marshal.Returned {
+				if err := marshal.SetTaskState(&before, marshal.Escalated); err != nil {
+					return err
+				}
+			}
+			if err := marshal.SetTaskState(&before, marshal.Cancelled); err != nil {
+				return err
+			}
+			data, err := json.Marshal(before)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE marshal_tasks SET revision=revision+1,data_json=? WHERE run_id=? AND task_id=?`, string(data), runID, before.PlanTaskID); err != nil {
+				return err
+			}
+			continue
+		}
 		for _, after := range run.Tasks {
 			if before.PlanTaskID != after.PlanTaskID || before.ResultCommit == "" || before.ResultCommit == after.ResultCommit {
 				continue

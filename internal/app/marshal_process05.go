@@ -179,7 +179,13 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 		if err != nil {
 			return nil, err
 		}
-		// An operator's provider switch rebinds the task before its lane opens.
+		// A new or resumed plan can have a READY root with retained merges
+		// but no branch binding yet. Bind it before even the first model
+		// change, which requires the current parent revision.
+		p05, err = r.prepareProcess05TaskLaneParent(ctx, s, run, req, p05)
+		if err != nil {
+			return nil, err
+		}
 		p05, err = r.prepareProcess05ProviderSwitch(ctx, s, run, req, p05)
 		if err != nil {
 			return nil, err
@@ -190,7 +196,7 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 		if task, ok := p05.Tasks[req.Task.PlanTaskID]; ok && !providerFailoverPending(req.Task) && task.AssignedHarness != req.Task.Worker {
 			return nil, errGovernedHarnessDiffers
 		}
-		p05, err = r.selectProcess05TaskLane(ctx, s, run, req, p05)
+		p05, err = r.openProcess05TaskLane(ctx, run, req, p05)
 		if err != nil {
 			return nil, err
 		}

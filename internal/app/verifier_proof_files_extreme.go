@@ -313,7 +313,7 @@ const architectureInputFileInstruction = "The complete runtime input (the verifi
 // a read-only file and returns the prompt's compact view: identity, the file,
 // each task's id, title and paths, and the obligations and evidence refs to
 // assess. The shared reducer measures the complete request before shortening it.
-func (f *verifierProofFiles) compactArchitectureInput(head, tree, contract string, tasks []plan.Task, obligations, evidenceRefs []string, full []byte) ([]byte, error) {
+func (f *verifierProofFiles) compactArchitectureInput(head, tree, contract string, tasks []plan.Task, obligations, evidenceRefs []string, scoped map[string]string, full []byte) ([]byte, error) {
 	file, err := f.write(architectureInputFileName, append(full, '\n'))
 	if err != nil {
 		return nil, err
@@ -323,13 +323,14 @@ func (f *verifierProofFiles) compactArchitectureInput(head, tree, contract strin
 		summaries = append(summaries, architectureTaskSummary{ID: task.ID, Title: task.Title, Paths: task.Paths})
 	}
 	type view struct {
-		Head           string                    `json:"Head"`
-		Tree           string                    `json:"Tree"`
-		ContractDigest string                    `json:"ContractDigest"`
-		InputFile      verifierProofFile         `json:"input_file"`
-		Tasks          []architectureTaskSummary `json:"tasks"`
-		Obligations    []string                  `json:"Obligations,omitempty"`
-		EvidenceRefs   []string                  `json:"EvidenceRefs,omitempty"`
+		Head             string                    `json:"Head"`
+		Tree             string                    `json:"Tree"`
+		ContractDigest   string                    `json:"ContractDigest"`
+		InputFile        verifierProofFile         `json:"input_file"`
+		Tasks            []architectureTaskSummary `json:"tasks"`
+		Obligations      []string                  `json:"Obligations,omitempty"`
+		EvidenceRefs     []string                  `json:"EvidenceRefs,omitempty"`
+		ScopedInvariants map[string]string         `json:",omitempty"`
 	}
-	return json.Marshal(view{head, tree, contract, file, summaries, obligations, evidenceRefs})
+	return json.Marshal(view{head, tree, contract, file, summaries, obligations, evidenceRefs, scoped})
 }

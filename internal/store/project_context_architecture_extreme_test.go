@@ -369,3 +369,17 @@ func TestProjectArchitectureLateAuditFailureRollsBackReceiptAndAllEvidence(t *te
 		t.Fatal("safe exact retry after rollback refused", err)
 	}
 }
+
+func TestArchitectureObligationsSeparateRuntimeAndProject(t *testing.T) {
+	const runtime = "Runtime provides independent result review, clean-sandbox verification and integrated conformance."
+	const project = "The application must sandbox plugin execution."
+	rules := []string{runtime, project + " " + runtime, "Suggested naming rule", "Preserve the API."}
+	var input ProjectArchitectureReviewInput
+	input.addInvariants(rules, map[int]string{2: "suggestion"})
+	if strings.Join(input.Obligations, ",") != "invariant:1,invariant:3" || len(input.ScopedInvariants) != 1 || input.ScopedInvariants["invariant:1"] != project {
+		t.Fatalf("wrong review scope: %v %v", input.Obligations, input.ScopedInvariants)
+	}
+	if rules[1] != project+" "+runtime {
+		t.Fatal("review changed accepted contract")
+	}
+}

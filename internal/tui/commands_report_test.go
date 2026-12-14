@@ -63,7 +63,7 @@ func savedReport(t *testing.T, dir string) string {
 func TestReportCommandBuildsSavesAndPreviewsExactBytes(t *testing.T) {
 	needsPublicSharing(t)
 	r := newReportTUI(t, "darwin")
-	out := r.run(t, "/report")
+	out := r.run(t, "/report --terminal")
 	path := savedReport(t, r.dir)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -95,7 +95,7 @@ func TestReportStepsNeedAReport(t *testing.T) {
 	if out := r.run(t, "/report --bogus"); !strings.Contains(out, "Usage: /report") {
 		t.Fatalf("unknown flag: %q", out)
 	}
-	if out := r.run(t, "/report --id nope"); !strings.Contains(out, "is not a report id") {
+	if out := r.run(t, "/report --terminal --id nope"); !strings.Contains(out, "is not a report id") {
 		t.Fatalf("bad id: %q", out)
 	}
 }
@@ -103,7 +103,7 @@ func TestReportStepsNeedAReport(t *testing.T) {
 func TestReportIssueAsksThenOpensTheLink(t *testing.T) {
 	needsPublicSharing(t)
 	r := newReportTUI(t, "darwin")
-	r.run(t, "/report")
+	r.run(t, "/report --terminal")
 	path := savedReport(t, r.dir)
 
 	out := r.run(t, "/report g")
@@ -136,7 +136,7 @@ func TestReportIssueWithoutDisplayShowsTheLink(t *testing.T) {
 	r := newReportTUI(t, "linux")
 	t.Setenv("DISPLAY", "")
 	t.Setenv("WAYLAND_DISPLAY", "")
-	r.run(t, "/report")
+	r.run(t, "/report --terminal")
 	r.run(t, "/report g")
 	out := r.run(t, "/report g confirm")
 	if len(r.opened) != 0 || !strings.Contains(out, "No display here") || !strings.Contains(out, "https://github.com/") {
@@ -147,7 +147,7 @@ func TestReportIssueWithoutDisplayShowsTheLink(t *testing.T) {
 func TestReportCopyAsksThenCopiesTheEditedFile(t *testing.T) {
 	needsPublicSharing(t)
 	r := newReportTUI(t, "darwin")
-	r.run(t, "/report")
+	r.run(t, "/report --terminal")
 	path := savedReport(t, r.dir)
 	data, _ := os.ReadFile(path)
 	edited := strings.Replace(string(data), "<!-- Write what you were doing", "The Board froze after I pressed w.\n<!-- Write what you were doing", 1)
@@ -170,7 +170,7 @@ func TestReportCopyAsksThenCopiesTheEditedFile(t *testing.T) {
 func TestReportEditIsScrubbedAgain(t *testing.T) {
 	needsPublicSharing(t)
 	r := newReportTUI(t, "darwin")
-	r.run(t, "/report")
+	r.run(t, "/report --terminal")
 	path := savedReport(t, r.dir)
 	data, _ := os.ReadFile(path)
 	const token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
@@ -191,7 +191,7 @@ func TestReportEditIsScrubbedAgain(t *testing.T) {
 func TestReportSecurityNeverOffersAnIssue(t *testing.T) {
 	needsPublicSharing(t)
 	r := newReportTUI(t, "darwin")
-	out := r.run(t, "/report --security")
+	out := r.run(t, "/report --terminal --security")
 	if strings.Contains(out, "/report g") || !strings.Contains(out, "do not open a public issue") {
 		t.Fatalf("security preview: %q", out)
 	}
@@ -204,7 +204,7 @@ func TestReportSecurityNeverOffersAnIssue(t *testing.T) {
 
 func TestReportKeepFileEndsTheReport(t *testing.T) {
 	r := newReportTUI(t, "darwin")
-	r.run(t, "/report")
+	r.run(t, "/report --terminal")
 	path := savedReport(t, r.dir)
 	out := r.run(t, "/report f")
 	if !strings.Contains(out, path) || !strings.Contains(out, "Marshal sent nothing") {
@@ -222,12 +222,12 @@ func TestReportIncludesTheStoredFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.run(t, "/report")
+	r.run(t, "/report --terminal")
 	data, _ := os.ReadFile(savedReport(t, r.dir))
 	if !strings.Contains(string(data), rec.ID) || !strings.Contains(string(data), "exit_2") {
 		t.Fatal("the stored failure is not in the report")
 	}
-	if out := r.run(t, "/report --id MR-AAAAAAAA"); !strings.Contains(out, "MR-") {
+	if out := r.run(t, "/report --terminal --id MR-AAAAAAAA"); !strings.Contains(out, "MR-") {
 		t.Fatalf("/report --id with an unknown id: %q", out)
 	}
 }
@@ -257,7 +257,7 @@ func TestReportWithoutPublicSharingOnlySavesTheFile(t *testing.T) {
 		t.Skip("this edition shares reports publicly")
 	}
 	r := newReportTUI(t, "darwin")
-	out := r.run(t, "/report")
+	out := r.run(t, "/report --terminal")
 	path := savedReport(t, r.dir)
 	if !strings.Contains(out, "Give this file to your administrator") || !strings.Contains(out, path) || strings.Contains(out, "/report g") {
 		t.Fatalf("governed /report: %q", out)
@@ -302,7 +302,7 @@ func TestWebReportSourceBuildsInMemory(t *testing.T) {
 func TestReportAnswerShowsPathAndStepsAtBothEnds(t *testing.T) {
 	needsPublicSharing(t)
 	r := newReportTUI(t, "darwin")
-	out := r.run(t, "/report")
+	out := r.run(t, "/report --terminal")
 	path := savedReport(t, r.dir)
 
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false)}
