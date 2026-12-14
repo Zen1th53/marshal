@@ -27,7 +27,7 @@ import (
 
 const (
 	// spoolPoll is how often the broker looks for new requests.
-	spoolPoll = 20 * time.Millisecond
+	spoolPoll = time.Second
 	// spoolReplyPoll is how often a client looks for its answer.
 	spoolReplyPoll = 10 * time.Millisecond
 )

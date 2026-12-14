@@ -24,7 +24,9 @@ import (
 //go:cgo_import_dynamic libc_host_info host_info "/usr/lib/libSystem.B.dylib"
 //go:cgo_import_dynamic libc_host_statistics host_statistics "/usr/lib/libSystem.B.dylib"
 
-var machHostSelfAddr, hostInfoAddr, hostStatisticsAddr uintptr
+//go:cgo_import_dynamic libc_host_statistics64 host_statistics64 "/usr/lib/libSystem.B.dylib"
+
+var machHostSelfAddr, hostInfoAddr, hostStatisticsAddr, hostStatistics64Addr uintptr
 
 //go:linkname darwinSyscall6 syscall.syscall6
 //go:noescape
@@ -69,7 +71,7 @@ var darwinHostFacts = sync.OnceValue(func() darwinFacts {
 	return facts
 })
 
-const darwinProbeEvery = 5 * time.Second
+const darwinProbeEvery = time.Minute
 
 type platformSampler struct {
 	mu       sync.Mutex
@@ -262,7 +264,7 @@ func readPlatformHost(ctx context.Context, sample *Sample) {
 	sample.MemCachedBytes, sample.MemCachedBytesKnown = pages.CachedBytes, pages.CachedKnown
 }
 
-// DarwinMemoryPages is a vm_stat snapshot with reclaimable pages counted once.
+// DarwinMemoryPages is a Mach VM snapshot with reclaimable pages counted once.
 type DarwinMemoryPages struct {
 	Total, PageSize, Free, Speculative, Reclaimable uint64
 	CachedBytes                                     uint64
@@ -279,37 +281,31 @@ func ReadDarwinMemoryPages(ctx context.Context) (DarwinMemoryPages, error) {
 	if total == 0 {
 		return DarwinMemoryPages{}, fmt.Errorf("physical memory size unavailable")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-	defer cancel()
-	output, err := exec.CommandContext(ctx, "vm_stat").Output()
-	if err != nil {
-		return DarwinMemoryPages{}, fmt.Errorf("vm_stat: %w", err)
+	// HOST_VM_INFO64, vm_statistics64 through revision 1. Request the
+	// prefix ending with total_uncompressed_pages_in_compressor. As in
+	// vm_stat, speculative pages are included in the free count.
+	var pages struct {
+		free, active, inactive, wired             uint32
+		counters                                  [9]uint64
+		purgeable, speculative                    uint32
+		compression                               [4]uint64
+		compressor, throttled, external, internal uint32
+		uncompressed                              uint64
 	}
-
-	counts := make(map[string]uint64)
-	for _, line := range strings.Split(string(output), "\n") {
-		key, raw, ok := strings.Cut(line, ":")
-		if !ok {
-			continue
-		}
-		if n, err := strconv.ParseUint(strings.TrimSuffix(strings.TrimSpace(raw), "."), 10, 64); err == nil {
-			counts[key] = n
-		}
+	const hostVMInfo64 = 4
+	count := uint32(unsafe.Sizeof(pages) / 4)
+	rc, _, _ := darwinSyscall6(hostStatistics64Addr, machHost(), hostVMInfo64,
+		uintptr(unsafe.Pointer(&pages)), uintptr(unsafe.Pointer(&count)), 0, 0)
+	if uint32(rc) != 0 || count < uint32(unsafe.Sizeof(pages)/4) {
+		return DarwinMemoryPages{}, fmt.Errorf("host_statistics64: page counts unavailable")
 	}
-	free, freeOK := counts["Pages free"]
-	inactive, inactiveOK := counts["Pages inactive"]
-	if !freeOK || !inactiveOK {
-		return DarwinMemoryPages{}, fmt.Errorf("vm_stat: page counts unavailable")
-	}
-	speculative := counts["Pages speculative"]
-	fileBacked, cachedKnown := counts["File-backed pages"]
-	// Speculative pages are already counted as free. Inactive pages overlap
-	// file-backed and purgeable pages, so use the larger reclaimable estimate.
-	cached := fileBacked - min(fileBacked, speculative)
-	reclaimable := max(inactive, cached+counts["Pages purgeable"])
+	speculative := uint64(pages.speculative)
+	free := uint64(pages.free) - min(uint64(pages.free), speculative)
+	cached := uint64(pages.external) - min(uint64(pages.external), speculative)
+	reclaimable := max(uint64(pages.inactive), cached+uint64(pages.purgeable))
 	pageSize := uint64(os.Getpagesize())
 	return DarwinMemoryPages{
 		Total: total, PageSize: pageSize, Free: free, Speculative: speculative,
-		Reclaimable: reclaimable, CachedBytes: cached * pageSize, CachedKnown: cachedKnown,
+		Reclaimable: reclaimable, CachedBytes: cached * pageSize, CachedKnown: true,
 	}, nil
 }

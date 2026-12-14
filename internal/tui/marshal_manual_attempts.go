@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -91,19 +92,17 @@ func (w *Workspace) runningManualReviews(p *MarshalPanel) (map[string]bool, int)
 		task, ok := runTask(p.run, taskID)
 		return p.manualReviews[taskID] != "" && ok && !task.PlanCheckRecheck
 	}
-	for _, a := range w.manualAttempts(context.Background(), p.RunID) {
+	attempts, waiting := w.displayAttempts(p.RunID)
+	for _, a := range attempts {
 		if a.Stage == "review" && !reviewDone(a.TaskID) && w.manualAttemptRunning(a, now) {
 			running[a.TaskID] = true
 			count++
 		}
 	}
-	if w.store != nil && w.projectID != "" {
-		waiting, _ := w.store.WaitingBoardOrders(context.Background(), w.projectID, p.RunID, "")
-		for _, order := range waiting {
-			if order.Kind == "board/review" && !reviewDone(order.TaskID) {
-				running[order.TaskID] = true
-				count++
-			}
+	for _, order := range waiting {
+		if order.Kind == "board/review" && !reviewDone(order.TaskID) {
+			running[order.TaskID] = true
+			count++
 		}
 	}
 	return running, count
@@ -113,7 +112,7 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 	if p == nil || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		return
 	}
-	attempts := w.manualAttempts(w.workers.context(), p.RunID)
+	attempts, _ := w.displayAttempts(p.RunID)
 	// Older attempt records only say "completed". Match the current
 	// review to the latest such attempt since the current build started.
 	latestBuild := make(map[string]time.Time)
@@ -359,4 +358,42 @@ func (w *Workspace) cancelStartingBuild(ctx context.Context, b *startingBuild) {
 	if err := w.stopManualAttempt(ctx, b.runID, b.request); err != nil {
 		b.cancel(app.ManualAttemptStopCause())
 	}
+}
+
+// The vitals row, Home and Web Board all ask for the same attempts.
+// Cache presentation data only. Commands still read the store directly.
+type manualDisplayCache struct {
+	mu       sync.Mutex
+	changes  boardChanges
+	run      string
+	attempts []marshal.ManualAttempt
+	waiting  []store.DeferredOwnerOrder
+}
+
+func (w *Workspace) displayAttempts(run string) ([]marshal.ManualAttempt, []store.DeferredOwnerOrder) {
+	c := &w.manualDisplay
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ctx := w.workers.context()
+	if c.changes.changed(ctx, w.store) || c.run != run {
+		var attempts []marshal.ManualAttempt
+		var waiting []store.DeferredOwnerOrder
+		var err error
+		if w.runtime != nil && run != "" {
+			attempts, err = w.store.ManualAttempts(ctx, w.runtime.ProjectID(), run)
+		}
+		if err == nil && w.store != nil && w.projectID != "" {
+			waiting, err = w.store.WaitingBoardOrders(ctx, w.projectID, run, "")
+		}
+		if err != nil {
+			c.changes = boardChanges{}
+			if c.run != run {
+				return nil, nil
+			}
+		} else {
+			c.run, c.attempts, c.waiting = run, attempts, waiting
+		}
+	}
+	// collectManualAttempts edits and filters the slice in place.
+	return slices.Clone(c.attempts), c.waiting
 }

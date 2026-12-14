@@ -19,7 +19,7 @@ const (
 	hostSampleEvery = time.Second
 	hostRingSize    = 120
 	hostLogMax      = 50
-	hostGPUEvery    = 5 * time.Second
+	hostGPUEvery    = time.Minute
 	hostFactsEvery  = time.Minute
 	hostCacheEvery  = 5 * time.Minute
 	// hostPolicyWindow is the window the policy is evaluated over. The
@@ -621,7 +621,10 @@ func (w *Workspace) configureHostWatcher(h *hostWatcher) {
 	h.changed = func(keyChanged bool) {
 		// The vitals row sits on every screen, so a changed figure repaints
 		// whenever a screen is up; the Host view repaints for every sample.
-		if (keyChanged || w.hostView.Load()) && w.screenShown() {
+		if keyChanged && !w.vitalsInStatus() {
+			w.vitalsDirty.Store(true)
+		}
+		if w.hostView.Load() && w.screenShown() {
 			w.requestRepaint()
 		}
 	}

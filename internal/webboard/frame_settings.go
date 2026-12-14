@@ -5,21 +5,38 @@ import "time"
 const frameSettingsWait = 75 * time.Millisecond
 
 type frameSettingsRead struct {
-	config *SettingsConfig
-	state  *SettingsState
-	done   chan struct{}
+	revision uint64
+	checked  time.Time
+	config   *SettingsConfig
+	state    *SettingsState
+	done     chan struct{}
 }
 
 // settingsForFrame lets quota and run frames continue updating while a
 // capability read waits on SQLite. Action admission still reads live authority.
 func (s *Server) settingsForFrame() *SettingsState {
+	return s.frameSettings(nil)
+}
+
+// Passive streams share a recent capability snapshot. A Board action
+// changes the revision and bypasses this cache. Tokens are always minted
+// against the current state of the server.
+func (s *Server) frameSettings(revision *uint64) *SettingsState {
 	s.settingsReadMu.Lock()
 	read := s.settingsRead
 	if read == nil {
 		s.settingsReadMu.Unlock()
 		return nil
 	}
+	if revision != nil && read.state != nil && read.revision == *revision && time.Since(read.checked) < 2*time.Second {
+		state := read.state
+		s.settingsReadMu.Unlock()
+		return s.mintSettingsFrame(*state)
+	}
 	if read.done == nil {
+		if revision != nil {
+			read.revision, read.checked = *revision, time.Now()
+		}
 		s.frameMu.Lock()
 		if s.closed || s.ctx.Err() != nil {
 			s.frameMu.Unlock()

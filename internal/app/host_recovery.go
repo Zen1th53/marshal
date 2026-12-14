@@ -130,6 +130,26 @@ func (c *hostRecovery) observe(ctx context.Context, rec model.SessionRecovery) (
 	return binding, MemoryReconcileRequest{ProjectID: projectID}, stopped, nil
 }
 
+// RecoveryWatch belongs to a single periodic checkpoint loop. Never use
+// this hint to admit a recovery or action. Those read a fresh binding.
+type RecoveryWatch struct {
+	stamp      [2]int64
+	repository [5]int64
+	checked    time.Time
+}
+
+func (w *RecoveryWatch) Due(ctx context.Context, r *Runtime, session string, retry time.Time) bool {
+	stamp, err := r.Store().ChangeStamp(ctx)
+	repo := hostgit.ObservationStamp(r.ProjectRoot())
+	now := time.Now()
+	if err == nil && w.stamp == stamp && w.repository == repo && now.Sub(w.checked) < time.Minute && (retry.IsZero() || now.Before(retry) || !w.checked.Before(retry)) {
+		return false
+	}
+	w.stamp, w.repository, w.checked = stamp, repo, now
+	_, err = r.Store().GetActiveGoalContract(ctx, session)
+	return !errors.Is(err, model.ErrGoalNotFound)
+}
+
 func (c *hostRecovery) run(ctx context.Context) {
 	runtime := c.runtime
 	root := runtime.ProjectRoot()
@@ -141,12 +161,12 @@ func (c *hostRecovery) run(ctx context.Context) {
 			ClearSessionLiveness(root, sessionID)
 		}()
 
-		// Each tick opens local control and observes the binding; a sub-second
-		// cadence kept an idle TUI busy enough to heat the host.
+		// Open local control only when the recovery binding may have changed.
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 
 		var (
+			changes        RecoveryWatch
 			lastRecovery   model.SessionRecovery
 			lastGeneration int64
 			lastDigest     string
@@ -178,6 +198,9 @@ func (c *hostRecovery) run(ctx context.Context) {
 				}
 				return
 			case <-ticker.C:
+				if !changes.Due(ctx, runtime, sessionID, retryAt) {
+					continue
+				}
 				checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 				local, err := runtime.OpenLocalControl(checkCtx)
 				if err != nil {

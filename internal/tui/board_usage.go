@@ -61,10 +61,10 @@ func (w *Workspace) startUsage(ctx context.Context) {
 		defer t.Stop()
 		for {
 			if w.screenShown() {
-				w.storeUsage(read(time.Now()))
+				changed := w.storeUsage(read(time.Now()))
 				// The chat's title carries its provider's limit; a reading, or
 				// a reset countdown that moved, reaches it within one read.
-				if w.dock.docked.Load() {
+				if changed && w.dock.docked.Load() {
 					w.kickDock()
 				}
 			}
@@ -174,7 +174,7 @@ func (w *Workspace) displayUsageQuotas(now time.Time) ([]usage.Quota, bool) {
 // storeUsage caches a reading, notes any window that ran low and the limit
 // check of a plan about to run, and repaints the screen when the figure the
 // vitals row shows changed.
-func (w *Workspace) storeUsage(qs []usage.Quota) {
+func (w *Workspace) storeUsage(qs []usage.Quota) bool {
 	now := time.Now()
 	after := usageKey(qs, now)
 	w.usage.mu.Lock()
@@ -193,6 +193,7 @@ func (w *Workspace) storeUsage(qs []usage.Quota) {
 	if after != before {
 		w.requestRepaint()
 	}
+	return after != before
 }
 
 // usageKey is each quota's provider, the figure the vitals row would show
@@ -206,6 +207,9 @@ func usageKey(qs []usage.Quota, now time.Time) string {
 			fig = q.Reason
 		}
 		fmt.Fprintf(&b, "%s|%s|%s|%v|%s|%s|%s|%s|%s;", q.Provider, q.Account, fig, quotaStale(q, now), q.AsOf, q.Err, q.Label, q.Plan, q.Email)
+		for _, win := range q.Windows {
+			fmt.Fprintf(&b, "%s|%s|%g|%v|%v;", win.Label, win.LimitID, win.LeftPercent, win.ResetsAt, win.Disabled)
+		}
 	}
 	return b.String()
 }

@@ -36,7 +36,7 @@ func (w *Workspace) watchHostBoardFailure(exchange hostFailureExchange) {
 	w.hostFailure = host
 	w.mu.Unlock()
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
-		tick := time.NewTicker(500 * time.Millisecond)
+		tick := time.NewTicker(2 * time.Second)
 		defer tick.Stop()
 		var observed app.CommandFailureState
 		var lastReport uint64

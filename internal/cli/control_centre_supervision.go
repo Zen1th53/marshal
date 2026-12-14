@@ -30,7 +30,7 @@ type controlCentreSession struct {
 
 type centreCommand func(context.Context, ...string) ([]byte, error)
 
-const centrePoll = 250 * time.Millisecond
+const centrePoll = time.Second
 
 var centreStatus = inspectControlCentre
 
@@ -361,6 +361,11 @@ func (c *command) attachControlCentre(ctx context.Context, root, name string, ru
 	defer cancel()
 	done := make(chan bool, 1)
 	go func() {
+		// Resolve the pane shell's child once. Signal zero only defers the
+		// expensive identity check. Always recheck before cleanup, and
+		// periodically even for an apparently live PID (reuse or zombie).
+		pid, _ := controlCentreChildPID(attachCtx, centre.shell)
+		checked := time.Now()
 		ticker := time.NewTicker(centrePoll)
 		defer ticker.Stop()
 		for {
@@ -369,7 +374,14 @@ func (c *command) attachControlCentre(ctx context.Context, root, name string, ru
 				done <- false
 				return
 			case <-ticker.C:
+				if pid > 0 && time.Since(checked) < time.Minute && syscall.Kill(pid, 0) == nil {
+					continue
+				}
 				alive, err := centreChildAlive(attachCtx, centre.shell)
+				if alive {
+					pid, _ = controlCentreChildPID(attachCtx, centre.shell)
+					checked = time.Now()
+				}
 				if err != nil || alive {
 					continue
 				}

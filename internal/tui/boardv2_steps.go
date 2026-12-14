@@ -90,10 +90,12 @@ func (s *marshalSteps) record(lease, provider, kind, text string, at time.Time) 
 
 // refresh reads what was added to the step log since the last look. The
 // chat window's monitor calls it every tick; a frame never does.
-func (s *marshalSteps) refresh() {
+func (s *marshalSteps) refresh() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	previous := s.last
 	s.refreshLocked()
+	return s.last != previous
 }
 
 // refreshLocked is refresh with s.mu held.

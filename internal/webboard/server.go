@@ -35,7 +35,7 @@ var pageFS embed.FS
 const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 var (
-	// frameEvery is the shortest time between two frames (at most 4/s).
+	// frameEvery is the shortest time between two frames (at most 4/s during activity).
 	frameEvery = 250 * time.Millisecond
 	// heartbeatEvery keeps an idle event stream open through proxies and
 	// lets the page notice a dead one.
@@ -101,6 +101,7 @@ type Server struct {
 	done     chan struct{}
 
 	sourceMu   sync.Mutex
+	display    func(revision uint64) vm.Board
 	frameMu    sync.Mutex
 	closed     bool
 	lastBuilt  time.Time
@@ -686,13 +687,24 @@ func (s *Server) refreshFrame(build *frameBuild, revision, epoch uint64) {
 	}
 }
 
+// ConfigureDisplay supplies a cacheable projection for passive reads only.
+// Action admission always calls the live source, even immediately after a frame.
+func (s *Server) ConfigureDisplay(display func(revision uint64) vm.Board) {
+	s.sourceMu.Lock()
+	defer s.sourceMu.Unlock()
+	s.display = display
+}
+
 func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, err error) {
-	b, err := s.build()
+	s.frameMu.Lock()
+	revision := s.frameRev
+	s.frameMu.Unlock()
+	b, err := s.build(&revision)
 	if err != nil {
 		return nil, nil, err
 	}
 	f := FromBoard(b)
-	f.SettingsActions = s.settingsForFrame()
+	f.SettingsActions = s.frameSettings(&revision)
 	f.Review = s.reviewForFrame()
 	if s.sink != nil {
 		f.Act = s.mint(f, epoch)
@@ -713,7 +725,7 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, err error) 
 // currentFrame reads the live source for action admission. serveAct holds the
 // action lock, so the epoch cannot change between validation and admission.
 func (s *Server) currentFrame() (Frame, uint64, error) {
-	b, err := s.build()
+	b, err := s.build(nil)
 	if err != nil {
 		return Frame{}, 0, err
 	}
@@ -735,7 +747,7 @@ func (s *Server) invalidateFrame() {
 
 // build calls the source; a panic in it is a failed frame, never a crash of
 // the Board process.
-func (s *Server) build() (b vm.Board, err error) {
+func (s *Server) build(displayRevision *uint64) (b vm.Board, err error) {
 	s.sourceMu.Lock()
 	defer s.sourceMu.Unlock()
 	if s.ctx.Err() != nil {
@@ -746,6 +758,9 @@ func (s *Server) build() (b vm.Board, err error) {
 			err = fmt.Errorf("web board frame: %v", r)
 		}
 	}()
+	if displayRevision != nil && s.display != nil {
+		return s.display(*displayRevision), nil
+	}
 	return s.source(), nil
 }
 
@@ -772,7 +787,7 @@ func (s *Server) unsubscribe(ch chan struct{}) {
 	s.subMu.Unlock()
 }
 
-// produce rebuilds the frame every frameEvery while a stream is open and
+// produce backs off after an unchanged frame. During activity it
 // wakes the streams when what it shows changed. It stops with the last
 // stream.
 func (s *Server) produce() {
@@ -794,8 +809,10 @@ func (s *Server) produce() {
 		s.subMu.Unlock()
 		_, seq, err := s.frame(s.ctx)
 		if err != nil || seq == sent {
+			t.Reset(time.Second)
 			continue
 		}
+		t.Reset(frameEvery)
 		sent = seq
 		s.wakeStreams()
 	}

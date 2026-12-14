@@ -64,11 +64,52 @@ type codexLimitsRecord struct {
 // report or the sign-in token. Email is masked before it leaves the reader.
 // The caller supplies Account and Label.
 func ReadCodexLimits(now time.Time, codexHome string) Quota {
+	return (*CodexLimitWatch)(nil).Read(now, codexHome)
+}
+
+// CodexLimitWatch is owned by one account poller. Between reconciliations
+// it checks metadata for the local cache and at most maxRollouts reports.
+type CodexLimitWatch struct{ files map[string]time.Time }
+
+func limitModified(path string) time.Time {
+	if info, err := os.Lstat(path); err == nil {
+		return info.ModTime()
+	}
+	return time.Time{}
+}
+
+func (w *CodexLimitWatch) Changed() bool {
+	for path, mod := range w.files {
+		if limitModified(path) != mod {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *CodexLimitWatch) Read(now time.Time, codexHome string) Quota {
 	home, err := codexHomeDir(codexHome)
 	if err != nil {
 		return Quota{Provider: "codex", ReadAt: now, Reason: ReasonNoFile, Err: err.Error()}
 	}
-	q, logs := readCodexReports(now, filepath.Join(home, "sessions"))
+	dir := filepath.Join(home, "sessions")
+	if w != nil {
+		w.files = make(map[string]time.Time)
+		for _, day := range []time.Time{now, now.UTC()} {
+			path := filepath.Join(dir, day.Format("2006/01/02"))
+			w.files[path] = limitModified(path)
+		}
+		if path, err := codexLimitsFile(home); err == nil {
+			w.files[path] = limitModified(path)
+		}
+	}
+	files := rollouts(dir)
+	if w != nil {
+		for _, f := range files {
+			w.files[f.path] = f.mod
+		}
+	}
+	q, logs := rolloutReports(now, files)
 	rollout := planCand{q.Plan, q.PlanAsOf}
 	rec := readCodexLimitsRecord(home)
 	var server planCand

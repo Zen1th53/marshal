@@ -162,6 +162,11 @@ func (w *Workspace) InitTmux(root ...string) {
 	target := w.marshalTarget()
 	w.tmuxMu.Unlock()
 	if tmux.IsInsideTmux() {
+		if w.uiEvents != nil && w.tmuxControl.Load() == nil {
+			if c, err := tmux.StartControl(w.workers.context(), session); err == nil {
+				w.tmuxControl.Store(c)
+			}
+		}
 		_ = w.bindWorkspaceKeys(context.Background(), pane, projectRoot)
 	}
 	if w.executionHost != nil {
@@ -1292,7 +1297,8 @@ func (w *Workspace) monitorAgent(
 			// A chat that ended for good leaves the dock.
 			defer w.kickDock()
 		}
-		ticker := time.NewTicker(1 * time.Second)
+		agentCtx = w.tmuxControl.Load().Context(agentCtx)
+		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		authReported := false
 		var crashes chatCrashLoop
@@ -1312,7 +1318,13 @@ func (w *Workspace) monitorAgent(
 		// command, and a monitor runs per agent window.
 		laneTicks := 0
 		trustMoves := 0
-		var titleHeld time.Time
+		var titleHeld, lastPublished time.Time
+		var previous liveStatus
+		var lastVisible, lastFrame string
+		var proposals boardChanges
+		var proposalAt time.Time
+		var lastPane string
+		var chatBusy bool
 		for {
 			select {
 			case <-agentCtx.Done():
@@ -1323,6 +1335,11 @@ func (w *Workspace) monitorAgent(
 				w.tmuxMu.Unlock()
 				if snapshot.role == "marshal-chat" {
 					watch = snapshot.chatWatch
+					if lastPane != snapshot.paneID {
+						lastPane = snapshot.paneID
+						lastFrame, lastVisible = "", ""
+						titleHeld = time.Time{}
+					}
 				}
 				// Poll syncs
 				if snapshot.role == "marshal-chat" {
@@ -1331,20 +1348,31 @@ func (w *Workspace) monitorAgent(
 					// (Claude Code's kitty graphics query) never name it.
 					if time.Since(titleHeld) >= chatTitleEvery {
 						titleHeld = time.Now()
-						_ = w.holdMarshalChatTitle(agentCtx, snapshot, w.dockStripNow())
+						_ = w.holdMarshalChatTitle(agentCtx, snapshot, w.monitorDockStrip())
 					}
 					// An unsent paste of ours (or of the Board before a
 					// restart) is submitted even when nothing is queued.
-					if snapshot.paneID != "" && w.leftoverRunning.CompareAndSwap(false, true) {
+					_, pasted := ownPasteFor(snapshot.paneID)
+					if snapshot.paneID != "" && (pasted || lastFrame == "") && w.leftoverRunning.CompareAndSwap(false, true) {
 						go func(pane string) {
 							defer w.leftoverRunning.Store(false)
 							w.submitOwnLeftover(agentCtx, pane, false)
 						}(snapshot.paneID)
 					}
-					w.observeMarshalProposalFiles(root)
+					var modified time.Time
+					if info, err := os.Lstat(filepath.Join(root, statepath.DirName, "proposals")); err == nil {
+						modified = info.ModTime()
+					}
+					if proposals.changed(agentCtx, w.store) || modified != proposalAt {
+						proposalAt = modified
+						w.observeMarshalProposalFiles(root)
+					}
 					// Steps the Marshal's MCP child logged for the tools it
 					// serves itself reach the Board's steps pane here.
-					w.stepsLog().refresh()
+					if w.stepsLog().refresh() {
+						w.guard.activity.Store(true)
+						w.requestRepaint()
+					}
 					// A published draft must never wait for a relaunch: if no
 					// watcher is importing it, start one (a no-op while running).
 					if marshalDraftReady(root) {
@@ -1352,16 +1380,18 @@ func (w *Workspace) monitorAgent(
 					}
 				}
 				if watch != nil && capturesLive(snapshot.provider) {
-					_ = watch.sync()
+					if ran, _ := watch.syncLive(agentCtx, snapshot.historyPath); ran && snapshot.role == "marshal-chat" {
+						w.requestRepaint()
+					}
 				}
 				for _, pw := range peers {
-					_ = pw.sync()
+					_, _ = pw.syncLive(agentCtx, "")
 				}
 				if chStream != nil && view != nil {
 					_ = refreshInboxView(root, view, chStream)
 				}
 				if view != nil {
-					status := liveStatus{Delivered: view.Count(), LastSync: time.Now().UTC()}
+					status := liveStatus{Delivered: view.Count()}
 					laneTicks++
 					if st, ok := w.paneStatusOf(snapshot.paneID); ok && snapshot.paneID != "" {
 						// The worker's own report wins over the title.
@@ -1376,7 +1406,11 @@ func (w *Workspace) monitorAgent(
 							}
 						}
 					}
-					_ = writeLiveStatus(root, snapshot.provider, status)
+					if status != previous || time.Since(lastPublished) >= 30*time.Second {
+						previous, lastPublished = status, time.Now()
+						status.LastSync = lastPublished.UTC()
+						_ = writeLiveStatus(root, snapshot.provider, status)
+					}
 				}
 
 				// Check whether pane is dead
@@ -1435,6 +1469,8 @@ func (w *Workspace) monitorAgent(
 				}
 				if dead {
 					if snapshot.role == "marshal-chat" {
+						lastFrame, lastVisible, lastPane = "", "", ""
+						chatBusy = false
 						w.tmuxMu.Lock()
 						agent.state = "restarting"
 						startup := agent.chatStartup
@@ -1598,11 +1634,20 @@ func (w *Workspace) monitorAgent(
 						// The same one capture, styled: it also tells the Board
 						// whether the chat has a dialog or a clear input box.
 						capture = func(ctx context.Context, _ string) (string, error) {
-							return w.captureChatStartup(ctx, agent)
+							return w.captureChatStartup(ctx, agent, &lastFrame)
 						}
 					}
 					if visible, capErr := capture(agentCtx, snapshot.paneID); capErr == nil {
+						if visible == lastVisible && !trustDue {
+							continue
+						}
+						lastVisible = visible
 						if snapshot.role == "marshal-chat" {
+							busy := chatBusyNearPrompt(visible)
+							if busy || chatBusy {
+								w.guard.activity.Store(true)
+							}
+							chatBusy = busy
 							visible = StripANSI(visible)
 						}
 						if trustDue && moveTrustHighlightIn(agentCtx, snapshot.paneID, visible) {
@@ -2134,7 +2179,7 @@ func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (
 	// Selection hooks are not an input-readiness barrier: select-pane skips
 	// its hook when this pane is already active. Restore each attached
 	// client's table explicitly, and wait for those commands to complete.
-	clients, err := tmux.RunCommand(ctx, "list-clients", "-t", tmux.ExactSession(w.tmuxSession), "-F", "#{client_name}")
+	clients, err := tmux.RunCommand(ctx, w.tmuxControl.Load().ClientsFilter([]string{"list-clients", "-t", tmux.ExactSession(w.tmuxSession), "-F", "#{client_name}"})...)
 	if err != nil {
 		return "", err
 	}
@@ -2331,6 +2376,16 @@ func (w *Workspace) watchMarshalDraft(m *marshalSession, runID, root, provider, 
 				return
 			case <-ticker.C:
 				// A Manual publication waits for an explicit tasks import.
+				if !marshalDraftReady(root) {
+					w.tmuxMu.Lock()
+					_, chatAlive := w.tmuxActiveWins["marshal-chat"]
+					w.tmuxMu.Unlock()
+					_, nativeAlive := w.nativeChatDecisionTarget()
+					if !chatAlive && !nativeAlive {
+						return
+					}
+					continue
+				}
 				if manual, err := w.manualMode(ctx); err != nil || manual {
 					continue
 				}

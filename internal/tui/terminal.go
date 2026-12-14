@@ -309,7 +309,7 @@ func (t *Terminal) Size() (int, int) {
 // ReadKey reads and parses the next KeyEvent from input, buffering any unconsumed bytes.
 func (t *Terminal) ReadKey() (KeyEvent, error) { return t.ReadKeyContext(context.Background()) }
 
-// ReadKeyContext polls file input at a bounded idle rate so cancellation can
+// ReadKeyContext waits for file input or a cancellation pipe so cancellation can
 // release the reader without closing the operator's shared stdin descriptor.
 func (t *Terminal) ReadKeyContext(ctx context.Context) (KeyEvent, error) {
 	empty := 0
@@ -350,21 +350,8 @@ func (t *Terminal) ReadKeyContext(ctx context.Context) (KeyEvent, error) {
 		}
 		buf := make([]byte, 4096)
 		if t.inFd >= 0 && ctx.Done() != nil {
-			fds := []unix.PollFd{{Fd: int32(t.inFd), Events: unix.POLLIN}}
-			for {
-				if err := ctx.Err(); err != nil {
-					return KeyEvent{}, err
-				}
-				n, err := unix.Poll(fds, 100)
-				if err == unix.EINTR {
-					continue
-				}
-				if err != nil {
-					return KeyEvent{}, err
-				}
-				if n > 0 {
-					break
-				}
+			if err := waitForKey(ctx, t.inFd); err != nil {
+				return KeyEvent{}, err
 			}
 		}
 		n, err := t.in.Read(buf)
@@ -675,4 +662,28 @@ func (t *Terminal) Bell() error {
 	defer t.writerMu.Unlock()
 	_, err := io.WriteString(t.out, "\a")
 	return err
+}
+
+// Keep the operator's descriptor blocking and under its owner's control.
+// Closing the private writer wakes poll even if no more keys arrive.
+func waitForKey(ctx context.Context, fd int) error {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	defer w.Close()
+	stop := context.AfterFunc(ctx, func() { _ = w.Close() })
+	defer stop()
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}, {Fd: int32(r.Fd()), Events: unix.POLLIN}}
+	for {
+		_, err = unix.Poll(fds, -1)
+		if err == unix.EINTR {
+			continue
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return err
+	}
 }

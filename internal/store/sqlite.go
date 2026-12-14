@@ -151,3 +151,12 @@ func (s *Store) configure(ctx context.Context) error {
 func (s *Store) Close() error {
 	return s.db.Close()
 }
+
+// ChangeStamp is a hint for read-only observers. The store keeps one SQLite
+// connection. data_version sees commits by other connections, total_changes
+// also advances for local writes. Neither replaces a read for action admission.
+func (s *Store) ChangeStamp(ctx context.Context) ([2]int64, error) {
+	var stamp [2]int64
+	err := s.db.QueryRowContext(ctx, "SELECT data_version, total_changes() FROM pragma_data_version").Scan(&stamp[0], &stamp[1])
+	return stamp, err
+}

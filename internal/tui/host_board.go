@@ -46,6 +46,7 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 	// Web actions still pass through one serialized controller loop. It owns
 	// no terminal, input reader, browser opener, or tmux control-center pane.
 	w.startBackground(ctx, func(ctx context.Context) {
+		var changes boardChanges
 		tick := time.NewTicker(2 * time.Second)
 		defer tick.Stop()
 		for {
@@ -55,7 +56,10 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 			case fn := <-w.uiEvents:
 				fn()
 			case <-tick.C:
-				_ = w.RefreshState(ctx)
+				if !changes.changed(ctx, runtime.Store()) && !w.workRunning() {
+					continue
+				}
+				_ = w.refreshState(ctx, false)
 				w.refreshHostBoardRun(ctx)
 			}
 		}

@@ -41,9 +41,11 @@ type QuotaJob struct {
 	WorkerMinInterval time.Duration
 	Read              func(context.Context, time.Time) usage.Quota
 	// Refresh updates sources that the regular Read picks up from disk.
-	Refresh     func(context.Context, time.Time) (changed bool, err error)
-	AutoRefresh bool
-	initial     usage.Quota
+	Refresh      func(context.Context, time.Time) (changed bool, err error)
+	AutoRefresh  bool
+	initial      usage.Quota
+	localChanged func() bool
+	localRead    func(context.Context, time.Time) usage.Quota
 }
 
 func providerQuotaJobs(root string) []QuotaJob {
@@ -103,9 +105,10 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 				if !h.Active {
 					account = h.Label
 				}
-				codexJob := QuotaJob{Provider: job.Provider, Account: account, Label: h.Label, Home: h.Dir,
+				watch := new(usage.CodexLimitWatch)
+				codexJob := QuotaJob{localChanged: watch.Changed, Provider: job.Provider, Account: account, Label: h.Label, Home: h.Dir,
 					Read: func(_ context.Context, now time.Time) usage.Quota {
-						q := usage.ReadCodexLimits(now, h.Dir)
+						q := watch.Read(now, h.Dir)
 						q.Label, q.Email = h.Label, ""
 						return q
 					}}
@@ -122,8 +125,28 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 			continue
 		case "claude":
 			job.Every, job.Timeout, job.WorkerMinInterval = liveQuotaEvery, liveQuotaTimeout, ProviderQuotaPollEvery
+			// Only follow local reports when the live reader itself chose
+			// those sources. Never substitute another account for a live one.
+			var cached bool
+			var stamp [2]int64
+			localStamp := func() (s [2]int64) {
+				for i, path := range []string{usage.ClaudeConfigFile(), usage.ClaudeRateLimitCache()} {
+					if fi, err := os.Lstat(path); err == nil {
+						s[i] = fi.ModTime().UnixNano()
+					}
+				}
+				return
+			}
 			job.Read = func(ctx context.Context, now time.Time) usage.Quota {
-				return usage.ReadClaudeLive(ctx, now, usage.ClaudeConfigFile(), usage.ClaudeRateLimitCache())
+				stamp = localStamp()
+				q := usage.ReadClaudeLive(ctx, now, usage.ClaudeConfigFile(), usage.ClaudeRateLimitCache())
+				cached = os.Getenv("MARSHAL_NO_USAGE_PROBES") != "" || q.From == "claude config" || q.From == "claude usage report"
+				return q
+			}
+			job.localChanged = func() bool { return cached && stamp != localStamp() }
+			job.localRead = func(_ context.Context, now time.Time) usage.Quota {
+				stamp = localStamp()
+				return usage.ReadClaude(now, usage.ClaudeConfigFile(), usage.ClaudeRateLimitCache())
 			}
 		case "opencode":
 			job.Every, job.Timeout, job.WorkerMinInterval = liveQuotaEvery, liveQuotaTimeout, ProviderQuotaPollEvery
@@ -168,11 +191,27 @@ func (s *PollingService) runQuotaPoller(ctx context.Context, index int, job Quot
 	}
 	next := time.NewTimer(0)
 	defer next.Stop()
+	var local <-chan time.Time
+	if job.localChanged != nil {
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		local = t.C
+	}
 	var lastRead time.Time
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return
+		case <-local:
+			// A local report changed. Re-read files without waking the CLI
+			// or postponing its independent refresh deadline.
+			if job.localChanged() {
+				localJob := job
+				if job.localRead != nil {
+					localJob.Read = job.localRead
+				}
+				s.readQuota(ctx, index, localJob, nil)
+			}
 		case <-next.C:
 			var failure error
 			if job.AutoRefresh {

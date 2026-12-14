@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 1.0.1
+
+Nothing to do. Your projects, settings and memory are kept.
+
 ## Upgrading to 1.0.0
 
 Nothing to do. 1.0.0 is the code of 0.9.16 under its stable number; your projects, settings and memory are kept.

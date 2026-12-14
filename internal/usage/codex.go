@@ -47,10 +47,14 @@ func readCodex(now time.Time, dir string) Quota {
 }
 
 func readCodexReports(now time.Time, dir string) (Quota, map[string]Quota) {
+	return rolloutReports(now, rollouts(dir))
+}
+
+func rolloutReports(now time.Time, files []rolloutFile) (Quota, map[string]Quota) {
 	q := Quota{Provider: "codex", From: "codex session log", ReadAt: now, Reason: ReasonNoFile}
 	reports := make(map[string]Quota)
 	var mainPath string
-	for _, f := range rollouts(dir) {
+	for _, f := range files {
 		fileReports, diagnostic, err := readCodexRollout(now, f)
 		if err != nil {
 			continue

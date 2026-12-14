@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -25,7 +26,7 @@ import (
 // before the first one finished.
 
 // v2MarshalEvery is how often the collector's probes run again.
-const v2MarshalEvery = 15 * time.Second
+const v2MarshalEvery = 30 * time.Second
 
 // v2CurrentModelEvery bounds how often the Marshal provider's CLI is asked
 // which model it would use, when nothing it wrote says so.
@@ -41,6 +42,8 @@ type v2MarshalState struct {
 	reportMu sync.Mutex
 	reported map[string]boardSignIn
 	probe    v2Probe
+	repoAt   time.Time
+	repoRoot string
 	at       time.Time // when the last probe finished; zero before the first
 	key      string    // the chat the last probe read
 	running  bool
@@ -270,9 +273,17 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 	if !p.HasSettings {
 		p.Settings = marshal.DefaultSettings()
 	}
-	repoCtx, cancel := context.WithTimeout(ctx, launchScanPartTimeout)
-	p.Repo = parts.repo(repoCtx, firstNonEmpty(in.Root, in.Workdir))
-	cancel()
+	// Transcript and settings refreshes need no git subprocesses.
+	root := firstNonEmpty(in.Root, in.Workdir)
+	s.mu.Lock()
+	p.Repo = s.probe.Repo
+	checkRepo := root != s.repoRoot || time.Since(s.repoAt) >= 5*time.Minute
+	s.mu.Unlock()
+	if checkRepo {
+		repoCtx, cancel := context.WithTimeout(ctx, launchScanPartTimeout)
+		p.Repo = parts.repo(repoCtx, root)
+		cancel()
+	}
 	p.PlatformOK, p.Platform, p.PlatformWhy = parts.platform()
 	p.Browser, p.BrowserWhy = parts.browser()
 	p.TelemetryOn, p.Told = parts.telemetry(in.Root)
@@ -318,6 +329,10 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 	} else {
 		p.Lead = s.probe.Lead
 	}
+	if checkRepo {
+		s.repoRoot, s.repoAt = root, time.Now()
+	}
+	changed := s.at.IsZero() || !reflect.DeepEqual(s.probe, p) || current != "" && current != s.current[marshalProvider]
 	s.probe, s.at, s.running = p, time.Now(), false
 	if current != "" {
 		if s.current == nil {
@@ -326,7 +341,9 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 		s.current[marshalProvider] = current
 	}
 	s.mu.Unlock()
-	w.requestRepaint()
+	if changed {
+		w.requestRepaint()
+	}
 }
 
 type boardSignIn struct {

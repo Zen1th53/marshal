@@ -121,7 +121,7 @@ func NewPollingService(runtime *Runtime) *PollingService {
 		root = runtime.ProjectRoot()
 	}
 	sampler := hostwatch.NewSampler()
-	sampler.GPUEvery = 5 * time.Second
+	sampler.GPUEvery = time.Minute
 	sampler.NetInterface = hostDefaultRouteInterface("/proc/net/route")
 	service := NewPollingServiceWithOptions(PollingOptions{
 		QuotaJobs: providerQuotaJobs(root),

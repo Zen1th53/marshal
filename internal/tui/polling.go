@@ -46,8 +46,7 @@ func (w *Workspace) consumePolling(ctx context.Context, service *app.PollingServ
 
 func (w *Workspace) applyObservation(ctx context.Context, observation control.Observation, reconcile bool) {
 	if observation.Quotas != nil {
-		w.storeUsage(observation.Quotas)
-		if w.dock.docked.Load() {
+		if w.storeUsage(observation.Quotas) && w.dock.docked.Load() {
 			w.kickDock()
 		}
 	}

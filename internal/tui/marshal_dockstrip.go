@@ -59,11 +59,23 @@ func dockStripOf(b vm.Board) dockStrip {
 	return s
 }
 
-// dockStripNow is the strip for the chat's title now. It builds a v2 frame,
+func (w *Workspace) monitorDockStrip() dockStrip {
+	if strip := w.dock.strip.Load(); strip != nil && w.dock.docked.Load() {
+		return *strip
+	}
+	return w.dockStripNow()
+}
+
+// dockStripNow is the strip for the chat's title now. It reads the chat,
 // so the caller must hold neither w.mu nor dock.mu: the collectors read the
 // workspace through GetUIState.
 func (w *Workspace) dockStripNow() dockStrip {
-	s := dockStripOf(w.boardV2())
+	var b vm.Board
+	// The strip uses only chat state and the Marshal model. In particular
+	// it does not need the run history, manual attempts or decision cards.
+	b.Marshal = buildV2Marshal(w.v2MarshalModelIn(boardNow()))
+	w.collectV2Chat(&b)
+	s := dockStripOf(b)
 	s.result = w.chatResultShown()
 	return s
 }

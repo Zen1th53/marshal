@@ -42,7 +42,7 @@ func (w *Workspace) chatStartupBlocksDelivery(pane string) bool {
 
 // Capture and release are serialized with respawn so an observation from the
 // previous process cannot enable input on its replacement.
-func (w *Workspace) captureChatStartup(ctx context.Context, agent *activeTmuxAgent) (string, error) {
+func (w *Workspace) captureChatStartup(ctx context.Context, agent *activeTmuxAgent, last *string) (string, error) {
 	w.chatStartupMu.Lock()
 	defer w.chatStartupMu.Unlock()
 	w.tmuxMu.Lock()
@@ -50,13 +50,19 @@ func (w *Workspace) captureChatStartup(ctx context.Context, agent *activeTmuxAge
 	w.tmuxMu.Unlock()
 	frame, err := tmux.CaptureVisiblePaneStyled(ctx, pane)
 	if err != nil {
+		*last = ""
 		if phase == chatStartupDone {
 			w.observeChatInput(pane, provider, "")
 		}
 		return "", err
 	}
 	if phase == chatStartupDone {
+		if frame == *last && frame != "" {
+			return frame, nil
+		}
+		*last = frame
 		w.observeChatInput(pane, provider, frame)
+		w.requestRepaint()
 		return frame, nil
 	}
 

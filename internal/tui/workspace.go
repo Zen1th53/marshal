@@ -38,6 +38,9 @@ import (
 
 // Workspace encapsulates the live Terminal TUI Control Plane over canonical runtime state.
 type Workspace struct {
+	manualDisplay       manualDisplayCache
+	boardRevision       atomic.Uint64
+	tmuxControl         atomic.Pointer[tmux.Control]
 	workspaceNotice     string
 	providerHomes       providerHomeControl
 	remoteProviderHomes centreproc.HomeRestartState
@@ -406,7 +409,8 @@ type Workspace struct {
 	status statusBar
 	// hostWatch samples the host for as long as the screen runs; nil
 	// before then. Set once, before its goroutine starts.
-	hostWatch atomic.Pointer[hostWatcher]
+	hostWatch   atomic.Pointer[hostWatcher]
+	vitalsDirty atomic.Bool
 	// mcpFault is why MCP last failed (mcp_fault.go); nil while it works.
 	mcpFault atomic.Pointer[mcpFault]
 	// marshalStartWhy is the plain reason the Marshal chat last failed to
@@ -747,6 +751,10 @@ func (w *Workspace) SetRouter(r *harness.ULTRARouter) {
 
 // RefreshState pulls current ground truth from canonical SQLite tables and live probes.
 func (w *Workspace) RefreshState(ctx context.Context) error {
+	return w.refreshState(ctx, true)
+}
+
+func (w *Workspace) refreshState(ctx context.Context, probe bool) error {
 	w.mu.RLock()
 	state := w.state
 	state.Participants = append([]model.Participant(nil), state.Participants...)
@@ -772,11 +780,15 @@ func (w *Workspace) RefreshState(ctx context.Context) error {
 	w.refreshBoardSettings(ctx)
 
 	// 1. Live Git status
-	state.GitStatus = ProbeGitStatus(workDir)
+	if probe {
+		state.GitStatus = ProbeGitStatus(workDir)
+	}
 	w.noteRunControl(ctx)
 
 	// 2. Reconcile participants with real live probes (honest state)
-	state.Participants = DiscoverTeamParticipants(state.Participants)
+	if probe {
+		state.Participants = DiscoverTeamParticipants(state.Participants)
+	}
 
 	if st == nil {
 		return nil
@@ -915,7 +927,6 @@ func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error 
 	if w.providerHomes.local != nil || w.providerHomes.read != nil {
 		w.startBackground(ctx, w.refreshProviderHomes)
 	}
-	w.startAttention(ctx)
 	w.startBackground(ctx, w.observeInboxApprovals)
 	defer w.Close()
 	w.out = out
@@ -945,6 +956,7 @@ func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error 
 		return nil
 	}
 
+	w.startAttention(ctx)
 	// Fallback for piped or non-terminal environments
 	if w.nativeOnStart != nil {
 		return fmt.Errorf("native agent requires an interactive terminal; for one-shot, non-interactive work use %s", nativeOneShotHint(w.nativeStartupProvider))
@@ -1099,6 +1111,11 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 		}
 	}()
 
+	// Notifications need to run on this loop but are not UI mutations.
+	w.attentionPoll(ctx)
+	beat := time.NewTicker(time.Second)
+	defer beat.Stop()
+	lastAttention := time.Now()
 	keyPending := false
 	for {
 		if keyPending {
@@ -1112,6 +1129,15 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return nil
+		case now := <-beat.C:
+			w.screen.tickClock(now)
+			if w.vitalsDirty.Swap(false) && !w.vitalsInStatus() {
+				w.refreshVitalsRow()
+			}
+			if now.Sub(lastAttention) >= 2*time.Second {
+				w.attentionPoll(ctx)
+				lastAttention = now
+			}
 		case fn := <-w.uiEvents:
 			fn()
 			if w.commandExitRequested() {
@@ -2582,12 +2608,12 @@ func (w *Workspace) startRecoveryCoordinator(runtime *app.Runtime) {
 			app.ClearSessionLiveness(root, sessionID)
 		}()
 
-		// Each tick opens local control and observes the binding; a sub-second
-		// cadence kept an idle TUI busy enough to heat the host.
+		// Open local control only when the recovery binding may have changed.
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 
 		var (
+			changes        app.RecoveryWatch
 			lastRecovery   model.SessionRecovery
 			lastGeneration int64
 			lastDigest     string
@@ -2619,6 +2645,9 @@ func (w *Workspace) startRecoveryCoordinator(runtime *app.Runtime) {
 				}
 				return
 			case <-ticker.C:
+				if !changes.Due(ctx, runtime, sessionID, retryAt) {
+					continue
+				}
 				checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 				local, err := runtime.OpenLocalControl(checkCtx)
 				if err != nil {
@@ -2796,11 +2825,37 @@ func (w *Workspace) paint() {
 		return
 	}
 	cols, rows := w.terminal.Size()
+	w.screen.clock = headerClock{}
+	w.screen.vitals = ""
 	lines, cursorRow, cursorCol := w.frameLines(cols, rows)
 	// The Board comes and goes with a run, so the mouse follows the
 	// screen that is painted rather than the key that changed it.
 	w.syncMouseMode()
+	if !w.vitalsInStatus() && len(lines) > 0 && rows >= 2 {
+		w.mu.RLock()
+		th := w.theme
+		w.mu.RUnlock()
+		if lines[0] == w.vitalsRow(th, cols) {
+			w.screen.vitals = lines[0]
+		}
+	}
 	w.screen.Render(lines, cols, rows, cursorRow, cursorCol)
+}
+
+// The home screen may have a header in row one instead of vitals.
+// Refresh the row only if it was present at the last full paint.
+func (w *Workspace) refreshVitalsRow() {
+	s := w.screen
+	if s.vitals == "" || len(s.prev) == 0 || s.prev[0] != s.vitals {
+		return
+	}
+	w.mu.RLock()
+	th := w.theme
+	w.mu.RUnlock()
+	next := slices.Clone(s.prev)
+	next[0] = w.vitalsRow(th, s.cols)
+	s.vitals = next[0]
+	s.Render(next, s.cols, s.rows, s.cursorRow, s.cursorCol)
 }
 
 // frameLinesFull composes the frame paint draws in cols, with its cursor.
@@ -2986,6 +3041,7 @@ func (w *Workspace) postUI(ctx context.Context, fn func()) bool {
 }
 
 func (w *Workspace) requestRepaint() {
+	w.boardRevision.Add(1)
 	if w.repaint == nil {
 		return
 	}
