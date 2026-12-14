@@ -146,3 +146,42 @@ func TestRetireInterruptedRequiresCleanCheckoutAndExitProof(t *testing.T) {
 		t.Fatalf("recovery ref = %q, want %q", got, tip)
 	}
 }
+
+func TestVerifyReplayAfterApproval(t *testing.T) {
+	repo := testgit.New(t)
+	m := New(repo.Path(), filepath.Join(repo.Path(), statepath.DirName, "worktrees"))
+	ctx := t.Context()
+	base := repo.HEAD(t)
+	if err := os.WriteFile(filepath.Join(repo.Path(), "new.txt"), []byte("prior work"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.git(ctx, repo.Path(), "add", "new.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.git(ctx, repo.Path(), "commit", "-m", "prior work"); err != nil {
+		t.Fatal(err)
+	}
+	replay := Replay{Base: base, Result: repo.HEAD(t), Onto: base}
+	tree, err := m.Prepare(ctx, model.WorktreeRequest{TaskID: "TASK-001", Branch: "retry", BaseCommit: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.ApplyReplay(ctx, tree.Path, replay); err != nil {
+		t.Fatal(err)
+	}
+	if err = m.VerifyReplay(ctx, tree.Path, replay); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(tree.Path, "new.txt"), []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = m.VerifyReplay(ctx, tree.Path, replay); err == nil {
+		t.Fatal("accepted edits after replay")
+	}
+	if _, err = m.git(ctx, tree.Path, "add", "new.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err = m.VerifyReplay(ctx, tree.Path, replay); err == nil {
+		t.Fatal("accepted a different staged tree")
+	}
+}

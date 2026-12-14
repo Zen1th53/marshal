@@ -342,3 +342,20 @@ func TestGovernedOpenCodeCountsForReassignment(t *testing.T) {
 		t.Fatalf("governed replacement = %q, want codex", got)
 	}
 }
+
+func TestStagedBuilderGateUsesProposedWorker(t *testing.T) {
+	ctx := t.Context()
+	s, _ := marshalFixture(t, 1)
+	if _, err := s.StartPlanning(ctx, "run", "write files", marshal.Budget{}); err != nil {
+		t.Fatal(err)
+	}
+	var checked string
+	s.InstalledVersion = func(_ context.Context, worker string) string { checked = worker; return "" }
+	state, err := s.observedGateState(context.WithValue(ctx, stagedBuilderKey{}, "new-worker"), "run", "a")
+	if err != nil || checked != "new-worker" || state.AuthorizedActor {
+		t.Fatalf("staged worker %q changed plan authority: %v %v", checked, state, err)
+	}
+	if _, err = s.observedGateState(ctx, "run", "a"); err != nil || checked == "new-worker" {
+		t.Fatalf("staged worker leaked into subsequent decision: %v", err)
+	}
+}

@@ -284,3 +284,46 @@ func TestRequiredIntegrationSourceReobservesAfterRuntimeRestart(t *testing.T) {
 		t.Fatal("fresh runtime observation did not restore source fence", err)
 	}
 }
+
+func TestPlanningRecordUsesBoundPack(t *testing.T) {
+	source := &requiredIntegrationSource{}
+	if record, err := source.planningRecord(); err != nil || record != nil {
+		t.Fatal(record, err)
+	}
+	pack := &marshal.PlanPack{Requirements: "# Design\nReview completed before implementation."}
+	pack.Digest = planPackDigest(*pack)
+	source.marshalRun.Pack = pack
+	if record, err := source.planningRecord(); err != nil || len(record) != 1 || record[0] != "Review completed before implementation." {
+		t.Fatal(record, err)
+	}
+	pack.Requirements = "changed"
+	if _, err := source.planningRecord(); err == nil {
+		t.Fatal("accepted altered planning record")
+	}
+}
+
+func TestArchivedDesignRecordsBoundToPack(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := MarshalRunPackPath(root, "run")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "resolution.md"), []byte("resolved"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("resolution.md", filepath.Join(dir, "review_findings.md")); err != nil {
+		t.Fatal(err)
+	}
+	pack := &marshal.PlanPack{Requirements: "See resolution.md and review_findings.md"}
+	pack.Digest = planPackDigest(*pack)
+	if got := archivedDesignRecords(root, "run", pack); len(got) != 1 || got["resolution.md"] != "resolved" {
+		t.Fatal(got)
+	}
+	pack.Requirements = "resolution.md"
+	if got := archivedDesignRecords(root, "run", pack); got != nil {
+		t.Fatal("accepted modified requirements")
+	}
+}

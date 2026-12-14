@@ -16,7 +16,8 @@ import (
 )
 
 // References address runtime artifacts in the exact stored hand-in, never claims.
-// A file the reviewer read for context but the hand-in did not change is not
+// An absent diff on an unchanged result is dropped only alongside its exact
+// commit citation. A file the reviewer read for context but the hand-in did not change is not
 // a hand-in artifact: it is dropped from the evidence instead of stopping the
 // review, and the review must still cite at least one resolved artifact. Any
 // other unresolved reference is refused. Unmatched checks are likewise dropped;
@@ -33,6 +34,10 @@ func resolveReviewReferencesWithNotes(review marshal.Review, h marshal.HandIn) (
 	}
 	var refs, notes []string
 	for _, ref := range review.EvidenceRefs {
+		if ref == "diff" && h.Diff == "" && len(h.FilesTouched) == 0 && h.Unchanged() && slices.Contains(review.EvidenceRefs, "result:"+h.ResultCommit) {
+			notes = append(notes, "dropped unresolved review reference diff: unchanged hand-in has no diff")
+			continue
+		}
 		resolved := ref == "result:"+h.ResultCommit && h.ResultCommit != "" || ref == "diff" && h.Diff != ""
 		if path, ok := strings.CutPrefix(ref, "file:"); ok {
 			if !slices.Contains(h.FilesTouched, path) {

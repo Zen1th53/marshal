@@ -60,7 +60,11 @@ func (e *Engine) AdvanceTaskLaneBase(ctx context.Context, parentID, taskID, base
 	if lane.BaseCommit == "" {
 		return fmt.Errorf("%w: previous task lane base_commit: expected a commit, found an empty value", ErrRunConflict)
 	}
-	if lane.ParentRunID != parentID || lane.LaneTaskID != taskID || lane.ParentBinding != taskLaneBinding(parent, task, lane.BaseCommit) {
+	// A verified model switch has already retired the old task binding.
+	// As in openTaskLane, match its exact recorded predecessor, and still
+	// require ancestry from both the parent and the previous attempt.
+	switched := slices.Contains(parent.TaskProviderSwitches[taskID].PriorBindings, lane.ParentBinding)
+	if lane.ParentRunID != parentID || lane.LaneTaskID != taskID || !switched && lane.ParentBinding != taskLaneBinding(parent, task, lane.BaseCommit) {
 		return taskLaneIdentityMismatch(lane, parentID, taskID, lane.BaseCommit, taskLaneBinding(parent, task, lane.BaseCommit))
 	}
 	root := parent.Provenance.RepoRoot

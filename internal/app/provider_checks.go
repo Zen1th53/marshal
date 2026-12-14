@@ -11,6 +11,7 @@ import (
 	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -43,6 +44,7 @@ type providerChecks struct {
 }
 
 type providerCheck struct {
+	report        func(ProviderCheck)
 	mu            sync.RWMutex
 	wake          chan struct{}
 	snapshot      ProviderCheck
@@ -63,7 +65,9 @@ func newProviderChecks(root string, getenv providerspec.Getenv) *providerChecks 
 		home, _ := spec.StateDirIn(getenv, root)
 		key := providerCheckKey{provider: spec.ID, home: home}
 		c.active[spec.ID] = key
-		c.checks[key] = &providerCheck{wake: make(chan struct{}, 1), home: home}
+		c.checks[key] = &providerCheck{wake: make(chan struct{}, 1), home: home, report: func(row ProviderCheck) {
+			cacheReportProvider(root, spec.ID, row)
+		}}
 	}
 	return c
 }
@@ -129,6 +133,7 @@ func (check *providerCheck) finishGeneration(generation uint64, snapshot Provide
 	if snapshot.Auth.Status == AuthStatusSignedIn && !snapshot.Auth.ObservedAt.Before(check.evidence.ObservedAt) {
 		check.evidence = ProviderAuthObservation{}
 	}
+	check.publishLocked()
 	if transient {
 		check.retry = min(providerCheckMaxRetry, max(providerCheckMinRetry, 2*check.retry))
 		return check.retry
@@ -150,6 +155,7 @@ func (check *providerCheck) signal(provider string, status ProviderAuthStatus, s
 	}
 	if status != "" {
 		check.evidence = ProviderAuthObservation{Provider: provider, Status: status, Source: source, ObservedAt: now}
+		check.publishLocked()
 	}
 	if status != AuthStatusNotSignedIn {
 		check.signInPending = true
@@ -177,6 +183,50 @@ func (r *Runtime) ProviderCheckSnapshot(provider string) ProviderCheck {
 	}
 	check.mu.RLock()
 	defer check.mu.RUnlock()
+	return check.snapshotLocked()
+}
+
+func (check *providerCheck) publishLocked() {
+	if check.report != nil {
+		check.report(check.snapshotLocked())
+	}
+}
+
+// CacheBoardSignIn records the Board's additional evidence (for example
+// a live chat or a quota reading) for reports only. Never feed it back into
+// admission or let an old frame overwrite a newer probe or account switch.
+func (r *Runtime) CacheBoardSignIn(name string, observed ProviderCheck, status ProviderAuthStatus) {
+	if !r.ProviderChecksRun() {
+		return
+	}
+	c := r.providerChecks
+	check := c.checks[c.active[name]]
+	if check == nil {
+		return
+	}
+	check.mu.Lock()
+	defer check.mu.Unlock()
+	if check.snapshotLocked() == observed {
+		observed.Auth.Status = status
+		cacheReportProvider(c.root, name, observed)
+	}
+}
+
+func cacheReportProvider(root, name string, row ProviderCheck) {
+	version := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSuffix(row.Version, " (Claude Code)"), "codex-cli "), "v")
+	login := ""
+	switch row.Auth.Status {
+	case AuthStatusSignedIn:
+		login = "logged_in"
+	case AuthStatusNotSignedIn:
+		login = "logged_out"
+	}
+	if version != "" || login != "" {
+		bugreport.CacheProvider(root, bugreport.Provider{Name: name, Version: version, Login: login})
+	}
+}
+
+func (check *providerCheck) snapshotLocked() ProviderCheck {
 	row := check.snapshot
 	row.SignedOutAt = check.signedOutAt
 	if !check.lastAuth.ObservedAt.IsZero() {
@@ -214,6 +264,7 @@ func (r *Runtime) noteProviderSessionSucceeded(provider string) {
 	if check := c.checks[key]; check != nil {
 		check.mu.Lock()
 		check.evidence = ProviderAuthObservation{Provider: key.provider, Status: AuthStatusSignedIn, Source: "Successful provider session", ObservedAt: time.Now()}
+		check.publishLocked()
 		check.mu.Unlock()
 	}
 }

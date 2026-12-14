@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.9.15
+
+Nothing to do. Your projects, settings and memory are kept; a run started in an older version continues, including one closed in 0.9.2 mid-run.
+
 ## Upgrading to 0.9.14
 
 Nothing to do. Your projects, settings and memory are kept; a run started in an older version continues.

@@ -487,3 +487,31 @@ func TestRescrubAnonymisesColonAndHomePaths(t *testing.T) {
 		t.Fatalf("second scrub = %q, %+v", again, counts)
 	}
 }
+
+func TestReportProvidersFollowCurrentProjectUnlessFailureRequested(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("PATH", t.TempDir())
+	root, other := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, statepath.DirName), 0700); err != nil {
+		t.Fatal(err)
+	}
+	current := Provider{Name: "codex", Version: "1.2.3", Login: "logged_in"}
+	old := Provider{Name: "codex", Version: "1.0.0", Login: "logged_out"}
+	CacheProvider(root, current)
+	CacheProvider(other, old)
+	ring := &Ring{Dir: t.TempDir()}
+	rec, err := ring.Record(Failure{ProjectRoot: other, Kind: KindTUIExit, Command: "tui", ErrorClass: "exit_1.terminal", ExitCode: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		root, id string
+		want     Provider
+	}{{root, "", current}, {root, rec.ID, old}, {t.TempDir(), "", old}} {
+		r := Collect(t.Context(), Inputs{Root: tc.root, Ring: ring, FailureID: tc.id})
+		if len(r.Env.Providers) != 1 || r.Env.Providers[0] != tc.want {
+			t.Fatalf("providers %v, want %v", r.Env.Providers, tc.want)
+		}
+	}
+}

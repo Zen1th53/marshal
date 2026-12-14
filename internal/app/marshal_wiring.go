@@ -153,6 +153,9 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 	return s, nil
 }
 
+// stagedBuilderKey is scoped to the pre-commit gate for a provider switch.
+type stagedBuilderKey struct{}
+
 // observedGateState reports what the runtime knows at decision time.
 //
 // AuthorizedActor derives from the user's plan approval: the runtime acts
@@ -180,7 +183,13 @@ func (s *MarshalService) observedGateState(ctx context.Context, runID, taskID st
 	if i < 0 {
 		return state, fmt.Errorf("marshal: task %s is not in run %s", taskID, runID)
 	}
-	state.HarnessGovernance = s.workerTaskGovernance(ctx, run.Tasks[i]).State
+	task := run.Tasks[i]
+	// Keep the persisted task mode and plan authority, but check the worker
+	// about to be committed. The previous worker may no longer be available.
+	if worker, ok := ctx.Value(stagedBuilderKey{}).(string); ok && worker != "" {
+		task.Worker = worker
+	}
+	state.HarnessGovernance = s.workerTaskGovernance(ctx, task).State
 	return state, nil
 }
 

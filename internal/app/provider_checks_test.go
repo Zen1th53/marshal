@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/testutil/processcheck"
 )
 
@@ -239,5 +240,63 @@ func TestProviderMetadataCleansUpHelpersAfterSuccess(t *testing.T) {
 	time.Sleep(250 * time.Millisecond)
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("helper survived successful metadata probe: %v", err)
+	}
+}
+
+func TestProviderMetadataReportSnapshot(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("PATH", t.TempDir())
+	checks := newProviderChecks(root, os.Getenv)
+	check := checks.checks[checks.active["codex"]]
+	now := time.Now()
+	check.finishGeneration(0, ProviderCheck{Installed: true, Version: "codex-cli 0.99.1", Auth: ProviderAuthObservation{Status: AuthStatusSignedIn, ObservedAt: now}}, false, 0)
+	ring := bugreport.Ring{Dir: t.TempDir()}
+	rec, err := ring.Record(bugreport.Failure{ProjectRoot: root, Kind: bugreport.KindTUIExit, Command: "tui", ErrorClass: "exit_1.terminal", ExitCode: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := bugreport.AutoPayload(rec)
+	if err != nil || len(payload.Providers) != 1 || payload.Providers[0] != (bugreport.Provider{Name: "codex", Version: "0.99.1", Login: "logged_in"}) {
+		t.Fatalf("%+v %v", payload.Providers, err)
+	}
+	check.signal("codex", AuthStatusNotSignedIn, "", now.Add(time.Second))
+	report := bugreport.Collect(t.Context(), bugreport.Inputs{Root: root})
+	if !strings.Contains(string(bugreport.Render(report)), "- codex: 0.99.1, signed out") {
+		t.Fatalf("%+v", report.Env.Providers)
+	}
+}
+
+func TestProviderMetadataBoardAndSessionEvidence(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("PATH", t.TempDir())
+	checks := newProviderChecks(root, os.Getenv)
+	rt := &Runtime{providerChecks: checks}
+	for name, version := range map[string]string{"claude": "1.2.3 (Claude Code)", "codex": "codex-cli 1.2.3", "agy": "v1.2.3", "opencode": "1.2.3"} {
+		check := checks.checks[checks.active[name]]
+		check.finishGeneration(0, ProviderCheck{Installed: true, Version: version, CheckedAt: time.Now()}, false, 0)
+		before := rt.ProviderCheckSnapshot(name)
+		rt.CacheBoardSignIn(name, before, AuthStatusNotSignedIn)
+		if rt.ProviderCheckSnapshot(name) != before {
+			t.Fatal("report changed admission evidence")
+		}
+		report := bugreport.Collect(t.Context(), bugreport.Inputs{Root: root})
+		if !strings.Contains(string(bugreport.Render(report)), "- "+name+": 1.2.3, signed out") {
+			t.Fatalf("Board evidence missing for %s: %+v", name, report.Env.Providers)
+		}
+		rt.noteProviderSessionSucceeded(name)
+		rt.CacheBoardSignIn(name, before, AuthStatusNotSignedIn)
+	}
+	report := bugreport.Collect(t.Context(), bugreport.Inputs{Root: root})
+	if len(report.Env.Providers) != 4 {
+		t.Fatal(report.Env.Providers)
+	}
+	for _, p := range report.Env.Providers {
+		if p.Version != "1.2.3" || p.Login != "logged_in" {
+			t.Fatal(p)
+		}
 	}
 }

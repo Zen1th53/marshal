@@ -4,10 +4,15 @@ package tui
 
 import (
 	"context"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/store"
 )
+
+// reviewRecoveryPace bounds how often an idle Board looks for an
+// interrupted architecture draft to offer again.
+const reviewRecoveryPace = 10 * time.Second
 
 // ownerPlanGate reports whether a drafted plan waits for the owner's
 // approval. The shipped Marshal approves its own plans, so no plan gate
@@ -25,6 +30,18 @@ func (w *Workspace) readPendingContract(ctx context.Context) (*gateContract, err
 		return nil, nil
 	}
 	p, found, err := w.pendingReviewContract(ctx, rt)
+	// A draft whose planner was lost (a quit older Marshal, its chat turn
+	// interrupted) is offered again for the owner's Accept. Its browser
+	// review may be missing, unreadable or shown as withdrawn, so the
+	// store's interrupted draft alone decides; the check is paced.
+	now := time.Now().UnixNano()
+	if last := w.reviewRecoveryAt.Load(); err == nil && !found && !w.manualModeSeen.Load() &&
+		now-last >= int64(reviewRecoveryPace) && w.reviewRecoveryAt.CompareAndSwap(last, now) {
+		if err = rt.RecoverInterruptedReview(ctx, w.sessionID); err != nil {
+			return nil, err
+		}
+		p, found, err = w.pendingReviewContract(ctx, rt)
+	}
 	if err != nil || !found {
 		return nil, err
 	}

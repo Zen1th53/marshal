@@ -291,7 +291,7 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 		}
 	case "close":
 		repository, err := s.repositoryIdentity(ctx)
-		if err != nil || repository != run.Repository {
+		if err != nil || (repository != run.Repository && !s.Store.DeliveryMoved(ctx, s.ProjectID, run.ApprovalScopeDigest, run.Repository, repository)) {
 			return run, rev, interruptedOperationRefusal(runID, op, marshal.EffectsUnknown, "unfinished close: approved repository changed; inspect retained operation", []string{"/marshal status"})
 		}
 		head, err := gitMarshal(ctx, s.Repository, "rev-parse", op.Target)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -26,12 +27,13 @@ type reviewSibling struct {
 }
 
 type reviewSource struct {
-	service      *MarshalService
-	Head         string
-	Commit       string
-	Conflict     bool
-	Siblings     []reviewSibling
-	Requirements []string
+	service       *MarshalService
+	Head          string
+	Commit        string
+	Conflict      bool
+	Siblings      []reviewSibling
+	Requirements  []string
+	DesignRecords map[string]string
 }
 
 func (s *MarshalService) currentReviewHead(ctx context.Context, runID string, run marshal.Run) (string, error) {
@@ -54,6 +56,9 @@ func (s *MarshalService) prepareReviewSource(ctx context.Context, runID string, 
 		return reviewSource{}, err
 	}
 	source := reviewSource{service: s, Head: head, Commit: h.ResultCommit}
+	if task.Title == "Final check fix" && strings.HasPrefix(task.PlanTaskID, "final-fix-") {
+		source.DesignRecords = archivedDesignRecords(s.Repository, runID, run.Pack)
+	}
 	for _, other := range run.Tasks {
 		if other.PlanTaskID != task.PlanTaskID && other.State != marshal.Cancelled && other.EffectiveType() == marshal.TaskChange {
 			source.Siblings = append(source.Siblings, reviewSibling{other.PlanTaskID, other.Title, other.State, other.Files})
@@ -220,3 +225,31 @@ func (s *MarshalService) chargeHandInReview(ctx context.Context, runID, taskID s
 }
 
 var errReviewHeadMoved = fmt.Errorf("%w: the integration head moved during review", model.ErrConflict)
+
+// The planner's working directory is moved at import. Only include named
+// design records alongside the checked requirements, never as authority
+// for an approval or as a provider observation.
+func archivedDesignRecords(root, runID string, pack *marshal.PlanPack) map[string]string {
+	if pack == nil || !marshalIdentifier(runID) || pack.Digest == "" || pack.Digest != planPackDigest(*pack) {
+		return nil
+	}
+	dir := MarshalRunPackPath(root, runID)
+	if resolved, err := filepath.EvalSymlinks(dir); err != nil || resolved != dir {
+		return nil
+	}
+	var records map[string]string
+	for _, name := range []string{"review_findings.md", "resolution.md", "reviewed_design.md"} {
+		if !strings.Contains(pack.Requirements, name) {
+			continue
+		}
+		data, err := readArchitecturePrivateFile(dir, name, marshalPackFileLimit)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		if records == nil {
+			records = make(map[string]string)
+		}
+		records[name] = string(data)
+	}
+	return records
+}

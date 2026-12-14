@@ -577,3 +577,26 @@ func TestExtremeTaskLaneSuccessfulDependencyKeepsRealSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMovedParentKeepsExactLane(t *testing.T) {
+	e, parent, base := laneFixture(t)
+	ctx := t.Context()
+	first, err := e.OpenTaskLane(ctx, parent.RunID, "task-1", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := mustRun(t, e, parent.RunID)
+	old := e.cfg.ProjectRoot
+	e.cfg.ProjectRoot = testgit.New(t).Path()
+	if _, err = e.RelocateTaskLanes(ctx, parent.RunID, current.Version, "wrong"); err == nil {
+		t.Fatal("unrelated source accepted")
+	}
+	moved, err := e.RelocateTaskLanes(ctx, parent.RunID, current.Version, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := mustRun(t, e, first.RunID)
+	if moved.TaskLanes["task-1"] != first.RunID || child.ParentBinding == first.ParentBinding || child.ParentBinding != taskLaneBinding(*moved, moved.Tasks["task-1"], base) {
+		t.Fatal("wrong lane after move")
+	}
+}

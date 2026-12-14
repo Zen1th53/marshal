@@ -1,8 +1,12 @@
 package bugreport
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -60,11 +64,58 @@ type Environment struct {
 
 var providerBinaries = map[string]string{"claude": "claude", "codex": "codex", "agy": "agy", "opencode": "opencode"}
 
-func lookPathProviders() []Provider {
+// Provider checks run in the owner process. Keep their report-safe fields
+// across exits, scoped to this project without writing its path to the cache.
+func providerCachePath(root, name string) string {
+	dir, err := Dir()
+	if err != nil || !filepath.IsAbs(root) || !oneOf(name, ProviderNames...) {
+		return ""
+	}
+	key := sha256.Sum256([]byte(CanonicalProjectRoot(root)))
+	return filepath.Join(dir, fmt.Sprintf("provider-%x-%s.json", key[:12], name))
+}
+
+var reportVersion = regexp.MustCompile(`^[0-9]+[.][0-9]+[.][0-9]+([-+][a-zA-Z0-9.+-]+)?$`)
+
+func cachedProvider(path, name string) Provider {
+	var p Provider
+	data, err := readCapped(path, 256)
+	if err != nil || json.Unmarshal(data, &p) != nil || p.Name != name {
+		return Provider{Name: name, Login: "unknown"}
+	}
+	if !reportVersion.MatchString(p.Version) {
+		p.Version = ""
+	}
+	return p
+}
+
+// CacheProvider accepts no probe output other than a checked version and
+// login enum. A missing version on an auth-only update preserves the last one.
+func CacheProvider(root string, p Provider) {
+	path := providerCachePath(root, p.Name)
+	if path == "" {
+		return
+	}
+	old := cachedProvider(path, p.Name)
+	if !reportVersion.MatchString(p.Version) {
+		p.Version = old.Version
+	}
+	if !oneOf(p.Login, LoginStates...) {
+		p.Login = old.Login
+	}
+	if p == old {
+		return
+	}
+	data, _ := json.Marshal(normaliseProviders([]Provider{p})[0])
+	_ = writeFileAtomic(path, data)
+}
+
+func lookPathProviders(root string) []Provider {
 	var out []Provider
 	for _, name := range ProviderNames {
-		if _, err := exec.LookPath(providerBinaries[name]); err == nil {
-			out = append(out, Provider{Name: name, Version: "", Login: "unknown"})
+		p := cachedProvider(providerCachePath(root, name), name)
+		if _, err := exec.LookPath(providerBinaries[name]); err == nil || p.Version != "" || p.Login != "unknown" {
+			out = append(out, p)
 		}
 	}
 	return out
@@ -90,6 +141,11 @@ func normaliseProviders(in []Provider) []Provider {
 // CurrentEnvironment snapshots this process. It reads only cached or static
 // values: it never runs tmux or a provider.
 func CurrentEnvironment() Environment {
+	root, _ := os.Getwd()
+	return environmentFor(root)
+}
+
+func environmentFor(root string) Environment {
 	info := currentBuild()
 	return Environment{
 		Version:       token(info.Version, 32),
@@ -103,7 +159,7 @@ func CurrentEnvironment() Environment {
 		GoVersion:     normaliseGoVersion(runtime.Version()),
 		TmuxVersion:   token(tmux.CachedVersion(), 16),
 		TermProgram:   termProgram(os.Getenv("TERM_PROGRAM")),
-		Providers:     normaliseProviders(lookPathProviders()),
+		Providers:     normaliseProviders(lookPathProviders(root)),
 	}
 }
 

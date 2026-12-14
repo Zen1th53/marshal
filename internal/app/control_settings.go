@@ -6,7 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
+	"github.com/Zen1th53/marshal/internal/bugreport"
+	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -45,7 +48,15 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 	if err != nil {
 		return settingscatalog.Snapshot{}, err
 	}
-	rows = append(rows, settingscatalog.UserRows(prefs, os.Getenv)...)
+	userRows := settingscatalog.UserRows(prefs, os.Getenv)
+	if dir, err := bugreport.Dir(); err == nil {
+		for i := range userRows {
+			if userRows[i].Key == settingscatalog.CrashReportsKey {
+				userRows[i].NotDelivered = strings.Join(crashsend.New(dir, "").Undelivered(true), " ")
+			}
+		}
+	}
+	rows = append(rows, userRows...)
 	for _, c := range prefs.Changes {
 		changes = append(changes, store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At})
 	}

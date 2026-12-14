@@ -469,6 +469,7 @@ func TestPausedCardEnterDispatchesPerCause(t *testing.T) {
 		want       []string
 	}{
 		{"lease", "lease", marshal.Pause{Reason: "codex failed 4 times in a row", Detail: "infra retry: task time ran out", Code: marshal.CodeInfraRetry, Action: marshal.PauseRetryTask, TaskID: "T03"}, []string{"/marshal retry T03 fresh-session", "continue"}},
+		{"mismatch", "lane_admission", marshal.Pause{Reason: "lane admission found a mismatch", Code: marshal.CodeLaneAdmission, Action: marshal.PauseRetryTask, TaskID: "T03"}, []string{"/marshal retry T03 fresh-session", "continue"}},
 		{"orphan", "orphan", marshal.Pause{Reason: "A task's earlier attempt was interrupted, and Marshal couldn't close it.", Detail: "lane admission: orphan task lane requires explicit reconciliation", Code: marshal.CodeLaneAdmission, Action: marshal.PauseRetryTask, TaskID: "T03"}, []string{"/marshal retry T03 fresh-session", "continue"}},
 		{"timeout", "timeout", marshal.Pause{Reason: "codex stopped answering.", Detail: "infra retry: worker operation timed out", Code: marshal.CodeInfraRetry, Action: marshal.PauseRetryTask, TaskID: "T03"}, []string{"/marshal retry T03 fresh-session", "continue"}},
 		{"budget", "other", marshal.Pause{Reason: "budget boundary: plan tokens", Code: marshal.CodeBudget, Action: marshal.PauseResume}, []string{"continue"}},
@@ -503,27 +504,26 @@ func TestPausedCardEnterDispatchesPerCause(t *testing.T) {
 }
 
 // On the home screen y does what the paused card's Enter does, once: the
-// From-you line names it, Enter itself only opens the chat, and a second y
+// From-you line names both keys, and a second y
 // within homeYesQuiet runs nothing more.
 func TestHomeYesIsThePausedCardsEnter(t *testing.T) {
-	ran := recordStopCommands(t)
-	w := pausedWorkspace(t, "codex", marshal.Pause{Reason: "codex stopped answering.", Detail: "infra retry: worker operation timed out", Code: marshal.CodeInfraRetry, Action: marshal.PauseRetryTask, TaskID: "T03"})
-	if z := cardsFrame(w).Paused; z == nil {
-		t.Fatal("no paused card")
+	for _, key := range []KeyEvent{{Type: KeyEnter}, {Type: KeyRune, Rune: 'y'}} {
+		ran := recordStopCommands(t)
+		w := pausedWorkspace(t, "codex", marshal.Pause{Reason: "codex stopped answering.", Detail: "infra retry: worker operation timed out", Code: marshal.CodeInfraRetry, Action: marshal.PauseRetryTask, TaskID: "T03"})
+		if z := cardsFrame(w).Paused; z == nil {
+			t.Fatal("no paused card")
+		}
+		lines, _, _ := w.frameLinesFull(120, 40)
+		if text := StripANSI(strings.Join(lines, "\n")); !strings.Contains(text, "— ⏎ or y ") {
+			t.Fatalf("From you does not name y:\n%s", text)
+		}
+		w.handleBoardKey(key)
+		w.handleBoardKey(key)
+		if want := []string{"/marshal retry T03 fresh-session", "continue"}; !slices.Equal(*ran, want) {
+			t.Fatalf("%+v ran %q, want %q once", key, *ran, want)
+		}
 	}
-	lines, _, _ := w.frameLinesFull(120, 40)
-	if text := StripANSI(strings.Join(lines, "\n")); !strings.Contains(text, "— y ") {
-		t.Fatalf("From you does not name y:\n%s", text)
-	}
-	w.handleBoardKey(KeyEvent{Type: KeyEnter})
-	if len(*ran) != 0 {
-		t.Fatalf("Enter ran %q", *ran)
-	}
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'y'})
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'y'})
-	if want := []string{"/marshal retry T03 fresh-session", "continue"}; !slices.Equal(*ran, want) {
-		t.Fatalf("y ran %q, want %q once", *ran, want)
-	}
+
 }
 
 // With no card, y retries the stuck task From you names, through the same
@@ -586,5 +586,19 @@ func TestCopyLinkClaimsOnlyWhatWasDone(t *testing.T) {
 	w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'})
 	if out := lastOutput(w); !strings.Contains(out, "Could not reach the clipboard") || webLink.MatchString(out) || w.GetUIState().LastOutputIsError {
 		t.Fatalf("answer %q with no clipboard", out)
+	}
+}
+
+func TestReworkPauseNamesPlanChange(t *testing.T) {
+	w := pausedWorkspace(t, "codex", marshal.Pause{Reason: "T03 reached its rework limit.", Code: marshal.CodeGovernedRework, Action: marshal.PauseUsePlan, TaskID: "T03"})
+	b := cardsFrame(w)
+	if b.Paused == nil || !strings.Contains(b.Paused.Will, "Approve the amended plan") {
+		t.Fatalf("missing plan action: %+v", b.Paused)
+	}
+	if line, _ := homeFromYou(b, homePrimaryOf(b, homeIn{})); !strings.Contains(line, "y opens chat to request a plan change") {
+		t.Fatal(line)
+	}
+	if !w.handleV2CardKey(runeKey('y')) || !w.say.open.Load() {
+		t.Fatal("y did not open the plan change composer")
 	}
 }

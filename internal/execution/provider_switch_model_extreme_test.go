@@ -32,7 +32,14 @@ func TestFlexibleModelsSameProviderModelSwitch(t *testing.T) {
 	if replay, err := e.RebindTaskLaneProviderSwitch(t.Context(), parent.RunID, switched.Version, "task-1", provider, provider, "model-b", "flex-1", allow); err != nil || replay.Version != switched.Version {
 		t.Fatalf("model switch replay not idempotent: %v", err)
 	}
-	second, err := e.OpenTaskLaneRework(t.Context(), parent.RunID, "task-1", base, 1)
+	newer := advanceHead(t, parent.Provenance.RepoRoot)
+	if err := e.AdvanceTaskLaneBase(t.Context(), parent.RunID, "task-1", unrelatedCommit(t, parent.Provenance.RepoRoot, base)); !errors.Is(err, ErrRunConflict) {
+		t.Fatalf("unrelated base after switch: %v", err)
+	}
+	if err := e.AdvanceTaskLaneBase(t.Context(), parent.RunID, "task-1", newer); err != nil {
+		t.Fatal(err)
+	}
+	second, err := e.OpenTaskLaneRework(t.Context(), parent.RunID, "task-1", newer, 1)
 	if err != nil {
 		t.Fatalf("switched model lane did not open: %v", err)
 	}

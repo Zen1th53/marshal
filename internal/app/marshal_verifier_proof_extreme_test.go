@@ -349,7 +349,7 @@ func TestPrivateVerifierRuntimeProofRetainsBoundProviderObservation(t *testing.T
 }
 
 func TestPrivateProviderObservationProofBindsRetainedHandInAcrossRevision(t *testing.T) {
-	for _, kind := range []string{"revised", "future-producer", "old-integrated", "foreign-run", "foreign-canonical", "worker-only", "historical-no-observations", "duplicate-anchor"} {
+	for _, kind := range []string{"revised", "carried", "foreign-carried", "future-producer", "old-integrated", "foreign-run", "foreign-canonical", "worker-only", "historical-no-observations", "duplicate-anchor"} {
 		t.Run(kind, func(t *testing.T) {
 			s, run, handinHead, dir := verifierProofFixture(t)
 			run.Settings = marshal.DefaultSettings()
@@ -366,6 +366,14 @@ func TestPrivateProviderObservationProofBindsRetainedHandInAcrossRevision(t *tes
 			observed := &execution.ProviderObservation{Provider: "codex", RunID: "execution-proof", TaskID: task.PlanTaskID, CanonicalTaskID: canonicalPlanTaskID(run.PlanID, run.PlanVersion, task.PlanTaskID), Attempt: 1, SessionID: "exact-session", TimingBasis: "unknown"}
 			producerHead := run.BaseCommit
 			switch kind {
+			case "carried", "foreign-carried":
+				run.Tasks[0].State = marshal.Merged
+				run.Tasks[0].CarriedResult = true
+				run.Tasks[0].CarriedCanonicalTaskID = observed.CanonicalTaskID
+				run.PlanVersion++
+				if kind == "foreign-carried" {
+					observed.CanonicalTaskID = canonicalPlanTaskID(run.PlanID, run.PlanVersion, task.PlanTaskID)
+				}
 			case "future-producer":
 				producerHead = revisedHead
 			case "old-integrated":
@@ -402,7 +410,7 @@ func TestPrivateProviderObservationProofBindsRetainedHandInAcrossRevision(t *tes
 			}
 			proof, err := s.runtimeProviderObservationProof(t.Context(), run)
 			switch kind {
-			case "revised":
+			case "revised", "carried":
 				if err != nil || len(proof) != 1 || proof[0].ProviderResultCommit != run.BaseCommit || proof[0].ResultCommit != handinHead || proof[0].IntegratedTaskResultCommit != revisedHead {
 					t.Fatalf("immutable hand-in lost across revision: %+v %v", proof, err)
 				}

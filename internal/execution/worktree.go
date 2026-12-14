@@ -68,6 +68,25 @@ func (e *Engine) prepareTaskWorktree(ctx context.Context, run ExecutionRun, task
 		return wt.Path, err
 	}
 	manager := e.branchManager()
+	// The transport approval re-enters this task after its hand-in was
+	// already staged. Check that exact replay instead of applying it twice.
+	if replay := task.RebuildReplay; replay != nil && task.Attempts > 0 && task.ApprovalID != "" && task.WorktreePath != "" {
+		expected := filepath.Join(e.cfg.ProjectRoot, statepath.DirName, "branches", request.TaskID)
+		if task.WorktreePath != expected || replay.Onto != request.BaseCommit {
+			return "", model.ErrConflict
+		}
+		state, err := manager.Inspect(ctx, expected)
+		if err != nil {
+			return "", err
+		}
+		if state.Path != expected || state.Branch != request.Branch || state.HEAD != request.BaseCommit {
+			return "", model.ErrConflict
+		}
+		if err = manager.VerifyReplay(ctx, expected, *replay); err != nil {
+			return "", fmt.Errorf("%w: %v", model.ErrDirtyWorktree, err)
+		}
+		return expected, nil
+	}
 	wt, err := manager.Prepare(ctx, request)
 	if err != nil {
 		return "", err

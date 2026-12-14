@@ -5,9 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/bugreport"
+	"github.com/Zen1th53/marshal/internal/crashsend"
 )
 
 func goodReportView() ReportView {
@@ -144,5 +149,41 @@ func TestReportPanelInteractions(t *testing.T) {
 	}
 	if out, err := exec.Command(node, "testdata/report.cjs").CombinedOutput(); err != nil {
 		t.Fatalf("report panel: %v\n%s", err, out)
+	}
+}
+
+func TestReportDropAcknowledgement(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", "")
+	dir, err := bugreport.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	data := `{"web_drops":["MR-AAAAAAAA","MR-BBBBBBBB"],"report_drops":["MR-AAAAAAAA"]}`
+	if err := os.WriteFile(filepath.Join(dir, "crash-send.json"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := startTest(t, nil)
+	ack := []byte(`{"action":"ack-crash-drops","value":"MR-AAAAAAAA"}`)
+	if r, _ := post(t, s, ack, func(h http.Header) { h.Del("Origin") }); r.StatusCode != http.StatusForbidden {
+		t.Fatal(r.Status)
+	}
+	if r, _ := post(t, s, []byte(`{"action":"ack-crash-drops","value":"MR-AAAAAAAA invalid"}`), nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatal(r.Status)
+	}
+	if len(crashsend.New(dir, "").Undelivered(true)) != 2 {
+		t.Fatal("refused action consumed a notice")
+	}
+	for range 2 {
+		if r, _ := post(t, s, ack, nil); r.StatusCode != http.StatusOK {
+			t.Fatal(r.Status)
+		}
+	}
+	sender := crashsend.New(dir, "")
+	if strings.Join(sender.Undelivered(true), " ") != "MR-BBBBBBBB" || strings.Join(sender.Undelivered(false), " ") != "MR-AAAAAAAA" {
+		t.Fatal("acknowledgement did not preserve newer and CLI notices")
 	}
 }

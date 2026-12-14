@@ -37,11 +37,13 @@ var v2ProviderOrder = []string{"claude", "agy", "codex", "opencode"}
 // v2MarshalState is the collector's cache: the last probe and what verify
 // results said about sign-in.
 type v2MarshalState struct {
-	mu      sync.Mutex
-	probe   v2Probe
-	at      time.Time // when the last probe finished; zero before the first
-	key     string    // the chat the last probe read
-	running bool
+	mu       sync.Mutex
+	reportMu sync.Mutex
+	reported map[string]boardSignIn
+	probe    v2Probe
+	at       time.Time // when the last probe finished; zero before the first
+	key      string    // the chat the last probe read
+	running  bool
 	// leadRevision prevents a probe from restoring a previous planner choice.
 	leadRevision uint64
 	// signedOut is each provider a verify found not signed in, with the
@@ -325,6 +327,44 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 	}
 	s.mu.Unlock()
 	w.requestRepaint()
+}
+
+type boardSignIn struct {
+	check  app.ProviderCheck
+	status app.ProviderAuthStatus
+}
+
+// The Board can know more than a metadata probe. Publish changes off
+// the paint path, using the same decision the operator sees.
+func (w *Workspace) cacheBoardSignIn(rt *app.Runtime, name string, check app.ProviderCheck, status app.ProviderAuthStatus) {
+	if !rt.ProviderChecksRun() {
+		return
+	}
+	s := &w.v2m
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := boardSignIn{check, status}
+	if s.reported[name] == next {
+		return
+	}
+	if s.reported == nil {
+		s.reported = make(map[string]boardSignIn)
+	}
+	previous := s.reported[name]
+	s.reported[name] = next
+	if status == "" || (status == check.Auth.Status && previous.check != check) {
+		return
+	}
+	w.startBackground(context.Background(), func(context.Context) {
+		s.reportMu.Lock()
+		defer s.reportMu.Unlock()
+		s.mu.Lock()
+		current := s.reported[name] == next
+		s.mu.Unlock()
+		if current {
+			rt.CacheBoardSignIn(name, check, status)
+		}
+	})
 }
 
 // noteV2Verify records what a verify of provider said about its sign-in: a

@@ -261,6 +261,9 @@ type Workspace struct {
 	// Board settings are observed off the paint path.
 	boardSettings  boardSettings
 	manualModeSeen atomic.Bool
+	// reviewRecoveryAt paces the interrupted architecture review recovery
+	// (board_gates_extreme.go), in Unix nanoseconds.
+	reviewRecoveryAt atomic.Int64
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.
 	v2m v2MarshalState
 	// crashAsk is the one-time automatic crash report question

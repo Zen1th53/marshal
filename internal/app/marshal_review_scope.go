@@ -138,6 +138,36 @@ func reviewBlockerAllowed(blocker marshal.ReviewBlocker, task marshal.Task, hand
 	}
 }
 
+// A prerequisite cannot wait for a task that depends on it. Defer only
+// a single, evidenced requirement or criterion naming a queued downstream
+// task and a file explicitly assigned to it, outside this task's scope.
+func downstreamFinding(run marshal.Run, review marshal.Review, task marshal.Task, h marshal.HandIn, source reviewSource) bool {
+	if source.Conflict || review.Verdict != marshal.VerdictReturn || len(review.Blockers) != 1 ||
+		len(review.ArchitectureMismatches) != 0 || review.BrokenCheck != "" ||
+		!marshal.ValidScopePath(review.MissingPath) || marshal.InScope(task, review.MissingPath) {
+		return false
+	}
+	b := review.Blockers[0]
+	if (b.Kind != "requirement" && b.Kind != "criterion") || !reviewBlockerAllowed(b, task, h, source.Requirements, "") {
+		return false
+	}
+	i := taskIndex(run, review.MissingTask)
+	if i < 0 {
+		return false
+	}
+	other := run.Tasks[i]
+	return other.State == marshal.Queued && other.EffectiveType() == marshal.TaskChange && !other.OpenScope &&
+		marshal.InScope(other, review.MissingPath) && taskNeeds(run, other, task.PlanTaskID, map[string]bool{})
+}
+
+func scopeRunReview(run marshal.Run, review *marshal.Review, task marshal.Task, h marshal.HandIn, source reviewSource) {
+	if downstreamFinding(run, *review, task, h, source) {
+		review.Notes = append(review.Notes, fmt.Sprintf("Pending in %s (%s): %s", review.MissingTask, review.MissingPath, review.Blockers[0].Reason))
+		review.Blockers = nil
+	}
+	scopeReview(review, task, h, source.Requirements)
+}
+
 // scopeReview applies the same return rule to both review roles before any
 // verdict can reach dependency routing, the completion gate or rework.
 func scopeReview(review *marshal.Review, task marshal.Task, handIn marshal.HandIn, requirements []string) {

@@ -129,6 +129,9 @@ type command struct {
 }
 
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 2 && args[0] == tuiDiagnosticFlag {
+		return filterTUIDiagnostic(stdin, stdout, args[1])
+	}
 	ctx, stop := withTerminalShutdown(ctx)
 	defer stop()
 	root, err := os.Getwd()
@@ -322,6 +325,9 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		}
 		c.reportFailure(args, err)
 		c.afterFailure(ctx, crashReports, args, err)
+		if c.tuiChild && ctx.Err() != nil {
+			return 0
+		}
 		if c.tuiChild && !c.tuiOpened {
 			if _, reportable := bugreport.AsReportable(err); !reportable {
 				return bugreport.TUIChildRefused

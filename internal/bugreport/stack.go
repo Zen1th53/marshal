@@ -77,11 +77,45 @@ func ClassifyRecovered(value any) string {
 	return "panic.value"
 }
 
+// reducedCrash accepts the output of ReduceTraceback, rechecking both
+// the closed class set and the function names on every read from disk.
+func reducedCrash(lines []string) (Crash, bool) {
+	header, kind, ok := strings.Cut(lines[0], ": <")
+	if !ok || (header != "panic" && header != "fatal error") {
+		return Crash{}, false
+	}
+	class, ok := strings.CutSuffix(kind, ">")
+	if !ok {
+		return Crash{}, false
+	}
+	known := class == "panic.value" || class == "fatal.other"
+	for _, rules := range [][]struct{ prefix, class string }{panicClasses, fatalClasses} {
+		for _, r := range rules {
+			known = known || class == r.class
+		}
+	}
+	if !known {
+		return Crash{}, false
+	}
+	var stack []string
+	for _, line := range lines[1:] {
+		frame, ok := strings.CutPrefix(line, "  ")
+		if !ok {
+			break
+		}
+		stack = append(stack, frame)
+	}
+	return Crash{ErrorClass: class, Stack: FilterStack(stack)}, true
+}
+
 // ParseCrashes finds every panic and fatal error in Go traceback text (a
 // crash file or a captured stderr) and keeps, for each, its class and the
 // Marshal frames of the goroutine that failed.
 func ParseCrashes(text string) []Crash {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	if reduced, ok := reducedCrash(lines); ok {
+		return []Crash{reduced}
+	}
 	var crashes []Crash
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]

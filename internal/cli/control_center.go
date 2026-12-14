@@ -209,9 +209,18 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	werr := c.runWorkspace(run, runtime, args, homes)
 	// Close before a session or provider-home relaunch execs over this process.
 	closeErr := runtime.Close()
-	if target := homes.RequestedRestart(); target != nil && ctx.Err() == nil {
-		if err := errors.Join(werr, closeErr); err != nil {
-			return err
+	if ctx.Err() != nil {
+		return nil
+	}
+	if target := homes.RequestedRestart(); target != nil {
+		// Approval cancels the workspace. A cleanup warning must not turn
+		// that intentional shutdown into a failed child exit.
+		if werr != nil && !errors.Is(werr, context.Canceled) {
+			return werr
+		}
+		if closeErr != nil {
+			fmt.Fprintln(c.stdout, "Marshal could not finish closing the runtime. Start Marshal again to apply the provider homes.")
+			return nil
 		}
 		exe, err := os.Executable()
 		if err != nil {

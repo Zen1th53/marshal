@@ -90,7 +90,7 @@ function page(hash = '#home', arg = {}) {
   const previews = [];
   const context = vm.createContext({
     document, window, location, performance, previews, readMemory, Node: Element, TextEncoder, setInterval() {}, setTimeout() {}, clearTimeout() {},
-    fetch: read, sessionStorage,
+    fetch: read, sessionStorage, IntersectionObserver: arg.IntersectionObserver,
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     crypto: require('node:crypto').webcrypto
   });
@@ -100,6 +100,7 @@ function page(hash = '#home', arg = {}) {
     globalThis.board = { renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
       renderRunControls, renderManualPlanning, renderWorkControls, humaneWindow, windowTitle, headerWords, providerHealth, laneWords, workerLabel, dayName, kindWords, memStatus, renderActivity, renderTeam, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback, settingLockText, settingRowsWithApplied, limitStanding, tightestLimit, memBare, ownerWaitingWords, plainText, renderHeaderLimits, tickLimits,
       setFrame(value) { frame = value; },
+      routeSettings(value, send) { frame = value; render = renderSettings; postBoardStatus = send; applyRoute(true); },
       routeDrawer(value) { frame = value; render = renderDrawer; applyRoute(true); } };
   })();`), context);
   document.dispatch('DOMContentLoaded');
@@ -722,6 +723,66 @@ test('An empty Architecture page offers a project draft without a goal', async (
   assert.ok(draft);
   draft.dispatch('click');
   assert.deepEqual(Object.keys(p.previews[0][0].payload), []);
+});
+
+test('Settings acknowledges visible crash drops once across visits and stale frames', async () => {
+  let visible;
+  const p = page('#home', { IntersectionObserver: class {
+    constructor(callback) { visible = () => callback([{ isIntersecting: true }], this); }
+    observe() {}
+    disconnect() {}
+  } });
+  const f = firstRunFrame();
+  const row = { key: 'crash-reports', value: 'always', scope: 'user', notDelivered: 'MR-AAAAAAAA' };
+  f.ready.defaults = [];
+  f.settings = { rows: [row] };
+  const sent = [];
+  function visit(hash) {
+    p.location.hash = hash;
+    p.routeSettings(f, async body => { sent.push(body.action + ' ' + body.value); return { ok: true }; });
+    return p.get('settings-controls').textContent;
+  }
+  assert.doesNotMatch(visit('#home'), /not delivered/);
+  assert.match(visit('#settings'), /not delivered .*MR-AAAAAAAA/);
+  const stale = visible;
+  visit('#home');
+  stale();
+  assert.deepEqual(sent, []);
+  assert.match(visit('#settings'), /not delivered .*MR-AAAAAAAA/);
+  visible();
+  await settle();
+  row.notDelivered = '';
+  assert.match(visit('#settings'), /MR-AAAAAAAA/, 'keep the notice readable during this visit');
+  visit('#home');
+  row.notDelivered = 'MR-AAAAAAAA';
+  assert.doesNotMatch(visit('#settings'), /not delivered/);
+  row.notDelivered += ' MR-BBBBBBBB';
+  const next = visit('#settings');
+  assert.doesNotMatch(next, /MR-AAAAAAAA/);
+  assert.match(next, /not delivered .*MR-BBBBBBBB/);
+  visible();
+  await settle();
+  visit('#home');
+  assert.doesNotMatch(visit('#settings'), /not delivered/);
+  assert.deepEqual(sent, ['ack-crash-drops MR-AAAAAAAA', 'ack-crash-drops MR-BBBBBBBB']);
+});
+
+test('Settings retries interrupted acknowledgements without repeating the notice after reload', async () => {
+  const storage = new Map();
+  const f = firstRunFrame();
+  f.ready.defaults = [];
+  f.settings = { rows: [{ key: 'crash-reports', value: 'always', notDelivered: 'MR-AAAAAAAA' }] };
+  const first = page('#settings', { storage });
+  first.routeSettings(f, async () => ({ ok: false }));
+  assert.match(first.get('settings-controls').textContent, /not delivered .*MR-AAAAAAAA/);
+  await settle();
+  const next = page('#settings', { storage });
+  const sent = [];
+  next.routeSettings(f, async body => { sent.push(body.value); return { ok: true }; });
+  assert.doesNotMatch(next.get('settings-controls').textContent, /not delivered/);
+  await settle();
+  assert.deepEqual(sent, ['MR-AAAAAAAA']);
+  assert.equal(storage.get('marshal-crash-drops'), '');
 });
 
 test('Settings group the keys, name them in words, stage a choice and apply it from one bar', () => {

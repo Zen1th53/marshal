@@ -917,9 +917,23 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		provider = selected
 	}
 	root := service.Repository
-	if !manual && saved.RunID != runID && !w.nextGoalDraft(ctx, savedClosed) {
+	resumeDraft := false
+	if !manual && !w.nextGoalDraft(ctx, savedClosed) {
 		if err := refuseUnimportedMarshalDraft(root); err != nil {
-			return "", err
+			// A stopped planner may have written the pack and draft but never
+			// published them. Only reopen its chat for a confirmed first goal.
+			// The watcher still requires a fresh completion marker before import.
+			if editionExtreme && recoveringRun == nil && w.store != nil {
+				_, _, lookup := w.store.LatestMarshalRun(ctx, w.projectID)
+				_, marker := os.Lstat(filepath.Join(root, marshalDraftRelativePath+".ready"))
+				if errors.Is(lookup, model.ErrNotFound) && errors.Is(marker, os.ErrNotExist) {
+					h, ok := w.marshalGoalHandoff(root)
+					resumeDraft = ok && h.RequirementsConfirmed && (h.ArchitectureAccepted || h.ArchitecturePending)
+				}
+			}
+			if !resumeDraft && saved.RunID != runID {
+				return "", err
+			}
 		}
 	}
 	settings, err := service.Store.GetMarshalSettings(ctx, service.ProjectID)
@@ -992,7 +1006,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		if w.nativeChatActive() || w.isTmuxActive() {
 			w.watchMarshalDraft(m, runID, root, provider, note)
 		}
-		if retryingMCP {
+		if retryingMCP || resumeDraft {
 			w.resumePlanningAfterChatRetry(ctx)
 		}
 		return result, nil

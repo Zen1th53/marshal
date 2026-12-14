@@ -954,7 +954,11 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	if b != nil && b.Decision != nil && b.Decision.Resume {
 		pick(fromYouPause, b.Decision.Title, true)
 	}
-	pick(fromYouPause, pause)
+	// A delivery stop can itself require the pending review. Keep the
+	// revision-bound action available alongside the stop in that case.
+	needsReview := b != nil && b.Decision != nil && b.Decision.Kind == decisionArchitecture &&
+		in.panel != nil && in.panel.Stopped && in.run.State == marshal.Verifying && in.archPending
+	pick(fromYouPause, pause, needsReview)
 	// A provider dialog cannot take the owner's Manual key. Home
 	// shows the dialog alongside the command in that case.
 	if in.manualTurn == nil {

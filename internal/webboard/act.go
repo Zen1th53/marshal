@@ -13,10 +13,13 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/bugreport"
+	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -371,6 +374,22 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	}
 	if req.Action == refreshLimitsAction {
 		s.serveLimitsRefresh(w, q, req)
+		return
+	}
+	if req.Action == "ack-crash-drops" {
+		ids := strings.Split(req.Value, " ")
+		for _, id := range ids {
+			if !bugreport.ValidReportID(id) {
+				refuse(w, http.StatusBadRequest, "Invalid report ID.")
+				return
+			}
+		}
+		dir, err := bugreport.Dir()
+		if err != nil || crashsend.New(dir, "").AcknowledgeWeb(ids) != nil {
+			refuse(w, http.StatusServiceUnavailable, "Could not acknowledge the delivery notice.")
+			return
+		}
+		writeJSON(w, http.StatusOK, Result{Status: "ok"})
 		return
 	}
 	if req.Action == "report-card-refusal" || req.Action == "dismiss-command-failure" {

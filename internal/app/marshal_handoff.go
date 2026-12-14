@@ -137,7 +137,8 @@ func (r *Runtime) MarshalGoalHandoff(ctx context.Context, sessionID string) (Mar
 		}
 		draftPath := filepath.Join(r.layout.RuntimeDir, "marshal", "plan-draft.json")
 		if info, serr := os.Stat(draftPath); serr == nil && !info.IsDir() {
-			h.HasPlanDraft = true
+			ready, err := os.Stat(draftPath + ".ready")
+			h.HasPlanDraft = err == nil && ready.Mode().IsRegular()
 		}
 	}
 
@@ -525,7 +526,7 @@ func DeriveMarshalHandoffPhase(h *MarshalGoalHandoff) {
 		default:
 			h.Phase = fmt.Sprintf("active run (%s, %d of %d tasks merged)", h.RunState, h.RunDone, h.RunTotal)
 		}
-	case h.HasPlanDraft:
+	case h.HasPlanDraft && !h.ArchitecturePending && !h.ArchitectureApplying:
 		h.Phase = "plan draft written, awaiting import and approval"
 	case h.ArchitectureAccepted:
 		h.Phase = "architecture accepted; ready to draft and approve the plan"
@@ -578,7 +579,7 @@ func MarshalPlanningMilestone(h MarshalGoalHandoff) (PlanningMilestone, bool) {
 		return PlanningMilestone{}, false
 	}
 	switch {
-	case h.HasPlanDraft:
+	case h.HasPlanDraft && !h.ArchitecturePending && !h.ArchitectureApplying:
 		return PlanningMilestone{Step: 4, Now: "the plan is written · it appears here for your approval"}, true
 	case h.ArchitectureAccepted:
 		return PlanningMilestone{Step: 4, Now: "planning the tasks"}, true

@@ -525,7 +525,13 @@ func (w *Workspace) planApprovalBeforeArchitecture(p *MarshalPanel) bool {
 		}
 	}
 	w.permissions.mu.Unlock()
-	if p != nil && p.State != marshal.Closed && (p.State != marshal.Drafting || p.run.PlanID != "") {
+	// A confirmed goal can outlive the turn drafting its plan. Once the
+	// pending contract is bound to a launch, only an actual plan decision
+	// or assessment above can take precedence over its review.
+	w.gates.mu.Lock()
+	bound := w.gates.contract != nil && w.gates.contract.Launch != ""
+	w.gates.mu.Unlock()
+	if bound || p != nil && p.State != marshal.Closed && (p.State != marshal.Drafting || p.run.PlanID != "") {
 		return false
 	}
 	w.mu.RLock()

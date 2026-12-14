@@ -74,8 +74,8 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	}
 	switch d.kind {
 	case decisionArchitecture:
-		// The card's one key: o or Enter opens the revision this card shows.
-		if event.Type == KeyEnter || isRune(event, 'o') {
+		// Open only the revision this card shows.
+		if event.Type == KeyEnter || isRune(event, 'o') || isRune(event, 'a') {
 			w.openArchitectureGate(d.gate)
 			return true
 		}

@@ -29,6 +29,7 @@ import (
 // changed one. The prompt itself keeps the criteria, a diff stat and a short
 // record of every check that points at its full entry in the proof file.
 const (
+	designRecordFile          = "design-review.json"
 	verifierProofFileName     = "runtime-proof.json"
 	verifierDiffFileName      = "diff.patch"
 	verifierChecksFileName    = "approved-checks.json"
@@ -219,7 +220,7 @@ func (f *verifierProofFiles) compactVerifierInput(head string, criteria []requir
 	files := []verifierProofFile{f.files[verifierProofFileName], f.files[verifierDiffFileName]}
 	var names []string
 	for name := range f.files {
-		if strings.HasPrefix(name, "check-output-") {
+		if name == designRecordFile || strings.HasPrefix(name, "check-output-") {
 			names = append(names, name)
 		}
 	}

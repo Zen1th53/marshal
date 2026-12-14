@@ -95,7 +95,14 @@ func render(r Report) []byte {
 		w("No provider CLI found on PATH.\n")
 	}
 	for _, p := range r.Env.Providers {
-		w("- %s: version %s, login %s\n", p.Name, orValue(p.Version, "unknown"), p.Login)
+		login := "login unknown"
+		switch p.Login {
+		case "logged_in":
+			login = "signed in"
+		case "logged_out":
+			login = "signed out"
+		}
+		w("- %s: %s, %s\n", p.Name, orValue(p.Version, "version unknown"), login)
 	}
 
 	w("\n## Failure\n\n")
@@ -115,9 +122,12 @@ func render(r Report) []byte {
 	}
 
 	w("\n## Recent failures\n\n")
-	if len(r.Recent) == 0 {
+	for _, id := range r.NotDelivered {
+		w("- Automatic crash report %s was not delivered.\n", id)
+	}
+	if len(r.Recent) == 0 && len(r.NotDelivered) == 0 {
 		w("None stored.\n")
-	} else {
+	} else if len(r.Recent) > 0 {
 		w("| Id | When | Kind | Error class | Command | Exit | Seen by | Signature |\n|---|---|---|---|---|---|---|---|\n")
 		for _, f := range r.Recent {
 			w("| %s | %s | %s | %s | %s | %d | %s | %s |\n", f.ID, f.OccurredAt, f.Kind, f.ErrorClass, f.Command, f.ExitCode, f.Source, f.Sig)

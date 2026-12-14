@@ -238,6 +238,13 @@ func TestServerErrorsRetryWithBackoffThenGiveUp(t *testing.T) {
 		c.advance(25 * time.Hour)
 		s.Flush(context.Background())
 	}
+	ids := s.Undelivered(false)
+	if len(ids) != 1 || len(s.Undelivered(true)) != 1 {
+		t.Fatalf("missing drop: %v", ids)
+	}
+	if err := s.AcknowledgeReport(ids); err != nil || len(s.Undelivered(false)) != 0 || len(s.Undelivered(true)) != 1 {
+		t.Fatalf("notices not independent: %v", err)
+	}
 	if f.count() != maxAttempts || len(queued(t, s)) != 0 {
 		t.Fatalf("attempts %d (want %d), queue %v", f.count(), maxAttempts, queued(t, s))
 	}

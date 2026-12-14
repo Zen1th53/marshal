@@ -142,7 +142,7 @@ func TestTUIChildKeepsThreeGenerationsAndReportsFailures(t *testing.T) {
 	os.WriteFile(reason, []byte("could not open database\n"), 0o600)
 	os.WriteFile(status, []byte("1\n"), 0o600)
 	failure, ok = bugreport.AsReportable(tuiChildResult(root, nil))
-	if !ok || failure.Kind != bugreport.KindTUIExit || failure.ErrorClass != "exit_1" {
+	if !ok || failure.Kind != bugreport.KindTUIExit || failure.ErrorClass != "exit_1.database_open" {
 		t.Fatalf("%+v", failure)
 	}
 	os.WriteFile(status, []byte("130\n"), 0o600)
@@ -202,6 +202,7 @@ func TestRelaunchRecordsDetachedTUIExitOnce(t *testing.T) {
 // A control centre killed by a signal leaves nothing on the pane: the shell
 // around it prints no "Killed" or "Terminated" line of its own.
 func TestTUIChildWrapperPrintsNothingWhenKilled(t *testing.T) {
+	t.Setenv("MARSHAL_TEST_TUI_PROCESS", "1")
 	root := t.TempDir()
 	argv, err := prepareTUIChild(root, []string{"/bin/sh", "-c", "kill -KILL $$"}, false)
 	if err != nil {
@@ -217,5 +218,115 @@ func TestTUIChildWrapperPrintsNothingWhenKilled(t *testing.T) {
 	}
 	if stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Fatalf("wrapper printed %q %q", stdout.String(), stderr.String())
+	}
+}
+
+func TestTUIChildCauseIsFixedAndUsesOnlyFirstLine(t *testing.T) {
+	seen := map[string]bool{}
+	for line, want := range map[string]string{
+		"runtime close: private-value\nterminal":            "runtime_close",
+		"read terminal input: private-value\nruntime close": "terminal_read",
+		"private-value\npermission denied":                  "other",
+		"":                                                  "no_stderr",
+	} {
+		failure := reportableTUIChild(1, []byte(line), errors.New("failed"))
+		if failure.ErrorClass != "exit_1."+want || !bugreport.ValidErrorClass(failure.ErrorClass) {
+			t.Fatal(failure.ErrorClass)
+		}
+		sig := bugreport.Sig(failure.Kind, failure.ErrorClass, nil)
+		if seen[sig] {
+			t.Fatalf("duplicate signature %s", sig)
+		}
+		seen[sig] = true
+	}
+	for _, code := range []int{0, 125, 129, 130, 143} {
+		if bugreport.FailedTUIChildExit(code) {
+			t.Fatal(code)
+		}
+	}
+}
+
+func TestTUIChildWrapperKeepsOnlyStructuredCause(t *testing.T) {
+	t.Setenv("MARSHAL_TEST_TUI_PROCESS", "1")
+	for _, tc := range []struct{ line, want string }{
+		{"runtime close: private-value\\nread terminal input", "exit_1.runtime_close"},
+		{"panic: private-value\\n\\ngoroutine 1 [running]:\\ngithub.com/Zen1th53/marshal/internal/tui.Run(0x123)", "panic.value"},
+	} {
+		root := t.TempDir()
+		argv, err := prepareTUIChild(root, []string{"/bin/sh", "-c", `printf '%b\n' "$1" >&2; exit 1`, "child", tc.line}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
+		if err := cmd.Run(); err == nil {
+			t.Fatal("succeeded")
+		}
+		path, _ := tuiChildPaths(root)
+		data, err := os.ReadFile(path)
+		if err != nil || bytes.Contains(data, []byte("private-value")) {
+			t.Fatalf("diagnostic: %q %v", data, err)
+		}
+		f, ok := bugreport.AsReportable(tuiChildResult(root, nil))
+		if !ok || f.ErrorClass != tc.want || (tc.want == "panic.value" && len(f.Stack) != 1) {
+			t.Fatalf("cause %q => %#v", data, f)
+		}
+	}
+}
+
+func TestTUIChildRefusalScrubbedAcrossGenerations(t *testing.T) {
+	t.Setenv("MARSHAL_TEST_TUI_PROCESS", "1")
+	root := reportProject(t)
+	for i := 0; i <= bugreport.TUIChildKeep; i++ {
+		argv, err := prepareTUIChild(root, []string{"/bin/sh", "-c",
+			`printf 'cannot open private-marker: permission denied\nprivate-marker\n' >&2; exit "$1"`,
+			"child", fmt.Sprint(bugreport.TUIChildRefused)}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
+		if err := cmd.Run(); err == nil || cmd.ProcessState.ExitCode() != bugreport.TUIChildRefused {
+			t.Fatalf("child refusal: %v", err)
+		}
+		err = tuiChildResult(root, nil)
+		if _, ok := bugreport.AsReportable(err); ok || err == nil || !strings.Contains(err.Error(), "permission denied") || strings.Contains(err.Error(), "private-marker") {
+			t.Fatalf("operator message: %v", err)
+		}
+	}
+	for _, generation := range bugreport.TUIChildGenerations(root) {
+		for _, path := range []string{generation.Stderr, generation.Status} {
+			data, err := os.ReadFile(path)
+			if err != nil || bytes.Contains(data, []byte("private-marker")) {
+				t.Fatalf("unsafe or missing generation %s: %v", path, err)
+			}
+		}
+	}
+	report := bugreport.Collect(t.Context(), bugreport.Inputs{Root: root})
+	if report.TUIChild == nil || len(report.TUIChild.Stderr) != 0 || len(report.Recent) != 0 || bytes.Contains(bugreport.Render(report), []byte("private-marker")) {
+		t.Fatal("refusal leaked into report")
+	}
+}
+
+func TestTUIChildLegacyRefusalIsNotReportedOrRotated(t *testing.T) {
+	root := reportProject(t)
+	reason, status := tuiChildPaths(root)
+	if err := os.MkdirAll(filepath.Dir(status), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(status, []byte(fmt.Sprint(bugreport.TUIChildRefused)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw := "panic: private-marker\n\ngoroutine 1 [running]:\ngithub.com/Zen1th53/marshal/internal/tui.Run(0x123)"
+	if err := os.WriteFile(reason, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	report := bugreport.Collect(t.Context(), bugreport.Inputs{Root: root})
+	if report.TUIChild == nil || len(report.TUIChild.Stderr) != 0 {
+		t.Fatal("legacy refusal treated as traceback")
+	}
+	if _, err := prepareTUIChild(root, []string{"true"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(reason + ".1"); !os.IsNotExist(err) {
+		t.Fatal("rotated raw refusal")
 	}
 }

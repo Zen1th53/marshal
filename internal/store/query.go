@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -89,7 +90,12 @@ func (s *Store) Project(ctx context.Context) (model.Project, error) {
 
 // RelocateProject updates the location after the runtime confirms project identity.
 func (s *Store) RelocateProject(ctx context.Context, previous model.Project, root string) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE projects SET repository = ? WHERE project_id = ? AND repository = ?`,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE projects SET repository = ? WHERE project_id = ? AND repository = ?`,
 		root, previous.ID, previous.Repository)
 	if err != nil {
 		return fmt.Errorf("record new project folder: %w", err)
@@ -101,7 +107,49 @@ func (s *Store) RelocateProject(ctx context.Context, previous model.Project, roo
 	if n != 1 {
 		return fmt.Errorf("%w: project location changed during relocation", model.ErrConflict)
 	}
-	return nil
+	// Preserve the approved path in the signed scope. Record the confirmed
+	// move only for existing approvals bound to the old checkout.
+	if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS marshal_delivery_moves(
+ project_id TEXT NOT NULL, scope TEXT NOT NULL, original TEXT NOT NULL, current_path TEXT NOT NULL,
+ PRIMARY KEY(project_id,scope,original))`); err != nil {
+		return err
+	}
+	old, next := filepath.Join(previous.Repository, ".git"), filepath.Join(root, ".git")
+	if _, err = tx.ExecContext(ctx, `UPDATE marshal_delivery_moves SET current_path=? WHERE project_id=? AND current_path=?`, next, previous.ID, old); err != nil {
+		return err
+	}
+	// The runtime has confirmed this is the same project, so every open
+	// approval of it follows the move, including one bound to a checkout
+	// path recorded before an earlier move or through a symbolic link.
+	if _, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO marshal_delivery_moves
+ SELECT project_id,json_extract(data_json,'$.ApprovalScopeDigest'),json_extract(data_json,'$.Repository'),? FROM marshal_runs
+ WHERE project_id=? AND COALESCE(json_extract(data_json,'$.Repository'),'') NOT IN ('',?) AND COALESCE(json_extract(data_json,'$.ApprovalScopeDigest'),'')<>'' AND COALESCE(json_extract(data_json,'$.State'),'')<>'closed'`, next, previous.ID, next); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// DeliveryMoved requires the exact approval and both ends of an admitted
+// move. Paths compare after symbolic links resolve, as the repository
+// identity does.
+func (s *Store) DeliveryMoved(ctx context.Context, project, scope, original, current string) bool {
+	var moved, root string
+	if s.db.QueryRowContext(ctx, `SELECT m.current_path, p.repository FROM marshal_delivery_moves m JOIN projects p USING(project_id)
+ WHERE m.project_id=? AND m.scope=? AND m.original=?`, project, scope, original).Scan(&moved, &root) != nil {
+		return false
+	}
+	here := samePath(current)
+	return here != "" && samePath(moved) == here && samePath(filepath.Join(root, ".git")) == here
+}
+
+func samePath(path string) string {
+	if path == "" {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return filepath.Clean(path)
 }
 
 func (s *Store) Count(ctx context.Context, table string) (int, error) {

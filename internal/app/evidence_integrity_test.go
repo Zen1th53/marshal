@@ -250,3 +250,20 @@ func TestRecoveredRequiredScanCannotSkipMissingGuard(t *testing.T) {
 		t.Fatal("missing required scan guard accepted after recovery")
 	}
 }
+
+func TestUnchangedReviewDropsAbsentDiffOnlyWithCommit(t *testing.T) {
+	h := marshal.HandIn{BaseCommit: "same", ResultCommit: "same"}
+	r := marshal.Review{EvidenceRefs: []string{"diff", "result:same"}}
+	refs, notes, err := resolveReviewReferencesWithNotes(r, h)
+	if err != nil || !slices.Equal(refs, []string{"result:same"}) || len(notes) != 1 {
+		t.Fatalf("refs=%v notes=%v err=%v", refs, notes, err)
+	}
+	if _, err = resolveReviewReferences(marshal.Review{EvidenceRefs: []string{"diff"}}, h); err == nil {
+		t.Fatal("absent diff alone accepted")
+	}
+	h.FilesTouched = []string{"wc.py"}
+	h.BaseCommit = "before"
+	if _, err = resolveReviewReferences(r, h); err == nil {
+		t.Fatal("missing diff on changed hand-in accepted")
+	}
+}

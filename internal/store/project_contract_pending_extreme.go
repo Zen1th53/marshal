@@ -310,3 +310,23 @@ func (s *Store) RefreshPendingProjectContract(ctx context.Context, project proje
 	}
 	return next, true, nil
 }
+
+// InterruptedContract returns only the latest initial draft lost with its
+// planner. A withdrawal, a newer submission or an uncertain apply wins.
+func (s *Store) InterruptedContract(ctx context.Context, project projectcontext.ProjectBinding) (ProjectContractSubmission, bool, error) {
+	var payload, digest, state, reason string
+	err := s.db.QueryRowContext(ctx, `SELECT payload,digest,state,reason FROM extreme_mcp_proposals
+ WHERE project_id=? AND json_valid(payload) AND json_extract(payload,'$.action')='project-contract'
+ ORDER BY rowid DESC LIMIT 1`, project.StorageID).Scan(&payload, &digest, &state, &reason)
+	var sub ProjectContractSubmission
+	if errors.Is(err, sql.ErrNoRows) || noSuchTable(err) {
+		return sub, false, nil
+	}
+	if err != nil || state != "expired" || reason != "launch revoked" || digest != mcpPayloadDigest(payload) {
+		return sub, false, err
+	}
+	if json.Unmarshal([]byte(payload), &sub) != nil || sub.Contract.Project != project || sub.ExpectedVersion != 0 || sub.Contract.Revision != 1 || sub.IntegrationCommit != "" {
+		return sub, false, nil
+	}
+	return sub, true, nil
+}
