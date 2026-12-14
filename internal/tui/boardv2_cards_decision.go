@@ -369,6 +369,13 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 		}
 		c.Lines = append(c.Lines, vm.CardLine{Label: architectureAcceptNextLabel, Text: line, Tone: vm.ToneMuted})
 	}
+	if contract != nil && contract.Digest == g.contractDigest && !g.autoReview {
+		if title := w.pendingReviewWaitTitle(contract); title != "" {
+			// The revision's review is not up: the card offers no Accept
+			// for it until a try brings the review up.
+			c.Title = title
+		}
+	}
 	if reason := w.architectureReviewState(g).failed; reason != "" {
 		d.reviewFailed = true
 		c.Lines = append(c.Lines, vm.CardLine{Label: "Review unavailable", Text: reason})

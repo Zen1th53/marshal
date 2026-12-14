@@ -83,7 +83,7 @@ func (w *Workspace) manualOwner(ctx context.Context) (context.Context, error) {
 // manualPlanningCommand is used by the terminal and the Web Board. The
 // browser passes the exact goal it advertised, including an empty binding
 // when the command was offered before goal intake.
-func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text string, expected *model.GoalContract) (string, error) {
+func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text string, expected *model.GoalContract) (_ string, err error) {
 	manual, err := w.manualMode(ctx)
 	if err != nil {
 		return "", err
@@ -109,7 +109,21 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 		if refusal != "" {
 			return "", plainSentence(refusal, nil)
 		}
-		defer release()
+		// The audit log records the stage's start and its end with its time
+		// and outcome, so a stage that runs long or dies is never silent.
+		stageID, source, began := uuid.NewString(), sourceOfContext(ctx), time.Now()
+		w.auditManualStage(stageID, stage, source, "started", 0, nil)
+		defer func() {
+			release()
+			state := "ended"
+			switch {
+			case errors.Is(err, context.Canceled):
+				state = "stopped"
+			case err != nil:
+				state = "failed"
+			}
+			w.auditManualStage(stageID, stage, source, state, time.Since(began), err)
+		}()
 	}
 	if w.executionClient != nil && w.executionHost == nil {
 		goal, err := w.manualGoal(ctx)
@@ -239,6 +253,24 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		w.RecordActivity(receipt)
 		return "Requirements and design saved. " + receipt + "\n\nRequirements\n" + notes.Requirements + "\n\nDesign\n" + notes.Design, nil
 	case "architecture":
+		if goal.ID == "" {
+			// "Draft the architecture from the code" with no goal: MARSHAL's own
+			// structure draft, in seconds and with no model, when nothing is
+			// accepted yet. A revision is stored before the Board offers Accept.
+			session, reply, ok, err := w.manualStructureArchitecture(runCtx)
+			if err != nil {
+				// Already a sentence for the chat: the cause and the next step.
+				return "", err
+			}
+			if ok {
+				if hosted != nil {
+					hosted.ReviewURL = session.URL
+				} else if expected == nil {
+					w.openManualReviewBrowser(ctx, m, session.URL)
+				}
+				return reply, nil
+			}
+		}
 		service, _, _, err := w.marshalService(runCtx, runID)
 		if err != nil {
 			return "", err

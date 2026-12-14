@@ -926,8 +926,11 @@ func (r *Review) apply(ctx context.Context, raw json.RawMessage, source AcceptSo
 		return r.retryRequest(next, retryID)
 	}
 	comment, ok := q["comment"].(string)
-	if !ok || strings.TrimSpace(comment) == "" || utf8.RuneCountInString(comment) > 5000 {
-		return nil, errors.New("feedback text is empty or too long")
+	if !ok || strings.TrimSpace(comment) == "" {
+		return nil, errors.New("Write a comment or request first.")
+	}
+	if n := utf8.RuneCountInString(comment); n > MaxRequestCharacters {
+		return nil, fmt.Errorf("Your text is %d characters; the limit is %d. Shorten it by %d characters, then submit again.", n, MaxRequestCharacters, n-MaxRequestCharacters)
 	}
 	kind, _ := q["request_type"].(string)
 	if kind != "comment" && kind != "change" {
@@ -1024,7 +1027,9 @@ func (r *Review) queueRequest(next, entry, envelope, previous map[string]any) (j
 		return nil, err
 	}
 	next["comments"] = append(next["comments"].([]any), entry)
-	if entry["derived"] == nil {
+	// A comment never changes the architecture, so it never undoes its
+	// acceptance (issue #559); only a change request reopens it.
+	if entry["derived"] == nil && entry["request_type"] != "comment" {
 		next["approved"] = false
 		delete(next, "approval")
 	}

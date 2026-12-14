@@ -59,8 +59,16 @@ func (v boardVisual) archStatusLine(s archSnapshot) (line string, open int) {
 		plain := head + sep + firstSet(st.WithdrawnNote, rev+" was withdrawn") + sep
 		return v.fg("dim", plain) + button, VisibleLen(plain)
 	case st.Accepted:
-		plain := head + sep + rev + sep + "accepted" + sep
-		coloured := v.fg("dim", head+sep+rev+sep) + v.fg("merged", "accepted") + v.fg("dim", sep)
+		// A request on the accepted architecture leaves it accepted and is
+		// counted until the Marshal answers it.
+		reqs := ""
+		if st.Answering {
+			reqs = "the Marshal is answering your request" + sep
+		} else if st.Open > 0 {
+			reqs = fmt.Sprintf("%d open request%s", st.Open, plural(st.Open, "", "s")) + sep
+		}
+		plain := head + sep + rev + sep + "accepted" + sep + reqs
+		coloured := v.fg("dim", head+sep+rev+sep) + v.fg("merged", "accepted") + v.fg("dim", sep+reqs)
 		return coloured + button, VisibleLen(plain)
 	case st.OwnerAccepted:
 		plain := head + sep + rev + sep + "acceptance is being applied" + sep

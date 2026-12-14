@@ -57,6 +57,10 @@ type flowIn struct {
 	// confirmation; From you names them calmly when nothing else waits.
 	memoryAwaiting  int
 	archPending     bool
+	// archReviewFailed is From you for a stored revision whose review is not
+	// up ("" otherwise): why (failed, being prepared, not open since a
+	// restart) and the key that opens it. No Accept is offered for it.
+	archReviewFailed string
 	archAnswering   bool
 	archAccepted    bool
 	archReviewReady bool
@@ -968,7 +972,7 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	// A delivery stop can itself require the pending review. Keep the
 	// revision-bound action available alongside the stop in that case.
 	needsReview := b != nil && b.Decision != nil && b.Decision.Kind == decisionArchitecture &&
-		in.panel != nil && in.panel.Stopped && in.run.State == marshal.Verifying && in.archPending
+		in.panel != nil && in.panel.Stopped && in.run.State == marshal.Verifying && (in.archPending || in.archReviewFailed != "")
 	pick(fromYouPause, pause, needsReview)
 	// A provider dialog cannot take the owner's Manual key. Home
 	// shows the dialog alongside the command in that case.
@@ -984,11 +988,19 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 			if contextLine, _ := planningContextLine(in.plannerError); archBlocks && contextLine == architectureReviewNext {
 				line = contextLine
 			}
+		} else if d.Kind == decisionArchitecture && in.archReviewFailed != "" {
+			// The card's revision cannot be opened yet: no Accept, the reason.
+			line = in.archReviewFailed
 		}
 		pick(decisionUrgency(d.Kind, d.AnswerPending, archBlocks), line, true)
 	}
 	if in.chatAsked && in.chatBlocked == 0 {
 		pick(fromYouQuestion, vm.ChatAskedLine)
+	}
+	if in.plannerError == marshalChatEndedLine && !in.chatBlocksPlanning() {
+		// A run goes on without the chat, but the owner is told it ended and
+		// how to start it again, not left talking to a dead pane.
+		pick(fromYouDecision, marshalChatEndedLine)
 	}
 	if in.chatBlocksPlanning() {
 		if line, ownerAction := planningContextLine(in.plannerError); ownerAction {
@@ -1001,6 +1013,11 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	}
 	if in.archPending && !in.archAnswering {
 		pick(decisionUrgency(decisionArchitecture, false, archBlocks), archFromYou(in))
+	} else if !in.archPending && !in.archAnswering && in.archReviewFailed != "" {
+		// Ranked as the Accept would be, so the architecture card (it says
+		// the review is not open and takes a) stays in front.
+		archCard := b != nil && b.Decision != nil && b.Decision.Kind == decisionArchitecture
+		pick(decisionUrgency(decisionArchitecture, false, archBlocks), in.archReviewFailed, archCard)
 	}
 	for _, ask := range ownerAsks(in) {
 		if b == nil || ask.kind == "" {
@@ -1026,7 +1043,9 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 			return fromYouItem{rank: fromYouIdle, line: line, ok: true}
 		}
 		line := "retry the Marshal chat with m in the terminal"
-		if in.plannerError != "" {
+		if in.plannerError == marshalChatEndedLine {
+			line = marshalChatEndedLine
+		} else if in.plannerError != "" {
 			line = "Fix the provider or switch planners (m). The planner said: " + in.plannerError
 		}
 		return fromYouItem{rank: fromYouIdle, line: line}

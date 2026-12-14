@@ -507,6 +507,9 @@ func (w *Workspace) openManualArchitecture(turn context.Context, m *marshalSessi
 		Changed:        w.architectureReviewChanged,
 		KnownSecrets:   func() []string { return w.GetUIState().KnownSecrets },
 		FrameAncestors: w.webBoardOrigins,
+		// Issue #559: a request on the Manual page reaches the Marshal chat
+		// and its inbox like any other page's.
+		Forward: w.forwardArchitectureRequest, Exchanged: w.architectureExchanged, ChatAnswersDrafts: editionExtreme,
 	})
 	stop()
 	if err != nil {

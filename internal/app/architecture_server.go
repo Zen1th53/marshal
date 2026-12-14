@@ -109,6 +109,16 @@ type ArchitectureReviewHooks struct {
 	// Marshal chat and waits for its answer. Without it such requests stay
 	// closed.
 	Forward func(context.Context, ArchitectureRequest) (ArchitectureAnswer, error)
+	// Exchanged tells the workspace about a request answered by the Marshal's
+	// own model turn (a review not built from a project contract): once when
+	// it is sent and once with the answer or the failure, so the Marshal chat
+	// and the Board show it. It must not block.
+	Exchanged func(ArchitectureExchange)
+	// ChatAnswersDrafts, with Forward, sends requests on a page not built from
+	// a project contract to the live Marshal chat too, and the page shows the
+	// chat's answer: no separate model turn answers them. Set only where the
+	// chat has the tool that answers a page request.
+	ChatAnswersDrafts bool
 	// pendingContract, set with fromContract, reads the newest pending
 	// project contract of the launch as a review seed.
 	pendingContract func(context.Context) (*contractReviewSeed, error)
@@ -386,15 +396,29 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 			return nil, marshalErr
 		}
 		envelope = encoded
-		response, err := cli.ArchitectureFeedback(turnCtx, envelope)
-		if err != nil {
-			return nil, err
+		exchange := architectureExchangeFor(envelope)
+		if hooks.Exchanged != nil {
+			hooks.Exchanged(exchange)
 		}
-		if cli.MarshalConversationID() == "" {
-			return nil, errors.New("architecture model returned no provider session receipt")
+		response, err := cli.ArchitectureFeedback(turnCtx, envelope)
+		if err == nil && cli.MarshalConversationID() == "" {
+			err = errors.New("architecture model returned no provider session receipt")
 		}
 		var result map[string]json.RawMessage
-		if err = json.Unmarshal(response, &result); err != nil {
+		if err == nil {
+			err = json.Unmarshal(response, &result)
+		}
+		if hooks.Exchanged != nil {
+			done := exchange
+			if err != nil {
+				done.Status, done.Error = "failed", err.Error()
+			} else {
+				_ = json.Unmarshal(result["status"], &done.Status)
+				_ = json.Unmarshal(result["reply"], &done.Reply)
+			}
+			hooks.Exchanged(done)
+		}
+		if err != nil {
 			return nil, err
 		}
 		result["provider"], _ = json.Marshal(cli.Provider)
@@ -436,6 +460,27 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		}
 		config.Localize = func(_ context.Context, language string, architecture json.RawMessage) (json.RawMessage, error) {
 			return contractUIFor(architecture, language)
+		}
+	} else if hooks.Forward != nil && hooks.ChatAnswersDrafts {
+		// Issue #559: the owner's request reaches the live Marshal chat with
+		// its exact selection, and the chat's own answer is what the page
+		// shows. The Localize model turn (display text only) is unchanged.
+		forward := draftedChatFeedback(hooks.Forward)
+		config.Feedback = func(turnCtx context.Context, envelope json.RawMessage) (json.RawMessage, error) {
+			mu.Lock()
+			if closed {
+				mu.Unlock()
+				return nil, context.Canceled
+			}
+			turns.Add(1)
+			mu.Unlock()
+			defer turns.Done()
+			if hooks.manualGoal != nil {
+				if err := r.store.CheckManualGoal(turnCtx, r.ProjectID(), *hooks.manualGoal); err != nil {
+					return nil, err
+				}
+			}
+			return forward(turnCtx, envelope)
 		}
 	}
 	if hooks.manualGoal != nil && hooks.inspectSaved == "" {

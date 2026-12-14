@@ -138,6 +138,7 @@ func TestActiveGoalWithOwnerGateShowsNeedsYou(t *testing.T) {
 	w.gateContractSource = func(context.Context) (*gateContract, error) {
 		return &gateContract{ID: "hello-uz", Revision: 1, Digest: "sha256:9089e7832c5c", Purpose: "Build hello-uz", Submitted: time.Now()}, nil
 	}
+	openReviewForTest(t, w, "sha256:9089e7832c5c")
 	w.refreshGates(t.Context())
 
 	text := activeGoalFrameText(w, 120, 40)

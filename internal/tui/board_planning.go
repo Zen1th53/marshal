@@ -33,7 +33,7 @@ func (w *Workspace) planningNow(empty bool, goal model.GoalContract) bool {
 	// A revision waiting for the owner's Accept is the owner's turn, not
 	// planning: after an accepted revision the stored acceptance said
 	// "planning the tasks · nothing" while rev 3 waited (v0.7.5 trial).
-	if goal.ID != "" && w.architectureAcceptPending() {
+	if goal.ID != "" && w.architectureOwnerTurn() {
 		return false
 	}
 	if w.planning.Load() {

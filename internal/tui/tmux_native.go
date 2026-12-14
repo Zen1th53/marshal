@@ -1532,6 +1532,10 @@ func (w *Workspace) monitorAgent(
 								continue
 							}
 							w.RecordActivity(marshalChatClosedMessage(root, w.manualPlanningVisible()))
+							// The Board must not go on as if a chat existed: one
+							// line says it ended and how to start it again, until
+							// a chat starts (clearChatFailure).
+							w.setChatEnded()
 							w.updateTmuxStatusLine(context.Background())
 							return
 						}

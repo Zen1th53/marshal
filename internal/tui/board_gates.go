@@ -254,16 +254,129 @@ func (w *Workspace) refreshGatesSoon() {
 
 // architectureAcceptPending is independent of which decision is in front.
 func (w *Workspace) architectureAcceptPending() bool {
+	// The Accept is offered only for a revision that is stored and opens:
+	// a pending project contract with its revision, the live Manual review,
+	// or a saved review with a revision number. Nothing else names one.
 	w.gates.mu.Lock()
-	contract := w.gates.contract != nil
+	c := w.gates.contract
 	w.gates.mu.Unlock()
-	if contract {
-		p := w.marshalPanel()
-		return (p == nil || p.run.ArchitectureProgress != marshal.ArchitectureContinuing) && !w.archSnapshotNow().Status.OwnerAccepted
+	if c != nil && c.Revision > 0 {
+		// Affirmative evidence only: the review built from exactly this
+		// revision's contract is up. A stored revision is not enough (it
+		// survives a restart, its review does not), nor is the absence of
+		// a recorded failure (a first try may still be running). Until the
+		// review is up From you names what is happening and the key that
+		// opens it (pendingReviewWait).
+		waiting, waits := w.pendingRevisionWaiting()
+		return waits && w.pendingReviewReady(waiting)
 	}
+	// A Manual review the owner ordered with no contract behind it: only a
+	// live, not-ended review session is evidence that it opens. A saved
+	// review on disk alone (state.json survives a restart) is not.
 	_, _, pending := w.manualArchitectureGate()
-	status := w.archSnapshotNow().Status
-	return pending || w.manualModeSeen.Load() && status.Exists && !status.Accepted && !status.OwnerAccepted && !status.Withdrawn
+	return pending
+}
+
+// pendingRevisionWaiting is the stored contract revision that waits for the
+// owner, whether or not its review is up: a pending contract with a revision,
+// no architecture continuation running, not yet accepted by the owner. The
+// Accept is offered for it only once its review is up; until then From you
+// says why not (pendingReviewWait).
+func (w *Workspace) pendingRevisionWaiting() (*gateContract, bool) {
+	w.gates.mu.Lock()
+	c := w.gates.contract
+	w.gates.mu.Unlock()
+	if c == nil || c.Revision <= 0 {
+		return nil, false
+	}
+	if p := w.marshalPanel(); p != nil && p.run.ArchitectureProgress == marshal.ArchitectureContinuing {
+		return nil, false
+	}
+	if w.archSnapshotNow().Status.OwnerAccepted {
+		return nil, false
+	}
+	return c, true
+}
+
+// architectureOwnerTurn reports whether an architecture waits for the owner,
+// open or not: the owner's turn, not planning.
+func (w *Workspace) architectureOwnerTurn() bool {
+	if _, waits := w.pendingRevisionWaiting(); waits {
+		return true
+	}
+	return w.architectureAcceptPending()
+}
+
+// pendingReviewReady reports whether the review of the pending contract c is
+// up: a live review session built from exactly c's digest.
+func (w *Workspace) pendingReviewReady(c *gateContract) bool {
+	return c != nil && c.Digest != "" && w.liveArchitectureReview(ownerGate{kind: decisionArchitecture, contractDigest: c.Digest}) != nil
+}
+
+// pendingReviewFailure is why the review of the pending contract c could not
+// be prepared, in plain words, "" while it is up or no try of it has failed.
+// A retry under way keeps the failure until it brings the review up
+// (architecturePrepared clears it).
+func (w *Workspace) pendingReviewFailure(c *gateContract) string {
+	if c == nil || c.Digest == "" || w.pendingReviewReady(c) {
+		return ""
+	}
+	w.gates.mu.Lock()
+	defer w.gates.mu.Unlock()
+	if p := w.gates.prepare; p.digest == c.Digest {
+		return p.failed
+	}
+	return ""
+}
+
+// pendingReviewWait is From you for a stored revision whose review is not up,
+// "" when there is none or its review is up: why no Accept is offered (the
+// preparation failed, is running, or never ran in this session, as after a
+// restart) and the key that opens it. It never offers an Accept.
+func (w *Workspace) pendingReviewWait(c *gateContract, now time.Time) string {
+	if c == nil || c.Revision <= 0 || w.pendingReviewReady(c) {
+		return ""
+	}
+	w.gates.mu.Lock()
+	p := w.gates.prepare
+	w.gates.mu.Unlock()
+	if p.digest == c.Digest && c.Digest != "" {
+		if p.failed != "" {
+			return pendingReviewFailedLine(c.Revision, p.failed)
+		}
+		if p.running && now.Sub(p.at) >= 25*time.Second {
+			// The same limit the card uses (architectureReviewState): a try
+			// that died never reads as still running.
+			return pendingReviewFailedLine(c.Revision, "the review server has not started after 25 seconds")
+		}
+		if p.running {
+			return fmt.Sprintf("The review of architecture revision %d is being prepared (%s); press a on the Board once it is ready.", c.Revision, structureDraftClock(now.Sub(p.at)))
+		}
+	}
+	return fmt.Sprintf("Architecture revision %d is stored but its review is not open. Press a on the Board to prepare and open it.", c.Revision)
+}
+
+// pendingReviewWaitTitle is the architecture card's title while the review of
+// c is not up, "" when it is: the card offers no Accept until then.
+func (w *Workspace) pendingReviewWaitTitle(c *gateContract) string {
+	if c == nil || c.Revision <= 0 || w.pendingReviewReady(c) {
+		return ""
+	}
+	if w.pendingReviewFailure(c) != "" {
+		return fmt.Sprintf("Architecture rev %d · review unavailable", c.Revision)
+	}
+	return fmt.Sprintf("Architecture rev %d · review not open yet", c.Revision)
+}
+
+// pendingReviewFailedLine is From you for a stored revision whose review
+// could not be prepared: the revision, why, and the key that tries again.
+// No Accept is offered for it.
+func pendingReviewFailedLine(revision int64, failed string) string {
+	failed = strings.TrimSpace(failed)
+	if failed != "" && !strings.HasSuffix(failed, ".") {
+		failed += "."
+	}
+	return strings.TrimSpace(fmt.Sprintf("The review of architecture revision %d could not be prepared: %s Press a on the Board to try again.", revision, failed))
 }
 
 // proposedArchRevision is the architecture revision the owner is asked to
@@ -318,6 +431,12 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 			g.autoReview = true
 			g.next = architectureNext
 			g.title = fmt.Sprintf("Review and Accept revision %d", c.Revision)
+		} else if w.pendingReviewFailure(c) != "" {
+			// Its review could not be prepared: nothing to Accept yet.
+			g.title = "review could not be prepared; press a to try again"
+		} else if !w.pendingReviewReady(c) {
+			// Its review is not up (being prepared, or not since a restart).
+			g.title = "review not open yet; press a to open it"
 		}
 		if refused != "" && (refused == c.ID || refused == refusedArchKey(c.ID, c.Revision)) {
 			g.warning = selfAcceptRefusedNote

@@ -403,7 +403,7 @@ func TestMarshalArchitectureFeedbackRejectsMalformedResponse(t *testing.T) {
 		{"blank reply", func(r map[string]any) { r["reply"] = " \t" }},
 		{"no clarification question", func(r map[string]any) { r["status"] = "needs_clarification" }},
 		{"blank clarification question", func(r map[string]any) { r["status"] = "needs_clarification"; r["questions"] = []string{" \t"} }},
-		{"missing architecture", func(r map[string]any) { delete(r, "architecture") }},
+		{"change without revised objects", func(r map[string]any) { delete(r, "architecture"); r["status"] = "proposed_change" }},
 		{"invalid architecture target", func(r map[string]any) {
 			r["architecture"].(map[string]any)["connections"].([]any)[0].(map[string]any)["target"] = "missing"
 		}},

@@ -366,8 +366,10 @@ func ValidateStoredState(raw json.RawMessage, project string) (json.RawMessage, 
 			return nil, errors.New("architecture feedback entry is invalid")
 		}
 		resolved, ok := entry["resolved"].(bool)
-		// A question about derived code never takes part in acceptance.
-		if !ok || approved && !(marshal.ManualSafeguardsOptional && approval["manual"] == true) && !resolved && entry["derived"] == nil {
+		// A question about derived code never takes part in acceptance, nor
+		// does a comment: it never changes the architecture, so an open one
+		// on an accepted revision leaves it accepted (issue #559).
+		if !ok || approved && !(marshal.ManualSafeguardsOptional && approval["manual"] == true) && !resolved && entry["derived"] == nil && entry["request_type"] != "comment" {
 			return nil, errors.New("architecture still has unresolved feedback")
 		}
 	}

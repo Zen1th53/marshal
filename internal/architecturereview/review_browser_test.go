@@ -441,11 +441,17 @@ const probe=setInterval(()=>{
   out('formVisible',form.top>=ed.top&&text.bottom<=ed.bottom+1&&sub.bottom<=innerHeight&&form.bottom<=innerHeight);
   out('options',[...$('request-type').options].map(o=>o.textContent+'='+o.value).join('|'));
   out('about',$('request-about').textContent);
-  out('hint',$('submit-hint').textContent);
+  // Nothing is named missing before the owner pressed Submit (issue #559).
+  out('hintBefore',$('submit-hint').hidden+':'+$('submit-hint').textContent);
+  out('count',$('request-count').textContent);
   out('formTop',$('request-form').scrollTop===0&&$('editor-body').scrollTop===0);
-  $('request-form').scrollTop=9999;$('submit-hint').click();
+  $('request-form').scrollTop=9999;$('submit').click();
+  out('hint',$('submit-hint').textContent);
   const sel=$('request-type').getBoundingClientRect(),rf=$('request-form').getBoundingClientRect();
   out('hintScrolls',document.activeElement===$('request-type')&&sel.top>=rf.top-1&&sel.bottom<=rf.bottom+1);
+  // Choosing a type removes the hint at once, before any typing or Submit.
+  $('request-type').value='comment';$('request-type').dispatchEvent(new Event('change'));
+  out('hintAfterType',$('submit-hint').hidden+':'+$('submit-hint').textContent+':'+$('form-error').hidden);
   out('done','yes');
   if(CLOSED){closeEditor();setTimeout(()=>fit(true),50);}
  },100);
@@ -466,7 +472,8 @@ const probe=setInterval(()=>{
 			dom := string(out)
 			narrow := size == "390,844"
 			for _, want := range []string{`data-done="yes"`, `data-inside="true"`, `data-zoom-clear="true"`, `data-form-visible="true"`, `data-form-top="true"`, `data-hint-scrolls="true"`, `data-wide="true"`,
-				`data-options="Choose…=|Comment=comment|Change request=change"`, `data-about="Request about: Part ser long name"`, `data-hint="Choose Comment or Change request first."`} {
+				`data-options="Choose…=|Comment=comment|Change request=change"`, `data-about="Request about: Part ser long name"`, `data-hint="Choose Comment or Change request first."`,
+				`data-hint-before="true:"`, `data-hint-after-type="true::true"`, `data-count="0 / 5000 characters"`} {
 				if !strings.Contains(dom, want) {
 					_, body, _ := strings.Cut(dom, "<body")
 					t.Errorf("missing %s in %.600s", want, body)

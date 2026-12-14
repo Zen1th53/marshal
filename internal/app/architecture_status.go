@@ -87,7 +87,13 @@ func (r *Runtime) ArchitectureReviewStatus(ctx context.Context) (ArchitectureSta
 	if err != nil {
 		return ArchitectureStatus{}, err
 	}
-	if !status.Exists || (status.Accepted && accepted.Exists) {
+	if !status.Exists {
+		return accepted, nil
+	}
+	if status.Accepted && accepted.Exists {
+		// A comment on the accepted page keeps it accepted; the Board still
+		// counts it as an open request until the Marshal answers it.
+		accepted.Answering, accepted.Open, accepted.Requests = status.Answering, status.Open, status.Requests
 		return accepted, nil
 	}
 	return status, nil

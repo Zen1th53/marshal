@@ -348,6 +348,18 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			if stage == "tasks" {
 				label = "task preparation"
 			}
+			// Only the planning stages hold the stage mark; the run steps report
+			// through their run.
+			planning := oneOf(stage, "plan", "architecture", "tasks")
+			mark := w.manualStage.Load()
+			if planning && mark == nil {
+				// The stage ended between the wait and this answer: nothing
+				// runs, so nothing is promised; its outcome is in Activity.
+				return "MARSHAL " + label + " is not running any more. Its outcome is in Activity on the Board." + note, nil
+			}
+			if planning && mark != nil {
+				return "MARSHAL " + label + " still runs (" + structureDraftClock(time.Since(mark.since)) + " so far). The Board shows the step and its time while it runs, and Stop on the Board ends it. The result will appear in Activity and on the Board." + note, nil
+			}
 			return "Marshal is running " + label + ". The result will appear in Activity and on the Board." + note, nil
 		}
 		return reply, nil

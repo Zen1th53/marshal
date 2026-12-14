@@ -624,8 +624,9 @@ async function checkRequestControls(){
   const body=JSON.parse(opt.body);actions.push(body.action);
   assert.equal(body.request_id,body.action==='retry'?'running-request':'retry-request');
   if(body.action==='retry'){
-   saved.approved=false;
    const original=saved.comments[0];
+   // As the server does: only a change request reopens an accepted page.
+   if(original.request_type!=='comment')saved.approved=false;
    saved.comments=[{...original,withdrawn:true,resolved:true,superseded_by:'retry-request'},
       {...original,id:'retry-request',retry_of:original.id,status:'running',withdrawn:false,resolved:false}];
   }else{
@@ -645,6 +646,9 @@ async function checkRequestControls(){
  saved.comments[0].status='not_answered';
  run('draw();showResults()');
  assert.equal(get('result').textContent,'The Marshal did not answer this request.');
+ // A request that was not answered keeps what the owner typed (issue #559).
+ assert.equal(get('request-text').value,'What does this do?');
+ assert.equal(get('request-type').value,'comment');
  assert.equal(get('submit').disabled,false);
  assert.equal(get('approve').disabled,true);
  saved.manual=true;
@@ -677,20 +681,161 @@ async function checkRequestControls(){
  context.fetch=requestFetch;
  saved.manual=false;
  run('state=requestState');
- // Retrying a withdrawn request reopens an accepted architecture with confirmation.
+ // Retrying a withdrawn comment on an accepted architecture asks nothing and
+ // leaves it accepted: a comment never reopens it (issue #559).
  saved.comments[0].withdrawn=saved.comments[0].resolved=saved.approved=true;
  run('draw();showResults()');
- context.confirm=()=>false;
+ let asked=0;
+ context.confirm=()=>{asked++;return false;};
  await get('retry').onclick();
- assert.deepEqual(actions,[]);
- context.confirm=()=>true;
- await get('retry').onclick();
+ assert.equal(asked,0);
+ assert.deepEqual(actions,['retry']);
  assert.equal(get('submit').disabled,true);
+ assert.equal(get('approve').textContent,'✓ Accepted');
  await get('withdraw').onclick();
  assert.deepEqual(actions,['retry','withdraw']);
  assert.equal(get('submit').disabled,false);
- assert.equal(get('approve').disabled,false);
+ assert.equal(get('approve').textContent,'✓ Accepted');
  assert.equal(get('busy').textContent,'');
+ // A change request still asks before it reopens the accepted architecture.
+ get('request-type').value='change';get('request-text').value='Rename it.';
+ await get('submit').onclick();
+ assert.equal(asked,1);
+ assert.deepEqual(actions,['retry','withdraw']);
+}
+// Retry is validated on its own (issue #559): with edited text and a cleared
+// type it resends the edited text with the retried request's type, and it
+// never sets submitMissing or shows the Submit-only hint.
+async function checkRetryWithoutSubmitHint(){
+ const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
+ const doc={...document,getElementById:get,querySelector:get,body:new Element(),documentElement:{}};
+ const context=pageContext(doc,'?layout=classic');
+ vm.runInContext(script,context);
+ const run=code=>vm.runInContext(code,context),saved=JSON.parse(JSON.stringify(fixture));
+ for(const type of ['comment','change']){
+  saved.approved=false;
+  saved.comments=[{id:'failed-'+type,revision:saved.revision,digest:saved.digest,
+    target:{kind:'component',id:'current',diagram_id:'architecture',layout_version:saved.layouts.architecture.version},
+    request_type:type,comment:'What does this do?',status:'not_answered',resolved:false}];
+  const posts=[];
+  context.requestState=saved;context.confirm=()=>true;
+  context.fetch=async(url,opt)=>{
+   if(url!=='/api/review')return {ok:true,json:async()=>({})};
+   const body=JSON.parse(opt.body);posts.push(body);
+   saved.comments=[...saved.comments,{id:'n'+posts.length,revision:saved.revision,digest:saved.digest,target:body.target,
+     request_type:body.request_type,comment:body.comment,status:'answered',reply:'Done.',resolved:true}];
+   return {ok:true,json:async()=>saved};
+  };
+  run("state=requestState;draw();openElement('component','current')");
+  assert.equal(get('request-text').value,'What does this do?',type);
+  assert.equal(get('request-type').value,type);
+  get('request-type').value='';get('request-text').value='What does this part own?';
+  get('request-text').oninput();
+  await get('retry').onclick();
+  assert.equal(run('typeof submitMissing'),'undefined',type);
+  assert.equal(get('submit-hint').hidden,true,type);
+  assert.notEqual(get('submit-hint').textContent,'Choose Comment or Change request first.',type);
+  assert.equal(posts.length,1,type);
+  assert.equal(posts[0].action,'submit',type);
+  assert.equal(posts[0].request_type,type);
+  assert.equal(posts[0].comment,'What does this part own?');
+  // Typing after a Retry still names nothing missing.
+  get('request-text').value='More';get('request-text').oninput();
+  assert.equal(get('submit-hint').hidden,true,type);
+  run('closeEditor()');
+ }
+ // A hint left from an earlier Submit goes away on Retry.
+ saved.comments=[{id:'failed-again',revision:saved.revision,digest:saved.digest,
+   target:{kind:'component',id:'current',diagram_id:'architecture',layout_version:saved.layouts.architecture.version},
+   request_type:'comment',comment:'Why?',status:'not_answered',resolved:false}];
+ run("state=requestState;draw();openElement('component','current')");
+ get('request-type').value='';get('request-text').value='Why not?';
+ await get('submit').onclick();
+ assert.equal(get('submit-hint').textContent,'Choose Comment or Change request first.');
+ await get('retry').onclick();
+ assert.equal(get('submit-hint').hidden,true);
+ assert.equal(get('submit-hint').textContent,'');
+}
+// Submit's validation messages exist only as the direct result of a Submit
+// click (issue #559): input, a type change and Retry clear them, and no
+// retained state can bring one back.
+async function checkSubmitMessagesOneShot(){
+ const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
+ const doc={...document,getElementById:get,querySelector:get,body:new Element(),documentElement:{}};
+ const context=pageContext(doc,'?layout=classic');
+ vm.runInContext(script,context);
+ const run=code=>vm.runInContext(code,context),saved=JSON.parse(JSON.stringify(fixture));
+ const choose='Choose Comment or Change request first.',empty='Write a comment or request first.';
+ saved.approved=false;
+ saved.comments=[{id:'failed',revision:saved.revision,digest:saved.digest,
+   target:{kind:'component',id:'current',diagram_id:'architecture',layout_version:saved.layouts.architecture.version},
+   request_type:'comment',comment:'Why?',status:'not_answered',resolved:false}];
+ const posts=[];
+ context.requestState=saved;context.confirm=()=>true;
+ context.fetch=async(url,opt)=>{
+  if(url!=='/api/review')return {ok:true,json:async()=>({})};
+  const body=JSON.parse(opt.body);posts.push(body);
+  return {ok:true,json:async()=>saved};
+ };
+ run("state=requestState;draw();openElement('component','edited')");
+ const none=label=>{
+  assert.equal(get('submit-hint').hidden,true,label);
+  assert.equal(get('submit-hint').textContent,'',label);
+  assert.equal(get('form-error').hidden,true,label);
+  assert.notEqual(get('message').textContent,choose,label);
+ };
+ none('fresh form');
+ // 1. No type, 5001 characters, Submit: the length warning. Deleting one
+ // character clears every message and the missing-type hint never appears.
+ get('request-type').value='';get('request-text').value='x'.repeat(5001);get('request-text').oninput();
+ none('typing over the limit shows only the count');
+ assert.equal(get('request-count').textContent,'5001 / 5000 characters');
+ await get('submit').onclick();
+ assert.equal(get('submit-hint').textContent,'Too long by 1 characters: the limit is 5000. Shorten it to submit.');
+ assert.equal(get('submit-hint').hidden,false);
+ get('request-text').value='x'.repeat(5000);get('request-text').oninput();
+ none('sequence 1 after deleting one character');
+ assert.equal(get('request-count').textContent,'5000 / 5000 characters');
+ run('draw();showResults()');
+ none('sequence 1 after a redraw');
+ // 2. Comment, empty text, Submit: the empty-text message. Clearing the type
+ // clears every message and the missing-type hint never appears.
+ get('request-type').value='comment';get('request-type').onchange();
+ get('request-text').value='';get('request-text').oninput();
+ await get('submit').onclick();
+ assert.equal(get('submit-hint').textContent,empty);
+ assert.equal(get('submit-hint').hidden,false);
+ get('request-type').value='';get('request-type').onchange();
+ none('sequence 2 after clearing the type');
+ get('request-text').value='t';get('request-text').oninput();
+ none('sequence 2 after typing');
+ run('draw();showResults()');
+ none('sequence 2 after a redraw');
+ // 3. Retry with no type: it clears messages and produces none.
+ run("closeEditor();openElement('component','current')");
+ assert.equal(get('retry').hidden,false);
+ get('request-type').value='';get('request-text').value='';get('request-text').oninput();
+ await get('submit').onclick();
+ assert.equal(get('submit-hint').textContent,choose);
+ await get('retry').onclick();
+ none('sequence 3 after Retry');
+ assert.deepEqual(posts.map(p=>p.action),['retry']);
+ // Retry with edited text over the limit and no type: nothing is sent and no
+ // message appears, then or after the next keystroke.
+ run("closeEditor();openElement('component','current')");
+ get('message').textContent='';
+ get('request-type').value='';get('request-text').value='y'.repeat(5001);get('request-text').oninput();
+ await get('retry').onclick();
+ none('Retry over the limit');
+ assert.doesNotMatch(get('message').textContent,/Too long|Write a comment/);
+ assert.deepEqual(posts.map(p=>p.action),['retry']);
+ get('request-text').value='y'.repeat(5000);get('request-text').oninput();
+ none('typing after Retry over the limit');
+ // An actual Submit without a type still names it.
+ get('request-type').value='';get('request-text').value='Something';get('request-text').oninput();
+ await get('submit').onclick();
+ assert.equal(get('submit-hint').textContent,choose);
+ assert.equal(run('typeof submitMissing'),'undefined');
 }
 async function checkClarificationRevision(){
  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
@@ -769,6 +914,10 @@ async function checkRequestScope(){
  assert.equal(get('result').textContent,'');
  assert.match(get('request-about').textContent,/^Request about: /);
  assert.equal(get('withdraw').hidden,true);
+ // Nothing is named missing before Submit is pressed (issue #559).
+ assert.equal(get('submit-hint').hidden,true);
+ assert.equal(get('submit-hint').textContent,'');
+ assert.equal(get('request-count').textContent,'0 / 5000 characters');
  assert.match(get('other-requests').textContent,/1 open request on another part/);
  assert.equal(get('other-requests').hidden,false);
  // A fresh request on B is a new request, not an answer to A.
@@ -778,6 +927,8 @@ async function checkRequestScope(){
  assert.equal(posts[0].followup_to,undefined);
  assert.equal(posts[0].target.id,b);
  assert.match(get('message').textContent,/Marshal answered/);
+ // After an answer the empty form names nothing missing either.
+ assert.equal(get('submit-hint').hidden,true);
  // The reply notice stays until the reply is opened, then it is removed.
  run(`closeEditor()`);
  assert.match(get('message').textContent,/Marshal answered/);
@@ -799,8 +950,66 @@ async function checkRequestScope(){
  assert.equal(get('submit').textContent,'Submit to Marshal');
  // R4/R5: an unchosen type is reported inside the panel, never silently.
  get('request-text').value='Something';
+ // Typing alone names nothing missing; only Submit without a type does.
+ get('request-text').oninput();
+ assert.equal(get('submit-hint').hidden,true);
+ const unsent=posts.length;
  await get('submit').onclick();
- assert.equal(get('form-error').textContent,'Choose Comment or Change request first.');
- assert.equal(get('form-error').hidden,false);
+ assert.equal(posts.length,unsent);
+ assert.equal(get('submit-hint').textContent,'Choose Comment or Change request first.');
+ assert.equal(get('submit-hint').hidden,false);
+ // Shown once, next to Submit: not repeated as a form error or a status line.
+ assert.equal(get('form-error').hidden,true);
+ assert.notEqual(get('message').textContent,'Choose Comment or Change request first.');
+ // Choosing either type removes it at once, before any typing or Submit.
+ for(const type of ['comment','change']){
+  get('request-type').value='';
+  await get('submit').onclick();
+  assert.equal(get('submit-hint').hidden,false);
+  get('request-type').value=type;get('request-type').onchange();
+  assert.equal(get('submit-hint').hidden,true,type);
+  assert.equal(get('submit-hint').textContent,'',type);
+  assert.equal(get('request-text').value,'Something',type);
+ }
+ get('request-type').value='';get('request-type').onchange();
+ // The owner's reproduction: Comment chosen, Submit with empty text, then the
+ // type cleared. The missing-type hint stays hidden, since Submit was never
+ // pressed without a type; clearing, typing and redrawing never raise it.
+ get('request-type').value='comment';get('request-type').onchange();
+ get('request-text').value='';get('request-text').oninput();
+ const sentBefore=posts.length;
+ await get('submit').onclick();
+ assert.equal(posts.length,sentBefore);
+ assert.equal(get('submit-hint').textContent,'Write a comment or request first.');
+ get('request-type').value='';get('request-type').onchange();
+ assert.notEqual(get('submit-hint').textContent,'Choose Comment or Change request first.');
+ get('request-text').value='typed';get('request-text').oninput();
+ assert.equal(get('submit-hint').hidden,true);
+ run('draw()');run("renderSubmitHint(false)");
+ assert.equal(get('submit-hint').hidden,true);
+ // An actual Submit without a type shows it.
+ await get('submit').onclick();
+ assert.equal(get('submit-hint').textContent,'Choose Comment or Change request first.');
+ assert.equal(get('submit-hint').hidden,false);
+ get('request-type').value='change';get('request-type').onchange();
+ assert.equal(get('submit-hint').hidden,true);
+ get('request-type').value='';get('request-type').onchange();
+ assert.equal(get('submit-hint').hidden,true);
+ get('request-text').value='';get('request-text').oninput();
+ // A text over the limit is counted live; Submit names it with the amount
+ // and never sends it.
+ get('request-type').value='comment';get('request-text').value='x'.repeat(5013);
+ get('request-text').oninput();
+ assert.equal(get('request-count').textContent,'5013 / 5000 characters');
+ assert.match(get('request-count').className,/over/);
+ assert.equal(get('submit-hint').hidden,true);
+ const before=posts.length;
+ await get('submit').onclick();
+ assert.equal(posts.length,before);
+ assert.equal(get('submit-hint').textContent,'Too long by 13 characters: the limit is 5000. Shorten it to submit.');
+ // Characters are counted as the server counts them (code points).
+ get('request-text').value='😀'.repeat(5000);
+ get('request-text').oninput();
+ assert.equal(get('request-count').textContent,'5000 / 5000 characters');
 }
-checkRoomy(false).then(()=>checkRoomy(true)).then(checkRequestControls).then(checkClarificationRevision).then(checkRequestScope).catch(e=>{console.error(e);process.exit(1);});
+checkRoomy(false).then(()=>checkRoomy(true)).then(checkRequestControls).then(checkRetryWithoutSubmitHint).then(checkSubmitMessagesOneShot).then(checkClarificationRevision).then(checkRequestScope).catch(e=>{console.error(e);process.exit(1);});

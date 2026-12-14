@@ -128,6 +128,10 @@ func TestArchStatusLineStates(t *testing.T) {
 		{"read failed", archSnapshot{Err: "boom"}, "Architecture · could not be read right now", false},
 		{"no review", draft(app.ArchitectureStatus{}), "Architecture · not drafted yet", false},
 		{"accepted", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Accepted: true}), "Architecture · rev 3 · accepted · [o] open", true},
+		// Issue #559: a comment on the accepted architecture keeps it accepted
+		// and is counted until the Marshal answers it.
+		{"accepted, answering", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Accepted: true, Answering: true, Requests: 1}), "Architecture · rev 3 · accepted · the Marshal is answering your request · [o] open", true},
+		{"accepted, one open", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Accepted: true, Open: 1, Requests: 1}), "Architecture · rev 3 · accepted · 1 open request · [o] open", true},
 		{"answering", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Answering: true}), "Architecture · rev 3 · the Marshal is answering your request · [o] open", true},
 		{"one open", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Open: 1}), "Architecture · rev 3 · waiting for you · 1 open request · [o] open", true},
 		{"two open", draft(app.ArchitectureStatus{Exists: true, Revision: 3, Open: 2}), "Architecture · rev 3 · waiting for you · 2 open requests · [o] open", true},

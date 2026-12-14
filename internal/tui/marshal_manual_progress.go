@@ -245,7 +245,9 @@ func (w *Workspace) beginManualStage(ctx context.Context, stage string, resume f
 		cancel()
 		busy := "a Manual step"
 		if cur := w.manualStage.Load(); cur != nil {
-			busy = manualStageWork(cur.stage)
+			// The stage really runs in this process: say for how long, so
+			// "wait" is never given for something that is not running.
+			busy = manualStageWork(cur.stage) + " (running for " + structureDraftClock(time.Since(cur.since)) + ")"
 		}
 		next := "Use Stop on the Board or wait for it to finish."
 		switch sourceOfContext(ctx) {

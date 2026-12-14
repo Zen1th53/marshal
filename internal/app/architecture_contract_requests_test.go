@@ -70,6 +70,95 @@ func TestContractFeedbackForwardsTheExactSelection(t *testing.T) {
 	}
 }
 
+// A request on a contract-built page names the selected parts and
+// connections as the page shows them, so the Manual chat line carries them
+// instead of "the selected part" (issue #559).
+func TestContractFeedbackForwardsTheSelectedNames(t *testing.T) {
+	seed := contractSeedForTest(t, 1, "d1", "Checkout")
+	for _, kind := range []string{"comment", "change"} {
+		raw, err := json.Marshal(map[string]any{
+			"request_id": "req-" + kind, "request_type": kind, "request": "Orders must also refund", "revision": json.Number("1"),
+			"architecture": json.RawMessage(seed.Architecture),
+			"selection": map[string]any{"anchor": map[string]any{"kind": "area", "id": "area-1"},
+				"components":  []any{map[string]any{"id": "api"}, map[string]any{"id": "orders"}},
+				"connections": []any{map[string]any{"id": "api--orders"}, map[string]any{"id": "orders--db", "label": "writes rows"}}},
+			"display": map[string]any{
+				"components":  map[string]any{"api": map[string]any{"name": "Public API"}, "orders": map[string]any{"name": "Order service"}},
+				"connections": map[string]any{"api--orders": map[string]any{"label": "places orders"}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got ArchitectureRequest
+		forward := func(_ context.Context, req ArchitectureRequest) (ArchitectureAnswer, error) {
+			got = req
+			return ArchitectureAnswer{Status: "answered", Reply: "Noted.", Provider: "claude", Session: "s"}, nil
+		}
+		if _, err := contractFeedback(forward, func(context.Context) (*contractReviewSeed, error) { return seed, nil })(context.Background(), raw); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"Public API", "Order service", "places orders", "writes rows"}
+		if strings.Join(got.About, "|") != strings.Join(want, "|") || got.Drafted() {
+			t.Fatalf("%s: about = %q", kind, got.About)
+		}
+	}
+}
+
+// The page sends display as the UI overlay itself (architecturereview's
+// displayFor): arrays of entries with ids. A real contract page's overlay and
+// a translated one both name the selection as the page shows it.
+func TestContractFeedbackNamesFromTheRealPageOverlay(t *testing.T) {
+	seed := contractSeedForTest(t, 1, "d1", "Checkout")
+	var graph struct {
+		Components  []map[string]any `json:"components"`
+		Connections []map[string]any `json:"connections"`
+	}
+	var ui struct {
+		Components  []map[string]any `json:"components"`
+		Connections []map[string]any `json:"connections"`
+	}
+	if err := json.Unmarshal(seed.Architecture, &graph); err != nil || len(graph.Connections) == 0 {
+		t.Fatalf("seed architecture: %v %s", err, seed.Architecture)
+	}
+	if err := json.Unmarshal(seed.UI, &ui); err != nil || len(ui.Connections) == 0 {
+		t.Fatalf("seed ui: %v %s", err, seed.UI)
+	}
+	connectionLabel, _ := ui.Connections[0]["label"].(string)
+	envelopeWith := func(display map[string]any) json.RawMessage {
+		raw, err := json.Marshal(map[string]any{
+			"request_id": "req-ui", "request_type": "comment", "request": "Why?", "revision": json.Number("1"),
+			"architecture": json.RawMessage(seed.Architecture),
+			"selection":    map[string]any{"anchor": map[string]any{"kind": "area"}, "components": graph.Components, "connections": graph.Connections[:1]},
+			"display":      display,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	var got ArchitectureRequest
+	forward := func(_ context.Context, req ArchitectureRequest) (ArchitectureAnswer, error) {
+		got = req
+		return ArchitectureAnswer{Status: "answered", Reply: "Noted."}, nil
+	}
+	pending := func(context.Context) (*contractReviewSeed, error) { return seed, nil }
+	if _, err := contractFeedback(forward, pending)(context.Background(), envelopeWith(map[string]any{"language": "en", "components": ui.Components, "connections": ui.Connections})); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"api", "orders", connectionLabel}; strings.Join(got.About, "|") != strings.Join(want, "|") || connectionLabel == "" {
+		t.Fatalf("about = %q, want %q", got.About, want)
+	}
+	translated := []any{map[string]any{"id": "api", "name": "Öffentliche API"}, map[string]any{"id": "orders", "name": "Bestellungen"}}
+	edges := []any{map[string]any{"id": graph.Connections[0]["id"], "label": "nimmt Bestellungen an"}}
+	if _, err := contractFeedback(forward, pending)(context.Background(), envelopeWith(map[string]any{"language": "de", "components": translated, "connections": edges})); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Öffentliche API|Bestellungen|nimmt Bestellungen an"; strings.Join(got.About, "|") != want {
+		t.Fatalf("translated about = %q", got.About)
+	}
+}
+
 func TestContractFeedbackDrawsTheRevisedContractForAChange(t *testing.T) {
 	seed := contractSeedForTest(t, 1, "d1", "Checkout")
 	revised := contractSeedForTest(t, 2, "d2", "Checkout and refunds")
