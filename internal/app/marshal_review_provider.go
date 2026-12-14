@@ -18,11 +18,8 @@ func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, ro
 	if role == "cross-review" {
 		label = "independent reviewer"
 	}
-	selectModel := func(ctx context.Context, settings marshal.Settings, provider string) (string, error) {
-		cli := s.knowledgeRoleCLI(provider, s.Repository)
-		return s.selectRoleModel(ctx, settings, label, provider, cli.ownerTurnModel(ctx), "", nil)
-	}
-	return s.runtime.routeHandInReview(ctx, s, preferOther, label, task, handin, selectModel, func(provider, modelID string) (marshal.Review, error) {
+	selection := roleSelection{service: s, role: label}
+	return s.runtime.routeHandInReview(ctx, s, preferOther, label, task, handin, &selection, func(provider, modelID string) (marshal.Review, error) {
 		cli := s.knowledgeRoleCLI(provider, s.Repository)
 		cli.roleModel = modelID
 		s.warnRoleModel(label, provider, cli.ownerTurnModel(ctx))

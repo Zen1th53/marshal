@@ -3,11 +3,14 @@
 package store
 
 import (
+	"bytes"
+	"compress/zlib"
 	"context"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"reflect"
 	"regexp"
 	"sort"
@@ -43,6 +46,19 @@ type ProjectArchitectureObservation struct {
 	// reviewed source (the file exists at SourceHead and holds the cited
 	// lines). A citation outside this set is never evidence.
 	ResolvedCites []string `json:",omitempty"`
+	// GroupDigests bind the independently captured reviews in diff order.
+	GroupDigests []string `json:",omitempty"`
+	// On overflow the full audit data is stored in numbered companion events.
+	Archive *architectureAuditArchive `json:"archive,omitempty"`
+}
+type architectureAuditArchive struct {
+	Digest             string         `json:"digest"`
+	AssessmentsOmitted int            `json:"assessments_omitted,omitempty"`
+	OmittedStatuses    map[string]int `json:"omitted_statuses,omitempty"`
+	OlderOmitted       int            `json:"older_omitted"`
+	GroupsOmitted      int            `json:"groups_omitted,omitempty"`
+	CitesOmitted       int            `json:"cites_omitted,omitempty"`
+	RefsOmitted        int            `json:"refs_omitted,omitempty"`
 }
 type ProjectArchitectureReviewInput struct {
 	Binding                                         verification.Binding
@@ -62,6 +78,299 @@ type projectArchitectureEvidenceRecord struct {
 	Observation                 ProjectArchitectureObservation      `json:"observation"`
 	Audience                    ProjectContextAudience              `json:"audience"`
 	Authority                   *ProjectContextAuthorityObservation `json:"authority"`
+}
+
+// Large, repetitive lists of obligation IDs and citations can overflow the
+// audit record even after a successful review. Only change their storage
+// encoding. Digests and completion replay use the original typed values.
+const maxDecodedArchitectureValue = 8 << 20
+
+func architectureStorageValue(v any) (any, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxDecodedArchitectureValue {
+		// Too large to unpack safely. Keep the original for the audit pages
+		// and let the event byte limit force a smaller inline record.
+		return json.RawMessage(raw), nil
+	}
+	var buf bytes.Buffer
+	w := zlib.NewWriter(&buf)
+	if _, err = w.Write(raw); err != nil {
+		return nil, err
+	}
+	if err = w.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func encodeArchitectureAudit(data map[string]any, input ProjectArchitectureReviewInput, obs ProjectArchitectureObservation, packed bool) ([]byte, string, error) {
+	var digest string
+	if _, receipt := data["input"]; receipt {
+		digest = projectcontext.Digest("marshal.project.architecture.observation.v1", struct {
+			Input       string
+			Observation ProjectArchitectureObservation
+		}{input.Digest, obs})
+		data["compatibility_evidence_digest"] = digest
+	}
+	data["observation"] = obs
+	if packed {
+		value, err := architectureStorageValue(obs)
+		if err != nil {
+			return nil, "", err
+		}
+		data["observation"] = value
+	}
+	raw, err := json.Marshal(data)
+	return raw, digest, err
+}
+
+// appendArchitectureAudit runs only after full coverage and outcome validation.
+// The archive binds the complete validated event to the receipt in the same
+// transaction. Only the inline view can omit assessments, never the review.
+func (s *Store) appendArchitectureAudit(ctx context.Context, tx *sql.Tx, event model.Event, input ProjectArchitectureReviewInput, obs ProjectArchitectureObservation) (string, error) {
+	data := event.Data
+	_, receipt := data["input"]
+	raw, digest, err := encodeArchitectureAudit(data, input, obs, !receipt)
+	if err != nil {
+		return "", err
+	}
+	if receipt && len(raw) > projectcontext.MaximumPacketBytes {
+		data["input"], err = architectureStorageValue(input)
+		if err != nil {
+			return "", err
+		}
+		raw, digest, err = encodeArchitectureAudit(data, input, obs, true)
+		if err != nil {
+			return "", err
+		}
+	}
+	if len(raw) <= projectcontext.MaximumPacketBytes {
+		return digest, s.AppendEvent(ctx, tx, event)
+	}
+
+	obs.Archive = &architectureAuditArchive{Digest: projectcontext.Digest("marshal.architecture.audit.v1", json.RawMessage(raw))}
+	// Leave space for base64 expansion and the event metadata.
+	const pageBytes = projectcontext.MaximumPacketBytes / 2
+	for offset := 0; offset < len(raw); offset += pageBytes {
+		page := model.Event{ID: fmt.Sprintf("%s-page-%d", event.ID, offset/pageBytes), ProjectID: event.ProjectID, Timestamp: event.Timestamp, Type: "PROJECT_ARCHITECTURE_AUDIT_PAGE", Data: map[string]any{
+			"digest": obs.Archive.Digest, "offset": offset, "total": len(raw), "data": raw[offset:min(offset+pageBytes, len(raw))],
+		}}
+		if err := s.AppendEvent(ctx, tx, page); err != nil {
+			return "", err
+		}
+	}
+	const inlineAssessments = 1024
+	if len(obs.Assessments) > inlineAssessments {
+		return s.appendArchitectureSummary(ctx, tx, event, input, obs, inlineAssessments)
+	}
+	original := obs.Assessments
+	obs.Assessments = append([]ProjectArchitectureAssessment(nil), original...)
+	offered := map[string]bool{"result:" + obs.Invocation.SourceHead: true}
+	workspace := false
+	for _, ref := range input.EvidenceRefs {
+		offered[ref] = true
+		workspace = workspace || strings.HasPrefix(ref, "workspace:")
+	}
+	for _, ref := range obs.ResolvedCites {
+		if workspace && architectureFileLine.MatchString(ref) {
+			offered[ref] = true
+		}
+	}
+	// Move the oldest details first, measuring the encoded event each time.
+	for divisor := 2; ; divisor *= 2 {
+		changed := false
+		cut := len(original) - len(original)/divisor
+		for i := obs.Archive.OlderOmitted; i < cut; i++ {
+			a := &obs.Assessments[i]
+			a.Reason = fmt.Sprintf("See audit %s assessment %d", obs.Archive.Digest, i)
+			for _, ref := range a.EvidenceRefs {
+				if offered[ref] {
+					a.EvidenceRefs = []string{ref}
+					break
+				}
+			}
+			changed = true
+		}
+		obs.Archive.OlderOmitted = cut
+		// Retain cited records regardless of age. The archive also binds the
+		// original input digest if unused evidence references need paging.
+		used := map[string]bool{}
+		for _, a := range obs.Assessments {
+			for _, ref := range a.EvidenceRefs {
+				used[ref] = true
+			}
+		}
+		trim := func(list []string, omitted *int, preserveCites bool) []string {
+			var recent []string
+			drop := (len(list) + 1) / 2
+			for _, ref := range list {
+				if drop > 0 && !(preserveCites && (used[ref] || strings.HasPrefix(ref, "workspace:"))) {
+					drop--
+					*omitted++
+					changed = true
+					continue
+				}
+				recent = append(recent, ref)
+			}
+			return recent
+		}
+		obs.GroupDigests = trim(obs.GroupDigests, &obs.Archive.GroupsOmitted, false)
+		obs.ResolvedCites = trim(obs.ResolvedCites, &obs.Archive.CitesOmitted, true)
+		if receipt && !changed {
+			input.EvidenceRefs = trim(input.EvidenceRefs, &obs.Archive.RefsOmitted, true)
+			input.Digest = ""
+			input.Digest = projectcontext.Digest("marshal.project.architecture.input.v1", input)
+			obs.InputDigest = input.Digest
+			data["input"], err = architectureStorageValue(input)
+			if err != nil {
+				return "", err
+			}
+		}
+		raw, digest, err = encodeArchitectureAudit(data, input, obs, true)
+		if err != nil {
+			return "", err
+		}
+		if len(raw) <= projectcontext.MaximumPacketBytes {
+			if _, err := projectArchitectureOutcome(input, obs); err != nil {
+				return "", err
+			}
+			return digest, s.AppendEvent(ctx, tx, event)
+		}
+		if !changed {
+			return s.appendArchitectureSummary(ctx, tx, event, input, obs, len(original)-1)
+		}
+	}
+}
+
+// Keep the newest suffix and its matching obligations, even if the reviewer
+// returned assessments out of canonical order. The digest covers both the
+// archive reference and the status counts so a paged refusal stays a refusal.
+func (s *Store) appendArchitectureSummary(ctx context.Context, tx *sql.Tx, event model.Event, input ProjectArchitectureReviewInput, obs ProjectArchitectureObservation, limit int) (string, error) {
+	_, receipt := event.Data["input"]
+	expected, err := projectArchitectureOutcome(input, obs)
+	if err != nil {
+		return "", err
+	}
+	all := obs.Assessments
+	refs, cites := input.EvidenceRefs, obs.ResolvedCites
+	base := *obs.Archive
+	encode := func(keep int) (int, string, error) {
+		cut := len(all) - keep
+		archive := base
+		archive.AssessmentsOmitted = cut
+		archive.OmittedStatuses = make(map[string]int)
+		for _, a := range all[:cut] {
+			archive.OmittedStatuses[a.Status]++
+		}
+		obs.Archive = &archive
+		obs.Assessments = all[cut:]
+		input.Obligations = make([]string, 0, keep)
+		used := map[string]bool{}
+		for _, a := range obs.Assessments {
+			input.Obligations = append(input.Obligations, a.ObligationID)
+			for _, ref := range a.EvidenceRefs {
+				used[ref] = true
+			}
+		}
+		sort.Strings(input.Obligations)
+		filter := func(list []string, omitted *int) []string {
+			var out []string
+			for _, ref := range list {
+				if used[ref] || strings.HasPrefix(ref, "workspace:") {
+					out = append(out, ref)
+				} else {
+					*omitted++
+				}
+			}
+			return out
+		}
+		obs.ResolvedCites = filter(cites, &archive.CitesOmitted)
+		if receipt {
+			input.EvidenceRefs = filter(refs, &archive.RefsOmitted)
+			input.Digest = ""
+			input.Digest = projectcontext.Digest("marshal.project.architecture.input.v1", input)
+			obs.InputDigest = input.Digest
+			value, err := architectureStorageValue(input)
+			if err != nil {
+				return 0, "", err
+			}
+			event.Data["input"] = value
+		}
+		raw, digest, err := encodeArchitectureAudit(event.Data, input, obs, true)
+		return len(raw), digest, err
+	}
+	lo, hi := 0, max(0, limit)
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		size, _, err := encode(mid)
+		if err != nil {
+			return "", err
+		}
+		if size > projectcontext.MaximumPacketBytes {
+			hi = mid - 1
+		} else {
+			lo = mid
+		}
+	}
+	size, digest, err := encode(lo)
+	if err != nil {
+		return "", err
+	}
+	if size > projectcontext.MaximumPacketBytes {
+		return "", fmt.Errorf("architecture audit metadata exceeds %d bytes", projectcontext.MaximumPacketBytes)
+	}
+	actual, err := projectArchitectureOutcome(input, obs)
+	if err != nil {
+		return "", err
+	}
+	if actual != expected {
+		return "", projectcontext.ErrInvalid
+	}
+	return digest, s.AppendEvent(ctx, tx, event)
+}
+
+func readArchitectureValue(data []byte, dst any) error {
+	if len(data) > 0 && data[0] == '"' {
+		var packed []byte
+		if err := json.Unmarshal(data, &packed); err != nil {
+			return err
+		}
+		r, err := zlib.NewReader(bytes.NewReader(packed))
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		// Bound expansion of untrusted stored data independently of the
+		// unchanged encoded event limit.
+		data, err = io.ReadAll(io.LimitReader(r, maxDecodedArchitectureValue+1))
+		if err != nil {
+			return err
+		}
+		if len(data) > maxDecodedArchitectureValue {
+			return projectcontext.ErrInvalid
+		}
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
+		return err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return projectcontext.ErrInvalid
+	}
+	return nil
+}
+
+func (v *ProjectArchitectureReviewInput) UnmarshalJSON(data []byte) error {
+	type plain ProjectArchitectureReviewInput
+	return readArchitectureValue(data, (*plain)(v))
+}
+func (v *ProjectArchitectureObservation) UnmarshalJSON(data []byte) error {
+	type plain ProjectArchitectureObservation
+	return readArchitectureValue(data, (*plain)(v))
 }
 
 func (s *Store) ReadProjectArchitectureReview(ctx context.Context, a ProjectContextAdmission, verificationID string, version int64, envelope verification.BundleEnvelope) (ProjectArchitectureReviewInput, error) {
@@ -87,6 +396,12 @@ func (s *Store) ReadProjectArchitectureReview(ctx context.Context, a ProjectCont
 // additionally spends its successful-turn token and holds its current owned
 // owner/Engine/root/child/source fence. There is deliberately no MCP endpoint.
 func (s *Store) CommitProjectArchitectureCompatibility(ctx context.Context, a ProjectContextAdmission, observation ProjectArchitectureObservation, envelope verification.BundleEnvelope) (projectcontext.Receipt, error) {
+	return s.CommitProjectArchitectureGroups(ctx, a, observation, envelope, nil)
+}
+
+// CommitProjectArchitectureGroups binds every additional verdict to the
+// selected observation in one transaction. No group can mint a partial pass.
+func (s *Store) CommitProjectArchitectureGroups(ctx context.Context, a ProjectContextAdmission, observation ProjectArchitectureObservation, envelope verification.BundleEnvelope, groups []ProjectArchitectureObservation) (projectcontext.Receipt, error) {
 	zero := projectcontext.Receipt{}
 	if a.ExpectedAuthority == nil || a.ExpectedAuthority.Request.Purpose != ProjectContextAuthorityCompletion || observation.ID == "" || observation.Invocation.ID == "" || observation.Invocation.ContextReceiptID == "" {
 		return zero, projectcontext.ErrInvalid
@@ -145,14 +460,47 @@ func (s *Store) CommitProjectArchitectureCompatibility(ctx context.Context, a Pr
 	if err != nil {
 		return zero, err
 	}
-	body, err := json.Marshal(observation)
-	if err != nil || len(body) > projectcontext.MaximumPacketBytes {
-		return zero, projectcontext.ErrBudget
+	if len(observation.GroupDigests) != 0 || observation.Archive != nil {
+		return zero, projectcontext.ErrInvalid
 	}
-	digest := projectcontext.Digest("marshal.project.architecture.observation.v1", struct {
-		Input       string
-		Observation ProjectArchitectureObservation
-	}{input.Digest, observation})
+	for _, g := range groups {
+		other := g.Invocation
+		if g.Archive != nil || g.VerificationID != observation.VerificationID || g.VerificationVersion != observation.VerificationVersion || other.SourceHead != inv.SourceHead || other.WorkspaceTree != inv.WorkspaceTree || other.Provider != inv.Provider || other.PriorSessionID != "" || other.BinaryDigest != inv.BinaryDigest {
+			return zero, projectcontext.ErrInvalid
+		}
+		groupReceipt, err := readProjectContextReceiptTx(ctx, tx, other.ContextReceiptID)
+		if err != nil {
+			return zero, err
+		}
+		if groupReceipt.Binding != parent.Binding || groupReceipt.Stage != "review" || groupReceipt.Outcome != "QUALIFIED" || other.StartedAt.Before(groupReceipt.CheckedAt) || other.FinishedAt.Before(other.StartedAt) || other.FinishedAt.After(a.Now) || groupReceipt.ValidUntil != nil && !a.Now.Before(*groupReceipt.ValidUntil) {
+			return zero, projectcontext.ErrReviewPending
+		}
+		status, err := projectArchitectureOutcome(input, g)
+		if err != nil {
+			return zero, err
+		}
+		if outcome == "COMPATIBLE" && status != "COMPATIBLE" {
+			return zero, projectcontext.ErrReviewPending
+		}
+		d := projectcontext.Digest("marshal.architecture.group.v1", g)
+		observation.GroupDigests = append(observation.GroupDigests, d)
+		if g.ID == observation.ID {
+			continue
+		}
+		event := model.Event{ID: "architecture-group-" + g.ID, ProjectID: a.Binding.Project.StorageID, Type: "PROJECT_ARCHITECTURE_GROUP_RECORDED", Timestamp: a.Now, Data: map[string]any{"receipt_id": observation.ID, "digest": d}}
+		if _, err = s.appendArchitectureAudit(ctx, tx, event, input, g); err != nil {
+			return zero, err
+		}
+		if err = s.AppendEvent(ctx, tx, model.Event{ID: projectArchitectureSessionKey(other), ProjectID: a.Binding.Project.StorageID, Type: "PROJECT_ARCHITECTURE_SESSION_BOUND", Timestamp: a.Now, Data: map[string]any{"receipt_id": observation.ID, "invocation_id": other.ID, "provider": other.Provider, "session_id": other.SessionID}}); err != nil {
+			return zero, err
+		}
+	}
+	input.Packet.Text = "" // Never persist a second copy of memory bodies/prompt.
+	event := model.Event{ID: "architecture-receipt-" + observation.ID, ProjectID: a.Binding.Project.StorageID, Type: "PROJECT_ARCHITECTURE_COMPATIBILITY_RECORDED", Timestamp: a.Now, Data: map[string]any{"receipt_id": observation.ID, "input": input, "audience": a.Audience, "authority": a.ExpectedAuthority}}
+	digest, err := s.appendArchitectureAudit(ctx, tx, event, input, observation)
+	if err != nil {
+		return zero, err
+	}
 	receipt := parent
 	receipt.ID, receipt.Stage, receipt.ParentReceiptID = observation.ID, "architecture_compatibility", parent.ID
 	receipt.Outcome, receipt.ReasonCode, receipt.CompatibilityEvidenceDigest = outcome, "CANONICAL_INDEPENDENT_ARCHITECTURE_OBSERVATION", digest
@@ -170,19 +518,6 @@ func (s *Store) CommitProjectArchitectureCompatibility(ctx context.Context, a Pr
 		expiry = receipt.ValidUntil.UTC().Format(time.RFC3339Nano)
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO extreme_project_context_receipts(receipt_id,project_id,contract_id,contract_revision,stage,parent_receipt_id,manifest_digest,packet_digest,binding_json,receipt_json,outcome,required_count,included_count,rendered_bytes,created_at,valid_until) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, receipt.ID, receipt.Binding.Project.CanonicalID, receipt.CurrentContract.ID, receipt.CurrentContract.Revision, receipt.Stage, parent.ID, receipt.Binding.ManifestDigest, receipt.PacketDigest, string(bound), string(raw), receipt.Outcome, receipt.RequiredCount, receipt.IncludedCount, receipt.RenderedBytes, receipt.CheckedAt.Format(time.RFC3339Nano), expiry); err != nil {
-		return zero, err
-	}
-	persistedInput := input
-	persistedInput.Packet.Text = "" // Never persist a second copy of memory bodies/prompt.
-	record := projectArchitectureEvidenceRecord{ReceiptID: receipt.ID, Input: persistedInput, CompatibilityEvidenceDigest: digest, Observation: observation, Audience: a.Audience, Authority: a.ExpectedAuthority}
-	recordBody, err := json.Marshal(record)
-	if err != nil || len(recordBody) > projectcontext.MaximumPacketBytes {
-		return zero, projectcontext.ErrBudget
-	}
-	// Preserve int64 revisions exactly; converting through map[string]any JSON
-	// would round versions greater than 2^53 through a float64.
-	recordData := map[string]any{"receipt_id": record.ReceiptID, "input": record.Input, "compatibility_evidence_digest": record.CompatibilityEvidenceDigest, "observation": record.Observation, "audience": record.Audience, "authority": record.Authority}
-	if err = s.AppendEvent(ctx, tx, model.Event{ID: "architecture-receipt-" + receipt.ID, ProjectID: a.Binding.Project.StorageID, Type: "PROJECT_ARCHITECTURE_COMPATIBILITY_RECORDED", Timestamp: a.Now, Data: recordData}); err != nil {
 		return zero, err
 	}
 	if err = s.AppendEvent(ctx, tx, model.Event{ID: "architecture-invocation-" + inv.ID, ProjectID: a.Binding.Project.StorageID, Type: "PROJECT_ARCHITECTURE_INVOCATION_BOUND", Timestamp: a.Now, Data: map[string]any{"receipt_id": receipt.ID, "invocation_id": inv.ID}}); err != nil {
@@ -321,9 +656,6 @@ func readProjectArchitectureReviewTx(ctx context.Context, tx *sql.Tx, a ProjectC
 		input.Obligations = append(input.Obligations, "task:"+task.ID)
 	}
 	sort.Strings(input.Obligations)
-	if len(input.Obligations) > 1024 {
-		return zero, projectcontext.ErrBudget
-	}
 	input.EvidenceRefs = []string{"workspace:" + b.Tree, "bundle:" + envelope.Bundle.ManifestDigest, fmt.Sprintf("verification:%s:%d", session.ID, session.Version)}
 	for _, e := range session.Evidence {
 		input.EvidenceRefs = append(input.EvidenceRefs, "evidence:"+e.ID)
@@ -341,6 +673,12 @@ func readProjectArchitectureReviewTx(ctx context.Context, tx *sql.Tx, a ProjectC
 // architectureFileLine matches a reviewer's citation of a file line or line
 // range in the reviewed workspace, such as calc.py:2 or pkg/x.go:10-14.
 var architectureFileLine = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+:[0-9]+(-[0-9]+)?$`)
+
+// ProjectArchitectureOutcome checks each group with the same obligations and
+// evidence rules as the transactional writer. It grants no receipt.
+func ProjectArchitectureOutcome(input ProjectArchitectureReviewInput, observation ProjectArchitectureObservation) (string, error) {
+	return projectArchitectureOutcome(input, observation)
+}
 
 func projectArchitectureOutcome(input ProjectArchitectureReviewInput, observation ProjectArchitectureObservation) (string, error) {
 	if len(observation.Assessments) != len(input.Obligations) {
@@ -368,6 +706,36 @@ func projectArchitectureOutcome(input ProjectArchitectureReviewInput, observatio
 	}
 	seen := map[string]bool{}
 	outcome := "COMPATIBLE"
+	applyStatus := func(status string) error {
+		switch status {
+		case "PASS":
+		case "FAIL":
+			outcome = "INCOMPATIBLE"
+		case "UNKNOWN":
+			if outcome != "INCOMPATIBLE" {
+				outcome = "UNKNOWN"
+			}
+		case "N/A":
+			if outcome == "COMPATIBLE" {
+				outcome = "NOT_APPLICABLE"
+			}
+		default:
+			return projectcontext.ErrInvalid
+		}
+		return nil
+	}
+	if archive := observation.Archive; archive != nil {
+		remaining := archive.AssessmentsOmitted
+		for status, count := range archive.OmittedStatuses {
+			if count <= 0 || count > remaining || applyStatus(status) != nil {
+				return "", projectcontext.ErrInvalid
+			}
+			remaining -= count
+		}
+		if remaining != 0 || !projectCompletionEvidenceDigest(archive.Digest) {
+			return "", projectcontext.ErrInvalid
+		}
+	}
 	for _, assessment := range observation.Assessments {
 		if !obligations[assessment.ObligationID] || seen[assessment.ObligationID] || strings.TrimSpace(assessment.Reason) == "" || len(assessment.Reason) > 2048 || !utf8.ValidString(assessment.Reason) || strings.ContainsRune(assessment.Reason, 0) || len(assessment.EvidenceRefs) > 64 {
 			return "", projectcontext.Changed("project_context_architecture_extreme.go:345")
@@ -392,20 +760,8 @@ func projectArchitectureOutcome(input ProjectArchitectureReviewInput, observatio
 		if !concrete {
 			return "", projectcontext.Changed("project_context_architecture_extreme.go: no offered evidence for " + assessment.ObligationID)
 		}
-		switch assessment.Status {
-		case "PASS":
-		case "FAIL":
-			outcome = "INCOMPATIBLE"
-		case "UNKNOWN":
-			if outcome != "INCOMPATIBLE" {
-				outcome = "UNKNOWN"
-			}
-		case "N/A":
-			if outcome == "COMPATIBLE" {
-				outcome = "NOT_APPLICABLE"
-			}
-		default:
-			return "", projectcontext.ErrInvalid
+		if err := applyStatus(assessment.Status); err != nil {
+			return "", err
 		}
 	}
 	if outcome == "COMPATIBLE" && (projectArchitectureUnknownIdentity(observation.Invocation.ObservedModel) || projectArchitectureUnknownIdentity(observation.Invocation.SessionID)) {

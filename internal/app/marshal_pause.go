@@ -56,16 +56,16 @@ func (s *MarshalService) pauseVerificationFailure(ctx context.Context, runID str
 	} else if reason, next, code, ok := s.verificationVerdictStop(ctx, cause); ok {
 		pause.Reason, pause.Resolutions, pause.Detail, pause.Code = reason, []string{next}, machine, code
 		var verdict *architectureNotAcceptedError
-		if errors.As(cause, &verdict) && verdict.hasNA() {
-			pause.ArchitectureNAReview = verdict.ReceiptID
+		if errors.As(cause, &verdict) {
+			verdict.bindPause(&pause)
 		}
 		data["summary"] = pause.Reason
 	} else if reason, next, ok := plainContextVerificationStop(cause); ok {
 		pause.Reason, pause.Resolutions, pause.Detail = reason, []string{next}, machine
 		data["summary"] = pause.Reason
 	}
-	data["resolutions"] = pause.Resolutions
 	pauseMarshal(&run, pause)
+	data["resolutions"] = run.Pause.Resolutions
 	if err := s.save(ctx, runID, run, rev); err != nil {
 		return errors.Join(cause, err)
 	}
@@ -128,6 +128,14 @@ func pauseMarshal(run *marshal.Run, p marshal.Pause) {
 	if isExtremeBuild && deferPauseDuringSafetyDecision(run, p) {
 		return
 	}
+	if len(p.RefusedPoints) > 0 && p.Code == marshal.CodeVerificationFailed {
+		next := "In chat, say “" + marshal.FinalFixOrder + "” to add a Final check fix task to this run. The planner can use /marshal amend " + marshal.FinalFixOrder
+		if run.FinalFixExhausted() {
+			next = "Deliver anyway / Stop"
+		}
+		p.Resolutions = []string{next}
+	}
+	run.OwnerDeliveryException = ""
 	run.State = marshal.AwaitingUser
 	p.Resolutions = p.DisplayResolutions()
 	run.Pause = &p

@@ -84,8 +84,15 @@ func (w *Workspace) runningManualReviews(p *MarshalPanel) (map[string]bool, int)
 	running := map[string]bool{}
 	count := 0
 	now := boardNow()
+	reviewDone := func(taskID string) bool {
+		if p.run.Pause != nil && p.run.Pause.Code == marshal.CodePlanCheckFix && p.run.Pause.TaskID == taskID {
+			return true
+		}
+		task, ok := runTask(p.run, taskID)
+		return p.manualReviews[taskID] != "" && ok && !task.PlanCheckRecheck
+	}
 	for _, a := range w.manualAttempts(context.Background(), p.RunID) {
-		if a.Stage == "review" && w.manualAttemptRunning(a, now) {
+		if a.Stage == "review" && !reviewDone(a.TaskID) && w.manualAttemptRunning(a, now) {
 			running[a.TaskID] = true
 			count++
 		}
@@ -93,7 +100,7 @@ func (w *Workspace) runningManualReviews(p *MarshalPanel) (map[string]bool, int)
 	if w.store != nil && w.projectID != "" {
 		waiting, _ := w.store.WaitingBoardOrders(context.Background(), w.projectID, p.RunID, "")
 		for _, order := range waiting {
-			if order.Kind == "board/review" {
+			if order.Kind == "board/review" && !reviewDone(order.TaskID) {
 				running[order.TaskID] = true
 				count++
 			}

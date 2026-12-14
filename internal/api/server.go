@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
@@ -29,6 +30,8 @@ type Server struct {
 	boardLink              func() (string, error)
 	boardLinkReused        func() bool
 	boardFailure           func(*app.CommandFailureUpdate) app.CommandFailureState
+	homeRestart            *centreproc.HomeRestart
+	homeRestartRuntimeDir  string
 	onListening            func()
 	operatorStreamLifetime time.Duration
 	// peerUID is an internal test seam, never configurable by a request.
@@ -81,6 +84,14 @@ func (s *Server) Serve(ctx context.Context, socketPath string) error {
 		listener.Close()
 		os.Remove(socketPath)
 		return fmt.Errorf("local socket directory does not match project state owner")
+	}
+	if s.operator != nil && s.homeRestart != nil {
+		unpublish, err := workerlaunch.PublishOperatorEndpoint(s.homeRestartRuntimeDir, socketPath)
+		if err != nil {
+			listener.Close()
+			return fmt.Errorf("publish control centre operator endpoint: %w", err)
+		}
+		defer unpublish()
 	}
 	if s.operator == nil {
 		// This listener exposes only the worker protocol. Operator authority

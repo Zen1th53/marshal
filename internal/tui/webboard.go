@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net"
@@ -47,7 +48,8 @@ type webBoardState struct {
 	// paint (noteWebRetry), "" for none.
 	retry string
 	// opened is set once the browser was opened on it.
-	opened bool
+	opened        bool
+	inboxDecision string
 }
 
 // UseHostBoard selects the lifecycle owner's Board before the terminal starts.
@@ -293,6 +295,18 @@ func (w *Workspace) webBoard() *webBoardState {
 // the server's goroutines, never with w.mu held.
 func (w *Workspace) webBoardFrame() vm.Board {
 	b := w.boardV2()
+	b.Inbox.Open = make([]string, len(b.Inbox.Refs))
+	for i, ref := range b.Inbox.Refs {
+		b.Inbox.Open[i] = webInboxID(ref)
+	}
+	if key := w.webInboxDecision(); key != "" {
+		in := w.flowInputs()
+		if d, ok := w.v2DecisionFrom(in.now, in.panel, in.v.board.Inbox, in.v.gates, key, in.architectureBlocks()); ok {
+			b.Decision = w.boardDecisionCard(d, in.v.gates)
+			b.Paused = nil
+			b.Inbox.Inspecting = true
+		}
+	}
 	failure := w.boardCommandFailure()
 	b.CommandFailure, b.CommandFailureSequence = failure.text, failure.sequence
 	if snap := w.archSnapshotNow(); snap.Loaded && snap.Status.Exists {
@@ -324,6 +338,39 @@ func (w *Workspace) webBoardFrame() vm.Board {
 		}
 	}
 	return b
+}
+
+func webInboxID(ref string) string {
+	if ref == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(ref))
+	return fmt.Sprintf("%x", sum[:12])
+}
+
+func (w *Workspace) webInboxDecision() string {
+	s := w.webBoard()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.inboxDecision
+}
+
+func (w *Workspace) setWebInboxDecision(key string) {
+	s := w.webBoard()
+	s.mu.Lock()
+	s.inboxDecision = key
+	s.mu.Unlock()
+}
+
+func (w *Workspace) v2WebDecisionNow(now time.Time, inspecting bool) (v2Decision, bool) {
+	if !inspecting {
+		return w.v2HomeDecisionNow(now)
+	}
+	in := w.flowInputs()
+	if key := w.webInboxDecision(); key != "" {
+		return w.v2DecisionFrom(now, in.panel, in.v.board.Inbox, in.v.gates, key, in.architectureBlocks())
+	}
+	return v2Decision{}, false
 }
 
 // webBoardServer is the workspace's Web Board, started when it is not

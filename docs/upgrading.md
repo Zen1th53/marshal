@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 0.9.14
+
+Nothing to do. Your projects, settings and memory are kept; a run started in an older version continues.
+
 ## Upgrading to 0.9.13
 
 Upgrade from 0.9.12 as soon as you can. If `claude` stopped working, point `~/.local/bin/claude` back to its version under `~/.local/share/claude/versions/` (or reinstall Claude Code) and remove any `claude/` folder left in your project.

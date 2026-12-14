@@ -16,7 +16,7 @@ func TestArchitectureReviewVerdict(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.ArchitectureMismatches = []string{"outside.go:no-part: not owned"}
-	if err := checkArchitectureReview(&r, true); err != nil || r.Verdict != marshal.VerdictReturn {
+	if err := checkArchitectureReview(&r, true); err != nil || r.Verdict != marshal.VerdictAccept || r.ArchitectureVerdict != "mismatches" {
 		t.Fatalf("%+v %v", r, err)
 	}
 }

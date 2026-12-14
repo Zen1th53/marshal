@@ -143,20 +143,21 @@ const (
 
 // TopBar is row 0 on every screen.
 type TopBar struct {
-	WorkMode       string
-	ChooseWorkMode bool
-	Version        string
-	Project        string
-	Run            string // empty: no run
-	State          string // RUNNING, PLANNING, READY, YOUR TURN, 2 PAUSED ...
-	StateTone      Tone
-	Finalization   Finalization
-	Workers        int // building worker lanes
-	Reviewing      int // active or queued reviews
-	Built          int // hand-ins built and waiting for the owner (Manual, no review running)
-	Failed         int // hand-ins whose check failed: the owner's call, not "built"
-	Inbox          int
-	Clock          time.Time
+	WorkMode           string
+	ChooseWorkMode     bool
+	Version            string
+	Project            string
+	Run                string // empty: no run
+	State              string // RUNNING, PLANNING, READY, YOUR TURN, 2 PAUSED ...
+	StateTone          Tone
+	Finalization       Finalization
+	Workers            int // building worker lanes
+	Reviewing          int // active or queued reviews
+	Built              int // hand-ins built and waiting for the owner (Manual, no review running)
+	Failed             int // hand-ins whose check failed: the owner's call, not "built"
+	Inbox              int
+	Clock              time.Time
+	ProviderHomeNotice string
 }
 
 func (t TopBar) WorkCounts() string {
@@ -198,13 +199,14 @@ type NowLine struct {
 	ManualDelivered  bool
 	VerificationNext string
 	// DeliveryBranch is the branch the run delivers to (its target), "" unknown.
-	DeliveryBranch string
-	Marshal        string
-	Work           string
-	StallWaiting   string
-	EarlierRuns    string
-	FromYou        string
-	FromYouOK      bool // true: nothing needed (green); false: owner action (yellow)
+	DeliveryBranch      string
+	Marshal             string
+	Work                string
+	StallWaiting        string
+	EarlierRuns         string
+	FromYou             string
+	FromYouArchitecture bool // the primary owner action opens Architecture
+	FromYouOK           bool // true: nothing needed (green); false: owner action (yellow)
 	// ChatAsked is set when FromYou is the Marshal's question in its chat:
 	// its last turn ended asking the owner something and the chat's input
 	// sits idle, so the answer is typed in the chat, not on a card.
@@ -338,6 +340,8 @@ const (
 	WaitExpiry         = "approval_expiry"
 	WaitUnknown        = "unknown"
 )
+
+const SourceHandInReview = "hand-in review"
 
 // Waiting is why something waits. BlockerID is what it waits on (a task,
 // an approval) when one is known; RetryAt is the earliest it may move again
@@ -715,10 +719,12 @@ func limitResetClock(at, now time.Time) string {
 
 // Inbox is the Inbox pane.
 type Inbox struct {
-	Count int
-	Lines []string // empty: "Nothing waits for you."
-	Next  string
-	Refs  []string // per line, what a click on it reaches ("" for nothing); the collector's own ids
+	Open       []string // Web decision IDs aligned with Lines
+	Inspecting bool
+	Count      int
+	Lines      []string // empty: "Nothing waits for you."
+	Next       string
+	Refs       []string // per line, what a click on it reaches ("" for nothing); the collector's own ids
 }
 
 // Event is one Activity row. Equal events within a window fold into one with Count.
@@ -797,6 +803,7 @@ type Node struct {
 
 // Decision is the card over the Board when the owner must act.
 type Decision struct {
+	Resume       bool   // this decision is the prerequisite for continuing a pause
 	Binding      string // opaque lifecycle binding for owner actions
 	Kind         string // architecture, plan, inbox, ask, requirements, change, next, guard: what the card decides
 	Title        string // "Accept architecture · rev 1"
@@ -873,6 +880,7 @@ type PausedTask struct{ Title, Progress, Kept string }
 
 // Paused is the one-choice recovery card.
 type Paused struct {
+	Revision         string // the exact recovery action the terminal drew
 	AmendedPlanReady bool
 	Binding          string // exact review shown when the card offers N/A acceptance
 	Kind             string // quota, auth, orphan, timeout, lease, interrupted, stalled, stopped, other

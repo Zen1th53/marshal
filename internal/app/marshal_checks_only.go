@@ -60,6 +60,11 @@ func (s *MarshalService) validateChecksOnlyMandatoryReviews(ctx context.Context,
 		if t.OwnerDropped && marshal.TaskDropped(run, t) {
 			continue
 		}
+		// The owner can deliver the original refused head. The failed
+		// repair never merged. Its checks still run below.
+		if t.PlanTaskID == run.FinalFixTask && run.FinalFixStopped() && ownerExceptionForHead(run, run.FinalFixHead) {
+			continue
+		}
 		if t.State != marshal.Merged {
 			return nil, fmt.Errorf("marshal: task %s is not merged", t.PlanTaskID)
 		}
@@ -209,7 +214,7 @@ func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string,
 func checksOnlyReceiptCurrent(run marshal.Run, receipt verification.ChecksOnlyReceipt) bool {
 	return receipt.PlanID == run.PlanID && receipt.PlanVersion == run.PlanVersion && receipt.ArtifactRevision == run.ArtifactRevision &&
 		receipt.PlanDigest == run.ApprovalScopeDigest && receipt.PolicyDigest == checksOnlyDigest(run.EffectiveReviewPolicy()) &&
-		receipt.TargetBefore == run.BaseCommit && receipt.TargetRef == run.TargetRef && checksOnlyDelivery(run) && receipt.Passed()
+		receipt.TargetBefore == run.BaseCommit && receipt.TargetRef == run.TargetRef && (checksOnlyDelivery(run) || ownerExceptionForHead(run, receipt.Head)) && receipt.Passed()
 }
 
 // checksOnlySession presents a receipt's observations the way a failed
@@ -262,7 +267,8 @@ func (s *MarshalService) verifyChecksOnly(ctx context.Context, runID string, run
 		}
 	} else {
 		run.ChecksOnly = nil
-		pauseMarshal(&run, verificationFailedPause(checksOnlySession(receipt), result))
+		pause := refusedIntegration(run, head, checksOnlySession(receipt), result)
+		pauseMarshal(&run, pause)
 	}
 	return result, s.save(ctx, runID, run, rev)
 }

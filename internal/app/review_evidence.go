@@ -143,6 +143,10 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 		data["summary"] = pause.Reason
 	} else if reason, next, code, ok := s.verificationVerdictStop(ctx, cause); ok {
 		pause.Reason, pause.Resolutions, pause.Detail, pause.Code = reason, []string{next}, cause.Error(), code
+		var verdict *architectureNotAcceptedError
+		if errors.As(cause, &verdict) {
+			verdict.bindPause(&pause)
+		}
 		data["summary"] = pause.Reason
 	} else if reason, next, ok := plainContextVerificationStop(cause); ok {
 		// A bare refusal code reads as a plain sentence; the code stays in
@@ -153,9 +157,9 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 	if modelChoicePause(&pause, cause) {
 		data["summary"] = pause.Reason
 	}
-	data["resolutions"] = pause.Resolutions
 	ctx = context.WithoutCancel(ctx)
 	pauseMarshal(&run, pause)
+	data["resolutions"] = run.Pause.Resolutions
 	if err := s.save(ctx, runID, run, revision); err != nil {
 		return errors.Join(cause, err)
 	}

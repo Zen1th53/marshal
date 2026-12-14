@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"os"
-	"slices"
+	"github.com/Zen1th53/marshal/internal/buildversion"
 	"strings"
 	"time"
 
@@ -226,7 +226,7 @@ func (r *Runtime) verifyMarshalWorker(ctx context.Context, provider, modelName s
 		features["sandbox"], features["network"] = model.StatusUnsupported, model.StatusUnsupported
 		features["host-execution"] = model.StatusNative
 	}
-	profile = model.HarnessProfile{Harness: marshalHarnessName(provider), InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: id, ProbedAt: now, ExpiresAt: now.Add(24 * time.Hour), FeatureSupport: features}
+	profile = model.HarnessProfile{MarshalVersion:buildversion.Version,Harness: marshalHarnessName(provider), InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: id, ProbedAt: now, ExpiresAt: now.Add(24 * time.Hour), FeatureSupport: features}
 	if existing, getErr := r.store.GetHarnessProfile(ctx, profile.Harness); getErr == nil {
 		profile = mergeVerifiedModels(existing, profile, now)
 	}
@@ -297,7 +297,7 @@ func (r *Runtime) VerifyNativeAgyWorker(ctx context.Context, modelName string) (
 	if err := r.store.AppendEvent(ctx, nil, model.Event{ID: id, Type: "NATIVE_HARNESS_VERIFIED", ProjectID: r.ProjectID(), Timestamp: now, Data: map[string]any{"provider": "agy", "version": version, "model": modelName, "reply": result.FinalText, "session_id": result.SessionID, "mode": "native", "sandbox_enforced": false, "network_enforced": false}}); err != nil {
 		return profile, err
 	}
-	profile = model.HarnessProfile{Harness: "antigravity", InstalledVersion: version, BinaryPath: binary, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: id, ProbedAt: now, ExpiresAt: now.Add(24 * time.Hour), FeatureSupport: map[string]model.FeatureStatus{"headless": model.StatusNative, "accept-edits": model.StatusNative, "sandbox": model.StatusUnsupported, "network": model.StatusUnsupported}}
+	profile = model.HarnessProfile{MarshalVersion:buildversion.Version,Harness: "antigravity", InstalledVersion: version, BinaryPath: binary, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: id, ProbedAt: now, ExpiresAt: now.Add(24 * time.Hour), FeatureSupport: map[string]model.FeatureStatus{"headless": model.StatusNative, "accept-edits": model.StatusNative, "sandbox": model.StatusUnsupported, "network": model.StatusUnsupported}}
 	if existing, getErr := r.store.GetHarnessProfile(ctx, profile.Harness); getErr == nil {
 		profile = mergeVerifiedModels(existing, profile, now)
 	}
@@ -340,7 +340,7 @@ func (r *Runtime) harnessProbeModel(ctx context.Context, provider, modelName str
 		if err != nil && !errors.Is(err, model.ErrNotFound) {
 			return "", err
 		}
-		if profile != nil && profile.ProbeEvidenceID != "" && slices.Contains(profile.SupportedModels, profile.DefaultModel) && profile.InstalledVersion == installedCLIVersion(ctx, provider) {
+		if profile != nil && profile.ProbeEvidenceID != "" && providers.ContainsModel(provider,profile.SupportedModels,profile.DefaultModel) && profile.InstalledVersion == installedCLIVersion(ctx, provider) {
 			modelName = strings.TrimSpace(profile.DefaultModel)
 		}
 		if p, ok := providers.Get(provider); ok && modelName == "" {

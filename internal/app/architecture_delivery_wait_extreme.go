@@ -58,7 +58,7 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 		}
 		text := marshal.ArchitectureContinuing
 		if found {
-			text = fmt.Sprintf("Review and Accept revision %d", pending.Revision)
+			text = fmt.Sprintf("%s%d", marshal.ArchitectureAcceptProgress, pending.Revision)
 			s.setOwnerWait(runID, OwnerWait{Kind: "architecture", Revision: pending.Revision})
 		} else if _, applying, err := s.runtime.store.ReadOwnerAcceptedProjectContract(ctx, binding); err != nil {
 			return err

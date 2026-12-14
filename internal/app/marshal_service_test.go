@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,8 +32,23 @@ type marshalFakeModel struct {
 }
 
 func (m marshalFakeModel) Draft(context.Context, string) (MarshalDraft, error) { return m.draft, nil }
-func (m marshalFakeModel) Review(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, error) {
-	return m.review, nil
+func (m marshalFakeModel) Review(_ context.Context, task marshal.Task, h marshal.HandIn, _ marshal.Control) (marshal.Review, error) {
+	return reviewFixtureBlockers(m.review, task, h), nil
+}
+
+// Tests of downstream rework supply a failed criterion in the simulated verdict.
+func reviewFixtureBlockers(review marshal.Review, task marshal.Task, h marshal.HandIn) marshal.Review {
+	if review.Verdict != marshal.VerdictReturn || len(review.Blockers) > 0 || len(task.Criteria) == 0 {
+		return review
+	}
+	reason := strings.Join(review.Reasons, "; ")
+	if reason == "" {
+		reason = "The hand-in failed the criterion."
+	}
+	review.Blockers = []marshal.ReviewBlocker{{
+		Kind: "criterion", Subject: task.Criteria[0], Reason: reason, EvidenceRef: "result:" + h.ResultCommit,
+	}}
+	return review
 }
 func (m marshalFakeModel) Amend(context.Context, marshal.Run, string) (MarshalDraft, error) {
 	return m.amend, nil
@@ -1119,8 +1135,9 @@ func TestM09UltraRejectedCrossReviewReturnsTask(t *testing.T) {
 	if _, err := s.CollectHandIn(ctx, "run", d); err != nil {
 		t.Fatal(err)
 	}
-	s.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
-		return marshal.Review{Verdict: marshal.VerdictReturn, Reviewer: "second", Reasons: []string{"check failed"}, EvidenceRefs: []string{"check:test -f a.txt"}}, "other", nil
+	s.CrossReview = func(_ context.Context, task marshal.Task, h marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
+		review := marshal.Review{Verdict: marshal.VerdictReturn, Reviewer: "second", Reasons: []string{"implemented the wrong behavior"}, EvidenceRefs: []string{"check:test -f a.txt"}}
+		return reviewFixtureBlockers(review, task, h), "other", nil
 	}
 	if verdict, err := s.Review(ctx, "run", "a", knownCharge()); err != nil || verdict != marshal.VerdictReturn {
 		t.Fatalf("rejected cross-review: verdict=%s err=%v", verdict, err)
@@ -1166,10 +1183,14 @@ func TestUltraSameProviderCrossReviewRecordsFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.CrossReview = func(_ context.Context, _ marshal.Task, h marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
-		return marshal.Review{SessionID: "fresh-review-session", FreshSession: true, Verdict: marshal.VerdictReturn, Reviewer: "second", Reasons: []string{"check failed"}, EvidenceRefs: []string{"check:test -f a.txt"}}, h.Worker, nil
+		return marshal.Review{SessionID: "fresh-review-session", FreshSession: true, Verdict: marshal.VerdictReturn, Reviewer: "second", Reasons: []string{"unrelated hypothetical caller"}, EvidenceRefs: []string{"check:test -f a.txt"}}, h.Worker, nil
 	}
-	if _, err := s.Review(ctx, "run", "a", knownCharge()); err != nil {
-		t.Fatal(err)
+	if verdict, err := s.Review(ctx, "run", "a", knownCharge()); err != nil || verdict != marshal.VerdictAccept {
+		t.Fatalf("review = %s, %v", verdict, err)
+	}
+	run, _, err := s.load(ctx, "run")
+	if err != nil || taskReturns(run.Tasks[0]) != 0 {
+		t.Fatalf("advice used the rework limit: %+v, %v", run.Tasks, err)
 	}
 	history, err := s.Store.MarshalDecisions(ctx, "run")
 	if err != nil {
@@ -1177,8 +1198,8 @@ func TestUltraSameProviderCrossReviewRecordsFallback(t *testing.T) {
 	}
 	found := false
 	for _, event := range history {
-		if event.Type == events.EventTypeMarshalTaskReturned && event.TaskID == "a" {
-			found = event.Data["cross_review_same_provider_fallback"] == true
+		if event.Type == events.EventTypeMarshalTaskAccepted && event.TaskID == "a" {
+			found = event.Data["cross_review_same_provider_fallback"] == true && slices.Contains(AcceptedReviewNotes(event), "unrelated hypothetical caller")
 		}
 	}
 	if !found {

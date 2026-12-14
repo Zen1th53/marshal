@@ -32,7 +32,8 @@ func (s FeatureStatus) IsValid() bool {
 // HarnessProfile records the probed, version-aware capability intelligence for a native agent CLI/runtime.
 type HarnessProfile struct {
 	Harness          string                   `json:"harness"`
-	InstalledVersion string                   `json:"installed_version"`
+	MarshalVersion string `json:"marshal_version,omitempty"`
+ InstalledVersion string                   `json:"installed_version"`
 	BinaryPath       string                   `json:"binary_path"`
 	SupportedModels  []string                 `json:"supported_models"`
 	DefaultModel     string                   `json:"default_model"`

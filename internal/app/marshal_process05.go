@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/risk"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
@@ -26,6 +27,18 @@ var ErrProcess05Admission = errors.New("process 05: dispatch admission refused")
 // failure: the task goes back to waiting, with no rework counted, and the
 // next dispatch after resume continues the same lane (parkPausedTask).
 var ErrProcess05Paused = errors.New("process 05: the run is paused")
+
+// The immutable risk assessment binds the worktree. Each task lane and each
+// replacement worktree for a serial dependency return has its own identity.
+func process05RiskAssessmentID(provider, canonicalTaskID string, task execution.TaskExecution) risk.AssessmentID {
+	id := "process05-" + provider + "-" + canonicalTaskID
+	if strings.HasPrefix(task.RunID, "lane-") {
+		id += "-" + task.RunID
+	} else if task.DependencyReturnCommit != "" {
+		id += fmt.Sprintf("-retry-%d", task.InterruptedAttempt)
+	}
+	return risk.AssessmentID(id)
+}
 
 // marshalProcess05Run executes one Marshal task only when it is exactly the
 // active Process 04 plan. Process 05 owns worker execution and its worktree;
@@ -204,6 +217,11 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 		}
 		if req.Task.InterruptedRetry != 0 && p05.ParentRunID == "" {
 			if err := service.Engine().RequeueInterruptedTask(ctx, p05.RunID, req.Task.PlanTaskID, req.Task.BaseCommit, req.Task.InterruptedRetry); err != nil {
+				return nil, err
+			}
+		}
+		if req.Task.WaitForTask != "" && p05.ParentRunID == "" {
+			if err := s.requeueSerialDependencyReturn(ctx, run, req, service.Engine(), p05.RunID); err != nil {
 				return nil, err
 			}
 		}

@@ -18,8 +18,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
-// The keys of the Board v2 cards. The decision card takes keys first, as it
-// sits over the Board; the paused card takes them when no decision is shown.
+// The keys of the Board v2 cards follow the primary owner action on Home
+// or the decision the owner explicitly opened from the Inbox.
 // Every key runs an operation the Board already has: opening the review in
 // the browser (openArchitectureReview), the plan approval bound to the plan
 // revision shown (decidePlanFromYou), the crash report question
@@ -33,7 +33,7 @@ import (
 // whether a card took it.
 func (w *Workspace) handleV2CardKey(event KeyEvent) bool {
 	now := time.Now()
-	if d, ok := w.v2DecisionNow(now); ok {
+	if d, ok := w.v2HomeDecisionNow(now); ok {
 		return w.handleV2DecisionKey(event, d)
 	}
 	if z, ok := w.v2PauseNow(now); ok {
@@ -50,7 +50,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			// Board would build now: a card that changed since refuses it.
 			painted := w.boardUI.decisionRev
 			if painted == "" || painted != w.decisionRevision(d) {
-				w.memoryAnswer("That card changed. Look at the next card before deciding.", false)
+				w.reofferOwnerCard()
 				return true
 			}
 			w.settleKey(event, func() { w.answerFromYouKey(event, painted) })
@@ -67,7 +67,9 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	if event.Type == KeyEsc {
 		// "later": the card steps aside while it waits and the next
 		// decision shows; the inbox still lists this one.
-		w.dismissV2Card(d.key)
+		if d.kind != decisionProviderHomes {
+			w.dismissV2Card(d.key)
+		}
 		return true
 	}
 	switch d.kind {
@@ -90,9 +92,21 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 
 func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 	allow := !isRune(event, 'n')
-	d, ok := w.v2DecisionNow(time.Now())
-	if !ok || (!d.fromYou() && !d.deliveryDeferred) || w.decisionRevision(d) != revision {
-		w.memoryAnswer("That card changed. Look at the next card before deciding.", false)
+	d, ok := w.v2HomeDecisionNow(time.Now())
+	if w.boardUI.decisionFocus == focusDecision {
+		d, ok = w.focusedDecisionNow(time.Now())
+	}
+	if !ok || w.decisionRevision(d) != revision {
+		w.reofferOwnerCard()
+		return
+	}
+	if d.kind == decisionRequirements && allow {
+		if err := w.confirmRequirementsCard(d); err != nil {
+			w.memoryAnswer(err.Error(), true)
+		}
+		return
+	}
+	if !d.fromYou() && !d.deliveryDeferred {
 		return
 	}
 	if d.deliveryDeferred && !allow {
@@ -100,9 +114,12 @@ func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 	}
 	source := "operator delivery card"
 	text, err := w.decideFromYou(w.workers.context(), d, allow, source)
-	if err != nil {
+	if errors.Is(err, errPlanCardChanged) {
+		w.reofferOwnerCard()
+	} else if err != nil {
 		w.memoryAnswer("Decision failed: "+err.Error(), true)
-	} else {
+	} else if d.kind != decisionProviderHomes {
+		// The header follows the live home decision, including after a restart.
 		w.memoryAnswer(text, false)
 	}
 }
@@ -120,6 +137,8 @@ func (w *Workspace) decideFromYou(ctx context.Context, d v2Decision, allow bool,
 		return w.decidePlanFromYou(ctx, d, allow)
 	case decisionCrash:
 		return w.decideCrashFromYou(ctx, d, allow)
+	case decisionProviderHomes:
+		return w.decideProviderHomes(ctx, d.key, allow)
 	}
 	item, ok := w.inboxItemFor(d.key)
 	if !ok || item.Request != d.request {
@@ -187,12 +206,19 @@ func (w *Workspace) decidePlanFromYou(ctx context.Context, d v2Decision, allow b
 		return "Plan approval is open.", nil
 	}
 	if !allow {
+		if d.card.Resume {
+			return "The run remains paused for approval of the amended plan.", nil
+		}
 		w.dismissV2Card(d.key)
 		return "Plan set aside. It is still waiting for you.", nil
 	}
 	reviewed, runID, err := w.shownPlanSnapshot(ctx, d)
 	if err != nil {
 		return "", err
+	}
+	if d.card.Resume {
+		ctx = context.WithValue(ctx, resumeAmendmentKey{}, runID)
+		return w.marshalApproveReviewed(ctx, &reviewed)
 	}
 	for _, item := range w.boardInbox() {
 		r := item.Request
@@ -281,6 +307,18 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 		}
 		return true
 	}
+	if event.Type == KeyEnter || isRune(event, 'y') {
+		if event.Burst {
+			return true
+		}
+		rev := z.enter.binding
+		w.settleKey(event, func() {
+			if current, ok := w.currentPause(rev); ok {
+				w.runPauseAction("pause/continue", current)
+			}
+		})
+		return true
+	}
 	if event.Type != KeyRune {
 		return false
 	}
@@ -330,20 +368,35 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 		w.askKeyStep(event, "resume the run by itself when the limit resets", func() { w.runPauseAction(op, z) })
 		return true
 	}
-	if op == "pause/continue" && !event.At.IsZero() {
-		// Home and the focused card share the same revision-bound recovery.
-		w.askKeyStep(event, pauseLabel(z), func() {
-			current, ok := w.v2PauseNow(time.Now())
-			if !ok || current.enter.binding != z.enter.binding {
-				w.setOutput("That card changed; look at it again before deciding.", true)
-				return
-			}
-			w.runPauseAction(op, current)
-		})
-		w.typing.ask.pauseBound = true
-		return true
-	}
 	return w.runPauseAction(op, z)
+}
+
+// currentPause keeps a key bound to the recovery the owner saw.
+func (w *Workspace) currentPause(revision string) (v2Pause, bool) {
+	z, ok := w.v2PauseNow(time.Now())
+	if ok && z.enter.binding == revision {
+		if d, shown := w.v2HomeDecisionNow(time.Now()); !shown || !d.card.Resume {
+			return z, true
+		}
+	}
+	w.reofferOwnerCard()
+	return v2Pause{}, false
+}
+
+func (w *Workspace) reofferOwnerCard() {
+	w.refreshOwnerCardSoon()
+	w.requestRepaint()
+	w.memoryAnswer("The Board changed. Review the current From you action.", false)
+}
+
+func (w *Workspace) refreshOwnerCardSoon() {
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		w.refreshBoard(ctx)
+		w.refreshGates(ctx)
+		w.requestRepaint()
+	})
 }
 
 const architectureNAAccepted = "Your acceptance of the N/A assessments was recorded. Delivery still requires a passing review."
@@ -432,13 +485,22 @@ func (w *Workspace) actOnPause(ctx context.Context, z v2Pause) {
 		w.memoryAnswer("No provider has limit left yet: the run resumes as soon as one has, the work stays saved.", false)
 		return
 	}
+	w.actOnStop(pauseContinueContext(ctx, z), z.enter)
+}
+
+type deliverAnywayKey struct{}
+
+func pauseContinueContext(ctx context.Context, z v2Pause) context.Context {
 	if z.cause == pauseSafety {
 		ctx = context.WithValue(ctx, safetyContinueKey{}, z.card.Binding)
 	}
 	if z.cause == pauseFinalCheck && z.enter.action == marshal.PauseResume {
+		if z.deliverAnyway {
+			ctx = context.WithValue(ctx, deliverAnywayKey{}, true)
+		}
 		ctx = context.WithValue(ctx, finalCheckContinueKey{}, finalCheckTarget{z.runID, z.card.Binding})
 	}
-	w.actOnStop(ctx, z.enter)
+	return ctx
 }
 
 func (w *Workspace) stopSafetyDecision(ctx context.Context, z v2Pause) {

@@ -28,11 +28,11 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
-	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/nativehistory"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
@@ -80,10 +80,10 @@ type nativeChatState struct {
 	// current turn and whether the owner wrote it. A chat order or stage
 	// (manualOrderMCP) acts only in a turn the owner started; a decision
 	// request, notice or wake the runtime sent never authorizes one.
-	turnID          string
-	turnOwner       bool
-	turnDropTarget  string
-	turnMergeTarget string
+	turnID           string
+	turnOwner        bool
+	turnDropTarget   string
+	turnMergeTargets []app.MarshalChatMergeTarget
 	// turnRunning: a turn was sent to the provider and has not ended (no
 	// result or exit event yet). held contains Manual notices and review
 	// requests waiting for that turn to end.
@@ -392,7 +392,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.launchGeneration++
 	w.chat.launch = fmt.Sprintf("%s:%d", instance, w.chat.launchGeneration)
 	w.chat.tr, w.chat.provider, w.chat.root, w.chat.dir = tr, provider, root, dir
-	w.chat.turnID, w.chat.turnOwner, w.chat.turnMergeTarget = "", false, ""
+	w.chat.turnID, w.chat.turnOwner, w.chat.turnMergeTargets = "", false, nil
 	w.chat.turnRunning, w.chat.held = false, nil
 	w.chat.hostSend = nil
 	w.chat.hostDecide = nil
@@ -574,7 +574,7 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		w.chat.turnRunning = false
 	}
 	if turnEnded {
-		w.chat.turnMergeTarget = ""
+		w.chat.turnMergeTargets = nil
 	}
 	var release *heldNativeNotice
 	for turnEnded && len(w.chat.held) > 0 {
@@ -745,28 +745,25 @@ func (w *Workspace) noteNativeTurn(id string, owner bool, text string) (revert f
 }
 
 func (w *Workspace) noteChatTurn(id string, owner, native bool, text []string) (revert func()) {
-	dropTarget, mergeTarget := "", ""
+	dropTarget := ""
+	var mergeTargets []app.MarshalChatMergeTarget
 	if owner && len(text) > 0 {
-		if sentence, ok := parseManualSentence(text[0]); ok {
-			switch sentence.op {
-			case "manual/drop":
-				if panel := w.marshalPanel(); panel != nil {
-					dropTarget = panel.RunID + "/" + sentence.task
-				}
-			case "manual/merge":
-				if marshal.ManualSafeguardsOptional && w.runtime != nil && w.store != nil {
-					if run, task, err := w.manualCommandTarget(w.workers.context(), sentence.task); err == nil && run != "" {
-						mergeTarget = run + "/" + task
-					}
-				}
+		if sentence, ok := parseManualSentence(text[0]); ok && sentence.op == "manual/drop" {
+			if panel := w.marshalPanel(); panel != nil {
+				dropTarget = panel.RunID + "/" + sentence.task
 			}
 		}
+		mergeTargets = w.chatTurnMergeTargets(text[0])
 	}
+	return w.setChatTurn(id, owner, native, dropTarget, mergeTargets)
+}
+
+func (w *Workspace) setChatTurn(id string, owner, native bool, dropTarget string, mergeTargets []app.MarshalChatMergeTarget) (revert func()) {
 	w.chat.mu.Lock()
 	prevID, prevOwner, prevDrop, prevRunning := w.chat.turnID, w.chat.turnOwner, w.chat.turnDropTarget, w.chat.turnRunning
-	prevMerge := w.chat.turnMergeTarget
+	prevMerge := w.chat.turnMergeTargets
 	w.chat.turnID, w.chat.turnOwner, w.chat.turnDropTarget = id, owner, dropTarget
-	w.chat.turnMergeTarget = mergeTarget
+	w.chat.turnMergeTargets = mergeTargets
 	if native {
 		w.chat.turnRunning = true
 	}
@@ -775,7 +772,7 @@ func (w *Workspace) noteChatTurn(id string, owner, native bool, text []string) (
 		w.chat.mu.Lock()
 		if w.chat.turnID == id {
 			w.chat.turnID, w.chat.turnOwner, w.chat.turnDropTarget = prevID, prevOwner, prevDrop
-			w.chat.turnMergeTarget = prevMerge
+			w.chat.turnMergeTargets = prevMerge
 			if native {
 				w.chat.turnRunning = prevRunning
 			}
@@ -831,12 +828,34 @@ func (w *Workspace) marshalTurnFromOwner() bool {
 	return w.chat.turnID != "" && w.chat.turnOwner
 }
 
+// ownerTurnMergeTarget accepts only a task bound from the owner's actual text.
+func (w *Workspace) ownerTurnMergeTarget(name string) (app.MarshalChatMergeTarget, bool) {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	var match app.MarshalChatMergeTarget
+	if w.chat.turnID == "" || !w.chat.turnOwner {
+		return match, false
+	}
+	for _, target := range w.chat.turnMergeTargets {
+		if name == target.RunID+"/"+target.TaskID {
+			return target, true
+		}
+		if name == target.TaskID {
+			if match.RunID != "" && match != target {
+				return app.MarshalChatMergeTarget{}, false
+			}
+			match = target
+		}
+	}
+	return match, match.RunID != ""
+}
+
 // endMarshalMergeTurn clears the merge binding when a pasted chat turn ends.
 func (w *Workspace) endMarshalMergeTurn(id string) {
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
 	if w.chat.turnID == id {
-		w.chat.turnMergeTarget = ""
+		w.chat.turnMergeTargets = nil
 	}
 }
 
@@ -1096,6 +1115,24 @@ func (w *Workspace) closeNativeChat(detach bool) {
 	w.requestRepaint()
 }
 
+func (w *Workspace) stopTmuxChatGroup(ctx context.Context, chat *activeTmuxAgent) error {
+	if w.executionHost != nil || chat.pid <= 1 || chat.pgid != chat.pid {
+		return nil
+	}
+	panes, err := tmux.ListPanes(ctx, w.tmuxSession)
+	if err != nil {
+		return err
+	}
+	for _, pane := range panes {
+		if pane.PaneID == chat.paneID && pane.PID != chat.pid {
+			return errors.New("Marshal chat pane process changed")
+		}
+	}
+	// tmux gives each launched pane its own session and process group.
+	// Its recorded group remains ours while any of its members survive.
+	return processgroup.StopOwnedGroup(chat.pgid, 500*time.Millisecond)
+}
+
 // stopTmuxChat closes the tmux chat the way /marshal model does when it
 // replaces the provider: the monitor is joined first so recovery cannot
 // respawn it.
@@ -1116,12 +1153,27 @@ func (w *Workspace) stopTmuxChat(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+	// A recovery already in progress may have updated the pane and PGID.
+	w.tmuxMu.Lock()
+	chatAgent = copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
+	w.tmuxMu.Unlock()
+	if chatAgent == nil {
+		return nil
+	}
 	if isPaneID(chatAgent.paneID) {
+		if err := w.stopTmuxChatGroup(ctx, chatAgent); err != nil {
+			return err
+		}
 		if err := tmux.KillPane(ctx, chatAgent.paneID); err != nil {
 			panes, listErr := tmux.ListPanes(ctx, w.tmuxSession)
 			if listErr != nil || slices.ContainsFunc(panes, func(p tmux.PaneInfo) bool { return p.PaneID == chatAgent.paneID }) {
 				return err
 			}
+		}
+	}
+	if chatAgent.chatWatch != nil {
+		if err := chatAgent.chatWatch.sync(); err != nil {
+			w.logTUIError("save Marshal chat history", err)
 		}
 	}
 	w.tmuxMu.Lock()
@@ -1401,7 +1453,7 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 		}
 		switch {
 		case text == "":
-		case strings.HasPrefix(text, "/"):
+		case !strings.ContainsAny(text, "\r\n") && strings.HasPrefix(text, "/"):
 			command = text
 		default:
 			v.ScrollEnd()
@@ -1412,7 +1464,7 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 	case KeyRune:
 		v.Insert(string(event.Rune))
 	case KeyPaste:
-		v.Insert(event.Paste)
+		v.InsertPaste(event.Paste)
 	case KeyBackspace:
 		v.Backspace()
 	case KeyDelete:
@@ -1455,7 +1507,7 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 		handled = false
 	}
 	w.chat.mu.Unlock()
-	if send != "" {
+	if send != "" && !strings.ContainsAny(send, "\r\n") {
 		// A Manual step said in words: the typed command its button stands for.
 		if reply, err, handled := w.terminalSentence(context.WithValue(ctx, chatTypedKey{}, true), send); handled {
 			w.nativeChatSendFailed(tr)

@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/adapter/codex"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/collaboration"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/harness"
@@ -37,10 +38,12 @@ import (
 
 // Workspace encapsulates the live Terminal TUI Control Plane over canonical runtime state.
 type Workspace struct {
-	workspaceNotice  string
-	executionHost    *app.ExecutionHost
-	hostTaskObserver sync.Once
-	hostTaskIDs      map[string]bool
+	workspaceNotice     string
+	providerHomes       providerHomeControl
+	remoteProviderHomes centreproc.HomeRestartState
+	executionHost       *app.ExecutionHost
+	hostTaskObserver    sync.Once
+	hostTaskIDs         map[string]bool
 	// deferredResume runs the start-up drain of saved chat orders once;
 	// deferredRecover settles what a stopped process left claimed, once,
 	// before any order is claimed.
@@ -905,6 +908,9 @@ func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error 
 		w.startUsage(ctx)
 	} else {
 		w.startBackground(ctx, w.observePolling)
+	}
+	if w.providerHomes.local != nil || w.providerHomes.read != nil {
+		w.startBackground(ctx, w.refreshProviderHomes)
 	}
 	w.startAttention(ctx)
 	w.startBackground(ctx, w.observeInboxApprovals)

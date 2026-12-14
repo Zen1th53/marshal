@@ -72,8 +72,8 @@ func (m *MarshalCLI) SetMarshalConversationID(id string) {
 	}
 }
 
-const marshalDraftSchema = `{"type":"object","additionalProperties":false,"properties":{"tasks":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"title":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"}},"paths":{"type":"array","items":{"type":"string"}},"depends_on":{"type":"array","items":{"type":"string"}},"components":{"type":"array","items":{"type":"string"}},"worker":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"},"mode":{"type":"string","enum":["native","governed"]},"type":{"type":"string","enum":["change","inspection","verification"]},"checks":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"command":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"}}},"required":["command","criteria"]}},"instructions":{"type":"string"},"expected_output":{"type":"string"},"control":{"type":"string","enum":["strict","free"]}},"required":["id","title","criteria","paths","depends_on","components","worker","model","effort","mode","type","checks","instructions","expected_output","control"]}}},"required":["tasks"]}`
-const marshalReviewSchema = `{"type":"object","additionalProperties":false,"properties":{"ArchitectureVerdict":{"type":"string"},"ArchitectureMismatches":{"type":"array","items":{"type":"string"}},"Verdict":{"type":"string","enum":["accept","return","reassign","escalate"]},"Reviewer":{"type":"string"},"Reasons":{"type":"array","items":{"type":"string"}},"EvidenceRefs":{"type":"array","items":{"type":"string"}}},"required":["ArchitectureVerdict","ArchitectureMismatches","Verdict","Reviewer","Reasons","EvidenceRefs"]}`
+const marshalDraftSchema = `{"type":"object","additionalProperties":false,"properties":{"tasks":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"title":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"}},"paths":{"type":"array","items":{"type":"string"}},"depends_on":{"type":"array","items":{"type":"string"}},"documents_or_tests":{"type":"array","items":{"type":"string"}},"components":{"type":"array","items":{"type":"string"}},"worker":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"},"mode":{"type":"string","enum":["native","governed"]},"type":{"type":"string","enum":["change","inspection","verification"]},"checks":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"command":{"type":"string"},"criteria":{"type":"array","items":{"type":"string"}}},"required":["command","criteria"]}},"instructions":{"type":"string"},"expected_output":{"type":"string"},"control":{"type":"string","enum":["strict","free"]}},"required":["id","title","criteria","paths","depends_on","documents_or_tests","components","worker","model","effort","mode","type","checks","instructions","expected_output","control"]}}},"required":["tasks"]}`
+const marshalReviewSchema = `{"type":"object","additionalProperties":false,"properties":{"ArchitectureVerdict":{"type":"string"},"ArchitectureMismatches":{"type":"array","items":{"type":"string"}},"Verdict":{"type":"string","enum":["accept","return","reassign","escalate"]},"Reviewer":{"type":"string"},"Blockers":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"Kind":{"type":"string","enum":["criterion","check","requirement","safety"]},"Subject":{"type":"string"},"Reason":{"type":"string"},"EvidenceRef":{"type":"string"}},"required":["Kind","Subject","Reason","EvidenceRef"]}},"Notes":{"type":"array","items":{"type":"string"}},"Reasons":{"type":"array","items":{"type":"string"}},"EvidenceRefs":{"type":"array","items":{"type":"string"}},"BrokenCheck":{"type":"string"},"CheckEvidenceOnly":{"type":"boolean"},"MissingTask":{"type":"string"},"MissingPath":{"type":"string"}},"required":["ArchitectureVerdict","ArchitectureMismatches","Verdict","Reviewer","Blockers","Notes","Reasons","EvidenceRefs","BrokenCheck","CheckEvidenceOnly","MissingTask","MissingPath"]}`
 const marshalVerifySchema = `{"type":"object","additionalProperties":false,"properties":{"head":{"type":"string"},"verdict":{"type":"string","enum":["pass","fail"]},"findings":{"type":"array","items":{"type":"string"}}},"required":["head","verdict","findings"]}`
 
 const marshalPermissionSchema = `{"type":"object","additionalProperties":false,"properties":{"action":{"type":"string","enum":["decide"]},"id":{"type":"string"},"allow":{"type":"boolean"},"reason":{"type":"string"}},"required":["action","id","allow","reason"]}`
@@ -109,19 +109,7 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	return m.turnWithReviewPages(ctx, prompt, schema, out, "")
 }
 
-func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema string, out any, reviewDir string) error {
-	if m == nil {
-		return errors.New("Marshal CLI is unavailable")
-	}
-	if m.manualPlanning && m.service != nil && m.service.Store != nil {
-		settings, err := m.service.Store.GetMarshalSettings(ctx, m.service.ProjectID)
-		if err != nil {
-			return err
-		}
-		if !settings.Value.ProviderEnabled(m.Provider) {
-			return &ProviderDisabledError{Provider: m.Provider}
-		}
-	}
+func (m *MarshalCLI) turnKnowledge(ctx context.Context, prompt, schema string) (string, error) {
 	knowledge := ""
 	if m.ProjectContext != nil && schema != marshalPermissionSchema {
 		var err error
@@ -135,12 +123,33 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 			knowledge, err = marshalKnowledgeIndexingNote(err), nil
 		}
 		if err != nil {
-			return fmt.Errorf("Marshal project knowledge: %w", err)
+			return "", fmt.Errorf("Marshal project knowledge: %w", err)
 		}
+	}
+	return knowledge, nil
+}
+
+func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema string, out any, reviewDir string) error {
+	if m == nil {
+		return errors.New("Marshal CLI is unavailable")
+	}
+	if m.manualPlanning && m.service != nil && m.service.Store != nil {
+		settings, err := m.service.Store.GetMarshalSettings(ctx, m.service.ProjectID)
+		if err != nil {
+			return err
+		}
+		if !settings.Value.ProviderEnabled(m.Provider) {
+			return &ProviderDisabledError{Provider: m.Provider}
+		}
+	}
+	knowledge, err := m.turnKnowledge(ctx, prompt, schema)
+	if err != nil {
+		return err
 	}
 	// The marker opens the provider session's first prompt, so history capture
 	// recognizes this runtime-owned turn and never asks the Marshal to review
 	// it as session memory.
+	shortenedArchitecture := m.shortenedArchitecture(prompt)
 	base := marshalRoleTurnMarker + prompt
 	priorConversation := m.ConversationID
 	// Observed project knowledge is not mandatory context. When it would push
@@ -156,6 +165,9 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	var outsideArgs []string
 	if m.Provider == "claude" || m.Provider == "agy" {
 		outsidePrompt := base
+		if original, ok := ctx.Value(finalOutsideKey{}).(string); ok {
+			outsidePrompt = original
+		}
 		if reviewDir != "" {
 			outsidePrompt = strings.ReplaceAll(outsidePrompt, reviewDir, "")
 		}
@@ -210,7 +222,13 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		oneShot := m.requiredArchitectureTarget != nil
 		turnCtx, admitted, finish, err := m.prepareRequiredMarshalModelTurn(ctx, prompt)
 		if err == nil {
-			if err = m.validateRequiredMarshalModelEnvelope(admitted, schema); err != nil {
+			if page, ok := ctx.Value(finalPacketKey{}).(*finalPage); ok {
+				admitted, err = page.write(admitted)
+			}
+			if err == nil {
+				err = m.validateRequiredMarshalModelEnvelope(admitted, schema)
+			}
+			if err != nil {
 				_ = finish()
 			}
 		}
@@ -245,14 +263,7 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		// reads outside its directory unless it is added.
 		args = append(args, outsideArgs...)
 	case "agy":
-		role := "Use only the supplied task and evidence. Do not invoke any tools, including MCP tools."
-		if verifierSchemaReadsFiles(schema) {
-			role = "Use read-only tools to independently inspect the assigned repository and exact commit. Do not invoke MCP mutation tools."
-		}
-		if reviewDir != "" {
-			role = "Use the local read_file tool for the attached hand-in pages. Do not invoke MCP tools."
-		}
-		prompt = marshalRoleTurnAgyPreamble + role + " Do not run project-startup routines or write files. Return exactly one JSON object directly in your final response, matching this schema: " + schema + "\n\n" + prompt
+		prompt = agyRolePrompt(prompt, schema, shortenedArchitecture, reviewDir != "")
 		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--mode", "plan"}
 		if modelID != "" {
 			args = append(args, "--model", modelID)
@@ -329,6 +340,9 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	// after the provider itself is gone.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = m.Dir
+	if checkout, _ := ctx.Value(reviewCheckoutKey{}).(string); schema == marshalReviewSchema && checkout != "" {
+		cmd.Dir = checkout
+	}
 	if m.Provider == "codex" {
 		// Codex exec and exec resume accept '-' as the stdin prompt marker.
 		// Keep canonical evidence out of argv, whose individual strings are
@@ -348,6 +362,11 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		}
 		codexHome = home
 		cmd.Env = append(cmd.Env, "CODEX_HOME="+home)
+		if m.requiredArchitectureTarget != nil {
+			// Codex dates rollout directories in its local time. The verifier
+			// and architecture reviewer look up native model proof by UTC day.
+			cmd.Env = append(cmd.Env, "TZ=UTC")
+		}
 	}
 	cleanup, err := workerlaunch.Prepare(cmd)
 	if err != nil {
@@ -529,12 +548,12 @@ func marshalCLIOutput(provider string, data []byte) ([]byte, string, error) {
 }
 
 // MarshalTaskDecomposition guides both planners without imposing a task count.
-const MarshalTaskDecomposition = "Create one task per independent requirement or component that needs a code change. Put checks of existing behavior in the plan acceptance criteria or the final check. Every new task declares type change and names the concrete edit it is expected to make. Split unrelated fixes and packages into separate tasks. You can assign the same provider and model to multiple tasks; each task gets its own worker. Declare explicit dependencies only for shared files or a result another task needs; leave independent tasks dependency-free so they can run in parallel and fail separately. Two tasks that change the same file never run side by side: Marshal does not combine their edits at merge, so make the later one depend on the earlier one (otherwise Marshal still runs them one after the other and builds the later one on the merged earlier one). If several criteria describe one inseparable change, explain that grouping in the task instructions. "
+const MarshalTaskDecomposition = "Create one task per independent requirement or component that needs a code change. Put checks of existing behavior in the plan acceptance criteria or the final check. Every new task declares type change and names the concrete edit it is expected to make. Split unrelated fixes and packages into separate tasks. You can assign the same provider and model to multiple tasks; each task gets its own worker. If a separate task documents or tests behavior another task introduces in this draft, list the implementing task IDs in documents_or_tests (use [] otherwise). Marshal adds those IDs to depends_on, so even disjoint files build after the implementation is merged. Put implementing tasks before their consumers. Declare explicit dependencies only for shared files or a result another task needs; leave independent tasks dependency-free so they can run in parallel and fail separately. Two tasks that change the same file never run side by side: Marshal does not combine their edits at merge, so make the later one depend on the earlier one (otherwise Marshal still runs them one after the other and builds the later one on the merged earlier one). If several criteria describe one inseparable change, explain that grouping in the task instructions. "
 
 // Shared by initial planning and amendments: verification cannot observe
 // arbitrary state that existed only while a worker was running.
 // MarshalCheckContract also governs the interactive planner briefing.
-const MarshalCheckContract = "Checks run in a fresh checkout of the committed result in a clean sandbox with no worker environment, network or temporary files from the worker. The source is read-only; write build outputs and generated reports under $MARSHAL_BUILD_DIR or /tmp. Checks must use only repository content; commit any evidence they need into the repository. Checks are rerun after an integration merge: verify the resulting repository content (files and their contents, build/test commands), never commit history, HEAD diffs or commit structure (including git diff-tree, log, rev-list or show HEAD). MARSHAL already records changed-file scope; do not ask checks to verify that scope. For newly chosen Python checks, prefer python3 if python is unavailable. "
+const MarshalCheckContract = "Marshal runs the assigned checks on the hand-in. Its results are the evidence of record. A task brief may suggest running the checks, but never make the worker running them or pasting their output an acceptance condition, even under strict control. Checks run in a fresh checkout of the committed result in a clean sandbox with no worker environment, network or temporary files from the worker. The source is read-only; write build outputs and generated reports under $MARSHAL_BUILD_DIR or /tmp. Checks must use only repository content; commit any evidence they need into the repository. Checks are rerun after an integration merge: verify the resulting repository content (files and their contents, build/test commands), never commit history, HEAD diffs or commit structure (including git diff-tree, log, rev-list or show HEAD). MARSHAL already records changed-file scope; do not ask checks to verify that scope. For newly chosen Python checks, prefer python3 if python is unavailable. Before proposing a check, calculate its expected result from the exact shell input after quoting and escaping, and make sure a correct implementation can pass it. Prefer a direct shell command to nested sh -c. The runtime executes checks on the base and reports launch errors for correction before review. "
 
 func requestsGovernedWork(goal string) bool {
 	lower := strings.ToLower(goal)
@@ -700,6 +719,19 @@ func (m *MarshalCLI) manualReviewSession() *MarshalCLI {
 }
 
 func (m *MarshalCLI) Review(ctx context.Context, task marshal.Task, handin marshal.HandIn, control marshal.Control) (marshal.Review, error) {
+	source, ok := ctx.Value(reviewSourceKey{}).(reviewSource)
+	if !ok || source.Commit == "" {
+		return m.reviewHandIn(ctx, task, handin, control, source)
+	}
+	var out marshal.Review
+	var reviewErr error
+	err := source.service.withCommitCheckout(ctx, source.Commit, func(dir string) {
+		out, reviewErr = m.reviewHandIn(context.WithValue(ctx, reviewCheckoutKey{}, dir), task, handin, control, source)
+	})
+	return out, errors.Join(err, reviewErr)
+}
+
+func (m *MarshalCLI) reviewHandIn(ctx context.Context, task marshal.Task, handin marshal.HandIn, control marshal.Control, source reviewSource) (marshal.Review, error) {
 	if m.Provider == "agy" && m.ConversationID != "" {
 		// A review can move to another quota group without changing the
 		// conversation used for planning.
@@ -708,7 +740,7 @@ func (m *MarshalCLI) Review(ctx context.Context, task marshal.Task, handin marsh
 		m = &reviewer
 	}
 	var out marshal.Review
-	prompt, paged := m.marshalReviewPacket(task, handin, control, "")
+	prompt, paged := m.marshalReviewPacket(task, handin, control, "", source)
 	dir := ""
 	if paged {
 		var err error
@@ -725,7 +757,7 @@ func (m *MarshalCLI) Review(ctx context.Context, task marshal.Task, handin marsh
 		if err != nil {
 			return out, err
 		}
-		prompt, _ = m.marshalReviewPacket(task, handin, control, pageNote)
+		prompt, _ = m.marshalReviewPacket(task, handin, control, pageNote, source)
 	}
 	err := m.turnWithReviewPages(ctx, prompt, marshalReviewSchema, &out, dir)
 	return out, err
@@ -779,7 +811,9 @@ func (m *MarshalCLI) Amend(ctx context.Context, run marshal.Run, reason string) 
 			item.existingType = true
 		}
 	}
-	bindAmendCriteria(&proposal, run.Tasks)
+	if run.Pause == nil || run.Pause.Code != marshal.CodePlanCheckFix {
+		bindAmendCriteria(&proposal, run.Tasks)
+	}
 	return m.materializeWithMode(ctx, proposal, run.PlanID, run.PlanVersion, workers, m.amendPlanMode(ctx, run))
 }
 
@@ -788,20 +822,21 @@ type marshalTaskProposal struct {
 }
 
 type marshalProposedTask struct {
-	ID           string   `json:"id"`
-	Title        string   `json:"title"`
-	Criteria     []string `json:"criteria"`
-	Paths        []string `json:"paths"`
-	DependsOn    []string `json:"depends_on"`
-	Components   []string `json:"components"`
-	Worker       string   `json:"worker"`
-	Model        string   `json:"model,omitempty"`
-	Effort       string   `json:"effort,omitempty"`
-	workerChoice *marshal.WorkerChoice
-	existingType bool                   // The runtime matched this type to a task in the approved plan.
-	Mode         marshal.WorkerMode     `json:"mode"`
-	Type         marshal.TaskType       `json:"type"`
-	Checks       []marshalProposedCheck `json:"checks"`
+	ID               string   `json:"id"`
+	Title            string   `json:"title"`
+	Criteria         []string `json:"criteria"`
+	Paths            []string `json:"paths"`
+	DependsOn        []string `json:"depends_on"`
+	DocumentsOrTests []string `json:"documents_or_tests,omitempty"`
+	Components       []string `json:"components"`
+	Worker           string   `json:"worker"`
+	Model            string   `json:"model,omitempty"`
+	Effort           string   `json:"effort,omitempty"`
+	workerChoice     *marshal.WorkerChoice
+	existingType     bool                   // The runtime matched this type to a task in the approved plan.
+	Mode             marshal.WorkerMode     `json:"mode"`
+	Type             marshal.TaskType       `json:"type"`
+	Checks           []marshalProposedCheck `json:"checks"`
 	// Instructions and ExpectedOutput become part of the approved plan
 	// task. Strict control requires instructions for every task.
 	Instructions   string `json:"instructions,omitempty"`
@@ -1033,6 +1068,18 @@ func (m *MarshalCLI) materializeWithMode(ctx context.Context, proposal marshalTa
 		}
 	}
 	draft := MarshalDraft{Plan: p}
+	for i := range proposal.Tasks {
+		item := &proposal.Tasks[i]
+		for j, producer := range item.DocumentsOrTests {
+			if !slices.ContainsFunc(proposal.Tasks[:i], func(task marshalProposedTask) bool { return task.ID == producer }) {
+				return MarshalDraft{}, rejectDraft(errors.New("invalid documentation or test dependency"),
+					fmt.Sprintf("tasks[%d].documents_or_tests[%d]", i, j), "name an earlier implementing task in this draft")
+			}
+			if !slices.Contains(item.DependsOn, producer) {
+				item.DependsOn = append(item.DependsOn, producer)
+			}
+		}
+	}
 	for i, item := range proposal.Tasks {
 		at := func(field string) string { return fmt.Sprintf("tasks[%d].%s", i, field) }
 		if w := m.taskWorkers; w != nil {
@@ -1145,6 +1192,10 @@ func (m *MarshalCLI) materializeWithMode(ctx context.Context, proposal marshalTa
 	if warnings := DraftFileScopeWarnings(draft.Tasks); len(warnings) > 0 {
 		draft.Plan.MarshalWarnings = append(draft.Plan.MarshalWarnings, warnings...)
 	}
+	draft.materializedPlan, err = json.Marshal(draft.Plan)
+	if err != nil {
+		return MarshalDraft{}, err
+	}
 	return draft, nil
 }
 
@@ -1159,7 +1210,7 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 	// The verifier starts clean: a CLI that already holds a conversation
 	// is not a fresh session, and its evidence says so.
 	record := marshal.VerifierEvidence{Reviewer: "verifier:" + m.Provider, Provider: m.Provider, Commit: head, Verdict: "incomplete", FreshSession: m.ConversationID == ""}
-	var verdict struct {
+	type finalVerdict struct {
 		Head     string   `json:"head"`
 		Verdict  string   `json:"verdict"`
 		Findings []string `json:"findings"`
@@ -1170,15 +1221,33 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 	}
 	sum := sha256.Sum256(input)
 	record.InputDigest = "sha256:" + hex.EncodeToString(sum[:])
-	if err := m.turn(ctx, marshalRuntimeProofInstruction(session)+"Perform independent pre-delivery verification of the current integration tree. The target branch intentionally remains unchanged until this verification passes and the runtime applies close authorization. Verify the committed task artifacts and all goal constraints on those artifacts; do not require the subsequent delivery or closed state to have happened already. For a goal that names worker effort, use the runtime-verified Session.worker_start_efforts for recorded settings on integrated tasks. Treat absent settings as unknown and do not fail solely because a setting is absent. Compare HEAD with the supplied commit, review task changes against their criteria, and return JSON with head, verdict (pass or fail), and findings. Fail if evidence is insufficient: "+string(input), marshalVerifySchema, &verdict); err != nil {
+	instruction := marshalRuntimeProofInstruction(session) + "Perform independent pre-delivery verification of the current integration tree. The target branch intentionally remains unchanged until this verification passes and the runtime applies close authorization. Verify the committed task artifacts and all goal constraints on those artifacts; do not require the subsequent delivery or closed state to have happened already. For a goal that names worker effort, use the runtime-verified Session.worker_start_efforts for recorded settings on integrated tasks. Treat absent settings as unknown and do not fail solely because a setting is absent. Compare HEAD with the supplied commit, review task changes against their criteria, and return JSON with head, verdict (pass or fail), and findings. Fail if evidence is insufficient: "
+	parts, err := m.finalMaterial(ctx, instruction, string(input), marshalVerifySchema, head, run.BaseCommit, session.RuntimeProof)
+	if err != nil {
 		return record, err
 	}
-	record.SessionID = m.ConversationID
-	record.Commit, record.Verdict, record.Findings = verdict.Head, verdict.Verdict, verdict.Findings
-	if verdict.Head != head || verdict.Verdict != "pass" {
-		return record, fmt.Errorf("independent verification refused commit %s: verdict=%q findings=%v", head, verdict.Verdict, verdict.Findings)
+	defer parts.close()
+	var refusal error
+	for i := range parts.prompts {
+		var verdict finalVerdict
+		if err := parts.turn(ctx, m, i, &verdict); err != nil {
+			return record, err
+		}
+		if refusal == nil {
+			record.SessionID = m.ConversationID
+		}
+		record.Findings = append(record.Findings, verdict.Findings...)
+		if verdict.Head != head || verdict.Verdict != "pass" {
+			if refusal == nil {
+				record.Commit, record.Verdict = verdict.Head, verdict.Verdict
+				refusal = fmt.Errorf("independent verification refused commit %s: verdict=%q findings=%v", head, verdict.Verdict, verdict.Findings)
+			}
+		}
 	}
-	return record, nil
+	if refusal == nil {
+		record.Verdict = "pass"
+	}
+	return record, refusal
 }
 
 func verifierInput(run marshal.Run, head string, session verification.Session) ([]byte, error) {
@@ -1310,4 +1379,19 @@ func (m *MarshalCLI) ownerTurnModel(ctx context.Context) string {
 		}
 	}
 	return ""
+}
+
+func (m *MarshalCLI) shortenedArchitecture(body string) bool {
+	return m.requiredArchitectureTarget != nil && strings.HasPrefix(body, "Shortened material: ")
+}
+
+func agyRolePrompt(prompt, schema string, shortenedArchitecture, pages bool) string {
+	role := "Use only the supplied task and evidence. Do not invoke any tools, including MCP tools."
+	if verifierSchemaReadsFiles(schema) || schema == marshalReviewSchema || shortenedArchitecture {
+		role = "Use read-only tools to independently inspect the assigned repository and exact commit. Do not invoke MCP mutation tools."
+	}
+	if pages {
+		role = "Use read-only tools to inspect the assigned repository and the attached hand-in pages. Do not invoke MCP mutation tools."
+	}
+	return marshalRoleTurnAgyPreamble + role + " Do not run project-startup routines or write files. Return exactly one JSON object directly in your final response, matching this schema: " + schema + "\n\n" + prompt
 }

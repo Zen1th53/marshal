@@ -161,11 +161,17 @@ func countTasks(tasks []boardmodel.TaskRow) taskCounts {
 // They are counted in review too; the run line moves them to waiting.
 func countBoardTasks(b boardmodel.Board) taskCounts {
 	c := countTasks(b.Tasks)
+	if b.Run.PauseCode == marshal.CodePlanCheckFix && slices.ContainsFunc(b.Tasks, func(t boardmodel.TaskRow) bool {
+		return t.ID == b.Run.PauseTask && t.State == boardmodel.TaskReview
+	}) {
+		c.owner++
+	}
 	if b.ManualReviewing == nil {
 		return c
 	}
 	for _, t := range b.Tasks {
-		if (t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted) && !b.ManualReviewing[t.ID] {
+		if (t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted) && !b.ManualReviewing[t.ID] &&
+			(b.Run.PauseCode != marshal.CodePlanCheckFix || b.Run.PauseTask != t.ID) {
 			c.owner++
 		}
 	}
@@ -722,13 +728,15 @@ func flowRunWork(in flowIn) string {
 type ownerAsk struct {
 	line  string
 	inbox bool
-	ref   string // what a click on its inbox line reaches: v2RefInbox or v2RefGate and the id
+	kind  string
+	ref   string // the Inbox selection route and the target key
 }
 
 // The refs of the inbox lines a click reaches (boardv2_mouse.go).
 const (
 	v2RefInbox = "inbox:"
 	v2RefGate  = "gate:"
+	v2RefOwner = "owner:"
 )
 
 // ownerAsks is everything that waits for the owner now, in the order the
@@ -737,15 +745,15 @@ const (
 func ownerAsks(in flowIn) []ownerAsk {
 	v := in.v
 	var out []ownerAsk
-	ref := ""
+	ref, kind := "", ""
 	add := func(inbox bool, line string) {
 		if line = homeAskLine(line); line != "" {
-			out = append(out, ownerAsk{line: line, inbox: inbox, ref: ref})
+			out = append(out, ownerAsk{line: line, inbox: inbox, kind: kind, ref: ref})
 		}
-		ref = ""
+		ref, kind = "", ""
 	}
 	for _, it := range planApprovalFirst(v.board.Inbox, v.gates) {
-		ref = v2RefInbox + it.Request.Key()
+		ref, kind = v2RefInbox+it.Request.Key(), decisionInbox
 		line := inboxAskLine(it)
 		if in.manual && marshal.ManualSafeguardsOptional && it.Kind == boardmodel.InboxMemory {
 			// Manual (default edition): the owner asked for no memory
@@ -757,7 +765,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 	}
 	for _, g := range v.gates {
 		if !g.sent && !g.next {
-			ref = v2RefGate + g.key
+			ref, kind = v2RefGate+g.key, g.kind
 			if g.autoReview {
 				add(true, g.title)
 			} else {
@@ -765,44 +773,42 @@ func ownerAsks(in flowIn) []ownerAsk {
 			}
 		}
 	}
-	// The owner cards, in the decision card's order (ownerCardOrder).
-	for _, kind := range (ownerCardsOpen{guard: v.guard != nil, next: v.next != nil, ask: v.ask != nil, req: v.req != nil, change: v.change != nil}).kinds() {
+	// Keep every owner card reachable from its Inbox row.
+	for _, openKind := range (ownerCardsOpen{guard: v.guard != nil, next: v.next != nil, ask: v.ask != nil, req: v.req != nil, change: v.change != nil}).kinds() {
+		kind = openKind
 		switch kind {
 		case decisionGuard:
+			ref = v2RefOwner + ownerCardKey(kind, "", v.guard.at)
 			add(true, "changed files: keep or undo them")
 		case decisionNext:
+			ref = v2RefOwner + "next:" + v.next.RunID
 			add(true, "the run is done: choose what is next")
 		case decisionAsk:
 			if !v.ask.answerPending() {
+				ref = v2RefOwner + v.ask.decisionKey()
 				add(true, "the Marshal asks: "+firstLine(v.ask.Question))
 			}
 		case decisionRequirements:
+			ref = v2RefOwner + ownerCardKey(kind, "", v.req.At)
 			add(true, "check the requirements")
 		case decisionChange:
+			ref = v2RefOwner + ownerCardKey(kind, v.change.runID+":", v.change.at)
 			add(true, "confirm the plan change")
 		}
+		kind, ref = "", ""
 	}
 	turn := in.manualTurn
 	pausedMerge := turn != nil && turn.step == "merge" && turn.afterPause
 	if pausedMerge {
 		add(true, turn.ask())
 	}
-	if v.quotaCardActive() {
-		add(false, "limits reached: choose how to continue")
-	} else if s, ok := v.stopNotice(); ok {
-		if s.waiting {
-			add(false, "run paused: "+s.reason)
-		} else {
-			add(false, "run stopped: "+firstSet(s.reason, "choose how to recover"))
-		}
-	}
-	if v.board.Run.UserPaused && in.hasRun {
-		add(false, "You stopped the run. Choose Ctrl+K Continue or use the Web Continue button when ready.")
-	}
 	if in.chatBlocked > 0 {
 		add(false, "send or clear your unsent text in the Marshal chat")
 	}
 	if m := in.milestone; !in.hasRun && m != nil && m.OwnerTurn && len(out) == 0 {
+		if in.archPending && m.Step == stageArch {
+			kind = decisionArchitecture
+		}
 		add(false, m.Now)
 	}
 	if r := in.draftRejected; in.fixingPlan() && r.overdue(in.now) {
@@ -872,52 +878,167 @@ func architectureAcceptLine(revision int64) string {
 // owner (and how many more), or "nothing" with the next expected ask.
 const manualVerifyDelivered = app.ManualDeliveryCheckWarning
 
+type fromYouUrgency int
+
+const (
+	fromYouPause fromYouUrgency = iota
+	fromYouArchitectureBlock
+	fromYouQuestion
+	fromYouRequirements
+	fromYouDecision
+	fromYouArchitecture
+	fromYouSavedAnswer
+	fromYouIdle
+)
+
+// decisionUrgency orders the owner decisions in both the Home line and the
+// card selection. Pauses and chat questions also enter the Home selection.
+func decisionUrgency(kind string, answerPending, architectureBlocks bool) fromYouUrgency {
+	switch {
+	case answerPending:
+		return fromYouSavedAnswer
+	case kind == decisionAsk:
+		return fromYouQuestion
+	case kind == decisionRequirements:
+		return fromYouRequirements
+	case kind == decisionArchitecture && architectureBlocks:
+		return fromYouArchitectureBlock
+	case kind == decisionArchitecture:
+		return fromYouArchitecture
+	default:
+		return fromYouDecision
+	}
+}
+
+func (in flowIn) architectureBlocks() bool {
+	line, _ := planningContextLine(in.plannerError)
+	progress := in.run.ArchitectureProgress
+	return line == architectureReviewNext && in.chatBlocksPlanning() ||
+		in.hasRun && !in.lastRun && (strings.HasPrefix(progress, marshal.ArchitectureAcceptProgress) ||
+			strings.HasPrefix(progress, "Review and Accept revision "))
+}
+
+type fromYouItem struct {
+	rank fromYouUrgency
+	line string
+	ok   bool
+	card bool
+}
+
 func fromYou(in flowIn) (string, bool) {
-	if in.chatPrompt != "" {
-		return in.chatPrompt, false
+	item := selectFromYou(in, nil)
+	return item.line, item.ok
+}
+
+// selectFromYou picks the first blocker. A frame supplies its actionable
+// cards, so dismissed cards remain in the Inbox without taking over Home.
+func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
+	best := fromYouItem{rank: fromYouIdle, line: "nothing", ok: true}
+	pick := func(rank fromYouUrgency, line string, card ...bool) {
+		if line != "" && rank < best.rank {
+			best = fromYouItem{rank: rank, line: line, card: len(card) > 0 && card[0]}
+		}
+	}
+	pause := in.pauseLine()
+	if in.run.FinalCheckRefused() {
+		pause = cleanBoard(app.RedactApprovalText(strings.Join(in.run.Pause.RefusedPoints, " ")))
+		if in.run.CanFixFinalCheck() {
+			pause += " · " + marshal.FinalFixOrder
+		} else {
+			pause += " · Deliver anyway / Stop"
+		}
+	}
+	if b != nil && b.Paused != nil {
+		pause = firstSet(pause, b.Paused.Cause, b.Paused.Title)
+	}
+	if b != nil && b.Decision != nil && b.Decision.Resume {
+		pick(fromYouPause, b.Decision.Title, true)
+	}
+	pick(fromYouPause, pause)
+	// A provider dialog cannot take the owner's Manual key. Home
+	// shows the dialog alongside the command in that case.
+	if in.manualTurn == nil {
+		pick(fromYouQuestion, in.chatPrompt)
+	}
+	archBlocks := in.architectureBlocks()
+	if b != nil && b.Decision != nil {
+		d := b.Decision
+		line := d.Title
+		if d.Kind == decisionArchitecture && in.archPending {
+			line = archFromYou(in)
+			if contextLine, _ := planningContextLine(in.plannerError); archBlocks && contextLine == architectureReviewNext {
+				line = contextLine
+			}
+		}
+		pick(decisionUrgency(d.Kind, d.AnswerPending, archBlocks), line, true)
+	}
+	if in.chatAsked && in.chatBlocked == 0 {
+		pick(fromYouQuestion, vm.ChatAskedLine)
 	}
 	if in.chatBlocksPlanning() {
-		if line, ownerAction := planningContextLine(in.plannerError); line != "" {
-			if ownerAction {
-				return line, false
+		if line, ownerAction := planningContextLine(in.plannerError); ownerAction {
+			rank := fromYouDecision
+			if line == architectureReviewNext {
+				rank = fromYouArchitectureBlock
 			}
-			if !in.archPending || in.archAnswering {
-				return line, true
-			}
+			pick(rank, line)
 		}
 	}
 	if in.archPending && !in.archAnswering {
-		return archFromYou(in), false
+		pick(decisionUrgency(decisionArchitecture, false, archBlocks), archFromYou(in))
+	}
+	for _, ask := range ownerAsks(in) {
+		if b == nil || ask.kind == "" {
+			pick(decisionUrgency(ask.kind, false, archBlocks), ask.line)
+		}
+	}
+	if best.rank == fromYouIdle && in.run.FinalFixTask != "" && in.run.State != marshal.Closed {
+		for _, task := range in.run.Tasks {
+			if task.PlanTaskID == in.run.FinalFixTask && task.State != marshal.Merged {
+				return fromYouItem{rank: fromYouIdle, line: fmt.Sprintf("fixing what the final check refused (round %d of %d)", in.run.FinalFixRound, marshal.FinalFixLimit), ok: true}
+			}
+		}
+	}
+	if best.rank != fromYouIdle {
+		return best
 	}
 	if manualUnverifiedDelivery(in.run) {
 		notice := firstSet(in.deliveryNotice, manualVerifyDelivered)
-		return notice, notice != app.ManualDeliveryNoFinalCheck
+		return fromYouItem{rank: fromYouIdle, line: notice, ok: notice == app.ManualDeliveryNoFinalCheck}
 	}
 	if in.chatBlocksPlanning() {
+		if line, _ := planningContextLine(in.plannerError); line != "" {
+			return fromYouItem{rank: fromYouIdle, line: line, ok: true}
+		}
+		line := "retry the Marshal chat with m in the terminal"
 		if in.plannerError != "" {
-			return "Fix the provider or switch planners (m). The planner said: " + in.plannerError, false
+			line = "Fix the provider or switch planners (m). The planner said: " + in.plannerError
 		}
-		return "retry the Marshal chat with m in the terminal", false
+		return fromYouItem{rank: fromYouIdle, line: line}
 	}
-	asks := ownerAsks(in)
-	if in.chatAsked && in.chatBlocked == 0 {
-		// A direct question from the Marshal takes priority over cached cards.
-		return vm.ChatAskedLine, false
+	if next := nextAsk(in); next != "" {
+		best.line = "nothing · next ask: " + next
+	} else if in.memoryAwaiting > 0 {
+		best.line = memoryAwaitingLine(in.memoryAwaiting)
 	}
-	if len(asks) == 0 {
-		if next := nextAsk(in); next != "" {
-			return "nothing · next ask: " + next, true
+	return best
+}
+
+func (in flowIn) pauseLine() string {
+	v := in.v
+	if s, ok := v.stopNotice(); ok {
+		if s.waiting {
+			return "run paused: " + s.reason
 		}
-		if in.memoryAwaiting > 0 {
-			return memoryAwaitingLine(in.memoryAwaiting), true
-		}
-		return "nothing", true
+		return "run stopped: " + firstSet(s.reason, "choose how to recover")
 	}
-	line := asks[0].line
-	if len(asks) > 1 {
-		line += fmt.Sprintf(" · %d more waiting", len(asks)-1)
+	if v.quotaCardActive() {
+		return "limits reached: choose how to continue"
 	}
-	return line, false
+	if v.board.Run.UserPaused && in.hasRun {
+		return "You stopped the run. Choose Ctrl+K Continue or use the Web Continue button when ready."
+	}
+	return ""
 }
 
 // Auto's From you lines while an architecture revision waits for the
@@ -1464,6 +1585,9 @@ func flowTasks(in flowIn) []vm.Task {
 			}
 		case boardmodel.TaskReview:
 			row.State = "review"
+			if b.Run.PauseCode == marshal.CodePlanCheckFix && b.Run.PauseTask == t.ID {
+				row.State, row.Note = "waiting", "plan check fix"
+			}
 		case boardmodel.TaskAccepted:
 			row.State, row.Note = "review", "merging"
 		case boardmodel.TaskWorking:
@@ -1489,8 +1613,13 @@ func flowTasks(in flowIn) []vm.Task {
 			row.State, row.Note = "waiting", waitsOn(deps[t.ID], state)
 		}
 		row.Waiting = taskWaiting(in, t, deps[t.ID], state, approvals)
-		if t.State == boardmodel.TaskRework && row.Waiting != nil && row.Waiting.Code == vm.WaitOwner {
-			row.Note = "waiting for you"
+		if t.State == boardmodel.TaskRework && row.Waiting != nil {
+			switch {
+			case row.Waiting.Source == vm.SourceHandInReview:
+				row.Note = "rebuild pending"
+			case row.Waiting.Code == vm.WaitOwner:
+				row.Note = "waiting for you"
+			}
 		}
 		if row.Waiting != nil && strings.HasPrefix(row.Waiting.Inspect, "/marshal merge ") {
 			switch t.State {
@@ -1630,6 +1759,9 @@ func flowActivity(in flowIn) []vm.Event {
 		}
 		if e.Type == events.EventTypeMarshalTaskAccepted {
 			accepted[e.Sequence] = acceptedChecksDetail(e)
+		}
+		for _, note := range app.AcceptedReviewNotes(e) {
+			evs = append(evs, vm.Event{At: e.At, Kind: "review_note", Text: e.TaskID + " · " + note})
 		}
 		if reason, _ := e.Data[app.ManualBuildFailureKey].(string); reason != "" {
 			buildFailures[e.Sequence] = reason
@@ -1783,7 +1915,7 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 		e.Kind, e.Tone, e.Text = "note", vm.ToneMuted, subject+" "+firstSet(l.Word, "cancelled")
 	case events.EventTypeMarshalPlanApproved:
 		e.Kind, e.Tone, e.Text = "plan", vm.ToneInfo, "plan approved"
-	case events.EventTypeMarshalPlanAmended:
+	case events.EventTypeMarshalPlanAmended, events.EventTypeMarshalPlanCheckFix, events.EventTypeMarshalPlanCheckRechecked:
 		e.Kind, e.Tone, e.Text = "plan", vm.ToneInfo, firstSet(subject, "plan")+" "+firstSet(l.Word, "amended")
 	default:
 		return vm.Event{}, false
@@ -1973,6 +2105,16 @@ func runStopWaiting(in flowIn) *vm.Waiting {
 // taskWaiting uses the run's admission rules for queued tasks, including
 // worker slots that are still reserved while exit proof is pending.
 func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[string]boardmodel.TaskState, approvals map[string]app.ApprovalNoticeView) *vm.Waiting {
+	if t.State == boardmodel.TaskRework {
+		if i := manualTaskIndex(in.run, t.ID); i >= 0 && in.run.Tasks[i].WaitForTask != "" {
+			supplier := in.run.Tasks[i].WaitForTask
+			label := "Waits for " + supplier + " to merge before rebuilding"
+			if state[supplier] == boardmodel.TaskMerged {
+				label = "Rebuild on the merged change from " + supplier
+			}
+			return &vm.Waiting{Code: vm.WaitDependency, Label: label + " · no rework counted", BlockerID: supplier, Source: vm.SourceHandInReview, Inspect: "task " + supplier}
+		}
+	}
 	if a, ok := approvals[t.ID]; ok && t.State != boardmodel.TaskMerged && t.State != boardmodel.TaskCancelled {
 		return approvalWait(a)
 	}

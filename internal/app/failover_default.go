@@ -79,7 +79,7 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, _ string, 
 		}
 	}
 	if s.runtime != nil && t.ImportedResult == nil {
-		id, err := s.workerRoleModel(ctx, *run, t, policy, admission)
+		id, err := s.builderSelector(ctx,*run,policy)(t,admission)
 		if err != nil {
 			return providerDispatch{}, err
 		}

@@ -1,0 +1,194 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
+	"github.com/Zen1th53/marshal/internal/buildversion"
+	"github.com/Zen1th53/marshal/internal/harness"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+)
+
+func (s *MarshalService) currentRoleProfile(ctx context.Context, provider string, p *model.HarnessProfile) bool {
+	if p == nil || p.MarshalVersion != buildversion.Version || p.ExpiresAt.IsZero() || p.ProbedAt.After(s.clock()) || strings.TrimSpace(p.DefaultModel) == "" {
+		return false
+	}
+	return harness.AssessGovernance(*p, installedCLIVersion(ctx, provider), s.clock()).Governed()
+}
+
+func (s *MarshalService) roleDispatch(run marshal.Run, t marshal.Task) bool {
+	return s.runtime != nil && s.Store != nil && run.Process05Bound && t.Mode == marshal.Governed && t.ImportedResult == nil
+}
+
+// One sweep belongs to one selection, including every fallback. It never
+// chooses a different provider. Routing and consent remain with the caller.
+func (s *MarshalService) recheckRole(ctx context.Context, settings marshal.Settings, role string, run *marshal.Run, t marshal.Task) map[string]error {
+	failures := map[string]error{}
+	if s.runtime == nil || s.Store == nil {
+		return failures
+	}
+	for _, provider := range MarshalProviders() {
+		if ctx.Err() != nil || !settings.ProviderEnabled(provider) || provider == "agy" && !privateAGYEnabled() {
+			continue
+		}
+		if installedCLIVersion(ctx, provider) == "" {
+			continue
+		}
+		explicit, preferred := "", ""
+		var bounds []string
+		if run == nil {
+			explicit = s.knowledgeRoleCLI(provider, s.Repository).ownerTurnModel(ctx)
+		} else {
+			candidate := t
+			candidate.Worker = provider
+			choice := s.dispatchWorkerChoice(ctx, settings, candidate)
+			explicit = explicitWorkerModel(candidate, settings, choice)
+			if choice != nil {
+				preferred = choice.ModelArg
+			}
+			if p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion); err == nil {
+				route := p.Routes[t.PlanTaskID]
+				if marshal.WorkerProviderID(route.Provider) == provider {
+					if preferred == "" {
+						preferred = route.Model
+					}
+					if !flexibleWorkerModels || !run.Process05Parallel {
+						bounds = []string{route.Model}
+						preferred = route.Model
+					}
+				}
+			} else if !flexibleWorkerModels || !run.Process05Parallel {
+				failures[provider] = err
+				continue
+			}
+		}
+		if err := s.checkRoleProvider(ctx, settings, role, provider, explicit, preferred, bounds); err != nil {
+			failures[provider] = err
+		}
+	}
+	return failures
+}
+
+func (s *MarshalService) checkRoleProvider(ctx context.Context, settings marshal.Settings, role, provider, explicit, preferred string, bounds []string) error {
+	fail := func(reason string) error { return &roleModelError{role: role, detail: provider + " " + reason} }
+	switch s.runtime.roleAuth(ctx, provider) {
+	case AuthStatusSignedIn:
+	case AuthStatusNotSignedIn:
+		return fail("is not signed in")
+	default:
+		return fail("sign-in could not be confirmed")
+	}
+	p, err := s.Store.GetHarnessProfile(ctx, marshalHarnessName(provider))
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
+		return fail("check could not be read")
+	}
+	id, err := s.catalogRoleModel(ctx, settings, role, provider, explicit, preferred, bounds)
+	if err != nil {
+		return err
+	}
+	if providers.SameModel(provider, id, preferred) && explicit == "" {
+		id = preferred
+	}
+	if s.currentRoleProfile(ctx, provider, p) && !harnessReverifyNative(*p) {
+		if providers.ContainsModel(provider, p.SupportedModels, id) {
+			return nil
+		}
+		if bounds == nil && explicit == "" && len(p.SupportedModels) > 0 {
+			if _, err = s.catalogRoleModel(ctx, settings, role, provider, "", preferred, p.SupportedModels); err == nil {
+				return nil
+			}
+		}
+	}
+	if modelLimited(provider, id, time.Now()) || !s.runtime.reviewProviderHasRoom(provider, id) {
+		return fail("is at its limit")
+	}
+	_, err = s.runtime.VerifyMarshalWorker(ctx, provider, id)
+	message := "Re-checked " + provider + " " + id + " for " + role
+	if err != nil {
+		reason := "did not pass the provider check"
+		switch {
+		case isProviderAuthFailure(err.Error()):
+			reason = "is not signed in"
+		case errors.Is(err, context.DeadlineExceeded), strings.Contains(err.Error(), "timed out"):
+			reason = "timed out"
+		case strings.Contains(err.Error(), "provider limit"):
+			reason = "is at its limit"
+		case errors.Is(err, errHarnessProbeReply):
+			reason = "did not return the expected reply"
+		case reviewModelRejection.MatchString(err.Error()):
+			reason = "does not offer " + id
+		}
+		message += ": " + reason + "."
+		err = fail(reason)
+	} else {
+		s.runtime.noteProviderSessionSucceeded(provider)
+		message += ": ready."
+	}
+	if s.RecordActivity != nil {
+		s.RecordActivity(message)
+	}
+	return err
+}
+
+// A role dispatch owns its sweep, including retries on other providers.
+// A new dispatch (including owner continue) starts with no results.
+type roleSelection struct {
+	service  *MarshalService
+	role     string
+	failures map[string]error
+}
+
+func (d *roleSelection) recheck(ctx context.Context, settings marshal.Settings) {
+	if d.failures == nil {
+		d.failures = d.service.recheckRole(ctx, settings, d.role, nil, marshal.Task{})
+	}
+}
+
+func (d *roleSelection) selectModel(ctx context.Context, settings marshal.Settings, provider, explicit, preferred string, allowed []string) (string, error) {
+	s := d.service
+	provider = marshal.WorkerProviderID(provider)
+	choose := func() (string, error) {
+		if failure := d.failures[provider]; failure != nil {
+			return "", failure
+		}
+		models := allowed
+		if models == nil && s.runtime != nil && s.Store != nil && settings.ProviderEnabled(provider) {
+			p, err := s.Store.GetHarnessProfile(ctx, marshalHarnessName(provider))
+			if err == nil && s.currentRoleProfile(ctx, provider, p) && !harnessReverifyNative(*p) {
+				models = p.SupportedModels
+			} else if installedCLIVersion(ctx, provider) != "" {
+				return "", &roleModelError{role: d.role, detail: provider + " has not passed its check"}
+			}
+		}
+		return s.catalogRoleModel(ctx, settings, d.role, provider, explicit, preferred, models)
+	}
+	id, err := choose()
+	if err == nil || d.failures != nil {
+		return id, err
+	}
+	d.recheck(ctx, settings)
+	return choose()
+}
+
+// The closure lives only for one dispatch. Quota previews still use the
+// read-only workerRoleModel and cannot consume a verification attempt.
+func (s *MarshalService) builderSelector(ctx context.Context, run marshal.Run, settings marshal.Settings) func(marshal.Task, providerDispatch) (string, error) {
+	var failures map[string]error
+	return func(t marshal.Task, a providerDispatch) (string, error) {
+		id, err := s.workerRoleModel(ctx, run, t, settings, a)
+		if err == nil {
+			return id, nil
+		}
+		if failures == nil {
+			failures = s.recheckRole(ctx, settings, "builder", &run, t)
+		}
+		if failure := failures[marshal.WorkerProviderID(t.Worker)]; failure != nil {
+			return "", failure
+		}
+		return s.workerRoleModel(ctx, run, t, settings, a)
+	}
+}

@@ -34,6 +34,7 @@ func (s *Server) WithBoardFailure(failure func(*app.CommandFailureUpdate) app.Co
 const OperatorBoardOnlyVersion = "v1-board"
 
 func (s *Server) operatorBoardRoutes(mux *http.ServeMux, credential *workerlaunch.Credential, version string) {
+	s.providerHomeRoutes(mux, credential)
 	mux.HandleFunc("POST /v1/operator/board/link", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
 		if !credential.Authorizes(r.Header.Get("Authorization")) {
 			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())

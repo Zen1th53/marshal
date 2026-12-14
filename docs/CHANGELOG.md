@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.9.14
+
+Fixes from the 0.9.13 trials on Mac and Linux.
+
+- **A paused run resumes in one step.** When a run waits for you, From you shows the most urgent thing first: a pause and its reason, an open question, requirements to confirm, and only then the architecture. y, Ctrl+K Continue and the Web Board's Continue each act on exactly the card you see.
+- **Docs and test tasks follow the code they describe.** The plan makes a README or test task depend on the task whose change it documents, a rebuild starts from the run's current head, and a return caused only by a change another task delivers does not use up the task's rework allowance.
+- **A broken plan check is fixed in the plan.** Marshal runs each task check once before publishing the plan and rejects shell, launch and Python errors. When a reviewer finds that the check itself is wrong, the plan is corrected for your approval, the hand-in is checked again, and the task's rework allowance is not used.
+- **One chat order carries several steps to the end.** "Review A and B, then merge both, then build C" waits for each review verdict, merges the accepted tasks in order, reports the returned ones, and starts the build. This works the same in Claude, Codex, agy and opencode chats, and in a run upgraded from an older version. An order is taken only when Marshal can read your whole input.
+- **A passing check is enough evidence.** When the check Marshal runs on a hand-in passes, a task is no longer returned only because the worker did not run that check itself.
+- **A review returns work only against the task's own criteria.** A reviewer may return a task for a failed criterion, a failed check, a confirmed requirement it quotes, or a defect that makes the change unsafe. Any other finding is shown to you as a note on the accept and does not use up the task's rework allowance.
+- **Accept the architecture from the Web Board.** The From you card leads straight to an Accept revision button under Architecture; if something blocks it, the reason is shown next to the disabled button.
+- **"Review X, then merge it" runs to the end** in every form the Board suggests, including pronouns such as "it", "both" and "them".
+- **A merge you name in chat is your merge.** In Manual, any chat message that names "merge <task>" carries your authority for exactly that merge, wherever it stands in the message and whichever provider runs the chat: "Merge T1, then build T2 and T3", "Explain the changes and merge a", "Merge a and b". A merge you did not name is still refused, and the refusal says what to type.
+- **A new Codex home reaches a running control centre.** If you start Marshal with a different `CODEX_HOME` while the control centre is running, Marshal asks whether to restart it with the new home.
+- **Quit leaves nothing behind.** After q and Quit, no Marshal, chat or helper process of that project keeps running, on Mac and Linux.
+- **The chat uses the Codex home you started Marshal with.** When `CODEX_HOME` is set, the chat, builds and reviews use that account, and the limits bar shows it.
+- **A plan may check with a test that fails first.** The check Marshal runs before publishing a plan accepts a check that fails because the task has not made its change yet: a test file the task creates, an exception from the code under test, a failing test. It still refuses a check that cannot start at all (shell syntax error, command not found), and names the line of your command.
+- **A plan check fix after a review never deadlocks.** When a review asks for a corrected task check and you press Tell the planner, the corrected check is admitted in one step, the task stops showing as reviewing once its verdict is recorded, and in Auto the task is checked again. A fix that changes anything other than checks is refused and names the field.
+- **A final check refusal is repaired inside the same Auto run.** When the final check withholds delivery and names what it does not accept, Auto adds one "Final check fix" task with those points, builds, reviews and merges it, and runs the final check again, at most twice. After that From you shows what is still refused and offers Deliver anyway or Stop. In Manual, say "Fix the final check points".
+- **The architecture review opens for a big project.** A proposal with dozens of parts and hundreds of links opens in the Web Board and can be accepted. If the review cannot be built, the Architecture section says why next to the Accept button instead of staying on Loading.
+- **The final check fix may change the files the refusal names.** The fix task's scope covers the files and components the final check points at, so a defect in a file the first tasks did not list can be repaired in the same run.
+- **y closes a merged Manual run even when the chat is busy.** The Board keys for build, merge and close run the Marshal function directly. A provider dialog in the chat (for example a rate limit question) is shown as a From you line.
+- **The final check always runs, whatever the size of the change.** When its material is too large, Marshal sends the changed parts and an outline of the rest, or checks the run in groups, instead of pausing with "too large".
+- **The final check no longer pauses around midnight.** The check looked for its proof under the UTC day while Codex filed it under the local day, so for some hours each night a finished run paused with "the final check could not be tied to the project's accepted design". Both now use the same day.
+- **After an upgrade a role repairs old provider checks itself.** A project opened by an older Marshal could wait with "No strong model for builder" although a strong model was signed in. The role now re-checks the providers before it waits, and a pause names every provider with its reason.
+
 ## 0.9.13
 
 A fix for 0.9.12: please upgrade.

@@ -131,6 +131,11 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 				ctx, cancel := context.WithTimeout(w.workers.context(), commandTimeout)
 				defer cancel()
 				resume := i.Op == "run/resume"
+				if resume {
+					// This is the toolbar action issued without a card.
+					// Refuse if an owner card appeared after its preview.
+					ctx = context.WithValue(ctx, boardContinueKey{}, boardContinueTarget{})
+				}
 				w.cmd.commandSequence.Add(1)
 				line, err := w.cmd.controlWork(ctx, resume, &i.Revision)
 				result, status := webboard.Result{Status: "done", Text: line}, "applied"

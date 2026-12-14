@@ -173,7 +173,7 @@ func explainArchitectureReturnPause(run *marshal.Run, t marshal.Task, reasons []
 // the return reason on the task has them all.
 const architecturePauseFindingLimit = 320
 
-// checkArchitectureReview refuses incomplete reviews and converts mismatches to returns.
+// checkArchitectureReview validates the architecture observation in the review.
 func checkArchitectureReview(r *marshal.Review, required bool) error {
 	if !required {
 		return nil
@@ -185,8 +185,6 @@ func checkArchitectureReview(r *marshal.Review, required bool) error {
 			}
 		}
 		r.ArchitectureVerdict = "mismatches"
-		r.Verdict = marshal.VerdictReturn
-		r.Reasons = append(r.Reasons, r.ArchitectureMismatches...)
 		return nil
 	}
 	if r.ArchitectureVerdict != "conforms" {

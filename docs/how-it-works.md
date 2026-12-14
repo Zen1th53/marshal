@@ -47,6 +47,25 @@ capitalization. Names such as `payment-integration` are allowed. If plan validat
 or binding reports a reserved ID, rename the task and update any dependencies
 that refer to it.
 
+### Docs and tests for changes in the same run
+
+When a separate task documents or tests a change planned in the same run, the
+draft names the implementing task in `documents_or_tests`. Marshal adds it to
+the task's dependencies, so the docs or tests build after the implementation
+is merged, even when the tasks edit different files.
+
+A rebuild after a return uses the current run integration head, including
+work merged since the previous attempt. The reviewers see the hand-in
+applied to that head in a detached checkout. The original attempt and its
+check results remain available as evidence.
+
+If the only reason to return a hand-in is a change supplied by another task
+in the run, the return uses none of the worker's rework allowance. The terminal
+Run view and the Web Work page name the supplying task. An open supplier must
+merge before the dependent task can rebuild. In a serial run, Marshal moves
+the supplier and its prerequisites ahead of the waiting task. If the supplier
+has already merged, the dependent task is ready to rebuild on that change.
+
 ### Manual planning
 
 Choose Manual on Home (on a new project, `m` or `M` on the terminal Board; **Manual** on the Web Board) or set `/marshal settings work-mode manual` before beginning a goal. Marshal stops after each action and waits for your next command.
@@ -90,13 +109,19 @@ notice. On the terminal Board, open **Run**, select the lane admission notice
 and press Enter. On the Web Board, expand the notice in **Activity**.
 
 **Say it in the chat.** In Manual, **Tell the Marshal** on Web Home and the
-terminal chat both take short sentences for these steps. You can also give
-several named steps in one order, such as “Merge order-12 and order-13, then
-build order-14.” Marshal runs the named steps in order and applies the usual
-merge checks, owner-checked warnings and build admission. Activity shows the
-outcome of each step. A refusal names the task and reason. Independent steps
-continue, and a step that needs a refused merge is skipped with the dependency
-named.
+terminal chat take short sentences for these steps with Codex, Claude,
+Antigravity (`agy`) or OpenCode, including when you reopen a compatible saved
+Manual run after upgrading. Give several steps in one sentence, such as
+“Review order-12, then merge it, then build order-13 and order-14.” In this
+order, “merge it” refers to the one task named in the preceding clause.
+The terminal passes Enter to the provider when it cannot read the whole
+composer with certainty or when the order contains a line break or a blank
+row. A row counts as a visual wrap only when it fills the composer's text
+width. Visual wraps keep the original spacing.
+Marshal binds the named tasks before the first step and applies the usual
+merge checks and build admission. Activity shows each outcome. If Marshal
+refuses a step, it reports the task and reason, skips dependent steps and
+continues with independent ones.
 
 | Say | Does | Button |
 | --- | --- | --- |
@@ -133,6 +158,26 @@ did this fail?”, goes to the Marshal as before. In the default edition's Manua
 chat, the Marshal can still invoke steps such as `build` and `review`.
 Merge requires your own command. `/say`, `/msg` and `/handoff` are typed the
 same way in the Web chat box as in the terminal.
+
+#### Review, merge and build in one chat order
+
+In Manual mode, say “Review X and Y, then merge both, then build Z.” Use
+task IDs or a unique task name such as “the README task.” “Both” refers to
+exactly the two tasks in the review clause, in the order you named them.
+“The remaining task” resolves to a build target when exactly one other
+unfinished task is in the current run.
+To start another named build in the same order, add “then build W.”
+
+MARSHAL saves the bound order, waits for the reviews to finish, then checks
+and integrates each accepted named hand-in in order. It starts the named
+build through the usual worker admission. If a reviewer cannot start yet,
+the order stays on that review and checks availability again. If a review
+returns a hand-in, Activity reports the reviewer's reasons and explains each
+dependent step that was skipped. Independent steps continue through their usual checks.
+The order resumes from its recorded progress after restart. The integrated
+work is on the run branch. Delivery is a separate owner command.
+After the requested builds are admitted, one reply lists the result of each
+step. Work tracks the builds after they start.
 
 ### Resuming with an amended plan
 
@@ -276,11 +321,14 @@ names the next step; `y` on Home, then `Enter` a moment later, does it (build, m
 In Manual, type `merge order-12` in chat, use `/marshal merge <task>` in the
 terminal, or use the merge action on the Web Board if the hand-in passed its
 task check. If a review returns the hand-in for changes, both Boards still
-offer your merge and show the review's first reason as a warning. You can
-rebuild to address the reason. Only your merge command starts the merge.
+offer your merge and show the review's first reason as a warning for ordinary
+findings. A return for a missing change from another task follows the
+dependency wait described above. You can rebuild to address either kind of
+return once its prerequisites are ready. Only your merge command starts the merge.
 In a conversation, Marshal can run the merge stage only when your current
-message explicitly orders the merge and names the same task. Marshal checks
-the staged result before integrating it.
+message explicitly orders the merge and names the same task. In an ordered
+sentence you can refer to a task just named in the same sentence. Marshal
+checks the staged result before integrating it.
 
 #### Rebuilding a task
 
@@ -456,6 +504,24 @@ the source at the recorded commit, each criterion, and any required checks.
 If review accepts it, the task counts as integrated with an unchanged tree.
 Auto can then proceed to the final check and ask for the owner's delivery decision.
 An unchanged hand-in with no worker explanation is sent back automatically.
+
+### When a plan check needs a fix
+
+Before publishing a plan or amendment, Marshal runs each proposed check with
+`sh` in a clean checkout of the base commit. A plain assertion failure is
+expected when the task's change is missing. Shell parse and runtime errors,
+unavailable commands (including exit 126 or 127), and Python syntax, name
+or import errors require a correction before publication. This includes
+shell errors inside command substitutions even when the outer assertion
+exits with status 1. Reviewers can flag a wrong expected result when they
+review the hand-in against the approved check.
+
+During an automatic run, either reviewer can flag a defective approved check
+in a return or escalation. Both Boards show **Plan check fix** and the
+reviewers' reasons. The planner revises the check while keeping the worker's
+hand-in and rework count. Review and approve the revised plan, then continue
+with that plan. Marshal re-runs the approved checks on the same submitted
+commit before reviewing it again.
 
 ### When a task reaches its rework limit
 

@@ -169,7 +169,15 @@ func IsMarshalChatOrder(ctx context.Context) bool {
 
 type marshalChatMergeOrderKey struct{}
 
-var ErrMarshalChatMergeOrder = errors.New("Merge needs your own command. Type merge <task> in chat, use /marshal merge <task> in the terminal, or confirm the merge on Web Work.")
+var ErrMarshalChatMergeOrder = errors.New("Merge needs your own command.")
+
+// MarshalChatMergeRefusal gives the owner the exact order for a refused task.
+func MarshalChatMergeRefusal(taskID string) error {
+	if taskID == "" {
+		taskID = "<task>"
+	}
+	return fmt.Errorf("%w Type merge %s in chat or /marshal merge %s in the terminal.", ErrMarshalChatMergeOrder, taskID, taskID)
+}
 
 // MarshalChatMergeTarget is one run and task the owner explicitly named.
 type MarshalChatMergeTarget struct {
@@ -193,7 +201,7 @@ func CheckMarshalChatMergeOrder(ctx context.Context, runID, taskID string) error
 	targets, _ := ctx.Value(marshalChatMergeOrderKey{}).([]MarshalChatMergeTarget)
 	if IsMarshalChatOrder(ctx) && (runID == "" || taskID == "" ||
 		!slices.Contains(targets, MarshalChatMergeTarget{RunID: runID, TaskID: taskID})) {
-		return ErrMarshalChatMergeOrder
+		return MarshalChatMergeRefusal(taskID)
 	}
 	return nil
 }
@@ -474,7 +482,26 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if err != nil {
 		return "", err
 	}
-	if rev != revision || seen != "" && (stage == "review" || queue && standaloneManualRun(run)) {
+	sequence, sequenced := ctx.Value(ownerSequenceTaskKey{}).(OwnerSequenceTask)
+	if sequenced {
+		i := taskIndex(run, taskID)
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if i < 0 || !sequence.Matches(run, run.Tasks[i], stage) {
+			return "", fmt.Errorf("%w: the saved order's plan or task changed", model.ErrConflict)
+		}
+		if stage == "merge" && !sequence.DirectMerge {
+			_, accepted, err := r.OwnerSequenceReview(ctx, runID, taskID, sequence)
+			if err != nil {
+				return "", err
+			}
+			if !accepted {
+				return "", errors.New("the saved hand-in has no accepting review")
+			}
+		}
+	}
+	if !sequenced && (rev != revision || seen != "" && (stage == "review" || queue && standaloneManualRun(run))) {
 		// Tasks of one run move at the same time, so the run's revision
 		// changes while the owner orders a step on another task. The order
 		// is then bound to its own task: it stands when that task is still
@@ -562,7 +589,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			retErr = r.finishManualAttempt(ctx, s, attempt, finish(), retErr, attemptOutcome)
 		}, nil
 	}
-	if stage == "merge" && run.State == marshal.Verifying && standaloneManualRun(run) {
+	if stage == "merge" && run.State == marshal.Verifying && standaloneManualRun(run) && !sequenced {
 		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.Merged {
 			// The task is merged but its delivery stopped: merging it again
 			// retries the delivery, whichever order the Board shows now.
@@ -792,7 +819,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		task := run.Tasks[taskIndex(run, taskID)]
 		handInAttempt := MarshalReviewAttempt(task)
 		advisory := marshal.ManualSafeguardsOptional
-		if advisory {
+		if advisory && !task.PlanCheckRecheck {
 			handIn, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, handInAttempt)
 			if err != nil {
 				return "", err
@@ -846,8 +873,19 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		state := marshal.TaskState("")
 		mergeWarning := ""
 		if after, err := s.Snapshot(ctx, runID); err == nil {
+			if pause := after.Pause; pause != nil && pause.Code == marshal.CodePlanCheckFix && pause.TaskID == taskID {
+				attemptOutcome = "plan check fix requested"
+				return pause.DisplayReason(), nil
+			}
 			if i := taskIndex(after, taskID); i >= 0 {
 				state = after.Tasks[i].State
+				if supplier := after.Tasks[i].WaitForTask; supplier != "" && state == marshal.Returned {
+					attemptOutcome = "review returned for a dependency"
+					if j := taskIndex(after, supplier); j >= 0 && after.Tasks[j].State == marshal.Merged {
+						return fmt.Sprintf("Rebuild %s on the merged change from %s (%s). This return did not use rework allowance.", taskID, supplier, manualNext("build", taskID)), nil
+					}
+					return fmt.Sprintf("%s waits for %s to merge before rebuilding. This return did not use rework allowance.", taskID, supplier), nil
+				}
 				option, err := ReadManualCheckedMerge(ctx, s.Store, runID, after.Tasks[i])
 				if err != nil {
 					return "", err
@@ -969,7 +1007,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			integrated = taskID + " was already in the integration history. No integration commit was needed."
 			attemptOutcome = "already in the integration history"
 		}
-		if after.State == marshal.Verifying && standaloneManualRun(after) {
+		if after.State == marshal.Verifying && standaloneManualRun(after) && !sequenced {
 			// A default-edition merge lands on the owner's branch: the run is
 			// delivered at once, with no separate close the owner must give.
 			reply, err := s.deliverMergedManual(ctx, runID, taskID, actor, "is merged and delivered")
@@ -1011,6 +1049,11 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", errors.New("merge all tasks before running the final check")
 		}
 		result, err := s.VerifyMerged(ctx, runID, unknownMarshalCharge())
+		if result != verification.VerifiedComplete {
+			if after, readErr := s.Snapshot(ctx, runID); readErr == nil && after.FinalCheckRefused() {
+				return RedactApprovalText(after.Pause.DisplayReason() + " " + strings.Join(after.Pause.DisplayResolutions(), " ")), nil
+			}
+		}
 		if err != nil {
 			return "", err
 		}
@@ -1510,7 +1553,13 @@ func (s *MarshalService) manualReviewReplyReasons(ctx context.Context, runID, ta
 	if returned := returns[taskID]; err == nil && returned != nil && returned.Attempt == attempt {
 		return []string{returned.Reviewer + ": " + returned.Reason}
 	}
-	return manualAdviceReasons(review)
+	reasons := manualAdviceReasons(review)
+	if review.Verdict == marshal.VerdictAccept {
+		for _, note := range acceptedReviewNotes(review) {
+			reasons = append(reasons, "Review note · "+note)
+		}
+	}
+	return reasons
 }
 
 // MarshalReviewAttempt identifies the review for the task's current hand-in.
@@ -1777,6 +1826,12 @@ func manualStageReady(run marshal.Run, stage, taskID string) error {
 		i := taskIndex(run, taskID)
 		if i < 0 {
 			return fmt.Errorf("there is no task %q in this run", taskID)
+		}
+		if run.Pause != nil && run.Pause.Code == marshal.CodePlanCheckFix && run.Pause.TaskID == taskID {
+			return errors.New("approve the plan check fix before acting on this hand-in")
+		}
+		if stage != "review" && run.Tasks[i].PlanCheckRecheck {
+			return fmt.Errorf("run the revised checks on the hand-in with /marshal review %s", taskID)
 		}
 		if line := run.Tasks[i].DoesNotCompile(); line != "" {
 			return errors.New(line + "; " + marshal.DoesNotCompileAction(taskID))

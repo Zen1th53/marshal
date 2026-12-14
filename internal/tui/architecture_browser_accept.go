@@ -87,26 +87,29 @@ func (w *Workspace) browserAcceptedFrom(state json.RawMessage, source architectu
 	w.browserContract = nil
 	w.browserContractMu.Unlock()
 
-	where := architectureAcceptPlace(source)
-	var b strings.Builder
 	if manual && (binding == nil || binding.Ref == "") {
 		w.manualBrowserAccepted(state, source)
 		return
 	}
+	w.finishArchitectureAcceptance(manual, n, decoded.Builders, binding, architectureAcceptPlace(source))
+}
+
+func (w *Workspace) finishArchitectureAcceptance(manual bool, n int64, builders map[string]string, binding *app.OperatorInstructionBinding, where string) {
+	var b strings.Builder
 	if !manual {
 		fmt.Fprintf(&b, "The owner accepted architecture rev %d %s.\n", n, where)
 	}
-	if !manual && len(decoded.Builders) == 0 {
+	if !manual && len(builders) == 0 {
 		b.WriteString("Builders: Auto for every part.\n")
 	} else if !manual {
-		ids := make([]string, 0, len(decoded.Builders))
-		for id := range decoded.Builders {
+		ids := make([]string, 0, len(builders))
+		for id := range builders {
 			ids = append(ids, id)
 		}
 		sort.Strings(ids)
 		parts := make([]string, 0, len(ids))
 		for _, id := range ids {
-			parts = append(parts, id+"="+decoded.Builders[id])
+			parts = append(parts, id+"="+builders[id])
 		}
 		fmt.Fprintf(&b, "Builders: %s.\n", strings.Join(parts, ", "))
 	}
@@ -195,7 +198,7 @@ func (w *Workspace) openArchitectureFrom(ctx context.Context, digest string) {
 			return
 		}
 		w.memoryAnswer("The architecture could not be opened: "+plainArchitectureError(err), true)
-	} else if strings.HasPrefix(response, "Opened the accepted") || strings.HasPrefix(response, "Could not open") {
+	} else if webLinkInAnswer(response) != "" || strings.HasPrefix(response, "Opened the accepted") || strings.HasPrefix(response, "Could not open") {
 		w.memoryAnswer(response, false)
 	}
 }

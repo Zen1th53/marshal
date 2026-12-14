@@ -47,3 +47,5 @@ func (*Workspace) applyOwnerAcceptedContract(context.Context) (bool, error) { re
 // architectureMemoryChanged is never true here: Community has no project
 // contract to re-base.
 func architectureMemoryChanged(error) bool { return false }
+
+func (*Workspace) acceptWithoutDiagram(ownerGate) error { return model.ErrUnavailable }

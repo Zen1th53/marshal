@@ -42,7 +42,7 @@ func textExtent(s string) float64 {
 	return math.Ceil(w)
 }
 
-// RoomyLayout lays out area ranks from left to right. A minimum feedback
+// RoomyLayout lays out area ranks from left to right. A feedback
 // ordering chooses cycle reversals; only routing, never the contract, is reversed.
 func RoomyLayout(raw json.RawMessage) (CompoundLayout, error) {
 	a, err := decodeObject(raw)
@@ -406,7 +406,8 @@ func RoomyLayout(raw json.RawMessage) (CompoundLayout, error) {
 }
 
 // Dynamic programming gives an exact minimum feedback arc ordering for up to
-// 18 areas. Larger graphs use exact branch-and-bound to limit memory.
+// 18 areas. For larger cycles keep the deterministic insertion order.
+// Exhaustively searching all its permutations can stall a review indefinitely.
 func feedbackOrder(w [][]int) []int {
 	n := len(w)
 	if n > 18 {
@@ -433,55 +434,6 @@ func feedbackOrder(w [][]int) []int {
 			copy(order[best+1:], order[best:])
 			order[best] = u
 		}
-		bestCost := 0
-		for i, u := range order {
-			for _, v := range order[i+1:] {
-				bestCost += w[v][u]
-			}
-		}
-		chosen := make([]bool, n)
-		prefix := []int{}
-		var search func(int)
-		search = func(cost int) {
-			lower := cost
-			for u := 0; u < n; u++ {
-				if chosen[u] {
-					continue
-				}
-				for _, v := range prefix {
-					lower += w[u][v]
-				}
-				for v := u + 1; v < n; v++ {
-					if !chosen[v] {
-						lower += min(w[u][v], w[v][u])
-					}
-				}
-			}
-			if lower >= bestCost {
-				return
-			}
-			if len(prefix) == n {
-				bestCost = cost
-				order = append([]int(nil), prefix...)
-				return
-			}
-			for u := 0; u < n; u++ {
-				if chosen[u] {
-					continue
-				}
-				extra := 0
-				for _, v := range prefix {
-					extra += w[u][v]
-				}
-				chosen[u] = true
-				prefix = append(prefix, u)
-				search(cost + extra)
-				prefix = prefix[:len(prefix)-1]
-				chosen[u] = false
-			}
-		}
-		search(0)
-
 		return order
 	}
 	dp := make([]int, 1<<n)

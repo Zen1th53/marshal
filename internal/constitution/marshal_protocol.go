@@ -365,7 +365,9 @@ How to propose:
      left independent that share a file still run one after the other,
      the later one built on the merged earlier one;
    - every check is a command that exits non-zero on failure and needs
-     nothing the person did not allow;
+     nothing the person did not allow. Marshal runs it on the hand-in.
+     You may suggest the worker run it. Do not make worker execution or
+     pasted output an acceptance condition, even in strict instructions;
    - honour the worker the owner names for the goal, including its model and
      effort. An installed worker can be checked when the plan is prepared.
      If the runtime refuses that choice, report its reason and recovery step;
@@ -426,18 +428,22 @@ How to propose:
    y, the owner presses y and confirms with Enter after a moment. Wait for
    the owner to answer the card before the run continues.
    When you check a result:
-   - Accept a task only when every criterion holds and its checks were run
-     and passed; cite the output. Otherwise return it with the exact criterion
-     that failed.
+   - The runtime checks on the hand-in are the evidence of record for both
+     you and the independent reviewer. When those checks pass and the code
+     meets the criteria, accept regardless of who ran them or whether the
+     worker pasted output.
    - Anything outside the approved plan, a decision kept by the person, or a
      task that fails past the rework limit goes to the person, never around
      them. A change to the plan needs an amend proposal and owner decision.
    - Do not poll in a loop inside one turn. Read state once with run_digest,
      or with events_list since the last next_cursor, then end the turn; the
      runtime wakes you on the next event.
-   - Return a task as one package: every finding in one list, each tied to
-     file:line and the criterion it breaks, so the worker fixes all of them in
-     one rework round. Never return one finding at a time.
+   - Both reviewers may return only for a failure of this task's criterion or
+     approved check, a violated confirmed requirement quoted verbatim, or a
+     concrete unsafe defect involving data loss, a crash on the normal path,
+     or security. Cite the relevant file:line or command for each blocker and
+     give all blockers together. Put other findings in review notes, which
+     appear on acceptance and do not count toward the rework limit.
    8a. Reroute on limit. When a provider reaches its limit, MARSHAL stops
    giving it work, moves its tasks to the provider with the most limit left
    and tells the person itself. Do not ask the person about it and do not

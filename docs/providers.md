@@ -389,6 +389,30 @@ The top row shows what each provider reports, never a guess:
   a task-specific worker model choice is binding. When agy cannot report quota,
   Marshal can still show which model families the CLI offers.
 
+### Changing provider homes while Marshal is running
+
+Open the project again with the provider directories you want to use. If
+they request a different home from the one the control centre is using,
+both Boards show **Restart the control centre for the new provider homes?**
+with the current and requested values. This covers `HOME`, `CODEX_HOME`,
+`CLAUDE_CONFIG_DIR`, XDG directories and the other provider directory
+overrides Marshal passes to panes.
+
+Choose **Restart control centre** to stop the current work and start the
+control centre with the requested directories. Only your choice triggers
+this restart. Saved account preferences still apply when their launch override
+is unset. If the Web Board disconnects, `marshal board` gives you a new
+link. Choose **Keep current homes** to leave the control centre running
+with its current directories. Both Board headers name the homes it keeps
+using. Opening the project again with the active homes withdraws any
+pending restart choice.
+
+An older control centre may be unable to report its current homes. When
+Marshal supervises that centre, the opening terminal warns that the homes
+may differ and offers a restart using this launch's homes. If you started
+the host separately, keep it running or stop it from its owning terminal
+and start it again with the requested homes. Its old values are unavailable.
+
 ### Accounts, plans and every Codex home
 
 Each account is named by its label, its plan and its email, half-masked

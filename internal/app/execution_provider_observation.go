@@ -114,6 +114,12 @@ func marshalProcess05Observations(run *execution.ExecutionRun, task execution.Ta
 		if ev.TaskID != task.TaskID || o == nil {
 			continue
 		}
+		// Serial dependency rebuilds keep both attempts in one execution run.
+		// The previous hand-in retains its own observations.
+		if task.DependencyReturnCommit != "" && o.RunID == run.RunID && o.TaskID == task.TaskID &&
+			o.CanonicalTaskID == task.CanonicalTaskID && o.Attempt > 0 && o.Attempt <= task.InterruptedAttempt {
+			continue
+		}
 		if ev.Status != execution.EvidenceValid || o.RunID != run.RunID || o.TaskID != task.TaskID || o.CanonicalTaskID != task.CanonicalTaskID || o.Attempt != task.Attempts {
 			return nil, fmt.Errorf("process 05: provider observation binding differs from completed task")
 		}

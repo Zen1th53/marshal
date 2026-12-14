@@ -230,7 +230,21 @@ func (v *View) Scrolled() int { return v.scroll }
 func (v *View) Text() string { return string(v.input) }
 
 func (v *View) Insert(s string) {
+	v.insert(s, false)
+}
+
+// InsertPaste keeps line breaks so pasted text can be sent verbatim and
+// cannot be interpreted as a single-line owner command.
+func (v *View) InsertPaste(s string) {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	v.insert(s, true)
+}
+
+func (v *View) insert(s string, lineBreaks bool) {
 	s = strings.Map(func(r rune) rune {
+		if lineBreaks && r == '\n' {
+			return r
+		}
 		if r == '\n' || r == '\t' {
 			return ' '
 		}
@@ -282,9 +296,14 @@ func (v *View) Clear() {
 	}
 }
 
-// Take empties the composer and returns what it held, trimmed.
+// Take empties the composer and returns what it held. Preserve pasted line
+// breaks, including at the ends, in nonempty messages.
 func (v *View) Take() string {
-	s := strings.TrimSpace(string(v.input))
+	raw := string(v.input)
+	s := strings.TrimSpace(raw)
+	if s != "" && strings.ContainsRune(raw, '\n') {
+		s = raw
+	}
 	v.Clear()
 	return s
 }
@@ -466,12 +485,20 @@ func (v *View) composerLine(width int, st Style, g glyphs) (string, int) {
 	avail := max(1, width-pw-1)
 	// Keep the cursor in view: show the tail that ends at the cursor when
 	// the line is longer than the row.
+	paint := v.input
+	if strings.ContainsRune(string(paint), '\n') {
+		marker := '|'
+		if st.Unicode {
+			marker = '↵'
+		}
+		paint = []rune(strings.ReplaceAll(string(paint), "\n", string(marker)))
+	}
 	start := 0
-	for uniseg.StringWidth(string(v.input[start:v.cursor])) > avail {
+	for uniseg.StringWidth(string(paint[start:v.cursor])) > avail {
 		start++
 	}
-	visible := string(v.input[start:])
-	col := pw + 1 + uniseg.StringWidth(string(v.input[start:v.cursor]))
+	visible := string(paint[start:])
+	col := pw + 1 + uniseg.StringWidth(string(paint[start:v.cursor]))
 	return apply(st.Accent, prefix) + fit(visible, width-pw), col
 }
 

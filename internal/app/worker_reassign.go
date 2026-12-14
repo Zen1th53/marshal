@@ -198,6 +198,16 @@ func (r *Runtime) independentVerifierChoiceExcluding(run marshal.Run, unusable f
 }
 
 func (s *MarshalService) independentVerifierModel(ctx context.Context, run marshal.Run, unusable func(string) (string, bool)) (string, string, bool, error) {
+	selection := roleSelection{service: s, role: "final checker"}
+	provider, id, worker, err := s.chooseVerifier(ctx, run, unusable, &selection)
+	if err != nil && selection.failures == nil {
+		selection.recheck(ctx, run.Settings)
+		return s.chooseVerifier(ctx, run, unusable, &selection)
+	}
+	return provider, id, worker, err
+}
+
+func (s *MarshalService) chooseVerifier(ctx context.Context, run marshal.Run, unusable func(string) (string, bool), selection *roleSelection) (string, string, bool, error) {
 	r := s.runtime
 	installed := installedMarshalProviders()
 	var workers, available, excluded []string
@@ -222,7 +232,7 @@ func (s *MarshalService) independentVerifierModel(ctx context.Context, run marsh
 		reasons := marshal.FinalCheckerGaps(candidate, slices.Contains(installed, candidate), !run.Settings.ProviderEnabled(candidate), unavailable, run.EffectiveReviewPolicy())
 		if len(reasons) == 0 {
 			explicit := s.knowledgeRoleCLI(candidate, s.Repository).ownerTurnModel(ctx)
-			id, err := s.selectRoleModel(ctx, run.Settings, "final checker", candidate, explicit, "", nil)
+			id, err := selection.selectModel(ctx, run.Settings, candidate, explicit, "", nil)
 			var noModel *roleModelError
 			switch {
 			case errors.As(err, &noModel):
@@ -350,7 +360,7 @@ func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, pr
 	})
 }
 
-func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, preferredOther, role string, task marshal.Task, handin marshal.HandIn, selectModel func(context.Context, marshal.Settings, string) (string, error), turn func(string, string) (marshal.Review, error)) (marshal.Review, string, error) {
+func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, preferredOther, role string, task marshal.Task, handin marshal.HandIn, selection *roleSelection, turn func(string, string) (marshal.Review, error)) (marshal.Review, string, error) {
 	var tried []string
 	var lastErr error
 	var failedProvider, failureReason string
@@ -365,7 +375,7 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 		models := map[string]string{}
 		var blocked *reviewStartError
 		var reasons []string
-		if selectModel != nil && lastErr != nil {
+		if selection != nil && lastErr != nil {
 			reasons = append(reasons, failedProvider+": "+reviewErrorText(lastErr))
 		}
 		for _, provider := range handInReviewProviders {
@@ -373,8 +383,9 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 				continue
 			}
 			if refusal := r.reviewAdmission(settings, provider, ""); refusal == nil {
-				if selectModel != nil {
-					id, err := selectModel(ctx, settings, provider)
+				if selection != nil {
+					explicit := s.knowledgeRoleCLI(provider, s.Repository).ownerTurnModel(ctx)
+					id, err := selection.selectModel(ctx, settings, provider, explicit, "", nil)
 					if err != nil {
 						var noModel *roleModelError
 						if errors.As(err, &noModel) {
@@ -387,16 +398,22 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 					models[provider] = id
 				}
 				eligible = append(eligible, provider)
+			} else if selection != nil && settings.ProviderEnabled(provider) && r.ProviderCheckSnapshot(provider).Auth.Status == AuthStatusNotSignedIn {
+				reasons = append(reasons, provider+" is not signed in")
 			} else if pin == provider {
 				blocked = refusal
 				reasons = append(reasons, refusal.Error())
-			} else if selectModel != nil || requestedReview(ctx) && settings.ProviderEnabled(provider) {
+			} else if selection != nil || requestedReview(ctx) && settings.ProviderEnabled(provider) {
 				blocked = refusal
 				reasons = append(reasons, refusal.Error())
 			}
 		}
 		if len(eligible) == 0 {
-			if selectModel != nil && len(reasons) > 0 {
+			if selection != nil && selection.failures == nil {
+				selection.recheck(ctx, settings)
+				continue
+			}
+			if selection != nil && len(reasons) > 0 {
 				cause := &roleModelError{role: role, detail: strings.Join(reasons, "; "), taskID: task.PlanTaskID}
 				if requestedReview(ctx) {
 					return marshal.Review{}, pin, reviewUnavailable(pin, cause.Error(), time.Time{}, cause)

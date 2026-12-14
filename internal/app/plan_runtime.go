@@ -9,6 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/goalintake"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
@@ -58,6 +59,34 @@ func (s *PlanService) Create(ctx context.Context, request CreatePlanRequest) (pl
 	built, err := s.Build(ctx, request)
 	if err != nil {
 		return plan.ExecutionPlan{}, err
+	}
+	if len(built.Checks) > 0 {
+		service := s.runtime.Marshal()
+		if service == nil {
+			return plan.ExecutionPlan{}, model.ErrUnavailable
+		}
+		base, err := gitMarshal(ctx, service.Repository, "rev-parse", "HEAD")
+		if err != nil {
+			return plan.ExecutionPlan{}, err
+		}
+		var draft MarshalDraft
+		for _, pt := range built.Tasks {
+			if len(built.Checks[pt.ID]) == 0 {
+				continue
+			}
+			worker, err := marshalPlanTaskWorker(built, pt)
+			if err != nil {
+				return plan.ExecutionPlan{}, err
+			}
+			task := marshal.Task{PlanTaskID: pt.ID, Files: pt.Paths, Mode: marshal.Governed, Worker: worker}
+			for _, command := range built.Checks[pt.ID] {
+				task.Checks = append(task.Checks, marshal.Check{Command: command})
+			}
+			draft.Tasks = append(draft.Tasks, task)
+		}
+		if err := service.preflightDraft(ctx, "", base, draft); err != nil {
+			return plan.ExecutionPlan{}, err
+		}
 	}
 	if err := s.runtime.store.SavePlan(ctx, built, 0); err != nil {
 		return plan.ExecutionPlan{}, err

@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/constitution"
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
+ "github.com/Zen1th53/marshal/internal/buildversion"
+ "github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/harness"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -37,8 +39,8 @@ func (r *Runtime) currentHarnessProfileForModel(ctx context.Context, provider, m
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return nil, installed, err
 	}
-	if profile != nil && strings.TrimSpace(profile.DefaultModel) != "" && strings.TrimSpace(profile.ProbeEvidenceID) != "" &&
-		(modelName == "" || slices.Contains(profile.SupportedModels, modelName)) &&
+	if profile != nil && profile.MarshalVersion==buildversion.Version && !profile.ExpiresAt.IsZero() && strings.TrimSpace(profile.DefaultModel) != "" && strings.TrimSpace(profile.ProbeEvidenceID) != "" &&
+		(modelName == "" || providers.ContainsModel(provider,profile.SupportedModels,modelName)) &&
 		r.ProviderCheckSnapshot(provider).Auth.Status != AuthStatusNotSignedIn &&
 		((nativeAGY && profile.InstalledVersion == installed && profile.IsFresh(time.Now().UTC())) ||
 			(!nativeAGY && harness.AssessGovernance(*profile, installed, time.Now().UTC()).State == constitution.GovernanceVerified)) {

@@ -111,7 +111,7 @@ func resolveWorkerChoice(provider string, catalog providers.Catalog, modelName, 
 			}
 		}
 		for _, m := range catalog.Models {
-			if strings.EqualFold(m.ID, name) || (m.Name != "" && strings.EqualFold(m.Name, name)) {
+			if providers.SameModel(provider,m.ID,name) || strings.EqualFold(m.ID, name) || (m.Name != "" && strings.EqualFold(m.Name, name)) {
 				return m, true
 			}
 		}

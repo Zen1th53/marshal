@@ -340,7 +340,8 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 		// gate has no contract digest, so the Accept takes the live review.
 		out = append(out, ownerGate{key: key, kind: "architecture", title: "waits for your Accept", summary: summary, details: 'y'})
 	}
-	if ownerPlanGate && p != nil && planAwaitsApproval(p) {
+	checkFix := p != nil && p.run.Pause != nil && p.run.Pause.Code == marshal.CodePlanCheckFix && p.run.PendingAmendment != nil
+	if p != nil && (amendmentAwaitsApproval(p) || (ownerPlanGate || checkFix) && planAwaitsApproval(p)) {
 		b := p.Board
 		title := "drafted plan waits for your approval"
 		summary := fmt.Sprintf("%d task", b.Run.Total)
@@ -351,6 +352,11 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 			summary = firstLine(b.Run.Title) + " · " + summary
 		}
 		g := ownerGate{key: "plan:" + b.Run.ID + ":" + b.PlanID, kind: "plan", title: title, summary: summary, reply: gateReplyPlan, details: '7'}
+		if checkFix {
+			g.key += fmt.Sprintf("/%d", p.run.PlanVersion)
+			g.title = "plan check fix waits for your approval"
+			g.summary = firstLine(p.run.Pause.DisplayReason())
+		}
 		g.limits, g.limitsLow, _ = w.planLimits(p)
 		out = append(out, g)
 	}
@@ -362,11 +368,19 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 	return out
 }
 
+func amendmentAwaitsApproval(p *MarshalPanel) bool {
+	return p != nil && p.run.State == marshal.Drafting && p.run.AmendmentPendingResume &&
+		p.run.PendingAmendment != nil && p.run.Pause != nil && p.amendedPlan.PlanID == "" && !strings.HasPrefix(p.Note, "approving")
+}
+
 // planAwaitsApproval reports whether the run's drafted plan waits for the
 // owner: drafting with planned tasks, not already being approved and not
 // a major amendment, which /marshal amend approve decides.
 func planAwaitsApproval(p *MarshalPanel) bool {
 	b := p.Board
+	if p.run.Pause != nil && p.run.Pause.Code == marshal.CodePlanCheckFix && p.amendedPlan.PlanID != "" {
+		return false
+	}
 	if p.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual || b.Run.State != marshal.Drafting || b.Run.Total == 0 {
 		return false
 	}

@@ -432,6 +432,19 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 	var result control.ManualPlanningResult
 	var err error
 	switch op.Stage {
+	case ownerSequenceStage:
+		result.Text, err = w.saveOwnerSequence(ctx, op.Text, c.TargetID)
+	case cancelOwnerSequenceStage:
+		result.Text, err = w.submitOwnerSequence(ctx, op.Stage, op.Text)
+	case orderedChatStagePrefix + "review", orderedChatStagePrefix + "accept-unreviewed", orderedChatStagePrefix + "merge",
+		orderedChatStagePrefix + "build", orderedChatStagePrefix + "build.skip-tests", orderedChatStagePrefix + "build.from-scratch":
+		stage := strings.TrimPrefix(op.Stage, orderedChatStagePrefix)
+		result.RunID = c.TargetID
+		// The operator endpoint has already authenticated the owner. Keep
+		// the explicit run and task on the host side for this one step.
+		ctx = context.WithValue(app.WithMarshalChatMergeOrder(ctx, c.TargetID, op.Text), orderedChatStepKey{}, true)
+		ctx = app.WithManualAttemptRequest(ctx, c.RequestID)
+		result.Text, err = w.runTargetedManualCommand(ctx, c.TargetID, stage, op.Text, c.ExpectedRevision, op.TaskDigest)
 	case "chat:build", "chat:build.skip-tests", "chat:build.from-scratch":
 		if !marshal.ManualSafeguardsOptional {
 			return result, model.ErrInvalid
@@ -572,6 +585,9 @@ func manualStageArguments(stage string, args []string) (verb, task string, err e
 }
 
 func (w *Workspace) manualCommandTarget(ctx context.Context, task string) (string, string, error) {
+	if run, name, qualified := strings.Cut(task, "/"); qualified {
+		return run, name, nil
+	}
 	m := w.marshalSession()
 	m.mu.Lock()
 	id := m.runID
@@ -616,6 +632,12 @@ func (w *Workspace) dropCommandTarget(ctx context.Context, task string) (string,
 }
 
 func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []string) (string, error) {
+	return w.manualRunCommandFor(ctx, "", stage, args)
+}
+
+// A Board key belongs only to the run that offered it, even if the
+// selected run changes while the command waits for admission.
+func (w *Workspace) manualRunCommandFor(ctx context.Context, expectedRun, stage string, args []string) (string, error) {
 	if isAutomaticProposalContext(ctx) {
 		return "", app.ErrManualStageRequiresOwner
 	}
@@ -630,6 +652,9 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 	id, task, err := target(ctx, task)
 	if err != nil {
 		return "", err
+	}
+	if expectedRun != "" && id != expectedRun {
+		return "", errPausedRunChanged
 	}
 	if stage == "merge" {
 		if err := app.CheckMarshalChatMergeOrder(ctx, id, task); err != nil {
@@ -697,7 +722,9 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, task string, revision int64, digest string) (string, error) {
 	chatBuild := marshal.ManualSafeguardsOptional && manualBuildStage(stage) && app.IsMarshalChatOrder(ctx)
 	if w.executionClient != nil && w.executionHost == nil {
-		if chatBuild {
+		if isOrderedChatStep(ctx) {
+			stage = orderedChatStagePrefix + stage
+		} else if chatBuild {
 			stage = manualChatStagePrefix + stage
 		}
 		key := uuid.NewString()
@@ -770,7 +797,8 @@ func (w *Workspace) runManualStageRetrying(ctx context.Context, id string, revis
 }
 
 func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision int64, stage, task string) (string, error) {
-	m, service, runID, provider, err := w.marshalActive(ctx)
+	sequenced := app.IsOwnerSequenceTask(ctx)
+	m, service, runID, provider, err := w.manualStageService(ctx, id)
 	if err != nil {
 		return "", err
 	}
@@ -780,7 +808,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 			return "", err
 		}
 	}
-	if marshal.ManualSafeguardsOptional && task != "" && app.IsMarshalChatOrder(ctx) {
+	if marshal.ManualSafeguardsOptional && task != "" && app.IsMarshalChatOrder(ctx) && !sequenced {
 		// The owner asked for this in the chat: its result is told there.
 		w.markChatOrdered(id, task)
 	}
@@ -862,7 +890,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 			}
 		}
 	}
-	if stage == "merge" && task != "" {
+	if stage == "merge" && task != "" && !sequenced {
 		// A refused merge answered on the Board also leaves one line in the
 		// chat strip, whoever ordered the task.
 		runCtx = app.WithMergeRefusalHook(runCtx, func(line string, handInKept bool) {
@@ -871,7 +899,10 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	}
 	reply, err := w.runtime.ManualRunStage(app.WithManualAttemptObserver(runCtx, w.requestRepaint), service, id, revision, stage, task)
 	// Resume any saved order still waiting to start (for example for a slot).
-	w.kickDeferredOwnerOrders(id)
+	// A saved review already has a drainer, including during admission retries.
+	if !sequenced {
+		w.kickDeferredOwnerOrders(id)
+	}
 	stopProgress()
 	if app.IsManualAttemptStopped(err) {
 		reply, err = "Manual "+strings.TrimSuffix(strings.TrimSuffix(stage, ".skip-tests"), ".from-scratch")+" stopped.", nil
@@ -917,6 +948,17 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		}
 	}
 	return reply, manualPlainError(err)
+}
+
+func (w *Workspace) manualStageService(ctx context.Context, id string) (*marshalSession, *app.MarshalService, string, string, error) {
+	m, service, current, provider, err := w.marshalActive(ctx)
+	if err == nil || !isOrderedChatStep(ctx) || errors.Is(err, errPausedRunChanged) {
+		return m, service, current, provider, err
+	}
+	// The order already binds a stored run. Failure to recover the selected
+	// run must not prevent the runtime from checking this specific target.
+	service, provider, _, err = w.marshalService(ctx, id)
+	return m, service, id, provider, err
 }
 
 // workModeChanged follows a saved work-mode change, whichever surface made

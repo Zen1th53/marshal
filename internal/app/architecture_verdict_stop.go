@@ -29,6 +29,7 @@ type architectureShortfall struct {
 type architectureNotAcceptedError struct {
 	Outcome    string
 	ReceiptID  string
+	Head       string
 	Shortfalls []architectureShortfall
 }
 
@@ -45,18 +46,33 @@ func (e *architectureNotAcceptedError) Unwrap() error { return projectcontext.Er
 func (e *architectureNotAcceptedError) StopReason() (string, string) {
 	var reason strings.Builder
 	reason.WriteString(marshal.VerificationNotAccepted + " The integrated checks passed. The independent architecture review withheld delivery.")
+	for _, point := range e.points() {
+		reason.WriteString(" " + point)
+	}
+	return reason.String(), architectureNotAcceptedNext
+}
+
+func (e *architectureNotAcceptedError) points() []string {
+	var points []string
 	for _, s := range e.Shortfalls {
 		why := strings.TrimRight(strings.Join(strings.Fields(s.Reason), " "), ".")
 		if why == "" {
 			why = "the independent check could not confirm it"
 		}
 		if s.Status == "N/A" {
-			fmt.Fprintf(&reason, " Not accepted: %s — N/A. %s.", s.What, why)
+			points = append(points, fmt.Sprintf("Not accepted: %s — N/A. %s.", s.What, why))
 			continue
 		}
-		fmt.Fprintf(&reason, " Not accepted: %s — %s.", s.What, why)
+		points = append(points, fmt.Sprintf("Not accepted: %s — %s.", s.What, why))
 	}
-	return reason.String(), architectureNotAcceptedNext
+	return points
+}
+
+func (e *architectureNotAcceptedError) bindPause(p *marshal.Pause) {
+	p.RefusedPoints, p.RefusedHead = e.points(), e.Head
+	if e.hasNA() {
+		p.ArchitectureNAReview = e.ReceiptID
+	}
 }
 
 func (e *architectureNotAcceptedError) hasNA() bool {

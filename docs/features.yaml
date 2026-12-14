@@ -1,5 +1,50 @@
 version: 1
 features:
+  - id: review-on-run-head
+    name: Docs and tests build and review on merged run work
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_model.go
+      - internal/app/marshal_task_base.go
+      - internal/app/marshal_review_source.go
+      - internal/tui/boardv2_flow.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/how-it-works.md#docs-and-tests-for-changes-in-the-same-run
+    web:
+      - routeOrCommand: "#work"
+        anchor: 't.waiting.source === "hand-in review"'
+        kind: view
+    tui:
+      - routeOrCommand: Run
+        anchor: '" to merge before rebuilding"'
+        kind: view
+
+  - id: control-centre-provider-homes
+    name: Owner restart for changed provider homes
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/api/operator_provider_homes.go
+      - internal/centreproc/homes.go
+      - internal/cli/control_centre_homes.go
+      - internal/tui/provider_home_restart.go
+      - internal/tui/board_home.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/providers.md#changing-provider-homes-while-marshal-is-running
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'setText("provider-home-notice", t.providerHomeNotice)'
+        kind: view
+    tui:
+      - routeOrCommand: Home
+        anchor: '"Restart the control centre for the new provider homes?"'
+        kind: control
+
   - id: strong-role-models
     name: Strong automatic models for Marshal roles
     status: partial
@@ -168,7 +213,7 @@ features:
 
   - id: home-delivery-priority
     status: unknown
-    name: Home shows an available Deliver card ahead of questions and requirements
+    name: Home offers delivery after any pause, question or requirements confirmation
     editions: [default, governed]
     sources:
       - internal/tui/boardv2_cards_decision.go
@@ -181,7 +226,7 @@ features:
         kind: view
     tui:
       - routeOrCommand: Home
-        anchor: 'deliveryReady && (d.kind == decisionAsk || d.kind == decisionRequirements)'
+        anchor: 'rank := decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)'
         kind: view
 
   - id: authenticated-settings-actions
@@ -944,11 +989,11 @@ features:
         anchor: 'var editableLines = d.lines.filter(function (l) { return !!l.key; });'
         kind: control
       - routeOrCommand: "#home"
-        anchor: 'return d.choices.map(function (c) { return { key: c.key, label: c.label, local: !!c.local, choice: c }; });'
+        anchor: 'return d.choices.filter(function (c) { return c.id !== "architecture.accept-without-diagram"; }).map(function (c) { return { key: c.key, label: c.label, local: !!c.local, choice: c }; });'
         kind: control
     tui:
       - routeOrCommand: y
-        anchor: 'key("y") + " confirms all · "'
+        anchor: 'key("⏎ or y") + " confirms all · "'
         kind: control
       - routeOrCommand: s
         anchor: 'key("s") + " types a correction"'
@@ -1476,7 +1521,7 @@ features:
         anchor: '"run/resume": "Continue"'
         kind: control
       - routeOrCommand: "#home"
-        anchor: 'function continueFinalCheck('
+        anchor: 'function runPausedCard('
         kind: control
     tui:
       - routeOrCommand: continue
@@ -1994,7 +2039,7 @@ features:
         anchor: 'id="you-pill"'
         kind: control
       - routeOrCommand: "#home"
-        anchor: 'data-manual-hint="Give steps in order.'
+        anchor: 'data-manual-hint="“Review order-12, then merge it, then build order-13.”'
         kind: view
     tui:
       - routeOrCommand: Enter
@@ -2016,7 +2061,7 @@ features:
         anchor: 'func (v boardVisual) homeKeyRow('
         kind: view
       - routeOrCommand: Home in Manual
-        anchor: 'Say “Merge order-12 and order-13, then build order-14.”'
+        anchor: 'Say “Review order-12, then merge it, then build order-13.”'
         kind: view
       - routeOrCommand: r i c o a 2 3 4 7 8 b h (stray on Home, reached from Ctrl+K)
         anchor: 'func homeStrayRune('
@@ -2144,6 +2189,10 @@ features:
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
+      - internal/tui/board_keymap.go
+      - internal/tui/boardv2_flow.go
+      - internal/tui/boardv2_collect_cards.go
+      - internal/tui/commands_runcontrol.go
       - internal/tui/marshal_architecture.go
       - internal/webboard/page/app.js
       - internal/tui/marshal_dockstrip.go
@@ -2156,7 +2205,22 @@ features:
       - routeOrCommand: "#home"
         anchor: 'function renderHome(f)'
         kind: view
+      - routeOrCommand: "#home"
+        anchor: 'n.fromYouArchitecture ? "#architecture"'
+        kind: view
+      - routeOrCommand: "#home"
+        anchor: 'return resumeChoice ? decide(resumeChoice, null, null, f) : runPausedCard(f, b.title);'
+        kind: control
+      - routeOrCommand: "#home"
+        anchor: '"Back to From you"'
+        kind: control
     tui:
+      - routeOrCommand: Home → From you priority
+        anchor: 'from, needs := homeFromYou(b, p, v.chatKeys)'
+        kind: view
+      - routeOrCommand: Home → Enter on the paused card
+        anchor: 'w.currentPause(rev)'
+        kind: control
       - routeOrCommand: Ctrl+K architecture (open Web Board Architecture)
         anchor: 'w.openArchitectureGate(d.gate)'
         kind: control
@@ -2170,7 +2234,7 @@ features:
         anchor: 'func (v boardVisual) homeScreenHeader('
         kind: view
       - routeOrCommand: y then Enter after a moment (retry delivery)
-        anchor: 'w.handleV2PauseKey(event, z)'
+        anchor: 'w.runPauseAction("pause/continue", z)'
         kind: control
       - routeOrCommand: Now
         anchor: 'func homeNow('
@@ -2858,6 +2922,41 @@ features:
         anchor: 'e.Kind == "refused"'
         kind: view
 
+  - id: manual-chat-review-merge-build
+    status: partial
+    name: One Manual chat order waits for reviews before merging and building
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_owner_sequence.go
+      - internal/app/marshal_manual_run.go
+      - internal/app/control/contracts.go
+      - internal/app/execution_host.go
+      - internal/store/deferred_owner_orders.go
+      - internal/tui/chat_owner_sequence.go
+      - internal/tui/deferred_owner.go
+      - internal/tui/board_home.go
+      - internal/tui/board_run_view.go
+      - internal/webboard/page/app.js
+      - internal/webboard/page/index.html
+    tests: []
+    docs:
+      - docs/how-it-works.md#review-merge-and-build-in-one-chat-order
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#activity"
+        anchor: '"chat-order": ["Chat order"'
+        kind: view
+      - routeOrCommand: "#home"
+        anchor: 'aria-label="Saved commands"'
+        kind: view
+    tui:
+      - routeOrCommand: /marshal stop <order number>
+        anchor: 'if stage == cancelOwnerSequenceStage {'
+        kind: control
+      - routeOrCommand: Ctrl+K r
+        anchor: 'func ownerSequenceProgress('
+        kind: view
+
   - id: manual-board-commands-during-review
     status: partial
     name: Manual Board commands show which task review they wait for and survive a restart
@@ -3080,7 +3179,7 @@ features:
 
   - id: manual-run-stages
     status: partial
-    name: Owner-directed build, review, integration, final check and delivery with ordered named chat stages and checked hand-in merge warnings
+    name: Owner-directed run stages and ordered chat merge across providers and compatible saved Manual runs
     editions: [default, governed]
     sources:
       - internal/app/marshal_manual_run.go
@@ -3106,7 +3205,7 @@ features:
       - docs/board-and-keys.md#manual-planning-controls
     web:
       - routeOrCommand: "#home"
-        anchor: 'data-manual-hint="Give steps in order. “Merge order-12 and order-13, then build order-14.”"'
+        anchor: 'data-manual-hint="“Review order-12, then merge it, then build order-13.” The build step is optional. Follow each step in Activity."'
         kind: control
       - routeOrCommand: "#work"
         anchor: '"manual/close": "Deliver run"'
@@ -3215,6 +3314,30 @@ features:
       - routeOrCommand: /marshal settings acceptance-mode
         anchor: 'settingscatalog.Apply('
         kind: control
+
+  - id: plan-check-fix
+    name: Correct a broken task check in the plan
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_plan_checks.go
+      - internal/app/marshal_lifecycle.go
+      - internal/app/marshal_resume_plan.go
+      - internal/app/marshal_service.go
+      - internal/tui/boardv2_cards_paused.go
+      - internal/tui/boardv2_cards_decision.go
+      - internal/webboard/page/app.js
+    tests: []
+    docs:
+      - docs/how-it-works.md#when-a-plan-check-needs-a-fix
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'f.paused.kind === "plan_check_fix"'
+        kind: control
+    tui:
+      - routeOrCommand: Board paused card
+        anchor: 'pausePlanCheckFix:  "plan check fix"'
+        kind: view
 
   - id: drop-task-at-rework-limit
     name: Owner drop from a rework limit pause
@@ -3488,7 +3611,7 @@ features:
 
   - id: architecture-owner-accept
     status: unknown
-    name: Owner-only architecture acceptance in the Web Board (the terminal card only opens it with o or Enter, bound to the revision it shows), reading the architecture first with the diagram pointer controls and a visible full-screen exit, Logic and Hybrid inspection, the /marshal architecture command and its drafts
+    name: Owner-only architecture acceptance in the Web Board from From you or Ctrl+K architecture, with a revision-specific Accept and any blocker shown above the review, diagram pointer controls and a visible full-screen exit, Logic and Hybrid inspection, and the /marshal architecture command and its drafts
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
@@ -3501,6 +3624,7 @@ features:
       - internal/tui/webboard_decisions.go
       - internal/tui/commands_marshal.go
       - internal/tui/architecture_browser_accept.go
+      - internal/tui/palette.go
       - internal/tui/native_planning_context_extreme.go
       - internal/tui/webboard.go
       - internal/webboard/architecture.go
@@ -3559,6 +3683,12 @@ features:
       - routeOrCommand: "#architecture"
         anchor: '<iframe id="ar-review-frame"'
         kind: control
+      - routeOrCommand: "#architecture"
+        anchor: 'id="ar-review-accept"'
+        kind: control
+      - routeOrCommand: "#architecture"
+        anchor: 'id="ar-review-accept-status"'
+        kind: view
       - routeOrCommand: "#architecture"
         anchor: 'id="ar-review-exit-full"'
         kind: control

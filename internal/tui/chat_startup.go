@@ -97,7 +97,7 @@ func nextChatStartupPhase(phase chatStartupPhase, provider, frame string) chatSt
 	surface, composer := chatComposerSurface(dialect, frame)
 	wait := chatWaitingFor(surface)
 	switch {
-	case providerDialogOpen(surface), wait == chatWaitHooks, wait == chatWaitPermission, wait == chatWaitQuestion:
+	case providerDialogOpen(surface), wait != chatWaitNone && wait != chatWaitTrust:
 		return chatStartupDialog
 	case wait == chatWaitNone && (composerClear(dialect, frame) ||
 		composer && !chatActiveWork(plainPaneLines(frame))):

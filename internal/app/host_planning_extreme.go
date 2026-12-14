@@ -281,6 +281,22 @@ func (s *MCPService) PersistPlanningDraft(ctx context.Context, launch MCPLaunch,
 		if goal.ID != goalID || goal.Revision != revision {
 			return projectcontext.Changed("planning goal revision")
 		}
+		if prior, rev, err := service.load(fenced, runID); err == nil && prior.Pause != nil && prior.Pause.Code == marshal.CodePlanCheckFix {
+			if err := service.requireLifecycleOwner(); err != nil {
+				return err
+			}
+			if err := service.ready(); err != nil {
+				return err
+			}
+			approved, err := service.Store.GetPlan(fenced, prior.PlanID, prior.PlanVersion)
+			if err != nil {
+				return err
+			}
+			run, err = service.applyPlanCheckFix(fenced, runID, prior, rev, approved, draft)
+			return err
+		} else if err != nil && !errors.Is(err, model.ErrNotFound) {
+			return err
+		}
 		placeholder := plan.GoalBinding{GoalID: "GOAL-" + draft.Plan.ID, Revision: 1}
 		if draft.Plan.Goal != placeholder && !draft.Plan.Goal.Matches(goal) {
 			return projectcontext.Changed("planning draft goal")

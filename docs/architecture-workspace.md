@@ -2,7 +2,7 @@
 
 Open **Architecture** on the Web Board to see the accepted map, findings by
 area, and owner notes. Review a pending proposal there, leave comments and
-select **Accept architecture**. In the terminal, press **Ctrl+K**, then `architecture`, to open this section.
+select **Accept revision N** above the review diagram. **From you** on the Web Board and **Ctrl+K**, then `architecture`, in the terminal both open this review. If Accept is disabled, the review shows the reason and how to proceed beside the button. You can accept a revision with a suggested rule and review its memory record separately in **Memory**.
 After a goal finishes, `/marshal architecture` opens the accepted map.
 
 In the default edition, submit checks every project contract revision against

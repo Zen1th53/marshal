@@ -158,7 +158,11 @@ func (h *ExecutionHost) BindManualPlanning(run func(context.Context, control.Com
 }
 
 func (h *ExecutionHost) submitManualPlanning(ctx context.Context, c control.Command, op control.ManualPlanning) (control.Receipt, error) {
-	if _, err := h.runtime.requireManualPlanningOwner(ctx); err != nil {
+	requireOwner := h.runtime.requireManualPlanningOwner
+	if op.Stage == control.ManualCancelOwnerSequence {
+		requireOwner = h.runtime.requireLocalLifecycleOwner
+	}
+	if _, err := requireOwner(ctx); err != nil {
 		return control.Receipt{}, err
 	}
 	if c.ProjectID != h.runtime.ProjectIdentity() || c.SessionID == "" || c.TargetID == "" ||
@@ -248,7 +252,7 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		if !trusted || ctx.Value(localControlKey{}) != h.runtime || p.ProjectID() != c.ProjectID || c.ProjectID != h.runtime.ProjectIdentity() {
 			return control.Receipt{}, authz.ErrDenied
 		}
-		if op.Reviewed == (control.PlanApprovalSnapshot{}) || (op.Imported && (!isExtremeBuild || c.ExpectedRevision != op.Reviewed.Revision || c.ExpectedRevision < 1)) {
+		if op.Reviewed == (control.PlanApprovalSnapshot{}) || op.Imported && op.ResumeAmendment || (op.Imported && (!isExtremeBuild || c.ExpectedRevision != op.Reviewed.Revision || c.ExpectedRevision < 1)) {
 			return control.Receipt{}, model.ErrInvalid
 		}
 		actor = p.ID()
@@ -559,6 +563,8 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 		}
 		if e.approval.Imported {
 			run, err = s.ApproveImportedPlan(ctx, id, e.approval.Reviewed)
+		} else if e.approval.ResumeAmendment {
+			run, err = authorized.ApproveAndResumeAmendment(ctx, id, e.approval.Reviewed)
 		} else {
 			run, err = authorized.Approve(ctx, id, e.approval.Reviewed)
 		}
@@ -582,7 +588,7 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	if e.resume || e.approval != nil || e.delivery != nil {
 		shouldExecute = shouldExecute && run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser
 	}
-	if e.approval != nil && !OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
+	if e.approval != nil && !run.HasPlanCheckRecheck() && !OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
 		shouldExecute = false
 	}
 	if shouldExecute && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
@@ -656,6 +662,15 @@ func (h *ExecutionHost) Snapshot(ctx context.Context, q control.Query) (control.
 		return control.Snapshot{}, err
 	}
 	if s := h.services[query.ID]; s != nil {
+		if !state.Running && state.Run.Pause != nil && state.Run.Pause.Code == marshal.CodePlanCheckFix {
+			// A live planner can stage the fix after this execution ended.
+			// Project its durable revision instead of the final pause snapshot.
+			run, err := s.Snapshot(ctx, query.ID)
+			if err != nil {
+				return control.Snapshot{}, err
+			}
+			state.Run = run
+		}
 		pending, err := loadPendingAmendment(ctx, s, query.ID)
 		if err != nil && !errors.Is(err, model.ErrNotFound) {
 			return control.Snapshot{}, err

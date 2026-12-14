@@ -87,15 +87,12 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		return nil, true, proposalAuthRefusal(marshal.ErrManualWorkModeUnavailable, "/marshal")
 	}
 	if payload.Action == "stage" && payload.Stage == "merge" {
-		w.chat.mu.Lock()
-		target, owner := w.chat.turnMergeTarget, w.chat.turnID != "" && w.chat.turnOwner
-		w.chat.mu.Unlock()
-		runID, taskID, bound := strings.Cut(target, "/")
-		if !owner || !bound || (payload.TaskID != taskID && payload.TaskID != target) {
-			return nil, true, proposalAuthRefusal(app.ErrMarshalChatMergeOrder, "/marshal")
+		target, ok := w.ownerTurnMergeTarget(payload.TaskID)
+		if !ok {
+			return nil, true, proposalAuthRefusal(app.MarshalChatMergeRefusal(payload.TaskID), "/marshal merge "+payload.TaskID)
 		}
-		payload.TaskID = target
-		ctx = app.WithMarshalChatMergeOrder(ctx, runID, taskID)
+		payload.TaskID = target.RunID + "/" + target.TaskID
+		ctx = app.WithMarshalChatMergeOrder(ctx, target.RunID, target.TaskID)
 	}
 	if drop && payload.TaskID != "" {
 		runID, taskID, err := w.dropCommandTarget(ctx, payload.TaskID)

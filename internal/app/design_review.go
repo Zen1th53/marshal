@@ -129,18 +129,11 @@ func (r *Runtime) ReviewDesign(ctx context.Context, drafter string, req DesignRe
 			}
 		}
 	}
-	cli := r.Marshal().knowledgeRoleCLI(req.Provider, r.ProjectRoot())
-	// Pre-approval design critique is a distinct read-only role. It receives no
-	// accepted-plan packet or model memory, and cannot produce execution proof.
-	cli.ConversationID = ""
-	cli.designReview = true
-	cli.ProjectContext = nil
-	cli.ConfigureKnowledgeMCP = nil
 	runDraftPayload := ""
 	if boundRunID != "" {
 		runDraftPayload, draftDigest = formatRunDesignDraftForReview(boundRun)
 	}
-	result, err := cli.reviewDesign(ctx, req, draftDigest, runDraftPayload)
+	result, err := r.reviewDesignSnapshot(ctx, req, draftDigest, runDraftPayload)
 	if err != nil {
 		return DesignReviewResult{}, err
 	}
@@ -154,6 +147,17 @@ func (r *Runtime) ReviewDesign(ctx context.Context, drafter string, req DesignRe
 		return DesignReviewResult{}, err
 	}
 	return result, nil
+}
+
+func (r *Runtime) reviewDesignSnapshot(ctx context.Context, req DesignReviewRequest, draftDigest, runDraftPayload string) (DesignReviewResult, error) {
+	cli := r.Marshal().knowledgeRoleCLI(req.Provider, r.ProjectRoot())
+	// Pre-approval design critique is a distinct read-only role. It receives no
+	// accepted-plan packet or model memory, and cannot produce execution proof.
+	cli.ConversationID = ""
+	cli.designReview = true
+	cli.ProjectContext = nil
+	cli.ConfigureKnowledgeMCP = nil
+	return cli.reviewDesign(ctx, req, draftDigest, runDraftPayload)
 }
 
 func formatRunDesignDraftForReview(run marshal.Run) (string, string) {

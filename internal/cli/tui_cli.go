@@ -13,6 +13,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -27,7 +28,11 @@ func (c *command) tui(ctx context.Context, args []string) error {
 }
 
 // runWorkspace launches the full interactive workspace for a ready project.
-func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args []string) error {
+func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args []string, homeRestart ...*centreproc.HomeRestart) error {
+	var homes *centreproc.HomeRestart
+	if len(homeRestart) > 0 {
+		homes = homeRestart[0]
+	}
 	options := parseWorkspaceArgs(args)
 	var host *app.ExecutionHost
 	var remote *api.Client
@@ -50,6 +55,11 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		if err != nil {
 			return err
 		}
+		if c.offerControlCentreHomes(ctx, client) == homeHandshakeUnavailable {
+			fmt.Fprintln(c.stderr, legacyHostHomeChoice)
+			workspace.RecordActivity(legacyHostHomeChoice)
+		}
+		workspace.UseHostProviderHomes(client.OperatorProviderHomes, client.DecideProviderHomes)
 		workspace.UseHostBoard(client.OperatorBoardLink, client.OperatorBoardFailure)
 		workspace.WatchHostBoardLink(client.OperatorBoardLinkReused)
 		defer client.HTTP().CloseIdleConnections()
@@ -64,6 +74,7 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		// Quotas and authentication follow the same runtime in both in-process
 		// modes. Detached terminals get their observations from serve.
 		workspace.SetPollingService(runtime.StartPollingService(ctx))
+		workspace.UseLocalProviderHomes(homes)
 	}
 	workspace.SetTheme(options.theme, options.animation)
 	workspace.SetWorkspaceNotice(c.workspaceNotice)
@@ -121,7 +132,7 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			if err := serveWorkspaceBoard(serveCtx, runtime, workspace); err != nil && serveCtx.Err() == nil {
+			if err := serveWorkspaceBoard(serveCtx, runtime, workspace, homes); err != nil && serveCtx.Err() == nil {
 				workspace.RecordActivity("Could not make the Web Board available to the marshal board command.")
 			}
 		}()
@@ -133,7 +144,7 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 	return workspace.Run(ctx, c.stdin, c.stdout)
 }
 
-func serveWorkspaceBoard(ctx context.Context, runtime *app.Runtime, workspace *tui.Workspace) error {
+func serveWorkspaceBoard(ctx context.Context, runtime *app.Runtime, workspace *tui.Workspace, homes *centreproc.HomeRestart) error {
 	layout, err := project.Discover(runtime.ProjectRoot())
 	if err != nil {
 		return err
@@ -150,6 +161,7 @@ func serveWorkspaceBoard(ctx context.Context, runtime *app.Runtime, workspace *t
 		return err
 	}
 	return api.NewBoardOperatorServer(runtime, credential).
+		WithProviderHomes(layout.RuntimeDir, homes).
 		WithBoardLinks(workspace.OperatorBoardLink, workspace.OperatorBoardLinkReused).
 		WithBoardFailure(workspace.OperatorBoardFailure).
 		Serve(ctx, socket)

@@ -562,18 +562,9 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 		}
 
 		// 1. Identify ready tasks via scheduler
-		schedTasks, err := e.scheduler.NextSchedulableTasks(&run, time.Now().UTC())
+		schedTasks, err := e.scheduler.nextSchedulableTasks(&run, time.Now().UTC(), selectedTask)
 		if err != nil {
 			return &run, err
-		}
-		if selectedTask != "" {
-			selected := schedTasks[:0]
-			for _, task := range schedTasks {
-				if task.TaskID == selectedTask {
-					selected = append(selected, task)
-				}
-			}
-			schedTasks = selected
 		}
 		if len(schedTasks) == 0 {
 			// Check if all tasks are complete

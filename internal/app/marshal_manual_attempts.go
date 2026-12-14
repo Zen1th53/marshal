@@ -106,10 +106,16 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 	reg := &r.manualAttempts
 	reg.mu.Lock()
 	err := r.store.StartManualAttempt(ctx, r.ProjectID(), a)
+	prefix := "manual-attempt-"
+	if stage == "build" && IsOwnerSequenceTask(ctx) {
+		// A capacity retry keeps the order's request family so restart
+		// can recognize the later attempt which actually launched.
+		prefix = a.RequestID + "-"
+	}
 	for errors.Is(err, store.ErrManualAttemptExists) {
 		// The same command context can be used again after a run revision
 		// conflict. Keep its previous attempt and give this attempt its own ID.
-		id, err = model.NewID("manual-attempt-")
+		id, err = model.NewID(prefix)
 		if err == nil {
 			a.RequestID = id
 			err = r.store.StartManualAttempt(ctx, r.ProjectID(), a)

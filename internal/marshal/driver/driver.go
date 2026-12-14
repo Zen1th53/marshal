@@ -481,6 +481,7 @@ func RunCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 
 func runCheck(ctx context.Context, wt, result, command string, timeout time.Duration) (record marshal.CommandRecord) {
 	defer func() {
+		record.Stderr = redaction.Diagnostic(record.Stderr)
 		if record.ExitCode != 0 {
 			record.Output = redaction.Diagnostic(record.Output)
 		}
@@ -548,7 +549,7 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 	case process.OutputTruncated:
 		cut = marshal.CheckCutOutputTooLarge
 	}
-	return marshal.CommandRecord{Command: command, ExitCode: code, Output: output, Cut: cut}
+	return marshal.CommandRecord{Command: command, ExitCode: code, Output: output, Stderr: string(process.Stderr), Cut: cut}
 }
 
 // capBuffer keeps the first limit bytes written to it and counts the rest.

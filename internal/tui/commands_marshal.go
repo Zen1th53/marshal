@@ -394,10 +394,38 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 	}
 	if len(args) > 0 {
 		switch strings.ToLower(args[0]) {
-		case "stop", "pause":
+		case "stop":
+			if len(args) > 1 {
+				return w.submitOwnerSequence(ctx, cancelOwnerSequenceStage, strings.Join(args[1:], " "))
+			}
+			return h.controlWork(ctx, false, nil)
+		case "pause":
 			return h.controlWork(ctx, false, nil)
 		case "resume":
 			return h.controlWork(ctx, true, nil)
+		}
+	}
+	// A displayed owner gate already identifies the pending revision.
+	// Opening its Board link must not wait on another planner lease read
+	// under the command deadline.
+	if len(args) == 1 && strings.EqualFold(args[0], "architecture") && architectureBrowserWanted(ctx, "") {
+		w.gates.mu.Lock()
+		pending := w.gates.contract
+		w.gates.mu.Unlock()
+		if pending != nil && pending.Digest != "" {
+			g := ownerGate{kind: decisionArchitecture, contractDigest: pending.Digest}
+			if reason := w.architectureReviewState(g).failed; reason != "" {
+				return "", plainSentence("The architecture review could not be prepared: "+reason, nil)
+			}
+			reply, err := w.marshalArchitectureBound(ctx, "", "", pending.Digest)
+			if errors.Is(err, context.DeadlineExceeded) {
+				reason := w.architectureReviewState(g).failed
+				if reason == "" {
+					reason = "The deadline expired while opening the Board link for this revision."
+				}
+				return "", plainSentence("The architecture review could not be opened: "+reason, err)
+			}
+			return reply, err
 		}
 	}
 	manual, err := w.manualMode(ctx)
@@ -645,7 +673,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		"- Architecture submissions revise the one project contract. Keep every existing component or mark it removed:true, describe every connection's carries, and map each requirement to a component; the first submission covers the whole project.\n"+
 		"- Write the plan pack to "+app.MarshalPackRelativePath+"/: REQUIREMENTS.md, 00_INDEX.md and tasks/<id>.md for every task id, each a non-empty Markdown file of at most 64 KiB. The runtime refuses a draft whose pack is missing a note or has a note for no task. A governed worker's worktree has no copy of the pack: the runtime delivers its own tasks/<id>.md text inside a brief of at most 4 KiB and refuses a draft whose governed task note does not fit, so keep each such note under 3.5 KiB and name in it every path the worker must write.\n"+
 		"- Write the task list to "+marshalDraftRelativePath+" as JSON of the form "+
-		`{"tasks":[{"id":"short-unique-id","title":"...","type":"change","criteria":["..."],"paths":["files to change"],"depends_on":["task ids"],"worker":"...","mode":"governed","control":"free","checks":[{"command":"executable command","criteria":["criterion this command proves"]}]}]}`+
+		`{"tasks":[{"id":"short-unique-id","title":"...","type":"change","criteria":["..."],"paths":["files to change"],"depends_on":["task ids"],"documents_or_tests":[],"worker":"...","mode":"governed","control":"free","checks":[{"command":"executable command","criteria":["criterion this command proves"]}]}]}`+
 		" and nothing else. Confirm each write succeeded and each file exists on disk: write the pack first, then plan-draft.json, then read back and validate both. Only after successful read-back and validation, publish the completion marker "+marshalDraftRelativePath+".ready containing ready. Do not touch the draft or pack after publishing the marker; the watcher may move them. Do not read a planned path before its write succeeds; repair failed writes before read-back. An edit preview is not a completed write. Every field shown is required; use an empty list for no dependencies. Map each check only to the criteria it proves; a criterion without passing evidence cannot be accepted. After the runtime accepts the canonical plan, approval follows the protocol above. "+instructions+"\n"+buildRoleAuthority, ".marshal/", statepath.DirName+"/"), nil
 }
 
@@ -2075,6 +2103,8 @@ func (w *Workspace) marshalApprove(ctx context.Context) (string, error) {
 	return w.marshalApproveReviewed(ctx, nil)
 }
 
+type resumeAmendmentKey struct{}
+
 func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.PlanApprovalSnapshot, importedRun ...string) (string, error) {
 	manual, err := w.manualMode(ctx)
 	if err != nil {
@@ -2089,6 +2119,10 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {
 		return "", err
+	}
+	resumeRun, resumeAmendment := ctx.Value(resumeAmendmentKey{}).(string)
+	if resumeAmendment && (resumeRun != runID || reviewed == nil) {
+		return "", model.ErrConflict
 	}
 	if len(importedRun) != 0 && (manual || importedRun[0] != runID) {
 		return "", model.ErrConflict
@@ -2138,7 +2172,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 			return "", errors.New("plan approval authority is unavailable")
 		}
 		id := uuid.NewString()
-		_, err := w.executionClient.Submit(a.localControl.Context(ctx), control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, Operation: control.MarshalApprove{Reviewed: *reviewed}})
+		_, err := w.executionClient.Submit(a.localControl.Context(ctx), control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, Operation: control.MarshalApprove{Reviewed: *reviewed, ResumeAmendment: resumeAmendment}})
 		if err != nil {
 			return "", err
 		}
@@ -2233,7 +2267,13 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 		if reviewed != nil {
 			snapshots = append(snapshots, *reviewed)
 		}
-		run, err := service.Approve(runCtx, runID, snapshots...)
+		var run marshal.Run
+		var err error
+		if resumeAmendment {
+			run, err = service.ApproveAndResumeAmendment(runCtx, runID, *reviewed)
+		} else {
+			run, err = service.Approve(runCtx, runID, snapshots...)
+		}
 		// A concurrent prior approval or failed attempt must not leave a grant
 		// that could authorize a later amended plan.
 		m.mu.Lock()
@@ -2250,7 +2290,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "plan approved"))
 			return
 		}
-		if !app.OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
+		if !run.HasPlanCheckRecheck() && !app.OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
 			_ = w.queueMarshalRunProposal(marshalProposal{action: "deliver"})
 			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "approved · confirm automatic delivery, or continue for manual close"))
 			return
@@ -2566,6 +2606,10 @@ func updateExecutionHolder(m *marshalSession, holderID, runID string, run marsha
 		return
 	}
 	switch run.State {
+	case marshal.AwaitingUser:
+		if run.Pause != nil && run.Pause.Code == marshal.CodePlanCheckFix {
+			m.updateHolder(holderID, runID, "", "pause", "Finishing the recorded review")
+		}
 	case marshal.Reviewing:
 		taskID := firstTaskInState(run, marshal.HandedIn)
 		title := "Reviewing hand-in"
@@ -2812,6 +2856,16 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 			return "", errors.New("the final-check pause changed before it could restart")
 		}
 		revision = record.Revision
+		if ctx.Value(deliverAnywayKey{}) == true && !isAutomaticProposalContext(ctx) {
+			owner, err := w.manualOwner(ctx)
+			if err != nil {
+				return "", err
+			}
+			if err = service.RequestDeliveryAnyway(owner, runID, revision); err != nil {
+				return "", err
+			}
+			revision++
+		}
 	}
 	var safety *marshal.Pause
 	if marshal.ManualSafeguardsOptional {
@@ -2904,6 +2958,13 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 }
 
 func (w *Workspace) marshalAmend(ctx context.Context, reason string) (string, error) {
+	if strings.EqualFold(strings.TrimSpace(reason), marshal.FinalFixOrder) {
+		apply, err := w.prepareFinalFix(ctx)
+		if err != nil {
+			return "", err
+		}
+		return apply()
+	}
 	if strings.TrimSpace(reason) == "" {
 		return "", errors.New("usage: /goal <sentence>")
 	}

@@ -22,17 +22,20 @@ import (
 // task once its dependencies are merged and no earlier unmerged task shares
 // its file scope.
 func mergeBlocked(run marshal.Run, i int) string {
+	t := run.Tasks[i]
+	if !marshalDepsMerged(run, t) {
+		return "merge order violation: task " + t.PlanTaskID + " waits for its dependencies"
+	}
 	if mergeInPlanOrder(run) {
-		for j := 0; j < i; j++ {
+		for _, j := range integrationTaskOrder(run) {
+			if j == i {
+				return ""
+			}
 			if run.Tasks[j].State != marshal.Merged && !marshal.TaskDropped(run, run.Tasks[j]) {
 				return "merge order violation"
 			}
 		}
 		return ""
-	}
-	t := run.Tasks[i]
-	if !marshalDepsMerged(run, t) {
-		return "merge order violation: task " + t.PlanTaskID + " waits for its dependencies"
 	}
 	for j := 0; j < i; j++ {
 		other := run.Tasks[j]
@@ -47,11 +50,51 @@ func mergeBlocked(run marshal.Run, i int) string {
 			// (mergeBaseStale), so nothing is lost by merging in any order.
 			continue
 		}
-		if taskScopeConflict(t.Files, other.Files) != "" {
+		if taskScopeConflict(t.Files, other.Files) != "" && !taskNeeds(run, other, t.PlanTaskID, map[string]bool{}) {
 			return "merge order violation: task " + t.PlanTaskID + " waits for overlapping task " + other.PlanTaskID
 		}
 	}
 	return ""
+}
+
+// integrationTaskOrder preserves plan order except for prerequisites of an
+// earlier task, which must be allowed to merge before that task can rebuild.
+func integrationTaskOrder(run marshal.Run) []int {
+	var order []int
+	seen := make([]bool, len(run.Tasks))
+	var visit func(int)
+	visit = func(i int) {
+		if seen[i] {
+			return
+		}
+		seen[i] = true
+		task := run.Tasks[i]
+		if task.State != marshal.Merged && task.State != marshal.Cancelled {
+			for _, id := range taskPrerequisites(task) {
+				if j := taskIndex(run, id); j >= 0 {
+					visit(j)
+				}
+			}
+		}
+		order = append(order, i)
+	}
+	for i := range run.Tasks {
+		visit(i)
+	}
+	return order
+}
+
+func earlierUnmergedTasks(run marshal.Run, taskIdx int) []string {
+	var earlier []string
+	for _, j := range integrationTaskOrder(run) {
+		if j == taskIdx {
+			break
+		}
+		if t := run.Tasks[j]; t.State != marshal.Merged && !marshal.TaskDropped(run, t) {
+			earlier = append(earlier, t.PlanTaskID)
+		}
+	}
+	return earlier
 }
 
 // mergeReady merges, by plan index, every accepted task whose dependencies
@@ -555,7 +598,15 @@ func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID str
 	reviewTask := t
 	architecture, architectureRequired := s.reviewArchitecture(ctx, run, t)
 	reviewTask.ArchitectureContext = architecture
-	review, _, err := s.CrossReview(s.architectureReviewContext(ctx, run), reviewTask, h, run.TaskControl(t))
+	if err := s.loadOwnerReworkRequirements(ctx, runID, run, &reviewTask); err != nil {
+		return "", err
+	}
+	requirements, err := s.reviewRequirements(ctx, run, reviewTask)
+	if err != nil {
+		return "", err
+	}
+	reviewCtx := context.WithValue(s.architectureReviewContext(ctx, run), reviewSourceKey{}, reviewSource{Requirements: requirements})
+	review, _, err := s.CrossReview(reviewCtx, reviewTask, h, run.TaskControl(t))
 	if err != nil {
 		return "", err
 	}
@@ -565,10 +616,15 @@ func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID str
 	if err := s.observeArchitectureReview(ctx, run, t, h, review); err != nil {
 		return "", err
 	}
+	if review.Verdict != marshal.VerdictAccept && review.Verdict != marshal.VerdictReturn && review.Verdict != marshal.VerdictReassign && review.Verdict != marshal.VerdictEscalate {
+		return "", errors.New("invalid independent model review verdict")
+	}
+	scopeReview(&review, reviewTask, h, requirements)
 	if review.Verdict != marshal.VerdictAccept || review.Reviewer == "" || review.Reviewer == h.Worker || review.Reviewer == s.Reviewer || len(review.EvidenceRefs) == 0 {
 		return "merge refused: the fresh review of the restaged candidate did not accept it", nil
 	}
 	in.AcceptedEvidenceDigest = checksOnlyDigest(review)
+	in.ReviewNotes = acceptedReviewNotes(review)
 	return "", nil
 }
 

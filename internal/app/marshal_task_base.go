@@ -198,13 +198,13 @@ func (s *MarshalService) resolveDispatchTaskBase(ctx context.Context, runID stri
 		return task, nil
 	}
 	if exists && head != "" {
-		if len(task.DependsOn) > 0 && standaloneManualRun(run) {
+		if len(task.DependsOn) > 0 && standaloneManualRun(run) && task.State != marshal.Returned && task.State != marshal.Reassigned {
 			if delivery, err := gitMarshal(ctx, s.Repository, "rev-parse", "--verify", run.TargetRef+"^{commit}"); err == nil {
 				head = s.dependentBuildHead(ctx, head, delivery)
 			}
 		}
 		fresh := (task.ResultCommit == "" && task.FailedAttemptCommit == "") || task.State == marshal.Reassigned ||
-			reworkInTaskLane(run, task) || s.rebuildTaskOnHead(ctx, run, task, head)
+			reworkInTaskLane(run, task) || s.rebuildTaskOnHead(ctx, task, head)
 		if fresh && (len(task.DependsOn) > 0 || head != run.BaseCommit) {
 			task.BaseCommit = head
 		}
@@ -232,13 +232,12 @@ func (s *MarshalService) dependentBuildHead(ctx context.Context, integration, de
 
 // A retained result that lacks the current build head is rebuilt using the
 // existing returned-ref recovery path. Reassigned tasks start fresh anyway.
-func (s *MarshalService) rebuildTaskOnHead(ctx context.Context, run marshal.Run, task marshal.Task, head string) bool {
-	if head == "" || (len(task.DependsOn) == 0 && !standaloneManualRun(run)) {
+func (s *MarshalService) rebuildTaskOnHead(ctx context.Context, task marshal.Task, head string) bool {
+	if head == "" || (task.State != marshal.Returned && task.State != marshal.Reassigned) {
 		return false
 	}
 	prior := firstNonEmpty(task.FailedAttemptCommit, task.ResultCommit)
-	return prior != "" && (task.State == marshal.Reassigned ||
-		task.State == marshal.Returned && !gitIsAncestor(ctx, s.Repository, head, prior))
+	return task.BaseCommit != head || prior != "" && !gitIsAncestor(ctx, s.Repository, head, prior)
 }
 
 // unusedLaunchBase permits a refresh only before any attempt or retained output.
@@ -488,10 +487,10 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 
 	rebuildWorkspace := ownerRebuildWorkspace(ctx, task) || expected != nil && expected.RebuildWorkspace
 	buildHead := integrationHead
-	if len(mergedDepHeads) > 0 && standalone && !rebuildWorkspace {
+	if len(mergedDepHeads) > 0 && standalone && !rebuildWorkspace && task.State != marshal.Returned && task.State != marshal.Reassigned {
 		buildHead = s.dependentBuildHead(ctx, integrationHead, deliveryHead)
 	}
-	rebuild := rebuildWorkspace || s.rebuildTaskOnHead(ctx, run, task, buildHead)
+	rebuild := rebuildWorkspace || s.rebuildTaskOnHead(ctx, task, buildHead)
 	fresh := (task.ResultCommit == "" && task.FailedAttemptCommit == "") || task.State == marshal.Reassigned || reworkInTaskLane(run, task) || rebuild
 	disjointAdmitted := false
 	admittedBase := binding.BaseCommit
@@ -602,7 +601,7 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 		admittedBase = buildHead
 	}
 	if expected != nil && ((len(mergedDepHeads) > 0 && expected.AdmittedBaseCommit != "" && admittedBase != expected.AdmittedBaseCommit) ||
-		expected.RebuildWorkspace && (expected.IntegrationHead != integrationHead || expected.AdmittedBaseCommit != admittedBase)) {
+		(expected.RebuildWorkspace || task.State == marshal.Returned || task.State == marshal.Reassigned) && (expected.IntegrationHead != integrationHead || expected.AdmittedBaseCommit != admittedBase)) {
 		return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
 			TaskID: task.PlanTaskID, ApprovedRef: binding.TargetRef, ApprovedCommit: binding.BaseCommit,
 			CurrentRef: binding.TargetRef, CurrentCommit: deliveryHead, IntegrationRef: integrationRef, IntegrationHead: integrationHead,
@@ -682,11 +681,11 @@ func (s *MarshalService) validateLaunchPlanAuthority(ctx context.Context, run ma
 }
 
 func (s *MarshalService) verifyMergedDependencies(ctx context.Context, run marshal.Run, task marshal.Task, integrationHead string, hasIntegration bool) ([]marshal.Task, map[string]string, error) {
-	if len(task.DependsOn) == 0 {
+	if len(taskPrerequisites(task)) == 0 {
 		return nil, nil, nil
 	}
 	seen := map[string]bool{}
-	queue := append([]string(nil), task.DependsOn...)
+	queue := slices.Clone(taskPrerequisites(task))
 	var deps []marshal.Task
 	heads := make(map[string]string, len(task.DependsOn))
 	for len(queue) > 0 {
@@ -701,7 +700,7 @@ func (s *MarshalService) verifyMergedDependencies(ctx context.Context, run marsh
 			return nil, nil, fmt.Errorf("dependency %s is missing from run", depID)
 		}
 		dep := run.Tasks[idx]
-		if marshal.TaskDropped(run, dep) {
+		if depID != task.WaitForTask && marshal.TaskDropped(run, dep) {
 			continue
 		}
 		if dep.State != marshal.Merged {

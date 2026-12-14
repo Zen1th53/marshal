@@ -56,10 +56,12 @@ printf '%%s\n' '%s'
 // order queued in its run, wired like production except for the worker
 // (a fixture that writes the order's file) and the harness evidence, which
 // verified says.
+const manualOrderFixtureCriterion = "file order-1.txt exists"
+
 func manualOrderFixture(t *testing.T, verified func() bool, budget ...marshal.Budget) (context.Context, *Runtime, *MarshalService, ManualOrderResult) {
 	t.Helper()
 	ctx, r, service := manualOrderProject(t, verified, budget...)
-	order := ManualOrder{Title: "Write the order file", Instructions: "Create order-1.txt.", Acceptance: []string{"file order-1.txt exists"}, Files: []string{"order-1.txt"}, Check: "test -f order-1.txt"}
+	order := ManualOrder{Title: "Write the order file", Instructions: "Create order-1.txt.", Acceptance: []string{manualOrderFixtureCriterion}, Files: []string{"order-1.txt"}, Check: "test -f order-1.txt"}
 	result := placeManualOrder(t, ctx, r, service, "RUN-order", order)
 	return ctx, r, service, result
 }
@@ -365,7 +367,7 @@ func TestManualOrderScopeKeepsNonASCIINames(t *testing.T) {
 // review whose single reason is reason.
 func manualReviewStubVerdict(t *testing.T, calls, verdict, reason string) {
 	t.Helper()
-	review, err := json.Marshal(map[string]any{"ArchitectureVerdict": "not applicable", "ArchitectureMismatches": []string{}, "Verdict": verdict, "Reviewer": "stub", "Reasons": []string{reason}, "EvidenceRefs": []string{"diff"}})
+	review, err := json.Marshal(map[string]any{"ArchitectureVerdict": "not applicable", "ArchitectureMismatches": []string{}, "Verdict": verdict, "Reviewer": "stub", "Blockers": []marshal.ReviewBlocker{{Kind: "criterion", Subject: manualOrderFixtureCriterion, Reason: reason, EvidenceRef: "diff"}}, "EvidenceRefs": []string{"diff"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +424,7 @@ func TestManualReturnedReviewIsAdviceAndStaysMergeable(t *testing.T) {
 	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
 		t.Fatal(err)
 	}
-	reason := strings.Repeat("the file lacks a trailing newline and more ", 20) + "ZEBRA"
+	reason := strings.Repeat("the required file is missing and more ", 20) + "ZEBRA"
 	manualReviewStubVerdict(t, calls, "return", reason)
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
 	if err != nil || !strings.Contains(reply, "advice only") || !strings.Contains(reply, "ZEBRA") {
@@ -471,7 +473,7 @@ func TestManualRebuildAfterAdviceCarriesTheReviewReason(t *testing.T) {
 	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
 		t.Fatal(err)
 	}
-	manualReviewStubVerdict(t, calls, "return", "add a newline CAMEL")
+	manualReviewStubVerdict(t, calls, "return", "add the required file CAMEL")
 	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID); err != nil {
 		t.Fatal(err)
 	}
@@ -501,8 +503,9 @@ func TestManualAdviceNamesTheIndependentRefusalFirst(t *testing.T) {
 	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
 		t.Fatal(err)
 	}
-	service.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
-		return marshal.Review{ArchitectureVerdict: "not applicable", Verdict: marshal.VerdictReturn, Reviewer: "other-reviewer", Reasons: []string{"INDEPENDENT-FIRST"}, EvidenceRefs: []string{"diff"}, FreshSession: true}, "claude", nil
+	service.CrossReview = func(_ context.Context, task marshal.Task, h marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
+		review := marshal.Review{ArchitectureVerdict: "not applicable", Verdict: marshal.VerdictReturn, Reviewer: "other-reviewer", Reasons: []string{"INDEPENDENT-FIRST"}, EvidenceRefs: []string{"diff"}, FreshSession: true}
+		return reviewFixtureBlockers(review, task, h), "claude", nil
 	}
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
 	i, j := strings.Index(reply, "INDEPENDENT-FIRST"), strings.Index(reply, "the order criterion holds")

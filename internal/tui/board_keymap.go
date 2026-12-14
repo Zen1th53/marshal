@@ -359,6 +359,14 @@ func (c paletteCommand) row(w *Workspace) PaletteAction {
 	if w != nil && c.When != nil && !c.When(w) {
 		a.Disabled, a.Reason = true, c.Why(w)
 	}
+	if w != nil && a.ID == "run.resume" {
+		// The palette keeps these rows until it closes. Capture the rendered
+		// revision now, before a new Board frame can replace it.
+		target, command := w.boardUI.shownContinue, a.Command
+		a.Run = func(w *Workspace, ctx context.Context) {
+			w.runCommand(context.WithValue(ctx, boardContinueKey{}, target), command)
+		}
+	}
 	return a
 }
 

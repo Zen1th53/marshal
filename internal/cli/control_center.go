@@ -194,6 +194,7 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	}
 	stopCrashCapture := c.captureCrashes("tui", canonicalRoot)
 	defer stopCrashCapture()
+	homes := centreproc.NewHomeRestart(canonicalRoot)
 	runtime, err := openWorkspaceRuntime(ctx, canonicalRoot, args)
 	if err != nil {
 		if errors.Is(err, app.ErrProjectIdentity) {
@@ -203,9 +204,26 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	}
 	c.tuiOpened = true
 	defer runtime.Close()
-	werr := c.runWorkspace(ctx, runtime, args)
-	// Close before a session relaunch execs over this process.
-	runtime.Close()
+	run, cancel := watchControlCentreRestart(ctx, homes)
+	defer cancel()
+	werr := c.runWorkspace(run, runtime, args, homes)
+	// Close before a session or provider-home relaunch execs over this process.
+	closeErr := runtime.Close()
+	if target := homes.RequestedRestart(); target != nil && ctx.Err() == nil {
+		if err := errors.Join(werr, closeErr); err != nil {
+			return err
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		options := parseWorkspaceArgs(args)
+		argv := relaunchArgs(exe, args, options.sessionID, c.tuiChild)
+		if options.executionHost {
+			argv = append(argv, "--execution-host")
+		}
+		return c.restartWithProviderHomes(exe, argv, target)
+	}
 	return werr
 }
 

@@ -6,10 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+ "maps"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
 )
+
+// Keep writer metadata in the existing per-probe JSON so legacy databases
+// remain readable without schema changes. Never expose it as a capability.
+const writerVersionKey = "_marshal_version"
 
 // SaveHarnessProfile persists probed capability intelligence for a native harness.
 func (s *Store) SaveHarnessProfile(ctx context.Context, p model.HarnessProfile) error {
@@ -21,7 +26,13 @@ func (s *Store) SaveHarnessProfile(ctx context.Context, p model.HarnessProfile) 
 	if err != nil {
 		return fmt.Errorf("%w: marshal supported models: %v", model.ErrInvalid, err)
 	}
-	featuresJSON, err := json.Marshal(p.FeatureSupport)
+	features:=p.FeatureSupport
+ if p.MarshalVersion!="" {
+ features=maps.Clone(features)
+ if features==nil {features=make(map[string]model.FeatureStatus)}
+ features[writerVersionKey]=model.FeatureStatus(p.MarshalVersion)
+ }
+ featuresJSON, err := json.Marshal(features)
 	if err != nil {
 		return fmt.Errorf("%w: marshal feature support: %v", model.ErrInvalid, err)
 	}
@@ -150,6 +161,8 @@ func (s *Store) GetHarnessProfile(ctx context.Context, harnessName string) (*mod
 	}
 	if featuresJSON != "" && featuresJSON != "{}" {
 		_ = json.Unmarshal([]byte(featuresJSON), &p.FeatureSupport)
+ p.MarshalVersion=string(p.FeatureSupport[writerVersionKey])
+ delete(p.FeatureSupport,writerVersionKey)
 	}
 	if reasoningJSON != "" && reasoningJSON != "[]" {
 		_ = json.Unmarshal([]byte(reasoningJSON), &p.ReasoningKnobs)

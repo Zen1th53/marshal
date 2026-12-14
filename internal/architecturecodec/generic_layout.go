@@ -2,6 +2,7 @@ package architecturecodec
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"sort"
 )
@@ -39,14 +40,13 @@ func nameWidth(name string) float64 {
 }
 
 type layoutItem struct {
-	id       string // component id, or "" for a slot
-	layer    int
-	order    int
-	y        float64
-	height   float64
-	edges    []int // chains passing through or touching this item
-	isSlot   bool
-	chainPos int // for slots: index inside its chain
+	id          string // component id, or "" for a slot
+	layer       int
+	order       int
+	y           float64
+	height      float64
+	left, right []int // adjacent items, in connection order
+	isSlot      bool
 }
 
 type layoutChain struct {
@@ -101,6 +101,37 @@ func GenericLayouts(proposal json.RawMessage) (map[string]Layout, error) {
 	views := map[string]Layout{}
 	for _, view := range order {
 		views[view] = layeredView(members[view], conns[view], names)
+	}
+	// Long links can cross dozens of columns. Their subpixel bends
+	// alone can overflow BindStoredLayouts even for a small contract.
+	// Compact only new oversized drawings, before binding their digest.
+	data, err := json.Marshal(views)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxJSONBytes {
+		for _, view := range views {
+			for _, edge := range view.Edges {
+				points := edge.Points
+				first, last := points[0], points[len(points)-1]
+				for i := 1; i < len(points)-1; i++ {
+					// Preserve ports and every segment aligned with one.
+					// Equal coordinates stay equal, so routes stay orthogonal.
+					for axis, v := range points[i] {
+						if v != first[axis] && v != last[axis] {
+							points[i][axis] = math.Round(v*100) / 100
+						}
+					}
+				}
+			}
+		}
+		data, err = json.Marshal(views)
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > maxJSONBytes {
+			return nil, fmt.Errorf("the architecture drawing needs %d bytes, exceeding the %d-byte limit", len(data), maxJSONBytes)
+		}
 	}
 	return views, nil
 }
@@ -201,7 +232,6 @@ func layeredView(ids []string, conns []layoutConn, names map[string]string) Layo
 		chain := layoutChain{edge: e, backward: backward[e]}
 		if c.source == c.target {
 			chain.items = []int{s}
-			items[s].edges = append(items[s].edges, e)
 			chains[e] = chain
 			continue
 		}
@@ -212,11 +242,15 @@ func layeredView(ids []string, conns []layoutConn, names map[string]string) Layo
 		chain.items = append(chain.items, lo)
 		for l := items[lo].layer + 1; l < items[hi].layer; l++ {
 			chain.items = append(chain.items, len(items))
-			items = append(items, layoutItem{layer: l, height: slotHeight, isSlot: true, chainPos: len(chain.items) - 1})
+			items = append(items, layoutItem{layer: l, height: slotHeight, isSlot: true})
 		}
 		chain.items = append(chain.items, hi)
-		for _, it := range chain.items {
-			items[it].edges = append(items[it].edges, e)
+		// Sweeps and transpositions query these neighbours repeatedly.
+		// Build both directions once, including the slots of long links.
+		for i, a := range chain.items[1:] {
+			b := chain.items[i]
+			items[b].right = append(items[b].right, a)
+			items[a].left = append(items[a].left, b)
 		}
 		chains[e] = chain
 	}
@@ -232,22 +266,10 @@ func layeredView(ids []string, conns []layoutConn, names map[string]string) Layo
 		}
 	}
 	neighbours := func(it, side int) []int {
-		var result []int
-		for _, e := range items[it].edges {
-			ch := chains[e].items
-			for k, x := range ch {
-				if x != it {
-					continue
-				}
-				if side < 0 && k > 0 {
-					result = append(result, ch[k-1])
-				}
-				if side > 0 && k+1 < len(ch) {
-					result = append(result, ch[k+1])
-				}
-			}
+		if side < 0 {
+			return items[it].left
 		}
-		return result
+		return items[it].right
 	}
 	sweep := func(l, side int) {
 		col := columns[l]
@@ -451,16 +473,19 @@ func layeredView(ids []string, conns []layoutConn, names map[string]string) Layo
 			}
 			desired := map[int]float64{}
 			for _, it := range columns[l] {
-				ns := append(neighbours(it, -1), neighbours(it, 1)...)
-				if len(ns) == 0 {
+				left, right := items[it].left, items[it].right
+				if len(left)+len(right) == 0 {
 					desired[it] = centre(it)
 					continue
 				}
 				sum := 0.0
-				for _, n := range ns {
+				for _, n := range left {
 					sum += centre(n)
 				}
-				desired[it] = sum / float64(len(ns))
+				for _, n := range right {
+					sum += centre(n)
+				}
+				desired[it] = sum / float64(len(left)+len(right))
 			}
 			place(l, desired)
 		}

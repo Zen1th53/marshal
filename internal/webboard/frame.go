@@ -126,30 +126,32 @@ type System struct {
 }
 
 type TopBar struct {
-	WorkMode       string `json:"workMode,omitempty"`
-	ChooseWorkMode bool   `json:"chooseWorkMode,omitempty"`
-	Version        string `json:"version"`
-	Project        string `json:"project"`
-	Run            string `json:"run"`
-	State          string `json:"state"`
-	StateTone      string `json:"stateTone"`
-	Finalization   string `json:"finalization,omitempty"`
-	Workers        int    `json:"workers"`
-	Reviewing      int    `json:"reviewing"`
-	Inbox          int    `json:"inbox"`
-	Clock          string `json:"clock"`
+	WorkMode           string `json:"workMode,omitempty"`
+	ChooseWorkMode     bool   `json:"chooseWorkMode,omitempty"`
+	Version            string `json:"version"`
+	Project            string `json:"project"`
+	Run                string `json:"run"`
+	State              string `json:"state"`
+	StateTone          string `json:"stateTone"`
+	Finalization       string `json:"finalization,omitempty"`
+	Workers            int    `json:"workers"`
+	Reviewing          int    `json:"reviewing"`
+	Inbox              int    `json:"inbox"`
+	Clock              string `json:"clock"`
+	ProviderHomeNotice string `json:"providerHomeNotice,omitempty"`
 }
 
 type NowLine struct {
-	ManualDelivered  bool   `json:"manualDelivered,omitempty"`
-	VerificationNext string `json:"verificationNext,omitempty"`
-	DeliveryBranch   string `json:"deliveryBranch,omitempty"`
-	Marshal          string `json:"marshal"`
-	Work             string `json:"work"`
-	StallWaiting     string `json:"stallWaiting,omitempty"`
-	EarlierRuns      string `json:"earlierRuns,omitempty"`
-	FromYou          string `json:"fromYou"`
-	FromYouOK        bool   `json:"fromYouOK"`
+	ManualDelivered     bool   `json:"manualDelivered,omitempty"`
+	VerificationNext    string `json:"verificationNext,omitempty"`
+	DeliveryBranch      string `json:"deliveryBranch,omitempty"`
+	Marshal             string `json:"marshal"`
+	Work                string `json:"work"`
+	StallWaiting        string `json:"stallWaiting,omitempty"`
+	EarlierRuns         string `json:"earlierRuns,omitempty"`
+	FromYou             string `json:"fromYou"`
+	FromYouArchitecture bool   `json:"fromYouArchitecture,omitempty"`
+	FromYouOK           bool   `json:"fromYouOK"`
 	// ChatAsked: FromYou is the Marshal's question in its chat (the one
 	// source of "the Marshal asked you something", vm.NowLine.ChatAsked).
 	ChatAsked           bool   `json:"chatAsked"`
@@ -380,9 +382,11 @@ type LimitRow struct {
 }
 
 type Inbox struct {
-	Count int      `json:"count"`
-	Lines []string `json:"lines"`
-	Next  string   `json:"next"`
+	Open       []string `json:"open,omitempty"`
+	Inspecting bool     `json:"inspecting,omitempty"`
+	Count      int      `json:"count"`
+	Lines      []string `json:"lines"`
+	Next       string   `json:"next"`
 }
 
 type Event struct {
@@ -476,6 +480,7 @@ type Link struct {
 // Decision is the owner card. The review link is never sent: it carries the
 // architecture review's private token, which is the owner's Accept.
 type Decision struct {
+	Resume       bool       `json:"resume,omitempty"`
 	Binding      string     `json:"binding,omitempty"`
 	Kind         string     `json:"kind"`
 	Title        string     `json:"title"`
@@ -557,6 +562,7 @@ type PausedTask struct {
 }
 
 type Paused struct {
+	Revision         string       `json:"revision,omitempty"`
 	AmendedPlanReady bool         `json:"amendedPlanReady,omitempty"`
 	Binding          string       `json:"binding,omitempty"`
 	Kind             string       `json:"kind"`
@@ -637,8 +643,8 @@ func FromBoard(b vm.Board) Frame {
 		CommandWaits: b.CommandWaits,
 		LastRun:      b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
-			Finalization: string(b.Top.Finalization), Workers: b.Top.Workers, Reviewing: b.Top.Reviewing, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock)},
-		NowLine: NowLine{ManualDelivered: b.NowLine.ManualDelivered, VerificationNext: b.NowLine.VerificationNext, DeliveryBranch: b.NowLine.DeliveryBranch, Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, StallWaiting: b.NowLine.StallWaiting, EarlierRuns: b.NowLine.EarlierRuns, FromYou: b.NowLine.FromYou, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked, ChatPrompt: b.NowLine.ChatPrompt, ChatStartup: b.NowLine.ChatStartup, ChatQueued: b.NowLine.ChatQueued, ArchitecturePending: b.NowLine.ArchitecturePending, NotDeliveredBranch: b.NowLine.NotDeliveredBranch},
+			Finalization: string(b.Top.Finalization), Workers: b.Top.Workers, Reviewing: b.Top.Reviewing, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock), ProviderHomeNotice: b.Top.ProviderHomeNotice},
+		NowLine: NowLine{ManualDelivered: b.NowLine.ManualDelivered, VerificationNext: b.NowLine.VerificationNext, DeliveryBranch: b.NowLine.DeliveryBranch, Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, StallWaiting: b.NowLine.StallWaiting, EarlierRuns: b.NowLine.EarlierRuns, FromYou: b.NowLine.FromYou, FromYouArchitecture: b.NowLine.FromYouArchitecture, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked, ChatPrompt: b.NowLine.ChatPrompt, ChatStartup: b.NowLine.ChatStartup, ChatQueued: b.NowLine.ChatQueued, ArchitecturePending: b.NowLine.ArchitecturePending, NotDeliveredBranch: b.NowLine.NotDeliveredBranch},
 		Marshal: Marshal{Provider: b.Marshal.Provider, Model: b.Marshal.Model, Effort: b.Marshal.Effort, InUse: b.Marshal.InUse, Doing: b.Marshal.Doing,
 			ContextPct: b.Marshal.ContextPct, ContextUsed: b.Marshal.ContextUsed, ContextWindow: b.Marshal.ContextWindow,
 			Limit5hPct: b.Marshal.Limit5hPct, WeeklyPct: b.Marshal.WeeklyPct, ChatBound: b.Marshal.ChatBound,
@@ -652,7 +658,7 @@ func FromBoard(b vm.Board) Frame {
 		Approvals: approvals(b.Approvals, b.Now),
 		Workers:   []Worker{},
 		Limits:    limits(b.Limits),
-		Inbox:     Inbox{Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
+		Inbox:     Inbox{Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
 		Activity:  []Event{},
 		Steps:     Steps{Items: []Step{}, Quiet: secs(b.Steps.Quiet), Model: b.Steps.Model},
 		Requests:  []Request{},
@@ -718,7 +724,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Ready.Defaults = append(f.Ready.Defaults, Setting{Name: d[0], Value: d[1]})
 	}
 	if d := b.Decision; d != nil {
-		c := &Decision{AnswerPending: d.AnswerPending, Binding: d.Binding, Kind: d.Kind, Title: d.Title, Corner: d.Corner, Summary: d.Summary, ChangedNote: d.ChangedNote,
+		c := &Decision{Resume: d.Resume, AnswerPending: d.AnswerPending, Binding: d.Binding, Kind: d.Kind, Title: d.Title, Corner: d.Corner, Summary: d.Summary, ChangedNote: d.ChangedNote,
 			Nodes: []Node{}, Lines: []CardLine{}, HasLink: d.Link != "", NoDisplay: d.NoDisplay, SelfApproval: d.SelfApproval,
 			Actions: keys(d.Actions), Links: []Link{}, Revision: d.Revision, Choices: []Choice{}, Plan: planPreview(d.Plan)}
 		for _, x := range d.Choices {
@@ -736,7 +742,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Decision = c
 	}
 	if p := b.Paused; p != nil {
-		c := &Paused{AmendedPlanReady: p.AmendedPlanReady, Binding: p.Binding, Kind: p.Kind, Title: p.Title, Resets: p.Resets, Cause: p.Cause, Tasks: []PausedTask{}, Will: p.Will,
+		c := &Paused{Revision: p.Revision, AmendedPlanReady: p.AmendedPlanReady, Binding: p.Binding, Kind: p.Kind, Title: p.Title, Resets: p.Resets, Cause: p.Cause, Tasks: []PausedTask{}, Will: p.Will,
 			Actions: keys(p.Actions), Room: p.Room, Run: p.Run}
 		for _, t := range p.Tasks {
 			c.Tasks = append(c.Tasks, PausedTask{Title: t.Title, Progress: t.Progress, Kept: t.Kept})

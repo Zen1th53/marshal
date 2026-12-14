@@ -43,7 +43,11 @@ type MarshalDraft struct {
 	Pack *marshal.PlanPack `json:"pack,omitempty"`
 	// ReviewPolicy optionally proposes an updated review policy during amendment.
 	ReviewPolicy *marshal.ReviewPolicy `json:"review_policy,omitempty"`
-	workerNotes  []string              // Manual draft corrections, announced after saving.
+	// materializedPlan records the plan envelope generated from a task-list
+	// proposal, which cannot itself supply any plan-level fields.
+	materializedPlan json.RawMessage
+	planChecks       map[planCheckRun]string
+	workerNotes      []string // Manual draft corrections, announced after saving.
 }
 
 type MarshalService struct {
@@ -541,10 +545,28 @@ func (s *MarshalService) startPlanning(ctx context.Context, runID, goal string, 
 	if settings.Value.EffectiveWorkMode() == marshal.WorkModeManual {
 		return marshal.Run{}, ErrManualStageRequiresOwner
 	}
+	base, err := gitMarshal(ctx, s.Repository, "rev-parse", "HEAD")
+	if err != nil {
+		return marshal.Run{}, err
+	}
+	seen := make(map[planCheckRun]string)
 	d, err := s.Model.Draft(ctx, goal)
 	if err != nil {
 		return marshal.Run{}, err
 	}
+	if err := validateDraft(d); err != nil {
+		return marshal.Run{}, err
+	}
+	if err := s.validatePlanChecks(ctx, runID, base, d.Tasks, seen); err != nil {
+		if ctx.Err() != nil {
+			return marshal.Run{}, ctx.Err()
+		}
+		d, err = s.Model.Draft(ctx, goal+"\nCorrect the draft checks using these base-run diagnostics: "+err.Error())
+		if err != nil {
+			return marshal.Run{}, err
+		}
+	}
+	d.planChecks = seen
 	if s.requireOwner != nil && s.requiresCanonicalGovernedApproval() {
 		if _, ok := s.Model.(*MarshalCLI); ok {
 			d, err = s.canonicalizeHeadlessDraft(ctx, goal, d, budget)
@@ -578,6 +600,18 @@ func (s *MarshalService) startPlanningFromDraft(ctx context.Context, runID, goal
 	if runID == "" || goal == "" {
 		return marshal.Run{}, errors.New("missing planning input")
 	}
+	if !marshalIdentifier(runID) {
+		return marshal.Run{}, errors.New("invalid run ID")
+	}
+	if prior, rev, err := s.load(ctx, runID); err == nil && prior.Pause != nil && prior.Pause.Code == marshal.CodePlanCheckFix {
+		p, err := s.Store.GetPlan(ctx, prior.PlanID, prior.PlanVersion)
+		if err != nil {
+			return prior, err
+		}
+		return s.applyPlanCheckFix(ctx, runID, prior, rev, p, d)
+	} else if err != nil && !errors.Is(err, model.ErrNotFound) {
+		return prior, err
+	}
 	if err := validateDraft(d); err != nil {
 		return marshal.Run{}, err
 	}
@@ -590,9 +624,6 @@ func (s *MarshalService) startPlanningFromDraft(ctx context.Context, runID, goal
 	}
 	if d.Plan.ProjectID != s.CanonicalPlanProjectID() {
 		return marshal.Run{}, errors.New("plan belongs to another project")
-	}
-	if !marshalIdentifier(runID) {
-		return marshal.Run{}, errors.New("invalid run ID")
 	}
 	for _, task := range d.Tasks {
 		if !marshalIdentifier(task.PlanTaskID) {
@@ -621,6 +652,9 @@ func (s *MarshalService) startPlanningFromDraft(ctx context.Context, runID, goal
 	}
 	base, err := gitMarshal(ctx, s.Repository, "rev-parse", "HEAD")
 	if err != nil {
+		return marshal.Run{}, err
+	}
+	if err := s.preflightDraft(ctx, runID, base, d); err != nil {
 		return marshal.Run{}, err
 	}
 	policySnap := marshal.NewReviewPolicySnapshot(settings.Value.ReviewPolicy, d.Plan.Graph.Digest, "", time.Time{})
@@ -682,6 +716,16 @@ func (s *MarshalService) DiscardDraft(ctx context.Context, runID string) error {
 }
 
 func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...PlanApprovalSnapshot) (marshal.Run, error) {
+	return s.approve(ctx, runID, false, reviewed...)
+}
+
+// ApproveAndResumeAmendment applies the reviewed draft and releases its pause
+// in the same write. It uses the same approval and admission checks as Approve.
+func (s *MarshalService) ApproveAndResumeAmendment(ctx context.Context, runID string, reviewed PlanApprovalSnapshot) (marshal.Run, error) {
+	return s.approve(ctx, runID, true, reviewed)
+}
+
+func (s *MarshalService) approve(ctx context.Context, runID string, resumeAmendment bool, reviewed ...PlanApprovalSnapshot) (marshal.Run, error) {
 	run, rev, err := s.load(ctx, runID)
 	if s.RequireArchitectureAcceptance != nil && (err != nil || !deferArchitectureGate(run)) {
 		required := err != nil || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual
@@ -703,6 +747,9 @@ func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...
 	}
 	if err := run.ValidateReviewPolicy(); err != nil {
 		return run, err
+	}
+	if resumeAmendment && (run.State != marshal.Drafting || !run.AmendmentPendingResume || run.PendingAmendment == nil || run.Pause == nil) {
+		return run, model.ErrConflict
 	}
 	// A retry is a read of the existing approval, not another authorization.
 	if run.State != marshal.Drafting && run.ApprovalScopeDigest != "" {
@@ -817,7 +864,10 @@ func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...
 		return run, err
 	}
 	run.State = marshal.Approved
-	if run.AmendmentPendingResume {
+	if resumeAmendment || run.Pause != nil && run.Pause.Code == marshal.CodePlanCheckFix && run.AmendmentPendingResume {
+		run.Pause = nil
+		run.AmendmentPendingResume = false
+	} else if run.AmendmentPendingResume {
 		run.State = marshal.AwaitingUser
 	}
 	if !OwnerDeliveryRequired(run) && run.Settings.AcceptanceMode == marshal.AcceptMarshal {

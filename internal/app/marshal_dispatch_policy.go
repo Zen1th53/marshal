@@ -207,9 +207,9 @@ func DraftFileScopeWarnings(tasks []marshal.Task) []string {
 func unmergedDependencyAdmission(run marshal.Run, t marshal.Task) (DispatchAdmission, bool) {
 	var blocking []string
 	unmerged := false
-	for _, dep := range t.DependsOn {
+	for _, dep := range taskPrerequisites(t) {
 		j := taskIndex(run, dep)
-		if j < 0 || run.Tasks[j].State != marshal.Merged && !marshal.TaskDropped(run, run.Tasks[j]) {
+		if j < 0 || run.Tasks[j].State != marshal.Merged && (dep == t.WaitForTask || !marshal.TaskDropped(run, run.Tasks[j])) {
 			unmerged = true
 			if safe := safeAdmissionTaskID(dep); safe != "" && !slices.Contains(blocking, safe) {
 				blocking = append(blocking, safe)

@@ -100,6 +100,11 @@ func EnsureOperator(ctx context.Context) (*Credential, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Create the stable endpoint directory before launching any workers so
+	// the same fallback-directory confinement covers its records.
+	if err := ensureOperatorEndpointDir(); err != nil {
+		return nil, err
+	}
 	if !OSConfinement {
 		return &Credential{secret: secret}, nil
 	}
@@ -116,6 +121,18 @@ func EnsureOperator(ctx context.Context) (*Credential, error) {
 func ReadOperator() (string, error) {
 	path, err := CredentialPath()
 	if err != nil {
+		return "", err
+	}
+	return ReadOperatorAt(path)
+}
+
+// ReadOperatorAt loads the credential paired with a private operator endpoint.
+func ReadOperatorAt(path string) (string, error) {
+	dir, err := os.Lstat(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	if err := validateDirectory(dir); err != nil {
 		return "", err
 	}
 	info, err := os.Lstat(path)
@@ -158,7 +175,7 @@ func operatorSocketFallbackCandidates() []string {
 	if tmp := os.TempDir(); filepath.IsAbs(tmp) {
 		candidates = append(candidates, filepath.Join(tmp, fmt.Sprintf("marshal-operator-%d", uid)))
 	}
-	candidates = append(candidates, filepath.Join("/tmp", fmt.Sprintf("marshal-operator-%d", uid)))
+	candidates = append(candidates, stableOperatorDir())
 	seen := map[string]bool{}
 	result := make([]string, 0, len(candidates))
 	for _, dir := range candidates {

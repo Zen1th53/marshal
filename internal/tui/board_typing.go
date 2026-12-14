@@ -94,6 +94,9 @@ type boardTyping struct {
 	confirmEnterAt time.Time
 	// fromYou is the From-you line the Board last showed (noteFromYou).
 	fromYou string
+	// Two runs can offer identical words. Bind y to the painted turn.
+	manualShown manualTurn
+	deliveryRev string
 	// focusAt is when an o read from the terminal put the focus on the
 	// waiting card (focusedByKey), until a key shows it was pressed on
 	// its own: a letter right behind it makes the o the first letter of
@@ -126,9 +129,6 @@ func (w *Workspace) closeTypedFocus() {
 type keyAsk struct {
 	arm   keyArm
 	fromY bool
-	// yCancels: a second y cancels this question instead of being ignored,
-	// when its own words say any other key cancels.
-	yCancels bool
 	// A paused-card question checks its own revision when answered.
 	pauseBound bool
 	pause      time.Duration
@@ -464,6 +464,7 @@ func (w *Workspace) settleKey(event KeyEvent, act func()) {
 	}
 	p := &settledKey{at: event.At, keys: w.typing.keys, place: w.boardPlaceNow()}
 	w.typing.settle = p
+	manual, delivery := w.typing.manualShown, w.typing.deliveryRev
 	keySettleAfter(keySettle, func() {
 		w.postUI(w.workers.context(), func() {
 			if w.typing.settle != p {
@@ -471,6 +472,9 @@ func (w *Workspace) settleKey(event KeyEvent, act func()) {
 			}
 			w.typing.settle = nil
 			if w.typing.keys != p.keys || w.boardPlaceNow() != p.place {
+				return
+			}
+			if isRune(event, 'y') && (manual != w.typing.manualShown || delivery != w.typing.deliveryRev) {
 				return
 			}
 			act()
@@ -540,13 +544,6 @@ func (w *Workspace) holdAfterStray(event KeyEvent) {
 // on its own a moment later, does it (handleKeyAsk). A key Marshal made
 // itself (a click, a test) acts at once.
 func (w *Workspace) askKeyStep(event KeyEvent, label string, act func()) {
-	w.askKeyStepAs(event, label, "", act)
-}
-
-// askKeyStepAs is askKeyStep with the question's own words: own, when set,
-// is the whole prompt shown in the footer, and a y then cancels it like any
-// other key.
-func (w *Workspace) askKeyStepAs(event KeyEvent, label, own string, act func()) {
 	if event.At.IsZero() {
 		act()
 		return
@@ -561,17 +558,14 @@ func (w *Workspace) askKeyStepAs(event KeyEvent, label, own string, act func()) 
 		prompt = strings.Replace(prompt, "any other key: nothing is done", "y keeps waiting · other keys cancel", 1)
 		pause = yesPause
 	}
-	if own != "" {
-		prompt = own
-	}
-	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, fromY: fromY, yCancels: own != "", pause: pause, label: label, act: act, prompt: prompt}
+	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, fromY: fromY, pause: pause, label: label, act: act, prompt: prompt}
 	w.setOutput(prompt, false)
 }
 
 // ignoreRepeatedYes keeps the original confirmation and its time guard.
 func (w *Workspace) ignoreRepeatedYes(event KeyEvent) bool {
 	ask := w.typing.ask
-	if ask == nil || !ask.fromY || ask.yCancels || !isRune(event, 'y') {
+	if ask == nil || !ask.fromY || !isRune(event, 'y') {
 		return false
 	}
 	if w.typing.keys-ask.arm.keys == 1 {

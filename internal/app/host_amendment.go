@@ -15,6 +15,7 @@ type pendingHostAmendment struct {
 	Digest, Reason string
 	Revision       int64
 	Draft          MarshalDraft
+	PreflightBase  string `json:",omitempty"`
 }
 
 func loadPendingAmendment(ctx context.Context, s *MarshalService, id string) (pendingHostAmendment, error) {
@@ -33,7 +34,7 @@ func loadPendingAmendment(ctx context.Context, s *MarshalService, id string) (pe
 }
 
 func (h *ExecutionHost) savePendingAmendment(ctx context.Context, s *MarshalService, id, reason string, draft MarshalDraft, revision int64) error {
-	_, current, err := s.load(ctx, id)
+	run, current, err := s.load(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -41,6 +42,8 @@ func (h *ExecutionHost) savePendingAmendment(ctx context.Context, s *MarshalServ
 		return model.ErrConflict
 	}
 	pending := pendingHostAmendment{Reason: reason, Revision: revision, Draft: draft}
+	// Only this runtime writes the marker, after ProposeAmend validated it.
+	pending.PreflightBase = run.BaseCommit
 	data, err := json.Marshal(pending)
 	if err != nil {
 		return err
@@ -66,7 +69,16 @@ func (h *ExecutionHost) decidePendingAmendment(ctx context.Context, s *MarshalSe
 		return run, model.ErrConflict
 	}
 	if op.Approve {
-		run, err = s.ApplyAmendDraftBound(ctx, id, pending.Reason, pending.Draft, 0, revision)
+		draft := pending.Draft
+		if pending.PreflightBase != "" && pending.PreflightBase == run.BaseCommit {
+			draft.planChecks = make(map[planCheckRun]string)
+			for _, task := range draft.Tasks {
+				for _, check := range task.Checks {
+					draft.planChecks[planCheckKey(run.BaseCommit, task, check.Command)] = ""
+				}
+			}
+		}
+		run, err = s.ApplyAmendDraftBound(ctx, id, pending.Reason, draft, 0, revision)
 		if err != nil {
 			return run, err
 		}

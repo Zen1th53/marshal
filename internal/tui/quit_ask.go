@@ -105,7 +105,7 @@ func (w *Workspace) requestQuitKey(ctx context.Context, event KeyEvent) {
 func (w *Workspace) askQuit(ctx context.Context, arm keyArm) {
 	h := quitHold{working: w.workRunning(), openRun: w.runOpen(), sessions: w.openProviderSessions(), others: w.otherClients(ctx), chat: w.v2LiveChat().Live}
 	kind := quitAskQuit
-	if w.isTmuxActive() {
+	if w.isTmuxActive() && (w.quitWouldStopWork() || len(h.sessions) > 0 || h.others > 0) {
 		kind = quitAskDetach
 	} else if w.quitWouldStopWork() {
 		kind = quitAskStop
@@ -199,6 +199,15 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 	case confirmed:
 		if w.quitWouldStopWork() {
 			w.setOutput(leaveAfterWork, false)
+			return true, false
+		}
+		// Another client or native session can arrive while the question is open.
+		if w.isTmuxActive() && (w.otherClients(ctx) > 0 || len(w.openProviderSessions()) > 0) {
+			w.requestQuit(ctx)
+			return true, false
+		}
+		if err := w.stopWorkspaceTmuxChat(); err != nil {
+			w.setOutput("Could not stop Marshal chat: "+err.Error(), true)
 			return true, false
 		}
 		w.requestExit()

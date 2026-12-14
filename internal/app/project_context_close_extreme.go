@@ -63,7 +63,7 @@ func (r *Runtime) retainRequiredChecksOnlyCloseProof(ctx context.Context, id str
 	if err != nil {
 		return err
 	}
-	if r.memoryService == nil || !checksOnlyDelivery(run) || !receipt.Passed() || receipt.Head != head || receipt.RunID != id {
+	if r.memoryService == nil || (!checksOnlyDelivery(run) && !ownerExceptionForHead(run, head)) || !receipt.Passed() || receipt.Head != head || receipt.RunID != id {
 		return fmt.Errorf("required close checks-only receipt: %w", projectcontext.Changed("project_context_close_extreme.go:checks-only-receipt"))
 	}
 	r.requiredIntegrationSources.mu.Lock()
@@ -235,7 +235,7 @@ func (r *Runtime) withRequiredContextCloseEffect(ctx context.Context, service *M
 		// A checks-only close substitutes its receipt and live capability
 		// for the canonical session and attestation; every other predicate
 		// below still holds.
-		if op.DeliveryKind != verification.DeliveredChecksOnly || !checksOnlyDelivery(baseline) || op.Next.ChecksOnly == nil || op.Next.DeliveryKind != op.DeliveryKind || op.Next.ChecksOnly.ID != op.ReceiptID || op.Next.ChecksOnly.Digest != op.ReceiptDigest || !op.Next.ChecksOnly.Passed() {
+		if op.DeliveryKind != verification.DeliveredChecksOnly || (!checksOnlyDelivery(baseline) && !ownerExceptionForHead(baseline, op.After)) || op.Next.ChecksOnly == nil || op.Next.DeliveryKind != op.DeliveryKind || op.Next.ChecksOnly.ID != op.ReceiptID || op.Next.ChecksOnly.Digest != op.ReceiptDigest || !op.Next.ChecksOnly.Passed() {
 			return fmt.Errorf("required close checks-only receipt: %w", projectcontext.Changed("project_context_close_extreme.go:checks-only-op"))
 		}
 		if source == nil || source.runtime != r || checksProof == nil {

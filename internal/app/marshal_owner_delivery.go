@@ -20,7 +20,7 @@ var ErrOwnerDeliveryRequired = errors.New("Auto delivery requires the owner's De
 var errOwnerDeliveryChanged = errors.New("the run changed while delivery was waiting")
 
 func OwnerDeliveryRequired(run marshal.Run) bool {
-	return isExtremeBuild && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto
+	return (isExtremeBuild || run.OwnerDeliveryException != "") && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto
 }
 
 type pendingOwnerDelivery struct {
@@ -90,6 +90,12 @@ func (s *MarshalService) beginOwnerDelivery(ctx context.Context, runID string, r
 		Scope: changes, Reason: "Reviewed · " + reviewed + "  •  Final check passed",
 		ApprovalBinding: fmt.Sprintf("%s %s %s %d %s", run.ApprovalScopeDigest, before, head, revision, id),
 		Detail:          before,
+	}
+	if ownerExceptionForHead(run, head) {
+		req.Reason = "Deliver anyway · The final check refused this result after two fixes. Integrated checks passed."
+		if run.FinalFixStopped() {
+			req.Reason = "Deliver anyway · The fix reached its rework limit. Deliver the refused result without the unfinished fix. Integrated checks passed."
+		}
 	}
 	pending := &pendingOwnerDelivery{request: req, ready: make(chan struct{})}
 	if _, exists := s.runtime.ownerDeliveries.LoadOrStore(runID, pending); exists {

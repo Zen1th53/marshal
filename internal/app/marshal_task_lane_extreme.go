@@ -5,7 +5,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -13,7 +12,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
-	"github.com/Zen1th53/marshal/internal/risk"
 )
 
 func (r *Runtime) selectProcess05TaskLane(ctx context.Context, s *MarshalService, run marshal.Run, req driver.Request, parent *execution.ExecutionRun) (*execution.ExecutionRun, error) {
@@ -201,16 +199,4 @@ func approvedProcess05Parallel(p plan.ExecutionPlan) bool {
 
 func bindPrivateProcess05Parallel(run *marshal.Run, p plan.ExecutionPlan) {
 	run.Process05Parallel = approvedProcess05Parallel(p)
-}
-
-// process05RiskAssessmentID names a provider turn's risk assessment for its
-// canonical task. An assessment binds its worktree, and every task lane
-// attempt (a rework included) has its own, so a lane turn's assessment is also
-// named by its lane.
-func process05RiskAssessmentID(provider, canonicalTaskID string, task execution.TaskExecution) risk.AssessmentID {
-	id := "process05-" + provider + "-" + canonicalTaskID
-	if strings.HasPrefix(task.RunID, "lane-") {
-		id += "-" + task.RunID
-	}
-	return risk.AssessmentID(id)
 }

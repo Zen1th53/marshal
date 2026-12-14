@@ -39,22 +39,26 @@ func pausedRevision(z v2Pause) string {
 		ids = append(ids, t.PlanTaskID)
 	}
 	slices.Sort(ids)
-	act := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%t|%s|%d|%s|%s", z.runID, z.noticeID, z.wait, z.target, z.until.Unix(), strings.Join(z.enter.commands, ";"), z.card.Binding)))
-	return "paused:" + z.cause + ":" + strings.Join(ids, ",") + "#" + hex.EncodeToString(act[:4])
+	act := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%t|%s|%d|%q|%s|%q|%+v", z.runID, z.noticeID, z.wait, z.target, z.until.Unix(), z.enter.commands, z.card.Binding, z.card.Cause, z.enter.amendment)))
+	return "paused:" + z.cause + ":" + strings.Join(ids, ",") + "#" + hex.EncodeToString(act[:16])
 }
 
 // decisionFocusTarget is the card to focus: want when it is shown, else
 // the decision, else the paused card; with its bound revision.
 func (w *Workspace) decisionFocusTarget(want string) (kind, rev string, ok bool) {
 	now := time.Now()
-	d, dok := w.v2DecisionNow(now)
-	if dok && d.kind == decisionArchitecture && w.boardV2().Decision == nil {
-		// The Board does not draw this card now (the Marshal's question
-		// in the chat comes first): no key may act on a card not shown.
-		dok = false
-	}
+	d, dok := w.focusedDecisionNow(now)
 	z, zok := w.v2PauseNow(now)
-	if zok && (z.cause == pauseSafety || want == focusPaused || !dok) {
+	if w.preferredDecision() == "" && want != focusDecision {
+		b := w.boardV2()
+		if zok && b.Paused != nil {
+			return focusPaused, pausedRevision(z), true
+		}
+		if b.Decision == nil {
+			return "", "", false
+		}
+	}
+	if zok && (want == focusPaused || !dok) {
 		return focusPaused, pausedRevision(z), true
 	}
 	if dok {
@@ -83,7 +87,7 @@ func (w *Workspace) openDecisionFocusOn(want, key string) bool {
 	ui.decisionFocus, ui.decisionRev, ui.decisionStop = kind, rev, false
 	ui.decisionScroll = 0
 	ui.decisionKey = ""
-	if d, ok := w.v2DecisionNow(time.Now()); ok && kind == focusDecision {
+	if d, ok := w.focusedDecisionNow(time.Now()); ok && kind == focusDecision {
 		ui.decisionKey = d.key
 		w.prepareArchitectureLink(d)
 	}
@@ -175,12 +179,12 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 	kind, rev, ok := w.decisionFocusTarget(ui.decisionFocus)
 	if !ok || kind != ui.decisionFocus || rev != ui.decisionRev {
 		w.closeDecisionFocus()
-		w.setOutput("That card changed; look at it again before deciding (o).", true)
+		w.reofferOwnerCard()
 		return true
 	}
 	now := time.Now()
 	if kind == focusDecision {
-		d, _ := w.v2DecisionNow(now)
+		d, _ := w.focusedDecisionNow(now)
 		if d.kind == decisionInbox && !w.bindInboxCard(d) {
 			w.closeDecisionFocus()
 			w.setOutput("That request is no longer pending.", true)
@@ -229,13 +233,20 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 		w.closeDecisionFocus()
 		return true
 	case event.Type == KeyTab:
-		if _, ok := w.v2DecisionNow(now); ok {
+		if d, ok := w.v2DecisionNow(now); ok {
 			w.guardDisarm()
-			w.openDecisionFocus(focusDecision)
+			w.openDecisionFocusOn(focusDecision, d.key)
 		}
 		return true
 	}
 	return w.handleV2PauseKey(event, z)
+}
+
+func (w *Workspace) focusedDecisionNow(now time.Time) (v2Decision, bool) {
+	if w.preferredDecision() != "" {
+		return w.v2DecisionNow(now)
+	}
+	return w.v2HomeDecisionNow(now)
 }
 
 // paintDecisionPane is the pane of the focused card in cols x rows.
@@ -248,7 +259,7 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 	// meant for it is refused (handleDecisionFocusKey).
 	var review archReviewState
 	if ui.decisionFocus == focusDecision && b.Decision != nil {
-		d, ok := w.v2DecisionNow(time.Now())
+		d, ok := w.focusedDecisionNow(time.Now())
 		if ok && d.key != ui.decisionKey && w.decisionRevision(d) == b.Decision.Revision {
 			ui.decisionKey, ui.decisionRev = d.key, b.Decision.Revision
 		}
@@ -271,13 +282,18 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 	var body []string
 	switch {
 	case ui.decisionFocus == focusDecision && b.Decision != nil:
-		body = decisionPaneLinesFor(*b.Decision, w.inboxView.Confirming(), review)
+		d := b.Decision
+		body = decisionPaneLinesFor(*d, w.inboxView.Confirming(), review)
+		if w.preferredDecision() == "" && (d.Resume || d.Kind == decisionRequirements) {
+			ui.shownContinue.decision = d.Revision
+		}
 		if b.Decision.Kind == decisionInbox && w.inboxView.Confirming() {
 			body = slices.Insert(body, min(1, len(body)), w.inboxView.Prompt())
 			v.inboxPrompt = ""
 		}
 	case ui.decisionFocus == focusPaused && b.Paused != nil:
 		body = pausedPaneLines(*b.Paused, ui.decisionRev, ui.decisionStop)
+		ui.shownContinue.pause = b.Paused.Revision
 	default:
 		// paintHome leaves a settled card for Home before it draws; this
 		// stays for a card that went between that check and this line.
@@ -341,7 +357,7 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 }
 
 func scrollablePause(kind string) bool {
-	return kind == pauseFinalCheck || kind == pauseLaneAdmission
+	return kind == pauseFinalCheck || kind == pauseLaneAdmission || kind == pausePlanCheckFix
 }
 
 func keyLine(k vm.Key, note string) string {
@@ -395,9 +411,10 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	for _, c := range d.Choices {
 		typed[c.Key] = c
 	}
+	approveAndResume := d.Kind == decisionPlan && d.Resume
 	for _, k := range d.Actions {
 		note := typed[k.Key].ID
-		if d.Kind == decisionAsk {
+		if d.Kind == decisionAsk || approveAndResume {
 			note = ""
 		} else if c := typed[k.Key]; c.Value != "" {
 			note += " " + c.Value
@@ -420,7 +437,7 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	}
 	if confirming {
 		out = append(out, "", "A confirmation is open: Enter confirms, Esc cancels.")
-	} else if d.Kind != decisionArchitecture && d.Kind != decisionAsk {
+	} else if d.Kind != decisionArchitecture && d.Kind != decisionAsk && !approveAndResume {
 		out = append(out, "", "Enter: "+enter)
 	}
 	for _, l := range d.Lines {
@@ -459,8 +476,7 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 	if p.Resets != "" {
 		out = append(out, "Resets at "+p.Resets)
 	}
-	out = append(out, "", "WHAT Y THEN ENTER DOES", strings.ReplaceAll(p.Will, "\n", " "), "", "CHOICES",
-		"Press y, then Enter after a moment to confirm.")
+	out = append(out, "", "WHAT Y DOES", strings.ReplaceAll(p.Will, "\n", " "), "", "CHOICES")
 	for _, k := range p.Actions {
 		label := k.Label
 		if k.Key == "x" {
@@ -469,7 +485,7 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 		out = append(out, keyLine(vm.Key{Key: k.Key, Label: label}, ""))
 	}
 	if stopArmed {
-		out = append(out, "", "Press Enter in a moment to confirm. Any other key cancels.")
+		out = append(out, "", "Press Enter in a moment to confirm Stop. Any other key cancels.")
 	}
 	out = append(out, "", "Bound to "+rev)
 	if len(p.Tasks) > 0 {
@@ -505,13 +521,6 @@ func (w *Workspace) homeDecideKey() {
 	w.setPreferredDecision(key)
 	if _, _, ok := w.decisionFocusTarget(""); !ok {
 		w.setPreferredDecision("")
-		// An Accept that waits before its card is drawn (the Marshal's
-		// question in the chat comes first): o opens its review at once
-		// instead of saying there is nothing to decide.
-		if d, dok := w.v2DecisionNow(time.Now()); dok && d.kind == decisionArchitecture {
-			w.openArchitectureGate(d.gate)
-			return
-		}
 		w.setOutput(noCardNote(w.boardV2()), true)
 		return
 	}
@@ -551,8 +560,13 @@ func (w *Workspace) selectedInboxDecision() string {
 	if i < 0 || i >= len(b.Inbox.Refs) {
 		return ""
 	}
-	ref := b.Inbox.Refs[i]
+	return w.inboxDecisionKey(b.Inbox.Refs[i])
+}
+
+func (w *Workspace) inboxDecisionKey(ref string) string {
 	switch {
+	case strings.HasPrefix(ref, v2RefOwner):
+		return strings.TrimPrefix(ref, v2RefOwner)
 	case strings.HasPrefix(ref, v2RefGate):
 		return strings.TrimPrefix(ref, v2RefGate)
 	case strings.HasPrefix(ref, v2RefInbox):

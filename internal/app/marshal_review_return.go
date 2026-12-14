@@ -3,11 +3,14 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -26,6 +29,71 @@ type MarshalReviewReturn struct {
 	Summary      string `json:"summary"`
 	AdviceOnly   bool   `json:"advice_only,omitempty"`
 	ownerRebuild bool
+}
+
+// applyCheckEvidenceRule is shared by the primary and independent reviews.
+func applyCheckEvidenceRule(review *marshal.Review, task marshal.Task, h marshal.HandIn) {
+	if (review.Verdict != marshal.VerdictReturn && review.Verdict != marshal.VerdictReassign && review.Verdict != marshal.VerdictEscalate) ||
+		!review.CheckEvidenceOnly ||
+		review.BrokenCheck != "" || review.MissingTask != "" || review.MissingPath != "" ||
+		len(review.ArchitectureMismatches) > 0 ||
+		(review.ArchitectureVerdict != "" && review.ArchitectureVerdict != "conforms") {
+		return
+	}
+	met, total, _ := marshal.CriteriaMet(task, h)
+	if len(task.Checks) == 0 || met != total {
+		return
+	}
+	var refs []string
+	for _, check := range task.Checks {
+		passed := false
+		for _, result := range h.CheckResults {
+			if result.MatchesCheck(check, h) {
+				if !result.Passed {
+					return
+				}
+				passed = true
+			}
+		}
+		if !passed {
+			return
+		}
+		refs = append(refs, "check:"+check.Command)
+	}
+	review.Verdict = marshal.VerdictAccept
+	review.Reasons = []string{"Marshal's runtime checks passed on the hand-in."}
+	for _, ref := range refs {
+		if !slices.Contains(review.EvidenceRefs, ref) {
+			review.EvidenceRefs = append(review.EvidenceRefs, ref)
+		}
+	}
+}
+
+// runtimeReviewFailure uses the runtime record paired with the failed result.
+func runtimeReviewFailure(task marshal.Task, h marshal.HandIn) string {
+	start := len(h.RuntimeObserved) - len(h.CheckResults)
+	for i, result := range h.CheckResults {
+		if result.Passed || !slices.ContainsFunc(task.Checks, func(check marshal.Check) bool {
+			return result.MatchesCheck(check, h)
+		}) {
+			continue
+		}
+		command := manualBuildText(result.Command, 200)
+		if start >= 0 {
+			record := h.RuntimeObserved[start+i]
+			if record.Command == result.Command {
+				state, line := classifyCheck(record, driver.DefaultCheckTimeout)
+				switch state {
+				case marshal.OwnerCheckFailed:
+					return fmt.Sprintf("Runtime check %s failed (exit %d): %s", command, record.ExitCode, line)
+				case marshal.OwnerCheckNotRun:
+					return fmt.Sprintf("Runtime check %s could not run: %s", command, line)
+				}
+			}
+		}
+		return "Runtime check did not pass: " + command
+	}
+	return ""
 }
 
 func decidingReviewReasons(review marshal.Review) (string, []string) {

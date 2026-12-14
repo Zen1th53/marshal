@@ -51,6 +51,40 @@ func (e *Engine) RequeueInterruptedTask(ctx context.Context, runID, taskID, base
 	return e.requeueInterruptedTask(ctx, run, task, "Worker interrupted")
 }
 
+// RequeueDependencyReturn retires the completed serial attempt named by a
+// recorded Marshal dependency return. Execution still takes the normal
+// admission, approval, worktree, budget and evidence paths for the new attempt.
+func (e *Engine) RequeueDependencyReturn(ctx context.Context, runID, taskID, result, base string) error {
+	e.operationMu.Lock()
+	defer e.operationMu.Unlock()
+	if _, active := e.activeRuns[runID]; active {
+		return fmt.Errorf("%w: run %s is already executing", ErrRunConflict, runID)
+	}
+	run, err := e.store.GetRun(ctx, runID)
+	if err != nil {
+		return err
+	}
+	task, ok := run.Tasks[taskID]
+	if !ok || result == "" || base == "" || run.ParentRunID != "" || len(run.TaskLanes) != 0 ||
+		run.Delivery != DeliveryPreserveBranch || run.StoppedByOperator || run.RetainedMerges[taskID] != "" {
+		return fmt.Errorf("%w: task %s has no serial Process 05 attempt to rebuild", ErrRunConflict, taskID)
+	}
+	if task.DependencyReturnCommit == result && task.BaseCommit == base &&
+		(task.State == TaskPending || task.State == TaskReady || task.State == TaskNeedsApproval) {
+		return nil
+	}
+	if (run.State != RunPaused && run.State != RunDonePendingVerification) ||
+		task.State != TaskCompletedPendingVerify || task.ResultCommit != result || task.Attempts == 0 {
+		return fmt.Errorf("%w: task %s has no matching completed Process 05 attempt", ErrRunConflict, taskID)
+	}
+	task.DependencyReturnCommit = result
+	task.BaseCommit, task.ResultCommit = base, ""
+	task.Alignment, task.RebuildReplay, task.NativeTurn = nil, nil, nil
+	task.OutputArtifacts, task.CheckpointsBefore = nil, nil
+	task.LastFingerprint = ""
+	return e.requeueInterruptedTask(ctx, run, task, "Hand-in returned for a merged dependency")
+}
+
 func (e *Engine) requeueInterruptedTask(ctx context.Context, run ExecutionRun, task TaskExecution, reason string) error {
 	now := time.Now().UTC()
 	if task.ApprovalID != "" {

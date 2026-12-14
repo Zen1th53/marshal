@@ -35,13 +35,15 @@ func (w *Workspace) readPendingContract(ctx context.Context) (*gateContract, err
 // belong to a planner conversation.
 func (w *Workspace) pendingReviewContract(ctx context.Context, rt *app.Runtime) (store.PendingProjectContract, bool, error) {
 	binding := rt.ProjectContractBinding()
-	for _, launch := range []string{app.SyncLaunch, app.StructureLaunch, w.proposalLaunchID()} {
-		if launch == "" {
-			continue
-		}
+	// Check local drafts before acquiring the planner lease. A tree check
+	// can hold that lock even when the review needs no planner at all.
+	for _, launch := range []string{app.SyncLaunch, app.StructureLaunch} {
 		if p, found, err := w.store.ReadPendingProjectContract(ctx, binding, launch); err != nil || found {
 			return p, found, err
 		}
+	}
+	if launch := w.proposalLaunchID(); launch != "" {
+		return w.store.ReadPendingProjectContract(ctx, binding, launch)
 	}
 	return store.PendingProjectContract{}, false, nil
 }

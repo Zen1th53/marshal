@@ -388,6 +388,7 @@ type WorkerSelection struct {
 }
 
 type Task struct {
+	PlanCheckRecheck bool `json:",omitempty"`
 	// OwnerDropped records an explicit scope withdrawal, distinct from a cancellation awaiting amendment.
 	OwnerDropped bool `json:",omitempty"`
 
@@ -416,6 +417,10 @@ type Task struct {
 	ResultCommit     string
 	// ReviewWait records why a requested review of this hand-in could not start.
 	ReviewWait *ReviewWait `json:",omitempty"`
+	// WaitForTask is an observed prerequisite of a returned hand-in.
+	// Approved plan dependencies remain in DependsOn.
+	WaitForTask       string `json:",omitempty"`
+	DependencyReturns int    `json:",omitempty"`
 	// OwnerWorker is the provider the owner gave this task with a
 	// reassignment; "" when the owner chose none. While it names Worker,
 	// MARSHAL never moves the task to another provider on its own: the task
@@ -555,13 +560,16 @@ type CloseAuthorization struct {
 
 // Pause records why execution stopped and how the operator may resolve it.
 type Pause struct {
-	Reason      string
-	Resolutions []string
-	ResumeState RunState
-	Code        string      `json:",omitempty"`
-	Action      PauseAction `json:",omitempty"`
-	TaskID      string      `json:",omitempty"` // the plan task id Action names
-	Detail      string      `json:",omitempty"` // technical cause for the log and inspector
+	RefusedPoints []string `json:",omitempty"`
+	RefusedHead   string   `json:",omitempty"`
+	BrokenChecks  []string `json:",omitempty"`
+	Reason        string
+	Resolutions   []string
+	ResumeState   RunState
+	Code          string      `json:",omitempty"`
+	Action        PauseAction `json:",omitempty"`
+	TaskID        string      `json:",omitempty"` // the plan task id Action names
+	Detail        string      `json:",omitempty"` // technical cause for the log and inspector
 	// Kind names a pause the Board handles specially; "quota" is the
 	// all-providers-at-limit pause whose card offers resume-when-available.
 	Kind string `json:",omitempty"`
@@ -631,6 +639,7 @@ const (
 	CodeApprovalWait          = "approval_wait"
 	CodeRuntimeIncompatible   = "runtime_incompatible"
 	CodeGovernedRework        = "governed_rework"
+	CodePlanCheckFix          = "plan_check_fix"
 	CodeQuarantine            = "quarantine"
 	CodeSuspension            = "suspension"
 	CodeHoneypot              = "honeypot"
@@ -715,6 +724,7 @@ type MergeIntent struct {
 	DependencyHeads                   map[string]string `json:",omitempty"`
 	ApprovedChecksDigest              string
 	AcceptedEvidenceDigest            string
+	ReviewNotes                       []string `json:",omitempty"`
 	// Candidate, CandidateTree and StagingRef name the staged merge commit;
 	// Worktree and CommonDir name the authoritative integration checkout.
 	Candidate, CandidateTree, StagingRef string
@@ -767,8 +777,19 @@ type RunCommand struct {
 // ArchitectureContinuing is the live progress published during an owner-accepted revision.
 const ArchitectureContinuing = "Architecture accepted · continuing"
 
+// ArchitectureAcceptProgress prefixes the live delivery wait for owner acceptance.
+const ArchitectureAcceptProgress = "Review and Accept revision "
+
+const FinalFixLimit = 2
+const FinalFixOrder = "Fix the final check points"
+
 type Run struct {
-	DeferredSafetyPauses []Pause `json:",omitempty"`
+	FinalFixRound          int     `json:",omitempty"`
+	FinalFixTask           string  `json:",omitempty"`
+	FinalFixHead           string  `json:",omitempty"`
+	FinalFixWidened        bool    `json:",omitempty"`
+	OwnerDeliveryException string  `json:",omitempty"`
+	DeferredSafetyPauses   []Pause `json:",omitempty"`
 	// ArchitectureProgress is published by an active Auto execution while
 	// delivery waits for the architecture. It is not written to the run store.
 	ArchitectureProgress   string                `json:",omitempty"`
@@ -835,6 +856,11 @@ func (run Run) PlanReviewTasks() []Task {
 	return run.Tasks
 }
 
+// HasPlanCheckRecheck reports whether a kept hand-in has revised checks to run.
+func (run Run) HasPlanCheckRecheck() bool {
+	return slices.ContainsFunc(run.Tasks, func(t Task) bool { return t.PlanCheckRecheck })
+}
+
 // StandaloneManual reports whether the run came from a Manual order in the
 // default edition and has no approved Process 05 plan binding.
 func (r Run) StandaloneManual() bool {
@@ -886,8 +912,22 @@ const (
 	VerdictEscalate Verdict = "escalate"
 )
 
+// ReviewBlocker identifies the approved basis and evidence for a finding.
+type ReviewBlocker struct {
+	Kind        string
+	Subject     string
+	Reason      string
+	EvidenceRef string
+}
+
 // Review records a reviewer's recommendation and supporting evidence.
 type Review struct {
+	// CheckEvidenceOnly means every objection concerns who ran an assigned
+	// check or whether the worker pasted its output.
+	CheckEvidenceOnly      bool              `json:",omitempty"`
+	Blockers               []ReviewBlocker   `json:",omitempty"`
+	Notes                  []string          `json:",omitempty"`
+	BrokenCheck            string            `json:",omitempty"`
 	ArchitectureVerdict    string            `json:",omitempty"`
 	ArchitectureMismatches []string          `json:",omitempty"`
 	CrossReviewPolicy      CrossReviewPolicy `json:",omitempty"`
@@ -899,6 +939,10 @@ type Review struct {
 	Reviewer               string
 	Reasons                []string
 	EvidenceRefs           []string
+	MissingTask            string `json:",omitempty"`
+	MissingPath            string `json:",omitempty"`
+	IntegrationHead        string `json:",omitempty"`
+	ReviewedCommit         string `json:",omitempty"`
 	Independent            *IndependentReview
 	// SessionID and FreshSession are set by the runtime, never by a
 	// model's answer: the session the cross-reviewer ran in, and whether the
@@ -910,8 +954,11 @@ type Review struct {
 // IndependentReview keeps every hand-in's cross-review beside the Marshal's
 // recommendation for the same hand-in attempt.
 type IndependentReview struct {
-	ArchitectureVerdict    string   `json:",omitempty"`
-	ArchitectureMismatches []string `json:",omitempty"`
+	Blockers               []ReviewBlocker `json:",omitempty"`
+	Notes                  []string        `json:",omitempty"`
+	BrokenCheck            string          `json:",omitempty"`
+	ArchitectureVerdict    string          `json:",omitempty"`
+	ArchitectureMismatches []string        `json:",omitempty"`
 	Verdict                Verdict
 	Reviewer               string
 	Provider               string
@@ -928,6 +975,8 @@ type CommandRecord struct {
 	Command  string
 	ExitCode int
 	Output   string
+	// Stderr is available to the caller for diagnostic classification.
+	Stderr string `json:"-"`
 	// Cut says, as a structured reason and never read from Output, that a
 	// check was cut off rather than finished: one of the CheckCut values.
 	Cut string `json:",omitempty"`
@@ -959,6 +1008,12 @@ type CheckResult struct {
 	Passed       bool
 	ResultCommit string
 	TreeDigest   string `json:",omitempty"`
+}
+
+// MatchesCheck binds a runtime result to the assigned check and tested hand-in.
+func (r CheckResult) MatchesCheck(check Check, h HandIn) bool {
+	return r.Command == check.Command && r.ResultCommit == h.ResultCommit &&
+		r.TreeDigest == h.TreeDigest && sameSet(r.Criteria, check.Criteria)
 }
 
 // HandIn separates runtime evidence from worker claims for gate review.
@@ -1060,7 +1115,7 @@ func validateHandIn(task Task, h HandIn, requireChecks bool) error {
 	for _, c := range task.Checks {
 		found := false
 		for _, r := range h.CheckResults {
-			if r.Command == c.Command && r.ResultCommit == h.ResultCommit && r.TreeDigest == h.TreeDigest && sameSet(r.Criteria, c.Criteria) {
+			if r.MatchesCheck(c, h) {
 				found = true
 				break
 			}
@@ -1188,7 +1243,7 @@ func CriterionEvidence(task Task, h HandIn, criterion string) CriterionResult {
 		applicable = true
 		found := false
 		for _, result := range h.CheckResults {
-			if result.Command != check.Command || result.ResultCommit != h.ResultCommit || result.TreeDigest != h.TreeDigest || !sameSet(result.Criteria, check.Criteria) {
+			if !result.MatchesCheck(check, h) {
 				continue
 			}
 			found = true
@@ -1299,4 +1354,29 @@ func IntegrationReusedHead(e events.Event) bool {
 	candidate, _ := e.Data["candidate"].(string)
 	expected, _ := e.Data["expected_head"].(string)
 	return e.Type == events.EventTypeMarshalTaskMerged && expected != "" && candidate == expected
+}
+
+func (r Run) FinalCheckRefused() bool {
+	return r.State == AwaitingUser && r.Pause != nil && r.Pause.Code == CodeVerificationFailed && r.Pause.ResumeState == Verifying && len(r.Pause.RefusedPoints) > 0
+}
+
+// FinalFixStopped identifies only the unfinished repair of a refused head.
+// Its unmerged result is never part of an owner delivery.
+func (r Run) FinalFixStopped() bool {
+	if r.FinalFixTask != "" && r.FinalFixHead != "" {
+		for _, t := range r.Tasks {
+			if t.PlanTaskID == r.FinalFixTask {
+				return t.State == Reassigned || t.State == Escalated && t.EscalationCode == CodeReworkLimit
+			}
+		}
+	}
+	return false
+}
+
+func (r Run) FinalFixExhausted() bool {
+	return r.FinalFixRound == FinalFixLimit || r.FinalFixStopped()
+}
+
+func (r Run) CanFixFinalCheck() bool {
+	return r.FinalCheckRefused() && r.FinalFixRound < FinalFixLimit && !r.FinalFixStopped()
 }
