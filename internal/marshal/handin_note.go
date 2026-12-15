@@ -81,7 +81,7 @@ func JSONInner(text string) string {
 // Manual hand-in stores.
 func workerRan(reported []CommandRecord, command string) bool {
 	for _, r := range reported {
-		if matchesWorkerCommand(r.Command, command) {
+		if r.WorkerCheck != "" && r.WorkerCheck == redaction.Private(command) || matchesWorkerCommand(r.Command, command) {
 			return true
 		}
 	}

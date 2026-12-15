@@ -9,7 +9,7 @@ import (
 
 func TestHandInNoteNamesEmptyAndUntestedHandIns(t *testing.T) {
 	task := Task{Checks: []Check{{Command: `go test ./... -run "A|B"`}}}
-	if got := HandInNote(task, HandIn{}); !strings.Contains(got, "no changes handed in") || !strings.Contains(got, "did not run its check") {
+	if got := HandInNote(task, HandIn{}); !strings.Contains(got, "no changes handed in") || !strings.Contains(got, "did not run the check itself") {
 		t.Fatalf("empty hand-in note = %q", got)
 	}
 	ran := HandIn{Diff: "d", FilesTouched: []string{"a.go"}, WorkerReported: []CommandRecord{{Command: `Bash {"command":"go test ./... -run \"A|B\""}`}}}

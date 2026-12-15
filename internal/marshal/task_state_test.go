@@ -8,7 +8,7 @@ func TestSetTaskState(t *testing.T) {
 		Dispatched: {HandedIn, Returned, Queued, Escalated, Reassigned},
 		HandedIn:   {Accepted, Returned, Reassigned, Escalated},
 		Accepted:   {Merged, Returned, Reassigned, Escalated}, Returned: {Dispatched, Reassigned, Escalated, Queued},
-		Reassigned: {Dispatched, Escalated}, Escalated: {Returned, Reassigned, Cancelled}, Merged: {}, Cancelled: {},
+		Reassigned: {Dispatched, Escalated, Cancelled}, Escalated: {Returned, Reassigned, Cancelled}, Merged: {}, Cancelled: {},
 	}
 	states := []TaskState{"", Queued, Dispatched, HandedIn, Accepted, Returned, Reassigned, Escalated, Merged, Cancelled, "unknown"}
 	for _, from := range states {
@@ -85,7 +85,7 @@ func TestAmendmentRestoreIsBoundToPreviousState(t *testing.T) {
 			continue
 		}
 		task := Task{PlanTaskID: "task", State: Queued}
-		if setTaskState(&task, state, &previous, false, false) == nil || task.State != Queued {
+		if setTaskState(&task, state, &previous, normalMove) == nil || task.State != Queued {
 			t.Fatalf("restored %s absent from previous snapshot", state)
 		}
 	}

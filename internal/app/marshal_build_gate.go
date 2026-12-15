@@ -271,12 +271,12 @@ func firstBuildErrorLine(output string) string {
 
 // checkReasonLine is the line of a failed check's output that tells the owner
 // what went wrong. Never a summary line ("ok pkg", "?", "PASS", "FAIL pkg",
-// "exit status N") or a runtime banner ("Node.js v…", "npm ERR!" footers,
+// "exit status N") or a runtime banner ("Node.js v…", npm log footers,
 // "Process exited…"). It prefers a Go "_test.go:<n>:" line, then "--- FAIL:",
 // then "panic:", then the first line with "AssertionError", "Error:",
 // "Expected", "!==" or "assert" (in that order), then the error line that ends
 // Python's last traceback, then the first "at …:line:col" frame in the
-// project's own files, and otherwise the last other non-empty line. A Python
+// project's own files, and otherwise a diagnostic or the last line with letters. A Python
 // failure line that names no file and line gets the first project-file frame
 // ("test_wc.py:23") added, as the Node case does; frames in the standard library
 // and site-packages are skipped.
@@ -284,10 +284,19 @@ func checkReasonLine(output string) string {
 	lines := dropSourceEcho(strings.Split(stripCheckoutPaths(output), "\n"))
 	var failLine, panicLine, frameLine, pyFrame string
 	var keyed [len(checkKeywordRanks)]string
+	var diagnostic [len(checkDiagnosticRanks)]string
+	var firstFailure, lastLetter string
 	for _, raw := range lines {
 		line := cleanBuildLine(raw)
-		if line == "" || checkSummaryLine(line) {
+		if !checkReasonCandidate(line) {
 			continue
+		}
+		lower := strings.ToLower(line)
+		if firstFailure == "" && (strings.Contains(lower, "error") || strings.Contains(lower, "fail")) {
+			firstFailure = line
+		}
+		if strings.IndexFunc(line, unicode.IsLetter) >= 0 {
+			lastLetter = line
 		}
 		if pyFrame == "" {
 			pyFrame = pythonProjectFrame(line)
@@ -305,6 +314,11 @@ func checkReasonLine(output string) string {
 			}
 		case strings.HasPrefix(line, "File \""):
 		default:
+			for i, word := range checkDiagnosticRanks {
+				if diagnostic[i] == "" && (strings.Contains(line, word) || word == "Error" && strings.Contains(lower, "error")) {
+					diagnostic[i] = line
+				}
+			}
 			for i, word := range checkKeywordRanks {
 				if keyed[i] == "" && strings.Contains(line, word) {
 					keyed[i] = line
@@ -345,22 +359,31 @@ func checkReasonLine(output string) string {
 				}
 				continue
 			}
-			if line := cleanBuildLine(next); line != "" && !checkSummaryLine(line) {
+			if line := cleanBuildLine(next); checkReasonCandidate(line) {
 				return withFrame(line, frame)
 			}
 		}
 		break
 	}
-	if frameLine != "" {
-		return frameLine
-	}
-	for _, raw := range slices.Backward(lines) {
-		if line := cleanBuildLine(raw); line != "" && !checkSummaryLine(line) {
+	for _, line := range diagnostic {
+		if line != "" {
 			return line
 		}
 	}
-	return ""
+	if frameLine != "" {
+		return frameLine
+	}
+	if firstFailure != "" {
+		return firstFailure
+	}
+	return lastLetter
 }
+
+func checkReasonCandidate(line string) bool {
+	return !strings.HasPrefix(line, "[marshal] ") && !checkSummaryLine(line) && strings.IndexFunc(line, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0
+}
+
+var checkDiagnosticRanks = [...]string{"ERR!", "command not found", "not found", "Cannot find", "No such file", "Error", "FAIL", "failed"}
 
 // checkKeywordRanks are the words that mark a failure line, best first.
 var checkKeywordRanks = [...]string{"AssertionError", "Error:", "Expected", "!==", "assert"}
@@ -476,8 +499,8 @@ var nodeInternalLine = regexp.MustCompile(`^node:\S+:\d+$`)
 
 // checkBannerLine is a runtime's own banner or footer, never the reason.
 func checkBannerLine(line string) bool {
-	return nodeInternalLine.MatchString(line) || strings.HasPrefix(line, "Node.js v") || strings.HasPrefix(line, "npm ERR!") ||
-		strings.HasPrefix(line, "npm error") || strings.HasPrefix(line, "Process exited")
+	return nodeInternalLine.MatchString(line) || strings.HasPrefix(line, "Node.js v") || strings.HasPrefix(line, "npm ERR! A complete log") ||
+		strings.HasPrefix(line, "npm error A complete log") || strings.HasPrefix(line, "Process exited")
 }
 
 // goTestFileLine is a Go test's own failure line: "calc_test.go:9: ...".

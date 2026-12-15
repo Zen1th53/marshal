@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -303,5 +304,44 @@ func TestMarshalPlanningChangeReasonVisibleInActivityHostAndWeb(t *testing.T) {
 	data, err := os.ReadFile(statepath.Path(w.workDir, "logs", "tui-errors.log"))
 	if err != nil || !strings.Contains(string(data), "REQUIRED_CONTEXT_CHANGED (planning file read)") {
 		t.Fatalf("missing technical diagnostic: %s, %v", data, err)
+	}
+}
+
+func TestWorkerReadDirAnswer(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional {
+		t.Skip("folder grants are default edition only")
+	}
+	t.Setenv("HOME", t.TempDir())
+	settings := marshal.DefaultSettings()
+	for _, tc := range []struct{ dir, want string }{
+		{"~", "the home folder itself cannot be granted; name the folder inside it."},
+		{"~/.ssh", "~/.ssh holds credentials or Marshal's own state and cannot be granted to workers."},
+		{"~/work/missing", "~/work/missing is not a folder."},
+	} {
+		_, err := settingscatalog.Apply(settings, settingscatalog.WorkerDirsKey, tc.dir)
+		if err == nil {
+			t.Fatal("accepted", tc.dir)
+		}
+		got := plainCommandError("/marshal settings worker-read-dirs "+tc.dir, err)
+		if got != "worker-read-dirs: "+tc.want {
+			t.Errorf("%s: %s", tc.dir, got)
+		}
+		t.Log(got)
+	}
+
+	dir := t.TempDir()
+	saved, err := settingscatalog.Apply(settings, settingscatalog.WorkerDirsKey, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	_, err = marshal.WorkerGrants(saved.WorkerReadDirs, true)
+	if err == nil {
+		t.Fatal("accepted missing folder at dispatch")
+	}
+	if got := plainCommandError("/marshal build order-1", fmt.Errorf("dispatch: %w", err)); got != "worker-read-dirs: "+dir+" is not a folder." {
+		t.Errorf("dispatch answer: %s", got)
 	}
 }

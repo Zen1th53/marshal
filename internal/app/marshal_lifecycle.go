@@ -120,8 +120,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	// failed check stops only this task. An owner rebuild is the owner's own
 	// order on a hand-in and is not checked first.
 	ctx = withFirstUseMemo(ctx)
- roleDispatch:=s.roleDispatch(run,run.Tasks[i])
- if !ownerRebuild && !roleDispatch {
+	roleDispatch := s.roleDispatch(run, run.Tasks[i])
+	if !ownerRebuild && !roleDispatch {
 		if err := s.firstUseBeforeAdmission(ctx, runID, run, i); err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -132,8 +132,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	// admission below (limits, sign-in, a move of an unpinned task). The
 	// pass after it gives the not-checked notice for that provider.
 	if err := s.executionAdmission(holdManualBuildNotes(ctx), runID, taskID, run); err != nil {
- var pending *ProviderNotCheckedError
- if !roleDispatch || !errors.As(err,&pending){return MarshalDispatch{},err}
+		var pending *ProviderNotCheckedError
+		if !roleDispatch || !errors.As(err, &pending) {
+			return MarshalDispatch{}, err
+		}
 	}
 	handedIn := run
 	if ownerRebuild {
@@ -359,12 +361,24 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		(t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || s.rebuildTaskOnHead(ctx, *t, buildHead))
 	t.BaseCommit = pin.AdmittedBaseCommit
 	testSettings := run.Settings
-	if marshal.ManualSafeguardsOptional && testSettings.EffectiveWorkMode() == marshal.WorkModeManual {
+	var commands, readDirs []string
+	if marshal.ManualSafeguardsOptional {
 		saved, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
 		testSettings.WorkerTestCommand = saved.Value.WorkerTestCommand
+		switch marshal.WorkerProviderID(t.Worker) {
+		case "agy", "claude":
+			commands, err = marshal.WorkerGrants(saved.Value.WorkerAllowCommands, false)
+			if err != nil {
+				return MarshalDispatch{}, err
+			}
+			readDirs, err = marshal.WorkerGrants(saved.Value.WorkerReadDirs, true)
+			if err != nil {
+				return MarshalDispatch{}, err
+			}
+		}
 	}
 	testCommand, testInstruction := manualWorkerTestInstruction(testSettings)
 	displayInstruction := testInstruction
@@ -598,6 +612,12 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		return MarshalDispatch{}, err
 	}
+	var scripts []string
+	var checkNote string
+	if !skipChecks && marshal.WorkerProviderID(t.Worker) != "opencode" {
+		scripts, checkNote = driver.WorkerChecks(ctx, tree.Path, t.Checks)
+		keptBrief += checkNote
+	}
 	conflictBrief := ""
 	if keptMerge || replay != nil && !governedDriver {
 		conflictBrief, err = worktree.ConflictBrief(ctx, tree.Path)
@@ -607,7 +627,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		keptBrief += conflictBrief
 	}
 	briefBudget := marshalWorkerBriefBytes - len(keptBrief) - len(testInstruction)
-	if conflictBrief != "" && len(brief) > briefBudget {
+	if (checkNote != "" || conflictBrief != "") && len(brief) > briefBudget {
 		fit := builder
 		if fit == nil {
 			fit = func(marshal.Task, BriefContext) string { return brief }
@@ -630,7 +650,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		brief = appendOptionalWorkerKnowledge(brief, knowledge, briefBudget)
 	}
-	if s.ProjectContext != nil || conflictBrief != "" {
+	if s.ProjectContext != nil || checkNote != "" || conflictBrief != "" {
 		fullEvent, err := s.marshalEventWithBrief(op.Event, keptBrief+displayInstruction+brief)
 		if err != nil {
 			return MarshalDispatch{}, err
@@ -676,6 +696,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	launchTask.Branch = next.Tasks[i].Branch
 	launchTask.WorkerChoice = providerAdmission.choice
 	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Replay: replay, Brief: keptBrief + testInstruction + brief, Model: modelName, SkipChecks: skipChecks,
+		Repository: s.Repository, RecordActivity: s.RecordActivity, CheckScripts: scripts, WorkerAllowCommands: commands, WorkerReadDirs: readDirs,
 		Manual: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual, WorkerTestCommand: testCommand}
 	var codexHomeID string
 	if marshal.WorkerProviderID(t.Worker) == "codex" {
@@ -2752,7 +2773,9 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 	if intent.MatchesOwnerCheckedResult(run, run.Tasks[i]) {
 		// The journal records the direct transition. Until publication the
 		// hand-in keeps its original state and review.
-		next.Tasks[i].State = marshal.Merged
+		if err := intent.ApplyCheckedMerge(run, &next.Tasks[i]); err != nil {
+			return err
+		}
 	} else if err := marshal.SetTaskState(&next.Tasks[i], marshal.Merged); err != nil {
 		return err
 	}

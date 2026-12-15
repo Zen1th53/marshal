@@ -12,7 +12,7 @@ import (
 // SetTaskState applies a lifecycle move. Re-saving a known state is a no-op;
 // a task without a state can only enter the queue.
 func SetTaskState(task *Task, next TaskState) error {
-	return setTaskState(task, next, nil, false, false)
+	return setTaskState(task, next, nil, normalMove)
 }
 
 // RestoreAmendedTaskState retains an existing task's saved progress when a
@@ -24,7 +24,7 @@ func RestoreAmendedTaskState(task *Task, previous Task) error {
 	if task == nil || task.PlanTaskID == "" || task.PlanTaskID != previous.PlanTaskID || task.State != Queued {
 		return fmt.Errorf("cannot restore amended task: expected the same queued task")
 	}
-	return setTaskState(task, previous.State, &previous, false, false)
+	return setTaskState(task, previous.State, &previous, normalMove)
 }
 
 // ResetTaskForAmendment starts a replacement artifact at the queue. Callers
@@ -52,10 +52,37 @@ func ResetTaskForAmendment(task *Task, previous ...Task) error {
 			return fmt.Errorf("cannot reset amended task: unknown state %q", task.State)
 		}
 	}
-	return setTaskState(task, Queued, nil, true, false)
+	return setTaskState(task, Queued, nil, amendmentReset)
 }
 
-func setTaskState(task *Task, next TaskState, previous *Task, amendmentReset, ownerDrop bool) error {
+type taskMoveKind int
+
+const (
+	normalMove taskMoveKind = iota
+	amendmentReset
+	ownerDrop
+	checkedMerge
+	handInView
+)
+
+// HandInSnapshot reconstructs the pre-review state for a command digest.
+// Only the returned copy changes.
+func (t Task) HandInSnapshot() Task {
+	if t.State == Accepted && t.ResultCommit != "" {
+		_ = setTaskState(&t, HandedIn, nil, handInView)
+	}
+	return t
+}
+
+// ApplyCheckedMerge requires the same result and owner authorization as the journal.
+func (in *MergeIntent) ApplyCheckedMerge(run Run, task *Task) error {
+	if task == nil || !in.MatchesOwnerCheckedResult(run, *task) {
+		return fmt.Errorf("owner check does not match the merge result")
+	}
+	return setTaskState(task, Merged, nil, checkedMerge)
+}
+
+func setTaskState(task *Task, next TaskState, previous *Task, kind taskMoveKind) error {
 	if task == nil {
 		return fmt.Errorf("cannot change task state: task is missing")
 	}
@@ -75,9 +102,11 @@ func setTaskState(task *Task, next TaskState, previous *Task, amendmentReset, ow
 		_, knownSource := taskMoves[task.State]
 		initial := task.State == "" && next == Queued
 		restore := previous != nil && previous.PlanTaskID == task.PlanTaskID && previous.State == next && task.State == Queued
-		reset := amendmentReset && knownSource && next == Queued
-		drop := ownerDrop && knownSource && next == Cancelled && task.State != Merged
-		if !initial && !restore && !reset && !drop {
+		reset := kind == amendmentReset && knownSource && next == Queued
+		drop := kind == ownerDrop && knownSource && next == Cancelled && task.State != Merged
+		merge := kind == checkedMerge && next == Merged && task.OwnerCheckedMergeEligible()
+		view := kind == handInView && task.State == Accepted && next == HandedIn
+		if !initial && !restore && !reset && !drop && !merge && !view {
 			return fmt.Errorf("task %s: %w; reload the task before retrying", task.PlanTaskID, err)
 		}
 	}
@@ -191,7 +220,7 @@ func DropTask(run Run, task *Task) error {
 	if task == nil || !OwnerDropAllowed(run, *task) {
 		return fmt.Errorf("task cannot be dropped here")
 	}
-	if err := setTaskState(task, Cancelled, nil, false, true); err != nil {
+	if err := setTaskState(task, Cancelled, nil, ownerDrop); err != nil {
 		return err
 	}
 	task.OwnerDropped = run.Settings.EffectiveWorkMode() == WorkModeAuto

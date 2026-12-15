@@ -2,6 +2,14 @@
 
 package driver
 
+import (
+	"context"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+)
+
+func WorkerChecks(context.Context, string, []marshal.Check) ([]string, string) { return nil, "" }
+
 // The governed edition keeps its worker confinement unchanged: no extra
 // allow rules or writable directories.
 

@@ -231,6 +231,9 @@ func (s *Store) applyWebSetting(ctx context.Context, i WebIntent, result string)
 		if e != nil {
 			return WebReceipt{}, e
 		}
+		if settingscatalog.WorkerGrantKey(i.Key) {
+			result = settingscatalog.WorkerGrantReply(value, i.Key)
+		}
 		next, _, err = s.commitMarshalSettingsTx(ctx, tx, i.ProjectID, value, i.Revision, "owner")
 	default:
 		return WebReceipt{}, model.ErrInvalid

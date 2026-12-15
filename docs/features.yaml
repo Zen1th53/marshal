@@ -1,5 +1,33 @@
 version: 1
 features:
+  - id: worker-project-permissions
+    name: Owner grants for worker commands and read-only folders
+    status: partial
+    editions: [default]
+    sources:
+      - internal/settingscatalog/catalog_extreme.go
+      - internal/marshal/worker_grants.go
+      - internal/app/marshal_lifecycle.go
+      - internal/marshal/driver/worker_grants_extreme.go
+      - internal/marshal/driver/worker_permissions_extreme.go
+      - internal/tui/commands_marshal.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/settingscatalog.TestWorkerGrantValidation
+      - internal/marshal/driver.TestWorkerGrantRules
+      - internal/marshal/driver.TestCompoundWorkerCheck
+    docs:
+      - docs/providers.md#what-workers-may-run-and-read
+      - docs/configuration.md
+    web:
+      - routeOrCommand: "#settings"
+        anchor: 'worker-read-dirs'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal settings
+        anchor: 'settingscatalog.WorkerGrantReply'
+        kind: control
+
   - id: review-on-run-head
     name: Docs and tests build and review on merged run work
     status: partial
@@ -2826,10 +2854,11 @@ features:
 
   - id: manual-chat-orders
     status: partial
-    name: Manual chat orders and standalone MARSHAL functions from the Marshal chat
+    name: Manual chat orders, clean checkout checks with dependency reuse, and standalone MARSHAL functions
     editions: [default]
     sources:
       - internal/app/marshal_manual_order.go
+      - internal/marshal/driver/check_dependencies.go
       - internal/app/marshal_manual_run.go
       - internal/tui/marshal_manual_order.go
       - internal/tui/marshal_manual.go
@@ -2846,6 +2875,7 @@ features:
       - internal/tui/board_visual.go
       - internal/tui/webboard_manual.go
     tests:
+      - internal/marshal/driver.TestCheckDependencyReuse
       - internal/app.TestManualOrderStartsBuildAndFollowUpJoinsRun
       - internal/app.TestManualOrderSaveWaitsForHandInAndDeliversTogether
       - internal/app.TestManualMergeDeliveryStopsOnConflictingBranch
@@ -2860,6 +2890,8 @@ features:
     docs:
       - docs/how-it-works.md#manual-planning
       - docs/board-and-keys.md#manual-planning-controls
+      - docs/getting-started.md#where-checks-run
+      - docs/troubleshooting.md#a-check-fails-at-merge-but-passes-in-my-folder
     web:
       - routeOrCommand: "#work"
         anchor: '"run/chat.send": "Message the Marshal"'
@@ -2900,6 +2932,7 @@ features:
     name: Merge refusal reason and rebuild guidance in Activity and Marshal chat
     editions: [default, governed]
     sources:
+      - internal/app/marshal_build_gate.go
       - internal/app/marshal_integration_order.go
       - internal/app/marshal_lifecycle.go
       - internal/app/marshal_manual_run.go
@@ -2910,8 +2943,11 @@ features:
       - internal/tui/chat_result_line.go
       - internal/tui/commands_marshal.go
       - internal/webboard/page/app.js
-    tests: []
+    tests:
+      - internal/app.TestCheckReasonDiagnostics
+      - internal/app.TestCheckDependencyRefusal
     docs:
+      - docs/troubleshooting.md#a-check-fails-at-merge-but-passes-in-my-folder
       - docs/board-and-keys.md#when-a-merge-is-refused
     web:
       - routeOrCommand: "#activity"

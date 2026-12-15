@@ -125,6 +125,10 @@ func (t Task) CheckStatus() (state, reason string) {
 	if t.State != HandedIn && t.State != Accepted {
 		return "", ""
 	}
+	return t.resultCheckStatus()
+}
+
+func (t Task) resultCheckStatus() (state, reason string) {
 	if !slices.ContainsFunc(t.Checks, func(c Check) bool {
 		return strings.TrimSpace(c.Command) != "" && strings.TrimSpace(c.Command) != "true"
 	}) {
@@ -176,8 +180,8 @@ func (t Task) OwnerCheckedMergeEligible() bool {
 	}
 	switch t.State {
 	case HandedIn, Accepted, Returned, Reassigned, Escalated:
-		t.State = HandedIn // Read the verdict bound to the result, even after review.
-		return t.CheckPassed() && t.DoesNotCompile() == ""
+		status, _ := t.resultCheckStatus()
+		return status == OwnerCheckPassed && (t.BuildFailure == "" || t.BuildFailureCommit != t.ResultCommit)
 	default:
 		return false
 	}

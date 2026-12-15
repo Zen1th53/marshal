@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -90,7 +91,7 @@ func (s *MarshalService) beginOwnerCheck(ctx context.Context, runID, taskID, com
 	return true
 }
 
-// runOwnerCheck runs the command in the task's worktree at its recorded
+// runOwnerCheck runs the command in a clean checkout of the task's recorded
 // result, with the runner the merge uses for a task's check: a governed task
 // runs it in the sandbox or not at all.
 func (s *MarshalService) runOwnerCheck(ctx context.Context, runID string, t marshal.Task, command, commit string) (string, string) {
@@ -107,6 +108,7 @@ func (s *MarshalService) runOwnerCheck(ctx context.Context, runID string, t mars
 			return s.GovernedCheck(ctx, runID, t.PlanTaskID, t.Worker, dir, command)
 		})
 	}
+	ctx = s.withTaskDependencies(ctx, runID, t)
 	record := driver.RunCheck(ctx, s.Repository, commit, command, ownerCheckTimeout)
 	record.Command = command
 	if (record.Cut == "" || record.Cut == marshal.CheckCutChangedSource) && errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -246,4 +248,11 @@ func (s *MarshalService) finishOwnerCheck(ctx context.Context, runID, taskID, co
 			return
 		}
 	}
+}
+
+func (s *MarshalService) withTaskDependencies(ctx context.Context, runID string, t marshal.Task) context.Context {
+	if s.Worktrees == "" || t.Mode == marshal.Governed {
+		return ctx
+	}
+	return driver.WithCheckWorktree(ctx, filepath.Join(s.Worktrees, taskArtifactID(runID, t)))
 }

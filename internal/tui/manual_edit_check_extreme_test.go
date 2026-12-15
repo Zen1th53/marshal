@@ -79,8 +79,12 @@ func TestManualEditCheckBoardCommand(t *testing.T) {
 	w, rt := receiptTestWorkspace(t, "manual-edit-check-board")
 	ctx, service, result := manualEditCheckOrder(t, w, rt)
 	before := manualEditCheckTask(t, ctx, service, result)
-	if _, err := w.ExecuteCommand(ctx, "/marshal edit "+result.TaskID+" check test -s result.txt"); err != nil {
+	first, err := w.ExecuteCommand(ctx, "/marshal edit "+result.TaskID+" check test -s result.txt")
+	if err != nil {
 		t.Fatalf("/marshal edit %s check: %v", result.TaskID, err)
+	}
+	if strings.Count(first, checkCheckoutNote) != 1 || strings.Count(manualChatCommandsNote, checkCheckoutNote) != 1 {
+		t.Fatalf("missing checkout guidance: %q", first)
 	}
 	after := manualEditCheckTask(t, ctx, service, result)
 	if len(after.Checks) != 1 || after.Checks[0].Command != "test -s result.txt" {
@@ -90,7 +94,7 @@ func TestManualEditCheckBoardCommand(t *testing.T) {
 		t.Fatalf("the Board edit changed more than the check: %+v (was %+v)", after, before)
 	}
 	reply, err := w.manualEditCommand(ctx, "edit", []string{result.TaskID, "check", "test", "-f", "result.txt"})
-	if err != nil || !strings.Contains(reply, result.TaskID+" is now checked with: test -f result.txt") {
+	if err != nil || strings.Contains(reply, checkCheckoutNote) || !strings.Contains(reply, result.TaskID+" is now checked with: test -f result.txt") {
 		t.Fatalf("edit reply = %q, %v", reply, err)
 	}
 	if got := manualEditCheckTask(t, ctx, service, result).Checks; len(got) != 1 || got[0].Command != "test -f result.txt" {

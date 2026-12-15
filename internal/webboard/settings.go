@@ -15,7 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
@@ -439,6 +441,12 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		return
 	}
 	if c.Preview {
+		if c.Op == "settings/set" && settingscatalog.WorkerGrantKey(key) {
+			if _, err := marshal.WorkerGrants(value, key == settingscatalog.WorkerDirsKey); err != nil {
+				s.refuseAction(w, q, 400, err.Error())
+				return
+			}
+		}
 		if len(s.previews) >= 128 {
 			s.refuseAction(w, q, 503, "Too many pending confirmations.")
 			return

@@ -230,10 +230,33 @@ func Catalogue() []Descriptor {
 // weakens a check.
 var ErrOwnerOnly = errors.New("only the owner can change a setting that weakens a check")
 
+const (
+	WorkerCommandsKey = "worker-allow-commands"
+	WorkerDirsKey     = "worker-read-dirs"
+)
+
+func WorkerGrantKey(key string) bool {
+	key = Canonical(key)
+	return EditionLabel == "default" && (key == WorkerCommandsKey || key == WorkerDirsKey)
+}
+
+func WorkerGrantReply(s marshal.Settings, key string) string {
+	if key == WorkerDirsKey && s.WorkerReadDirs == "" || key == WorkerCommandsKey && s.WorkerAllowCommands == "" {
+		return key + " cleared. This applies to the next build."
+	}
+	if key == WorkerDirsKey {
+		return fmt.Sprintf("%s set to: %s. Claude and agy workers may read these folders from the next build (read only); Codex workers already could.", key, s.WorkerReadDirs)
+	}
+	return fmt.Sprintf("%s set to: %s. Claude and agy workers may run these from the next build; Codex workers already could.", key, s.WorkerAllowCommands)
+}
+
 // OwnerOnlyKey reports whether key is a switch that weakens a check
 // (design-review, architecture-conformance, cross-review). The defaults stay
 // on, enforce and required.
 func OwnerOnlyKey(key string) bool {
+	if WorkerGrantKey(key) {
+		return true
+	}
 	switch Canonical(key) {
 	case "design-review", "architecture-conformance", "cross-review":
 		return true
@@ -250,7 +273,7 @@ func AdvancedKey(key string) bool {
 	switch Canonical(key) {
 	case "worker-stall-minutes", "global-cap", "failover-order":
 		return true
-	case "manual-build-minutes", WorkerTestCommandKey, "infra-retry-limit", "infra-failover-streak",
+	case "manual-build-minutes", WorkerTestCommandKey, WorkerCommandsKey, WorkerDirsKey, "infra-retry-limit", "infra-failover-streak",
 		"infra-cooldown-seconds", "verification-timeout-seconds", "fresh-session-retry-limit":
 		return true
 	case "codex-limit", "claude-limit", "agy-limit", "opencode-limit",

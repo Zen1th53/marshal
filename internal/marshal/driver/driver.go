@@ -24,6 +24,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/redaction"
+	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/worker"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
 	"github.com/Zen1th53/marshal/internal/worktree"
@@ -57,7 +58,11 @@ type Request struct {
 	// Brief is the instruction the worker receives.
 	Brief string
 	// WorkerTestCommand is the project's approved test command prefix for this worker.
-	WorkerTestCommand string
+	WorkerTestCommand                   string
+	Repository                          string
+	WorkerAllowCommands, WorkerReadDirs []string
+	CheckScripts                        []string
+	RecordActivity                      func(string) `json:"-"`
 	// Model selects the worker's model; empty leaves the CLI's default.
 	Model      string
 	SkipChecks bool
@@ -533,12 +538,16 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 		defer cancel()
 		return binding.run(checkCtx, checkout, command)
 	}
+	var reuse string
+	if sandbox.HostExecutionPreferred() {
+		reuse = reuseCheckDependencies(ctx, checkout, wt, cloneDependencies)
+	}
 	process, err := worker.RunVerification(ctx, checkout, append([]string{"/bin/sh"}, ShellArgs(command)...), timeout, maxOutput)
 	code := process.ExitCode
 	if err != nil {
 		code = -1
 	}
-	output := string(process.Stdout) + string(process.Stderr)
+	output := reuse + string(process.Stdout) + string(process.Stderr)
 	if err != nil {
 		output += "\ncheck failed: " + err.Error()
 	}

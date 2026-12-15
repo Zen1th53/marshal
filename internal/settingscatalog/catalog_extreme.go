@@ -85,6 +85,8 @@ func editionRows() []Descriptor {
 	}
 	rows = append(rows,
 		workerTestCommandField(),
+		workerGrantField(WorkerCommandsKey, "Comma-separated command prefixes for Claude and agy workers in Auto and Manual. Leave blank to clear.", func(s *marshal.Settings) *string { return &s.WorkerAllowCommands }),
+		workerGrantField(WorkerDirsKey, "Comma-separated read-only folders for Claude and agy workers in Auto and Manual. Use absolute paths or ~/ paths. Leave blank to clear.", func(s *marshal.Settings) *string { return &s.WorkerReadDirs }),
 		optIntField("infra-retry-limit", "attempts", strconv.Itoa(marshal.DefaultInfraRetryLimit), "next run",
 			"Approved and running settings keep their snapshot. Zero makes infrastructure retries unlimited; blank restores 6.",
 			func(s *marshal.Settings) **int { return &s.InfraRetryLimit }),
@@ -102,6 +104,29 @@ func editionRows() []Descriptor {
 			func(s *marshal.Settings) **int { return &s.FreshSessionRetryLimit }),
 	)
 	return rows
+}
+
+func workerGrantField(key, help string, ptr func(*marshal.Settings) *string) Descriptor {
+	d := field(key, "text", "", nil, ptr)
+	d.Editions = []string{"default"}
+	d.Applies = "next build"
+	d.Help = help
+	d.set = func(s *marshal.Settings, raw string) error {
+		entries, err := marshal.WorkerGrants(raw, key == WorkerDirsKey)
+		if err != nil {
+			return err
+		}
+		parts := strings.Split(raw, ",")
+		for i := range entries {
+			if key == WorkerDirsKey {
+				entries[i] = strings.TrimSpace(parts[i])
+			}
+			entries[i] = marshal.DisplayWorkerGrant(entries[i])
+		}
+		*ptr(s) = strings.Join(entries, ", ")
+		return nil
+	}
+	return d
 }
 
 func workerTestCommandField() Descriptor {

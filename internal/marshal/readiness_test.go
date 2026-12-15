@@ -28,7 +28,7 @@ func TestReadinessFinalGuarantees(t *testing.T) {
 	}{
 		{"codex only", ReviewPolicy{}, true, false, "native model identity"},
 		{"pinned unavailable", ReviewPolicy{FinalProvider: "claude"}, false, true, "closure will wait"},
-		{"checks only", ReviewPolicy{FinalModel: FinalModelOff}, true, true, "Checks-only delivery"},
+		{"legacy final off", ReviewPolicy{FinalModel: FinalModelOff}, true, false, "native model identity"},
 		{"review off", ReviewPolicy{CrossReview: CrossReviewOff}, true, true, "Review is Off"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,7 +44,10 @@ func TestReadinessFinalGuarantees(t *testing.T) {
 }
 
 func TestReadinessMissingAndLimitedPlanner(t *testing.T) {
-	for _, p := range []ProviderReadiness{{}, {Installed: true, AuthUnknown: true}, {Installed: true, SignedIn: true, Unavailable: "quota exhausted"}} {
+	if r := ComputeReadiness("codex", map[string]ProviderReadiness{"codex": {Installed: true, AuthUnknown: true}}, ReviewPolicy{}); !r.PlannerRunnable {
+		t.Fatal("unknown sign-in should be checked on first use")
+	}
+	for _, p := range []ProviderReadiness{{}, {Installed: true, SignedIn: false}, {Installed: true, SignedIn: true, Unavailable: "quota exhausted"}} {
 		r := ComputeReadiness("codex", map[string]ProviderReadiness{"codex": p}, ReviewPolicy{})
 		if r.PlannerRunnable || r.Blocker == "" {
 			t.Fatalf("%+v", r)

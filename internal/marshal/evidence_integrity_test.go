@@ -16,14 +16,15 @@ func TestUnchangedResultDependsOnTaskType(t *testing.T) {
 	if err := ValidateHandIn(task, h); err == nil {
 		t.Fatal("unchanged change task accepted")
 	}
+	h.Claims = []string{"Inspected the existing result and verified the criterion."}
 	for _, kind := range []TaskType{TaskInspection, TaskVerification} {
 		task.Type = kind
 		if err := ValidateHandIn(task, h); err != nil {
 			t.Fatal(err)
 		}
 		h.CheckResults[0].Passed = false
-		if err := ValidateHandIn(task, h); err == nil {
-			t.Fatal("unchanged inspection without proof accepted")
+		if met, _, _ := CriteriaMet(task, h); met != 0 {
+			t.Fatal("failed inspection counted as proof")
 		}
 		h.CheckResults[0].Passed = true
 	}

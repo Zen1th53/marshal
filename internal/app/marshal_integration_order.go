@@ -543,7 +543,7 @@ func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, 
 		}()
 	}
 	for _, c := range t.Checks {
-		checkCtx := ctx
+		checkCtx := s.withTaskDependencies(ctx, runID, t)
 		if t.Mode == marshal.Governed {
 			if s.GovernedCheck == nil {
 				return "", errors.New("governed check runner is unavailable for the restaged candidate")
@@ -562,7 +562,9 @@ func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, 
 			if record.Command == "" {
 				record.Command = c.Command
 			}
-			if state, line := classifyCheck(record, driver.DefaultCheckTimeout); state == marshal.OwnerCheckNotRun {
+			// Keep the actual shell diagnostic for missing tools, even on exit 127.
+			missingTool := record.ExitCode == checkNotACommand && record.Cut == "" && missingCheckDependency(record.Output)
+			if state, line := classifyCheck(record, driver.DefaultCheckTimeout); state == marshal.OwnerCheckNotRun && !missingTool {
 				// Said as the build says it: it did not run, it did not fail.
 				return mergeCheckRefused + mergeCheckNotRunWord + line, nil
 			}

@@ -3449,7 +3449,9 @@
   function settingDirty() { return Object.keys(settingStaged); }
   // The Marshal's own model and effort are names, not numbers.
   function settingIsName(row) { return row.key === "marshal-model" || row.key === "marshal-effort" || /-choice$/.test(row.key); }
+  function workerGrant(key) { return key === "worker-allow-commands" || key === "worker-read-dirs"; }
   function validSettingText(row, value) {
+    if (workerGrant(row.key)) return true; // The server checks the list and local paths during preview.
     if (row.key === "failover-order" || row.key === "worker-stall-minutes") return true;
     if (settingIsName(row)) return /^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,127}$/.test(value);
     return /^\d+$/.test(value);
@@ -3528,7 +3530,7 @@
     } else {
       var wrap = el("div", "numfield");
       var inp = el("input"); inp.type = "text"; inp.setAttribute("aria-label", label); inp.value = current; inp.placeholder = "default";
-      if (row.key !== "failover-order" && row.key !== "worker-stall-minutes" && !settingIsName(row)) inp.setAttribute("inputmode", "numeric");
+      if (row.key !== "failover-order" && row.key !== "worker-stall-minutes" && !workerGrant(row.key) && !settingIsName(row)) inp.setAttribute("inputmode", "numeric");
       var err = el("span", "serr"); err.setAttribute("role", "alert");
       var rule = entry.modelRule, modelPattern = rule ? new RegExp(rule.pattern) : null;
       if (rule && invalidMarshalModel !== null) {
@@ -3907,7 +3909,7 @@
     if (sessionStorage.getItem(settingSubmitted)) { settingUi.status = "Checking the previous action first…"; settingUi.tone = "warn"; syncSettingBar(); return recoverSetting(); }
     var keys = settingDirty();
     settingUi.applying = true; settingUi.status = "Applying…"; settingUi.tone = "warn"; syncSettingBar();
-    var done = 0, chain = Promise.resolve(true);
+    var done = 0, replies = [], chain = Promise.resolve(true);
     keys.forEach(function (key) {
       chain = chain.then(function (ok) {
         if (!ok) return false;
@@ -3915,7 +3917,13 @@
         if (value === undefined) return true;
         return applySettingOne(key, value).then(function (receipt) {
           if (!receipt) return true;
-          if (receipt.status === "applied") { delete settingStaged[key]; settingApplied[key] = { value: value, at: Date.now() }; done++; return true; }
+          if (receipt.status === "applied") {
+            if (workerGrant(key) && receipt.result) replies.push(receipt.result);
+            delete settingStaged[key];
+            settingApplied[key] = { value: value, at: Date.now() };
+            done++;
+            return true;
+          }
           settingUi.status = receiptMessage(receipt); settingUi.tone = receipt.status === "queued" || receipt.status === "applying" ? "warn" : "bad";
           return false;
         });
@@ -3925,7 +3933,7 @@
       settingUi.applying = false;
       if (ok) {
         settingUi.reviewing = false;
-        settingUi.status = done ? (done === 1 ? "Saved 1 change." : "Saved " + done + " changes.") : "";
+        settingUi.status = replies.length ? replies.join(" ") : done ? (done === 1 ? "Saved 1 change." : "Saved " + done + " changes.") : "";
         settingUi.tone = done ? "ok" : "";
         sigs.settings = null; renderSettings(frame);
         if (done) setTimeout(function () { if (settingUi.tone === "ok" && !settingDirty().length) { settingUi.status = ""; syncSettingBar(); } }, 4000);
