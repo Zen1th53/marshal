@@ -27,7 +27,11 @@ func (w *Workspace) manualEditCommand(ctx context.Context, sub string, args []st
 		if len(args) < 3 || !strings.EqualFold(args[1], "check") || strings.TrimSpace(strings.Join(args[2:], " ")) == "" {
 			return "", errors.New("usage: /marshal edit <task> check <command>")
 		}
-		return w.manualEditTask(ctx, args[0], app.ManualTaskEdit{Check: strings.Join(args[2:], " ")})
+		reply, err := w.manualEditTask(ctx, args[0], app.ManualTaskEdit{Check: strings.Join(args[2:], " ")})
+		if err == nil {
+			w.checkCheckoutNotice.Do(func() { reply += "\n" + checkCheckoutNote })
+		}
+		return reply, err
 	}
 	if len(args) < 2 {
 		return "", errors.New("usage: /marshal " + sub + " <task> <" + map[string]string{"files": "file...", "criteria": "c1; c2", "note": "text", "after": "task...|none"}[sub] + ">")

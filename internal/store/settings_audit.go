@@ -86,7 +86,7 @@ func (s *Store) commitMarshalSettingsTx(ctx context.Context, tx *sql.Tx, project
 	// itself (migrations) may carry it as it is.
 	if actor != "owner" && actor != "system" {
 		before, after := old.ReviewPolicy.Effective(), settings.ReviewPolicy.Effective()
-		if before.CrossReview != after.CrossReview || before.Design != after.Design || before.Conformance != after.Conformance {
+		if old.WorkerReadDirs != settings.WorkerReadDirs || old.WorkerAllowCommands != settings.WorkerAllowCommands || before.CrossReview != after.CrossReview || before.Design != after.Design || before.Conformance != after.Conformance {
 			return 0, nil, fmt.Errorf("%w: %w", model.ErrInvalid, settingscatalog.ErrOwnerOnly)
 		}
 	}

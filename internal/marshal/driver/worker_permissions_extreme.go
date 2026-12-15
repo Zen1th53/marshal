@@ -3,7 +3,6 @@
 package driver
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,10 +31,14 @@ import (
 // network tool, git push and rm. Claude Code checks each part of a
 // compound command against these rules on its own. The rules match a
 // prefix and cannot exclude a flag: `git diff/log/show --output=<file>`
-// writes that file, which the prefix rule still allows.
+// writes that file, which the prefix rule still allows. Only specific
+// test-runner forms are built in. Owners can add bare node, npx or php
+// per project through worker-allow-commands.
 var workerBuildCommands = []string{
 	"go build", "go test", "go vet", "go run", "go mod", "go fmt", "go generate", "go list", "gofmt", "goimports",
 	"make", "just",
+	"npx vitest", "npx jest", "npx playwright test", "npx tsc", "node --test",
+	"composer install", "composer test", "composer run", "vendor/bin/phpunit", "php vendor/bin/phpunit",
 	"npm test", "npm run", "npm ci", "npm install", "pnpm test", "pnpm run", "pnpm install", "yarn test", "yarn run", "yarn install",
 	"pytest", "python -m pytest", "python3 -m pytest", "python -m unittest", "python3 -m unittest", "tox", "ruff", "mypy",
 	"cargo build", "cargo test", "cargo check", "cargo fmt", "cargo clippy", "cargo run",
@@ -46,7 +49,7 @@ var workerBuildCommands = []string{
 
 // literalCheck reports whether a check command may be allow-listed as one
 // exact literal rule. A check with a wildcard, a compound or a substitution is
-// never allow-listed (the worker then asks or is denied for it).
+// run via a dedicated script when possible.
 func literalCheck(cmd string) bool {
 	if cmd == "" || strings.ContainsAny(cmd, "*?\n\r;|`") {
 		return false
@@ -113,7 +116,7 @@ func claudeWorkerArgs(r Request) []string {
 				}
 			}
 			for _, d := range dirs {
-				if strings.ContainsAny(d, " \t\"'`;&|<>()*?[]{}\\") {
+				if strings.ContainsAny(d, unsafeShellPath) {
 					continue
 				}
 				for _, sub := range []string{"status", "diff", "log", "show"} {
@@ -122,9 +125,15 @@ func claudeWorkerArgs(r Request) []string {
 			}
 		}
 	}
-	allow = slices.Compact(allow)
-	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"allow": allow}})
-	return []string{"--settings", string(settings)}
+	for _, prefix := range r.WorkerAllowCommands {
+		allow = append(allow, "Bash("+prefix+":*)")
+	}
+	for _, cmd := range r.CheckScripts {
+		if cmd != "" {
+			allow = append(allow, "Bash("+cmd+")")
+		}
+	}
+	return claudeSettings(r, allow)
 }
 
 // claudeManualShellNote is added for a Manual worker only: Claude's CLI checks
@@ -261,9 +270,18 @@ func agyWorkerArgs(r Request) []string {
 			allow = append(allow, "read_file("+dir+")", "write_file("+dir+")")
 		}
 	}
-	allow = slices.Compact(allow)
-	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"allow": allow}})
-	return []string{"--settings", string(settings)}
+	for _, prefix := range r.WorkerAllowCommands {
+		allow = append(allow, "command("+prefix+")", "command("+prefix+" *)")
+	}
+	for _, cmd := range r.CheckScripts {
+		if cmd != "" {
+			allow = append(allow, "command("+cmd+")")
+		}
+	}
+	for _, d := range r.WorkerReadDirs {
+		allow = append(allow, "read_file("+filepath.ToSlash(d)+"/)")
+	}
+	return agySettings(r, allow)
 }
 
 const agyWorkerNote = "Native agy headless execution: use file tools (view_file, replace_file_content, write_to_file) to inspect and edit the assigned files inside the runtime-assigned worktree. You may use run_command for the task's checks and the project's ordinary build and test commands (go test, go build, npm test, pytest, cargo test, make and the like), one plain command at a time without redirection or pipes (build with the output sent to /dev/null, for Go go build -o /dev/null ./..., and never leave a build output in the worktree), and you should run the task's checks before you finish. Other commands are denied because nobody can approve them here. Do not invoke ask_permission or ask_question, do not run startup routines or use MCP tools. Do not commit or push; MARSHAL records the file changes and also runs the acceptance commands after you finish."

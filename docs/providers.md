@@ -38,6 +38,27 @@ once. For example, two
 or three OpenCode workers on the same model share one sign-in, and each keeps
 its own session, state and socket. See [Concurrency](configuration.md#concurrency).
 
+## What workers may run and read
+
+In the default edition the owner can extend a project's permissions on either Board under Settings or by typing these commands in chat. The Marshal chat's setting tool cannot grant access. Changes apply to the next Auto or Manual build, including in an existing run. Leave the value empty or use `""` to clear it.
+
+```text
+/marshal settings worker-allow-commands php, node, npx
+/marshal settings worker-read-dirs ~/work/acme-specs
+```
+
+Separate command prefixes and folders with commas. Use absolute paths or `~/` for existing folders. Marshal checks them again at launch and refuses the filesystem root, home itself, SSH and provider state, Marshal state and their enclosing folders. Folder grants are read only. Command grants can run project code, so grant only programs you trust. Specific runners such as `node --test`, `npx vitest` and `php vendor/bin/phpunit` already work without granting a whole interpreter.
+
+For a compound owner check such as `cd tools && node check.mjs && node --version`, follow the single `sh` invocation in the worker brief. Marshal writes a separate script in each worktree's Git directory and authorizes that exact invocation. If the script path contains spaces or shell metacharacters, or creation fails, the brief leaves the check to Marshal at hand-in. Marshal still verifies the recorded result independently.
+
+**Claude Code** receives the additional command prefixes and folder Read rules with explicit Edit and Write denials. Claude loads its user configuration. Marshal also merges allows and denies from the main checkout's `.claude/settings.json` and `.claude/settings.local.json` so ignored local rules can follow a task into its worktree.
+
+**Antigravity (agy)** receives the additional prefixes and uses `read_file(D/)` to list and read files in each granted folder. Marshal merges its built-in rules with the owner's allows and denies from `~/.gemini/antigravity-cli/settings.json`. Denies take precedence. Marshal leaves the file untouched and reports an unreadable or malformed file once in Activity.
+
+**Codex** keeps its own configuration and `--sandbox workspace-write`. A local macOS workspace sandbox check read a sibling file and ran Node without either grant. Codex receives the same compound check instructions.
+
+**OpenCode** keeps its existing permissions and check workflow. Neither setting changes OpenCode or the governed edition.
+
 ## Final check
 
 The final check is not tied to one provider. Any enabled provider that is

@@ -45,6 +45,7 @@ type Workspace struct {
 	providerHomes       providerHomeControl
 	remoteProviderHomes centreproc.HomeRestartState
 	executionHost       *app.ExecutionHost
+	checkCheckoutNotice sync.Once
 	hostTaskObserver    sync.Once
 	hostTaskIDs         map[string]bool
 	// deferredResume runs the start-up drain of saved chat orders once;

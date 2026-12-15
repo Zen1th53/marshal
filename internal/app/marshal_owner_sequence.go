@@ -30,7 +30,7 @@ func (b OwnerSequenceTask) Matches(run marshal.Run, task marshal.Task, stage str
 			return false
 		}
 		// A successful review changes the task's state from handed in to accepted.
-		task.State = marshal.HandedIn
+		task = task.HandInSnapshot()
 	default:
 		return false
 	}

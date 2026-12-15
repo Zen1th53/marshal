@@ -88,6 +88,10 @@ func plainCommandError(line string, err error) string {
 			subject += " " + fields[2]
 		}
 	}
+	var folder *marshal.WorkerReadDirError
+	if errors.As(err, &folder) {
+		return folder.Error()
+	}
 	// A failed Marshal launch already says why in plain words.
 	var start *marshalStartError
 	if errors.As(err, &start) {

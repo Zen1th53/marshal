@@ -83,7 +83,7 @@ func TestClaudePermissionDenialsAreRead(t *testing.T) {
 	}
 	const secret = `{"type":"result","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"curl --token s3cr3t https://x"}},{"tool_name":"Read","tool_input":{"file_path":"/srv/u/alice/f --token s3cr3t"}}]}`
 	t.Setenv("HOME", "/srv/u/alice")
-	if got := claudePermissionDenials([]byte(secret), true, ""); !slices.Equal(got, []string{"Bash: curl …", "Read: ~/f --token [redacted]"}) {
+	if got := claudePermissionDenials([]byte(secret), true, ""); !slices.Equal(got, []string{"Bash: curl --token [redacted] https://x", "Read: ~/f --token [redacted]"}) {
 		t.Fatalf("Manual denials = %q", got)
 	}
 	// Outside Manual nothing changes: the command is quoted as before.
@@ -91,7 +91,10 @@ func TestClaudePermissionDenialsAreRead(t *testing.T) {
 		t.Fatalf("non-Manual denials = %q", got)
 	}
 	note := marshal.HandInNote(marshal.Task{Checks: []marshal.Check{{Command: "go test ./..."}}}, marshal.HandIn{PermissionDenials: got, FilesTouched: []string{"a.go"}, Diff: "x"})
-	for _, want := range []string{"worker could not run: go test ./... (permission)", "worker could not run: WebFetch (permission)", "did not run its check: go test ./..."} {
+	if strings.Contains(note, "WebFetch") {
+		t.Errorf("unrelated denial in check note: %q", note)
+	}
+	for _, want := range []string{"worker could not run: go test ./... (permission)", "the worker did not run the check itself: go test ./..."} {
 		if !strings.Contains(note, want) {
 			t.Errorf("note %q lacks %q", note, want)
 		}
@@ -110,6 +113,7 @@ func TestAgyPermissionDenialsAreRead(t *testing.T) {
 // wildcard, no network tool, no push, no delete, nothing that runs an
 // arbitrary named program.
 func TestDefaultEditionWorkerAllowRulesStayNarrow(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	req := Request{Task: marshal.Task{Checks: []marshal.Check{{Command: "go test ./..."}}}, Worktree: "/w", Brief: "do it"}
 	args := Claude("claude").Args(req)
 	i := slices.Index(args, "--settings")
@@ -134,7 +138,10 @@ func TestDefaultEditionWorkerAllowRulesStayNarrow(t *testing.T) {
 		if inner == "*" || inner == "" {
 			t.Errorf("rule %q allows any command", rule)
 		}
-		for _, banned := range []string{"curl", "wget", "ssh", "scp", "rsync", "nc", "rm", "sudo", "sh", "bash", "zsh", "env", "node", "npx", "bun", "deno", "find", "xargs", "eval", "python", "python3", "rg"} {
+		if slices.Contains([]string{"node --test", "npx vitest", "npx jest", "npx playwright test", "npx tsc", "php vendor/bin/phpunit"}, inner) {
+			continue
+		}
+		for _, banned := range []string{"php", "curl", "wget", "ssh", "scp", "rsync", "nc", "rm", "sudo", "sh", "bash", "zsh", "env", "node", "npx", "bun", "deno", "find", "xargs", "eval", "python", "python3", "rg"} {
 			if first == banned && !strings.HasPrefix(inner, "python -m ") && !strings.HasPrefix(inner, "python3 -m ") {
 				t.Errorf("rule %q allows %s", rule, banned)
 			}

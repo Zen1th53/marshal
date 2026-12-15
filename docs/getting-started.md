@@ -378,7 +378,11 @@ commit is (its branch and worktree) and how to widen the task.
 
 In the default edition a worker may run the task's checks and the project's
 ordinary build and test commands itself (`go test`, `npm test`, `pytest`,
-`cargo test`, `make` and the like). A command its CLI refused appears at once in
+`cargo test`, `make` and the like). For compound checks the worker brief gives
+one script command when available. Use `worker-allow-commands` for additional
+command prefixes and `worker-read-dirs` for shared read-only folders in the
+next Auto or Manual build. See [What workers may run and read](providers.md#what-workers-may-run-and-read).
+A command its CLI refused appears at once in
 Activity and on the task row, for example "worker could not run: go test ./...
 (permission)". A hand-in with no changes, or whose check the worker never ran,
 says so on the row.
@@ -420,6 +424,29 @@ The governed edition (`-tags governed`) keeps the read-only Marshal chat and
 has no chat functions: the Marshal tells you which command to type, each order
 stays in the goal's open run, and review and a passing final check stay
 required before delivery.
+
+## Where checks run
+
+Each check starts in a clean, temporary checkout of the hand-in. At merge,
+Marshal checks the candidate with the work merged so far. The checkout is
+removed after the command exits.
+
+In the default edition, Marshal looks beside each tracked lockfile, including
+those in subfolders. It can reuse `node_modules` for `package-lock.json`,
+`npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` or `bun.lockb`, and
+`vendor` for `composer.lock`. The folder must be absent and ignored by Git
+in the clean checkout. Marshal tries the task worktree first, then the main
+checkout. The lockfile in the same location must match byte for byte.
+
+A `[marshal] reused` line tells you which folder was cloned. Copy-on-write
+keeps changes to the clone separate from the original. Remove or rename the
+installed folder in each source to stop reuse. Governed checks keep their
+sandbox.
+
+For example, `cd frontend && npx vitest run` can use an existing installation.
+Include an install step such as `cd frontend && npm ci && npx vitest run`
+when the lockfile is new or changed, no matching installation exists, or the
+filesystem cannot clone the folder. Marshal never installs dependencies for you.
 
 ## Running without a terminal attached
 

@@ -536,6 +536,33 @@ func nativeStartEffort(provider string, req Request, args []string) string {
 	return ""
 }
 
+// Bind only actual shell invocations before Manual masking hides the git path.
+func bindWorkerChecks(req Request, reported []marshal.CommandRecord) {
+	if len(req.CheckScripts) == 0 {
+		return
+	}
+	for j, r := range reported {
+		line := r.Command
+		if raw, ok := strings.CutPrefix(line, "Bash "); ok {
+			var input struct{ Command string }
+			if json.Unmarshal([]byte(raw), &input) != nil {
+				continue
+			}
+			line = input.Command
+		} else if shell, arg, ok := strings.Cut(line, " -lc "); ok && slices.Contains([]string{"sh", "bash", "zsh"}, filepath.Base(shell)) {
+			line = strings.Trim(arg, "'\"")
+		} else {
+			line = strings.TrimPrefix(strings.TrimPrefix(line, "tool "), "run_command ")
+		}
+		for i, cmd := range req.CheckScripts {
+			if cmd != "" && line == cmd && i < len(req.Task.Checks) {
+				reported[j].WorkerCheck = redaction.Private(strings.TrimSpace(req.Task.Checks[i].Command))
+				break
+			}
+		}
+	}
+}
+
 // Wait assembles the hand-in once the CLI exits. An OpenCode stream failure
 // returns both the assembled hand-in and the stream error.
 func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
@@ -555,6 +582,7 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 		out.Claims = h.claims
 		out.PermissionDenials = h.denials
 		out.Limits = append(out.Limits, h.limits...)
+		bindWorkerChecks(h.req, out.WorkerReported)
 		maskManualHandIn(h.req, &out)
 	}
 	var streamErr *opencodecli.StreamError
@@ -894,6 +922,12 @@ func parseAgy(stream []byte) []marshal.CommandRecord {
 		command := kind
 		if detail, ok := step["command"].(string); ok && detail != "" {
 			command += " " + detail
+		} else if step["tool_name"] == "run_command" {
+			info, _ := step["tool_info"].(map[string]any)
+			params, _ := info["parameters"].(map[string]any)
+			if line, _ := params["CommandLine"].(string); line != "" {
+				command = line
+			}
 		}
 		out = append(out, marshal.CommandRecord{Command: command, ExitCode: -1})
 	})

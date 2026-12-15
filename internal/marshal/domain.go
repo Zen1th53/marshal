@@ -101,7 +101,9 @@ type Settings struct {
 	ReviewProvider string `json:"review_provider,omitempty"`
 	// DisabledProviders is a comma-separated list of canonical provider IDs
 	// excluded from worker admission. Empty leaves every provider enabled.
-	DisabledProviders string `json:"disabled_providers,omitempty"`
+	DisabledProviders   string `json:"disabled_providers,omitempty"`
+	WorkerAllowCommands string `json:"worker_allow_commands,omitempty"`
+	WorkerReadDirs      string `json:"worker_read_dirs,omitempty"`
 	// WorkerTestCommand is the optional test prefix for Manual workers.
 	WorkerTestCommand string `json:"worker_test_command,omitempty"`
 	concurrencySettings
@@ -972,9 +974,11 @@ type IndependentReview struct {
 
 // CommandRecord captures a command's observed or reported result.
 type CommandRecord struct {
-	Command  string
-	ExitCode int
-	Output   string
+	// WorkerCheck identifies the approved check behind a reported wrapper.
+	WorkerCheck string `json:",omitempty"`
+	Command     string
+	ExitCode    int
+	Output      string
 	// Stderr is available to the caller for diagnostic classification.
 	Stderr string `json:"-"`
 	// Cut says, as a structured reason and never read from Output, that a

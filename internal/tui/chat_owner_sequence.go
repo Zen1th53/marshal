@@ -313,10 +313,7 @@ func resolveOwnerSequenceTask(current string, runs map[string]marshal.Run, ref s
 				if !match(task, byAlias) {
 					continue
 				}
-				observed := task
-				if observed.State == marshal.Accepted && observed.ResultCommit != "" {
-					observed.State = marshal.HandedIn
-				}
+				observed := task.HandInSnapshot()
 				step = ownerSequenceStep{
 					MarshalChatMergeTarget: app.MarshalChatMergeTarget{RunID: id, TaskID: task.PlanTaskID},
 					Binding: app.OwnerSequenceTask{PlanID: run.PlanID, PlanVersion: run.PlanVersion, Digest: app.TaskCommandDigest(observed),

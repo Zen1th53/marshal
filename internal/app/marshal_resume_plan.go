@@ -278,7 +278,9 @@ func (s *MarshalService) mapPausedPlanTasks(ctx context.Context, runID string, r
 		task.EvidenceAttemptBase = attempt
 		task.Branch = marshalTaskBranch(runID, task.PlanTaskID, artifactRev)
 		task.BaseCommit = run.BaseCommit
-		task.State = marshal.Queued
+		if err := marshal.ResetTaskForAmendment(&task); err != nil {
+			return nil, nil, err
+		}
 		tasks[i] = task
 	}
 	return tasks, removed, nil

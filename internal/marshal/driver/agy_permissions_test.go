@@ -119,6 +119,11 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	}
 	req.Manual = false
 	auto := strings.Join(Agy("agy").Args(req), " ")
+	for _, check := range req.Task.Checks {
+		if strings.Contains(auto, "command("+check.Command+" *)") {
+			t.Errorf("Auto widened exact check %q", check.Command)
+		}
+	}
 	for _, rule := range []string{
 		"command(pwd)", "command(pwd *)",
 		"command(~/runtests --local *)", "command($HOME/runtests --local *)",
@@ -130,7 +135,7 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 		}
 	}
 	for _, rule := range []string{
-		"command(git log *)", "command(git show *)", "command(test -f marker.txt *)", "command(git log -1 --oneline *)",
+		"command(git log *)", "command(git show *)", "command(test -f marker.txt)", "command(git log -1 --oneline)",
 	} {
 		if !strings.Contains(auto, rule) {
 			t.Errorf("Auto settings lack %s", rule)

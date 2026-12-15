@@ -217,6 +217,17 @@ runs in a terminal with `Ctrl-C` there.
 
 `marshal egm status` reports whether the optional EGM design-review plugin is installed for each provider, and `marshal egm install --provider PROVIDER` prints its install steps; without it Marshal uses its built-in design review.
 
+## A check fails at merge but passes in my folder
+
+Read **What failed** and the full check output. A missing command or module
+can mean the clean merge checkout lacks a dependency you have locally.
+Look for a `[marshal] reused` line. Check that Git ignores the dependency
+folder and that the installed copy has the same lockfile as the merge
+candidate. If the output says `no copy-on-write`, or there is no matching
+installation, add the install step to the check, for example
+`/marshal edit order-1 check cd frontend && npm ci && npx vitest run`.
+Retry the merge. See [Where checks run](getting-started.md#where-checks-run).
+
 ## The TUI Will Not Open
 
 ### Symptoms

@@ -1935,6 +1935,19 @@ func (s *MarshalService) manualReturnDecision(ctx context.Context, runID, taskID
 	return events.Event{}
 }
 
+func missingCheckDependency(output string) bool {
+	for raw := range strings.SplitSeq(output, "\n") {
+		line := strings.ToLower(strings.TrimSpace(raw))
+		if strings.HasPrefix(line, "[marshal] ") {
+			continue
+		}
+		if strings.Contains(line, "cannot find module") || strings.Contains(line, "command not found") || strings.HasSuffix(line, ": not found") || strings.Contains(line, "executable file not found") {
+			return true
+		}
+	}
+	return false
+}
+
 // plainMergeRefusal words a merge refusal for the owner: no internal codes.
 func plainMergeRefusal(reason string) string {
 	reason = strings.TrimSpace(reason)
@@ -1962,9 +1975,13 @@ func plainMergeRefusal(reason string) string {
 				return reason + ", with no output"
 			}
 			output = strings.TrimSuffix(output, ".")
-			if line := checkReasonLine(output); line != "" && line != strings.Join(strings.Fields(output), " ") {
+			hint := ""
+			if missingCheckDependency(output) {
+				hint = "\n" + `The check runs in a clean checkout of the hand-in; see "Where checks run" in the docs.`
+			}
+			if line := checkReasonLine(output); line != "" && (hint != "" || line != strings.Join(strings.Fields(output), " ")) {
 				// The failing line on its own line, then the whole output.
-				return reason + ".\nWhat failed: " + line + "\nThe check's output: " + output
+				return reason + ".\nWhat failed: " + line + hint + "\nThe check's output: " + output
 			}
 			return reason + ". The check's output: " + output
 		}
