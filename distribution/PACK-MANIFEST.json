@@ -10581,8 +10581,13 @@
     },
     {
       "path": "internal/marshal/worker_grants.go",
-      "sha256": "93618c4c8090f44b3cfca8706df2efafe4ba75ef788725db2cdde636f0c95b9f",
-      "bytes": 4689
+      "sha256": "ecc1a44c9ca02deece5ed63efa84f5fac14f3aa8c0a9bb5f94882652899b308b",
+      "bytes": 4820
+    },
+    {
+      "path": "internal/marshal/worker_grants_test.go",
+      "sha256": "2b7e3f17398c50125256cb8e54b386e1c981a65308093c5e0da4f1c74747d065",
+      "bytes": 1251
     },
     {
       "path": "internal/marshal/worker_test_display.go",

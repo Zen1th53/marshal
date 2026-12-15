@@ -90,6 +90,10 @@ func workerReadDir(p string) (string, error) {
 	if !filepath.IsAbs(p) {
 		return "", missing
 	}
+	if strings.Contains(p, "..") {
+		return "", fmt.Errorf(`worker-read-dirs: %s must be a full path without "..".`, shown)
+	}
+	p = filepath.Clean(p)
 	// Check both the requested spelling and the resolved target, including
 	// protected parents that may not exist yet.
 	// macOS commonly resolves alternate case spellings to the same directory.
@@ -115,7 +119,7 @@ func workerReadDir(p string) (string, error) {
 		}
 		return nil
 	}
-	if err := check(filepath.Clean(p), home); err != nil {
+	if err := check(p, home); err != nil {
 		return "", err
 	}
 	dir, err := filepath.EvalSymlinks(p)
