@@ -86,18 +86,13 @@ func TestClaudePermissionDenialsAreRead(t *testing.T) {
 	if got := claudePermissionDenials([]byte(secret), true, ""); !slices.Equal(got, []string{"Bash: curl --token [redacted] https://x", "Read: ~/f --token [redacted]"}) {
 		t.Fatalf("Manual denials = %q", got)
 	}
-	// Outside Manual nothing changes: the command is quoted as before.
-	if got := claudePermissionDenials([]byte(secret), false, ""); !slices.Equal(got, []string{"Bash: curl --token s3cr3t https://x", "Read: /srv/u/alice/f --token s3cr3t"}) {
+	// Both modes mask private values.
+	if got := claudePermissionDenials([]byte(secret), false, ""); !slices.Equal(got, []string{"Bash: curl --token [redacted] https://x", "Read: ~/f --token [redacted]"}) {
 		t.Fatalf("non-Manual denials = %q", got)
 	}
 	note := marshal.HandInNote(marshal.Task{Checks: []marshal.Check{{Command: "go test ./..."}}}, marshal.HandIn{PermissionDenials: got, FilesTouched: []string{"a.go"}, Diff: "x"})
-	if strings.Contains(note, "WebFetch") {
-		t.Errorf("unrelated denial in check note: %q", note)
-	}
-	for _, want := range []string{"worker could not run: go test ./... (permission)", "the worker did not run the check itself: go test ./..."} {
-		if !strings.Contains(note, want) {
-			t.Errorf("note %q lacks %q", note, want)
-		}
+	if note != "the worker was not allowed to run the check: go test ./..." {
+		t.Errorf("note = %q", note)
 	}
 }
 

@@ -417,7 +417,7 @@ func chatResultText(old chatSeen, t marshal.Task, othersOpen bool) string {
 // noteChatBuildFailed posts the failure of a build of a task the owner
 // ordered in the chat, from the place that tells the Board of it.
 func (w *Workspace) noteChatBuildFailed(run, task, reason string) {
-	if !marshal.ManualSafeguardsOptional {
+	if !marshal.ManualSafeguardsOptional && !strings.Contains(reason, " was not allowed to ") {
 		return
 	}
 	s := &w.chatResults
@@ -427,11 +427,18 @@ func (w *Workspace) noteChatBuildFailed(run, task, reason string) {
 	if !ordered {
 		return
 	}
-	text := fmt.Sprintf("The build of task %s failed. Build it again with /marshal build %s.", task, task)
-	if reason = capFeedText(runNoticePart(reason), maxFeedReasonRunes); reason != "" {
-		text = fmt.Sprintf("The build of task %s failed: %s. Build it again with /marshal build %s.", task, reason, task)
-	}
+	text := chatBuildFailureText(task, reason)
 	w.queueChatResult(chatResultLine{run: run, task: task, text: text, at: time.Now(), failed: true})
+}
+
+func chatBuildFailureText(task, reason string) string {
+	if strings.Contains(reason, " was not allowed to ") {
+		return task + " build failed: " + reason
+	}
+	if reason = capFeedText(runNoticePart(reason), maxFeedReasonRunes); reason != "" {
+		return fmt.Sprintf("The build of task %s failed: %s. Build it again with /marshal build %s.", task, reason, task)
+	}
+	return fmt.Sprintf("The build of task %s failed. Build it again with /marshal build %s.", task, task)
 }
 
 // queueChatResult adds lines and starts the poster when it is not running.

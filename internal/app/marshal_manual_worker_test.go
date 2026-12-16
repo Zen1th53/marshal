@@ -93,18 +93,17 @@ func TestManualWorkerShowsAutoDeniedCommand(t *testing.T) {
 	}
 	details := manualWorkerBuildDetails(h)
 	if marshal.ManualSafeguardsOptional {
-		if !strings.Contains(details, "denied permission for Bash: git branch …") {
+		if !strings.Contains(details, "denied permission for Bash: git branch --list") {
 			t.Fatalf("owner's build details omit the denial: %q", details)
 		}
-	} else if details != "" || len(h.PermissionDenials) != 0 {
+	} else if details != "" || !slices.Equal(h.PermissionDenials, []string{"Bash: git branch --list"}) {
 		t.Fatalf("governed output changed: %q, denials %q", details, h.PermissionDenials)
 	}
 }
 
-func TestAgyDeniedCommandsKeepAutoAndGovernedBehavior(t *testing.T) {
+func TestAgyDeniedCommandsMaskPrivateArgumentsInBothEditions(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	var stream strings.Builder
-	var original []string
 	for _, command := range []string{
 		"curl --user alice:fixture-password --config ~/.curlrc https://example.test",
 		"git -C ~/repo log --author=用户@example.test",
@@ -112,21 +111,17 @@ func TestAgyDeniedCommandsKeepAutoAndGovernedBehavior(t *testing.T) {
 	} {
 		line := strings.Replace(agyAutoDeniedEvent, "git branch --list", command, 1)
 		stream.WriteString(strings.Replace(line, "auto-denied", "denied permission", 1) + "\n")
-		original = append(original, "Bash: "+command)
 	}
 	for _, manual := range []bool{false, true} {
 		h := fakeAgyHandIn(t, manual, "", stream.String())
-		want := original
-		if manual && marshal.ManualSafeguardsOptional {
-			want = []string{"Bash: curl …", "Bash: git …", "Bash: go test …"}
-			stored, err := json.Marshal(h)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, fragment := range []string{"fixture-password", "用户@example.test", "./internal/users/"} {
-				if strings.Contains(string(stored), fragment) {
-					t.Fatal("Manual hand-in retained a denied argument")
-				}
+		want := []string{"Bash: curl …", "Bash: git -C ~/repo log --author=<email>", "Bash: go test ./internal/users/..."}
+		stored, err := json.Marshal(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fragment := range []string{"fixture-password", "用户@example.test"} {
+			if strings.Contains(string(stored), fragment) {
+				t.Fatal("hand-in retained a private argument")
 			}
 		}
 		if !slices.Equal(h.PermissionDenials, want) {
@@ -151,7 +146,7 @@ pad 800
 		t.Fatal("test did not exceed the retained stream head")
 	}
 	details := manualWorkerBuildDetails(h)
-	if strings.Contains(details, "denied permission for Bash: git branch …") != marshal.ManualSafeguardsOptional {
+	if strings.Contains(details, "denied permission for Bash: git branch --list") != marshal.ManualSafeguardsOptional {
 		t.Fatalf("unexpected denial details after stdout truncation: %q", details)
 	}
 }
@@ -164,7 +159,7 @@ func TestManualAgyHandInHidesPrivateDiagnostics(t *testing.T) {
 		strings.Replace(agyAutoDeniedEvent, "git branch --list", "git grep "+escapedEmail, 1)
 	h := fakeAgyHandIn(t, true, "", stream)
 	if !marshal.ManualSafeguardsOptional {
-		if len(h.PermissionDenials) != 0 || !strings.Contains(h.RuntimeObserved[0].Command, "-p") {
+		if len(h.PermissionDenials) != 2 || !strings.Contains(h.RuntimeObserved[0].Command, "-p") {
 			t.Fatalf("governed hand-in diagnostics changed: %+v", h)
 		}
 		return

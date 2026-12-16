@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 1.0.4
+
+Nothing to do. Your projects, settings and memory are kept.
+
 ## Upgrading to 1.0.3
 
 Nothing to do. Your projects, settings and memory are kept. The two new settings, `worker-read-dirs` and `worker-allow-commands`, start empty, so workers keep the permissions they had.

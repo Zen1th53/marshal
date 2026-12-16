@@ -739,6 +739,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		returned := snapshotErr == nil && i >= 0 && after.Tasks[i].State != marshal.HandedIn
 		noChanges := h.ResultCommit == "" || h.Unchanged()
 		standalone := standaloneManualRun(run)
+		if reason := s.denialReason(ctx, taskID, h, run.Settings); reason != "" {
+			return "", &ManualBuildFailure{TaskID: taskID, Reason: reason, Recorded: returned}
+		}
 		if noChanges && (h.ResultCommit == "" || returned) && !standalone {
 			if reason := failedBuildCheck(h); reason != "" {
 				return "", &ManualBuildFailure{TaskID: taskID, Reason: reason}
@@ -761,6 +764,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				fallback, _, _ = strings.Cut(reason, "; ")
 			}
 			return "", &ManualBuildFailure{TaskID: taskID, Reason: manualBuildFailureReason(h, fallback)}
+		}
+		if i >= 0 {
+			h.PermissionDenials = marshal.AffectingDenials(after.Tasks[i], h)
 		}
 		details := manualWorkerBuildDetails(h)
 		if returned {

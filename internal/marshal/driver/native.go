@@ -278,30 +278,20 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	stdout := newStreamBuffer(maxStream)
 	manual := req.Manual && marshal.ManualSafeguardsOptional
 	manualAgy := n.Provider == "agy" && manual
-	var denials []string
+	var denials denialList
 	privateDiagnostic := func(string) bool { return false }
-	if manualAgy {
+	if n.Provider == "agy" {
 		home, _ := os.UserHomeDir()
 		privateDiagnostic = func(text string) bool {
-			return agyPrivateIdentifier.MatchString(text) ||
+			return strings.Contains(text, "denied_actions") || strings.Contains(text, "permission check failed") ||
+				strings.Contains(text, "auto-denied") || strings.Contains(text, "denied permission") ||
+				strings.Contains(text, "permission denied") || agyPermissionHint.MatchString(text) ||
+				agyPrivateIdentifier.MatchString(text) ||
 				home != "" && home != "/" && strings.Contains(text, home) ||
 				req.Worktree != "" && req.Worktree != "/" && strings.Contains(text, req.Worktree)
 		}
 		stdout.observeLine = func(line []byte) {
-			const maxDenials = 32
-			if len(denials) >= maxDenials || !bytes.Contains(line, []byte("run_command")) {
-				return
-			}
-			eachJSON(line, func(event map[string]any) {
-				command, ok := agyDeniedCommand(event, true)
-				if !ok {
-					return
-				}
-				entry := agyDenialEntry(marshal.DisplayDeniedCommand(command, req.WorkerTestCommand))
-				if !slices.Contains(denials, entry) {
-					denials = append(denials, entry)
-				}
-			})
+			eachJSON(line, denials.agyEvent)
 		}
 	}
 	stderr := &capBuffer{limit: maxOutput}
@@ -411,17 +401,17 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		switch n.Provider {
 		case "claude":
 			stream := stdoutText
+			if record, inHead, ok := stdout.terminal(); ok && !inHead {
+				stream += "\n" + string(record)
+			}
 			if manual {
 				stream = worktreeRelative(req, stream)
 			}
 			h.denials = claudePermissionDenials([]byte(stream), manual, req.WorkerTestCommand)
 		case "agy":
-			if manualAgy {
-				stdout.flushLine()
-				h.denials = denials
-			} else {
-				h.denials = agyPermissionDenials([]byte(stdoutText), false)
-			}
+			stdout.flushLine()
+			denials.agyHints(rawStderrText)
+			h.denials = denials
 		}
 		if req.Task.PlanTaskID != "" {
 			if reply := stdout.finalReply(n.Provider); reply != "" {
@@ -432,8 +422,12 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			}
 		}
 		output := bound(observedStdout) + stderrText
-		if manualAgy {
+		if manualAgy || n.Provider == "agy" && len(h.denials) > 0 {
 			output = bound(agyDiagnosticOutput(observedStdout, privateDiagnostic)) + agyDiagnosticOutput(stderrText, privateDiagnostic)
+		} else if n.Provider == "claude" && len(h.denials) > 0 {
+			output = bound(agyDiagnosticOutput(observedStdout, func(line string) bool {
+				return strings.Contains(line, "permission_denials")
+			})) + redaction.Private(stderrText)
 		}
 		if streamErr != nil {
 			output = streamErr.Error()
@@ -804,47 +798,6 @@ func parseClaude(stream []byte) []marshal.CommandRecord {
 	return out
 }
 
-// claudePermissionDenials reads the tool calls Claude Code's result reports
-// as denied: "Bash: go test ./..." for a shell command, the tool name
-// otherwise. A worker that could not run a command says so here even when
-// its final reply does not.
-func claudePermissionDenials(stream []byte, manual bool, workerTest string) []string {
-	var out []string
-	eachJSON(stream, func(event map[string]any) {
-		if event["type"] != "result" {
-			return
-		}
-		denials, _ := event["permission_denials"].([]any)
-		for _, d := range denials {
-			denial, _ := d.(map[string]any)
-			name, _ := denial["tool_name"].(string)
-			if name == "" {
-				continue
-			}
-			entry := name
-			input, _ := denial["tool_input"].(map[string]any)
-			for _, key := range []string{"command", "file_path", "path", "url"} {
-				if v, ok := input[key].(string); ok && strings.TrimSpace(v) != "" {
-					v = strings.Join(strings.Fields(v), " ")
-					if manual {
-						// Shown in full, with private values masked.
-						v = redaction.Private(v)
-					}
-					entry += ": " + v
-					break
-				}
-			}
-			if len(entry) > 300 && !manual {
-				entry = strings.ToValidUTF8(entry[:300], "") + "…"
-			}
-			if !slices.Contains(out, entry) {
-				out = append(out, redaction.RedactAll(entry))
-			}
-		}
-	})
-	return out
-}
-
 var agyPrivateIdentifier = regexp.MustCompile(`(?i)/Users/|/home/|/root/|~/|\$(?:HOME|\{HOME\})/|[[:alnum:]_.%+-]+@[[:alnum:].-]+`)
 
 // Permission records have their own sanitized hand-in field. Omit their
@@ -864,45 +817,6 @@ func agyDiagnosticOutput(output string, private func(string) bool) string {
 		}
 	}
 	return cleaned.String()
-}
-
-// agyPermissionDenials reads the commands the Antigravity CLI refused in
-// headless mode: a run_command step that ended in a permission error.
-func agyPermissionDenials(stream []byte, manual bool) []string {
-	var out []string
-	eachJSON(stream, func(event map[string]any) {
-		if command, ok := agyDeniedCommand(event, manual); ok {
-			entry := agyDenialEntry(command)
-			if !slices.Contains(out, entry) {
-				out = append(out, entry)
-			}
-		}
-	})
-	return out
-}
-
-func agyDeniedCommand(event map[string]any, manual bool) (string, bool) {
-	step, _ := event["step_update"].(map[string]any)
-	if step["state"] != "ERROR" || step["tool_name"] != "run_command" {
-		return "", false
-	}
-	info, _ := step["tool_info"].(map[string]any)
-	failure, _ := info["error"].(map[string]any)
-	message, _ := failure["message"].(string)
-	if !strings.Contains(message, "denied permission") && !(manual && strings.Contains(message, "auto-denied")) {
-		return "", false
-	}
-	params, _ := info["parameters"].(map[string]any)
-	command, _ := params["CommandLine"].(string)
-	return command, true
-}
-
-func agyDenialEntry(command string) string {
-	entry := "Bash: " + strings.Join(strings.Fields(command), " ")
-	if len(entry) > 300 {
-		entry = strings.ToValidUTF8(entry[:300], "") + "…"
-	}
-	return redaction.RedactAll(entry)
 }
 
 // parseAgy reads tool steps from the Antigravity CLI's stream-json

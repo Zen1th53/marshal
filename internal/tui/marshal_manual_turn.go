@@ -66,7 +66,7 @@ func (w *Workspace) noteManualRefusal(runID, task string, started bool, err erro
 		}
 	}
 	if failed {
-		reason = w.redactedLabel(redaction.Private(firstLine(failureReason)))
+		reason = w.redactedLabel(redaction.Private(buildFailureText(failureReason)))
 	}
 	w.manualRefused.Store(&manualRefusal{
 		runID: runID, task: task, reason: reason, check: check, started: started,
@@ -721,6 +721,19 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 	if in.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		return nil
 	}
+	wait := manualTaskWaitReason(in, t, deps, state)
+	if wait != nil {
+		for _, task := range in.run.Tasks {
+			note := task.HandInNote
+			if task.PlanTaskID == t.ID && (strings.Contains(note, " was not allowed to ") || strings.Contains(note, "could not run this compound command")) && !strings.Contains(wait.Label, note) {
+				wait.Label = note + "; " + wait.Label
+			}
+		}
+	}
+	return wait
+}
+
+func manualTaskWaitReason(in flowIn, t boardmodel.TaskRow, deps []string, state map[string]boardmodel.TaskState) *vm.Waiting {
 	if turn := in.manualTurn; turn != nil && turn.task == t.ID {
 		inspect := "/marshal " + turn.step + " " + t.ID
 		if turn.broken != "" || turn.checkFailed != "" {
@@ -779,7 +792,9 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 		return nil
 	}
 	label := (&manualTurn{task: t.ID, step: step}).waiting()
-	if note := manualHandInNote(in.run, t.ID); note != "" && step != "build" {
+	if note := manualHandInNote(in.run, t.ID); strings.Contains(note, t.ID+" build failed: ") {
+		label = note
+	} else if note != "" && step != "build" {
 		// A hand-in the worker could not test, or with nothing in it, is
 		// not shown as plainly built.
 		label = "handed in, but " + note + "; " + label
@@ -810,6 +825,13 @@ func manualOwnerCheckPassed(run marshal.Run, task string) string {
 		}
 	}
 	return ""
+}
+
+func buildFailureText(reason string) string {
+	if strings.Contains(reason, " was not allowed to ") {
+		return reason
+	}
+	return firstLine(reason)
 }
 
 // manualHandInNote is what the task's latest hand-in lacks, from the run.
