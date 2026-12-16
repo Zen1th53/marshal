@@ -4,6 +4,16 @@ This guide addresses common questions, error messages, and operational situation
 
 ---
 
+## A worker was not allowed to …
+
+When a worker stops without changes, open the task details to see what its provider refused. Check the folder or command before copying a suggested setting. It applies to the project’s workers.
+
+* **A file outside the project** — “agy was not allowed to read ~/work/acme-specs/rules.txt (read_file), so it stopped without changes.” If the folder is safe to share, run `/marshal settings worker-read-dirs ~/work/acme-specs`, then `/marshal build order-12`. For a protected folder, copy only the relevant non-sensitive text into the order.
+* **A command** — “Claude was not allowed to run php bin/check (Bash), so it stopped without changes.” If the project already allows node, the complete setting is `/marshal settings worker-allow-commands node, php`. Keep the existing entries and rebuild the order. In the governed edition, Marshal runs the checks at hand-in and workers cannot run commands.
+* **A tool Marshal cannot allow** — “Claude was not allowed to fetch https://example.org/spec (WebFetch).” Review the provider’s permissions or put the relevant text into the order. For a denied write, keep the change inside the worker’s checkout.
+
+If the worker handed in changes, the note identifies any check it was denied. Marshal’s own check result determines whether the check passed.
+
 ## 1. Uninitialized Project Message
 
 ### The Error

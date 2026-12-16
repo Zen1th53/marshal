@@ -49,6 +49,8 @@ In the default edition the owner can extend a project's permissions on either Bo
 
 Separate command prefixes and folders with commas. Use absolute paths or `~/` for existing folders. Marshal checks them again at launch and refuses the filesystem root, home itself, SSH and provider state, Marshal state and their enclosing folders. Folder grants are read only. Command grants can run project code, so grant only programs you trust. Specific runners such as `node --test`, `npx vitest` and `php vendor/bin/phpunit` already work without granting a whole interpreter.
 
+If a provider refuses a tool, see [A worker was not allowed to …](troubleshooting.md#a-worker-was-not-allowed-to-) for how to interpret the message and retry the order.
+
 For a compound owner check such as `cd tools && node check.mjs && node --version`, follow the single `sh` invocation in the worker brief. Marshal writes a separate script in each worktree's Git directory and authorizes that exact invocation. If the script path contains spaces or shell metacharacters, or creation fails, the brief leaves the check to Marshal at hand-in. Marshal still verifies the recorded result independently.
 
 **Claude Code** receives the additional command prefixes and folder Read rules with explicit Edit and Write denials. Claude loads its user configuration. Marshal also merges allows and denies from the main checkout's `.claude/settings.json` and `.claude/settings.local.json` so ignored local rules can follow a task into its worktree.

@@ -26,6 +26,12 @@ func TestUnchangedResultDependsOnTaskType(t *testing.T) {
 		if met, _, _ := CriteriaMet(task, h); met != 0 {
 			t.Fatal("failed inspection counted as proof")
 		}
+		results := h.CheckResults
+		h.CheckResults = nil
+		if err := ValidateHandIn(task, h); err == nil {
+			t.Fatal("unchanged inspection without proof accepted")
+		}
+		h.CheckResults = results
 		h.CheckResults[0].Passed = true
 	}
 }

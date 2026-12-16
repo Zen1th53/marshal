@@ -26,6 +26,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/usage"
 	"github.com/Zen1th53/marshal/internal/verification"
@@ -1149,7 +1150,11 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 	}
 	validationErr := validateHandIn(*t, handin)
 	var unchangedReason string
-	if errors.Is(validationErr, marshal.ErrUnchangedChangeTask) {
+	denialReason := s.denialReason(ctx, t.PlanTaskID, handin, run.Settings)
+	if denialReason != "" {
+		unchangedReason = denialReason
+		validationErr = errors.New(denialReason)
+	} else if errors.Is(validationErr, marshal.ErrUnchangedChangeTask) {
 		unchangedReason = unchangedBuildFailureReason(handin)
 		validationErr = errors.New(unchangedReason)
 	}
@@ -1251,11 +1256,20 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		t.HandInChecksOmitted = false
 		clearHandInRecordingPause(&run, dispatch.TaskID)
 	}
-	t.HandInNote = marshal.HandInNote(*t, handin)
-	if affecting := marshal.AffectingDenials(*t, handin); len(affecting) > 0 && s.RecordActivity != nil {
-		// Said at once, where the owner reads, not only in the transcript.
-		s.RecordActivity(t.PlanTaskID + ": The worker could not run a task check because permission was denied.")
+	t.HandInNote = marshal.HandInNoteWithScripts(*t, handin, dispatch.Handle.Request().CheckScripts)
+	if denialReason != "" {
+		t.HandInNote = t.PlanTaskID + " build failed: " + denialReason
+		if len(handin.PermissionDenials) > 3 {
+			t.HandInNote += "\n" + redaction.Private(strings.Join(handin.PermissionDenials[3:], "\n"))
+		}
+	} else if s.RecordActivity != nil {
+		for _, check := range t.Checks {
+			if marshal.DeniedCheck(handin.PermissionDenials, check.Command) != "" && handin.RanCheck(check.Command) {
+				s.RecordActivity(t.PlanTaskID + ": the worker was not allowed to run its check (" + redaction.Private(check.Command) + "); Marshal ran it at hand-in.")
+			}
+		}
 	}
+	handInNote := t.HandInNote
 	if partialFailure != nil {
 		if err := pinPriorResult(ctx, s.Repository, runID, t.PlanTaskID, handin.ResultCommit); err != nil {
 			return handin, errors.Join(partialFailure, err)
@@ -1268,7 +1282,9 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		op.Event.Type = events.EventTypeMarshalTaskReturned
 		setReviewReturn(op.Event.Data, dispatch.TaskID, attempt, "Marshal", []string{partialFailure.Error()}, false)
 		op.Event.Data["counted"] = false
-		if standaloneManualRun(run) {
+		if denialReason != "" {
+			op.Event.Data[ManualBuildFailureKey] = denialReason
+		} else if standaloneManualRun(run) {
 			op.Event.Data[ManualBuildFailureKey] = manualBuildFailureReason(handin, partialFailure.Error())
 		}
 	} else if validationErr == nil {
@@ -1355,7 +1371,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 			return handin, err
 		}
 		run.Tasks[i].ResultCommit = handin.ResultCommit
-		run.Tasks[i].HandInNote = marshal.HandInNote(run.Tasks[i], handin)
+		run.Tasks[i].HandInNote = handInNote
 		if run.State != marshal.AwaitingUser {
 			reviewUnlessPaused(&run)
 		}
@@ -1364,7 +1380,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		}
 		reasons := []string{validationErr.Error()}
 		var data map[string]any
-		if standaloneManualRun(run) {
+		if standaloneManualRun(run) || denialReason != "" {
 			reason := unchangedReason
 			if reason == "" {
 				fallback, _, _ := strings.Cut(reasons[0], "; ")

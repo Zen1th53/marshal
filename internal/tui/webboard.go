@@ -289,12 +289,22 @@ func (w *Workspace) webBoard() *webBoardState {
 	return s.(*webBoardState)
 }
 
+// The drawer reads Note while the terminal shows the waiting label.
+func webHandInNotes(tasks []vm.Task) {
+	for i, row := range tasks {
+		if row.Waiting != nil && (strings.Contains(row.Waiting.Label, " was not allowed to ") || strings.Contains(row.Waiting.Label, "could not run this compound command")) {
+			tasks[i].Note = row.Waiting.Label
+		}
+	}
+}
+
 // webBoardFrame is one frame for the browser: the frame the terminal Board
 // paints (paintV2), with its screen chosen the same way. It calls no paint
 // function, so it moves no selection, hit region or shown card. It runs on
 // the server's goroutines, never with w.mu held.
 func (w *Workspace) webBoardFrame() vm.Board {
 	b := w.boardV2()
+	webHandInNotes(b.Tasks)
 	b.Inbox.Open = make([]string, len(b.Inbox.Refs))
 	for i, ref := range b.Inbox.Refs {
 		b.Inbox.Open[i] = webInboxID(ref)

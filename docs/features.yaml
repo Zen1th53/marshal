@@ -3218,10 +3218,16 @@ features:
     name: Owner-directed run stages and ordered chat merge across providers and compatible saved Manual runs
     editions: [default, governed]
     sources:
+      - internal/app/marshal_denials.go
+      - internal/marshal/driver/denials.go
+      - internal/marshal/driver/native.go
+      - internal/marshal/handin_note.go
       - internal/app/marshal_manual_run.go
       - internal/app/marshal_lifecycle.go
       - internal/app/marshal_manual_merge.go
       - internal/tui/marshal_manual_turn.go
+      - internal/tui/chat_result_line.go
+      - internal/tui/webboard.go
       - internal/tui/board_home.go
       - internal/tui/marshal_manual.go
       - internal/tui/webboard_manual.go
@@ -3233,9 +3239,13 @@ features:
       - internal/tui/native_chat.go
       - internal/tui/proposal_order_extreme.go
     tests:
+      - internal/app.TestDeniedBuildReason
+      - internal/marshal/driver.TestAgyDeniedTools
+      - internal/marshal.TestDeniedCheckNote
       - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
       - internal/tui.TestManualWebTaskActionsFollowActivePlan
     docs:
+      - docs/troubleshooting.md#a-worker-was-not-allowed-to-
       - docs/how-it-works.md#manual-planning
       - docs/how-it-works.md#merging-a-checked-hand-in
       - docs/board-and-keys.md#manual-planning-controls

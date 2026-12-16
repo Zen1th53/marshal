@@ -1835,7 +1835,7 @@ func flowActivity(in flowIn) []vm.Event {
 			evs = append(evs, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "refused", Tone: vm.ToneWarn, Text: line})
 			continue
 		}
-		if line := reviewReturns[l.Seq]; line != "" {
+		if line := reviewReturns[l.Seq]; line != "" && !strings.Contains(buildFailures[l.Seq], " was not allowed to ") {
 			evs = append(evs, vm.Event{At: l.At, Kind: app.TaskNoticeReviewReturned, Tone: vm.ToneWarn, Text: line})
 			continue
 		}
@@ -1843,7 +1843,7 @@ func flowActivity(in flowIn) []vm.Event {
 			continue
 		}
 		if reason := buildFailures[l.Seq]; reason != "" {
-			evs = append(evs, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "error", Tone: vm.ToneBad, Text: l.TaskID + " build failed: " + firstLine(reason)})
+			evs = append(evs, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "error", Tone: vm.ToneBad, Text: l.TaskID + " build failed: " + buildFailureText(reason)})
 			continue
 		}
 		if l.Type == events.EventTypeMarshalTaskMerged && unchanged[l.Seq] {

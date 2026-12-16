@@ -1,0 +1,2 @@
+{"event":"step_update","step_update":{"state":"ERROR","step_type":"tool","tool_name":"read_file","tool_info":{"parameters":{"AbsolutePath":"~/work/acme-specs/rules.txt"},"error":{"type":"TOOL_ERROR","message":"permission check failed for read_file \"~/work/acme-specs/rules.txt\""}}}}
+{"event":"step_update","step_update":{"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"parameters":{"CommandLine":"php bin/check"},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed: user denied permission to run command"}}}}
