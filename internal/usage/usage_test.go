@@ -6,6 +6,11 @@ import (
 	"time"
 )
 
+// A reset restores the displayed allowance and retains the previous deadline.
+func resetWindow(w Window, at time.Time) bool {
+	return w.Known() && w.LeftPercent == 100 && w.ResetsAt.Equal(at)
+}
+
 func TestReadersAndNotExposed(t *testing.T) {
 	dir := t.TempDir()
 	place(t, dir, "2026/11/08", "rollout-a.jsonl", fixture(t, "fresh.jsonl"), now.Add(-time.Minute))
@@ -87,8 +92,8 @@ func TestQuotaPreservesFractionalRoom(t *testing.T) {
 		t.Fatal("0.9% still leaves room in the family")
 	}
 	q.Windows[1].ResetsAt = now
-	if FamilyRoomAfter(q, "gemini-4-neon-high", now.Add(-time.Minute), now) {
-		t.Fatal("a reset window cannot establish room in the family")
+	if !q.WindowNotStarted(q.Windows[1], now) || !q.Windows[1].ResetPassed(now) {
+		t.Fatal("the previous period is not evidence of usage in the new window")
 	}
 	if got := q.String(); got != "agy Gemini 5h 1% Gemini wk 0.9% left" {
 		t.Fatalf("String = %q", got)
@@ -108,7 +113,7 @@ func TestBindingAtSkipsWindowsThatHaveReset(t *testing.T) {
 		t.Fatalf("ModelBindingAt = %+v %v, want the weekly window", win, ok)
 	}
 	q.Windows[1].ResetsAt = now
-	if win, ok := q.BindingAt(now); ok {
-		t.Fatalf("BindingAt = %+v, want none: every window reset", win)
+	if win, ok := q.BindingAt(now); !ok || win.Label != "5h" || !resetWindow(win, now.Add(-time.Minute)) {
+		t.Fatalf("BindingAt = %+v, want the earlier reset at 100%%", win)
 	}
 }

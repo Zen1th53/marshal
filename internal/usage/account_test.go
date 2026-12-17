@@ -249,7 +249,7 @@ func TestCodexPlanPrecedence(t *testing.T) {
 		writeCodexAuth(t, home, "dev@example.com", "plus", "2026-11-26T00:00:00Z", time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC))
 		placeRollout(t, home, day(5), rolloutLine(day(5), 10, day(5).Add(time.Hour), "free"))
 		q := ReadCodexLimits(at, home)
-		if q.Plan != "Free" || !q.PlanAsOf.Equal(day(5)) || q.Known {
+		if q.Plan != "Free" || !q.PlanAsOf.Equal(day(5)) || !q.Known || len(q.Windows) != 1 || !resetWindow(q.Windows[0], day(5).Add(time.Hour)) {
 			t.Fatalf("quota = %+v", q)
 		}
 	})
@@ -332,7 +332,7 @@ func TestCodexRolloutPlanSurvivesStale(t *testing.T) {
 	at := now.Add(-48 * time.Hour)
 	place(t, dir, at.Format("2006/01/02"), "rollout-old.jsonl", []byte(rolloutLine(at, 10, at.Add(time.Hour), "free")), at)
 	q := readCodex(now, dir)
-	if q.Reason != ReasonStale || q.Known || q.Plan != "free" || !q.PlanAsOf.Equal(at.Truncate(time.Second)) {
+	if q.Reason != "" || !q.Known || !q.Stale || len(q.Windows) != 1 || !resetWindow(q.Windows[0], at.Add(time.Hour)) || q.Plan != "free" || !q.PlanAsOf.Equal(at.Truncate(time.Second)) {
 		t.Fatalf("quota = %+v", q)
 	}
 }
