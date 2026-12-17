@@ -218,11 +218,10 @@ func TestAgyMarshalChatRunsGeminiNeon(t *testing.T) {
 	}
 }
 
-// TestAgyDefaultModelChatRefusedWhenEveryFamilySpent: with no Neon model the
-// agy Marshal chat would run agy's own default model, whose family Marshal
-// does not know. A current reading with every family spent covers that
-// family too, so the chat does not start and says why; a reading with room
-// in some family, or a stale one, lets it start with the Activity note.
+// TestAgyDefaultModelChatRefusedWhenEveryFamilySpent: a current reading with
+// every agy model family spent covers whatever model the agy Marshal chat
+// would run, so the chat does not start and says why; a reading with room
+// in some family, or a stale one, lets it start on its pinned model.
 func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
 	old := agyListModels
 	agyListModels = func(context.Context) ([]antigravity.Model, error) {
@@ -253,11 +252,14 @@ func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
 		w = &Workspace{workDir: t.TempDir()}
 		stubRoleModels(t, w, "agy")
 		w.storeUsage([]usage.Quota{q})
-		if _, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err != nil {
+		// Since v0.9.13 the chat runs the checked catalogue's strong agy
+		// model, never agy's own default.
+		args, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil)
+		if err != nil {
 			t.Fatalf("%s: refused: %v", name, err)
 		}
-		if !strings.Contains(dvOutput(w), "own default model") {
-			t.Fatalf("%s: activity = %q", name, dvOutput(w))
+		if !slices.Contains(args, "--model") {
+			t.Fatalf("%s: args = %q, want a pinned model", name, args)
 		}
 	}
 }
