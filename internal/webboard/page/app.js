@@ -234,6 +234,7 @@
   function webHint(text) {
     return String(text || "")
       .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "Marshal chooses the planner once a provider is signed in.")
+      .replace(/`?(\/provider use) <name>`?/gi, "$1 and a provider name")
       .replace(/\bMARSHAL cannot check it from here: type \/provider check (\S+?)[,.]? then retry the task\./gi, "MARSHAL could not check it. Retry the task and it is checked again.");
   }
 
@@ -3510,7 +3511,8 @@
         if (prule && m === prule.defaultAlias) m = "default";
         var bad = "";
         if (!m || !e) bad = "Choose a model and an effort together; type default for the usual one.";
-        else if (!pname.test(m) || !pname.test(e)) bad = "Each is one name without spaces.";
+        // A model with the catalogue's rule is checked by that rule alone below.
+        else if (!ppattern && !pname.test(m) || !pname.test(e)) bad = "Each is one name without spaces.";
         else if (row.key === "marshal-choice" && (m.toLowerCase() === "none" || e === "none")) bad = "Type default, not none, to return to the usual choice.";
         else if (ppattern && m.toLowerCase() !== "default" && !ppattern.test(m)) bad = prule.message;
         if (bad) {
