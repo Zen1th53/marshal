@@ -92,6 +92,13 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 				t.Fatalf("capture control pane: %v", err)
 			}
 			selected, _, _ := strings.Cut(active, " ")
+			// These fake CLIs cannot start a Marshal chat, so F11 may answer
+			// with why in a box over the Board; the owner closes it with Esc.
+			// That box is not one of the overlays under test.
+			if strings.Contains(out, "─ ANSWER ") && strings.Contains(out, "could not start") {
+				_, _ = tmux.RunCommand(ctx, "send-keys", "-t", pane, "Escape")
+				return false, "client=" + active + "\n" + out
+			}
 			// The header can survive a redraw of an overlay. Require the
 			// Board rows and both overlay titles to agree in one capture.
 			return selected == pane && boardFrame(out) &&
