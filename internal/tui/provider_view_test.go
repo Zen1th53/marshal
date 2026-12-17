@@ -326,7 +326,9 @@ func TestProviderRefreshOnlyWhileOpen(t *testing.T) {
 	if n, _ := f.calls(); n != 0 {
 		t.Fatalf("closed view read %d times", n)
 	}
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '4'})
+	// Since v0.9.2 Home has five keys; the views open from the Ctrl+K
+	// actions (a bare 4 on Home is a stray key).
+	w.runBoardAction(t.Context(), "view.providers")
 	memWaitFor(t, "a read on open", func() bool { n, _ := f.calls(); return n >= 1 })
 	memWaitFor(t, "a periodic read", func() bool { n, _ := f.calls(); return n >= 3 })
 	w.handleBoardKey(KeyEvent{Type: KeyEsc})
@@ -339,7 +341,7 @@ func TestProviderRefreshOnlyWhileOpen(t *testing.T) {
 
 	// Painting does not read: frames come from the last snapshot.
 	providerRefreshEvery = time.Hour
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '4'})
+	w.runBoardAction(t.Context(), "view.providers")
 	memWaitFor(t, "a read on reopen", func() bool { m, _ := f.calls(); return m == n+1 })
 	th := NewTheme(ThemeNoColor, true, true)
 	for range 5 {
@@ -417,7 +419,9 @@ func TestProviderRouteAroundKey(t *testing.T) {
 	if r := f.routed(); r[0] != "T-023 claude" {
 		t.Fatalf("route %v", r)
 	}
-	memWaitFor(t, "the route answer", func() bool { return answer() == "Routed T-023 from codex to claude; /marshal resume to continue." })
+	memWaitFor(t, "the route answer", func() bool {
+		return answer() == "Routed T-023 from codex to claude; choose Ctrl+K Continue or use the Web Continue button."
+	})
 }
 
 // The route key goes through the /marshal reassign command path.

@@ -81,6 +81,10 @@ func (s *PlanService) applyModelPlanInputs(ctx context.Context, built *plan.Exec
 		}
 		profile, installed, err := s.runtime.currentHarnessProfileForModel(ctx, provider, req.taskModels[task.ID], false)
 		if err != nil {
+			if installed != "" {
+				// Name the retry, as every other self-verify refusal does.
+				err = selfVerifyFailed(provider, installed, req.taskModels[task.ID], err)
+			}
 			return fmt.Errorf("%w: %v", model.ErrInvalid, err)
 		}
 		if selected := req.taskModels[task.ID]; selected != "" {

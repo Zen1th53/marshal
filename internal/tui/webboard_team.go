@@ -397,7 +397,7 @@ func (w *Workspace) webTeamEffect(ctx context.Context, i store.WebIntent, p webb
 		if len(failed) > 0 {
 			return refused("Route around " + i.Key + " failed for " + RedactContent(strings.Join(failed, "; "), nil)), ""
 		}
-		return webboard.Result{Status: "done", Text: fmt.Sprintf("Routed %s from %s to %s; continue to continue.", strings.Join(moved, ", "), i.Key, to)}, "provider-route"
+		return webboard.Result{Status: "done", Text: fmt.Sprintf("Routed %s from %s to %s; choose Ctrl+K Continue or use the Web Continue button.", strings.Join(moved, ", "), i.Key, to)}, "provider-route"
 	case "team/provider.signin.start":
 		answer, started, _ := w.startAgySignIn(ctx)
 		if !started {

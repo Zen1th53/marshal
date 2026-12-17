@@ -144,9 +144,18 @@ func TestMarshalModelSwitchPersistsAndRestarts(t *testing.T) {
 			cleanupTmuxWorkspace(t, reattached)
 			fixtureTmuxNamespace(t, root)
 			readyLaunch(reattached)
+			if err := os.WriteFile(logFile, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
 			reattached.InitTmux(root)
-			if a := reattached.tmuxActiveWins["marshal-chat"]; a == nil || a.provider != "claude" {
+			reattached.tmuxMu.Lock()
+			a := copyAgentLocked(reattached.tmuxActiveWins["marshal-chat"])
+			reattached.tmuxMu.Unlock()
+			if a == nil || a.provider != "claude" {
 				t.Fatal("reattach lost provider")
+			}
+			if data, _ := os.ReadFile(logFile); a.paneID != chat.paneID || strings.Contains(string(data), "new-window") {
+				t.Fatalf("reattach launched instead of adopting pane %s (got %s):\n%s", chat.paneID, a.paneID, data)
 			}
 			// A new workspace with no surviving chat uses the persisted choice.
 			fresh := NewWorkspace(nil, "project", "test-session")

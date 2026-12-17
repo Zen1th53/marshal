@@ -147,9 +147,13 @@ func TestUnknownProviderLimitsExplainWhy(t *testing.T) {
 			t.Errorf("Providers view missing %q:\n%s", want, text)
 		}
 	}
+	// A provider whose first limit read is still pending says so. OpenCode
+	// reports no limits Marshal can read, so since v0.9.0 ("OpenCode shows
+	// one consistent statement") it says the same before and after a read.
 	visual.vitals.quotas = []usage.Quota{claude}
-	line, _ = visual.vitalsLine(100)
-	if !strings.Contains(StripANSI(line), "opencode checking…") {
+	visual.vitals.installed["codex"] = true
+	line, _ = visual.vitalsLine(160)
+	if s := StripANSI(line); !strings.Contains(s, "codex checking…") || !strings.Contains(s, "limits not reported") {
 		t.Errorf("pending initial read: %s", line)
 	}
 }
