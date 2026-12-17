@@ -723,8 +723,12 @@ func (r *Runtime) workerOutOfLimitFor(provider, model string, now time.Time) boo
 		used, _ = flexibleWorkerModel(context.Background(), r.store, provider, "", now)
 	}
 	if r != nil && providerHealthKey(provider) == "agy" {
+		// A model the plan names binds, as a task's own selector does at
+		// dispatch (agyWorkerDispatch): its spent group is out of limit and
+		// is never judged on another group's room. Only the provider's own
+		// choice may fall back to a verified model of another group.
 		candidates := []string{}
-		if r.store != nil {
+		if model == "" && r.store != nil {
 			candidates = verifiedAgyModels(context.Background(), r.store, now)
 		}
 		chosen, ok := r.agyQuotaModel(used, candidates, now)
