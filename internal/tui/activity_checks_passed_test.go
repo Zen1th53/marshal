@@ -29,9 +29,9 @@ func TestActivityAcceptedSaysChecksPassedOnlyWhenTheyDid(t *testing.T) {
 		accepted(5, map[string]any{"cross_review_policy": "required"}),
 	}
 	want := map[string]string{
-		"T01": "T01 accepted · checks passed",
-		"T02": "T02 accepted · its check failed",
-		"T03": "T03 accepted · its check did not run",
+		"T01": "T01 accepted · your check passed",
+		"T02": "T02 accepted · check failed",
+		"T03": "T03 accepted · check not run",
 		"T04": "T04 accepted",
 		"T05": "T05 accepted",
 	}
@@ -46,8 +46,8 @@ func TestActivityAcceptedSaysChecksPassedOnlyWhenTheyDid(t *testing.T) {
 		}
 	}
 	for task, text := range got {
-		if strings.Contains(text, "checks passed") && task != "T01" {
-			t.Errorf("Activity says checks passed for %s, whose check did not pass: %q", task, text)
+		if strings.Contains(text, "your check passed") && task != "T01" {
+			t.Errorf("Activity says your check passed for %s, whose check did not pass: %q", task, text)
 		}
 	}
 }
@@ -58,9 +58,9 @@ func TestAcceptedChecksDetail(t *testing.T) {
 		data map[string]any
 		want string
 	}{
-		{map[string]any{app.AcceptedChecksKey: app.AcceptedChecksPassed, "review_omitted": true}, "checks passed"},
-		{map[string]any{app.AcceptedChecksKey: app.AcceptedChecksFailed}, "its check failed"},
-		{map[string]any{app.AcceptedChecksKey: app.AcceptedChecksNotRun}, "its check did not run"},
+		{map[string]any{app.AcceptedChecksKey: app.AcceptedChecksPassed, "review_omitted": true}, "your check passed"},
+		{map[string]any{app.AcceptedChecksKey: app.AcceptedChecksFailed}, "check failed"},
+		{map[string]any{app.AcceptedChecksKey: app.AcceptedChecksNotRun}, "check not run"},
 		{map[string]any{"review_omitted": false, "review_advised": true}, ""},
 		{map[string]any{"cross_review_policy": "required"}, ""},
 		{nil, ""},

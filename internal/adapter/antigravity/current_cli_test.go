@@ -27,17 +27,17 @@ func nativeRequest() adapter.Request {
 // hostWorkerEnvContract is the environment a host agy worker gets: in the
 // default edition the filtered host environment (never a planted
 // GITHUB_TOKEN or the tmux client variables, but the agy auth variable); in
-// the governed edition the runner's own, unchanged (an empty Env).
+// the governed edition the runner's own. Both add NoBytecode.
 func hostWorkerEnvContract(env []string) bool {
 	if !workerenv.HostFiltered {
-		return len(env) == 0
+		return slices.Equal(env, append(os.Environ(), workerenv.NoBytecode))
 	}
 	keys := map[string]bool{}
 	for _, e := range env {
 		k, _, _ := strings.Cut(e, "=")
 		keys[k] = true
 	}
-	return keys["PATH"] && keys["GEMINI_API_KEY"] && !keys["GITHUB_TOKEN"] && !keys["TMUX"]
+	return onlyAllowedEnv(env) && slices.Contains(env, workerenv.NoBytecode) && keys["PATH"] && keys["GEMINI_API_KEY"] && !keys["GITHUB_TOKEN"] && !keys["TMUX"]
 }
 
 // onlyAllowedEnv reports whether env holds only variables a host worker may
@@ -45,7 +45,7 @@ func hostWorkerEnvContract(env []string) bool {
 func onlyAllowedEnv(env []string) bool {
 	for _, e := range env {
 		k, _, _ := strings.Cut(e, "=")
-		if !workerenv.Allowed(k, nil) {
+		if e != workerenv.NoBytecode && !workerenv.Allowed(k, nil) {
 			return false
 		}
 	}

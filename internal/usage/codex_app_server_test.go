@@ -108,7 +108,7 @@ printf '%%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":10,"res
 	}
 	wins, known, _ := result.windows(now)
 	if !known || len(wins) != 2 || wins[0].Label != "primary" ||
-		wins[0].LeftPercent != 90 || wins[0].Duration != 0 || wins[1].Known() {
+		wins[0].LeftPercent != 90 || wins[0].Duration != 0 || !resetWindow(wins[1], now) {
 		t.Fatalf("legacy-only windows = %+v", wins)
 	}
 }

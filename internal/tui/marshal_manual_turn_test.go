@@ -78,25 +78,26 @@ func TestManualIdleRunNamesTheOwnersNextStep(t *testing.T) {
 	}
 
 	// The build was refused for want of a provider check: the Board names
-	// the reason and y runs the check.
+	// the reason in the refusal's own first sentence. Since v0.9.3
+	// ("Providers check themselves when used") Home offers no check step:
+	// MARSHAL checks a provider when a build first uses it.
 	w.noteManualRefusal("R-1", "order-1", false, &app.ProviderNotCheckedError{Provider: "codex"})
 	in, _ = manualIdleFlow(w, marshal.Queued)
 	from, _ = fromYou(in)
-	if from != "order-1 build did not start: codex is not checked yet" {
+	if from != "order-1 build did not start: codex has not been checked yet, so the work did not start" {
 		t.Fatalf("from you after the refusal = %q", from)
 	}
-	text, p = manualHomeText(in, homeIn{manual: in.manualTurn, mustCheck: "codex"})
-	if p.kind != "verify" || p.task != "codex" || !strings.Contains(text, "y check codex") {
-		t.Fatalf("y after the refusal = %+v:\n%s", p, text)
+	if text, p := manualHomeText(in, homeIn{manual: in.manualTurn}); p.kind == "verify" || strings.Contains(text, "y check codex") {
+		t.Fatalf("Home offers a provider check after the refusal = %+v:\n%s", p, text)
 	}
-	if tasks := flowTasks(in); !strings.Contains(tasks[0].Waiting.Label, "codex is not checked yet") {
+	if tasks := flowTasks(in); !strings.Contains(tasks[0].Waiting.Label, "codex has not been checked yet") {
 		t.Fatalf("task row after the refusal = %+v", tasks[0].Waiting)
 	}
-	// Once checked, the build can start: the refusal no longer shows.
-	w.providerChecked("codex")
+	// Once the build starts, the refusal no longer shows.
+	w.clearManualRefusal("R-1", "order-1")
 	in, _ = manualIdleFlow(w, marshal.Queued)
 	if from, _ := fromYou(in); from != "order-1 is ready to build" {
-		t.Fatalf("from you after the check = %q", from)
+		t.Fatalf("from you after the build started = %q", from)
 	}
 
 	// An architecture review waiting in the browser does not hide the
@@ -241,8 +242,8 @@ func TestReleaseWorkerStopStaysOnTask(t *testing.T) {
 	err := errors.New("the worker stopped without changes to order-1. The worker said: missing slugify\n" + strings.Repeat("worker detail ", 40))
 	w.noteManualRefusal("R-1", "order-1", true, err)
 	w.recordCommandResult("/marshal build order-1", "", manualPlainError(err))
-	if got := w.boardAnswerText(); got != "" {
-		t.Errorf("worker stop opened an ANSWER: %q", got)
+	if got := w.boardAnswerText(); got != "The worker stopped without changes to order-1. The worker said: missing slugify" {
+		t.Errorf("worker stop answer: %q", got)
 	}
 	in, _ := manualIdleFlow(w, marshal.Returned)
 	if got := flowTasks(in)[0].Waiting; got == nil || !strings.Contains(got.Label, "missing slugify") {

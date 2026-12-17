@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,11 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 				if session != "" {
 					want = []string{"exec", "resume", "--json", "-c", `sandbox_mode="read-only"`, "--output-schema", schemaPath, session, "-"}
 				}
+				// The default edition attaches a runtime and pins the selected model.
+				if cli.runtime != nil {
+					want = slices.Insert(want, slices.Index(want, "--json"), "-m", "gpt-6.2-sol")
+				}
+
 				if got := strings.Split(strings.TrimSuffix(read("args"), "\x00"), "\x00"); !reflect.DeepEqual(got, want) {
 					t.Fatalf("args = %q, want %q", got, want)
 				}
@@ -183,6 +189,14 @@ printf '%s\n' '{"status":"SUCCESS","session_id":"session","conversation_id":"ses
 			if provider == "agy" {
 				wantSuffix = []string{"--mode", "plan", "--conversation", "existing"}
 			}
+			if cli.runtime != nil {
+				if provider == "agy" {
+					wantSuffix = slices.Insert(wantSuffix, 2, "--model", "gemini-4-neon-high")
+				} else {
+					wantSuffix = slices.Insert(wantSuffix, 1, "--model", "opus")
+				}
+			}
+
 			if len(args) != 6+len(wantSuffix) || args[0] != "-p" || !strings.Contains(args[1], "exact prompt") || args[2] != "--output-format" || args[3] != "json" || args[4] != "--json-schema" || args[5] != marshalDraftSchema {
 				t.Fatalf("provider contract changed: %q", args)
 			}

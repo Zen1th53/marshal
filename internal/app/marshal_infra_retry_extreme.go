@@ -155,6 +155,9 @@ func (s *MarshalService) returnInfraFailure(ctx context.Context, runID string, r
 		t.EscalationReason = machine
 		t.EscalationCode = escalationCode(marshal.CodeInfraRetry, t.EscalationReason)
 		pause := safetyPause(marshal.CodeRetriesUsed, t.PlanTaskID, machine, marshal.Dispatching)
+		if infraKindCoolsProvider(kind) {
+			pause.Reason = pause.ProviderRetryReason()
+		}
 		pause.Action = marshal.PauseRetryTask
 		pauseMarshal(&run, pause)
 		data["reason"], data["summary"] = machine, pause.Reason

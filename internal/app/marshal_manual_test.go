@@ -104,6 +104,7 @@ func TestManualPlanningStagesStopAtTheirBoundaries(t *testing.T) {
 	draft.Tasks[0].Mode = marshal.Native
 	spy := &manualPlanningSpy{draft: draft, MarshalModel: fixture.Model}
 	service := r.Marshal()
+	strongFixtureProviders(t, r, service, "worker")
 	service.Model = spy
 	service.ApprovalActor = func(context.Context, string, string) (string, error) { return "owner", nil }
 	service.RequireArchitectureAcceptance = func(context.Context) error { return errors.New("unrelated architecture is pending") }
@@ -367,7 +368,7 @@ func TestAutoPlanningAndApprovalStillAdvance(t *testing.T) {
 	if _, err := s.Approve(ctx, "auto"); err != nil {
 		t.Fatal(err)
 	}
-	run, err = s.Execute(ctx, "auto", MarshalTaskBrief, nil)
+	run, err = executeToDelivery(t, s, ctx, "auto", MarshalTaskBrief, nil)
 	if err != nil || run.State != marshal.Verifying || run.Tasks[0].State != marshal.Merged {
 		t.Fatalf("Auto did not advance to the delivery decision: %+v, %v", run, err)
 	}
@@ -376,7 +377,7 @@ func TestAutoPlanningAndApprovalStillAdvance(t *testing.T) {
 func TestManualBindApprovedPlanStopsBeforeBuild(t *testing.T) {
 	ctx := t.Context()
 	database := filepath.Join(t.TempDir(), "state.db")
-	s, p := marshalBoundBudgetFixture(t, marshal.Budget{}, database)
+	s, p := marshalBoundPlanFixture(t, marshal.DefaultSettings().ReworkLimit, database)
 	db, err := sql.Open("sqlite", database)
 	if err != nil {
 		t.Fatal(err)

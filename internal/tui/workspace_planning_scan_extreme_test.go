@@ -48,14 +48,21 @@ func TestWorkspacePlanningReadKeepsKeysResponsiveAndCancelsOnQuit(t *testing.T) 
 		// A Board repaint must also be able to take the live lease lock.
 		w.proposalMCP.mu.Lock()
 		w.proposalMCP.mu.Unlock()
-		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyF6})
-		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: 'q'})
+		// Since v0.9.4 the MCP failure is the Ctrl+K action fkey.mcp (F6
+		// left the Board), and q asks before a settled Enter leaves.
+		w.runBoardAction(t.Context(), "fkey.mcp")
+		w.handleTerminalKey(t.Context(), runeKey('q'))
+		if kind, _ := w.quitAsking(); kind == quitAskNone {
+			handled <- w.commandExitRequested()
+			return
+		}
+		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEnter, At: w.quitArm.at.Add(keySettle + confirmPause)})
 		handled <- w.commandExitRequested()
 	}()
 	select {
 	case exited := <-handled:
 		if !exited || !strings.Contains(w.state.LastOutput, mcpNoFailure) {
-			t.Fatalf("quit = %t, F6 output = %q", exited, w.state.LastOutput)
+			t.Fatalf("quit = %t, MCP action output = %q", exited, w.state.LastOutput)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Board input blocked on the planning read")

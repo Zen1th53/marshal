@@ -27,8 +27,13 @@ func TestPTYProviderNeutralCommandsFollowTheChosenProvider(t *testing.T) {
 
 	run("/mcp list")
 	s.mustSee("Several AI agents are installed")
-	if data, err := os.ReadFile(logPath); !os.IsNotExist(err) {
-		t.Fatalf("a provider ran before one was chosen: %q (%v)", data, err)
+	// The planner's own model check may run codex at launch (v0.9.13 strong
+	// models, v0.9.14 roles re-check their providers); the provider-neutral
+	// command itself must not have run any provider.
+	if data, err := os.ReadFile(logPath); err == nil && strings.Contains(string(data), "mcp\nlist") {
+		t.Fatalf("a provider ran /mcp list before one was chosen: %q", data)
+	} else if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
 	}
 
 	run("/provider use claude")

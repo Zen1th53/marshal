@@ -10,19 +10,23 @@ const paletteGoldenName = "palette-governed"
 // Board's keys, without the rows the Board already lists by their key, and
 // can quit.
 func TestGovernedPaletteKeepsRegistry(t *testing.T) {
-	rows := map[string]bool{}
+	rows := map[string]int{}
+	commands := map[string]int{}
 	for _, a := range append(boardPaletteActions(nil), paletteRegistryActions()...) {
-		rows[a.ID] = true
+		rows[a.ID]++
+		commands[a.Command]++
 	}
-	for _, id := range []string{"goal.pause", "claim.inspect", "provider.status", "team.list", "doctor.run"} {
-		if !rows[id] {
-			t.Errorf("the governed palette dropped %s", id)
+	for _, id := range []string{"workers.stop", "run.resume", "home.quit", "claim.inspect", "provider.status", "team.list", "doctor.run", "fkey.update"} {
+		if rows[id] != 1 {
+			t.Errorf("the governed palette needs exactly one %s", id)
 		}
 	}
-	if rows["update.check"] || !rows["fkey.update"] {
-		t.Error("the governed palette lists update twice or not at all; F10's Board row is the one row")
+	if rows["goal.pause"] != 0 {
+		t.Error("obsolete goal.pause is still offered")
 	}
-	if rows["app.doctor"] || !rows["app.quit"] {
-		t.Error("the governed palette lists the health check twice (doctor.run is its row) or cannot quit")
+	for _, command := range []string{"/update", "/doctor"} {
+		if commands[command] != 1 {
+			t.Errorf("governed palette has %d rows for %s, want one", commands[command], command)
+		}
 	}
 }

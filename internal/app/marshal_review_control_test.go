@@ -38,21 +38,27 @@ func reviewPrompt(t *testing.T, control marshal.Control) string {
 	return string(prompt)
 }
 
+// Since v0.9.14 ("A review returns work only against the task's own
+// criteria") the control level no longer changes the review rule: at either
+// level a reviewer may return work only for a failed criterion, a failed
+// check, a quoted confirmed requirement or an unsafe defect, and a departure
+// from the instructions is not a return reason by itself.
 func TestMarshalReviewPromptFollowsControlLevel(t *testing.T) {
-	strict := reviewPrompt(t, marshal.ControlStrict)
-	if !strings.Contains(strict, "return it for any departure from the instructions") || !strings.Contains(strict, "wrap the handler") {
-		t.Fatalf("strict review prompt: %s", strict)
-	}
-	free := reviewPrompt(t, marshal.ControlFree)
-	if !strings.Contains(free, "that choice is not a reason to return it") || strings.Contains(free, "departure from the instructions") {
-		t.Fatalf("free review prompt: %s", free)
+	for _, control := range []marshal.Control{marshal.ControlStrict, marshal.ControlFree} {
+		prompt := reviewPrompt(t, control)
+		if !strings.Contains(prompt, "Blockers are limited to a failed criterion") || !strings.Contains(prompt, "wrap the handler") {
+			t.Fatalf("%s review prompt: %s", control, prompt)
+		}
+		if strings.Contains(prompt, "departure from the instructions") {
+			t.Fatalf("%s review prompt still returns for a departure from the instructions: %s", control, prompt)
+		}
 	}
 }
 
 func TestMarshalReviewBriefNamesHandInAndAcceptanceBasis(t *testing.T) {
 	for _, control := range []marshal.Control{marshal.ControlFree, marshal.ControlStrict} {
 		prompt := reviewPrompt(t, control)
-		for _, want := range []string{"worker's own output is hand-in evidence", "not native history", "passing checks plus met acceptance criteria", "missing narrative", `\"result\":\"output written\"`, `"Passed":true`, "output exists"} {
+		for _, want := range []string{"worker's own output is hand-in evidence", "not native history", "HandIn.CheckResults from Marshal’s runtime check on this hand-in are the evidence of record", "missing pasted check output", `\"result\":\"output written\"`, `"Passed":true`, "output exists"} {
 			if !strings.Contains(prompt, want) {
 				t.Errorf("%s brief missing %q: %s", control, want, prompt)
 			}
@@ -62,7 +68,7 @@ func TestMarshalReviewBriefNamesHandInAndAcceptanceBasis(t *testing.T) {
 
 func TestArchitectureReviewerPromptIncludesSlice(t *testing.T) {
 	prompt := reviewPrompt(t, marshal.ControlFree)
-	for _, want := range []string{"ARCHITECTURE FOR THIS TASK", "api depends on store", "ArchitectureVerdict", "ArchitectureMismatches", "incomplete", "mismatch requires return", "file:part"} {
+	for _, want := range []string{"ARCHITECTURE FOR THIS TASK", "api depends on store", "ArchitectureVerdict", "ArchitectureMismatches", "explicitly set ArchitectureVerdict to conforms", "Apply the same blocker rule to architecture findings", "file:part"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("missing %q", want)
 		}

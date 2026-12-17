@@ -103,8 +103,11 @@ class BuildReleaseTests(unittest.TestCase):
             self.assertIn("Marshal v0.2.0", version)
             self.assertIn("commit: 0123456789abcdef", version)
             # Only a release build talks to the production Community Cloud.
-            # `telemetry status` only reads and creates a local identity; it
-            # sends nothing, so this never reaches the network.
+            # Telemetry is opt-in since 0.9.1, so the test opts in first.
+            # `telemetry enable` on a fresh home only records the choice (no
+            # opt-out is pending, nothing is registered) and `telemetry status`
+            # only reads it; neither sends anything, so this never reaches
+            # the network.
             with tempfile.TemporaryDirectory() as home:
                 env = {
                     key: value
@@ -112,6 +115,13 @@ class BuildReleaseTests(unittest.TestCase):
                     if key != "MARSHAL_CLOUD_ENDPOINT"
                 }
                 env.update(HOME=home, XDG_CONFIG_HOME=home)
+                subprocess.run(
+                    [str(executable), "telemetry", "enable"],
+                    check=True,
+                    capture_output=True,
+                    env=env,
+                    cwd=home,
+                )
                 status = subprocess.run(
                     [str(executable), "telemetry", "status"],
                     check=True,

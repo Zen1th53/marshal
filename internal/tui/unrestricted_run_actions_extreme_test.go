@@ -8,8 +8,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
-// Plan approval raised by an operator command and delivery confirmations raised
-// by the runtime apply under Marshal authority: no popup, evidence recorded.
+// Plan approval raised by an operator command applies under Marshal authority:
+// no popup, evidence recorded. A runtime delivery confirmation is the owner's
+// Deliver card (v0.9.1).
 // A foreign proposal for the same action still goes to the Marshal.
 func TestExtremeRunActionsApplyWithoutPopup(t *testing.T) {
 	w, rt := realControlWorkspace(t, "SESSION-extreme-run-actions", false)
@@ -18,7 +19,9 @@ func TestExtremeRunActionsApplyWithoutPopup(t *testing.T) {
 		automatic        bool
 	}{
 		{"approve", "", true},
-		{"deliver", "marshal-delivery-0001", true},
+		// v0.9.1 ("Delivery in Auto is one owner step"): the runtime's
+		// delivery confirmation is the owner's Deliver card, never automatic.
+		{"deliver", "marshal-delivery-0001", false},
 		{"approve", "worker-proposal", false},
 	} {
 		p := marshalProposal{action: tc.action, occurrence: tc.proposal}

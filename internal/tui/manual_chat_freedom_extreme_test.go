@@ -338,7 +338,10 @@ func TestManualRunCloseSendsNoChatNotice(t *testing.T) {
 		done.Tasks[i].State = "merged"
 	}
 	in := flowIn{hasRun: true, panel: cur, run: cur.run, manual: true, v: boardVisual{board: done}}
-	if work := flowWork(in); !strings.Contains(work, "no passing final check") {
+	// Since v0.8.5 the Now line no longer adds "no passing final check"
+	// (Manual's final check is optional; the delivery says "Delivered."):
+	// it must still never call the close checked or verified.
+	if work := flowWork(in); !strings.Contains(work, "delivered") || strings.Contains(work, "final check passed") || strings.Contains(work, "verified") {
 		t.Fatalf("Manual close without the final check reads %q on the Now line", work)
 	}
 	if from, ok := fromYou(in); from != manualVerifyDelivered || !ok {

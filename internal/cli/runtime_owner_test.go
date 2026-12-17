@@ -33,7 +33,7 @@ func TestControlCenterOpensWithLiveRuntimeOwner(t *testing.T) {
 	var stdout, errout bytes.Buffer
 	code := Execute(t.Context(), repo.Path(), []string{"tui"}, strings.NewReader("/quit\n"), &stdout, &errout)
 	out, stderr := stdout.String(), errout.String()
-	if code != 0 || !strings.Contains(out, "Exiting MARSHAL terminal workspace") || strings.Contains(out+stderr, "owns this project") || strings.Contains(out+stderr, "already running") {
+	if code != 0 || !strings.Contains(out, "Leaving the terminal.") || strings.Contains(out+stderr, "owns this project") || strings.Contains(out+stderr, "already running") {
 		t.Fatalf("unexpected owner refusal: code=%d stdout=%q stderr=%q", code, out, stderr)
 	}
 }

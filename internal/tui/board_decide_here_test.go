@@ -10,8 +10,7 @@ import (
 )
 
 // Trial: Home said "o decides here", but o with no card typed "o" into the
-// say line ("to the Marshal › o"). o is always the Board's key: with no card
-// it says why and opens nothing.
+// say line ("to the Marshal › o"). Home now explains how to open actions.
 func TestOWithNoCardNeverTypesIntoTheSayLine(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
@@ -25,7 +24,7 @@ func TestOWithNoCardNeverTypesIntoTheSayLine(t *testing.T) {
 	if w.boardUI.decisionFocus != "" {
 		t.Fatal("o focused a card that is not there")
 	}
-	if !strings.Contains(dvOutput(w), "Nothing waits for you to decide") {
+	if !strings.Contains(dvOutput(w), "o does nothing here. s writes to the Marshal; Ctrl+K opens actions.") {
 		t.Fatalf("answer %q", dvOutput(w))
 	}
 }
@@ -36,17 +35,17 @@ func TestOWithNoCardNeverTypesIntoTheSayLine(t *testing.T) {
 func TestFromYouPromisesODecidesOnlyWithACard(t *testing.T) {
 	b := homeRunning()
 	b.NowLine.FromYou, b.NowLine.FromYouOK = "no worker on the queued tasks for 5m: open the Marshal chat", false
-	if got, _ := homeFromYou(b, homePrimaryOf(b, homeIn{})); strings.Contains(got, "o decides here") {
+	if got, _ := homeFromYou(b, homePrimaryOf(b, homeIn{})); strings.Contains(got, "^K decide opens it here") {
 		t.Fatalf("no card, but the line says o decides: %q", got)
 	}
 	b.Decision = &vm.Decision{Kind: decisionInbox}
-	if got, _ := homeFromYou(b, homePrimaryOf(b, homeIn{})); !strings.Contains(got, "o decides here") {
+	if got, _ := homeFromYou(b, homePrimaryOf(b, homeIn{})); !strings.Contains(got, "^K decide opens it here") {
 		t.Fatalf("a card, but the line does not name o: %q", got)
 	}
 }
 
 // Trial: in the Inbox with the second item selected, o opened the first
-// card instead. o focuses the card of the selected row.
+// card instead. Decide focuses the card of the selected row.
 func TestOOnAnInboxRowFocusesThatDecision(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
@@ -56,8 +55,11 @@ func TestOOnAnInboxRowFocusesThatDecision(t *testing.T) {
 	if len(items) != 2 {
 		t.Fatalf("inbox has %d items", len(items))
 	}
-	if !dvKey(w, 'i') || w.boardUI.homePage != homePageInbox {
-		t.Fatal("i did not open the Inbox")
+	// Since v0.9.4 ("One screen, few keys") Inbox and Decide are Ctrl+K
+	// actions; bare i and o on Home are stray keys.
+	w.runBoardAction(t.Context(), "home.inbox")
+	if w.boardUI.homePage != homePageInbox {
+		t.Fatal("the Inbox action did not open the Inbox")
 	}
 	b := w.boardV2()
 	row := -1
@@ -70,8 +72,9 @@ func TestOOnAnInboxRowFocusesThatDecision(t *testing.T) {
 		t.Fatalf("no Inbox row for the second request: %q", b.Inbox.Refs)
 	}
 	w.boardUI.homePageState.sel = fmt.Sprintf("inbox:%d:%s", row, b.Inbox.Lines[row])
-	if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
-		t.Fatal("o did not focus a decision")
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatal("Decide did not focus a decision")
 	}
 	want := inboxDecision(items[1]).key
 	if w.boardUI.decisionKey != want {
@@ -96,8 +99,9 @@ func TestSettledCardReturnsToHome(t *testing.T) {
 	defer w.Close()
 	defer v2Cards.Delete(w)
 	dvInbox(w, "proxy.golang.org")
-	if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
-		t.Fatal("o did not focus the decision")
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatal("Decide (Ctrl+K) did not focus the decision")
 	}
 	// The request is settled somewhere else (the Web Board, the Marshal).
 	w.permissions.mu.Lock()

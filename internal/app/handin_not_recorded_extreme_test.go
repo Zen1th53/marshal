@@ -22,6 +22,8 @@ func TestExtremeHandInNotRecordedStopsWithoutInfraRetry(t *testing.T) {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
 	s, _, _ := parallelWaitFixture(t, 2)
+	// parallelWaitFixture already records the plan's goal GOAL-test
+	// (bindProcess05ForTest), which the retry below needs.
 	cause := "git commit requires user.name; configure it in the repository or git configuration"
 	var broken atomic.Bool
 	broken.Store(true)

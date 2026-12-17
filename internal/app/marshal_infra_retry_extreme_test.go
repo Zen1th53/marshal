@@ -68,9 +68,17 @@ func TestExtremeInfraFailuresDoNotSpendRework(t *testing.T) {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
 	s, _, _ := parallelWaitFixture(t, 2)
+	// Since v0.9.2 the automatic fresh-session retry limit also caps infra
+	// retries (owner decision D2): fail b only as often as Auto retries by
+	// itself, so it still finishes with its first worker.
+	stored, _, err := s.load(t.Context(), "par")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failures := infraFailures[:min(len(infraFailures), freshRetryLimit(s.projectSettingsSnapshot(t.Context(), stored.Settings)))]
 	d, launches := failingLaneDriver(t, func(id string, n int) error {
-		if id == "b" && n <= len(infraFailures) {
-			return errors.New(infraFailures[n-1])
+		if id == "b" && n <= len(failures) {
+			return errors.New(failures[n-1])
 		}
 		return nil
 	})
@@ -88,7 +96,7 @@ func TestExtremeInfraFailuresDoNotSpendRework(t *testing.T) {
 	if n := taskReturns(b) - b.LaneReworkBase; n != 0 {
 		t.Fatalf("infra failures spent %d rework (%v)", n, b.ReturnsByAgent)
 	}
-	if b.InfraRetries != len(infraFailures) || launches("b") != len(infraFailures)+1 {
+	if b.InfraRetries != len(failures) || launches("b") != len(failures)+1 {
 		t.Fatalf("infra retries %d, launches %d", b.InfraRetries, launches("b"))
 	}
 	decisions, err := s.Store.MarshalDecisions(t.Context(), "par")
@@ -101,9 +109,20 @@ func TestExtremeInfraFailuresDoNotSpendRework(t *testing.T) {
 			kinds[event.Data["infra_failure"].(string)] = true
 		}
 	}
-	for _, want := range []string{"worker process failure", "harness context or tool output", "provider cooldown or failover refusal"} {
-		if !kinds[want] {
+	for _, failure := range failures {
+		if want, _ := classifyInfraFailure(failure); !kinds[want] {
 			t.Errorf("no uncounted return classified %q: %v", want, kinds)
+		}
+	}
+	// Every failure of the reference run is classified, none as rework.
+	got := map[string]bool{}
+	for _, failure := range infraFailures {
+		kind, _ := classifyInfraFailure(failure)
+		got[kind] = true
+	}
+	for _, want := range []string{"worker process failure", "harness context or tool output", "provider cooldown or failover refusal"} {
+		if !got[want] {
+			t.Errorf("no failure classified %q: %v", want, got)
 		}
 	}
 }
@@ -115,6 +134,18 @@ func TestExtremeInfraRetryLimitEscalatesWithReason(t *testing.T) {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
 	s, _, _ := parallelWaitFixture(t, 2)
+	// Since v0.9.2 the fresh-session retry limit (2) also caps infra retries
+	// (owner decision D2). Raise it past the infra limit so this test still
+	// reaches the infra limit's own escalation.
+	settings, err := s.Store.GetMarshalSettings(t.Context(), s.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := infraRetryLimit + 2
+	settings.Value.FreshSessionRetryLimit = &fresh
+	if _, err := s.Store.SetMarshalSettings(t.Context(), s.ProjectID, settings.Value, settings.Revision); err != nil {
+		t.Fatal(err)
+	}
 	var mu sync.Mutex
 	broken := true
 	d, launches := failingLaneDriver(t, func(id string, _ int) error {
@@ -235,8 +266,11 @@ func TestExtremeAdmissionFailoverKeepsReworkAllowance(t *testing.T) {
 		mu.Unlock()
 		review, provider, err := accept(ctx, task, h, c)
 		if first {
+			// v0.9.14: a review returns work only for a blocker the task's
+			// own criteria, checks or requirements allow; name the criterion.
 			review.Verdict = marshal.VerdictReturn
 			review.Reasons = []string{"the change misses a criterion"}
+			review.Blockers = []marshal.ReviewBlocker{{Kind: "criterion", Subject: task.Criteria[0], Reason: "the change misses a criterion", EvidenceRef: "result:" + h.ResultCommit}}
 		}
 		return review, provider, err
 	}
@@ -344,22 +378,20 @@ func TestInfraRetriesExtendExecutionRoundAllowance(t *testing.T) {
 				t.Fatal(err)
 			}
 			run.Settings.InfraRetryLimit = &limit
-			failures := marshalMaxRounds(run) + 2
+			cap := freshRetryLimit(s.projectSettingsSnapshot(t.Context(), run.Settings))
 			if err := s.save(t.Context(), "par", run, rev); err != nil {
 				t.Fatal(err)
 			}
 			d, launches := failingLaneDriver(t, func(_ string, n int) error {
-				if n <= failures {
-					return errors.New("stream: unexpected end of JSON input (malformed tool output)")
-				}
-				return nil
+				return errors.New("provider unavailable: network connection reset")
 			})
 			s.Drivers["worker"] = d
 			run, err = s.Execute(t.Context(), "par", marshalBrief, nil)
-			if err != nil {
-				t.Fatal(err)
+			want := "provider failure, retry with /marshal build " + run.Tasks[0].PlanTaskID
+			if err == nil || !strings.Contains(err.Error(), want) || run.Pause == nil || run.Pause.Code != marshal.CodeRetriesUsed || !strings.Contains(run.Pause.DisplayReason(), want) {
+				t.Fatalf("expected provider retry guidance, got %+v, %v", run.Pause, err)
 			}
-			if run.Pause != nil || run.Tasks[0].State != marshal.Merged || launches(run.Tasks[0].PlanTaskID) != failures+1 {
+			if run.Tasks[0].State != marshal.Returned || run.Tasks[0].AutomaticFreshRetries != cap || launches(run.Tasks[0].PlanTaskID) != cap+1 {
 				t.Fatalf("state %s pause %+v launches %d", run.Tasks[0].State, run.Pause, launches(run.Tasks[0].PlanTaskID))
 			}
 		})

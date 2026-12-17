@@ -84,11 +84,7 @@ func recordMarshalRecoveryTx(ctx context.Context, tx *sql.Tx, project, runID str
 			if err := marshal.SetTaskState(&before, marshal.Cancelled); err != nil {
 				return err
 			}
-			data, err := json.Marshal(before)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE marshal_tasks SET revision=revision+1,data_json=? WHERE run_id=? AND task_id=?`, string(data), runID, before.PlanTaskID); err != nil {
+			if err := projectMarshalTaskTx(ctx, tx, runID, before); err != nil {
 				return err
 			}
 			continue

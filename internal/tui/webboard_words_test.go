@@ -14,11 +14,16 @@ import (
 )
 
 func TestWebWordsTerminalPrompt(t *testing.T) {
-	for _, tc := range []struct{ provider, name, prompt string }{
-		{"claude", "Claude", "Quick safety check: Is this a project you created or one you trust?\n❯ 1. Yes, I trust this folder\n  2. No, exit"},
-		{"codex", "Codex", "Do you trust the contents of this directory?\n› 1. Yes, continue\nPress enter to continue"},
-		{"agy", "Antigravity", "Do you trust the contents of this project?\n❯ Yes, I trust this folder\n  No, exit"},
-		{"opencode", "OpenCode", "Which option should I use?\n1. Keep it\n2. Change it\n↑↓ select    enter submit    esc dismiss"},
+	// Since v0.9.8 ("The first launch cannot be answered by typing") a
+	// folder-trust prompt is named as that (chatTrustWords); any other
+	// question keeps the generic words.
+	const trust = " asks whether you trust this folder"
+	const question = " is asking a question in the terminal chat"
+	for _, tc := range []struct{ provider, name, prompt, words string }{
+		{"claude", "Claude", "Quick safety check: Is this a project you created or one you trust?\n❯ 1. Yes, I trust this folder\n  2. No, exit", trust},
+		{"codex", "Codex", "Do you trust the contents of this directory?\n› 1. Yes, continue\nPress enter to continue", trust},
+		{"agy", "Antigravity", "Do you trust the contents of this project?\n❯ Yes, I trust this folder\n  No, exit", trust},
+		{"opencode", "OpenCode", "Which option should I use?\n1. Keep it\n2. Change it\n↑↓ select    enter submit    esc dismiss", question},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			w := emptyBoardWorkspace(t)
@@ -33,7 +38,7 @@ func TestWebWordsTerminalPrompt(t *testing.T) {
 			}
 			w.observeChatInput(pane, tc.provider, tc.prompt)
 			board := w.webBoardFrame()
-			want := tc.name + " is asking a question in the terminal chat"
+			want := tc.name + tc.words
 			if line, needs := homeFromYou(board, homePrimary{}); !needs || !strings.Contains(line, want) {
 				t.Fatalf("terminal prompt missing: %q", line)
 			}

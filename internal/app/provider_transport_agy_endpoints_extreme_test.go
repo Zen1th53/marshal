@@ -17,7 +17,7 @@ import (
 func agyTransportReviewFixture(t *testing.T) (*Runtime, providerTransportBinding, model.Task, string) {
 	t.Helper()
 	r, task, pkg, canonical, agent := transportFixtureForProvider(t, false, "agy")
-	_, pause, e := r.reviewProviderTransport(t.Context(), task, pkg, canonical, agent, "agy", "gemini-3.8-flash-high", task.WorktreePath)
+	_, pause, e := r.reviewProviderTransport(t.Context(), task, pkg, canonical, agent, "agy", "gemini-4-neon-high", task.WorktreePath)
 	if e != nil || pause == nil || pause.ApprovalReq == nil {
 		t.Fatalf("canonical AGY fixture review failed: %v", e)
 	}

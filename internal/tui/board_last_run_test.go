@@ -169,7 +169,7 @@ func TestManualBoardRunScope(t *testing.T) {
 	}
 	t.Run("TerminalEarlierRunsSummary", func(t *testing.T) {
 		rows := StripANSI(strings.Join(renderHome(boardVisual{}, b, homePrimary{}, 120, 40), "\n"))
-		if b.NowLine.EarlierRuns != summary || summary != "" && strings.Count(rows, summary) != 1 {
+		if b.NowLine.EarlierRuns != summary || summary != "" && strings.Contains(rows, summary) {
 			t.Fatalf("terminal summary=%q, rendered:\n%s", b.NowLine.EarlierRuns, rows)
 		}
 	})
@@ -258,12 +258,9 @@ func testManualFinalMergeKeepsLastRun(t *testing.T, generated bool) {
 	}
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	script := `#!/bin/sh
+	checkRoleFixture(t, w, "claude", "claude 1.0.0")
+	script := roleCLI("claude 1.0.0") + `
 set -eu
-case "$1" in
-    --version) printf 'claude 1.0.0\n'; exit ;;
-    --help) exit ;;
-esac
 printf done > result.txt
 git add result.txt
 git -c commit.gpgsign=false commit -qm 'Worker result'
@@ -311,7 +308,10 @@ printf '%s\n' '{"type":"result","subtype":"success","result":"Wrote result.txt"}
 			t.Fatalf("Manual build did not publish its hand-in: %s", w.GetUIState().LastOutput)
 		}
 	}
-	if reply, err := w.manualRunCommand(ctx, "merge", []string{taskID}); err != nil || !strings.Contains(reply, "merged and delivered") {
+	// v0.8.6 / v0.8.13: with no run-wide final check set, the delivery after
+	// a merge whose own check passed reads "Delivered. Your check passed
+	// again at merge." (app.ManualDeliveryNoFinalCheck).
+	if reply, err := w.manualRunCommand(ctx, "merge", []string{taskID}); err != nil || !strings.HasPrefix(reply, app.ManualDeliveryNoFinalCheck) || !strings.Contains(reply, "Your check passed again at merge.") {
 		t.Fatalf("merge = %q, %v", reply, err)
 	}
 	if p := w.marshalPanel(); p == nil || p.State != marshal.Closed {

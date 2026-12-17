@@ -37,12 +37,12 @@ func TestBoardKeymapListsEveryKey(t *testing.T) {
 			listed[f] = true
 		}
 	}
-	for _, want := range []string{"1", "2", "3", "4", "7", "8", "h", "b", "m", "v", "a", "d", "o", "q", "r", "i", "y", "w", "e", "F11", "Esc", "Enter", "?", "/", "space", "Ctrl+K", "Ctrl+X", "Ctrl+C", "F1", "F7", "F10", "F12"} {
+	for _, want := range []string{"1", "s", "v", "a", "o", "q", "r", "i", "y", "w", "F11", "Esc", "Enter", "/", "space", "Ctrl+K", "Ctrl+X", "Ctrl+C", "PgUp", "PgDn", "a/A", "m/M"} {
 		if !listed[want] {
 			t.Errorf("the keymap lacks %q", want)
 		}
 	}
-	for _, key := range []string{"5", "6"} {
+	for _, key := range []string{"2", "3", "4", "5", "6", "7", "8", "h", "b", "m", "?", "F1", "F7", "F10", "F12"} {
 		if listed[key] {
 			t.Errorf("the keymap still lists %q", key)
 		}
@@ -58,13 +58,13 @@ func TestBoardKeymapListsEveryKey(t *testing.T) {
 	if len(actions) != inPalette {
 		t.Fatalf("palette has %d key entries for %d keys", len(actions), inPalette)
 	}
-	shortcuts := map[string]bool{}
+	shortcuts := map[string]string{}
 	for _, a := range actions {
-		shortcuts[a.Shortcut] = true
+		shortcuts[a.ID] = a.Shortcut
 	}
 	for _, k := range boardKeymap {
-		if !k.HelpOnly && !shortcuts[k.Keys] {
-			t.Errorf("palette lacks key %q", k.Keys)
+		if keys, ok := shortcuts[k.ID]; !k.HelpOnly && (!ok || keys != k.Keys) {
+			t.Errorf("palette lacks %s with shortcut %q", k.ID, k.Keys)
 		}
 	}
 	for i, view := range []string{"the Board", "Host view", "Memory view", "Providers view", "Plan view", "Architecture view"} {
@@ -86,17 +86,11 @@ func TestBoardKeymapListsEveryKey(t *testing.T) {
 	}
 	w.palette.Close()
 
-	// The overlay lists every key and what it does. At 160 wide (the longest
-	// What, the Manual stages, is cut to a column at 120) it is two
-	// columns; the keys and the mouse group no longer fit the body, so a
-	// body tall enough to hold them all is rendered to check nothing is
-	// dropped (the live overlay scrolls the overflow with j/k). The vitals
-	// row takes the top row of every screen, so 41 rows give the overlay
-	// the height a 40-row screen had before it.
+	// Give each column room for the longest Manual description.
 	th := NewTheme(ThemeNoColor, true, true)
 	v := boardViewVisual(memEpoch, th)
-	r := layout.Compute(160, 41, layout.Split).Overlay(0)
-	help, more, _ := v.helpOverlay(r.W, 1000, 0)
+
+	help, more, _ := v.helpOverlay(300, 1000, 0)
 	if more != 0 {
 		t.Fatalf("help with a tall body still scrolls %d lines", more)
 	}
@@ -105,13 +99,17 @@ func TestBoardKeymapListsEveryKey(t *testing.T) {
 		if v.helpHides(k) {
 			continue
 		}
-		if !strings.Contains(plain, k.Keys) || !strings.Contains(plain, k.What) {
-			t.Errorf("help lacks %q %q", k.Keys, k.What)
+		keys, label := k.Keys, k.What
+		if keys == "" {
+			keys, label = "Ctrl+K", k.action().Title
+		}
+		if !strings.Contains(plain, keys) || !strings.Contains(plain, label) {
+			t.Errorf("help lacks %q %q", keys, label)
 		}
 	}
 }
 
-// With no run help leaves out Plan; while MCP works it leaves out F6.
+// Help hides Plan without a run and MCP inspection without a failure.
 // Once there is a run, or MCP failed, they are listed again.
 func TestBoardHelpHidesWhatCannotRun(t *testing.T) {
 	th := NewTheme(ThemeNoColor, true, true)
@@ -121,7 +119,7 @@ func TestBoardHelpHidesWhatCannotRun(t *testing.T) {
 		help, _, _ := v.helpOverlay(r.W, 1000, 0)
 		return StripANSI(strings.Join(help, "\n"))
 	}
-	hidden := []string{"plan: task graph and plan versions", "MCP: what failed"}
+	hidden := []string{"Open Plan view", "Inspect MCP failure"}
 	v.viewNoRun, v.mcpFailed = true, false
 	got := paint(v)
 	for _, s := range hidden {
@@ -129,7 +127,7 @@ func TestBoardHelpHidesWhatCannotRun(t *testing.T) {
 			t.Errorf("help with no run and MCP working lists %q", s)
 		}
 	}
-	if !strings.Contains(got, "memory: review queue") || strings.Contains(got, "memory (MCP)") {
+	if !strings.Contains(got, "Open Memory view") || strings.Contains(got, "memory (MCP)") {
 		t.Errorf("help's memory row is not plain:\n%s", got)
 	}
 	v.viewNoRun, v.mcpFailed = false, true
@@ -150,19 +148,19 @@ func viewIndex(view string) int {
 	return -1
 }
 
-// ? opens the keys over the Board; j scrolls them where they do not fit and
-// any other key closes them without acting.
+// Open Help through the palette, scroll with j and dismiss without acting.
 func TestBoardHelpOverlay(t *testing.T) {
 	w, _, _ := viewsWorkspace(t)
 	defer w.Close()
 	ctx := t.Context()
-	if !w.handleShortcut(ctx, KeyEvent{Type: KeyRune, Rune: '?'}) || !w.boardHelp.Load() {
-		t.Fatal("? did not open the help")
+	w.runBoardAction(ctx, "help")
+	if !w.boardHelp.Load() {
+		t.Fatal("Help action did not open the help")
 	}
 	th := NewTheme(ThemeNoColor, true, true)
 	frame, _, _ := w.boardFrame(w.state, th, nil, 120, 40)
 	plain := strings.Join(frame, "\n")
-	for _, want := range []string{"KEYS", "VIEWS", "architecture and business process", "F11", "Esc or ? closes"} {
+	for _, want := range []string{"KEYS", "VIEWS", "Open Architecture view", "F11", "Esc or ? closes"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("help lacks %q:\n%s", want, plain)
 		}
@@ -186,11 +184,19 @@ func TestBoardHelpOverlay(t *testing.T) {
 // Every registry row has a unique id, a Why wherever it gates itself, and
 // is reachable by that id.
 func TestBoardActionIDsUnique(t *testing.T) {
-	if len(boardKeymap) != 44 {
-		t.Fatalf("boardKeymap has %d rows, want 44", len(boardKeymap))
+	if len(boardKeymap) != 54 {
+		t.Fatalf("boardKeymap has %d rows, want 54", len(boardKeymap))
 	}
 	seen := map[string]bool{}
 	for _, k := range boardKeymap {
+		// Help-only reference lines (v0.9.4, the rebuild lines under
+		// MANUAL) are text in the key list, not actions: they have no id.
+		if k.HelpOnly && k.ID == "" {
+			if k.Press != nil || k.Run != nil || k.Command != "" {
+				t.Errorf("help-only row %q acts", k.Keys)
+			}
+			continue
+		}
 		if k.ID == "" {
 			t.Errorf("%s %q has no ID", k.Group, k.Keys)
 			continue

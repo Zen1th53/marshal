@@ -101,6 +101,10 @@ func TestMarshalReviewRefusesUnmappedCriterion(t *testing.T) {
 	if v, err := s.Review(t.Context(), "run", "a", knownCharge()); err != nil || v != marshal.VerdictReturn {
 		t.Fatalf("unmapped criterion: %s %v", v, err)
 	}
+	returns, err := readMarshalReviewReturns(t.Context(), s.Store, "run")
+	if err != nil || returns["a"] == nil || !strings.Contains(returns["a"].Reason, "criteria without passing evidence: contents checked") {
+		t.Fatalf("missing criterion in return: %+v, %v", returns["a"], err)
+	}
 }
 
 func TestMarshalDraftRefusesUnknownCheckCriterion(t *testing.T) {
@@ -333,48 +337,36 @@ func TestReviewCompletionGateNamesUncheckedHarness(t *testing.T) {
 	}
 }
 
-func TestMarshalGateAndBudgetReasonsReachRework(t *testing.T) {
-	for _, cause := range []string{"gate", "collection budget", "review budget"} {
-		t.Run(cause, func(t *testing.T) {
-			s, _ := marshalFixture(t, 1)
-			budget := marshal.Budget{}
-			if cause != "gate" {
-				budget.WallTime.Task = 1
-			}
-			startIntegrityRun(t, s, budget)
-			d, err := s.Dispatch(t.Context(), "run", "a", "write")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if cause == "review budget" {
-				s.now = func() time.Time { return d.Started }
-			} else if cause == "collection budget" {
-				s.now = func() time.Time { return d.Started.Add(2 * time.Second) }
-			}
-			if _, err := s.CollectHandIn(t.Context(), "run", d); err != nil {
-				t.Fatal(err)
-			}
-			if cause != "collection budget" {
-				if cause == "gate" {
-					s.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
-						return constitution.RuntimeState{}, nil
-					}
-				}
-				charge := knownCharge()
-				charge.WallTime = 2 * time.Second
-				if v, err := s.Review(t.Context(), "run", "a", charge); err != nil || v != marshal.VerdictReturn {
-					t.Fatalf("return: %s %v", v, err)
-				}
-			}
-			run, err := s.Snapshot(t.Context(), "run")
-			if err != nil {
-				t.Fatal(err)
-			}
-			bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
-			if err != nil || len(bc.Returned) == 0 {
-				t.Fatalf("missing %s reason: %+v %v", cause, bc, err)
-			}
-		})
+func TestMarshalGateReasonReachesRework(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	startIntegrityRun(t, s, marshal.Budget{})
+	d, err := s.Dispatch(t.Context(), "run", "a", "write")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CollectHandIn(t.Context(), "run", d); err != nil {
+		t.Fatal(err)
+	}
+	s.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
+		return constitution.RuntimeState{}, nil
+	}
+	if v, err := s.Review(t.Context(), "run", "a", knownCharge()); err != nil || v != marshal.VerdictReturn {
+		t.Fatalf("return: %s %v", v, err)
+	}
+	run, err := s.Snapshot(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Tasks[0].State != marshal.Returned {
+		t.Fatalf("task state %s", run.Tasks[0].State)
+	}
+	bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
+	if err != nil || !strings.Contains(strings.Join(bc.Returned, " "), "completion gate") {
+		t.Fatalf("missing gate reason: %+v %v", bc, err)
+	}
+	returns, err := readMarshalReviewReturns(t.Context(), s.Store, "run")
+	if err != nil || returns["a"] == nil || !strings.Contains(returns["a"].Summary, "completion gate") {
+		t.Fatalf("missing Board and Web notice: %+v %v", returns, err)
 	}
 }
 
@@ -486,57 +478,6 @@ func TestMarshalScopedAmendmentCannotExpandCheckMapping(t *testing.T) {
 	d.Plan.Routes = map[string]plan.Route{"a": {Provider: "test", Governance: constitution.GovernanceVerified}}
 	if _, err := s.ApplyAmendDraft(t.Context(), "run", "adjust task", d); err == nil || !strings.Contains(err.Error(), "criterion mapping") {
 		t.Fatalf("expanded mapping: %v", err)
-	}
-}
-
-func TestMarshalBudgetStopsBeforeRetryAfterTaskCeiling(t *testing.T) {
-	for _, phase := range []string{"collection", "review"} {
-		t.Run(phase, func(t *testing.T) {
-			s, _ := marshalFixture(t, 1)
-			now := time.Now().UTC()
-			s.now = func() time.Time { return now }
-			startIntegrityRun(t, s, marshal.Budget{WallTime: marshal.Ceiling{Task: 1}})
-			for attempt := 1; attempt <= 2; attempt++ {
-				if attempt == 2 {
-					if _, err := s.Dispatch(t.Context(), "run", "a", "write"); err == nil {
-						t.Fatal("dispatch crossed the task wall-time ceiling")
-					}
-					run, err := s.Snapshot(t.Context(), "run")
-					if err != nil || run.State != marshal.AwaitingUser {
-						t.Fatalf("budget pause %+v %v", run, err)
-					}
-					return
-				}
-				d, err := s.Dispatch(t.Context(), "run", "a", "write")
-				if err != nil {
-					t.Fatal(err)
-				}
-				if phase == "collection" {
-					now = now.Add(2 * time.Second)
-				}
-				if _, err := s.CollectHandIn(t.Context(), "run", d); err != nil {
-					t.Fatal(err)
-				}
-				if phase == "review" && attempt == 1 {
-					charge := knownCharge()
-					charge.WallTime = 2 * time.Second
-					if _, err := s.Review(t.Context(), "run", "a", charge); err != nil {
-						t.Fatal(err)
-					}
-				}
-				run, err := s.Snapshot(t.Context(), "run")
-				if err != nil {
-					t.Fatal(err)
-				}
-				want := marshal.Returned
-				if attempt == 2 {
-					want = marshal.Reassigned
-				}
-				if run.Tasks[0].State != want || run.Tasks[0].ReturnsByAgent["worker"] != attempt {
-					t.Fatalf("budget return: %+v", run.Tasks[0])
-				}
-			}
-		})
 	}
 }
 

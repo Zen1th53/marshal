@@ -73,8 +73,11 @@ func TestInfraRetryActivityCarriesDiagnosticTail(t *testing.T) {
 	})
 	s.Drivers["worker"] = d
 	run := executeUntil(t, s, "par", func(run marshal.Run) bool { return run.Pause != nil })
-	if run.Pause == nil || !strings.Contains(run.Pause.Reason, "last: network certificate invalid") {
-		t.Fatalf("terminal pause lost diagnostics: %+v", run.Pause)
+	// D2 (owner decision, f54f0dff): the fresh-session retry cap stops the
+	// task with the plain provider-failure sentence; the diagnostic tail is
+	// kept on the recorded returns checked below.
+	if run.Pause == nil || run.Pause.Reason != run.Pause.ProviderRetryReason() || run.Pause.TaskID != "b" {
+		t.Fatalf("terminal pause does not name the provider failure: %+v", run.Pause)
 	}
 	decisions, err := s.Store.MarshalDecisions(t.Context(), "par")
 	if err != nil {
@@ -158,10 +161,8 @@ func TestQuotaPauseKeepsWorkerStderr(t *testing.T) {
 		t.Fatalf("expected actual quota wait: %v", err)
 	}
 	run, _, _ = s.load(t.Context(), "run")
-	if run.Pause == nil {
-		t.Fatal("missing quota pause")
-	}
-	for _, text := range []string{run.Pause.Reason, run.Pause.Detail, run.Tasks[0].EscalationReason} {
+	assertProviderLimitPause(t, run)
+	for _, text := range []string{run.Pause.Detail, run.Tasks[0].EscalationReason} {
 		if !strings.Contains(text, "first: starting Codex") || !strings.Contains(text, "last: quota exhausted") {
 			t.Fatalf("quota pause discarded worker diagnostics: %q", text)
 		}

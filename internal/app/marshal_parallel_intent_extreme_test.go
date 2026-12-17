@@ -48,7 +48,9 @@ func TestCLIDraftUsesParallelLanes(t *testing.T) {
 	if err := os.WriteFile(replyFile, append(event, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\ncat \"$MARSHAL_TEST_DRAFT_REPLY\"\n"), 0o700); err != nil {
+	// v0.9.13: the planner must be a checked strong model; the stub answers
+	// the provider probes like a signed-in Codex.
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(fixtureProbes+"cat \"$MARSHAL_TEST_DRAFT_REPLY\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
@@ -65,6 +67,7 @@ func TestCLIDraftUsesParallelLanes(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	strongFixtureProviders(t, rt, s, "codex")
 	// New drafts use the saved plan mode for isolated task lanes.
 	cli := s.Model.(*MarshalCLI)
 	cli.ProjectContext = nil
@@ -270,7 +273,7 @@ func TestBroadScopeSerializesWithNamedReason(t *testing.T) {
 		if _, err := s.Approve(ctx, "scope-run"); err != nil {
 			t.Fatal(err)
 		}
-		final, err := s.Execute(ctx, "scope-run", marshalBrief, nil)
+		final, err := executeToDelivery(t, s, ctx, "scope-run", marshalBrief, nil)
 		if err != nil {
 			t.Fatalf("execute failed: %v", err)
 		}

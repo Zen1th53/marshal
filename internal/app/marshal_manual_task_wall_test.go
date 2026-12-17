@@ -115,7 +115,10 @@ func TestManualBuildAppliesLiveGlobalCapUnderContention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fakeWorkerOnPath(t, "codex")
+	// Since v0.9.13 a builder runs only on a checked strong model: codex is
+	// a fixture CLI that answers the probes, checked like the fixture worker.
+	installFixtureCLI(t, "codex", "")
+	strongFixtureProviders(t, r, s, "codex")
 	proposal, err := json.Marshal(map[string]any{
 		"goal_id": goal.ID, "goal_revision": goal.Revision,
 		"draft": json.RawMessage(`{"tasks":[

@@ -2,6 +2,8 @@ const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:a
 const script = fs.readFileSync('page/app.js', 'utf8');
 const requests = [];
 const context = vm.createContext({
+  SETTING_META: {},
+  window: { addEventListener() {} },
   crypto: require('node:crypto').webcrypto,
   Uint8Array,
   auth: () => ({}),
@@ -40,7 +42,7 @@ context.frame = {settingsActions:{projectId:'project', capabilities:[
   await assert.rejects(vm.runInContext('settingPost(body)',context));
   assert.equal(requests.length,2);
 
-  const stop = {op:'task/stop', target:{kind:'task',id:'selected'}, revision:0, runId:'run', attemptId:'manual-build', token:'stop-token'};
+  const stop = {op:'run/stop', target:{kind:'run',id:'session'}, revision:0, runId:'run', attemptId:'manual-build', token:'stop-token'};
   context.frame.settingsActions.capabilities = [stop];
   context.el = (tag, style, text) => ({tag, text, children: [], appendChild(child) { this.children.push(child); }});
   context.showSettingReceipt = () => {};

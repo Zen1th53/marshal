@@ -16,7 +16,7 @@ func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	defer w.Close()
 	got := w.completer.ctx.Subcommands["/marshal"]
-	for _, name := range []string{"retry", "reassign", "cancel", "draft", "chat", "architecture", "web", "approve", "status", "close", "amend", "resume", "stop", "model", "settings", "help", "accept", "return", "use-plan", "approve-task", "pause", "models", "deliver", "plan-show", "plan-approve", "plan-amend"} {
+	for _, name := range []string{"draft", "web", "import", "models", "deliver", "plan-show", "plan-approve", "plan-amend"} {
 		if !slices.Contains(got, name) {
 			t.Errorf("completion misses /marshal %s", name)
 		}
@@ -26,9 +26,16 @@ func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 			t.Errorf("completion offers /marshal %s, which neither the reference nor guidance describes", name)
 		}
 	}
+	// The typo dictionary also recognizes aliases omitted from completion.
+	hidden := []string{"status", "resume", "stop", "approve-task", "pause"}
 	for _, name := range allMarshalSubcommands {
-		if !slices.Contains(got, name) {
-			t.Errorf("typo list names /marshal %s but completion does not", name)
+		if !slices.Contains(hidden, name) && !slices.Contains(got, name) {
+			t.Errorf("completion misses registered command /marshal %s", name)
+		}
+	}
+	for _, name := range hidden {
+		if slices.Contains(got, name) {
+			t.Errorf("unexpected completion /marshal %s", name)
 		}
 	}
 	for path, want := range map[string]string{"/view": "classic", "/marshal draft": "discard", "/marshal settings": "failover-order"} {
@@ -47,7 +54,7 @@ func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 // Guidance words name real commands and run nothing.
 func TestMarshalGuidanceRunsNothing(t *testing.T) {
 	h := &CommandHandler{}
-	for _, sub := range []string{"pause", "models", "deliver", "plan-show", "plan-approve"} {
+	for _, sub := range []string{"models", "deliver", "plan-show", "plan-approve"} {
 		out, err := h.handleMarshal(nil, []string{sub})
 		if err != nil || !strings.Contains(out, "Nothing was run") {
 			t.Errorf("/marshal %s: %q, %v", sub, out, err)
@@ -139,7 +146,8 @@ func TestFailoverOrderForms(t *testing.T) {
 
 // A goal that merely starts with a guidance word is still a goal.
 func TestMarshalGuidanceWordsStartingAGoalAreNotGuidance(t *testing.T) {
-	for _, sub := range []string{"deliver", "pause", "models", "plan-show"} {
+	// v0.9.2 ("One Stop, one Continue"): /marshal pause is the Stop, not guidance.
+	for _, sub := range []string{"deliver", "models", "plan-show"} {
 		if marshalGuidance(sub) == "" {
 			t.Fatalf("%s is not guidance", sub)
 		}
@@ -165,6 +173,12 @@ func TestEveryUnlockedSettingApplies(t *testing.T) {
 		}
 		if d.Key == "failover-order" {
 			v = "claude,codex"
+		}
+		switch d.Key {
+		case settingscatalog.WorkerDirsKey:
+			v = t.TempDir()
+		case settingscatalog.WorkerCommandsKey:
+			v = "node, npx"
 		}
 		// An effort setting takes an effort name; the Board checks which
 		// ones the provider offers, so the catalogue lists no fixed values.

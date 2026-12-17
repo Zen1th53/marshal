@@ -172,7 +172,7 @@ func TestFirstDispatchRejectsStaleApprovedBase(t *testing.T) {
 		if afterRev != beforeRev || afterRun.ApprovalScopeDigest != beforeRun.ApprovalScopeDigest || afterRun.BaseCommit != approved.BaseCommit || afterRun.Tasks[1].State != marshal.Queued {
 			t.Fatalf("stale refusal mutated run or approval: before=%+v (rev %d) after=%+v (rev %d)", beforeRun, beforeRev, afterRun, afterRev)
 		}
-		if !afterRun.ValidCloseAuthorization() {
+		if !expectedCloseAuthority(afterRun) {
 			t.Fatalf("stale refusal voided standing close authorization: %+v", afterRun.CloseAuthorization)
 		}
 		retainedHandIn, err := s.Store.GetMarshalHandIn(ctx, "run", "a", 1)
@@ -433,7 +433,7 @@ func TestFirstDispatchAcceptsProvenDisjointAdvance(t *testing.T) {
 	// Exercise close's final target recheck when the delivery target advances
 	// after admission.
 	movedMain := commitFileOnBranch(t, repo, "main", "late-main.txt", "advanced after admission\n", "advance main after admission")
-	err = s.Close(ctx, "run")
+	err = deliverAsOwner(t, s, "run")
 	if err == nil {
 		t.Fatal("close succeeded after delivery target advanced post-admission")
 	}
@@ -479,7 +479,7 @@ func TestFirstDispatchAcceptsProvenDisjointAdvance(t *testing.T) {
 	if err := sSolo.Merge(ctx, "solo", "a"); err != nil {
 		t.Fatalf("merge solo onto pre-existing disjoint integration failed: %v", err)
 	}
-	if err := sSolo.Close(ctx, "solo"); err != nil {
+	if err := deliverAsOwner(t, sSolo, "solo"); err != nil {
 		t.Fatalf("close solo with unchanged main failed: %v", err)
 	}
 }
@@ -501,10 +501,18 @@ func TestLaunchBaseRetainsRelaunchBaseAfterDisjointAdvance(t *testing.T) {
 	}
 	branch := integrationBranch("run", run)
 	marshalGit(t, repo, "branch", branch, run.BaseCommit)
-	commitFileOnBranch(t, repo, branch, "other.txt", "disjoint\n", "advance integration")
-	for _, state := range []marshal.TaskState{marshal.Queued, marshal.Dispatched, marshal.Returned} {
+	tip := commitFileOnBranch(t, repo, branch, "other.txt", "disjoint\n", "advance integration")
+	for _, state := range []marshal.TaskState{marshal.Queued, marshal.Dispatched, marshal.Returned, marshal.Reassigned} {
 		task.State = state
 		pin, err := s.AdmitLaunchBase(ctx, "run", run, task, &saved)
+		if state == marshal.Returned || state == marshal.Reassigned {
+			assertStaleBaseRefusal(t, err, marshal.EffectsNone, "dependent task base moved")
+			fresh, err := s.AdmitLaunchBase(ctx, "run", run, task, nil)
+			if err != nil || fresh.AdmittedBaseCommit != tip || fresh.IntegrationHead != tip {
+				t.Fatalf("%s fresh admission: %+v %v", state, fresh, err)
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -707,7 +715,7 @@ func TestRecoveredLaunchRejectsChangedDependencyOrBase(t *testing.T) {
 		if paused.Operation != nil {
 			t.Fatalf("pre-start stale intent was retained and would block amend: %+v", paused.Operation)
 		}
-		if paused.ApprovalScopeDigest != approved.ApprovalScopeDigest || !paused.ValidCloseAuthorization() {
+		if paused.ApprovalScopeDigest != approved.ApprovalScopeDigest || !expectedCloseAuthority(paused) {
 			t.Fatalf("recovery lost approval binding: %+v", paused)
 		}
 

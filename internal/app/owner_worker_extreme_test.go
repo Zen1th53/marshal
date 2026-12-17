@@ -76,7 +76,7 @@ func (l *ownerWorkerLaunches) of(provider string) int {
 
 // ownerWorkerProject is a Manual order queued on codex, with fixture workers
 // for codex, claude and agy that write the order's file, every CLI reported
-// installed and no provider checked by MARSHAL.
+// installed and checked by MARSHAL.
 func ownerWorkerProject(t *testing.T) (context.Context, *Runtime, *MarshalService, ManualOrderResult, *ownerWorkerLaunches) {
 	t.Helper()
 	ResetProviderCooldowns()
@@ -99,8 +99,13 @@ func ownerWorkerProject(t *testing.T) (context.Context, *Runtime, *MarshalServic
 			}}}
 	}
 	service.Drivers = drivers
-	service.WorkerModels = nil
 	service.InstalledVersion = func(context.Context, string) string { return "1.0" }
+	// Since v0.9.13 a named builder model is used only when its provider's
+	// CLI is found; put fixture CLIs for the other two providers on PATH
+	// (manualReviewStub already put codex there).
+	installFixtureCLI(t, "agy", "")
+	installFixtureCLI(t, "claude", "")
+	strongFixtureProviders(t, r, service, "codex", "claude", "agy")
 	return ctx, r, service, result, launches
 }
 
@@ -160,7 +165,7 @@ func TestOwnerReassignedManualTaskBuildsOnAgy(t *testing.T) {
 		t.Fatal("agy was marked out of limit although its Gemini group has limit left")
 	}
 	if len(notes) != 1 || !strings.Contains(notes[0], "builds with agy") || !strings.Contains(notes[0], "has not been checked by MARSHAL") ||
-		!strings.Contains(notes[0], "pick agy") || strings.Contains(notes[0], "claude") {
+		!strings.Contains(notes[0], "type /provider check agy") || strings.Contains(notes[0], "claude") {
 		t.Fatalf("not-checked notice = %q; want one notice naming agy, the provider that builds", notes)
 	}
 }
@@ -258,6 +263,8 @@ func TestUnknownModelOnAgyUsesTheGeminiGroup(t *testing.T) {
 	if got := fx.taskModel(t.Context(), run, run.Tasks[0], fx.clock()); got != "" {
 		t.Fatalf("task model = %q; the fixture must leave it unknown", got)
 	}
+	fx.runtime = &Runtime{store: fx.Store}
+	strongFixtureProviders(t, fx.runtime, fx, "agy", "codex")
 	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}
@@ -267,6 +274,8 @@ func TestUnknownModelOnAgyUsesTheGeminiGroup(t *testing.T) {
 
 	fx, run, rev = agyRouteFixture(t, "")
 	ownerAgyReaders(fx, ownerAgyQuota(0))
+	fx.runtime = &Runtime{store: fx.Store}
+	strongFixtureProviders(t, fx.runtime, fx, "agy", "codex")
 	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}

@@ -99,6 +99,7 @@ func process05QuestionFixture(t *testing.T) (*Workspace, []permission.Request) {
 func process05QuestionFrontierFixture(t *testing.T, missingWait, blocked bool, reviewOptions ...process05ReviewFixtureOptions) (*Workspace, []permission.Request) {
 	t.Helper()
 	w := startupCodexDecisionWorkspace(t)
+	stubRoleModels(t, w, "codex")
 	rt := w.runtime
 	ctx := t.Context()
 	goal := model.GoalContract{ID: "GOAL-four-questions", SessionID: w.sessionID, ProjectID: rt.ProjectIdentity(), Revision: 1, OriginalRequest: "bounded fixture", DesiredOutcome: "bounded fixture", Confirmation: model.ConfirmationApproved, ConstitutionVersion: constitution.Current.String(), Risk: model.R1, AuthoritySource: "fixture"}
@@ -114,10 +115,9 @@ func process05QuestionFrontierFixture(t *testing.T, missingWait, blocked bool, r
 	e := rt.Execution().Engine()
 	parent := execution.ExecutionRun{RunID: "parent-four-questions", ProjectID: projectid.ID(rt.ProjectIdentity()), SessionID: w.sessionID, GoalID: goal.ID, GoalRevision: 1, PlanID: "PLAN-four", PlanVersion: 2, Mode: plan.ModeUltra, Delivery: execution.DeliveryPreserveBranch, BaseCommit: "fixture-base", State: execution.RunReady, Tasks: map[string]execution.TaskExecution{}, Provenance: execution.RunProvenance{RepoRoot: rt.ProjectRoot()}}
 	parent.StartedAt = review.started
-	parent.BudgetConsumed.WallClockMs = review.planChargeMs
 	for i := 0; i < 4; i++ {
 		id := fmt.Sprintf("task-%d", i)
-		parent.Tasks[id] = execution.TaskExecution{RunID: parent.RunID, TaskID: id, CanonicalTaskID: fmt.Sprintf("TASK-fixture-%d", i), State: execution.TaskPending, AssignedHarness: "codex", AssignedModel: "fixture", TargetFiles: []string{fmt.Sprintf("marker-%d.txt", i)}}
+		parent.Tasks[id] = execution.TaskExecution{RunID: parent.RunID, TaskID: id, CanonicalTaskID: fmt.Sprintf("TASK-fixture-%d", i), State: execution.TaskPending, AssignedHarness: "codex", AssignedModel: "gpt-6.2-sol", TargetFiles: []string{fmt.Sprintf("marker-%d.txt", i)}}
 	}
 	if blocked {
 		task := parent.Tasks["task-3"]
@@ -128,7 +128,7 @@ func process05QuestionFrontierFixture(t *testing.T, missingWait, blocked bool, r
 		t.Fatal(err)
 	}
 	service := rt.Marshal()
-	run := marshal.Run{PlanID: parent.PlanID, PlanVersion: 2, Process05Bound: true, Process05Parallel: true, BaseCommit: parent.BaseCommit, Repository: rt.ProjectRoot(), Settings: marshal.DefaultSettings(), State: marshal.AwaitingUser, Budget: marshal.Budget{WallTime: marshal.Ceiling{Task: 300, Plan: 900}}}
+	run := marshal.Run{PlanID: parent.PlanID, PlanVersion: 2, Process05Bound: true, Process05Parallel: true, BaseCommit: parent.BaseCommit, Repository: rt.ProjectRoot(), Settings: marshal.DefaultSettings(), State: marshal.AwaitingUser}
 	for i := 0; i < 4; i++ {
 		id := fmt.Sprintf("task-%d", i)
 		if missingWait && i == 3 {
@@ -156,16 +156,10 @@ func process05QuestionFrontierFixture(t *testing.T, missingWait, blocked bool, r
 		task.ApprovalID = a.ApprovalID
 		lane.Tasks[id] = task
 		lane.State = execution.RunNeedsApproval
-		lane.BudgetConsumed.WallClockMs = review.taskChargeMs
 		if err := e.RunStore().UpdateRun(ctx, *lane); err != nil {
 			t.Fatal(err)
 		}
 		run.Tasks = append(run.Tasks, marshal.Task{PlanTaskID: id, Worker: "codex", Mode: marshal.Governed, State: marshal.Queued, BaseCommit: parent.BaseCommit, Process05WaitRunID: lane.RunID, Process05WaitApprovalID: a.ApprovalID})
-	}
-	run.Settings.Budget = run.Budget
-	if review.taskSeconds != 0 {
-		run.Budget.WallTime.Task = review.taskSeconds
-		run.Settings.Budget = run.Budget
 	}
 	revision, err := service.Store.SetMarshalRun(ctx, service.ProjectID, "RUN-four-questions", run, 0)
 	if err != nil {
@@ -210,7 +204,9 @@ func TestProcess05PartialAppliedTransportCannotQueuePrematureResume(t *testing.T
 // these fixture answers are not real model judgments or release acceptance.
 func TestProcess05AllAppliedNativeReviewsQueueOneCurrentResumeSnapshot(t *testing.T) {
 	w, resume := appliedProcess05QuestionFixture(t, false, false)
-	if resume.Object == "" || resume.ApprovalBinding == "" || !strings.Contains(resume.Detail, "ParentState") || !strings.Contains(resume.Reason, "pre-execution") {
+	// v0.9.5 ("Continue works"): the owner's resume card reads in plain
+	// words; the bound snapshot stays in the request.
+	if resume.Object == "" || resume.ApprovalBinding == "" || !strings.Contains(resume.Detail, "ParentState") || resume.Reason != "Your confirmation resumes the approved lanes." {
 		t.Fatalf("current readiness was not visible: %+v", resume)
 	}
 	var snapshot process05ResumeSnapshot
@@ -278,7 +274,10 @@ func appliedProcess05QuestionFixture(t *testing.T, missing, blocked bool) (*Work
 		}
 		batch := w.permissions.queue.Take(false)
 		for _, q := range batch {
-			if q.Object == "/marshal resume" {
+			if q.IsRunResume() {
+				if !q.OwnerConfirmation {
+					t.Fatal("continuation bypassed the owner")
+				}
 				if i != len(questions)-1 {
 					t.Fatal("partial review queued resume")
 				}

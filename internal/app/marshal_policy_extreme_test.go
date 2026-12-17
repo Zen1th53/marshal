@@ -37,12 +37,6 @@ func TestCrossReviewOffRecordsPolicy(t *testing.T) {
 		t.Fatalf("CommitMarshalSettings: %v", err)
 	}
 
-	// Verify final-model control remains locked in the catalogue (no settings
-	// edit alone authorizes reduced-assurance delivery).
-	if _, err := settingscatalog.Apply(updated, "final-model", "off"); err == nil {
-		t.Fatal("final-model control must remain locked until reduced-assurance delivery is implemented")
-	}
-
 	draftRun, err := s.StartPlanning(ctx, "run-cr-off", "write", marshal.Budget{})
 	if err != nil {
 		t.Fatal(err)
@@ -124,28 +118,24 @@ func TestCrossReviewOffRecordsPolicy(t *testing.T) {
 		t.Fatalf("accepted decision event missing cross-review omission metadata: %+v", decisions)
 	}
 
-	// Canonical completion still requires the independent final verifier even if
-	// FinalModel is set to off on a run snapshot.
 	if err := s.Merge(ctx, "run-cr-off", "a"); err != nil {
 		t.Fatal(err)
 	}
-	loaded, rev, err := s.load(ctx, "run-cr-off")
+	loaded, err := s.Snapshot(ctx, "run-cr-off")
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Only cross-review selects checks-only delivery. An old finalModel
+	// value cannot opt a full-review run out of independent verification.
 	loaded.Settings.ReviewPolicy.FinalModel = marshal.FinalModelOff
 	loaded.ReviewPolicy.FinalModel = marshal.FinalModelOff
-	p, err := s.Store.GetPlan(ctx, loaded.PlanID, loaded.PlanVersion)
-	if err != nil {
-		t.Fatal(err)
+	if loaded.EffectiveReviewPolicy().FinalModel != marshal.FinalModelRequired || !checksOnlyDelivery(loaded) {
+		t.Fatalf("legacy snapshot lost the approved cross-review choice: %+v", loaded.EffectiveReviewPolicy())
 	}
-	loaded.ApprovalScopeDigest = marshalApprovalDigest(p.ApprovalScopeDigest, loaded)
-	if err := s.save(ctx, "run-cr-off", loaded, rev); err != nil {
-		t.Fatal(err)
-	}
-	s.IndependentVerify = nil
-	if err := s.Close(ctx, "run-cr-off"); err == nil {
-		t.Fatal("canonical close succeeded without independent verifier despite finalModel=off")
+	loaded.Settings.ReviewPolicy.CrossReview = marshal.CrossReviewRequired
+	loaded.ReviewPolicy.CrossReview = marshal.CrossReviewRequired
+	if checksOnlyDelivery(loaded) {
+		t.Fatal("legacy finalModel alone selected checks-only delivery")
 	}
 }
 
@@ -370,5 +360,6 @@ func conformanceMarshalService(t *testing.T, r *Runtime, dir string, rp marshal.
 			}},
 		},
 	}
+	strongFixtureProviders(t, r, s, "worker")
 	return s
 }

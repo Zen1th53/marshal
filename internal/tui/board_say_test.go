@@ -97,7 +97,9 @@ func TestChatWaitingFor(t *testing.T) {
 
 func TestChatWaitWords(t *testing.T) {
 	got := chatWaitWords("agy", chatWaitTrust, false, false, chatReviewAsk{})
-	if !strings.Contains(got, "Waiting for you: agy asks to trust this folder") || !strings.Contains(got, "F11") || !strings.Contains(got, "Yes") {
+	// v0.9.8 ("a safe first launch"): the trust question is named by
+	// chatTrustWords, and keys typed during startup are held back.
+	if !strings.Contains(got, "agy asks whether you trust this folder") || !strings.Contains(got, "F11") || !strings.Contains(got, "choose with the keys shown") {
 		t.Fatalf("unexpected trust message: %q", got)
 	}
 	gotQueued := chatWaitWords("agy", chatWaitTrust, true, false, chatReviewAsk{})
@@ -307,7 +309,8 @@ func TestBoardComposerWithoutChatKeepsTheText(t *testing.T) {
 	if echoState(w, "build it") != sayFailed {
 		t.Fatalf("echo %+v", w.sayEchoList())
 	}
-	if !strings.Contains(w.state.LastOutput, "No Marshal chat is open") {
+	// v0.8.14: the answer says it was not sent, why, and that the text is back.
+	if !strings.Contains(w.state.LastOutput, "Not sent: the Marshal chat is not running (no Marshal chat is open") || !strings.Contains(w.state.LastOutput, "Your text is back") {
 		t.Fatalf("answer %q", w.state.LastOutput)
 	}
 	// Esc closes the message line; a command still runs as a command.
@@ -370,7 +373,7 @@ done`
 	ctx := context.Background()
 	w.sayToMarshal(ctx, "need-perm")
 	waitFor(t, func() bool {
-		return strings.Contains(lastBoardOutput(w), "Waiting for you: agy asks to trust this folder")
+		return strings.Contains(lastBoardOutput(w), "agy asks whether you trust this folder")
 	}, func() string { return fmt.Sprintf("output %q echo %+v", lastBoardOutput(w), w.sayEchoList()) })
 	if strings.Contains(lastBoardOutput(w), "Marshal chat busy") {
 		t.Fatalf("Board said busy instead of waiting on trust: %q", lastBoardOutput(w))
@@ -393,7 +396,7 @@ done`
 	// message is queued, the Board tells the owner it is waiting on them.
 	waitForTmuxOutput(t, pane, "Do you want to proceed?")
 	waitFor(t, func() bool {
-		return strings.Contains(lastBoardOutput(w), "Waiting for you: agy asks permission to continue")
+		return strings.Contains(lastBoardOutput(w), "agy asks permission to continue")
 	}, func() string { return fmt.Sprintf("output %q", lastBoardOutput(w)) })
 	// Queue a follow-up while the permission prompt is already shown; it must
 	// not overwrite the prompt notice with "Marshal chat busy".
@@ -549,7 +552,7 @@ done`
 	ctx := context.Background()
 	w.sayToMarshal(ctx, "first-goal")
 	waitFor(t, func() bool {
-		return strings.Contains(lastBoardOutput(w), "Waiting for you: agy asks to trust this folder")
+		return strings.Contains(lastBoardOutput(w), "agy asks whether you trust this folder")
 	}, func() string { return lastBoardOutput(w) })
 
 	if _, err := tmux.RunCommand(ctx, "send-keys", "-t", pane, "Enter"); err != nil {

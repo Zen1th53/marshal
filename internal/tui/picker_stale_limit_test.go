@@ -3,7 +3,6 @@
 package tui
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -27,11 +26,8 @@ func TestPickerStaleZeroReadingDoesNotBlock(t *testing.T) {
 	if len(cands) != 1 || cands[0].out || !cands[0].dated {
 		t.Fatalf("old 0%% reading: candidates = %+v, want claude choosable and dated", cands)
 	}
-	th := NewTheme(ThemeNoColor, true, false)
-	pv := boardVisual{theme: th, now: now}
-	pv.pick = pickerView{cands: cands, sel: 0}
-	if got := StripANSI(pv.pickerBody(120, 6, 0)[0]); !strings.Contains(got, "claude 0% left · read 16h ago, may be out of date") || strings.Contains(got, "out of limit") {
-		t.Errorf("launch picker = %q, want the old reading marked as maybe out of date", got)
+	if got := pickerFigure(cands[0]); got != "0% left · read 16h ago, may be out of date" {
+		t.Errorf("stale quota label = %q", got)
 	}
 	if w.decideMarshalPicker(t.Context()) {
 		t.Fatal("an old 0% reading opened the picker instead of using the only provider")

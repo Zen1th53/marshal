@@ -57,7 +57,8 @@ func TestFinalArchitectureVerdictNotAcceptedNamesTheRule(t *testing.T) {
 		!strings.Contains(reason, accepted.Contract.Invariants[0]) || !strings.Contains(reason, "Cart.add_item has no docstring") {
 		t.Fatalf("pause does not name the rule and the reason: %q", reason)
 	}
-	if !strings.Contains(next, "press a") || !strings.Contains(next, "Fix the code") {
+	// v0.9.2: the architecture is changed and accepted on the Web Board.
+	if !strings.Contains(next, "on the Web Board") || !strings.Contains(next, "Fix the code") {
 		t.Fatalf("next step: %q", next)
 	}
 	// Gates that refused on the old error keep refusing.

@@ -40,9 +40,9 @@ func TestTerminalFindingManualAcceptIsIdle(t *testing.T) {
 	if got := flowDoing(w.flowInputs()); strings.Contains(got, "planning the tasks") || !strings.Contains(got, "next step is yours") {
 		t.Errorf("post-accept Manual stage = %q", got)
 	}
-	if !w.stopManualAttemptKey(KeyEvent{Type: KeyRune, Rune: 'X'}) || w.planning.Load() {
-		t.Error("Shift+X did not clear the idle planning stage")
-	}
+	// Since v0.9.2 ("One Stop, one Continue") Shift+X is the Board's Stop
+	// (/stop) and no longer clears a planning flag: in Manual the flag never
+	// shows (planningNow), which the check above covers.
 }
 
 func TestTerminalFindingArchitectureRequestIsNotGoal(t *testing.T) {
