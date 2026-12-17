@@ -17,11 +17,15 @@ type codexHomeCounters struct {
 }
 
 func countedCodexHome(c *codexHomeCounters, job QuotaJob, left float64) QuotaJob {
+	return countedCodexHomeReading(c, job, func(now time.Time) usage.Quota { return codexHomeQuota(job.Label, left, now) })
+}
+
+func countedCodexHomeReading(c *codexHomeCounters, job QuotaJob, read func(time.Time) usage.Quota) QuotaJob {
 	c.refreshed = make(chan struct{}, 8)
 	job.Provider, job.AutoRefresh = "codex", true
 	job.Read = func(_ context.Context, now time.Time) usage.Quota {
 		c.reads.Add(1)
-		return codexHomeQuota(job.Label, left, now)
+		return read(now)
 	}
 	job.Refresh = func(context.Context, time.Time) (bool, error) {
 		c.refreshes.Add(1)
@@ -87,43 +91,56 @@ func TestCodexHomeNotInUseIsReadSlowlyWithoutAppServer(t *testing.T) {
 	}
 }
 
-// When the home in use runs low, the other homes are refreshed from
-// app-server once, so an automatic switch has current readings to choose
-// from; not again within usage.CodexAppServerEvery.
+// When the home in use runs low, the other homes that a refresh could make a
+// candidate (here a stale reading with room) are refreshed from app-server
+// once, so an automatic switch has current readings to choose from; not
+// again within usage.CodexAppServerEvery. A home read as spent until its
+// reset, and a home with a current reading, are not refreshed.
 func TestLowCodexHomeRefreshesTheOtherHomes(t *testing.T) {
-	now := time.Now()
-	var a, b codexHomeCounters
+	// Later than the pollers' own first reads, so these readings are newer.
+	now := time.Now().Add(time.Minute)
+	var a, stale, spent, current codexHomeCounters
 	jobs := []QuotaJob{
 		countedCodexHome(&a, QuotaJob{Label: "~/.codex", Home: "/homes/a", Every: time.Hour}, 80),
-		countedCodexHome(&b, QuotaJob{Account: "~/.codex-5", Label: "~/.codex-5", Home: "/homes/b", Every: time.Hour}, 60),
+		countedCodexHomeReading(&stale, QuotaJob{Account: "~/.codex-2", Label: "~/.codex-2", Home: "/homes/b", Every: time.Hour}, func(at time.Time) usage.Quota {
+			q := codexHomeQuota("~/.codex-2", 60, at)
+			q.Stale = true
+			return q
+		}),
+		countedCodexHome(&spent, QuotaJob{Account: "~/.codex-3", Label: "~/.codex-3", Home: "/homes/c", Every: time.Hour}, 0),
+		countedCodexHome(&current, QuotaJob{Account: "~/.codex-4", Label: "~/.codex-4", Home: "/homes/d", Every: time.Hour}, 50),
 	}
 	on := true
 	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: jobs, CodexAutoSwitch: &on,
 		SetCodexHome: func(string) {}})
 	service.Start(t.Context())
 	t.Cleanup(service.Stop)
-	waitFor(t, "both homes' first reads", func() bool { return a.reads.Load() == 1 && b.reads.Load() == 1 })
-	if b.refreshes.Load() != 0 {
-		t.Fatal("the home not in use started app-server at start")
+	waitFor(t, "every home's first read", func() bool {
+		return a.reads.Load() == 1 && stale.reads.Load() == 1 && spent.reads.Load() == 1 && current.reads.Load() == 1
+	})
+	quiet := func(c *codexHomeCounters, what string) {
+		t.Helper()
+		select {
+		case <-c.refreshed:
+			t.Fatal(what)
+		case <-time.After(30 * time.Millisecond):
+		}
 	}
+	quiet(&stale, "a home not in use started app-server at start")
 	service.publishQuota(0, jobs[0], codexHomeQuota("~/.codex", 40, now), now)
-	select {
-	case <-b.refreshed:
-		t.Fatal("other homes refreshed while the home in use has room")
-	case <-time.After(30 * time.Millisecond):
-	}
+	quiet(&stale, "other homes refreshed while the home in use has room")
+	// The home in use runs low but still has room: no switch, and the
+	// homes a refresh could make candidates are refreshed.
 	service.publishQuota(0, jobs[0], codexHomeQuota("~/.codex", 8, now), now)
 	select {
-	case <-b.refreshed:
+	case <-stale.refreshed:
 	case <-time.After(2 * time.Second):
-		t.Fatal("the other home was not refreshed when the home in use ran low")
+		t.Fatal("the home with a stale reading was not refreshed when the home in use ran low")
 	}
+	quiet(&spent, "a home spent until its reset was refreshed")
+	quiet(&current, "a home with a current reading was refreshed")
 	service.publishQuota(0, jobs[0], codexHomeQuota("~/.codex", 7, now.Add(time.Minute)), now.Add(time.Minute))
-	select {
-	case <-b.refreshed:
-		t.Fatal("the other home was refreshed again within CodexAppServerEvery")
-	case <-time.After(30 * time.Millisecond):
-	}
+	quiet(&stale, "the stale home was refreshed again within CodexAppServerEvery")
 	if service.CodexHomeLabel() != "~/.codex" {
 		t.Fatalf("switched away from a home with room: %s", service.CodexHomeLabel())
 	}

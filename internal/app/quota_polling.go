@@ -288,10 +288,13 @@ func (s *PollingService) quotaJobInUse(index int) bool {
 	return s.jobAccountLocked(index) == ""
 }
 
-// refreshCodexCandidatesLocked asks every other Codex home that supports it
-// for an app-server refresh, at most every CodexAppServerEvery, so a switch
-// away from a home in use that runs low has current readings to choose from.
-func (s *PollingService) refreshCodexCandidatesLocked(now time.Time) {
+// refreshCodexCandidatesLocked asks the other Codex homes for an app-server
+// refresh, at most every CodexAppServerEvery, so a switch away from a home
+// in use that runs low has current readings to choose from. Only a home a
+// refresh could make a candidate is asked: one whose reading is missing,
+// stale or failed. A home read as without room for model stays so until its
+// window resets, and a current reading needs no refresh.
+func (s *PollingService) refreshCodexCandidatesLocked(model string, now time.Time) {
 	if !s.codexCandidatesAt.IsZero() && now.Sub(s.codexCandidatesAt) < usage.CodexAppServerEvery {
 		return
 	}
@@ -299,6 +302,13 @@ func (s *PollingService) refreshCodexCandidatesLocked(now time.Time) {
 	for i, job := range s.quotaJobs {
 		if job.Provider != "codex" || job.Home == "" || job.Refresh == nil || s.jobAccountLocked(i) == "" {
 			continue
+		}
+		q := s.quotas[i]
+		if left, known := codexHomeLeft(q, model, now); known && !HasDispatchRoom("codex", left) {
+			continue // Spent until its reset.
+		}
+		if q.Provider != "" && q.Known && !q.Stale && q.Err == "" {
+			continue // Current already.
 		}
 		select {
 		case s.kicks[i] <- make(chan LimitRefreshResult, 1):

@@ -250,7 +250,7 @@ func (s *PollingService) autoSwitchCodexHomeLocked(model string, now time.Time) 
 	if !ok && known && activeLeft <= codexCandidateRefreshLeft {
 		// Other homes refresh from app-server only on demand: ask now, so
 		// the next reading can switch to one with current figures.
-		s.refreshCodexCandidatesLocked(now)
+		s.refreshCodexCandidatesLocked(model, now)
 	}
 	if !ok {
 		if model == "" || known && HasDispatchRoom(active.Provider, activeLeft) {
