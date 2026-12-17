@@ -69,7 +69,11 @@ func ReadCodexLimits(now time.Time, codexHome string) Quota {
 
 // CodexLimitWatch is owned by one account poller. Between reconciliations
 // it checks metadata for the local cache and at most maxRollouts reports.
-type CodexLimitWatch struct{ files map[string]time.Time }
+// It keeps each rollout's parsed tail, so a read parses only appended bytes.
+type CodexLimitWatch struct {
+	files map[string]time.Time
+	tails rolloutTails
+}
 
 func limitModified(path string) time.Time {
 	if info, err := os.Lstat(path); err == nil {
@@ -104,12 +108,14 @@ func (w *CodexLimitWatch) Read(now time.Time, codexHome string) Quota {
 		}
 	}
 	files := rollouts(dir)
+	var tails *rolloutTails
 	if w != nil {
 		for _, f := range files {
 			w.files[f.path] = f.mod
 		}
+		tails = &w.tails
 	}
-	q, logs := rolloutReports(now, files)
+	q, logs := rolloutReportsFrom(now, files, tails)
 	rollout := planCand{q.Plan, q.PlanAsOf}
 	rec := readCodexLimitsRecord(home)
 	var server planCand

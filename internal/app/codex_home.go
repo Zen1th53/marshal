@@ -105,6 +105,10 @@ func applySavedCodexHome() {
 	}
 }
 
+// codexCandidateRefreshLeft is the percent left in the home in use at or
+// below which the other homes are refreshed from app-server.
+const codexCandidateRefreshLeft = 10
+
 // codexHomeLeft is the reading of the tightest window for this model at now.
 func codexHomeLeft(q usage.Quota, model string, now time.Time) (int, bool) {
 	win, ok := q.ModelBindingAt(model, now)
@@ -243,6 +247,11 @@ func (s *PollingService) autoSwitchCodexHomeLocked(model string, now time.Time) 
 	active, _ := usage.DispatchQuota(qs, "codex")
 	activeLeft, known := codexHomeLeft(active, model, now)
 	to, left, ok := codexHomeSwitchFor(qs, model, now)
+	if !ok && known && activeLeft <= codexCandidateRefreshLeft {
+		// Other homes refresh from app-server only on demand: ask now, so
+		// the next reading can switch to one with current figures.
+		s.refreshCodexCandidatesLocked(now)
+	}
 	if !ok {
 		if model == "" || known && HasDispatchRoom(active.Provider, activeLeft) {
 			s.codexNoEligibleHome = false

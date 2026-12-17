@@ -16,11 +16,20 @@ import (
 )
 
 const (
+	// codexOtherHomeEvery is how often a Codex home not in use is read.
+	// Its session logs change only when the owner uses it outside Marshal,
+	// and its app-server runs only on request or when the home in use runs
+	// low (refreshCodexCandidatesLocked).
+	codexOtherHomeEvery = 12 * time.Minute
 	fileQuotaTimeout    = 5 * time.Second
 	liveQuotaEvery      = 5 * time.Minute
 	liveQuotaTimeout    = 15 * time.Second
 	codexRefreshTimeout = 15 * time.Second // one app-server read, plus cleanup
 	agyQuotaTimeout     = 55 * time.Second // 20 seconds for models, 30 for /usage, plus cleanup
+	// agyQuotaCheckEvery is how often the agy job looks: whether agy is on,
+	// and whether a CLI read is due (usage.AgyQuotaEvery, longer while agy
+	// is spent). A look that is not due starts nothing.
+	agyQuotaCheckEvery = time.Minute
 )
 
 // QuotaJob reads one provider account. Each account has its own schedule and
@@ -46,6 +55,9 @@ type QuotaJob struct {
 	initial      usage.Quota
 	localChanged func() bool
 	localRead    func(context.Context, time.Time) usage.Quota
+	// whenDisabled, when set, is published instead of a read while the
+	// project turns the provider off, so its CLI never starts then.
+	whenDisabled func(time.Time) usage.Quota
 }
 
 func providerQuotaJobs(root string) []QuotaJob {
@@ -90,8 +102,10 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 		}
 		switch job.Provider {
 		case "codex":
-			// Check local reports every 30 seconds. The app-server has
-			// an independent, shared five-minute throttle per home.
+			// Check the home in use's local reports every 30 seconds and
+			// the other homes' every codexOtherHomeEvery. Only the home in
+			// use refreshes from app-server on that schedule, under its
+			// shared five-minute throttle per home.
 			active, homeErr := provider.Spec().StateDirIn(nil, root)
 			if homeErr != nil {
 				job.Read = func(context.Context, time.Time) usage.Quota {
@@ -154,12 +168,23 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 				return usage.ReadOpenCodeGo(ctx, now, root)
 			}
 		case "agy":
-			job.Every, job.Timeout = usage.AgyQuotaEvery, agyQuotaTimeout
+			// The CLI itself runs at most every usage.AgyQuotaEvery, sooner
+			// after an agy worker finished, and not while agy is spent.
+			job.Every, job.Timeout, job.WorkerMinInterval = agyQuotaCheckEvery, agyQuotaTimeout, usage.AgyAfterUseEvery
 			seen := usage.AgySeenGroupsFile()
 			if seen != "" && os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
 				if cached, ok := usage.CachedAgy(time.Now(), seen); ok && cached.Known {
 					job.initial = cached
 				}
+			}
+			job.whenDisabled = func(now time.Time) usage.Quota {
+				// The last figures any Marshal process read, without agy.
+				if os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
+					if q, ok := usage.CachedAgy(now, seen); ok {
+						return q
+					}
+				}
+				return usage.Quota{Provider: "agy", ReadAt: now, Reason: usage.ReasonDisabled}
 			}
 			job.Read = func(ctx context.Context, now time.Time) usage.Quota {
 				if seen == "" {
@@ -204,8 +229,9 @@ func (s *PollingService) runQuotaPoller(ctx context.Context, index int, job Quot
 			return
 		case <-local:
 			// A local report changed. Re-read files without waking the CLI
-			// or postponing its independent refresh deadline.
-			if job.localChanged() {
+			// or postponing its independent refresh deadline. A Codex home
+			// not in use waits for its own slower schedule.
+			if s.quotaJobInUse(index) && job.localChanged() {
 				localJob := job
 				if job.localRead != nil {
 					localJob.Read = job.localRead
@@ -213,8 +239,15 @@ func (s *PollingService) runQuotaPoller(ctx context.Context, index int, job Quot
 				s.readQuota(ctx, index, localJob, nil)
 			}
 		case <-next.C:
+			inUse := s.quotaJobInUse(index)
+			if !inUse && !lastRead.IsZero() && time.Since(lastRead) < codexOtherHomeEvery {
+				// A Codex home not in use is read every codexOtherHomeEvery;
+				// the shorter tick notices at once when it is put in use.
+				next.Reset(job.Every)
+				continue
+			}
 			var failure error
-			if job.AutoRefresh {
+			if job.AutoRefresh && inUse {
 				failure = quotaRefreshFailure(s.refreshQuota(ctx, job))
 			}
 			lastRead = time.Now()
@@ -230,6 +263,46 @@ func (s *PollingService) runQuotaPoller(ctx context.Context, index int, job Quot
 			if failure := quotaRefreshFailure(result); result.Changed || failure != nil {
 				s.readQuota(ctx, index, job, failure)
 			}
+		}
+	}
+}
+
+// providerEnabled reports whether the project lets provider take work.
+// Without a project (a standalone workspace) every provider is on.
+func (s *PollingService) providerEnabled(provider string) bool {
+	if s.runtime == nil || s.runtime.store == nil {
+		return true
+	}
+	saved, err := s.runtime.store.GetMarshalSettings(context.Background(), s.runtime.ProjectID())
+	return err != nil || saved.Value.ProviderEnabled(provider)
+}
+
+// quotaJobInUse reports whether job index is read on the full schedule: every
+// job except a Codex home that is not the one in use.
+func (s *PollingService) quotaJobInUse(index int) bool {
+	if s.quotaJobs[index].Home == "" {
+		return true
+	}
+	s.quotaMu.Lock()
+	defer s.quotaMu.Unlock()
+	return s.jobAccountLocked(index) == ""
+}
+
+// refreshCodexCandidatesLocked asks every other Codex home that supports it
+// for an app-server refresh, at most every CodexAppServerEvery, so a switch
+// away from a home in use that runs low has current readings to choose from.
+func (s *PollingService) refreshCodexCandidatesLocked(now time.Time) {
+	if !s.codexCandidatesAt.IsZero() && now.Sub(s.codexCandidatesAt) < usage.CodexAppServerEvery {
+		return
+	}
+	s.codexCandidatesAt = now
+	for i, job := range s.quotaJobs {
+		if job.Provider != "codex" || job.Home == "" || job.Refresh == nil || s.jobAccountLocked(i) == "" {
+			continue
+		}
+		select {
+		case s.kicks[i] <- make(chan LimitRefreshResult, 1):
+		default: // A refresh is already queued.
 		}
 	}
 }
@@ -291,6 +364,9 @@ func (s *PollingService) WorkerFinished(provider string) {
 	if s == nil {
 		return
 	}
+	if provider == "agy" {
+		usage.NoteAgyUsed()
+	}
 	s.quotaMu.Lock()
 	var dispatch []int
 	for i, job := range s.quotaJobs {
@@ -319,6 +395,10 @@ func quotaRefreshFailure(result LimitRefreshResult) error {
 
 func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob, refreshErr error) {
 	readAt := s.now()
+	if job.whenDisabled != nil && !s.providerEnabled(job.Provider) {
+		s.publishQuota(index, job, job.whenDisabled(readAt), readAt)
+		return
+	}
 	readCtx, cancel := context.WithTimeout(ctx, job.Timeout)
 	defer cancel()
 	result := make(chan usage.Quota, 1)
