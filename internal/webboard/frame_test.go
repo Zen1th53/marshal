@@ -174,7 +174,7 @@ func TestFrameMapsEveryField(t *testing.T) {
 func frameKey(t *testing.T, b vm.Board) []byte {
 	t.Helper()
 	s := Server{ctx: t.Context(), source: func() vm.Board { return b }}
-	_, key, err := s.encodeCurrentFrame(0)
+	_, key, _, err := s.encodeCurrentFrame(0)
 	if err != nil {
 		t.Fatal(err)
 	}

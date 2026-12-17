@@ -11,8 +11,10 @@
 package webboard
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
-	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -758,15 +760,149 @@ func FromBoard(b vm.Board) Frame {
 	return f
 }
 
-// tokenParam is a private link's key in free text ("?token=…", "&t=…"),
-// as JSON writes it (& is \u0026).
-var tokenParam = regexp.MustCompile(`((?:[?&]|\\u0026)(?:token|t)=)[A-Za-z0-9_.~%-]+`)
-
 // encodeFrame is f as JSON with private link keys cut out of free text.
 func encodeFrame(f Frame) ([]byte, error) {
-	body, err := json.Marshal(f)
+	body, _, err := encodeFrameKeyed(f)
+	return body, err
+}
+
+// encodeFrameKeyed is encodeFrame and f's change key from one encode of the
+// frame. The key is a hash of the body without what changes on its own:
+// the clock (now, top.clock), the approvals' ages and the seconds since the
+// last tool call (the page ticks both from the frame's time; only whether
+// there was a tool call stays) and the host gauges (sent apart as vitals).
+// Everything
+// else, the action tokens included, is in it, so spending a token or any
+// other change wakes the stream. When a part cannot be found the key is
+// the whole body: the frame counts as changed, never as unchanged.
+func encodeFrameKeyed(f Frame) (body, key []byte, err error) {
+	raw, err := json.Marshal(f)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return tokenParam.ReplaceAll(body, []byte("${1}…")), nil
+	body = redactTokenParams(raw)
+	key, _ = changeKey(body, f)
+	return body, key, nil
+}
+
+// changeKey hashes body with the volatile parts of f replaced by their
+// blank forms; ok is false when a part was not found and the whole body
+// was hashed. The parts are listed in the order json.Marshal writes them.
+func changeKey(body []byte, f Frame) (key []byte, ok bool) {
+	blankTop := f.Top
+	blankTop.Clock = ""
+	parts := [][2][]byte{{
+		jsonFields("now", f.Now, "top", f.Top),
+		jsonFields("now", "", "top", blankTop),
+	}}
+	if slices.ContainsFunc(f.Approvals, func(a Approval) bool { return a.AgeSec != 0 }) {
+		blank := slices.Clone(f.Approvals)
+		for n := range blank {
+			blank[n].AgeSec = 0
+		}
+		parts = append(parts, [2][]byte{jsonFields("approvals", f.Approvals), jsonFields("approvals", blank)})
+	}
+	if f.Steps.Quiet > 1 {
+		blank := f.Steps
+		blank.Quiet = 1
+		parts = append(parts, [2][]byte{jsonFields("steps", f.Steps), jsonFields("steps", blank)})
+	}
+	blankSystem := f.System
+	blankSystem.CPUPct, blankSystem.MemPct, blankSystem.DiskPct, blankSystem.TempC = 0, 0, 0, 0
+	parts = append(parts, [2][]byte{jsonFields("system", f.System), jsonFields("system", blankSystem)})
+
+	h := sha256.New()
+	rest := body
+	for _, p := range parts {
+		i := bytes.Index(rest, p[0])
+		if p[0] == nil || p[1] == nil || i < 0 {
+			sum := sha256.Sum256(body)
+			return sum[:], false
+		}
+		h.Write(rest[:i])
+		h.Write(p[1])
+		rest = rest[i+len(p[0]):]
+	}
+	h.Write(rest)
+	return h.Sum(nil), true
+}
+
+// jsonFields is how a frame's body writes consecutive fields: name, value
+// pairs as "name":value,"name":value, private link keys cut as in the
+// body. nil when a value does not encode.
+func jsonFields(pairs ...any) []byte {
+	var out []byte
+	for n := 0; n+1 < len(pairs); n += 2 {
+		name, err := json.Marshal(pairs[n])
+		if err != nil {
+			return nil
+		}
+		value, err := json.Marshal(pairs[n+1])
+		if err != nil {
+			return nil
+		}
+		if n > 0 {
+			out = append(out, ',')
+		}
+		out = append(append(append(out, name...), ':'), value...)
+	}
+	return redactTokenParams(out)
+}
+
+// redactTokenParams cuts private link keys out of encoded JSON: the value
+// after every "?token=", "&token=", "?t=" or "&t=" (& also as JSON writes
+// it, \u0026) becomes "…". One pass that looks only at the "=" signs; it
+// does exactly what replacing the regular expression
+// ((?:[?&]|\\u0026)(?:token|t)=)[A-Za-z0-9_.~%-]+ by "${1}…" did
+// (TestRedactTokenParamsMatchesRegexp, FuzzRedactTokenParams).
+func redactTokenParams(body []byte) []byte {
+	var out []byte // nil until the first key: most frames have none
+	copied, last := 0, 0
+	for i := 0; i < len(body); {
+		j := bytes.IndexByte(body[i:], '=')
+		if j < 0 {
+			break
+		}
+		eq := i + j
+		i = eq + 1
+		if !linkKeyBefore(body, eq, last) {
+			continue
+		}
+		end := eq + 1
+		for end < len(body) && tokenParamByte(body[end]) {
+			end++
+		}
+		if end == eq+1 {
+			continue
+		}
+		out = append(out, body[copied:eq+1]...)
+		out = append(out, "…"...)
+		copied, last, i = end, end, end
+	}
+	if out == nil {
+		return body
+	}
+	return append(out, body[copied:]...)
+}
+
+// linkKeyBefore reports whether body[:eq] ends with "token" or "t" after
+// "?", "&" or "\u0026", all of it at or after from.
+func linkKeyBefore(body []byte, eq, from int) bool {
+	name := eq - 1
+	switch {
+	case name >= 0 && body[name] == 't':
+	case bytes.HasSuffix(body[:eq], []byte("token")):
+		name = eq - len("token")
+	default:
+		return false
+	}
+	if name-1 >= from && (body[name-1] == '?' || body[name-1] == '&') {
+		return true
+	}
+	return name-6 >= from && bytes.HasSuffix(body[:name], []byte(`\u0026`))
+}
+
+// tokenParamByte is a byte of a link key's value: A-Z a-z 0-9 _ . ~ % -.
+func tokenParamByte(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '.' || c == '~' || c == '%' || c == '-'
 }

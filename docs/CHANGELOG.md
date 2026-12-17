@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **An open Web Board costs almost nothing while nothing changes.** It sends the Board again only when something on it changes, instead of about once a second; the computer's CPU, memory, disk and temperature figures come on their own, at most every 5 s. The page shows the same as before.
+
 ## 1.0.4
 
 When a provider refuses a worker's tool, Marshal now says what was refused and how to allow it, from use of 1.0.3.

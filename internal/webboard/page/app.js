@@ -4970,6 +4970,9 @@
     c.setAttribute("datetime", now.toISOString());
     tickLanes();
     tickLimits(now.getTime());
+    // An idle Board sends no frame while nothing changes: draw the last
+    // one again, so what reads the time ("2m ago") moves as it did.
+    if (frame && token && !downAt) render(frame);
   }
 
   function live(state, text) {
@@ -5011,7 +5014,24 @@
       if (line.indexOf("event:") === 0) event = line.slice(6).trim();
       else if (line.indexOf("data:") === 0) data.push(line.slice(5).replace(/^ /, ""));
     });
+    if (frame && token) lastOK = new Date();
     if (event === "board" && data.length) onFrame(data.join("\n"));
+    else if (event === "vitals" && data.length) onVitals(data.join("\n"));
+  }
+
+  // onVitals reads the host gauges the Board sends apart from its frames,
+  // at most every 5 s: they replace the frame's own, and the page draws
+  // them where it draws those. The frame's time (frameAt) stays.
+  function onVitals(data) {
+    if (!token || !frame) return;
+    var v;
+    try { v = JSON.parse(data); } catch (e) { return; }
+    if (!v || typeof v !== "object") return;
+    var s = {}, old = frame.system || {};
+    Object.keys(old).forEach(function (k) { s[k] = old[k]; });
+    ["cpuPct", "memPct", "diskPct", "tempC"].forEach(function (k) { if (typeof v[k] === "number") s[k] = v[k]; });
+    frame.system = s;
+    render(frame);
   }
 
   // connect reads /api/events with fetch, since EventSource cannot send the
