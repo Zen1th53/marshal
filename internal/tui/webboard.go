@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
@@ -409,7 +410,11 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	srv.ConfigureDisplay(w.webDisplaySource())
+	// settingsRev moves when the display read sees the store or the Board
+	// change; the Web Board rereads capabilities only then (or after its
+	// max age), not on every frame.
+	settingsRev := new(atomic.Uint64)
+	srv.ConfigureDisplay(w.webDisplaySource(settingsRev))
 	srv.ConfigureActionFailure(w.OperatorBoardFailure)
 	srv.ConfigureDetails(w.webDetailsSource())
 	// The Team page asks for an explicit limits read when it opens and on
@@ -452,7 +457,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	srv.ConfigureProblemReports(&webboard.ProblemConfig{Root: w.workDir, Dir: reportStateDir})
 	if st != nil {
 		if err := srv.ConfigureSettings(webboard.SettingsConfig{
-			SourceContext: w.webSettingsStateContext, Store: st,
+			SourceContext: w.webSettingsStateContext, Revision: settingsRev.Load, Store: st,
 			CurrentStore: func() *store.Store { w.mu.RLock(); defer w.mu.RUnlock(); return w.store },
 			Reconcile:    w.reconcileWebRequests, AuditContinue: w.auditWebContinue,
 		}); err != nil {
@@ -580,8 +585,10 @@ func webLinkInAnswer(answer string) string {
 
 // The server serializes display reads. The cached Board is immutable.
 // Refresh the inexpensive system and clock fields on a copy, leaving the
-// task history and cards alone until their inputs change.
-func (w *Workspace) webDisplaySource() func(uint64) vm.Board {
+// task history and cards alone until their inputs change. settingsRev, when
+// set, moves whenever a store write, a repaint or a new frame revision is
+// seen, so the settings capabilities are reread only then.
+func (w *Workspace) webDisplaySource(settingsRev *atomic.Uint64) func(uint64) vm.Board {
 	var changes boardChanges
 	var last vm.Board
 	var revision, epoch uint64
@@ -593,6 +600,9 @@ func (w *Workspace) webDisplaySource() func(uint64) vm.Board {
 		st := w.store
 		w.mu.RUnlock()
 		changed := changes.changed(w.workers.context(), st)
+		if settingsRev != nil && (changed || rev != revision || epoch != frameRev) {
+			settingsRev.Add(1)
+		}
 		if changed || rev != revision || epoch != frameRev || now.Sub(collected) >= 30*time.Second || w.workRunning() || w.boardNeedsProgress() {
 			last = w.webBoardFrame()
 			collected, revision, epoch = now, rev, frameRev

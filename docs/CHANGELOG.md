@@ -26,6 +26,7 @@
 - **An open Marshal stays light on your computer.** Marshal no longer adds up the size of the Go build cache every five minutes, which took about a minute of one CPU core each time on a large cache. The Host view measures it when you open it, keeps the figure for six hours, and shows a very large cache as "large, over N GB" instead of counting every file.
 - **Codex limits cost less to follow.** Marshal reads only the new lines of Codex's session logs, and skips a log that has not changed. The Codex account in use is followed as before. Your other Codex accounts are read every 12 minutes and no longer start `codex app-server` on their own. When the account in use runs low, Marshal refreshes the other accounts whose figures are old, so it can still switch to one with room. Accounts known to be used up until their reset are not asked. Pressing refresh on the Web Board still refreshes every account.
 - **Antigravity (agy) limits are checked less often.** Marshal asks agy for its limits at most every 12 minutes, and two minutes after an agy worker finishes. It does not ask while agy is turned off for the project. When every agy model group is used up, it waits until the first one resets.
+- **An open Web Board costs almost nothing while nothing changes.** It sends the Board again only when something on it changes, instead of about once a second; the computer's CPU, memory, disk and temperature figures come on their own, at most every 5 s. The page shows the same as before.
 
 ## 1.0.4
 

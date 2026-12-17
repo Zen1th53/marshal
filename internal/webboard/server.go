@@ -111,6 +111,13 @@ type Server struct {
 	epoch      uint64
 	frameRev   uint64
 	frameBuild *frameBuild
+	// The host gauges of the last frame built and the last vitals event
+	// (vitals.go); frameMu guards them.
+	vitals      Vitals
+	vitalsKnown bool
+	vitalsSent  Vitals
+	vitalsBody  []byte
+	vitalsSeq   uint64
 
 	settingsReadMu sync.Mutex
 	settingsRead   *frameSettingsRead
@@ -670,13 +677,17 @@ func (s *Server) lastFrame(err error) ([]byte, uint64, error) {
 
 // refreshFrame does source I/O and encoding before taking the publication lock.
 func (s *Server) refreshFrame(build *frameBuild, revision, epoch uint64) {
-	body, key, err := s.encodeCurrentFrame(epoch)
+	body, key, vitals, err := s.encodeCurrentFrame(epoch)
 	s.frameMu.Lock()
 	defer s.frameMu.Unlock()
 	s.frameBuild = nil
 	build.err = err
 	defer close(build.done)
-	if err != nil || s.closed || s.ctx.Err() != nil || revision != s.frameRev {
+	if err != nil || s.closed || s.ctx.Err() != nil {
+		return
+	}
+	s.noteVitals(vitals)
+	if revision != s.frameRev {
 		return
 	}
 	s.lastBuilt = time.Now()
@@ -695,13 +706,13 @@ func (s *Server) ConfigureDisplay(display func(revision uint64) vm.Board) {
 	s.display = display
 }
 
-func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, err error) {
+func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, vitals Vitals, err error) {
 	s.frameMu.Lock()
 	revision := s.frameRev
 	s.frameMu.Unlock()
 	b, err := s.build(&revision)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, Vitals{}, err
 	}
 	f := FromBoard(b)
 	f.SettingsActions = s.frameSettings(&revision)
@@ -709,17 +720,8 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, err error) 
 	if s.sink != nil {
 		f.Act = s.mint(f, epoch)
 	}
-	body, err = encodeFrame(f)
-	if err != nil {
-		return nil, nil, err
-	}
-	// Ignore clocks in the change key, but keep action tokens so spending
-	// one wakes the stream.
-	b.Now, b.Top.Clock = time.Time{}, time.Time{}
-	kf := FromBoard(b)
-	kf.Act, kf.SettingsActions, kf.Review = f.Act, f.SettingsActions, f.Review
-	key, err = encodeFrame(kf)
-	return body, key, err
+	body, key, err = encodeFrameKeyed(f)
+	return body, key, vitalsOf(f.System), err
 }
 
 // currentFrame reads the live source for action admission. serveAct holds the
@@ -788,12 +790,14 @@ func (s *Server) unsubscribe(ch chan struct{}) {
 }
 
 // produce backs off after an unchanged frame. During activity it
-// wakes the streams when what it shows changed. It stops with the last
+// wakes the streams when what it shows changed, and at most every
+// vitalsEvery when only the host gauges changed. It stops with the last
 // stream.
 func (s *Server) produce() {
 	t := time.NewTicker(frameEvery)
 	defer t.Stop()
 	var sent uint64
+	vitalsAt := time.Now()
 	for {
 		select {
 		case <-s.ctx.Done():
@@ -808,13 +812,17 @@ func (s *Server) produce() {
 		}
 		s.subMu.Unlock()
 		_, seq, err := s.frame(s.ctx)
-		if err != nil || seq == sent {
+		changed := err == nil && seq != sent
+		vitals := s.publishVitals(&vitalsAt)
+		if changed {
+			t.Reset(frameEvery)
+			sent = seq
+		} else {
 			t.Reset(time.Second)
-			continue
 		}
-		t.Reset(frameEvery)
-		sent = seq
-		s.wakeStreams()
+		if changed || vitals {
+			s.wakeStreams()
+		}
 	}
 }
 
@@ -878,6 +886,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	var sent uint64
+	sentVitals, _ := s.publishedVitals()
 	if body, seq, err := s.frame(q.Context()); err == nil {
 		if !checkAccess() || write(func() error { return writeEvent(w, seq, body) }) != nil {
 			return
@@ -906,13 +915,17 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 			if !checkAccess() {
 				return
 			}
-			body, seq, err := s.frame(q.Context())
-			if err != nil || seq == sent {
-				continue
+			if body, seq, err := s.frame(q.Context()); err == nil && seq != sent {
+				sent = seq
+				if !checkAccess() || write(func() error { return writeEvent(w, seq, body) }) != nil {
+					return
+				}
 			}
-			sent = seq
-			if !checkAccess() || write(func() error { return writeEvent(w, seq, body) }) != nil {
-				return
+			if seq, body := s.publishedVitals(); seq != sentVitals {
+				sentVitals = seq
+				if !checkAccess() || write(func() error { return writeVitals(w, body) }) != nil {
+					return
+				}
 			}
 		}
 	}
