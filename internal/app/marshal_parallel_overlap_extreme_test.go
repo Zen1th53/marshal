@@ -28,6 +28,7 @@ func overlapLaneFixture(t *testing.T, paths map[string]string, checks map[string
 	fixture, _ := marshalUserCloseFixture(t, 1)
 	runtime := requiredProcess05TestRuntime(t, fixture)
 	ctx = requiredTestOwnerContext(t, runtime, ctx)
+	keepRuntimeStateOutOfDeliveryCheck(t, runtime.ProjectRoot())
 	worker := requiredProcess05TestHarnessName("test-harness")
 	projectRecord, err := runtime.Store().Project(ctx)
 	if err != nil {
@@ -107,7 +108,9 @@ func driveOverlapRun(ctx context.Context, t *testing.T, s *MarshalService, servi
 	var run marshal.Run
 	var err error
 	for round := 0; round < 12; round++ {
-		run, err = s.Execute(ctx, "overlap-run", brief, nil)
+		// Since v0.9.1 delivery waits for the owner's Deliver card; stop
+		// there so the merged integration head can still be read.
+		run, err = executeUntilOwnerCard(ctx, s, "overlap-run", brief)
 		if err != nil {
 			t.Fatalf("round %d: %v", round, err)
 		}

@@ -39,7 +39,7 @@ func TestNotCheckedNoticeNamesTheProviderThatBuilds(t *testing.T) {
 	// returned for rework cannot be reassigned, so the command is not offered.
 	note = uncheckedManualWorkerNote(run, "order-2", constitution.RuntimeState{HarnessGovernance: constitution.GovernanceDegraded})
 	if !strings.Contains(note, "order-2 builds with claude, which was checked for another version or its check expired") ||
-		!strings.Contains(note, "pick claude and press v") || strings.Contains(note, "you gave this task") || strings.Contains(note, "agy") {
+		!strings.Contains(note, "to check claude now, type /provider check claude") || strings.Contains(note, "you gave this task") || strings.Contains(note, "agy") {
 		t.Fatalf("notice %q; want claude named as the builder, with no owner's choice", note)
 	}
 	if strings.Contains(note, "/marshal reassign") {

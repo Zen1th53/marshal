@@ -55,6 +55,12 @@ func TestHostScopedAmendmentSurvivesDetach(t *testing.T) {
 			}
 			entered, release := make(chan struct{}), make(chan struct{})
 			s.Model = hostAmendModel{fake, entered, release}
+			// Since ab72dd55 the host keeps its own copy of a store-only
+			// service (with the host's delivery queue); bind the changed
+			// composition again so the host uses this model.
+			if err := h.BindMarshal("run", s); err != nil {
+				t.Fatal(err)
+			}
 			c := control.Command{RequestID: "amend", IdempotencyKey: "amend", TargetID: "run", ExpectedRevision: revision, Operation: control.MarshalAmend{Reason: "a clarify the task"}}
 			invalid := c
 			invalid.ExpectedRevision = 0

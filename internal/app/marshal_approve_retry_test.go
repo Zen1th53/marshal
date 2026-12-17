@@ -40,8 +40,10 @@ func testMarshalApproveRetry(t *testing.T, acceptance marshal.AcceptanceMode) {
 		t.Fatal(err)
 	}
 	expectedCalls := 1
-	if acceptance == marshal.AcceptMarshal {
-		expectedCalls = 2 // Plan and its separate standing delivery consent.
+	// Plan and its separate standing delivery consent. Since v0.9.1 an Auto
+	// run has no standing delivery: the owner's Deliver card delivers it.
+	if acceptance == marshal.AcceptMarshal && !OwnerDeliveryRequired(first) {
+		expectedCalls = 2
 	}
 	if calls != expectedCalls {
 		t.Fatalf("initial approval actor calls=%d, want %d", calls, expectedCalls)
@@ -50,7 +52,7 @@ func testMarshalApproveRetry(t *testing.T, acceptance marshal.AcceptanceMode) {
 	if err != nil || retry.PlanVersion != first.PlanVersion || calls != expectedCalls {
 		t.Fatalf("retry=%+v calls=%d err=%v", retry, calls, err)
 	}
-	run, err := s.Execute(ctx, "run", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
 	if err != nil || run.Tasks[0].State != marshal.Merged {
 		t.Fatalf("governed dispatch=%+v err=%v", run, err)
 	}

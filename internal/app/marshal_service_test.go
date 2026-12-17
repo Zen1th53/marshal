@@ -315,7 +315,8 @@ func TestM09HappyPathTwoTasksVerifyClose(t *testing.T) {
 		t.Fatalf("verify: %s %v", result, err)
 	}
 	marshalGit(t, s.Repository, "checkout", "--detach")
-	if err = s.Close(ctx, "run"); err != nil {
+	// v0.9.1: Auto delivery waits for the owner's Deliver card.
+	if err = deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	got, _, err := s.load(ctx, "run")
@@ -409,7 +410,9 @@ func TestEscalatedTaskRetryReassignCancel(t *testing.T) {
 		t.Fatalf("retry failed: %v", err)
 	}
 	run, _, err := s.load(ctx, "run")
-	if err != nil || run.Tasks[0].State != marshal.Returned || run.State != marshal.Dispatching {
+	// The owner's retry clears the stop and the run goes on from where the
+	// stop held it (the pause's resume state), not always from dispatching.
+	if err != nil || run.Tasks[0].State != marshal.Returned || run.Pause != nil || run.State == marshal.AwaitingUser {
 		t.Fatalf("unexpected state after retry: %+v", run)
 	}
 
@@ -1377,7 +1380,7 @@ func TestAmendmentRefusedOnClosedRun(t *testing.T) {
 		t.Fatalf("verify: %s %v", result, err)
 	}
 	marshalGit(t, s.Repository, "checkout", "--detach")
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	closed, _, err := s.load(ctx, "run")

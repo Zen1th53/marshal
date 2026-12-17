@@ -143,6 +143,9 @@ func TestChatManualBuildsWaitForStageAndWorkerCapacity(t *testing.T) {
 	ids := []string{first.TaskID, "order-2", "order-3", "order-4", "order-5"}
 	held := holdManualBuilds(service, ids...)
 	service.InstalledVersion = func(context.Context, string) string { return "test-worker" }
+	// v0.9.0: an order naming a worker whose CLI is not on PATH is refused;
+	// put a fixture claude CLI there (its turns are never used here).
+	installFixtureCLI(t, "claude", "")
 	strongFixtureProviders(t, r, service, "codex", "claude")
 	var builds sync.WaitGroup
 	defer func() {
@@ -286,7 +289,7 @@ func TestManualTwoTasksBuildAtOnce(t *testing.T) {
 			t.Fatalf("merge of %s = %q", id, got)
 		}
 	}
-	if got := manualAnswer(t, "merge of "+second, m.start("merge", second)); !strings.Contains(got, "merged and delivered") {
+	if got := manualAnswer(t, "merge of "+second, m.start("merge", second)); !manualDelivered(got) {
 		t.Fatalf("merge of %s = %q", second, got)
 	}
 	for _, name := range []string{"order-1.txt", "order-2.txt"} {
@@ -332,7 +335,7 @@ func TestManualMergeWhileAnotherBuilds(t *testing.T) {
 	if task := m.task(second); task.State != marshal.HandedIn || task.ResultCommit == "" {
 		t.Fatalf("%s after its build = %s, result %q", second, task.State, task.ResultCommit)
 	}
-	if got := manualAnswer(t, "merge of "+second, m.start("merge", second)); !strings.Contains(got, "merged and delivered") {
+	if got := manualAnswer(t, "merge of "+second, m.start("merge", second)); !manualDelivered(got) {
 		t.Fatalf("merge of %s = %q", second, got)
 	}
 }
@@ -341,6 +344,10 @@ func TestManualMergeWhileAnotherBuilds(t *testing.T) {
 // run builds: the reassignment is applied at once, not queued behind it.
 func TestManualReassignWhileAnotherBuilds(t *testing.T) {
 	m, first, second := manualParallelFixture(t)
+	// v0.9.0 / v0.9.13: the new worker must be an installed CLI with a
+	// checked strong model; put a fixture claude CLI on PATH.
+	installFixtureCLI(t, "claude", "")
+	strongFixtureProviders(t, m.r, m.service, "claude")
 	held := holdManualBuilds(m.service, first)
 	built := m.start("build", first)
 	held.waitEntered(t, "build of "+first)

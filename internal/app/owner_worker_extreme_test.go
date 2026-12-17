@@ -100,6 +100,11 @@ func ownerWorkerProject(t *testing.T) (context.Context, *Runtime, *MarshalServic
 	}
 	service.Drivers = drivers
 	service.InstalledVersion = func(context.Context, string) string { return "1.0" }
+	// Since v0.9.13 a named builder model is used only when its provider's
+	// CLI is found; put fixture CLIs for the other two providers on PATH
+	// (manualReviewStub already put codex there).
+	installFixtureCLI(t, "agy", "")
+	installFixtureCLI(t, "claude", "")
 	strongFixtureProviders(t, r, service, "codex", "claude", "agy")
 	return ctx, r, service, result, launches
 }
@@ -160,7 +165,7 @@ func TestOwnerReassignedManualTaskBuildsOnAgy(t *testing.T) {
 		t.Fatal("agy was marked out of limit although its Gemini group has limit left")
 	}
 	if len(notes) != 1 || !strings.Contains(notes[0], "builds with agy") || !strings.Contains(notes[0], "has not been checked by MARSHAL") ||
-		!strings.Contains(notes[0], "pick agy") || strings.Contains(notes[0], "claude") {
+		!strings.Contains(notes[0], "type /provider check agy") || strings.Contains(notes[0], "claude") {
 		t.Fatalf("not-checked notice = %q; want one notice naming agy, the provider that builds", notes)
 	}
 }

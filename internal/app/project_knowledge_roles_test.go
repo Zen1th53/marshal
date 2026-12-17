@@ -106,7 +106,7 @@ func TestWorkerKnowledgeFollowsPreparedSnapshot(t *testing.T) {
 		}
 		return nil, os.WriteFile(filepath.Join(request.Worktree, "a.txt"), []byte("done\n"), 0600)
 	}}
-	if _, err := s.Execute(t.Context(), "run", marshalBrief, nil); err != nil {
+	if _, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !seen {

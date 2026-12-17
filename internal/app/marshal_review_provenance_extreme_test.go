@@ -43,8 +43,9 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 		if review.Verdict != marshal.VerdictReturn {
 			t.Fatal("guidance changed independent verdict")
 		}
-		if control == marshal.ControlStrict && !strings.Contains(string(prompt), "return it for any departure") {
-			t.Fatal("strict instruction contract removed")
+		// v0.9.14: the blocker rule is the same at every control level.
+		if !strings.Contains(string(prompt), "Blockers are limited to a failed criterion") {
+			t.Fatalf("%s review lost the blocker rule", control)
 		}
 	}
 }

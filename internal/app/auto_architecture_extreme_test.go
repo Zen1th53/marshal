@@ -96,15 +96,16 @@ func autoArchitectureDelivery(t *testing.T, scenario string) {
 	defer cancel()
 	result := make(chan error, 1)
 	awaitingReview := make(chan struct{}, 1)
-	go func() {
-		run, err := s.Execute(ctx, id, MarshalTaskBrief, func(run marshal.Run) {
-			if strings.HasPrefix(run.ArchitectureProgress, "Review and Accept revision ") {
-				select {
-				case awaitingReview <- struct{}{}:
-				default:
-				}
+	observe := ownerAnswersDeliverCard(t, r, id, func(run marshal.Run) {
+		if strings.HasPrefix(run.ArchitectureProgress, "Review and Accept revision ") {
+			select {
+			case awaitingReview <- struct{}{}:
+			default:
 			}
-		})
+		}
+	})
+	go func() {
+		run, err := s.Execute(ctx, id, MarshalTaskBrief, observe)
 		want := marshal.Closed
 		if failCheck {
 			want = marshal.AwaitingUser

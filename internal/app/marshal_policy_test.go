@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,7 +205,13 @@ printf '%s\n' '{"type":"result","session_id":"fresh-design-session","structured_
 		approved.ReviewPolicy.Design != marshal.DesignReviewRequired || approved.ReviewPolicy.Actor == "" || approved.ReviewPolicy.ConfirmedAt.IsZero() {
 		t.Fatalf("unexpected review policy snapshot: %+v", approved.ReviewPolicy)
 	}
-	if err := s.AuthorizeDelivery(ctx, "run-design", approved.ApprovalScopeDigest); err != nil {
+	// v0.9.1: an Auto run has no standing delivery; only the owner's Deliver
+	// card delivers it. Elsewhere the standing authorization is still granted.
+	if err := s.AuthorizeDelivery(ctx, "run-design", approved.ApprovalScopeDigest); OwnerDeliveryRequired(approved) {
+		if !errors.Is(err, ErrOwnerDeliveryRequired) {
+			t.Fatalf("AuthorizeDelivery granted standing delivery in Auto: %v", err)
+		}
+	} else if err != nil {
 		t.Fatalf("AuthorizeDelivery: %v", err)
 	}
 

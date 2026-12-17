@@ -22,7 +22,7 @@ func executeToDelivery(t *testing.T, s *MarshalService, ctx context.Context, id 
 	run, err := s.Execute(ctx, id, brief, observe)
 	if OwnerDeliveryRequired(run) {
 		if !errors.Is(err, ErrOwnerDeliveryRequired) || run.State != marshal.Verifying {
-			return run, fmt.Errorf("expected owner delivery at verification, got %s: %v", run.State, err)
+			return run, fmt.Errorf("expected owner delivery at verification, got %s: %w", run.State, err)
 		}
 		return run, nil
 	}

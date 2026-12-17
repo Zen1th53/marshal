@@ -44,6 +44,9 @@ func TestManualOrderNamingItsWorkerIsBuiltByThatWorkerWithItsModelAndEffort(t *t
 		}
 		return ""
 	}
+	// v0.9.0: an order naming a worker whose CLI is not on PATH is refused;
+	// put a fixture claude CLI there (the fixture drivers do the work).
+	installFixtureCLI(t, "claude", "")
 	strongFixtureProviders(t, r, service, "codex", "claude")
 	// An order that names no worker goes to the Marshal's provider.
 	if worker, _ := manualOrderWorker(service); worker != "codex" {
@@ -150,6 +153,12 @@ func TestNativeDispatchChecksAndLaunchesTaskModelBeforeProviderDefault(t *testin
 	} {
 		t.Run(tc.provider+"/"+tc.expected, func(t *testing.T) {
 			ctx, r, s, order, launches := ownerWorkerProject(t)
+			if tc.provider == "agy" {
+				// The builder check needs the agy CLI on PATH (v0.9.13
+				// strong-model check before the build); the fixture
+				// driver does the work.
+				installFixtureCLI(t, "agy", "")
+			}
 			s.WorkerModels = fakeWorkerModels
 			task := ownerWorkerTask(t, ctx, s, order.RunID, order.TaskID)
 			if task.Worker != tc.provider || tc.choice != "" {

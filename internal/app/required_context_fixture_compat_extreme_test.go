@@ -74,6 +74,10 @@ func requiredProcess05TestRuntime(t *testing.T, fixture *MarshalService) *Runtim
 	if _, err := Bootstrap(t.Context(), repo.Path()); err != nil {
 		t.Fatal(err)
 	}
+	// Opening a project from the CLI always excludes the runtime state
+	// (cli excludeRuntimeState); without it delivery stops on
+	// "Untracked files block delivery (.marshal/...)".
+	keepRuntimeStateOutOfDeliveryCheck(t, repo.Path())
 	clients := map[string]adapter.Adapter{}
 	for _, name := range []string{"codex", "agy"} {
 		clients[name] = &requiredOwnedFixtureAdapter{provider: name}

@@ -101,7 +101,7 @@ func TestExtremeRunParallelCrossReviewAndVerifier(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, execErr := s.Execute(ctx, "run-ultra", marshalBrief, nil)
+		_, execErr := executeToDelivery(t, s, ctx, "run-ultra", marshalBrief, nil)
 		done <- execErr
 	}()
 
@@ -419,7 +419,7 @@ func TestExtremeGlobalCap(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	finalRun, err := s.Execute(ctx, "run-global-cap", marshalBrief, nil)
+	finalRun, err := executeToDelivery(t, s, ctx, "run-global-cap", marshalBrief, nil)
 	if err != nil {
 		t.Fatalf("execute failed: %v", err)
 	}
@@ -628,7 +628,7 @@ func TestExtremeDependenciesRespected(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	finalRun, err := s.Execute(ctx, "run-deps", marshalBrief, nil)
+	finalRun, err := executeToDelivery(t, s, ctx, "run-deps", marshalBrief, nil)
 	if err != nil {
 		t.Fatalf("execute failed: %v", err)
 	}
@@ -698,7 +698,7 @@ func TestExtremeConfigurableLimitsViaSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	finalRun, err := s.Execute(ctx, "run-config", marshalBrief, nil)
+	finalRun, err := executeToDelivery(t, s, ctx, "run-config", marshalBrief, nil)
 	if err != nil {
 		t.Fatalf("execute failed: %v", err)
 	}

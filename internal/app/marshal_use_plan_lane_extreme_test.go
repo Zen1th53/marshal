@@ -115,8 +115,10 @@ func TestUsePlanAfterReworkLimitContinuesPriorTaskLanes(t *testing.T) {
 	if limited.Pause == nil || limited.Pause.Code != marshal.CodeGovernedRework || calls.Load() != 2 {
 		t.Fatalf("first run did not stop at its rework limit: %+v calls=%d", limited.Pause, calls.Load())
 	}
-	// The stop names a way on that keeps the run's work.
-	if next := strings.Join(limited.Pause.Resolutions, " "); !strings.Contains(next, "/marshal reassign fix") || !strings.Contains(next, `"action":"reassign"`) {
+	// The stop names a way on that keeps the run's work. Since v0.9.2 only
+	// the owner moves an escalated task, so the way on is the owner's own
+	// command (v0.9.9 dropped the Marshal's reassign proposal from it).
+	if next := strings.Join(limited.Pause.Resolutions, " "); !strings.Contains(next, "/marshal reassign fix") || !strings.Contains(next, "then continue") {
 		t.Fatalf("rework-limit stop gives no working path: %q", next)
 	}
 	parent := ""

@@ -133,8 +133,10 @@ func TestAutoImportsAndDispatchesWhileArchitectureAcceptanceIsPending(t *testing
 	if err := r.validateApprovedFallbackProfile(owned, s, ownedRun, actual, "claude"); err == nil {
 		t.Fatal("provisional approval allowed an unverified fallback")
 	}
-	// Both live review roles use this read-only turn path.
+	// Both live review roles use this read-only turn path. Since v0.9.13
+	// a reviewer runs only on a checked strong model.
 	reviewStub(t, string(marshal.VerdictAccept), "", nil)
+	strongFixtureProviders(t, r, r.Marshal(), "codex")
 	cli := &MarshalCLI{Provider: "codex", Dir: r.ProjectRoot(), ProjectID: r.ProjectIdentity(), runtime: r}
 	reviewCtx := s.architectureReviewContext(owned, approved)
 	if review, err := cli.Review(reviewCtx, approved.Tasks[0], marshal.HandIn{}, marshal.ControlFree); err != nil || review.Verdict != marshal.VerdictAccept {
@@ -168,14 +170,14 @@ func TestAutoImportsAndDispatchesWhileArchitectureAcceptanceIsPending(t *testing
 		t.Fatal(err)
 	}
 	gitTest(t, r.ProjectRoot(), "switch", "--detach", approved.BaseCommit)
-	if err := s.Close(owned, "auto-run"); err == nil || !strings.Contains(err.Error(), "delivery awaits an accepted architecture revision") {
+	if err := ownerCloseAuto(t, owned, r, s, "auto-run"); err == nil || !strings.Contains(err.Error(), "delivery awaits an accepted architecture revision") {
 		t.Fatalf("delivery without Accept: %v", err)
 	}
 	if got := gitTest(t, r.ProjectRoot(), "rev-parse", approved.TargetRef); got != approved.BaseCommit {
 		t.Fatalf("target moved before acceptance: %s", got)
 	}
 	acceptAutoArchitecture(t, r, StructureLaunch, "browser:auto-first")
-	if err := s.Close(owned, "auto-run"); err != nil {
+	if err := ownerCloseAuto(t, owned, r, s, "auto-run"); err != nil {
 		t.Fatalf("delivery after Accept: %v", err)
 	}
 	closed, err := s.Snapshot(ctx, "auto-run")
@@ -332,7 +334,7 @@ func TestAutoIntegratesArchitectureDriftAndOffersWebRevision(t *testing.T) {
 	}
 	head := gitTest(t, dir, "rev-parse", integrationBranch("auto-integrated", run))
 	var stop *DeliveryStopError
-	if err := s.Close(owned, "auto-integrated"); !errors.As(err, &stop) || !strings.Contains(stop.Reason, "extra/extra.go") || !strings.Contains(stop.Reason, "uses part store") {
+	if err := ownerCloseAuto(t, owned, r, s, "auto-integrated"); !errors.As(err, &stop) || !strings.Contains(stop.Reason, "extra/extra.go") || !strings.Contains(stop.Reason, "uses part store") {
 		t.Fatalf("drift did not stop delivery: %v", err)
 	}
 	web, err := r.ArchitectureWorkspace(ctx)
@@ -348,11 +350,11 @@ func TestAutoIntegratesArchitectureDriftAndOffersWebRevision(t *testing.T) {
 	if err != nil || !revised.Registered {
 		t.Fatalf("integrated revision registration=%+v: %v", revised, err)
 	}
-	if err := s.Close(owned, "auto-integrated"); !errors.As(err, &stop) {
+	if err := ownerCloseAuto(t, owned, r, s, "auto-integrated"); !errors.As(err, &stop) {
 		t.Fatalf("pending revision let delivery through: %v", err)
 	}
 	acceptAutoArchitecture(t, r, SyncLaunch, "browser:auto-revision")
-	if err := s.Close(owned, "auto-integrated"); err != nil {
+	if err := ownerCloseAuto(t, owned, r, s, "auto-integrated"); err != nil {
 		t.Fatalf("accepted integrated revision did not allow delivery: %v", err)
 	}
 	if got := gitTest(t, dir, "rev-parse", run.TargetRef); got != head {
@@ -362,4 +364,23 @@ func TestAutoIntegratesArchitectureDriftAndOffersWebRevision(t *testing.T) {
 	if err != nil || !bound.Exact || len(bound.Bindings) == 0 || bound.Bindings[len(bound.Bindings)-1].Contract.Digest != revised.Digest {
 		t.Fatalf("delivered architecture binding=%+v: %v", bound.Bindings, err)
 	}
+}
+
+// ownerCloseAuto delivers an Auto run the way the owner does since v0.9.1:
+// the close waits for the Deliver card and the owner answers it. A refusal
+// before the card (an architecture gate, a drift stop) returns unchanged.
+func ownerCloseAuto(t *testing.T, owned context.Context, r *Runtime, s *MarshalService, id string) error {
+	t.Helper()
+	if err := s.Close(owned, id); !errors.Is(err, ErrOwnerDeliveryRequired) {
+		t.Fatalf("Auto close bypassed the owner's Deliver card: %v", err)
+	}
+	return s.closeRun(owned, id, func(marshal.Run) {
+		card, confirmed := r.OwnerDeliveryStatus(id)
+		if confirmed || card.RunID != id {
+			return
+		}
+		if err := r.ConfirmOwnerDelivery(owned, card, "test owner confirms delivery"); err != nil {
+			t.Error(err)
+		}
+	}, true)
 }

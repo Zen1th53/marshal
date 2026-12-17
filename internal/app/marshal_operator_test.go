@@ -71,7 +71,9 @@ func TestMarshalHelpCloseRecoveryInstruction(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The recovery instruction is plain and never asks to detach the checkout.
-	if err := deliverAsOwner(t, s, "run"); err == nil || !strings.Contains(err.Error(), "Stash them (git stash -u) or undo them, then press Enter to finish delivering.") || strings.Contains(err.Error(), "detach") || strings.Contains(err.Error(), "fast-forward it") {
+	// Since v0.9.5 the card's key is named "press y and confirm with Enter"
+	// (marshal/stop_text.go; CHANGELOG 0.9.7 "y then Enter does what the card says").
+	if err := deliverAsOwner(t, s, "run"); err == nil || !strings.Contains(err.Error(), "Stash them (git stash -u) or undo them, then press y and confirm with Enter to finish delivering.") || strings.Contains(err.Error(), "detach") || strings.Contains(err.Error(), "fast-forward it") {
 		t.Fatalf("close recovery: %v (repo %s)", err, repo)
 	}
 }

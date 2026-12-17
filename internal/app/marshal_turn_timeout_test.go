@@ -174,7 +174,7 @@ func TestMarshalExecuteStopsOnReviewTurnTimeoutAndResumeRetriesReview(t *testing
 	if _, err := s.Resume(ctx, "run"); err != nil {
 		t.Fatal(err)
 	}
-	resumed, err := s.Execute(ctx, "run", marshalBrief, nil)
+	resumed, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

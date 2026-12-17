@@ -195,7 +195,8 @@ func TestMarshalProcess05DeliversApprovedPlanNote(t *testing.T) {
 		if _, err := s.Resume(ctx, "run"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Execute(ctx, "run", brief, nil); err != nil {
+		// v0.9.1: the Auto run stops at the owner's Deliver card.
+		if _, err := executeUntilOwnerCard(ctx, s, "run", brief); err != nil {
 			t.Fatalf("resume governed task: %v", err)
 		}
 	}
