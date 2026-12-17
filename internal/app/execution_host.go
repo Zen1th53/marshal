@@ -139,6 +139,13 @@ func (h *ExecutionHost) BindMarshal(runID string, service *MarshalService) error
 	if service == nil || service.Store != h.runtime.Store() {
 		return model.ErrInvalid
 	}
+	// A service composed directly over the store still needs the host's
+	// delivery queue to publish the owner decision to its Board.
+	if service.runtime == nil {
+		bound := *service
+		bound.ownerDeliveries = &h.runtime.ownerDeliveries
+		service = &bound
+	}
 	h.services[runID] = service
 	if h.latest == "" {
 		h.latest = runID

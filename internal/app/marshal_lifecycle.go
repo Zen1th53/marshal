@@ -3185,7 +3185,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 		if err != nil {
 			return err
 		}
-		defer s.runtime.ownerDeliveries.CompareAndDelete(runID, pending)
+		defer s.deliveryQueue().CompareAndDelete(runID, pending)
 		if observe != nil {
 			observe(run)
 		}
