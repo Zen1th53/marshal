@@ -58,10 +58,15 @@ while read line; do echo input:$line; done
 	m.mu.Lock()
 	m.runID = "run-held"
 	m.mu.Unlock()
-	w.startMarshalChat(context.Background(), w.workDir)
+	if err := w.startMarshalChat(context.Background(), w.workDir); err != nil {
+		t.Fatal(err)
+	}
 	w.tmuxMu.Lock()
 	a := w.tmuxActiveWins["marshal-chat"]
 	w.tmuxMu.Unlock()
+	if a == nil {
+		t.Fatal("chat started without an active marshal-chat window")
+	}
 	defer a.cancel()
 	if len(a.args) == 0 {
 		t.Fatal("automatic chat has no Marshal role instructions")
