@@ -27,6 +27,18 @@ func (e *roleModelError) Error() string {
 	return NoStrongModel + e.role + ". " + e.detail + ". Waiting for the owner."
 }
 
+const modelChoiceResolution = "Choose a specific model or make a strong model available, then continue."
+
+// NoStrongModelReason returns the owner-facing explanation and next step
+// for a role-model refusal, or an empty string for other failures.
+func NoStrongModelReason(cause error) string {
+	var refusal *roleModelError
+	if !errors.As(cause, &refusal) {
+		return ""
+	}
+	return RedactApprovalText(NoStrongModel + refusal.role + ". " + refusal.detail + ". " + modelChoiceResolution)
+}
+
 func modelChoicePause(pause *marshal.Pause, cause error) bool {
 	var refusal *roleModelError
 	if !errors.As(cause, &refusal) {
@@ -37,7 +49,7 @@ func modelChoicePause(pause *marshal.Pause, cause error) bool {
 	}
 	pause.Reason = RedactApprovalText(refusal.Error())
 	pause.Detail = RedactApprovalText(refusal.Error())
-	pause.Resolutions = []string{"Choose a specific model or make a strong model available, then continue."}
+	pause.Resolutions = []string{modelChoiceResolution}
 	return true
 }
 
