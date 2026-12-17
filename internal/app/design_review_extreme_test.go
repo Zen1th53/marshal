@@ -33,6 +33,8 @@ printf '%s\n' '{"type":"result","session_id":"independent-review","structured_ou
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	installFixtureCLI(t, "claude", filepath.Join(bin, "claude"))
+	strongFixtureProviders(t, r, r.Marshal(), "claude")
 	req := DesignReviewRequest{Provider: "claude", Draft: "Design draft only", ReadingList: []string{"README.md"}}
 	result, err := r.ReviewDesign(t.Context(), "codex", req)
 	if err != nil {

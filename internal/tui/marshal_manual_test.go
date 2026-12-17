@@ -51,9 +51,8 @@ func manualTestModelWithTasks(t *testing.T, w *Workspace, tasks, requiredPrompt 
 		return fmt.Sprintf("printf '%%s\\n' '%s'\n", raw)
 	}
 	architecture := `{"title":"Example","purpose":"Describe the interface","summary":"One component","components":[{"id":"docs","name":"Docs","responsibility":"Explain usage","technology":"Markdown","files":["README.md"],"evidence":[]}],"connections":[],"constraints":[],"assumptions":[],"workers":[]}`
-	script := `#!/bin/sh
-if [ "$1" = "--version" ]; then printf 'codex-cli 1.0.0\n'; exit; fi
-if [ "$1" = "login" ] && [ "$2" = "status" ]; then printf 'Logged in\n'; exit; fi
+	checkRoleFixture(t, w, "codex", "codex-cli 1.0.0")
+	script := roleCLI("codex-cli 1.0.0") + `
 for arg do if [ "$arg" = "--help" ]; then exit; fi; done
 prompt=$(cat)
 case "$prompt" in
@@ -619,6 +618,7 @@ func (c blockedManualArchitectureClient) Submit(ctx context.Context, command con
 
 func TestManualHomeArchitectureRunsInBackground(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "home")
+	stubRoleModels(t, w, "codex")
 	enableManualPlanningForTest(t, w)
 	if _, err := w.manualPlanningCommand(t.Context(), "goal", "Document the interface", nil); err != nil {
 		t.Fatal(err)

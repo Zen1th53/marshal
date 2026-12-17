@@ -106,13 +106,6 @@ func TestCommandSweepWorkRoots(t *testing.T) {
 		})
 	}
 	sweepWorkRun(t, stored, "/resume typo extra --unknown", "authority unavailable")
-	sweepWorkRun(t, stored, "/mode manual", "MANUAL")
-	sweepWorkRun(t, stored, "/mode auto", "AUTO")
-	sweepWorkRun(t, stored, "/mode typo", "Invalid mode")
-	sweepWorkRun(t, stored, "/mode ultra", "ULTRA was removed")
-	if stored.mode != "auto" {
-		t.Fatalf("rejected mode changed state: %s", stored.mode)
-	}
 	for _, line := range []string{"/route role=typo", "/route risk=R9", "/route unknown=value", "/route role=qa extra"} {
 		out := sweepWorkRun(t, stored, line, "")
 		if strings.Contains(out, "ADVISORY ONLY") {

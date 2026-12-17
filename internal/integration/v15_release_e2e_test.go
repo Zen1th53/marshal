@@ -362,7 +362,7 @@ func TestE2E_13_TUIRuntimeSessionLifecycle(t *testing.T) {
 	ws := tui.NewWorkspace(st, "proj-13", "sess-13")
 
 	// Set goal -> Mode auto -> Status -> Claims -> Route -> Intervention -> Exit
-	in := strings.NewReader("/goal Deliver release-ready v1.5.0\n/mode auto\n/status\n/claims\n/route role=qa\n/msg all Proceed with QA verification\n/quit\n")
+	in := strings.NewReader("/goal Deliver release-ready v1.5.0\n/status\n/claims\n/route role=qa\n/msg all Proceed with QA verification\n/quit\n")
 	var out bytes.Buffer
 
 	if err := ws.Run(ctx, in, &out); err != nil {

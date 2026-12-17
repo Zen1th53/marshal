@@ -837,59 +837,6 @@ func TestM09ResumeFromStore(t *testing.T) {
 	}
 }
 
-func TestM09PlanBudgetWallTimePausesRun(t *testing.T) {
-	testM09PlanBudget(t, marshal.Budget{WallTime: marshal.Ceiling{Plan: 1}}, marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}, WallTime: 2 * time.Second})
-}
-func testM09PlanBudget(t *testing.T, budget marshal.Budget, charge marshal.Charge) {
-	t.Helper()
-	ctx := context.Background()
-	s, _ := marshalFixture(t, 1)
-	if _, err := s.StartPlanning(ctx, "run", "write", budget); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Approve(ctx, "run"); err != nil {
-		t.Fatal(err)
-	}
-	d, err := s.Dispatch(ctx, "run", "a", "write")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.CollectHandIn(ctx, "run", d); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.Review(ctx, "run", "a", charge); err != nil {
-		t.Fatal(err)
-	}
-	run, _, err := s.load(ctx, "run")
-	if err != nil || run.State != marshal.AwaitingUser {
-		t.Fatalf("budget state %+v %v", run, err)
-	}
-}
-func TestM09TaskBudgetReturnsAndRunContinues(t *testing.T) {
-	ctx := context.Background()
-	s, _ := marshalFixture(t, 1)
-	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{WallTime: marshal.Ceiling{Task: 1}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Approve(ctx, "run"); err != nil {
-		t.Fatal(err)
-	}
-	d, err := s.Dispatch(ctx, "run", "a", "write")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.CollectHandIn(ctx, "run", d); err != nil {
-		t.Fatal(err)
-	}
-	v, err := s.Review(ctx, "run", "a", marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}, WallTime: 2 * time.Second})
-	if err != nil || v != marshal.VerdictReturn {
-		t.Fatalf("review %s %v", v, err)
-	}
-	run, _, _ := s.load(ctx, "run")
-	if run.Tasks[0].State != marshal.Returned || run.State == marshal.AwaitingUser {
-		t.Fatalf("state %+v", run)
-	}
-}
 func TestM09NativeUnknownUsageDoesNotPause(t *testing.T) {
 	ctx := context.Background()
 	s, _ := marshalFixture(t, 1)

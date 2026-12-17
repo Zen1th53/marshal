@@ -69,7 +69,7 @@ func candidate(cands []pickerCand, provider string) (pickerCand, bool) {
 }
 
 // TestAgyMarshalChoosableWhileOtherFamilySpent: agy's limits are per model
-// family. With "Claude and GPT" at 0% and Gemini at 62%, both pickers offer
+// family. With "Claude and GPT" at 0% and Gemini at 62%, the model picker offers
 // agy as the Marshal on Gemini (the family the Marshal chat runs), labelled
 // with that family, and its readiness names no blocker. Only when the Gemini
 // family is spent too is it out, and then it says which family.
@@ -89,9 +89,8 @@ func TestAgyMarshalChoosableWhileOtherFamilySpent(t *testing.T) {
 		t.Fatalf("agy's readiness blocks the Marshal although Gemini has quota: %q", agy.readiness)
 	}
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false), now: now}
-	v.pick = pickerView{cands: cands, sel: slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == "agy" })}
-	if got := StripANSI(v.pickerBody(200, 4, 0)[0]); !strings.Contains(got, "agy Gemini 62% left") || strings.Contains(got, "out of limit") {
-		t.Fatalf("launch picker line = %q", got)
+	if got := StripANSI(strings.Join(v.marshalPickerOverlay(layout.Rect{W: 160, H: 12}, marshalPickerView{open: true, cands: cands}), "\n")); !strings.Contains(got, "Gemini 62% left") || strings.Contains(got, "out of limit") {
+		t.Fatalf("model picker = %q", got)
 	}
 
 	spent := choiceWorkspace(t, agyQuota(now, 0, 0), quotaWithLeft("codex", 40, now))
@@ -103,38 +102,6 @@ func TestAgyMarshalChoosableWhileOtherFamilySpent(t *testing.T) {
 
 func quotaWithLeft(provider string, pct float64, now time.Time) usage.Quota {
 	return usage.Quota{Provider: provider, Known: true, AsOf: now, Windows: []usage.Window{{Label: "5h", LeftPercent: pct, ResetsAt: now.Add(3 * time.Hour)}}}
-}
-
-// TestLaunchPickerRefusalIsVisible: choosing an out-of-limit row on the
-// launch picker is never a silent no-op: the picker's first line says why,
-// and its key line does not promise to keep that provider.
-func TestLaunchPickerRefusalIsVisible(t *testing.T) {
-	now := time.Now()
-	w := &Workspace{workDir: t.TempDir()}
-	cands := []pickerCand{
-		{provider: "codex", known: true, left: 50},
-		{provider: "agy", known: true, out: true, family: "Gemini", until: now.Add(2 * time.Hour)},
-	}
-	w.openPicker(cands, 0, "")
-	w.handlePickerKey(KeyEvent{Type: KeyRune, Rune: '2'})
-	if !w.pickerOpen() {
-		t.Fatal("an out-of-limit choice closed the picker")
-	}
-	view := w.pickerPaint()
-	if view.sel != 1 || !strings.Contains(view.reason, "Antigravity cannot be chosen: Gemini out of limit until") {
-		t.Fatalf("refusal: sel=%d reason=%q", view.sel, view.reason)
-	}
-	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false), now: now, pick: view}
-	body := v.pickerBody(200, 4, 0)
-	if first := StripANSI(body[0]); !strings.HasPrefix(first, "Antigravity cannot be chosen") {
-		t.Fatalf("first line = %q", first)
-	}
-	if keys := StripANSI(body[1]); strings.Contains(keys, "keep agy") || !strings.Contains(keys, "agy cannot be chosen now") {
-		t.Fatalf("key line = %q", keys)
-	}
-	if _, err := os.Stat(filepath.Join(w.providerRoot(), ".marshal", "default-provider")); !os.IsNotExist(err) {
-		t.Fatalf("an out-of-limit choice was saved: %v", err)
-	}
 }
 
 // TestMarshalPickerRefusalInsideOverlay: the m picker says why a row cannot
@@ -265,6 +232,7 @@ func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
 	now := time.Now()
 
 	w := &Workspace{workDir: t.TempDir()}
+	stubRoleModels(t, w, "agy")
 	w.storeUsage([]usage.Quota{agyQuota(now, 0, 0)})
 	if got, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err == nil || !strings.Contains(err.Error(), "every agy model family is at its limit") {
 		t.Fatalf("every family spent: args %q, err %v", got, err)
@@ -272,6 +240,7 @@ func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
 
 	offerNone := usage.Quota{Provider: "agy", Offer: []usage.ModelGroup{{Name: "Gemini 4"}, {Name: "Claude and GPT"}}}
 	w = &Workspace{workDir: t.TempDir()}
+	stubRoleModels(t, w, "agy")
 	w.storeUsage([]usage.Quota{offerNone})
 	if _, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err == nil {
 		t.Fatal("agy offering no family started the chat on its default model")
@@ -282,6 +251,7 @@ func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
 		"stale":              func() usage.Quota { q := agyQuota(now, 0, 0); q.Stale = true; return q }(),
 	} {
 		w = &Workspace{workDir: t.TempDir()}
+		stubRoleModels(t, w, "agy")
 		w.storeUsage([]usage.Quota{q})
 		if _, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err != nil {
 			t.Fatalf("%s: refused: %v", name, err)
@@ -389,7 +359,7 @@ func TestHomeNeverCallsTheWorkingMarshalUnchecked(t *testing.T) {
 	}
 }
 
-// TestOpenCodeModelIsShown: OpenCode reports no model, so both pickers show
+// TestOpenCodeModelIsShown: OpenCode reports no model, so the model picker shows
 // the model its row would run, or how to choose one; /opencode models marks
 // the free models and says how to choose. Without a project store the model
 // named for the launch (MARSHAL_OPENCODE_MODEL) is the one used.
@@ -415,9 +385,9 @@ func TestOpenCodeModelIsShown(t *testing.T) {
 		t.Fatalf("launch model without a store = %q", got)
 	}
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false), now: time.Now()}
-	v.pick = pickerView{cands: []pickerCand{{provider: "opencode", known: true, left: 80, model: "opencode/a-free"}}}
-	if got := StripANSI(v.pickerBody(200, 4, 0)[0]); !strings.Contains(got, "opencode/a-free") {
-		t.Fatalf("launch picker line = %q", got)
+	view := marshalPickerView{open: true, cands: []pickerCand{{provider: "opencode", model: "opencode/a-free"}}}
+	if got := StripANSI(strings.Join(v.marshalPickerOverlay(layout.Rect{W: 160, H: 10}, view), "\n")); !strings.Contains(got, "opencode/a-free") {
+		t.Fatalf("model picker = %q", got)
 	}
 }
 

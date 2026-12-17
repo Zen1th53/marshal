@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
@@ -15,12 +14,10 @@ import (
 )
 
 type process05ReviewFixtureOptions struct {
-	started                    time.Time
-	ttl                        time.Duration
-	taskSeconds                int64
-	constraints                []model.Constraint
-	doNotDo                    []string
-	taskChargeMs, planChargeMs int64
+	started     time.Time
+	ttl         time.Duration
+	constraints []model.Constraint
+	doNotDo     []string
 }
 
 func registerBoundReview(t *testing.T, options process05ReviewFixtureOptions) (*Workspace, permission.Request, string, *buildPendingDecision) {
@@ -39,8 +36,8 @@ func TestProcess05ReviewDeadlineUsesActualApprovedBounds(t *testing.T) {
 	now := time.Now()
 	w, _, id, p := registerBoundReview(t, process05ReviewFixtureOptions{started: now, ttl: 15 * time.Minute})
 	remaining := time.Until(p.deadline)
-	if remaining < 295*time.Second || remaining > 300*time.Second {
-		t.Fatalf("bound task300/plan900 transport review still has generic deadline: %s", remaining)
+	if remaining < 115*time.Second || remaining > 120*time.Second {
+		t.Fatalf("unexpected transport review window: %s", remaining)
 	}
 	if !strings.Contains(p.text, "deadline_utc") || !strings.Contains(p.text, "review_seconds") {
 		t.Fatal("native packet omits exact immutable review deadline")
@@ -53,7 +50,7 @@ func TestProcess05ReviewDeadlineUsesActualApprovedBounds(t *testing.T) {
 	for _, event := range events {
 		if event.Type == "PERMISSION_REQUESTED" && event.Data["request_id"] == id {
 			found = true
-			if event.Data["deadline_utc"] != p.deadline.UTC().Format(time.RFC3339Nano) || event.Data["review_seconds"] != float64(300) {
+			if event.Data["deadline_utc"] != p.deadline.UTC().Format(time.RFC3339Nano) || event.Data["review_seconds"] != float64(120) {
 				t.Fatal("audited original deadline differs from actual native question")
 			}
 		}
@@ -69,30 +66,12 @@ func TestProcess05ReviewDeadlineTighterCanonicalCeilings(t *testing.T) {
 		opt  process05ReviewFixtureOptions
 		want time.Duration
 	}{
-		{"task", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, taskSeconds: 45}, 45 * time.Second},
-		{"remaining-plan", process05ReviewFixtureOptions{ttl: 15 * time.Minute}, 30 * time.Second},
 		{"canonical-approval", process05ReviewFixtureOptions{started: time.Now(), ttl: 30 * time.Second}, 30 * time.Second},
 		{"explicit-hard-review", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, constraints: []model.Constraint{{ID: "review-cap", Text: "Provider transport review must finish within 40 seconds", IsHard: true}}}, 40 * time.Second},
 		{"explicit-do-not-do", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, doNotDo: []string{"Do not let approval review exceed its maximum 30 seconds"}}, 30 * time.Second},
-		{"retained-task-charge", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, taskChargeMs: 280001}, 19 * time.Second},
-		{"retained-plan-charge", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, planChargeMs: 880001}, 19 * time.Second},
 		{"explicit-original120", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, constraints: []model.Constraint{{ID: "two-minute-policy", Text: "All transport review decisions must finish within two minutes", IsHard: true}}}, 120 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.name == "remaining-plan" {
-				// Host scheduling and fixture I/O must not eat the plan's
-				// remaining review window before registration completes.
-				synctest.Test(t, func(t *testing.T) {
-					// Keep fractional elapsed time to exercise rounding at the ceiling.
-					tc.opt.started = time.Now().Add(tc.want - tc.opt.ttl - 500*time.Millisecond)
-					_, _, _, p := registerBoundReview(t, tc.opt)
-					planDeadline := tc.opt.started.Add(tc.opt.ttl)
-					if p.deadline.After(planDeadline) || p.deadline.Before(planDeadline.Add(-time.Second)) {
-						t.Fatalf("review deadline missed plan ceiling: got=%s plan=%s", p.deadline, planDeadline)
-					}
-				})
-				return
-			}
 			tc.opt.started = time.Now()
 			_, _, _, p := registerBoundReview(t, tc.opt)
 			remaining := time.Until(p.deadline)
@@ -108,8 +87,6 @@ func TestProcess05ReviewExhaustedOrAmbiguousBoundsCannotExposeQuestion(t *testin
 		name string
 		opt  process05ReviewFixtureOptions
 	}{
-		{"exhausted-task", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, taskChargeMs: 300000}},
-		{"exhausted-plan", process05ReviewFixtureOptions{started: time.Now().Add(-901 * time.Second), ttl: 15 * time.Minute}},
 		{"expired-canonical", process05ReviewFixtureOptions{started: time.Now(), ttl: time.Millisecond}},
 		{"future-parent-clock", process05ReviewFixtureOptions{started: time.Now().Add(time.Minute), ttl: 15 * time.Minute}},
 		{"unknown-explicit-policy", process05ReviewFixtureOptions{started: time.Now(), ttl: 15 * time.Minute, constraints: []model.Constraint{{ID: "opaque-review-policy", Text: "All transport review must obey the deadline in the signed operator policy", IsHard: true}}}},
@@ -157,7 +134,7 @@ func TestProcess05OrdinaryDecisionDeadlineRemains120Seconds(t *testing.T) {
 	}
 }
 
-func TestProcess05ReviewPastGenericLimitStillRequiresProtectedApplication(t *testing.T) {
+func TestProcess05ReviewWithinWindowRequiresProtectedApplication(t *testing.T) {
 	w, requests := process05QuestionFrontierFixture(t, false, false, process05ReviewFixtureOptions{started: time.Now().Add(-121 * time.Second), ttl: 15 * time.Minute})
 	cfg := bindWorkspaceMCP(t, w)
 	if err := w.queueMarshalRunProposal(marshalProposal{action: "approve-task", id: strings.TrimPrefix(requests[0].Object, "/marshal approve-task "), who: "MARSHAL runtime"}); err != nil {
@@ -170,12 +147,12 @@ func TestProcess05ReviewPastGenericLimitStillRequiresProtectedApplication(t *tes
 	ctx := context.WithValue(t.Context(), privateDecisionRegistrationKey{}, true)
 	w.routeBuildPermission(ctx, requests[0])
 	id, p := pendingCodexDecision(t, w)
-	// Advance only the fixture question clock by 121s, without waiting two
-	// minutes or creating native authority. Canonical 15m expiry is still live.
+	// The parent has been running for over two minutes. The question has
+	// its own window, and the answer still needs protected application.
 	w.permissions.mu.Lock()
-	p.deadline = p.deadline.Add(-121 * time.Second)
+	p.deadline = p.deadline.Add(-60 * time.Second)
 	w.permissions.mu.Unlock()
-	r := submitMCP(t, cfg, fmt.Sprintf(`{"submission_id":"after-generic-limit","proposal":{"action":"decide","id":%q,"allow":true,"reason":"model-free authenticated review timing fixture"}}`, id))
+	r := submitMCP(t, cfg, fmt.Sprintf(`{"submission_id":"within-review-window","proposal":{"action":"decide","id":%q,"allow":true,"reason":"model-free authenticated review timing fixture"}}`, id))
 	if r.State != "answer_accepted" {
 		t.Fatalf("protected answer not accepted: %+v", r)
 	}

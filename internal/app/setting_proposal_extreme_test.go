@@ -58,10 +58,10 @@ func settingProposalHost(t *testing.T, initial marshal.Settings) (*ExecutionHost
 func TestSettingProposalRaiseRequiresOwner(t *testing.T) {
 	initial := marshal.DefaultSettings()
 	initial.WorkMode = marshal.WorkModeAuto
-	initial.Budget.Tokens.Task = 100
+	initial.ReworkLimit = 2
 	h, launch, local := settingProposalHost(t, initial)
 	ctx := local.Context(t.Context())
-	raw := json.RawMessage(`{"submission_id":"raise","proposal":{"action":"setting","key":"task-tokens","value":"0"}}`)
+	raw := json.RawMessage(`{"submission_id":"raise","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	for range 2 {
 		out, err := h.SubmitProposal(ctx, launch, raw, nil)
 		var receipt MCPProposalReceipt
@@ -75,7 +75,7 @@ func TestSettingProposalRaiseRequiresOwner(t *testing.T) {
 	}
 	req := pending[0]
 	card := boardmodel.NewInboxItem(req)
-	if !req.IsSettingRaise() || req.Reason != "The Marshal asks to raise task-tokens from 100 to 0 (unlimited)" || card.Gate != boardmodel.GateSingle {
+	if !req.IsSettingRaise() || req.Reason != "The Marshal asks to raise rework-limit from 2 to 3" || card.Gate != boardmodel.GateSingle {
 		t.Fatalf("wrong card: %+v", card)
 	}
 	if err := h.DecideProposalPermission(ctx, req, true, "marshal"); !errors.Is(err, authz.ErrDenied) {
@@ -92,7 +92,7 @@ func TestSettingProposalRaiseRequiresOwner(t *testing.T) {
 	if err != nil || after != before || len(h.PendingPermissions()) != 0 {
 		t.Fatalf("keep changed settings or left a card: %+v, %v", after, err)
 	}
-	second := json.RawMessage(`{"submission_id":"second-raise","proposal":{"action":"setting","key":"task-tokens","value":"0"}}`)
+	second := json.RawMessage(`{"submission_id":"second-raise","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	if _, err := h.SubmitProposal(ctx, launch, second, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestSettingProposalRaiseRequiresOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, err = h.runtime.store.GetMarshalSettings(ctx, h.runtime.ProjectID())
-	if err != nil || after.Value.Budget.Tokens.Task != 0 || after.Revision != before.Revision+1 || len(h.PendingPermissions()) != 0 {
+	if err != nil || after.Value.ReworkLimit != 3 || after.Revision != before.Revision+1 || len(h.PendingPermissions()) != 0 {
 		t.Fatalf("explicit approval did not apply the raise once: %+v, %v", after, err)
 	}
 }
@@ -112,6 +112,7 @@ func TestSettingProposalRaiseRequiresOwner(t *testing.T) {
 func TestSettingProposalTightensAutomatically(t *testing.T) {
 	initial := marshal.DefaultSettings()
 	initial.WorkMode = marshal.WorkModeManual
+	initial.ReworkLimit = 2
 	h, launch, _ := settingProposalHost(t, initial)
 	ctx := t.Context()
 	sub, err := h.Subscribe(ctx, h.hub.Cursor())
@@ -119,7 +120,7 @@ func TestSettingProposalTightensAutomatically(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sub.Close()
-	raw := json.RawMessage(`{"submission_id":"tighten","proposal":{"action":"setting","key":"task-tokens","value":"100"}}`)
+	raw := json.RawMessage(`{"submission_id":"tighten","proposal":{"action":"setting","key":"rework-limit","value":"1"}}`)
 	for range 2 {
 		out, err := h.SubmitProposal(ctx, launch, raw, nil)
 		var receipt MCPProposalReceipt
@@ -128,7 +129,7 @@ func TestSettingProposalTightensAutomatically(t *testing.T) {
 		}
 	}
 	saved, err := h.runtime.store.GetMarshalSettings(ctx, h.runtime.ProjectID())
-	if err != nil || saved.Value.Budget.Tokens.Task != 100 || saved.Revision != 2 || len(h.PendingPermissions()) != 0 {
+	if err != nil || saved.Value.ReworkLimit != 1 || saved.Revision != 2 || len(h.PendingPermissions()) != 0 {
 		t.Fatalf("tightening did not apply once without a card: %+v, %v", saved, err)
 	}
 	select {

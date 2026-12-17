@@ -18,7 +18,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -80,10 +79,8 @@ func TestExtremeProcess05RequestedExpiryRefusesResumeWithoutChangingReceipt(t *t
 	modelCalls := &waitExpiryModel{}
 	s.Model = modelCalls
 	s.GovernedDrivers[worker] = driver.Governed{Provider: worker, Run: runtime.marshalProcess05Run(s)}
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-	if err := fixture.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: "expiry-probe", ProbedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, s.runtime, s, worker)
 	var workerCalls atomic.Int32
 	register := func(r *Runtime) {
 		requiredRegisterProcess05TestHarness(t, r, worker, func(context.Context, execution.TaskExecution, execution.ConstraintPackage, string) (execution.TaskResult, error) {

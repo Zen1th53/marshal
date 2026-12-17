@@ -19,6 +19,7 @@ func TestMarshalProviderSwitchCarriesActiveGoalHandoff(t *testing.T) {
 	marshalSwitchEnvironment(t)
 	t.Setenv("HOME", t.TempDir())
 	_, w, _ := acceptanceWorkspace(t)
+	stubRoleModels(t, w, "claude", "codex")
 	cleanupTmuxWorkspace(t, w)
 	root := w.providerRoot()
 	if err := saveChatView(root, "tmux"); err != nil {
