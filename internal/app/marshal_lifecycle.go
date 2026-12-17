@@ -1050,7 +1050,13 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		// in it resembles a provider sign-in or limit error.
 		pauseErr := s.pauseHandInNotRecorded(context.WithoutCancel(ctx), runID, dispatch.TaskID, err.Error(), dispatch.Handle.Request().SkipChecks)
 		if standaloneManualRun(initial) {
-			return marshal.HandIn{}, errors.Join(execution.ErrHandInNotRecorded, pauseErr)
+			// The reply names the cause (masked, one line), as the pause
+			// card does, so the owner can fix it without opening the card.
+			notRecorded := execution.ErrHandInNotRecorded
+			if cause := strings.Join(strings.Fields(handInRecordingDiagnostic(err.Error())), " "); cause != "" {
+				notRecorded = fmt.Errorf("%w: %s", execution.ErrHandInNotRecorded, cause)
+			}
+			return marshal.HandIn{}, errors.Join(notRecorded, pauseErr)
 		}
 		return marshal.HandIn{}, pauseErr
 	}
