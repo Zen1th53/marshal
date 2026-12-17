@@ -176,7 +176,7 @@ func TestMarshalCloseWhileBuilding(t *testing.T) {
 	runCtx, _ := holdExecution(t, m, marshal.OperationHolder{RunID: id, Kind: "dispatch", TaskID: "modulo", Title: "Running task modulo"})
 	for range 2 {
 		reply, err := ws.marshalClose(ctx)
-		want := "A worker is building task modulo. To close the run now: /marshal stop, then /marshal close; it closes without delivering."
+		want := "A worker is building task modulo. To close the run now: /stop, then /marshal close; it closes without delivering."
 		if err != nil || reply != want {
 			t.Fatalf("close while building:\n got %q %v\nwant %q", reply, err, want)
 		}

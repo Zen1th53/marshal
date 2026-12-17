@@ -89,8 +89,9 @@ func TestBoardHeaderMockupWidths(t *testing.T) {
 		want  []string
 		omit  []string
 	}{
-		{80, []string{"MARSHAL", "MCP memory PoC", "running", "12/53", "▰▰▰▰▰▱▱▱", "⚑2"}, []string{"codex", "14:02:31"}},
-		{100, []string{"MARSHAL", "MCP memory PoC", "running", "12/53", "▰▰▰▰▰▱▱▱", "inbox 2"}, []string{"codex", "14:02:31"}},
+		// v0.9.3 removed the budget and its ▰ bar (CHANGELOG "No budget").
+		{80, []string{"MARSHAL", "MCP memory PoC", "running", "12/53", "⚑2"}, []string{"codex", "14:02:31", "▰"}},
+		{100, []string{"MARSHAL", "MCP memory PoC", "running", "12/53", "inbox 2"}, []string{"codex", "14:02:31", "▰"}},
 		{170, []string{"12/53 done", "14:02:31"}, []string{"codex ●", "lanes", "budget"}},
 		{200, []string{"12/53 done", "14:02:31"}, []string{"codex ●", "lanes", "budget"}},
 	} {

@@ -105,11 +105,19 @@ func TestVitalsHonesty(t *testing.T) {
 	if line, _ := oneSample.vitalsLine(160); !strings.Contains(StripANSI(line), "cpu n/a") {
 		t.Fatalf("one sample: %q", StripANSI(line))
 	}
-	// Quotas not read: the provider parts say so.
+	// No reading yet: the provider parts say so. Since v0.9.0 a reading
+	// already known shows before this session's first read (the read flag
+	// no longer hides it), so only a provider with no reading says checking.
 	notRead := vitalsFixture(th)
 	notRead.vitals.read = false
+	notRead.vitals.quotas = nil
 	if line, _ := notRead.vitalsLine(160); !strings.Contains(StripANSI(line), "✳ claude checking…") {
 		t.Fatalf("not read: %q", StripANSI(line))
+	}
+	cached := vitalsFixture(th)
+	cached.vitals.read = false
+	if line, _ := cached.vitalsLine(160); !strings.Contains(StripANSI(line), "58% left") {
+		t.Fatalf("a known reading is hidden before the first read: %q", StripANSI(line))
 	}
 	// A quota whose last report is too old gives its reason.
 	staleClaude := vitalsFixture(th)

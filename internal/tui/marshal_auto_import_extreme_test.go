@@ -174,6 +174,9 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 					choice = 'n'
 				}
 				card := inboxDecision(boardmodel.NewInboxItem(batch[0]))
+				// Since v0.9.2 a From-you key answers the card last
+				// painted; this card is the one on the Board.
+				w.boardUI.decisionRev = w.decisionRevision(card)
 				if !w.handleV2DecisionKey(KeyEvent{Type: KeyRune, Rune: choice}, card) {
 					t.Fatalf("decision did not take %c", choice)
 				}
@@ -216,10 +219,13 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 				}
 				t.Fatalf("worker did not start: %s", w.marshalPanel().Note)
 			}
+			// Since v0.9.1 delivery in Auto is one owner step: the approval
+			// binds the plan and its scope, and delivery waits for the
+			// owner's Deliver card after the final check, so no close
+			// authorization is granted at approval.
 			run, err := s.Snapshot(ctx, id)
-			if err != nil || !run.Process05Bound || run.ApprovalScopeDigest == "" || !run.ValidCloseAuthorization() ||
-				run.ReviewPolicy.Actor != run.CloseAuthorization.User {
-				t.Fatalf("worker started without both approvals: %+v, %v", run, err)
+			if err != nil || !run.Process05Bound || run.ApprovalScopeDigest == "" || run.CloseAuthorization != nil {
+				t.Fatalf("worker started without the plan approval, or with delivery pre-authorized: %+v, %v", run, err)
 			}
 		})
 	}

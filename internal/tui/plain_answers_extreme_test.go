@@ -24,7 +24,8 @@ func TestShippedAnswersArePlain(t *testing.T) {
 	for _, tc := range []struct{ line, want string }{
 		{"/egress", "No network calls recorded yet."},
 		{"/provider", "Codex: installed (" + filepath.Join(dir, "codex") + "). Sign-in is checked when it first runs."},
-		{"/permission credential request codex", "Asked to let tasks use codex's sign-in in this project. The Marshal decides."},
+		// v0.9.1 ("A Deny holds"): a credential request is the owner's Allow.
+		{"/permission credential request codex", "Permission request queued for codex's sign-in. Choose Allow to grant it."},
 		{"/codex mcp list", "No MCP servers configured yet."},
 	} {
 		out, err := w.cmd.Handle(t.Context(), tc.line)

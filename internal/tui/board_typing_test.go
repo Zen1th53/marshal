@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -148,8 +149,11 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 			w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
 			w.tmuxMu.Unlock()
 			dvWaitPaused(t, w)
-			if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusPaused {
-				t.Fatalf("o did not focus the paused card: %q", w.boardUI.decisionFocus)
+			// Since v0.9.4 (one screen, few keys) Decide is in Ctrl+K;
+			// a bare o on Home is a stray key.
+			w.runBoardAction(t.Context(), "home.decide")
+			if w.boardUI.decisionFocus != focusPaused {
+				t.Fatalf("Decide did not focus the paused card: %q", w.boardUI.decisionFocus)
 			}
 			return w, func(all bool) string {
 				if slices.Contains(*ran, "/marshal stop") || all && len(*ran) > 0 {
@@ -215,6 +219,12 @@ func TestStandaloneQuitDoesNotStopWork(t *testing.T) {
 func TestQuitAsksWhileTheMarshalChatIsOpen(t *testing.T) {
 	w := quitTestWorkspace(t)
 	log := quitFakeTmux(t, w, "")
+	// tmux.KillPane resolves its target first (display-message -p -t %3
+	// #{pane_id}); this tmux answers that too, so the kill reaches the log.
+	resolving := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$1\" in\n  display-message) [ \"$5\" = '#{session_id}' ] && printf '$1\\n'; [ \"$5\" = '#{pane_id}' ] && printf '%s\\n' \"$4\";;\nesac\nexit 0\n"
+	if err := os.WriteFile(w.tmuxPath, []byte(resolving), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	w.tmuxMu.Lock()
 	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
 	w.tmuxMu.Unlock()

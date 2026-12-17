@@ -182,7 +182,7 @@ func TestNativePlanningLaunchPacketCannotReplaceFreshMCPRead(t *testing.T) {
 	if err != nil || !storedPlan.Goal.Matches(goal) {
 		t.Fatalf("canonical draft missing current Goal: plan=%+v err=%v", storedPlan, err)
 	}
-	if storedPlan.State != plan.StateReady || storedPlan.RequiredProjectContract == nil || len(storedPlan.Routes) != 1 || storedPlan.Routes["future-task"].Provider != "codex" || storedPlan.Routes["future-task"].Model != "gpt-test" || !storedPlan.Assignments.Complete() || len(storedPlan.Team.Members) == 0 || !storedPlan.Verification.Complete() || len(storedPlan.Checks["future-task"]) != 1 {
+	if storedPlan.State != plan.StateReady || storedPlan.RequiredProjectContract == nil || len(storedPlan.Routes) != 1 || storedPlan.Routes["future-task"].Provider != "codex" || storedPlan.Routes["future-task"].Model != "gpt-6.2-sol" || !storedPlan.Assignments.Complete() || len(storedPlan.Team.Members) == 0 || !storedPlan.Verification.Complete() || len(storedPlan.Checks["future-task"]) != 1 {
 		t.Fatalf("chat draft did not become an executable canonical Process 04 plan: %+v", storedPlan)
 	}
 	m := w.marshalSession()
@@ -198,7 +198,7 @@ func TestNativePlanningLaunchPacketCannotReplaceFreshMCPRead(t *testing.T) {
 			reviewed = request
 		}
 	}
-	if reviewed.ApprovalBinding == "" || !strings.Contains(reviewed.Detail, storedPlan.ID) || !strings.Contains(reviewed.Detail, goal.ID) || !strings.Contains(reviewed.Detail, "gpt-test") || !strings.Contains(reviewed.Detail, "true") {
+	if reviewed.ApprovalBinding == "" || !strings.Contains(reviewed.Detail, storedPlan.ID) || !strings.Contains(reviewed.Detail, goal.ID) || !strings.Contains(reviewed.Detail, "gpt-6.2-sol") || !strings.Contains(reviewed.Detail, "true") {
 		t.Fatalf("canonical approval popup omitted reviewed route, check, or binding: %+v", reviewed)
 	}
 	var snapshot app.PlanApprovalSnapshot
@@ -275,7 +275,7 @@ func TestNativePlanningChatPopupApprovesExactCanonicalPlan(t *testing.T) {
 			request = candidate
 		}
 	}
-	if request.ApprovalBinding == "" || !strings.Contains(request.Detail, goal.ID) || !strings.Contains(request.Detail, "gpt-test") || !strings.Contains(request.Detail, "true") {
+	if request.ApprovalBinding == "" || !strings.Contains(request.Detail, goal.ID) || !strings.Contains(request.Detail, "gpt-6.2-sol") || !strings.Contains(request.Detail, "true") {
 		t.Fatalf("canonical popup omitted exact review material: %+v", request)
 	}
 	var snapshot app.PlanApprovalSnapshot

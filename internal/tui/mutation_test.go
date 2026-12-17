@@ -86,7 +86,10 @@ func TestEffortFailsClosedWithoutRuntimeProfileService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("/effort: %v", err)
 	}
-	if out != msgNothingChanged {
+	// Since v0.9.3 /effort is one choice with the worker defaults, so the
+	// fail-closed answer may be followed by the note on which provider
+	// those commands use; nothing is changed either way.
+	if !strings.HasPrefix(out, msgNothingChanged) {
 		t.Fatalf("expected fail-closed response, got %q", out)
 	}
 	for _, pr := range ProbeHarnesses() {

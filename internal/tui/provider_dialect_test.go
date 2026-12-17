@@ -54,7 +54,14 @@ if [ "$last" = --help ] && [ "$CI" = 1 ] && [ "$TERM" = dumb ] && [ "$NO_COLOR" 
  exit 0
 fi
 original=$(printf '%s\n' "$@")
-printf '%s\n' "$provider" "$original" > "$MARSHAL_DIALECT_ARGV"
+# Since v0.9.14 a role re-checks its provider before it waits: the profile
+# check (exec --help) and the check turn in a marshal-harness-probe folder
+# run in the background at launch. Like the help probes above, they are
+# not operations, so they never overwrite the operation log.
+probe=0
+[ "$*" = 'exec --help' ] && probe=1
+case "$*" in *marshal-harness-probe*) probe=1;; esac
+[ "$probe" = 1 ] || printf '%s\n' "$provider" "$original" > "$MARSHAL_DIALECT_ARGV"
 helpRequested=0
 for arg do
  case "$arg" in

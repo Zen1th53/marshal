@@ -272,7 +272,9 @@ func TestMarshalPickerShowsAndChangesOwnModel(t *testing.T) {
 		return strings.Join(view.own.lines(true), "\n")
 	}
 	w.openPickerFor(w.marshalPickerConfig(ctx, cands))
-	for _, want := range []string{"Claude Code as the Marshal, from the next chat start:", "o  model   default: Claude Code's own default", "e  effort  default: Claude Code's own default"} {
+	// Since v0.9.13 (9f115006, strong models) the Claude Marshal's default
+	// model is named: Opus when offered, otherwise another strong model.
+	for _, want := range []string{"Claude Code as the Marshal, from the next chat start:", "o  model   default: " + marshalDefaultModels["claude"] + " (preferred when offered; otherwise another strong model)", "e  effort  default: Claude Code's own default"} {
 		if !strings.Contains(shown(), want) {
 			t.Fatalf("picker lacks %q:\n%s", want, shown())
 		}

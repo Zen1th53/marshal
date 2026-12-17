@@ -181,9 +181,17 @@ func TestLimitRowsOpencodeNotExposed(t *testing.T) {
 	if l.State != vm.LimitNotChecked || len(l.Rows) != 1 || l.Rows[0].PercentLeft != -1 || l.Rows[0].Source != "limits not reported" {
 		t.Fatalf("opencode = %+v", l)
 	}
-	// Before the first reading every provider's limits are not checked.
+	// Before the first reading every provider's limits are not checked,
+	// except OpenCode's: since v0.9.0 it "shows one consistent statement"
+	// (its subscription allowance is never a provider-wide Board limit).
 	in.Quotas = nil
 	for _, l := range buildV2Limits(in) {
+		if l.Provider == "opencode" {
+			if len(l.Rows) != 1 || l.Rows[0].Source != "limits not reported" || l.Rows[0].PercentLeft != -1 {
+				t.Fatalf("opencode before a reading = %+v", l)
+			}
+			continue
+		}
 		if len(l.Rows) != 1 || l.Rows[0].Source != usage.CheckingLimits || l.Rows[0].PercentLeft != -1 {
 			t.Fatalf("%s before a reading = %+v", l.Provider, l)
 		}

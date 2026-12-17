@@ -41,14 +41,15 @@ func TestPTYRunControl(t *testing.T) {
 
 	terminal := startFrozenTUIInProject(t, 40, 200, bin, project, "tui", session)
 	terminal.mustSee("Marshal")
-	terminal.sendLine("/pause")
-	terminal.mustSee("more than one run qualifies")
-	terminal.sendLine("/pause run:RUN-a")
-	terminal.mustSee("Run RUN-a PAUSED; no task is executing.")
+	// Since v0.9.2 ("One Stop, one Continue") /pause is the owner's Stop of
+	// all work, not a per-run pause; a run is cancelled by name with a
+	// preview and an explicit confirm.
 	terminal.sendLine("/cancel run:RUN-b")
-	terminal.mustSee("Run RUN-b CANCELLED")
+	terminal.mustSee("To confirm, type /cancel run:RUN-b confirm.")
+	terminal.sendLine("/cancel run:RUN-b confirm")
+	terminal.mustSee("Cancelled run:RUN-b.")
 	terminal.sendLine("/cancel run:RUN-zz")
-	terminal.mustSee("is not a run of this session")
+	terminal.mustSee("No cancellable run of this session matches run:RUN-zz.")
 
 	runtime, err := app.Open(context.Background(), project)
 	if err != nil {
@@ -57,7 +58,7 @@ func TestPTYRunControl(t *testing.T) {
 	defer runtime.Close()
 	a, _ := runtime.Execution().Engine().GetRun(context.Background(), "RUN-a")
 	b, _ := runtime.Execution().Engine().GetRun(context.Background(), "RUN-b")
-	if a.State != execution.RunPaused || b.State != execution.RunCancelled {
+	if a.State == execution.RunCancelled || b.State != execution.RunCancelled {
 		t.Fatalf("durable states: %s %s", a.State, b.State)
 	}
 }

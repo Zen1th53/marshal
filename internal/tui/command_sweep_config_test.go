@@ -93,13 +93,25 @@ func TestCommandSweepConfigStoreFailures(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"/model show", "/effort", "/store", "/export", "/backup create"} {
+	for _, line := range []string{"/store", "/export", "/backup create"} {
 		out, err := ws.ExecuteCommand(ctx, line)
 		if err == nil || !strings.Contains(err.Error(), "reopen the TUI") {
 			t.Errorf("%s hid failure/hint: %q %v", line, out, err)
 		}
 	}
+	// Since v0.9.0 /model (and its /effort alias) shows the model in use,
+	// which only an open project runtime knows; it reads no store here and
+	// says so instead of showing a stale saved value.
+	for _, line := range []string{"/model show", "/effort"} {
+		out, err := ws.ExecuteCommand(ctx, line)
+		if err != nil || !strings.Contains(out, modelNoRuntime) {
+			t.Errorf("%s = %q %v, want %q", line, out, err, modelNoRuntime)
+		}
+	}
 }
+
+// modelNoRuntime is /model show without an open project runtime (v0.9.0).
+const modelNoRuntime = "Execution model preferences are unavailable without an open project runtime."
 
 func TestCommandSweepConfigExportFreshState(t *testing.T) {
 	sweepWorkEnvironment(t)
@@ -391,8 +403,8 @@ func TestCommandSweepConfigPTY(t *testing.T) {
 	useCodexByDefault(t, project)
 	cases := []struct{ line, want string }{
 		{"/doctor codex", "Install Codex"}, {"/provider status", providerStatusHeading},
-		{"/harness probe", "HARNESS CAPABILITY PROBE"}, {"/model show", "SAVED MODEL PREFERENCES"},
-		{"/models", "Check Codex installation"}, {"/effort high", "NOT applied"},
+		{"/harness probe", "HARNESS CAPABILITY PROBE"}, {"/model show", "Set both: /model <provider> <model> <effort>"},
+		{"/models", "Check Codex installation"}, {"/effort high", "was not set"},
 		{"/backup create", "Backup written and verified"},
 		{"/store", "STORE STATUS"},
 		{"/export", "No active goal"},
@@ -424,7 +436,13 @@ func TestCommandSweepConfigNativeArgumentsPTY(t *testing.T) {
 	sweepWorkEnvironment(t)
 	logPath := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("MARSHAL_CONFIG_ARGV", logPath)
+	// A capability probe (codex exec --help) can run after the command; it
+	// must not overwrite the command's recorded argv (CI: /search argv read
+	// back as "exec --help").
 	script := roleCLI("codex-cli 0.169.0") + `
+case "$*" in
+ "exec --help"|"exec resume --help") exit 0 ;;
+esac
 printf '%s\n' "$@" > "$MARSHAL_CONFIG_ARGV"
 printf 'CONFIG-NATIVE-RAN\n'
 `
@@ -467,8 +485,13 @@ func TestCommandSweepConfigSavedPreferences(t *testing.T) {
 	if err := st.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: "codex", InstalledVersion: "test", BinaryPath: "/tmp/test-double", DefaultModel: "test-model", ReasoningKnobs: []string{"high"}, ProbeEvidenceID: "test-probe", ProbedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	sweepWorkRun(t, ws, "/model show", "test-model")
-	sweepWorkRun(t, ws, "/effort", "Probed reasoning knobs: high")
+	// Since v0.9.0 /model shows the model in use, read from the open project
+	// runtime; a probed harness default is never shown as the selection.
+	for _, line := range []string{"/model show", "/effort"} {
+		if out := sweepWorkRun(t, ws, line, modelNoRuntime); strings.Contains(out, "test-model") {
+			t.Errorf("%s presented a probed default as the selection: %s", line, out)
+		}
+	}
 	for _, c := range []struct{ line, want string }{
 		{"/model select codex replacement", msgNothingChanged}, {"/harness select qa codex", "NOT applied"}, {"/effort low", msgNothingChanged},
 	} {
@@ -480,10 +503,9 @@ func TestCommandSweepConfigSavedPreferences(t *testing.T) {
 	}
 	ws.router = nil
 	sweepWorkRun(t, ws, "/effort high", msgNothingChanged)
-	out, err = ws.ExecuteCommand(ctx, "/effort")
-	if err == nil || !strings.Contains(err.Error(), "advisory router") {
-		t.Errorf("missing router hint: %q %v", out, err)
-	}
+	// /effort shows the one model-and-effort choice (v0.9.3); the advisory
+	// router no longer takes part.
+	sweepWorkRun(t, ws, "/effort", modelNoRuntime)
 }
 
 func TestCommandSweepConfigDegradedHints(t *testing.T) {
@@ -507,12 +529,11 @@ func TestCommandSweepConfigEffortCapabilityIsNotSelection(t *testing.T) {
 	if err := st.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: "codex", InstalledVersion: "test", ReasoningKnobs: []string{"reasoning_effort", "high", "medium", "low"}, ProbedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	out := sweepWorkRun(t, ws, "/effort", "Selected effort: UNKNOWN")
-	if strings.Contains(out, "Saved reasoning preference") {
+	// Since v0.9.0 /effort (an alias of /model) shows the choice in use from
+	// the open project runtime; probed capability is never shown as one.
+	out := sweepWorkRun(t, ws, "/effort", modelNoRuntime)
+	if strings.Contains(out, "Saved reasoning preference") || strings.Contains(out, "high, medium, low") {
 		t.Fatalf("capability metadata presented as preference: %s", out)
-	}
-	if !strings.Contains(out, "Probed reasoning knobs: reasoning_effort, high, medium, low") {
-		t.Fatalf("missing capability evidence: %s", out)
 	}
 }
 

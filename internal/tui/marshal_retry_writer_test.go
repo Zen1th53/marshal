@@ -155,9 +155,15 @@ func TestAutomaticProposalCannotChangeWorkerChoiceOrResetRework(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := run.Tasks[0]
+	// The journaled run writer records the refused retry as a refused
+	// command receipt (audit only); nothing may be queued or applied.
+	for _, c := range run.Commands {
+		if c.State != "refused" || c.Operation != "retry" {
+			t.Fatalf("automatic retry left a live command: %+v", c)
+		}
+	}
 	if got.State != marshal.Escalated || got.FreshSessionRetries != 0 || got.ReturnsByAgent["codex"] != 2 ||
-		got.Worker != task.Worker || got.WorkerChoice == nil || *got.WorkerChoice != *task.WorkerChoice ||
-		len(run.Commands) != 0 {
+		got.Worker != task.Worker || got.WorkerChoice == nil || *got.WorkerChoice != *task.WorkerChoice {
 		t.Fatalf("automatic retry changed the worker choice or lost rework: %+v, commands %+v", got, run.Commands)
 	}
 }

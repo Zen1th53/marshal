@@ -72,6 +72,11 @@ func TestKeysfixChatWithoutStoredRun(t *testing.T) {
 		if command == "/marshal close" {
 			want = "Nothing to close" // close answers instead of refusing
 		}
+		if command == "/marshal amend reason" {
+			// Since v0.9.2 "/marshal amend <text>" is the /goal alias: with
+			// no goal it creates one from the text.
+			want = "Goal "
+		}
 		if !strings.Contains(out, want) || strings.Contains(out, "marshal_runs") {
 			t.Fatalf("%s: %s", command, out)
 		}
@@ -80,9 +85,15 @@ func TestKeysfixChatWithoutStoredRun(t *testing.T) {
 
 func TestKeysfixRunControlGrammarAndApprovalHelp(t *testing.T) {
 	_, w, ctx := acceptanceWorkspace(t)
-	for _, item := range []struct{ cmd, want string }{{"/pause", "paused"}, {"/resume", "resumed"}, {"/cancel", "cancelled"}} {
+	// Since v0.9.2 (one Stop, one Continue) /pause is Stop, /resume is
+	// Continue, and a bare /cancel asks for the run it names.
+	for _, item := range []struct{ cmd, want string }{
+		{"/pause", "Stop requested. Worktrees, branches and hand-ins are kept."},
+		{"/resume", "There is no work stopped here to continue."},
+		{"/cancel", "Type /cancel run:<id> to preview cancellation."},
+	} {
 		out, err := w.ExecuteCommand(ctx, item.cmd)
-		if err != nil || !strings.Contains(out, "can be "+item.want) {
+		if err != nil || !strings.Contains(out, item.want) {
 			t.Fatalf("%s: %s %v", item.cmd, out, err)
 		}
 	}

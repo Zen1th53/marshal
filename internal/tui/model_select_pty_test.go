@@ -29,14 +29,17 @@ func TestPTYModelAndEffortApplyToFutureRuns(t *testing.T) {
 	terminal.mustSee("NOT applied")
 	terminal.sendLine("/model select codex gpt-6.2-sol")
 	terminal.mustSee("Future governed codex runs will use gpt-6.2-sol (preference revision 1)")
+	// Since v0.9.0 /model show lists the governed preference as
+	// "<model> · effort <effort>" (v0.9.3: one model-and-effort choice).
 	terminal.sendLine("/model show")
-	terminal.mustSee("gpt-6.2-sol (revision 1)")
+	terminal.mustSee("gpt-6.2-sol · effort provider default")
 	terminal.sendLine("/model select gemini some-model")
 	terminal.mustSee("gemini runs do not read a model preference")
 	terminal.sendLine("/effort xhigh")
 	terminal.mustSee("does not advertise reasoning effort")
 	terminal.sendLine("/effort high")
 	terminal.mustSee("Future governed Codex runs of gpt-6.2-sol will request high (preference revision 2)")
+	// Bare /effort shows the one choice (v0.9.3).
 	terminal.sendLine("/effort")
-	terminal.mustSee("Model gpt-6.2-sol, effort high (preference revision 2)")
+	terminal.mustSee("gpt-6.2-sol · effort high")
 }

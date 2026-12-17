@@ -308,7 +308,10 @@ printf '%s\n' '{"type":"result","subtype":"success","result":"Wrote result.txt"}
 			t.Fatalf("Manual build did not publish its hand-in: %s", w.GetUIState().LastOutput)
 		}
 	}
-	if reply, err := w.manualRunCommand(ctx, "merge", []string{taskID}); err != nil || !strings.Contains(reply, "merged and delivered") {
+	// v0.8.6 / v0.8.13: with no run-wide final check set, the delivery after
+	// a merge whose own check passed reads "Delivered. Your check passed
+	// again at merge." (app.ManualDeliveryNoFinalCheck).
+	if reply, err := w.manualRunCommand(ctx, "merge", []string{taskID}); err != nil || !strings.HasPrefix(reply, app.ManualDeliveryNoFinalCheck) || !strings.Contains(reply, "Your check passed again at merge.") {
 		t.Fatalf("merge = %q, %v", reply, err)
 	}
 	if p := w.marshalPanel(); p == nil || p.State != marshal.Closed {

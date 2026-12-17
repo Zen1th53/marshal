@@ -146,7 +146,8 @@ func TestFailoverOrderForms(t *testing.T) {
 
 // A goal that merely starts with a guidance word is still a goal.
 func TestMarshalGuidanceWordsStartingAGoalAreNotGuidance(t *testing.T) {
-	for _, sub := range []string{"deliver", "pause", "models", "plan-show"} {
+	// v0.9.2 ("One Stop, one Continue"): /marshal pause is the Stop, not guidance.
+	for _, sub := range []string{"deliver", "models", "plan-show"} {
 		if marshalGuidance(sub) == "" {
 			t.Fatalf("%s is not guidance", sub)
 		}

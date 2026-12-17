@@ -271,7 +271,9 @@ func TestBoardLinkReplayRevokesBoardAndClosesReview(t *testing.T) {
 		t.Fatal("the authenticated Board did not return the live review")
 	}
 	manualReviewRequest(t, live.URL, false, nil)
-	request(http.MethodPost, "/api/session", secret, 401, nil)
+	// v0.9.0: a spent or revoked one-use link answers 410 Gone with a
+	// plain reason (webboard server "link-already-used").
+	request(http.MethodPost, "/api/session", secret, http.StatusGone, nil)
 	request(http.MethodGet, "/api/board", session.Session, 401, nil)
 	request(http.MethodGet, "/api/architecture/review", session.Session, 401, nil)
 	fresh, err := w.webBoardLink()

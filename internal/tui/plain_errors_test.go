@@ -212,7 +212,8 @@ func TestMarshalStartFailureCauseReachesActivityAndLog(t *testing.T) {
 	ws.mu.Lock()
 	answer := ws.answer
 	ws.mu.Unlock()
-	if !strings.HasPrefix(answer, "The Marshal couldn't start with Codex because the project's planning context is too large") || strings.Contains(answer, "REQUIRED_CONTEXT") {
+	// v0.8.14: the plain line is marshalStartError's "The Marshal chat could not start: …".
+	if !strings.HasPrefix(answer, "The Marshal chat could not start: the project's planning context is too large") || strings.Contains(answer, "REQUIRED_CONTEXT") {
 		t.Fatalf("Board answer = %q", answer)
 	}
 	found := false

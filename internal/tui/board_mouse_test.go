@@ -163,7 +163,7 @@ func TestHelpLinesAreButtons(t *testing.T) {
 	hw, _, _ := testWatcher(t, nil)
 	w.hostWatch.Store(hw)
 	w.openBoardHelp()
-	row, col := cellOf(t, w, 120, 40, "host: temperature, disk, guards", 0)
+	row, col := cellOf(t, w, 120, 40, "Open Host view", 0) // v0.9.4: views are Ctrl+K actions in help
 	if !click(w, row, col) {
 		t.Fatal("a click on a help line was not taken")
 	}

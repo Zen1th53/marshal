@@ -222,7 +222,9 @@ func TestProcess05HeldLeaseProofExpiresAndCannotCrossWorkspace(t *testing.T) {
 
 func TestProcess05HeldLeaseBorrowFencesCompletionAndRevocation(t *testing.T) {
 	w, lease, cfg := liveMCPFixture(t)
-	submitMCP(t, cfg, `{"submission_id":"borrow-fence","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	// v0.9.2: an unchanged or tighter setting applies at once; a raise waits
+	// for the owner and so holds a protected canonical request.
+	submitMCP(t, cfg, `{"submission_id":"borrow-fence","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	requests := w.permissions.queue.Take(false)
 	if len(requests) != 1 {
 		t.Fatal("missing protected canonical request")
@@ -425,12 +427,17 @@ func TestAutoRunContinuesAfterTheMarshalsApproval(t *testing.T) {
 	old := approvalResume
 	approvalResume = func(*Workspace, context.Context) (string, error) { resumed++; return "", nil }
 	defer func() { approvalResume = old }()
+	// Since v0.9.5 (36efb65d) a bound parallel Process05 run continues only
+	// through the owner's continuation card; any other Auto run continues by
+	// itself.
+	parallel := false
 	setPause := func(code string) {
 		record, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, runID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		record.Value.Pause = &marshal.Pause{Code: code, Reason: "fixture"}
+		record.Value.Process05Parallel = parallel
 		if _, err := service.Store.SetMarshalRun(t.Context(), service.ProjectID, runID, record.Value, record.Revision); err != nil {
 			t.Fatal(err)
 		}
@@ -440,6 +447,13 @@ func TestAutoRunContinuesAfterTheMarshalsApproval(t *testing.T) {
 	if resumed != 1 {
 		t.Fatalf("Auto run paused for the approval was resumed %d times, want 1", resumed)
 	}
+	parallel = true
+	setPause(marshal.CodeApprovalWait)
+	w.resumeAfterMarshalApproval(t.Context(), service, runID)
+	if resumed != 1 {
+		t.Fatal("a bound parallel run continued without the owner's continuation card")
+	}
+	parallel = false
 	setPause(marshal.CodeBudget)
 	w.resumeAfterMarshalApproval(t.Context(), service, runID)
 	if resumed != 1 {

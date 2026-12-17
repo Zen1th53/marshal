@@ -198,7 +198,9 @@ func TestRealTmuxDockFocusSwitch(t *testing.T) {
 
 	// Exit gives the Board its own F11 back and the session its mouse.
 	w.endDock()
-	if got := display(board, "#{@marshal_key_table}"); got != workspaceKeyTable(w.workDir) {
+	// Since v0.9.4 the Board pane has its own table (<table>-board) so it
+	// handles its own function keys (bindBoardKeyTable).
+	if got := display(board, "#{@marshal_key_table}"); got != workspaceKeyTable(w.workDir)+"-board" {
 		t.Fatalf("board key table after undock: %q", got)
 	}
 	if keys, err := tmux.RunCommand(ctx, "list-keys", "-T", boardDockKeyTable(w.workDir)); err == nil && strings.TrimSpace(string(keys)) != "" {

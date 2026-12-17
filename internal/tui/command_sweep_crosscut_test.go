@@ -370,10 +370,15 @@ func TestCommandSweepCrosscutMarshalSettings(t *testing.T) {
 			t.Errorf("accepted %s", line)
 		}
 	}
-	for _, line := range []string{"/marshal approve", "/marshal resume", "/marshal return task reason", "/marshal accept task", "/marshal approve-task id", "/marshal use-plan", "/marshal chat"} {
+	for _, line := range []string{"/marshal approve", "/marshal return task reason", "/marshal accept task", "/marshal approve-task id", "/marshal use-plan", "/marshal chat"} {
 		if out, err := w.cmd.Handle(ctx, line); err == nil {
 			t.Errorf("no run/plan/terminal should refuse %s: %s", line, out)
 		}
+	}
+	// Since v0.9.2 /marshal resume is the owner's Continue: with nothing
+	// stopped it answers so plainly instead of failing.
+	if out, err := w.cmd.Handle(ctx, "/marshal resume"); err != nil || !strings.Contains(out, "no work stopped") {
+		t.Errorf("/marshal resume with nothing stopped: %q %v", out, err)
 	}
 	// Close never refuses silently: with no run it says there is nothing to close.
 	if out, err := w.cmd.Handle(ctx, "/marshal close"); err != nil || !strings.Contains(out, "Nothing to close") {
@@ -388,7 +393,12 @@ func TestCommandSweepCrosscutMarshalSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := w.cmd.Handle(ctx, "/marshal build a greeting"); err != nil {
-		t.Fatal(err)
+		// The default edition starts goal planning in the Marshal chat
+		// and refuses at once, naming the missing CLI: a visible failure.
+		if !strings.Contains(err.Error(), "Install Codex") {
+			t.Fatal(err)
+		}
+		return
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -572,7 +582,16 @@ func TestCommandSweepCrosscutDecisions(t *testing.T) {
 	}
 	stubRoleModels(t, w, "claude", "codex")
 	// The spelling guard applies to a single word; additional words are a goal.
-	if out, err := w.cmd.Handle(ctx, "/marshal setings please"); err != nil || !strings.Contains(out, "drafting") {
+	out, err := w.cmd.Handle(ctx, "/marshal setings please")
+	if editionExtreme {
+		// The default edition plans a goal in the Marshal chat
+		// (startAutoGoalPlanning); this headless workspace cannot open
+		// it, which proves the words went to goal planning, not to a
+		// settings verb.
+		if err == nil || !strings.Contains(err.Error(), "interactive terminal") || strings.Contains(out, "settings") {
+			t.Fatalf("goal/verb ambiguity changed: %q %v", out, err)
+		}
+	} else if err != nil || !strings.Contains(out, "drafting") {
 		t.Fatalf("goal/verb ambiguity changed: %q %v", out, err)
 	}
 	w.marshalStop()
@@ -694,7 +713,9 @@ func TestCommandSweepCrosscutQuitWithoutDurableSession(t *testing.T) {
 	w := NewWorkspace(nil, "sweep", "")
 	for _, line := range []string{"/quit", "/exit"} {
 		out, err := w.cmd.Handle(context.Background(), line)
-		if err != nil || strings.Contains(out, "Session remains durable") || !strings.Contains(out, "preserved") {
+		// Since v0.9.2 /quit only asks ("q only leaves"); the answer
+		// claims nothing about a durable session.
+		if err != nil || strings.Contains(out, "Session remains durable") || out != stopEverythingAsk {
 			t.Fatalf("exit claimed unbacked durability: %q %v", out, err)
 		}
 	}

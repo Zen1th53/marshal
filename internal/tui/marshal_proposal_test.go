@@ -888,6 +888,15 @@ func TestMarshalPlanPopupFreezesPackAndAsksDeliverySeparately(t *testing.T) {
 		t.Fatalf("plan approval granted standing consent: %+v %v", run, err)
 	}
 	batch = w.permissions.queue.Take(false)
+	if editionExtreme {
+		// Since v0.9.1 delivery in Auto is one owner step: the Deliver
+		// card comes after the final check, so no standing delivery
+		// popup follows the plan approval.
+		if len(batch) != 0 {
+			t.Fatalf("plan approval queued a standing delivery popup: %v", batch)
+		}
+		return
+	}
 	if len(batch) != 1 || batch[0].Object != "/marshal deliver" || !strings.Contains(batch[0].Scope, "refs/heads/main") {
 		t.Fatalf("separate delivery popup: %v", batch)
 	}
@@ -942,7 +951,22 @@ func TestStandingDeliveryPopupSurvivesRestart(t *testing.T) {
 			if _, err := m.service.Store.SetMarshalRun(t.Context(), rt.ProjectID(), m.runID, run, 0); err != nil {
 				t.Fatal(err)
 			}
-			if err := w.queueMarshalRunProposal(marshalProposal{action: "deliver"}); err != nil {
+			err := w.queueMarshalRunProposal(marshalProposal{action: "deliver"})
+			if editionExtreme {
+				// Since v0.9.1 delivery in Auto is one owner step, the
+				// Deliver card after the final check: a standing
+				// delivery proposal is refused and nothing is queued or
+				// recovered.
+				if err == nil || !strings.Contains(err.Error(), "Auto delivery requires the owner's Deliver card") || !w.permissions.queue.Empty() {
+					t.Fatalf("standing delivery proposal: %v, queue empty=%v", err, w.permissions.queue.Empty())
+				}
+				w.recoverMarshalProposals()
+				if !w.permissions.queue.Empty() {
+					t.Fatalf("recovery queued a standing delivery: %v", w.permissions.queue.Take(false))
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 			batch := w.permissions.queue.Take(false)

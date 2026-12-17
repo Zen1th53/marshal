@@ -227,6 +227,38 @@ func TestBoardYesAsksBeforeItsStep(t *testing.T) {
 	log := recordActions(t)
 	w := typingWorkspace(t)
 	c := newTypingClock(t)
+	if p := homePrimaryOf(w.boardV2(), w.homeIn()); p.manual != nil && oneOf(p.manual.step, "build", "merge", "close") {
+		// v0.9.14 ("y closes a merged Manual run even when the chat is
+		// busy. The Board keys for build, merge and close run the Marshal
+		// function directly."): y on a Manual build, merge or close step
+		// asks nothing. It acts only once it settled alone (a letter typed
+		// after it cancels it) and only on the step Home showed.
+		at := c.now.Add(5 * time.Second)
+		c.advance(at)
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: at})
+		c.advance(at.Add(keySettle + 50*time.Millisecond))
+		if got := log.String(); got != "" {
+			t.Fatalf("y acted on a step Home never showed: %s", got)
+		}
+		w.frameLinesFull(100, 30) // Home shows the step and binds y to it
+		at = c.now.Add(2 * time.Second)
+		c.advance(at)
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: at})
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'a', At: at.Add(90 * time.Millisecond)})
+		c.advance(at.Add(2 * time.Second))
+		if got := log.String(); got != "" {
+			t.Fatalf("y followed by a typed letter acted: %s", got)
+		}
+		w.frameLinesFull(100, 30)
+		at = c.now.Add(2 * time.Second)
+		c.advance(at)
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: at})
+		c.advance(at.Add(keySettle + 50*time.Millisecond))
+		if got := log.String(); !strings.Contains(got, "command /marshal "+p.manual.step) {
+			t.Fatalf("a settled y did not do the %s step: %q", p.manual.step, got)
+		}
+		return
+	}
 	at := c.now.Add(5 * time.Second)
 	c.advance(at)
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: at})

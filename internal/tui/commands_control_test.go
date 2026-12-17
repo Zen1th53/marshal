@@ -79,9 +79,18 @@ func TestStatusCommandReportsCanonicalState(t *testing.T) {
 
 	// The TUI has no runtime cancellation handle and must fail closed without
 	// fabricating a terminal state.
+	// Since v0.9.2 a bare /cancel only names the previewing form; the
+	// named form then fails closed without a runtime.
 	cancelOut, err := ws.ExecuteCommand(ctx, "/cancel")
 	if err != nil {
 		t.Fatalf("/cancel: %v", err)
+	}
+	if !strings.Contains(cancelOut, "Type /cancel run:<id> to preview cancellation.") {
+		t.Fatalf("expected the cancellation usage: %s", cancelOut)
+	}
+	cancelOut, err = ws.ExecuteCommand(ctx, "/cancel run:RUN-none")
+	if err != nil {
+		t.Fatalf("/cancel run: %v", err)
 	}
 	if !strings.Contains(cancelOut, msgNothingChanged) {
 		t.Fatalf("expected explicit fail-closed cancellation response: %s", cancelOut)

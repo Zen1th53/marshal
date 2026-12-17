@@ -215,8 +215,9 @@ func TestPausedExplanationAndKeyFocusMatrix(t *testing.T) {
 		"PAUSED · agy Gemini 5h limit",
 		"Resets at " + resetClock(reset, time.Now()),
 		"T06 history paging", "branch + 3 commits", "T09 dashed-change styles", "branch + 1 commit",
-		"ENTER DOES", "move T06 and T09 to claude in fresh sessions, keep commits, and resume the run.",
-		"w  wait until", "d  raw error", "x  stop the run", "Bound to paused:quota:T06,T09",
+		// v0.9.7: y then Enter does what the card says; v0.9.2: one Stop.
+		"WHAT Y DOES", "move T06 and T09 to claude in fresh sessions, keep commits, and resume the run.",
+		"w  wait until", "d  raw error", "x  Stop (asks again; work and branches are kept)", "Bound to paused:quota:T06,T09",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("pane lacks %q:\n%s", want, text)

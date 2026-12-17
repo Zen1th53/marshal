@@ -195,7 +195,9 @@ func TestMarshalDockJoinsFollowsResizeAndUndocks(t *testing.T) {
 			// Ctrl+X and Alt+X stay with the chat (OpenCode's leader key).
 			allowed := []string{"F7", "F8", "F9", "F11", "F12"}
 			if fields[2] == dock {
-				allowed = append(allowed, "M-Right", "Enter")
+				// v0.8.13: Esc closes a Board answer even while the chat has
+				// the keys (bindChatEscape), and otherwise reaches the chat CLI.
+				allowed = append(allowed, "M-Right", "Enter", "Escape")
 			} else {
 				allowed = append(allowed, "M-Left")
 			}

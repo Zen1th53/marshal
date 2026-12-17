@@ -35,7 +35,9 @@ func TestArchitectureAcceptWaitReachesTheMarshalChatOnce(t *testing.T) {
 	if got == runStartedNotice(2) {
 		got = nextRunNotice(t, told)
 	}
-	for _, want := range []string{"Accept architecture revision 3", "press o on the Board"} {
+	// Since v0.9.3 Home's keys are few (o is a Ctrl+K action): the notice
+	// sends the owner to the Web Board with w (architectureAcceptHint).
+	for _, want := range []string{"Accept architecture revision 3", architectureAcceptHint} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("Accept wait notice lacks %q: %q", want, got)
 		}

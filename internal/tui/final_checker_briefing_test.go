@@ -20,7 +20,8 @@ func TestPlanningBriefingKeepsNoProviderOffTasks(t *testing.T) {
 			t.Fatalf("briefing reserves a checker (%q)", banned)
 		}
 	}
-	if !strings.Contains(brief, "Workers you may assign tasks to: codex, claude.") {
+	// v0.9.0 (the worker you name) words the list as candidates.
+	if !strings.Contains(brief, "Installed, enabled worker candidates: codex, claude.") {
 		t.Fatal("briefing lost the worker list")
 	}
 }

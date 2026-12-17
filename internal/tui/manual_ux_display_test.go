@@ -132,16 +132,22 @@ func TestBoardWorkModeKeysAfterChoice(t *testing.T) {
 
 			c := newTypingClock(t)
 			typeOnBoard(w, c, string(key), keySettle+time.Millisecond)
+			// Since v0.9.4 ("One screen, few keys") a bare a acts only on an
+			// architecture card and the Marshal picker is a Ctrl+K action:
+			// with neither shown, a and m start nothing and type nothing.
 			switch key {
 			case 'a':
 				select {
 				case <-architectureStarted:
-				case <-time.After(3 * time.Second):
-					t.Fatalf("a did not start Architecture: %q", w.GetUIState().LastOutput)
+					t.Fatal("a started Architecture with no architecture card shown")
+				default:
+				}
+				if got := w.GetUIState().LastOutput; !strings.HasPrefix(got, "a does nothing here.") {
+					t.Fatalf("unexpected response: %q", got)
 				}
 			case 'm':
-				if !w.marshalPickerOpen() {
-					t.Fatal("m did not open the Marshal picker")
+				if w.marshalPickerOpen() || w.composer.Text() != "" {
+					t.Fatalf("a bare m opened the Marshal picker or typed %q", w.composer.Text())
 				}
 			default:
 				if got := w.GetUIState().LastOutput; !strings.HasPrefix(got, string(key)+" does nothing here.") {

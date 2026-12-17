@@ -173,7 +173,22 @@ func TestBusyReceiptNamesHolderWithoutEffects(t *testing.T) {
 		{"use-plan", []string{"use-plan"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := h.handleMarshal(t.Context(), tc.args)
+			var err error
+			if tc.name == "cancel" && marshal.ManualSafeguardsOptional {
+				// The default edition's typed alias drops a task; exercise
+				// the busy writer directly (as TestBusyAndPreApplyRefusalMatrix).
+				_, err = w.marshalCancel(t.Context(), tc.args[1:])
+			} else {
+				_, err = h.handleMarshal(t.Context(), tc.args)
+			}
+			if tc.name == "use-plan" {
+				// A paused run needs an approved amendment before it can
+				// reserve work, so that refusal comes first.
+				if !errors.Is(err, plan.ErrPlanNotFound) {
+					t.Fatalf("missing amendment: %v", err)
+				}
+				return
+			}
 			if err == nil {
 				t.Fatalf("%s unexpectedly succeeded while busy", tc.name)
 			}
@@ -193,7 +208,7 @@ func TestBusyReceiptNamesHolderWithoutEffects(t *testing.T) {
 			if receipt.Effects != marshal.EffectsNone {
 				t.Fatalf("%s effects = %q, want %q", tc.name, receipt.Effects, marshal.EffectsNone)
 			}
-			if want := []string{"/marshal status"}; !slices.Equal(receipt.NextCommands, want) {
+			if want := []string{"/status"}; !slices.Equal(receipt.NextCommands, want) {
 				t.Fatalf("%s nextCommands = %q, want %q", tc.name, receipt.NextCommands, want)
 			}
 			stored, readErr := service.Store.GetMarshalRun(t.Context(), service.ProjectID, runID)

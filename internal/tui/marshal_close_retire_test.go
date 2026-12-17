@@ -81,7 +81,9 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 	ws.gates.mu.Unlock()
 	ws.refreshGates(ctx)
 	if editionExtreme {
-		if b := ws.boardV2(); !strings.Contains(b.NowLine.FromYou, "Accept the architecture (rev 2)") {
+		// v0.9.8 ("a waiting review says why"): while the review of the
+		// revision is prepared, From you names it instead of offering Accept.
+		if b := ws.boardV2(); !strings.Contains(b.NowLine.FromYou, "architecture revision 2 is being prepared") {
 			t.Fatalf("fixture: the Accept does not wait: %q", b.NowLine.FromYou)
 		}
 	}
@@ -290,7 +292,8 @@ func TestNextGoalRetiresTheDeliveredRunsWhatNext(t *testing.T) {
 	ws.state.Marshal = done
 	ws.mu.Unlock()
 	ws.next.card = &nextCard{RunID: "RUN-old", Done: 2, Total: 2, At: time.Now().Add(-time.Minute)}
-	if !strings.Contains(ws.boardV2().NowLine.FromYou, "the run is done") {
+	// v0.9.14: From you names the waiting card by its title ("What next?").
+	if !strings.Contains(ws.boardV2().NowLine.FromYou, "What next?") {
 		t.Fatalf("fixture: %q", ws.boardV2().NowLine.FromYou)
 	}
 	if ws.nextGoalStarted() {
@@ -306,7 +309,7 @@ func TestNextGoalRetiresTheDeliveredRunsWhatNext(t *testing.T) {
 		}
 	}
 	for name, b := range map[string]vm.Board{"Board": ws.boardV2(), "Web": ws.webBoardFrame()} {
-		if b.Top.Run != "" || b.Top.State == "DONE" || b.LastRun || strings.Contains(b.NowLine.FromYou, "the run is done") {
+		if b.Top.Run != "" || b.Top.State == "DONE" || b.LastRun || strings.Contains(b.NowLine.FromYou, "What next?") || strings.Contains(b.NowLine.FromYou, "the run is done") {
 			t.Fatalf("%s: run %q state %q last %t from %q", name, b.Top.Run, b.Top.State, b.LastRun, b.NowLine.FromYou)
 		}
 		if b.Top.State != "PLANNING" && b.Top.State != "YOUR TURN" {
@@ -321,7 +324,7 @@ func TestNextGoalRetiresTheDeliveredRunsWhatNext(t *testing.T) {
 	if !ws.nextGoalStarted() || !ws.closedRunRetired(done) {
 		t.Fatal("the next goal's mark was lost across a restart")
 	}
-	if b := ws.boardV2(); b.Top.State == "DONE" || strings.Contains(b.NowLine.FromYou, "the run is done") {
+	if b := ws.boardV2(); b.Top.State == "DONE" || (strings.Contains(b.NowLine.FromYou, "What next?") || strings.Contains(b.NowLine.FromYou, "the run is done")) {
 		t.Fatalf("after a restart: state %q from %q", b.Top.State, b.NowLine.FromYou)
 	}
 	ws.next.card = nil
@@ -403,7 +406,9 @@ func TestArchitectureRevisionIsTheSameEverywhere(t *testing.T) {
 	ws.arch.snap.Status = app.ArchitectureStatus{Exists: true, Revision: 3, ContractRevision: 2}
 	ws.arch.mu.Unlock()
 	b := ws.webBoardFrame()
-	if !strings.Contains(b.NowLine.FromYou, "(rev 2)") {
+	// v0.9.8: until the review of the revision is up, From you says why
+	// ("The review of architecture revision 2 …") instead of the Accept ask.
+	if !strings.Contains(b.NowLine.FromYou, "(rev 2)") && !strings.Contains(b.NowLine.FromYou, "architecture revision 2 ") {
 		t.Fatalf("header ask: %q", b.NowLine.FromYou)
 	}
 	if b.Architecture == nil || b.Architecture.Revision != 2 {

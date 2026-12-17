@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -133,10 +134,32 @@ func TestPrepareMarshalLaunchClaudeConfined(t *testing.T) {
 		mode = "dontAsk"
 		want = wantClaudeConfinedStateSettings
 	}
-	if !hasPair(args, "--settings", want) || strings.Count(strings.Join(args, " "), "--settings") != 1 {
+	// Since v0.8.16 the Claude settings also carry the UserPromptSubmit hook
+	// that hands each message the current task states ("The Marshal knows
+	// the task states without asking"); the permissions are unchanged.
+	at := slices.Index(args, "--settings")
+	if at < 0 || at+1 >= len(args) || strings.Count(strings.Join(args, " "), "--settings") != 1 {
 		t.Fatalf("settings %q missing or doubled: %q", want, args)
 	}
-	at := slices.Index(args, "--permission-mode")
+	var got, wanted map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(args[at+1]), &got); err != nil {
+		t.Fatalf("settings %q: %v", args[at+1], err)
+	}
+	if err := json.Unmarshal([]byte(want), &wanted); err != nil {
+		t.Fatal(err)
+	}
+	if string(got["permissions"]) != string(wanted["permissions"]) {
+		t.Fatalf("settings permissions %s, want %s", got["permissions"], wanted["permissions"])
+	}
+	if hooks, ok := got["hooks"]; ok && (!strings.Contains(string(hooks), "mcp states-hook") || !strings.Contains(string(hooks), "UserPromptSubmit")) {
+		t.Fatalf("settings hooks other than the task-states hook: %s", hooks)
+	}
+	for key := range got {
+		if key != "permissions" && key != "hooks" {
+			t.Fatalf("unexpected settings key %q: %s", key, args[at+1])
+		}
+	}
+	at = slices.Index(args, "--permission-mode")
 	if at < 0 || args[at+1] != mode || openingTurnArg(args) != "" {
 		t.Fatalf("claude argv %q", args)
 	}

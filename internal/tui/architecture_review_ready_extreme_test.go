@@ -256,8 +256,10 @@ func TestArchitectureCardSaysWhyItsReviewIsNotReadyAndTriesAgain(t *testing.T) {
 	firstTry := make(chan struct{})
 	f.hold = firstTry
 	f.submit(t, 1, "sha256:rev1")
-	if !dvKey(w, 'o') {
-		t.Fatalf("o did not open the architecture card: %q", dvOutput(w))
+	// Since v0.9.4 ("One screen, few keys") Decide is a Ctrl+K action.
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatalf("Decide did not open the architecture card: %q", dvOutput(w))
 	}
 	close(firstTry)
 	saw := false
