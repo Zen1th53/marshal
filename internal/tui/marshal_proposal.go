@@ -613,12 +613,8 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 			ownerConfirmation, planChange = true, true
 		}
 		scope, reason = approvalGuaranteeText(scope, reason, verdict)
-		if p.imported != nil && run.Settings.AcceptanceMode == marshal.AcceptMarshal {
-			if app.OwnerDeliveryRequired(run) {
-				reason += " Delivery waits for your Deliver card after the final check passes."
-			} else {
-				reason += " Approval also authorizes automatic delivery when the run meets its delivery requirements."
-			}
+		if p.imported != nil {
+			reason += importedApprovalNote(run)
 		}
 	}
 	if p.reviewed != nil {
@@ -691,12 +687,28 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	req = bound
 	// An explicit /marshal approve can requeue the same popup while it is
 	// pending. Keep the import binding so its answer also authorizes delivery.
-	if w.permissions.runProposals[req.Key()].imported == nil {
+	if existing := w.permissions.runProposals[req.Key()]; existing.imported == nil {
 		w.permissions.runProposals[req.Key()] = p
+	} else if p.imported == nil {
+		// The pending card stays the imported plan's: its text keeps what
+		// the answer also authorizes, instead of the plain approve's text.
+		req.Reason += importedApprovalNote(run)
 	}
 	w.permissions.mu.Unlock()
 	w.queuePermission(req)
 	return nil
+}
+
+// importedApprovalNote is what approving an imported plan also authorizes,
+// as the confirmation card of an imported plan says it.
+func importedApprovalNote(run marshal.Run) string {
+	if run.Settings.AcceptanceMode != marshal.AcceptMarshal {
+		return ""
+	}
+	if app.OwnerDeliveryRequired(run) {
+		return " Delivery waits for your Deliver card after the final check passes."
+	}
+	return " Approval also authorizes automatic delivery when the run meets its delivery requirements."
 }
 
 func marshalRunHasGovernedTask(run marshal.Run) bool {

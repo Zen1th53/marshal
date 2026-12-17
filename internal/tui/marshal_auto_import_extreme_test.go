@@ -182,6 +182,11 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 						shown = it.Request
 					}
 				}
+				if mode == "confirm" && !strings.Contains(shown.Reason, "Delivery waits for your Deliver card after the final check passes.") {
+					// A typed /marshal approve while the imported plan's card
+					// waits keeps that card's words.
+					t.Fatalf("the typed approve replaced the imported plan's card text: %q", shown.Reason)
+				}
 				card := inboxDecision(boardmodel.NewInboxItem(shown))
 				// Since v0.9.2 a From-you key answers the card last
 				// painted; this card is the one on the Board.
