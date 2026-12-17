@@ -274,7 +274,7 @@ func testApprovedPlanEngineChain(t *testing.T, child bool) {
 	mr := marshal.Run{PlanID: run.PlanID, PlanVersion: run.PlanVersion, Process05Bound: true, Tasks: []marshal.Task{{PlanTaskID: task.TaskID, Branch: statepath.RefName + "/fixture-marshal/" + task.TaskID}}}
 	bound := r.privateApprovedPlanExecution(ctx, mr, &run, task.TaskID)
 	final, err := engine.ExecuteTaskBound(bound, run.RunID, task.TaskID, head)
-	if err != nil || final.State == execution.RunNeedsApproval || final.BudgetConsumed.ModelCalls != 1 || len(final.Evidence) != 1 {
+	if !singleOwnedProviderFailure(final, err, task.TaskID) || final.BudgetConsumed.ModelCalls != 1 || len(final.Evidence) != 1 {
 		t.Fatalf("approved-plan chain did not reach the single owned call in one round: state=%s calls=%d evidence=%d task=%s reason=%q err=%v", final.State, final.BudgetConsumed.ModelCalls, len(final.Evidence), final.Tasks[task.TaskID].State, final.Tasks[task.TaskID].LastFailureReason, err)
 	}
 	transport, err := engine.ApprovalManager().GetApproval(final.Tasks[task.TaskID].ApprovalID)

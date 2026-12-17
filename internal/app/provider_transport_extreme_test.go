@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/execution"
@@ -495,7 +496,7 @@ func testProviderTransportEngine(t *testing.T, child, required bool) {
 		}
 	}
 	final, err := engine.ExecuteRun(ctx, run.RunID)
-	if err != nil || final.BudgetConsumed.ModelCalls != 1 || len(final.Evidence) != 1 || final.Tasks[task.TaskID].ResultCommit != "" {
+	if !singleOwnedProviderFailure(final, err, task.TaskID) || final.BudgetConsumed.ModelCalls != 1 || len(final.Evidence) != 1 || final.Tasks[task.TaskID].ResultCommit != "" {
 		t.Fatalf("canonical resumed transport did not reach the single owned failure: state=%s calls=%d evidence=%d task=%s reason=%q failures=%+v err=%v", final.State, final.BudgetConsumed.ModelCalls, len(final.Evidence), final.Tasks[task.TaskID].State, final.Tasks[task.TaskID].LastFailureReason, final.Failures, err)
 	}
 	for _, ref := range final.Evidence {
@@ -589,4 +590,19 @@ func TestProviderTransportPlanDigestAdmitsCanonicalClaudeProfileWithoutRewrite(t
 			t.Fatalf("foreign provider/model must remain refused: %+v", wrong)
 		}
 	}
+}
+
+// singleOwnedProviderFailure: the owned shell double exits 7 after checking
+// the rendered authorization, so the one admitted call ends as the task's
+// provider failure. Until v0.9.3 the goal's one-call budget blocked the run
+// before its failure was reported (err nil); with no budget (CHANGELOG 0.9.3
+// "No budget") the run ends FAILED with that one EXECUTE failure.
+func singleOwnedProviderFailure(final *execution.ExecutionRun, err error, taskID string) bool {
+	const reason = "OpenCode execution did not complete successfully"
+	if final == nil || err == nil || errors.Is(err, execution.ErrHandInNotRecorded) || !strings.HasSuffix(err.Error(), ": "+reason) {
+		return false
+	}
+	task := final.Tasks[taskID]
+	return final.State == execution.RunFailed && task.State == execution.TaskFailed && task.LastFailureReason == reason &&
+		len(final.Failures) == 1 && final.Failures[0].TaskID == taskID && final.Failures[0].Stage == "EXECUTE"
 }
