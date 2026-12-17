@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,11 +102,19 @@ func TestManualIdleRunNamesTheOwnersNextStep(t *testing.T) {
 	}
 
 	// An architecture review waiting in the browser does not hide the
-	// order's next step: it counts in "+1 more" and the task row names it.
+	// order's next step. Since v0.9.14 ("From you shows the most urgent
+	// thing first ... and only then the architecture") From you names the
+	// step alone, no "+1 more"; both stay among the owner's asks, and the
+	// task row names the step.
 	in.v.gates = []ownerGate{{key: "arch-1", kind: "architecture", title: "waits for you in the browser"}}
 	in.manualTurn = &manualTurn{runID: "R-1", task: "order-1", step: "build"}
-	if from, _ := fromYou(in); !strings.Contains(from, "+1 more") {
-		t.Fatalf("from you with an architecture card = %q", from)
+	if from, ok := fromYou(in); ok || from != "order-1 is ready to build" {
+		t.Fatalf("from you with an architecture card = %q (ok=%v)", from, ok)
+	}
+	asks := ownerAsks(in)
+	if !slices.ContainsFunc(asks, func(a ownerAsk) bool { return a.kind == "architecture" }) ||
+		!slices.ContainsFunc(asks, func(a ownerAsk) bool { return a.line == "order-1 is ready to build" }) {
+		t.Fatalf("owner asks with an architecture card = %+v", asks)
 	}
 	if tasks := flowTasks(in); tasks[0].Waiting == nil || tasks[0].Waiting.Code != vm.WaitOwner || !strings.Contains(tasks[0].Waiting.Label, "build order-1") {
 		t.Fatalf("task row with an architecture card = %+v", tasks[0].Waiting)

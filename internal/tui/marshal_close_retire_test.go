@@ -48,6 +48,21 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 	ws, ctx := closeTestWorkspace(t)
 	const id = "RUN-wait"
 	closeTestRun(t, ws, ctx, id, marshal.Verifying)
+	if editionExtreme {
+		// Since v0.9.1 ("Delivery in Auto is one owner step") the default
+		// edition refuses /marshal close on a verifying Auto run (only the
+		// Deliver card moves the branch). The close at the Accept is checked
+		// on a Manual run, as TestMarshalCloseWhileWaitingForAccept does.
+		svc := ws.runtime.Marshal()
+		record, err := svc.Store.GetMarshalRun(ctx, svc.ProjectID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record.Value.Settings.WorkMode = marshal.WorkModeManual
+		if _, err := svc.Store.SetMarshalRun(ctx, svc.ProjectID, id, record.Value, record.Revision); err != nil {
+			t.Fatal(err)
+		}
+	}
 	m := ws.marshalSession()
 	_, _, provider, _, err := ws.marshalActive(ctx)
 	if err != nil {

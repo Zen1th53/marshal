@@ -344,8 +344,17 @@ func TestManualRunCloseSendsNoChatNotice(t *testing.T) {
 	if work := flowWork(in); !strings.Contains(work, "delivered") || strings.Contains(work, "final check passed") || strings.Contains(work, "verified") {
 		t.Fatalf("Manual close without the final check reads %q on the Now line", work)
 	}
-	if from, ok := fromYou(in); from != manualVerifyDelivered || !ok {
-		t.Fatalf("Manual close asks the owner: %q", from)
+	// A Manual run closed with no final check asked for says "Delivered."
+	// (app.ManualDeliveryNotice) and asks nothing of the owner.
+	in.deliveryNotice = app.ManualDeliveryNoFinalCheck
+	if from, ok := fromYou(in); from != app.ManualDeliveryNoFinalCheck || !ok {
+		t.Fatalf("Manual close asks the owner: %q (ok=%v)", from, ok)
+	}
+	// A check that was asked for and did not pass is the owner's to run
+	// himself: since v0.9.14 that notice is an ask (ok=false).
+	in.deliveryNotice = ""
+	if from, ok := fromYou(in); from != manualVerifyDelivered || ok {
+		t.Fatalf("Manual close without a passing check: %q (ok=%v)", from, ok)
 	}
 	card := newNextCard(cur.Board.Run)
 	card.Unverified = true
