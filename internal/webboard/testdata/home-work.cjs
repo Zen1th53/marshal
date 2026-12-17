@@ -105,7 +105,7 @@ function page(hash = '#home', arg = {}) {
       evGet = path => path.startsWith('/api/memory') ? globalThis.readMemory(path) : read(path);
     }
     globalThis.board = { renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
-      renderRunControls, renderManualPlanning, renderWorkControls, humaneWindow, windowTitle, headerWords, providerHealth, laneWords, workerLabel, dayName, kindWords, memStatus, renderActivity, renderTeam, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback, settingLockText, settingRowsWithApplied, limitStanding, tightestLimit, memBare, ownerWaitingWords, plainText, renderHeaderLimits, tickLimits,
+      renderRunControls, renderManualPlanning, renderWorkControls, humaneWindow, windowTitle, headerWords, providerHealth, laneWords, workerLabel, dayName, kindWords, memStatus, renderActivity, renderTeam, marshalModelWords, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback, settingLockText, settingRowsWithApplied, limitStanding, tightestLimit, memBare, ownerWaitingWords, plainText, renderHeaderLimits, tickLimits,
       setFrame(value) { frame = value; },
       routeSettings(value, send) { frame = value; render = renderSettings; postBoardStatus = send; applyRoute(true); },
       routeDrawer(value) { frame = value; render = renderDrawer; applyRoute(true); } };
@@ -365,6 +365,25 @@ test('Home hides empty first-run panels and reports live workers for an active r
   frame.top.reviewing = 3;
   p.renderHome(frame);
   assert.match(p.get('nums').textContent, /0 building · 3 reviewing/);
+  // The terminal header's built and check-failed counts.
+  frame.top.built = 2;
+  p.renderHome(frame);
+  assert.match(p.get('nums').textContent, /2 built · waiting for you/);
+  frame.top.failed = 1;
+  p.renderHome(frame);
+  assert.match(p.get('nums').textContent, /2 built · 1 failed its check · your call/);
+  frame.top.built = 0;
+  frame.top.failed = 2;
+  p.renderHome(frame);
+  assert.match(p.get('nums').textContent, /2 failed their check · your call/);
+  assert.doesNotMatch(p.get('nums').textContent, /built/);
+});
+
+test('The Marshal model is marked (default) as in the terminal', () => {
+  const p = page();
+  assert.equal(p.marshalModelWords('GPT-6.2-Sol', false), 'GPT-6.2-Sol');
+  assert.equal(p.marshalModelWords('GPT-6.2-Sol', true), 'GPT-6.2-Sol (default)');
+  assert.equal(p.marshalModelWords('', true), 'Codex default (model unknown)');
 });
 
 test('Inbox follows displayed content, even without a count', () => {

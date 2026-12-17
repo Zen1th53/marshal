@@ -14,6 +14,28 @@ import (
 
 const stopWorkAnswer = "Stop requested. Worktrees, branches and hand-ins are kept."
 
+// /marshal stop takes a task (the Board's Stop) or a chat order number. Any
+// other argument gets one line naming both forms and stops nothing.
+func TestMarshalStopTakesATaskOrAChatOrder(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "stop-both-forms")
+	enableManualPlanningForTest(t, w)
+	if out, err := w.ExecuteCommand(t.Context(), "/marshal stop order-5"); err != nil || !strings.Contains(out, stopWorkAnswer) {
+		t.Fatalf("/marshal stop order-5 = %q, %v", out, err)
+	}
+	if out, err := w.ExecuteCommand(t.Context(), "/marshal stop #7"); strings.Contains(out, stopWorkAnswer) || err != nil && strings.Contains(err.Error(), stopUsage) {
+		t.Fatalf("/marshal stop #7 was not read as chat order 7: %q, %v", out, err)
+	}
+	for _, line := range []string{"/marshal stop order-5 order-6", "/marshal stop the last build"} {
+		out, err := w.ExecuteCommand(t.Context(), line)
+		if err == nil || !strings.Contains(err.Error(), stopUsage) || strings.Contains(out, stopWorkAnswer) {
+			t.Fatalf("%s = %q, %v; want the one-line usage", line, out, err)
+		}
+	}
+	if !isPlainSentence(stopUsage) {
+		t.Fatalf("usage is not one plain line the Board shows as is: %q", stopUsage)
+	}
+}
+
 // /marshal stop typed on the Board while a Manual attempt runs used to wait
 // in the command queue behind the very command it was meant to stop, and
 // then answer "Nothing is running". It must stop the attempt at once, as
