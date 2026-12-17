@@ -346,6 +346,10 @@ func (v boardVisual) homeLines(label, value string, cols int, tone string, most 
 	if room <= 0 {
 		return []string{v.fg("dim", Truncate(head, cols))}
 	}
+	if !v.unicode() {
+		// Wrapped in the cells it is drawn in: "⏎" becomes "Enter".
+		value = asciiText(value)
+	}
 	// A command is a word to the wrapping: it moves to the next row whole.
 	protected := homeCommand.ReplaceAllStringFunc(value, func(c string) string {
 		if VisibleLen(c) > room {
