@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The planner also requires a strong model unless you choose a specific one. If none is available, the Board explains why and how to continue.
+
 ## 1.0.4
 
 When a provider refuses a worker's tool, Marshal now says what was refused and how to allow it, from use of 1.0.3.
