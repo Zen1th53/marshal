@@ -474,9 +474,9 @@ async function testWorkspaceFreshness() {
  render();
  await finish(take(), 204);
  assert.equal(board.displayedRevision, 'revision 4');
- // 1b83cce3 (0.9.0) dropped the pointer to a button: the facts already say
- // which revision is accepted, and the notice stays empty.
- assert.equal(notice.textContent, '');
+ // With an accepted revision and no diagram the notice is one line, not
+ // empty: it points to the accepted map's button above.
+ assert.equal(notice.textContent, 'Use Show the accepted architecture map above to view the accepted revision.');
 
  board.frame.decision = {kind:'architecture', revision:'draft:5', nodes:[], lines:[]};
  board.frame.architecture = { revision: 5, accepted: false };

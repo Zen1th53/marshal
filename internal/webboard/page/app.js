@@ -2080,7 +2080,7 @@
       }; into.appendChild(area);
     });
   }
-  var awHasAccepted = false;
+  var awHasAccepted = false, awAcceptedMap = false;
   function awLoad() {
     var selector = $("aw-revision"), selected = selector.value, request = ++awRequest;
     awSnapshot = null;
@@ -2093,7 +2093,8 @@
       if (r.code === 401) { $("aw-notice").textContent = "This Board session expired. Open a new Board link."; return; }
       if (r.code === 204 && !selected) {
         $("aw-toolbar").hidden = true;
-        $("aw-notice").textContent = awHasAccepted ? "" :
+        $("aw-notice").textContent = awAcceptedMap ? "Use Show the accepted architecture map above to view the accepted revision." :
+          awHasAccepted ? "The accepted revision is named below. Its diagram cannot be shown right now." :
           "No project-wide architecture contract has been accepted yet.";
         return;
       }
@@ -2420,6 +2421,7 @@
     var review = f.architecture;
     var accepted = teamCapabilities(f).find(function (c) { return c.op === "team/architecture.open"; });
     awHasAccepted = !!(accepted || review && review.accepted);
+    awAcceptedMap = !!accepted;
     var draft = ((f.settingsActions || {}).capabilities || []).find(function (c) { return c.op === "manual/architecture"; });
     var revision = accepted ? [accepted.revision, accepted.attemptId] : null;
     // Proposals do not invalidate a read of the accepted workspace.
