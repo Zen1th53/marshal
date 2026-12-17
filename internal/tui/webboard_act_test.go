@@ -279,6 +279,20 @@ func TestWebSayReachesTheMarshalChat(t *testing.T) {
 	}
 }
 
+// webDecideNow sends a typed choice of the card the page sees now. It is in
+// this untagged file because the inbox test below, built on every OS, uses it.
+func webDecideNow(t *testing.T, w *Workspace, f webboard.Frame, id, value string, edit func(*webboard.Action)) webboard.Result {
+	t.Helper()
+	a := webboard.Action{Kind: "decide", Card: webboard.CardID(f), Choice: id, Value: value, Revision: f.Decision.Revision}
+	if f.Decision.Plan != nil {
+		a.Digest = f.Decision.Plan.Digest
+	}
+	if edit != nil {
+		edit(&a)
+	}
+	return w.webBoardAct(t.Context(), a)
+}
+
 // Since v0.9.2 ("One question at a time") an inbox request is a From-you
 // card: on the Web its Allow and Deny are the card's own named choices (the
 // terminal's ⏎/y and n), so the old "a, then Enter" key is not on the card.
