@@ -13,6 +13,7 @@
 - Pressing Enter at the prompt to replace an older control centre now selects Yes.
 - When a second reviewer fails in Manual, its error is shown with secrets masked and hidden text-direction characters removed.
 - On a terminal without Unicode, Home no longer cuts words off the From-you line where it says Enter.
+- On a paused card you opened, `y` alone no longer runs the card's action: press `y`, then Enter a moment later, as the card says.
 
 ## 1.0.4
 

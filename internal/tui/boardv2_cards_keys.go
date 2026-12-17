@@ -312,11 +312,25 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 			return true
 		}
 		rev := z.enter.binding
-		w.settleKey(event, func() {
+		act := func() {
 			if current, ok := w.currentPause(rev); ok {
 				w.runPauseAction("pause/continue", current)
 			}
-		})
+		}
+		if isRune(event, 'y') && !event.At.IsZero() {
+			// y read from the terminal asks; Enter a moment later runs the
+			// card's own action. A y alone never does.
+			label := ""
+			if i := slices.IndexFunc(z.card.Actions, func(k vm.Key) bool { return k.Key == "y" }); i >= 0 {
+				label = z.card.Actions[i].Label
+			}
+			w.askKeyStep(event, label, act)
+			if w.typing.ask != nil {
+				w.typing.ask.pauseBound = true
+			}
+			return true
+		}
+		w.settleKey(event, act)
 		return true
 	}
 	if event.Type != KeyRune {
