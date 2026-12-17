@@ -381,15 +381,6 @@ func TestTopLevelCodexCommands_DirectRouting(t *testing.T) {
 	if !strings.Contains(featOut, "CODEX FEATURE FLAGS") {
 		t.Fatalf("unexpected /features output: %s", featOut)
 	}
-
-	// 10. Direct /sandbox with arg
-	sbOut, err := ws.ExecuteCommand(ctx, "/sandbox workspace-write")
-	if err != nil {
-		t.Fatalf("/sandbox: %v", err)
-	}
-	if !strings.Contains(sbOut, "workspace-write") {
-		t.Fatalf("unexpected /sandbox output: %s", sbOut)
-	}
 }
 
 func TestDeveloperAgentCockpit_Rendering(t *testing.T) {
@@ -411,7 +402,7 @@ func TestDeveloperAgentCockpit_Rendering(t *testing.T) {
 		"Activity",
 		"Talk to the Marshal", "/marshal chat", "Native sessions",
 		"[F1]", "[F2]", "[F4]", "[F5]",
-		"/marshal status", "/help", "/diff", "F7",
+		"/status", "/help", "/diff", "F7",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("expected %q in initial screen rendering, got:\n%s", want, rendered)

@@ -127,13 +127,7 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 		for _, saved := range []bool{false, true} {
 			t.Run(provider+map[bool]string{false: "/fresh", true: "/saved"}[saved], func(t *testing.T) {
 				w := recoveryChatWorkspace(t)
-				bin := t.TempDir()
-				for _, name := range []string{"codex", "claude", "opencode", "agy"} {
-					if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho '0.159.2'\n"), 0755); err != nil {
-						t.Fatal(err)
-					}
-				}
-				t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+				stubRoleModels(t, w, "codex", "claude", "opencode", "agy")
 				t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 				if saved {
 					if err := w.saveMarshalIntake(marshalIntake{Language: "Uzbek"}); err != nil {
@@ -197,13 +191,7 @@ func TestMarshalNativeLaunchConfiguresMarshalMCPOnce(t *testing.T) {
 	for _, provider := range []string{"codex", "claude"} {
 		t.Run(provider, func(t *testing.T) {
 			w := recoveryChatWorkspace(t)
-			bin := t.TempDir()
-			for _, name := range []string{"codex", "claude"} {
-				if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho '0.159.2'\n"), 0755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			stubRoleModels(t, w, "codex", "claude")
 			t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 			protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 			if err != nil {
@@ -249,13 +237,7 @@ func TestMarshalNativeLaunchResumedChatHasNoCue(t *testing.T) {
 	}{{"codex", false}, {"codex", true}, {"claude", false}} {
 		t.Run(tc.provider+map[bool]string{false: "/tmux", true: "/native-fallback"}[tc.native], func(t *testing.T) {
 			w := recoveryChatWorkspace(t)
-			bin := t.TempDir()
-			for _, name := range []string{"codex", "claude"} {
-				if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho '0.159.2'\n"), 0755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			stubRoleModels(t, w, "codex", "claude")
 			t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 			root := w.providerRoot()
 			if tc.native {

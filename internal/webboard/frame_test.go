@@ -105,6 +105,9 @@ var excluded = map[string]bool{
 	"Inbox.Refs":    true,
 	// The terminal home's own: the page is the Web Board.
 	"Board.Web": true,
+	// The terminal Run view's collapsed earlier runs; the browser gets the
+	// summary line NowLine.EarlierRuns.
+	"Board.EarlierRuns": true,
 	// The terminal stop hint uses this flag. The browser receives Task.ManualAttempts.
 	"Board.ManualAttemptRunning": true,
 	// The Marshal’s home line is terminal-only. The browser gets staleness on Limits.
@@ -116,6 +119,8 @@ var excluded = map[string]bool{
 
 func TestFrameMapsEveryField(t *testing.T) {
 	pairs := map[reflect.Type]reflect.Type{
+		// Task.ReviewWait is sent as the view model's own type.
+		reflect.TypeOf(vm.ReviewWait{}):         reflect.TypeOf(vm.ReviewWait{}),
 		reflect.TypeOf(vm.ArchitectureStatus{}): reflect.TypeOf(vm.ArchitectureStatus{}),
 		reflect.TypeOf(vm.Board{}):              reflect.TypeOf(Frame{}), reflect.TypeOf(vm.TopBar{}): reflect.TypeOf(TopBar{}),
 		reflect.TypeOf(vm.NowLine{}): reflect.TypeOf(NowLine{}), reflect.TypeOf(vm.Marshal{}): reflect.TypeOf(Marshal{}),
@@ -442,18 +447,19 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 // state it names, so none is removed until its replacement is on the page
 // and no consumer reads it.
 var retained = map[string]string{
-	"TopBar.clock":        "the page keeps its own clock",
-	"Lane.stale":          "the page derives staleness from lastSignal",
-	"Lane.modelWaitSec":   "waiting is told by Lane.waiting",
-	"Waiting.blockerId":   "an opaque id; the text names the blocker",
-	"Worker.leftPct":      "quota windows are drawn from Limits, but earlier pages read this",
-	"Approval.createdAt":  "the page orders by expiry",
-	"Approval.command":    "the page shows the approval's reason, not its command line",
-	"Decision.binding":    "sent back through the action tokens, never drawn",
-	"Decision.hasLink":    "the review opens from the Architecture page",
-	"Decision.noDisplay":  "the review opens from the Architecture page",
-	"Link.both":           "drawn as a two-way arrow only where links are listed",
-	"ReviewInfo.readOnly": "the Architecture section reads it from GET /api/architecture/review until the page draws the frame field",
+	"TopBar.clock":         "the page keeps its own clock",
+	"Lane.stale":           "the page derives staleness from lastSignal",
+	"Lane.modelWaitSec":    "waiting is told by Lane.waiting",
+	"Waiting.blockerId":    "an opaque id; the text names the blocker",
+	"Worker.leftPct":       "quota windows are drawn from Limits, but earlier pages read this",
+	"Approval.createdAt":   "the page orders by expiry",
+	"Approval.destination": "the From you card replaced the approvals list that displayed the destination",
+	"Approval.command":     "the page shows the approval's reason, not its command line",
+	"Decision.binding":     "sent back through the action tokens, never drawn",
+	"Decision.hasLink":     "the review opens from the Architecture page",
+	"Decision.noDisplay":   "the review opens from the Architecture page",
+	"Link.both":            "drawn as a two-way arrow only where links are listed",
+	"ReviewInfo.readOnly":  "the Architecture section reads it from GET /api/architecture/review until the page draws the frame field",
 	// Earlier pages read these fields. Home now summarizes worker capacity.
 }
 

@@ -70,26 +70,33 @@ func TestHomeAndWorkPage(t *testing.T) {
 func marshalModelPageFixture(t *testing.T) string {
 	t.Helper()
 	key := settingscatalog.MarshalModelKey
-	settings := marshal.DefaultSettings()
-	settings.WorkMode = marshal.WorkModeManual
 	values := []string{"", "default", "DEFAULT", "provider default", "AZaz09._-/:1", ".model", "_model", "/model", ":model",
 		"-model", "opus[1m]", "two words", "mödél", "\u0085model\u0085", "\ufeffmodel", "model\nname", strings.Repeat("a", 80)}
 	for size := 81; size <= 128; size++ {
 		values = append(values, strings.Repeat("a", size))
 	}
+	// Since 0.9.3 ("The model and its effort are one choice") the Web edits
+	// the Marshal's model and effort as one marshal-choice value. Each typed
+	// model is checked by the catalogue's pair rule with the saved effort;
+	// the page sends the default alias as default.
+	rule := settingscatalog.MarshalModelInputRule()
 	messages := make(map[string]string, len(values))
 	for _, value := range values {
+		model := value
+		if strings.TrimSpace(model) == rule.DefaultAlias {
+			model = "default"
+		}
 		messages[value] = ""
-		if err := settingscatalog.Validate(settings, key, value); err != nil {
+		if _, _, err := settingscatalog.ParseMarshalChoice(model + " high"); err != nil {
 			messages[value] = err.Error()
 		}
 	}
 	frames := make(map[marshal.WorkMode]Frame)
 	for _, mode := range []marshal.WorkMode{marshal.WorkModeAuto, marshal.WorkModeManual} {
 		board := vm.Board{Top: vm.TopBar{WorkMode: string(mode)}}
-		board.Settings.Rows = []settingscatalog.Row{{Key: key, Value: "saved-model"}}
+		board.Settings.Rows = []settingscatalog.Row{{Key: key, Value: "saved-model"}, {Key: settingscatalog.MarshalEffortKey, Value: "high"}}
 		frame := FromBoard(board)
-		frame.SettingsActions = &SettingsState{Capabilities: []SettingCapability{{Op: "settings/set", Target: Target{Kind: "setting", ID: key}}}}
+		frame.SettingsActions = &SettingsState{Capabilities: []SettingCapability{{Op: "settings/set", Target: Target{Kind: "setting", ID: settingscatalog.MarshalChoiceKey}}}}
 		frames[mode] = frame
 	}
 	data, err := json.Marshal(map[string]any{"frames": frames, "edition": settingscatalog.EditionLabel, "messages": messages})

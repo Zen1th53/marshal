@@ -18,7 +18,7 @@ func TestMarshalProtocolKeepsOneProjectArchitecture(t *testing.T) {
 			t.Errorf("protocol lacks %q", rule)
 		}
 	}
-	for _, rule := range []string{"top-level areas or planes", "components[].parent", "carries, protocol and", "contract.logic", "owner's exact browser Accept", "Function status comes from docs/features.yaml", "Pass next_cursor as cursor", "contract_json strings in order"} {
+	for _, rule := range []string{"top-level areas or planes", "components[].parent", "carries, protocol and", "contract.logic", "owner's acceptance of that exact revision", "Function status comes from docs/features.yaml", "Pass next_cursor as cursor", "contract_json strings in order"} {
 		if !strings.Contains(protocol, rule) {
 			t.Errorf("protocol lacks compound drafting instruction %q", rule)
 		}

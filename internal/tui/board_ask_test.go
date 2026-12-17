@@ -90,7 +90,7 @@ func askBoard(t *testing.T) *Workspace {
 	return w
 }
 
-// Pressing a choice's letter sends that choice's label to the Marshal chat
+// Pressing a choice's digit sends that choice's label to the Marshal chat
 // once, through the Board's say path, and closes the card.
 func TestAskCardOneKeySends(t *testing.T) {
 	w, _, tr := boardWithNativeChat(t)
@@ -99,8 +99,8 @@ func TestAskCardOneKeySends(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.openAsk(p)
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'l'}) {
-		t.Fatal("l was not taken by the card")
+	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: '2'}) {
+		t.Fatal("2 was not taken by the card")
 	}
 	if w.currentAsk() != nil {
 		t.Fatal("the card stayed open after an answer")
@@ -128,20 +128,17 @@ func TestAskCardEnterIsRecommended(t *testing.T) {
 	}
 }
 
-// A digit switches views while the card is open, and the card stays: the
-// card's keys do not swallow the digits.
+// The palette can still switch views while digits belong to the question.
 func TestAskCardDigitsKeepViews(t *testing.T) {
 	w := askBoard(t)
 	defer w.Close()
 	w.memSource = &fakeMemory{overview: demoMemoryOverview(time.Now())}
-	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '3'}) {
-		t.Fatal("3 was not taken")
-	}
+	w.runBoardAction(t.Context(), "view.memory")
 	if !w.memView.Load() {
-		t.Fatal("3 did not switch to the Memory view")
+		t.Fatal("Memory action did not switch to the Memory view")
 	}
 	if w.currentAsk() == nil {
-		t.Fatal("the card closed when a digit switched views")
+		t.Fatal("the card closed when switching views")
 	}
 }
 
@@ -153,8 +150,8 @@ func TestAskNoChatKeepsCard(t *testing.T) {
 	if w.sayPane() != "" || w.nativeChatShown() {
 		t.Fatal("the fixture already has a chat open")
 	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'l'}) {
-		t.Fatal("l was not taken by the card")
+	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: '2'}) {
+		t.Fatal("2 was not taken by the card")
 	}
 	if w.currentAsk() == nil {
 		t.Fatal("the card closed although no chat is open")

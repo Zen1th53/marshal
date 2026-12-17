@@ -4,7 +4,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -140,13 +139,13 @@ func sketched(b vm.Board) bool { return b.Decision != nil && len(b.Decision.Node
 // The architecture waiting for the owner is the decision card: its title,
 // what the project covers, the parts this goal changes marked, and the keys
 // the authority rules allow. With no review page up there is no link yet,
-// and no Accept here: a opens the review first.
+// and acceptance takes place in the Web Board.
 func TestDecisionCardArchitectureWithDisplay(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
 	b := waitCards(t, w, "the sketch", sketched)
 	d := b.Decision
-	wantTitle := "Accept architecture · rev 1"
+	wantTitle := "Architecture rev 1 · review not open yet"
 	if editionExtreme {
 		wantTitle = "Review and Accept revision 1"
 	}
@@ -190,33 +189,11 @@ func TestDecisionCardArchitectureWithDisplay(t *testing.T) {
 	}
 }
 
-// U6: on a headless Linux box (no DISPLAY, no WAYLAND_DISPLAY) the page
-// "opened" but no browser appeared. The card prints the review link, and c
-// copies it with OSC 52.
+// A headless card shows a Board link the owner can copy by hand.
 func TestDecisionCardArchitectureWithoutDisplay(t *testing.T) {
 	displaySeams(t, "linux", map[string]string{"TERM": "xterm"})
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
-	if editionExtreme {
-		// The review lives in the Web Board: with a Board up the card shows
-		// its one-use link (to the architecture) whatever the display, and
-		// c copies a fresh one.
-		if _, err := w.webBoardServer(); err != nil {
-			t.Fatal(err)
-		}
-		d := cardsFrame(w).Decision
-		if d == nil || !strings.HasSuffix(d.Link, "#architecture") {
-			t.Fatalf("the card shows no Board link to the architecture: %+v", d)
-		}
-		origClip := webLinkCopy
-		t.Cleanup(func() { webLinkCopy = origClip })
-		var copied string
-		webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return true, nil }
-		if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || !strings.HasSuffix(copied, "#architecture") {
-			t.Fatalf("c copied %q", copied)
-		}
-		return
-	}
 	// The review of another architecture (an earlier revision, a draft) is
 	// not this card's: its link is not shown on it.
 	withArchitectureLink(w)
@@ -233,19 +210,10 @@ func TestDecisionCardArchitectureWithoutDisplay(t *testing.T) {
 	}
 	assertArchitectureBoardTarget(t, d.Link, fixtureArchitectureLink)
 
-	origClip := webLinkCopy
-	t.Cleanup(func() { webLinkCopy = origClip })
-	var copied string
-	webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return true, nil }
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied == d.Link {
-		t.Fatalf("c copied %q", copied)
-	}
-	assertArchitectureBoardTarget(t, copied, fixtureArchitectureLink)
-
 	// With a display, a launcher that failed says the same.
 	displaySeams(t, "linux", map[string]string{"DISPLAY": ":0"})
-	if d := cardsFrame(w).Decision; d.NoDisplay {
-		t.Fatal("a desktop with a working browser got the link")
+	if d := cardsFrame(w).Decision; d == nil || d.NoDisplay {
+		t.Fatal("expected a desktop card with a working browser")
 	}
 	w.memoryAnswer(architectureNoBrowser, true)
 	if d := cardsFrame(w).Decision; !d.NoDisplay || d.Link == "" {
@@ -286,8 +254,7 @@ func TestDecisionCardKeys(t *testing.T) {
 	}
 }
 
-// A pending inbox decision is the card when nothing else waits; its keys
-// are the inbox's own.
+// A pending inbox decision offers Allow and Deny when nothing else waits.
 func TestDecisionCardForAnInboxItem(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
@@ -296,11 +263,15 @@ func TestDecisionCardForAnInboxItem(t *testing.T) {
 	w.permissions.inbox = []permission.Request{{Kind: "network", Object: "proxy.golang.org", Reason: "go mod download", RunID: "R-1", TaskID: "T03"}}
 	w.permissions.mu.Unlock()
 	d := cardsFrame(w).Decision
-	if d == nil || d.Kind != "inbox" || d.Title != "Decide · network proxy.golang.org" || !strings.Contains(d.Summary, "go mod download") || d.ChangedNote == "" {
+	if d == nil || d.Kind != "inbox" || d.Title != "Allow network proxy.golang.org?" || !strings.Contains(d.Summary, "go mod download") || !strings.Contains(d.ChangedNote, "Task T03") || !fromYouCard(d) {
 		t.Fatalf("inbox card %+v", d)
 	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'a'}) || !w.inboxView.Confirming() {
-		t.Fatal("a did not begin the inbox's allow")
+	if got := keyNames(d.Actions); !slices.Equal(got, []string{"⏎/y Allow", "n Deny"}) {
+		t.Fatalf("actions %q", got)
+	}
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision || !dvKey(w, 'y') || !strings.Contains(dvOutput(w), errNoRuntime.Error()) {
+		t.Fatalf("allow without runtime: %q", dvOutput(w))
 	}
 }
 
@@ -340,10 +311,8 @@ func quotaWorkspace(t *testing.T, claudeLeft float64) (*Workspace, time.Time) {
 	return w, reset
 }
 
-// P7: a provider limit stopped two tasks. The card names the provider and
-// window, when it resets, each task and what of it is kept, and exactly
-// what Enter does: move both to claude, which has room, and resume. Enter
-// runs those commands, through the stop entry's own handler.
+// A quota pause names the tasks, kept commits and reset time. The offered
+// recovery moves both tasks to Claude and resumes once.
 func TestPausedCardQuotaWithTwoTasks(t *testing.T) {
 	ran := recordStopCommands(t)
 	w, reset := quotaWorkspace(t, 52)
@@ -367,18 +336,16 @@ func TestPausedCardQuotaWithTwoTasks(t *testing.T) {
 	if z.Will != "move T06 and T09 to claude in fresh sessions, keep commits, and resume the run." {
 		t.Fatalf("will %q", z.Will)
 	}
-	if got := keyNames(z.Actions); !slices.Equal(got, []string{"⏎ move to claude", "w wait until " + resetClock(reset, time.Now()), "d raw error", "x stop the run"}) {
+	if got := keyNames(z.Actions); !slices.Equal(got, []string{"y move to claude", "w wait until " + resetClock(reset, time.Now()), "d raw error", "x Stop"}) {
 		t.Fatalf("actions %q", got)
 	}
 	if b.Decision != nil {
 		t.Fatalf("a decision card with nothing to decide: %+v", b.Decision)
 	}
 
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) {
-		t.Fatal("Enter was not taken")
-	}
+	answerPausedCard(t, w, z.Revision)
 	if want := []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "continue"}; !slices.Equal(*ran, want) {
-		t.Fatalf("Enter ran %q, want %q", *ran, want)
+		t.Fatalf("y then Enter ran %q, want %q", *ran, want)
 	}
 }
 
@@ -404,20 +371,15 @@ func TestPausedCardQuotaWithNoRoomWaits(t *testing.T) {
 	w.disarmQuotaResume()
 }
 
-// d shows the raw error; x stops the run through /marshal stop and keeps
-// its work.
+// d shows the recorded error and Ctrl+X twice requests Stop.
 func TestPausedCardRawErrorAndStop(t *testing.T) {
-	ran := recordStopCommands(t)
-	w, _ := quotaWorkspace(t, 52)
+	w, _ := dvPausedWorkspace(t)
+	dvWaitPaused(t, w)
+	w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'd'}) || lastOutput(w) != "Raw error: agy: RESOURCE_EXHAUSTED 429 quota" {
 		t.Fatalf("d: %q", lastOutput(w))
 	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || len(*ran) != 0 {
-		t.Fatalf("x ran %q before it asked", *ran)
-	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !slices.Equal(*ran, []string{"/marshal stop"}) {
-		t.Fatalf("x then Enter ran %q", *ran)
-	}
+	stopPausedWork(t, w)
 }
 
 // pausedWorkspace is a run paused on one task by pause.
@@ -436,7 +398,7 @@ func pausedWorkspace(t *testing.T, worker string, pause marshal.Pause) *Workspac
 }
 
 // A worker that is not signed in: the card says what to run to sign in,
-// and Enter retries the task in a fresh session and resumes.
+// and y retries the task in a fresh session and resumes.
 func TestPausedCardAuthFailureSaysWhatToRun(t *testing.T) {
 	ran := recordStopCommands(t)
 	w := pausedWorkspace(t, "codex", marshal.Pause{Reason: "codex is not signed in for workers: run codex login (or set CODEX_HOME). 401", Detail: "401 Unauthorized", Code: marshal.CodeWorkerAuth, Action: marshal.PauseRetryTask, TaskID: "T03"})
@@ -444,7 +406,7 @@ func TestPausedCardAuthFailureSaysWhatToRun(t *testing.T) {
 	if z == nil || z.Kind != "auth" || z.Title != "Paused · codex not signed in" {
 		t.Fatalf("auth card %+v", z)
 	}
-	if !strings.Contains(z.Cause, "run codex login") || !strings.Contains(z.Cause, "then press Enter") {
+	if !strings.Contains(z.Cause, "run codex login") || !strings.Contains(z.Cause, "CODEX_HOME") {
 		t.Fatalf("cause does not say what to run: %q", z.Cause)
 	}
 	if !strings.Contains(z.Will, "retry T03 in a fresh session") {
@@ -453,9 +415,9 @@ func TestPausedCardAuthFailureSaysWhatToRun(t *testing.T) {
 	if len(z.Tasks) != 1 || z.Tasks[0].Kept != "branch" {
 		t.Fatalf("tasks %+v", z.Tasks)
 	}
-	w.handleV2CardKey(KeyEvent{Type: KeyEnter})
+	answerPausedCard(t, w, z.Revision)
 	if want := []string{"/marshal retry T03 fresh-session", "continue"}; !slices.Equal(*ran, want) {
-		t.Fatalf("Enter ran %q, want %q", *ran, want)
+		t.Fatalf("y then Enter ran %q, want %q", *ran, want)
 	}
 }
 
@@ -564,8 +526,7 @@ func TestSketchOfAFirstDraft(t *testing.T) {
 	}
 }
 
-// c asks the terminal for the clipboard and says only that: the answer never
-// claims the link is there, and says so when nothing could be asked.
+// The card offers a text link and makes no clipboard claim.
 func TestCopyLinkClaimsOnlyWhatWasDone(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
@@ -574,18 +535,18 @@ func TestCopyLinkClaimsOnlyWhatWasDone(t *testing.T) {
 	orig := webLinkCopy
 	t.Cleanup(func() { webLinkCopy = orig })
 
-	var got string
-	webLinkCopy = func(_ *Workspace, text string) (bool, error) { got = text; return false, nil }
-	w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'})
-	assertArchitectureBoardTarget(t, got, fixtureArchitectureLink)
-	if out := lastOutput(w); strings.HasPrefix(out, "Copied") || !strings.Contains(out, "copy the link from the architecture card") {
-		t.Fatalf("answer %q claims more than was done", out)
+	webLinkCopy = func(*Workspace, string) (bool, error) { t.Fatal("the card tried to copy a link"); return false, nil }
+	if _, err := w.webBoardServer(); err != nil {
+		t.Fatal(err)
 	}
-
-	webLinkCopy = func(*Workspace, string) (bool, error) { return false, errors.New(got) }
-	w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'})
-	if out := lastOutput(w); !strings.Contains(out, "Could not reach the clipboard") || webLink.MatchString(out) || w.GetUIState().LastOutputIsError {
-		t.Fatalf("answer %q with no clipboard", out)
+	d := cardsFrame(w).Decision
+	if d == nil {
+		t.Fatal("missing architecture card")
+	}
+	assertArchitectureBoardTarget(t, d.Link, fixtureArchitectureLink)
+	lines := strings.Join(decisionPaneLinesFor(*d, false, archReviewState{}), "\n")
+	if !strings.Contains(lines, "Review link: "+d.Link) || strings.Contains(lines, "Copied") || w.handleV2CardKey(runeKey('c')) {
+		t.Fatalf("expected a link for manual copying:\n%s", lines)
 	}
 }
 

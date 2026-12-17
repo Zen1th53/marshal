@@ -160,9 +160,9 @@ func TestArchOpenKeyAndClick(t *testing.T) {
 	f.setStatus(app.ArchitectureStatus{Exists: true, Revision: 3})
 	w.refreshArch(t.Context())
 	press := func(r rune) bool { return w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: r}) }
-	press('8')
+	w.runBoardAction(t.Context(), "view.architecture")
 	if !w.archView.Load() {
-		t.Fatal("8 did not open the Architecture view")
+		t.Fatal("Architecture action did not open the Architecture view")
 	}
 	before := f.openCount()
 	if !press('o') || f.openCount() != before+1 {
@@ -184,7 +184,7 @@ func TestArchOpenWithoutReview(t *testing.T) {
 	f.setStatus(app.ArchitectureStatus{})
 	w.refreshArch(t.Context())
 	press := func(r rune) bool { return w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: r}) }
-	press('8')
+	w.runBoardAction(t.Context(), "view.architecture")
 	before := f.openCount()
 	press('o')
 	if f.openCount() != before {
@@ -312,7 +312,7 @@ func TestArchReadsAtStartNotPerFrame(t *testing.T) {
 	if n := f.calls(); n != 1 {
 		t.Fatalf("frames read the review: %d reads", n)
 	}
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'b'})
+	w.runBoardAction(t.Context(), "view.architecture")
 	memWaitFor(t, "a read on open", func() bool { return f.calls() == 2 })
 }
 
@@ -346,17 +346,40 @@ func TestArchRefreshCadence(t *testing.T) {
 	}
 }
 
-// TestArchViewKeys: b and 8 open the view on the workspace source and the
-// view keys return to the Board.
+// Open Architecture from the palette and exercise its view-local keys.
 func TestArchViewKeys(t *testing.T) {
 	w, _, _ := viewsWorkspace(t)
 	defer w.Close()
-	checkViewKeys(t, w, []rune{'b', '8'}, w.archView.Load)
-	press := func(r rune) bool { return w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: r}) }
-	press('b')
-	press('1')
+	w.composer.SetText("b")
+	if dvKey(w, 'b') || w.archView.Load() {
+		t.Fatal("b opened Architecture over a draft")
+	}
+	w.composer.SetText("")
+	for _, back := range []KeyEvent{{Type: KeyEsc}, runeKey('1'), runeKey('b'), runeKey('8')} {
+		w.runBoardAction(t.Context(), "view.architecture")
+		if !w.archView.Load() || !w.handleBoardKey(back) || w.archView.Load() {
+			t.Fatalf("Architecture open/back failed for %+v", back)
+		}
+	}
+	for _, tc := range []struct {
+		key  rune
+		open func() bool
+	}{{'3', w.memView.Load}, {'4', w.provView.Load}, {'7', w.planView.Load}, {'2', w.hostView.Load}} {
+		if tc.key == '2' && w.hostWatch.Load() == nil {
+			continue
+		}
+		w.runBoardAction(t.Context(), "view.architecture")
+		if !w.archView.Load() || !dvKey(w, tc.key) || !tc.open() || w.archView.Load() {
+			t.Fatalf("switch to %c failed", tc.key)
+		}
+		if !dvKey(w, '8') || !w.archView.Load() || tc.open() {
+			t.Fatalf("switch back from %c failed", tc.key)
+		}
+		dvKey(w, '1')
+	}
 	w.archSource = nil
-	if w.archSrc() == nil || !press('b') || !w.archView.Load() {
-		t.Fatal("b did not open the Architecture view on the workspace source")
+	w.runBoardAction(t.Context(), "view.architecture")
+	if w.archSrc() == nil || !w.archView.Load() {
+		t.Fatal("Architecture did not open on the workspace source")
 	}
 }

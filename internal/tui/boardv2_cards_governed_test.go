@@ -26,17 +26,17 @@ func TestDecisionCardPlanApproval(t *testing.T) {
 	if len(d.Actions) != 2 || d.Actions[0].Key != "⏎/y" || d.Actions[0].Label != "Approve the plan" || d.Actions[1].Key != "n" || d.Actions[1].Label != "Not now" {
 		t.Fatalf("actions %+v", d.Actions)
 	}
-	if !fromYouCard(d) || d.Plan == nil || !strings.HasSuffix(d.Revision, ":"+d.Plan.Digest) {
+	if !fromYouCard(d) || d.Plan == nil || !strings.HasSuffix(d.Revision, ":"+d.Plan.Digest+":"+d.Binding) {
 		t.Fatalf("not a From-you card bound to the plan digest: %+v", d)
 	}
 	// No card was painted: Enter decides nothing.
 	w.boardUI.decisionRev = ""
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "That card changed") {
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "The Board changed") {
 		t.Fatalf("a key with no painted card was not refused: %q", lastOutput(w))
 	}
 	// A card painted for another revision is refused too.
 	w.boardUI.decisionRev = d.Revision + "x"
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "That card changed") {
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "The Board changed") {
 		t.Fatalf("a changed card was not refused: %q", lastOutput(w))
 	}
 	// Not now sets it aside; its one action brings it back.

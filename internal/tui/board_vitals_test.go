@@ -102,7 +102,7 @@ func TestVitalsHonesty(t *testing.T) {
 	snap := *oneSample.host
 	snap.Samples = snap.Samples[1:]
 	oneSample.host = &snap
-	if line, _ := oneSample.vitalsLine(160); !strings.Contains(StripANSI(line), "cpu —") {
+	if line, _ := oneSample.vitalsLine(160); !strings.Contains(StripANSI(line), "cpu n/a") {
 		t.Fatalf("one sample: %q", StripANSI(line))
 	}
 	// Quotas not read: the provider parts say so.
@@ -120,7 +120,7 @@ func TestVitalsHonesty(t *testing.T) {
 	// A stale-but-shown Known quota is marked old.
 	staleShown := vitalsFixture(th)
 	staleShown.vitals.quotas[0] = usage.Quota{Provider: "claude", Known: true, Stale: true, AsOf: vitalsNow.Add(-3 * time.Hour), Windows: []usage.Window{{Label: "wk", LeftPercent: 58, ResetsAt: vitalsNow.Add(98 * time.Hour)}}}
-	if line, _ := staleShown.vitalsLine(210); !strings.Contains(StripANSI(line), "✳ claude ▓▓░ wk ~58% left ·4d · Stale · updated 3h00m ago") {
+	if line, _ := staleShown.vitalsLine(210); !strings.Contains(StripANSI(line), "✳ claude ▓▓░ weekly ~58% left ·4d · Stale · updated 3h00m ago") {
 		t.Fatalf("stale shown: %q", StripANSI(line))
 	}
 	// A reading becomes stale at the freshness boundary without a new poll.
@@ -141,7 +141,7 @@ func TestVitalsASCII(t *testing.T) {
 	v := vitalsFixture(NewTheme(ThemeNoColor, false, false))
 	line := v.render(layout.Pane{ID: layout.Vitals, Rect: layout.Rect{W: 80, H: 1}})[0]
 	got := StripANSI(line)
-	if VisibleLen(line) != 80 || !strings.Contains(got, "cl wk 58% left") || !strings.Contains(got, "cx 5h 88% left") {
+	if VisibleLen(line) != 80 || !strings.Contains(got, "cl weekly 58% left") || !strings.Contains(got, "cx 5h 88% left") {
 		t.Errorf("ascii vitals lost a known limit or changed width: %q", got)
 	}
 	for _, r := range got {

@@ -30,8 +30,15 @@ type pendingOwnerDelivery struct {
 	actor   string
 }
 
+func (s *MarshalService) deliveryQueue() *sync.Map {
+	if s.runtime != nil {
+		return &s.runtime.ownerDeliveries
+	}
+	return s.ownerDeliveries
+}
+
 func (s *MarshalService) beginOwnerDelivery(ctx context.Context, runID string, run marshal.Run, revision int64, branch, before, head string) (*pendingOwnerDelivery, error) {
-	if s.runtime == nil {
+	if s.deliveryQueue() == nil {
 		return nil, ErrOwnerDeliveryRequired
 	}
 	stats, err := gitMarshal(ctx, s.Repository, "diff", "--shortstat", "--no-ext-diff", "--no-textconv", before, head, "--")
@@ -98,7 +105,7 @@ func (s *MarshalService) beginOwnerDelivery(ctx context.Context, runID string, r
 		}
 	}
 	pending := &pendingOwnerDelivery{request: req, ready: make(chan struct{})}
-	if _, exists := s.runtime.ownerDeliveries.LoadOrStore(runID, pending); exists {
+	if _, exists := s.deliveryQueue().LoadOrStore(runID, pending); exists {
 		return nil, model.ErrConflict
 	}
 	return pending, nil

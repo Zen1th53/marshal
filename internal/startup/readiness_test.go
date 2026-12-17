@@ -2,54 +2,43 @@ package startup_test
 
 import (
 	"context"
-	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/startup"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/startup"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 func TestStartupUsesSharedReadiness(t *testing.T) {
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, statepath.DirName), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, statepath.DirName, "default-provider"), []byte("codex\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	p := healthyProject(root)
-	p.onPath["codex"] = true
-	r := startup.ObserveReadiness(context.Background(), p, root, marshal.ReviewPolicy{FinalModel: marshal.FinalModelOff}, false)
-	if r.PlannerRunnable || !strings.Contains(r.Blocker, "codex login") {
+	root, p := plannerProject(t, "codex", "codex")
+	r := startup.ObserveReadiness(context.Background(), p, root, marshal.ReviewPolicy{}, false)
+	if !r.PlannerRunnable || r.Blocker != "" || r.SetupPending {
 		t.Fatalf("%+v", r)
 	}
 	env := healthyEnv(root)
 	env.Readiness = &r
 	a := startup.Assess(context.Background(), p, env)
 	c, ok := a.Check("execution.readiness")
-	if !ok || c.Summary != r.Blocker || a.Phase == startup.PhaseReady || a.ExecutionPermitted() {
+	if !ok || c.Summary != r.Guarantee || c.Status != startup.StatusReady || !a.ExecutionPermitted() {
 		t.Fatalf("%+v", a)
+	}
+	r = marshal.ComputeReadiness("codex", map[string]marshal.ProviderReadiness{"codex": {Installed: true}}, marshal.ReviewPolicy{})
+	a = startup.Assess(t.Context(), p, env)
+	c, ok = a.Check("execution.readiness")
+	if !ok || c.Summary != r.Blocker || !strings.Contains(c.Summary, "codex login") || a.Phase == startup.PhaseReady || a.ExecutionPermitted() {
+		t.Fatalf("signed out: %+v", a)
 	}
 }
 
-// TestPlannerWorkingAsMarshalIsNotUnchecked: a provider whose Marshal chat has
-// answered (a conversation is bound in the chat binding) is working, so
-// doctor and startup do not call it "not checked" and readiness is not
-// degraded for it. A binding for another provider, without a conversation,
-// or older than a day proves nothing.
+// A fresh, matching conversation proves activity. Unknown sign-in is runnable even without it.
 func TestPlannerWorkingAsMarshalIsNotUnchecked(t *testing.T) {
 	setup := func(t *testing.T, binding string, age time.Duration) (string, *fakeProber) {
-		root := t.TempDir()
+		root, p := plannerProject(t, "claude", "claude")
 		dir := filepath.Join(root, statepath.DirName)
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "default-provider"), []byte("claude\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
 		if binding != "" {
 			path := filepath.Join(dir, "tmux-chat.json")
 			if err := os.WriteFile(path, []byte(binding), 0600); err != nil {
@@ -60,13 +49,11 @@ func TestPlannerWorkingAsMarshalIsNotUnchecked(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		p := healthyProject(root)
-		p.onPath["claude"] = true
 		return root, p
 	}
-	policy := marshal.ReviewPolicy{FinalModel: marshal.FinalModelOff}
+	policy := marshal.ReviewPolicy{}
 	root, p := setup(t, `{"provider":"claude","session_id":"conv-1"}`, time.Minute)
-	if r := startup.ObserveReadiness(context.Background(), p, root, policy, false); !r.PlannerRunnable || r.SetupPending || strings.Contains(r.Blocker, "has not been checked") {
+	if r := startup.ObserveReadiness(context.Background(), p, root, policy, false); !startup.MarshalChatAnswered(root, "claude", time.Now()) || !r.PlannerRunnable || r.SetupPending || r.Blocker != "" {
 		t.Fatalf("working Marshal reported unchecked: %+v", r)
 	}
 	for name, c := range map[string]struct {
@@ -79,7 +66,7 @@ func TestPlannerWorkingAsMarshalIsNotUnchecked(t *testing.T) {
 		"no binding":       {"", 0},
 	} {
 		root, p := setup(t, c.binding, c.age)
-		if r := startup.ObserveReadiness(context.Background(), p, root, policy, false); r.PlannerRunnable || !strings.Contains(r.Blocker, "has not been checked") {
+		if r := startup.ObserveReadiness(context.Background(), p, root, policy, false); startup.MarshalChatAnswered(root, "claude", time.Now()) || !r.PlannerRunnable || r.SetupPending || r.Blocker != "" {
 			t.Fatalf("%s: %+v", name, r)
 		}
 	}
@@ -116,45 +103,38 @@ func marshalStepsOn(t *testing.T, root, provider string) {
 	}
 }
 
-// TestWorkingMarshalEvidenceNeverHardensTheVerdict: with the default review
-// policy, an OpenCode Marshal that answered while Claude Code is installed
-// but not checked is no longer reported unchecked; the remaining step (a
-// final checker) is a setup step, not a failure. With OpenCode alone, no
-// provider could run the final check, and the evidence is not counted: the
-// verdict stays the setup step it was, never a hard blocker that would stop
-// the launch.
 func TestWorkingMarshalEvidenceNeverHardensTheVerdict(t *testing.T) {
-	binding := `{"provider":"opencode","session_id":"ses-1"}`
-	write := func(t *testing.T, root string) {
-		if err := os.WriteFile(filepath.Join(root, statepath.DirName, "tmux-chat.json"), []byte(binding), 0600); err != nil {
+	for _, withClaude := range []bool{false, true} {
+		installed := []string{"opencode"}
+		if withClaude {
+			installed = append(installed, "claude")
+		}
+		root, p := plannerProject(t, "opencode", installed...)
+		observe := func() marshal.Readiness {
+			return startup.ObserveReadiness(t.Context(), p, root, marshal.ReviewPolicy{}, false)
+		}
+		before := observe()
+		if err := os.WriteFile(filepath.Join(root, statepath.DirName, "tmux-chat.json"), []byte(`{"provider":"opencode","session_id":"ses-1"}`), 0600); err != nil {
 			t.Fatal(err)
 		}
-	}
-	root, p := plannerProject(t, "opencode", "opencode", "claude")
-	write(t, root)
-	r := startup.ObserveReadiness(context.Background(), p, root, marshal.ReviewPolicy{}, false)
-	if !r.PlannerRunnable || strings.Contains(r.Blocker, "opencode has not been checked") || r.Blocker != "" && !r.SetupPending {
-		t.Fatalf("working OpenCode Marshal with Claude unchecked: %+v", r)
-	}
-	root, p = plannerProject(t, "opencode", "opencode")
-	write(t, root)
-	r = startup.ObserveReadiness(context.Background(), p, root, marshal.ReviewPolicy{}, false)
-	if r.Blocker == "" || !r.SetupPending {
-		t.Fatalf("evidence turned a setup step into a hard blocker: %+v", r)
+		r := observe()
+		if !r.PlannerRunnable || r.SetupPending || before.Blocker != r.Blocker || before.SetupPending != r.SetupPending || r.FinalCheckEligible != withClaude {
+			t.Fatalf("before %+v, after %+v", before, r)
+		}
+		if withClaude && r.Blocker != "" || !withClaude && !strings.Contains(r.Blocker, "opencode: Marshal MCP unavailable") {
+			t.Fatalf("final checker: %+v", r)
+		}
 	}
 }
 
-// TestFinalCheckWaitingOnAnUncheckedProviderIsSetup: a final check no
-// checked provider can run, while an installed provider that would qualify
-// is not checked yet, is a setup step (doctor DEGRADED), not a failure that
-// stops the launch.
+// An unchecked qualified checker needs no setup.
 func TestFinalCheckWaitingOnAnUncheckedProviderIsSetup(t *testing.T) {
 	providers := map[string]marshal.ProviderReadiness{
 		"opencode": {Installed: true, SignedIn: true},
 		"claude":   {Installed: true, AuthUnknown: true},
 	}
 	r := marshal.ComputeReadiness("opencode", providers, marshal.ReviewPolicy{})
-	if !strings.HasPrefix(r.Blocker, "Final check needs a qualified provider") || !r.SetupPending {
+	if r.Blocker != "" || r.SetupPending || !r.FinalCheckEligible {
 		t.Fatalf("%+v", r)
 	}
 	// Claude Code checked: a working OpenCode Marshal has nothing left to do.
@@ -165,5 +145,17 @@ func TestFinalCheckWaitingOnAnUncheckedProviderIsSetup(t *testing.T) {
 	delete(providers, "claude")
 	if r := marshal.ComputeReadiness("opencode", providers, marshal.ReviewPolicy{}); r.SetupPending || r.Blocker == "" {
 		t.Fatalf("no provider could qualify, still a setup step: %+v", r)
+	}
+}
+
+func TestPlannerSignOutAndUnavailabilityBlock(t *testing.T) {
+	for reason, fact := range map[string]marshal.ProviderReadiness{
+		"codex login":     {Installed: true},
+		"quota exhausted": {Installed: true, AuthUnknown: true, Unavailable: "quota exhausted"},
+	} {
+		r := marshal.ComputeReadiness("codex", map[string]marshal.ProviderReadiness{"codex": fact, "claude": {Installed: true, AuthUnknown: true}}, marshal.ReviewPolicy{})
+		if r.PlannerRunnable || r.SetupPending || !strings.Contains(r.Blocker, reason) {
+			t.Fatalf("%s: %+v", reason, r)
+		}
 	}
 }

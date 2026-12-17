@@ -61,6 +61,7 @@ func TestWebStopsManualBuildAndDeadlineKeepsPartialWork(t *testing.T) {
 				return constitution.RuntimeState{AuthorizedActor: true, HarnessGovernance: constitution.GovernanceUnverified}, nil
 			}
 			service.ProjectContext = nil
+			stubRoleModels(t, w, "claude")
 			bin := filepath.Join(t.TempDir(), "claude")
 			script := `#!/bin/sh
 set -eu

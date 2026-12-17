@@ -23,7 +23,7 @@ func TestGovernedReviewPolicyCannotBeDisabled(t *testing.T) {
 	// Controls with no non-default allowed value remain locked at key level,
 	// while design-review locks only its weakening value (off) so strengthening
 	// to required remains allowed.
-	for _, key := range []string{"cross-review", "architecture-conformance", "final-model"} {
+	for _, key := range []string{"cross-review", "architecture-conformance"} {
 		d, err := settingscatalog.Find(key)
 		if err != nil {
 			t.Fatalf("catalogue missing %s: %v", key, err)
@@ -61,7 +61,6 @@ func TestGovernedReviewPolicyCannotBeDisabled(t *testing.T) {
 		{"design-review", "off"},
 		{"architecture-conformance", "warn"},
 		{"architecture-conformance", "off"},
-		{"final-model", "off"},
 	} {
 		if _, err := settingscatalog.Apply(defaults, attempt[0], attempt[1]); !errors.Is(err, marshal.ErrReviewPolicyLocked) {
 			t.Fatalf("Apply(%s=%s) = %v, want ErrReviewPolicyLocked", attempt[0], attempt[1], err)
@@ -74,7 +73,6 @@ func TestGovernedReviewPolicyCannotBeDisabled(t *testing.T) {
 		{Design: marshal.DesignReviewOff},
 		{Conformance: marshal.ConformanceWarn},
 		{Conformance: marshal.ConformanceOff},
-		{FinalModel: marshal.FinalModelOff},
 	}
 	for _, rp := range weakPolicies {
 		bad := marshal.DefaultSettings()

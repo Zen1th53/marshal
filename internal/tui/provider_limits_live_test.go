@@ -131,7 +131,7 @@ func TestUnknownProviderLimitsExplainWhy(t *testing.T) {
 		read: true, quotas: []usage.Quota{claude, opencode}, installed: map[string]bool{"claude": true, "opencode": true},
 	}}
 	line, _ := visual.vitalsLine(100)
-	for _, want := range []string{"sign in to Claude", "no OpenCode Go limits"} {
+	for _, want := range []string{"sign in to Claude", "limits not reported"} {
 		if !strings.Contains(StripANSI(line), want) {
 			t.Errorf("vitals missing %q: %s", want, line)
 		}
@@ -142,7 +142,7 @@ func TestUnknownProviderLimitsExplainWhy(t *testing.T) {
 		Selected: "claude",
 	}, 100)
 	text := StripANSI(strings.Join(rows, "\n"))
-	for _, want := range []string{"sign in to Claude", "claude auth login", "no OpenCode Go limits"} {
+	for _, want := range []string{"sign in to Claude", "claude auth login", "limits not reported"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Providers view missing %q:\n%s", want, text)
 		}

@@ -25,6 +25,7 @@ function board() {
     remove() { this.parentNode?.removeChild(this); }
     replaceChild(child, old) { this.insertBefore(child, old); this.removeChild(old); }
     cloneNode() { return new Element(this.tag, this.id); }
+    querySelector(selector) { return $(this.id + selector); }
     closest(selector) {
       for (let node = this; node; node = node.parentNode) {
         if (selector === '[id]' && node.id || selector === '[hidden]' && node.hidden) return node;
@@ -47,7 +48,7 @@ function board() {
   for (const id of ['command-receipts', 'command-recovery', 'run-confirm', 'team-confirm', 'settings-confirm']) $(id);
   const response = (status, value) => ({status, ok: status < 400, json: async () => value});
   const context = vm.createContext({
-    $, document: {createElement: tag => new Element(tag)}, crypto: require('node:crypto').webcrypto, Uint8Array,
+    $, window: {addEventListener() {}}, SETTING_META: {}, document: {addEventListener() {}, createElement: tag => new Element(tag)}, crypto: require('node:crypto').webcrypto, Uint8Array,
     auth: () => ({Authorization: 'Bearer fixture'}),
     sessionStorage: {getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key)},
     boardFetch: async (path, options) => {
@@ -76,9 +77,9 @@ function board() {
   const slices = [
     ['  function el(', '  function toneClass('],
     ['  var terminalOnly', '  // renderEdit'],
-    ['  function renderControls(', '  function renderFilters('],
     ['  var settingStorage', '  // ---- render'],
-    ['  function feedback(', '  // refresh reads'],
+    ['  function postBoardStatus(', '  function refreshLimits('],
+    ['  var boardFailureSequence', '  // refresh reads'],
     ['  // act sends', '  function tick('],
   ];
   for (const [start, end] of slices) {
@@ -87,7 +88,7 @@ function board() {
     vm.runInContext(source.slice(from, to), context);
   }
   const run = code => vm.runInContext(code, context);
-  context.frame = {act: {card: 'card-1', sayMax: 2000, tokens: {say: 'say-token'}},
+  context.frame = {inbox: {}, nowLine: {}, act: {card: 'card-1', sayMax: 2000, tokens: {say: 'say-token'}},
     settingsActions: {projectId: 'project', capabilities: []}, keys: [], tasks: [], lanes: {items: []}, top: {workers: 0, reviewing: 0}};
   const flush = () => new Promise(resolve => setImmediate(resolve));
   function visibleText(node = root) {
@@ -144,8 +145,10 @@ const cases = {
           await confirm.click();
         }
         assert.equal(run('confirmStep'), null, `${field} change kept the old prompt`);
-        assert.equal(posts.length, 1, `${field} change allowed a second request`);
-        assert.match($('feedback').textContent, /choose.*again/i);
+        assert.equal(posts.filter(p => p.action === 'decide').length, 1, `${field} change allowed a second decision`);
+        assert.equal(posts.at(-1).action, 'report-card-refusal');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.match($('command-failure').textContent, /choose.*again/i);
       }
     }
     const {context, run, $, posts, response, visibleText} = board();
@@ -208,18 +211,15 @@ const cases = {
   async A05() {
     const {context, $, run, flush, visibleText, findButton, toolbar, posts} = board();
     context.route = {name: 'work', task: ''};
-    context.frame.act.tokens.r = 'retry';
-    context.frame.keys.push({key: 'r', label: 'retry export'});
+    $('drawer').hidden = false;
     context.frame.tasks.push({id: 'export', title: 'Export data'});
     context.frame.settingsActions.capabilities = [cap('task/retry', 'task', 'export', {runId: 'run', attemptId: 'export-attempt'})];
-    run('renderControls(frame)');
-    $('controls').firstChild.click();
-    // The refreshed preview token can cause the toolbar to be rebuilt.
-    context.refresh = async () => run('renderControls(frame)');
+    context.renderWorkControls(context.frame, 'export', toolbar);
+    toolbar.firstChild.firstChild.onclick();
     await flush();
     assert.match(visibleText(), /Retry task export in a fresh session\?/);
-    const confirm = findButton('Confirm', toolbar.nextSibling);
-    assert.ok(confirm, 'Retry failed to show the confirmation beside the toolbar');
+    const confirm = findButton('Confirm', toolbar);
+    assert.ok(confirm, 'Retry failed to show the confirmation in the task drawer');
     context.refresh = async () => { context.frame.settingsActions.capabilities[0].attemptId = 'new-attempt'; };
     await confirm.click();
     assert.equal(posts.length, 1, 'an old preview submitted after the attempt changed');
@@ -310,9 +310,9 @@ const cases = {
     run('fade()');
     assert.equal($('feedback').hidden, true, 'a confirmation stayed on the page');
     run('feedback("bad", "Could not save.")');
-    assert.equal($('feedback').tabIndex, 0);
-    assert.equal($('feedback').hidden, false);
-    assert.equal($('feedback').textContent, 'Could not save.', 'an error faded by itself');
+    assert.equal($('feedback').hidden, true);
+    assert.equal($('command-failure').hidden, false);
+    assert.equal($('command-failure').textContent, 'Could not save.', 'an error faded by itself');
     // A newer message replaces a confirmation that has not faded yet.
     run('feedback("ok", "One.")'); run('feedback("ok", "Two.")'); run('fade()');
     assert.equal($('feedback').hidden, true);

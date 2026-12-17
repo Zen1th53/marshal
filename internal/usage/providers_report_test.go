@@ -47,11 +47,11 @@ func TestClaudeLimitsFromRateLimitEvent(t *testing.T) {
 	// record is shown as old.
 	late := time.Unix(1795009200, 0).Add(time.Minute)
 	q = readClaudeWithEvents(late, claudeJSON, cache)
-	if q.Windows[0].Known() || !q.Windows[1].Known() || !q.Stale {
+	if !q.Known || len(q.Windows) != 2 || !resetWindow(q.Windows[0], time.Unix(1795009200, 0)) || !q.Windows[1].Known() || q.Windows[1].LeftPercent != 72 || !q.Stale {
 		t.Fatalf("after reset: %+v", q)
 	}
 	q = readClaudeWithEvents(time.Unix(1795370400, 0), claudeJSON, cache)
-	if q.Known || q.Reason != ReasonReset || len(q.Windows) != 0 {
+	if q.Known || q.Reason != ReasonStale || len(q.Windows) != 0 {
 		t.Fatalf("at final reset: %+v", q)
 	}
 	if _, ok := q.Binding(); ok {
@@ -120,7 +120,7 @@ func TestAgyOfferShowsSpentFamilies(t *testing.T) {
 
 	resetAgyOffer()
 	agyModelsLister = func(context.Context) ([]byte, error) { return nil, errors.New("not installed") }
-	if q = readAgy(now.Add(3*time.Hour), seen); q.Reason != NotExposed || len(q.Offer) != 0 {
+	if q = readAgy(now.Add(3*time.Hour), seen); q.Reason != ReasonQuotaFailed || len(q.Offer) != 0 {
 		t.Fatalf("an unreadable listing = %+v", q)
 	}
 }

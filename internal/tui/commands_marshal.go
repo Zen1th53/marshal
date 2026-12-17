@@ -395,8 +395,13 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 	if len(args) > 0 {
 		switch strings.ToLower(args[0]) {
 		case "stop":
-			if len(args) > 1 {
-				return w.submitOwnerSequence(ctx, cancelOwnerSequenceStage, strings.Join(args[1:], " "))
+			// "/marshal stop 3" (or "#3") stops chat order 3; "/marshal
+			// stop order-5" names a task and is the Board's Stop.
+			if len(args) > 2 {
+				return "", errors.New(stopUsage)
+			}
+			if len(args) == 2 && chatOrderNumber(args[1]) {
+				return w.submitOwnerSequence(ctx, cancelOwnerSequenceStage, args[1])
 			}
 			return h.controlWork(ctx, false, nil)
 		case "pause":

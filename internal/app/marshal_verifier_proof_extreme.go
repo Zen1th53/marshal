@@ -296,7 +296,10 @@ func (s *MarshalService) addRuntimeHoneypotProof(ctx context.Context, run marsha
 			if scan.Outcome != "clean" {
 				continue
 			}
-			if scan.EventID == "" || (scan.TaskID != task.PlanTaskID && scan.TaskID != task.CarriedCanonicalTaskID && scan.TaskID != canonicalPlanTaskID(run.PlanID, run.PlanVersion, task.PlanTaskID)) || scan.ProjectID != project.ID || scan.ScanID != task.HoneypotScanID || scan.ResultCommit != task.ResultCommit {
+			matchesTask := scan.TaskID != "" && (scan.TaskID == task.PlanTaskID ||
+				scan.TaskID == canonicalPlanTaskID(run.PlanID, run.PlanVersion, task.PlanTaskID) ||
+				scan.TaskID == task.CarriedCanonicalTaskID)
+			if scan.EventID == "" || !matchesTask || scan.ProjectID != project.ID || scan.ScanID != task.HoneypotScanID || scan.ResultCommit != task.ResultCommit {
 				return errors.New("durable honeypot proof mismatch")
 			}
 			proof.Honeypot = append(proof.Honeypot, verification.RuntimeHoneypotProof{Task: task.PlanTaskID, EventID: scan.EventID, ProjectID: scan.ProjectID, SourceTaskID: scan.TaskID, ScanID: scan.ScanID, ResultCommit: scan.ResultCommit, Outcome: scan.Outcome, Timestamp: scan.Timestamp})

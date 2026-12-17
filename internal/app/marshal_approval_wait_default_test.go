@@ -22,7 +22,8 @@ func TestCommunityHasNoParallelProcess05ApprovalWaits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run.Process05Bound, run.Process05Parallel, run.Tier = true, true, marshal.Ultra
+	bindProcess05ForTest(t, s, &run)
+	run.Process05Parallel, run.Tier = true, marshal.Ultra
 	run.Tasks[0].Process05WaitRunID, run.Tasks[0].Process05WaitApprovalID = "lane", "approval"
 	if err := s.save(t.Context(), "run", run, rev); err != nil {
 		t.Fatal(err)

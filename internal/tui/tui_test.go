@@ -124,7 +124,7 @@ func TestInteractiveWorkspaceAndCommands(t *testing.T) {
 	if !strings.Contains(runOutput, "/roster") {
 		t.Fatalf("expected full help output in Run:\n%s", runOutput)
 	}
-	if !strings.Contains(runOutput, "Exiting MARSHAL terminal workspace") {
+	if !strings.Contains(runOutput, "Leaving the terminal.") {
 		t.Fatalf("expected exit notice in Run output:\n%s", runOutput)
 	}
 }

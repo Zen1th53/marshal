@@ -12,8 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
-// autoCloseFixture is a one-task run the Marshal closes on its own once the
-// integrated result is verified.
+// autoCloseFixture uses Marshal acceptance. In Auto the owner confirms delivery.
 func autoCloseFixture(t *testing.T) (*MarshalService, string) {
 	t.Helper()
 	s, repo := marshalFixture(t, 1)
@@ -32,7 +31,7 @@ func autoCloseFixture(t *testing.T) (*MarshalService, string) {
 	return s, repo
 }
 
-// A run that closes on its own verifies the integrated result once, in the
+// A run that delivers through Execute verifies the integrated result once, in the
 // close itself. Each verification is a fresh verifier model turn plus every
 // approved check, so a separate pass right before the close only doubled the
 // "final check" wait.
@@ -61,7 +60,7 @@ func TestAutoCloseVerifiesIntegratedResultOnce(t *testing.T) {
 			closed = now
 		}
 	}
-	run, err := s.Execute(t.Context(), "run", marshalBrief, observe)
+	run, err := executeAndDeliver(t, s, t.Context(), "run", marshalBrief, observe)
 	if err != nil || run.State != marshal.Closed {
 		t.Fatalf("execute: %s %v", run.State, err)
 	}
@@ -119,7 +118,7 @@ func TestAutoCloseVerifierErrorPausesDurably(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if run.State != marshal.AwaitingUser || run.Pause == nil || run.Pause.ResumeState != marshal.Verifying || !strings.Contains(run.Pause.Reason, cause.Error()) || !strings.Contains(strings.Join(run.Pause.Resolutions, " "), "/marshal resume") {
+			if run.State != marshal.AwaitingUser || run.Pause == nil || run.Pause.ResumeState != marshal.Verifying || !strings.Contains(run.Pause.Reason, cause.Error()) || !strings.Contains(strings.Join(run.Pause.Resolutions, " "), "continue") {
 				t.Fatalf("lost verification stop: %s %+v", run.State, run.Pause)
 			}
 			if marshalGit(t, repo, "rev-parse", "refs/heads/main") != before {

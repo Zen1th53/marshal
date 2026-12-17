@@ -104,12 +104,15 @@ func TestStatuslineDropsByPriority(t *testing.T) {
 	}
 
 	wide := StripANSI(RenderStatusline(state, th, "/home/u/proj", 120))
-	for _, want := range []string{"proj", "main", "AUTO", "READY"} {
+	for _, want := range []string{"proj", "main", "READY"} {
 		if !strings.Contains(wide, want) {
 			t.Errorf("wide statusline missing %q: %s", want, wide)
 		}
 	}
 
+	if strings.Contains(wide, "AUTO") {
+		t.Errorf("session mode in statusline: %q", wide)
+	}
 	narrowWidth := 34
 	narrow := StripANSI(RenderStatusline(state, th, "/home/u/proj", narrowWidth))
 	if !strings.Contains(narrow, "proj") {

@@ -2,9 +2,10 @@
 const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
 const script = fs.readFileSync(process.argv[2] || 'page/app.js', 'utf8');
 const sent = [];
-const context = vm.createContext({ terminalOnly: { c: 1, 7: 1, e: 1, q: 1, esc: 1 }, cap: s => s, act: (body, label) => { sent.push(body); return Promise.resolve(); } });
+const context = vm.createContext({ document: { addEventListener() {} }, terminalOnly: { c: 1, 7: 1, e: 1, q: 1, esc: 1 }, cap: s => s, act: (body, label) => { sent.push(body); return Promise.resolve(); } });
 vm.runInContext(script.slice(script.indexOf('  function cardButtons('), script.indexOf('  function screenKey(')), context);
 
+vm.runInContext(script.slice(script.indexOf('  var armedSafetyStop'), script.indexOf('  function button(')), context);
 const ask = { kind: 'ask', revision: 'ask:1', actions: [], choices: ['a', 'b', 'c', 'd', 'e'].map((k, i) => ({ id: 'card.choose', value: 'ask:' + i, key: k, label: 'option ' + i, local: false })) };
 context.frame = { decision: ask };
 let buttons = vm.runInContext('cardButtons(frame)', context);
@@ -50,7 +51,6 @@ async function architectureChoice() {
     auth: () => ({}), feedback() {}, render() {}, refresh: async () => {},
     $: id => assert.fail('the action touched a page element: ' + id),
   });
-  vm.runInContext(script.slice(script.indexOf('  var armedSafetyStop'), script.indexOf('  function twoStep(')), context);
   vm.runInContext(script.slice(script.indexOf('  function act(body'), script.indexOf('  function send()')), context);
   for (const status of [409, 200]) {
     context.boardFetch = async (path, options) => {

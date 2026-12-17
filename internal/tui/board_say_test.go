@@ -370,7 +370,7 @@ done`
 	ctx := context.Background()
 	w.sayToMarshal(ctx, "need-perm")
 	waitFor(t, func() bool {
-		return strings.Contains(lastBoardOutput(w), "Waiting for you: agy asks to trust this folder")
+		return strings.Contains(lastBoardOutput(w), "agy asks whether you trust this folder")
 	}, func() string { return fmt.Sprintf("output %q echo %+v", lastBoardOutput(w), w.sayEchoList()) })
 	if strings.Contains(lastBoardOutput(w), "Marshal chat busy") {
 		t.Fatalf("Board said busy instead of waiting on trust: %q", lastBoardOutput(w))
@@ -393,7 +393,7 @@ done`
 	// message is queued, the Board tells the owner it is waiting on them.
 	waitForTmuxOutput(t, pane, "Do you want to proceed?")
 	waitFor(t, func() bool {
-		return strings.Contains(lastBoardOutput(w), "Waiting for you: agy asks permission to continue")
+		return strings.Contains(lastBoardOutput(w), "agy asks permission to continue")
 	}, func() string { return fmt.Sprintf("output %q", lastBoardOutput(w)) })
 	// Queue a follow-up while the permission prompt is already shown; it must
 	// not overwrite the prompt notice with "Marshal chat busy".
@@ -549,7 +549,7 @@ done`
 	ctx := context.Background()
 	w.sayToMarshal(ctx, "first-goal")
 	waitFor(t, func() bool {
-		return strings.Contains(lastBoardOutput(w), "Waiting for you: agy asks to trust this folder")
+		return strings.Contains(lastBoardOutput(w), "agy asks whether you trust this folder")
 	}, func() string { return lastBoardOutput(w) })
 
 	if _, err := tmux.RunCommand(ctx, "send-keys", "-t", pane, "Enter"); err != nil {

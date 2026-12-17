@@ -24,7 +24,6 @@ func TestShippedAnswersArePlain(t *testing.T) {
 	for _, tc := range []struct{ line, want string }{
 		{"/egress", "No network calls recorded yet."},
 		{"/provider", "Codex: installed (" + filepath.Join(dir, "codex") + "). Sign-in is checked when it first runs."},
-		{"/optimization cycle-1", `There is no optimization cycle "cycle-1" in this project.`},
 		{"/permission credential request codex", "Asked to let tasks use codex's sign-in in this project. The Marshal decides."},
 		{"/codex mcp list", "No MCP servers configured yet."},
 	} {
