@@ -108,13 +108,6 @@ var excluded = map[string]bool{
 	// The terminal Run view's collapsed earlier runs; the browser gets the
 	// summary line NowLine.EarlierRuns.
 	"Board.EarlierRuns": true,
-	// The terminal adds "(default)" to a Codex chat on its default model; the
-	// browser gets Marshal.Model without that qualifier.
-	"Marshal.ModelDefault": true,
-	// The terminal header's built and check-failed hand-in counts; the browser
-	// gets plan done/total and each task's state.
-	"TopBar.Built":  true,
-	"TopBar.Failed": true,
 	// The terminal stop hint uses this flag. The browser receives Task.ManualAttempts.
 	"Board.ManualAttemptRunning": true,
 	// The Marshal’s home line is terminal-only. The browser gets staleness on Limits.

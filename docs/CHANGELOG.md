@@ -15,6 +15,7 @@
 - `/marshal stop order-5` works again and stops the work as the Board's Stop does. `/marshal stop 3` still stops chat order 3. Anything else gets one line that names both forms.
 - The Board names the Marshal model you configured for a Codex chat, not the model of the provider's newest session, which can be a worker's.
 - On the Web Board's Architecture page, when the diagram cannot be drawn but an accepted revision exists, one line points to it again instead of an empty space.
+- The Web Board says what the terminal says: the Marshal's model is marked "(default)" when a Codex chat runs on its default model, and Home counts hand-ins that are built and waiting for you and those that failed their check.
 
 ## 1.0.4
 

@@ -845,6 +845,9 @@
     var bits = [];
     var lead = clear($("prog-lead"));
     if (p.total) { lead.appendChild(el("b", "", String(p.done))); lead.appendChild(document.createTextNode(" of " + p.total + " " + completionWord(f))); }
+    // The terminal header's counts: hand-ins built and waiting, and those whose check failed.
+    if (f.top.built) bits.push([String(f.top.built), f.top.failed ? " built" : " built · waiting for you"]);
+    if (f.top.failed) bits.push([String(f.top.failed), (f.top.failed > 1 ? " failed their check" : " failed its check") + " · your call"]);
     if (p.waiting) bits.push([String(p.waiting), " waiting"]);
     if (ph === "run" || ph === "paused" || f.top.workers || f.top.reviewing) {
       bits.push([String(f.top.workers || 0), " building"], [String(f.top.reviewing || 0), " reviewing"]);
@@ -2875,6 +2878,11 @@
   }
   // teamCard draws one provider: name, role, health, the model, small meters,
   // problems in amber, and everything technical behind "Details".
+  // As the terminal says it: a Codex chat on its default model is marked so.
+  function marshalModelWords(model, defaulted) {
+    if (!defaulted) return model;
+    return model ? model + " (default)" : "Codex default (model unknown)";
+  }
   function teamCard(o) {
     var li = el("li", "tcard"), head = el("div", "tc-head");
     head.appendChild(el("b", "", (o.glyph ? o.glyph + " " : "") + o.name));
@@ -2949,7 +2957,7 @@
       var detail = [];
       if (m.inputKnown) detail.push(el("p", "muted", m.inputClear ? "The Marshal's chat box is empty, so the Board can send now" : "The Marshal's chat box holds text you have not sent: the Board waits before it sends"));
       detail.push(el("p", "muted", bound ? "Connected to the Marshal's chat" + (f.chat.restarts ? " · restarted " + plural(f.chat.restarts, "time") : "") : "Not connected to the Marshal's chat"));
-      var card = teamCard({ name: m.provider, role: "Marshal", model: m.model, effort: m.effort, doing: m.doing, accounts: marshalLimits, fallbackRows: rows,
+      var card = teamCard({ name: m.provider, role: "Marshal", model: marshalModelWords(m.model, m.modelDefault), effort: m.effort, doing: m.doing, accounts: marshalLimits, fallbackRows: rows,
         worker: marshalWorker, extra: { out: m.limit5hPct === 0 || m.weeklyPct === 0 }, contextPct: m.contextPct, contextWindow: m.contextWindow, contextUsed: m.contextUsed, tag: m.inUse ? "In use" : "Idle",
         problems: (bound ? [] : ["⚠ Not connected to the Marshal's chat"]).concat(spentGroups(marshalLimits.length ? dispatchAccount(marshalLimits) : null) || []),
         facts: marshalWorker ? teamProviderFacts(marshalWorker, marshalLimits) : null, detailRows: detail });
