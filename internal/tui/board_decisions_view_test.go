@@ -228,8 +228,12 @@ func TestPausedExplanationAndKeyFocusMatrix(t *testing.T) {
 	if dvKey(w, 'z') || w.boardUI.decisionFocus != "" {
 		t.Fatal("a key with no card focus was taken")
 	}
-	// The editor wins over the card.
-	dvKey(w, 'o')
+	// The editor wins over the card. Since 0.9.4 ("One screen, few keys")
+	// a bare o is stray on Home: the card is focused from Ctrl+K, Decide.
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusPaused {
+		t.Fatalf("Decide did not focus the paused card: %q", w.boardUI.decisionFocus)
+	}
 	w.openSay()
 	dvKey(w, 'x')
 	if w.boardUI.decisionStop || len(*ran) != 0 {
@@ -263,7 +267,7 @@ func TestPausedExplanationAndKeyFocusMatrix(t *testing.T) {
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false), now: time.Now()}
 	for _, size := range [][2]int{{80, 24}, {60, 20}} {
 		frame := strings.Join(w.paintDecisionPane(v, w.boardV2(), size[0], size[1]), "\n")
-		for _, want := range []string{"ENTER DOES", "x stop the run", "Bound to paused:quota"} {
+		for _, want := range []string{"WHAT Y DOES", "x  Stop", "Bound to paused:quota"} {
 			if !strings.Contains(frame, want) {
 				t.Errorf("%dx%d frame lacks %q:\n%s", size[0], size[1], want, frame)
 			}
@@ -279,7 +283,10 @@ func TestPausedExplanationAndKeyFocusMatrix(t *testing.T) {
 	}
 	// The card changes under the pane: the key does nothing and the pane
 	// closes.
-	dvKey(w, 'o')
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusPaused {
+		t.Fatalf("Decide did not focus the paused card again: %q", w.boardUI.decisionFocus)
+	}
 	w.mu.Lock()
 	w.state.Marshal.run.Tasks[1].State = marshal.Merged
 	w.mu.Unlock()

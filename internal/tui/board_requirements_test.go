@@ -175,6 +175,14 @@ func TestRequirementsEnterConfirms(t *testing.T) {
 // second y right after does nothing.
 func TestHomeYesConfirmsRequirements(t *testing.T) {
 	w, _, tr := boardWithNativeChat(t)
+	// The fixture is a fresh project: until its work mode is chosen, Home
+	// leads with that question and binds no card to y. A requirements card
+	// comes after a goal, so the mode was chosen at the first start.
+	chooseWorkModeForTest(t, w)
+	w.refreshBoardSettings(t.Context())
+	if !w.boardWorkModeChosen() {
+		t.Fatal("the work mode is still to be chosen on the Board")
+	}
 	p, err := parseMarshalProposal(reqProposalLine(fullReqCard))
 	if err != nil {
 		t.Fatal(err)

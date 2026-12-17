@@ -136,6 +136,8 @@ func TestRunViewsNotOfferedWithoutRun(t *testing.T) {
 		if !inPalette {
 			t.Errorf("palette has no %s row", c.id)
 		}
+		// Since 0.9.4 ("One screen, few keys": every view is in Ctrl+K) a
+		// bare 7 on Home is a stray key: it opens nothing and says so.
 		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: c.key})
 		if c.open() {
 			t.Errorf("%c opened the %s view with no run", c.key, c.name)
@@ -143,11 +145,22 @@ func TestRunViewsNotOfferedWithoutRun(t *testing.T) {
 		w.mu.RLock()
 		answer := w.answer
 		w.mu.RUnlock()
+		if want := string(c.key) + " does nothing here. s writes to the Marshal; Ctrl+K opens actions."; answer != want {
+			t.Errorf("%c answered %q, want %q", c.key, answer, want)
+		}
+		// Choosing the row in Ctrl+K answers its one plain line.
+		w.runBoardAction(t.Context(), c.id)
+		if c.open() {
+			t.Errorf("%s opened the %s view with no run", c.id, c.name)
+		}
+		w.mu.RLock()
+		answer = w.answer
+		w.mu.RUnlock()
 		if answer != runViewWhy(c.name) {
-			t.Errorf("%c answered %q, want %q", c.key, answer, runViewWhy(c.name))
+			t.Errorf("%s answered %q, want %q", c.id, answer, runViewWhy(c.name))
 		}
 		if strings.Count(answer, "\n") != 0 {
-			t.Errorf("%c answered more than one line: %q", c.key, answer)
+			t.Errorf("%s answered more than one line: %q", c.id, answer)
 		}
 		ids, row := footerIDs(t, w, 170, 45)
 		if slices.Contains(ids, c.id) {

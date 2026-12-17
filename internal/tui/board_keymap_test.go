@@ -325,22 +325,26 @@ func TestDuplicateViewKeysStayHidden(t *testing.T) {
 	hw, _, _ := testWatcher(t, nil)
 	w.hostWatch.Store(hw)
 
+	// Since 0.9.4 ("One screen, few keys") the views open from Ctrl+K; a
+	// bare view key on Home is stray.
 	for _, view := range []struct {
-		name string
-		key  rune
-		open func() bool
+		name   string
+		action string
+		open   func() bool
 	}{
-		{"Home", 0, func() bool { return !w.anyBodyView() }},
-		{"Host", '2', w.hostView.Load},
-		{"Memory", '3', w.memView.Load},
-		{"Providers", '4', w.provView.Load},
-		{"Plan", '7', w.planView.Load},
-		{"Architecture status", '8', w.archView.Load},
+		{"Home", "", func() bool { return !w.anyBodyView() }},
+		{"Host", "view.host", w.hostView.Load},
+		{"Memory", "view.memory", w.memView.Load},
+		{"Providers", "view.providers", w.provView.Load},
+		{"Plan", "view.plan", w.planView.Load},
+		{"Architecture status", "view.architecture", w.archView.Load},
 	} {
 		t.Run(view.name, func(t *testing.T) {
 			w.closeBodyViews()
-			if view.key != 0 && !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: view.key}) {
-				t.Fatalf("%c did not open %s", view.key, view.name)
+			if view.action != "" {
+				if w.runBoardAction(t.Context(), view.action); !view.open() {
+					t.Fatalf("%s did not open %s: %q", view.action, view.name, dvOutput(w))
+				}
 			}
 			for _, key := range []rune{'5', '6'} {
 				w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: key})

@@ -270,18 +270,23 @@ func TestPausedStopNeedsADeliberateEnter(t *testing.T) {
 	}
 }
 
-// A permission decision that reads no text takes only a deliberate Enter:
-// a letter after a cancels it, and an Enter right after a does not allow.
+// A permission decision that reads no text takes only a deliberate key.
+// Since 0.9.2 ("One question at a time") an inbox request is a From-you
+// card: Enter or y allows, n denies, each once it settled alone. A letter
+// typed right after y ("ye...") or an Enter typed right behind it ("y⏎")
+// is typed text and decides nothing; an Enter on its own a moment later
+// allows (refused here only because no runtime is attached).
 func TestInboxDecisionNeedsADeliberateEnter(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
+		first   rune // a key typed before tc.key; 0 for none
 		key     KeyEvent
 		after   time.Duration
 		decides bool
 	}{
-		{"a letter", runeKey('n'), 2 * time.Second, false},
-		{"Enter at once", KeyEvent{Type: KeyEnter}, 150 * time.Millisecond, false},
-		{"Enter a moment later", KeyEvent{Type: KeyEnter}, 2 * time.Second, true},
+		{"a letter", 'y', runeKey('e'), 90 * time.Millisecond, false},
+		{"Enter at once", 'y', KeyEvent{Type: KeyEnter}, 150 * time.Millisecond, false},
+		{"Enter a moment later", 0, KeyEvent{Type: KeyEnter}, 2 * time.Second, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := emptyBoardWorkspace(t)
@@ -289,23 +294,31 @@ func TestInboxDecisionNeedsADeliberateEnter(t *testing.T) {
 			defer v2Cards.Delete(w)
 			w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
 			dvInbox(w, "proxy.golang.org")
+			c := newTypingClock(t)
+			c.advance(time.Now())
+			// Since 0.9.4 a bare o is stray on Home: Ctrl+K, Decide focuses
+			// the card.
+			w.runBoardAction(t.Context(), "home.decide")
+			if w.boardUI.decisionFocus != focusDecision {
+				t.Fatal("Decide did not focus the request")
+			}
 			ctx := context.Background()
-			at := time.Now()
-			w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'o', At: at})
-			at = at.Add(3 * time.Second)
-			w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'a', At: at})
-			if !w.inboxView.Confirming() {
-				t.Fatal("a did not ask")
+			at := c.now.Add(3 * time.Second)
+			c.advance(at)
+			if tc.first != 0 {
+				w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: tc.first, At: at})
 			}
 			ev := tc.key
 			ev.At = at.Add(tc.after)
+			c.advance(ev.At)
 			w.handleTerminalKey(ctx, ev)
-			decided := strings.Contains(dvOutput(w), "Permission decision") || strings.Contains(dvOutput(w), "llowed")
-			if w.inboxView.Confirming() {
-				t.Fatalf("%s left the question open", tc.name)
-			}
-			if decided != tc.decides || !tc.decides && !strings.Contains(dvOutput(w), "Not decided") {
+			c.advance(ev.At.Add(2 * time.Second))
+			decided := strings.Contains(dvOutput(w), errNoRuntime.Error())
+			if decided != tc.decides {
 				t.Fatalf("%s: answer %q, want decided=%v", tc.name, dvOutput(w), tc.decides)
+			}
+			if !tc.decides && (!strings.Contains(dvOutput(w), "Nothing was done") || len(w.pendingInboxRequests()) != 1) {
+				t.Fatalf("%s: answer %q, %d requests pending", tc.name, dvOutput(w), len(w.pendingInboxRequests()))
 			}
 		})
 	}

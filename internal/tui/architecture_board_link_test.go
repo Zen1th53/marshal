@@ -163,25 +163,23 @@ func TestArchitectureCardLinkCachesUntilTheGateOrBoardChanges(t *testing.T) {
 	if got := w.architectureCardLink(g); got != first {
 		t.Fatal("repainting a spent card link minted a new one")
 	}
-	write := webLinkCopy
-	t.Cleanup(func() { webLinkCopy = write })
-	var copied string
-	webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return true, nil }
-	if !w.handleV2DecisionKey(runeKey('c'), w.architectureDecision(g, time.Now())) || copied == first {
-		t.Fatalf("c did not copy a fresh link: %q", copied)
+	// Since 0.9.2 the card has no copy key ("The terminal card opens
+	// Architecture in the Web Board with o or Enter"; the link shown on the
+	// card is copied by hand). The owner action that spends the card link
+	// is that open: it takes a fresh Board link for the browser
+	// (architectureBoardTarget, as o, Enter and /marshal architecture do),
+	// and the card then shows another one.
+	opened, err := w.architectureBoardTarget(architectureReviewFixtureURL)
+	if err != nil || opened == first {
+		t.Fatalf("opening the review did not take a fresh link: %q (%v)", opened, err)
 	}
-	assertArchitectureBoardTarget(t, copied, architectureReviewFixtureURL)
-	if out := quitAnswer(w); out != "Copied the review link to the clipboard." {
-		t.Fatalf("confirmed clipboard write: %q", out)
-	}
+	assertArchitectureBoardTarget(t, opened, architectureReviewFixtureURL)
 	second := w.architectureCardLink(g)
-	if second == "" || second == first {
+	if second == "" || second == first || second == opened {
 		t.Fatal("the owner action did not invalidate the card link")
 	}
-	webLinkCopy = func(_ *Workspace, link string) (bool, error) { return false, errors.New(link) }
-	w.handleV2DecisionKey(runeKey('c'), w.architectureDecision(g, time.Now()))
-	if out := w.GetUIState(); out.LastOutputIsError || out.LastOutput != "Could not reach the clipboard. Copy the link from the architecture card." {
-		t.Fatal("clipboard failure did not point to the card in plain text")
+	if again := w.architectureCardLink(g); again != second {
+		t.Fatal("a repaint after the open minted yet another card link")
 	}
 	for _, note := range w.noteList() {
 		if webLink.MatchString(note.Text) {
