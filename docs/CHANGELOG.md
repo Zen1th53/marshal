@@ -11,6 +11,7 @@
 - Editing the goal prevents work approved for an earlier revision from being marked complete.
 - Withdrawing a final repair now saves its task status with the same checks as other tasks.
 - Pressing Enter at the prompt to replace an older control centre now selects Yes.
+- Stop starts the count of automatic retries again, as Continue does. After you press Stop, a task the Marshal had stopped retrying can be retried automatically again.
 
 ## 1.0.4
 

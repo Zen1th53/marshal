@@ -236,6 +236,9 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	m.mu.Lock()
 	runID, service := m.runID, m.service
 	m.mu.Unlock()
+	// Stop is the owner's explicit action: automatic retries start counting
+	// again from the first attempt, as Continue does.
+	w.resetAutomaticRefusalSuppression(runID, "")
 
 	a, runs, readErr := h.sessionRuns(ctx)
 	var failures error
