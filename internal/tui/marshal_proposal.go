@@ -778,7 +778,9 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 			return w.finishProposalRefusal(ctx, automatic, runID, req.TaskID, "reserved-merge", req.TaskID, req.ProposalID, proposalStaleBindingRefusal(errors.New("reserved merge approval expired")))
 		}
 		m.grant(runID, req.TaskID)
-		_, err = w.cmd.handleMarshal(ctx, []string{"resume"})
+		// The run itself resumes to spend the consent (busy refuses it), not
+		// the owner's Continue, which only restarts work Stop interrupted.
+		_, err = w.marshalResume(ctx)
 		if err != nil {
 			m.mu.Lock()
 			delete(m.approvals, runID+"/"+req.TaskID)

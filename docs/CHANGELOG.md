@@ -11,6 +11,13 @@
 - Editing the goal prevents work approved for an earlier revision from being marked complete.
 - Withdrawing a final repair now saves its task status with the same checks as other tasks.
 - Pressing Enter at the prompt to replace an older control centre now selects Yes.
+- In the governed edition, the Ctrl+K actions list `/update` once instead of twice. Deciding from Ctrl+K on an architecture row you selected in the Inbox opens its card, even while the Marshal chat is asking you something.
+- Editing a line of the requirements card on the Web Board works again instead of always answering that the card changed.
+- A Marshal submission refused for its size shows once in Activity, not twice.
+- Without a browser, the architecture card keeps one review link instead of replacing it by itself shortly after the Board starts.
+- Allowing a reserved merge now continues the run to merge it, and is refused while the Marshal is busy instead of being kept for later.
+- The Web Board explains the `/provider use` command in words instead of showing a raw `<name>` placeholder, and its Marshal model field accepts every model name the settings accept.
+- In the default edition, you can move a task stopped at its rework limit to another worker with `/marshal reassign` (Move to …) instead of being refused because the run is paused.
 
 ## 1.0.4
 

@@ -2371,7 +2371,11 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		return errors.New("task not found")
 	}
 	t := &run.Tasks[i]
-	if isExtremeBuild && run.Pause.SafetyDecision() {
+	// The owner may move the task its own escalation stop names to another
+	// worker ("Move to …"), as RetryTask lets the owner retry it.
+	ownerMovesStoppedTask := byOwner && t.State == marshal.Escalated && run.Pause.SafetyDecision() &&
+		run.Pause.TaskID == taskID && run.Pause.Action == marshal.PauseRetryTask
+	if isExtremeBuild && run.Pause.SafetyDecision() && !ownerMovesStoppedTask {
 		return marshalPauseError(run)
 	}
 	if isExtremeBuild && !byOwner && t.State == marshal.Escalated {
@@ -2458,6 +2462,10 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	}
 	if run.State == marshal.Drafting {
 		run.DesignReview = nil
+	}
+	if isExtremeBuild && ownerMovesStoppedTask {
+		t.OwnerRetryCredit = true
+		continueSafetyRun(&run)
 	}
 	unpauseIfNoEscalated(&run)
 	if err = s.save(ctx, runID, run, rev); err != nil {
