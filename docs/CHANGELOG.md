@@ -12,6 +12,7 @@
 - Withdrawing a final repair now saves its task status with the same checks as other tasks.
 - Pressing Enter at the prompt to replace an older control centre now selects Yes.
 - In the governed edition, the Ctrl+K actions list `/update` once instead of twice. Deciding from Ctrl+K on an architecture row you selected in the Inbox opens its card, even while the Marshal chat is asking you something.
+- Editing a line of the requirements card on the Web Board works again instead of always answering that the card changed.
 
 ## 1.0.4
 
