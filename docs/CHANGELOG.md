@@ -33,6 +33,7 @@
 - `/effort` and `/model` say when a provider cannot list its models (missing or not answering), instead of "your project data isn't loaded".
 - When Marshal cannot verify the worker a drafted plan names, the refusal again names the `/harness verify` command that retries, instead of only the provider's error.
 - Routing tasks around a provider ends with "choose Ctrl+K Continue or use the Web Continue button" instead of "continue to continue."
+- On a narrow terminal (60 columns) the paused card's Decide pane shows what its keys are bound to on one line again, instead of cutting it off.
 - In `Ctrl+K`, typing "retry", the example the list itself suggests, finds the step under From you again (`y`), as it did before 0.9.4.
 
 ## 1.0.4
