@@ -89,10 +89,8 @@ func setupSerialApprovalFixture(t *testing.T, runName string) (context.Context, 
 		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:grep -q fixed README.md"}}, "review-test", nil
 	}
 	s.GovernedDrivers[worker] = driver.Governed{Provider: worker, Run: runtime.marshalProcess05Run(s)}
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-	if err := fixture.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: runName + "-probe", ProbedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, s.runtime, s, worker)
 	if _, err := s.BindApprovedPlan(ctx, runName); err != nil {
 		t.Fatal(err)
 	}

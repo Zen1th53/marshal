@@ -50,8 +50,5 @@ func TestPTYTaskCreateAssignCancelReadback(t *testing.T) {
 	}
 	terminal.sendLine("/tasks")
 	terminal.mustSee("cancelled")
-	terminal.sendLine("/quit")
-	if err := terminal.cmd.Wait(); err != nil {
-		t.Fatal(err)
-	}
+	quitPTY(t, terminal)
 }

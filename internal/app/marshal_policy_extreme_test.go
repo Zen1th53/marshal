@@ -370,5 +370,6 @@ func conformanceMarshalService(t *testing.T, r *Runtime, dir string, rp marshal.
 			}},
 		},
 	}
+	strongFixtureProviders(t, r, s, "worker")
 	return s
 }

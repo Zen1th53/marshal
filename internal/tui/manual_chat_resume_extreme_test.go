@@ -41,8 +41,8 @@ func TestManualChatRelaunchInheritsBashPermission(t *testing.T) {
 	t.Setenv("PATH", providerDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	// The provider fixture models the permission it gets from the launch
 	// and runs real Bash when its inherited settings permit the command.
-	claude := `#!/bin/sh
-if [ "$1" = "--version" ]; then echo '2.1.286 (Claude Code)'; exit 0; fi
+	checkRoleFixture(t, w, "claude", "2.1.286 (Claude Code)")
+	claude := roleCLI("2.1.286 (Claude Code)") + `
 id=chat-$$
 mode=provider
 while [ "$#" -gt 0 ]; do

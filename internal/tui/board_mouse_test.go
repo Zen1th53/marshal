@@ -73,30 +73,30 @@ func TestPaletteMouseSelectsThenRuns(t *testing.T) {
 	hw, _, _ := testWatcher(t, nil)
 	w.hostWatch.Store(hw)
 	w.permissions.inbox = nil
-	// Empty query: click a right-column core entry ("help") to select, then
+	// Empty query: click the quit entry to select, then
 	// click again to run it.
 	w.palette.Open()
-	helpIdx := slices.IndexFunc(w.palette.filtered, func(a PaletteAction) bool { return a.ID == "help" })
-	if helpIdx < 0 {
-		t.Fatal("the core palette has no help entry")
+	quitIdx := slices.IndexFunc(w.palette.filtered, func(a PaletteAction) bool { return a.ID == "home.quit" })
+	if quitIdx < 0 {
+		t.Fatal("the core palette has no quit entry")
 	}
-	hRow, hCol := cellOf(t, w, 120, 40, "help", 0)
+	hRow, hCol := cellOf(t, w, 120, 40, "quit", 0)
 	if !click(w, hRow, hCol) {
 		t.Fatal("a click on a core palette cell was not taken")
 	}
-	if w.palette.Selected() != helpIdx {
-		t.Fatalf("the first click selected %d, want help %d", w.palette.Selected(), helpIdx)
+	if w.palette.Selected() != quitIdx {
+		t.Fatalf("the first click selected %d, want quit %d", w.palette.Selected(), quitIdx)
 	}
-	if !w.palette.IsOpen() || w.boardHelp.Load() {
+	if kind, _ := w.quitAsking(); !w.palette.IsOpen() || kind != quitAskNone {
 		t.Fatal("the first click ran the entry instead of only selecting it")
 	}
 	if !click(w, hRow, hCol) {
-		t.Fatal("the second click on help was not taken")
+		t.Fatal("the second click on quit was not taken")
 	}
-	if w.palette.IsOpen() || !w.boardHelp.Load() {
-		t.Fatal("the second click did not close the palette and open help")
+	if kind, _ := w.quitAsking(); w.palette.IsOpen() || kind == quitAskNone || w.commandExitRequested() {
+		t.Fatal("the second click did not close the palette and ask to quit")
 	}
-	w.boardHelp.Store(false)
+	w.closeQuitAsk()
 
 	// Search query: filter for "view" so multiple rows show and Open Host view
 	// is not the selected row; first click selects it, second click opens it.

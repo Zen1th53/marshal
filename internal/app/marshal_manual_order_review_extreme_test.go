@@ -37,10 +37,7 @@ func manualReviewStub(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf(`#!/bin/sh
-if [ "$1" = "--version" ]; then printf 'codex-cli 1.0.0\n'; exit 0; fi
-if [ "$*" = "debug models" ]; then printf '%%s\n' '{"models":[]}'; exit 0; fi
-cat >/dev/null
+	script := fmt.Sprintf(fixtureProbes+`cat >/dev/null
 echo turn >> "$0.calls"
 printf '%%s\n' '{"type":"thread.started","thread_id":"stub-session"}'
 printf '%%s\n' '%s'
@@ -100,6 +97,7 @@ func manualOrderProject(t *testing.T, verified func() bool, budget ...marshal.Bu
 	if err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, r, service, "codex")
 	service.GateState = func(_ context.Context, _, taskID string) (constitution.RuntimeState, error) {
 		governance := constitution.GovernanceVerified
 		if taskID != "close" && !verified() {
@@ -175,7 +173,7 @@ func TestManualReviewFailureKeepsHandInMergeable(t *testing.T) {
 			}
 			if role == "marshal" {
 				binary := strings.TrimSuffix(calls, ".calls")
-				if err := os.WriteFile(binary, []byte("#!/bin/sh\nprintf '%s\\n' \""+codexReviewRejection+"\"\nexit 1\n"), 0o700); err != nil {
+				if err := os.WriteFile(binary, []byte(fixtureProbes+"printf '%s\\n' \""+codexReviewRejection+"\"\nexit 1\n"), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			} else {
@@ -227,6 +225,7 @@ func TestManualReviewSkipReasonDropsFormatCharsAndTokens(t *testing.T) {
 func TestRequiredReviewTurnStillNeedsContractOutsideManualStage(t *testing.T) {
 	manualReviewStub(t)
 	r := browserContextRuntime(t)
+	strongFixtureProviders(t, r, r.Marshal(), "codex")
 	local, err := r.OpenLocalControl(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -244,17 +243,28 @@ func TestRequiredReviewTurnStillNeedsContractOutsideManualStage(t *testing.T) {
 	}
 }
 
-// The owner's bar: a worker order builds the way the provider's own CLI
-// runs, with no step the owner did not ask for. A worker provider MARSHAL
-// never checked no longer costs a model call before the build (the earlier
-// automatic check) nor refuses it: the build starts in reduced mode, the
-// decision says so, and the owner sees a notice naming the provider.
-func TestManualBuildStartsWithoutAProviderCheck(t *testing.T) {
+// An unchecked provider is checked once before the first Manual build.
+func TestManualBuildChecksProviderOnceBeforeStarting(t *testing.T) {
 	manualReviewStub(t)
-	ctx, r, service, result := manualOrderFixture(t, func() bool { return false })
-	var started int
-	var notes []string
-	hooked := WithManualBuildHooks(ctx, func() { started++ }, func(note string) { notes = append(notes, note) })
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	// Simulate an upgrade after the order was placed.
+	service.InstalledVersion = func(context.Context, string) string { return "2.0.0" }
+	var checks, started int
+	var activity []string
+	service.ProbeWorker = func(_ context.Context, worker string) error {
+		checks++
+		if worker != "codex" || started != 0 {
+			return errors.New("unexpected provider or late check")
+		}
+		strongFixtureProviders(t, r, service, worker)
+		return nil
+	}
+	service.RecordActivity = func(line string) {
+		if strings.Contains(line, "was checked the first time") {
+			activity = append(activity, line)
+		}
+	}
+	hooked := WithManualBuildHooks(ctx, func() { started++ }, nil)
 	row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), result.RunID)
 	if err != nil {
 		t.Fatal(err)
@@ -263,10 +273,8 @@ func TestManualBuildStartsWithoutAProviderCheck(t *testing.T) {
 	if err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build with an unchecked provider = %q, %v", reply, err)
 	}
-	// No check ran, and the owner is told once that the provider builds
-	// unchecked and how to check it.
-	if started != 1 || len(notes) != 1 || !strings.Contains(notes[0], "codex") || !strings.Contains(notes[0], "has not been checked") || !strings.Contains(notes[0], "Providers (4)") {
-		t.Fatalf("started=%d notes=%q; want the build to start with no check and one notice", started, notes)
+	if started != 1 || checks != 1 || len(activity) != 1 || activity[0] != "codex was checked the first time a plan used it: ready." {
+		t.Fatalf("started=%d checks=%d activity=%q", started, checks, activity)
 	}
 	// The waiver is only that one finding, only for a standalone Manual run.
 	degrade := DecideResult{Verdict: constitution.Verdict{Outcome: constitution.OutcomeDegrade, Findings: []constitution.Finding{{Invariant: constitution.InvNativeConfigSubordinate, Outcome: constitution.OutcomeDegrade}}}}
@@ -375,7 +383,7 @@ func manualReviewStubVerdict(t *testing.T, calls, verdict, reason string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'codex-cli 1.0.0\\n'; exit 0; fi\nif [ \"$*\" = \"debug models\" ]; then printf '%%s\\n' '{\"models\":[]}'; exit 0; fi\ncat >/dev/null\necho turn >> \"$0.calls\"\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
+	script := fmt.Sprintf(fixtureProbes+"cat >/dev/null\necho turn >> \"$0.calls\"\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
 	if err := os.WriteFile(strings.TrimSuffix(calls, ".calls"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}

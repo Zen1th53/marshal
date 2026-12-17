@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -215,13 +214,13 @@ func TestWebActRunsOnTheInputLoop(t *testing.T) {
 // A command that fails is "refused" with the Board's own reason, not
 // "done", and writes no "From the web" line for a thing that did not happen.
 func TestWebActFailedCommandIsRefused(t *testing.T) {
-	w, _ := webPausedWorkspace(t, leasePause)
-	boardStopHandle = func(_ *Workspace, _ context.Context, cmd string) (string, error) {
-		return "", errors.New("the run store is locked")
-	}
+	w, ran := webPausedWorkspace(t, leasePause)
 	res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(webCard(t, w)), Key: "x", Confirmed: true}))
-	if res.Status != "refused" || !strings.Contains(res.Text, "Could not stop the run") {
+	if res.Status != "refused" || res.Text != "Use Stop in the toolbar." {
 		t.Fatalf("result %+v", res)
+	}
+	if len(*ran) != 0 {
+		t.Fatalf("card x ran %q", *ran)
 	}
 	if webNoteHas(w, "From the web") {
 		t.Fatalf("activity %+v", w.noteList())
@@ -377,10 +376,11 @@ func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {
 			w, runtime := receiptTestWorkspace(t, "SESSION-open-chat")
 			root := runtime.ProjectRoot()
 			bin := t.TempDir()
-			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nprintf 'codex-cli 0.171.0\\n'\n"), 0700); err != nil {
+			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.171.0")+"exit 0\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			checkRoleFixture(t, w, "codex", "codex-cli 0.171.0")
 			t.Setenv("CODEX_HOME", t.TempDir())
 			t.Setenv("TMUX", "fixture,1,0")
 			t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
@@ -445,10 +445,11 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 	w, runtime := receiptTestWorkspace(t, "SESSION-mode-chat")
 	root := runtime.ProjectRoot()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nprintf 'codex-cli 0.171.0\\n'\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.171.0")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	checkRoleFixture(t, w, "codex", "codex-cli 0.171.0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("TMUX", "fixture,1,0")
 	t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")

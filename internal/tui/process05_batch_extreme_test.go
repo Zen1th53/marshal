@@ -99,6 +99,7 @@ func process05QuestionFixture(t *testing.T) (*Workspace, []permission.Request) {
 func process05QuestionFrontierFixture(t *testing.T, missingWait, blocked bool, reviewOptions ...process05ReviewFixtureOptions) (*Workspace, []permission.Request) {
 	t.Helper()
 	w := startupCodexDecisionWorkspace(t)
+	stubRoleModels(t, w, "codex")
 	rt := w.runtime
 	ctx := t.Context()
 	goal := model.GoalContract{ID: "GOAL-four-questions", SessionID: w.sessionID, ProjectID: rt.ProjectIdentity(), Revision: 1, OriginalRequest: "bounded fixture", DesiredOutcome: "bounded fixture", Confirmation: model.ConfirmationApproved, ConstitutionVersion: constitution.Current.String(), Risk: model.R1, AuthoritySource: "fixture"}
@@ -117,7 +118,7 @@ func process05QuestionFrontierFixture(t *testing.T, missingWait, blocked bool, r
 	parent.BudgetConsumed.WallClockMs = review.planChargeMs
 	for i := 0; i < 4; i++ {
 		id := fmt.Sprintf("task-%d", i)
-		parent.Tasks[id] = execution.TaskExecution{RunID: parent.RunID, TaskID: id, CanonicalTaskID: fmt.Sprintf("TASK-fixture-%d", i), State: execution.TaskPending, AssignedHarness: "codex", AssignedModel: "fixture", TargetFiles: []string{fmt.Sprintf("marker-%d.txt", i)}}
+		parent.Tasks[id] = execution.TaskExecution{RunID: parent.RunID, TaskID: id, CanonicalTaskID: fmt.Sprintf("TASK-fixture-%d", i), State: execution.TaskPending, AssignedHarness: "codex", AssignedModel: "gpt-6.2-sol", TargetFiles: []string{fmt.Sprintf("marker-%d.txt", i)}}
 	}
 	if blocked {
 		task := parent.Tasks["task-3"]

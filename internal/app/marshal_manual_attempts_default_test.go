@@ -13,7 +13,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
@@ -51,7 +50,8 @@ func testStoppedGovernedManualBuild(t *testing.T, result string) {
 	if err := r.Store().SaveGoalContract(ctx, goal, 0); err != nil {
 		t.Fatal(err)
 	}
-	req := planCreateRequest()
+	installFixtureCLI(t, "codex", "")
+	req := requiredProcess05PlanRequest(planCreateRequest())
 	req.ProjectID = projectid.ID(goal.ProjectID)
 	p, err := r.Plans().Create(ctx, req)
 	if err != nil {
@@ -64,15 +64,13 @@ func testStoppedGovernedManualBuild(t *testing.T, result string) {
 	if _, err := r.Plans().Approve(ctx, req.ProjectID); err != nil {
 		t.Fatal(err)
 	}
-	const worker, runID, task = "test-harness", "run", "fix"
+	const worker, runID, task = "codex", "run", "fix"
 	s := r.Marshal()
 	fixture, _ := marshalFixture(t, 1)
 	s.GateState, s.GovernedCheck = fixture.GateState, fixtureCheckRunner
 	s.ModelProvider = worker
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-	if err := r.Store().SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: "test", ProbedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, s.runtime, s, worker)
 	started := make(chan string, 2)
 	r.Execution().RegisterHarness(execution.NewMockHarness(worker, func(ctx context.Context, task execution.TaskExecution, _ execution.ConstraintPackage, dir string) (execution.TaskResult, error) {
 		if task.Attempts == 1 {

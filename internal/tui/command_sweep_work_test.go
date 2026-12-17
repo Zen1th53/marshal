@@ -82,9 +82,9 @@ func TestCommandSweepWorkRoots(t *testing.T) {
 		{"/handoff", "Usage:", "/handoff qa review it", msgNothingChanged, "/handoff typo summary"},
 		{"/checkpoint", "unavailable", "/checkpoint create name", msgNothingChanged, "/checkpoint typo"},
 		{"/rollback", "Usage:", "/rollback cp", msgNothingChanged, "/rollback cp extra"},
-		{"/pause", msgNothingChanged, "/pause", msgNothingChanged, "/pause extra"},
-		{"/resume", msgNothingChanged, "/resume --last", "authority unavailable", ""},
-		{"/cancel", msgNothingChanged, "/cancel", msgNothingChanged, "/cancel extra"},
+		{"/pause", stopWorkAnswer, "/pause all", stopWorkAnswer, "/pause extra"},
+		{"/resume", "There is no work stopped here to continue.", "/resume --last", "authority unavailable", ""},
+		{"/cancel", "Type /cancel run:<id> to preview cancellation.", "/cancel run:missing", msgNothingChanged, ""},
 		{"/tasks", "", "/tasks list", "", "/tasks typo"},
 		{"/task", "", "/task ownership", "", "/task typo"},
 	}
@@ -106,13 +106,14 @@ func TestCommandSweepWorkRoots(t *testing.T) {
 		})
 	}
 	sweepWorkRun(t, stored, "/resume typo extra --unknown", "authority unavailable")
-	sweepWorkRun(t, stored, "/mode manual", "MANUAL")
-	sweepWorkRun(t, stored, "/mode auto", "AUTO")
-	sweepWorkRun(t, stored, "/mode typo", "Invalid mode")
-	sweepWorkRun(t, stored, "/mode ultra", "ULTRA was removed")
-	if stored.mode != "auto" {
-		t.Fatalf("rejected mode changed state: %s", stored.mode)
+	before := stored.mode
+	for _, arg := range []string{"manual", "auto", "typo", "ultra"} {
+		sweepWorkRun(t, stored, "/mode "+arg, "Unknown command")
 	}
+	if stored.mode != before {
+		t.Fatalf("removed /mode changed state: %s", stored.mode)
+	}
+	sweepWorkRun(t, stored, "/cancel extra", "Type /cancel run:<id> to preview cancellation.")
 	for _, line := range []string{"/route role=typo", "/route risk=R9", "/route unknown=value", "/route role=qa extra"} {
 		out := sweepWorkRun(t, stored, line, "")
 		if strings.Contains(out, "ADVISORY ONLY") {
@@ -265,8 +266,8 @@ func TestCommandSweepWorkPTY(t *testing.T) {
 		{"/reject apr", "didn't work: nothing by that name was found."}, {"/roster", "TEAM ROSTER"},
 		{"/why", whyExpected}, {"/msg all guidance", "nothing was sent"},
 		{"/handoff qa review", "nothing was sent"}, {"/checkpoint list", "No execution snapshots in this project"},
-		{"/rollback cp", "NOT performed"}, {"/pause", "Pause was NOT performed"},
-		{"/resume --last", "Install Codex"}, {"/cancel", "Cancel was NOT performed"}, {"/tasks", "No tasks in store"},
+		{"/rollback cp", "NOT performed"}, {"/pause", stopWorkAnswer},
+		{"/resume --last", "Install Codex"}, {"/cancel", "Type /cancel run:<id> to preview cancellation."}, {"/tasks", "No tasks in store"},
 		{"/task ownership", "WORK OWNERSHIP TABLE"},
 	}
 	for _, c := range cases {
@@ -280,6 +281,7 @@ func TestCommandSweepWorkPTY(t *testing.T) {
 			deadline := time.Now().Add(5 * time.Second)
 			for time.Now().Before(deadline) {
 				if strings.Contains(StripANSI(s.output()[before:]), c.want) {
+					quitPTY(t, s)
 					return
 				}
 				time.Sleep(40 * time.Millisecond)

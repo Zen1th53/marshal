@@ -237,13 +237,13 @@ func TestMarshalModelSettlesLaunchPicker(t *testing.T) {
 
 // q quits while the picker waits: it is consumed and asks the workspace to exit.
 func TestPickerQQuits(t *testing.T) {
-	w := pickerWorkspace(t)
+	w := quitTestWorkspace(t)
 	w.openPicker([]pickerCand{{provider: "codex", known: true, left: 40}, {provider: "claude"}}, 0, "")
 	if !w.handlePickerKey(KeyEvent{Type: KeyRune, Rune: 'q'}) {
 		t.Fatal("q was not consumed by the picker")
 	}
-	if !w.commandExitRequested() {
-		t.Fatal("q did not ask the workspace to exit")
+	if !answerQuitAfterSettle(t, w) || !w.commandExitRequested() {
+		t.Fatal("q then Enter did not exit")
 	}
 }
 
