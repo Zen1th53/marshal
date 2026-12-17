@@ -137,11 +137,17 @@ func TestComposerHintsDescribeEnter(t *testing.T) {
 func TestMarshalActionsRejectExtraArguments(t *testing.T) {
 	ws := NewWorkspace(nil, "proj", "sess-1")
 	h := &CommandHandler{ws: ws}
-	for _, sub := range []string{"help", "status", "approve", "close", "stop", "resume"} {
+	for _, sub := range []string{"help", "status", "approve", "close", "resume", "pause"} {
 		got, err := h.handleMarshal(context.Background(), []string{sub, "unexpected"})
 		if err == nil || err.Error() != "usage: /marshal "+sub {
 			t.Errorf("marshal %s unexpected = %q, %v", sub, got, err)
 		}
+	}
+	// One word after stop names a task or a chat order (CHANGELOG:
+	// "`/marshal stop order-5` works again ... Anything else gets one line
+	// that names both forms"); two words get that line.
+	if got, err := h.handleMarshal(context.Background(), []string{"stop", "unexpected", "words"}); err == nil || err.Error() != stopUsage {
+		t.Errorf("marshal stop unexpected words = %q, %v", got, err)
 	}
 	if ws.marshal != nil {
 		t.Fatal("malformed action touched Marshal session")

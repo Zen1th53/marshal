@@ -178,6 +178,28 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 			if chatSeen {
 				assertDetails(chatOutcome())
 			}
+			if tc.status == "refused" {
+				// A chat-ordered build refused a tool has exactly one line in
+				// the Board's Activity, as an owner-ordered one does.
+				activityLines := func() []string {
+					var lines []string
+					for _, e := range flowActivity(w.flowInputs()) {
+						if strings.Contains(e.Text, chat.TaskID+" build failed: ") {
+							lines = append(lines, e.Text)
+						}
+					}
+					return lines
+				}
+				var lines []string
+				for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+					if lines = activityLines(); len(lines) > 0 || time.Now().After(deadline) {
+						break
+					}
+				}
+				if len(lines) != 1 || !strings.Contains(lines[0], tc.outcome) {
+					t.Errorf("Activity build-failed lines for the chat build = %q, want one with %q", lines, tc.outcome)
+				}
+			}
 
 			create("RUN-web-build")
 			action := runTestAction(t, w, mustRunCapability(t, w, "manual/build"), "web-build-"+tc.name, webboard.SettingPayload{})
