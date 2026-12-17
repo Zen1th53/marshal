@@ -1561,7 +1561,7 @@ func (s *MarshalService) manualReviewReplyReasons(ctx context.Context, runID, ta
 	}
 	reasons := manualAdviceReasons(review)
 	if review.Verdict == marshal.VerdictAccept {
-		for _, note := range acceptedReviewNotes(review) {
+		for _, note := range acceptedReviewNotesBesideDrift(review) {
 			reasons = append(reasons, "Review note · "+note)
 		}
 	}
