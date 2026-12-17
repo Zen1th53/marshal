@@ -30,6 +30,7 @@ func TestFailoverRebindsLane(t *testing.T) {
 	fixture, _ := marshalFixture(t, 1)
 	runtime := requiredProcess05TestRuntime(t, fixture)
 	ctx = requiredTestOwnerContext(t, runtime, ctx)
+	keepRuntimeStateOutOfDeliveryCheck(t, runtime.ProjectRoot())
 	projectRecord, err := runtime.Store().Project(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -45,12 +46,12 @@ func TestFailoverRebindsLane(t *testing.T) {
 	request.Mode = plan.ModeUltra
 	request.SessionID = goal.SessionID
 	request.ProjectID = projectid.ID(requiredProcess05TestProjectID(runtime, projectRecord.ID))
-	const fixtureVersion = "owned-host-adapter-fixture"
+	const fixtureVersion = "1.0.0"
 	request.HarnessCandidates[0].Profile.Harness = "codex"
 	request.HarnessCandidates[0].Profile.InstalledVersion = fixtureVersion
 	request.HarnessCandidates[0].InstalledVersion = fixtureVersion
 	request.HarnessCandidates[0].Profile.ExpiresAt = time.Now().UTC().Add(time.Hour)
-	fallbackProfile := model.HarnessProfile{Harness: "antigravity", InstalledVersion: fixtureVersion, SupportedModels: []string{"test-agy-model"}, DefaultModel: "test-agy-model", ProbeEvidenceID: "owned-AGY-fallback-probe", ProbedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour)}
+	fallbackProfile := model.HarnessProfile{Harness: "antigravity", InstalledVersion: fixtureVersion, SupportedModels: []string{"gemini-4-neon-high"}, DefaultModel: "gemini-4-neon-high", ProbeEvidenceID: "owned-AGY-fallback-probe", ProbedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour)}
 	request.HarnessCandidates = append(request.HarnessCandidates, plan.HarnessCandidate{Profile: fallbackProfile, InstalledVersion: fixtureVersion, Provider: "agy", Capacity: goalintake.UnknownCapacity("agy", true)})
 	for _, candidate := range request.HarnessCandidates {
 		if err := runtime.Store().SaveHarnessProfile(ctx, candidate.Profile); err != nil {
@@ -62,7 +63,7 @@ func TestFailoverRebindsLane(t *testing.T) {
 		t.Fatal(err)
 	}
 	producer, ok := approved.Assignments.For(plan.RoleDeveloper)
-	if !ok || producer.Fallback == nil || marshalHarnessName(normalizeProvider(producer.Fallback.Harness)) != "antigravity" || producer.Fallback.Model != "test-agy-model" {
+	if !ok || producer.Fallback == nil || marshalHarnessName(normalizeProvider(producer.Fallback.Harness)) != "antigravity" || producer.Fallback.Model != "gemini-4-neon-high" {
 		t.Fatal("fixture lacks actual builder-selected producer fallback")
 	}
 	approved.Checks = map[string][]string{"fix": {"grep -q fixed README.md"}}
@@ -99,7 +100,7 @@ func TestFailoverRebindsLane(t *testing.T) {
 	})
 	requiredRegisterProcess05TestHarness(t, runtime, "agy", func(_ context.Context, task execution.TaskExecution, _ execution.ConstraintPackage, path string) (execution.TaskResult, error) {
 		retryCalls.Add(1)
-		if task.AssignedModel != "test-agy-model" {
+		if task.AssignedModel != "gemini-4-neon-high" {
 			return execution.TaskResult{}, errors.New("replacement omitted exact approved fallback selector")
 		}
 		if task.TaskID != originalID || task.CanonicalTaskID != originalCanonical || path == originalPath {
@@ -125,19 +126,9 @@ func TestFailoverRebindsLane(t *testing.T) {
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
 	s.GovernedCheck = fixtureCheckRunner
 	s.InstalledVersion = func(context.Context, string) string { return fixtureVersion }
+	strongFixtureProviders(t, runtime, s, "codex", "agy")
 	s.GovernedDrivers = map[string]driver.Driver{}
 	for _, name := range []string{"codex", "agy"} {
-		if err = s.Store.SaveHarnessProfile(ctx, func() model.HarnessProfile {
-			for _, candidate := range request.HarnessCandidates {
-				if marshalHarnessName(candidate.Profile.Harness) == marshalHarnessName(name) {
-					return candidate.Profile
-				}
-			}
-			t.Fatal("missing owned profile")
-			return model.HarnessProfile{}
-		}()); err != nil {
-			t.Fatal(err)
-		}
 		s.GovernedDrivers[name] = driver.Governed{Provider: name, Run: runtime.marshalGovernedRun(s)}
 	}
 	s.CrossReview = func(_ context.Context, task marshal.Task, h marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
@@ -212,7 +203,7 @@ func TestFailoverRebindsLane(t *testing.T) {
 			replacementModel = run.Tasks["fix"].AssignedModel
 		}
 	}
-	if replacementApproval == "" || replacementApproval == approvalID || replacementModel != "test-agy-model" {
+	if replacementApproval == "" || replacementApproval == approvalID || replacementModel != "gemini-4-neon-high" {
 		t.Fatal("replacement inherited original approval or guessed model")
 	}
 	oldReceipt, err := service.Engine().ApprovalManager().GetApproval(approvalID)
@@ -225,7 +216,7 @@ func TestFailoverRebindsLane(t *testing.T) {
 	if _, err = s.Resume(ctx, "p05-failover"); err != nil {
 		t.Fatal(err)
 	}
-	finished, err := s.Execute(ctx, "p05-failover", func(marshal.Task, BriefContext) string { return "fix the approved typo" }, nil)
+	finished, err := s.Execute(ctx, "p05-failover", func(marshal.Task, BriefContext) string { return "fix the approved typo" }, ownerAnswersDeliverCard(t, runtime, "p05-failover", nil))
 	afterReceipt, readErr := service.Engine().ApprovalManager().GetApproval(approvalID)
 	if readErr != nil || !reflect.DeepEqual(oldReceipt, afterReceipt) {
 		t.Fatal("original receipt rewritten", readErr)

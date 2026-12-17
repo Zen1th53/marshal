@@ -58,3 +58,20 @@ func TestRedactJSONKeepsValidJSON(t *testing.T) {
 		t.Fatal("clean JSON changed")
 	}
 }
+
+func TestRedactKeepsProviderError(t *testing.T) {
+	fw := &Firewall{}
+	const input = "401 unauthorized: sign in to check your quota (token: sk-exampletestcredential1234567890)"
+	const want = "401 unauthorized: sign in to check your quota (token: [REDACTED secret])"
+	if got, r := fw.Redact(input); got != want || !r.Applied() {
+		t.Fatalf("redaction = %q, %v", got, r.Kinds)
+	}
+	if got, r := fw.Redact(want); got != want || r.Applied() {
+		t.Fatalf("already masked = %q, %v", got, r.Kinds)
+	}
+	for _, input := range []string{want + " token: abc", "token: [REDACTEDfake]", "token: [REDACTED secret]suffix", `password="[REDACTED secret] extra"`} {
+		if fw.ScanText(input) == nil {
+			t.Fatalf("missed a secret in %q", input)
+		}
+	}
+}

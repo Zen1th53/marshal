@@ -30,6 +30,7 @@ func openCodeFailure(events []map[string]any) *opencodecli.StreamError {
 }
 
 func (r *Runtime) workerProviderError(ctx context.Context, err error) error {
+	err = maskProviderError(err)
 	var process *adapter.ProcessError
 	if !errors.As(err, &process) || len(process.Stderr) == 0 {
 		return err
@@ -53,6 +54,9 @@ func workerFailureMessage(summary string, stderr, stdout []byte) string {
 	} else if limit := providerLimitReason(stderr, stdout); limit != "" && !lineNamesLimit(strings.ToLower(summary)) {
 		summary += "; provider limit: " + limit
 	}
+	// Mask before shortening so a cut cannot leave a token fragment.
+	summary = redactWorkerDiagnostic(summary)
+	stderr = []byte(redactWorkerDiagnostic(string(stderr)))
 	// A long stderr is shortened in its middle, where a provider's ERROR
 	// lines usually are. Name them before the shortened stream, so the
 	// failure is classified and shown by them instead of as a crash.
@@ -63,7 +67,7 @@ func workerFailureMessage(summary string, stderr, stdout []byte) string {
 	}
 	stream, detail := "stderr", string(stderr)
 	if strings.TrimSpace(detail) == "" {
-		stream, detail = "stdout", providerLimitText(string(stdout))
+		stream, detail = "stdout", redactWorkerDiagnostic(providerLimitText(string(stdout)))
 	}
 	if detail := adapter.DiagnosticSummary(detail, 800); detail != "" {
 		return summary + "; " + stream + ": " + detail

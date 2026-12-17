@@ -21,6 +21,7 @@ import (
 )
 
 func (s *MarshalService) pauseVerificationFailure(ctx context.Context, runID string, cause error) error {
+	cause = maskProviderError(cause)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	run, rev, err := s.load(ctx, runID)
@@ -310,9 +311,10 @@ func boundedRedacted(s string, limit int) string {
 // saved pause the person resumes from, with the task's attempt kept. The
 // person's own stop, an interruption or shutdown, a conflicting writer and a
 // run that already waits for the person (a safety pause among them) are left
-// as they are. The cause is returned unchanged; a failed save is joined to
-// it so the failure stays visible, and the next resume reconciles the run.
+// as they are. Unwrap preserves the cause. A failed save is joined to it
+// so the failure stays visible, and the next resume reconciles the run.
 func (s *MarshalService) pauseStageFailure(ctx context.Context, runID, stage string, cause error) error {
+	cause = maskProviderError(cause)
 	if cause == nil || ctx.Err() != nil || errors.Is(cause, context.Canceled) || errors.Is(cause, model.ErrConflict) || presentedStop(cause) {
 		return cause
 	}
@@ -543,7 +545,7 @@ func (s *MarshalService) noteResumeFailure(ctx context.Context, runID string, ca
 	if err != nil {
 		return
 	}
-	n := RunNotice{RunID: runID, State: RunNoticeResumeFailed, Code: "resume_failed", Summary: boundedRedacted("Resume did not go through: "+cause.Error(), 500), Next: "Resolve the reported cause, then choose Ctrl+K Continue or use the Web Continue button."}
+	n := RunNotice{RunID: runID, State: RunNoticeResumeFailed, Code: "resume_failed", Summary: boundedRedacted("Resume did not go through: "+redactWorkerDiagnostic(cause.Error()), 500), Next: "Resolve the reported cause, then choose Ctrl+K Continue or use the Web Continue button."}
 	anchor := string(run.State)
 	if run.Pause != nil {
 		n.TaskID, n.Code = run.Pause.TaskID, run.Pause.Code

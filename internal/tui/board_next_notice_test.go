@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 const runClosedNoticeWant = "[Marshal] The run closed: 3 of 4 tasks verified and merged to main. Tell the person briefly what was delivered and ask what is next; start nothing until they answer."
@@ -136,20 +135,25 @@ func TestRunClosedNoticeNativeChatIsRuntimeNote(t *testing.T) {
 	if sent != runClosedNoticeWant {
 		t.Fatalf("sent %q", sent)
 	}
+	// docs/board-and-keys.md: notices Marshal writes to the Marshal are
+	// not chat messages; each is one Activity line ("Told the Marshal: …")
+	// while the Marshal still receives the full text (sent above).
 	w.chat.mu.Lock()
 	entries := w.chat.view.Entries()
 	w.chat.mu.Unlock()
-	var found bool
 	for _, e := range entries {
-		if e.Text == runClosedNoticeWant {
+		if strings.Contains(e.Text, "The run closed:") {
+			t.Fatalf("the notice shows in the chat as %q: %q", e.Role, e.Text)
+		}
+	}
+	var found bool
+	for _, n := range w.noteList() {
+		if strings.HasPrefix(n.Text, "Told the Marshal: The run closed: 3 of 4 tasks verified and merged to main.") {
 			found = true
-			if e.Role != chat.Note {
-				t.Fatalf("the notice shows as %q, not a runtime note", e.Role)
-			}
 		}
 	}
 	if !found {
-		t.Fatal("the notice is not in the chat")
+		t.Fatalf("the notice is not one Activity line: %+v", w.noteList())
 	}
 }
 

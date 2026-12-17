@@ -59,6 +59,7 @@ func claudeMarshalProject(t *testing.T, fresh bool) (*store.Store, *Workspace) {
 	t.Helper()
 	st, w := settingsWorkspace(t)
 	fakeClaudeCLI(t)
+	checkRoleFixture(t, w, "claude", "0.159.2")
 	w.marshalSession().provider = "claude"
 	if !fresh {
 		chooseWorkModeForTest(t, w)
@@ -108,6 +109,7 @@ func marshalChatLaunchForTest(t *testing.T) (*Workspace, string) {
 	t.Helper()
 	w := recoveryChatWorkspace(t)
 	fakeClaudeCLI(t)
+	checkRoleFixture(t, w, "claude", "0.159.2")
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	w.marshalSession().provider = "claude"
 	chooseWorkModeForTest(t, w)
@@ -163,7 +165,7 @@ func TestMarshalChatLaunchOwnModelBeforeModelSelect(t *testing.T) {
 		}
 		// What the Board reports is what was started.
 		list, err := w.marshalSettings(ctx, nil)
-		if err != nil || !strings.Contains(list, "marshal-model opus · project · owner choice for Claude Code") {
+		if err != nil || !strings.Contains(list, "marshal model and effort model opus · effort high · project · owner choice for Claude Code") {
 			t.Fatalf("settings do not report the started model: %v\n%s", err, list)
 		}
 	})
@@ -331,7 +333,8 @@ func TestMarshalOwnModelReadErrorIsNotADefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"marshal-model " + marshalOwnUnreadText, "marshal-effort " + marshalOwnUnreadText} {
+	// Since v0.9.3 the model and its effort are one row.
+	for _, want := range []string{"marshal model and effort model " + marshalOwnUnreadText + " · effort " + marshalOwnUnreadText} {
 		if !strings.Contains(list, want) {
 			t.Fatalf("settings list lacks %q:\n%s", want, list)
 		}
@@ -413,7 +416,7 @@ func TestMarshalOwnModelCheckedAgainstInstalledCLI(t *testing.T) {
 	// Codex lists efforts per model, and that is enforced without the note.
 	seedMarshalOffer(t)
 	w.marshalSession().provider = "codex"
-	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-b"}); err != nil {
+	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-6.2-astra"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = w.marshalSettings(ctx, []string{"marshal-effort", "high"}); err == nil || !strings.Contains(err.Error(), "allowed: minimal, low") {
@@ -537,11 +540,10 @@ func webSetOwn(t *testing.T, w *Workspace, requestID, key, value string, before 
 func TestWebBoardEditsAndShowsMarshalOwnModel(t *testing.T) {
 	st, w := claudeMarshalProject(t, false)
 	ctx := t.Context()
-	if r := webSetOwn(t, w, "00112233445566778899aabbccddee01", "marshal-model", "opus", nil); r.Status != "done" || !strings.Contains(r.Text, "model opus") {
-		t.Fatalf("web marshal-model = %+v", r)
-	}
-	if r := webSetOwn(t, w, "00112233445566778899aabbccddee02", "marshal-effort", "HIGH", nil); r.Status != "done" || !strings.Contains(r.Text, "effort high") {
-		t.Fatalf("web marshal-effort = %+v", r)
+	// Since v0.9.3 the model and its effort are one choice: the Web sets
+	// both together through the marshal-choice key.
+	if r := webSetOwn(t, w, "00112233445566778899aabbccddee01", settingscatalog.MarshalChoiceKey, "opus HIGH", nil); r.Status != "done" || !strings.Contains(r.Text, "model opus") || !strings.Contains(r.Text, "effort high") {
+		t.Fatalf("web marshal-choice = %+v", r)
 	}
 	if got := marshalOwnStored(t, st, w); got.MarshalModel != "opus" || got.MarshalEffort != "high" || got.MarshalModelProvider != "claude" {
 		t.Fatalf("the Web Board stored %q %q for %q", got.MarshalModel, got.MarshalEffort, got.MarshalModelProvider)
@@ -554,12 +556,12 @@ func TestWebBoardEditsAndShowsMarshalOwnModel(t *testing.T) {
 		t.Fatal("a saved choice does not refresh the Board's settings rows")
 	}
 	// A model the CLI does not list is refused with the list; nothing moves.
-	r := webSetOwn(t, w, "00112233445566778899aabbccddee03", "marshal-model", "claude-does-not-exist-9", nil)
+	r := webSetOwn(t, w, "00112233445566778899aabbccddee03", settingscatalog.MarshalChoiceKey, "claude-does-not-exist-9 high", nil)
 	if r.Status != "refused" || !strings.Contains(r.Text, "does not offer model") || !strings.Contains(r.Text, "allowed: fable, opus, sonnet") {
 		t.Fatalf("web unknown model = %+v", r)
 	}
 	// A change made elsewhere after the page read the settings refuses.
-	r = webSetOwn(t, w, "00112233445566778899aabbccddee04", "marshal-model", "sonnet", func() {
+	r = webSetOwn(t, w, "00112233445566778899aabbccddee04", settingscatalog.MarshalChoiceKey, "sonnet high", func() {
 		if _, err := w.marshalSettings(ctx, []string{"marshal-effort", "low"}); err != nil {
 			t.Fatal(err)
 		}
@@ -575,8 +577,8 @@ func TestWebBoardEditsAndShowsMarshalOwnModel(t *testing.T) {
 	if row.Value != "opus" || row.Effective != "opus" || row.Source != "owner choice for Claude Code" || row.LockedReason != "" {
 		t.Fatalf("web row for Claude Code = %+v", row)
 	}
-	// Empty on the page is the default.
-	if r = webSetOwn(t, w, "00112233445566778899aabbccddee05", "marshal-effort", "", nil); r.Status != "done" {
+	// default on the page returns that half to the provider's own.
+	if r = webSetOwn(t, w, "00112233445566778899aabbccddee05", settingscatalog.MarshalChoiceKey, "opus default", nil); r.Status != "done" {
 		t.Fatalf("web effort default = %+v", r)
 	}
 	if got := marshalOwnStored(t, st, w); got.MarshalModel != "opus" || got.MarshalEffort != "" {
@@ -600,7 +602,7 @@ func TestWebBoardEditsAndShowsMarshalOwnModel(t *testing.T) {
 		t.Fatalf("web row for OpenCode = %+v", row)
 	}
 	for _, c := range w.webSettingsStateContext(ctx).Capabilities {
-		if c.Op == "settings/set" && marshalOwnKey(c.Target.ID) {
+		if c.Op == "settings/set" && (marshalOwnKey(c.Target.ID) || c.Target.ID == settingscatalog.MarshalChoiceKey) {
 			t.Fatalf("the Web Board offers %s for OpenCode", c.Target.ID)
 		}
 	}
@@ -650,7 +652,7 @@ func TestMarshalOwnModelDiscoveryFailureShowsNoPath(t *testing.T) {
 	w.handleMarshalPickerKey(ctx, KeyEvent{Type: KeyEnter})
 	clean("the picker's answer", w.GetUIState().LastOutput)
 	// The Web Board.
-	r := webSetOwn(t, w, "00112233445566778899aabbccddee06", "marshal-model", "opus", nil)
+	r := webSetOwn(t, w, "00112233445566778899aabbccddee06", settingscatalog.MarshalChoiceKey, "opus high", nil)
 	if r.Status != "refused" || !strings.Contains(r.Text, "Not saved: Claude Code") {
 		t.Fatalf("web save with a CLI that does not start = %+v", r)
 	}
@@ -663,7 +665,7 @@ func TestMarshalOwnModelDiscoveryFailureShowsNoPath(t *testing.T) {
 func TestWebMarshalOwnSettingRefusesProviderChangedBeforeApply(t *testing.T) {
 	st, w := claudeMarshalProject(t, false)
 	before := marshalOwnStored(t, st, w)
-	result := webSetOwn(t, w, "00112233445566778899aabbccddee41", "marshal-effort", "high", func() {
+	result := webSetOwn(t, w, "00112233445566778899aabbccddee41", settingscatalog.MarshalChoiceKey, "default high", func() {
 		m := w.marshalSession()
 		m.mu.Lock()
 		m.provider = "codex"

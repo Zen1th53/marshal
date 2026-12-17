@@ -130,14 +130,12 @@ func TestBoardAOpensProjectArchitectureBetweenGoals(t *testing.T) {
 		return &app.ArchitectureReviewSession{URL: "http://127.0.0.1/architecture", Done: make(chan struct{})}, nil
 	}
 	m.architectureBrowser = func(_ context.Context, url string) error { opened <- url; return nil }
-	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'a'}) {
-		t.Fatal("the Board did not take a between goals")
-	}
+	w.runBoardAction(t.Context(), "architecture.browse")
 	select {
 	case link := <-opened:
 		assertArchitectureBoardTarget(t, link, "")
 	case <-time.After(3 * time.Second):
-		t.Fatal("a did not open the architecture")
+		t.Fatal("Architecture action did not open the architecture")
 	}
 	w.Close()
 }

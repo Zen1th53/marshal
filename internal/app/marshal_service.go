@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
@@ -51,6 +52,7 @@ type MarshalDraft struct {
 }
 
 type MarshalService struct {
+	ownerDeliveries       *sync.Map
 	runtime               *Runtime
 	requireOwner          func() error
 	ReservedMergeRequest  func(context.Context, string, string, int64, string, []string)
@@ -552,7 +554,7 @@ func (s *MarshalService) startPlanning(ctx context.Context, runID, goal string, 
 	seen := make(map[planCheckRun]string)
 	d, err := s.Model.Draft(ctx, goal)
 	if err != nil {
-		return marshal.Run{}, err
+		return marshal.Run{}, maskProviderError(err)
 	}
 	if err := validateDraft(d); err != nil {
 		return marshal.Run{}, err
@@ -563,7 +565,7 @@ func (s *MarshalService) startPlanning(ctx context.Context, runID, goal string, 
 		}
 		d, err = s.Model.Draft(ctx, goal+"\nCorrect the draft checks using these base-run diagnostics: "+err.Error())
 		if err != nil {
-			return marshal.Run{}, err
+			return marshal.Run{}, maskProviderError(err)
 		}
 	}
 	d.planChecks = seen

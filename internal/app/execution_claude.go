@@ -161,7 +161,7 @@ func (r *Runtime) executeProcess05Claude(ctx context.Context, task execution.Tas
 	}
 	if runErr != nil {
 		failure := workerFailureMessage(runErr.Error(), stderr, stdout)
-		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failure}, fmt.Errorf("%w: %s", runErr, failure)
+		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failure}, fmt.Errorf("%w: %s", maskProviderError(runErr), failure)
 	}
 	digest := sha256.Sum256(append(append([]byte(nil), stdout...), stderr...))
 	evidenceID, err := model.NewID("EVID-P05-CLAUDE-")

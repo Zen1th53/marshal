@@ -144,12 +144,12 @@ case "$1" in
     exit 0
     ;;
   list-panes)
-    printf '%%%%0\t@0\t%%s\t100\t0\t0\t\n' "$control"
+    printf '%%%%0\t@0\t%%s\t100\t0\t0\t0\n' "$control"
     if [ -f "$winFile" ]; then
       idx=1
       while read -r w; do
         if [ -n "$w" ]; then
-          printf '%%%%%%s\t@%%s\t%%s\t%%s\t0\t0\t\n' "$idx" "$idx" "$w" "$((100 + idx))"
+          printf '%%%%%%s\t@%%s\t%%s\t%%s\t0\t0\t0\n' "$idx" "$idx" "$w" "$((100 + idx))"
         fi
         idx=$((idx + 1))
       done < "$winFile"
@@ -699,9 +699,9 @@ case "$1" in
     exit 0
     ;;
   list-panes)
-    printf '%%%%0\t@0\tmarshal\t100\t0\t0\n'
-    printf '%%%%1\t@1\t%s\t101\t0\t0\n'
-    printf '%%%%2\t@2\t%s\t102\t0\t0\n'
+    printf '%%%%0\t@0\tmarshal\t100\t0\t0\t0\n'
+    printf '%%%%1\t@1\t%s\t101\t0\t0\t0\n'
+    printf '%%%%2\t@2\t%s\t102\t0\t0\t0\n'
     exit 0
     ;;
   list-windows)
@@ -1098,6 +1098,7 @@ func TestTmuxStartupReattachAndAutomaticChatPreserveControlCentre(t *testing.T) 
 	t.Setenv("TMUX_PANE", "%0")
 	ws := NewWorkspace(nil, "project", "session")
 	ws.workDir = t.TempDir()
+	stubRoleModels(t, ws, "codex")
 	cleanupTmuxWorkspace(t, ws)
 	selectedFile := filepath.Join(filepath.Dir(logFile), "tmux_windows.log.selected")
 	assertSelected := func(want string) {
@@ -1107,10 +1108,14 @@ func TestTmuxStartupReattachAndAutomaticChatPreserveControlCentre(t *testing.T) 
 			t.Fatalf("selected window = %q (%v), want %q", data, err, want)
 		}
 	}
-	fixtureTmuxNamespace(t, ws.workDir)
+	// stubRoleModels gives the workspace a runtime of its own project
+	// (ce86789f), so providerRoot is no longer workDir; the fake tmux session
+	// is the one InitTmux(ws.workDir) started in. Naming the namespace again
+	// would also move the fake's session.
+	session := fixtureTmuxNamespace(t, ws.workDir)
 	readyLaunch(ws)
 	ws.InitTmux(ws.workDir)
-	assertSelected(fixtureTmuxNamespace(t, ws.providerRoot()) + ":@0")
+	assertSelected(session + ":@0")
 	ws.tmuxMu.Lock()
 	chat := copyAgentLocked(ws.tmuxActiveWins["marshal-chat"])
 	ws.tmuxMu.Unlock()
@@ -1124,15 +1129,15 @@ func TestTmuxStartupReattachAndAutomaticChatPreserveControlCentre(t *testing.T) 
 	}
 	fixtureTmuxNamespace(t, ws.workDir)
 	ws.InitTmux(ws.workDir)
-	assertSelected(fixtureTmuxNamespace(t, ws.providerRoot()) + ":@0")
+	assertSelected(session + ":@0")
 	background := context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)
 	// Runtime setup shares the operator launch pipeline, including adoption.
 	if _, err := ws.runNativeAgentInTmux(background, nativeLaunchOperator, "codex", "Codex", ws.workDir, "echo", nil, nil, nil, nil, nil, nil, nil, nil, true); err != nil {
 		t.Fatal(err)
 	}
-	assertSelected(fixtureTmuxNamespace(t, ws.providerRoot()) + ":@0")
+	assertSelected(session + ":@0")
 	ws.restartMarshalChat(ctx, ws.tmuxActiveWins["marshal-chat"], ws.workDir)
-	assertSelected(fixtureTmuxNamespace(t, ws.providerRoot()) + ":@0")
+	assertSelected(session + ":@0")
 	// Explicit /view chat still selects the protected conversation.
 	if _, err := ws.handleViewCommand(ctx, []string{"show", "chat"}); err != nil {
 		t.Fatal(err)
@@ -1185,6 +1190,7 @@ func TestRuntimeTmuxStartupKeepsControlCentreSelected(t *testing.T) {
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	_, ws, _ := acceptanceWorkspace(t)
+	stubRoleModels(t, ws, "codex")
 	cleanupTmuxWorkspace(t, ws)
 	fixtureTmuxNamespace(t, ws.runtime.ProjectRoot())
 	// The work mode is chosen; a new project holds the chat's first start

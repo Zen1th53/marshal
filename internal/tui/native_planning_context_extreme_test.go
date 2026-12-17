@@ -62,10 +62,7 @@ func nativePlanningFixture(t *testing.T, body ...string) (*Workspace, *proposalM
 
 func nativePlanningVerifiedCodex(t *testing.T, w *Workspace) {
 	t.Helper()
-	profile := model.HarnessProfile{Harness: "codex", InstalledVersion: "codex-cli 0.159.2", SupportedModels: []string{"gpt-test"}, DefaultModel: "gpt-test", ProbeEvidenceID: "EV-native-planning-codex", ProbedAt: time.Now().UTC()}
-	if err := w.store.SaveHarnessProfile(t.Context(), profile); err != nil {
-		t.Fatal(err)
-	}
+	checkRoleFixture(t, w, "codex", "codex-cli 0.159.2")
 }
 
 func TestNativePlanningRetryWakesAcceptedGoalWithCurrentContext(t *testing.T) {
@@ -155,7 +152,7 @@ func TestNativePlanningLaunchPacketCannotReplaceFreshMCPRead(t *testing.T) {
 	w.tmuxMu.Unlock()
 	w.activateProposalMCP(a)
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.159.2'\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -185,7 +182,7 @@ func TestNativePlanningLaunchPacketCannotReplaceFreshMCPRead(t *testing.T) {
 	if err != nil || !storedPlan.Goal.Matches(goal) {
 		t.Fatalf("canonical draft missing current Goal: plan=%+v err=%v", storedPlan, err)
 	}
-	if storedPlan.State != plan.StateReady || storedPlan.RequiredProjectContract == nil || len(storedPlan.Routes) != 1 || storedPlan.Routes["future-task"].Provider != "codex" || storedPlan.Routes["future-task"].Model != "gpt-test" || !storedPlan.Assignments.Complete() || len(storedPlan.Team.Members) == 0 || !storedPlan.Verification.Complete() || len(storedPlan.Checks["future-task"]) != 1 {
+	if storedPlan.State != plan.StateReady || storedPlan.RequiredProjectContract == nil || len(storedPlan.Routes) != 1 || storedPlan.Routes["future-task"].Provider != "codex" || storedPlan.Routes["future-task"].Model != "gpt-6.2-sol" || !storedPlan.Assignments.Complete() || len(storedPlan.Team.Members) == 0 || !storedPlan.Verification.Complete() || len(storedPlan.Checks["future-task"]) != 1 {
 		t.Fatalf("chat draft did not become an executable canonical Process 04 plan: %+v", storedPlan)
 	}
 	m := w.marshalSession()
@@ -201,7 +198,7 @@ func TestNativePlanningLaunchPacketCannotReplaceFreshMCPRead(t *testing.T) {
 			reviewed = request
 		}
 	}
-	if reviewed.ApprovalBinding == "" || !strings.Contains(reviewed.Detail, storedPlan.ID) || !strings.Contains(reviewed.Detail, goal.ID) || !strings.Contains(reviewed.Detail, "gpt-test") || !strings.Contains(reviewed.Detail, "true") {
+	if reviewed.ApprovalBinding == "" || !strings.Contains(reviewed.Detail, storedPlan.ID) || !strings.Contains(reviewed.Detail, goal.ID) || !strings.Contains(reviewed.Detail, "gpt-6.2-sol") || !strings.Contains(reviewed.Detail, "true") {
 		t.Fatalf("canonical approval popup omitted reviewed route, check, or binding: %+v", reviewed)
 	}
 	var snapshot app.PlanApprovalSnapshot
@@ -216,7 +213,7 @@ func TestNativePlanningLaunchPacketCannotReplaceFreshMCPRead(t *testing.T) {
 func TestNativePlanningDraftWithoutVerifiedWorkerCannotOfferApproval(t *testing.T) {
 	w, _, cfg, _, _ := nativePlanningFixture(t)
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.159.2'\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -240,7 +237,7 @@ func TestNativePlanningDraftWithoutVerifiedWorkerCannotOfferApproval(t *testing.
 func TestNativePlanningChatPopupApprovesExactCanonicalPlan(t *testing.T) {
 	w, _, cfg, _, goal := nativePlanningFixture(t)
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.159.2'\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -278,7 +275,7 @@ func TestNativePlanningChatPopupApprovesExactCanonicalPlan(t *testing.T) {
 			request = candidate
 		}
 	}
-	if request.ApprovalBinding == "" || !strings.Contains(request.Detail, goal.ID) || !strings.Contains(request.Detail, "gpt-test") || !strings.Contains(request.Detail, "true") {
+	if request.ApprovalBinding == "" || !strings.Contains(request.Detail, goal.ID) || !strings.Contains(request.Detail, "gpt-6.2-sol") || !strings.Contains(request.Detail, "true") {
 		t.Fatalf("canonical popup omitted exact review material: %+v", request)
 	}
 	var snapshot app.PlanApprovalSnapshot
@@ -311,7 +308,7 @@ func TestNativePlanningChatPopupApprovesExactCanonicalPlan(t *testing.T) {
 func TestMarshalSelfApprovedPlanIsToldToTheOwner(t *testing.T) {
 	w, _, cfg, _, _ := nativePlanningFixture(t)
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.159.2'\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -405,7 +402,7 @@ func TestNativePlanningActualDraftWriteUsesCanonicalGoalAndRefusesMissingRead(t 
 		t.Run(scenario, func(t *testing.T) {
 			w, _, cfg, record, goal := nativePlanningFixture(t)
 			bin := t.TempDir()
-			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.159.2'\n"), 0700); err != nil {
+			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -612,7 +609,7 @@ func TestNativePlanningAbortClearsExactReadBeforeActualDraftWrite(t *testing.T) 
 func TestNativePlanningDraftWithoutReadNamesTheMissingRead(t *testing.T) {
 	w, _, _, _, _ := nativePlanningFixture(t)
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.159.2'\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

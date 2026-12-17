@@ -56,6 +56,9 @@ func (s *MarshalService) orderDeliveryBranch(ctx context.Context, run marshal.Ru
 	return project.DefaultBranch
 }
 
+// manualDeliveredSomewhere is manualDeliveredWhere when no branch is known.
+const manualDeliveredSomewhere = "The work is delivered"
+
 // manualDeliveredWhere says where a delivered Manual run's work is: on the
 // owner's branch by name, and, when his checkout is somewhere else now, that
 // the checkout does not have it. It never says "your branch" for a branch
@@ -63,12 +66,12 @@ func (s *MarshalService) orderDeliveryBranch(ctx context.Context, run marshal.Ru
 func (s *MarshalService) manualDeliveredWhere(ctx context.Context, run marshal.Run) string {
 	project, err := s.Store.Project(ctx)
 	if err != nil {
-		return "The work is delivered"
+		return manualDeliveredSomewhere
 	}
 	branch := deliveryBranch(run, project)
 	switch now := s.checkedOutBranch(ctx); {
 	case branch == "":
-		return "The work is delivered"
+		return manualDeliveredSomewhere
 	case now == branch:
 		return fmt.Sprintf("The work is on your branch %s", branch)
 	case now == "":

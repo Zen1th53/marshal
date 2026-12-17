@@ -47,17 +47,8 @@ type ApprovalNoticeView struct {
 // RedactApprovalText strips sensitive tokens/credentials and collapses control
 // characters so approval commands and notices are safe for logs, mail and MCP.
 func RedactApprovalText(s string) string {
-	s = redaction.RedactAll(s)
-	s = strings.Map(func(r rune) rune {
-		if r == '\r' || r == '\n' || r == '\t' {
-			return ' '
-		}
-		if r < 0x20 || r == 0x7f {
-			return -1
-		}
-		return r
-	}, s)
-	return strings.TrimSpace(strings.Join(strings.Fields(s), " "))
+	s = redaction.RedactAll(redaction.StripDiagnosticControls(strings.ReplaceAll(s, "\r", " ")))
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // ApprovalDestinationInfo returns the authoritative actor who can answer, the

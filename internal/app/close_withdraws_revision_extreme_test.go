@@ -21,15 +21,16 @@ func executeUntilAccept(t *testing.T, s *MarshalService, id string) (<-chan erro
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	result := make(chan error, 1)
 	waiting := make(chan struct{}, 1)
-	go func() {
-		run, err := s.Execute(ctx, id, MarshalTaskBrief, func(run marshal.Run) {
-			if strings.HasPrefix(run.ArchitectureProgress, "Review and Accept revision ") {
-				select {
-				case waiting <- struct{}{}:
-				default:
-				}
+	observe := ownerAnswersDeliverCard(t, s.runtime, id, func(run marshal.Run) {
+		if strings.HasPrefix(run.ArchitectureProgress, "Review and Accept revision ") {
+			select {
+			case waiting <- struct{}{}:
+			default:
 			}
-		})
+		}
+	})
+	go func() {
+		run, err := s.Execute(ctx, id, MarshalTaskBrief, observe)
 		if err == nil && run.State != marshal.Closed {
 			err = errors.New("run state " + string(run.State))
 		}

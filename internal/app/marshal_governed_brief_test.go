@@ -8,12 +8,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
@@ -163,10 +161,8 @@ func TestMarshalProcess05DeliversApprovedPlanNote(t *testing.T) {
 	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier")
 	s.IndependentVerify = fixture.IndependentVerify
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-	if err := s.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: "process05-probe", ProbedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, s.runtime, s, worker)
 	s.GovernedDrivers[worker] = driver.Governed{Provider: worker, Run: runtime.marshalProcess05Run(s)}
 	s.ModelProvider = requiredProcess05TestModelProvider("test-harness")
 	if _, err := s.BindApprovedPlan(ctx, "run"); err != nil {
@@ -199,7 +195,8 @@ func TestMarshalProcess05DeliversApprovedPlanNote(t *testing.T) {
 		if _, err := s.Resume(ctx, "run"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Execute(ctx, "run", brief, nil); err != nil {
+		// v0.9.1: the Auto run stops at the owner's Deliver card.
+		if _, err := executeUntilOwnerCard(ctx, s, "run", brief); err != nil {
 			t.Fatalf("resume governed task: %v", err)
 		}
 	}

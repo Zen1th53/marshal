@@ -55,6 +55,9 @@ func TestChatMCPRuntimeRestartResumesExactConversation(t *testing.T) {
 		t.Run(provider, func(t *testing.T) {
 			old := recoveryChatWorkspace(t)
 			marshalSwitchEnvironment(t)
+			// Since v0.9.13/v0.9.14 the planner needs a checked strong model
+			// and a confirmed sign-in (checked harness profiles).
+			stubRoleModels(t, old, "codex", "claude")
 			root := old.providerRoot()
 			if err := saveDefaultProvider(root, provider); err != nil {
 				t.Fatal(err)
@@ -73,9 +76,9 @@ func TestChatMCPRuntimeRestartResumesExactConversation(t *testing.T) {
 				t.Fatal(err)
 			}
 			oldChild := memoryChildWithConfigPath(t, root, oldPath)
-			oldChild.call(t, "marshal_status", map[string]any{}, true)
+			statusCall(t, oldChild)
 			w := restartedChatWorkspace(t, old)
-			oldChild.call(t, "marshal_proposal_submit", map[string]any{"submission_id": "stale", "proposal": map[string]string{"action": "setting", "key": "acceptance-mode", "value": "marshal"}}, false)
+			oldChild.call(t, "marshal_proposal_submit", map[string]any{"submission_id": "stale", "proposal": map[string]string{"action": "setting", "key": "rework-limit", "value": "3"}}, false)
 			w.recoverSurvivingWorkers(root)
 			w.tmuxMu.Lock()
 			a = copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
@@ -99,7 +102,10 @@ func TestChatMCPRuntimeRestartResumesExactConversation(t *testing.T) {
 				t.Fatal("stale authority reused")
 			}
 			child := memoryChildWithConfigPath(t, root, path)
-			raw := child.call(t, "marshal_proposal_submit", map[string]any{"submission_id": "reconnected", "proposal": map[string]string{"action": "setting", "key": "acceptance-mode", "value": "marshal"}}, true)
+			// v0.9.2 ("Limits that only tighten"): an unchanged or tightened
+			// setting applies at once; raising the rework limit waits for
+			// the owner's Inbox answer, so it is what stays admitted.
+			raw := child.call(t, "marshal_proposal_submit", map[string]any{"submission_id": "reconnected", "proposal": map[string]string{"action": "setting", "key": "rework-limit", "value": "3"}}, true)
 			var receipt proposalMCPReceipt
 			if err := json.Unmarshal([]byte(raw), &receipt); err != nil {
 				t.Fatal(err)
@@ -111,8 +117,11 @@ func TestChatMCPRuntimeRestartResumesExactConversation(t *testing.T) {
 			if len(batch) != 1 || batch[0].SourceLaunch != w.proposalLaunchID() {
 				t.Fatalf("lost owner gating: %+v", batch)
 			}
-			if !w.routeBuildPermission(t.Context(), batch[0]) {
-				t.Fatal("reconnected proposal cannot use normal authority pipeline")
+			if w.routeBuildPermission(t.Context(), batch[0]) {
+				t.Fatal("the Marshal's route settled a raise only the owner may answer")
+			}
+			if err := w.decidePermission(t.Context(), batch[0], true, "operator inbox; action=a"); err != nil {
+				t.Fatalf("reconnected proposal cannot use the owner's authority pipeline: %v", err)
 			}
 			first := w.proposalLaunchID()
 			w.recoverSurvivingWorkers(root)
@@ -180,5 +189,35 @@ func TestChatMCPRuntimeRestartFailureIsVisible(t *testing.T) {
 	}
 	if _, err := w.marshalChat(t.Context()); err == nil || !strings.Contains(err.Error(), "/exit") {
 		t.Fatalf("startup or explicit reopen bypassed the recovery refusal: %v", err)
+	}
+}
+
+// statusCall calls marshal_status through c. Since v0.8.16 the status reply
+// is the summary, the current task states and the JSON (three items).
+func statusCall(t *testing.T, c *memoryTestChild) {
+	t.Helper()
+	if err := c.in.Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "marshal_status", "arguments": map[string]any{}}}); err != nil {
+		t.Fatal(err)
+	}
+	if !c.scanner.Scan() {
+		t.Fatalf("child response missing: %v %s", c.scanner.Err(), c.stderr.String())
+	}
+	var resp struct {
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(c.scanner.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	content := resp.Result.Content
+	if resp.Error != nil || len(content) == 0 || len(content) > 3 || !strings.HasPrefix(content[len(content)-1].Text, "{") ||
+		len(content) == 3 && !strings.HasPrefix(content[1].Text, "Task states now: ") {
+		t.Fatalf("status response=%s", c.scanner.Bytes())
 	}
 }

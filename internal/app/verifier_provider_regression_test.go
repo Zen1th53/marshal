@@ -22,7 +22,7 @@ func verifierProviderFixture(t *testing.T, installed ...string) (*Runtime, *Mars
 	fixture, _ := marshalFixture(t, 1)
 	bin := t.TempDir()
 	for _, p := range installed {
-		if err := os.WriteFile(filepath.Join(bin, p), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(bin, p), []byte(fixtureCLI("exit 91")), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -32,6 +32,7 @@ func verifierProviderFixture(t *testing.T, installed ...string) (*Runtime, *Mars
 	if err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, r, s, installed...)
 	return r, s
 }
 
@@ -108,7 +109,7 @@ func TestUnavailableVerifierPausesRunWithExclusions(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	r := &Runtime{}
+	r := &Runtime{store: s.Store, layout: project.Layout{Root: s.Repository, Worktrees: s.Worktrees}}
 	s.ModelProvider = "claude"
 	s.VerifierProvider = func(_ context.Context, run marshal.Run) (string, error) { return r.independentVerifierProvider(run) }
 	s.IndependentVerify = func(context.Context, marshal.Run, string, verification.Session) (marshal.VerifierEvidence, error) {
@@ -120,7 +121,7 @@ func TestUnavailableVerifierPausesRunWithExclusions(t *testing.T) {
 	}
 	paused, err := s.Snapshot(t.Context(), "run")
 	if err != nil || paused.State != marshal.AwaitingUser || paused.Pause == nil || !strings.Contains(paused.Pause.Detail, "codex: not installed") || strings.Contains(paused.Pause.Reason, "/marshal") || !strings.Contains(paused.Pause.Resolutions[0], "press Enter") || paused.Pause.ResumeState != marshal.Verifying {
-		t.Fatalf("no durable verifier pause: %+v %v", paused, err)
+		t.Fatalf("no durable verifier pause: state=%s pause=%+v %v", paused.State, paused.Pause, err)
 	}
 }
 
@@ -228,7 +229,7 @@ func verifyingRunOn(t *testing.T, workers ...string) *MarshalService {
 	for _, p := range []string{"claude", "codex"} {
 		providerHealth.Clear(p)
 		t.Cleanup(func() { providerHealth.Clear(p) })
-		if err := os.WriteFile(filepath.Join(bin, p), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(bin, p), []byte(fixtureCLI("exit 91")), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -244,7 +245,8 @@ func verifyingRunOn(t *testing.T, workers ...string) *MarshalService {
 // it cannot check them" no longer occurs.
 func TestFinalCheckByWorkerProviderInFreshSessionPasses(t *testing.T) {
 	s := verifyingRunOn(t, "claude", "codex")
-	r := &Runtime{}
+	r := &Runtime{store: s.Store, layout: project.Layout{Root: s.Repository, Worktrees: s.Worktrees}}
+	strongFixtureProviders(t, r, s, "claude", "codex")
 	s.VerifierProvider = func(_ context.Context, run marshal.Run) (string, error) { return r.independentVerifierProvider(run) }
 	var verifier string
 	s.IndependentVerify = func(ctx context.Context, run marshal.Run, head string, session verification.Session) (marshal.VerifierEvidence, error) {

@@ -1,16 +1,10 @@
- MARSHAL . demo . * RUNNING . 2 building . 1 reviewing  |
+ MARSHAL . demo    * RUNNING . 2 building . 1 reviewing |
  ------------------------------------------------------ |
                                                         |
  Now        2 building . 1 reviewing . 1 queued (4/12 d.|
+                                                        |
  From you   T05 allow network access to api.example.test|
-            - o decides here . w opens the web          |
-                                                        |
- Web        opened in your browser (w opens it again)   |
- Work       2 building . 1 reviewing . 1 waiting        |
- Lanes      claude-1 T03 4m . agy-1 review T02 9m STALE |
- Tasks      ~ T02  in review . * T03  building . +3 more|
- Marshal    claude Opus 5.5 high . context 42% . 5h 61%.|
- Activity   14:04 . review . T02 sent for review x2     |
+            - ^K decide opens it here . w opens the web |
                                                         |
                                                         |
                                                         |
@@ -20,5 +14,11 @@
                                                         |
                                                         |
                                                         |
- Enter chat  w web  s say  r i c  ? keys                |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+         Enter chat w web s say ^X stop q quit  ^K more |
                                                         |

@@ -877,6 +877,18 @@ func (w *Workspace) marshalChatLaunchArgs(ctx context.Context, provider, root st
 	if id == "opencode" {
 		w.recordRoleModelWarning("planner", id, nativeModelArg(args))
 	}
+	if id == "agy" {
+		// A current reading with every agy model family spent covers the
+		// model the chat would run too: refuse rather than start a chat
+		// that fails at its first turn.
+		if qs, ok := w.usageQuotas(); ok {
+			for _, q := range qs {
+				if q.Provider == "agy" && agyEveryFamilySpent(q, time.Now()) {
+					return nil, errors.New(agyEveryFamilySpentRefusal)
+				}
+			}
+		}
+	}
 	var ownEffort string
 	if id == "claude" || id == "codex" || id == "agy" {
 		ownModel, effort, err := w.marshalOwnChoice(ctx, provider)

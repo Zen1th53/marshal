@@ -35,7 +35,9 @@ func withLaunchHost(t *testing.T, processes driver.ProcessAdapter) {
 
 func runtimeOverFixture(t *testing.T, s *MarshalService) *Runtime {
 	t.Helper()
-	return &Runtime{store: s.Store, layout: project.Layout{Root: s.Repository, Worktrees: s.Worktrees, RuntimeDir: filepath.Join(resolvedTempDir(t), "state")}}
+	r := &Runtime{store: s.Store, layout: project.Layout{Root: s.Repository, Worktrees: s.Worktrees, RuntimeDir: filepath.Join(resolvedTempDir(t), "state")}}
+	strongFixtureProviders(t, r, s, "worker")
+	return r
 }
 
 // A host that cannot hold a launch uses direct launches and keeps the
@@ -134,6 +136,7 @@ func copyFixtureRoles(dst, src *MarshalService) {
 	dst.GovernedCheck, dst.ApprovalActor, dst.GateState, dst.Verify = src.GovernedCheck, src.ApprovalActor, src.GateState, src.Verify
 	dst.Drivers, dst.GovernedDrivers = src.Drivers, src.GovernedDrivers
 	dst.Worktrees = src.Worktrees
+	dst.WorkerModels = src.WorkerModels
 }
 
 // A runtime-wired governed worker that cannot be held, because the platform

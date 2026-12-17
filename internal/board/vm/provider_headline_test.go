@@ -28,7 +28,7 @@ func TestProviderHeadlineTightestWindow(t *testing.T) {
 	if h.Limited || h.Row != 1 || h.PercentLeft != 69 {
 		t.Fatalf("headline follows the tightest Gemini window: %+v", h)
 	}
-	if h.Words != "Gemini · 5h 80% · weekly 69% left" || h.Phone != "agy 69%" {
+	if h.Words != "Gemini · 5h 80% · weekly 69% left" || h.Phone != "agy weekly 69% left" {
 		t.Fatalf("words %q, phone %q", h.Words, h.Phone)
 	}
 	if len(h.Spent) != 1 || h.Spent[0].Row != 2 || h.Spent[0].Text != "Claude and GPT weekly spent, resets Dec 12 09:32" {

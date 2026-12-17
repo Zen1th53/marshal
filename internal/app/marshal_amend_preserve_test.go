@@ -142,7 +142,7 @@ func TestProcess05AmendmentRefusesUnroutedNewTask(t *testing.T) {
 	}
 	next.Plan.Tasks = append(next.Plan.Tasks, plan.Task{ID: "extra"})
 	err := validateAmendRoutes(run, current, next)
-	if err == nil || !strings.Contains(err.Error(), "/marshal amend <task-id> <change>") {
+	if err == nil || !strings.Contains(err.Error(), `amended task "extra" needs a governed route before the plan can be approved`) {
 		t.Fatalf("unrouted task: %v", err)
 	}
 	run.Process05Bound = false

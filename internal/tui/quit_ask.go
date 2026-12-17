@@ -239,6 +239,9 @@ func (w *Workspace) keysBackToChat(ctx context.Context, hold quitHold) {
 }
 
 func (w *Workspace) quitWouldStopWork() bool {
+	if w.runtime != nil && !w.runtime.IsLifecycleOwner() {
+		return false
+	}
 	w.mu.RLock()
 	dispatching := len(w.governedDispatches) > 0
 	w.mu.RUnlock()
@@ -252,6 +255,9 @@ func (w *Workspace) quitWouldStopWork() bool {
 // provider session the owner opened (openProviderSessions). It reads only
 // in-memory state.
 func (w *Workspace) workRunning() bool {
+	if w.runtime != nil && !w.runtime.IsLifecycleOwner() {
+		return false
+	}
 	if w.commandBusy.Load() || w.marshalStepRunning() {
 		return true
 	}

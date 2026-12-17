@@ -29,21 +29,23 @@ func TestFlexibleModelsChoosesAnotherVerifiedModel(t *testing.T) {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
 	now := time.Now().UTC()
-	store := profileMap{"antigravity": flexAgyProfile(now, "gemini-3.8-flash-high", "gemini-4-argon-high")}
+	// v0.9.13: Marshal never picks a flash or other weak model itself, so the
+	// replacement is another strong model.
+	store := profileMap{"antigravity": flexAgyProfile(now, "gemini-4-neon-high", "gemini-4-argon-high")}
 	if got, ok := flexibleWorkerModel(t.Context(), store, "agy", "gemini-4-argon-high", now); !ok || got != "gemini-4-argon-high" {
 		t.Fatalf("verified preferred model not kept: %q %v", got, ok)
 	}
 	markModelLimited("agy", "gemini-4-argon-high", "quota", now.Add(98*time.Hour))
-	if got, ok := flexibleWorkerModel(t.Context(), store, "agy", "gemini-4-argon-high", now); !ok || got != "gemini-3.8-flash-high" {
+	if got, ok := flexibleWorkerModel(t.Context(), store, "agy", "gemini-4-argon-high", now); !ok || got != "gemini-4-neon-high" {
 		t.Fatalf("limited model not replaced: %q %v", got, ok)
 	}
 	if _, cooling := providerHealth.Cooling("agy", now); cooling {
 		t.Fatal("a model limit cooled the whole provider")
 	}
-	if got, ok := flexibleWorkerModel(t.Context(), store, "agy", "gemini-unverified", now); !ok || got != "gemini-3.8-flash-high" {
+	if got, ok := flexibleWorkerModel(t.Context(), store, "agy", "gemini-unverified", now); !ok || got != "gemini-4-neon-high" {
 		t.Fatalf("unverified plan model not replaced: %q %v", got, ok)
 	}
-	markModelLimited("agy", "gemini-3.8-flash-high", "quota", now.Add(time.Hour))
+	markModelLimited("agy", "gemini-4-neon-high", "quota", now.Add(time.Hour))
 	if got, ok := flexibleWorkerModel(t.Context(), store, "agy", "gemini-4-argon-high", now); ok {
 		t.Fatalf("a model was offered while every model is limited: %q", got)
 	}

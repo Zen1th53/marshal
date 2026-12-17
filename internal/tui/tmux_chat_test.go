@@ -43,12 +43,14 @@ func TestMarshalChatCapturesDurableConversationAndRestarts(t *testing.T) {
 	}
 	binDir := t.TempDir()
 	// A local provider fixture records a real history entry and accepts input.
-	script := `#!/bin/sh
+	checkRoleFixture(t, w, "codex", "codex-cli 0.100.0")
+	script := roleCLI("codex-cli 0.100.0") + `
 mkdir -p "$CODEX_HOME/sessions"
 printf '{"type":"session_meta","payload":{"id":"chat-bound-id","cwd":"%s"}}\n' "$PWD" > "$CODEX_HOME/sessions/chat.jsonl"
 printf '{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"Marshal ready"}]}}\n' >> "$CODEX_HOME/sessions/chat.jsonl"
 echo CHAT_READY
-while read line; do echo input:$line; done
+printf '› \n'
+while read line; do echo input:$line; printf '› \n'; done
 `
 	if err := os.WriteFile(filepath.Join(binDir, "codex"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -58,10 +60,15 @@ while read line; do echo input:$line; done
 	m.mu.Lock()
 	m.runID = "run-held"
 	m.mu.Unlock()
-	w.startMarshalChat(context.Background(), w.workDir)
+	if err := w.startMarshalChat(context.Background(), w.workDir); err != nil {
+		t.Fatal(err)
+	}
 	w.tmuxMu.Lock()
 	a := w.tmuxActiveWins["marshal-chat"]
 	w.tmuxMu.Unlock()
+	if a == nil {
+		t.Fatal("chat started without an active marshal-chat window")
+	}
 	defer a.cancel()
 	if len(a.args) == 0 {
 		t.Fatal("automatic chat has no Marshal role instructions")
@@ -83,6 +90,20 @@ while read line; do echo input:$line; done
 			t.Fatalf("conversation was not captured durably: session=%v pane=%q history=%q", saved["session_id"], out, history)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	// Since v0.9.8 ("The first launch cannot be answered by typing") keys
+	// reach the chat pane only once its startup ends at an empty composer.
+	for startup := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		w.tmuxMu.Lock()
+		done := a.chatStartup == chatStartupDone
+		w.tmuxMu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(startup) {
+			out, _ := tmux.CapturePane(context.Background(), a.paneID)
+			t.Fatalf("chat startup never ended: %q", out)
+		}
 	}
 	if _, err := tmux.RunCommand(context.Background(), "send-keys", "-t", a.paneID, "hello", "Enter"); err != nil {
 		t.Fatal(err)
@@ -226,7 +247,8 @@ func TestCodexPlannerRespawnUsesSwitchedHome(t *testing.T) {
 	}
 	binDir := t.TempDir()
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	script := `#!/bin/sh
+	checkRoleFixture(t, w, "codex", "codex-cli 0.100.0")
+	script := roleCLI("codex-cli 0.100.0") + `
 case "$1" in
   --version) echo 'codex-cli 0.100.0'; exit ;;
   login) echo 'Logged in using ChatGPT'; exit ;;

@@ -116,7 +116,7 @@ func TestDispatchOnlyProjections(t *testing.T) {
 			Windows: []usage.Window{{Label: "5h", LeftPercent: 10, ResetsAt: now.Add(time.Hour)}}},
 	}
 	text, low := PlanQuotaText(qs, []string{"codex"}, 2, now)
-	if low || !strings.Contains(text, "codex 80%") {
+	if low || !strings.Contains(text, "codex 5h 80% left") {
 		t.Fatalf("plan text = %q, low %v", text, low)
 	}
 	if got := waitingText(qs, "claude", 1, now); !strings.Contains(got, "codex can take it (80% left)") {

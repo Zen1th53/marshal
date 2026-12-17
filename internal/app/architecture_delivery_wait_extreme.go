@@ -28,7 +28,7 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 	}
 	if wait.head != "" {
 		publish(fmt.Sprintf("Drafting revision %d", wait.revision))
-		if err := s.runtime.draftDeliveryArchitecture(ctx, wait); err != nil {
+		if err := maskProviderError(s.runtime.draftDeliveryArchitecture(ctx, wait)); err != nil {
 			return &DeliveryStopError{
 				Reason: fmt.Sprintf("Marshal could not draft architecture revision %d for the integrated code: %s.", wait.revision, strings.TrimSuffix(strings.Join(strings.Fields(err.Error()), " "), ".")),
 				Next:   "Press Enter to check delivery again, or open Architecture in the Web Board.",

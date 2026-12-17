@@ -27,21 +27,21 @@ func TestUncheckedProviderRefusalReachesTUIAndHome(t *testing.T) {
 		t.Fatalf("refusal shown as %q", out)
 	}
 	in := w.homeIn()
-	if in.mustCheck != "codex" {
-		t.Fatalf("Home check target = %q, want codex", in.mustCheck)
+	if in.mustCheck != "" {
+		t.Fatalf("Home check target = %q, want none", in.mustCheck)
 	}
 	b := vm.Board{NowLine: vm.NowLine{FromYou: "nothing · next ask: final review before merge", FromYouOK: true}, Top: vm.TopBar{Run: "R-1"}}
 	p := homePrimaryOf(b, in)
-	if p.kind != "verify" || p.task != "codex" {
-		t.Fatalf("Home primary = %+v, want the codex check", p)
+	if p.kind != "" {
+		t.Fatalf("Home primary = %+v, want no check", p)
 	}
-	if line, _ := homeFromYou(b, p); !strings.HasPrefix(line, "codex is not checked yet") {
+	if line, _ := homeFromYou(b, p); line != b.NowLine.FromYou {
 		t.Fatalf("From you = %q", line)
 	}
 	// The same refusal crossing the local control boundary as text.
 	w.firstUse.needCheck = ""
 	w.recordCommandResult("/marshal build T1", "", errors.New((&app.ProviderNotCheckedError{Provider: "opencode"}).Error()))
-	if got := w.homeIn().mustCheck; got != "opencode" {
+	if got := w.homeIn().mustCheck; got != "" || !strings.Contains(w.GetUIState().LastOutput, "opencode has not been checked yet") {
 		t.Fatalf("text refusal check target = %q", got)
 	}
 	// A check by any path (Providers v, a typed /harness verify) ends the offer.

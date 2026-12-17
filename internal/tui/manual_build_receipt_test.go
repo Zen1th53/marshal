@@ -40,6 +40,7 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 			if tc.name == "agy-denied" {
 				provider = "agy"
 			}
+			stubRoleModels(t, w, provider)
 			service, err := rt.MarshalWired(app.MarshalWiring{Provider: provider, Approver: func(context.Context, string, string) (string, error) {
 				return "owner", nil
 			}})

@@ -46,12 +46,13 @@ func runNotices(t *testing.T, s *MarshalService) []store.NoticeOutboxEntry {
 func TestExecutionFailurePersistsStagePause(t *testing.T) {
 	s := approvedNoticeRun(t)
 	s.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
-		return marshal.Review{}, "", errors.New("review transport: connection reset; key " + runNoticeSecret)
+		return marshal.Review{}, "", errors.New("review transport: " + unsafeProviderText)
 	}
 	run, err := s.Execute(t.Context(), "run", marshalBrief, nil)
 	if err == nil {
 		t.Fatalf("execute succeeded: %+v", run)
 	}
+	checkProviderText(t, err.Error())
 	stored, err := s.Snapshot(t.Context(), "run")
 	if err != nil {
 		t.Fatal(err)

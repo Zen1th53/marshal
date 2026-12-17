@@ -145,9 +145,14 @@ func TestKnownEmptyProviderIsUnavailable(t *testing.T) {
 	}
 }
 
-// TestQuotaPauseRecordsKindAndUntil: when every provider is cooling for more
-// than the short wait, the run pauses with Pause.Kind "quota" and a non-zero
-// Until.
+func assertProviderLimitPause(t *testing.T, run marshal.Run) {
+	t.Helper()
+	p := run.Pause
+	if run.State != marshal.AwaitingUser || p == nil || p.Kind != marshal.SafetyDecisionKind || p.Code != marshal.CodeSafetyProviderLimit || p.Reason != "No eligible provider has capacity to continue this task." || p.Detail == "" {
+		t.Fatalf("provider limit stop: %s %+v", run.State, p)
+	}
+}
+
 func TestQuotaPauseRecordsKindAndUntil(t *testing.T) {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
@@ -161,8 +166,7 @@ func TestQuotaPauseRecordsKindAndUntil(t *testing.T) {
 	_ = s.save(t.Context(), "run", run, rev)
 
 	// agy is cooling for 30 minutes; codex hits a limit with no named reset
-	// (defaultCooldown, 30 minutes). No provider is free within the short
-	// wait, so the run pauses.
+	// (defaultCooldown, 30 minutes). Both are full, so the run pauses.
 	markProviderUnavailable("agy", s.clock().Add(30*time.Minute))
 	s.GovernedDrivers = map[string]driver.Driver{
 		"codex": &extremeMockDriver{mode: marshal.Governed, errMsg: "usage limit exceeded"},
@@ -180,15 +184,7 @@ func TestQuotaPauseRecordsKindAndUntil(t *testing.T) {
 	}
 
 	after, _, _ := s.load(t.Context(), "run")
-	if after.State != marshal.AwaitingUser {
-		t.Fatalf("state: want %s, got %s", marshal.AwaitingUser, after.State)
-	}
-	if after.Pause == nil {
-		t.Fatal("run has no pause")
-	}
-	if after.Pause.Kind != "quota" {
-		t.Fatalf("pause kind: want quota, got %q", after.Pause.Kind)
-	}
+	assertProviderLimitPause(t, after)
 	if after.Pause.Until.IsZero() {
 		t.Fatal("pause until: want non-zero")
 	}

@@ -22,11 +22,12 @@ func TestMarshalApproveRetryDispatchesGovernedTaskOnce(t *testing.T) {
 		t.Run(map[bool]string{false: "draft", true: "already-approved-queued"}[preapproved], func(t *testing.T) {
 			// Planning only accepts workers whose CLI is installed; CI has none.
 			fakeBin := t.TempDir()
-			if err := os.WriteFile(filepath.Join(fakeBin, "codex"), []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'codex-cli 0.159.2'; fi\nexit 0\n"), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(fakeBin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			w, rt, goal := marshalRetryFixtureWorkspace(t)
+			checkRoleFixture(t, w, "codex", "codex-cli 0.159.2")
 			service := *rt.Marshal()
 			marshalRetryConfigureService(&service)
 			// This retry fixture exercises plan approval only. Standing delivery

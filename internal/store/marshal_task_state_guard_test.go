@@ -15,8 +15,8 @@ import (
 
 func TestTaskSnapshotSQLWritersStayGuarded(t *testing.T) {
 	// Run writes validate the prior snapshot inside the revision transaction.
-	// The atomic task upsert only projects the run validated immediately above it.
-	want := map[string]int{"marshal_atomic.go saveMarshalStateTx": 1}
+	// The same projection writes validated run tasks and withdrawn final repairs.
+	want := map[string]int{"marshal_atomic.go projectMarshalTaskTx": 1}
 	got := map[string]int{}
 	writes := regexp.MustCompile(`(?i)\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|REPLACE\s+INTO)\s+[\x60"\[]?marshal_(?:tasks|runs)\b`)
 	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {

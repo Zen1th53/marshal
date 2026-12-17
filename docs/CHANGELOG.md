@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+- Marshal masks secrets and removes hidden control characters from worker and reviewer errors on the Board, on the Web, in Activity and in chat.
+- On Home, pressing `y` on a paused run now asks for confirmation. Press Enter a moment later to continue.
+- The planner also requires a strong model unless you choose a specific one. If none is available, the Board explains why and how to continue.
+- If both reviewers accept but the final checks refuse a task, the Board and Web show why and send the task back for rework.
+- Automatic retries still stop at the fresh-session limit. After a provider or network failure, Marshal shows the exact build command to retry.
+- Retrying interrupted work keeps the original checkout, uncommitted files and previous commit available for recovery.
+- If a configured model disappears, Marshal names it and the account default that replaces it.
+- Marshal warns when your chosen worker or model may be too weak and respects your choice.
+- Editing the goal prevents work approved for an earlier revision from being marked complete.
+- Withdrawing a final repair now saves its task status with the same checks as other tasks.
+- Pressing Enter at the prompt to replace an older control centre now selects Yes.
+- When a second reviewer fails in Manual, its error is shown with secrets masked and hidden text-direction characters removed.
+- On a terminal without Unicode, Home no longer cuts words off the From-you line where it says Enter.
+- On a paused card you opened, `y` alone no longer runs the card's action: press `y`, then Enter a moment later, as the card says.
+- A Manual merge delivered without a final check names the branch the work is on again, and says so when your checkout is on another branch or on none.
+- When a Manual build's work is sent back, the reply again gives the full reason (such as naming the file in the order's files), where the worker's commit, branch and worktree are kept, and how to widen the task.
+- Searching `Ctrl+K` for "say" lists "say to the Marshal" first again.
+- A build refused because its provider is not checked yet says which provider and how to check it, also when the refusal comes from the control centre, instead of a generic "didn't work" line.
+- `/marshal resume` and `/marshal pause` followed by extra words show their usage instead of running.
+- An old limit reading of 0% no longer keeps a provider from planning: like the picker, only a current reading blocks it.
+- If you removed the folder where a stopped Manual build kept its unfinished work, building the task again starts afresh from the run's current work instead of stopping.
+- When the provider you gave a task cannot start because none of its models can be used, the refusal says so instead of claiming it has no limit left.
+- The agy Marshal chat does not start while every agy model family is at its limit, and says why.
+
 ## 1.0.4
 
 When a provider refuses a worker's tool, Marshal now says what was refused and how to allow it, from use of 1.0.3.

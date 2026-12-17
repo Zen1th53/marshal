@@ -92,7 +92,7 @@ func TestRunControlCounts(t *testing.T) {
 	}
 }
 
-// Both editions mark exactly the 8 owner core actions, in order, with their
+// Both editions mark exactly the five owner core actions, in order, with their
 // single keys and labels.
 func TestPaletteCoreActionsRegistry(t *testing.T) {
 	var core []PaletteAction
@@ -105,14 +105,7 @@ func TestPaletteCoreActionsRegistry(t *testing.T) {
 		return x.CoreOrder - y.CoreOrder
 	})
 	want := []struct{ key, label string }{
-		{"s", "say to the Marshal"},
-		{"a", "open the architecture"},
-		{"y", "retry or continue"},
-		{"m", "change model or provider"},
-		{"", "Continue"},
-		{"Ctrl+X", "Stop"},
-		{"l", "limits and workers"},
-		{"?", "help"},
+		{"Enter", "open the Marshal chat"}, {"w", "open the Web Board"}, {"s", "say to the Marshal"}, {"Ctrl+X", "Stop"}, {"q", "quit"},
 	}
 	if len(core) != len(want) {
 		t.Fatalf("got %d core actions, want %d: %+v", len(core), len(want), core)
