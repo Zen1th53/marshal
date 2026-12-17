@@ -79,7 +79,11 @@ func TestProcess05AnsweredBatchSettlesOnceWithoutRenewingTransportQuestions(t *t
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("next polling cycle did not put the current resume request in the owner's Inbox")
+			var objects []string
+			for _, req := range w.pendingInboxRequests() {
+				objects = append(objects, req.Kind+" "+req.Object)
+			}
+			t.Fatalf("next polling cycle did not put the current resume request in the owner's Inbox; Inbox: %q; Activity: %q", objects, orderLastOutput(w))
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
