@@ -75,7 +75,16 @@ func TestMarshalAGYVerifierGetsTheProofFolder(t *testing.T) {
 	pathJSON, _ := json.Marshal(captured)
 	output, _ := json.Marshal(map[string]any{"conversation_id": "owned-host-agy", "response": `{"head":"x","assessments":[]}`})
 	outputJSON, _ := json.Marshal(string(output))
-	script := "#!" + python + "\nimport json, sys\nwith open(" + string(pathJSON) + ", 'w') as f:json.dump(sys.argv[1:], f)\nprint(" + string(outputJSON) + ")\n"
+	script := "#!" + python + `
+import json, sys
+if sys.argv[1:] == ["--version"]:
+    print("1.5.10")
+elif sys.argv[1:2] == ["models"]:
+    print("gemini-4-neon-high\tGemini 4 Neon (High)")
+else:
+    with open(` + string(pathJSON) + `, 'w') as f: json.dump(sys.argv[1:], f)
+    print(` + string(outputJSON) + `)
+`
 	bin := filepath.Join(root, "agy")
 	if err = os.WriteFile(bin, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -96,7 +105,9 @@ func TestMarshalAGYVerifierGetsTheProofFolder(t *testing.T) {
 	cli := &MarshalCLI{Provider: "agy", Binary: bin, Dir: root}
 	ctx := requiredMarshalTestContext(t, cli)
 	var verdict requiredVerifierResult
-	_ = cli.turn(ctx, verifierProofFilesInstruction+"proof_files: "+file.Path, requiredVerifierSchema, &verdict)
+	if err := cli.turn(ctx, verifierProofFilesInstruction+"proof_files: "+file.Path, requiredVerifierSchema, &verdict); err != nil {
+		t.Fatal(err)
+	}
 	data, err := os.ReadFile(captured)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +123,7 @@ func TestMarshalAGYVerifierGetsTheProofFolder(t *testing.T) {
 			}
 		}
 	}
-	t.Fatalf("agy verifier argv has no --add-dir for the proof folder %s: %q", dir, argv[len(argv)-6:])
+	t.Fatalf("agy verifier argv has no --add-dir for the proof folder %s: %q", dir, argv[max(0, len(argv)-6):])
 }
 
 func TestAGYAddDirArgsUsesPairs(t *testing.T) {

@@ -354,11 +354,17 @@ func TestWebBoardKeyMintsOnlyTheLinkItOpens(t *testing.T) {
 		case fails && !strings.Contains(got, minted[0]):
 			t.Fatalf("footer %q after a failed open: want the unspent link %q", got, minted[0])
 		}
-		// The link is on the owner's screen only: never in Activity.
+		// Activity can name the link, but never its token.
+		_, token, _ := strings.Cut(minted[0], "?t=")
+		masked := false
 		for _, note := range w.noteList() {
-			if strings.Contains(note.Text, "?t=") {
+			masked = masked || strings.Contains(note.Text, "?t=…")
+			if strings.Contains(note.Text, token) {
 				t.Fatalf("the private link reached Activity: %q", note.Text)
 			}
+		}
+		if fails && !masked {
+			t.Fatal("no masked link in the failed-open receipt")
 		}
 		w.Close()
 	}

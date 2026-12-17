@@ -7,12 +7,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
@@ -69,10 +67,8 @@ func TestUsePlanAfterReworkLimitContinuesPriorTaskLanes(t *testing.T) {
 	}
 	s.GovernedCheck = fixtureCheckRunner
 	s.Model = marshalFakeModel{review: marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "fixture"}}
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-	if err = s.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: "fixture-probe", ProbedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, s.runtime, s, worker)
 	s.GovernedDrivers[worker] = driver.Governed{Provider: worker, Run: runtime.marshalProcess05Run(s)}
 	brief := func(marshal.Task, BriefContext) string { return "fix the typo" }
 	approveWaiting := func(runID string) {
@@ -119,8 +115,10 @@ func TestUsePlanAfterReworkLimitContinuesPriorTaskLanes(t *testing.T) {
 	if limited.Pause == nil || limited.Pause.Code != marshal.CodeGovernedRework || calls.Load() != 2 {
 		t.Fatalf("first run did not stop at its rework limit: %+v calls=%d", limited.Pause, calls.Load())
 	}
-	// The stop names a way on that keeps the run's work.
-	if next := strings.Join(limited.Pause.Resolutions, " "); !strings.Contains(next, "/marshal reassign fix") || !strings.Contains(next, `"action":"reassign"`) {
+	// The stop names a way on that keeps the run's work. Since v0.9.2 only
+	// the owner moves an escalated task, so the way on is the owner's own
+	// command (v0.9.9 dropped the Marshal's reassign proposal from it).
+	if next := strings.Join(limited.Pause.Resolutions, " "); !strings.Contains(next, "/marshal reassign fix") || !strings.Contains(next, "then continue") {
 		t.Fatalf("rework-limit stop gives no working path: %q", next)
 	}
 	parent := ""

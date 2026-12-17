@@ -57,7 +57,7 @@ func TestCurrentMarshalChatRunBindingPreservesAuthenticatedGeneration(t *testing
 	if !active {
 		t.Fatal("recovery metadata revoked authenticated native generation")
 	}
-	receipt := submitMCP(t, cfg, `{"submission_id":"after-run-binding","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	receipt := submitMCP(t, cfg, `{"submission_id":"after-run-binding","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	if receipt.State != "admitted" {
 		t.Fatalf("live generation cannot submit after metadata update: %+v", receipt)
 	}

@@ -1,24 +1,24 @@
                                                        [38;5;245m5 building · 1 reviewing[0m 
- [1m[38;5;111mMARSHAL[0m[0m[38;5;245m · [0m"MCP memory PoC"                   [38;5;111m● [0m[1m[38;5;111mrunning[0m[0m[38;5;245m · [0m[1m12[0m[38;5;245m/53[0m[38;5;245m · [0m[38;5;179m▰▰▰▰▰[0m[38;5;245m▱▱▱[0m[38;5;245m · [0m[38;5;215m⚑2[0m 
+ [1m[38;5;111mMARSHAL[0m[0m[38;5;245m · [0m"MCP memory PoC"                              [38;5;111m● [0m[1m[38;5;111mrunning[0m[0m[38;5;245m · [0m[1m12[0m[38;5;245m/53[0m[38;5;245m · [0m[38;5;215m⚑2[0m 
 [2m[0m [38;5;239m╭─[0m[1m KEYS [0m[38;5;239m──────────────────────────────────────────────────────────────────────╮[0m[2m[0m
 [2m[0m [38;5;239m│[0m [1mVIEWS[0m                                                                       [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m  [1m1          [0m back to the Board                                              [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1m2  h       [0m host: temperature, disk, guards                                [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1m3          [0m memory: review queue                                           [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1m4          [0m providers: harness health                                      [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1m7          [0m plan: task graph and plan versions                             [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1m8  b       [0m architecture and business process                              [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Host view                                                 [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Memory view                                               [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Providers view                                            [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Plan view                                                 [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Architecture view                                         [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Verify view                                               [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Security view                                             [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open the classic transcript                                    [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Return from the classic transcript to the Board                [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Show the active worker pane                                    [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Show the Board and worker side by side                         [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Focus the Board pane                                           [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Use Marshal's native chat view                                 [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Use the provider chat view in tmux                             [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m                                                                             [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m [1mHOME[0m                                                                        [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1mEnter      [0m open the Marshal chat                                          [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1my          [0m do the safe step From you names                                [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1mw          [0m open the Web Board: every card                                 [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1mo          [0m decide the waiting card                                        [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1mr          [0m run: stages, lanes, tasks, Activity                            [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1mi          [0m inbox: everything waiting for you                              [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1mc          [0m readiness: checks, providers, limits                           [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1me          [0m requirements: edit a line                                      [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m                                                                             [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m [38;5;245manonymous telemetry: off[0m                                                    [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m╰─[0m[38;5;245m Esc or ? closes · j/k scroll · 43 more lines [0m[38;5;239m──────────────────────────────╯[0m[2m[0m
- [1ms[0m [38;5;245msay[0m   [1mspace[0m [38;5;245mactions[0m   [1mm[0m [38;5;245mMarshal[0m   [1m?[0m [38;5;245mhelp[0m                                     
+[2m[0m [38;5;239m╰─[0m[38;5;245m Esc or ? closes · j/k scroll · 54 more lines [0m[38;5;239m──────────────────────────────╯[0m[2m[0m
+ [1ms[0m [38;5;245msay[0m   [1mspace[0m [38;5;245mactions[0m                                                          

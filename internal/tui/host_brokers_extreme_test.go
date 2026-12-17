@@ -77,7 +77,9 @@ func TestHostProposalLeaseSurvivesTUIDetach(t *testing.T) {
 	if detached.OccurrenceID != receipt.OccurrenceID || detached.State != receipt.State {
 		t.Fatalf("receipt changed: %+v", detached)
 	}
-	raw := `{"submission_id":"detached-new-setting","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`
+	// Since v0.9.2 an unchanged or tightening setting applies at once; a
+	// raise (rework limit 2 to 3) waits for the owner, so it stays pending.
+	raw := `{"submission_id":"detached-new-setting","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`
 	admitted := submitMCP(t, cfg, raw)
 	if admitted.State != "admitted" || admitted.OccurrenceID == "" {
 		t.Fatalf("detached submission was not admitted: %+v", admitted)
@@ -86,7 +88,7 @@ func TestHostProposalLeaseSurvivesTUIDetach(t *testing.T) {
 	if replayed.OccurrenceID != admitted.OccurrenceID || replayed.State != admitted.State {
 		t.Fatalf("detached replay changed the journal: %+v", replayed)
 	}
-	if _, err := proposalmcp.Call(t.Context(), cfg, "submit", json.RawMessage(`{"submission_id":"detached-new-setting","proposal":{"action":"setting","key":"acceptance-mode","value":"manual"}}`)); err == nil {
+	if _, err := proposalmcp.Call(t.Context(), cfg, "submit", json.RawMessage(`{"submission_id":"detached-new-setting","proposal":{"action":"setting","key":"rework-limit","value":"4"}}`)); err == nil {
 		t.Fatal("detached broker accepted a changed payload for the same submission")
 	}
 	pending := host.PendingPermissions()
@@ -249,7 +251,7 @@ func TestHostMCPApplicationSerializesRevocation(t *testing.T) {
 	w.AttachExecutionHost(host)
 	cfg := bindWorkspaceMCP(t, w)
 	lease := w.proposalMCP.active
-	submitMCP(t, cfg, `{"submission_id":"host-serial","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	submitMCP(t, cfg, `{"submission_id":"host-serial","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	pending := w.permissions.queue.Take(false)
 	if len(pending) != 1 {
 		t.Fatalf("pending requests: %+v", pending)

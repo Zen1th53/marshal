@@ -41,6 +41,7 @@ func startManualChatStopTestBuild(t *testing.T, w *Workspace) (string, string, f
 		return constitution.RuntimeState{AuthorizedActor: true, HarnessGovernance: constitution.GovernanceUnverified}, nil
 	}
 	service.ProjectContext = nil
+	stubRoleModels(t, w, "claude")
 	bin := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 60\n"), 0o700); err != nil {
 		t.Fatal(err)

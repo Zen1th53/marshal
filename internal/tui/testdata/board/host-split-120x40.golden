@@ -1,7 +1,7 @@
- [38;5;245m✳[0m [38;5;245mchecking…[0m[38;5;245m · [0m[38;5;245m⬡[0m [38;5;245mchecking…[0m[38;5;245m · [0m[38;5;245m◆[0m [38;5;245mchecking…[0m[38;5;245m · [0m[38;5;245m●[0m [38;5;245mchecking…[0m     [38;5;245mcpu [0m—[38;5;245m · [0m[38;5;114m64°C[0m[38;5;245m · [0m[38;5;245mram [0m32%[38;5;245m · [0m[38;5;245mdisk 94%[0m[38;5;245m · [0m[38;5;245m5 building · 1 reviewing[0m 
- [1m[38;5;111mMARSHAL[0m[0m[38;5;245m · [0m"MCP memory PoC"                           [38;5;111m● [0m[1m[38;5;111mrunning[0m[0m[38;5;245m · [0m[1m12[0m[38;5;245m/53 done[0m[38;5;245m · [0m[38;5;245mbudget [0m[38;5;179m▰▰▰▰▰[0m[38;5;245m▱▱▱[0m 61%[38;5;245m · [0m[38;5;245minbox [0m[38;5;215m2[0m[38;5;245m · [0m[38;5;245m14:02:31[0m 
+                                                                [38;5;245mcpu n/a[0m[38;5;245m · [0m[38;5;245mram [0m32%[38;5;245m · [0m[38;5;245mdisk 94%[0m[38;5;245m · [0m[38;5;245m5 building · 1 reviewing[0m 
+ [1m[38;5;111mMARSHAL[0m[0m[38;5;245m · [0m"MCP memory PoC"                                                 [38;5;111m● [0m[1m[38;5;111mrunning[0m[0m[38;5;245m · [0m[1m12[0m[38;5;245m/53 done[0m[38;5;245m · [0m[38;5;245minbox [0m[38;5;215m2[0m[38;5;245m · [0m[38;5;245m14:02:31[0m 
  [1mHOST[0m  [38;5;245mdev-workstation · Arch Linux · kernel 7.2.11-arch1-1 · up 8h03m · eno1 10.200.30.21[0m                              
- [38;5;245mCPU           [0m Intel Core i7-14700K · 20 cores / 28 threads · max 5.6 GHz                                              
+ [38;5;245mCPU           [0m Intel Core i7-14700K · 20 cores / 28 threads · max 5.6 GHz · n/a                                        
  [38;5;245mmemory        [0m 62 GiB · swap: zram 64 GiB                                                                              
  [38;5;245mGPU           [0m NVIDIA GeForce RTX 4060 Ti 16 GB                                                                        
  [38;5;245mstorage       [0m 2 × Lexar SSD NM610 PRO 2TB 2.0 TB NVMe                                                                 
@@ -25,7 +25,7 @@
  [38;5;245m   rule                            state   action                                                                   now[0m
  [38;5;114m●[0m  CPU package > 90 °C (30 s avg)  [38;5;114mOK[0m      [38;5;245mautomatic: lanes −50% · restore < 85 °C[0m                              66.9 °C
  [38;5;114m●[0m  root free < 10 GB or 5%         [38;5;114mOK[0m      [38;5;245mnotice in footer and log · warn below twice that[0m                      116 GB
- [38;5;114m●[0m  available < 8 GiB               [38;5;114mOK[0m      [38;5;245mnotice in footer and log[0m                                            41.9 GiB
+ [38;5;114m●[0m  available < 6.2 GiB             [38;5;114mOK[0m      [38;5;245mnotice in footer and log[0m                                            41.9 GiB
  [38;5;114m●[0m  throttling > 100 / min          [38;5;114mOK[0m      [38;5;245mlog for the owner[0m                                                     30/min
  [38;5;114m●[0m  GPU > 85 °C                     [38;5;114mOK[0m      [38;5;245mlog for the owner[0m                                                      53 °C
  [38;5;114m●[0m  NVMe > 75 °C                    [38;5;114mOK[0m      [38;5;245mlog for the owner[0m                                                      51 °C
@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
                                                                                                                         
- [1mj/k[0m [38;5;245mscroll[0m   [1mesc[0m [38;5;245mboard[0m   [1mspace[0m [38;5;245mactions[0m   [1mm[0m [38;5;245mMarshal[0m   [1m?[0m [38;5;245mhelp[0m                                                            
+ [1mj/k[0m [38;5;245mscroll[0m   [1mesc[0m [38;5;245mboard[0m   [1mspace[0m [38;5;245mactions[0m                                                                                 

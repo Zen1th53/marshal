@@ -166,10 +166,9 @@ func TestQuotaPollerKeepsLastGoodPerAccountAndPublishesOnlyChanges(t *testing.T)
 	afterReset := now.Add(2 * time.Hour)
 	service.publishQuota(0, jobs[0], bad, afterReset)
 	historical := service.Quotas()
-	// The window reset before this failed read: it is kept as a label but
-	// blanked, so it no longer counts as a figure anywhere.
-	if len(historical[0].Windows) != 1 || historical[0].Windows[0].Known() || historical[0].Known {
-		t.Fatalf("a window past its reset survived a failed read: %+v", historical[0])
+	// The window reset before this failed read and has full capacity again.
+	if len(historical[0].Windows) != 1 || historical[0].Windows[0].LeftPercent != 100 || !historical[0].Known {
+		t.Fatalf("reset window should be full after a failed read: %+v", historical[0])
 	}
 	if notes := service.LowQuotaNotes(historical, nil, afterReset); len(notes) != 0 {
 		t.Fatalf("historical figures warned about a finished window: %v", notes)
@@ -269,8 +268,14 @@ printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":35,"wind
 				t.Fatalf("Codex collector job got %+v", quota)
 			}
 		case "agy":
-			if job.Every < 2*time.Minute {
-				t.Fatalf("agy collector cadence %s exceeds the CLI cache", job.Every)
+			// The job looks every minute; the agy CLI itself runs only when
+			// usage says a read is due (AgyQuotaEvery, or AgyAfterUseEvery
+			// after an agy worker finished; agy_backoff_test.go).
+			if job.Every != agyQuotaCheckEvery || job.WorkerMinInterval != usage.AgyAfterUseEvery {
+				t.Fatalf("agy collector looks every %s, after a worker %s; want %s and %s", job.Every, job.WorkerMinInterval, agyQuotaCheckEvery, usage.AgyAfterUseEvery)
+			}
+			if usage.AgyQuotaEvery < 2*time.Minute || usage.AgyAfterUseEvery < 2*time.Minute {
+				t.Fatalf("agy CLI reads every %s, after use %s: more often than the CLI cache", usage.AgyQuotaEvery, usage.AgyAfterUseEvery)
 			}
 		case "opencode":
 			if quota := job.Read(t.Context(), time.Time{}); quota.Known || quota.Reason != usage.NotExposed {

@@ -49,7 +49,7 @@ func TestOperatorLaunchesCarryCodexHomePastRunningServer(t *testing.T) {
 	t.Setenv("CODEX_HOME", "/caller/home with spaces")
 	t.Setenv(RoleTurnTimeoutEnv, "")
 	env := LauncherEnv()
-	if strings.Join(env, " ") != "MARSHAL_CLOUD_ENDPOINT=off MARSHAL_NO_UPDATE_CHECK=1 MARSHAL_WEB_OPEN=0 "+RoleTurnTimeoutEnv+"= CODEX_HOME=/caller/home with spaces" {
+	if strings.Join(env, " ") != "MARSHAL_CLOUD_ENDPOINT=off MARSHAL_NO_UPDATE_CHECK=1 MARSHAL_WEB_OPEN=0 CODEX_HOME=/caller/home with spaces" {
 		t.Fatalf("LauncherEnv = %q", env)
 	}
 	probe := func(name string) []string {
@@ -91,10 +91,10 @@ func TestLauncherEnvLeavesUnsetVariablesOut(t *testing.T) {
 	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "")
 	t.Setenv("MARSHAL_WEB_OPEN", "")
 	os.Unsetenv("MARSHAL_WEB_OPEN")
-	if got := strings.Join(LauncherEnv(), " "); got != "MARSHAL_NO_UPDATE_CHECK=" {
-		t.Fatalf("LauncherEnv = %q, want only the set (empty) update opt-out", got)
+	if got := strings.Join(LauncherEnv(), " "); got != "" {
+		t.Fatalf("LauncherEnv = %q, want no empty or unset variables", got)
 	}
-	if got := strings.Join(envArgs([]string{"A=1", "", "B="}), " "); got != "-e A=1 -e B=" {
+	if got := strings.Join(envArgs([]string{"A=1", "", "B="}), " "); got != "-e A=1" {
 		t.Fatalf("envArgs = %q", got)
 	}
 }

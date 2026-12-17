@@ -58,7 +58,7 @@ func TestMCPProposalReceiptPreservesTypedRefusalAndEscalation(t *testing.T) {
 	// Pre-apply parse refusal via MCP returns typed parse refusal.
 	if _, _, err := w.serveProposalMCP(t.Context(), lease, "submit", json.RawMessage(`{"submission_id":"bad-1","proposal":{"action":"retry"}}`)); err == nil {
 		t.Fatal("expected parse refusal")
-	} else if r, ok := marshal.RefusalOf(err); !ok || r.Code != marshal.RefusalCodeParseInvalid || r.Effects != marshal.EffectsNone || !slices.Equal(r.NextCommands, []string{"/marshal help"}) {
+	} else if r, ok := marshal.RefusalOf(err); !ok || r.Code != marshal.RefusalCodeParseInvalid || r.Effects != marshal.EffectsNone || !slices.Equal(r.NextCommands, []string{"/help"}) {
 		t.Fatalf("MCP parse refusal = %+v (ok=%v, err=%v)", r, ok, err)
 	}
 

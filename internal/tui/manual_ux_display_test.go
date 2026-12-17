@@ -22,7 +22,7 @@ func TestHomeFirstStartWorkModeChoice(t *testing.T) {
 	b := homeRunning()
 	b.Top.Run, b.Top.State, b.Top.WorkMode, b.Top.ChooseWorkMode = "", "", "auto", true
 	text := strings.Join(renderHome(v, b, homePrimaryOf(b, homeIn{}), 132, 24), "\n")
-	for _, want := range []string{"choose mode", "Work mode  ", "[a/A] Auto · [m/M] Manual"} {
+	for _, want := range []string{"choose mode", "From you  ", "[a/A] Auto · [m/M] Manual"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("home lacks %q:\n%s", want, text)
 		}
@@ -132,16 +132,22 @@ func TestBoardWorkModeKeysAfterChoice(t *testing.T) {
 
 			c := newTypingClock(t)
 			typeOnBoard(w, c, string(key), keySettle+time.Millisecond)
+			// Since v0.9.4 ("One screen, few keys") a bare a acts only on an
+			// architecture card and the Marshal picker is a Ctrl+K action:
+			// with neither shown, a and m start nothing and type nothing.
 			switch key {
 			case 'a':
 				select {
 				case <-architectureStarted:
-				case <-time.After(3 * time.Second):
-					t.Fatalf("a did not start Architecture: %q", w.GetUIState().LastOutput)
+					t.Fatal("a started Architecture with no architecture card shown")
+				default:
+				}
+				if got := w.GetUIState().LastOutput; !strings.HasPrefix(got, "a does nothing here.") {
+					t.Fatalf("unexpected response: %q", got)
 				}
 			case 'm':
-				if !w.marshalPickerOpen() {
-					t.Fatal("m did not open the Marshal picker")
+				if w.marshalPickerOpen() || w.composer.Text() != "" {
+					t.Fatalf("a bare m opened the Marshal picker or typed %q", w.composer.Text())
 				}
 			default:
 				if got := w.GetUIState().LastOutput; !strings.HasPrefix(got, string(key)+" does nothing here.") {
@@ -249,15 +255,15 @@ func TestManualSuggestedCommandsExist(t *testing.T) {
 	}
 	suggested := regexp.MustCompile(`/marshal ([a-z-]+)`)
 	sources := brief + manualStageCall("merge", "order-1") + (&manualTurn{task: "order-1", step: "review"}).waiting()
+	// Exclude the prose introducing the list, keeping each suggested command.
+	sources = strings.ReplaceAll(sources, "The owner can type /marshal commands", "")
 	for _, m := range suggested.FindAllStringSubmatch(sources, -1) {
 		if !strings.Contains(usage, "/marshal "+m[1]) {
 			t.Errorf("/marshal %s is suggested but the Manual usage does not list it", m[1])
 		}
 	}
-	help := StripANSI(strings.Join(func() []string {
-		lines, _, _ := boardVisual{theme: NewTheme(ThemeNoColor, true, true)}.helpOverlay(120, 1000, 0)
-		return lines
-	}(), "\n"))
+	lines, _, _ := boardVisual{theme: NewTheme(ThemeNoColor, true, true)}.helpOverlay(200, 1000, 0)
+	help := StripANSI(strings.Join(lines, "\n"))
 	for _, want := range []string{"a/A  m/M", "when asked: Auto / Manual", "/marshal <step>", "Manual: build review return merge close"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help lacks %q", want)

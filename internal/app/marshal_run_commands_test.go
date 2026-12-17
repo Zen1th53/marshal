@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/store"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 func runCommandForTest(t *testing.T, s *MarshalService, id, operation, task string) marshal.RunCommand {
@@ -388,7 +389,13 @@ func TestRunCommandsUseSingleWriter(t *testing.T) {
 	if run.Tasks[0].FreshSessionRetries != 1 || taskReturns(run.Tasks[0]) != 1 || run.Tasks[1].State != marshal.HandedIn {
 		t.Fatalf("writer ordering: %s", fmt.Sprint(run.Tasks))
 	}
-	s.Drivers["worker"] = driver.Governed{Provider: "worker", Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+	s.Drivers["worker"] = driver.Governed{Provider: "worker", Run: func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+		if req.Replay == nil || req.Replay.Result != first.ResultCommit || req.Replay.Onto != req.Task.BaseCommit {
+			return nil, errors.New("missing owner rebuild replay")
+		}
+		if err := worktree.New(s.Repository, s.Worktrees).ApplyReplay(ctx, req.Worktree, *req.Replay); err != nil {
+			return nil, err
+		}
 		path := filepath.Join(req.Worktree, "a.txt")
 		prior, err := os.ReadFile(path)
 		if err != nil {
@@ -404,8 +411,8 @@ func TestRunCommandsUseSingleWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gitMarshal(ctx, s.Repository, "merge-base", "--is-ancestor", first.ResultCommit, second.ResultCommit); err != nil {
-		t.Fatal("retry did not start from retained commit", err)
+	if second.BaseCommit != first.BaseCommit {
+		t.Fatalf("retry base = %s, want %s", second.BaseCommit, first.BaseCommit)
 	}
 	if got := marshalGit(t, s.Repository, "show", second.ResultCommit+":a.txt"); got != "done\nagain" {
 		t.Fatalf("retry contents = %q", got)

@@ -166,17 +166,16 @@ func TestStopAllBusyLaneStopsRealWorker(t *testing.T) {
 		select {
 		case fn := <-w.uiEvents:
 			fn()
-			if strings.Contains(w.GetUIState().LastOutput, "Stopped all worker sessions") {
+			if strings.Contains(w.GetUIState().LastOutput, stopWorkAnswer) {
 				w.commandWG.Wait()
 				if !w.commandBusy.Load() {
 					t.Fatal("ordinary lane ownership lost")
 				}
-				w.tmuxMu.Lock()
-				remaining := len(w.tmuxActiveWins)
-				w.tmuxMu.Unlock()
-				if remaining != 0 {
-					t.Fatal("worker was not stopped")
-				}
+				waitFor(t, func() bool {
+					w.tmuxMu.Lock()
+					defer w.tmuxMu.Unlock()
+					return len(w.tmuxActiveWins) == 0
+				})
 				return
 			}
 		case <-deadline:

@@ -37,6 +37,15 @@ func TestNamedPauseActionsMatchTerminal(t *testing.T) {
 			if started {
 				t.Fatal("unexpected asynchronous action")
 			}
+			if tc.op == "pause/stop" {
+				// Since v0.9.2 (one Stop) the Web Board's Stop is the
+				// toolbar's; a paused card that is not a safety stop
+				// points there and stops nothing.
+				if res.Status != "refused" || res.Text != "Use Stop in the toolbar." || len(*calls) != 0 {
+					t.Fatalf("web card stop: %+v %v", res, *calls)
+				}
+				return
+			}
 			wantCalls := append([]string(nil), (*calls)...)
 			terminal, terminalCalls := webPausedWorkspace(t, pause)
 			before := terminal.outputSeq.Load()
@@ -78,10 +87,18 @@ func mustPause(t *testing.T, w *Workspace) v2Pause {
 	return z
 }
 
+// Since v0.9.14 a pause outranks every other card ("From you shows the most
+// urgent thing first: a pause..."), so the guard card is shown, and set
+// aside, on a Board with no paused run.
 func TestNamedDismissKeepsPendingDecision(t *testing.T) {
-	w, _ := webPausedWorkspace(t, leasePause)
+	w := emptyBoardWorkspace(t)
+	t.Cleanup(w.Close)
+	t.Cleanup(func() { v2Cards.Delete(w) })
 	w.guard.alert = &guardAlert{at: time.Now(), paths: []string{"file.go"}, wasDirty: map[string]bool{}}
 	f := webCard(t, w)
+	if f.Decision == nil || f.Decision.Kind != decisionGuard {
+		t.Fatalf("no guard card: %+v", f.Decision)
+	}
 	id := webboard.CardID(f)
 	a := webboard.Action{Kind: "decide", Card: id, Revision: "old", Choice: "card/dismiss"}
 	if res := w.webBoardAct(t.Context(), a); res.Status != "stale" {

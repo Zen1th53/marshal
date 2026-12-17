@@ -45,14 +45,24 @@ func TestUpdateNoticeSurvivesActivity(t *testing.T) {
 }
 
 // The registry entry is what makes the command discoverable in autocomplete
-// and the palette, and it names the key the notice tells the user to press.
+// and the palette, and it advertises what the notice tells the user: the
+// typed /update command. Since 0.9.4 ("One screen, few keys": every other
+// action is in Ctrl+K) it names no function key; the notice says
+// "/update install", never F10.
 func TestUpdateIsAdvertisedWithItsKey(t *testing.T) {
+	notice := strings.Join(activitySection(UIState{UpdateAvailable: "v9.9.9"}, NewTheme(ThemeNoColor, false, false), 120), "\n")
+	if !strings.Contains(notice, "/update install") || strings.Contains(notice, "F10") {
+		t.Fatalf("the update notice should name /update install and no function key:\n%s", notice)
+	}
 	for _, capability := range GlobalRegistry.All() {
 		if capability.TUISurface != "/update" {
 			continue
 		}
-		if capability.KeyboardPath != "F10" {
-			t.Fatalf("/update advertises key %q, but the notice tells the user F10", capability.KeyboardPath)
+		if capability.KeyboardPath != "" {
+			t.Fatalf("/update advertises key %q, but the notice tells the user to type /update install", capability.KeyboardPath)
+		}
+		if !strings.Contains(capability.PalettePath, "update") {
+			t.Fatalf("/update cannot be found in Ctrl+K: palette words %q", capability.PalettePath)
 		}
 		if capability.CLISurface != "marshal update" {
 			t.Fatalf("/update advertises CLI surface %q", capability.CLISurface)

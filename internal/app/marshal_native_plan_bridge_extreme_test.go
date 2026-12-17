@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/goalintake"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -25,7 +26,7 @@ import (
 func canonicalNativeBridgeFixture(t *testing.T, pending ...bool) (*Runtime, MarshalDraft, model.HarnessProfile) {
 	t.Helper()
 	tools := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tools, "codex"), []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then printf 'fixture-1\\n'; else exit 91; fi\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(tools, "codex"), []byte(strings.Replace(fixtureCLI("exit 91"), "echo 1.0.0", "echo fixture-1", 1)), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -59,8 +60,8 @@ func canonicalNativeBridgeFixture(t *testing.T, pending ...bool) (*Runtime, Mars
 		Tasks: []marshal.Task{{Type: marshal.TaskChange, PlanTaskID: "fix", Title: pt.Title, Worker: "codex", Mode: marshal.Governed,
 			Files: pt.Paths, Criteria: pt.Criteria, DependsOn: []string{}, Instructions: pt.Instructions, ExpectedOutput: pt.ExpectedOutput,
 			Checks: []marshal.Check{{Command: "true", Criteria: pt.Criteria}}}}}
-	profile := model.HarnessProfile{Harness: "codex", InstalledVersion: "fixture-1", SupportedModels: []string{"fixture-model"},
-		DefaultModel: "fixture-model", ProbeEvidenceID: "fixture-probe", ProbedAt: time.Now().UTC()}
+	profile := model.HarnessProfile{Harness: "codex", InstalledVersion: "fixture-1", SupportedModels: []string{"gpt-6.2-sol"},
+		DefaultModel: "gpt-6.2-sol", MarshalVersion: buildversion.Version, ExpiresAt: time.Now().Add(time.Hour), ProbeEvidenceID: "fixture-probe", ProbedAt: time.Now().UTC()}
 	return r, draft, profile
 }
 
@@ -83,7 +84,7 @@ func TestNativeMarshalBridgeReassignsUnverifiedWorker(t *testing.T) {
 	if canonical.Tasks[0].Worker != "codex" || canonical.Plan.Routes["fix"].Provider != "codex" {
 		t.Fatalf("worker not reassigned: %s route %+v", canonical.Tasks[0].Worker, canonical.Plan.Routes["fix"])
 	}
-	if !strings.Contains(canonical.Plan.RevisionReason, `requested provider="opencode" model=""; selected provider="codex" model="fixture-model"`) {
+	if !strings.Contains(canonical.Plan.RevisionReason, `requested provider="opencode" model=""; selected provider="codex" model="gpt-6.2-sol"`) {
 		t.Fatalf("missing reassignment provenance: %s", canonical.Plan.RevisionReason)
 	}
 	if !strings.Contains(canonical.Plan.RevisionReason, `reason="provider cooldown: 429 fixture quota exhausted"`) {
@@ -166,7 +167,9 @@ func TestNativeMarshalBridgeUsesOwnerBuilder(t *testing.T) {
 func TestNativeMarshalBridgeRequiresVerifiedProfileThenApprovesExactCanonicalRun(t *testing.T) {
 	r, draft, profile := canonicalNativeBridgeFixture(t)
 	ctx := t.Context()
-	if _, err := r.PrepareNativeMarshalDraft(ctx, "SESSION-required", draft); err == nil || !strings.Contains(err.Error(), "verified harness profile required") {
+	// Without a profile Marshal verifies codex itself (v0.9.13); the fixture
+	// CLI fails that probe, and the draft is refused as invalid input naming it.
+	if _, err := r.PrepareNativeMarshalDraft(ctx, "SESSION-required", draft); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("missing profile accepted: %v", err)
 	}
 	if _, err := r.Plans().Current(ctx, r.Marshal().CanonicalPlanProjectID()); !errors.Is(err, plan.ErrPlanNotFound) {
@@ -197,7 +200,7 @@ func TestNativeMarshalBridgeRequiresVerifiedProfileThenApprovesExactCanonicalRun
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.Value.Budget.WallTime.Task = 17
+	settings.Value.ReworkLimit = 3
 	if _, err := r.Store().SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}
@@ -227,8 +230,8 @@ func TestNativeMarshalBridgeRequiresVerifiedProfileThenApprovesExactCanonicalRun
 	if _, err := s.Approve(ctx, "native-bridge", review); err == nil || grants != 0 {
 		t.Fatalf("changed model profile approved: grants=%d err=%v", grants, err)
 	}
-	profile.DefaultModel = "fixture-model"
-	profile.SupportedModels = []string{"fixture-model"}
+	profile.DefaultModel = "gpt-6.2-sol"
+	profile.SupportedModels = []string{"gpt-6.2-sol"}
 	if err := r.Store().SaveHarnessProfile(ctx, profile); err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +239,7 @@ func TestNativeMarshalBridgeRequiresVerifiedProfileThenApprovesExactCanonicalRun
 	if err != nil {
 		t.Fatal(err)
 	}
-	if grants != 1 || !approved.Process05Bound || approved.State != marshal.Approved || approved.PlanVersion != 2 || approved.Tasks[0].Worker != "codex" || approved.Budget.WallTime.Task != 17 {
+	if grants != 1 || !approved.Process05Bound || approved.State != marshal.Approved || approved.PlanVersion != 2 || approved.Tasks[0].Worker != "codex" || approved.Settings.ReworkLimit != 3 {
 		t.Fatalf("canonical approval did not reconstruct bound Process 05 run: grants=%d run=%+v", grants, approved)
 	}
 	stored, err := r.Store().GetPlan(ctx, approved.PlanID, approved.PlanVersion)
@@ -296,8 +299,8 @@ func TestNativeMarshalBridgeSameGoalDraftConflictPreservesActivePlan(t *testing.
 	}
 }
 
-func TestNativeMarshalCanonicalApprovalRefusesChangedGoalAndBudgetButIgnoresPackSourceEdits(t *testing.T) {
-	for _, mutation := range []string{"goal", "budget", "pack"} {
+func TestNativeMarshalCanonicalApprovalRefusesChangedGoalAndReworkLimitButIgnoresPackSourceEdits(t *testing.T) {
+	for _, mutation := range []string{"goal", "rework-limit", "pack"} {
 		t.Run(mutation, func(t *testing.T) {
 			r, draft, profile := canonicalNativeBridgeFixture(t)
 			ctx := t.Context()
@@ -353,12 +356,12 @@ func TestNativeMarshalCanonicalApprovalRefusesChangedGoalAndBudgetButIgnoresPack
 				if err := r.Store().SaveGoalContract(ctx, goal, goal.Revision-1); err != nil {
 					t.Fatal(err)
 				}
-			case "budget":
+			case "rework-limit":
 				settings, err := r.Store().GetMarshalSettings(ctx, s.ProjectID)
 				if err != nil {
 					t.Fatal(err)
 				}
-				settings.Value.Budget.WallTime.Task = 17
+				settings.Value.ReworkLimit = 3
 				if _, err := r.Store().SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 					t.Fatal(err)
 				}

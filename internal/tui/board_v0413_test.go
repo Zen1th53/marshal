@@ -81,10 +81,21 @@ func TestBoardSaysAReviewRunsNotAStall(t *testing.T) {
 			if !strings.HasPrefix(header, " MARSHAL · smoke") || !strings.Contains(header, "REVIEWING · 0 building · 1 reviewing · ") {
 				t.Errorf("driving=%t, %d columns: the header does not say what runs: %q", driving, cols, header)
 			}
-			for _, want := range []string{"Now        0 building · 1 reviewing · 1 queued (0/2 done)", "top-words handed in for review", "0 building · 1 reviewing"} {
+			for _, want := range []string{"Now        0 building · 1 reviewing · 1 queued (0/2 done)", "0 building · 1 reviewing"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("driving=%t, %d columns: no %q in\n%s", driving, cols, want, text)
 				}
+			}
+			// v0.9.3 ("A calmer Home"): Home has no Activity row; the
+			// hand-in is the Run page's latest Activity.
+			var b vm.Board
+			b.Activity = flowActivity(in)
+			var side []string
+			for _, l := range runSideLines(in.v, b, trialNow) {
+				side = append(side, l.text)
+			}
+			if !strings.Contains(strings.Join(side, "\n"), "top-words handed in for review") {
+				t.Errorf("driving=%t: the Run page's Activity lacks the hand-in: %q", driving, side)
 			}
 			for _, not := range []string{"NOT RUNNING", "/marshal stop", "top-words building", "1 running"} {
 				if strings.Contains(text, not) {
@@ -111,7 +122,7 @@ func TestBoardSaysAResultCheckIsNotAStall(t *testing.T) {
 		t.Fatalf("the Marshal checks the result: state %q, want RUNNING", state)
 	}
 	text := trialHome(in, 90, 20)
-	if !strings.Contains(text, "top-words  building (worker done, checking the result)") || strings.Contains(text, "/marshal stop") {
+	if tasks := flowTasks(in); len(tasks) != 1 || tasks[0].ID != "top-words" || tasks[0].Note != "worker done, checking the result" || strings.Contains(text, "/marshal stop") {
 		t.Fatalf("the check is not named, or the stall hint shows:\n%s", text)
 	}
 	if header := strings.SplitN(text, "\n", 2)[0]; !strings.HasPrefix(header, " MARSHAL · smoke") || !strings.Contains(header, "RUNNING · 0 building · 0 reviewing · ") {
@@ -139,14 +150,12 @@ func TestHomeActivityIsTheLatestEvent(t *testing.T) {
 		{Type: events.EventTypeMarshalTaskMerged, TaskID: "order-1", At: trialNow.Add(-6 * time.Minute)},
 	}, 0, false)
 	in.notes = []foldedNote{{Text: "Set up Marshal in this project. Committed CAPABILITIES.yaml.", First: trialNow.Add(-11 * time.Minute), Last: trialNow.Add(-11 * time.Minute), Count: 1}}
+	// v0.9.3 ("A calmer Home"): Home shows header, Now, From you and one
+	// key line; Activity is on the Run page, newest first.
 	text := trialHome(in, 90, 20)
-	if !strings.Contains(text, "merge   order-1 merged") {
-		t.Fatalf("Activity is not the merge, the latest event:\n%s", text)
-	}
 	if strings.Contains(text, "Set up Marshal") {
-		t.Fatalf("Activity still shows the setup note:\n%s", text)
+		t.Fatalf("Home shows the old setup note:\n%s", text)
 	}
-	// The Run page lists the latest events too, newest first.
 	var b vm.Board
 	b.Activity = flowActivity(in)
 	side := runSideLines(in.v, b, trialNow)
@@ -167,18 +176,14 @@ func boardQuestions() []struct{ name, text, key string } {
 	hold := func(h quitHold) quitHold { return h }
 	sessions := []string{"claude", "codex", "opencode"}
 	q := []struct{ name, text, key string }{
-		{"quit, work running", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "⏎ or d: detach"},
-		{"quit, work running: stop", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "s: stop everything"},
-		{"quit, run open", quitAskStatus(quitAskDetach, hold(quitHold{openRun: true})), "⏎ or d: detach"},
-		{"quit, chat open", quitAskStatus(quitAskDetach, hold(quitHold{chat: true})), "s: stop everything"},
-		{"quit, three sessions and another terminal", quitAskStatus(quitAskDetach, hold(quitHold{sessions: sessions, others: 1})), "⏎ or d: detach"},
-		{"quit, three sessions and another terminal: stop", quitAskStatus(quitAskDetach, hold(quitHold{sessions: sessions, others: 1})), "s: stop everything"},
-		{"quit outside tmux", quitAskStatus(quitAskStop, hold(quitHold{sessions: sessions})), "s: stop everything"},
-		{"quit, nothing open", quitAskStatus(quitAskQuit, quitHold{}), "⏎ quits"},
-		{"leave terminal", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "⏎ or d detaches"},
-		{"palette /quit", paletteStops["/quit"], "⏎ stops everything"},
+		{"quit, work running", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "⏎ or d detaches"},
+		{"quit, run open", quitAskStatus(quitAskQuit, hold(quitHold{openRun: true})), "⏎ leaves"},
+		{"quit, chat open", quitAskStatus(quitAskQuit, hold(quitHold{chat: true})), "⏎ leaves"},
+		{"quit, three sessions and another terminal", quitAskStatus(quitAskDetach, hold(quitHold{sessions: sessions, others: 1})), "⏎ or d detaches"},
+		{"quit outside tmux", quitAskStatus(quitAskStop, hold(quitHold{working: true})), "Esc stays"},
+		{"quit, nothing open", quitAskStatus(quitAskQuit, quitHold{}), "⏎ leaves"},
 		{"palette Stop", paletteStops["/stop"], "Press Enter in a moment"},
-		{"Ctrl+X", stopAskNote, "Ctrl+X again stops them"},
+		{"Ctrl+X", stopAskNote, "Ctrl+X again in a moment"},
 		{"stop the run (paused card)", stopRunAsk, "Press Enter in a moment"},
 		{"send a reply", sendReplyAsk("yes, go on with the smaller change"), "Press Enter again a moment later to send"},
 		{"Ctrl+C", "Press Ctrl+C again to exit, or /quit. Durable session data is preserved.", "Ctrl+C again"},
@@ -200,7 +205,7 @@ func TestBoardQuestionsShowTheirKeysAt80And90Columns(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	b := vm.Board{Top: vm.TopBar{Project: "smoke", State: "RUNNING", Workers: 1, Clock: trialNow, WorkMode: "manual"}}
 	b.NowLine = vm.NowLine{Work: "1 running", FromYou: "nothing", FromYouOK: true}
-	b.Paused = &vm.Paused{Title: "Paused · the run waits for you", Will: "tell the Marshal what to change", Actions: []vm.Key{{Key: "⏎", Label: "tell the Marshal what to change"}, {Key: "x", Label: "stop the run"}}}
+	b.Paused = &vm.Paused{Title: "Paused · the run waits for you", Will: "tell the Marshal what to change", Actions: []vm.Key{{Key: "y", Label: "tell the Marshal what to change"}, {Key: "x", Label: "Stop"}}}
 	for _, q := range boardQuestions() {
 		for _, cols := range []int{80, 90, 132} {
 			v := boardVisual{status: q.text, now: trialNow}
@@ -220,7 +225,10 @@ func TestBoardQuestionsShowTheirKeysAt80And90Columns(t *testing.T) {
 				if !strings.Contains(got, q.key) {
 					t.Errorf("%s, %s, %d columns: the key %q is not on screen:\n%s", q.name, name, cols, q.key, strings.Join(plainLines(frame), "\n"))
 				}
-				if !strings.Contains(got, whole) {
+				// v0.9.3 ("A calmer Home"): Home keeps its key line on the
+				// second-last row, so its status is one row, cut after the
+				// key (renderHome); the pages and the focused card wrap it.
+				if name != "home" && !strings.Contains(got, whole) {
 					t.Errorf("%s, %s, %d columns: the question is cut:\n%s", q.name, name, cols, strings.Join(plainLines(frame), "\n"))
 				}
 			}
@@ -245,7 +253,7 @@ func TestBoardAnswersAfterAQuestionAreReadWholeAt80Columns(t *testing.T) {
 		tooSoonNote("Marshal did not quit", "Press q, then Enter a moment later."),
 	} {
 		for _, cols := range []int{80, 90} {
-			frame := renderHome(boardVisual{status: text, now: trialNow}, vm.Board{Top: vm.TopBar{Project: "smoke"}}, homePrimary{}, cols, 24)
+			frame := (boardVisual{status: text, now: trialNow}).statusRows(cols, 24)
 			if got := visible(frame); !strings.Contains(got, strings.Join(strings.Fields(text), " ")) {
 				t.Errorf("%d columns: cut:\n%s", cols, strings.Join(plainLines(frame), "\n"))
 			}
@@ -275,6 +283,10 @@ func TestHomeLinesAreNotCutMidSentenceAt80And90Columns(t *testing.T) {
 		Pause: &marshal.Pause{Reason: "governed task top-words-test reached its rework limit", Code: marshal.CodeGovernedRework, Action: marshal.PauseUsePlan, TaskID: "top-words-test"},
 		Tasks: []marshal.Task{{PlanTaskID: "top-words-test", Worker: "codex", State: marshal.Returned}}}
 	paused := trialFlow(run, nil, 0, false)
+	merge, task := "merge it", "governed task"
+	if editionExtreme {
+		merge, task = "merge it to put it on your branch", "task"
+	}
 	for _, cols := range []int{80, 90} {
 		var b vm.Board
 		b.Top, b.NowLine, b.Tasks = flowTop(paused), flowNowLine(paused), flowTasks(paused)
@@ -282,8 +294,8 @@ func TestHomeLinesAreNotCutMidSentenceAt80And90Columns(t *testing.T) {
 		p := homePrimary{label: turn.label(), kind: "manual", task: turn.task, manual: turn}
 		got := visible(renderHome(paused.v, b, p, cols, 24))
 		for _, want := range []string{
-			"order-1 is built: merge it to put it on your branch (a review first is optional) — y merge order-1",
-			"▮ waits for you · governed task top-words-test reached its rework limit",
+			"order-1 is built: " + merge + " (a review first is optional) · say “merge order-1” in chat — y merge order-1",
+			"▮ waits for you · " + task + " top-words-test reached its rework limit",
 		} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%d columns: no %q in %q", cols, want, got)
@@ -404,8 +416,7 @@ func TestRequirementsConfirmedInChatCloseTheCard(t *testing.T) {
 			t.Fatalf("%s: confirmed = %t, architecture offered = %t, want both %t", c.name, confirmed, offered, c.closes)
 		}
 		if c.closes {
-			action, ok := boardAction("architecture.browse")
-			if !ok || !strings.Contains(w.state.LastOutput, "Press "+action.Keys+" on the Board") {
+			if !strings.Contains(w.state.LastOutput, "Press w on the Board to open the architecture in your browser.") {
 				t.Fatalf("%s: architecture shortcut missing from activity: %q", c.name, w.state.LastOutput)
 			}
 			// From you no longer asks for the requirements.

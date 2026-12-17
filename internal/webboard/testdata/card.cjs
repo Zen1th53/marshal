@@ -1,16 +1,18 @@
-// Exercise the shipped renderer with a stale architecture frame plus a new chat question.
+// Exercise the shipped renderer as a chat question replaces the architecture card.
 const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
 const script = fs.readFileSync(process.argv[2] || 'page/app.js', 'utf8');
 const elements = new Map();
 const get = id => { if (!elements.has(id)) elements.set(id, { hidden: false }); return elements.get(id); };
 const card = get("card");
 const context = vm.createContext({
-  $: get, clear: () => {}, setText: () => {}, renderButtons: () => {}, changed: () => true, confirmStep: null, pending: false, armedStop: null, planOpen: "", editing: null,
+  document: { addEventListener() {} }, armedSafetyStop: null, $: get, clear: () => {}, setText: () => {}, renderButtons: () => {}, changed: () => true, confirmStep: null, pending: false, armedStop: null, planOpen: "", editing: null,
 });
 for (const [start, end] of [['  function asksOwner(', '  // ---- small helpers'], ['  function renderCard(', '  // renderButtons']]) {
   vm.runInContext(script.slice(script.indexOf(start), script.indexOf(end)), context);
 }
-context.frame = { nowLine: { chatAsked: true }, decision: { kind: 'architecture', nodes: [], lines: [], title: 'Accept architecture' } };
+// applyFromYou clears Decision when the chat question wins priority.
+card.hidden = false;
+context.frame = { inbox: {}, nowLine: { chatAsked: true }, decision: null };
 vm.runInContext('renderCard(frame)', context);
 assert.equal(card.hidden, true, 'architecture card hides the Marshal question');
 // Question choices and guard cancellation must remain server actions.

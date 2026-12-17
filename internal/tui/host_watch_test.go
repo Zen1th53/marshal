@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,7 +109,9 @@ func testWatcher(t testing.TB, sink laneCapSink) (*hostWatcher, *fakeHost, *fake
 	h.facts = func() hostFacts {
 		return hostFacts{Hostname: "dev-workstation", OS: "Arch Linux", Kernel: "7.2.11-arch1-1", BootAt: hostEpoch.Add(-8*time.Hour - 3*time.Minute), Iface: "eno1", IP: "10.200.30.21", MaxGHz: 5.6, Swap: "zram 64 GiB", Storage: "2 × Lexar SSD NM610 PRO 2TB 2.0 TB NVMe", CacheDir: "~/.cache/go-build"}
 	}
-	h.cacheSize = func(context.Context) (uint64, bool) { return 24e9, true }
+	h.cacheSize = func(context.Context) (hostwatch.GoCacheSize, bool) { return hostwatch.GoCacheSize{Bytes: 24e9}, true }
+	// The goldens paint the Host view as open; the cache is measured when it opens.
+	h.viewOpen = func() bool { return true }
 	if sink != nil {
 		h.guard = &hostLaneGuard{sink: sink}
 	}
@@ -249,7 +252,9 @@ func TestHostViewContent(t *testing.T) {
 		"last minute",
 		"CPU package > 90 °C (30 s avg)  OK",
 		"root free < 10 GB or 5%",
-		"available < 8 GiB",
+		// v0.8.4: "the memory warning follows the machine's size": a tenth
+		// of this 62 GiB machine is below the 8 GiB rule.
+		"available < 6.2 GiB",
 		"what Marshal noticed and did",
 		"GUARD · package 30 s avg",
 		"starting at most 6 workers until it cools",
@@ -267,6 +272,44 @@ func TestHostViewContent(t *testing.T) {
 				t.Fatalf("ASCII line %d has %q: %s", i, r, l)
 			}
 		}
+	}
+}
+
+// The go build cache walk costs tens of CPU seconds on a large cache, so
+// the periodic sample never starts it: only the Host view opening does, at
+// most once per hostwatch.GoCacheEvery.
+func TestHostGoCacheNoWalkOnPeriodicTick(t *testing.T) {
+	h, _, c := testWatcher(t, nil)
+	var walks atomic.Int32
+	h.cacheSize = func(context.Context) (hostwatch.GoCacheSize, bool) {
+		walks.Add(1)
+		return hostwatch.GoCacheSize{Bytes: 300e9, Large: true}, true
+	}
+	var open atomic.Bool
+	h.viewOpen = open.Load
+	steps(h, c, 15*60) // fifteen minutes of samples, Host view closed
+	if n := walks.Load(); n != 0 {
+		t.Fatalf("%d go build cache walks on the periodic tick", n)
+	}
+	snap := h.snapshot()
+	if snap.GoCache.Known {
+		t.Fatal("cache size known without a walk")
+	}
+	open.Store(true)
+	steps(h, c, 10*60) // the view opens and stays open
+	if n := walks.Load(); n != 1 {
+		t.Fatalf("%d walks for one opening of the Host view", n)
+	}
+	open.Store(false)
+	steps(h, c, 5)
+	open.Store(true)
+	steps(h, c, 5) // reopened within the TTL
+	if n := walks.Load(); n != 1 {
+		t.Fatalf("%d walks after reopening within %s", n, hostwatch.GoCacheEvery)
+	}
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, true)}
+	if text := strings.Join(v.hostLines(h.snapshot(), 160, 60), "\n"); !strings.Contains(text, "large, over 300 GB") {
+		t.Fatalf("Host view does not show a cache past the budget as large:\n%s", text)
 	}
 }
 
@@ -292,7 +335,7 @@ func TestHostPolicyEdgesLogAndNotice(t *testing.T) {
 	}
 	f.set(func(f *fakeHost) { f.free = 200e9; f.avail = 4 * gibBytes })
 	steps(h, c, 2)
-	if !logHas(h, "disk", "Disk space is fine again") || !logHas(h, "memory", "Available memory 4.00 GiB < threshold 8.00 GiB") {
+	if !logHas(h, "disk", "Disk space is fine again") || !logHas(h, "memory", "Available memory 4.00 GiB < threshold 6.20 GiB") {
 		t.Fatalf("log %+v", h.snapshot().Log)
 	}
 	if n := h.snapshot().Notice; !strings.Contains(n, "Available memory") {
@@ -418,20 +461,23 @@ func TestHostViewKeys(t *testing.T) {
 	w, _ := boardWorkspace(t)
 	defer w.Close()
 	press := func(r rune) bool { return w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: r}) }
-	if press('h') || w.hostView.Load() {
-		t.Fatal("h opened a Host view with no watcher")
+	// Since v0.9.4 ("One screen, few keys") the Host view opens from Ctrl+K;
+	// a bare h or 2 on Home opens nothing.
+	openHost := func() { w.runBoardAction(t.Context(), "view.host") }
+	if openHost(); w.hostView.Load() {
+		t.Fatal("the Host action opened a Host view with no watcher")
 	}
 	h, _, _ := testWatcher(t, nil)
 	w.hostWatch.Store(h)
 	for _, r := range []rune{'h', '2'} {
-		if !press(r) || !w.hostView.Load() {
-			t.Fatalf("%c did not open the Host view", r)
-		}
-		if !press(r) || w.hostView.Load() {
-			t.Fatalf("%c did not return to the Board", r)
+		if press(r); w.hostView.Load() {
+			t.Fatalf("a bare %c on Home opened the Host view", r)
 		}
 	}
-	press('h')
+	openHost()
+	if !w.hostView.Load() {
+		t.Fatal("the Host action did not open the Host view")
+	}
 	if !w.handleBoardKey(KeyEvent{Type: KeyEsc}) || w.hostView.Load() {
 		t.Fatal("Esc did not return to the Board")
 	}
@@ -473,7 +519,7 @@ func TestHostCPUBusy(t *testing.T) {
 		wantOK  bool
 	}{
 		{"two samples", []hostwatch.Sample{tick(10000, 8500), tick(12000, 10000)}, 25, true},
-		{"newest without ticks skipped", []hostwatch.Sample{tick(10000, 8500), tick(12000, 10000), noTick}, 25, true},
+		{"newest without ticks unavailable", []hostwatch.Sample{tick(10000, 8500), tick(12000, 10000), noTick}, 0, false},
 		{"one sample", []hostwatch.Sample{tick(10000, 8500)}, 0, false},
 		{"decreasing total", []hostwatch.Sample{tick(12000, 10000), tick(10000, 8500)}, 0, false},
 		{"fewer than two with ticks", []hostwatch.Sample{noTick, tick(12000, 10000), noTick}, 0, false},

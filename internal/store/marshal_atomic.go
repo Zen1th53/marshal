@@ -122,14 +122,7 @@ func saveMarshalStateTx(ctx context.Context, tx *sql.Tx, projectID, runID string
 		return err
 	}
 	for _, task := range run.Tasks {
-		if task.PlanTaskID == "" {
-			return fmt.Errorf("%w: missing task identity", model.ErrInvalid)
-		}
-		data, err := json.Marshal(task)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO marshal_tasks(run_id,task_id,revision,data_json) VALUES(?,?,1,?) ON CONFLICT(run_id,task_id) DO UPDATE SET revision=revision+1,data_json=excluded.data_json`, runID, task.PlanTaskID, string(data)); err != nil {
+		if err := projectMarshalTaskTx(ctx, tx, runID, task); err != nil {
 			return err
 		}
 	}
@@ -244,5 +237,21 @@ func (s *Store) SaveMarshalPlanState(ctx context.Context, projectID, runID strin
 		return err
 	}
 	s.notifyMarshalChanged(ctx, projectID, runID)
+	return nil
+}
+
+// projectMarshalTaskTx writes a task validated by the run revision transaction
+// or explicitly closed during withdrawal of a final repair.
+func projectMarshalTaskTx(ctx context.Context, tx *sql.Tx, runID string, task marshal.Task) error {
+	if task.PlanTaskID == "" {
+		return fmt.Errorf("%w: missing task identity", model.ErrInvalid)
+	}
+	data, err := json.Marshal(task)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO marshal_tasks(run_id,task_id,revision,data_json) VALUES(?,?,1,?) ON CONFLICT(run_id,task_id) DO UPDATE SET revision=revision+1,data_json=excluded.data_json`, runID, task.PlanTaskID, string(data)); err != nil {
+		return err
+	}
 	return nil
 }

@@ -28,7 +28,7 @@ func TestBoardRunStoppedNotice(t *testing.T) {
 	}
 	v := w.stopVisual(p)
 	stop, ok := v.stopNotice()
-	if line := StripANSI(v.stopLine(stop)); !ok || line != "▮ stopped · Enter: try again · The run stopped unexpectedly." {
+	if line := StripANSI(v.stopLine(stop)); !ok || line != "▮ stopped · Ctrl+K decide, then y: try again · The run stopped unexpectedly." {
 		t.Fatalf("footer stop line = %q", line)
 	}
 }
@@ -36,14 +36,14 @@ func TestBoardRunStoppedNotice(t *testing.T) {
 func TestStopEnterUsesStructuredAction(t *testing.T) {
 	b := boardmodel.Board{Run: boardmodel.RunHead{State: marshal.AwaitingUser, Next: []string{"Press Enter to try again."}, PauseAction: marshal.PauseRetryTask, PauseTask: "T-1"}}
 	stop, ok := (boardVisual{board: b}).stopNotice()
-	if !ok || strings.Join(stop.commands, ",") != "/marshal retry T-1,/marshal resume" {
+	if !ok || strings.Join(stop.commands, ",") != "/marshal retry T-1,continue" {
 		t.Fatalf("structured action commands: %+v, %v", stop, ok)
 	}
 
 	b.Run.PauseAction, b.Run.PauseTask = "", ""
 	b.Run.Next = []string{"resolve …, then /marshal retry T-1 and /marshal resume"}
 	stop, ok = (boardVisual{board: b}).stopNotice()
-	if !ok || strings.Join(stop.commands, ",") != "/marshal retry T-1,/marshal resume" || stop.verb != "retry the task" {
+	if !ok || strings.Join(stop.commands, ",") != "/marshal retry T-1,continue" || stop.verb != "retry the task" {
 		t.Fatalf("legacy pause commands: %+v, %v", stop, ok)
 	}
 }
@@ -138,7 +138,7 @@ func TestBoardStopShowsKnownDeliveryReason(t *testing.T) {
 	note := marshalOutcomeNote(marshal.Run{}, err)
 	b := boardmodel.Board{Run: boardmodel.RunHead{State: marshal.Verifying}}
 	got, ok := (boardVisual{board: b, stopped: true, note: note}).stopNotice()
-	if !ok || got.reason != stop.Reason || got.next != stop.Next || strings.Join(got.commands, ",") != "/marshal resume" {
+	if !ok || got.reason != stop.Reason || got.next != "Stash them (git stash -u) or undo them, then press y and confirm with Enter to finish delivering." || strings.Join(got.commands, ",") != "continue" {
 		t.Fatalf("known stop: %+v (note %q)", got, note)
 	}
 	if strings.Contains(note, "/tmp/x") || strings.Contains(note, "detach") {
@@ -177,7 +177,7 @@ func TestBoardStopShowsQuotaWaitReason(t *testing.T) {
 	note := marshalOutcomeNote(marshal.Run{}, fmt.Errorf("dispatch: %w", quotaStop{}))
 	b := boardmodel.Board{Run: boardmodel.RunHead{State: marshal.Verifying}}
 	got, ok := (boardVisual{board: b, stopped: true, note: note}).stopNotice()
-	if !ok || got.reason != "Every AI provider for governed mode is at its usage limit until 18:00." || got.next != "Press Enter after that time to try again." {
+	if !ok || got.reason != "Every AI provider for governed mode is at its usage limit until 18:00." || got.next != "Press y and confirm with Enter after that time to try again." {
 		t.Fatalf("quota stop: %+v (note %q)", got, note)
 	}
 	w, _ := boardWorkspace(t)

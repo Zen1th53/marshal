@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,12 +23,11 @@ func TestRequiredCloseOrchestrationActualHostChecksReviewsJournalAndTarget(t *te
 	r.requiredIntegrationSources.mu.Lock()
 	source := r.requiredIntegrationSources.byRun[session.Binding.RunID]
 	r.requiredIntegrationSources.mu.Unlock()
-	binary, err := os.ReadFile(cli.Binary)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The fixture CLI answers the provider probes (--version, --help) that
+	// the strong-model selection of the final checker and the architecture
+	// reviewer asks since 0.9.13, and runs the host fixture for turns.
 	tools := t.TempDir()
-	if err = os.WriteFile(filepath.Join(tools, "claude"), binary, 0700); err != nil {
+	if err = os.WriteFile(filepath.Join(tools, "claude"), []byte(fixtureCLIForBinary(cli.Binary)), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -35,6 +35,7 @@ func TestRequiredCloseOrchestrationActualHostChecksReviewsJournalAndTarget(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, r, service, "claude")
 	// This host fixture imports hand-ins directly; it has no native worker scan.
 	service.HandInGuard = nil
 	service.Verify = service.verifyByChecks
@@ -72,7 +73,23 @@ func TestRequiredCloseOrchestrationActualHostChecksReviewsJournalAndTarget(t *te
 	if _, err = gitMarshal(ctx, r.ProjectRoot(), "switch", "--detach", run.BaseCommit); err != nil {
 		t.Fatal(err)
 	}
-	if err = service.Close(ctx, source.marshalRunID); err != nil {
+	// v0.9.1: an Auto run is delivered only by the owner's Deliver card.
+	// An ordinary Close is refused; the owner's answer on the exact card
+	// runs the same host Close orchestration.
+	if err = service.Close(ctx, source.marshalRunID); !errors.Is(err, ErrOwnerDeliveryRequired) {
+		t.Fatal("ordinary Close bypassed the owner's Deliver card", err)
+	}
+	id := source.marshalRunID
+	confirm := func(marshal.Run) {
+		card, confirmed := r.OwnerDeliveryStatus(id)
+		if confirmed || card.RunID != id {
+			return
+		}
+		if err := r.ConfirmOwnerDelivery(ctx, card, "test owner confirms delivery"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = service.closeRun(ctx, id, confirm, true); err != nil {
 		t.Fatal("full actual host Close orchestration refused", err)
 	}
 	closed, err := r.store.GetMarshalRun(ctx, r.ProjectID(), source.marshalRunID)

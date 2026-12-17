@@ -220,7 +220,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	} else {
 		rev, providerAdmission, err = s.admitProviderDispatch(ctx, runID, &run, rev, i, brief)
 	}
-	if errors.Is(err, errSafetyProviderLimit) {
+	// The owner's rebuild of a hand-in is refused with the reason and leaves
+	// the run as it is, as for a missing Git identity: the earlier hand-in
+	// stays mergeable and nothing would lift a limit or model-choice pause
+	// on it.
+	if errors.Is(err, errSafetyProviderLimit) && !ownerRebuild {
 		current, revision, loadErr := s.load(ctx, runID)
 		if loadErr != nil {
 			return MarshalDispatch{}, errors.Join(err, loadErr)
@@ -239,7 +243,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	if err != nil {
 		pause := marshal.Pause{TaskID: taskID, ResumeState: run.State, Code: marshal.CodeDispatchFailed, Action: marshal.PauseResume}
-		if modelChoicePause(&pause, err) {
+		if !ownerRebuild && modelChoicePause(&pause, err) {
 			current, revision, readErr := s.load(ctx, runID)
 			if readErr != nil {
 				return MarshalDispatch{}, errors.Join(err, readErr)
@@ -488,8 +492,15 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	if modelName != "" {
 		eventData["model"] = modelName
-		policy := s.projectSettingsSnapshot(ctx, run.Settings)
-		s.warnRoleModel("builder", marshal.WorkerProviderID(t.Worker), explicitWorkerModel(*t, policy, providerAdmission.choice))
+	}
+	if t.HasOwnerWorker() && (modelName == "" || s.WorkerModels == nil) && s.RecordActivity != nil {
+		s.RecordActivity("Warning: using the owner's worker " + t.Worker + " without a confirmed strong model.")
+	} else if modelName != "" {
+		chosen := modelName
+		if !t.HasOwnerWorker() {
+			chosen = explicitWorkerModel(*t, s.projectSettingsSnapshot(ctx, run.Settings), providerAdmission.choice)
+		}
+		s.warnRoleModel("builder", marshal.WorkerProviderID(t.Worker), chosen)
 	}
 	if c := providerAdmission.choice; c != nil {
 		if c.Model != "" {
@@ -1757,9 +1768,6 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 		}
 		eventData["gate"], eventData["reason"] = string(verdict.Outcome), string(verdict.Reason)
 		if !verdict.Outcome.Permits() {
-			if result == marshal.VerdictAccept && (!crossReviewRequired || crossReviewAccepted) {
-				return "", errors.New(acceptanceRefusal(verdict, proposal.Independent))
-			}
 			result = marshal.VerdictReturn
 			if proposal.Verdict == marshal.VerdictAccept {
 				reason := acceptanceRefusal(verdict, proposal.Independent)
@@ -1767,7 +1775,11 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 				proposal.Reasons = append(proposal.Reasons, reason)
 			}
 			if len(failing) > 0 {
-				proposal.Reasons = append(proposal.Reasons, "criteria without passing evidence: "+strings.Join(failing, "; "))
+				missing := "criteria without passing evidence: " + strings.Join(failing, "; ")
+				proposal.Reasons = append(proposal.Reasons, missing)
+				if reason, ok := eventData["review_return_reason"].(string); ok {
+					eventData["review_return_reason"] = reason + " " + missing
+				}
 			}
 		}
 		if result != marshal.VerdictAccept {
@@ -2363,7 +2375,11 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		return errors.New("task not found")
 	}
 	t := &run.Tasks[i]
-	if isExtremeBuild && run.Pause.SafetyDecision() {
+	// The owner may move the task its own escalation stop names to another
+	// worker ("Move to …"), as RetryTask lets the owner retry it.
+	ownerMovesStoppedTask := byOwner && t.State == marshal.Escalated && run.Pause.SafetyDecision() &&
+		run.Pause.TaskID == taskID && run.Pause.Action == marshal.PauseRetryTask
+	if isExtremeBuild && run.Pause.SafetyDecision() && !ownerMovesStoppedTask {
 		return marshalPauseError(run)
 	}
 	if isExtremeBuild && !byOwner && t.State == marshal.Escalated {
@@ -2450,6 +2466,10 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	}
 	if run.State == marshal.Drafting {
 		run.DesignReview = nil
+	}
+	if isExtremeBuild && ownerMovesStoppedTask {
+		t.OwnerRetryCredit = true
+		continueSafetyRun(&run)
 	}
 	unpauseIfNoEscalated(&run)
 	if err = s.save(ctx, runID, run, rev); err != nil {
@@ -3185,7 +3205,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 		if err != nil {
 			return err
 		}
-		defer s.runtime.ownerDeliveries.CompareAndDelete(runID, pending)
+		defer s.deliveryQueue().CompareAndDelete(runID, pending)
 		if observe != nil {
 			observe(run)
 		}

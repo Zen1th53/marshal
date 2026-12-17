@@ -104,6 +104,10 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 		seen[provider] = true
 		profile, installed, e := r.currentHarnessProfileForModel(ctx, provider, id, false)
 		if e != nil {
+			if installed != "" {
+				// Name the retry, as every other self-verify refusal does.
+				e = selfVerifyFailed(provider, installed, id, e)
+			}
 			return MarshalDraft{}, fmt.Errorf("%w: %v", model.ErrInvalid, e)
 		}
 		profile.DefaultModel = id
@@ -216,6 +220,10 @@ func (s *MarshalService) selectDraftBuilder(ctx context.Context, settings marsha
 		preferred := ""
 		if choice != nil {
 			preferred = choice.ModelArg
+		}
+		if task.HasOwnerWorker() {
+			id, err := s.ownerBuilderModel(ctx, settings, provider, firstNonEmpty(explicit, preferred), nil)
+			return id, provider, err
 		}
 		id, err := s.selectRoleModel(ctx, settings, "builder", provider, explicit, preferred, nil)
 		if err == nil {

@@ -218,7 +218,7 @@ func planCheckShellFailure(command string, task marshal.Task, message string) (r
 		case strings.EqualFold(diagnostic, "not found") && !strings.Contains(name, "/"):
 			// A bare filename can be a redirection operand. Use the
 			// command to disambiguate a shell's unspecific "not found".
-			operand := regexp.MustCompile(`<[\t ]*['"]?` + regexp.QuoteMeta(name) + `(?:$|[\s'"><;&|)])`)
+			operand := regexp.MustCompile(`<[\t ]*[\x27\x22]?` + regexp.QuoteMeta(name) + `(?:$|[\s\x27\x22><;&|)])`)
 			if !operand.MatchString(command) {
 				return "command not found or interpreter missing", name, false
 			}
@@ -295,8 +295,14 @@ func planCheckMissingInputRule(command string, task marshal.Task, input string) 
 	return ""
 }
 
+// planCheckSubjectLine and the redirection-operand test in
+// planCheckShellFailure build a regular expression around a file name taken
+// from check output. regexp.QuoteMeta makes every character of the name a
+// literal, quotes included; the quote characters around it are written as
+// \x27 and \x22 so the pattern itself holds no quote a reader could take for
+// string quoting. The pattern is only matched, never run by a shell.
 func planCheckSubjectLine(command, subject string) int {
-	literal := regexp.MustCompile(`(?:^|[\s'"<>&;|(])(?:\./)?` + regexp.QuoteMeta(subject) + `(?:$|[\s'">&;|)])`)
+	literal := regexp.MustCompile(`(?:^|[\s\x27\x22<>&;|(])(?:\./)?` + regexp.QuoteMeta(subject) + `(?:$|[\s\x27\x22>&;|)])`)
 	found := 0
 	for i, line := range strings.Split(command, "\n") {
 		if literal.MatchString(line) {

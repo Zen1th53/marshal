@@ -129,7 +129,20 @@ case "$1" in
         exit 1
         ;;
       *"#{pane_pid}"*)
-        printf '100\n'
+        # The PID list-panes reports for the same pane (%%0 is 100, %%N is
+        # 100+N), as a real server answers: an agent record keeps the pane's
+        # PID, and reattaching adopts only a pane whose PID still matches.
+        target=""
+        prev=""
+        for a in "$@"; do
+          if [ "$prev" = "-t" ]; then target="$a"; fi
+          prev="$a"
+        done
+        case "$target" in
+          %%|%%*[!0-9]*) printf '100\n' ;;
+          %%*) printf '%%s\n' "$((100 + ${target#%%}))" ;;
+          *) printf '100\n' ;;
+        esac
         exit 0
         ;;
       *"#{pane_dead}"*)
@@ -144,12 +157,12 @@ case "$1" in
     exit 0
     ;;
   list-panes)
-    printf '%%%%0\t@0\t%%s\t100\t0\t0\t\n' "$control"
+    printf '%%%%0\t@0\t%%s\t100\t0\t0\t0\n' "$control"
     if [ -f "$winFile" ]; then
       idx=1
       while read -r w; do
         if [ -n "$w" ]; then
-          printf '%%%%%%s\t@%%s\t%%s\t%%s\t0\t0\t\n' "$idx" "$idx" "$w" "$((100 + idx))"
+          printf '%%%%%%s\t@%%s\t%%s\t%%s\t0\t0\t0\n' "$idx" "$idx" "$w" "$((100 + idx))"
         fi
         idx=$((idx + 1))
       done < "$winFile"
@@ -699,9 +712,9 @@ case "$1" in
     exit 0
     ;;
   list-panes)
-    printf '%%%%0\t@0\tmarshal\t100\t0\t0\n'
-    printf '%%%%1\t@1\t%s\t101\t0\t0\n'
-    printf '%%%%2\t@2\t%s\t102\t0\t0\n'
+    printf '%%%%0\t@0\tmarshal\t100\t0\t0\t0\n'
+    printf '%%%%1\t@1\t%s\t101\t0\t0\t0\n'
+    printf '%%%%2\t@2\t%s\t102\t0\t0\t0\n'
     exit 0
     ;;
   list-windows)
@@ -924,11 +937,10 @@ func TestF3MarshalChatAutoStartProtectedRestartResume(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%0")
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
 
-	workDir := t.TempDir()
 	ctx := context.Background()
 
 	ws := NewWorkspace(nil, "test-proj", "test-session")
-	ws.workDir = workDir
+	workDir := readyForChatAtLaunch(t, ws, "codex")
 
 	// 1. Initialize tmux: Marshal Chat MUST start automatically (F3)
 	cleanupTmuxWorkspace(t, ws)
@@ -948,7 +960,7 @@ func TestF3MarshalChatAutoStartProtectedRestartResume(t *testing.T) {
 	if chatAgent.readOnly {
 		t.Fatal("marshal-chat must have readOnly=false (operator input enabled normally) (F3)")
 	}
-	chatWin := chatAgent.window
+	chatWin, chatPane := chatAgent.window, chatAgent.paneID
 	ws.tmuxMu.Unlock()
 
 	logBytes, err := os.ReadFile(logFile)
@@ -957,13 +969,15 @@ func TestF3MarshalChatAutoStartProtectedRestartResume(t *testing.T) {
 	}
 	logStr := string(logBytes)
 
-	// Verify chat window was created and pane set to -e (normal input, not -d)
+	// Verify the chat window was created detached. Since v0.9.8 ("The first
+	// launch cannot be answered by typing") the pane opens with its input
+	// held (-d) until the provider shows its prompt; the agent itself takes
+	// operator input (readOnly false above) once that hold is released.
 	if !strings.Contains(logStr, "new-window -d -t "+ws.tmuxSession+" -n "+chatWin) {
 		t.Fatalf("missing chat new-window call:\n%s", logStr)
 	}
-	// The chat window is named in this project's session exactly (tmux.SessionWindow).
-	if !strings.Contains(logStr, "select-pane -t "+tmux.SessionWindow(ws.tmuxSession, chatWin)+" -e") {
-		t.Fatalf("chat pane was not given operator input (-e):\n%s", logStr)
+	if !strings.Contains(logStr, "select-pane -t "+chatPane+" -d") {
+		t.Fatalf("chat pane input was not held during startup:\n%s", logStr)
 	}
 	// Verify main MARSHAL window remains focused: it is selected, and the
 	// chat opening after it (detached) does not take the selection.
@@ -1053,10 +1067,31 @@ func TestF3MarshalChatAutoStartProtectedRestartResume(t *testing.T) {
 		t.Fatalf("resumed respawn carried an opening cue: %q", launchScript)
 	}
 
-	// Verify input was re-enabled on the respawned window
-	if !strings.Contains(restartStr, "select-pane -t "+chatAgent.paneID+" -e") {
-		t.Fatalf("input was not enabled (-e) on respawned window:\n%s", restartStr)
+	// The respawned chat holds its input again until its provider is ready
+	// (tmux.RespawnChatPaneIn, v0.9.8): keys typed meanwhile are discarded.
+	if !strings.Contains(restartStr, "select-pane -t "+chatAgent.paneID+" -d") {
+		t.Fatalf("input was not held (-d) on the respawned window:\n%s", restartStr)
 	}
+}
+
+// readyForChatAtLaunch gives w what the Marshal chat's start at launch needs
+// today: a project runtime with a checked strong model of provider (v0.9.13;
+// "The planner also requires a strong model unless you choose a specific
+// one"), the CLI attaches the runtime before InitTmux (cli/tui_cli.go);
+// provider as the project's Marshal; and the work mode chosen, since a new
+// project's chat waits for that choice (afterWorkModeChoice). w.workDir
+// becomes the runtime's project root, so the chat, its window and its records
+// share one root. It returns that root.
+func readyForChatAtLaunch(t *testing.T, w *Workspace, provider string) string {
+	t.Helper()
+	stubRoleModels(t, w, provider)
+	chooseWorkModeForTest(t, w)
+	root := w.providerRoot()
+	w.workDir = root
+	if err := saveDefaultProvider(root, provider); err != nil {
+		t.Fatal(err)
+	}
+	return root
 }
 
 // Monitors must finish before temporary files and the process-global fake tmux
@@ -1097,7 +1132,7 @@ func TestTmuxStartupReattachAndAutomaticChatPreserveControlCentre(t *testing.T) 
 	t.Setenv("TMUX", "/tmp/tmux-test,1,0")
 	t.Setenv("TMUX_PANE", "%0")
 	ws := NewWorkspace(nil, "project", "session")
-	ws.workDir = t.TempDir()
+	readyForChatAtLaunch(t, ws, "codex")
 	cleanupTmuxWorkspace(t, ws)
 	selectedFile := filepath.Join(filepath.Dir(logFile), "tmux_windows.log.selected")
 	assertSelected := func(want string) {
@@ -1107,10 +1142,12 @@ func TestTmuxStartupReattachAndAutomaticChatPreserveControlCentre(t *testing.T) 
 			t.Fatalf("selected window = %q (%v), want %q", data, err, want)
 		}
 	}
-	fixtureTmuxNamespace(t, ws.workDir)
+	// readyForChatAtLaunch made ws.workDir the runtime's project root, so the
+	// fake tmux session is the one InitTmux(ws.workDir) starts in.
+	session := fixtureTmuxNamespace(t, ws.workDir)
 	readyLaunch(ws)
 	ws.InitTmux(ws.workDir)
-	assertSelected(fixtureTmuxNamespace(t, ws.providerRoot()) + ":@0")
+	assertSelected(session + ":@0")
 	ws.tmuxMu.Lock()
 	chat := copyAgentLocked(ws.tmuxActiveWins["marshal-chat"])
 	ws.tmuxMu.Unlock()
@@ -1124,15 +1161,15 @@ func TestTmuxStartupReattachAndAutomaticChatPreserveControlCentre(t *testing.T) 
 	}
 	fixtureTmuxNamespace(t, ws.workDir)
 	ws.InitTmux(ws.workDir)
-	assertSelected(fixtureTmuxNamespace(t, ws.providerRoot()) + ":@0")
+	assertSelected(session + ":@0")
 	background := context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)
 	// Runtime setup shares the operator launch pipeline, including adoption.
 	if _, err := ws.runNativeAgentInTmux(background, nativeLaunchOperator, "codex", "Codex", ws.workDir, "echo", nil, nil, nil, nil, nil, nil, nil, nil, true); err != nil {
 		t.Fatal(err)
 	}
-	assertSelected(fixtureTmuxNamespace(t, ws.providerRoot()) + ":@0")
+	assertSelected(session + ":@0")
 	ws.restartMarshalChat(ctx, ws.tmuxActiveWins["marshal-chat"], ws.workDir)
-	assertSelected(fixtureTmuxNamespace(t, ws.providerRoot()) + ":@0")
+	assertSelected(session + ":@0")
 	// Explicit /view chat still selects the protected conversation.
 	if _, err := ws.handleViewCommand(ctx, []string{"show", "chat"}); err != nil {
 		t.Fatal(err)
@@ -1185,6 +1222,7 @@ func TestRuntimeTmuxStartupKeepsControlCentreSelected(t *testing.T) {
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	_, ws, _ := acceptanceWorkspace(t)
+	stubRoleModels(t, ws, "codex")
 	cleanupTmuxWorkspace(t, ws)
 	fixtureTmuxNamespace(t, ws.runtime.ProjectRoot())
 	// The work mode is chosen; a new project holds the chat's first start

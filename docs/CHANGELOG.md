@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased
+
+- The planner also requires a strong model unless you choose a specific one. If none is available, the Board explains why and how to continue.
+- If both reviewers accept but the final checks refuse a task, the Board and Web show why and send the task back for rework.
+- Automatic retries still stop at the fresh-session limit. After a provider or network failure, Marshal shows the exact build command to retry.
+- Retrying interrupted work keeps the original checkout, uncommitted files and previous commit available for recovery.
+- If a configured model disappears, Marshal names it and the account default that replaces it.
+- Marshal warns when your chosen worker or model may be too weak and respects your choice.
+- Editing the goal prevents work approved for an earlier revision from being marked complete.
+- Withdrawing a final repair now saves its task status with the same checks as other tasks.
+- Pressing Enter at the prompt to replace an older control centre now selects Yes.
+- In the governed edition, the Ctrl+K actions list `/update` once instead of twice. Deciding from Ctrl+K on an architecture row you selected in the Inbox opens its card, even while the Marshal chat is asking you something.
+- Editing a line of the requirements card on the Web Board works again instead of always answering that the card changed.
+- A Marshal submission refused for its size shows once in Activity, not twice.
+- Without a browser, the architecture card keeps one review link instead of replacing it by itself shortly after the Board starts.
+- Allowing a reserved merge now continues the run to merge it, and is refused while the Marshal is busy instead of being kept for later.
+- The Web Board explains the `/provider use` command in words instead of showing a raw `<name>` placeholder, and its Marshal model field accepts every model name the settings accept.
+- In the default edition, you can move a task stopped at its rework limit to another worker with `/marshal reassign` (Move to …) instead of being refused because the run is paused.
+- Stop starts the count of automatic retries again, as Continue does. After you press Stop, a task the Marshal had stopped retrying can be retried automatically again.
+- `/marshal stop order-5` works again and stops the work as the Board's Stop does. `/marshal stop 3` still stops chat order 3. Anything else gets one line that names both forms.
+- The Board names the Marshal model you configured for a Codex chat, not the model of the provider's newest session, which can be a worker's.
+- On the Web Board's Architecture page, when the diagram cannot be drawn but an accepted revision exists, one line points to it again instead of an empty space.
+- The Web Board says what the terminal says: the Marshal's model is marked "(default)" when a Codex chat runs on its default model, and Home counts hand-ins that are built and waiting for you and those that failed their check.
+- **An open Marshal stays light on your computer.** Marshal no longer adds up the size of the Go build cache every five minutes, which took about a minute of one CPU core each time on a large cache. The Host view measures it when you open it, keeps the figure for six hours, and shows a very large cache as "large, over N GB" instead of counting every file.
+- **Codex limits cost less to follow.** Marshal reads only the new lines of Codex's session logs, and skips a log that has not changed. The Codex account in use is followed as before. Your other Codex accounts are read every 12 minutes and no longer start `codex app-server` on their own. When the account in use runs low, Marshal refreshes the other accounts whose figures are old, so it can still switch to one with room. Accounts known to be used up until their reset are not asked. Pressing refresh on the Web Board still refreshes every account.
+- **Antigravity (agy) limits are checked less often.** Marshal asks agy for its limits at most every 12 minutes, and two minutes after an agy worker finishes. It does not ask while agy is turned off for the project. When every agy model group is used up, it waits until the first one resets.
+- **An open Web Board costs almost nothing while nothing changes.** It sends the Board again only when something on it changes, instead of about once a second; the computer's CPU, memory, disk and temperature figures come on their own, at most every 5 s. The page shows the same as before.
+- A rebuild you order is refused with the reason and leaves the run as it was when its worker's provider is at its limit or has no model it can run now: the earlier hand-in can still be merged, and the run is no longer paused.
+- In Manual, an architecture mismatch a reviewer reports is again kept out of the chat's review reply; it is recorded as Manual drift on the Web Board.
+- On the classic screen (`/view classic`), `/quit` shows the quit question in the footer, as on the Board; before, the question was open but not shown.
+- `/effort` and `/model` say when a provider cannot list its models (missing or not answering), instead of "your project data isn't loaded".
+- When Marshal cannot verify the worker a drafted plan names, the refusal again names the `/harness verify` command that retries, instead of only the provider's error.
+- Routing tasks around a provider ends with "choose Ctrl+K Continue or use the Web Continue button" instead of "continue to continue."
+- On a narrow terminal (60 columns) the paused card's Decide pane shows what its keys are bound to on one line again, instead of cutting it off.
+- When a worker is refused a tool after a long report, the build failure still quotes the worker's own reason instead of the start of the report.
+- When no provider can plan yet, the launch screen that says so is decided while the opening screen still shows, so it no longer appears over Home a few seconds later and takes the keys you were typing.
+- In `Ctrl+K`, typing "retry", the example the list itself suggests, finds the step under From you again (`y`), as it did before 0.9.4.
+
 ## 1.0.4
 
 When a provider refuses a worker's tool, Marshal now says what was refused and how to allow it, from use of 1.0.3.

@@ -14,8 +14,11 @@ func TestDecisionFocusOwnerCardEnter(t *testing.T) {
 	w := reqBoard(t)
 	defer w.Close()
 	defer v2Cards.Delete(w)
-	if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
-		t.Fatal("o did not focus the requirements card")
+	// v0.9.4 ("One screen, few keys"): deciding the waiting card is the
+	// Ctrl+K action home.decide; a bare o on Home is a stray key.
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatal("decide did not focus the requirements card")
 	}
 	if !w.handleBoardKey(KeyEvent{Type: KeyEnter}) {
 		t.Fatal("Enter was not taken in focus")

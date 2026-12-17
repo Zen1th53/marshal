@@ -158,6 +158,8 @@ func TestRequiredCanonicalVerifierActualHostCaptureBuildsDurableEvidence(t *test
 			// All fresh Claude role turns resolve this owned script; no installed
 			// provider or remote model is invoked by this host regression.
 			t.Setenv("PATH", outside+string(os.PathListSeparator)+os.Getenv("PATH"))
+			installFixtureCLI(t, "claude", bin)
+			strongFixtureProviders(t, r, r.Marshal(), "claude")
 			cli := &MarshalCLI{Provider: "claude", Binary: bin, runtime: r, ProjectID: r.ProjectIdentity()}
 			session, binding, err := r.verifyRequiredMarshalIntegrationWithCLI(ctx, s, id, run, head, cli)
 			if err != nil || session.State != verification.VerifiedComplete || binding.RunID != root.RunID || session.Binding.GoalRevision != root.GoalRevision {

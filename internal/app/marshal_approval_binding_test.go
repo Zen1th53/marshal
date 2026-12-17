@@ -129,7 +129,12 @@ func TestStandingDeliveryRequiresSeparateConsentAndStableDestination(t *testing.
 				t.Fatalf("plan consent granted delivery: %+v %v", run, err)
 			}
 			s.ApprovalActor = onlyApproves("standing-close:" + run.ApprovalScopeDigest)
-			if err = s.AuthorizeDelivery(t.Context(), "run", run.ApprovalScopeDigest); err != nil {
+			err = s.AuthorizeDelivery(t.Context(), "run", run.ApprovalScopeDigest)
+			if OwnerDeliveryRequired(run) {
+				if !errors.Is(err, ErrOwnerDeliveryRequired) {
+					t.Fatalf("standing consent: %v", err)
+				}
+			} else if err != nil {
 				t.Fatal(err)
 			}
 			d, err := s.Dispatch(t.Context(), "run", "a", "write")
@@ -173,7 +178,7 @@ func TestStandingDeliveryRequiresSeparateConsentAndStableDestination(t *testing.
 				}
 			}
 			before := marshalGit(t, s.Repository, "rev-parse", "refs/heads/main")
-			if err = s.Close(t.Context(), "run"); err == nil {
+			if err = deliverAsOwner(t, s, "run"); err == nil {
 				t.Fatal("changed destination closed")
 			}
 			if after := marshalGit(t, s.Repository, "rev-parse", "refs/heads/main"); after != before {
@@ -211,6 +216,17 @@ func TestScopedAmendmentReconfirmsOnlyChangedDeliveryDigest(t *testing.T) {
 			after, err := s.ApplyAmendDraft(t.Context(), "run", "adjust tasks", draft)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if OwnerDeliveryRequired(after) {
+				if (after.ApprovalScopeDigest != before.ApprovalScopeDigest) != changed || before.CloseAuthorization != nil || after.CloseAuthorization != nil {
+					t.Fatalf("unexpected Auto amendment authority: %+v", after)
+				}
+				for _, digest := range []string{before.ApprovalScopeDigest, after.ApprovalScopeDigest} {
+					if err := s.AuthorizeDelivery(t.Context(), "run", digest); !errors.Is(err, ErrOwnerDeliveryRequired) {
+						t.Fatalf("standing consent: %v", err)
+					}
+				}
+				return
 			}
 			if changed {
 				if after.ApprovalScopeDigest == before.ApprovalScopeDigest || after.CloseAuthorization == nil || !after.CloseAuthorization.Voided || after.ValidCloseAuthorization() {
@@ -275,7 +291,7 @@ func TestDeclinedStandingDeliveryStillAllowsExplicitVerifiedClose(t *testing.T) 
 	if _, err := s.Approve(t.Context(), "run"); err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.Execute(t.Context(), "run", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil)
 	if err != nil || run.State != marshal.Verifying || run.ValidCloseAuthorization() {
 		t.Fatalf("manual delivery run: %+v %v", run, err)
 	}
@@ -283,7 +299,7 @@ func TestDeclinedStandingDeliveryStillAllowsExplicitVerifiedClose(t *testing.T) 
 		t.Fatal("closed without separate consent")
 	}
 	s.ApprovalActor = onlyApproves("close")
-	if err = s.Close(t.Context(), "run"); err != nil {
+	if err = deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	run, err = s.Snapshot(t.Context(), "run")
@@ -302,7 +318,7 @@ func TestDeliveryRefusesDestinationChangedDuringConsent(t *testing.T) {
 				t.Fatal(err)
 			}
 			if action == "close" {
-				if _, err = s.Execute(t.Context(), "run", marshalBrief, nil); err != nil {
+				if _, err = executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -317,8 +333,21 @@ func TestDeliveryRefusesDestinationChangedDuringConsent(t *testing.T) {
 			before := marshalGit(t, s.Repository, "rev-parse", "refs/heads/main")
 			if action == "authorize" {
 				err = s.AuthorizeDelivery(t.Context(), "run", run.ApprovalScopeDigest)
+				if OwnerDeliveryRequired(run) && !errors.Is(err, ErrOwnerDeliveryRequired) {
+					t.Fatalf("Auto standing authorization: %v", err)
+				}
 			} else {
-				err = s.Close(t.Context(), "run")
+				if OwnerDeliveryRequired(run) {
+					answer := ownerObserver(t, s, "run")
+					err = s.closeRun(t.Context(), "run", func(current marshal.Run) {
+						if _, changeErr := s.ApprovalActor(t.Context(), "run", "close"); changeErr != nil {
+							t.Fatal(changeErr)
+						}
+						answer(current)
+					}, true)
+				} else {
+					err = s.Close(t.Context(), "run")
+				}
 			}
 			if err == nil {
 				t.Fatal("destination changed during consent was accepted")
@@ -333,7 +362,7 @@ func TestDeliveryRefusesDestinationChangedDuringConsent(t *testing.T) {
 func TestCloseRecoveryRefusesAnotherRepositoryWithSameCommit(t *testing.T) {
 	s, repo := marshalUserCloseFixture(t, 1)
 	startIntegrityRun(t, s, marshal.Budget{})
-	if _, err := s.Execute(t.Context(), "run", marshalBrief, nil); err != nil {
+	if _, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil); err != nil {
 		t.Fatal(err)
 	}
 	s.AfterLifecycleEffect = func(kind, _ string) error {
@@ -342,7 +371,7 @@ func TestCloseRecoveryRefusesAnotherRepositoryWithSameCommit(t *testing.T) {
 		}
 		return nil
 	}
-	if err := s.Close(t.Context(), "run"); err == nil {
+	if err := deliverAsOwner(t, s, "run"); err == nil {
 		t.Fatal("missing injected interruption")
 	}
 	clone := filepath.Join(t.TempDir(), "other")

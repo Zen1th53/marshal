@@ -70,7 +70,8 @@ type boardKey struct {
 	// Core marks one of the owner's primary actions shown first when the
 	// palette opens with an empty query. CoreOrder (1..N) fixes their
 	// display order; CoreKey and CoreLabel are the single key and short
-	// label shown in the core grid.
+	// label shown in the core grid. Search also matches CoreLabel, so a
+	// row that left the core grid keeps it as the words it is found by.
 	Core      bool
 	CoreOrder int
 	CoreKey   string
@@ -119,10 +120,18 @@ var boardKeymap = []boardKey{
 	{Group: "HOME", Keys: "s", What: "say it to the Marshal, Enter", Press: pressRune('s'), Class: KeyOpen, ID: "marshal.say", Hint: "say", Core: true, CoreOrder: 3, CoreKey: "s", CoreLabel: "say to the Marshal", When: func(w *Workspace) bool { return w.boardVisible() }, Why: reason("Open the Board first.")},
 	{Group: "HOME", Keys: "Ctrl+X", What: "Stop running work (press twice)", Press: &KeyEvent{Type: KeyCtrlX}, Hint: "Stop", Class: KeyConfirm, Direct: "spec: Ctrl+X on the Board confirms Stop on the second press", ID: "workers.stop", Core: true, CoreOrder: 4, CoreKey: "Ctrl+X", CoreLabel: "Stop"},
 	{Group: "HOME", Keys: "q", What: "leave: q asks, then ⏎ leaves this terminal", Press: pressRune('q'), Class: KeyConfirm, ID: "home.quit", Hint: "quit", Core: true, CoreOrder: 5, CoreKey: "q", CoreLabel: "quit"},
-	{Group: "HOME", Keys: "y", What: "do the safe step named under From you", Press: pressRune('y'), Class: KeyConfirm, ID: "task.retry", Hint: "yes", When: (*Workspace).homeYesReady, Why: reason("Nothing safe to continue now: decide a waiting card here (Ctrl+K, decide) or on the Web Board (w).")},
+	{Group: "HOME", Keys: "y", What: "do the safe step named under From you", Press: pressRune('y'), Class: KeyConfirm, ID: "task.retry", Hint: "yes", CoreLabel: "retry the stuck step", When: (*Workspace).homeYesReady, Why: reason("Nothing safe to continue now: decide a waiting card here (Ctrl+K, decide) or on the Web Board (w).")},
 	{Group: "HOME", What: "decide the waiting card", Press: pressRune('o'), Class: KeyOpen, ID: "home.decide", When: func(w *Workspace) bool {
+		if !w.boardVisible() {
+			return false
+		}
+		// A selected Inbox row names its card even while another (the
+		// chat's question) comes first; homeDecideKey opens that one.
+		if w.boardUI.homePage == homePageInbox && w.selectedInboxDecision() != "" {
+			return true
+		}
 		_, _, ok := w.decisionFocusTarget("")
-		return w.boardVisible() && ok
+		return ok
 	}, Why: reason("No card waits for you.")},
 	{Group: "HOME", What: "run: stages, lanes, tasks, Activity", Press: pressRune('r'), Class: KeyOpen, ID: "home.run", Hint: "run", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", What: "inbox: everything waiting for you", Press: pressRune('i'), Class: KeyOpen, ID: "home.inbox", Hint: "inbox", When: homeShown, Why: reason("Leave the view first: Esc.")},
@@ -390,7 +399,8 @@ func paletteRegistryRows(w *Workspace) []PaletteAction {
 	all := GlobalRegistry.ToPaletteActions()
 	out := make([]PaletteAction, 0, len(all)+1)
 	for _, a := range all {
-		if oneOf(a.ID, "goal.pause", "goal.resume", "goal.cancel", "team.pause_resume") {
+		// update.check is the Board's fkey.update row; listing both shows /update twice.
+		if oneOf(a.ID, "goal.pause", "goal.resume", "goal.cancel", "team.pause_resume", "update.check") {
 			continue
 		}
 		if _, board := boardAction(a.ID); board || a.Shortcut != "" && boardBindsKey(a.Shortcut) {

@@ -122,6 +122,13 @@ func TestWebArchitectureReviewUsesLiveSessions(t *testing.T) {
 }
 
 func TestArchitectureCardLinkCachesUntilTheGateOrBoardChanges(t *testing.T) {
+	// A desktop with a browser: since 0.9.2 a card on a machine with no
+	// display (Linux CI) always links to the Board's Architecture, review
+	// or not (architectureNoDisplay), so the link would outlive the review.
+	// (displaySeams, inlined: its file builds on Linux only.)
+	origOS, origEnv := v2GOOS, v2Getenv
+	t.Cleanup(func() { v2GOOS, v2Getenv = origOS, origEnv })
+	v2GOOS, v2Getenv = "darwin", func(string) string { return "" }
 	w := emptyBoardWorkspace(t)
 	t.Cleanup(w.Close)
 	g := ownerGate{kind: decisionArchitecture, key: "architecture-1", contractDigest: "draft"}
@@ -163,25 +170,23 @@ func TestArchitectureCardLinkCachesUntilTheGateOrBoardChanges(t *testing.T) {
 	if got := w.architectureCardLink(g); got != first {
 		t.Fatal("repainting a spent card link minted a new one")
 	}
-	write := webLinkCopy
-	t.Cleanup(func() { webLinkCopy = write })
-	var copied string
-	webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return true, nil }
-	if !w.handleV2DecisionKey(runeKey('c'), w.architectureDecision(g, time.Now())) || copied == first {
-		t.Fatalf("c did not copy a fresh link: %q", copied)
+	// Since 0.9.2 the card has no copy key ("The terminal card opens
+	// Architecture in the Web Board with o or Enter"; the link shown on the
+	// card is copied by hand). The owner action that spends the card link
+	// is that open: it takes a fresh Board link for the browser
+	// (architectureBoardTarget, as o, Enter and /marshal architecture do),
+	// and the card then shows another one.
+	opened, err := w.architectureBoardTarget(architectureReviewFixtureURL)
+	if err != nil || opened == first {
+		t.Fatalf("opening the review did not take a fresh link: %q (%v)", opened, err)
 	}
-	assertArchitectureBoardTarget(t, copied, architectureReviewFixtureURL)
-	if out := quitAnswer(w); out != "Copied the review link to the clipboard." {
-		t.Fatalf("confirmed clipboard write: %q", out)
-	}
+	assertArchitectureBoardTarget(t, opened, architectureReviewFixtureURL)
 	second := w.architectureCardLink(g)
-	if second == "" || second == first {
+	if second == "" || second == first || second == opened {
 		t.Fatal("the owner action did not invalidate the card link")
 	}
-	webLinkCopy = func(_ *Workspace, link string) (bool, error) { return false, errors.New(link) }
-	w.handleV2DecisionKey(runeKey('c'), w.architectureDecision(g, time.Now()))
-	if out := w.GetUIState(); out.LastOutputIsError || out.LastOutput != "Could not reach the clipboard. Copy the link from the architecture card." {
-		t.Fatal("clipboard failure did not point to the card in plain text")
+	if again := w.architectureCardLink(g); again != second {
+		t.Fatal("a repaint after the open minted yet another card link")
 	}
 	for _, note := range w.noteList() {
 		if webLink.MatchString(note.Text) {
@@ -271,7 +276,9 @@ func TestBoardLinkReplayRevokesBoardAndClosesReview(t *testing.T) {
 		t.Fatal("the authenticated Board did not return the live review")
 	}
 	manualReviewRequest(t, live.URL, false, nil)
-	request(http.MethodPost, "/api/session", secret, 401, nil)
+	// v0.9.0: a spent or revoked one-use link answers 410 Gone with a
+	// plain reason (webboard server "link-already-used").
+	request(http.MethodPost, "/api/session", secret, http.StatusGone, nil)
 	request(http.MethodGet, "/api/board", session.Session, 401, nil)
 	request(http.MethodGet, "/api/architecture/review", session.Session, 401, nil)
 	fresh, err := w.webBoardLink()
@@ -334,9 +341,9 @@ func TestHostedArchitectureFragmentStaysInBrowserHandoff(t *testing.T) {
 		t.Fatal("the hosted handoff reached the terminal clipboard writer")
 		return false, nil
 	}
-	w.handleV2DecisionKey(runeKey('c'), v2Decision{kind: decisionArchitecture, gate: ownerGate{kind: decisionArchitecture}})
-	if !strings.Contains(quitAnswer(w), "Press a") {
-		t.Fatal("the hosted copy key did not direct the owner to the browser shortcut")
+	before := quitAnswer(w)
+	if w.handleV2DecisionKey(runeKey('c'), v2Decision{kind: decisionArchitecture}) || quitAnswer(w) != before {
+		t.Fatal("the retired copy key acted on the hosted review")
 	}
 }
 

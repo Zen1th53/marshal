@@ -107,7 +107,12 @@ func TestPrepareMarshalLaunchClaudeDeniesPrivateStateUnderSmallTasks(t *testing.
 	}
 	defer dir.remove()
 	at := slices.Index(args, "--settings")
-	if at < 0 || args[at+1] != wantClaudeStateSettings || openingTurnArg(args) != "" {
+	var settings struct {
+		Permissions json.RawMessage
+		Hooks       map[string][]json.RawMessage
+	}
+	if at < 0 || at+1 >= len(args) || json.Unmarshal([]byte(args[at+1]), &settings) != nil ||
+		string(settings.Permissions) != "{"+wantClaudeStateDeny+"}" || len(settings.Hooks["UserPromptSubmit"]) == 0 || openingTurnArg(args) != "" {
 		t.Fatalf("claude small-tasks argv %q", args)
 	}
 }

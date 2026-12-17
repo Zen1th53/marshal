@@ -177,7 +177,7 @@ func TestLifecycleEffectRecovery(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						err = s.Close(ctx, "run")
+						err = deliverAsOwner(t, s, "run")
 						if !errors.Is(err, interrupted) {
 							t.Fatalf("fault not reached: %v", err)
 						}
@@ -853,7 +853,7 @@ func TestVerificationErrorsLeaveDurableActionablePause(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if run.State != marshal.AwaitingUser || run.Pause == nil || !strings.Contains(run.Pause.Reason, cause.Error()) || run.Pause.ResumeState != marshal.Verifying || !strings.Contains(strings.Join(run.Pause.Resolutions, " "), "/marshal resume") {
+			if run.State != marshal.AwaitingUser || run.Pause == nil || !strings.Contains(run.Pause.Reason, cause.Error()) || run.Pause.ResumeState != marshal.Verifying || !strings.Contains(strings.Join(run.Pause.Resolutions, " "), "continue") {
 				t.Fatalf("lost verification stop: %+v", run)
 			}
 		})
@@ -945,7 +945,9 @@ func TestLegacyCancelledScopeCannotMergeVerifyOrClose(t *testing.T) {
 			case "verify":
 				_, err = s.VerifyMerged(t.Context(), "legacy", knownCharge())
 			case "close":
-				err = s.Close(t.Context(), "legacy")
+				// v0.9.1: in Auto only the owner's Deliver card closes;
+				// the scope check still refuses that delivery.
+				err = deliverAsOwner(t, s, "legacy")
 			}
 			if err == nil || !strings.Contains(err.Error(), "scope requires review") || invoked {
 				t.Fatalf("cancelled scope passed %s: %v", boundary, err)

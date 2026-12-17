@@ -18,8 +18,9 @@ func TestMarshalChatAndNativeExitReturnOnlyViewedWindow(t *testing.T) {
 	for _, chat := range []bool{true, false} {
 		for _, viewed := range []bool{true, false} {
 			t.Run(fmt.Sprintf("chat=%v/viewed=%v", chat, viewed), func(t *testing.T) {
+				w, rt := realControlWorkspace(t, "SESSION-exit")
 				root := t.TempDir()
-				session := fixtureTmuxNamespace(t, root)
+				session := fixtureTmuxNamespace(t, rt.ProjectRoot())
 				log := filepath.Join(root, "calls")
 				selected := filepath.Join(root, "selected")
 				fake := filepath.Join(root, "tmux")
@@ -46,7 +47,7 @@ case "$1" in
  if-shell)
   [ "$5" = '#{window_active}' ] || exit 0
   if [ %s = 1 ]; then printf '%%s\n' "$6" > %q; fi ;;
- list-panes) printf '%%%%1\t@1\tchat\t0\t1\t0\n' ;;
+ list-panes) printf '%%%%1\t@1\tchat\t0\t1\t0\t0\n' ;;
  respawn-window|respawn-pane) echo retry >> %q ;;
  capture-pane) echo 'saved output' ;;
 esac
@@ -56,18 +57,19 @@ esac
 				}
 				tmux.SetBinaryPath(fake)
 				defer tmux.ResetBinaryPath()
-				w := NewWorkspace(nil, "project", "session")
 				defer w.Close()
-				w.workDir = root
-				w.tmuxSession, w.tmuxMarshalWinID, w.tmuxMarshalPaneID = fixtureTmuxNamespace(t, w.providerRoot()), "@0", "%0"
+				w.tmuxSession, w.tmuxMarshalWinID, w.tmuxMarshalPaneID = session, "@0", "%0"
 				a := &activeTmuxAgent{id: "codex", provider: "codex", label: "Codex", paneID: "%1", windowID: "@1", window: "chat", launchOrigin: nativeLaunchOperator, doneChan: make(chan struct{}), binary: "/bin/true"}
 				if chat {
+					t.Setenv("CODEX_HOME", t.TempDir())
+					stubRoleModels(t, w, "codex")
+					a.binary = "codex"
 					a.id, a.role, a.label = "marshal-chat", "marshal-chat", "Marshal Chat"
 				}
 				w.tmuxActiveWins[a.id] = a
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				w.monitorAgent(ctx, a, root, nil, nil, nil, nil, nil)
+				w.monitorAgent(ctx, a, rt.ProjectRoot(), nil, nil, nil, nil, nil)
 				deadline := time.Now().Add(10 * time.Second)
 				for {
 					w.mu.RLock()

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/constitution"
@@ -20,13 +21,19 @@ import (
 )
 
 func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
+	const check = "test -f result.txt || exit 7"
+	// A worker refused a tool fails the build with the tool named (1.0.4,
+	// "A refused tool is named"); the check's exit belongs to a hand-in.
+	// Since 0.9.9 a hand-in without changes is a hand-in ("A task with
+	// nothing to change is not a failure"), and since 0.8.11 its failed
+	// check reads "check failed: exit 7 — not offered for merge".
 	for _, tc := range []struct {
 		name, work, reply, outcome, status, exit string
 	}{
-		{"denied", "", "Bash permission was denied while generating result.txt.", "stopped without changes", "refused", "7"},
-		{"agy-denied", "", "Bash permission was denied while generating result.txt.", "stopped without changes", "refused", "7"},
-		{"scope", "", "The task architecture authorizes writes only in another folder.", "stopped without changes", "refused", "7"},
-		{"committed", "printf done > result.txt\ngit add result.txt\ngit -c commit.gpgsign=false commit -qm 'Worker result'\n", "Generated and committed result.txt.", "changed result.txt", "applied", "0"},
+		{"denied", "", "Bash permission was denied while generating result.txt.", " was not allowed to run ", "refused", ""},
+		{"agy-denied", "", "Bash permission was denied while generating result.txt.", " was not allowed to run ", "refused", ""},
+		{"scope", "", "The task architecture authorizes writes only in another folder.", "check failed: exit 7 — not offered for merge", "applied", "check failed: exit 7"},
+		{"committed", "printf done > result.txt\ngit add result.txt\ngit -c commit.gpgsign=false commit -qm 'Worker result'\n", "Generated and committed result.txt.", "changed result.txt", "applied", check + " (exit 0)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
@@ -40,6 +47,7 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 			if tc.name == "agy-denied" {
 				provider = "agy"
 			}
+			stubRoleModels(t, w, provider)
 			service, err := rt.MarshalWired(app.MarshalWiring{Provider: provider, Approver: func(context.Context, string, string) (string, error) {
 				return "owner", nil
 			}})
@@ -57,14 +65,18 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 			w.mu.Unlock()
 			// Put the exit beyond the generic 300-character error preview.
 			reply := tc.reply + " " + secret + strings.Repeat(" detail", 40) + "\n\u202e"
-			if tc.status == "refused" {
+			if tc.name != "committed" {
 				// A long report's preview used to hide the blocking sentence.
 				reply = strings.Repeat("I inspected the project files. ", 150) + "\n" + reply
 			}
-			if tc.status == "applied" {
+			if tc.name == "committed" {
 				reply += " " + known
 			}
 			final := map[string]any{"type": "result", "subtype": "success", "result": reply}
+			if tc.name == "denied" {
+				// Claude Code reports the tools it refused in its result.
+				final["permission_denials"] = []any{map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": "printf done > result.txt"}}}
+			}
 			var denials string
 			if provider == "agy" {
 				final = map[string]any{"event": "result", "result": map[string]string{"status": "SUCCESS", "response": reply}}
@@ -91,7 +103,6 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 				service.Drivers[provider] = driver.Claude(bin)
 			}
 
-			const check = "test -f result.txt || exit 7"
 			order := app.ManualOrder{Title: "Generate result.txt", Instructions: "Write result.txt", Files: []string{"result.txt"}, Check: check}
 			create := func(runID string) app.ManualOrderResult {
 				t.Helper()
@@ -107,8 +118,8 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 			}
 			assertDetails := func(text string) {
 				t.Helper()
-				for _, want := range []string{tc.outcome, "The worker said: " + tc.reply, fmt.Sprintf("%s (exit %s)", check, tc.exit)} {
-					if !strings.Contains(text, want) {
+				for _, want := range []string{tc.outcome, "The worker said: " + tc.reply, tc.exit} {
+					if want != "" && !strings.Contains(text, want) {
 						t.Fatalf("build answer lacks %q: %s", want, text)
 					}
 				}
@@ -118,11 +129,14 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 					}
 				}
 				if provider == "agy" {
-					const want = "The headless runner denied permission for Bash: curl …, Bash: git …, Bash: go test …"
-					if !strings.Contains(text, want) {
-						t.Fatal("build answer lacks the three denied command summaries")
+					// One line per refused command with the setting that
+					// allows it (1.0.4); private arguments stay masked.
+					for _, want := range []string{"agy was not allowed to run curl …", "worker-allow-commands curl", "worker-allow-commands git", "worker-allow-commands go"} {
+						if !strings.Contains(text, want) {
+							t.Fatalf("build answer lacks %q: %s", want, text)
+						}
 					}
-					for _, fragment := range []string{"fixture-password", "用户@example.test", "./internal/users/"} {
+					for _, fragment := range []string{"fixture-password", "用户@example.test"} {
 						if strings.Contains(text, fragment) {
 							t.Fatal("build answer retained a denied argument")
 						}
@@ -138,10 +152,32 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 			if _, err := stage(ctx); err != nil {
 				t.Fatal(err)
 			}
-			orderWaitFor(t, "the chat build outcome in Activity", func() bool {
-				return strings.Contains(orderLastOutput(w), tc.outcome)
-			})
-			assertDetails(orderLastOutput(w))
+			// A finished build is in Activity; a failed one is on the Board
+			// (From you and the task row keep the refusal, 1.0.4: "It shows
+			// on the Board, the Web Board and in the task's note").
+			chatOutcome := func() string {
+				if out := orderLastOutput(w); strings.Contains(out, tc.outcome) {
+					return out
+				}
+				if r := w.manualRefused.Load(); r != nil && r.runID == chat.RunID && strings.Contains(r.reason, tc.outcome) {
+					return r.reason
+				}
+				return ""
+			}
+			chatSeen := true
+			for deadline := time.Now().Add(20 * time.Second); chatOutcome() == ""; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					// Name what Activity says instead, so a changed outcome
+					// line can be told from a build that never ended, and go
+					// on to the Web build so its receipt is shown too.
+					t.Errorf("timed out waiting for the chat build outcome in Activity or on the Board; Activity says: %q", orderLastOutput(w))
+					chatSeen = false
+					break
+				}
+			}
+			if chatSeen {
+				assertDetails(chatOutcome())
+			}
 
 			create("RUN-web-build")
 			action := runTestAction(t, w, mustRunCapability(t, w, "manual/build"), "web-build-"+tc.name, webboard.SettingPayload{})

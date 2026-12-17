@@ -37,10 +37,7 @@ func manualReviewStub(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf(`#!/bin/sh
-if [ "$1" = "--version" ]; then printf 'codex-cli 1.0.0\n'; exit 0; fi
-if [ "$*" = "debug models" ]; then printf '%%s\n' '{"models":[]}'; exit 0; fi
-cat >/dev/null
+	script := fmt.Sprintf(fixtureProbes+`cat >/dev/null
 echo turn >> "$0.calls"
 printf '%%s\n' '{"type":"thread.started","thread_id":"stub-session"}'
 printf '%%s\n' '%s'
@@ -100,6 +97,7 @@ func manualOrderProject(t *testing.T, verified func() bool, budget ...marshal.Bu
 	if err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, r, service, "codex")
 	service.GateState = func(_ context.Context, _, taskID string) (constitution.RuntimeState, error) {
 		governance := constitution.GovernanceVerified
 		if taskID != "close" && !verified() {
@@ -153,7 +151,7 @@ func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
 	if got, _ := os.ReadFile(calls); strings.Count(string(got), "turn") != 2 {
 		t.Fatalf("model turns = %q; want the Marshal review and the cross-review", got)
 	}
-	if reply := stage("merge", result.TaskID); !strings.Contains(reply, "order-1 is merged and delivered. The work is on your branch") {
+	if reply := stage("merge", result.TaskID); !manualDelivered(reply) {
 		t.Fatalf("merge reply %q", reply)
 	}
 	run, err := service.Snapshot(ctx, result.RunID)
@@ -175,7 +173,7 @@ func TestManualReviewFailureKeepsHandInMergeable(t *testing.T) {
 			}
 			if role == "marshal" {
 				binary := strings.TrimSuffix(calls, ".calls")
-				if err := os.WriteFile(binary, []byte("#!/bin/sh\nprintf '%s\\n' \""+codexReviewRejection+"\"\nexit 1\n"), 0o700); err != nil {
+				if err := os.WriteFile(binary, []byte(fixtureProbes+"printf '%s\\n' \""+codexReviewRejection+"\"\nexit 1\n"), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			} else {
@@ -183,8 +181,15 @@ func TestManualReviewFailureKeepsHandInMergeable(t *testing.T) {
 					return marshal.Review{}, "codex", errors.New(codexReviewRejection + " No other reviewer provider is eligible.")
 				}
 			}
+			// v0.9.8 and v0.9.11: a review that cannot run says why; the
+			// Marshal's own review waits on its provider, an independent
+			// reviewer that cannot run stops the review with its reason.
 			reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
-			if err != nil || !strings.Contains(reply, "was skipped") || !strings.Contains(reply, "model is not supported") || !strings.Contains(reply, "/marshal merge "+result.TaskID) {
+			said := reply
+			if err != nil {
+				said = err.Error()
+			}
+			if !strings.Contains(said, "model is not supported") || (role == "marshal" && (err != nil || !strings.Contains(reply, "review waits"))) {
 				t.Fatalf("review reply = %q, %v", reply, err)
 			}
 			run, err := service.Snapshot(ctx, result.RunID)
@@ -193,13 +198,13 @@ func TestManualReviewFailureKeepsHandInMergeable(t *testing.T) {
 			}
 			attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), result.RunID)
 			if err != nil || len(attempts) == 0 || attempts[0].Stage != "review" ||
-				!strings.Contains(attempts[0].Outcome, "skipped because") || !strings.Contains(attempts[0].Outcome, "model is not supported") {
+				!strings.HasPrefix(attempts[0].Outcome, "review ") || !strings.Contains(attempts[0].Outcome, "model is not supported") {
 				t.Fatalf("review skip reason missing from attempt history: %+v, %v", attempts, err)
 			}
 			if _, err := r.Store().GetMarshalReview(ctx, result.RunID, result.TaskID, 1); !errors.Is(err, model.ErrNotFound) {
 				t.Fatalf("failed review wrote a decision: %v", err)
 			}
-			if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !strings.Contains(reply, "is merged and delivered") {
+			if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !manualDelivered(reply) {
 				t.Fatalf("merge reply = %q, %v", reply, err)
 			}
 		})
@@ -227,6 +232,7 @@ func TestManualReviewSkipReasonDropsFormatCharsAndTokens(t *testing.T) {
 func TestRequiredReviewTurnStillNeedsContractOutsideManualStage(t *testing.T) {
 	manualReviewStub(t)
 	r := browserContextRuntime(t)
+	strongFixtureProviders(t, r, r.Marshal(), "codex")
 	local, err := r.OpenLocalControl(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -244,17 +250,28 @@ func TestRequiredReviewTurnStillNeedsContractOutsideManualStage(t *testing.T) {
 	}
 }
 
-// The owner's bar: a worker order builds the way the provider's own CLI
-// runs, with no step the owner did not ask for. A worker provider MARSHAL
-// never checked no longer costs a model call before the build (the earlier
-// automatic check) nor refuses it: the build starts in reduced mode, the
-// decision says so, and the owner sees a notice naming the provider.
-func TestManualBuildStartsWithoutAProviderCheck(t *testing.T) {
+// An unchecked provider is checked once before the first Manual build.
+func TestManualBuildChecksProviderOnceBeforeStarting(t *testing.T) {
 	manualReviewStub(t)
-	ctx, r, service, result := manualOrderFixture(t, func() bool { return false })
-	var started int
-	var notes []string
-	hooked := WithManualBuildHooks(ctx, func() { started++ }, func(note string) { notes = append(notes, note) })
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	// Simulate an upgrade after the order was placed.
+	service.InstalledVersion = func(context.Context, string) string { return "2.0.0" }
+	var checks, started int
+	var activity []string
+	service.ProbeWorker = func(_ context.Context, worker string) error {
+		checks++
+		if worker != "codex" || started != 0 {
+			return errors.New("unexpected provider or late check")
+		}
+		strongFixtureProviders(t, r, service, worker)
+		return nil
+	}
+	service.RecordActivity = func(line string) {
+		if strings.Contains(line, "was checked the first time") {
+			activity = append(activity, line)
+		}
+	}
+	hooked := WithManualBuildHooks(ctx, func() { started++ }, nil)
 	row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), result.RunID)
 	if err != nil {
 		t.Fatal(err)
@@ -263,10 +280,8 @@ func TestManualBuildStartsWithoutAProviderCheck(t *testing.T) {
 	if err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build with an unchecked provider = %q, %v", reply, err)
 	}
-	// No check ran, and the owner is told once that the provider builds
-	// unchecked and how to check it.
-	if started != 1 || len(notes) != 1 || !strings.Contains(notes[0], "codex") || !strings.Contains(notes[0], "has not been checked") || !strings.Contains(notes[0], "Providers (4)") {
-		t.Fatalf("started=%d notes=%q; want the build to start with no check and one notice", started, notes)
+	if started != 1 || checks != 1 || len(activity) != 1 || activity[0] != "codex was checked the first time a plan used it: ready." {
+		t.Fatalf("started=%d checks=%d activity=%q", started, checks, activity)
 	}
 	// The waiver is only that one finding, only for a standalone Manual run.
 	degrade := DecideResult{Verdict: constitution.Verdict{Outcome: constitution.OutcomeDegrade, Findings: []constitution.Finding{{Invariant: constitution.InvNativeConfigSubordinate, Outcome: constitution.OutcomeDegrade}}}}
@@ -296,10 +311,16 @@ func TestManualOrderWithoutFilesMayAddATopLevelFile(t *testing.T) {
 	ctx, r, service := manualOrderProject(t, func() bool { return true })
 	order := placeManualOrder(t, ctx, r, service, "RUN-open", ManualOrder{Instructions: "Add a notes file."})
 	reply, err := manualStageAt(t, ctx, r, service, order.RunID, "build.skip-tests", order.TaskID)
-	if err != nil || !strings.Contains(reply, "Build finished") || !strings.Contains(reply, order.TaskID+".txt") {
+	if err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build of an order without files that adds a top-level file = %q, %v", reply, err)
 	}
-	if reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+	// An order without a check: since v0.8.11 the build reply names the
+	// missing check instead of the changed files; the hand-in records them.
+	handin, err := r.Store().GetMarshalHandIn(ctx, order.RunID, order.TaskID, 1)
+	if err != nil || !slices.Contains(handin.Value.FilesTouched, order.TaskID+".txt") {
+		t.Fatalf("hand-in of the top-level file = %+v, %v", handin.Value.FilesTouched, err)
+	}
+	if reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID); err != nil || !manualDelivered(reply) {
 		t.Fatalf("merge = %q, %v", reply, err)
 	}
 }
@@ -375,7 +396,7 @@ func manualReviewStubVerdict(t *testing.T, calls, verdict, reason string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'codex-cli 1.0.0\\n'; exit 0; fi\nif [ \"$*\" = \"debug models\" ]; then printf '%%s\\n' '{\"models\":[]}'; exit 0; fi\ncat >/dev/null\necho turn >> \"$0.calls\"\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
+	script := fmt.Sprintf(fixtureProbes+"cat >/dev/null\necho turn >> \"$0.calls\"\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
 	if err := os.WriteFile(strings.TrimSuffix(calls, ".calls"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -409,8 +430,10 @@ func TestTerminalFindingReviewWithUnavailableCheck(t *testing.T) {
 	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
 		t.Fatal(err)
 	}
+	// v0.9.11: a review that cannot run says why instead of a "skipped"
+	// reply; here the stage refuses with the check that could not run.
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
-	if err != nil || !strings.Contains(reply, "check could not run: test -f order-1.txt") || strings.Contains(reply, "advises changes") {
+	if err == nil || !strings.Contains(err.Error(), "check could not run: test -f order-1.txt") || strings.Contains(reply, "advises changes") {
 		t.Fatalf("review reply = %q, %v", reply, err)
 	}
 	if _, err := os.Stat(calls); !os.IsNotExist(err) {
@@ -449,7 +472,7 @@ func TestManualReturnedReviewIsAdviceAndStaysMergeable(t *testing.T) {
 	if err != nil || !strings.Contains(again, "already reviewed") || !strings.Contains(again, "ZEBRA") || turns() != before {
 		t.Fatalf("second review = %q, %v (turns %d -> %d)", again, err, before, turns())
 	}
-	if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !strings.Contains(reply, "is merged and delivered") {
+	if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !manualDelivered(reply) {
 		t.Fatalf("merge reply = %q, %v", reply, err)
 	}
 	decisions, err := service.Store.MarshalDecisions(ctx, result.RunID)
@@ -508,8 +531,10 @@ func TestManualAdviceNamesTheIndependentRefusalFirst(t *testing.T) {
 		return reviewFixtureBlockers(review, task, h), "claude", nil
 	}
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
+	// v0.9.10: a returned review shows the reason of the reviewer that
+	// returned it; the accepting reviewer's reason, if shown, comes after.
 	i, j := strings.Index(reply, "INDEPENDENT-FIRST"), strings.Index(reply, "the order criterion holds")
-	if err != nil || i < 0 || j < 0 || i > j {
+	if err != nil || i < 0 || !strings.Contains(reply, "other-reviewer") || (j >= 0 && i > j) {
 		t.Fatalf("reply = %q, %v", reply, err)
 	}
 }

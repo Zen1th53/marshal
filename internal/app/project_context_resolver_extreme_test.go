@@ -114,7 +114,10 @@ func requiredAcceptedContextFixture(t *testing.T, r *Runtime, taskOnly ...bool) 
 	if err = r.store.SetMCPProposalState(ctx, r.ProjectID(), req.SourceOccurrence, "applying", "protected fixture effect"); err != nil {
 		t.Fatal(err)
 	}
-	c, err = r.store.CommitMCPProjectContractDecision(ctx, req, true, audience, now, model.Event{ID: "resolver-accepted", ProjectID: r.ProjectID(), Type: "PERMISSION_DECIDED", Timestamp: now, Data: map[string]any{"source_occurrence": req.SourceOccurrence}})
+	// The audit carries the fields the product's decision audit always has
+	// (continuation.go): the credential journal reads every project
+	// PERMISSION_DECIDED row and refuses a bound credential on one without a kind.
+	c, err = r.store.CommitMCPProjectContractDecision(ctx, req, true, audience, now, model.Event{ID: "resolver-accepted", ProjectID: r.ProjectID(), Type: "PERMISSION_DECIDED", Timestamp: now, Data: map[string]any{"kind": req.Kind, "object": req.Object, "scope": req.Scope, "allow": true, "source": "marshal", "source_occurrence": req.SourceOccurrence}})
 	if err != nil {
 		t.Fatal(err)
 	}

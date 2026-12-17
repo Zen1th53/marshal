@@ -15,6 +15,23 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
+// checkedFixtureModel records model as checked in provider's fixture profile.
+// strongFixtureProviders lists only the models known to be strong; claude's
+// built-in worker default sonnet-5.5 is not among them, so an order for it
+// would send the order's check to a real probe of the fixture CLI. This is
+// what /harness verify <provider> <model> records for the model it verified.
+func checkedFixtureModel(t *testing.T, r *Runtime, provider, model string) {
+	t.Helper()
+	profile, err := r.Store().GetHarnessProfile(t.Context(), marshalHarnessName(provider))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile.SupportedModels = append(profile.SupportedModels, model)
+	if err := r.Store().SaveHarnessProfile(t.Context(), *profile); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A chat order may name its worker: it is built by that worker with that
 // model and effort instead of going to the Marshal's provider, and the
 // start is recorded with them. A worker that cannot build here, or a model
@@ -38,13 +55,23 @@ func TestManualOrderNamingItsWorkerIsBuiltByThatWorkerWithItsModelAndEffort(t *t
 			}}}
 	}
 	service.Drivers = map[string]driver.Driver{"codex": writer("codex"), "claude": writer("claude")}
-	service.InstalledVersion = func(_ context.Context, provider string) string {
-		if service.Drivers[provider] != nil {
-			return "test"
+	// v0.9.0: an order naming a worker whose CLI is not on PATH is refused;
+	// put a fixture claude CLI there (the fixture drivers do the work). The
+	// order checks the named worker against the CLI on PATH
+	// (currentHarnessProfileForModel reads installedCLIVersion), so the
+	// service reports that same version for it.
+	installFixtureCLI(t, "claude", "")
+	service.InstalledVersion = func(ctx context.Context, provider string) string {
+		if service.Drivers[provider] == nil {
+			return ""
 		}
-		return ""
+		if version := installedCLIVersion(ctx, provider); version != "" {
+			return version
+		}
+		return "test"
 	}
-	service.WorkerModels = fakeWorkerModels
+	strongFixtureProviders(t, r, service, "codex", "claude")
+	checkedFixtureModel(t, r, "claude", "sonnet-5.5")
 	// An order that names no worker goes to the Marshal's provider.
 	if worker, _ := manualOrderWorker(service); worker != "codex" {
 		t.Fatalf("the Marshal's provider for an order = %q", worker)
@@ -58,7 +85,7 @@ func TestManualOrderNamingItsWorkerIsBuiltByThatWorkerWithItsModelAndEffort(t *t
 		order ManualOrder
 		want  string
 	}{
-		{order("gemini", "", ""), "name one of: claude, codex"},
+		{order("gemini", "", ""), "worker gemini is unknown. Edit the goal to name an installed worker"},
 		{order("claude", "sonnet-9", "high"), "it offers: sonnet-5.5, opus"},
 		{order("claude", "opus", "extreme"), "it knows: low, medium, high"},
 	} {
@@ -150,6 +177,12 @@ func TestNativeDispatchChecksAndLaunchesTaskModelBeforeProviderDefault(t *testin
 	} {
 		t.Run(tc.provider+"/"+tc.expected, func(t *testing.T) {
 			ctx, r, s, order, launches := ownerWorkerProject(t)
+			if tc.provider == "agy" {
+				// The builder check needs the agy CLI on PATH (v0.9.13
+				// strong-model check before the build); the fixture
+				// driver does the work.
+				installFixtureCLI(t, "agy", "")
+			}
 			s.WorkerModels = fakeWorkerModels
 			task := ownerWorkerTask(t, ctx, s, order.RunID, order.TaskID)
 			if task.Worker != tc.provider || tc.choice != "" {

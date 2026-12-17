@@ -86,8 +86,9 @@ func pageMustShow(t *testing.T, text string, want ...string) {
 	}
 }
 
-// At 80x24 the home names the work, the lanes and tasks, the Marshal, the
-// latest Activity and the owner's next action, and its key bar the pages.
+// At 80x24 the home names the work and the owner's next action, and its key
+// line the few keys; since v0.9.3 (CHANGELOG "A calmer Home") lanes, tasks,
+// the Marshal and Activity are on the Run view (^K more), not on Home.
 func TestHomeShowsWorkAndOwnerActionAt80x24(t *testing.T) {
 	for _, unicode := range []bool{true, false} {
 		v := boardVisual{theme: NewTheme(ThemeNoColor, unicode, false)}
@@ -101,28 +102,35 @@ func TestHomeShowsWorkAndOwnerActionAt80x24(t *testing.T) {
 		if !unicode {
 			text = strings.NewReplacer(" . ", " · ", "x2", "×2").Replace(text)
 		}
-		pageMustShow(t, text, "From you  ", "allow network access", "o decides here",
-			"Work  ", "2 building · 1 reviewing", "1 waiting",
-			"Lanes  ", "claude-1 T03 4m · agy-1 review T02 9m STALE",
-			"Tasks  ", "T03  building", "+3 more",
-			"Marshal  ", "claude Opus 5.5 high · context 42% · 5h 61% · weekly 83%",
-			"Activity  ", "T02 sent for review",
-			"r run", "i inbox", "c readiness", "? keys")
-		if strings.Contains(text, "T01 merged ·") || strings.Contains(text, "T01 merged (") {
-			t.Errorf("a merged task is on the Tasks line:\n%s", text)
+		enter := "⏎ chat"
+		if !unicode {
+			enter = "Enter chat"
+		}
+		pageMustShow(t, text, "From you  ", "allow network access", "^K decide opens it", "w opens the web",
+			"Now  ", "2 building · 1 reviewing · 1 queued (4/12 done)",
+			enter, "w web", "s say", "^X stop", "q quit", "^K more")
+		for _, gone := range []string{"Lanes  ", "Tasks  ", "Activity  ", "T01 merged"} {
+			if strings.Contains(text, gone) {
+				t.Errorf("Home shows %q, which belongs on the Run view:\n%s", gone, text)
+			}
 		}
 	}
+	// What left Home is on the Run view.
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false)}
+	run, _ := pageText(t, v, homeBusy(), homePageRun, 100, 80)
+	pageMustShow(t, run, "claude-1", "agy-1", "STALE", "T03", "ACTIVITY", "T02 sent for review")
 }
 
-// r opens the Run view from the home; the selection stays on the same lane
+// Open Run through the palette. Selection stays on the same lane
 // or task while rows move, the terminal is resized or the list grows, and
 // Esc goes back to the home.
 func TestRunViewReachableAndSelectionStable(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	w.endOpening()
-	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'r'}) || w.boardUI.homePage != homePageRun {
-		t.Fatalf("r did not open the Run view: %q", w.boardUI.homePage)
+	w.runBoardAction(t.Context(), "home.run")
+	if w.boardUI.homePage != homePageRun {
+		t.Fatalf("Run action did not open the Run view: %q", w.boardUI.homePage)
 	}
 	lines, _, _ := w.frameLines(80, 24)
 	text := strings.Join(lines, "\n")
@@ -175,11 +183,12 @@ func TestRunViewReachableAndSelectionStable(t *testing.T) {
 	}
 	// The other pages open from the home and from each other.
 	for _, k := range []struct {
-		r    rune
+		id   string
 		page string
-	}{{'i', homePageInbox}, {'c', homePageReady}, {'r', homePageRun}} {
-		if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: k.r}) || w.boardUI.homePage != k.page {
-			t.Fatalf("%c opened %q", k.r, w.boardUI.homePage)
+	}{{"home.inbox", homePageInbox}, {"home.ready", homePageReady}, {"home.run", homePageRun}} {
+		w.runBoardAction(t.Context(), k.id)
+		if w.boardUI.homePage != k.page {
+			t.Fatalf("%s opened %q", k.id, w.boardUI.homePage)
 		}
 	}
 	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: '1'}) || w.boardUI.homePage != "" {
@@ -198,8 +207,13 @@ func TestReadinessAndActivityVisibleWithoutWeb(t *testing.T) {
 	pageMustShow(t, ready, "READINESS", "3/4 ready", "checked 13:05", "✓ git  clean", "▲ agy  not signed in", "run agy once", "global-cap    12")
 	run, _ := pageText(t, v, b, homePageRun, 80, 60)
 	pageMustShow(t, run, "ACTIVITY", "14:02  merge   T01 merged", "T02 sent for review ×2")
+	// Since v0.9.3 Home has no Web or Activity rows: w on a machine with no
+	// display shows how to get the link, and Activity is on the Run view.
+	if got := homeWeb(b.Web); !strings.Contains(got, "no display here") {
+		t.Errorf("web words without a display = %q", got)
+	}
 	home := strings.Join(renderHome(v, b, homePrimaryOf(b, homeIn{}), 80, 24), "\n")
-	pageMustShow(t, home, "no display here", "Activity  ", "T02 sent for review")
+	pageMustShow(t, home, "w web")
 }
 
 // Every field the terminal projects is drawn on the home or one of its
@@ -230,18 +244,18 @@ func TestHomeRunProjectionFieldsAndHiddenKeys(t *testing.T) {
 	pageMustShow(t, inbox, "QUEUED  2", "T05 allow network access", "plan change waits for your approval", "next the plan change",
 		"ap-1 · T05 · awaiting owner · pending · waiting 7m · expires 14:28 (in 23m) · network access · a allow, d deny",
 		"T04 waits: waits for T03 (dependency, on T03)",
-		"T05 waits: approval for the network (owner, on ap-1)",
+		"T05 waits: approval for the network",
 		"T06 waits: claude 5h limit (pause, until 14:45 (in 40m))",
 		"Web Board")
 	// Caps and quota percent, window and reset.
 	pageMustShow(t, ready, "caps   claude 4 · agy 4 · total 12", "claude · 4 lanes · 61% left", "limits claude opus · usable · 5h 61% left resets", "weekly 83% left",
-		"cpu 37% · memory 58% · disk 91% · 71°C (2)")
+		"cpu 37% · memory 58% · disk 91% · 71°C (Ctrl+K, Host)")
 
 	home := strings.Join(renderHome(v, b, homePrimaryOf(b, homeIn{}), 80, 24), "\n")
-	pageMustShow(t, home, "? keys")
+	pageMustShow(t, home, "^K more")
 	help, _, _ := v.helpOverlay(120, 1000, 0)
 	plain := StripANSI(strings.Join(help, "\n"))
-	for _, k := range []string{"?", "space", "/", "m ", "a ", "e ", "d ", "2 ", "3 ", "4 ", "7 ", "8 ", "Ctrl+X", "r ", "i ", "c "} {
+	for _, k := range []string{"space  Ctrl+K", "Ctrl+X", "Open the keys help overlay", "Open Host view", "Open Providers view", "Open Plan view", "Open Architecture view", "Open Memory view"} {
 		if !strings.Contains(plain, k) {
 			t.Errorf("help lacks %q:\n%s", k, plain)
 		}
@@ -266,12 +280,10 @@ func TestHostNoticeSurvivesOtherStatus(t *testing.T) {
 		frame := renderHome(v, b, homePrimaryOf(b, homeIn{}), size[0], size[1])
 		checkFrame(t, frame, size[0], size[1])
 		text := strings.Join(frame, "\n")
-		pageMustShow(t, text, "Host  ", "▲ thermal guard", "Nothing waits for you.")
-		if size[0] >= 132 {
-			pageMustShow(t, text, "lanes capped at 2", "Update  ", "MARSHAL v1.4.0 is available · /update install", "MCP failed (F6)", "2 host view")
-		}
-		if !strings.Contains(frame[len(frame)-1], "Nothing waits for you.") {
-			t.Fatalf("the status row lost the answer:\n%s", text)
+		pageMustShow(t, text, "Nothing waits for you.")
+		pageMustShow(t, hostAbnormal(b.System), "thermal guard", "lanes capped at 2", "MCP failed (Ctrl+K, MCP)", "Ctrl+K, Host")
+		if strings.Contains(text, "thermal guard") || strings.Contains(text, "v1.4.0") {
+			t.Fatalf("host detail on Home: %s", text)
 		}
 	}
 	if hostAbnormal(vm.System{CPUPct: 10}) != "" {

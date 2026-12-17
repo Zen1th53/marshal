@@ -103,10 +103,20 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	// The owner's own chat message starts the turn that places the orders.
 	w.noteMarshalTurn("owner-turn", true)
 
-	projectDraft := mustSubmitChat(t, w, l, architecture)
-	if projectDraft.State != "applied" || !strings.Contains(projectDraft.Reason, "Architecture review is ready") {
-		t.Fatalf("architecture before goal intake = %+v", projectDraft)
+	waitForArchitecture := func(receipt proposalMCPReceipt) {
+		t.Helper()
+		if receipt.State != "applied" || !(strings.Contains(receipt.Reason, "Architecture review is ready") || strings.Contains(receipt.Reason, "architecture still runs")) {
+			t.Fatalf("architecture stage receipt = %+v", receipt)
+		}
+		// The tool can return progress before the Web review is available.
+		orderWaitFor(t, "the completed architecture review", func() bool {
+			m := w.marshalSession()
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return w.manualStage.Load() == nil && m.architecture != nil && m.architecture.URL != ""
+		})
 	}
+	waitForArchitecture(mustSubmitChat(t, w, l, architecture))
 	if goal, err := w.manualGoal(ctx); !errors.Is(err, model.ErrGoalNotFound) {
 		t.Fatalf("architecture request saved a goal: %+v (%v)", goal, err)
 	}
@@ -114,16 +124,7 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	architecture = strings.Replace(architecture, "arch-1", "arch-2", 1)
 	// A saved goal is enough to open the review.
 	r := mustSubmitChat(t, w, l, architecture)
-	// The stage's own result comes back in the receipt when it is ready in time.
-	if r.State != "applied" || !strings.Contains(r.Reason, "Architecture review is ready") {
-		t.Fatalf("architecture stage receipt = %+v", r)
-	}
-	orderWaitFor(t, "the architecture review", func() bool {
-		m := w.marshalSession()
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		return m.architecture != nil && m.architecture.URL != ""
-	})
+	waitForArchitecture(r)
 	if goal, err := w.manualGoal(ctx); err != nil || goal.OriginalRequest != "Document the interface" {
 		t.Fatalf("saved goal = %+v, %v", goal, err)
 	}
@@ -143,7 +144,7 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.State != "applied" || !strings.Contains(r.Reason, "added to a new run and a worker is building it now") || !strings.Contains(r.Reason, "a review first is optional") ||
+	if r.State != "applied" || !strings.Contains(r.Reason, "added to a new run and a worker is building it now") || !strings.Contains(r.Reason, "A review first is optional") ||
 		strings.Contains(r.Reason, "could not be checked") || strings.Contains(r.Reason, "RUN-") || strings.Contains(r.Reason, "exit_code") || strings.Contains(r.Reason, "then merge it") {
 		t.Fatalf("order receipt = %+v", r)
 	}
@@ -187,7 +188,7 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 // and offers review only as optional, never as the required next step.
 func TestManualChatBuildReplyNamesMergeNotReview(t *testing.T) {
 	got := manualBuildStartedReply("order-1")
-	if !strings.Contains(got, `"stage":"merge","task_id":"order-1"`) || !strings.Contains(got, "a review first is optional") ||
+	if !strings.Contains(got, `"stage":"merge","task_id":"order-1"`) || !strings.Contains(got, "A review first is optional") ||
 		strings.Contains(got, "review it (") || strings.Contains(got, `"stage":"review"`) {
 		t.Fatalf("build reply = %q", got)
 	}
@@ -383,8 +384,10 @@ func TestManualChatArchitectureIsAcceptedInBrowser(t *testing.T) {
 	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
 	w.homeBoard = true
 	w.mu.Unlock()
-	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'o'}) || w.boardUI.decisionFocus != focusDecision {
-		t.Fatalf("o did not focus the architecture card: %q", orderLastOutput(w))
+	// v0.9.4: decide is the Ctrl+K action home.decide (a bare o on Home is stray).
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatalf("decide did not focus the architecture card: %q", orderLastOutput(w))
 	}
 	link := w.architectureGateLink(gate)
 	if link == "" {
@@ -509,8 +512,10 @@ func TestManualArchitectureCardExplainsGoalRetiredByMerge(t *testing.T) {
 	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
 	w.homeBoard = true
 	w.mu.Unlock()
-	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'o'}) || w.boardUI.decisionFocus != focusDecision {
-		t.Fatalf("o did not focus the architecture card: %q", orderLastOutput(w))
+	// v0.9.4: decide is the Ctrl+K action home.decide (a bare o on Home is stray).
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatalf("decide did not focus the architecture card: %q", orderLastOutput(w))
 	}
 	status, result := submitBrowserArchitectureAccept(t, requireArchitectureReviewURL(t, w))
 	if reason := string(result["error"]); status != http.StatusConflict || !strings.Contains(reason, "goal is no longer current") || !strings.Contains(reason, "fresh draft") {
@@ -580,7 +585,10 @@ func TestManualOwnerWordsAreNotProtocol(t *testing.T) {
 	if got := manualOwnerWords(manualBuildStartedReply("order-1")); !strings.Contains(got, "/marshal merge order-1") {
 		t.Errorf("owner words miss the typed command: %q", got)
 	}
-	if got := manualOwnerWords(manualStageCall("merge", "")); !strings.Contains(got, "type /marshal merge on the Board") {
+	// Since v0.8.5 a /marshal line typed in the chat runs as the Board
+	// command, so the owner's words no longer send him to the Board (0.8.9:
+	// "chat commands are no longer described as on the Board").
+	if got := manualOwnerWords(manualStageCall("merge", "")); got != "tell the Marshal, or type /marshal merge" {
 		t.Errorf("stage without task = %q", got)
 	}
 	if !strings.Contains(manualBuildStartedReply("order-1"), manualChatOnlyNote) {

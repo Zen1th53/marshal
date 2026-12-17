@@ -294,6 +294,13 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 	}
 	if !w.boardTypingApplies() {
 		if event.Type == KeyRune {
+			// A lone s opens an empty line. Restore it only when the
+			// first letter follows at typing speed, as in "salom".
+			gap := event.At.Sub(g.lastAt)
+			if !g.lastOff && g.lastRune == 's' && !g.lastAt.IsZero() && gap >= 0 && gap < typingGap &&
+				unicode.IsLetter(event.Rune) && w.say.open.Load() && w.composer.Text() == "" {
+				w.composer.SetText("s")
+			}
 			g.lastAt, g.lastRune, g.lastOff = event.At, event.Rune, true
 		}
 		return false

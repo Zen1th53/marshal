@@ -33,8 +33,10 @@ func TestHugeNonGitFolderOpensTheBoard(t *testing.T) {
 	if strings.Contains(rendered, "too large to scan") {
 		t.Fatalf("the Board still refuses: %s", rendered)
 	}
+	// The folder Board has no quit question: q on an empty chat leaves at
+	// once (folder_board.go), and /quit there is a command that needs Git.
 	board.send("q")
-	if err := board.cmd.Wait(); err != nil {
+	if err := board.waitForExit(t); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(filepath.Join(root, ".git")); !os.IsNotExist(err) {
