@@ -106,12 +106,12 @@ func resolveWorkerChoice(provider string, catalog providers.Catalog, modelName, 
 	choice := marshal.WorkerChoice{Provider: provider, Model: modelName, Effort: effort}
 	find := func(name string) (providers.Model, bool) {
 		for _, m := range catalog.Models {
-			if m.ID == name {
+			if strings.EqualFold(m.ID, name) {
 				return m, true
 			}
 		}
 		for _, m := range catalog.Models {
-			if providers.SameModel(provider,m.ID,name) || strings.EqualFold(m.ID, name) || (m.Name != "" && strings.EqualFold(m.Name, name)) {
+			if m.Name != "" && strings.EqualFold(m.Name, name) {
 				return m, true
 			}
 		}
@@ -143,7 +143,7 @@ func resolveWorkerChoice(provider string, catalog providers.Catalog, modelName, 
 		return choice, nil
 	}
 	m, offered := find(modelName)
-	if !offered && provider == "claude" && strings.EqualFold(modelName, "sonnet-5.5") {
+	if !offered && provider == "claude" && (strings.EqualFold(modelName, "sonnet-5.5") || strings.EqualFold(modelName, "claude-sonnet-5-5")) {
 		m, offered = find("claude-sonnet-5-5")
 		if !offered && namedModel {
 			// Claude accepts a full model ID when the owner explicitly asks
