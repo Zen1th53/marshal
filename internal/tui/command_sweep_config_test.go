@@ -587,7 +587,12 @@ func TestCommandSweepConfigSelectedModelNativePTY(t *testing.T) {
 	sweepWorkEnvironment(t)
 	logPath := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("MARSHAL_CONFIG_ARGV", logPath)
+	// A background sign-in probe ("codex login status") may run after the
+	// native command; it must not overwrite the native command's argv log.
 	script := `#!/bin/sh
+case "$*" in
+ "login status") echo "Logged in using ChatGPT"; exit 0 ;;
+esac
 printf '%s\n' "$@" > "$MARSHAL_CONFIG_ARGV"
 printf 'CONFIG-SELECTED-MODEL-RAN\n'
 `
