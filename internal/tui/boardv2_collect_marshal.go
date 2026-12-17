@@ -520,7 +520,9 @@ func (in v2MarshalIn) providerWithLimit(name, modelID string, q usage.Quota, has
 	case listed && providerInLimit(st, in.Now) && !usage.FamilyRoomAfter(q, modelID, st.LastLimitAt, in.Now):
 		p.State, p.Until = "limit", st.LimitUntil
 		p.Reason = fmt.Sprintf("%s is at its limit until %s", name, providerUntil(st.LimitUntil, in.Now))
-	case p.Left == 0 || q.OfferedNone():
+	case (p.Left == 0 && !q.Stale) || q.OfferedNone():
+		// Only a current reading blocks: an old 0% may predate a reset
+		// the provider has not written yet (the picker's rule).
 		p.State, p.Until = "limit", p.Window.ResetsAt
 		p.Reason = name + " has no quota left"
 		if family, _ := usage.SplitLabel(p.Window.Label); family != "" && p.Left == 0 {

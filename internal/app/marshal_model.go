@@ -510,7 +510,7 @@ func marshalCLIOutput(provider string, data []byte) ([]byte, string, error) {
 			return nil, "", err
 		}
 		if result.Status != "" && result.Status != "SUCCESS" {
-			return nil, "", fmt.Errorf("agy Marshal turn failed: %s", result.Status)
+			return nil, "", fmt.Errorf("agy Marshal turn failed: %s", redactWorkerDiagnostic(result.Status))
 		}
 		if len(result.Structured) > 0 && string(result.Structured) != "null" {
 			return result.Structured, result.ConversationID, nil
@@ -522,7 +522,7 @@ func marshalCLIOutput(provider string, data []byte) ([]byte, string, error) {
 			return []byte(result.Response), result.ConversationID, nil
 		}
 		if len(result.DeniedActions) > 0 {
-			return nil, "", fmt.Errorf("agy produced no structured Marshal output: %s permission denied", result.DeniedActions[0].Action)
+			return nil, "", fmt.Errorf("agy produced no structured Marshal output: %s permission denied", redactWorkerDiagnostic(result.DeniedActions[0].Action))
 		}
 	case "codex":
 		var session, text string
@@ -1336,7 +1336,7 @@ func manualBuildLimitFor(settings marshal.Settings) time.Duration {
 }
 
 func marshalTurnTimeoutError(timeout time.Duration, err error) error {
-	return fmt.Errorf("%w after %s; the provider was stopped and nothing was decided; continue to retry the turn (set %s to change the limit): %w", ErrMarshalTurnTimeout, timeout, marshalRoleTurnTimeoutEnv, err)
+	return fmt.Errorf("%w after %s; the provider was stopped and nothing was decided; continue to retry the turn (set %s to change the limit): %w", ErrMarshalTurnTimeout, timeout, marshalRoleTurnTimeoutEnv, maskProviderError(err))
 }
 
 // marshalTurnError names a failed model turn with the provider's own output.
@@ -1348,14 +1348,15 @@ func marshalTurnError(err error, stdout []byte) error {
 	if exit, ok := err.(*exec.ExitError); ok {
 		stderr = exit.Stderr
 	}
-	detail := strings.TrimSpace(string(stderr) + "\n" + string(stdout))
+	detail := strings.TrimSpace(redactWorkerDiagnostic(string(stderr) + "\n" + string(stdout)))
+	shown := maskProviderError(err)
 	if detail == "" {
-		return &cliLaunchFailure{cause: err, text: fmt.Sprintf("Marshal model turn: %v", err)}
+		return &cliLaunchFailure{cause: err, text: fmt.Sprintf("Marshal model turn: %v", shown)}
 	}
 	if len(detail) > 4096 {
 		detail = strings.ToValidUTF8(detail[:4096], "") + " [truncated]"
 	}
-	return &cliLaunchFailure{cause: err, stderr: stderr, text: fmt.Sprintf("Marshal model turn: %v: %s", err, detail)}
+	return &cliLaunchFailure{cause: err, stderr: stderr, text: fmt.Sprintf("Marshal model turn: %v: %s", shown, detail)}
 }
 
 // IsMarshalTurnSignInFailure distinguishes a planner launch failure from

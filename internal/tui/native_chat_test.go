@@ -670,3 +670,21 @@ func TestUnansweredArchitectureRequestGetsOneReminder(t *testing.T) {
 		t.Fatalf("sent %d messages, want exactly two", len(tr.sentTurns()))
 	}
 }
+
+func TestChatProviderErrorMaskedBeforeDisplay(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	t.Cleanup(w.Close)
+	w.chat.tr = newFakeChatTransport()
+	token := "ghp_" + strings.Repeat("a", 20)
+	for _, kind := range []chattransport.EventKind{chattransport.EventError, chattransport.EventResult, chattransport.EventExit} {
+		w.applyChatEvent(chattransport.Event{Kind: kind, Text: "provider failed \u202e\x1b" + token, IsError: true})
+		entries := w.chat.view.Entries()
+		if len(entries) == 0 {
+			t.Fatalf("missing chat error for %v", kind)
+		}
+		got := entries[len(entries)-1].Text
+		if !strings.Contains(got, "provider failed") || strings.ContainsAny(got, "\u202e\x1b") || strings.Contains(got, token) {
+			t.Fatalf("%v: %q", kind, got)
+		}
+	}
+}

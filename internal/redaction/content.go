@@ -4,6 +4,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/auth"
 )
@@ -380,6 +381,17 @@ func redactPrivateKeyBlocks(input, replacement string) string {
 	return out.String()
 }
 
+// StripDiagnosticControls removes invisible formatting and terminal controls
+// before matching secrets, including controls embedded inside a token.
+func StripDiagnosticControls(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
 // Diagnostic removes secrets and personal identifiers from check and provider
 // output while preserving line breaks and the paths relative to home.
-func Diagnostic(text string) string { return Private(text) }
+func Diagnostic(text string) string { return Private(StripDiagnosticControls(text)) }

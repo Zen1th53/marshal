@@ -416,7 +416,7 @@ func (s *MarshalService) proposePlanCheckFix(ctx context.Context, runID string, 
 	for turn := 0; ; turn++ {
 		proposal, err := s.Model.Amend(ctx, run, instruction+reason)
 		if err != nil {
-			return MarshalDraft{}, err
+			return MarshalDraft{}, maskProviderError(err)
 		}
 		tasks, err := planCheckFixTasks(run, p, proposal)
 		if err != nil {

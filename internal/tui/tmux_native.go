@@ -26,7 +26,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/nativehistory"
 	"github.com/Zen1th53/marshal/internal/processgroup"
-	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -1723,7 +1722,7 @@ func (w *Workspace) returnFromExitedAgent(ctx context.Context, agent *activeTmux
 // Activity line (the whole text a click away) and never opens the ANSWER
 // overlay or replaces the footer, which answer only what the operator did.
 func (w *Workspace) RecordActivity(msg string) {
-	msg = stripMarkdownEmphasis(hideMarshalProtocol(redaction.Private(RedactContent(msg, nil))))
+	msg = stripMarkdownEmphasis(hideMarshalProtocol(providerDiagnostic(msg, nil)))
 	// Consecutive reroutes of the same provider pair within a minute collapse
 	// into one line ("… I moved 2 tasks to …"); the newest entry is replaced
 	// in place (board_quota.go).

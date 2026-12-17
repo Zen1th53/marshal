@@ -148,7 +148,7 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 	var providerLimit *execution.ProviderLimitFailure
 	if !result.Cancelled && !result.TimedOut {
 		if failure := openCodeFailure(result.Events); failure != nil {
-			failureMessage = failure.Error()
+			failureMessage = redactWorkerDiagnostic(failure.Error())
 			if !isProviderAuthFailure(failure.Message) && (failure.RateLimit || lineNamesLimit(strings.ToLower(failure.Message))) {
 				providerLimit = &execution.ProviderLimitFailure{}
 				if failure.RetryAfter > 0 {
@@ -165,7 +165,7 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 		}
 	}
 	if runErr != nil {
-		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failureMessage, ProviderLimit: providerLimit}, fmt.Errorf("%w: %s", runErr, failureMessage)
+		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failureMessage, ProviderLimit: providerLimit}, fmt.Errorf("%w: %s", maskProviderError(runErr), failureMessage)
 	}
 	digest := sha256.Sum256(append(append([]byte(nil), stdout...), stderr...))
 	evidenceID, err := model.NewID("EVID-P05-OPENCODE-")

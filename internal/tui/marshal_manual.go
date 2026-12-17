@@ -951,7 +951,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 			// A build that ran and failed is reported to the chat as well.
 			var failure *app.ManualBuildFailure
 			if errors.As(err, &failure) {
-				w.noteChatBuildFailed(id, task, failure.Reason)
+				w.noteChatBuildFailed(id, task, buildFailureText(failure.Reason))
 			} else if reason, failed := strings.CutPrefix(err.Error(), task+" build failed: "); failed {
 				w.noteChatBuildFailed(id, task, reason)
 			}

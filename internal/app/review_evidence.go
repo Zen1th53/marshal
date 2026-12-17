@@ -115,6 +115,7 @@ func (s *MarshalService) captureIndependentVerification(ctx context.Context, run
 		data["runtime_proof"] = session.RuntimeProof
 	}
 	if err != nil {
+		err = maskProviderError(err)
 		data["verification_error"] = err.Error()
 	}
 	if storeErr := s.record(context.WithoutCancel(ctx), runID, "", events.EventTypeMarshalVerifierRecorded, data); storeErr != nil {
@@ -125,6 +126,7 @@ func (s *MarshalService) captureIndependentVerification(ctx context.Context, run
 
 // Every verification stop must survive reload with its cause and recovery action.
 func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID string, run marshal.Run, revision int64, cause error) error {
+	cause = maskProviderError(cause)
 	if cause == nil {
 		return nil
 	}
@@ -209,6 +211,7 @@ func (s *MarshalService) checkVerifierFreshSession(record marshal.VerifierEviden
 // Optional Manual review leaves it available to merge. Cancellation leaves
 // the hand-in pending in either mode.
 func (s *MarshalService) pauseUnavailableCrossReviewer(ctx context.Context, runID string, run marshal.Run, revision int64, cause error) error {
+	cause = maskProviderError(cause)
 	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual || ctx.Err() != nil || errors.Is(cause, context.Canceled) {
 		return cause
 	}

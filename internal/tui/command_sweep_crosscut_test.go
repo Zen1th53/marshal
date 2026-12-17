@@ -215,7 +215,7 @@ func TestCommandSweepCrosscutHandlers(t *testing.T) {
 				}
 			}
 		}
-		for _, sub := range []string{"help", "status", "chat", "approve", "use-plan", "close", "stop"} {
+		for _, sub := range []string{"help", "status", "chat", "approve", "use-plan", "close", "stop", "resume", "pause"} {
 			_, err := w.cmd.Handle(context.Background(), "/marshal "+sub+" extra")
 			if sub == "stop" {
 				// One word after stop names a task and is the Board's Stop
@@ -226,9 +226,6 @@ func TestCommandSweepCrosscutHandlers(t *testing.T) {
 			if err == nil {
 				t.Errorf("extra argument accepted for %s", sub)
 			}
-		}
-		if out, err := w.cmd.Handle(context.Background(), "/marshal resume extra"); err != nil || out != "There is no work stopped here to continue." {
-			t.Errorf("resume: %q %v", out, err)
 		}
 		for _, channel := range []string{"auto", "system-prompt", "project-doc", "prompt", "off"} {
 			sweepWorkRun(t, w, "/memory inject "+channel, "set to")

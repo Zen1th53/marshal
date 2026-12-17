@@ -346,6 +346,10 @@ func (v boardVisual) homeLines(label, value string, cols int, tone string, most 
 	if room <= 0 {
 		return []string{v.fg("dim", Truncate(head, cols))}
 	}
+	if !v.unicode() {
+		// Wrapped in the cells it is drawn in: "⏎" becomes "Enter".
+		value = asciiText(value)
+	}
 	// A command is a word to the wrapping: it moves to the next row whole.
 	protected := homeCommand.ReplaceAllStringFunc(value, func(c string) string {
 		if VisibleLen(c) > room {
@@ -996,7 +1000,7 @@ func homeStrayRune(r rune) bool {
 
 // handleHomeKey is a key on the home screen; it reports whether it took it.
 // Enter opens the Marshal chat from the home itself (a page shows its
-// selected row instead) or answers the From-you card; y runs the one safe
+// selected row instead) or answers the From-you card; y asks about the
 // action named on the From-you line; w opens the Web Board; s writes to the
 // Marshal; q quits. Run, Inbox, Readiness, the views, the architecture and
 // deciding a card are the Ctrl+K palette's (homeStrayRune). A letter nothing
@@ -1022,13 +1026,21 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		return true
 	}
 	if rev := w.boardUI.homePauseRev; rev != "" && (event.Type == KeyEnter || isRune(event, 'y')) {
-		if !event.Burst {
-			w.settleKey(event, func() {
-				if z, ok := w.currentPause(rev); ok && time.Since(w.boardUI.homeYesAt) >= homeYesQuiet {
-					w.boardUI.homeYesAt = time.Now()
-					w.runPauseAction("pause/continue", z)
-				}
-			})
+		if event.Burst {
+			return true
+		}
+		act := func() {
+			if z, ok := w.currentPause(rev); ok && time.Since(w.boardUI.homeYesAt) >= homeYesQuiet {
+				w.boardUI.homeYesAt = time.Now()
+				w.runPauseAction("pause/continue", z)
+			}
+		}
+		if isRune(event, 'y') && !event.At.IsZero() {
+			if z, ok := w.currentPause(rev); ok {
+				w.askPauseContinue(event, z, act)
+			}
+		} else {
+			w.settleKey(event, act)
 		}
 		return true
 	}

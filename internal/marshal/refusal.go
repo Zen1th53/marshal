@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 // OperationHolder names the operation holding the session lock or the
@@ -155,7 +157,7 @@ func (r RefusalReceipt) Sanitized() RefusalReceipt {
 		Effects:      r.Effects,
 		EscalationID: SanitizeRefusalText(r.EscalationID),
 		Attempt:      r.Attempt,
-		Message:      SanitizeRefusalText(r.Message),
+		Message:      SanitizeRefusalText(redaction.Diagnostic(r.Message)),
 	}
 	switch cp.Effects {
 	case EffectsNone, EffectsPartial, EffectsUnknown:

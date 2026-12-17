@@ -150,7 +150,7 @@ func (w *Workspace) webBusyResult(text string) webboard.Result {
 		NextCommands: []string{"/marshal status"},
 		Message:      text,
 	}
-	return webboard.Result{Status: "refused", Text: text}.WithRefusal(receipt)
+	return webboard.Result{Status: "refused", Text: redaction.Diagnostic(text)}.WithRefusal(receipt)
 }
 
 // webCommandResult waits, off the loop, for the command a key started and
@@ -252,7 +252,7 @@ func (w *Workspace) webActNow(a webboard.Action) (_ webboard.Result, started boo
 }
 
 func refused(text string) webboard.Result {
-	return webboard.Result{Status: "refused", Text: text}
+	return webboard.Result{Status: "refused", Text: redaction.Diagnostic(text)}
 }
 
 func refusedErr(err error) webboard.Result {

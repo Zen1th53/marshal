@@ -459,18 +459,24 @@ func (v boardVisual) render(p layout.Pane) []string {
 // ascii is lines in the monochrome ASCII theme, each w cells wide.
 func (v boardVisual) ascii(lines []string, w int) []string {
 	lines = slices.Clone(lines)
-	repl := strings.NewReplacer("—", "-", "×", "x", "…", ".", "°C", "C", "▲", "^", "·", ".", "→", "->", "›", ">", "▰", "#", "▱", "-", "◎", "*", "↻", "~", "▮", "#", "✓", "v", "○", "o", "⏎", "Enter", "▸", ">")
 	for i, s := range lines {
-		s = repl.Replace(s)
-		s = strings.Map(func(r rune) rune {
-			if r > 127 {
-				return '?'
-			}
-			return r
-		}, s)
-		lines[i] = strings.ReplaceAll(PadCell(s, w), "…", ".")
+		lines[i] = strings.ReplaceAll(PadCell(asciiText(s), w), "…", ".")
 	}
 	return lines
+}
+
+var asciiReplacer = strings.NewReplacer("—", "-", "×", "x", "…", ".", "°C", "C", "▲", "^", "·", ".", "→", "->", "›", ">", "▰", "#", "▱", "-", "◎", "*", "↻", "~", "▮", "#", "✓", "v", "○", "o", "⏎", "Enter", "▸", ">")
+
+// asciiText is s in the ASCII theme's characters. Some take more cells than
+// the symbol they replace ("⏎" is "Enter"), so text that is wrapped is
+// changed before it is wrapped.
+func asciiText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r > 127 {
+			return '?'
+		}
+		return r
+	}, asciiReplacer.Replace(s))
 }
 func (v boardVisual) renderLines(p layout.Pane) []string {
 	switch p.ID {

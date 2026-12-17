@@ -26,6 +26,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -404,10 +405,11 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 				return w.submitOwnerSequence(ctx, cancelOwnerSequenceStage, args[1])
 			}
 			return h.controlWork(ctx, false, nil)
-		case "pause":
-			return h.controlWork(ctx, false, nil)
-		case "resume":
-			return h.controlWork(ctx, true, nil)
+		case "pause", "resume":
+			if len(args) != 1 {
+				return "", fmt.Errorf("usage: /marshal %s", strings.ToLower(args[0]))
+			}
+			return h.controlWork(ctx, strings.EqualFold(args[0], "resume"), nil)
 		}
 	}
 	// A displayed owner gate already identifies the pending revision.
@@ -2371,7 +2373,7 @@ func (w *Workspace) marshalExecute(ctx context.Context, m *marshalSession, holde
 	if alert && ctx.Err() == nil {
 		// The panel line alone is invisible to the Marshal; its inbox carries
 		// the same stop reason so it can act instead of asking the owner.
-		_ = w.deliverEgressAlert(app.EgressAlert{RunID: runID, ParentRunID: runID, Kind: "run stopped", State: "stopped", Message: "Marshal run stopped: " + err.Error()})
+		_ = w.deliverEgressAlert(app.EgressAlert{RunID: runID, ParentRunID: runID, Kind: "run stopped", State: "stopped", Message: "Marshal run stopped: " + redaction.Diagnostic(err.Error())})
 	}
 	w.queuePrivateProcess05Continuation(run)
 	w.deliverApprovalNotices(context.WithoutCancel(ctx), runID)
@@ -2677,13 +2679,13 @@ func (w *Workspace) marshalNativeApprovalWaiting(service *app.MarshalService, ru
 func marshalOutcomeNote(run marshal.Run, err error) string {
 	if err != nil {
 		if approvalRequiredRE.MatchString(err.Error()) {
-			return "stopped: " + err.Error()
+			return "stopped: " + redaction.Diagnostic(err.Error())
 		}
 		if note := knownStopNote(err); note != "" {
 			return note
 		}
 		if strings.Contains(err.Error(), "stderr:") {
-			return knownStopPrefix + "Worker failed: " + adapter.DiagnosticSummary(err.Error(), 1000)
+			return knownStopPrefix + "Worker failed: " + adapter.DiagnosticSummary(redaction.Diagnostic(err.Error()), 1000)
 		}
 		return "The run stopped unexpectedly."
 	}
