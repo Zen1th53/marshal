@@ -198,17 +198,13 @@ func TestExtremeOpenCodeMarshalProposalAndAuthenticatedDecisions(t *testing.T) {
 				Messages: []importer.Message{{
 					Role:    "assistant",
 					Kind:    importer.MessageKindText,
-					Content: `MARSHAL_PROPOSAL {"action":"setting","key":"acceptance-mode","value":"marshal"}`,
+					Content: `MARSHAL_PROPOSAL {"action":"setting","key":"acceptance-mode","value":"user"}`,
 				}},
 			})
-			batch := w.permissions.queue.Take(false)
-			if len(batch) != 1 || !w.routeBuildPermission(t.Context(), batch[0]) {
-				t.Fatalf("proposal: %+v", batch)
+			if batch := w.permissions.queue.Take(false); len(batch) != 0 {
+				t.Fatalf("tightening queued: %+v", batch)
 			}
-			settings, err := w.store.GetMarshalSettings(t.Context(), w.projectID)
-			if err != nil || string(settings.Value.AcceptanceMode) != "marshal" {
-				t.Fatalf("setting: %+v %v", settings, err)
-			}
+			checkAcceptanceTightening(t, w)
 			req := permission.Request{Kind: "read", Object: t.TempDir(), Scope: "session", Reason: "inspect"}
 			if !w.routeBuildPermission(t.Context(), req) {
 				t.Fatal("request not routed")

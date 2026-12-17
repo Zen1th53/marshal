@@ -36,7 +36,7 @@ func TestReadinessSurfacesUsePlannerVerdict(t *testing.T) {
 
 func TestReadinessUsesPinnedPolicy(t *testing.T) {
 	r := marshal.ComputeReadiness("codex", map[string]marshal.ProviderReadiness{"codex": {Installed: true, SignedIn: true}}, marshal.ReviewPolicy{FinalModel: marshal.FinalModelOff, CrossReview: marshal.CrossReviewOff})
-	if !r.NeedsConfirmation || r.Blocker != "" || !strings.Contains(r.Guarantee, "Review is Off") || !strings.Contains(r.Guarantee, "Checks-only") {
+	if !r.NeedsConfirmation || r.Blocker != "" || !strings.Contains(r.Guarantee, "Review is Off") || r.ChecksOnly || !r.FinalCheckEligible || r.ReviewPolicy.FinalModel != marshal.FinalModelRequired {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -131,7 +131,7 @@ func TestPlannerNoticeReducedGuaranteeApproval(t *testing.T) {
 	}
 	r := marshal.ComputeReadiness("codex", map[string]marshal.ProviderReadiness{"codex": {Installed: true, SignedIn: true}}, marshal.ReviewPolicy{CrossReview: marshal.CrossReviewOff, Design: marshal.DesignReviewOff, FinalModel: marshal.FinalModelOff})
 	scope, reason := approvalGuaranteeText("Plan", "Please check this plan.", r)
-	for _, want := range []string{"Task results will skip independent review", "The design will skip independent review", "Executable checks still run"} {
+	for _, want := range []string{"Task results will skip independent review", "The design will skip independent review", "An independent provider still checks the finished work before delivery"} {
 		if !strings.Contains(scope+" "+reason, want) {
 			t.Errorf("approval text lacks %q: %s %s", want, scope, reason)
 		}

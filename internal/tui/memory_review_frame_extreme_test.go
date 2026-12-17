@@ -22,9 +22,10 @@ func TestMemoryReadFrameShowsCompleteBodyAtNarrowWidths(t *testing.T) {
 					t.Fatalf("review row clipped or outside %d columns: %q", width, line)
 				}
 				content := strings.TrimRight(StripANSI(line), " ")
-				if strings.HasPrefix(content, "   Body (quoted UTF-8): ") {
+				// Word wrapping may put the entire quoted string on the next row.
+				if rest, ok := strings.CutPrefix(content, "   Body (quoted UTF-8):"); ok {
 					inBody = true
-					quoted.WriteString(strings.TrimPrefix(content, "   Body (quoted UTF-8): "))
+					quoted.WriteString(strings.TrimPrefix(rest, " "))
 				} else if inBody {
 					quoted.WriteString(strings.TrimPrefix(content, "   "))
 				}

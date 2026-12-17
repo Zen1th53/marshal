@@ -127,50 +127,37 @@ func TestMarshalResumeProposalNamesContinue(t *testing.T) {
 
 func TestMarshalProposalPopupKeysAndEvidence(t *testing.T) {
 	if Edition() == "Marshal" {
-		t.Skip("Marshal never opens an operator popup for proposals; the Marshal decides (TestExtremeUnverifiedProposalFileNeverAutoApplied)")
+		t.Skip("governed transcript fixture; authenticated MCP raises are covered in the default edition")
 	}
-	for _, key := range []string{"A", "a", "D", "\n", "\x1b", ""} {
+	for _, key := range []rune{'a', 'd'} {
 		t.Run(fmt.Sprintf("key-%x", key), func(t *testing.T) {
 			w, rt := realControlWorkspace(t, "SESSION-proposal-key", false)
-			dir := t.TempDir()
-			fake := filepath.Join(dir, "tmux")
-			if err := os.WriteFile(filepath.Join(dir, "key"), []byte(key), 0600); err != nil {
-				t.Fatal(err)
-			}
-			script := "#!/bin/bash\nif [[ $* == *'#{client_height} #{client_width}'* ]]; then echo '40 120'; exit; fi\nif [[ $1 == list-clients ]]; then printf 'client|%%marshal|session\\n'; exit; fi\nif [[ $1 == display-message ]]; then printf '%%marshal\\n'; exit; fi\nif [[ $1 == display-popup ]]; then printf 'popup\\n' >> '" + dir + "/calls'; bash -c \"${@: -1}\" < '" + dir + "/key' > '" + dir + "/screen'; exit; fi\nexit 1\n"
-			if err := os.WriteFile(fake, []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
-			tmux.SetBinaryPath(fake)
-			defer tmux.ResetBinaryPath()
-			w.tmuxPath, w.tmuxSession = fake, "session"
-			w.tmuxMarshalPaneID = "%marshal"
-			tr := importer.SessionTranscript{SessionID: "chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"setting","key":"acceptance-mode","value":"user"}`}}}
+			tr := importer.SessionTranscript{SessionID: "chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"setting","key":"rework-limit","value":"3"}`}}}
 			w.observeMarshalProposals(tr)
 			w.observeMarshalProposals(tr)
 			before, _ := rt.Marshal().Store.GetMarshalSettings(t.Context(), rt.ProjectID())
 			if before.Revision != 0 {
-				t.Fatal("model applied before A")
+				t.Fatal("model applied before owner approval")
 			}
-			// The popup command and decision write complete synchronously.
-			// Let the queue drain before replaying the proposal or reading evidence.
 			w.runPermissionQueue(t.Context())
+			w.inboxView.Update(w.boardInbox())
+			for _, invalid := range []rune{'D', '\n', '\x1b', 0} {
+				if w.inboxView.Begin(invalid) {
+					t.Fatalf("invalid key %q began a decision", invalid)
+				}
+			}
+			confirmOwnerRequest(t, w, key, "/marshal settings rework-limit 3")
 			w.observeMarshalProposals(tr)
 			w.runPermissionQueue(t.Context())
-			calls, err := os.ReadFile(filepath.Join(dir, "calls"))
-			if err != nil || string(calls) != "popup\n" {
-				t.Fatalf("calls=%q %v", calls, err)
-			}
-			screen, _ := os.ReadFile(filepath.Join(dir, "screen"))
-			if !strings.Contains(string(screen), "/marshal settings acceptance-mode user") || !strings.Contains(string(screen), "A = Allow") {
-				t.Fatalf("screen=%s", screen)
+			if pending := w.boardInbox(); len(pending) != 0 {
+				t.Fatalf("replayed decision: %+v", pending)
 			}
 			after, err := rt.Marshal().Store.GetMarshalSettings(t.Context(), rt.ProjectID())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if key == "A" && (after.Value.AcceptanceMode != marshal.AcceptUser || after.Revision != before.Revision+1) || key != "A" && after != before {
-				t.Fatalf("key=%q mode=%s", key, after.Value.AcceptanceMode)
+			if key == 'a' && (after.Value.ReworkLimit != 3 || after.Revision != before.Revision+1) || key != 'a' && after != before {
+				t.Fatalf("key=%q limit=%d", key, after.Value.ReworkLimit)
 			}
 			events, err := rt.Store().ListEvents(t.Context())
 			if err != nil {
@@ -180,7 +167,7 @@ func TestMarshalProposalPopupKeysAndEvidence(t *testing.T) {
 			for _, e := range events {
 				if e.Type == "PERMISSION_DECIDED" {
 					count++
-					if e.Data["allow"] != (key == "A") || e.Data["source"] != "operator popup" || e.Data["object"] != "/marshal settings acceptance-mode user" {
+					if e.Data["allow"] != (key == 'a') || !strings.HasPrefix(fmt.Sprint(e.Data["source"]), "operator inbox;") || e.Data["object"] != "/marshal settings rework-limit 3" {
 						t.Fatalf("evidence=%v", e.Data)
 					}
 				}
@@ -193,10 +180,10 @@ func TestMarshalProposalPopupKeysAndEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			decision := "declined"
-			if key == "A" {
+			if key == 'a' {
 				decision = "applied"
 			}
-			if !strings.Contains(string(inbox), decision+": /marshal settings acceptance-mode user") {
+			if !strings.Contains(string(inbox), decision+": /marshal settings rework-limit 3") {
 				t.Fatalf("decision not delivered: %s", inbox)
 			}
 		})
@@ -252,7 +239,7 @@ func TestMarshalProposalBoundNativeHistory(t *testing.T) {
 	if _, err := w.prepareChatHistoryWatch(root, watch, "chat", []string{}); err != nil {
 		t.Fatal(err)
 	}
-	proposal := `MARSHAL_PROPOSAL {"action":"setting","key":"control","value":"strict"}`
+	proposal := `MARSHAL_PROPOSAL {"action":"setting","key":"rework-limit","value":"3"}`
 	for _, id := range []string{"other", "chat"} {
 		data := fmt.Sprintf("{\"type\":\"session_meta\",\"payload\":{\"id\":%q,\"cwd\":%q}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"output_text\",\"text\":%q}]}}\n", id, root, proposal)
 		if err := os.WriteFile(filepath.Join(dir, id+".jsonl"), []byte(data), 0600); err != nil {
@@ -266,7 +253,7 @@ func TestMarshalProposalBoundNativeHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	batch := w.permissions.queue.Take(false)
-	if len(batch) != 1 || batch[0].Object != "/marshal settings control strict" {
+	if len(batch) != 1 || batch[0].Object != "/marshal settings rework-limit 3" {
 		t.Fatalf("native history popups=%v", batch)
 	}
 }

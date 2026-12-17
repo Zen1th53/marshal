@@ -456,7 +456,7 @@ func TestCommandSweepCrosscutF3ErrorPTY(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(project, ".git", "index"), []byte("invalid index"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s.send("\x1bOR")
+	s.sendLine("/diff")
 	s.mustSee("Diff error:")
 	s.mustSee("retry /diff")
 }

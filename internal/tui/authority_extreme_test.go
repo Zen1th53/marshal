@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -103,40 +102,20 @@ func TestExtremeRejectsInvalidAndLateDecisions(t *testing.T) {
 }
 
 func TestExtremeAuthenticatedProposalAutoApplied(t *testing.T) {
-	w, rt := realControlWorkspace(t, "SESSION-extreme-auto", false)
+	w, _ := realControlWorkspace(t, "SESSION-extreme-auto", false)
 	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%42", provider: "claude", sessionID: "chat-sess"}}
 	w.observeAuthenticatedMarshalProposals(importer.SessionTranscript{
 		SessionID: "chat-sess",
 		Messages: []importer.Message{{
 			Role:    "assistant",
 			Kind:    importer.MessageKindText,
-			Content: `MARSHAL_PROPOSAL {"action":"setting","key":"acceptance-mode","value":"marshal"}`,
+			Content: `MARSHAL_PROPOSAL {"action":"setting","key":"acceptance-mode","value":"user"}`,
 		}},
 	})
-	batch := w.permissions.queue.Take(false)
-	if len(batch) != 1 {
-		t.Fatalf("requests: %v", batch)
+	if batch := w.permissions.queue.Take(false); len(batch) != 0 {
+		t.Fatalf("tightening queued: %+v", batch)
 	}
-	if !w.routeBuildPermission(t.Context(), batch[0]) {
-		t.Fatal("authenticated marshal proposal not applied")
-	}
-	settings, err := rt.Store().GetMarshalSettings(t.Context(), rt.ProjectID())
-	if err != nil || string(settings.Value.AcceptanceMode) != "marshal" {
-		t.Fatalf("%+v %v", settings, err)
-	}
-	// The applied step is recorded as the Marshal's decision, but it is
-	// machinery: Activity gets no "Marshal allowed: …" line for it.
-	w.permissions.mu.Lock()
-	decisions := slices.Clone(w.permissions.build.decisions)
-	w.permissions.mu.Unlock()
-	if len(decisions) != 1 || !decisions[0].allow || !strings.Contains(decisions[0].request, "/marshal settings acceptance-mode marshal") {
-		t.Fatalf("decisions: %+v", decisions)
-	}
-	for _, n := range w.noteList() {
-		if strings.Contains(n.Text, "Marshal allowed") || strings.Contains(n.Text, "acceptance-mode") {
-			t.Fatalf("an internal decision line reached Activity: %q", n.Text)
-		}
-	}
+	checkAcceptanceTightening(t, w)
 }
 
 // TestMarshalDecisionActivityIsPlain: a decision's Activity line is plain or
@@ -384,5 +363,22 @@ func TestExtremeStatusListsDecisions(t *testing.T) {
 	}
 	if !strings.Contains(statusOutput, deniedDir) || !strings.Contains(statusOutput, "deny") || !strings.Contains(statusOutput, "reviewed scope deny") {
 		t.Fatalf("status output missing deny decision:\n%s", statusOutput)
+	}
+}
+
+func checkAcceptanceTightening(t *testing.T, w *Workspace) {
+	t.Helper()
+	settings, err := w.store.GetMarshalSettings(t.Context(), w.projectID)
+	if err != nil || string(settings.Value.AcceptanceMode) != "user" {
+		t.Fatalf("setting: %+v %v", settings, err)
+	}
+	changes, err := w.store.MarshalSettingsChanges(t.Context(), w.projectID)
+	if err != nil || len(changes) != 1 || changes[0].Actor != "Marshal" || changes[0].Key != "acceptance-mode" || changes[0].Old != "marshal" || changes[0].New != "user" {
+		t.Fatalf("tightening receipt: %+v %v", changes, err)
+	}
+	for _, n := range w.noteList() {
+		if strings.Contains(n.Text, "Marshal allowed") {
+			t.Fatalf("an internal decision line reached Activity: %q", n.Text)
+		}
 	}
 }

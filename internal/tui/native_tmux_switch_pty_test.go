@@ -71,11 +71,11 @@ case "$1" in
     exit 0
     ;;
   list-panes)
-    printf '%%%%0\t@0\tmarshal\t100\t0\t0\n'
+    printf '%%%%0\t@0\tmarshal\t100\t0\t0\t0\n'
     if [ -f "$winFile" ]; then
       idx=1
       while read -r w; do
-        echo "%%$idx	@$idx	$w	$((100 + idx))	0	0	"
+        echo "%%$idx	@$idx	$w	$((100 + idx))	0	0	0"
         idx=$((idx + 1))
       done < "$winFile"
     fi

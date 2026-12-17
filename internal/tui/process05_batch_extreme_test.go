@@ -279,7 +279,10 @@ func appliedProcess05QuestionFixture(t *testing.T, missing, blocked bool) (*Work
 		}
 		batch := w.permissions.queue.Take(false)
 		for _, q := range batch {
-			if q.Object == "/marshal resume" {
+			if q.IsRunResume() {
+				if !q.OwnerConfirmation {
+					t.Fatal("continuation bypassed the owner")
+				}
 				if i != len(questions)-1 {
 					t.Fatal("partial review queued resume")
 				}
