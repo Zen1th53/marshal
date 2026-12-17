@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/startup"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -34,6 +35,12 @@ func staleDecision(b vm.Board) string {
 		}
 	}
 	return ""
+}
+
+// noProviderStep reports the install step of a machine with no coding CLI,
+// in the shell's words or the Board's.
+func noProviderStep(line string) bool {
+	return line == marshal.NoProviderBlocker || line == startup.NoProviderBlockerFor(marshal.NoProviderBlocker, startup.NoProviderAfterBoard)
 }
 
 // The live trial: /marshal close twice on a run that waited only for the
@@ -141,10 +148,12 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 		if s := staleDecision(b); s != "" {
 			t.Fatalf("%s still shows the closed run's decision: %q", name, s)
 		}
-		// The install step of a machine with no coding CLI is no trace of the run.
+		// The install step of a machine with no coding CLI is no trace of the
+		// run. Since v0.8.4 the Board words it for itself ("then open
+		// Readiness (press c)").
 		var left []string
 		for _, line := range b.Inbox.Lines {
-			if line != marshal.NoProviderBlocker {
+			if !noProviderStep(line) {
 				left = append(left, line)
 			}
 		}
@@ -153,7 +162,7 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 		}
 		// On a machine with no coding CLI the install step is what waits; it is
 		// no trace of the closed run.
-		if b.NowLine.FromYou != "nothing" && b.NowLine.FromYou != marshal.NoProviderBlocker {
+		if b.NowLine.FromYou != "nothing" && !noProviderStep(b.NowLine.FromYou) {
 			t.Fatalf("%s From you after the close = %q, want nothing", name, b.NowLine.FromYou)
 		}
 	}
