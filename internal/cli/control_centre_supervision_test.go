@@ -132,7 +132,7 @@ func testCentreDeath(t *testing.T, statusWritten bool) {
 	defer cancel()
 	c := command{root: root, stdout: io.Discard, stderr: io.Discard}
 	err := c.attachControlCentre(ctx, root, "marshal-project", run, centre, attach)
-	if err == nil || !strings.Contains(err.Error(), "Your work is kept. Run `marshal tui` here") ||
+	if err == nil || !strings.Contains(err.Error(), "Your work is kept. Run marshal here") ||
 		strings.Contains(err.Error(), "\n") || statusWritten && !strings.Contains(err.Error(), "status 137") {
 		t.Fatalf("crash message: %v", err)
 	}

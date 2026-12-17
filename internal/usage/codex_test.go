@@ -73,12 +73,17 @@ func TestCodexFresh(t *testing.T) {
 }
 
 func TestCodexUnknown(t *testing.T) {
+	t.Run("reset passed", func(t *testing.T) {
+		q := codexFrom(t, "reset-passed.jsonl", now.Add(-time.Minute))
+		if !q.Known || len(q.Windows) != 2 || !resetWindow(q.Windows[0], time.Unix(1794150000, 0)) || !resetWindow(q.Windows[1], time.Unix(1794155000, 0)) {
+			t.Fatalf("reset windows: %+v", q.Windows)
+		}
+	})
 	for _, tc := range []struct {
 		name, file string
 		mod        time.Time
 		reason     string
 	}{
-		{"reset passed", "reset-passed.jsonl", now.Add(-time.Minute), ReasonReset},
 		{"out of range", "out-of-range.jsonl", now.Add(-time.Minute), ReasonOutOfRange},
 		{"missing field", "missing-field.jsonl", now.Add(-time.Minute), ReasonMissing},
 		{"trailing data", "trailing.jsonl", now.Add(-time.Minute), ReasonMalformed},
@@ -103,8 +108,8 @@ func TestCodexPartialWindow(t *testing.T) {
 	if !q.Known || len(q.Windows) != 2 {
 		t.Fatalf("partial = %+v", q)
 	}
-	if q.Windows[0].Label != "5h" || q.Windows[0].Known() || q.Windows[0].LeftPercent != 0 {
-		t.Fatalf("reset 5h window must be unknown: %+v", q.Windows[0])
+	if q.Windows[0].Label != "5h" || !resetWindow(q.Windows[0], time.Unix(1794150000, 0)) {
+		t.Fatalf("reset 5h window must show 100%%: %+v", q.Windows[0])
 	}
 	if !q.Windows[1].Known() || q.Windows[1].LeftPercent != 49 {
 		t.Fatalf("weekly = %+v", q.Windows[1])
@@ -154,7 +159,7 @@ func TestCodexNewestRollout(t *testing.T) {
 	place(t, dir, "2025/12/31", "rollout-y.jsonl", fresh, now.Add(-time.Minute))
 	place(t, dir, "2026/01/01", "rollout-a.jsonl", stale, now.Add(-time.Minute))
 	place(t, dir, "2026/01/02", "rollout-b.jsonl", stale, now.Add(-2*time.Minute))
-	if q := readCodex(now, dir); q.Known || q.Reason != ReasonReset {
+	if q := readCodex(now, dir); !q.Known || q.String() != "codex 5h 100% wk 100% left" {
 		t.Fatalf("dated order = %+v", q)
 	}
 }
@@ -203,11 +208,8 @@ func TestCodexStaleMark(t *testing.T) {
 		line := bytes.Split(data, []byte("\n"))[2]
 		place(t, dir, "2026/11/08", "rollout-a.jsonl", append(line, '\n'), now)
 		q := readCodex(now, dir)
-		if !q.AsOf.Equal(at) || q.Known != (age < staleAfter) || q.Stale != (age >= FreshFor && age < staleAfter) {
+		if !q.AsOf.Equal(at) || !q.Known || q.Stale != (age >= FreshFor) || q.Reason != "" {
 			t.Errorf("report age %v, mtime now: %+v", age, q)
-		}
-		if age >= staleAfter && q.Reason != ReasonStale {
-			t.Errorf("report age %v: reason = %q, want stale", age, q.Reason)
 		}
 	}
 }
@@ -272,10 +274,10 @@ func TestCodexNewSessionKeepsTheLastReport(t *testing.T) {
 	if !q.Known || q.Windows[0].LeftPercent != 82 || !q.AsOf.Equal(now.Add(-40*time.Minute)) {
 		t.Fatalf("new session = %+v", q)
 	}
-	// A newer report that is unknown still wins: it is the last word.
+	// A later file with reset windows does not displace active readings.
 	place(t, dir, "2026/11/08", "rollout-newer.jsonl", fixture(t, "reset-passed.jsonl"), now)
-	if q := readCodex(now, dir); q.Known || q.Reason != ReasonReset {
-		t.Fatalf("newer unknown report = %+v", q)
+	if q := readCodex(now, dir); !q.Known || q.String() != "codex 5h 82% wk 49% left" {
+		t.Fatalf("newer reset report = %+v", q)
 	}
 }
 

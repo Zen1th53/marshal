@@ -432,7 +432,7 @@ func TestPageHasMemoryRouteAndNoTerminalOnlyMemoryLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, js := string(html), string(script)
-	for _, want := range []string{`href="#memory"`, `id="n-memory"`, `id="s-memory"`, `id="memory-confirm"`, `<li>The security and verify views</li>`} {
+	for _, want := range []string{`href="#memory"`, `id="n-memory"`, `id="s-memory"`, `id="memory-confirm"`, `<li>The Security and Verify views (open from <kbd>Ctrl+K</kbd>)</li>`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("index.html lacks %s", want)
 		}

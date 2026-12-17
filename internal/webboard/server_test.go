@@ -145,7 +145,11 @@ func TestBearerToken(t *testing.T) {
 	for _, path := range []string{"/", "/?t=" + s.token, "/?t=wrong", "/app.js", "/app.css"} {
 		r := get(t, s, "GET", path, "", "")
 		body, _ := io.ReadAll(r.Body)
-		if r.StatusCode != http.StatusOK {
+		if strings.HasPrefix(path, "/?t=") {
+			if r.StatusCode != http.StatusGone || !strings.Contains(string(body), "Disconnected from the Marshal Board") || !strings.Contains(string(body), "get a new link") {
+				t.Errorf("%s: expected disconnected page, got %d: %s", path, r.StatusCode, body)
+			}
+		} else if r.StatusCode != http.StatusOK {
 			t.Errorf("%s: %d, want 200 without a token", path, r.StatusCode)
 		}
 		checkHeaders(t, path, r)
