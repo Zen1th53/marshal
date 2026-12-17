@@ -202,8 +202,12 @@ func TestVerifierOffStillRunsApprovedChecks(t *testing.T) {
 	if err != nil || run.State != marshal.Verifying {
 		t.Fatalf("execute: %s %v", run.State, err)
 	}
-	if run.ChecksOnly == nil || !run.ChecksOnly.Passed() || recorder.count() == 0 {
-		t.Fatalf("verification left no passing receipt: %+v checks=%d", run.ChecksOnly, recorder.count())
+	// Since v0.9.1 Auto checks the integrated head once, inside the close
+	// that prepares the owner's Deliver card (finish → verifyAndClose), and
+	// keeps no receipt while the card waits. VerifyMerged keeps one.
+	ran := recorder.count()
+	if ran == 0 {
+		t.Fatal("the approved checks did not run before the Deliver card")
 	}
 	decision, err := s.VerifyMerged(ctx, "run", knownCharge())
 	if err != nil || decision != verification.ChecksOnlyPassed {
@@ -211,6 +215,9 @@ func TestVerifierOffStillRunsApprovedChecks(t *testing.T) {
 	}
 	if run, _ = s.Snapshot(ctx, "run"); run.State != marshal.Verifying {
 		t.Fatalf("pass left run %s", run.State)
+	}
+	if run.ChecksOnly == nil || !run.ChecksOnly.Passed() || recorder.count() <= ran {
+		t.Fatalf("verification left no passing receipt: %+v checks=%d (before %d)", run.ChecksOnly, recorder.count(), ran)
 	}
 	if err = deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
@@ -281,9 +288,17 @@ func TestCanonicalOptOutProducesChecksOnlyReceiptAndNoAttestation(t *testing.T) 
 func TestChecksOnlyResumeAmendCloseBinding(t *testing.T) {
 	s, _, _, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 	ctx := t.Context()
-	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
+	// Since v0.9.1 an Auto run keeps no receipt at the Deliver card; the
+	// retained receipt is VerifyMerged's.
+	if _, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if decision, err := s.VerifyMerged(ctx, "run", knownCharge()); err != nil || decision != verification.ChecksOnlyPassed {
+		t.Fatalf("VerifyMerged = %s %v", decision, err)
+	}
+	run, err := s.Snapshot(ctx, "run")
 	if err != nil || run.ChecksOnly == nil {
-		t.Fatalf("execute: %v %+v", err, run.ChecksOnly)
+		t.Fatalf("verification kept no receipt: %v %+v", err, run.ChecksOnly)
 	}
 	first := run.ChecksOnly.ID
 	stored, err := s.Store.GetMarshalRun(ctx, s.ProjectID, "run")
@@ -318,10 +333,16 @@ func TestChecksOnlyResumeAmendCloseBinding(t *testing.T) {
 	t.Run("amend-clears", func(t *testing.T) {
 		s, _, _, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 		ctx := t.Context()
-		if run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil); err != nil || run.ChecksOnly == nil {
+		if _, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil); err != nil {
 			t.Fatalf("execute: %v", err)
 		}
+		if decision, err := s.VerifyMerged(ctx, "run", knownCharge()); err != nil || decision != verification.ChecksOnlyPassed {
+			t.Fatalf("VerifyMerged = %s %v", decision, err)
+		}
 		current, _ := s.Snapshot(ctx, "run")
+		if current.ChecksOnly == nil {
+			t.Fatal("verification kept no receipt to clear")
+		}
 		approvedPlan, err := s.Store.GetPlan(ctx, current.PlanID, current.PlanVersion)
 		if err != nil {
 			t.Fatal(err)

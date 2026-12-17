@@ -426,7 +426,18 @@ func TestEscalatedTaskRetryReassignCancel(t *testing.T) {
 	if err := s.Escalate(ctx, "run", "a", marshal.CodeEscalated, "worker rework limit reached"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Reassign(ctx, "run", "a", "third"); err != nil {
+	if isExtremeBuild {
+		// Since 0.9.2 the default edition leaves an escalated task to the
+		// owner: the runtime's own move is refused, and the owner moves the
+		// task its stop names (Unreleased: "move a task stopped at its
+		// rework limit to another worker with /marshal reassign").
+		if err := s.Reassign(ctx, "run", "a", "third"); err == nil || !strings.Contains(err.Error(), marshal.SafetyPauseReason(marshal.CodeEscalated)) {
+			t.Fatalf("the runtime moved an escalated task: %v", err)
+		}
+		if err := s.ReassignByOperator(ctx, "run", "a", "third", "owner moves the stopped task"); err != nil {
+			t.Fatalf("owner reassign from escalated failed: %v", err)
+		}
+	} else if err := s.Reassign(ctx, "run", "a", "third"); err != nil {
 		t.Fatalf("reassign from escalated failed: %v", err)
 	}
 	run, _, err = s.load(ctx, "run")

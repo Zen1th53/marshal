@@ -120,7 +120,10 @@ func TestUnavailableVerifierPausesRunWithExclusions(t *testing.T) {
 		t.Fatal("missing independent verifier accepted")
 	}
 	paused, err := s.Snapshot(t.Context(), "run")
-	if err != nil || paused.State != marshal.AwaitingUser || paused.Pause == nil || !strings.Contains(paused.Pause.Detail, "codex: not installed") || strings.Contains(paused.Pause.Reason, "/marshal") || !strings.Contains(paused.Pause.Resolutions[0], "press Enter") || paused.Pause.ResumeState != marshal.Verifying {
+	// Since 0.9.14 the stop is the role's "No strong model" pause, which
+	// names every provider with its reason ("a pause names every provider
+	// with its reason"), and its next step is the model-choice resolution.
+	if err != nil || paused.State != marshal.AwaitingUser || paused.Pause == nil || !strings.Contains(paused.Pause.Detail, "codex: not installed") || !strings.HasPrefix(paused.Pause.Reason, NoStrongModel+"final checker") || !strings.Contains(paused.Pause.Reason, "claude: not installed") || strings.Contains(paused.Pause.Reason, "/marshal") || len(paused.Pause.Resolutions) != 1 || paused.Pause.Resolutions[0] != modelChoiceResolution || paused.Pause.ResumeState != marshal.Verifying {
 		t.Fatalf("no durable verifier pause: state=%s pause=%+v %v", paused.State, paused.Pause, err)
 	}
 }

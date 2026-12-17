@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -65,10 +66,15 @@ func TestAgyLaunchNamesTheModelAdmissionChecked(t *testing.T) {
 	if !read36 {
 		t.Fatalf("agy was launched on %q, a model whose limit admission did not read (it read %q)", models[0], asked)
 	}
-	// A provider whose limits are not per model group keeps its CLI's choice.
+	// A provider whose limits are not per model group launches on the model
+	// admission checked for it, too: since 0.9.13 Marshal names the strong
+	// model it picked for the builder ("When Marshal picks a reviewer or
+	// builder itself, it never uses a free, flash or mini model").
 	task.Worker = "codex"
-	if got := service.taskModel(ctx, run, task, service.clock()); got != "" {
-		t.Fatalf("launch model for codex with no route model = %q; want none", got)
+	codexChecked := service.dispatchModel(ctx, run, task, run.Settings, service.clock()).model
+	got := service.taskModel(ctx, run, task, service.clock())
+	if got == "" || providers.StrongModelRejection(providers.Model{ID: got}) != "" || codexChecked != "" && got != codexChecked {
+		t.Fatalf("launch model for codex with no route model = %q (admission checked %q); want the strong model admission checked", got, codexChecked)
 	}
 }
 
@@ -585,9 +591,13 @@ func TestReassignmentFromBeforeUpgradeIsNotReplaced(t *testing.T) {
 	if n := launches.of("agy") + launches.of("claude") + launches.of("codex"); n != 0 {
 		t.Fatalf("%d worker(s) started; the reassignment from before the upgrade was replaced", n)
 	}
-	// With limit left it builds on agy, and the choice is stored.
+	// With limit left it builds on agy, and the choice is stored. agy cannot
+	// list its models here (as in this fixture before ce86789f gave it a
+	// strong catalog), so the owner's worker builds with the warning that no
+	// strong model was confirmed: the choice is respected and flagged.
 	var warnings []string
 	service.RecordActivity = func(line string) { warnings = append(warnings, line) }
+	service.WorkerModels = nil
 	ownerAgyReaders(service, ownerAgyQuota(36))
 	if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build = %q, %v", reply, err)

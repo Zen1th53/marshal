@@ -7,6 +7,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -94,6 +95,23 @@ func TestMarshalReassignedWorkerStartsFresh(t *testing.T) {
 		}
 		return nil, os.WriteFile(filepath.Join(req.Worktree, "a.txt"), []byte("fresh\n"), 0600)
 	}}
+	if isExtremeBuild {
+		// Since 0.9.2 the default edition never moves an escalated task on
+		// the runtime's own decision; only the owner does, and the owner's
+		// move carries the last hand-in ("A rebuild carries the work", 0.9.4).
+		// The fresh start of the runtime's move is checked in the governed
+		// edition, where that move exists.
+		before, _, err := s.load(ctx, "run")
+		if err != nil || before.Tasks[0].State != marshal.Escalated {
+			t.Fatalf("task after two returns: %+v %v", before.Tasks[0], err)
+		}
+		err = s.Reassign(ctx, "run", "a", "other")
+		after, _, loadErr := s.load(ctx, "run")
+		if err == nil || !strings.Contains(err.Error(), marshal.SafetyPauseReason(marshal.CodeEscalated)) || loadErr != nil || after.Tasks[0].State != marshal.Escalated || after.Tasks[0].Worker != before.Tasks[0].Worker {
+			t.Fatalf("the runtime moved an escalated task: %v (task %+v, %v)", err, after.Tasks[0], loadErr)
+		}
+		return
+	}
 	if err := s.Reassign(ctx, "run", "a", "other"); err != nil {
 		t.Fatal(err)
 	}

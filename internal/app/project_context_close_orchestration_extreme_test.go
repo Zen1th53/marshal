@@ -23,12 +23,11 @@ func TestRequiredCloseOrchestrationActualHostChecksReviewsJournalAndTarget(t *te
 	r.requiredIntegrationSources.mu.Lock()
 	source := r.requiredIntegrationSources.byRun[session.Binding.RunID]
 	r.requiredIntegrationSources.mu.Unlock()
-	binary, err := os.ReadFile(cli.Binary)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The fixture CLI answers the provider probes (--version, --help) that
+	// the strong-model selection of the final checker and the architecture
+	// reviewer asks since 0.9.13, and runs the host fixture for turns.
 	tools := t.TempDir()
-	if err = os.WriteFile(filepath.Join(tools, "claude"), binary, 0700); err != nil {
+	if err = os.WriteFile(filepath.Join(tools, "claude"), []byte(fixtureCLIForBinary(cli.Binary)), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -36,6 +35,7 @@ func TestRequiredCloseOrchestrationActualHostChecksReviewsJournalAndTarget(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, r, service, "claude")
 	// This host fixture imports hand-ins directly; it has no native worker scan.
 	service.HandInGuard = nil
 	service.Verify = service.verifyByChecks
